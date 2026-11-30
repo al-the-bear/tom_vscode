@@ -11,7 +11,8 @@
  *        and no wait panel shows, they are listed on their own
  *   QM-4 the ask panel, a question: the questions, their choices (answer choices select, a preselected one is
  *        selected; a move acts at once and posts `choice`), a text area; Send posts `answers` (every question's
- *        choice, the text) — `submit` with the text when no answer choice exists; Open question stays
+ *        choice, the text) — `submit` with the text when no answer choice exists; Open question stays; the ask's
+ *        prompts beside Send post the same with `promptIndex`, Give me more details posts it as `moreDetails`
  *   QM-5 the ask panel, a picker: its items (radio, or checkboxes with canPickMany), Other…, Choose posts `picker`
  *        with the selected indexes and the text, Dismiss posts `dismissed`
  *   QM-6 the ask panel, an MD Browser ask: the file, its buttons (each posts `mdButton` with its id) and Show
@@ -190,9 +191,31 @@ describe('Prompt Queue editor — writing to a waiting turn, answering in the it
         b.querySelector('textarea.item-ask-text').value = 'Because.';
         w.askSend('b', 'ask_2');
         assert.deepEqual(ofType(posted, 'answerItemAsk').pop(), { type: 'answerItemAsk', id: 'b', askId: 'ask_2', response: { type: 'submit', requestId: 'ask_2', text: 'Because.' } });
+        // The ask's prompts beside Send, and Give me more details on every ask.
+        assert.deepEqual([...b.querySelectorAll('.item-ask-bar button')].map((x: Win) => x.textContent), ['Send', 'Give me more details'], 'no prompts: only the standard one');
+        assert.match(b.querySelector('[data-ask-action="details"]').getAttribute('onclick'), /askSend\('b', 'ask_2', 'details'\)/);
+        b.querySelector('textarea.item-ask-text').value = 'explain X';
+        w.askSend('b', 'ask_2', 'details');
+        assert.deepEqual(ofType(posted, 'answerItemAsk').pop().response, { type: 'moreDetails', requestId: 'ask_2', text: 'explain X' });
         // Open question: the full panel.
         w.openPendingQuestion('b');
         assert.deepEqual(ofType(posted, 'openPendingQuestion'), [{ type: 'openPendingQuestion', id: 'b' }]);
+    });
+
+    test('QM-4b: an ask\'s prompts in its ask panel', (t) => {
+        const ask = {
+            id: 'ask_7', kind: 'question', title: 'Release', createdAt: 1,
+            data: { requestId: 'ask_7', questions: ['Ship it?'], choices: [], layout: [], prompts: [{ label: 'Then publish', text: 'Publish <it>.' }] },
+        };
+        const { w, posted, doc } = setup(t, [sending('a', { askViews: [ask] })]);
+        const panel = doc.querySelector('.item-ask[data-ask="ask_7"]');
+        assert.deepEqual([...panel.querySelectorAll('.item-ask-bar button')].map((x: Win) => x.textContent), ['Send', 'Then publish', 'Give me more details']);
+        const btn = panel.querySelector('[data-ask-prompt="0"]');
+        assert.match(btn.title, /queue this prompt after the turn: Publish <it>\./);
+        assert.match(btn.getAttribute('onclick'), /askSend\('a', 'ask_7', 0\)/);
+        panel.querySelector('textarea.item-ask-text').value = 'Yes.';
+        w.askSend('a', 'ask_7', 0);
+        assert.deepEqual(ofType(posted, 'answerItemAsk').pop(), { type: 'answerItemAsk', id: 'a', askId: 'ask_7', response: { type: 'submit', requestId: 'ask_7', text: 'Yes.', promptIndex: 0 } });
     });
 
     test('QM-5: the ask panel of a picker', (t) => {

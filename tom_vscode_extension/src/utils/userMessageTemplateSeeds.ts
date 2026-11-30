@@ -5,7 +5,8 @@
  *
  * - **The answer templates** (`answer-tool-template`, `answer-more-details`,
  *   utils/answerPrompts.ts): the Q&A page's Send prompt and Give me more
- *   details under an answer of tomAi_answerUser.
+ *   details under an answer of tomAi_answerUser; `ask-more-details`
+ *   (utils/askPrompts.ts), an ask's Give me more details.
  * - **With asking** (`with-asking`): before the work, every unclear point of
  *   the prompt is asked through the ask tools; decision-needed todos only for
  *   what the user explicitly leaves open.
@@ -24,6 +25,7 @@
 
 import { EXPLAIN_TODO_USER_MESSAGE_TEMPLATE_ID, PREVIOUS_EXPLAIN_TODO_BODIES, explainTodoTemplateEntry } from './explainTodoTemplate';
 import { answerTemplateEntries } from './answerPrompts';
+import { askMoreDetailsTemplateEntry } from './askPrompts';
 
 /** The ask tools, as the seeded templates named them before tomAi_answerUser (vscimpb171). */
 export const PREVIOUS_ASK_TOOLS_PARAGRAPH =
@@ -109,7 +111,7 @@ export interface SeedableConfig {
 
 /**
  * Bring the seeded user-message templates up to date: add "With asking" and
- * the two answer templates when missing; bring Execute TODO and Explain TODO from an earlier built-in body
+ * the answer and ask templates when missing; bring Execute TODO and Explain TODO from an earlier built-in body
  * to the current one (an edited body stays); remove the retired templates (a
  * default flag on one moves to `default-raw`) and drop a todo-button setting
  * naming one (its default applies). Answers what changed ([] when nothing).
@@ -123,7 +125,7 @@ export function ensureSeededUserMessageTemplates(config: SeedableConfig, current
         templates.push(withAskingTemplateEntry());
         changes.push('added "With asking"');
     }
-    for (const entry of answerTemplateEntries()) {
+    for (const entry of [...answerTemplateEntries(), askMoreDetailsTemplateEntry()]) {
         if (!templates.some((t) => t.id === entry.id)) {
             templates.push(entry);
             changes.push(`added "${entry.name}"`);

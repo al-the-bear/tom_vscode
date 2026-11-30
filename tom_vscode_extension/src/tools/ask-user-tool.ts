@@ -37,10 +37,11 @@ import { ChatQuestionsConfig } from '../handlers/chatQuestions-config';
 import { resolveAskTimeoutMs } from '../utils/askTimeout';
 import type { QuestionAskedEntry, QuestionLogEntry } from '../utils/questionsLogFormat';
 import {
-    ASK_CHOICE_KINDS, MAX_ASK_CHOICES, choiceAnswer, questionText, resolveMoveTarget, validateChoices,
-    type AskChoice, type ChoiceContext, type StartOutcome, type MoveOutcome,
+    ASK_CHOICE_KINDS, MAX_ASK_CHOICES, choiceAnswer, composeChoiceAnswers, questionText, resolveMoveTarget, validateChoices,
+    type AskChoice, type ChoiceContext, type QuestionAnswer, type StartOutcome, type MoveOutcome,
 } from '../utils/askChoices';
 import { EMPTY_PROCESS_STATE, type ProcessChange } from '../utils/processDefinition';
+import { MAX_ASK_PROMPTS, answerWithPrompt, askMoreDetailsAnswer, checkAskPrompts, type AskPrompt } from '../utils/askPrompts';
 
 /** Hard cap on the number of questions a single ask may carry. */
 export const MAX_ASK_USER_QUESTIONS = 15;
@@ -80,6 +81,12 @@ export interface AskUserDeps {
      * checked again, the depth confirmation, the inputs).
      */
     startNested?(kind: 'branch' | 'subprocess', process: string): Promise<StartOutcome>;
+    /** The session the asking turn runs in (where a clicked prompt is queued). */
+    session?(): string | undefined;
+    /** Queue a clicked prompt of `pending` to run after its turn, in its run and session. */
+    queuePrompt?(pending: PendingAsk, prompt: AskPrompt): Promise<{ ok: true } | { ok: false; error: string }>;
+    /** The body of the template `ask-more-details` in the store; undefined: the built-in one. */
+    moreDetailsTemplate?(): string | undefined;
 }
 
 // ===========================================================================
@@ -98,6 +105,8 @@ export interface AskUserInput {
     timeoutMinutes?: number;
     /** Buttons in the questions (utils/askChoices.ts). */
     choices?: AskChoice[];
+    /** Prompts beside Send answers: answer and queue the prompt after the turn (utils/askPrompts.ts). */
+    prompts?: Array<{ label?: string; text?: string }>;
 }
 
 /**
@@ -120,6 +129,12 @@ export async function askUserImpl(deps: AskUserDeps, input: AskUserInput): Promi
     if (!checked.ok) {
         return `askUser error: ${checked.error}. Nothing was asked.`;
     }
+    const prompts = checkAskPrompts(input.prompts);
+    if (!prompts.ok) {
+        return `askUser error: ${prompts.error}. Nothing was asked.`;
+    }
+    let session: string | undefined;
+    try { session = deps.session?.(); } catch { session = undefined; }
 
     const cfg = deps.loadConfig();
     const timeoutMs = resolveAskTimeoutMs(cfg.maxWaitMinutes, input.timeoutMinutes);
@@ -131,6 +146,8 @@ export async function askUserImpl(deps: AskUserDeps, input: AskUserInput): Promi
             questions,
             title,
             choices: checked.choices,
+            prompts: prompts.prompts,
+            ...(session ? { session } : {}),
             timeoutMs,
             fallbackPrompt: cfg.fallbackPrompt,
             onOpen: (pending) => {
@@ -184,6 +201,54 @@ export async function choiceClickAnswerAsync(
     if (choice.kind !== 'branch' && choice.kind !== 'subprocess') { return choiceClickAnswer(deps, pending, choiceId); }
     if (!deps.startNested) { return choiceAnswer(choice); }
     return choiceAnswer(choice, undefined, await deps.startNested(choice.kind, choice.target ?? ''));
+}
+
+/**
+ * The answer a message of an ask's view gives `pending` — the user-input
+ * panel, the queue item's ask panel and the stand-in of another window's ask
+ * all post the same messages:
+ *
+ * - `submit` `{text}`: the text; `answers` `{answers, text}`: Send answers —
+ *   every question's answer choice and words; either with `promptIndex`: one of
+ *   the ask's prompts, queued after the turn ({@link AskUserDeps.queuePrompt})
+ *   and named in the answer;
+ * - `moreDetails` `{answers?, text}`: the template `ask-more-details` filled
+ *   with the questions and the user's words — the agent explains and asks again;
+ * - `choice` `{choiceId}`: a choice button that acts on its click.
+ *
+ * Undefined for a message that is no answer.
+ */
+export async function panelAnswer(
+    deps: Pick<AskUserDeps, 'processContext' | 'moveTo' | 'startNested' | 'queuePrompt' | 'moreDetailsTemplate'>,
+    pending: PendingAsk,
+    msg: Record<string, unknown>,
+): Promise<string | undefined> {
+    const text = typeof msg.text === 'string' ? msg.text : '';
+    const answers = Array.isArray(msg.answers) ? (msg.answers as QuestionAnswer[]) : undefined;
+    const words = (): string => (answers && answers.some((a) => a.choiceId || a.text?.trim())
+        ? composeChoiceAnswers(pending.questions, pending.choices, answers, text)
+        : text);
+    if (msg.type === 'moreDetails') {
+        let body: string | undefined;
+        try { body = deps.moreDetailsTemplate?.(); } catch { body = undefined; }
+        return askMoreDetailsAnswer(pending, words(), body);
+    }
+    if (msg.type === 'submit' || msg.type === 'answers') {
+        const answer = msg.type === 'answers' ? composeChoiceAnswers(pending.questions, pending.choices, answers ?? [], text) : text;
+        const prompt = typeof msg.promptIndex === 'number' ? pending.prompts?.[msg.promptIndex] : undefined;
+        if (!prompt) { return answer; }
+        let queued: { ok: true } | { ok: false; error: string };
+        try {
+            queued = deps.queuePrompt ? await deps.queuePrompt(pending, prompt) : { ok: false, error: 'this view cannot queue prompts' };
+        } catch (e) {
+            queued = { ok: false, error: (e as Error).message };
+        }
+        return answerWithPrompt(answer, prompt, queued);
+    }
+    if (msg.type === 'choice') {
+        return (await choiceClickAnswerAsync(deps, pending, String(msg.choiceId ?? ''))) ?? `Unknown choice "${String(msg.choiceId ?? '')}".`;
+    }
+    return undefined;
 }
 
 /** The questions of `pending` as the journal records them, choices at their markers; and every choice offered. */
@@ -253,8 +318,9 @@ export function journal(
 // ===========================================================================
 
 export const ASK_USER_DESCRIPTION =
-    'THE way to ask the user something and get an answer — a question written in your reply reaches nobody and stalls the run. `questions`: 1–15 strings, shown numbered; the user\'s one free-form reply comes back verbatim. BLOCKING, from the VS Code panel or Telegram, and by default it waits indefinitely: set `timeoutMinutes` only when you have a sensible default (a timeout answers the configured fallback). One open ask per process run; logged to the quest\'s Q&A journal. ' +
-    '`choices` adds buttons `{id, label, kind, target?, question?, selected?, edit?}` at a `{{choice:<id>}}` marker in a question, else under question `question` (default the last). `answer`: selected, one per question (`selected: true` preselects it; `edit` is text put into its question\'s field to edit in place); Send answers answers once, each question numbered with its choice and words. `move`: moves the quest\'s current process to `target` (`step`, `phase/step` or `phase/step/substep`) on the click and the answer says so; do not move it yourself. `branch` / `subprocess`: an entry of the current step\'s `branches:` / `subprocesses:`, started on the click (the user picks the follow-up); the answer says what started. Anything else is refused before anything is shown.';
+    'THE way to ask the user something and get an answer — a question written in your reply reaches nobody and stalls the run. `questions`: 1–15 strings, shown numbered; his free-form reply comes back verbatim. BLOCKING (VS Code panel or Telegram), by default it waits indefinitely: set `timeoutMinutes` only with a sensible default (a timeout answers the configured fallback). One open ask per process run; logged to the Q&A journal. ' +
+    '`choices`: buttons `{id, label, kind, target?, question?, selected?, edit?}` at a `{{choice:<id>}}` marker in a question, else under question `question` (default the last). `answer`: selected, one per question (`selected: true` preselects it; `edit`: text put into its field to edit); Send answers answers once, each question with its choice and words. `move`: moves the quest\'s process to `target` (`step`, `phase/step`, `phase/step/substep`) on the click; do not move it yourself. `branch` / `subprocess`: an entry of the step\'s `branches:` / `subprocesses:`, started on the click. ' +
+    '`prompts` `[{label, text}]`: buttons beside Send answers that answer as it does and queue the prompt after your turn (do not do its work). Give me more details answers with a request to explain and ask again. Anything else is refused.';
 
 export const ASK_USER_TOOL: SharedToolDefinition<AskUserInput> = {
     name: 'tomAi_askUser',
@@ -299,6 +365,12 @@ export const ASK_USER_TOOL: SharedToolDefinition<AskUserInput> = {
                         edit: { type: 'string', description: 'answer only: text put into the question\'s input when the choice is selected, to be edited in place and sent as its words.' },
                     },
                 },
+            },
+            prompts: {
+                type: 'array',
+                description: `Optional prompts (at most ${MAX_ASK_PROMPTS}) beside Send answers: a click answers as Send answers does and queues \`text\` to run after your turn, in your run and session. \`label\` defaults to the text's first line.`,
+                maxItems: MAX_ASK_PROMPTS,
+                items: { type: 'object', required: ['text'], properties: { label: { type: 'string' }, text: { type: 'string' } } },
             },
         },
     },

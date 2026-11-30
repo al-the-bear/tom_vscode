@@ -23,13 +23,16 @@ import {
     AskUserInput,
     AskUserDeps,
     askUserImpl,
-    choiceClickAnswerAsync,
+    panelAnswer,
 } from '../tools/ask-user-tool';
 import { NESTED_FOLLOW_UP_LABELS } from '../utils/processStack';
-import { composeChoiceAnswers, questionText, type AskChoice, type ChoiceContext, type MoveOutcome, type QuestionAnswer, type StartOutcome } from '../utils/askChoices';
+import { questionText, type AskChoice, type ChoiceContext, type MoveOutcome, type StartOutcome } from '../utils/askChoices';
 import { EMPTY_PROCESS_STATE, type ProcessChange } from '../utils/processDefinition';
 import { SharedToolDefinition } from '../tools/shared-tool-registry';
 import { recordingAsk } from '../services/openAskRecord';
+import { PromptQueueManager, resolveTemplateString } from '../managers/promptQueueManager';
+import { callerSession } from '../tools/session-param';
+import { ASK_MORE_DETAILS_TEMPLATE_ID, type AskPrompt } from '../utils/askPrompts';
 
 // ===========================================================================
 // The question in the user-input panel
@@ -46,35 +49,33 @@ function isOpen(requestId: string): boolean {
 }
 
 /**
- * The panel's answer to question `pending`: its text (Submit), its answers
- * (Send answers: every question's selected answer choice and own words), or a
- * choice button (a move / branch / subprocess is carried out here, then it
- * answers; one that throws still answers, with the error).
+ * The panel's answer to question `pending` (ask-user-tool.ts panelAnswer): its
+ * text (Submit), its answers (Send answers), a prompt beside them (answers and
+ * queues the prompt after the turn), Give me more details (the template
+ * `ask-more-details`), or a choice button (a move / branch / subprocess is
+ * carried out here, then it answers; one that throws still answers, with the
+ * error).
  */
 async function answerFromPanel(pending: PendingAsk, msg: Record<string, unknown>): Promise<void> {
     if (!isOpen(pending.requestId)) { return; }
-    if (msg.type === 'submit') {
-        AskUserRegistry.instance.submit(pending.requestId, typeof msg.text === 'string' ? msg.text : '', 'vscode');
-        return;
-    }
-    if (msg.type === 'answers') {
-        const answers = Array.isArray(msg.answers) ? (msg.answers as QuestionAnswer[]) : [];
-        AskUserRegistry.instance.submit(
-            pending.requestId,
-            composeChoiceAnswers(pending.questions, pending.choices, answers, typeof msg.text === 'string' ? msg.text : ''),
-            'vscode',
-        );
-        return;
-    }
     let answer: string | undefined;
     try {
-        answer = await choiceClickAnswerAsync(liveAskUserDeps, pending, String(msg.choiceId ?? ''));
+        answer = await panelAnswer(liveAskUserDeps, pending, msg);
     } catch (err) {
         answer = `The choice could not be carried out: ${(err as Error).message}`;
     }
     // The question may have closed meanwhile (its prompt ended while the user chose a follow-up).
-    if (!isOpen(pending.requestId)) { return; }
-    AskUserRegistry.instance.submit(pending.requestId, answer ?? `Unknown choice "${String(msg.choiceId ?? '')}".`, 'vscode');
+    if (answer === undefined || !isOpen(pending.requestId)) { return; }
+    AskUserRegistry.instance.submit(pending.requestId, answer, 'vscode');
+}
+
+/** Queue prompt `prompt` of ask `pending` after its turn: in the asking item's run and session. */
+async function liveQueuePrompt(pending: PendingAsk, prompt: AskPrompt): Promise<{ ok: true } | { ok: false; error: string }> {
+    const queue = PromptQueueManager.instance;
+    const asking = pending.queueItemId ? queue.items.find((i) => i.id === pending.queueItemId) : undefined;
+    const session = asking?.session ?? pending.session;
+    await queue.enqueue({ originalText: prompt.text, run: pending.run, ...(session ? { session } : {}) });
+    return { ok: true };
 }
 
 /** Show question `pending` in the user-input panel, on its run's tab (vscimpb81). */
@@ -93,6 +94,7 @@ function openQuestion(pending: PendingAsk): void {
             timeoutAt: pending.timeoutAt,
             choices: pending.choices,
             layout: pending.layout,
+            prompts: pending.prompts ?? [],
         },
         respond: (msg) => { void answerFromPanel(pending, msg); },
     });
@@ -227,6 +229,9 @@ const liveAskUserDeps: AskUserDeps = {
     processContext: liveProcessContext,
     moveTo: liveMoveTo,
     startNested: liveStartNested,
+    session: () => callerSession(),
+    queuePrompt: liveQueuePrompt,
+    moreDetailsTemplate: () => resolveTemplateString(ASK_MORE_DETAILS_TEMPLATE_ID),
 };
 
 /**

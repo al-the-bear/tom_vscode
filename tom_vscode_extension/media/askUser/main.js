@@ -16,6 +16,9 @@
 // { type: 'answers', requestId, answers: [{ choiceId?, text }], text }; a
 // move / branch / subprocess choice acts on its click ({ type: 'choice',
 // requestId, choiceId }); without choices Submit posts { type: 'submit', requestId, text }.
+// The ask's prompts (data.prompts) sit beside it: each posts the same message with
+// promptIndex (the prompt is queued after the turn); Give me more details posts it
+// as { type: 'moreDetails', ... }.
 // Other cards post { type: 'approval' | 'plan' | 'picker' | 'reveal', id, ... }.
 (function () {
     const vscode = acquireVsCodeApi();
@@ -72,8 +75,23 @@
         timerEl.id = 'askTimer';
         const submitBtn = el('button', 'primary', 'Submit answer');
         submitBtn.id = 'btnSubmit';
+        // Beside Send answers: the ask's prompts (answer and queue the prompt after the turn) and Give me more details.
+        const prompts = Array.isArray(data.prompts) ? data.prompts : [];
+        const promptBtns = prompts.map(function (p, pi) {
+            const b = el('button', 'ask-prompt', String(p.label || ''));
+            b.setAttribute('data-prompt-index', String(pi));
+            b.title = 'Answer as the main button does and queue this prompt after the turn: ' + String(p.text || '');
+            b.addEventListener('click', function () { submit(pi); });
+            return b;
+        });
+        const detailsBtn = el('button', 'ask-details', 'Give me more details');
+        detailsBtn.id = 'btnMoreDetails';
+        detailsBtn.title = 'Answer with a request to explain the questions in full and ask them again (template ask-more-details); your words go with it';
+        detailsBtn.addEventListener('click', function () { submit('details'); });
         bar.appendChild(timerEl);
         bar.appendChild(el('div', 'spacer'));
+        bar.appendChild(detailsBtn);
+        promptBtns.forEach(function (b) { bar.appendChild(b); });
         bar.appendChild(submitBtn);
         card.appendChild(titleEl);
         card.appendChild(runLine(i));
@@ -120,6 +138,8 @@
         function lock() {
             submitted = true;
             submitBtn.disabled = true;
+            detailsBtn.disabled = true;
+            promptBtns.forEach(function (b) { b.disabled = true; });
             choiceButtons.forEach(function (b) { b.disabled = true; });
             notes.forEach(function (n) { if (n) { n.disabled = true; } });
         }
@@ -201,22 +221,30 @@
             answerEl.rows = 4;
         }
 
-        function submit() {
+        /**
+         * Answer: `how` undefined — as it is; a number — with the ask's prompt of that
+         * index (`promptIndex`, queued after the turn); 'details' — Give me more details.
+         */
+        function submit(how) {
             if (submitted) { return; }
             lock();
+            let msg;
             if (selectsAnswers) {
                 const answers = questions.map(function (_q, qi) {
                     const a = { text: notes[qi] ? notes[qi].value : '' };
                     if (selected[qi] !== undefined) { a.choiceId = selected[qi]; }
                     return a;
                 });
-                vscode.postMessage({ type: 'answers', requestId: requestId, answers: answers, text: answerEl.value });
-                return;
+                msg = { type: 'answers', requestId: requestId, answers: answers, text: answerEl.value };
+            } else {
+                msg = { type: 'submit', requestId: requestId, text: answerEl.value };
             }
-            vscode.postMessage({ type: 'submit', requestId: requestId, text: answerEl.value });
+            if (how === 'details') { msg.type = 'moreDetails'; }
+            if (typeof how === 'number') { msg.promptIndex = how; }
+            vscode.postMessage(msg);
         }
 
-        submitBtn.addEventListener('click', submit);
+        submitBtn.addEventListener('click', function () { submit(); });
         function submitOnCtrlEnter(e) {
             if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); submit(); }
         }

@@ -37,11 +37,14 @@ function postState(): void {
     void panel.webview.postMessage({ type: 'state', interactions: userInteractions.views(), ...(selection ?? {}) });
 }
 
+/** A question's messages (by request id): Submit, Send answers (with a prompt: `promptIndex`), a choice, Give me more details. */
+const QUESTION_MESSAGES = ['submit', 'answers', 'choice', 'moreDetails'];
+
 /** The webview's messages: a question's (by request id) or another interaction's (by id). */
 function onMessage(msg: Record<string, unknown>): void {
     const type = String(msg?.type ?? '');
-    const id = type === 'submit' || type === 'answers' || type === 'choice' ? String(msg.requestId ?? '') : String(msg.id ?? '');
-    if (!id || !['submit', 'answers', 'choice', 'approval', 'plan', 'picker', 'reveal'].includes(type)) { return; }
+    const id = QUESTION_MESSAGES.includes(type) ? String(msg.requestId ?? '') : String(msg.id ?? '');
+    if (!id || ![...QUESTION_MESSAGES, 'approval', 'plan', 'picker', 'reveal'].includes(type)) { return; }
     const interaction = userInteractions.get(id);
     if (!interaction?.respond) {
         void vscode.window.showInformationMessage('That question was already closed; your answer was not sent.');

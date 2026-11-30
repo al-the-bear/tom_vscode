@@ -43,6 +43,7 @@ import { registerAskCancel } from './askOwners';
 
 import { currentInteractionRun, currentQueueItemId, whileWaitingForUser } from './userWaits';
 import { layoutChoices, type AskChoice, type QuestionLayout } from '../utils/askChoices';
+import type { AskPrompt } from '../utils/askPrompts';
 
 /** The answer of a question whose prompt ended before the user answered. */
 export const ASK_OWNER_ENDED_NOTE = 'The prompt that asked this question has ended; the question was closed unanswered.';
@@ -72,6 +73,10 @@ export interface PendingAsk {
     queueItemId?: string;
     /** The process run the asking turn works in (`default` outside any run). */
     run: string;
+    /** Prompts offered beside Send answers (utils/askPrompts.ts); queued after the turn when one is clicked. Empty when none. */
+    prompts: AskPrompt[];
+    /** The session the asking turn runs in, where a clicked prompt is queued; unset outside a session. */
+    session?: string;
 }
 
 /** Parameters for {@link AskUserRegistry.begin}. */
@@ -80,6 +85,10 @@ export interface BeginAskParams {
     title?: string;
     /** Buttons in the questions, already checked (utils/askChoices.ts validateChoices). */
     choices?: AskChoice[];
+    /** Prompts beside Send answers, already checked (utils/askPrompts.ts checkAskPrompts). */
+    prompts?: AskPrompt[];
+    /** The asking turn's session. */
+    session?: string;
     /**
      * How long to wait before resolving with `fallbackPrompt`. Omitted, zero or
      * negative means **wait indefinitely** — no timer is armed at all.
@@ -220,6 +229,8 @@ export class AskUserRegistry {
             timeoutAt: timeoutMs === undefined ? undefined : createdAt + timeoutMs,
             ...(currentQueueItemId() ? { queueItemId: currentQueueItemId() } : {}),
             run,
+            prompts: params.prompts?.slice() ?? [],
+            ...(params.session ? { session: params.session } : {}),
         };
         return new Promise<string>((resolve) => {
             const timer = timeoutMs === undefined ? undefined : this.setTimer(timeoutMs, () => {

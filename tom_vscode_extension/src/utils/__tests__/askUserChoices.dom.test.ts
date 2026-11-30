@@ -14,6 +14,9 @@
  *        at different markers; a choice's `edit` text fills its question's note when selected (also when
  *        preselected) and goes out again when another is selected or the choice is cleared — unless the user
  *        changed it, which then stays; Send answers sends the note as edited
+ *   AQ-5 (vscimpb185) the ask's prompts sit beside the main button, and Give me more details on every ask: a prompt
+ *        posts the answer (Send answers' or Submit's) with its `promptIndex`; Give me more details posts it as
+ *        `moreDetails`; one click locks every button
  */
 
 import test, { describe } from 'node:test';
@@ -29,7 +32,7 @@ const media = (file: string): string => readFileSync(join(ROOT, 'media', 'askUse
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Win = any;
 
-function panel(t: { after(fn: () => void): void }, questions: string[], choices: AskChoice[]) {
+function panel(t: { after(fn: () => void): void }, questions: string[], choices: AskChoice[], prompts: Array<{ label: string; text: string }> = []) {
     const shell = media('index.html');
     const body = shell.slice(shell.indexOf('<body>') + 6, shell.indexOf('<script'));
     const dom = new JSDOM(`<body>${body}</body>`, { runScripts: 'outside-only' });
@@ -37,7 +40,7 @@ function panel(t: { after(fn: () => void): void }, questions: string[], choices:
     t.after(() => w.close());
     const posted: Array<Record<string, unknown>> = [];
     w.acquireVsCodeApi = () => ({ postMessage: (m: Record<string, unknown>) => posted.push(JSON.parse(JSON.stringify(m))) });
-    w.__INIT__ = { requestId: 'req-1', questions, choices, layout: layoutChoices(questions, choices) };
+    w.__INIT__ = { requestId: 'req-1', questions, choices, layout: layoutChoices(questions, choices), prompts };
     w.eval(media('main.js'));
     const items = (): Win[] => [...w.document.querySelectorAll('#askQuestions > li')];
     return { w, posted, items };
@@ -150,5 +153,26 @@ describe('question panel: choice buttons', () => {
         q.w.document.querySelector('[data-choice-id="p"]').click();
         assert.equal(q.w.document.querySelector('.ask-note').value, '');
         assert.ok(!q.w.document.querySelector('[data-choice-id="p"]').classList.contains('selected'));
+    });
+    test('AQ-5: the ask\'s prompts and Give me more details', (t) => {
+        const prompts = [{ label: 'Then publish', text: 'Publish the <release>.' }, { label: 'Then tag', text: 'Tag it.' }];
+        const p = panel(t, ['Ship it? {{choice:more}}'], CHOICES.slice(1, 2), prompts);
+        const bar = p.w.document.querySelector('.ask-bar');
+        assert.deepEqual([...bar.querySelectorAll('button')].map((b: Win) => b.textContent), ['Give me more details', 'Then publish', 'Then tag', 'Send answers']);
+        assert.match(bar.querySelector('[data-prompt-index="0"]').title, /queue this prompt after the turn: Publish the <release>\./);
+        p.w.document.querySelector('[data-choice-id="more"]').click();
+        p.w.document.getElementById('askAnswer').value = 'today';
+        bar.querySelector('[data-prompt-index="1"]').click();
+        assert.deepEqual(p.posted, [{ type: 'answers', requestId: 'req-1', answers: [{ text: '', choiceId: 'more' }], text: 'today', promptIndex: 1 }]);
+        assert.equal([...bar.querySelectorAll('button')].every((b: Win) => b.disabled), true, 'every button locks');
+        bar.querySelector('#btnMoreDetails').click();
+        assert.equal(p.posted.length, 1, 'once');
+        // Without choices and prompts: Give me more details beside Submit.
+        const q = panel(t, ['Why?'], []);
+        const qbar = q.w.document.querySelector('.ask-bar');
+        assert.deepEqual([...qbar.querySelectorAll('button')].map((b: Win) => b.textContent), ['Give me more details', 'Submit answer']);
+        q.w.document.getElementById('askAnswer').value = 'what is X?';
+        qbar.querySelector('#btnMoreDetails').click();
+        assert.deepEqual(q.posted, [{ type: 'moreDetails', requestId: 'req-1', text: 'what is X?' }]);
     });
 });

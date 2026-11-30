@@ -995,7 +995,13 @@ function renderAskQuestion(ask, itemSafe, askSafe) {
     + '<textarea id="askText-' + escapeHtml(String(ask.id)) + '" class="item-ask-text keep-focus" rows="3" placeholder="Your answer (Ctrl/Cmd+Enter sends)"'
     + ' oninput="askDraft(\'' + askSafe + '\', this.value)" onkeydown="askKey(event, \'' + itemSafe + '\', \'' + askSafe + '\')">' + escapeHtml(draft) + '</textarea>'
     + '<div class="item-ask-bar"><button type="button" class="item-ask-btn primary" data-ask-action="send" onclick="event.stopPropagation();askSend(\'' + itemSafe + '\', \'' + askSafe + '\')"'
-    + ' title="Answer the question from here; it closes everywhere (the user-input panel, Telegram)">Send</button></div>';
+    + ' title="Answer the question from here; it closes everywhere (the user-input panel, Telegram)">Send</button>'
+    + (Array.isArray(ask.data.prompts) ? ask.data.prompts : []).map(function(p, pi) {
+      return ' <button type="button" class="item-ask-btn" data-ask-prompt="' + pi + '" onclick="event.stopPropagation();askSend(\'' + itemSafe + '\', \'' + askSafe + '\', ' + pi + ')"'
+        + ' title="' + escapeHtml('Answer as Send does and queue this prompt after the turn: ' + String(p.text || '')) + '">' + escapeHtml(String(p.label || '')) + '</button>';
+    }).join('')
+    + ' <button type="button" class="item-ask-btn" data-ask-action="details" onclick="event.stopPropagation();askSend(\'' + itemSafe + '\', \'' + askSafe + '\', \'details\')"'
+    + ' title="Answer with a request to explain the questions in full and ask them again (template ask-more-details)">Give me more details</button></div>';
 }
 
 function renderAskPicker(ask, itemSafe, askSafe) {
@@ -1092,9 +1098,11 @@ function askKey(e, itemId, askId) {
 /**
  * Send a question's answer: with answer choices, every question's selected
  * choice and the text (the user-input panel's Send answers); without, the
- * text (its Submit).
+ * text (its Submit). `how`: a number — the ask's prompt of that index, queued
+ * after the turn with the answer (`promptIndex`); `'details'` — Give me more
+ * details (`moreDetails`, the answers and text as the user's words).
  */
-function askSend(itemId, askId) {
+function askSend(itemId, askId, how) {
   var ask = waitUiState('__askViews')[askId];
   if (!ask) { return; }
   var field = document.getElementById('askText-' + askId);
@@ -1108,10 +1116,17 @@ function askSend(itemId, askId) {
       if (sel[qi] !== undefined) { a.choiceId = sel[qi]; }
       return a;
     });
-    askPost(itemId, askId, { type: 'answers', requestId: askId, answers: answers, text: text });
+    askPost(itemId, askId, askMessage(how, { type: 'answers', requestId: askId, answers: answers, text: text }));
     return;
   }
-  askPost(itemId, askId, { type: 'submit', requestId: askId, text: text });
+  askPost(itemId, askId, askMessage(how, { type: 'submit', requestId: askId, text: text }));
+}
+
+/** The message of an answer `how` it is sent: as it is, with a prompt (`promptIndex`), or as Give me more details. */
+function askMessage(how, msg) {
+  if (how === 'details') { msg.type = 'moreDetails'; return msg; }
+  if (typeof how === 'number') { msg.promptIndex = how; }
+  return msg;
 }
 
 // eslint-disable-next-line no-unused-vars -- called by a picker item's onclick
