@@ -29,6 +29,10 @@
  *   utils/questSync.ts; each quest's outcome is shown on its row until the
  *   next action.
  *
+ * - **Migrate…** the selected folder quests into a single-quest repository
+ *   each or one multi-quest repository, with their history
+ *   ({@link migrateFlow} over utils/questMigrate.ts).
+ *
  * The view refreshes when `quests.yaml`, `.gitignore`, a workspace file or a
  * quest folder changes, and on Refresh. The command `tomAi.showQuestManagement`
  * opens it (the former AI Workspace Quests editor merged into it).
@@ -55,6 +59,7 @@ import { QUEST_ID_PATTERN, defaultQuestName } from '../utils/questScaffold';
 import { applyQuestGitFix, countFiles, formatDryRunLines, questFormatDryRun, type QuestMigrationContext } from '../utils/questCheckFixes';
 import { GIT_QUEST_FIXES } from '../utils/questRegistry';
 import { hostSlugOf } from '../utils/hostSlug';
+import { migrateFolderQuests, type MigrationTarget } from '../utils/questMigrate';
 import { questPull, questPush, questStatus, questsToSetUp, removeFromMachine, setUpThisMachine, type QuestOutcome } from '../utils/questSync';
 import { loadWebviewHtml } from '../utils/webviewLoader';
 import { layoutWorkspaceFolder } from '../utils/workspaceLayout';
@@ -75,6 +80,8 @@ export interface QuestManagementDeps {
     runners: QuestRunners;
     /** What the format migration of one quest needs from the window (host, its lock); none: that fix is refused. */
     migration?(): QuestMigrationContext | undefined;
+    /** Where Migrate… makes its scratch clones (default: the workspace folder's `ztmp/`). */
+    scratchDir?(): string | undefined;
 }
 
 export const liveQuestManagementDeps: QuestManagementDeps = {
@@ -533,6 +540,61 @@ export async function setUpFlow(d: QuestManagementDeps, dialog: QuestDialog): Pr
 }
 
 /** Remove the selected quests: from this workspace (the pick), or from this machine (the checkout, confirmed). */
+/**
+ * Migrate… the selected folder quests: the target (a single-quest repository each — an existing empty URL or a
+ * new GitHub repository per quest — or one multi-quest repository), a confirmation naming what happens, then the
+ * migration with each quest's outcome.
+ */
+export async function migrateFlow(d: QuestManagementDeps, dialog: QuestDialog, ids: readonly string[]): Promise<QuestOutcomesResult> {
+    const aiRoot = d.aiRoot();
+    if (!aiRoot) { return { error: 'This window has no _ai folder.' }; }
+    if (!ids.length) { return { error: 'Select the folder quests first.' }; }
+    const kind = await dialog.pick([
+        { label: '$(repo) A single-quest repository each', description: 'branch main of a repository of its own', value: 'repo' },
+        { label: '$(repo-forked) One multi-quest repository', description: 'a branch quest/<id> per quest', value: 'multi' },
+    ], `Migrate ${ids.join(', ')} into`);
+    if (!kind) { return {}; }
+    let target: MigrationTarget;
+    let where: string;
+    if (kind === 'repo') {
+        const quests: Record<string, { url?: string; create?: { owner: string; name: string } }> = {};
+        for (const id of ids) {
+            const source = await dialog.pick([
+                { label: '$(link) An existing empty repository…', description: 'its URL; it must not have a branch main', value: 'url' },
+                { label: '$(github) A new GitHub repository…', description: 'private, Actions off, created after a confirmation', value: 'create' },
+            ], `Migrate ${id}: its repository`);
+            if (!source) { return {}; }
+            if (source === 'url') {
+                const url = await dialog.input({ title: `Migrate ${id}: the repository's URL`, prompt: 'e.g. git@github.com:owner/quest_x.git', validate: (v) => (v ? undefined : 'Enter the URL.') });
+                if (!url) { return {}; }
+                quests[id] = { url };
+            } else {
+                const create = await askNewGithubRepository(d, dialog, aiRoot, `quest_${id}`, `${id}'s repository`);
+                if (!create) { return {}; }
+                quests[id] = { create };
+            }
+        }
+        target = { kind: 'repo', quests };
+        where = ids.map((id) => `${id} → ${quests[id].url ?? `${quests[id].create!.owner}/${quests[id].create!.name} (new)`}`).join(', ');
+    } else {
+        const repo = await askMultiRepository(d, dialog, aiRoot, true, 'quests');
+        if (!repo) { return {}; }
+        target = { kind: 'multi', ...repo };
+        where = `${repo.repo}${repo.url ? ` (${repo.url})` : repo.create ? ` (${repo.create.owner}/${repo.create.name}, new)` : ''}, a branch quest/<id> each`;
+    }
+    const ok = await dialog.confirm(`Migrate ${ids.length} folder quest${ids.length === 1 ? '' : 's'} into repositories?`,
+        `${where}.\n\nPer quest: its history is split out of a fresh clone of _ai (git filter-repo) and pushed with the quest rules; then one _ai commit removes the folder from _ai and registers the quest in quests.yaml; the folder becomes the checkout, its machine-local files kept. `
+        + 'Refused for a quest with uncommitted work in its folder. A refused _ai commit leaves _ai as it was. The _ai commits are not pushed: push _ai yourself.', 'Migrate');
+    if (!ok) { return {}; }
+    const root = d.workspaceRoot();
+    const scratchDir = d.scratchDir?.() ?? (root ? path.join(root, 'ztmp') : path.join(aiRoot, '..', 'ztmp'));
+    try {
+        return summarize('Migrate', await dialog.progress(`Migrating ${ids.join(', ')}…`, () => migrateFolderQuests(aiRoot, ids, target, { workspace: d.workspace(), runners: d.runners, git: d.git, scratchDir })));
+    } catch (e) {
+        return { error: `Migrate: ${e instanceof Error ? e.message : String(e)}` };
+    }
+}
+
 export async function removeFlow(d: QuestManagementDeps, dialog: QuestDialog, ids: readonly string[]): Promise<QuestOutcomesResult> {
     const aiRoot = d.aiRoot();
     if (!aiRoot) { return { error: 'This window has no _ai folder.' }; }
@@ -665,9 +727,11 @@ class QuestManagementViewProvider implements vscode.WebviewViewProvider {
                 case 'pull':
                 case 'push':
                 case 'setUp':
-                case 'remove': {
+                case 'remove':
+                case 'migrate': {
                     const r = msg.type === 'setUp' ? await setUpFlow(this.deps, liveQuestDialog)
                         : msg.type === 'remove' ? await removeFlow(this.deps, liveQuestDialog, ids)
+                            : msg.type === 'migrate' ? await migrateFlow(this.deps, liveQuestDialog, ids)
                             : await syncFlow(this.deps, liveQuestDialog, msg.type, ids);
                     if (r.outcomes) { this.outcomes = new Map(r.outcomes.filter((o) => o.id).map((o) => [o.id, { ok: o.ok, message: o.message }])); }
                     this.post(r.message, r.error);

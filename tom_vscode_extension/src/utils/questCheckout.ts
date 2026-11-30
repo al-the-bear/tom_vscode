@@ -46,8 +46,11 @@ import {
     registerQuest,
 } from './questRegistry';
 
-/** Runs a command with `args` in `cwd`; answers stdout, rejects with the command's message on a failure. */
-export type QuestCommandRunner = (args: string[], cwd: string) => Promise<string>;
+/**
+ * Runs a command with `args` in `cwd`; answers stdout, rejects with the command's message on a failure.
+ * `env` adds variables for that call (e.g. `GIT_INDEX_FILE` for a commit built in a temporary index).
+ */
+export type QuestCommandRunner = (args: string[], cwd: string, env?: Record<string, string>) => Promise<string>;
 
 export interface QuestRunners {
     git: QuestCommandRunner;
@@ -58,8 +61,8 @@ export interface QuestRunners {
 export function commandRunner(command: string, env: NodeJS.ProcessEnv = process.env): QuestCommandRunner {
     // eslint-disable-next-line @typescript-eslint/naming-convention -- an environment variable
     const quiet = { GIT_TERMINAL_PROMPT: '0' };
-    return (args, cwd) => new Promise((resolve, reject) => {
-        execFile(command, args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 10 * 60 * 1000, env: { ...env, ...quiet } }, (error, stdout, stderr) => {
+    return (args, cwd, extra) => new Promise((resolve, reject) => {
+        execFile(command, args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 10 * 60 * 1000, env: { ...env, ...extra, ...quiet } }, (error, stdout, stderr) => {
             if (error) {
                 const detail = (stderr || error.message).trim().split('\n').filter((l) => !/^(hint|warning):/.test(l)).join(' ').trim();
                 reject(new Error(`${command} ${args.join(' ')}: ${detail || error.message}`));
@@ -270,7 +273,7 @@ export async function newRepoQuest(aiRoot: string, o: NewRepoQuestOptions, runne
 }
 
 /** The multi-quest repository of `repo`: its URL from `quests.yaml`, or the one given for a new repository. */
-function multiRepoUrl(aiRoot: string, repo: string, url?: string): { url: string; isNew: boolean } {
+export function multiRepoUrl(aiRoot: string, repo: string, url?: string): { url: string; isNew: boolean } {
     const known = readQuestRegistry(aiRoot).registry.repos[repo];
     if (known) {
         if (url && url !== known.url) { throw new Error(`The repository ${repo} of quests.yaml is ${known.url}, not ${url}.`); }
@@ -307,7 +310,7 @@ export async function ensureBareClone(aiRoot: string, repo: string, url: string,
 }
 
 /** Give the repository a `main` holding the README when it has none. Answers whether it did. */
-async function ensureMultiRepoMain(repo: string, bare: string, runners: QuestRunners): Promise<boolean> {
+export async function ensureMultiRepoMain(repo: string, bare: string, runners: QuestRunners): Promise<boolean> {
     if (await remoteHasBranch('origin', 'main', runners, bare)) { return false; }
     const tmp = `${bare}.main-readme`;
     fs.rmSync(tmp, { recursive: true, force: true });

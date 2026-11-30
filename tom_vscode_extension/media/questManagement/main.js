@@ -6,7 +6,7 @@
 // action; {type: 'details', id, details} answers a click on a row.
 // The page sends: ready, refresh, pick / unpick {ids}, allQuests,
 // fix {kind, quest, fix}, details {id}, openRegistry, openPickFile,
-// revealFolder {id}, newQuest, addQuest, status / pull / push / remove {ids},
+// revealFolder {id}, newQuest, addQuest, status / pull / push / remove / migrate {ids},
 // setUp (the host asks the rest in VS Code's dialogs). A row shows the outcome
 // of the last of those actions for its quest (state.quests[].outcome). The filter narrows the rows by id and short description
 // (select all takes the rows shown). The selection (checkboxes), the row shown
@@ -161,7 +161,7 @@
         var b = ev.target.closest && ev.target.closest('button[data-action]');
         if (!b) { return; }
         var action = b.getAttribute('data-action');
-        if (['pick', 'unpick', 'status', 'pull', 'push', 'remove'].indexOf(action) >= 0) { vscode.postMessage({ type: action, ids: selectedIds() }); return; }
+        if (['pick', 'unpick', 'status', 'pull', 'push', 'remove', 'migrate'].indexOf(action) >= 0) { vscode.postMessage({ type: action, ids: selectedIds() }); return; }
         vscode.postMessage({ type: action });
     });
     selectAllEl.addEventListener('change', function () {

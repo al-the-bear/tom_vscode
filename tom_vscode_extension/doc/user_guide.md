@@ -132,7 +132,7 @@ its folder, its state (with the branch or URL checked out when it differs from
 its entry), the files and folders at the top of its folder, and **Show in the
 Explorer**.
 
-**The toolbar:** **New quest**, **Add quest**, **Status**, **Pull**, **Push**, **Set up**, **Remove…** (below), **Pick** / **Unpick** the selected quests for this workspace
+**The toolbar:** **New quest**, **Add quest**, **Status**, **Pull**, **Push**, **Set up**, **Remove…**, **Migrate…** (below), **Pick** / **Unpick** the selected quests for this workspace
 (the first change of a workspace without a list writes the list from every
 quest), **All quests** (removes the list: the workspace has every quest
 again), refresh, and open `quests.yaml` or the pick file. The view refreshes
@@ -258,7 +258,44 @@ or after a reconcile brought quests made elsewhere.
   refused with the reason. Nothing is deleted in git, and `quests.yaml` keeps
   the entry: **Set up** checks it out again.
 
-Moving folder quests into repositories is done by hand.
+**Migrate…** moves the selected folder quests out of `_ai` into repositories,
+with their history: into a single-quest repository each (an existing empty
+repository by its URL, or a new private GitHub repository per quest, named
+`quest_<id>` by default and created after a confirmation), or into one
+multi-quest repository (one of `quests.yaml`, another by URL and name, or a
+new GitHub repository), a branch `quest/<id>` per quest. It asks the target,
+names what will happen and asks once more; then, per quest:
+
+1. **Refused**, with the reason, while `_ai` has uncommitted changes or
+   untracked files under the quest's folder (only committed files reach the
+   repository), while `quests.yaml` or `_ai/.gitignore` have uncommitted
+   changes (the migration commits both), or when the target already has the
+   branch (`main` / `quest/<id>`). Before any quest: `_ai` must be a git work
+   tree on a branch, and `git filter-repo` must be installed (the message says
+   how: `brew install git-filter-repo`, `apt install git-filter-repo` or
+   `pip install git-filter-repo`).
+2. **The history:** a fresh clone of `_ai` in the workspace folder's `ztmp/`,
+   where `git filter-repo --subdirectory-filter quests/<id>` keeps the quest's
+   commits with its folder at the top (never in the live `_ai`); the quest rules
+   (`.gitattributes`, `.gitignore`, as New quest writes them) are added in one
+   more commit, and the branch is pushed to the target.
+3. **The checkout** is made beside the folder: the clone, or the worktree of
+   the bare clone tracking `origin/quest/<id>`, with `core.hooksPath`.
+4. **One `_ai` commit** removes the folder from `_ai`'s index, registers the
+   quest in `quests.yaml` and adds its folder to the ignore block — the folder
+   leaves `_ai` in the commit that registers it. The commit holds nothing else:
+   changes another session has staged in `_ai` stay staged. It is not pushed;
+   push `_ai` as usual.
+5. **The folder becomes the checkout:** the files the ignore rules kept out of
+   git (session storage, `quest_refresh.<id>.md`, …) move into it.
+
+A quest whose step fails is reported and the next one goes on. Up to the
+commit, `_ai` is not changed: a refused commit restores `quests.yaml` and
+`.gitignore` and removes the checkout. A branch already pushed, or a GitHub
+repository already created, stays, and the outcome says so (migrating the
+quest again then needs another target, or the branch deleted). On an `_ai`
+whose pre-commit hook refuses commits that remove todos, the commit is refused
+for this reason and the quest stays a folder quest.
 
 ### Guidelines Panel
 
