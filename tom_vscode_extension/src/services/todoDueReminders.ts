@@ -19,6 +19,11 @@
  * quest, the todo and why it rings. Completed, cancelled (and, for `remind`
  * and `reminders`, `waiting-for-repeat`) todos ring nothing.
  *
+ * The notification offers **Snooze** (utils/todoSnooze.ts): 5 minutes, 1 hour,
+ * tomorrow at the reminder time, or a chosen time — what it rang comes back
+ * then (`snoozeTodoReminder`). On VS Code it is the message's button; on
+ * Telegram, the `/snooze` commands the message lists.
+ *
  * Only the window of the todo's quest sends (the user's rule for now): the
  * check is given that one quest. The record is in the todo either way, so
  * when more windows send, it still goes out once.
@@ -29,6 +34,9 @@ import {
     describeRemind, describeReminderEntry, isRemindDue, isReminderEntryDue,
     type RemindTodo, type TodoReminderEntry,
 } from '../utils/todoRemind';
+import { describeSnoozeMoment, ringFingerprint, snoozeMoment, type ReminderKind, type SnoozeTarget } from '../utils/todoSnooze';
+
+export type { ReminderKind } from '../utils/todoSnooze';
 
 /** A todo as the check reads it. */
 export type ReminderTodo = DueTodo & RemindTodo & { id: string; title?: string; reminders?: TodoReminderEntry[] };
@@ -42,7 +50,19 @@ export interface DueReminderPort {
     markRemindSent?(questId: string, todoId: string, expected: string, now: Date): boolean;
     /** Check-and-set of `reminders[index]`: true when it was still `entry`, due, and is now acknowledged. Absent: one-shot reminders are not checked. */
     markReminderEntrySent?(questId: string, todoId: string, index: number, entry: TodoReminderEntry, now: Date): boolean;
-    notify(message: string, title: string): Promise<unknown> | unknown;
+    /** Send the notification; `snooze` offers the Snooze action for what it rang (absent: none offered). */
+    notify(message: string, title: string, snooze?: SnoozeOffer): Promise<unknown> | unknown;
+    /** One todo read again, after the ring, for the snooze fingerprint. Absent: no Snooze offered. */
+    readTodo?(questId: string, todoId: string): ReminderTodo | undefined;
+    /** Check-and-set of a snooze (questTodoManager.snoozeTodoReminders): true when it wrote. Absent: no Snooze offered. */
+    snooze?(questId: string, todoId: string, target: SnoozeTarget, until: Date): boolean;
+}
+
+/** The Snooze a notification offers: the todo and what it rang. */
+export interface SnoozeOffer {
+    questId: string;
+    todoId: string;
+    target: SnoozeTarget;
 }
 
 /** One reminder sent. */
@@ -51,9 +71,6 @@ export interface SentDueReminder {
     todoId: string;
     due: string;
 }
-
-/** Why a todo rang at a check. */
-export type ReminderKind = 'due' | 'remind' | 'reminder';
 
 /** One notification sent: the todo and why it rang. */
 export interface SentTodoReminder {
@@ -89,6 +106,7 @@ export async function sendTodoReminders(
         try { todos = port.readTodos(questId); } catch { continue; }
         for (const todo of todos) {
             const kinds: ReminderKind[] = [];
+            const entries: number[] = [];
             const reasons: string[] = [];
             let due: string | undefined;
             const key = `${questId}/${todo.id}`;
@@ -111,6 +129,7 @@ export async function sendTodoReminders(
                         if (!isReminderEntryDue(entry, todo.status, todo.due, now)) { return; }
                         if (port.markReminderEntrySent!(questId, todo.id, index, entry, now)) {
                             if (!kinds.includes('reminder')) { kinds.push('reminder'); }
+                            entries.push(index);
                             reasons.push(`reminder ${describeReminderEntry(entry)}`);
                         }
                     });
@@ -121,7 +140,8 @@ export async function sendTodoReminders(
             if (!kinds.length) { continue; }
             try {
                 const onlyDue = kinds.length === 1 && kinds[0] === 'due';
-                await port.notify(onlyDue ? dueReminderText(questId, todo, today) : todoReminderText(questId, todo, reasons), onlyDue ? 'Todo due' : 'Todo reminder');
+                const offer = snoozeOffer(port, questId, todo.id, kinds, entries);
+                await port.notify(onlyDue ? dueReminderText(questId, todo, today) : todoReminderText(questId, todo, reasons), onlyDue ? 'Todo due' : 'Todo reminder', offer);
                 sent.push({ questId, todoId: todo.id, kinds, ...(due ? { due } : {}) });
             } catch {
                 if (!failed.includes(key)) { failed.push(key); }
@@ -129,6 +149,47 @@ export async function sendTodoReminders(
         }
     }
     return { sent, failed };
+}
+
+/** The Snooze of what a todo rang: its reminder fields as the ring left them. Undefined when the port cannot snooze. */
+function snoozeOffer(port: DueReminderPort, questId: string, todoId: string, kinds: ReminderKind[], entries: number[]): SnoozeOffer | undefined {
+    if (!port.readTodo || !port.snooze) { return undefined; }
+    const after = port.readTodo(questId, todoId);
+    if (!after) { return undefined; }
+    return { questId, todoId, target: { kinds: [...kinds], entries: [...entries], fingerprint: ringFingerprint(after) } };
+}
+
+/** How a snooze went: written, the notification already snoozed (or the todo changed), or a step that does not read. */
+export interface SnoozeResult {
+    ok: boolean;
+    /** The moment it comes back (when written). */
+    until?: Date;
+    message: string;
+}
+
+/**
+ * Snooze what `offer` rang by `step` (utils/todoSnooze.ts `snoozeMoment`:
+ * `5m`, `1h`, `tomorrow` at `time`, or a chosen time) at `now`. The write is
+ * a check-and-set; a lock held by another writer is tried again a few times.
+ */
+export async function snoozeTodoReminder(
+    port: Pick<DueReminderPort, 'snooze'>,
+    offer: SnoozeOffer,
+    step: string,
+    now: Date = new Date(),
+    time?: string,
+    wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+): Promise<SnoozeResult> {
+    const until = snoozeMoment(step, now, reminderTime(time));
+    if (!until) { return { ok: false, message: `Snooze: "${step}" is not a time to come; use 5m, 1h, tomorrow, HH:MM or YYYY-MM-DD HH:MM.` }; }
+    if (!port.snooze) { return { ok: false, message: 'Snooze is not available here.' }; }
+    for (let attempt = 0; attempt < 3; attempt++) {
+        if (port.snooze(offer.questId, offer.todoId, offer.target, until)) {
+            return { ok: true, until, message: `Todo ${offer.todoId} snoozed until ${describeSnoozeMoment(until)}.` };
+        }
+        if (attempt < 2) { await wait(200); }
+    }
+    return { ok: false, message: `Todo ${offer.todoId}: not snoozed — it was snoozed already or has changed since the reminder.` };
 }
 
 /** Send every due-date reminder of `questIds` at `now` (sendTodoReminders with only the due date checked). */
@@ -154,6 +215,13 @@ export function liveDueReminderPort(): DueReminderPort {
         markReminded: (questId, todoId, due, stamp) => manager.markDueReminded(questId, todoId, due, stamp),
         markRemindSent: (questId, todoId, expected, now) => manager.markRemindSent(questId, todoId, expected, now),
         markReminderEntrySent: (questId, todoId, index, entry, now) => manager.markReminderEntrySent(questId, todoId, index, entry, now),
-        notify: (message, title) => notifier.notifyUserLive({ message, title, channel: 'auto' }),
+        notify: (message, title, snooze) => notifier.notifyUserLive({
+            message, title, channel: 'auto',
+            // Loaded only when a Snooze is offered: the handler pulls in the VS Code UI.
+            // eslint-disable-next-line @typescript-eslint/no-require-imports
+            ...(snooze ? { actions: [(require('../handlers/todoSnooze-handler') as typeof import('../handlers/todoSnooze-handler')).snoozeAction(snooze)] } : {}),
+        }),
+        readTodo: (questId, todoId) => manager.findTodoById(questId, todoId) as ReminderTodo | undefined,
+        snooze: (questId, todoId, target, until) => manager.snoozeTodoReminders(questId, todoId, target, until),
     };
 }

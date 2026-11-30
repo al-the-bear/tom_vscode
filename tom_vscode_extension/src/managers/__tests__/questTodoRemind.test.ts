@@ -10,6 +10,9 @@
  *   RR-4 a one-shot reminder rings once (acknowledged), also with two controllers; a changed due lets a `before` one
  *        ring again
  *   RR-5 what one todo has due at a check goes out as one notification
+ *   RR-6 Snooze: the notification offers it; it writes snoozed_until on the entries that rang (acknowledged removed),
+ *        next_remind for the schedule and a one-shot {at} for the due date (due_reminded kept, remind_count unchanged),
+ *        once — a second snooze of the same notification writes nothing; at the moment all three ring again
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- field names are the todo schema's YAML keys (snake_case) */
@@ -24,9 +27,9 @@ import { installVscodeStub } from '../../tools/__tests__/_vscode-stub.js';
 const tmpRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'todo-remind-')));
 installVscodeStub({ workspaceFolders: [tmpRoot] });
 
-import { createTodo, findTodoById, markDueReminded, markReminderEntrySent, markRemindSent, readAllTodos, updateTodo } from '../questTodoManager.js';
+import { createTodo, findTodoById, markDueReminded, markReminderEntrySent, markRemindSent, readAllTodos, snoozeTodoReminders, updateTodo } from '../questTodoManager.js';
 import { createQuestTodoImpl, updateQuestTodoImpl, type QuestTodoFull, type QuestTodoToolsDeps } from '../../tools/quest-todo-tools.js';
-import { sendTodoReminders, type DueReminderPort } from '../../services/todoDueReminders.js';
+import { sendTodoReminders, snoozeTodoReminder, type DueReminderPort, type SnoozeOffer } from '../../services/todoDueReminders.js';
 import { formatRepeatMoment } from '../../utils/todoRepeat.js';
 
 const QUEST = 'remq';
@@ -188,5 +191,47 @@ describe('todo reminders on todo files', () => {
             { title: 'Todo reminder', message: 'Quest remq: todo m — Many: is due today (2026-11-20); reminder (every day at 09:00).' },
             { title: 'Todo due', message: 'Quest remq: todo d — Date is due today (2026-11-20).' },
         ]);
+    });
+
+    test('RR-6: Snooze, for all three kinds, once', async () => {
+        createTodo(QUEST, { id: 's', title: 'Snooze me', description: 'x', status: 'not-started', due: '2026-11-20',
+            remind: { rule: 'daily', time: '09:00' }, next_remind: at(2026, 11, 20, 9),
+            reminders: [{ at: at(2026, 11, 20, 8) }, { at: at(2026, 11, 25, 8) }] } as never);
+        const offers: Array<SnoozeOffer | undefined> = [];
+        const port: DueReminderPort = {
+            ...realPort([]),
+            notify: (_message, _title, snooze) => { offers.push(snooze); },
+            readTodo: (q, id) => findTodoById(q, id) as never,
+            snooze: (q, id, target, until) => snoozeTodoReminders(q, id, target, until),
+        };
+        const ringAt = local(2026, 11, 20, 9, 30);
+        await sendTodoReminders(port, [QUEST], ringAt);
+        const offer = offers[0]!;
+        assert.deepEqual([offer.questId, offer.todoId, offer.target.kinds, offer.target.entries], [QUEST, 's', ['due', 'remind', 'reminder'], [0]]);
+        const rung = findTodoById(QUEST, 's')!;
+        assert.equal(rung.remind_count, 1);
+
+        const done = await snoozeTodoReminder(port, offer, '1h', local(2026, 11, 20, 9, 35));
+        assert.equal(done.ok, true, done.message);
+        assert.equal(done.message, 'Todo s snoozed until 2026-11-20 10:35.');
+        const snoozed = findTodoById(QUEST, 's')!;
+        assert.equal(snoozed.next_remind, at(2026, 11, 20, 10, 35));
+        assert.equal(snoozed.remind_count, 1, 'the snooze does not count');
+        assert.equal(snoozed.due_reminded, rung.due_reminded, 'the due ring stays recorded');
+        assert.deepEqual(snoozed.reminders, [
+            { at: at(2026, 11, 20, 8), snoozed_until: at(2026, 11, 20, 10, 35) },
+            { at: at(2026, 11, 25, 8) },
+            { at: at(2026, 11, 20, 10, 35) },
+        ]);
+
+        const again = await snoozeTodoReminder(port, offer, '5m', local(2026, 11, 20, 9, 36), undefined, async () => undefined);
+        assert.equal(again.ok, false, 'a second snooze of the same notification writes nothing');
+        assert.deepEqual(findTodoById(QUEST, 's')!.reminders, snoozed.reminders);
+        assert.equal((await snoozeTodoReminder(port, offer, 'never', ringAt)).ok, false);
+
+        assert.deepEqual((await sendTodoReminders(port, [QUEST], local(2026, 11, 20, 10, 30))).sent, [], 'nothing before the moment');
+        const back = await sendTodoReminders(port, [QUEST], local(2026, 11, 20, 10, 36));
+        assert.deepEqual(back.sent.map((x) => [x.todoId, x.kinds]), [['s', ['remind', 'reminder']]]);
+        assert.deepEqual(offers.at(-1)?.target.entries, [0, 2], 'the snoozed entry and the due date\'s one rang');
     });
 });

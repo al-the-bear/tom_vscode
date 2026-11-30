@@ -57,9 +57,10 @@ export type NotifyUrgency = 'info' | 'warning' | 'error';
 export type NotifyChannel = 'auto' | 'vscode' | 'statusbar' | 'telegram';
 
 export interface NotificationChannels {
-    showInformation(text: string, opts: { modal: boolean }): Promise<string | undefined>;
-    showWarning(text: string, opts: { modal: boolean }): Promise<string | undefined>;
-    showError(text: string, opts: { modal: boolean }): Promise<string | undefined>;
+    /** `items`: the message's buttons; answers the one clicked. */
+    showInformation(text: string, opts: { modal: boolean; items?: string[] }): Promise<string | undefined>;
+    showWarning(text: string, opts: { modal: boolean; items?: string[] }): Promise<string | undefined>;
+    showError(text: string, opts: { modal: boolean; items?: string[] }): Promise<string | undefined>;
     setStatusBarMessage(text: string, timeoutMs: number): void;
     /**
      * Production wires this to a `fetch('https://api.telegram.org/...')`.
@@ -82,6 +83,21 @@ export interface NotifyUserInput {
     modal?: boolean;
     /** Only effective for `statusbar` channel. Default 5000 (5 s). */
     statusBarTimeoutMs?: number;
+    /**
+     * Actions offered with the message (extension code only, not the tool's
+     * input): on VS Code a button each, `run` called when it is clicked; on
+     * Telegram, which has no buttons here, each action's `telegram` line
+     * (e.g. a bot command) is appended to the message.
+     */
+    actions?: NotifyAction[];
+}
+
+/** An action a notification offers. */
+export interface NotifyAction {
+    label: string;
+    run(): void | Promise<void>;
+    /** The line Telegram shows for it; absent: not offered there. */
+    telegram?: string;
 }
 
 const STATUSBAR_DEFAULT_TIMEOUT = 5_000;
@@ -107,6 +123,9 @@ export async function notifyUserImpl(channels: NotificationChannels, input: Noti
         const prefix = urgencyPrefix(urgency);
         const titleLine = input.title ? `**${input.title}**\n` : '';
         const text = `${prefix} ${titleLine}${input.message}`;
+        const actions = input.actions ?? [];
+        const telegramLines = actions.map((a) => a.telegram).filter((l): l is string => !!l);
+        const telegramText = telegramLines.length ? `${text}\n\n${telegramLines.join('\n')}` : text;
         const modal = input.modal === true;
 
         // -- statusbar
@@ -123,7 +142,7 @@ export async function notifyUserImpl(channels: NotificationChannels, input: Noti
 
         // -- telegram (explicit)
         if (requestedChannel === 'telegram') {
-            const tgPromise = channels.sendTelegram(text);
+            const tgPromise = channels.sendTelegram(telegramText);
             if (!tgPromise) {
                 return err('Telegram channel requested but Telegram is not set up for this quest on this machine: it needs `enabled`, a bot token in the `botTokenEnv` variable and a `defaultChatId` (Status Page → Telegram, or @T: Configure Telegram). Or use `channel: "vscode"`.');
             }
@@ -136,7 +155,7 @@ export async function notifyUserImpl(channels: NotificationChannels, input: Noti
 
         // -- vscode (explicit)
         if (requestedChannel === 'vscode') {
-            const dismissedBy = await showByUrgency(channels, urgency, text, modal);
+            const dismissedBy = await showByUrgency(channels, urgency, text, modal, actions);
             return ok({
                 channel: 'vscode',
                 urgency,
@@ -147,14 +166,14 @@ export async function notifyUserImpl(channels: NotificationChannels, input: Noti
         }
 
         // -- auto: try Telegram first when configured, fall back to vscode toast
-        const tgPromise = channels.sendTelegram(text);
+        const tgPromise = channels.sendTelegram(telegramText);
         if (tgPromise) {
             const result = await tgPromise;
             if (result.ok) {
                 return ok({ channel: 'telegram', urgency, autoFallback: false, timestamp: new Date().toISOString() });
             }
             // Telegram tried + failed → fall through to vscode
-            const dismissedBy = await showByUrgency(channels, urgency, text, modal);
+            const dismissedBy = await showByUrgency(channels, urgency, text, modal, actions);
             return ok({
                 channel: 'vscode',
                 urgency,
@@ -166,7 +185,7 @@ export async function notifyUserImpl(channels: NotificationChannels, input: Noti
             });
         }
         // No Telegram configured: vscode straight away
-        const dismissedBy = await showByUrgency(channels, urgency, text, modal);
+        const dismissedBy = await showByUrgency(channels, urgency, text, modal, actions);
         return ok({
             channel: 'vscode',
             urgency,
@@ -186,12 +205,18 @@ export async function notifyUserImpl(channels: NotificationChannels, input: Noti
  * without buttons that has slid into the Notification Center stays open there
  * until the user clears it — awaiting it held the agent's turn indefinitely.
  */
-async function showByUrgency(channels: NotificationChannels, urgency: NotifyUrgency, text: string, modal: boolean): Promise<string | undefined> {
-    const shown = urgency === 'error' ? channels.showError(text, { modal })
-        : urgency === 'warning' ? channels.showWarning(text, { modal })
-            : channels.showInformation(text, { modal });
-    if (modal) { return shown; }
-    void Promise.resolve(shown).catch(() => { /* a toast that failed to show changes nothing */ });
+async function showByUrgency(channels: NotificationChannels, urgency: NotifyUrgency, text: string, modal: boolean, actions: NotifyAction[] = []): Promise<string | undefined> {
+    const opts = actions.length ? { modal, items: actions.map((a) => a.label) } : { modal };
+    const shown = urgency === 'error' ? channels.showError(text, opts)
+        : urgency === 'warning' ? channels.showWarning(text, opts)
+            : channels.showInformation(text, opts);
+    // A clicked action runs when it is clicked, however long the toast waits: never awaited here.
+    const clicked = Promise.resolve(shown).then((label) => {
+        const action = actions.find((a) => a.label === label);
+        return action ? Promise.resolve(action.run()).then(() => label) : label;
+    });
+    if (modal) { return clicked; }
+    void clicked.catch(() => { /* a toast that failed to show, or an action that failed, changes nothing here */ });
     return undefined;
 }
 

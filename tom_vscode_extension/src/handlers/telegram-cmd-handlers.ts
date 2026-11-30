@@ -36,6 +36,7 @@ import {
     ParsedTelegramCommand,
 } from './telegram-cmd-parser';
 import { escapeMarkdownV2 } from './telegram-markdown';
+import { snoozeCommand } from './todoSnooze-handler';
 import { listedProjects, nearestListedProject } from '../services/workspaceProjects';
 import {
     parseSendPromptArgs,
@@ -1149,6 +1150,17 @@ export function createCommandRegistry(
             });
         }
     }
+
+    // /snooze — a todo reminder's Snooze: the line the reminder message carries (todoSnooze-handler.ts).
+    registry.register({
+        name: 'snooze',
+        description: 'Snooze a todo reminder (copy the line of the reminder message)',
+        usage: 'snooze <quest> <todo> <target> <5m|1h|tomorrow|HH:MM|YYYY-MM-DD HH:MM>',
+        handler: async (cmd) => {
+            const result = await snoozeCommand(cmd.rawArgs.trim().split(/\s+/).filter(Boolean));
+            return { text: `${result.ok ? '⏰' : '❌'} ${result.message}`, rawText: true };
+        },
+    });
 
     // /stop — special: triggers the stop callback
     registry.register({

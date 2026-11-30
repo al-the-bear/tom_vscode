@@ -26,7 +26,8 @@ import { forceBlockStyle, archiveTodos as archiveTodosInFile, deleteTodos as del
 import { ALL_TODO_FILES, deletedTodoFileName, matchesTodoFileScope, type TodoFileScope } from '../utils/todoArchiveNames';
 import { normaliseTodoDecisions, type TodoDecision } from '../utils/todoDecisions';
 import { loadTodoYaml } from '../utils/todoYamlDocument';
-import { parseRepeatMoment, repeatRuleError, type TodoRepeat } from '../utils/todoRepeat';
+import { formatRepeatMoment, parseRepeatMoment, repeatRuleError, type TodoRepeat } from '../utils/todoRepeat';
+import { applySnooze, type SnoozeTarget } from '../utils/todoSnooze';
 import {
     acknowledgedStamp, advanceRemind, firstRemind, isRemindDue, isReminderEntryDue, moveOnManualRepeat, remindersError, remindRuleError,
     repeatOnDoneWithReminders, ringsAtAll, sameReminderEntry, type RepeatMove, type RepeatMovedTodo, type TodoReminderEntry,
@@ -2404,6 +2405,49 @@ export function markReminderEntrySent(questId: string, todoId: string, index: nu
         if (!sameReminderEntry(current, entry) || !isReminderEntryDue(current, String(item.get('status') ?? 'not-started'), due === undefined || due === null ? undefined : String(due), now)) { return undefined; }
         node.set('acknowledged', acknowledgedStamp(now));
         return { reminders: (list.toJSON() as unknown[]) };
+    });
+}
+
+/**
+ * Snooze what one reminder notification rang (utils/todoSnooze.ts) to
+ * `until`, as a check-and-set under the same lock: true when the todo's
+ * reminder fields were still as the ring left them (`target.fingerprint`) and
+ * the snooze was written — `snoozed_until` on the entries that rang (their
+ * `acknowledged` removed), `next_remind` for the schedule, a one-shot `{at}`
+ * entry for the due date. Of two snoozes of one notification, one writes.
+ */
+export function snoozeTodoReminders(questId: string, todoId: string, target: SnoozeTarget, until: Date): boolean {
+    return checkAndSetTodo(questId, todoId, 'snoozeTodoReminders', (item) => {
+        const text = (key: string): string | undefined => {
+            const v = item.get(key);
+            return v === undefined || v === null ? undefined : String(v);
+        };
+        const list = item.get('reminders', true);
+        const written = applySnooze({
+            // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML keys
+            due_reminded: text('due_reminded'), next_remind: text('next_remind'),
+            reminders: isSeq(list) ? (list.toJSON() as TodoReminderEntry[]) : undefined,
+        }, target, until);
+        if (!written) { return undefined; }
+        if (target.kinds.includes('remind')) { setOrDelete(item, 'next_remind', written.next_remind); }
+        // Edited in place, so the list keeps the form the file writes it in.
+        const moment = formatRepeatMoment(until);
+        for (const index of target.entries) {
+            const node = isSeq(list) ? list.items[index] : undefined;
+            if (isMap(node)) { node.delete('acknowledged'); node.set('snoozed_until', moment); }
+        }
+        if (target.kinds.includes('due')) {
+            if (isSeq(list)) {
+                list.add(new Document().createNode({ at: moment }));
+            } else {
+                const seq = new Document().createNode([{ at: moment }]);
+                item.set('reminders', seq);
+            }
+        }
+        return {
+            ...(target.kinds.includes('remind') ? { next_remind: written.next_remind } : {}), // eslint-disable-line @typescript-eslint/naming-convention -- the todo schema's YAML key
+            reminders: written.reminders,
+        };
     });
 }
 

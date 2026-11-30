@@ -68,6 +68,12 @@ Registered only while a live-conversation forwarder is active for the window.
 | `halt [run]` / `pause [run]` | Pause a run (its auto-send off; its running prompt finishes; default: the window's run). Already paused: says so. |
 | `continue [run]` / `resume [run]` | Resume a run (its auto-send on; default: the window's run). Already running: says so. |
 
+### Todo reminders
+
+| Command | Effect |
+| --- | --- |
+| `snooze <quest> <todo> <target> <step>` | Snooze a todo reminder: what the reminder message rang comes back at the step's moment — `5m`, `1h`, `tomorrow` (at `todoPanel.dueReminderTime`), `HH:MM` or `YYYY-MM-DD HH:MM`. Copy the line the reminder message ends with; it names the quest, the todo and what rang. A notification is snoozed once. |
+
 ### Workspace / tooling
 
 | Command | Aliases | Effect |

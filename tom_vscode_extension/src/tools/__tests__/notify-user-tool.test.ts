@@ -261,3 +261,28 @@ describe('notifyUserImpl — auto channel fallback', () => {
         assert.equal(channels.calls.filter((c) => c.method === 'showInformation').length, 1);
     });
 });
+
+describe('notifyUserImpl — actions (extension code)', () => {
+    test('VS Code: a button per action; clicking it runs the action', async () => {
+        let ran = 0;
+        channels.setVscodeDismissedBy('Snooze…');
+        const r = JSON.parse(await notifyUserImpl(channels, { message: 'ring', actions: [{ label: 'Snooze…', run: () => { ran++; }, telegram: '/snooze x' }] }));
+        assert.equal(r.channel, 'vscode');
+        const info = channels.calls.find((c) => c.method === 'showInformation')!;
+        assert.deepEqual(info.args[1], { modal: false, items: ['Snooze…'] });
+        assert.doesNotMatch(String(info.args[0]), /\/snooze/, 'the Telegram line stays out of the VS Code message');
+        await new Promise((resolve) => setImmediate(resolve));
+        assert.equal(ran, 1);
+    });
+
+    test('Telegram: the actions\' lines are appended; dismissed, nothing runs', async () => {
+        channels.setTelegram({ ok: true });
+        let ran = 0;
+        await notifyUserImpl(channels, { message: 'ring', actions: [{ label: 'Snooze…', run: () => { ran++; }, telegram: '/snooze q t d:1a2b3c4d 5m' }] });
+        assert.match(String(channels.calls.find((c) => c.method === 'sendTelegram')!.args[0]), /ring\n\n\/snooze q t d:1a2b3c4d 5m$/);
+        channels = makeChannels();
+        await notifyUserImpl(channels, { message: 'ring', actions: [{ label: 'Snooze…', run: () => { ran++; } }] });
+        await new Promise((resolve) => setImmediate(resolve));
+        assert.equal(ran, 0, 'closed without a click');
+    });
+});

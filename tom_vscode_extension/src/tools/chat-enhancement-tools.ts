@@ -63,9 +63,9 @@ import {
 
 
 const liveNotificationChannels: NotificationChannels = {
-    async showInformation(text, opts) { return vscode.window.showInformationMessage(text, { modal: opts.modal }); },
-    async showWarning(text, opts) { return vscode.window.showWarningMessage(text, { modal: opts.modal }); },
-    async showError(text, opts) { return vscode.window.showErrorMessage(text, { modal: opts.modal }); },
+    async showInformation(text, opts) { return vscode.window.showInformationMessage(text, { modal: opts.modal }, ...(opts.items ?? [])); },
+    async showWarning(text, opts) { return vscode.window.showWarningMessage(text, { modal: opts.modal }, ...(opts.items ?? [])); },
+    async showError(text, opts) { return vscode.window.showErrorMessage(text, { modal: opts.modal }, ...(opts.items ?? [])); },
     setStatusBarMessage(text, timeoutMs) { vscode.window.setStatusBarMessage(text, timeoutMs); },
     sendTelegram(text) {
         // The quest's Telegram settings (extension_config.<quest>.yaml and its host file), as tomAi_askUser
