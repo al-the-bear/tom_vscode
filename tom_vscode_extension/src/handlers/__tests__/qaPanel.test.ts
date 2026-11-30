@@ -298,7 +298,8 @@ describe('the Q&A page', () => {
         await send({ type: 'ready' });
         assert.equal(lastState().counts.questions, 0);
         // A new entry: counted, and new.
-        appendQaBlocks(QDIR, QUEST, 'otherhost', [{ id: 'q-o2', kind: 'question', time: '2026-11-27T10:30:00.000Z', host: 'otherhost', title: 'Newer', questions: ['?'] }]);
+        // Newer than the read marker, which was set just now: dated after now, not on a fixed day.
+        appendQaBlocks(QDIR, QUEST, 'otherhost', [{ id: 'q-o2', kind: 'question', time: new Date(Date.now() + 60_000).toISOString(), host: 'otherhost', title: 'Newer', questions: ['?'] }]);
         assert.equal(qaNewCounts([QUEST]).questions, 1);
         // The filter: selected quests, then the workspace's (every quest without a list).
         await send({ type: 'filter', filter: { scope: 'selected', selected: ['q2'] } });

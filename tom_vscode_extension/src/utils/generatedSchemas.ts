@@ -12,6 +12,7 @@
  * | `json-schema/roles/`      | `role-config.schema.json`, `role-type.schema.json` |
  * | `json-schema/processes/`  | `process.schema.json`                           |
  * | `json-schema/extension/`  | `tom_vscode_extension.schema.json`              |
+ * | `json-schema/ai/`         | `quests.schema.json` (`_ai/quests.yaml`, utils/questRegistry.ts) |
  * | `json-schema/aspect-guidelines/` | `aspect-guideline.schema.json` (`_ai/aspect_guidelines/<aspect>/aspect.yaml`); `aspect-guideline-section.schema.json` (`section.yaml`, before format version 10, for the migration); `workspace-aspects.schema.json` (`workspace_aspects.yaml`, the workspace level) |
  *
  * Each folder written gets a `.generated-by` file (extension id, version,
@@ -48,13 +49,14 @@ export interface GeneratedSchemaSet {
 
 const PANEL_SCHEMAS = ['chatvars', 'panels', 'prompt', 'queue', 'timed'];
 
-/** The five sets (TD-17 (a), gsel2); sources relative to the extension folder. */
+/** The six sets (TD-17 (a), gsel2, QUEST MANAGEMENT); sources relative to the extension folder. */
 export const GENERATED_SCHEMA_SETS: readonly GeneratedSchemaSet[] = [
     { folder: 'json-schema/panels', files: PANEL_SCHEMAS.map((n) => ({ name: `${n}.schema.json`, source: `resources/schemas/panels/${n}.schema.json` })) },
     { folder: 'json-schema/roles', files: ['role-config', 'role-type'].map((n) => ({ name: `${n}.schema.json`, source: `out/config/${n}.schema.json` })) },
     { folder: 'json-schema/processes', files: [{ name: 'process.schema.json', source: 'out/config/process.schema.json' }] },
     { folder: 'json-schema/extension', files: [{ name: 'tom_vscode_extension.schema.json', source: 'out/config/tom_vscode_extension.schema.json' }] },
     { folder: 'json-schema/aspect-guidelines', files: ['aspect-guideline', 'aspect-guideline-section', 'workspace-aspects'].map((n) => ({ name: `${n}.schema.json`, source: `out/config/${n}.schema.json` })) },
+    { folder: 'json-schema/ai', files: [{ name: 'quests.schema.json', source: 'out/config/quests.schema.json' }] },
 ];
 
 /** Who wrote a generated folder. */

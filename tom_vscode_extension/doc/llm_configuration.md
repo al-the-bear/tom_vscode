@@ -51,10 +51,12 @@ the overlay itself has no effect.
 files it writes and writes them, at start and when the layout changes, into
 the top `.tom` (the root's, or a standalone workspace folder's own):
 `json-schema/panels/`, `json-schema/roles/`, `json-schema/processes/process.schema.json`,
-`json-schema/extension/tom_vscode_extension.schema.json` and
+`json-schema/extension/tom_vscode_extension.schema.json`,
 `json-schema/aspect-guidelines/aspect-guideline.schema.json` (an aspect's
 `aspect.yaml`, § Aspect guidelines) with `aspect-guideline-section.schema.json`
-(its `section.yaml` before `_ai` format version 10). Each folder
+(its `section.yaml` before `_ai` format version 10), and
+`json-schema/ai/quests.schema.json` (`_ai/quests.yaml`, the quests of the `_ai`
+the QUEST MANAGEMENT view keeps). Each folder
 carries a `.generated-by` file (extension id, version, build): a stamped folder
 is kept current, never by an older build than the one that stamped it; an
 unstamped folder whose files are the shipped ones is adopted; one that differs

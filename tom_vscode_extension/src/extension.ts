@@ -98,7 +98,7 @@ import { registerVscResourcesView } from './handlers/vscResourcesView-handler';
 import { registerPrerequisitesView } from './handlers/prerequisitesView-handler';
 import { registerProcessEditor } from './handlers/processEditor-handler';
 import { registerProcessTemplateEditor } from './handlers/processTemplateEditor-handler';
-import { registerAiWorkspaceQuestsEditor } from './handlers/aiWorkspaceQuestsEditor-handler';
+import { registerQuestManagementView } from './handlers/questManagement-handler';
 import { registerGroupPromptEditor } from './handlers/groupPromptEditor-handler';
 import { AnthropicHandler } from './handlers/anthropic-handler';
 import { TwoTierMemoryService } from './services/memory-service';
@@ -508,6 +508,11 @@ export async function activate(context: vscode.ExtensionContext) {
     registerRunsOverviewView(context);
     timeStep('runsOverview', stepStart);
 
+    // @TOM INFO › QUEST MANAGEMENT: _ai/quests.yaml and this workspace's picks (the AI Workspace Quests editor merged into it)
+    stepStart = performance.now();
+    registerQuestManagementView(context);
+    timeStep('questManagement', stepStart);
+
     // @TOM INFO › NOTIFICATIONS: queue and todo events of every window on this machine
     stepStart = performance.now();
     registerNotificationsView(context);
@@ -543,8 +548,6 @@ export async function activate(context: vscode.ExtensionContext) {
     registerPrerequisitesView(context);
     registerProcessEditor(context);
     registerProcessTemplateEditor(context);
-    // AI Workspace Quests: the quests of this workspace, _ai/workspaces/<workspace>.yaml (vscimpb144).
-    registerAiWorkspaceQuestsEditor(context);
     registerGroupPromptEditor(context);
     timeStep('processViews', stepStart);
 

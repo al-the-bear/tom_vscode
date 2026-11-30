@@ -273,7 +273,7 @@ export async function listQuestsImpl(quests: QuestSource, input: ListQuestsInput
 export const LIST_QUESTS_DESCRIPTION =
     'List the quests (folders under `_ai/quests/`), by default the window\'s workspace quests: the ' +
     '`quests` list of `_ai/workspaces/<workspace>.yaml` (`<workspace>` the window\'s root folder name; ' +
-    'edited in the AI Workspace Quests editor), else the quests whose recorded workspace folder is this window\'s, ' +
+    'edited in QUEST MANAGEMENT, @TOM INFO), else the quests whose recorded workspace folder is this window\'s, ' +
     'else every quest. `all: true` (or `scope: "all"`) lists ' +
     'every quest. Answers `{ok, scope, workspace, workspaceFile, workspaceSource (list | recorded | all), ' +
     'listApplied, unknownQuests (listed but missing), allCount, count, quests: [{id, shortDescription}]}` ' +

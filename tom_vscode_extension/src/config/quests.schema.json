@@ -1,0 +1,44 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://tom.al-the-bear.dev/schemas/ai/quests.schema.json",
+    "title": "The quests of an _ai",
+    "description": "_ai/quests.yaml: every quest of this _ai with its type and setup, folder quests included. Written by the QUEST MANAGEMENT view (@TOM INFO); read by the extension (src/utils/questRegistry.ts) and the AI skills. A workspace picks its quests in _ai/workspaces/<workspace>.yaml.",
+    "type": ["object", "null"],
+    "properties": {
+        "quests": {
+            "type": "array",
+            "description": "One entry per quest; the folder is _ai/quests/<id>/.",
+            "items": {
+                "type": "object",
+                "required": ["id", "type"],
+                "properties": {
+                    "id": { "type": "string", "pattern": "^[A-Za-z0-9_]+$", "description": "The quest id, the folder's name." },
+                    "type": {
+                        "enum": ["folder", "repo", "multi"],
+                        "description": "folder: a folder tracked in _ai. repo: a clone of its own repository (url, branch). multi: a worktree of the bare clone _ai/.quest-repos/<repo>.git, branch quest/<id>."
+                    },
+                    "url": { "type": "string", "minLength": 1, "description": "repo: the repository the quest folder is a clone of." },
+                    "branch": { "type": "string", "minLength": 1, "default": "main", "description": "repo: the branch checked out." },
+                    "repo": { "type": "string", "pattern": "^[A-Za-z0-9_]+$", "description": "multi: the name of the repository in repos." }
+                },
+                "allOf": [
+                    { "if": { "properties": { "type": { "const": "repo" } } }, "then": { "required": ["url"] } },
+                    { "if": { "properties": { "type": { "const": "multi" } } }, "then": { "required": ["repo"] } }
+                ],
+                "additionalProperties": false
+            }
+        },
+        "repos": {
+            "type": "object",
+            "description": "The multi-quest repositories by name: one orphan branch quest/<id> per quest, never merged; main holds a README.",
+            "propertyNames": { "pattern": "^[A-Za-z0-9_]+$" },
+            "additionalProperties": {
+                "type": "object",
+                "required": ["url"],
+                "properties": { "url": { "type": "string", "minLength": 1 } },
+                "additionalProperties": false
+            }
+        }
+    },
+    "additionalProperties": false
+}

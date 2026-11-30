@@ -14,6 +14,8 @@ import * as path from 'path';
 import { WsPaths } from '../utils/workspacePaths';
 import { createQuestScaffold, defaultQuestName, questIdProblem, type QuestScaffoldResult } from '../utils/questScaffold';
 import { CREATE_QUEST_COMMAND } from '../utils/setupCommandIds';
+import { registerNewFolderQuest } from '../utils/questRegistry';
+import { windowAiWorkspaceName } from '../services/aiWorkspaceLive';
 
 export { CREATE_QUEST_COMMAND };
 export const OPEN_QUEST_WORKSPACE = 'Open the quest workspace';
@@ -72,8 +74,10 @@ export async function createQuest(args: CreateQuestArgs = {}): Promise<CreateQue
     }) : undefined);
 
     const result = createQuestScaffold(dir, questId, name.trim() || defaultQuestName(questId), new Date(), purpose);
+    const registration = registerNewFolderQuest(path.dirname(dir), questId, windowAiWorkspaceName());
     const message = `Created the quest ${questId} (${result.files.length} files in ${result.folder}). `
-        + `Its todo ${result.todoId} defines the quest with you: run it in the queue or the chat from the quest's workspace.`;
+        + `Its todo ${result.todoId} defines the quest with you: run it in the queue or the chat from the quest's workspace.`
+        + (registration ? ` ${registration}` : '');
     let opened = false;
     if (args.offerOpen === false) {
         void vscode.window.showInformationMessage(message);

@@ -435,8 +435,8 @@
         "category": "@Tom"
       },
       {
-        "command": "tomAi.editor.aiWorkspaceQuests",
-        "title": "@T: Open AI Workspace Quests",
+        "command": "tomAi.showQuestManagement",
+        "title": "@T: Quest Management",
         "category": "@Tom"
       },
       {
@@ -628,6 +628,12 @@
           "id": "tomAi.runsOverview",
           "name": "RUNS",
           "icon": "$(run-all)"
+        },
+        {
+          "type": "webview",
+          "id": "tomAi.questManagement",
+          "name": "QUEST MANAGEMENT",
+          "icon": "$(repo)"
         },
         {
           "type": "webview",

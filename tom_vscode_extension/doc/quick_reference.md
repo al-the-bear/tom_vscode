@@ -177,9 +177,12 @@
   files (live trails, session histories, compacted histories, YAML); the
   migration merges with them, and git can use them once registered for the
   `_ai` repository (offered on an upgrade).
-- **AI workspaces** (`tomAi.editor.aiWorkspaceQuests`, @T: Open AI Workspace
-  Quests): `_ai/workspaces/<workspace>.yaml` lists the workspace's quests; the
-  quest choosers and `tomAi_listQuests` offer them first.
+- **QUEST MANAGEMENT** (@TOM INFO; `tomAi.showQuestManagement`, @T: Quest
+  Management): `_ai/quests.yaml` (every quest: folder, single-quest repo,
+  multi-quest repo) with each quest's state here and a details pane; Pick /
+  Unpick / All quests for `_ai/workspaces/<workspace>.yaml` (the workspace's
+  quests, which the quest choosers and `tomAi_listQuests` offer first); Check
+  and fix of quest folders, registry, picks and the generated ignore block.
 - **The quest overview** opens in the MD Browser the first time a quest's
   window opens on a machine (globalState `tomAi.questOverview.shown`).
 
@@ -206,7 +209,6 @@
 | Role Editor (Roles and Role Types tabs) | `tomAi.rolesEditor` | `tomAi.editor.roles` / `tomAi.editor.roleTypes` (on that tab) |
 | Aspect Guidelines Editor | `tomAi.aspectSectionEditor` | `tomAi.editor.aspectSections`, or *Edit aspects…* in a guideline picker |
 | Process Editor | `tomAi.processEditor` | `tomAi.editor.process` |
-| AI Workspace Quests | `tomAi.aiWorkspaceQuests` | `tomAi.editor.aiWorkspaceQuests` |
 | Process Template Editor | `tomAi.processTemplateEditor` | `tomAi.editor.processTemplates`, or the snippet button of the PROCESS view's action bar |
 | Group Prompt Editor | `tomAi.groupPromptEditor` | `tomAi.editor.groupPrompts`, or the last entry of a todo group's Queue Group Prompt picker (🔁) |
 | Process Action Page | `tomAi.processAction` | The Proceed (▶) button of the PROCESS view's action bar (at a user action Proceed asks for a confirmation instead) |

@@ -43,11 +43,10 @@ Current bottom panel layout:
   `tom_agent_container` and `al_the_bear`), and a workspace works on some of
   the quests. `_ai/workspaces/<workspace>.yaml` lists them (`quests:`; a quest
   may be in several workspaces); `<workspace>` is the name of the window's root
-  folder. **@T: Open AI Workspace Quests** (`tomAi.editor.aiWorkspaceQuests`,
-  also in Extension Tools) shows every quest with a checkbox and its short
-  description: **Save** writes the list (creating the file), **All quests**
-  removes it, **Open the file** shows it as text; a listed quest that no longer
-  exists is named. The workspace's quests come first wherever quests are chosen
+  folder. The **QUEST MANAGEMENT** view (@TOM INFO; *QUEST MANAGEMENT* below)
+  picks and unpicks quests for the workspace and removes the list (**All
+  quests**); a listed quest that no longer exists is a finding of its check.
+  The workspace's quests come first wherever quests are chosen
   — the todo panel's *Workspace quests* scope (where @TOM TODO starts), moving a
   todo to another quest, the done notification's quest in the queue editor, the
   chat panel's quest prompt scopes, `tomAi_listQuests` and
@@ -62,7 +61,9 @@ Current bottom panel layout:
   a sentence or two, creates `_ai/quests/<id>/` with the quest's files (empty
   but for their headings; `short_description.<id>.md` holds its title, that
   purpose or a pointer to the setup todo, and a `**State:**` line) and offers
-  to open the quest's workspace. No table lists the quests: when a window opens
+  to open the quest's workspace. When `_ai/quests.yaml` exists, the new quest is
+  registered there as a folder quest, and a workspace that keeps a pick list
+  picks it. When a window opens
   a quest it records the quest's workspace folder (relative to the root) in the
   quest's `config/extension_config.<quest>.yaml` (`workspaceFolder`), and a
   workspace's quests are its list in `_ai/workspaces/<workspace>.yaml`, else
@@ -71,8 +72,8 @@ Current bottom panel layout:
   `questsetup1_<code>-define-the-quest`, defines the quest with you in question
   rounds when you run it in the queue or the chat, and fills in the short
   description; the quest refresh keeps it current. The quest lists show it
-  (the todo panel's quest scope, the queue editor's quest picker, AI Workspace
-  Quests, `tomAi_listQuests`). Agents run the command with
+  (the todo panel's quest scope, the queue editor's quest picker, QUEST
+  MANAGEMENT, `tomAi_listQuests`). Agents run the command with
   `{ id, name, purpose, offerOpen }` (the `!create quest` pattern prompt does).
 - **No quest is open:** while the window's workspace is not a quest's (quest
   `default`), @CHAT, @WS and the @TOM views PROCESS, QUEST NOTES, QUEST TODOS,
@@ -84,6 +85,78 @@ Current bottom panel layout:
   where it is; not when a restored tab shows it already). It is remembered per
   quest in the VS Code profile's global state (`tomAi.questOverview.shown`);
   afterwards the overview is in @WS › Documentation › Quest Overview.
+
+### QUEST MANAGEMENT
+
+The view **QUEST MANAGEMENT** in the **@TOM INFO** side bar (also
+`@T: Quest Management`, `tomAi.showQuestManagement`, and Extension Tools) keeps
+the quests of this `_ai` and the ones this workspace picks.
+
+**`_ai/quests.yaml`** (schema `.tom/json-schema/ai/quests.schema.json`) lists
+every quest of the `_ai`, folder quests included, with its type and setup:
+
+```yaml
+quests:
+  - {id: al_the_bear, type: folder}
+  - {id: tom_secrets_manager, type: repo, url: git@github.com:al-the-bear/quest_tsm.git, branch: main}
+  - {id: webwork, type: multi, repo: quests}
+repos:                       # multi-quest repositories; a quest's branch is quest/<id>
+  quests: {url: git@github.com:al-the-bear/tom_quests.git}
+```
+
+| Type | `_ai/quests/<id>/` is | Tracked in |
+| --- | --- | --- |
+| `folder` | a folder of `_ai` | `_ai` |
+| `repo` (single-quest repo) | a clone of `url`, branch `branch` (default `main`) | that repository |
+| `multi` (multi-quest repo) | a worktree of the bare clone `_ai/.quest-repos/<repo>.git`, branch `quest/<id>` | that branch |
+
+The folders of the repo-based quests stay out of `_ai` through a generated
+block of `_ai/.gitignore` (between `# >>> QUEST MANAGEMENT` and
+`# <<< QUEST MANAGEMENT`), which the view writes; with a multi-quest
+repository it also holds `.quest-repos/`, the folder of the bare clones. A workspace picks its quests
+in `_ai/workspaces/<workspace>.yaml` (`quests:`); without that file it has
+every quest.
+
+**The list:** every quest of `quests.yaml` (while the file does not exist,
+every quest folder, in italics as not registered), each with a checkbox, its
+pick (a filled circle: picked by this workspace), its type, its repository and
+branch (a folder quest: its short description) and its state on this machine:
+*here* or *missing here* for a folder quest; for a repo-based quest *missing
+here*, *not a checkout*, *clean* or *uncommitted*, with ↑ / ↓ for the commits
+ahead of and behind its upstream as git last fetched them (the view never
+fetches). **All** selects every row the filter shows; the filter matches the
+id and the short description.
+
+**The details** of the quest you click: its type, repository, URL and branch,
+its folder, its state (with the branch or URL checked out when it differs from
+its entry), the files and folders at the top of its folder, and **Show in the
+Explorer**.
+
+**The toolbar:** **Pick** / **Unpick** the selected quests for this workspace
+(the first change of a workspace without a list writes the list from every
+quest), **All quests** (removes the list: the workspace has every quest
+again), refresh, and open `quests.yaml` or the pick file. The view refreshes
+by itself when `quests.yaml`, `.gitignore`, a pick file or a quest folder
+changes.
+
+**Check and fix** runs with every refresh and shows its findings above the
+list, each with its fix buttons:
+
+| Finding | Fix |
+| --- | --- |
+| `_ai/quests.yaml` does not exist | **Register all unregistered folders** (each as a folder quest) |
+| a folder in `_ai/quests/` with no entry | **Register as folder quest**, or all of them at once |
+| a folder with no entry that is a git clone or worktree | reported (no fix in the view) |
+| a folder quest whose folder is missing | **Remove the entry** |
+| a repo-based quest that is not checked out here | **Remove the entry** |
+| a picked id that is no quest | **Drop the pick** |
+| the generated ignore block missing or out of date | **Rewrite the ignore block** |
+| a line of `quests.yaml` that is wrong | reported; the fixes that write `quests.yaml` wait until it is corrected |
+
+Removing an entry also rewrites the ignore block. The view does not clone,
+create or migrate repo-based quests: a repo-based entry and its checkout are
+made by hand (`git clone` into `_ai/quests/<id>/`, or `git worktree add` from
+the bare clone `_ai/.quest-repos/<repo>.git`).
 
 ### Guidelines Panel
 

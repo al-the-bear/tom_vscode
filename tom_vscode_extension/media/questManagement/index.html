@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<!--
+  @TOM INFO › QUEST MANAGEMENT (src/handlers/questManagement-handler.ts). No
+  inline handlers: main.js attaches every listener, so the loader's nonce-only
+  CSP applies. Codicons are loaded by main.js from window.__INIT__.
+-->
+<link rel="stylesheet" href="{{baseUri}}/style.css">
+</head>
+<body>
+<div id="toolbar" class="toolbar">
+  <label class="select-all" title="Select all quests"><input type="checkbox" id="selectAll"> All</label>
+  <button data-action="pick" title="Pick the selected quests for this workspace"><span class="codicon codicon-pass-filled"></span> Pick</button>
+  <button data-action="unpick" title="Unpick the selected quests: this workspace no longer lists them"><span class="codicon codicon-circle-large-outline"></span> Unpick</button>
+  <button data-action="allQuests" title="All quests: remove this workspace's pick list (it then has every quest)"><span class="codicon codicon-check-all"></span></button>
+  <button data-action="refresh" title="Refresh and check again"><span class="codicon codicon-refresh"></span></button>
+  <button data-action="openRegistry" title="Open _ai/quests.yaml"><span class="codicon codicon-file-code"></span></button>
+  <button data-action="openPickFile" title="Open this workspace's pick file (_ai/workspaces/&lt;workspace&gt;.yaml)"><span class="codicon codicon-list-selection"></span></button>
+</div>
+<input id="filter" class="filter" type="search" placeholder="Filter by id or description" aria-label="Filter the quests">
+<div id="message" class="message" hidden></div>
+<div id="findings"></div>
+<div id="list"><div class="muted">Loading…</div></div>
+<div id="details" class="details-pane" hidden></div>
+<script src="{{baseUri}}/main.js"></script>
+</body>
+</html>
