@@ -256,6 +256,11 @@ yearly with `month`; optional `time`, `until`, `count`; `null` removes it). A
 repeated todo set to `completed` is written as `waiting-for-repeat` with
 `next_repeat` and `repeat_count` and a line in its notes (the writers do it,
 `utils/todoRepeat.ts`); once its count or `until` is reached it completes. The
+same write moves its dates (`utils/todoRemind.ts` `moveWithRepeat`): `due`
+becomes the day of `next_repeat` (`due_reminded` removed), `at` reminders move
+by the same step (without a `due`, from the previous `next_repeat` or the day
+it was created), every `reminders` entry loses `acknowledged` and
+`snoozed_until`; a `manual` rule moves them when it is repeated by hand. The
 Timed Requests list's repeated-todo controller (`TimedRequest.kind:
 repeated-todos`) moves due ones back to `not-started`.
 

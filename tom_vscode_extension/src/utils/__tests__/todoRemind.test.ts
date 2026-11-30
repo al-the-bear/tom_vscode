@@ -9,6 +9,10 @@
  *   RM-5 the rule check: `manual` is refused, a repeat rule error is passed on
  *   RM-6 one-shot reminders: their moment (`at`, `before` the due date at `time`), snooze, acknowledged, the checks
  *   RM-7 the rule and the entries in words
+ *   RM-8 a repetition moves a weekly todo's due and both kinds of reminders, acknowledgement and snooze removed
+ *   RM-9 without a due, `at` reminders move by the step from the last scheduled moment (else the day created)
+ *   RM-10 a monthly rule on the last day: the due moves to the next month's last day
+ *   RM-11 a rule that has ended changes nothing; a manual rule moves when repeated by hand
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- field names are the todo schema's YAML keys (snake_case) */
@@ -17,7 +21,8 @@ import assert from 'node:assert/strict';
 
 import {
     acknowledgedStamp, advanceRemind, describeRemind, describeReminderEntry, firstRemind, isRemindDue, isReminderEntryDue,
-    reminderEntryError, reminderEntryMoment, remindersError, remindRuleError, ringsAtAll, sameReminderEntry,
+    moveOnManualRepeat, moveWithRepeat, reminderEntryError, reminderEntryMoment, remindersError, remindRuleError, repeatOnDoneWithReminders,
+    ringsAtAll, sameReminderEntry,
 } from '../todoRemind.js';
 import { formatRepeatMoment, type TodoRepeat } from '../todoRepeat.js';
 
@@ -135,5 +140,66 @@ describe('todo reminders: one-shot reminders', () => {
         assert.equal(describeRemind({ rule: 'after', unit: 'weeks', time: '08:00' }), 'every week after the reminder before at 08:00');
         assert.equal(describeReminderEntry({ at: '2026-11-20T09:00+01:00' }), 'at 2026-11-20 09:00+01:00');
         assert.equal(describeReminderEntry({ before: 'P1DT2H', time: '17:00' }), '1 day 2 hours before the due date at 17:00');
+    });
+
+    test('RM-8: a weekly todo with a due and both kinds of reminders moves with its repetition', () => {
+        const done = repeatOnDoneWithReminders({
+            repeat: { rule: 'weekly', weekdays: ['mon'], time: '09:00' },
+            next_repeat: at(2026, 11, 23, 9), repeat_count: 3,
+            due: '2026-11-23', due_reminded: at(2026, 11, 23, 9),
+            reminders: [
+                { before: 'P1D', time: '17:00', acknowledged: '2026-11-22T16:00:00Z', snoozed_until: at(2026, 11, 22, 18) },
+                { at: at(2026, 11, 22, 18), acknowledged: '2026-11-22T17:00:00Z' },
+            ],
+        }, local(2026, 11, 24, 10));
+        assert.equal(done?.next_repeat, at(2026, 11, 30, 9));
+        assert.equal(done?.repeat_count, 4);
+        assert.deepEqual(done?.move, {
+            due: '2026-11-30', clearDueReminded: true,
+            reminders: [{ before: 'P1D', time: '17:00' }, { at: at(2026, 11, 29, 18) }],
+        });
+        // The `before` entry follows the new due by its definition: Sunday 17:00 before the new Monday.
+        assert.equal(reminderEntryMoment(done!.move!.reminders![0], done!.move!.due)?.getTime(), local(2026, 11, 29, 17).getTime());
+    });
+
+    test('RM-9: without a due, `at` reminders move by the step from the last scheduled moment', () => {
+        const done = repeatOnDoneWithReminders({
+            repeat: { rule: 'weekly', weekdays: ['mon'], time: '09:00' },
+            next_repeat: at(2026, 11, 23, 9),
+            reminders: [{ at: at(2026, 11, 21, 8), acknowledged: '2026-11-21T07:00:00Z' }],
+        }, local(2026, 11, 24, 10));
+        assert.deepEqual(done?.move, { clearDueReminded: false, reminders: [{ at: at(2026, 11, 28, 8) }] });
+        // The first round counts from the day the todo was created, at the rule's time.
+        const first = repeatOnDoneWithReminders({
+            repeat: { rule: 'weekly', weekdays: ['mon'], time: '09:00' }, created: '2026-11-16',
+            reminders: [{ at: at(2026, 11, 21, 8) }],
+        }, local(2026, 11, 17, 10));
+        assert.equal(first?.next_repeat, at(2026, 11, 23, 9));
+        assert.deepEqual(first?.move?.reminders, [{ at: at(2026, 11, 28, 8) }]);
+        // Nothing to count from: the moment stays, the entry rings again.
+        assert.deepEqual(moveWithRepeat({ reminders: [{ at: at(2026, 11, 21, 8), acknowledged: 'x' }] }, local(2026, 11, 30, 9), null),
+            { clearDueReminded: false, reminders: [{ at: at(2026, 11, 21, 8) }] });
+    });
+
+    test('RM-10: a monthly rule on the last day moves the due to the last day of the next month', () => {
+        const rule: TodoRepeat = { rule: 'monthly', day: 'last', time: '09:00' };
+        const dec = repeatOnDoneWithReminders({
+            repeat: rule, next_repeat: at(2026, 11, 30, 9), due: '2026-11-30', reminders: [{ at: at(2026, 11, 28, 12) }],
+        }, local(2026, 12, 1, 10));
+        assert.equal(dec?.next_repeat, at(2026, 12, 31, 9));
+        assert.deepEqual(dec?.move, { due: '2026-12-31', clearDueReminded: true, reminders: [{ at: at(2026, 12, 29, 12) }] });
+        const feb = repeatOnDoneWithReminders({ repeat: rule, next_repeat: at(2027, 1, 31, 9), due: '2027-01-31' }, local(2027, 2, 1, 10));
+        assert.deepEqual(feb?.move, { due: '2027-02-28', clearDueReminded: true });
+    });
+
+    test('RM-11: a rule that has ended (count, until) changes nothing; a manual rule moves when repeated by hand', () => {
+        const fields = { due: '2026-11-30', due_reminded: at(2026, 11, 30, 9), reminders: [{ at: at(2026, 11, 29, 9), acknowledged: 'x' }] };
+        assert.equal(repeatOnDoneWithReminders({ repeat: { rule: 'daily', count: 2 }, repeat_count: 1, ...fields }, local(2026, 11, 30, 10)), null);
+        assert.equal(repeatOnDoneWithReminders({ repeat: { rule: 'daily', time: '09:00', until: '2026-11-30' }, next_repeat: at(2026, 11, 30, 9), ...fields }, local(2026, 11, 30, 10)), null);
+        const manual = repeatOnDoneWithReminders({ repeat: { rule: 'manual' }, ...fields }, local(2026, 11, 30, 10));
+        assert.equal(manual?.status, 'waiting-for-repeat');
+        assert.equal(manual?.move, undefined, 'a manual rule moves nothing when done');
+        assert.deepEqual(moveOnManualRepeat(fields, local(2026, 12, 10, 8)),
+            { due: '2026-12-10', clearDueReminded: true, reminders: [{ at: at(2026, 12, 9, 9) }] });
     });
 });

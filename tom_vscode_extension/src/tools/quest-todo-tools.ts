@@ -336,7 +336,7 @@ const USER_ACTION_SCHEMA = {
     },
     repeat: {
         type: ['object', 'null'],
-        description: 'A repeated todo\'s rule (marked 🔁): set to `completed`, it goes to `waiting-for-repeat` with `next_repeat` instead, and the Timed Requests list\'s repeated-todo controller moves it back to `not-started` when due. It does not ring: reminders are `remind` / `reminders` / `due`. `{rule: manual}` (repeated by hand; a walk runs it again), `{rule: after, every, unit: days|weeks|months|years}`, `{rule: daily, every}`, `{rule: weekly, every, weekdays: [mon…sun]}`, `{rule: monthly|yearly, every, day: 1-31|last | nth: 1-5|last + weekday | working_day: first|last}` (yearly adds `month` 1-12); optional `time` HH:MM, `until` YYYY-MM-DD, `count`. null removes it.',
+        description: 'A repeated todo\'s rule (marked 🔁): set to `completed`, it goes to `waiting-for-repeat` with `next_repeat` instead, and the Timed Requests list\'s repeated-todo controller moves it back to `not-started` when due; its `due` becomes that day and its `reminders` move with it (ringing again). It does not ring: reminders are `remind` / `reminders` / `due`. `{rule: manual}` (repeated by hand; a walk runs it again), `{rule: after, every, unit: days|weeks|months|years}`, `{rule: daily, every}`, `{rule: weekly, every, weekdays: [mon…sun]}`, `{rule: monthly|yearly, every, day: 1-31|last | nth: 1-5|last + weekday | working_day: first|last}` (yearly adds `month` 1-12); optional `time` HH:MM, `until` YYYY-MM-DD, `count`. null removes it.',
     },
     remind: {
         type: ['object', 'null'],

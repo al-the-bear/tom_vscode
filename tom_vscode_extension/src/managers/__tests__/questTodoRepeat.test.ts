@@ -10,6 +10,8 @@
  *   QR-5 a `<prefix>*` walk runs a manual repeated todo that waits, once per walk; it never runs a timed one
  *        before it is due
  *   QR-6 null removes a rule
+ *   QR-7 done, a repeated todo's due becomes the day of next_repeat (due_reminded gone), its `at` reminders move by
+ *        the same step, every entry rings again; a manual one moves when repeated by hand, to that day
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- field names are the todo schema's YAML keys (snake_case) */
@@ -137,5 +139,47 @@ describe('repeated todos: writers, walk, controller', () => {
         updateTodo(QUEST, 'rm1', { repeat: null as never });
         assert.equal(findTodoById(QUEST, 'rm1')?.repeat, undefined);
         assert.doesNotMatch(fs.readFileSync(todoFile, 'utf8'), /^\s+repeat:/m);
+    });
+
+    test('QR-7: the due date and the reminders move with the repetition', () => {
+        const day = (d: Date): string => formatRepeatMoment(d).slice(0, 10);
+        const plusDays = (d: Date, n: number): Date => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n, d.getHours(), d.getMinutes());
+        const today = new Date();
+        const oldDue = plusDays(new Date(today.getFullYear(), today.getMonth(), today.getDate(), 9), -1);
+        createTodo(QUEST, {
+            id: 'moves1', description: 'Daily with reminders', status: 'in-progress', repeat: { rule: 'daily', time: '09:00' },
+            next_repeat: formatRepeatMoment(oldDue), due: day(oldDue), due_reminded: formatRepeatMoment(oldDue),
+            reminders: [
+                { before: 'PT1H', time: '09:00', acknowledged: '2026-01-01T00:00:00Z' },
+                { at: formatRepeatMoment(plusDays(oldDue, -1)), acknowledged: '2026-01-01T00:00:00Z', snoozed_until: formatRepeatMoment(oldDue) },
+            ],
+        } as never);
+        const done = updateTodo(QUEST, 'moves1', { status: 'completed' });
+        assert.equal(done?.status, 'waiting-for-repeat');
+        const next = new Date(done?.next_repeat ?? '');
+        const step = Math.round((new Date(next.getFullYear(), next.getMonth(), next.getDate()).getTime() - new Date(oldDue.getFullYear(), oldDue.getMonth(), oldDue.getDate()).getTime()) / 86400000);
+        assert.equal(done?.due, day(next));
+        assert.equal(done?.due_reminded, undefined);
+        assert.deepEqual(done?.reminders, [
+            { before: 'PT1H', time: '09:00' },
+            { at: formatRepeatMoment(plusDays(oldDue, step - 1)) },
+        ]);
+        assert.doesNotMatch(fs.readFileSync(todoFile, 'utf8'), /acknowledged|snoozed_until|due_reminded/);
+
+        createTodo(QUEST, {
+            id: 'manual2', description: 'By hand', status: 'in-progress', repeat: { rule: 'manual' },
+            due: '2026-01-05', due_reminded: '2026-01-05T09:00Z', reminders: [{ at: '2026-01-04T09:00Z', acknowledged: '2026-01-04T09:00:00Z' }],
+        } as never);
+        const waiting = updateTodo(QUEST, 'manual2', { status: 'completed' });
+        assert.equal(waiting?.due, '2026-01-05', 'a manual rule moves nothing when done');
+        assert.equal(waiting?.reminders?.[0]?.acknowledged, '2026-01-04T09:00:00Z');
+        const back = updateTodo(QUEST, 'manual2', { status: 'not-started' });
+        assert.equal(back?.due, day(new Date()), 'repeated by hand: the due is that day');
+        assert.equal(back?.due_reminded, undefined);
+        assert.equal(back?.reminders?.length, 1);
+        assert.equal(back?.reminders?.[0]?.acknowledged, undefined);
+        const shift = Math.round((new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime() - new Date(2026, 0, 5).getTime()) / 86400000);
+        const atBefore = new Date('2026-01-04T09:00Z');
+        assert.equal(back?.reminders?.[0]?.at, formatRepeatMoment(plusDays(atBefore, shift)));
     });
 });

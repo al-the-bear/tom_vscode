@@ -106,7 +106,7 @@
 - Delete todo (to file) / Delete all cancelled → move to the `-deleted` sibling file (non-completed todos only; recoverable)
 - Sibling naming: first dot-segment suffixed, e.g. `todos.q.todo.yaml` → `todos-archived.q.todo.yaml`; sibling files are terminal (no buttons)
 - Session todos: per session, `history/<host>/sessions/<session>/session-todos.todo.yaml` (unversioned, deleted with the session); the view's session switch shows each session's open count
-- Repeated todos (🔁): done → `waiting-for-repeat` (⏳) until `next_repeat`; ⏭️ Repeat now; the Timed Requests list's Repeated todos entry releases due ones
+- Repeated todos (🔁): done → `waiting-for-repeat` (⏳) until `next_repeat`, `due` moved to that day and the reminders with it; ⏭️ Repeat now; the Timed Requests list's Repeated todos entry releases due ones
 
 ## Quest TODO Panel — todo stack
 

@@ -22,13 +22,21 @@
  *   `snoozed_until`; `acknowledged` (a UTC timestamp) records that it rang or
  *   was dismissed. Nothing rings on a completed, cancelled or
  *   `waiting-for-repeat` todo.
+ * - **A repetition** moves them (`moveWithRepeat`): when a done repeated todo
+ *   gets its `next_repeat`, its `due` becomes that day (`due_reminded`
+ *   removed), its `at` reminders move by the same step, and every entry loses
+ *   `acknowledged` and `snoozed_until`. A manual rule moves them when it is
+ *   repeated by hand.
  *
  * Times are the machine's local time. vscode-free.
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- `next_remind`, `remind_count`, `snoozed_until`: the todo schema's YAML keys */
 
-import { describeRepeat, formatRepeatMoment, nextRepeatAfter, parseRepeatMoment, repeatRuleError, type TodoRepeat } from './todoRepeat';
+import {
+    describeRepeat, formatRepeatMoment, nextRepeatAfter, parseRepeatMoment, repeatOnDone, repeatRuleError,
+    type RepeatedTodo, type RepeatOnDone, type TodoRepeat,
+} from './todoRepeat';
 
 /** The statuses that ring nothing: done, and done-until-it-comes-back. */
 const SILENT = new Set(['completed', 'cancelled', 'waiting-for-repeat']);
@@ -218,4 +226,107 @@ export function describeReminderEntry(entry: TodoReminderEntry): string {
         return v ? `${v} ${name}${v === 1 ? '' : 's'}` : '';
     }).filter(Boolean);
     return `${parts.join(' ') || 'at the time'} before the due date${entry.time ? ` at ${entry.time}` : ''}`;
+}
+
+// ── a repetition moves the due date and the reminders ─────────────────────
+
+/** What a repetition reads of a todo's dates and reminders. */
+export interface RepeatMovedTodo {
+    due?: string;
+    due_reminded?: string;
+    reminders?: TodoReminderEntry[];
+}
+
+/** What a repetition writes: the new `due` (absent: unchanged), whether `due_reminded` goes, the `reminders` list. */
+export interface RepeatMove {
+    due?: string;
+    /** True when the todo has a `due`: its one reminder rings again for the new date. */
+    clearDueReminded: boolean;
+    reminders?: TodoReminderEntry[];
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The local midnight of `date`. */
+const midnight = (date: Date): Date => new Date(date.getFullYear(), date.getMonth(), date.getDate());
+
+/** A `YYYY-MM-DD` date as its local midnight; null when it does not read. */
+function dayOf(text: string | undefined): Date | null {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec((text ?? '').trim());
+    return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
+}
+
+/**
+ * How a repetition to `next` moves a todo's due date and reminders. A todo
+ * with a `due` gets the day of `next` as its new `due` and loses
+ * `due_reminded`; its `before` reminders follow the new `due` by their
+ * definition; its `at` reminders move forward by the same step — the days
+ * between the old `due` and the new one, else the time between
+ * `lastScheduled` (the moment the todo was last scheduled) and `next`;
+ * without either they keep their moment. `acknowledged` and `snoozed_until`
+ * are removed from every entry, so each rings again. The step is counted in
+ * calendar days plus wall-clock minutes, so a reminder keeps its local time
+ * across a daylight-saving change.
+ */
+export function moveWithRepeat(todo: RepeatMovedTodo, next: Date, lastScheduled: Date | null): RepeatMove {
+    const oldDue = dayOf(todo.due);
+    let days = 0;
+    let minutes = 0;
+    let moveAt = false;
+    let due: string | undefined;
+    if (oldDue) {
+        due = formatRepeatMoment(next).slice(0, 10);
+        days = Math.round((midnight(next).getTime() - oldDue.getTime()) / DAY_MS);
+        moveAt = true;
+    } else if (lastScheduled) {
+        days = Math.round((midnight(next).getTime() - midnight(lastScheduled).getTime()) / DAY_MS);
+        minutes = (next.getHours() * 60 + next.getMinutes()) - (lastScheduled.getHours() * 60 + lastScheduled.getMinutes());
+        moveAt = true;
+    }
+    const reminders = todo.reminders?.map((entry): TodoReminderEntry => {
+        const rest: TodoReminderEntry = { ...entry };
+        delete rest.acknowledged;
+        delete rest.snoozed_until;
+        const moment = rest.at ? parseInstant(rest.at) : null;
+        if (!moveAt || !moment) { return rest; }
+        const moved = new Date(moment.getTime());
+        moved.setDate(moved.getDate() + days);
+        moved.setMinutes(moved.getMinutes() + minutes);
+        return { ...rest, at: formatRepeatMoment(moved) };
+    });
+    return { ...(due ? { due } : {}), clearDueReminded: oldDue !== null, ...(reminders ? { reminders } : {}) };
+}
+
+/** A repeated todo as {@link repeatOnDoneWithReminders} reads it. */
+export type RepeatedRemindTodo = RepeatedTodo & RepeatMovedTodo;
+
+/** {@link repeatOnDone} with the move of the due date and the reminders (absent for a manual rule: it moves when repeated by hand). */
+export type RepeatOnDoneMove = RepeatOnDone & { move?: RepeatMove };
+
+/**
+ * What doing a repeated todo at `now` writes, its due date and reminders
+ * included: the rule's next moment and the {@link moveWithRepeat} to it,
+ * counted from the moment the todo was last scheduled (its `next_repeat`,
+ * else the day it was created). Null when the todo is not repeated or its
+ * rule has ended: then nothing moves.
+ */
+export function repeatOnDoneWithReminders(todo: RepeatedRemindTodo, now: Date): RepeatOnDoneMove | null {
+    const outcome = repeatOnDone(todo, now);
+    if (!outcome) { return null; }
+    const next = parseRepeatMoment(outcome.next_repeat);
+    if (!next) { return outcome; }
+    // `created` names a day, not a moment: it counts as scheduled at the rule's time of day.
+    const createdDay = dayOf(todo.created);
+    const lastScheduled = parseRepeatMoment(todo.next_repeat)
+        ?? (createdDay ? new Date(createdDay.getFullYear(), createdDay.getMonth(), createdDay.getDate(), next.getHours(), next.getMinutes()) : null);
+    return { ...outcome, move: moveWithRepeat(todo, next, lastScheduled) };
+}
+
+/**
+ * A manual repeated todo repeated by hand at `now`: the same move, to the
+ * day of `now`. A manual rule keeps no schedule, so its `at` reminders move
+ * only with a `due`; without one they keep their moment and ring again.
+ */
+export function moveOnManualRepeat(todo: RepeatMovedTodo, now: Date): RepeatMove {
+    return moveWithRepeat(todo, now, null);
 }

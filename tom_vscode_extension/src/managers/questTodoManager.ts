@@ -26,10 +26,10 @@ import { forceBlockStyle, archiveTodos as archiveTodosInFile, deleteTodos as del
 import { ALL_TODO_FILES, deletedTodoFileName, matchesTodoFileScope, type TodoFileScope } from '../utils/todoArchiveNames';
 import { normaliseTodoDecisions, type TodoDecision } from '../utils/todoDecisions';
 import { loadTodoYaml } from '../utils/todoYamlDocument';
-import { parseRepeatMoment, repeatOnDone, repeatRuleError, type TodoRepeat } from '../utils/todoRepeat';
+import { parseRepeatMoment, repeatRuleError, type TodoRepeat } from '../utils/todoRepeat';
 import {
-    acknowledgedStamp, advanceRemind, firstRemind, isRemindDue, isReminderEntryDue, remindersError, remindRuleError, ringsAtAll, sameReminderEntry,
-    type TodoReminderEntry,
+    acknowledgedStamp, advanceRemind, firstRemind, isRemindDue, isReminderEntryDue, moveOnManualRepeat, remindersError, remindRuleError,
+    repeatOnDoneWithReminders, ringsAtAll, sameReminderEntry, type RepeatMove, type RepeatMovedTodo, type TodoReminderEntry,
 } from '../utils/todoRemind';
 import { groupInsertIndex, todoIdInputError, todoIdPrefix, validateTodoPrefix } from '../utils/todoDestinationPicker';
 import { setTodoQuestsRoot, todoQuestsRoot, writeTodoFileText } from '../utils/todoBlockingSync';
@@ -1169,11 +1169,18 @@ function applyTodoUpdates(
     // A repeated todo set to `completed` is not completed: it waits for its
     // next repetition (utils/todoRepeat.ts). One place for every writer — the
     // todo panel, the tools, a queue walk completing its todo.
-    if (updates.status === 'completed') { applyRepeatOnDone(item, applied); }
+    if (updates.status === 'completed') { applyRepeatOnDone(doc, item, applied); }
     // Brought back by `repeat` (the controller, Repeat now, a writer reopening
     // it): the reminder schedule starts again from now (utils/todoRemind.ts).
-    if (updates.status !== undefined && wasWaitingForRepeat && ringsAtAll(String(item.get('status'))) && updates.remind === undefined && updates.next_remind === undefined) {
+    const reopenedFromRepeat = updates.status !== undefined && wasWaitingForRepeat && ringsAtAll(String(item.get('status')));
+    if (reopenedFromRepeat && updates.remind === undefined && updates.next_remind === undefined) {
         restartRemind(item, applied);
+    }
+    // A manual rule names no next moment: its due date and reminders move
+    // when it is repeated by hand, to that day (a timed rule moved them when
+    // it was done).
+    if (reopenedFromRepeat && repeatRuleOf(item)?.rule === 'manual' && updates.due === undefined && updates.reminders === undefined) {
+        applyRepeatMove(doc, item, moveOnManualRepeat(repeatMovedTodoOf(item), new Date()), applied);
     }
     // A date already on the item that an earlier writer stored as a timestamp
     // is written as a date while the item is being rewritten anyway.
@@ -1192,17 +1199,19 @@ function applyTodoUpdates(
  * ended (`count`, `until`), when it stays completed. The completion facts a
  * caller wrote are taken back: the todo is not done for good.
  */
-function applyRepeatOnDone(item: YAMLMap, applied: Record<string, unknown>): void {
-    const repeatNode = item.get('repeat', true);
-    if (!isMap(repeatNode)) { return; }
+function applyRepeatOnDone(doc: Document, item: YAMLMap, applied: Record<string, unknown>): void {
+    const repeat = repeatRuleOf(item);
+    if (!repeat) { return; }
     const count = item.get('repeat_count');
-    const outcome = repeatOnDone({
-        repeat: (repeatNode as YAMLMap).toJSON() as TodoRepeat,
+    const outcome = repeatOnDoneWithReminders({
+        repeat,
         next_repeat: item.get('next_repeat') === undefined ? undefined : String(item.get('next_repeat')),
         repeat_count: typeof count === 'number' ? count : undefined,
         created: item.get('created') === undefined ? undefined : String(item.get('created')),
+        ...repeatMovedTodoOf(item),
     }, new Date());
     if (!outcome) { return; }
+    if (outcome.move) { applyRepeatMove(doc, item, outcome.move, applied); }
     item.set('status', outcome.status);
     applied.status = outcome.status;
     setOrDelete(item, 'next_repeat', outcome.next_repeat);
@@ -1217,6 +1226,37 @@ function applyRepeatOnDone(item: YAMLMap, applied: Record<string, unknown>): voi
     const text = (notes === undefined || notes === null ? '' : String(notes)).replace(/\s+$/, '');
     item.set('notes', text ? `${text}\n\n${outcome.note}` : outcome.note);
     if ('notes' in applied) { applied.notes = String(item.get('notes')); }
+}
+
+/** A todo's `repeat` rule, or undefined. */
+function repeatRuleOf(item: YAMLMap): TodoRepeat | undefined {
+    const node = item.get('repeat', true);
+    return isMap(node) ? (node as YAMLMap).toJSON() as TodoRepeat : undefined;
+}
+
+/** What a repetition moves of a todo: its `due`, `due_reminded` and `reminders`. */
+function repeatMovedTodoOf(item: YAMLMap): RepeatMovedTodo {
+    const str = (key: string): string | undefined => {
+        const v = item.get(key);
+        return v === undefined || v === null ? undefined : String(v);
+    };
+    const list = item.get('reminders', true);
+    return {
+        due: str('due'),
+        // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML key
+        due_reminded: str('due_reminded'),
+        reminders: isSeq(list) ? (list.toJSON() as TodoReminderEntry[]) : undefined,
+    };
+}
+
+/** Write a repetition's move (utils/todoRemind.ts `moveWithRepeat`): the new `due`, `due_reminded` gone, the reminders. */
+function applyRepeatMove(doc: Document, item: YAMLMap, move: RepeatMove, applied: Record<string, unknown>): void {
+    if (move.due !== undefined) { item.set('due', move.due); applied.due = move.due; }
+    if (move.clearDueReminded && item.has('due_reminded')) { item.delete('due_reminded'); applied.due_reminded = undefined; }
+    if (move.reminders) {
+        setOrDelete(item, 'reminders', move.reminders.length ? doc.createNode(move.reminders) : undefined);
+        applied.reminders = move.reminders.length ? move.reminders : undefined;
+    }
 }
 
 /**
