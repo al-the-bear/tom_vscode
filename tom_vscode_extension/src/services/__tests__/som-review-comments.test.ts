@@ -91,10 +91,13 @@ describe('review comments in SOM Markdown', () => {
         const intro = at('# <!--[SBP]');
         assert.equal(covered(intro + 2), false, 'plain content is not a form');
 
-        // The field layout the runtime still imports (the committed sample).
-        const fields = store.load(write('mc2-fields.md', MERIDIAN_MD));
+        // The field layout the runtime still imports: the first item's form written as `Status: approved`.
+        const statusTable = '| TomSpecField | Value |\n| --- | --- |\n| Status | approved |\n';
+        assert.ok(MERIDIAN_TABLES.includes(statusTable));
+        const fieldsMd = MERIDIAN_TABLES.replace(statusTable, 'Status: approved\n');
+        const fields = store.load(write('mc2-fields.md', fieldsMd));
         const fieldRanges = somCommentContext(fields, service).formFieldRanges;
-        const flines = MERIDIAN_MD.split('\n');
+        const flines = fieldsMd.split('\n');
         const fcovered = (i: number): boolean => fieldRanges.some(([a, b]) => i >= a && i < b);
         const fitem = flines.findIndex((l) => l.startsWith('###### <!--[FRE-REQU-ORDER-CAPTURE]'));
         const fstatus = flines.indexOf('Status: approved', fitem);
@@ -112,7 +115,7 @@ describe('review comments in SOM Markdown', () => {
         assert.deepEqual(somCommentContext(yaml, service).formFieldRanges, []);
         assert.equal(somCommentContext(yaml, service).nextCommentNumber, 1, 'a YAML document still counts its comments');
 
-        const fredHeading = '####### <!--[FRED]--> <a id="FRED"></a> Details';
+        const fredHeading = '####### <!--[FRED]--> <a id="FRE-REQU-ORDER-CAPTURE/FRED"></a> Details';
         assert.ok(MERIDIAN_TABLES.includes('| Status | approved |\n\n') && MERIDIAN_TABLES.includes(fredHeading));
         const shifted = MERIDIAN_TABLES.replace('| Status | approved |\n\n', '| Status | approved |\n\n\n')
             .replace(fredHeading, '####### <!--[NOSUCH]--> Not in the model\n\nStray: text\n\n' + fredHeading);
