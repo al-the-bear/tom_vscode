@@ -107,6 +107,7 @@
 - Sibling naming: first dot-segment suffixed, e.g. `todos.q.todo.yaml` → `todos-archived.q.todo.yaml`; sibling files are terminal (no buttons)
 - Session todos: per session, `history/<host>/sessions/<session>/session-todos.todo.yaml` (unversioned, deleted with the session); the view's session switch shows each session's open count
 - Repeated todos (🔁): done → `waiting-for-repeat` (⏳) until `next_repeat`, `due` moved to that day and the reminders with it; ⏭️ Repeat now; the Timed Requests list's Repeated todos entry releases due ones
+- Reminders (🔔): `due` once, `remind` schedule, one-shot `reminders`; the reminder message's **Snooze…** (Telegram: the `/snooze` line) → 5 min, 1 h, tomorrow at the reminder time, or a chosen time; a message is snoozed once
 
 ## Quest TODO Panel — todo stack
 
