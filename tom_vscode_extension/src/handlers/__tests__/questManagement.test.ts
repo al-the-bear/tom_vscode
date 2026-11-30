@@ -28,6 +28,7 @@ const stubbed = installVscodeStub({ workspaceFolders: [os.tmpdir()] });
 
 import { questDetails, questManagementAction, questManagementState, type QuestManagementDeps } from '../questManagement-handler.js';
 import { defaultGitRunner } from '../../utils/aiMergeDriverSetup.js';
+import { defaultQuestRunners } from '../../utils/questCheckout.js';
 import { EXTENSION_TOOLS } from '../../utils/extensionToolsCatalog.js';
 import { questFolder, questRepoBareClone, readQuestPicks, readQuestRegistry, writeQuestRegistry } from '../../utils/questRegistry.js';
 
@@ -78,6 +79,7 @@ const deps: QuestManagementDeps = {
     workspaceRoot: () => WS,
     shortDescription: (q) => (q === 'fq' ? 'The folder quest.' : undefined),
     git: defaultGitRunner,
+    runners: defaultQuestRunners,
 };
 const register = (): void => { writeQuestRegistry(AI, {
     quests: [{ id: 'fq', type: 'folder' }, { id: 'rq', type: 'repo', url: RQ_URL, branch: 'main' }, { id: 'mq', type: 'multi', repo: 'quests' }],

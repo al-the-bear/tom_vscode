@@ -357,7 +357,7 @@ export function isGitCheckout(dir: string): boolean {
     return fs.existsSync(path.join(dir, '.git'));
 }
 
-/** The quest's state here. Repo-based: from `git status --porcelain=v2 --branch` and `origin`'s URL (no fetch). */
+/** The quest's state here. Repo-based: from `git status --porcelain=v2 --branch` and `origin`'s configured URL (no fetch). */
 export function questState(aiRoot: string, entry: QuestEntry, git: GitRunner = defaultGitRunner): QuestState {
     const dir = questFolder(aiRoot, entry.id);
     if (!fs.existsSync(dir)) { return { kind: 'missing' }; }
@@ -375,7 +375,8 @@ export function questState(aiRoot: string, entry: QuestEntry, git: GitRunner = d
         if (ab) { state.ahead = Number(ab[1]); state.behind = Number(ab[2]); continue; }
         if (line.trim() && !line.startsWith('#')) { state.kind = 'uncommitted'; }
     }
-    try { state.url = git(['remote', 'get-url', 'origin'], dir).trim() || undefined; } catch { /* no origin */ }
+    // As configured: `git remote get-url` would apply `url.<base>.insteadOf` and differ from the entry.
+    try { state.url = git(['config', '--get', 'remote.origin.url'], dir).trim() || undefined; } catch { /* no origin */ }
     return state;
 }
 
@@ -503,6 +504,42 @@ export function registerFolderQuests(aiRoot: string, ids: readonly string[]): st
     if (!added.length && read.exists) { return []; }
     writeQuestRegistry(aiRoot, { ...read.registry, quests: [...read.registry.quests, ...added.map((id) => ({ id, type: 'folder' as const }))] });
     return added;
+}
+
+/**
+ * Why `id` cannot become a new entry of `quests.yaml` (the file has problems, or it lists the id already);
+ * undefined when it can. Checked before any git step, so a refused action changes nothing.
+ */
+export function questRegistrationProblem(aiRoot: string, id: string): string | undefined {
+    const read = readQuestRegistry(aiRoot);
+    if (read.problems.length) { return `quests.yaml has problems; fix them first: ${read.problems[0]}`; }
+    if (read.registry.quests.some((q) => q.id === id)) { return `${id} is in quests.yaml already.`; }
+    return undefined;
+}
+
+/**
+ * Register a quest whose folder (or checkout) exists: its entry (and, for a new multi-quest repository, the
+ * repository) in `quests.yaml`, the generated ignore block, and the pick of `workspace` when it keeps a list.
+ * Answers what was done.
+ */
+export function registerQuest(aiRoot: string, entry: QuestEntry, workspace?: string, repo?: { name: string; url: string }): string[] {
+    const read = readQuestRegistry(aiRoot);
+    if (read.problems.length) { throw new Error(`quests.yaml has problems; fix them first: ${read.problems[0]}`); }
+    const registry: QuestRegistry = {
+        quests: [...read.registry.quests.filter((q) => q.id !== entry.id), entry],
+        repos: { ...read.registry.repos, ...(repo ? { [repo.name]: { url: repo.url } } : {}) },
+    };
+    writeQuestRegistry(aiRoot, registry);
+    const done = [`Registered ${entry.id} in _ai/quests.yaml (${entry.type}).`];
+    if (syncIgnoreBlock(aiRoot, registry)) { done.push('Rewrote the generated block of _ai/.gitignore.'); }
+    if (workspace) {
+        const picks = readAiWorkspaceQuestList(aiWorkspaceFile(aiRoot, workspace));
+        if (picks.quests && !picks.quests.includes(entry.id)) {
+            writeAiWorkspaceQuests(aiRoot, workspace, [...picks.quests, entry.id]);
+            done.push(`Picked it for ${workspace}.`);
+        }
+    }
+    return done;
 }
 
 /**

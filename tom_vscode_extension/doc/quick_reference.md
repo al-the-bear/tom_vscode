@@ -179,7 +179,9 @@
   `_ai` repository (offered on an upgrade).
 - **QUEST MANAGEMENT** (@TOM INFO; `tomAi.showQuestManagement`, @T: Quest
   Management): `_ai/quests.yaml` (every quest: folder, single-quest repo,
-  multi-quest repo) with each quest's state here and a details pane; Pick /
+  multi-quest repo) with each quest's state here and a details pane; New quest
+  (any type; a new private GitHub repository through `gh`), Add quest (an
+  existing single-quest repository or `quest/*` branches); Pick /
   Unpick / All quests for `_ai/workspaces/<workspace>.yaml` (the workspace's
   quests, which the quest choosers and `tomAi_listQuests` offer first); Check
   and fix of quest folders, registry, picks and the generated ignore block.

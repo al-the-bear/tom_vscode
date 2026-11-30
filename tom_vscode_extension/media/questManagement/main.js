@@ -6,7 +6,8 @@
 // action; {type: 'details', id, details} answers a click on a row.
 // The page sends: ready, refresh, pick / unpick {ids}, allQuests,
 // fix {kind, quest, fix}, details {id}, openRegistry, openPickFile,
-// revealFolder {id}. The filter narrows the rows by id and short description
+// revealFolder {id}, newQuest, addQuest (the host asks the rest in VS Code's
+// dialogs). The filter narrows the rows by id and short description
 // (select all takes the rows shown). The selection (checkboxes), the row shown
 // in the details pane and the filter are kept in the view's state.
 /* global acquireVsCodeApi */

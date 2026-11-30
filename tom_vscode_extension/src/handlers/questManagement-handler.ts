@@ -14,6 +14,12 @@
  * - **Check and fix** (C-1): the findings of `checkQuests`, each with its
  *   fixes (none of them runs git).
  *
+ * - **New quest** (folder, single-quest repo, multi-quest repo) and **Add
+ *   quest** (an existing single-quest repository, or quests of a multi-quest
+ *   repository): {@link newQuestFlow} / {@link addQuestFlow} ask through a
+ *   {@link QuestDialog}, then run utils/questCheckout.ts and offer to open
+ *   the quest's window.
+ *
  * The view refreshes when `quests.yaml`, `.gitignore`, a workspace file or a
  * quest folder changes, and on Refresh. The command `tomAi.showQuestManagement`
  * opens it (the former AI Workspace Quests editor merged into it).
@@ -32,6 +38,11 @@ import {
     questState, questTopLevelEntries, readQuestPicks, readQuestRegistry, setQuestsPicked,
     type QuestEntry, type QuestFinding, type QuestFix, type QuestState, type QuestType,
 } from '../utils/questRegistry';
+import {
+    addMultiQuests, addRepoQuest, aiRemoteOwner, defaultQuestRunners, listMultiRepoQuests, newFolderQuest, newMultiQuest,
+    newQuestIdProblem, newRepoQuest, type QuestActionResult, type QuestRunners,
+} from '../utils/questCheckout';
+import { QUEST_ID_PATTERN, defaultQuestName } from '../utils/questScaffold';
 import { loadWebviewHtml } from '../utils/webviewLoader';
 import { layoutWorkspaceFolder } from '../utils/workspaceLayout';
 import { WsPaths } from '../utils/workspacePaths';
@@ -47,6 +58,8 @@ export interface QuestManagementDeps {
     workspaceRoot(): string | undefined;
     shortDescription(quest: string): string | undefined;
     git: GitRunner;
+    /** git and gh for New quest and Add quest (asynchronous: a clone must not block the extension host). */
+    runners: QuestRunners;
 }
 
 export const liveQuestManagementDeps: QuestManagementDeps = {
@@ -55,6 +68,7 @@ export const liveQuestManagementDeps: QuestManagementDeps = {
     workspaceRoot: () => layoutWorkspaceFolder(),
     shortDescription: (q) => questShortDescription(q),
     git: defaultGitRunner,
+    runners: defaultQuestRunners,
 };
 
 export interface QuestRow {
@@ -211,6 +225,191 @@ export function questManagementAction(d: QuestManagementDeps, action: QuestManag
     }
 }
 
+// ---------------------------------------------------------------------------
+// New quest and Add quest: the dialogs
+// ---------------------------------------------------------------------------
+
+export interface QuestPickItem { label: string; description?: string; detail?: string; value: string }
+
+/** How the flows ask (the live one is VS Code's quick picks, input boxes and messages; a test scripts one). */
+export interface QuestDialog {
+    pick(items: QuestPickItem[], title: string): Promise<string | undefined>;
+    pickMany(items: QuestPickItem[], title: string): Promise<string[] | undefined>;
+    /** `validate` answers the problem with a value, undefined when it is fine. */
+    input(o: { title: string; prompt: string; value?: string; validate?: (value: string) => string | undefined }): Promise<string | undefined>;
+    /** A modal confirmation; true when `button` was chosen. */
+    confirm(message: string, detail: string, button: string): Promise<boolean>;
+    progress<T>(title: string, run: () => Promise<T>): Promise<T>;
+    /** An information message with buttons; the button chosen. */
+    info(message: string, buttons: string[]): Promise<string | undefined>;
+    warn(message: string): void;
+    openWindow(workspaceFile: string): Promise<void>;
+}
+
+export const OPEN_QUEST_WINDOW = 'Open the quest window';
+
+export const liveQuestDialog: QuestDialog = {
+    pick: async (items, title) => (await vscode.window.showQuickPick(items, { title, ignoreFocusOut: true }))?.value,
+    pickMany: async (items, title) => (await vscode.window.showQuickPick(items, { title, canPickMany: true, ignoreFocusOut: true }))?.map((i) => i.value),
+    input: (o) => Promise.resolve(vscode.window.showInputBox({ title: o.title, prompt: o.prompt, value: o.value, ignoreFocusOut: true, validateInput: o.validate ? (v) => o.validate!(v.trim()) ?? null : undefined }))
+        .then((v) => (v === undefined ? undefined : v.trim())),
+    confirm: async (message, detail, button) => (await vscode.window.showWarningMessage(message, { modal: true, detail }, button)) === button,
+    progress: (title, run) => Promise.resolve(vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title, cancellable: false }, run)),
+    info: async (message, buttons) => vscode.window.showInformationMessage(message, ...buttons),
+    warn: (message) => { void vscode.window.showWarningMessage(message); },
+    openWindow: async (file) => { await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(file), { forceNewWindow: true }); },
+};
+
+/** A quest id from a repository URL: its last segment without `.git` (and a `quest_` prefix), letters, digits and _ only. */
+export function questIdFromUrl(url: string): string {
+    const base = url.trim().replace(/\/+$/, '').split(/[/:]/).pop() ?? '';
+    return base.replace(/\.git$/, '').replace(/^quest_/, '').replace(/[^A-Za-z0-9_]/g, '_');
+}
+
+/** Show what an action did, offering the quest's window when it has one. */
+async function reportDone(dialog: QuestDialog, result: QuestActionResult): Promise<void> {
+    const choice = await dialog.info(result.messages.join(' '), result.workspaceFile ? [OPEN_QUEST_WINDOW] : []);
+    if (choice === OPEN_QUEST_WINDOW && result.workspaceFile) { await dialog.openWindow(result.workspaceFile); }
+}
+
+/** A repository on GitHub to create: owner (default `_ai`'s) and name, confirmed. Undefined when cancelled. */
+async function askNewGithubRepository(d: QuestManagementDeps, dialog: QuestDialog, aiRoot: string, defaultName: string, what: string): Promise<{ owner: string; name: string } | undefined> {
+    const valid = (v: string): string | undefined => (/^[A-Za-z0-9_.-]+$/.test(v) ? undefined : 'Letters, digits, _, . and - only.');
+    const owner = await dialog.input({ title: `New quest: the GitHub owner of ${what}`, prompt: 'The user or organisation (default: the owner of _ai\'s remote)', value: (await aiRemoteOwner(aiRoot, d.runners)) ?? '', validate: valid });
+    if (!owner) { return undefined; }
+    const name = await dialog.input({ title: `New quest: the name of ${what}`, prompt: 'The repository name on GitHub', value: defaultName, validate: valid });
+    if (!name) { return undefined; }
+    const ok = await dialog.confirm(`Create the private GitHub repository ${owner}/${name}?`,
+        `It is created with gh (private, GitHub Actions off) and the quest is pushed to it. A repository of that name must not exist yet.`, 'Create');
+    return ok ? { owner, name } : undefined;
+}
+
+/** A multi-quest repository: one of quests.yaml's, or a new name with its URL (or a new GitHub repository). */
+async function askMultiRepository(d: QuestManagementDeps, dialog: QuestDialog, aiRoot: string, allowCreate: boolean, defaultName: string):
+    Promise<{ repo: string; url?: string; create?: { owner: string; name: string } } | undefined> {
+    const repos = readQuestRegistry(aiRoot).registry.repos;
+    const choice = await dialog.pick([
+        ...Object.keys(repos).sort().map((name) => ({ label: name, description: repos[name].url, value: `repo:${name}` })),
+        { label: '$(link) Another repository…', description: 'its URL', value: 'url' },
+        ...(allowCreate ? [{ label: '$(github) A new GitHub repository…', description: 'private, Actions off, created after a confirmation', value: 'create' }] : []),
+    ], 'The multi-quest repository');
+    if (!choice) { return undefined; }
+    if (choice.startsWith('repo:')) { return { repo: choice.slice(5) }; }
+    const nameProblem = (v: string): string | undefined => (!QUEST_ID_PATTERN.test(v) ? 'Letters, digits and _ only.' : repos[v] ? `${v} is in quests.yaml already: pick it.` : undefined);
+    if (choice === 'url') {
+        const url = await dialog.input({ title: 'The repository\'s URL', prompt: 'e.g. git@github.com:owner/quests.git', validate: (v) => (v ? undefined : 'Enter the URL.') });
+        if (!url) { return undefined; }
+        const repo = await dialog.input({ title: 'Its name in quests.yaml', prompt: 'How quests.yaml names the repository (repos:)', value: questIdFromUrl(url), validate: nameProblem });
+        return repo ? { repo, url } : undefined;
+    }
+    const repo = await dialog.input({ title: 'Its name in quests.yaml', prompt: 'How quests.yaml names the repository (repos:)', value: defaultName, validate: nameProblem });
+    if (!repo) { return undefined; }
+    const create = await askNewGithubRepository(d, dialog, aiRoot, repo, 'the multi-quest repository');
+    return create ? { repo, create } : undefined;
+}
+
+/** New quest: the type, the id, name and purpose, the repository; then the action. Answers what to show in the view. */
+export async function newQuestFlow(d: QuestManagementDeps, dialog: QuestDialog): Promise<{ message?: string; error?: string }> {
+    const aiRoot = d.aiRoot();
+    if (!aiRoot) { return { error: 'This window has no _ai folder.' }; }
+    const type = await dialog.pick([
+        { label: '$(folder) Folder quest', description: 'tracked in _ai', value: 'folder' },
+        { label: '$(repo) Single-quest repository', description: 'a repository of its own', value: 'repo' },
+        { label: '$(repo-forked) Multi-quest repository', description: 'a branch quest/<id> of a repository holding several quests', value: 'multi' },
+    ], 'New quest: its type');
+    if (!type) { return {}; }
+    const id = await dialog.input({ title: 'New quest: its id', prompt: 'Letters, digits and _ (the folder _ai/quests/<id>/)', validate: (v) => newQuestIdProblem(aiRoot, v) });
+    if (!id) { return {}; }
+    const name = await dialog.input({ title: 'New quest: its name', prompt: 'The quest name', value: defaultQuestName(id) });
+    if (name === undefined) { return {}; }
+    const purpose = await dialog.input({ title: 'New quest: what it is for', prompt: 'One or two sentences (optional: its first todo defines it with you)' });
+    if (purpose === undefined) { return {}; }
+    const base = { id, name: name || defaultQuestName(id), purpose: purpose || undefined, workspace: d.workspace() };
+    let run: () => Promise<QuestActionResult>;
+    if (type === 'folder') {
+        run = () => newFolderQuest(aiRoot, base);
+    } else if (type === 'repo') {
+        const source = await dialog.pick([
+            { label: '$(link) An existing repository…', description: 'its URL; the branch must not exist yet', value: 'url' },
+            { label: '$(github) A new GitHub repository…', description: 'private, Actions off, created after a confirmation', value: 'create' },
+        ], 'New quest: the repository');
+        if (!source) { return {}; }
+        let url: string | undefined;
+        let create: { owner: string; name: string } | undefined;
+        if (source === 'url') {
+            url = await dialog.input({ title: 'New quest: the repository\'s URL', prompt: 'e.g. git@github.com:owner/quest_x.git', validate: (v) => (v ? undefined : 'Enter the URL.') });
+            if (!url) { return {}; }
+        } else {
+            create = await askNewGithubRepository(d, dialog, aiRoot, `quest_${id}`, 'the quest\'s repository');
+            if (!create) { return {}; }
+        }
+        const branch = await dialog.input({ title: 'New quest: the branch', prompt: 'The branch the quest lives on (it must not exist yet)', value: 'main', validate: (v) => (v ? undefined : 'Enter the branch.') });
+        if (!branch) { return {}; }
+        run = () => newRepoQuest(aiRoot, { ...base, url, create, branch }, d.runners);
+    } else {
+        const repo = await askMultiRepository(d, dialog, aiRoot, true, 'quests');
+        if (!repo) { return {}; }
+        run = () => newMultiQuest(aiRoot, { ...base, ...repo }, d.runners);
+    }
+    try {
+        const result = await dialog.progress(`New quest ${id}…`, run);
+        void reportDone(dialog, result);
+        return { message: result.messages.join(' ') };
+    } catch (e) {
+        return { error: `New quest ${id}: ${e instanceof Error ? e.message : String(e)}` };
+    }
+}
+
+/** Add quest: an existing single-quest repository, or quests of a multi-quest repository. */
+export async function addQuestFlow(d: QuestManagementDeps, dialog: QuestDialog): Promise<{ message?: string; error?: string }> {
+    const aiRoot = d.aiRoot();
+    if (!aiRoot) { return { error: 'This window has no _ai folder.' }; }
+    const type = await dialog.pick([
+        { label: '$(repo) A single-quest repository…', description: 'its URL and branch', value: 'repo' },
+        { label: '$(repo-forked) Quests of a multi-quest repository…', description: 'its quest/* branches listed', value: 'multi' },
+    ], 'Add an existing quest');
+    if (!type) { return {}; }
+    if (type === 'repo') {
+        const url = await dialog.input({ title: 'Add quest: the repository\'s URL', prompt: 'e.g. git@github.com:owner/quest_x.git', validate: (v) => (v ? undefined : 'Enter the URL.') });
+        if (!url) { return {}; }
+        const branch = await dialog.input({ title: 'Add quest: the branch', prompt: 'The branch the quest lives on', value: 'main', validate: (v) => (v ? undefined : 'Enter the branch.') });
+        if (!branch) { return {}; }
+        const id = await dialog.input({ title: 'Add quest: its id here', prompt: 'The folder _ai/quests/<id>/', value: questIdFromUrl(url), validate: (v) => newQuestIdProblem(aiRoot, v) });
+        if (!id) { return {}; }
+        try {
+            const result = await dialog.progress(`Add quest ${id}…`, () => addRepoQuest(aiRoot, { id, url, branch, workspace: d.workspace() }, d.runners));
+            void reportDone(dialog, result);
+            return { message: result.messages.join(' ') };
+        } catch (e) {
+            return { error: `Add quest ${id}: ${e instanceof Error ? e.message : String(e)}` };
+        }
+    }
+    const repo = await askMultiRepository(d, dialog, aiRoot, false, 'quests');
+    if (!repo) { return {}; }
+    const url = repo.url ?? readQuestRegistry(aiRoot).registry.repos[repo.repo]?.url;
+    if (!url) { return { error: `The repository ${repo.repo} has no URL.` }; }
+    let available: string[];
+    try {
+        available = (await dialog.progress(`Listing the quests of ${repo.repo}…`, () => listMultiRepoQuests(url, d.runners, aiRoot)))
+            .filter((id) => !newQuestIdProblem(aiRoot, id));
+    } catch (e) {
+        return { error: `Add quest: ${e instanceof Error ? e.message : String(e)}` };
+    }
+    if (!available.length) { return { message: `${repo.repo} has no quest/* branch that is not here already.` }; }
+    const ids = await dialog.pickMany(available.map((id) => ({ label: id, description: `quest/${id}`, value: id })), `Add quests of ${repo.repo}`);
+    if (!ids?.length) { return {}; }
+    try {
+        const outcomes = await dialog.progress(`Adding ${ids.length} quest${ids.length === 1 ? '' : 's'} of ${repo.repo}…`, () => addMultiQuests(aiRoot, { repo: repo.repo, url: repo.url, ids, workspace: d.workspace() }, d.runners));
+        const failed = outcomes.filter((o): o is { ok: false; id: string; error: string } => !o.ok);
+        const added = outcomes.filter((o): o is { ok: true } & QuestActionResult => o.ok);
+        if (added.length === 1) { void reportDone(dialog, added[0]); }
+        const message = [added.length ? `Added ${added.map((o) => o.id).join(', ')} from ${repo.repo}.` : '', ...failed.map((o) => `${o.id}: ${o.error}`)].filter(Boolean).join(' ');
+        return failed.length ? { error: message } : { message };
+    } catch (e) {
+        return { error: `Add quest: ${e instanceof Error ? e.message : String(e)}` };
+    }
+}
+
 class QuestManagementViewProvider implements vscode.WebviewViewProvider {
     private view?: vscode.WebviewView;
     private watchers: vscode.FileSystemWatcher[] = [];
@@ -312,6 +511,12 @@ class QuestManagementViewProvider implements vscode.WebviewViewProvider {
                     const workspace = this.deps.workspace();
                     const file = aiRoot && workspace ? readQuestPicks(aiRoot, workspace, []).file : undefined;
                     await this.open(file, 'This workspace has no pick file: it has every quest. Pick or Unpick writes it.');
+                    return;
+                }
+                case 'newQuest':
+                case 'addQuest': {
+                    const r = msg.type === 'newQuest' ? await newQuestFlow(this.deps, liveQuestDialog) : await addQuestFlow(this.deps, liveQuestDialog);
+                    this.post(r.message, r.error);
                     return;
                 }
                 case 'revealFolder': {

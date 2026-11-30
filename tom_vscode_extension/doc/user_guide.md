@@ -132,7 +132,7 @@ its folder, its state (with the branch or URL checked out when it differs from
 its entry), the files and folders at the top of its folder, and **Show in the
 Explorer**.
 
-**The toolbar:** **Pick** / **Unpick** the selected quests for this workspace
+**The toolbar:** **New quest**, **Add quest** (below), **Pick** / **Unpick** the selected quests for this workspace
 (the first change of a workspace without a list writes the list from every
 quest), **All quests** (removes the list: the workspace has every quest
 again), refresh, and open `quests.yaml` or the pick file. The view refreshes
@@ -146,17 +146,68 @@ list, each with its fix buttons:
 | --- | --- |
 | `_ai/quests.yaml` does not exist | **Register all unregistered folders** (each as a folder quest) |
 | a folder in `_ai/quests/` with no entry | **Register as folder quest**, or all of them at once |
-| a folder with no entry that is a git clone or worktree | reported (no fix in the view) |
+| a folder with no entry that is a git clone or worktree | reported (no fix in the view; **Add quest** makes a checkout and its entry together) |
 | a folder quest whose folder is missing | **Remove the entry** |
 | a repo-based quest that is not checked out here | **Remove the entry** |
 | a picked id that is no quest | **Drop the pick** |
 | the generated ignore block missing or out of date | **Rewrite the ignore block** |
 | a line of `quests.yaml` that is wrong | reported; the fixes that write `quests.yaml` wait until it is corrected |
 
-Removing an entry also rewrites the ignore block. The view does not clone,
-create or migrate repo-based quests: a repo-based entry and its checkout are
-made by hand (`git clone` into `_ai/quests/<id>/`, or `git worktree add` from
-the bare clone `_ai/.quest-repos/<repo>.git`).
+Removing an entry also rewrites the ignore block.
+
+**New quest** asks the type, then the id (letters, digits and `_`; refused as
+you type when the folder exists or `quests.yaml` lists it), the name (default
+from the id) and, optionally, what the quest is for:
+
+- **Folder quest:** the quest's files in `_ai/quests/<id>/`, as
+  `@T: Create New Quest` makes them.
+- **Single-quest repository:** an existing repository (its URL) or a new
+  private GitHub repository — the owner offered is the owner of `_ai`'s own
+  remote, the name `quest_<id>`; after you confirm, `gh` creates it with
+  GitHub Actions off — and the branch (default `main`, which must not exist
+  yet). The repository is cloned into `_ai/quests/<id>/`, the branch started
+  empty (an orphan branch), the quest's files committed and pushed with its
+  upstream.
+- **Multi-quest repository:** a repository of `quests.yaml`, another one (its
+  URL and the name `quests.yaml` gives it) or a new private GitHub repository.
+  The view keeps the bare clone `_ai/.quest-repos/<repo>.git` (fetching every
+  branch into `origin/*`, so each quest has its upstream); a repository
+  without `main` gets one holding a README that explains the convention; the
+  quest is the orphan branch `quest/<id>` with its files, pushed, and its
+  folder `_ai/quests/<id>/` a worktree of that branch tracking
+  `origin/quest/<id>`.
+
+Every repo-based quest gets the quest rules: a `.gitattributes` and a
+`.gitignore` made of the `quests/*/` lines of `_ai/.gitattributes` and
+`_ai/.gitignore`, relative to the quest folder (the merge drivers of the quest
+files; the machine-local files such as `quest_refresh.<id>.md` and the session
+storage stay out of the repository), and its local `core.hooksPath` points at
+`_ai/.githooks`. Then — for every type — the quest is registered in
+`quests.yaml`, the ignore block rewritten, the quest picked when the workspace
+keeps a pick list, and the quest's window offered (**Open the quest window**).
+
+**Add quest** takes a quest that exists elsewhere:
+
+- **A single-quest repository:** its URL, the branch (default `main`, which
+  must exist) and the id here (offered from the URL); it is cloned into
+  `_ai/quests/<id>/`.
+- **Quests of a multi-quest repository** (one of `quests.yaml`, or another
+  one by URL and name): its `quest/*` branches are listed, without the quests
+  that are here already; the ones you pick become worktrees, as above. One that
+  cannot be added (its folder exists, say) is reported; the others are added.
+
+A checkout without the quest rules gets them committed locally (not pushed:
+the quest shows ↑1 until you push it). Then the same registrations follow.
+
+A step that fails or is refused leaves nothing half made: the id is checked
+before any git step, the entry, pick and ignore block are written only once
+the checkout exists, and a checkout the action made is removed again. A GitHub
+repository created in that run stays, and the error says so. git never asks
+for credentials here (it fails with its message instead), and a clone or push
+runs in the background with a progress notification.
+
+Pulling, pushing, removing a quest from this machine and moving folder quests
+into repositories are done with git by hand.
 
 ### Guidelines Panel
 
