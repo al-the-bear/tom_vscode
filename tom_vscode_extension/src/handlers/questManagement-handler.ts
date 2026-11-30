@@ -12,7 +12,10 @@
  *   workspace's list (it then has every quest); open `quests.yaml` or the
  *   pick file.
  * - **Check and fix** (C-1): the findings of `checkQuests`, each with its
- *   fixes (none of them runs git).
+ *   fixes; {@link fixFlow} applies the git-free ones (`applyQuestFix`) and
+ *   the ones that run git or the format migration (utils/questCheckFixes.ts),
+ *   asking first before a folder is deleted (its file count) or a quest is
+ *   migrated (the migration's dry run).
  *
  * - **New quest** (folder, single-quest repo, multi-quest repo) and **Add
  *   quest** (an existing single-quest repository, or quests of a multi-quest
@@ -49,6 +52,9 @@ import {
     newQuestIdProblem, newRepoQuest, type QuestActionResult, type QuestRunners,
 } from '../utils/questCheckout';
 import { QUEST_ID_PATTERN, defaultQuestName } from '../utils/questScaffold';
+import { applyQuestGitFix, countFiles, formatDryRunLines, questFormatDryRun, type QuestMigrationContext } from '../utils/questCheckFixes';
+import { GIT_QUEST_FIXES } from '../utils/questRegistry';
+import { hostSlugOf } from '../utils/hostSlug';
 import { questPull, questPush, questStatus, questsToSetUp, removeFromMachine, setUpThisMachine, type QuestOutcome } from '../utils/questSync';
 import { loadWebviewHtml } from '../utils/webviewLoader';
 import { layoutWorkspaceFolder } from '../utils/workspaceLayout';
@@ -67,6 +73,8 @@ export interface QuestManagementDeps {
     git: GitRunner;
     /** git and gh for New quest and Add quest (asynchronous: a clone must not block the extension host). */
     runners: QuestRunners;
+    /** What the format migration of one quest needs from the window (host, its lock); none: that fix is refused. */
+    migration?(): QuestMigrationContext | undefined;
 }
 
 export const liveQuestManagementDeps: QuestManagementDeps = {
@@ -76,6 +84,19 @@ export const liveQuestManagementDeps: QuestManagementDeps = {
     shortDescription: (q) => questShortDescription(q),
     git: defaultGitRunner,
     runners: defaultQuestRunners,
+    migration: () => {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const { migrationWindowIdentity } = require('../services/aiFormatCheckService.js') as typeof import('../services/aiFormatCheckService');
+        const root = layoutWorkspaceFolder();
+        let userConfigPath: string | undefined;
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        try { userConfigPath = (require('../utils/tomAiConfiguration.js') as typeof import('../utils/tomAiConfiguration')).TomAiConfiguration.instance.userGlobalConfigPath; } catch { /* not started */ }
+        return {
+            hostSlug: hostSlugOf(), ...migrationWindowIdentity(),
+            ...(root ? { workspaceConfigPath: path.join(root, '.tom', 'tom_vscode_extension.json') } : {}),
+            ...(userConfigPath ? { userConfigPath } : {}),
+        };
+    },
 };
 
 export interface QuestRow {
@@ -161,7 +182,7 @@ export function questManagementState(d: QuestManagementDeps, message?: string, e
             ...(outcomes?.has(entry.id) ? { outcome: outcomes.get(entry.id)! } : {}),
         };
     });
-    const findings = checkQuests(aiRoot, workspace).map((f): QuestFindingRow => ({ ...f, fixLabels: f.fixes.map((fix) => ({ fix, label: QUEST_FIX_LABELS[fix] })) }));
+    const findings = checkQuests(aiRoot, workspace, d.git).map((f): QuestFindingRow => ({ ...f, fixLabels: f.fixes.map((fix) => ({ fix, label: QUEST_FIX_LABELS[fix] })) }));
     return {
         available: true,
         ...(workspace ? { workspace } : {}),
@@ -224,8 +245,9 @@ export function questManagementAction(d: QuestManagementDeps, action: QuestManag
                 return { message: `${workspace} has every quest (no pick list).` };
             }
             case 'fix': {
+                if (GIT_QUEST_FIXES.has(action.fix)) { return { error: `${QUEST_FIX_LABELS[action.fix]} runs git: fixFlow applies it.` }; }
                 // The finding is looked up again: the view may show an older check.
-                const finding = checkQuests(aiRoot, workspace).find((f) => f.kind === action.kind && f.quest === action.quest && f.fixes.includes(action.fix));
+                const finding = checkQuests(aiRoot, workspace, d.git).find((f) => f.kind === action.kind && f.quest === action.quest && f.fixes.includes(action.fix));
                 if (!finding) { return { error: 'That finding is gone or has no such fix any more: the check ran again.' }; }
                 return { message: applyQuestFix(aiRoot, finding, action.fix, workspace) };
             }
@@ -421,6 +443,46 @@ export async function addQuestFlow(d: QuestManagementDeps, dialog: QuestDialog):
 }
 
 // ---------------------------------------------------------------------------
+// Check and fix: applying a fix
+// ---------------------------------------------------------------------------
+
+/**
+ * Apply a fix of a finding: the finding is looked up again (the view may show an older check); a git-free fix
+ * through {@link questManagementAction}; a folder's delete asked first with its file count, a format migration
+ * with its dry run; the other git fixes with a progress notification.
+ */
+export async function fixFlow(d: QuestManagementDeps, dialog: QuestDialog, action: { kind: string; quest?: string; fix: QuestFix }): Promise<{ message?: string; error?: string }> {
+    const aiRoot = d.aiRoot();
+    if (!aiRoot) { return { error: 'This window has no _ai folder.' }; }
+    if (!GIT_QUEST_FIXES.has(action.fix)) { return questManagementAction(d, { type: 'fix', ...action }); }
+    const workspace = d.workspace();
+    const finding = checkQuests(aiRoot, workspace, d.git).find((f) => f.kind === action.kind && f.quest === action.quest && f.fixes.includes(action.fix));
+    if (!finding?.quest) { return { error: 'That finding is gone or has no such fix any more: the check ran again.' }; }
+    const id = finding.quest;
+    const label = QUEST_FIX_LABELS[action.fix].replace(/…$/, '');
+    const migration = d.migration?.();
+    if (action.fix === 'deleteFolder') {
+        const files = countFiles(questFolder(aiRoot, id));
+        const ok = await dialog.confirm(`Delete the folder quests/${id}/?`,
+            `It holds ${files} file${files === 1 ? '' : 's'} and has no entry in quests.yaml. The folder is deleted from this machine and cannot be restored here; nothing in a git repository is deleted. A checkout with uncommitted changes, untracked files or commits on no remote is refused.`, 'Delete');
+        if (!ok) { return {}; }
+    } else if (action.fix === 'migrateFormat') {
+        if (!migration) { return { error: 'The format migration needs this window: it is not available here.' }; }
+        let lines: string[];
+        try { lines = formatDryRunLines(questFormatDryRun(aiRoot, id, migration)); } catch (e) { return { error: `${label} ${id}: ${e instanceof Error ? e.message : String(e)}` }; }
+        const ok = await dialog.confirm(`Migrate ${id} to format version 11?`,
+            `The migration's dry run for ${id}:\n${lines.join('\n') || '(no change: only the format stamp)'}`, 'Migrate');
+        if (!ok) { return {}; }
+    }
+    try {
+        const message = await dialog.progress(`${label}: ${id}…`, () => applyQuestGitFix(aiRoot, finding, action.fix, { workspace, runners: d.runners, git: d.git, migration }));
+        return { message };
+    } catch (e) {
+        return { error: `${label} ${id}: ${e instanceof Error ? e.message : String(e)}` };
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Status / Pull / Push, Set up this machine, Remove
 // ---------------------------------------------------------------------------
 
@@ -574,13 +636,15 @@ class QuestManagementViewProvider implements vscode.WebviewViewProvider {
                     void this.view?.webview.postMessage({ type: 'details', id: msg.id, details: details ?? null });
                     return;
                 }
+                case 'fix': {
+                    const r = await fixFlow(this.deps, liveQuestDialog, { kind: String(msg.kind ?? ''), ...(typeof msg.quest === 'string' ? { quest: msg.quest } : {}), fix: msg.fix as QuestFix });
+                    this.post(r.message, r.error);
+                    return;
+                }
                 case 'pick':
                 case 'unpick':
-                case 'allQuests':
-                case 'fix': {
-                    const action: QuestManagementAction = msg.type === 'fix'
-                        ? { type: 'fix', kind: String(msg.kind ?? ''), ...(typeof msg.quest === 'string' ? { quest: msg.quest } : {}), fix: msg.fix as QuestFix }
-                        : msg.type === 'allQuests' ? { type: 'allQuests' } : { type: msg.type, ids };
+                case 'allQuests': {
+                    const action: QuestManagementAction = msg.type === 'allQuests' ? { type: 'allQuests' } : { type: msg.type, ids };
                     const r = questManagementAction(this.deps, action);
                     this.post(r.message, r.error);
                     return;

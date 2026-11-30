@@ -165,40 +165,43 @@ export function questsToSetUp(aiRoot: string, workspace?: string): QuestEntry[] 
     return registry.quests.filter((q) => isRepoBased(q) && picked.has(q.id) && !fs.existsSync(questFolder(aiRoot, q.id)));
 }
 
+/** Check out one repo-based quest here: the clone on its branch, or the bare clone and the worktree; `core.hooksPath`. */
+export async function setUpQuest(aiRoot: string, e: QuestEntry, registry: QuestRegistry, runners: QuestRunners = defaultQuestRunners, git: GitRunner = defaultGitRunner): Promise<QuestOutcome> {
+    const dir = questFolder(aiRoot, e.id);
+    if (fs.existsSync(dir)) { return { id: e.id, ok: false, message: `quests/${e.id}/ exists already` }; }
+    const url = questRepoUrl(e, registry);
+    if (!url) { return { id: e.id, ok: false, message: 'its repository has no URL in quests.yaml' }; }
+    try {
+        if (e.type === 'repo') {
+            const branch = questBranch(e)!;
+            try {
+                await runners.git(['clone', '-q', '--branch', branch, url, dir], aiRoot);
+                await setQuestHooksPath(aiRoot, dir, runners);
+            } catch (err) {
+                await undoCheckout(dir);
+                throw err;
+            }
+            return { id: e.id, ok: true, message: `cloned ${url} (branch ${branch})`, state: questState(aiRoot, e, git) };
+        }
+        const { bare } = await ensureBareClone(aiRoot, e.repo!, url, runners);
+        try {
+            await addQuestWorktree(aiRoot, bare, e.id, runners);
+        } catch (err) {
+            await undoCheckout(dir, { bare }, runners);
+            throw err;
+        }
+        return { id: e.id, ok: true, message: `added the worktree of quest/${e.id} from ${e.repo}`, state: questState(aiRoot, e, git) };
+    } catch (err) {
+        return { id: e.id, ok: false, message: `set up failed: ${errorText(err)}` };
+    }
+}
+
 /** Set up this machine: every missing checkout of a picked repo-based quest, then the ignore block. */
 export async function setUpThisMachine(aiRoot: string, workspace: string | undefined, runners: QuestRunners = defaultQuestRunners, git: GitRunner = defaultGitRunner): Promise<QuestOutcome[]> {
     const read = readQuestRegistry(aiRoot);
     if (read.problems.length) { return [{ id: '', ok: false, message: `quests.yaml has problems; fix them first: ${read.problems[0]}` }]; }
     const outcomes: QuestOutcome[] = [];
-    for (const e of questsToSetUp(aiRoot, workspace)) {
-        const dir = questFolder(aiRoot, e.id);
-        const url = questRepoUrl(e, read.registry);
-        if (!url) { outcomes.push({ id: e.id, ok: false, message: 'its repository has no URL in quests.yaml' }); continue; }
-        try {
-            if (e.type === 'repo') {
-                const branch = questBranch(e)!;
-                try {
-                    await runners.git(['clone', '-q', '--branch', branch, url, dir], aiRoot);
-                    await setQuestHooksPath(aiRoot, dir, runners);
-                } catch (err) {
-                    await undoCheckout(dir);
-                    throw err;
-                }
-                outcomes.push({ id: e.id, ok: true, message: `cloned ${url} (branch ${branch})`, state: questState(aiRoot, e, git) });
-            } else {
-                const { bare } = await ensureBareClone(aiRoot, e.repo!, url, runners);
-                try {
-                    await addQuestWorktree(aiRoot, bare, e.id, runners);
-                } catch (err) {
-                    await undoCheckout(dir, { bare }, runners);
-                    throw err;
-                }
-                outcomes.push({ id: e.id, ok: true, message: `added the worktree of quest/${e.id} from ${e.repo}`, state: questState(aiRoot, e, git) });
-            }
-        } catch (err) {
-            outcomes.push({ id: e.id, ok: false, message: `set up failed: ${errorText(err)}` });
-        }
-    }
+    for (const e of questsToSetUp(aiRoot, workspace)) { outcomes.push(await setUpQuest(aiRoot, e, read.registry, runners, git)); }
     syncIgnoreBlock(aiRoot, read.registry);
     return outcomes;
 }

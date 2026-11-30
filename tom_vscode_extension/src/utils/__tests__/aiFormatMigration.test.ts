@@ -22,6 +22,8 @@
  *        (FM-6, FM-7: the config files start where a format version 10 `_ai` has them, the quest folder's top)
  *   FM-8 `blocking` is filled on every live todo that live todos name in `blocked_by`
  *   FM-9 a todo tagged `user-action` without the field gets `user_action: true`
+ *   FM-11 the trail pair at the quest folder's top (its oldest place) moves into the session too and becomes turns
+ *         of the host trail; a second run lists nothing
  *   FM-10 the trail pair merged into the session keeps the compact trail limit (seen in the host trail it becomes): `compactTrailMaxEntries`, else the
  *         workspace config's `trail.compact.maxEntries`, else 2000 — the newest turns kept
  */
@@ -97,6 +99,20 @@ describe('ai format migration', () => {
         assert.equal(s.exists('memory'), false);
         assert.equal(s.exists('quests/qa/live-trail.md'), false);
         assert.ok(s.exists('quests/qa/history/mbp/sessions/.storage-version'));
+        assert.deepEqual(run(s, false).changes, [], 'nothing left to migrate');
+    });
+
+    test('FM-11: the trail pair at the quest folder\'s top', () => {
+        const s = sandbox();
+        s.write('quests/qa/qa.anthropic.prompts.md', '=== PROMPT top1 2026-08-04T00:59:04.078Z 1 ===\n\nfrom the top\n\n');
+        s.write('quests/qa/qa.anthropic.answers.md', '=== ANSWER top1 2026-08-04T01:00:00.000Z 1 ===\n\nthe answer\n\n');
+        const dry = run(s, false);
+        assert.ok(dry.changes.some((c) => c.quest === 'qa' && c.step === 'storage' && /quests\/qa\/qa\.anthropic\.prompts\.md/.test(c.detail)), 'listed by the dry run');
+        run(s, true);
+        assert.equal(s.exists('quests/qa/qa.anthropic.prompts.md'), false);
+        assert.equal(s.exists('quests/qa/qa.anthropic.answers.md'), false);
+        const turns = parseHostTrail(s.read('quests/qa/history/trail.mbp.md'));
+        assert.deepEqual(turns.map((t) => [t.id, t.prompt.trim()]), [['top1', 'from the top']], 'a turn of the host trail');
         assert.deepEqual(run(s, false).changes, [], 'nothing left to migrate');
     });
 

@@ -92,7 +92,7 @@ describe('QUEST MANAGEMENT', () => {
         assert.equal(before.registryExists, false);
         assert.deepEqual(before.quests.map((q) => [q.id, q.type, q.registered]), [['fq', 'folder', false], ['mq', 'folder', false], ['rq', 'folder', false]]);
         assert.deepEqual(before.findings.map((f) => [f.kind, f.fixLabels.map((l) => l.label)]), [
-            ['noRegistry', ['Register all unregistered folders']], ['unregisteredCheckout', []], ['unregisteredCheckout', []],
+            ['noRegistry', ['Register all unregistered folders']], ['unregisteredCheckout', ['Register as multi-quest repo', 'Delete the folder…']], ['unregisteredCheckout', ['Register as single-quest repo', 'Delete the folder…']],
         ]);
 
         register();

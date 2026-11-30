@@ -201,8 +201,8 @@ describe('the quest registry', () => {
         const first = checkQuests(ai, 'ws');
         assert.deepEqual(first.map((f) => [f.kind, f.quest ?? '', f.fixes]), [
             ['noRegistry', '', ['registerAllFolders']],
-            ['unregisteredCheckout', 'mq', []],
-            ['unregisteredCheckout', 'rq', []],
+            ['unregisteredCheckout', 'mq', ['registerMulti', 'deleteFolder']],
+            ['unregisteredCheckout', 'rq', ['registerRepo', 'deleteFolder']],
         ]);
         assert.match(first[0].message, /2 quest folders not registered/);
         assert.equal(applyQuestFix(ai, first[0], 'registerAllFolders'), 'Registered 2 folder quests: fq, stray.');
@@ -217,10 +217,10 @@ describe('the quest registry', () => {
         setQuestsPicked(ai, 'ws', ['fq'], ['fq', 'nosuch'], true);
         const findings = checkQuests(ai, 'ws');
         assert.deepEqual(findings.map((f) => [f.kind, f.quest ?? '', f.fixes]), [
-            ['unregistered', 'late', ['registerFolder', 'registerAllFolders']],
-            ['unregistered', 'stray', ['registerFolder', 'registerAllFolders']],
+            ['unregistered', 'late', ['registerFolder', 'registerAllFolders', 'deleteFolder']],
+            ['unregistered', 'stray', ['registerFolder', 'registerAllFolders', 'deleteFolder']],
             ['missingFolder', 'gonefolder', ['removeEntry']],
-            ['missingCheckout', 'gonerepo', ['removeEntry']],
+            ['missingCheckout', 'gonerepo', ['setUpCheckout', 'removeEntry']],
             ['unknownPick', 'nosuch', ['dropPick']],
             ['ignoreBlock', '', ['rewriteIgnore']],
         ]);
@@ -242,7 +242,7 @@ describe('the quest registry', () => {
         put(path.join(ai, 'quests.yaml'), bad);
         const broken = checkQuests(ai);
         assert.deepEqual(broken.filter((f) => f.kind === 'registryProblem').map((f) => f.fixes), [[]]);
-        assert.ok(broken.filter((f) => f.kind === 'unregistered').every((f) => f.fixes.length === 0), 'no fix that writes the registry');
+        assert.ok(broken.filter((f) => f.kind === 'unregistered').every((f) => f.fixes.join() === 'deleteFolder'), 'no fix that writes the registry');
         assert.throws(() => registerFolderQuests(ai, ['fq']), /quests\.yaml has problems; fix them first/);
         assert.equal(fs.readFileSync(path.join(ai, 'quests.yaml'), 'utf8'), bad);
     });

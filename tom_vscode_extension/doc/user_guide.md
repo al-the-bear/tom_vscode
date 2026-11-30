@@ -139,21 +139,39 @@ again), refresh, and open `quests.yaml` or the pick file. The view refreshes
 by itself when `quests.yaml`, `.gitignore`, a pick file or a quest folder
 changes.
 
-**Check and fix** runs with every refresh and shows its findings above the
-list, each with its fix buttons:
+**Check and fix** runs with every refresh (local git commands only, no fetch)
+and shows its findings above the list, each with its fix buttons:
 
 | Finding | Fix |
 | --- | --- |
 | `_ai/quests.yaml` does not exist | **Register all unregistered folders** (each as a folder quest) |
-| a folder in `_ai/quests/` with no entry | **Register as folder quest**, or all of them at once |
-| a folder with no entry that is a git clone or worktree | reported (no fix in the view; **Add quest** makes a checkout and its entry together) |
+| a folder in `_ai/quests/` with no entry | **Register as folder quest**, or all of them at once; **Delete the folder…** |
+| a folder with no entry that is a git clone or worktree (the message says which: its origin and branch, or the bare clone it is a worktree of) | **Register as single-quest repo** (a clone: its origin and branch), **Register as multi-quest repo** (a worktree of `_ai/.quest-repos/<repo>.git` on `quest/<id>`); **Delete the folder…** |
 | a folder quest whose folder is missing | **Remove the entry** |
-| a repo-based quest that is not checked out here | **Remove the entry** |
+| a repo-based quest that is not checked out here | **Check it out here** (as **Set up** does), **Remove the entry** |
+| a repo-based quest checked out on another branch or another `origin` than its entry | **Switch the checkout to the entry** (sets `origin`'s URL, fetches and switches the branch), **Update the entry to the checkout** |
+| a repo-based quest whose folder is no git checkout | reported |
+| a quest folder not in format version 11 (files at the places the `_ai` format migration moves them from: configuration at the quest's top, `quest-notes.<id>.md`, the old journals, `_ai/memory/<id>/`, old session storage or session definitions, summary trail pairs) | **Migrate to format version 11…** |
 | a picked id that is no quest | **Drop the pick** |
 | the generated ignore block missing or out of date | **Rewrite the ignore block** |
 | a line of `quests.yaml` that is wrong | reported; the fixes that write `quests.yaml` wait until it is corrected |
 
-Removing an entry also rewrites the ignore block.
+Removing an entry also rewrites the ignore block, and so does checking a quest
+out.
+
+- **Delete the folder…** asks first, naming the folder and how many files it
+  holds. A clone or worktree with uncommitted changes, untracked files or
+  commits on no remote is not deleted; nothing in a git repository is. A
+  worktree is also pruned from its bare clone.
+- **Registering a checkout** also points its `core.hooksPath` at
+  `_ai/.githooks`; a worktree gets its upstream `origin/quest/<id>` when the bare
+  clone has it.
+- **Update the entry** of a multi-quest quest changes its repository's URL in
+  `quests.yaml`, for every quest of that repository (its branch is always
+  `quest/<id>`: a worktree on another branch is only switched back).
+- **Migrate to format version 11…** shows the `_ai` format migration's dry run
+  for that quest first, then runs the migration for it under the machine's
+  migration lock (refused while another window migrates).
 
 **New quest** asks the type, then the id (letters, digits and `_`; refused as
 you type when the folder exists or `quests.yaml` lists it), the name (default
@@ -546,6 +564,8 @@ A newer Tom AI build may store some `_ai` files differently. The files carry the
 - **Newer files**: when the files are newer than the build, Tom AI does not start either: the panels name the format version the files are in and ask to install a Tom AI build that knows it, then reload. There is no migration button: a migration never goes back.
 - **Merges**: files a session already has are merged with the extension's own `_ai` merge drivers — no git and no registered driver needed. A file a driver cannot read (an unterminated history block, broken YAML) is reported as a problem; the stamp is not written until it is solved.
 - **Merge drivers for git**: when a pull or a reconcile brings two copies of an `_ai` file together, git merges it with the driver `_ai/.gitattributes` names — `ai-trail` (live trails), `ai-history-json` / `ai-history-md` (session histories), `ai-block-history` (compacted histories), `ai-yaml-smart` (todo files, memory, extension configs). The extension carries all five (`out/utils/aiMergeDriverCli.js`, run by VS Code's own Node). The page's **The _ai merge drivers** section shows, per driver, whether git uses the extension's (*this extension's*), an older install's (*to update*), another tool's (e.g. the Python drivers of the al_the_bear skills) or none, and whether `.gitattributes` binds it; **Register the extension's drivers for this repository** (the `_ai` repository's own git config) or **for all repositories (global)** registers them and adds the missing rules to `_ai/.gitattributes`. A window that starts while a driver still points to an older install (VS Code or the extension moved) offers **Update the merge drivers**.
+
+- **One quest**: a quest folder that still holds files at the places the migration moves them from (a repo-based quest made elsewhere, or the summary trail pair an old window wrote at the quest folder's top, which the migration also converts into the host trail) is a finding of QUEST MANAGEMENT's Check and fix, whose **Migrate to format version 11…** runs the migration for that quest alone, after its dry run.
 
 In a checkout of the extension the same migration runs as `npm run migrate:ai-formats -- --apply`.
 

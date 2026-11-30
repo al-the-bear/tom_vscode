@@ -365,6 +365,12 @@ class Run {
                 touched = this.place(quest, path.join(historyRoot, e.name), path.join(target, e.name)) || touched;
             }
         }
+        // The oldest place of the trail pair, the quest folder's top (a window not reloaded after the move to
+        // `history/` went on writing there): to the session too, so the host-trail step converts it.
+        for (const name of [`${quest}.anthropic.prompts.md`, `${quest}.anthropic.answers.md`]) {
+            const from = path.join(questFolder, name);
+            if (fs.existsSync(from)) { touched = this.place(quest, from, path.join(target, name)) || touched; }
+        }
         const liveTrail = path.join(questFolder, SESSION_LIVE_TRAIL_FILE);
         if (fs.existsSync(liveTrail)) {
             touched = this.place(quest, liveTrail, path.join(target, SESSION_LIVE_TRAIL_FILE)) || touched;

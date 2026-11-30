@@ -36,6 +36,7 @@ import { Document, isMap, parseDocument } from 'yaml';
 import { aiWorkspaceFile, readAiWorkspaceQuestList, writeAiWorkspaceQuests } from './aiWorkspace';
 import { defaultGitRunner, type GitRunner } from './aiMergeDriverSetup';
 import { QUEST_ID_PATTERN } from './questScaffold';
+import { questFormatLeftovers } from './questFormat';
 
 /** `_ai/quests.yaml`. */
 export const QUESTS_FILE = 'quests.yaml';
@@ -406,7 +407,7 @@ export type QuestFindingKind =
     | 'registryProblem'
     /** A folder in `_ai/quests/` with no entry. */
     | 'unregistered'
-    /** The same, but the folder is a clone or worktree (reported, no fix). */
+    /** The same, but the folder is a clone or worktree. */
     | 'unregisteredCheckout'
     /** A folder quest whose folder is missing here. */
     | 'missingFolder'
@@ -415,9 +416,16 @@ export type QuestFindingKind =
     /** A picked id that is no quest. */
     | 'unknownPick'
     /** The generated ignore block is missing or stale. */
-    | 'ignoreBlock';
+    | 'ignoreBlock'
+    /** A repo-based quest's checkout on another branch or URL than its entry (or no checkout at all). */
+    | 'wrongCheckout'
+    /** A quest folder with files at the places format version 11 moves them from (utils/questFormat.ts). */
+    | 'oldFormat';
 
-export type QuestFix = 'registerFolder' | 'registerAllFolders' | 'removeEntry' | 'dropPick' | 'rewriteIgnore';
+export type QuestFix =
+    | 'registerFolder' | 'registerAllFolders' | 'removeEntry' | 'dropPick' | 'rewriteIgnore'
+    // The fixes that run git or the format migration (utils/questCheckFixes.ts):
+    | 'registerRepo' | 'registerMulti' | 'deleteFolder' | 'setUpCheckout' | 'switchCheckout' | 'updateEntry' | 'migrateFormat';
 
 export const QUEST_FIX_LABELS: Readonly<Record<QuestFix, string>> = {
     registerFolder: 'Register as folder quest',
@@ -425,7 +433,46 @@ export const QUEST_FIX_LABELS: Readonly<Record<QuestFix, string>> = {
     removeEntry: 'Remove the entry',
     dropPick: 'Drop the pick',
     rewriteIgnore: 'Rewrite the ignore block',
+    registerRepo: 'Register as single-quest repo',
+    registerMulti: 'Register as multi-quest repo',
+    deleteFolder: 'Delete the folder…',
+    setUpCheckout: 'Check it out here',
+    switchCheckout: 'Switch the checkout to the entry',
+    updateEntry: 'Update the entry to the checkout',
+    migrateFormat: 'Migrate to format version 11…',
 };
+
+/** The fixes {@link applyQuestFix} does not apply: they run git or the format migration (utils/questCheckFixes.ts). */
+export const GIT_QUEST_FIXES: ReadonlySet<QuestFix> = new Set<QuestFix>(['registerRepo', 'registerMulti', 'deleteFolder', 'setUpCheckout', 'switchCheckout', 'updateEntry', 'migrateFormat']);
+
+/** What a folder that is a git checkout is, as far as `quests.yaml` could register it. */
+export type CheckoutIdentity =
+    | { kind: 'repo'; url?: string; branch?: string }
+    | { kind: 'multi'; repo: string; url?: string; branch?: string }
+    | { kind: 'other'; why: string };
+
+/**
+ * Identify a checkout in `quests/<id>/`: a worktree of a bare clone `_ai/.quest-repos/<repo>.git` (multi),
+ * another worktree (other), or a clone (repo) — with its origin URL as configured and its branch.
+ */
+export function identifyCheckout(aiRoot: string, id: string, git: GitRunner = defaultGitRunner): CheckoutIdentity {
+    const dir = questFolder(aiRoot, id);
+    const dotGit = path.join(dir, '.git');
+    const run = (args: string[], cwd: string): string | undefined => { try { return git(args, cwd).trim() || undefined; } catch { return undefined; } };
+    const branch = run(['symbolic-ref', '--short', '-q', 'HEAD'], dir);
+    let stat: fs.Stats;
+    try { stat = fs.statSync(dotGit); } catch { return { kind: 'other', why: 'no .git' }; }
+    if (stat.isFile()) {
+        const gitdir = /^gitdir:\s*(.+)$/m.exec(fs.readFileSync(dotGit, 'utf8'))?.[1]?.trim() ?? '';
+        const reposRoot = path.join(aiRoot, QUEST_REPOS_FOLDER) + path.sep;
+        const abs = path.resolve(dir, gitdir);
+        const m = abs.startsWith(reposRoot) ? /^([A-Za-z0-9_]+)\.git[\\/]worktrees[\\/]/.exec(abs.slice(reposRoot.length)) : null;
+        if (!m) { return { kind: 'other', why: `a worktree of ${gitdir || 'an unknown repository'}, not of a bare clone in ${QUEST_REPOS_FOLDER}/` }; }
+        return { kind: 'multi', repo: m[1], ...(branch ? { branch } : {}), ...(run(['config', '--get', 'remote.origin.url'], questRepoBareClone(aiRoot, m[1])) ? { url: run(['config', '--get', 'remote.origin.url'], questRepoBareClone(aiRoot, m[1])) } : {}) };
+    }
+    const url = run(['config', '--get', 'remote.origin.url'], dir);
+    return { kind: 'repo', ...(url ? { url } : {}), ...(branch ? { branch } : {}) };
+}
 
 export interface QuestFinding {
     kind: QuestFindingKind;
@@ -435,11 +482,12 @@ export interface QuestFinding {
 }
 
 /**
- * Compare the quest folders with `quests.yaml`, the workspace's picks (when `workspace` is given) and the
- * generated ignore block. Every finding with its fixes, all of which need no git: a stray checkout and a
- * missing checkout are reported without one.
+ * Compare the quest folders with `quests.yaml`, the workspace's picks (when `workspace` is given), the
+ * generated ignore block, the git state of the checkouts (`git`: local commands only, no fetch) and the
+ * format of the quest folders. Every finding with its fixes; those of {@link GIT_QUEST_FIXES} are applied by
+ * utils/questCheckFixes.ts.
  */
-export function checkQuests(aiRoot: string, workspace?: string): QuestFinding[] {
+export function checkQuests(aiRoot: string, workspace?: string, git: GitRunner = defaultGitRunner): QuestFinding[] {
     const findings: QuestFinding[] = [];
     const read = readQuestRegistry(aiRoot);
     const folders = questFolderIds(aiRoot);
@@ -459,11 +507,27 @@ export function checkQuests(aiRoot: string, workspace?: string): QuestFinding[] 
     for (const f of folders) {
         if (ids.has(f)) { continue; }
         if (isGitCheckout(questFolder(aiRoot, f))) {
-            findings.push({ kind: 'unregisteredCheckout', quest: f, message: `quests/${f}/ is a git checkout with no entry in quests.yaml (add its entry by hand: type repo or multi)`, fixes: [] });
+            const ident = identifyCheckout(aiRoot, f, git);
+            let what: string;
+            const fixes: QuestFix[] = [];
+            if (ident.kind === 'repo') {
+                what = `a clone of ${ident.url ?? 'a repository without origin'}${ident.branch ? `, branch ${ident.branch}` : ', no branch checked out'}`;
+                if (writable && ident.url && ident.branch) { fixes.push('registerRepo'); }
+            } else if (ident.kind === 'multi') {
+                const known = read.registry.repos[ident.repo];
+                what = `a worktree of ${QUEST_REPOS_FOLDER}/${ident.repo}.git${ident.branch ? `, branch ${ident.branch}` : ''}`;
+                if (writable && ident.branch === `quest/${f}` && ident.url && (!known || known.url === ident.url)) { fixes.push('registerMulti'); }
+                if (ident.branch !== `quest/${f}`) { what += ` (not quest/${f}: register it by hand)`; }
+                if (known && ident.url && known.url !== ident.url) { what += ` (its origin is not ${known.url}, the URL quests.yaml has for ${ident.repo})`; }
+            } else {
+                what = ident.why;
+            }
+            fixes.push('deleteFolder');
+            findings.push({ kind: 'unregisteredCheckout', quest: f, message: `quests/${f}/ has no entry in quests.yaml: ${what}`, fixes });
         } else if (read.exists) {
             findings.push({
                 kind: 'unregistered', quest: f, message: `quests/${f}/ has no entry in quests.yaml`,
-                fixes: writable ? (plainStrays.length > 1 ? ['registerFolder', 'registerAllFolders'] : ['registerFolder']) : [],
+                fixes: [...(writable ? (plainStrays.length > 1 ? ['registerFolder', 'registerAllFolders'] as QuestFix[] : ['registerFolder'] as QuestFix[]) : []), 'deleteFolder'],
             });
         }
     }
@@ -471,7 +535,33 @@ export function checkQuests(aiRoot: string, workspace?: string): QuestFinding[] 
         if (fs.existsSync(questFolder(aiRoot, q.id))) { continue; }
         findings.push(q.type === 'folder'
             ? { kind: 'missingFolder', quest: q.id, message: `the folder quest ${q.id} has no folder quests/${q.id}/`, fixes: writable ? ['removeEntry'] : [] }
-            : { kind: 'missingCheckout', quest: q.id, message: `the ${q.type === 'repo' ? 'single-quest' : 'multi-quest'} repo quest ${q.id} is not checked out on this machine`, fixes: writable ? ['removeEntry'] : [] });
+            : { kind: 'missingCheckout', quest: q.id, message: `the ${q.type === 'repo' ? 'single-quest' : 'multi-quest'} repo quest ${q.id} is not checked out on this machine`, fixes: writable ? ['setUpCheckout', 'removeEntry'] : ['setUpCheckout'] });
+    }
+    for (const q of read.registry.quests.filter(isRepoBased)) {
+        if (!fs.existsSync(questFolder(aiRoot, q.id))) { continue; }
+        const state = questState(aiRoot, q, git);
+        const wantBranch = questBranch(q);
+        const wantUrl = questRepoUrl(q, read.registry);
+        if (state.kind === 'notACheckout') {
+            findings.push({ kind: 'wrongCheckout', quest: q.id, message: `quests/${q.id}/ is no git checkout, but quests.yaml has it as a ${q.type === 'repo' ? 'single-quest' : 'multi-quest'} repo quest`, fixes: [] });
+            continue;
+        }
+        if (state.kind === 'unknown') { continue; }
+        const wrong: string[] = [];
+        if (state.branch !== wantBranch) { wrong.push(`branch ${state.branch ?? '(none: a detached HEAD)'}, not ${wantBranch}`); }
+        if (wantUrl && state.url !== wantUrl) { wrong.push(`origin ${state.url ?? '(none)'}, not ${wantUrl}`); }
+        if (!wrong.length) { continue; }
+        // A multi-quest quest's branch is fixed (quest/<id>); its URL is the repository's, shared by its quests.
+        const branchWrong = state.branch !== wantBranch;
+        const fixes: QuestFix[] = ['switchCheckout'];
+        if (writable && (q.type === 'repo' ? !!state.branch && !!state.url : !branchWrong && !!state.url)) { fixes.push('updateEntry'); }
+        findings.push({ kind: 'wrongCheckout', quest: q.id, message: `quests/${q.id}/ is on ${wrong.join(' and ')}`, fixes });
+    }
+    for (const id of folders) {
+        const leftovers = questFormatLeftovers(aiRoot, id);
+        if (leftovers.length) {
+            findings.push({ kind: 'oldFormat', quest: id, message: `quests/${id}/ is not in format version 11: ${leftovers.join('; ')}`, fixes: ['migrateFormat'] });
+        }
     }
     if (workspace) {
         const list = readAiWorkspaceQuestList(aiWorkspaceFile(aiRoot, workspace)).quests;
@@ -567,6 +657,7 @@ export function registerNewFolderQuest(aiRoot: string, id: string, workspace?: s
 
 /** Apply one fix of a finding; answers what was done. */
 export function applyQuestFix(aiRoot: string, finding: Pick<QuestFinding, 'kind' | 'quest'>, fix: QuestFix, workspace?: string): string {
+    if (GIT_QUEST_FIXES.has(fix)) { throw new Error(`${QUEST_FIX_LABELS[fix]} runs git: applyQuestGitFix (utils/questCheckFixes.ts) applies it`); }
     switch (fix) {
         case 'registerFolder': {
             if (!finding.quest) { throw new Error('no quest named'); }
@@ -600,5 +691,7 @@ export function applyQuestFix(aiRoot: string, finding: Pick<QuestFinding, 'kind'
             if (read.problems.length) { throw new Error(`quests.yaml has problems; fix them first: ${read.problems[0]}`); }
             return syncIgnoreBlock(aiRoot, read.registry) ? 'Rewrote the generated block of _ai/.gitignore.' : 'The generated block of _ai/.gitignore was up to date.';
         }
+        default:
+            throw new Error(`Unknown fix: ${String(fix)}`);
     }
 }

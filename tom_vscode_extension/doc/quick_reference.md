@@ -183,7 +183,9 @@
   (any type; a new private GitHub repository through `gh`), Add quest (an
   existing single-quest repository or `quest/*` branches); Status / Pull /
   Push of the selected repo-based quests (user-started, never forced), Set up
-  this machine, Remove… (from this workspace or this machine); Pick /
+  this machine, Remove… (from this workspace or this machine); Check and fix
+  also of stray checkouts, missing or wrong checkouts and quest folders not in
+  format version 11; Pick /
   Unpick / All quests for `_ai/workspaces/<workspace>.yaml` (the workspace's
   quests, which the quest choosers and `tomAi_listQuests` offer first); Check
   and fix of quest folders, registry, picks and the generated ignore block.

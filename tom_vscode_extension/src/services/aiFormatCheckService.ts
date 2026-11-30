@@ -60,6 +60,11 @@ function windowId(): string {
     return `${vscode.env.sessionId.substring(0, 8)}_${vscode.env.machineId.substring(0, 8)}`;
 }
 
+/** This window's id and whether another window is alive, for the machine's migration lock (QUEST MANAGEMENT's per-quest migration too). */
+export function migrationWindowIdentity(): { windowId: string; isAlive(id: string): boolean } {
+    return { windowId: windowId(), isAlive: (id) => id === windowId() || liveStates().some((s) => s.windowId === id) };
+}
+
 function liveStates(): Array<{ windowId: string; workspace?: string; activeQuest?: string }> {
     try {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
