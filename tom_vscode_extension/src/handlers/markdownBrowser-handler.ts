@@ -76,7 +76,9 @@ import { MD_BROWSER_PICKER_PREFIX, mdBrowserInit, mdBrowserVersionProblem } from
 import { loadSendToChatConfig } from '../utils/sendToChatConfig.js';
 import { reviewMemberId } from '../utils/reviewAuthors.js';
 import { crlfLineMap, transformMarkdown } from '../utils/markdownHeadings.js';
-import { applyMdLineEdit } from '../utils/markdownBrowserEdits.js';
+import { applyMdLineEdit, holderEditPlan } from '../utils/markdownBrowserEdits.js';
+import { specEditWithHolderImpl } from '../tools/spec-sync-tools.js';
+import { liveDeps as liveSpecDeps } from '../tools/spec-tool-common.js';
 import { mdBrowserRegistry } from '../utils/mdBrowserRegistry.js';
 import {
     MD_BROWSER_DEFAULTS_KEY, MD_BROWSER_RECORDS_KEY, normalizePanelSettings, planDormantTabs, recordForTab, rememberedRecords,
@@ -891,6 +893,37 @@ class MdBrowserPanel {
                     // The reply first: the browser patches its view with the edit and
                     // then skips the refresh of the same text.
                     this._writeAndRefresh(target, result.text, () => reply(true));
+                    break;
+                }
+
+                case 'editHolder': {
+                    // Edit with the holder (a section copy, @SameAs): the holder's lines edited in the rendition,
+                    // imported into the YAML of record and the copies refreshed — one staged write (tomspecs).
+                    const done = (): void => { void this._panel.webview.postMessage({ type: 'actionDone' }); };
+                    const target = this._editableFile(msg.filePath);
+                    if (typeof target !== 'string') {
+                        void vscode.window.showWarningMessage(`Markdown Browser: ${target.error}`);
+                        done();
+                        break;
+                    }
+                    const plan = holderEditPlan(target, fs.readFileSync(target, 'utf-8'), {
+                        startLine: Number(msg.startLine), endLine: Number(msg.endLine),
+                        expected: String(msg.expected ?? ''), replacement: String(msg.replacement ?? ''),
+                    }, (f) => fs.existsSync(f));
+                    if (!plan.ok) {
+                        void vscode.window.showWarningMessage(`Markdown Browser: ${plan.reason}`);
+                        done();
+                        break;
+                    }
+                    const answer = JSON.parse(await specEditWithHolderImpl(liveSpecDeps(), { file: plan.yaml, editedRendition: plan.editedRendition })) as { ok?: boolean; error?: string };
+                    if (answer.ok !== true) {
+                        void vscode.window.showWarningMessage(`Markdown Browser: ${answer.error ?? 'the holder was not written'}`);
+                        done();
+                        break;
+                    }
+                    this._refreshMtimeBaseline(target);
+                    this._sendFileContent(target);
+                    done();
                     break;
                 }
 

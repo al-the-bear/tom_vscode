@@ -34,3 +34,23 @@ export function applyMdLineEdit(fileText: string, edit: MdLineEdit): MdLineEditR
     const next = [...lines.slice(0, startLine), ...replacement, ...lines.slice(endLine)];
     return { ok: true, text: next.join(eol) };
 }
+
+/**
+ * Edit with the holder (a section copy, `@SameAs`): the YAML document of record beside the rendition shown
+ * (`<stem>.tomspecs.md` → `<stem>.tomspecs.yaml`) and the rendition's text with the holder's lines edited, written
+ * nowhere — the staged write imports it and refreshes the copies (specEditWithHolderImpl). Refused for a file
+ * that is no TomSpecs rendition, a rendition without its YAML, and an edit whose lines moved.
+ */
+export function holderEditPlan(
+    renditionPath: string, renditionText: string, edit: MdLineEdit, exists: (file: string) => boolean,
+): { ok: true; yaml: string; editedRendition: string } | { ok: false; reason: string } {
+    if (!/\.tomspecs\.md$/.test(renditionPath)) {
+        return { ok: false, reason: 'Edit with the holder works on a TomSpecs rendition (*.tomspecs.md) beside its YAML document.' };
+    }
+    const yaml = renditionPath.replace(/\.md$/, '.yaml');
+    if (!exists(yaml)) {
+        return { ok: false, reason: `No YAML document of record beside the rendition (${yaml.split(/[\\/]/).pop()}): the holder cannot be written with its copies.` };
+    }
+    const edited = applyMdLineEdit(renditionText, edit);
+    return edited.ok ? { ok: true, yaml, editedRendition: edited.text } : edited;
+}

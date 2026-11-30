@@ -43,7 +43,7 @@ import { AVAILABLE_LLM_TOOLS } from '../../utils/constants.js';
 import { CATEGORY_MAP } from '../../utils/toolCategories.js';
 import {
     SPEC_SYNC_TOOLS, currentStepFolder, prefillTargetName, specBackfillImpl, specDeriveFieldsImpl, specPrefillImpl, specRenameIdImpl,
-    specSyncReportImpl, type SpecSyncDeps, type SpecSyncRunner,
+    specEditWithHolderImpl, specSyncReportImpl, type SpecSyncDeps, type SpecSyncRunner,
 } from '../spec-sync-tools.js';
 import { ALL_SHARED_TOOLS, READ_ONLY_TOOLS } from '../tool-executors.js';
 
@@ -290,6 +290,9 @@ describe('TomSpecs document-set tools', () => {
  *   SW-6 renameId: every changed document staged and written, the command given `--from` / `--to` (no stage folder)
  *   SW-7 registration: the four writers need approval, are selectable and in the TomSpecs (edit) category; documented
  *   SW-8 the real binary: deriveFields as a dry run on a shipped document answers its changes and writes nothing
+ *   SW-9 edit with the holder (a section copy, the MD Browser): the edited rendition imported into the YAML copy
+ *        (`--allow-other-edits`), then derive-fields `--unmarked` on that copy, the record written once, staged
+ *        first; an import refused writes nothing (`importRefused`, its REFUSED lines); a rendition is no document
  */
 
 /** A store whose writes are recorded, with what the step folders held at that moment. */
@@ -504,5 +507,47 @@ describe('TomSpecs document-set writes', () => {
         assert.ok(answer.changes.length <= 3);
         if (answer.changeCount > 0) { assert.match(answer.diff, /^--- |^\+\+\+ |@@/m, 'the diff of the changes'); }
         assert.equal(fs.readFileSync(file, 'utf8'), before, 'a dry run writes nothing');
+    });
+
+    test('SW-9: edit with the holder — imported, derived, written once', async () => {
+        const root = writeRoot('sw9');
+        const rsp = `${root}/phase3_detailed_specifications/tom_uam.rsp.tomspecs.yaml`;
+        const edited = '# RSP\n\nThe requirements, edited at the holder.\n';
+        const imports: string[][] = [];
+        let importedRendition = '';
+        // The import writes the YAML copy in place; derive-fields then finds the copy already changed.
+        const runImport = async (args: string[]) => {
+            imports.push(args);
+            importedRendition = fs.readFileSync(args[2], 'utf8');
+            rewrite(args[1], RSP.replace('requirements.', 'requirements, edited at the holder.'));
+            return { exitCode: 0, stdout: 'decode    OK\nimport    0 answer(s), 1 other value(s)\n', stderr: '' };
+        };
+        const derive = writer((c) => rewrite(c[0], fs.readFileSync(c[0], 'utf8').replace('holder.', 'holder; copy refreshed.')), { changes: [{ step: 2, kind: 'sameAs', path: 'RSP/copy' }], unresolved: [] });
+        const rec = recordingDeps(derive.runner, { runImport });
+        const answer = await parse(specEditWithHolderImpl(rec.deps, { file: rsp, editedRendition: edited }));
+        assert.equal(answer.ok, true, JSON.stringify(answer));
+        assert.deepEqual([answer.written, answer.derivedChangeCount], [true, 1]);
+        assert.equal(importedRendition, edited, 'the edited rendition, not the file, is imported');
+        assert.deepEqual([imports[0][0], path.basename(imports[0][1]), path.basename(imports[0][2])], ['--allow-other-edits', 'tom_uam.rsp.tomspecs.yaml', 'tom_uam.rsp.tomspecs.md']);
+        assert.equal(derive.calls[0][0], imports[0][1], 'derive-fields runs on the imported copy');
+        assert.ok(derive.calls[0].includes('--unmarked'));
+        assert.equal(fs.readFileSync(path.join(ws, rsp), 'utf8'), RSP.replace('requirements.', 'requirements, edited at the holder; copy refreshed.'));
+        assert.deepEqual(rec.writes.map((w) => [path.basename(w.file), w.stageExisted]), [['tom_uam.rsp.tomspecs.yaml', true]], 'one write of the record, staged first');
+        assert.match(fs.readFileSync(path.join(ws, rsp.replace(/\.yaml$/, '.md')), 'utf8'), /copy refreshed/, 'its rendition, the derived one');
+
+        // The import refuses: nothing runs after it, nothing is written.
+        const before = fs.readFileSync(path.join(ws, rsp), 'utf8');
+        const refusedDerive = writer(() => undefined, {});
+        const refused = await parse(specEditWithHolderImpl(recordingDeps(refusedDerive.runner, {
+            runImport: async () => ({ exitCode: 2, stdout: 'decode    OK\n', stderr: 'REFUSED   ACC/criteria: a form field is no narrative value\n' }),
+        }).deps, { file: rsp, editedRendition: edited }));
+        assert.equal(refused.code, 'importRefused');
+        assert.match(refused.error, /REFUSED ACC\/criteria: a form field is no narrative value/);
+        assert.equal(refusedDerive.calls.length, 0);
+        assert.equal(fs.readFileSync(path.join(ws, rsp), 'utf8'), before);
+
+        // The rendition itself is no document of record.
+        const md = await parse(specEditWithHolderImpl(rec.deps, { file: rsp.replace(/\.yaml$/, '.md'), editedRendition: edited }));
+        assert.equal(md.code, 'readOnly');
     });
 });

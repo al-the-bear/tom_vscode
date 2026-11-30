@@ -6,7 +6,7 @@
 // before main.js; the declarations below are globals main.js calls. The question
 // and answer parser is media/shared/mdQuestions.js, loaded before this file and
 // shared with the extension host (src/utils/mdQuestions.ts).
-/* exported mdbCriticMark, mdbEditInlineComment, mdbChangeQuote, mdbChangeWithComment, mdbQuoteMatches, mdbCountLabel, mdbIsCommentLine, mdbCommentAt, mdbNextCommentId, mdbInRanges, mdbWriteComment, mdbSplitForLexing, mdbSectionRefs, mdbResolveSectionRef, mdbSectionAnchorIndex, mdbMdPaths, mdbIsMdLink, mdbBlocks, mdbFoldHidden, mdbFoldAncestors, mdbFoldLevelGroups, mdbIndentDepths, mdbGroups, mdbNavPick, mdbRevealDelta, MDB_LONG_COMMENT, MDB_CHECK_HERE, mdbIsAgentAuthor, mdbCommentAuthor, mdbCommentHeader, mdbCommentBody, mdbAttribution, MDB_CHANGE_TIME, MDB_CHANGE_TIMES, mdbLatestChangeTime, mdbChangeTimeLabel, MDB_READING_KINDS, mdbReadingFence, mdbReadingDivEnd, mdbReadingDivToken, mdbReadingBlockStart, mdbReadingSpan, mdbCitation, mdbReadingKey, mdbReadingMode */
+/* exported mdbCriticMark, mdbEditInlineComment, mdbChangeQuote, mdbChangeWithComment, mdbQuoteMatches, mdbCountLabel, mdbIsCommentLine, mdbCommentAt, mdbNextCommentId, mdbInRanges, mdbWriteComment, mdbSplitForLexing, mdbSectionRefs, mdbResolveSectionRef, mdbSectionAnchorIndex, mdbMdPaths, mdbIsMdLink, mdbBlocks, mdbFoldHidden, mdbFoldAncestors, mdbFoldLevelGroups, mdbIndentDepths, mdbGroups, mdbNavPick, mdbRevealDelta, MDB_LONG_COMMENT, MDB_CHECK_HERE, mdbIsAgentAuthor, mdbCommentAuthor, mdbCommentHeader, mdbCommentBody, mdbAttribution, MDB_CHANGE_TIME, MDB_CHANGE_TIMES, mdbLatestChangeTime, mdbChangeTimeLabel, MDB_READING_KINDS, mdbReadingFence, mdbReadingDivEnd, mdbReadingDivToken, mdbReadingBlockStart, mdbReadingSpan, mdbCitation, mdbReadingKey, mdbReadingMode, mdbHeadingLevel, mdbLinkedEntries, mdbSectionEnd, mdbSectionCopies, mdbCopyAt, mdbHeadingWithAnchor */
 //
 // The browser renders the backend's transformed text. Without the CR/LF
 // conversion that transform keeps every line where it is (it only rewrites
@@ -2061,4 +2061,112 @@ function mdbTrackedEdit(oldText, newText, token) {
     });
     stretch(oi, oldLines.length, ni, newLines.length);
     return { text: out.join(eol), marks: counter.marks, untracked: counter.untracked };
+}
+
+
+// ---- Section copies (@SameAs): a section that repeats its holder, edited there ----
+
+/**
+ * The level of a heading line: its `#` count, or the number of a styled-div
+ * heading (`<div class="heading9" …>`, SOM Markdown past level 6); 0 for a
+ * line that is no heading.
+ * @param {string} line
+ * @returns {number}
+ */
+function mdbHeadingLevel(line) {
+    var m = /^ {0,3}(#+)(?:[ \t]|$)/.exec(String(line || ''));
+    if (m) { return m[1].length; }
+    var d = /^ {0,3}<div class="heading(\d+)"/.exec(String(line || ''));
+    return d ? parseInt(d[1], 10) : 0;
+}
+
+/**
+ * The entries of a `linked` marker paragraph (SOM §11, `[…]{.linked}`), each
+ * as written (`Copy of [CRIT](#CRIT), edit it there`); null for a line that
+ * is no marker. Entries are `; `-separated.
+ * @param {string} line
+ * @returns {string[]|null}
+ */
+function mdbLinkedEntries(line) {
+    var m = /^ {0,3}\[(.*)\]\{\.linked\}[ \t]*$/.exec(String(line || ''));
+    if (!m) { return null; }
+    return m[1] ? m[1].split('; ') : [];
+}
+
+/**
+ * The first line after the section of the heading at `headingLine`: the next
+ * heading of its level or a higher one outside fenced code, else the end.
+ * @param {string[]} lines
+ * @param {number} headingLine
+ * @param {boolean[]} [code] mdbCodeLines(lines), when the caller has it
+ * @returns {number}
+ */
+function mdbSectionEnd(lines, headingLine, code) {
+    var level = mdbHeadingLevel(lines[headingLine]);
+    if (!level) { return headingLine + 1; }
+    code = code || mdbCodeLines(lines);
+    for (var i = headingLine + 1; i < lines.length; i++) {
+        if (code[i]) { continue; }
+        var l = mdbHeadingLevel(lines[i]);
+        if (l && l <= level) { return i; }
+    }
+    return lines.length;
+}
+
+/**
+ * The section copies of a SOM rendition (`@SameAs`, SOM §11): a heading whose
+ * `linked` marker — the first non-blank line after it — holds the entry
+ * `Copy of [<holder id>](<holder href>), edit it there`. Each copy covers its
+ * heading line to the end of its section (`end`, exclusive), everything below
+ * it included; `marker` is the marker's line.
+ * @param {string[]} lines
+ * @returns {Array<{heading: number, marker: number, end: number, level: number, holderId: string, holderHref: string}>}
+ */
+function mdbSectionCopies(lines) {
+    var out = [];
+    var code = mdbCodeLines(lines);
+    for (var i = 0; i < lines.length; i++) {
+        if (code[i] || !mdbHeadingLevel(lines[i])) { continue; }
+        var j = i + 1;
+        while (j < lines.length && !String(lines[j]).trim()) { j++; }
+        var entries = j < lines.length && !code[j] ? mdbLinkedEntries(lines[j]) : null;
+        if (!entries) { continue; }
+        for (var k = 0; k < entries.length; k++) {
+            var copy = /^Copy of \[([^\]]+)\]\(([^)\s]+)\), edit it there$/.exec(entries[k]);
+            if (!copy) { continue; }
+            var end = mdbSectionEnd(lines, i, code);
+            out.push({ heading: i, marker: j, end: end, level: mdbHeadingLevel(lines[i]), holderId: copy[1], holderHref: copy[2] });
+            break;
+        }
+    }
+    return out;
+}
+
+/**
+ * The copy (of mdbSectionCopies) that `line` lies in, or null.
+ * @param {Array<{heading: number, end: number}>} copies
+ * @param {number} line
+ * @returns {object|null}
+ */
+function mdbCopyAt(copies, line) {
+    for (var i = 0; i < copies.length; i++) {
+        if (line >= copies[i].heading && line < copies[i].end) { return copies[i]; }
+    }
+    return null;
+}
+
+/**
+ * The heading line carrying the anchor `anchor` (`<a id="…">` in the heading,
+ * the form SOM Markdown writes, qualified anchors included), or -1.
+ * @param {string[]} lines
+ * @param {string} anchor
+ * @returns {number}
+ */
+function mdbHeadingWithAnchor(lines, anchor) {
+    var needle = '<a id="' + String(anchor).replace(/&/g, '&amp;').replace(/"/g, '&quot;') + '"></a>';
+    var code = mdbCodeLines(lines);
+    for (var i = 0; i < lines.length; i++) {
+        if (!code[i] && mdbHeadingLevel(lines[i]) && String(lines[i]).indexOf(needle) >= 0) { return i; }
+    }
+    return -1;
 }

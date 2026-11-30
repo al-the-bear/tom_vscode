@@ -36,7 +36,7 @@ import type { SharedToolDefinition } from './shared-tool-registry';
 import { FIRST_LOOK, failure, json, liveDeps, resolveInput, toWorkspacePath, type SpecToolDeps } from './spec-tool-common';
 import { renameCopyPaths, stage, withScratch, type Staged } from './spec-staging';
 import { BinaryRunTimedOut, DartBinaryMissing, dartBinariesHelp, type BinaryRun } from '../services/dartBinariesStatus';
-import { readSpecJsonRun, runSpecSync, SPEC_CHECKS_TIMEOUT_MS, type SpecJsonRun, type SpecSyncCommand } from '../services/spec-checks';
+import { readSpecCheckRun, readSpecJsonRun, runSpecChecks, runSpecSync, SPEC_CHECKS_TIMEOUT_MS, type SpecJsonRun, type SpecSyncCommand } from '../services/spec-checks';
 import { SPEC_COMMANDS } from '../services/tomspecsCalls';
 import { unifiedDiff } from '../utils/unifiedDiff';
 import { SomEditability, validateDocument } from 'tom_som_typescript_runtime';
@@ -44,11 +44,16 @@ import { SomEditability, validateDocument } from 'tom_som_typescript_runtime';
 /** How a document-set command runs: `tomspecs :spec-<command> <args>`; replaceable in a test. */
 export type SpecSyncRunner = (command: SpecSyncCommand, args: string[]) => Promise<BinaryRun>;
 
+/** How a check runs before a write (`tomspecs :spec-import-answers`, the holder edit); replaceable in a test. */
+export type SpecImportRunner = (args: string[]) => Promise<BinaryRun>;
+
 export interface SpecSyncDeps extends SpecToolDeps {
     runSync?: SpecSyncRunner;
+    runImport?: SpecImportRunner;
 }
 
 const runnerOf = (deps: SpecSyncDeps): SpecSyncRunner => deps.runSync ?? ((command, args) => runSpecSync(command, args));
+const importRunnerOf = (deps: SpecSyncDeps): SpecImportRunner => deps.runImport ?? ((args) => runSpecChecks('import-answers', args));
 
 /** The phase folders of a spec root whose documents form the set. */
 export const SPEC_SET_FOLDERS = ['phase2_solution_blueprint', 'phase3_detailed_specifications'] as const;
@@ -382,6 +387,12 @@ interface SyncWritePlan {
     create?: { abs: string; name: string };
     /** The answer from the command's JSON and what was written. */
     answer: (result: Record<string, unknown>, written: Array<{ file?: string; revision?: string; rendition?: string }>, limit: number) => Record<string, unknown>;
+    /**
+     * A step on the copies before the command runs (the holder edit imports the edited rendition into the YAML
+     * copy): it changes the copies only, so its result reaches the documents of record with the command's, in the
+     * one write. A thrown SyncWriteRefusal stops the write before anything is written.
+     */
+    prepare?: (copies: Array<Staged & { name: string }>, scratch: string) => Promise<void>;
 }
 
 /** The validation counts of a YAML text before and after (the TypeScript runtime's validateDocument). */
@@ -436,6 +447,7 @@ async function runSyncWrite(deps: SpecSyncDeps, input: SyncWriteInput, plan: Syn
             }
         }
         // 4. Run on the copies (a document prefill creates is written into the scratch folder's `new/`).
+        if (plan.prepare) { await plan.prepare(staged, dir); }
         if (plan.create) { fs.mkdirSync(path.join(dir, 'new'), { recursive: true }); }
         const args = [...plan.args(staged, dir), ...(plan.stages ? ['--stage-folder', path.join(dir, 'stage')] : []), '--json'];
         const run = readSpecJsonRun(plan.command, await runnerOf(deps)(plan.command, args));
@@ -674,6 +686,69 @@ export function specDeriveFieldsImpl(deps: SpecSyncDeps, input: SpecDeriveFields
                         ...(written[0]?.revision ? { revision: written[0].revision } : {}),
                         ...(written[0]?.rendition ? { rendition: written[0].rendition } : {}),
                         changeCount: changes.length,
+                        ...page(changes, limit, 'changes'),
+                        ...page(asList(r.unresolved), limit, 'unresolved'),
+                    };
+                },
+            });
+        } catch (e) { return syncWriteFailure(e); }
+    })();
+}
+
+// ----- Edit with the holder (the MD Browser's section copies) ------------------
+
+export interface SpecEditWithHolderInput {
+    /** The YAML document of record (`*.tomspecs.yaml`). */
+    file: string;
+    /** Its rendition as edited in the MD Browser (the holder's section changed), not written anywhere yet. */
+    editedRendition: string;
+    expectedRevision?: string;
+    stageFolder?: string;
+    dryRun?: boolean;
+}
+
+/**
+ * A section copy (`@SameAs`) is edited with its holder (sauvoc2, section_automation part-navigation): the
+ * rendition with the holder's section edited is imported into a copy of the YAML (`tomspecs
+ * :spec-import-answers --allow-other-edits`), then `:spec-derive-fields` refreshes the copies from their
+ * holders; the document of record and its rendition are written once, through the staged write
+ * (DP-part-tools-1) — nothing in between is shown. A value the import cannot take is refused
+ * (`importRefused`, its REFUSED / REJECTED lines) and nothing is written. The derived values are plain
+ * (`--unmarked`): the holder's edit is the change, the copy follows it.
+ */
+export function specEditWithHolderImpl(deps: SpecSyncDeps, input: SpecEditWithHolderInput): Promise<string> {
+    return (async () => {
+        try {
+            const file = resolveInput(deps, input.file);
+            if (!/\.tomspecs\.yaml$/.test(file)) {
+                throw new SyncWriteRefusal('readOnly', `${toWorkspacePath(deps, file)} is not a *.tomspecs.yaml document: a holder is edited in the YAML document of record beside its rendition.`, { file: toWorkspacePath(deps, file) });
+            }
+            return await runSyncWrite(deps, { files: [file], expectedRevision: input.expectedRevision, stageFolder: input.stageFolder, dryRun: input.dryRun }, {
+                command: 'derive-fields',
+                files: [file],
+                stages: true,
+                refuseDirtyReads: false,
+                expectedFor: file,
+                prepare: async (copies) => {
+                    const yaml = copies[0].copy;
+                    const edited = renditionOf(yaml);
+                    fs.writeFileSync(edited, input.editedRendition);
+                    const report = readSpecCheckRun('import-answers', await importRunnerOf(deps)(['--allow-other-edits', yaml, edited]));
+                    if (report.outcome !== 'clean') {
+                        const lines = [...report.findings.map((f) => `${f.kind} ${f.text}`.trim()), ...report.stderr.filter((l) => l.trim())];
+                        throw new SyncWriteRefusal('importRefused',
+                            `The edit of the holder could not be imported into ${toWorkspacePath(deps, file)}${lines.length ? `: ${lines.join('; ')}` : ''}. Nothing was written.`,
+                            { findings: report.findings });
+                    }
+                },
+                args: (copies) => [copies[0].copy, '--unmarked'],
+                answer: (r, written, limit) => {
+                    const changes = asList(r.changes);
+                    return {
+                        file: toWorkspacePath(deps, file),
+                        ...(written[0]?.revision ? { revision: written[0].revision } : {}),
+                        ...(written[0]?.rendition ? { rendition: written[0].rendition } : {}),
+                        derivedChangeCount: changes.length,
                         ...page(changes, limit, 'changes'),
                         ...page(asList(r.unresolved), limit, 'unresolved'),
                     };

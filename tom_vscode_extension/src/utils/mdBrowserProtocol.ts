@@ -43,6 +43,7 @@ export const MD_BROWSER_PAGE_MESSAGES: Readonly<Record<string, MdBrowserCapabili
     panelSettings: 'core',
     applyEdit: 'editing',
     editState: 'editing',
+    editHolder: 'editing',
     reviewMark: 'reviewMarks',
     reviewAllChanges: 'reviewMarks',
     reviewAuthorChanges: 'teamReview',

@@ -1,5 +1,5 @@
 // @ts-nocheck
-/* global marked, mermaid, Highlight, mdbRejectedOpens, mdbRejectedChoices, mdbResolveRejected, mdbSplitForLexing, mdbCriticMark, mdbEditInlineComment, mdbChangeWithComment, mdbQuestionAt, mdbOptionAnswer, mdbCountLabel, mdbIsCommentLine, mdbCommentAt, mdbNextCommentId, mdbInRanges, mdbWriteComment, MDB_ANSWER_MARKER, mdbFindAnswerMarker, mdbSectionRefs, mdbResolveSectionRef, mdbSectionAnchorIndex, mdbMdPaths, mdbIsMdLink, mdbBlocks, mdbAnswerMarkers, mdbAnswerAt, mdbWriteAnswer, mdbProposedAnswerAt, mdbProposalEdit, mdbFoldHidden, mdbFoldAncestors, mdbFoldLevelGroups, mdbIndentDepths, mdbGroups, mdbNavPick, mdbRevealDelta, mdbAttribution, mdbIsAgentAuthor, mdbCommentAuthor, mdbCommentBody, MDB_CHECK_HERE, MDB_LONG_COMMENT, tomMdOverlayShow, MDB_CHANGE_TIME, mdbIndividualAnswers, mdbMostChosen, mdbOpenSummary, mdbConflictAt, mdbConflictEdit, mdbConflictChosenText, mdbMemberColor, MDB_CONFLICT_HEAD, MDB_CHANGE_TIMES, mdbChangeTimeLabel, mdbLatestChangeTime, mdbCommentHeader, mdbReviewTime, mdbChangedQuestions, MDB_READING_KINDS, mdbReadingDivToken, mdbReadingBlockStart, mdbReadingSpan, mdbCitation, mdbReadingKey, mdbReadingMode, mdbOwnToken, mdbLocateSelection, mdbSelectionMark, mdbTrackedEdit, mdbRowAnchorId */
+/* global marked, mermaid, Highlight, mdbRejectedOpens, mdbRejectedChoices, mdbResolveRejected, mdbSplitForLexing, mdbCriticMark, mdbEditInlineComment, mdbChangeWithComment, mdbQuestionAt, mdbOptionAnswer, mdbCountLabel, mdbIsCommentLine, mdbCommentAt, mdbNextCommentId, mdbInRanges, mdbWriteComment, MDB_ANSWER_MARKER, mdbFindAnswerMarker, mdbSectionRefs, mdbResolveSectionRef, mdbSectionAnchorIndex, mdbMdPaths, mdbIsMdLink, mdbBlocks, mdbAnswerMarkers, mdbAnswerAt, mdbWriteAnswer, mdbProposedAnswerAt, mdbProposalEdit, mdbFoldHidden, mdbFoldAncestors, mdbFoldLevelGroups, mdbIndentDepths, mdbGroups, mdbNavPick, mdbRevealDelta, mdbAttribution, mdbIsAgentAuthor, mdbCommentAuthor, mdbCommentBody, MDB_CHECK_HERE, MDB_LONG_COMMENT, tomMdOverlayShow, MDB_CHANGE_TIME, mdbIndividualAnswers, mdbMostChosen, mdbOpenSummary, mdbConflictAt, mdbConflictEdit, mdbConflictChosenText, mdbMemberColor, MDB_CONFLICT_HEAD, MDB_CHANGE_TIMES, mdbChangeTimeLabel, mdbLatestChangeTime, mdbCommentHeader, mdbReviewTime, mdbChangedQuestions, MDB_READING_KINDS, mdbReadingDivToken, mdbReadingBlockStart, mdbReadingSpan, mdbCitation, mdbReadingKey, mdbReadingMode, mdbOwnToken, mdbLocateSelection, mdbSelectionMark, mdbTrackedEdit, mdbRowAnchorId, mdbSectionCopies, mdbCopyAt, mdbSectionEnd, mdbHeadingWithAnchor */
 // Markdown Browser client — extracted verbatim from the inline <script> of
 // buildHtml() in src/handlers/markdownBrowser-handler.ts (Phase B.21 webview
 // restructuring). Predates strict checkJs (large verbatim extraction).
@@ -35,7 +35,7 @@
     var MDB_CAPABILITIES = ['editing', 'reviewMarks', 'teamReview', 'assists', 'askBar', 'navigation'];
     /** The capability each page → host message belongs to (one not listed goes to every host). */
     var MDB_MESSAGE_CAPABILITY = {
-        applyEdit: 'editing', editState: 'editing',
+        applyEdit: 'editing', editState: 'editing', editHolder: 'editing',
         reviewMark: 'reviewMarks', reviewAllChanges: 'reviewMarks',
         reviewAuthorChanges: 'teamReview',
         assistQuestion: 'assists', assistCancel: 'assists',
@@ -160,7 +160,19 @@
         }
 
         function blockEditable(block) {
-            return !!block && !!mapRange(block.startLine, block.endLine);
+            return !!block && !!mapRange(block.startLine, block.endLine) && !copyAt(block.startLine);
+        }
+
+        // ---- Section copies (@SameAs): read-only where they stand, edited with their holder ----
+        var copiesOf = { text: null, copies: [] };
+        /** The section copies of the shown text (blocks.js mdbSectionCopies), computed once per text. */
+        function shownCopies() {
+            if (copiesOf.text !== shownText) { copiesOf = { text: shownText, copies: shownText ? mdbSectionCopies(shownLines()) : [] }; }
+            return copiesOf.copies;
+        }
+        /** The copy shown line `line` lies in, or null: nothing in it is edited here. */
+        function copyAt(line) {
+            return mdbCopyAt(shownCopies(), line);
         }
 
         /** The file line of shown line `line`, or -1. */
@@ -933,6 +945,8 @@
         }
         /** The HTML of a span (or a citation): the marker, then the body. `what`: a citation's relation. */
         function readingSpanHtml(kind, attrs, innerHtml, text, what) {
+            // The `linked` marker (SOM §11): where else the section stands, its entries' links followed like any link.
+            if (kind === 'linked') { return '<span class="mdb-linked" title="Where else this section stands">' + innerHtml + '</span>'; }
             var known = readingKnown(kind);
             var reg = readingRegister(kind, readingPlain(text));
             var label = (attrs && attrs.label) || '';
@@ -1058,6 +1072,102 @@
             var opens = mdbRejectedOpens(shownLines(), block.startLine, block.endLine);
             return k >= 0 && k < opens.length ? opens[k] : -1;
         }
+        /**
+         * The blocks of a section copy (@SameAs) are marked read-only (`mdb-copy`: no edit, answer, proposed-answer
+         * or mark controls); after the copy's `linked` marker stands its banner, "Copy of <holder> — edit it there",
+         * with Go to the holder and Edit with the holder.
+         */
+        function decorateCopies(wrappers, blocks) {
+            if (!shownCopies().length) { return; }
+            wrappers.forEach(function(wrapper, i) {
+                var block = blocks[i];
+                var copy = block && copyAt(block.startLine);
+                if (!copy) { return; }
+                wrapper.classList.add('mdb-copy');
+                if (copy.marker < block.startLine || copy.marker >= block.endLine) { return; }
+                var banner = document.createElement('div');
+                banner.className = 'mdb-copy-banner';
+                banner.dataset.holderHref = copy.holderHref;
+                banner.dataset.holderId = copy.holderId;
+                banner.innerHTML = '<span class="codicon codicon-lock"></span> <span class="mdb-copy-text">Copy of <strong>' + escapeHtml(copy.holderId) + '</strong> — edit it there</span>'
+                    + '<button class="mdb-copy-btn" data-copy-action="goto" title="Go to the section this one copies">'
+                    + '<span class="codicon codicon-arrow-right"></span> Go to the holder</button>'
+                    + '<button class="mdb-copy-btn" data-copy-action="edit" title="Edit the holder; saving writes it and refreshes this copy in one write">'
+                    + '<span class="codicon codicon-edit"></span> Edit with the holder</button>';
+                wrapper.insertAdjacentElement('afterend', banner);
+            });
+        }
+
+        /** A holder to open for editing once its document is shown (Edit with the holder across files): its anchor. */
+        var pendingHolderEdit = null;
+
+        /** A banner button: go to the holder, or open the holder's section for editing (here, or in its document). */
+        function onCopyAction(btn) {
+            var banner = btn.closest('.mdb-copy-banner');
+            var href = banner ? banner.dataset.holderHref || '' : '';
+            if (!href) { return; }
+            var hash = href.indexOf('#');
+            var anchor = hash >= 0 ? decodeURIComponent(href.slice(hash + 1)) : '';
+            var here = hash === 0;
+            if (btn.dataset.copyAction === 'edit') {
+                if (here) { openHolderEditor(anchor, btn); return; }
+                pendingHolderEdit = anchor || null;
+            }
+            if (here || !mdbCan('navigation')) {
+                if (anchor) { scrollToAnchor(anchor, true); }
+                return;
+            }
+            vscode.postMessage({ type: 'navigateLink', href: href, filePath: currentFilePath, position: readingPosition() });
+        }
+
+        /** The document reached `anchor`: a holder waiting to be edited there opens now. */
+        function anchorReached(anchor) {
+            if (!pendingHolderEdit || pendingHolderEdit !== anchor) { return; }
+            pendingHolderEdit = null;
+            openHolderEditor(anchor, null);
+        }
+
+        /**
+         * Open the section under the heading anchored `anchor` for editing, its heading kept: Save posts
+         * `editHolder`, and the host writes the holder and refreshes its copies in one staged write
+         * (tomspecs :spec-derive-fields); nothing in between is shown.
+         */
+        function openHolderEditor(anchor, trigger) {
+            var lines = shownLines();
+            var heading = mdbHeadingWithAnchor(lines, anchor);
+            if (heading < 0) { return false; }
+            var end = mdbSectionEnd(lines, heading);
+            var start = heading + 1;
+            var range = mapRange(start, end);
+            var wrapper = null;
+            for (var i = 0; i < shownBlocks.length; i++) {
+                if (shownBlocks[i].startLine === heading) { wrapper = shownWrappers[i]; break; }
+            }
+            var place = wrapper || headingElementWithAnchor(anchor);
+            if (!place) { return false; }
+            scrollToAnchor(anchor, true);
+            var expected = lines.slice(start, end).join('\n');
+            openEditor(trigger || document.createElement('span'), place, expected, function(value) {
+                if (!range) { return { hold: 'These lines hold converted line breaks: turn CR/LF off to edit the holder.' }; }
+                if (value === expected) { return null; }
+                return { run: function() {
+                    restoreScrollTop = contentArea.scrollTop;
+                    beginBusy('Saving the holder and its copies…');
+                    vscode.postMessage({
+                        type: 'editHolder', filePath: currentFilePath, anchor: anchor,
+                        startLine: range.start, endLine: range.end, expected: expected, replacement: value,
+                    });
+                } };
+            });
+            return true;
+        }
+
+        /** The heading element holding `<a id="anchor">`, when no block wraps it. */
+        function headingElementWithAnchor(anchor) {
+            var el = document.getElementById(anchor);
+            return el ? el.closest('h1, h2, h3, h4, h5, h6, .heading7, .heading8, .heading9, [class^="heading"]') || el : null;
+        }
+
         /** Each rejected div of the new blocks gets the buttons of the choices its text allows (DI-8). */
         function decorateRejected(wrappers, blocks) {
             var lines = null;
@@ -1072,7 +1182,7 @@
                     if (!bar) { return; }
                     var choices = k < opens.length ? mdbRejectedChoices(lines, opens[k]) : [];
                     bar.innerHTML = choices.map(function(c) {
-                        return '<button class="mdb-rejected-btn" data-choice="' + readingEsc(c.id) + '"' + (editable ? '' : ' disabled title="This block cannot be edited here (CR/LF view)"') + '>'
+                        return '<button class="mdb-rejected-btn" data-choice="' + readingEsc(c.id) + '"' + (editable ? '' : ' disabled title="' + (copyAt(blocks[i].startLine) ? 'A copy of another section: edit it with its holder' : 'This block cannot be edited here (CR/LF view)') + '"') + '>'
                             + readingEsc(c.label) + '</button>';
                     }).join('');
                 });
@@ -1307,6 +1417,7 @@
             assignFoldKeys(nodes.holder, ctx.foldSeen);
             decorateWrappers(nodes.wrappers, nodes.blocks);
             decorateRejected(nodes.wrappers, nodes.blocks);
+            decorateCopies(nodes.wrappers, nodes.blocks);
             Array.prototype.push.apply(ctx.linkables, nodes.linkables);
             // A patch (patchAfterSave) builds into its own context: its anchored rows join the shown ones.
             if (shownCtx && ctx !== shownCtx && shownCtx.idRows) { Array.prototype.push.apply(shownCtx.idRows, ctx.idRows); }
@@ -2690,6 +2801,7 @@
          */
         function postReviewMark(span, decision, text) {
             var at = markAt(span);
+            if (at && copyAt(at.block.startLine)) { return; }
             var range = at && mapRange(at.block.startLine, at.block.endLine);
             if (!range) { return; }
             // The mark goes away: the next one takes its place.
@@ -3446,6 +3558,10 @@
             // found in the file (`byId`, the fragment-by-id step of the link resolution,
             // 05b_rdv1) is looked up by id only: never by slug or heading text.
             var target = document.getElementById(anchor);
+            // An empty anchor inside a heading (`<a id="…"></a>`, the form SOM Markdown writes): the heading is the target.
+            if (target && !String(target.textContent || '').trim() && target.closest) {
+                target = target.closest('h1, h2, h3, h4, h5, h6, [class^="heading"]') || target;
+            }
 
             if (!target) {
                 var sectioned = Array.prototype.filter.call(
@@ -3747,6 +3863,14 @@
             contentArea.addEventListener('click', function(e) {
                 var t = e.target;
                 if (!t || !t.closest) { return; }
+                // A section copy's banner: Go to the holder, Edit with the holder.
+                var copyBtn = t.closest('.mdb-copy-btn');
+                if (copyBtn) {
+                    e.stopPropagation();
+                    e.preventDefault();
+                    onCopyAction(copyBtn);
+                    return;
+                }
                 // A reading element's toggle, tag or marker: open or close that element.
                 if (onReadingToggle(t)) {
                     e.stopPropagation();
@@ -4312,7 +4436,7 @@
                 return;
             }
             if (anchor) {
-                setTimeout(function() { scrollToAnchor(anchor, false, anchorById); }, 50);
+                setTimeout(function() { scrollToAnchor(anchor, false, anchorById); anchorReached(anchor); }, 50);
             } else if (liveMode && followTail) {
                 // Layout may not be final yet (Mermaid blocks can resize the
                 // doc after they render): wait a frame, then pin to the bottom.
@@ -4389,6 +4513,7 @@
                 // Scroll to anchor within current document
                 if (msg.anchor) {
                     scrollToAnchor(msg.anchor, true, msg.anchorById === true);
+                    anchorReached(msg.anchor);
                 }
             } else if (msg.type === 'reconnected') {
                 // Backend re-attached the watch and pushed fresh content; pin to

@@ -769,3 +769,40 @@ body.mdb-no-navigation .mdb-link-popup { display: none !important; }
 .mdb-read-rejected-marker .mdb-rs[data-kind="rejected"]:not(.mdb-open) > .mdb-rs-body { display: none; }
 .mdb-read-rejected-marker .mdb-rs[data-kind="rejected"].mdb-open > .mdb-rs-body,
 .mdb-read-rejected-dimmed .mdb-rs[data-kind="rejected"] > .mdb-rs-body { opacity: 0.65; font-size: 0.9em; }
+
+/* ---- Section copies (@SameAs): read-only where they stand, edited with their holder ---- */
+.mdb-linked {
+    color: var(--vscode-descriptionForeground);
+    font-size: 0.92em;
+}
+.mdb-copy-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin: 4px 0 8px;
+    padding: 4px 8px;
+    border-left: 3px solid var(--vscode-editorInfo-foreground, #3794ff);
+    background: var(--vscode-textBlockQuote-background, rgba(127, 127, 127, 0.1));
+    font-size: 0.92em;
+}
+.mdb-copy-banner .mdb-copy-text { margin-right: 6px; }
+.mdb-copy-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 8px;
+    border: 1px solid var(--vscode-button-border, transparent);
+    border-radius: 2px;
+    background: var(--vscode-button-secondaryBackground);
+    color: var(--vscode-button-secondaryForeground);
+    cursor: pointer;
+    font: inherit;
+}
+.mdb-copy-btn:hover { background: var(--vscode-button-secondaryHoverBackground); }
+/* Nothing of a copy is edited where it stands: its marks keep their look, without their buttons (also in edit mode). */
+.mdb-copy .mdb-rm-actions,
+body.mdb-edit-mode .mdb-copy .mdb-rm-actions,
+.mdb-copy .mdb-block-actions,
+body.mdb-edit-mode .mdb-copy .mdb-block-actions,
+.mdb-copy .mdb-rejected-actions { display: none; }
