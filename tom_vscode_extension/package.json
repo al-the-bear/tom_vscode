@@ -691,7 +691,7 @@
     "yamlValidation": [
       {
         "fileMatch": "*.prompt-panel.yaml",
-        "url": "../../../.tom/json-schema/panels/prompt.schema.json"
+        "url": "./resources/schemas/panels/prompt.schema.json"
       },
       {
         "fileMatch": "*.process.yaml",
