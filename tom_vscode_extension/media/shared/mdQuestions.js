@@ -198,8 +198,13 @@ function mdbWriteAnswer(lines, line, column, answer, at) {
 // lowercase letter in round brackets; the recommended one is written bold,
 // `**(b)**`.
 
-/** A question header: `**❓ <ID>` or `**<ID> — `. */
-var MDB_QUESTION_HEAD = /\*\*(?:❓\s*([A-Z][A-Z0-9]*-\d+)|([A-Z][A-Z0-9]*-\d+)\s*(?:★\s*)?—)/;
+/**
+ * A question header: `**❓ <ID>` or `**<ID> — `. An id is a prefix of capitals
+ * and digits, maybe middle parts of letters and digits, and a number: `BQ-07`,
+ * and the night mode's `ND-<date code>-<n>` (`ND-akya-3`; a date code may hold
+ * ä, ñ, ö, ß, ü).
+ */
+var MDB_QUESTION_HEAD = /\*\*(?:❓\s*([A-Z][A-Z0-9]*(?:-[A-Za-z0-9\u00C0-\u024F]+)*-\d+)|([A-Z][A-Z0-9]*(?:-[A-Za-z0-9\u00C0-\u024F]+)*-\d+)\s*(?:★\s*)?—)/;
 /** An option line: `- (a) text` or `- **(b)** text` (also `- **(b) text**`). */
 var MDB_OPTION = /^\s*[-*]\s+(\*\*)?\(([a-z])\)(\*\*)?\s*(.*)$/;
 var MDB_RECOMMENDATION = /^\s*\*?Recommendation:\*?\s*\(([a-z])\)/;

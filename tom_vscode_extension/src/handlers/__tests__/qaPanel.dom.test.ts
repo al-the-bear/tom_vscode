@@ -12,6 +12,10 @@
  *   QD-5 the Decisions tab: open decisions with a text field and their option letters (a click puts the letter first),
  *        Save posts `answerDecision` with the key and the text; answered ones show their decision
  *   QD-6 USER NOTIFICATIONS: the bar links the Q&A page's new entries; a click posts `openQa` with the tab
+ *   QD-7 an answer's question blocks: each option a button (the agent's marked, the recommended starred), the
+ *        agent's answer, a text field; a click picks an option (again: unpicks it), the picks and the typed words
+ *        survive a refresh; Send prompt and Give me more details on every answer (blocks or not) post `answerPrompt`
+ *        with the kind, the key, the picks and the words; the suggested prompts stand beside them as buttons
  */
 
 import test, { describe } from 'node:test';
@@ -152,9 +156,61 @@ describe('the Q&A page', () => {
         // Given on another host: the suggestions by label, no buttons.
         send({ ...BASE, selected: { key: 'q1|g-9', kind: 'answerGiven', title: 'Elsewhere', time: '2026-11-19T10:00:00Z', host: 'bomber', quest: 'q1', answerHtml: '<p>a</p>', promptLabels: ['Go on'], todoLabels: ['x5 — Five'] } });
         const d2 = doc.querySelector('#detail');
-        assert.equal(d2.querySelector('[data-action]'), null);
+        assert.deepEqual([...d2.querySelectorAll('[data-action]')].map((b: Json) => b.getAttribute('data-action')), ['sendPrompt', 'moreDetails'], 'only the two standard buttons');
         assert.match(d2.textContent, /Go on/);
         assert.match(d2.textContent, /x5 — Five/);
+    });
+
+    test('QD-7: an answer\'s question blocks and its prompts', (t) => {
+        const { doc, posted, send, w } = page(t);
+        const blocks = [
+            { id: 'ND-1', topic: 'cache key', text: 'Which key?', options: [{ letter: 'a', text: 'the path', bold: false }, { letter: 'b', text: 'the hash', bold: true }], recommended: 'b', answer: '(b) — took the hash', answeredBy: 'night mode, agent', letter: 'b' },
+            { id: 'Q-2', topic: 'naming', text: 'Which name?', options: [{ letter: 'a', text: 'foo', bold: false }, { letter: 'b', text: 'bar', bold: false }], recommended: null, answer: '', answeredBy: '', letter: null },
+        ];
+        const selected = { ...STORED, blocks };
+        send({ ...BASE, selected });
+        const detail = doc.querySelector('#detail');
+        const qb = (): Json[] => [...detail.querySelectorAll('.qblock')];
+        assert.deepEqual(qb().map((b) => b.getAttribute('data-block')), ['ND-1', 'Q-2']);
+        const opts = (i: number): Json[] => [...qb()[i].querySelectorAll('button[data-pick]')];
+        assert.deepEqual(opts(0).map((b) => b.textContent), ['(a) the path', '(b) ★ agent the hash']);
+        assert.ok(opts(0)[1].classList.contains('agent') && opts(0)[1].classList.contains('picked'), 'the agent\'s answer is marked and shown picked');
+        assert.match(opts(0)[1].title, /The agent's answer \(night mode, agent\)/);
+        assert.match(qb()[0].querySelector('.agent-answer').textContent, /Answer \(night mode, agent\): \(b\) — took the hash/);
+        assert.match(qb()[1].textContent, /Not answered in the answer/);
+        assert.equal(qb().every((b) => b.querySelector('textarea[data-block-text]')), true, 'a text field per block');
+        // Pick (a) on ND-1, type into it and under the answer.
+        opts(0)[0].click();
+        assert.ok(opts(0)[0].classList.contains('picked'));
+        assert.equal(opts(0)[1].classList.contains('picked'), false);
+        const area = qb()[0].querySelector('textarea');
+        area.value = 'renames are rare';
+        area.dispatchEvent(new w.Event('input', { bubbles: true }));
+        opts(1)[1].click();
+        opts(1)[1].click();
+        assert.equal(opts(1)[1].classList.contains('picked'), false, 'a second click unpicks');
+        const words = detail.querySelector('textarea[data-user-text]');
+        words.value = 'and explain the hash cost';
+        words.dispatchEvent(new w.Event('input', { bubbles: true }));
+        send({ ...BASE, selected });
+        assert.ok(opts(0)[0].classList.contains('picked'), 'the pick survives a refresh');
+        assert.equal(qb()[0].querySelector('textarea').value, 'renames are rare');
+        assert.equal(doc.querySelector('#detail textarea[data-user-text]').value, 'and explain the hash cost');
+        // The two standard buttons, and the suggested prompt beside them.
+        const actions = [...doc.querySelectorAll('#detail .answer-actions button')] as Json[];
+        assert.deepEqual(actions.map((b) => b.textContent), ['Send prompt', 'Give me more details', 'Next']);
+        actions[0].click();
+        assert.deepEqual(posted.pop(), { type: 'answerPrompt', kind: 'send', key: 'q1|g-2', picks: { 'ND-1': { letter: 'a', text: 'renames are rare' }, 'Q-2': {} }, userText: 'and explain the hash cost' });
+        actions[1].click();
+        assert.equal(posted.pop().kind, 'details');
+        actions[2].click();
+        assert.deepEqual(posted.pop(), { type: 'copyPrompt', id: 'a2', index: 0 });
+        // An answer without blocks still has both buttons and the words field.
+        send({ ...BASE, selected: { key: 'q1|g-8', kind: 'answerGiven', title: 'Plain', time: '2026-11-19T10:00:00Z', host: 'mbp', quest: 'q1', answerHtml: '<p>a</p>', blocks: [] } });
+        assert.equal(doc.querySelector('#detail .qblock'), null);
+        assert.ok(doc.querySelector('#detail textarea[data-user-text]'));
+        doc.querySelector('#detail [data-action="moreDetails"]').click();
+        assert.deepEqual(posted.pop(), { type: 'answerPrompt', kind: 'details', key: 'q1|g-8', picks: {}, userText: '' });
     });
 
     test('QD-5: the Decisions tab', (t) => {

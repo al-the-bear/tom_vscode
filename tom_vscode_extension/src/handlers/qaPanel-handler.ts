@@ -12,7 +12,13 @@
  *   creates the record through the todo tool's own create with the answering
  *   agent's `filed_by`) and prompts (**Copy** puts one on the clipboard);
  *   **Delete**, **Delete read** and **Delete all** (asked first) remove
- *   answers from the store, never from a journal.
+ *   answers from the store, never from a journal. Every answer given shows
+ *   its question blocks (utils/answerPrompts.ts: the options as buttons, the
+ *   agent's answer marked, a text field each), a field for the user's words,
+ *   **Send prompt** and **Give me more details**: each fills its template
+ *   (`answer-tool-template`, `answer-more-details`) and queues it into the
+ *   answer's run — this window's queue for its own quest, the other quest's
+ *   window inbox otherwise (tomAi_sendItemToQuest's delivery).
  * - **Decisions** — the `decisions` of the quests' todos (the live and
  *   archived todo files): the open ones first, answerable in place (a text
  *   field, the option letters the decision offers); Save writes the answer
@@ -43,7 +49,13 @@ import { answersDir, onAnswerStored } from '../services/userAnswersStore';
 import { emitNotifications, type NotificationDraft } from '../services/notificationLog';
 import { addSuggestedTodo } from '../tools/answer-user-tool';
 import { createQuestTodoImpl, type CreateQuestTodoInput } from '../tools/quest-todo-tools';
-import { questTodoDepsFiledBy } from '../tools/chat-enhancement-tools';
+import { liveQuestSendAccess, questTodoDepsFiledBy } from '../tools/chat-enhancement-tools';
+import { sendItemToQuestImpl } from '../tools/send-to-quest-tools';
+import { PromptQueueManager, resolveTemplateString } from '../managers/promptQueueManager';
+import {
+    ANSWER_MORE_DETAILS_TEMPLATE_ID, ANSWER_TOOL_TEMPLATE_ID, answerPromptText, answerQuestionBlocks, normalisePicks,
+    type AnswerPromptKind, type AnswerPromptSource,
+} from '../utils/answerPrompts';
 import { WsPaths } from '../utils/workspacePaths';
 import { findTodoById, listQuestIds, updateTodo } from '../managers/questTodoManager';
 import { answerTodoDecision } from '../utils/todoDecisions';
@@ -81,6 +93,8 @@ export function answerDetail(a: UserAnswer): Record<string, unknown> {
         ...(a.queueItemId ? { queueItemId: a.queueItemId } : {}),
         ...(a.question ? { question: a.question } : {}),
         answerHtml: renderQuestLogMarkdown(a.answer),
+        blocks: answerQuestionBlocks(a.answer),
+        ...(a.filedBy?.todo ? { todo: a.filedBy.todo } : {}),
         prompts: a.suggestedPrompts.map((p) => ({ label: p.label, text: p.text })),
         todos: a.suggestedTodos.map((t) => ({
             quest: t.quest,
@@ -131,6 +145,7 @@ export function questionDetail(e: QaQuestionEntry): Record<string, unknown> {
             ...base,
             ...(i.userQuestion ? { question: i.userQuestion } : {}),
             answerHtml: renderQuestLogMarkdown(i.answer ?? ''),
+            blocks: answerQuestionBlocks(i.answer ?? ''),
             promptLabels: i.suggestedPrompts ?? [],
             todoLabels: i.suggestedTodos ?? [],
         };
@@ -343,6 +358,72 @@ export function saveTodoDecision(quest: string, todoId: string, index: number, a
     return { ok: true, ...(update.status ? { status: update.status } : {}) };
 }
 
+/** Where the Q&A page's Send prompt and Give me more details go: queued, and the template's body by id. */
+export interface AnswerPromptTarget {
+    /** Queue `text` into run `run` of quest `quest`; where it went, or why not. */
+    queue(quest: string, run: string, text: string): Promise<{ ok: true; where: string } | { ok: false; error: string }>;
+    /** The template's body in the store, undefined when it is not there (the built-in one applies). */
+    template(id: string): string | undefined;
+}
+
+/** This window's queue for its own quest; the other quest's window inbox otherwise (tomAi_sendItemToQuest's delivery). */
+export const liveAnswerPromptTarget: AnswerPromptTarget = {
+    queue: async (quest, run, text) => {
+        const own = WsPaths.getWorkspaceQuestId();
+        if (!quest || quest === own) {
+            const item = await PromptQueueManager.instance.enqueue({ originalText: text, run });
+            return { ok: true, where: `queue item ${item.id} in run ${run} of this window` };
+        }
+        const answer = JSON.parse(await sendItemToQuestImpl(liveQuestSendAccess, { quest, text, run })) as { ok?: boolean; error?: string; targetRunning?: boolean };
+        if (!answer.ok) { return { ok: false, error: answer.error ?? `quest ${quest} did not take it` }; }
+        return { ok: true, where: `the inbox of quest ${quest}, run ${run}${answer.targetRunning ? '' : ' (its window is not open: it waits there)'}` };
+    },
+    template: (id) => resolveTemplateString(id),
+};
+
+let answerPromptTarget: AnswerPromptTarget = liveAnswerPromptTarget;
+
+/** Replace where the page's answer prompts go (tests); undefined restores the live target. */
+export function setAnswerPromptTarget(target: AnswerPromptTarget | undefined): void {
+    answerPromptTarget = target ?? liveAnswerPromptTarget;
+}
+
+/** The answer of the Questions-tab entry `key` (or a stored answer's id) that a prompt is made from. */
+function answerSourceOf(key: string): AnswerPromptSource | undefined {
+    const entries = readQuestionEntries(filterQuests(filter));
+    const e = entries.find((x) => x.key === key) ?? entries.find((x) => x.stored?.id === key);
+    if (!e || e.item.kind !== 'answerGiven') { return undefined; }
+    const a = e.stored;
+    const i = e.item;
+    return {
+        id: a?.id ?? i.answerId ?? i.id,
+        title: a?.title ?? i.title ?? '',
+        answer: a?.answer ?? i.answer ?? '',
+        quest: a?.quest ?? i.quest ?? WsPaths.getWorkspaceQuestId(),
+        run: a?.run ?? i.run ?? 'default',
+        ...(a?.filedBy?.todo ? { todo: a.filedBy.todo } : {}),
+    };
+}
+
+/**
+ * Send prompt (`send`) or Give me more details (`details`) of the answer
+ * `key`: its template filled with the answer, the picks and the user's words,
+ * queued into the answer's run.
+ */
+export async function queueAnswerPrompt(
+    kind: AnswerPromptKind,
+    key: string,
+    picks: Record<string, { letter?: string; text?: string }>,
+    userText: string,
+): Promise<{ ok: true; where: string; text: string } | { ok: false; error: string }> {
+    const source = answerSourceOf(key);
+    if (!source) { return { ok: false, error: 'this answer is no longer listed.' }; }
+    const body = answerPromptTarget.template(kind === 'send' ? ANSWER_TOOL_TEMPLATE_ID : ANSWER_MORE_DETAILS_TEMPLATE_ID);
+    const text = answerPromptText(kind, source, picks, userText, body);
+    const queued = await answerPromptTarget.queue(source.quest, source.run, text);
+    return queued.ok ? { ok: true, where: queued.where, text } : queued;
+}
+
 async function onMessage(msg: Record<string, unknown>): Promise<void> {
     try {
         const dir = answersDir();
@@ -366,6 +447,16 @@ async function onMessage(msg: Record<string, unknown>): Promise<void> {
                 return;
             }
             case 'addTodo': await addTodoOfAnswer(id, index); return;
+            case 'answerPrompt': {
+                const kind: AnswerPromptKind = msg.kind === 'details' ? 'details' : 'send';
+                const result = await queueAnswerPrompt(kind, typeof msg.key === 'string' ? msg.key : '', normalisePicks(msg.picks), typeof msg.userText === 'string' ? msg.userText : '');
+                if (result.ok) {
+                    void vscode.window.showInformationMessage(`${kind === 'send' ? 'Prompt' : 'Give me more details'} queued: ${result.where}.`);
+                } else {
+                    void vscode.window.showErrorMessage(`Nothing was queued: ${result.error}`);
+                }
+                return;
+            }
             case 'copyPrompt': {
                 const prompt = dir ? readAnswer(dir, id)?.suggestedPrompts[index] : undefined;
                 if (!prompt) { return; }

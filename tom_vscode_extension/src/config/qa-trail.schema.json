@@ -1,0 +1,63 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://tom.al-the-bear.dev/schemas/ai/qa-trail.schema.json",
+    "title": "A Q&A trail file",
+    "description": "_ai/quests/<quest>/question_and_answers/<yyyymmdd_hhmmss>_<description>.qa.yaml: one ask (tomAi_askUser, tomAi_askUserPicker, tomAi_askInMdBrowser, an intercepted AskUserQuestion, a message into a waiting turn) or one answer of tomAi_answerUser. Written by the host that asked or answered (src/utils/qaTrail.ts); an ask's file is written when it opens and completed when it resolves. Only its host rewrites it.",
+    "type": "object",
+    "required": ["format", "formatVersion", "id", "kind", "status", "quest", "host", "run", "tool", "time", "title"],
+    "properties": {
+        "format": { "const": "tom-qa-trail" },
+        "formatVersion": { "type": "integer", "minimum": 1 },
+        "id": { "type": "string", "minLength": 1, "description": "The entry's id: the Q&A journal's block id (q-<request id> for an ask, g-… for an answer)." },
+        "kind": { "enum": ["question", "answer"], "description": "question: an ask put to the user; answer: an answer of tomAi_answerUser." },
+        "status": { "enum": ["open", "answered", "closed", "given"], "description": "A question: open until it resolves, then answered (by the user) or closed (timed out, cancelled, the panel closed). An answer: given." },
+        "quest": { "type": "string", "minLength": 1 },
+        "host": { "type": "string", "minLength": 1, "description": "The machine that wrote it; only it rewrites the file." },
+        "run": { "type": "string", "minLength": 1, "description": "The process run of the asking (answering) turn." },
+        "session": { "type": "string" },
+        "todo": { "type": "string", "description": "The todo the asking (answering) queue item ran, when it ran one." },
+        "queueItem": { "type": "string", "description": "The queue item of the asking (answering) turn." },
+        "tool": { "type": "string", "minLength": 1, "description": "The tool that asked or answered." },
+        "time": { "type": "string", "description": "ISO time it was asked (given)." },
+        "title": { "type": "string" },
+        "questions": { "type": "array", "items": { "type": "string" }, "description": "A question's texts, in order, with their question blocks (an MD Browser ask: the document's path)." },
+        "choices": { "type": "array", "items": { "type": "string" }, "description": "The choices offered (button / item labels)." },
+        "document": {
+            "type": "object",
+            "description": "An MD Browser ask's document: as shown, and as answered when it still existed (the file itself may be deleted).",
+            "required": ["path", "text"],
+            "properties": {
+                "path": { "type": "string" },
+                "text": { "type": "string" },
+                "answeredText": { "type": "string" },
+                "truncated": { "type": "boolean" }
+            },
+            "additionalProperties": false
+        },
+        "answer": {
+            "type": "object",
+            "description": "A question's resolution.",
+            "required": ["text", "by", "at"],
+            "properties": {
+                "text": { "type": "string", "description": "What came back, verbatim (a timeout's fallback included)." },
+                "by": { "type": "string", "description": "Who or what resolved it: vscode, telegram, timeout, cancel, queue item, …" },
+                "at": { "type": "string", "description": "ISO time." },
+                "outcome": { "type": "string", "description": "What the answer set off: the prompt it queued, the process move." }
+            },
+            "additionalProperties": false
+        },
+        "userQuestion": { "type": "string", "description": "An answer's: the user's question, quoted." },
+        "text": { "type": "string", "description": "An answer's text, Markdown." },
+        "suggestedPrompts": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["label", "text"],
+                "properties": { "label": { "type": "string" }, "text": { "type": "string" } },
+                "additionalProperties": false
+            }
+        },
+        "suggestedTodos": { "type": "array", "items": { "type": "string" }, "description": "<quest>/<id> — <title> of each suggested todo." }
+    },
+    "additionalProperties": false
+}

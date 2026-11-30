@@ -3,7 +3,7 @@
  * the live tomAi_answerUser, driven through the vscode stub in a sandbox workspace of its own.
  *
  *   QA-1 the live tool stores into this window's store (in global storage), writes an `answerGiven` block to this
- *        host's journal `qa.<host>.<quest>.md`, the `answer` event to the notification log, and the Q&A page opens
+ *        host's journal `qa.<host>.<quest>.md` and its file to the Q&A trail `question_and_answers/`, the `answer` event to the notification log, and the Q&A page opens
  *        on it without taking focus
  *   QA-2 the Questions tab's stored answer: rendered, its todo record as YAML; read once in view; select / mark
  *        unread / delete / delete read / delete all (asks first, Cancel keeps them); the journal keeps its entry
@@ -18,6 +18,10 @@
  *        todo to not-started with its last open decision only; an archived todo's decisions are listed, not open
  *   QA-8 the command, its title, the Extension Tools entry and the entry points (USER NOTIFICATIONS' answer row and its
  *        Q&A link with the counts)
+ *   QA-9 an answer's question blocks in the detail (a stored answer and one known only from another host's journal);
+ *        Send prompt and Give me more details fill the store's templates (the built-in ones when the store has none)
+ *        with the answer, the picks and the words and queue them into the answer's run of the answer's quest; an answer
+ *        no longer listed queues nothing
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- todo YAML keys */
@@ -64,12 +68,13 @@ import { hostSlugOf } from '../../utils/hostSlug.js';
 import { configureAnswersStore, answersDir, qaReadMarkerFile } from '../../services/userAnswersStore.js';
 import { configureNotificationLog, readNotificationEvents, notificationLogFile } from '../../services/notificationLog.js';
 import { ANSWER_USER_TOOL } from '../../tools/chat-enhancement-tools.js';
-import { SHOW_ANSWERS_COMMAND, answerNotificationDraft, initQaPanel, resetQaPage, saveTodoDecision, showAnswers, warnWhenOverLimit } from '../qaPanel-handler.js';
+import { SHOW_ANSWERS_COMMAND, answerNotificationDraft, initQaPanel, queueAnswerPrompt, resetQaPage, saveTodoDecision, setAnswerPromptTarget, showAnswers, warnWhenOverLimit } from '../qaPanel-handler.js';
 import { readAnswer, readAnswers, writeAnswer, type UserAnswer } from '../../utils/userAnswers.js';
 import { userNotificationRows } from '../../utils/userNotifications.js';
 import { findTodoById, readTodoFile } from '../../managers/questTodoManager.js';
 import { appendProcessDecision, appendQuestionAsked, appendQuestionLogEntry } from '../../services/qaJournal.js';
 import { appendQaBlocks, parseQaJournal, qaJournalFileName } from '../../utils/qaJournal.js';
+import { QA_TRAIL_FOLDER, readQaTrail } from '../../utils/qaTrail.js';
 import { askUserImpl, type AskUserDeps } from '../../tools/ask-user-tool.js';
 import { AskUserRegistry } from '../../services/askUserRegistry.js';
 import { processResetJournalEntry } from '../../utils/processReset.js';
@@ -111,7 +116,11 @@ describe('the Q&A page', () => {
         assert.equal(stored.quest, QUEST);
         assert.ok(stored.filedBy, 'the caller\'s filed_by is kept for an added todo');
         // The journal: this host's file, one answerGiven block naming the stored answer.
-        assert.deepEqual(fs.readdirSync(QDIR), [qaJournalFileName(QUEST, HOST)], 'only the journal is written in the quest');
+        assert.deepEqual(fs.readdirSync(QDIR).sort(), [qaJournalFileName(QUEST, HOST), QA_TRAIL_FOLDER].sort(), 'only the journal and the Q&A trail are written in the quest');
+        // The trail (utils/qaTrail.ts): the answer's own file.
+        const trail = readQaTrail(QDIR);
+        assert.deepEqual(trail.map((t) => [t.kind, t.status, t.title, t.text, t.host]), [['answer', 'given', 'Why is it slow?', 'Because of **x**.\n\n## Detail\n\n```\ncode\n```', HOST]]);
+        assert.match(trail[0].file, /^\d{8}_\d{6}_Why-is-it-slow\.qa\.yaml$/);
         const [given] = blocks();
         assert.equal(given.kind, 'answerGiven');
         assert.equal(given.answerId, r.id);
@@ -382,5 +391,52 @@ describe('the Q&A page', () => {
         showAnswers({ tab: 'decisions' });
         assert.equal(panels().length, 1, 'one Q&A page: shown again, not opened twice');
         assert.equal(lastState().tab, 'decisions');
+    });
+    test('QA-9: an answer\'s question blocks, Send prompt and Give me more details', async () => {
+        const NIGHT = '> **❓ ND-akya-1 — cache key:** Which key?\n> - (a) the path\n> - **(b)** the hash\n> **Answer (night mode, agent):** (b) — took the hash';
+        const r = await answer({ title: 'Night decision: cache', answer: `Done.\n\n${NIGHT}` });
+        assert.equal(r.ok, true, JSON.stringify(r));
+        await send({ type: 'tab', tab: 'questions' });
+        await send({ type: 'filter', filter: { scope: 'current', selected: [] } });
+        await send({ type: 'select', key: r.id });
+        const sel = lastState().selected;
+        assert.equal(sel.id, r.id);
+        assert.deepEqual(sel.blocks.map((b: Json) => [b.id, b.letter, b.answeredBy, b.options.map((o: Json) => o.letter)]), [['ND-akya-1', 'b', 'night mode, agent', ['a', 'b']]]);
+        const queued: Array<[string, string, string]> = [];
+        const bodies: Record<string, string> = {};
+        setAnswerPromptTarget({
+            queue: async (quest, run, text) => { queued.push([quest, run, text]); return { ok: true, where: `run ${run}` }; },
+            template: (id) => bodies[id],
+        });
+        try {
+            await send({ type: 'answerPrompt', kind: 'send', key: sel.key, picks: { 'ND-akya-1': { letter: 'a', text: 'renames are rare' } }, userText: 'go' });
+            assert.equal(queued.length, 1);
+            const [quest, run, text] = queued[0];
+            assert.equal(quest, QUEST);
+            assert.equal(run, 'default', 'the answer\'s run');
+            assert.match(text, /^My response to your answer "Night decision: cache"/, 'the built-in answer-tool-template');
+            assert.match(text, /- ND-akya-1 \(cache key\): \(a\) — changed from your \(b\); my words: renames are rare/);
+            assert.match(text, /## My words\n\ngo\n/);
+            // The store's template wins.
+            bodies['answer-more-details'] = 'More on ${answerTitle} (${answerId}) in ${quest}';
+            await send({ type: 'answerPrompt', kind: 'details', key: sel.key, picks: {}, userText: '' });
+            assert.equal(queued[1][2], `More on Night decision: cache (${r.id}) in \${quest}`);
+            // An answer known only from another quest's journal (given on another host): queued into that quest's run.
+            appendQaBlocks(path.join(WS, '_ai', 'quests', 'q2'), 'q2', 'otherhost', [{ id: 'g-x9', kind: 'answerGiven', time: new Date().toISOString(), host: 'otherhost', run: 'r7', tool: 'tomAi_answerUser', title: 'Elsewhere', answerId: 'ans-x9', answer: NIGHT }]);
+            await send({ type: 'filter', filter: { scope: 'selected', selected: ['q2'] } });
+            const other = lastState().questions.find((q: Json) => q.title === 'Elsewhere');
+            await send({ type: 'select', key: other.key });
+            assert.deepEqual(lastState().selected.blocks.map((b: Json) => b.id), ['ND-akya-1'], 'blocks from the journal\'s text');
+            await send({ type: 'answerPrompt', kind: 'send', key: other.key, picks: {}, userText: '' });
+            assert.deepEqual(queued[2].slice(0, 2), ['q2', 'r7']);
+            assert.match(queued[2][2], /- ND-akya-1 \(cache key\): \(b\) — kept, as you answered/);
+            // Gone from the list: nothing queued.
+            const gone = await queueAnswerPrompt('send', 'q9|nothing', {}, '');
+            assert.deepEqual(gone, { ok: false, error: 'this answer is no longer listed.' });
+            assert.equal(queued.length, 3);
+        } finally {
+            setAnswerPromptTarget(undefined);
+            await send({ type: 'filter', filter: { scope: 'current', selected: [] } });
+        }
     });
 });

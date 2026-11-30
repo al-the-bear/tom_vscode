@@ -87,3 +87,13 @@ button.tab.active { border-bottom-color: var(--vscode-focusBorder); font-weight:
 .answer-form textarea { min-height: 60px; resize: vertical; background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border, #555); font-family: var(--vscode-font-family); }
 .answer-form button[data-save] { align-self: flex-start; }
 .decided { margin-top: 6px; white-space: pre-wrap; }
+.qblock { border: 1px solid var(--vscode-panel-border, #555); border-left: 3px solid var(--vscode-focusBorder); border-radius: 4px; padding: 8px 12px; margin: 8px 0; display: flex; flex-direction: column; gap: 6px; }
+.qblock .id { font-family: var(--vscode-editor-font-family); }
+.qblock .options { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.qblock button.option { text-align: left; }
+.qblock button.option.picked { outline: 1px solid var(--vscode-focusBorder); }
+.qblock .tag { background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); border-radius: 8px; padding: 0 6px; font-size: 0.8em; }
+.qblock textarea, .answer-actions textarea { min-height: 44px; resize: vertical; background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border, #555); font-family: var(--vscode-font-family); }
+.agent-answer { white-space: pre-wrap; }
+.answer-actions { display: flex; flex-direction: column; gap: 6px; margin: 12px 0; }
+.answer-actions .buttons { display: flex; flex-wrap: wrap; gap: 6px; }

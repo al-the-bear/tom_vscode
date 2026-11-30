@@ -13,7 +13,10 @@
  *        and file, marks it added, and does not add it twice; a refusal by the create leaves it unadded
  *   AU-5 the store: one file per answer under a folder per real `_ai` path; newest first; read / unread; delete,
  *        delete read; the cleanups (the 100 / 200 oldest, older than 7 / 30 days); an id is never a path
- *   AU-7 the tool: named, in the lists (always on, core, plan mode), described within the limit, not read-only
+ *   AU-7 the tool: named, in the lists (always on, core, plan mode), described within the limit, not read-only; the
+ *        description names the question-block syntax and `replaces`
+ *   AU-8 `replaces`: the new answer is stored, the one it replaces leaves the store (the journal gets the new one); an
+ *        unknown id is reported, not refused; a non-string is refused
  */
 
 import test, { after, describe } from 'node:test';
@@ -252,12 +255,32 @@ describe('tomAi_answerUser', () => {
         assert.deepEqual(readAnswers(dir).map((a) => a.title), ['d0', 'd10', 'd40']);
     });
 
+    test('AU-8: replaces', async () => {
+        const { deps, dir, journalled } = setup();
+        deps.remove = (id) => deleteAnswers(dir, [id]) === 1;
+        const first = JSON.parse(await answerUserImpl(deps, { title: 'Cache', answer: 'Short.' }));
+        deps.now = () => new Date('2026-11-19T11:00:00Z');
+        const second = JSON.parse(await answerUserImpl(deps, { title: 'Cache', answer: 'Long and detailed.', replaces: first.id }));
+        assert.equal(second.ok, true);
+        assert.deepEqual([second.replaces, second.replaced], [first.id, true]);
+        assert.deepEqual(readAnswers(dir).map((a) => a.answer), ['Long and detailed.'], 'the old one left the store');
+        assert.equal(journalled.length, 2, 'the journal keeps both');
+        const unknown = JSON.parse(await answerUserImpl(deps, { title: 'Cache', answer: 'Again.', replaces: 'nope' }));
+        assert.deepEqual([unknown.ok, unknown.replaced], [true, false]);
+        assert.match(JSON.parse(await answerUserImpl(deps, { title: 't', answer: 'a', replaces: 7 as unknown as string })).error, /`replaces` must be/);
+    });
+
     test('AU-7: the tool', () => {
         assert.equal(ANSWER_USER_TOOL.name, 'tomAi_answerUser');
         assert.equal(ANSWER_USER_TOOL.readOnly, false);
         assert.ok(ANSWER_USER_DESCRIPTION.length <= 1250, `description ${ANSWER_USER_DESCRIPTION.length} chars`);
         assert.match(ANSWER_USER_DESCRIPTION, /WITHOUT waiting/);
         assert.match(ANSWER_USER_DESCRIPTION, /tomAi_askUser instead/);
+        assert.match(ANSWER_USER_DESCRIPTION, /> \*\*❓ <ID> — <topic>:\*\* <question>/);
+        assert.match(ANSWER_USER_DESCRIPTION, /> \*\*Answer \(<who>\):\*\* \(b\)/);
+        assert.match(ANSWER_USER_DESCRIPTION, /Send prompt/);
+        assert.match(ANSWER_USER_DESCRIPTION, /`replaces`/);
+        assert.ok((ANSWER_USER_TOOL.inputSchema as Json).properties.replaces, 'the `replaces` input');
         assert.deepEqual((ANSWER_USER_TOOL.inputSchema as Json).required, ['title', 'answer']);
         assert.ok([...ALWAYS_ON_TOOLS].includes('tomAi_answerUser'), 'always on, whatever the role');
         assert.ok([...DEFAULT_CORE_TOOLS].includes('tomAi_answerUser'));

@@ -13,7 +13,7 @@
  *        id or an unknown button is ignored; the panel closed answers `closed: true`; cancel answers `cancelled`
  *   AM-5 input: a .md file in the workspace that exists, 1–8 buttons with unique non-empty ids and labels;
  *        a panel that does not open frees the slot
- *   AM-6 journal, registration and the documentation row
+ *   AM-6 journal (the document as shown, for the Q&A trail), registration and the documentation row
  *   AM-7 Finish review round (i-5): `finishReviewRound` adds the button (id `finish`) when the process is at a review,
  *        refused otherwise; its click closes only that panel and answers what the review's move did
  */
@@ -52,6 +52,7 @@ function fake(over: Partial<AskInMdBrowserDeps> = {}) {
         clearBar: (panelId, requestId, note) => { cleared.push({ panelId, requestId, note }); },
         closePanel: (panelId) => { closed.push(panelId); },
         deleteFile: (abs) => { files.delete(abs); deleted.push(abs); },
+        readFile: (abs) => { if (!files.has(abs)) { throw new Error('ENOENT'); } return `# ${path.basename(abs)}\n\n> **Answer:**\n`; },
         log: (e) => logs.push(e),
         logAsked: (e) => asked.push(e),
         now: () => 1000,
@@ -231,6 +232,9 @@ describe('tomAi_askInMdBrowser', () => {
         assert.deepEqual(f.asked.map((a) => [a.tool, a.requestId, a.questions, a.choices]), [['tomAi_askInMdBrowser', 'req1', ['notes/ask.md'], ['Continue', 'Cancel']]], 'the question is journalled as it is asked');
         assert.equal(f.logs[0].answer, 'Continue (file not kept)');
         assert.equal(f.logs[0].source, 'vscode');
+        // The Q&A trail keeps the document as shown; the file was deleted before the answer, so none as answered.
+        assert.deepEqual(f.asked[0].document, { path: 'notes/ask.md', text: '# ask.md\n\n> **Answer:**\n' });
+        assert.equal(f.logs[0].document, undefined);
 
         assert.equal(ASK_IN_MD_BROWSER_TOOL.requiresApproval, false, 'asking needs no approval, like tomAi_askUser');
         assert.deepEqual(ASK_IN_MD_BROWSER_TOOL.inputSchema.required, ['filePath'], '`buttons` may be left out with `finishReviewRound`');
@@ -271,6 +275,7 @@ describe('tomAi_askInMdBrowser', () => {
         assert.deepEqual([answer.button, answer.panelClosed, answer.fileDeleted], ['finish', true, true]);
         assert.deepEqual(answer.review, outcome);
         assert.equal(answer.summary, 'The review is confirmed; the process is at p1 › refine and its prompt is queued.');
+        assert.equal(f.logs[0].outcome, answer.summary, 'the Q&A trail records what the click set off');
         assert.equal(slot.hasOpen(), false);
         // Another button of the same ask answers as always and runs nothing.
         const g = fake({ finishReview: review() });

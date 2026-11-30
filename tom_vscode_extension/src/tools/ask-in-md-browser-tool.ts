@@ -19,6 +19,7 @@
 import { currentInteractionRun, currentQueueItemId, whileWaitingForUser } from '../services/userWaits';
 import { userInteractions } from '../services/userInteractions';
 import { registerAskCancel } from '../services/askOwners';
+import * as fs from 'fs';
 import * as path from 'path';
 import { SharedToolDefinition } from './shared-tool-registry';
 import { isInsideWorkspace, resolveAgainstWsRoot } from './file-primitives';
@@ -71,6 +72,8 @@ export interface AskInMdBrowserDeps {
     clearBar(panelId: string, requestId: string, note: string): void;
     closePanel(panelId: string): void;
     deleteFile(absPath: string): void;
+    /** Read the document (the Q&A trail keeps it as shown and as answered); default `fs.readFileSync`. */
+    readFile?(absPath: string): string;
     /** The user's standing ceiling for asks, in minutes (0 / absent: none). */
     ceilingMinutes?(): number | undefined;
     /** The resolved exchange, for the quest's Q&A journal (the answer of the question {@link logAsked} wrote). */
@@ -236,7 +239,7 @@ export class MdBrowserAskSlot {
         }
         const run = ask.finishReview!;
         void run().catch((e): FinishReviewOutcome => ({ ok: false, error: (e as Error).message })).then((review) => {
-            journal(ask, 'click', button);
+            journal(ask, 'click', button, finishReviewSummary(review));
             ask.resolve(JSON.stringify({
                 button: button.id, keepFile: ask.keepFile, label: button.label, fileDeleted,
                 ...(deleteError ? { deleteError } : {}),
@@ -263,7 +266,7 @@ export class MdBrowserAskSlot {
         }
         const take = ask.takeGate!;
         void take(option).catch((e): GateDecisionOutcome => ({ ok: false, error: (e as Error).message })).then((gate) => {
-            journal(ask, 'click', button);
+            journal(ask, 'click', button, gateDecisionSummary(gate));
             ask.resolve(JSON.stringify({
                 button: button.id, keepFile: ask.keepFile, label: button.label, decisionTaken: option, fileDeleted,
                 ...(deleteError ? { deleteError } : {}),
@@ -347,13 +350,21 @@ function askedEntry(ask: OpenAsk): QuestionAskedEntry {
     };
 }
 
+/** The ask's document as it is now (the Q&A trail keeps it; the file may be deleted later); undefined when it cannot be read. */
+function askDocument(ask: OpenAsk): { path: string; text: string } | undefined {
+    const read = ask.deps.readFile ?? ((p: string) => fs.readFileSync(p, 'utf8'));
+    try { return { path: ask.file, text: read(ask.absPath) }; } catch { return undefined; }
+}
+
 /** The question goes to the Q&A journal as the panel opens (best effort). */
 function journalAsked(ask: OpenAsk): void {
     if (!ask.deps.logAsked) { return; }
-    try { ask.deps.logAsked(askedEntry(ask)); } catch { /* Diagnostics only — never cost the user the ask. */ }
+    const document = askDocument(ask);
+    try { ask.deps.logAsked({ ...askedEntry(ask), ...(document ? { document } : {}) }); } catch { /* Diagnostics only — never cost the user the ask. */ }
 }
 
-function journal(ask: OpenAsk, source: AskMdSource, button?: AskMdButton): void {
+/** The resolved ask to the Q&A journal; `outcome`: what the click set off (a review round finished, a gate decided). */
+function journal(ask: OpenAsk, source: AskMdSource, button?: AskMdButton, outcome?: string): void {
     if (!ask.deps.log) { return; }
     const answers: Record<AskMdSource, string> = {
         click: button?.label ?? '',
@@ -361,12 +372,15 @@ function journal(ask: OpenAsk, source: AskMdSource, button?: AskMdButton): void 
         closed: '_(panel closed without an answer)_',
         cancel: '_(cancelled)_',
     };
+    const document = askDocument(ask);
     try {
         ask.deps.log({
             ...askedEntry(ask),
             answer: answers[source] + (ask.keepFile ? '' : ' (file not kept)'),
             source: source === 'click' ? 'vscode' : source === 'closed' ? 'cancel' : source,
             answeredAt: (ask.deps.now ?? Date.now)(),
+            ...(outcome ? { outcome } : {}),
+            ...(document ? { document } : {}),
         });
     } catch {
         // Diagnostics only — never cost the user their answer.

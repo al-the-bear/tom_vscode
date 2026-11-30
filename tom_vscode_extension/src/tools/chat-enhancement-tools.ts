@@ -27,7 +27,7 @@ import { SharedToolDefinition } from './shared-tool-registry';
 import { ANSWER_USER_TOOL as ANSWER_USER_DEF, answerUserImpl, type AnswerUserDeps, type AnswerUserInput } from './answer-user-tool';
 import { appendAnswerGiven } from '../services/qaJournal';
 import { answersDir, fireAnswerStored } from '../services/userAnswersStore';
-import { writeAnswer } from '../utils/userAnswers';
+import { deleteAnswers, writeAnswer } from '../utils/userAnswers';
 import { SessionTodoStore } from '../managers/sessionTodoStore';
 import * as questTodo from '../managers/questTodoManager';
 import { todoItemPromptText, todoQueueItemSpec } from '../utils/todoQueueItems';
@@ -144,6 +144,10 @@ export const liveAnswerUserDeps: AnswerUserDeps = {
         const dir = answersDir();
         if (!dir) { throw new Error('no answer store: the window has no _ai folder'); }
         writeAnswer(dir, answer);
+    },
+    remove: (id) => {
+        const dir = answersDir();
+        return dir ? deleteAnswers(dir, [id]) === 1 : false;
     },
     journal: (answer) => appendAnswerGiven(answer),
     onStored: (answer) => fireAnswerStored(answer),

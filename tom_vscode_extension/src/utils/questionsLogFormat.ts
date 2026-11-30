@@ -23,6 +23,8 @@ export interface QuestionAskedEntry {
     readonly run?: string;
     readonly session?: string;
     readonly queueItemId?: string;
+    /** An MD Browser ask: its document as shown (the Q&A trail keeps it; the file may be deleted later). */
+    readonly document?: { readonly path: string; readonly text: string };
 }
 
 /** One resolved ask, as the Q&A journal records it. */
@@ -49,4 +51,8 @@ export interface QuestionLogEntry {
     readonly requestId?: string;
     readonly session?: string;
     readonly queueItemId?: string;
+    /** What the answer set off: the prompt it queued, the process move (the Q&A trail keeps it). */
+    readonly outcome?: string;
+    /** An MD Browser ask: its document as answered, when it still exists. */
+    readonly document?: { readonly path: string; readonly text: string };
 }

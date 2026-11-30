@@ -185,7 +185,7 @@ function mdbConflictChosenText(conflict, choice) {
  * @returns {boolean}
  */
 function mdbIsAnnotationLine(line) {
-    return /^\s*>\s?(?:⬆️|⚖️|\*\*❓|\*\*[A-Z][A-Z0-9]*-\d+ (?:★ )?—)/.test(line);
+    return /^\s*>\s?(?:⬆️|⚖️|\*\*❓|\*\*[A-Z][A-Z0-9]*(?:-[A-Za-z0-9\u00C0-\u024F]+)*-\d+ (?:★ )?—)/.test(line);
 }
 
 /**

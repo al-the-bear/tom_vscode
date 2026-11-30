@@ -27,6 +27,8 @@ export interface AnswerUserInput {
     question?: string;
     suggestedPrompts?: Array<{ label?: string; text?: string }>;
     suggestedTodos?: Array<{ quest?: string; file?: string; todo?: Record<string, unknown> }>;
+    /** The id of an earlier answer this one replaces (Give me more details): that answer leaves this machine's store. */
+    replaces?: string;
 }
 
 /** Where a call runs, recorded with the answer. */
@@ -46,6 +48,8 @@ export interface AnswerUserDeps {
     todoProblem(quest: string, todo: Record<string, unknown>, file?: string): string | undefined;
     /** Store the answer (throws when it cannot). */
     store(answer: UserAnswer): void;
+    /** Remove the stored answer `id` (the one a new answer replaces); false when it is not stored. */
+    remove?(id: string): boolean;
     /** Write it to the quest's Q&A journal (best effort; never fails the call). */
     journal?(answer: UserAnswer): void;
     /** After it is stored: the notification, the Q&A page, the over-limit notice. Never fails the call. */
@@ -95,6 +99,8 @@ export async function answerUserImpl(deps: AnswerUserDeps, input: AnswerUserInpu
         const answer = typeof input?.answer === 'string' ? input.answer : '';
         if (!title) { return err('`title` is required: the question this answers, in a few words.'); }
         if (!answer.trim()) { return err('`answer` is required (Markdown).'); }
+        const replaces = typeof input.replaces === 'string' && input.replaces.trim() ? input.replaces.trim() : undefined;
+        if (input.replaces !== undefined && typeof input.replaces !== 'string') { return err('`replaces` must be the id of the answer it replaces.'); }
         const ctx = deps.context();
         const checked = checkSuggestions(deps, input, ctx.quest);
         if (checked.problems.length) {
@@ -118,6 +124,11 @@ export async function answerUserImpl(deps: AnswerUserDeps, input: AnswerUserInpu
             ...(ctx.filedBy && Object.keys(ctx.filedBy).length ? { filedBy: ctx.filedBy } : {}),
         };
         deps.store(stored);
+        // The answer it replaces leaves the store once the new one is in (the journal and the trail keep both).
+        let replaced: boolean | undefined;
+        if (replaces && replaces !== stored.id) {
+            try { replaced = deps.remove?.(replaces) ?? false; } catch { replaced = false; }
+        }
         try { deps.journal?.(stored); } catch { /* the journal is a record, not a participant */ }
         try { deps.onStored?.(stored); } catch { /* showing it never fails the call */ }
         return JSON.stringify({
@@ -126,6 +137,7 @@ export async function answerUserImpl(deps: AnswerUserDeps, input: AnswerUserInpu
             stored: true,
             suggestedPrompts: stored.suggestedPrompts.length,
             suggestedTodos: stored.suggestedTodos.length,
+            ...(replaces ? { replaces, replaced: replaced === true } : {}),
             note: 'The user finds the answer in the Q&A page (@T: Q&A) and in USER NOTIFICATIONS. Nothing waits for it: go on with your work. Suggested todos are not created until the user adds them.',
         });
     } catch (e) {
@@ -169,14 +181,15 @@ export async function addSuggestedTodo(
 
 export const ANSWER_USER_DESCRIPTION =
     'Give the user an answer WITHOUT waiting: for a question he asked in a prompt that also asks for work. `title`: the question in a few ' +
-    'words; `answer`: Markdown; `question`: his question quoted (optional). The call returns at once and the turn goes on; call it once ' +
-    'per question, as soon as you have the answer. The answer is kept out of the trail: logged to the quest\'s Q&A journal, shown in ' +
-    'the Q&A page\'s Questions tab (list on the left, the answer on the right) and listed in USER NOTIFICATIONS. `suggestedPrompts` `[{label, text}]`: prompts to continue ' +
-    'with; the user copies one and queues it himself. `suggestedTodos` `[{quest?, todo, file?}]`: todos he may add with one click, ' +
-    'so `todo` must be the COMPLETE record as tomAi_createQuestTodo takes it (id from tomAi_generateIdPrefix, description, decisions ' +
-    '…); `quest` defaults to this window\'s. Each is checked as tomAi_createQuestTodo checks it; one that is not complete refuses the ' +
-    'whole call with the reasons, nothing stored. A suggested todo is NOT created until the user adds it: create what the prompt asks ' +
-    'for with tomAi_createQuestTodo yourself. To ask the user something, use tomAi_askUser instead.';
+    'words; `answer`: Markdown; `question`: his question quoted (optional). Returns at once; call it once per question. The answer is kept ' +
+    'out of the trail: in the quest\'s Q&A journal, the Q&A page and USER NOTIFICATIONS. `suggestedPrompts` `[{label, text}]`: prompts ' +
+    'to continue with (copied on a click). `suggestedTodos` `[{quest?, todo, file?}]`: todos he may add with one click; `todo` is the ' +
+    'COMPLETE record as tomAi_createQuestTodo takes it, checked as it checks one (an incomplete one refuses the whole call, nothing ' +
+    'stored); `quest` defaults to this window\'s. A suggested todo is NOT created until he adds it. Decisions go into `answer` as ' +
+    'question blocks in the review syntax: `> **❓ <ID> — <topic>:** <question>`, options `> - (a) …` (recommended bold), ' +
+    '`> **Answer (<who>):** (b) — why` for the one taken (`> **Answer:**` empty when open); the Q&A page shows their options as buttons, ' +
+    'with Send prompt and Give me more details. `replaces`: the id of your earlier answer this one replaces. To ask the user, use ' +
+    'tomAi_askUser instead.';
 
 export const ANSWER_USER_TOOL: SharedToolDefinition<AnswerUserInput> = {
     name: 'tomAi_answerUser',
@@ -191,9 +204,10 @@ export const ANSWER_USER_TOOL: SharedToolDefinition<AnswerUserInput> = {
             title: { type: 'string', description: 'The question this answers, short (the list shows it).' },
             answer: { type: 'string', description: 'The answer, Markdown.' },
             question: { type: 'string', description: 'The user\'s question, quoted.' },
+            replaces: { type: 'string', description: 'The id of an earlier answer this one replaces (the `id` that call answered, which a Give me more details prompt names).' },
             suggestedPrompts: {
                 type: 'array',
-                description: 'Prompts to continue with; copied to the clipboard on a click, never queued.',
+                description: 'Prompts to continue with; copied to the clipboard on a click, never queued by themselves.',
                 items: { type: 'object', required: ['text'], properties: { label: { type: 'string' }, text: { type: 'string' } } },
             },
             suggestedTodos: {

@@ -7,7 +7,10 @@
 // filter posts filter; the list posts select (key); a stored answer's
 // suggested todo posts addTodo, a suggested prompt copyPrompt, its own buttons
 // delete / markUnread, the bar deleteRead / deleteAll; an open decision posts
-// answerDecision {key, answer}.
+// answerDecision {key, answer}. Every answer given shows its question blocks
+// (options as buttons, the agent's answer marked, a text field each) and the
+// user's words; Send prompt and Give me more details post answerPrompt
+// {kind: 'send' | 'details', key, picks: {<block id>: {letter, text}}, userText}.
 /* global acquireVsCodeApi */
 (function () {
     var vscode = acquireVsCodeApi();
@@ -29,6 +32,10 @@
     var expanded = {};
     /** What the user typed into an open decision, by its key, kept across refreshes. */
     var drafts = {};
+    /** An answer's picks per question block, by the answer's key: {<block id>: {letter, text}}, kept across refreshes. */
+    var picks = {};
+    /** The user's words under an answer, by the answer's key. */
+    var words = {};
     var state = null;
 
     function esc(text) {
@@ -138,7 +145,8 @@
         var html = '<h1 class="title">' + esc(a.title) + '</h1>' + metaLine(a)
             + (a.question ? '<div class="question">' + esc(a.question) + '</div>' : '')
             // Rendered by the host (renderQuestLogMarkdown): escaped Markdown, no script.
-            + '<div class="answer">' + a.answerHtml + '</div>';
+            + '<div class="answer">' + a.answerHtml + '</div>'
+            + renderBlocks(a) + renderAnswerActions(a);
         if (a.todos && a.todos.length) {
             html += '<h2 class="section">Suggested todos</h2>' + a.todos.map(function (t, i) {
                 var key = a.id + '|' + i;
@@ -165,6 +173,43 @@
                 + a.promptLabels.map(function (l) { return '<div class="card">' + esc(l) + '</div>'; }).join('');
         }
         return html;
+    }
+
+    /** The question blocks of an answer: the options as buttons (the agent's marked, the user's pick selected), a text field each. */
+    function renderBlocks(a) {
+        var blocks = a.blocks || [];
+        if (!blocks.length) { return ''; }
+        var mine = picks[a.key] || {};
+        return '<h2 class="section">Decisions in this answer</h2>' + blocks.map(function (b) {
+            var pick = mine[b.id] || {};
+            var chosen = pick.letter || b.letter;
+            return '<div class="qblock" data-block="' + esc(b.id) + '">'
+                + '<div class="qhead"><span class="id">' + esc(b.id) + '</span> <b>' + esc(b.topic) + '</b>' + (b.text ? ' — ' + esc(b.text) : '') + '</div>'
+                + '<div class="options">' + (b.options || []).map(function (o) {
+                    var cls = 'btn option' + (o.letter === chosen ? ' picked' : ' secondary') + (o.letter === b.letter ? ' agent' : '');
+                    var title = (o.letter === b.letter ? 'The agent\'s answer' + (b.answeredBy ? ' (' + b.answeredBy + ')' : '') + '. ' : '') + o.text;
+                    return '<button class="' + cls + '" data-pick="' + esc(o.letter) + '" title="' + esc(title) + '">('
+                        + esc(o.letter) + ')' + (o.letter === b.recommended ? ' ★' : '') + (o.letter === b.letter ? ' <span class="tag">agent</span>' : '') + ' '
+                        + esc(o.text.length > 80 ? o.text.slice(0, 77) + '…' : o.text) + '</button>';
+                }).join('') + '</div>'
+                + (b.answer ? '<div class="agent-answer"><span class="muted">Answer' + (b.answeredBy ? ' (' + esc(b.answeredBy) + ')' : '') + ':</span> ' + esc(b.answer) + '</div>' : '<div class="muted">Not answered in the answer.</div>')
+                + '<textarea data-block-text="' + esc(b.id) + '" placeholder="Your words on ' + esc(b.id) + ' (optional)">' + esc(pick.text || '') + '</textarea>'
+                + '</div>';
+        }).join('');
+    }
+
+    /** Under every answer: the user's words, Send prompt, Give me more details, and the answer's suggested prompts beside them. */
+    function renderAnswerActions(a) {
+        var suggested = (a.prompts || []).map(function (p, i) {
+            return '<button class="btn secondary" data-action="copyPrompt" data-index="' + i + '" title="Copy this suggested prompt: ' + esc(p.text) + '">' + esc(p.label) + '</button>';
+        }).join('');
+        return '<div class="answer-actions">'
+            + '<textarea data-user-text placeholder="Your words to the agent (optional)">' + esc(words[a.key] || '') + '</textarea>'
+            + '<div class="buttons">'
+            + '<button class="btn" data-action="sendPrompt" title="Queue a prompt with your choices and words into the answer\'s run (template answer-tool-template)">Send prompt</button>'
+            + '<button class="btn secondary" data-action="moreDetails" title="Ask the agent to explain the question or answer further and update it (template answer-more-details)">Give me more details</button>'
+            + suggested
+            + '</div></div>';
     }
 
     function renderDetail() {
@@ -251,6 +296,16 @@
     });
 
     detail.addEventListener('click', function (ev) {
+        var pickBtn = ev.target.closest('button[data-pick]');
+        if (pickBtn && state && state.selected) {
+            var blockId = pickBtn.closest('.qblock').getAttribute('data-block');
+            var mine = (picks[state.selected.key] = picks[state.selected.key] || {});
+            var entry = (mine[blockId] = mine[blockId] || {});
+            var letter = pickBtn.getAttribute('data-pick');
+            if (entry.letter === letter) { delete entry.letter; } else { entry.letter = letter; }
+            renderDetail();
+            return;
+        }
         var btn = ev.target.closest('button[data-action]');
         if (!btn || !state || !state.selected) { return; }
         var action = btn.getAttribute('data-action');
@@ -262,7 +317,23 @@
             return;
         }
         if (action === 'addTodo' || action === 'copyPrompt') { vscode.postMessage({ type: action, id: id, index: index }); return; }
+        if (action === 'sendPrompt' || action === 'moreDetails') {
+            var key = state.selected.key;
+            vscode.postMessage({ type: 'answerPrompt', kind: action === 'sendPrompt' ? 'send' : 'details', key: key, picks: picks[key] || {}, userText: words[key] || '' });
+            return;
+        }
         if (action === 'delete' || action === 'markUnread') { vscode.postMessage({ type: action, id: id }); }
+    });
+
+    detail.addEventListener('input', function (ev) {
+        if (!state || !state.selected) { return; }
+        var key = state.selected.key;
+        if (ev.target.hasAttribute('data-user-text')) { words[key] = ev.target.value; return; }
+        var blockId = ev.target.getAttribute('data-block-text');
+        if (blockId !== null) {
+            var mine = (picks[key] = picks[key] || {});
+            (mine[blockId] = mine[blockId] || {}).text = ev.target.value;
+        }
     });
 
     pageDecisions.addEventListener('input', function (ev) {

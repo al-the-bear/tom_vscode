@@ -7,7 +7,7 @@
  */
 
 import { installTodoOnDone } from './services/todoOnDoneLive';
-import { setTodoFiledByContextProvider } from './managers/questTodoManager';
+import { currentTodoFiledBy, setTodoFiledByContextProvider } from './managers/questTodoManager';
 import { currentInteractionRun, currentQueueItemId } from './services/userWaits';
 import { configureNotificationLog } from './services/notificationLog';
 import { getCurrentToolContext } from './services/tool-execution-context';
@@ -123,6 +123,8 @@ import { userInteractions } from './services/userInteractions';
 import { configureWindowRequests, publishInteractions, startWindowRequests } from './services/windowRequests';
 import { syncRemoteAsks } from './services/remoteAsks';
 import { configureAnswersStore } from './services/userAnswersStore';
+import { configureQaTrail } from './services/qaJournal';
+import { compactTrailMaxEntries } from './utils/compactTrailTrim';
 import { initQaPanel } from './handlers/qaPanel-handler';
 import { registerRecentPromptsPanel } from './handlers/recentPromptsPanel-handler';
 import { applyAspectChoiceRequest, applyAspectRenameRequest, registerAspectChoiceCommands } from './handlers/aspectChoiceCommands';
@@ -521,6 +523,11 @@ export async function activate(context: vscode.ExtensionContext) {
     // tomAi_answerUser (vscimpb171): the machine's answer store for this window's _ai, and the Q&A page.
     configureAnswersStore(context.globalStorageUri.fsPath, () => WsPaths.aiRoot);
     initQaPanel(context);
+    // The Q&A trail (question_and_answers/): the compact trail's limit, the calling item's todo.
+    configureQaTrail({
+        maxFiles: () => compactTrailMaxEntries(TomAiConfiguration.instance.getTrail()),
+        todo: () => currentTodoFiledBy().todo,
+    });
     registerAspectChoiceCommands(context);
     timeStep('notifications', stepStart);
 
