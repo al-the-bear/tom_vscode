@@ -16,12 +16,23 @@
  * opens it in the Q&A page. The view's badge counts the open asks; its bar
  * shows the Q&A page's new entries of the window's quest and opens the page.
  *
+ * **Answered in the row** (vscimpb182, services/inlineAnswers.ts): an open
+ * question or picker of any window shows its questions with their choices and
+ * an answer field in its details (the queue editor's ask panel, media/shared),
+ * and Send answers it — here directly, in another window through the request
+ * channel under the real id; a todo waiting for decisions shows each open
+ * decision with a field and its option letters, and Send writes them into the
+ * todo (its status out of decision-needed once all are answered).
+ *
  * **Answer** (an open ask or a todo waiting for decisions, from any window):
- * an ask of this window opens where it is answered; an ask of another window
- * is shown in this window's user-input panel as a stand-in, whose answer goes
- * to that window (services/remoteAsks.ts); a todo waiting for decisions opens
- * in the bottom panel's Quest TODO section (@WS), its quest switched to the
- * todo's — the sidebar's QUEST TODOS keeps its own view. **Continue the queue**
+ * an ask of this window opens where it is answered; an MD Browser ask of
+ * another window brings that window to the front (its workspace opened again,
+ * handlers/windowFront.ts) and has it bring the ask's panel forward (a
+ * `revealAsk` request); another ask of another window is shown in this
+ * window's user-input panel as a stand-in, whose answer goes to that window
+ * (services/remoteAsks.ts) — the fallback for what the row cannot show; a todo
+ * waiting for decisions opens in the bottom panel's Quest TODO section (@WS),
+ * its quest switched to the todo's — the sidebar's QUEST TODOS keeps its own view. **Continue the queue**
  * (a decision answered whose todo held a queue item) switches that run's
  * auto-send on, in its own window (services/windowRequests.ts).
  */
@@ -40,6 +51,9 @@ import { SHOW_USER_INTERACTION_COMMAND } from './userInteractionPanel';
 import { openRemoteAsk, syncRemoteAsks } from '../services/remoteAsks';
 import { sendWindowRequest } from '../services/windowRequests';
 import { qaNewCounts } from '../services/qaPageData';
+import { answerRowAsk, answerRowDecisions, revealRowMdAsk, rowAskView, rowDecisions, type RowAskView, type RowDecision, type TodoAccess } from '../services/inlineAnswers';
+import { findTodoById, updateTodo } from '../managers/questTodoManager';
+import { bringWindowToFront } from './windowFront';
 import { WsPaths } from '../utils/workspacePaths';
 
 export const USER_NOTIFICATIONS_VIEW_ID = 'tomAi.userNotifications';
@@ -108,10 +122,39 @@ export async function answerRow(row: UserNotificationRow, me = thisWindowId()): 
         return await openAskOfRow(row, me) ? { ok: true } : { ok: false, message: 'This ask is no longer open.' };
     }
     const label = row.quest || row.windowId;
+    if (row.kind === 'mdBrowser') {
+        // Its document is open in its window: that window comes to the front and brings the panel forward itself.
+        const revealed = revealRowMdAsk(row);
+        const front = await bringWindowToFront(row.windowId);
+        if (!revealed && !front) { return { ok: false, message: `It waits in the MD Browser of ${label}, which could not be reached.` }; }
+        return front ? { ok: true } : { ok: true, message: `Its panel is brought forward in ${label}; switch to that window (its workspace is not known to bring it to the front).` };
+    }
     const opened = openRemoteAsk(userInteractions, row.windowId, row.key, label);
     if (!opened.ok) { return { ok: false, message: `It cannot be answered here: ${opened.reason}.` }; }
     await vscode.commands.executeCommand(SHOW_USER_INTERACTION_COMMAND, { run: opened.run });
     return { ok: true };
+}
+
+/** The live todo store, for a decision row's todo of any quest of this `_ai`. */
+const liveTodos: TodoAccess = {
+    find: (quest, id) => findTodoById(quest, id),
+    update: (quest, id, fields) => updateTodo(quest, id, fields as Parameters<typeof updateTodo>[2]),
+};
+
+/** A row as the view gets it: an open ask it can answer inline (`ask`), a todo's open decisions (`decisions`). */
+export type UserRowView = UserNotificationRow & { ask?: RowAskView; decisions?: RowDecision[] };
+
+/** The rows with what each can answer in place. */
+export function rowsWithAnswers(rows: UserNotificationRow[], me: string, todos: TodoAccess = liveTodos): UserRowView[] {
+    return rows.map((r) => {
+        if (r.state !== 'open') { return r; }
+        if (r.todo) {
+            const decisions = rowDecisions(r, todos);
+            return decisions.length ? { ...r, decisions } : r;
+        }
+        const ask = rowAskView(r, me);
+        return ask ? { ...r, ask } : r;
+    });
 }
 
 /** Continue the queue row `row`'s todo held: its run's auto-send on, in its window. */
@@ -128,6 +171,16 @@ export async function continueQueueOfRow(row: UserNotificationRow, me = thisWind
         : { ok: false, message: 'The request could not be written.' };
 }
 
+/** The decision answers a row posted: index → text (non-empty strings only). */
+export function decisionAnswers(raw: unknown): Record<number, string> {
+    const out: Record<number, string> = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) { return out; }
+    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+        if (/^\d+$/.test(k) && typeof v === 'string' && v.trim()) { out[Number(k)] = v; }
+    }
+    return out;
+}
+
 class UserNotificationsViewProvider implements vscode.WebviewViewProvider {
     private view?: vscode.WebviewView;
     private watcher?: fs.FSWatcher;
@@ -135,6 +188,9 @@ class UserNotificationsViewProvider implements vscode.WebviewViewProvider {
     private stale = false;
 
     constructor(private readonly context: vscode.ExtensionContext) {}
+
+    /** Post again soon (another window's asks changed: their inline forms follow). */
+    refresh(): void { this.soon(); }
 
     resolveWebviewView(view: vscode.WebviewView): void {
         this.view = view;
@@ -168,7 +224,7 @@ class UserNotificationsViewProvider implements vscode.WebviewViewProvider {
             this.view.badge = open ? { value: open, tooltip: `${open} waiting for your answer` } : undefined;
             if (!this.view.visible) { this.stale = true; return; }
             this.stale = false;
-            void this.view.webview.postMessage({ type: 'state', rows, open, thisWindow: thisWindowId(), qa: windowQaCounts() });
+            void this.view.webview.postMessage({ type: 'state', rows: rowsWithAnswers(rows, thisWindowId()), open, thisWindow: thisWindowId(), qa: windowQaCounts() });
         } catch (error) {
             reportException('userNotifications.post', error);
         }
@@ -203,7 +259,7 @@ class UserNotificationsViewProvider implements vscode.WebviewViewProvider {
         this.post();
     }
 
-    private async onMessage(msg: { type?: string; id?: unknown; tab?: unknown }): Promise<void> {
+    private async onMessage(msg: { type?: string; id?: unknown; tab?: unknown; response?: unknown; answers?: unknown }): Promise<void> {
         try {
             if (msg.type === 'ready') { this.post(); return; }
             if (msg.type === 'openQa') { await vscode.commands.executeCommand(SHOW_ANSWERS_COMMAND, { tab: msg.tab === 'decisions' ? 'decisions' : 'questions' }); return; }
@@ -213,6 +269,24 @@ class UserNotificationsViewProvider implements vscode.WebviewViewProvider {
                 // An answer (tomAi_answerUser): shown in the Q&A page; the store is the machine's, so any window's answer opens.
                 const row = currentUserRows().find((r) => r.id === msg.id);
                 if (row?.key) { await vscode.commands.executeCommand(SHOW_ANSWERS_COMMAND, { id: row.key }); }
+                return;
+            }
+            if (msg.type === 'answerInline' && typeof msg.id === 'string') {
+                // The row's own answer of an ask: here, or sent to its window.
+                const row = currentUserRows().find((r) => r.id === msg.id);
+                if (!row) { return; }
+                const response = msg.response && typeof msg.response === 'object' ? msg.response as Record<string, unknown> : {};
+                const result = answerRowAsk(row, response, thisWindowId());
+                void (result.ok ? vscode.window.setStatusBarMessage(`Tom AI: ${result.message}`, 4000) : vscode.window.showWarningMessage(result.message));
+                this.soon();
+                return;
+            }
+            if (msg.type === 'answerDecisions' && typeof msg.id === 'string') {
+                const row = currentUserRows().find((r) => r.id === msg.id);
+                if (!row) { return; }
+                const result = answerRowDecisions(row, decisionAnswers(msg.answers), liveTodos);
+                void (result.ok ? vscode.window.showInformationMessage(result.message) : vscode.window.showWarningMessage(result.message));
+                this.soon();
                 return;
             }
             if ((msg.type === 'answer' || msg.type === 'continueQueue') && typeof msg.id === 'string') {
@@ -234,8 +308,16 @@ class UserNotificationsViewProvider implements vscode.WebviewViewProvider {
     }
 }
 
+let activeProvider: UserNotificationsViewProvider | undefined;
+
+/** Show the rows again (any window's open asks changed); nothing before the view is registered. */
+export function refreshUserNotifications(): void {
+    activeProvider?.refresh();
+}
+
 /** Register the USER NOTIFICATIONS view of @TOM INFO. */
 export function registerUserNotificationsView(context: vscode.ExtensionContext): void {
     const provider = new UserNotificationsViewProvider(context);
+    activeProvider = provider;
     context.subscriptions.push(registerGatedWebviewViewProvider(USER_NOTIFICATIONS_VIEW_ID, provider, { webviewOptions: { retainContextWhenHidden: true } }));
 }

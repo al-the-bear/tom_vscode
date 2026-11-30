@@ -12,7 +12,7 @@ import { currentInteractionRun, currentQueueItemId } from './services/userWaits'
 import { configureNotificationLog } from './services/notificationLog';
 import { getCurrentToolContext } from './services/tool-execution-context';
 import { registerNotificationsView } from './handlers/notifications-handler';
-import { registerUserNotificationsView } from './handlers/userNotifications-handler';
+import { refreshUserNotifications, registerUserNotificationsView } from './handlers/userNotifications-handler';
 import { callerSession } from './tools/session-param';
 import { currentProcessRun } from './services/processRunContext';
 import { registerQuestNotesPanel } from './handlers/questNotesPanel-handler';
@@ -124,6 +124,8 @@ import { configureWindowRequests, publishInteractions, startWindowRequests } fro
 import { syncRemoteAsks } from './services/remoteAsks';
 import { configureAnswersStore } from './services/userAnswersStore';
 import { configureQaTrail } from './services/qaJournal';
+import { answerAskHere } from './services/inlineAnswers';
+import { windowWorkspaceField } from './handlers/windowFront';
 import { compactTrailMaxEntries } from './utils/compactTrailTrim';
 import { initQaPanel } from './handlers/qaPanel-handler';
 import { registerRecentPromptsPanel } from './handlers/recentPromptsPanel-handler';
@@ -651,6 +653,7 @@ export async function activate(context: vscode.ExtensionContext) {
                     mcpServer: getMcpServerStatus(),
                     build: checkBuildStatus(),
                     dartBinaries: summarizeDartBinaries(currentDartBinariesStatus()),
+                    ...windowWorkspaceField(),
                 }, collectWindowActivity(context));
             } finally {
                 beating = false;
@@ -956,10 +959,13 @@ export async function activate(context: vscode.ExtensionContext) {
         publishInteractions(userInteractions.views());
         const unpublish = userInteractions.onChange(() => publishInteractions(userInteractions.views()));
         const stopRequests = startWindowRequests({
-            answerAsk: (id, response) => {
+            // An ask of this window answered from another (a stand-in, a USER NOTIFICATIONS row): a QuickPick or an interaction.
+            answerAsk: (id, response) => answerAskHere(id, response),
+            // Another window's USER NOTIFICATIONS asks this one to bring an ask forward (an MD Browser ask's panel).
+            revealAsk: (id) => {
                 const interaction = userInteractions.get(id);
                 if (!interaction?.respond) { return false; }
-                interaction.respond(response);
+                interaction.respond({ type: 'reveal', id });
                 return true;
             },
             resumeRun: (run) => {
@@ -972,7 +978,7 @@ export async function activate(context: vscode.ExtensionContext) {
             setNightMode: (on) => { void setNightMode(on); return true; },
             // Another window renamed a guideline section or option (gsel7b).
             renameAspectChoices: (rename) => applyAspectRenameRequest(rename),
-        }, () => { syncRemoteAsks(userInteractions); });
+        }, () => { syncRemoteAsks(userInteractions); refreshUserNotifications(); });
         context.subscriptions.push({ dispose: () => { unpublish(); stopRequests(); publishInteractions([]); } });
     }
     // A completed todo's `on_done`: carried out by the extension (ww_a_collab-5).

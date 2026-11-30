@@ -560,12 +560,18 @@ When several apply, the first of this list wins. Click a run of this window to w
 - **a todo for you to do**: filed as your action (`user_action`), or changed to one;
 - **the queue holding for you**: an item in `decision-needed`, in `error` or needing attention, and a run paused because of one.
 
-Click a row for its details (the questions and their choices, the picker's items, the document, the plan, the message, the answer). Clicking an open ask of this window also opens it where it is answered — the user-input panel on its run, or its MD Browser.
+Click a row for its details (the questions and their choices, the picker's items, the document, the plan, the message, the answer). Clicking an open ask of this window also opens it where it is answered — the user-input panel on its run, or its MD Browser — unless the row answers it itself (below).
 
-**Answer** (on an open row) answers from wherever you are:
+**Answered right in the row**, from any window of the machine:
+
+- **an open question or picker**, of this window or another: its details show the questions with their choices as buttons and a field for your words (the same panel as the queue item's in the Prompt Queue editor) — a choice selects, a second click clears it; **Send** answers, **Give me more details** and the agent's prompt buttons work as in the user-input panel; a picker shows its items and *Other…* with **Choose** and **Dismiss**. The answer goes to the window that asked, under the ask's own id, and settles it there; the row turns **answered**. What you type stays while the list refreshes;
+- **a todo waiting for your decisions**: its details show each open decision with its question, its option letters as buttons (a click puts the letter first in the field) and a field; **Send** writes your answers into the todo's decisions — the whole list, answered ones kept — and, once every decision is answered, takes the todo out of `decision-needed` (to `not-started`), so the row turns **decided**. A todo of any quest of this `_ai` is written, whichever window filed it. Leave a field empty to answer that decision later.
+
+**Answer** (on an open row) answers from wherever you are, too:
 
 - an ask of this window opens where it waits;
-- an ask of **another window** is shown in this window's user-input panel, on a tab named after that window and its run; your answer goes to that window, which settles the ask there (an MD Browser ask is answered in its own window, where its document is open);
+- an **MD Browser ask of another window** brings that window to the front — its workspace is opened again, which focuses the window that has it open — and that window brings the ask's MD Browser panel forward itself (VS Code cannot raise a tab of another window). A window of an older build that does not record its workspace only brings the panel forward; switch to it yourself;
+- another ask of **another window** the row cannot show (a plan, a tool approval, a QuickPick on screen there) is shown in this window's user-input panel, on a tab named after that window and its run; your answer goes to that window, which settles the ask there;
 - a todo waiting for decisions opens in the bottom panel's **Quest TODO** section (@WS), switched to the todo's quest. The section stays where you leave it; the sidebar's QUEST TODOS keeps its own view.
 
 **Continue queue** appears on a decided todo whose decisions held a queue item: it switches that run's auto-send on again, in the window whose queue it is. **Dismiss** (×, on hover) hides a row here only, and the bar's **Dismiss answered** hides every answered ask and notice; the rows stay in NOTIFICATIONS. The dismissed rows are one list for every window of the machine. The view's badge counts the open asks.

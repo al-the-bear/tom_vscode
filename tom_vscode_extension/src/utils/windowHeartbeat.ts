@@ -31,6 +31,11 @@ export interface WindowHeartbeat {
     build?: BuildStatus;
     /** Which Dart-built binaries (tom_bs, tomspecs) the window has on its platform. */
     dartBinaries?: DartBinariesSummary;
+    /**
+     * What the window has open, as a URI string: its workspace file, else its first folder. Opening it again
+     * brings that window to the front (handlers/windowFront.ts).
+     */
+    workspaceUri?: string;
 }
 
 /** The fields of a window state file the rules below read. */
@@ -70,5 +75,16 @@ export function withHeartbeat<T extends object>(state: T, beat: Required<Pick<Wi
         mcpServer: beat.mcpServer ?? { running: false },
         ...(beat.build ? { build: beat.build } : {}),
         ...(beat.dartBinaries ? { dartBinaries: beat.dartBinaries } : {}),
+        ...(beat.workspaceUri ? { workspaceUri: beat.workspaceUri } : {}),
     };
+}
+
+/**
+ * The workspace URI of window `windowId` among the window `states`, when the
+ * window is alive and recorded one (undefined otherwise: gone, an older build,
+ * unknown).
+ */
+export function windowWorkspaceUri(states: readonly HeartbeatState[], windowId: string, nowMs: number): string | undefined {
+    const state = states.find((s) => s.windowId === windowId);
+    return state && isWindowAlive(state, nowMs) && typeof state.workspaceUri === 'string' && state.workspaceUri ? state.workspaceUri : undefined;
 }

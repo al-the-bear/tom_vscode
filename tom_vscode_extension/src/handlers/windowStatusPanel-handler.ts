@@ -560,7 +560,7 @@ export function writeWindowHeartbeat(
     windowId: string,
     workspace: string,
     activeQuest: string,
-    beat: Required<Pick<WindowHeartbeat, 'pid'>> & Pick<WindowHeartbeat, 'cliServer' | 'mcpServer' | 'build' | 'dartBinaries'>,
+    beat: Required<Pick<WindowHeartbeat, 'pid'>> & Pick<WindowHeartbeat, 'cliServer' | 'mcpServer' | 'build' | 'dartBinaries' | 'workspaceUri'>,
     activity?: WindowActivity,
 ): void {
     try {

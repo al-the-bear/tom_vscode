@@ -142,3 +142,29 @@ export function answerTodoDecision(
         ...(status === 'decision-needed' && !hasUnresolvedDecisions(next) ? { status: 'not-started' as const } : {}),
     };
 }
+
+/**
+ * Answer several decisions of a todo at once (USER NOTIFICATIONS' inline
+ * answer): `answers` maps a decision's index to its answer; empty answers are
+ * skipped. The same rule as {@link answerTodoDecision}: the whole list, the
+ * status `not-started` once a `decision-needed` todo has no open decision.
+ * Undefined when nothing was answered (no answer, or every index unknown).
+ */
+export function answerTodoDecisions(
+    raw: unknown,
+    status: string | undefined,
+    answers: Readonly<Record<number, string>>,
+): DecisionAnswerUpdate | undefined {
+    let decisions = normaliseTodoDecisions(raw);
+    if (!decisions) { return undefined; }
+    let changed = false;
+    for (const [key, answer] of Object.entries(answers)) {
+        const next = answerTodoDecision(decisions, undefined, Number(key), answer);
+        if (next) { decisions = next.decisions; changed = true; }
+    }
+    if (!changed) { return undefined; }
+    return {
+        decisions,
+        ...(status === 'decision-needed' && !hasUnresolvedDecisions(decisions) ? { status: 'not-started' as const } : {}),
+    };
+}

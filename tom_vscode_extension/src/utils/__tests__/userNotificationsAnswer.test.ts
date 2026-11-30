@@ -207,6 +207,6 @@ describe('USER NOTIFICATIONS: decisions and answering', () => {
         const ext = src('src', 'extension.ts');
         assert.match(ext, /configureWindowRequests\(path\.join\(context\.globalStorageUri\.fsPath, 'windows'\)/);
         assert.match(ext, /resumeRun: \(run\) => \{\s*PromptQueueManager\.instance\.setRunAutoSend\(run, true\);/);
-        assert.match(ext, /\(\) => \{ syncRemoteAsks\(userInteractions\); \}/);
+        assert.match(ext, /\(\) => \{ syncRemoteAsks\(userInteractions\); refreshUserNotifications\(\); \}/);
     });
 });

@@ -11,7 +11,9 @@
  *   written by the window whenever they change. Another window reads it to show
  *   one of them in its own user-input panel (a stand-in, `proxyOf`).
  * - `requests/<windowId>/<time>-<n>.json` — a request to the window: `answerAsk`
- *   (the response the stand-in's panel produced, for the ask `id`) or
+ *   (the response the stand-in's panel or a USER NOTIFICATIONS row produced,
+ *   for the ask `id`) or `revealAsk` (bring the ask `id` forward: an MD
+ *   Browser ask's panel) or
  *   `resumeRun` (switch the run's auto-send on) or `setAspectChoice` (one
  *   aspect section's choice in the window level, the all-windows change of the
  *   guideline selector; `option` absent: *Don't add*) or `renameAspectChoices`
@@ -32,6 +34,7 @@ import type { InteractionView } from './userInteractions';
 /** A request to a window. */
 export type WindowRequest =
     | { type: 'answerAsk'; id: string; response: Record<string, unknown>; from?: string }
+    | { type: 'revealAsk'; id: string; from?: string }
     | { type: 'resumeRun'; run: string; from?: string }
     | { type: 'setAspectChoice'; section: string; option?: string | string[]; from?: string }
     | { type: 'renameAspectChoices'; rename: AspectRename; from?: string }
@@ -40,6 +43,8 @@ export type WindowRequest =
 /** What a window does with the requests it is sent. */
 export interface WindowRequestHandlers {
     answerAsk(id: string, response: Record<string, unknown>): boolean;
+    /** Bring ask `id` forward where it waits (an MD Browser ask: its panel). */
+    revealAsk?(id: string): boolean;
     resumeRun(run: string): boolean;
     /** Set `section` to `option` in this window's guideline choices (undefined: *Don't add*). */
     setAspectChoice?(section: string, option: string | string[] | undefined): boolean;
@@ -126,6 +131,7 @@ export function takeWindowRequests(handlers: WindowRequestHandlers): number {
         try {
             const ok = request.type === 'answerAsk'
                 ? handlers.answerAsk(String(request.id), request.response ?? {})
+                : request.type === 'revealAsk' && handlers.revealAsk ? handlers.revealAsk(String(request.id))
                 : request.type === 'resumeRun' ? handlers.resumeRun(String(request.run))
                     : request.type === 'setAspectChoice' && handlers.setAspectChoice
                         ? handlers.setAspectChoice(String(request.section), (typeof request.option === 'string' && request.option) || (Array.isArray(request.option) && request.option.length) ? request.option : undefined)

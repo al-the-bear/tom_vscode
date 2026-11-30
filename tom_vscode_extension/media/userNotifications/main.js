@@ -9,7 +9,12 @@
 // (bar) post back; Answer (an open ask, a todo waiting for decisions) posts answer, Continue queue (an answered
 // decision whose todo held a queue) posts continueQueue; a click on an open ask of this window posts openAsk; a click on
 // an answer (tomAi_answerUser) posts openAnswer.
-/* global acquireVsCodeApi */
+// Answered in the row (vscimpb182): an open question or picker (`row.ask`) shows the queue editor's ask panel
+// (media/shared/queueEntryRenderFunctions.js renderItemAsks) in its details, and its Send / choices / Give me more
+// details / prompts post answerInline {id, response} — the message the user-input panel posts. A todo's open
+// decisions (`row.decisions`) show a field each (option letters as buttons); Send posts answerDecisions {id, answers}.
+// The shared renderers' onclick attributes do not run under the view's CSP: their buttons are handled here.
+/* global acquireVsCodeApi, renderItemAsks, escapeJsSingleQuoted, waitUiState, askToggleChoice, askChoiceAct, askSend, askPickSend, askDraft, askPickToggle -- media/shared/queueEntryUtils.js, queueEntryRenderFunctions.js */
 (function () {
     var vscode = acquireVsCodeApi();
     var INIT = window.__INIT__ || {};
@@ -23,6 +28,11 @@
     var list = document.getElementById('list');
     /** Opened details, by row id, kept across refreshes. */
     var expanded = {};
+    /** What the user typed into a row's decision fields: decDrafts[rowId][index], kept across refreshes. */
+    var decDrafts = {};
+    // The shared ask panel answers through these globals (askPost → postItemAsk; a selection → render).
+    window.postItemAsk = function (rowId, _askId, response) { vscode.postMessage({ type: 'answerInline', id: rowId, response: response }); };
+    window.render = function () { renderList(); };
     var state = null;
 
     function esc(text) {
@@ -73,8 +83,10 @@
         list.innerHTML = state.rows.map(function (r) {
             var mine = r.windowId === state.thisWindow;
             var details = expanded[r.id]
-                ? '<div class="details">' + esc(r.details.join('\n'))
-                    + (r.state === 'open' && !mine && r.key ? '<div class="actions muted">From another window (' + esc(r.quest || r.windowId) + '): Answer shows it here.</div>' : '')
+                ? '<div class="details"><div class="details-text">' + esc(r.details.join('\n')) + '</div>'
+                    + (r.ask ? renderInlineAsk(r) : '')
+                    + (r.decisions && r.decisions.length ? renderDecisions(r) : '')
+                    + (r.state === 'open' && !mine && r.key && !r.ask ? '<div class="actions muted">From another window (' + esc(r.quest || r.windowId) + '): ' + (r.kind === 'mdBrowser' ? 'Answer brings that window and the document to the front.' : 'Answer shows it here.') + '</div>' : '')
                     + '</div>'
                 : '';
             // Answer: an open ask (of any window) or a todo waiting for decisions; Continue: the queue an answered decision held.
@@ -100,6 +112,74 @@
         }).join('');
     }
 
+    /** An open question or picker, answered here: the queue editor's ask panel for the row. */
+    function renderInlineAsk(r) {
+        if (typeof renderItemAsks !== 'function') { return ''; }
+        return '<div class="inline-ask">' + renderItemAsks({ id: r.id, status: 'sending', askViews: [r.ask] }, escapeJsSingleQuoted(String(r.id))) + '</div>';
+    }
+
+    /** A todo's open decisions, answered here: each question, its option letters, a field; Send writes them all. */
+    function renderDecisions(r) {
+        var drafts = decDrafts[r.id] || {};
+        return '<div class="inline-decisions" data-row="' + esc(r.id) + '">' + r.decisions.map(function (d) {
+            return '<div class="decision" data-dec="' + d.index + '"><div class="dec-summary"><b>' + esc(d.summary) + '</b></div>'
+                + (d.question && d.question !== d.summary ? '<div class="dec-question">' + esc(d.question) + '</div>' : '')
+                + (d.options.length ? '<div class="dec-options">' + d.options.map(function (o) {
+                    return '<button class="row-action" data-dec-option="' + esc(o) + '" data-dec-index="' + d.index + '">(' + esc(o) + ')</button>';
+                }).join(' ') + '</div>' : '')
+                + '<textarea class="dec-text" data-dec-index="' + d.index + '" rows="2" placeholder="Your decision">' + esc(drafts[d.index] || '') + '</textarea></div>';
+        }).join('') + '<div class="dec-bar"><button class="row-action primary" data-dec-send="' + esc(r.id) + '" title="Write the answers into the todo (its status leaves decision-needed once every decision is answered)">Send</button></div></div>';
+    }
+
+    /** A click inside a row's inline form (the shared ask panel's buttons, the decision buttons). Answers whether it was one. */
+    function inlineClick(ev) {
+        var rowEl = ev.target.closest('.row');
+        var rowId = rowEl && rowEl.getAttribute('data-id');
+        var askEl = ev.target.closest('.item-ask');
+        if (askEl) {
+            var askId = askEl.getAttribute('data-ask');
+            var choice = ev.target.closest('[data-ask-choice]');
+            if (choice) {
+                var view = waitUiState('__askViews')[askId];
+                var c = view && (view.data.choices || []).filter(function (x) { return x.id === choice.getAttribute('data-ask-choice'); })[0];
+                if (c && c.kind === 'answer') { askToggleChoice(askId, Number(choice.getAttribute('data-question')), c.id); } else if (c) { askChoiceAct(rowId, askId, c.id); }
+                return true;
+            }
+            var prompt = ev.target.closest('[data-ask-prompt]');
+            if (prompt) { askSend(rowId, askId, Number(prompt.getAttribute('data-ask-prompt'))); return true; }
+            var action = ev.target.closest('[data-ask-action]');
+            if (action) {
+                var what = action.getAttribute('data-ask-action');
+                if (what === 'send') { askSend(rowId, askId); }
+                else if (what === 'details') { askSend(rowId, askId, 'details'); }
+                else if (what === 'choose' || what === 'dismiss') { askPickSend(rowId, askId, what === 'dismiss'); }
+                else if (what === 'open') { vscode.postMessage({ type: 'answer', id: rowId }); }
+                return true;
+            }
+            return !!ev.target.closest('input, textarea, label');
+        }
+        var opt = ev.target.closest('[data-dec-option]');
+        if (opt) {
+            var idx = opt.getAttribute('data-dec-index');
+            var area = rowEl.querySelector('textarea[data-dec-index="' + idx + '"]');
+            var rest = area.value.replace(/^\s*\([a-z]\)\s*/i, '');
+            area.value = '(' + opt.getAttribute('data-dec-option') + ')' + (rest ? ' ' + rest : ' ');
+            (decDrafts[rowId] = decDrafts[rowId] || {})[idx] = area.value;
+            area.focus();
+            return true;
+        }
+        var send = ev.target.closest('[data-dec-send]');
+        if (send) {
+            var answers = {};
+            Object.keys(decDrafts[rowId] || {}).forEach(function (k) { if (String(decDrafts[rowId][k]).trim()) { answers[k] = decDrafts[rowId][k]; } });
+            if (!Object.keys(answers).length) { return true; }
+            vscode.postMessage({ type: 'answerDecisions', id: rowId, answers: answers });
+            delete decDrafts[rowId];
+            return true;
+        }
+        return !!ev.target.closest('.inline-decisions');
+    }
+
     function render() {
         if (!state) { return; }
         renderBar();
@@ -120,6 +200,9 @@
         if (answer) { vscode.postMessage({ type: 'answer', id: answer.getAttribute('data-answer') }); return; }
         var cont = ev.target.closest('[data-continue]');
         if (cont) { vscode.postMessage({ type: 'continueQueue', id: cont.getAttribute('data-continue') }); return; }
+        if (inlineClick(ev)) { return; }
+        // Text in the details (to copy) does not close them.
+        if (ev.target.closest('.inline-ask, .inline-decisions')) { return; }
         var row = ev.target.closest('.row');
         if (!row) { return; }
         var id = row.getAttribute('data-id');
@@ -127,9 +210,25 @@
         renderList();
         // An open ask of this window opens where it is answered (the user-input panel, the MD Browser).
         var r = state.rows.filter(function (x) { return x.id === id; })[0];
-        if (r && expanded[id] && r.state === 'open' && r.key && r.windowId === state.thisWindow) { vscode.postMessage({ type: 'openAsk', id: id }); }
+        // One answered in the row (r.ask) stays here.
+        if (r && expanded[id] && r.state === 'open' && r.key && !r.ask && r.windowId === state.thisWindow) { vscode.postMessage({ type: 'openAsk', id: id }); }
         // An answer opens in the Q&A page.
         if (r && expanded[id] && r.type === 'answer' && r.key) { vscode.postMessage({ type: 'openAnswer', id: id }); }
+    });
+
+    // Typing in a row's inline form: the shared ask panel's drafts and the picker's toggles, the decision drafts.
+    list.addEventListener('input', function (ev) {
+        var t = ev.target;
+        var askEl = t.closest('.item-ask');
+        if (askEl && (t.classList.contains('item-ask-text') || t.classList.contains('item-ask-other'))) { askDraft(askEl.getAttribute('data-ask'), t.value); return; }
+        var idx = t.getAttribute('data-dec-index');
+        var rowEl = t.closest('.row');
+        if (idx !== null && rowEl && t.tagName === 'TEXTAREA') { var rid = rowEl.getAttribute('data-id'); (decDrafts[rid] = decDrafts[rid] || {})[idx] = t.value; }
+    });
+    list.addEventListener('change', function (ev) {
+        var t = ev.target;
+        var askEl = t.closest('.item-ask');
+        if (askEl && t.hasAttribute('data-ask-pick')) { askPickToggle(askEl.getAttribute('data-ask'), Number(t.getAttribute('data-ask-pick')), t.type === 'checkbox', t.checked); }
     });
 
     window.addEventListener('message', function (ev) {
