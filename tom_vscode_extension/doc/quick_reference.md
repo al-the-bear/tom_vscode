@@ -206,7 +206,7 @@
 | Panel | View Type | Opened Via |
 | --- | --- | --- |
 | Status Page | `tomStatusPage` | `tomAi.statusPage` |
-| Markdown Browser | `tomAi.markdownBrowser` | `tomAi.openInMdBrowser` (static) or `tomAi.openInMdBrowserLive` (follow-tail) |
+| Markdown Browser | `tomAi.markdownBrowser` | `tomAi.openInMdBrowser` (static) or `tomAi.openInMdBrowserLive` (follow-tail); for a TomSpecs document its toolbar has **Export** (`.readable.md`, then PDF / HTML; Stakeholder preset) and **Import** (merge a changed `.readable.md` back after a preview) |
 | Prompt Trail Viewer | `tomAi.trailViewer` | `tomAi.editor.rawTrailViewer` |
 | Prompt Queue | `tomAi.queueEditor` | `tomAi.editor.promptQueue` |
 | Recent Prompts | `tomAi.recentPrompts` | `tomAi.editor.recentPrompts`, or the history icon of the Prompt Queue editor |

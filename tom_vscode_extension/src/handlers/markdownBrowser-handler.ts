@@ -29,6 +29,7 @@ import { roundTeamFor } from '../services/review-team';
 
 import * as fs from 'fs';
 import * as path from 'path';
+import * as os from 'os';
 import { samePath } from '../utils/pathCompare.js';
 import {
     getDocumentPickerHtml,
@@ -78,6 +79,9 @@ import { reviewMemberId } from '../utils/reviewAuthors.js';
 import { crlfLineMap, transformMarkdown } from '../utils/markdownHeadings.js';
 import { applyMdLineEdit, holderEditPlan } from '../utils/markdownBrowserEdits.js';
 import { specEditWithHolderImpl } from '../tools/spec-sync-tools.js';
+import { applyReadableImport, exportReadable, previewReadableImport, READABLE_KINDS, type ReadableExchangeDeps, type ReadableExportOptions } from '../tools/readable-exchange.js';
+import { runBinaryFile } from '../services/dartBinariesStatus.js';
+import { getCurrentPlatform, resolveBundledBinary } from '../utils/executableResolver.js';
 import { liveDeps as liveSpecDeps } from '../tools/spec-tool-common.js';
 import { mdBrowserRegistry } from '../utils/mdBrowserRegistry.js';
 import {
@@ -167,6 +171,8 @@ class MdBrowserPanel {
      */
     private _crlfMode = false;
     private _pendingInitialFile?: string;
+    /** An Import whose preview is shown: the copy's text, the document it merges onto and its revision then. */
+    private _pendingImport?: { token: string; filePath: string; edited: string; revision: string; source: string };
     private _pendingInitialAnchor?: string;
     private _fileWatcher?: vscode.FileSystemWatcher;
     private _fileWatcherDebounce?: ReturnType<typeof setTimeout>;
@@ -404,6 +410,40 @@ class MdBrowserPanel {
      * current file, CR/LF off (else the shown lines are not the file's), and no
      * unsaved changes to it in an editor. Otherwise the reason.
      */
+    /** The shown TomSpecs document an Export / Import works on, or undefined (the reason shown). */
+    private _exchangeFile(filePath: unknown): string | undefined {
+        const target = this._editableFile(filePath);
+        if (typeof target !== 'string') {
+            void vscode.window.showWarningMessage(`Markdown Browser: ${target.error}`);
+            return undefined;
+        }
+        if (!/\.tomspecs\.(md|yaml)$/.test(target)) {
+            void vscode.window.showWarningMessage('Markdown Browser: Export and Import work on a TomSpecs document (*.tomspecs.md, *.tomspecs.yaml).');
+            return undefined;
+        }
+        return target;
+    }
+
+    /** The live dependencies of the readable exchange: the spec tools' store, md_export bundled for this platform, VS Code's own Node. */
+    private _exchangeDeps(): ReadableExchangeDeps {
+        const root = this._context.extensionPath;
+        const electron = typeof process.versions.electron === 'string';
+        return {
+            spec: liveSpecDeps(),
+            extensionRoot: root,
+            // A window started from the Dock has no shell PATH: Typst where it is usually installed.
+            typst: ['/opt/homebrew/bin/typst', '/usr/local/bin/typst', path.join(os.homedir(), '.cargo', 'bin', 'typst')].find((f) => fs.existsSync(f)),
+            node: { path: process.execPath, env: electron ? { ...process.env, ELECTRON_RUN_AS_NODE: '1' } : undefined }, // eslint-disable-line @typescript-eslint/naming-convention -- an environment variable
+            runMdExport: (args, env) => {
+                const bin = resolveBundledBinary(process.platform === 'win32' ? 'md_export.exe' : 'md_export', root);
+                if (!bin) {
+                    return Promise.reject(new Error(`md_export is not bundled for ${getCurrentPlatform()} (it is built by ./compile_and_install.sh with a Dart SDK, npm run mdexport:build); the .readable.md was written`));
+                }
+                return runBinaryFile(bin, args, 'md_export', { timeoutMs: 10 * 60 * 1000, ...(env ? { env } : {}) });
+            },
+        };
+    }
+
     private _editableFile(filePath: unknown): string | { error: string } {
         const current = this._history.current;
         if (!current || !fs.existsSync(current.filePath) || filePath !== current.filePath) {
@@ -924,6 +964,85 @@ class MdBrowserPanel {
                     this._refreshMtimeBaseline(target);
                     this._sendFileContent(target);
                     done();
+                    break;
+                }
+
+                case 'readableExport': {
+                    // Export: the .readable.md through the strip, then HTML or PDF through md_export (readable-exchange.ts).
+                    const done = (): void => { void this._panel.webview.postMessage({ type: 'actionDone' }); };
+                    const target = this._exchangeFile(msg.filePath);
+                    if (!target) { done(); break; }
+                    const kinds = (v: unknown): string[] => (Array.isArray(v) ? v.map(String).filter((k) => (READABLE_KINDS as readonly string[]).includes(k)) : []);
+                    const format = msg.format === 'html' || msg.format === 'readable' ? msg.format : 'pdf';
+                    const options: ReadableExportOptions = {
+                        drop: kinds(msg.drop), unmark: kinds(msg.unmark), appendix: kinds(msg.appendix),
+                        appendixReferences: msg.appendixReferences === true, headingDivs: msg.headingDivs === true, format,
+                    };
+                    const result = await exportReadable(this._exchangeDeps(), target, options);
+                    done();
+                    const wsRoot = liveSpecDeps().wsRoot;
+                    const abs = (f: string): string => path.resolve(wsRoot, f);
+                    if (!result.ok) {
+                        // The readable rendition may be written although the HTML / PDF step failed: it can still be opened.
+                        const actions = result.files.length ? ['Open the readable rendition'] : [];
+                        void vscode.window.showWarningMessage(`Markdown Browser export: ${result.error}`, ...actions).then((pick) => {
+                            if (pick) { openMarkdownBrowser(this._context, abs(result.files[0])); }
+                        });
+                        break;
+                    }
+                    const readable = result.files[0];
+                    const other = result.files[1];
+                    const actions = ['Open the readable rendition', ...(other ? [`Open the ${format.toUpperCase()}`] : [])];
+                    void vscode.window.showInformationMessage(`Exported ${result.files.join(' and ')}.`, ...actions).then((pick) => {
+                        if (pick === actions[0]) { openMarkdownBrowser(this._context, abs(readable)); }
+                        else if (pick && other) { openInExternalApplication(abs(other)); }
+                    });
+                    break;
+                }
+
+                case 'readableImport': {
+                    // Import, step 1: choose the changed copy, merge it in memory and show the preview.
+                    const done = (): void => { void this._panel.webview.postMessage({ type: 'actionDone' }); };
+                    const target = this._exchangeFile(msg.filePath);
+                    if (!target) { done(); break; }
+                    const picked = await vscode.window.showOpenDialog({
+                        title: 'Import a changed readable rendition of this document',
+                        defaultUri: vscode.Uri.file(path.dirname(target)),
+                        canSelectMany: false,
+                        // eslint-disable-next-line @typescript-eslint/naming-convention -- the dialog's filter label
+                        filters: { 'Readable rendition': ['md'] },
+                    });
+                    if (!picked?.[0]) { done(); break; }
+                    const edited = fs.readFileSync(picked[0].fsPath, 'utf-8');
+                    const preview = await previewReadableImport(this._exchangeDeps(), target, edited);
+                    const token = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+                    this._pendingImport = preview.ok && preview.revision
+                        ? { token, filePath: target, edited, revision: preview.revision, source: path.basename(picked[0].fsPath) }
+                        : undefined;
+                    void this._panel.webview.postMessage({ type: 'readableImportPreview', token, source: path.basename(picked[0].fsPath), preview });
+                    break;
+                }
+
+                case 'readableImportApply': {
+                    // Import, step 2: the reader's go — merged again and written through the store's checks.
+                    const done = (): void => { void this._panel.webview.postMessage({ type: 'actionDone' }); };
+                    const pending = this._pendingImport;
+                    this._pendingImport = undefined;
+                    if (!pending || pending.token !== msg.token || pending.filePath !== this._exchangeFile(msg.filePath)) {
+                        void vscode.window.showWarningMessage('Markdown Browser import: the preview is no longer current. Import the copy again.');
+                        done();
+                        break;
+                    }
+                    const applied = await applyReadableImport(this._exchangeDeps(), pending.filePath, pending.edited, pending.revision);
+                    if (!applied.ok) {
+                        void vscode.window.showWarningMessage(`Markdown Browser import: ${applied.error}`);
+                        done();
+                        break;
+                    }
+                    this._refreshMtimeBaseline(pending.filePath);
+                    this._sendFileContent(pending.filePath);
+                    done();
+                    void vscode.window.showInformationMessage(`Merged ${pending.source} into ${applied.files.join(' and ')}.`);
                     break;
                 }
 

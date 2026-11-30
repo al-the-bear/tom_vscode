@@ -21,7 +21,7 @@ The host gives the page `window.__INIT__` before `main.js` runs:
 | Field | Meaning |
 | --- | --- |
 | `protocolVersion` | The version the host speaks (this document's: 1). |
-| `capabilities` | What the host answers: any of `editing`, `reviewMarks`, `teamReview`, `assists`, `askBar`, `navigation` (§ 3). |
+| `capabilities` | What the host answers: any of `editing`, `reviewMarks`, `teamReview`, `assists`, `askBar`, `navigation`, `readableExchange` (§ 3). |
 | `content` | Optional: an `mdContent` message (§ 5) the page renders before its first round trip. |
 
 **The version is checked on both sides.**
@@ -35,7 +35,7 @@ A page given no `protocolVersion` at all is embedded by a page of its own build 
 
 ## 3. Capabilities
 
-A capability is a group of messages a host answers. The page hides the controls of a capability the host did not declare, and posts none of its messages; the host sends none of its messages either. The extension's host declares all six.
+A capability is a group of messages a host answers. The page hides the controls of a capability the host did not declare, and posts none of its messages; the host sends none of its messages either. The extension's host declares all seven.
 
 | Capability | The controls it shows | Page → host | Host → page |
 | --- | --- | --- | --- |
@@ -46,6 +46,7 @@ A capability is a group of messages a host answers. The page hides the controls 
 | `assists` | Grill me and Explain in detail on an open question, the "thinking" overlay | `assistQuestion`, `assistCancel` | `assistOverlay` |
 | `askBar` | The bar of buttons above the document | `askAnswer`, `askKeepFile` | `askBar`, `askBarClear` |
 | `navigation` | The document picker, Back / Forward, links to other documents, the link popup | `navigateLink`, `goBack`, `goForward`, `readingPosition`, `mdBrowserGetGroups`, `mdBrowserGetFiles`, `mdBrowserLoadFile`, `mdBrowserBrowseFile` | `navState`, `scrollToAnchor`, `mdBrowserGroups`, `mdBrowserFiles`, `mdBrowserBrowsedFile` |
+| `readableExchange` | Export and Import of a TomSpecs document's readable rendition (shown for a `*.tomspecs.md` / `*.tomspecs.yaml` only): the Export dialog (the kinds to keep, drop, unmark or move to the appendix, the heading and appendix options, the format, the stakeholder preset) and the Import preview with Apply | `readableExport`, `readableImport`, `readableImportApply` | `readableImportPreview` |
 
 Without `navigation` a link into the shown document (`#anchor`) is followed by the page itself; a link to another document does nothing. Section references (`OUTER > INNER`), search and the back / forward arrows *within* the document are the page's own and need no capability.
 
@@ -82,6 +83,9 @@ The marks, comments, questions and team colours are always *rendered*; the capab
 | `mdBrowserGetFiles` | navigation | `group` | Answers `mdBrowserFiles` with the documents of that group. |
 | `mdBrowserLoadFile` | navigation | `group`, `file` | Shows that document (`mdContent`, `navState`). With `group: "other"`, `file` is a path the user typed. |
 | `mdBrowserBrowseFile` | navigation | — | Lets the user pick a file with the host's own dialog; answers `mdBrowserBrowsedFile` and shows the document. |
+| `readableExport` | readableExchange | `filePath`, `drop`, `unmark`, `appendix` (kind lists), `appendixReferences`, `headingDivs`, `format` (`readable` / `html` / `pdf`) | Writes `<stem>.readable.md` beside the document of record (its YAML when the shown file is its rendition) through the strip of `tomAi_specRender`, then for `html` / `pdf` the page or the PDF from it (`tom_md_export`). Answers `actionDone` and tells the user what was written, with buttons to open it. |
+| `readableImport` | readableExchange | `filePath` | Lets the user pick a changed `.readable.md` with the host's own dialog, merges it onto the document in memory (the TypeScript runtime's `SpecStripMerge`, `mergeStrippedValue` per value) and answers `readableImportPreview`; a cancelled dialog answers `actionDone`. Nothing is written. |
+| `readableImportApply` | readableExchange | `filePath`, `token` | The reader's go on a preview: merges the copy again and writes the document of record and its rendition through the store's checks (refused when the document changed since the preview or the preview is not the last one). Answers `actionDone`, then `mdContent`. |
 
 ## 5. Host → page messages
 
@@ -102,6 +106,7 @@ The marks, comments, questions and team colours are always *rendered*; the capab
 | `mdBrowserGroups` | navigation | `groups` (`[{id, label}]`), `projects`, `quests` | Fills the picker's first list; the `project` and `quests` groups open a second list from `projects` / `quests`. |
 | `mdBrowserFiles` | navigation | `files` | Fills the picker's file list for the group asked for. |
 | `mdBrowserBrowsedFile` | navigation | `file` | Puts the picked path into the picker's *Other file* field. |
+| `readableImportPreview` | readableExchange | `token`, `source` (the copy's file name), `preview` (`ok`, `error`?, `file`, `revision`, `stale`, `merged`, `placed`, `conflicts`, `refusals` — each a list of `{label, code?, message, excerpts?}` — and `canApply`) | Shows what the import would do; Apply (only with `canApply`) posts `readableImportApply` with the `token`. |
 
 ## 6. The decisions that are the host's
 

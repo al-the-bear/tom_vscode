@@ -21,7 +21,7 @@
 export const MD_BROWSER_PROTOCOL_VERSION = 1;
 
 /** What a host may declare it answers. */
-export const MD_BROWSER_CAPABILITIES = ['editing', 'reviewMarks', 'teamReview', 'assists', 'askBar', 'navigation'] as const;
+export const MD_BROWSER_CAPABILITIES = ['editing', 'reviewMarks', 'teamReview', 'assists', 'askBar', 'navigation', 'readableExchange'] as const;
 export type MdBrowserCapability = typeof MD_BROWSER_CAPABILITIES[number];
 
 /** The document picker's prefix in the page: its messages are `<prefix>GetGroups` … */
@@ -60,6 +60,9 @@ export const MD_BROWSER_PAGE_MESSAGES: Readonly<Record<string, MdBrowserCapabili
     mdBrowserGetFiles: 'navigation',
     mdBrowserLoadFile: 'navigation',
     mdBrowserBrowseFile: 'navigation',
+    readableExport: 'readableExchange',
+    readableImport: 'readableExchange',
+    readableImportApply: 'readableExchange',
 };
 
 /** Every host → page message, with the capability it belongs to. */
@@ -79,6 +82,7 @@ export const MD_BROWSER_HOST_MESSAGES: Readonly<Record<string, MdBrowserCapabili
     mdBrowserGroups: 'navigation',
     mdBrowserFiles: 'navigation',
     mdBrowserBrowsedFile: 'navigation',
+    readableImportPreview: 'readableExchange',
 };
 
 /** The first-paint data of the protocol, as a host gives it in `window.__INIT__`. */

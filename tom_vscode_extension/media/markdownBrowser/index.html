@@ -97,6 +97,15 @@
             <button class="icon-btn" id="saveDefaultsBtn" title="Save as default: this panel's indent on/off and size, search category and reading modes become the settings new panels open with (in every workspace)">
                 <span class="codicon codicon-save"></span>
             </button>
+            <!-- Export / Import of a TomSpecs document's readable rendition (capability readableExchange). -->
+            <span id="readableExchange" class="readable-exchange" hidden>
+                <button class="icon-btn" id="exportBtn" title="Export: a readable rendition (.readable.md) of this document, and HTML or PDF from it">
+                    <span class="codicon codicon-export"></span>
+                </button>
+                <button class="icon-btn" id="importBtn" title="Import: merge a changed .readable.md of this document back into it (a preview first)">
+                    <span class="codicon codicon-desktop-download"></span>
+                </button>
+            </span>
             <span style="width:1px; height:16px; background:var(--vscode-panel-border); margin:0 2px;"></span>
             <button class="icon-btn" id="navPrevBtn" title="Previous (of the kinds chosen beside)">
                 <span class="codicon codicon-arrow-up"></span>
@@ -194,6 +203,7 @@
         <span class="busy-pill"><span class="codicon codicon-loading codicon-modifier-spin"></span> <span id="busyText">Saving…</span></span>
     </div>
 
+    <div class="mdb-exchange" id="exchangeDialog" hidden></div>
     <script src="{{markedUri}}"></script>
     <script src="{{mermaidUri}}"></script>
     <script src="{{sharedUri}}/mdOverlay.js"></script>

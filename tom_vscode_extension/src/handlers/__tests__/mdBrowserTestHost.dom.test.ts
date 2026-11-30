@@ -100,7 +100,7 @@ describe('the MD Browser page behind the host object', () => {
         assert.equal(page.w.document.querySelector('#contentArea h1').textContent.trim(), 'From the first paint');
         assert.ok(page.w.__tomHostMessages.some((m: Win) => m.type === 'webviewReady'), 'and it still reports ready');
         // Without it the first-paint data holds the protocol's version and capabilities only.
-        assert.match(buildMdBrowserTestHostHtml({ extensionRoot: EXT }), /window\.__INIT__ = \{"protocolVersion":1,"capabilities":\["editing","reviewMarks","teamReview","assists","askBar","navigation"\]\};/);
+        assert.match(buildMdBrowserTestHostHtml({ extensionRoot: EXT }), /window\.__INIT__ = \{"protocolVersion":1,"capabilities":\["editing","reviewMarks","teamReview","assists","askBar","navigation","readableExchange"\]\};/);
     });
 
     test('MH-3: VS Code is named in one place', () => {

@@ -525,6 +525,9 @@ if ($Result -match "^[Yy]") {
         Push-Location $ExtensionDir
         Invoke-Native { node scripts/build-validate-codespecs.cjs }
         if ($LASTEXITCODE -ne 0) { Pop-Location; Write-Error "building tomspecs failed"; exit 1 }
+        # md_export (tom_md_export): the MD Browser's HTML and PDF export; optional, a failed build only warns.
+        Invoke-Native { node scripts/build-md-export.cjs }
+        if ($LASTEXITCODE -ne 0) { Write-Warning "Building md_export failed: the MD Browser's HTML / PDF export will not be available." }
         Pop-Location
     }
     Write-Host ""

@@ -111,7 +111,7 @@ describe('the MD Browser page protocol', () => {
         assert.match(DOC, /\| `mdBrowserGetGroups` \| navigation \| — \| Answers `mdBrowserGroups`\. The page of this version does not send it/);
         assert.deepEqual(sorted(pageRows.keys()), sorted(cases), 'the document lists every page → host message, and no other');
         assert.deepEqual(sorted(Object.keys(MD_BROWSER_PAGE_MESSAGES)), sorted(cases), 'so does the module');
-        assert.equal(cases.size, 27);
+        assert.equal(cases.size, 30);
         for (const [name, capability] of pageRows) { assert.equal(capability, MD_BROWSER_PAGE_MESSAGES[name], `${name}: the document's capability is the module's`); }
 
         // Host → page, as the handler posts them and the page listens.
@@ -123,7 +123,7 @@ describe('the MD Browser page protocol', () => {
         assert.deepEqual(sorted(sent), sorted(heard), 'the handler posts exactly what the page listens to');
         assert.deepEqual(sorted(hostRows.keys()), sorted(sent), 'the document lists every host → page message, and no other');
         assert.deepEqual(sorted(Object.keys(MD_BROWSER_HOST_MESSAGES)), sorted(sent));
-        assert.equal(sent.size, 15);
+        assert.equal(sent.size, 16);
         for (const [name, capability] of hostRows) { assert.equal(capability, MD_BROWSER_HOST_MESSAGES[name], name); }
 
         // The capability table of § 3 names each message under its capability.

@@ -392,6 +392,9 @@ else
         echo "❌ Error: building tomspecs failed"
         exit 1
     }
+    # md_export (tom_md_export): the MD Browser's HTML and PDF export. Optional: without it the
+    # Export writes the .readable.md only, so a failed build warns and the install goes on.
+    ( cd "$SCRIPT_DIR" && node scripts/build-md-export.cjs ) || echo "⚠️  Building md_export failed: the MD Browser's HTML / PDF export will not be available."
 fi
 
 # ── The tom build tools (buildkit, d4rtgen, reflectiongenerator, testkit) ───

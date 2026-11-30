@@ -32,6 +32,8 @@ export interface ClitoolCall {
 export const SPEC_COMMANDS: Readonly<Record<string, string>> = {
     'validate': ':spec-render',
     'import-answers': ':spec-import-answers',
+    // The readable rendition and its merge back (`--merge-onto <yaml> <edited> [--write]`, reading_view part *Stripped renditions*).
+    'readable': ':spec-readable',
     'accept-marks': ':spec-accept-marks',
     'required-fields': ':spec-required-fields',
     'question-register': ':spec-question-register',

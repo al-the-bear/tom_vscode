@@ -76,7 +76,10 @@ Between installs, the CodeSpecs freshness test (CS-2b) fails once ai_build's
 model moves on; `npm run som:pack && npm install` (what every install does)
 brings the checkout level. The install
 scripts also compile `tomspecs` (tom_specs_clitool's binary, which the tools call) into
-`bin/<platform>/` (`npm run codespecs:build`) with the Dart SDK. Both install
+`bin/<platform>/` (`npm run codespecs:build`) with the Dart SDK, and beside it `md_export`
+(tom_md_export's binary, the MD Browser's HTML / PDF export; `npm run mdexport:build`,
+`scripts/build-md-export.cjs`) — optional: a failed `md_export` build only warns, and without it
+the Export writes the `.readable.md` alone. Both install
 scripts look for it first (`scripts/find-dart.cjs`): `dart` on
 PATH, then `DART_SDK`, `FLUTTER_ROOT`, the folder of `flutter` on PATH, and
 known locations (`~/Desktop/development/flutter/bin`, `~/flutter/bin`,

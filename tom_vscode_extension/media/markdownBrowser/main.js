@@ -32,7 +32,7 @@
     /** The protocol version this page speaks. */
     var MDB_PROTOCOL_VERSION = 1;
     /** What a host may declare it answers. */
-    var MDB_CAPABILITIES = ['editing', 'reviewMarks', 'teamReview', 'assists', 'askBar', 'navigation'];
+    var MDB_CAPABILITIES = ['editing', 'reviewMarks', 'teamReview', 'assists', 'askBar', 'navigation', 'readableExchange'];
     /** The capability each page → host message belongs to (one not listed goes to every host). */
     var MDB_MESSAGE_CAPABILITY = {
         applyEdit: 'editing', editState: 'editing', editHolder: 'editing',
@@ -42,6 +42,7 @@
         askAnswer: 'askBar', askKeepFile: 'askBar',
         navigateLink: 'navigation', goBack: 'navigation', goForward: 'navigation', readingPosition: 'navigation',
         mdBrowserGetGroups: 'navigation', mdBrowserGetFiles: 'navigation', mdBrowserLoadFile: 'navigation', mdBrowserBrowseFile: 'navigation',
+        readableExport: 'readableExchange', readableImport: 'readableExchange', readableImportApply: 'readableExchange',
     };
     var mdbInit = window.__INIT__ || {};
     var mdbDeclared = mdbInit.protocolVersion === undefined ? MDB_CAPABILITIES
@@ -89,6 +90,7 @@
         teamReview: ['#teamReview'],
         askBar: ['#askBar'],
         navigation: ['.picker-area', '#backBtn', '#forwardBtn'],
+        readableExchange: ['#readableExchange'],
     };
     Object.keys(MDB_CAPABILITY_CONTROLS).forEach(function (cap) {
         if (mdbCan(cap)) { return; }
@@ -3858,6 +3860,128 @@
             });
         }
 
+        // ---- Export / Import of the readable rendition (capability readableExchange) ----
+        // A TomSpecs document only: Export writes `<stem>.readable.md` (the strip's switches chosen here, the
+        // stakeholder preset first), then HTML or PDF from it; Import merges a changed copy back after a preview of
+        // what it would do (merged values, PLACED pieces, conflicts). The host does the work (src/tools/readable-exchange.ts).
+        var READABLE_KINDS = ['provenance', 'trace', 'editorial', 'aside', 'linked', 'derived', 'comments'];
+        var READABLE_KIND_TITLES = {
+            provenance: 'where a statement came from', trace: 'what a statement rests on', editorial: 'notes for authors and checkers',
+            aside: 'secondary text', linked: 'where else a section stands', derived: 'values derived from others', comments: 'review comments, questions and marks',
+        };
+        var exchangeBox = document.getElementById('readableExchange');
+        var exchangeDialog = document.getElementById('exchangeDialog');
+        /** Whether the shown file is a TomSpecs document (its rendition or its YAML). */
+        function isSpecDocument(file) { return /\.tomspecs\.(md|yaml)$/.test(String(file || '')); }
+        function updateExchangeButtons() {
+            if (exchangeBox) { exchangeBox.hidden = !(mdbCan('readableExchange') && isSpecDocument(currentFilePath)); }
+        }
+        function closeExchangeDialog() {
+            if (!exchangeDialog) { return; }
+            exchangeDialog.hidden = true;
+            exchangeDialog.innerHTML = '';
+        }
+        /** The stakeholder preset (`-drop:all --heading-divs`) or everything kept. */
+        function applyExportPreset(name) {
+            Array.prototype.forEach.call(exchangeDialog.querySelectorAll('select[data-kind]'), function(sel) { sel.value = name === 'stakeholder' ? 'drop' : 'keep'; });
+            exchangeDialog.querySelector('#xHeadingDivs').checked = name === 'stakeholder';
+            exchangeDialog.querySelector('#xAppendixRefs').checked = false;
+        }
+        function openExportDialog() {
+            if (!exchangeDialog) { return; }
+            var rows = READABLE_KINDS.map(function(kind) {
+                var choices = kind === 'comments' ? ['keep', 'drop'] : ['keep', 'drop', 'unmark', 'appendix'];
+                return '<tr><td title="' + escapeHtml(READABLE_KIND_TITLES[kind]) + '">' + escapeHtml(kind) + '</td><td><select data-kind="' + kind + '">'
+                    + choices.map(function(c) { return '<option value="' + c + '">' + c + '</option>'; }).join('') + '</select></td></tr>';
+            }).join('');
+            exchangeDialog.innerHTML = '<div class="mdb-exchange-box" role="dialog" aria-label="Export">'
+                + '<h3>Export a readable rendition</h3>'
+                + '<div class="mdb-exchange-row">Preset: <button class="mdb-exchange-btn" data-preset="stakeholder">Stakeholder</button>'
+                + ' <button class="mdb-exchange-btn" data-preset="full">Everything</button></div>'
+                + '<table class="mdb-exchange-kinds">' + rows + '</table>'
+                + '<label class="mdb-exchange-row"><input type="checkbox" id="xHeadingDivs"> Deep headings (level 7 and more) as styled divs</label>'
+                + '<label class="mdb-exchange-row"><input type="checkbox" id="xAppendixRefs"> A link from each moved note to its appendix entry</label>'
+                + '<div class="mdb-exchange-row">Format: '
+                + ['pdf', 'html', 'readable'].map(function(f) { return '<label><input type="radio" name="xFormat" value="' + f + '"' + (f === 'pdf' ? ' checked' : '') + '> ' + (f === 'readable' ? '.readable.md only' : f.toUpperCase()) + '</label>'; }).join(' ')
+                + '</div>'
+                + '<div class="mdb-exchange-actions"><button class="mdb-exchange-btn mdb-exchange-primary" data-exchange="export">Export</button>'
+                + '<button class="mdb-exchange-btn" data-exchange="cancel">Cancel</button></div></div>';
+            applyExportPreset('stakeholder');
+            exchangeDialog.hidden = false;
+        }
+        /** The dialog's choices as the export message's switches. */
+        function exportChoices() {
+            var out = { drop: [], unmark: [], appendix: [] };
+            Array.prototype.forEach.call(exchangeDialog.querySelectorAll('select[data-kind]'), function(sel) {
+                if (out[sel.value]) { out[sel.value].push(sel.dataset.kind); }
+            });
+            var format = exchangeDialog.querySelector('input[name="xFormat"]:checked');
+            out.headingDivs = exchangeDialog.querySelector('#xHeadingDivs').checked;
+            out.appendixReferences = exchangeDialog.querySelector('#xAppendixRefs').checked;
+            out.format = format ? format.value : 'pdf';
+            return out;
+        }
+        function previewList(title, entries, cls) {
+            if (!entries || !entries.length) { return ''; }
+            return '<h4>' + escapeHtml(title) + ' (' + entries.length + ')</h4><ul class="' + cls + '">' + entries.map(function(e) {
+                var ex = e.excerpts
+                    ? '<div class="mdb-exchange-excerpts"><div><b>Original:</b> ' + escapeHtml(e.excerpts.original) + '</div><div><b>Exported:</b> ' + escapeHtml(e.excerpts.exported)
+                        + '</div><div><b>Edited:</b> ' + escapeHtml(e.excerpts.edited) + '</div></div>'
+                    : '';
+                return '<li><code>' + escapeHtml(e.label) + '</code>' + (e.code ? ' <span class="mdb-exchange-code">' + escapeHtml(e.code) + '</span>' : '') + ' — ' + escapeHtml(e.message) + ex + '</li>';
+            }).join('') + '</ul>';
+        }
+        /** The host's merge preview: what the import would write, Apply only when it merges cleanly. */
+        function showImportPreview(msg) {
+            if (!exchangeDialog) { return; }
+            var p = msg.preview || {};
+            var head = p.ok === false
+                ? '<p class="mdb-exchange-error">' + escapeHtml(p.error || 'The copy could not be read.') + '</p>'
+                : '<p>' + escapeHtml(msg.source || 'The copy') + ' onto <code>' + escapeHtml(p.file || '') + '</code>'
+                    + (p.stale ? ' — the document changed since the export: merged three-way from the original it was made from.' : '.') + '</p>'
+                    + (p.merged && p.merged.length ? '' : '<p>Nothing changed in the copy: there is nothing to merge.</p>');
+            exchangeDialog.innerHTML = '<div class="mdb-exchange-box" role="dialog" aria-label="Import">'
+                + '<h3>Import a changed readable rendition</h3>' + head
+                + previewList('Conflicts — nothing is written while there are any', p.conflicts, 'mdb-exchange-conflicts')
+                + previewList('Refused edits', p.refusals, 'mdb-exchange-conflicts')
+                + previewList('Put back after an edited run — check them (PLACED)', p.placed, 'mdb-exchange-placed')
+                + previewList('Values merged', p.merged, 'mdb-exchange-merged')
+                + '<div class="mdb-exchange-actions"><button class="mdb-exchange-btn mdb-exchange-primary" data-exchange="apply"' + (p.canApply ? '' : ' disabled') + '>Apply</button>'
+                + '<button class="mdb-exchange-btn" data-exchange="cancel">Cancel</button></div></div>';
+            exchangeDialog.dataset.token = String(msg.token || '');
+            exchangeDialog.hidden = false;
+        }
+        if (exchangeBox) {
+            document.getElementById('exportBtn').addEventListener('click', openExportDialog);
+            document.getElementById('importBtn').addEventListener('click', function() {
+                beginBusy('Reading the copy…');
+                vscode.postMessage({ type: 'readableImport', filePath: currentFilePath });
+            });
+        }
+        if (exchangeDialog) {
+            exchangeDialog.addEventListener('click', function(e) {
+                var t = e.target;
+                var preset = t.closest && t.closest('[data-preset]');
+                if (preset) { applyExportPreset(preset.dataset.preset); return; }
+                var act = t.closest && t.closest('[data-exchange]');
+                if (!act || act.disabled) { return; }
+                if (act.dataset.exchange === 'export') {
+                    var c = exportChoices();
+                    closeExchangeDialog();
+                    beginBusy('Exporting…');
+                    vscode.postMessage({ type: 'readableExport', filePath: currentFilePath, drop: c.drop, unmark: c.unmark, appendix: c.appendix,
+                        appendixReferences: c.appendixReferences, headingDivs: c.headingDivs, format: c.format });
+                } else if (act.dataset.exchange === 'apply') {
+                    var token = exchangeDialog.dataset.token;
+                    closeExchangeDialog();
+                    beginBusy('Merging…');
+                    vscode.postMessage({ type: 'readableImportApply', filePath: currentFilePath, token: token });
+                } else {
+                    closeExchangeDialog();
+                }
+            });
+        }
+
         // ---- Clicks in the content: links, section references, block actions ----
         if (contentArea) {
             contentArea.addEventListener('click', function(e) {
@@ -4345,6 +4469,7 @@
 
                 liveMode = incomingLiveMode;
                 currentFilePath = incomingFilePath;
+                updateExchangeButtons();
                 // Persist enough to restore this panel after a window reload
                 // (the backend's WebviewPanelSerializer reads filePath +
                 // liveMode back from here in deserializeWebviewPanel).
@@ -4477,6 +4602,9 @@
                     roundMembers = Array.isArray(msg.members) ? msg.members : [];
                     setTeam();
                 }
+            } else if (msg.type === 'readableImportPreview') {
+                endBusy();
+                showImportPreview(msg);
             } else if (msg.type === 'actionDone') {
                 // A review decision the host answered without new content (nothing to change, or refused).
                 endBusy();

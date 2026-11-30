@@ -992,6 +992,7 @@
     "som:pack": "node scripts/build-som-packages.cjs",
     "check:module-catalogue": "node scripts/check-module-catalogue.cjs",
     "codespecs:build": "node scripts/build-lock.cjs run --command \"npm run codespecs:build\" -- node scripts/build-validate-codespecs.cjs",
+    "mdexport:build": "node scripts/build-lock.cjs run --command \"npm run mdexport:build\" -- node scripts/build-md-export.cjs",
     "template:build": "node scripts/build-workspace-template.cjs",
     "codespecs:check": "node scripts/codespecs-binary-stamp.cjs",
     "som:check": "node scripts/check-som-installed.cjs",
