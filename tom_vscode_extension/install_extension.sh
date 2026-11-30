@@ -235,7 +235,7 @@ tom_bin_kept_on_failure() {
 trap 'tom_bin_kept_on_failure $?; tom_build_lock_release' EXIT
 
 if [ "$LAYER_BINARIES" = "1" ]; then
-    # Every platform's tom_bs and tomspecs from the binaries layer, as
+    # Every platform's tom_bs, tomspecs and md_export from the binaries layer, as
     # its hosts left them (create_fleetcompiled_vsix.sh,
     # create_currentbinaries_vsix.sh); how current each is, is reported there.
     # The layer level with its remote first: the other hosts' binaries pulled, this
@@ -244,7 +244,7 @@ if [ "$LAYER_BINARIES" = "1" ]; then
         echo "🔄 Bringing the binaries layer level with its remote..."
         node scripts/binaries-layer.cjs sync || true
     fi
-    echo "📦 Bundling tom_bs and tomspecs from the binaries layer..."
+    echo "📦 Bundling tom_bs, tomspecs and md_export from the binaries layer..."
     LAYER_ARGS=()
     [ -n "${TOM_LAYER_PLATFORMS:-}" ] && LAYER_ARGS=(--platforms "$TOM_LAYER_PLATFORMS")
     node scripts/binaries-layer.cjs bundle "${LAYER_ARGS[@]}" || exit 1

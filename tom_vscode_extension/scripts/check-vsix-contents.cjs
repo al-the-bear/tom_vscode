@@ -25,9 +25,10 @@
  *     the extension installs them on request (Provider SDKs page), it never
  *     carries them.
  *
- * Reported, not checked: which Dart-built binaries (tom_bs, tomspecs) and
- * which tom build tools bundled as the last fallback
- * (buildkit, d4rtgen, reflectiongenerator, testkit; src/services/buildTools.ts)
+ * Reported, not checked: which Dart-built binaries (tom_bs, tomspecs and the
+ * optional md_export) and which tools bundled from the binaries layer — the tom
+ * build tools as the last fallback (buildkit, d4rtgen, reflectiongenerator,
+ * testkit; src/services/buildTools.ts) and typst, md_export's PDF engine
  * the VSIX carries for which platform. A VSIX built without a Dart SDK has none
  * for its host and is still a valid package: the extension then runs without
  * DartScript and CodeSpecs validation on that platform.
@@ -43,9 +44,11 @@ const path = require('path');
 const EXT_ROOT = path.resolve(__dirname, '..');
 
 /** The Dart-built binaries under bin/<platform>/, reported per platform. */
-const DART_BINARIES = ['tom_bs', 'tomspecs'];
+const DART_BINARIES = ['tom_bs', 'tomspecs', 'md_export'];
 /** The tom build tools under bin/<platform>/ (scripts/binaries-layer.cjs tools), reported per platform. */
 const BUILD_TOOLS = ['buildkit', 'd4rtgen', 'reflectiongenerator', 'testkit'];
+/** External tools bundled from the binaries layer (binaries-layer.cjs EXTERNAL_TOOLS): typst, md_export's PDF engine. */
+const EXTERNAL_TOOLS = ['typst'];
 const HOST_PLATFORM = `${process.platform}-${process.arch}`;
 
 /** Entries the SOM and CodeSpecs tools load at run time. */
@@ -156,7 +159,7 @@ function dartBinaryReport(names, host = HOST_PLATFORM) {
         const binaries = {};
         for (const bin of DART_BINARIES) { binaries[bin] = names.has(`extension/bin/${platform}/${bin}${exe}`); }
         const buildTools = {};
-        for (const tool of BUILD_TOOLS) { buildTools[tool] = names.has(`extension/bin/${platform}/${tool}${exe}`); }
+        for (const tool of [...BUILD_TOOLS, ...EXTERNAL_TOOLS]) { buildTools[tool] = names.has(`extension/bin/${platform}/${tool}${exe}`); }
         return { platform, binaries, buildTools };
     });
 }
@@ -169,7 +172,7 @@ function printDartBinaryReport(report, host = HOST_PLATFORM, mark = 'this host')
     }
     console.log('   Build tools, the last fallback (informational):');
     for (const { platform, buildTools } of report) {
-        const cells = BUILD_TOOLS.map((tool) => `${tool} ${buildTools && buildTools[tool] ? '✔' : '— missing'}`).join(', ');
+        const cells = [...BUILD_TOOLS, ...EXTERNAL_TOOLS].map((tool) => `${tool} ${buildTools && buildTools[tool] ? '✔' : '— missing'}`).join(', ');
         console.log(`     ${platform}${platform === host ? ` (${mark})` : ''}: ${cells}`);
     }
 }
@@ -239,4 +242,4 @@ if (require.main === module) {
     main();
 }
 
-module.exports = { readCentralDirectory, dartBinaryReport, providerSdkEntries, otherPlatformEntries, REQUIRED, BUILD_TOOLS, DART_BINARIES };
+module.exports = { readCentralDirectory, dartBinaryReport, providerSdkEntries, otherPlatformEntries, REQUIRED, BUILD_TOOLS, EXTERNAL_TOOLS, DART_BINARIES };

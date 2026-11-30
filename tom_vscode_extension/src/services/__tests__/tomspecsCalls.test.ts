@@ -5,7 +5,7 @@
  *        the spec checks' `--spec-root` an option of the command
  *   TS-2 every call runs tomspecs, none a retired clitool binary
  *   TS-3 the extension calls tomspecs only: no source names a retired clitool binary
- *   TS-4 the window reports tom_bs and tomspecs
+ *   TS-4 the window reports tom_bs, tomspecs and the optional md_export
  */
 
 import test, { describe } from 'node:test';
@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'fs';
 import * as path from 'path';
 import { CLITOOL_BINARY, clitoolCommandLine, clitoolInvocation, IR_COMMANDS, SPEC_COMMANDS, type ClitoolCall } from '../tomspecsCalls';
-import { DART_BINARIES, reportedDartBinaries } from '../dartBinariesStatus';
+import { DART_BINARIES, OPTIONAL_DART_BINARIES, reportedDartBinaries } from '../dartBinariesStatus';
 
 const SRC = path.resolve(__dirname, '..', '..', '..', 'src');
 
@@ -83,6 +83,7 @@ describe('the tomspecs calls', () => {
     });
 
     test('TS-4: what the window reports', () => {
-        assert.deepEqual(reportedDartBinaries(), ['tom_bs', 'tomspecs']);
+        assert.deepEqual(reportedDartBinaries(), ['tom_bs', 'tomspecs', 'md_export']);
+        assert.deepEqual([...OPTIONAL_DART_BINARIES], ['md_export']);
     });
 });

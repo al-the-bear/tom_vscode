@@ -5,8 +5,9 @@
  * without a Dart SDK passes (vsc_nodart-1).
  *
  *   CVX-1 a VSIX without tomspecs and tom_bs passes and reports both missing for this host
- *   CVX-2 binaries for other platforms are listed per platform, with `.exe` on Windows; the report names tom_bs and
- *         tomspecs only
+ *   CVX-2 binaries for other platforms are listed per platform, with `.exe` on Windows; the report names tom_bs,
+ *         tomspecs and the optional md_export
+ *   CVX-5 the build tools and typst (md_export's PDF engine, from the binaries layer) per platform
  *   CVX-3 a missing required entry still fails (exit 1)
  *   CVX-4 a symlink still fails (exit 1)
  */
@@ -77,41 +78,42 @@ describe('check-vsix-contents', () => {
         const r = check('no-dart.vsix', required());
         assert.equal(r.status, 0, r.stderr);
         assert.match(r.stdout, /no symlinks/);
-        assert.match(r.stdout, new RegExp(`${HOST} \\(this host\\): tom_bs — missing, tomspecs — missing$`, 'm'));
+        assert.match(r.stdout, new RegExp(`${HOST} \\(this host\\): tom_bs — missing, tomspecs — missing, md_export — missing$`, 'm'));
     });
 
     test('CVX-2: per platform', () => {
         const names = new Set([
             'extension/bin/darwin-arm64/tom_bs', 'extension/bin/darwin-arm64/tomspecs',
-            'extension/bin/win32-x64/tom_bs.exe', 'extension/bin/linux-x64/tomspecs',
+            'extension/bin/win32-x64/tom_bs.exe', 'extension/bin/win32-x64/md_export.exe', 'extension/bin/linux-x64/tomspecs',
         ]);
+        const noTools = { buildkit: false, d4rtgen: false, reflectiongenerator: false, testkit: false, typst: false };
         assert.deepEqual(dartBinaryReport(names, 'linux-arm64'), [
-            { platform: 'darwin-arm64', binaries: { tom_bs: true, tomspecs: true }, buildTools: { buildkit: false, d4rtgen: false, reflectiongenerator: false, testkit: false } }, // eslint-disable-line @typescript-eslint/naming-convention
-            { platform: 'linux-arm64', binaries: { tom_bs: false, tomspecs: false }, buildTools: { buildkit: false, d4rtgen: false, reflectiongenerator: false, testkit: false } }, // eslint-disable-line @typescript-eslint/naming-convention
-            { platform: 'linux-x64', binaries: { tom_bs: false, tomspecs: true }, buildTools: { buildkit: false, d4rtgen: false, reflectiongenerator: false, testkit: false } }, // eslint-disable-line @typescript-eslint/naming-convention
-            { platform: 'win32-x64', binaries: { tom_bs: true, tomspecs: false }, buildTools: { buildkit: false, d4rtgen: false, reflectiongenerator: false, testkit: false } }, // eslint-disable-line @typescript-eslint/naming-convention
+            { platform: 'darwin-arm64', binaries: { tom_bs: true, tomspecs: true, md_export: false }, buildTools: noTools }, // eslint-disable-line @typescript-eslint/naming-convention
+            { platform: 'linux-arm64', binaries: { tom_bs: false, tomspecs: false, md_export: false }, buildTools: noTools }, // eslint-disable-line @typescript-eslint/naming-convention
+            { platform: 'linux-x64', binaries: { tom_bs: false, tomspecs: true, md_export: false }, buildTools: noTools }, // eslint-disable-line @typescript-eslint/naming-convention
+            { platform: 'win32-x64', binaries: { tom_bs: true, tomspecs: false, md_export: true }, buildTools: noTools }, // eslint-disable-line @typescript-eslint/naming-convention
         ]);
         const exe = process.platform === 'win32' ? '.exe' : '';
         const r = check('host.vsix', [...required(), { name: `extension/bin/${HOST}/tomspecs${exe}` }]);
         assert.equal(r.status, 0, r.stderr);
-        assert.match(r.stdout, new RegExp(`${HOST} \\(this host\\): tom_bs — missing, tomspecs ✔$`, 'm'));
+        assert.match(r.stdout, new RegExp(`${HOST} \\(this host\\): tom_bs — missing, tomspecs ✔, md_export — missing$`, 'm'));
     });
 
     test('CVX-5: the build tools, per platform', () => {
         const names = new Set([
             'extension/bin/darwin-arm64/buildkit', 'extension/bin/darwin-arm64/d4rtgen', 'extension/bin/darwin-arm64/reflectiongenerator', 'extension/bin/darwin-arm64/testkit',
-            'extension/bin/win32-x64/buildkit.exe', 'extension/bin/win32-x64/testkit.exe',
+            'extension/bin/win32-x64/buildkit.exe', 'extension/bin/win32-x64/testkit.exe', 'extension/bin/win32-x64/typst.exe',
         ]);
         const report = dartBinaryReport(names, 'darwin-arm64');
         assert.deepEqual(report.map((r) => [r.platform, r.buildTools]), [
-            ['darwin-arm64', { buildkit: true, d4rtgen: true, reflectiongenerator: true, testkit: true }],
-            ['win32-x64', { buildkit: true, d4rtgen: false, reflectiongenerator: false, testkit: true }],
+            ['darwin-arm64', { buildkit: true, d4rtgen: true, reflectiongenerator: true, testkit: true, typst: false }],
+            ['win32-x64', { buildkit: true, d4rtgen: false, reflectiongenerator: false, testkit: true, typst: true }],
         ]);
         const exe = process.platform === 'win32' ? '.exe' : '';
         const r = check('tools.vsix', [...required(), { name: `extension/bin/${HOST}/buildkit${exe}` }]);
         assert.equal(r.status, 0, r.stderr);
         assert.match(r.stdout, /Build tools, the last fallback \(informational\):/);
-        assert.match(r.stdout, new RegExp(`${HOST} \\(this host\\): buildkit ✔, d4rtgen — missing, reflectiongenerator — missing, testkit — missing`));
+        assert.match(r.stdout, new RegExp(`${HOST} \\(this host\\): buildkit ✔, d4rtgen — missing, reflectiongenerator — missing, testkit — missing, typst — missing`));
     });
 
     test('CVX-3: a missing required entry fails', () => {

@@ -8,11 +8,14 @@
  *   node scripts/binaries-layer.cjs report [--platforms a,b,...]
  *   node scripts/binaries-layer.cjs unpushed
  *   node scripts/binaries-layer.cjs sync
+ *   node scripts/binaries-layer.cjs typst <version> [--no-push]
  *
- * The extension carries two binaries per platform, built with the Dart SDK:
- * tom_bs (the DartScript bridge) and tom_specs_clitool's tomspecs (the
+ * The extension carries three binaries per platform, built with the Dart SDK:
+ * tom_bs (the DartScript bridge), tom_specs_clitool's tomspecs (the
  * TomSpecs process checks, CodeSpecs validation and mapping) — the clitool
- * binary of codespecs-binary-stamp.cjs (CLITOOL_BINARIES). The clitool
+ * binary of codespecs-binary-stamp.cjs (CLITOOL_BINARIES) — and, optional,
+ * tom_md_export's md_export (the MD Browser's HTML and PDF export,
+ * build-md-export.cjs, with its md_export.build.json). The clitool
  * binaries tomspecs replaced (RETIRED_CLITOOL_BINARIES there) are deleted,
  * with their stamps: by publish from the layer's folder of this platform (the
  * deletion committed with the build), by bundle from each bin/<platform>/ it
@@ -47,6 +50,9 @@
  *   VSIX). They are built by their own repositories (tom_build_kit,
  *   tom_d4rt_generator, tom_reflection_generator, tom_test_kit), not here, so
  *   every VSIX — from source or from the layer — takes them from the layer.
+ *   The same way it copies the external tools (EXTERNAL_TOOLS: typst, the PDF
+ *   engine md_export runs), which nobody here builds: `typst` puts them into
+ *   the layer.
  *   Default platforms: DEFAULT_PLATFORMS. A tool or a platform the layer does
  *   not have, or no layer at all, is named and passed: the VSIX goes without
  *   it (exit 0).
@@ -54,7 +60,14 @@
  *   than the sources here (tom_bs: the bridge files changed since the commit
  *   it was built from, check-tom-bs-provenance.cjs; a clitool binary: the
  *   source hash of its stamp against the clitool source now,
- *   codespecs-binary-stamp.cjs).
+ *   codespecs-binary-stamp.cjs; md_export: against tom_md_export,
+ *   build-md-export.cjs), and the external tools' versions.
+ * typst <version> — download Typst <version>'s official release
+ *   (github.com/typst/typst) for each of DEFAULT_PLATFORMS, check each archive
+ *   against the release's sha256 digest, put `typst[.exe]` with its
+ *   `typst.source.json` (version, asset, url, sha256) into
+ *   tom_binaries/tom/<platform>/, commit exactly those files and push
+ *   (--no-push: commit only). Run again with a newer version to update it.
  *
  * unpushed — the closing lines of an install: when the layer holds commits its
  *   remote does not (refused pushes pile up there, one per install, and the
@@ -88,15 +101,31 @@ const path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
 const provenance = require('./check-tom-bs-provenance.cjs');
 const codespecsStamp = require('./codespecs-binary-stamp.cjs');
+const mdExport = require('./build-md-export.cjs');
 
 const EXT_ROOT = path.resolve(__dirname, '..');
 /** The platforms the binaries are built for and a VSIX carries them for: the fleet's build platforms (macOS ARM, Linux x64, Windows x64; fleet-binaries.cjs builds them). */
 const DEFAULT_PLATFORMS = ['darwin-arm64', 'linux-x64', 'win32-x64'];
 const CLITOOL_BINARIES = codespecsStamp.CLITOOL_BINARIES;
-const BINARIES = ['tom_bs', ...CLITOOL_BINARIES];
+/** Built here like tomspecs, but optional: a platform without it lacks only the MD Browser's HTML / PDF export. */
+const OPTIONAL_BINARIES = ['md_export'];
+const BINARIES = ['tom_bs', ...CLITOOL_BINARIES, ...OPTIONAL_BINARIES];
+const MD_EXPORT_STAMP = mdExport.MD_EXPORT_STAMP;
 const TOM_BS_STAMP = 'tom_bs.build.json';
 /** The tom build tools a VSIX bundles from the layer as the last fallback (src/services/buildTools.ts BUILD_TOOLS). */
 const BUILD_TOOLS = ['buildkit', 'd4rtgen', 'reflectiongenerator', 'testkit'];
+/** Tools nobody here builds, put into the layer from their official releases (`typst <version>`) and bundled like the build tools. */
+const EXTERNAL_TOOLS = ['typst'];
+/** The release assets of an external tool per platform: Typst's archive names on github.com/typst/typst. */
+const TYPST_ASSETS = {
+    'darwin-arm64': 'typst-aarch64-apple-darwin.tar.xz',
+    'darwin-x64': 'typst-x86_64-apple-darwin.tar.xz',
+    'linux-x64': 'typst-x86_64-unknown-linux-musl.tar.xz',
+    'linux-arm64': 'typst-aarch64-unknown-linux-musl.tar.xz',
+    'win32-x64': 'typst-x86_64-pc-windows-msvc.zip',
+};
+/** An external tool's source record beside it in the layer. */
+function sourceStampName(name) { return `${name}.source.json`; }
 /** A bundled build tool's stamp file. */
 function toolStampName(name) { return `${name}.bundle.json`; }
 const CLITOOL_STAMPS = CLITOOL_BINARIES.map((name) => codespecsStamp.stampName(name));
@@ -197,7 +226,7 @@ function publish({ ff = false, push = true } = {}) {
     const platform = hostPlatform();
     const srcDir = path.join(extBinDir(), platform);
     const dstDir = path.join(layerDir(), platform);
-    const present = [exe(platform, 'tom_bs'), ...CLITOOL_BINARIES.map((b) => exe(platform, b)), ...CLITOOL_STAMPS]
+    const present = [exe(platform, 'tom_bs'), ...CLITOOL_BINARIES.map((b) => exe(platform, b)), ...CLITOOL_STAMPS, ...OPTIONAL_BINARIES.map((b) => exe(platform, b)), MD_EXPORT_STAMP]
         .filter((f) => fs.existsSync(path.join(srcDir, f)));
     if (!present.some((f) => !f.endsWith('.json'))) {
         console.log(`ℹ No binaries in bin/${platform}/ to put into the binaries layer.`);
@@ -277,6 +306,10 @@ function publish({ ff = false, push = true } = {}) {
             const head = cs && cs.clitool && cs.clitool.head ? ` (clitool ${String(cs.clitool.head).slice(0, 8)}${cs.clitool.dirty ? ', dirty' : ''})` : '';
             parts.push(`${name}${head}`);
         }
+        if (present.includes(exe(platform, 'md_export'))) {
+            const ms = readJson(path.join(dstDir, MD_EXPORT_STAMP));
+            parts.push(`md_export${ms && ms.version ? ` ${ms.version}` : ''}${ms && ms.sourceHash ? ` (source ${String(ms.sourceHash).slice(0, 8)})` : ''}`);
+        }
         const retiredNames = RETIRED_BINARIES.filter((name) => removed.includes(exe(platform, name)));
         if (retiredNames.length) { parts.push(`removed ${retiredNames.join(', ')}`); }
         const message = `${parts.join(', ')} for ${platform}`;
@@ -331,7 +364,7 @@ function bundle(platforms) {
             if (!platform.startsWith('win32')) { fs.chmodSync(path.join(dstDir, f), 0o755); }
             count++;
         }
-        for (const stamp of [TOM_BS_STAMP, ...CLITOOL_STAMPS]) {
+        for (const stamp of [TOM_BS_STAMP, ...CLITOOL_STAMPS, MD_EXPORT_STAMP]) {
             if (fs.existsSync(path.join(srcDir, stamp))) { fs.copyFileSync(path.join(srcDir, stamp), path.join(dstDir, stamp)); }
         }
         const missing = BINARIES.map((b) => exe(platform, b)).filter((f) => !found.includes(f));
@@ -342,9 +375,25 @@ function bundle(platforms) {
 }
 
 /** One platform's binaries in the layer: their stamps and freshness against the sources here. */
-function describePlatform(platform, { layer = layerDir(), aiBuild = codespecsStamp.aiBuildCheckout(), currentHashes = {}, currentBridgeHash } = {}) {
+function describePlatform(platform, { layer = layerDir(), aiBuild = codespecsStamp.aiBuildCheckout(), currentHashes = {}, currentBridgeHash, currentMdExportHash } = {}) {
     const dir = path.join(layer, platform);
-    const out = { platform, tomBs: null, clitool: Object.fromEntries(CLITOOL_BINARIES.map((name) => [name, null])) };
+    const out = { platform, tomBs: null, clitool: Object.fromEntries(CLITOOL_BINARIES.map((name) => [name, null])), mdExport: null, tools: {} };
+    if (fs.existsSync(path.join(dir, exe(platform, 'md_export')))) {
+        const s = readJson(path.join(dir, MD_EXPORT_STAMP));
+        if (!s || !s.sourceHash) {
+            out.mdExport = { state: 'unknown', text: 'md_export: no build stamp: its source is unknown' };
+        } else if (!currentMdExportHash) {
+            out.mdExport = { state: 'unknown', text: `md_export ${s.version ?? ''} (built ${s.builtAt.slice(0, 16).replace('T', ' ')}): no tom_md_export source here to compare with` };
+        } else {
+            const state = s.sourceHash === currentMdExportHash ? 'fresh' : 'stale';
+            out.mdExport = { state, text: `md_export ${s.version ?? ''} (built ${s.builtAt.slice(0, 16).replace('T', ' ')}): ${label(state)}` };
+        }
+    }
+    for (const name of EXTERNAL_TOOLS) {
+        if (!fs.existsSync(path.join(dir, exe(platform, name)))) { continue; }
+        const src = readJson(path.join(dir, sourceStampName(name)));
+        out.tools[name] = { state: 'fresh', text: `${name} ${src && src.version ? src.version : '(version unknown)'} (external, ${src && src.asset ? src.asset : 'no source record'})` };
+    }
     if (fs.existsSync(path.join(dir, exe(platform, 'tom_bs')))) {
         const s = readJson(path.join(dir, TOM_BS_STAMP));
         if (!s || !s.commit) {
@@ -396,11 +445,12 @@ function report(platforms) {
         }
     }
     const currentBridgeHash = fs.existsSync(BRIDGE_DIR) ? bridgeSourceHash() : null;
+    const currentMdExportHash = fs.existsSync(path.join(mdExport.PACKAGE_DIR, 'bin', 'md_export.dart')) ? mdExport.sourceHash().hash : null;
     console.log('Binaries in the layer (tom_binaries/tom/<platform>/), against the sources here:');
     let stale = 0;
     for (const platform of list) {
-        const d = describePlatform(platform, { layer, aiBuild, currentHashes, currentBridgeHash });
-        const entries = [d.tomBs, ...CLITOOL_BINARIES.map((name) => d.clitool[name])];
+        const d = describePlatform(platform, { layer, aiBuild, currentHashes, currentBridgeHash, currentMdExportHash });
+        const entries = [d.tomBs, ...CLITOOL_BINARIES.map((name) => d.clitool[name]), d.mdExport, ...EXTERNAL_TOOLS.map((name) => d.tools[name])];
         if (entries.every((e) => !e)) {
             console.log(`  ${platform}: none`);
             continue;
@@ -545,10 +595,11 @@ function tools(platforms) {
     let count = 0;
     for (const platform of list) {
         const srcDir = path.join(layer, platform);
-        const found = BUILD_TOOLS.filter((t) => fs.existsSync(path.join(srcDir, exe(platform, t))));
-        const missing = BUILD_TOOLS.filter((t) => !found.includes(t));
+        const all = [...BUILD_TOOLS, ...EXTERNAL_TOOLS];
+        const found = all.filter((t) => fs.existsSync(path.join(srcDir, exe(platform, t))));
+        const missing = all.filter((t) => !found.includes(t));
         if (found.length === 0) {
-            console.log(`  ⚠️  ${platform}: none of the build tools (${BUILD_TOOLS.join(', ')}) in the binaries layer`);
+            console.log(`  ⚠️  ${platform}: none of the build tools (${all.join(', ')}) in the binaries layer`);
             continue;
         }
         const dstDir = path.join(extBinDir(), platform);
@@ -557,7 +608,10 @@ function tools(platforms) {
             const file = exe(platform, name);
             fs.copyFileSync(path.join(srcDir, file), path.join(dstDir, file));
             if (!platform.startsWith('win32')) { fs.chmodSync(path.join(dstDir, file), 0o755); }
-            fs.writeFileSync(path.join(dstDir, toolStampName(name)), `${JSON.stringify(toolStamp(layer, platform, name), null, 2)}\n`);
+            const stamp = toolStamp(layer, platform, name);
+            const src = EXTERNAL_TOOLS.includes(name) ? readJson(path.join(srcDir, sourceStampName(name))) : null;
+            if (src) { stamp.release = { version: src.version, asset: src.asset, url: src.url }; }
+            fs.writeFileSync(path.join(dstDir, toolStampName(name)), `${JSON.stringify(stamp, null, 2)}\n`);
             count++;
         }
         console.log(`  ✔ ${platform}: ${found.map((t) => exe(platform, t)).join(', ')}${missing.length ? ` (not in the layer: ${missing.join(', ')})` : ''}`);
@@ -566,7 +620,97 @@ function tools(platforms) {
     return 0;
 }
 
-module.exports = { DEFAULT_PLATFORMS, BUILD_TOOLS, RETIRED_BINARIES, retiredFiles: codespecsStamp.retiredFiles, toolStampName, toolStamp, tools, layerDir, hostPlatform, bridgeSourceHash, tomBsStamp, publish, bundle, describePlatform, report, unpushed, sync };
+/** The sha256 of a file. */
+function sha256Of(file) { return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'); }
+
+/**
+ * Put Typst `version`'s official release for each of `platforms` into the layer (see the header): download,
+ * check against the release's sha256 digest, unpack the one binary, write its source record, commit those
+ * files, push. `fetch(url, file)` and `releaseOf(version)` are replaceable for the tests.
+ */
+function typst(version, {
+    platforms = DEFAULT_PLATFORMS, push = true, scratch = path.join(EXT_ROOT, 'out', 'typst-fetch'),
+    releaseOf = (v) => JSON.parse(execFileSync('curl', ['-sfL', `https://api.github.com/repos/typst/typst/releases/tags/v${v}`], { encoding: 'utf8', maxBuffer: 32 << 20 })),
+    fetch = (url, file) => execFileSync('curl', ['-sfL', '-o', file, url], { stdio: 'inherit' }),
+} = {}) {
+    if (!/^\d+\.\d+\.\d+$/.test(String(version || ''))) {
+        console.error('usage: binaries-layer.cjs typst <version>   (e.g. 0.15.1)');
+        return 2;
+    }
+    const layer = layerDir();
+    if (!fs.existsSync(layer)) {
+        console.error(`❌ No binaries layer at ${layer} (check out tom_binaries beside tom_ai).`);
+        return 1;
+    }
+    let release;
+    try { release = releaseOf(version); } catch (e) {
+        console.error(`❌ Typst ${version}: the release could not be read (${firstLine(e)}).`);
+        return 1;
+    }
+    fs.rmSync(scratch, { recursive: true, force: true });
+    const written = [];
+    try {
+        for (const platform of platforms) {
+            const assetName = TYPST_ASSETS[platform];
+            const asset = assetName && (release.assets || []).find((a) => a.name === assetName);
+            if (!asset) { console.log(`  ⚠️  ${platform}: no Typst ${version} asset (${assetName || 'unknown platform'})`); continue; }
+            const dir = path.join(scratch, platform);
+            fs.mkdirSync(dir, { recursive: true });
+            const archive = path.join(dir, assetName);
+            fetch(asset.browser_download_url, archive);
+            const sha256 = sha256Of(archive);
+            const expected = String(asset.digest || '').replace(/^sha256:/, '');
+            if (expected && expected !== sha256) { throw new Error(`${assetName}: sha256 ${sha256} is not the release's ${expected}`); }
+            execFileSync(assetName.endsWith('.zip') ? 'unzip' : 'tar', assetName.endsWith('.zip') ? ['-q', '-o', archive, '-d', dir] : ['-xJf', archive, '-C', dir]);
+            const binName = exe(platform, 'typst');
+            const found = [];
+            const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const a = path.join(d, e.name); if (e.isDirectory()) { walk(a); } else if (e.name === binName) { found.push(a); } } };
+            walk(dir);
+            if (found.length !== 1) { throw new Error(`${assetName}: ${found.length} ${binName} files in the archive`); }
+            const dst = path.join(layer, platform);
+            fs.mkdirSync(dst, { recursive: true });
+            fs.copyFileSync(found[0], path.join(dst, binName));
+            if (!platform.startsWith('win32')) { fs.chmodSync(path.join(dst, binName), 0o755); }
+            const record = { format: 'tom-external-tool', formatVersion: 1, name: 'typst', version, platform, asset: assetName, url: asset.browser_download_url, archiveSha256: sha256, sha256: sha256Of(path.join(dst, binName)), license: 'Apache-2.0' };
+            fs.writeFileSync(path.join(dst, sourceStampName('typst')), `${JSON.stringify(record, null, 2)}\n`);
+            written.push(path.join(dst, binName), path.join(dst, sourceStampName('typst')));
+            console.log(`  ✔ ${platform}: typst ${version} (${assetName}, sha256 ${sha256.slice(0, 12)}${expected ? ', matches the release' : ''})`);
+        }
+    } catch (e) {
+        console.error(`❌ Typst ${version}: ${firstLine(e)}`);
+        return 1;
+    } finally {
+        fs.rmSync(scratch, { recursive: true, force: true });
+    }
+    if (written.length === 0) { return 1; }
+    let repo;
+    try {
+        repo = git(['rev-parse', '--show-toplevel'], layer);
+        const real = fs.realpathSync(layer);
+        const rel = written.map((f) => path.relative(repo, path.join(real, path.relative(layer, f))).split(path.sep).join('/'));
+        git(['add', '--', ...rel], repo);
+        if (spawnSync('git', ['diff', '--cached', '--quiet', '--', ...rel], { cwd: repo }).status === 0) {
+            console.log(`✔ The binaries layer already holds Typst ${version}.`);
+            return 0;
+        }
+        git(['commit', '--quiet', '-m', `typst ${version} (official release) for ${platforms.filter((p) => TYPST_ASSETS[p]).join(', ')}`, '--', ...rel], repo);
+        console.log(`✔ Binaries layer: committed Typst ${version}`);
+    } catch (e) {
+        console.error(`❌ Committing Typst into the binaries layer failed: ${firstLine(e)}`);
+        return 1;
+    }
+    if (!push) { return 0; }
+    try {
+        git(['push', '--quiet', 'origin', 'HEAD'], repo);
+        console.log('✔ Binaries layer pushed.');
+        return 0;
+    } catch (e) {
+        console.warn(`⚠️  The binaries layer commit stays local: the push was refused (${firstLine(e)}). Push it with /tom_push_binaries.`);
+        return 3;
+    }
+}
+
+module.exports = { DEFAULT_PLATFORMS, BUILD_TOOLS, EXTERNAL_TOOLS, OPTIONAL_BINARIES, TYPST_ASSETS, MD_EXPORT_STAMP, typst, RETIRED_BINARIES, retiredFiles: codespecsStamp.retiredFiles, toolStampName, toolStamp, tools, layerDir, hostPlatform, bridgeSourceHash, tomBsStamp, publish, bundle, describePlatform, report, unpushed, sync };
 
 if (require.main === module) {
     const [cmd, ...argv] = process.argv.slice(2);
@@ -583,8 +727,10 @@ if (require.main === module) {
     } else if (cmd === 'sync') {
         sync();
         process.exitCode = 0;
+    } else if (cmd === 'typst') {
+        process.exitCode = typst(argv.find((a) => !a.startsWith('--')), { push: !argv.includes('--no-push') });
     } else {
-        console.error('usage: binaries-layer.cjs publish [--ff] [--no-push] | bundle [--platforms a,b] | tools [--platforms a,b] | report [--platforms a,b] | unpushed | sync');
+        console.error('usage: binaries-layer.cjs publish [--ff] [--no-push] | bundle [--platforms a,b] | tools [--platforms a,b] | report [--platforms a,b] | unpushed | sync | typst <version> [--no-push]');
         process.exitCode = 2;
     }
 }

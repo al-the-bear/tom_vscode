@@ -17,6 +17,8 @@
  *         moved) takes the encoding's order, its values' text kept; the others keep the original's order
  *   YL-9  a block sequence at its key's own indent (`- x` directly under `key:`) is that key's value: the
  *         mapping around it is still walked, its comments kept; the sequence is one value
+ *   YL-10 with the encoding of the document before the edit: a key only the original has that the encoding
+ *         before the edit lacks too (an empty list header the encoder never writes) stays
  */
 
 import test, { describe } from 'node:test';
@@ -123,5 +125,15 @@ describe('mergeYamlLayout', () => {
         assert.equal(mergeYamlLayout(original, encoded), y('# head', 'k: new', 'list:', '- one', '- two', '', '# about m', 'm:', '  items:', '  - a: 1', '    b: 2', '  n: x'));
         const changedList = y('k: old', 'list:', '- one', 'm:', '  items:', '  - a: 1', '    b: 2', '  n: x');
         assert.equal(mergeYamlLayout(original, changedList), y('# head', 'k: old # note', 'list:', '- one', '# about m', 'm:', '  items:', '  - a: 1', '    b: 2', '  n: x'), 'a changed sequence takes the encoding\'s text (its trailing blank line with it, as any changed value)');
+    });
+
+    test('YL-10: a key the encoder never writes stays', () => {
+        const original = y('a:', '  items:', '  c: two');
+        const before = y('a:', '  c: two');
+        const encoded = y('a:', '  c: three');
+        assert.equal(mergeYamlLayout(original, encoded, before), y('a:', '  items:', '  c: three'));
+        assert.equal(mergeYamlLayout(original, encoded), y('a:', '  c: three'), 'without the encoding before the edit it is dropped');
+        const removed = y('a:', '  items: x', '  c: two');
+        assert.equal(mergeYamlLayout(removed, encoded, y('a:', '  c: two', '  items: x')), y('a:', '  c: three'), 'a key the edit removed is dropped');
     });
 });

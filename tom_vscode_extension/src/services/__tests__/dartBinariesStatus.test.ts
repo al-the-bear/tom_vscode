@@ -2,7 +2,8 @@
  * Which Dart-built binaries a window has on its platform
  * (services/dartBinariesStatus.ts, vsc_nodart-2), over fake extension roots.
  *
- *   DB-1 bundled: bin/<this platform>/<name> counts; nothing there is missing
+ *   DB-1 bundled: bin/<this platform>/<name> counts; nothing there is missing; the optional md_export is reported
+ *        but not in `missing` (optionalMissing)
  *   DB-2 a bin folder of another platform counts as missing (a VSIX built on macOS, run on Windows)
  *   DB-3 configured: bridge.executables.<name> for this platform, an existing file, wins over the bundled one;
  *        a configured path that names no file is reported and the bundled one is used; a bare name means bundled
@@ -69,9 +70,10 @@ describe('Dart-built binaries on this platform', () => {
         const root = fakeRoot({ [HOST]: [`tom_bs${EXE}`] });
         const s = dartBinariesStatus(root);
         assert.equal(s.platform, HOST);
-        assert.deepEqual(s.binaries.map((b) => [b.name, b.source]), [['tom_bs', 'bundled'], ...CLI.map((n) => [n, 'missing'])]);
+        assert.deepEqual(s.binaries.map((b) => [b.name, b.source]), [['tom_bs', 'bundled'], ...CLI.map((n) => [n, 'missing']), ['md_export', 'missing']]);
         assert.equal(s.binaries[0].path, path.join(root, 'bin', HOST, `tom_bs${EXE}`));
-        assert.deepEqual(s.missing, CLI);
+        assert.deepEqual(s.missing, CLI, 'md_export is optional: no warning');
+        assert.deepEqual(s.optionalMissing, ['md_export']);
     });
 
     test('DB-2: another platform\'s folder is missing here', () => {
@@ -195,7 +197,7 @@ describe('Dart-built binaries on this platform', () => {
         const s = summarizeDartBinaries(dartBinariesStatus(fakeRoot({ [HOST]: [`${CLI[0]}${EXE}`, `buildkit${EXE}`] }), {}, env));
         assert.deepEqual(s, {
             platform: HOST,
-            binaries: Object.fromEntries([['tom_bs', 'missing'], ...CLI.map((n, i) => [n, i === 0 ? 'bundled' : 'missing'])]),
+            binaries: Object.fromEntries([['tom_bs', 'missing'], ...CLI.map((n, i) => [n, i === 0 ? 'bundled' : 'missing']), ['md_export', 'missing']]),
             missing: ['tom_bs', ...CLI.slice(1)],
             buildTools: { buildkit: 'bundled', d4rtgen: 'missing', reflectiongenerator: 'missing', testkit: 'missing' },
         }, 'a missing build tool is not in `missing` (it does not open the page); no Dart SDK entry (vscimpb147)');

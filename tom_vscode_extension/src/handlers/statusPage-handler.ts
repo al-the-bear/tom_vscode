@@ -15,7 +15,7 @@ import { ASSIST_PROMPT_INFO, ASSIST_PROMPT_USES, resolveAssistPrompt, type Assis
 import { checkBuildStatus } from '../services/buildStatusService';
 import { CREATE_QUEST_COMMAND, SETUP_WORKSPACE_COMMAND } from '../utils/setupCommandIds';
 import { installedProviders, PROVIDER_SDKS_COMMAND } from '../services/providerRuntime';
-import { binaryFileName, currentDartBinariesStatus, DART_BINARY_FEATURE, HELP_COMMAND, type DartBinariesStatus } from '../services/dartBinariesStatus';
+import { binaryFileName, currentDartBinariesStatus, DART_BINARY_FEATURE, HELP_COMMAND, OPTIONAL_DART_BINARIES, type DartBinariesStatus } from '../services/dartBinariesStatus';
 import { BUILD_TOOL_PURPOSE, buildToolFileName, type BuildToolSource } from '../services/buildTools';
 import { resetUsage, usageSummary } from '../services/usageLedgerService';
 import { usageSectionHtml } from '../utils/usageSection';
@@ -2250,7 +2250,8 @@ export function dartBinariesSectionHtml(status: DartBinariesStatus | undefined):
     const rows = status.binaries.map((b) => {
         const where = b.path ?? (b.configuredPath ? `configured as ${b.configuredPath}, which does not exist` : '');
         return `<div class="sp-settings-row"><label>${escapeHtmlContent(binaryFileName(b.name, status.platform))} (${escapeHtmlContent(DART_BINARY_FEATURE[b.name])}):</label>`
-            + `<span title="${escapeHtmlContent(where).replace(/"/g, '&quot;')}">${b.source === 'missing' ? '⚠️ ' : ''}${DART_SOURCE_LABEL[b.source]}</span></div>`;
+            // An optional binary (md_export) that is missing takes one feature away: no warning sign.
+            + `<span title="${escapeHtmlContent(where).replace(/"/g, '&quot;')}">${b.source === 'missing' && !OPTIONAL_DART_BINARIES.includes(b.name) ? '⚠️ ' : ''}${DART_SOURCE_LABEL[b.source]}${b.source === 'missing' && OPTIONAL_DART_BINARIES.includes(b.name) ? ' (optional)' : ''}</span></div>`;
     }).join('\n        ');
     // The tom build tools the VSIX bundles as the last fallback (vscimpb83): where each was found.
     const toolRows = (status.buildTools ?? []).map((t) =>

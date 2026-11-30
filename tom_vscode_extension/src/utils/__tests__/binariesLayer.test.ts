@@ -17,7 +17,14 @@
  *        and pushes; --ff refuses a layer with commits of its own (exit 1) and commits nothing
  *   BL-3 bundle: the listed platforms' binaries into the extension's bin/<platform>/ with their stamps,
  *        a platform without binaries named; retired clitool binaries are neither bundled nor left there
- *   BL-4 report verdicts: no stamp, a tom_bs commit this checkout lacks, tomspecs fresh / stale against its own hash
+ *   BL-4 report verdicts: no stamp, a tom_bs commit this checkout lacks, tomspecs fresh / stale against its own hash;
+ *        md_export (optional) fresh / stale against tom_md_export's hash; typst with the version of its source record
+ *   BL-10 publish carries md_export and md_export.build.json when this host built it, named in the commit message
+ *   BL-11 typst <version>: each platform's official release asset downloaded, checked against the release's sha256
+ *        digest (a mismatch writes nothing), the one binary unpacked into the layer with its typst.source.json,
+ *        committed and pushed; an unknown version or a bad version argument refused
+ *   BL-12 md_export's build stamp (build-md-export.cjs): the source hash over lib, bin and pubspec.yaml, blind to
+ *        CRLF and to the untracked pubspec.lock, moved by a real edit
  *   BL-5 the bridge source hash in tom_bs's stamp: blind to `// Generated:` lines, CRLF and the versioner
  *        stamp file, moved by a real edit; a stamp whose hash matches the sources here is fresh (uncommitted
  *        edits included)
@@ -198,7 +205,7 @@ describe('binaries layer', () => {
         const dir = path.join(t.layerDir, 'win32-x64');
         fs.mkdirSync(dir, { recursive: true });
         // tomspecs and tom_bs, and the retired binaries a layer may still hold.
-        for (const f of ['tom_bs.exe', 'tomspecs.exe', 'tom_bs.build.json', 'tomspecs.build.json', ...layer.retiredFiles('win32-x64')]) {
+        for (const f of ['tom_bs.exe', 'tomspecs.exe', 'md_export.exe', 'tom_bs.build.json', 'tomspecs.build.json', 'md_export.build.json', ...layer.retiredFiles('win32-x64')]) {
             fs.writeFileSync(path.join(dir, f), f);
         }
         // An earlier bundle left a retired binary in the extension's bin/win32-x64/.
@@ -206,10 +213,11 @@ describe('binaries layer', () => {
         for (const f of layer.retiredFiles('win32-x64')) { fs.writeFileSync(path.join(t.bin, 'win32-x64', f), 'old'); }
         const r = runLayer(t, 'bundle', '--platforms', 'win32-x64,darwin-x64');
         assert.equal(r.status, 0, r.stderr);
-        assert.deepEqual(fs.readdirSync(path.join(t.bin, 'win32-x64')).sort(), ['tom_bs.build.json', 'tom_bs.exe', 'tomspecs.build.json', 'tomspecs.exe'], 'the stamps too (.vscodeignore keeps them out of the VSIX); no retired binary');
+        assert.deepEqual(fs.readdirSync(path.join(t.bin, 'win32-x64')).sort(), ['md_export.build.json', 'md_export.exe', 'tom_bs.build.json', 'tom_bs.exe', 'tomspecs.build.json', 'tomspecs.exe'], 'the stamps too (.vscodeignore keeps them out of the VSIX); no retired binary');
         assert.match(fs.readFileSync(path.join(EXT, '.vscodeignore'), 'utf8'), /^bin\/\*\/\*\.build\.json$/m);
-        assert.match(r.stdout, /darwin-x64: none of tom_bs, tomspecs in the binaries layer/);
-        assert.match(r.stdout, /Bundled 2 binaries from the binaries layer/);
+        assert.match(r.stdout, /darwin-x64: none of tom_bs, tomspecs, md_export in the binaries layer/);
+        assert.match(r.stdout, /Bundled 3 binaries from the binaries layer/);
+        assert.deepEqual(layer.OPTIONAL_BINARIES, ['md_export']);
         assert.deepEqual(layer.DEFAULT_PLATFORMS, ['darwin-arm64', 'linux-x64', 'win32-x64'], "the fleet's build platforms only");
     });
 
@@ -217,24 +225,28 @@ describe('binaries layer', () => {
         const t = makeLayer();
         const dir = path.join(t.layerDir, 'win32-x64');
         fs.mkdirSync(dir, { recursive: true });
-        for (const f of ['buildkit.exe', 'testkit.exe', 'tom_bs.exe']) { fs.writeFileSync(path.join(dir, f), `bytes of ${f}`); }
+        for (const f of ['buildkit.exe', 'testkit.exe', 'tom_bs.exe', 'typst.exe']) { fs.writeFileSync(path.join(dir, f), `bytes of ${f}`); }
+        fs.writeFileSync(path.join(dir, 'typst.source.json'), JSON.stringify({ name: 'typst', version: '0.15.1', asset: 'typst-x86_64-pc-windows-msvc.zip', url: 'https://example.invalid/t.zip' }));
         git(t.repo, 'add', '.');
         git(t.repo, 'commit', '--quiet', '-m', 'win32 tools');
         const head = git(t.repo, 'rev-parse', 'HEAD');
         const r = runLayer(t, 'tools', '--platforms', 'win32-x64,darwin-x64');
         assert.equal(r.status, 0, r.stderr);
-        assert.deepEqual(fs.readdirSync(path.join(t.bin, 'win32-x64')).sort(), ['buildkit.bundle.json', 'buildkit.exe', 'testkit.bundle.json', 'testkit.exe'], 'the tools only, not tom_bs');
+        assert.deepEqual(fs.readdirSync(path.join(t.bin, 'win32-x64')).sort(), ['buildkit.bundle.json', 'buildkit.exe', 'testkit.bundle.json', 'testkit.exe', 'typst.bundle.json', 'typst.exe'], 'the tools and typst, not tom_bs');
+        const typstStamp = JSON.parse(fs.readFileSync(path.join(t.bin, 'win32-x64', 'typst.bundle.json'), 'utf8'));
+        assert.deepEqual(typstStamp.release, { version: '0.15.1', asset: 'typst-x86_64-pc-windows-msvc.zip', url: 'https://example.invalid/t.zip' }, 'an external tool names its release');
         const stamp = JSON.parse(fs.readFileSync(path.join(t.bin, 'win32-x64', 'buildkit.bundle.json'), 'utf8'));
         assert.equal(stamp.format, 'tom-build-tool-bundle');
         assert.equal(stamp.file, 'buildkit.exe');
         assert.equal(stamp.size, 'bytes of buildkit.exe'.length);
         assert.equal(stamp.layerCommit, head, 'the layer commit that last changed it');
         assert.match(stamp.sha256, /^[0-9a-f]{64}$/);
-        assert.match(r.stdout, /win32-x64: buildkit\.exe, testkit\.exe \(not in the layer: d4rtgen, reflectiongenerator\)/);
-        assert.match(r.stdout, /darwin-x64: none of the build tools \(buildkit, d4rtgen, reflectiongenerator, testkit\) in the binaries layer/);
-        assert.match(r.stdout, /Bundled 2 build tools from the binaries layer/);
+        assert.match(r.stdout, /win32-x64: buildkit\.exe, testkit\.exe, typst\.exe \(not in the layer: d4rtgen, reflectiongenerator\)/);
+        assert.match(r.stdout, /darwin-x64: none of the build tools \(buildkit, d4rtgen, reflectiongenerator, testkit, typst\) in the binaries layer/);
+        assert.match(r.stdout, /Bundled 3 build tools from the binaries layer/);
         assert.match(fs.readFileSync(path.join(EXT, '.vscodeignore'), 'utf8'), /^bin\/\*\/\*\.bundle\.json$/m, 'the stamps stay out of the VSIX');
         assert.deepEqual(layer.BUILD_TOOLS, ['buildkit', 'd4rtgen', 'reflectiongenerator', 'testkit']);
+        assert.deepEqual(layer.EXTERNAL_TOOLS, ['typst']);
         // No layer at all: named, exit 0, nothing copied.
         const none = spawnSync('node', [LAYER_SCRIPT, 'tools'], { encoding: 'utf8', env: { ...process.env, TOM_BINARIES_LAYER: path.join(t.root, 'no-layer'), TOM_BINARIES_EXT_BIN: path.join(t.root, 'bin2') } });
         assert.equal(none.status, 0);
@@ -271,7 +283,105 @@ describe('binaries layer', () => {
         assert.equal(d.clitool.tomspecs.state, 'stale', 'against its own source hash');
         assert.match(d.clitool.tomspecs.text, /older than the sources/);
         assert.deepEqual(layer.describePlatform('darwin-x64', { layer: t.layerDir, currentHashes: hashes }),
-            { platform: 'darwin-x64', tomBs: null, clitool: { tomspecs: null } });
+            { platform: 'darwin-x64', tomBs: null, clitool: { tomspecs: null }, mdExport: null, tools: {} });
+        // md_export, optional: fresh / stale against tom_md_export's source hash; typst with its release version.
+        fs.writeFileSync(path.join(dir, 'md_export'), 'x');
+        assert.equal(layer.describePlatform(PLATFORM, { layer: t.layerDir }).mdExport.state, 'unknown');
+        fs.writeFileSync(path.join(dir, 'md_export.build.json'), JSON.stringify({ version: '0.2.0', sourceHash: 'm1', builtAt: '2026-11-30T20:00:00.000Z' }));
+        assert.equal(layer.describePlatform(PLATFORM, { layer: t.layerDir, currentMdExportHash: 'm1' }).mdExport.state, 'fresh');
+        const stale = layer.describePlatform(PLATFORM, { layer: t.layerDir, currentMdExportHash: 'm2' }).mdExport;
+        assert.equal(stale.state, 'stale');
+        assert.match(stale.text, /^md_export 0\.2\.0 \(built 2026-11-30 20:00\): ⚠️ {2}older than the sources/);
+        fs.writeFileSync(path.join(dir, 'typst'), 'x');
+        fs.writeFileSync(path.join(dir, 'typst.source.json'), JSON.stringify({ version: '0.15.1', asset: 'typst-x86_64-unknown-linux-musl.tar.xz' }));
+        assert.match(layer.describePlatform(PLATFORM, { layer: t.layerDir }).tools.typst.text, /^typst 0\.15\.1 \(external, typst-x86_64-unknown-linux-musl\.tar\.xz\)$/);
+    });
+
+    test('BL-10: publish carries md_export with its stamp', () => {
+        const t = makeLayer();
+        writeBuild(t.bin, 42);
+        const dir = path.join(t.bin, PLATFORM);
+        fs.writeFileSync(path.join(dir, 'md_export'), '#!/bin/sh\n', { mode: 0o755 });
+        fs.writeFileSync(path.join(dir, 'md_export.build.json'), JSON.stringify({ format: 'tom-md-export-build', version: '0.2.0', sourceHash: 'abcdef0123456789', builtAt: '2026-11-30T20:00:00.000Z' }));
+        const r = runLayer(t, 'publish');
+        assert.equal(r.status, 0, r.stderr + r.stdout);
+        const files = git(t.repo, 'show', '--name-only', '--format=', 'HEAD').split('\n').sort();
+        assert.ok(files.includes(`tom/${PLATFORM}/md_export`) && files.includes(`tom/${PLATFORM}/md_export.build.json`), files.join(', '));
+        assert.match(git(t.repo, 'log', '-1', '--format=%s'), /, md_export 0\.2\.0 \(source abcdef01\) for linux-x64$/);
+        fs.rmSync(t.root, { recursive: true, force: true });
+    });
+
+    test('BL-11: typst <version> from the official release', () => {
+        const t = makeLayer();
+        const work = path.join(t.root, 'assets');
+        fs.mkdirSync(work, { recursive: true });
+        // The release's archives: tar.xz with the binary in a folder (as Typst ships them), and a zip for Windows.
+        const archives: Record<string, string> = {};
+        for (const [platform, asset] of Object.entries(layer.TYPST_ASSETS as Record<string, string>)) {
+            if (!['linux-x64', 'win32-x64'].includes(platform)) { continue; }
+            const folder = path.join(work, platform, asset.replace(/\.(tar\.xz|zip)$/, ''));
+            fs.mkdirSync(folder, { recursive: true });
+            const bin = platform === 'win32-x64' ? 'typst.exe' : 'typst';
+            fs.writeFileSync(path.join(folder, bin), `typst for ${platform}`);
+            fs.writeFileSync(path.join(folder, 'LICENSE'), 'Apache-2.0');
+            const file = path.join(work, asset);
+            if (asset.endsWith('.zip')) {
+                execFileSync('zip', ['-qr', file, path.basename(folder)], { cwd: path.dirname(folder) });
+            } else {
+                execFileSync('tar', ['-cJf', file, '-C', path.dirname(folder), path.basename(folder)]);
+            }
+            archives[asset] = file;
+        }
+        const sha = (f: string): string => execFileSync('shasum', ['-a', '256', f], { encoding: 'utf8' }).split(' ')[0];
+        const release = (digestOf: (asset: string) => string) => ({ assets: Object.keys(archives).map((name) => ({ name, browser_download_url: `https://example.invalid/${name}`, digest: `sha256:${digestOf(name)}` })) });
+        const fetch = (url: string, file: string): void => { fs.copyFileSync(archives[url.split('/').pop()!], file); };
+        const env = process.env.TOM_BINARIES_LAYER;
+        process.env.TOM_BINARIES_LAYER = t.layerDir;
+        try {
+            const scratch = path.join(t.root, 'scratch');
+            const mismatch = layer.typst('0.15.1', { platforms: ['linux-x64'], push: false, scratch, fetch, releaseOf: () => release(() => '0'.repeat(64)) });
+            assert.equal(mismatch, 1, 'a digest that does not match writes nothing');
+            assert.equal(fs.existsSync(path.join(t.layerDir, 'linux-x64', 'typst')), false);
+            const ok = layer.typst('0.15.1', { platforms: ['linux-x64', 'win32-x64', 'darwin-x64'], scratch, fetch, releaseOf: () => release((n: string) => sha(archives[n])) });
+            assert.equal(ok, 0);
+            assert.equal(fs.readFileSync(path.join(t.layerDir, 'linux-x64', 'typst'), 'utf8'), 'typst for linux-x64');
+            assert.equal(fs.readFileSync(path.join(t.layerDir, 'win32-x64', 'typst.exe'), 'utf8'), 'typst for win32-x64');
+            const record = JSON.parse(fs.readFileSync(path.join(t.layerDir, 'linux-x64', 'typst.source.json'), 'utf8'));
+            assert.deepEqual([record.version, record.asset, record.license], ['0.15.1', 'typst-x86_64-unknown-linux-musl.tar.xz', 'Apache-2.0']);
+            assert.equal(record.archiveSha256, sha(archives['typst-x86_64-unknown-linux-musl.tar.xz']));
+            const files = git(t.repo, 'show', '--name-only', '--format=', 'HEAD').split('\n').sort();
+            assert.deepEqual(files, ['tom/linux-x64/typst', 'tom/linux-x64/typst.source.json', 'tom/win32-x64/typst.exe', 'tom/win32-x64/typst.source.json']);
+            assert.match(git(t.repo, 'log', '-1', '--format=%s'), /^typst 0\.15\.1 \(official release\) for linux-x64, win32-x64, darwin-x64$/);
+            assert.equal(git(t.remote, 'rev-parse', 'main'), git(t.repo, 'rev-parse', 'HEAD'), 'pushed');
+            assert.equal(fs.existsSync(scratch), false, 'the downloads are removed');
+            assert.equal(layer.typst('latest', { scratch, fetch, releaseOf: () => release(() => '') }), 2, 'a version is x.y.z');
+            assert.equal(layer.typst('9.9.9', { scratch, fetch, releaseOf: () => { throw new Error('404'); } }), 1);
+        } finally {
+            if (env === undefined) { delete process.env.TOM_BINARIES_LAYER; } else { process.env.TOM_BINARIES_LAYER = env; }
+            fs.rmSync(t.root, { recursive: true, force: true });
+        }
+    });
+
+    test('BL-12: md_export\'s build stamp', () => {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const md = require(path.join(EXT, 'scripts', 'build-md-export.cjs'));
+        const pkg = fs.mkdtempSync(path.join(os.tmpdir(), 'md-export-src-'));
+        fs.mkdirSync(path.join(pkg, 'lib', 'src'), { recursive: true });
+        fs.mkdirSync(path.join(pkg, 'bin'));
+        fs.writeFileSync(path.join(pkg, 'pubspec.yaml'), 'name: tom_md_export\nversion: 0.2.0\n');
+        fs.writeFileSync(path.join(pkg, 'bin', 'md_export.dart'), 'void main() {}\n');
+        fs.writeFileSync(path.join(pkg, 'lib', 'src', 'a.dart'), 'class A {}\n');
+        const h0 = md.sourceHash(pkg);
+        assert.equal(h0.files, 3);
+        fs.writeFileSync(path.join(pkg, 'pubspec.lock'), 'packages: {}\n');
+        fs.writeFileSync(path.join(pkg, 'lib', 'src', 'a.dart'), 'class A {}\r\n');
+        assert.deepEqual(md.sourceHash(pkg), h0, 'the untracked lock and CRLF do not count');
+        fs.writeFileSync(path.join(pkg, 'lib', 'src', 'a.dart'), 'class A { int x = 1; }\n');
+        assert.notEqual(md.sourceHash(pkg).hash, h0.hash, 'a real edit does');
+        const stamp = md.writeStamp({ packageDir: pkg, platform: 'win32-x64', dir: pkg });
+        assert.deepEqual([stamp.format, stamp.platform, stamp.version], ['tom-md-export-build', 'win32-x64', '0.2.0']);
+        assert.deepEqual(JSON.parse(fs.readFileSync(path.join(pkg, md.MD_EXPORT_STAMP), 'utf8')).sourceHash, stamp.sourceHash);
+        fs.rmSync(pkg, { recursive: true, force: true });
     });
 });
 

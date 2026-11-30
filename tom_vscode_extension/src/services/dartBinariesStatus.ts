@@ -47,10 +47,15 @@ import {
 import { BUILD_TOOL_PURPOSE, buildToolFileName, buildToolsStatus, type BuildToolName, type BuildToolSource, type BuildToolState } from './buildTools';
 
 /** Every Dart binary the extension can resolve (bundled or configured). */
-export const DART_BINARIES = ['tom_bs', 'tomspecs'] as const;
+export const DART_BINARIES = ['tom_bs', 'tomspecs', 'md_export'] as const;
 export type DartBinaryName = typeof DART_BINARIES[number];
+/**
+ * The optional ones: reported (status page, help page) like the others, but a missing one is no warning — it
+ * takes one feature away (md_export: the MD Browser's HTML / PDF export; the `.readable.md` is still written).
+ */
+export const OPTIONAL_DART_BINARIES: readonly DartBinaryName[] = ['md_export'];
 
-/** The binaries a window needs, the ones its status reports: tom_bs and tomspecs. */
+/** The binaries a window's status reports: tom_bs and tomspecs, which it needs, and md_export, which it may lack. */
 export function reportedDartBinaries(): DartBinaryName[] {
     return [...DART_BINARIES];
 }
@@ -59,6 +64,7 @@ export function reportedDartBinaries(): DartBinaryName[] {
 export const DART_BINARY_FEATURE: Record<DartBinaryName, string> = {
     tom_bs: 'DartScript', // eslint-disable-line @typescript-eslint/naming-convention -- the binary's name
     tomspecs: 'TomSpecs process checks, CodeSpecs validation and mapping',
+    md_export: 'the MD Browser\'s HTML and PDF export (optional)', // eslint-disable-line @typescript-eslint/naming-convention -- the binary's name
 };
 
 export const HELP_COMMAND = 'tomAi.showDartBinariesHelp';
@@ -96,8 +102,10 @@ export interface DartBinariesStatus {
     /** VS Code's platform naming: darwin-arm64, win32-x64, … */
     platform: string;
     binaries: DartBinaryState[];
-    /** The names of the missing binaries, in reportedDartBinaries() order. */
+    /** The names of the missing binaries a window needs, in reportedDartBinaries() order (an optional one is not listed). */
     missing: DartBinaryName[];
+    /** The optional binaries that are missing (no warning: OPTIONAL_DART_BINARIES). */
+    optionalMissing: DartBinaryName[];
     /** The tom build tools (buildkit, d4rtgen, reflectiongenerator, testkit) and where each was found. */
     buildTools: BuildToolState[];
 }
@@ -140,7 +148,8 @@ export function dartBinariesStatus(extensionRoot: string, config: DartBinariesCo
     return {
         platform: getCurrentPlatform(),
         binaries,
-        missing: binaries.filter((b) => b.source === 'missing').map((b) => b.name),
+        missing: binaries.filter((b) => b.source === 'missing' && !OPTIONAL_DART_BINARIES.includes(b.name)).map((b) => b.name),
+        optionalMissing: binaries.filter((b) => b.source === 'missing' && OPTIONAL_DART_BINARIES.includes(b.name)).map((b) => b.name),
         buildTools: buildToolsStatus(config.workspaceRoot ?? '', config, extensionRoot, env),
     };
 }

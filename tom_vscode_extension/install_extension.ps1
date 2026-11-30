@@ -17,12 +17,12 @@
     it).
 
     -BinariesOnly (or --binaries-only, or TOM_BINARIES_ONLY=1; from source
-    only) builds tom_bs and tomspecs for this host and puts them into
+    only) builds tom_bs, tomspecs and md_export for this host and puts them into
     the binaries layer - no npm, no TypeScript, no VSIX (the fleet build of
     create_fleetcompiled_vsix.* runs it on every fleet host).
 
     -LayerBinaries (or --layer-binaries, or TOM_LAYER_BINARIES=1) builds
-    nothing with Dart: tom_bs and tomspecs for every platform come
+    nothing with Dart: tom_bs, tomspecs and md_export for every platform come
     from the binaries layer (TOM_LAYER_PLATFORMS=a,b,... narrows them;
     create_*binaries_vsix.*).
 
@@ -342,7 +342,7 @@ if ($Result -match "^[Yy]") {
     try {
 
     if ($LayerBinariesMode) {
-        # Every platform's tom_bs and tomspecs from the binaries
+        # Every platform's tom_bs, tomspecs and md_export from the binaries
         # layer, as its hosts left them (create_fleetcompiled_vsix.ps1,
         # create_currentbinaries_vsix.ps1); how current each is, is reported
         # there.
@@ -352,7 +352,7 @@ if ($Result -match "^[Yy]") {
             Write-Host "Bringing the binaries layer level with its remote..."
             Invoke-Native { node scripts/binaries-layer.cjs sync }
         }
-        Write-Host "Bundling tom_bs and tomspecs from the binaries layer..."
+        Write-Host "Bundling tom_bs, tomspecs and md_export from the binaries layer..."
         if ($env:TOM_LAYER_PLATFORMS) {
             Invoke-Native { node scripts/binaries-layer.cjs bundle --platforms $env:TOM_LAYER_PLATFORMS }
         } else {

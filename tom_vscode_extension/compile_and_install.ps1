@@ -15,7 +15,7 @@
     tom_binaries/tom/<platform>/ (committed there and pushed), so the layer
     holds the latest build of every host; -NoLayer (or --no-layer, or
     TOM_NO_LAYER=1) skips that. -BinariesOnly (or --binaries-only) builds
-    tom_bs and tomspecs, puts them into the layer and stops: no VSIX,
+    tom_bs, tomspecs and md_export, puts them into the layer and stops: no VSIX,
     nothing installed (create_fleetcompiled_vsix.* runs it on every fleet host).
 
     Thin wrapper over install_extension.ps1: TOM_BRIDGE_FROM_SOURCE=1 switches

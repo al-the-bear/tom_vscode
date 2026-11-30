@@ -16,7 +16,8 @@
  *     list item moved; list items are ordered — takes the encoding's order; a
  *     key only the encoding has is placed after its predecessor in the
  *     encoding's order (first when none); a key only the original has is
- *     dropped (its value was removed);
+ *     dropped (its value was removed), unless `encodedBefore` lacks it too —
+ *     then the encoder never writes it (an empty list header) and it stays;
  *   - a value that reads the same in both (`yaml.parse` of the entry) keeps the
  *     original's text, style and trailing blank lines; a changed one takes the
  *     encoding's text;
@@ -242,7 +243,12 @@ class Merger {
         for (const e of after.get(null) ?? []) { this.copy(this.enc, e.start, e.end); }
         for (const oe of o) {
             const ne = byKey.get(oe.key);
-            if (!ne) { continue; }
+            if (!ne) {
+                // A key the encoder did not write before the edit either (an empty list header, say) holds
+                // nothing the edit removed: it stays.
+                if (b && !beforeByKey.has(oe.key)) { this.copy(this.orig, oe.start, oe.end); }
+                continue;
+            }
             this.entry(oe, ne, beforeByKey.get(oe.key) ?? null);
             for (const e of after.get(oe.key) ?? []) { this.copy(this.enc, e.start, e.end); }
         }

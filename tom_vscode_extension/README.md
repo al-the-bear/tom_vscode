@@ -136,11 +136,13 @@ It runs end to end:
 4. `dart compile exe bin/tom_bs.dart` straight into the extension's local
    `bin/<platform>/` — it never relies on `$TOM_BINARY_PATH` or needs any tool
    on `PATH` — and the same for `tomspecs` from
-   `tom_specs_clitool` (`npm run codespecs:build`).
+   `tom_specs_clitool` (`npm run codespecs:build`) and, optional, `md_export`
+   from `tom_md_export` (`npm run mdexport:build`; the MD Browser's HTML / PDF
+   export; a failed build only warns).
 5. Puts them into the binaries layer, `tom_binaries/tom/<platform>/`, with
    their build stamps (`tom_bs.build.json`: the versioner stamp, build time,
    host and a hash of the bridge sources it was built from;
-   `tomspecs.build.json`: the source hash), commits exactly
+   `tomspecs.build.json` and `md_export.build.json`: the source hash), commits exactly
    those files there and pushes (`scripts/binaries-layer.cjs publish`). The
    layer so always holds the latest build of each platform's host, which
    multi-platform VSIXes take (below). A push the remote refuses (the layer is
@@ -564,7 +566,7 @@ The `tom_vscode_*` projects live in the **tom_vscode** repo (mounted at
 │       ├── tom_som_typescript_runtime/ # SOM runtime → vendor/tom_som/*.tgz
 │       └── tom_som_typescript_v0/     # SOM typed facade, meta, schemas
 └── tom_binaries/                      # binaries layer: each platform's latest from-source build
-    └── tom/<platform>/                # tom_bs, tomspecs and their *.build.json stamps
+    └── tom/<platform>/                # tom_bs, tomspecs, md_export and their *.build.json stamps; typst (+ typst.source.json)
 ```
 
 `<platform>` is VS Code's platform id: `darwin-arm64`, `linux-x64` or `win32-x64`, the

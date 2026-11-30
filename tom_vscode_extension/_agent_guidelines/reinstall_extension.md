@@ -223,10 +223,19 @@ lists every VSIX (`tom_platform_vsixes` / `Get-TomPlatformVsixes`, `vsix-split.c
 list`). `create_vsix.*` and `compile_and_install.*` keep one VSIX without a
 target. Tests: `vsixSplit.test.ts` (VS-1 – VS-6).
 
+**Typst in the layer.** `md_export`'s PDF engine is not built here: `node scripts/binaries-layer.cjs typst
+<version>` downloads Typst's official release for each of `DEFAULT_PLATFORMS`, checks each archive against the
+release's sha256 digest, puts `typst[.exe]` with `typst.source.json` (version, asset, url, sha256) into
+`tom_binaries/tom/<platform>/`, commits exactly those files and pushes. `binaries-layer.cjs tools` bundles it
+with the build tools (`EXTERNAL_TOOLS`), its `typst.bundle.json` naming the release; the MD Browser's Export
+passes it to md_export (`--typst`). Run it again with a newer version to update it.
+
 **The binaries layer** (`tom_binaries/tom/<platform>/`): every from-source build
 (`TOM_BRIDGE_FROM_SOURCE=1`: `compile_and_install.*`, `create_vsix.*`) ends its
 Dart part with `node scripts/binaries-layer.cjs publish`: it copies this host's
-`tom_bs` and the clitool binary `tomspecs` with its `<name>.build.json` there (deleting the retired clitool binaries, `RETIRED_CLITOOL_BINARIES` of `scripts/codespecs-binary-stamp.cjs`, from that folder in the same commit), writes
+`tom_bs`, the clitool binary `tomspecs` with its `<name>.build.json` and, when it was built, `md_export` with
+`md_export.build.json` (a hash of tom_md_export's lib/, bin/ and pubspec.yaml, CRLF normalised; its untracked
+pubspec.lock is left out, so every host hashes alike) there (deleting the retired clitool binaries, `RETIRED_CLITOOL_BINARIES` of `scripts/codespecs-binary-stamp.cjs`, from that folder in the same commit), writes
 `tom_bs.build.json` (the versioner stamp `tom_bs` prints on start, its build
 time, the host, and `bridgeSourceHash`: the bridge's lib/ and bin/ Dart files
 and pubspec.yaml as built, without the versioner file and the `// Generated:`

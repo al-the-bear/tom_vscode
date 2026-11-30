@@ -147,11 +147,12 @@ describe('tomAi_specCodeSpecsMap', () => {
         assert.match(src('src/services/codespecs-guides.ts'), /1\. Map\. tomAi_specCodeSpecsMap with `file: "\{file\}"`/);
         assert.match(src('src/tools/codespecs-plan-tools.ts'), /tomAi_specCodeSpecsMap with file '<document>' and out '<packages folder>'/);
         assert.match(src('src/tools/codespecs-workflow-tools.ts'), /Map each generation unit from the IR \(tomAi_specCodeSpecsMap\)/);
-        assert.deepEqual([...DART_BINARIES], ['tom_bs', 'tomspecs']);
+        assert.deepEqual([...DART_BINARIES], ['tom_bs', 'tomspecs', 'md_export']);
+        assert.equal(DART_BINARY_FEATURE.md_export, 'the MD Browser\'s HTML and PDF export (optional)');
         assert.equal(DART_BINARY_FEATURE.tomspecs, 'TomSpecs process checks, CodeSpecs validation and mapping');
         assert.match(src('scripts/codespecs-binary-stamp.cjs'), /const CLITOOL_BINARIES = \['tomspecs'\];/);
-        assert.match(src('scripts/check-vsix-contents.cjs'), /const DART_BINARIES = \['tom_bs', 'tomspecs'\];/);
-        assert.match(src('scripts/vsix-release.cjs'), /const DART_BINARIES = \['tom_bs', 'tomspecs'\];/);
+        assert.match(src('scripts/check-vsix-contents.cjs'), /const DART_BINARIES = \['tom_bs', 'tomspecs', 'md_export'\];/);
+        assert.match(src('scripts/vsix-release.cjs'), /const DART_BINARIES = \['tom_bs', 'tomspecs', 'md_export'\];/);
         // No Dart SDK prerequisite (vscimpb147).
         assert.doesNotMatch(CODESPECS_MAP_TOOL.description, /Dart SDK|TOM_DART|formatterUnavailable|dartSdk/);
         assert.doesNotMatch(src('src/tools/codespecs-map-tools.ts'), /TOM_DART|formatterUnavailable|dartSdk/);

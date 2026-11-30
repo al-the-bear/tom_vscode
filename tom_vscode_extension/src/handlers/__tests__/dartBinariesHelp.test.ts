@@ -9,6 +9,8 @@
  *   DH-4 the command is contributed with its title; the Status Page section shows platform, each binary and
  *        the button to the page, and warns when one is missing
  *   DH-5 `dartBinaries` reaches the heartbeat, the WINDOW STATUS answer and tomAi_getWorkspaceInfo
+ *   DH-6 md_export is optional: reported (status page, help page table) but its absence is no warning — not in
+ *        `missing` (no status-bar item, no page opened), listed in `optionalMissing`, shown "missing (optional)"
  */
 
 import test, { describe } from 'node:test';
@@ -124,6 +126,19 @@ describe('the missing Dart binaries page in a window', () => {
         const complete = statusPage.dartBinariesSectionHtml(status.dartBinariesStatus(fakeExtension(ALL)));
         assert.doesNotMatch(complete, /warningBorder/);
         assert.equal(statusPage.dartBinariesSectionHtml(undefined), '');
+    });
+
+    test('DH-6: md_export is optional', () => {
+        const without = status.dartBinariesStatus(fakeExtension(ALL));
+        assert.deepEqual([without.missing, without.optionalMissing], [[], ['md_export']]);
+        const html = statusPage.dartBinariesSectionHtml(without);
+        assert.doesNotMatch(html, /warningBorder/, 'no warning for the optional one');
+        assert.match(html, /md_export(\.exe)? \(the MD Browser(&#39;|')s HTML and PDF export \(optional\)\):<\/label><span title="">missing \(optional\)<\/span>/);
+        const page = status.fillHelpPage('{{missing}}\n{{statusTable}}', without, fakeExtension(ALL));
+        assert.match(page, /^none — every binary is available/);
+        assert.match(page, /\| `md_export(\.exe)?` \| the MD Browser's HTML and PDF export \(optional\) \|/);
+        const all = status.dartBinariesStatus(fakeExtension([...ALL, 'md_export']));
+        assert.deepEqual([all.missing, all.optionalMissing], [[], []]);
     });
 
     test('DH-5: reported by the window', async () => {

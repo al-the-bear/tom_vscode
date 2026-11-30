@@ -1,11 +1,18 @@
 # Missing Dart binaries: DartScript, CodeSpecs validation and mapping, TomSpecs process checks
 
-Four features of the Tom AI extension run programs compiled from Dart:
+Five features of the Tom AI extension run programs compiled from Dart:
 
 - **DartScript** runs `tom_bs`, the Dart bridge.
 - **CodeSpecs validation** runs `tomspecs :codespecs-validate`.
 - **TomSpecs process checks** run `tomspecs :spec-<check>`.
 - **CodeSpecs mapping** (tomAi_specCodeSpecsMap, Phase 4's stage 5) runs `tomspecs :ir-map`.
+
+- **The MD Browser's HTML and PDF export** (Export on a TomSpecs document) runs
+  `md_export` of tom_md_export. It is optional: without it the Export writes the
+  `.readable.md` and says the HTML / PDF step is not available. Its PDF runs
+  Typst, bundled beside it (`typst`, from Typst's official release); a Typst at
+  `/opt/homebrew/bin`, `/usr/local/bin` or `~/.cargo/bin` is taken when none is
+  bundled.
 
 `tomspecs` is tom_specs_clitool's one binary.
 
@@ -70,6 +77,11 @@ Without `tomspecs`:
   `tomAi_specAuthorizationCheck` and `tomAi_specCoverage` answer
   `binaryMissing`.
 
+Without `md_export` (optional, no warning):
+
+- the MD Browser's Export writes the `.readable.md` only; HTML and PDF are not
+  written. Import works without it.
+
 ## What keeps working
 
 Everything else: the chat panels and their transports, the prompt queue and
@@ -117,7 +129,8 @@ machine. With the workspace checked out (`tom_ai/vscode`, `tom_ai/ai_build`,
 - `./compile_and_install.sh` (macOS, Linux) or `.\compile_and_install.ps1`
   (Windows) builds them all, packages a new VSIX and installs it;
 - `npm run codespecs:build` builds only `tomspecs`, into the checkout's
-  `bin/{{platform}}/`.
+  `bin/{{platform}}/`;
+- `npm run mdexport:build` builds only `md_export`, into the same folder.
 
 Without the full workspace, compile each one where its sources are:
 

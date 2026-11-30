@@ -80,8 +80,8 @@ import { crlfLineMap, transformMarkdown } from '../utils/markdownHeadings.js';
 import { applyMdLineEdit, holderEditPlan } from '../utils/markdownBrowserEdits.js';
 import { specEditWithHolderImpl } from '../tools/spec-sync-tools.js';
 import { applyReadableImport, exportReadable, previewReadableImport, READABLE_KINDS, type ReadableExchangeDeps, type ReadableExportOptions } from '../tools/readable-exchange.js';
-import { runBinaryFile } from '../services/dartBinariesStatus.js';
-import { getCurrentPlatform, resolveBundledBinary } from '../utils/executableResolver.js';
+import { runDartBinary } from '../services/dartBinariesStatus.js';
+import { getCurrentPlatform } from '../utils/executableResolver.js';
 import { liveDeps as liveSpecDeps } from '../tools/spec-tool-common.js';
 import { mdBrowserRegistry } from '../utils/mdBrowserRegistry.js';
 import {
@@ -431,16 +431,13 @@ class MdBrowserPanel {
         return {
             spec: liveSpecDeps(),
             extensionRoot: root,
-            // A window started from the Dock has no shell PATH: Typst where it is usually installed.
-            typst: ['/opt/homebrew/bin/typst', '/usr/local/bin/typst', path.join(os.homedir(), '.cargo', 'bin', 'typst')].find((f) => fs.existsSync(f)),
+            // Typst bundled from the binaries layer; else, as a window started from the Dock has no shell PATH,
+            // where it is usually installed.
+            typst: [path.join(root, 'bin', getCurrentPlatform(), process.platform === 'win32' ? 'typst.exe' : 'typst'),
+                '/opt/homebrew/bin/typst', '/usr/local/bin/typst', path.join(os.homedir(), '.cargo', 'bin', 'typst')].find((f) => fs.existsSync(f)),
             node: { path: process.execPath, env: electron ? { ...process.env, ELECTRON_RUN_AS_NODE: '1' } : undefined }, // eslint-disable-line @typescript-eslint/naming-convention -- an environment variable
-            runMdExport: (args, env) => {
-                const bin = resolveBundledBinary(process.platform === 'win32' ? 'md_export.exe' : 'md_export', root);
-                if (!bin) {
-                    return Promise.reject(new Error(`md_export is not bundled for ${getCurrentPlatform()} (it is built by ./compile_and_install.sh with a Dart SDK, npm run mdexport:build); the .readable.md was written`));
-                }
-                return runBinaryFile(bin, args, 'md_export', { timeoutMs: 10 * 60 * 1000, ...(env ? { env } : {}) });
-            },
+            // md_export as every Dart binary is resolved (configured, else bundled); missing: DartBinaryMissing, whose message says why.
+            runMdExport: (args, env) => runDartBinary('md_export', args, { timeoutMs: 10 * 60 * 1000, extensionRoot: root, ...(env ? { env } : {}) }),
         };
     }
 
