@@ -10,7 +10,9 @@
  *
  * so each VSIX carries only its own platform's Dart binaries and build tools
  * (TOM_SPLIT_PLATFORMS=1). Nothing is moved: the other platforms' folders are
- * left out by a per-platform ignore file written under out/vsix-split/. VS Code
+ * left out by a per-platform ignore file written under .vsix-split/ (not out/:
+ * every `vsce package` runs vscode:prepublish, a full compile that wipes out/;
+ * removed when the packing is done). VS Code
  * installs a VSIX only on the platform it targets.
  *
  *   node scripts/vsix-split.cjs platforms            the platforms bin/ holds, one per line
@@ -56,7 +58,7 @@ function ignoreText(baseText, platform, all) {
         '',
         `# One VSIX per platform (scripts/vsix-split.cjs): this one is for ${platform}.`,
         ...others.map((p) => `bin/${p}/**`),
-        'out/vsix-split/**',
+        '.vsix-split/**',
         '*.vsix',
         '',
     ].join('\n');
@@ -85,10 +87,11 @@ function packageAll({ vsce, extRoot = EXT_ROOT, platforms = platformsInBin(path.
     const manifest = JSON.parse(fs.readFileSync(path.join(extRoot, 'package.json'), 'utf8'));
     const urls = vsixBaseUrls(manifest);
     const base = fs.existsSync(path.join(extRoot, '.vscodeignore')) ? fs.readFileSync(path.join(extRoot, '.vscodeignore'), 'utf8') : '';
-    const work = path.join(extRoot, 'out', 'vsix-split');
-    fs.mkdirSync(work, { recursive: true });
+    // Outside out/: each vsce run's prepublish compile wipes out/ (scripts/clean-out.cjs).
+    const work = path.join(extRoot, '.vsix-split');
     const results = [];
     for (const platform of platforms) {
+        fs.mkdirSync(work, { recursive: true });
         const ignore = path.join(work, `vscodeignore-${platform}`);
         fs.writeFileSync(ignore, ignoreText(base, platform, platforms), 'utf8');
         const out = path.join(extRoot, vsixName(platform));
@@ -102,6 +105,7 @@ function packageAll({ vsce, extRoot = EXT_ROOT, platforms = platformsInBin(path.
         const checked = run(process.execPath, [path.join(__dirname, 'check-vsix-contents.cjs'), out, '--target', platform], { cwd: extRoot, shell: false });
         results.push({ platform, vsix: out, ok: checked === 0, ...(checked === 0 ? {} : { error: 'check-vsix-contents failed' }) });
     }
+    fs.rmSync(work, { recursive: true, force: true });
     return results;
 }
 

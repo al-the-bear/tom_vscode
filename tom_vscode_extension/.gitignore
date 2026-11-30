@@ -21,3 +21,6 @@ resources/workspace_template.zip
 # create_layerbinaries_vsix: a shallow clone of the public tom_binaries when no
 # checkout is at hand (its tom/ folder is the binaries layer).
 .tom_binaries/
+
+# The per-platform packaging's ignore files (scripts/vsix-split.cjs), removed after packing.
+.vsix-split/

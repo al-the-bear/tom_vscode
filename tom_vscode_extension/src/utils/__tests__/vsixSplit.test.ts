@@ -108,17 +108,23 @@ describe('one VSIX per platform', () => {
         assert.ok(lines.includes('src/**') && lines.includes('**/*.ts'), 'the package\'s own rules');
         assert.ok(lines.includes('bin/darwin-arm64/**') && lines.includes('bin/win32-x64/**'));
         assert.ok(!lines.includes('bin/linux-x64/**'), 'its own platform stays');
-        assert.ok(lines.includes('out/vsix-split/**') && lines.includes('*.vsix'));
+        assert.ok(lines.includes('.vsix-split/**') && lines.includes('*.vsix'));
     });
 
     test('VS-3: packing (vsce stubbed)', () => {
         const dir = fakeExt('p3', ['darwin-arm64', 'linux-x64', 'win32-x64']);
         const calls: string[][] = [];
+        const ignores: string[] = [];
         const results = split.packageAll({
             vsce: ['npx', '--yes', '@vscode/vsce'], extRoot: dir, log: () => undefined,
             run: (cmd: string, args: string[]) => {
                 calls.push([cmd, ...args]);
                 if (args.includes('package')) {
+                    // The real vsce runs vscode:prepublish, a full compile that wipes out/ (scripts/clean-out.cjs):
+                    // the next platform's ignore file must still be written, and this one must still be readable.
+                    assert.ok(fs.existsSync(args[args.indexOf('--ignoreFile') + 1]), 'the ignore file is there when vsce reads it');
+                    ignores.push(fs.readFileSync(args[args.indexOf('--ignoreFile') + 1], 'utf8'));
+                    fs.rmSync(path.join(dir, 'out'), { recursive: true, force: true });
                     const out = args[args.indexOf('-o') + 1];
                     if (args.includes('win32-x64')) { return 1; }
                     fs.writeFileSync(out, 'vsix');
@@ -138,9 +144,11 @@ describe('one VSIX per platform', () => {
             assert.equal(c[c.indexOf('--target') + 1], p);
             assert.equal(c[c.indexOf('-o') + 1], path.join(dir, `tom-ai-extension-${p}.vsix`));
             assert.ok(c.includes('--skip-license') && c.includes('--baseContentUrl') && c.includes('--baseImagesUrl'));
-            const ignore = fs.readFileSync(c[c.indexOf('--ignoreFile') + 1], 'utf8');
+            const ignore = ignores[i];
             assert.ok(!ignore.includes(`bin/${p}/**`) && ignore.includes('src/**'), ignore);
+            assert.ok(!c[c.indexOf('--ignoreFile') + 1].includes(`${path.sep}out${path.sep}`), 'not under out/, which the prepublish compile wipes');
         }
+        assert.equal(fs.existsSync(path.join(dir, '.vsix-split')), false, 'the scratch is removed afterwards');
         const checks = calls.filter((c) => c.some((a) => a.endsWith('check-vsix-contents.cjs')));
         assert.deepEqual(checks.map((c) => c.slice(-2)), [['--target', 'darwin-arm64'], ['--target', 'linux-x64']], 'a VSIX that was not packed is not checked');
     });
@@ -216,7 +224,7 @@ describe('one VSIX per platform', () => {
         assert.match(summary, /node scripts\/check-vsix-contents\.cjs "\$vsix" --target "\$platform"/);
         assert.match(read('scripts/install_summary.ps1'), /node scripts\/check-vsix-contents\.cjs \$vsix --target \$platform/);
         const ignore = read('.vscodeignore').split('\n');
-        assert.ok(ignore.includes('out/vsix-split/**') && ignore.includes('out/vsix-release/**'));
+        assert.ok(ignore.includes('.vsix-split/**') && ignore.includes('out/vsix-release/**'));
     });
 });
 

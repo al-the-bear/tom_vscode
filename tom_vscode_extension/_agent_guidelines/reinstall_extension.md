@@ -214,9 +214,10 @@ runs `binaries-layer.cjs sync` (`TOM_LAYER_NO_SYNC=1` skips it). Tests:
 `TOM_SPLIT_PLATFORMS=1` (with package-only; `install_extension.*` refuses it
 otherwise): after bundling every platform's binaries into `bin/<platform>/`,
 `scripts/vsix-split.cjs package` runs, for each platform `bin/` holds,
-`vsce package --target <platform> --ignoreFile out/vsix-split/vscodeignore-<platform>
+`vsce package --target <platform> --ignoreFile .vsix-split/vscodeignore-<platform>
 -o tom-ai-extension-<platform>.vsix` (the ignore file is `.vscodeignore` plus
-the other platforms' `bin/<p>/**`; nothing is moved) and checks it with
+the other platforms' `bin/<p>/**`; nothing is moved; it lives outside `out/`, which each
+`vsce package` wipes through its prepublish compile, and goes when the packing is done) and checks it with
 `check-vsix-contents.cjs <vsix> --target <platform>` (another platform's `bin/`
 fails it). The summary (`tom_print_layer_vsix_summary` / `Write-TomLayerVsixSummary`)
 lists every VSIX (`tom_platform_vsixes` / `Get-TomPlatformVsixes`, `vsix-split.cjs
