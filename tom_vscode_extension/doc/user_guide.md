@@ -293,9 +293,10 @@ A quest whose step fails is reported and the next one goes on. Up to the
 commit, `_ai` is not changed: a refused commit restores `quests.yaml` and
 `.gitignore` and removes the checkout. A branch already pushed, or a GitHub
 repository already created, stays, and the outcome says so (migrating the
-quest again then needs another target, or the branch deleted). On an `_ai`
-whose pre-commit hook refuses commits that remove todos, the commit is refused
-for this reason and the quest stays a folder quest.
+quest again then needs another target, or the branch deleted). The `_ai`
+todo guard (its pre-commit hook) accepts the commit: the quest's todo files
+leave `_ai` whole, which it does not count as erasing todos; anything else the
+commit carried would be judged as in every `_ai` commit.
 
 ### Guidelines Panel
 
