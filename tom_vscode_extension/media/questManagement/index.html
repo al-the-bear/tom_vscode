@@ -16,6 +16,11 @@
   <label class="select-all" title="Select all quests"><input type="checkbox" id="selectAll"> All</label>
   <button data-action="pick" title="Pick the selected quests for this workspace"><span class="codicon codicon-pass-filled"></span> Pick</button>
   <button data-action="unpick" title="Unpick the selected quests: this workspace no longer lists them"><span class="codicon codicon-circle-large-outline"></span> Unpick</button>
+  <button data-action="status" title="Status of the selected repo-based quests: fetch, then ahead / behind"><span class="codicon codicon-cloud-download"></span> Status</button>
+  <button data-action="pull" title="Pull the selected repo-based quests: fetch and merge the upstream (a conflict is reported, nothing reset)"><span class="codicon codicon-arrow-down"></span> Pull</button>
+  <button data-action="push" title="Push the selected repo-based quests: the checked-out branch, never forced"><span class="codicon codicon-arrow-up"></span> Push</button>
+  <button data-action="setUp" title="Set up this machine: check out every repo-based quest this workspace picks that is missing here"><span class="codicon codicon-desktop-download"></span> Set up</button>
+  <button data-action="remove" title="Remove the selected quests: from this workspace (unpick), or from this machine (delete the checkout of a repo-based quest)"><span class="codicon codicon-trash"></span> Remove…</button>
   <button data-action="allQuests" title="All quests: remove this workspace's pick list (it then has every quest)"><span class="codicon codicon-check-all"></span></button>
   <button data-action="refresh" title="Refresh and check again"><span class="codicon codicon-refresh"></span></button>
   <button data-action="openRegistry" title="Open _ai/quests.yaml"><span class="codicon codicon-file-code"></span></button>

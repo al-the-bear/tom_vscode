@@ -202,7 +202,7 @@ const workspaceFileOf = (dir: string, id: string): string | undefined => {
 };
 
 /** Remove a checkout this run made, after a failed step (never one that existed before). */
-async function undoCheckout(dir: string, worktreeOf?: { bare: string }, runners?: QuestRunners): Promise<void> {
+export async function undoCheckout(dir: string, worktreeOf?: { bare: string }, runners?: QuestRunners): Promise<void> {
     if (worktreeOf && runners) {
         try { await runners.git(['worktree', 'remove', '--force', dir], worktreeOf.bare); } catch { /* not added */ }
     }
@@ -433,6 +433,21 @@ export interface AddMultiQuestsOptions {
 /** One quest of Add from a multi-quest repository. */
 export type AddMultiOutcome = ({ ok: true } & QuestActionResult) | { ok: false; id: string; error: string };
 
+/**
+ * The worktree `_ai/quests/<id>/` of `quest/<id>` in the bare clone: the local branch when the clone has it,
+ * else a new one from `origin/quest/<id>`; tracking `origin/quest/<id>`, with `core.hooksPath`.
+ */
+export async function addQuestWorktree(aiRoot: string, bare: string, id: string, runners: QuestRunners): Promise<string> {
+    const branch = multiQuestBranch(id);
+    const dir = questFolder(aiRoot, id);
+    let local = true;
+    try { await runners.git(['rev-parse', '--verify', '-q', `refs/heads/${branch}`], bare); } catch { local = false; }
+    await runners.git(local ? ['worktree', 'add', '-q', dir, branch] : ['worktree', 'add', '-q', '-b', branch, dir, `origin/${branch}`], bare);
+    await runners.git(['branch', '-q', `--set-upstream-to=origin/${branch}`, branch], dir);
+    await setQuestHooksPath(aiRoot, dir, runners);
+    return dir;
+}
+
 /** Add quests of an existing multi-quest repository: each `quest/<id>` as a worktree. Each quest's outcome. */
 export async function addMultiQuests(aiRoot: string, o: AddMultiQuestsOptions, runners: QuestRunners = defaultQuestRunners): Promise<AddMultiOutcome[]> {
     const { url, isNew } = multiRepoUrl(aiRoot, o.repo, o.url?.trim());
@@ -446,11 +461,7 @@ export async function addMultiQuests(aiRoot: string, o: AddMultiQuestsOptions, r
         const dir = questFolder(aiRoot, id);
         const messages: string[] = [];
         try {
-            let local = true;
-            try { await runners.git(['rev-parse', '--verify', '-q', `refs/heads/${branch}`], bare); } catch { local = false; }
-            await runners.git(local ? ['worktree', 'add', '-q', dir, branch] : ['worktree', 'add', '-q', '-b', branch, dir, `origin/${branch}`], bare);
-            await runners.git(['branch', '-q', `--set-upstream-to=origin/${branch}`, branch], dir);
-            await setQuestHooksPath(aiRoot, dir, runners);
+            await addQuestWorktree(aiRoot, bare, id, runners);
             messages.push(...await addMissingRules(aiRoot, id, dir, runners));
         } catch (e) {
             await undoCheckout(dir, { bare }, runners);

@@ -181,7 +181,9 @@
   Management): `_ai/quests.yaml` (every quest: folder, single-quest repo,
   multi-quest repo) with each quest's state here and a details pane; New quest
   (any type; a new private GitHub repository through `gh`), Add quest (an
-  existing single-quest repository or `quest/*` branches); Pick /
+  existing single-quest repository or `quest/*` branches); Status / Pull /
+  Push of the selected repo-based quests (user-started, never forced), Set up
+  this machine, Remove… (from this workspace or this machine); Pick /
   Unpick / All quests for `_ai/workspaces/<workspace>.yaml` (the workspace's
   quests, which the quest choosers and `tomAi_listQuests` offer first); Check
   and fix of quest folders, registry, picks and the generated ignore block.

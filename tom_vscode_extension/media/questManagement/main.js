@@ -6,8 +6,9 @@
 // action; {type: 'details', id, details} answers a click on a row.
 // The page sends: ready, refresh, pick / unpick {ids}, allQuests,
 // fix {kind, quest, fix}, details {id}, openRegistry, openPickFile,
-// revealFolder {id}, newQuest, addQuest (the host asks the rest in VS Code's
-// dialogs). The filter narrows the rows by id and short description
+// revealFolder {id}, newQuest, addQuest, status / pull / push / remove {ids},
+// setUp (the host asks the rest in VS Code's dialogs). A row shows the outcome
+// of the last of those actions for its quest (state.quests[].outcome). The filter narrows the rows by id and short description
 // (select all takes the rows shown). The selection (checkboxes), the row shown
 // in the details pane and the filter are kept in the view's state.
 /* global acquireVsCodeApi */
@@ -122,7 +123,8 @@
                 + '<span class="badge type-' + esc(q.type) + '">' + esc(q.type) + '</span>'
                 + '<span class="where">' + esc(where) + '</span>'
                 + stateBadge(q.state)
-                + '</div>';
+                + '</div>'
+                + (q.outcome ? '<div class="outcome ' + (q.outcome.ok ? 'ok' : 'failed') + '" data-outcome="' + esc(q.id) + '"><span class="codicon ' + (q.outcome.ok ? 'codicon-check' : 'codicon-error') + '"></span> ' + esc(q.outcome.message) + '</div>' : '');
         }).join('');
         var ids = rows.map(function (q) { return q.id; });
         var n = ids.filter(function (id) { return selected[id]; }).length;
@@ -159,7 +161,7 @@
         var b = ev.target.closest && ev.target.closest('button[data-action]');
         if (!b) { return; }
         var action = b.getAttribute('data-action');
-        if (action === 'pick' || action === 'unpick') { vscode.postMessage({ type: action, ids: selectedIds() }); return; }
+        if (['pick', 'unpick', 'status', 'pull', 'push', 'remove'].indexOf(action) >= 0) { vscode.postMessage({ type: action, ids: selectedIds() }); return; }
         vscode.postMessage({ type: action });
     });
     selectAllEl.addEventListener('change', function () {

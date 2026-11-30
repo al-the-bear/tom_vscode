@@ -20,6 +20,12 @@
  *   {@link QuestDialog}, then run utils/questCheckout.ts and offer to open
  *   the quest's window.
  *
+ * - **Status / Pull / Push** of the selected repo-based quests, **Set up this
+ *   machine** and **Remove…** (from this workspace, or from this machine):
+ *   {@link syncFlow}, {@link setUpFlow}, {@link removeFlow} over
+ *   utils/questSync.ts; each quest's outcome is shown on its row until the
+ *   next action.
+ *
  * The view refreshes when `quests.yaml`, `.gitignore`, a workspace file or a
  * quest folder changes, and on Refresh. The command `tomAi.showQuestManagement`
  * opens it (the former AI Workspace Quests editor merged into it).
@@ -43,6 +49,7 @@ import {
     newQuestIdProblem, newRepoQuest, type QuestActionResult, type QuestRunners,
 } from '../utils/questCheckout';
 import { QUEST_ID_PATTERN, defaultQuestName } from '../utils/questScaffold';
+import { questPull, questPush, questStatus, questsToSetUp, removeFromMachine, setUpThisMachine, type QuestOutcome } from '../utils/questSync';
 import { loadWebviewHtml } from '../utils/webviewLoader';
 import { layoutWorkspaceFolder } from '../utils/workspaceLayout';
 import { WsPaths } from '../utils/workspacePaths';
@@ -82,6 +89,8 @@ export interface QuestRow {
     repo?: string;
     state: QuestState;
     shortDescription?: string;
+    /** The outcome of the last Status / Pull / Push / Set up / Remove for this quest. */
+    outcome?: { ok: boolean; message: string };
 }
 
 export interface QuestFindingRow extends QuestFinding {
@@ -129,7 +138,7 @@ function allQuestIds(aiRoot: string): string[] {
 }
 
 /** What the view shows now. */
-export function questManagementState(d: QuestManagementDeps, message?: string, error?: string): QuestManagementState {
+export function questManagementState(d: QuestManagementDeps, message?: string, error?: string, outcomes?: ReadonlyMap<string, { ok: boolean; message: string }>): QuestManagementState {
     const aiRoot = d.aiRoot();
     const workspace = d.workspace();
     if (!aiRoot) { return { available: false, reason: 'This window has no _ai folder.', quests: [], findings: [] }; }
@@ -149,6 +158,7 @@ export function questManagementState(d: QuestManagementDeps, message?: string, e
             ...(url ? { url } : {}), ...(branch ? { branch } : {}), ...(entry.repo ? { repo: entry.repo } : {}),
             state: questState(aiRoot, entry, d.git),
             ...(shortDescription ? { shortDescription } : {}),
+            ...(outcomes?.has(entry.id) ? { outcome: outcomes.get(entry.id)! } : {}),
         };
     });
     const findings = checkQuests(aiRoot, workspace).map((f): QuestFindingRow => ({ ...f, fixLabels: f.fixes.map((fix) => ({ fix, label: QUEST_FIX_LABELS[fix] })) }));
@@ -410,10 +420,84 @@ export async function addQuestFlow(d: QuestManagementDeps, dialog: QuestDialog):
     }
 }
 
+// ---------------------------------------------------------------------------
+// Status / Pull / Push, Set up this machine, Remove
+// ---------------------------------------------------------------------------
+
+/** What a sync, set-up or remove action answers to the view: a summary and each quest's outcome. */
+export interface QuestOutcomesResult {
+    message?: string;
+    error?: string;
+    outcomes?: QuestOutcome[];
+}
+
+/** One line over several outcomes: how many went well, and the first that did not. */
+function summarize(what: string, outcomes: QuestOutcome[]): QuestOutcomesResult {
+    const failed = outcomes.filter((o) => !o.ok);
+    const done = outcomes.length - failed.length;
+    const line = `${what}: ${done} of ${outcomes.length} quest${outcomes.length === 1 ? '' : 's'} done${failed.length ? ` — ${failed.map((o) => `${o.id || 'quests.yaml'}: ${o.message}`).join('; ')}` : '.'}`;
+    return failed.length ? { error: line, outcomes } : { message: line, outcomes };
+}
+
+/** Status, Pull or Push of the selected quests (each skipped one says why). */
+export async function syncFlow(d: QuestManagementDeps, dialog: QuestDialog, kind: 'status' | 'pull' | 'push', ids: readonly string[]): Promise<QuestOutcomesResult> {
+    const aiRoot = d.aiRoot();
+    if (!aiRoot) { return { error: 'This window has no _ai folder.' }; }
+    if (!ids.length) { return { error: 'Select the quests first.' }; }
+    const label = { status: 'Status', pull: 'Pull', push: 'Push' }[kind];
+    const run = { status: questStatus, pull: questPull, push: questPush }[kind];
+    try {
+        return summarize(label, await dialog.progress(`${label} of ${ids.length} quest${ids.length === 1 ? '' : 's'}…`, () => run(aiRoot, ids, d.runners, d.git)));
+    } catch (e) {
+        return { error: `${label}: ${e instanceof Error ? e.message : String(e)}` };
+    }
+}
+
+/** Set up this machine: what is missing, confirmed, then made. */
+export async function setUpFlow(d: QuestManagementDeps, dialog: QuestDialog): Promise<QuestOutcomesResult> {
+    const aiRoot = d.aiRoot();
+    if (!aiRoot) { return { error: 'This window has no _ai folder.' }; }
+    const workspace = d.workspace();
+    const missing = questsToSetUp(aiRoot, workspace);
+    if (!missing.length) { return { message: 'Set up this machine: every repo-based quest this workspace picks is checked out here.' }; }
+    const ok = await dialog.confirm(`Set up ${missing.length} quest${missing.length === 1 ? '' : 's'} on this machine?`,
+        `Checked out here: ${missing.map((q) => `${q.id} (${q.type === 'repo' ? 'clone' : `worktree of ${q.repo}`})`).join(', ')}.`, 'Set up');
+    if (!ok) { return {}; }
+    try {
+        return summarize('Set up this machine', await dialog.progress('Setting up this machine…', () => setUpThisMachine(aiRoot, workspace, d.runners, d.git)));
+    } catch (e) {
+        return { error: `Set up this machine: ${e instanceof Error ? e.message : String(e)}` };
+    }
+}
+
+/** Remove the selected quests: from this workspace (the pick), or from this machine (the checkout, confirmed). */
+export async function removeFlow(d: QuestManagementDeps, dialog: QuestDialog, ids: readonly string[]): Promise<QuestOutcomesResult> {
+    const aiRoot = d.aiRoot();
+    if (!aiRoot) { return { error: 'This window has no _ai folder.' }; }
+    if (!ids.length) { return { error: 'Select the quests first.' }; }
+    const where = await dialog.pick([
+        { label: '$(eye-closed) From this workspace', description: 'unpick: the quest stays everywhere else', value: 'workspace' },
+        { label: '$(trash) From this machine', description: 'delete the checkout of a repo-based quest; nothing in git, the entry stays', value: 'machine' },
+    ], `Remove ${ids.join(', ')}`);
+    if (!where) { return {}; }
+    if (where === 'workspace') { return questManagementAction(d, { type: 'unpick', ids: [...ids] }); }
+    const ok = await dialog.confirm(`Remove ${ids.join(', ')} from this machine?`,
+        'The checkout is deleted (a worktree with git worktree remove), with the quest\'s machine-local files in it (session storage, live trails, quest_refresh). '
+        + 'Refused while it holds uncommitted changes, untracked files or commits on no remote. Nothing is deleted in git; quests.yaml keeps the entry, and Set up this machine checks it out again.', 'Remove');
+    if (!ok) { return {}; }
+    try {
+        return summarize('Remove from this machine', await dialog.progress('Removing from this machine…', () => removeFromMachine(aiRoot, ids, d.runners)));
+    } catch (e) {
+        return { error: `Remove from this machine: ${e instanceof Error ? e.message : String(e)}` };
+    }
+}
+
 class QuestManagementViewProvider implements vscode.WebviewViewProvider {
     private view?: vscode.WebviewView;
     private watchers: vscode.FileSystemWatcher[] = [];
     private debounce?: ReturnType<typeof setTimeout>;
+    /** The outcomes of the last Status / Pull / Push / Set up / Remove, per quest, until the next action. */
+    private outcomes = new Map<string, { ok: boolean; message: string }>();
 
     constructor(private readonly extensionUri: vscode.Uri, private readonly deps: QuestManagementDeps) {}
 
@@ -442,7 +526,7 @@ class QuestManagementViewProvider implements vscode.WebviewViewProvider {
     post(message?: string, error?: string): void {
         if (!this.view?.visible) { return; }
         try {
-            void this.view.webview.postMessage({ type: 'state', state: questManagementState(this.deps, message, error) });
+            void this.view.webview.postMessage({ type: 'state', state: questManagementState(this.deps, message, error, this.outcomes) });
         } catch (e) {
             reportException('questManagement.post', e);
         }
@@ -511,6 +595,18 @@ class QuestManagementViewProvider implements vscode.WebviewViewProvider {
                     const workspace = this.deps.workspace();
                     const file = aiRoot && workspace ? readQuestPicks(aiRoot, workspace, []).file : undefined;
                     await this.open(file, 'This workspace has no pick file: it has every quest. Pick or Unpick writes it.');
+                    return;
+                }
+                case 'status':
+                case 'pull':
+                case 'push':
+                case 'setUp':
+                case 'remove': {
+                    const r = msg.type === 'setUp' ? await setUpFlow(this.deps, liveQuestDialog)
+                        : msg.type === 'remove' ? await removeFlow(this.deps, liveQuestDialog, ids)
+                            : await syncFlow(this.deps, liveQuestDialog, msg.type, ids);
+                    if (r.outcomes) { this.outcomes = new Map(r.outcomes.filter((o) => o.id).map((o) => [o.id, { ok: o.ok, message: o.message }])); }
+                    this.post(r.message, r.error);
                     return;
                 }
                 case 'newQuest':

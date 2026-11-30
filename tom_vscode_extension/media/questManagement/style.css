@@ -38,6 +38,9 @@ body {
 .state-uncommitted, .state-ahead { color: var(--vscode-editorWarning-foreground, #cca700); }
 .state-missing, .state-notACheckout, .state-unknown { color: var(--vscode-editorError-foreground, #f14c4c); }
 .unregistered { font-style: italic; }
+.outcome { padding: 0 2px 3px 26px; font-size: 0.88em; overflow-wrap: anywhere; }
+.outcome.ok { color: var(--vscode-descriptionForeground); }
+.outcome.failed { color: var(--vscode-editorError-foreground, #f14c4c); }
 .details-pane { margin-top: 6px; padding: 4px 6px; border-top: 1px solid var(--vscode-panel-border, #555); font-size: 0.92em; }
 .details-pane h3 { margin: 2px 0 4px; font-size: 1em; }
 .details-pane .field { overflow-wrap: anywhere; }

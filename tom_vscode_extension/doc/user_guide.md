@@ -132,7 +132,7 @@ its folder, its state (with the branch or URL checked out when it differs from
 its entry), the files and folders at the top of its folder, and **Show in the
 Explorer**.
 
-**The toolbar:** **New quest**, **Add quest** (below), **Pick** / **Unpick** the selected quests for this workspace
+**The toolbar:** **New quest**, **Add quest**, **Status**, **Pull**, **Push**, **Set up**, **Remove…** (below), **Pick** / **Unpick** the selected quests for this workspace
 (the first change of a workspace without a list writes the list from every
 quest), **All quests** (removes the list: the workspace has every quest
 again), refresh, and open `quests.yaml` or the pick file. The view refreshes
@@ -206,8 +206,41 @@ repository created in that run stays, and the error says so. git never asks
 for credentials here (it fails with its message instead), and a clone or push
 runs in the background with a progress notification.
 
-Pulling, pushing, removing a quest from this machine and moving folder quests
-into repositories are done with git by hand.
+**Status**, **Pull** and **Push** work on the selected repo-based quests and
+run only when you click them (never on a timer). Each quest's outcome shows
+under its row until the next of these actions, with a summary above the list;
+a folder quest or one not checked out here is skipped with the reason.
+
+- **Status** fetches and shows ahead / behind against the upstream.
+- **Pull** fetches and merges the upstream into the checked-out branch. A
+  conflict is reported with its files and left as git leaves it: resolve it in
+  the quest folder and commit, or run `git merge --abort` there. Nothing is
+  reset.
+- **Push** pushes the checked-out branch to `origin`, never forced; a push the
+  remote rejects (it has commits this checkout lacks) says to pull first.
+
+A multi-quest repository is fetched once, in its bare clone, for all its
+selected worktrees.
+
+**Set up** (*Set up this machine*) checks out every repo-based quest of
+`quests.yaml` that this workspace picks (every quest, without a pick list) and
+that is missing here — the clone on its branch, or the bare clone and the
+worktree tracking `origin/quest/<id>` — with `core.hooksPath`, then rewrites
+the ignore block. It names the quests and asks first. Run it on a new machine,
+or after a reconcile brought quests made elsewhere.
+
+**Remove…** asks where from:
+
+- **From this workspace:** unpicks the selected quests (as **Unpick**); this is
+  the only removal for a folder quest, which goes with `_ai`.
+- **From this machine:** deletes the checkout of each selected repo-based quest
+  (a worktree with `git worktree remove`), with the machine-local files in it
+  (session storage, live trails, `quest_refresh.<id>.md`). It asks first, and a
+  quest with uncommitted changes, untracked files or commits on no remote is
+  refused with the reason. Nothing is deleted in git, and `quests.yaml` keeps
+  the entry: **Set up** checks it out again.
+
+Moving folder quests into repositories is done by hand.
 
 ### Guidelines Panel
 
