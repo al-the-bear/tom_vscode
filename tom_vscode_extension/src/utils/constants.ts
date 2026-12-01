@@ -216,6 +216,7 @@ export const AVAILABLE_LLM_TOOLS = [
     'tomAi_specRequiredFields',
     'tomAi_specQuestionRegister',
     'tomAi_specFeatureRegister',
+    'tomAi_specBlueprintCoverage',
     'tomAi_specProjectIdeaCoverage',
     'tomAi_specAuthorizationCheck',
     'tomAi_specCoverage',

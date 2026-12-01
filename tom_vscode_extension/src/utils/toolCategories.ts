@@ -255,6 +255,7 @@ export const CATEGORY_MAP: Record<string, string[]> = {
         'tomAi_specExtractAnswers',
         'tomAi_specRequiredFields',
         'tomAi_specFeatureRegister',
+        'tomAi_specBlueprintCoverage',
         'tomAi_specProjectIdeaCoverage',
         'tomAi_specAuthorizationCheck',
         'tomAi_specCoverage',

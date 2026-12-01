@@ -451,6 +451,7 @@ function inputs(): Record<string, Input> {
         // coverage answer the usage error naming it; the import is a dry run on the rendition specConvert wrote.
         tomAi_specRequiredFields: { file: SPEC },
         tomAi_specFeatureRegister: { file: SPEC },
+        tomAi_specBlueprintCoverage: { file: SPEC },
         tomAi_specQuestionRegister: { file: SPEC, index: 'notes/doc.md' },
         tomAi_specProjectIdeaCoverage: { projectIdea: 'notes/doc.md', file: SPEC },
         tomAi_specAuthorizationCheck: { file: SPEC },

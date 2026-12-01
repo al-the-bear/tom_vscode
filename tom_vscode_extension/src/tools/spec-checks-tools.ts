@@ -6,6 +6,7 @@
  *   - tomAi_specRequiredFields       — required form fields filled, int / bool / enum values typed
  *   - tomAi_specQuestionRegister     — a question index against the document's question blocks (`write` rewrites its counts)
  *   - tomAi_specFeatureRegister      — every functional requirement linked by exactly one feature
+ *   - tomAi_specBlueprintCoverage    — the Blueprint's upper-level lists against its lower levels
  *   - tomAi_specProjectIdeaCoverage  — the requirements' coverage of the Project Idea
  *   - tomAi_specAuthorizationCheck   — operations, role matrix, screens and use cases agree
  *   - tomAi_specCoverage             — how much of the model the document fills
@@ -90,6 +91,10 @@ export function specRequiredFieldsImpl(deps: SpecChecksDeps, input: SpecDocument
 
 export function specFeatureRegisterImpl(deps: SpecChecksDeps, input: SpecDocumentCheckInput): Promise<string> {
     return guarded(() => runReadOnly(deps, 'feature-register', [resolveInput(deps, input.file)], undefined));
+}
+
+export function specBlueprintCoverageImpl(deps: SpecChecksDeps, input: SpecDocumentCheckInput): Promise<string> {
+    return guarded(() => runReadOnly(deps, 'blueprint-coverage', [resolveInput(deps, input.file)], undefined));
 }
 
 export function specAuthorizationCheckImpl(deps: SpecChecksDeps, input: SpecDocumentCheckInput): Promise<string> {
@@ -264,6 +269,18 @@ export const SPEC_FEATURE_REGISTER_TOOL: SharedToolDefinition<SpecDocumentCheckI
     execute: async (input) => specFeatureRegisterImpl(liveDeps(), input),
 };
 
+export const SPEC_BLUEPRINT_COVERAGE_TOOL: SharedToolDefinition<SpecDocumentCheckInput> = {
+    name: 'tomAi_specBlueprintCoverage',
+    displayName: 'TomSpecs: Blueprint Coverage',
+    description:
+        'The Blueprint\'s upper-level lists against its lower levels: every requirement (FRE, TERQ, SECRQ, ORRQ) named by exactly one in-scope item; every handler a custom authorization requirement names declared in the access handler registry, and every declared one named; every operation naming a screen among its caller screens named by an action of that screen, and the other way round (tomspecs :spec-blueprint-coverage, on a solution blueprint). Findings `COVERAGE` (`<rule> [<id>] — <message>`; rules scopeUnassigned, scopeAssignedTwice, handlerUndeclared, handlerUnused, actionMissing, callerScreenMissing); `summary` {requirements, inScopeItems, handlers, operations, screenActions, findings}.'
+        + COMMON,
+    tags: TAGS,
+    readOnly: true,
+    inputSchema: { type: 'object', properties: { file: YAML_FILE }, required: ['file'] },
+    execute: async (input) => specBlueprintCoverageImpl(liveDeps(), input),
+};
+
 export const SPEC_PROJECT_IDEA_COVERAGE_TOOL: SharedToolDefinition<SpecProjectIdeaCoverageInput> = {
     name: 'tomAi_specProjectIdeaCoverage',
     displayName: 'TomSpecs: Project Idea Coverage',
@@ -326,6 +343,7 @@ export const SPEC_CHECKS_TOOLS: SharedToolDefinition<any>[] = [
     SPEC_REQUIRED_FIELDS_TOOL,
     SPEC_QUESTION_REGISTER_TOOL,
     SPEC_FEATURE_REGISTER_TOOL,
+    SPEC_BLUEPRINT_COVERAGE_TOOL,
     SPEC_PROJECT_IDEA_COVERAGE_TOOL,
     SPEC_AUTHORIZATION_CHECK_TOOL,
     SPEC_COVERAGE_TOOL,

@@ -38,6 +38,7 @@ export const SPEC_COMMANDS: Readonly<Record<string, string>> = {
     'required-fields': ':spec-required-fields',
     'question-register': ':spec-question-register',
     'feature-register': ':spec-feature-register',
+    'blueprint-coverage': ':spec-blueprint-coverage',
     'project-idea-coverage': ':spec-idea-coverage',
     'authorization': ':spec-authorization',
     'coverage': ':spec-coverage',

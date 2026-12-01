@@ -20,7 +20,7 @@ import { runClitool } from './tomspecsCalls';
 /** The checks the tools run (`validate` and `accept-marks` have tools of their own: tomAi_specValidate, tomAi_specDecideMarks). */
 export type SpecCheck =
     | 'import-answers' | 'required-fields' | 'question-register' | 'feature-register'
-    | 'project-idea-coverage' | 'authorization' | 'coverage';
+    | 'blueprint-coverage' | 'project-idea-coverage' | 'authorization' | 'coverage';
 
 /** A large Blueprint (16 MB YAML) takes seconds per check; a hung binary must still not hang a tool call. */
 export const SPEC_CHECKS_TIMEOUT_MS = 5 * 60_000;
@@ -32,7 +32,7 @@ export function runSpecChecks(check: SpecCheck, args: string[], options: { specR
 }
 
 export interface SpecCheckFinding {
-    /** The line's tag (`MISSING`, `TYPE`, `FEATURES`, `REGISTER`, `UNKNOWN`, `uncovered`, `REJECTED`, `REFUSED`, `SCHEMA`, `INSTANCE`, …) or the authorization check's name. */
+    /** The line's tag (`MISSING`, `TYPE`, `FEATURES`, `COVERAGE`, `REGISTER`, `UNKNOWN`, `uncovered`, `REJECTED`, `REFUSED`, `SCHEMA`, `INSTANCE`, …) or the authorization check's name. */
     kind: string;
     text: string;
 }
@@ -99,6 +99,17 @@ const READERS: Record<SpecCheck, Reader> = {
         for (const line of rest) {
             const m = /^features\s+(\d+) features, (\d+) functional requirements, (\d+) prototype features — (\d+) finding\(s\)$/.exec(line);
             if (m) { r.summary = { features: num(m[1]), functionalRequirements: num(m[2]), prototypeFeatures: num(m[3]), findings: num(m[4]) }; } else { r.lines.push(line); }
+        }
+        r.stderr = err;
+    },
+    'blueprint-coverage': (out, err, r) => {
+        const rest: string[] = [];
+        tagged(out, ['COVERAGE'], r, rest);
+        for (const line of rest) {
+            const m = /^lists\s+(\d+) requirements in (\d+) in-scope items, (\d+) access handlers, (\d+) operations, (\d+) screen actions — (\d+) finding\(s\)$/.exec(line);
+            if (m) {
+                r.summary = { requirements: num(m[1]), inScopeItems: num(m[2]), handlers: num(m[3]), operations: num(m[4]), screenActions: num(m[5]), findings: num(m[6]) };
+            } else { r.lines.push(line); }
         }
         r.stderr = err;
     },

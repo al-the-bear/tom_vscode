@@ -39,7 +39,7 @@ import { readSpecCheckRun, type SpecCheck } from '../../services/spec-checks.js'
 import { SPEC_COMMANDS } from '../../services/tomspecsCalls.js';
 import { getCurrentPlatform } from '../../utils/executableResolver.js';
 import {
-    SPEC_CHECKS_TOOLS, specAuthorizationCheckImpl, specCoverageImpl, specFeatureRegisterImpl, specImportAnswersImpl,
+    SPEC_CHECKS_TOOLS, specAuthorizationCheckImpl, specBlueprintCoverageImpl, specCoverageImpl, specFeatureRegisterImpl, specImportAnswersImpl,
     specProjectIdeaCoverageImpl, specQuestionRegisterImpl, specRequiredFieldsImpl, type SpecChecksDeps,
 } from '../spec-checks-tools.js';
 
@@ -82,6 +82,18 @@ describe('TomSpecs process checks', () => {
         assert.deepEqual(req.summary, { forms: 12, missing: 1, badTypes: 1 });
         const feat = run('feature-register', 'features  30 features, 102 functional requirements, 7 prototype features — 0 finding(s)\n');
         assert.deepEqual([feat.outcome, feat.summary], ['clean', { features: 30, functionalRequirements: 102, prototypeFeatures: 7, findings: 0 }]);
+        const bpc = run('blueprint-coverage', [
+            'COVERAGE  scopeUnassigned [FRE-REQU-EXPORT] — no in-scope item names it',
+            'COVERAGE  callerScreenMissing [SVOCT-OPER-LOCK] — names screen SCR-USERS among its caller screens; no action of that screen names it',
+            'lists     102 requirements in 14 in-scope items, 3 access handlers, 295 operations, 412 screen actions — 2 finding(s)',
+        ].join('\n'), '', 1);
+        assert.equal(bpc.outcome, 'findings');
+        assert.deepEqual(bpc.findings, [
+            { kind: 'COVERAGE', text: 'scopeUnassigned [FRE-REQU-EXPORT] — no in-scope item names it' },
+            { kind: 'COVERAGE', text: 'callerScreenMissing [SVOCT-OPER-LOCK] — names screen SCR-USERS among its caller screens; no action of that screen names it' },
+        ]);
+        assert.deepEqual(bpc.summary, { requirements: 102, inScopeItems: 14, handlers: 3, operations: 295, screenActions: 412, findings: 2 });
+        assert.deepEqual(bpc.lines, []);
         const reg = run('question-register', 'counts    rewritten\nREGISTER  BQ-7 is open but has no block\nanswered in the Blueprint, not yet applied: BQ-3, BQ-4\nregister  573 index rows, 2 blocks in the Blueprint, 1 waiting (1 ★) — 1 finding(s)\n', '', 1);
         assert.deepEqual(reg.findings, [{ kind: 'REGISTER', text: 'BQ-7 is open but has no block' }]);
         assert.deepEqual(reg.summary, { countsRewritten: true, answeredNotApplied: ['BQ-3', 'BQ-4'], indexRows: 573, blocks: 2, waiting: 1, waitingStarred: 1, findings: 1 });
@@ -243,6 +255,7 @@ describe('TomSpecs process checks', () => {
         const cases: Array<[string, Promise<string>, string[]]> = [
             ['required-fields', specRequiredFieldsImpl(live, { file: `${B}/tom_uam.sbp.tomspecs.yaml` }), [`${B}/tom_uam.sbp.tomspecs.yaml`]],
             ['feature-register', specFeatureRegisterImpl(live, { file: `${B}/tom_uam.sbp.tomspecs.yaml` }), [`${B}/tom_uam.sbp.tomspecs.yaml`]],
+            ['blueprint-coverage', specBlueprintCoverageImpl(live, { file: `${B}/tom_uam.sbp.tomspecs.yaml` }), [`${B}/tom_uam.sbp.tomspecs.yaml`]],
             ['authorization', specAuthorizationCheckImpl(live, { file: `${B}/tom_uam.sbp.tomspecs.yaml` }), [`${B}/tom_uam.sbp.tomspecs.yaml`]],
             ['question-register', specQuestionRegisterImpl(live, { file: `${B}/tom_uam.sbp.tomspecs.yaml`, index: `${B}/clarifications.sbp.md` }), [`${B}/tom_uam.sbp.tomspecs.yaml`, `${B}/clarifications.sbp.md`]],
             ['project-idea-coverage', specProjectIdeaCoverageImpl(live, { projectIdea: 'tom_uam/tom_specs/phase1_project_idea/project_idea.tom_uam.md', file: `${B}/tom_uam.sbp.tomspecs.yaml` }),
@@ -255,7 +268,7 @@ describe('TomSpecs process checks', () => {
             try { stdout = execFileSync(BINARY, [SPEC_COMMANDS[check], ...args.map((a) => path.join(WORKSPACE, a))], { encoding: 'utf8', maxBuffer: 256 << 20 }); }
             catch (e) { exitCode = (e as { status: number }).status; stdout = String((e as { stdout: string }).stdout); }
             assert.equal(tool.exitCode, exitCode, check);
-            const findingLines = stdout.split('\n').filter((l) => /^(MISSING|TYPE|FEATURES|REGISTER|UNKNOWN|uncovered)\s/.test(l)).length;
+            const findingLines = stdout.split('\n').filter((l) => /^(MISSING|TYPE|FEATURES|COVERAGE|REGISTER|UNKNOWN|uncovered)\s/.test(l)).length;
             if (check !== 'authorization') { assert.equal(tool.findingCount, findingLines, check); }
             if (check === 'authorization') { assert.equal(tool.findingCount, Object.values(tool.summary.checks as Record<string, number>).reduce((a, b) => a + b, 0)); }
         }
@@ -283,7 +296,7 @@ describe('TomSpecs process checks', () => {
     test('SK-7: registration and documentation', () => {
         const names = SPEC_CHECKS_TOOLS.map((t) => t.name);
         assert.deepEqual(names, ['tomAi_specImportAnswers', 'tomAi_specRequiredFields', 'tomAi_specQuestionRegister', 'tomAi_specFeatureRegister',
-            'tomAi_specProjectIdeaCoverage', 'tomAi_specAuthorizationCheck', 'tomAi_specCoverage']);
+            'tomAi_specBlueprintCoverage', 'tomAi_specProjectIdeaCoverage', 'tomAi_specAuthorizationCheck', 'tomAi_specCoverage']);
         assert.deepEqual(SPEC_CHECKS_TOOLS.filter((t) => !t.readOnly).map((t) => t.name), ['tomAi_specImportAnswers', 'tomAi_specQuestionRegister']);
         assert.ok(SPEC_CHECKS_TOOLS.filter((t) => !t.readOnly).every((t) => t.requiresApproval));
         const executors = fs.readFileSync(path.join(EXT, 'src', 'tools', 'tool-executors.ts'), 'utf8');

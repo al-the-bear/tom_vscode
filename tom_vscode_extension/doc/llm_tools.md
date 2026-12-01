@@ -801,8 +801,9 @@ The checks a TomSpecs project runs at a gate beyond the three validation tiers,
 one tool per check of tom_specs_clitool's process checks (its
 `doc/process_checks.md`), each run as a command of the one clitool binary,
 `tomspecs :spec-<check>` (`:spec-import-answers`, `:spec-required-fields`,
-`:spec-question-register`, `:spec-feature-register`, `:spec-idea-coverage`,
-`:spec-authorization`, `:spec-coverage`; `src/services/tomspecsCalls.ts`). The
+`:spec-question-register`, `:spec-feature-register`, `:spec-blueprint-coverage`,
+`:spec-idea-coverage`, `:spec-authorization`, `:spec-coverage`;
+`src/services/tomspecsCalls.ts`). The
 binary is compiled from `tom_ai/ai_build/tom_specs_clitool/bin/tomspecs.dart`
 into `<extension>/bin/<platform>/` by `npm run codespecs:build` (the install
 scripts run it; a Dart SDK is needed at build time only). A check reads the project's data from `<spec root>/checks/`: the
@@ -825,6 +826,7 @@ is `binaryMissing` (no `tomspecs` for this platform and none configured as
 | `tomAi_specRequiredFields` | Every form holds the fields the model marks required; int, bool and enum fields hold values of their type. Findings `MISSING` / `TYPE`; `summary` {forms, missing, badTypes}. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_specQuestionRegister` | A question index file against the document's question blocks (`checks/question_register.yaml`: prefixes, count columns, statuses; defaults without it). Findings `REGISTER`; `summary` {indexRows, blocks, waiting, waitingStarred, findings, answeredNotApplied}. `write: true` rewrites the index's counts, the sentence below them and the id range, through the store (`expectedRevision`, `dryRun`). Approval. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_specFeatureRegister` | Every functional requirement linked by exactly one feature; every linked id and prototype feature resolving; the stated total matching. Findings `FEATURES`; `summary` {features, functionalRequirements, prototypeFeatures, findings}. | ✅ | ✅ | ⚪ | ✅ |
+| `tomAi_specBlueprintCoverage` | The Blueprint's upper-level lists against its lower levels: every requirement (FRE, TERQ, SECRQ, ORRQ) named by exactly one in-scope item; every handler a custom authorization requirement names declared in the access handler registry, and every declared one named; every operation naming a screen among its caller screens (`SVOCT.callerScreens`) named by an action of that screen (`SCRAC.operations`), and the other way round. Findings `COVERAGE` (`<rule> [<id>] — <message>`); `summary` {requirements, inScopeItems, handlers, operations, screenActions, findings}. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_specProjectIdeaCoverage` | Every Project Idea id cited by a requirement's source, carried by a covered id, or excluded by a record (`checks/project_idea_coverage.yaml`, or `exclusions`). Findings: `uncovered` ids, `UNKNOWN` exclusions; `summary.entries` the ids not plainly covered (`all`: every id), `summary.classes` the count per class. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_specAuthorizationCheck` | Operations, the role matrix, screens and use cases agree (`checks/authorization_cross_check.yaml`, required). One finding per item, `kind` the check (A … F); `summary.checks` the count per check, `summary.notes` the consistent other-actor steps and the steps waiting for an open question. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_specCoverage` | How much of the model the document fills, per configured row, against a full-model sample, and the class of every empty section (`checks/coverage_rows.yaml`, `checks/coverage_reasons.yaml`, required). `summary.table` the report's lines; `tsv: true` adds the TSV. | ✅ | ✅ | ⚪ | ✅ |
