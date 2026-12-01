@@ -1,13 +1,14 @@
 /**
- * The Assist prompts on the Status Page and in the Global Template Editor
- * (ccparity_i_assist-3), against a workspace config under the vscode stub.
+ * The Assist prompts in the Configuration editor and in the Global Template Editor
+ * (ccparity_i_assist-3; the Status Page's section moved to the editor, 13d_wslayout-4), against a workspace
+ * config under the vscode stub.
  *
- *   SA-1 the Status Page's Assist prompts section: one row per use, a dropdown with "(default: …)" and every
- *        Assist template (the chosen one selected), ✏️ / ➕ / 🗑️ beside it
- *   SA-2 its buttons post the use and the dropdown's template; Save posts every use's choice
- *   SA-3 the host: Save writes `assistPrompts.selected` (an empty choice removes it) and each use then resolves
- *        the template chosen; ✏️ opens the template editor on the row's template — the default when none is
- *        chosen; 🗑️ deletes the chosen template and the uses that chose it run their default again
+ *   SA-1 the Configuration editor's Assist prompts section: one key per use (`assistPrompts.selected.<use>`, listed
+ *        unset too) choosing among every Assist template; Edit / Add per use and Delete for a use that chose one
+ *   SA-2 the buttons carry the use and the use's chosen template (the Status Page's actions)
+ *   SA-3 the host: a choice written into a layer (`assistPrompts.selected.<use>`; removed: the default again) is
+ *        the template the use resolves; Edit opens the template editor on the use's template — the default when
+ *        none is chosen; Delete deletes the chosen template and the uses that chose it run their default again
  *   SA-4 the Global Template Editor: the category Assist Prompts lists the templates; an item's fields name the
  *        uses that run it and every use's placeholders; Save writes the template
  *   SA-5 schema and config type say the same thing
@@ -18,7 +19,6 @@ import * as os from 'os';
 import * as path from 'path';
 import test, { after, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { JSDOM } from 'jsdom';
 
 import { installVscodeStub } from '../../tools/__tests__/_vscode-stub.js';
 
@@ -31,7 +31,9 @@ const stubbed = installVscodeStub({ workspaceFolders: [ws] });
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { TrailService } from '../../services/trailService.js';
 import { setExtensionPath } from '../handler_shared.js';
-import { gatherStatusData, getEmbeddedStatusHtml, getStatusPanelListenersScript, handleStatusAction } from '../statusPage-handler.js';
+import { handleStatusAction } from '../statusPage-handler.js';
+import { configEditorExtras } from '../../utils/configEditorExtras.js';
+import { ASSIST_PROMPT_INFO } from '../../utils/assistPrompts.js';
 import { CATEGORY_LABELS, openGlobalTemplateEditor } from '../globalTemplateEditor-handler.js';
 import { ASSIST_PROMPT_USES, ensureDefaultAssistPrompts, resolveAssistPrompt, type AssistPromptsSection } from '../../utils/assistPrompts.js';
 
@@ -51,59 +53,54 @@ const seeded = (extra: AssistPromptsSection = {}): AssistPromptsSection => {
 };
 const commands = () => stubbed.spies.byMethod('commands.executeCommand').map((c) => c.args);
 
-async function statusPage(t: { after(fn: () => void): void }) {
-    const html = getEmbeddedStatusHtml(await gatherStatusData());
-    const dom = new JSDOM(`<body>${html}</body>`, { runScripts: 'outside-only' });
-    const w = dom.window as Json;
-    t.after(() => w.close());
-    const posted: Json[] = [];
-    w.vscode = { postMessage: (m: Json) => posted.push(JSON.parse(JSON.stringify(m))) };
-    w.eval(getStatusPanelListenersScript());
-    w.eval('attachStatusPanelListeners(true)');
-    return { w, posted, doc: w.document };
+/** The Configuration editor's extras for the configuration as it is now. */
+function editorExtras() {
+    TomAiConfiguration.instance.reload();
+    return configEditorExtras({
+        config: TomAiConfiguration.instance.sharedView(),
+        modelChoices: [],
+        uses: { assist: ASSIST_PROMPT_USES.map((use) => ({ use, label: ASSIST_PROMPT_INFO[use].label, defaultName: ASSIST_PROMPT_INFO[use].defaultName })), todoButtons: [] },
+        telegram: {}, telegramPolling: false, chatQuestions: { maxWaitMinutes: 0, fallbackPrompt: '' }, questRefreshActive: false, schedule: [],
+    });
 }
 
 describe('Assist prompts: Status Page and template editor', () => {
     after(() => { fs.rmSync(ws, { recursive: true, force: true }); });
 
-    test('SA-1: the Status Page section', async (t) => {
+    test('SA-1: the Configuration editor section', () => {
         writeConfig(seeded({ selected: { explainDecision: 'mine' }, templates: [{ id: 'mine', name: 'My decision prompt', template: 'x' }] }));
-        const { doc } = await statusPage(t);
+        const extras = editorExtras();
         for (const use of ASSIST_PROMPT_USES) {
-            const select = doc.getElementById(`sp-assist-${use}`);
-            assert.ok(select, use);
-            const row = select.closest('.sp-settings-row');
-            const options = [...select.options].map((o: Json) => o.value);
-            assert.deepEqual(options, ['', 'mine', 'grill-me', 'explain-in-detail', 'explain-decision', 'grill-me-decision', 'finish-review-round', 'gate-decision', 'out-of-budget', 'background-work-reminder', 'promote-memory'], use);
-            assert.match(select.options[0].textContent, /^\(default: /);
-            assert.equal(select.value, use === 'explainDecision' ? 'mine' : '', `${use}: the choice is selected`);
-            const actions = [...row.querySelectorAll('[data-status-action]')].map((b: Json) => [b.getAttribute('data-status-action'), b.getAttribute('data-assist-use')]);
-            assert.deepEqual(actions, [['editAssistPrompt', use], ['addAssistPrompt', use], ['deleteAssistPrompt', use]], use);
-            assert.match(row.querySelector('button').textContent, /Edit/);
+            assert.deepEqual(extras.choices[`assistPrompts.selected.${use}`].map((c) => c.value),
+                ['mine', 'grill-me', 'explain-in-detail', 'explain-decision', 'grill-me-decision', 'finish-review-round', 'gate-decision', 'out-of-budget', 'background-work-reminder', 'promote-memory'], use);
+            const buttons = extras.actions.assistPrompts.filter((a) => a.params?.use === use).map((a) => a.action);
+            assert.deepEqual(buttons, use === 'explainDecision' ? ['editAssistPrompt', 'addAssistPrompt', 'deleteAssistPrompt'] : ['editAssistPrompt', 'addAssistPrompt'], use);
         }
-        assert.ok(doc.getElementById('sp-assistPrompts-content'), 'a collapsible section of its own');
+        assert.match(extras.actions.assistPrompts[0].title ?? '', /default: /);
     });
 
-    test('SA-2: the buttons post', async (t) => {
+    test('SA-2: the buttons carry the use and its template', () => {
         writeConfig(seeded({ selected: { grillMe: 'mine' }, templates: [{ id: 'mine', name: 'Mine', template: 'x' }] }));
-        const { doc, posted } = await statusPage(t);
-        doc.querySelector('[data-status-action="editAssistPrompt"][data-assist-use="grillMe"]').click();
-        doc.querySelector('[data-status-action="deleteAssistPrompt"][data-assist-use="outOfBudget"]').click();
-        doc.getElementById('sp-assist-finishReviewRound').value = 'mine';
-        doc.querySelector('[data-status-action="updateAssistPrompts"]').click();
-        assert.deepEqual(posted.map((m) => [m.action, m.use, m.itemId]), [
-            ['editAssistPrompt', 'grillMe', 'mine'],
-            ['deleteAssistPrompt', 'outOfBudget', ''],
-            ['updateAssistPrompts', undefined, undefined],
-        ]);
-        assert.deepEqual(posted[2].selected, { grillMe: 'mine', explainInDetail: '', explainDecision: '', grillMeDecision: '', finishReviewRound: 'mine', gateDecision: '', outOfBudget: '', backgroundWork: '', promoteMemory: '' });
+        const actions = editorExtras().actions.assistPrompts;
+        const of = (action: string, use: string) => actions.find((a) => a.action === action && a.params?.use === use)?.params;
+        assert.deepEqual(of('editAssistPrompt', 'grillMe'), { use: 'grillMe', itemId: 'mine' });
+        assert.deepEqual(of('editAssistPrompt', 'outOfBudget'), { use: 'outOfBudget', itemId: '' });
+        assert.deepEqual(of('deleteAssistPrompt', 'grillMe'), { use: 'grillMe', itemId: 'mine' });
+        assert.equal(of('deleteAssistPrompt', 'outOfBudget'), undefined, 'nothing chosen: nothing to delete');
+        assert.deepEqual(of('addAssistPrompt', 'finishReviewRound'), { use: 'finishReviewRound' });
     });
 
     test('SA-3: the host writes and each use resolves its choice', async () => {
         writeConfig(seeded({ selected: { grillMe: 'old' }, templates: [{ id: 'a', name: 'A', template: 'A body' }, { id: 'b', name: 'B', template: 'B body' }] }));
-        await handleStatusAction('updateAssistPrompts', { selected: { grillMe: '', explainInDetail: 'a', explainDecision: 'b', finishReviewRound: 'a', outOfBudget: 'b', bogus: 'a' } });
+        // The editor's writes into the root layer: a choice set per use, one removed (back to the default).
+        const tc = TomAiConfiguration.instance;
+        tc.reload();
+        tc.writeLayer('root', { op: 'remove', path: ['assistPrompts', 'selected', 'grillMe'] });
+        for (const [use, id] of [['explainInDetail', 'a'], ['explainDecision', 'b'], ['finishReviewRound', 'a'], ['outOfBudget', 'b']]) {
+            tc.writeLayer('root', { op: 'set', path: ['assistPrompts', 'selected', use], value: id });
+        }
         const section = readSection();
-        assert.deepEqual(section.selected, { explainInDetail: 'a', explainDecision: 'b', finishReviewRound: 'a', outOfBudget: 'b' }, 'an empty choice removed, an unknown use ignored');
+        assert.deepEqual(section.selected, { explainInDetail: 'a', explainDecision: 'b', finishReviewRound: 'a', outOfBudget: 'b' }, 'the removed choice is gone');
         assert.deepEqual(ASSIST_PROMPT_USES.map((u) => resolveAssistPrompt(section, u).template.slice(0, 6)),
             [resolveAssistPrompt(section, 'grillMe').template.slice(0, 6), 'A body', 'B body', resolveAssistPrompt(section, 'grillMeDecision').template.slice(0, 6), 'A body', resolveAssistPrompt(section, 'gateDecision').template.slice(0, 6), 'B body', resolveAssistPrompt(section, 'backgroundWork').template.slice(0, 6), resolveAssistPrompt(section, 'promoteMemory').template.slice(0, 6)]);
         assert.equal(resolveAssistPrompt(section, 'grillMe').source, 'default');

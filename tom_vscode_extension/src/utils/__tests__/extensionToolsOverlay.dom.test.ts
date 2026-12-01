@@ -81,7 +81,7 @@ describe('the chat panels\' Extension Tools overlay', () => {
         assert.equal(queue.querySelector('.extension-tool-label').textContent, 'Prompt Queue Editor');
         assert.ok(queue.querySelector('.codicon-list-flat'));
         assert.match(queue.title, /queue of every process run/);
-        assert.match(s.overlay().querySelector('[data-id="telegram"]').title, /opens the Status Page at this section/);
+        assert.match(s.overlay().querySelector('[data-id="mcpServer"]').title, /opens the Status Page at this section/);
         assert.match(s.overlay().querySelector('[data-id="processBranching"]').title, /\(when the running step lists subprocesses or branches\)/);
         const css = read('media', 'chatPanel', 'style.css');
         assert.match(css, /\.modal-popup\.extension-tools-popup \{ width: 90%; max-width: none; \}/);
@@ -115,7 +115,7 @@ describe('the chat panels\' Extension Tools overlay', () => {
         for (const tool of EXTENSION_TOOLS) {
             runs.length = 0;
             assert.equal(await openExtensionTool(tool.id, run), true);
-            assert.deepEqual(runs, [tool.command ? [tool.command] : ['tomAi.statusPage', tool.statusSection]], tool.id);
+            assert.deepEqual(runs, [tool.command ? [tool.command, ...(tool.commandArgs ?? [])] : ['tomAi.statusPage', tool.statusSection]], tool.id);
         }
         runs.length = 0;
         assert.equal(await openExtensionTool('nope', run), false);

@@ -414,7 +414,7 @@ async function handleMessageUnsafe(msg: any): Promise<void> {
           const items = compactionPickItems(compactionPickerState(config as unknown as CompactionPickerConfig), purpose);
           const picked = await vscode.window.showQuickPick(items, {
             title: purpose === 'compaction' ? 'Compaction model' : 'Memory extraction model',
-            placeHolder: purpose === 'compaction' ? 'The model that compacts the history (also on the Status Page, History Compaction)' : 'The model that extracts memory (also on the Status Page, History Compaction)',
+            placeHolder: purpose === 'compaction' ? 'The model that compacts the history (also in the Configuration editor, History Compaction)' : 'The model that extracts memory (also in the Configuration editor, History Compaction)',
           });
           if (picked && setCompactionModel(config as unknown as CompactionPickerConfig, purpose, picked.value)) {
             saveSendToChatConfig(config);
@@ -426,7 +426,7 @@ async function handleMessageUnsafe(msg: any): Promise<void> {
         }
         case 'setCompactionModel': {
           // The compaction / memory-extraction model pickers above the queue:
-          // the same keys the Status Page's History Compaction dropdowns write.
+          // the same keys the Configuration editor's History Compaction choices write.
           const purpose = msg.purpose === 'memory' ? 'memory' : 'compaction';
           const config = loadSendToChatConfig();
           if (!config) { return; }
@@ -1770,7 +1770,7 @@ function buildState(): Record<string, unknown> {
         autoContinue,
         promptTemplates,
         // The compaction / memory-extraction model pickers above the queue,
-        // the same state as the Status Page's History Compaction dropdowns.
+        // the same state as the Configuration editor's History Compaction choices.
         // Night mode (services/nightMode.ts): the headline button's state.
         nightMode: isNightMode(),
         compactionPickers: (() => {

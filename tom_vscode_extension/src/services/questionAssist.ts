@@ -1,6 +1,6 @@
 /**
  * Grill me / Explain in detail on an open question in the MD Browser: the
- * button runs the Assist prompt of that name (chosen on the Status Page)
+ * button runs the Assist prompt of that name (chosen in the Configuration editor)
  * outside the queue, in the ANTHROPIC panel, in a temporary session based on
  * the session the document's work runs in — so it does not wait for a running
  * walk and still knows the context. While the turn works between two

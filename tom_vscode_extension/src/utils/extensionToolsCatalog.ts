@@ -32,8 +32,10 @@ export interface ToolEntry {
     group: ToolGroupId;
     /** One line: what it is for. */
     purpose: string;
-    /** The command its Open button runs (without arguments). */
+    /** The command its Open button runs. */
     command?: string;
+    /** The command's arguments (e.g. the Configuration editor's section). */
+    commandArgs?: unknown[];
     /** Instead of a command: a section of the Status Page (`tomAi.statusPage` with this section). */
     statusSection?: string;
     /** A codicon name. */
@@ -54,8 +56,8 @@ export const EXTENSION_TOOLS: readonly ToolEntry[] = [
         purpose: 'The prompts a todo group walk (`<prefix>*`) sends for each todo: the global ones and the quest\'s own.' },
     { id: 'processTemplates', label: 'Process Template Editor', group: 'prompts', icon: 'file-code', command: 'tomAi.editor.processTemplates',
         purpose: 'The Proceed template: how a process position becomes the prompt it queues.' },
-    { id: 'assistPrompts', label: 'Assist prompts', group: 'prompts', icon: 'lightbulb', statusSection: 'assistPrompts',
-        purpose: 'Grill me, Explain in detail, Finish review round and the other assist prompts (a Status Page section).' },
+    { id: 'assistPrompts', label: 'Assist prompts', group: 'prompts', icon: 'lightbulb', command: 'tomAi.configurationEditor', commandArgs: ['assistPrompts'],
+        purpose: 'Grill me, Explain in detail, Finish review round and the other assist prompts (a section of the Configuration editor).' },
     { id: 'aspectSections', label: 'Aspect Guidelines Editor', group: 'prompts', icon: 'book', command: 'tomAi.editor.aspectSections',
         purpose: 'The guideline aspects of `_ai/aspect_guidelines/` the guideline buttons choose from: name, label, placement, default and each choice\'s text.' },
 
@@ -68,8 +70,8 @@ export const EXTENSION_TOOLS: readonly ToolEntry[] = [
         purpose: 'Prompts sent on a schedule (interval or set times) and the repeated-todo controller.' },
     { id: 'providerSdks', label: 'Provider SDKs', group: 'queue', icon: 'package', command: 'tomAi.providerSdks',
         purpose: 'Install, update and remove the Anthropic SDK and the Agent SDK with its Claude CLI.' },
-    { id: 'telegram', label: 'Telegram', group: 'queue', icon: 'comment-discussion', statusSection: 'telegram',
-        purpose: 'Remote control and notifications through the quest\'s Telegram bot (a Status Page section).' },
+    { id: 'telegram', label: 'Telegram', group: 'queue', icon: 'comment-discussion', command: 'tomAi.configurationEditor', commandArgs: ['telegram'],
+        purpose: 'Remote control and notifications through the quest\'s Telegram bot (a section of the Configuration editor).' },
     { id: 'mcpServer', label: 'MCP server', group: 'queue', icon: 'server', statusSection: 'mcpConfig',
         purpose: 'The standalone MCP server: start / stop, its port, key and tool selection (a Status Page section).' },
 
@@ -184,7 +186,7 @@ export function extensionToolsForWebview(): { groups: ToolGroup[]; tools: Webvie
 export async function openExtensionTool(id: string, run: (command: string, ...args: unknown[]) => Thenable<unknown> | Promise<unknown>): Promise<boolean> {
     const tool = toolById(id);
     if (!tool) { return false; }
-    if (tool.command) { await run(tool.command); } else if (tool.statusSection) { await run('tomAi.statusPage', tool.statusSection); }
+    if (tool.command) { await run(tool.command, ...(tool.commandArgs ?? [])); } else if (tool.statusSection) { await run('tomAi.statusPage', tool.statusSection); }
     return true;
 }
 

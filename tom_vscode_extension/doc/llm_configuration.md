@@ -2,7 +2,7 @@
 
 Reference guide for the **Local LLM**, **Anthropic**, and **History Compaction**
 settings exposed by the Tom VS Code extension (`tom_vscode_extension.json` and
-the Status Page sections that mirror it).
+the Configuration editor, which shows and edits it layer by layer).
 
 The focus of this document is **what each setting actually does in the code
 paths**, including:
@@ -17,7 +17,7 @@ All file references below point under [tom_vscode_extension/src/](../src/).
 
 Edits to `tom_vscode_extension.json` (and to the user-global overlay, by
 default `~/.tom/vscode/tom_vscode_extension.user.yaml`) take effect at the next read,
-whether they are made on the Status Page, by hand or by an agent: the
+whether they are made in the Configuration editor, by hand or by an agent: the
 configuration compares the files' stat on every read and parses them again only
 when they changed. No *Reload Chat Config* or window reload is needed.
 The configuration is read in layers, lowest first: the compiled defaults, the
@@ -79,7 +79,7 @@ cannot set (the compaction models) is refused in the quest layers.
 merge patch against the merged view; without a layer it writes the root's file.
 
 A save through the extension — a section, or the whole configuration of a
-Status Page form — writes only what changed into the root's file, as a merge
+Configuration editor action — writes only what changed into the root's file, as a merge
 patch applied to the file as it is on disk: nothing of the defaults, the
 user-global file or the workspace layer is copied into it, and a key another
 layer defines cannot be removed from there. While the root's file does not
@@ -526,7 +526,7 @@ an Anthropic profile authenticates the same way. The history compactor honours
 `apiStyle` too — see `services/history-compaction.ts` — so a vLLM/llama.cpp
 configuration used as the compaction backend hits the OpenAI path as well.
 
-The Status Page LLM Configurations section surfaces both fields: an **API style** dropdown
+The Configuration editor's LLM Configurations section surfaces both fields: an **API style** dropdown
 (Ollama / OpenAI) and an **API Key Env** input.
 
 ---
@@ -551,7 +551,7 @@ trail bucket, since the wire endpoint is the local model.
 | **`toolTrailKeepRounds`** | Per-config tool-trail keep-rounds (overrides `compaction.toolTrailKeepRounds`). |
 | **`toolTrailCollapseRounds`** / **`toolTrailCollapseChars`** | Per-config collapse thresholds (override the `compaction` ones). |
 
-An Anthropic configuration inherits every one of these unless it sets its own. The Status Page lists the configurations with ⚙ and the values each sets itself; its edit wizard asks for the retention values on a direct configuration — *Use the defaults*, *Keep this configuration's values* or *Customise…* (an empty field inherits) — and keeps the other overrides as they were.
+An Anthropic configuration inherits every one of these unless it sets its own. The Configuration editor shows each configuration's own values (its `anthropic.configurations` entries); the edit wizard (**Edit <configuration>** there) asks for the retention values on a direct configuration — *Use the defaults*, *Keep this configuration's values* or *Customise…* (an empty field inherits) — and keeps the other overrides as they were.
 | `compactionOverride` | `'default' \| 'on' \| 'off'` — per-config override for the global compaction kill switch. |
 | `promptCachingEnabled` | Adds `cache_control` breakpoints on the system prompt, the tool definitions and the newest turn, so each tool-loop round reads the earlier prefix from the cache. Doesn't shrink the prompt; reduces cost. Cache reads and writes show in the live trail's usage block. |
 | `transport` | `'direct'` / `'agentSdk'` / `'vscodeLm'`. Tool-trail enforcement applies to `'direct'` and `'vscodeLm'` (the extension runs both tool loops; VS Code LM has no prompt cache, so its old rounds are stubbed past `toolTrailKeepRounds` every round). |
@@ -807,9 +807,9 @@ behaviour that is genuinely system-wide (e.g. the global kill switch).
 | Field | Default | Where used |
 | --- | --- | --- |
 | `disabled` | `false` | Global kill switch for the automatic builds of the quest history (every `runEveryNRounds` rounds, and the first build when a quest has a trail and no history yet) with their memory extraction, so a disabled compactor makes no LLM/Ollama calls; the **Rebuild history and memory** button still builds. Per-config `compactionOverride` wins. |
-| `compactionModel` | — | The model compaction runs on: `anthropic:<configuration id>` — any Anthropic configuration, on the direct API, the Agent SDK or VS Code LM, called through its own transport — or `localLlm:<configuration id>`. Unset: no compaction. Chosen in the Status Page's History Compaction section ("Compaction model") or above the prompt queue (`compactionPickerState` / `setCompactionModel` serve both). |
-| `memoryExtractionModel` | — | The model memory extraction runs on, written the same way ("Memory extraction model", on the Status Page and above the prompt queue). Unset: no memory extraction. |
-| `llmProvider`, `llmConfigId` | — | The older form: one model for both. Read only while the two keys above are unset; the Status Page writes the two keys and drops these on save. |
+| `compactionModel` | — | The model compaction runs on: `anthropic:<configuration id>` — any Anthropic configuration, on the direct API, the Agent SDK or VS Code LM, called through its own transport — or `localLlm:<configuration id>`. Unset: no compaction. Chosen in the Configuration editor's History Compaction section (`compaction.compactionModel`, a choice list) or above the prompt queue (`compactionPickerState` / `setCompactionModel` serve both). |
+| `memoryExtractionModel` | — | The model memory extraction runs on, written the same way (`compaction.memoryExtractionModel`, in the Configuration editor and above the prompt queue). Unset: no memory extraction. |
+| `llmProvider`, `llmConfigId` | — | The older form: one model for both. Read only while the two keys above are unset; remove them in the Configuration editor once the two keys are set. |
 | `compactionTemplateId` | — | Active compaction template (`compaction.templates[]`). |
 | `memoryExtractionTemplateId` | — | Active memory-extraction template. |
 | `compactionMaxRounds` | `1` | Local-LLM compactor tool loop. |
@@ -872,8 +872,8 @@ read as the compiled default, as everywhere in the section. The older place, a
 top-level `compaction` section of the quest file, is still read (below
 `config.compaction`) and is moved into `config.compaction` at the next
 activation (`migrateQuestExtensionConfig`). Every reader of the configuration
-sees the merged section. A Status Page save writes the root's file, so a key the
-quest layer sets keeps the quest's value until it is changed in the quest file.
+sees the merged section. A write goes into the layer picked in the Configuration editor (the root's file by default); a key the
+quest layer sets keeps the quest's value until it is changed in the quest layer.
 
 ## 8. Example walk-through — a Local LLM on macpro2023 with the new defaults
 
@@ -1027,5 +1027,5 @@ across two consolidated per-quest files by whether the value is host-invariant:
 The raw bot token is **never persisted** — it is resolved at load time from
 `process.env[botTokenEnv]`. Telegram allows only **one `getUpdates` consumer per
 bot token**, so each quest needs its own bot. Full command reference, the
-live-conversation forwarder, the Status Page section, and the one-receiver
+live-conversation forwarder, the Configuration editor's Telegram section, and the one-receiver
 constraint are documented in **[`telegram_integration.md`](telegram_integration.md)**.

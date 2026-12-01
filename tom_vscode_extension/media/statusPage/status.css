@@ -195,3 +195,6 @@
 .sp-tools-label { font-weight: 600; }
 .sp-tools-purpose { opacity: 0.85; font-size: 12px; }
 .sp-section.sp-revealed { outline: 2px solid var(--vscode-focusBorder); }
+/* The header's Configuration editor button and the Configuration section's links (13d_wslayout-4). */
+.sp-header-actions { display: flex; justify-content: flex-end; padding: 4px 0 8px; }
+.sp-config-links { flex-wrap: wrap; gap: 4px; }

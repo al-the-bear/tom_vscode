@@ -332,8 +332,11 @@ describe('Setup New Workspace Folder', () => {
         w.eval(getStatusPanelListenersScript());
         w.eval('attachStatusPanelListeners(true)');
         const panel = page.window.document.querySelector('.sp-panel')!;
-        assert.equal(panel.firstElementChild!.getAttribute('data-section'), 'toolsOverview');
-        const first = panel.firstElementChild!.nextElementSibling!;
+        // The header's Configuration editor button first (13d_wslayout-4), then the overview.
+        assert.equal(panel.firstElementChild!.className, 'sp-header-actions');
+        const overview = panel.firstElementChild!.nextElementSibling!;
+        assert.equal(overview.getAttribute('data-section'), 'toolsOverview');
+        const first = overview.nextElementSibling!;
         assert.equal(first.getAttribute('data-section'), 'setupWorkspace');
         const button = first.querySelector('[data-status-action="setupWorkspaceFolder"]') as unknown as { textContent: string; click(): void };
         assert.equal(button.textContent, 'Setup new workspace folder');

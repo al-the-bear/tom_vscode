@@ -103,19 +103,19 @@ export function routeCompactionTarget<A extends TargetAnthropicConfig, L extends
 ): CompactionRoute<A, L> {
     if (target.kind === 'anthropic') {
         if (!target.configId) {
-            return { error: 'Compaction / memory extraction: no model is chosen — pick one on the Status Page (History Compaction).' };
+            return { error: 'Compaction / memory extraction: no model is chosen — pick one in the Configuration editor (History Compaction).' };
         }
         const configuration = anthropicConfigs.find((c) => c.id === target.configId);
-        if (!configuration) { return { error: `No Anthropic configuration "${target.configId}" for compaction / memory extraction — pick one on the Status Page (History Compaction).` }; }
+        if (!configuration) { return { error: `No Anthropic configuration "${target.configId}" for compaction / memory extraction — pick one in the Configuration editor (History Compaction).` }; }
         const t = configuration.transport;
         return { kind: t === 'agentSdk' ? 'agentSdk' : t === 'vscodeLm' ? 'vscodeLm' : 'direct', configuration };
     }
     if (!target.configId) {
-        return { error: 'Compaction / memory extraction: no model is chosen — pick one on the Status Page (History Compaction).' };
+        return { error: 'Compaction / memory extraction: no model is chosen — pick one in the Configuration editor (History Compaction).' };
     }
     const localConfig = localConfigs.find((c) => c.id === target.configId);
     if (!localConfig) {
-        return { error: `No Local LLM configuration "${target.configId}" for compaction / memory extraction — pick one on the Status Page (History Compaction).` };
+        return { error: `No Local LLM configuration "${target.configId}" for compaction / memory extraction — pick one in the Configuration editor (History Compaction).` };
     }
     return { kind: 'localLlm', localConfig };
 }
@@ -151,7 +151,7 @@ export interface CompactionPickerConfig {
     localLlm?: { configurations?: readonly TargetLocalConfig[] };
 }
 
-/** What both pickers show — the Status Page's History Compaction dropdowns and the prompt queue editor's — from one config. */
+/** What both pickers show — the Configuration editor's History Compaction choices and the prompt queue editor's — from one config. */
 export interface CompactionPickerState {
     /** The chosen model as `encodeCompactionTarget` writes it, '' when none. */
     compactionModel: string;

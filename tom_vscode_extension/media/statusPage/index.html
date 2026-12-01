@@ -23,7 +23,7 @@
 <noscript><div style="color:var(--vscode-errorForeground,#f85149);padding:12px;">JavaScript is disabled in this webview.</div></noscript>
 
 <!-- main.js runs first: it acquires the vscode bridge, publishes the shared
-     globals (window.__statusAvailableLlmTools, window.__tomVscodeApi) that
+     global (window.__tomVscodeApi) that
      listeners.js / completion.js depend on, and requests the initial data. -->
 <script src="{{baseUri}}/main.js"></script>
 <script src="{{baseUri}}/listeners.js"></script>

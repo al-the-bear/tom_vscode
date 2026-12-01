@@ -327,8 +327,8 @@ async function defineCommandline(): Promise<void> {
     if (!execChoice) { console.log('[commandline-handler] defineCommandline: cancelled at exec picker'); return; }
 
     if (execChoice._action === 'addExec') {
-        await vscode.commands.executeCommand('tomAi.statusPage');
-        vscode.window.showInformationMessage('Add executables in the Status Page → Executables section, then try again.');
+        await vscode.commands.executeCommand('tomAi.configurationEditor', 'executables');
+        vscode.window.showInformationMessage('Add executables in the Configuration editor → Executables, then try again.');
         return;
     }
 

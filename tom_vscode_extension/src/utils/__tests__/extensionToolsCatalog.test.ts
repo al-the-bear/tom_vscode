@@ -82,17 +82,17 @@ describe('the overview of editors and pages', () => {
         assert.equal((html.match(/data-status-action="openExtensionTool"/g) ?? []).length, EXTENSION_TOOLS.filter((t) => t.command).length);
         assert.equal((html.match(/data-sp-jump=/g) ?? []).length, EXTENSION_TOOLS.filter((t) => t.statusSection).length);
         const handler = read('src', 'handlers', 'statusPage-handler.ts');
-        assert.match(handler, /<div class="sp-panel">\s*\$\{extensionToolsOverviewHtml\(\)\}/, 'first on the page');
+        assert.match(handler, /<div class="sp-panel">\s*<div class="sp-header-actions">[\s\S]{0,400}?<\/div>\s*\$\{extensionToolsOverviewHtml\(\)\}/, 'first on the page, under the header button');
         assert.doesNotMatch(handler, /data-collapse="editors"/, 'the old Editors section is gone');
         assert.match(handler, /case 'openExtensionTool': \{\s*const tool = toolById\(String\(message\?\.toolId \?\? ''\)\);/, 'by id');
-        assert.match(handler, /await vscode\.commands\.executeCommand\(tool\.command\);/);
+        assert.match(handler, /await vscode\.commands\.executeCommand\(tool\.command, \.\.\.\(tool\.commandArgs \?\? \[\]\)\);/, 'with its arguments (the Configuration editor\'s section)');
         assert.match(read('src', 'extension.ts'), /'tomAi\.statusPage',[\s\S]{0,200}showStatusPageHandler\(typeof section === 'string' \? section : undefined\)/);
     });
 
     test('TC-4: in the page', () => {
         const dom = new JSDOM(`<!DOCTYPE html><body><div class="sp-panel">${extensionToolsOverviewHtml()}
-            <div class="sp-section"><div class="sp-section-header sp-collapsible" data-collapse="telegram"><span class="sp-section-title"><span class="sp-collapse-icon">▶</span> Telegram</span></div>
-            <div class="sp-collapse-content sp-collapsed" id="sp-telegram-content">bot</div></div>
+            <div class="sp-section"><div class="sp-section-header sp-collapsible" data-collapse="mcpConfig"><span class="sp-section-title"><span class="sp-collapse-icon">▶</span> MCP server</span></div>
+            <div class="sp-collapse-content sp-collapsed" id="sp-mcpConfig-content">mcp</div></div>
             <div class="sp-section" data-section="usage">Usage</div></div></body>`, { runScripts: 'outside-only' });
         const window = dom.window as Win;
         const posted: Array<Record<string, unknown>> = [];
@@ -103,11 +103,11 @@ describe('the overview of editors and pages', () => {
         window.eval('attachStatusPanelListeners(true)');
         window.document.querySelector('[data-tool-id="promptQueue"]').click();
         assert.deepEqual(JSON.parse(JSON.stringify(posted.at(-1))), { type: 'statusAction', action: 'openExtensionTool', toolId: 'promptQueue' });
-        window.document.querySelector('[data-sp-jump="telegram"]').click();
-        const content = window.document.getElementById('sp-telegram-content');
+        window.document.querySelector('[data-sp-jump="mcpConfig"]').click();
+        const content = window.document.getElementById('sp-mcpConfig-content');
         assert.equal(content.classList.contains('sp-collapsed'), false, 'opened');
         assert.equal(content.previousElementSibling.querySelector('.sp-collapse-icon').textContent, '▼');
-        assert.ok(scrolled.some((s) => s.includes('Telegram')), 'scrolled to');
+        assert.ok(scrolled.some((s) => s.includes('MCP server')), 'scrolled to');
         window.eval("spRevealSection('usage')");
         assert.ok(scrolled.some((s) => s.startsWith('Usage')), 'a section marked data-section');
         assert.match(read('media', 'statusPage', 'main.js'), /msg\.type === 'revealSection' && typeof spRevealSection === 'function'/);

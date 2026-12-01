@@ -791,7 +791,7 @@ export const SPEC_SET_ANSWER_TOOL = editTool<SpecSetAnswerInput>(
         ...EDIT_PARAMS,
         questionId: { type: 'string', description: 'The question id, e.g. `BQ-81` (from tomAi_specAnnotations).' },
         answer: { type: 'string', description: 'The answer; "" reopens the question.' },
-        author: { type: 'string', description: 'A review member id: writes that member\'s individual answer `**Answer (<id>):**` (§11.9.8) instead of the team answer. Default: the user\'s member id when set (Status Page, Team review); "" writes the team answer.' },
+        author: { type: 'string', description: 'A review member id: writes that member\'s individual answer `**Answer (<id>):**` (§11.9.8) instead of the team answer. Default: the user\'s member id when set (Configuration editor, Team review); "" writes the team answer.' },
         ...AT_PARAM,
     },
     ['file', 'questionId', 'answer'],

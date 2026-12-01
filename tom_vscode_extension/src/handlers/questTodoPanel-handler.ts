@@ -1982,7 +1982,7 @@ async function _handleQuestTodoMessage(msg: any, webview: vscode.Webview): Promi
         case 'qtTodoButton': {
             // The todo detail's buttons, always on Anthropic: Send runs the todo now
             // in the @CHAT panel (its profile and session), Queue adds it to the
-            // prompt queue (staged). The template is the Status Page's Todo buttons
+            // prompt queue (staged). The template is the Configuration editor's Todo buttons
             // setting: the user-action one for Guide me and for a user-action todo,
             // the other one for every other todo (todoButtonTemplates.ts).
             const questId = effectiveQuestId(msg.questId);
@@ -3318,7 +3318,7 @@ function _openYamlFile(questId: string, file: string): void {
 /** Built-in template texts used when config doesn't define them. */
 /**
  * A todo detail button (Send / Queue, Guide me): the todo with the template of
- * `use` (the Status Page's Todo buttons setting), on Anthropic whatever the
+ * `use` (the Configuration editor's Todo buttons setting), on Anthropic whatever the
  * queue's transport — sent now in the @CHAT panel, or added to the queue staged.
  */
 /** The double-click guard of the todo detail's buttons. */
@@ -3335,7 +3335,7 @@ async function _runTodoButton(
     const anthropic = loadSendToChatConfig()?.anthropic;
     const tpl = resolveTodoButtonTemplate(anthropic?.todoButtonTemplates, anthropic?.userMessageTemplates, use);
     if (tpl.missing || !tpl.body) {
-        vscode.window.showWarningMessage(`The Todo buttons template "${tpl.id}" (${TODO_BUTTON_TEMPLATE_INFO[use].label}) is not among the Anthropic templates: choose one on the Status Page (Todo buttons).`);
+        vscode.window.showWarningMessage(`The Todo buttons template "${tpl.id}" (${TODO_BUTTON_TEMPLATE_INFO[use].label}) is not among the Anthropic templates: choose one in the Configuration editor (Todo buttons).`);
         return;
     }
     if (target === 'queue') {
@@ -3471,7 +3471,7 @@ async function _guideMeClosing(todoId: string, questId: string, sourceFile: stri
     const noted: Partial<Omit<questTodo.QuestTodoItem, 'id' | '_sourceFile'>> = note ? { notes: appendTodoNote(todo.notes, note, todayLocalDate()) } : {};
     if (pick.kind === 'queue') {
         if (queueTpl.missing || !queueTpl.body) {
-            vscode.window.showWarningMessage(`The Todo buttons template "${queueTpl.id}" is not among the Anthropic templates: choose one on the Status Page (Todo buttons).`);
+            vscode.window.showWarningMessage(`The Todo buttons template "${queueTpl.id}" is not among the Anthropic templates: choose one in the Configuration editor (Todo buttons).`);
             return;
         }
         if (note) { questTodo.updateTodo(questId, todo.id, noted); }
@@ -3924,7 +3924,7 @@ async function queueTodoAsItem(questId: string, todoId: string, instance = 'pane
         const use = todoButtonTemplateUse(todo!);
         const tpl = resolveTodoButtonTemplate(anthropic?.todoButtonTemplates, anthropic?.userMessageTemplates, use);
         if (tpl.missing || !tpl.body) {
-            void vscode.window.showWarningMessage(`The Todo buttons template "${tpl.id}" (${TODO_BUTTON_TEMPLATE_INFO[use].label}) is not among the Anthropic templates: choose one on the Status Page (Todo buttons).`);
+            void vscode.window.showWarningMessage(`The Todo buttons template "${tpl.id}" (${TODO_BUTTON_TEMPLATE_INFO[use].label}) is not among the Anthropic templates: choose one in the Configuration editor (Todo buttons).`);
             return;
         }
         text = TODO_ITEM_TEXT;

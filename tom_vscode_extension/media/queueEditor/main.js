@@ -1146,7 +1146,7 @@ function renderCompactionPickers(state) {
     const span = link.querySelector('.model-choice-text');
     if (span) { span.textContent = text; }
     link.dataset.value = value;
-    link.title = title + ': ' + text + ' \u2014 the model that ' + what + '; also on the Status Page, History Compaction. Click to choose.';
+    link.title = title + ': ' + text + ' \u2014 the model that ' + what + '; also in the Configuration editor, History Compaction. Click to choose.';
   }
 }
 
