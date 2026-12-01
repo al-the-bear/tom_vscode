@@ -470,10 +470,8 @@ import { addResponseUsage, withLastMessageCacheBreakpoint, withToolsCacheBreakpo
 import type { LiveTrailTokenCounts } from '../services/live-trail';
 import { boundPayloadHistory } from '../services/historyPayloadBound';
 import { applyToolTrailRetention, conversationHasThinking, resolveRetentionCaps, type RetentionMessage } from '../services/toolTrailRetention';
-import { applyQuestCompactionOverride, SECTION_COMPACTION } from '../utils/compactionQuestOverride';
 import { localLlmEndpointText } from '../utils/localLlmEndpoint';
 import { prefixedToolResultContent, SoftInterruptRegistry, toolResultText } from '../services/softInterrupt';
-import { readQuestSection } from '../managers/extensionConfigStore';
 import { liveAspectsForSend } from '../services/aspectGuidelinesStore';
 import { liveAspectChoices } from '../services/aspectChoiceLevels';
 import { placeAspects, type AspectLevelChoices, type AspectTransport } from '../utils/aspectGuidelines';
@@ -1240,25 +1238,16 @@ export class AnthropicHandler {
     }
 
     /**
-     * Read the compaction config section from TomAiConfiguration. Centralised
-     * so the same defaults apply everywhere (sendMessage, background
-     * compaction, background memory extraction).
+     * The compaction settings for this window's quest: the `compaction`
+     * section of TomAiConfiguration, where the quest layer
+     * (`config.compaction` of `extension_config[.<host>].<quest>.yaml`,
+     * src/utils/questConfigLayer.ts) is merged over the workspace's — so one
+     * quest can switch compaction on or change its rhythm while the others keep
+     * the workspace setting; the models stay the workspace's. Centralised so the
+     * same defaults apply everywhere (sendMessage, background compaction,
+     * background memory extraction).
      */
-    /**
-     * The compaction settings for this window's quest: the workspace's
-     * (`compaction` in the extension config), with the quest's own
-     * `compaction` section of `extension_config.<quest>.yaml` applied over it
-     * (src/utils/compactionQuestOverride.ts) — so one quest can switch
-     * compaction on, or use another model, while the others keep the
-     * workspace setting.
-     */
-    private getCompactionConfig(): ReturnType<AnthropicHandler['getWorkspaceCompactionConfig']> {
-        // A missing or unreadable quest file reads as no section (safeReadYaml).
-        const quest = readQuestSection(SECTION_COMPACTION, TwoTierMemoryService.instance.currentQuest() || undefined);
-        return applyQuestCompactionOverride(this.getWorkspaceCompactionConfig(), quest);
-    }
-
-    private getWorkspaceCompactionConfig(): {
+    private getCompactionConfig(): {
         disabled: boolean;
         /** The model compaction runs on (compaction.compactionModel); configId '' = not configured. */
         compactionTarget: CompactionTarget;

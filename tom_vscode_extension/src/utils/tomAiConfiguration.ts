@@ -16,6 +16,7 @@ import {
     BRIDGE_RESTART_DELAY,
 } from './constants';
 import { COMPACT_TRAIL_DEFAULT_MAX_ENTRIES } from './compactTrailTrim';
+import { questFolderOf, questLayerFiles, questOverlayOf, readQuestFile } from './questConfigLayer';
 
 export type TrailConfig = Record<string, unknown>;
 export type BridgeConfig = Record<string, unknown>;
@@ -48,10 +49,15 @@ export interface TomAiConfigDefaults {
  *
  * **The layers** (workspace layout convention § 5): compiled defaults <
  * this user-global file < the root's `.tom/tom_vscode_extension.json` < the
- * workspace folder's `.tom/tom_vscode_extension.json`, deep-merged (objects
- * merged key by key, arrays and scalars replace; `configLayers.ts`). So the
- * user-global file fills in what the shared files leave out, down to single
- * keys inside a section. A missing file is an empty layer.
+ * workspace folder's `.tom/tom_vscode_extension.json` < the quest layer —
+ * the `config:` section of the window's quest's
+ * `_ai/quests/<quest>/config/extension_config.<quest>.yaml` < the same of
+ * this host's `extension_config.<host>.<quest>.yaml` (questConfigLayer.ts) —,
+ * deep-merged (objects merged key by key, arrays and scalars replace;
+ * `configLayers.ts`). So the user-global file fills in what the shared files
+ * leave out, down to single keys inside a section, and a quest sets any key
+ * for itself. A missing file is an empty layer. VS Code settings a reader
+ * checks itself (e.g. `tomAi.configPath`) stay above all of them.
  *
  * A documented `*.sample.yaml` file at the same path ships as part of
  * the extension examples — users rename it to `.yaml` to activate the
@@ -71,7 +77,7 @@ function statEntry(filePath: string): string {
 
 export class TomAiConfiguration {
     private static _instance: TomAiConfiguration | undefined;
-    /** What readers see: defaults < user-global < root layer (the target) < workspace layer. */
+    /** What readers see: defaults < user-global < root layer (the target) < workspace layer < quest < quest-host. */
     private config: Record<string, unknown> = {};
     /**
      * The target file's own content, as parsed: the root layer
@@ -87,6 +93,12 @@ export class TomAiConfiguration {
      * (a symlink to it is read once). Read only, never written.
      */
     private upperLayers: Record<string, unknown>[] = [];
+    /**
+     * The quest layer, lowest first: the `config:` overlays of the window's
+     * quest's file and of its host file (questConfigLayer.ts). Never written by
+     * the saves here; managers/extensionConfigStore.ts writes them.
+     */
+    private questLayers: Record<string, unknown>[] = [];
     /**
      * Raw user-global overlay as parsed from
      * `<homedir>/.tom/vscode/tom_vscode_extension.user.yaml`. Empty
@@ -210,9 +222,20 @@ export class TomAiConfiguration {
         return paths;
     }
 
-    /** The state of the layer files and the user-global overlay, as one comparable string. */
+    /**
+     * The quest layer's files, lowest first: the window's quest's
+     * `extension_config.<quest>.yaml`, then this host's
+     * `extension_config.<host>.<quest>.yaml`; only their `config:` section is read.
+     */
+    questLayerPaths(): string[] {
+        const quest = WsPaths.getWorkspaceQuestId();
+        const files = questLayerFiles(questFolderOf(WsPaths.aiRoot, layoutWorkspaceFolder() ?? '', quest), WsPaths.hostSlug(), quest);
+        return [files.quest, files.host];
+    }
+
+    /** The state of the layer files, the quest files and the user-global overlay (last), as one comparable string. */
     private filesStamp(): string {
-        return [...this.layerPaths(), this.userGlobalConfigPath].map(statEntry).join('|');
+        return [...this.layerPaths(), ...this.questLayerPaths(), this.userGlobalConfigPath].map(statEntry).join('|');
     }
 
     /** Rebuild `config` when a file changed since it was built. */
@@ -263,12 +286,13 @@ export class TomAiConfiguration {
     }
 
     /**
-     * The shared files merged — user-global < root < workspace layer, no
-     * compiled defaults: what `loadSendToChatConfig()` answers. A copy.
+     * The files merged — user-global < root < workspace layer < quest <
+     * quest-host, no compiled defaults: what `loadSendToChatConfig()` answers.
+     * A copy.
      */
     sharedView(): Record<string, unknown> {
         this.refreshIfChanged();
-        return deepMerge(this.userGlobal, this.target, ...this.upperLayers);
+        return deepMerge(this.userGlobal, this.target, ...this.upperLayers, ...this.questLayers);
     }
 
     /**
@@ -291,6 +315,7 @@ export class TomAiConfiguration {
         this.target = {};
         this.targetUnreadable = false;
         this.upperLayers = [];
+        this.questLayers = [];
 
         const filePath = this.configPath;
         const readLayers = () => readConfigLayers(this.layerPaths(), (raw, p) => this.parseConfig(raw, p), undefined, (p) => FsUtils.safeReadFile(p));
@@ -321,6 +346,15 @@ export class TomAiConfiguration {
             } else if (layer.content) {
                 this.upperLayers.push(layer.content);
             }
+        }
+        for (const questFile of this.questLayerPaths()) {
+            const read = readQuestFile(questFile);
+            if (read.unreadable) {
+                logConfigAccess('TomAiConfiguration.reload', questFile, { action: 'parse-failed', note: 'quest layer does not parse — left out' });
+                continue;
+            }
+            const overlay = questOverlayOf(read.content);
+            if (Object.keys(overlay).length) { this.questLayers.push(overlay); }
         }
 
         if (!targetLayer?.exists) {
@@ -358,10 +392,11 @@ export class TomAiConfiguration {
 
     /**
      * Layer the sources — `defaults < user-global < target (root) < workspace
-     * layer` — deep: objects merged key by key, arrays and scalars replace.
+     * layer < quest < quest-host` — deep: objects merged key by key, arrays and
+     * scalars replace.
      */
     private mergeConfig(target: Record<string, unknown>): Record<string, unknown> {
-        return deepMerge(TomAiConfiguration.defaults, this.userGlobal, target, ...this.upperLayers);
+        return deepMerge(TomAiConfiguration.defaults, this.userGlobal, target, ...this.upperLayers, ...this.questLayers);
     }
 
     /** Read the user-global overlay file. Returns `{}` when absent. */
@@ -394,6 +429,8 @@ export class TomAiConfiguration {
         try {
             if (lower.endsWith('.yaml') || lower.endsWith('.yml')) {
                 const doc = parseDocument(raw);
+                // A YAML text with errors does not parse (parseDocument does not throw; its errors are listed).
+                if (doc.errors.length) { return undefined; }
                 const parsed = doc.toJSON();
                 if (parsed && typeof parsed === 'object') {
                     return parsed as Record<string, unknown>;

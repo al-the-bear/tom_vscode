@@ -24,9 +24,40 @@ The configuration is read in layers, lowest first: the compiled defaults, the
 user-global file, the root's `.tom/tom_vscode_extension.json` (the root of the
 Tom workspace, the nearest folder with `.tom/tom_root.yaml`), the workspace
 folder's `.tom/tom_vscode_extension.json` (when it is another file; a symlink to
-the root's is read once). They are merged deep: objects key by key, arrays and
-scalars replace. So the user-global file fills in single keys the shared files
-leave out, also inside a section they define (`utils/configLayers.ts`).
+the root's is read once), then the **quest layer**: the section `config:` of the
+window's quest's `_ai/quests/<quest>/config/extension_config.<quest>.yaml` (every
+host), then the same section of this host's
+`extension_config.<host>.<quest>.yaml`. They are merged deep: objects key by key,
+arrays and scalars replace. So the user-global file fills in single keys the
+shared files leave out, also inside a section they define
+(`utils/configLayers.ts`), and a quest sets any key for itself, on every host or
+on one. VS Code settings a reader checks itself (e.g. `tomAi.configPath`) stay
+above every layer.
+
+**The quest layer** (`utils/questConfigLayer.ts`): any key of
+`tom_vscode_extension.json`, under `config:`, beside the subsystem sections of
+those files (`telegram`, `questRefresh`, `cliServer`, `mcpServer`,
+`aspectGuidelines`, `workspaceFolder`, …), which are no configuration keys and
+keep their own pages:
+
+```yaml
+# _ai/quests/my_quest/config/extension_config.my_quest.yaml
+telegram: { defaultChatId: 7 }   # a subsystem section, not configuration
+config:
+  compaction:
+    disabled: false              # compaction on for this quest only
+  todo:
+    defaultColumns: [id, title]  # an array replaces the workspace's
+```
+
+The compaction and memory-extraction models (`compaction.compactionModel`,
+`memoryExtractionModel`, and the older `llmProvider` / `llmConfigId`) are the
+workspace's alone: in the quest layer they are left out. A change to a quest
+file takes effect at the next read, as for the other files. The quest layer is
+written through `managers/extensionConfigStore.ts` (`setQuestConfigKey`,
+`updateQuestConfigOverlay`): under the file's lock, re-read there, written
+atomically, every other section kept; a quest file that does not parse is left
+out of the merge and refuses writes. The saves below never write a quest file.
 A save through the extension — a section, or the whole configuration of a
 Status Page form — writes only what changed into the root's file, as a merge
 patch applied to the file as it is on disk: nothing of the defaults, the
@@ -800,28 +831,29 @@ and the folders then empty, once (`src/services/questHistory.ts`).
 
 ---
 
-### Per-quest override (`config/extension_config.<quest>.yaml`, section `compaction`)
+### Per-quest compaction (the quest layer's `config.compaction`)
 
 The `compaction` section above applies to every quest that reads this config
-file. A quest can override part of it in its own machine-independent
-`_ai/quests/<quest>/config/extension_config.<quest>.yaml`, so compaction runs for that
-quest only, or with other sizes or templates. The models are the workspace's
-alone: a quest cannot choose them.
+file. A quest can change part of it in its quest layer — `config.compaction` of
+`_ai/quests/<quest>/config/extension_config.<quest>.yaml`, or of this host's
+`extension_config.<host>.<quest>.yaml` — so compaction runs for that quest only,
+or with other sizes or templates. The models are the workspace's alone: a quest
+cannot choose them.
 
 ```yaml
-compaction:
-  disabled: false               # on for this quest, whatever the workspace says
-  runEveryNRounds: 10
+config:
+  compaction:
+    disabled: false             # on for this quest, whatever the workspace says
+    runEveryNRounds: 10
 ```
 
-The keys taken are `disabled`, `compactionTemplateId`, `memoryExtractionTemplateId`,
-`runMemoryExtractionOnCompaction`, `archiveHistoryEveryTurn` and the counts
-(`runEveryNRounds`, `rawTurnsKept`, `maxHistoryTokens`, `historyMaxChars`,
-`memoryMaxChars`, `compactionMaxRounds`, `toolTrailMaxResultChars`,
-`toolTrailKeepRounds`, `fullTrailMaxTurns`, `rebuildFromLastNPrompts`); a
-value of the wrong type is ignored (`src/utils/compactionQuestOverride.ts`).
-The Anthropic handler applies it for the window's quest; the Status Page and
-the Local LLM handler show and use the workspace setting.
+Any other key of the section may be set there; a value of the wrong type is
+read as the compiled default, as everywhere in the section. The older place, a
+top-level `compaction` section of the quest file, is still read (below
+`config.compaction`) and is moved into `config.compaction` at the next
+activation (`migrateQuestExtensionConfig`). Every reader of the configuration
+sees the merged section. A Status Page save writes the root's file, so a key the
+quest layer sets keeps the quest's value until it is changed in the quest file.
 
 ## 8. Example walk-through — a Local LLM on macpro2023 with the new defaults
 

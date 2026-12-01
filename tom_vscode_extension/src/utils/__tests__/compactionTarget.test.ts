@@ -31,7 +31,7 @@ import {
     compactionTargetChoices, encodeCompactionTarget, parseCompactionTarget, resolveCompactionTarget, routeCompactionTarget,
     runTargetCall, type InternalCallRunners,
 } from '../compactionTarget';
-import { applyQuestCompactionOverride } from '../compactionQuestOverride';
+import { questOverlayOf } from '../questConfigLayer';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -112,9 +112,9 @@ describe('compaction and memory-extraction targets', () => {
     });
 
     test('CT-6: no per-quest model', () => {
-        const ws = { llmConfigId: 'a', compactionModel: 'anthropic:a', disabled: false };
-        const out = applyQuestCompactionOverride(ws, { llmProvider: 'anthropic', llmConfigId: 'b', compactionModel: 'localLlm:x', memoryExtractionModel: 'localLlm:y', disabled: true });
-        assert.deepEqual(out, { llmConfigId: 'a', compactionModel: 'anthropic:a', disabled: true });
+        // The quest layer (questConfigLayer.ts) leaves the models out; the rest of the quest's compaction section stays.
+        const quest = { config: { compaction: { llmProvider: 'anthropic', llmConfigId: 'b', compactionModel: 'localLlm:x', memoryExtractionModel: 'localLlm:y', disabled: true } } };
+        assert.deepEqual(questOverlayOf(quest), { compaction: { disabled: true } });
     });
 
     test('CT-7: wired', () => {

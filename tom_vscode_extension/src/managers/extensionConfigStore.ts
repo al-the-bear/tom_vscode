@@ -19,9 +19,15 @@
  *     carries the host slug to avoid clobbering across machines.
  *
  * Both files are *section* documents: each subsystem owns one top-level key
- * (`questRefresh`, `telegram`, `cliServer`, `mcpServer`). Reads/writes are
+ * (`questRefresh`, `telegram`, `cliServer`, `mcpServer`, …). Reads/writes are
  * section-scoped and preserve unknown sections, so the subsystems never tread on
- * each other when they share a file.
+ * each other when they share a file. Every write takes the file's lock, re-reads
+ * it there and writes atomically (utils/questConfigLayer.ts).
+ *
+ * The section `config:` is the quest layer of the extension configuration: keys
+ * of `tom_vscode_extension.json` for this quest (the quest file) and this host
+ * (the host file), merged by TomAiConfiguration after the workspace layer. Its
+ * writers are {@link readQuestConfigOverlay} / {@link updateQuestConfigOverlay}.
  *
  * This module is intentionally low-level (depends only on `utils/`), so any
  * handler/manager can import it without an import cycle.
@@ -31,8 +37,11 @@ import { layoutWorkspaceFolder } from '../utils/workspaceLayout';
 import * as path from 'path';
 import { WsPaths } from '../utils/workspacePaths';
 import { FsUtils } from '../utils/fsUtils';
+import { logConfigAccess } from '../utils/toolLog';
 import { sanitizeQuestSegment } from '../utils/questPaths';
-import { hostExtensionConfigFile, sharedExtensionConfigFile } from '../utils/questConfigFiles';
+import {
+    QUEST_CONFIG_SECTION, migrateQuestFileCompaction, questFolderOf, questLayerFiles, questOverlayOf, updateQuestFile,
+} from '../utils/questConfigLayer';
 import {
     getMcpServerSettings,
     type McpServerConfig,
@@ -73,8 +82,7 @@ function resolveQuestId(questId?: string): string {
 
 /** Absolute path of the folder `_ai/quests/{questId}`, with a workspace fallback. */
 function questFolderPath(safeQuest: string): string {
-    const wsRoot = layoutWorkspaceFolder() ?? '';
-    return WsPaths.ai('quests', safeQuest) || path.join(wsRoot, '_ai', 'quests', safeQuest);
+    return questFolderOf(WsPaths.aiRoot, layoutWorkspaceFolder() ?? '', safeQuest);
 }
 
 /** Absolute path of `_ai/quests/{questId}/{fileName}` (the legacy per-subsystem files' place). */
@@ -85,13 +93,13 @@ function questFilePath(safeQuest: string, fileName: string): string {
 /** Path to the machine-INDEPENDENT quest config file. */
 export function questConfigPath(questId?: string): string {
     const safeQuest = resolveQuestId(questId);
-    return sharedExtensionConfigFile(questFolderPath(safeQuest), safeQuest);
+    return questLayerFiles(questFolderPath(safeQuest), WsPaths.hostSlug(), safeQuest).quest;
 }
 
 /** Path to the machine-SPECIFIC quest config file. */
 export function machineConfigPath(questId?: string): string {
     const safeQuest = resolveQuestId(questId);
-    return hostExtensionConfigFile(questFolderPath(safeQuest), WsPaths.hostSlug(), safeQuest);
+    return questLayerFiles(questFolderPath(safeQuest), WsPaths.hostSlug(), safeQuest).host;
 }
 
 // ============================================================================
@@ -123,14 +131,13 @@ function readSection<T = any>(filePath: string, key: string): T | undefined {
     return value === undefined ? undefined : (value as T);
 }
 
+/** Set (or with `undefined` remove) one section under the file's lock, the others kept as they are then. */
 function writeSection(filePath: string, key: string, value: unknown): void {
-    const doc = readDoc(filePath);
-    if (value === undefined) {
-        delete doc[key];
-    } else {
-        doc[key] = value;
-    }
-    FsUtils.safeWriteYaml(filePath, doc);
+    updateQuestFile(filePath, (doc) => {
+        const next: Doc = { ...doc };
+        if (value === undefined) { delete next[key]; } else { next[key] = value; }
+        return next;
+    });
 }
 
 /** Read one section of the machine-independent quest file. */
@@ -151,6 +158,53 @@ export function writeQuestSection(key: string, value: unknown, questId?: string)
 /** Write one section of the machine-specific file, preserving others. */
 export function writeMachineSection(key: string, value: unknown, questId?: string): void {
     writeSection(machineConfigPath(questId), key, value);
+}
+
+// ============================================================================
+// The quest layer of the extension configuration (section `config:`)
+// ============================================================================
+
+/** Which quest file holds a quest-layer value: the quest's (every host) or this host's. */
+export type QuestLayerScope = 'quest' | 'host';
+
+function scopePath(scope: QuestLayerScope, questId?: string): string {
+    return scope === 'host' ? machineConfigPath(questId) : questConfigPath(questId);
+}
+
+/**
+ * The configuration keys the quest (`scope: 'quest'`) or this host's quest file
+ * (`'host'`) sets — what TomAiConfiguration merges after the workspace layer.
+ */
+export function readQuestConfigOverlay(scope: QuestLayerScope, questId?: string): Doc {
+    return questOverlayOf(readDoc(scopePath(scope, questId)));
+}
+
+/**
+ * Change the configuration keys of the quest layer: `apply` gets the file's
+ * `config:` section as it is under the lock (`{}` when absent) and answers the
+ * new one; an empty result removes the section. The other sections are kept.
+ * Answers the section written. Throws — nothing written — when the file does
+ * not parse or its lock is not had.
+ */
+export function updateQuestConfigOverlay(scope: QuestLayerScope, apply: (config: Doc) => Doc, questId?: string): Doc {
+    let written: Doc = {};
+    updateQuestFile(scopePath(scope, questId), (doc) => {
+        const current = doc[QUEST_CONFIG_SECTION];
+        const next = apply(current && typeof current === 'object' && !Array.isArray(current) ? { ...(current as Doc) } : {});
+        written = next;
+        const out: Doc = { ...doc };
+        if (Object.keys(next).length) { out[QUEST_CONFIG_SECTION] = next; } else { delete out[QUEST_CONFIG_SECTION]; }
+        return out;
+    });
+    return written;
+}
+
+/** Set one top-level configuration key (`undefined`: remove it) in the quest layer. */
+export function setQuestConfigKey(scope: QuestLayerScope, key: string, value: unknown, questId?: string): void {
+    updateQuestConfigOverlay(scope, (config) => {
+        if (value === undefined) { delete config[key]; } else { config[key] = value; }
+        return config;
+    }, questId);
 }
 
 // ============================================================================
@@ -290,6 +344,21 @@ export function migrateQuestExtensionConfig(questId?: string): void {
     migrateLegacyTelegram(safeQuest);
     migrateLegacyAutostart(safeQuest);
     migrateLegacyMcpServerSettings(safeQuest);
+    migrateLegacyCompactionOverride(safeQuest);
+}
+
+/**
+ * The older per-quest compaction override (a top-level `compaction` section of
+ * the quest file) becomes `config.compaction`, the quest layer's. Idempotent.
+ */
+function migrateLegacyCompactionOverride(safeQuest: string): void {
+    const file = questConfigPath(safeQuest);
+    try {
+        if (migrateQuestFileCompaction(file)) { logConfigAccess('extensionConfigStore.migrate', file, { action: 'migrated', note: 'compaction → config.compaction' }); }
+    } catch (err) {
+        // Read as it is meanwhile (questOverlayOf takes the older section too); migrated at the next activation.
+        logConfigAccess('extensionConfigStore.migrate', file, { action: 'migrate-failed', note: err instanceof Error ? err.message : String(err) });
+    }
 }
 
 function migrateLegacyQuestRefresh(safeQuest: string): void {
