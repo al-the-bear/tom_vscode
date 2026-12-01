@@ -147,6 +147,7 @@ export const CATEGORY_MAP: Record<string, string[]> = {
     ],
     'Past Calls & Prompts': [
         'tomAi_getPromptPair',
+        'tomAi_getToolUseStats',
         'tomAi_listPastToolCalls',
         'tomAi_listPromptPairs',
         'tomAi_readPastToolResult',

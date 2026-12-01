@@ -139,7 +139,7 @@ import { ensureRunId, iterationKeyFor } from '../utils/queueIterations';
 import { emitNotifications } from '../services/notificationLog';
 import { queueItemDraft } from '../utils/notificationDrafts';
 import { DEFAULT_RUN_SESSION, canonicalSessionName, isRunDefaultSession } from '../utils/runSessions';
-import { emitRunPaused, emitRunResumed, type HoldingItem } from '../services/userNotificationEmitter';
+import { dismissQueueHoldNotices, emitRunPaused, emitRunResumed, type HoldingItem } from '../services/userNotificationEmitter';
 import { hasUnresolvedDecisions, normaliseTodoDecisions } from '../utils/todoDecisions';
 
 // ============================================================================
@@ -1625,7 +1625,7 @@ export class PromptQueueManager {
      * paused (`holdPausedRun`), when the run's `autoResumeHeld` is on, its auto-send was not set since, and no
      * other item of it is still held by a hold that paused it. A run the user paused stays paused.
      */
-    private _resumeRunsAfterHolds(released: readonly QueuedPrompt[]): void {
+    private _resumeRunsAfterHolds(released: readonly QueuedPrompt[], why = 'no longer held (blocker completed or decisions answered)'): void {
         const runs = new Map<string, QueuedPrompt[]>();
         for (const item of released) {
             if (!item.holdPausedRun) { continue; }
@@ -1640,12 +1640,23 @@ export class PromptQueueManager {
                 logQueue(`Run ${run}: held item(s) ${items.map((i) => i.id).join(', ')} released; not resumed (${settings.autoSend ? 'it sends already' : !settings.autoResumeHeld ? 'auto-resume after a hold is off' : 'another item of it is still held'})`);
                 continue;
             }
-            const why = `${items.map((i) => i.id).join(', ')} no longer held (blocker completed or decisions answered)`;
-            logQueue(`Run ${run} resumed by itself: ${why}`);
-            emitRunResumed(run, why, items[0]?.id);
+            const reason = `${items.map((i) => i.id).join(', ')} ${why}`;
+            logQueue(`Run ${run} resumed by itself: ${reason}`);
+            emitRunResumed(run, reason, items[0]?.id);
             this.setRunAutoSend(run, true);
         }
         if (runs.size) { this.persist(); }
+    }
+
+    /**
+     * The user took held `item` out of its hold (`todo-blocked` or `decision-needed` → staged or pending): its
+     * hold notices are dismissed in USER NOTIFICATIONS, and the run its hold paused goes on as when the hold is
+     * over by itself ({@link _resumeRunsAfterHolds}: only when the hold had switched the run's auto-send off).
+     * The walk position stays: a later Pending resumes at the same todo.
+     */
+    private _releaseStoppedHold(item: QueuedPrompt, fromStatus: QueuedPromptStatus): void {
+        dismissQueueHoldNotices(item.id);
+        this._resumeRunsAfterHolds([item], `no longer held (moved from ${fromStatus} to ${item.status} by the user)`);
     }
 
     /**
@@ -3101,8 +3112,10 @@ export class PromptQueueManager {
         // and skip the interrupted rep; its only exits are resume or staged.
         if (item.status === 'interrupted') { return false; }
         if (item.status === 'todo-blocked') { delete item.blockedOn; delete item.blockedTodo; }
+        const wasHeld = fromStatus === 'todo-blocked' || fromStatus === 'decision-needed';
         item.status = status;
         logQueue(`Status changed: id=${item.id}, from=${fromStatus} → to=${item.status}`);
+        if (wasHeld) { this._releaseStoppedHold(item, fromStatus); }
         this.persist();
         this._onDidChange.fire();
         
@@ -3135,6 +3148,7 @@ export class PromptQueueManager {
                 delete item.blockedOn;
                 delete item.blockedTodo;
                 item.status = 'staged';
+                this._releaseStoppedHold(item, fromStatus);
             }
         }
         if (PARKED_QUEUE_STATUSES.includes(item.status)) {

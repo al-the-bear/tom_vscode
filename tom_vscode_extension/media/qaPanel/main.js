@@ -3,23 +3,24 @@
 // first, answered ones from the journals and the trail, process decisions), the
 // Answers tab (tomAi_answerUser, unread first) and the Decisions tab (the
 // todos' decisions). A search narrows the Questions and Answers lists (posts
-// search {query}). An open question or picker shows the queue editor's ask panel
-// (media/shared/queueEntryRenderFunctions.js renderItemAsks); its Send, choices,
-// Give me more details, prompts, Choose and Dismiss post answerAsk {key,
-// response}; an open MD Browser ask has Show document (posts showAsk {key}). The
-// shared renderers' onclick attributes do not run under the page's CSP: their
-// buttons are handled here by their data attributes.
+// search {query}). An open ask of any window — a question, a picker, a tool
+// approval, a plan proposal, an MD Browser ask — shows its card
+// (media/shared/interactionCards.js, the retired user-input panel's), which posts
+// the panel's own messages (submit, answers, choice, moreDetails, approval, plan,
+// picker, reveal) with the ask's id; the host answers it here or in its window.
+// A card is kept while its ask stays open, so typed text survives a refresh.
 // Host: src/handlers/qaPanel-handler.ts posts {type: 'state', tab, filter,
 // currentQuest, allQuests, quests, counts, questions, selected, decisions,
 // total, unread, limit} whenever something changes. The tabs post tab; the
 // filter posts filter; the list posts select (key); a stored answer's
 // suggested todo posts addTodo, a suggested prompt copyPrompt, its own buttons
-// delete / markUnread, the bar deleteRead / deleteAll; an open decision posts
-// answerDecision {key, answer}. Every answer given shows its question blocks
+// delete / markUnread, the bar deleteRead / deleteAll. The Decisions tab posts
+// writeDecision {quest, todoId, index, text} as the user types (never the
+// status) and releaseDecisions {quest, todoId} for Reset todo / Answer done. Every answer given shows its question blocks
 // (options as buttons, the agent's answer marked, a text field each) and the
 // user's words; Send prompt and Give me more details post answerPrompt
 // {kind: 'send' | 'details', key, picks: {<block id>: {letter, text}}, userText}.
-/* global acquireVsCodeApi, renderItemAsks, escapeJsSingleQuoted, waitUiState, askToggleChoice, askChoiceAct, askSend, askPickSend, askDraft, askPickToggle -- media/shared/queueEntryUtils.js, queueEntryRenderFunctions.js */
+/* global acquireVsCodeApi */
 (function () {
     var vscode = acquireVsCodeApi();
     var INIT = window.__INIT__ || {};
@@ -38,8 +39,10 @@
     var detail = document.getElementById('detail');
     /** The todo records shown, by `<answer id>|<index>`, kept across refreshes. */
     var expanded = {};
-    /** What the user typed into an open decision, by its key, kept across refreshes. */
-    var drafts = {};
+    /** What the user typed into a decision field, by `<quest>|<todo>|<index>`, kept across refreshes until written back. */
+    var decDrafts = {};
+    /** Which Decisions sections are open (by `<quest>|<todo>`), the user's choice, kept across refreshes. */
+    var openSections = {};
     /** An answer's picks per question block, by the answer's key: {<block id>: {letter, text}}, kept across refreshes. */
     var picks = {};
     /** The user's words under an answer, by the answer's key. */
@@ -62,9 +65,19 @@
     function hostLabel(host) { return host ? host : 'unknown host'; }
     var KIND_ICON = { question: 'question', answerGiven: 'comment', decision: 'git-merge' };
     var KIND_LABEL = { question: 'Question', answerGiven: 'Answer given', decision: 'Process decision' };
-    // The shared ask panel answers through these globals (askPost → postItemAsk; a selection → render).
-    window.postItemAsk = function (key, _askId, response) { vscode.postMessage({ type: 'answerAsk', key: key, response: response }); };
-    window.render = function () { renderDetail(); };
+    /** The cards of open asks, by the ask's id: built once, kept while it is open (typed text survives). */
+    var cards = {};
+    function cardOf(interaction) {
+        if (!window.TomInteractionCards) { return null; }
+        if (!cards[interaction.id]) { cards[interaction.id] = window.TomInteractionCards.build(interaction, function (msg) { vscode.postMessage(msg); }); }
+        return cards[interaction.id];
+    }
+    /** Drop the cards of asks no longer listed open. */
+    function pruneCards() {
+        var open = {};
+        (state.questions || []).forEach(function (r) { if (r.open && r.liveId) { open[r.liveId] = true; } });
+        Object.keys(cards).forEach(function (id) { if (!open[id]) { delete cards[id]; } });
+    }
     /** The list of the shown tab. */
     function tabRows() { return (state.tab === 'answers' ? state.answers : state.questions) || []; }
 
@@ -146,13 +159,8 @@
     function renderQuestion(a) {
         var html = '<h1 class="title">' + esc(a.title || 'Question') + '</h1>' + metaLine(a);
         if (a.live) {
-            // Open now: answered right here (a question or picker), or shown where it waits (an MD Browser ask).
-            html += '<div class="live-where">Open in ' + esc(a.live.where) + '.</div>';
-            if (a.ask && typeof renderItemAsks === 'function') {
-                return html + '<div class="inline-ask">' + renderItemAsks({ id: a.key, status: 'sending', askViews: [a.ask] }, escapeJsSingleQuoted(String(a.key))) + '</div>';
-            }
-            return html + '<div class="question">' + esc(a.mdFile || '') + '</div>'
-                + '<div class="answer-actions"><div class="buttons"><button class="btn" data-action="showAsk" title="' + esc(a.live.mine ? 'Bring the document forward in the MD Browser' : 'Bring that window and the document to the front') + '">Show document</button></div></div>';
+            // Open now: its card (answered right here, or shown where it waits).
+            return html + '<div class="live-where">Open in ' + esc(a.live.where) + '.</div><div class="live-card"></div>';
         }
         (a.questions || []).forEach(function (q, i) {
             html += '<div class="question"><b>' + (i + 1) + '.</b> ' + esc(q) + '</div>';
@@ -253,34 +261,79 @@
             return;
         }
         detail.innerHTML = renderQuestion(a);
+        // An open ask: its card, built once and kept while the ask is open.
+        var slot = detail.querySelector('.live-card');
+        if (slot && a.interaction) {
+            var card = cardOf(a.interaction);
+            if (card) { slot.appendChild(card); } else { slot.textContent = 'This kind of ask is answered where it waits.'; }
+        }
     }
 
+    /** A Decisions section is open: the user's choice, else open while its todo waits in decision-needed. */
+    function sectionOpen(t) { return openSections[t.key] !== undefined ? openSections[t.key] : t.waiting; }
+    /** What a decision field shows: the user's draft while it is not yet written back, else the todo's answer. */
+    function fieldText(t, d) {
+        var k = t.key + '|' + d.index;
+        if (decDrafts[k] !== undefined) {
+            if ((decDrafts[k] || '').trim() === (d.decision || '')) { delete decDrafts[k]; } else { return decDrafts[k]; }
+        }
+        return d.decision || '';
+    }
+
+    /**
+     * The Decisions tab: one foldable section per todo with decisions — its id, title, status and quest on top,
+     * then the summary of its description, the description and its work analysis, and each decision with its
+     * question, its option letters and a field that writes into the todo as you type (never its status). Reset
+     * todo / Answer done takes a todo out of decision-needed; a todo in progress, completed or cancelled is read-only.
+     */
     function renderDecisions() {
         var rows = state.decisions || [];
         if (!rows.length) {
             pageDecisions.innerHTML = '<div class="empty">No todo of ' + esc((state.quests || []).join(', ') || 'this filter') + ' has decisions.</div>';
             return;
         }
-        var open = rows.filter(function (d) { return d.open; }).length;
-        pageDecisions.innerHTML = '<div class="dec-head">' + open + ' open · ' + (rows.length - open) + ' answered</div>' + rows.map(function (d) {
-            var html = '<div class="decision' + (d.open ? ' open' : '') + (d.isNew ? ' new' : '') + '" data-key="' + esc(d.key) + '">'
-                + '<div class="dec-title">' + (d.open ? '<span class="codicon codicon-question"></span> ' : '<span class="codicon codicon-check"></span> ')
-                + '<b>' + esc(d.summary) + '</b>' + (d.isNew ? ' <span class="badge">new</span>' : '') + '</div>'
-                + '<div class="meta"><span class="id">' + esc(d.todoId) + '</span><span>' + esc(d.todoTitle) + '</span><span>' + esc(d.quest) + '</span>'
-                + '<span>' + esc(d.archived ? 'archived' : d.todoStatus) + '</span>' + (d.time ? '<span>' + esc(time(d.time)) + '</span>' : '') + '</div>'
-                + (d.neededHtml ? '<div class="needed">' + d.neededHtml + '</div>' : '');
-            if (d.open) {
-                html += '<div class="answer-form">'
-                    + (d.options && d.options.length ? '<div class="options">' + d.options.map(function (o) {
-                        return '<button class="btn secondary" data-option="' + esc(o) + '">(' + esc(o) + ')</button>';
-                    }).join(' ') + '</div>' : '')
-                    + '<textarea data-draft="' + esc(d.key) + '" placeholder="Your decision">' + esc(drafts[d.key] || '') + '</textarea>'
-                    + '<button class="btn" data-save="' + esc(d.key) + '">Save</button></div>';
-            } else {
-                html += '<div class="decided"><span class="muted">Decision:</span> ' + esc(d.decision || '(not decided)') + '</div>';
+        var focusKey = document.activeElement && document.activeElement.getAttribute ? document.activeElement.getAttribute('data-dec-field') : null;
+        var waiting = rows.filter(function (t) { return t.waiting; }).length;
+        pageDecisions.innerHTML = '<div class="dec-head">' + waiting + ' waiting for your decisions · ' + (rows.length - waiting) + ' done</div>' + rows.map(function (t) {
+            var open = sectionOpen(t);
+            var html = '<section class="dec-todo' + (t.waiting ? ' waiting' : ' done') + (t.editable ? '' : ' read-only') + (t.isNew ? ' new' : '') + '" data-key="' + esc(t.key) + '">'
+                + '<div class="dec-todo-head" data-fold="' + esc(t.key) + '" title="' + (open ? 'Fold' : 'Open') + '">'
+                + '<span class="codicon codicon-chevron-' + (open ? 'down' : 'right') + '"></span>'
+                + '<span class="todo-id" title="' + esc(t.quest + '/' + t.todoId) + '">' + esc(t.todoId) + '</span>'
+                + '<b class="dec-todo-title">' + esc(t.title) + '</b>'
+                + '<span class="status status-' + esc(t.status) + '">' + esc(t.status) + '</span>'
+                + (t.waiting ? '' : '<span class="done-mark"><span class="codicon codicon-check"></span> done</span>')
+                + '<span class="muted">' + esc(t.quest) + '</span>'
+                + (t.isNew ? ' <span class="badge">new</span>' : '') + '</div>';
+            if (open) {
+                html += '<div class="dec-todo-body">'
+                    + (t.descriptionSummary ? '<div class="dec-summary">' + esc(t.descriptionSummary) + '</div>' : '')
+                    + (t.descriptionHtml ? '<details class="dec-description"><summary>Description</summary><div class="answer">' + t.descriptionHtml + '</div></details>' : '')
+                    + (t.workAnalysisHtml ? '<details class="dec-work-analysis"><summary>Work analysis</summary><div class="answer">' + t.workAnalysisHtml + '</div></details>' : '')
+                    + t.decisions.map(function (d) {
+                        var k = t.key + '|' + d.index;
+                        return '<div class="dec-item" data-index="' + d.index + '">'
+                            + '<div class="dec-title">' + (d.decision ? '<span class="codicon codicon-check"></span> ' : '<span class="codicon codicon-question"></span> ') + '<b>' + esc(d.summary) + '</b></div>'
+                            + (d.neededHtml ? '<div class="needed">' + d.neededHtml + '</div>' : '')
+                            + (t.editable && d.options && d.options.length ? '<div class="options">' + d.options.map(function (o) {
+                                return '<button class="btn secondary" data-dec-option="' + esc(o) + '" data-dec-field="' + esc(k) + '">(' + esc(o) + ')</button>';
+                            }).join(' ') + '</div>' : '')
+                            + '<textarea class="dec-field" rows="3" data-dec-field="' + esc(k) + '" data-quest="' + esc(t.quest) + '" data-todo="' + esc(t.todoId) + '" data-index="' + d.index + '"'
+                            + (t.editable ? '' : ' readonly') + ' placeholder="' + (t.editable ? 'Your decision (saved as you type)' : 'Read-only: the todo is ' + esc(t.status)) + '">' + esc(fieldText(t, d)) + '</textarea>'
+                            + '</div>';
+                    }).join('')
+                    + '<div class="dec-bar">'
+                    + (t.waiting && t.editable
+                        ? '<button class="btn" data-release="' + esc(t.key) + '" data-quest="' + esc(t.quest) + '" data-todo="' + esc(t.todoId) + '" title="Take the todo out of decision-needed: ' + (t.isGroup ? 'group' : 'not-started') + '. The answers stay editable until the todo is in progress.">Reset todo / Answer done</button>'
+                        : (t.editable ? '<span class="muted">Done: the answers can still be changed until the todo is in progress.</span>' : '<span class="muted">Read-only: the todo is ' + esc(t.status) + '.</span>'))
+                    + '</div></div>';
             }
-            return html + '</div>';
+            return html + '</section>';
         }).join('');
+        if (focusKey) {
+            var again = pageDecisions.querySelector('textarea[data-dec-field="' + focusKey.replace(/"/g, '\\"') + '"]');
+            if (again) { again.focus(); again.setSelectionRange(again.value.length, again.value.length); }
+        }
     }
 
     function render() {
@@ -341,41 +394,9 @@
         if (item) { vscode.postMessage({ type: 'select', key: item.getAttribute('data-key') }); }
     });
 
-    /** A click in the shared ask panel of an open ask. Answers whether it was one. */
-    function askPanelClick(ev) {
-        var askEl = ev.target.closest('.item-ask');
-        if (!askEl || !state || !state.selected) { return false; }
-        var key = state.selected.key;
-        var askId = askEl.getAttribute('data-ask');
-        var choice = ev.target.closest('[data-ask-choice]');
-        if (choice) {
-            var view = waitUiState('__askViews')[askId];
-            var c = view && (view.data.choices || []).filter(function (x) { return x.id === choice.getAttribute('data-ask-choice'); })[0];
-            if (c && c.kind === 'answer') { askToggleChoice(askId, Number(choice.getAttribute('data-question')), c.id); } else if (c) { askChoiceAct(key, askId, c.id); }
-            return true;
-        }
-        var prompt = ev.target.closest('[data-ask-prompt]');
-        if (prompt) { askSend(key, askId, Number(prompt.getAttribute('data-ask-prompt'))); return true; }
-        var act = ev.target.closest('[data-ask-action]');
-        if (act) {
-            var what = act.getAttribute('data-ask-action');
-            if (what === 'send') { askSend(key, askId); }
-            else if (what === 'details') { askSend(key, askId, 'details'); }
-            else if (what === 'choose' || what === 'dismiss') { askPickSend(key, askId, what === 'dismiss'); }
-            // Open question: the user-input panel (this window) — not offered for another window's here.
-            return true;
-        }
-        return true;
-    }
-
-    detail.addEventListener('change', function (ev) {
-        var t = ev.target;
-        var askEl = t.closest('.item-ask');
-        if (askEl && t.hasAttribute('data-ask-pick')) { askPickToggle(askEl.getAttribute('data-ask'), Number(t.getAttribute('data-ask-pick')), t.type === 'checkbox', t.checked); }
-    });
-
     detail.addEventListener('click', function (ev) {
-        if (askPanelClick(ev)) { return; }
+        // A card's own buttons post through its sink.
+        if (ev.target.closest('.ui-card')) { return; }
         var pickBtn = ev.target.closest('button[data-pick]');
         if (pickBtn && state && state.selected) {
             var blockId = pickBtn.closest('.qblock').getAttribute('data-block');
@@ -397,7 +418,6 @@
             return;
         }
         if (action === 'addTodo' || action === 'copyPrompt') { vscode.postMessage({ type: action, id: id, index: index }); return; }
-        if (action === 'showAsk') { vscode.postMessage({ type: 'showAsk', key: state.selected.key }); return; }
         if (action === 'sendPrompt' || action === 'moreDetails') {
             var key = state.selected.key;
             vscode.postMessage({ type: 'answerPrompt', kind: action === 'sendPrompt' ? 'send' : 'details', key: key, picks: picks[key] || {}, userText: words[key] || '' });
@@ -408,11 +428,7 @@
 
     detail.addEventListener('input', function (ev) {
         if (!state || !state.selected) { return; }
-        var askEl = ev.target.closest('.item-ask');
-        if (askEl) {
-            if (ev.target.classList.contains('item-ask-text') || ev.target.classList.contains('item-ask-other')) { askDraft(askEl.getAttribute('data-ask'), ev.target.value); }
-            return;
-        }
+        if (ev.target.closest('.ui-card')) { return; }
         var key = state.selected.key;
         if (ev.target.hasAttribute('data-user-text')) { words[key] = ev.target.value; return; }
         var blockId = ev.target.getAttribute('data-block-text');
@@ -422,36 +438,61 @@
         }
     });
 
+    /** Write a decision field into its todo (the answer only; the host never changes the status for it). */
+    var saveTimers = {};
+    function saveField(area, now) {
+        var k = area.getAttribute('data-dec-field');
+        if (saveTimers[k]) { clearTimeout(saveTimers[k]); delete saveTimers[k]; }
+        var send = function () {
+            delete saveTimers[k];
+            vscode.postMessage({ type: 'writeDecision', quest: area.getAttribute('data-quest'), todoId: area.getAttribute('data-todo'), index: Number(area.getAttribute('data-index')), text: decDrafts[k] !== undefined ? decDrafts[k] : area.value });
+        };
+        if (now) { send(); } else { saveTimers[k] = setTimeout(send, 700); }
+    }
     pageDecisions.addEventListener('input', function (ev) {
-        var key = ev.target.getAttribute('data-draft');
-        if (key !== null) { drafts[key] = ev.target.value; }
+        var t = ev.target;
+        if (!t.classList || !t.classList.contains('dec-field') || t.readOnly) { return; }
+        decDrafts[t.getAttribute('data-dec-field')] = t.value;
+        saveField(t, false);
+    });
+    pageDecisions.addEventListener('focusout', function (ev) {
+        var t = ev.target;
+        if (t.classList && t.classList.contains('dec-field') && !t.readOnly && saveTimers[t.getAttribute('data-dec-field')]) { saveField(t, true); }
     });
     pageDecisions.addEventListener('click', function (ev) {
-        var opt = ev.target.closest('button[data-option]');
+        var opt = ev.target.closest('button[data-dec-option]');
         if (opt) {
-            var card = opt.closest('.decision');
-            var area = card && card.querySelector('textarea');
-            if (!area) { return; }
-            var letter = '(' + opt.getAttribute('data-option') + ')';
+            var area = pageDecisions.querySelector('textarea[data-dec-field="' + opt.getAttribute('data-dec-field').replace(/"/g, '\\"') + '"]');
+            if (!area || area.readOnly) { return; }
             var rest = area.value.replace(/^\s*\([a-z]\)\s*/i, '');
-            area.value = letter + (rest ? ' ' + rest : ' ');
-            drafts[card.getAttribute('data-key')] = area.value;
+            area.value = '(' + opt.getAttribute('data-dec-option') + ')' + (rest ? ' ' + rest : ' ');
+            decDrafts[area.getAttribute('data-dec-field')] = area.value;
+            saveField(area, true);
             area.focus();
             return;
         }
-        var save = ev.target.closest('button[data-save]');
-        if (save) {
-            var key = save.getAttribute('data-save');
-            var text = (drafts[key] || '').trim();
-            if (!text) { return; }
-            vscode.postMessage({ type: 'answerDecision', key: key, answer: text });
-            delete drafts[key];
+        var release = ev.target.closest('button[data-release]');
+        if (release) {
+            var key = release.getAttribute('data-release');
+            // Pending writes first, then the release; the section folds (it can be opened again).
+            Array.prototype.forEach.call(pageDecisions.querySelectorAll('section[data-key="' + key.replace(/"/g, '\\"') + '"] textarea.dec-field'), function (a) {
+                if (saveTimers[a.getAttribute('data-dec-field')]) { saveField(a, true); }
+            });
+            vscode.postMessage({ type: 'releaseDecisions', quest: release.getAttribute('data-quest'), todoId: release.getAttribute('data-todo') });
+            openSections[key] = false;
+            renderDecisions();
+            return;
+        }
+        var fold = ev.target.closest('[data-fold]');
+        if (fold) {
+            var t = (state.decisions || []).filter(function (x) { return x.key === fold.getAttribute('data-fold'); })[0];
+            if (t) { openSections[t.key] = !sectionOpen(t); renderDecisions(); }
         }
     });
 
     window.addEventListener('message', function (ev) {
         var msg = ev.data || {};
-        if (msg.type === 'state') { state = msg; render(); }
+        if (msg.type === 'state') { state = msg; pruneCards(); render(); }
     });
     vscode.postMessage({ type: 'ready' });
 })();

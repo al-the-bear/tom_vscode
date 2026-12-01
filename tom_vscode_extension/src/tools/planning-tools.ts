@@ -300,7 +300,7 @@ export async function exitPlanModeImpl(input: ExitPlanModeInput, clock: PlanMode
 
 export const EXIT_PLAN_MODE_DESCRIPTION =
     'Propose your plan to the user and ask to leave plan mode: `plan` ' +
-    '(required, markdown) is shown in the user-input panel on your run\'s tab and in the ANTHROPIC/LLM panel with ' +
+    '(required, markdown) is shown in the Q&A editor\'s Questions tab and in the ANTHROPIC/LLM panel with ' +
     '"Accept and leave plan mode" / "Keep planning", and the call waits ' +
     'for the answer. Accepted: `{accepted: true, planMode: "exited"}` — ' +
     'write tools run again, carry out the plan. Keep planning: ' +

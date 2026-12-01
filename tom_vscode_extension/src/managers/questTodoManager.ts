@@ -24,7 +24,7 @@ import { TODO_ORCHESTRATION_FIELDS, toTodoDate, todayLocalDate, withTodoDates, t
 import { coarseProjectType, listedProjects } from '../services/workspaceProjects';
 import { forceBlockStyle, archiveTodos as archiveTodosInFile, deleteTodos as deleteTodosInFile, type TodoMoveResult as TodoFileMoveResult } from '../utils/todoArchive';
 import { ALL_TODO_FILES, deletedTodoFileName, matchesTodoFileScope, type TodoFileScope } from '../utils/todoArchiveNames';
-import { normaliseTodoDecisions, type TodoDecision } from '../utils/todoDecisions';
+import { normaliseTodoDecisions, releasedStatus, type TodoDecision } from '../utils/todoDecisions';
 import { loadTodoYaml } from '../utils/todoYamlDocument';
 import { formatRepeatMoment, parseRepeatMoment, repeatRuleError, type TodoRepeat } from '../utils/todoRepeat';
 import { applySnooze, type SnoozeTarget } from '../utils/todoSnooze';
@@ -1676,6 +1676,25 @@ export function updateTodo(
         }
     }
     return undefined;
+}
+
+/**
+ * Leave `decision-needed` by hand (pefix1; the Q and A editor's *Reset todo /
+ * Answer done*): the todo's status becomes `group` for a group todo, else
+ * `not-started` — the one way out of the status besides setting another
+ * status explicitly; writing an answer into a decision never does it. A todo
+ * not in `decision-needed` is left as it is (`changed: false`).
+ */
+export function releaseDecisions(
+    questId: string,
+    todoId: string,
+): { ok: true; status: string; changed: boolean } | { ok: false; error: string } {
+    const todo = findTodoById(questId, todoId);
+    if (!todo) { return { ok: false, error: `Todo ${questId}/${todoId} was not found.` }; }
+    if (todo.status !== 'decision-needed') { return { ok: true, status: String(todo.status ?? 'not-started'), changed: false }; }
+    const status = releasedStatus(todo as { comprised_of?: unknown });
+    const after = updateTodo(questId, todoId, { status } as Partial<Omit<QuestTodoItem, 'id' | '_sourceFile'>>);
+    return after ? { ok: true, status, changed: true } : { ok: false, error: `Todo ${questId}/${todoId} could not be updated.` };
 }
 
 /**

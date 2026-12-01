@@ -3,7 +3,7 @@
  * prompter's showQuickPick), by the queue item whose turn waits in them
  * (vscimpb173).
  *
- * A picker on screen is not one of the user-input panel's interactions
+ * A picker on screen is not one of the Q&A editor's interactions
  * (services/userInteractions.ts lists only the pickers that could not be a
  * QuickPick). The queue item's ask panel shows it all the same — its items, to
  * pick there — and answers it through `answer`, which settles the QuickPick as
@@ -12,7 +12,7 @@
  * vscode-free.
  */
 
-/** What the item's ask panel answers a picker with (the user-input panel's picker message). */
+/** What the item's ask panel answers a picker with (the Q&A editor's picker message). */
 export interface PickerResponse {
     dismissed?: boolean;
     /** Indexes into the picker's items. */

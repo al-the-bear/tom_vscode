@@ -111,3 +111,18 @@ button.tab.active { border-bottom-color: var(--vscode-focusBorder); font-weight:
 .item-ask-text, .item-ask-other { width: 100%; box-sizing: border-box; background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border, #555); font-family: var(--vscode-font-family); }
 .item-ask-picks { display: flex; flex-direction: column; gap: 2px; }
 .item-ask-hint { color: var(--vscode-descriptionForeground); }
+/* The Decisions tab: one foldable section per todo (peqa1). */
+.dec-todo { border: 1px solid var(--vscode-panel-border, #555); border-radius: 4px; margin: 8px 0; }
+.dec-todo.waiting { border-left: 3px solid var(--vscode-charts-yellow, #d29922); }
+.dec-todo.done { opacity: 0.9; }
+.dec-todo-head { display: flex; align-items: center; gap: 8px; padding: 6px 10px; cursor: pointer; flex-wrap: wrap; }
+.dec-todo-head:hover { background: var(--vscode-list-hoverBackground); }
+.dec-todo .todo-id { font-family: var(--vscode-editor-font-family); color: var(--vscode-textLink-foreground); }
+.dec-todo .status { border: 1px solid var(--vscode-panel-border, #555); border-radius: 8px; padding: 0 6px; font-size: 0.85em; }
+.dec-todo .done-mark { color: var(--vscode-charts-green, #3fb950); }
+.dec-todo-body { padding: 4px 12px 10px; display: flex; flex-direction: column; gap: 8px; }
+.dec-summary { font-weight: 600; }
+.dec-item { border-left: 2px solid var(--vscode-panel-border, #555); padding-left: 8px; display: flex; flex-direction: column; gap: 4px; }
+.dec-field { width: 100%; box-sizing: border-box; min-height: 54px; resize: vertical; background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border, #555); font-family: var(--vscode-font-family); }
+.dec-field[readonly] { opacity: 0.7; }
+.dec-bar { display: flex; gap: 8px; align-items: center; }

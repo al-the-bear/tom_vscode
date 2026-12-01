@@ -85,6 +85,16 @@ function sleepSync(ms: number): void {
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
+/**
+ * Run `fn` holding `file`'s lock: a lock directory `<file>.lock` created
+ * atomically by `mkdir`, taken over when older than {@link STALE_LOCK_MS}
+ * (its writer died). Shared by the machine-wide stores that every window
+ * appends to (this log, the tool-use store, services/toolUseStore.ts).
+ */
+export function withFileLock<T>(file: string, fn: () => T): T {
+    return withLock(file, fn);
+}
+
 /** Run `fn` holding the log's lock. */
 function withLock<T>(file: string, fn: () => T): T {
     const lock = `${file}.lock`;

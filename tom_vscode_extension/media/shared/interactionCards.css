@@ -1,19 +1,4 @@
-body {
-    margin: 0;
-    padding: 0;
-    color: var(--vscode-foreground);
-    background: var(--vscode-editor-background);
-    font-family: var(--vscode-font-family);
-    font-size: var(--vscode-font-size, 13px);
-}
-
-.ask-wrap {
-    max-width: 760px;
-    margin: 0 auto;
-    padding: 18px 20px 24px;
-    box-sizing: border-box;
-}
-
+/* The cards of an open interaction (media/shared/interactionCards.js), as the Q&A editor shows them. */
 .ask-title {
     margin: 0 0 6px;
     font-size: 1.2em;
@@ -137,10 +122,6 @@ button.primary:disabled {
 .ask-note:focus { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
 
 /* The user-input panel: one tab per run (vscimpb81), the run's interactions as cards. */
-.run-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 12px; border-bottom: 1px solid var(--vscode-panel-border, #444); }
-.run-tab { background: transparent; color: var(--vscode-foreground); border: 1px solid transparent; border-bottom: none; padding: 4px 10px; cursor: pointer; border-radius: 3px 3px 0 0; }
-.run-tab.active { border-color: var(--vscode-panel-border, #444); background: var(--vscode-editor-background); font-weight: 600; }
-.run-tab-count { display: inline-block; min-width: 16px; padding: 0 5px; border-radius: 8px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); font-size: 0.85em; text-align: center; }
 .ui-card { border: 1px solid var(--vscode-panel-border, #444); border-radius: 4px; padding: 12px 14px; margin: 0 0 12px; }
 .ui-run-line { color: var(--vscode-descriptionForeground); font-size: 0.9em; margin: 0 0 8px; }
 .ui-pre { white-space: pre-wrap; word-break: break-word; background: var(--vscode-textCodeBlock-background); padding: 8px; border-radius: 3px; max-height: 320px; overflow: auto; }

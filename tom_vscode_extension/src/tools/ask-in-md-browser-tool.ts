@@ -66,7 +66,7 @@ export interface AskInMdBrowserDeps {
     exists(absPath: string): boolean;
     /** Open (or reveal) a panel on the file and show the bar; answers its panel id. */
     openWithBar(absPath: string, bar: AskMdBar): string | undefined;
-    /** Bring panel `panelId` to the front (the user-input panel's Show it, a waiting item's indicator). */
+    /** Bring panel `panelId` to the front (the Q&A editor card's Show it, a waiting item's indicator). */
     revealPanel?(panelId: string): void;
     /** Take the bar off the panel, leaving `note` in its place. */
     clearBar(panelId: string, requestId: string, note: string): void;
@@ -131,7 +131,7 @@ interface OpenAsk {
     unregisterOwner?: () => void;
     /** The process run the asking turn works in (vscimpb81): one open ask per run. */
     run?: string;
-    /** Takes it out of the user-input panel's list (services/userInteractions.ts). */
+    /** Takes it out of the Q&A editor's list (services/userInteractions.ts). */
     removeInteraction?: (outcome?: string) => void;
     resolve(answer: string): void;
 }
@@ -511,7 +511,7 @@ export async function askInMdBrowserImpl(
         }
         ask.panelId = panelId;
         journalAsked(ask);
-        // Listed in the user-input panel on its run's tab, with a button that brings its MD Browser forward.
+        // Listed in the Q&A editor's Questions tab, with a button that brings its MD Browser forward.
         const queueItemId = currentQueueItemId();
         ask.removeInteraction = userInteractions.add({
             id: bar.requestId,
@@ -521,7 +521,7 @@ export async function askInMdBrowserImpl(
             createdAt: askedAt,
             title: bar.title ?? file,
             data: { file, title: bar.title, panelId, requestId: bar.requestId, buttons: bar.buttons, keepFile: bar.keepFile },
-            // The user-input panel's Show it reveals the document; the queue item's ask panel clicks a button
+            // The Q&A editor's Show it reveals the document; the queue item's ask panel clicks a button
             // (`{type: 'mdButton', buttonId, keepFile?}`) exactly as the bar in the MD Browser does (vscimpb173).
             respond: (r) => {
                 if (r?.type === 'mdButton') {

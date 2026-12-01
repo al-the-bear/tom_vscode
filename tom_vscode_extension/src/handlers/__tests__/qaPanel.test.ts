@@ -15,16 +15,20 @@
  *   QA-6 the Questions tab (no answers: they are counted apart): every host's journal, newest first with the host, a question
  *        neither answered nor open anywhere marked unanswered; the filter's All quests and the search; a `questions.<quest>.md` is not read; the filter
  *        (current, selected, workspace); the counters and marking read (the marker in global storage, not in `_ai`)
- *   QA-7 the Decisions tab: open first; Save writes the decision through the todo store and flips a decision-needed
- *        todo to not-started with its last open decision only; an archived todo's decisions are listed, not open
+ *   QA-7 the Decisions tab (peqa1): one section per todo with decisions in the live files (any quest of the filter),
+ *        waiting ones first, with title, description summary, options; an answer is written straight into that
+ *        quest's todo and never changes the status (the last one neither); Reset todo / Answer done sets not-started,
+ *        or group for a group todo; still editable after it, read-only once in progress; refusals
  *   QA-8 the command (`@T: Questions and Answers`, `tomAi.showAnswers` its alias, not in the palette), its title, the Extension Tools entry and the entry points (USER NOTIFICATIONS' answer row and its
  *        Q&A link with the counts)
  *   QA-9 an answer's question blocks in the detail (a stored answer and one known only from another host's journal);
  *        Send prompt and Give me more details fill the store's templates (the built-in ones when the store has none)
  *        with the answer, the picks and the words and queue them into the answer's run of the answer's quest; an answer
  *        no longer listed queues nothing
- *   QA-10 (vscimpb186) an ask open in another window: listed open first in the Questions tab with its quest and run,
- *        answered from the editor through the request channel under its real id (carried out there by the window's
+ *   QA-11 (peqa1) the old editors' commands: the Waiting-for-you panel's open the Questions tab on the ask (an approval
+ *        too, answered by its card's message), the old Answers command the Answers tab
+ *   QA-10 (vscimpb186, peqa1) an ask open in another window: listed open first in the Questions tab with its quest and
+ *        run, its card's own message answered through the request channel under its real id (carried out there by the window's
  *        own handler); an MD Browser ask's Show document sends `revealAsk` to its window; an ask no longer open is
  *        refused
  */
@@ -73,10 +77,10 @@ import { hostSlugOf } from '../../utils/hostSlug.js';
 import { configureAnswersStore, answersDir, qaReadMarkerFile } from '../../services/userAnswersStore.js';
 import { configureNotificationLog, readNotificationEvents, notificationLogFile } from '../../services/notificationLog.js';
 import { ANSWER_USER_TOOL } from '../../tools/chat-enhancement-tools.js';
-import { SHOW_ANSWERS_COMMAND, SHOW_QA_COMMAND, answerLiveAsk, answerNotificationDraft, showLiveAsk, initQaPanel, queueAnswerPrompt, resetQaPage, saveTodoDecision, setAnswerPromptTarget, showAnswers, warnWhenOverLimit } from '../qaPanel-handler.js';
+import { SHOW_ANSWERS_COMMAND, SHOW_QA_COMMAND, answerLiveAsk, liveAsksNow, answerNotificationDraft, showLiveAsk, initQaPanel, queueAnswerPrompt, releaseTodoDecisions, resetQaPage, writeTodoDecision, setAnswerPromptTarget, showAnswers, warnWhenOverLimit } from '../qaPanel-handler.js';
 import { readAnswer, readAnswers, writeAnswer, type UserAnswer } from '../../utils/userAnswers.js';
 import { userNotificationRows } from '../../utils/userNotifications.js';
-import { findTodoById, readTodoFile } from '../../managers/questTodoManager.js';
+import { findTodoById, readTodoFile, updateTodo } from '../../managers/questTodoManager.js';
 import { appendProcessDecision, appendQuestionAsked, appendQuestionLogEntry } from '../../services/qaJournal.js';
 import { appendQaBlocks, parseQaJournal, qaJournalFileName } from '../../utils/qaJournal.js';
 import { QA_TRAIL_FOLDER, readQaTrail } from '../../utils/qaTrail.js';
@@ -103,6 +107,8 @@ const HOST = hostSlugOf();
 const JOURNAL = path.join(QDIR, qaJournalFileName(QUEST, HOST));
 const blocks = (): Json[] => (fs.existsSync(JOURNAL) ? parseQaJournal(fs.readFileSync(JOURNAL, 'utf8')) : []);
 const tick = (ms = 20): Promise<void> => new Promise((r) => setTimeout(r, ms));
+/** The last state, after an awaited send (reads better inline). */
+const lastStateAfter = (_sent: void): Json => lastState();
 const panels = (): Json[] => stub.window.__webviewPanels as Json[];
 const page = (): Json => panels()[panels().length - 1];
 const lastState = (): Json => [...page().webview.__posted].reverse().find((m: Json) => m.type === 'state');
@@ -365,31 +371,59 @@ describe('the Q&A page', () => {
             `quest: ${QUEST}`, 'todos:', '  - id: d3_akss-old', '    description: Old.', '    status: completed', '    completed_date: 2026-11-25',
             '    decisions:', '      - summary: Archived one', '        decision: b', '',
         ].join('\n'));
+        // A group todo of another quest waiting for a decision.
+        fs.writeFileSync(path.join(WS, '_ai', 'quests', 'q2', 'todos.q2.todo.yaml'), [
+            'quest: q2', 'todos:', '  - id: g1_akss-group', '    title: A group', '    description: Its members.', '    status: decision-needed',
+            '    comprised_of:', '      - g1_akss-a', '    decisions:', '      - summary: Order', '        decision_needed: "Which first? (a) a (b) b"', '',
+        ].join('\n'));
+        await send({ type: 'filter', filter: { scope: 'all', selected: [] } });
         await send({ type: 'tab', tab: 'decisions' });
         let s = lastState();
         assert.equal(s.tab, 'decisions');
-        assert.deepEqual(s.decisions.map((d: Json) => [d.summary, d.open, d.archived]), [
-            ['First', true, false], ['Second', true, false], ['Archived one', false, true], ['Answered', false, false],
+        // One section per todo: the waiting ones first; the archived todo is not listed.
+        assert.deepEqual(s.decisions.map((d: Json) => [d.quest, d.todoId, d.waiting, d.editable, d.isGroup]), [
+            ['q1', 'd1_akss-two', true, true, false], ['q2', 'g1_akss-group', true, true, true], ['q1', 'd2_akss-done', false, false, false],
         ]);
-        assert.deepEqual(s.decisions[0].options, ['a', 'b']);
-        assert.match(s.decisions[0].neededHtml, /Pick: \(a\) one \(b\) two/);
-        // The first answer: written, the status stays.
-        await send({ type: 'answerDecision', key: s.decisions[0].key, answer: '(b) two, because' });
+        const d1 = s.decisions[0];
+        assert.equal(d1.title, 'Two decisions');
+        assert.equal(d1.descriptionSummary, 'Two.');
+        assert.deepEqual(d1.decisions.map((d: Json) => [d.index, d.summary, d.options]), [[0, 'First', ['a', 'b']], [1, 'Second', []]]);
+        assert.match(d1.decisions[0].neededHtml, /Pick: \(a\) one \(b\) two/);
+        // Writing an answer: straight into the decision, the status never changes (pefix1) — even the last one.
+        await send({ type: 'writeDecision', quest: QUEST, todoId: 'd1_akss-two', index: 0, text: '(b) two, because' });
+        await send({ type: 'writeDecision', quest: QUEST, todoId: 'd1_akss-two', index: 1, text: 'later' });
         let todo = findTodoById(QUEST, 'd1_akss-two')!;
-        assert.equal(todo.decisions![0].decision, '(b) two, because');
-        assert.equal(todo.status, 'decision-needed', 'one decision is still open');
+        assert.deepEqual(todo.decisions!.map((d) => d.decision), ['(b) two, because', 'later']);
+        assert.equal(todo.status, 'decision-needed', 'typing never changes the status');
+        // Another quest's todo: written into that quest's file.
+        await send({ type: 'writeDecision', quest: 'q2', todoId: 'g1_akss-group', index: 0, text: '(a)' });
+        assert.equal(findTodoById('q2', 'g1_akss-group')!.decisions![0].decision, '(a)');
+        // Clearing a field clears the answer.
+        await send({ type: 'writeDecision', quest: QUEST, todoId: 'd1_akss-two', index: 1, text: '  ' });
+        assert.equal(findTodoById(QUEST, 'd1_akss-two')!.decisions![1].decision, undefined);
+        // Reset todo / Answer done: not-started, or group for a group todo.
+        await send({ type: 'releaseDecisions', quest: QUEST, todoId: 'd1_akss-two' });
+        assert.equal(findTodoById(QUEST, 'd1_akss-two')!.status, 'not-started');
+        await send({ type: 'releaseDecisions', quest: 'q2', todoId: 'g1_akss-group' });
+        assert.equal(findTodoById('q2', 'g1_akss-group')!.status, 'group');
         s = lastState();
-        assert.deepEqual(s.decisions.filter((d: Json) => d.open).map((d: Json) => d.summary), ['Second']);
-        // The last one: the todo is not-started.
-        await send({ type: 'answerDecision', key: s.decisions[0].key, answer: 'later' });
+        assert.deepEqual(s.decisions.filter((d: Json) => d.waiting), [], 'both done');
+        assert.equal(s.decisions.find((d: Json) => d.todoId === 'd1_akss-two').editable, true, 'still editable');
+        // Changed after Answer done: written, the status stays.
+        await send({ type: 'writeDecision', quest: QUEST, todoId: 'd1_akss-two', index: 1, text: 'tomorrow' });
         todo = findTodoById(QUEST, 'd1_akss-two')!;
-        assert.equal(todo.decisions![1].decision, 'later');
-        assert.equal(todo.status, 'not-started');
-        assert.equal(lastState().decisions.filter((d: Json) => d.open).length, 0);
-        // Refused: an unknown todo, an empty answer.
-        assert.equal(saveTodoDecision(QUEST, 'nope', 0, 'x').ok, false);
-        assert.equal(saveTodoDecision(QUEST, 'd1_akss-two', 0, '  ').ok, false);
+        assert.deepEqual([todo.decisions![1].decision, todo.status], ['tomorrow', 'not-started']);
+        // In progress: read-only.
+        updateTodo(QUEST, 'd1_akss-two', { status: 'in-progress' });
+        assert.equal(lastStateAfter(await send({ type: 'ready' })).decisions.find((d: Json) => d.todoId === 'd1_akss-two').editable, false);
+        assert.deepEqual(writeTodoDecision(QUEST, 'd1_akss-two', 0, 'x'), { ok: false, error: 'Todo d1_akss-two is in-progress: its decisions are read-only.' });
+        assert.equal(findTodoById(QUEST, 'd1_akss-two')!.decisions![0].decision, '(b) two, because');
+        // Refused: an unknown todo or decision.
+        assert.equal(writeTodoDecision(QUEST, 'nope', 0, 'x').ok, false);
+        assert.equal(writeTodoDecision('q2', 'g1_akss-group', 5, 'x').ok, false);
+        assert.deepEqual(releaseTodoDecisions(QUEST, 'd2_akss-done'), { ok: true, status: 'completed', changed: false }, 'not waiting: left as it is');
         assert.equal(fs.existsSync(path.join(QDIR, `decisions.${QUEST}.md`)), false, 'no decisions file');
+        await send({ type: 'filter', filter: { scope: 'current', selected: [] } });
         await send({ type: 'tab', tab: 'questions' });
     });
 
@@ -401,7 +435,7 @@ describe('the Q&A page', () => {
         assert.equal(pkg.contributes.commands.find((c: Json) => c.command === 'tomAi.showAnswers')?.title, '@T: Q&A (alias of Questions and Answers)');
         assert.deepEqual(pkg.contributes.menus.commandPalette.find((m: Json) => m.command === 'tomAi.showAnswers'), { command: 'tomAi.showAnswers', when: 'false' }, 'the alias is not in the palette');
         const handlerSrc = fs.readFileSync(path.join(EXT, 'src', 'handlers', 'qaPanel-handler.ts'), 'utf8');
-        assert.match(handlerSrc, /registerCommand\(SHOW_QA_COMMAND, show\)[\s\S]{0,200}registerCommand\(SHOW_ANSWERS_COMMAND, show\)/);
+        assert.match(handlerSrc, /registerCommand\(SHOW_QA_COMMAND, show\)[\s\S]{0,500}registerCommand\(SHOW_ANSWERS_COMMAND, \(arg\?[^)]*\) => show\(\{ tab: 'answers', \.\.\.\(arg \?\? \{\}\) \}\)\)/, 'the old Answers command opens the Answers tab');
         assert.match(fs.readFileSync(path.join(EXT, 'src', 'utils', 'extensionToolsCatalog.ts'), 'utf8'), /label: 'Questions and Answers', group: 'quest', icon: 'comment', command: 'tomAi\.showQuestionsAndAnswers'/);
         const handler = fs.readFileSync(path.join(EXT, 'src', 'handlers', 'userNotifications-handler.ts'), 'utf8');
         assert.match(handler, /msg\.type === 'openAnswer'[\s\S]{0,400}executeCommand\(SHOW_ANSWERS_COMMAND, \{ id: row\.key \}\)/);
@@ -475,8 +509,9 @@ describe('the Q&A page', () => {
             await send({ type: 'select', key: `${QUEST}|q-ask-77` });
             const sel = lastState().selected;
             assert.deepEqual(sel.live, { kind: 'question', windowId: 'w2', mine: false, where: `the window of ${QUEST}` });
-            assert.equal(sel.ask.id, 'ask-77');
-            await send({ type: 'answerAsk', key: sel.key, response: { type: 'submit', requestId: 'x', text: 'Yes, tonight.' } });
+            assert.deepEqual([sel.interaction.id, sel.interaction.kind, sel.interaction.run], ['ask-77', 'question', 'chg1'], 'its card\'s interaction');
+            // The card's own message, as the retired user-input panel posted it.
+            await send({ type: 'submit', requestId: 'ask-77', text: 'Yes, tonight.' });
             // Carried out in that window, by its own handler.
             configureWindowRequests(dir, 'w2');
             const answered: Array<[string, Json]> = [];
@@ -486,16 +521,49 @@ describe('the Q&A page', () => {
             assert.deepEqual([answered[0][1].type, answered[0][1].text, answered[0][1].requestId], ['submit', 'Yes, tonight.', 'ask-77'], 'under the real id');
             // The MD Browser ask: its window brings the document forward.
             configureWindowRequests(dir, 'me');
+            await send({ type: 'reveal', id: 'md-5' });
+            await tick(30);
             const shown = await showLiveAsk(`${QUEST}|q-md-5`);
             assert.equal(shown.ok, true);
             configureWindowRequests(dir, 'w2');
             takeWindowRequests({ answerAsk: () => false, resumeRun: () => false, revealAsk: (id) => { revealed.push(id); return true; } });
-            assert.deepEqual(revealed, ['md-5']);
+            assert.deepEqual(revealed, ['md-5', 'md-5'], 'by the card\'s Show it and by showLiveAsk');
             configureWindowRequests(dir, 'me');
             assert.deepEqual(answerLiveAsk(`${QUEST}|q-gone`, { type: 'submit', text: 'x' }), { ok: false, message: 'This ask is no longer open; your answer was not sent.' });
         } finally {
-            setLiveAsksSource(undefined);
+            setLiveAsksSource(liveAsksNow);
             configureWindowRequests(undefined, undefined);
+        }
+    });
+    test('QA-11: the old editors\' commands open the matching tab', async () => {
+        const { userInteractions } = await import('../../services/userInteractions.js');
+        const { showUserInteractions, showInteractionOfItem, userInteractionPanelOpen } = await import('../userInteractionPanel.js');
+        const got: Json[] = [];
+        const remove = userInteractions.add({ id: 'ap-9', kind: 'approval', run: 'default', queueItemId: 'item-9', createdAt: Date.now(), title: 'Tool approval: tomAi_editFile', data: { toolName: 'tomAi_editFile', inputSummary: 'a.ts' }, respond: (r) => got.push(r) });
+        try {
+            await send({ type: 'tab', tab: 'answers' });
+            // The Waiting-for-you panel's commands: the Questions tab, on the ask.
+            showUserInteractions({ focusId: 'ap-9' });
+            await tick();
+            let s = lastState();
+            assert.equal(s.tab, 'questions');
+            assert.equal(s.selected.interaction.id, 'ap-9', 'on the ask');
+            assert.equal(s.selected.interaction.kind, 'approval');
+            assert.equal(userInteractionPanelOpen(), true, 'the panel is the Q&A editor');
+            await send({ type: 'tab', tab: 'answers' });
+            assert.equal(showInteractionOfItem('item-9'), true);
+            await tick();
+            assert.equal(lastState().tab, 'questions');
+            // Its card answers it here.
+            await send({ type: 'approval', id: 'ap-9', approved: true, approveAll: false });
+            assert.deepEqual(got, [{ type: 'approval', id: 'ap-9', approved: true, approveAll: false }]);
+            // The old Answers command: the Answers tab.
+            showAnswers({ tab: 'answers' });
+            s = lastState();
+            assert.equal(s.tab, 'answers');
+        } finally {
+            remove();
+            await send({ type: 'tab', tab: 'questions' });
         }
     });
 });

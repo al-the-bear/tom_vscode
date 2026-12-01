@@ -2,11 +2,11 @@
  * What a queue item's turn asks the user, for the item's own ask panel in the
  * queue editor (vscimpb173): the open interactions of the item
  * (services/userInteractions.ts — tomAi_askUser questions, pickers shown in the
- * user-input panel, tomAi_askInMdBrowser asks, tool approvals, plan proposals)
+ * Q&A editor, tomAi_askInMdBrowser asks, tool approvals, plan proposals)
  * and the QuickPicks on screen for it (services/livePickers.ts).
  *
  * The panel answers through {@link answerItemAsk} with the very messages the
- * user-input panel posts — a question's `submit` / `answers` / `choice`, a
+ * Q&A editor posts — a question's `submit` / `answers` / `choice`, a
  * picker's `picker` — and an MD Browser ask's button as `mdButton`, so an
  * answer given in the item is composed and settled exactly as one given there,
  * and the ask closes everywhere.
@@ -53,7 +53,7 @@ export type ItemAskAnswer = { ok: true; kind: InteractionKind } | { ok: false; r
 
 /**
  * Answer ask `askId` of queue item `queueItemId` with `response` (the
- * user-input panel's message for its kind; `{type: 'mdButton', buttonId,
+ * Q&A editor's message for its kind; `{type: 'mdButton', buttonId,
  * keepFile?}` for an MD Browser ask's button). An ask of another item, or one
  * that closed meanwhile, is refused.
  */

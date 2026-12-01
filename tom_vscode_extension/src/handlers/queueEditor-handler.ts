@@ -844,14 +844,14 @@ async function handleMessageUnsafe(msg: any): Promise<void> {
           break;
         }
         case 'answerItemAsk': {
-          // The item's ask panel (vscimpb173): answered as the user-input panel / picker / MD Browser answers it.
+          // The item's ask panel (vscimpb173): answered as the Q&A editor / picker / MD Browser answers it.
           const r = answerItemAsk(String(msg.id ?? ''), String(msg.askId ?? ''), (msg.response && typeof msg.response === 'object' ? msg.response : {}) as Record<string, unknown>);
           if (!r.ok) { vscode.window.showInformationMessage(r.reason); }
           sendState();
           break;
         }
         case 'openPendingQuestion':
-          // What the item waits for (vscimpb81): the user-input panel on its run's tab, or its MD Browser.
+          // What the item waits for (vscimpb81): the Q&A editor in the Q&A editor, or its MD Browser.
           await vscode.commands.executeCommand('tomAi.showUserInteraction', { itemId: String(msg.id ?? '') });
           break;
         case 'backgroundWaitAction':
@@ -1468,7 +1468,7 @@ export async function continueWithChoice(qm: PromptQueueManager, id: string): Pr
         return;
     }
     if (action === 'answerHere' && question) {
-        // The same answer the user-input panel's Submit sends, typed here (vscimpb173).
+        // The same answer the Q&A editor's Submit sends, typed here (vscimpb173).
         const text = await vscode.window.showInputBox({ title: question.title ?? 'Answer the question', prompt: question.firstLine, ignoreFocusOut: true });
         if (text === undefined) { return; }
         const r = answerItemAsk(id, question.requestId, { type: 'submit', requestId: question.requestId, text });

@@ -5,6 +5,8 @@
  *   QB-1 the held item's header has Stop (back to staged), Continue (a walk or GROUP item: skipBlockedTodo) and Run
  *        anyway (runBlockedTodoAnyway); a single todo's has no Continue; the hint is black on the amber header
  *   QB-2 the toolbar's Stop and Interrupt are enabled while the run has a held item
+ *   QB-4 an item held at a todo's open decisions (decision-needed) has Stop (back to staged) and no Continue or Run
+ *        anyway; a pending item has no Stop
  *   QB-3 a queue mark names a long run by its first 15 characters; the group header's label keeps its room
  */
 
@@ -68,6 +70,23 @@ describe('a held queue item', () => {
         assert.equal(w.document.getElementById('stopActiveBtn').disabled, false);
         assert.match(w.document.getElementById('stopActiveBtn').title, /held at a blocked todo/);
         assert.equal(w.document.getElementById('interruptForContinuationBtn').disabled, false);
+    });
+});
+
+describe('an item held at open decisions', () => {
+    test('QB-4: its Stop', (t) => {
+        const DECISION = { ...base, id: 'd1', status: 'decision-needed', originalText: 'walk', expandedText: 'walk', repeatCount: 'tk*' };
+        const PENDING = { ...base, id: 'p1', status: 'pending', originalText: 'p', expandedText: 'p' };
+        const { w, posted } = editor(t, [DECISION, PENDING]);
+        const header = (id: string): Win => [...w.document.querySelectorAll('.queue-item')].find((e: Win) => e.innerHTML.includes(`'${id}'`)).querySelector('.status-bar');
+        const stop = header('d1').querySelector('.codicon-debug-stop');
+        assert.ok(stop, 'Stop');
+        assert.equal(stop.getAttribute('title'), "Stop: move back to Staged (answer the todo's decisions, then set it to Pending to restart it)");
+        assert.equal(header('d1').querySelector('.codicon-debug-step-over'), null, 'no Continue');
+        assert.equal(header('d1').querySelector('.codicon-run-all'), null, 'no Run anyway');
+        assert.equal(header('p1').querySelector('.codicon-debug-stop'), null, 'a pending item has none');
+        click(w, stop);
+        assert.deepEqual(posted.filter((m) => m.type === 'setItemStatus').map((m) => [m.id, m.status]), [['d1', 'staged']]);
     });
 });
 

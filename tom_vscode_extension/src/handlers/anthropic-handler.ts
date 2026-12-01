@@ -1648,7 +1648,7 @@ export class AnthropicHandler {
 
     private awaitApproval(req: AnthropicToolApprovalRequest): Promise<boolean> {
         // Open as a wait for the user until the approval is answered (the queue editor shows the item waiting).
-        // Keyed by the run the turn works in (vscimpb81): the user-input panel shows it on that run's tab, beside
+        // Keyed by the run the turn works in (vscimpb81): the Q&A editor shows it on that run's tab, beside
         // other runs' approvals and questions, and a Stop of another run's turn leaves it open.
         const run = currentInteractionRun();
         const queueItemId = currentQueueItemId();

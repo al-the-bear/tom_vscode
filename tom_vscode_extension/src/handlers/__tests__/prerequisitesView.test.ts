@@ -115,7 +115,7 @@ describe('the PREREQUISITES view', () => {
     test('PV-1: registration', () => {
         const pkg = JSON.parse(fs.readFileSync(path.join(EXT, 'package.json'), 'utf8'));
         const views = pkg.contributes.views['tomAi-vsc-sidebar'].map((v: { id: string }) => v.id);
-        assert.deepEqual(views, ['tomAi.vscResources', 'tomAi.prerequisites']);
+        assert.deepEqual(views, ['tomAi.vscResources', 'tomAi.prerequisites', 'tomAi.toolUse']);
         assert.equal(pkg.contributes.views['tomAi-vsc-sidebar'][1].name, 'PREREQUISITES');
         const ext = fs.readFileSync(path.join(EXT, 'src', 'extension.ts'), 'utf8');
         assert.match(ext, /registerVscResourcesView\(context\);\n\s+registerPrerequisitesView\(context\);/);

@@ -34,12 +34,15 @@
  *   (`answer-tool-template`, `answer-more-details`) and queues it into the
  *   answer's run — this window's queue for its own quest, the other quest's
  *   window inbox otherwise (tomAi_sendItemToQuest's delivery).
- * - **Decisions** — the `decisions` of the quests' todos (the live and
- *   archived todo files): the open ones first, answerable in place (a text
- *   field, the option letters the decision offers); Save writes the answer
- *   into that decision through questTodoManager.updateTodo and, when it was
- *   the todo's last open one, sets a `decision-needed` todo `not-started`
- *   (utils/todoDecisions.ts answerTodoDecision).
+ * - **Decisions** (peqa1) — one foldable section per todo with decisions in
+ *   the quests' live todo files, the ones waiting in `decision-needed` first:
+ *   the todo's id, title, description summary, description and work
+ *   analysis, then each decision with a field (option letters as buttons).
+ *   An answer is written as the user types ({@link writeTodoDecision}: the
+ *   decision only, never the status); Reset todo / Answer done
+ *   ({@link releaseTodoDecisions}, questTodoManager.releaseDecisions) sets
+ *   `not-started`, or `group` for a group todo. Read-only once the todo is in
+ *   progress, completed or cancelled.
  *
  * Each tab counts its new entries from this machine's read marker
  * (services/qaPageData.ts); showing a tab marks its entries read. The page
@@ -55,6 +58,8 @@ import { stringify as stringifyYaml } from 'yaml';
 
 import { bridgeLog, getExtensionPath, reportException } from './handler_shared.js';
 import { loadWebviewHtml } from '../utils/webviewLoader';
+import { instrumentWebviewMessages } from '../utils/webviewMessageInstrumentation';
+import { debugLog } from '../utils/debugLogger';
 import { renderQuestLogMarkdown } from '../utils/questLogMarkdown';
 import {
     ANSWERS_WARN_LIMIT, ANSWER_CLEANUP_LABELS, cleanupIds, countAnswers, deleteAnswers, markAnswerRead, readAnswer, readAnswerIds, readAnswers,
@@ -72,13 +77,13 @@ import {
     type AnswerPromptKind, type AnswerPromptSource,
 } from '../utils/answerPrompts';
 import { WsPaths } from '../utils/workspacePaths';
-import { findTodoById, listQuestIds, updateTodo } from '../managers/questTodoManager';
-import { answerTodoDecision } from '../utils/todoDecisions';
+import { findTodoById, listQuestIds, releaseDecisions, updateTodo } from '../managers/questTodoManager';
+import { setDecisionText } from '../utils/todoDecisions';
 import {
-    DEFAULT_QA_FILTER, isNewEntry, isOpenEntry, newCount, normaliseQaFilter, normaliseQaTab, tabEntries,
-    type QaDecisionEntry, type QaFilter, type QaQuestionEntry, type QaTab,
+    DEFAULT_QA_FILTER, isNewEntry, isOpenEntry, matchesDecisionSearch, newCount, normaliseQaFilter, normaliseQaTab, tabEntries,
+    type QaDecisionTodo, type QaFilter, type QaQuestionEntry, type QaTab,
 } from '../utils/qaView';
-import { filterQuests, markTabShown, readDecisionEntries, readQaMarker, readQuestionEntries, setLiveAsksSource } from '../services/qaPageData';
+import { filterQuests, markTabShown, readDecisionTodos, readQaMarker, readQuestionEntries, setLiveAsksSource } from '../services/qaPageData';
 import { collectLiveAsks } from '../services/qaLiveAsks';
 import { userInteractions } from '../services/userInteractions';
 import { allLivePickers, onLivePickersChange } from '../services/livePickers';
@@ -96,6 +101,8 @@ const PAGE_TITLE = 'Tom AI — Questions and Answers';
 let panel: vscode.WebviewPanel | undefined;
 let tab: QaTab = 'questions';
 let filter: QaFilter = { ...DEFAULT_QA_FILTER };
+/** The open ask to select next (the Waiting-for-you commands, USER NOTIFICATIONS): its interaction id. */
+let selectedAskId: string | undefined;
 /** The search of the Questions and Answers tabs (any case, in titles, texts, answers, quest, run, todo). */
 let search = '';
 /** The selected entry of the Questions tab (`<quest>|<id>`), or a stored answer's id until it is resolved. */
@@ -149,7 +156,7 @@ function questionRow(e: QaQuestionEntry, isNew: boolean): Record<string, unknown
         open: isOpenEntry(e),
         // A question with no answer whose ask is not open anywhere: its window went away.
         unanswered: i.kind === 'question' && !i.reply && !e.live,
-        ...(e.live ? { liveKind: e.live.kind, otherWindow: e.live.windowId !== ownWindowId() } : {}),
+        ...(e.live ? { liveKind: e.live.kind, liveId: e.live.id, otherWindow: e.live.windowId !== ownWindowId() } : {}),
         isNew,
         ...(e.stored ? { stored: true, unread: !e.stored.read } : {}),
     };
@@ -167,8 +174,11 @@ function liveDetail(e: QaQuestionEntry): Record<string, unknown> | undefined {
     const mine = live.windowId === ownWindowId();
     return {
         live: { kind: live.kind, windowId: live.windowId, mine, where: mine ? 'this window' : `the window of ${live.quest}` },
-        // A question or a picker is answered here with the queue editor's ask panel; an MD Browser ask is shown where it waits.
-        ...(live.kind !== 'mdBrowser' ? { ask: { id: live.id, kind: live.kind, title: live.title, data: live.data } } : { mdFile: String(live.data.file ?? '') }),
+        // Its card (media/shared/interactionCards.js): the interaction as the retired user-input panel rendered it.
+        interaction: {
+            id: live.id, kind: live.kind, run: live.run, title: live.title, data: live.data, createdAt: live.createdAt,
+            ...(live.session ? { session: live.session } : {}), ...(live.queueItemId ? { queueItemId: live.queueItemId } : {}),
+        },
     };
 }
 
@@ -211,22 +221,22 @@ export function questionDetail(e: QaQuestionEntry): Record<string, unknown> {
     };
 }
 
-/** A Decisions-tab entry. */
-function decisionRow(e: QaDecisionEntry, isNew: boolean): Record<string, unknown> {
+/** A Decisions-tab section: one todo with its main fields and its decisions (the texts rendered as Markdown). */
+function decisionTodoView(t: QaDecisionTodo, isNew: boolean): Record<string, unknown> {
     return {
-        key: e.key,
-        quest: e.quest,
-        todoId: e.todoId,
-        todoTitle: e.todoTitle,
-        todoStatus: e.todoStatus,
-        archived: e.archived,
-        index: e.index,
-        summary: e.summary,
-        neededHtml: e.needed ? renderQuestLogMarkdown(e.needed) : '',
-        ...(e.decision ? { decision: e.decision } : {}),
-        open: e.open,
-        time: e.time,
-        options: e.options,
+        key: t.key,
+        quest: t.quest,
+        todoId: t.todoId,
+        title: t.title,
+        status: t.status,
+        isGroup: t.isGroup,
+        descriptionSummary: t.descriptionSummary,
+        descriptionHtml: t.description ? renderQuestLogMarkdown(t.description) : '',
+        workAnalysisHtml: t.workAnalysis ? renderQuestLogMarkdown(t.workAnalysis) : '',
+        decisions: t.decisions.map((d) => ({ ...d, neededHtml: d.needed ? renderQuestLogMarkdown(d.needed) : '' })),
+        waiting: t.waiting,
+        editable: t.editable,
+        time: t.time,
         isNew,
     };
 }
@@ -238,14 +248,19 @@ export function qaState(opts: { markRead?: boolean } = {}): Record<string, unkno
     const questions = tabEntries(entries, 'questions', search);
     const answers = tabEntries(entries, 'answers', search);
     const q = search.trim().toLowerCase();
-    const decisions = readDecisionEntries(quests).filter((d) => !q || [d.summary, d.needed, d.decision, d.todoId, d.todoTitle, d.quest].some((x) => typeof x === 'string' && x.toLowerCase().includes(q)));
+    const decisions = readDecisionTodos(quests).filter((d) => !q || matchesDecisionSearch(d, q));
     const marker = readQaMarker();
     const counts = {
         questions: newCount(tabEntries(entries, 'questions'), 'questions', marker),
         answers: newCount(tabEntries(entries, 'answers'), 'answers', marker),
         decisions: newCount(decisions, 'decisions', marker),
     };
-    // The selection: the entry named (a key, or a stored answer's id), else the shown tab's first.
+    // The selection: an open ask asked for by its id, the entry named (a key, or a stored answer's id), else the shown tab's first.
+    if (selectedAskId) {
+        const asked = entries.find((e) => e.live?.id === selectedAskId);
+        if (asked) { selectedKey = asked.key; }
+        selectedAskId = undefined;
+    }
     const inTab = tab === 'answers' ? answers : questions;
     const chosen = inTab.find((e) => e.key === selectedKey)
         ?? entries.find((e) => e.key === selectedKey && tabEntries([e], tab === 'answers' ? 'answers' : 'questions').length > 0)
@@ -265,7 +280,7 @@ export function qaState(opts: { markRead?: boolean } = {}): Record<string, unkno
         questions: questions.map((e) => questionRow(e, isNewEntry(e, 'questions', marker))),
         answers: answers.map((e) => questionRow(e, isNewEntry(e, 'answers', marker))),
         selected: tab !== 'decisions' && chosen ? questionDetail(chosen) : null,
-        decisions: decisions.map((e) => decisionRow(e, isNewEntry(e, 'decisions', marker))),
+        decisions: decisions.map((e) => decisionTodoView(e, isNewEntry(e, 'decisions', marker))),
         total: stored.length,
         unread: stored.filter((a) => !a.read).length,
         limit: ANSWERS_WARN_LIMIT,
@@ -337,6 +352,8 @@ function rewatch(): void {
         try {
             const w = fs.watch(folder, (_e, name) => { if (accept(name ? String(name) : null)) { soon(); } });
             w.on('error', () => { try { w.close(); } catch { /* gone */ } });
+            // Following files never keeps the process alive by itself (a test that opened the editor can end).
+            w.unref();
             watchers.push(w);
         } catch (error) {
             reportException('qa.watch', error);
@@ -352,9 +369,13 @@ function rewatch(): void {
     }
 }
 
-/** Show the Q&A editor: on the Answers tab at stored answer `id` when given. */
-export function showAnswers(opts: { id?: string; preserveFocus?: boolean; tab?: QaTab } = {}): void {
+/**
+ * Show the Q&A editor: on the Answers tab at stored answer `id` when given;
+ * on the Questions tab at the open ask `askId` (its interaction id) when given.
+ */
+export function showAnswers(opts: { id?: string; askId?: string; preserveFocus?: boolean; tab?: QaTab } = {}): void {
     if (opts.id) { selectedKey = opts.id; heldUnread = undefined; tab = 'answers'; }
+    if (opts.askId) { selectedAskId = opts.askId; tab = 'questions'; }
     if (opts.tab) { tab = opts.tab; }
     if (panel) {
         panel.reveal(undefined, opts.preserveFocus ?? false);
@@ -369,6 +390,12 @@ export function showAnswers(opts: { id?: string; preserveFocus?: boolean; tab?: 
         { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: extPath ? [vscode.Uri.file(path.join(extPath, 'media')), vscode.Uri.file(path.join(extPath, 'node_modules', '@vscode', 'codicons', 'dist'))] : undefined },
     );
     panel = created;
+    // Its messages go to the debug log, as the retired user-input panel's did (the asks are answered here now).
+    instrumentWebviewMessages(created.webview, {
+        source: 'tomAiAnswers',
+        log: (line) => debugLog(`webview message: ${line}`, 'INFO', 'webview.message'),
+        report: (where, error, details) => reportException(`webview:${where}`, error, details),
+    });
     created.webview.onDidReceiveMessage((msg: Record<string, unknown>) => { void onMessage(msg); });
     created.onDidChangeViewState(() => { if (created.active) { post(); } });
     created.onDidDispose(() => {
@@ -405,19 +432,28 @@ export async function addTodoOfAnswer(id: string, index: number): Promise<void> 
 export type SaveDecisionResult = { ok: true; status?: string } | { ok: false; error: string };
 
 /**
- * Save `answer` into decision `index` of todo `todoId` of quest `quest`
- * (the Decisions tab's Save): through questTodoManager.updateTodo, with the
- * status `not-started` when it was the last open decision of a
- * `decision-needed` todo.
+ * Write the answer of decision `index` of todo `todoId` of quest `quest` (the
+ * Decisions tab, as the user types): straight into that decision's `decision`
+ * field of the quest's todo file; an empty text clears it. The status is never
+ * changed (pefix1): only Answer done ({@link releaseTodoDecisions}) or an
+ * explicit status change takes the todo out of `decision-needed`. Refused for
+ * a todo in progress, completed or cancelled (its decisions are read-only).
  */
-export function saveTodoDecision(quest: string, todoId: string, index: number, answer: string): SaveDecisionResult {
+export function writeTodoDecision(quest: string, todoId: string, index: number, text: string): { ok: true } | { ok: false; error: string } {
     const todo = findTodoById(quest, todoId);
     if (!todo) { return { ok: false, error: `No todo ${todoId} in quest ${quest}.` }; }
-    const update = answerTodoDecision(todo.decisions, todo.status, index, answer);
-    if (!update) { return { ok: false, error: answer.trim() ? `Todo ${todoId} has no decision ${index + 1}.` : 'The answer is empty.' }; }
-    const after = updateTodo(quest, todoId, { decisions: update.decisions, ...(update.status ? { status: update.status } : {}) });
-    if (!after) { return { ok: false, error: `Todo ${todoId} could not be updated.` }; }
-    return { ok: true, ...(update.status ? { status: update.status } : {}) };
+    if (['in-progress', 'completed', 'cancelled'].includes(String(todo.status))) {
+        return { ok: false, error: `Todo ${todoId} is ${todo.status}: its decisions are read-only.` };
+    }
+    const decisions = setDecisionText(todo.decisions, index, text);
+    if (!decisions) { return { ok: false, error: `Todo ${todoId} has no decision ${index + 1}.` }; }
+    const after = updateTodo(quest, todoId, { decisions });
+    return after ? { ok: true } : { ok: false, error: `Todo ${todoId} could not be updated.` };
+}
+
+/** Reset todo / Answer done: todo `todoId` of quest `quest` leaves `decision-needed` (`releaseDecisions`). */
+export function releaseTodoDecisions(quest: string, todoId: string): { ok: true; status: string; changed: boolean } | { ok: false; error: string } {
+    return releaseDecisions(quest, todoId);
 }
 
 /** Where the Q&A page's Send prompt and Give me more details go: queued, and the template's body by id. */
@@ -534,7 +570,7 @@ export function refreshQaPage(): void {
 }
 
 /** The asks open now in the windows of this machine (services/qaLiveAsks.ts), from the live sources. */
-function liveAsksNow(): ReturnType<typeof collectLiveAsks> {
+export function liveAsksNow(): ReturnType<typeof collectLiveAsks> {
     const now = Date.now();
     const states = loadAllWindowStates();
     return collectLiveAsks({
@@ -549,8 +585,62 @@ function liveAsksNow(): ReturnType<typeof collectLiveAsks> {
     });
 }
 
+/** Whether the editor is open (the user-input commands, tests). */
+export function qaPanelOpen(): boolean {
+    return panel !== undefined;
+}
+
+/** Close the editor (the user-input entry points' disposal, as the retired panel closed with them). */
+export function closeQaPanel(): void {
+    panel?.dispose();
+}
+
+/** The messages an open ask's card posts (the retired user-input panel's): a question's by its request id, the others' by id. */
+const QUESTION_MESSAGES = ['submit', 'answers', 'choice', 'moreDetails'];
+const INTERACTION_MESSAGES = [...QUESTION_MESSAGES, 'approval', 'plan', 'picker', 'reveal'];
+
+/**
+ * Answer an open ask with the message its card posted: this window's
+ * interaction (or QuickPick) directly, another window's through the request
+ * channel under its id; a reveal brings an MD Browser ask forward where it
+ * waits. Answers what happened, for a message.
+ */
+export function respondToInteraction(msg: Record<string, unknown>): { ok: boolean; message?: string } {
+    const type = String(msg.type ?? '');
+    const id = QUESTION_MESSAGES.includes(type) ? String(msg.requestId ?? '') : String(msg.id ?? '');
+    if (!id) { return { ok: false, message: 'The ask could not be named.' }; }
+    const own = userInteractions.get(id);
+    if (own && !own.proxyOf) {
+        if (!own.respond) { return { ok: false, message: 'This ask cannot be answered here.' }; }
+        own.respond(msg);
+        return { ok: true };
+    }
+    const live = readQuestionEntries(filterQuests({ scope: 'all', selected: [] })).find((e) => e.live?.id === id)?.live;
+    if (live && live.windowId === ownWindowId()) {
+        // A QuickPick on screen here.
+        return answerRowAsk({ state: 'open', key: id, windowId: live.windowId, quest: live.quest }, msg, ownWindowId());
+    }
+    if (live) {
+        if (type === 'reveal') {
+            // Its window brings the document forward; this one only asks (the window comes to the front meanwhile).
+            void showLiveAsk(`${live.quest}|q-${id}`).then((r) => { if (!r.ok && r.message) { void vscode.window.showWarningMessage(r.message); } });
+            return { ok: true };
+        }
+        return answerRowAsk({ state: 'open', key: id, windowId: live.windowId, quest: live.quest }, msg, ownWindowId());
+    }
+    return { ok: false, message: 'That question was already closed; your answer was not sent.' };
+}
+
 async function onMessage(msg: Record<string, unknown>): Promise<void> {
     try {
+        if (INTERACTION_MESSAGES.includes(String(msg.type ?? ''))) {
+            const result = respondToInteraction(msg);
+            if (!result.ok || result.message) {
+                void (result.ok ? vscode.window.setStatusBarMessage(`Tom AI: ${result.message}`, 4000) : vscode.window.showInformationMessage(result.message ?? 'The answer was not sent.'));
+            }
+            soon();
+            return;
+        }
         const dir = answersDir();
         const id = typeof msg.id === 'string' ? msg.id : '';
         const index = typeof msg.index === 'number' ? msg.index : -1;
@@ -572,14 +662,18 @@ async function onMessage(msg: Record<string, unknown>): Promise<void> {
             }
             case 'filter': filter = normaliseQaFilter(msg.filter); post(); return;
             case 'select': selectedKey = typeof msg.key === 'string' ? msg.key : id; heldUnread = undefined; post(); return;
-            case 'answerDecision': {
-                const key = typeof msg.key === 'string' ? msg.key : '';
-                const [quest, todoId, at] = key.split('|');
-                const result = saveTodoDecision(quest ?? '', todoId ?? '', Number(at), typeof msg.answer === 'string' ? msg.answer : '');
+            case 'writeDecision': {
+                // As the user types (debounced in the page): the answer only, never the status.
+                const result = writeTodoDecision(String(msg.quest ?? ''), String(msg.todoId ?? ''), Number(msg.index), typeof msg.text === 'string' ? msg.text : '');
+                if (!result.ok) { void vscode.window.showWarningMessage(`The decision was not saved: ${result.error}`); post(); }
+                return;
+            }
+            case 'releaseDecisions': {
+                const result = releaseTodoDecisions(String(msg.quest ?? ''), String(msg.todoId ?? ''));
                 if (result.ok) {
-                    void vscode.window.showInformationMessage(`Decision saved on ${todoId}${result.status ? `; the todo is ${result.status} now` : ''}.`);
+                    void vscode.window.setStatusBarMessage(result.changed ? `Tom AI: ${String(msg.todoId)} is ${result.status} now.` : `Tom AI: ${String(msg.todoId)} was not waiting for decisions.`, 4000);
                 } else {
-                    void vscode.window.showErrorMessage(`The decision was not saved: ${result.error}`);
+                    void vscode.window.showErrorMessage(result.error);
                 }
                 post();
                 return;
@@ -680,15 +774,17 @@ export function resetQaPage(): void {
 
 /** At activation: the command, and what follows an answer this window stored. */
 export function initQaPanel(context: vscode.ExtensionContext): void {
-    const show = (arg?: { id?: string; tab?: QaTab }): boolean => {
-        showAnswers({ ...(arg?.id ? { id: arg.id } : {}), ...(arg?.tab ? { tab: normaliseQaTab(arg.tab) } : {}) });
+    const show = (arg?: { id?: string; askId?: string; tab?: QaTab }): boolean => {
+        showAnswers({ ...(arg?.id ? { id: arg.id } : {}), ...(arg?.askId ? { askId: arg.askId } : {}), ...(arg?.tab ? { tab: normaliseQaTab(arg.tab) } : {}) });
         return true;
     };
     setLiveAsksSource(liveAsksNow);
     context.subscriptions.push(
         vscode.commands.registerCommand(SHOW_QA_COMMAND, show),
-        // The command's earlier id, kept as an alias (USER NOTIFICATIONS, the Extension Tools entry, scripts).
-        vscode.commands.registerCommand(SHOW_ANSWERS_COMMAND, show),
+        // The old Answers editor's command, kept as an alias: it opens the Answers tab unless told otherwise
+        // (USER NOTIFICATIONS, keybindings, scripts); the old Waiting-for-you commands open the Questions tab
+        // (handlers/userInteractionPanel.ts).
+        vscode.commands.registerCommand(SHOW_ANSWERS_COMMAND, (arg?: { id?: string; askId?: string; tab?: QaTab }) => show({ tab: 'answers', ...(arg ?? {}) })),
         // This window's asks open and close: the Questions tab follows (other windows: refreshQaPage, extension.ts).
         { dispose: userInteractions.onChange(() => refreshQaPage()) },
         { dispose: onLivePickersChange(() => refreshQaPage()) },

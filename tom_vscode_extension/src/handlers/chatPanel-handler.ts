@@ -174,7 +174,7 @@ class ChatPanelViewProvider implements vscode.WebviewViewProvider {
      * can propose a plan before the panel was ever opened).
      */
     /**
-     * A plan proposed with tomAi_exitPlanMode: shown in the user-input panel on
+     * A plan proposed with tomAi_exitPlanMode: shown in the Q&A editor on
      * its run's tab (vscimpb81) and, while the @CHAT view runs, as its overlay;
      * either answers it, the other drops it.
      */

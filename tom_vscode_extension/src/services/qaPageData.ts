@@ -8,8 +8,8 @@
  *   (utils/qaTrail.ts: the todo of each entry, and records no journal holds),
  *   this machine's answer store (utils/userAnswers.ts) and the asks open now
  *   in any window of this machine ({@link setLiveAsksSource}).
- * - Decisions: the quest's `todos*.todo.yaml` files, the archived ones
- *   included (managers/questTodoManager.ts).
+ * - Decisions: the todos with decisions of the quest's live `todos*.todo.yaml`
+ *   files, one section per todo (managers/questTodoManager.ts).
  * - The read marker: `<global storage>/qa-read/<key of the _ai folder>.json`
  *   (services/userAnswersStore.ts qaReadMarkerFile), beside the answer store:
  *   per machine, outside git.
@@ -24,8 +24,8 @@ import { writeFileAtomic } from '../utils/atomicWrite';
 import { listQuestIds, listTodoFiles, readTodoFile } from '../managers/questTodoManager';
 import { readAnswers, type UserAnswer } from '../utils/userAnswers';
 import {
-    decisionEntriesOf, markShown, newCount, normaliseQaMarker, questionEntries, questsOfFilter, sortDecisionEntries, tabOfEntry, trailItem,
-    type QaDecisionEntry, type QaFilter, type QaLiveAsk, type QaQuestionEntry, type QaReadMarker, type QaTab, type QaTrailInfo,
+    decisionTodosOf, markShown, newCount, normaliseQaMarker, questionEntries, questsOfFilter, sortDecisionTodos, tabOfEntry, trailItem,
+    type QaDecisionTodo, type QaFilter, type QaLiveAsk, type QaQuestionEntry, type QaReadMarker, type QaTab, type QaTrailInfo,
 } from '../utils/qaView';
 import { readQaTrail } from '../utils/qaTrail';
 import type { QaItem } from '../utils/qaJournal';
@@ -89,20 +89,20 @@ export function readQuestionEntries(quests: readonly string[]): QaQuestionEntry[
     return questionEntries(readJournalItems(quests), readStoredAnswers(), quests, hostSlugOf(), { live, trail: readTrailInfo(quests) });
 }
 
-/** The Decisions tab's entries of the quests: their `todos*.todo.yaml` files, the archived ones included. */
-export function readDecisionEntries(quests: readonly string[]): QaDecisionEntry[] {
-    const out: QaDecisionEntry[] = [];
+/** The Decisions tab's todos of the quests: every todo with decisions in their live todo files, the waiting ones first. */
+export function readDecisionTodos(quests: readonly string[]): QaDecisionTodo[] {
+    const out: QaDecisionTodo[] = [];
     for (const quest of quests) {
         const folder = WsPaths.ai('quests', quest);
         if (!folder) { continue; }
-        for (const file of listTodoFiles(quest, { showNormalFiles: true, showArchiveFiles: true })) {
+        for (const file of listTodoFiles(quest, { showNormalFiles: true, showArchiveFiles: false })) {
             if (!file.startsWith('todos')) { continue; }
             try {
-                out.push(...decisionEntriesOf(quest, readTodoFile(path.join(folder, file)).map((t) => ({ ...t, _sourceFile: file }))));
+                out.push(...decisionTodosOf(quest, readTodoFile(path.join(folder, file)).map((t) => ({ ...t, _sourceFile: file }))));
             } catch { /* an unreadable file shows nothing */ }
         }
     }
-    return sortDecisionEntries(out);
+    return sortDecisionTodos(out);
 }
 
 /** This machine's read marker. */
@@ -113,7 +113,7 @@ export function readQaMarker(): QaReadMarker {
 }
 
 /** Mark the entries of `tab` shown: the marker moves up to the newest of each quest. */
-export function markTabShown(tab: QaTab, entries: ReadonlyArray<QaQuestionEntry | QaDecisionEntry>): void {
+export function markTabShown(tab: QaTab, entries: ReadonlyArray<QaQuestionEntry | QaDecisionTodo>): void {
     const file = qaReadMarkerFile();
     if (!file || !entries.length) { return; }
     const before = readQaMarker();
@@ -131,6 +131,6 @@ export function qaNewCounts(quests: readonly string[], marker: QaReadMarker = re
     return {
         questions: newCount(entries.filter((e) => tabOfEntry(e) === 'questions'), 'questions', marker),
         answers: newCount(entries.filter((e) => tabOfEntry(e) === 'answers'), 'answers', marker),
-        decisions: newCount(readDecisionEntries(quests), 'decisions', marker),
+        decisions: newCount(readDecisionTodos(quests), 'decisions', marker),
     };
 }

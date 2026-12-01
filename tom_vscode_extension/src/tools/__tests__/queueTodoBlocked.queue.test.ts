@@ -27,6 +27,10 @@
  *   TB-11 the run's `autoResumeHeld` off: released, not resumed
  *   TB-12 a walk held at a `decision-needed` todo: once every decision of the todo is answered (its status left
  *         as it was), the todo is set to not-started, the item is released and its run goes on by itself
+ *   TB-14 Stop on a walk held at a decision (setItemStatus → staged, the editor's Stop button): the item is
+ *         staged, its hold notices are dismissed in USER NOTIFICATIONS (the todo's own decision row stays), the
+ *         run the hold paused goes on (the next item of the run is sent); once the decisions are answered, Pending
+ *         restarts the walk at the same todo; a run the user paused himself stays paused
  *   TB-13 send between iterations on a GROUP walk: the pending item after the running GROUP item is flagged
  *         `canSendBetween`-able (runningLoopAbove) and, marked during the first member's turn, is sent after it,
  *         before the second member
@@ -72,6 +76,8 @@ import { AskUserRegistry } from '../../services/askUserRegistry.js';
 import { findTodoById, updateTodo } from '../../managers/questTodoManager.js';
 import { runningLoopAbove } from '../../utils/queueSendBetween.js';
 import { holdingState, queueHoldingDraft } from '../../services/userNotificationEmitter.js';
+import { configureNotificationLog, emitNotifications, readNotificationEvents } from '../../services/notificationLog.js';
+import { USER_DISMISSED_FILE, readDismissed, userNotificationRows } from '../../utils/userNotifications.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 
@@ -425,6 +431,65 @@ describe('a queue item whose todo is blocked', () => {
         assert.deepEqual(turns.map((t) => todoIdIn(String(t.userText))), ['tp1_x', 'tp2_x']);
         assert.equal(live(item).status, 'sent');
         reset();
+    });
+
+    test('TB-14: Stop on a walk held at a decision', async () => {
+        reset();
+        const log = path.join(SANDBOX, 'notifications', 'events.jsonl');
+        configureNotificationLog(log, { windowId: 'w-1', quest: () => QUEST, run: () => 'default', who: () => ({ kind: 'extension' }) as never });
+        try {
+            const file = path.join(QDIR, `todos.tq.${QUEST}.todo.yaml`);
+            const todo = (id: string, status: string, extra: string[] = []): string[] => [`  - id: ${id}`, `    title: todo ${id}`, `    description: do ${id}`, `    status: ${status}`, '    priority: medium', '    created: 2026-12-01', ...extra];
+            fs.writeFileSync(file, ['todos:', ...todo('tq1_x', 'not-started'), ...todo('tq2_x', 'decision-needed', ['    decisions:', '      - summary: which one', '        decision_needed: (a) or (b)']), ...todo('tq3_x', 'not-started'), ''].join('\n'));
+            const walk = await runWalk('tq');
+            assert.deepEqual(turns.map((t) => todoIdIn(String(t.userText))), ['tq1_x'], 'held at tq2_x');
+            assert.equal(live(walk).status, 'decision-needed');
+            assert.equal(live(walk).holdPausedRun, true);
+            assert.equal(queue().autoSendEnabled, false);
+            // What the emitter writes for the hold, and the todo's own decision row.
+            const held = queue().holdingItems().find((i) => i.id === walk.id)!;
+            emitNotifications([queueHoldingDraft(held, holdingState(held)!), { type: 'userTodo', user: { kind: 'decision-needed', title: 'Decision needed in todo tq2_x' }, todo: { quest: QUEST, id: 'tq2_x' } as never }]);
+            const behind = await queue().enqueue({ originalText: 'plain after', transport: 'anthropic', anthropicProfileId: 'sdk', session: 's-after', deferSend: true, initialStatus: 'pending' } as never);
+            await wait(200);
+            assert.equal(live(behind).status, 'pending', 'waits behind the held walk');
+
+            // Stop: back to staged.
+            assert.equal(queue().setStatus(walk.id, 'staged'), true);
+            assert.equal(live(walk).status, 'staged');
+            assert.equal(live(walk).holdPausedRun, undefined);
+            const holdIds = readNotificationEvents(log).filter((e) => e.type === 'queueHolding' && e.user?.queueItemId === walk.id && e.user.kind === 'decision-needed').map((e) => e.id);
+            assert.equal(holdIds.length, 1);
+            const dismissed = readDismissed(path.join(path.dirname(log), USER_DISMISSED_FILE));
+            assert.deepEqual([...dismissed], holdIds, 'the hold notice dismissed, nothing else');
+            const rows = userNotificationRows(readNotificationEvents(log), dismissed);
+            assert.equal(rows.some((r) => r.type === 'queueHolding' && r.kind === 'decision-needed'), false, 'the hold notice is gone');
+            assert.equal(rows.some((r) => r.type === 'queueHolding' && r.kind === 'paused'), true, 'the run\'s pause notice stays');
+            assert.equal(rows.some((r) => r.kind === 'decision-needed' && r.todo?.id === 'tq2_x'), true, 'the todo\'s decision row stays');
+            await wait(500);
+            assert.equal(live(behind).status, 'sent', 'the run the hold paused went on');
+            assert.deepEqual(turns.map((t) => todoIdIn(String(t.userText)) ?? 'plain'), ['tq1_x', 'plain']);
+
+            // The decisions answered: Pending restarts the walk at the same todo.
+            fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('        decision_needed: (a) or (b)\n', '        decision_needed: (a) or (b)\n        decision: (a)\n').replace('status: decision-needed', 'status: not-started'));
+            queue().autoSendEnabled = true;
+            assert.equal(queue().setStatus(walk.id, 'pending'), true);
+            await wait(600);
+            assert.deepEqual(turns.map((t) => todoIdIn(String(t.userText)) ?? 'plain'), ['tq1_x', 'plain', 'tq2_x', 'tq3_x'], 'resumed at tq2_x');
+            assert.equal(live(walk).status, 'sent');
+
+            // A run the user paused himself while the item was held stays paused on Stop.
+            reset();
+            fs.writeFileSync(file, ['todos:', ...todo('tq4_x', 'decision-needed', ['    decisions:', '      - summary: which', '        decision_needed: (a) or (b)']), ''].join('\n'));
+            const again = await runWalk('tq');
+            assert.equal(live(again).status, 'decision-needed');
+            queue().autoSendEnabled = false; // the user pauses the run himself
+            assert.equal(queue().setStatus(again.id, 'staged'), true);
+            assert.equal(live(again).status, 'staged');
+            assert.equal(queue().autoSendEnabled, false, 'stays paused');
+        } finally {
+            configureNotificationLog(undefined, undefined);
+            reset();
+        }
     });
 
     test('TB-13: send between iterations on a GROUP walk', async () => {

@@ -11,6 +11,7 @@
   No inline handlers: main.js attaches every listener, so the loader's
   nonce-only CSP applies. Codicons are loaded by main.js from window.__INIT__.
 -->
+<link rel="stylesheet" href="{{sharedUri}}/interactionCards.css">
 <link rel="stylesheet" href="{{baseUri}}/style.css">
 </head>
 <body>
@@ -26,9 +27,8 @@
     <div id="detail" class="detail"></div>
 </div>
 <div id="page-decisions" class="decisions hidden"></div>
-<!-- The queue editor's ask panel (an open question or picker answered here). -->
-<script src="{{sharedUri}}/queueEntryUtils.js"></script>
-<script src="{{sharedUri}}/queueEntryRenderFunctions.js"></script>
+<!-- The cards of an open ask (the retired user-input panel's). -->
+<script src="{{sharedUri}}/interactionCards.js"></script>
 <script src="{{baseUri}}/main.js"></script>
 </body>
 </html>

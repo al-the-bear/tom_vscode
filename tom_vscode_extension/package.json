@@ -611,6 +611,12 @@
           "id": "tomAi.prerequisites",
           "name": "PREREQUISITES",
           "icon": "$(key)"
+        },
+        {
+          "type": "webview",
+          "id": "tomAi.toolUse",
+          "name": "TOOL USE",
+          "icon": "$(pulse)"
         }
       ],
       "tomAi-todo-sidebar": [

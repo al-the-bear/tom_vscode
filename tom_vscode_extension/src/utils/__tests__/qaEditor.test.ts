@@ -11,8 +11,9 @@
  *   QE-3 the order: open asks first (Questions), unread answers first (Answers), each part newest first; the search
  *        in titles, texts, answers, quest, run and todo, any case
  *   QE-4 the scopes: All quests is every quest; the filter keeps `all`
- *   QE-5 the asks open in the windows: this window's questions, pickers and MD Browser asks and its QuickPicks;
- *        another window's under the quest its live state names (a gone window, approvals, plans and stand-ins left out)
+ *   QE-5 the asks open in the windows: this window's questions, pickers, MD Browser asks, tool approvals and plan
+ *        proposals and its QuickPicks; another window's under the quest its live state names (a gone window and
+ *        stand-ins left out)
  *   QE-6 a trail record as a journal item: a question with its answer as the reply, an answer with its text
  */
 
@@ -101,10 +102,11 @@ describe('the Q&A editor\'s model', () => {
             questOf: (w) => (w === 'w2' ? 'tom_forge' : undefined),
         });
         assert.deepEqual(asks.map((a) => [a.windowId, a.id, a.kind, a.quest]), [
-            ['me', 'q1', 'question', 'q1'], ['me', 'md1', 'mdBrowser', 'q1'], ['me', 'qp1', 'picker', 'q1'], ['w2', 'q2', 'question', 'tom_forge'],
-        ]);
-        assert.deepEqual(asks[2].data, { title: 'Pick', items: [{ label: 'A' }], canPickMany: false });
-        assert.equal(asks[3].session, 's@r1');
+            ['me', 'q1', 'question', 'q1'], ['me', 'md1', 'mdBrowser', 'q1'], ['me', 'ap1', 'approval', 'q1'], ['me', 'pl1', 'plan', 'q1'],
+            ['me', 'qp1', 'picker', 'q1'], ['w2', 'q2', 'question', 'tom_forge'],
+        ], 'every ask the retired user-input panel showed (peqa1); stand-ins and gone windows left out');
+        assert.deepEqual(asks[4].data, { title: 'Pick', items: [{ label: 'A' }], canPickMany: false });
+        assert.equal(asks[5].session, 's@r1');
     });
 
     test('QE-6: a trail record as a journal item', () => {

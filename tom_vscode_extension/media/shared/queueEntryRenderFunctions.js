@@ -67,6 +67,7 @@ function renderEntry(item, idx) {
   var isRetry = safeStatus === 'retry';
   var isInterrupted = safeStatus === 'interrupted';
   var isTodoBlocked = safeStatus === 'todo-blocked';
+  var isDecisionNeeded = safeStatus === 'decision-needed';
   var pauseAfter = item.pauseAfter === true;
   var isEditable = editorMode === 'template' || isStaged;
   // A pending item's text opened for editing in the queue editor (queueTextEdits,
@@ -376,6 +377,8 @@ function renderEntry(item, idx) {
           // Held at a blocked todo: Stop (back to staged, e.g. to renumber the todos and restart it), Continue past
           // the todo (a walk or GROUP item) and Run anyway (the blocking information may be out of date).
           (isTodoBlocked ? '<span class="codicon codicon-debug-stop" style="cursor:pointer;color:#000;" onclick="setItemStatus(\'' + safeId + '\', \'staged\')" title="Stop: move back to Staged (rearrange the todos, then set it to Pending to restart it)"></span>' : '') +
+          // Held at a todo's open decisions: Stop (back to staged; answer the decisions, then Pending restarts it at that todo).
+          (isDecisionNeeded ? '<span class="codicon codicon-debug-stop" style="cursor:pointer;color:#000;" onclick="setItemStatus(\'' + safeId + '\', \'staged\')" title="Stop: move back to Staged (answer the todo\'s decisions, then set it to Pending to restart it)"></span>' : '') +
           (isTodoBlocked && item.blockedActions && item.blockedActions.canSkip ? '<span class="codicon codicon-debug-step-over" style="cursor:pointer;color:#000;" onclick="skipBlockedTodo(\'' + safeId + '\')" title="Continue: skip the blocked todo and go on with the next one"></span>' : '') +
           (isTodoBlocked && item.blockedActions && item.blockedActions.canRunAnyway ? '<span class="codicon codicon-run-all" style="cursor:pointer;color:#000;" onclick="runBlockedTodoAnyway(\'' + safeId + '\')" title="Run anyway: run the blocked todo now without waiting for its blockers"></span>' : '') +
           (isSent ? '<span class="codicon codicon-arrow-left" style="cursor:pointer;color:#000;" onclick="setItemStatus(\'' + safeId + '\', \'staged\')" title="Stage again"></span>' : '') +

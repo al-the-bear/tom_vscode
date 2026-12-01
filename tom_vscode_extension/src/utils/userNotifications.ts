@@ -243,3 +243,16 @@ export function addDismissed(file: string, ids: readonly string[], known?: Reado
     fs.renameSync(tmp, file);
     return kept;
 }
+
+/** The dismissed set's file name, beside the notification log. */
+export const USER_DISMISSED_FILE = 'user-dismissed.json';
+
+/**
+ * The `queueHolding` notices of item `itemId` that report a hold (`decision-needed`, `item-blocked`): what is
+ * dismissed when the user stops the held item (back to staged), so USER NOTIFICATIONS no longer shows it.
+ */
+export function queueHoldNoticeIds(events: readonly NotificationEvent[], itemId: string): string[] {
+    return events
+        .filter((e) => e.type === 'queueHolding' && e.user?.queueItemId === itemId && (e.user.kind === 'decision-needed' || e.user.kind === 'item-blocked'))
+        .map((e) => e.id);
+}

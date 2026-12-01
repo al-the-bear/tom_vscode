@@ -273,6 +273,6 @@ describe('USER NOTIFICATIONS', () => {
         const handler = src('src', 'handlers', 'userNotifications-handler.ts');
         assert.match(handler, /this\.view\.badge = open \? \{ value: open, tooltip: `\$\{open\} waiting for your answer` \} : undefined;/);
         assert.match(handler, /if \(interaction\.kind === 'mdBrowser'\) \{\s*interaction\.respond\?\.\(\{\}\);/);
-        assert.match(handler, /executeCommand\(SHOW_USER_INTERACTION_COMMAND, \{ run: interaction\.run \}\)/);
+        assert.match(handler, /executeCommand\(SHOW_USER_INTERACTION_COMMAND, \{ run: interaction\.run, focusId: interaction\.id \}\)/);
     });
 });

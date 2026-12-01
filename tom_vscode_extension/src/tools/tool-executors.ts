@@ -1173,6 +1173,7 @@ import { PATTERN_PROMPTS_TOOLS } from './pattern-prompts-tools';
 import { ISSUE_TOOLS } from './issue-tools';
 import { TEST_TOOLS } from './test-tools';
 import { PAST_TOOL_ACCESS_TOOLS } from './past-tool-access-tools';
+import { TOOL_USE_STATS_TOOL } from './tool-use-stats-tool';
 import { PROMPT_HISTORY_TOOLS } from './prompt-history-tools';
 import { ID_PREFIX_TOOLS } from './id-prefix-tools';
 import { ASPECT_GUIDELINE_TOOLS } from './aspect-guideline-tools';
@@ -1268,6 +1269,7 @@ export const ALL_SHARED_TOOLS: SharedToolDefinition<any>[] = [
     ...ISSUE_TOOLS,             // Issues subpanel: list/get/createIssue, addComment, setStatus, toggleLabel
     ...TEST_TOOLS,              // Tests subpanel (testkit): parallel to ISSUE_TOOLS against testkit repos
     ...PAST_TOOL_ACCESS_TOOLS,    // listPastToolCalls, searchPastToolResults, readPastToolResult
+    TOOL_USE_STATS_TOOL,          // tomAi_getToolUseStats: calls, durations and errors per tool (peqa2)
     ...PROMPT_HISTORY_TOOLS,      // listPromptPairs, getPromptPair — read past prompt+answer pairs from summary trail
     ...OUTPUT_CHANNEL_TOOLS,      // readOutputChannel — this window's output channels, read from the files VS Code writes
     ...DESCRIBE_TOOL_TOOLS,       // describeTool — a tool's full description, arguments and doc/llm_tools.md section

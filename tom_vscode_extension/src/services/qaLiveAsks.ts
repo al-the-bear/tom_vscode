@@ -14,8 +14,8 @@ import type { InteractionView } from './userInteractions';
 import type { LivePicker } from './livePickers';
 import type { QaLiveAsk } from '../utils/qaView';
 
-/** The kinds the Q&A editor lists (approvals and plans are answered where they wait). */
-const LISTED = new Set(['question', 'picker', 'mdBrowser']);
+/** The kinds the Q&A editor lists: every ask the retired user-input panel showed. */
+const LISTED = new Set(['question', 'picker', 'mdBrowser', 'approval', 'plan']);
 
 /** Where the open asks are read from. */
 export interface LiveAskSources {

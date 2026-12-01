@@ -17,7 +17,9 @@ import { callerSession } from './tools/session-param';
 import { currentProcessRun } from './services/processRunContext';
 import { registerQuestNotesPanel } from './handlers/questNotesPanel-handler';
 import { registerSendToLlmCommands } from './handlers/sendToLlm-handler';
-import { setToolCallLogSink } from './utils/toolCallLog';
+import { setToolCallLogSink, setToolCallRecorder } from './utils/toolCallLog';
+import { configureToolUseStore, recordToolCall, toolUseStoreFile, trimToolUseStore } from './services/toolUseStore';
+import { registerToolUseView } from './handlers/toolUseView-handler';
 import { getToolLogChannel } from './utils/toolLog';
 import * as vscode from 'vscode';
 import { setExtensionLogUri } from './utils/outputChannelLogs';
@@ -121,7 +123,6 @@ import { markShuttingDown, setOpenAskChatSender } from './services/openAskRecord
 import { startUserNotificationEmitter } from './services/userNotificationEmitter';
 import { userInteractions } from './services/userInteractions';
 import { configureWindowRequests, publishInteractions, startWindowRequests } from './services/windowRequests';
-import { syncRemoteAsks } from './services/remoteAsks';
 import { configureAnswersStore } from './services/userAnswersStore';
 import { configureQaTrail } from './services/qaJournal';
 import { answerAskHere } from './services/inlineAnswers';
@@ -555,6 +556,21 @@ export async function activate(context: vscode.ExtensionContext) {
     // @TOM VSC: this window's extension helper processes, profiles, heavy settings, and the status-bar total (vscimpb30).
     registerVscResourcesView(context);
     registerPrerequisitesView(context);
+    // @TOM VSC › TOOL USE (peqa2): every agent tool call recorded in the machine's store, aggregated in the view.
+    configureToolUseStore(path.join(context.globalStorageUri.fsPath, 'tool-use', 'calls.jsonl'), {
+        windowId: `${vscode.env.sessionId.substring(0, 8)}_${vscode.env.machineId.substring(0, 8)}`,
+        quest: () => WsPaths.getWorkspaceQuestId(),
+    });
+    setToolCallRecorder((call) => recordToolCall(call));
+    // The bound (30 days, 100,000 calls) once a little after start, off the activation path.
+    {
+        const trimTimer = setTimeout(() => {
+            const file = toolUseStoreFile();
+            if (file) { try { trimToolUseStore(file); } catch (err) { bridgeLog(`Tool use: the trim failed: ${String(err)}`, 'ERROR'); } }
+        }, 30_000);
+        context.subscriptions.push({ dispose: () => { clearTimeout(trimTimer); setToolCallRecorder(undefined); } });
+    }
+    registerToolUseView(context);
     registerProcessEditor(context);
     registerProcessTemplateEditor(context);
     registerGroupPromptEditor(context);
@@ -953,7 +969,7 @@ export async function activate(context: vscode.ExtensionContext) {
     }
     // USER NOTIFICATIONS › Answer / Continue the queue from any window: this window publishes its open asks and
     // carries out what other windows ask of it (services/windowRequests.ts); another window's ask answered here
-    // is a stand-in that leaves once its window has settled it (services/remoteAsks.ts).
+    // is listed and answered in the Q&A editor (handlers/qaPanel-handler.ts).
     {
         configureWindowRequests(path.join(context.globalStorageUri.fsPath, 'windows'), `${vscode.env.sessionId.substring(0, 8)}_${vscode.env.machineId.substring(0, 8)}`);
         publishInteractions(userInteractions.views());
@@ -978,7 +994,7 @@ export async function activate(context: vscode.ExtensionContext) {
             setNightMode: (on) => { void setNightMode(on); return true; },
             // Another window renamed a guideline section or option (gsel7b).
             renameAspectChoices: (rename) => applyAspectRenameRequest(rename),
-        }, () => { syncRemoteAsks(userInteractions); refreshUserNotifications(); refreshQaPage(); });
+        }, () => { refreshUserNotifications(); refreshQaPage(); });
         context.subscriptions.push({ dispose: () => { unpublish(); stopRequests(); publishInteractions([]); } });
     }
     // A completed todo's `on_done`: carried out by the extension (ww_a_collab-5).

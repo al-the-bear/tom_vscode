@@ -1,6 +1,7 @@
 /**
- * Choice buttons in the question panel (media/askUser/main.js), in a JSDOM
- * with the panel's own shell (ccparity_i_assist-4).
+ * Choice buttons in the question card (media/shared/interactionCards.js, as the
+ * Q&A editor shows an open question; the retired user-input panel's), in a JSDOM
+ * (ccparity_i_assist-4).
  *
  *   AQ-1 a choice with a marker is a button at the marker's place in its question's text; the others are a row
  *        under their question; a move is marked as one
@@ -28,20 +29,19 @@ import { JSDOM } from 'jsdom';
 import { layoutChoices, type AskChoice } from '../askChoices.js';
 
 const ROOT = join(__dirname, '..', '..', '..');
-const media = (file: string): string => readFileSync(join(ROOT, 'media', 'askUser', file), 'utf8');
+const media = (file: string): string => readFileSync(join(ROOT, 'media', 'shared', file), 'utf8');
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Win = any;
 
 function panel(t: { after(fn: () => void): void }, questions: string[], choices: AskChoice[], prompts: Array<{ label: string; text: string }> = []) {
-    const shell = media('index.html');
-    const body = shell.slice(shell.indexOf('<body>') + 6, shell.indexOf('<script'));
-    const dom = new JSDOM(`<body>${body}</body>`, { runScripts: 'outside-only' });
+    const dom = new JSDOM('<body><div id="cards"></div></body>', { runScripts: 'outside-only' });
     const w = dom.window as Win;
     t.after(() => w.close());
     const posted: Array<Record<string, unknown>> = [];
-    w.acquireVsCodeApi = () => ({ postMessage: (m: Record<string, unknown>) => posted.push(JSON.parse(JSON.stringify(m))) });
-    w.__INIT__ = { requestId: 'req-1', questions, choices, layout: layoutChoices(questions, choices), prompts };
-    w.eval(media('main.js'));
+    w.eval(media('interactionCards.js'));
+    const data = { requestId: 'req-1', questions, choices, layout: layoutChoices(questions, choices), prompts };
+    const card = w.TomInteractionCards.build({ id: 'req-1', kind: 'question', run: 'default', createdAt: 0, title: '', data }, (m: Record<string, unknown>) => posted.push(JSON.parse(JSON.stringify(m))));
+    w.document.getElementById('cards').appendChild(card);
     const items = (): Win[] => [...w.document.querySelectorAll('#askQuestions > li')];
     return { w, posted, items };
 }

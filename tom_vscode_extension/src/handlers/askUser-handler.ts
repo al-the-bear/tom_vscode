@@ -1,7 +1,7 @@
 /**
  * Live bridge for `tomAi_askUser` — wires the vscode-free tool impl
  * (`ask-user-tool.ts`) and registry (`askUserRegistry.ts`) into the editor:
- * the question in the user-input panel on its run's tab (userInteractionPanel.ts,
+ * the question in the Q&A editor in the Q&A editor (userInteractionPanel.ts,
  * one open question per process run, vscimpb81), plus a Telegram notification
  * so the user can answer from their phone. When the ask resolves by *any*
  * source (vscode submit, Telegram reply, timeout, cancel — also the cancel
@@ -35,10 +35,10 @@ import { callerSession } from '../tools/session-param';
 import { ASK_MORE_DETAILS_TEMPLATE_ID, type AskPrompt } from '../utils/askPrompts';
 
 // ===========================================================================
-// The question in the user-input panel
+// The question in the Q&A editor
 // ===========================================================================
 
-/** The questions shown in the user-input panel (tests, diagnostics). */
+/** The questions shown in the Q&A editor (tests, diagnostics). */
 export function openQuestionIds(): string[] {
     return userInteractions.list().filter((i) => i.kind === 'question' && !i.proxyOf).map((i) => i.id);
 }
@@ -78,7 +78,7 @@ async function liveQueuePrompt(pending: PendingAsk, prompt: AskPrompt): Promise<
     return { ok: true };
 }
 
-/** Show question `pending` in the user-input panel, on its run's tab (vscimpb81). */
+/** Show question `pending` in the Q&A editor, in the Q&A editor (vscimpb81). */
 function openQuestion(pending: PendingAsk): void {
     userInteractions.add({
         id: pending.requestId,
@@ -251,7 +251,7 @@ export const ASK_USER_LIVE_TOOL: SharedToolDefinition<AskUserInput> = {
 };
 
 /**
- * Show the newest pending question in the user-input panel, on its run's tab.
+ * Show the newest pending question in the Q&A editor, in the Q&A editor.
  * Answers false, with a note to the user, when no question is pending.
  */
 export function showPendingQuestion(): boolean {
@@ -266,7 +266,7 @@ export function showPendingQuestion(): boolean {
 
 export { SHOW_PENDING_QUESTION_COMMAND };
 
-/** At activation: the user-input panel, its commands and status-bar entry (userInteractionPanel.ts). */
+/** At activation: the Q&A editor, its commands and status-bar entry (userInteractionPanel.ts). */
 export function initPendingQuestionUi(context: vscode.ExtensionContext): void {
     initUserInteractionPanel(context);
 }

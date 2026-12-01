@@ -72,13 +72,13 @@ export interface QaLiveAsk {
     windowId: string;
     /** The interaction's id (a question's request id, a picker's, an MD Browser ask's). */
     id: string;
-    kind: 'question' | 'picker' | 'mdBrowser';
+    kind: 'question' | 'picker' | 'mdBrowser' | 'approval' | 'plan';
     title: string;
     quest: string;
     run: string;
     /** Epoch ms it opened. */
     createdAt: number;
-    /** What it asks, as the user-input panel renders it. */
+    /** What it asks, as its card renders it (media/shared/interactionCards.js). */
     data: Record<string, unknown>;
     session?: string;
     queueItemId?: string;
@@ -193,7 +193,8 @@ export function questionEntries(
     }
     // The asks open now: joined to the question the journal (or the trail) wrote when it was asked, else listed as they are.
     for (const live of extra.live ?? []) {
-        if (!shown.has(live.quest)) { continue; }
+        // A window without a quest still shows its asks: the user is the one who has to answer them.
+        if (!shown.has(live.quest) && live.quest && live.quest !== 'default') { continue; }
         const key = `${live.quest}|q-${live.id}`;
         const known = out.find((e) => e.key === key);
         if (known) { known.live = live; continue; }
@@ -203,7 +204,7 @@ export function questionEntries(
             item: {
                 id: `q-${live.id}`, kind: 'question', time: new Date(live.createdAt).toISOString(), host: '', quest: live.quest, run: live.run,
                 ...(live.session ? { session: live.session } : {}), ...(live.queueItemId ? { queueItemId: live.queueItemId } : {}),
-                tool: live.kind === 'picker' ? 'tomAi_askUserPicker' : live.kind === 'mdBrowser' ? 'tomAi_askInMdBrowser' : 'tomAi_askUser',
+                tool: live.kind === 'picker' ? 'tomAi_askUserPicker' : live.kind === 'mdBrowser' ? 'tomAi_askInMdBrowser' : live.kind === 'approval' ? 'tool approval' : live.kind === 'plan' ? 'plan proposal' : 'tomAi_askUser',
                 title: live.title, questions: Array.isArray(live.data.questions) ? (live.data.questions as unknown[]).map(String) : [],
             },
         });
@@ -241,6 +242,10 @@ export interface QaTodoInput {
     created?: string;
     updated?: string;
     completed_date?: string;
+    /** The work analysis an agent wrote on the todo, when present. */
+    work_analysis?: string;
+    /** A group todo's members (status `group`). */
+    comprised_of?: unknown;
     /** The file it is in (its archived sibling for an archived todo). */
     _sourceFile?: string;
 }
@@ -301,6 +306,100 @@ export function decisionEntriesOf(quest: string, todos: readonly QaTodoInput[]):
     return out;
 }
 
+/** One decision of a todo in the Decisions tab. */
+export interface QaTodoDecision {
+    index: number;
+    summary: string;
+    needed?: string;
+    decision?: string;
+    /** The option letters the decision text offers, `(a)`, `(b)` … */
+    options: string[];
+}
+
+/**
+ * A todo with decisions as the Decisions tab shows it (peqa1): one foldable
+ * section per todo, its main fields on top, each decision with a field.
+ */
+export interface QaDecisionTodo {
+    /** `<quest>|<todo id>`. */
+    key: string;
+    quest: string;
+    todoId: string;
+    title: string;
+    status: string;
+    /** A group todo (`comprised_of`): Answer done sets it back to `group`. */
+    isGroup: boolean;
+    /** The description's first paragraph, short. */
+    descriptionSummary: string;
+    description?: string;
+    workAnalysis?: string;
+    decisions: QaTodoDecision[];
+    /** In `decision-needed`: its section is open, Answer done releases it. */
+    waiting: boolean;
+    /** Answers may be changed (not in progress, completed or cancelled); else read-only. */
+    editable: boolean;
+    /** The date it is ordered and counted by. */
+    time: string;
+}
+
+/** The statuses in which a todo's decisions are read-only. */
+const DECISIONS_READ_ONLY = new Set(['in-progress', 'completed', 'cancelled']);
+
+/** The first paragraph of `text`, at most `max` characters. */
+function firstParagraph(text: string | undefined, max = 240): string {
+    const para = (text ?? '').trim().split(/\n\s*\n/)[0].replace(/\s+/g, ' ').trim();
+    return para.length > max ? `${para.slice(0, max - 1)}…` : para;
+}
+
+/** The todos of `quest` with decisions, from its live todo files (archived and deleted ones left out). */
+export function decisionTodosOf(quest: string, todos: readonly QaTodoInput[]): QaDecisionTodo[] {
+    const out: QaDecisionTodo[] = [];
+    for (const t of todos) {
+        const file = t._sourceFile ?? '';
+        if (file && (isDeletedTodoFile(file) || isArchivedTodoFile(file))) { continue; }
+        const decisions = normaliseTodoDecisions(t.decisions);
+        if (!decisions) { continue; }
+        const status = t.status ?? 'not-started';
+        const description = typeof t.description === 'string' && t.description.trim() ? t.description.trim() : undefined;
+        const workAnalysis = typeof t.work_analysis === 'string' && t.work_analysis.trim() ? t.work_analysis.trim() : undefined;
+        out.push({
+            key: `${quest}|${t.id}`,
+            quest,
+            todoId: t.id,
+            title: (t.title ?? description ?? '').split('\n')[0].trim(),
+            status,
+            isGroup: Array.isArray(t.comprised_of) && t.comprised_of.length > 0,
+            descriptionSummary: firstParagraph(description),
+            ...(description ? { description } : {}),
+            ...(workAnalysis ? { workAnalysis } : {}),
+            decisions: decisions.map((d, index) => ({
+                index, summary: d.summary,
+                ...(d.decision_needed ? { needed: d.decision_needed } : {}),
+                ...(d.decision ? { decision: d.decision } : {}),
+                options: decisionOptionLetters(d.decision_needed),
+            })),
+            waiting: status === 'decision-needed',
+            editable: !DECISIONS_READ_ONLY.has(status),
+            time: String(t.updated ?? t.created ?? ''),
+        });
+    }
+    return out;
+}
+
+/** The Decisions tab's order: the todos waiting in decision-needed first, then the rest; each newest first. */
+export function sortDecisionTodos(list: readonly QaDecisionTodo[]): QaDecisionTodo[] {
+    const sorted = newestFirst(list, (e) => e.time);
+    return [...sorted.filter((e) => e.waiting), ...sorted.filter((e) => !e.waiting)];
+}
+
+/** Whether a decision todo matches the search `query` (its id, title, quest, texts and answers; any case). */
+export function matchesDecisionSearch(t: QaDecisionTodo, query: string): boolean {
+    const q = query.trim().toLowerCase();
+    if (!q) { return true; }
+    return [t.todoId, t.title, t.quest, t.description, t.workAnalysis, ...t.decisions.flatMap((d) => [d.summary, d.needed, d.decision])]
+        .some((x) => typeof x === 'string' && x.toLowerCase().includes(q));
+}
+
 /** The Decisions tab's order: the open decisions first, then the answered ones; each newest first. */
 export function sortDecisionEntries(entries: readonly QaDecisionEntry[]): QaDecisionEntry[] {
     const sorted = newestFirst(entries, (e) => e.time);
@@ -326,25 +425,28 @@ export function normaliseQaMarker(raw: unknown): QaReadMarker {
     return out;
 }
 
-/** The quest and time of an entry of either tab. */
-function questAndTime(e: QaQuestionEntry | QaDecisionEntry): { quest: string; t: number } {
+/** An entry of any tab. */
+type QaAnyEntry = QaQuestionEntry | QaDecisionEntry | QaDecisionTodo;
+
+/** The quest and time of an entry of any tab. */
+function questAndTime(e: QaAnyEntry): { quest: string; t: number } {
     return 'item' in e ? { quest: e.item.quest ?? '', t: ms(e.item.time) } : { quest: e.quest, t: ms(e.time) };
 }
 
 /** Whether an entry is new: its time is past its quest's marker of `tab` (no marker: every entry is new). */
-export function isNewEntry(e: QaQuestionEntry | QaDecisionEntry, tab: QaTab, marker: QaReadMarker): boolean {
+export function isNewEntry(e: QaAnyEntry, tab: QaTab, marker: QaReadMarker): boolean {
     const { quest, t } = questAndTime(e);
     const seen = marker[quest]?.[tab];
     return seen === undefined || t > seen;
 }
 
 /** How many entries of `tab` are new. */
-export function newCount(entries: ReadonlyArray<QaQuestionEntry | QaDecisionEntry>, tab: QaTab, marker: QaReadMarker): number {
+export function newCount(entries: ReadonlyArray<QaAnyEntry>, tab: QaTab, marker: QaReadMarker): number {
     return entries.filter((e) => isNewEntry(e, tab, marker)).length;
 }
 
 /** The marker after the entries of `tab` were shown: each quest's time moved up to its newest entry shown. */
-export function markShown(marker: QaReadMarker, entries: ReadonlyArray<QaQuestionEntry | QaDecisionEntry>, tab: QaTab): QaReadMarker {
+export function markShown(marker: QaReadMarker, entries: ReadonlyArray<QaAnyEntry>, tab: QaTab): QaReadMarker {
     const next: QaReadMarker = Object.fromEntries(Object.entries(marker).map(([q, v]) => [q, { ...v }]));
     for (const e of entries) {
         const { quest, t } = questAndTime(e);

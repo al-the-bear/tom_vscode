@@ -313,6 +313,8 @@ export const AVAILABLE_LLM_TOOLS = [
     'tomAi_setTimerEngineState',
     // Past tool calls + prompt history (read-only trail access)
     'tomAi_listPastToolCalls',
+    // Calls, durations and errors per tool (the TOOL USE view, peqa2)
+    'tomAi_getToolUseStats',
     'tomAi_searchPastToolResults',
     'tomAi_readPastToolResult',
     'tomAi_listPromptPairs',

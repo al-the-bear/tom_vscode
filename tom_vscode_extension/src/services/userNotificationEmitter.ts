@@ -21,7 +21,9 @@
  * module is vscode-free.
  */
 
-import { emitNotifications, type NotificationDraft } from './notificationLog';
+import * as path from 'path';
+import { emitNotifications, notificationLogFile, readNotificationEvents, type NotificationDraft } from './notificationLog';
+import { USER_DISMISSED_FILE, addDismissed, queueHoldNoticeIds } from '../utils/userNotifications';
 import { previewValue } from '../utils/notificationEvents';
 import type { ClosedInteraction, OpenInteraction, UserInteractions } from './userInteractions';
 
@@ -214,6 +216,21 @@ export function emitRunResumed(run: string, why: string, itemId?: string): void 
         user: { kind: 'resumed', title: `Run ${run} resumed: ${why}`, details: ['The hold that paused the run is over; its queue goes on.'], ...(itemId ? { queueItemId: itemId } : {}) },
         who: { kind: 'extension', label: 'the queue' },
     }]);
+}
+
+/**
+ * The user stopped held item `itemId` (back to staged): its hold notices (`decision-needed`, `item-blocked`) are
+ * dismissed in USER NOTIFICATIONS, as the user would by hand. Answers how many; nothing without a log, and a
+ * failure never fails the stop.
+ */
+export function dismissQueueHoldNotices(itemId: string, log: string | undefined = notificationLogFile()): number {
+    if (!log) { return 0; }
+    try {
+        const events = readNotificationEvents(log);
+        const ids = queueHoldNoticeIds(events, itemId);
+        if (ids.length) { addDismissed(path.join(path.dirname(log), USER_DISMISSED_FILE), ids, new Set(events.map((e) => e.id))); }
+        return ids.length;
+    } catch { return 0; }
 }
 
 /** The sources the wiring watches. */

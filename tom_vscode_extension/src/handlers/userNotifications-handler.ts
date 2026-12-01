@@ -12,7 +12,7 @@
  * the dismissed ids are kept in one file beside the log, shared by every
  * window; the log is not changed, so NOTIFICATIONS still shows them. A click on
  * an open ask of this window opens it: the MD Browser of an MD Browser ask,
- * else the user-input panel on its run. A click on an answer (tomAi_answerUser)
+ * else the Q&A editor on it. A click on an answer (tomAi_answerUser)
  * opens it in the Q&A page. The view's badge counts the open asks; its bar
  * shows the Q&A page's new entries of the window's quest and opens the page.
  *
@@ -25,12 +25,13 @@
  * todo (its status out of decision-needed once all are answered).
  *
  * **Answer** (an open ask or a todo waiting for decisions, from any window):
- * an ask of this window opens where it is answered; an MD Browser ask of
+ * an ask of this window opens where it is answered (the Q&A editor; its MD
+ * Browser); an MD Browser ask of
  * another window brings that window to the front (its workspace opened again,
  * handlers/windowFront.ts) and has it bring the ask's panel forward (a
- * `revealAsk` request); another ask of another window is shown in this
- * window's user-input panel as a stand-in, whose answer goes to that window
- * (services/remoteAsks.ts) — the fallback for what the row cannot show; a todo
+ * `revealAsk` request); another ask of another window the row cannot show (an
+ * approval, a plan, a QuickPick on screen there) opens in the Q&A editor, which
+ * lists every window's open asks and answers them there; a todo
  * waiting for decisions opens in the bottom panel's Quest TODO section (@WS),
  * its quest switched to the todo's — the sidebar's QUEST TODOS keeps its own view. **Continue the queue**
  * (a decision answered whose todo held a queue item) switches that run's
@@ -45,10 +46,9 @@ import { registerGatedWebviewViewProvider } from './webviewViewGate';
 import { reportException } from './handler_shared.js';
 import { loadWebviewHtml } from '../utils/webviewLoader';
 import { notificationLogFile, readNotificationEvents } from '../services/notificationLog';
-import { addDismissed, dismissibleAnsweredIds, openAskCount, readDismissed, userNotificationRows, type UserNotificationRow } from '../utils/userNotifications';
+import { USER_DISMISSED_FILE, addDismissed, dismissibleAnsweredIds, openAskCount, readDismissed, userNotificationRows, type UserNotificationRow } from '../utils/userNotifications';
 import { userInteractions } from '../services/userInteractions';
 import { SHOW_USER_INTERACTION_COMMAND } from './userInteractionPanel';
-import { openRemoteAsk, syncRemoteAsks } from '../services/remoteAsks';
 import { sendWindowRequest } from '../services/windowRequests';
 import { qaNewCounts } from '../services/qaPageData';
 import { answerRowAsk, answerRowDecisions, revealRowMdAsk, rowAskView, rowDecisions, type RowAskView, type RowDecision, type TodoAccess } from '../services/inlineAnswers';
@@ -57,10 +57,11 @@ import { bringWindowToFront } from './windowFront';
 import { WsPaths } from '../utils/workspacePaths';
 
 export const USER_NOTIFICATIONS_VIEW_ID = 'tomAi.userNotifications';
-/** The Q&A page's command (handlers/qaPanel-handler.ts), by id: the two handlers do not import each other. */
+/** The Q&A editor's command and its alias (handlers/qaPanel-handler.ts), by id: the two handlers do not import each other. */
+const SHOW_QA_COMMAND = 'tomAi.showQuestionsAndAnswers';
 const SHOW_ANSWERS_COMMAND = 'tomAi.showAnswers';
 /** The dismissed set's file, beside the log. */
-export const USER_DISMISSED_FILE = 'user-dismissed.json';
+export { USER_DISMISSED_FILE };
 
 /** The Q&A page's new entries of the window's quest (its bar links them); none without a quest. */
 function windowQaCounts(): { questions: number; answers: number; decisions: number } {
@@ -92,7 +93,7 @@ export function currentUserRows(): UserNotificationRow[] {
 
 /**
  * Open the ask of row `row` where it is answered, when it is this window's:
- * an MD Browser ask brings its panel forward, any other the user-input panel on
+ * an MD Browser ask brings its panel forward, any other the Q&A editor on
  * its run. Answers whether it was opened.
  */
 export async function openAskOfRow(row: Pick<UserNotificationRow, 'key' | 'windowId' | 'run' | 'kind'>, me = thisWindowId()): Promise<boolean> {
@@ -103,7 +104,7 @@ export async function openAskOfRow(row: Pick<UserNotificationRow, 'key' | 'windo
         interaction.respond?.({});
         return true;
     }
-    await vscode.commands.executeCommand(SHOW_USER_INTERACTION_COMMAND, { run: interaction.run });
+    await vscode.commands.executeCommand(SHOW_USER_INTERACTION_COMMAND, { run: interaction.run, focusId: interaction.id });
     return true;
 }
 
@@ -129,10 +130,9 @@ export async function answerRow(row: UserNotificationRow, me = thisWindowId()): 
         if (!revealed && !front) { return { ok: false, message: `It waits in the MD Browser of ${label}, which could not be reached.` }; }
         return front ? { ok: true } : { ok: true, message: `Its panel is brought forward in ${label}; switch to that window (its workspace is not known to bring it to the front).` };
     }
-    const opened = openRemoteAsk(userInteractions, row.windowId, row.key, label);
-    if (!opened.ok) { return { ok: false, message: `It cannot be answered here: ${opened.reason}.` }; }
-    await vscode.commands.executeCommand(SHOW_USER_INTERACTION_COMMAND, { run: opened.run });
-    return { ok: true };
+    // Any other ask of another window: answered in the Q&A editor, which lists every window's open asks.
+    await vscode.commands.executeCommand(SHOW_QA_COMMAND, { askId: row.key });
+    return { ok: true, message: `Its ask from ${label} is open in the Q&A editor.` };
 }
 
 /** The live todo store, for a decision row's todo of any quest of this `_ai`. */
@@ -215,8 +215,6 @@ class UserNotificationsViewProvider implements vscode.WebviewViewProvider {
 
     /** Post the rows; the badge follows even while the view is hidden. */
     post(): void {
-        // A stand-in for another window's ask leaves once that window has settled it.
-        try { syncRemoteAsks(userInteractions); } catch { /* best effort */ }
         if (!this.view) { return; }
         try {
             const rows = currentUserRows();

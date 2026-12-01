@@ -1,114 +1,50 @@
 /**
- * The user-input panel (vscimpb81): every interaction that waits for the user
- * (services/userInteractions.ts) in one webview panel, one tab per process run
- * with open interactions (a badge with the count on each), so asks of
- * different runs stand side by side and the user answers them in any order.
- * Questions, tool approvals, plan proposals and pickers are answered here; an
- * ask in the MD Browser is listed with a button that brings its panel to the
- * front.
+ * What waits for the user (services/userInteractions.ts: questions, tool
+ * approvals, plan proposals, pickers, asks in the MD Browser) is answered in
+ * the Q&A editor's Questions tab (handlers/qaPanel-handler.ts, peqa1): each
+ * open ask is an entry there, with the card the user-input panel (*Tom AI —
+ * Waiting for you*, vscimpb81, retired) showed for it. This module keeps that
+ * panel's entry points, now opening the editor on the ask:
  *
- * The panel opens when a question, a picker or a plan opens (an approval also
- * shows in the @CHAT panel, which comes forward for it); closing it leaves
- * every interaction open — `@T: Show Pending Question`, the status-bar entry
- * and a waiting queue item's indicator bring it back on the right tab.
+ * - `@T: Show Pending Question` (`tomAi.showPendingQuestion`) and the
+ *   status-bar entry while anything waits;
+ * - `tomAi.showUserInteraction` (`{ itemId }`, `{ run }`, `{ focusId }`), run
+ *   by a waiting queue item's indicator and USER NOTIFICATIONS;
+ * - the editor opens on a new question, picker or plan proposal (an approval
+ *   also shows in the @CHAT panel, which comes forward for it); an open editor
+ *   only updates, so an ask of another run never takes the user away from the
+ *   one they are answering.
  */
 
 import * as vscode from 'vscode';
-import * as path from 'path';
-import { getExtensionPath, bridgeLog, reportException } from './handler_shared';
-import { debugLog } from '../utils/debugLogger';
-import { instrumentWebviewMessages } from '../utils/webviewMessageInstrumentation';
-import { loadWebviewHtml } from '../utils/webviewLoader';
 import { userInteractions, type OpenInteraction } from '../services/userInteractions';
+import { closeQaPanel, qaPanelOpen, showAnswers } from './qaPanel-handler';
 
-let panel: vscode.WebviewPanel | undefined;
-/** The tab and interaction to show next (set by show, sent with the next state). */
-let pendingSelection: { run?: string; focusId?: string } | undefined;
-
-/** Whether the panel is open (tests, diagnostics). */
+/** Whether the Q&A editor, where the asks are answered, is open (tests, diagnostics). */
 export function userInteractionPanelOpen(): boolean {
-    return panel !== undefined;
-}
-
-function postState(): void {
-    if (!panel) { return; }
-    const selection = pendingSelection;
-    pendingSelection = undefined;
-    void panel.webview.postMessage({ type: 'state', interactions: userInteractions.views(), ...(selection ?? {}) });
-}
-
-/** A question's messages (by request id): Submit, Send answers (with a prompt: `promptIndex`), a choice, Give me more details. */
-const QUESTION_MESSAGES = ['submit', 'answers', 'choice', 'moreDetails'];
-
-/** The webview's messages: a question's (by request id) or another interaction's (by id). */
-function onMessage(msg: Record<string, unknown>): void {
-    const type = String(msg?.type ?? '');
-    const id = QUESTION_MESSAGES.includes(type) ? String(msg.requestId ?? '') : String(msg.id ?? '');
-    if (!id || ![...QUESTION_MESSAGES, 'approval', 'plan', 'picker', 'reveal'].includes(type)) { return; }
-    const interaction = userInteractions.get(id);
-    if (!interaction?.respond) {
-        void vscode.window.showInformationMessage('That question was already closed; your answer was not sent.');
-        postState();
-        return;
-    }
-    try {
-        interaction.respond(msg);
-    } catch (e) {
-        reportException('userInteractionPanel.respond', e, { id, type });
-    }
+    return qaPanelOpen();
 }
 
 /**
- * Show the panel: on run `run`'s tab, with interaction `focusId` in view
- * (default: the newest interaction's run).
+ * Show what waits for the user: the Q&A editor's Questions tab at interaction
+ * `focusId` (default: the newest of run `run`, else the newest of all).
  */
 export function showUserInteractions(opts: { run?: string; focusId?: string; preserveFocus?: boolean } = {}): void {
+    const open = userInteractions.list().filter((i) => !i.proxyOf);
     const focus = opts.focusId ? userInteractions.get(opts.focusId) : undefined;
-    const newest = userInteractions.list().slice(-1)[0];
-    pendingSelection = { run: opts.run ?? focus?.run ?? newest?.run, ...(opts.focusId ? { focusId: opts.focusId } : {}) };
-    if (panel) {
-        panel.reveal(vscode.ViewColumn.Active, opts.preserveFocus ?? false);
-        postState();
-        return;
-    }
-    const extPath = getExtensionPath();
-    const created = vscode.window.createWebviewPanel(
-        'tomAiAskUser',
-        'Tom AI — Waiting for you',
-        { viewColumn: vscode.ViewColumn.Active, preserveFocus: opts.preserveFocus ?? false },
-        { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: extPath ? [vscode.Uri.file(path.join(extPath, 'media'))] : undefined },
-    );
-    panel = created;
-    instrumentWebviewMessages(created.webview, {
-        source: 'tomAiAskUser',
-        log: (line) => debugLog(`webview message: ${line}`, 'INFO', 'webview.message'),
-        report: (where, error, details) => reportException(`webview:${where}`, error, details),
-    });
-    created.webview.onDidReceiveMessage((msg: Record<string, unknown>) => onMessage(msg));
-    created.onDidDispose(() => {
-        if (panel === created) { panel = undefined; }
-        debugLog(`user-input panel closed (${userInteractions.list().length} interaction(s) stay open)`, 'INFO', 'askUser');
-    });
-    try {
-        const selection = pendingSelection;
-        pendingSelection = undefined;
-        created.webview.html = loadWebviewHtml(created.webview, 'askUser', {
-            init: { interactions: userInteractions.views(), ...(selection ?? {}) },
-        });
-    } catch (err) {
-        bridgeLog(`[userInput] Failed to render panel: ${(err as Error).message}`, 'ERROR');
-    }
+    const target = focus ?? open.filter((i) => !opts.run || i.run === opts.run).slice(-1)[0] ?? open.slice(-1)[0];
+    showAnswers({ tab: 'questions', ...(target ? { askId: target.id } : {}), ...(opts.preserveFocus !== undefined ? { preserveFocus: opts.preserveFocus } : {}) });
 }
 
-/** The command that shows the panel (on the newest question's run). */
+/** The command that shows the newest open ask. */
 export const SHOW_PENDING_QUESTION_COMMAND = 'tomAi.showPendingQuestion';
-/** The command a waiting queue item's indicator runs: `{ itemId }` or `{ run }`. */
+/** The command a waiting queue item's indicator runs: `{ itemId }`, `{ run }` or `{ focusId }`. */
 export const SHOW_USER_INTERACTION_COMMAND = 'tomAi.showUserInteraction';
 
 /**
  * Show what queue item `itemId` waits for: an ask in the MD Browser brings that
- * panel to the front, anything else opens the user-input panel on its tab.
- * Answers false when the item waits for nothing.
+ * panel to the front, anything else opens the Q&A editor on it. Answers false
+ * when the item waits for nothing.
  */
 export function showInteractionOfItem(itemId: string): boolean {
     const open = userInteractions.forQueueItem(itemId);
@@ -125,14 +61,14 @@ export function showInteractionOfItem(itemId: string): boolean {
     return true;
 }
 
-/** Whether an interaction opening brings the panel forward by itself. */
-function opensPanel(i: OpenInteraction): boolean {
+/** Whether an interaction opening brings the editor forward by itself. */
+function opensEditor(i: OpenInteraction): boolean {
     return i.kind === 'question' || i.kind === 'picker' || i.kind === 'plan';
 }
 
 /**
  * At activation: the commands, a status-bar entry while anything waits for the
- * user (it opens the panel), and the panel kept in step with the interactions.
+ * user (it opens the editor on it), and the editor opened on a new ask.
  */
 export function initUserInteractionPanel(context: vscode.ExtensionContext): void {
     context.subscriptions.push(
@@ -144,9 +80,9 @@ export function initUserInteractionPanel(context: vscode.ExtensionContext): void
             showUserInteractions();
             return true;
         }),
-        vscode.commands.registerCommand(SHOW_USER_INTERACTION_COMMAND, (arg?: { itemId?: string; run?: string }) => {
+        vscode.commands.registerCommand(SHOW_USER_INTERACTION_COMMAND, (arg?: { itemId?: string; run?: string; focusId?: string }) => {
             if (arg?.itemId) { return showInteractionOfItem(arg.itemId); }
-            showUserInteractions({ run: arg?.run });
+            showUserInteractions({ ...(arg?.run ? { run: arg.run } : {}), ...(arg?.focusId ? { focusId: arg.focusId } : {}) });
             return true;
         }),
     );
@@ -159,20 +95,17 @@ export function initUserInteractionPanel(context: vscode.ExtensionContext): void
         if (!open.length) { item.hide(); return; }
         const runs = userInteractions.runs();
         item.text = `$(comment-discussion) ${open.length === 1 ? 'Waiting for you' : `${open.length} waiting for you`}`;
-        item.tooltip = `${runs.map((r) => `run ${r.run}: ${r.count}`).join(', ')}. Click to open.`;
+        item.tooltip = `${runs.map((r) => `run ${r.run}: ${r.count}`).join(', ')}. Click to answer in the Q&A editor.`;
         item.backgroundColor = new vscode.ThemeColor('statusBarItem.warningBackground');
         item.show();
     };
     const unsubscribe = userInteractions.onChange((added) => {
         update();
-        // A new interaction opens the panel on its run; an open panel only updates its tabs and badges, so a
-        // question of another run never takes the user away from the one they are answering.
-        if (added && opensPanel(added) && !panel) {
+        // A new ask opens the editor on it; an open editor follows by itself (qaPanel-handler refreshes on changes).
+        if (added && !added.proxyOf && opensEditor(added) && !qaPanelOpen()) {
             showUserInteractions({ run: added.run, focusId: added.id });
-        } else {
-            postState();
         }
     });
-    context.subscriptions.push({ dispose: () => { unsubscribe(); panel?.dispose(); } });
+    context.subscriptions.push({ dispose: () => { unsubscribe(); closeQaPanel(); } });
     update();
 }

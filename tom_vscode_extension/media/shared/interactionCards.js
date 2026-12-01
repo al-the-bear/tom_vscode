@@ -1,45 +1,22 @@
 // @ts-nocheck
-// The user-input panel (src/handlers/userInteractionPanel.ts, vscimpb81): one tab
-// per process run with open interactions (badge: how many), the selected run's
-// interactions as cards — a question, a tool approval, a plan proposal, a
-// picker, an ask waiting in the MD Browser. They are answered in any order.
-//
-// First paint: window.__INIT__ = { interactions: [...], run?, focusId? }; an
-// older shape { requestId, questions, ... } is one question of run `default`.
-// Then { type: 'state', interactions, run?, focusId? } on every change.
-//
-// A question card: answer choices SELECT an answer for their question (one per
-// question, wherever its buttons sit; `selected` preselects one, `edit` puts
-// its text into the question's input for editing in place) (click
-// again to clear, another to change), each such question gets a note field, and
-// nothing is sent until "Send answers" posts
-// { type: 'answers', requestId, answers: [{ choiceId?, text }], text }; a
-// move / branch / subprocess choice acts on its click ({ type: 'choice',
-// requestId, choiceId }); without choices Submit posts { type: 'submit', requestId, text }.
-// The ask's prompts (data.prompts) sit beside it: each posts the same message with
-// promptIndex (the prompt is queued after the turn); Give me more details posts it
-// as { type: 'moreDetails', ... }.
-// Other cards post { type: 'approval' | 'plan' | 'picker' | 'reveal', id, ... }.
+// The cards of an open interaction — a question (tomAi_askUser, its answer
+// choices, notes, prompts and Give me more details), a tool approval, a plan
+// proposal, a picker, an ask waiting in the MD Browser — as the Q&A editor
+// (media/qaPanel/main.js) shows them for an open ask of any window. They were
+// the cards of the retired user-input panel (Tom AI — Waiting for you) and post
+// the very messages it posted, so the host answers them the same way:
+//   question: { type: 'submit' | 'answers' | 'moreDetails', requestId, text, answers?, promptIndex? },
+//             { type: 'choice', requestId, choiceId };
+//   approval: { type: 'approval', id, approved, approveAll };
+//   plan:     { type: 'plan', id, accepted, feedback };
+//   picker:   { type: 'picker', id, dismissed, selected, other };
+//   MD Browser ask: { type: 'reveal', id }.
+// Classic script: window.TomInteractionCards.build(interaction, post) answers
+// the card's element (or null for an unknown kind); listeners are attached
+// with addEventListener, so a nonce-only CSP applies.
 (function () {
-    const vscode = acquireVsCodeApi();
-    const init = window.__INIT__ || {};
-
-    const tabsEl = document.getElementById('runTabs');
-    const listEl = document.getElementById('interactions');
-    const emptyEl = document.getElementById('emptyNote');
-
-    let interactions = Array.isArray(init.interactions) ? init.interactions
-        : init.requestId ? [{ id: init.requestId, kind: 'question', run: 'default', createdAt: 0, title: init.title || '', data: init }] : [];
-    let selectedRun = init.run;
-    /** Built cards by interaction id (kept while open, so typed text survives a redraw). */
-    const cards = new Map();
-
-    function runsOf() {
-        const counts = {};
-        interactions.forEach(function (i) { counts[i.run] = (counts[i.run] || 0) + 1; });
-        return Object.keys(counts).sort(function (a, b) { return a === 'default' ? -1 : b === 'default' ? 1 : a < b ? -1 : a > b ? 1 : 0; })
-            .map(function (run) { return { run: run, count: counts[run] }; });
-    }
+    /** The message sink of the card being built (set per build). */
+    let post = function () { /* set by build */ };
 
     function el(tag, cls, text) {
         const e = document.createElement(tag);
@@ -166,7 +143,7 @@
                     if (submitted) { return; }
                     lock();
                     btn.classList.add('chosen');
-                    vscode.postMessage({ type: 'choice', requestId: requestId, choiceId: choice.id });
+                    post({ type: 'choice', requestId: requestId, choiceId: choice.id });
                 });
             }
             choiceButtons.push(btn);
@@ -241,7 +218,7 @@
             }
             if (how === 'details') { msg.type = 'moreDetails'; }
             if (typeof how === 'number') { msg.promptIndex = how; }
-            vscode.postMessage(msg);
+            post(msg);
         }
 
         submitBtn.addEventListener('click', function () { submit(); });
@@ -290,7 +267,7 @@
         const deny = el('button', 'danger', 'Deny');
         function answer(approved, approveAll) {
             [approve, all, deny].forEach(function (b) { b.disabled = true; });
-            vscode.postMessage({ type: 'approval', id: i.id, approved: approved, approveAll: approveAll });
+            post({ type: 'approval', id: i.id, approved: approved, approveAll: approveAll });
         }
         approve.addEventListener('click', function () { answer(true, false); });
         all.addEventListener('click', function () { answer(true, true); });
@@ -313,7 +290,7 @@
         const keep = el('button', '', 'Keep planning');
         function answer(accepted) {
             accept.disabled = true; keep.disabled = true; note.disabled = true;
-            vscode.postMessage({ type: 'plan', id: i.id, accepted: accepted, feedback: note.value });
+            post({ type: 'plan', id: i.id, accepted: accepted, feedback: note.value });
         }
         accept.addEventListener('click', function () { answer(true); });
         keep.addEventListener('click', function () { answer(false); });
@@ -351,7 +328,7 @@
         function done(dismissed) {
             choose.disabled = true; dismiss.disabled = true;
             const selected = inputs.filter(function (x) { return x.checked; }).map(function (x) { return Number(x.value); });
-            vscode.postMessage({ type: 'picker', id: i.id, dismissed: dismissed, selected: selected, other: other.value });
+            post({ type: 'picker', id: i.id, dismissed: dismissed, selected: selected, other: other.value });
         }
         choose.addEventListener('click', function () { done(false); });
         dismiss.addEventListener('click', function () { done(true); });
@@ -366,63 +343,26 @@
         card.appendChild(runLine(i));
         card.appendChild(el('p', 'ask-hint', String(d.file || '')));
         const show = el('button', 'primary', 'Show it');
-        show.addEventListener('click', function () { vscode.postMessage({ type: 'reveal', id: i.id }); });
+        show.addEventListener('click', function () { post({ type: 'reveal', id: i.id }); });
         card.appendChild(buttonRow([show]));
         return card;
     }
 
     const BUILDERS = { question: questionCard, approval: approvalCard, plan: planCard, picker: pickerCard, mdBrowser: mdBrowserCard };
 
-    // ----- tabs and cards -----------------------------------------------------------
-
-    function render(focusId) {
-        const runs = runsOf();
-        const open = {};
-        interactions.forEach(function (i) { open[i.id] = true; });
-        Array.from(cards.keys()).forEach(function (id) { if (!open[id]) { cards.delete(id); } });
-        if (!runs.some(function (r) { return r.run === selectedRun; })) { selectedRun = runs.length ? runs[0].run : undefined; }
-        tabsEl.innerHTML = '';
-        tabsEl.hidden = runs.length === 0;
-        runs.forEach(function (r) {
-            const tab = el('button', 'run-tab' + (r.run === selectedRun ? ' active' : ''));
-            tab.setAttribute('role', 'tab');
-            tab.setAttribute('data-run', r.run);
-            tab.setAttribute('aria-selected', r.run === selectedRun ? 'true' : 'false');
-            tab.title = 'Run ' + r.run + ': ' + r.count + ' waiting for you';
-            tab.appendChild(document.createTextNode('run ' + r.run + ' '));
-            tab.appendChild(el('span', 'run-tab-count', String(r.count)));
-            tab.addEventListener('click', function () { selectedRun = r.run; render(); });
-            tabsEl.appendChild(tab);
-        });
-        while (listEl.firstChild) { listEl.removeChild(listEl.firstChild); }
-        interactions.filter(function (i) { return i.run === selectedRun; }).forEach(function (i) {
-            let card = cards.get(i.id);
-            if (!card) {
-                const build = BUILDERS[i.kind];
-                if (!build) { return; }
-                card = build(i);
-                card.setAttribute('data-id', i.id);
-                card.setAttribute('data-kind', i.kind);
-                cards.set(i.id, card);
-            }
-            listEl.appendChild(card);
-        });
-        emptyEl.hidden = interactions.length > 0;
-        const focus = focusId ? cards.get(focusId) : undefined;
-        if (focus) {
-            if (focus.scrollIntoView) { focus.scrollIntoView({ block: 'nearest' }); }
-            if (focus.__focus) { focus.__focus(); }
-        }
+    /**
+     * The card of interaction `i` ({id, kind, run, title, data, session?, queueItemId?}); its messages go to
+     * `sink(message)`. Null for a kind without a card.
+     */
+    function build(i, sink) {
+        const builder = BUILDERS[i && i.kind];
+        if (!builder) { return null; }
+        post = sink;
+        const card = builder(i);
+        card.setAttribute('data-id', i.id);
+        card.setAttribute('data-kind', i.kind);
+        return card;
     }
 
-    window.addEventListener('message', function (event) {
-        const msg = event.data || {};
-        if (msg.type === 'state') {
-            interactions = Array.isArray(msg.interactions) ? msg.interactions : [];
-            if (msg.run) { selectedRun = msg.run; }
-            render(msg.focusId);
-        }
-    });
-
-    render(init.focusId || (interactions.length === 1 ? interactions[0].id : undefined));
+    window.TomInteractionCards = { build: build, kinds: Object.keys(BUILDERS) };
 })();

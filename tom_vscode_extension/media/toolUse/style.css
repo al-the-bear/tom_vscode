@@ -1,0 +1,25 @@
+/* @TOM VSC › TOOL USE (media/toolUse/main.js). */
+body { font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); color: var(--vscode-foreground); padding: 0 6px; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px 0; position: sticky; top: 0; background: var(--vscode-sideBar-background); z-index: 1; }
+.bar select { background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground); border: 1px solid var(--vscode-dropdown-border, transparent); max-width: 140px; }
+.grow { flex: 1 1 auto; }
+button.icon { background: none; border: none; color: var(--vscode-foreground); cursor: pointer; padding: 2px 4px; border-radius: 3px; }
+button.icon:hover { background: var(--vscode-toolbar-hoverBackground); }
+.summary { margin: 2px 0 6px; }
+.muted { color: var(--vscode-descriptionForeground); }
+.empty { padding: 8px 0; }
+.err { color: var(--vscode-errorForeground, #f85149); }
+.ok { color: var(--vscode-charts-green, #3fb950); }
+table.stats { width: 100%; border-collapse: collapse; }
+table.stats th, table.stats td { padding: 2px 4px; border-bottom: 1px solid var(--vscode-panel-border, #444); white-space: nowrap; }
+table.stats th { text-align: left; cursor: pointer; user-select: none; font-weight: 600; }
+table.stats th.sorted { color: var(--vscode-textLink-foreground); }
+.num { text-align: right; font-variant-numeric: tabular-nums; }
+th.num { text-align: right; }
+.name { overflow: hidden; text-overflow: ellipsis; max-width: 180px; }
+tr.tool-row { cursor: pointer; }
+tr.tool-row:hover { background: var(--vscode-list-hoverBackground); }
+tr.tool-row.open { background: var(--vscode-list-inactiveSelectionBackground); }
+table.slowest { width: 100%; border-collapse: collapse; font-size: 0.9em; margin: 2px 0 6px 12px; }
+table.slowest th, table.slowest td { padding: 1px 4px; border-bottom: none; white-space: nowrap; }
+table.slowest td:last-child { white-space: normal; }

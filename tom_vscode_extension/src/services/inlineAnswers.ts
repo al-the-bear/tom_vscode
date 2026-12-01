@@ -6,7 +6,7 @@
  *   shows — the ask as its window publishes it (this window's open
  *   interactions or QuickPicks; another window's from its published asks,
  *   services/windowRequests.ts) — and {@link answerRowAsk} answers it with the
- *   message the user-input panel would post: here directly
+ *   message its card in the Q&A editor would post: here directly
  *   ({@link answerAskHere}), in another window as an `answerAsk` request under
  *   the real id, which that window carries out the same way. A kind the row
  *   cannot show (an approval, a plan, a QuickPick of another window) has no
@@ -76,7 +76,7 @@ export function rowAskView(row: Pick<UserNotificationRow, 'state' | 'key' | 'win
 }
 
 /**
- * Answer ask `id` of this window with `response` (the user-input panel's
+ * Answer ask `id` of this window with `response` (its card's
  * message for its kind): a QuickPick on screen through its picker, else the
  * open interaction. False when it is no longer open.
  */

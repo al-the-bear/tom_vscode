@@ -1,6 +1,6 @@
 /**
  * USER NOTIFICATIONS: todos waiting for decisions, and answering from the panel (src/utils/userNotifications.ts
- * decisionRows, src/services/windowRequests.ts, src/services/remoteAsks.ts, the emitter's queueHolding,
+ * decisionRows, src/services/windowRequests.ts, the emitter's queueHolding,
  * media/userNotifications/).
  *
  *   UA-1 a todo filed decision-needed (todoCreated) or changed into it (todoChanged) is a row, from any window,
@@ -13,13 +13,11 @@
  *   UA-4 the request channel: a window publishes its open asks (stand-ins left out); another reads them; a
  *        request sent to a window is taken once, carried out and deleted; unknown or failing ones do not stop
  *        the others
- *   UA-5 a stand-in for another window's ask: made from what that window published, on a tab named after it, its
- *        answer sent to that window under the real id, then gone; an MD Browser ask and a closed one refused;
- *        stand-ins leave once their ask is no longer open there; the emitter does not report stand-ins
  *   UA-6 the page: Answer on a decision row and on another window's ask, Continue queue on an answered decision
  *        with a queue; both post with the row id; "decided" on an answered decision
  *   UA-7 the host: answer opens a decision's todo in the bottom panel's Quest TODO section, an ask of this
- *        window where it waits, another window's as a stand-in; continue resumes the run here or sends resumeRun
+ *        window where it waits (the Q&A editor on it), another window's in the Q&A editor (peqa1: the stand-in is
+ *        retired); continue resumes the run here or sends resumeRun
  */
 
 import test, { after, describe } from 'node:test';
@@ -30,10 +28,8 @@ import { JSDOM } from 'jsdom';
 
 import type { NotificationEvent, NotificationType } from '../notificationEvents.js';
 import { decisionRows, userNotificationRows } from '../userNotifications.js';
-import { queueHoldingDraft, startUserNotificationEmitter } from '../../services/userNotificationEmitter.js';
-import { UserInteractions } from '../../services/userInteractions.js';
+import { queueHoldingDraft } from '../../services/userNotificationEmitter.js';
 import { configureWindowRequests, publishInteractions, readWindowInteractions, sendWindowRequest, takeWindowRequests } from '../../services/windowRequests.js';
-import { openRemoteAsk, remoteAskId, syncRemoteAsks } from '../../services/remoteAsks.js';
 
 const EXT = path.resolve(__dirname, '..', '..', '..');
 const SANDBOX = fs.realpathSync(fs.mkdtempSync(path.join(EXT, '..', '..', '..', 'ztmp', 'vscode_extension_261119_unanswer-')));
@@ -128,45 +124,6 @@ describe('USER NOTIFICATIONS: decisions and answering', () => {
         assert.equal(takeWindowRequests(handlers), 0, 'taken once');
     });
 
-    test('UA-5: a stand-in for another window\'s ask', () => {
-        const root = path.join(SANDBOX, 'windows2');
-        configureWindowRequests(root, 'owner');
-        publishInteractions([
-            { id: 'q1', kind: 'question', run: 'chg1', createdAt: 1, title: 'Which store?', data: { questions: ['Which store?'] }, queueItemId: 'item-3' },
-            { id: 'm1', kind: 'mdBrowser', run: 'default', createdAt: 2, title: 'Review', data: { file: 'a.md' } },
-        ]);
-        configureWindowRequests(root, 'helper');
-        const here = new UserInteractions();
-        const emitted: Json[] = [];
-        const stop = startUserNotificationEmitter({ interactions: here, emit: (d) => emitted.push(...d) });
-        const opened = openRemoteAsk(here, 'owner', 'q1', 'webwork', 100) as Json;
-        assert.deepEqual(opened, { ok: true, id: remoteAskId('owner', 'q1'), run: 'webwork · chg1' });
-        const proxy = here.get(opened.id)!;
-        assert.equal(proxy.title, 'Which store? (webwork)');
-        assert.deepEqual(proxy.data, { questions: ['Which store?'] });
-        assert.deepEqual(proxy.proxyOf, { windowId: 'owner', id: 'q1' });
-        assert.equal(emitted.length, 0, 'a stand-in is not reported');
-        assert.deepEqual(openRemoteAsk(here, 'owner', 'q1', 'webwork'), opened, 'opened twice: the same stand-in');
-        assert.match((openRemoteAsk(here, 'owner', 'm1', 'webwork') as Json).reason, /MD Browser ask/);
-        assert.match((openRemoteAsk(here, 'owner', 'gone', 'webwork') as Json).reason, /no longer open in webwork/);
-        proxy.respond!({ type: 'answers', requestId: opened.id, answers: ['b'] });
-        assert.equal(here.get(opened.id), undefined, 'gone once answered');
-        assert.equal(emitted.length, 0);
-        configureWindowRequests(root, 'owner');
-        const got: Json[] = [];
-        takeWindowRequests({ answerAsk: (id, r) => { got.push({ id, r }); return true; }, resumeRun: () => false });
-        assert.deepEqual(got, [{ id: 'q1', r: { type: 'answers', requestId: 'q1', answers: ['b'], id: 'q1' } }], 'the real id');
-        // Settled in its window: the stand-in leaves.
-        configureWindowRequests(root, 'helper');
-        openRemoteAsk(here, 'owner', 'q1', 'webwork');
-        configureWindowRequests(root, 'owner');
-        publishInteractions([]);
-        configureWindowRequests(root, 'helper');
-        assert.equal(syncRemoteAsks(here), 1);
-        assert.equal(here.list().length, 0);
-        stop();
-    });
-
     test('UA-6: the page', (t) => {
         const dom = new JSDOM(src('media', 'userNotifications', 'index.html').replace(/<script[\s\S]*?<\/script>/g, ''), { runScripts: 'outside-only' });
         const w = dom.window as Json;
@@ -200,13 +157,14 @@ describe('USER NOTIFICATIONS: decisions and answering', () => {
         const host = src('src', 'handlers', 'userNotifications-handler.ts');
         assert.match(host, /if \(row\.todo\) \{[\s\S]{0,200}selectTodoInBottomPanel\(row\.todo\.id, undefined, row\.todo\.quest\)/);
         assert.match(host, /if \(row\.windowId === me\) \{\s*return await openAskOfRow\(row, me\)/);
-        assert.match(host, /openRemoteAsk\(userInteractions, row\.windowId, row\.key, label\)/);
+        assert.match(host, /executeCommand\(SHOW_QA_COMMAND, \{ askId: row\.key \}\)/);
+        assert.doesNotMatch(host, /openRemoteAsk|syncRemoteAsks/);
         assert.match(host, /PromptQueueManager\.instance\.setRunAutoSend\(target\.run, true\)/);
         assert.match(host, /sendWindowRequest\(target\.windowId, \{ type: 'resumeRun', run: target\.run \}\)/);
         assert.match(host, /msg\.type === 'answer' \? await answerRow\(row\) : await continueQueueOfRow\(row\)/);
         const ext = src('src', 'extension.ts');
         assert.match(ext, /configureWindowRequests\(path\.join\(context\.globalStorageUri\.fsPath, 'windows'\)/);
         assert.match(ext, /resumeRun: \(run\) => \{\s*PromptQueueManager\.instance\.setRunAutoSend\(run, true\);/);
-        assert.match(ext, /\(\) => \{ syncRemoteAsks\(userInteractions\); refreshUserNotifications\(\); refreshQaPage\(\); \}/);
+        assert.match(ext, /\(\) => \{ refreshUserNotifications\(\); refreshQaPage\(\); \}/);
     });
 });

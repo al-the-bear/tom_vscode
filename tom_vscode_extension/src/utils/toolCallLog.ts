@@ -12,6 +12,10 @@
  * The line: `<ISO time> [tool-call] <transport> <tool> <ms> ms <chars> chars ok`
  * or `... error: <first line of the error>`.
  *
+ * Each call is also recorded in the machine's tool-use store
+ * ({@link setToolCallRecorder}; services/toolUseStore.ts), which the TOOL USE
+ * view and tomAi_getToolUseStats aggregate.
+ *
  * vscode-free: the channel is injected at activation ({@link setToolCallLogSink}).
  */
 
@@ -27,6 +31,16 @@ export interface ToolCallLogEntry {
 }
 
 let sink: ((line: string) => void) | undefined;
+let recorder: ((e: ToolCallLogEntry) => void) | undefined;
+
+/**
+ * What else records each call: the machine's tool-use store
+ * (services/toolUseStore.ts, the TOOL USE view and tomAi_getToolUseStats);
+ * undefined: nothing.
+ */
+export function setToolCallRecorder(next: ((e: ToolCallLogEntry) => void) | undefined): void {
+    recorder = next;
+}
 
 /** Where the lines go (the Tom Tool Log channel); undefined: nowhere. */
 export function setToolCallLogSink(next: ((line: string) => void) | undefined): void {
@@ -44,4 +58,7 @@ export function logToolCall(e: ToolCallLogEntry): void {
     try {
         sink?.(formatToolCallLine(e));
     } catch { /* a disposed channel: nothing to log to */ }
+    try {
+        recorder?.(e);
+    } catch { /* recording must not break a tool call either */ }
 }

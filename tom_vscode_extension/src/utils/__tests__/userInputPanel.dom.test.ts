@@ -1,12 +1,13 @@
 /**
- * The user-input panel's page (media/askUser/main.js, vscimpb81) in a JSDOM with its own shell.
+ * The cards of an open ask (media/shared/interactionCards.js; the retired user-input panel's, vscimpb81 → peqa1),
+ * built in a JSDOM as the Q&A editor builds them, and the editor keeping them.
  *
- *   UP-1 one tab per run with open interactions (`default` first), each with its count; the selected run's
- *        interactions as cards with their run (and item); a tab click shows that run's cards
+ *   UP-1 every kind of ask has its card with its run (and item) line: a question, a tool approval, a plan proposal, a
+ *        picker, an MD Browser ask; an unknown kind has none
  *   UP-2 the cards post their answers: an approval (Approve, Approve all, Deny), a plan (Accept, Keep planning with
  *        a note), a picker (selection, own words, Dismiss), an MD Browser ask (Show it)
- *   UP-3 a state update keeps a card open while its interaction is (typed text survives), drops the settled ones,
- *        and shows "Nothing is waiting" when none is left
+ *   UP-3 the Q&A editor shows an open ask's card in its detail, keeps it while the ask stays open (typed text
+ *        survives a refresh), and posts the card's own message; a settled ask's card is dropped
  */
 
 import test, { describe } from 'node:test';
@@ -16,7 +17,7 @@ import { join } from 'node:path';
 import { JSDOM } from 'jsdom';
 
 const ROOT = join(__dirname, '..', '..', '..');
-const media = (file: string): string => readFileSync(join(ROOT, 'media', 'askUser', file), 'utf8');
+const media = (...p: string[]): string => readFileSync(join(ROOT, 'media', ...p), 'utf8');
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Win = any;
 
@@ -28,46 +29,42 @@ const INTERACTIONS = [
     { id: 'pick1', kind: 'picker', run: 'collab', createdAt: 5, title: 'Pick', data: { title: 'Pick one', items: [{ label: 'red' }, { label: 'blue' }], canPickMany: false } },
 ];
 
-function panel(t: { after(fn: () => void): void }, init: Record<string, unknown>) {
-    const shell = media('index.html');
-    const body = shell.slice(shell.indexOf('<body>') + 6, shell.indexOf('<script'));
-    const dom = new JSDOM(`<body>${body}</body>`, { runScripts: 'outside-only' });
+/** The cards built into a page of their own. */
+function cards(t: { after(fn: () => void): void }) {
+    const dom = new JSDOM('<body><div id="cards"></div></body>', { runScripts: 'outside-only' });
     const w = dom.window as Win;
     t.after(() => w.close());
+    w.eval(media('shared', 'interactionCards.js'));
     const posted: Array<Record<string, unknown>> = [];
-    w.acquireVsCodeApi = () => ({ postMessage: (m: Record<string, unknown>) => posted.push(JSON.parse(JSON.stringify(m))) });
-    w.__INIT__ = init;
-    w.eval(media('main.js'));
-    const tabs = (): string[] => [...w.document.querySelectorAll('#runTabs .run-tab')].map((b: Win) => `${b.getAttribute('data-run')}:${b.querySelector('.run-tab-count').textContent}${b.classList.contains('active') ? '*' : ''}`);
-    const cards = (): string[] => [...w.document.querySelectorAll('#interactions .ui-card')].map((c: Win) => `${c.getAttribute('data-kind')}:${c.getAttribute('data-id')}`);
-    const card = (id: string): Win => w.document.querySelector(`#interactions .ui-card[data-id="${id}"]`);
-    const state = (msg: Record<string, unknown>): void => { w.dispatchEvent(new w.MessageEvent('message', { data: { type: 'state', ...msg } })); };
-    return { w, posted, tabs, cards, card, state };
+    const built: Record<string, Win> = {};
+    for (const i of INTERACTIONS) {
+        built[i.id] = w.TomInteractionCards.build(i, (m: Record<string, unknown>) => posted.push(JSON.parse(JSON.stringify(m))));
+        w.document.getElementById('cards').appendChild(built[i.id]);
+    }
+    return { w, posted, card: (id: string): Win => built[id] };
 }
 
-describe('the user-input panel', () => {
-    test('UP-1: one tab per run', (t) => {
-        const p = panel(t, { interactions: INTERACTIONS, run: 'collab' });
-        assert.deepEqual(p.tabs(), ['default:2', 'collab:3*']);
-        assert.deepEqual(p.cards(), ['approval:tu1', 'plan:plan-1', 'picker:pick1']);
-        assert.equal(p.card('tu1').querySelector('.ui-run-line').textContent, 'run collab · item item-123');
-        p.w.document.querySelector('#runTabs .run-tab[data-run="default"]').click();
-        assert.deepEqual(p.cards(), ['question:q1', 'mdBrowser:md1']);
-        assert.deepEqual(p.tabs(), ['default:2*', 'collab:3']);
+describe('the cards of an open ask', () => {
+    test('UP-1: a card per kind', (t) => {
+        const c = cards(t);
+        assert.deepEqual(INTERACTIONS.map((i) => `${c.card(i.id).getAttribute('data-kind')}:${c.card(i.id).getAttribute('data-id')}`),
+            ['question:q1', 'mdBrowser:md1', 'approval:tu1', 'plan:plan-1', 'picker:pick1']);
+        assert.equal(c.card('tu1').querySelector('.ui-run-line').textContent, 'run collab · item item-123');
+        assert.deepEqual([...c.w.TomInteractionCards.kinds].sort(), ['approval', 'mdBrowser', 'picker', 'plan', 'question']);
+        assert.equal(c.w.TomInteractionCards.build({ id: 'x', kind: 'nope', run: 'default', data: {} }, () => undefined), null);
     });
 
     test('UP-2: the cards post their answers', (t) => {
-        const p = panel(t, { interactions: INTERACTIONS, run: 'collab' });
-        const buttons = (id: string): Win[] => [...p.card(id).querySelectorAll('button')];
+        const c = cards(t);
+        const buttons = (id: string): Win[] => [...c.card(id).querySelectorAll('button')];
         buttons('tu1').find((b) => b.textContent === 'Approve all (this tool, this session)').click();
-        p.card('plan-1').querySelector('textarea').value = 'smaller steps';
+        c.card('plan-1').querySelector('textarea').value = 'smaller steps';
         buttons('plan-1').find((b) => b.textContent === 'Keep planning').click();
-        p.card('pick1').querySelectorAll('input[type=radio]')[1].checked = true;
-        p.card('pick1').querySelector('.ui-picker-other').value = 'green';
+        c.card('pick1').querySelectorAll('input[type=radio]')[1].checked = true;
+        c.card('pick1').querySelector('.ui-picker-other').value = 'green';
         buttons('pick1').find((b) => b.textContent === 'Choose').click();
-        p.w.document.querySelector('#runTabs .run-tab[data-run="default"]').click();
         buttons('md1').find((b) => b.textContent === 'Show it').click();
-        assert.deepEqual(p.posted, [
+        assert.deepEqual(c.posted, [
             { type: 'approval', id: 'tu1', approved: true, approveAll: true },
             { type: 'plan', id: 'plan-1', accepted: false, feedback: 'smaller steps' },
             { type: 'picker', id: 'pick1', dismissed: false, selected: [1], other: 'green' },
@@ -76,16 +73,33 @@ describe('the user-input panel', () => {
         assert.ok(buttons('q1').some((b) => b.id === 'btnSubmit'), 'the question card is the question form');
     });
 
-    test('UP-3: updates keep open cards', (t) => {
-        const p = panel(t, { interactions: INTERACTIONS, run: 'default' });
-        p.w.document.getElementById('askAnswer').value = 'half typed';
-        p.state({ interactions: INTERACTIONS.filter((i) => i.id !== 'md1' && i.run === 'default') });
-        assert.deepEqual(p.tabs(), ['default:1*']);
-        assert.deepEqual(p.cards(), ['question:q1']);
-        assert.equal(p.w.document.getElementById('askAnswer').value, 'half typed', 'typed text survives');
-        assert.equal(p.w.document.getElementById('emptyNote').hidden, true);
-        p.state({ interactions: [] });
-        assert.deepEqual(p.cards(), []);
-        assert.equal(p.w.document.getElementById('emptyNote').hidden, false);
+    test('UP-3: the Q&A editor keeps an open ask\'s card', (t) => {
+        const dom = new JSDOM(media('qaPanel', 'index.html').replace(/<script[\s\S]*?<\/script>/g, ''), { runScripts: 'outside-only' });
+        const w = dom.window as Win;
+        t.after(() => w.close());
+        const posted: Win[] = [];
+        w.acquireVsCodeApi = () => ({ postMessage: (m: Win) => posted.push(JSON.parse(JSON.stringify(m))) });
+        w.__INIT__ = {};
+        w.eval([media('shared', 'interactionCards.js'), media('qaPanel', 'main.js')].join('\n;\n'));
+        const q = INTERACTIONS[0];
+        const row = { key: 'q1|q-q1', kind: 'question', title: 'Q', time: '2026-12-01T09:00:00Z', host: '', quest: 'q1', open: true, liveId: 'q1', liveKind: 'question' };
+        const state = (rows: Win[], selected: Win): void => {
+            w.dispatchEvent(new w.MessageEvent('message', { data: {
+                type: 'state', tab: 'questions', filter: { scope: 'current', selected: [] }, currentQuest: 'q1', allQuests: ['q1'], quests: ['q1'],
+                counts: {}, questions: rows, answers: [], selected, decisions: [], total: 0, unread: 0, limit: 500,
+            } }));
+        };
+        const detail = { ...row, live: { kind: 'question', windowId: 'me', mine: true, where: 'this window' }, interaction: q };
+        state([row], detail);
+        assert.ok(w.document.querySelector('#detail .live-card .ui-card[data-id="q1"]'), 'the card in the detail');
+        w.document.getElementById('askAnswer').value = 'half typed';
+        state([row], detail);
+        assert.equal(w.document.getElementById('askAnswer').value, 'half typed', 'typed text survives a refresh');
+        w.document.getElementById('btnSubmit').click();
+        assert.deepEqual(posted.pop(), { type: 'submit', requestId: 'q1', text: 'half typed' }, 'the card\'s own message');
+        // Settled: the card goes; open again later, it is a new one.
+        state([], null);
+        state([row], detail);
+        assert.equal(w.document.getElementById('askAnswer').value, '', 'a fresh card');
     });
 });

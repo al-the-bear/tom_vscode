@@ -7,7 +7,7 @@
  * user finds it).
  *
  * Each interaction names the process run its turn works in
- * (`currentInteractionRun`): the user-input panel shows one tab per run with
+ * (`currentInteractionRun`): the Q&A editor shows one tab per run with
  * open interactions, and the user answers them in any order. The source that
  * opened an interaction answers it through `respond` and removes it when it is
  * settled, by whichever channel.

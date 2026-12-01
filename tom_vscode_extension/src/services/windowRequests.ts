@@ -7,9 +7,9 @@
  * every window:
  *
  * - `interactions/<windowId>.json` — the asks the window has open, as the
- *   user-input panel renders them (InteractionView: id, kind, run, title, data),
+ *   Q&A editor renders them (InteractionView: id, kind, run, title, data),
  *   written by the window whenever they change. Another window reads it to show
- *   one of them in its own user-input panel (a stand-in, `proxyOf`).
+ *   one of them in its own Q&A editor (a stand-in, `proxyOf`).
  * - `requests/<windowId>/<time>-<n>.json` — a request to the window: `answerAsk`
  *   (the response the stand-in's panel or a USER NOTIFICATIONS row produced,
  *   for the ask `id`) or `revealAsk` (bring the ask `id` forward: an MD

@@ -270,7 +270,7 @@ export async function askUserPickerImpl(
 export const ASK_USER_PICKER_DESCRIPTION =
     'Show a QuickPick and let the user choose one or more `items` (strings or `{label, description?, detail?, value?}`). '
     + `An "${OTHER_OPTION_LABEL}" entry is added automatically`
-    + ' (do not add one): `selected.value` may be free text that is none of your items. BLOCKING, by default without a deadline (`timeoutMinutes` to give up, only with a sensible default). Answers `{dismissed, timedOut, selected}`: `{label, value}`, or an array with `canPickMany`; dismissed (the user declined) and timed out (nobody there) are different. One picker per process run at a time; while another run\'s picker is on screen it is answered in the user-input panel. The question and the pick are logged to the quest\'s Q&A journal.';
+    + ' (do not add one): `selected.value` may be free text that is none of your items. BLOCKING, by default without a deadline (`timeoutMinutes` to give up, only with a sensible default). Answers `{dismissed, timedOut, selected}`: `{label, value}`, or an array with `canPickMany`; dismissed (the user declined) and timed out (nobody there) are different. One picker per process run at a time; while another run\'s picker is on screen it is answered in the Q&A editor (Questions tab). The question and the pick are logged to the quest\'s Q&A journal.';
 
 // (Picker tool def lives at the bottom, after the live bridge.)
 
@@ -422,9 +422,9 @@ function cancellationSource(): { token: vscode.CancellationToken; cancel: () => 
 }
 
 /**
- * A picker shown in the user-input panel instead of a QuickPick (vscimpb81):
+ * A picker shown in the Q&A editor instead of a QuickPick (vscimpb81):
  * VS Code shows one QuickPick at a time, so a picker of another run than the
- * one whose QuickPick is showing is answered there, on its run's tab. Answers
+ * one whose QuickPick is showing is answered there, in the Q&A editor. Answers
  * what the QuickPick answers: the item(s), the typed text as an item, undefined
  * when dismissed, or {@link QUICK_PICK_TIMED_OUT}.
  */
@@ -466,7 +466,7 @@ export function panelQuickPick(items: PickerItem[], opts: QuickPickOpts, run: st
 /** Build a prompter over a window; {@link liveUserPrompter} is the one over `vscode.window`. */
 export function createLiveUserPrompter(win: LiveWindow): UserPrompter {
     // The run whose QuickPick / input box VS Code shows now (one at a time), and each run's last picker:
-    // a run's next picker waits for its previous one, another run's is answered in the user-input panel.
+    // a run's next picker waits for its previous one, another run's is answered in the Q&A editor.
     let showingRun: string | undefined;
     const lastOfRun = new Map<string, Promise<unknown>>();
     function inTurn<T>(run: string, fn: () => Promise<T>): Promise<T> {
@@ -492,7 +492,7 @@ export function createLiveUserPrompter(win: LiveWindow): UserPrompter {
             const run = currentInteractionRun();
             return inTurn(run, () => whileWaitingForUser('question', async () => {
                 if (showingRun !== undefined) {
-                    // Another run's picker is on screen: the text is typed in the user-input panel.
+                    // Another run's picker is on screen: the text is typed in the Q&A editor.
                     const answer = await panelQuickPick([], { title: opts.title ?? opts.prompt, placeHolder: opts.placeHolder ?? opts.prompt }, run);
                     return answer === undefined || answer === QUICK_PICK_TIMED_OUT ? undefined : (answer as PickerItem).value;
                 }

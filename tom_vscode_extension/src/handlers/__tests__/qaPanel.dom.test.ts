@@ -9,14 +9,16 @@
  *   QD-4 a stored answer given: the rendered answer, its question, a suggested todo's record on demand (kept across a
  *        refresh), Add todo and Copy post, an added todo shows its id, mark unread / delete and the bar's delete
  *        buttons post; an answer given without a stored answer lists its suggestions by label
- *   QD-5 the Decisions tab: open decisions with a text field and their option letters (a click puts the letter first),
- *        Save posts `answerDecision` with the key and the text; answered ones show their decision
+ *   QD-5 the Decisions tab (peqa1): one foldable section per todo — id, title, status, quest, description summary,
+ *        description, work analysis — each decision with its question, option letters and a field; typing posts
+ *        `writeDecision` after a pause (an option at once), drafts survive refreshes; Reset todo / Answer done posts
+ *        `releaseDecisions` and folds the section, which stays editable when reopened; read-only once in progress
  *   QD-6 USER NOTIFICATIONS: the bar links the Q&A page's new entries; a click posts `openQa` with the tab
- *   QD-8 (vscimpb186) the Q&A editor: the Answers tab's list; a row's run, todo, open (another window) and unanswered
- *        marks; the search field (made once, kept while typing) posts `search`; an open question answered here with
- *        the queue editor's ask panel (choices, text, Send posts `answerAsk` with the key and the panel's message,
- *        Give me more details); an open MD Browser ask's Show document posts `showAsk`; an answered question offers
- *        Send prompt and Give me more details
+ *   QD-8 (vscimpb186, peqa1) the Q&A editor: the Answers tab's list; a row's run, todo, open (another window) and
+ *        unanswered marks; the search field (made once, kept while typing) posts `search`; an open question answered
+ *        here with its card (choices, text, its prompts, Give me more details) posting the card's own message with the
+ *        ask's id; an open MD Browser ask's card posts `reveal`; an answered question offers Send prompt and Give me
+ *        more details
  *   QD-7 an answer's question blocks: each option a button (the agent's marked, the recommended starred), the
  *        agent's answer, a text field; a click picks an option (again: unpicks it), the picks and the typed words
  *        survive a refresh; Send prompt and Give me more details on every answer (blocks or not) post `answerPrompt`
@@ -225,15 +227,15 @@ describe('the Q&A page', () => {
         const posted: Json[] = [];
         w.acquireVsCodeApi = () => ({ postMessage: (m: Json) => posted.push(JSON.parse(JSON.stringify(m))) });
         w.__INIT__ = {};
-        w.eval([src('media', 'shared', 'queueEntryUtils.js'), src('media', 'shared', 'queueEntryRenderFunctions.js'), src('media', 'qaPanel', 'main.js')].join('\n;\n'));
+        w.eval([src('media', 'shared', 'interactionCards.js'), src('media', 'qaPanel', 'main.js')].join('\n;\n'));
         const doc = w.document;
         const send = (state: Json): void => { w.dispatchEvent(new w.MessageEvent('message', { data: { type: 'state', ...state } })); };
         const ASK = { requestId: 'a7', questions: ['Ship it? {{choice:yes}} {{choice:no}}'], choices: [{ id: 'yes', label: 'Yes', kind: 'answer' }, { id: 'no', label: 'No', kind: 'answer' }],
             layout: [{ segments: [{ text: 'Ship it? ' }, { choiceId: 'yes' }, { text: ' ' }, { choiceId: 'no' }], below: [] }], prompts: [{ label: 'Then tag', text: 'Tag it.' }] };
-        const OPEN = { key: 'q2|q-a7', kind: 'question', title: 'Release', time: '2026-12-01T09:00:00Z', host: '', quest: 'q2', run: 'chg1', todo: 'abc1_akya-release', open: true, liveKind: 'question', otherWindow: true, isNew: true };
+        const OPEN = { key: 'q2|q-a7', kind: 'question', title: 'Release', time: '2026-12-01T09:00:00Z', host: '', quest: 'q2', run: 'chg1', todo: 'abc1_akya-release', open: true, liveKind: 'question', liveId: 'a7', otherWindow: true, isNew: true };
         const rows = [OPEN, { key: 'q1|q-1', kind: 'question', title: 'Gone', time: '2026-11-30T09:00:00Z', host: 'mbp', quest: 'q1', unanswered: true, isNew: false }];
         send({ ...BASE, quests: ['q1', 'q2'], questions: rows, answers: [ROWS[0]], selected: {
-            ...OPEN, tool: 'tomAi_askUser', live: { kind: 'question', windowId: 'w2', mine: false, where: 'the window of q2' }, ask: { id: 'a7', kind: 'question', title: 'Release', data: ASK },
+            ...OPEN, tool: 'tomAi_askUser', live: { kind: 'question', windowId: 'w2', mine: false, where: 'the window of q2' }, interaction: { id: 'a7', kind: 'question', run: 'chg1', title: 'Release', data: ASK, createdAt: 1 },
         } });
         // The list: run, todo, open in another window, unanswered.
         const items = [...doc.querySelectorAll('#list .item')] as Json[];
@@ -244,23 +246,20 @@ describe('the Q&A page', () => {
         const detail = doc.querySelector('#detail');
         assert.match(detail.querySelector('.live-where').textContent, /Open in the window of q2/);
         assert.match(detail.querySelector('.meta').textContent, /todo abc1_akya-release/);
-        const ask = (): Json => detail.querySelector('.item-ask[data-ask="a7"]');
-        assert.deepEqual([...ask().querySelectorAll('.item-ask-bar button')].map((b: Json) => b.textContent), ['Send', 'Then tag', 'Give me more details']);
-        ask().querySelector('[data-ask-choice="yes"]').click();
-        assert.ok(ask().querySelector('[data-ask-choice="yes"]').classList.contains('selected'));
-        const text = ask().querySelector('textarea.item-ask-text');
-        text.value = 'tonight';
-        text.dispatchEvent(new w.Event('input', { bubbles: true }));
-        ask().querySelector('[data-ask-prompt="0"]').click();
-        assert.deepEqual(posted.pop(), { type: 'answerAsk', key: 'q2|q-a7', response: { type: 'answers', requestId: 'a7', answers: [{ text: '', choiceId: 'yes' }], text: 'tonight', promptIndex: 0 } });
-        ask().querySelector('[data-ask-action="details"]').click();
-        assert.equal((posted.pop() as Json).response.type, 'moreDetails');
-        // An open MD Browser ask: Show document.
-        send({ ...BASE, selected: { key: 'q2|q-m1', kind: 'question', title: 'Review', time: '2026-12-01T09:00:00Z', host: '', quest: 'q2', live: { kind: 'mdBrowser', windowId: 'w2', mine: false, where: 'the window of q2' }, mdFile: 'ideas/x/review.md' } });
-        const show = doc.querySelector('#detail [data-action="showAsk"]');
-        assert.match(show.title, /Bring that window and the document to the front/);
-        show.click();
-        assert.deepEqual(posted.pop(), { type: 'showAsk', key: 'q2|q-m1' });
+        // The open ask: its card (the retired user-input panel's), posting its own messages with the ask's id.
+        const card = (): Json => detail.querySelector('.live-card .ui-card[data-id="a7"]');
+        assert.ok(card());
+        assert.deepEqual([...card().querySelectorAll('.ask-bar button')].map((b: Json) => b.textContent), ['Give me more details', 'Then tag', 'Send answers']);
+        card().querySelector('[data-choice-id="yes"]').click();
+        assert.ok(card().querySelector('[data-choice-id="yes"]').classList.contains('selected'));
+        card().querySelector('#askAnswer').value = 'tonight';
+        card().querySelector('[data-prompt-index="0"]').click();
+        assert.deepEqual(posted.pop(), { type: 'answers', requestId: 'a7', answers: [{ text: '', choiceId: 'yes' }], text: 'tonight', promptIndex: 0 });
+        // An open MD Browser ask: its card's Show it.
+        send({ ...BASE, questions: [{ ...OPEN, key: 'q2|q-m1', liveId: 'm1', liveKind: 'mdBrowser' }], selected: { key: 'q2|q-m1', kind: 'question', title: 'Review', time: '2026-12-01T09:00:00Z', host: '', quest: 'q2',
+            live: { kind: 'mdBrowser', windowId: 'w2', mine: false, where: 'the window of q2' }, interaction: { id: 'm1', kind: 'mdBrowser', run: 'chg1', title: 'Review', data: { file: 'ideas/x/review.md' }, createdAt: 1 } } });
+        [...doc.querySelectorAll('#detail .ui-card[data-id="m1"] button')].find((b: Json) => b.textContent === 'Show it').click();
+        assert.deepEqual(posted.pop(), { type: 'reveal', id: 'm1' });
         // An answered question: revise it.
         send({ ...BASE, selected: { key: 'q1|q-1', kind: 'question', title: 'Which way?', time: '2026-11-18T10:00:00Z', host: 'bomber', quest: 'q1', questions: ['Left?'], choices: [], reply: { text: 'Left', time: '2026-11-18T10:05:00Z', host: 'bomber' } } });
         doc.querySelector('#detail [data-action="sendPrompt"]').click();
@@ -280,39 +279,63 @@ describe('the Q&A page', () => {
         assert.deepEqual(posted.pop(), { type: 'search', query: 'cache' });
     });
 
-    test('QD-5: the Decisions tab', (t) => {
+    test('QD-5: the Decisions tab', async (t) => {
         const { doc, posted, send, w } = page(t);
         send({ ...BASE, tab: 'decisions', decisions: [] });
         assert.match(doc.getElementById('page-decisions').textContent, /No todo of q1 has decisions/);
-        const decisions = [
-            { key: 'q1|d1|0', quest: 'q1', todoId: 'd1', todoTitle: 'Two', todoStatus: 'decision-needed', archived: false, index: 0, summary: 'First <one>', neededHtml: '<p>Pick: (a) one (b) two</p>', open: true, time: '2026-11-20', options: ['a', 'b'], isNew: true },
-            { key: 'q1|d3|0', quest: 'q1', todoId: 'd3', todoTitle: 'Old', todoStatus: 'completed', archived: true, index: 0, summary: 'Archived', neededHtml: '', decision: 'b', open: false, time: '2026-11-25', options: [], isNew: false },
-        ];
-        send({ ...BASE, tab: 'decisions', decisions });
-        const cards = [...doc.querySelectorAll('.decision')] as Json[];
-        assert.equal(cards.length, 2);
-        assert.match(doc.querySelector('.dec-head').textContent, /1 open · 1 answered/);
-        assert.equal(cards[0].querySelector('.dec-title b').textContent, 'First <one>');
-        assert.ok(cards[0].classList.contains('open') && cards[0].classList.contains('new'));
-        assert.match(cards[0].querySelector('.meta').textContent, /d1.*Two.*q1.*decision-needed/);
-        assert.match(cards[1].querySelector('.meta').textContent, /archived/);
-        assert.match(cards[1].querySelector('.decided').textContent, /Decision: b/);
-        assert.equal(cards[1].querySelector('textarea'), null, 'an answered decision has no field');
-        // An option letter goes first; the text typed is kept; Save posts.
-        const area = cards[0].querySelector('textarea');
-        area.value = 'because shorter';
-        area.dispatchEvent(new w.Event('input', { bubbles: true }));
-        cards[0].querySelector('[data-option="b"]').click();
-        assert.equal(area.value, '(b) because shorter');
-        cards[0].querySelector('[data-option="a"]').click();
-        assert.equal(area.value, '(a) because shorter', 'another letter replaces the first');
-        cards[0].querySelector('[data-save]').click();
-        assert.deepEqual(posted.pop(), { type: 'answerDecision', key: 'q1|d1|0', answer: '(a) because shorter' });
-        // An empty answer posts nothing.
-        const before = posted.length;
-        send({ ...BASE, tab: 'decisions', decisions });
-        doc.querySelector('.decision [data-save]').click();
-        assert.equal(posted.length, before);
+        const T1 = {
+            key: 'q1|d1', quest: 'q1', todoId: 'd1', title: 'Two <decisions>', status: 'decision-needed', isGroup: false, descriptionSummary: 'Pick the store.',
+            descriptionHtml: '<p>Pick the store.</p><p>More.</p>', workAnalysisHtml: '<p>Analysed.</p>', waiting: true, editable: true, time: '2026-11-20', isNew: true,
+            decisions: [
+                { index: 0, summary: 'First <one>', neededHtml: '<p>Pick: (a) one (b) two</p>', options: ['a', 'b'] },
+                { index: 1, summary: 'Second', neededHtml: '', decision: 'kept', options: [] },
+            ],
+        };
+        const T2 = { key: 'q2|g1', quest: 'q2', todoId: 'g1', title: 'Group', status: 'in-progress', isGroup: true, descriptionSummary: '', descriptionHtml: '', workAnalysisHtml: '', waiting: false, editable: false, time: '2026-11-25', isNew: false,
+            decisions: [{ index: 0, summary: 'Order', neededHtml: '', decision: '(a)', options: ['a', 'b'] }] };
+        const state = (list: Json[]): void => send({ ...BASE, tab: 'decisions', quests: ['q1', 'q2'], decisions: list });
+        state([T1, T2]);
+        const sec = (key: string): Json => doc.querySelector(`section.dec-todo[data-key="${key}"]`);
+        assert.match(doc.querySelector('.dec-head').textContent, /1 waiting for your decisions · 1 done/);
+        // A waiting todo is open: its main fields on top, each decision with a field.
+        assert.equal(sec('q1|d1').querySelector('.todo-id').textContent, 'd1');
+        assert.equal(sec('q1|d1').querySelector('.dec-todo-title').textContent, 'Two <decisions>');
+        assert.equal(sec('q1|d1').querySelector('.dec-summary').textContent, 'Pick the store.');
+        assert.ok(sec('q1|d1').querySelector('.dec-description .answer'), 'the description');
+        assert.match(sec('q1|d1').querySelector('.dec-work-analysis').textContent, /Work analysis.*Analysed\./);
+        const fields = (): Json[] => [...sec('q1|d1').querySelectorAll('textarea.dec-field')];
+        assert.deepEqual(fields().map((f) => [f.value, f.readOnly]), [['', false], ['kept', false]]);
+        assert.deepEqual([...sec('q1|d1').querySelectorAll('[data-dec-option]')].map((x: Json) => x.textContent), ['(a)', '(b)']);
+        // A done one in progress: folded, read-only when opened.
+        assert.equal(sec('q2|g1').querySelector('.dec-todo-body'), null, 'folded');
+        assert.match(sec('q2|g1').textContent, /done/);
+        sec('q2|g1').querySelector('[data-fold]').click();
+        assert.equal(sec('q2|g1').querySelector('textarea.dec-field').readOnly, true);
+        assert.equal(sec('q2|g1').querySelector('[data-release]'), null);
+        assert.match(sec('q2|g1').querySelector('.dec-bar').textContent, /Read-only: the todo is in-progress/);
+        // Typing writes the answer (after a pause), never more; an option letter goes first and writes at once.
+        fields()[0].value = 'because shorter';
+        fields()[0].dispatchEvent(new w.Event('input', { bubbles: true }));
+        assert.equal(posted.filter((m) => m.type === 'writeDecision').length, 0, 'not on every key');
+        await new Promise((r) => setTimeout(r, 800));
+        assert.deepEqual(posted.pop(), { type: 'writeDecision', quest: 'q1', todoId: 'd1', index: 0, text: 'because shorter' });
+        sec('q1|d1').querySelector('[data-dec-option="b"]').click();
+        assert.equal(fields()[0].value, '(b) because shorter');
+        assert.deepEqual(posted.pop(), { type: 'writeDecision', quest: 'q1', todoId: 'd1', index: 0, text: '(b) because shorter' });
+        // The draft survives a refresh until the todo holds it.
+        state([T1, T2]);
+        assert.equal(fields()[0].value, '(b) because shorter');
+        // Reset todo / Answer done: posted, the section folds and can be opened again.
+        sec('q1|d1').querySelector('[data-release]').click();
+        assert.deepEqual(posted.pop(), { type: 'releaseDecisions', quest: 'q1', todoId: 'd1' });
+        assert.equal(sec('q1|d1').querySelector('.dec-todo-body'), null, 'folded');
+        const done = { ...T1, status: 'not-started', waiting: false, decisions: [{ ...T1.decisions[0], decision: '(b) because shorter' }, T1.decisions[1]] };
+        state([done, T2]);
+        assert.equal(sec('q1|d1').querySelector('.dec-todo-body'), null, 'stays folded');
+        sec('q1|d1').querySelector('[data-fold]').click();
+        assert.equal(fields()[0].readOnly, false, 'reopened: still editable');
+        assert.match(sec('q1|d1').querySelector('.dec-bar').textContent, /can still be changed until the todo is in progress/);
+        assert.equal(sec('q1|d1').querySelector('[data-release]'), null);
     });
 
     test('QD-6: USER NOTIFICATIONS links the Q&A page\'s new entries', (t) => {

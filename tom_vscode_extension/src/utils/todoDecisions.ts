@@ -111,6 +111,32 @@ export function decisionOptionLetters(text: string | undefined): string[] {
     return out;
 }
 
+/**
+ * The decisions of a todo with decision `index`'s answer set to `text`
+ * (trimmed; empty clears it): the whole list, and nothing else — writing an
+ * answer never changes the todo's status (pefix1; the Q and A editor's
+ * Decisions tab writes as the user types). Undefined for an unknown index.
+ */
+export function setDecisionText(raw: unknown, index: number, text: string): TodoDecision[] | undefined {
+    const decisions = normaliseTodoDecisions(raw);
+    if (!decisions || !Number.isInteger(index) || index < 0 || index >= decisions.length) { return undefined; }
+    const answer = text.trim();
+    return decisions.map((d, i) => {
+        if (i !== index) { return d; }
+        const { decision: _old, ...rest } = d;
+        return answer ? { ...rest, decision: answer } : rest;
+    });
+}
+
+/**
+ * The status a todo leaves `decision-needed` for by hand (Answer done,
+ * `releaseDecisions`): `group` for a group todo (it has `comprised_of`
+ * members), else `not-started`.
+ */
+export function releasedStatus(todo: { comprised_of?: unknown }): 'group' | 'not-started' {
+    return Array.isArray(todo.comprised_of) && todo.comprised_of.length > 0 ? 'group' : 'not-started';
+}
+
 /** What answering one decision of a todo writes: the whole `decisions` list and, when it was the last open one, the status. */
 export interface DecisionAnswerUpdate {
     decisions: TodoDecision[];
