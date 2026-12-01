@@ -58,6 +58,26 @@ written through `managers/extensionConfigStore.ts` (`setQuestConfigKey`,
 `updateQuestConfigOverlay`): under the file's lock, re-read there, written
 atomically, every other section kept; a quest file that does not parse is left
 out of the merge and refuses writes. The saves below never write a quest file.
+**The layers, key by key** (`utils/configLayerModel.ts`, what the layer-aware
+editor and the tools use): `TomAiConfiguration.layers()` answers the layers
+lowest first — defaults, user-global, root, workspace, quest, quest-host and the
+VS Code settings `tomAi.<key path>` set explicitly (read-only) — and
+`describeLayers()` every key path (the schema's leaves, an array or a map being
+one value, and every other key a layer sets) with its value in each layer, the
+layer that wins and whether a lower layer's value is overridden. A standalone
+layout, and a window whose workspace folder is the root, have one file layer
+(`root`). A quest layer's other sections (`telegram`, `questRefresh`, …) come as
+its read-only `sections`. `writeLayer(layer, edit)` changes one key in one
+writable layer — user-global, root, workspace, quest or quest-host: **take over**
+copies the effective value into it (an array or object as a whole, then edited
+there), **set** writes a value, **remove** deletes it so the inherited value shows
+again. It writes that layer's file only, safely (its lock, re-read there,
+atomic; a quest layer through the quest store), and creates the workspace
+folder's `.tom/tom_vscode_extension.json` on its first write; a key a quest
+cannot set (the compaction models) is refused in the quest layers.
+`updateSection(key, value, layer)` saves a section into a picked layer as a
+merge patch against the merged view; without a layer it writes the root's file.
+
 A save through the extension — a section, or the whole configuration of a
 Status Page form — writes only what changed into the root's file, as a merge
 patch applied to the file as it is on disk: nothing of the defaults, the

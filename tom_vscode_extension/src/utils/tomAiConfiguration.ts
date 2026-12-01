@@ -16,7 +16,13 @@ import {
     BRIDGE_RESTART_DELAY,
 } from './constants';
 import { COMPACT_TRAIL_DEFAULT_MAX_ENTRIES } from './compactTrailTrim';
-import { questFolderOf, questLayerFiles, questOverlayOf, readQuestFile } from './questConfigLayer';
+import { QUEST_CONFIG_SECTION, LEGACY_COMPACTION_SECTION, isWorkspaceOnlyKey, questFolderOf, questLayerFiles, questOverlayOf, readQuestFile, updateQuestFile } from './questConfigLayer';
+import { readConfigFileOnce } from './lockedConfigWrite';
+import {
+    applyLayerEdit, configKeyPaths, describeConfig, isWritableConfigLayer, setAt, valueAt,
+    type ConfigKeyView, type ConfigLayer, type ConfigLayerEdit, type WritableConfigLayer,
+} from './configLayerModel';
+import { isPlainObject } from './configLayers';
 
 export type TrailConfig = Record<string, unknown>;
 export type BridgeConfig = Record<string, unknown>;
@@ -274,9 +280,16 @@ export class TomAiConfiguration {
      * or the defaults are never written into it; an unchanged section writes
      * nothing. A failed save is shown to the user and rejects.
      */
-    async updateSection(key: string, value: unknown): Promise<void> {
+    async updateSection(key: string, value: unknown, layer: WritableConfigLayer = 'root'): Promise<void> {
         // Why: a hand edit not read yet would otherwise be overwritten with the copy from before it.
         this.refreshIfChanged();
+        if (layer !== 'root') {
+            // Another layer the caller picked: only what differs from the merged view goes into it.
+            const patch = mergePatch(this.config[key], value);
+            if (patch === undefined) { return; }
+            this.editLayer(layer, (content) => applyMergePatch(content, { [key]: patch }) as Record<string, unknown>);
+            return;
+        }
         if (this.targetUnreadable) {
             throw this.reportSaveFailure(new Error(`Not saved: ${this.configPath} does not parse; fix the file first, then save again.`));
         }
@@ -307,6 +320,135 @@ export class TomAiConfiguration {
         if (patch === undefined) { return true; }
         try { this.writePatch(patch as Record<string, unknown>); } catch { return false; }
         return true;
+    }
+
+    /**
+     * The layers as the layer model sees them (configLayerModel.ts), lowest
+     * first, read from the files now: defaults, user-global, root, workspace
+     * (only when it is another file than the root's: a standalone layout or a
+     * window whose workspace folder is the root has one file layer), quest,
+     * quest-host, and the VS Code settings `tomAi.<key path>` set explicitly
+     * (for the key paths of the schema and the file layers). A quest layer's
+     * `content` is its `config:` section; its other sections are `sections`.
+     */
+    layers(schema: unknown = TomAiConfiguration.loadSchema()): ConfigLayer[] {
+        const out: ConfigLayer[] = [{ kind: 'defaults', label: 'Defaults', exists: true, writable: false, content: deepMerge(TomAiConfiguration.defaults) }];
+        const fileLayer = (kind: ConfigLayer['kind'], label: string, file: string): ConfigLayer => {
+            const read = this.readLayerFile(file);
+            return { kind, label, file, exists: read.exists, writable: true, content: read.content ?? {}, ...(read.exists && !read.content ? { unreadable: true } : {}) };
+        };
+        out.push(fileLayer('userGlobal', 'User-global', this.userGlobalConfigPath));
+        const [rootFile, workspaceFile] = this.layerPaths();
+        const layout = getLayout();
+        const single = !this.workspaceLayerFile();
+        out.push(fileLayer('root', single ? (layout?.standalone ? 'Workspace file (standalone)' : 'Root file') : 'Root', rootFile));
+        if (!single && workspaceFile) { out.push(fileLayer('workspace', 'Workspace folder', workspaceFile)); }
+        const [questFile, hostFile] = this.questLayerPaths();
+        for (const [kind, label, file] of [['quest', 'Quest', questFile], ['questHost', 'Quest, this host', hostFile]] as const) {
+            const read = readQuestFile(file);
+            const sections: Record<string, unknown> = {};
+            for (const [k, v] of Object.entries(read.content)) {
+                if (k !== QUEST_CONFIG_SECTION && k !== LEGACY_COMPACTION_SECTION) { sections[k] = v; }
+            }
+            out.push({
+                kind, label, file, exists: read.exists, writable: true, content: questOverlayOf(read.content), sections,
+                ...(read.unreadable ? { unreadable: true } : {}),
+            });
+        }
+        out.push({ kind: 'settings', label: 'VS Code settings', exists: true, writable: false, content: this.settingsLayer(schema, out) });
+        return out;
+    }
+
+    /** Every key path across the layers: the values per layer, the winner, whether it is overridden. */
+    describeLayers(schema: unknown = TomAiConfiguration.loadSchema()): ConfigKeyView[] {
+        return describeConfig(this.layers(schema), schema);
+    }
+
+    /**
+     * Edit one layer at one key path (configLayerModel.ts): take over the
+     * effective value, set a value, or remove the key (back to the inherited
+     * value). The layer's file only, through its safe write: under its lock,
+     * re-read there, written atomically (a quest layer through the quest
+     * store). The workspace layer's file is created on its first write. A
+     * failed write is shown to the user and thrown, nothing written.
+     */
+    writeLayer(layer: WritableConfigLayer, edit: ConfigLayerEdit): void {
+        if (!isWritableConfigLayer(layer)) { throw new Error(`Not saved: the layer ${String(layer)} is not written here.`); }
+        const effective = edit.op === 'takeOver' ? valueAt(deepMerge(...this.layers().map((l) => l.content)), edit.path) : { set: false };
+        this.editLayer(layer, (content) => applyLayerEdit(content, edit, effective), edit.path);
+    }
+
+    /** The workspace layer's file when it is another file than the root's, else undefined. */
+    private workspaceLayerFile(): string | undefined {
+        const [rootFile, workspaceFile] = this.layerPaths();
+        if (!workspaceFile) { return undefined; }
+        const real = (p: string): string => {
+            try { return fs.realpathSync(p); } catch { return path.resolve(p); }
+        };
+        const realDir = (p: string): string => path.join(real(path.dirname(p)), path.basename(p));
+        return real(rootFile) === real(workspaceFile) || realDir(rootFile) === realDir(workspaceFile) ? undefined : workspaceFile;
+    }
+
+    /** Change `layer`'s file under its lock: `apply` gets what the layer sets now and answers the new content. */
+    private editLayer(layer: WritableConfigLayer, apply: (content: Record<string, unknown>) => Record<string, unknown>, keyPath?: readonly string[]): void {
+        let file: string | undefined;
+        try {
+            if (layer === 'root') {
+                this.writeContent(apply);
+                return;
+            }
+            if (layer === 'quest' || layer === 'questHost') {
+                if (keyPath && isWorkspaceOnlyKey(keyPath)) {
+                    throw new Error(`${keyPath.join('.')} is the workspace's alone: a quest cannot set it.`);
+                }
+                const [questFile, hostFile] = this.questLayerPaths();
+                file = layer === 'quest' ? questFile : hostFile;
+                updateQuestFile(file, (doc) => {
+                    const next = apply(isPlainObject(doc[QUEST_CONFIG_SECTION]) ? { ...(doc[QUEST_CONFIG_SECTION] as Record<string, unknown>) } : {});
+                    const out: Record<string, unknown> = { ...doc };
+                    if (Object.keys(next).length) { out[QUEST_CONFIG_SECTION] = next; } else { delete out[QUEST_CONFIG_SECTION]; }
+                    return out;
+                });
+            } else {
+                file = layer === 'userGlobal' ? this.userGlobalConfigPath : this.workspaceLayerFile();
+                if (!file) { throw new Error('this window has no workspace layer of its own: its workspace folder\'s file is the root\'s'); }
+                updateConfigFileLocked(file, apply, this.formatOf(file));
+            }
+        } catch (err) {
+            if (layer === 'root') { throw err; } // writeContent has shown it
+            throw this.reportSaveFailure(err, file ?? layer);
+        }
+        this.reload();
+    }
+
+    /** A layer file read: its content, undefined when it does not parse; `{}` when missing or empty. */
+    private readLayerFile(file: string): { exists: boolean; content?: Record<string, unknown> } {
+        try {
+            const read = readConfigFileOnce(file, this.formatOf(file));
+            return read.exists ? read : { exists: false, content: {} };
+        } catch {
+            return { exists: true };
+        }
+    }
+
+    /** The VS Code settings `tomAi.<key path>` set explicitly, for the key paths of `schema` and `layers`. */
+    private settingsLayer(schema: unknown, layers: ConfigLayer[]): Record<string, unknown> {
+        let settings: vscode.WorkspaceConfiguration;
+        try { settings = vscode.workspace.getConfiguration('tomAi'); } catch { return {}; }
+        if (typeof settings?.inspect !== 'function') { return {}; }
+        let content: Record<string, unknown> = {};
+        for (const p of configKeyPaths(schema, layers)) {
+            const info = settings.inspect(p.join('.'));
+            const value = info?.workspaceFolderValue ?? info?.workspaceValue ?? info?.globalValue;
+            if (value !== undefined) { content = setAt(content, p, value); }
+        }
+        return content;
+    }
+
+    /** The configuration's JSON schema as compiled beside this module (`out/config/`); `{}` when it cannot be read. */
+    static loadSchema(): unknown {
+        const file = path.join(__dirname, '..', 'config', 'tom_vscode_extension.schema.json');
+        try { return JSON.parse(fs.readFileSync(file, 'utf8')) as unknown; } catch { return {}; }
     }
 
     reload(): void {

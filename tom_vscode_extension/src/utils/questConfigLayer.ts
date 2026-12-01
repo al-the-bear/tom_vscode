@@ -47,6 +47,13 @@ export const QUEST_LAYER_WORKSPACE_ONLY: Readonly<Record<string, readonly string
 
 type Doc = Record<string, unknown>;
 
+/** Whether `keyPath` (or a key above it) is one a quest cannot set ({@link QUEST_LAYER_WORKSPACE_ONLY}). */
+export function isWorkspaceOnlyKey(keyPath: readonly string[]): boolean {
+    const keys = QUEST_LAYER_WORKSPACE_ONLY[keyPath[0]];
+    if (!keys) { return false; }
+    return keyPath.length === 1 ? false : keys.includes(keyPath[1]);
+}
+
 /** The two quest files of `quest` in the quest folder `questFolder` (host `host`). */
 export function questLayerFiles(questFolder: string, host: string, quest: string): { quest: string; host: string } {
     const safe = sanitizeQuestSegment(quest);
