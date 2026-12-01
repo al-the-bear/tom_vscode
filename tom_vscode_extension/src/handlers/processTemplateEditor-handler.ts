@@ -21,9 +21,12 @@ import { ProcessStateStore } from '../managers/processStateStore';
 import { loadWebviewHtml } from '../utils/webviewLoader';
 import {
     buildProcessActionPrompt,
-    configuredProcessActionTemplates,
-    saveProcessActionTemplates,
+    processTemplatePath,
+    processTemplatesOnLayer,
+    saveProcessActionTemplatesTo,
 } from '../services/processActionService';
+import { TomAiConfiguration } from '../utils/tomAiConfiguration';
+import { layerChoices, removeFromLayer, resolveTarget, type LayerAccess } from '../utils/layeredConfigEdit';
 import {
     DEFAULT_PROCESS_ACTION_TEMPLATES,
     PROCESS_ACTION_TITLES,
@@ -39,6 +42,15 @@ const VIEW_TYPE = 'tomAi.processTemplateEditor';
 
 let panel: vscode.WebviewPanel | undefined;
 let selectedKind: ProcessTemplateKind = 'proceed';
+/** The layer the templates are read from and saved into (BP-20; undefined: the root). */
+let targetLayer: string | undefined;
+/** The layers, read and written through TomAiConfiguration (a stand-in in the tests). */
+let access: LayerAccess = {
+    layers: () => TomAiConfiguration.instance.layers(),
+    write: (layer, edit) => TomAiConfiguration.instance.writeLayer(layer, edit),
+};
+/** Tests: read and write other layers. */
+export function setProcessTemplateLayerAccess(a: LayerAccess): void { access = a; }
 
 /** General placeholders worth offering beside the chat and process variables. */
 const GENERAL_PLACEHOLDERS: ReadonlyArray<{ name: string; description: string }> = [
@@ -60,10 +72,13 @@ function webviewOptions(context: vscode.ExtensionContext): vscode.WebviewOptions
 }
 
 /** Open the editor, on the template of `kind` when given. */
-export function openProcessTemplateEditor(context: vscode.ExtensionContext, kind?: ProcessTemplateKind): void {
+export function openProcessTemplateEditor(context: vscode.ExtensionContext, kind?: ProcessTemplateKind, options?: { layer?: string }): void {
     if (kind && PROCESS_TEMPLATE_KINDS.includes(kind)) { selectedKind = kind; }
+    // Opened for a layer (the configuration editor's Open editor): start on it.
+    if (options?.layer) { targetLayer = options.layer; }
     if (panel) {
         panel.reveal();
+        if (options?.layer) { sendAll(); return; }
         void panel.webview.postMessage({ type: 'select', kind: selectedKind });
         return;
     }
@@ -92,10 +107,16 @@ function chatVariableNames(): string[] {
 
 function sendAll(): void {
     if (!panel) { return; }
-    const configured = configuredProcessActionTemplates();
+    const layers = access.layers();
+    const target = resolveTarget(layers, targetLayer);
+    const { templates: configured, sources } = processTemplatesOnLayer(access, target);
+    const label = (kind?: string): string | undefined => kind ? layers.find((l) => l.kind === kind)?.label ?? kind : undefined;
     void panel.webview.postMessage({
         type: 'load',
         selected: selectedKind,
+        layers: layerChoices(layers, target),
+        target,
+        sources: Object.fromEntries(Object.entries(sources).map(([k, src]) => [k, { ...src, sourceLabel: label(src.source), overriddenByLabel: label(src.overriddenBy) }])),
         kinds: PROCESS_TEMPLATE_KINDS.map((kind) => ({
             kind,
             title: PROCESS_ACTION_TITLES[kind],
@@ -124,7 +145,7 @@ async function sendPreview(kind: ProcessTemplateKind, text: string): Promise<voi
     });
 }
 
-async function handle(msg: { type: string; kind?: ProcessTemplateKind; text?: string; templates?: ProcessActionTemplates }): Promise<void> {
+async function handle(msg: { type: string; kind?: ProcessTemplateKind; text?: string; templates?: ProcessActionTemplates; layer?: string }): Promise<void> {
     switch (msg.type) {
         case 'ready':
             sendAll();
@@ -136,11 +157,23 @@ async function handle(msg: { type: string; kind?: ProcessTemplateKind; text?: st
             if (msg.kind) { await sendPreview(msg.kind, msg.text ?? ''); }
             break;
         case 'save':
-            if (msg.templates && saveProcessActionTemplates(msg.templates)) {
+            try {
+                if (!msg.templates) { break; }
+                saveProcessActionTemplatesTo(access, resolveTarget(access.layers(), targetLayer), msg.templates);
                 void panel?.webview.postMessage({ type: 'saved' });
                 sendAll();
-            } else {
-                void vscode.window.showWarningMessage('Process templates: the extension config could not be written.');
+            } catch (err) {
+                void vscode.window.showWarningMessage(`Process templates: not saved (${err instanceof Error ? err.message : String(err)}).`);
+            }
+            break;
+        case 'setLayer':
+            targetLayer = msg.layer;
+            sendAll();
+            break;
+        case 'removeFromLayer':
+            if (msg.kind) {
+                removeFromLayer(access, resolveTarget(access.layers(), targetLayer), [processTemplatePath(msg.kind)]);
+                sendAll();
             }
             break;
         case 'revert':
@@ -152,8 +185,9 @@ async function handle(msg: { type: string; kind?: ProcessTemplateKind; text?: st
 /** Register `tomAi.editor.processTemplates` and restore the panel after a window reload. */
 export function registerProcessTemplateEditor(context: vscode.ExtensionContext): void {
     context.subscriptions.push(
-        vscode.commands.registerCommand('tomAi.editor.processTemplates', (kind?: string) =>
-            openProcessTemplateEditor(context, typeof kind === 'string' ? kind as ProcessTemplateKind : undefined)),
+        vscode.commands.registerCommand('tomAi.editor.processTemplates', (kind?: string, options?: { layer?: unknown }) =>
+            openProcessTemplateEditor(context, typeof kind === 'string' ? kind as ProcessTemplateKind : undefined,
+                typeof options?.layer === 'string' ? { layer: options.layer } : undefined)),
         vscode.window.registerWebviewPanelSerializer(VIEW_TYPE, {
             async deserializeWebviewPanel(p: vscode.WebviewPanel): Promise<void> {
                 if (panel) { p.dispose(); return; }

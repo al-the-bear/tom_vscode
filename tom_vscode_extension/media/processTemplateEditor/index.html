@@ -20,10 +20,12 @@
     <div class="head">
       <span id="title" class="title"></span>
       <span class="spacer"></span>
+      <label class="muted layer-pick" title="The configuration layer Save writes into">Write into <select id="layer"></select></label>
       <button id="reset" class="secondary" title="Put the built-in default back into this template">Default</button>
       <button id="revert" class="secondary" title="Discard all unsaved changes">Revert</button>
       <button id="save" class="primary">Save</button>
     </div>
+    <div id="layer-note" class="muted layer-note"></div>
     <div class="editor">
       <div class="edit">
         <textarea id="text" spellcheck="false"></textarea>

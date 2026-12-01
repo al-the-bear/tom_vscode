@@ -20,7 +20,7 @@ import { ProcessStateStore } from '../managers/processStateStore';
 import type { ProcessRun } from './processRunContext';
 import { DEFAULT_RUN, normalizeRun } from '../utils/processRuns';
 import { PromptQueueManager } from '../managers/promptQueueManager';
-import { loadSendToChatConfig, saveSendToChatConfig } from '../utils/sendToChatConfig';
+import { loadSendToChatConfig } from '../utils/sendToChatConfig';
 import { resolveVariables } from '../utils/variableResolver';
 import { ensureSession } from './agentSdkSessionStore';
 import { lookupProfile, type ProfileSection } from '../utils/sessionSpecs';
@@ -34,6 +34,8 @@ import {
     type DecisionHelperDeps, type DecisionHelperUse,
 } from './decisionHelpers';
 import { WsPaths } from '../utils/workspacePaths';
+import { listSource, type LayerAccess } from '../utils/layeredConfigEdit';
+import { valueAt, type WritableConfigLayer } from '../utils/configLayerModel';
 import { finishReviewRound, finishReviewUnavailable, type FinishReviewDeps, type FinishReviewOutcome } from './finishReviewRound';
 import { gateDecisionOptions, gateDecisionUnavailable, takeGateDecision, type GateDecisionDeps, type GateDecisionOutcome } from './gateDecision';
 import {
@@ -62,19 +64,49 @@ export function configuredProcessActionTemplates(): ProcessActionTemplates {
     return typeof raw.proceed === 'string' ? { proceed: raw.proceed } : {};
 }
 
-/** Store the template; one equal to its default is dropped, so it follows later default changes. */
-export function saveProcessActionTemplates(templates: ProcessActionTemplates): boolean {
-    const config = loadSendToChatConfig();
-    if (!config) { return false; }
-    const own: ProcessActionTemplates = {};
+/** The key path of a process action's template (a string per kind: it replaces across layers). */
+export function processTemplatePath(kind: string): string[] { return ['processActionTemplates', kind]; }
+
+/**
+ * The templates as the editor shows them on `target`: the target layer's own
+ * text where it sets one, else the effective one; per kind where it comes
+ * from and what hides it.
+ */
+export function processTemplatesOnLayer(access: LayerAccess, target: WritableConfigLayer): { templates: ProcessActionTemplates; sources: Record<string, ReturnType<typeof listSource>> } {
+    const layers = access.layers();
+    const templates: ProcessActionTemplates = {};
+    const sources: Record<string, ReturnType<typeof listSource>> = {};
+    for (const kind of PROCESS_TEMPLATE_KINDS) {
+        // The target's own text, else the text of the highest layer that sets one.
+        const src = listSource(layers, target, processTemplatePath(kind));
+        const from = src.source ? layers.find((l) => l.kind === src.source) : undefined;
+        const v = from ? valueAt(from.content, processTemplatePath(kind)) : { set: false };
+        if (v.set && typeof v.value === 'string') { templates[kind] = v.value; }
+        sources[kind] = src;
+    }
+    return { templates, sources };
+}
+
+/**
+ * Store the templates in `target`: a text equal to its default is dropped from
+ * the layer when no other layer sets that kind (it follows later default
+ * changes), else written, so the layer's choice wins over the layers below.
+ */
+export function saveProcessActionTemplatesTo(access: LayerAccess, target: WritableConfigLayer, templates: ProcessActionTemplates): void {
+    const layers = access.layers();
     for (const kind of PROCESS_TEMPLATE_KINDS) {
         const text = templates[kind];
-        if (typeof text === 'string' && text !== DEFAULT_PROCESS_ACTION_TEMPLATES[kind]) { own[kind] = text; }
+        if (typeof text !== 'string') { continue; }
+        const path = processTemplatePath(kind);
+        const others = layers.some((l) => l.kind !== target && l.kind !== 'defaults' && valueAt(l.content, path).set);
+        const inTarget = layers.find((l) => l.kind === target);
+        if (text === DEFAULT_PROCESS_ACTION_TEMPLATES[kind] && !others) {
+            if (inTarget && valueAt(inTarget.content, path).set) { access.write(target, { op: 'remove', path }); }
+        } else {
+            access.write(target, { op: 'set', path, value: text });
+        }
     }
-    config.processActionTemplates = own;
-    const saved = saveSendToChatConfig(config);
-    if (saved) { templatesChanged.fire(); }
-    return saved;
+    templatesChanged.fire();
 }
 
 /** The prompt Proceed queues with these custom instructions; `''` for another move or a template that resolves to nothing. */

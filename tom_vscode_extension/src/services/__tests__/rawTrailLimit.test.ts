@@ -7,7 +7,7 @@
  *   RL-2 the value the Status Page saves is the limit TrailService.pruneRawTrailDir applies — with a `trail.raw`
  *        section (the case where the flat key was ignored before) and without one; an older config's flat key
  *        holds until a save moves it
- *   RL-3 the Status Page reads and writes through the helper (both save paths, the shown value); the compiled
+ *   RL-3 the Status Page reads and writes through the helper (the Trail section, the shown value); the compiled
  *        defaults set no `raw.maxRawFiles` (they would shadow an older config's flat key)
  */
 
@@ -75,7 +75,6 @@ describe('the raw trail file limit', () => {
     test('RL-3: the Status Page and the defaults', () => {
         const page = fs.readFileSync(path.join(SRC, 'handlers', 'statusPage-handler.ts'), 'utf8');
         assert.match(page, /setRawTrailMaxFiles\(stcConfig\.trail, message\.maxRawFiles\);/, 'the Trail section saves through the helper');
-        assert.match(page, /setRawTrailMaxFiles\(stcConfig\.trail, s\.trailMaxRawFiles\);/, 'the compaction settings save through it');
         assert.match(page, /maxRawFiles: rawTrailMaxFiles\(sendToChatConfig\?\.trail\),/, 'the page shows the value the prune uses');
         assert.doesNotMatch(page, /stcConfig\.trail\.maxRawFiles =/);
         assert.match(fs.readFileSync(path.join(SRC, 'services', 'trailService.ts'), 'utf8'), /maxRawFiles: rawTrailMaxFiles\(trail\),/);

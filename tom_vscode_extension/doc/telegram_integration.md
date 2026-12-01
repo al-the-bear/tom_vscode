@@ -24,7 +24,7 @@ is the one that acts on its commands.
    other sender is rejected before any command runs.
 4. **Set `defaultChatId`** to the chat that should receive notifications (your own
    user ID works for a direct chat).
-5. **Enable + start** from the **Status Page → Telegram** section (§5), or the
+5. **Enable + start** from the **Configuration editor → Telegram** section (§5), or the
    `tomAi.telegram.toggle` command (§4).
 
 Use **Test Connection** (Status Page button or `tomAi.telegram.testConnection`)
@@ -132,6 +132,17 @@ telegram:
   botTokenEnv: TOM_TELEGRAM_BOT_TOKEN  # env var name holding the bot token
 ```
 
+### The layers, and the configuration editor
+
+The settings are read in layers, field by field: the defaults, then the quest file's `telegram` section,
+then this host's (a field the host file sets wins over the quest file's). The **configuration editor**
+(`tomAi.configurationEditor`) shows them in its table in a section *Telegram (the quest's files)*: each field's
+value in the Defaults, Quest and Quest, this host columns, the winner in bold and the overridden mark. With
+**Write into** on *Quest* or *Quest, this host*, a row's Set, Take over and Remove write that field into that
+file only. The host fields (`enabled`, `autostart`, `botTokenEnv`) are refused in the quest layer: they live in
+this host's file. Its **Edit** overlay (under *Kept elsewhere*) writes the fields you change into the layer
+picked, a host field into this host's file whatever the layer; on another layer it saves as the Status Page does.
+
 ### Bot token — never persisted
 
 The raw `botToken` is **never written to disk**. It is resolved at load time from
@@ -171,17 +182,15 @@ single-purpose `telegram.{questId}.json` is superseded.
 | `tomAi.telegram.testConnection` | Telegram: Test Connection | Send a test message to verify the token + chat ID. |
 | `tomAi.telegram.configure` | Telegram: Configure | Interactive wizard for token env, user IDs, chat ID, and enabled state. |
 
-## 5. Status Page section
+## 5. In the Configuration editor
 
-The **Status Page → Telegram** section surfaces the same settings as a form:
-`enabled`, `botTokenEnv`, `defaultChatId`, `allowedUserIds` (comma-separated),
-`pollIntervalMs`, and the per-host `autostart` checkbox. It pre-populates from the effective merged config
-and **Save Telegram Settings** writes it back (`updateTelegramSettings`). Its
-controls: **Start** and **Stop** (polling for the window), **Test** (runs
-`Telegram: Test Connection`), the **Autostart** checkbox (saved as soon as it
-changes) and **Save Telegram Settings**. Machine-specific fields
-(`enabled`, `autostart`, `botTokenEnv`) are written to the host file; everything
-else to the quest file.
+The settings are edited in the **Configuration editor** (`tomAi.configurationEditor`; `tomAi.statusPage telegram`
+and the Extension Tools entry *Telegram* open it there), section *Telegram (the quest's files)*: every field
+per layer (§3), and the section's buttons **Start** / **Stop** (polling in this window) and **Test** (runs
+`Telegram: Test Connection`). Under *Kept elsewhere*, **Edit** opens the whole form as an overlay: on the Quest
+or Quest, this host layer it writes the fields you change into that layer (`enabled`, `autostart`, `botTokenEnv`
+into this host's file whatever the layer); on another layer it saves as one form (`updateTelegramSettings`:
+the host fields into the host file, everything else into the quest file).
 
 ## 6. Live-conversation forwarding
 

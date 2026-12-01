@@ -10,53 +10,132 @@
  */
 
 import { isPlainObject } from './configLayers';
+import { isStructuredKey, ownerOf, resolvedSchemaAt, type SubEditorId } from './configKeyOwners';
+import { listSource } from './layeredConfigEdit';
+import type { ConfigEditorAction, ConfigEditorChoice, ConfigEditorExtras } from './configEditorExtras';
+import { describeQuestSetting, QUEST_SETTINGS, questFieldSchema, questSettingRefusal, type QuestSettingId, type QuestSettingSource } from './questSettingsLayers';
 import type { ConfigKeyView, ConfigLayer, ConfigLayerKind, WritableConfigLayer } from './configLayerModel';
-import { WRITABLE_CONFIG_LAYERS } from './configLayerModel';
+import { describeConfigKey, WRITABLE_CONFIG_LAYERS } from './configLayerModel';
 
 /** A section of the editor: the key paths it shows (prefixes, by whole segments). */
 export interface ConfigEditorSectionDef {
     id: string;
     title: string;
     prefixes: string[];
+    /** The Status Page edits these keys in a section of this name; false: the Status Page never showed them. */
+    statusPage: boolean;
 }
 
 /**
- * The sections, in the Status Page's order. A key goes to the section with
- * the longest prefix that matches it; a key none matches goes to *Other keys*.
+ * The sections: first the Status Page's, in its order (its status sections
+ * only where they hold configuration keys), then one per top-level key the
+ * Status Page never showed. A key goes to the section with the longest prefix
+ * that matches it; a key the schema does not know goes to *Unknown keys*.
  */
 export const CONFIG_EDITOR_SECTIONS: readonly ConfigEditorSectionDef[] = [
-    { id: 'localLlm', title: 'LLM Configurations', prefixes: ['localLlm'] },
-    { id: 'anthropic', title: 'Anthropic / LLM Configurations', prefixes: ['anthropic'] },
-    { id: 'transportRetry', title: 'Transport Retry', prefixes: ['anthropic.transportRetry'] },
-    { id: 'compaction', title: 'History Compaction', prefixes: ['compaction', 'anthropic.memory', 'trail.raw', 'trail.maxRawFiles'] },
-    { id: 'assistPrompts', title: 'Assist prompts', prefixes: ['assistPrompts'] },
-    { id: 'commandlines', title: 'Commandlines', prefixes: ['commandlines'] },
-    { id: 'executables', title: 'Executables', prefixes: ['bridge.executables', 'bridge.binaryPath'] },
-    { id: 'favorites', title: 'Favorites', prefixes: ['favorites'] },
-    { id: 'todoButtons', title: 'Todo buttons', prefixes: ['anthropic.todoButtonTemplates'] },
-    { id: 'processNesting', title: 'Process nesting', prefixes: ['processNesting'] },
-    { id: 'review', title: 'Team review', prefixes: ['review'] },
+    // The Status Page's sections.
+    { id: 'trail', title: 'AI Trail', prefixes: ['trail'], statusPage: true },
+    { id: 'cliServer', title: 'CLI Server', prefixes: ['bridge.cliServerAutostart'], statusPage: true },
+    { id: 'questRefresh', title: 'Quest Refresh', prefixes: ['questRefresh'], statusPage: true },
+    { id: 'bridge', title: 'Bridge', prefixes: ['bridge'], statusPage: true },
+    { id: 'telegram', title: 'Telegram', prefixes: ['aiConversation'], statusPage: true },
+    { id: 'executables', title: 'Executables', prefixes: ['bridge.executables', 'bridge.binaryPath'], statusPage: true },
+    { id: 'commandlines', title: 'Commandlines', prefixes: ['commandlines', 'commandlinePostActions'], statusPage: true },
+    { id: 'favorites', title: 'Favorites', prefixes: ['favorites'], statusPage: true },
+    { id: 'localLlm', title: 'LLM Configurations', prefixes: ['localLlm'], statusPage: true },
+    { id: 'compaction', title: 'History Compaction', prefixes: ['compaction', 'anthropic.memory'], statusPage: true },
+    { id: 'transportRetry', title: 'Anthropic/LLM Transport Retry', prefixes: ['anthropic.transportRetry'], statusPage: true },
+    { id: 'assistPrompts', title: 'Assist prompts', prefixes: ['assistPrompts'], statusPage: true },
+    { id: 'todoButtons', title: 'Todo buttons', prefixes: ['anthropic.todoButtonTemplates'], statusPage: true },
+    { id: 'review', title: 'Team review', prefixes: ['review'], statusPage: true },
+    { id: 'processNesting', title: 'Process nesting', prefixes: ['processNesting'], statusPage: true },
+    { id: 'anthropic', title: 'Anthropic/LLM — Configurations', prefixes: ['anthropic'], statusPage: true },
+    // The keys the Status Page never showed, by top-level key.
+    { id: 'general', title: 'General', prefixes: ['userName', 'userConfigPath'], statusPage: false },
+    { id: 'memory', title: 'Memory (Local LLM)', prefixes: ['memory'], statusPage: false },
+    { id: 'todoPanel', title: 'Todo panel', prefixes: ['todoPanel'], statusPage: false },
+    { id: 'processActionTemplates', title: 'Process action templates', prefixes: ['processActionTemplates'], statusPage: false },
+    { id: 'editorListOrder', title: 'Editor list order', prefixes: ['editorListOrder'], statusPage: false },
+    { id: 'issuePanels', title: 'Issues and Tests panels', prefixes: ['issuePanels'], statusPage: false },
+    { id: 'stateMachines', title: 'State machines', prefixes: ['stateMachines'], statusPage: false },
+    { id: 'externalApplications', title: 'External applications', prefixes: ['externalApplications'], statusPage: false },
+    { id: 'windowStatus', title: 'Window status', prefixes: ['windowStatus'], statusPage: false },
 ];
 
-/** The id of the section of the keys no section names. */
-export const OTHER_SECTION_ID = 'other';
+/**
+ * The Status Page's former configuration sections (their ids as `tomAi.statusPage <section>` and its links named
+ * them) and the editor section that holds what they edited: the Status Page links them, and an entry point that
+ * names one opens the editor there.
+ */
+export const MOVED_STATUS_SECTIONS: readonly { id: string; title: string; editorSection: string }[] = [
+    { id: 'timerSchedule', title: 'Timer Schedule', editorSection: 'external' },
+    { id: 'questRefresh', title: 'Quest Refresh', editorSection: 'questRefresh' },
+    { id: 'telegram', title: 'Telegram', editorSection: 'quest-telegram' },
+    { id: 'chatQuestions', title: 'Chat questions', editorSection: 'quest-chatQuestions' },
+    { id: 'executables', title: 'Executables', editorSection: 'executables' },
+    { id: 'commandlines', title: 'Commandlines', editorSection: 'commandlines' },
+    { id: 'favorites', title: 'Favorites', editorSection: 'favorites' },
+    { id: 'configurations', title: 'LLM Configurations', editorSection: 'localLlm' },
+    { id: 'historyCompaction', title: 'History Compaction', editorSection: 'compaction' },
+    { id: 'transportRetry', title: 'Anthropic/LLM Transport Retry', editorSection: 'transportRetry' },
+    { id: 'assistPrompts', title: 'Assist prompts', editorSection: 'assistPrompts' },
+    { id: 'todoButtons', title: 'Todo buttons', editorSection: 'todoButtons' },
+    { id: 'teamReview', title: 'Team review', editorSection: 'review' },
+    { id: 'processNesting', title: 'Process nesting', editorSection: 'processNesting' },
+    { id: 'anthropicConfigs', title: 'Anthropic/LLM — Configurations', editorSection: 'anthropic' },
+];
+
+/** The editor section of a former Status Page section, else undefined. */
+export function editorSectionOfStatusSection(section: unknown): string | undefined {
+    return MOVED_STATUS_SECTIONS.find((m) => m.id === section)?.editorSection;
+}
+
+/** The id of the section of the keys a layer sets that the schema does not know. */
+export const UNKNOWN_SECTION_ID = 'unknown';
 
 /**
  * Settings the Status Page edits that are not configuration keys: kept
  * elsewhere, edited on their own page. The editor lists them with a link.
  */
-export const EXTERNAL_SETTINGS: readonly { id: string; title: string; where: string; command: string; args?: unknown[] }[] = [
-    { id: 'timerSchedule', title: 'Timer Schedule', where: 'the timed requests\' store', command: 'tomAi.editor.timedRequests' },
-    { id: 'chatQuestions', title: 'Chat questions', where: 'the quest\'s chat-questions.<host>.<quest>.yaml', command: 'tomAi.statusPage' },
+export const EXTERNAL_SETTINGS: readonly { id: string; title: string; where: string; overlay: SubEditorId; command?: string }[] = [
+    { id: 'timerSchedule', title: 'Timer Schedule', where: 'the timed requests\' store', overlay: 'schedule', command: 'tomAi.editor.timedRequests' },
+    { id: 'telegram', title: 'Telegram', where: 'the quest\'s extension_config files', overlay: 'telegram' },
+    { id: 'chatQuestions', title: 'Chat questions', where: 'the quest\'s chat-questions.<host>.<quest>.yaml', overlay: 'chatQuestions' },
 ];
+/** The ids of the settings kept elsewhere (the overlays saving into their stores). */
+export type ExternalSettingId = 'timerSchedule' | 'telegram' | 'chatQuestions';
 
 /** A key path's schema facts for its value editor. */
 export interface KeySchemaInfo {
     type?: string;
     enum?: unknown[];
+    /** The label the editor shows (the schema's `title`). */
+    title?: string;
     description?: string;
     /** For an array: its items' type. */
     itemType?: string;
+    /** Prose or a prompt (the schema's `"format": "multiline"`): edited in a text area. */
+    multiline?: boolean;
+    /** An older place the extension still reads, or no longer writes. */
+    deprecated?: boolean;
+}
+
+/** The editor that owns a key, as the page opens it. */
+export interface ConfigEditorOwner {
+    id: string;
+    editor: string;
+    /** A page: the command and its arguments (the target layer in them). */
+    command?: string;
+    args?: unknown[];
+    /** An overlay: the shared sub-editor, the key path it edits, its value in the target layer and the effective one. */
+    overlay?: SubEditorId;
+    path?: string[];
+    target?: { set: boolean; value?: unknown };
+    effective?: unknown;
+    /** For the structured overlay: the path's schema, `$ref`s resolved. */
+    schema?: unknown;
+    /** An overlay: the layer its value comes from (the target when it sets it), and a higher layer that hides it. */
+    source?: { layer?: string; label?: string; overriddenBy?: string; overriddenByLabel?: string };
 }
 
 /** One key as the editor shows it. */
@@ -66,12 +145,32 @@ export interface ConfigEditorKey extends ConfigKeyView {
     target: { set: boolean; value?: unknown };
     /** Why the target layer may not write it (e.g. a key a quest cannot set), else absent. */
     blocked?: string;
+    /** The label shown (the schema's title, else the key's last segment made readable). */
+    label: string;
+    /** The values the key may take (utils/configEditorExtras.ts): the row edits it with a select. */
+    choices?: ConfigEditorChoice[];
+    /**
+     * The editor that owns the key (utils/configKeyOwners.ts): the row shows
+     * the values read-only and an Open editor button running `command` with
+     * `args` (the editor starts on the target layer); no inline write.
+     */
+    owner?: ConfigEditorOwner;
+    /** A structure (a map, an array of objects) no editor owns yet: no inline Set (Take over and Remove keep its shape). */
+    structured?: boolean;
 }
 
 export interface ConfigEditorSection {
     id: string;
     title: string;
     keys: ConfigEditorKey[];
+    /** The Status Page edits these keys too (false: a section of keys it never showed; the Unknown keys). */
+    statusPage: boolean;
+    /** The keys of this section are not in the schema. */
+    unknown?: boolean;
+    /** The Status Page's buttons of this section (utils/configEditorExtras.ts), run by its host actions. */
+    actions?: ConfigEditorAction[];
+    /** A setting the quest keeps in its own files (its keys are `quest:<setting>.<field>`), with those files. */
+    questSetting?: { id: string; files: { quest: string; questHost: string } };
 }
 
 /** A layer as the editor's layer picker and header show it. */
@@ -96,9 +195,17 @@ export interface ConfigEditorState {
     /** The quest files' other sections (telegram, questRefresh, …), read-only. */
     questSections: { layer: ConfigLayerKind; label: string; file?: string; sections: Record<string, unknown> }[];
     external: typeof EXTERNAL_SETTINGS;
+    /**
+     * The values the overlays of settings kept elsewhere start from (`timerSchedule`, `telegram`,
+     * `chatQuestions`) and the quest's Quest Refresh switch and count (`questRefresh: { anthropic: { active,
+     * count } }`), as the host read them.
+     */
+    externalValues: Record<string, unknown>;
+    /** A section to open and scroll to once (the editor opened at a section). */
+    reveal?: string;
 }
 
-type SchemaNode = { type?: unknown; properties?: Record<string, SchemaNode>; items?: SchemaNode; enum?: unknown[]; description?: unknown; $ref?: string; additionalProperties?: unknown };
+type SchemaNode = { type?: unknown; properties?: Record<string, SchemaNode>; items?: SchemaNode; enum?: unknown[]; title?: unknown; description?: unknown; format?: unknown; deprecated?: unknown; $ref?: string; additionalProperties?: unknown };
 
 function resolve(node: SchemaNode | undefined, root: SchemaNode): SchemaNode | undefined {
     let cur = node;
@@ -135,7 +242,10 @@ export function schemaInfoAt(schema: unknown, path: readonly string[]): KeySchem
     const t = typeOf(node);
     if (t) { info.type = t; }
     if (Array.isArray(node.enum)) { info.enum = node.enum; }
+    if (typeof node.title === 'string') { info.title = node.title; }
     if (typeof node.description === 'string') { info.description = node.description; }
+    if (node.format === 'multiline') { info.multiline = true; }
+    if (node.deprecated === true) { info.deprecated = true; }
     if (t === 'array') {
         const it = typeOf(resolve(node.items, root));
         if (it) { info.itemType = it; }
@@ -143,7 +253,14 @@ export function schemaInfoAt(schema: unknown, path: readonly string[]): KeySchem
     return info;
 }
 
-/** The section of key path `path`: the longest matching prefix, else *Other keys*. */
+/** A key's last segment made readable, for a key the schema gives no title: `promptInterval` → `Prompt interval`. */
+export function readableKey(path: readonly string[]): string {
+    const last = path[path.length - 1] ?? '';
+    const words = last.replace(/[_-]+/g, ' ').replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z])([A-Z][a-z])/g, '$1 $2').toLowerCase().trim();
+    return words ? words[0].toUpperCase() + words.slice(1) : last;
+}
+
+/** The section of key path `path` by its prefixes: the longest matching prefix, else *Unknown keys*. */
 export function sectionOf(path: readonly string[], sections: readonly ConfigEditorSectionDef[] = CONFIG_EDITOR_SECTIONS): string {
     const key = path.join('.');
     let best: { id: string; length: number } | undefined;
@@ -154,7 +271,7 @@ export function sectionOf(path: readonly string[], sections: readonly ConfigEdit
             }
         }
     }
-    return best?.id ?? OTHER_SECTION_ID;
+    return best?.id ?? UNKNOWN_SECTION_ID;
 }
 
 /** The writable layers present in `layers`, lowest first. */
@@ -172,6 +289,18 @@ export interface ConfigEditorInput {
     standalone?: boolean;
     /** Why a key may not be written into a layer (e.g. a quest layer and the compaction models), else undefined. */
     blockedIn?: (layer: WritableConfigLayer, path: readonly string[]) => string | undefined;
+    /** The values of the settings kept elsewhere (see ConfigEditorState.externalValues). */
+    externalValues?: Record<string, unknown>;
+    /**
+     * The settings the quest keeps in its own files (Telegram, Chat questions, the MCP server): their quest and
+     * host layers' sections, shown per layer like the configuration's keys (utils/questSettingsLayers.ts).
+     * Absent without a quest.
+     */
+    questSettings?: Partial<Record<QuestSettingId, QuestSettingSource>>;
+    /** The choices and the section buttons (utils/configEditorExtras.ts). */
+    extras?: ConfigEditorExtras;
+    /** A section to open and scroll to once (the editor opened at a section). */
+    reveal?: string;
 }
 
 /** The editor's state: sections with their keys, the layers, the target, the quest files' sections. */
@@ -179,17 +308,62 @@ export function buildConfigEditorState(input: ConfigEditorInput): ConfigEditorSt
     const targets = targetLayers(input.layers);
     const target: WritableConfigLayer = targets.includes(input.target as WritableConfigLayer) ? input.target as WritableConfigLayer : (targets.includes('root') ? 'root' : targets[0]);
     const byId = new Map<string, ConfigEditorSection>();
-    for (const s of CONFIG_EDITOR_SECTIONS) { byId.set(s.id, { id: s.id, title: s.title, keys: [] }); }
-    byId.set(OTHER_SECTION_ID, { id: OTHER_SECTION_ID, title: 'Other keys', keys: [] });
+    for (const s of CONFIG_EDITOR_SECTIONS) { byId.set(s.id, { id: s.id, title: s.title, keys: [], statusPage: s.statusPage }); }
+    byId.set(UNKNOWN_SECTION_ID, { id: UNKNOWN_SECTION_ID, title: 'Unknown keys', keys: [], statusPage: false, unknown: true });
     for (const view of input.views) {
         const inTarget = view.values.find((v) => v.layer === target);
         const blocked = input.blockedIn?.(target, view.path);
-        byId.get(sectionOf(view.path))!.keys.push({
+        const schema = schemaInfoAt(input.schema, view.path);
+        // A key the schema does not know is an Unknown key, whatever its prefix (e.g. trail.cleanupDays).
+        const section = Object.keys(schema).length ? sectionOf(view.path) : UNKNOWN_SECTION_ID;
+        const owner = ownerOf(view.path);
+        byId.get(section)!.keys.push({
             ...view,
-            schema: schemaInfoAt(input.schema, view.path),
+            schema,
+            label: schema.title ?? readableKey(view.path),
+            ...(owner ? { owner: ownerState(owner, input, target) } : {}),
+            ...(!owner && isStructuredKey(input.schema, view.path) ? { structured: true } : {}),
             target: inTarget?.set ? { set: true, value: inTarget.value } : { set: false },
             ...(blocked ? { blocked } : {}),
         });
+    }
+    // The quest's own settings, per layer, before the Unknown keys.
+    const unknownSection = byId.get(UNKNOWN_SECTION_ID)!;
+    byId.delete(UNKNOWN_SECTION_ID);
+    if (input.questSettings) {
+        for (const spec of QUEST_SETTINGS) {
+            const views = describeQuestSetting(spec, input.questSettings[spec.id] ?? {});
+            byId.set(`quest-${spec.id}`, {
+                id: `quest-${spec.id}`,
+                title: `${spec.title} (the quest's files)`,
+                statusPage: true,
+                questSetting: { id: spec.id, files: spec.files },
+                keys: views.map((view) => {
+                    const inTarget = view.values.find((v) => v.layer === target);
+                    const blocked = questSettingRefusal(spec, view.field, target);
+                    const { field, ...plain } = view;
+                    return {
+                        ...plain,
+                        schema: questFieldSchema(field),
+                        label: field.title,
+                        target: inTarget?.set ? { set: true, value: inTarget.value } : { set: false },
+                        ...(blocked ? { blocked } : {}),
+                    };
+                }),
+            });
+        }
+    }
+    byId.set(UNKNOWN_SECTION_ID, unknownSection);
+    // The choices of a key and the buttons of a section.
+    if (input.extras) {
+        for (const section of byId.values()) {
+            const actions = input.extras.actions[section.id];
+            if (actions?.length) { section.actions = actions; }
+            for (const k of section.keys) {
+                const choices = input.extras.choices[k.key];
+                if (choices && !k.owner) { k.choices = choices; }
+            }
+        }
     }
     const fileLayers = input.layers.filter((l) => l.kind === 'root' || l.kind === 'workspace');
     const layoutNote = fileLayers.length === 1
@@ -204,7 +378,38 @@ export function buildConfigEditorState(input: ConfigEditorInput): ConfigEditorSt
         sections: [...byId.values()].filter((s) => s.keys.length),
         questSections: input.layers
             .filter((l) => (l.kind === 'quest' || l.kind === 'questHost') && l.sections && Object.keys(l.sections).length)
-            .map((l) => ({ layer: l.kind, label: l.label, ...(l.file ? { file: l.file } : {}), sections: l.sections as Record<string, unknown> })),
+            .map((l) => ({ layer: l.kind, label: l.label, ...(l.file ? { file: l.file } : {}), sections: withoutQuestSettings(l.sections as Record<string, unknown>, !!input.questSettings) }))
+            .filter((q) => Object.keys(q.sections).length),
         external: EXTERNAL_SETTINGS,
+        externalValues: input.externalValues ?? {},
+        ...(input.reveal ? { reveal: input.reveal } : {}),
     };
+}
+
+/** The quest files' sections without the settings shown per layer (when they are). */
+function withoutQuestSettings(sections: Record<string, unknown>, shown: boolean): Record<string, unknown> {
+    if (!shown) { return sections; }
+    return Object.fromEntries(Object.entries(sections).filter(([k]) => !QUEST_SETTINGS.some((s) => s.id === k)));
+}
+
+/** How the page opens a key's owner: the command with the target layer, or the overlay with the value it edits. */
+function ownerState(owner: NonNullable<ReturnType<typeof ownerOf>>, input: ConfigEditorInput, target: WritableConfigLayer): ConfigEditorOwner {
+    const out: ConfigEditorOwner = { id: owner.id, editor: owner.editor };
+    if (owner.command) { out.command = owner.command; out.args = owner.args?.(target) ?? []; }
+    if (owner.overlay) { out.overlay = owner.overlay; }
+    if (owner.path) {
+        const view = describeConfigKey(input.layers, owner.path);
+        const inTarget = view.values.find((v) => v.layer === target);
+        out.path = owner.path;
+        out.target = inTarget?.set ? { set: true, value: inTarget.value } : { set: false };
+        out.effective = view.effective;
+        if (owner.overlay === 'structured') { out.schema = resolvedSchemaAt(input.schema, owner.path); }
+        const src = listSource(input.layers, target, owner.path);
+        const label = (kind?: string): string | undefined => kind ? input.layers.find((l) => l.kind === kind)?.label ?? kind : undefined;
+        out.source = {
+            ...(src.source ? { layer: src.source, label: label(src.source) } : {}),
+            ...(src.overriddenBy ? { overriddenBy: src.overriddenBy, overriddenByLabel: label(src.overriddenBy) } : {}),
+        };
+    }
+    return out;
 }

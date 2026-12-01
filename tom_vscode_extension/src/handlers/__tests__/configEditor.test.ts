@@ -3,7 +3,8 @@
  * message handling with the layer model mocked (src/handlers/configEditor-handler.ts), the page
  * (media/configEditor/main.js) in a JSDOM, and its wiring.
  *
- *   CE-1 the state: the keys in the Status Page's sections (the longest prefix wins, the rest in Other keys), the
+ *   CE-1 the state: the keys in the Status Page's sections (the longest prefix wins; a key the schema does not know,
+ *        or one no section takes, in Unknown keys), the
  *        schema facts per key (type, enum, array item type, $ref), the target layer's value, the layers a write may
  *        go to (only those present; the root when the picked one is not there), a note for one file layer
  *        (standalone, root window), the quest files' own sections read-only, a key a quest cannot set blocked there
@@ -16,6 +17,14 @@
  *        nothing; the filter; a host error shown
  *   CE-4 the wiring: the command contributed and registered, the Status Page's button and action, the chat panel's
  *        button beside the Status Page's
+ *   CE-5 labels and text: every schema leaf has a title, no key of the real schema lands in Unknown keys, the label
+ *        and key path shown, the text-area toggle keeping the text and Set sending its line breaks, a multiline key
+ *        opened as a text area
+ *   CE-6 the structure guard: every owned key (utils/configKeyOwners.ts) renders read-only as a summary with Open
+ *        editor, which opens its editor at the target layer (and only an owner's command runs); writes to an owned
+ *        key, a set of an unknown key or a structure, and a value against the schema (wrong type, enum, pattern,
+ *        minimum, unknown property, missing required field, bad item) are refused with the reason, nothing written;
+ *        with the real schema no row offers JSON editing
  */
 
 import test, { describe } from 'node:test';
@@ -27,9 +36,10 @@ import { JSDOM } from 'jsdom';
 import { installVscodeStub } from '../../tools/__tests__/_vscode-stub.js';
 installVscodeStub({});
 
-import { buildConfigEditorState, sectionOf, schemaInfoAt, type ConfigEditorState } from '../../utils/configEditorState.js';
-import { describeConfig, type ConfigLayer, type ConfigLayerEdit, type WritableConfigLayer } from '../../utils/configLayerModel.js';
-import { configEditorState, handleConfigEditorMessage, type ConfigEditorHost, type ConfigEditorModel } from '../configEditor-handler.js';
+import { buildConfigEditorState, readableKey, sectionOf, schemaInfoAt, type ConfigEditorState } from '../../utils/configEditorState.js';
+import { configKeyPaths, describeConfig, type ConfigLayer, type ConfigLayerEdit, type WritableConfigLayer } from '../../utils/configLayerModel.js';
+import { CONFIG_KEY_OWNERS, checkConfigWrite, ownerOf, schemaPlaceOf } from '../../utils/configKeyOwners.js';
+import { configEditorState, handleConfigEditorMessage, structureGuard, type ConfigEditorHost, type ConfigEditorModel } from '../configEditor-handler.js';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Win = any;
@@ -74,13 +84,15 @@ describe('the configuration editor', () => {
     test('CE-1: the state', () => {
         const s = state();
         assert.deepEqual(s.sections.map((x) => [x.id, x.keys.map((k) => k.key)]), [
-            ['anthropic', ['anthropic.mode']],
-            ['transportRetry', ['anthropic.transportRetry.maxAttempts']],
             ['compaction', ['compaction.disabled', 'compaction.runEveryNRounds', 'compaction.compactionModel']],
-            ['other', ['todo.defaultColumns', 'extra.k']],
+            ['transportRetry', ['anthropic.transportRetry.maxAttempts']],
+            ['anthropic', ['anthropic.mode']],
+            ['unknown', ['todo.defaultColumns', 'extra.k']],
         ], 'the Status Page\'s order; the keys of a section in the schema\'s order');
         assert.equal(sectionOf(['anthropic', 'transportRetry', 'x']), 'transportRetry', 'the longest prefix wins');
-        assert.equal(sectionOf(['anthropicx']), 'other', 'by whole segments');
+        assert.equal(sectionOf(['anthropicx']), 'unknown', 'by whole segments');
+        assert.deepEqual([s.sections.at(-1)!.unknown, s.sections[0].statusPage], [true, true]);
+        assert.equal(keyOf(s, 'compaction.runEveryNRounds').label, 'Run every n rounds', 'no title: the key made readable');
         assert.deepEqual(schemaInfoAt(SCHEMA, ['todo', 'defaultColumns']), { type: 'array', itemType: 'string' }, '$ref followed');
         assert.deepEqual(schemaInfoAt(SCHEMA, ['anthropic', 'mode']), { type: 'string', enum: ['a', 'b'] });
         assert.deepEqual(schemaInfoAt(SCHEMA, ['nope']), {});
@@ -89,7 +101,7 @@ describe('the configuration editor', () => {
         assert.deepEqual([s.target, s.targets], ['root', ['userGlobal', 'root', 'workspace', 'quest', 'questHost']]);
         assert.equal(s.layoutNote, undefined);
         assert.deepEqual(s.questSections.map((q) => [q.layer, q.sections]), [['quest', { telegram: { defaultChatId: 7 } }], ['questHost', { questRefresh: { panels: {} } }]]);
-        assert.deepEqual(s.external.map((e) => e.id), ['timerSchedule', 'chatQuestions']);
+        assert.deepEqual(s.external.map((e) => e.id), ['timerSchedule', 'telegram', 'chatQuestions']);
         // Another target.
         const q = state('quest');
         assert.deepEqual(keyOf(q, 'compaction.disabled').target, { set: true, value: false });
@@ -135,8 +147,8 @@ describe('the configuration editor', () => {
         assert.equal(posted.pop().type, 'state', 'the state after every write');
         // The target the host keeps, not one of the page's.
         ls = layers(['root']);
-        handleConfigEditorMessage({ type: 'set', path: ['extra', 'k'], value: 2 }, model, host);
-        assert.deepEqual(writes.pop(), ['root', { op: 'set', path: ['extra', 'k'], value: 2 }], 'no workspace layer any more: the root');
+        handleConfigEditorMessage({ type: 'set', path: ['compaction', 'runEveryNRounds'], value: 2 }, model, host);
+        assert.deepEqual(writes.pop(), ['root', { op: 'set', path: ['compaction', 'runEveryNRounds'], value: 2 }], 'no workspace layer any more: the root');
         fail = 'Not saved: x does not parse';
         posted.length = 0;
         handleConfigEditorMessage({ type: 'remove', path: ['extra', 'k'] }, model, host);
@@ -160,6 +172,7 @@ describe('the configuration editor', () => {
         const posted: Win[] = [];
         w.acquireVsCodeApi = () => ({ postMessage: (m: Win) => posted.push(JSON.parse(JSON.stringify(m))) });
         w.__INIT__ = {};
+        w.eval(readFileSync(join(ROOT, 'media', 'shared', 'configSubEditors.js'), 'utf8'));
         w.eval(media('main.js'));
         assert.deepEqual(posted.shift(), { type: 'ready' });
         const send = (m: unknown): void => { w.dispatchEvent(new w.MessageEvent('message', { data: m })); };
@@ -198,15 +211,13 @@ describe('the configuration editor', () => {
         click(entries()[0].closest('.entry-row').querySelector('[data-action="removeEntry"]'));
         click(button(cols, 'set'));
         assert.deepEqual(posted.pop(), { type: 'set', path: ['todo', 'defaultColumns'], value: ['name', 'status'] });
-        // JSON that does not parse: an error, nothing sent.
+        // A key the schema does not know: a summary, Remove only.
         const extra = row('extra.k');
-        assert.equal(extra.querySelector('.value').getAttribute('data-type'), 'number', 'the value\'s own type without a schema');
-        send({ ...state('root'), sections: [{ id: 'other', title: 'Other keys', keys: [{ ...keyOf(state('root'), 'extra.k'), key: 'obj', path: ['obj'], schema: { type: 'object' }, target: { set: true, value: { a: 1 } } }] }] });
-        const obj = row('obj');
-        obj.querySelector('.value').value = '{ nope';
-        click(button(obj, 'set'));
-        assert.equal(posted.length, 0, 'nothing sent');
-        assert.match(doc.getElementById('notes').textContent, /obj: /);
+        assert.equal(extra.querySelector('.value'), null, 'no editor');
+        assert.match(extra.querySelector('.small-note').textContent, /Not in the schema/);
+        assert.deepEqual([button(extra, 'set'), button(extra, 'takeOver')], [null, null]);
+        click(button(extra, 'remove'));
+        assert.deepEqual(posted.pop(), { type: 'remove', path: ['extra', 'k'] });
         // An enum, the layer switch, the filter, a host error.
         send(state('root'));
         const mode = row('anthropic.mode');
@@ -241,9 +252,214 @@ describe('the configuration editor', () => {
         assert.match(src('src/handlers/configEditor-handler.ts'), /loadWebviewHtml\(created\.webview, 'configEditor'/, 'through the webview loader');
         const status = src('src/handlers/statusPage-handler.ts');
         assert.match(status, /data-status-action="openConfigurationEditor"/);
-        assert.match(status, /case 'openConfigurationEditor':\s*await vscode\.commands\.executeCommand\('tomAi\.configurationEditor'\)/);
+        assert.match(status, /case 'openConfigurationEditor':\s*await vscode\.commands\.executeCommand\('tomAi\.configurationEditor', \.\.\.\(typeof message\.section === 'string' && message\.section \? \[message\.section\] : \[\]\)\)/, 'at the section a link names');
         const chat = src('media/chatPanel/main.js');
         assert.match(chat, /data-action="openStatusPage"[^\n]*\n[^\n]*data-action="openConfigurationEditor"/, 'beside the Status Page button');
         assert.match(src('src/handlers/chatPanel-handler.ts'), /case 'openConfigurationEditor':\s*await vscode\.commands\.executeCommand\('tomAi\.configurationEditor'\)/);
+    });
+
+    test('CE-5: labels and text areas', (t) => {
+        // The real schema: every leaf titled, none in Unknown keys.
+        const real = JSON.parse(src('src/config/tom_vscode_extension.schema.json'));
+        const leaves = configKeyPaths(real, []);
+        assert.ok(leaves.length > 100, `${leaves.length} leaves`);
+        assert.deepEqual(leaves.filter((p) => !schemaInfoAt(real, p).title).map((p) => p.join('.')), [], 'every schema leaf has a title');
+        const realState = buildConfigEditorState({ layers: [], views: describeConfig([], real), schema: real, standalone: false });
+        assert.deepEqual(realState.sections.filter((x) => x.unknown).flatMap((x) => x.keys.map((k) => k.key)), [], 'no known key in Unknown keys');
+        assert.ok(!realState.sections.some((x) => x.id === 'other'));
+        assert.equal(schemaInfoAt(real, ['processActionTemplates', 'proceed']).multiline, true, 'prompt keys marked multiline');
+        assert.equal(readableKey(['a', 'promptInterval']), 'Prompt interval');
+        // The page.
+        const schema = { type: 'object', properties: { compaction: { type: 'object', properties: {
+            compactionModel: { type: 'string', title: 'Compaction model', description: 'The model that compacts' },
+            summaryPrompt: { type: 'string', title: 'Summary prompt', format: 'multiline' },
+        } } } };
+        const ls: ConfigLayer[] = [{ kind: 'root', label: 'Root', file: '/r/.tom/x.json', exists: true, writable: true, content: { compaction: { compactionModel: 'm', summaryPrompt: 'Line 1\nLine 2' } } }];
+        const st = buildConfigEditorState({ layers: ls, views: describeConfig(ls, schema), schema, standalone: false });
+        const html = media('index.html');
+        const dom = new JSDOM(`<body>${html.slice(html.indexOf('<body>') + 6, html.indexOf('<script'))}</body>`, { runScripts: 'outside-only' });
+        const w = dom.window as Win;
+        t.after(() => w.close());
+        const posted: Win[] = [];
+        w.acquireVsCodeApi = () => ({ postMessage: (m: Win) => posted.push(JSON.parse(JSON.stringify(m))) });
+        w.__INIT__ = {};
+        w.eval(readFileSync(join(ROOT, 'media', 'shared', 'configSubEditors.js'), 'utf8'));
+        w.eval(media('main.js'));
+        w.dispatchEvent(new w.MessageEvent('message', { data: st }));
+        const doc = w.document;
+        const row = (key: string): Win => doc.querySelector(`.key-row[data-key="${key}"]`);
+        const click = (el: Win): void => el.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+        const model = row('compaction.compactionModel');
+        assert.equal(model.querySelector('.label').textContent, 'Compaction model');
+        assert.equal(model.querySelector('code.path').textContent, 'compaction.compactionModel');
+        assert.equal(model.querySelector('td.key').getAttribute('title'), 'The model that compacts');
+        // One line → a text area, the typed text kept; Set sends its line breaks; back to one line.
+        assert.equal(model.querySelector('.value').tagName, 'INPUT');
+        model.querySelector('.value').value = 'typed';
+        click(model.querySelector('[data-action="toggleText"]'));
+        const area = model.querySelector('.value');
+        assert.deepEqual([area.tagName, area.value], ['TEXTAREA', 'typed']);
+        area.value = 'a\nb';
+        click(model.querySelector('[data-action="set"]'));
+        assert.deepEqual(posted.pop(), { type: 'set', path: ['compaction', 'compactionModel'], value: 'a\nb' });
+        click(model.querySelector('[data-action="toggleText"]'));
+        assert.equal(model.querySelector('.value').tagName, 'INPUT');
+        // A multiline key opens as a text area.
+        const prompt = row('compaction.summaryPrompt').querySelector('.value');
+        assert.deepEqual([prompt.tagName, prompt.value], ['TEXTAREA', 'Line 1\nLine 2']);
+    });
+
+    test('CE-6: the structure guard', (t) => {
+        const real = JSON.parse(src('src/config/tom_vscode_extension.schema.json'));
+        // The registry: every owner's prefixes are keys of the schema (or older places), and the right editors.
+        for (const o of CONFIG_KEY_OWNERS) {
+            for (const p of o.prefixes) {
+                if (p === 'timedRequests') { continue; } // an older place, no longer in the schema: shown under Unknown keys
+                assert.ok(!('refused' in schemaPlaceOf(real, p.split('.'))), `${o.id}: ${p} is in the schema`);
+            }
+        }
+        assert.equal(ownerOf(['anthropic', 'profiles'])?.command, 'tomAi.editor.promptTemplates');
+        assert.deepEqual(ownerOf(['assistPrompts', 'templates'])?.args?.('quest'), [{ category: 'assistPrompts', layer: 'quest' }]);
+        assert.deepEqual(ownerOf(['processActionTemplates', 'proceed'])?.args?.('root'), ['proceed', { layer: 'root' }]);
+        assert.deepEqual([ownerOf(['bridge', 'executables', 'tom_bs'])?.overlay, ownerOf(['bridge', 'executables', 'tom_bs'])?.path], ['executables', ['bridge', 'executables']], 'the Status Page\'s sub-editors are overlays');
+        assert.equal(ownerOf(['assistPrompts', 'selected', 'grillMe']), undefined, 'a scalar beside a list is not owned');
+        assert.equal(ownerOf(['anthropic', 'profilesx']), undefined, 'by whole segments');
+        const templateCategories = src('src/handlers/globalTemplateEditor-handler.ts').match(/CATEGORY_LABELS[^=]*=\s*\{([\s\S]*?)\};/)![1].match(/^\s*(\w+):/gm)!.map((m) => m.trim().replace(':', ''));
+        const owned = new Set(CONFIG_KEY_OWNERS.flatMap((o) => o.args?.('root') ?? []).map((a) => (a as { category?: string })?.category).filter(Boolean));
+        assert.deepEqual(templateCategories.filter((c) => c !== 'timedRequests' && !owned.has(c)), [], 'every template category stored in the configuration has an owner');
+        // Every owned key of the real schema renders read-only with Open editor; no row offers JSON editing.
+        const rootContent = { anthropic: { profiles: [{ id: 'p1', name: 'Default' }, { id: 'p2', name: 'Fast' }] }, favorites: [{ label: 'Build' }] };
+        const ls: ConfigLayer[] = [
+            { kind: 'defaults', label: 'Defaults', exists: true, writable: false, content: {} },
+            { kind: 'root', label: 'Root', file: '/r/.tom/x.json', exists: true, writable: true, content: rootContent },
+            { kind: 'workspace', label: 'Workspace folder', file: '/r/ws/.tom/x.json', exists: true, writable: true, content: {} },
+        ];
+        const st = buildConfigEditorState({ layers: ls, views: describeConfig(ls, real), schema: real, target: 'workspace', standalone: false });
+        const keys = st.sections.flatMap((x) => x.keys);
+        const ownedKeys = keys.filter((k) => k.owner);
+        assert.ok(ownedKeys.length >= 20, `${ownedKeys.length} owned keys`);
+        const html = media('index.html');
+        const dom = new JSDOM(`<body>${html.slice(html.indexOf('<body>') + 6, html.indexOf('<script'))}</body>`, { runScripts: 'outside-only' });
+        const w = dom.window as Win;
+        t.after(() => w.close());
+        const posted: Win[] = [];
+        w.acquireVsCodeApi = () => ({ postMessage: (m: Win) => posted.push(JSON.parse(JSON.stringify(m))) });
+        w.__INIT__ = {};
+        w.eval(readFileSync(join(ROOT, 'media', 'shared', 'configSubEditors.js'), 'utf8'));
+        w.eval(media('main.js'));
+        w.dispatchEvent(new w.MessageEvent('message', { data: st }));
+        const doc = w.document;
+        const row = (key: string): Win => doc.querySelector(`.key-row[data-key="${key}"]`);
+        const click = (el: Win): void => el.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+        for (const k of ownedKeys) {
+            const r = row(k.key);
+            assert.ok(r, k.key);
+            assert.equal(r.querySelector('.value'), null, `${k.key}: no inline editor`);
+            for (const a of ['set', 'takeOver', 'remove']) { assert.equal(r.querySelector(`[data-action="${a}"]`), null, `${k.key}: no ${a}`); }
+            posted.length = 0;
+            click(r.querySelector('[data-action="openEditor"]'));
+            if (k.owner!.overlay) {
+                // An overlay: opened here (no command), on the target layer.
+                assert.equal(posted.length, 0, k.key);
+                assert.ok(doc.querySelector('.ce-overlay'), `${k.key}: its overlay is open`);
+                assert.match(doc.querySelector('.ce-overlay-where').textContent, /Workspace folder|Telegram|kept/i, k.key);
+                click(doc.querySelector('.ce-overlay [data-overlay="cancel"]'));
+                assert.equal(doc.querySelector('.ce-overlay'), null);
+            } else {
+                assert.deepEqual(posted.pop(), { type: 'openEditor', command: k.owner!.command, args: k.owner!.args }, k.key);
+                assert.ok(JSON.stringify(k.owner!.args).includes('"layer":"workspace"'), `${k.key}: at the target layer`);
+            }
+        }
+        const profiles = row('anthropic.profiles');
+        assert.deepEqual([...profiles.querySelectorAll('td.cell')].map((c: Win) => c.textContent), ['·', '2 entries: Default, Fast', '·']);
+        assert.match(profiles.querySelector('.small-note').textContent, /Prompt Template Editor/);
+        assert.equal(doc.querySelectorAll('textarea.json, [data-type="object"]').length, 0, 'no row edits JSON');
+        for (const k of keys.filter((x) => x.schema.type === 'object' || (x.schema.type === 'array' && x.schema.itemType === 'object'))) {
+            assert.ok(k.owner || k.structured, `${k.key}: a structure is owned or marked`);
+            assert.equal(row(k.key).querySelector('[data-action="set"]'), null, `${k.key}: no Set`);
+        }
+        // The host: Open editor runs only an owner's command at the host's target layer.
+        const model: ConfigEditorModel = { layers: () => ls, describe: () => describeConfig(ls, real), write: () => { throw new Error('nothing may be written'); }, schema: () => real, standalone: () => false };
+        const commands: Array<[string, unknown[] | undefined]> = [];
+        const errors: string[] = [];
+        const host: ConfigEditorHost = { post: (m) => { if (m.type === 'error') { errors.push(m.message); } }, getTarget: () => 'workspace', setTarget: () => {}, runCommand: (c, a) => commands.push([c, a]) };
+        handleConfigEditorMessage({ type: 'openEditor', command: 'tomAi.editor.promptTemplates', args: [{ category: 'anthropicProfiles', layer: 'workspace' }] }, model, host);
+        handleConfigEditorMessage({ type: 'openEditor', command: 'tomAi.editor.promptTemplates', args: [{ category: 'anthropicProfiles', layer: 'root' }] }, model, host);
+        handleConfigEditorMessage({ type: 'openEditor', command: 'workbench.action.closeWindow', args: [] }, model, host);
+        assert.deepEqual(commands, [['tomAi.editor.promptTemplates', [{ category: 'anthropicProfiles', layer: 'workspace' }]]]);
+        // Refused writes: nothing written, the reason answered.
+        for (const [type, p, value] of [
+            ['set', ['anthropic', 'profiles'], []], ['takeOver', ['favorites'], undefined], ['remove', ['questRefresh', 'anthropic', 'promptInterval'], undefined],
+            ['set', ['nope', 'x'], 1], ['set', ['issuePanels', 'common'], {}], ['set', ['compaction', 'runEveryNRounds'], 'ten'],
+        ] as Array<['set' | 'takeOver' | 'remove', string[], unknown]>) {
+            handleConfigEditorMessage({ type, path: p, value }, model, host);
+        }
+        assert.equal(errors.length, 6, errors.join('\n'));
+        assert.match(errors[0], /edited in the Prompt Template Editor/);
+        assert.match(errors[3], /not in the schema/);
+        assert.match(errors[4], /a structure/);
+        assert.match(errors[5], /must be integer/);
+        assert.equal(structureGuard(real, 'remove', ['nope', 'x']), undefined, 'an unknown key can be removed');
+        assert.equal(structureGuard(real, 'takeOver', ['issuePanels', 'common']), undefined, 'a structure taken over whole keeps its shape');
+        // Each rule of the schema check.
+        const S = {
+            type: 'object', additionalProperties: false, definitions: { item: { type: 'object', required: ['id'], additionalProperties: false, properties: { id: { type: 'string' }, n: { type: 'integer', minimum: 1 } } } },
+            properties: {
+                mode: { type: 'string', enum: ['a', 'b'] }, member: { type: 'string', pattern: '^[a-z]*$' }, depth: { type: 'integer', minimum: 0 },
+                list: { type: 'array', items: { $ref: '#/definitions/item' } }, names: { type: 'array', items: { type: 'string' } }, flag: { type: 'boolean' },
+            },
+        };
+        const cases: Array<[string[], unknown, RegExp | undefined]> = [
+            [['flag'], 'yes', /flag: must be boolean/],
+            [['mode'], 'c', /mode: must be equal to one of the allowed values \("a", "b"\)/],
+            [['member'], 'Al', /member: must match pattern/],
+            [['depth'], -1, /depth: must be >= 0/],
+            [['list'], [{ id: 'x', extra: 1 }], /list\.0: must NOT have additional properties \("extra"\)/],
+            [['list'], [{ n: 2 }], /list\.0: must have required property 'id'/],
+            [['list'], [{ id: 'x', n: 0 }], /list\.0\.n: must be >= 1/],
+            [['names'], ['a', 2], /names\.1: must be string/],
+            [['other'], 1, /the configuration has no property "other"/],
+            [['mode'], 'b', undefined], [['names'], ['a'], undefined], [['list'], [{ id: 'x', n: 3 }], undefined],
+        ];
+        for (const [p, value, expected] of cases) {
+            const reason = checkConfigWrite(S, p, value);
+            if (expected) { assert.match(reason ?? '(accepted)', expected, `${p.join('.')} ${JSON.stringify(value)}`); } else { assert.equal(reason, undefined, `${p.join('.')} ${JSON.stringify(value)}`); }
+        }
+    });
+
+    test('CE-7: the header, the columns, the cells', (t) => {
+        // The header (title, bar, layers) is outside the scrolling body.
+        const index = media('index.html');
+        assert.match(index, /<header class="top">\s*<h1>[\s\S]*id="bar"[\s\S]*id="notes"[\s\S]*<\/header>\s*<div id="body">/);
+        assert.match(media('style.css'), /#body \{ flex: 1 1 auto; overflow: auto; \}/);
+        const ls = layers();
+        (ls.find((l) => l.kind === 'root')!.content as Win).compaction.compactionModel = 'line one\nline two of a long value';
+        const st = buildConfigEditorState({ layers: ls, views: describeConfig(ls, SCHEMA), schema: SCHEMA, target: 'root', standalone: false, blockedIn });
+        const dom = new JSDOM(`<body>${index.slice(index.indexOf('<body>') + 6, index.indexOf('<script'))}</body>`, { runScripts: 'outside-only' });
+        const w = dom.window as Win;
+        t.after(() => w.close());
+        w.acquireVsCodeApi = () => ({ postMessage: () => undefined });
+        w.__INIT__ = {};
+        w.eval(readFileSync(join(ROOT, 'media', 'shared', 'configSubEditors.js'), 'utf8'));
+        w.eval(media('main.js'));
+        w.dispatchEvent(new w.MessageEvent('message', { data: st }));
+        const doc = w.document;
+        // Short column headers (the full name and the file as tooltip), the same columns in every section.
+        const heads = [...doc.querySelector('table.keys').querySelectorAll('th')].map((th: Win) => th.textContent);
+        assert.deepEqual(heads, ['Key', 'Defaults', 'User', 'Root', 'Workspace', 'Quest', 'Quest/host', 'VS Code', 'Value in Root']);
+        assert.match(doc.querySelector('table.keys th[title^="Workspace folder"]').getAttribute('title'), /Workspace folder: \/r\/ws\/\.tom\/x\.json/);
+        const colCounts = [...doc.querySelectorAll('table.keys')].map((tb: Win) => tb.querySelectorAll('col').length);
+        assert.ok(colCounts.every((n: number) => n === 9), 'one column set for every section');
+        // A long value wraps over its cell, whole.
+        const cell = [...doc.querySelector('.key-row[data-key="compaction.compactionModel"]').querySelectorAll('td.cell')].find((c: Win) => c.classList.contains('set'));
+        assert.equal(cell.textContent, 'line one\nline two of a long value');
+        // The eye button hides the layer columns no key sets (the target stays).
+        doc.querySelector('[data-action="toggleEmpty"]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+        assert.deepEqual([...doc.querySelector('table.keys').querySelectorAll('th')].map((th: Win) => th.textContent), ['Key', 'Defaults', 'Root', 'Workspace', 'Quest', 'Value in Root']);
+        assert.ok(doc.querySelector('[data-action="toggleEmpty"]').classList.contains('pressed'));
+        // The settings kept outside the configuration come first.
+        assert.equal(doc.querySelector('#body details.section').getAttribute('data-section'), 'external');
+        // `timedRequests` of the configuration is an older place nothing runs: no editor owns it.
+        assert.equal(ownerOf(['timedRequests']), undefined);
     });
 });

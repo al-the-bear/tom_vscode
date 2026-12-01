@@ -251,11 +251,32 @@ function stripMcpAutostart(raw: Doc): Doc {
     return out;
 }
 
-/** Read the machine-independent MCP server config from the quest file. */
+/**
+ * The MCP server config: the quest file's section with this host's section
+ * over it (a field this host sets wins; the host's `autostart` stays out).
+ */
 export function getMcpServerConfig(questId?: string): McpServerConfig {
-    const section = readQuestSection<Doc>(SECTION_MCP_SERVER, questId);
-    if (!section || typeof section !== 'object') { return {}; }
-    return stripMcpAutostart(section) as McpServerConfig;
+    const quest = readQuestSection<Doc>(SECTION_MCP_SERVER, questId);
+    const host = readMachineSection<Doc>(SECTION_MCP_SERVER, questId);
+    const q = quest && typeof quest === 'object' ? stripMcpAutostart(quest) : {};
+    const h = host && typeof host === 'object' ? stripMcpAutostart(host) : {};
+    return { ...q, ...h } as McpServerConfig;
+}
+
+/**
+ * One field of a section in the quest file (`layer: 'quest'`) or this host's
+ * file (`'questHost'`): set, or with `undefined` removed (the section goes
+ * when it is left empty). The configuration editor's per-layer writes.
+ */
+export function writeSectionField(layer: 'quest' | 'questHost', section: string, field: string, value: unknown, questId?: string): void {
+    const filePath = layer === 'quest' ? questConfigPath(questId) : machineConfigPath(questId);
+    updateQuestFile(filePath, (doc) => {
+        const next: Doc = { ...doc };
+        const sec: Doc = next[section] && typeof next[section] === 'object' ? { ...(next[section] as Doc) } : {};
+        if (value === undefined) { delete sec[field]; } else { sec[field] = value; }
+        if (Object.keys(sec).length) { next[section] = sec; } else { delete next[section]; }
+        return next;
+    });
 }
 
 /** Persist the machine-independent MCP server config to the quest file. */

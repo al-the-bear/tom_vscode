@@ -42,6 +42,12 @@ mcpServer:
   autostart: true
 ```
 
+The fields are read in layers: the defaults, the quest file's `mcpServer` section, then this host's — a
+field other than `autostart` set in the host file wins over the quest file's, so one machine can bind
+another address or port. The configuration editor (`tomAi.configurationEditor`) shows every field per layer in
+its section *MCP server (the quest's files)* and writes a field into the layer picked (Quest or Quest, this
+host); `autostart` is refused in the quest layer.
+
 Legacy `mcpServer` blocks in `.tom/tom_vscode_extension.json` are migrated into
 these files once, on first access (`migrateQuestExtensionConfig`).
 

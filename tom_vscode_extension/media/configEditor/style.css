@@ -21,20 +21,57 @@ button.small:disabled { opacity: 0.5; cursor: default; }
 .arrow { margin: 0 4px; color: var(--vscode-descriptionForeground); }
 details.section { margin: 8px 0; }
 details.section > summary { cursor: pointer; font-weight: 600; padding: 3px 0; }
-table.keys { border-collapse: collapse; width: 100%; margin-top: 4px; }
+table.keys { border-collapse: collapse; width: 100%; margin-top: 4px; table-layout: fixed; }
 table.keys th, table.keys td { border-bottom: 1px solid var(--vscode-panel-border, #444); padding: 3px 6px; text-align: left; vertical-align: top; }
 table.keys th { font-weight: 600; white-space: nowrap; }
 table.keys th.target { color: var(--vscode-textLink-foreground); }
-td.key { white-space: nowrap; }
-td.cell { font-family: var(--vscode-editor-font-family); font-size: 0.9em; color: var(--vscode-descriptionForeground); max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+td.key { overflow-wrap: anywhere; }
+td.cell { font-family: var(--vscode-editor-font-family); font-size: 0.9em; color: var(--vscode-descriptionForeground); white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
 td.cell.set { color: var(--vscode-foreground); }
 td.cell.winner { font-weight: 700; background: var(--vscode-list-inactiveSelectionBackground); }
 td.cell.target { outline: 1px dashed var(--vscode-focusBorder); outline-offset: -2px; }
 td.edit { min-width: 260px; }
 td.edit input[type="text"], td.edit input[type="number"], td.edit select, td.edit textarea { width: 100%; box-sizing: border-box; background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border, transparent); }
-textarea.json { font-family: var(--vscode-editor-font-family); font-size: 0.9em; }
 .entry-row { display: flex; gap: 4px; margin: 2px 0; align-items: flex-start; }
 .entry-row .entry { flex: 1 1 auto; }
 .badge { font-size: 0.85em; padding: 0 4px; border-radius: 3px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
 .quest-section pre { margin: 2px 0 8px; font-size: 0.9em; }
 .external-row { margin: 3px 0; }
+td.key .label { font-weight: 600; }
+td.key code.path { font-size: 0.85em; color: var(--vscode-descriptionForeground); }
+.badge.older, .badge.unknown { background: var(--vscode-inputValidation-warningBackground, #6b5a00); color: var(--vscode-foreground); }
+span.small { font-size: 0.85em; }
+.text-field { display: flex; gap: 4px; align-items: flex-start; }
+.text-field .text { flex: 1 1 auto; }
+.text-field textarea.text { font-family: var(--vscode-editor-font-family); resize: vertical; }
+.summary-row .summary { font-family: var(--vscode-editor-font-family); font-size: 0.9em; }
+.small-note { font-size: 0.85em; margin: 2px 0; }
+/* The overlays (a shared sub-editor over the page) and the sub-editors' basic controls. */
+.ce-overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.45); z-index: 10; display: flex; align-items: flex-start; justify-content: center; padding: 24px 12px; overflow: auto; }
+.ce-overlay-box { background: var(--vscode-editor-background); border: 1px solid var(--vscode-focusBorder); border-radius: 4px; padding: 10px 12px; width: min(920px, 100%); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4); }
+.ce-overlay-head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.ce-overlay-where { margin-bottom: 6px; }
+.ce-overlay-actions { display: flex; gap: 6px; margin-top: 8px; border-top: 1px solid var(--vscode-panel-border, #444); padding-top: 8px; }
+button.small.primary { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+textarea.json-view { width: 100%; box-sizing: border-box; font-family: var(--vscode-editor-font-family); font-size: 0.85em; background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border, transparent); opacity: 0.9; }
+.tse .sp-btn { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); border: 1px solid transparent; border-radius: 3px; padding: 2px 8px; cursor: pointer; font-size: 11px; }
+.tse .sp-btn:hover { background: var(--vscode-button-secondaryHoverBackground); }
+.tse .sp-btn.primary { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+.tse .sp-btn.danger { background: var(--vscode-inputValidation-errorBackground); }
+.tse .sp-settings-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0; font-size: 12px; }
+.tse .sp-settings-row label { color: var(--vscode-descriptionForeground); }
+.tse input, .tse select, .tse textarea { background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border, transparent); }
+.tse .sp-info { color: var(--vscode-descriptionForeground); font-style: italic; }
+.quest-files { margin: 2px 0 4px; }
+.section-actions { display: flex; flex-wrap: wrap; gap: 2px; margin: 2px 0 4px; }
+details.section.revealed > summary { outline: 1px solid var(--vscode-focusBorder); }
+/* The header stays in place (the layer can be switched at any time); only the sections scroll. */
+html, body { height: 100%; }
+body { display: flex; flex-direction: column; overflow: hidden; box-sizing: border-box; }
+header.top { flex: 0 0 auto; }
+header.top .bar { position: static; }
+#body { flex: 1 1 auto; overflow: auto; }
+/* Uniform columns in every section: the key, equal layer columns, the value being edited. */
+col.col-key { width: 22%; }
+col.col-edit { width: 28%; }
+button.icon.pressed { background: var(--vscode-toolbar-activeBackground, var(--vscode-toolbar-hoverBackground)); }

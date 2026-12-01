@@ -28,6 +28,8 @@
     /** kind → the text as saved. */
     var saved = {};
     var selected = 'next';
+    /** The layers to save into, the target, and where each kind's text comes from (the host's 'load'). */
+    var layerData = { layers: [], target: '', sources: {} };
     var text = $('text');
     var timer = null;
 
@@ -49,6 +51,30 @@
         $('reset').disabled = !cur || edited[selected] === cur.defaultText;
     }
 
+    function layerLabel(kind) {
+        var l = layerData.layers.find(function (x) { return x.kind === kind; });
+        return l ? l.label : kind;
+    }
+    function renderLayers() {
+        $('layer').innerHTML = layerData.layers.map(function (l) {
+            return '<option value="' + esc(l.kind) + '"' + (l.kind === layerData.target ? ' selected' : '') + ' title="' + esc(l.file || '') + '">' + esc(l.label) + '</option>';
+        }).join('');
+    }
+    /** Where the selected kind's text comes from, what hides it, and Remove from the layer. */
+    function renderLayerNote() {
+        var src = layerData.sources[selected];
+        var note = $('layer-note');
+        if (!src) { note.innerHTML = ''; return; }
+        var target = layerLabel(layerData.target);
+        var html = src.targetSets ? 'The text of ' + esc(target) + '.'
+            : (src.source && src.source !== 'defaults' ? 'Inherited from ' + esc(src.sourceLabel || src.source) + ': Save writes it into ' + esc(target) + '.' : 'The built-in default: Save writes a changed text into ' + esc(target) + '.');
+        if (src.overriddenBy) { html += ' <span class="overridden">Overridden by ' + esc(src.overriddenByLabel || src.overriddenBy) + '</span>'; }
+        if (src.targetSets) { html += ' <button id="remove-layer" class="secondary" title="Delete this text from ' + esc(target) + ': the text of the layers below comes back">Remove from ' + esc(target) + '</button>'; }
+        note.innerHTML = html;
+        var btn = $('remove-layer');
+        if (btn) { btn.addEventListener('click', function () { vscode.postMessage({ type: 'removeFromLayer', kind: selected }); }); }
+    }
+
     function select(kind) {
         if (!kindOf(kind)) { return; }
         selected = kind;
@@ -56,6 +82,7 @@
         $('title').textContent = k.title;
         text.value = edited[kind];
         renderList();
+        renderLayerNote();
         vscode.postMessage({ type: 'select', kind: kind });
         requestPreview();
     }
@@ -86,6 +113,8 @@
         var msg = e.data || {};
         if (msg.type === 'load') {
             kinds = msg.kinds;
+            layerData = { layers: msg.layers || [], target: msg.target || '', sources: msg.sources || {} };
+            renderLayers();
             edited = {};
             saved = {};
             kinds.forEach(function (k) { edited[k.kind] = k.text; saved[k.kind] = k.text; });
@@ -129,6 +158,7 @@
         text.value = k.defaultText;
         onEdit();
     });
+    $('layer').addEventListener('change', function () { vscode.postMessage({ type: 'setLayer', layer: $('layer').value }); });
     $('revert').addEventListener('click', function () { vscode.postMessage({ type: 'revert' }); });
     $('save').addEventListener('click', function () { vscode.postMessage({ type: 'save', templates: edited }); });
 

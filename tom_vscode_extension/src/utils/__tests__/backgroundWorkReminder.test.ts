@@ -124,6 +124,6 @@ describe('the background-work reminder', () => {
         assert.match(handler, /\.\.\.\(options\.source === 'queue' \? \{ backgroundReminder: \(state: BackgroundWaitState\) => backgroundWorkReminder\(loadSendToChatConfig\(\)\?\.assistPrompts, state\) \} : \{\}\)/);
         assert.match(handler, /const reminder = reminderForRunningCommands\(commandsOfOwner\(owner\), limit, Date\.now\(\), reminded,[\s\S]{0,700}return \{ continueWith: reminder \};[\s\S]{0,40}let announced = false;/, 'before the wait');
         assert.match(src('doc/user_guide.md'), /background-work reminder/i);
-        assert.match(src('src/config/tom_vscode_extension.schema.json'), /"backgroundWork": \{ "type": "string"/);
+        assert.equal(JSON.parse(src('src/config/tom_vscode_extension.schema.json')).properties.assistPrompts.properties.selected.properties.backgroundWork.type, 'string');
     });
 });

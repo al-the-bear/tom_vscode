@@ -201,7 +201,7 @@ Runs with every build of the quest history (every `runEveryNRounds` rounds, and 
 | `${existingSummary}` | The quest's compacted history as it stood before this chunk. Empty (`"(empty — …)"`) on the first build or when the Compaction dry-run is invoked in a batch mode. |
 | `${lastTurn}` | The new content to integrate: the chunk's inputs — each trail turn as `[user] [<time> · host <host> · session <session>]` with its prompt and `[assistant]` its answer, each archived todo as `[system] Archived todo …` with its record; when the dry-run button runs a batch mode (`summary` / `trim_and_summary`) it's the whole history / overflow slice instead. |
 | `${lastTurnCharCount}` | Character count of `${lastTurn}` — useful when the template wants to tell the model roughly how much new material it's integrating. |
-| `${maxHistoryTokens}` | Target token budget for the summary. Sourced from the Status Page → History Compaction → **Compacted history max tokens** field. |
+| `${maxHistoryTokens}` | Target token budget for the summary. Sourced from the Configuration editor → History Compaction → **Compacted history max tokens** field. |
 | `${maxHistorySize}` | The same budget expressed in characters (`maxHistoryTokens × 4`). Use this to steer verbosity — writing "produce a summary of approximately `${maxHistorySize}` characters" gives the model a concrete target. |
 
 ### Memory extraction template

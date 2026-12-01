@@ -11,7 +11,8 @@
  *        a new state (after a change on the Status Page) moves them
  *   CP-5 the picker a button opens on the host: "not set" first, every configuration, the current one marked
  *   CP-4 the hosts: the queue editor writes through setCompactionModel, saves, and refreshes the Status Page;
- *        the Status Page shows the same state (compactionPickerState) and refreshes the queue editor on save
+ *        the Configuration editor offers the same choices (compactionPickerState) and refreshes the queue editor
+ *        after a change
  */
 
 import test, { describe } from 'node:test';
@@ -117,8 +118,9 @@ describe('compaction model pickers above the queue', () => {
         const queue = read('src', 'handlers', 'queueEditor-handler.ts');
         assert.match(queue, /case 'setCompactionModel': \{[\s\S]*?setCompactionModel\(config as unknown as CompactionPickerConfig, purpose,[\s\S]*?saveSendToChatConfig\(config\);[\s\S]*?refreshStatusPage\(\);[\s\S]*?sendState\(\);/);
         assert.match(queue, /compactionPickers: \(\(\) => \{\s*try \{ return compactionPickerState\(loadSendToChatConfig\(\)/);
-        const status = read('src', 'handlers', 'statusPage-handler.ts');
-        assert.match(status, /compactionPickerState\(sendToChatConfig as unknown as CompactionPickerConfig\)/);
-        assert.match(status, /saveSendToChatConfig\(stcConfig\);\n\s+\/\/ The prompt queue editor shows the two model pickers too\.\n\s+void import\('\.\/queueEditor-handler\.js'\)\.then\(\(m\) => m\.refreshQueueEditorState\(\)\);/);
+        const editor = read('src', 'handlers', 'configEditor-handler.ts');
+        assert.match(editor, /modelChoices: compactionPickerState\(config as unknown as CompactionPickerConfig\)\.choices/);
+        assert.match(editor, /changed: \(\) => \{\s*void import\('\.\/queueEditor-handler\.js'\)\.then\(\(m\) => m\.refreshQueueEditorState\(\)\)/);
+        assert.match(read('src', 'utils', 'configEditorExtras.ts'), /'compaction\.compactionModel': input\.modelChoices,\s*'compaction\.memoryExtractionModel': input\.modelChoices,/);
     });
 });

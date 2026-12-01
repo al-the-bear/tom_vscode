@@ -2338,7 +2338,7 @@
         // ---- Review comments ----
         /** The OS user, written as the author of a comment that names none (sent by the host). */
         var commentAuthor = '';
-        /** The user's review member id (Status Page, Team review): their own lines are marked. '' when unset. */
+        /** The user's review member id (Configuration editor, Team review): their own lines are marked. '' when unset. */
         var reviewMemberId = '';
 
         /**

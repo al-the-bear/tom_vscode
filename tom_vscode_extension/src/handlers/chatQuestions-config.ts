@@ -29,6 +29,10 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { WsPaths } from '../utils/workspacePaths';
+import { readQuestSection, writeSectionField } from '../managers/extensionConfigStore';
+
+/** The section of the quest's `extension_config.<quest>.yaml` holding the Chat questions settings every host shares. */
+export const SECTION_CHAT_QUESTIONS = 'chatQuestions';
 
 /** Parsed, always-usable Chat questions config. */
 export interface ChatQuestionsConfig {
@@ -81,7 +85,7 @@ export function parseChatQuestionsConfig(raw: unknown): ChatQuestionsConfig {
  * absent. A parse error surfaces a toast and returns `undefined` (caller falls
  * back to defaults).
  */
-function readChatQuestionsRaw(): unknown {
+function readChatQuestionsHostRaw(): unknown {
     const cfgPath = getChatQuestionsConfigPath();
     if (!cfgPath || !fs.existsSync(cfgPath)) { return undefined; }
     try {
@@ -90,6 +94,41 @@ function readChatQuestionsRaw(): unknown {
         vscode.window.showErrorMessage(`Error reading ${path.basename(cfgPath)}: ${(err as Error).message}`);
         return undefined;
     }
+}
+
+/**
+ * The two layers of the Chat questions settings: the quest's
+ * (`extension_config.<quest>.yaml`, section `chatQuestions`, every host) and
+ * this host's (`chat-questions.<host>.<quest>.yaml`); undefined when absent.
+ */
+export function readChatQuestionsLayers(): { quest?: Record<string, unknown>; host?: Record<string, unknown> } {
+    const asObject = (v: unknown): Record<string, unknown> | undefined => v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : undefined;
+    let quest: Record<string, unknown> | undefined;
+    try { quest = asObject(readQuestSection(SECTION_CHAT_QUESTIONS)); } catch { quest = undefined; }
+    return { quest, host: asObject(readChatQuestionsHostRaw()) };
+}
+
+/** The settings read in layers: defaults < quest < host (a field of this host's file wins). */
+function readChatQuestionsRaw(): unknown {
+    const { quest, host } = readChatQuestionsLayers();
+    if (!quest && !host) { return undefined; }
+    return { ...(quest ?? {}), ...(host ?? {}) };
+}
+
+/**
+ * One field in a layer: the quest's section (every host) or this host's file;
+ * `undefined` removes it. The configuration editor's per-layer writes (the
+ * whole host file is written by writeChatQuestionsConfig, the Chat questions overlay off the quest layers).
+ */
+export function writeChatQuestionsField(layer: 'quest' | 'questHost', field: string, value: unknown): void {
+    if (layer === 'quest') { writeSectionField('quest', SECTION_CHAT_QUESTIONS, field, value); return; }
+    const cfgPath = getChatQuestionsConfigPath();
+    if (!cfgPath) { throw new Error('no workspace open: no quest folder for the Chat questions settings'); }
+    const current = (readChatQuestionsHostRaw() ?? {}) as Record<string, unknown>;
+    const next: Record<string, unknown> = { ...current };
+    if (value === undefined) { delete next[field]; } else { next[field] = value; }
+    fs.mkdirSync(path.dirname(cfgPath), { recursive: true });
+    if (Object.keys(next).length) { fs.writeFileSync(cfgPath, stringifyYaml(next), 'utf-8'); } else if (fs.existsSync(cfgPath)) { fs.unlinkSync(cfgPath); }
 }
 
 /**

@@ -35,6 +35,9 @@ import { parseToolApprovalMode } from '../utils/agentSdkPermissionMode';
 import { ASSIST_PROMPT_INFO, ASSIST_PROMPT_USES, assistPromptsHelp } from '../utils/assistPrompts';
 import { ALWAYS_ON_TOOLS } from '../utils/roleTypes';
 import { TODO_DONE_NOTIFICATION_PLACEHOLDERS, todoDoneNotificationTemplate } from '../utils/todoDoneNotification';
+import { TomAiConfiguration } from '../utils/tomAiConfiguration';
+import { layerChoices, listSource, removeFromLayer, resolveTarget, workingConfig, writeChanges, type LayerAccess } from '../utils/layeredConfigEdit';
+import type { WritableConfigLayer } from '../utils/configLayerModel';
 
 /** The one item of the Todo — Done Notification category. */
 const TODO_DONE_NOTIFICATION_ITEM_ID = 'todoDoneNotification';
@@ -99,17 +102,98 @@ let _context: vscode.ExtensionContext | undefined;
 let _pendingInitialCategory: TemplateCategory | undefined;
 let _pendingInitialItemId: string | undefined;
 
+// ── The layer the editor writes into (BP-20; utils/layeredConfigEdit.ts) ──
+
+/**
+ * The key path of each category stored in `tom_vscode_extension.json`, with
+ * the paths a change in it may touch too (assist prompts: the uses' choices).
+ * The timed requests are not here: an older place, written as before.
+ */
+export const CATEGORY_PATHS: Partial<Record<TemplateCategory, string[][]>> = {
+    todoDoneNotification: [['todoPanel', 'doneNotificationTemplate']],
+    anthropicProfiles: [['anthropic', 'profiles']],
+    anthropicUserMessage: [['anthropic', 'userMessageTemplates']],
+    compaction: [['compaction', 'templates']],
+    memoryExtraction: [['compaction', 'memoryExtractionTemplates']],
+    transportRetry: [['anthropic', 'transportRetry', 'templates']],
+    interactiveQuestions: [['anthropic', 'interactiveQuestionsTemplates']],
+    assistPrompts: [['assistPrompts', 'templates'], ['assistPrompts', 'selected']],
+};
+const LAYERED_PATHS: string[][] = Object.values(CATEGORY_PATHS).flat() as string[][];
+
+/** The layers, read and written through TomAiConfiguration (a stand-in in the tests). */
+let _access: LayerAccess = {
+    layers: () => TomAiConfiguration.instance.layers(),
+    write: (layer, edit) => TomAiConfiguration.instance.writeLayer(layer, edit),
+};
+/** Tests: read and write other layers. */
+export function setTemplateEditorLayerAccess(access: LayerAccess): void { _access = access; }
+/** The layer picked (undefined: the root, as before layers). */
+let _targetLayer: string | undefined;
+function _target(): WritableConfigLayer { return resolveTarget(_access.layers(), _targetLayer); }
+
+/** What each loaded working config looked like when it was read: a save writes only what changed since. */
+const _snapshots = new WeakMap<object, unknown>();
+/**
+ * The configuration the editor works on: the effective one, with every
+ * category's list taken from the target layer where it sets it.
+ */
+function _loadWorking(): SendToChatConfig | undefined {
+    const effective = (_access.effective ? _access.effective() : loadSendToChatConfig()) as SendToChatConfig | undefined;
+    if (!effective) { return undefined; }
+    const working = workingConfig(effective, _access.layers(), _target(), LAYERED_PATHS);
+    _snapshots.set(working as object, JSON.parse(JSON.stringify(working)));
+    return working;
+}
+/**
+ * Write a changed working config: the categories' paths that changed into
+ * the target layer (a list the layer did not set is taken over whole); the
+ * timed requests (an older place) as before.
+ */
+function _saveWorking(config: SendToChatConfig): boolean {
+    const before = _snapshots.get(config as object) as Record<string, unknown> | undefined;
+    if (!before) { return false; }
+    try {
+        writeChanges(_access, _target(), before, config, LAYERED_PATHS);
+        const timed = (config as unknown as Record<string, unknown>).timedRequests;
+        if (JSON.stringify(timed) !== JSON.stringify(before.timedRequests)) {
+            const effective = loadSendToChatConfig();
+            if (effective) { (effective as unknown as Record<string, unknown>).timedRequests = timed; saveSendToChatConfig(effective); }
+        }
+        _snapshots.set(config as object, JSON.parse(JSON.stringify(config)));
+        return true;
+    } catch (err) {
+        void vscode.window.showErrorMessage(`Not saved: ${err instanceof Error ? err.message : String(err)}`);
+        return false;
+    }
+}
+/** The layer data of the page: the layers to pick from, the target, where each category's list comes from. */
+function _layerData(): { layers: unknown[]; target: WritableConfigLayer; sources: Record<string, unknown> } {
+    const layers = _access.layers();
+    const target = resolveTarget(layers, _targetLayer);
+    const label = (kind?: string): string | undefined => kind ? layers.find((l) => l.kind === kind)?.label ?? kind : undefined;
+    const sources: Record<string, unknown> = {};
+    for (const [category, paths] of Object.entries(CATEGORY_PATHS)) {
+        const src = listSource(layers, target, paths![0]);
+        sources[category] = { ...src, sourceLabel: label(src.source), overriddenByLabel: label(src.overriddenBy) };
+    }
+    return { layers: layerChoices(layers, target), target, sources };
+}
+
 /**
  * Open the global template editor, optionally pre-selecting a category and item.
  */
 export function openGlobalTemplateEditor(
     context: vscode.ExtensionContext,
-    options?: { category?: TemplateCategory; itemId?: string },
+    options?: { category?: TemplateCategory; itemId?: string; layer?: string },
 ): void {
     _context = context;
+    // Opened for a layer (the configuration editor's Open editor): start on it.
+    if (options?.layer) { _targetLayer = options.layer; }
 
     if (_panel) {
         _panel.reveal();
+        if (options?.layer) { _sendAllData(options.category, options.itemId); return; }
         if (options?.category || options?.itemId) {
             _panel.webview.postMessage({
                 type: 'selectItem',
@@ -202,6 +286,7 @@ export function registerGlobalTemplateEditorCommand(ctx: vscode.ExtensionContext
             openGlobalTemplateEditor(ctx, {
                 category: args?.category,
                 itemId: args?.itemId,
+                layer: typeof args?.layer === 'string' ? args.layer : undefined,
             });
         }),
     );
@@ -494,7 +579,7 @@ function _getFieldsForItem(config: SendToChatConfig, category: TemplateCategory,
                 { name: 'id', label: 'ID', type: 'text', value: tpl.id, readonly: true },
                 { name: 'name', label: 'Name', type: 'text', value: tpl.name || '' },
                 { name: 'description', label: 'Description', type: 'text', value: tpl.description || '' },
-                { name: 'template', label: 'Prompt', type: 'textarea', value: tpl.template || '', help: (usedBy.length ? `<strong>Runs for:</strong> ${usedBy.join(', ')} (chosen on the Status Page, Assist prompts).<br><br>` : '<strong>Runs for:</strong> no use yet — choose it on the Status Page (Assist prompts).<br><br>')
+                { name: 'template', label: 'Prompt', type: 'textarea', value: tpl.template || '', help: (usedBy.length ? `<strong>Runs for:</strong> ${usedBy.join(', ')} (chosen in the Configuration editor, Assist prompts).<br><br>` : '<strong>Runs for:</strong> no use yet — choose it in the Configuration editor (Assist prompts).<br><br>')
                     + '<strong>The placeholders of each use</strong> (filled before the prompt expands; a placeholder of another use stays as written):<br><br>'
                     + assistPromptsHelp() + '<br><br>' + PLACEHOLDER_HELP },
             );
@@ -546,11 +631,18 @@ async function _handleMessage(msg: any): Promise<void> {
         case 'delete':
             await _deleteItem(msg.category, msg.itemId);
             break;
+        case 'setLayer':
+            _targetLayer = typeof msg.layer === 'string' ? msg.layer : undefined;
+            _sendAllData(msg.category, msg.itemId);
+            break;
+        case 'removeFromLayer':
+            await _removeCategoryFromLayer(msg.category);
+            break;
     }
 }
 
 function _sendAllData(initialCategory?: string, initialItemId?: string): void {
-    const config = loadSendToChatConfig();
+    const config = _loadWorking();
     if (!config) return;
 
     const categories = Object.entries(CATEGORY_LABELS).map(([key, label]) => ({
@@ -564,25 +656,47 @@ function _sendAllData(initialCategory?: string, initialItemId?: string): void {
         categories,
         initialCategory: initialCategory || 'anthropicUserMessage',
         initialItemId: initialItemId || '',
+        ..._layerData(),
     });
 }
 
+/**
+ * Remove a category's list from the target layer (after a confirmation): the
+ * inherited list comes back.
+ */
+async function _removeCategoryFromLayer(category: TemplateCategory): Promise<void> {
+    const paths = CATEGORY_PATHS[category];
+    if (!paths) { return; }
+    const target = _target();
+    const label = _access.layers().find((l) => l.kind === target)?.label ?? target;
+    const confirm = await vscode.window.showWarningMessage(
+        `Remove the ${CATEGORY_LABELS[category]} list from ${label}? The list of the layers below comes back.`,
+        { modal: true },
+        'Remove',
+    );
+    if (confirm !== 'Remove') { return; }
+    try { removeFromLayer(_access, target, paths); } catch (err) {
+        void vscode.window.showErrorMessage(`Not removed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    _sendAllData(category);
+}
+
 function _sendCategoryItems(category: TemplateCategory): void {
-    const config = loadSendToChatConfig();
+    const config = _loadWorking();
     if (!config) return;
     const items = _getItemsForCategory(config, category);
-    _panel?.webview.postMessage({ type: 'categoryItems', category, items });
+    _panel?.webview.postMessage({ type: 'categoryItems', category, items, ..._layerData() });
 }
 
 function _sendItemFields(category: TemplateCategory, itemId: string): void {
-    const config = loadSendToChatConfig();
+    const config = _loadWorking();
     if (!config) return;
     const { fields } = _getFieldsForItem(config, category, itemId);
     _panel?.webview.postMessage({ type: 'itemFields', category, itemId, fields });
 }
 
 async function _saveItem(category: TemplateCategory, itemId: string, values: Record<string, string>): Promise<void> {
-    const config = loadSendToChatConfig();
+    const config = _loadWorking();
     if (!config) return;
 
     switch (category) {
@@ -871,7 +985,7 @@ async function _saveItem(category: TemplateCategory, itemId: string, values: Rec
         }
     }
 
-    if (saveSendToChatConfig(config)) {
+    if (_saveWorking(config)) {
         vscode.window.showInformationMessage('Template saved');
         _sendAllData(category, values.name || itemId);
     }
@@ -888,7 +1002,7 @@ async function _addItem(category: TemplateCategory): Promise<void> {
     });
     if (!name) return;
 
-    const config = loadSendToChatConfig();
+    const config = _loadWorking();
     if (!config) return;
 
     switch (category) {
@@ -991,7 +1105,7 @@ async function _addItem(category: TemplateCategory): Promise<void> {
         }
     }
 
-    if (saveSendToChatConfig(config)) {
+    if (_saveWorking(config)) {
         _sendAllData(category, name);
     }
 }
@@ -1041,7 +1155,7 @@ function _listIds(config: NonNullable<ReturnType<typeof loadSendToChatConfig>>, 
  */
 async function _copyItem(category: TemplateCategory, itemId: string): Promise<void> {
     if (category === 'todoDoneNotification') { return; }
-    const config = loadSendToChatConfig();
+    const config = _loadWorking();
     if (!config) return;
 
     const existing = _listIds(config, category);
@@ -1138,7 +1252,7 @@ async function _copyItem(category: TemplateCategory, itemId: string): Promise<vo
         }
     }
 
-    if (saveSendToChatConfig(config)) {
+    if (_saveWorking(config)) {
         _sendAllData(category, targetId);
     }
 }
@@ -1153,7 +1267,7 @@ async function _copyItem(category: TemplateCategory, itemId: string): Promise<vo
  */
 async function _renameItem(category: TemplateCategory, itemId: string): Promise<void> {
     if (category === 'todoDoneNotification') { return; }
-    const config = loadSendToChatConfig();
+    const config = _loadWorking();
     if (!config) return;
 
     const existing = _listIds(config, category);
@@ -1240,7 +1354,7 @@ async function _renameItem(category: TemplateCategory, itemId: string): Promise<
         // Profile ids aren't referenced elsewhere; no-op.
     }
 
-    if (saveSendToChatConfig(config)) {
+    if (_saveWorking(config)) {
         _sendAllData(category, targetId);
     }
 }
@@ -1289,11 +1403,11 @@ export function moveTemplateItemInConfig(config: SendToChatConfig, category: Tem
 }
 
 function _moveItem(category: TemplateCategory, itemId: string, direction: MoveDirection | undefined): void {
-    const config = loadSendToChatConfig();
+    const config = _loadWorking();
     if (!config || !itemId || !direction) { return; }
     if (!moveTemplateItemInConfig(config, category, itemId, direction)) { return; }
     // Only the list is sent again: the fields being edited stay as they are.
-    if (saveSendToChatConfig(config)) { _sendCategoryItems(category); }
+    if (_saveWorking(config)) { _sendCategoryItems(category); }
 }
 
 async function _deleteItem(category: TemplateCategory, itemId: string): Promise<void> {
@@ -1302,7 +1416,7 @@ async function _deleteItem(category: TemplateCategory, itemId: string): Promise<
     );
     if (confirm !== 'Delete') return;
 
-    const config = loadSendToChatConfig();
+    const config = _loadWorking();
     if (!config) return;
 
     switch (category) {
@@ -1354,7 +1468,7 @@ async function _deleteItem(category: TemplateCategory, itemId: string): Promise<
             break;
     }
 
-    if (saveSendToChatConfig(config)) {
+    if (_saveWorking(config)) {
         _sendAllData(category);
     }
 }

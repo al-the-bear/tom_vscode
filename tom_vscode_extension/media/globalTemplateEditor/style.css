@@ -210,3 +210,11 @@ body {
     color: var(--vscode-button-foreground);
 }
 .save-bar button:hover { opacity: 0.9; }
+
+/* The layer a change goes to (Write into), where the list comes from. */
+.layer-pick { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--vscode-descriptionForeground); }
+.layer-pick select { background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground); border: 1px solid var(--vscode-dropdown-border, transparent); }
+.layer-note { margin: 4px 16px 0; font-size: 12px; color: var(--vscode-descriptionForeground); }
+.layer-note .overridden, .layer-badge.overridden { color: var(--vscode-editorWarning-foreground, #cca700); }
+.layer-badge { font-size: 10px; margin-left: 6px; padding: 0 4px; border-radius: 3px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
+.link-btn { background: none; border: none; color: var(--vscode-textLink-foreground); cursor: pointer; padding: 0; font-size: 12px; text-decoration: underline; }

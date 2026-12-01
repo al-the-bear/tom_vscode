@@ -105,8 +105,7 @@ describe('out of budget', () => {
         assert.match(editor, /name: 'outOfBudgetAutoSwitch'/);
         assert.match(editor, /outOfBudget: \{/);
         const schema = JSON.parse(src('src', 'config', 'tom_vscode_extension.schema.json'));
-        const json = JSON.stringify(schema);
-        assert.match(json, /"outOfBudget":\{"type":"object"/);
+        assert.equal(schema.definitions.anthropicProfile.properties.outOfBudget.type, 'object');
         assert.match(src('src', 'utils', 'sendToChatConfig.ts'), /outOfBudget\?: \{ fallbackProfileId\?: string; autoSwitch\?: boolean \}/);
     });
 });

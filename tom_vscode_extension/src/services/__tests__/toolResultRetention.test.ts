@@ -155,6 +155,7 @@ describe('stored tool results: retention', () => {
         assert.match(page, /stcConfig\.trail\.toolResultsMaxPerSession = message\.toolResultsMaxPerSession/);
         assert.match(src('media', 'statusPage', 'listeners.js'), /msgData\.toolResultsMaxAgeDays = parseInt/);
         const schema = JSON.parse(src('src', 'config', 'tom_vscode_extension.schema.json'));
-        assert.match(JSON.stringify(schema), /"toolResultsMaxAgeDays":\{"type":"integer","minimum":0,"default":30/);
+        const { type, minimum, default: dflt } = schema.definitions.trailRaw.properties.toolResultsMaxAgeDays;
+        assert.deepEqual({ type, minimum, dflt }, { type: 'integer', minimum: 0, dflt: 30 });
     });
 });

@@ -514,7 +514,7 @@ class MdBrowserPanel {
                 // Where the reader was when they left this document (back / forward).
                 position,
                 // The author of review comments written in the browser: the user's review member id
-                // (Status Page, Team review), else the OS user. The member id also marks the user's own lines.
+                // (Configuration editor, Team review), else the OS user. The member id also marks the user's own lines.
                 author: reviewMemberId(loadSendToChatConfig()) || currentCommentAuthor(COMMENT_AUTHOR_FORM),
                 memberId: reviewMemberId(loadSendToChatConfig()),
                 liveMode: this._liveMode,

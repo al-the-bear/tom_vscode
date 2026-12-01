@@ -21,6 +21,8 @@ if (__INIT.codiconsUri) {
 }
 
 let categories = [];
+/** The layers to write into, the target, and where each category's list comes from (the host's _layerData). */
+let layerData = { layers: [], target: '', sources: {} };
 let currentCategory = '';
 let currentItemId = '';
 let currentFields = [];
@@ -30,6 +32,41 @@ const fileList = document.getElementById('fileList');
 const editorArea = document.getElementById('editorArea');
 const saveBar = document.getElementById('saveBar');
 const panelHeadline = document.getElementById('panelHeadline');
+const layerSelect = document.getElementById('layerSelect');
+const layerNote = document.getElementById('layerNote');
+
+/** Keep the layer data of a message from the host. */
+function takeLayerData(msg) {
+    if (msg.layers) { layerData = { layers: msg.layers, target: msg.target, sources: msg.sources || {} }; }
+}
+function layerLabel(kind) {
+    const l = layerData.layers.find(x => x.kind === kind);
+    return l ? l.label : kind;
+}
+function renderLayers() {
+    layerSelect.innerHTML = layerData.layers.map(l =>
+        '<option value="' + escapeAttr(l.kind) + '"' + (l.kind === layerData.target ? ' selected' : '') + ' title="' + escapeAttr(l.file || '') + '">' + escapeText(l.label) + '</option>'
+    ).join('');
+    renderLayerNote();
+}
+/** Where the current category's list comes from, what hides it, and Remove from the layer. */
+function renderLayerNote() {
+    const src = layerData.sources[currentCategory];
+    if (!src) { layerNote.innerHTML = ''; return; }
+    const target = layerLabel(layerData.target);
+    let text = src.targetSets
+        ? 'The list of ' + escapeText(target) + '.'
+        : (src.source ? 'Inherited from ' + escapeText(src.sourceLabel || src.source) + ': the first change takes it over into ' + escapeText(target) + '.' : 'Not set in any layer: the first change writes it into ' + escapeText(target) + '.');
+    if (src.overriddenBy) {
+        text += ' <span class="overridden" title="The extension reads the list of a higher layer">Overridden by ' + escapeText(src.overriddenByLabel || src.overriddenBy) + '</span>';
+    }
+    layerNote.innerHTML = text + (src.targetSets ? ' <button class="link-btn" id="btnRemoveFromLayer" title="Delete this list from ' + escapeAttr(target) + ': the list of the layers below comes back">Remove from ' + escapeText(target) + '</button>' : '');
+    const btn = document.getElementById('btnRemoveFromLayer');
+    if (btn) { btn.addEventListener('click', () => vscode.postMessage({ type: 'removeFromLayer', category: currentCategory })); }
+}
+layerSelect.addEventListener('change', () => {
+    vscode.postMessage({ type: 'setLayer', layer: layerSelect.value, category: currentCategory, itemId: currentItemId });
+});
 
 function updateHeadline() {
     const cat = categories.find(c => c.id === currentCategory);
@@ -41,6 +78,7 @@ categorySelect.addEventListener('change', () => {
     currentCategory = categorySelect.value;
     currentItemId = '';
     updateHeadline();
+    renderLayerNote();
     vscode.postMessage({ type: 'selectCategory', category: currentCategory });
     renderFileList();
     editorArea.innerHTML = '<div class="no-selection">Select a template from the left to edit</div>';
@@ -103,9 +141,14 @@ function renderFileList(selectId) {
         syncMoveButtons();
         return;
     }
+    // Each entry with the layer its list comes from (a hidden list's entries marked).
+    const src = layerData.sources[currentCategory];
+    const badge = src && src.source
+        ? ' <span class="layer-badge' + (src.overriddenBy ? ' overridden' : '') + '" title="' + escapeAttr(src.overriddenBy ? 'Overridden by ' + (src.overriddenByLabel || src.overriddenBy) : 'From ' + (src.sourceLabel || src.source)) + '">' + escapeText(src.sourceLabel || src.source) + '</span>'
+        : '';
     fileList.innerHTML = items.map(item =>
         '<div class="item' + (item.id === (selectId || currentItemId) ? ' selected' : '') +
-        '" data-id="' + escapeAttr(item.id) + '">' + escapeText(item.label) + '</div>'
+        '" data-id="' + escapeAttr(item.id) + '">' + escapeText(item.label) + badge + '</div>'
     ).join('');
 
     fileList.querySelectorAll('.item').forEach(el => {
@@ -326,7 +369,9 @@ window.addEventListener('message', e => {
     switch (msg.type) {
         case 'allData':
             categories = msg.categories;
+            takeLayerData(msg);
             renderCategories(msg.initialCategory);
+            renderLayers();
             renderFileList(msg.initialItemId);
             if (msg.initialItemId) {
                 currentItemId = msg.initialItemId;
@@ -337,6 +382,8 @@ window.addEventListener('message', e => {
         case 'categoryItems': {
             const cat = categories.find(c => c.id === msg.category);
             if (cat) cat.items = msg.items;
+            takeLayerData(msg);
+            renderLayerNote();
             renderFileList();
             break;
         }

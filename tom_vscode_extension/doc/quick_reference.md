@@ -135,8 +135,8 @@
 
 ## Utility Commands
 
-- `tomAi.statusPage`
-- `tomAi.configurationEditor` — Tom AI Configuration: every configuration key per layer (defaults, user-global, root, workspace, quest, quest-host, VS Code settings), the winner and an overridden mark; take over / set / remove into the layer picked
+- `tomAi.statusPage` — the Status Page: status sections and operations; a former configuration section as argument opens the Configuration editor at it
+- `tomAi.configurationEditor [section]` — Tom AI Configuration: every configuration key per layer (defaults, user-global, root, workspace, quest, quest-host, VS Code settings) in the Status Page's sections, labelled with its title and key path, the winner and an overridden mark; take over / set / remove into the layer picked; editor-owned keys open their editor at that layer, the Status Page's sub-editors and the Anthropic configurations editor as overlays (Save into the layer, Remove from the layer); text fields open as text areas (prompts by default); keys outside the schema under *Unknown keys*; per section the Status Page's former buttons (the compaction dry run, Test API key, Telegram Start / Stop / Test, a use's template Edit / Add / Delete) and choice lists (models, templates)
 - `tomAi.createQuest` — Create New Quest: `_ai/quests/<id>/` with the quest's
   files and the todo that defines the quest with you (also the **Create new
   quest** button of the *No quest is open* banner the panels show while no
@@ -208,19 +208,19 @@
 | Panel | View Type | Opened Via |
 | --- | --- | --- |
 | Status Page | `tomStatusPage` | `tomAi.statusPage` |
-| Tom AI Configuration | `tomAi.configurationEditor` | `tomAi.configurationEditor`; the Status Page's Configuration section, the ⚙ button under the chat panel's input |
+| Tom AI Configuration | `tomAi.configurationEditor` | `tomAi.configurationEditor [section]` (opens at that section); the Status Page's header button and its Configuration links, `tomAi.statusPage <former configuration section>`, the ⚙ button under the chat panel's input |
 | Markdown Browser | `tomAi.markdownBrowser` | `tomAi.openInMdBrowser` (static) or `tomAi.openInMdBrowserLive` (follow-tail); for a TomSpecs document its toolbar has **Export** (`.readable.md`, then PDF / HTML; Stakeholder preset) and **Import** (merge a changed `.readable.md` back after a preview) |
 | Prompt Trail Viewer | `tomAi.trailViewer` | `tomAi.editor.rawTrailViewer` |
 | Prompt Queue | `tomAi.queueEditor` | `tomAi.editor.promptQueue` |
 | Recent Prompts | `tomAi.recentPrompts` | `tomAi.editor.recentPrompts`, or the history icon of the Prompt Queue editor |
 | Timed Requests | `tomAi.timedRequestsEditor` | `tomAi.editor.timedRequests` |
-| Prompt Template Editor | `tomAi.globalTemplateEditor` | `tomAi.editor.promptTemplates` |
+| Prompt Template Editor | `tomAi.globalTemplateEditor` | `tomAi.editor.promptTemplates` (`{category, itemId, layer}`: the layer it starts on; Write into picks it, Remove from the layer brings the inherited list back) |
 | Reusable Prompt Editor | `tomAi.reusablePromptEditor` | `tomAi.editor.reusablePrompts` |
 | Chat Variables | `tomAi.chatVariablesEditor` | `tomAi.editor.chatVariables` |
 | Role Editor (Roles and Role Types tabs) | `tomAi.rolesEditor` | `tomAi.editor.roles` / `tomAi.editor.roleTypes` (on that tab) |
 | Aspect Guidelines Editor | `tomAi.aspectSectionEditor` | `tomAi.editor.aspectSections`, or *Edit aspects…* in a guideline picker |
 | Process Editor | `tomAi.processEditor` | `tomAi.editor.process` |
-| Process Template Editor | `tomAi.processTemplateEditor` | `tomAi.editor.processTemplates`, or the snippet button of the PROCESS view's action bar |
+| Process Template Editor | `tomAi.processTemplateEditor` | `tomAi.editor.processTemplates` (`'proceed', {layer}`), or the snippet button of the PROCESS view's action bar; Write into picks the layer |
 | Group Prompt Editor | `tomAi.groupPromptEditor` | `tomAi.editor.groupPrompts`, or the last entry of a todo group's Queue Group Prompt picker (🔁) |
 | Process Action Page | `tomAi.processAction` | The Proceed (▶) button of the PROCESS view's action bar (at a user action Proceed asks for a confirmation instead) |
 | Quest TODO Pop-out | `tomAi.questTodoEditor` | Pop-out from sidebar |

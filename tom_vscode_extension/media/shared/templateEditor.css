@@ -77,3 +77,8 @@ button.primary:hover { background: var(--vscode-button-hoverBackground); }
 button.secondary { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); }
 button.secondary:hover { background: var(--vscode-button-secondaryHoverBackground); }
 button:disabled { opacity: 0.5; cursor: default; }
+
+/* The layer a save goes to (the Process Template Editor's Write into), where the text comes from. */
+.layer-pick { display: inline-flex; align-items: center; gap: 4px; }
+.layer-note { margin: 2px 0 6px; font-size: 12px; }
+.layer-note .overridden { color: var(--vscode-editorWarning-foreground, #cca700); }

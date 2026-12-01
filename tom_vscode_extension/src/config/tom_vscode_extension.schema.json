@@ -6,101 +6,187 @@
     "type": "object",
     "properties": {
         "userConfigPath": {
+            "title": "User-global file",
             "type": "string",
             "description": "Where the user-global overlay is (a YAML file layered between the defaults and the shared files). Placeholders: ${home}, ~, ${tomRoot}, ${workspaceFolder}. Read from the root and workspace layers before the overlay is loaded; in the overlay itself it has no effect.",
             "default": "${home}/.tom/vscode/tom_vscode_extension.user.yaml"
         },
         "bridge": {
+            "title": "Bridge",
             "type": "object",
             "description": "The Dart bridge (tom_bs) and the executables the extension runs. Only the keys below are described here; the bridge profiles and other keys are read as they are.",
             "properties": {
                 "binaryPath": {
+                    "title": "Binary folder per platform",
                     "type": "object",
                     "description": "Per platform (darwin-arm64, win32-x64, …, a family wildcard such as darwin-* or *): the folder ${binaryPath} stands for in the executables.",
                     "additionalProperties": { "type": "string" }
                 },
                 "executables": {
+                    "title": "Executables",
                     "type": "object",
                     "description": "Named executables, each a path per platform (keys as in binaryPath). A bare name means the binary bundled in the extension's bin/<platform>/. Paths may use ~, ${home}, ${workspaceFolder}, ${env:NAME} and ${binaryPath}. A configured file that exists is used before the bundled one (services/dartBinariesStatus.ts).",
                     "properties": {
                         "tom_bs": {
+                            "title": "tom_bs (the Dart bridge)",
                             "type": "object",
                             "description": "The Dart bridge binary (DartScript), as the bridge profiles name it.",
                             "additionalProperties": { "type": "string" }
                         },
                         "tomspecs": {
+                            "title": "tomspecs",
                             "type": "object",
                             "description": "tom_specs_clitool's one binary, which the tools call: the TomSpecs process checks (tomAi_specImportAnswers, tomAi_specRequiredFields, tomAi_specQuestionRegister, tomAi_specFeatureRegister, tomAi_specBlueprintCoverage, tomAi_specProjectIdeaCoverage, tomAi_specAuthorizationCheck, tomAi_specCoverage), CodeSpecs validation (tomAi_specCodeSpecsValidate, the Trace agreement, tomAi_specCodeSpecsStatus) and mapping (tomAi_specCodeSpecsMap); for a platform the extension carries none for.",
                             "additionalProperties": { "type": "string" }
                         },
                         "buildkit": {
+                            "title": "buildkit",
                             "type": "object",
                             "description": "The buildkit binary the project list comes from (tomAi_listProjects, tomAi_getWorkspaceInfo, the project pickers: `buildkit :projects --all --json`). Not bundled; without this entry it is taken from the binaries layer (binaryPath, else <workspace>/tom_binaries/tom/<platform>/) or PATH.",
                             "additionalProperties": { "type": "string" }
                         }
                     },
+                    "additionalProperties": { "type": "object", "additionalProperties": { "type": "string" } }
+                },
+                "current": {
+                    "title": "Current bridge profile",
+                    "type": "string",
+                    "description": "The bridge profile in use (a key of `bridge.profiles`), e.g. `production` or `development`."
+                },
+                "profiles": {
+                    "title": "Bridge profiles",
+                    "type": "object",
+                    "description": "The bridge profiles by name: how tom_bs is started.",
                     "additionalProperties": {
                         "type": "object",
-                        "additionalProperties": { "type": "string" }
+                        "properties": {
+                            "label": { "title": "Label", "type": "string", "description": "The name shown for the profile." },
+                            "executable": {
+                                "title": "Executable",
+                                "type": "string",
+                                "description": "The executable: a name of `bridge.executables` or a path."
+                            },
+                            "args": { "title": "Arguments", "type": "array", "description": "Its arguments.", "items": { "type": "string" } },
+                            "cwd": {
+                                "title": "Working folder",
+                                "type": "string",
+                                "description": "Its working folder (placeholders such as ${workspaceFolder})."
+                            },
+                            "runPubGet": { "title": "Run dart pub get first", "type": "boolean", "description": "Run `dart pub get` before starting." }
+                        }
                     }
+                },
+                "requestTimeout": {
+                    "title": "Request timeout (ms)",
+                    "type": "integer",
+                    "description": "How long a bridge request may take, in milliseconds.",
+                    "minimum": 0
+                },
+                "restartDelay": {
+                    "title": "Restart delay (ms)",
+                    "type": "integer",
+                    "description": "The wait before the bridge is restarted after it stopped, in milliseconds.",
+                    "minimum": 0
+                },
+                "maxRestarts": {
+                    "title": "Restarts at most",
+                    "type": "integer",
+                    "description": "How often the bridge is restarted before the extension gives up.",
+                    "minimum": 0
+                },
+                "cliServerAutostart": {
+                    "title": "CLI server autostart (older place)",
+                    "type": "boolean",
+                    "description": "Older place of the CLI server autostart; read once and moved to the quest's host file (`cliServer.autostart`).",
+                    "deprecated": true
                 }
             },
             "additionalProperties": true
         },
         "processActionTemplates": {
+            "title": "Process action templates",
             "type": "object",
             "description": "The prompt template of the PROCESS view's Proceed button — the only move that runs anything; the other moves only move the state. Edited in the process template editor (@T: Open Process Template Editor). Resolved by the placeholder engine with the chat variables, the process variables of the position being run, and the action variables (${custom-instructions}, ${action-prompt}, ${action-after}, ...). Not set: the built-in default; an empty string queues nothing.",
             "properties": {
-                "proceed": { "type": "string" }
+                "proceed": { "title": "Proceed prompt template", "type": "string", "format": "multiline" }
             },
             "additionalProperties": false
         },
         "review": {
+            "title": "Team review",
             "type": "object",
-            "description": "Team review (SOM review teams): the current user's member id. tomAi_specSetAnswer and marked edits (tomAi_specSetContent / tomAi_specSetFormField with marked) default their author to it; the MD Browser signs the comments written in it with it and marks the user's own comments, changes and answers. Status Page: Team review.",
+            "description": "Team review (SOM review teams): the current user's member id. tomAi_specSetAnswer and marked edits (tomAi_specSetContent / tomAi_specSetFormField with marked) default their author to it; the MD Browser signs the comments written in it with it and marks the user's own comments, changes and answers. Configuration editor: Team review.",
             "properties": {
-                "memberId": { "type": "string", "pattern": "^[a-z0-9_]*$", "description": "The member id (letters a-z, digits, _), as the documents' review teams name members. Empty: unset." }
+                "memberId": {
+                    "title": "Your review member id",
+                    "type": "string",
+                    "pattern": "^[a-z0-9_]*$",
+                    "description": "The member id (letters a-z, digits, _), as the documents' review teams name members. Empty: unset."
+                }
             },
             "additionalProperties": false
         },
         "processNesting": {
+            "title": "Process nesting",
             "type": "object",
-            "description": "Nested processes: a subprocess or branch started from a step is a level on the quest's process stack (src/utils/processStack.ts). No hard limit; a start that takes the stack beyond maxDepth levels above the quest's own process asks for a confirmation. Status Page: Process nesting.",
+            "description": "Nested processes: a subprocess or branch started from a step is a level on the quest's process stack (src/utils/processStack.ts). No hard limit; a start that takes the stack beyond maxDepth levels above the quest's own process asks for a confirmation. Configuration editor: Process nesting.",
             "properties": {
-                "maxDepth": { "type": "integer", "minimum": 0, "default": 5, "description": "The depth above which a start is confirmed (0: every start)." }
+                "maxDepth": {
+                    "title": "Depth before a start is confirmed",
+                    "type": "integer",
+                    "minimum": 0,
+                    "default": 5,
+                    "description": "The depth above which a start is confirmed (0: every start)."
+                }
             },
             "additionalProperties": false
         },
         "assistPrompts": {
+            "title": "Assist prompts",
             "type": "object",
-            "description": "The Assist prompts (src/utils/assistPrompts.ts): Grill me, Explain in detail, Explain a decision, Grill me at a decision, Finish review round, Gate decision, Out of budget, Background work reminder, Promote memory. The templates are edited in the Global Template Editor (category Assist Prompts); the template each use runs is chosen on the Status Page (Assist prompts). A use without a choice runs its default template (ids grill-me, explain-in-detail, explain-decision, grill-me-decision, finish-review-round, gate-decision, out-of-budget, background-work-reminder, promote-memory, seeded at activation), else the built-in text.",
+            "description": "The Assist prompts (src/utils/assistPrompts.ts): Grill me, Explain in detail, Explain a decision, Grill me at a decision, Finish review round, Gate decision, Out of budget, Background work reminder, Promote memory. The templates are edited in the Global Template Editor (category Assist Prompts); the template each use runs is chosen in the Configuration editor (Assist prompts). A use without a choice runs its default template (ids grill-me, explain-in-detail, explain-decision, grill-me-decision, finish-review-round, gate-decision, out-of-budget, background-work-reminder, promote-memory, seeded at activation), else the built-in text.",
             "properties": {
                 "selected": {
+                    "title": "Template per use",
                     "type": "object",
                     "description": "The template id each use runs. Empty or missing: the use's default template.",
                     "properties": {
-                        "grillMe": { "type": "string" },
-                        "explainInDetail": { "type": "string" },
-                        "explainDecision": { "type": "string" },
-                        "grillMeDecision": { "type": "string" },
-                        "finishReviewRound": { "type": "string" },
-                        "gateDecision": { "type": "string" },
-                        "outOfBudget": { "type": "string" },
-                        "backgroundWork": { "type": "string", "description": "The background-work reminder (a queue turn ended while its own background work runs). A template whose text is empty sends no reminder." },
-                        "promoteMemory": { "type": "string", "description": "The prompt the chat panel's Promote memory button queues (setting tomAi.memory.promoteMemoryButton): every host's memory candidates presented, the chosen ones promoted into the curated memory files." }
+                        "grillMe": { "title": "Grill me", "type": "string" },
+                        "explainInDetail": { "title": "Explain in detail", "type": "string" },
+                        "explainDecision": { "title": "Explain a decision", "type": "string" },
+                        "grillMeDecision": { "title": "Grill me at a decision", "type": "string" },
+                        "finishReviewRound": { "title": "Finish review round", "type": "string" },
+                        "gateDecision": { "title": "Gate decision", "type": "string" },
+                        "outOfBudget": { "title": "Out of budget", "type": "string" },
+                        "backgroundWork": {
+                            "title": "Background work reminder",
+                            "type": "string",
+                            "description": "The background-work reminder (a queue turn ended while its own background work runs). A template whose text is empty sends no reminder."
+                        },
+                        "promoteMemory": {
+                            "title": "Promote memory",
+                            "type": "string",
+                            "description": "The prompt the chat panel's Promote memory button queues (setting tomAi.memory.promoteMemoryButton): every host's memory candidates presented, the chosen ones promoted into the curated memory files."
+                        }
                     },
                     "additionalProperties": false
                 },
                 "templates": {
+                    "title": "Assist prompt templates",
                     "type": "array",
                     "items": {
                         "type": "object",
                         "required": ["id", "name", "template"],
                         "properties": {
-                            "id": { "type": "string" },
-                            "name": { "type": "string" },
-                            "description": { "type": "string" },
-                            "template": { "type": "string", "description": "The prompt. Each use fills its own placeholders first (listed in the Global Template Editor); the rest expand as in any prompt." }
+                            "id": { "title": "Id", "type": "string" },
+                            "name": { "title": "Name", "type": "string" },
+                            "description": { "title": "Description", "type": "string" },
+                            "template": {
+                                "title": "Template text",
+                                "type": "string",
+                                "description": "The prompt. Each use fills its own placeholders first (listed in the Global Template Editor); the rest expand as in any prompt.",
+                                "format": "multiline"
+                            }
                         },
                         "additionalProperties": false
                     }
@@ -109,31 +195,34 @@
             "additionalProperties": false
         },
         "questRefresh": {
+            "title": "Quest Refresh",
             "type": "object",
             "description": "Quest Refresh (quest_refresh_implementation_plan.md). An automatic 'refresh prompt' that fires every N prompts to run maintenance work off the recent trail (update overview, prune todos, maintain the deferred list). These settings are GLOBAL (shared across quests); the per-quest activation flag + the prompt counter live in _ai/quests/{questId}/quest-refresh.{hostname}.{questId}.yaml (QuestRefreshStore, host-specific so the shared _ai clone doesn't collide state across machines), not here.",
             "properties": {
-                "anthropic": { "$ref": "#/definitions/questRefreshPanel" },
-                "localLlm": { "$ref": "#/definitions/questRefreshPanel" }
+                "anthropic": { "title": "Anthropic/LLM panel", "$ref": "#/definitions/questRefreshPanel" },
+                "localLlm": { "title": "Local LLM panel (older)", "$ref": "#/definitions/questRefreshPanel" }
             },
             "additionalProperties": false
         },
         "editorListOrder": {
+            "title": "Editor list order",
             "type": "object",
             "description": "The order of the editors' file-based lists (queue templates, reusable prompts, group prompts, roles, role types, processes), per list key: the ids in the order the Up / Down buttons gave them. An entry a list does not name follows the named ones; an id that names no entry is ignored.",
-            "additionalProperties": {
-                "type": "array",
-                "items": { "type": "string" }
-            }
+            "additionalProperties": { "type": "array", "items": { "type": "string" } }
         },
         "todoPanel": {
+            "title": "Todo panel",
             "type": "object",
             "description": "The todo panel's queue items and chat sends.",
             "properties": {
                 "doneNotificationTemplate": {
+                    "title": "Done notification template",
                     "type": "string",
-                    "description": "The text of a todo's done notification when the todo has no notify_prompt of its own: sent when the todo panel that queued the todo had its Done notification box on, or when the todo's on_done notify asks for the filed-by quest and run. It is queued next in the run and session that queued the todo (the queue item's queuedBy), with notify in the filed-by quest and run. Placeholders: ${todoId}, ${todoTitle}, ${todoFile}, ${todoStatus}, ${itemOutcome}, ${itemAnswer}, ${todoLastAnswer}, ${todoOnDone}, ${filedBy}, ${reportTo}, ${senderQuest}, ${senderRun}. Not set: no text — only a notify_prompt is sent, and the todo panel's Done notification box is disabled. Edited in the template editor (Todo — Done Notification)."
+                    "description": "The text of a todo's done notification when the todo has no notify_prompt of its own: sent when the todo panel that queued the todo had its Done notification box on, or when the todo's on_done notify asks for the filed-by quest and run. It is queued next in the run and session that queued the todo (the queue item's queuedBy), with notify in the filed-by quest and run. Placeholders: ${todoId}, ${todoTitle}, ${todoFile}, ${todoStatus}, ${itemOutcome}, ${itemAnswer}, ${todoLastAnswer}, ${todoOnDone}, ${filedBy}, ${reportTo}, ${senderQuest}, ${senderRun}. Not set: no text — only a notify_prompt is sent, and the todo panel's Done notification box is disabled. Edited in the template editor (Todo — Done Notification).",
+                    "format": "multiline"
                 },
                 "dueReminderTime": {
+                    "title": "Reminder time of a due date",
                     "type": "string",
                     "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
                     "description": "The local time (HH:MM) on a todo's due date when its one due reminder goes out (the repeated-todo controller's check, Timed Requests); a check after that time sends it at once. Not set: 09:00."
@@ -142,84 +231,109 @@
             "additionalProperties": false
         },
         "anthropic": {
+            "title": "Anthropic/LLM",
             "type": "object",
             "description": "Anthropic SDK integration (anthropic_sdk_integration.md §14).",
             "properties": {
                 "apiKeyEnvVar": {
+                    "title": "API key variable",
                     "type": "string",
                     "default": "ANTHROPIC_API_KEY",
                     "description": "Environment variable name from which the Anthropic API key is read at runtime. No key material is stored in this file."
                 },
                 "modelPrices": {
+                    "title": "Model prices",
                     "type": "array",
                     "description": "Prices of the direct-API models, USD per million tokens, for the cost in the live trail's usage block and the Status Page's usage totals. A model matches its exact entry, else the longest entry its id starts with (\"claude-opus-5\" prices every claude-opus-5-*). Cache prices default to 0.1x (read) and 1.25x (write) the input price. A model without an entry shows its tokens and no cost. The Agent SDK reports its own cost.",
                     "items": {
                         "type": "object",
                         "required": ["model", "inputPerMTok", "outputPerMTok"],
                         "properties": {
-                            "model": { "type": "string", "minLength": 1, "description": "A model id, or the start of one." },
-                            "inputPerMTok": { "type": "number", "minimum": 0 },
-                            "outputPerMTok": { "type": "number", "minimum": 0 },
-                            "cacheReadPerMTok": { "type": "number", "minimum": 0 },
-                            "cacheWritePerMTok": { "type": "number", "minimum": 0 }
+                            "model": { "title": "Model", "type": "string", "minLength": 1, "description": "A model id, or the start of one." },
+                            "inputPerMTok": { "title": "Input per million tokens", "type": "number", "minimum": 0 },
+                            "outputPerMTok": { "title": "Output per million tokens", "type": "number", "minimum": 0 },
+                            "cacheReadPerMTok": { "title": "Cache read per million tokens", "type": "number", "minimum": 0 },
+                            "cacheWritePerMTok": { "title": "Cache write per million tokens", "type": "number", "minimum": 0 }
                         },
                         "additionalProperties": false
                     }
                 },
                 "parallelToolCallsReminder": {
+                    "title": "Parallel tool calls reminder",
                     "type": "string",
-                    "description": "The reminder the direct transport appends after each round's tool results (a text block after the tool_result blocks) asking the model to make independent tool calls in the same turn. Unset: the built-in text. An empty string turns the reminder off. The send's usage block records the share of turns with more than one tool call."
+                    "description": "The reminder the direct transport appends after each round's tool results (a text block after the tool_result blocks) asking the model to make independent tool calls in the same turn. Unset: the built-in text. An empty string turns the reminder off. The send's usage block records the share of turns with more than one tool call.",
+                    "format": "multiline"
                 },
                 "configurations": {
+                    "title": "Anthropic configurations",
                     "type": "array",
                     "description": "Named Anthropic configurations selectable in the ANTHROPIC/LLM panel section.",
                     "items": { "$ref": "#/definitions/anthropicConfiguration" }
                 },
                 "profiles": {
+                    "title": "Anthropic profiles",
                     "type": "array",
                     "description": "System-prompt profiles. A profile binds a system prompt to a configuration.",
                     "items": { "$ref": "#/definitions/anthropicProfile" }
                 },
                 "userMessageTemplates": {
+                    "title": "User message templates",
                     "type": "array",
                     "description": "The prompt templates, the one template store: every send and queue item takes its template from here (template editor category Anthropic — User Message).",
                     "items": { "$ref": "#/definitions/userMessageTemplate" }
                 },
                 "todoButtonTemplates": {
+                    "title": "Todo buttons",
                     "type": "object",
-                    "description": "The templates of the todo detail's Send / Queue (and Guide me) buttons, which always send on Anthropic: ids of userMessageTemplates. Chosen on the Status Page (Todo buttons).",
+                    "description": "The templates of the todo detail's Send / Queue (and Guide me) buttons, which always send on Anthropic: ids of userMessageTemplates. Chosen in the Configuration editor (Todo buttons).",
                     "properties": {
-                        "userAction": { "type": "string", "description": "For a todo marked user action. Empty: guide-user-action (Guide me through a user action)." },
-                        "other": { "type": "string", "description": "For every other todo. Empty: execute-todo (Execute TODO)." }
+                        "userAction": {
+                            "title": "Template for user-action todos",
+                            "type": "string",
+                            "description": "For a todo marked user action. Empty: guide-user-action (Guide me through a user action)."
+                        },
+                        "other": {
+                            "title": "Template for other todos",
+                            "type": "string",
+                            "description": "For every other todo. Empty: execute-todo (Execute TODO)."
+                        }
                     },
                     "additionalProperties": false
                 },
-                "memory": { "$ref": "#/definitions/anthropicMemory" },
+                "memory": { "title": "Anthropic memory", "$ref": "#/definitions/anthropicMemory" },
                 "transportRetry": {
+                    "title": "Transport retry",
                     "type": "object",
                     "description": "Agent SDK transport retry (agent-sdk-transport.ts). Retries a failed SDK stream, resuming the session with a continuation prompt or repeating on a fresh session when the session id is missing/unknown.",
                     "properties": {
                         "maxAttempts": {
+                            "title": "Attempts at most",
                             "type": "integer",
                             "minimum": 1,
                             "default": 3,
                             "description": "Total attempts including the first. 1 disables retry."
                         },
                         "templateId": {
+                            "title": "Retry prompt template",
                             "type": "string",
                             "description": "Selected continuation-prompt template id (from templates). Empty = built-in default."
                         },
                         "templates": {
+                            "title": "Retry prompt templates",
                             "type": "array",
                             "description": "Continuation-prompt templates (transportRetry category). Bodies typically reference ${errorText} and ${userMessage}.",
                             "items": {
                                 "type": "object",
                                 "properties": {
-                                    "id": { "type": "string" },
-                                    "name": { "type": "string" },
-                                    "description": { "type": "string" },
-                                    "template": { "type": "string" },
-                                    "isDefault": { "type": "boolean", "description": "Marks the template that \"use default\" (empty templateId) resolves to. At most one." }
+                                    "id": { "title": "Id", "type": "string" },
+                                    "name": { "title": "Name", "type": "string" },
+                                    "description": { "title": "Description", "type": "string" },
+                                    "template": { "title": "Template text", "type": "string", "format": "multiline" },
+                                    "isDefault": {
+                                        "title": "The default",
+                                        "type": "boolean",
+                                        "description": "Marks the template that \"use default\" (empty templateId) resolves to. At most one."
+                                    }
                                 },
                                 "required": ["id", "name", "template"],
                                 "additionalProperties": true
@@ -229,15 +343,16 @@
                     "additionalProperties": true
                 },
                 "interactiveQuestionsTemplates": {
+                    "title": "Interactive questions templates",
                     "type": "array",
                     "description": "Fallback templates for the Agent SDK built-in AskUserQuestion tool (agent-sdk-questions.ts). Used as the tool result when a profile does not allow interactive questions (or the user dismisses the picker), telling the agent to proceed autonomously. Bodies may reference ${questions} (a digest of the skipped questions). Selected per-profile via interactiveQuestionsTemplateId.",
                     "items": {
                         "type": "object",
                         "properties": {
-                            "id": { "type": "string" },
-                            "name": { "type": "string" },
-                            "description": { "type": "string" },
-                            "template": { "type": "string" }
+                            "id": { "title": "Id", "type": "string" },
+                            "name": { "title": "Name", "type": "string" },
+                            "description": { "title": "Description", "type": "string" },
+                            "template": { "title": "Template text", "type": "string", "format": "multiline" }
                         },
                         "required": ["id", "name", "template"],
                         "additionalProperties": true
@@ -247,146 +362,187 @@
             "additionalProperties": true
         },
         "compaction": {
+            "title": "History compaction",
             "type": "object",
             "description": "History compaction settings (anthropic_sdk_integration.md §6, §10, §14).",
             "properties": {
                 "disabled": {
+                    "title": "Compaction off",
                     "type": "boolean",
                     "default": false,
                     "description": "Global kill switch. When true, the background build of the quest history (every runEveryNRounds rounds) and its memory extraction are skipped entirely (both direct and Agent SDK transports); Rebuild history and memory still runs on demand. Use when you want the SDK to own conversation state by itself, or when the extra API call per turn isn't worth it."
                 },
                 "compactionModel": {
+                    "title": "Compaction model",
                     "type": "string",
                     "pattern": "^(anthropic|localLlm):.+$",
                     "description": "The model history compaction runs on: 'anthropic:<configuration id>' (any Anthropic configuration — direct API, Agent SDK or VS Code LM — through its own transport) or 'localLlm:<configuration id>'. Unset: no compaction (unless the older llmProvider / llmConfigId pair is set)."
                 },
                 "memoryExtractionModel": {
+                    "title": "Memory extraction model",
                     "type": "string",
                     "pattern": "^(anthropic|localLlm):.+$",
                     "description": "The model memory extraction runs on, written like compactionModel. Unset: no memory extraction (unless the older pair is set)."
                 },
                 "llmProvider": {
+                    "title": "Compaction provider (older)",
                     "type": "string",
                     "enum": ["localLlm", "anthropic"],
                     "description": "Older form, read only when compactionModel / memoryExtractionModel are unset: the provider of the one model both ran on. The Status Page replaces it with the two keys on save."
                 },
                 "llmConfigId": {
+                    "title": "Compaction configuration (older)",
                     "type": "string",
                     "description": "Older form, with llmProvider: the configuration both ran on."
                 },
                 "compactionTemplateId": {
+                    "title": "Compaction template",
                     "type": "string",
                     "description": "Active 'compaction' template id (managed via Global Template Editor)."
                 },
                 "memoryExtractionTemplateId": {
+                    "title": "Memory extraction template",
                     "type": "string",
                     "description": "Active 'memoryExtraction' template id (managed via Global Template Editor)."
                 },
                 "enabledTools": {
+                    "title": "Tools of the compaction",
                     "type": "array",
                     "description": "Restricted tool set for the compaction pass (Local LLM only).",
                     "items": { "type": "string" },
-                    "default": [
-                        "tomAi_readFile", "tomAi_listDirectory",
-                        "tomAi_findFiles", "tomAi_findTextInFiles", "tomAi_getErrors"
-                    ]
+                    "default": ["tomAi_readFile", "tomAi_listDirectory", "tomAi_findFiles", "tomAi_findTextInFiles", "tomAi_getErrors"]
                 },
                 "compactionMaxRounds": {
+                    "title": "Compaction rounds at most",
                     "type": "integer",
                     "minimum": 1,
                     "default": 1,
                     "description": "Maximum tool-call rounds during a single compaction pass."
                 },
                 "maxHistoryTokens": {
+                    "title": "Compacted history: tokens at most",
                     "type": "integer",
                     "minimum": 1000,
                     "default": 8000,
                     "description": "Token budget for trim_and_summary modes."
                 },
                 "historyMaxChars": {
+                    "title": "Compactor input: characters at most",
                     "type": "integer",
                     "minimum": 1000,
                     "default": 24000,
                     "description": "Maximum character size of the history (compacted summary + raw turns) injected into the compaction and memory-extraction prompts. Exposed as ${historyMaxChars} to the compaction template so the LLM targets output within this size."
                 },
                 "memoryMaxChars": {
+                    "title": "Memory extraction input: characters at most",
                     "type": "integer",
                     "minimum": 1000,
                     "default": 8000,
                     "description": "Maximum character size of the existing memory file content injected into the memory-extraction prompt. Older entries beyond this cap are dropped before the LLM sees them."
                 },
                 "toolTrailMaxResultChars": {
+                    "title": "Tool result kept inline: characters at most",
                     "type": "integer",
                     "minimum": 100,
                     "default": 30000,
                     "description": "Per tool-result truncation when injected back into the model's prompt (cut once, when the result arrives). Applies to both Local LLM and Anthropic tool loops. Full bodies are persisted via TrailService and recoverable through `tomAi_readPastToolResult({key})`. Per-configuration overrides take precedence."
                 },
                 "toolTrailKeepRounds": {
+                    "title": "Rounds with full tool results",
                     "type": "integer",
                     "minimum": 0,
                     "default": 2,
                     "description": "Number of most-recent tool-result blocks kept in-message (truncated to toolTrailMaxResultChars each). Older tool_result blocks are replaced with a stub naming the key (e.g. `[Past tool call t14 — tomAi_readFile(...) — 61823 chars. Use tomAi_readPastToolResult({key:'t14'}) to retrieve.]`). Per-configuration overrides take precedence."
                 },
                 "toolTrailCollapseRounds": {
+                    "title": "Rounds before tool results collapse",
                     "type": "integer",
                     "minimum": 0,
                     "default": 30,
                     "description": "Direct API with prompt caching: earlier tool rounds stay exactly as sent until more than this many rounds are kept whole; then every round but the newest toolTrailKeepRounds is stubbed at once, so the cached conversation prefix changes once per batch instead of every round. Without caching every round past toolTrailKeepRounds is stubbed. Per-configuration overrides take precedence."
                 },
                 "toolTrailCollapseChars": {
+                    "title": "Characters before tool results collapse",
                     "type": "integer",
                     "minimum": 0,
                     "default": 300000,
                     "description": "Direct API with prompt caching: collapse (see toolTrailCollapseRounds) also once the results of the rounds kept whole exceed this many characters. Per-configuration overrides take precedence."
                 },
                 "rawTurnsKept": {
+                    "title": "Raw turn pairs kept",
                     "type": "integer",
                     "minimum": 0,
                     "default": 4,
                     "description": "Number of most-recent user/assistant turn pairs (2 messages each) kept verbatim in the prompt. Overflow is folded into the incremental compacted summary via the active compaction template. Together with maxHistoryTokens — turns is primary, tokens is the safety cap. Per-configuration overrides take precedence."
                 },
                 "runEveryNRounds": {
+                    "title": "Build the history every N rounds",
                     "type": "integer",
                     "minimum": 1,
                     "default": 15,
                     "description": "Round-based trigger for compaction + memory extraction. A round = one completed user→assistant exchange. A session's uncompacted-rounds accumulator (compaction_rounds.json in its storage folder, NOT versioned) grows by one round per turn; when it reaches this threshold the quest history is built — the new turns of every host's trail and the newly archived todos are folded into the quest's compacted history (history/compacted_history.md) — and the accumulator clears. Memory extraction runs in the same pass. Also the number of inputs folded per compaction call (Rebuild history and memory too). Single knob; both subsystems share the cadence so the prompt prefix stays cache-stable for runEveryNRounds−1 turns at a time."
                 },
                 "backgroundExtractionEnabled": {
+                    "title": "Background memory extraction",
                     "type": "boolean",
                     "default": true,
                     "description": "Enable implicit llm_extract memory writes after each turn."
                 },
-                "templates": {
-                    "type": "array",
-                    "items": { "$ref": "#/definitions/compactionTemplate" }
-                },
+                "templates": { "title": "Compaction templates", "type": "array", "items": { "$ref": "#/definitions/compactionTemplate" } },
                 "memoryExtractionTemplates": {
+                    "title": "Memory extraction templates",
                     "type": "array",
                     "items": { "$ref": "#/definitions/memoryExtractionTemplate" }
+                },
+                "fullTrailMaxTurns": {
+                    "title": "Full trail: turns read at most",
+                    "type": "integer",
+                    "description": "The turns of the full trail the history build reads at most.",
+                    "minimum": 0
+                },
+                "runMemoryExtractionOnCompaction": {
+                    "title": "Extract memory on compaction",
+                    "type": "boolean",
+                    "description": "Extract memory candidates whenever the history is compacted."
+                },
+                "rebuildFromLastNPrompts": {
+                    "title": "Rebuild from the last N prompts",
+                    "type": "integer",
+                    "description": "A rebuild of the history starts from the last this many prompts.",
+                    "minimum": 0
+                },
+                "archiveHistoryEveryTurn": {
+                    "title": "Archive the history every turn",
+                    "type": "boolean",
+                    "description": "Archive the history after every turn."
                 }
             },
             "additionalProperties": true
         },
         "memory": {
+            "title": "Memory (Local LLM)",
             "type": "object",
             "description": "Memory settings: the quest memory, _ai/quests/<quest>/memory/ — curated files and one candidates file per host (anthropic_sdk_integration.md §5, §14).",
             "properties": {
                 "enabled": {
+                    "title": "Memory on",
                     "type": "boolean",
                     "default": true,
                     "description": "Master switch for the memory subsystem."
                 },
                 "maxInjectedTokens": {
+                    "title": "Memory in the prompt: tokens at most",
                     "type": "integer",
                     "minimum": 0,
                     "default": 3000,
                     "description": "Token cap for the ${memory} / ${memory-quest} placeholders. Memory is no longer auto-injected into the system prompt — add the placeholder to your profile's system prompt or user-message template to opt in."
                 },
                 "keywordTriggers": {
+                    "title": "Keyword triggers",
                     "type": "object",
                     "properties": {
-                        "remember": { "type": "boolean", "default": true },
-                        "forget": { "type": "boolean", "default": true }
+                        "remember": { "title": "\"Remember\" saves a fact", "type": "boolean", "default": true },
+                        "forget": { "title": "\"Forget\" removes a fact", "type": "boolean", "default": true }
                     },
                     "additionalProperties": false
                 }
@@ -394,42 +550,282 @@
             "additionalProperties": true
         },
         "trail": {
+            "title": "AI trail",
             "type": "object",
             "description": "The AI trail: raw (one file per prompt, answer, payload and tool call), summary (where the compact trail pair is written) and compact (its limit).",
             "properties": {
-                "raw": { "$ref": "#/properties/tomAi.trail.raw" },
+                "raw": { "title": "Raw trail", "$ref": "#/definitions/trailRaw" },
                 "compact": {
+                    "title": "Compact trail",
                     "type": "object",
                     "description": "The compact trail: this machine's trail of a quest, history/trail.<host>.md, one block per prompt/answer turn of every session that contributes to trail and memory, oldest first.",
                     "properties": {
-                        "maxEntries": { "type": "integer", "minimum": 1, "default": 2000, "description": "The prompt / answer turns the host trail keeps (inner steps are not turns). Beyond it the oldest are dropped on the next write, but only those the quest's history covers (history/history.watermark.json); without a history nothing is dropped." }
+                        "maxEntries": {
+                            "title": "Turns per file",
+                            "type": "integer",
+                            "minimum": 1,
+                            "default": 2000,
+                            "description": "The prompt / answer turns the host trail keeps (inner steps are not turns). Beyond it the oldest are dropped on the next write, but only those the quest's history covers (history/history.watermark.json); without a history nothing is dropped."
+                        }
                     },
                     "additionalProperties": false
+                },
+                "summary": {
+                    "title": "Summary trail",
+                    "type": "object",
+                    "description": "The summary trail: one prompts file and one answers file per quest and subsystem.",
+                    "properties": {
+                        "enabled": { "title": "Summary trail on", "type": "boolean", "description": "Write the summary trail." },
+                        "promptsFilePattern": {
+                            "title": "Prompts file",
+                            "type": "string",
+                            "description": "Where the prompts go (placeholders ${ai}, ${quest}, ${subsystem})."
+                        },
+                        "answersFilePattern": {
+                            "title": "Answers file",
+                            "type": "string",
+                            "description": "Where the answers go (placeholders ${ai}, ${quest}, ${subsystem})."
+                        }
+                    }
+                },
+                "toolResultsMaxAgeDays": {
+                    "title": "Stored tool results: days kept",
+                    "type": "integer",
+                    "description": "Stored tool results older than this many days are pruned (0: no age limit).",
+                    "minimum": 0
+                },
+                "toolResultsMaxPerSession": {
+                    "title": "Stored tool results per session",
+                    "type": "integer",
+                    "description": "At most this many stored tool results per session, the newest kept (0: no limit).",
+                    "minimum": 0
+                },
+                "maxRawFiles": {
+                    "title": "Raw files per folder (older place)",
+                    "type": "integer",
+                    "description": "Older place of the raw trail's file limit; read only while `trail.raw.maxRawFiles` is unset.",
+                    "minimum": 0,
+                    "deprecated": true
                 }
             },
             "additionalProperties": true
         },
-        "tomAi.trail.raw": {
+        "userName": {
+            "title": "User name",
+            "type": "string",
+            "description": "The user's name in prompts and todo records (`${username}` resolves to the OS user)."
+        },
+        "localLlm": {
+            "title": "Local LLM",
             "type": "object",
-            "description": "Raw trail subsystem configuration (anthropic_sdk_integration.md §4, §14).",
+            "description": "Local LLM (Ollama / OpenAI-compatible) configurations, used through an Anthropic profile whose configuration is one of them.",
             "properties": {
-                "enabled": { "type": "boolean", "default": true },
-                "maxEntries": { "type": "integer", "minimum": 1, "default": 1000, "description": "Raw trail key kept for older configs; it does not limit the compact trail (trail.compact.maxEntries does). The raw trail's file limit is maxRawFiles." },
-                "maxRawFiles": { "type": "integer", "minimum": 1, "default": 1000, "description": "Max total raw trail files (prompt, answer, payload, tool_request, tool_answer combined) per quest directory. Oldest files are deleted when the limit is exceeded." },
-                "toolResultsMaxAgeDays": { "type": "integer", "minimum": 0, "default": 30, "description": "The stored tool results of a session (history/<host>/sessions/<session>/trail/tool_results/t<n>.json, read back by tomAi_readPastToolResult) older than this many days are pruned after each send. 0: no age limit." },
-                "toolResultsMaxPerSession": { "type": "integer", "minimum": 0, "default": 1000, "description": "At most this many stored tool results per session, the newest; the older ones are pruned after each send. 0: no count limit." },
-                "stripThinking": { "type": "boolean", "default": false },
-                "paths": {
+                "configurations": {
+                    "title": "LLM configurations",
+                    "type": "array",
+                    "description": "The Local LLM configurations (id, name, URL, API style, model, …).",
+                    "items": { "type": "object" }
+                }
+            }
+        },
+        "aiConversation": {
+            "title": "AI conversation (older)",
+            "type": "object",
+            "description": "Older settings of the AI conversation; only `aiConversation.telegram` is still read, once, as the source of the quest's Telegram settings.",
+            "properties": {
+                "telegram": {
+                    "title": "Telegram (older place)",
                     "type": "object",
-                    "properties": {
-                        "localLlm": { "type": "string", "default": "${ai}/trail/localllm/${quest}" },
-                        "lmApi": { "type": "string", "default": "${ai}/trail/lm-api/${quest}" },
-                        "anthropic": { "type": "string", "default": "${ai}/trail/anthropic/${quest}" }
-                    },
-                    "additionalProperties": false
+                    "description": "Older shared Telegram settings, migrated into the quest's files.",
+                    "deprecated": true
                 }
             },
-            "additionalProperties": true
+            "deprecated": true
+        },
+        "windowStatus": {
+            "title": "Window status",
+            "type": "object",
+            "description": "The WINDOW STATUS view.",
+            "properties": {
+                "localFolder": {
+                    "title": "Status files folder",
+                    "type": "string",
+                    "description": "Where the windows write their status files (supports ${ai})."
+                }
+            }
+        },
+        "externalApplications": {
+            "title": "External applications",
+            "type": "object",
+            "description": "External applications that open files by extension.",
+            "properties": {
+                "mappings": {
+                    "title": "Applications by file extension",
+                    "type": "array",
+                    "description": "Which application opens which file extensions.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "extensions": {
+                                "title": "Extensions",
+                                "type": "array",
+                                "description": "The file extensions, e.g. \".md\".",
+                                "items": { "type": "string" }
+                            },
+                            "executable": { "title": "Executable", "type": "string", "description": "The program to run." },
+                            "label": { "title": "Label", "type": "string", "description": "The name shown in the Open with menu." }
+                        }
+                    }
+                }
+            }
+        },
+        "commandlines": {
+            "title": "Commandlines",
+            "type": "array",
+            "description": "The saved commandlines of the commandline menu (command, description, working folder, post actions).",
+            "items": { "type": "object" }
+        },
+        "commandlinePostActions": {
+            "title": "Commandline post actions",
+            "type": "array",
+            "description": "The actions a commandline may run after it finished (a VS Code command with a label).",
+            "items": { "type": "object" }
+        },
+        "favorites": {
+            "title": "Favorites",
+            "type": "array",
+            "description": "The favorites of the chord menu: a key, a label and the command it runs.",
+            "items": { "type": "object" }
+        },
+        "issuePanels": {
+            "title": "Issues and Tests panels",
+            "type": "object",
+            "description": "The @WS Issues and Tests panels.",
+            "properties": {
+                "common": {
+                    "title": "Both panels",
+                    "type": "object",
+                    "description": "Settings both panels share.",
+                    "properties": {
+                        "columnLabels": {
+                            "title": "Column headings",
+                            "type": "object",
+                            "description": "The column headings by column id.",
+                            "additionalProperties": { "type": "string" }
+                        },
+                        "growthPriority": {
+                            "title": "Columns that grow first",
+                            "type": "array",
+                            "description": "Which columns grow first when the panel widens.",
+                            "items": { "type": "string" }
+                        }
+                    }
+                },
+                "issueKit": {
+                    "title": "Issues panel",
+                    "type": "object",
+                    "description": "The Issues panel.",
+                    "properties": {
+                        "provider": { "title": "Provider", "type": "string", "description": "The issue provider, e.g. github." },
+                        "scanWorkspace": {
+                            "title": "Find repositories in the workspace",
+                            "type": "boolean",
+                            "description": "Find the repositories from the workspace's git remotes."
+                        },
+                        "allReposOption": {
+                            "title": "Offer all repositories",
+                            "type": "boolean",
+                            "description": "Offer \"all repositories\" in the repository picker."
+                        },
+                        "excludeRepos": {
+                            "title": "Repositories left out",
+                            "type": "array",
+                            "description": "Repositories left out (owner/name).",
+                            "items": { "type": "string" }
+                        },
+                        "additionalRepos": {
+                            "title": "Repositories added",
+                            "type": "array",
+                            "description": "Repositories added (owner/name, optionally \"Label:owner/name\").",
+                            "items": { "type": "string" }
+                        },
+                        "statuses": {
+                            "title": "Statuses and colours",
+                            "type": "array",
+                            "description": "The statuses with their colour, e.g. \"open[green]\".",
+                            "items": { "type": "string" }
+                        },
+                        "defaultColumns": { "title": "Columns shown", "type": "string", "description": "The columns shown by default, comma-separated." },
+                        "availableColumns": {
+                            "title": "Columns available",
+                            "type": "array",
+                            "description": "Every column with its style and widths, e.g. \"title{normal}[150,400]*\".",
+                            "items": { "type": "string" }
+                        },
+                        "labels": {
+                            "title": "Labels",
+                            "type": "array",
+                            "description": "The labels offered, e.g. \"quicklabel=Flaky\".",
+                            "items": { "type": "string" }
+                        }
+                    }
+                },
+                "testkit": {
+                    "title": "Tests panel",
+                    "type": "object",
+                    "description": "The Tests panel.",
+                    "properties": {
+                        "provider": { "title": "Provider", "type": "string", "description": "The issue provider, e.g. github." },
+                        "scanWorkspace": {
+                            "title": "Find repositories in the workspace",
+                            "type": "boolean",
+                            "description": "Find the repositories from the workspace's git remotes."
+                        },
+                        "allReposOption": {
+                            "title": "Offer all repositories",
+                            "type": "boolean",
+                            "description": "Offer \"all repositories\" in the repository picker."
+                        },
+                        "excludeRepos": {
+                            "title": "Repositories left out",
+                            "type": "array",
+                            "description": "Repositories left out (owner/name).",
+                            "items": { "type": "string" }
+                        },
+                        "additionalRepos": {
+                            "title": "Repositories added",
+                            "type": "array",
+                            "description": "Repositories added (owner/name, optionally \"Label:owner/name\").",
+                            "items": { "type": "string" }
+                        },
+                        "statuses": {
+                            "title": "Statuses and colours",
+                            "type": "array",
+                            "description": "The statuses with their colour, e.g. \"open[green]\".",
+                            "items": { "type": "string" }
+                        },
+                        "defaultColumns": { "title": "Columns shown", "type": "string", "description": "The columns shown by default, comma-separated." },
+                        "availableColumns": {
+                            "title": "Columns available",
+                            "type": "array",
+                            "description": "Every column with its style and widths, e.g. \"title{normal}[150,400]*\".",
+                            "items": { "type": "string" }
+                        },
+                        "labels": {
+                            "title": "Labels",
+                            "type": "array",
+                            "description": "The labels offered, e.g. \"quicklabel=Flaky\".",
+                            "items": { "type": "string" }
+                        }
+                    }
+                }
+            }
+        },
+        "stateMachines": {
+            "title": "State machines",
+            "type": "object",
+            "description": "The state machines of the chord menu: commands that toggle a window state step by step.",
+            "additionalProperties": { "type": "object" }
         }
     },
     "additionalProperties": true,
@@ -439,15 +835,18 @@
             "description": "Per-panel Quest Refresh configuration. Global (shared across quests).",
             "properties": {
                 "promptInterval": {
+                    "title": "Every N prompts",
                     "type": "integer",
                     "minimum": 0,
                     "default": 0,
                     "description": "Number of prompts between refreshes. 0 (default) = never auto-refresh."
                 },
                 "refreshPrompt": {
+                    "title": "Refresh prompt",
                     "type": "string",
                     "default": "",
-                    "description": "The refresh prompt text dispatched through the panel's transport when the interval elapses. On the anthropic panel, ${refreshSessions} is replaced by the list of session live trails written since the last refresh, newest first (appended when the prompt does not hold it)."
+                    "description": "The refresh prompt text dispatched through the panel's transport when the interval elapses. On the anthropic panel, ${refreshSessions} is replaced by the list of session live trails written since the last refresh, newest first (appended when the prompt does not hold it).",
+                    "format": "multiline"
                 }
             },
             "additionalProperties": false
@@ -456,55 +855,90 @@
             "type": "object",
             "required": ["id", "name", "model"],
             "properties": {
-                "id": { "type": "string", "description": "Stable identifier for cross-references." },
-                "name": { "type": "string", "description": "Human label shown in dropdowns." },
-                "model": { "type": "string", "description": "Anthropic model id (e.g. claude-sonnet-4-6)." },
-                "maxTokens": { "type": "integer", "minimum": 1, "default": 8192 },
-                "temperature": { "type": "number", "minimum": 0, "maximum": 2 },
+                "id": { "title": "Id", "type": "string", "description": "Stable identifier for cross-references." },
+                "name": { "title": "Name", "type": "string", "description": "Human label shown in dropdowns." },
+                "model": { "title": "Model", "type": "string", "description": "Anthropic model id (e.g. claude-sonnet-4-6)." },
+                "maxTokens": { "title": "Response tokens at most", "type": "integer", "minimum": 1, "default": 8192 },
+                "temperature": { "title": "Temperature", "type": "number", "minimum": 0, "maximum": 2 },
                 "memoryToolsEnabled": {
+                    "title": "Memory tools",
                     "type": "boolean",
                     "default": false,
                     "description": "Expose memory read/write tools to the model."
                 },
                 "historyMode": {
+                    "title": "History mode",
                     "type": "string",
                     "enum": ["sdk-managed", "full", "summary", "trim_and_summary", "llm_extract"],
                     "default": "sdk-managed"
                 },
-                "maxHistoryTokens": { "type": "integer", "minimum": 0 },
-                "historyMaxChars": { "type": "integer", "minimum": 1000, "description": "Per-configuration override for compaction.historyMaxChars." },
-                "memoryMaxChars": { "type": "integer", "minimum": 1000, "description": "Per-configuration override for compaction.memoryMaxChars." },
-                "rawTurnsKept": { "type": "integer", "minimum": 0, "description": "Per-configuration override for compaction.rawTurnsKept (raw turn pairs kept inline)." },
-                "toolTrailMaxResultChars": { "type": "integer", "minimum": 100, "description": "Per-configuration override for compaction.toolTrailMaxResultChars." },
-                "toolTrailKeepRounds": { "type": "integer", "minimum": 0, "description": "Per-configuration override for compaction.toolTrailKeepRounds." },
-                "toolTrailCollapseRounds": { "type": "integer", "minimum": 0, "description": "Per-configuration override for compaction.toolTrailCollapseRounds." },
-                "toolTrailCollapseChars": { "type": "integer", "minimum": 0, "description": "Per-configuration override for compaction.toolTrailCollapseChars." },
-                "maxRounds": { "type": "integer", "minimum": 1, "default": 10 },
-                "memoryExtractionTemplateId": { "type": "string" },
+                "maxHistoryTokens": { "title": "Max history tokens", "type": "integer", "minimum": 0 },
+                "historyMaxChars": {
+                    "title": "History max chars",
+                    "type": "integer",
+                    "minimum": 1000,
+                    "description": "Per-configuration override for compaction.historyMaxChars."
+                },
+                "memoryMaxChars": {
+                    "title": "Memory max chars",
+                    "type": "integer",
+                    "minimum": 1000,
+                    "description": "Per-configuration override for compaction.memoryMaxChars."
+                },
+                "rawTurnsKept": {
+                    "title": "Raw turns kept",
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Per-configuration override for compaction.rawTurnsKept (raw turn pairs kept inline)."
+                },
+                "toolTrailMaxResultChars": {
+                    "title": "Tool trail max result chars",
+                    "type": "integer",
+                    "minimum": 100,
+                    "description": "Per-configuration override for compaction.toolTrailMaxResultChars."
+                },
+                "toolTrailKeepRounds": {
+                    "title": "Tool trail keep rounds",
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Per-configuration override for compaction.toolTrailKeepRounds."
+                },
+                "toolTrailCollapseRounds": {
+                    "title": "Tool trail collapse rounds",
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Per-configuration override for compaction.toolTrailCollapseRounds."
+                },
+                "toolTrailCollapseChars": {
+                    "title": "Tool trail collapse chars",
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Per-configuration override for compaction.toolTrailCollapseChars."
+                },
+                "maxRounds": { "title": "Tool rounds at most", "type": "integer", "minimum": 1, "default": 10 },
+                "memoryExtractionTemplateId": { "title": "Memory extraction template", "type": "string" },
                 "promptCachingEnabled": {
+                    "title": "Prompt caching",
                     "type": "boolean",
                     "default": false,
                     "description": "Send the system prompt as cache_control blocks for prompt caching (anthropic_sdk_integration.md §16)."
                 },
                 "transport": {
+                    "title": "Transport",
                     "type": "string",
                     "enum": ["direct", "agentSdk", "vscodeLm"],
                     "default": "direct",
                     "description": "Backend selector (anthropic_sdk_integration.md §18, multi_transport_prompt_queue_revised.md §4.2). 'direct' uses @anthropic-ai/sdk with apiKeyEnvVar. 'agentSdk' routes through @anthropic-ai/claude-agent-sdk, inheriting auth from the host Claude Code install and delegating tool-use loop, prompt caching, and compaction to the SDK. 'vscodeLm' routes through vscode.lm.selectChatModels/sendRequest — model is pinned at configure-time via the vscodeLm options below."
                 },
                 "vscodeLm": {
+                    "title": "VS Code LM",
                     "type": "object",
                     "description": "VS Code LM API options; applies when transport === 'vscodeLm'. Model identity is pinned at configure-time.",
                     "properties": {
-                        "vendor": {
-                            "type": "string",
-                            "description": "Provider vendor id (e.g. 'copilot')."
-                        },
-                        "family": {
-                            "type": "string",
-                            "description": "Model family (e.g. 'gpt-4o', 'claude-sonnet-4.5')."
-                        },
+                        "vendor": { "title": "Vendor", "type": "string", "description": "Provider vendor id (e.g. 'copilot')." },
+                        "family": { "title": "Family", "type": "string", "description": "Model family (e.g. 'gpt-4o', 'claude-sonnet-4.5')." },
                         "modelId": {
+                            "title": "Model id",
                             "type": "string",
                             "description": "Exact model id within the (vendor, family) pair. Picked at configure-time from vscode.lm.selectChatModels() results."
                         }
@@ -513,25 +947,26 @@
                     "additionalProperties": false
                 },
                 "agentSdk": {
+                    "title": "Agent SDK",
                     "type": "object",
                     "description": "Agent SDK specific options; ignored when transport !== 'agentSdk'.",
                     "properties": {
                         "permissionMode": {
+                            "title": "Permission mode",
                             "type": "string",
                             "enum": ["default", "acceptEdits", "plan", "bypassPermissions"],
                             "default": "default",
                             "description": "SDK permission mode. 'default' prompts for dangerous ops via canUseTool; 'acceptEdits' auto-accepts file edits; 'plan' never executes tools; 'bypassPermissions' disables prompts entirely."
                         },
                         "settingSources": {
+                            "title": "Setting sources",
                             "type": "array",
-                            "items": {
-                                "type": "string",
-                                "enum": ["user", "project", "local"]
-                            },
+                            "items": { "type": "string", "enum": ["user", "project", "local"] },
                             "default": [],
                             "description": "Which filesystem settings layers the SDK should load. Empty array = isolation mode (no filesystem settings)."
                         },
                         "maxTurns": {
+                            "title": "Turns at most",
                             "type": "integer",
                             "minimum": 1,
                             "description": "Turn cap for the agent loop. When omitted, the configuration's maxRounds is used."
@@ -540,12 +975,13 @@
                     "additionalProperties": false
                 },
                 "compactionOverride": {
+                    "title": "Compaction for this configuration",
                     "type": "string",
                     "enum": ["default", "on", "off"],
                     "default": "default",
                     "description": "Per-configuration override for the global 'Disable compaction & memory extraction' checkbox. 'default' uses the global flag; 'on' forces compaction ON for this configuration; 'off' forces compaction OFF."
                 },
-                "isDefault": { "type": "boolean", "default": false }
+                "isDefault": { "title": "The default", "type": "boolean", "default": false }
             }
         },
         "anthropicProfile": {
@@ -553,133 +989,168 @@
             "required": ["id", "name", "systemPrompt"],
             "properties": {
                 "outOfBudget": {
+                    "title": "Out of budget",
                     "type": "object",
                     "description": "When a queued prompt on this profile stops because the API credit balance is too low: continue on fallbackProfileId (the stopped stage is sent there with a note naming this profile, its session and the session's live trail), without asking when autoSwitch is true. Absent: the queue item stops and offers a profile picker, Continue on profile and Resend.",
                     "properties": {
-                        "fallbackProfileId": { "type": "string", "description": "The Anthropic profile the work continues on." },
-                        "autoSwitch": { "type": "boolean", "default": false, "description": "Continue on fallbackProfileId by itself, so the prompt is not interrupted." }
+                        "fallbackProfileId": { "title": "Fallback profile", "type": "string", "description": "The Anthropic profile the work continues on." },
+                        "autoSwitch": {
+                            "title": "Auto switch",
+                            "type": "boolean",
+                            "default": false,
+                            "description": "Continue on fallbackProfileId by itself, so the prompt is not interrupted."
+                        }
                     },
                     "additionalProperties": false
                 },
-                "id": { "type": "string" },
-                "name": { "type": "string" },
-                "description": { "type": "string" },
-                "systemPrompt": { "type": ["string", "null"] },
-                "configurationId": { "type": "string", "description": "Default configuration id for this profile." },
-                "toolsEnabled": { "type": "boolean", "description": "If true (default), expose every tool in ALL_SHARED_TOOLS. Uncheck to pick a profile-specific subset via enabledTools below." },
+                "id": { "title": "Id", "type": "string" },
+                "name": { "title": "Name", "type": "string" },
+                "description": { "title": "Description", "type": "string" },
+                "systemPrompt": { "title": "System prompt", "type": ["string", "null"] },
+                "configurationId": { "title": "Configuration", "type": "string", "description": "Default configuration id for this profile." },
+                "toolsEnabled": {
+                    "title": "Tools enabled",
+                    "type": "boolean",
+                    "description": "If true (default), expose every tool in ALL_SHARED_TOOLS. Uncheck to pick a profile-specific subset via enabledTools below."
+                },
                 "enabledTools": {
+                    "title": "Enabled tools",
                     "type": "array",
                     "items": { "type": "string" },
                     "description": "Profile-level tool subset. Only used when toolsEnabled is false."
                 },
                 "coreTools": {
+                    "title": "Core tools",
                     "type": "array",
                     "items": { "type": "string" },
                     "description": "Tools added to the core set: always sent in full. On the direct transport every tool outside the core set and the prompt's `<!-- tools: … -->` directive is deferred and found by tool search; on Local LLM / VS Code LM a prompt with a directive gets the core set plus its tools."
                 },
-                "toolSearch": { "type": "boolean", "description": "Direct transport: defer the tools outside the core set and add the server-side tool search (default true). false sends every tool in full." },
-                "maxRounds": { "type": "integer", "minimum": 1 },
-                "historyMode": { "type": ["string", "null"] },
+                "toolSearch": {
+                    "title": "Tool search",
+                    "type": "boolean",
+                    "description": "Direct transport: defer the tools outside the core set and add the server-side tool search (default true). false sends every tool in full."
+                },
+                "maxRounds": { "title": "Tool rounds at most", "type": "integer", "minimum": 1 },
+                "historyMode": { "title": "History mode", "type": ["string", "null"] },
                 "backgroundWaitLimitMinutes": {
+                    "title": "Background work: wait at most (minutes)",
                     "type": "number",
                     "minimum": 0,
                     "default": 360,
                     "description": "The longest a prompt-queue turn waits for its own background work before it ends with a hint naming what still runs, in minutes: the Agent SDK's background tasks (alive while the CLI lists them) and, on the direct API and Local LLM, the tomAi_runCommandStream handles it started (alive while their process group exists). 0 = do not wait. A queue item's own backgroundWaitLimitMinutes wins."
                 },
                 "thinking": {
+                    "title": "Thinking",
                     "type": "string",
                     "enum": ["adaptive", "off"],
                     "description": "Thinking. 'adaptive' sends thinking: {type: 'adaptive'} on current models ({type: 'enabled', budget_tokens: legacyThinkingBudgetTokens} on Haiku 4.5 and older); 'off' sends {type: 'disabled'} where the model allows it (not Opus 5.5 / Fable, nor Opus 5 at effort xhigh / max). Absent: no thinking parameter, the model's default. Passed to the Agent SDK as its thinking option."
                 },
                 "effort": {
+                    "title": "Effort",
                     "type": "string",
                     "enum": ["low", "medium", "high", "xhigh", "max"],
                     "description": "Effort, sent as output_config.effort on the direct transport and as the Agent SDK's effort option. Absent: the model's default (medium on Opus 5.5, high elsewhere). A level the model does not take is left out."
                 },
                 "legacyThinkingBudgetTokens": {
+                    "title": "Thinking budget tokens (older)",
                     "type": "integer",
                     "minimum": 1024,
                     "default": 8192,
                     "description": "Thinking budget used only on models without adaptive thinking (Haiku 4.5, the 4.5 models and older) when thinking is 'adaptive'."
                 },
                 "promptCachingEnabled": {
+                    "title": "Prompt caching",
                     "type": "boolean",
                     "default": true,
                     "description": "Prompt caching for this profile. Overrides configuration.promptCachingEnabled. Default on at the profile level to reduce latency / cost."
                 },
                 "toolApprovalMode": {
+                    "title": "Tool approval",
                     "type": "string",
                     "enum": ["always", "acceptEdits", "never"],
                     "default": "always",
                     "description": "Approval gate for write tool calls. 'always' shows the approval bar before every write tool (the user can elevate a single approval to the full session via the 'Allow All (session)' button at the bar). 'acceptEdits' lets the file edits through without asking (tomAi_editFile, multiEditFile, createFile, moveFile, applyEdit, notebookEdit, rename; Claude Code's Edit, Write, MultiEdit, NotebookEdit) and asks for the rest — commands, git, deleting, every other writer — on every transport; on the Agent SDK transport it runs in permissionMode=acceptEdits. 'never' skips the gate entirely (dangerous); on the Agent SDK transport it also forces permissionMode=bypassPermissions."
                 },
                 "systemPromptMode": {
+                    "title": "System prompt mode",
                     "type": "string",
                     "enum": ["replace", "append"],
                     "default": "replace",
                     "description": "Agent SDK transport only. 'replace' sends the profile's system prompt instead of Claude Code's default one; 'append' keeps Claude Code's default prompt and appends the profile's (the SDK's claude_code preset with append). Absent: replace."
                 },
                 "settingSources": {
+                    "title": "Setting sources",
                     "type": "array",
                     "items": { "type": "string", "enum": ["user", "project", "local"] },
                     "uniqueItems": true,
                     "description": "Agent SDK transport only: which of Claude Code's settings the SDK loads (user: ~/.claude; project: the workspace's .claude/ and CLAUDE.md; local: .claude/settings.local.json and CLAUDE.local.md). Set, they win over the configuration's agentSdk.settingSources; absent, the configuration's apply."
                 },
                 "useBuiltInTools": {
+                    "title": "Built-in tools",
                     "type": "boolean",
                     "default": false,
                     "description": "Agent SDK transport only: expose Claude Code's built-in tool preset (Read, Write, Edit, Glob, Grep, Bash, WebFetch, etc.) and automatically suppress extension tools that duplicate them. No effect on the direct Anthropic SDK."
                 },
                 "autoInjectMemory": {
+                    "title": "Memory in the prompt",
                     "type": "boolean",
                     "default": false,
                     "description": "When true, append a `## Memory\\n\\n${memory}` section to the resolved system prompt automatically. When false (default), memory is only injected when the profile explicitly references `${memory}` / `${memory-quest}` in its System Prompt, User Prompt Wrapper, or user-message template. Note: recursive expansion may still inline memory through file-injection placeholders like `${quest-description}` if those files contain memory tokens — audit those files separately."
                 },
                 "allowInteractiveQuestions": {
+                    "title": "Interactive questions",
                     "type": "boolean",
                     "default": false,
                     "description": "Agent SDK transport only: when the agent calls the built-in AskUserQuestion tool, show a VS Code QuickPick per question and feed the user's selections back to the model. When false (default), the questions are answered with the fallback template (interactiveQuestionsTemplateId), telling the agent to proceed autonomously. Requires useBuiltInTools; has no effect when toolApprovalMode is 'never' (canUseTool is not fired under bypassPermissions)."
                 },
                 "interactiveQuestionsTemplateId": {
+                    "title": "Interactive questions template",
                     "type": "string",
                     "description": "Selected fallback template id (from anthropic.interactiveQuestionsTemplates) returned to the agent when interactive questions are disabled or the user dismisses the picker. Empty = built-in default."
                 },
-                "isDefault": { "type": "boolean" }
+                "isDefault": { "title": "The default", "type": "boolean" }
             }
         },
         "userMessageTemplate": {
             "type": "object",
             "required": ["id", "name", "template"],
             "properties": {
-                "id": { "type": "string" },
-                "name": { "type": "string" },
-                "description": { "type": "string" },
-                "template": { "type": "string", "description": "Supports ${userMessage} and other resolver placeholders." },
-                "isDefault": { "type": "boolean" }
+                "id": { "title": "Id", "type": "string" },
+                "name": { "title": "Name", "type": "string" },
+                "description": { "title": "Description", "type": "string" },
+                "template": {
+                    "title": "Template text",
+                    "type": "string",
+                    "description": "Supports ${userMessage} and other resolver placeholders.",
+                    "format": "multiline"
+                },
+                "isDefault": { "title": "The default", "type": "boolean" }
             }
         },
         "anthropicMemory": {
             "type": "object",
             "description": "Cross-config memory defaults applied when a configuration does not override them.",
             "properties": {
-                "memoryToolsEnabled": { "type": "boolean" },
-                "memoryExtractionTemplateId": { "type": "string" },
+                "memoryToolsEnabled": { "title": "Memory tools", "type": "boolean" },
+                "memoryExtractionTemplateId": { "title": "Memory extraction template", "type": "string" },
                 "autoExtractMode": {
+                    "title": "Auto-extract on history mode",
                     "type": "string",
                     "enum": ["never", "summary", "trim_and_summary", "llm_extract", "all"]
                 },
-                "maxInjectedTokens": { "type": "integer", "minimum": 0 }
+                "maxInjectedTokens": { "title": "Memory in the prompt: tokens at most", "type": "integer", "minimum": 0 }
             }
         },
         "compactionTemplate": {
             "type": "object",
             "required": ["id", "name", "template", "targetMode"],
             "properties": {
-                "id": { "type": "string" },
-                "name": { "type": "string" },
-                "description": { "type": "string" },
-                "template": { "type": "string" },
+                "id": { "title": "Id", "type": "string" },
+                "name": { "title": "Name", "type": "string" },
+                "description": { "title": "Description", "type": "string" },
+                "template": { "title": "Template text", "type": "string", "format": "multiline" },
                 "targetMode": {
+                    "title": "History mode it serves",
                     "type": "string",
                     "enum": ["all", "summary", "trim_and_summary", "llm_extract"]
                 }
@@ -689,12 +1160,63 @@
             "type": "object",
             "required": ["id", "name", "template", "targetFile"],
             "properties": {
-                "id": { "type": "string" },
-                "name": { "type": "string" },
-                "description": { "type": "string" },
-                "template": { "type": "string" },
-                "targetFile": { "type": "string", "description": "The curated file of the quest memory, _ai/quests/<quest>/memory/ (e.g. facts.md), the template's candidates are meant for. The extraction writes them to this host's candidates.<host>.md in that folder, each naming this file." }
+                "id": { "title": "Id", "type": "string" },
+                "name": { "title": "Name", "type": "string" },
+                "description": { "title": "Description", "type": "string" },
+                "template": { "title": "Template text", "type": "string", "format": "multiline" },
+                "targetFile": {
+                    "title": "Memory file it writes",
+                    "type": "string",
+                    "description": "The curated file of the quest memory, _ai/quests/<quest>/memory/ (e.g. facts.md), the template's candidates are meant for. The extraction writes them to this host's candidates.<host>.md in that folder, each naming this file."
+                }
             }
+        },
+        "trailRaw": {
+            "type": "object",
+            "description": "Raw trail subsystem configuration (anthropic_sdk_integration.md §4, §14).",
+            "properties": {
+                "enabled": { "title": "Raw trail on", "type": "boolean", "default": true },
+                "maxEntries": {
+                    "title": "Entries at most",
+                    "type": "integer",
+                    "minimum": 1,
+                    "default": 1000,
+                    "description": "Raw trail key kept for older configs; it does not limit the compact trail (trail.compact.maxEntries does). The raw trail's file limit is maxRawFiles."
+                },
+                "maxRawFiles": {
+                    "title": "Raw files per folder",
+                    "type": "integer",
+                    "minimum": 1,
+                    "default": 1000,
+                    "description": "Max total raw trail files (prompt, answer, payload, tool_request, tool_answer combined) per quest directory. Oldest files are deleted when the limit is exceeded."
+                },
+                "toolResultsMaxAgeDays": {
+                    "title": "Stored tool results: days kept (older place)",
+                    "type": "integer",
+                    "minimum": 0,
+                    "default": 30,
+                    "description": "The stored tool results of a session (history/<host>/sessions/<session>/trail/tool_results/t<n>.json, read back by tomAi_readPastToolResult) older than this many days are pruned after each send. 0: no age limit."
+                },
+                "toolResultsMaxPerSession": {
+                    "title": "Stored tool results per session (older place)",
+                    "type": "integer",
+                    "minimum": 0,
+                    "default": 1000,
+                    "description": "At most this many stored tool results per session, the newest; the older ones are pruned after each send. 0: no count limit."
+                },
+                "stripThinking": { "title": "Leave thinking out", "type": "boolean", "default": false },
+                "paths": {
+                    "title": "Folders",
+                    "type": "object",
+                    "properties": {
+                        "localLlm": { "title": "Local LLM folder", "type": "string", "default": "${ai}/trail/localllm/${quest}" },
+                        "lmApi": { "title": "LM API folder", "type": "string", "default": "${ai}/trail/lm-api/${quest}" },
+                        "anthropic": { "title": "Anthropic folder", "type": "string", "default": "${ai}/trail/anthropic/${quest}" }
+                    },
+                    "additionalProperties": false
+                }
+            },
+            "additionalProperties": true
         }
     }
 }
