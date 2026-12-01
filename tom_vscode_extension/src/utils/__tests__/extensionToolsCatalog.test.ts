@@ -29,7 +29,7 @@ const contributed = new Set(pkg.contributes.commands.map((c) => c.command));
 const PAGE_COMMANDS = [
     'tomAi.statusPage', 'tomAi.providerSdks', 'tomAi.createQuest', 'tomAi.setupWorkspaceFolder', 'tomAi.showDartBinariesHelp',
     'tomAi.showAgentSdkCliHelp', 'tomAi.openConfig', 'tomAi.openSettings', 'tomAi.showHelp', 'tomAi.showQuickReference',
-    'tomAi.openInMdBrowser', 'tomAi.openInMdViewer', 'tomAi.process.startNested',
+    'tomAi.openInMdBrowser', 'tomAi.openInMdViewer', 'tomAi.process.startNested', 'tomAi.configurationEditor',
 ];
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

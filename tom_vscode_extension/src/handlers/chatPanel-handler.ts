@@ -678,6 +678,9 @@ class ChatPanelViewProvider implements vscode.WebviewViewProvider {
                     case 'openStatusPage':
                         await vscode.commands.executeCommand('tomAi.statusPage');
                         break;
+                    case 'openConfigurationEditor':
+                        await vscode.commands.executeCommand('tomAi.configurationEditor');
+                        break;
                     case 'rebuildHistoryAndMemory': {
                         // One run: the quest's history from what it does not cover yet (the
                         // consolidated trail, the todo archive) and memory candidates from the

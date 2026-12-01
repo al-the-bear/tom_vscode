@@ -1173,6 +1173,9 @@ export async function handleStatusAction(action: string, message: any): Promise<
         case 'openTimedRequestsEditor':
             await vscode.commands.executeCommand('tomAi.editor.timedRequests');
             break;
+        case 'openConfigurationEditor':
+            await vscode.commands.executeCommand('tomAi.configurationEditor');
+            break;
         case 'openQueueEditor':
             await vscode.commands.executeCommand('tomAi.editor.promptQueue');
             break;
@@ -2412,6 +2415,16 @@ export function getEmbeddedStatusHtml(status: StatusData): string {
 <div class="sp-panel">
     ${extensionToolsOverviewHtml()}
     ${setupWorkspaceSectionHtml()}
+    <!-- The configuration, layer by layer: the Tom AI Configuration editor. -->
+    <div class="sp-section">
+        <div class="sp-section-header">
+            <span class="sp-section-title">⚙️ Configuration</span>
+        </div>
+        <div class="sp-settings-row">
+            <span>Every key with its value per layer (user-global, root, workspace, quest, this host), which one wins, and writes into the layer you pick.</span>
+            <button class="sp-btn primary" data-status-action="openConfigurationEditor" title="Open the Tom AI Configuration editor"><span class="codicon codicon-settings"></span> Configuration editor</button>
+        </div>
+    </div>
     ${strictErrorsHtml}
     ${buildSectionHtml(status.build)}
     ${dartBinariesSectionHtml(status.dartBinaries)}

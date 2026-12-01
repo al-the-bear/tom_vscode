@@ -607,6 +607,7 @@ function getSectionContent(id) {
                 '<button class="icon-btn" data-action="revealQuestFolder" data-id="anthropic" title="Show the quest folder (_ai/quests/&lt;quest&gt;) in the Explorer side bar"><span class="codicon codicon-folder-opened"></span></button>' +
                 '<button class="icon-btn" data-action="openQueueEditor" data-id="anthropic" title="Open Prompt Queue"><span class="codicon codicon-inbox"></span></button>' +
                 '<button class="icon-btn" data-action="openStatusPage" data-id="anthropic" title="Open Extension Status Page"><span class="codicon codicon-dashboard"></span></button>' +
+                '<button class="icon-btn" data-action="openConfigurationEditor" data-id="anthropic" title="Open the Tom AI Configuration editor (every key per layer: user-global, root, workspace, quest, this host)"><span class="codicon codicon-settings"></span></button>' +
                 '<button class="icon-btn" data-action="openChatVariablesEditor" title="Chat Variables Editor"><span class="codicon codicon-symbol-key"></span></button>' +
                 '<button class="icon-btn" data-action="openProcessEditor" title="Process Editor — the processes a quest can follow (_ai/processes)"><span class="codicon codicon-type-hierarchy"></span></button>' +
                 // The role editor (gsel6), the panel's role selected.
@@ -995,6 +996,7 @@ function handleAction(action, id, slot) {
         case 'openRoleEditor': vscode.postMessage({ type: 'openRoleEditor' }); break;
         case 'openChatAspects': openChatAspectPicker(id); break;
         case 'openStatusPage': vscode.postMessage({ type: 'openStatusPage' }); break;
+        case 'openConfigurationEditor': vscode.postMessage({ type: 'openConfigurationEditor' }); break;
         case 'rebuildHistoryAndMemory': historyRebuildRunning = true; vscode.postMessage({ type: 'rebuildHistoryAndMemory' }); break;
         // The host asks first; it answers historyRebuildDone also when the user declines.
         case 'rebuildHistoryFromScratch': historyRebuildRunning = true; vscode.postMessage({ type: 'rebuildHistoryFromScratch' }); break;

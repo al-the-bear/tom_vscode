@@ -20,6 +20,7 @@ import { registerSendToLlmCommands } from './handlers/sendToLlm-handler';
 import { setToolCallLogSink, setToolCallRecorder } from './utils/toolCallLog';
 import { configureToolUseStore, recordToolCall, toolUseStoreFile, trimToolUseStore } from './services/toolUseStore';
 import { registerToolUseView } from './handlers/toolUseView-handler';
+import { registerConfigurationEditor } from './handlers/configEditor-handler';
 import { getToolLogChannel } from './utils/toolLog';
 import * as vscode from 'vscode';
 import { setExtensionLogUri } from './utils/outputChannelLogs';
@@ -571,6 +572,7 @@ export async function activate(context: vscode.ExtensionContext) {
         context.subscriptions.push({ dispose: () => { clearTimeout(trimTimer); setToolCallRecorder(undefined); } });
     }
     registerToolUseView(context);
+    registerConfigurationEditor(context);
     registerProcessEditor(context);
     registerProcessTemplateEditor(context);
     registerGroupPromptEditor(context);

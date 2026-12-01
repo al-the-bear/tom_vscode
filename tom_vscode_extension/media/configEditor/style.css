@@ -1,0 +1,40 @@
+/* Tom AI Configuration (media/configEditor/main.js). */
+body { font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); color: var(--vscode-foreground); padding: 0 12px 24px; }
+h1 { font-size: 1.3em; margin: 12px 0 6px; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 0; position: sticky; top: 0; background: var(--vscode-editor-background); z-index: 2; border-bottom: 1px solid var(--vscode-panel-border, #444); }
+.bar select, .bar input[type="search"] { background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border, transparent); }
+.grow { flex: 1 1 auto; }
+.check { display: inline-flex; align-items: center; gap: 4px; }
+button.icon { background: none; border: none; color: var(--vscode-foreground); cursor: pointer; padding: 2px 4px; border-radius: 3px; }
+button.icon:hover { background: var(--vscode-toolbar-hoverBackground); }
+button.small { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); border: none; padding: 1px 8px; margin: 2px 4px 2px 0; cursor: pointer; border-radius: 2px; }
+button.small:hover { background: var(--vscode-button-secondaryHoverBackground); }
+button.small:disabled { opacity: 0.5; cursor: default; }
+.muted { color: var(--vscode-descriptionForeground); }
+.notes { margin: 6px 0 10px; }
+.error { color: var(--vscode-errorForeground, #f85149); margin: 4px 0; }
+.note { margin: 4px 0; }
+.layers { margin: 4px 0; }
+.layer { padding: 0 6px; border: 1px solid var(--vscode-panel-border, #555); border-radius: 3px; }
+.layer.target { border-color: var(--vscode-focusBorder); font-weight: 600; }
+.layer.unreadable { color: var(--vscode-errorForeground, #f85149); }
+.arrow { margin: 0 4px; color: var(--vscode-descriptionForeground); }
+details.section { margin: 8px 0; }
+details.section > summary { cursor: pointer; font-weight: 600; padding: 3px 0; }
+table.keys { border-collapse: collapse; width: 100%; margin-top: 4px; }
+table.keys th, table.keys td { border-bottom: 1px solid var(--vscode-panel-border, #444); padding: 3px 6px; text-align: left; vertical-align: top; }
+table.keys th { font-weight: 600; white-space: nowrap; }
+table.keys th.target { color: var(--vscode-textLink-foreground); }
+td.key { white-space: nowrap; }
+td.cell { font-family: var(--vscode-editor-font-family); font-size: 0.9em; color: var(--vscode-descriptionForeground); max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+td.cell.set { color: var(--vscode-foreground); }
+td.cell.winner { font-weight: 700; background: var(--vscode-list-inactiveSelectionBackground); }
+td.cell.target { outline: 1px dashed var(--vscode-focusBorder); outline-offset: -2px; }
+td.edit { min-width: 260px; }
+td.edit input[type="text"], td.edit input[type="number"], td.edit select, td.edit textarea { width: 100%; box-sizing: border-box; background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border, transparent); }
+textarea.json { font-family: var(--vscode-editor-font-family); font-size: 0.9em; }
+.entry-row { display: flex; gap: 4px; margin: 2px 0; align-items: flex-start; }
+.entry-row .entry { flex: 1 1 auto; }
+.badge { font-size: 0.85em; padding: 0 4px; border-radius: 3px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
+.quest-section pre { margin: 2px 0 8px; font-size: 0.9em; }
+.external-row { margin: 3px 0; }

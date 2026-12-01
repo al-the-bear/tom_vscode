@@ -136,6 +136,7 @@
 ## Utility Commands
 
 - `tomAi.statusPage`
+- `tomAi.configurationEditor` — Tom AI Configuration: every configuration key per layer (defaults, user-global, root, workspace, quest, quest-host, VS Code settings), the winner and an overridden mark; take over / set / remove into the layer picked
 - `tomAi.createQuest` — Create New Quest: `_ai/quests/<id>/` with the quest's
   files and the todo that defines the quest with you (also the **Create new
   quest** button of the *No quest is open* banner the panels show while no
@@ -207,6 +208,7 @@
 | Panel | View Type | Opened Via |
 | --- | --- | --- |
 | Status Page | `tomStatusPage` | `tomAi.statusPage` |
+| Tom AI Configuration | `tomAi.configurationEditor` | `tomAi.configurationEditor`; the Status Page's Configuration section, the ⚙ button under the chat panel's input |
 | Markdown Browser | `tomAi.markdownBrowser` | `tomAi.openInMdBrowser` (static) or `tomAi.openInMdBrowserLive` (follow-tail); for a TomSpecs document its toolbar has **Export** (`.readable.md`, then PDF / HTML; Stakeholder preset) and **Import** (merge a changed `.readable.md` back after a preview) |
 | Prompt Trail Viewer | `tomAi.trailViewer` | `tomAi.editor.rawTrailViewer` |
 | Prompt Queue | `tomAi.queueEditor` | `tomAi.editor.promptQueue` |

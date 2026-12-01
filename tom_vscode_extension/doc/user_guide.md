@@ -1429,11 +1429,14 @@ They need DartScript, the `tom_bs` bridge binary, for the platform the window ru
 Use:
 
 - `@T: Extension Status Page`
+- `@T: Configuration Editor`
 - `@T: Open Extension Settings`
 - `@T: Open Config File`
 - `@T: Toggle Bridge Debug Logging`
 
 The Status Page opens with **Editors and pages**: every editor, page and viewer of the extension in four groups — Prompts & templates, Queue & automation, Quest & process, Trails, logs & setup — each with what it is for and an **Open** button (**Go to** for the ones that are sections of the Status Page itself, such as Telegram, the MCP server and Usage).
+
+**The configuration, layer by layer: Tom AI Configuration** (`@T: Configuration Editor`, `tomAi.configurationEditor`; the **Configuration editor** button in the Status Page's *Configuration* section, the ⚙ button beside the Status Page button under the chat panel's input, and the Editors and pages overview). Every key of `tom_vscode_extension.json`, in the Status Page's sections (LLM Configurations, Anthropic / LLM Configurations, Transport Retry, History Compaction, Assist prompts, Commandlines, Executables, Favorites, Todo buttons, Process nesting, Team review, and *Other keys* for the rest), one row per key: its value in every layer — defaults, user-global, root, workspace, quest, quest-host, VS Code settings — with the winning layer in bold and an **overridden** mark when a higher layer hides a lower one's value. **Write into** picks the layer a change goes to (only the layers this window has; kept per machine); a row edits that layer's value — a field for a number, text or choice, a checkbox, an entry list for an array (add, remove and change entries), JSON for an object — with **Take over** (copy the value readers get now into the layer), **Set** and **Remove** (delete it from the layer, back to the inherited value). A write goes into that layer's file only, safely, and creates the workspace folder's file on its first write. A standalone workspace, and a window whose workspace folder is the root, have one file layer: the editor says so. The quest files' own sections (Telegram, Quest Refresh, the servers, …) are shown read-only — their pages edit them —, and the Timer Schedule and Chat questions, kept outside the configuration, are links to their pages. A key a quest cannot set (the compaction models) cannot be written into the quest layers.
 
 Its **Queue & Timer** section also holds **After Reload** (*Send prompt after reload*, stored for the current quest): when a window starts, the prompt is queued at the front of the window's run's queue, with that run's defaults (profile, session, template), and sent as Continue sends it — also while the run is paused, without switching its auto-send on; while the run's lane is busy it waits until the running stage ends. The queue editor marks it **after reload**; a newer reload of the same window replaces an unsent one.
 

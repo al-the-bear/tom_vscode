@@ -191,6 +191,12 @@
         "category": "@Tom"
       },
       {
+        "command": "tomAi.configurationEditor",
+        "title": "@T: Configuration Editor",
+        "category": "@Tom",
+        "icon": "$(settings)"
+      },
+      {
         "command": "tomAi.showAgentSdkCliHelp",
         "title": "@T: Missing Agent SDK (provider SDK or Claude CLI not installed)",
         "category": "@Tom"

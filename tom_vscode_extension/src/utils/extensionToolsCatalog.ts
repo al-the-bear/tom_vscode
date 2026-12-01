@@ -110,6 +110,8 @@ export const EXTENSION_TOOLS: readonly ToolEntry[] = [
         purpose: 'Markdown documents rendered, with review questions, answers and links that open files.' },
     { id: 'usage', label: 'Usage and cost', group: 'trails', icon: 'graph', statusSection: 'usage',
         purpose: 'Tokens and cost per profile and model (a Status Page section).' },
+    { id: 'configurationEditor', label: 'Configuration Editor', group: 'trails', icon: 'settings', command: 'tomAi.configurationEditor',
+        purpose: 'Every configuration key with its value per layer (user-global, root, workspace, quest, this host), the winner, and writes into the layer you pick.' },
     { id: 'openConfig', label: 'Open Config', group: 'trails', icon: 'json', command: 'tomAi.openConfig',
         purpose: 'The workspace configuration file `.tom/tom_vscode_extension.json`.' },
     { id: 'openSettings', label: 'Extension Settings', group: 'trails', icon: 'gear', command: 'tomAi.openSettings',

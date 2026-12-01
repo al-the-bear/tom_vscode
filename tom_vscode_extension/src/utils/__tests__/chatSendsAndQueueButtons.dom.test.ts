@@ -43,7 +43,7 @@
  *        Queue posts `initialStatus` pending / staged as it is (Queue next stays pending); kept in the webview state
  *        and saved with the drafts (`queuePending`), restored from either
  *   CB-16 the status bar below each input: the quest folder (revealQuestFolder) first, then Open Prompt Queue and the
- *        Status Page, then the others; no Open Queue Editor in the action bars above the inputs; the model dropdowns
+ *        Status Page with the Configuration editor beside it, then the others; no Open Queue Editor in the action bars above the inputs; the model dropdowns
  *        replaced by one button opening the Available models overlay (the API's list, or why it
  *        is empty); a template field asks the host for the lists again (refreshChoices) and opens the picker over the
  *        fresh options once they came (choicesRefreshed); the host's revealQuestFolder and refreshChoices cases
@@ -559,12 +559,15 @@ describe('chat sends and the queue buttons', () => {
         const { w, posted } = chatPanel(['anthropic']);
         for (const section of ['anthropic']) {
             const bar = [...w.document.querySelectorAll(`[data-section="${section}"] .status-bar-actions [data-action]`)].map((b: Win) => b.getAttribute('data-action'));
-            assert.deepEqual(bar.slice(0, 5), ['revealQuestFolder', 'openQueueEditor', 'openStatusPage', 'openChatVariablesEditor', 'openProcessEditor'], `${section}: ${bar.join(', ')}`);
+            // The Configuration editor beside the Status Page (13d_wslayout-3).
+            assert.deepEqual(bar.slice(0, 6), ['revealQuestFolder', 'openQueueEditor', 'openStatusPage', 'openConfigurationEditor', 'openChatVariablesEditor', 'openProcessEditor'], `${section}: ${bar.join(', ')}`);
             assert.equal(w.document.querySelectorAll(`[data-section="${section}"] [data-action="openQueueEditor"]`).length, 1, `${section}: one Prompt Queue button`);
             assert.equal(w.document.querySelector(`[data-section="${section}"] .toolbar [data-action="openQueueEditor"]`), null, `${section}: none in the action bar`);
         }
         w.document.querySelector('[data-action="revealQuestFolder"][data-id="anthropic"]').click();
         assert.deepEqual(posted.at(-1), { type: 'revealQuestFolder' });
+        w.document.querySelector('[data-action="openConfigurationEditor"][data-id="anthropic"]').click();
+        assert.deepEqual(posted.at(-1), { type: 'openConfigurationEditor' });
         // The models: one button, an overlay with both lists.
         assert.equal(w.document.getElementById('anthropic-model'), null, 'no model dropdown');
         assert.equal(w.document.getElementById('anthropic-vscodelm-models'), null);
