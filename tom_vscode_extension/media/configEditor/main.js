@@ -3,14 +3,11 @@
 // (src/handlers/configEditor-handler.ts). The host posts {type: 'state',
 // layers, targets, target, layoutNote?, sections: [{id, title, keys: [{path,
 // key, values: [{layer, set, value}], winner, effective, overridden, schema:
-// {type, enum, description, itemType}, target: {set, value}, blocked?,
-// choices?}], actions?: [{action, label, title, params}], form?: {title, note,
-// fields: [{name, label, type, value, title}], save: {action, label}, actions}}],
-// questSections, reveal?} and {type: 'error', message}. The page posts ready,
-// refresh, setLayer {layer}, takeOver {path}, set {path, value}, remove
-// {path}, statusAction {action, params} (a section's button: the Status
-// Page's action) and saveForm {section, values}. No inline handlers: one
-// listener per event type on the document.
+// {type, enum, description, itemType}, target: {set, value}, blocked?}]}],
+// questSections, external} and {type: 'error', message}. The page posts
+// ready, refresh, setLayer {layer}, takeOver {path}, set {path, value},
+// remove {path} and runCommand {command}. No inline handlers: one listener
+// per event type on the document.
 /* global acquireVsCodeApi */
 (function () {
     var vscode = acquireVsCodeApi();
@@ -81,13 +78,6 @@
         var type = typeOfKey(k);
         var value = startValue(k);
         var dis = k.blocked ? ' disabled' : '';
-        if (Array.isArray(k.choices)) {
-            var known = k.choices.some(function (c) { return c.value === value; });
-            return '<select class="value" data-type="string"' + dis + '>'
-                + (known ? '' : '<option value="' + esc(value === undefined ? '' : value) + '" selected>' + esc(value === undefined || value === '' ? '(not set: choose one)' : value + ' (not among the choices)') + '</option>')
-                + k.choices.map(function (c) { return '<option value="' + esc(c.value) + '"' + (c.value === value ? ' selected' : '') + '>' + esc(c.label) + '</option>'; }).join('')
-                + '</select>';
-        }
         if (k.schema && Array.isArray(k.schema.enum)) {
             return '<select class="value" data-type="enum"' + dis + '>' + k.schema.enum.map(function (o) {
                 return '<option value="' + esc(JSON.stringify(o)) + '"' + (JSON.stringify(o) === JSON.stringify(value) ? ' selected' : '') + '>' + esc(o) + '</option>';
@@ -145,42 +135,6 @@
             + '<td class="edit">' + editorHtml(k) + '<div class="actions">' + actions + '</div></td></tr>';
     }
 
-    /** A form's field. */
-    function fieldHtml(f) {
-        var id = 'f-' + esc(f.name);
-        var input;
-        if (f.type === 'boolean') { input = '<input class="field" id="' + id + '" data-name="' + esc(f.name) + '" data-type="boolean" type="checkbox"' + (f.value === true ? ' checked' : '') + '>'; }
-        else if (f.type === 'number') { input = '<input class="field" id="' + id + '" data-name="' + esc(f.name) + '" data-type="number" type="number" value="' + esc(f.value) + '">'; }
-        else if (f.type === 'textarea') { input = '<textarea class="field" id="' + id + '" data-name="' + esc(f.name) + '" data-type="text" rows="3">' + esc(f.value) + '</textarea>'; }
-        else if (f.type === 'json') { input = '<textarea class="field json" id="' + id + '" data-name="' + esc(f.name) + '" data-type="object" rows="6">' + esc(JSON.stringify(f.value, null, 2)) + '</textarea>'; }
-        else if (f.type === 'numberList') { input = '<input class="field" id="' + id + '" data-name="' + esc(f.name) + '" data-type="numberList" type="text" value="' + esc((f.value || []).join(', ')) + '">'; }
-        else { input = '<input class="field" id="' + id + '" data-name="' + esc(f.name) + '" data-type="string" type="text" value="' + esc(f.value) + '">'; }
-        return '<div class="form-row"><label for="' + id + '" title="' + esc(f.title || '') + '">' + esc(f.label) + '</label>' + input + '</div>';
-    }
-    function readField(el) {
-        var type = el.getAttribute('data-type');
-        if (type === 'numberList') {
-            return el.value.split(',').map(function (x) { return parseInt(x.trim(), 10); }).filter(function (n) { return isFinite(n); });
-        }
-        return readInput(el);
-    }
-    function buttonsHtml(sectionId, list, kind) {
-        return (list || []).map(function (a, i) {
-            return '<button class="small" data-action="' + kind + '" data-section-id="' + esc(sectionId) + '" data-index="' + i + '" title="' + esc(a.title || a.label) + '">' + esc(a.label) + '</button>';
-        }).join('');
-    }
-    function formHtml(s) {
-        var f = s.form;
-        return '<div class="form" data-form="' + esc(s.id) + '"><div class="form-title">' + esc(f.title) + '</div>'
-            + (f.note ? '<div class="muted">' + esc(f.note) + '</div>' : '')
-            + f.fields.map(fieldHtml).join('')
-            + '<div class="actions"><button class="small primary" data-action="saveForm" data-section-id="' + esc(s.id) + '">' + esc(f.save.label || 'Save') + '</button>'
-            + buttonsHtml(s.id, f.actions, 'formAction') + '</div></div>';
-    }
-    function sectionOf(id) {
-        return (state.sections || []).find(function (x) { return x.id === id; });
-    }
-
     function matches(k) {
         if (onlyTarget && !k.target.set) { return false; }
         return !filter || k.key.toLowerCase().indexOf(filter) >= 0;
@@ -211,17 +165,13 @@
     function renderBody() {
         var layers = state.layers || [];
         var head = '<tr><th>Key</th>' + layers.map(function (l) { return '<th class="' + (l.kind === state.target ? 'target' : '') + '" title="' + esc(l.file || '') + '">' + esc(l.label) + '</th>'; }).join('') + '<th>Value in ' + esc(layerLabel(state.target)) + '</th></tr>';
-        var plain = !filter && !onlyTarget;
         var html = (state.sections || []).map(function (s) {
             var keys = s.keys.filter(matches);
-            if (!keys.length && !(plain && (s.form || (s.actions && s.actions.length)))) { return ''; }
+            if (!keys.length) { return ''; }
             var setHere = s.keys.filter(function (k) { return k.target.set; }).length;
             return '<details class="section" data-section="' + esc(s.id) + '"' + (folded[s.id] ? '' : ' open') + '>'
                 + '<summary>' + esc(s.title) + ' <span class="muted">' + s.keys.length + ' key' + (s.keys.length === 1 ? '' : 's') + (setHere ? ', ' + setHere + ' set in ' + esc(layerLabel(state.target)) : '') + '</span></summary>'
-                + (plain && s.form ? formHtml(s) : '')
-                + (plain && s.actions && s.actions.length ? '<div class="section-actions">' + buttonsHtml(s.id, s.actions, 'sectionAction') + '</div>' : '')
-                + (keys.length ? '<table class="keys">' + head + keys.map(function (k) { return keyRowHtml(k, layers); }).join('') + '</table>' : '')
-                + '</details>';
+                + '<table class="keys">' + head + keys.map(function (k) { return keyRowHtml(k, layers); }).join('') + '</table></details>';
         }).join('');
         html += (state.questSections || []).map(function (q) {
             return '<details class="section quest" data-section="quest-' + esc(q.layer) + '"' + (folded['quest-' + q.layer] ? '' : ' open') + '>'
@@ -230,18 +180,12 @@
                     return '<div class="quest-section"><b>' + esc(name) + '</b><pre>' + esc(JSON.stringify(q.sections[name], null, 2)) + '</pre></div>';
                 }).join('') + '</details>';
         }).join('');
+        html += '<details class="section external" data-section="external"' + (folded.external ? '' : ' open') + '><summary>Kept elsewhere</summary>'
+            + (state.external || []).map(function (e) {
+                return '<div class="external-row">' + esc(e.title) + ' <span class="muted">(' + esc(e.where) + ')</span> '
+                    + '<button class="small" data-action="runCommand" data-command="' + esc(e.command) + '">Open</button></div>';
+            }).join('') + '</details>';
         body.innerHTML = html || '<div class="muted">No keys match.</div>';
-    }
-
-    /** Open a section and bring it into view (a link or command named it). */
-    function reveal(id) {
-        var d = body.querySelector('details.section[data-section="' + id + '"]');
-        if (!d) { return; }
-        folded[id] = false;
-        d.open = true;
-        d.classList.add('revealed');
-        if (typeof d.scrollIntoView === 'function') { d.scrollIntoView({ block: 'start' }); }
-        setTimeout(function () { d.classList.remove('revealed'); }, 1600);
     }
 
     function render() {
@@ -249,7 +193,6 @@
         renderBar();
         renderNotes();
         renderBody();
-        if (state.reveal) { reveal(state.reveal); }
     }
 
     function keyOf(el) {
@@ -268,28 +211,7 @@
         if (!button) { return; }
         var action = button.getAttribute('data-action');
         if (action === 'refresh') { lastError = ''; vscode.postMessage({ type: 'refresh' }); return; }
-        if (action === 'sectionAction' || action === 'formAction') {
-            var sec = sectionOf(button.getAttribute('data-section-id'));
-            var list = sec ? (action === 'sectionAction' ? sec.actions : sec.form && sec.form.actions) : null;
-            var a = list ? list[Number(button.getAttribute('data-index'))] : null;
-            if (a) { lastError = ''; vscode.postMessage({ type: 'statusAction', action: a.action, params: a.params || {} }); }
-            return;
-        }
-        if (action === 'saveForm') {
-            var id = button.getAttribute('data-section-id');
-            var form = body.querySelector('[data-form="' + id + '"]');
-            var values = {};
-            try {
-                Array.prototype.forEach.call(form.querySelectorAll('.field'), function (el) { values[el.getAttribute('data-name')] = readField(el); });
-            } catch (err) {
-                lastError = id + ': ' + (err && err.message ? err.message : String(err));
-                renderNotes();
-                return;
-            }
-            lastError = '';
-            vscode.postMessage({ type: 'saveForm', section: id, values: values });
-            return;
-        }
+        if (action === 'runCommand') { vscode.postMessage({ type: 'runCommand', command: button.getAttribute('data-command') }); return; }
         if (action === 'addEntry') {
             var arr = button.closest('.array');
             var holder = document.createElement('div');

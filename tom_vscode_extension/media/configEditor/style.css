@@ -37,12 +37,4 @@ textarea.json { font-family: var(--vscode-editor-font-family); font-size: 0.9em;
 .entry-row .entry { flex: 1 1 auto; }
 .badge { font-size: 0.85em; padding: 0 4px; border-radius: 3px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
 .quest-section pre { margin: 2px 0 8px; font-size: 0.9em; }
-button.small.primary { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
-.section-actions { margin: 4px 0; }
-.form { margin: 4px 0 8px; padding: 6px 8px; border: 1px solid var(--vscode-panel-border, #444); border-radius: 3px; }
-.form-title { font-weight: 600; margin-bottom: 4px; }
-.form-row { display: flex; align-items: flex-start; gap: 8px; margin: 3px 0; }
-.form-row label { min-width: 180px; }
-.form-row .field { flex: 1 1 auto; background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border, transparent); }
-.form-row input[type="checkbox"].field { flex: 0 0 auto; }
-details.section.revealed > summary { background: var(--vscode-editor-findMatchHighlightBackground); }
+.external-row { margin: 3px 0; }

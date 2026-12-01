@@ -5,6 +5,8 @@
 // by getStatusPageHtml() in src/handlers/statusPage-handler.ts. Loaded BEFORE
 // listeners.js so the shared globals it publishes are in place when the listener
 // functions (and the shared completion component) run:
+//   - window.__statusAvailableLlmTools : the LLM tool list, passed via init
+//     (listeners.js reads it instead of the former server-side interpolation).
 //   - var vscode / window.__tomVscodeApi : the host bridge, reused by
 //     listeners.js (ambient global) and media/shared/completion.js.
 //
@@ -19,8 +21,10 @@ var vscode = acquireVsCodeApi();
 // may be called only once per webview).
 window.__tomVscodeApi = vscode;
 
-// First-paint data.
+// First-paint data. listeners.js reads window.__statusAvailableLlmTools at the
+// top of its LLM-configs editor block, so it MUST be set before that runs.
 var __INIT__ = window.__INIT__ || {};
+window.__statusAvailableLlmTools = __INIT__.availableLlmTools || [];
 // The codicons stylesheet (the overview of editors and pages shows their icons): no placeholder exists for
 // node_modules assets, so the host passes its webview URI.
 if (__INIT__.codiconsUri) {

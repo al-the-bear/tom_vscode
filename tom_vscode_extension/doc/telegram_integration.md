@@ -24,10 +24,10 @@ is the one that acts on its commands.
    other sender is rejected before any command runs.
 4. **Set `defaultChatId`** to the chat that should receive notifications (your own
    user ID works for a direct chat).
-5. **Enable + start** from the **Configuration editor → Telegram** section (§5), or the
+5. **Enable + start** from the **Status Page → Telegram** section (§5), or the
    `tomAi.telegram.toggle` command (§4).
 
-Use **Test Connection** (the Configuration editor's Telegram button or `tomAi.telegram.testConnection`)
+Use **Test Connection** (Status Page button or `tomAi.telegram.testConnection`)
 to verify the token + chat ID before enabling polling.
 
 ## 2. Commands
@@ -147,7 +147,7 @@ it too — `collab: yes, go on` — and a reply without a run is answered with
 the list of runs that wait (`utils/askReplyRouting.ts`).
 
 Every Telegram consumer reads the settings through `telegram-config.ts`: the
-poller, the Configuration editor, `Configure Telegram`, `tomAi_askUser` and
+poller, the Status Page, `Configure Telegram`, `tomAi_askUser` and
 `tomAi_notifyUser`. The two tools send to `defaultChatId` with the token from
 `botTokenEnv` (`telegramNotifyTarget`) when Telegram is `enabled` on this host,
 the token resolves and a default chat is set — whether polling runs or not.
@@ -171,17 +171,15 @@ single-purpose `telegram.{questId}.json` is superseded.
 | `tomAi.telegram.testConnection` | Telegram: Test Connection | Send a test message to verify the token + chat ID. |
 | `tomAi.telegram.configure` | Telegram: Configure | Interactive wizard for token env, user IDs, chat ID, and enabled state. |
 
-## 5. Configuration editor section
+## 5. Status Page section
 
-The **Configuration editor → Telegram** section (`tomAi.configurationEditor`
-with the section `telegram`; the Status Page's Configuration link and the
-Extension Tools entry open it there) surfaces the same settings as a form:
-`enabled`, *Start with the window* (`autostart`), `botTokenEnv`, `defaultChatId`,
-`allowedUserIds` (comma-separated) and `pollIntervalMs`. It pre-populates from
-the effective merged config and **Save** writes it back (`updateTelegramSettings`,
-the autostart switch included). Its other buttons: **Start** or **Stop**
-(polling for the window, whichever applies) and **Test** (runs
-`Telegram: Test Connection`). Machine-specific fields
+The **Status Page → Telegram** section surfaces the same settings as a form:
+`enabled`, `botTokenEnv`, `defaultChatId`, `allowedUserIds` (comma-separated),
+`pollIntervalMs`, and the per-host `autostart` checkbox. It pre-populates from the effective merged config
+and **Save Telegram Settings** writes it back (`updateTelegramSettings`). Its
+controls: **Start** and **Stop** (polling for the window), **Test** (runs
+`Telegram: Test Connection`), the **Autostart** checkbox (saved as soon as it
+changes) and **Save Telegram Settings**. Machine-specific fields
 (`enabled`, `autostart`, `botTokenEnv`) are written to the host file; everything
 else to the quest file.
 

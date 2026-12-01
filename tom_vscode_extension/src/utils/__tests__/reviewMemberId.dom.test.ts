@@ -1,14 +1,14 @@
 /**
  * Team review: the current user's member id (ccparity_f_teamreview-1; src/utils/reviewAuthors.ts reviewMemberId,
- * the MD Browser, the Configuration editor's Team review section).
+ * the MD Browser, the Status Page's Team review section).
  *
  *   RM-1 the setting: `review.memberId` read as a member id (`[a-z0-9_]+`, trimmed); anything else is unset
  *   RM-2 the MD Browser marks the user's own lines: comment blocks they wrote, marks attributed to them
  *        (`{@id}`), individual answers listing them (`**Answer (alexis, bob):**`); nobody else's; nothing
  *        without a member id; the Whose list says "(you)"
  *   RM-3 the MD Browser host signs comments with the member id (else the OS user) and sends it to the webview
- *   RM-4 the Configuration editor: `review.memberId` in its Team review section, a bad id refused by the schema's
- *        pattern (empty allowed); schema and config type say the same
+ *   RM-4 the Status Page: a Team review section with the member id; Save posts it; the host stores
+ *        `review.memberId` (a bad id refused, empty removes it); schema and config type say the same
  *   RM-5 the spec tools: tomAi_specSetAnswer and the marked edits take `author`, defaulting to the member id
  */
 
@@ -19,7 +19,6 @@ import { join } from 'node:path';
 import { JSDOM } from 'jsdom';
 
 import { REVIEW_MEMBER_ID_PATTERN, reviewMemberId } from '../reviewAuthors.js';
-import { schemaInfoAt, schemaRefusal, sectionOf } from '../configEditorState.js';
 
 const ROOT = join(__dirname, '..', '..', '..');
 const asset = (file: string): string => readFileSync(join(ROOT, 'media', 'markdownBrowser', file), 'utf-8');
@@ -102,16 +101,14 @@ describe('team review: the user\'s member id', () => {
         assert.match(host, /author: reviewMemberId\(loadSendToChatConfig\(\)\) \|\| currentCommentAuthor\(COMMENT_AUTHOR_FORM\),\s*memberId: reviewMemberId\(loadSendToChatConfig\(\)\),/);
     });
 
-    test('RM-4: the Configuration editor', () => {
-        // The Team review section moved from the Status Page to the Configuration editor (13d_wslayout-4).
+    test('RM-4: the Status Page', () => {
+        const sp = src('handlers', 'statusPage-handler.ts');
+        assert.match(sp, /data-collapse="teamReview"[\s\S]{0,1600}id="sp-review-memberId" value="\$\{escapeHtml\(status\.reviewMemberId\)\}"[\s\S]{0,200}data-status-action="updateReviewMemberId"/);
+        assert.match(sp, /case 'updateReviewMemberId': \{[\s\S]{0,300}REVIEW_MEMBER_ID_PATTERN\.test\(id\)[\s\S]{0,500}stcConfig\.review = \{ \.\.\.\(stcConfig\.review \?\? \{\}\), memberId: id \}; \} else \{ delete stcConfig\.review; \}/);
+        assert.match(readFileSync(join(ROOT, 'media', 'statusPage', 'listeners.js'), 'utf8'), /action === 'updateReviewMemberId'\) \{\s*msgData\.memberId = \(document\.getElementById\('sp-review-memberId'\)/);
         const schema = JSON.parse(src('config', 'tom_vscode_extension.schema.json'));
         assert.equal(schema.properties.review.properties.memberId.pattern, '^[a-z0-9_]*$');
         assert.match(src('utils', 'sendToChatConfig.ts'), /review\?: \{ memberId\?: string \};/);
-        const info = schemaInfoAt(schema, ['review', 'memberId']);
-        assert.equal(sectionOf(['review', 'memberId']), 'review', 'in the Team review section');
-        assert.equal(schemaRefusal(info, 'alexis'), undefined);
-        assert.match(schemaRefusal(info, 'Alexis B') ?? '', /must match/, 'a bad id is refused');
-        assert.equal(schemaRefusal(info, ''), undefined, 'empty: no member id');
     });
 
     test('RM-5: the spec tools', () => {

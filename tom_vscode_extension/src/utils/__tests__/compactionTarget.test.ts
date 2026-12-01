@@ -119,13 +119,17 @@ describe('compaction and memory-extraction targets', () => {
 
     test('CT-7: wired', () => {
         const src = (...p: string[]) => readFileSync(join(__dirname, '..', '..', '..', ...p), 'utf-8');
-        // The pickers are the Configuration editor's choice lists of the two keys (13d_wslayout-4).
-        const extras = src('src', 'utils', 'configEditorExtras.ts');
-        assert.match(extras, /'compaction\.compactionModel': input\.modelChoices,/);
-        assert.match(extras, /'compaction\.memoryExtractionModel': input\.modelChoices,/);
-        assert.match(src('src', 'handlers', 'configEditor-handler.ts'), /compactionPickerState\(/, 'the choices through compactionPickerState (compactionTargetChoices), shared with the queue editor');
         const page = src('src', 'handlers', 'statusPage-handler.ts');
-        assert.doesNotMatch(page, /id="sp-comp-/, 'not on the Status Page any more');
+        assert.match(page, /id="sp-comp-compactionModel"/);
+        assert.match(page, /id="sp-comp-memoryExtractionModel"/);
+        assert.match(page, /compactionPickerState\(/, 'the choices through compactionPickerState (compactionTargetChoices), shared with the queue editor');
+        assert.match(page, /stcConfig\.compaction\.compactionModel = /);
+        assert.match(page, /stcConfig\.compaction\.memoryExtractionModel = /);
+        assert.match(page, /delete stcConfig\.compaction\.llmProvider/);
+        assert.doesNotMatch(page, /id="sp-comp-llmProvider"/);
+        const listeners = src('media', 'statusPage', 'listeners.js');
+        assert.match(listeners, /compactionModel: \(document\.getElementById\('sp-comp-compactionModel'\)/);
+        assert.match(listeners, /memoryExtractionModel: \(document\.getElementById\('sp-comp-memoryExtractionModel'\)/);
         const handler = src('src', 'handlers', 'anthropic-handler.ts');
         assert.match(handler, /llmProvider: cfg\.compactionTarget\.kind/);
         assert.match(handler, /llmProvider: cfg\.memoryTarget\.kind/);

@@ -144,7 +144,7 @@ export async function notifyUserImpl(channels: NotificationChannels, input: Noti
         if (requestedChannel === 'telegram') {
             const tgPromise = channels.sendTelegram(telegramText);
             if (!tgPromise) {
-                return err('Telegram channel requested but Telegram is not set up for this quest on this machine: it needs `enabled`, a bot token in the `botTokenEnv` variable and a `defaultChatId` (Configuration editor → Telegram, or @T: Configure Telegram). Or use `channel: "vscode"`.');
+                return err('Telegram channel requested but Telegram is not set up for this quest on this machine: it needs `enabled`, a bot token in the `botTokenEnv` variable and a `defaultChatId` (Status Page → Telegram, or @T: Configure Telegram). Or use `channel: "vscode"`.');
             }
             const result = await tgPromise;
             if (!result.ok) {

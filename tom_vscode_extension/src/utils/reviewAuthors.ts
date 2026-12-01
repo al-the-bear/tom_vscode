@@ -31,7 +31,7 @@ export const REVIEW_MEMBER_ID_PATTERN = /^[a-z0-9_]+$/;
 
 /**
  * The current user's member id in the review teams (`review.memberId`, the
- * Configuration editor's Team review): '' when unset or not a member id. A member of a
+ * Status Page's Team review): '' when unset or not a member id. A member of a
  * document's review team is named by it (SOM 1.7: `ReviewTeamMember.memberId`;
  * the owner is the member with `owner: true`, CC-91).
  */

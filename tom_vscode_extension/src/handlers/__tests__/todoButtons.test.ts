@@ -1,7 +1,7 @@
 /**
  * The todo detail's Send and Queue buttons and their two template settings
  * (src/utils/todoButtonTemplates.ts, media/questTodoPanel/main.js,
- * src/handlers/questTodoPanel-handler.ts, the Configuration editor's Todo buttons section).
+ * src/handlers/questTodoPanel-handler.ts, the Status Page's Todo buttons section).
  *
  *   TB-1 the template a todo gets: user action → the userAction setting (default guide-user-action),
  *        any other → the other setting (default execute-todo); an id not among the templates is missing
@@ -10,10 +10,10 @@
  *   TB-3 the host: Send / Queue (and Guide me) run _runTodoButton — always transport anthropic (never the
  *        queue's transport), the queue item staged with the template id and the todo id pattern, the chat
  *        send with the template body; a missing template warns instead of sending
- *   TB-4 the Configuration editor's section: one key per use (`anthropic.todoButtonTemplates.<use>`) choosing
- *        among every Anthropic template, an Edit button per use carrying the use's chosen template
- *   TB-5 a choice written into a layer is the use's setting (removed: no section) and Edit opens the Anthropic
- *        template editor on the use's template — the setting's / default when none is chosen
+ *   TB-4 the Status Page section: one dropdown per use with "(default: …)" and every Anthropic template,
+ *        ✏️ Edit beside it; Edit posts the row's template, Save every use's choice
+ *   TB-5 the host writes anthropic.todoButtonTemplates (an empty choice removes it) and Edit opens the
+ *        Anthropic template editor on the row's template — the setting's / default when none is chosen
  *   TB-6 schema and config type say the same thing
  */
 
@@ -35,9 +35,8 @@ const stubbed = installVscodeStub({ workspaceFolders: [ws] });
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { TrailService } from '../../services/trailService.js';
 import { setExtensionPath } from '../handler_shared.js';
-import { handleStatusAction } from '../statusPage-handler.js';
-import { configEditorExtras } from '../../utils/configEditorExtras.js';
-import { resolveTodoButtonTemplate, todoButtonTemplateId, todoButtonTemplateUse, TODO_BUTTON_TEMPLATE_INFO, TODO_BUTTON_TEMPLATE_USES } from '../../utils/todoButtonTemplates.js';
+import { gatherStatusData, getEmbeddedStatusHtml, getStatusPanelListenersScript, handleStatusAction } from '../statusPage-handler.js';
+import { resolveTodoButtonTemplate, todoButtonTemplateId, todoButtonTemplateUse, TODO_BUTTON_TEMPLATE_USES } from '../../utils/todoButtonTemplates.js';
 
 const EXT = path.join(__dirname, '..', '..', '..');
 setExtensionPath(EXT);
@@ -56,15 +55,16 @@ const writeConfig = (todoButtonTemplates?: Json): void => fs.writeFileSync(CONFI
 const readSection = (): Json => JSON.parse(fs.readFileSync(CONFIG, 'utf8')).anthropic.todoButtonTemplates;
 const commands = () => stubbed.spies.byMethod('commands.executeCommand').map((c) => c.args);
 
-/** The Configuration editor's extras for the configuration as it is now. */
-function editorExtras() {
-    TomAiConfiguration.instance.reload();
-    return configEditorExtras({
-        config: TomAiConfiguration.instance.sharedView(),
-        modelChoices: [],
-        uses: { assist: [], todoButtons: TODO_BUTTON_TEMPLATE_USES.map((use) => ({ use, label: TODO_BUTTON_TEMPLATE_INFO[use].label, defaultName: TODO_BUTTON_TEMPLATE_INFO[use].defaultName })) },
-        telegram: {}, telegramPolling: false, chatQuestions: { maxWaitMinutes: 0, fallbackPrompt: '' }, questRefreshActive: false, schedule: [],
-    });
+async function statusPage(t: { after(fn: () => void): void }) {
+    const html = getEmbeddedStatusHtml(await gatherStatusData());
+    const dom = new JSDOM(`<body>${html}</body>`, { runScripts: 'outside-only' });
+    const w = dom.window as Json;
+    t.after(() => w.close());
+    const posted: Json[] = [];
+    w.vscode = { postMessage: (m: Json) => posted.push(JSON.parse(JSON.stringify(m))) };
+    w.eval(getStatusPanelListenersScript());
+    w.eval('attachStatusPanelListeners(true)');
+    return { posted, doc: w.document };
 }
 
 describe('todo detail: Send and Queue buttons', () => {
@@ -121,28 +121,31 @@ describe('todo detail: Send and Queue buttons', () => {
         assert.doesNotMatch(run, /_queueSendTarget/, 'never the queue\'s transport');
     });
 
-    test('TB-4: the Configuration editor section', () => {
+    test('TB-4: the Status Page section', async (t) => {
         writeConfig({ other: 'mine' });
-        const extras = editorExtras();
+        const { doc, posted } = await statusPage(t);
+        assert.ok(doc.getElementById('sp-todoButtons-content'), 'a collapsible section of its own');
         for (const use of TODO_BUTTON_TEMPLATE_USES) {
-            assert.deepEqual(extras.choices[`anthropic.todoButtonTemplates.${use}`].map((c) => c.value), ['execute-todo', 'guide-user-action', 'mine'], `${use}: the Anthropic templates`);
+            const select = doc.getElementById(`sp-todobtn-${use}`);
+            assert.ok(select, use);
+            assert.deepEqual([...select.options].map((o: Json) => o.value), ['', 'execute-todo', 'guide-user-action', 'mine'], `${use}: the Anthropic templates`);
+            assert.match(select.options[0].textContent, use === 'userAction' ? /default: Guide me through a user action/ : /default: Execute TODO/);
+            assert.equal(select.value, use === 'other' ? 'mine' : '');
+            const actions = [...select.closest('.sp-settings-row').querySelectorAll('[data-status-action]')].map((b: Json) => b.getAttribute('data-status-action'));
+            assert.deepEqual(actions, ['editTodoButtonTemplate']);
         }
-        assert.deepEqual(extras.actions.todoButtons.map((a) => [a.action, a.params]), [
-            ['editTodoButtonTemplate', { use: 'userAction', itemId: '' }],
-            ['editTodoButtonTemplate', { use: 'other', itemId: 'mine' }],
-        ]);
-        assert.match(extras.actions.todoButtons[0].title ?? '', /default: Guide me through a user action/);
-        assert.match(extras.actions.todoButtons[1].title ?? '', /default: Execute TODO/);
+        doc.querySelector('[data-status-action="editTodoButtonTemplate"][data-todobtn-use="other"]').click();
+        doc.getElementById('sp-todobtn-userAction').value = 'mine';
+        doc.querySelector('[data-status-action="updateTodoButtonTemplates"]').click();
+        assert.deepEqual(posted.map((m) => [m.action, m.use, m.itemId]), [['editTodoButtonTemplate', 'other', 'mine'], ['updateTodoButtonTemplates', undefined, undefined]]);
+        assert.deepEqual(posted[1].selected, { userAction: 'mine', other: 'mine' });
     });
 
     test('TB-5: the host writes and opens the editor', async () => {
         writeConfig({ userAction: 'mine' });
-        const tc = TomAiConfiguration.instance;
-        tc.reload();
-        tc.writeLayer('root', { op: 'remove', path: ['anthropic', 'todoButtonTemplates', 'userAction'] });
-        tc.writeLayer('root', { op: 'set', path: ['anthropic', 'todoButtonTemplates', 'other'], value: 'mine' });
-        assert.deepEqual(readSection(), { other: 'mine' }, 'a removed choice is gone');
-        tc.writeLayer('root', { op: 'remove', path: ['anthropic', 'todoButtonTemplates', 'other'] });
+        await handleStatusAction('updateTodoButtonTemplates', { selected: { userAction: '', other: 'mine', bogus: 'x' } });
+        assert.deepEqual(readSection(), { other: 'mine' }, 'an empty choice removed, an unknown use ignored');
+        await handleStatusAction('updateTodoButtonTemplates', { selected: { userAction: '', other: '' } });
         assert.equal(readSection(), undefined, 'nothing chosen: no section');
         stubbed.spies.clear();
         await handleStatusAction('editTodoButtonTemplate', { use: 'userAction', itemId: '' });

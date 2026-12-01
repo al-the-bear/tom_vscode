@@ -57,7 +57,7 @@
         },
         "review": {
             "type": "object",
-            "description": "Team review (SOM review teams): the current user's member id. tomAi_specSetAnswer and marked edits (tomAi_specSetContent / tomAi_specSetFormField with marked) default their author to it; the MD Browser signs the comments written in it with it and marks the user's own comments, changes and answers. Configuration editor: Team review.",
+            "description": "Team review (SOM review teams): the current user's member id. tomAi_specSetAnswer and marked edits (tomAi_specSetContent / tomAi_specSetFormField with marked) default their author to it; the MD Browser signs the comments written in it with it and marks the user's own comments, changes and answers. Status Page: Team review.",
             "properties": {
                 "memberId": { "type": "string", "pattern": "^[a-z0-9_]*$", "description": "The member id (letters a-z, digits, _), as the documents' review teams name members. Empty: unset." }
             },
@@ -65,7 +65,7 @@
         },
         "processNesting": {
             "type": "object",
-            "description": "Nested processes: a subprocess or branch started from a step is a level on the quest's process stack (src/utils/processStack.ts). No hard limit; a start that takes the stack beyond maxDepth levels above the quest's own process asks for a confirmation. Configuration editor: Process nesting.",
+            "description": "Nested processes: a subprocess or branch started from a step is a level on the quest's process stack (src/utils/processStack.ts). No hard limit; a start that takes the stack beyond maxDepth levels above the quest's own process asks for a confirmation. Status Page: Process nesting.",
             "properties": {
                 "maxDepth": { "type": "integer", "minimum": 0, "default": 5, "description": "The depth above which a start is confirmed (0: every start)." }
             },
@@ -73,7 +73,7 @@
         },
         "assistPrompts": {
             "type": "object",
-            "description": "The Assist prompts (src/utils/assistPrompts.ts): Grill me, Explain in detail, Explain a decision, Grill me at a decision, Finish review round, Gate decision, Out of budget, Background work reminder, Promote memory. The templates are edited in the Global Template Editor (category Assist Prompts); the template each use runs is chosen in the Configuration editor (Assist prompts). A use without a choice runs its default template (ids grill-me, explain-in-detail, explain-decision, grill-me-decision, finish-review-round, gate-decision, out-of-budget, background-work-reminder, promote-memory, seeded at activation), else the built-in text.",
+            "description": "The Assist prompts (src/utils/assistPrompts.ts): Grill me, Explain in detail, Explain a decision, Grill me at a decision, Finish review round, Gate decision, Out of budget, Background work reminder, Promote memory. The templates are edited in the Global Template Editor (category Assist Prompts); the template each use runs is chosen on the Status Page (Assist prompts). A use without a choice runs its default template (ids grill-me, explain-in-detail, explain-decision, grill-me-decision, finish-review-round, gate-decision, out-of-budget, background-work-reminder, promote-memory, seeded at activation), else the built-in text.",
             "properties": {
                 "selected": {
                     "type": "object",
@@ -187,7 +187,7 @@
                 },
                 "todoButtonTemplates": {
                     "type": "object",
-                    "description": "The templates of the todo detail's Send / Queue (and Guide me) buttons, which always send on Anthropic: ids of userMessageTemplates. Chosen in the Configuration editor (Todo buttons).",
+                    "description": "The templates of the todo detail's Send / Queue (and Guide me) buttons, which always send on Anthropic: ids of userMessageTemplates. Chosen on the Status Page (Todo buttons).",
                     "properties": {
                         "userAction": { "type": "string", "description": "For a todo marked user action. Empty: guide-user-action (Guide me through a user action)." },
                         "other": { "type": "string", "description": "For every other todo. Empty: execute-todo (Execute TODO)." }

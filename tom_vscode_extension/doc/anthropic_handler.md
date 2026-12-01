@@ -22,7 +22,7 @@ Profiles on the `agentSdk` transport need no key (they use the Claude Code login
 
 ## 2. Create a configuration
 
-A configuration bundles a model id, token limits, history mode, tool set, and approval mode. Open the Configuration editor's section **Anthropic/LLM — Configurations**, or edit `tom_vscode_extension.json` directly:
+A configuration bundles a model id, token limits, history mode, tool set, and approval mode. Open the Status Page section **Anthropic/LLM — Configurations**, or edit `tom_vscode_extension.json` directly:
 
 ```json
 "anthropic": {
@@ -93,7 +93,7 @@ The panel shows a 🤖 dot next to the 🔑 dot whenever any configuration has `
 - **Red** — not installed: install the Anthropic provider on the Provider SDKs page (`@T: Provider SDKs`). The SDK signs in with the Claude Code login (`claude login` or `claude setup-token`).
 - **Hidden** — no configuration uses the Agent SDK transport.
 
-A quick summary of every configuration (name, model, transport, permission mode, cache, history) is available on the **Configuration editor → Anthropic/LLM — Configurations** section.
+A quick summary of every configuration (name, model, transport, permission mode, cache, history) is available on the **Status Page → Anthropic/LLM — Configurations** section.
 
 > **Not the same as the Dart-side Agent SDK mirror.** Both backends above are the *in-extension* ANTHROPIC/LLM panel path: profile-gated, trailed, and approval-gated. The `tom_vscode_scripting_api` package also ships a **low-level 1:1 Dart mirror** of `@anthropic-ai/claude-agent-sdk` (`AgentSdkClient.query({prompt, options})`) reachable over the CLI bridge. That mirror is a *separate* surface — **no profiles, allow-lists, trail, or approval gate**; the script owns the SDK `Options` and the bridge relays raw `SDKMessage`s verbatim. It is **not** the `transport: "agentSdk"` configuration documented here. See [agent_sdk_scripting_mirror.md](agent_sdk_scripting_mirror.md) and `_agent_guidelines/bridge_scripting_guide.md`.
 
@@ -334,7 +334,7 @@ Which Claude Code feature reaches which transport, and who serves it: Claude Cod
 - §4 Trail system (raw + summary trails for `anthropic` subsystem)
 - §6 History compaction (summary / trim_and_summary / llm_extract modes)
 - §8.1 Write-tool approval gate
-- §10 Configuration editor — History Compaction (with the Anthropic memory keys)
+- §10 Status Page — Compaction + Anthropic Memory sections
 - §11 Bottom panel — ANTHROPIC accordion
 - §14 Configuration schema
 - §18 Claude Agent SDK transport (alternative backend)

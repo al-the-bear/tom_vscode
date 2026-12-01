@@ -494,7 +494,7 @@ function _getFieldsForItem(config: SendToChatConfig, category: TemplateCategory,
                 { name: 'id', label: 'ID', type: 'text', value: tpl.id, readonly: true },
                 { name: 'name', label: 'Name', type: 'text', value: tpl.name || '' },
                 { name: 'description', label: 'Description', type: 'text', value: tpl.description || '' },
-                { name: 'template', label: 'Prompt', type: 'textarea', value: tpl.template || '', help: (usedBy.length ? `<strong>Runs for:</strong> ${usedBy.join(', ')} (chosen in the Configuration editor, Assist prompts).<br><br>` : '<strong>Runs for:</strong> no use yet — choose it in the Configuration editor (Assist prompts).<br><br>')
+                { name: 'template', label: 'Prompt', type: 'textarea', value: tpl.template || '', help: (usedBy.length ? `<strong>Runs for:</strong> ${usedBy.join(', ')} (chosen on the Status Page, Assist prompts).<br><br>` : '<strong>Runs for:</strong> no use yet — choose it on the Status Page (Assist prompts).<br><br>')
                     + '<strong>The placeholders of each use</strong> (filled before the prompt expands; a placeholder of another use stays as written):<br><br>'
                     + assistPromptsHelp() + '<br><br>' + PLACEHOLDER_HELP },
             );

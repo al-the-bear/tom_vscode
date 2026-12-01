@@ -40,7 +40,7 @@ import type { NestedFollowUp, NestedKind } from '../utils/processDefinition';
 export const START_NESTED_COMMAND = 'tomAi.process.startNested';
 export const ABORT_NESTED_COMMAND = 'tomAi.process.abortNested';
 
-/** The depth above which a start is confirmed (Configuration editor: Process nesting). */
+/** The depth above which a start is confirmed (Status Page: Process nesting). */
 export function maxProcessDepth(): number {
     const raw = loadSendToChatConfig()?.processNesting?.maxDepth;
     return Number.isInteger(raw) && (raw as number) >= 0 ? raw as number : DEFAULT_MAX_PROCESS_DEPTH;
@@ -110,7 +110,7 @@ export async function startListedProcess(
     if (startNeedsConfirmation(levels, maxDepth)) {
         const ok = await ui.confirm(
             `Start ${picked.process} at nesting depth ${nestingDepth(levels) + 1}?`,
-            `The quest's process stack is ${nestingDepth(levels)} level(s) deep above its own process, beyond the maximum of ${maxDepth} (Configuration editor, Process nesting). A process may start itself again; this asks so a runaway chain stops.`,
+            `The quest's process stack is ${nestingDepth(levels)} level(s) deep above its own process, beyond the maximum of ${maxDepth} (Status Page, Process nesting). A process may start itself again; this asks so a runaway chain stops.`,
             'Start',
         );
         if (!ok) { return { ok: false, error: `the start at nesting depth ${nestingDepth(levels) + 1} was not confirmed`, cancelled: true }; }

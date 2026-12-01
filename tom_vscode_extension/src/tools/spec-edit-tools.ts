@@ -417,7 +417,7 @@ const MARKED_NOTE =
     ' `marked: true` writes the new text as a change the reviewer accepts or rejects (inline marks, SOM §11.9.3; text values only, `notText` otherwise); `exact: false` when part of it could not be marked.';
 const MARKED_PARAM = { type: 'boolean', description: 'Write the new text as a marked change against the value there now. Default false.' };
 const MARK_AT_PARAM = { type: 'string', description: 'With `marked`: the change time to record in the attribution token, `2026-11-07T14:05+01:00` (§11.9.10). Default now.' };
-const MARK_AUTHOR_PARAM = { type: 'string', description: 'With `marked`: the review member id the change is attributed to, written as `{@author}` (§11.9.8). Default: the user\'s member id when set (Configuration editor, Team review); "" attributes it to nobody.' };
+const MARK_AUTHOR_PARAM = { type: 'string', description: 'With `marked`: the review member id the change is attributed to, written as `{@author}` (§11.9.8). Default: the user\'s member id when set (Status Page, Team review); "" attributes it to nobody.' };
 
 export const SPEC_CREATE_DOCUMENT_TOOL = editTool<SpecCreateDocumentInput>(
     { name: 'tomAi_specCreateDocument', displayName: 'Spec: Create Document' },

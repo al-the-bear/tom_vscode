@@ -1,30 +1,31 @@
 # Tom Status Page
 
-Runtime status dashboard. Source: [statusPage-handler.ts](../src/handlers/statusPage-handler.ts). The configuration is edited in the **Tom AI Configuration** editor ([configEditor-handler.ts](../src/handlers/configEditor-handler.ts), `tomAi.configurationEditor`); the Status Page holds status sections and links to it.
+Runtime status + configuration dashboard. Source: [statusPage-handler.ts](../src/handlers/statusPage-handler.ts).
 
 ## Command
 
-- `tomAi.statusPage` — bound to `Ctrl+Shift+8`. An optional string argument names a section to reveal once the page has rendered (`showStatusPageHandler(section)` → the `revealSection` message → `spRevealSection` in `listeners.js`: the section is expanded, scrolled to and briefly outlined). A section the page had before the configuration moved to the editor (`STATUS_SECTION_TO_EDITOR` in `src/utils/configEditorState.ts`: `telegram`, `assistPrompts`, `historyCompaction`, `teamReview`, …) opens the Configuration editor at its section instead.
+- `tomAi.statusPage` — bound to `Ctrl+Shift+8`. An optional string argument names a section to reveal once the page has rendered (`showStatusPageHandler(section)` → the `revealSection` message → `spRevealSection` in `listeners.js`: the section is expanded, scrolled to and briefly outlined).
 
 ## Purpose
 
-Single-page view for runtime visibility into extension state and operational checks: what runs, what is installed, what is wrong. Configuration is not edited here.
+Single-page view for runtime visibility into extension state, configuration highlights, and operational checks. Also serves as the configuration UI for chat subsystems (profiles, templates, memory, tool set, history settings).
 
 ## Content areas
 
-- **Header** — the **Configuration editor** button (`openConfigurationEditor`).
-- **Editors and pages** (`data-section="toolsOverview"`, first section under the header) — every editor, page and viewer of the extension in four groups (Prompts & templates, Queue & automation, Quest & process, Trails, logs & setup), each with its one-line purpose and a button. The list is `src/utils/extensionToolsCatalog.ts` (`EXTENSION_TOOLS`, rendered by `extensionToolsOverviewHtml`), shared with the chat panel's Extension Tools overlay. **Open** posts `openExtensionTool` with the entry's id and the host runs the entry's command with its `commandArgs` (the webview never names a command; Assist prompts and Telegram open the Configuration editor at their section); an entry that is a section of this page (MCP server, Usage) has **Go to** (`data-sp-jump`) instead. A new editor or page command goes into the catalogue, or into `CATALOG_EXCLUDED_COMMANDS` with the reason: `extensionToolsCatalog.test.ts` fails otherwise.
-- **Configuration** (`data-section="configuration"`, `configurationLinksSectionHtml`) — one link per configuration section the page had (Timer Schedule, Quest Refresh, Telegram, Chat questions, Executables, Commandlines, Favorites, LLM Configurations, History Compaction, Transport Retry, Assist prompts, Todo buttons, Team review, Process nesting, Anthropic/LLM — Configurations): `openConfigurationEditor` with `data-config-section` opens the editor at that section.
+- **Editors and pages** (first, `data-section="toolsOverview"`) — every editor, page and viewer of the extension in four groups (Prompts & templates, Queue & automation, Quest & process, Trails, logs & setup), each with its one-line purpose and a button. The list is `src/utils/extensionToolsCatalog.ts` (`EXTENSION_TOOLS`, rendered by `extensionToolsOverviewHtml`), shared with the chat panel's Extension Tools overlay. **Open** posts `openExtensionTool` with the entry's id and the host runs the entry's command (the webview never names a command); an entry that is a section of this page (Assist prompts, Telegram, MCP server, Usage) has **Go to** (`data-sp-jump`) instead. A new editor or page command goes into the catalogue, or into `CATALOG_EXCLUDED_COMMANDS` with the reason: `extensionToolsCatalog.test.ts` fails otherwise.
 - **Extension build** — the build this window runs and the one installed (`buildSectionHtml`, from `src/services/buildStatusService.ts`); when a newer one is installed, a warning and a **Reload window** button (action `reloadWindow`).
-- **Dart binaries**, **Configuration Errors** — what is missing or invalid, with the fixes the page offers.
 - **Usage and cost** — today's and the since-reset totals of this window's sends, per model: sends, tokens, cache reads and writes, cost (`usageSectionHtml`, `src/utils/usageSection.ts`, from the ledger in `src/services/usageLedgerService.ts`). Costs come from `anthropic.modelPrices` (direct, counted round by round, so a failed send shows what it used) or the Agent SDK's own report — per prompt: in a resumed session the difference to the session's previous result (`utils/agentSdkUsage.ts`), and a resumed session's first prompt without that baseline counts its tokens but not the session's cost; an unpriced model or a Local LLM shows "no price". **Reset** (action `resetUsage`) starts the since-reset totals again.
 - **Queue & Timer** — the window's run's queue switches (Auto-Send, Auto-Start, Auto-Pause, Auto-Continue), the timer and the prompt after reload (queued at the front of the window's run and sent as Continue sends it: `PromptQueueManager.queueReloadPrompt`).
-- **AI Trail**, **CLI Server**, **Bridge** — their state and switches.
-- **MCP server** — the cards below.
-
-## The configuration's actions, run for the editor
-
-The Configuration editor carries the buttons and forms the page's configuration sections had (`src/utils/configEditorExtras.ts`) and runs them through this page's host actions (`handleStatusAction`), only those in `CONFIG_EDITOR_STATUS_ACTIONS`: the Anthropic configuration wizard (`addAnthropicConfiguration`, `editAnthropicConfiguration`, `deleteAnthropicConfiguration`), `testAnthropicApiKey`, `deleteLlmConfiguration`, `runCompactionDryRun`, the templates' edit / add / delete (compaction, memory extraction, transport retry, assist prompts, todo buttons), Telegram's `startTelegram` / `stopTelegram` / `testTelegram` / `updateTelegram` (its `autostart` saved with the rest), `updateChatQuestions`, `setQuestRefreshActive`, `saveSchedule`. A key's value is written by the editor into the layer the user picks (`TomAiConfiguration.writeLayer`), checked against the schema (`schemaRefusal`: enum, pattern — e.g. `review.memberId` — minimum, whole number).
+- **Bridge / runtime status** — bridge profile, PID, last message, connection state.
+- **Chat subsystems readiness** — the Anthropic config snapshot with transport + history-mode indicators; the Local LLM configurations are in the **LLM Configurations** section.
+- **Anthropic profiles** — curated profiles (3 models × 3 modes) with picker; per-profile memory / tool-set / approval mode overrides.
+- **History + memory settings** — compaction mode, memory injection toggles (the quest memory is `_ai/quests/<quest>/memory/`: curated files and the hosts' candidates files; the extraction writes this host's candidates). The section's text names the quest history's place, `_ai/quests/<quest>/history/compacted_history.md`, and its sources (every host's trail, the todo archive). History Compaction has two dropdowns, **Compaction model** and **Memory extraction model**, each listing every Anthropic configuration (with its transport) and every Local LLM configuration (`compactionTargetChoices`, `src/utils/compactionTarget.ts`); saving writes `compaction.compactionModel` / `memoryExtractionModel` and drops the older `llmProvider` / `llmConfigId`. The prompt queue editor shows the same two pickers above the queue (`compactionPickerState` for both, `setCompactionModel` for its write); a save in either refreshes the other (`refreshQueueEditorState`, `refreshStatusPage`).
+- **Team review** — the current user's review member id (`updateReviewMemberId` with `memberId`; `[a-z0-9_]+`, refused otherwise; empty removes `review.memberId`). The default author of `tomAi_specSetAnswer` and of marked edits (`SpecToolDeps.memberAuthor`, `memberAuthorFor`), the MD Browser's comment author and its own-line marks. Rules: `src/utils/reviewAuthors.ts` (`reviewMemberId`).
+- **Process nesting** — the depth above which a subprocess or branch start asks for a confirmation (`updateProcessNesting` with `maxDepth`, writes `processNesting.maxDepth`; the default 5 is not stored). Rules: `src/utils/processStack.ts`.
+- **Todo buttons** — two rows, user-action todos and other todos: a dropdown of the Anthropic user-message templates with *(default: Guide me through a user action / Execute TODO)* and ✏️ (`editTodoButtonTemplate` with the row's `use` and chosen `itemId`; opens the Global Template Editor, category `anthropicUserMessage`, on that template — the setting's or the default without a choice), and **Save Todo Buttons** (`updateTodoButtonTemplates`, writes `anthropic.todoButtonTemplates`). Resolution: `src/utils/todoButtonTemplates.ts`.
+- **Assist prompts** — one row per use (Grill me, Explain in detail, Explain a decision, Grill me at a decision, Finish review round, Out of budget): a dropdown of the Assist Prompts templates with *(default: …)*, ✏️ / ➕ / 🗑️ beside it (actions `editAssistPrompt`, `addAssistPrompt`, `deleteAssistPrompt`, each with the row's `use` and the chosen `itemId`; ✏️ without a choice opens the use's default template), and **Save Assist Prompts** (`updateAssistPrompts`, writes `assistPrompts.selected`). Resolution and placeholders: `src/utils/assistPrompts.ts`.
+- **Configured paths** — workspace root, quest folder, trail folder.
+- **Quick actions** — restart bridge, toggle debug logging, open config file, clear session, etc.
 
 ## MCP Server cards
 
@@ -37,13 +38,13 @@ The standalone MCP server (see [../doc/mcp_server.md](../doc/mcp_server.md)) is 
 
 ## Embedded in `@WS`
 
-The `@WS` panel's **Settings** section embeds the status page (`getEmbeddedStatusHtml`, `getStatusPanelListenersScript`), its Configuration links included.
+The `@WS` panel's **Settings** section embeds a summary view of the status page so the user doesn't have to context-switch.
 
 ## Maintenance
 
 When adding a major subsystem:
 
-1. Expose a summarised status block in `statusPage-handler.ts`; its settings are configuration keys (the editor lists them) or, when kept elsewhere, a form in `configEditorExtras.ts` saved through a host action.
+1. Expose a summarised status block in `statusPage-handler.ts`.
 2. Include an actionable troubleshooting link or command (restart / reload / open log).
 3. Keep output concise and human-readable — the page is dense; don't grow it without pruning old sections.
-4. When deprecating settings, update the handler and the editor's sections, and [../doc/user_guide.md](../doc/user_guide.md) + [../doc/quick_reference.md](../doc/quick_reference.md).
+4. When deprecating settings, update the handler to hide the removed block and update [../doc/user_guide.md](../doc/user_guide.md) + [../doc/quick_reference.md](../doc/quick_reference.md).

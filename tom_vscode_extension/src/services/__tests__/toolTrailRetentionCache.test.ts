@@ -23,8 +23,8 @@
  *        (the cut is not nested, so a message the cache holds does not change)
  *   TC-5 collapseRounds below keepRounds is read as keepRounds (no collapse can keep fewer)
  *   TC-6 the caps: compaction defaults, a configuration's override, the handler passing caching
- *   TC-7 a configuration's own values are listed and the wizard keeps the ones it does not ask for; the defaults
- *        are keys of the configuration (the Configuration editor's History Compaction section)
+ *   TC-7 the Status Page: a configuration's own values are listed (⚙) and the wizard keeps the ones it
+ *        does not ask for; the defaults have their fields
  */
 
 import test, { describe } from 'node:test';
@@ -120,8 +120,10 @@ describe('tool-trail retention with the conversation cache', () => {
         const page = readFileSync(join(__dirname, '..', '..', '..', 'src', 'handlers', 'statusPage-handler.ts'), 'utf-8');
         assert.match(page, /\.\.\.retentionOverrides,/);
         assert.match(page, /'historyMaxChars', 'memoryMaxChars', 'rawTurnsKept'\] as const\)\.reduce/);
-        // The defaults' fields are keys of the Configuration editor's History Compaction section (13d_wslayout-4).
-        const schema = JSON.parse(readFileSync(join(__dirname, '..', '..', '..', 'src', 'config', 'tom_vscode_extension.schema.json'), 'utf-8'));
-        for (const key of ['toolTrailCollapseRounds', 'toolTrailCollapseChars']) { assert.ok(schema.properties.compaction.properties[key], key); }
+        assert.match(page, /const customMark = c\.overrides\.length > 0/);
+        assert.match(page, /id="sp-comp-toolTrailCollapseRounds"/);
+        assert.match(page, /id="sp-comp-toolTrailCollapseChars"/);
+        const listeners = readFileSync(join(__dirname, '..', '..', '..', 'media', 'statusPage', 'listeners.js'), 'utf-8');
+        assert.match(listeners, /toolTrailCollapseRounds: parseInt/);
     });
 });

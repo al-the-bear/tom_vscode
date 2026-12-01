@@ -722,7 +722,7 @@ class ChatPanelViewProvider implements vscode.WebviewViewProvider {
                         });
                         break;
                     case 'runQuestRefresh': {
-                        // Manual Quest Refresh (Configuration editor setting's analog on the
+                        // Manual Quest Refresh (Status Page button analog on the
                         // chat panel): dispatch the configured refresh prompt
                         // through this panel's transport with quest-refresh
                         // skipping (so the refresh prompt itself neither counts

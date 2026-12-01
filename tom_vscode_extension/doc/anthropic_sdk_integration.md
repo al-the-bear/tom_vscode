@@ -474,8 +474,8 @@ Four new categories are added to `globalTemplateEditor-handler.ts`:
 | --- | --- | --- |
 | `anthropicProfiles` | Anthropic handler — system prompt per profile | ANTHROPIC/LLM panel — Profile dropdown |
 | `anthropicUserMessage` | Anthropic handler — per-message user turn wrapper | ANTHROPIC/LLM panel — Message template dropdown |
-| `compaction` | `history-compaction.ts` — LLM compaction pass | Configuration editor → History Compaction |
-| `memoryExtraction` | `history-compaction.ts` — background memory write pass | Configuration editor → History Compaction |
+| `compaction` | `history-compaction.ts` — LLM compaction pass | Status Page → History Compaction section |
+| `memoryExtraction` | `history-compaction.ts` — background memory write pass | Status Page → History Compaction section |
 
 Wherever a template is selectable, the UI provides **Edit / Create / View / Delete** actions for that category — a mini template manager embedded in the selection control.
 
@@ -503,7 +503,7 @@ interface AnthropicProfileTemplate {
 
 #### Category: `compaction`
 
-Used by `history-compaction.ts`. Selectable in the Configuration editor → History Compaction.
+Used by `history-compaction.ts`. Selectable in the Extension Status Page → History Compaction section.
 
 Fields per template entry:
 
@@ -531,7 +531,7 @@ Default entry:
 
 #### Category: `memoryExtraction`
 
-Used when the compaction LLM runs background memory building after an exchange. Selectable in the Configuration editor → History Compaction.
+Used when the compaction LLM runs background memory building after an exchange. Selectable in the Extension Status Page → History Compaction section.
 
 Fields per template entry:
 
@@ -593,8 +593,8 @@ A fourth category handles per-message wrapping of the user's input before it is 
 | --- | --- | --- | --- |
 | `anthropicProfiles` | `system` parameter | Session start (cached if possible) | ANTHROPIC/LLM panel — Profile dropdown |
 | `anthropicUserMessage` | User turn content | Each outgoing message | ANTHROPIC/LLM panel — Message template dropdown |
-| `compaction` | Compaction LLM user turn | Each compaction pass | Configuration editor → History Compaction |
-| `memoryExtraction` | Compaction LLM user turn | Each extraction pass | Configuration editor → History Compaction |
+| `compaction` | Compaction LLM user turn | Each compaction pass | Status Page → History Compaction |
+| `memoryExtraction` | Compaction LLM user turn | Each extraction pass | Status Page → History Compaction |
 
 The system prompt is the right place for **stable context** (who you are, what the project is). The user message template is the right place for **per-turn framing** (what you're being asked to do right now, with current file/selection context).
 
