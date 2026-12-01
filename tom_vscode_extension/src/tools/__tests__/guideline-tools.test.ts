@@ -45,7 +45,7 @@ function w(rel: string): string { return path.join(tmp, rel); }
 
 const PROJECT_GLOBAL = '_copilot_guidelines';
 const VSCODE_PROJECT = 'tom_ai/vscode/tom_vscode_extension';
-const BUILD_PROJECT = 'tom_ai/devops/tom_build';
+const BUILD_PROJECT = 'tom_ai/basics/tom_build_base';
 
 before(() => {
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'guideline-tools-'));

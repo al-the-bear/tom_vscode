@@ -490,7 +490,7 @@ export const READ_PROJECT_GUIDELINE_TOOL: SharedToolDefinition<ReadProjectGuidel
         `Read a PROJECT-LEVEL guideline file from \`{projectPath}/${GUIDELINE_FOLDER}/\` or \`{projectPath}/${GUIDELINE_FOLDER_NAMES[1]}/\` (recursively; both are read, the first wins for a file in both).\n\n` +
         `**Example call shapes:**\n` +
         `  - {"projectPath": "tom_ai/vscode/tom_vscode_extension", "fileName": "local_llm.md"}\n` +
-        `  - {"projectPath": "tom_ai/devops/tom_build", "fileName": "build_process.md"}\n` +
+        `  - {"projectPath": "tom_ai/basics/tom_build_base", "fileName": "implementation_guidelines.md"}\n` +
         `  - {"projectPath": "tom_ai/vscode/tom_vscode_extension"} → returns the file list + index.md\n\n` +
         `\`projectPath\` is the FOLDER CONTAINING the guidelines folder — not the guidelines folder itself. ` +
         `Use \`tomAi_listProjects\` (if available) or \`tomAi_findFiles\` to discover valid projectPath values.`,

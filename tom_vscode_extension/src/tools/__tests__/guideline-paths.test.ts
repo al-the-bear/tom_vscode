@@ -67,9 +67,9 @@ before(() => {
     );
 
     // A second project — to test classification against multiple project roots
-    fs.mkdirSync(w(`tom_ai/devops/tom_build/${GUIDELINE_FOLDER}`), { recursive: true });
+    fs.mkdirSync(w(`tom_ai/basics/tom_build_base/${GUIDELINE_FOLDER}`), { recursive: true });
     fs.writeFileSync(
-        w(`tom_ai/devops/tom_build/${GUIDELINE_FOLDER}/build_process.md`),
+        w(`tom_ai/basics/tom_build_base/${GUIDELINE_FOLDER}/build_process.md`),
         '# Build\n\nKEYWORD_BUILD line.\n',
     );
 });
@@ -153,8 +153,8 @@ describe('classifyGuidelinePath', () => {
 
     test('project-style path with subfolder after marker → project', () => {
         assert.deepEqual(
-            classifyGuidelinePath('tom_ai/devops/tom_build/_copilot_guidelines/sub/file.md'),
-            { kind: 'project', projectPath: 'tom_ai/devops/tom_build', relPath: 'sub/file.md' },
+            classifyGuidelinePath('tom_ai/basics/tom_build_base/_copilot_guidelines/sub/file.md'),
+            { kind: 'project', projectPath: 'tom_ai/basics/tom_build_base', relPath: 'sub/file.md' },
         );
     });
 
@@ -207,7 +207,7 @@ describe('projectGuidelinesRoot', () => {
         );
     });
     test('resolves absolute projectPath', () => {
-        const abs = path.join(tmp, 'tom_ai/devops/tom_build');
+        const abs = path.join(tmp, 'tom_ai/basics/tom_build_base');
         assert.equal(
             projectGuidelinesRoot(tmp, abs),
             path.join(abs, GUIDELINE_FOLDER),
