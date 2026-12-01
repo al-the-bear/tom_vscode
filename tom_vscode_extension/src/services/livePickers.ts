@@ -53,6 +53,11 @@ export function livePickersOf(queueItemId: string): LivePicker[] {
     return [...live.values()].filter((p) => p.queueItemId === queueItemId).sort((a, b) => a.createdAt - b.createdAt);
 }
 
+/** Every QuickPick this window shows, oldest first. */
+export function allLivePickers(): LivePicker[] {
+    return [...live.values()].sort((a, b) => a.createdAt - b.createdAt);
+}
+
 /** QuickPick `id`, while it shows. */
 export function livePicker(id: string): LivePicker | undefined {
     return live.get(id);

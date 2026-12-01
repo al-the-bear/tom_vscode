@@ -97,3 +97,17 @@ button.tab.active { border-bottom-color: var(--vscode-focusBorder); font-weight:
 .agent-answer { white-space: pre-wrap; }
 .answer-actions { display: flex; flex-direction: column; gap: 6px; margin: 12px 0; }
 .answer-actions .buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+/* The search, open asks answered here (the queue editor's ask panel), the todo of an entry. */
+#search { background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border, #555); padding: 2px 6px; min-width: 160px; }
+.live-where { color: var(--vscode-charts-yellow, #d29922); margin: 4px 0; }
+.item .todo { font-family: var(--vscode-editor-font-family); }
+.inline-ask { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.item-ask-head { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.item-ask-badge { font-weight: 600; }
+.item-ask-questions { margin: 4px 0; padding-left: 18px; }
+.item-ask-choice-row, .item-ask-bar { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.item-ask-choice, .item-ask-btn { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); border: none; border-radius: 2px; padding: 2px 8px; cursor: pointer; }
+.item-ask-choice.selected, .item-ask-btn.primary { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+.item-ask-text, .item-ask-other { width: 100%; box-sizing: border-box; background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border, #555); font-family: var(--vscode-font-family); }
+.item-ask-picks { display: flex; flex-direction: column; gap: 2px; }
+.item-ask-hint { color: var(--vscode-descriptionForeground); }

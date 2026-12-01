@@ -138,7 +138,7 @@ export async function answerUserImpl(deps: AnswerUserDeps, input: AnswerUserInpu
             suggestedPrompts: stored.suggestedPrompts.length,
             suggestedTodos: stored.suggestedTodos.length,
             ...(replaces ? { replaces, replaced: replaced === true } : {}),
-            note: 'The user finds the answer in the Q&A page (@T: Q&A) and in USER NOTIFICATIONS. Nothing waits for it: go on with your work. Suggested todos are not created until the user adds them.',
+            note: 'The user finds the answer in the Q&A editor (@T: Questions and Answers, Answers tab) and in USER NOTIFICATIONS. Nothing waits for it: go on with your work. Suggested todos are not created until the user adds them.',
         });
     } catch (e) {
         return err(`The answer was not stored: ${(e as Error).message}`);

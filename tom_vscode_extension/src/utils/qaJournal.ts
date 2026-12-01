@@ -115,7 +115,7 @@ export function qaJournalHeader(quest: string, host: string): string {
         '',
         `The questions asked of the user on ${host} with the answers, the answers agents gave`,
         'with tomAi_answerUser and the process decisions, one block each, appended in time order.',
-        'The Q&A page (`@T: Q&A`) shows every host\'s journal of the quest together.',
+        'The Q&A editor (`@T: Questions and Answers`) shows every host\'s journal of the quest together.',
         '',
         '',
     ].join('\n');

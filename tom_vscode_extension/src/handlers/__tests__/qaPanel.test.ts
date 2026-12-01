@@ -5,23 +5,28 @@
  *   QA-1 the live tool stores into this window's store (in global storage), writes an `answerGiven` block to this
  *        host's journal `qa.<host>.<quest>.md` and its file to the Q&A trail `question_and_answers/`, the `answer` event to the notification log, and the Q&A page opens
  *        on it without taking focus
- *   QA-2 the Questions tab's stored answer: rendered, its todo record as YAML; read once in view; select / mark
+ *   QA-2 the Answers tab's stored answer (an arriving answer opens the tab; unread first): rendered, its todo record as YAML; read once in view; select / mark
  *        unread / delete / delete read / delete all (asks first, Cancel keeps them); the journal keeps its entry
  *   QA-3 Add todo writes exactly the suggested record, filed by the answering agent; Copy queues nothing
  *   QA-4 past the limit the window offers the four cleanups, and the one picked is applied; at most once an hour
  *   QA-5 the writers: an ask's question written when asked and its answer block naming it (answered, timed out),
  *        a resolution without an asked block writes both; a process decision; nothing goes to `questions.<quest>.md`
  *        or `decisions.<quest>.md`
- *   QA-6 the Questions tab: every host's journal, newest first with the host; a `questions.<quest>.md` is not read; the filter
+ *   QA-6 the Questions tab (no answers: they are counted apart): every host's journal, newest first with the host, a question
+ *        neither answered nor open anywhere marked unanswered; the filter's All quests and the search; a `questions.<quest>.md` is not read; the filter
  *        (current, selected, workspace); the counters and marking read (the marker in global storage, not in `_ai`)
  *   QA-7 the Decisions tab: open first; Save writes the decision through the todo store and flips a decision-needed
  *        todo to not-started with its last open decision only; an archived todo's decisions are listed, not open
- *   QA-8 the command, its title, the Extension Tools entry and the entry points (USER NOTIFICATIONS' answer row and its
+ *   QA-8 the command (`@T: Questions and Answers`, `tomAi.showAnswers` its alias, not in the palette), its title, the Extension Tools entry and the entry points (USER NOTIFICATIONS' answer row and its
  *        Q&A link with the counts)
  *   QA-9 an answer's question blocks in the detail (a stored answer and one known only from another host's journal);
  *        Send prompt and Give me more details fill the store's templates (the built-in ones when the store has none)
  *        with the answer, the picks and the words and queue them into the answer's run of the answer's quest; an answer
  *        no longer listed queues nothing
+ *   QA-10 (vscimpb186) an ask open in another window: listed open first in the Questions tab with its quest and run,
+ *        answered from the editor through the request channel under its real id (carried out there by the window's
+ *        own handler); an MD Browser ask's Show document sends `revealAsk` to its window; an ask no longer open is
+ *        refused
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- todo YAML keys */
@@ -68,7 +73,7 @@ import { hostSlugOf } from '../../utils/hostSlug.js';
 import { configureAnswersStore, answersDir, qaReadMarkerFile } from '../../services/userAnswersStore.js';
 import { configureNotificationLog, readNotificationEvents, notificationLogFile } from '../../services/notificationLog.js';
 import { ANSWER_USER_TOOL } from '../../tools/chat-enhancement-tools.js';
-import { SHOW_ANSWERS_COMMAND, answerNotificationDraft, initQaPanel, queueAnswerPrompt, resetQaPage, saveTodoDecision, setAnswerPromptTarget, showAnswers, warnWhenOverLimit } from '../qaPanel-handler.js';
+import { SHOW_ANSWERS_COMMAND, SHOW_QA_COMMAND, answerLiveAsk, answerNotificationDraft, showLiveAsk, initQaPanel, queueAnswerPrompt, resetQaPage, saveTodoDecision, setAnswerPromptTarget, showAnswers, warnWhenOverLimit } from '../qaPanel-handler.js';
 import { readAnswer, readAnswers, writeAnswer, type UserAnswer } from '../../utils/userAnswers.js';
 import { userNotificationRows } from '../../utils/userNotifications.js';
 import { findTodoById, readTodoFile } from '../../managers/questTodoManager.js';
@@ -78,7 +83,8 @@ import { QA_TRAIL_FOLDER, readQaTrail } from '../../utils/qaTrail.js';
 import { askUserImpl, type AskUserDeps } from '../../tools/ask-user-tool.js';
 import { AskUserRegistry } from '../../services/askUserRegistry.js';
 import { processResetJournalEntry } from '../../utils/processReset.js';
-import { qaNewCounts } from '../../services/qaPageData.js';
+import { qaNewCounts, setLiveAsksSource } from '../../services/qaPageData.js';
+import { configureWindowRequests, takeWindowRequests } from '../../services/windowRequests.js';
 
 setExtensionPath(EXT);
 assert.ok(fs.realpathSync(WsPaths.aiRoot ?? '/').startsWith(SANDBOX), `the _ai root is in the sandbox: ${WsPaths.aiRoot}`);
@@ -102,7 +108,7 @@ const page = (): Json => panels()[panels().length - 1];
 const lastState = (): Json => [...page().webview.__posted].reverse().find((m: Json) => m.type === 'state');
 const send = async (m: Json): Promise<void> => { page().webview.__receive(m); await tick(); };
 const answer = (input: Json): Promise<Json> => ANSWER_USER_TOOL.execute(input).then((raw) => JSON.parse(raw as string));
-const keyOf = (title: string): string => lastState().questions.find((r: Json) => r.title === title).key;
+const keyOf = (title: string): string => [...(lastState().answers ?? []), ...lastState().questions].find((r: Json) => r.title === title).key;
 const TODO = { id: 'x1_akss-follow-up', title: 'Follow up', description: 'Do the follow-up.\n\nDONE WHEN: done.', status: 'decision-needed', priority: 'high', tags: ['a', 'b'], decisions: [{ summary: 'Which way', decision_needed: 'Which way? (a) left (b) right' }] };
 
 describe('the Q&A page', () => {
@@ -111,7 +117,7 @@ describe('the Q&A page', () => {
         assert.ok(dir.startsWith(path.join(GS, 'answers')), 'the store is in global storage');
         const r = await answer({ title: 'Why is it slow?', answer: 'Because of **x**.\n\n## Detail\n\n```\ncode\n```', question: 'Why is the build slow?', suggestedPrompts: [{ label: 'Next', text: 'Do the next step' }], suggestedTodos: [{ todo: { ...TODO } }] });
         assert.equal(r.ok, true, JSON.stringify(r));
-        assert.match(r.note, /Q&A page \(@T: Q&A\)/);
+        assert.match(r.note, /Q&A editor \(@T: Questions and Answers, Answers tab\)/);
         const stored = readAnswer(dir, r.id)!;
         assert.equal(stored.quest, QUEST);
         assert.ok(stored.filedBy, 'the caller\'s filed_by is kept for an added todo');
@@ -139,7 +145,7 @@ describe('the Q&A page', () => {
         assert.deepEqual(rows.map((x) => [x.type, x.state, x.key, x.title]), [['answer', 'notice', r.id, 'Why is it slow?']]);
         // The page: opened on the answer, beside what the user does.
         assert.equal(panels().length, 1);
-        assert.match(page().title, /^Tom AI — Q&A/);
+        assert.match(page().title, /^Tom AI — Questions and Answers/);
         assert.match(page().webview.html, /qaPanel/);
         // An incomplete suggestion: refused, nothing stored, nothing journalled.
         const bad = await answer({ title: 't', answer: 'a', suggestedTodos: [{ todo: { id: 'nodesc1' } }] });
@@ -148,15 +154,16 @@ describe('the Q&A page', () => {
         assert.equal(blocks().length, 1);
     });
 
-    test('QA-2: the stored answer in the Questions tab and the store\'s actions', async () => {
+    test('QA-2: the stored answer in the Answers tab and the store\'s actions', async () => {
         const dir = answersDir()!;
         const first = readAnswers(dir)[0];
         await send({ type: 'ready' });
         let s = lastState();
-        assert.equal(s.tab, 'questions');
+        assert.equal(s.tab, 'answers', 'an arriving answer opens the Answers tab');
         assert.deepEqual(s.quests, [QUEST]);
         assert.equal(s.total, 1);
-        assert.deepEqual(s.questions.map((q: Json) => [q.kind, q.title, q.host, q.quest, q.stored]), [['answerGiven', 'Why is it slow?', HOST, QUEST, true]]);
+        assert.deepEqual(s.answers.map((q: Json) => [q.kind, q.title, q.host, q.quest, q.stored]), [['answerGiven', 'Why is it slow?', HOST, QUEST, true]]);
+        assert.deepEqual(s.questions, [], 'no answers in the Questions tab');
         assert.equal(s.selected.id, first.id);
         assert.match(s.selected.answerHtml, /<strong>x<\/strong>/);
         assert.equal(s.selected.question, 'Why is the build slow?');
@@ -167,7 +174,7 @@ describe('the Q&A page', () => {
         const second = await answer({ title: 'Second', answer: 'two' });
         await tick();
         s = lastState();
-        assert.deepEqual(s.questions.map((q: Json) => [q.title, q.unread]), [['Second', true], ['Why is it slow?', false]]);
+        assert.deepEqual(s.answers.map((q: Json) => [q.title, q.unread]), [['Second', true], ['Why is it slow?', false]], 'unread first, then newest');
         assert.equal(s.selected.id, first.id, 'the page stays on the entry the user reads');
         await send({ type: 'select', key: keyOf('Second') });
         assert.equal(lastState().selected.id, second.id);
@@ -180,7 +187,7 @@ describe('the Q&A page', () => {
         const third = await answer({ title: 'Third', answer: 'three' });
         await send({ type: 'delete', id: third.id });
         assert.equal(readAnswer(dir, third.id), undefined);
-        const thirdRow = lastState().questions.find((q: Json) => q.title === 'Third');
+        const thirdRow = lastState().answers.find((q: Json) => q.title === 'Third');
         assert.ok(thirdRow && !thirdRow.stored, 'the journal keeps the entry; it is no stored answer now');
         // Delete all asks; Cancel keeps them.
         warningAnswer = undefined;
@@ -210,8 +217,8 @@ describe('the Q&A page', () => {
         warningAnswer = 'Delete all';
         await send({ type: 'deleteAll' });
         assert.equal(readAnswers(dir).length, 0);
-        assert.equal(lastState().questions.length, 3, 'the journal entries stay');
-        assert.equal(lastState().questions.filter((q: Json) => q.stored).length, 0);
+        assert.equal(lastState().answers.length, 3, 'the journal entries stay');
+        assert.equal(lastState().answers.filter((q: Json) => q.stored).length, 0);
         warningAnswer = undefined;
     });
 
@@ -288,7 +295,7 @@ describe('the Q&A page', () => {
         resetQaPage();
         // Marked read only once the page shows them: here the counts first.
         assert.deepEqual(qaNewCounts([QUEST]).questions > 0, true);
-        await send({ type: 'ready' });
+        await send({ type: 'tab', tab: 'questions' });
         let s = lastState();
         const titles = s.questions.map((q: Json) => [q.title, q.host]);
         const times = s.questions.map((q: Json) => Date.parse(q.time));
@@ -296,15 +303,18 @@ describe('the Q&A page', () => {
         assert.ok(titles.some((t: string[]) => t[0] === 'From the other host' && t[1] === 'otherhost'), 'the other host\'s journal, with its host');
         assert.ok(titles.some((t: string[]) => t[0] === 'Reset Run: run r2' && t[1] === HOST), 'the process decision');
         assert.ok(!titles.some((t: string[]) => t[0] === 'Old one'), 'a questions.<quest>.md is not read');
-        assert.equal(s.questions.find((q: Json) => q.title === 'From the other host').open, true);
-        assert.ok(s.counts.questions >= 8, `all new without a marker: ${s.counts.questions}`);
+        const other = s.questions.find((q: Json) => q.title === 'From the other host');
+        assert.deepEqual([other.open, other.unanswered], [false, true], 'no answer and no open ask anywhere: unanswered, not open');
+        assert.ok(s.counts.questions >= 5, `all new without a marker: ${s.counts.questions}`);
+        assert.ok(s.counts.answers >= 3, `the answers counted apart: ${s.counts.answers}`);
+        assert.ok(s.questions.every((q: Json) => q.kind !== 'answerGiven'));
         assert.ok(s.questions.every((q: Json) => q.isNew));
         // Shown: marked read; the marker is in global storage, nothing under _ai.
         const marker = qaReadMarkerFile()!;
         assert.ok(marker.startsWith(path.join(GS, 'qa-read')));
         assert.ok(fs.existsSync(marker));
         assert.equal(qaNewCounts([QUEST]).questions, 0);
-        await send({ type: 'ready' });
+        await send({ type: 'tab', tab: 'questions' });
         assert.equal(lastState().counts.questions, 0);
         // A new entry: counted, and new.
         // Newer than the read marker, which was set just now: dated after now, not on a fixed day.
@@ -317,6 +327,13 @@ describe('the Q&A page', () => {
         assert.deepEqual(s.questions.map((q: Json) => q.title), ['q2 decision']);
         await send({ type: 'filter', filter: { scope: 'workspace', selected: [] } });
         assert.deepEqual([...lastState().quests].sort(), ['q1', 'q2']);
+        await send({ type: 'filter', filter: { scope: 'all', selected: [] } });
+        assert.deepEqual([...lastState().quests].sort(), ['q1', 'q2'], 'all quests');
+        // The search: in titles, texts, answers, quest, run, todo; any case.
+        await send({ type: 'search', query: 'q2 DECISION' });
+        assert.deepEqual(lastState().questions.map((q: Json) => q.title), ['q2 decision']);
+        assert.equal(lastState().search, 'q2 DECISION');
+        await send({ type: 'search', query: '' });
         await send({ type: 'filter', filter: { scope: 'current', selected: [] } });
         assert.deepEqual(lastState().quests, [QUEST]);
     });
@@ -377,10 +394,15 @@ describe('the Q&A page', () => {
     });
 
     test('QA-8: the command and where the page opens from', () => {
-        assert.equal(SHOW_ANSWERS_COMMAND, 'tomAi.showAnswers');
+        assert.equal(SHOW_QA_COMMAND, 'tomAi.showQuestionsAndAnswers');
+        assert.equal(SHOW_ANSWERS_COMMAND, 'tomAi.showAnswers', 'the earlier id, kept as an alias');
         const pkg = JSON.parse(fs.readFileSync(path.join(EXT, 'package.json'), 'utf8'));
-        assert.equal(pkg.contributes.commands.find((c: Json) => c.command === 'tomAi.showAnswers')?.title, '@T: Q&A');
-        assert.match(fs.readFileSync(path.join(EXT, 'src', 'utils', 'extensionToolsCatalog.ts'), 'utf8'), /label: 'Q&A', group: 'quest', icon: 'comment', command: 'tomAi\.showAnswers'/);
+        assert.equal(pkg.contributes.commands.find((c: Json) => c.command === 'tomAi.showQuestionsAndAnswers')?.title, '@T: Questions and Answers');
+        assert.equal(pkg.contributes.commands.find((c: Json) => c.command === 'tomAi.showAnswers')?.title, '@T: Q&A (alias of Questions and Answers)');
+        assert.deepEqual(pkg.contributes.menus.commandPalette.find((m: Json) => m.command === 'tomAi.showAnswers'), { command: 'tomAi.showAnswers', when: 'false' }, 'the alias is not in the palette');
+        const handlerSrc = fs.readFileSync(path.join(EXT, 'src', 'handlers', 'qaPanel-handler.ts'), 'utf8');
+        assert.match(handlerSrc, /registerCommand\(SHOW_QA_COMMAND, show\)[\s\S]{0,200}registerCommand\(SHOW_ANSWERS_COMMAND, show\)/);
+        assert.match(fs.readFileSync(path.join(EXT, 'src', 'utils', 'extensionToolsCatalog.ts'), 'utf8'), /label: 'Questions and Answers', group: 'quest', icon: 'comment', command: 'tomAi\.showQuestionsAndAnswers'/);
         const handler = fs.readFileSync(path.join(EXT, 'src', 'handlers', 'userNotifications-handler.ts'), 'utf8');
         assert.match(handler, /msg\.type === 'openAnswer'[\s\S]{0,400}executeCommand\(SHOW_ANSWERS_COMMAND, \{ id: row\.key \}\)/);
         assert.match(handler, /msg\.type === 'openQa'\) \{ await vscode\.commands\.executeCommand\(SHOW_ANSWERS_COMMAND, \{ tab: /);
@@ -396,7 +418,7 @@ describe('the Q&A page', () => {
         const NIGHT = '> **❓ ND-akya-1 — cache key:** Which key?\n> - (a) the path\n> - **(b)** the hash\n> **Answer (night mode, agent):** (b) — took the hash';
         const r = await answer({ title: 'Night decision: cache', answer: `Done.\n\n${NIGHT}` });
         assert.equal(r.ok, true, JSON.stringify(r));
-        await send({ type: 'tab', tab: 'questions' });
+        await send({ type: 'tab', tab: 'answers' });
         await send({ type: 'filter', filter: { scope: 'current', selected: [] } });
         await send({ type: 'select', key: r.id });
         const sel = lastState().selected;
@@ -424,7 +446,7 @@ describe('the Q&A page', () => {
             // An answer known only from another quest's journal (given on another host): queued into that quest's run.
             appendQaBlocks(path.join(WS, '_ai', 'quests', 'q2'), 'q2', 'otherhost', [{ id: 'g-x9', kind: 'answerGiven', time: new Date().toISOString(), host: 'otherhost', run: 'r7', tool: 'tomAi_answerUser', title: 'Elsewhere', answerId: 'ans-x9', answer: NIGHT }]);
             await send({ type: 'filter', filter: { scope: 'selected', selected: ['q2'] } });
-            const other = lastState().questions.find((q: Json) => q.title === 'Elsewhere');
+            const other = lastState().answers.find((q: Json) => q.title === 'Elsewhere');
             await send({ type: 'select', key: other.key });
             assert.deepEqual(lastState().selected.blocks.map((b: Json) => b.id), ['ND-akya-1'], 'blocks from the journal\'s text');
             await send({ type: 'answerPrompt', kind: 'send', key: other.key, picks: {}, userText: '' });
@@ -437,6 +459,43 @@ describe('the Q&A page', () => {
         } finally {
             setAnswerPromptTarget(undefined);
             await send({ type: 'filter', filter: { scope: 'current', selected: [] } });
+        }
+    });
+    test('QA-10: an ask open in another window, answered from the editor', async () => {
+        const dir = path.join(SANDBOX, 'windows');
+        configureWindowRequests(dir, 'me');
+        setLiveAsksSource(() => [
+            { windowId: 'w2', id: 'ask-77', kind: 'question', title: 'Ship tonight?', quest: QUEST, run: 'chg1', createdAt: Date.now() - 1000, data: { questions: ['Ship?'], choices: [], layout: [] } },
+            { windowId: 'w2', id: 'md-5', kind: 'mdBrowser', title: 'Review', quest: QUEST, run: 'chg1', createdAt: Date.now() - 2000, data: { file: 'ideas/x/review.md' } },
+        ]);
+        try {
+            await send({ type: 'tab', tab: 'questions' });
+            const s = lastState();
+            assert.deepEqual(s.questions.slice(0, 2).map((q: Json) => [q.title, q.open, q.otherWindow, q.run]), [['Ship tonight?', true, true, 'chg1'], ['Review', true, true, 'chg1']], 'open asks first');
+            await send({ type: 'select', key: `${QUEST}|q-ask-77` });
+            const sel = lastState().selected;
+            assert.deepEqual(sel.live, { kind: 'question', windowId: 'w2', mine: false, where: `the window of ${QUEST}` });
+            assert.equal(sel.ask.id, 'ask-77');
+            await send({ type: 'answerAsk', key: sel.key, response: { type: 'submit', requestId: 'x', text: 'Yes, tonight.' } });
+            // Carried out in that window, by its own handler.
+            configureWindowRequests(dir, 'w2');
+            const answered: Array<[string, Json]> = [];
+            const revealed: string[] = [];
+            assert.equal(takeWindowRequests({ answerAsk: (id, response) => { answered.push([id, response]); return true; }, resumeRun: () => false, revealAsk: (id) => { revealed.push(id); return true; } }), 1);
+            assert.equal(answered[0][0], 'ask-77');
+            assert.deepEqual([answered[0][1].type, answered[0][1].text, answered[0][1].requestId], ['submit', 'Yes, tonight.', 'ask-77'], 'under the real id');
+            // The MD Browser ask: its window brings the document forward.
+            configureWindowRequests(dir, 'me');
+            const shown = await showLiveAsk(`${QUEST}|q-md-5`);
+            assert.equal(shown.ok, true);
+            configureWindowRequests(dir, 'w2');
+            takeWindowRequests({ answerAsk: () => false, resumeRun: () => false, revealAsk: (id) => { revealed.push(id); return true; } });
+            assert.deepEqual(revealed, ['md-5']);
+            configureWindowRequests(dir, 'me');
+            assert.deepEqual(answerLiveAsk(`${QUEST}|q-gone`, { type: 'submit', text: 'x' }), { ok: false, message: 'This ask is no longer open; your answer was not sent.' });
+        } finally {
+            setLiveAsksSource(undefined);
+            configureWindowRequests(undefined, undefined);
         }
     });
 });

@@ -4,10 +4,10 @@
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
 <!--
-  The Q&A page (src/handlers/qaPanel-handler.ts): the Questions tab (the
-  quests' Q&A journals and the stored answers of tomAi_answerUser) and the
-  Decisions tab (the todos' decisions, open ones answerable in place), each
-  with its "new" counter, over the quests the filter picks.
+  The Q&A editor (src/handlers/qaPanel-handler.ts): the Questions tab (the
+  asks, open ones of every window first), the Answers tab (tomAi_answerUser)
+  and the Decisions tab (the todos' decisions, open ones answerable in place),
+  each with its "new" counter, over the quests the filter picks.
   No inline handlers: main.js attaches every listener, so the loader's
   nonce-only CSP applies. Codicons are loaded by main.js from window.__INIT__.
 -->
@@ -26,6 +26,9 @@
     <div id="detail" class="detail"></div>
 </div>
 <div id="page-decisions" class="decisions hidden"></div>
+<!-- The queue editor's ask panel (an open question or picker answered here). -->
+<script src="{{sharedUri}}/queueEntryUtils.js"></script>
+<script src="{{sharedUri}}/queueEntryRenderFunctions.js"></script>
 <script src="{{baseUri}}/main.js"></script>
 </body>
 </html>

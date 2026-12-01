@@ -63,12 +63,12 @@ const SHOW_ANSWERS_COMMAND = 'tomAi.showAnswers';
 export const USER_DISMISSED_FILE = 'user-dismissed.json';
 
 /** The Q&A page's new entries of the window's quest (its bar links them); none without a quest. */
-function windowQaCounts(): { questions: number; decisions: number } {
+function windowQaCounts(): { questions: number; answers: number; decisions: number } {
     try {
         const quest = WsPaths.getWorkspaceQuestId();
-        return quest && quest !== 'default' ? qaNewCounts([quest]) : { questions: 0, decisions: 0 };
+        return quest && quest !== 'default' ? qaNewCounts([quest]) : { questions: 0, answers: 0, decisions: 0 };
     } catch {
-        return { questions: 0, decisions: 0 };
+        return { questions: 0, answers: 0, decisions: 0 };
     }
 }
 
@@ -262,7 +262,7 @@ class UserNotificationsViewProvider implements vscode.WebviewViewProvider {
     private async onMessage(msg: { type?: string; id?: unknown; tab?: unknown; response?: unknown; answers?: unknown }): Promise<void> {
         try {
             if (msg.type === 'ready') { this.post(); return; }
-            if (msg.type === 'openQa') { await vscode.commands.executeCommand(SHOW_ANSWERS_COMMAND, { tab: msg.tab === 'decisions' ? 'decisions' : 'questions' }); return; }
+            if (msg.type === 'openQa') { await vscode.commands.executeCommand(SHOW_ANSWERS_COMMAND, { tab: msg.tab === 'decisions' || msg.tab === 'answers' ? msg.tab : 'questions' }); return; }
             if (msg.type === 'dismiss' && typeof msg.id === 'string') { this.dismiss([msg.id]); return; }
             if (msg.type === 'dismissAnswered') { this.dismiss(dismissibleAnsweredIds(currentUserRows())); return; }
             if (msg.type === 'openAnswer' && typeof msg.id === 'string') {

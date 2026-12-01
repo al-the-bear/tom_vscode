@@ -12,6 +12,11 @@
  *   QD-5 the Decisions tab: open decisions with a text field and their option letters (a click puts the letter first),
  *        Save posts `answerDecision` with the key and the text; answered ones show their decision
  *   QD-6 USER NOTIFICATIONS: the bar links the Q&A page's new entries; a click posts `openQa` with the tab
+ *   QD-8 (vscimpb186) the Q&A editor: the Answers tab's list; a row's run, todo, open (another window) and unanswered
+ *        marks; the search field (made once, kept while typing) posts `search`; an open question answered here with
+ *        the queue editor's ask panel (choices, text, Send posts `answerAsk` with the key and the panel's message,
+ *        Give me more details); an open MD Browser ask's Show document posts `showAsk`; an answered question offers
+ *        Send prompt and Give me more details
  *   QD-7 an answer's question blocks: each option a button (the agent's marked, the recommended starred), the
  *        agent's answer, a text field; a click picks an option (again: unpicks it), the picks and the typed words
  *        survive a refresh; Send prompt and Give me more details on every answer (blocks or not) post `answerPrompt`
@@ -65,14 +70,14 @@ describe('the Q&A page', () => {
         assert.deepEqual(posted.shift(), { type: 'ready' });
         send(BASE);
         const tabs = [...doc.querySelectorAll('#tabs .tab')] as Json[];
-        assert.deepEqual(tabs.map((b) => b.textContent), ['Questions 1 new', 'Decisions 2 new']);
+        assert.deepEqual(tabs.map((b) => b.textContent), ['Questions 1 new', 'Answers', 'Decisions 2 new']);
         assert.ok(tabs[0].classList.contains('active'));
         assert.equal(doc.getElementById('page-questions').classList.contains('hidden'), false);
         assert.equal(doc.getElementById('page-decisions').classList.contains('hidden'), true);
-        tabs[1].click();
+        tabs[2].click();
         assert.deepEqual(posted.pop(), { type: 'tab', tab: 'decisions' });
         send({ ...BASE, tab: 'decisions', counts: { questions: 0, decisions: 0 } });
-        assert.deepEqual([...doc.querySelectorAll('#tabs .tab')].map((b: Json) => b.textContent), ['Questions', 'Decisions']);
+        assert.deepEqual([...doc.querySelectorAll('#tabs .tab')].map((b: Json) => b.textContent), ['Questions', 'Answers', 'Decisions']);
         assert.equal(doc.getElementById('page-questions').classList.contains('hidden'), true);
         assert.equal(doc.getElementById('page-decisions').classList.contains('hidden'), false);
     });
@@ -81,7 +86,7 @@ describe('the Q&A page', () => {
         const { doc, posted, send, w } = page(t);
         send(BASE);
         const scope = doc.getElementById('scope');
-        assert.deepEqual([...scope.options].map((o: Json) => o.textContent), ['Current quest (q1)', 'The workspace\'s quests', 'Selected quests']);
+        assert.deepEqual([...scope.options].map((o: Json) => o.textContent), ['Current quest (q1)', 'The workspace\'s quests', 'All quests', 'Selected quests']);
         assert.match(doc.getElementById('filter').textContent, /q1/);
         scope.value = 'workspace';
         scope.dispatchEvent(new w.Event('change', { bubbles: true }));
@@ -97,7 +102,7 @@ describe('the Q&A page', () => {
     test('QD-3: the Questions list and a question', (t) => {
         const { doc, posted, send } = page(t);
         send({ ...BASE, questions: [], selected: null });
-        assert.match(doc.querySelector('#list').textContent, /No questions, answers or process decisions yet for q1/);
+        assert.match(doc.querySelector('#list').textContent, /No questions or process decisions yet for q1/);
         assert.match(doc.querySelector('#detail').textContent, /Select an entry/);
         send(BASE);
         const items = [...doc.querySelectorAll('#list .item')] as Json[];
@@ -124,7 +129,7 @@ describe('the Q&A page', () => {
     test('QD-4: a stored answer given', (t) => {
         const { doc, posted, send } = page(t);
         send(BASE);
-        assert.match(doc.querySelector('#bar').textContent, /3 entries · 1 unread stored/);
+        assert.match(doc.querySelector('#bar').textContent, /3 entries · 1 open · 1 unread stored/);
         const detail = doc.querySelector('#detail');
         assert.equal(detail.querySelector('h1').textContent, 'Why <slow>?');
         assert.match(detail.querySelector('.meta').textContent, /mbp.*quest q1.*run r2.*session default@r2.*queue item item-7/);
@@ -211,6 +216,68 @@ describe('the Q&A page', () => {
         assert.ok(doc.querySelector('#detail textarea[data-user-text]'));
         doc.querySelector('#detail [data-action="moreDetails"]').click();
         assert.deepEqual(posted.pop(), { type: 'answerPrompt', kind: 'details', key: 'q1|g-8', picks: {}, userText: '' });
+    });
+
+    test('QD-8: the Q&A editor', async (t) => {
+        const dom = new JSDOM(src('media', 'qaPanel', 'index.html').replace(/<script[\s\S]*?<\/script>/g, ''), { runScripts: 'outside-only' });
+        const w = dom.window as Json;
+        t.after(() => w.close());
+        const posted: Json[] = [];
+        w.acquireVsCodeApi = () => ({ postMessage: (m: Json) => posted.push(JSON.parse(JSON.stringify(m))) });
+        w.__INIT__ = {};
+        w.eval([src('media', 'shared', 'queueEntryUtils.js'), src('media', 'shared', 'queueEntryRenderFunctions.js'), src('media', 'qaPanel', 'main.js')].join('\n;\n'));
+        const doc = w.document;
+        const send = (state: Json): void => { w.dispatchEvent(new w.MessageEvent('message', { data: { type: 'state', ...state } })); };
+        const ASK = { requestId: 'a7', questions: ['Ship it? {{choice:yes}} {{choice:no}}'], choices: [{ id: 'yes', label: 'Yes', kind: 'answer' }, { id: 'no', label: 'No', kind: 'answer' }],
+            layout: [{ segments: [{ text: 'Ship it? ' }, { choiceId: 'yes' }, { text: ' ' }, { choiceId: 'no' }], below: [] }], prompts: [{ label: 'Then tag', text: 'Tag it.' }] };
+        const OPEN = { key: 'q2|q-a7', kind: 'question', title: 'Release', time: '2026-12-01T09:00:00Z', host: '', quest: 'q2', run: 'chg1', todo: 'abc1_akya-release', open: true, liveKind: 'question', otherWindow: true, isNew: true };
+        const rows = [OPEN, { key: 'q1|q-1', kind: 'question', title: 'Gone', time: '2026-11-30T09:00:00Z', host: 'mbp', quest: 'q1', unanswered: true, isNew: false }];
+        send({ ...BASE, quests: ['q1', 'q2'], questions: rows, answers: [ROWS[0]], selected: {
+            ...OPEN, tool: 'tomAi_askUser', live: { kind: 'question', windowId: 'w2', mine: false, where: 'the window of q2' }, ask: { id: 'a7', kind: 'question', title: 'Release', data: ASK },
+        } });
+        // The list: run, todo, open in another window, unanswered.
+        const items = [...doc.querySelectorAll('#list .item')] as Json[];
+        assert.match(items[0].querySelector('.meta').textContent, /run chg1.*abc1_akya-release.*open · other window/);
+        assert.match(items[1].querySelector('.meta').textContent, /unanswered/);
+        assert.match(doc.querySelector('#bar').textContent, /2 entries · 1 open/);
+        // The open ask: answered here.
+        const detail = doc.querySelector('#detail');
+        assert.match(detail.querySelector('.live-where').textContent, /Open in the window of q2/);
+        assert.match(detail.querySelector('.meta').textContent, /todo abc1_akya-release/);
+        const ask = (): Json => detail.querySelector('.item-ask[data-ask="a7"]');
+        assert.deepEqual([...ask().querySelectorAll('.item-ask-bar button')].map((b: Json) => b.textContent), ['Send', 'Then tag', 'Give me more details']);
+        ask().querySelector('[data-ask-choice="yes"]').click();
+        assert.ok(ask().querySelector('[data-ask-choice="yes"]').classList.contains('selected'));
+        const text = ask().querySelector('textarea.item-ask-text');
+        text.value = 'tonight';
+        text.dispatchEvent(new w.Event('input', { bubbles: true }));
+        ask().querySelector('[data-ask-prompt="0"]').click();
+        assert.deepEqual(posted.pop(), { type: 'answerAsk', key: 'q2|q-a7', response: { type: 'answers', requestId: 'a7', answers: [{ text: '', choiceId: 'yes' }], text: 'tonight', promptIndex: 0 } });
+        ask().querySelector('[data-ask-action="details"]').click();
+        assert.equal((posted.pop() as Json).response.type, 'moreDetails');
+        // An open MD Browser ask: Show document.
+        send({ ...BASE, selected: { key: 'q2|q-m1', kind: 'question', title: 'Review', time: '2026-12-01T09:00:00Z', host: '', quest: 'q2', live: { kind: 'mdBrowser', windowId: 'w2', mine: false, where: 'the window of q2' }, mdFile: 'ideas/x/review.md' } });
+        const show = doc.querySelector('#detail [data-action="showAsk"]');
+        assert.match(show.title, /Bring that window and the document to the front/);
+        show.click();
+        assert.deepEqual(posted.pop(), { type: 'showAsk', key: 'q2|q-m1' });
+        // An answered question: revise it.
+        send({ ...BASE, selected: { key: 'q1|q-1', kind: 'question', title: 'Which way?', time: '2026-11-18T10:00:00Z', host: 'bomber', quest: 'q1', questions: ['Left?'], choices: [], reply: { text: 'Left', time: '2026-11-18T10:05:00Z', host: 'bomber' } } });
+        doc.querySelector('#detail [data-action="sendPrompt"]').click();
+        assert.deepEqual(posted.pop(), { type: 'answerPrompt', kind: 'send', key: 'q1|q-1', picks: {}, userText: '' });
+        // The Answers tab: its own list.
+        send({ ...BASE, tab: 'answers', answers: [ROWS[0]] });
+        assert.deepEqual([...doc.querySelectorAll('#list .item')].map((i: Json) => i.querySelector('.title').textContent.trim()), ['Why <slow>?']);
+        // The search: one field, kept while typing, posted after a pause.
+        const search = doc.getElementById('search');
+        assert.equal(doc.querySelectorAll('#search').length, 1);
+        search.focus();
+        search.value = 'cache';
+        search.dispatchEvent(new w.Event('input', { bubbles: true }));
+        send({ ...BASE, search: '' });
+        assert.equal(doc.getElementById('search').value, 'cache', 'not reset while typing');
+        await new Promise((r) => setTimeout(r, 300));
+        assert.deepEqual(posted.pop(), { type: 'search', query: 'cache' });
     });
 
     test('QD-5: the Decisions tab', (t) => {

@@ -3,9 +3,11 @@
  * read from disk: the entries of both tabs for a filter (utils/qaView.ts), the
  * per-machine read marker and the "new" counters.
  *
- * - Questions: every host's Q&A journal of each quest (services/qaJournal.ts
- *   readQaItems) and this machine's answer
- *   store (utils/userAnswers.ts).
+ * - Questions and Answers: every host's Q&A journal of each quest
+ *   (services/qaJournal.ts readQaItems), the quest's Q&A trail
+ *   (utils/qaTrail.ts: the todo of each entry, and records no journal holds),
+ *   this machine's answer store (utils/userAnswers.ts) and the asks open now
+ *   in any window of this machine ({@link setLiveAsksSource}).
  * - Decisions: the quest's `todos*.todo.yaml` files, the archived ones
  *   included (managers/questTodoManager.ts).
  * - The read marker: `<global storage>/qa-read/<key of the _ai folder>.json`
@@ -22,9 +24,10 @@ import { writeFileAtomic } from '../utils/atomicWrite';
 import { listQuestIds, listTodoFiles, readTodoFile } from '../managers/questTodoManager';
 import { readAnswers, type UserAnswer } from '../utils/userAnswers';
 import {
-    decisionEntriesOf, markShown, newCount, normaliseQaMarker, questionEntries, questsOfFilter, sortDecisionEntries,
-    type QaDecisionEntry, type QaFilter, type QaQuestionEntry, type QaReadMarker, type QaTab,
+    decisionEntriesOf, markShown, newCount, normaliseQaMarker, questionEntries, questsOfFilter, sortDecisionEntries, tabOfEntry, trailItem,
+    type QaDecisionEntry, type QaFilter, type QaLiveAsk, type QaQuestionEntry, type QaReadMarker, type QaTab, type QaTrailInfo,
 } from '../utils/qaView';
+import { readQaTrail } from '../utils/qaTrail';
 import type { QaItem } from '../utils/qaJournal';
 import { readQaItems } from './qaJournal';
 import { answersDir, qaReadMarkerFile } from './userAnswersStore';
@@ -56,9 +59,34 @@ export function readStoredAnswers(): UserAnswer[] {
     return dir ? readAnswers(dir) : [];
 }
 
-/** The Questions tab's entries of the quests. */
+/** The Q&A trail of the quests: the todo of each record, and the record itself for one no journal holds. */
+export function readTrailInfo(quests: readonly string[]): QaTrailInfo[] {
+    const out: QaTrailInfo[] = [];
+    for (const quest of quests) {
+        const folder = WsPaths.ai('quests', quest);
+        if (!folder) { continue; }
+        try {
+            for (const r of readQaTrail(folder)) {
+                out.push({ id: r.id, quest, kind: r.kind, ...(r.todo ? { todo: r.todo } : {}), item: trailItem({ ...r, quest }) });
+            }
+        } catch { /* an unreadable trail shows nothing */ }
+    }
+    return out;
+}
+
+/** The asks open now (the Q&A editor sets the source: this window's and every other window's of this machine). */
+let liveAsksSource: () => QaLiveAsk[] = () => [];
+
+/** Set where the open asks come from (activation; tests). */
+export function setLiveAsksSource(source: (() => QaLiveAsk[]) | undefined): void {
+    liveAsksSource = source ?? (() => []);
+}
+
+/** The Questions and Answers tabs' entries of the quests: the journals, the trail, this machine's answers, the asks open now. */
 export function readQuestionEntries(quests: readonly string[]): QaQuestionEntry[] {
-    return questionEntries(readJournalItems(quests), readStoredAnswers(), quests, hostSlugOf());
+    let live: QaLiveAsk[] = [];
+    try { live = liveAsksSource(); } catch { live = []; }
+    return questionEntries(readJournalItems(quests), readStoredAnswers(), quests, hostSlugOf(), { live, trail: readTrailInfo(quests) });
 }
 
 /** The Decisions tab's entries of the quests: their `todos*.todo.yaml` files, the archived ones included. */
@@ -97,10 +125,12 @@ export function markTabShown(tab: QaTab, entries: ReadonlyArray<QaQuestionEntry 
     } catch { /* the marker is a convenience */ }
 }
 
-/** The "new" counters of both tabs for the quests (the entry points show them for the window's quest). */
-export function qaNewCounts(quests: readonly string[], marker: QaReadMarker = readQaMarker()): { questions: number; decisions: number } {
+/** The "new" counters of the tabs for the quests (the entry points show them for the window's quest). */
+export function qaNewCounts(quests: readonly string[], marker: QaReadMarker = readQaMarker()): { questions: number; answers: number; decisions: number } {
+    const entries = readQuestionEntries(quests);
     return {
-        questions: newCount(readQuestionEntries(quests), 'questions', marker),
+        questions: newCount(entries.filter((e) => tabOfEntry(e) === 'questions'), 'questions', marker),
+        answers: newCount(entries.filter((e) => tabOfEntry(e) === 'answers'), 'answers', marker),
         decisions: newCount(readDecisionEntries(quests), 'decisions', marker),
     };
 }

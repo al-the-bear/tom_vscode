@@ -221,8 +221,13 @@
         "category": "@Tom"
       },
       {
+        "command": "tomAi.showQuestionsAndAnswers",
+        "title": "@T: Questions and Answers",
+        "category": "@Tom"
+      },
+      {
         "command": "tomAi.showAnswers",
-        "title": "@T: Q&A",
+        "title": "@T: Q&A (alias of Questions and Answers)",
         "category": "@Tom"
       },
       {
@@ -784,6 +789,12 @@
       }
     ],
     "menus": {
+      "commandPalette": [
+        {
+          "command": "tomAi.showAnswers",
+          "when": "false"
+        }
+      ],
       "explorer/context": [
         {
           "command": "tomAi.executeFile",

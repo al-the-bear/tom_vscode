@@ -254,7 +254,7 @@ describe('USER NOTIFICATIONS: answering in the row', () => {
         const ext = src('src', 'extension.ts');
         assert.match(ext, /answerAsk: \(id, response\) => answerAskHere\(id, response\)/);
         assert.match(ext, /revealAsk: \(id\) => \{[\s\S]{0,200}interaction\.respond\(\{ type: 'reveal', id \}\)/);
-        assert.match(ext, /\(\) => \{ syncRemoteAsks\(userInteractions\); refreshUserNotifications\(\); \}/);
+        assert.match(ext, /\(\) => \{ syncRemoteAsks\(userInteractions\); refreshUserNotifications\(\); refreshQaPage\(\); \}/);
         assert.match(ext, /\.\.\.windowWorkspaceField\(\),/);
         const front = src('src', 'handlers', 'windowFront.ts');
         assert.match(front, /executeCommand\('vscode\.openFolder', vscode\.Uri\.parse\(uri\), \{ forceNewWindow: true \}\)/);

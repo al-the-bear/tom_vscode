@@ -127,7 +127,7 @@ import { configureQaTrail } from './services/qaJournal';
 import { answerAskHere } from './services/inlineAnswers';
 import { windowWorkspaceField } from './handlers/windowFront';
 import { compactTrailMaxEntries } from './utils/compactTrailTrim';
-import { initQaPanel } from './handlers/qaPanel-handler';
+import { initQaPanel, refreshQaPage } from './handlers/qaPanel-handler';
 import { registerRecentPromptsPanel } from './handlers/recentPromptsPanel-handler';
 import { applyAspectChoiceRequest, applyAspectRenameRequest, registerAspectChoiceCommands } from './handlers/aspectChoiceCommands';
 import { initNightMode, setNightMode } from './services/nightMode';
@@ -978,7 +978,7 @@ export async function activate(context: vscode.ExtensionContext) {
             setNightMode: (on) => { void setNightMode(on); return true; },
             // Another window renamed a guideline section or option (gsel7b).
             renameAspectChoices: (rename) => applyAspectRenameRequest(rename),
-        }, () => { syncRemoteAsks(userInteractions); refreshUserNotifications(); });
+        }, () => { syncRemoteAsks(userInteractions); refreshUserNotifications(); refreshQaPage(); });
         context.subscriptions.push({ dispose: () => { unpublish(); stopRequests(); publishInteractions([]); } });
     }
     // A completed todo's `on_done`: carried out by the extension (ww_a_collab-5).

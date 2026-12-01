@@ -68,7 +68,7 @@
         var qaLink = function (tab, n, label) {
             return n ? '<a href="#" class="qa-new" data-qa="' + tab + '" title="Open the Q&A page">' + n + ' new ' + label + (n === 1 ? '' : 's') + '</a>' : '';
         };
-        var qaLinks = qaLink('questions', qa.questions, 'question') + qaLink('decisions', qa.decisions, 'decision');
+        var qaLinks = qaLink('questions', qa.questions, 'question') + qaLink('answers', qa.answers, 'answer') + qaLink('decisions', qa.decisions, 'decision');
         bar.innerHTML = '<span class="summary">' + (state.open ? '<b>' + state.open + ' waiting for you</b>' : '<span class="muted">Nothing waits for you</span>') + '</span>'
             + (qaLinks ? '<span class="qa">Q&amp;A: ' + qaLinks + '</span>' : '')
             + '<span class="grow"></span>'

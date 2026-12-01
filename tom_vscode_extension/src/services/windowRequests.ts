@@ -99,6 +99,18 @@ export function readWindowInteractions(windowId: string): InteractionView[] {
     } catch { return []; }
 }
 
+/** Every other window's published asks (the Q&A editor lists them): one entry per window that wrote any. */
+export function listWindowInteractions(): Array<{ windowId: string; interactions: InteractionView[] }> {
+    if (!rootDir) { return []; }
+    let names: string[] = [];
+    try { names = fs.readdirSync(path.join(rootDir, 'interactions')).filter((n) => n.endsWith('.json')); } catch { return []; }
+    return names
+        .map((n) => n.slice(0, -'.json'.length))
+        .filter((w) => w !== ownWindow)
+        .map((windowId) => ({ windowId, interactions: readWindowInteractions(windowId) }))
+        .filter((w) => w.interactions.length > 0);
+}
+
 /** Send `request` to window `windowId`; answers whether it was written. */
 export function sendWindowRequest(windowId: string, request: WindowRequest): boolean {
     const dir = requestsDir(windowId);
