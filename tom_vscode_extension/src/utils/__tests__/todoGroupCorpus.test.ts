@@ -8,7 +8,8 @@
  * the old number. Skipped where no corpus is mounted.
  *
  *   TG-1 every corpus id keeps its group and number; the panel and the TS mirror agree; an id starting with a digit
- *        (a group named with a leading number, which the old rule could not group) has a group and a number
+ *        (a group named with a leading number, which the old rule could not group) has a group and a number when a
+ *        number follows its name, and no group when none follows (a phase plan's group todo `13b_cex_…`, a stub)
  */
 
 import test, { describe } from 'node:test';
@@ -64,7 +65,11 @@ describe('the leading-number group rule over the corpus', () => {
             const number = prefix ? Number(/^[0-9]+/.exec(id.slice(prefix.length))?.[0]) : undefined;
             if (/^[0-9]/.test(id)) {
                 // A group named with a leading number: the old rule had no group for it, so there is nothing to keep.
-                if (!prefix || number === undefined || Number.isNaN(number)) { changed.push(`${id}: no group and number → ${prefix}/${number}`); }
+                // Numbered after its name (`13b_cex1_…`), it is a todo of that group; without a number (`13b_cex_…`, a
+                // group todo of the phase plan, or a stub) it is in no group, as `aaa_cleanup` and `001_cleanup` are.
+                const numbered = /^[0-9]+[^0-9]+[0-9]/.test(id);
+                if (numbered && (!prefix || number === undefined || Number.isNaN(number))) { changed.push(`${id}: no group and number → ${prefix}/${number}`); }
+                if (!numbered && prefix) { changed.push(`${id}: unnumbered, yet grouped → ${prefix}`); }
                 continue;
             }
             if (prefix !== before.prefix || number !== before.number) { changed.push(`${id}: ${before.prefix}/${before.number} → ${prefix}/${number}`); }

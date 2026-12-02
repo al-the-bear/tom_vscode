@@ -880,7 +880,7 @@ export const SPEC_PREFILL_TOOL: SharedToolDefinition<SpecPrefillInput> = {
     name: 'tomAi_specPrefill',
     displayName: 'TomSpecs: Prefill',
     description:
-        'Start a Phase 3 document from the Blueprint (tomspecs :spec-prefill): every pair it holds nothing of yet filled once, then its derived places; a filled pair is skipped, so a second run writes nothing. `root` (`RSP`, or the type); `target` — default under `specRoot`: `documents/<project>.<abbreviation>.tomspecs.yaml` (in the older layout `phase3_detailed_specifications/…`) (the project from the Blueprint\'s file name); required with `files`. An existing target of another root: `rootMismatch`; a new one appearing meanwhile: `exists`. Answers `{ok, created, written, file, revision, filledPairs, skippedPairs, findingCount, findings}`: the agent\'s work list.'
+        'Start a Phase 3 document from the Blueprint (tomspecs :spec-prefill): every pair it holds nothing of yet filled once, then its derived places; a filled pair is skipped, so a second run writes nothing. `root` (`RSP`, or the type); `target` — default under `specRoot`: `documents/<project>.<abbreviation>.tomspecs.yaml`, the project from the Blueprint\'s file name (older layout: `phase3_detailed_specifications/…`); required with `files`. An existing target of another root: `rootMismatch`; a new one appearing meanwhile: `exists`. Answers `{ok, created, written, file, revision, filledPairs, skippedPairs, findingCount, findings}`: the work left.'
         + STAGED + SET_REFUSALS + FIRST_LOOK,
     tags: TAGS,
     readOnly: false,

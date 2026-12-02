@@ -5,9 +5,9 @@
  *   NM-1 the window-wide chat variable `night-mode`: off at first, on after setNightMode, read by placeholders and
  *        conditions (variableLookup) whatever the process run; the change is announced once; the window's state keeps it
  *   NM-2 another window's switch: the window request `setNightMode` is carried out by the handler
- *   NM-3 the real aspect: `night_mode` (Interaction level) loads, its choice `on` is the default and is sent only
- *        while `night-mode` is on, and `prompt.night` follows it; its text forbids the asking tools and names the
- *        decision record (`ND-…`, `Answer (night mode, agent)`)
+ *   NM-3 the real aspect: `night_mode` (Interaction level, user prompt) loads, without a default: its choice `on`,
+ *        chosen at a level, is sent only while `night-mode` is on, and `prompt.night` follows it; not chosen, nothing
+ *        is sent; its text forbids the asking tools and names the decision record (`ND-…`, `Answer (night mode, agent)`)
  */
 
 /* eslint-disable @typescript-eslint/naming-convention */
@@ -117,7 +117,9 @@ describe('night mode', () => {
         const { sections } = readAspectSections(path.join(AI, 'aspect_guidelines'));
         const night = sections.find((s) => s.id === 'night_mode');
         assert.ok(night, 'the night_mode aspect loads');
-        assert.equal(night.defaultOption, 'on');
+        // No default (the aspect editor's save of 2026-11-26): `on` is chosen at a level, and sent only in night mode.
+        assert.equal(night.defaultOption, undefined);
+        assert.equal(night.placement, 'user');
         assert.equal(night.options.find((o) => o.name === 'on')?.when, 'night-mode == "on"');
         const text = night.options.find((o) => o.name === 'on')?.text ?? '';
         assert.match(text, /Do not call `tomAi_askUser`, `tomAi_askUserPicker` or `tomAi_askInMdBrowser`/);
@@ -126,11 +128,13 @@ describe('night mode', () => {
         assert.match(text, /Stop only for what cannot be undone/);
         const probe = { id: 'probe', name: 'probe', label: 'probe', placement: 'system' as const, options: [{ name: 'x', text: 'X', when: 'prompt.night == "on"' }] };
         const all = [night, probe];
-        const sendFor = (value: string) => {
+        const sendFor = (value: string, levels: Record<string, Record<string, string>>) => {
             const lookup = (n: string) => (n === NIGHT_MODE_VARIABLE ? value : undefined);
-            return resolveAspects(all, { window: { probe: 'x' } }, { evaluate: conditionEvaluator(all, { window: { probe: 'x' } }, { facts: promptFacts(), lookup }) }).sections;
+            return resolveAspects(all, levels, { evaluate: conditionEvaluator(all, levels, { facts: promptFacts(), lookup }) }).sections;
         };
-        assert.deepEqual(sendFor('on').map((s) => s.options), [['on'], ['x']], 'on: the night text, and prompt.night is on');
-        assert.deepEqual(sendFor('off').map((s) => s.options), [[], []], 'off: nothing');
+        const chosen = { window: { night_mode: 'on', probe: 'x' } };
+        assert.deepEqual(sendFor('on', chosen).map((s) => s.options), [['on'], ['x']], 'chosen, night mode on: the night text, and prompt.night is on');
+        assert.deepEqual(sendFor('off', chosen).map((s) => s.options), [[], []], 'chosen, night mode off: nothing');
+        assert.deepEqual(sendFor('on', { window: { probe: 'x' } }).map((s) => s.options), [[], []], 'not chosen at any level: nothing, night mode or not');
     });
 });

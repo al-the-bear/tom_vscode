@@ -5,7 +5,7 @@
  *   SK-1 the reading: each check's lines as tom_specs_clitool prints them — findings by tag, the summary counts,
  *        the exit verdict (0 clean, 1 findings, 2 usage error, 2 with REFUSED lines a refused import)
  *   SK-2 the read-only checks with the real binary on the Meridian Blueprint (tom_som_dart_v0's shipped document,
- *        copied into a spec root of its own): required fields, the feature register, the question register with the
+ *        copied into a spec root of its own): required fields, the feature register, the Blueprint coverage, the question register with the
  *        project's checks/question_register.yaml, authorization without its role model (a usage error naming
  *        checks/authorization_cross_check.yaml), coverage without its rows (the same), a path outside the workspace
  *   SK-3 the answer import with the real binary: an answer typed into the rendition is written into the YAML and the
@@ -149,6 +149,11 @@ describe('TomSpecs process checks', () => {
         assert.equal(feat.ok, true);
         assert.ok(feat.summary.functionalRequirements > 0);
         assert.equal(feat.findingCount, feat.summary.findings);
+        const bpc = await withTiming('tomAi_specBlueprintCoverage:typical', () => parse(specBlueprintCoverageImpl(deps(), { file: doc })));
+        assert.equal(bpc.ok, true);
+        assert.equal(bpc.check, 'blueprint-coverage');
+        assert.ok(bpc.summary.requirements > 0, 'requirements counted');
+        assert.equal(bpc.outcome, bpc.findingCount === 0 ? 'clean' : 'findings');
         fs.writeFileSync(path.join(ws, 'mer', 'phase2', 'index.md'), '# Questions\n');
         fs.mkdirSync(path.join(ws, 'mer', 'checks'));
         fs.writeFileSync(path.join(ws, 'mer', 'checks', 'question_register.yaml'),
@@ -284,13 +289,19 @@ describe('TomSpecs process checks', () => {
             const out = execFileSync(BINARY, [SPEC_COMMANDS['coverage'], sample, path.join(WORKSPACE, B, 'tom_uam.sbp.tomspecs.yaml')], { encoding: 'utf8', maxBuffer: 256 << 20 });
             assert.deepEqual(cov.summary.table, out.split(/\r?\n/).filter((l) => l.trim() !== ''));
         }
-        // The import, as a dry run: what the binary's --dry-run reports, nothing written.
-        const yaml = path.join(WORKSPACE, B, 'tom_uam.sbp.tomspecs.yaml');
+        // The import, as a dry run: what the binary's --dry-run reports, nothing written. On a copy in the sandbox:
+        // the Tom UAM documents are edited by their own sessions meanwhile, which would move the real file's time.
+        for (const rel of [`${B}/tom_uam.sbp.tomspecs.yaml`, `${B}/tom_uam.sbp.tomspecs.md`]) {
+            fs.mkdirSync(path.dirname(path.join(ws, rel)), { recursive: true });
+            fs.copyFileSync(path.join(WORKSPACE, rel), path.join(ws, rel));
+        }
+        fs.cpSync(path.join(UAM, 'checks'), path.join(ws, 'tom_uam', 'tom_specs', 'checks'), { recursive: true });
+        const yaml = path.join(ws, B, 'tom_uam.sbp.tomspecs.yaml');
         const before = fs.statSync(yaml).mtimeMs;
-        const imp = JSON.parse(await specImportAnswersImpl(live, { file: `${B}/tom_uam.sbp.tomspecs.yaml`, rendition: `${B}/tom_uam.sbp.tomspecs.md`, dryRun: true }));
+        const imp = JSON.parse(await specImportAnswersImpl(deps(), { file: `${B}/tom_uam.sbp.tomspecs.yaml`, rendition: `${B}/tom_uam.sbp.tomspecs.md`, dryRun: true }));
         let impOut = '';
         let impCode = 0;
-        try { impOut = execFileSync(BINARY, [SPEC_COMMANDS['import-answers'], '--dry-run', yaml, path.join(WORKSPACE, B, 'tom_uam.sbp.tomspecs.md')], { encoding: 'utf8', maxBuffer: 256 << 20 }); }
+        try { impOut = execFileSync(BINARY, [SPEC_COMMANDS['import-answers'], '--dry-run', yaml, path.join(ws, B, 'tom_uam.sbp.tomspecs.md')], { encoding: 'utf8', maxBuffer: 256 << 20 }); }
         catch (e) { impCode = (e as { status: number }).status; impOut = String((e as { stdout: string }).stdout); }
         assert.equal(imp.exitCode, impCode);
         const counts = /import\s+(\d+) answer\(s\), (\d+) other value\(s\)/.exec(impOut);

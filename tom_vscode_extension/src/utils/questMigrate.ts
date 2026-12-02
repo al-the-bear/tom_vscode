@@ -11,11 +11,14 @@
  *    or untracked files under `quests/<id>/` (they would not reach the
  *    repository); uncommitted changes of `quests.yaml` or `.gitignore` (the
  *    commit takes them whole); a target branch that exists. Before any quest:
- *    `_ai` must be a git work tree on a branch, `git filter-repo` installed.
+ *    `_ai` must be a git work tree on a branch.
  * 2. **Split:** a fresh clone of `_ai`'s branch in a scratch folder,
  *    `git filter-repo --subdirectory-filter quests/<id>` (never in the live
  *    `_ai`): the quest's commits, its folder at the top; then the quest rules
  *    (`.gitattributes`, `.gitignore`, as New quest writes them) committed.
+ *    Without git filter-repo on the host, git's own `git filter-branch
+ *    --prune-empty --subdirectory-filter` makes the same split (slower), and
+ *    the outcome says so with how to install git filter-repo.
  * 3. **Push** to the target: `main` of the quest's repository (an existing
  *    empty one, or a new private GitHub repository), or `quest/<id>` of the
  *    multi-quest repository (whose `main` gets its README when missing).
@@ -54,6 +57,12 @@ import type { QuestOutcome } from './questSync';
 /** How to install git filter-repo, named when it is missing. */
 export const FILTER_REPO_HINT = 'git filter-repo is not installed: install it with `brew install git-filter-repo` (macOS), `apt install git-filter-repo` (Debian/Ubuntu) or `pip install git-filter-repo`, see https://github.com/newren/git-filter-repo';
 
+/** What splits a quest's history out of `_ai`: git filter-repo, else git's own filter-branch (the same result, slower). */
+export type HistorySplitter = 'filter-repo' | 'filter-branch';
+
+/** The outcome's note when the split was made without git filter-repo. */
+export const FILTER_BRANCH_NOTE = `split with git filter-branch (slower) — ${FILTER_REPO_HINT}`;
+
 /** Where each quest goes. */
 export type MigrationTarget =
     /** A single-quest repository per quest: an existing empty one (`url`) or a new GitHub repository (`create`). */
@@ -72,8 +81,8 @@ export interface MigrationContext {
 
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-/** The checks before any quest: `_ai` a git work tree on a branch, git filter-repo installed. Answers the branch. */
-export async function migrationPreflight(aiRoot: string, runners: QuestRunners): Promise<{ branch: string } | { error: string }> {
+/** The checks before any quest: `_ai` a git work tree on a branch. Answers the branch and what splits the history. */
+export async function migrationPreflight(aiRoot: string, runners: QuestRunners): Promise<{ branch: string; splitter: HistorySplitter } | { error: string }> {
     try {
         const top = (await runners.git(['rev-parse', '--show-toplevel'], aiRoot)).trim();
         if (fs.realpathSync(top) !== fs.realpathSync(aiRoot)) { return { error: `_ai (${aiRoot}) is not the top of its git work tree` }; }
@@ -82,8 +91,9 @@ export async function migrationPreflight(aiRoot: string, runners: QuestRunners):
     }
     let branch: string;
     try { branch = (await runners.git(['symbolic-ref', '--short', '-q', 'HEAD'], aiRoot)).trim(); } catch { return { error: '_ai has no branch checked out (a detached HEAD)' }; }
-    try { await runners.git(['filter-repo', '--version'], aiRoot); } catch { return { error: FILTER_REPO_HINT }; }
-    return { branch };
+    let splitter: HistorySplitter = 'filter-repo';
+    try { await runners.git(['filter-repo', '--version'], aiRoot); } catch { splitter = 'filter-branch'; }
+    return { branch, splitter };
 }
 
 /** Why a quest cannot be migrated now; undefined when it can. */
@@ -126,7 +136,7 @@ function moveLocalFiles(from: string, to: string, rel = ''): string[] {
 }
 
 /** One quest's migration (after the preflight). */
-async function migrateOne(aiRoot: string, id: string, branchOfAi: string, target: MigrationTarget, ctx: MigrationContext, scratch: string): Promise<QuestOutcome> {
+async function migrateOne(aiRoot: string, id: string, branchOfAi: string, splitter: HistorySplitter, target: MigrationTarget, ctx: MigrationContext, scratch: string): Promise<QuestOutcome> {
     const { runners } = ctx;
     const problem = await migrationProblem(aiRoot, id, runners);
     if (problem) { return { id, ok: false, message: `not migrated: ${problem}` }; }
@@ -158,7 +168,12 @@ async function migrateOne(aiRoot: string, id: string, branchOfAi: string, target
     // 2. The split, in a fresh clone.
     const split = path.join(scratch, `split-${id}`);
     await runners.git(['clone', '-q', '--no-local', '--single-branch', '--branch', branchOfAi, aiRoot, split], scratch);
-    await runners.git(['filter-repo', '--quiet', '--force', '--subdirectory-filter', `quests/${id}`], split);
+    if (splitter === 'filter-repo') {
+        await runners.git(['filter-repo', '--quiet', '--force', '--subdirectory-filter', `quests/${id}`], split);
+    } else {
+        // eslint-disable-next-line @typescript-eslint/naming-convention -- an environment variable
+        await runners.git(['filter-branch', '-f', '--prune-empty', '--subdirectory-filter', `quests/${id}`, 'HEAD'], split, { FILTER_BRANCH_SQUELCH_WARNING: '1' });
+    }
     const commits = Number((await runners.git(['rev-list', '--count', 'HEAD'], split)).trim());
     const rules = questRulesFiles(aiRoot);
     for (const f of rules) { fs.writeFileSync(path.join(split, f.name), f.content); }
@@ -244,6 +259,7 @@ async function migrateOne(aiRoot: string, id: string, branchOfAi: string, target
     } catch (e) {
         return { id, ok: false, message: `migrated in _ai commit ${commit}, but the checkout is still at quests/.${id}.migrating: ${errorText(e)}; move it to quests/${id}/ by hand` };
     }
+    if (splitter === 'filter-branch') { notes.push(FILTER_BRANCH_NOTE); }
     return { id, ok: true, message: `migrated: _ai commit ${commit}; ${notes.join('; ')}` };
 }
 
@@ -268,7 +284,7 @@ export async function migrateFolderQuests(aiRoot: string, ids: readonly string[]
     try {
         for (const id of ids) {
             try {
-                outcomes.push(await migrateOne(aiRoot, id, pre.branch, target, ctx, scratch));
+                outcomes.push(await migrateOne(aiRoot, id, pre.branch, pre.splitter, target, ctx, scratch));
             } catch (e) {
                 outcomes.push({ id, ok: false, message: `not migrated: ${errorText(e)}` });
             }

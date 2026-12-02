@@ -583,7 +583,7 @@ export async function migrateFlow(d: QuestManagementDeps, dialog: QuestDialog, i
         where = `${repo.repo}${repo.url ? ` (${repo.url})` : repo.create ? ` (${repo.create.owner}/${repo.create.name}, new)` : ''}, a branch quest/<id> each`;
     }
     const ok = await dialog.confirm(`Migrate ${ids.length} folder quest${ids.length === 1 ? '' : 's'} into repositories?`,
-        `${where}.\n\nPer quest: its history is split out of a fresh clone of _ai (git filter-repo) and pushed with the quest rules; then one _ai commit removes the folder from _ai and registers the quest in quests.yaml; the folder becomes the checkout, its machine-local files kept. `
+        `${where}.\n\nPer quest: its history is split out of a fresh clone of _ai (git filter-repo, else git filter-branch) and pushed with the quest rules; then one _ai commit removes the folder from _ai and registers the quest in quests.yaml; the folder becomes the checkout, its machine-local files kept. `
         + 'Refused for a quest with uncommitted work in its folder. A refused _ai commit leaves _ai as it was. The _ai commits are not pushed: push _ai yourself.', 'Migrate');
     if (!ok) { return {}; }
     const root = d.workspaceRoot();

@@ -105,3 +105,11 @@ sections:
           Builds tom_bs and the CodeSpecs and TomSpecs binaries from source. Without it the install
           scripts skip every Dart step and the VSIX carries no Dart binaries.
         obtain: Install Flutter (it brings Dart) and put its bin folder on the PATH.
+      - id: git-filter-repo
+        title: git filter-repo
+        command: git-filter-repo
+        required: false
+        description: >-
+          QUEST MANAGEMENT's Migrate… splits a folder quest's history with it. Without it git's own
+          filter-branch makes the same split, slower, and the outcome says so.
+        obtain: "`brew install git-filter-repo` (macOS), `apt install git-filter-repo` (Debian/Ubuntu) or `pip install git-filter-repo`."

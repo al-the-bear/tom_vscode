@@ -16,33 +16,35 @@
  *   blocks, Send prompt and Give me more details (queued into the answer's
  *   quest and run), the suggested prompts and todos.
  *
- * Earlier, as the Q&A page:
+ * Both lists carry **Delete read** and **Delete all** (asked first): the
+ * entries the tab lists now (filter and search) leave the page on this
+ * machine (services/qaPageData.ts, the dismissals beside the read marker) and
+ * their stored answers leave the answer store; an ask still open stays, and
+ * the Q&A journals keep every entry. Read is: an answered question and a
+ * process decision always, a stored answer once read, anything else once the
+ * read marker passed it. A stored answer's own **Delete** takes it off the
+ * same way. A stored answer shows its suggested todos (**Add todo** creates
+ * the record through the todo tool's own create with the answering agent's
+ * `filed_by`) and prompts (**Copy** puts one on the clipboard). Every answer
+ * given shows its question blocks (utils/answerPrompts.ts: the options as
+ * buttons, the agent's answer marked, a text field each), a field for the
+ * user's words, **Send prompt** and **Give me more details**: each fills its
+ * template (`answer-tool-template`, `answer-more-details`) and queues it into
+ * the answer's run — this window's queue for its own quest, the other quest's
+ * window inbox otherwise (tomAi_sendItemToQuest's delivery).
  *
- * - **Questions** — every entry of the quests' Q&A journals
- *   (`qa.<host>.<quest>.md`, every host's; services/qaJournal.ts): the
- *   questions asked of the user with their answers, the answers agents gave with tomAi_answerUser, the process
- *   decisions; newest first, each with its host. The list on the left, the
- *   selected entry on the right. An answer given that this machine's answer
- *   store holds (utils/userAnswers.ts) shows its suggested todos (**Add todo**
- *   creates the record through the todo tool's own create with the answering
- *   agent's `filed_by`) and prompts (**Copy** puts one on the clipboard);
- *   **Delete**, **Delete read** and **Delete all** (asked first) remove
- *   answers from the store, never from a journal. Every answer given shows
- *   its question blocks (utils/answerPrompts.ts: the options as buttons, the
- *   agent's answer marked, a text field each), a field for the user's words,
- *   **Send prompt** and **Give me more details**: each fills its template
- *   (`answer-tool-template`, `answer-more-details`) and queues it into the
- *   answer's run — this window's queue for its own quest, the other quest's
- *   window inbox otherwise (tomAi_sendItemToQuest's delivery).
- * - **Decisions** (peqa1) — one foldable section per todo with decisions in
- *   the quests' live todo files, the ones waiting in `decision-needed` first:
- *   the todo's id, title, description summary, description and work
+ * - **Decisions** (peqa1) — one foldable section per todo waiting in
+ *   `decision-needed` in the quests' live todo files: what is left to answer.
+ *   The todo's id, title, description summary, description and work
  *   analysis, then each decision with a field (option letters as buttons).
  *   An answer is written as the user types ({@link writeTodoDecision}: the
- *   decision only, never the status); Reset todo / Answer done
+ *   decision only, never the status). **Reset todo / Answer done**
  *   ({@link releaseTodoDecisions}, questTodoManager.releaseDecisions) sets
- *   `not-started`, or `group` for a group todo. Read-only once the todo is in
- *   progress, completed or cancelled.
+ *   `not-started`, or `group` for a group todo, and the todo leaves the list
+ *   at once; **Skip** ({@link skipTodoDecisions}) takes it off the list and
+ *   leaves the todo as it is — it is back once a queue of this machine stops
+ *   at it; **Delete todo** ({@link deleteDecisionTodo}, asked first) moves it
+ *   to its file's `-deleted` sibling.
  *
  * Each tab counts its new entries from this machine's read marker
  * (services/qaPageData.ts); showing a tab marks its entries read. The page
@@ -65,10 +67,10 @@ import { instrumentWebviewMessages } from '../utils/webviewMessageInstrumentatio
 import { debugLog } from '../utils/debugLogger';
 import { renderQuestLogMarkdown } from '../utils/questLogMarkdown';
 import {
-    ANSWERS_WARN_LIMIT, ANSWER_CLEANUP_LABELS, cleanupIds, countAnswers, deleteAnswers, markAnswerRead, readAnswer, readAnswerIds, readAnswers,
+    ANSWERS_WARN_LIMIT, ANSWER_CLEANUP_LABELS, cleanupIds, countAnswers, deleteAnswers, markAnswerRead, readAnswer, readAnswers,
     type AnswerCleanup, type UserAnswer,
 } from '../utils/userAnswers';
-import { answersDir, onAnswerStored } from '../services/userAnswersStore';
+import { answersDir, onAnswerStored, qaDismissalsFile } from '../services/userAnswersStore';
 import { emitNotifications, type NotificationDraft } from '../services/notificationLog';
 import { addSuggestedTodo } from '../tools/answer-user-tool';
 import { createQuestTodoImpl, type CreateQuestTodoInput } from '../tools/quest-todo-tools';
@@ -80,13 +82,16 @@ import {
     type AnswerPromptKind, type AnswerPromptSource,
 } from '../utils/answerPrompts';
 import { WsPaths } from '../utils/workspacePaths';
-import { findTodoById, listQuestIds, releaseDecisions, updateTodo } from '../managers/questTodoManager';
+import { deleteTodos, findTodoById, listQuestIds, releaseDecisions, updateTodo } from '../managers/questTodoManager';
 import { setDecisionText } from '../utils/todoDecisions';
 import {
-    DEFAULT_QA_FILTER, isNewEntry, isOpenEntry, matchesDecisionSearch, newCount, normaliseQaFilter, normaliseQaTab, tabEntries,
+    DEFAULT_QA_FILTER, entriesToDelete, isNewEntry, isOpenEntry, matchesDecisionSearch, newCount, normaliseQaFilter, normaliseQaTab, tabEntries,
     type QaDecisionTodo, type QaFilter, type QaQuestionEntry, type QaTab,
 } from '../utils/qaView';
-import { filterQuests, markTabShown, readDecisionTodos, readQaMarker, readQuestionEntries, setLiveAsksSource } from '../services/qaPageData';
+import {
+    filterQuests, markTabShown, readDecisionTodos, readQaMarker, readQuestionEntries, removeQaEntries, setHeldDecisionsSource, setLiveAsksSource,
+    skipDecisionTodo, unskipDecisionTodos,
+} from '../services/qaPageData';
 import { collectLiveAsks } from '../services/qaLiveAsks';
 import { userInteractions } from '../services/userInteractions';
 import { allLivePickers, onLivePickersChange } from '../services/livePickers';
@@ -396,6 +401,12 @@ function rewatch(): void {
         try { fs.mkdirSync(dir, { recursive: true }); } catch { /* no store */ }
         add(dir, () => true);
     }
+    // The dismissals: another window of this machine unskips a decision its queue is held on.
+    const dismissals = qaDismissalsFile();
+    if (dismissals) {
+        try { fs.mkdirSync(path.dirname(dismissals), { recursive: true }); } catch { /* no store */ }
+        add(path.dirname(dismissals), (name) => !name || name === path.basename(dismissals));
+    }
     for (const q of quests) {
         const folder = WsPaths.ai('quests', q);
         if (folder && fs.existsSync(folder)) { add(folder, followed); }
@@ -532,6 +543,59 @@ export function writeTodoDecision(quest: string, todoId: string, index: number, 
 /** Reset todo / Answer done: todo `todoId` of quest `quest` leaves `decision-needed` (`releaseDecisions`). */
 export function releaseTodoDecisions(quest: string, todoId: string): { ok: true; status: string; changed: boolean } | { ok: false; error: string } {
     return releaseDecisions(quest, todoId);
+}
+
+/** Skip: todo `todoId` of quest `quest` leaves the Decisions tab and stays as it is; a queue held on it brings it back. */
+export function skipTodoDecisions(quest: string, todoId: string): { ok: true } | { ok: false; error: string } {
+    if (!findTodoById(quest, todoId)) { return { ok: false, error: `Todo ${quest}/${todoId} was not found.` }; }
+    return skipDecisionTodo(`${quest}|${todoId}`) ? { ok: true } : { ok: false, error: 'There is no place to keep it on this machine.' };
+}
+
+/**
+ * Delete todo (the Decisions tab): todo `todoId` of quest `quest` moves to the `-deleted` sibling of its file
+ * (recoverable, as tomAi_deleteQuestTodos does). A completed todo is refused: it is archived, not deleted.
+ */
+export function deleteDecisionTodo(quest: string, todoId: string): { ok: true; file: string } | { ok: false; error: string } {
+    const todo = findTodoById(quest, todoId);
+    const file = todo?._sourceFile ? WsPaths.ai('quests', quest, todo._sourceFile) : undefined;
+    if (!todo || !file) { return { ok: false, error: `Todo ${quest}/${todoId} was not found.` }; }
+    const result = deleteTodos(file, [todoId]);
+    if (result.error) { return { ok: false, error: result.error }; }
+    if (!result.moved.includes(todoId)) { return { ok: false, error: result.skipped.find((x) => x.id === todoId)?.reason ?? `Todo ${todoId} was not deleted.` }; }
+    return { ok: true, file: path.basename(result.targetFile ?? file) };
+}
+
+/**
+ * Delete read (`read`) or Delete all (`all`) of the Questions or Answers tab: the entries it lists now (the filter
+ * and the search) leave the page on this machine — never an ask still open — and their stored answers leave the
+ * answer store. The Q&A journals keep their entries. Answers how many went.
+ */
+export function deleteTabEntries(which: 'read' | 'all', onTab: 'questions' | 'answers' = tab === 'answers' ? 'answers' : 'questions'): number {
+    const listed = tabEntries(readQuestionEntries(filterQuests(filter)), onTab, search);
+    const gone = entriesToDelete(listed, onTab, which, readQaMarker());
+    if (!gone.length) { return 0; }
+    const dir = answersDir();
+    const stored = gone.flatMap((e) => (e.stored ? [e.stored.id] : []));
+    if (dir && stored.length) { deleteAnswers(dir, stored); }
+    removeQaEntries(gone.map((e) => e.key));
+    return gone.length;
+}
+
+/** A queue is held on decision todos `held` (`<quest>|<todo id>`): the skipped ones among them are back on the page. */
+export function unskipHeldDecisions(held: readonly string[]): string[] {
+    const back = held.length ? unskipDecisionTodos(held) : [];
+    if (back.length) { refreshQaPage(); }
+    return back;
+}
+
+/** The decision todos this window's queue is held on (`<quest>|<todo id>`). */
+function heldDecisionKeys(): string[] {
+    try {
+        return PromptQueueManager.instance.holdingItems().flatMap((h) => (h.decisionTodo ? [`${h.decisionTodo.quest}|${h.decisionTodo.id}`] : []));
+    } catch {
+        // No queue in this window yet.
+        return [];
+    }
 }
 
 /** Where the Q&A page's Send prompt and Give me more details go: queued, and the template's body by id. */
@@ -757,6 +821,32 @@ async function onMessage(msg: Record<string, unknown>): Promise<void> {
                     void vscode.window.setStatusBarMessage(result.changed ? `Tom AI: ${String(msg.todoId)} is ${result.status} now.` : `Tom AI: ${String(msg.todoId)} was not waiting for decisions.`, 4000);
                 } else {
                     void vscode.window.showErrorMessage(result.error);
+                    void panel?.webview.postMessage({ type: 'decisionBack', key: `${String(msg.quest ?? '')}|${String(msg.todoId ?? '')}` });
+                }
+                post();
+                return;
+            }
+            case 'skipDecisions': {
+                const result = skipTodoDecisions(String(msg.quest ?? ''), String(msg.todoId ?? ''));
+                if (result.ok) {
+                    void vscode.window.setStatusBarMessage(`Tom AI: ${String(msg.todoId)} skipped; it is back here when the queue stops at it.`, 4000);
+                } else {
+                    void vscode.window.showErrorMessage(result.error);
+                    void panel?.webview.postMessage({ type: 'decisionBack', key: `${String(msg.quest ?? '')}|${String(msg.todoId ?? '')}` });
+                }
+                post();
+                return;
+            }
+            case 'deleteTodo': {
+                const quest = String(msg.quest ?? '');
+                const todoId = String(msg.todoId ?? '');
+                const ok = await vscode.window.showWarningMessage(`Delete todo ${todoId}?`, { modal: true, detail: `It moves to the -deleted file of quest ${quest}, from where it can be restored.` }, 'Delete todo');
+                if (ok !== 'Delete todo') { post(); return; }
+                const result = deleteDecisionTodo(quest, todoId);
+                if (result.ok) {
+                    void vscode.window.setStatusBarMessage(`Tom AI: ${todoId} deleted (moved to ${result.file}).`, 4000);
+                } else {
+                    void vscode.window.showErrorMessage(`The todo was not deleted: ${result.error}`);
                 }
                 post();
                 return;
@@ -785,22 +875,27 @@ async function onMessage(msg: Record<string, unknown>): Promise<void> {
                 return;
             }
             case 'markUnread': if (dir) { markAnswerRead(dir, id, false); heldUnread = id; post(); } return;
-            case 'delete': if (dir) { deleteAnswers(dir, [id]); post(); } return;
+            case 'delete': {
+                // A stored answer: it leaves the store and the page (the journal keeps its entry).
+                const entry = readQuestionEntries(filterQuests(filter)).find((e) => e.stored?.id === id || e.key === msg.key);
+                if (dir && id) { deleteAnswers(dir, [id]); }
+                if (entry && !entry.live) { removeQaEntries([entry.key]); }
+                post();
+                return;
+            }
             case 'deleteRead': {
-                if (!dir) { return; }
-                const ids = readAnswerIds(readAnswers(dir));
-                if (!ids.length) { return; }
-                deleteAnswers(dir, ids);
+                deleteTabEntries('read', msg.tab === 'answers' ? 'answers' : msg.tab === 'questions' ? 'questions' : undefined);
                 post();
                 return;
             }
             case 'deleteAll': {
-                if (!dir) { return; }
-                const all = readAnswers(dir);
-                if (!all.length) { return; }
-                const ok = await vscode.window.showWarningMessage(`Delete all ${all.length} stored answers?`, { modal: true, detail: 'They are removed from this machine\'s answer store, for every quest that shares this _ai folder. The Q&A journals keep their entries.' }, 'Delete all');
+                const onTab = msg.tab === 'answers' ? 'answers' : msg.tab === 'questions' ? 'questions' : tab === 'answers' ? 'answers' : 'questions';
+                const count = entriesToDelete(tabEntries(readQuestionEntries(filterQuests(filter)), onTab, search), onTab, 'all', readQaMarker()).length;
+                if (!count) { return; }
+                const what = onTab === 'answers' ? 'answers' : 'questions';
+                const ok = await vscode.window.showWarningMessage(`Delete all ${count} ${what} listed?`, { modal: true, detail: `Read or not, they leave this page on this machine${onTab === 'answers' ? ' and its answer store' : ''}; an ask still open stays. The Q&A journals keep their entries.` }, 'Delete all');
                 if (ok !== 'Delete all') { return; }
-                deleteAnswers(dir, all.map((a) => a.id));
+                deleteTabEntries('all', onTab);
                 post();
                 return;
             }
@@ -864,6 +959,16 @@ export function initQaPanel(context: vscode.ExtensionContext): void {
         return true;
     };
     setLiveAsksSource(liveAsksNow);
+    setHeldDecisionsSource(heldDecisionKeys);
+    // The queue stops at a skipped decision todo: it is back in the Decisions tab (and stays there). The queue is
+    // made later in the activation than the page.
+    let queueSubscription: { dispose(): void } | undefined;
+    let disposed = false;
+    void PromptQueueManager.whenReady().then((queue) => {
+        if (disposed) { return; }
+        queueSubscription = queue.onDidChange(() => { unskipHeldDecisions(heldDecisionKeys()); });
+        unskipHeldDecisions(heldDecisionKeys());
+    });
     context.subscriptions.push(
         vscode.commands.registerCommand(SHOW_QA_COMMAND, show),
         // The old Answers editor's command, kept as an alias: it opens the Answers tab unless told otherwise
@@ -874,6 +979,7 @@ export function initQaPanel(context: vscode.ExtensionContext): void {
         { dispose: userInteractions.onChange(() => refreshQaPage()) },
         { dispose: onLivePickersChange(() => refreshQaPage()) },
         { dispose: () => setLiveAsksSource(undefined) },
+        { dispose: () => { disposed = true; setHeldDecisionsSource(undefined); queueSubscription?.dispose(); } },
         { dispose: onAnswerStored((answer) => { showStoredAnswer(answer); }) },
         { dispose: () => { panel?.dispose(); } },
     );

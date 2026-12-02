@@ -4,7 +4,8 @@
  * the real `_ai` folder, registered at activation — and who is told when this
  * window stored an answer (the Q&A page, the notification, the over-limit
  * notice). Beside it, keyed the same way, the Q&A page's read marker
- * ({@link qaReadMarkerFile}).
+ * ({@link qaReadMarkerFile}) and what the page no longer lists
+ * ({@link qaDismissalsFile}).
  *
  * vscode-free.
  */
@@ -37,6 +38,17 @@ export function answersDir(): string | undefined {
 export function qaReadMarkerFile(): string | undefined {
     const dir = answersDir();
     return dir && globalStorage ? path.join(globalStorage, 'qa-read', `${path.basename(dir)}.json`) : undefined;
+}
+
+/**
+ * What the Q&A page of this machine no longer lists for this window's `_ai`
+ * (services/qaPageData.ts): the entries deleted from the Questions and Answers
+ * tabs and the decisions skipped, `<global storage>/qa-read/<key>.dismissed.json`
+ * beside the read marker; undefined before activation or without an `_ai` root.
+ */
+export function qaDismissalsFile(): string | undefined {
+    const marker = qaReadMarkerFile();
+    return marker ? marker.replace(/\.json$/, '.dismissed.json') : undefined;
 }
 
 /** Be told when this window stored an answer; answers the unsubscribe. */

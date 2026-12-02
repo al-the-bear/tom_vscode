@@ -8,11 +8,12 @@
  *        marked; a click posts `select` with the key; a question with its choices and answer; a process decision
  *   QD-4 a stored answer given: the rendered answer, its question, a suggested todo's record on demand (kept across a
  *        refresh), Add todo and Copy post, an added todo shows its id, mark unread / delete and the bar's delete
- *        buttons post; an answer given without a stored answer lists its suggestions by label
- *   QD-5 the Decisions tab (peqa1): one foldable section per todo — id, title, status, quest, description summary,
+ *        buttons post (naming the tab); an answer given without a stored answer lists its suggestions by label
+ *   QD-5 the Decisions tab (peqa1): one foldable section per todo waiting for decisions — id, title, status, quest, description summary,
  *        description, work analysis — each decision with its question, option letters and a field; typing posts
  *        `writeDecision` after a pause (an option at once), drafts survive refreshes; Reset todo / Answer done posts
- *        `releaseDecisions` and folds the section, which stays editable when reopened; read-only once in progress
+ *        `releaseDecisions` (pending writes first) and Skip `skipDecisions`, and either takes the todo off the list at
+ *        once (back when the host refuses it); Delete todo posts `deleteTodo` and the list follows the host's state
  *   QD-6 USER NOTIFICATIONS: the bar links the Q&A page's new entries; a click posts `openQa` with the tab
  *   QD-8 (vscimpb186, peqa1) the Q&A editor: the Answers tab's list; a row's run, todo, open (another window) and
  *        unanswered marks; the search field (made once, kept while typing) posts `search`; an open question answered
@@ -156,10 +157,17 @@ describe('the Q&A page', () => {
         assert.deepEqual(posted.pop(), { type: 'markUnread', id: 'a2' });
         detail.querySelector('[data-action="delete"]').click();
         assert.deepEqual(posted.pop(), { type: 'delete', id: 'a2' });
+        // The bar's delete buttons name the tab they delete in.
         doc.querySelector('#bar [data-action="deleteRead"]').click();
-        assert.deepEqual(posted.pop(), { type: 'deleteRead' });
+        assert.deepEqual(posted.pop(), { type: 'deleteRead', tab: 'questions' });
         doc.querySelector('#bar [data-action="deleteAll"]').click();
-        assert.deepEqual(posted.pop(), { type: 'deleteAll' });
+        assert.deepEqual(posted.pop(), { type: 'deleteAll', tab: 'questions' });
+        assert.match(doc.querySelector('#bar [data-action="deleteAll"]').getAttribute('title'), /Delete all questions listed, read or not/);
+        send({ ...BASE, tab: 'answers', answers: [ROWS[0]] });
+        doc.querySelector('#bar [data-action="deleteRead"]').click();
+        assert.deepEqual(posted.pop(), { type: 'deleteRead', tab: 'answers' });
+        assert.match(doc.querySelector('#bar [data-action="deleteRead"]').getAttribute('title'), /Delete the read answers listed/);
+        send(BASE);
         // Given on another host: the suggestions by label, no buttons.
         send({ ...BASE, selected: { key: 'q1|g-9', kind: 'answerGiven', title: 'Elsewhere', time: '2026-11-19T10:00:00Z', host: 'bomber', quest: 'q1', answerHtml: '<p>a</p>', promptLabels: ['Go on'], todoLabels: ['x5 — Five'] } });
         const d2 = doc.querySelector('#detail');
@@ -282,7 +290,7 @@ describe('the Q&A page', () => {
     test('QD-5: the Decisions tab', async (t) => {
         const { doc, posted, send, w } = page(t);
         send({ ...BASE, tab: 'decisions', decisions: [] });
-        assert.match(doc.getElementById('page-decisions').textContent, /No todo of q1 has decisions/);
+        assert.match(doc.getElementById('page-decisions').textContent, /No todo of q1 waits for your decisions/);
         const T1 = {
             key: 'q1|d1', quest: 'q1', todoId: 'd1', title: 'Two <decisions>', status: 'decision-needed', isGroup: false, descriptionSummary: 'Pick the store.',
             descriptionHtml: '<p>Pick the store.</p><p>More.</p>', workAnalysisHtml: '<p>Analysed.</p>', waiting: true, editable: true, time: '2026-11-20', isNew: true,
@@ -291,13 +299,15 @@ describe('the Q&A page', () => {
                 { index: 1, summary: 'Second', neededHtml: '', decision: 'kept', options: [] },
             ],
         };
-        const T2 = { key: 'q2|g1', quest: 'q2', todoId: 'g1', title: 'Group', status: 'in-progress', isGroup: true, descriptionSummary: '', descriptionHtml: '', workAnalysisHtml: '', waiting: false, editable: false, time: '2026-11-25', isNew: false,
-            decisions: [{ index: 0, summary: 'Order', neededHtml: '', decision: '(a)', options: ['a', 'b'] }] };
+        const T2 = { key: 'q2|g1', quest: 'q2', todoId: 'g1', title: 'Group', status: 'decision-needed', isGroup: true, descriptionSummary: '', descriptionHtml: '', workAnalysisHtml: '', waiting: true, editable: true, time: '2026-11-25', isNew: false,
+            decisions: [{ index: 0, summary: 'Order', neededHtml: '', options: ['a', 'b'] }] };
+        const T3 = { ...T2, key: 'q2|t3', todoId: 't3', title: 'Third', isGroup: false };
         const state = (list: Json[]): void => send({ ...BASE, tab: 'decisions', quests: ['q1', 'q2'], decisions: list });
-        state([T1, T2]);
+        state([T1, T2, T3]);
         const sec = (key: string): Json => doc.querySelector(`section.dec-todo[data-key="${key}"]`);
-        assert.match(doc.querySelector('.dec-head').textContent, /1 waiting for your decisions · 1 done/);
-        // A waiting todo is open: its main fields on top, each decision with a field.
+        const keys = (): string[] => [...doc.querySelectorAll('section.dec-todo')].map((x: Json) => x.getAttribute('data-key'));
+        assert.match(doc.querySelector('.dec-head').textContent, /^3 waiting for your decisions$/);
+        // Each todo open: its main fields on top, each decision with a field.
         assert.equal(sec('q1|d1').querySelector('.todo-id').textContent, 'd1');
         assert.equal(sec('q1|d1').querySelector('.dec-todo-title').textContent, 'Two <decisions>');
         assert.equal(sec('q1|d1').querySelector('.dec-summary').textContent, 'Pick the store.');
@@ -306,13 +316,13 @@ describe('the Q&A page', () => {
         const fields = (): Json[] => [...sec('q1|d1').querySelectorAll('textarea.dec-field')];
         assert.deepEqual(fields().map((f) => [f.value, f.readOnly]), [['', false], ['kept', false]]);
         assert.deepEqual([...sec('q1|d1').querySelectorAll('[data-dec-option]')].map((x: Json) => x.textContent), ['(a)', '(b)']);
-        // A done one in progress: folded, read-only when opened.
-        assert.equal(sec('q2|g1').querySelector('.dec-todo-body'), null, 'folded');
-        assert.match(sec('q2|g1').textContent, /done/);
+        // The buttons of each todo.
+        assert.deepEqual([...sec('q1|d1').querySelectorAll('.dec-bar button')].map((x: Json) => x.textContent), ['Reset todo / Answer done', 'Skip', 'Delete todo']);
+        // A section folds and opens again.
         sec('q2|g1').querySelector('[data-fold]').click();
-        assert.equal(sec('q2|g1').querySelector('textarea.dec-field').readOnly, true);
-        assert.equal(sec('q2|g1').querySelector('[data-release]'), null);
-        assert.match(sec('q2|g1').querySelector('.dec-bar').textContent, /Read-only: the todo is in-progress/);
+        assert.equal(sec('q2|g1').querySelector('.dec-todo-body'), null, 'folded');
+        sec('q2|g1').querySelector('[data-fold]').click();
+        assert.ok(sec('q2|g1').querySelector('.dec-todo-body'), 'open again');
         // Typing writes the answer (after a pause), never more; an option letter goes first and writes at once.
         fields()[0].value = 'because shorter';
         fields()[0].dispatchEvent(new w.Event('input', { bubbles: true }));
@@ -323,19 +333,37 @@ describe('the Q&A page', () => {
         assert.equal(fields()[0].value, '(b) because shorter');
         assert.deepEqual(posted.pop(), { type: 'writeDecision', quest: 'q1', todoId: 'd1', index: 0, text: '(b) because shorter' });
         // The draft survives a refresh until the todo holds it.
-        state([T1, T2]);
+        state([T1, T2, T3]);
         assert.equal(fields()[0].value, '(b) because shorter');
-        // Reset todo / Answer done: posted, the section folds and can be opened again.
+        // Reset todo / Answer done: a pending write goes first, then the release; the todo leaves the list at once.
+        fields()[1].value = 'changed';
+        fields()[1].dispatchEvent(new w.Event('input', { bubbles: true }));
         sec('q1|d1').querySelector('[data-release]').click();
-        assert.deepEqual(posted.pop(), { type: 'releaseDecisions', quest: 'q1', todoId: 'd1' });
-        assert.equal(sec('q1|d1').querySelector('.dec-todo-body'), null, 'folded');
-        const done = { ...T1, status: 'not-started', waiting: false, decisions: [{ ...T1.decisions[0], decision: '(b) because shorter' }, T1.decisions[1]] };
-        state([done, T2]);
-        assert.equal(sec('q1|d1').querySelector('.dec-todo-body'), null, 'stays folded');
-        sec('q1|d1').querySelector('[data-fold]').click();
-        assert.equal(fields()[0].readOnly, false, 'reopened: still editable');
-        assert.match(sec('q1|d1').querySelector('.dec-bar').textContent, /can still be changed until the todo is in progress/);
-        assert.equal(sec('q1|d1').querySelector('[data-release]'), null);
+        assert.deepEqual(posted.slice(-2), [
+            { type: 'writeDecision', quest: 'q1', todoId: 'd1', index: 1, text: 'changed' },
+            { type: 'releaseDecisions', quest: 'q1', todoId: 'd1' },
+        ]);
+        assert.deepEqual(keys(), ['q2|g1', 'q2|t3'], 'gone at once');
+        assert.match(doc.querySelector('.dec-head').textContent, /^2 waiting/);
+        // A refresh that still holds it (the host had not written yet) keeps it off; the host's list without it ends that.
+        state([T1, T2, T3]);
+        assert.deepEqual(keys(), ['q2|g1', 'q2|t3']);
+        state([T2, T3]);
+        // Skip: posted, off the list at once.
+        sec('q2|t3').querySelector('[data-skip]').click();
+        assert.deepEqual(posted.pop(), { type: 'skipDecisions', quest: 'q2', todoId: 't3' });
+        assert.deepEqual(keys(), ['q2|g1']);
+        // Refused by the host: back on the list.
+        w.dispatchEvent(new w.MessageEvent('message', { data: { type: 'decisionBack', key: 'q2|t3' } }));
+        assert.deepEqual(keys(), ['q2|g1', 'q2|t3']);
+        // Delete todo: posted; the host asks first, the list follows its state.
+        sec('q2|g1').querySelector('[data-delete-todo]').click();
+        assert.deepEqual(posted.pop(), { type: 'deleteTodo', quest: 'q2', todoId: 'g1' });
+        assert.deepEqual(keys(), ['q2|g1', 'q2|t3'], 'still listed until the host says');
+        state([T3]);
+        assert.deepEqual(keys(), ['q2|t3']);
+        state([]);
+        assert.match(doc.getElementById('page-decisions').textContent, /waits for your decisions/);
     });
 
     test('QD-6: USER NOTIFICATIONS links the Q&A page\'s new entries', (t) => {

@@ -12,19 +12,24 @@
  *        USER NOTIFICATIONS is told even when the page fails, a page that fails to open is logged; every case is in
  *        Tom Tool Log; the tool's hook reaches the page's listener (one answer store)
  *   QA-2 the Answers tab's stored answer (an arriving answer opens the tab; unread first): rendered, its todo record as YAML; read once in view; select / mark
- *        unread / delete / delete read / delete all (asks first, Cancel keeps them); the journal keeps its entry
+ *        unread / delete (off the store and the page; the journal keeps its entry) / delete all (asks first, Cancel keeps them)
+ *   QA-14 Delete read and Delete all of the Questions tab: an answered question and a process decision are read from the
+ *        start (never new), a question seen once the marker passed it; Delete read takes the read ones, Delete all (asked
+ *        first) every one; an open ask always stays; the journals keep the blocks, the dismissals are beside the marker
+ *   QA-15 the Decisions tab's Skip (off the list, the todo as it is; back once a queue is held on it, and it stays) and
+ *        Delete todo (asked first; to the -deleted file, recoverable)
  *   QA-3 Add todo writes exactly the suggested record, filed by the answering agent; Copy queues nothing
  *   QA-4 past the limit the window offers the four cleanups, and the one picked is applied; at most once an hour
  *   QA-5 the writers: an ask's question written when asked and its answer block naming it (answered, timed out),
  *        a resolution without an asked block writes both; a process decision; nothing goes to `questions.<quest>.md`
  *        or `decisions.<quest>.md`
- *   QA-6 the Questions tab (no answers: they are counted apart): every host's journal, newest first with the host, a question
+ *   QA-6 the Questions tab (no answers: they are counted apart; answered questions and process decisions never new): every host's journal, newest first with the host, a question
  *        neither answered nor open anywhere marked unanswered; the filter's All quests and the search; a `questions.<quest>.md` is not read; the filter
  *        (current, selected, workspace); the counters and marking read (the marker in global storage, not in `_ai`)
- *   QA-7 the Decisions tab (peqa1): one section per todo with decisions in the live files (any quest of the filter),
- *        waiting ones first, with title, description summary, options; an answer is written straight into that
- *        quest's todo and never changes the status (the last one neither); Reset todo / Answer done sets not-started,
- *        or group for a group todo; still editable after it, read-only once in progress; refusals
+ *   QA-7 the Decisions tab (peqa1): one section per todo waiting for decisions in the live files (any quest of the
+ *        filter), with title, description summary, options; an answer is written straight into that quest's todo and
+ *        never changes the status (the last one neither); Reset todo / Answer done sets not-started, or group for a
+ *        group todo, and the todo leaves the list; still writable after it, read-only once in progress; refusals
  *   QA-8 the command (`@T: Questions and Answers`, `tomAi.showAnswers` its alias, not in the palette), its title, the Extension Tools entry and the entry points (USER NOTIFICATIONS' answer row and its
  *        Q&A link with the counts)
  *   QA-9 an answer's question blocks in the detail (a stored answer and one known only from another host's journal);
@@ -84,10 +89,10 @@ stub.env.clipboard = { writeText: async (t: string) => { clipboard.push(t); } };
 import { setExtensionPath } from '../handler_shared.js';
 import { WsPaths } from '../../utils/workspacePaths.js';
 import { hostSlugOf } from '../../utils/hostSlug.js';
-import { configureAnswersStore, answersDir, qaReadMarkerFile } from '../../services/userAnswersStore.js';
+import { configureAnswersStore, answersDir, qaDismissalsFile, qaReadMarkerFile } from '../../services/userAnswersStore.js';
 import { configureNotificationLog, readNotificationEvents, notificationLogFile } from '../../services/notificationLog.js';
 import { ANSWER_USER_TOOL } from '../../tools/chat-enhancement-tools.js';
-import { SHOW_ANSWERS_COMMAND, SHOW_QA_COMMAND, answerLiveAsk, liveAsksNow, answerNotificationDraft, showLiveAsk, initQaPanel, queueAnswerPrompt, releaseTodoDecisions, resetQaPage, writeTodoDecision, setAnswerPromptTarget, showAnswers, warnWhenOverLimit } from '../qaPanel-handler.js';
+import { SHOW_ANSWERS_COMMAND, SHOW_QA_COMMAND, answerLiveAsk, liveAsksNow, answerNotificationDraft, showLiveAsk, initQaPanel, queueAnswerPrompt, releaseTodoDecisions, resetQaPage, writeTodoDecision, setAnswerPromptTarget, showAnswers, warnWhenOverLimit, deleteDecisionTodo, skipTodoDecisions, unskipHeldDecisions } from '../qaPanel-handler.js';
 import { deleteAnswers, readAnswer, readAnswers, writeAnswer, type UserAnswer } from '../../utils/userAnswers.js';
 import { userNotificationRows } from '../../utils/userNotifications.js';
 import { findTodoById, readTodoFile, updateTodo } from '../../managers/questTodoManager.js';
@@ -97,7 +102,7 @@ import { QA_TRAIL_FOLDER, readQaTrail } from '../../utils/qaTrail.js';
 import { askUserImpl, type AskUserDeps } from '../../tools/ask-user-tool.js';
 import { AskUserRegistry } from '../../services/askUserRegistry.js';
 import { processResetJournalEntry } from '../../utils/processReset.js';
-import { qaNewCounts, setLiveAsksSource } from '../../services/qaPageData.js';
+import { qaNewCounts, readQaDismissals, setHeldDecisionsSource, setLiveAsksSource } from '../../services/qaPageData.js';
 import { configureWindowRequests, publishInteractions, takeWindowRequests } from '../../services/windowRequests.js';
 import { registerLiveHostPorts } from '../hostPortsLive.js';
 // The live services and tools reach the handlers through their ports (services/hostPorts.ts, tools/toolPorts.ts).
@@ -206,12 +211,12 @@ describe('the Q&A page', () => {
         const third = await answer({ title: 'Third', answer: 'three' });
         await send({ type: 'delete', id: third.id });
         assert.equal(readAnswer(dir, third.id), undefined);
-        const thirdRow = lastState().answers.find((q: Json) => q.title === 'Third');
-        assert.ok(thirdRow && !thirdRow.stored, 'the journal keeps the entry; it is no stored answer now');
+        assert.equal(lastState().answers.find((q: Json) => q.title === 'Third'), undefined, 'deleted: off the page');
+        assert.ok(blocks().some((b: Json) => b.title === 'Third'), 'the journal keeps the entry');
         // Delete all asks; Cancel keeps them.
         warningAnswer = undefined;
-        await send({ type: 'deleteAll' });
-        assert.match(String(warnings[warnings.length - 1][0]), /Delete all 2 stored answers\?/);
+        await send({ type: 'deleteAll', tab: 'answers' });
+        assert.match(String(warnings[warnings.length - 1][0]), /Delete all 2 answers listed\?/);
         assert.equal(readAnswers(dir).length, 2, 'cancelled: nothing deleted');
     });
 
@@ -231,13 +236,15 @@ describe('the Q&A page', () => {
         assert.equal(lastState().selected.todos[0].addedId, TODO.id, 'the page shows it added');
         await send({ type: 'addTodo', id: first.id, index: 0 });
         assert.equal(readTodoFile(file).length, 1, 'a second click adds nothing');
-        await send({ type: 'deleteRead' });
+        // Delete read: the read answer leaves the store and the page, the unread one stays.
+        await send({ type: 'deleteRead', tab: 'answers' });
         assert.deepEqual(readAnswers(dir).map((a) => a.title), ['Second']);
+        assert.deepEqual(lastState().answers.map((q: Json) => q.title), ['Second']);
         warningAnswer = 'Delete all';
-        await send({ type: 'deleteAll' });
+        await send({ type: 'deleteAll', tab: 'answers' });
         assert.equal(readAnswers(dir).length, 0);
-        assert.equal(lastState().answers.length, 3, 'the journal entries stay');
-        assert.equal(lastState().answers.filter((q: Json) => q.stored).length, 0);
+        assert.deepEqual(lastState().answers, [], 'read or not, every answer listed is gone from the page');
+        assert.deepEqual(['Why is it slow?', 'Second', 'Third'].filter((t) => blocks().some((b: Json) => b.title === t)), ['Why is it slow?', 'Second', 'Third'], 'the journal keeps them');
         warningAnswer = undefined;
     });
 
@@ -324,10 +331,13 @@ describe('the Q&A page', () => {
         assert.ok(!titles.some((t: string[]) => t[0] === 'Old one'), 'a questions.<quest>.md is not read');
         const other = s.questions.find((q: Json) => q.title === 'From the other host');
         assert.deepEqual([other.open, other.unanswered], [false, true], 'no answer and no open ask anywhere: unanswered, not open');
-        assert.ok(s.counts.questions >= 5, `all new without a marker: ${s.counts.questions}`);
-        assert.ok(s.counts.answers >= 3, `the answers counted apart: ${s.counts.answers}`);
+        // Without a marker every entry is new — but an answered question and a process decision: they are read.
+        const unanswered = (q: Json): boolean => q.kind === 'question' && (q.unanswered || q.open);
+        assert.ok(s.questions.some(unanswered) && s.questions.some((q: Json) => !unanswered(q)), 'both kinds listed');
+        assert.deepEqual(s.questions.map((q: Json) => [q.title, q.isNew]), s.questions.map((q: Json) => [q.title, unanswered(q)]));
+        assert.equal(s.counts.questions, s.questions.filter(unanswered).length);
+        assert.equal(s.counts.answers, s.answers.filter((q: Json) => q.isNew).length, 'the answers counted apart');
         assert.ok(s.questions.every((q: Json) => q.kind !== 'answerGiven'));
-        assert.ok(s.questions.every((q: Json) => q.isNew));
         // Shown: marked read; the marker is in global storage, nothing under _ai.
         const marker = qaReadMarkerFile()!;
         assert.ok(marker.startsWith(path.join(GS, 'qa-read')));
@@ -393,9 +403,9 @@ describe('the Q&A page', () => {
         await send({ type: 'tab', tab: 'decisions' });
         let s = lastState();
         assert.equal(s.tab, 'decisions');
-        // One section per todo: the waiting ones first; the archived todo is not listed.
+        // One section per todo waiting for decisions: the completed and the archived todo are not listed.
         assert.deepEqual(s.decisions.map((d: Json) => [d.quest, d.todoId, d.waiting, d.editable, d.isGroup]), [
-            ['q1', 'd1_akss-two', true, true, false], ['q2', 'g1_akss-group', true, true, true], ['q1', 'd2_akss-done', false, false, false],
+            ['q1', 'd1_akss-two', true, true, false], ['q2', 'g1_akss-group', true, true, true],
         ]);
         const d1 = s.decisions[0];
         assert.equal(d1.title, 'Two decisions');
@@ -420,15 +430,14 @@ describe('the Q&A page', () => {
         await send({ type: 'releaseDecisions', quest: 'q2', todoId: 'g1_akss-group' });
         assert.equal(findTodoById('q2', 'g1_akss-group')!.status, 'group');
         s = lastState();
-        assert.deepEqual(s.decisions.filter((d: Json) => d.waiting), [], 'both done');
-        assert.equal(s.decisions.find((d: Json) => d.todoId === 'd1_akss-two').editable, true, 'still editable');
-        // Changed after Answer done: written, the status stays.
+        assert.deepEqual(s.decisions, [], 'both done: the list shows only what is left to answer');
+        // Changed after Answer done: still written, the status stays.
         await send({ type: 'writeDecision', quest: QUEST, todoId: 'd1_akss-two', index: 1, text: 'tomorrow' });
         todo = findTodoById(QUEST, 'd1_akss-two')!;
         assert.deepEqual([todo.decisions![1].decision, todo.status], ['tomorrow', 'not-started']);
-        // In progress: read-only.
+        // In progress: read-only, and not listed.
         updateTodo(QUEST, 'd1_akss-two', { status: 'in-progress' });
-        assert.equal(lastStateAfter(await send({ type: 'ready' })).decisions.find((d: Json) => d.todoId === 'd1_akss-two').editable, false);
+        assert.equal(lastStateAfter(await send({ type: 'ready' })).decisions.length, 0);
         assert.deepEqual(writeTodoDecision(QUEST, 'd1_akss-two', 0, 'x'), { ok: false, error: 'Todo d1_akss-two is in-progress: its decisions are read-only.' });
         assert.equal(findTodoById(QUEST, 'd1_akss-two')!.decisions![0].decision, '(b) two, because');
         // Refused: an unknown todo or decision.
@@ -683,4 +692,98 @@ describe('the Q&A page', () => {
         }
     });
 
+    test('QA-14: Delete read and Delete all of the Questions tab', async () => {
+        const Q2 = path.join(WS, '_ai', 'quests', 'q2');
+        appendQaBlocks(Q2, 'q2', HOST, [
+            { id: 'q-a1', kind: 'question', time: '2026-11-20T09:00:00.000Z', host: HOST, title: 'Answered one', questions: ['Left?'] },
+            { id: 'q-a1-a', kind: 'answer', time: '2026-11-20T09:01:00.000Z', host: HOST, questionId: 'q-a1', answer: 'left' },
+            { id: 'q-u1', kind: 'question', time: '2026-11-21T09:00:00.000Z', host: HOST, title: 'Seen, not answered', questions: ['Up?'] },
+        ]);
+        const open = { windowId: 'w-other', id: 'live-1', kind: 'question' as const, title: 'Open one', quest: 'q2', run: 'default', createdAt: Date.parse('2026-11-19T09:00:00.000Z'), data: { questions: ['Now?'] } };
+        setLiveAsksSource(() => [open]);
+        try {
+            resetQaPage();
+            await send({ type: 'filter', filter: { scope: 'selected', selected: ['q2'] } });
+            // No marker: everything not answered is new.
+            fs.rmSync(qaReadMarkerFile()!, { force: true });
+            await send({ type: 'tab', tab: 'questions' });
+            let s = lastState();
+            assert.deepEqual(s.questions.map((q: Json) => [q.title, q.isNew]), [
+                ['Open one', true], ['q2 decision', false], ['Seen, not answered', true], ['Answered one', false],
+            ], 'open first; answered ones and process decisions are read from the start');
+            // Newer than what the page showed: unread.
+            appendQaBlocks(Q2, 'q2', HOST, [{ id: 'q-n1', kind: 'question', time: new Date(Date.now() + 60_000).toISOString(), host: HOST, title: 'Not seen yet', questions: ['?'] }]);
+            // Delete read: the answered one, the process decision and the one seen go; the open ask and the unread one stay.
+            await send({ type: 'deleteRead', tab: 'questions' });
+            s = lastState();
+            assert.deepEqual(s.questions.map((q: Json) => q.title), ['Open one', 'Not seen yet']);
+            // Delete all asks first; the open ask stays whatever is chosen.
+            warningAnswer = undefined;
+            await send({ type: 'deleteAll', tab: 'questions' });
+            assert.match(String(warnings[warnings.length - 1][0]), /Delete all 1 questions listed\?/);
+            assert.equal(lastState().questions.length, 2, 'cancelled: nothing deleted');
+            warningAnswer = 'Delete all';
+            await send({ type: 'deleteAll', tab: 'questions' });
+            assert.deepEqual(lastState().questions.map((q: Json) => q.title), ['Open one'], 'read or not, gone; the open ask stays');
+            // The journal keeps every block; the page leaves them out on this machine (beside the read marker).
+            const journal = parseQaJournal(fs.readFileSync(path.join(Q2, qaJournalFileName('q2', HOST)), 'utf8')).map((b: Json) => b.id);
+            assert.deepEqual(['q-a1', 'q-u1', 'q-n1'].filter((id) => journal.includes(id)), ['q-a1', 'q-u1', 'q-n1']);
+            assert.ok(fs.existsSync(qaDismissalsFile()!) && qaDismissalsFile()!.startsWith(path.join(GS, 'qa-read')));
+            // The ask closes: nothing is listed.
+            setLiveAsksSource(() => []);
+            await send({ type: 'ready' });
+            assert.deepEqual(lastState().questions, []);
+        } finally {
+            setLiveAsksSource(liveAsksNow);
+            warningAnswer = undefined;
+            await send({ type: 'filter', filter: { scope: 'current', selected: [] } });
+        }
+    });
+
+    test('QA-15: Skip, a queue held on a skipped todo, and Delete todo in the Decisions tab', async () => {
+        const file = path.join(WS, '_ai', 'quests', 'q2', 'todos.q2.todo.yaml');
+        fs.writeFileSync(file, [
+            'quest: q2', 'todos:',
+            '  - id: s1_akss-skip', '    title: Skip me', '    status: decision-needed', '    updated: 2026-11-27', '    decisions:', '      - summary: Which', '        decision_needed: "(a) x (b) y"',
+            '  - id: s2_akss-delete', '    title: Delete me', '    status: decision-needed', '    updated: 2026-11-26', '    decisions:', '      - summary: What',
+            '',
+        ].join('\n'));
+        const ids = (): string[] => lastState().decisions.map((d: Json) => d.todoId);
+        try {
+            await send({ type: 'filter', filter: { scope: 'selected', selected: ['q2'] } });
+            await send({ type: 'tab', tab: 'decisions' });
+            assert.deepEqual(ids(), ['s1_akss-skip', 's2_akss-delete']);
+            // Skip: off the list, the todo as it was.
+            await send({ type: 'skipDecisions', quest: 'q2', todoId: 's1_akss-skip' });
+            assert.deepEqual(ids(), ['s2_akss-delete']);
+            assert.equal(findTodoById('q2', 's1_akss-skip')!.status, 'decision-needed', 'the todo stays as it is');
+            assert.deepEqual(readQaDismissals().skipped, { 'q2|s1_akss-skip': readQaDismissals().skipped['q2|s1_akss-skip'] });
+            // The queue stops at it: back on the list, and it stays there once the queue goes on.
+            setHeldDecisionsSource(() => ['q2|s1_akss-skip']);
+            await send({ type: 'ready' });
+            assert.deepEqual(ids(), ['s1_akss-skip', 's2_akss-delete']);
+            assert.deepEqual(unskipHeldDecisions(['q2|s1_akss-skip']), ['q2|s1_akss-skip']);
+            setHeldDecisionsSource(() => []);
+            await send({ type: 'ready' });
+            assert.deepEqual(ids(), ['s1_akss-skip', 's2_akss-delete'], 'no longer skipped');
+            assert.deepEqual(unskipHeldDecisions(['q2|s1_akss-skip']), [], 'nothing to bring back');
+            // Delete todo asks first; Cancel keeps it.
+            warningAnswer = undefined;
+            await send({ type: 'deleteTodo', quest: 'q2', todoId: 's2_akss-delete' });
+            assert.match(String(warnings[warnings.length - 1][0]), /Delete todo s2_akss-delete\?/);
+            assert.ok(findTodoById('q2', 's2_akss-delete'), 'cancelled: kept');
+            warningAnswer = 'Delete todo';
+            await send({ type: 'deleteTodo', quest: 'q2', todoId: 's2_akss-delete' });
+            assert.deepEqual(ids(), ['s1_akss-skip']);
+            assert.deepEqual(readTodoFile(file).map((t: Json) => t.id), ['s1_akss-skip']);
+            assert.deepEqual(readTodoFile(path.join(WS, '_ai', 'quests', 'q2', 'todos-deleted.q2.todo.yaml')).map((t: Json) => t.id), ['s2_akss-delete'], 'recoverable');
+            assert.equal(deleteDecisionTodo('q2', 'nope').ok, false);
+            assert.equal(skipTodoDecisions('q2', 'nope').ok, false);
+        } finally {
+            setHeldDecisionsSource(undefined);
+            warningAnswer = undefined;
+            await send({ type: 'filter', filter: { scope: 'current', selected: [] } });
+            await send({ type: 'tab', tab: 'questions' });
+        }
+    });
 });

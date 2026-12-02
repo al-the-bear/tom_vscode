@@ -14,9 +14,13 @@
 // total, unread, limit} whenever something changes. The tabs post tab; the
 // filter posts filter; the list posts select (key); a stored answer's
 // suggested todo posts addTodo, a suggested prompt copyPrompt, its own buttons
-// delete / markUnread, the bar deleteRead / deleteAll. The Decisions tab posts
+// delete / markUnread, the bar deleteRead / deleteAll {tab} (the entries the
+// tab lists: the read ones — an answered question is read — or all; an open ask
+// stays). The Decisions tab lists the todos waiting for decisions and posts
 // writeDecision {quest, todoId, index, text} as the user types (never the
-// status) and releaseDecisions {quest, todoId} for Reset todo / Answer done. Every answer given shows its question blocks
+// status), releaseDecisions {quest, todoId} for Reset todo / Answer done and
+// skipDecisions {quest, todoId} for Skip (both take the todo off the list at
+// once), deleteTodo {quest, todoId} for Delete todo. Every answer given shows its question blocks
 // (options as buttons, the agent's answer marked, a text field each) and the
 // user's words; Send prompt and Give me more details post answerPrompt
 // {kind: 'send' | 'details', key, picks: {<block id>: {letter, text}}, userText}.
@@ -45,6 +49,8 @@
     var decDrafts = {};
     /** Which Decisions sections are open (by `<quest>|<todo>`), the user's choice, kept across refreshes. */
     var openSections = {};
+    /** The decision todos taken off the list here (Answer done, Skip) until the host's list no longer holds them. */
+    var gone = {};
     /** An answer's picks per question block, by the answer's key: {<block id>: {letter, text}}, kept across refreshes. */
     var picks = {};
     /** The user's words under an answer, by the answer's key. */
@@ -119,11 +125,12 @@
     function renderBar() {
         var rows = tabRows();
         var open = rows.filter(function (r) { return r.open; }).length;
+        var what = state.tab === 'answers' ? 'answers' : 'questions';
         bar.innerHTML = '<span>' + rows.length + ' entr' + (rows.length === 1 ? 'y' : 'ies') + (open ? ' · <b>' + open + ' open</b>' : '')
             + (state.unread ? ' · <b>' + state.unread + ' unread</b> stored' : '') + '</span>'
             + '<span class="grow"></span>'
-            + '<button class="icon" data-action="deleteRead" title="Delete the stored answers you have read (the journals keep them)"><span class="codicon codicon-clear-all"></span></button>'
-            + '<button class="icon" data-action="deleteAll" title="Delete all stored answers (asks first; the journals keep them)"><span class="codicon codicon-trash"></span></button>';
+            + '<button class="icon" data-action="deleteRead" title="Delete the read ' + what + ' listed (answered ones are read; an open ask stays; the journals keep them)"><span class="codicon codicon-clear-all"></span></button>'
+            + '<button class="icon" data-action="deleteAll" title="Delete all ' + what + ' listed, read or not (asks first; an open ask stays; the journals keep them)"><span class="codicon codicon-trash"></span></button>';
     }
 
     function renderList() {
@@ -158,7 +165,7 @@
             + '<span class="grow"></span>'
             + (a.stored
                 ? '<button class="icon" data-action="markUnread" title="Mark as unread"><span class="codicon codicon-mail"></span></button>'
-                + '<button class="icon" data-action="delete" title="Delete from this machine\'s answer store (the journal keeps it)"><span class="codicon codicon-trash"></span></button>'
+                + '<button class="icon" data-action="delete" title="Delete: from this machine\'s answer store and this page (the journal keeps it)"><span class="codicon codicon-trash"></span></button>'
                 : '')
             + '</div>';
     }
@@ -288,28 +295,27 @@
     }
 
     /**
-     * The Decisions tab: one foldable section per todo with decisions — its id, title, status and quest on top,
-     * then the summary of its description, the description and its work analysis, and each decision with its
-     * question, its option letters and a field that writes into the todo as you type (never its status). Reset
-     * todo / Answer done takes a todo out of decision-needed; a todo in progress, completed or cancelled is read-only.
+     * The Decisions tab: one foldable section per todo waiting for decisions — its id, title, status and quest on
+     * top, then the summary of its description, the description and its work analysis, and each decision with its
+     * question, its option letters and a field that writes into the todo as you type (never its status). Reset todo /
+     * Answer done and Skip take the todo off the list at once (Skip leaves the todo as it is); Delete todo asks first.
      */
     function renderDecisions() {
-        var rows = state.decisions || [];
+        var rows = (state.decisions || []).filter(function (t) { return !gone[t.key]; });
         if (!rows.length) {
-            pageDecisions.innerHTML = '<div class="empty">No todo of ' + esc((state.quests || []).join(', ') || 'this filter') + ' has decisions.</div>';
+            pageDecisions.innerHTML = '<div class="empty">No todo of ' + esc((state.quests || []).join(', ') || 'this filter') + ' waits for your decisions.</div>';
             return;
         }
         var focusKey = document.activeElement && document.activeElement.getAttribute ? document.activeElement.getAttribute('data-dec-field') : null;
-        var waiting = rows.filter(function (t) { return t.waiting; }).length;
-        pageDecisions.innerHTML = '<div class="dec-head">' + waiting + ' waiting for your decisions · ' + (rows.length - waiting) + ' done</div>' + rows.map(function (t) {
+        pageDecisions.innerHTML = '<div class="dec-head">' + rows.length + ' waiting for your decisions</div>' + rows.map(function (t) {
             var open = sectionOpen(t);
-            var html = '<section class="dec-todo' + (t.waiting ? ' waiting' : ' done') + (t.editable ? '' : ' read-only') + (t.isNew ? ' new' : '') + '" data-key="' + esc(t.key) + '">'
+            var ref = ' data-quest="' + esc(t.quest) + '" data-todo="' + esc(t.todoId) + '"';
+            var html = '<section class="dec-todo waiting' + (t.isNew ? ' new' : '') + '" data-key="' + esc(t.key) + '">'
                 + '<div class="dec-todo-head" data-fold="' + esc(t.key) + '" title="' + (open ? 'Fold' : 'Open') + '">'
                 + '<span class="codicon codicon-chevron-' + (open ? 'down' : 'right') + '"></span>'
                 + '<span class="todo-id">' + todoLink(t.todoId, t.quest) + '</span>'
                 + '<b class="dec-todo-title">' + esc(t.title) + '</b>'
                 + '<span class="status status-' + esc(t.status) + '">' + esc(t.status) + '</span>'
-                + (t.waiting ? '' : '<span class="done-mark"><span class="codicon codicon-check"></span> done</span>')
                 + '<span class="muted">' + esc(t.quest) + '</span>'
                 + (t.isNew ? ' <span class="badge">new</span>' : '') + '</div>';
             if (open) {
@@ -322,17 +328,17 @@
                         return '<div class="dec-item" data-index="' + d.index + '">'
                             + '<div class="dec-title">' + (d.decision ? '<span class="codicon codicon-check"></span> ' : '<span class="codicon codicon-question"></span> ') + '<b>' + esc(d.summary) + '</b></div>'
                             + (d.neededHtml ? '<div class="needed">' + d.neededHtml + '</div>' : '')
-                            + (t.editable && d.options && d.options.length ? '<div class="options">' + d.options.map(function (o) {
+                            + (d.options && d.options.length ? '<div class="options">' + d.options.map(function (o) {
                                 return '<button class="btn secondary" data-dec-option="' + esc(o) + '" data-dec-field="' + esc(k) + '">(' + esc(o) + ')</button>';
                             }).join(' ') + '</div>' : '')
-                            + '<textarea class="dec-field" rows="3" data-dec-field="' + esc(k) + '" data-quest="' + esc(t.quest) + '" data-todo="' + esc(t.todoId) + '" data-index="' + d.index + '"'
-                            + (t.editable ? '' : ' readonly') + ' placeholder="' + (t.editable ? 'Your decision (saved as you type)' : 'Read-only: the todo is ' + esc(t.status)) + '">' + esc(fieldText(t, d)) + '</textarea>'
+                            + '<textarea class="dec-field" rows="3" data-dec-field="' + esc(k) + '"' + ref + ' data-index="' + d.index + '"'
+                            + ' placeholder="Your decision (saved as you type)">' + esc(fieldText(t, d)) + '</textarea>'
                             + '</div>';
                     }).join('')
                     + '<div class="dec-bar">'
-                    + (t.waiting && t.editable
-                        ? '<button class="btn" data-release="' + esc(t.key) + '" data-quest="' + esc(t.quest) + '" data-todo="' + esc(t.todoId) + '" title="Take the todo out of decision-needed: ' + (t.isGroup ? 'group' : 'not-started') + '. The answers stay editable until the todo is in progress.">Reset todo / Answer done</button>'
-                        : (t.editable ? '<span class="muted">Done: the answers can still be changed until the todo is in progress.</span>' : '<span class="muted">Read-only: the todo is ' + esc(t.status) + '.</span>'))
+                    + '<button class="btn" data-release="' + esc(t.key) + '"' + ref + ' title="Take the todo out of decision-needed: ' + (t.isGroup ? 'group' : 'not-started') + '. It leaves this list.">Reset todo / Answer done</button>'
+                    + '<button class="btn secondary" data-skip="' + esc(t.key) + '"' + ref + ' title="Leave the todo as it is and take it off this list; it is back here when the queue stops at it.">Skip</button>'
+                    + '<button class="btn secondary" data-delete-todo="' + esc(t.key) + '"' + ref + ' title="Delete the todo (asks first; it moves to the -deleted file, from where it can be restored).">Delete todo</button>'
                     + '</div></div>';
             }
             return html + '</section>';
@@ -393,7 +399,7 @@
 
     bar.addEventListener('click', function (ev) {
         var btn = ev.target.closest('button[data-action]');
-        if (btn) { vscode.postMessage({ type: btn.getAttribute('data-action') }); }
+        if (btn) { vscode.postMessage({ type: btn.getAttribute('data-action'), tab: state && state.tab === 'answers' ? 'answers' : 'questions' }); }
     });
 
     list.addEventListener('click', function (ev) {
@@ -476,6 +482,12 @@
         var t = ev.target;
         if (t.classList && t.classList.contains('dec-field') && !t.readOnly && saveTimers[t.getAttribute('data-dec-field')]) { saveField(t, true); }
     });
+    /** Send the pending writes of the section of todo `key` now. */
+    function flushSection(key) {
+        Array.prototype.forEach.call(pageDecisions.querySelectorAll('section[data-key="' + key.replace(/"/g, '\\"') + '"] textarea.dec-field'), function (a) {
+            if (saveTimers[a.getAttribute('data-dec-field')]) { saveField(a, true); }
+        });
+    }
     pageDecisions.addEventListener('click', function (ev) {
         var opt = ev.target.closest('button[data-dec-option]');
         if (opt) {
@@ -488,16 +500,21 @@
             area.focus();
             return;
         }
-        var release = ev.target.closest('button[data-release]');
+        var release = ev.target.closest('button[data-release], button[data-skip]');
         if (release) {
-            var key = release.getAttribute('data-release');
-            // Pending writes first, then the release; the section folds (it can be opened again).
-            Array.prototype.forEach.call(pageDecisions.querySelectorAll('section[data-key="' + key.replace(/"/g, '\\"') + '"] textarea.dec-field'), function (a) {
-                if (saveTimers[a.getAttribute('data-dec-field')]) { saveField(a, true); }
-            });
-            vscode.postMessage({ type: 'releaseDecisions', quest: release.getAttribute('data-quest'), todoId: release.getAttribute('data-todo') });
-            openSections[key] = false;
+            var key = release.getAttribute('data-release') || release.getAttribute('data-skip');
+            // Pending writes first, then the release (or the skip); the todo leaves the list at once.
+            flushSection(key);
+            vscode.postMessage({ type: release.hasAttribute('data-skip') ? 'skipDecisions' : 'releaseDecisions', quest: release.getAttribute('data-quest'), todoId: release.getAttribute('data-todo') });
+            gone[key] = true;
             renderDecisions();
+            return;
+        }
+        var del = ev.target.closest('button[data-delete-todo]');
+        if (del) {
+            // The host asks first; the list follows its answer.
+            flushSection(del.getAttribute('data-delete-todo'));
+            vscode.postMessage({ type: 'deleteTodo', quest: del.getAttribute('data-quest'), todoId: del.getAttribute('data-todo') });
             return;
         }
         var fold = ev.target.closest('[data-fold]');
@@ -509,7 +526,17 @@
 
     window.addEventListener('message', function (ev) {
         var msg = ev.data || {};
-        if (msg.type === 'state') { state = msg; pruneCards(); render(); }
+        if (msg.type === 'state') {
+            state = msg;
+            // A todo taken off here and gone from the host's list too: nothing left to keep.
+            var listed = {};
+            (state.decisions || []).forEach(function (t) { listed[t.key] = true; });
+            Object.keys(gone).forEach(function (k) { if (!listed[k]) { delete gone[k]; } });
+            pruneCards();
+            render();
+        }
+        // Answer done or Skip was refused: the todo is back on the list.
+        if (msg.type === 'decisionBack' && msg.key) { delete gone[msg.key]; if (state) { render(); } }
     });
     vscode.postMessage({ type: 'ready' });
 })();

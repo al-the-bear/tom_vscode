@@ -7,14 +7,19 @@
  *   newest first. An answer given is joined to this machine's stored answer of
  *   the same id (utils/userAnswers.ts), which holds its suggested todos and
  *   prompts; a stored answer no journal names is listed too.
- * - **Decisions tab** ({@link decisionEntries}): the `decisions` of the todos of
- *   the chosen quests (the live todo files and the archived ones): the open
- *   ones first, then the answered ones newest first.
+ * - **Decisions tab** ({@link decisionTodosOf}, {@link openDecisionTodos}): the
+ *   todos of the chosen quests' live todo files waiting in decision-needed,
+ *   newest first; a skipped one is left out unless a queue is held on it.
+ * - **Deleting** ({@link isReadEntry}, {@link entriesToDelete},
+ *   {@link withoutRemoved}): an entry deleted from the page is no longer
+ *   listed on this machine (an open ask always is); an answered question and a
+ *   process decision are read.
  * - **The filter** ({@link questsOfFilter}): the window's quest, the
  *   workspace's quests, or quests the user selects.
  * - **The counters** ({@link newCount}, {@link markShown}): an entry is new when
  *   its time is past the per-machine read marker of its quest and tab — the
- *   time up to which this machine has seen that tab's entries.
+ *   time up to which this machine has seen that tab's entries — and it is not
+ *   answered.
  *
  * vscode-free.
  */
@@ -433,8 +438,17 @@ function questAndTime(e: QaAnyEntry): { quest: string; t: number } {
     return 'item' in e ? { quest: e.item.quest ?? '', t: ms(e.item.time) } : { quest: e.quest, t: ms(e.time) };
 }
 
-/** Whether an entry is new: its time is past its quest's marker of `tab` (no marker: every entry is new). */
+/**
+ * Whether a Questions-tab entry is settled by itself: a question with its answer, a process decision taken. It is read
+ * whatever the marker says: the user gave the answer, nothing in it is new to them.
+ */
+function isAnswered(e: QaAnyEntry): boolean {
+    return 'item' in e && !e.live && ((e.item.kind === 'question' && !!e.item.reply) || e.item.kind === 'decision');
+}
+
+/** Whether an entry is new: not answered, and its time is past its quest's marker of `tab` (no marker: every entry is new). */
 export function isNewEntry(e: QaAnyEntry, tab: QaTab, marker: QaReadMarker): boolean {
+    if (isAnswered(e)) { return false; }
     const { quest, t } = questAndTime(e);
     const seen = marker[quest]?.[tab];
     return seen === undefined || t > seen;
@@ -455,6 +469,60 @@ export function markShown(marker: QaReadMarker, entries: ReadonlyArray<QaAnyEntr
         if (tabs[tab] === undefined || t > (tabs[tab] as number)) { tabs[tab] = t; }
     }
     return next;
+}
+
+/**
+ * Whether a Questions- or Answers-tab entry is read, so Delete read takes it: never an ask open now; an answered
+ * question and a process decision always; a stored answer when it was read; anything else once the marker passed it.
+ */
+export function isReadEntry(e: QaQuestionEntry, tab: 'questions' | 'answers', marker: QaReadMarker): boolean {
+    if (e.live) { return false; }
+    if (isAnswered(e)) { return true; }
+    if (e.stored) { return e.stored.read; }
+    return !isNewEntry(e, tab, marker);
+}
+
+/**
+ * What the Q&A page of this machine no longer lists (services/qaPageData.ts): the Questions- and Answers-tab entries
+ * deleted (`removed`, by entry key) and the decision todos skipped (`skipped`, by `<quest>|<todo id>`), each with the
+ * time (ms) it was done.
+ */
+export interface QaDismissals {
+    removed: Record<string, number>;
+    skipped: Record<string, number>;
+}
+
+/** Dismissals as read from their file; anything else is none. */
+export function normaliseQaDismissals(raw: unknown): QaDismissals {
+    const map = (v: unknown): Record<string, number> => {
+        const out: Record<string, number> = {};
+        if (!v || typeof v !== 'object' || Array.isArray(v)) { return out; }
+        for (const [k, n] of Object.entries(v as Record<string, unknown>)) {
+            if (k && typeof n === 'number' && Number.isFinite(n)) { out[k] = n; }
+        }
+        return out;
+    };
+    const r = (raw && typeof raw === 'object' ? raw : {}) as { removed?: unknown; skipped?: unknown };
+    return { removed: map(r.removed), skipped: map(r.skipped) };
+}
+
+/** The entries the page lists: the deleted ones left out — never an ask open now, which waits for an answer. */
+export function withoutRemoved(entries: readonly QaQuestionEntry[], removed: Readonly<Record<string, number>>): QaQuestionEntry[] {
+    return entries.filter((e) => e.live !== undefined || removed[e.key] === undefined);
+}
+
+/** The entries Delete read (`read`) or Delete all (`all`) takes out of a tab's list: never an ask open now. */
+export function entriesToDelete(entries: readonly QaQuestionEntry[], tab: 'questions' | 'answers', which: 'read' | 'all', marker: QaReadMarker): QaQuestionEntry[] {
+    return entries.filter((e) => !e.live && (which === 'all' || isReadEntry(e, tab, marker)));
+}
+
+/**
+ * The Decisions tab's todos: the ones waiting in decision-needed — what is left to answer (a todo released with
+ * Answer done leaves the list) — without the skipped ones, unless the queue is held on it (`held`, keys): then it is
+ * back.
+ */
+export function openDecisionTodos(todos: readonly QaDecisionTodo[], skipped: Readonly<Record<string, number>>, held: ReadonlySet<string>): QaDecisionTodo[] {
+    return todos.filter((t) => t.waiting && (skipped[t.key] === undefined || held.has(t.key)));
 }
 
 /** A trail record as a journal item (for a record no journal here holds). */

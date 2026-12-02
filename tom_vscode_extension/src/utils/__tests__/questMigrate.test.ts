@@ -3,8 +3,9 @@
  * history in its folder quests, local bare repositories as targets, `git@github.com:` mapped onto local bare
  * repositories and a fake `gh`.
  *
- *   MG-1 the preflight: `_ai` not a git work tree, git filter-repo missing (how to install it named) — every
- *        quest refused, nothing changed
+ *   MG-1 the preflight: `_ai` not a git work tree refuses every quest; without git filter-repo git's own filter-branch
+ *        makes the same split (the same history in the repository) and the outcome names it with how to install git
+ *        filter-repo
  *   MG-2 a single-quest repository: the history of the quest (its commits touching the folder, the folder at the
  *        top) plus the quest rules on `main`; the `_ai` commit holds only the folder leaving, quests.yaml and
  *        .gitignore, while another session's staged change stays staged and out of it; the folder is now the
@@ -26,7 +27,7 @@ import * as os from 'os';
 import * as path from 'path';
 
 import { commandRunner, type QuestRunners } from '../questCheckout.js';
-import { FILTER_REPO_HINT, migrateFolderQuests } from '../questMigrate.js';
+import { FILTER_BRANCH_NOTE, migrateFolderQuests } from '../questMigrate.js';
 import { questFolder, questRepoBareClone, questState, readIgnoreBlock, readQuestRegistry } from '../questRegistry.js';
 
 const SANDBOX = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'quest-migrate-')));
@@ -93,13 +94,24 @@ describe('migrate folder quests', () => {
         const [notGit] = await migrateFolderQuests(plain, ['qa'], { kind: 'repo', quests: { qa: { url: remote('nope') } } }, ctx(plain));
         assert.match(notGit.message, /^not migrated: _ai \(.*\) is not a git work tree$/);
 
+        // Without git filter-repo: git's own filter-branch makes the same split, and the outcome says how to install it.
         const ai = fixtureAi();
-        const before = head(ai);
-        const noFilterRepo: QuestRunners = { ...runners, git: (args, cwd, env) => (args[0] === 'filter-repo' ? Promise.reject(new Error('git: \'filter-repo\' is not a git command')) : runners.git(args, cwd, env)) };
-        const outcomes = await migrateFolderQuests(ai, ['qa', 'qb'], { kind: 'repo', quests: {} }, { ...ctx(ai), runners: noFilterRepo });
-        assert.deepEqual(outcomes.map((o) => [o.id, o.ok, o.message]), [['qa', false, `not migrated: ${FILTER_REPO_HINT}`], ['qb', false, `not migrated: ${FILTER_REPO_HINT}`]]);
-        assert.match(FILTER_REPO_HINT, /brew install git-filter-repo/);
-        assert.equal(head(ai), before);
+        const url = remote('quest_qa_nofr');
+        const splits: string[] = [];
+        const noFilterRepo: QuestRunners = {
+            ...runners,
+            git: (args, cwd, env) => {
+                if (args[0] === 'filter-repo' || args[0] === 'filter-branch') { splits.push(args[0]); }
+                return args[0] === 'filter-repo' ? Promise.reject(new Error('git: \'filter-repo\' is not a git command')) : runners.git(args, cwd, env);
+            },
+        };
+        const [o] = await migrateFolderQuests(ai, ['qa'], { kind: 'repo', quests: { qa: { url } } }, { ...ctx(ai), runners: noFilterRepo });
+        assert.equal(o.ok, true, o.message);
+        assert.ok(o.message.endsWith(`; ${FILTER_BRANCH_NOTE}`), o.message);
+        assert.match(FILTER_BRANCH_NOTE, /brew install git-filter-repo/);
+        assert.deepEqual(splits, ['filter-repo', 'filter-branch'], 'asked for filter-repo once, split with filter-branch');
+        assert.deepEqual(git(['log', '--format=%s', 'main'], url).trim().split('\n'), ['Quest qa: the quest rules (.gitattributes, .gitignore)', 'qa notes', 'qa todos', 'qa and qb'], 'the same history as with filter-repo');
+        assert.deepEqual(git(['ls-tree', '-r', '--name-only', 'main'], url).trim().split('\n').sort(), ['.gitattributes', '.gitignore', 'notes/quest-notes.md', 'overview.qa.md', 'todos.qa.todo.yaml']);
     });
 
     test('MG-2: into a single-quest repository', async () => {
@@ -109,7 +121,8 @@ describe('migrate folder quests', () => {
         const url = remote('quest_qa');
         const [o] = await migrateFolderQuests(ai, ['qa'], { kind: 'repo', quests: { qa: { url } } }, ctx(ai));
         assert.equal(o.ok, true, o.message);
-        assert.match(o.message, /^migrated: _ai commit [0-9a-f]+; pushed 3 commits of its history to main of .*; moved 1 machine-local file into the checkout$/);
+        // On a host without git filter-repo the outcome names the filter-branch split (MG-1) as well.
+        assert.match(o.message, /^migrated: _ai commit [0-9a-f]+; pushed 3 commits of its history to main of .*; moved 1 machine-local file into the checkout(; split with git filter-branch .*)?$/);
 
         // The repository: the quest's 3 commits (the folder at the top) and the rules commit.
         assert.deepEqual(git(['log', '--format=%s', 'main'], url).trim().split('\n'), ['Quest qa: the quest rules (.gitattributes, .gitignore)', 'qa notes', 'qa todos', 'qa and qb']);

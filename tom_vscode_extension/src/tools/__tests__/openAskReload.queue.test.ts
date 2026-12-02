@@ -298,6 +298,7 @@ describe('an ask survives a window reload', () => {
         reset();
         let file = '';
         let goneOn = false;
+        let read = false;
         script = async () => {
             const answer = ASK_USER_LIVE_TOOL.execute({ questions: ['Still there?'] } as never);
             await wait(100);
@@ -306,14 +307,18 @@ describe('an ask survives a window reload', () => {
             AskUserRegistry.instance.cancel('The window is closing.');
             await wait(100);
             file = entryText(it.id);
+            read = true;
             await answer;
             goneOn = true;
             return 'gone';
         };
         await queue().enqueue({ originalText: 'ask then reload', transport: 'anthropic', anthropicProfileId: 'sdk', session: 's-down', deferSend: true, initialStatus: 'pending' } as never);
         queue().autoSendEnabled = true;
-        await wait(600);
+        // Until the turn has read the entry (on a loaded machine that takes longer than the turn's own waits), then a moment for the turn to end.
+        for (const end = Date.now() + 10_000; !read && Date.now() < end;) { await wait(20); }
+        await wait(300);
         queue().autoSendEnabled = false;
+        assert.ok(read, 'the turn reached the window going down');
         assert.match(file, /open-ask:\s*\n\s+tool: tomAi_askUser/, 'the reloaded window finds it');
         assert.equal(goneOn, false, 'the turn does not go on with the closing note');
     });
