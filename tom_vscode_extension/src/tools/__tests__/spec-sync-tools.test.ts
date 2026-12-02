@@ -42,7 +42,7 @@ import { getCurrentPlatform } from '../../utils/executableResolver.js';
 import { AVAILABLE_LLM_TOOLS } from '../../utils/constants.js';
 import { CATEGORY_MAP } from '../../utils/toolCategories.js';
 import {
-    SPEC_SYNC_TOOLS, currentStepFolder, prefillTargetName, specBackfillImpl, specDeriveFieldsImpl, specPrefillImpl, specRenameIdImpl,
+    SPEC_SYNC_TOOLS, currentStepFolder, prefillTargetName, relinkStepCopy, specBackfillImpl, specDeriveFieldsImpl, specPrefillImpl, specRenameIdImpl,
     specEditWithHolderImpl, specSyncReportImpl, type SpecSyncDeps, type SpecSyncRunner,
 } from '../spec-sync-tools.js';
 import { ALL_SHARED_TOOLS, READ_ONLY_TOOLS } from '../tool-executors.js';
@@ -479,6 +479,35 @@ describe('TomSpecs document-set writes', () => {
         const none = await parse(specDeriveFieldsImpl(recordingDeps(plain.runner).deps, { file: rsp, marked: false, dryRun: true }));
         assert.deepEqual([none.written, none.changeCount], [false, 0], 'the closing check: nothing left to derive');
         assert.ok(plain.calls[0].includes('--unmarked') && !plain.calls[0].includes('--author'));
+    });
+
+    test('SW-10: the rendition of record links the record\'s set; the step folder\'s copy is relinked to it', async () => {
+        const root = 'sw10/tom_specs';
+        put(`${root}/documents/tom_uam.sbp.tomspecs.yaml`, SBP);
+        put(`${root}/documents/tom_uam.sbp.tomspecs.md`, '# SBP\n');
+        put(`${root}/documents/tom_uam.rsp.tomspecs.yaml`, RSP);
+        put(`${root}/documents/tom_uam.rsp.tomspecs.md`, '# old rendition\n');
+        const step = `${root}/phase3_detailed_specifications/W3_04_Final Consistency Iteration`;
+        fs.mkdirSync(path.join(ws, step), { recursive: true });
+        let siblingSeen = false;
+        const derive = writer((c) => {
+            // The command renders within the documents beside the file it writes: the record's set is there.
+            siblingSeen = fs.existsSync(path.join(path.dirname(c[0]), 'tom_uam.sbp.tomspecs.yaml'));
+            fs.writeFileSync(c[0], RSP.replace('requirements.', 'requirements, derived.'));
+            fs.writeFileSync(c[0].replace(/\.yaml$/, '.md'), '# RSP\n\nSee [SBP FR](tom_uam.sbp.tomspecs.md#FR) and [own](#RSP).\n\n```\n[x](tom_uam.sbp.tomspecs.md#FR)\n```\n');
+        }, { changes: [{ step: 1, kind: 'count', path: 'RSP/x', old: '1', new: '2' }], unresolved: [], document: {} });
+        const rsp = `${root}/documents/tom_uam.rsp.tomspecs.yaml`;
+        const answer = await parse(specDeriveFieldsImpl(recordingDeps(derive.runner).deps, { file: rsp, stageFolder: step }));
+        assert.equal(answer.ok, true, JSON.stringify(answer));
+        assert.ok(siblingSeen, 'the copy\'s folder holds the record\'s sibling');
+        const record = fs.readFileSync(path.join(ws, `${root}/documents/tom_uam.rsp.tomspecs.md`), 'utf8');
+        assert.match(record, /\]\(tom_uam\.sbp\.tomspecs\.md#FR\)/, 'the record links by file name');
+        const copy = fs.readFileSync(path.join(ws, step, 'tom_uam.rsp.tomspecs.md'), 'utf8');
+        assert.match(copy, /\]\(\.\.\/\.\.\/documents\/tom_uam\.sbp\.tomspecs\.md#FR\)/, 'the step copy links the SBP where it lies');
+        assert.match(copy, /\[own\]\(#RSP\)/, 'a link within the document stays');
+        assert.match(copy, /```\n\[x\]\(tom_uam\.sbp\.tomspecs\.md#FR\)\n```/, 'fenced code stays');
+        // A document the step folder holds keeps its bare link.
+        assert.equal(relinkStepCopy('[a](tom_uam.rsp.tomspecs.md#R)', path.join(ws, step), path.join(ws, root, 'documents')), '[a](tom_uam.rsp.tomspecs.md#R)');
     });
 
     test('SW-6: renameId — every changed document', async () => {

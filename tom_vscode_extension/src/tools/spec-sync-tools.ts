@@ -107,8 +107,43 @@ function stageSet(deps: SpecToolDeps, dir: string, files: string[]): Array<Stage
             throw new SyncInputError('usageError', `Two documents of the set have the file name ${name}: the command names documents by file name.`);
         }
         names.add(name);
-        return { ...stage(deps, dir, abs, path.join(String(i), name)), name };
+        const staged = { ...stage(deps, dir, abs, path.join(String(i), name)), name };
+        copyRecordSiblings(abs, path.dirname(staged.copy));
+        return staged;
     });
+}
+
+/**
+ * The other documents beside the document of record ([abs]'s `*.tomspecs.yaml` siblings), copied read only into its
+ * copy's folder: the command renders the rendition within the documents beside the file it writes, and the rendition
+ * of record must link the record's set, not the scratch folder's (uamsau11).
+ */
+function copyRecordSiblings(abs: string, folder: string): void {
+    const recordDir = path.dirname(abs);
+    if (!fs.existsSync(recordDir)) { return; }
+    for (const name of fs.readdirSync(recordDir)) {
+        const from = path.join(recordDir, name);
+        if (!name.endsWith('.tomspecs.yaml') || from === abs || fs.existsSync(path.join(folder, name))) { continue; }
+        if (fs.statSync(from).isFile()) { fs.copyFileSync(from, path.join(folder, name)); }
+    }
+}
+
+/**
+ * [markdown], a rendition of record written into the step folder [folder], with every link to a set document
+ * (`<name>.tomspecs.md#…`, a bare file name) that [folder] does not hold pointing at that document in [recordDir], so the
+ * step folder's copy has no dead link (`tom_specs.md` § The step folders). [staging] names renditions being written into
+ * [folder] by the same write, which it holds once the write is done. Fenced code is left as it is.
+ */
+export function relinkStepCopy(markdown: string, folder: string, recordDir: string, staging: ReadonlySet<string> = new Set()): string {
+    const rel = path.relative(folder, recordDir).split(path.sep).join('/');
+    if (rel === '') { return markdown; }
+    let inFence = false;
+    return markdown.split('\n').map((line) => {
+        if (/^\s*(```|~~~)/.test(line)) { inFence = !inFence; return line; }
+        if (inFence) { return line; }
+        return line.replace(/\]\(([^()\s/#]+\.tomspecs\.md)(#[^()\s]*)?\)/g, (all, name: string, anchor?: string) =>
+            staging.has(name) || fs.existsSync(path.join(folder, name)) ? all : `](${rel}/${name}${anchor ?? ''})`);
+    }).join('\n');
 }
 
 /** The answer of a failed run, by its outcome. */
@@ -510,7 +545,13 @@ async function runSyncWrite(deps: SpecSyncDeps, input: SyncWriteInput, plan: Syn
         for (const c of changed) {
             const folder = stageOf.get(c.abs)!;
             writeAtomic(path.join(folder, path.basename(c.abs)), c.yaml);
-            if (c.rendition !== null) { writeAtomic(path.join(folder, path.basename(renditionOf(c.abs))), c.rendition); }
+        }
+        // The renditions after every YAML is staged, so a document the folder now holds keeps its bare link.
+        for (const c of changed) {
+            if (c.rendition === null) { continue; }
+            const folder = stageOf.get(c.abs)!;
+            const staging = new Set(changed.filter((x) => x.rendition !== null && stageOf.get(x.abs) === folder).map((x) => path.basename(renditionOf(x.abs))));
+            writeAtomic(path.join(folder, path.basename(renditionOf(c.abs))), relinkStepCopy(c.rendition, folder, path.dirname(c.abs), staging));
         }
         // 9. The documents of record and their renditions, through the store's checks.
         const written: Array<{ file?: string; revision?: string; rendition?: string }> = [];
