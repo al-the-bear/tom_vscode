@@ -38,7 +38,7 @@ import type { SharedToolDefinition } from './shared-tool-registry';
 import { FIRST_LOOK, failure, json, liveDeps, resolveInput, toWorkspacePath, type SpecToolDeps } from './spec-tool-common';
 import { renameCopyPaths, stage, withScratch, type Staged } from './spec-staging';
 import { BinaryRunTimedOut, DartBinaryMissing, dartBinariesHelp, type BinaryRun } from '../services/dartBinariesStatus';
-import { readSpecCheckRun, readSpecJsonRun, runSpecChecks, runSpecSync, SPEC_CHECKS_TIMEOUT_MS, type SpecJsonRun, type SpecSyncCommand } from '../services/spec-checks';
+import { importWentThrough, readSpecCheckRun, readSpecJsonRun, runSpecChecks, runSpecSync, SPEC_CHECKS_TIMEOUT_MS, type SpecJsonRun, type SpecSyncCommand } from '../services/spec-checks';
 import { SPEC_COMMANDS } from '../services/tomspecsCalls';
 import { unifiedDiff } from '../utils/unifiedDiff';
 import { SomEditability, validateDocument } from 'tom_som_typescript_runtime';
@@ -756,6 +756,12 @@ export interface SpecEditWithHolderInput {
     file: string;
     /** Its rendition as edited in the MD Browser (the holder's section changed), not written anywhere yet. */
     editedRendition: string;
+    /**
+     * The holder's section — a document path or the anchor of its heading in the rendition: only its edits are imported
+     * (form fields, list items, headlines), an edit anywhere else is refused. Without it, the narrative values of the whole
+     * rendition are imported.
+     */
+    section?: string;
     expectedRevision?: string;
     stageFolder?: string;
     dryRun?: boolean;
@@ -787,8 +793,9 @@ export function specEditWithHolderImpl(deps: SpecSyncDeps, input: SpecEditWithHo
                     const yaml = copies[0].copy;
                     const edited = renditionOf(yaml);
                     fs.writeFileSync(edited, input.editedRendition);
-                    const report = readSpecCheckRun('import-answers', await importRunnerOf(deps)(['--allow-other-edits', yaml, edited]));
-                    if (report.outcome !== 'clean') {
+                    const scope = input.section?.trim() ? ['--section', input.section.trim()] : ['--allow-other-edits'];
+                    const report = readSpecCheckRun('import-answers', await importRunnerOf(deps)([...scope, yaml, edited]));
+                    if (!importWentThrough(report)) {
                         const lines = [...report.findings.map((f) => `${f.kind} ${f.text}`.trim()), ...report.stderr.filter((l) => l.trim())];
                         throw new SyncWriteRefusal('importRefused',
                             `The edit of the holder could not be imported into ${toWorkspacePath(deps, file)}${lines.length ? `: ${lines.join('; ')}` : ''}. Nothing was written.`,

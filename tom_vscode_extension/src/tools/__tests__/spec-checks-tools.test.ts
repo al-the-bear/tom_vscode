@@ -35,7 +35,7 @@ import { withTiming } from './_timing.js';
 import { SomModelService } from '../../services/som-model-service.js';
 import { SomDocumentStore, nodeSomDocumentIo } from '../../services/som-document-store.js';
 import { DartBinaryMissing, binaryFileName, setDartBinariesExtensionRoot } from '../../services/dartBinariesStatus.js';
-import { readSpecCheckRun, type SpecCheck } from '../../services/spec-checks.js';
+import { importWentThrough, readSpecCheckRun, type SpecCheck } from '../../services/spec-checks.js';
 import { SPEC_COMMANDS } from '../../services/tomspecsCalls.js';
 import { getCurrentPlatform } from '../../utils/executableResolver.js';
 import {
@@ -129,6 +129,11 @@ describe('TomSpecs process checks', () => {
         assert.deepEqual(imp.findings, [{ kind: 'SCHEMA', text: 'line 19: missing' }]);
         assert.deepEqual(imp.lines, ['written   a.yaml', 'rendition a.md']);
         assert.equal(run('import-answers', 'decode    OK\n', 'REFUSED   the rendition differs beyond answers\n', 2).outcome, 'refused');
+        const sec = run('import-answers', 'decode    OK\nEDIT      forms QAP/acceptanceCriteria/DACEN-ITEM-LST@X/content category\nEDIT      lists QAP/acceptanceCriteria/DACEN-ITEM-LST\nimport    2 value(s) of section `QAP/acceptanceCriteria`\nwritten   a.yaml\nrendition a.md\n', 'INSTANCE  line 3: old\n', 1);
+        assert.deepEqual([sec.summary.section, sec.summary.sectionValues, sec.summary.sectionEdits], ['QAP/acceptanceCriteria', 2, ['forms QAP/acceptanceCriteria/DACEN-ITEM-LST@X/content category', 'lists QAP/acceptanceCriteria/DACEN-ITEM-LST']]);
+        assert.equal(importWentThrough(sec), true, 'exit 1 after the rendition: the document\'s own findings');
+        assert.equal(importWentThrough(run('import-answers', 'decode    OK\n', 'VERIFY    x — nothing written\n', 1)), false);
+        assert.equal(importWentThrough(run('import-answers', 'decode    OK\nimport    1 value(s) of section `S`\ndry run   nothing written\n', '', 1)), false, 'a dry run wrote no rendition');
         const usage = run('authorization', '', 'usage: tomspecs :spec-authorization <sbp.tomspecs.yaml> — operations, role matrix, screens and use cases agree (checks/authorization_cross_check.yaml)\nthe role model is the project\'s: x/checks/authorization_cross_check.yaml\n', 2);
         assert.equal(usage.outcome, 'usageError');
         assert.equal(usage.stderr.length, 2);

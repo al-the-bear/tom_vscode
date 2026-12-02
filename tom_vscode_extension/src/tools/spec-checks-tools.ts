@@ -152,6 +152,8 @@ export interface SpecImportAnswersInput {
     rendition: string;
     dryRun?: boolean;
     allowOtherEdits?: boolean;
+    /** Import one section's edits (a document path or a heading's anchor); an edit anywhere else is refused. */
+    section?: string;
     expectedRevision?: string;
 }
 
@@ -161,7 +163,7 @@ export function specImportAnswersImpl(deps: SpecChecksDeps, input: SpecImportAns
         const md = stage(deps, dir, input.rendition, path.basename(input.rendition));
         copySetSiblings(yaml.abs, dir);
         // The check writes the copies (the YAML in place, the rendition regenerated); the store writes the files.
-        const run = await runnerOf(deps)('import-answers', [...(input.allowOtherEdits ? ['--allow-other-edits'] : []), yaml.copy, md.copy], {});
+        const run = await runnerOf(deps)('import-answers', [...(input.allowOtherEdits ? ['--allow-other-edits'] : []), ...(input.section?.trim() ? ['--section', input.section.trim()] : []), yaml.copy, md.copy], {});
         const report = readSpecCheckRun('import-answers', run);
         renamePaths(report, [[yaml.copy, toWorkspacePath(deps, yaml.abs)], [md.copy, toWorkspacePath(deps, md.abs)]]);
         if (report.outcome === 'usageError' || report.outcome === 'refused') { return answerFor(report, { files: [] }); }
@@ -217,7 +219,7 @@ export const SPEC_IMPORT_ANSWERS_TOOL: SharedToolDefinition<SpecImportAnswersInp
     name: 'tomAi_specImportAnswers',
     displayName: 'TomSpecs: Import Answers',
     description:
-        'Import the answers typed into a document\'s rendition (`*.tomspecs.md`) into its YAML, in place and verified (tomspecs :spec-import-answers), then regenerate the rendition. A rendition that differs in more than answers is refused (`refused`, the REFUSED lines) unless `allowOtherEdits` (narrative values replaced too). Both files are written through the editor checks: refused when dirty in an editor or changed since read (`expectedRevision` for the YAML); `dryRun` answers the diffs and writes nothing. `summary.imported` lists the answers (question id, path, first line), `files` what was written.'
+        'Import the answers typed into a document\'s rendition (`*.tomspecs.md`) into its YAML, in place and verified (tomspecs :spec-import-answers), then regenerate the rendition. A rendition that differs in more than answers is refused (`refused`, the REFUSED lines) unless `allowOtherEdits` (narrative values replaced too). `section` (a path or heading anchor) imports the edits of that section instead — fields, items, headlines; others refused. Both files are written through the editor checks: refused when dirty in an editor or changed since read (`expectedRevision` for the YAML); `dryRun` answers the diffs and writes nothing. `summary.imported` lists the answers (question id, path, first line), `files` what was written.'
         + COMMON,
     tags: TAGS,
     readOnly: false,
@@ -229,6 +231,7 @@ export const SPEC_IMPORT_ANSWERS_TOOL: SharedToolDefinition<SpecImportAnswersInp
             rendition: { type: 'string', description: 'The rendition the answers were typed into (`*.tomspecs.md`).' },
             dryRun: { type: 'boolean', description: 'Answer the diffs, write nothing. Default false.' },
             allowOtherEdits: { type: 'boolean', description: 'Also take other narrative values changed in the rendition. Default false.' },
+            section: { type: 'string', description: 'Import this section\'s edits only: a document path or the anchor of its heading in the rendition.' },
             expectedRevision: { type: 'string', description: 'The YAML\'s `revision` from the last read; refused when it changed since.' },
         },
         required: ['file', 'rendition'],

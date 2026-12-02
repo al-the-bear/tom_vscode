@@ -182,13 +182,18 @@ const READERS: Record<SpecCheck, Reader> = {
     'import-answers': (out, err, r) => {
         const answers: Array<{ questionId: string; path: string; answer: string }> = [];
         const values: string[] = [];
+        const sectionEdits: string[] = [];
         for (const line of out) {
             // `VALUE  <id path>` and `<question id>  <id path>  "<first line>"` (or `(cleared)`); an id path holds spaces (`SBP > DOCTL > content`).
             const value = /^VALUE {2}(.+)$/.exec(line);
             const answer = /^(\S+) {2}(.+?) {2}(".*"|\(cleared\))$/.exec(line);
             const imported = /^import\s+(\d+) answer\(s\), (\d+) other value\(s\)$/.exec(line);
+            const sectionImport = /^import\s+(\d+) value\(s\) of section `(.+)`$/.exec(line);
+            const edit = /^EDIT\s+(.+)$/.exec(line);
             const tier = /^(schema|instance)\s+(\d+) finding\(s\)$/.exec(line);
             if (value) { values.push(value[1]); }
+            else if (sectionImport) { r.summary = { ...r.summary, section: sectionImport[2], sectionValues: num(sectionImport[1]) }; }
+            else if (edit) { sectionEdits.push(edit[1]); }
             else if (imported) { r.summary = { ...r.summary, answers: num(imported[1]), otherValues: num(imported[2]) }; }
             else if (tier) { r.summary = { ...r.summary, [tier[1]]: num(tier[2]) }; }
             else if (/^decode\s+OK$/.test(line)) { r.summary = { ...r.summary, decode: 'OK' }; }
@@ -200,9 +205,19 @@ const READERS: Record<SpecCheck, Reader> = {
         const rest: string[] = [];
         tagged(err, ['REJECTED', 'REFUSED', 'SCHEMA', 'INSTANCE', 'VERIFY', 'DECODE FAILED', 'RENDER FAILED'], r, rest);
         r.stderr = rest;
-        r.summary = { ...r.summary, imported: answers, values };
+        r.summary = { ...r.summary, imported: answers, values, ...(sectionEdits.length ? { sectionEdits } : {}) };
     },
 };
+
+/**
+ * Whether an import-answers run went through: exit 0, or exit 1 after it wrote its rendition — the import is done and the
+ * findings are the document's own (its schema and instance tiers), not the import's. A decode, verify or render failure
+ * exits 1 before the rendition line (a dry run writes none); a refusal exits 2.
+ */
+export function importWentThrough(report: SpecCheckReport): boolean {
+    if (report.outcome === 'clean') { return true; }
+    return report.outcome === 'findings' && report.lines.some((l) => /^rendition\s+/.test(l));
+}
 /* eslint-enable @typescript-eslint/naming-convention */
 
 // ---------------------------------------------------------------------------

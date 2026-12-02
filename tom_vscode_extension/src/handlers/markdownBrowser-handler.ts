@@ -947,13 +947,14 @@ class MdBrowserPanel {
                     const plan = holderEditPlan(target, fs.readFileSync(target, 'utf-8'), {
                         startLine: Number(msg.startLine), endLine: Number(msg.endLine),
                         expected: String(msg.expected ?? ''), replacement: String(msg.replacement ?? ''),
+                        anchor: String(msg.anchor ?? ''),
                     }, (f) => fs.existsSync(f));
                     if (!plan.ok) {
                         void vscode.window.showWarningMessage(`Markdown Browser: ${plan.reason}`);
                         done();
                         break;
                     }
-                    const answer = JSON.parse(await specEditWithHolderImpl(liveSpecDeps(), { file: plan.yaml, editedRendition: plan.editedRendition })) as { ok?: boolean; error?: string };
+                    const answer = JSON.parse(await specEditWithHolderImpl(liveSpecDeps(), { file: plan.yaml, editedRendition: plan.editedRendition, section: plan.section })) as { ok?: boolean; error?: string };
                     if (answer.ok !== true) {
                         void vscode.window.showWarningMessage(`Markdown Browser: ${answer.error ?? 'the holder was not written'}`);
                         done();

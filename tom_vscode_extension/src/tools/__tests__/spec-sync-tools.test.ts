@@ -578,6 +578,18 @@ describe('TomSpecs document-set writes', () => {
         assert.deepEqual(rec.writes.map((w) => [path.basename(w.file), w.stageExisted]), [['tom_uam.rsp.tomspecs.yaml', true]], 'one write of the record, staged first');
         assert.match(fs.readFileSync(path.join(ws, rsp.replace(/\.yaml$/, '.md')), 'utf8'), /copy refreshed/, 'its rendition, the derived one');
 
+        // With the holder's section only its edits are imported; the document's own findings (exit 1 after the rendition
+        // was written) do not stop the write.
+        const sectioned: string[][] = [];
+        const withSection = await parse(specEditWithHolderImpl(recordingDeps(writer(() => undefined, { changes: [], unresolved: [] }).runner, {
+            runImport: async (args: string[]) => {
+                sectioned.push(args);
+                return { exitCode: 1, stdout: 'decode    OK\nEDIT      forms ACC/criteria category\nimport    1 value(s) of section `QAP/acceptanceCriteria`\nwritten   x\nrendition y\n', stderr: 'INSTANCE  line 3: an old finding\n' };
+            },
+        }).deps, { file: rsp, editedRendition: edited, section: 'ACRITL' }));
+        assert.equal(withSection.ok, true, JSON.stringify(withSection));
+        assert.deepEqual(sectioned[0].slice(0, 2), ['--section', 'ACRITL']);
+
         // The import refuses: nothing runs after it, nothing is written.
         const before = fs.readFileSync(path.join(ws, rsp), 'utf8');
         const refusedDerive = writer(() => undefined, {});

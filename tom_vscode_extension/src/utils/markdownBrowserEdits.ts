@@ -37,13 +37,14 @@ export function applyMdLineEdit(fileText: string, edit: MdLineEdit): MdLineEditR
 
 /**
  * Edit with the holder (a section copy, `@SameAs`): the YAML document of record beside the rendition shown
- * (`<stem>.tomspecs.md` → `<stem>.tomspecs.yaml`) and the rendition's text with the holder's lines edited, written
- * nowhere — the staged write imports it and refreshes the copies (specEditWithHolderImpl). Refused for a file
- * that is no TomSpecs rendition, a rendition without its YAML, and an edit whose lines moved.
+ * (`<stem>.tomspecs.md` → `<stem>.tomspecs.yaml`), the rendition's text with the holder's lines edited, written
+ * nowhere — the staged write imports it and refreshes the copies (specEditWithHolderImpl) — and the holder's section,
+ * the anchor of its heading (`<a id="…">`): only that section's edits are imported. Refused for a file that is no
+ * TomSpecs rendition, a rendition without its YAML, an edit without its anchor, and an edit whose lines moved.
  */
 export function holderEditPlan(
-    renditionPath: string, renditionText: string, edit: MdLineEdit, exists: (file: string) => boolean,
-): { ok: true; yaml: string; editedRendition: string } | { ok: false; reason: string } {
+    renditionPath: string, renditionText: string, edit: MdLineEdit & { anchor: string }, exists: (file: string) => boolean,
+): { ok: true; yaml: string; editedRendition: string; section: string } | { ok: false; reason: string } {
     if (!/\.tomspecs\.md$/.test(renditionPath)) {
         return { ok: false, reason: 'Edit with the holder works on a TomSpecs rendition (*.tomspecs.md) beside its YAML document.' };
     }
@@ -51,6 +52,10 @@ export function holderEditPlan(
     if (!exists(yaml)) {
         return { ok: false, reason: `No YAML document of record beside the rendition (${yaml.split(/[\\/]/).pop()}): the holder cannot be written with its copies.` };
     }
+    const section = edit.anchor.trim();
+    if (!section) {
+        return { ok: false, reason: 'The edit names no holder (the anchor of its heading): the section to import is not known.' };
+    }
     const edited = applyMdLineEdit(renditionText, edit);
-    return edited.ok ? { ok: true, yaml, editedRendition: edited.text } : edited;
+    return edited.ok ? { ok: true, yaml, editedRendition: edited.text, section } : edited;
 }
