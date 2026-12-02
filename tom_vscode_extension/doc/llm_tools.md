@@ -1902,13 +1902,13 @@ The document-set validation of a project's specification documents, read-only: `
 - `clean`: no finding other than `info`.
 - `documents[].revision` is the revision the report was made on: a write tool given it as `expectedRevision` (`expectedRevisions`) writes onto exactly what was reported, or refuses. `dirty: true` marks a document open in an editor with unsaved changes: the report covers its editor text.
 - `notStarted`: the Phase 3 roots without a document; `notStartedPairs`: pairs whose document exists but holds nothing under the pair's anchor.
-- Each `path` is the document path the edit tools take, so an `agent` finding is corrected with `tomAi_specSetContent` and its siblings; `resolution` says who resolves it (`agent`, `backfill`, …, `info` reported only).
+- Each `path` is the document path the edit tools take, so an `agent` finding is corrected with `tomAi_specSetContent` and its siblings; `resolution` says who resolves it (`agent`, `backfill`, `deriveFields` — run `tomAi_specDeriveFields` on the document it names —, `info` reported only).
 - `message` is the finding's prose when the command's JSON carries it (the canonical JSON the conformance corpus compares carries none).
 
 **Arguments:**
 
 - `files` / `specRoot`: the set, exactly one of them.
-- `pairs`: only these pairs (section ids of the `@DetailedIn` classes); the pending and unmarkable scans then do not run.
+- `pairs`: only these pairs (section ids of the `@DetailedIn` classes); the pending scan and the derived scan (`derivedChangePending`, what a marked `deriveFields` dry run would write, resolution `deriveFields`; `unmarkable`) then do not run.
 - `codes`, `resolutions`: list only findings of these codes / resolutions; `includeInfo` (default true) lists the `info` entries, flagged `info: true`. The counts always cover the whole set; `matchedCount` is the filtered count.
 - `limit` (default 200) and `offset`: the page of listed findings; `truncated` and `nextOffset` say what follows.
 - `output`: a workspace file to write the full report JSON to — every finding, unfiltered and unpaged, with `documents` (a gate's evidence); written through the store when it exists, refused (`dirtyInEditor`) before anything runs when it is dirty in an editor.
