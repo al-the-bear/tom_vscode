@@ -76,10 +76,14 @@ const run = (check: SpecCheck, out: string, err = '', exitCode = 0) => readSpecC
 
 describe('TomSpecs process checks', () => {
     test('SK-1: the lines read back', () => {
-        const req = run('required-fields', 'MISSING   SBP/A/form: owner\nTYPE      SBP/B/form: priority is not an int\nforms checked 12 missing 1 bad types 1\n', '', 1);
+        const req = run('required-fields', 'MISSING   SBP/A/form: owner\nTYPE      SBP/B/form: priority is not an int\nISO25010  SBP/Q/iso25010Coverage/characteristics: reliability has no entry\nforms checked 12 missing 1 bad types 1 iso25010 1\n', '', 1);
         assert.equal(req.outcome, 'findings');
-        assert.deepEqual(req.findings, [{ kind: 'MISSING', text: 'SBP/A/form: owner' }, { kind: 'TYPE', text: 'SBP/B/form: priority is not an int' }]);
-        assert.deepEqual(req.summary, { forms: 12, missing: 1, badTypes: 1 });
+        assert.deepEqual(req.findings, [
+            { kind: 'MISSING', text: 'SBP/A/form: owner' },
+            { kind: 'TYPE', text: 'SBP/B/form: priority is not an int' },
+            { kind: 'ISO25010', text: 'SBP/Q/iso25010Coverage/characteristics: reliability has no entry' },
+        ]);
+        assert.deepEqual(req.summary, { forms: 12, missing: 1, badTypes: 1, iso25010: 1 });
         const feat = run('feature-register', 'features  30 features, 102 functional requirements, 7 prototype features — 0 finding(s)\n');
         assert.deepEqual([feat.outcome, feat.summary], ['clean', { features: 30, functionalRequirements: 102, prototypeFeatures: 7, findings: 0 }]);
         const bpc = run('blueprint-coverage', [

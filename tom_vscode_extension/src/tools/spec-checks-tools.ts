@@ -3,7 +3,7 @@
  * `tomspecs :spec-<check>` (bundled per platform, src/services/spec-checks.ts), one tool per check:
  *
  *   - tomAi_specImportAnswers        — the answers typed into the rendition, into the YAML (writes)
- *   - tomAi_specRequiredFields       — required form fields filled, int / bool / enum values typed
+ *   - tomAi_specRequiredFields       — required form fields filled, int / bool / enum values typed, one ISO/IEC 25010 cross-map entry per characteristic
  *   - tomAi_specQuestionRegister     — a question index against the document's question blocks (`write` rewrites its counts)
  *   - tomAi_specFeatureRegister      — every functional requirement linked by exactly one feature
  *   - tomAi_specBlueprintCoverage    — the Blueprint's upper-level lists against its lower levels
@@ -240,7 +240,7 @@ export const SPEC_REQUIRED_FIELDS_TOOL: SharedToolDefinition<SpecDocumentCheckIn
     name: 'tomAi_specRequiredFields',
     displayName: 'TomSpecs: Required Fields',
     description:
-        'Every form holds the fields the model marks required, and its int, bool and enum fields hold values of their type (tomspecs :spec-required-fields). Findings `MISSING` / `TYPE`; `summary` {forms, missing, badTypes}.'
+        'Every form holds the fields the model marks required, and its int, bool and enum fields hold values of their type; the Blueprint\'s ISO/IEC 25010 cross-map (`I25CV`) has exactly one entry per characteristic (tomspecs :spec-required-fields). Findings `MISSING` / `TYPE` / `ISO25010`; `summary` {forms, missing, badTypes, iso25010}.'
         + COMMON,
     tags: TAGS,
     readOnly: true,

@@ -75,7 +75,7 @@ type Reader = (out: string[], err: string[], r: SpecCheckReport) => void;
 /** `TAG  text` lines become findings of that tag; the rest goes to `rest`. */
 function tagged(lines: string[], tags: string[], r: SpecCheckReport, rest: string[]): void {
     for (const line of lines) {
-        const m = /^([A-Z]+(?: FAILED)?)\s+(.*)$/.exec(line);
+        const m = /^([A-Z][A-Z0-9]*(?: FAILED)?)\s+(.*)$/.exec(line);
         if (m && tags.includes(m[1])) { r.findings.push({ kind: m[1], text: m[2] }); } else { rest.push(line); }
     }
 }
@@ -86,10 +86,10 @@ const num = (s: string): number => Number(s);
 const READERS: Record<SpecCheck, Reader> = {
     'required-fields': (out, err, r) => {
         const rest: string[] = [];
-        tagged(out, ['MISSING', 'TYPE'], r, rest);
+        tagged(out, ['MISSING', 'TYPE', 'ISO25010'], r, rest);
         for (const line of rest) {
-            const m = /^forms checked (\d+) missing (\d+) bad types (\d+)$/.exec(line);
-            if (m) { r.summary = { forms: num(m[1]), missing: num(m[2]), badTypes: num(m[3]) }; } else { r.lines.push(line); }
+            const m = /^forms checked (\d+) missing (\d+) bad types (\d+) iso25010 (\d+)$/.exec(line);
+            if (m) { r.summary = { forms: num(m[1]), missing: num(m[2]), badTypes: num(m[3]), iso25010: num(m[4]) }; } else { r.lines.push(line); }
         }
         r.stderr = err;
     },
