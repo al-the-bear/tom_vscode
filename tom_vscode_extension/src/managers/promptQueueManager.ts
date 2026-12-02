@@ -88,6 +88,17 @@ export interface QueueControlHost {
 /** The statuses of an item that keep its run from being idle (what a `wait-run` item waits on). */
 const RUN_OPEN_STATUSES: readonly string[] = ['pending', 'sending', 'waiting', 'retry', 'interrupted', 'decision-needed', 'todo-blocked'];
 
+/**
+ * Whether `item`'s turn was cut short by a VS Code restart or window reload
+ * (pefix14): it was sending a prompt (`awaitingAnswer`, persisted while the
+ * prompt is in flight) whose stage is on record (`lastDispatched`). An item
+ * sending but idle between two iterations is not: it starts its next
+ * iteration as before. A control item holds no turn.
+ */
+export function isCutShortByRestart(item: Pick<QueuedPrompt, 'status' | 'awaitingAnswer' | 'lastDispatched' | 'control' | 'processMove'>): boolean {
+    return item.status === 'sending' && item.awaitingAnswer === true && !!item.lastDispatched && !isControlItem(item);
+}
+
 /** A control item's wait abandoned: its status was changed by hand (the queue's status change), or it was removed. */
 class ControlWaitAbandoned extends Error {
     constructor(itemId: string) { super(`control item ${itemId}: its wait was abandoned`); }
@@ -155,7 +166,7 @@ import { isWindowAlive } from '../utils/windowHeartbeat';
 import { onUserWaitsChanged, queueItemsWaitingForUser, runAsQueueItem, type UserWaitKind } from '../services/userWaits';
 import { isAskLiveHere, openAskContinuationPrompt, sendOpenAskChatContinuation, openAskRecordToYaml, parseOpenAskRecord, runOpenAskTool, setOpenAskStore, shouldRestoreOpenAsk, type OpenAskRecord, type OpenAskTool } from '../services/openAskRecord';
 import { AskUserRegistry } from '../services/askUserRegistry';
-import { QUESTION_CLOSED_BY_RESEND, QUESTION_CLOSED_BY_SKIP, QUESTION_CLOSED_BY_STOP, RESEND_INTERRUPTED_NOTE } from '../utils/pendingQuestion';
+import { QUESTION_CLOSED_BY_RESEND, QUESTION_CLOSED_BY_SKIP, QUESTION_CLOSED_BY_STOP, RESEND_AFTER_RESTART_NOTE, RESEND_INTERRUPTED_NOTE } from '../utils/pendingQuestion';
 import { backgroundWaitFromYaml, backgroundWaitToYaml, validLimit, type BackgroundWaitControl, type BackgroundWaitState } from '../utils/backgroundWait';
 import { WAIT_RESUME_NOTE, waitForFromYaml, waitForToYaml, type WaitForState } from '../utils/waitFor';
 import { runStatusBarText } from '../utils/queueRunStatus';
@@ -677,10 +688,17 @@ export interface QueuedPrompt {
      * header: a `sending` item stays green while `awaitingAnswer`, and turns
      * amber once it is idle/paused between iterations — so a stopped queue shows
      * at a glance whether the current iteration is still running or already
-     * done. Transient runtime state (not persisted); the resume path re-derives
-     * it on reload by re-entering the dispatch path.
+     * done. Persisted (`awaiting-answer`, pefix14): an item still marked so
+     * after a restart or reload had its turn cut short, and is resent (its
+     * last dispatched stage, its conversation) instead of starting afresh.
      */
     awaitingAnswer?: boolean;
+    /**
+     * Its turn was cut short by a VS Code restart or a window reload
+     * (pefix14): the resend says so, and that a refusal seen as the window
+     * went away was not the user's.
+     */
+    restartResume?: true;
     /**
      * Snapshot of the single repetition-counter advance the in-flight dispatch
      * made, so a failed send can be rolled back to re-send the *same* prompt
@@ -5365,6 +5383,9 @@ export class PromptQueueManager {
             // where it stopped (no resend); else the resend says the turn was interrupted, carries a result the
             // agent never saw, and continues the conversation the turn ran in.
             const interrupted = item.interruptNote === true && !override;
+            // Cut short by a restart or reload (pefix14): the resend says so rather than "interrupted".
+            const afterRestart = interrupted && item.restartResume === true;
+            delete item.restartResume;
             const heldConversation = interrupted && last.transport === 'anthropic' ? this._readHeldConversation(item) : undefined;
             const soft = item.softInterrupt;
             const resumeConversation = heldConversation
@@ -5377,10 +5398,13 @@ export class PromptQueueManager {
             // A running turn resent: the agent is told its turn was interrupted (not recorded as the stage's text).
             // A stage sent again after an interrupted wait carries its own note (vscimpb82).
             const note = interruptRunning || (interrupted && !resumeConversation)
-                ? [RESEND_INTERRUPTED_NOTE, interrupted ? heldResultResendLine(soft) : undefined].filter(Boolean).join('\n\n')
+                ? [afterRestart ? RESEND_AFTER_RESTART_NOTE : RESEND_INTERRUPTED_NOTE, interrupted ? heldResultResendLine(soft) : undefined].filter(Boolean).join('\n\n')
                 : opts?.note;
             const sentText = continuation ?? (note ? `${note}\n\n${resendText}` : resendText);
             if (resumeConversation) { logQueue(`resendLastPrompt(${item.id}): continuing the held conversation (${resumeConversation.transport})`); }
+            // In flight, on disk: a restart during the resend resends it again (pefix14).
+            item.awaitingAnswer = true;
+            this.persist();
             await this.dispatchStage(sentText, {
                 ...resolved,
                 ...(continueSessionId ? { continueSessionId } : {}),
@@ -5402,6 +5426,7 @@ export class PromptQueueManager {
                 dispatchedAt: new Date().toISOString(),
             };
             this._onPromptSent.fire(item);
+            item.awaitingAnswer = false;
             this.persist();
             this._onDidChange.fire();
 
@@ -7194,6 +7219,8 @@ export class PromptQueueManager {
                     iterationKey: resolved.iterationKey,
                     dispatchedAt: new Date().toISOString(),
                 };
+                // On disk before it is sent: a restart meanwhile resends this stage (pefix14).
+                this.persist();
                 const dispatchResult = await this.dispatchStage(prePromptExpanded, resolved, pp);
                 if (this._frameLostAfterDispatch(item, frame, dispatchResult)) { return 'paused'; }
                 this._onPromptSent.fire(item);
@@ -7393,6 +7420,8 @@ export class PromptQueueManager {
                 iterationKey: resolved.iterationKey,
                 dispatchedAt: new Date().toISOString(),
             };
+            // On disk before it is sent: a restart meanwhile resends this stage (pefix14).
+            this.persist();
             // Main stage: counts toward the Quest Refresh interval (and may
             // trigger an auto-refresh before it sends). qr1 — the refresh runs
             // as an explicit sequential pre-step here, not via a re-entrant
@@ -7470,6 +7499,8 @@ export class PromptQueueManager {
                     iterationKey: resolved.iterationKey,
                     dispatchedAt: new Date().toISOString(),
                 };
+                // On disk before it is sent: a restart meanwhile resends this stage (pefix14).
+                this.persist();
                 const dispatchResult = await this.dispatchStage(followUpExpanded, resolved, nextFollowUp);
                 if (this._frameLostAfterDispatch(item, frame, dispatchResult)) { return 'paused'; }
                 this._onPromptSent.fire(item);
@@ -8314,6 +8345,20 @@ export class PromptQueueManager {
             this._lostSoftRuns.add(itemRun(item));
             logQueue(`Crash recovery: item ${item.id} was soft-interrupted — interrupted, its run stays paused (resume ${item.heldConversationFile ? 'continues the saved conversation' : 'resends with the interrupted note'})`);
         }
+        // A turn cut short by a restart or reload (pefix14): a prompt was in flight (`awaitingAnswer` on disk, its
+        // stage in `lastDispatched`). The item becomes interrupted and is resent — that stage, in the conversation
+        // it ran in, with the restart note — before any later item of its lane, as soon as its run sends; its run
+        // is not paused, and its todo claim stays (a walk goes on with the same todo, never skips it).
+        for (const item of items) {
+            if (!isCutShortByRestart(item)) { continue; }
+            applyInterruptForContinuation(item);
+            item.interruptNote = true;
+            item.restartResume = true;
+            item.awaitingAnswer = false;
+            item.backgroundWait = undefined;
+            item.waitingFor = undefined;
+            logQueue(`Crash recovery: item ${item.id} was cut short by a restart (its ${item.lastDispatched?.kind ?? ''} prompt in flight) — interrupted, resent when its run sends`);
+        }
         // Snapshot ids that will be recovered so we can log each one
         // (applyCrashRecovery is pure and only returns the count).
         const toRecover = items
@@ -8432,6 +8477,8 @@ export class PromptQueueManager {
                 ...(softInterruptFromYaml(main['soft-interrupt']) ? { softInterrupt: softInterruptFromYaml(main['soft-interrupt']) } : {}),
                 ...(typeof main['turn-session-id'] === 'string' && main['turn-session-id'] ? { turnSessionId: main['turn-session-id'] } : {}),
                 ...(main['interrupt-note'] === true ? { interruptNote: true as const } : {}),
+                ...(main['awaiting-answer'] === true ? { awaitingAnswer: true } : {}),
+                ...(main['restart-resume'] === true ? { restartResume: true as const } : {}),
                 ...(typeof main['held-conversation-file'] === 'string' && main['held-conversation-file'] ? { heldConversationFile: main['held-conversation-file'] } : {}),
                 transport: readStoredTransport(main.transport),
                 anthropicProfileId: main['anthropic-profile-id'] || undefined,
@@ -8601,6 +8648,8 @@ export class PromptQueueManager {
             ...(item.softInterrupt ? { 'soft-interrupt': softInterruptToYaml(item.softInterrupt) } : {}),
             ...(item.turnSessionId ? { 'turn-session-id': item.turnSessionId } : {}),
             ...(item.interruptNote ? { 'interrupt-note': true } : {}),
+            ...(item.awaitingAnswer ? { 'awaiting-answer': true } : {}),
+            ...(item.restartResume ? { 'restart-resume': true } : {}),
             ...(item.heldConversationFile ? { 'held-conversation-file': item.heldConversationFile } : {}),
             // Omitted when not set, so the YAML stays clean.
             ...(item.transport ? { transport: item.transport } : {}),

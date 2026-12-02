@@ -235,6 +235,10 @@ export interface QueuePromptYaml {
     'turn-session-id'?: string;
     /** The resend after a hard interrupt or a lost turn carries the interrupted note. */
     'interrupt-note'?: boolean;
+    /** A prompt of the item is in flight (pefix14): after a restart the item is resent, not started afresh. */
+    'awaiting-answer'?: boolean;
+    /** The item's turn was cut short by a restart or reload; its resend says so (pefix14). */
+    'restart-resume'?: boolean;
     /** The conversation a soft interrupt held (direct API / Local LLM), for a restart. */
     'held-conversation-file'?: string;
 }

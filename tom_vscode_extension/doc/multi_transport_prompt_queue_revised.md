@@ -563,8 +563,24 @@ was already in place — `repeatIndex` lives in the per-item / per-stage
 window reload that recovers a `'sending'` item back to `'pending'` preserves
 the counters and the next drain picks up where the pause left off.
 
+A turn cut short by a restart or reload is resent instead (pefix14,
+`isCutShortByRestart`): while a prompt is in flight the item carries
+`awaitingAnswer`, persisted as `awaiting-answer`, and the stage being sent is
+written as `last-dispatched` before it goes out. Crash recovery makes such an
+item `interrupted` with `interruptNote` and `restartResume` (persisted
+`restart-resume`), its todo claim kept and its run not held; `sendNext`
+resumes it first (`_resumeInterruptedItem` → `resendLastPrompt`): the same
+stage in the conversation it ran in (`turnSessionId`), headed by
+`RESEND_AFTER_RESTART_NOTE`. An item `sending` without `awaitingAnswer`
+(between two iterations) goes back to `pending` as described above. While the
+window goes away (`deactivate` → `signalWindowShutdown`,
+`services/windowShutdown.ts`), a tom-ai tool call or permission request still
+open is answered `WINDOW_RESTART_NOTE` (`answersRestart`,
+`permissionAnswersRestart` in the Agent SDK transport), so the agent does not
+read Claude Code's own text for a cut-off call, which says the user declined.
+
 An item whose turn waited in an ask tool when the window went down is the
-exception (vscimpb166, `services/openAskRecord.ts`): its open call
+other exception (vscimpb166, `services/openAskRecord.ts`): its open call
 (`open-ask`: the tool, its input, the window that showed it) is recorded while
 the ask is open, so crash recovery keeps the item `sending`, the window that
 takes it over (its own, or any once the asking window is gone; never a live

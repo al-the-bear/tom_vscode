@@ -23,6 +23,7 @@
  * our MCP server when the configuration enables them.
  */
 
+import { WINDOW_RESTART_NOTE, raceWindowShutdown } from '../services/windowShutdown';
 import { AsyncLocalStorage } from 'async_hooks';
 import { layoutWorkspaceFolder } from '../utils/workspaceLayout';
 import { registerLiveQuery } from '../services/agentSdkLiveInputs';
@@ -649,7 +650,7 @@ function buildMcpServer(
             // In the send's own context (qr5): its queue item, run, process
             // position, role, session and ask owner, whatever context the SDK
             // calls the handler from.
-            bindToCallContext(
+            bindToCallContext(answersRestart(
             // Plan mode is checked here too: under bypassPermissions (Tool
             // Approval "Never", every queued prompt) the SDK runs these
             // handlers without asking canUseTool.
@@ -684,7 +685,7 @@ function buildMcpServer(
                 },
                 () => ({ source: 'anthropic', requestId: ctx.requestId }),
                 'agentSdk',
-            )))),
+            ))))),
         ),
     );
 
@@ -714,6 +715,26 @@ function buildMcpServer(
 export function bindToCallContext<H extends (...args: never[]) => Promise<unknown>>(handler: H): H {
     const inBindingContext = AsyncLocalStorage.snapshot();
     return ((...args: Parameters<H>) => inBindingContext(() => handler(...args))) as unknown as H;
+}
+
+/**
+ * A tom-ai tool handler that answers {@link WINDOW_RESTART_NOTE} when the window
+ * goes away before it is done (pefix14): the agent reads that the window is
+ * restarting, not Claude Code's "the user doesn't want to take this action".
+ */
+export function answersRestart<H extends (...args: never[]) => Promise<unknown>>(handler: H): H {
+    return ((...args: Parameters<H>) => raceWindowShutdown(
+        handler(...args) as Promise<unknown>,
+        () => ({ content: [{ type: 'text', text: WINDOW_RESTART_NOTE }], isError: true }),
+    )) as unknown as H;
+}
+
+/** A permission request still open when the window goes away is denied with {@link WINDOW_RESTART_NOTE} (pefix14). */
+export function permissionAnswersRestart(canUseTool: CanUseTool): CanUseTool {
+    return (toolName, input, options) => raceWindowShutdown(
+        canUseTool(toolName, input, options),
+        (): PermissionResult => ({ behavior: 'deny', message: WINDOW_RESTART_NOTE }),
+    );
 }
 
 /** Every callback of an SDK hook map bound to the send's context ({@link bindToCallContext}). */
@@ -1106,7 +1127,7 @@ async function runAgentSdkAttempt(
     const mcpServer = buildMcpServer(sdk, offeredTools, context);
     const approvalMode = params.toolApprovalMode ?? 'always';
     // Bound to the send's context like the tool handlers (qr5): its approvals and questions are the send's own.
-    const canUseToolFn = bindToCallContext(makeCanUseTool(offeredTools, context, approvalMode, params.interactiveQuestions));
+    const canUseToolFn = bindToCallContext(permissionAnswersRestart(makeCanUseTool(offeredTools, context, approvalMode, params.interactiveQuestions)));
 
     // The prompt goes in as a stream that stays open until the CLI is really
     // done — see agent-sdk-input-channel.ts for why a string prompt killed

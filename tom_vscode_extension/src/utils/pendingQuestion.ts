@@ -24,6 +24,15 @@ export const RESEND_INTERRUPTED_NOTE =
     '[Resent by the user: your previous turn on this prompt was interrupted before it finished. ' +
     'Look at what you already did (your trail and the files) and go on from there.]';
 
+/**
+ * The note a stage resent after a VS Code restart or window reload starts with (pefix14): the turn was cut short
+ * by the restart, and a tool call refused as the window went away was refused by the restart, not by the user.
+ */
+export const RESEND_AFTER_RESTART_NOTE =
+    '[Resent after a VS Code restart or window reload: your previous turn on this prompt was cut short when the window went away. ' +
+    'A tool call refused at that moment (for instance with "The user doesn\'t want to take this action right now") was refused by the restart, not by the user. ' +
+    'Look at what you already did (your trail and the files) and go on from there.]';
+
 /** The answer of a question closed because the user resent its stage. */
 export const QUESTION_CLOSED_BY_RESEND =
     'The user resent this prompt; this question was closed unanswered. The prompt runs again from its start.';

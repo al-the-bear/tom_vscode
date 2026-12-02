@@ -74,6 +74,7 @@ const ITEM: Required<QueuedPrompt> = {
     controlWait: 'waiting',
     controlUntil: '2026-12-03T03:00:00.000Z',
     controlOpenedAt: '2026-12-02T10:00:00.000Z',
+    restartResume: true,
     processItem: true, reloadPrompt: { windowId: 'w-1' }, answerText: 'answer',
     sentPrompts: [{ label: 'Follow-up 1', sentAt: AT, promptRef: '0123456789abcdef0123', systemRef: 'abcdef0123456789abcd', promptChars: 5, systemChars: 12 }],
     lastDispatched: { kind: 'followUp', prePromptIndex: 0, followUpIndex: 0, expandedText: 'after', transport: 'anthropic', anthropicProfileId: 'p', anthropicConfigId: 'c', iterationKey: 'k', dispatchedAt: AT },
@@ -123,7 +124,7 @@ describe('the queue entry schema knows every key the queue writes', () => {
         const prompts = doc['prompt-queue'] as Array<Record<string, unknown>>;
         assert.deepEqual(prompts.map((p) => p.type), ['main', 'preprompt', 'followup'], 'a main prompt, a pre-prompt, a follow-up');
         // The fixture reaches the writer's optional branches (spot checks: a key of each kind).
-        for (const key of ['soft-interrupt', 'background-wait', 'waiting-for', 'wait-messages', 'todo-claim', 'todo-chat-restore', 'repetition-answers', 'process-run', 'control', 'control-until', 'control-opened-at', 'reload-prompt', 'session', 'execution']) {
+        for (const key of ['soft-interrupt', 'background-wait', 'waiting-for', 'wait-messages', 'todo-claim', 'todo-chat-restore', 'repetition-answers', 'process-run', 'control', 'control-until', 'control-opened-at', 'restart-resume', 'reload-prompt', 'session', 'execution']) {
             assert.ok(key in prompts[0], `the main prompt carries ${key}`);
         }
         assert.ok('last-dispatched' in (prompts[0].execution as object));

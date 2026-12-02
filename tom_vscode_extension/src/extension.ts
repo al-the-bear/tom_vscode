@@ -10,6 +10,7 @@ import { installTodoOnDone } from './handlers/todoOnDoneLive';
 import { registerLiveHostPorts } from './handlers/hostPortsLive';
 import { currentTodoFiledBy, setTodoFiledByContextProvider } from './managers/questTodoManager';
 import { liveTodoFiledByContext } from './handlers/todoFiledByLive';
+import { signalWindowShutdown } from './services/windowShutdown';
 import { currentInteractionRun, currentQueueItemId } from './services/userWaits';
 import { configureNotificationLog } from './services/notificationLog';
 import { getCurrentToolContext } from './services/tool-execution-context';
@@ -1083,6 +1084,9 @@ export function deactivate() {
     // First: the asks the shutdown closes keep their record on their queue item, so the reloaded window
     // shows them again and their answer continues the item (vscimpb166, services/openAskRecord.ts).
     markShuttingDown();
+    // A tool call or permission request a running turn still waits on is answered: the window is restarting,
+    // not a refusal by the user (pefix14); the queue resends the turn after the reload.
+    signalWindowShutdown();
     bridgeLog('Tom AI extension deactivating - stopping bridge...');
 
     // Stop the MCP server so it never leaks its listener across reloads (#19).
