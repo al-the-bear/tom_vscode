@@ -2,7 +2,7 @@
  * Format version 11, step `copilot-leftovers` (src/utils/formatV11/copilotLeftovers.ts): what the Copilot
  * transport, the answer wrapper and the reminders left in stored files (ai_format_migration.md § 3.6, § 3.7).
  *
- *   CL-1 a dry run lists every rewrite and deletion (queue entries and templates, queue settings, timed requests,
+ *   CL-1 a dry run lists every rewrite and deletion (queue entries and any other queue file, queue settings, timed requests,
  *        the configuration, the quests' extension configs, the drafts, the chat variables' change log, the
  *        folders nothing writes) and writes nothing
  *   CL-2 applied: `transport: copilot` is `anthropic` (main, pre-prompt, follow-up, last dispatch), the dropped
@@ -110,13 +110,14 @@ prompt-queue:
     transport: anthropic
 `;
 
-const TEMPLATE = `meta:
+/** A queue file that is no entry (`*.queue.yaml` of the older prompt-queue form): migrated as well. */
+const OTHER_QUEUE_FILE = `meta:
   id: t1
   name: tpl
 prompt-queue:
   - id: P1
     type: main
-    prompt-text: from a template
+    prompt-text: from another queue file
     transport: copilot
     answer-wrapper: false
 `;
@@ -282,7 +283,7 @@ function fixture(s: ReturnType<typeof sandbox>): void {
     s.write('queue/mbp_ws_1_qa.normal.entry.queue.yaml', ENTRY);
     s.write('queue/mbp_ws_2_qa.reminder.entry.queue.yaml', REMINDER_ENTRY);
     s.write('queue/mbp_ws_3_qa.normal.entry.queue.yaml', CLEAN_ENTRY);
-    s.write('queue/tpl.template.queue.yaml', TEMPLATE);
+    s.write('queue/other.legacy.queue.yaml', OTHER_QUEUE_FILE);
     s.write('queue/queue-settings.yaml', SETTINGS);
     s.write('local/mbp_ws.timed.yaml', TIMED);
     s.write('local/ws.copilot.prompt-panel.yaml', 'text: draft\n');
@@ -330,7 +331,7 @@ describe('format version 11: the Copilot and reminder leftovers', () => {
         for (const re of [
             /^queue\/mbp_ws_1_qa\.normal\.entry\.queue\.yaml: .*transport copilot as anthropic \(2\).*drop answer-wrapper.*drop reminder \(2\).*template __answer_file__ as \(None\).*drop execution\.request-id.*execution\.last-dispatched\.transport copilot as anthropic/,
             /^delete queue\/mbp_ws_2_qa\.reminder\.entry\.queue\.yaml \(a reminder item \(pending\)/,
-            /^queue\/tpl\.template\.queue\.yaml: transport copilot as anthropic; drop answer-wrapper$/,
+            /^queue\/other\.legacy\.queue\.yaml: transport copilot as anthropic; drop answer-wrapper$/,
             /^queue\/queue-settings\.yaml: .*drop default-transport.*drop runs\.<run>\.default-transport.*drop runs-by-quest\.<quest>\.<run>\.default-transport \(2\)/,
             /^local\/mbp_ws\.timed\.yaml: drop answerWrapper; drop answerWaitMinutes; .*template __answer_file__ as \(None\)$/,
             /^delete local\/ws\.copilot\.prompt-panel\.yaml/,
@@ -369,7 +370,7 @@ describe('format version 11: the Copilot and reminder leftovers', () => {
         assert.equal(fu.transport, 'anthropic');
         assert.equal('reminder' in fu, false);
         assert.equal(s.exists('queue/mbp_ws_2_qa.reminder.entry.queue.yaml'), false, 'the reminder item is gone');
-        assert.deepEqual(parse(s.read('queue/tpl.template.queue.yaml'))['prompt-queue'][0], { id: 'P1', type: 'main', 'prompt-text': 'from a template', transport: 'anthropic' });
+        assert.deepEqual(parse(s.read('queue/other.legacy.queue.yaml'))['prompt-queue'][0], { id: 'P1', type: 'main', 'prompt-text': 'from another queue file', transport: 'anthropic' });
 
         assert.deepEqual(parse(s.read('queue/queue-settings.yaml')), {
             'auto-send-enabled': true, 'default-anthropic-profile-id': 'p1',

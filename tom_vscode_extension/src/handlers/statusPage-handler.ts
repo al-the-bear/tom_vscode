@@ -39,7 +39,7 @@ import { getCliServerStatus } from './cliServer-handler';
 import { loadBridgeConfig } from './restartBridge-handler';
 import { isTrailEnabled, setTrailEnabled, loadTrailConfig, toggleTrail } from '../services/trailLogging';
 import { readEffectiveTelegramRaw, writeQuestTelegramRaw } from './telegram-config';
-import { readChatQuestionsConfig, writeChatQuestionsConfig } from './chatQuestions-config';
+import { readChatQuestionsConfig, writeChatQuestionsConfig } from '../services/chatQuestionsConfig';
 import { WsPaths } from '../utils/workspacePaths';
 import { getLayout, describeAiMissing } from '../utils/workspaceLayout';
 import { TomAiConfiguration } from '../utils/tomAiConfiguration';

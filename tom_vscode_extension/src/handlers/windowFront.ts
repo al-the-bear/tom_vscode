@@ -10,12 +10,31 @@
 
 import * as vscode from 'vscode';
 import { loadAllWindowStates } from './windowStatusPanel-handler';
-import { windowWorkspaceUri } from '../utils/windowHeartbeat';
+import { frontableWindowIds, windowWorkspaceUri } from '../utils/windowHeartbeat';
 
 /** This window's `workspaceUri` heartbeat field: its workspace file, else its first folder; none without either. */
 export function windowWorkspaceField(): { workspaceUri?: string } {
     const uri = vscode.workspace.workspaceFile ?? vscode.workspace.workspaceFolders?.[0]?.uri;
     return uri && uri.scheme !== 'untitled' ? { workspaceUri: uri.toString() } : {};
+}
+
+/** The windows of this machine an entry's icon can bring to the front now (alive, their workspace known). */
+export function frontableWindows(now = Date.now()): string[] {
+    try { return frontableWindowIds(loadAllWindowStates(), now); } catch { return []; }
+}
+
+/**
+ * A page's `bringToFront` message (an entry's icon in @TOM INFO, vscimpb172): window `windowId` brought to the front;
+ * when that cannot be (the window is gone), the user is told. Answers whether `msg` was one.
+ */
+export async function handleBringToFrontMessage(msg: unknown, bring: (windowId: string) => Promise<boolean> = bringWindowToFront): Promise<boolean> {
+    const m = msg as { type?: unknown; windowId?: unknown } | undefined;
+    if (!m || m.type !== 'bringToFront') { return false; }
+    const windowId = typeof m.windowId === 'string' ? m.windowId : '';
+    if (!windowId || !await bring(windowId)) {
+        void vscode.window.showWarningMessage('That window is gone (closed, or not answering): it cannot be brought to the front.');
+    }
+    return true;
 }
 
 /**

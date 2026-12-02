@@ -30,6 +30,13 @@
  *   MF-11 a heading's +/- open / collapse every section of its level inside its parent section (vscimpb100):
  *         other sections and levels keep their flags, a collapsed section opens with its siblings, the buttons
  *         are hidden where the level has one section in its parent, and they say what they act on
+ *
+ * Memory (vscimpb190): the timing tests render documents of 2,000–4,000 sections (about 800 MB of heap per
+ * window). Every window is closed and collected as soon as its timing is taken (in a `finally`; closeWindow), at
+ * most one measurement window is open at a time, and V8 is told not to keep the maps of a closed window for some
+ * more collections (`--retain-maps-for-n-gc=0`): those maps hold the window's whole context, so closed windows
+ * piled up until several collections had passed and the file peaked at the heap limit (4.1 GB). Each timing test has a time
+ * limit, so a render that never ends fails instead of hanging the run.
  */
 
 import test, { describe } from 'node:test';
@@ -38,8 +45,27 @@ import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { JSDOM } from 'jsdom';
 import { transformMarkdown } from '../markdownHeadings.js';
+
+// A closed jsdom window is garbage only once V8 lets go of its object maps, which it otherwise keeps for a few
+// more full collections — and each map holds the window's whole context (see the header: vscimpb190).
+setFlagsFromString('--retain-maps-for-n-gc=0');
+// …and collected at once: otherwise V8 lets the heap grow well past the one window in use before it collects the
+// closed ones. `gc` from a fresh context, so the file needs no command-line flag.
+setFlagsFromString('--expose-gc');
+const collect = runInNewContext('gc') as () => void;
+
+/** Close a measurement window and collect it, so at most one is in memory. */
+function closeWindow(w: Win): void {
+    w.close();
+    collect();
+}
+
+/** The longest a timing test may take: a render that never ends fails the test instead of hanging the run. */
+const TIMING_TEST_LIMIT = { timeout: 10 * 60_000 };
 
 const ROOT = join(__dirname, '..', '..', '..');
 const asset = (file: string): string => readFileSync(join(ROOT, 'media', 'markdownBrowser', file), 'utf-8');
@@ -118,16 +144,21 @@ function startBurners(): () => void {
  */
 async function renderTimed(sections: number, patch?: (w: Win) => void, expectBatches = false, make: (n: number) => string = largeDoc): Promise<{ ms: number; wallMs: number; w: Win }> {
     const w = setup();
-    patch?.(w);
-    const text = make(sections);
-    const area = w.document.getElementById('contentArea');
-    const cpu = process.cpuUsage();
-    const started = performance.now();
-    show(w, text);
-    if (expectBatches) { assert.equal(area.getAttribute('aria-busy'), 'true', 'not done in one task: the window gets turns'); }
-    while (area.getAttribute('aria-busy') === 'true') { await new Promise((r) => setTimeout(r, 5)); }
-    const used = process.cpuUsage(cpu);
-    return { ms: (used.user + used.system) / 1000, wallMs: performance.now() - started, w };
+    try {
+        patch?.(w);
+        const text = make(sections);
+        const area = w.document.getElementById('contentArea');
+        const cpu = process.cpuUsage();
+        const started = performance.now();
+        show(w, text);
+        if (expectBatches) { assert.equal(area.getAttribute('aria-busy'), 'true', 'not done in one task: the window gets turns'); }
+        while (area.getAttribute('aria-busy') === 'true') { await new Promise((r) => setTimeout(r, 5)); }
+        const used = process.cpuUsage(cpu);
+        return { ms: (used.user + used.system) / 1000, wallMs: performance.now() - started, w };
+    } catch (e) {
+        closeWindow(w);
+        throw e;
+    }
 }
 
 interface RatioOptions {
@@ -143,20 +174,21 @@ interface RatioOptions {
 /**
  * How much longer twice the document takes: the sizes interleaved (n, 2n, n, 2n, …) for `rounds` rounds (default
  * 3), the least CPU time of each size compared, so a burst of load on one run does not decide it. Answers the
- * ratio, a message naming both sizes' times, and the last window of the larger size (the caller closes it).
+ * ratio, a message naming both sizes' times, and the last round's window of the larger size (the caller closes
+ * it). One window is open at a time: every other one is closed as soon as its time is taken.
  */
 async function measureRatio(n: number, opts: RatioOptions = {}): Promise<{ ratio: number; message: string; window: Win }> {
     const once: Array<{ ms: number; wallMs: number }> = [];
     const twice: Array<{ ms: number; wallMs: number }> = [];
+    const rounds = opts.rounds ?? 3;
     let window: Win;
-    for (let r = 0; r < (opts.rounds ?? 3); r++) {
+    for (let r = 0; r < rounds; r++) {
         const small = await renderTimed(n, opts.patch, opts.expectBatches, opts.make);
-        small.w.close();
-        once.push(small);
+        closeWindow(small.w);
+        once.push({ ms: small.ms, wallMs: small.wallMs });
         const large = await renderTimed(2 * n, opts.patch, opts.expectBatches, opts.make);
-        window?.close();
-        window = large.w;
-        twice.push(large);
+        if (r === rounds - 1) { window = large.w; } else { closeWindow(large.w); }
+        twice.push({ ms: large.ms, wallMs: large.wallMs });
     }
     const least = (xs: Array<{ ms: number }>): number => Math.min(...xs.map((x) => x.ms));
     const ratio = least(twice) / least(once);
@@ -169,14 +201,20 @@ async function measureRatio(n: number, opts: RatioOptions = {}): Promise<{ ratio
 /**
  * The linear-time check: {@link measureRatio}, and when the ratio reaches {@link LINEAR_RATIO} it is measured
  * once more and the lower of the two counts — a quadratic render fails both, a burst of load seldom hits both.
+ * The window answered is the second measurement's (any window of the larger size serves the caller's checks):
+ * the first is closed before the second measurement opens its own.
  */
 async function linearCheck(n: number, opts: RatioOptions = {}): Promise<{ ratio: number; message: string; window: Win }> {
     const first = await measureRatio(n, opts);
     if (first.ratio < LINEAR_RATIO) { return first; }
+    closeWindow(first.window);
     const again = await measureRatio(n, opts);
     const better = again.ratio < first.ratio ? again : first;
-    (better === again ? first : again).window.close();
-    return { ...better, message: `${better.message} (measured twice: ${first.ratio.toFixed(2)}x, then ${again.ratio.toFixed(2)}x)` };
+    return {
+        ratio: better.ratio,
+        message: `${better.message} (measured twice: ${first.ratio.toFixed(2)}x, then ${again.ratio.toFixed(2)}x)`,
+        window: again.window,
+    };
 }
 
 describe('Markdown Browser folding', () => {
@@ -280,22 +318,25 @@ describe('Markdown Browser folding', () => {
         assert.ok(!w.document.querySelector('details') .open, 'collapsed, as written');
     });
 
-    test('MF-9: a large document renders in linear time, in batches', async (t) => {
+    test('MF-9: a large document renders in linear time, in batches', TIMING_TEST_LIMIT, async (t) => {
         const N = 2000;
         assert.ok(largeDoc(N).length > 200000, 'both sizes are large documents: lexed in parts, laid out lazily');
         const m = await linearCheck(N, { expectBatches: true });
         const w = m.window;
-        assert.equal(w.document.querySelectorAll('.mdb-fold-btn').length, 2 * N);
-        const lastTitle = `Section ${2 * N - 1}`;
-        assert.equal(heading(w, lastTitle).dataset.foldKey, `2|${lastTitle}#1`);
-        const last = heading(w, lastTitle).closest('.mdb-block');
-        assert.equal(last.__mdbBlock.startLine, 4 * (2 * N - 1), 'file lines hold across the lexed parts');
-        w.close();
+        try {
+            assert.equal(w.document.querySelectorAll('.mdb-fold-btn').length, 2 * N);
+            const lastTitle = `Section ${2 * N - 1}`;
+            assert.equal(heading(w, lastTitle).dataset.foldKey, `2|${lastTitle}#1`);
+            const last = heading(w, lastTitle).closest('.mdb-block');
+            assert.equal(last.__mdbBlock.startLine, 4 * (2 * N - 1), 'file lines hold across the lexed parts');
+        } finally {
+            closeWindow(w);
+        }
         t.diagnostic(m.message);
         assert.ok(m.ratio < LINEAR_RATIO, m.message);
     });
 
-    test('MF-9b: the ratio rule tells linear from quadratic', async (t) => {
+    test('MF-9b: the ratio rule tells linear from quadratic', TIMING_TEST_LIMIT, async (t) => {
         // Counted work: a linear render does twice the work for twice the document, a quadratic one four times.
         const work = { linear: (n: number): number => 3 * n + 40, quadratic: (n: number): number => n * n / 2 + 3 * n };
         for (const n of [2000, 4000, 12000]) {
@@ -310,17 +351,18 @@ describe('Markdown Browser folding', () => {
             w.marked.parser = function (this: unknown, ...args: unknown[]): unknown {
                 calls++;
                 let x = 0;
-                for (let i = 0, n = calls * 300; i < n; i++) { x = (x * 31 + i) | 0; }
+                for (let i = 0, n = calls * 3750; i < n; i++) { x = (x * 31 + i) | 0; }
                 burnSink ^= x;
                 return parser.apply(this, args);
             };
         };
-        const m = await linearCheck(250, { patch: quadratic });
-        m.window.close();
+        // Small documents, much work per call: the quadratic part clearly outweighs jsdom's own linear cost.
+        const m = await linearCheck(80, { patch: quadratic });
+        closeWindow(m.window);
         t.diagnostic(`quadratic: ${m.message}`);
         assert.ok(m.ratio >= LINEAR_RATIO, `a quadratic render must fail the check: ${m.message}`);
         // The reading div's `start` searching the whole remaining source, as an unbounded one would: marked asks it
-        // before every top-level paragraph with everything after it (4,000 paragraphs: 127 million characters), so the
+        // before every top-level paragraph with everything after it (1,500 paragraphs: 17.5 million characters), so the
         // render is quadratic. A real search of the rest plus work in proportion to the characters it scans (a scan in
         // script, as the bounded one never does on the rest) makes that show above jsdom's own cost per paragraph.
         const unbounded = (w: Win): void => {
@@ -329,7 +371,7 @@ describe('Markdown Browser folding', () => {
             w.mdbReadingBlockStart = (src: string): number | undefined => {
                 const m = /\n {0,3}:{3}/.exec(src);
                 let x = 0;
-                for (let i = 0, n = src.length * 40; i < n; i++) { x = (x * 31 + i) | 0; }
+                for (let i = 0, n = src.length * 300; i < n; i++) { x = (x * 31 + i) | 0; }
                 burnSink ^= x;
                 return m ? m.index : undefined;
             };
@@ -337,20 +379,23 @@ describe('Markdown Browser folding', () => {
         // Many short paragraphs and no heading, lexed as one part (above).
         const shortParagraphs = (n: number): string => Array.from({ length: n }, (_, i) => `paragraph ${i}`).join('\n\n');
         // Measured as MF-9 measures (the least CPU time of each size over two rounds); the lower ratio would only help it pass.
-        const u = await measureRatio(1500, { patch: unbounded, make: shortParagraphs, rounds: 2 });
-        u.window.close();
+        const u = await measureRatio(750, { patch: unbounded, make: shortParagraphs, rounds: 2 });
+        closeWindow(u.window);
         t.diagnostic(`unbounded start: ${u.message}`);
         assert.ok(u.ratio >= LINEAR_RATIO, `an unbounded block start must fail the check: ${u.message}`);
     });
 
-    test('MF-12: a large document with the reading notation renders in linear time', async (t) => {
+    test('MF-12: a large document with the reading notation renders in linear time', TIMING_TEST_LIMIT, async (t) => {
         const N = 1000;
         const m = await linearCheck(N, { make: notationDoc, expectBatches: true });
         const w = m.window;
-        assert.equal(w.document.querySelectorAll('.mdb-rd[data-kind="provenance"]').length, 2 * N);
-        assert.equal(w.document.querySelectorAll('.mdb-rs[data-kind="trace"]').length, 4 * N);
-        assert.equal(w.document.querySelectorAll('.mdb-rd[data-kind="records"] table').length, 2 * N);
-        w.close();
+        try {
+            assert.equal(w.document.querySelectorAll('.mdb-rd[data-kind="provenance"]').length, 2 * N);
+            assert.equal(w.document.querySelectorAll('.mdb-rs[data-kind="trace"]').length, 4 * N);
+            assert.equal(w.document.querySelectorAll('.mdb-rd[data-kind="records"] table').length, 2 * N);
+        } finally {
+            closeWindow(w);
+        }
         t.diagnostic(m.message);
         assert.ok(m.ratio < LINEAR_RATIO, m.message);
     });
@@ -379,7 +424,7 @@ describe('Markdown Browser folding', () => {
         w.close();
     });
 
-    test('MF-9c: the check holds on a busy machine', async (t) => {
+    test('MF-9c: the check holds on a busy machine', TIMING_TEST_LIMIT, async (t) => {
         // Other processes keep every core busy (a CPU burner per core) for the whole measurement. The render's
         // batches then wait for their turns, which wall-clock time counts (on mbp it measured anywhere from 1.7x
         // to 4.9x like this) and this process's own CPU time does not.
@@ -391,7 +436,7 @@ describe('Markdown Browser folding', () => {
         } finally {
             stop();
         }
-        m.window.close();
+        closeWindow(m.window);
         t.diagnostic(`under load: ${m.message}`);
         assert.ok(m.ratio < LINEAR_RATIO, `under load: ${m.message}`);
     });

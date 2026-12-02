@@ -59,6 +59,7 @@ import type { TodoDecision } from '../utils/todoDecisions';
 import { repeatRuleError, type TodoRepeat } from '../utils/todoRepeat';
 import { roleRefusal } from '../utils/roleNames';
 import { GUIDELINES_SCHEMA, guidelinesRefusal, type AspectSectionsReader } from './aspect-guideline-tools';
+import { normalizeTodoChatVariables, todoChatVariablesError, todoProfileShapeError, type TodoChatVariables } from '../utils/todoRunSettings';
 import { normalizeAspectChoices } from '../utils/aspectChoices';
 import { remindersError, remindRuleError, type TodoReminderEntry } from '../utils/todoRemind';
 import { isTodoOverdue, localDate } from '../utils/todoDue';
@@ -112,6 +113,10 @@ export interface QuestTodoFull {
     role?: string;
     /** The todo's guideline choices: aspect → choice or `remove` (gsel4). */
     guidelines?: Record<string, string | string[]>;
+    /** The Anthropic profile it is done with (vscimpb174). */
+    profile?: string;
+    /** Chat variables set while it runs (vscimpb174). */
+    chat_variables?: TodoChatVariables;
     derived_from?: string;
     feedback_source?: string;
     /** The todo is the user's to do: a `<prefix>*` walk passes it. */
@@ -146,6 +151,10 @@ export interface QuestTodoSummary {
     due?: string;
     /** Derived: present (true) when `due` has passed and the todo is open. */
     overdue?: boolean;
+    /** The Anthropic profile it is done with, when it names one (vscimpb174). */
+    profile?: string;
+    /** Its chat variables, when it sets any (vscimpb174). */
+    chat_variables?: TodoChatVariables;
     sourceFile?: string;
 }
 
@@ -176,6 +185,8 @@ export interface QuestTodoToolsDeps {
     rolesDir?(): string | undefined;
     /** The guideline aspects a todo's `guidelines` are checked against (gsel4); undefined: only their form is checked. */
     aspectSections?: AspectSectionsReader;
+    /** Whether this window's configuration has the Anthropic profile `id` (a todo's `profile`: a warning, not a refusal); unset: not checked. */
+    profileExists?(id: string): boolean;
 }
 
 /** Today for the overdue state: the deps' clock, else the local date now. */
@@ -214,12 +225,25 @@ const DATE_SCHEMA = {
  * The Worktracker orchestration fields the todo schema carries (optional
  * strings). Shared by create and update so neither can drop one.
  */
+/** A todo's `chat_variables` (vscimpb174). Shared by create and update. */
+const CHAT_VARIABLES_SCHEMA = {
+    chat_variables: {
+        type: 'object',
+        description: 'Chat variables set in the todo\'s run while it runs: `values` maps a custom chat variable\'s name to its value (one line); `restore` (default true) puts each back — or removes it when it had none — when the todo\'s iteration ends, false keeps them. The chat variable `todo` holds `<quest>/<id>` while it runs either way. null or {} (update) removes them.',
+        properties: {
+            values: { type: 'object', additionalProperties: { type: ['string', 'number', 'boolean'] } },
+            restore: { type: 'boolean' },
+        },
+    },
+} as const;
+
 const ORCHESTRATION_SCHEMA = {
     execution_role: { type: 'string', description: 'Worktracker: the role that carries it out.' },
     qa_role: { type: 'string', description: 'Worktracker: the role that checks it.' },
     orchestration_role: { type: 'string', description: 'Worktracker: the role orchestrating its bundle.' },
     bundle_id: { type: 'string', description: 'Worktracker: its execution bundle.' },
     role: { type: 'string', description: 'The role the todo runs in: a folder of `_ai/roles/`. A queued prompt for the todo runs as this role, before its queue item\'s, the process step\'s and the chat variable `role`. "" removes it.' },
+    profile: { type: 'string', description: 'The Anthropic profile the todo is done with (a profile id): a `<prefix>*` walk, a GROUP or TODO item and the todo panel\'s Send / Queue run every prompt of the todo with it, before the queue item\'s profile and the run\'s default. Set it when the todo needs a stronger or a cheaper model than the run\'s default. A profile this window does not have is a `warning` here (the file is shared) and an error naming the todo when it is queued. "" removes it.' },
     derived_from: { type: 'string', description: 'Worktracker: the todo it was derived from.' },
     feedback_source: { type: 'string', description: 'Worktracker: the feedback that raised it.' },
 } as const;
@@ -429,7 +453,7 @@ export const LIST_QUEST_TODOS_DESCRIPTION =
     'and **`tags`** (any-match) filter the result; **`overdue: true`** keeps the ' +
     'overdue todos (`due` before today, not completed / cancelled). Response is the **summary** ' +
     'shape (`id`, `title`, `description`, `status`, `priority`, `tags`, `due` and ' +
-    '`overdue: true` when it is, `sourceFile`) — call `tomAi_getQuestTodo` for the full record including ' +
+    '`overdue: true` when it is, `profile` and `chat_variables` when set, `sourceFile`) — call `tomAi_getQuestTodo` for the full record including ' +
     '`scope`, `references`, `dependencies`, `blocked_by`, `notes`, timestamps.';
 
 export const LIST_QUEST_TODOS_TOOL: SharedToolDefinition<ListQuestTodosInput> = {
@@ -545,6 +569,8 @@ export interface CreateQuestTodoInput {
         bundle_id?: string;
         role?: string;
         guidelines?: Record<string, string | string[]> | null;
+        profile?: string;
+        chat_variables?: TodoChatVariables | null;
         derived_from?: string;
         feedback_source?: string;
         user_action?: boolean;
@@ -712,13 +738,27 @@ export function validateTodoReferences(references: unknown): string | undefined 
  * todo schema (`deps.idRefusal`) and an id the quest already has. Nothing is
  * written — also what tomAi_answerUser checks a suggested todo with.
  */
+/**
+ * A todo's `profile` this window's configuration does not have (vscimpb174): a warning, not a refusal — the todo
+ * file is shared across machines; queuing the todo here refuses it, naming the todo.
+ */
+function unknownProfileWarning(deps: QuestTodoToolsDeps, profile: string | undefined): string | undefined {
+    if (!profile || !deps.profileExists || deps.profileExists(profile)) { return undefined; }
+    return `This window's configuration has no Anthropic profile "${profile}": the todo is stored with it, but queuing it here is refused until the profile exists (or the todo names another).`;
+}
+
+/** Two warnings in one (either may be missing). */
+function joinWarnings(a: string | null | undefined, b: string | undefined): string | undefined {
+    return [a, b].filter(Boolean).join(' ') || undefined;
+}
+
 export function createQuestTodoProblem(deps: QuestTodoToolsDeps, input: CreateQuestTodoInput): string | undefined {
     if (!input.questId) { return '`questId` is required.'; }
     if (!input.todo?.id) {
         return '`todo.id` is required — there are NO auto-id rules for quest todos. Pick a stable lowercase id like `add-auth-flow`.';
     }
     if (!input.todo?.description) { return '`todo.description` is required.'; }
-    const shapeError = validateNoBlocking(input.todo) ?? validateNoLastAnswer(input.todo) ?? validateNoFiledBy(input.todo) ?? validateTodoReferences(input.todo.references) ?? validateBlockedUntil(input.todo.blocked_until) ?? validateRepeat(input.todo.repeat) ?? validateRemind(input.todo as never) ?? roleRefusal(input.todo.role, deps.rolesDir?.()) ?? guidelinesRefusal(input.todo.guidelines, deps.aspectSections) ?? validateOnDone(deps, input.questId, input.todo.on_done);
+    const shapeError = validateNoBlocking(input.todo) ?? validateNoLastAnswer(input.todo) ?? validateNoFiledBy(input.todo) ?? validateTodoReferences(input.todo.references) ?? validateBlockedUntil(input.todo.blocked_until) ?? validateRepeat(input.todo.repeat) ?? validateRemind(input.todo as never) ?? roleRefusal(input.todo.role, deps.rolesDir?.()) ?? guidelinesRefusal(input.todo.guidelines, deps.aspectSections) ?? todoProfileShapeError(input.todo.profile) ?? todoChatVariablesError(input.todo.chat_variables) ?? validateOnDone(deps, input.questId, input.todo.on_done);
     if (shapeError) { return shapeError; }
     const idRefused = deps.idRefusal?.(String(input.todo.id));
     if (idRefused) { return idRefused; }
@@ -734,12 +774,14 @@ export async function createQuestTodoImpl(deps: QuestTodoToolsDeps, input: Creat
         if (problem) { return JSON.stringify({ ok: false, error: problem }); }
         // SCD203: computed BEFORE the create, so the proposed id is not in
         // the list it is being compared against.
-        const warning = stemCollisionWarning(deps, input.questId, input.todo.id);
-        const { guidelines, ...todo } = input.todo;
+        const warning = joinWarnings(stemCollisionWarning(deps, input.questId, input.todo.id), unknownProfileWarning(deps, input.todo.profile));
+        const { guidelines, chat_variables: chatVariables, ...todo } = input.todo;
         const choices = normalizeAspectChoices(guidelines);
+        const vars = normalizeTodoChatVariables(chatVariables);
         const created = deps.store.create(input.questId, {
             ...todo,
             ...(choices ? { guidelines: choices } : {}),
+            ...(vars ? { chat_variables: vars } : {}),
             status: input.todo.status ?? 'not-started',
         }, input.file);
         deps.onMutate?.();
@@ -750,7 +792,7 @@ export async function createQuestTodoImpl(deps: QuestTodoToolsDeps, input: Creat
 }
 
 export const CREATE_QUEST_TODO_DESCRIPTION =
-    'Create a quest todo in a `*.todo.yaml` (default `todos.<questId>.todo.yaml`). You pick `todo.id` (`<baseId>_<tomAi_generateIdPrefix>-<description>`); an id the todo schema\'s id pattern refuses (named in the error) or an existing id is refused, a reused id stem is only warned about (`warning`: renumber before a `<prefix>*` walk). **List the open questions in `decisions`** (`summary`, `decision_needed`) **and set `status: "decision-needed"`** instead of `not-started`. `references` entries are objects (`{path}`, `{url}` or `{description}`); a bare string is rejected. `on_done`: what happens when it is completed (unblock sets its targets free then; targets of another quest are written `<quest>/<id>` and must exist; the instructions go to `quest` / `run`). `filed_by` is written from the call\'s context, never by you. `ok: true` is verified: the file is re-read and every field checked.' + DATES_AND_ORCHESTRATION_DOC;
+    'Create a quest todo in a `*.todo.yaml` (default `todos.<questId>.todo.yaml`). You pick `todo.id` (`<baseId>_<tomAi_generateIdPrefix>-<description>`); an id the todo schema\'s id pattern refuses (named in the error) or an existing id is refused, a reused id stem is only warned about (`warning`: renumber before a `<prefix>*` walk). **List the open questions in `decisions`** (`summary`, `decision_needed`) **and set `status: "decision-needed"`** (an open decision files it so anyway). `references` entries are objects (`{path}`, `{url}` or `{description}`); a bare string is rejected. `on_done`: what happens when it is completed (unblock sets its targets free then; targets of another quest are written `<quest>/<id>` and must exist; the instructions go to `quest` / `run`). `filed_by` is written from the call\'s context, never by you. `ok: true` is verified: the file is re-read and every field checked.' + DATES_AND_ORCHESTRATION_DOC;
 
 export const CREATE_QUEST_TODO_TOOL: SharedToolDefinition<CreateQuestTodoInput> = {
     name: 'tomAi_createQuestTodo',
@@ -788,6 +830,7 @@ export const CREATE_QUEST_TODO_TOOL: SharedToolDefinition<CreateQuestTodoInput> 
                     ...BLOCKED_UNTIL_SCHEMA,
                     ...ON_DONE_SCHEMA,
                     ...GUIDELINES_SCHEMA,
+                    ...CHAT_VARIABLES_SCHEMA,
                 },
             },
         },
@@ -826,6 +869,8 @@ export interface UpdateQuestTodoInput {
         bundle_id?: string;
         role?: string;
         guidelines?: Record<string, string | string[]> | null;
+        profile?: string;
+        chat_variables?: TodoChatVariables | null;
         derived_from?: string;
         feedback_source?: string;
         user_action?: boolean;
@@ -891,15 +936,20 @@ export async function updateQuestTodoImpl(deps: QuestTodoToolsDeps, input: Updat
         }
         // Checked before anything is written: a rejected update applies none
         // of its fields.
-        const referencesError = validateNoBlocking(input.updates) ?? validateNoLastAnswer(input.updates) ?? validateNoFiledBy(input.updates) ?? validateTodoReferences(input.updates?.references) ?? validateBlockedUntil(input.updates?.blocked_until) ?? validateRepeat(input.updates?.repeat) ?? validateRemind(input.updates as never) ?? roleRefusal(input.updates?.role, deps.rolesDir?.()) ?? guidelinesRefusal(input.updates?.guidelines, deps.aspectSections) ?? validateOnDone(deps, input.questId, input.updates?.on_done);
+        const referencesError = validateNoBlocking(input.updates) ?? validateNoLastAnswer(input.updates) ?? validateNoFiledBy(input.updates) ?? validateTodoReferences(input.updates?.references) ?? validateBlockedUntil(input.updates?.blocked_until) ?? validateRepeat(input.updates?.repeat) ?? validateRemind(input.updates as never) ?? roleRefusal(input.updates?.role, deps.rolesDir?.()) ?? guidelinesRefusal(input.updates?.guidelines, deps.aspectSections) ?? todoProfileShapeError(input.updates?.profile) ?? todoChatVariablesError(input.updates?.chat_variables) ?? validateOnDone(deps, input.questId, input.updates?.on_done);
         if (referencesError) {
             return JSON.stringify({ ok: false, error: referencesError });
         }
         // Read before writing: the warning compares against what is replaced.
         const before = deps.store.findById(input.questId, input.todoId);
         // `guidelines` null or {} removes them (an empty map is what the writer deletes).
-        const { guidelines, ...rest } = input.updates ?? {};
-        const updates = guidelines !== undefined ? { ...rest, guidelines: normalizeAspectChoices(guidelines) ?? {} } : rest;
+        const { guidelines, chat_variables: chatVariables, ...rest } = input.updates ?? {};
+        const updates = {
+            ...rest,
+            ...(guidelines !== undefined ? { guidelines: normalizeAspectChoices(guidelines) ?? {} } : {}),
+            // null or {} removes them (vscimpb174): the writer deletes what normalizes to nothing.
+            ...(chatVariables !== undefined ? { chat_variables: normalizeTodoChatVariables(chatVariables) ?? ({} as TodoChatVariables) } : {}),
+        };
         const updated = deps.store.update(input.questId, input.todoId, updates);
         if (!updated) {
             return JSON.stringify({
@@ -908,7 +958,7 @@ export async function updateQuestTodoImpl(deps: QuestTodoToolsDeps, input: Updat
             });
         }
         deps.onMutate?.();
-        const warning = replacementWarning(before, input.updates ?? {});
+        const warning = joinWarnings(replacementWarning(before, input.updates ?? {}), unknownProfileWarning(deps, input.updates?.profile));
         return JSON.stringify({ ok: true, todo: updated, ...(warning ? { warning } : {}) });
     } catch (err) {
         return JSON.stringify({ ok: false, error: (err as Error).message });
@@ -916,7 +966,7 @@ export async function updateQuestTodoImpl(deps: QuestTodoToolsDeps, input: Updat
 }
 
 export const UPDATE_QUEST_TODO_DESCRIPTION =
-    'Update fields of a quest todo. **Every field you pass REPLACES the stored value as a whole; nothing is merged or appended**: `notes` and `description` are overwritten, never appended to (read with tomAi_getQuestTodo and send the old text plus the new); `tags`, `dependencies`, `blocked_by`, `blocked_until`, `references` and `decisions` replace the whole list; `scope` replaces the whole object, and so does `on_done`; an empty string or empty list removes the field. Fields you do not pass are kept. `blocking`, `last_answer` and `filed_by` cannot be set. `references` entries are objects; a bare string is rejected. To close a `decision-needed` todo, write the answers into `decisions[].decision` and set the status in the same call. A replacement keeping less than half of a `notes` / `description` text answers a `warning` quoting it.' + DATES_AND_ORCHESTRATION_DOC;
+    'Update fields of a quest todo. **Every field you pass REPLACES the stored value as a whole; nothing is merged or appended**: `notes` and `description` are overwritten, never appended to (read with tomAi_getQuestTodo and send the old text plus the new); `tags`, `dependencies`, `blocked_by`, `blocked_until`, `references` and `decisions` replace the whole list; `scope` replaces the whole object, and so does `on_done`; an empty string or empty list removes the field. Fields you do not pass are kept. `blocking`, `last_answer` and `filed_by` cannot be set. `references` entries are objects; a bare string is rejected. Answers in `decisions[].decision` never change the status: a `decision-needed` todo leaves it only with an explicit `status`. A replacement keeping less than half of a `notes` / `description` text answers a `warning` quoting it.' + DATES_AND_ORCHESTRATION_DOC;
 
 export const UPDATE_QUEST_TODO_TOOL: SharedToolDefinition<UpdateQuestTodoInput> = {
     name: 'tomAi_updateQuestTodo',
@@ -952,6 +1002,7 @@ export const UPDATE_QUEST_TODO_TOOL: SharedToolDefinition<UpdateQuestTodoInput> 
                     ...BLOCKED_UNTIL_SCHEMA,
                     ...ON_DONE_SCHEMA,
                     ...GUIDELINES_SCHEMA,
+                    ...CHAT_VARIABLES_SCHEMA,
                 },
             },
         },

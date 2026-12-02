@@ -10,10 +10,11 @@
  *   TD-3 the host's qtDoneNotification sets the toggle; the buttons post their messages with no run or session
  *   TD-4 the default queue buttons (vscimpb151): the bar's default Save to Queue first, then the one that asks; the
  *        detail's default queue button first; both post `defaultTarget: true`; the detail's buttons are icon buttons
- *   TD-5 the Next and Fresh toggles: in the bar before the queue buttons and as the first two buttons of a todo's Run
- *        row; a click posts qtSetQueueToggle and shows on every copy; the host's qtQueueToggles sets them; Next shows
- *        its state by its icon (the numbered list: the end; the arrow up in a circle: next), Fresh as a pressed
- *        toggle; the tooltips say what they do
+ *   TD-5 the queue-place switch and the Fresh toggle: in the bar before the queue buttons and as the first two buttons
+ *        of a todo's Run row; a click posts qtSetQueueToggle and shows on every copy; the host's qtQueueToggles sets
+ *        them. The switch (vscimpb181) goes end → top → next → end, its icon the place (the numbered list, the arrow
+ *        up, the arrow up to a point), pressed for top and next, the tooltip naming the state and what a click does;
+ *        Fresh is a pressed toggle; the tooltips say what they do
  *   TD-6 a group todo's Run row ends with two GROUP item buttons: in the default run (`defaultTarget: true`) and
  *        with options, both posting qtQueueTodoGroup; a plain todo has none
  */
@@ -69,7 +70,7 @@ for (const [name, config] of VIEWS) {
             const queue = row.querySelector('.qt-todo-btn[data-qt-todo-btn="queue"]');
             assert.ok(chat && queue && row.querySelector('.qt-queue-item-detail-btn'));
             assert.match(chat.title, /a free session of this window \(asked for\)/);
-            assert.match(queue.title, /asks the quest, run and free session \(next or at the end as the Next toggle says\)/);
+            assert.match(queue.title, /asks the quest, run and free session \(at the end, the top or next as the queue-place switch says\)/);
             assert.doesNotMatch(row.innerHTML, /panel(&#39;|')s session and run/);
         });
 
@@ -110,30 +111,39 @@ for (const [name, config] of VIEWS) {
             assert.deepEqual([bm.todoId, bm.defaultTarget], ['a1', true]);
         });
 
-        test('TD-5: the Next and Fresh toggles', (t) => {
+        test('TD-5: the queue-place switch and the Fresh toggle', (t) => {
             const { w, posted } = setup(t, config);
             const bar = w.document.querySelector('.qt-top-chat-group');
             const order = [...bar.querySelectorAll('button')].map((b: Win) => b.getAttribute('data-qt-queue-toggle') || b.id);
-            assert.ok(order.indexOf('next') >= 0 && order.indexOf('next') < order.indexOf('fresh') && order.indexOf('fresh') < order.indexOf('qt-btn-add-queue-default'), order.join(', '));
+            assert.ok(order.indexOf('place') >= 0 && order.indexOf('place') < order.indexOf('fresh') && order.indexOf('fresh') < order.indexOf('qt-btn-add-queue-default'), order.join(', '));
             w.qtRenderDetail({ id: 'a1', title: 'A', status: 'not-started', _sourceFile: 'todos.q1.todo.yaml' });
             const row = w.document.querySelector('#qt-detail-pane .qt-todo-buttons');
             const rowButtons = [...row.querySelectorAll('button')] as Win[];
-            assert.deepEqual(rowButtons.slice(0, 2).map((b) => b.getAttribute('data-qt-queue-toggle')), ['next', 'fresh'], 'the first buttons of the row');
-            const nexts = (): Win[] => [...w.document.querySelectorAll('[data-qt-queue-toggle="next"]')];
+            assert.deepEqual(rowButtons.slice(0, 2).map((b) => b.getAttribute('data-qt-queue-toggle')), ['place', 'fresh'], 'the first buttons of the row');
+            const places = (): Win[] => [...w.document.querySelectorAll('[data-qt-queue-toggle="place"]')];
             const freshs = (): Win[] => [...w.document.querySelectorAll('[data-qt-queue-toggle="fresh"]')];
-            assert.equal(nexts().length, 2, 'the bar\'s and the row\'s');
-            for (const b of nexts()) {
-                assert.equal(b.getAttribute('aria-pressed'), 'false');
-                assert.ok(b.querySelector('.codicon-list-ordered'), 'off: the numbered list (queued at the end)');
-                assert.match(b.title, /^Queue next: off — .* at the end of the queue\./);
-            }
-            posted.length = 0;
-            rowButtons[0].click();
-            assert.deepEqual(posted.find((m) => m.type === 'qtSetQueueToggle'), { type: 'qtSetQueueToggle', which: 'next', on: true });
-            for (const b of nexts()) {
-                assert.equal(b.getAttribute('aria-pressed'), 'true', 'every copy');
-                assert.ok(b.querySelector('.codicon-arrow-circle-up'), 'on: the arrow up in a circle (queued next)');
-                assert.match(b.title, /^Queue next: on — .* at the front of the queue/);
+            assert.equal(places().length, 2, 'the bar\'s and the row\'s');
+            const expect = (place: string, icon: string, pressed: boolean, title: RegExp): void => {
+                for (const b of places()) {
+                    assert.equal(b.getAttribute('data-qt-place'), place, 'every copy');
+                    assert.equal(b.getAttribute('aria-pressed'), pressed ? 'true' : 'false');
+                    assert.equal(b.classList.contains('pressed'), pressed, 'pressed look for top and next');
+                    assert.ok(b.querySelector('.' + icon), `${place}: ${icon}`);
+                    assert.match(b.title, title);
+                }
+            };
+            expect('end', 'codicon-list-ordered', false, /^Queue place: end — .* at the end of its run’s queue\. Click to switch to top \(/);
+            const clicks: string[] = [];
+            for (const [place, icon, title] of [
+                ['top', 'codicon-arrow-up', /^Queue place: top — .* at the top of its run’s queue, behind the item running.* Click to switch to next \(/],
+                ['next', 'codicon-debug-step-out', /^Queue place: next — .* between the iterations of a running loop\. Click to switch to end \(/],
+                ['end', 'codicon-list-ordered', /^Queue place: end — /],
+            ] as Array<[string, string, RegExp]>) {
+                posted.length = 0;
+                (clicks.length % 2 ? bar.querySelector('[data-qt-queue-toggle="place"]') : rowButtons[0]).click();
+                clicks.push(place);
+                assert.deepEqual(posted.find((m) => m.type === 'qtSetQueueToggle'), { type: 'qtSetQueueToggle', which: 'place', place });
+                expect(place, icon, place !== 'end', title);
             }
             posted.length = 0;
             bar.querySelector('[data-qt-queue-toggle="fresh"]').click();
@@ -144,11 +154,12 @@ for (const [name, config] of VIEWS) {
                 assert.match(b.title, /^Fresh: on — .* a new one-prompt session based on the session picked/);
             }
             // The host's state wins, and a row rendered afterwards shows it.
-            w.qtHandleMessage({ type: 'qtQueueToggles', next: false, fresh: true });
+            w.qtHandleMessage({ type: 'qtQueueToggles', place: 'top', fresh: true });
             w.qtRenderDetail({ id: 'a2', title: 'B', status: 'not-started', _sourceFile: 'todos.q1.todo.yaml' });
-            for (const b of nexts()) { assert.equal(b.getAttribute('aria-pressed'), 'false'); }
+            expect('top', 'codicon-arrow-up', true, /^Queue place: top/);
             for (const b of freshs()) { assert.equal(b.getAttribute('aria-pressed'), 'true'); }
-            w.qtHandleMessage({ type: 'qtQueueToggles', next: false, fresh: false });
+            w.qtHandleMessage({ type: 'qtQueueToggles', place: 'end', fresh: false });
+            expect('end', 'codicon-list-ordered', false, /^Queue place: end/);
             for (const b of freshs()) { assert.equal(b.classList.contains('pressed'), false); }
         });
 

@@ -16,7 +16,7 @@ import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { SEND_ITEM_TO_QUEST_TOOL, sendItemToQuestImpl, type QuestSendAccess, type TargetWindow } from '../send-to-quest-tools.js';
-import type { InboxItem } from '../../utils/questInbox.js';
+import { parseInboxItem, serializeInboxItem, type InboxItem } from '../../utils/questInbox.js';
 import type { SessionRecord } from '../../utils/agentSdkSessions.js';
 import { withTiming } from './_timing.js';
 
@@ -106,7 +106,7 @@ describe('tomAi_sendItemToQuest', () => {
         assert.equal(SEND_ITEM_TO_QUEST_TOOL.name, 'tomAi_sendItemToQuest');
         assert.equal(SEND_ITEM_TO_QUEST_TOOL.readOnly, false, 'a write tool: the MCP read-only floor does not serve it');
         const props = Object.keys((SEND_ITEM_TO_QUEST_TOOL.inputSchema as { properties: object }).properties);
-        assert.deepEqual(props.sort(), ['anthropicProfileId', 'doneNotificationPrompt', 'doneNotificationQuest', 'doneNotificationRun',
+        assert.deepEqual(props.sort(), ['anthropicProfileId', 'control', 'doneNotificationPrompt', 'doneNotificationQuest', 'doneNotificationRun',
             'group', 'guidelines', 'newSession', 'pauseAfter', 'quest', 'repeatCount', 'role', 'run', 'session', 'template', 'text', 'todo', 'todoIdPattern']);
     });
 
@@ -197,5 +197,40 @@ describe('who queued it (vscimpb146)', () => {
         const g = fakeAccess();
         await call(g.access, { quest: 'tom_uam', text: 'Do Y' });
         assert.equal(g.delivered[0].item.queuedBy, undefined);
+    });
+});
+
+describe('control items to another quest (vscimpb187)', () => {
+    test('SQ-8: the inbox item carries the control item; prompt fields beside it are refused', async () => {
+        const f = fakeAccess();
+        const r = await call(f.access, { quest: 'tom_uam', control: { kind: 'run-interrupt', run: 'review', hard: true }, run: 'review' });
+        assert.equal(r.ok, true, JSON.stringify(r));
+        assert.deepEqual(f.delivered[0].item.control, { kind: 'run-interrupt', run: 'review', hard: true });
+        assert.match(f.delivered[0].item.text, /interrupt run review/, 'its queue text');
+        for (const input of [
+            { quest: 'tom_uam', control: { kind: 'silence' }, text: 'x' },
+            { quest: 'tom_uam', control: { kind: 'notify', text: 'x' }, session: 'prep' },
+            { quest: 'tom_uam', control: { kind: 'bogus' } },
+        ]) {
+            const g = fakeAccess();
+            const refused = await call(g.access, input);
+            assert.equal(refused.code, 'invalidControl', JSON.stringify(input));
+            assert.deepEqual(g.delivered, []);
+        }
+        const schema = SEND_ITEM_TO_QUEST_TOOL.inputSchema as { properties: Record<string, unknown>; required: string[] };
+        assert.ok(schema.properties.control);
+        assert.deepEqual(schema.required, ['quest'], 'a control item has no text: the implementation asks for text otherwise');
+    });
+
+    test('SQ-9: the inbox file keeps the control item; a malformed one is refused', () => {
+        const from = { quest: 'vscode_extension', windowId: 'me_1234', host: 'mbp', sentAt: '2026-12-02T10:00:00.000Z' };
+        const text = serializeInboxItem({ text: '🔇 silence', control: { kind: 'silence', hard: true }, from });
+        assert.match(text, /control:\n {2}kind: silence\n {2}hard: true/);
+        const back = parseInboxItem(text);
+        assert.ok(back.ok);
+        assert.deepEqual(back.item.control, { kind: 'silence', hard: true });
+        const bad = parseInboxItem(text.replace('kind: silence', 'kind: reboot'));
+        assert.equal(bad.ok, false);
+        assert.match(bad.ok ? '' : bad.error, /its control item/);
     });
 });

@@ -34,12 +34,12 @@ import { todoItemPromptText, todoQueueItemSpec } from '../utils/todoQueueItems';
 import { effectiveGroupDefault } from '../utils/groupPrompts';
 import { groupPromptDirs } from '../services/groupPromptDirs';
 import { readGroupPrompts } from '../services/groupPromptStore';
-import { loadSendToChatConfig, saveSendToChatConfig } from '../handlers/handler_shared';
+import { loadSendToChatConfig, saveSendToChatConfig } from '../utils/sendToChatConfig';
 import { WsPaths } from '../utils/workspacePaths';
 import { activeQuestPromptFolder } from '../utils/questPrompts';
 import { liveSectionsReader } from './aspect-guideline-tools';
-import { telegramNotifyTarget } from '../handlers/telegram-config';
-import { refreshSessionPanel, deleteSessionTodoToFile } from '../handlers/questTodoPanel-handler';
+// The panels, Telegram and the window states are the handlers': tool ports (tools/toolPorts.ts).
+import { toolPort } from './toolPorts';
 import { RENAME_QUEST_TODO_TOOL, RENAME_TODO_PREFIX_TOOL, renameQuestTodoImpl, renameTodoPrefixImpl, TRANSFER_TODOS_TOOL, transferTodosImpl, type RenameQuestTodoInput, type RenameTodoPrefixInput, type TransferTodosInput } from './todo-transfer-tools';
 
 // ============================================================================
@@ -70,7 +70,7 @@ const liveNotificationChannels: NotificationChannels = {
     sendTelegram(text) {
         // The quest's Telegram settings (extension_config.<quest>.yaml and its host file), as tomAi_askUser
         // and the bot read them; Telegram off, no token or no default chat: null, `auto` falls back to VS Code.
-        const tg = telegramNotifyTarget();
+        const tg = toolPort('telegramNotifyTarget')();
         if (!tg) { return null; }
         return (async () => {
             try {
@@ -187,7 +187,7 @@ import {
     listProjectsImpl,
     listDocumentsImpl,
 } from './quest-introspection-tools';
-import { listWorkspaceProjects } from '../services/workspaceProjects';
+import { listWindowTreeProjects } from './repository-tools';
 import { questShortDescription, windowWorkspaceQuests } from '../services/aiWorkspaceLive';
 
 // — QuestSource bridge ——————————————————————————————————————————————
@@ -286,6 +286,8 @@ function toSummary(t: questTodo.QuestTodoItem): QuestTodoSummary {
         priority: t.priority,
         tags: t.tags,
         ...(t.due ? { due: t.due } : {}),
+        ...(t.profile ? { profile: t.profile } : {}),
+        ...(t.chat_variables ? { chat_variables: t.chat_variables } : {}),
         sourceFile: t._sourceFile,
     };
 }
@@ -339,11 +341,16 @@ const liveQuestTodoStore: QuestTodoStoreAccess = {
 
 export const liveQuestTodoDeps: QuestTodoToolsDeps = {
     store: liveQuestTodoStore,
-    onMutate: () => refreshSessionPanel(),  // shared panel updates both session + quest views
+    onMutate: () => toolPort('refreshSessionTodoPanel')(),  // shared panel updates both session + quest views
     partOf: (questId, todoId) => questTodo.todoPartOf(questId, todoId),
     idRefusal: (id) => questTodo.todoIdRefusal(id),
     rolesDir: () => WsPaths.ai('roles'),
     aspectSections: liveSectionsReader,
+    profileExists: (id) => {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const { lookupProfile } = require('../utils/sessionSpecs') as typeof import('../utils/sessionSpecs');
+        return !!lookupProfile(loadSendToChatConfig()?.anthropic as import('../utils/sessionSpecs').ProfileSection | undefined, id);
+    },
 };
 
 /** Every todo of a quest, the `-archived` / `-deleted` siblings included. */
@@ -378,7 +385,7 @@ const liveQuestTodoArchiveAccess: QuestTodoArchiveAccess = {
 
 const liveQuestTodoArchiveDeps: QuestTodoArchiveToolsDeps = {
     archive: liveQuestTodoArchiveAccess,
-    onMutate: () => refreshSessionPanel(),  // shared panel updates both session + quest views
+    onMutate: () => toolPort('refreshSessionTodoPanel')(),  // shared panel updates both session + quest views
 };
 
 export const ARCHIVE_TODOS_TOOL: SharedToolDefinition<ArchiveQuestTodosInput> = {
@@ -481,7 +488,7 @@ export const TRANSFER_TODOS_LIVE_TOOL: SharedToolDefinition<TransferTodosInput> 
         questTodoSourcePath: (q, id, file) => questTodo.questTodoSourcePath(q, id, file),
         workspaceTodoPath: () => questTodo.todoDestinationPath({ kind: 'workspace' }),
         move: (src, id, dest, origin) => questTodo.moveTodoToDestination(src, id, dest, origin),
-        onMutate: () => refreshSessionPanel(),
+        onMutate: () => toolPort('refreshSessionTodoPanel')(),
     }, input),
 };
 
@@ -490,7 +497,7 @@ export const RENAME_TODO_PREFIX_LIVE_TOOL: SharedToolDefinition<RenameTodoPrefix
     execute: (input) => renameTodoPrefixImpl({
         questExists: (q) => questTodo.questExists(q),
         renameTodoPrefix: (q, from, to, opts) => questTodo.renameTodoPrefix(q, from, to, opts),
-        onMutate: () => refreshSessionPanel(),
+        onMutate: () => toolPort('refreshSessionTodoPanel')(),
     }, input),
 };
 
@@ -499,7 +506,7 @@ export const RENAME_QUEST_TODO_LIVE_TOOL: SharedToolDefinition<RenameQuestTodoIn
     execute: (input) => renameQuestTodoImpl({
         questExists: (q) => questTodo.questExists(q),
         renameQuestTodo: (q, oldId, newId, opts) => questTodo.renameQuestTodo(q, oldId, newId, opts),
-        onMutate: () => refreshSessionPanel(),
+        onMutate: () => toolPort('refreshSessionTodoPanel')(),
     }, input),
 };
 
@@ -512,8 +519,8 @@ export const MOVE_TODO_TOOL: SharedToolDefinition<MoveQuestTodoInput> = {
 // §1.4  Window Session Todo Tools — relocated to `session-todo-tools.ts`
 //       (vscode-free impls + narrow `SessionTodoStoreAccess` dep). The
 //       bridge below wires the live SessionTodoStore + side-effect hooks
-//       (`refreshSessionPanel`); delete moves the todo to the -deleted /
-//       -archived sibling file via `deleteSessionTodoToFile` (TRA03).
+//       (the tool port `refreshSessionTodoPanel`); delete moves the todo to the -deleted /
+//       -archived sibling file via the tool port `deleteSessionTodo` (TRA03).
 // ============================================================================
 
 import {
@@ -581,12 +588,12 @@ const liveSessionTodoStore: SessionTodoStoreAccess = {
     },
     // TRA03: deleting via the tool moves the todo to the -deleted / -archived
     // sibling of the session file (no soft-cancel, no backup copy).
-    delete(id) { return deleteSessionTodoToFile(id); },
+    delete(id) { return toolPort('deleteSessionTodo')(id); },
 };
 
 const liveSessionTodoDeps: SessionTodoToolsDeps = {
     store: liveSessionTodoStore,
-    onMutate: () => refreshSessionPanel(),
+    onMutate: () => toolPort('refreshSessionTodoPanel')(),
 };
 
 export const SESSION_TODO_ADD_TOOL: SharedToolDefinition<SessionTodoAddInput> = {
@@ -682,8 +689,14 @@ const livePromptQueueAccess: PromptQueueAccess = {
         // synchronous, so we wrap it lazily via require at call time.
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         const PromptQueueManager = require('../managers/promptQueueManager.js').PromptQueueManager;
+        const manager = PromptQueueManager.instance;
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        return (PromptQueueManager.instance.items as any[]).map(projectItem);
+        return (manager.items as any[]).map((item) => {
+            const projected = projectItem(item);
+            // The profile of a walk's running iteration, when its todo names one (vscimpb174).
+            const iterationProfile = manager.iterationTodoProfileOf?.(item.id) as string | undefined;
+            return iterationProfile ? { ...projected, iterationProfile } : projected;
+        });
     },
     autoSendEnabled() {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -928,10 +941,8 @@ export const liveQuestSendAccess: QuestSendAccess = {
     },
     liveWindows: (quest) => {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const { loadAllWindowStates } = require('../handlers/windowStatusPanel-handler') as typeof import('../handlers/windowStatusPanel-handler');
-        // eslint-disable-next-line @typescript-eslint/no-require-imports
         const { liveWindowsOf } = require('../utils/windowHeartbeat') as typeof import('../utils/windowHeartbeat');
-        return liveWindowsOf(loadAllWindowStates(), quest, Date.now()).map((w) => ({ windowId: w.windowId, workspace: w.workspace }));
+        return liveWindowsOf(toolPort('windowStates')(), quest, Date.now()).map((w) => ({ windowId: w.windowId, workspace: w.workspace }));
     },
     sender: () => {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -971,12 +982,10 @@ const liveQuestWindowStatusAccess: QuestWindowStatusAccess = {
     workspaceQuests: () => windowWorkspaceQuests(),
     snapshot: () => {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const { loadAllWindowStates } = require('../handlers/windowStatusPanel-handler') as typeof import('../handlers/windowStatusPanel-handler');
-        // eslint-disable-next-line @typescript-eslint/no-require-imports
         const { profileKeyStates } = require('../utils/anthropicApiKeyCheck') as typeof import('../utils/anthropicApiKeyCheck');
         const section = loadSendToChatConfig()?.anthropic;
         return {
-            states: loadAllWindowStates() as unknown as import('../utils/questWindowStatus').WindowStateInput[],
+            states: toolPort('windowStates')(),
             sessionsOf: (quest) => liveQuestSendAccess.listSessions(quest),
             config: section as import('../utils/questWindowStatus').ProfileConfig | undefined,
             noApiKey: new Set(profileKeyStates(section as import('../utils/anthropicApiKeyCheck').AnthropicKeySection | undefined, process.env)
@@ -1229,7 +1238,8 @@ const liveProjectSource: ProjectSource = {
     readProjects() {
         const root = WsPaths.wsRoot;
         if (!root) { return Promise.resolve({ ok: false, error: 'no workspace folder is open' }); }
-        return listWorkspaceProjects(root);
+        // The root and the nested buildkit workspaces below it (vscimpb192).
+        return listWindowTreeProjects(root);
     },
 };
 

@@ -8,16 +8,18 @@
  *    every folder except hidden ones and `kAlwaysSkipDirectories`; a folder
  *    with `buildkit_master.yaml` (a nested workspace), `tom_skip.yaml` or
  *    `buildkit_skip.yaml` is left out with everything under it (not the root);
- *    a project folder (pubspec.yaml or another language's project file) is
+ *    a project folder (pubspec.yaml, another language's project file, or a
+ *    make / CMake / Meson / Bazel / Ceedling file beside C or C++ sources) is
  *    listed but not entered; nor is a folder whose `buildkit.yaml` says
  *    `recursive: false`;
  *  - the natures (`NatureDetector`), in its order: git, the Dart project kind
  *    (flutter / dart_console / dart_package / dart), vscode_extension,
- *    typescript, javascript, python, java, go, rust, c / cpp, buildkit,
+ *    typescript, javascript, python, java, go, rust, scala (build.sbt),
+ *    c / cpp (make, CMake, Meson, Bazel or Ceedling, in that order), buildkit,
  *    build_runner, workspace_root;
  *  - the test-project filter: `zom_*` folders are left out;
  *  - the entry (`ListedProject.fromContext`): the primary nature (Flutter,
- *    Dart, TypeScript, JavaScript, Python, Java, Go, Rust, C++, C) gives the
+ *    Dart, TypeScript, JavaScript, Python, Java, Go, Rust, Scala, C++, C) gives the
  *    language and type; the name is `buildkit.yaml`'s `name`, else the
  *    project file's, else the folder's; the id `project_id`, else the name;
  *    folders without a project nature are not listed;
@@ -46,8 +48,12 @@ export const ALWAYS_SKIP_DIRECTORIES: ReadonlySet<string> = new Set([
 /** tom_build_base's `languageProjectFiles`. */
 const LANGUAGE_PROJECT_FILES = [
     'package.json', 'tsconfig.json', 'pyproject.toml', 'setup.py', 'setup.cfg', 'pom.xml', 'build.gradle', 'build.gradle.kts', 'go.mod', 'Cargo.toml',
+    'build.sbt',
 ];
-const NATIVE_BUILD_FILES = ['Makefile', 'makefile', 'GNUmakefile', 'CMakeLists.txt'];
+/** tom_build_base's `bazelWorkspaceFiles`: the files that mark the root of a Bazel workspace. */
+const BAZEL_WORKSPACE_FILES = ['MODULE.bazel', 'WORKSPACE.bazel', 'WORKSPACE'];
+/** tom_build_base's `ceedlingProjectFile`. */
+const CEEDLING_PROJECT_FILE = 'project.yml';
 const CPP_EXTENSIONS = new Set(['.cpp', '.cc', '.cxx', '.c++', '.hpp', '.hxx', '.hh']);
 /**
  * An Electron archive (`*.asar`): a file, but the extension host's `fs` (Electron) presents it as a folder. Dart's
@@ -113,6 +119,40 @@ export function tomlTableStrings(text: string, table: string): Record<string, st
     return values;
 }
 
+/** `sbtIdentity`: a `build.sbt`'s top-level `name := "..."` and `version := "..."` (also `ThisBuild / ...`). */
+export function sbtIdentity(text: string): { name?: string; version?: string } {
+    const setting = (key: string): string | undefined =>
+        new RegExp(`^\\s*(?:ThisBuild\\s*/\\s*)?${key}\\s*:=\\s*"([^"]*)"`, 'm').exec(text)?.[1];
+    return { name: setting('name'), version: setting('version') };
+}
+
+/** `isMesonProjectFile`: a `meson.build` that declares `project(` (a `subdir()`'s meson.build does not). */
+export function isMesonProjectFile(file: string): boolean {
+    const text = isFile(file) ? readText(file) : undefined;
+    return text !== undefined && /^\s*project\s*\(/m.test(text);
+}
+
+/** `isCeedlingProjectFile`: a `project.yml` holding Ceedling's top-level `:project:` section. */
+export function isCeedlingProjectFile(file: string): boolean {
+    const text = isFile(file) ? readText(file) : undefined;
+    return text !== undefined && /^:project:\s*$/m.test(text);
+}
+
+/**
+ * The C / C++ build file of folder `dir` (`_nativeNature`), in tom_build_base's order: make, CMake, a Meson
+ * `meson.build` declaring `project(`, a Bazel workspace file, a Ceedling `project.yml`; undefined when none.
+ */
+export function nativeBuildFile(dir: string): string | undefined {
+    const make = ['Makefile', 'makefile', 'GNUmakefile'].find((f) => isFile(path.join(dir, f)));
+    if (make) { return make; }
+    if (isFile(path.join(dir, 'CMakeLists.txt'))) { return 'CMakeLists.txt'; }
+    if (isMesonProjectFile(path.join(dir, 'meson.build'))) { return 'meson.build'; }
+    const bazel = BAZEL_WORKSPACE_FILES.find((f) => isFile(path.join(dir, f)));
+    if (bazel) { return bazel; }
+    if (isCeedlingProjectFile(path.join(dir, CEEDLING_PROJECT_FILE))) { return CEEDLING_PROJECT_FILE; }
+    return undefined;
+}
+
 function pyprojectIdentity(text: string): { name?: string; version?: string } {
     for (const table of ['project', 'tool.poetry']) {
         const v = tomlTableStrings(text, table);
@@ -156,7 +196,7 @@ export function nativeSourceLanguages(dir: string): Set<string> {
 export function isProjectFolder(dir: string): boolean {
     if (isFile(path.join(dir, 'pubspec.yaml'))) { return true; }
     if (LANGUAGE_PROJECT_FILES.some((f) => isFile(path.join(dir, f)))) { return true; }
-    if (NATIVE_BUILD_FILES.some((f) => isFile(path.join(dir, f)))) { return nativeSourceLanguages(dir).size > 0; }
+    if (nativeBuildFile(dir) !== undefined) { return nativeSourceLanguages(dir).size > 0; }
     return false;
 }
 
@@ -238,7 +278,7 @@ interface Nature {
 }
 
 /** The rank of each primary nature (primaryProjectNature): lower wins. */
-const RANK: Record<string, number> = { flutter: 0, dart: 1, typescript: 2, javascript: 3, python: 4, java: 5, go: 6, rust: 7, cpp: 8, c: 9 };
+const RANK: Record<string, number> = { flutter: 0, dart: 1, typescript: 2, javascript: 3, python: 4, java: 5, go: 6, rust: 7, scala: 8, cpp: 9, c: 10 };
 
 function dartNature(dir: string): Nature {
     const folderName = path.basename(dir);
@@ -304,8 +344,12 @@ export function detectNatures(dir: string): Nature[] {
         const v = tomlTableStrings(readText(cargo) ?? '', 'package');
         natures.push({ name: 'rust', project: { language: 'rust', name: v.name, version: v.version, rank: RANK.rust } });
     }
-    const hasNativeBuild = NATIVE_BUILD_FILES.some((f) => isFile(path.join(dir, f)));
-    if (hasNativeBuild) {
+    const sbt = path.join(dir, 'build.sbt');
+    if (isFile(sbt)) {
+        const id = sbtIdentity(readText(sbt) ?? '');
+        natures.push({ name: 'scala', project: { language: 'scala', name: id.name, version: id.version, rank: RANK.scala } });
+    }
+    if (nativeBuildFile(dir) !== undefined) {
         const langs = nativeSourceLanguages(dir);
         if (langs.has('cpp')) { natures.push({ name: 'cpp', project: { language: 'cpp', rank: RANK.cpp } }); }
         else if (langs.has('c')) { natures.push({ name: 'c', project: { language: 'c', rank: RANK.c } }); }

@@ -55,6 +55,7 @@ const ITEM: Required<QueuedPrompt> = {
     blockedOn: 'todo x2 waits for x1 (in-progress)',
     blockedTodo: 'x2',
     holdPausedRun: true,
+    holdLentAutoSend: true,
     skippedTodos: ['x3'],
     ignoreBlockTodos: ['x4'],
     waitMessages: [{ at: AT, into: 'waitFor', text: 'still there?', answer: 'yes', resumed: true }, { at: AT, into: 'background', text: 'status?' }],
@@ -69,6 +70,10 @@ const ITEM: Required<QueuedPrompt> = {
     processRun: { quest: 'q1', state: { process: 'p', phase: 'a', step: 'b' } as never, proceedId: 'pr-1', level: 0, run: 'chg1' },
     run: 'chg1',
     processMove: { kind: 'proceed', level: 0, label: 'Proceed', to: 'phase/step' } as never,
+    control: { kind: 'notify', text: 'done: ${itemTitle}', channel: 'telegram', urgency: 'warning', title: 'Q' },
+    controlWait: 'waiting',
+    controlUntil: '2026-12-03T03:00:00.000Z',
+    controlOpenedAt: '2026-12-02T10:00:00.000Z',
     processItem: true, reloadPrompt: { windowId: 'w-1' }, answerText: 'answer',
     sentPrompts: [{ label: 'Follow-up 1', sentAt: AT, promptRef: '0123456789abcdef0123', systemRef: 'abcdef0123456789abcd', promptChars: 5, systemChars: 12 }],
     lastDispatched: { kind: 'followUp', prePromptIndex: 0, followUpIndex: 0, expandedText: 'after', transport: 'anthropic', anthropicProfileId: 'p', anthropicConfigId: 'c', iterationKey: 'k', dispatchedAt: AT },
@@ -81,6 +86,7 @@ const ITEM: Required<QueuedPrompt> = {
     retryAttempt: 2, retryUntil: AT, awaitingAnswer: true,
     inFlightRepetition: { stage: 'main', prevRepeatIndex: 0 } as never,
     todoClaim: { questId: 'q1', todoId: 'x1_a', priorStatus: 'not-started', claimedAt: AT, released: true } as never,
+    todoChatRestore: { run: 'default', values: { todo: '', reviewer: 'bob' } },
     todoIdPattern: 'x*',
     queuedBy: { quest: 'q1', run: 'r1', session: 'work' },
     itemKind: 'prefix',
@@ -117,13 +123,28 @@ describe('the queue entry schema knows every key the queue writes', () => {
         const prompts = doc['prompt-queue'] as Array<Record<string, unknown>>;
         assert.deepEqual(prompts.map((p) => p.type), ['main', 'preprompt', 'followup'], 'a main prompt, a pre-prompt, a follow-up');
         // The fixture reaches the writer's optional branches (spot checks: a key of each kind).
-        for (const key of ['soft-interrupt', 'background-wait', 'waiting-for', 'wait-messages', 'todo-claim', 'repetition-answers', 'process-run', 'process-move', 'reload-prompt', 'session', 'execution']) {
+        for (const key of ['soft-interrupt', 'background-wait', 'waiting-for', 'wait-messages', 'todo-claim', 'todo-chat-restore', 'repetition-answers', 'process-run', 'control', 'control-until', 'control-opened-at', 'reload-prompt', 'session', 'execution']) {
             assert.ok(key in prompts[0], `the main prompt carries ${key}`);
         }
         assert.ok('last-dispatched' in (prompts[0].execution as object));
         assert.deepEqual(check(doc), []);
         // The session as a bare name too (the other branch of its oneOf).
         assert.deepEqual(check(written({ ...ITEM, sessionCreate: undefined } as never)), []);
+        // A control item of another kind (vscimpb187): its `control` as written validates too.
+        const notify = written({ ...ITEM, processMove: undefined } as never);
+        assert.deepEqual((notify['prompt-queue'] as Array<Record<string, unknown>>)[0].control, { kind: 'notify', text: 'done: ${itemTitle}', title: 'Q', channel: 'telegram', urgency: 'warning' });
+        assert.deepEqual(check(notify), []);
+        assert.deepEqual(check(written({ ...ITEM, processMove: undefined, control: { kind: 'run-interrupt', run: '*', hard: true } } as never)), []);
+        // The kinds of vscimpb188, each with its fields.
+        for (const control of [
+            { kind: 'wait-todo', todo: 'q2/t1' }, { kind: 'wait-run', run: 'r2', quest: 'q2' }, { kind: 'wait-run', item: 'x' },
+            { kind: 'barrier', name: 'phase2', count: 3 }, { kind: 'wait-time', at: '03:00' }, { kind: 'wait-time', minutes: 30 },
+            { kind: 'wait-user', text: 'check', channel: 'telegram' }, { kind: 'set-variable', name: 'v', value: '', run: 'r2' },
+            { kind: 'set-aspect', aspect: 'language', choice: 'de', quest: '*' }, { kind: 'night-mode', on: true }, { kind: 'proceed', run: 'r2' },
+            { kind: 'quest-refresh' }, { kind: 'send-to-quest', quest: 'q2', send: { text: 'hi', run: 'r1' } },
+        ]) {
+            assert.deepEqual(check(written({ ...ITEM, processMove: undefined, control } as never)), [], JSON.stringify(control));
+        }
     });
 
     test('QS-2: a key the schema does not know fails', (t) => {

@@ -1,0 +1,627 @@
+/**
+ * Control items in a real prompt queue (vscimpb187; src/utils/queueControlItems.ts, the manager's
+ * `_runControlItem`, handlers/queueControlHost.ts): the manager under the vscode stub, a model turn that never
+ * answers (a turn in flight), the other windows and the silence file through a stub host.
+ *
+ *   CQ-1 this window: run-interrupt holds the run's turn at its next hold point (soft, without the 15 s limit) and
+ *        waits — `waiting for 1 run(s) to hold` — until it holds, then `sent` with its result and the run paused,
+ *        RUNS saying `interrupted by q1/r1`; run-resume releases the held turn and switches auto-send on;
+ *        run-pause / run-start switch it off and on; hard interrupt makes the turn `interrupted`, run-resume
+ *        resends it; a run the window lacks is an error on the item; the item is never sent to a model
+ *   CQ-2 another window (window-request stub): the request goes to the window holding the run; a run it lacks, a
+ *        quest with no open window are errors on the item; an interrupt waits until that window's run holds
+ *        (its state file's `busy`)
+ *   CQ-3 interrupt all: every run of this window but the item's own and every run of every other window; the
+ *        item's own run goes on to its next item
+ *   CQ-4 silence and unsilence: every run with auto-send on but the silencing one is paused, a run the user had
+ *        paused stays paused after the unsilence; timers, todo on_done and done notifications are staged and then
+ *        released; the inbox waits; the silence file is written and removed, the other windows told; a failed
+ *        item before the unsilence holds it (error) and the user is told the silence is still on
+ *   CQ-5 notify: the placeholders of the item before it; each channel through the live host — auto and telegram
+ *        to the quest's Telegram (fetch stubbed), vscode a notification, statusbar the status bar
+ *   CQ-6 the queue editor's + Control item: the run targets offered (all runs for pause / interrupt, this window's
+ *        runs but its own, the other windows' runs) and an item queued through the pick flow
+ *
+ * The kinds of vscimpb188 — the waiting ones hold no model turn, show what they wait for on the item and in RUNS
+ * (`waiting for event`), and end when their status is changed by hand:
+ *
+ *   CQ-7  wait-todo: waits while the todo (this quest or another) is open, goes on once it is completed or
+ *         cancelled (the todo file rewritten; the wait woken); an unknown todo is an error
+ *   CQ-8  wait-run: waits while another run of this window has work, goes on once it is idle (a paused run with
+ *         nothing left counts); an item of this window until it is sent; another window's run by its state
+ *         (`running` → `idle`); its own run, an unknown run or quest are errors
+ *   CQ-9  barrier: two lanes of this window wait for each other (`BARRIER phase2 1/2`) and go on together; with
+ *         `count: 3` they wait for a third lane, another window's (its file), and a lane of a window that is gone
+ *         is left out; the files say reached, then went on
+ *   CQ-10 wait-time: waits until its time (`WAITING UNTIL …`), fixed when the lane reached it and kept on the item;
+ *         RUNS says `waiting for event`; a status changed by hand abandons the wait (the status stays, the time
+ *         is dropped)
+ *   CQ-11 wait-user: the checkpoint opens once (USER NOTIFICATIONS through the host, with its channel) and waits for
+ *         Continue (continueCheckpoint); a second Continue is refused; passed, it is closed
+ *   CQ-12 the acting kinds through the host: set-variable (here in the item's run, another window's run), set-aspect
+ *         and night-mode (here, every open window), proceed (here, another window), send-to-quest, quest-refresh
+ *         (the refresh prompt dispatched, the refresh recorded); a host refusal is the item's error; a run the
+ *         target lacks is an error
+ *   CQ-13 the + Control item menu queues the new kinds (wait-time from `30m`, a checkpoint with its channel)
+ */
+
+import test, { after, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+
+const SANDBOX = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'queue-control-')));
+const WS = path.join(SANDBOX, 'ws');
+const HOME = path.join(SANDBOX, 'home');
+const QUEST = 'q1';
+const EXT_ROOT = path.resolve(__dirname, '..', '..', '..');
+/* eslint-disable @typescript-eslint/naming-convention -- config keys */
+const CONFIG = JSON.stringify({
+    anthropic: {
+        apiKeyEnvVar: 'TOM_TEST_ANTHROPIC_KEY',
+        profiles: [{ id: 'sdk', name: 'SDK', systemPrompt: '', configurationId: 'c-sdk' }],
+        configurations: [{ id: 'c-sdk', name: 'Agent SDK', model: 'claude-test', transport: 'agentSdk' }],
+    },
+}, null, 2);
+/* eslint-enable @typescript-eslint/naming-convention */
+for (const [rel, text] of [[`_ai/quests/${QUEST}/overview.${QUEST}.md`, '# Q1\n'], ['.tom/tom_vscode_extension.json', CONFIG]]) {
+    const abs = path.join(WS, rel);
+    fs.mkdirSync(path.dirname(abs), { recursive: true });
+    fs.writeFileSync(abs, text);
+}
+fs.mkdirSync(HOME, { recursive: true });
+process.env.HOME = HOME;
+process.env.USERPROFILE = HOME;
+process.env.TOM_TEST_ANTHROPIC_KEY = 'test-key';
+
+import { installVscodeStub } from './_vscode-stub.js';
+const vscodeStub = installVscodeStub({ workspaceFolders: [WS] });
+(vscodeStub.stub.workspace as Record<string, unknown>).workspaceFile = { fsPath: path.join(WS, `${QUEST}.code-workspace`), scheme: 'file' };
+
+import { ChatVariablesStore } from '../../managers/chatVariablesStore.js';
+import { TimerEngine } from '../../managers/timerEngine.js';
+import { PromptQueueManager, type ControlWindow, type QueuedPrompt, type QueueControlHost } from '../../managers/promptQueueManager.js';
+import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
+import { setExtensionPath } from '../../handlers/handler_shared.js';
+import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
+import { SoftInterruptRegistry } from '../../services/softInterrupt.js';
+import { configureWorkspaceSilence, readWorkspaceSilence, type WorkspaceSilence } from '../../services/workspaceSilence.js';
+import { configureQueueBarriers, readBarrierParticipants, writeBarrierParticipant } from '../../services/queueBarriers.js';
+import { runActivityEntries } from '../../utils/runActivity.js';
+import { QuestRefreshStore } from '../../managers/questRefreshStore.js';
+import { controlText, validateQueueControl } from '../../utils/queueControlItems.js';
+import { controlTargetPicks, liveQueueControlHost, pickAndQueueControlItem } from '../../handlers/queueControlHost.js';
+import { registerToolPorts } from '../toolPorts.js';
+
+const subscriptions: Array<{ dispose(): void }> = [];
+(function start(): void {
+    const storage = path.join(SANDBOX, 'storage');
+    fs.mkdirSync(storage, { recursive: true });
+    const memento = (): unknown => {
+        const values = new Map<string, unknown>();
+        return { get: (k: string, d?: unknown) => values.has(k) ? values.get(k) : d, update: async (k: string, v: unknown) => { values.set(k, v); }, keys: () => [...values.keys()], setKeysForSync: () => undefined };
+    };
+    const context = {
+        subscriptions, extensionPath: EXT_ROOT, extensionUri: { fsPath: EXT_ROOT, scheme: 'file' },
+        globalStorageUri: { fsPath: storage, scheme: 'file' }, storageUri: { fsPath: storage, scheme: 'file' },
+        logUri: { fsPath: storage, scheme: 'file' }, globalStoragePath: storage, storagePath: storage, logPath: storage,
+        globalState: memento(), workspaceState: memento(), asAbsolutePath: (rel: string) => path.join(EXT_ROOT, rel),
+    } as never;
+    setExtensionPath(EXT_ROOT);
+    TomAiConfiguration.init(context);
+    ChatVariablesStore.init(context);
+    TimerEngine.init(context);
+    PromptQueueManager.init(context);
+})();
+configureWorkspaceSilence(path.join(SANDBOX, 'windows'));
+configureQueueBarriers(path.join(SANDBOX, 'windows'));
+
+// A model turn that never answers: the item stays `sending` with its answer in flight.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const handler = AnthropicHandler.instance as any;
+const originalSend = handler.sendMessage;
+handler.sendMessage = () => new Promise(() => undefined);
+
+// The other windows of this machine and what they were asked.
+let others: ControlWindow[] = [];
+const requests: string[] = [];
+const published: Array<WorkspaceSilence | undefined> = [];
+const notified: Array<Record<string, unknown>> = [];
+const host: QueueControlHost = {
+    ownWindowId: () => 'w-own',
+    windows: () => others,
+    requestRunControl: (windowId, action, run, opts) => { requests.push(`${windowId} ${action} ${run}${opts.hard ? ' hard' : ''} by ${opts.by}`); return true; },
+    publishSilence: (silence) => {
+        published.push(silence);
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        (require('../../services/workspaceSilence.js') as typeof import('../../services/workspaceSilence')).writeWorkspaceSilence(silence);
+        return others.length;
+    },
+    notify: async (input) => { notified.push({ ...input }); },
+    holdTimeout: async () => 'wait',
+    // The acting kinds (vscimpb188): what they asked of which window; `refuse` makes the next call fail.
+    setChatVariable: async (windowId, run, name, value, by) => act(`${windowId || 'here'} set ${name}=${value} in ${run} by ${by}`),
+    setAspectChoice: async (windowId, aspect, choice) => act(`${windowId || 'here'} aspect ${aspect}=${choice}`),
+    setNightMode: async (windowId, on) => act(`${windowId || 'here'} night ${on ? 'on' : 'off'}`),
+    proceed: async (windowId, run, by) => act(`${windowId || 'here'} proceed ${run} by ${by}`),
+    sendToQuest: async (quest, send) => act(`send ${quest} ${JSON.stringify(send)}`),
+    checkpoint: (info) => { checkpoints.push(`${info.open ? 'open' : 'passed'} ${info.itemId} ${info.text}${info.channel ? ` (${info.channel})` : ''}`); },
+};
+const acted: string[] = [];
+const checkpoints: string[] = [];
+let refuse: string | undefined;
+async function act(what: string): Promise<{ ok: true } | { ok: false; error: string }> {
+    acted.push(what);
+    if (refuse) { const error = refuse; refuse = undefined; return { ok: false, error }; }
+    return { ok: true };
+}
+
+const queue = (): PromptQueueManager => PromptQueueManager.instance;
+queue().setControlHost(host);
+(queue() as unknown as { _controlPollMs: number })._controlPollMs = 10;
+
+after(() => {
+    handler.sendMessage = originalSend;
+    for (const stop of [() => PromptQueueManager.instance.dispose(), () => TimerEngine.instance.dispose()]) {
+        try { stop(); } catch { /* not started */ }
+    }
+    for (const s of subscriptions.splice(0)) { try { s.dispose(); } catch { /* already gone */ } }
+    configureWorkspaceSilence(undefined);
+    vscodeStub.restore();
+    fs.rmSync(SANDBOX, { recursive: true, force: true });
+});
+
+const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+async function until(what: string, cond: () => boolean, ms = 4000): Promise<void> {
+    const end = Date.now() + ms;
+    while (!cond()) {
+        if (Date.now() > end) { throw new Error(`timed out waiting for ${what}`); }
+        await wait(10);
+    }
+}
+const byId = (id: string): QueuedPrompt => queue().items.find((i) => i.id === id)!;
+function clear(): void {
+    for (const i of [...queue().items]) { SoftInterruptRegistry.instance.clear(i.id); queue().remove(i.id); }
+    for (const run of queue().knownRuns()) { queue().setRunAutoSend(run, false); }
+    requests.length = 0;
+    published.length = 0;
+    notified.length = 0;
+    acted.length = 0;
+    checkpoints.length = 0;
+    refuse = undefined;
+    others = [];
+}
+
+/** Write todo file `todos.<quest>.todo.yaml` with `todos` (id → status). */
+function writeTodos(quest: string, todos: Record<string, string>): void {
+    const dir = path.join(WS, '_ai', 'quests', quest);
+    fs.mkdirSync(dir, { recursive: true });
+    if (!fs.existsSync(path.join(dir, `overview.${quest}.md`))) { fs.writeFileSync(path.join(dir, `overview.${quest}.md`), `# ${quest}\n`); }
+    const body = Object.entries(todos).map(([id, status]) => `  - id: ${id}\n    title: Todo ${id}\n    status: ${status}\n`).join('');
+    fs.writeFileSync(path.join(dir, `todos.${quest}.todo.yaml`), `todos:\n${body}`);
+}
+
+/** The RUNS entry of `run` as this window writes it. */
+function runsEntry(run: string): { state: string; detail?: string; busy?: true } {
+    return runActivityEntries([{ run }], queue().items as never, [], queue().heldRuns)[0];
+}
+
+/** A prompt in `run` whose turn is out (sending, its answer in flight). */
+async function turnInFlight(run: string): Promise<QueuedPrompt> {
+    const item = await queue().enqueue({ originalText: `work in ${run}`, run, initialStatus: 'pending', deferSend: true });
+    queue().setRunAutoSend(run, true);
+    await until(`${item.id} sending`, () => byId(item.id).status === 'sending' && byId(item.id).awaitingAnswer === true);
+    return byId(item.id);
+}
+
+/** A control item queued at the end of `run` (auto-send on there): it runs when its lane reaches it. */
+async function control(run: string, raw: Record<string, unknown>): Promise<QueuedPrompt> {
+    const checked = validateQueueControl(raw);
+    assert.ok(checked.ok, checked.ok ? '' : checked.error);
+    const item = await queue().enqueue({ originalText: controlText(checked.control), control: checked.control, run, initialStatus: 'pending', deferSend: true });
+    // Auto-Pause off: a lane whose next item is staged stays on, as the item's run does in use (its next item pending).
+    queue().setRunQueueSettings(run, { autoSend: true, autoPause: false });
+    void queue().sendNext();
+    return item;
+}
+const done = (item: QueuedPrompt): Promise<void> => until(`${item.id} done`, () => byId(item.id).status === 'sent' || byId(item.id).status === 'error');
+
+describe('control items in the prompt queue', () => {
+    test('CQ-1: run control in this window', async () => {
+        clear();
+        const work = await turnInFlight('r2');
+        const interrupt = await control('r1', { kind: 'run-interrupt', run: 'r2' });
+        await until('the interrupt to wait', () => byId(interrupt.id).controlWait === 'waiting for 1 run(s) to hold: r2');
+        assert.equal(byId(interrupt.id).status, 'sending');
+        const soft = SoftInterruptRegistry.instance.stateOf(work.id);
+        assert.ok(soft, 'a soft interrupt was requested');
+        assert.equal(soft.unlimited, true, 'held at the next hold point without the 15 s limit');
+        assert.ok(queue().heldRuns.includes('r2'), 'the run is paused');
+        SoftInterruptRegistry.instance.markHeld(work.id, 'question');
+        await done(interrupt);
+        assert.equal(byId(interrupt.id).status, 'sent');
+        assert.equal(byId(interrupt.id).answerText, 'interrupted run r2');
+        assert.equal(queue().controlNotes.r2, 'interrupted by q1/r1');
+        assert.equal(byId(work.id).status, 'sending', 'held, not cut');
+
+        const resume = await control('r1', { kind: 'run-resume', run: 'r2' });
+        await done(resume);
+        assert.equal(byId(resume.id).answerText, 'resumed run r2');
+        assert.ok(!queue().heldRuns.includes('r2'), 'auto-send on');
+        assert.equal(queue().controlNotes.r2, undefined);
+
+        const pause = await control('r1', { kind: 'run-pause', run: 'r2' });
+        await done(pause);
+        assert.equal(byId(pause.id).answerText, 'paused run r2');
+        assert.ok(queue().heldRuns.includes('r2'));
+        assert.equal(queue().controlNotes.r2, 'paused by q1/r1');
+        const start = await control('r1', { kind: 'run-start', run: 'r2' });
+        await done(start);
+        assert.ok(!queue().heldRuns.includes('r2'));
+
+        const hard = await control('r1', { kind: 'run-interrupt', run: 'r2', hard: true });
+        await done(hard);
+        assert.equal(byId(hard.id).status, 'sent');
+        assert.equal(byId(work.id).status, 'interrupted', 'cancelled now');
+        const again = await control('r1', { kind: 'run-resume', run: 'r2' });
+        await done(again);
+        await until('the interrupted item resent', () => byId(work.id).status === 'sending');
+
+        const missing = await control('r1', { kind: 'run-pause', run: 'nope' });
+        await done(missing);
+        assert.equal(byId(missing.id).status, 'error');
+        assert.match(String(byId(missing.id).error), /this window has no run "nope"/);
+        assert.equal(byId(missing.id).lastDispatched, undefined, 'never sent to a model');
+    });
+
+    test('CQ-2: another window', async () => {
+        clear();
+        others = [{ windowId: 'w-b', quest: 'q2', runs: [{ run: 'main', busy: true }, { run: 'side' }] }];
+        const pause = await control('r1', { kind: 'run-pause', quest: 'q2', run: 'main' });
+        await done(pause);
+        assert.equal(byId(pause.id).answerText, 'paused run main of q2');
+        assert.deepEqual(requests, ['w-b pause main by q1/r1']);
+        const lacking = await control('r1', { kind: 'run-start', quest: 'q2', run: 'nope' });
+        await done(lacking);
+        assert.match(String(byId(lacking.id).error), /the window of "q2" has no run "nope"; its runs: main, side/);
+        queue().remove(lacking.id); // an error holds the items after it in its run
+        const closed = await control('r1', { kind: 'run-start', quest: 'q9', run: 'main' });
+        await done(closed);
+        assert.match(String(byId(closed.id).error), /no open window of quest "q9" on this machine/);
+        queue().remove(closed.id);
+        requests.length = 0;
+        const interrupt = await control('r1', { kind: 'run-interrupt', quest: 'q2', run: 'main' });
+        await until('waiting for the other window', () => /waiting for 1 run\(s\) to hold: main \(q2\)/.test(byId(interrupt.id).controlWait ?? ''));
+        assert.deepEqual(requests, ['w-b interrupt main by q1/r1']);
+        others = [{ windowId: 'w-b', quest: 'q2', runs: [{ run: 'main' }, { run: 'side' }] }];
+        await done(interrupt);
+        assert.equal(byId(interrupt.id).answerText, 'interrupted run main of q2');
+    });
+
+    test('CQ-3: interrupt all spares the item\'s own run', async () => {
+        clear();
+        others = [{ windowId: 'w-b', quest: 'q2', runs: [{ run: 'main' }] }];
+        await queue().enqueue({ originalText: 'staged in r3', run: 'r3', initialStatus: 'staged' });
+        queue().setRunAutoSend('r3', true);
+        const all = await control('r1', { kind: 'run-interrupt', run: '*' });
+        const next = await queue().enqueue({ originalText: 'the reconcile prompt', run: 'r1', initialStatus: 'staged' });
+        await done(all);
+        assert.equal(byId(all.id).status, 'sent', String(byId(all.id).error));
+        assert.match(String(byId(all.id).answerText), /^interrupted \d+ run\(s\) in 2 window\(s\)$/);
+        assert.ok(queue().heldRuns.includes('r3'), 'another run of this window paused');
+        assert.ok(!queue().heldRuns.includes('r1'), 'its own run goes on');
+        assert.deepEqual(requests, ['w-b interrupt main by q1/r1']);
+        assert.equal(byId(next.id).status, 'staged', 'the next item of its run is next in its lane');
+    });
+
+    test('CQ-4: silence and unsilence', async () => {
+        clear();
+        others = [{ windowId: 'w-b', quest: 'q2', runs: [{ run: 'main' }] }];
+        for (const run of ['default', 'r3', 'r2']) { await queue().enqueue({ originalText: `idle in ${run}`, run, initialStatus: 'staged' }); }
+        queue().setRunAutoSend('default', true);
+        queue().setRunAutoSend('r3', true);
+        queue().setRunAutoSend('r2', false); // paused by the user before the silence
+        const silence = await control('rec', { kind: 'silence' });
+        const reconcile = await queue().enqueue({ originalText: 'the reconcile prompt', run: 'rec', initialStatus: 'staged' });
+        const unsilence = await queue().enqueue({ originalText: controlText({ kind: 'unsilence' }), control: { kind: 'unsilence' }, run: 'rec', initialStatus: 'pending' });
+        await done(silence);
+        assert.equal(byId(silence.id).status, 'sent', String(byId(silence.id).error));
+        assert.match(String(byId(silence.id).answerText), /^silenced the workspace: \d+ run\(s\) held in 2 window\(s\)$/);
+        assert.equal(readWorkspaceSilence()?.run, 'rec', 'the silence file');
+        assert.equal(published[0]?.itemId, silence.id);
+        assert.equal(queue().silence?.quest, 'q1');
+        assert.ok(queue().heldRuns.includes('default') && queue().heldRuns.includes('r3') && queue().heldRuns.includes('r2'));
+        assert.ok(!queue().heldRuns.includes('rec'), 'the silencing run goes on');
+        // Automatic sources are held: staged, released by the unsilence.
+        const timed = await queue().enqueue({ originalText: 'a timer', type: 'timed', initialStatus: 'pending' });
+        const onDone = await queue().enqueueNext({ originalText: 'an on_done', automatic: true });
+        const doneNote = await queue().enqueue({ originalText: 'a done notification', notificationOf: 'x', initialStatus: 'pending' });
+        assert.deepEqual([timed, onDone, doneNote].map((i) => byId(i.id).status), ['staged', 'staged', 'staged']);
+        assert.equal(await queue().takeInbox(), 0, 'incoming items wait in the inbox');
+        assert.equal(byId(unsilence.id).status, 'pending', 'waits for the reconcile');
+
+        byId(reconcile.id).status = 'sent';
+        await queue().sendNext();
+        await done(unsilence);
+        assert.equal(byId(unsilence.id).status, 'sent', String(byId(unsilence.id).error));
+        assert.equal(queue().silence, undefined);
+        assert.equal(readWorkspaceSilence(), undefined, 'the file removed');
+        assert.equal(published.at(-1), undefined, 'the other windows told');
+        assert.ok(!queue().heldRuns.includes('default') && !queue().heldRuns.includes('r3'), 'what it paused resumes');
+        assert.ok(queue().heldRuns.includes('r2'), 'a run the user had paused stays paused');
+        // Released: pending again, and a run with auto-send on starts its item at once.
+        for (const i of [timed, onDone, doneNote]) { assert.ok(['pending', 'sending'].includes(byId(i.id).status), `${i.originalText}: ${byId(i.id).status}`); }
+
+        // A failed reconcile: the unsilence is held, the user told the silence is still on.
+        clear();
+        const s2 = await control('rec', { kind: 'silence' });
+        const failing = await queue().enqueue({ originalText: 'a reconcile that fails', run: 'rec', initialStatus: 'staged' });
+        const lift = await queue().enqueue({ originalText: controlText({ kind: 'unsilence' }), control: { kind: 'unsilence' }, run: 'rec', initialStatus: 'pending' });
+        await done(s2);
+        byId(failing.id).status = 'error';
+        byId(failing.id).error = 'exit 3, dirty work';
+        await queue().sendNext();
+        await done(lift);
+        assert.equal(byId(lift.id).status, 'error');
+        assert.match(String(byId(lift.id).error), new RegExp(`held: item ${failing.id} before it in run rec failed`));
+        assert.ok(queue().silence, 'still silenced');
+        assert.ok(notified.some((n) => n.title === 'The workspace is still silenced'), JSON.stringify(notified));
+        queue().liftSilence();
+        assert.equal(queue().silence, undefined);
+    });
+
+    test('CQ-5: notify', async () => {
+        clear();
+        const before = await queue().enqueue({ originalText: 'Build the binaries\nwith details', run: 'r1', initialStatus: 'staged' });
+        const n = await queue().enqueue({
+            originalText: 'notify', control: { kind: 'notify', text: '${quest}/${run}: ${itemTitle} — ${itemOutcome}', channel: 'telegram', urgency: 'warning', title: 'Done ${run}' },
+            run: 'r1', initialStatus: 'pending',
+        });
+        byId(before.id).status = 'sent';
+        queue().setRunAutoSend('r1', true);
+        await queue().sendNext();
+        await done(n);
+        assert.equal(byId(n.id).status, 'sent', String(byId(n.id).error));
+        assert.deepEqual(notified, [{ message: 'q1/r1: Build the binaries — done', title: 'Done r1', channel: 'telegram', urgency: 'warning' }]);
+        assert.equal(byId(n.id).answerText, 'notified (telegram): q1/r1: Build the binaries — done');
+
+        // Each channel through the live host (tomAi_notifyUser's channels), Telegram stubbed.
+        const posts: string[] = [];
+        const realFetch = globalThis.fetch;
+        globalThis.fetch = (async (url: string) => { posts.push(String(url)); return { ok: true, status: 200 } as Response; }) as typeof fetch;
+        registerToolPorts({ telegramNotifyTarget: () => ({ token: 'tok-1', chatId: 7 }) });
+        try {
+            const live = liveQueueControlHost('w-own');
+            vscodeStub.spies.clear();
+            for (const channel of ['auto', 'telegram', 'vscode', 'statusbar'] as const) {
+                await live.notify({ message: `via ${channel}`, channel, urgency: 'info' });
+            }
+            assert.deepEqual(posts, ['https://api.telegram.org/bottok-1/sendMessage', 'https://api.telegram.org/bottok-1/sendMessage'], 'auto and telegram');
+            assert.equal(vscodeStub.spies.byMethod('window.showInformationMessage').length, 1, 'vscode');
+            assert.equal(vscodeStub.spies.byMethod('window.setStatusBarMessage').length, 1, 'statusbar');
+        } finally {
+            globalThis.fetch = realFetch;
+        }
+    });
+
+    test('CQ-6: the queue editor\'s + Control item', async () => {
+        clear();
+        const windows: ControlWindow[] = [{ windowId: 'w-b', quest: 'q2', runs: [{ run: 'main' }] }];
+        const labels = (kind: Parameters<typeof controlTargetPicks>[0]): string[] => controlTargetPicks(kind, 'r1', 'q1', ['default', 'r1', 'r2'], windows).map((p) => `${p.run}|${p.quest ?? ''}`);
+        assert.deepEqual(labels('run-pause'), ['*|', 'default|', 'r2|', 'main|q2'], 'all runs, this window but its own run, the other windows');
+        assert.deepEqual(labels('run-start'), ['default|', 'r1|', 'r2|', 'main|q2'], 'no all runs; its own run may be started');
+        // The pick flow: kind, target, how — answered by the stubbed QuickPicks in order.
+        const answers: unknown[] = [];
+        const win = vscodeStub.stub.window as Record<string, unknown>;
+        const realPick = win.showQuickPick;
+        win.showQuickPick = async (items: Array<Record<string, unknown>>) => {
+            const want = answers.shift();
+            return items.find((i) => (typeof want === 'function' ? (want as (x: Record<string, unknown>) => boolean)(i) : false));
+        };
+        try {
+            answers.push((i: Record<string, unknown>) => i.controlKind === 'run-interrupt', (i: Record<string, unknown>) => i.run === '*', (i: Record<string, unknown>) => i.hard === true);
+            const id = await pickAndQueueControlItem('r1', 'w-own');
+            assert.ok(id);
+            assert.deepEqual(byId(id!).control, { kind: 'run-interrupt', run: '*', hard: true });
+            assert.equal(byId(id!).originalText, '⛔ interrupt every run of every open window but this one (hard: cancelled now)');
+            assert.equal(byId(id!).run, 'r1');
+        } finally {
+            win.showQuickPick = realPick;
+        }
+    });
+});
+
+describe('the further control kinds (vscimpb188)', () => {
+    const waitText = (id: string, re: RegExp): Promise<void> => until(`${id} waits ${re}`, () => re.test(byId(id).controlWait ?? ''));
+
+    test('CQ-7: wait-todo', async () => {
+        clear();
+        writeTodos(QUEST, { t1: 'in-progress' });
+        writeTodos('q9', { x1: 'not-started' });
+        const here = await control('r1', { kind: 'wait-todo', todo: 't1' });
+        const there = await control('r2', { kind: 'wait-todo', todo: 'q9/x1' });
+        await waitText(here.id, /^WAITING FOR TODO q1\/t1 \(in-progress\)$/);
+        await waitText(there.id, /^WAITING FOR TODO q9\/x1 \(not-started\)$/);
+        assert.equal(byId(here.id).status, 'sending');
+        assert.deepEqual(runsEntry('r1'), { run: 'r1', state: 'waiting for event', detail: 'WAITING FOR TODO q1/t1 (in-progress)', pending: 0 } as never);
+        writeTodos(QUEST, { t1: 'completed' });
+        writeTodos('q9', { x1: 'cancelled' });
+        queue().wakeControlWaits();
+        await done(here);
+        await done(there);
+        assert.deepEqual([byId(here.id).status, byId(here.id).answerText], ['sent', 'todo q1/t1 is completed']);
+        assert.equal(byId(there.id).answerText, 'todo q9/x1 is cancelled');
+        const unknown = await control('r1', { kind: 'wait-todo', todo: 'nope' });
+        await done(unknown);
+        assert.equal(byId(unknown.id).error, 'no todo q1/nope');
+    });
+
+    test('CQ-8: wait-run', async () => {
+        clear();
+        const work = await turnInFlight('r2');
+        const w = await control('r1', { kind: 'wait-run', run: 'r2' });
+        await waitText(w.id, /^WAITING FOR RUN r2 \(running\)$/);
+        byId(work.id).status = 'sent';
+        queue().setRunAutoSend('r2', false);
+        queue().wakeControlWaits();
+        await done(w);
+        assert.equal(byId(w.id).answerText, 'run r2 is idle', 'a paused run with nothing left is idle');
+        // An item of this window.
+        const staged = await queue().enqueue({ originalText: 'later', run: 'r3', initialStatus: 'staged' });
+        const forItem = await control('r1', { kind: 'wait-run', item: staged.id });
+        await waitText(forItem.id, new RegExp(`^WAITING FOR ITEM ${staged.id} \\(staged\\)$`));
+        byId(staged.id).status = 'sent';
+        queue().wakeControlWaits();
+        await done(forItem);
+        assert.equal(byId(forItem.id).answerText, `item ${staged.id} is sent`);
+        // Another window's run, by its state file.
+        others = [{ windowId: 'w-b', quest: 'q2', runs: [{ run: 'main', state: 'running' }] }];
+        const remote = await control('r1', { kind: 'wait-run', run: 'main', quest: 'q2' });
+        await waitText(remote.id, /^WAITING FOR RUN main \(q2\): running$/);
+        others = [{ windowId: 'w-b', quest: 'q2', runs: [{ run: 'main', state: 'idle' }] }];
+        queue().wakeControlWaits();
+        await done(remote);
+        assert.equal(byId(remote.id).answerText, 'run main of q2 is idle');
+        for (const [raw, error] of [
+            [{ kind: 'wait-run', run: 'r1' }, /cannot wait for its own run r1/],
+            [{ kind: 'wait-run', run: 'zz' }, /this window has no run "zz"/],
+            [{ kind: 'wait-run', run: 'main', quest: 'q7' }, /no open window of quest "q7"/],
+        ] as Array<[Record<string, unknown>, RegExp]>) {
+            const bad = await control('r1', raw);
+            await done(bad);
+            assert.match(String(byId(bad.id).error), error);
+            queue().remove(bad.id);
+        }
+    });
+
+    test('CQ-9: barrier', async () => {
+        clear();
+        // r2 has a staged item before its barrier: r1 reaches the barrier first and waits for r2.
+        const before = await queue().enqueue({ originalText: 'r2 work', run: 'r2', initialStatus: 'staged' });
+        // Without `count` a barrier waits for the lanes that hold one: r2's is queued before r1 reaches its own.
+        const b2 = await control('r2', { kind: 'barrier', name: 'phase2' });
+        const b1 = await control('r1', { kind: 'barrier', name: 'phase2' });
+        await waitText(b1.id, /^BARRIER phase2 1\/2$/);
+        const files = readBarrierParticipants('phase2');
+        assert.deepEqual(files.map((p) => `${p.run}:${p.reached}`).sort(), ['r1:true', 'r2:false'], 'the lane still to come is waited for');
+        byId(before.id).status = 'sent';
+        await queue().sendNext();
+        await done(b1);
+        await done(b2);
+        assert.equal(byId(b1.id).answerText, 'passed barrier phase2 (2 lane(s))');
+        assert.equal(byId(b2.id).answerText, 'passed barrier phase2 (2 lane(s))');
+        assert.ok(readBarrierParticipants('phase2').every((p) => !!p.releasedAt), 'both went on');
+
+        // count 3: a lane of another window (alive) completes it; a gone window's lane is left out.
+        clear();
+        others = [{ windowId: 'w-b', quest: 'q2', runs: [{ run: 'main' }] }];
+        writeBarrierParticipant('sync3', { windowId: 'w-gone', quest: 'q8', run: 'x', itemId: 'g1', reached: false });
+        const c1 = await control('r1', { kind: 'barrier', name: 'sync3', count: 3 });
+        const c2 = await control('r2', { kind: 'barrier', name: 'sync3', count: 3 });
+        await waitText(c1.id, /^BARRIER sync3 2\/3$/);
+        writeBarrierParticipant('sync3', { windowId: 'w-b', quest: 'q2', run: 'main', itemId: 'remote1', reached: true, reachedAt: new Date().toISOString() });
+        queue().wakeControlWaits();
+        await done(c1);
+        await done(c2);
+        assert.equal(byId(c1.id).answerText, 'passed barrier sync3 (3 lane(s))');
+    });
+
+    test('CQ-10: wait-time', async () => {
+        clear();
+        const w = await control('r1', { kind: 'wait-time', minutes: 0.004 });
+        await waitText(w.id, /^WAITING UNTIL \d\d:\d\d \(in \d+ s\)$/);
+        assert.ok(byId(w.id).controlUntil, 'its time is fixed on the item');
+        const entry = runsEntry('r1');
+        assert.equal(entry.state, 'waiting for event');
+        assert.match(String(entry.detail), /^WAITING UNTIL/);
+        assert.equal(entry.busy, undefined, 'no model turn held');
+        await done(w);
+        assert.match(String(byId(w.id).answerText), /^waited until /);
+        // Abandoned by hand: the status set stays, the time is dropped.
+        const long = await control('r1', { kind: 'wait-time', at: '2099-01-01T00:00' });
+        await waitText(long.id, /^WAITING UNTIL 2099-01-01 00:00/);
+        assert.deepEqual(queue().changeItemStatus(long.id, 'staged'), { ok: true });
+        await wait(80);
+        assert.equal(byId(long.id).status, 'staged');
+        assert.equal(byId(long.id).controlUntil, undefined);
+        assert.equal(byId(long.id).controlWait, undefined);
+    });
+
+    test('CQ-11: wait-user', async () => {
+        clear();
+        const c = await control('r1', { kind: 'wait-user', text: 'Check the reconcile log', channel: 'telegram' });
+        await waitText(c.id, /^WAITING FOR YOU: Check the reconcile log — Continue here or in USER NOTIFICATIONS$/);
+        assert.deepEqual(checkpoints, [`open ${c.id} Check the reconcile log (telegram)`]);
+        assert.ok(byId(c.id).controlOpenedAt);
+        assert.equal(queue().continueCheckpoint('nope'), false);
+        assert.equal(queue().continueCheckpoint(c.id), true);
+        await done(c);
+        assert.equal(byId(c.id).answerText, 'you continued');
+        assert.deepEqual(checkpoints, [`open ${c.id} Check the reconcile log (telegram)`, `passed ${c.id} Check the reconcile log (telegram)`]);
+        assert.equal(queue().continueCheckpoint(c.id), false, 'no longer waiting');
+    });
+
+    test('CQ-12: the acting kinds', async () => {
+        clear();
+        others = [{ windowId: 'w-b', quest: 'q2', runs: [{ run: 'main' }, { run: 'default' }] }];
+        const run = async (raw: Record<string, unknown>): Promise<QueuedPrompt> => { const i = await control('r1', raw); await done(i); return byId(i.id); };
+        assert.equal((await run({ kind: 'set-variable', name: 'phase', value: 'two' })).answerText, 'set phase = "two" in run r1');
+        assert.equal((await run({ kind: 'set-variable', name: 'phase', value: '', quest: 'q2', run: 'main' })).answerText, 'deleted phase in run main of q2');
+        assert.equal((await run({ kind: 'set-aspect', aspect: 'language', choice: 'de', quest: '*' })).answerText, 'guideline choice language = de in 2 window(s)');
+        assert.equal((await run({ kind: 'night-mode', on: true })).answerText, 'night mode on in 1 window(s)');
+        assert.equal((await run({ kind: 'proceed', run: 'main', quest: 'q2' })).answerText, 'proceeded run main of q2');
+        assert.equal((await run({ kind: 'send-to-quest', quest: 'q2', send: { text: 'hello', run: 'main' } })).answerText, 'sent to q2');
+        assert.deepEqual(acted, [
+            'here set phase=two in r1 by q1/r1',
+            'w-b set phase= in main by q1/r1',
+            'here aspect language=de',
+            'w-b aspect language=de',
+            'here night on',
+            'w-b proceed main by q1/r1',
+            'send q2 {"text":"hello","run":"main"}',
+        ]);
+        refuse = 'unknown aspect "nope"';
+        const refused = await run({ kind: 'set-aspect', aspect: 'nope', choice: 'x' });
+        assert.deepEqual([refused.status, refused.error], ['error', 'unknown aspect "nope"']);
+        queue().remove(refused.id);
+        const lacking = await run({ kind: 'proceed', run: 'zz' });
+        assert.match(String(lacking.error), /this window has no run "zz"/);
+        queue().remove(lacking.id);
+        // The quest refresh: run now, recorded (the configured refresh prompt is blank here: trim and reset only).
+        const realSend = handler.sendMessage;
+        handler.sendMessage = async () => ({ text: 'refreshed', turnsUsed: 1, toolCallCount: 0 });
+        try {
+            const r = await run({ kind: 'quest-refresh' });
+            assert.deepEqual([r.status, r.answerText], ['sent', 'refreshed quest q1']);
+            assert.ok(QuestRefreshStore.instance.lastRefreshAt('anthropic', QUEST), 'the refresh is recorded');
+        } finally { handler.sendMessage = realSend; }
+    });
+
+    test('CQ-13: the + Control item menu queues the new kinds', async () => {
+        clear();
+        const win = vscodeStub.stub.window as Record<string, unknown>;
+        const [realPick, realInput] = [win.showQuickPick, win.showInputBox];
+        const picks: Array<(i: Record<string, unknown>) => boolean> = [];
+        const inputs: string[] = [];
+        win.showQuickPick = async (items: Array<Record<string, unknown>>) => { const want = picks.shift(); return want ? items.find(want) : undefined; };
+        win.showInputBox = async () => inputs.shift();
+        try {
+            picks.push((i) => i.controlKind === 'wait-time');
+            inputs.push('30m');
+            const t = await pickAndQueueControlItem('r1', 'w-own');
+            assert.deepEqual(byId(t!).control, { kind: 'wait-time', minutes: 30 });
+            picks.push((i) => i.controlKind === 'wait-user', (i) => i.channel === 'telegram');
+            inputs.push('Look at the build');
+            const c = await pickAndQueueControlItem('r1', 'w-own');
+            assert.deepEqual(byId(c!).control, { kind: 'wait-user', text: 'Look at the build', channel: 'telegram' });
+            picks.push((i) => i.controlKind === 'night-mode', (i) => i.quest === '*', (i) => i.on === false);
+            const n = await pickAndQueueControlItem('r1', 'w-own');
+            assert.deepEqual(byId(n!).control, { kind: 'night-mode', quest: '*', on: false });
+        } finally {
+            win.showQuickPick = realPick;
+            win.showInputBox = realInput;
+            for (const i of [...queue().items]) { queue().remove(i.id); }
+        }
+    });
+});

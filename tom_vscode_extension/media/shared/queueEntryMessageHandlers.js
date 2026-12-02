@@ -3,9 +3,8 @@
 // queueEntryMessageHandlers — extracted verbatim from queueEntryMessageHandlers() in src/handlers/queueEntryComponent.ts (Phase B.13 webview
 // restructuring). This is a host-scope mixin: its functions reference page
 // globals (currentItems, vscode, detailsExpanded, editorMode,
-// render, …) declared by the host panel main.js (media/queueEditor or media/queueTemplateEditor), so no-undef is disabled. Promoted to media/shared in B.14 (used by both editors).
-// Both the queue editor and the queue template editor load this file as a
-// <script src> from media/shared/ (loader {{sharedUri}}), keeping one source of truth.
+// render, …) declared by the host page's main.js (media/queueEditor), so no-undef is disabled.
+// The Prompt Queue editor loads this file as a <script src> from media/shared/ (loader {{sharedUri}}).
 function updateText(id, text) { vscode.postMessage({ type: 'updateText', id: id, text: text }); }
 function updateItemRepeat(id, patch) {
   var nextPatch = patch;
@@ -115,6 +114,8 @@ function submitTemplateStartIndexFromStatus(event, id, inputEl) {
   updateItemRepeat(id, { templateRepeatIndex: num });
 }
 function updateItemTemplate(id, template) { vscode.postMessage({ type: 'updateItemTemplate', id: id, template: template || '' }); }
+/* A checkpoint control item (wait-user, vscimpb188): the user passes it. */
+function continueCheckpoint(id) { vscode.postMessage({ type: 'continueCheckpoint', id: id }); }
 function addEmptyFollowUp(id) { vscode.postMessage({ type: 'addEmptyFollowUp', id: id }); }
 function updateFollowUp(id, followUpId, text) { vscode.postMessage({ type: 'updateFollowUp', id: id, followUpId: followUpId, text: text }); }
 function updateFollowUpTemplate(id, followUpId, template) { vscode.postMessage({ type: 'updateFollowUp', id: id, followUpId: followUpId, template: template || '' }); }

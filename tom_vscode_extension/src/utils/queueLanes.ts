@@ -16,8 +16,9 @@
  * - an item held at its todo ({@link HELD_LANE_STATUSES}: blocked, waiting for
  *   decisions) is its lane's next item too: the lane waits until it is
  *   released, so a later item never runs before it (todos queued in order of
- *   their dependencies stay in that order; move an item to another run to
- *   run it meanwhile);
+ *   their dependencies stay in that order). An item placed *in front of* it
+ *   ({@link itemsAheadOfHeld}) runs meanwhile; the held item is the head again
+ *   once those are done (the manager then runs its gate again, pefix2a);
  * - a held run (Pause per run) starts nothing; its sending item stops before
  *   its next prompt, as with auto-send off;
  * - two prompts never share a conversation: an item does not start while
@@ -33,6 +34,30 @@ import { DEFAULT_RUN, normalizeRun } from './processRuns';
 /** Statuses of an item held at its todo: it stays its lane's next item, the lane waits behind it. */
 export const HELD_LANE_STATUSES: readonly string[] = ['todo-blocked', 'decision-needed'];
 
+/** Statuses of an item that stands in front of a held item and runs before it. */
+const AHEAD_STATUSES: readonly string[] = ['pending', 'sending', 'interrupted'];
+
+/**
+ * The items standing in front of each held item of its lane (queue order: before it, pending, sending or
+ * interrupted), by the held item's id; a held item with none is not listed. Those run while it is held; it is
+ * its lane's head again once they are done.
+ */
+export function itemsAheadOfHeld<T extends LaneItem>(items: readonly T[], perRun: boolean): Map<string, T[]> {
+    const out = new Map<string, T[]>();
+    items.forEach((held, at) => {
+        if (!HELD_LANE_STATUSES.includes(held.status)) { return; }
+        const lane = laneOf(held, perRun);
+        const ahead = items.slice(0, at).filter((i) => AHEAD_STATUSES.includes(i.status) && laneOf(i, perRun) === lane);
+        if (ahead.length) { out.set(held.id, ahead); }
+    });
+    return out;
+}
+
+/** The ids of the items that stand in front of a held item of their lane ({@link itemsAheadOfHeld}). */
+export function aheadOfHeldIds(items: readonly LaneItem[], perRun: boolean): Set<string> {
+    return new Set([...itemsAheadOfHeld(items, perRun).values()].flat().map((i) => i.id));
+}
+
 /** The lane of every item while Queue per run is off. */
 export const SINGLE_LANE = '';
 
@@ -43,6 +68,8 @@ export interface LaneItem {
     run?: string;
     processRun?: { run?: string };
     processMove?: unknown;
+    /** A control item (src/utils/queueControlItems.ts): it sends no prompt either. */
+    control?: unknown;
 }
 
 export interface LaneOptions {
@@ -90,11 +117,11 @@ export function laneConflict<T extends LaneItem>(
     const sameLane = sending.find((s) => s.id !== item.id && laneOf(s, opts.perRun) === lane);
     if (sameLane) { return opts.perRun ? `run ${lane} is sending ${sameLane.id}` : `${sameLane.id} is sending`; }
     if (!opts.perRun) { return undefined; }
-    // A process-move marker sends no prompt: no session, no transport.
-    if (item.processMove) { return undefined; }
+    // A control item (a process-move marker too) sends no prompt: no session, no transport.
+    if (item.processMove || item.control) { return undefined; }
     const target = targetOf(item);
     for (const s of sending) {
-        if (s.id === item.id || s.processMove) { continue; }
+        if (s.id === item.id || s.processMove || s.control) { continue; }
         const other = targetOf(s);
         if (target.session === other.session) {
             return `session ${target.session} is busy with ${s.id}`;

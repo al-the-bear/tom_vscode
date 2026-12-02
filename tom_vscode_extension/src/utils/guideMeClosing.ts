@@ -18,13 +18,13 @@ export type GuideMeClosing =
 
 const IDS = { complete: 'complete', inProgress: 'in-progress', queue: 'queue', leave: 'leave' } as const;
 
-/** The panel: the todo, then its choices; `queueTemplate` names the template Queue it uses. */
-export function guideMeClosingAsk(todo: { id: string; title?: string; status?: string }, queueTemplate: string): { questions: string[]; title: string; choices: AskChoice[] } {
+/** The panel: the todo, then its choices; `promptTemplate` names the prompt template Queue it uses. */
+export function guideMeClosingAsk(todo: { id: string; title?: string; status?: string }, promptTemplate: string): { questions: string[]; title: string; choices: AskChoice[] } {
     const what = todo.title ? `${todo.id} — ${todo.title}` : todo.id;
     const choices: AskChoice[] = [{ id: IDS.complete, label: 'Mark it completed', kind: 'answer' }];
     if (todo.status !== 'in-progress') { choices.push({ id: IDS.inProgress, label: 'Mark it in progress', kind: 'answer' }); }
     choices.push(
-        { id: IDS.queue, label: `Queue it (${queueTemplate})`, kind: 'answer' },
+        { id: IDS.queue, label: `Queue it (${promptTemplate})`, kind: 'answer' },
         { id: IDS.leave, label: 'Leave it as it is', kind: 'answer' },
     );
     return {

@@ -9,9 +9,9 @@ var QUEUE_RELOCATABLE_STATUSES = ['staged', 'pending', 'error', 'waiting', 'retr
 // queueEntryRenderFunctions — extracted verbatim from queueEntryRenderFunctions() in src/handlers/queueEntryComponent.ts (Phase B.13 webview
 // restructuring). This is a host-scope mixin: its functions reference page
 // globals (currentItems, vscode, detailsExpanded, editorMode,
-// render, …) declared by the host panel main.js (media/queueEditor or media/queueTemplateEditor), so no-undef is disabled. Promoted to media/shared in B.14 (used by both editors).
-// Both the queue editor and the queue template editor load this file as a
-// <script src> from media/shared/ (loader {{sharedUri}}), keeping one source of truth.
+// render, …) declared by the host page's main.js (media/queueEditor), so no-undef is disabled.
+// The Prompt Queue editor loads this file as a <script src> from media/shared/ (loader {{sharedUri}}); USER
+// NOTIFICATIONS loads it for the items' asks.
 function formatRepeatLabel(repeatCountRaw, repeatIndex, resolvedRepeatCount) {
   // Returns e.g. "1/3 (batchCount)" or "1/3 (3)" or "" if no repeat
   // repeatIndex is already 1-based after dispatch (0 = not yet sent, 1 = sent once, etc.)
@@ -39,10 +39,14 @@ function renderEntry(item, idx) {
   // controls that read it stay (the session and run chips, the live trail, the YAML file, Delete).
   var isChat = safeStatus === 'chat' || safeStatus === 'chat-sent';
   var isChatRunning = safeStatus === 'chat';
+  // A control item (vscimpb187; src/utils/queueControlItems.ts): never sent to a model, so it has no transport,
+  // profile, session, role, guidelines, pre-prompts, follow-ups or done notification — its kind label and colour.
+  var isControl = !!item.controlLabel;
   var queuePos = idx + 1;
   var typeIconClass = item.type === 'timed' ? 'codicon-watch' : 'codicon-comment';
   var cls = [safeStatus];
   if (isChat) cls.push('chat-item');
+  if (isControl) cls.push('control-item');
   // Yellow left border for items carrying an interruption warning
   // (rate limit / quota / overloaded / cancelled / interrupted).
   if ((item.warning && item.warning.kind) || (Array.isArray(item.apiKeyWarnings) && item.apiKeyWarnings.length > 0)) cls.push('warned');
@@ -69,13 +73,13 @@ function renderEntry(item, idx) {
   var isTodoBlocked = safeStatus === 'todo-blocked';
   var isDecisionNeeded = safeStatus === 'decision-needed';
   var pauseAfter = item.pauseAfter === true;
-  var isEditable = editorMode === 'template' || isStaged;
+  var isEditable = isStaged && !isControl;
   // A pending item's text opened for editing in the queue editor (queueTextEdits,
   // its draft by item id): the queue waits for it until it is saved or cancelled.
   var textEditDraft = (isPending && typeof queueTextEdits !== 'undefined' && queueTextEdits && Object.prototype.hasOwnProperty.call(queueTextEdits, item.id))
     ? queueTextEdits[item.id] : undefined;
   var isMainPromptActive = safeStatus === 'sending' && !!item.requestId && (item.followUpIndex || 0) === 0;
-  var statusBarCls = isChat ? 'chat-kind' + (isChatRunning ? ' running' : '') : safeStatus;
+  var statusBarCls = isChat ? 'chat-kind' + (isChatRunning ? ' running' : '') : safeStatus + (isControl ? ' control-kind' : '');
   // The label: status and kind in one (vscimpb128: PENDING TODO, SENDING GROUP, STAGED PROMPT, …;
   // queueStatusKindLabel in queueEntryUtils.js), then what holds or delays it (`stateDetail`).
   var stateWord = safeStatus;
@@ -178,11 +182,15 @@ function renderEntry(item, idx) {
   // (`todos wwremind*`, `todo group <id>`, `todo <id>`), the todo being worked on beside it.
   var walkInfo = todoWalkInfo(repeatCountRaw);
   if (walkInfo) {
-    repeatProgress = '  <span class="walk-info" title="' + escapeHtml(walkInfo.title) + '">' + escapeHtml(walkInfo.label) + '</span>'
+    // The group todo or the todo it runs links to the @TOM TODO panel (pefix6).
+    var walkLabelHtml = walkInfo.id
+      ? escapeHtml(walkInfo.kind === 'group' ? 'todo group ' : 'todo ') + queueTodoLink(walkInfo.id, walkInfo.quest)
+      : escapeHtml(walkInfo.label);
+    repeatProgress = '  <span class="walk-info" title="' + escapeHtml(walkInfo.title) + '">' + walkLabelHtml + '</span>'
       + (isSending ? ' <span class="codicon codicon-debug-step-over" style="cursor:pointer;font-size:11px;" onclick="event.stopPropagation();continueSending(\'' + safeId + '\')" title="Skip to next todo"></span>' : '');
     if (item.repeatTodoId && walkInfo.kind !== 'todo') {
       repeatProgress += '  <span style="background:#6f42c1;color:#fff;padding:1px 5px;border-radius:3px;font-size:10px;" title="Quest todo this main prompt is working on">['
-        + escapeHtml(String(item.repeatTodoId)) + ']</span>';
+        + queueTodoLink(String(item.repeatTodoId), walkInfo.quest || '') + ']</span>';
     }
   } else if (mainRepeatLabel || isSending || isStaged || isPending) {
     if (isStaged || isPending) {
@@ -264,19 +272,14 @@ function renderEntry(item, idx) {
     var templateRepeatCountRaw = item.templateRepeatCount;
     var templateRepeatCountDisplay = templateRepeatCountRaw ? String(templateRepeatCountRaw) : '1';
     // The template dropdown lists the user-message templates.
-    // Queue-template editor (editorMode='template') no longer exposes
-    // a per-item template — all main prompts inherit the queue-level
-    // template at queue-dispatch time.
     var mpTplOptions = promptTemplateOptionsHtml(item.template);
-    var showTemplateSelect = editorMode !== 'template';
-    var templateSelectHtml = showTemplateSelect
-      ? ('<label style="font-size:0.85em;font-weight:600;" title="' + escapeHtml(PROMPT_TEMPLATE_TITLE) + '">Prompt template:</label>' +
-         '<select onchange="updateItemTemplate(\'' + safeId + '\', this.value)" title="' + escapeHtml(PROMPT_TEMPLATE_TITLE) + '">' +
-           runDefaultTemplateOption(item, item.template) +
-           '<option value=""' + (!item.template || item.template === '(None)' ? ' selected' : '') + '>(None)</option>' +
-           mpTplOptions +
-         '</select>')
-      : '';
+    var templateSelectHtml =
+      '<label style="font-size:0.85em;font-weight:600;" title="' + escapeHtml(PROMPT_TEMPLATE_TITLE) + '">Prompt template:</label>' +
+      '<select onchange="updateItemTemplate(\'' + safeId + '\', this.value)" title="' + escapeHtml(PROMPT_TEMPLATE_TITLE) + '">' +
+        runDefaultTemplateOption(item, item.template) +
+        '<option value=""' + (!item.template || item.template === '(None)' ? ' selected' : '') + '>(None)</option>' +
+        mpTplOptions +
+      '</select>';
     templateRow = '<div class="template-row">' +
       templateSelectHtml +
       '<span style="font-size:0.8em;opacity:0.85;margin-left:8px;">Queue Repeats:</span>' +
@@ -299,7 +302,7 @@ function renderEntry(item, idx) {
    * the queue default, named in the tooltip. A click opens the profile picker
    * (every profile, whatever its transport) until the item has finished.
    */
-  var transportBadge = renderItemProfile(item, safeId);
+  var transportBadge = isControl ? '' : renderItemProfile(item, safeId);
   /* Process position: the step the item belongs to (a Proceed prompt, what it
    * queued, or the process-move marker that moves the process on after them). */
   // A tomAi_askUser question the turn waits in: since when, and a button that opens it
@@ -312,13 +315,13 @@ function renderEntry(item, idx) {
   // A walk iteration still unfinished after its continuations: the item stopped (auto-send off).
   // Held because the todo it is about waits for one that is not completed (blockedOn names both).
   var blockedBadge = item.status === 'todo-blocked'
-    ? '  <span class="todo-blocked-badge" title="' + escapeHtml('Held: ' + String(item.blockedOn || 'its todo is blocked') + '. It goes back to pending once the blocker is completed; resume the run then.') + '">[\u26d4 blocked: ' + escapeHtml(String(item.blockedOn || 'its todo is blocked')) + ']</span>'
+    ? '  <span class="todo-blocked-badge" title="' + escapeHtml('Held: ' + String(item.blockedOn || 'its todo is blocked') + '. It goes back to pending once the blocker is completed; resume the run then.') + '">[\u26d4 ' + blockedHeaderHtml(item) + ']</span>'
     : '';
   var attentionBadge = item.needsAttention
     ? '  <span class="needs-attention-badge" title="' + escapeHtml(String(item.needsAttention)) + '">[\u26a0 needs attention]</span>'
     : '';
   var processBadge = userWaitBadge + blockedBadge + attentionBadge + (item.sendBetween
-    ? '  <span class="send-between-badge" style="background:#b5179e;color:#fff;padding:1px 5px;border-radius:3px;font-size:10px;" title="Sent after the running loop\'s current iteration, before its next one">[⇄ between iterations]</span>'
+    ? '  <span class="send-between-badge" style="background:#b5179e;color:#fff;padding:1px 5px;border-radius:3px;font-size:10px;" title="Sent after the running loop\'s current iteration, before its next one"><span class="codicon codicon-debug-step-out" style="font-size:10px;"></span> between iterations</span>'
     : '')
     // "Let the next item go first" armed (vscimpb60e): shown until it yields.
     + (item.yieldAfterIteration
@@ -342,6 +345,16 @@ function renderEntry(item, idx) {
         + (QUEUE_ACTIVE_STATUSES.indexOf(safeStatus) >= 0 ? ' (its running or held turn is stopped; it goes on as pending)' : '') + '.'
         : relocatable ? '. It belongs to a Proceed run, so it stays in this run.' : '')) + '">'
     + (runMovable ? '<span class="codicon codicon-arrow-swap"></span>' : '') + 'run ' + escapeHtml(itemRunName) + '</span>';
+  if (isControl && !item.processMove) {
+    processBadge += '  <span class="control-badge control-' + escapeHtml(String(item.controlKind || '')) + '" title="' + escapeHtml('A control item: never sent to a model. When its lane reaches it, with every earlier item of its run sent, it does what it says; it ends sent with a one-line result, or as an error with the reason (resettable).') + '">[' + escapeHtml(String(item.controlLabel)) + ']</span>';
+    if (item.controlWait) {
+      processBadge += '  <span class="control-wait" title="What it waits for">' + escapeHtml(String(item.controlWait)) + '</span>';
+    }
+    // A checkpoint (wait-user, vscimpb188) waiting for you: Continue lets its run go on.
+    if (item.controlKind === 'wait-user' && safeStatus === 'sending') {
+      processBadge += '  <button type="button" class="control-continue" onclick="continueCheckpoint(\'' + safeId + '\')" title="Pass the checkpoint: this run goes on">Continue</button>';
+    }
+  }
   if (item.processMove) {
     processBadge += '  <span class="process-badge process-move" style="background:#8a63d2;color:#fff;padding:1px 5px;border-radius:3px;font-size:10px;" title="Process-move marker: never sent to a model. When the queue reaches it with the step\'s items done, it moves the process (' +
       escapeHtml(item.processPosition || '') + ' → ' + escapeHtml(item.processMove.to) + ').">[⏭ process move]</span>';
@@ -377,8 +390,8 @@ function renderEntry(item, idx) {
           // Held at a blocked todo: Stop (back to staged, e.g. to renumber the todos and restart it), Continue past
           // the todo (a walk or GROUP item) and Run anyway (the blocking information may be out of date).
           (isTodoBlocked ? '<span class="codicon codicon-debug-stop" style="cursor:pointer;color:#000;" onclick="setItemStatus(\'' + safeId + '\', \'staged\')" title="Stop: move back to Staged (rearrange the todos, then set it to Pending to restart it)"></span>' : '') +
-          // Held at a todo's open decisions: Stop (back to staged; answer the decisions, then Pending restarts it at that todo).
-          (isDecisionNeeded ? '<span class="codicon codicon-debug-stop" style="cursor:pointer;color:#000;" onclick="setItemStatus(\'' + safeId + '\', \'staged\')" title="Stop: move back to Staged (answer the todo\'s decisions, then set it to Pending to restart it)"></span>' : '') +
+          // Held at a decision-needed todo: Stop (back to staged; answer the decisions, take the todo out of decision-needed, then Pending restarts it at that todo).
+          (isDecisionNeeded ? '<span class="codicon codicon-debug-stop" style="cursor:pointer;color:#000;" onclick="setItemStatus(\'' + safeId + '\', \'staged\')" title="Stop: move back to Staged (answer the todo\'s decisions and take it out of decision-needed — Answer done or another status —, then set the item to Pending to restart it). The item is released only once its todo has left decision-needed."></span>' : '') +
           (isTodoBlocked && item.blockedActions && item.blockedActions.canSkip ? '<span class="codicon codicon-debug-step-over" style="cursor:pointer;color:#000;" onclick="skipBlockedTodo(\'' + safeId + '\')" title="Continue: skip the blocked todo and go on with the next one"></span>' : '') +
           (isTodoBlocked && item.blockedActions && item.blockedActions.canRunAnyway ? '<span class="codicon codicon-run-all" style="cursor:pointer;color:#000;" onclick="runBlockedTodoAnyway(\'' + safeId + '\')" title="Run anyway: run the blocked todo now without waiting for its blockers"></span>' : '') +
           (isSent ? '<span class="codicon codicon-arrow-left" style="cursor:pointer;color:#000;" onclick="setItemStatus(\'' + safeId + '\', \'staged\')" title="Stage again"></span>' : '') +
@@ -424,25 +437,30 @@ function renderEntry(item, idx) {
             ? '<span class="codicon codicon-refresh" style="cursor:pointer;color:#000;" onclick="resendLastPrompt(\'' + safeId + '\')" title="Resend last prompt (keeps repetition counters)"></span>'
             : '') +
           // Edit the prompt of a pending item in place (the queue waits while it is open).
-          (isPending && editorMode !== 'template' && textEditDraft === undefined
+          (isPending && textEditDraft === undefined
             ? '<span class="codicon codicon-edit" style="cursor:pointer;color:#000;" onclick="startTextEdit(\'' + safeId + '\')" title="Edit the prompt (the item keeps its place; the queue waits until you save or cancel)"></span>'
             : '') +
-          (isPending ? '<span class="codicon codicon-arrow-up" style="cursor:pointer;color:#000;" onclick="moveUp(\'' + safeId + '\')" title="Move up (closer to queue top — sent sooner)"></span>' : '') +
-          (isPending ? '<span class="codicon codicon-arrow-down" style="cursor:pointer;color:#000;" onclick="moveDown(\'' + safeId + '\')" title="Move down (closer to queue end — sent later)"></span>' : '') +
-          // Directly under a running loop, Send next sends the item between two
-          // of the loop's iterations instead (the host flags it: canSendBetween).
+          // One place up or down: chevrons (the arrow up is the queue's top, vscimpb181).
+          (isPending ? '<span class="codicon codicon-chevron-up" style="cursor:pointer;color:#000;" onclick="moveUp(\'' + safeId + '\')" title="Move up (closer to queue top — sent sooner)"></span>' : '') +
+          (isPending ? '<span class="codicon codicon-chevron-down" style="cursor:pointer;color:#000;" onclick="moveDown(\'' + safeId + '\')" title="Move down (closer to queue end — sent later)"></span>' : '') +
+          // A held item (todo-blocked, decision-needed): the next pending item of its run goes in front of it and is
+          // sent meanwhile; this item keeps its hold and walk position and runs its check again after it (pefix2a).
+          ((isTodoBlocked || isDecisionNeeded) ? '<span class="codicon codicon-chevron-down held-let-ahead" style="cursor:pointer;color:#000;" onclick="moveDown(\'' + safeId + '\')" title="Let the next pending item go first: it is sent in front of this held item, which checks its todo again afterwards"></span>' : '') +
+          // The queue places (vscimpb181): next — between two of a running loop's iterations, directly under it (the
+          // host flags it: canSendBetween) — with the next icon; otherwise to the top (the front of the pending queue)
+          // with the arrow up.
           (isPending && (item.canSendBetween || item.sendBetween)
-            ? '<span class="codicon codicon-debug-step-into send-between-btn" style="cursor:pointer;color:' + (item.sendBetween ? '#b5179e' : '#000') + ';" onclick="toggleSendBetween(\'' + safeId + '\')" title="' +
+            ? '<span class="codicon codicon-debug-step-out send-between-btn" style="cursor:pointer;color:' + (item.sendBetween ? '#b5179e' : '#000') + ';" onclick="toggleSendBetween(\'' + safeId + '\')" title="' +
               (item.sendBetween ? 'Marked: sent after the running loop\'s current iteration, before its next one. Click to unmark.' : 'Send between iterations: after the running loop\'s current iteration, before its next one') + '"></span>'
-            : (isPending ? '<span class="codicon codicon-arrow-circle-up" style="cursor:pointer;color:#000;" onclick="moveToFront(\'' + safeId + '\')" title="Send next (move to front of pending queue)"></span>' : '')) +
-          // Let the next item go first (vscimpb60e): an iteration item, pending or sending. Disabled (with the
+            : (isPending ? '<span class="codicon codicon-arrow-up move-to-top-btn" style="cursor:pointer;color:#000;" onclick="moveToFront(\'' + safeId + '\')" title="Move to the top: the front of the pending queue, sent after the item running"></span>' : '')) +
+          // Let the next item go first (vscimpb60e; the next icon, vscimpb181): an iteration item, pending or sending. Disabled (with the
           // reason) when no pending item follows it in its lane; armed (inverted) until it yields.
           ((isPending || isSending) && (item.canLetNextGoFirst !== undefined || item.yieldAfterIteration)
             ? (item.yieldAfterIteration
-              ? '<span class="codicon codicon-debug-step-over yield-btn armed" style="cursor:pointer;color:#fff;background:#0e7c86;border-radius:3px;padding:1px 3px;" onclick="letNextGoFirst(\'' + safeId + '\')" title="Yields after this iteration — click to keep iterating instead"></span>'
+              ? '<span class="codicon codicon-debug-step-out yield-btn armed" style="cursor:pointer;color:#fff;background:#0e7c86;border-radius:3px;padding:1px 3px;" onclick="letNextGoFirst(\'' + safeId + '\')" title="Yields after this iteration — click to keep iterating instead"></span>'
               : item.canLetNextGoFirst
-                ? '<span class="codicon codicon-debug-step-over yield-btn" style="cursor:pointer;color:#000;" onclick="letNextGoFirst(\'' + safeId + '\')" title="' + (isSending ? 'Let the next item go first: this iteration finishes, then the next item of its lane is sent; the walk resumes after it' : 'Let the next item go first: this item moves behind the next item of its lane') + '"></span>'
-                : '<span class="codicon codicon-debug-step-over yield-btn disabled" aria-disabled="true" style="color:#999;cursor:not-allowed;" title="Let the next item go first — not now: ' + escapeHtml(String(item.letNextGoFirstUnavailable || '')) + '"></span>')
+                ? '<span class="codicon codicon-debug-step-out yield-btn" style="cursor:pointer;color:#000;" onclick="letNextGoFirst(\'' + safeId + '\')" title="' + (isSending ? 'Let the next item go first: this iteration finishes, then the next item of its lane is sent; the walk resumes after it' : 'Let the next item go first: this item moves behind the next item of its lane') + '"></span>'
+                : '<span class="codicon codicon-debug-step-out yield-btn disabled" aria-disabled="true" style="color:#999;cursor:not-allowed;" title="Let the next item go first — not now: ' + escapeHtml(String(item.letNextGoFirstUnavailable || '')) + '"></span>')
             : '') +
           // Pause after this — let the item finish its repeat loop, then hold
           // the queue instead of starting the next item. Shown wherever the
@@ -467,24 +485,24 @@ function renderEntry(item, idx) {
           // a sending item the next repetition uses the new transport/
           // profile. Distinct from the staged-only gear below, which opens
           // the full transport picker.
-          (isChat ? '' : '<span class="codicon codicon-arrow-circle-down" style="cursor:pointer;color:#000;" onclick="applyQueueDefaultTransport(\'' + safeId + '\')" title="Set the profile to the default of its run. Works while repeating — the next repetition uses it."></span>') +
+          (isChat || isControl ? '' : '<span class="codicon codicon-arrow-circle-down" style="cursor:pointer;color:#000;" onclick="applyQueueDefaultTransport(\'' + safeId + '\')" title="Set the profile to the default of its run. Works while repeating — the next repetition uses it."></span>') +
           // Staged-only: once an item is pending or sending, the
           // manager rejects profile updates (isEditableStatus). Hide
           // the gear so users don't click a no-op.
-          (isStaged ? '<span class="codicon codicon-settings" style="cursor:pointer;color:#000;" onclick="editItemTransport(\'' + safeId + '\')" title="Change its profile and configuration"></span>' : '') +
+          (isStaged && !isControl ? '<span class="codicon codicon-settings" style="cursor:pointer;color:#000;" onclick="editItemTransport(\'' + safeId + '\')" title="Change its profile and configuration"></span>' : '') +
           // The item's session: its name (the queue default when unset);
           // staged / pending items can change it.
-          ('<span class="queue-session-chip" style="' + (relocatable ? 'cursor:pointer;' : '') + 'color:#000;display:inline-flex;align-items:center;gap:2px;"'
+          (isControl ? '' : '<span class="queue-session-chip" style="' + (relocatable ? 'cursor:pointer;' : '') + 'color:#000;display:inline-flex;align-items:center;gap:2px;"'
               + (relocatable ? ' onclick="event.stopPropagation();relocateItem(\'' + safeId + '\')"' : '')
               + ' title="' + escapeHtml(chipSession.tooltip) + (item.session ? '' : ' (queue default)') + (relocatable ? ' — click to change its run, session and place' : '') + '">'
               + '<span class="codicon codicon-comment-discussion"></span><span style="font-size:0.85em;">'
               + escapeHtml(chipSessionName) + (chipSession.marked ? '*' : '') + '</span></span>') +
           // The role the item runs as (gsel3, gsel11): its todo's, its own, its process step's or its
           // run's default, with where it comes from; a staged or pending item can set, change or clear its own.
-          (!isChat ? queueRoleChip(item, safeId, isStaged || isPending) : '') +
+          (!isChat && !isControl ? queueRoleChip(item, safeId, isStaged || isPending) : '') +
           // The item's own guideline choices (gsel5): an indicator only, the details on hover;
           // the button is in the item's details (queueItemAspectRow).
-          (!isChat && typeof queueItemAspectIndicator === 'function' ? queueItemAspectIndicator(item) : '') +
+          (!isChat && !isControl && typeof queueItemAspectIndicator === 'function' ? queueItemAspectIndicator(item) : '') +
           '<span class="codicon codicon-go-to-file" style="cursor:pointer;color:#000;" onclick="openEntryFile(\'' + safeId + '\')" title="Open YAML file"></span>' +
           // A chat send is always removable: a send still running is stopped with its entry; a stale one is only removed.
           '<span class="codicon codicon-trash" style="cursor:pointer;color:#000;" onclick="remove(\'' + safeId + '\')" title="' + (isChat
@@ -513,7 +531,10 @@ function renderEntry(item, idx) {
           // (`todo group <id>`, `todos <prefix>*`, `todo <id>`) and a GROUP item lists its members under the header,
           // so the pattern (a group's every member id) would only repeat them and push the header out of shape.
           (item.todoIdPattern && !walkInfo
-            ? '<span class="queue-from-chip queue-todo-chip" title="' + escapeHtml('Runs the todos ' + item.todoIdPattern + ' (marked as queued in the todo panel)') + '">todos ' + escapeHtml(String(item.todoIdPattern)) + '</span>'
+            ? '<span class="queue-from-chip queue-todo-chip" title="' + escapeHtml('Runs the todos ' + item.todoIdPattern + ' (marked as queued in the todo panel)') + '">todos ' + String(item.todoIdPattern).split(/(,\s*)/).map(function(p) {
+                var ref = p.trim();
+                return ref && ref.charAt(0) !== ',' && !/\*$/.test(ref) ? queueTodoLink(ref, '') : escapeHtml(p);
+              }).join('') + '</span>'
             : '') +
           '#' + queuePos + '  ' + time + (sentTime ? ' \u2192 ' + sentTime : '') +
           // The speech bubble: on a running prompt that takes a message it opens the message box (with Open live
@@ -544,8 +565,9 @@ function renderEntry(item, idx) {
 
   return '<div class="queue-item ' + cls.join(' ') + '" data-qid="' + escapeHtml(String(item.id)) + '">' +
     headerHtml +
-    // A GROUP item's members, under the header: always visible (vscimpb129).
-    renderGroupMembers(item, safeId) +
+    // A GROUP item's or a walk's members, under the header (vscimpb129): the list while the item is expanded, one
+    // summary line while it is collapsed — the triangle and Collapse all fold walks too (pefix4).
+    renderGroupMembers(item, safeId, expanded) +
     // Waiting for its background work: always visible, with the ? list and the three choices.
     renderBackgroundWait(item, safeId) +
     renderWaitFor(item, safeId) +
@@ -591,12 +613,12 @@ function renderEntry(item, idx) {
       : isEditable
       ? '<textarea onchange="updateText(\'' + safeId + '\', this.value)">' + escapeHtml(item.originalText) + '</textarea>'
       : '<div class="mainprompt-content' + (isMainPromptActive ? ' is-active' : '') + '" style="margin:4px 0; white-space:pre-wrap;">' + escapeHtml(item.originalText) + '</div>') +
-    templateRow +
+    (isControl ? '' : templateRow) +
     // The item editor's guideline button and choices (gsel5; queue editor only).
-    (!isChat && typeof queueItemAspectRow === 'function' ? queueItemAspectRow(item) : '') +
-    (editorMode === 'template' || isChat ? '' : renderDoneNotification(item, safeId, safeStatus)) +
-    renderPrePrompts(item, safeStatus) +
-    renderFollowUps(item, safeStatus) +
+    (!isChat && !isControl && typeof queueItemAspectRow === 'function' ? queueItemAspectRow(item) : '') +
+    (isChat || isControl ? '' : renderDoneNotification(item, safeId, safeStatus)) +
+    (isControl ? '' : renderPrePrompts(item, safeStatus)) +
+    (isControl ? '' : renderFollowUps(item, safeStatus)) +
     answerBlock +
     (item.error ? '<div style="color:var(--vscode-charts-red);font-size:0.8em;margin-top:4px;">Error: ' + escapeHtml(item.error) + '</div>' : '') +
     '</div>' +
@@ -615,13 +637,35 @@ function todoWalkInfo(raw) {
   var m = /^(group|todo):([^/]+)\/(.+)$/.exec(v);
   if (m) {
     return m[1] === 'group'
-      ? { kind: 'group', label: 'todo group ' + m[3], title: 'Walks the members of the group todo ' + m[3] + ' (quest ' + m[2] + '), listed below' }
-      : { kind: 'todo', label: 'todo ' + m[3], title: 'Runs the todo ' + m[3] + ' (quest ' + m[2] + ')' };
+      ? { kind: 'group', label: 'todo group ' + m[3], title: 'Walks the members of the group todo ' + m[3] + ' (quest ' + m[2] + '), listed below', quest: m[2], id: m[3] }
+      : { kind: 'todo', label: 'todo ' + m[3], title: 'Runs the todo ' + m[3] + ' (quest ' + m[2] + ')', quest: m[2], id: m[3] };
   }
   if (/\*$/.test(v) && v.length > 1) {
     return { kind: 'prefix', label: 'todos ' + v, title: 'Walks the todos ' + v + ', lowest number first, listed below' };
   }
   return null;
+}
+
+/**
+ * A todo id as a link to the @TOM TODO panel (pefix6, media/shared/todoLinks.js); plain text where that script is
+ * not loaded. `quest` '' = the window's quest.
+ */
+function queueTodoLink(id, quest, label) {
+  return typeof todoLinkHtml === 'function' ? todoLinkHtml(id, quest, label) : escapeHtml(String(label != null && label !== '' ? label : id));
+}
+
+/** The blocked hint's text with each blocker linked to the @TOM TODO panel (`blocked by: <quest>/<id> (<status>), …`). */
+function blockedHeaderHtml(item) {
+  var label = blockedHeaderLabel(item.blockedOn);
+  var head = 'blocked by: ';
+  if (label.indexOf(head) !== 0 || typeof todoLinkRefsHtml !== 'function') { return escapeHtml(label); }
+  return escapeHtml(head) + todoLinkRefsHtml(label.substring(head.length), queueWalkQuest(item));
+}
+
+/** The quest of an item's walk (`group:` / `todo:` name it), '' for a prefix walk (the window's quest). */
+function queueWalkQuest(item) {
+  var info = todoWalkInfo(item && item.repeatCount);
+  return info && info.quest ? info.quest : '';
 }
 
 /*
@@ -632,9 +676,20 @@ function todoWalkInfo(raw) {
  * while the item is staged, pending or sending (or held because its walk had
  * nothing to send), with Select all and Reset to rules.
  */
-function renderGroupMembers(item, safeId) {
+function renderGroupMembers(item, safeId, expanded) {
   var members = item.groupMembers;
   if (!Array.isArray(members) || members.length === 0) { return ''; }
+  var listHead = typeof item.repeatCount === 'string' && /\*\s*$/.test(item.repeatCount) ? 'Todos' : 'Members';
+  if (expanded === false) {
+    var sent = members.filter(function(m) { return m.marker === 'sent'; }).length;
+    var sending = members.filter(function(m) { return m.marker === 'sending'; }).map(function(m) { return m.id; });
+    var toCome = members.filter(function(m) { return m.marker !== 'sent' && m.marker !== 'sending' && m.checked; }).length;
+    var parts = [sent + ' sent'];
+    if (sending.length) { parts.push('\u2192 ' + sending.join(', ')); }
+    parts.push(toCome + ' to come');
+    return '<div class="group-members gm-collapsed" title="Expand the item (its triangle) for the list">'
+      + '<span class="gm-head">' + listHead + ' (' + members.length + '):</span> ' + escapeHtml(parts.join(', ')) + '</div>';
+  }
   var editable = item.status === 'staged' || item.status === 'pending' || item.status === 'sending'
     || (item.status === 'error' && typeof item.error === 'string' && item.error.indexOf('Nothing to iterate over') === 0);
   var rows = members.map(function(m) {
@@ -655,7 +710,7 @@ function renderGroupMembers(item, safeId) {
     }
     return '<div class="gm-row gm-' + escapeHtml(m.marker) + (m.chosen ? ' gm-chosen' : '') + '" data-member="' + escapeHtml(m.id) + '">'
       + mark
-      + ' <span class="gm-id">' + escapeHtml(m.id) + '</span>'
+      + ' <span class="gm-id">' + queueTodoLink(m.id, queueWalkQuest(item)) + '</span>'
       + ' <span class="gm-status">' + escapeHtml(m.status || '') + '</span>'
       + ' <span class="gm-title">' + escapeHtml(m.title || '') + '</span>'
       + '</div>';
@@ -667,8 +722,7 @@ function renderGroupMembers(item, safeId) {
       + '</div>'
     : '';
   // A `<prefix>*` walk lists its todos the same way (lowest number first).
-  var head = typeof item.repeatCount === 'string' && /\*\s*$/.test(item.repeatCount) ? 'Todos' : 'Members';
-  return '<div class="group-members"><div class="gm-head">' + head + '</div>' + rows + bar + '</div>';
+  return '<div class="group-members"><div class="gm-head">' + listHead + '</div>' + rows + bar + '</div>';
 }
 
 /*
@@ -697,8 +751,11 @@ function renderRepetitionChips(item, reps, shownKey) {
         ' data-qid="' + escapeHtml(String(item.id)) + '" data-rep-key="' + escapeHtml(String(r.key)) + '"' +
         ' title="' + escapeHtml('The answer of ' + (/^[0-9]+$/.test(String(r.key)) ? 'repetition ' : 'todo ') + r.key + (r.at ? ' (' + new Date(r.at).toLocaleString() + ')' : '')
           + (r.backgroundLeft ? ' \u2014 it ended with background work still running; the answer names it' : '')
-          + (r.continuations ? ' \u2014 ' + continuationMark(r.continuations) + ': the todo was not completed after the turn' : '')) + '">' +
+          + (r.continuations ? ' \u2014 ' + continuationMark(r.continuations) + ': the todo was not completed after the turn' : '')
+          + (r.profile ? ' \u2014 run with the todo\'s profile ' + r.profile : '')) + '">' +
         escapeHtml(String(r.key)) +
+        // The todo's own profile (vscimpb174).
+        (r.profile ? '<span class="rep-profile-mark">' + escapeHtml(String(r.profile)) + '</span>' : '') +
         (r.continuations ? '<span class="rep-cont-mark">' + escapeHtml(continuationMark(r.continuations)) + '</span>' : '') +
         '</button>';
     }).join('') +
@@ -1404,7 +1461,7 @@ function warningKindLabel(kind) {
 
 function renderPrePrompts(item, status) {
   var prePrompts = Array.isArray(item.prePrompts) ? item.prePrompts : [];
-  var isEditable = editorMode === 'template' || status === 'staged';
+  var isEditable = status === 'staged';
   if (prePrompts.length === 0 && !isEditable) return '';
 
   var activePrePromptIndex = -1;
@@ -1437,15 +1494,13 @@ function renderPrePrompts(item, status) {
       '</div>' +
       (isEditable
         ? (function() {
-            var ppShowTpl = editorMode !== 'template';
-            var ppTplHtml = ppShowTpl
-              ? ('<label style="font-size:0.85em;font-weight:600;" title="' + escapeHtml(PROMPT_TEMPLATE_TITLE) + '">Prompt template:</label>' +
-                 '<select onchange="updatePrePromptField(\'' + safeItemId + '\', ' + idx + ', \'template\', this.value)" title="' + escapeHtml(PROMPT_TEMPLATE_TITLE) + '">' +
-                   runDefaultTemplateOption(item, pp.template) +
-                   '<option value=""' + (!pp.template || pp.template === '(None)' ? ' selected' : '') + '>(None)</option>' +
-                   promptTemplateOptionsHtml(pp.template) +
-                 '</select>')
-              : '';
+            var ppTplHtml =
+              '<label style="font-size:0.85em;font-weight:600;" title="' + escapeHtml(PROMPT_TEMPLATE_TITLE) + '">Prompt template:</label>' +
+              '<select onchange="updatePrePromptField(\'' + safeItemId + '\', ' + idx + ', \'template\', this.value)" title="' + escapeHtml(PROMPT_TEMPLATE_TITLE) + '">' +
+                runDefaultTemplateOption(item, pp.template) +
+                '<option value=""' + (!pp.template || pp.template === '(None)' ? ' selected' : '') + '>(None)</option>' +
+                promptTemplateOptionsHtml(pp.template) +
+              '</select>';
             return '<textarea onchange="updatePrePromptField(\'' + safeItemId + '\', ' + idx + ', \'text\', this.value)">' + escapeHtml(pp.text || '') + '</textarea>' +
           '<div class="template-row">' +
             ppTplHtml +
@@ -1468,7 +1523,7 @@ function renderPrePrompts(item, status) {
 
 function renderFollowUps(item, status) {
   var followUps = Array.isArray(item.followUps) ? item.followUps : [];
-  var isEditable = editorMode === 'template' || status === 'staged';
+  var isEditable = status === 'staged';
   if (followUps.length === 0 && !isEditable) return '';
   var sentFollowUps = item.followUpIndex || 0;
   var activeFollowUpIndex = -1;
@@ -1500,15 +1555,13 @@ function renderFollowUps(item, status) {
       '</div>' +
       (isEditable
         ? (function() {
-            var fuShowTpl = editorMode !== 'template';
-            var fuTplHtml = fuShowTpl
-              ? ('<span style="font-size:0.8em;opacity:0.85;" title="' + escapeHtml(PROMPT_TEMPLATE_TITLE) + '">Prompt template:</span>' +
-                 '<select onchange="updateFollowUpTemplate(\'' + safeItemId + '\', \'' + safeFollowUpId + '\', this.value)" title="' + escapeHtml(PROMPT_TEMPLATE_TITLE) + '">' +
-                   runDefaultTemplateOption(item, f.template) +
-                   '<option value=""' + (!f.template || f.template === '(None)' ? ' selected' : '') + '>(None)</option>' +
-                   promptTemplateOptionsHtml(f.template) +
-                 '</select>')
-              : '';
+            var fuTplHtml =
+              '<span style="font-size:0.8em;opacity:0.85;" title="' + escapeHtml(PROMPT_TEMPLATE_TITLE) + '">Prompt template:</span>' +
+              '<select onchange="updateFollowUpTemplate(\'' + safeItemId + '\', \'' + safeFollowUpId + '\', this.value)" title="' + escapeHtml(PROMPT_TEMPLATE_TITLE) + '">' +
+                runDefaultTemplateOption(item, f.template) +
+                '<option value=""' + (!f.template || f.template === '(None)' ? ' selected' : '') + '>(None)</option>' +
+                promptTemplateOptionsHtml(f.template) +
+              '</select>';
             return '<textarea onchange="updateFollowUp(\'' + safeItemId + '\', \'' + safeFollowUpId + '\', this.value)">' + escapeHtml(f.originalText || '') + '</textarea>' +
           '<div class="followup-actions">' +
             '<div class="followup-row">' +

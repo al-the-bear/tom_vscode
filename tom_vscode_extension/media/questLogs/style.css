@@ -100,3 +100,9 @@
 .qdoc-pane[hidden], .qlog-body[hidden], .status-bar[hidden], .icon-btn[hidden] { display: none; }
 /* The selected session's actions, behind the session switch. */
 .qlog-session-actions { display: inline-flex; gap: 1px; margin-left: 8px; padding-left: 8px; border-left: 1px solid var(--vscode-panel-border); vertical-align: middle; }
+
+/* File names of answers linked to their files (pefix9): underlined in the link colour; *.md opens in the MD Browser. */
+a[href^="tomai-file:"], .answer-file-link { color: var(--vscode-textLink-foreground); text-decoration: underline; cursor: pointer; }
+a[href^="tomai-file:"]:hover, .answer-file-link:hover { color: var(--vscode-textLink-activeForeground, var(--vscode-textLink-foreground)); }
+.qlog-turn-files { margin-top: 4px; font-size: 11px; }
+.qlog-turn-files-label { opacity: 0.75; }

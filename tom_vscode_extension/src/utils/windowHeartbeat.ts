@@ -84,6 +84,14 @@ export function withHeartbeat<T extends object>(state: T, beat: Required<Pick<Wi
  * window is alive and recorded one (undefined otherwise: gone, an older build,
  * unknown).
  */
+/**
+ * The windows that can be brought to the front (vscimpb172): alive, their workspace known — what the entries' icons
+ * in @TOM INFO offer. A window that is gone, or runs a build that does not record its workspace, is not among them.
+ */
+export function frontableWindowIds(states: readonly HeartbeatState[], nowMs: number): string[] {
+    return states.map((s) => s.windowId).filter((id): id is string => !!id && !!windowWorkspaceUri(states, id, nowMs));
+}
+
 export function windowWorkspaceUri(states: readonly HeartbeatState[], windowId: string, nowMs: number): string | undefined {
     const state = states.find((s) => s.windowId === windowId);
     return state && isWindowAlive(state, nowMs) && typeof state.workspaceUri === 'string' && state.workspaceUri ? state.workspaceUri : undefined;

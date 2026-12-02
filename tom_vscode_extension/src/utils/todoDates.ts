@@ -30,11 +30,12 @@ const SCHEMA_TIMESTAMP = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-
  * The optional string fields of how a todo runs: the orchestration fields the
  * schema gained for Worktracker (who executes, who checks, who orchestrates,
  * the execution bundle, the todo it was derived from, the feedback that
- * raised it) and `role`, the role the todo runs in (a folder of `_ai/roles/`;
- * tom_todo_model 4.2.0, gsel3), in the model's order.
+ * raised it), `role`, the role the todo runs in (a folder of `_ai/roles/`;
+ * tom_todo_model 4.2.0, gsel3), and `profile`, the Anthropic profile it is
+ * done with (tom_todo_model 6.1.0, vscimpb174), in the model's order.
  */
 export const TODO_ORCHESTRATION_FIELDS = [
-    'execution_role', 'qa_role', 'orchestration_role', 'bundle_id', 'role', 'derived_from', 'feedback_source',
+    'execution_role', 'qa_role', 'orchestration_role', 'bundle_id', 'role', 'profile', 'derived_from', 'feedback_source',
 ] as const;
 export type TodoOrchestrationField = (typeof TODO_ORCHESTRATION_FIELDS)[number];
 

@@ -5,9 +5,13 @@
  * is derived when read and never stored ({@link partOfRefs}).
  *
  * A group follows its members ({@link groupDecisions}): once every member is
- * completed or cancelled (live or archived; a member that cannot be found is
- * not done) the group becomes `completed`; when a member goes back to an open
- * status, a completed group becomes `group` again. The rule runs on the same
+ * completed or cancelled (live or archived; a member that cannot be found, or
+ * one moved to the deleted sibling without being done, is not done) and at
+ * least one is completed, the group becomes `completed` (`completed_by`
+ * {@link GROUP_COMPLETED_BY}); when a member goes back to an open status, a
+ * completed group becomes `group` again. A walk that ends settles the groups of
+ * its todos the same way (questTodoManager `settleGroupsOf`), so a group whose
+ * members were all done already completes then too. The rule runs on the same
  * status-change path as the blocking rule (todoBlockingCascade.ts), before it,
  * so a todo blocked by a group is released when the group completes.
  *
@@ -19,6 +23,9 @@ import { addressKey, blockingRefFor, resolveTodoRef, type TodoAddress } from './
 export const GROUP_STATUS = 'group';
 
 const DONE = new Set(['completed', 'cancelled']);
+
+/** The `completed_by` a group its members completed is written with. */
+export const GROUP_COMPLETED_BY = 'tom-ai (every member of the group is done)';
 
 /** A group todo, as the rules read it. */
 export interface GroupRecord {
@@ -63,6 +70,8 @@ export interface GroupDecision {
     from: string;
     to: string;
     note: string;
+    /** With `to: 'completed'`: the `completed_by` to write. */
+    completedBy?: string;
 }
 
 /** The status of todo `id` of `quest` (live first, else archived / deleted); undefined when it is nowhere. */
@@ -77,7 +86,8 @@ function memberOf(entry: string, ownQuest: string): { quest: string; id: string 
 
 /**
  * What the groups naming a crossed todo do: a `group` whose members are now
- * all done becomes `completed`; a `completed` group with a member that went
+ * all done (completed or cancelled), at least one of them completed, becomes
+ * `completed` — a group of cancelled members only stays `group`; a `completed` group with a member that went
  * back to an open status becomes `group`. Other statuses (a group cancelled
  * by hand, …) are left alone.
  */
@@ -100,9 +110,10 @@ export function groupDecisions(
             seen.add(`${g.quest}/${g.id}`);
             continue;
         }
+        const statuses = members.map((m) => (m ? statusOf(m.quest, m.id) ?? '' : ''));
         if (g.status === GROUP_STATUS && members.length > 0
-            && members.every((m) => !!m && DONE.has(statusOf(m.quest, m.id) ?? ''))) {
-            out.push({ quest: g.quest, id: g.id, from: g.status, to: 'completed', note: 'group completed: every member is done' });
+            && statuses.every((s) => DONE.has(s)) && statuses.includes('completed')) {
+            out.push({ quest: g.quest, id: g.id, from: g.status, to: 'completed', note: 'group completed: every member is done', completedBy: GROUP_COMPLETED_BY });
             seen.add(`${g.quest}/${g.id}`);
         }
     }

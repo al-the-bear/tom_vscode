@@ -1,6 +1,6 @@
 /**
  * Upgrade the workspace — the `_ai` format migration page (handlers/aiFormatMigration-handler.ts,
- * media/aiFormatMigration, services/aiFormatCheckService.ts; vscimpb142), under the vscode stub and in a JSDOM.
+ * media/aiFormatMigration, handlers/aiFormatCheck-handler.ts; vscimpb142), under the vscode stub and in a JSDOM.
  *
  *   FP-1 the page's states: review (the dry run, the other windows), current ("done already"), newer, locked
  *        ("already running in another window")
@@ -128,7 +128,7 @@ describe('the _ai format migration page', () => {
     });
 
     test('FP-4: the start-up check and the command', () => {
-        const service = fs.readFileSync(path.join(EXT, 'src', 'services', 'aiFormatCheckService.ts'), 'utf8');
+        const service = fs.readFileSync(path.join(EXT, 'src', 'handlers', 'aiFormatCheck-handler.ts'), 'utf8');
         assert.match(service, /registerAiFormatMigrationCommand\(context\);/);
         assert.match(service, /pauseAllRuns\(\);[\s\S]{0,200}showReloadOverlay\(/, 'another window\'s migration pauses this one and shows the reload overlay');
         assert.match(service, /Migration is already running in another window/);
@@ -184,7 +184,7 @@ describe('the _ai format migration page', () => {
         w.dispatchEvent(new w.MessageEvent('message', { data: { type: 'state', state: { phase: 'current', to: 9, mergeDrivers: { ...view, ok: true } } } }));
         assert.deepEqual([$('fmDriversLocal').hidden, $('fmDriversGlobal').hidden], [true, true], 'all current: nothing to offer');
         w.close();
-        const service = fs.readFileSync(path.join(EXT, 'src', 'services', 'aiFormatCheckService.ts'), 'utf8');
+        const service = fs.readFileSync(path.join(EXT, 'src', 'handlers', 'aiFormatCheck-handler.ts'), 'utf8');
         assert.match(service, /checkMergeDriverUpgrade\(context, aiRoot\);/, 'the upgrade check at start');
     });
 });

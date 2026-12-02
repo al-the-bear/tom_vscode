@@ -12,7 +12,9 @@ body { font-family: var(--vscode-font-family); font-size: var(--vscode-font-size
 .accordion-section.collapsed .section-content { display: none; }
 .accordion-section.collapsed .header-expanded { display: none; }
 .accordion-section.collapsed .header-collapsed { display: flex; }
-.accordion-section.expanded { flex: 1 1 auto; min-width: 120px; }
+/* Open sections share the width equally (a zero basis: their content does not claim space), never narrower than 120 px;
+   a drag sets flex-grow ratios inline, cleared when the set of open sections changes (media/shared/accordionLayout.js). */
+.accordion-section.expanded { flex: 1 1 0; min-width: 120px; }
 .accordion-section.expanded .section-content { display: flex; }
 .accordion-section.expanded .header-expanded { display: flex; }
 .accordion-section.expanded .header-collapsed { display: none; }

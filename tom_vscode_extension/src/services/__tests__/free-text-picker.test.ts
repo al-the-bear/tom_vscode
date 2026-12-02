@@ -14,7 +14,7 @@ import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { withFreeTextOption, pickWithFreeTextOption, OTHER_OPTION_LABEL } from '../free-text-picker.js';
-import type { UserPrompter, QuickPickResult } from '../../tools/user-interaction-tools.js';
+import type { UserPrompter, QuickPickResult } from '../../utils/userPrompter.js';
 
 describe('withFreeTextOption', () => {
     test('appends an "Other…" entry that survives the QuickPick filter', () => {

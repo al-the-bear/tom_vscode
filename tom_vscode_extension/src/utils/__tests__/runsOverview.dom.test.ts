@@ -26,7 +26,8 @@ function setup(state: Record<string, unknown> = {}): { w: Win; posted: Win[]; st
     let saved: Record<string, unknown> = { ...state };
     w.acquireVsCodeApi = () => ({ postMessage: (m: Win) => posted.push(JSON.parse(JSON.stringify(m))), getState: () => saved, setState: (s: Record<string, unknown>) => { saved = JSON.parse(JSON.stringify(s)); } });
     w.__INIT__ = {};
-    w.eval(media('main.js'));
+    // The window icons' shared helper (vscimpb172) loads before the page, as index.html has it.
+    w.eval(readFileSync(join(__dirname, '..', '..', '..', 'media', 'shared', 'windowFront.js'), 'utf-8') + '\n;\n' + media('main.js'));
     return { w, posted, state: () => saved };
 }
 const send = (w: Win, windows: unknown[]): void => { w.dispatchEvent(new w.MessageEvent('message', { data: { type: 'runs', windows } })); };

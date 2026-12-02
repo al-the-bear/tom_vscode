@@ -67,7 +67,7 @@ describe('todo panel: another group, and the id edit', () => {
         assert.equal(offered.validateInput('ren8_ba-free'), undefined);
         assert.ok(questTodo.findTodoByIdInFile(main, 'ren7_ba-new'), 'renamed');
         assert.deepEqual(questTodo.findTodoByIdInFile(main, 'ren2_ba-other')!.blocked_by, ['ren7_ba-new'], 'the reference follows');
-        assert.deepEqual(posted.find((m) => m.type === 'qtRenamed'), { type: 'qtRenamed', oldId: 'ren1_ba-old', todoId: 'ren7_ba-new' });
+        assert.deepEqual(posted.find((m) => m.type === 'qtRenamed'), { type: 'qtRenamed', oldId: 'ren1_ba-old', todoId: 'ren7_ba-new', questId: QUEST });
         const detail = posted.find((m) => m.type === 'qtTodoDetail');
         assert.equal(detail?.todo?.id, 'ren7_ba-new', 'then the detail of the new id');
     });

@@ -351,9 +351,9 @@ export function liveRunStore(store: ProcessStateStore): RunStorePort {
     const result = (r: { ok: boolean; error?: string }): RunActionResult => (r.ok ? { ok: true } : { ok: false, error: r.error ?? 'failed' });
     return {
         runs: () => store.runs(),
-        processes: () => store.list().filter((e) => !!e.definition).map((e) => ({ id: e.id, name: e.definition?.name || e.id })),
+        processes: () => store.list().filter((e) => !!e.definition).map((e) => ({ id: e.id, name: e.definition?.name || e.id, ...(declaresProcessSubject(e.definition) ? { subject: true } : {}) })),
         selectRun: (run) => result(store.selectRun(run)),
-        createRun: (run, process) => result(store.createRun(run, process, 'user', true)),
+        createRun: (run, process, subject) => result(store.createRun(run, process, 'user', true, subject)),
         deleteRuns: (runs) => result(store.deleteRuns(runs)),
         runSessions: (runs) => store.runSessions(runs),
         deleteRunSessions: (runs) => store.deleteRunSessions(runs),
@@ -374,6 +374,11 @@ const LIVE_RUN_UI: RunUiPort = {
         });
         return picked === undefined ? undefined : (picked.id || null);
     },
+    inputSubject: (defaultValue) => Promise.resolve(vscode.window.showInputBox({
+        title: 'What the run works on',
+        prompt: 'Its process-subject, shown in the PROCESS view and the Run selects. Empty: the run\'s name.',
+        value: defaultValue,
+    })),
     pickRuns: async (items) => {
         const picked = await vscode.window.showQuickPick(items.map((i) => ({ label: i.label, description: i.description, run: i.run })), {
             title: 'Delete process runs', placeHolder: 'The runs to delete (default is never deleted)', canPickMany: true,

@@ -4,7 +4,7 @@
  * written through the shared configuration file, so every window and host
  * shows a list in the same order.
  *
- * List keys: `queueTemplates`, `reusablePrompts:quest:<quest>`
+ * List keys: `reusablePrompts:quest:<quest>`
  * (utils/questPrompts.ts), `groupPrompts:global:<kind>` /
  * `groupPrompts:quest:<quest>:<kind>`, `roles`, `roleTypes`, `processes`.
  */

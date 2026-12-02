@@ -94,8 +94,8 @@
 .qt-todo-item.status-completed { opacity: 0.6; }
 .qt-todo-item.status-completed .ttitle { text-decoration: line-through; }
 .qt-todo-item.status-cancelled { opacity: 0.5; font-style: italic; }
-.qt-move-btn, .qt-move-ws-btn { background: none; border: none; color: var(--vscode-foreground); cursor: pointer; padding: 0 2px; font-size: 12px; opacity: 0.6; }
-.qt-move-btn:hover, .qt-move-ws-btn:hover { opacity: 1; }
+.qt-move-btn, .qt-move-ws-btn, .qt-do-next-btn { background: none; border: none; color: var(--vscode-foreground); cursor: pointer; padding: 0 2px; font-size: 12px; opacity: 0.6; }
+.qt-move-btn:hover, .qt-move-ws-btn:hover, .qt-do-next-btn:hover { opacity: 1; }
 .qt-detail-form { display: flex; flex-direction: column; gap: 8px; }
 .qt-form-row { display: flex; flex-direction: column; gap: 2px; }
 .qt-form-row label { font-size: 11px; font-weight: 600; color: var(--vscode-descriptionForeground); }
@@ -141,7 +141,8 @@
 .qt-decision-header { display: flex; align-items: center; gap: 4px; cursor: pointer; font-size: 11px; padding: 3px 0; user-select: none; }
 .qt-decision-header .codicon { font-size: 12px; transition: transform 0.15s; }
 .qt-decision-header.collapsed .codicon { transform: rotate(-90deg); }
-.qt-decision-summary { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Up to two lines, so the summary is mostly seen in full; the whole text is its tooltip (pefix5). */
+.qt-decision-summary { flex: 1; min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; overflow-wrap: anywhere; }
 .qt-decision-body { padding: 2px 0 4px 16px; }
 .qt-decision-body.hidden { display: none; }
 .qt-popup-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.4); z-index: 1000; display: none; }
@@ -181,6 +182,8 @@
 .qt-picker-option { padding: 4px 10px; cursor: pointer; font-size: 12px; display: flex; align-items: center; gap: 6px; }
 .qt-picker-hint { padding: 0 10px 4px; font-size: 11px; color: var(--vscode-descriptionForeground); }
 .qt-picker-option:hover { background: var(--vscode-menu-selectionBackground); color: var(--vscode-menu-selectionForeground); }
+/* An option not available now (Sort groups by stem without Group by prefix, vscimpb175). */
+.qt-picker-option.disabled { opacity: 0.5; cursor: default; }
 .qt-picker-option .qt-check-box { width: 16px; height: 16px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .qt-picker-option .qt-check-box .codicon { font-size: 14px; }
 .qt-picker-option .qt-sort-number { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); font-size: 10px; font-weight: 700; flex-shrink: 0; }
@@ -280,9 +283,8 @@
 /* The Done notification box in front of the Template dropdown */
 /* The Done notification toggle (aria-pressed) and the template button (its selection, at most 20 characters). */
 .icon-btn.qt-toggle-btn { opacity: 0.6; border: 1px solid transparent; border-radius: 3px; }
-/* The Next toggle is a choice between two places, shown by its icon: never dimmed. */
+/* The queue-place switch (end / top / next) shows its place by its icon: never dimmed; pressed for top and next. */
 .icon-btn.qt-toggle-btn.qt-next-toggle { opacity: 1; }
-.icon-btn.qt-toggle-btn.qt-next-toggle[aria-pressed="true"] { color: var(--vscode-charts-orange, #d18616); }
 .icon-btn.qt-toggle-btn.pressed { opacity: 1; background: var(--vscode-inputOption-activeBackground, rgba(0, 127, 212, 0.4)); border-color: var(--vscode-inputOption-activeBorder, #007acc); color: var(--vscode-inputOption-activeForeground, inherit); }
 .icon-btn.qt-toggle-btn:focus-visible, .qt-template-btn:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
 .qt-template-btn { display: inline-flex; align-items: center; gap: 3px; width: auto; padding: 0 6px; background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); border: none; border-radius: 10px; cursor: pointer; font-size: 11px; white-space: nowrap; }
@@ -308,3 +310,15 @@
 .qt-restore-btn:hover { background: var(--vscode-button-secondaryHoverBackground); }
 .qt-retired-banner { display: flex; align-items: center; gap: 6px; padding: 4px 6px; margin-bottom: 6px; border-radius: 3px; background: var(--vscode-inputValidation-infoBackground, rgba(0, 127, 212, 0.15)); border: 1px solid var(--vscode-inputValidation-infoBorder, #007acc); }
 .qt-detail-form.retired .qt-restore-btn { margin-left: auto; }
+
+/* The profile a todo is done with (vscimpb174): the row's chip, red when this window has no such profile. */
+.qt-profile-chip { display: inline-flex; align-items: center; gap: 2px; font-size: 10px; padding: 0 4px; margin-left: 4px; border-radius: 3px; border: 1px solid var(--vscode-panel-border, #555); opacity: 0.85; white-space: nowrap; flex-shrink: 0; }
+.qt-profile-chip .codicon { font-size: 10px; }
+.qt-profile-chip.missing { color: var(--vscode-errorForeground); border-color: var(--vscode-errorForeground); }
+/* The Chat variables rows of the detail form. */
+.qt-chatvars { display: flex; flex-direction: column; gap: 2px; }
+.qt-chatvar-row { display: flex; gap: 4px; align-items: center; }
+.qt-chatvar-row input { flex: 1; min-width: 0; }
+.qt-cv-eq { opacity: 0.7; }
+.qt-chatvars-bar { display: flex; gap: 8px; align-items: center; margin-top: 2px; }
+.qt-chatvars-restore { display: inline-flex; gap: 4px; align-items: center; font-size: 0.95em; }

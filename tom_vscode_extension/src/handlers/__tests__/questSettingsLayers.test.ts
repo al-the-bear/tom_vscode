@@ -30,7 +30,7 @@ import { describeQuestSetting, overlayFieldWrites, QUEST_SETTINGS, questFieldVal
 import { describeConfig, type ConfigLayer } from '../../utils/configLayerModel.js';
 import { handleConfigEditorMessage, type ConfigEditorHost, type ConfigEditorModel } from '../configEditor-handler.js';
 import { readQuestSettingSources, writeQuestSettingField } from '../configEditorExternal.js';
-import { readChatQuestionsConfig } from '../chatQuestions-config.js';
+import { readChatQuestionsConfig } from '../../services/chatQuestionsConfig.js';
 import { getMcpServerConfig, machineConfigPath, questConfigPath } from '../../managers/extensionConfigStore.js';
 import { WsPaths } from '../../utils/workspacePaths.js';
 

@@ -14,9 +14,13 @@
 // details / prompts post answerInline {id, response} — the message the user-input panel posts. A todo's open
 // decisions (`row.decisions`) show a field each (option letters as buttons); Send posts answerDecisions {id, answers}.
 // The shared renderers' onclick attributes do not run under the view's CSP: their buttons are handled here.
-/* global acquireVsCodeApi, renderItemAsks, escapeJsSingleQuoted, waitUiState, askToggleChoice, askChoiceAct, askSend, askPickSend, askDraft, askPickToggle -- media/shared/queueEntryUtils.js, queueEntryRenderFunctions.js */
+/* global acquireVsCodeApi, windowFrontIconHtml, todoLinkApi, todoLinkHtml, renderItemAsks, escapeJsSingleQuoted, waitUiState, askToggleChoice, askChoiceAct, askSend, askPickSend, askDraft, askPickToggle -- media/shared/queueEntryUtils.js, queueEntryRenderFunctions.js */
 (function () {
     var vscode = acquireVsCodeApi();
+    // The entries' window-front icons post through this page's handle (media/shared/windowFront.js).
+    window.windowFrontPost = function (m) { vscode.postMessage(m); };
+    // Todo id links (media/shared/todoLinks.js) post through this page's handle.
+    if (typeof todoLinkApi === 'function') { todoLinkApi(vscode); }
     var INIT = window.__INIT__ || {};
     if (INIT.codiconsUri) {
         var link = document.createElement('link');
@@ -93,20 +97,28 @@
             var canAnswer = r.state === 'open' && (r.key || r.todo);
             var answerBtn = canAnswer
                 ? '<button class="row-action" data-answer="' + esc(r.id) + '" title="' + esc(r.todo
-                    ? 'Answer the decisions of todo ' + r.todo.quest + '/' + r.todo.id + ' in the Quest TODO panel (bottom panel)'
+                    ? 'Answer the decisions of todo ' + r.todo.quest + '/' + r.todo.id + ' in the @TOM TODO panel (switched to its quest)'
                     : (mine ? 'Answer it (where it waits in this window)' : 'Answer it here: the ask is shown in this window, the answer goes to ' + (r.quest || r.windowId))) + '">Answer</button>'
                 : '';
             var continueBtn = r.state !== 'open' && r.continueQueue
                 ? '<button class="row-action" data-continue="' + esc(r.id) + '" title="' + esc('The decisions are answered: continue run ' + r.continueQueue.run + ' of ' + (r.quest || r.continueQueue.windowId) + ', whose queue waited for them') + '">Continue queue</button>'
                 : '';
+            // A checkpoint of the queue (a wait-user control item, vscimpb188): Continue lets its run go on.
+            if (r.state === 'open' && r.continueCheckpoint) {
+                continueBtn = '<button class="row-action" data-checkpoint="' + esc(r.id) + '" title="' + esc('Pass the checkpoint: run ' + r.run + ' of ' + (r.quest || r.continueCheckpoint.windowId) + ' goes on') + '">Continue</button>';
+            }
             return '<div class="row ' + esc(r.state) + '" data-id="' + esc(r.id) + '">'
-                + '<div class="row-line"><span class="codicon codicon-' + esc(r.icon) + ' type-' + esc(r.type) + '"></span>'
+                // The icon brings the row's window to the front (vscimpb172); the text opens the details.
+                + '<div class="row-line">' + windowFrontIconHtml({ icon: r.icon, iconClass: 'type-' + r.type, windowId: r.windowId, thisWindow: state.thisWindow, frontable: state.frontable || [], label: r.quest })
                 + '<span class="title" title="' + esc(r.title) + '">' + esc(r.title) + '</span>'
                 + stateBadge(r)
                 + answerBtn + continueBtn
                 + '<button class="icon dismiss" data-dismiss="' + esc(r.id) + '" title="Dismiss (it stays in NOTIFICATIONS)"><span class="codicon codicon-close"></span></button></div>'
                 + '<div class="row-meta"><span>' + esc(time(r.at)) + '</span><span>' + esc(r.quest || r.windowId) + (mine ? ' (this window)' : '') + '</span><span>run ' + esc(r.run) + '</span>'
-                + (r.kind ? '<span>' + esc(r.kind) + '</span>' : '') + '</div>'
+                + (r.kind ? '<span>' + esc(r.kind) + '</span>' : '')
+                // The todo the row is about links to the @TOM TODO panel (pefix6).
+                + (r.todo && r.todo.id && typeof todoLinkHtml === 'function' ? '<span class="row-todo">todo ' + todoLinkHtml(r.todo.id, r.todo.quest || '', (r.todo.quest ? r.todo.quest + '/' : '') + r.todo.id) + '</span>' : '')
+                + '</div>'
                 + details
                 + '</div>';
         }).join('');
@@ -128,7 +140,7 @@
                     return '<button class="row-action" data-dec-option="' + esc(o) + '" data-dec-index="' + d.index + '">(' + esc(o) + ')</button>';
                 }).join(' ') + '</div>' : '')
                 + '<textarea class="dec-text" data-dec-index="' + d.index + '" rows="2" placeholder="Your decision">' + esc(drafts[d.index] || '') + '</textarea></div>';
-        }).join('') + '<div class="dec-bar"><button class="row-action primary" data-dec-send="' + esc(r.id) + '" title="Write the answers into the todo (its status leaves decision-needed once every decision is answered)">Send</button></div></div>';
+        }).join('') + '<div class="dec-bar"><button class="row-action primary" data-dec-send="' + esc(r.id) + '" title="Write the answers into the todo; it stays decision-needed until you set its status or press Answer done in the Q and A editor">Send</button></div></div>';
     }
 
     /** A click inside a row's inline form (the shared ask panel's buttons, the decision buttons). Answers whether it was one. */
@@ -200,6 +212,8 @@
         if (answer) { vscode.postMessage({ type: 'answer', id: answer.getAttribute('data-answer') }); return; }
         var cont = ev.target.closest('[data-continue]');
         if (cont) { vscode.postMessage({ type: 'continueQueue', id: cont.getAttribute('data-continue') }); return; }
+        var checkpoint = ev.target.closest('[data-checkpoint]');
+        if (checkpoint) { vscode.postMessage({ type: 'continueCheckpoint', id: checkpoint.getAttribute('data-checkpoint') }); return; }
         if (inlineClick(ev)) { return; }
         // Text in the details (to copy) does not close them.
         if (ev.target.closest('.inline-ask, .inline-decisions')) { return; }

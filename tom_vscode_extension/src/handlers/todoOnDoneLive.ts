@@ -18,9 +18,9 @@ import { logQueue } from '../utils/queueLogger';
 import { todayLocalDate } from '../utils/todoDates';
 import { loadSendToChatConfig } from '../utils/sendToChatConfig';
 import { WsPaths } from '../utils/workspacePaths';
-import { currentProcessRun } from './processRunContext';
-import { currentQueueItemId } from './userWaits';
-import { deferTodoOnDone, runTodoOnDone, setTodoOnDonePorts } from './todoOnDoneRunner';
+import { currentProcessRun } from '../services/processRunContext';
+import { currentQueueItemId } from '../services/userWaits';
+import { deferTodoOnDone, runTodoOnDone, setTodoOnDonePorts } from '../services/todoOnDoneRunner';
 import type { OnDoneTarget } from '../utils/todoOnDoneRun';
 
 function where(sourceFile: string | undefined): OnDoneTarget['where'] {
@@ -58,6 +58,8 @@ export function installTodoOnDone(): void {
         enqueueLocal: async (send) => {
             // Next in its run, between the iterations of a loop that is sending.
             await PromptQueueManager.instance.enqueueNext({
+                // An automatic source: staged while the workspace is silenced (vscimpb187).
+                automatic: true,
                 originalText: send.text,
                 run: send.run,
                 runIsExplicit: true,

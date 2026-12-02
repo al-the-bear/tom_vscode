@@ -128,7 +128,9 @@ import { DEFAULT_MAX_PROCESS_DEPTH, fillNestedInputs, positionProcessLists, star
 import { SET_PROCESS_STATE_TOOL } from '../quest-process-tools.js';
 import { openProcessBranchingEditor } from '../../handlers/processBranching-handler.js';
 import { SUGGEST_SUBPROCESS_TOOL } from '../process-stack-tools.js';
-import { ASK_USER_LIVE_TOOL } from '../../handlers/askUser-handler.js';
+// Loaded for its tool port (askUserDeps), which ASK_USER_LIVE_TOOL asks through.
+import '../../handlers/askUser-handler.js';
+import { ASK_USER_LIVE_TOOL } from '../ask-user-tool.js';
 import { AskUserRegistry } from '../../services/askUserRegistry.js';
 import { showUserInteractions } from '../../handlers/userInteractionPanel.js';
 import { onSuggestionsDue } from '../../services/processActionService.js';

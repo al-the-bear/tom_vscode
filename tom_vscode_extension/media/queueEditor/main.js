@@ -105,7 +105,7 @@ let currentRun = __INITIAL__.currentRun || 'default';
 const __runViewState = (typeof vscode !== 'undefined' && vscode && typeof vscode.getState === 'function' && vscode.getState()) || {};
 /** "From the chat panel only" (the toolbar's filter): kept with the view's state. */
 let chatOnly = __runViewState.chatOnly === true;
-/** An item queued from the @CHAT panel: a chat send, or queued with its Save to Queue / Queue next. */
+/** An item queued from the @CHAT panel: a chat send, or queued with its Save to Queue / Queue on top / Queue next. */
 function isFromChatPanel(item) {
   return !!item && (!!item.fromChatPanel || !!item.chatSource || item.status === 'chat' || item.status === 'chat-sent');
 }
@@ -126,7 +126,7 @@ function renderChatOnlyButton() {
   btn.style.opacity = chatOnly ? '1' : '0.5';
   btn.title = chatOnly
     ? 'From the chat panel only: on — only the items queued from the @CHAT panel and its chat sends are shown. Click to show every item'
-    : 'From the chat panel only: show only the items queued from the @CHAT panel (its Save to Queue and Queue next buttons) and its chat sends';
+    : 'From the chat panel only: show only the items queued from the @CHAT panel (its Save to Queue, Queue on top and Queue next buttons) and its chat sends';
 }
 // One tab per run (vscimpb60b): the selected tab is kept in the view state over a reload; the window's run first.
 let selectedRun = typeof __runViewState.queueTab === 'string' && __runViewState.queueTab ? __runViewState.queueTab : currentRun;
@@ -231,6 +231,8 @@ let aspectState = (__INITIAL__.aspects && typeof __INITIAL__.aspects === 'object
 // Whether a Quest Refresh dispatch is in flight — drives the orange banner
 // between the queue header and the first item.
 let questRefreshActive = __INITIAL__.questRefreshActive === true;
+// The workspace silence (vscimpb187): its banner text, '' when the workspace is not silenced.
+let silenceText = typeof __INITIAL__.silence === 'string' ? __INITIAL__.silence : '';
 let detailsExpanded = {};
 var editorMode = 'queue';
 if (Array.isArray(__INITIAL__.collapsedIds)) {
@@ -380,6 +382,7 @@ window.addEventListener('message', e => {
       runContexts = (msg.runContexts && typeof msg.runContexts === 'object') ? msg.runContexts : {};
       applyRunSettings();
       questRefreshActive = msg.questRefreshActive === true;
+      silenceText = typeof msg.silence === 'string' ? msg.silence : '';
       renderCompactionPickers(msg.compactionPickers);
       renderNightMode(msg.nightMode === true);
       aspectState = (msg.aspects && typeof msg.aspects === 'object') ? msg.aspects : null;
@@ -526,8 +529,25 @@ function updateQuestRefreshBanner() {
   banner.style.display = questRefreshActive ? 'block' : 'none';
 }
 
+/** The silence banner (vscimpb187): `Silenced by <quest>/<run> since <time>` with Lift silence, while the workspace is silenced. */
+function updateSilenceBanner() {
+  const banner = document.getElementById('silenceBanner');
+  if (!banner) { return; }
+  banner.style.display = silenceText ? 'flex' : 'none';
+  const text = document.getElementById('silenceBannerText');
+  if (text) { text.textContent = silenceText; }
+}
+
+// eslint-disable-next-line no-unused-vars -- called by the banner's button (index.html)
+function liftSilence() { vscode.postMessage({ type: 'liftSilence' }); }
+
+/** + Control item (vscimpb187): the host asks for its kind, target and text, and queues it at the end of this tab's run. */
+// eslint-disable-next-line no-unused-vars -- called by the toolbar button (index.html)
+function addControlItem() { vscode.postMessage({ type: 'addControlItem', run: selectedRun }); }
+
 function render() {
   updateQuestRefreshBanner();
+  updateSilenceBanner();
   const btn = document.getElementById('autoSendBtn');
   btn.innerHTML = autoSend ? '<span class="codicon codicon-debug-pause"></span>' : '<span class="codicon codicon-play"></span>';
   btn.title = autoSend ? 'Auto-Send ON (click to pause)' : 'Auto-Send OFF (click to resume)';
@@ -614,12 +634,15 @@ function render() {
     list.innerHTML = '<div class="empty">The queue of run ' + escapeHtml(settingsRun()) + ' is empty</div>';
     return;
   }
+  // Items placed in front of a held item run first: they are shown above it.
+  const aheadOfHeld = aheadOfHeldIds(runItems);
+  const displayRank = function(item) { return aheadOfHeld[item.id] ? -1 : statusSortRank(item.status || 'staged'); };
   const sortedItems = [...runItems]
     .map(function(item, idx) { return { item: item, idx: idx }; })
     .sort(function(a, b) {
       var statusA = a.item.status || 'staged';
       var statusB = b.item.status || 'staged';
-      var rankDiff = statusSortRank(statusA) - statusSortRank(statusB);
+      var rankDiff = displayRank(a.item) - displayRank(b.item);
       if (rankDiff !== 0) return rankDiff;
       // Sent items and finished chat sends: one history, newest first.
       if (statusSortRank(statusA) === statusSortRank('sent')) return (new Date(b.item.createdAt || 0).getTime()) - (new Date(a.item.createdAt || 0).getTime());
@@ -989,6 +1012,15 @@ document.addEventListener('click', function(ev) {
   var select = panel ? panel.querySelector('select[data-oob-profile]') : null;
   if (select && select.value) { continueOnProfile(id, select.value); }
 });
+// A file name of an answer (pefix9; its overlay links `tomai-file:` hrefs): the host opens it — *.md in the MD
+// Browser, anything else in the editor. Caught before the webview would follow the href itself.
+document.addEventListener('click', function(ev) {
+  var a = ev.target && ev.target.closest ? ev.target.closest('a[href^="tomai-file:"]') : null;
+  if (!a) return;
+  ev.preventDefault();
+  ev.stopPropagation();
+  vscode.postMessage({ type: 'openFileLink', href: a.getAttribute('href') });
+}, true);
 // The answer block's markdown preview buttons (queueEntryRenderFunctions): one delegated listener.
 document.addEventListener('click', function(ev) {
   var btn = ev.target && ev.target.closest ? ev.target.closest('.qe-md-btn') : null;
@@ -1018,7 +1050,6 @@ function setDoneNotificationDisabled(id, disabled) { vscode.postMessage({ type: 
 // eslint-disable-next-line no-unused-vars -- called by the done notification's target button (queueEntryRenderFunctions.js)
 function pickDoneNotificationTarget(id) { vscode.postMessage({ type: 'pickDoneNotificationTarget', id }); }
 function openTemplateEditor() { vscode.postMessage({ type: 'openTemplateEditor' }); }
-function openQueueTemplates() { vscode.postMessage({ type: 'openQueueTemplates' }); }
 /** The Recent Prompts panel (the last prompts the queue sent): opened by the host. */
 // eslint-disable-next-line no-unused-vars -- called by the context bar's button (index.html)
 function openRecentPrompts() { vscode.postMessage({ type: 'openRecentPrompts' }); }

@@ -359,7 +359,7 @@ let lastRun: Promise<void> = Promise.resolve();
 export function blockingCascadeSettled(): Promise<void> { return lastRun; }
 
 /** A status change the cascade writes into a live todo file; `removeBlockedBy`: entries taken out of its `blocked_by` (alone when `to` is `from`). */
-interface StatusWrite { quest: string; id: string; from: string; to: string; note: string; removeBlockedBy?: string[] }
+interface StatusWrite { quest: string; id: string; from: string; to: string; note: string; removeBlockedBy?: string[]; completedBy?: string }
 
 /** The live todos naming another in `comprised_of` (any status), with their files. */
 function liveGroups(questsRoot: string): Array<{ file: string; group: GroupRecord }> {
@@ -460,7 +460,7 @@ function writeStatusChanges(changes: readonly StatusWrite[], fileOf: ReadonlyMap
                     if (kept.length) { map.set('blocked_by', doc.createNode(kept)); } else { map.delete('blocked_by'); }
                 }
                 if (d.to !== d.from) { map.set('status', d.to); }
-                if (d.to === 'completed') { map.set('completed_date', today); }
+                if (d.to === 'completed') { map.set('completed_date', today); if (d.completedBy) { map.set('completed_by', d.completedBy); } }
                 if (d.from === 'completed' && d.to !== 'completed') { map.delete('completed_date'); map.delete('completed_by'); }
                 const notes = map.get('notes');
                 const line = `${today}: ${d.note}.`;

@@ -56,7 +56,9 @@ export interface ProcessToolDeps {
     /** The quest's runs, the last changed first. */
     runs?(): Array<{ run: string; changed: string | null; process: string; position: string; levels: number; current: boolean }>;
     selectRun?(run: string): ProcessChangeResult;
-    createRun?(run: string, process: string | undefined, select: boolean): ProcessChangeResult;
+    createRun?(run: string, process: string | undefined, select: boolean, subject?: string): ProcessChangeResult;
+    /** What a run works on: its `process-subject` chat variable (vscimpb118), undefined when unset. */
+    subjectOf?(run: string): string | undefined;
     deleteRuns?(runs: string[]): { ok: true; deleted: string[] } | { ok: false; error: string };
     /** Remove the open process-move markers of run `run` (default: the window's). */
     dropRunMarkers?(run: string | undefined): number;
@@ -212,6 +214,8 @@ export async function getProcessStateImpl(deps: ProcessToolDeps, input: { level?
         const level = top ? deps.state() : levels[index];
         const documents = (deps.documents?.(level) ?? []).map((d) => ({
             label: d.label, path: d.path, exists: d.exists, opensIn: d.opener, ...(d.unresolved.length ? { unresolved: d.unresolved } : {}),
+            // A file of a group (`paths`, `fromVariable`): the entry's label; `empty`: the group has no file yet (vscimpb163).
+            ...(d.group !== undefined ? { group: d.group } : {}), ...(d.empty ? { empty: true } : {}),
         }));
         return {
             ok: true,
@@ -242,7 +246,7 @@ export const GET_PROCESS_STATE_TOOL: SharedToolDefinition<{ level?: number; run?
         '`completed` once the last step is done), the `role` ' +
         'the current step names, and `context` — the same Markdown block the system prompt carries ' +
         '(positions, the steps of the phase, the post-gate todos when in that step, the descriptions). ' +
-        'A position that declares `documents:` (a review step) adds `documents`: each `{label, path, exists, opensIn}` resolved from the run\'s chat variables (`unresolved` names a placeholder without a value); the PROCESS view links the same. ' +
+        'A position that declares `documents:` (a review step) adds `documents`: each `{label, path, exists, opensIn}` resolved from the run\'s chat variables (`unresolved` names a placeholder without a value; a file of a group — `paths`, or `fromVariable`, a chat variable holding comma-separated paths — carries the entry\'s label as `group`, an empty group one entry with `empty`); the PROCESS view links the same. ' +
         'With subprocesses or branches running, `level` reads another level of the quest\'s process stack ' +
         '(0 the quest\'s own process, -1 the running level and the default). ' +
         'The state is kept per quest in `_ai/quests/<quest>/config/process-state.<quest>.yaml`; another run of the quest in `config/process-state.<quest>.<run>.yaml` — `run` reads that run (default: the window\'s current run, answered as `run`).',
@@ -363,7 +367,8 @@ function liveDeps(source: ChangeSource = 'anthropic'): ProcessToolDeps {
         currentRun: () => store().currentRun,
         runs: () => store().runs(),
         selectRun: (run) => store().selectRun(run),
-        createRun: (run, process, select) => store().createRun(run, process, source, select),
+        createRun: (run, process, select, subject) => store().createRun(run, process, source, select, subject),
+        subjectOf: (run) => store().subjectOf(run),
         deleteRuns: (runs) => store().deleteRuns(runs),
         runSessions: (runs) => store().runSessions(runs),
         deleteRunSessions: (runs) => store().deleteRunSessions(runs),
@@ -415,11 +420,16 @@ export async function listProcessRunsImpl(deps: ProcessToolDeps): Promise<string
     return JSON.stringify({ ok: true, quest: deps.activeQuest(), currentRun: deps.currentRun!(), runs: deps.runs!() }, null, 2);
 }
 
-export async function createProcessRunImpl(deps: ProcessToolDeps, input: { run: string; process?: string; select?: boolean }): Promise<string> {
+export async function createProcessRunImpl(deps: ProcessToolDeps, input: { run: string; process?: string; select?: boolean; subject?: string }): Promise<string> {
     if (!deps.createRun) { return JSON.stringify({ ok: false, error: 'runs are not available here' }); }
     if (typeof input.run !== 'string' || !input.run.trim()) { return JSON.stringify({ ok: false, error: '`run` is required: the new run\'s name' }); }
-    const result = deps.createRun(input.run.trim(), input.process || undefined, input.select !== false);
-    return JSON.stringify(result.ok ? { ok: true, run: input.run.trim(), selected: input.select !== false, state: result.state } : result, null, 2);
+    if (input.subject !== undefined && typeof input.subject !== 'string') { return JSON.stringify({ ok: false, error: '`subject` must be a text: what the run works on' }); }
+    const run = input.run.trim();
+    const result = deps.createRun(run, input.process || undefined, input.select !== false, input.subject);
+    if (!result.ok) { return JSON.stringify(result, null, 2); }
+    // What the run works on: its name, or the subject given (vscimpb156); none for a process that does not declare it.
+    const subject = deps.subjectOf?.(run);
+    return JSON.stringify({ ok: true, run, selected: input.select !== false, ...(subject ? { subject } : {}), state: result.state }, null, 2);
 }
 
 export async function selectProcessRunImpl(deps: ProcessToolDeps, input: { run: string }): Promise<string> {
@@ -454,10 +464,10 @@ export const LIST_PROCESS_RUNS_TOOL: SharedToolDefinition<Record<string, never>>
     execute: async () => listProcessRunsImpl(liveDeps()),
 };
 
-export const CREATE_PROCESS_RUN_TOOL: SharedToolDefinition<{ run: string; process?: string; select?: boolean }> = {
+export const CREATE_PROCESS_RUN_TOOL: SharedToolDefinition<{ run: string; process?: string; select?: boolean; subject?: string }> = {
     name: 'tomAi_createProcessRun',
     displayName: 'Create Process Run',
-    description: 'Create a run of the active quest: `run` its name (letters, digits, `_`, `-`), `process` the process it follows from its first position (any process; default none yet). It is selected in this window unless `select: false`. Its default session `default@<run>` is created at once, based on `default@default` (the default run\'s default session): the queue\'s session for an item of the run that names none, the session a panel goes to when it switches to the run. Refused: a taken name, `default`, an unknown process.' + RUNS_NOTE,
+    description: 'Create a run of the active quest: `run` its name (letters, digits, `_`, `-`), `process` the process it follows from its first position (any process; default none yet). It is selected in this window unless `select: false`. Its default session `default@<run>` is created at once, based on `default@default` (the default run\'s default session): the queue\'s session for an item of the run that names none, the session a panel goes to when it switches to the run. A process that declares `process-subject` in its `runParameters` gets it preset with the run\'s name (answered as `subject`), or `subject` when given. Refused: a taken name, `default`, an unknown process, a `subject` for a process that does not declare `process-subject` in its runParameters (or for no process).' + RUNS_NOTE,
     tags: ['process', 'quest', 'tom-ai-chat'],
     readOnly: false,
     requiresApproval: false,
@@ -467,6 +477,7 @@ export const CREATE_PROCESS_RUN_TOOL: SharedToolDefinition<{ run: string; proces
             run: { type: 'string', description: 'The new run\'s name, e.g. a change id.' },
             process: { type: 'string', description: 'The process it follows (tomAi_listProcesses). Default: none yet.' },
             select: { type: 'boolean', description: 'Work on it in this window from now on. Default true.' },
+            subject: { type: 'string', description: 'What the run works on (its `process-subject` chat variable), written instead of the run\'s name; only for a process that declares `process-subject` in its runParameters.' },
         },
         required: ['run'],
     },

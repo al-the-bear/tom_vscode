@@ -38,7 +38,7 @@ function chatPanel(): { w: Win; posted: Array<Record<string, unknown>> } {
     const posted: Array<Record<string, unknown>> = [];
     w.acquireVsCodeApi = () => ({ postMessage: (m: Record<string, unknown>) => posted.push(JSON.parse(JSON.stringify(m))), setState: () => undefined, getState: () => ({ expanded: ['anthropic'], pinned: [] }) });
     w.__INIT__ = {};
-    w.eval(media('chatPanel', 'main.js'));
+    w.eval(media('shared', 'accordionLayout.js') + '\n;\n' + media('chatPanel', 'main.js'));
     return { w, posted };
 }
 

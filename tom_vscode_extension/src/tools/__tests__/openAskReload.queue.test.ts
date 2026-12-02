@@ -59,7 +59,9 @@ import { AskUserRegistry } from '../../services/askUserRegistry.js';
 import { userInteractions } from '../../services/userInteractions.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
-import { ASK_USER_LIVE_TOOL } from '../../handlers/askUser-handler.js';
+// Loaded for its tool port (askUserDeps), which ASK_USER_LIVE_TOOL asks through.
+import '../../handlers/askUser-handler.js';
+import { ASK_USER_LIVE_TOOL } from '../ask-user-tool.js';
 import { getLocalFolder } from '../../handlers/windowStatusPanel-handler.js';
 import '../tool-executors.js';
 import { describeOpenAsk, markShuttingDown, openAskContinuationPrompt, parseOpenAskRecord, setOpenAskChatSender, shouldRestoreOpenAsk, type OpenAskRecord } from '../../services/openAskRecord.js';

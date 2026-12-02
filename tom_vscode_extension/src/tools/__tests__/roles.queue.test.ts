@@ -89,6 +89,9 @@ import { parse as parseYaml } from 'yaml';
 import { cachedTodoRoles } from '../../handlers/queueEditor-handler.js';
 import { LiveTrailWriter, promptHeaderLines } from '../../services/live-trail.js';
 import { mergeTrail } from '../../utils/aiMergeDrivers/trail.js';
+import { registerLiveHostPorts } from '../../handlers/hostPortsLive.js';
+// The live tools and services reach the handlers through their ports (services/hostPorts.ts, tools/toolPorts.ts).
+registerLiveHostPorts();
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -406,6 +409,6 @@ describe('roles per todo, item and run default', () => {
         // The wiring: the editor's state carries the view; the Anthropic send names the role.
         assert.match(EXT('src', 'handlers', 'queueEditor-handler.ts'), /const todoRoleOf = cachedTodoRoles\(\);[\s\S]*roleView: PromptQueueManager\.instance\.roleViewOf\(item, todoRoleOf\)/);
         assert.match(EXT('src', 'handlers', 'anthropic-handler.ts'), /liveTrail\?\.beginPrompt\(\{[\s\S]{0,600}role: livePromptRole\(\),\n\s*\}\);/);
-        assert.match(EXT('media', 'shared', 'queueEntryRenderFunctions.js'), /\(!isChat \? queueRoleChip\(item, safeId, isStaged \|\| isPending\) : ''\)/);
+        assert.match(EXT('media', 'shared', 'queueEntryRenderFunctions.js'), /\(!isChat && !isControl \? queueRoleChip\(item, safeId, isStaged \|\| isPending\) : ''\)/, 'every prompt item; chat sends and control items have no role');
     });
 });

@@ -27,3 +27,7 @@
 .tom-md-body blockquote { margin: 4px 0; padding-left: 8px; border-left: 3px solid var(--vscode-textBlockQuote-border, #888); opacity: 0.9; }
 .tom-md-body a { color: var(--vscode-textLink-foreground); }
 .tom-md-empty { opacity: 0.6; font-style: italic; }
+
+/* File names of answers linked to their files (pefix9): underlined in the link colour; *.md opens in the MD Browser. */
+a[href^="tomai-file:"], .answer-file-link { color: var(--vscode-textLink-foreground); text-decoration: underline; cursor: pointer; }
+a[href^="tomai-file:"]:hover, .answer-file-link:hover { color: var(--vscode-textLink-activeForeground, var(--vscode-textLink-foreground)); }

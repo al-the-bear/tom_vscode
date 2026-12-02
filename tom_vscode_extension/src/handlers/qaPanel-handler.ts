@@ -51,6 +51,9 @@
  * as an `answer` event, which USER NOTIFICATIONS opens here.
  */
 
+import { handleFileLinkMessage, linkAnswerFiles } from '../services/answerFileLinksLive';
+import { toolLog } from '../utils/toolLog';
+import { handleRevealTodoMessage } from './handler_shared';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
@@ -103,6 +106,11 @@ let tab: QaTab = 'questions';
 let filter: QaFilter = { ...DEFAULT_QA_FILTER };
 /** The open ask to select next (the Waiting-for-you commands, USER NOTIFICATIONS): its interaction id. */
 let selectedAskId: string | undefined;
+/**
+ * An open ask the page was opened on (USER NOTIFICATIONS' Answer, the Waiting-for-you commands) whose quest the filter
+ * does not show — another quest's window asked it: it stays listed while it is open, so it can be answered (pefix8).
+ */
+let pinnedAskId: string | undefined;
 /** The search of the Questions and Answers tabs (any case, in titles, texts, answers, quest, run, todo). */
 let search = '';
 /** The selected entry of the Questions tab (`<quest>|<id>`), or a stored answer's id until it is resolved. */
@@ -126,7 +134,7 @@ export function answerDetail(a: UserAnswer): Record<string, unknown> {
         ...(a.session ? { session: a.session } : {}),
         ...(a.queueItemId ? { queueItemId: a.queueItemId } : {}),
         ...(a.question ? { question: a.question } : {}),
-        answerHtml: renderQuestLogMarkdown(a.answer),
+        answerHtml: renderQuestLogMarkdown(linkAnswerFiles(a.answer)),
         blocks: answerQuestionBlocks(a.answer),
         ...(a.filedBy?.todo ? { todo: a.filedBy.todo } : {}),
         prompts: a.suggestedPrompts.map((p) => ({ label: p.label, text: p.text })),
@@ -204,7 +212,7 @@ export function questionDetail(e: QaQuestionEntry): Record<string, unknown> {
         return {
             ...base,
             ...(i.userQuestion ? { question: i.userQuestion } : {}),
-            answerHtml: renderQuestLogMarkdown(i.answer ?? ''),
+            answerHtml: renderQuestLogMarkdown(linkAnswerFiles(i.answer ?? '')),
             blocks: answerQuestionBlocks(i.answer ?? ''),
             promptLabels: i.suggestedPrompts ?? [],
             todoLabels: i.suggestedTodos ?? [],
@@ -241,10 +249,35 @@ function decisionTodoView(t: QaDecisionTodo, isNew: boolean): Record<string, unk
     };
 }
 
+/** Every quest's entries (an open ask of any window, answered from the page whatever the filter shows). */
+function allQuestionEntries(): QaQuestionEntry[] {
+    return readQuestionEntries(filterQuests({ scope: 'all', selected: [] }));
+}
+
+/**
+ * The filter's entries, plus the open ask the page was opened on when the filter leaves its quest out (pefix8): it is
+ * listed — and kept while it is open — instead of the selection falling back to the tab's first entry (an answered
+ * question of this quest, which read as "already answered").
+ */
+function withPinnedAsk(entries: QaQuestionEntry[]): QaQuestionEntry[] {
+    const askId = selectedAskId ?? pinnedAskId;
+    if (!askId || entries.some((e) => e.live?.id === askId)) {
+        if (askId && !selectedAskId) { pinnedAskId = undefined; }
+        return entries;
+    }
+    const outside = allQuestionEntries().find((e) => e.live?.id === askId);
+    if (!outside) {
+        if (pinnedAskId === askId) { pinnedAskId = undefined; }
+        return entries;
+    }
+    pinnedAskId = askId;
+    return [...entries, outside];
+}
+
 /** The page's state for `tab` and the filter; the entries of the shown tab are marked read (unless `markRead` is false). */
 export function qaState(opts: { markRead?: boolean } = {}): Record<string, unknown> {
     const quests = filterQuests(filter);
-    const entries = readQuestionEntries(quests);
+    const entries = withPinnedAsk(readQuestionEntries(quests));
     const questions = tabEntries(entries, 'questions', search);
     const answers = tabEntries(entries, 'answers', search);
     const q = search.trim().toLowerCase();
@@ -378,9 +411,16 @@ export function showAnswers(opts: { id?: string; askId?: string; preserveFocus?:
     if (opts.askId) { selectedAskId = opts.askId; tab = 'questions'; }
     if (opts.tab) { tab = opts.tab; }
     if (panel) {
-        panel.reveal(undefined, opts.preserveFocus ?? false);
-        post();
-        return;
+        try {
+            // Its own editor group (`undefined`), brought to the front of it; with preserveFocus the cursor stays.
+            panel.reveal(undefined, opts.preserveFocus ?? false);
+            post();
+            return;
+        } catch (err) {
+            // A panel disposed without its dispose event: a new one is made below.
+            toolLog(`[qa] Answers page could not be revealed (${(err as Error).message}); opening a new one`);
+            panel = undefined;
+        }
     }
     const extPath = getExtensionPath();
     const created = vscode.window.createWebviewPanel(
@@ -410,6 +450,44 @@ export function showAnswers(opts: { id?: string; askId?: string; preserveFocus?:
         bridgeLog(`[qa] Failed to render the page: ${(err as Error).message}`, 'ERROR');
     }
     rewatch();
+}
+
+/** How the Answers page took a stored answer (vscimpb191): opened, brought forward from a background tab, or updated in view. */
+export type StoredAnswerShown = 'opened' | 'revealed' | 'updated' | 'failed';
+
+/**
+ * This window stored `answer` (tomAi_answerUser, Agent SDK and MCP alike): USER NOTIFICATIONS gets its row, and the
+ * Answers page comes forward on it without taking the focus — opened on it when there is none, brought to the front of
+ * its editor group and moved to it when it is hidden (a background tab, an editor group not shown); a page in view is
+ * updated, the new answer listed unread at the top while the selection stays on what the user reads. Each step stands alone (a failing notification does not keep the page closed) and every case
+ * is written to Tom Tool Log, so a page that did not show leaves a trace. Answers how the page took it.
+ */
+export function showStoredAnswer(answer: UserAnswer): StoredAnswerShown {
+    const what = `answer stored (${answer.id})`;
+    try {
+        emitNotifications([answerNotificationDraft(answer)]);
+        toolLog(`[qa] ${what} → USER NOTIFICATIONS told`);
+    } catch (err) {
+        toolLog(`[qa] ${what} → USER NOTIFICATIONS failed: ${(err as Error).message}`);
+    }
+    const before = panel;
+    const wasVisible = before?.visible === true;
+    let shown: StoredAnswerShown;
+    try {
+        if (wasVisible) {
+            // In view: updated, the new answer listed unread at the top; the selection stays on what the user reads.
+            post();
+        } else {
+            showAnswers({ id: answer.id, preserveFocus: true });
+        }
+        shown = !before || panel !== before ? 'opened' : wasVisible ? 'updated' : 'revealed';
+        toolLog(`[qa] ${what} → Answers page ${shown === 'opened' ? 'opened on it' : shown === 'revealed' ? 'revealed (it was hidden) on it' : 'updated (in view; listed unread)'}`);
+    } catch (err) {
+        shown = 'failed';
+        toolLog(`[qa] ${what} → Answers page could not be shown: ${(err as Error).message}`);
+    }
+    void warnWhenOverLimit();
+    return shown;
 }
 
 /** Add suggested todo `index` of stored answer `id`, as the answering agent filed it. */
@@ -538,7 +616,8 @@ export async function queueAnswerPrompt(
 
 /** The open ask of entry `key`, when it is open now. */
 function liveEntry(key: string): QaQuestionEntry | undefined {
-    return readQuestionEntries(filterQuests(filter)).find((e) => e.key === key && e.live);
+    // Any quest's: an ask of another quest's window is answered here whatever the filter shows (pefix8).
+    return allQuestionEntries().find((e) => e.key === key && e.live);
 }
 
 /** Answer the open ask of entry `key` with `response`: here, or in its window through the request channel. */
@@ -615,7 +694,7 @@ export function respondToInteraction(msg: Record<string, unknown>): { ok: boolea
         own.respond(msg);
         return { ok: true };
     }
-    const live = readQuestionEntries(filterQuests({ scope: 'all', selected: [] })).find((e) => e.live?.id === id)?.live;
+    const live = allQuestionEntries().find((e) => e.live?.id === id)?.live;
     if (live && live.windowId === ownWindowId()) {
         // A QuickPick on screen here.
         return answerRowAsk({ state: 'open', key: id, windowId: live.windowId, quest: live.quest }, msg, ownWindowId());
@@ -633,6 +712,10 @@ export function respondToInteraction(msg: Record<string, unknown>): { ok: boolea
 
 async function onMessage(msg: Record<string, unknown>): Promise<void> {
     try {
+        // A todo id link: the todo in the @TOM TODO side panel (pefix6).
+        if (handleRevealTodoMessage(msg)) { return; }
+        // A file name of an answer (pefix9): *.md in the MD Browser, anything else in the editor.
+        if (handleFileLinkMessage(msg)) { return; }
         if (INTERACTION_MESSAGES.includes(String(msg.type ?? ''))) {
             const result = respondToInteraction(msg);
             if (!result.ok || result.message) {
@@ -769,6 +852,8 @@ export function resetQaPage(): void {
     tab = 'questions';
     filter = { ...DEFAULT_QA_FILTER };
     selectedKey = undefined;
+    selectedAskId = undefined;
+    pinnedAskId = undefined;
     heldUnread = undefined;
 }
 
@@ -789,12 +874,7 @@ export function initQaPanel(context: vscode.ExtensionContext): void {
         { dispose: userInteractions.onChange(() => refreshQaPage()) },
         { dispose: onLivePickersChange(() => refreshQaPage()) },
         { dispose: () => setLiveAsksSource(undefined) },
-        { dispose: onAnswerStored((answer) => {
-            emitNotifications([answerNotificationDraft(answer)]);
-            // Shown without taking the focus from what the user is doing; an open page only updates.
-            if (panel) { post(); } else { showAnswers({ id: answer.id, preserveFocus: true }); }
-            void warnWhenOverLimit();
-        }) },
+        { dispose: onAnswerStored((answer) => { showStoredAnswer(answer); }) },
         { dispose: () => { panel?.dispose(); } },
     );
 }

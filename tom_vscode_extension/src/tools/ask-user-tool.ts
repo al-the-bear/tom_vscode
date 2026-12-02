@@ -32,8 +32,10 @@
  */
 
 import { SharedToolDefinition } from './shared-tool-registry';
+import { toolPort } from './toolPorts';
+import { recordingAsk } from '../services/openAskRecord';
 import { AskUserRegistry, PendingAsk, AskAnswerSource } from '../services/askUserRegistry';
-import { ChatQuestionsConfig } from '../handlers/chatQuestions-config';
+import { ChatQuestionsConfig } from '../services/chatQuestionsConfig';
 import { resolveAskTimeoutMs } from '../utils/askTimeout';
 import type { QuestionAskedEntry, QuestionLogEntry } from '../utils/questionsLogFormat';
 import {
@@ -375,4 +377,16 @@ export const ASK_USER_TOOL: SharedToolDefinition<AskUserInput> = {
         },
     },
     execute: async () => 'askUser error: execute() must be installed by the live bridge (askUser-handler.ts).',
+};
+
+/**
+ * The live `tomAi_askUser` tool with its blocking executor wired in: the ask
+ * panel, Telegram and the journal are the handlers' (the tool port
+ * `askUserDeps`, registered by handlers/askUser-handler.ts). Recorded on the
+ * queue item while open, so a reload restores it (vscimpb166,
+ * services/openAskRecord.ts).
+ */
+export const ASK_USER_LIVE_TOOL: SharedToolDefinition<AskUserInput> = {
+    ...ASK_USER_TOOL,
+    execute: (input) => recordingAsk('tomAi_askUser', input, () => askUserImpl(toolPort('askUserDeps'), input)),
 };

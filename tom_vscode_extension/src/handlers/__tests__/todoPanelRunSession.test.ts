@@ -6,8 +6,8 @@
  *
  *   QF-1 every queue button asks quest → run → free session: the quests with an open window (this one the default,
  *        preselected), the window's runs (`default` first, this window's marked), only the free sessions of the run
- *        (a queue item or a chat send in one makes it busy), the queue default and "New session…"; next or end is
- *        the panel's Next toggle, never asked; next goes to the front (enqueueNext), the confirmation names quest,
+ *        (a queue item or a chat send in one makes it busy), the queue default and "New session…"; end, top or next
+ *        is the panel's queue-place switch, never asked; next goes to the front (enqueueNext), the confirmation names quest,
  *        run, session and position
  *   QF-2 after the first use "Last: …" comes first and queues there with one Enter; picking anew preselects the last
  *        run and session; the position is the toggle's, also for "Last: …"
@@ -27,8 +27,8 @@
  *   QF-9 the default queue buttons (`defaultTarget`, vscimpb151): the bar's Save to Queue, the stack and the detail's
  *        queue button go straight into the default run's default session (`default@default`) at the end, no pick;
  *        the flow's buttons still ask; a run created now has its default session `default@<run>` at once
- *   QF-10 the Next and Fresh toggles and a group todo's GROUP item buttons: the views get the toggles' state
- *        (qtQueueToggles), off by default; Next on, the default buttons queue next; Fresh on, a queued item runs in a
+ *   QF-10 the queue-place switch, the Fresh toggle and a group todo's GROUP item buttons: the views get their state
+ *        (qtQueueToggles), the end and off by default; next, the default buttons queue next; top, at the top (enqueueTop); Fresh on, a queued item runs in a
  *        temporary session based on the session picked (here made at once, in another quest by its window:
  *        `new-session.based-on`), a direct send in one that is discarded after the send; a group todo queued with
  *        `defaultTarget` is a GROUP item in the default run without a pick, without it the flow asks
@@ -103,6 +103,9 @@ import { createSession, readSession } from '../../services/agentSdkSessionStore.
 import { sessionsFolder } from '../sessionPicker.js';
 import { tryBeginAnthropicSend, __resetAnthropicSendsForTests } from '../sendToChatState.js';
 import type { TodoPickItem } from '../../utils/todoQueueTarget.js';
+import { registerLiveHostPorts } from '../hostPortsLive.js';
+// The live services and tools reach the handlers through their ports (services/hostPorts.ts, tools/toolPorts.ts).
+registerLiveHostPorts();
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Json = any;
@@ -134,6 +137,7 @@ const runDefaults: Record<string, Json> = { default: { defaultTransport: 'anthro
 (PromptQueueManager as Json)._inst = {
     enqueue: async (o: Json) => { enqueued.push({ how: 'end', ...o }); return { id: `q${enqueued.length}`, status: 'staged', ...o }; },
     enqueueNext: async (o: Json) => { enqueued.push({ how: 'next', ...o }); return { id: `q${enqueued.length}`, status: 'pending', ...o }; },
+    enqueueTop: async (o: Json) => { enqueued.push({ how: 'top', ...o }); return { id: `q${enqueued.length}`, status: 'staged', ...o }; },
     runQueueSettings: (run?: string) => runDefaults[run ?? 'default'] ?? { defaultTransport: 'anthropic' },
     // A queue item runs in busy@r2.
     sessionHolder: (s: string) => (s === 'busy@r2' ? { kind: 'queue', label: 'running item' } : undefined),
@@ -168,7 +172,10 @@ function view(): { webview: Json; posted: Json[] } {
     return { posted, webview: { postMessage: async (m: Json) => { posted.push(JSON.parse(JSON.stringify(m))); return true; } } };
 }
 const send = (webview: Json, msg: Json): Promise<boolean> => handleQuestTodoMessage({ questId: QUEST, ...msg }, webview);
-const toggle = (webview: Json, which: 'next' | 'fresh', on: boolean): Promise<boolean> => send(webview, { type: 'qtSetQueueToggle', which, on });
+// Fresh on / off; the queue-place switch (vscimpb181) to `top` / `next` (on) or back to `end` (off).
+const toggle = (webview: Json, which: 'next' | 'top' | 'fresh', on: boolean): Promise<boolean> => (which === 'fresh'
+    ? send(webview, { type: 'qtSetQueueToggle', which, on })
+    : send(webview, { type: 'qtSetQueueToggle', which: 'place', place: on ? which : 'end' }));
 const labels = (i: number): string[] => picks[i].items.map((x) => x.label);
 const active = (i: number): string | undefined => picks[i].items.find((x) => x.active)?.label;
 const infos = (): string[] => vscodeStub.spies.byMethod('window.showInformationMessage').map((c) => String(c.args[0]));
@@ -190,7 +197,7 @@ describe('the todo panel\'s queue-target flow', () => {
         assert.equal(tryBeginAnthropicSend('chat'), true);
     });
 
-    test('QF-1: quest → run → free session; next / end is the toggle', async () => {
+    test('QF-1: quest → run → free session; end / top / next is the switch', async () => {
         const { webview } = view();
         picks.length = 0;
         enqueued.length = 0;
@@ -278,6 +285,13 @@ describe('the todo panel\'s queue-target flow', () => {
         picks.length = 0;
         await send(webview, { type: 'qtAddCurrentTodoToQueue', todoId: 'a2', template: tpl() });
         assert.equal(picks[0].items[0].label, '$(history) Last: q2 / rq / fresh@rq / next');
+        // At the top there (vscimpb181): the inbox item says `position: top`.
+        try {
+            await toggle(webview, 'top', true);
+            answers = ['q2', 'default', 'other'];
+            await send(webview, { type: 'qtAddCurrentTodoToQueue', todoId: 'a1', template: tpl() });
+        } finally { await toggle(webview, 'top', false); }
+        assert.deepEqual(inbox().filter((i) => i.position === 'top').map((i) => [i['todo-id-pattern'], i.session]), [['a1', 'other']]);
     });
 
     test('QF-5: TODO / GROUP items, the walk, the stack', async () => {
@@ -424,14 +438,14 @@ describe('the todo panel\'s queue-target flow', () => {
         assert.equal(picks.length, 1, 'the quest asked');
     });
 
-    test('QF-10: the Next and Fresh toggles, the group buttons', async () => {
+    test('QF-10: the queue-place switch and the Fresh toggle, the group buttons', async () => {
         const { webview, posted } = view();
         const toggles = (): Json => posted.filter((m) => m.type === 'qtQueueToggles').at(-1);
         await send(webview, { type: 'qtGetDoneNotification' });
-        assert.deepEqual(toggles(), { type: 'qtQueueToggles', next: false, fresh: false }, 'both off by default');
+        assert.deepEqual(toggles(), { type: 'qtQueueToggles', place: 'end', fresh: false }, 'the end and Fresh off by default');
         // Next: the default buttons queue next, nothing asked.
         await toggle(webview, 'next', true);
-        assert.deepEqual(toggles(), { type: 'qtQueueToggles', next: true, fresh: false });
+        assert.deepEqual(toggles(), { type: 'qtQueueToggles', place: 'next', fresh: false });
         picks.length = 0;
         enqueued.length = 0;
         answers = [];
@@ -441,6 +455,13 @@ describe('the todo panel\'s queue-target flow', () => {
         await send(webview, { type: 'qtQueueTodoGroup', todoId: 'g1', defaultTarget: true });
         assert.deepEqual([picks.length, enqueued[1].how, enqueued[1].run, enqueued[1].session, enqueued[1].todoIdPattern], [0, 'next', 'default', 'default@default', 'g1,a1,a2'], 'the group and its members');
         assert.match(String(enqueued[1].repeatCount), /^group:/, 'a GROUP item');
+        // Top (vscimpb181): the default buttons queue at the top of the run's queue (enqueueTop), deferred.
+        await toggle(webview, 'top', true);
+        assert.deepEqual(toggles(), { type: 'qtQueueToggles', place: 'top', fresh: false });
+        await send(webview, { type: 'qtAddCurrentTodoToQueue', todoId: 'a2', template: tpl(), defaultTarget: true });
+        const topped = enqueued.pop();
+        assert.deepEqual([topped.how, topped.run, topped.session, topped.deferSend], ['top', 'default', 'default@default', true]);
+        assert.match(infos().at(-1)!, /at the top of the queue\./);
         await toggle(webview, 'next', false);
         await new Promise((r) => setTimeout(r, 3100)); // past the 3 s double-click guard
         answers = ['q1', 'r2', 'work@r2'];
@@ -448,7 +469,7 @@ describe('the todo panel\'s queue-target flow', () => {
         assert.deepEqual([picks.length, enqueued[2].how, enqueued[2].run, enqueued[2].session], [3, 'end', 'r2', 'work@r2'], 'with options: asked');
         // Fresh: a one-prompt session based on the session picked.
         await toggle(webview, 'fresh', true);
-        assert.deepEqual(toggles(), { type: 'qtQueueToggles', next: false, fresh: true });
+        assert.deepEqual(toggles(), { type: 'qtQueueToggles', place: 'end', fresh: true });
         answers = ['q1', 'r2', 'work@r2'];
         await send(webview, { type: 'qtAddCurrentTodoToQueue', todoId: 'a2', template: tpl() });
         const item = enqueued.at(-1);

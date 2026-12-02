@@ -1,5 +1,5 @@
 // @ts-nocheck
-/* global vscode, sectionsConfig, sectionContents, state, _rendered: writable, onRenderComplete */
+/* global vscode, sectionsConfig, sectionContents, state, _rendered: writable, onRenderComplete, accordionResetShares, accordionUpdateResizeHandles -- media/shared/accordionLayout.js */
 /*
  * Accordion panel behaviour — the static body of getAccordionScript() in
  * src/handlers/accordionPanel.ts (Phase B.24 webview restructuring). The handler
@@ -71,6 +71,9 @@ function getSectionContent(id) {
  * Subsequent calls: only toggles expanded/collapsed classes, updates pin
  * buttons and resize handles — section content DOM is preserved.
  */
+/** The open sections at the last render (`a|b`): a change resets the widths to equal shares. */
+var _openKey = '';
+
 function render() {
     var container = document.getElementById('container');
     if (!_rendered) {
@@ -86,6 +89,7 @@ function render() {
         });
         container.innerHTML = html;
         _rendered = true;
+        _openKey = sectionsConfig.filter(function(sec) { return isExpanded(sec.id); }).map(function(sec) { return sec.id; }).join('|');
         attachEventListeners();
         updateResizeHandles();
         if (typeof onRenderComplete === 'function') onRenderComplete();
@@ -97,8 +101,8 @@ function render() {
             var exp = isExpanded(sec.id);
             var pin = isPinned(sec.id);
             // Toggle expanded/collapsed
-            if (exp) { el.classList.remove('collapsed'); el.classList.add('expanded'); el.style.flex = ''; }
-            else { el.classList.remove('expanded'); el.classList.add('collapsed'); el.style.flex = ''; }
+            if (exp) { el.classList.remove('collapsed'); el.classList.add('expanded'); }
+            else { el.classList.remove('expanded'); el.classList.add('collapsed'); }
             // Update pin button
             var pinBtn = el.querySelector('[data-pin="' + sec.id + '"]');
             if (pinBtn) {
@@ -111,33 +115,23 @@ function render() {
                 }
             }
         });
+        // The set of open sections changed (open, close, pin, unpin): every open section back to an equal share,
+        // whatever a drag set before (vscimpb153). The same set keeps the drag's widths.
+        var openKey = sectionsConfig.filter(function(sec) { return isExpanded(sec.id); }).map(function(sec) { return sec.id; }).join('|');
+        if (openKey !== _openKey) { accordionResetShares(container); }
+        _openKey = openKey;
         updateResizeHandles();
         if (typeof onRenderComplete === 'function') onRenderComplete();
     }
 }
 
 /**
- * Manage resize handles between expanded sections.
- * Removes old handles and inserts new ones at the correct positions.
+ * The resize handles between adjacent expanded sections (media/shared/accordionLayout.js).
  */
 function updateResizeHandles() {
-    var container = document.getElementById('container');
-    // Remove existing resize handles
-    container.querySelectorAll('.resize-handle').forEach(function(h) { h.remove(); });
-    // Insert resize handles between adjacent expanded sections
     var expandedIds = [];
     sectionsConfig.forEach(function(sec) { if (isExpanded(sec.id)) expandedIds.push(sec.id); });
-    for (var i = 1; i < expandedIds.length; i++) {
-        var rightEl = container.querySelector('[data-section="' + expandedIds[i] + '"]');
-        if (rightEl) {
-            var handle = document.createElement('div');
-            handle.className = 'resize-handle';
-            handle.dataset.resizeLeft = expandedIds[i - 1];
-            handle.dataset.resizeRight = expandedIds[i];
-            container.insertBefore(handle, rightEl);
-            handle.addEventListener('mousedown', function(e) { startResize(e, this); });
-        }
-    }
+    accordionUpdateResizeHandles(document.getElementById('container'), expandedIds);
 }
 
 function attachEventListeners() {
@@ -145,32 +139,6 @@ function attachEventListeners() {
     document.querySelectorAll('[data-pin]').forEach(function(el) { el.addEventListener('click', function(e) { togglePin(el.dataset.pin, e); }); });
     document.querySelectorAll('[data-action]').forEach(function(el) { el.addEventListener('click', function() { handleAction(el.dataset.action, el.dataset.id); }); });
 }
-
-var resizing = null;
-var DRAG_THRESHOLD = 5;
-function startResize(e, handle) {
-    e.preventDefault();
-    var leftId = handle.dataset.resizeLeft;
-    var rightId = handle.dataset.resizeRight;
-    var leftEl = document.querySelector('[data-section="' + leftId + '"]');
-    var rightEl = document.querySelector('[data-section="' + rightId + '"]');
-    if (!leftEl || !rightEl) return;
-    var startX = e.clientX;
-    var leftWidth = leftEl.offsetWidth;
-    var rightWidth = rightEl.offsetWidth;
-    var dragStarted = false;
-    function onMove(ev) {
-        var dx = ev.clientX - startX;
-        if (!dragStarted) { if (Math.abs(dx) < DRAG_THRESHOLD) return; dragStarted = true; handle.classList.add('dragging'); }
-        leftEl.style.flex = '0 0 ' + Math.max(120, leftWidth + dx) + 'px';
-        rightEl.style.flex = '0 0 ' + Math.max(120, rightWidth - dx) + 'px';
-    }
-    function onUp() { if (dragStarted) handle.classList.remove('dragging'); document.removeEventListener('mousemove', onMove); document.removeEventListener('mouseup', onUp); }
-    document.addEventListener('mousemove', onMove);
-    document.addEventListener('mouseup', onUp);
-}
-function doResize(e) { /* legacy — unused, kept for compat */ }
-function stopResize() { /* legacy — unused, kept for compat */ }
 
 function handleAction(action, id) {
     vscode.postMessage({ type: 'action', action: action, sectionId: id });

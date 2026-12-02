@@ -93,6 +93,9 @@ import { RoleStore } from '../../services/roleStore.js';
 import { parseRoleConfig, parseRoleType } from '../../utils/roleTypes.js';
 import { parse as parseYaml } from 'yaml';
 import { withTiming } from './_timing.js';
+import { registerLiveHostPorts } from '../../handlers/hostPortsLive.js';
+// The live tools and services reach the handlers through their ports (services/hostPorts.ts, tools/toolPorts.ts).
+registerLiveHostPorts();
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {

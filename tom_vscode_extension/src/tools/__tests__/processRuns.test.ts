@@ -298,6 +298,7 @@ describe('process runs', () => {
         const ui: RunUiPort = {
             inputRunName: async (v) => { validate = v; return answer.name; },
             pickProcess: async (items) => { asked.push({ processes: items.map((i) => i.id) }); return answer.process; },
+            inputSubject: async (defaultValue) => { asked.push({ subjectDefault: defaultValue }); return defaultValue; },
             pickRuns: async (items) => { asked.push({ runs: items.map((i) => i.run) }); return answer.runs; },
             confirm: async (message) => { asked.push({ confirm: message }); return answer.confirm === true; },
         };

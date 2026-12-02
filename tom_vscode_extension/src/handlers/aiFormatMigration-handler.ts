@@ -6,12 +6,12 @@
  * the warning that it cannot be undone and that everyone sharing the workspace
  * must upgrade too, the other windows of this machine on the workspace, and
  * **Migrate now**. The page opens by itself at start while the workspace needs
- * the migration (services/aiFormatCheckService.ts).
+ * the migration (handlers/aiFormatCheck-handler.ts).
  *
  * One migration at a time on a machine (the lock in `_ai/local/`): while
  * another window migrates, the page says so; when it is done already, it says
  * that. After a migration the other windows pause their runs and ask for a
- * reload (aiFormatCheckService.ts).
+ * reload (aiFormatCheck-handler.ts).
  */
 
 import * as fs from 'fs';

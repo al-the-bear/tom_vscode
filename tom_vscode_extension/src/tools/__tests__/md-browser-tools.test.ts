@@ -183,8 +183,8 @@ describe('MD Browser tools', () => {
             assert.equal(t.requiresApproval, true);
         }
         const src = (rel: string) => readFileSync(join(__dirname, '..', '..', '..', 'src', rel), 'utf-8');
-        assert.match(src('tools/tool-executors.ts'), /openInMdBrowserImpl\(mdBrowserController/);
-        assert.match(src('tools/tool-executors.ts'), /closeMdBrowserImpl\(mdBrowserController/);
+        assert.match(src('tools/tool-executors.ts'), /openInMdBrowserImpl\(toolPort\('mdBrowserController'\)/);
+        assert.match(src('tools/tool-executors.ts'), /closeMdBrowserImpl\(toolPort\('mdBrowserController'\)/);
         assert.match(src('handlers/markdownBrowser-handler.ts'), /export const mdBrowserController/);
         for (const name of ['tomAi_openInMdBrowser', 'tomAi_closeMdBrowser']) {
             assert.match(src('utils/toolCategories.ts'), new RegExp(`'${name}'`));

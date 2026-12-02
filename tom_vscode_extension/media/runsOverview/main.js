@@ -8,9 +8,11 @@
 // user, collapsed otherwise; collapsed, its headline shows its runs' state badges
 // in the runs' alphabetical order. A tile folded or unfolded by hand stays so
 // until its need for the user changes; the choice is kept in the view's state.
-/* global acquireVsCodeApi */
+/* global acquireVsCodeApi, windowFrontIconHtml */
 (function () {
     var vscode = acquireVsCodeApi();
+    // The windows' front icons post through this page's handle (media/shared/windowFront.js).
+    window.windowFrontPost = function (m) { vscode.postMessage(m); };
     var INIT = window.__INIT__ || {};
     if (INIT.codiconsUri) {
         var link = document.createElement('link');
@@ -78,10 +80,20 @@
         return html + '</div>';
     }
 
+    /** The workspace silence of a control item (vscimpb187): its banner and Lift silence, '' when not silenced. */
+    var silence = '';
+
+    function silenceHtml() {
+        return silence
+            ? '<div class="silence-banner" role="status"><span class="codicon codicon-mute"></span> <span class="silence-text">' + esc(silence) + '</span>'
+                + '<button type="button" class="lift-silence" title="Lift the silence in every window: the runs it paused resume (a run you had paused stays paused), what it held is released">Lift silence</button></div>'
+            : '';
+    }
+
     function render(windows) {
         last = windows || [];
-        if (!last.length) { root.innerHTML = '<div class="muted">No window of this machine has written its runs yet.</div>'; return; }
-        root.innerHTML = last.map(function (w) {
+        if (!last.length) { root.innerHTML = silenceHtml() + '<div class="muted">No window of this machine has written its runs yet.</div>'; return; }
+        root.innerHTML = silenceHtml() + last.map(function (w) {
             var tag = w.isThisWindow ? 'this window' : (w.alive ? '' : 'gone, ' + age(w.heartbeatAgeSeconds) + ' ago');
             var expanded = isExpanded(w);
             var runs = !expanded ? ''
@@ -91,7 +103,8 @@
             return '<div class="window' + (w.alive ? '' : ' gone') + (expanded ? ' expanded' : ' collapsed') + '" data-window-id="' + esc(w.windowId) + '">'
                 + '<div class="window-head" role="button" tabindex="0" aria-expanded="' + (expanded ? 'true' : 'false') + '" title="' + (expanded ? 'Collapse' : 'Expand to see its runs') + '">'
                 + '<span class="codicon ' + (expanded ? 'codicon-chevron-down' : 'codicon-chevron-right') + ' fold"></span>'
-                + '<span class="codicon codicon-window"></span>'
+                // The window icon brings that window to the front (vscimpb172); the rest of the head folds the tile.
+                + windowFrontIconHtml({ icon: 'window', windowId: w.windowId, thisWindow: w.isThisWindow ? w.windowId : '', frontable: w.canFront ? [w.windowId] : [], label: w.quest || w.workspace })
                 + '<span class="name" title="' + esc(w.windowId) + '">' + esc(w.quest || w.workspace || w.windowId) + '</span>'
                 + (tag ? '<span class="tag">' + esc(tag) + '</span>' : '')
                 + (expanded ? '' : '<span class="head-badges">' + headBadges(w) + '</span>')
@@ -115,6 +128,7 @@
         if (head && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); toggleWindow(head); }
     });
     root.addEventListener('click', function (ev) {
+        if (ev.target.closest('.lift-silence')) { vscode.postMessage({ type: 'liftSilence' }); return; }
         var head = ev.target.closest('.window-head');
         if (head) { toggleWindow(head); return; }
         var el = ev.target.closest('.run');
@@ -133,7 +147,7 @@
 
     window.addEventListener('message', function (ev) {
         var msg = ev.data || {};
-        if (msg.type === 'runs') { render(msg.windows); }
+        if (msg.type === 'runs') { silence = typeof msg.silence === 'string' ? msg.silence : ''; render(msg.windows); }
     });
     vscode.postMessage({ type: 'ready' });
 })();

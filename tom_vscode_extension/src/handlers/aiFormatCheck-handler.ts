@@ -35,10 +35,10 @@ import {
     runAiFormatMigration,
     writeLocalStamp,
 } from '../utils/aiFormatMigrationRun';
-import { registerMinimalModePanels, type MinimalModePanels } from '../handlers/minimalMode-handler';
-import { showReloadOverlay, type ReloadOverlayDeps } from '../handlers/reloadOverlay-handler';
-import { closeWebviewViews } from '../handlers/webviewViewGate';
-import { refuseChatSends } from '../handlers/sendToChatState';
+import { registerMinimalModePanels, type MinimalModePanels } from './minimalMode-handler';
+import { showReloadOverlay, type ReloadOverlayDeps } from './reloadOverlay-handler';
+import { closeWebviewViews } from './webviewViewGate';
+import { refuseChatSends } from './sendToChatState';
 import { checkAiMergeDrivers, installAiMergeDrivers, outdatedDriverUpdate, setUpAiMergeDrivers } from '../utils/aiMergeDriverSetup';
 import { WsPaths } from '../utils/workspacePaths';
 import {
@@ -49,7 +49,7 @@ import {
     setMigrationPageDeps,
     showAiFormatMigration,
     MIGRATE_AI_FORMATS_COMMAND,
-} from '../handlers/aiFormatMigration-handler';
+} from './aiFormatMigration-handler';
 
 const UPGRADE = 'Upgrade the workspace…';
 const UPDATE_DRIVERS = 'Update the merge drivers';
@@ -68,7 +68,7 @@ export function migrationWindowIdentity(): { windowId: string; isAlive(id: strin
 function liveStates(): Array<{ windowId: string; workspace?: string; activeQuest?: string }> {
     try {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const ws = require('../handlers/windowStatusPanel-handler.js') as typeof import('../handlers/windowStatusPanel-handler');
+        const ws = require('./windowStatusPanel-handler.js') as typeof import('./windowStatusPanel-handler');
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         const hb = require('../utils/windowHeartbeat.js') as typeof import('../utils/windowHeartbeat');
         const now = Date.now();
@@ -116,11 +116,11 @@ export function reloadOverlayDeps(): ReloadOverlayDeps {
         interruptItem: (id) => { try { return qm().interruptActiveItemForContinuation(id, undefined, { hard: true }); } catch { return false; } },
         cancelChat: (id) => {
             // eslint-disable-next-line @typescript-eslint/no-require-imports
-            try { return (require('../handlers/sendToChatState.js') as typeof import('../handlers/sendToChatState')).cancelAnthropicSendOfChatItem(id) !== undefined; } catch { return false; }
+            try { return (require('./sendToChatState.js') as typeof import('./sendToChatState')).cancelAnthropicSendOfChatItem(id) !== undefined; } catch { return false; }
         },
         viewColumn: () => {
             // eslint-disable-next-line @typescript-eslint/no-require-imports
-            try { return (require('../handlers/queueEditor-handler.js') as typeof import('../handlers/queueEditor-handler')).queueEditorViewColumn(); } catch { return undefined; }
+            try { return (require('./queueEditor-handler.js') as typeof import('./queueEditor-handler')).queueEditorViewColumn(); } catch { return undefined; }
         },
     };
 }

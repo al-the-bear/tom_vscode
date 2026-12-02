@@ -372,3 +372,13 @@ window.addEventListener('message', function (e) {
 setTimeout(function () {
     for (var i = 0; i < qlogViewerList.length; i++) { qlogViewerList[i].start(); }
 }, 0);
+
+// A file name of an answer (pefix9): a Trail pair's Files row and the Markdown overlay link `tomai-file:` hrefs; the
+// host opens them — *.md in the MD Browser, anything else in the editor. Caught before the webview follows the href.
+document.addEventListener('click', function (ev) {
+    var a = ev.target && ev.target.closest ? ev.target.closest('a[href^="tomai-file:"]') : null;
+    if (!a) { return; }
+    ev.preventDefault();
+    ev.stopPropagation();
+    vscode.postMessage({ type: 'qlogOpenFileLink', href: a.getAttribute('href') });
+}, true);

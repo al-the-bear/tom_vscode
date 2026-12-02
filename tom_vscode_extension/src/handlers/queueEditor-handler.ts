@@ -8,6 +8,7 @@
  * Opened via `tomAi.editor.promptQueue` command.
  */
 
+import { handleFileLinkMessage, linkAnswerFiles } from '../services/answerFileLinksLive';
 import { todoIdPatternOf } from '../utils/todoQueueMarks';
 import { pickAgentSdkSession, sessionsFolder } from './sessionPicker';
 import { listSessions } from '../services/agentSdkSessionStore';
@@ -22,7 +23,7 @@ import * as questTodo from '../managers/questTodoManager';
 import { SOFT_INTERRUPT_TIMEOUT_MS, type SoftInterruptState } from '../services/softInterrupt';
 import type { LaneSummary } from '../utils/queueLanes';
 import { ChatVariablesStore } from '../managers/chatVariablesStore';
-import { loadSendToChatConfig, saveSendToChatConfig } from './handler_shared';
+import { loadSendToChatConfig, saveSendToChatConfig, handleRevealTodoMessage } from './handler_shared';
 import { compactionPickItems, compactionPickerState, setCompactionModel, type CompactionPickerConfig } from '../utils/compactionTarget';
 import { missingDirectApiKey, profileKeyStates } from '../utils/anthropicApiKeyCheck';
 import { addUserMessageTemplate, deleteUserMessageTemplate, editUserMessageTemplate } from './userMessageTemplateActions';
@@ -66,6 +67,9 @@ import { answerItemAsk, itemAskViews } from '../services/queueItemAsks';
 import { aspectPickerState } from '../services/aspectPickerState';
 import { handleAspectPickerMessage } from './aspectPickerMessages';
 import { openRecentPromptsPanel } from './recentPromptsPanel-handler';
+import { controlLabel, controlOf, isControlItem } from '../utils/queueControlItems';
+import { LIFT_SILENCE_COMMAND, pickAndQueueControlItem } from './queueControlHost';
+import { readWorkspaceSilence, silenceBanner } from '../services/workspaceSilence';
 
 /** The process position a queue item belongs to, as text (`quest: Phase #n › Step #n`); undefined when none. */
 function processPositionOf(item: QueuedPrompt): string | undefined {
@@ -318,6 +322,10 @@ async function handleMessage(msg: any): Promise<void> {
 }
 
 async function handleMessageUnsafe(msg: any): Promise<void> {
+    // A todo id link: the todo in the @TOM TODO side panel (pefix6).
+    if (handleRevealTodoMessage(msg)) { return; }
+    // A file name of an answer (pefix9): *.md in the MD Browser, anything else in the editor.
+    if (handleFileLinkMessage(msg)) { return; }
     // The guideline picker (gsel5): the window, all windows, a run, an item; the quest default.
     // A change redraws this editor and the todo views itself (aspectViewsRefresh.ts).
     const aspect = await handleAspectPickerMessage(msg);
@@ -329,7 +337,8 @@ async function handleMessageUnsafe(msg: any): Promise<void> {
             return;
         case 'renderMarkdown':
             // An item's answer as safe HTML for the editor's markdown overlay.
-            _panel?.webview.postMessage({ type: 'markdownHtml', title: String(msg.title || ''), html: renderQuestLogMarkdown(String(msg.markdown || '')) });
+            // An item's answer: its file names linked (pefix9).
+            _panel?.webview.postMessage({ type: 'markdownHtml', title: String(msg.title || ''), html: renderQuestLogMarkdown(linkAnswerFiles(String(msg.markdown || ''))) });
             return;
         case 'openMarkdownPreview':
             // The same answer in the markdown preview editor.
@@ -1236,12 +1245,25 @@ async function handleMessageUnsafe(msg: any): Promise<void> {
             qm.removePrePrompt(msg.id, msg.index);
             break;
           }
-          case 'openTemplateEditor': {
-            await vscode.commands.executeCommand('tomAi.editor.promptTemplates');
+          case 'addControlItem': {
+            // + Control item (vscimpb187): the kind, target and text asked for, queued at the end of the tab's run.
+            const run = typeof msg.run === 'string' && msg.run ? msg.run : PromptQueueManager.instance.windowRun;
+            await pickAndQueueControlItem(run, windowRequestsOwnWindow() ?? '');
             return;
           }
-          case 'openQueueTemplates': {
-            await vscode.commands.executeCommand('tomAi.editor.queueTemplates');
+          case 'liftSilence': {
+            await vscode.commands.executeCommand(LIFT_SILENCE_COMMAND);
+            return;
+          }
+          case 'continueCheckpoint': {
+            // A checkpoint (wait-user control item, vscimpb188) passed: its run goes on.
+            if (typeof msg.id === 'string' && !PromptQueueManager.instance.continueCheckpoint(msg.id)) {
+              void vscode.window.showWarningMessage('The checkpoint is no longer waiting.');
+            }
+            return;
+          }
+          case 'openTemplateEditor': {
+            await vscode.commands.executeCommand('tomAi.editor.promptTemplates');
             return;
           }
           case 'openRecentPrompts': {
@@ -1328,7 +1350,7 @@ function profileCatalogue(): { profiles: ProfileLike[]; configurations: Configur
 
 /** What an item's header shows for its profile (src/utils/queueItemProfile.ts); undefined for a marker. A chat send names the profile it was sent with, without a click. */
 function profileViewOf(item: QueuedPrompt, catalogue: { profiles: ProfileLike[]; configurations: ConfigurationLike[] }): ItemProfileView | undefined {
-    if (item.processMove) { return undefined; }
+    if (isControlItem(item)) { return undefined; }
     let resolved: { transport: string; anthropicProfileId?: string } | undefined;
     try { resolved = PromptQueueManager.instance.resolvedProfileOf(item.id); } catch { /* not ready */ }
     return itemProfileView({
@@ -1760,7 +1782,9 @@ function buildState(): Record<string, unknown> {
                 // A GROUP item's members with → / ✓ / checkbox (vscimpb129).
                 ...(groupMembersOf(item) ? { groupMembers: groupMembersOf(item) } : {}),
                 // The role it runs as and where it comes from: its todo's, its own, its step's, its run's default (gsel11).
-                ...(item.processMove ? {} : { roleView: PromptQueueManager.instance.roleViewOf(item, todoRoleOf) }),
+                ...(isControlItem(item) ? {} : { roleView: PromptQueueManager.instance.roleViewOf(item, todoRoleOf) }),
+                // A control item (vscimpb187): its kind label (CONTROL · PAUSE RUN r2 …) and what it waits for.
+                ...(controlOf(item) ? { controlLabel: controlLabel(controlOf(item)!), controlKind: controlOf(item)!.kind } : {}),
             };
             return Object.keys(extra).length ? { ...item, ...extra } : item;
         }),
@@ -1808,6 +1832,9 @@ function buildState(): Record<string, unknown> {
         // Drives the webview's orange "Quest refresh is running…" banner
         // between the queue header and the first item.
         questRefreshActive,
+        // The workspace silence of a control item (vscimpb187): the banner's text, '' when not silenced.
+        // Read from the machine's silence file: the editor may be restored before the queue manager starts.
+        silence: ((s) => (s ? silenceBanner(s) : ''))(readWorkspaceSilence()),
         // The quest's process runs (the run filter, Group by run, the add form's run) and the window's.
         ...queueRunState(),
         // Queue per run: the setting, the held runs and each lane (empty while it is off).

@@ -11,6 +11,7 @@
  * are pure.
  */
 
+import { fileLinkHref } from './answerFileLinks';
 import { sessionView, type HostTrailTurn } from '../services/hostTrail';
 import { highlightMarkdownSource } from './markdownSourceHighlight';
 import { extractTodoResponseValues } from './responseValues';
@@ -82,12 +83,26 @@ export const TRAIL_TURN_ACTIONS: ReadonlyArray<{ id: string; icon: string; title
     { id: 'open', icon: 'go-to-file', title: 'Open the turn in its trail file' },
 ];
 
+/** A pair's Files row: each file its answer names, a link the page opens (`*.md` in the MD Browser, else the editor). */
+function filesRow(files: ReadonlyArray<{ name: string; path: string }>): string {
+    if (!files.length) { return ''; }
+    return '<div class="qlog-turn-files"><span class="qlog-turn-files-label">Files:</span> '
+        + files.map((f) => `<a href="${escapeHtml(fileLinkHref(f.path))}" class="answer-file-link" title="${escapeHtml(`Open ${f.path}${/\.md$/i.test(f.path) ? ' in the MD Browser' : ''}`)}">${escapeHtml(f.name)}</a>`).join(', ')
+        + '</div>';
+}
+
 /**
  * The Trail tab's HTML: one block per turn, newest first, at most
  * `maxShown` of them. Every text is escaped; the prompt and the answer are
  * shown as highlighted Markdown source.
  */
-export function renderSessionTrailHtml(session: string, turns: readonly SessionTrailTurn[], maxShown: number = MAX_TRAIL_TURNS_SHOWN): string {
+export function renderSessionTrailHtml(
+    session: string,
+    turns: readonly SessionTrailTurn[],
+    maxShown: number = MAX_TRAIL_TURNS_SHOWN,
+    /** The files a turn's answer names, resolved (pefix9): a Files row of links under the answer. */
+    filesOf?: (turn: SessionTrailTurn) => ReadonlyArray<{ name: string; path: string }>,
+): string {
     if (turns.length === 0) {
         return `<div class="qlog-empty">Session "${escapeHtml(session)}" has no turns on this machine yet.</div>`;
     }
@@ -116,6 +131,7 @@ export function renderSessionTrailHtml(session: string, turns: readonly SessionT
             + '<div class="qlog-turn-label">Answer</div>'
             + (t.answer ? `<pre class="qlog-source qlog-turn-answer">${highlightMarkdownSource(t.answer)}</pre>` : '<div class="qlog-empty qlog-turn-answer">(no answer)</div>')
             + todos
+            + filesRow(filesOf ? filesOf(t) : [])
             + '</div>',
         );
     }

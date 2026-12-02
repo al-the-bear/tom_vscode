@@ -91,7 +91,7 @@ describe('the Recent Prompts panel', () => {
         window.eval([media('shared', 'queueEntryUtils.js'), media('shared', 'queueEntryRenderFunctions.js'), media('shared', 'queueEntryMessageHandlers.js'), media('queueEditor', 'main.js')].join('\n;\n'));
         const button = window.document.getElementById('recentPromptsBtn');
         assert.ok(button, 'the button');
-        assert.ok(button.closest('.context-bar').querySelector('[title="Queue Templates"]'), 'beside the other top icon buttons');
+        assert.ok(button.closest('.context-bar').querySelector('[title="Prompt Templates"]'), 'beside the other top icon buttons');
         assert.ok(button.querySelector('.codicon-history'));
         posted.length = 0;
         // jsdom runs no inline handlers here: run the button's onclick as the browser would.

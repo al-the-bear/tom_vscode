@@ -8,6 +8,12 @@
  *        module, a module claimed by the wrong row are reported; a module named by its base name or `sub/name`, a
  *        schema without `.json`, and a cross-reference written with its folder (`services/x`) pass; tests and
  *        `.d.ts` files are not modules
+ *   MC-3 the layering of architecture.md § Layering on src/ (vscimpb176): no module of services/ imports handlers/ or
+ *        tools/, no module of tools/ imports handlers/
+ *   MC-4 the layering check on a small tree: a static import, `import type`, `export … from`, a side-effect import,
+ *        `require(…)`, `import(…)` and an inline `import('…').Type`, from a subfolder too, are each reported with
+ *        file, line and the layer; imports of utils/, types/, managers/ and services/ (from tools/), a handler
+ *        importing anything, a test and a comment naming handlers/ are not
  */
 
 import test, { describe } from 'node:test';
@@ -23,6 +29,7 @@ const catalogue = require(path.join(EXT, 'scripts', 'check-module-catalogue.cjs'
         removed: Array<{ folder: string; name: string }>;
         misplaced: Array<{ folder: string; name: string; in: string[] }>;
     };
+    layering(o?: { root?: string }): Array<{ file: string; line: number; spec: string; layer: string; imports: string }>;
 };
 
 function tree(files: Record<string, string>): string {
@@ -65,6 +72,51 @@ describe('the module catalogue', () => {
             assert.deepEqual(r.missing, [{ folder: 'services/', module: 'y' }, { folder: 'utils/', module: null }]);
             assert.deepEqual(r.removed, [{ folder: 'services/', name: 'gone' }], 'a name deleted once but a module now (x) is no removed one');
             assert.deepEqual(r.misplaced, [{ folder: 'services/', name: 'u', in: ['utils/'] }]);
+        } finally {
+            fs.rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    test('MC-3: services/ imports no handlers/ or tools/, tools/ no handlers/', () => {
+        const found = catalogue.layering();
+        assert.deepEqual(found, [], `imports across layers:\n${found.map((f) => `  ${f.file}:${f.line} ${f.spec} (${f.layer}/ → ${f.imports}/)`).join('\n')}`);
+    });
+
+    test('MC-4: the layering check on a small tree', () => {
+        const root = tree({
+            'src/services/a.ts': [
+                "import { x } from '../handlers/x';",
+                "import type { T } from '../tools/t';",
+                "export { y } from '../handlers/y.js';",
+                "import '../handlers/side';",
+                "const z = require('../handlers/z.js');",
+                "const w = await import('../tools/w.js');",
+                "type V = import('../handlers/v').V;",
+                "// a comment naming handlers/x and '../handlers/x' is no import",
+                "import { u } from '../utils/u';",
+                "import type { S } from '../types/s';",
+                "import { m } from '../managers/m';",
+                "import { b } from './b';",
+            ].join('\n'),
+            'src/services/sub/deep.ts': "import { h } from '../../handlers/h';\n",
+            'src/services/__tests__/a.test.ts': "import { x } from '../../handlers/x';\n",
+            'src/tools/t.ts': "import { s } from '../services/s';\nimport { p } from '../handlers/p';\nimport { q } from './q';\n",
+            'src/handlers/h.ts': "import { t } from '../tools/t';\nimport { s } from '../services/s';\n",
+            'src/utils/u.ts': '',
+        });
+        try {
+            const found = catalogue.layering({ root }).map((f) => `${f.file}:${f.line} ${f.spec} ${f.layer}→${f.imports}`);
+            assert.deepEqual(found.sort(), [
+                'src/services/a.ts:1 ../handlers/x services→handlers',
+                'src/services/a.ts:2 ../tools/t services→tools',
+                'src/services/a.ts:3 ../handlers/y.js services→handlers',
+                'src/services/a.ts:4 ../handlers/side services→handlers',
+                'src/services/a.ts:5 ../handlers/z.js services→handlers',
+                'src/services/a.ts:6 ../tools/w.js services→tools',
+                'src/services/a.ts:7 ../handlers/v services→handlers',
+                'src/services/sub/deep.ts:1 ../../handlers/h services→handlers',
+                'src/tools/t.ts:2 ../handlers/p tools→handlers',
+            ].sort());
         } finally {
             fs.rmSync(root, { recursive: true, force: true });
         }

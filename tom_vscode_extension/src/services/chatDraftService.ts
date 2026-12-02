@@ -15,7 +15,7 @@
  * shaped state to forward to the webview.
  */
 
-import { chatProviders, ChatDraftState, ChatSection } from '../handlers/chat/chatProviderRegistry';
+import { chatProviders, ChatDraftState, ChatSection } from './chatProviderRegistry';
 
 /**
  * Canonical list of chat sections. Kept here (rather than inside the

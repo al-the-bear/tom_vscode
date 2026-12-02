@@ -217,7 +217,8 @@ describe('USER NOTIFICATIONS', () => {
             const posted: Json[] = [];
             w.acquireVsCodeApi = () => ({ postMessage: (m: Json) => posted.push(JSON.parse(JSON.stringify(m))) });
             w.__INIT__ = {};
-            w.eval(src('media', name, 'main.js'));
+            // The entries' window-front icon helper (vscimpb172) loads before the page, as index.html has it.
+            w.eval(src('media', 'shared', 'windowFront.js') + '\n;\n' + src('media', name, 'main.js'));
             return { w, posted };
         };
         const { w, posted } = page('userNotifications');

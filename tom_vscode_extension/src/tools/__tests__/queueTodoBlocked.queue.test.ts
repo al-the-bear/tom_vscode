@@ -25,8 +25,10 @@
  *   TB-10 a run the user paused himself (auto-send set off after the hold) stays paused: the item is released
  *         to pending, nothing is sent
  *   TB-11 the run's `autoResumeHeld` off: released, not resumed
- *   TB-12 a walk held at a `decision-needed` todo: once every decision of the todo is answered (its status left
- *         as it was), the todo is set to not-started, the item is released and its run goes on by itself
+ *   TB-12 a walk held at a `decision-needed` todo: answering every decision of the todo changes neither the
+ *         todo's status nor the hold (decision-needed is left only by hand, pefix1); once the todo leaves the status
+ *         (set to not-started by the user or by `releaseDecisions`), the item is released and its run goes on by
+ *         itself
  *   TB-14 Stop on a walk held at a decision (setItemStatus → staged, the editor's Stop button): the item is
  *         staged, its hold notices are dismissed in USER NOTIFICATIONS (the todo's own decision row stays), the
  *         run the hold paused goes on (the next item of the run is sent); once the decisions are answered, Pending
@@ -181,10 +183,10 @@ describe('a queue item whose todo is blocked', () => {
         const item = await runWalk('ta');
         assert.equal(turns.length, 0, 'nothing is sent');
         assert.equal(live(item).status, 'todo-blocked');
-        assert.equal(live(item).blockedOn, 'todo ta1_x waits for gate1 (in-progress)');
+        assert.equal(live(item).blockedOn, 'todo ta1_x waits for q1/gate1 (in-progress)');
         assert.equal(queue().autoSendEnabled, false, 'its run is paused, as at an open decision');
         assert.match(queueFileText(item.id), /status: "?todo-blocked/);
-        assert.match(queueFileText(item.id), /blocked-on: "?todo ta1_x waits for gate1 \(in-progress\)/);
+        assert.match(queueFileText(item.id), /blocked-on: "?todo ta1_x waits for q1\/gate1 \(in-progress\)/);
         assert.equal(todoOf('ta1_x').status, 'not-started', 'the todo is not claimed');
         // The queue reports it as holding for the user.
         const holding = queue().holdingItems().find((h) => h.id === item.id)!;
@@ -193,7 +195,7 @@ describe('a queue item whose todo is blocked', () => {
         assert.equal(draft.type, 'queueHolding');
         assert.equal(draft.user?.kind, 'item-blocked');
         assert.match(draft.user!.title, /^Queue item item-blocked: /);
-        assert.deepEqual(draft.user!.details, ['The item is held: todo ta1_x waits for gate1 (in-progress).', 'It goes back to pending once the blocker is completed; resume the run then.']);
+        assert.deepEqual(draft.user!.details, ['The item is held: todo ta1_x waits for q1/gate1 (in-progress).', 'It goes back to pending once the blocker is completed; resume the run then.']);
         // Resumed while the blocker is still open: held again, nothing sent.
         queue().autoSendEnabled = true;
         await wait(300);
@@ -227,7 +229,7 @@ describe('a queue item whose todo is blocked', () => {
         const item = await runWalk('tc');
         assert.deepEqual(turns.map((t) => todoIdIn(String(t.userText))), ['tc1_x'], 'the todo before it ran; the one after it waits');
         assert.equal(live(item).status, 'todo-blocked');
-        assert.equal(live(item).blockedOn, 'todo tc2_x waits for gate4 (not-started)');
+        assert.equal(live(item).blockedOn, 'todo tc2_x waits for q1/gate4 (not-started)');
         // Another quest's blocker, named `<quest>/<id>`, that exists nowhere: blocked too (not found).
         reset();
         writeTodoFile('td', [['td1_x', 'not-started', ['other_quest/nothing1']]]);
@@ -248,7 +250,7 @@ describe('a queue item whose todo is blocked', () => {
         await wait(300);
         assert.equal(turns.length, 0, 'its prompt does not go out');
         assert.equal(live(blocked).status, 'todo-blocked');
-        assert.equal(live(blocked).blockedOn, 'todo te1_x waits for gate5 (in-progress)');
+        assert.equal(live(blocked).blockedOn, 'todo te1_x waits for q1/gate5 (in-progress)');
         // The items queued after it wait behind it, even with the run resumed: its run keeps its order.
         const free = await add('te2_x');
         const releasable = await add('te3_x');
@@ -403,7 +405,7 @@ describe('a queue item whose todo is blocked', () => {
         }
     });
 
-    test('TB-12: a walk held at a decision goes on once the decisions are answered', async () => {
+    test('TB-12: a walk held at a decision goes on once the todo leaves decision-needed', async () => {
         reset();
         const file = path.join(QDIR, `todos.tp.${QUEST}.todo.yaml`);
         fs.writeFileSync(file, [
@@ -422,11 +424,17 @@ describe('a queue item whose todo is blocked', () => {
         await wait(200);
         assert.equal(live(item).status, 'decision-needed');
         assert.equal(todoOf('tp1_x').status, 'decision-needed');
-        // The user answers the last decision in the todo panel; the status is left as it was.
+        // The user answers the last decision in the todo panel: the status and the hold stay as they are.
         fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('        decision_needed: (a) or (b)\n', '        decision_needed: (a) or (b)\n        decision: (a)\n'));
         queue().recheckHeldItems();
         await wait(500);
-        assert.equal(todoOf('tp1_x').status !== 'decision-needed', true, 'the decided todo was set to not-started (and then run)');
+        assert.equal(todoOf('tp1_x').status, 'decision-needed', 'an answer never moves the todo out of decision-needed');
+        assert.equal(live(item).status, 'decision-needed', 'the item stays held');
+        assert.equal(turns.length, 0, 'nothing sent');
+        // The user leaves the status by hand: released, and the run goes on.
+        fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('status: decision-needed', 'status: not-started'));
+        queue().recheckHeldItems();
+        await wait(500);
         // The run went on by itself (Auto-Pause switches it off again once its lane is empty).
         assert.deepEqual(turns.map((t) => todoIdIn(String(t.userText))), ['tp1_x', 'tp2_x']);
         assert.equal(live(item).status, 'sent');

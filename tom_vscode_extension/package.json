@@ -402,6 +402,11 @@
         "category": "@Tom"
       },
       {
+        "command": "tomAi.todo.reveal",
+        "title": "@T: Open Todo in @TOM TODO",
+        "category": "@Tom"
+      },
+      {
         "command": "tomAi.sessions.add",
         "title": "@T: New Session",
         "category": "@Tom",
@@ -466,6 +471,11 @@
         "category": "@Tom"
       },
       {
+        "command": "tomAi.queue.liftSilence",
+        "title": "@T: Lift the Workspace Silence",
+        "category": "@Tom"
+      },
+      {
         "command": "tomAi.editor.timedRequests",
         "title": "@T: Open Timed Requests Editor",
         "category": "@Tom"
@@ -488,11 +498,6 @@
       {
         "command": "tomAi.editor.aspectSections",
         "title": "@T: Open Aspect Guidelines Editor",
-        "category": "@Tom"
-      },
-      {
-        "command": "tomAi.editor.queueTemplates",
-        "title": "@T: Open Queue-Template Editor",
         "category": "@Tom"
       },
       {

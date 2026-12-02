@@ -1,17 +1,18 @@
 /**
  * Queue File Storage — File-per-entry storage layer for prompt queue entries.
  *
- * Stores each queue entry and template as an individual YAML file
- * using the *.queue.yaml format (meta + prompt-queue).
+ * Stores each queue entry as an individual YAML file using the *.queue.yaml
+ * format (meta + prompt-queue).
  *
- * File naming conventions:
- *   - Queue entries:  `<hostname>_<workspace>_<YYMMDD_HHMMSS>_<quest-id>.<type>.entry.queue.yaml`
- *   - Templates:      `<name>.template.queue.yaml`
+ * File naming convention:
+ *   `<hostname>_<workspace>_<YYMMDD_HHMMSS>_<quest-id>.<type>.entry.queue.yaml`
+ * Only `*.entry.queue.yaml` files are read and watched: any other file in the
+ * folder is left alone.
  *
  * Default folder: `${workspaceRoot}/_ai/queue/`
  * Configurable via: `tomAi.queueFolder` setting
  *
- * Single schema: `queue-entry.schema.json` — used for both entries and templates.
+ * Schema: `queue-entry.schema.json`.
  */
 
 import * as vscode from 'vscode';
@@ -31,13 +32,10 @@ import { INBOX_SUFFIX } from '../utils/questInbox.js';
 /** File extension for queue entry files. */
 const ENTRY_SUFFIX = '.entry.queue.yaml';
 
-/** File extension for template files. */
-const TEMPLATE_SUFFIX = '.template.queue.yaml';
-
 /** Filename for queue settings (stored in queue folder). */
 const QUEUE_SETTINGS_FILE = 'queue-settings.yaml';
 
-/** Single schema path — used for both entries and templates. */
+/** The entries' schema path. */
 const SCHEMA_REL = '../../_ai/schemas/yaml/queue-entry.schema.json';
 
 /** Maximum number of sent entries to keep on disk. */
@@ -137,6 +135,8 @@ export interface QueuePromptYaml {
     'repeat-todo-id'?: string;
     /** TODO ITERATION: the runner's open claim on that todo (see utils/queueTodoClaim.ts). */
     'todo-claim'?: { quest: string; todo: string; 'prior-status': string; 'claimed-at': string; released?: boolean };
+    /** The claimed todo's chat variables as they were before its iteration (vscimpb174): put back at its end. */
+    'todo-chat-restore'?: { run: string; values: Record<string, string> };
     'resolved-repeat-count'?: number;
     'repeat-prefix'?: string;
     'repeat-suffix'?: string;
@@ -171,8 +171,14 @@ export interface QueuePromptYaml {
     'process-run'?: unknown;
     /** The process run of the quest the item belongs to (`default` for the quest's own position). */
     run?: string;
-    /** Set on a process-move marker: the move it makes when the queue reaches it (src/utils/processMoveMarker.ts). */
+    /** The older key of a process-move marker's move (read only; written as `control`). */
     'process-move'?: unknown;
+    /** A control item (src/utils/queueControlItems.ts): `{kind, …}`, a process move as `{kind: process-move, move}`. */
+    control?: unknown;
+    /** A `wait-time` control item: when it stops waiting (ISO). */
+    'control-until'?: string;
+    /** A `wait-user` control item: when its checkpoint opened (ISO). */
+    'control-opened-at'?: string;
     /** A process item: the work of a process step; does not count towards the quest refresh (vscimpb97). */
     'process-item'?: boolean;
     /** The Status Page's *Send prompt after reload*: the window that queued it (vscimpb109). */
@@ -209,6 +215,8 @@ export interface QueuePromptYaml {
     'blocked-todo'?: string;
     /** The hold switched the run's auto-send off: the queue switches it on again once the hold is over. */
     'hold-paused-run'?: boolean;
+    /** Items were placed in front of the held item and the queue switched the run's auto-send on for them; held again after them, it goes off again. */
+    'hold-lent-auto-send'?: boolean;
     /** Todos the user skipped on the held item (Continue): its walk passes them. */
     'skipped-todos'?: string[];
     /** Todos the user runs anyway on the held item: their blockers do not hold. */
@@ -254,9 +262,6 @@ export interface QueueMetaYaml {
     // eslint-disable-next-line @typescript-eslint/naming-convention -- the entry file's YAML key
     'timed-entry-id'?: string;
     collapsed?: boolean;
-    'template-name'?: string;
-    category?: 'prompt' | 'answer' | 'system';
-    'show-in-menu'?: boolean;
     created?: string;
     updated?: string;
     /** Additional metadata attributes. */
@@ -279,14 +284,6 @@ export interface QueueEntryFile {
     entryId: string;
     /** Parsed YAML document. */
     doc: QueueFileYaml;
-}
-
-/** Template file info. */
-export interface QueueTemplateFile {
-    filePath: string;
-    fileName: string;
-    templateId: string;
-    data: QueueFileYaml;
 }
 
 // ============================================================================
@@ -374,11 +371,7 @@ export interface QueueSettings {
     'default-anthropic-config-id'?: string;
     /** The queue-level default Agent SDK session. */
     'default-agent-sdk-session'?: string;
-    /**
-     * Queue-level default message-wrapping template (a userMessageTemplate
-     * id). Stamped onto main prompts when a queue template is dispatched
-     * into the queue.
-     */
+    /** Queue-level default message-wrapping template (a userMessageTemplate id). */
     'default-message-template-id'?: string;
 }
 
@@ -514,14 +507,6 @@ export function generateEntryFileName(
 }
 
 /**
- * Generate a template filename.
- * Format: `<name>.template.queue.yaml`
- */
-export function generateTemplateFileName(name: string): string {
-    return `${sanitizeFilePart(name)}${TEMPLATE_SUFFIX}`;
-}
-
-/**
  * Extract entry ID from a filename (strip suffix).
  */
 export function entryIdFromFileName(fileName: string): string {
@@ -529,21 +514,6 @@ export function entryIdFromFileName(fileName: string): string {
         return fileName.slice(0, -ENTRY_SUFFIX.length);
     }
     return fileName;
-}
-
-/**
- * Extract template ID from a filename (strip suffix).
- */
-export function templateIdFromFileName(fileName: string): string {
-    if (fileName.endsWith(TEMPLATE_SUFFIX)) {
-        return fileName.slice(0, -TEMPLATE_SUFFIX.length);
-    }
-    return fileName;
-}
-
-/** Sanitize a string for use in filenames. */
-function sanitizeFilePart(s: string): string {
-    return s.replace(/[^a-zA-Z0-9_-]/g, '_').toLowerCase();
 }
 
 // ============================================================================
@@ -738,117 +708,6 @@ export function trimSentEntries(): void {
         }
     } catch (err) {
         debugLog(`[QueueStorage] trimSentEntries error: ${err}`, 'ERROR', 'queueStorage');
-    }
-}
-
-// ============================================================================
-// Template CRUD
-// ============================================================================
-
-/**
- * Write a template to disk.
- */
-export function writeTemplate(
-    templateId: string,
-    data: QueueFileYaml,
-): string | undefined {
-    try {
-        const folder = ensureQueueFolder();
-        if (!folder) return undefined;
-
-        const fname = generateTemplateFileName(templateId);
-        const filePath = path.join(folder, fname);
-
-        data.meta.updated = new Date().toISOString();
-        if (!data.meta.created) data.meta.created = data.meta.updated;
-
-        const yaml = requireYaml();
-        const schemaLine = `# yaml-language-server: $schema=${SCHEMA_REL}\n`;
-        const content = schemaLine + yaml.stringify(data, { lineWidth: 120 });
-
-        fs.writeFileSync(filePath, content, 'utf-8');
-        if (QUEUE_STORAGE_DEBUG) debugLog(`[QueueStorage] Wrote template: ${fname}`, 'INFO', 'queueStorage');
-        return filePath;
-    } catch (err) {
-        debugLog(`[QueueStorage] writeTemplate error: ${err}`, 'ERROR', 'queueStorage');
-        return undefined;
-    }
-}
-
-/**
- * Read a template from disk by ID.
- */
-export function readTemplate(templateId: string): QueueTemplateFile | undefined {
-    try {
-        const folder = getQueueFolder();
-        if (!folder) return undefined;
-
-        const fname = generateTemplateFileName(templateId);
-        const filePath = path.join(folder, fname);
-        if (!fs.existsSync(filePath)) return undefined;
-
-        const content = fs.readFileSync(filePath, 'utf-8');
-        const yaml = requireYaml();
-        const raw = yaml.parse(content);
-        if (!raw || !isQueueFileYaml(raw)) return undefined;
-
-        return { filePath, fileName: fname, templateId, data: raw };
-    } catch (err) {
-        debugLog(`[QueueStorage] readTemplate error: ${err}`, 'ERROR', 'queueStorage');
-        return undefined;
-    }
-}
-
-/**
- * Read all templates from the queue folder.
- */
-export function readAllTemplates(): QueueTemplateFile[] {
-    try {
-        const folder = getQueueFolder();
-        if (!folder || !fs.existsSync(folder)) return [];
-
-        const templates: QueueTemplateFile[] = [];
-        const files = fs.readdirSync(folder).filter(f => f.endsWith(TEMPLATE_SUFFIX)).sort();
-
-        for (const fileName of files) {
-            try {
-                const filePath = path.join(folder, fileName);
-                const content = fs.readFileSync(filePath, 'utf-8');
-                const yaml = requireYaml();
-                const raw = yaml.parse(content);
-                if (!raw || !isQueueFileYaml(raw)) continue;
-
-                const templateId = templateIdFromFileName(fileName);
-                templates.push({ filePath, fileName, templateId, data: raw });
-            } catch { /* skip invalid templates */ }
-        }
-
-        return templates;
-    } catch (err) {
-        debugLog(`[QueueStorage] readAllTemplates error: ${err}`, 'ERROR', 'queueStorage');
-        return [];
-    }
-}
-
-/**
- * Delete a template from disk.
- */
-export function deleteTemplate(templateId: string): boolean {
-    try {
-        const folder = getQueueFolder();
-        if (!folder) return false;
-
-        const fname = generateTemplateFileName(templateId);
-        const filePath = path.join(folder, fname);
-        if (fs.existsSync(filePath)) {
-            fs.unlinkSync(filePath);
-            if (QUEUE_STORAGE_DEBUG) debugLog(`[QueueStorage] Deleted template: ${templateId}`, 'INFO', 'queueStorage');
-            return true;
-        }
-        return false;
-    } catch (err) {
-        debugLog(`[QueueStorage] deleteTemplate error: ${err}`, 'ERROR', 'queueStorage');
-        return false;
     }
 }
 

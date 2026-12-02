@@ -2,8 +2,8 @@
  * Todo groups, the rules (vscimpb125, src/utils/todoGroups.ts).
  *
  *   TG-1 part_of: the groups naming a todo — bare in the same quest, `<quest>/<id>` from another, sorted, no repeats
- *   TG-2 a group completes once every member is done (completed or cancelled, archived ones too); an open, unknown
- *        or malformed member keeps it open
+ *   TG-2 a group completes once every member is done (completed or cancelled, archived ones too) and one is completed;
+ *        an open, unknown or malformed member keeps it open, and so does a group of cancelled members only
  *   TG-3 a member reopened sets a completed group back to `group`; a group cancelled by hand, or one no crossed
  *        todo belongs to, is left alone
  *   TG-4 a `<prefix>*` walk passes group todos by
@@ -12,7 +12,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { groupDecisions, partOfRefs, type GroupRecord } from '../todoGroups.js';
+import { GROUP_COMPLETED_BY, groupDecisions, partOfRefs, type GroupRecord } from '../todoGroups.js';
 import { pickNextTodoForIteration } from '../queueStep3Utils.js';
 
 const group = (quest: string, id: string, status: string, comprisedOf: string[]): GroupRecord =>
@@ -31,10 +31,14 @@ describe('todo groups', () => {
         const g = group('qa', 'g1', 'group', ['a1', 'a2', 'qb/b1']);
         const done = [{ quest: 'qa', id: 'a2', status: 'completed' }];
         assert.deepEqual(groupDecisions(done, [g], statuses({ 'qa/a1': 'cancelled', 'qa/a2': 'completed', 'qb/b1': 'completed' })),
-            [{ quest: 'qa', id: 'g1', from: 'group', to: 'completed', note: 'group completed: every member is done' }]);
+            [{ quest: 'qa', id: 'g1', from: 'group', to: 'completed', note: 'group completed: every member is done', completedBy: GROUP_COMPLETED_BY }]);
         assert.deepEqual(groupDecisions(done, [g], statuses({ 'qa/a1': 'in-progress', 'qa/a2': 'completed', 'qb/b1': 'completed' })), [], 'an open member');
         assert.deepEqual(groupDecisions(done, [g], statuses({ 'qa/a1': 'completed', 'qa/a2': 'completed' })), [], 'qb/b1 cannot be found: not done');
         assert.deepEqual(groupDecisions(done, [group('qa', 'g1', 'group', ['a2', 'qa/'])], statuses({ 'qa/a2': 'completed' })), [], 'a malformed member');
+        const cancelled = [{ quest: 'qa', id: 'a2', status: 'cancelled' }];
+        assert.deepEqual(groupDecisions(cancelled, [group('qa', 'g1', 'group', ['a1', 'a2'])], statuses({ 'qa/a1': 'cancelled', 'qa/a2': 'cancelled' })), [], 'cancelled members only: no member completed');
+        assert.deepEqual(groupDecisions(done, [group('qa', 'g1', 'group', ['a1', 'a2'])], statuses({ 'qa/a1': 'decision-needed', 'qa/a2': 'completed' })), [], 'a member in decision-needed');
+        assert.deepEqual(groupDecisions(done, [group('qa', 'g1', 'group', ['a1', 'a2'])], statuses({ 'qa/a1': 'blocked', 'qa/a2': 'completed' })), [], 'a blocked member');
     });
 
     test('TG-3: a member reopened reopens a completed group', () => {

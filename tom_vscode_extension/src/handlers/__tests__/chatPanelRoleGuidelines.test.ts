@@ -232,7 +232,7 @@ describe('@CHAT: role dropdown and guideline buttons', () => {
             w.acquireVsCodeApi = () => ({ postMessage: (m: Json) => sent.push(JSON.parse(JSON.stringify(m))), setState: () => undefined, getState: () => ({ expanded: ['anthropic'], pinned: [] }) });
             w.__INIT__ = {};
             w.eval(fs.readFileSync(path.join(EXT, 'media', 'shared', 'aspectPicker.js'), 'utf8'));
-            w.eval(fs.readFileSync(path.join(EXT, 'media', 'chatPanel', 'main.js'), 'utf8'));
+            w.eval(fs.readFileSync(path.join(EXT, 'media', 'shared', 'accordionLayout.js'), 'utf8') + '\n;\n' + fs.readFileSync(path.join(EXT, 'media', 'chatPanel', 'main.js'), 'utf8'));
             const $ = (id: string): Json => w.document.getElementById(id);
             assert.ok(sent.some((m) => m.type === 'getChatAspects'), 'it asks for the data');
             // The dropdowns: unlabelled and compact; No template.

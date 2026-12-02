@@ -69,18 +69,33 @@
 
     /**
      * The documents the position puts in front of the user (vscimpb64): one link each; a click opens it (the host
-     * decides where). A document whose path is not set yet, or that does not exist yet, is shown and disabled.
+     * decides where). A document whose path is not set yet, or that does not exist yet, is shown and disabled. The
+     * files of a group (`paths`, `fromVariable`; vscimpb163) follow their group's label, each named by its file name;
+     * a group with no file yet shows its label with "none yet".
      */
     function documentsBlock(docs) {
         if (!docs || !docs.length) { return ''; }
-        return '<div class="documents"><div class="doc-head"><span class="codicon codicon-files"></span> Documents</div>'
-            + docs.map(function (d, i) {
-                var off = d.unresolved && d.unresolved.length ? 'Not set yet: ' + d.unresolved.join(', ')
-                    : !d.exists ? 'Does not exist yet: ' + d.path : '';
-                return '<button class="doc-link" data-doc="' + i + '"' + (off ? ' disabled' : '') + ' title="' + esc(off || (OPENER_TITLE[d.opener] || 'Open') + ': ' + d.path) + '">'
-                    + '<span class="codicon ' + (OPENER_ICON[d.opener] || 'codicon-file') + '"></span> ' + esc(d.label)
-                    + (d.path ? ' <span class="muted">' + esc(d.path) + '</span>' : '') + '</button>';
-            }).join('') + '</div>';
+        var html = '<div class="documents"><div class="doc-head"><span class="codicon codicon-files"></span> Documents</div>';
+        var openGroup = null;
+        docs.forEach(function (d, i) {
+            var group = typeof d.group === 'string' ? d.group : null;
+            if (group !== openGroup) {
+                if (openGroup !== null) { html += '</div>'; }
+                if (group !== null) {
+                    html += '<div class="doc-group"><div class="doc-group-head"><span class="codicon codicon-folder"></span> ' + esc(group)
+                        + (d.empty ? ' <span class="muted">none yet</span>' : '') + '</div>';
+                }
+                openGroup = group;
+            }
+            if (d.empty) { return; }
+            var off = d.unresolved && d.unresolved.length ? 'Not set yet: ' + d.unresolved.join(', ')
+                : !d.exists ? 'Does not exist yet: ' + d.path : '';
+            html += '<button class="doc-link' + (group !== null ? ' in-group' : '') + '" data-doc="' + i + '"' + (off ? ' disabled' : '') + ' title="' + esc(off || (OPENER_TITLE[d.opener] || 'Open') + ': ' + d.path) + '">'
+                + '<span class="codicon ' + (OPENER_ICON[d.opener] || 'codicon-file') + '"></span> ' + esc(d.label)
+                + (d.path ? ' <span class="muted">' + esc(d.path) + '</span>' : '') + '</button>';
+        });
+        if (openGroup !== null) { html += '</div>'; }
+        return html + '</div>';
     }
 
     function userActionBanner(action, confirmed) {

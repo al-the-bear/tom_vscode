@@ -16,7 +16,7 @@ import {
     IssueItem,
     IssueComment,
     AttachmentInfo,
-} from './issueProvider';
+} from '../services/issueProvider';
 
 import { ownAccountRepoIds } from '../utils/accountRepos';
 

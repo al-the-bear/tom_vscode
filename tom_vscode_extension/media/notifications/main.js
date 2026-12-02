@@ -4,9 +4,11 @@
 // windows, filters, typeInfo, total} whenever the shared log changes; the bar
 // posts back the filters (setFilters), Clear (clear) and Show cleared (unclear).
 // One line per (merged) event; hover shows its details, a click opens them.
-/* global acquireVsCodeApi */
+/* global acquireVsCodeApi, windowFrontIconHtml */
 (function () {
     var vscode = acquireVsCodeApi();
+    // The entries' window-front icons post through this page's handle (media/shared/windowFront.js).
+    window.windowFrontPost = function (m) { vscode.postMessage(m); };
     var INIT = window.__INIT__ || {};
     if (INIT.codiconsUri) {
         var link = document.createElement('link');
@@ -70,7 +72,8 @@
             var details = g.details.join('\n');
             return '<div class="event" data-id="' + esc(g.id) + '" title="' + esc(details) + '">'
                 + '<div class="event-line"><span class="time">' + esc(time(g.last)) + '</span>'
-                + '<span class="codicon codicon-' + esc(g.icon) + ' type-' + esc(g.type) + '"></span>'
+                // The icon brings the event's window to the front (vscimpb172); the text opens the details.
+                + windowFrontIconHtml({ icon: g.icon, iconClass: 'type-' + g.type, windowId: g.windowId, thisWindow: state.thisWindow, frontable: state.frontable || [], label: g.windowQuest })
                 + '<span class="text">' + esc(g.line) + '</span>'
                 + (g.count > 1 ? '<span class="count">' + g.count + '</span>' : '') + '</div>'
                 + (open[g.id] ? '<div class="details">' + esc(details) + '</div>' : '')

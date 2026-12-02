@@ -35,7 +35,7 @@ import { StdioClientTransport, getDefaultEnvironment } from '@modelcontextprotoc
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
 
-import type { SharedToolDefinition } from '../tools/shared-tool-registry';
+import type { SharedToolDefinition } from '../types/sharedTool';
 
 export type McpScope = 'local' | 'project' | 'user';
 

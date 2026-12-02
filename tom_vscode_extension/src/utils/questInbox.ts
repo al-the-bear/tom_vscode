@@ -23,6 +23,7 @@
  * vscode-free (fs and yaml only), so every rule here is tested directly.
  */
 
+import { validateQueueControl, type QueueControl } from './queueControlItems';
 import * as fs from 'fs';
 import { queuedByFrom, queuedByToYaml, type QueuedBy } from './queuedBy';
 import * as path from 'path';
@@ -91,12 +92,17 @@ export interface InboxItem {
     todoIdPattern?: string;
     /** The item is a done notification of an item in the sender's quest (its id there). */
     notificationOf?: string;
-    /** `next`: queued at the front of its run's queue (enqueueNext); unset: at the end (vscimpb139). */
-    position?: 'next';
+    /**
+     * `next`: queued to be sent next, between a running loop's iterations (enqueueNext); `top`: at the front of its
+     * run's queue, behind the item running (enqueueTop, vscimpb181); unset: at the end (vscimpb139).
+     */
+    position?: 'next' | 'top';
     /** The transport the item runs on; unset: the target queue's default. */
     transport?: 'anthropic';
     /** Who queued it (utils/queuedBy.ts): where a todo it completes sends its done notification. */
     queuedBy?: QueuedBy;
+    /** A control item (vscimpb187; utils/queueControlItems.ts) instead of a prompt: `text` is its queue text. */
+    control?: QueueControl;
     from: InboxSender;
 }
 
@@ -158,9 +164,10 @@ export function serializeInboxItem(item: InboxItem): string {
     if (item.anthropicProfileId) { doc['anthropic-profile-id'] = item.anthropicProfileId; }
     if (item.doneNotificationPrompt) { doc['done-notification-prompt'] = item.doneNotificationPrompt; }
     if (item.pauseAfter) { doc['pause-after'] = true; }
-    if (item.position === 'next') { doc.position = 'next'; }
+    if (item.position === 'next' || item.position === 'top') { doc.position = item.position; }
     if (item.transport) { doc.transport = item.transport; }
     if (item.queuedBy) { doc['queued-by'] = queuedByToYaml(item.queuedBy); }
+    if (item.control) { doc.control = { ...item.control }; }
     if (item.session) { doc.session = item.session; }
     if (item.role) { doc.role = item.role; }
     if (item.guidelines && Object.keys(item.guidelines).length) { doc.guidelines = { ...item.guidelines }; }
@@ -207,10 +214,15 @@ export function parseInboxItem(content: string): ParsedInboxItem {
     if (str(r['anthropic-profile-id'])) { item.anthropicProfileId = str(r['anthropic-profile-id']); }
     if (str(r['done-notification-prompt'])) { item.doneNotificationPrompt = str(r['done-notification-prompt']); }
     if (r['pause-after'] === true) { item.pauseAfter = true; }
-    if (r.position === 'next') { item.position = 'next'; }
+    if (r.position === 'next' || r.position === 'top') { item.position = r.position; }
     if (r.transport === 'anthropic') { item.transport = 'anthropic'; }
     const queuedBy = queuedByFrom(r['queued-by']);
     if (queuedBy) { item.queuedBy = queuedBy; }
+    if (r.control !== undefined) {
+        const checked = validateQueueControl(r.control);
+        if (!checked.ok) { return { ok: false, error: `its control item: ${checked.error}` }; }
+        item.control = checked.control;
+    }
     if (r.role !== undefined) {
         const role = str(r.role);
         if (!role || !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(role)) { return { ok: false, error: `"${String(r.role)}" is not a role name` }; }
@@ -362,6 +374,8 @@ export interface InboxConversion {
         temporarySession?: boolean;
         /** Queued at the front of its run's queue (the item's `position: next`). */
         queueNext?: true;
+        /** Queued at the top of its run's queue (the item's `position: top`). */
+        queueTop?: true;
     };
     createSession?: InboxSessionToCreate;
     /** Why the item cannot run: it is queued as an error, so its done-notification still tells the sender. */
@@ -397,6 +411,7 @@ export function planInboxConversion(item: InboxItem, ctx: InboxConversionContext
         ...(item.todoIdPattern ? { todoIdPattern: item.todoIdPattern } : {}),
         ...(item.notificationOf ? { notificationOf: item.notificationOf } : {}),
         ...(item.position === 'next' ? { queueNext: true as const } : {}),
+        ...(item.position === 'top' ? { queueTop: true as const } : {}),
         ...(item.transport ? { transport: item.transport } : {}),
         ...(item.queuedBy ? { queuedBy: item.queuedBy } : {}),
         ...(item.role ? { role: item.role } : {}),

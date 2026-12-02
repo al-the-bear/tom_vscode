@@ -2,7 +2,7 @@
  * "Let the next item go first" in the queue editor (vscimpb60e; media/shared/queueEntryRenderFunctions.js,
  * media/queueEditor/main.js) and in Continue's choices (utils/pendingQuestion.ts).
  *
- *   LG-1 a pending or sending iteration item the host offers it on shows the step-over button; a click posts
+ *   LG-1 a pending or sending iteration item the host offers it on shows the next-icon button (vscimpb181); a click posts
  *        `letNextGoFirst` with the item's id
  *   LG-2 without a following item it is shown disabled, the reason in its tooltip, and a click posts nothing
  *   LG-3 armed: the button is inverted and says a click keeps iterating; the item shows *yields after this iteration*
@@ -47,8 +47,8 @@ describe('Let the next item go first: the button', () => {
         try {
             for (const [text, id] of [['walk-sending', 's1'], ['walk-pending', 'p1']]) {
                 const btn = entry(w, text).querySelector('.yield-btn');
-                assert.ok(btn, `${text}: the step-over button`);
-                assert.ok(btn.classList.contains('codicon-debug-step-over'));
+                assert.ok(btn, `${text}: the button`);
+                assert.ok(btn.classList.contains('codicon-debug-step-out'), 'the next icon (vscimpb181)');
                 assert.match(btn.title, /^Let the next item go first/);
                 click(w, btn);
                 assert.deepEqual(posted.at(-1), { type: 'letNextGoFirst', id });

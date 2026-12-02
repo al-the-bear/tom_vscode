@@ -14,7 +14,9 @@
  * - `interrupted`: an item of the run is held for continuation (`interrupted`,
  *   it resends when the run is resumed) or soft-interrupted (its turn stops at
  *   the next hold point, or is held there): the run does not go on by itself;
- * - `waiting for event`: the run's turn waits in tomAi_waitFor (reason, until);
+ * - `waiting for event`: the run's turn waits in tomAi_waitFor (reason, until),
+ *   or a control item of the run waits (vscimpb188: a todo, a run, a barrier,
+ *   a time, the user — its `controlWait`, holding no model turn);
  * - `waiting on task`: the run's turn waits for its own background tasks or
  *   command streams (named);
  * - `running`: an item of the run is sending, or pending items are about to
@@ -23,6 +25,13 @@
  *   its item is still `sending` between two iterations of a walk or a repeat
  *   (no answer in flight: it goes on only once the run is resumed);
  * - `idle`: nothing pending.
+ *
+ * `busy`: a turn of the run is out and not at a hold point (an answer in
+ * flight, not held by a soft interrupt, not waiting in tomAi_waitFor or for its
+ * background work) — what a control item's interrupt waits for to end
+ * (src/utils/queueControlItems.ts). A run a control item paused or interrupted
+ * says so in its detail (`paused by <quest>/<run>`); in a silenced window a
+ * paused run says `silenced` (services/workspaceSilence.ts).
  *
  * vscode-free and pure.
  */
@@ -43,6 +52,10 @@ export interface RunActivityItem {
     processRun?: { run?: string };
     /** A process-move marker: never sent, not counted as pending work. */
     processMove?: unknown;
+    /** A control item (src/utils/queueControlItems.ts): never sent, not counted as pending work. */
+    control?: unknown;
+    /** A control item waiting: what for (`WAITING FOR TODO q/x`, `BARRIER phase2 2/3`, …). */
+    controlWait?: string;
     originalText?: string;
     /** A `todo-blocked` item: the todo it is held at and what that waits for. */
     blockedOn?: string;
@@ -92,6 +105,8 @@ export interface RunActivityEntry extends RunActivity {
     subject?: string;
     /** The run this window works on. */
     current?: true;
+    /** A turn of the run is out and not at a hold point (what an interrupt waits for). */
+    busy?: true;
 }
 
 /** Statuses of an item whose turn is out (the run is running). */
@@ -117,7 +132,7 @@ export function runActivity(
 ): RunActivity {
     const name = normalizeRun(run);
     const own = items.filter((i) => itemRun({ id: i.id, status: i.status, run: i.run, processRun: i.processRun }) === name);
-    const pending = own.filter((i) => i.status === 'pending' && !i.processMove).length;
+    const pending = own.filter((i) => i.status === 'pending' && !i.processMove && !i.control).length;
     const active = own.filter((i) => ACTIVE.has(i.status));
 
     const asks = interactions.filter((i) => normalizeRun(i.run) === name).map((i) => i.title || 'a question');
@@ -138,6 +153,9 @@ export function runActivity(
 
     const event = active.find((i) => i.waitingFor);
     if (event?.waitingFor) { return { state: 'waiting for event', detail: `${event.waitingFor.reason} (until ${event.waitingFor.until})`, pending }; }
+    // A control item of the run waits (its wait gate, or the runs its interrupt waits to hold): no model turn is out.
+    const gate = active.find((i) => i.status === 'sending' && i.control && i.controlWait);
+    if (gate?.controlWait) { return { state: 'waiting for event', detail: gate.controlWait, pending }; }
 
     const tasks = active.flatMap((i) => i.backgroundWait?.items ?? []).map((w) => w.description || w.command || w.id || 'background work');
     if (tasks.length) { return { state: 'waiting on task', detail: listOf(tasks), pending }; }
@@ -153,23 +171,49 @@ export function runActivity(
     return { state: 'idle', pending };
 }
 
+/** Whether a turn of run `run` is out and not at a hold point (RunActivity.busy). */
+export function runBusy(run: string, items: readonly RunActivityItem[]): boolean {
+    const name = normalizeRun(run);
+    return items.some((i) => ACTIVE.has(i.status)
+        && itemRun({ id: i.id, status: i.status, run: i.run, processRun: i.processRun }) === name
+        && i.awaitingAnswer === true
+        && !i.softInterrupt?.heldAt
+        && !i.waitingFor
+        && !(i.backgroundWait?.items?.length));
+}
+
+/** What the window adds to its runs' entries: control items' notes, its silence. */
+export interface RunActivityExtras {
+    /** Per run: who paused or interrupted it (`paused by <quest>/<run>`), from a control item. */
+    notes?: Readonly<Record<string, string>>;
+    /** The window is silenced: the banner (`Silenced by <quest>/<run> since <time>`). */
+    silenced?: string;
+}
+
 /** The entries of every run of the window's quest, in the order given. */
 export function runActivityEntries(
     runs: readonly RunInfo[],
     items: readonly RunActivityItem[],
     interactions: readonly RunActivityInteraction[],
     pausedRuns: readonly string[],
+    extras: RunActivityExtras = {},
 ): RunActivityEntry[] {
     const paused = new Set(pausedRuns.map(normalizeRun));
     return runs.map((r) => {
         const name = normalizeRun(r.run);
+        const activity = runActivity(name, items, interactions, paused.has(name));
+        const note = extras.notes?.[name];
+        const addition = activity.state === 'paused' && extras.silenced ? `silenced — ${extras.silenced}`
+            : (activity.state === 'paused' || activity.state === 'interrupted') && note ? note : undefined;
         return {
             run: name,
             ...(r.process ? { process: r.process } : {}),
             ...(r.process && r.position ? { position: r.position } : {}),
             ...(r.subject ? { subject: r.subject } : {}),
             ...(r.current ? { current: true as const } : {}),
-            ...runActivity(name, items, interactions, paused.has(name)),
+            ...activity,
+            ...(addition ? { detail: activity.detail ? `${activity.detail} — ${addition}` : addition } : {}),
+            ...(runBusy(name, items) ? { busy: true as const } : {}),
         };
     });
 }

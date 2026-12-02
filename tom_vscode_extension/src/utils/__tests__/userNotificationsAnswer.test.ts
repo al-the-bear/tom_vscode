@@ -15,7 +15,7 @@
  *        the others
  *   UA-6 the page: Answer on a decision row and on another window's ask, Continue queue on an answered decision
  *        with a queue; both post with the row id; "decided" on an answered decision
- *   UA-7 the host: answer opens a decision's todo in the bottom panel's Quest TODO section, an ask of this
+ *   UA-7 the host: answer opens a decision's todo in the @TOM TODO panel (tomAi.todo.reveal, pefix7), an ask of this
  *        window where it waits (the Q&A editor on it), another window's in the Q&A editor (peqa1: the stand-in is
  *        retired); continue resumes the run here or sends resumeRun
  */
@@ -131,7 +131,7 @@ describe('USER NOTIFICATIONS: decisions and answering', () => {
         const posted: Json[] = [];
         w.acquireVsCodeApi = () => ({ postMessage: (m: Json) => posted.push(JSON.parse(JSON.stringify(m))) });
         w.__INIT__ = {};
-        w.eval(src('media', 'userNotifications', 'main.js'));
+        w.eval(src('media', 'shared', 'windowFront.js') + '\n;\n' + src('media', 'userNotifications', 'main.js'));
         const rows = decisionRows([
             ev('todoChanged', 0, { todo: todo('open1', { old: 'not-started', new: 'decision-needed' }) }),
             ev('todoChanged', 1, { todo: todo('done1', { old: 'not-started', new: 'decision-needed' }) }),
@@ -141,7 +141,7 @@ describe('USER NOTIFICATIONS: decisions and answering', () => {
         w.dispatchEvent(new w.MessageEvent('message', { data: { type: 'state', rows, open: 1, thisWindow: 'w1' } }));
         const row = (id: string): Json => [...w.document.querySelectorAll('.row')].find((r: Json) => r.querySelector('.title').textContent.includes(id));
         const answer = row('open1').querySelector('[data-answer]');
-        assert.match(answer.getAttribute('title'), /^Answer the decisions of todo webwork\/open1 in the Quest TODO panel \(bottom panel\)$/);
+        assert.match(answer.getAttribute('title'), /^Answer the decisions of todo webwork\/open1 in the @TOM TODO panel \(switched to its quest\)$/);
         answer.click();
         assert.deepEqual(posted.pop(), { type: 'answer', id: row('open1').getAttribute('data-id') });
         assert.equal(row('done1').querySelector('[data-answer]'), null);
@@ -155,7 +155,7 @@ describe('USER NOTIFICATIONS: decisions and answering', () => {
 
     test('UA-7: the host', () => {
         const host = src('src', 'handlers', 'userNotifications-handler.ts');
-        assert.match(host, /if \(row\.todo\) \{[\s\S]{0,200}selectTodoInBottomPanel\(row\.todo\.id, undefined, row\.todo\.quest\)/);
+        assert.match(host, /if \(row\.todo\) \{[\s\S]{0,200}executeCommand<boolean>\(TODO_REVEAL_COMMAND, \{ quest: row\.todo\.quest, id: row\.todo\.id \}\)/);
         assert.match(host, /if \(row\.windowId === me\) \{\s*return await openAskOfRow\(row, me\)/);
         assert.match(host, /executeCommand\(SHOW_QA_COMMAND, \{ askId: row\.key \}\)/);
         assert.doesNotMatch(host, /openRemoteAsk|syncRemoteAsks/);
@@ -166,5 +166,31 @@ describe('USER NOTIFICATIONS: decisions and answering', () => {
         assert.match(ext, /configureWindowRequests\(path\.join\(context\.globalStorageUri\.fsPath, 'windows'\)/);
         assert.match(ext, /resumeRun: \(run\) => \{\s*PromptQueueManager\.instance\.setRunAutoSend\(run, true\);/);
         assert.match(ext, /\(\) => \{ refreshUserNotifications\(\); refreshQaPage\(\); \}/);
+    });
+
+    test('UA-8: a checkpoint of the queue (vscimpb188): Continue on the open row', (t) => {
+        const dom = new JSDOM(src('media', 'userNotifications', 'index.html').replace(/<script[\s\S]*?<\/script>/g, ''), { runScripts: 'outside-only' });
+        const w = dom.window as Json;
+        t.after(() => w.close());
+        const posted: Json[] = [];
+        w.acquireVsCodeApi = () => ({ postMessage: (m: Json) => posted.push(JSON.parse(JSON.stringify(m))) });
+        w.__INIT__ = {};
+        w.eval(src('media', 'shared', 'windowFront.js') + '\n;\n' + src('media', 'userNotifications', 'main.js'));
+        const rows = userNotificationRows([
+            ev('queueHolding', 0, { windowId: 'wq', run: 'night', user: { kind: 'checkpoint', title: 'Checkpoint in run night: look', queueItemId: 'c1' } }),
+            ev('queueHolding', 1, { windowId: 'wq', run: 'night', user: { kind: 'checkpoint', title: 'Checkpoint in run night: other', queueItemId: 'c2' } }),
+            ev('queueHolding', 2, { windowId: 'wq', run: 'night', user: { kind: 'checkpoint-passed', title: 'passed', queueItemId: 'c2' } }),
+        ]);
+        w.dispatchEvent(new w.MessageEvent('message', { data: { type: 'state', rows, open: 1, thisWindow: 'w1' } }));
+        const row = (text: string): Json => [...w.document.querySelectorAll('.row')].find((r: Json) => r.querySelector('.title').textContent.includes(text));
+        const btn = row('look').querySelector('[data-checkpoint]');
+        assert.ok(btn, 'the open checkpoint offers Continue');
+        assert.match(btn.getAttribute('title'), /Pass the checkpoint: run night/);
+        btn.click();
+        assert.deepEqual(posted.pop(), { type: 'continueCheckpoint', id: row('look').getAttribute('data-id') });
+        assert.equal(row('other').querySelector('[data-checkpoint]'), null, 'passed: no Continue');
+        const host = src('src', 'handlers', 'userNotifications-handler.ts');
+        assert.match(host, /msg\.type === 'continueCheckpoint'[\s\S]{0,300}continueCheckpointOfRow\(row\)/);
+        assert.match(host, /sendWindowRequest\(target\.windowId, \{ type: 'continueCheckpoint', itemId: target\.itemId \}\)/);
     });
 });

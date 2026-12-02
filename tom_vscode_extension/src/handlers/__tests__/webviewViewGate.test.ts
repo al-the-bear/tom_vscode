@@ -1,7 +1,7 @@
 /**
  * A window whose workspace another window migrated (vscimpb142d): every panel shows only that the window needs
  * a reload, and new chat sends are refused (handlers/webviewViewGate.ts, sendToChatState.ts `refuseChatSends`,
- * services/aiFormatCheckService.ts `enterReloadRequiredMode`, media/minimalMode).
+ * handlers/aiFormatCheck-handler.ts `enterReloadRequiredMode`, media/minimalMode).
  *
  *   RG-1 the gate: a view resolved before shows its own provider's page; closed, every view (shown and resolved
  *        later, the later ones without their provider) shows the reload placeholder; a provider writing its
@@ -134,7 +134,7 @@ describe('a window migrated under it', () => {
         assert.deepEqual(direct.sort(), ['minimalMode-handler.ts', 'webviewViewGate.ts'], 'every other view behind the gate');
         const gated = fs.readdirSync(handlers).filter((f) => f.endsWith('.ts') && fs.readFileSync(path.join(handlers, f), 'utf8').includes('registerGatedWebviewViewProvider('));
         assert.ok(gated.length >= 12, gated.join(', '));
-        const service = fs.readFileSync(path.join(EXT, 'src', 'services', 'aiFormatCheckService.ts'), 'utf8');
+        const service = fs.readFileSync(path.join(EXT, 'src', 'handlers', 'aiFormatCheck-handler.ts'), 'utf8');
         assert.match(service, /showReloadOverlay\(context, overlayDeps, now\);\s*\/\/[^\n]*\n\s*enterReloadRequiredMode\(context, now,/);
         assert.match(service, /refuseChatSends\(reloadRequiredSentence\(version\)\);\s*closeWebviewViews\(context\.extensionUri, \{ mode: 'format', hint: formatReloadHint\(version\) \}/);
         const guide = fs.readFileSync(path.join(EXT, 'doc', 'user_guide.md'), 'utf8');

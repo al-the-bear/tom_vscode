@@ -93,7 +93,7 @@ export const liveQuestManagementDeps: QuestManagementDeps = {
     runners: defaultQuestRunners,
     migration: () => {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const { migrationWindowIdentity } = require('../services/aiFormatCheckService.js') as typeof import('../services/aiFormatCheckService');
+        const { migrationWindowIdentity } = require('./aiFormatCheck-handler.js') as typeof import('./aiFormatCheck-handler');
         const root = layoutWorkspaceFolder();
         let userConfigPath: string | undefined;
         // eslint-disable-next-line @typescript-eslint/no-require-imports

@@ -4,10 +4,15 @@
  *
  *   QB-1 the held item's header has Stop (back to staged), Continue (a walk or GROUP item: skipBlockedTodo) and Run
  *        anyway (runBlockedTodoAnyway); a single todo's has no Continue; the hint is black on the amber header
+ *   QB-6 (pefix3) the hint reads `⛔ blocked by: <quest>/<id> (<status>)` — one blocker, two comma-separated, an old
+ *        stored value naming a bare id; another reason `blocked until …`; the tooltip keeps the long form
  *   QB-2 the toolbar's Stop and Interrupt are enabled while the run has a held item
  *   QB-4 an item held at a todo's open decisions (decision-needed) has Stop (back to staged) and no Continue or Run
  *        anyway; a pending item has no Stop
  *   QB-3 a queue mark names a long run by its first 15 characters; the group header's label keeps its room
+ *   QB-5 (pefix2a) a held head item offers the move-in-front controls: on the held item "Let the next pending item
+ *        go first" (moveDown), on the pending items Move up and Send next (moveUp, moveToFront); an item placed in
+ *        front of a held item is listed above it, the others below
  */
 
 import test, { describe } from 'node:test';
@@ -61,7 +66,7 @@ describe('a held queue item', () => {
         const single = header('s1');
         assert.equal(single.querySelector('.codicon-debug-step-over'), null, 'a single todo has no Continue');
         assert.ok(single.querySelector('.codicon-run-all'));
-        assert.match(walk.querySelector('.todo-blocked-badge').textContent, /blocked: todo tj1_x waits for gate8/);
+        assert.equal(walk.querySelector('.todo-blocked-badge').textContent, '[\u26d4 blocked by: gate8 (in-progress)]', 'an old stored value: the bare id as stored');
         assert.match(media('shared', 'queueEntryStyles.css'), /\.todo-blocked-badge \{ color: #000;/, 'black on the amber header');
     });
 
@@ -81,12 +86,50 @@ describe('an item held at open decisions', () => {
         const header = (id: string): Win => [...w.document.querySelectorAll('.queue-item')].find((e: Win) => e.innerHTML.includes(`'${id}'`)).querySelector('.status-bar');
         const stop = header('d1').querySelector('.codicon-debug-stop');
         assert.ok(stop, 'Stop');
-        assert.equal(stop.getAttribute('title'), "Stop: move back to Staged (answer the todo's decisions, then set it to Pending to restart it)");
+        assert.equal(stop.getAttribute('title'), "Stop: move back to Staged (answer the todo's decisions and take it out of decision-needed — Answer done or another status —, then set the item to Pending to restart it). The item is released only once its todo has left decision-needed.");
         assert.equal(header('d1').querySelector('.codicon-debug-step-over'), null, 'no Continue');
         assert.equal(header('d1').querySelector('.codicon-run-all'), null, 'no Run anyway');
         assert.equal(header('p1').querySelector('.codicon-debug-stop'), null, 'a pending item has none');
         click(w, stop);
         assert.deepEqual(posted.filter((m) => m.type === 'setItemStatus').map((m) => [m.id, m.status]), [['d1', 'staged']]);
+    });
+
+    test('QB-6: the blocked hint', (t) => {
+        const held = (id: string, blockedOn: string) => ({ ...base, id, status: 'todo-blocked', originalText: id, expandedText: id, todoIdPattern: `${id}_x`, blockedOn, blockedActions: { canSkip: false, canRunAnyway: true } });
+        const { w } = editor(t, [
+            held('one', 'todo 01_aifmt-2_aktn-allowlist-guard waits for vscode_extension/01_aifmt-5_aktn-format-version-11 (not-started)'),
+            held('two', 'todo tw1_x waits for q1/gate1 (in-progress), other/far1 (not found)'),
+            held('until', 'todo tu1_x is blocked until tom_d4rt >= 1.225.0'),
+            held('free', 'something else'),
+        ]);
+        const badge = (id: string): Win => [...w.document.querySelectorAll('.queue-item')].find((e: Win) => e.innerHTML.includes(`'${id}'`)).querySelector('.todo-blocked-badge');
+        assert.equal(badge('one').textContent, '[\u26d4 blocked by: vscode_extension/01_aifmt-5_aktn-format-version-11 (not-started)]');
+        assert.equal(badge('two').textContent, '[\u26d4 blocked by: q1/gate1 (in-progress), other/far1 (not found)]');
+        assert.equal(badge('until').textContent, '[\u26d4 blocked until tom_d4rt >= 1.225.0]');
+        assert.equal(badge('free').textContent, '[\u26d4 blocked: something else]');
+        assert.match(badge('one').getAttribute('title'), /^Held: todo 01_aifmt-2_aktn-allowlist-guard waits for vscode_extension\/01_aifmt-5_aktn-format-version-11 \(not-started\)\./, 'the tooltip keeps the long form');
+    });
+
+    test('QB-5: the move-in-front controls on a held head item', (t) => {
+        const HELD = { ...base, id: 'h1', status: 'decision-needed', originalText: 'walk', expandedText: 'walk', repeatCount: 'tk*' };
+        const P1 = { ...base, id: 'p1', status: 'pending', originalText: 'p1', expandedText: 'p1' };
+        const P2 = { ...base, id: 'p2', status: 'pending', originalText: 'p2', expandedText: 'p2' };
+        const { w, posted } = editor(t, [HELD, P1, P2]);
+        const itemOf = (id: string): Win => [...w.document.querySelectorAll('.queue-item')].find((e: Win) => e.innerHTML.includes(`'${id}'`));
+        const letAhead = itemOf('h1').querySelector('.held-let-ahead');
+        assert.ok(letAhead, 'the held item lets the next pending item go first');
+        assert.match(letAhead.getAttribute('title'), /Let the next pending item go first/);
+        click(w, letAhead);
+        click(w, itemOf('p1').querySelector('.codicon-chevron-up'));
+        // Move to the top: the arrow up, the queue's top (vscimpb181).
+        click(w, itemOf('p2').querySelector('.codicon-arrow-up.move-to-top-btn'));
+        assert.deepEqual(posted.filter((m) => ['moveDown', 'moveUp', 'moveToFront'].includes(m.type)).map((m) => [m.type, m.id]),
+            [['moveDown', 'h1'], ['moveUp', 'p1'], ['moveToFront', 'p2']]);
+        assert.equal(itemOf('p1').querySelector('.held-let-ahead'), null, 'a pending item has none');
+
+        const { w: w2 } = editor(t, [P1, HELD, P2]);
+        const order = [...w2.document.querySelectorAll('.queue-item')].map((e: Win) => ['p1', 'h1', 'p2'].find((id) => e.innerHTML.includes(`'${id}'`)));
+        assert.deepEqual(order, ['p1', 'h1', 'p2'], 'p1 stands in front of the held item: listed above it');
     });
 });
 

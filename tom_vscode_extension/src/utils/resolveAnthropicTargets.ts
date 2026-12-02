@@ -17,10 +17,7 @@
 
 import { loadSendToChatConfig } from '../handlers/handler_shared';
 import { effectiveConfigurationId, pickAnthropicProfile } from './anthropicApiKeyCheck';
-import type {
-    AnthropicConfiguration,
-    AnthropicProfile,
-} from '../handlers/anthropic-handler';
+import type { AnthropicConfiguration, AnthropicProfile } from '../types/anthropicConfig';
 
 export interface AnthropicResolutionRequest {
     profileId?: string;

@@ -6,6 +6,8 @@
  *   QM-2 down skips items of other groups the same way
  *   QM-3 first / last of its group: no move (-1)
  *   QM-4 through the queue manager: up on the second pending item makes it the first pending item
+ *   QM-5 (pefix2a) a pending item and a held one (todo-blocked, decision-needed) are one group: up moves a pending
+ *        item in front of a held one, down moves a held item behind the next pending one
  */
 
 import test, { after, describe } from 'node:test';
@@ -34,6 +36,14 @@ describe('queue up / down', () => {
         assert.equal(queueMoveTarget(q, 1, 'up'), -1);
         assert.equal(queueMoveTarget(q, 3, 'down'), -1);
         assert.equal(queueMoveTarget(q, 9, 'up'), -1);
+    });
+
+    test('QM-5: past a held item', () => {
+        for (const held of ['todo-blocked', 'decision-needed']) {
+            const q = items(held, 'sent', 'pending', 'staged');
+            assert.equal(queueMoveTarget(q, 2, 'up'), 0, `${held}: a pending item goes in front`);
+            assert.equal(queueMoveTarget(q, 0, 'down'), 2, `${held}: the held item lets it go first`);
+        }
     });
 });
 

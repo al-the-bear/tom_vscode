@@ -25,7 +25,7 @@
  * so it can be unit-tested under `node --test` with a stub prompter.
  */
 
-import type { UserPrompter, PickerItem } from '../tools/user-interaction-tools';
+import type { UserPrompter, PickerItem } from '../utils/userPrompter';
 import { pickWithFreeTextOption, OTHER_OPTION_LABEL } from './free-text-picker';
 import type { QuestionLogEntry } from '../utils/questionsLogFormat';
 

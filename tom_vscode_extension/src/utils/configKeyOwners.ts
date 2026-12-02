@@ -16,10 +16,9 @@
  * layer picked; a structure no specialised editor has gets the `structured`
  * overlay, driven by its schema.
  *
- * Not configuration keys, so not here: the queue templates (files
- * `*.template.queue.yaml`, `tomAi.editor.queueTemplates`); the timer schedule
- * (the timed requests store), Telegram and Chat questions (the quest's own
- * files) are the editor's settings kept elsewhere (configEditorState.ts
+ * Not configuration keys, so not here: the timer schedule (the timed
+ * requests store), Telegram and Chat questions (the quest's own files) are the
+ * editor's settings kept elsewhere (configEditorState.ts
  * EXTERNAL_SETTINGS), edited in the same overlays and saved into their stores.
  */
 

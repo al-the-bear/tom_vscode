@@ -1,6 +1,6 @@
 // D4rt Bridge - Generated file, do not edit
 // Test runner for tom_vscode_bridge
-// Generated: 2026-11-26T13:14:15.084317 by tom_d4rt_generator 1.67.0
+// Generated: 2026-12-02T11:15:25.565540 by tom_d4rt_generator 1.68.0
 
 // ignore_for_file: avoid_print
 
@@ -34,6 +34,10 @@ void _registerBridges(D4rt d4rt) {
     d4rt,
     'package:tom_vscode_bridge/tom_vscode_bridge.dart',
   );
+  // Register under sub-package barrels for direct imports
+  for (final barrel in all_bridges.AllBridge.subPackageBarrels()) {
+    all_bridges.AllBridge.registerBridges(d4rt, barrel, onlyOwnPackage: true);
+  }
 }
 
 Future<void> main(List<String> args) async {

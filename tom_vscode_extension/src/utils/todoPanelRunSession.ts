@@ -26,8 +26,9 @@ export function todoPanelDoneNotificationOn(stored: unknown, templateSet = true)
 }
 
 /**
- * The workspaceState key of the panel's Next toggle: on, every queue button of the todo panels queues next (the
- * front of the queue); off (unset), at the end. One state for every todo panel of the window.
+ * The workspaceState key of the panel's queue-place switch (vscimpb181): `end` (unset), `top` or `next` — where every
+ * queue button of the todo panels queues. One state for every todo panel of the window. The old Next toggle stored
+ * `true`, read as `next`.
  */
 export const TODO_PANEL_QUEUE_NEXT_KEY = 'tomAi.todoPanel.queueNext';
 
@@ -37,9 +38,20 @@ export const TODO_PANEL_QUEUE_NEXT_KEY = 'tomAi.todoPanel.queueNext';
  */
 export const TODO_PANEL_FRESH_KEY = 'tomAi.todoPanel.fresh';
 
-/** Where the queue buttons queue: next with the Next toggle on, else the end. */
-export function todoPanelQueuePosition(storedNext: unknown): TodoQueuePosition {
-    return storedNext === true ? 'next' : 'end';
+/** Where the queue buttons queue: the stored place of the switch (`true`, the old Next toggle, is `next`); else the end. */
+export function todoPanelQueuePosition(stored: unknown): TodoQueuePosition {
+    if (stored === true || stored === 'next') { return 'next'; }
+    return stored === 'top' ? 'top' : 'end';
+}
+
+/** The place after `p` on a click of the switch: end → top → next → end. */
+export function nextQueuePlace(p: TodoQueuePosition): TodoQueuePosition {
+    return p === 'end' ? 'top' : p === 'top' ? 'next' : 'end';
+}
+
+/** What the switch stores for `p`: nothing for the end (the default), else the place's name. */
+export function storedQueuePlace(p: TodoQueuePosition): TodoQueuePosition | undefined {
+    return p === 'end' ? undefined : p;
 }
 
 /** The workspaceState key of a panel instance's last queue target. */
@@ -57,7 +69,7 @@ export function storedQueueTarget(raw: unknown): TodoQueueTarget | undefined {
     if (!raw || typeof raw !== 'object') { return undefined; }
     const r = raw as Record<string, unknown>;
     if (typeof r.quest !== 'string' || !r.quest || typeof r.run !== 'string' || !r.run) { return undefined; }
-    const position: TodoQueuePosition = r.position === 'next' ? 'next' : 'end';
+    const position: TodoQueuePosition = r.position === 'next' || r.position === 'top' ? r.position : 'end';
     return {
         quest: r.quest,
         run: r.run,

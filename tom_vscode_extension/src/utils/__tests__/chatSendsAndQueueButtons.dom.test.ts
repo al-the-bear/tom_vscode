@@ -83,7 +83,7 @@ function chatPanel(expanded: string[] = ['anthropic']): { w: Win; posted: Array<
     const posted: Array<Record<string, unknown>> = [];
     w.acquireVsCodeApi = () => ({ postMessage: (m: Record<string, unknown>) => posted.push(JSON.parse(JSON.stringify(m))), setState: () => undefined, getState: () => ({ expanded, pinned: [] }) });
     w.__INIT__ = {};
-    w.eval(media('chatPanel', 'main.js'));
+    w.eval(media('shared', 'accordionLayout.js') + '\n;\n' + media('chatPanel', 'main.js'));
     return { w, posted };
 }
 
@@ -170,11 +170,14 @@ describe('chat sends and the queue buttons', () => {
         assert.match(panel, /\.\.\.\(panelTarget\s*\?\s*\{[\s\S]{0,200}isRunDefaultChoice\(transportOpts\?\.anthropicProfileId\) \? \{\} : \{ anthropicProfileId: transportOpts\?\.anthropicProfileId, anthropicConfigId: transportOpts\?\.anthropicConfigId \}\),\s*\.\.\.\(isRunDefaultChoice\(this\._chatSessionChoice\(\)\) \? \{\} : \{ session: this\._chatSessionKey\(\) \}\)/,
             'the panel\'s profile and session with its target, Queue next too; Run default sets neither');
         assert.match(panel, /const run = panelTarget \? this\._chatRun\(section\) : DEFAULT_RUN;/, 'the default run unless the panel\'s target');
-        assert.match(panel, /const queueTemplate = queue\.runQueueSettings\(DEFAULT_RUN\)\.defaultMessageTemplateId \|\| undefined;/);
-        assert.match(panel, /template: panelTarget \? \(template \|\| undefined\) : queueTemplate,/, 'the queue\'s default template unless the panel\'s target');
+        assert.match(panel, /const runDefaultTemplate = queue\.runQueueSettings\(DEFAULT_RUN\)\.defaultMessageTemplateId \|\| undefined;/);
+        assert.match(panel, /template: panelTarget \? \(template \|\| undefined\) : runDefaultTemplate,/, 'the queue\'s default template unless the panel\'s target');
         assert.match(panel, /run,\s*\/\/ The default run named outright[^\n]*\n\s*runIsExplicit: true,/);
-        // Queue next goes through enqueueNext, pending (not deferred); the origin is echoed in queueAdded.
-        assert.match(panel, /await \(next \? queue\.enqueueNext\.bind\(queue\) : queue\.enqueue\.bind\(queue\)\)\(\{/);
+        // Queue next goes through enqueueNext, pending (not deferred); Queue on top through enqueueTop (vscimpb181); the
+        // origin is echoed in queueAdded.
+        assert.match(panel, /await \(next \? queue\.enqueueNext\.bind\(queue\) : top \? queue\.enqueueTop\.bind\(queue\) : queue\.enqueue\.bind\(queue\)\)\(\{/);
+        assert.match(panel, /const top = !next && transportOpts\?\.top === true;/);
+        assert.match(panel, /top: message\.top === true && message\.next !== true,/);
         assert.match(panel, /deferSend: !next,/);
         assert.match(panel, /initialStatus: !next && transportOpts\?\.staged \? 'staged' : 'pending',/, 'pending unless the queue mode says staged');
         assert.match(panel, /staged: message\.initialStatus === 'staged',/);
@@ -187,7 +190,8 @@ describe('chat sends and the queue buttons', () => {
     test('CB-6: Queue next', () => {
         const { w, posted } = chatPanel();
         const btn = w.document.querySelector('[data-action="addToQueueNext"][data-id="anthropic"]');
-        assert.ok(btn.querySelector('.codicon-add') && btn.querySelector('.codicon-arrow-circle-up'), '+ and the arrow up in a circle, the queue item\'s Send next icon');
+        assert.ok(btn.querySelector('.codicon-add') && btn.querySelector('.codicon-debug-step-out'), '+ and the next icon (the arrow up to a point, vscimpb181)');
+        assert.ok(w.document.querySelector('[data-action="addToQueueNextPanelTarget"][data-id="anthropic"] .codicon-debug-step-out'), 'the panel target\'s Queue next too');
         w.document.getElementById('anthropic-profile').innerHTML = '<option value="opus-direct" selected>Opus</option>';
         w.document.getElementById('anthropic-text').value = 'Now';
         btn.click();
@@ -197,6 +201,33 @@ describe('chat sends and the queue buttons', () => {
         assert.equal(m.anthropicProfileId, undefined, 'the queue\'s profile and session');
         assert.equal(m.section, 'anthropic');
         assert.equal(m.slot, 1);
+    });
+
+    test('CB-6b: Queue on top', () => {
+        const { w, posted } = chatPanel();
+        const doc = w.document;
+        const top = doc.querySelector('[data-action="addToQueueTop"][data-id="anthropic"]');
+        const topPanel = doc.querySelector('[data-action="addToQueueTopPanelTarget"][data-id="anthropic"]');
+        assert.ok(top.querySelector('.codicon-add') && top.querySelector('.codicon-arrow-up'), '+ and the arrow up (the top)');
+        assert.ok(topPanel.querySelector('.codicon-account') && topPanel.querySelector('.codicon-arrow-up'), 'the panel\'s session and the arrow up');
+        assert.match(top.title, /default run \(default@default\)/);
+        assert.match(topPanel.title, /this panel(&#39;|')s session and run/);
+        // Beside Save to Queue and Queue next.
+        const actions = [...doc.querySelectorAll('[data-id="anthropic"][data-action^="addToQueue"]')].map((b: Win) => b.getAttribute('data-action'));
+        assert.deepEqual(actions, ['addToQueue', 'addToQueueTop', 'addToQueueNext', 'addToQueuePanelTarget', 'addToQueueTopPanelTarget', 'addToQueueNextPanelTarget']);
+        doc.getElementById('anthropic-profile').innerHTML = '<option value="opus-direct" selected>Opus</option>';
+        doc.getElementById('anthropic-text').value = 'On top';
+        top.click();
+        const m = posted.filter((x) => x.type === 'addToQueue').pop() as Record<string, unknown>;
+        assert.equal(m.top, true);
+        assert.equal(m.next, undefined);
+        assert.equal(m.initialStatus, 'pending', 'the queue mode (pending by default)');
+        assert.equal(m.anthropicProfileId, undefined, 'the queue\'s profile and session');
+        pauseOver(w);
+        doc.getElementById('anthropic-text').value = 'On top, mine';
+        topPanel.click();
+        const m2 = posted.filter((x) => x.type === 'addToQueue').pop() as Record<string, unknown>;
+        assert.deepEqual([m2.top, m2.usePanelTarget, m2.anthropicProfileId], [true, true, 'opus-direct']);
     });
 
     test('CB-7: Keep per prompt slot', () => {
@@ -411,7 +442,7 @@ describe('chat sends and the queue buttons', () => {
             getState: () => saved,
         });
         w.__INIT__ = {};
-        w.eval(media('chatPanel', 'main.js'));
+        w.eval(media('shared', 'accordionLayout.js') + '\n;\n' + media('chatPanel', 'main.js'));
         const doc = w.document;
         const fire = (data: Record<string, unknown>): void => { w.dispatchEvent(new w.MessageEvent('message', { data })); };
         for (const id of ['anthropic-keep-slot', 'anthropic-fresh-session', 'anthropic-queue-pending']) {
@@ -559,8 +590,8 @@ describe('chat sends and the queue buttons', () => {
         const { w, posted } = chatPanel(['anthropic']);
         for (const section of ['anthropic']) {
             const bar = [...w.document.querySelectorAll(`[data-section="${section}"] .status-bar-actions [data-action]`)].map((b: Win) => b.getAttribute('data-action'));
-            // The Configuration editor beside the Status Page (13d_wslayout-3).
-            assert.deepEqual(bar.slice(0, 6), ['revealQuestFolder', 'openQueueEditor', 'openStatusPage', 'openConfigurationEditor', 'openChatVariablesEditor', 'openProcessEditor'], `${section}: ${bar.join(', ')}`);
+            // The Configuration editor beside the Status Page (13d_wslayout-3); the Q and A editor after the Prompt Queue (pefix10).
+            assert.deepEqual(bar.slice(0, 7), ['revealQuestFolder', 'openQueueEditor', 'openQaEditor', 'openStatusPage', 'openConfigurationEditor', 'openChatVariablesEditor', 'openProcessEditor'], `${section}: ${bar.join(', ')}`);
             assert.equal(w.document.querySelectorAll(`[data-section="${section}"] [data-action="openQueueEditor"]`).length, 1, `${section}: one Prompt Queue button`);
             assert.equal(w.document.querySelector(`[data-section="${section}"] .toolbar [data-action="openQueueEditor"]`), null, `${section}: none in the action bar`);
         }

@@ -133,6 +133,7 @@ describe('compaction and memory-extraction targets', () => {
         const compaction = src('src', 'services', 'history-compaction.ts');
         assert.match(compaction, /routeCompactionTarget</);
         assert.doesNotMatch(compaction, /from 'https?'/, 'no HTTP of its own: the Local LLM call goes through callLocalLlmOnce');
-        assert.match(compaction, /callLocalLlmOnce\(/);
+        assert.match(compaction, /hostPort\('compactionRunners'\)\(options\.onProgress\)/, 'the calls are the handlers\': a host port');
+        assert.match(src('src', 'handlers', 'hostPortsLive.ts'), /callLocalLlmOnce\(/);
     });
 });

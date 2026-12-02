@@ -39,7 +39,7 @@ function setup(t: { after(fn: () => void): void }, init: Record<string, unknown>
         getState: () => ({ expanded: ['anthropic'], pinned: [] }),
     });
     w.__INIT__ = { ...init };
-    w.eval(read('media', 'chatPanel', 'main.js'));
+    w.eval(read('media', 'shared', 'accordionLayout.js') + '\n;\n' + read('media', 'chatPanel', 'main.js'));
     const send = (data: Record<string, unknown>): void => { w.dispatchEvent(new w.MessageEvent('message', { data })); };
     const $ = (sel: string) => w.document.querySelector(sel);
     return { w, posted, send, $ };

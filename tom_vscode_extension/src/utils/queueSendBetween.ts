@@ -102,16 +102,31 @@ export function orderForBetween<T extends BetweenQueueItem>(items: readonly T[],
     return at < 0 ? [...items] : [...rest.slice(0, at), between, ...rest.slice(at)];
 }
 
+/** Statuses a new item at the top does not go in front of: the item running (also one waiting in an ask) and the finished. */
+const NOT_OVERTAKEN_AT_TOP = ['sending', 'interrupted', ...FINISHED];
+
+/**
+ * Where "Queue on top" puts a new item of run `run` (vscimpb181): the front of that run's queue — in front of its
+ * first item still waiting (pending, staged, held, in error), behind the item it is running, which goes on with its
+ * iterations (unlike Queue next, which goes between them). Undefined when the run has no waiting item: the item goes
+ * where a new item of the run goes anyway (the end of its queue).
+ */
+export function topQueuePosition(items: readonly BetweenQueueItem[], run: string): number | undefined {
+    const at = items.findIndex((i) => itemRun(i) === run && !NOT_OVERTAKEN_AT_TOP.includes(i.status));
+    return at < 0 ? undefined : at;
+}
+
 /**
  * Where "Queue next" puts a new item so it is the next one sent: directly
  * under the item sending (where Send next would move it, and where "send
  * between iterations" applies when that item is a loop), or in front of the
- * first pending item when that comes earlier or nothing is sending; at the
+ * first pending or held item when that comes earlier or nothing is sending; at the
  * end when there is neither.
  */
 export function nextQueuePosition(items: readonly BetweenQueueItem[]): number {
     const sending = items.findIndex((i) => i.status === 'sending');
-    const firstPending = items.findIndex((i) => i.status === 'pending');
+    // A held item (todo-blocked, decision-needed) is overtaken like a pending one: the new item runs first (pefix2a).
+    const firstPending = items.findIndex((i) => i.status === 'pending' || i.status === 'todo-blocked' || i.status === 'decision-needed');
     if (sending >= 0 && (firstPending < 0 || firstPending > sending)) { return sending + 1; }
     if (firstPending >= 0) { return firstPending; }
     return items.length;

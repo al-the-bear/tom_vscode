@@ -284,25 +284,43 @@
         return '<details class="proc-lists"' + ((step.subprocesses && step.subprocesses.length) || (step.branches && step.branches.length) ? ' open' : '') + '><summary>Subprocesses and branches</summary>' + html + '</details>';
     }
 
+    /** Where a document entry takes its files from (vscimpb163): one path, a written list, a chat variable. */
+    function docSource(d) {
+        return d && d.fromVariable !== undefined ? 'variable' : d && d.paths !== undefined ? 'list' : 'path';
+    }
+
     /**
      * The documents a position puts in front of the user (`documents:`, vscimpb64): a review step's. Each a
-     * path with placeholders (${<chat variable>}, ${input.<name>}, ${output.<name>}, ${dirname:<variable>}) and
-     * an optional label; the PROCESS view links each. A sub-step without its own takes its step's.
+     * labelled document with its files (vscimpb163): one path with placeholders (${<chat variable>},
+     * ${input.<name>}, ${output.<name>}, ${dirname:<variable>}), a list of paths, or a chat variable holding
+     * comma-separated paths — a group under the label; the PROCESS view links each file. A sub-step without its
+     * own takes its step's.
      */
     function documentsBlock(path, step) {
         var list = step.documents || [];
         var rows = list.map(function (d, k) {
             var dp = path + '.documents.' + k;
+            var source = docSource(d);
+            var field = source === 'variable'
+                ? text(dp + '.fromVariable', d.fromVariable, 'chat variable holding comma-separated paths, e.g. design-files', 'doc-path')
+                : source === 'list'
+                    ? '<input type="text" class="doc-path" data-path="' + dp + '.paths" data-kind="list" value="' + esc((d.paths || []).join(', ')) + '" placeholder="paths, comma-separated (placeholders allowed)">'
+                    : text(dp + '.path', d.path, 'path, e.g. ${idea-document} or ${dirname:idea-document}/${idea}.todos.md', 'doc-path');
             return '<div class="proc-entry doc-entry">'
-                + text(dp + '.path', d.path, 'path, e.g. ${idea-document} or ${dirname:idea-document}/${idea}.todos.md', 'doc-path')
-                + text(dp + '.label', d.label, 'label (default: the file name)', 'doc-label')
+                + '<select class="doc-source" data-doc-source="' + dp + '" title="Where the document\'s files come from: one file, a list of files, or a chat variable holding several (a group under the label)">'
+                + [['path', 'one file'], ['list', 'files'], ['variable', 'from variable']].map(function (o) {
+                    return '<option value="' + o[0] + '"' + (o[0] === source ? ' selected' : '') + '>' + o[1] + '</option>';
+                }).join('') + '</select>'
+                + field
+                + text(dp + '.label', d.label, source === 'path' ? 'label (default: the file name)' : 'label of the group', 'doc-label')
                 + '<button class="icon" data-op="remove" data-path="' + dp + '" title="Remove"><span class="codicon codicon-trash"></span></button>'
                 + '</div>';
         }).join('');
         return '<details class="proc-lists documents"' + (list.length ? ' open' : '') + '><summary>Documents</summary>'
             + '<div class="proc-list"><div class="note">The documents this ' + (path.indexOf('.substeps.') >= 0 ? 'sub-step' : 'step')
             + ' puts in front of the user (a review): the PROCESS view shows a link to each — a .md file opens in the MD Browser, a process definition in the process editor, any other file in its editor. '
-            + 'Placeholders: ${&lt;chat variable&gt;}, ${input.&lt;name&gt;}, ${output.&lt;name&gt;}, ${dirname:&lt;variable&gt;}.'
+            + 'Placeholders: ${&lt;chat variable&gt;}, ${input.&lt;name&gt;}, ${output.&lt;name&gt;}, ${dirname:&lt;variable&gt;}. '
+            + 'A document may be a group: <i>files</i> (a list) or <i>from variable</i> (a chat variable holding comma-separated paths), one link per file under its label.'
             + (path.indexOf('.substeps.') >= 0 ? ' Without documents of its own, the sub-step takes its step\'s.' : '') + '</div>'
             + rows
             + '<button class="add" data-op="add-document" data-path="' + path + '"><span class="codicon codicon-add"></span> document</button></div></details>';
@@ -689,6 +707,18 @@
     function onField(e) {
         var t = /** @type {HTMLInputElement} */ (e.target);
         if (!doc || !t) { return; }
+        // A document entry's source (vscimpb163): the other two keys go, the label stays.
+        if (t.dataset && t.dataset.docSource !== undefined) {
+            var entry = getAt(parsePath(t.dataset.docSource));
+            if (entry && typeof entry === 'object') {
+                var keep = entry.path || (entry.paths && entry.paths[0]) || '';
+                delete entry.path; delete entry.paths; delete entry.fromVariable;
+                if (t.value === 'variable') { entry.fromVariable = ''; } else if (t.value === 'list') { entry.paths = keep ? [keep] : []; } else { entry.path = keep; }
+                changed();
+                renderMain();
+            }
+            return;
+        }
         if (t.id === 'process-description') { doc.description = t.value; changed(); return; }
         if (t.dataset && (t.dataset.condMode !== undefined || t.dataset.condTest !== undefined)) { onCondition(t); return; }
         var p = t.dataset && t.dataset.path;

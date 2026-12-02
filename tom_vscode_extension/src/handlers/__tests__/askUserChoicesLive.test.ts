@@ -21,7 +21,8 @@ const stubbed = installVscodeStub({});
 // Safe to import after the stub is wired into the resolver. The tool registry
 // first: the handler is one of its members, and loading it alone hits the cycle.
 import '../../tools/tool-executors.js';
-import { ASK_USER_LIVE_TOOL, askUserWithChoices } from '../askUser-handler.js';
+import { askUserWithChoices } from '../askUser-handler.js';
+import { ASK_USER_LIVE_TOOL } from '../../tools/ask-user-tool.js';
 import { showUserInteractions } from '../userInteractionPanel.js';
 import { userInteractions } from '../../services/userInteractions.js';
 import { setExtensionPath } from '../handler_shared.js';

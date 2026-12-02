@@ -67,8 +67,8 @@ import {
     toggleLabelImpl,
     type IssueAccess,
 } from '../issue-tools-impl.js';
-import type { IssueProvider, IssueItem, IssueComment, IssueProviderRepo } from '../../handlers/issueProvider.js';
-import type { IssuePanelConfig, PanelMode } from '../../handlers/issuesPanel-handler.js';
+import type { IssueProvider, IssueItem, IssueComment, IssueProviderRepo } from '../../services/issueProvider.js';
+import type { IssuePanelConfig, PanelMode } from '../../services/issuePanelConfig.js';
 
 // ===========================================================================
 // Fake provider — scriptable, records every call

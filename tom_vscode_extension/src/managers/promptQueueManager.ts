@@ -8,9 +8,10 @@
 
 import { canUpdateRunningPrompt, sendUpdateToRunningPrompt } from '../services/agentSdkLiveInputs';
 import { DEFAULT_RUN, normalizeRun } from '../utils/processRuns';
+import { todoChatVariablesPlan, todoProfilesRefusal, type TodoChatVariables } from '../utils/todoRunSettings';
 import { BUILTIN_RUN_QUEUE_SETTINGS, DEFAULT_RUN_ROLE, DEFAULT_SETTING_FIELDS, RUNS_BY_QUEST_KEY, defaultSettingsDiff, questRunsInFile, readQuestRunQueueSettings, runQueueSettingsToKeys, startWithDefaultsFrom, type RunQueueSettings } from '../utils/runQueueSettings';
 import { runQueueSession, runSessionName, sessionBaseName } from '../utils/runSessions';
-import { itemRun, laneConflict, laneOf, laneSummaries, pickLaneStarts, type LaneSummary, type LaneTarget } from '../utils/queueLanes';
+import { HELD_LANE_STATUSES, itemRun, itemsAheadOfHeld, laneConflict, laneOf, laneSummaries, pickLaneStarts, type LaneSummary, type LaneTarget } from '../utils/queueLanes';
 import { runQueueRemovalPlan, type RunQueueRemovalMode } from '../utils/runQueueRemoval';
 import { resolveItemTemplate, isRunDefaultChoice, RUN_DEFAULT_TEMPLATE } from '../utils/runDefaultChoice';
 import { applyRunDefaultsToItem, runDefaultFieldsOf, type RunDefaultField, type RunDefaultsApplyResult, type RunDefaultsMode } from '../utils/queueRunDefaultsApply';
@@ -20,7 +21,77 @@ import { renameInChoices, type AspectRename } from '../utils/aspectRename';
 import { inheritedProcessRun, parseProcessRun, runInProcessPosition, type ProcessRun } from '../services/processRunContext';
 import { livePromptRole, runWithQueueRole } from '../services/queueRoleContext';
 import { RoleOverrides, queueItemRoleView, rolesShownInChatVariable, type QueueItemRoleView, type QueueRoleSource } from '../utils/promptRole';
-import { markerInsertIndex, markerVerdict, openMarkerIds, stepRunProgress, type ProcessMoveSpec, type StepRunProgress } from '../utils/processMoveMarker';
+import { markerInsertIndex, openMarkerIds, stepRunProgress, type ProcessMoveSpec, type StepRunProgress } from '../utils/processMoveMarker';
+import {
+    ALL_RUNS, ALL_WINDOWS, HOLD_WAIT_ASK_MS, TODO_FINISHED_STATUSES, barrierText, barrierVerdict, controlOf, controlVerdict, isControlItem,
+    itemBefore, notYetHeld, parseProcessMoveSpec, readStoredControl, renderNotifyText, storedControl, todoRef, waitTimeText, waitTimeUntil,
+    type BarrierParticipant, type HoldTarget, type QueueControl,
+} from '../utils/queueControlItems';
+import { barrierFilesOf, readBarrierParticipant, readBarrierParticipants, removeBarrierParticipant, writeBarrierParticipant } from '../services/queueBarriers';
+import { readSilenceRestore, readWorkspaceSilence, writeSilenceRestore, type SilenceRestore, type WorkspaceSilence } from '../services/workspaceSilence';
+import { runActivity, runBusy } from '../utils/runActivity';
+import type { RunControlAction } from '../services/windowRequests';
+
+/** A run of another open window, as a control item sees it (its state file). */
+export interface ControlWindowRun {
+    run: string;
+    /** A turn of it is out and not at a hold point (RunActivity.busy). */
+    busy?: boolean;
+    /** What it is doing (RunActivity.state): `idle`, `running`, `paused`, … — what a `wait-run` item waits on. */
+    state?: string;
+    /** Its pending items (RunActivity.pending). */
+    pending?: number;
+}
+
+/** What an acting control item's host call answers (vscimpb188). */
+export type ControlActResult = { ok: true; detail?: string } | { ok: false; error: string };
+
+/** Another open window of this machine, as a control item sees it. */
+export interface ControlWindow {
+    windowId: string;
+    quest: string;
+    runs: ControlWindowRun[];
+}
+
+/**
+ * What control items need beyond this queue (vscimpb187), installed by the
+ * extension at activation (setControlHost): the other open windows of this
+ * machine and the requests to them, the notifications, the silence file.
+ */
+export interface QueueControlHost {
+    /** This window's id. */
+    ownWindowId(): string;
+    /** The other open windows of this machine, with their runs (their state files). */
+    windows(): ControlWindow[];
+    /** Ask window `windowId` to start / pause / interrupt / resume its run `run` (`'*'`: every run). */
+    requestRunControl(windowId: string, action: RunControlAction, run: string, opts: { hard: boolean; by: string }): boolean;
+    /** Record the silence (undefined: lifted) and tell every other open window; answers how many were told. */
+    publishSilence(silence: WorkspaceSilence | undefined): number;
+    /** A message to the user, as tomAi_notifyUser sends it (VS Code, the status bar, Telegram). */
+    notify(input: { message: string; title?: string; channel: 'auto' | 'vscode' | 'telegram' | 'statusbar'; urgency: 'info' | 'warning' | 'error' }): Promise<unknown>;
+    /** An interrupt waited long for runs to hold: ask the user — stop them now (`hard`) or wait on. */
+    holdTimeout(itemId: string, waiting: readonly HoldTarget[]): Promise<'hard' | 'wait'>;
+    /** `set-variable`: chat variable `name` of run `run` set to `value` ('' deletes) — in this window (`''`) or window `windowId`. */
+    setChatVariable(windowId: string, run: string, name: string, value: string, by: string): Promise<ControlActResult>;
+    /** `set-aspect`: the window's choice of aspect `aspect` ('' back to the inherited one) — this window (`''`) or window `windowId`. */
+    setAspectChoice(windowId: string, aspect: string, choice: string): Promise<ControlActResult>;
+    /** `night-mode`: on or off in this window (`''`) or window `windowId`. */
+    setNightMode(windowId: string, on: boolean): Promise<ControlActResult>;
+    /** `proceed`: a Proceed of run `run`'s process — in this window (`''`) or window `windowId`. */
+    proceed(windowId: string, run: string, by: string): Promise<ControlActResult>;
+    /** `send-to-quest`: deliver `send` (tomAi_sendItemToQuest's arguments) to quest `quest`'s window now. */
+    sendToQuest(quest: string, send: Record<string, unknown>): Promise<ControlActResult>;
+    /** `wait-user`: the checkpoint opened (a USER NOTIFICATIONS row with Continue, and its channel) or passed. */
+    checkpoint(info: { itemId: string; run: string; text: string; title?: string; channel?: string; open: boolean }): void;
+}
+
+/** The statuses of an item that keep its run from being idle (what a `wait-run` item waits on). */
+const RUN_OPEN_STATUSES: readonly string[] = ['pending', 'sending', 'waiting', 'retry', 'interrupted', 'decision-needed', 'todo-blocked'];
+
+/** A control item's wait abandoned: its status was changed by hand (the queue's status change), or it was removed. */
+class ControlWaitAbandoned extends Error {
+    constructor(itemId: string) { super(`control item ${itemId}: its wait was abandoned`); }
+}
 import * as fs from 'fs';
 import * as path from 'path';
 import { randomUUID } from 'crypto';
@@ -72,7 +143,7 @@ import { queuedByFrom, queuedByToYaml, type QueuedBy } from '../utils/queuedBy';
 import { onDoneDueAtSettle } from '../utils/todoOnDoneRun';
 import { runTodoOnDone, takeDeferredTodoOnDone } from '../services/todoOnDoneRunner';
 import { recordTodoAnswer, type TodoAnswerPort } from '../utils/todoLastAnswer';
-import { itemToSendBetween, isLoopItem, orderForBetween, toggleSendBetween, nextQueuePosition, runningLoopAbove } from '../utils/queueSendBetween';
+import { itemToSendBetween, isLoopItem, orderForBetween, toggleSendBetween, nextQueuePosition, runningLoopAbove, topQueuePosition } from '../utils/queueSendBetween';
 import { ACTIVE_QUEUE_STATUSES, PARKED_QUEUE_STATUSES, canRelocateQueueItem, laneInsertIndex, queueStatusChoices, type LaneItem, type LanePlace, type ManualQueueStatus } from '../utils/queueStatusChange';
 import { orderForYield, yieldTarget, yieldUnavailableReason } from '../utils/queueYield';
 import { groupItemMembers, parseGroupSelection, selectionOf, withMemberChoice, withSelectionFlags, type GroupMemberView, type GroupSelection } from '../utils/groupItemSelection';
@@ -140,7 +211,6 @@ import { emitNotifications } from '../services/notificationLog';
 import { queueItemDraft } from '../utils/notificationDrafts';
 import { DEFAULT_RUN_SESSION, canonicalSessionName, isRunDefaultSession } from '../utils/runSessions';
 import { dismissQueueHoldNotices, emitRunPaused, emitRunResumed, type HoldingItem } from '../services/userNotificationEmitter';
-import { hasUnresolvedDecisions, normaliseTodoDecisions } from '../utils/todoDecisions';
 
 // ============================================================================
 // Types
@@ -150,10 +220,12 @@ import { hasUnresolvedDecisions, normaliseTodoDecisions } from '../utils/todoDec
  * `'decision-needed'` is the todo-iteration block: the todo the `prefix*` walk
  * of this item would take next has questions the user has not answered, so the
  * item is held rather than run on a guess (a decision further down the series
- * holds nothing until the walk reaches it). Restarting the queue puts it back to
- * `'pending'` once that todo's decisions are answered (see
- * `releaseResolvedDecisionItems`); while the decisions are still open the item
- * stays held and the rest of the queue runs past it.
+ * holds nothing until the walk reaches it). The item goes back to `'pending'`
+ * once that todo has left `decision-needed` — set to another status by the
+ * user, by the Q and A editor's Answer done (`releaseDecisions`) or by an agent;
+ * answering a decision changes nothing (see `releaseResolvedDecisionItems`).
+ * While the todo is `decision-needed` the item stays held and the rest of the
+ * queue runs past it.
  *
  * `'todo-blocked'` is the same hold for a blocked todo: the todo the item is
  * about — the one its walk would take next, or the one a plain item names in
@@ -176,11 +248,7 @@ export const PROCESS_MARKER_HELD_ERROR = 'held: an item of this process step fai
 
 /** A process-move marker's move as stored in the queue file; undefined when it is not one. */
 export function parseProcessMove(raw: unknown): ProcessMoveSpec | undefined {
-    if (typeof raw !== 'object' || raw === null) { return undefined; }
-    const r = raw as Record<string, unknown>;
-    if (typeof r.kind !== 'string' || typeof r.label !== 'string' || typeof r.to !== 'string') { return undefined; }
-    const level = r.level === 'phase' || r.level === 'step' || r.level === 'substep' ? r.level : undefined;
-    return { kind: r.kind as ProcessMoveSpec['kind'], ...(level ? { level } : {}), label: r.label, to: r.to };
+    return parseProcessMoveSpec(raw);
 }
 
 /**
@@ -317,7 +385,7 @@ export interface QueuedPrompt {
     /** A chat send shown in the queue (status `chat` / `chat-sent`): where it came from. */
     chatSource?: string;
     /**
-     * Queued with a queue button of the @CHAT panel (Save to Queue, Queue next): the subpanel (`anthropic`).
+     * Queued with a queue button of the @CHAT panel (Save to Queue, Queue on top, Queue next): the subpanel (`anthropic`).
      * The queue editor's "From the chat panel" filter shows these and the chat sends.
      */
     fromChatPanel?: string;
@@ -408,11 +476,17 @@ export interface QueuedPrompt {
     blockedTodo?: string;
     /**
      * The item's hold (`todo-blocked` or `decision-needed`) switched its run's auto-send off: once the hold is
-     * over (the blocker completed, the decisions answered), the queue switches it on again by itself, unless the
+     * over (the blocker completed, the todo out of decision-needed), the queue switches it on again by itself, unless the
      * run's `autoResumeHeld` is off or the run's auto-send was set since (by the user or a tool). Persisted as
      * `hold-paused-run`.
      */
     holdPausedRun?: boolean;
+    /**
+     * Items were placed in front of this held item and its hold had switched the run's auto-send off: the queue
+     * switched it on again so they are sent (pefix2a). Once they are done the held item's gate runs again; held
+     * again, the run's auto-send goes off again. Persisted as `hold-lent-auto-send`.
+     */
+    holdLentAutoSend?: boolean;
     /** Todos the user skipped on this held item (Continue): its walk passes them. Persisted as `skipped-todos`. */
     skippedTodos?: string[];
     /** Todos the user runs anyway on this held item: their blockers do not hold. Persisted as `ignore-block-todos`. */
@@ -490,6 +564,20 @@ export interface QueuedPrompt {
      * the position it moves from).
      */
     processMove?: ProcessMoveSpec;
+    /**
+     * A control item of another kind (src/utils/queueControlItems.ts,
+     * vscimpb187): never sent to a model; when its lane reaches it with every
+     * earlier item of its run sent, it starts / pauses / interrupts / resumes
+     * a run, silences or unsilences the workspace, or notifies the user. Its
+     * one-line result is its `answerText`.
+     */
+    control?: QueueControl;
+    /** A control item that waits: what for (its lane, the runs its interrupt waits to hold, its wait gate). Runtime only. */
+    controlWait?: string;
+    /** A `wait-time` item: when it stops waiting (ISO), fixed when its lane reached it; kept over a reload. */
+    controlUntil?: string;
+    /** A `wait-user` item: when its checkpoint opened (ISO); kept over a reload, so it is not reported twice. */
+    controlOpenedAt?: string;
     /**
      * A process item (vscimpb97): the work of a process step — the prompt
      * Proceed queues for a position, its process-move marker, and what the
@@ -615,6 +703,12 @@ export interface QueuedPrompt {
      * `utils/queueTodoClaim.ts`.
      */
     todoClaim?: TodoClaim;
+    /**
+     * What the claimed todo's chat variables (and the `todo` variable) were before its iteration set them
+     * (vscimpb174, utils/todoRunSettings.ts): written back to run `run` when the claim is settled or released.
+     * Persisted, so a reload in between still puts them back.
+     */
+    todoChatRestore?: { run: string; values: Record<string, string> };
     /**
      * The todos this item runs: a todo's id when one todo was queued,
      * `<prefix>*` for a todo-group walk (taken from a `<prefix>*` repeat count
@@ -900,10 +994,27 @@ export class PromptQueueManager {
      * run first and may create the todos the walk goes over.
      */
     private emptyIterationReason(item: QueuedPrompt): string | undefined {
-        if (item.processMove || (item.prePrompts?.length ?? 0) > 0) { return undefined; }
+        if (isControlItem(item) || (item.prePrompts?.length ?? 0) > 0) { return undefined; }
         if (parseTodoWalk(item.repeatCount) === undefined) { return undefined; }
         const questId = this.activeQuestId();
         return emptyTodoIterationReason(item.repeatCount, questId ? walkEntriesOf(item, questId) : [], questId);
+    }
+
+    /**
+     * A walk is over (its plan is exhausted, or it had nothing to walk over): the groups naming its todos — a GROUP
+     * item's group itself, the groups of a `<prefix>*` walk's todos — complete when every member is completed or
+     * cancelled, one of them completed (pefix2, questTodoManager `settleGroupsOf`): the check a member's status
+     * change runs, here for a group whose last member was done before or outside the walk.
+     */
+    private _settleWalkGroups(item: QueuedPrompt, questId: string, entries: readonly TodoIterationSource[]): void {
+        const walk = parseTodoWalk(item.repeatCount);
+        if (!walk) { return; }
+        const ids = collectWalkTodos(walk, entries).map((e) => e.id);
+        if (walk.kind === 'group') { ids.push(walk.id); }
+        try {
+            const { settleGroupsOf } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
+            settleGroupsOf(questId, ids);
+        } catch (err) { logQueue(`Walk ${item.id}: settling its groups failed: ${String(err)}`); }
     }
 
     /** The item is held in `error` because its walk had nothing to walk over. */
@@ -930,6 +1041,102 @@ export class PromptQueueManager {
     }
 
     /**
+     * The todo's run settings (vscimpb174): its chat variables are set in the item's run and the chat variable
+     * `todo` names it (`<quest>/<id>`) while its iteration runs; what they were is kept on the item for
+     * {@link _restoreTodoChatVariables}. A todo without chat variables sets `todo` only.
+     */
+    private _applyTodoChatVariables(item: QueuedPrompt, questId: string, todoId: string): void {
+        const store = chatVariables();
+        if (!store) { return; }
+        // A claim never left settled (a crash): what it owes is put back first.
+        this._restoreTodoChatVariables(item);
+        let vars: TodoChatVariables | undefined;
+        try {
+            // eslint-disable-next-line @typescript-eslint/no-require-imports
+            const { findTodoById } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
+            vars = findTodoById(questId, todoId)?.chat_variables;
+        } catch { /* no todo store */ }
+        const run = itemRun(item);
+        const plan = todoChatVariablesPlan(questId, todoId, vars, (name) => {
+            const value = store.withRun(run, () => store.getRaw(name));
+            return typeof value === 'string' && value !== '' ? value : undefined;
+        });
+        store.withRun(run, () => { for (const [k, v] of Object.entries(plan.set)) { store.set(k, v, 'agent'); } });
+        item.todoChatRestore = { run, values: plan.restore };
+        logQueue(`Todo ${questId}/${todoId}: chat variables set in run ${run} (${Object.keys(plan.set).join(', ')})`);
+    }
+
+    /** Put back what {@link _applyTodoChatVariables} set: the previous values, '' (removed) where there were none. */
+    private _restoreTodoChatVariables(item: QueuedPrompt): void {
+        const owed = item.todoChatRestore;
+        if (!owed) { return; }
+        item.todoChatRestore = undefined;
+        const store = chatVariables();
+        if (!store) { return; }
+        store.withRun(owed.run, () => { for (const [k, v] of Object.entries(owed.values)) { store.set(k, v, 'agent'); } });
+        logQueue(`Chat variables put back in run ${owed.run} (${Object.keys(owed.values).join(', ')})`);
+    }
+
+    /**
+     * The profile the todo a walk stage runs names (vscimpb174): `todoId` when given (a pre-prompt: the todo its
+     * iteration is about to run), else the claimed todo, else the todo the last iteration ran (a follow-up). Only for
+     * a walk (`<prefix>*`, a GROUP item, a TODO item); undefined when the todo names none.
+     */
+    private _walkTodoProfile(item: QueuedPrompt, todoId?: string): string | undefined {
+        if (parseTodoWalk(item.repeatCount) === undefined) { return undefined; }
+        const questId = item.todoClaim?.questId ?? this.activeQuestId();
+        const id = todoId ?? item.todoClaim?.todoId ?? item.repeatTodoId;
+        if (!id || !questId) { return undefined; }
+        try {
+            // eslint-disable-next-line @typescript-eslint/no-require-imports
+            const { findTodoById } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
+            return findTodoById(questId, id)?.profile || undefined;
+        } catch { return undefined; }
+    }
+
+    /**
+     * Why the todos `ids` of `item`'s walk cannot run with their profiles (decisions 2 and 3, utils/todoRunSettings.ts):
+     * a profile this window does not have, or one of another conversation family than the item's session — its
+     * conversation, else the profile the item's other prompts run with. Checked when the item is queued and again
+     * when a todo's turn comes; undefined when they can.
+     */
+    private _todoProfilesRefusal(item: QueuedPrompt, ids?: readonly string[]): string | undefined {
+        const walk = parseTodoWalk(item.repeatCount);
+        if (!walk) { return undefined; }
+        const questId = item.todoClaim?.questId ?? this.activeQuestId();
+        if (!questId) { return undefined; }
+        let todos: Array<{ id: string; profile?: string }> = [];
+        try {
+            // eslint-disable-next-line @typescript-eslint/no-require-imports
+            const qt = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
+            const wanted = ids ?? collectWalkTodos(walk, readQuestTodoEntries(questId, new Set()))
+                .filter((e) => e.status !== 'completed' && e.status !== 'cancelled').map((e) => e.id);
+            todos = wanted.map((id) => ({ id, profile: qt.findTodoById(questId, id)?.profile }));
+        } catch { return undefined; }
+        if (!todos.some((t) => t.profile)) { return undefined; }
+        const section = loadSendToChatConfig()?.anthropic as (ProfileSection & { profiles?: Array<{ id?: string; isDefault?: boolean } | null> }) | undefined;
+        const base = this.resolveStageTransportAsQueued(item);
+        const baseProfile = lookupProfile(section, pickAnthropicProfile(section?.profiles ?? [], base.anthropicProfileId)?.id);
+        // A profile that is missing, or of another family than the item's other prompts. When every todo names its
+        // profile no prompt of the walk runs with the item's own: the todos are held to the first one's family.
+        const everyTodoNamesOne = todos.every((t) => t.profile);
+        const familyOf = everyTodoNamesOne ? lookupProfile(section, todos[0].profile) : baseProfile;
+        const refusal = todoProfilesRefusal(todos, (id) => lookupProfile(section, id), {
+            name: base.session,
+            ...(familyOf ? { base: { id: familyOf.id, continuity: familyOf.continuity } } : {}),
+        });
+        if (refusal) { return refusal; }
+        // A profile that cannot continue the conversation the session already holds.
+        if (!base.session || base.transport !== 'anthropic') { return undefined; }
+        for (const todo of todos) {
+            if (!todo.profile) { continue; }
+            const mismatch = sessionTransportMismatch(this.sessionsFolder(), base.session, lookupProfile(section, todo.profile));
+            if (mismatch) { return `Todo ${todo.id} (profile "${todo.profile}"): ${mismatch}`; }
+        }
+        return undefined;
+    }
+
+    /**
      * Claim a quest todo for the dispatch that is about to go out: write
      * `in-progress` and record on the item what that write overwrote. Returns
      * `false` when the status could not be written — see
@@ -944,6 +1151,7 @@ export class PromptQueueManager {
         const claim = claimTodo(QUEST_TODO_STATUS_PORT, questId, todo.id, todo.status);
         if (!claim) { return false; }
         item.todoClaim = claim;
+        this._applyTodoChatVariables(item, questId, todo.id);
         // What the walk sent, whatever its answer: a checked member of a GROUP item is sent once (vscimpb129).
         if (!item.walkedTodos?.includes(todo.id)) { item.walkedTodos = [...(item.walkedTodos ?? []), todo.id]; }
         return true;
@@ -970,6 +1178,24 @@ export class PromptQueueManager {
     }
 
     /**
+     * The todo a stage of `item` is about: for a `<prefix>*` walk the todo the stage's record names
+     * (src/utils/todoIterationRecord.ts: a pre-prompt the todo its iteration is about to run, the main prompt the
+     * claimed one, a follow-up the iteration's); for another item its claimed todo or the one it ran.
+     */
+    private _stageTodoId(item: QueuedPrompt, stage: 'prePrompt' | 'main' | 'followUp'): string | undefined {
+        const questId = item.todoClaim?.questId ?? this.activeQuestId();
+        const isTodoIteration = parseTodoWalk(item.repeatCount) !== undefined;
+        return isTodoIteration
+            ? todoForStage(stage, {
+                isTodoIteration,
+                claimedId: item.todoClaim?.todoId ?? item.repeatTodoId,
+                nextId: stage === 'prePrompt' && questId ? pickNextTodoForIteration(item.repeatCount, walkEntriesOf(item, questId))?.id : undefined,
+                lastId: item.repeatTodoId,
+            })
+            : (item.todoClaim?.todoId ?? item.repeatTodoId);
+    }
+
+    /**
      * The roles a stage of `item` runs with (gsel3; utils/promptRole.ts): the
      * todo it runs — for a `<prefix>*` walk the todo the stage's record names
      * (src/utils/todoIterationRecord.ts: a pre-prompt the todo its iteration is
@@ -980,15 +1206,7 @@ export class PromptQueueManager {
     stageRoleSource(item: QueuedPrompt | undefined, stage: 'prePrompt' | 'main' | 'followUp', todoId?: string): QueueRoleSource | undefined {
         if (!item) { return undefined; }
         const questId = item.todoClaim?.questId ?? this.activeQuestId();
-        const isTodoIteration = parseTodoWalk(item.repeatCount) !== undefined;
-        const id = todoId ?? (isTodoIteration
-            ? todoForStage(stage, {
-                isTodoIteration,
-                claimedId: item.todoClaim?.todoId ?? item.repeatTodoId,
-                nextId: stage === 'prePrompt' && questId ? pickNextTodoForIteration(item.repeatCount, walkEntriesOf(item, questId))?.id : undefined,
-                lastId: item.repeatTodoId,
-            })
-            : (item.todoClaim?.todoId ?? item.repeatTodoId));
+        const id = todoId ?? this._stageTodoId(item, stage);
         let todoRole: string | undefined;
         let todoGuidelines: Record<string, string | string[]> | undefined;
         if (id && questId) {
@@ -1101,6 +1319,7 @@ export class PromptQueueManager {
         if (item.todoClaim && !item.todoClaim.released && takeDeferredTodoOnDone(item.todoClaim.questId, item.todoClaim.todoId)) {
             this._runTodoOnDone(item.todoClaim.questId, item.todoClaim.todoId, item.run, item.queuedBy);
         }
+        this._restoreTodoChatVariables(item);
         const result = releaseTodoClaim(QUEST_TODO_STATUS_PORT, item.todoClaim);
         if (result.outcome === 'none') { return; }
         item.todoClaim = result.claim;
@@ -1263,6 +1482,9 @@ export class PromptQueueManager {
         // An item that stops sending (done, failed, interrupted, stopped, removed) gives the chat variable role back (gsel3).
         const stopRoleHolds = m._onDidChange.event(() => m._syncRoleHolds());
         ctx.subscriptions?.push(stopRoleHolds);
+        // Items placed in front of a held item are sent; the held item runs its gate again after them (pefix2a).
+        const stopHeldReview = m._onDidChange.event(() => m._scheduleHeldLaneReview());
+        ctx.subscriptions?.push(stopHeldReview);
         // A prompt starts or stops waiting for the user: the editor shows it on the item.
         const stopWaits = onUserWaitsChanged(() => m._onDidChange.fire());
         ctx.subscriptions?.push({ dispose: stopWaits });
@@ -1306,6 +1528,7 @@ export class PromptQueueManager {
             clearTimeout(this._reloadDebounceTimer);
             this._reloadDebounceTimer = undefined;
         }
+        if (this._heldReviewTimer) { clearTimeout(this._heldReviewTimer); this._heldReviewTimer = undefined; }
         this.stopHealthCheck();
         this._queueChangeDisposable?.dispose();
         this._inboxChangeDisposable?.dispose();
@@ -1557,8 +1780,8 @@ export class PromptQueueManager {
     }
 
     /**
-     * The todo a `decision-needed` item waits at (USER NOTIFICATIONS offers to continue the queue once its
-     * decisions are answered): a walk's first todo still `decision-needed`, else the first of its
+     * The todo a `decision-needed` item waits at (USER NOTIFICATIONS offers to continue the queue once the todo
+     * has left decision-needed): a walk's first todo still `decision-needed`, else the first of its
      * `todoIdPattern` todos that is. Undefined when none is found.
      */
     private _decisionTodoOf(item: QueuedPrompt): { quest: string; id: string } | undefined {
@@ -1607,27 +1830,32 @@ export class PromptQueueManager {
         this._resumeRunsAfterHolds([...unblocked, ...decided]);
     }
 
-    /** Put back to `pending` the `decision-needed` items whose todo's decisions are answered. Answers them. */
+    /**
+     * Put back to `pending` the `decision-needed` items whose todo has left `decision-needed` — set to another
+     * status by the user, by the Q and A editor's Answer done (`releaseDecisions`) or by an agent. Answering a
+     * decision never releases an item: the todo keeps its status until one of those changes it (pefix1).
+     * Answers the released items.
+     */
     private _releaseDecidedItems(): QueuedPrompt[] {
         if (!this._items.some(i => i.status === 'decision-needed')) { return []; }
         const questId = this.activeQuestId();
-        if (questId) { settleDecidedTodos(questId); }
         const released = releaseResolvedDecisionItems(this._items, (item) => (questId ? walkEntriesOf(item, questId) : []));
         if (released.length === 0) { return []; }
-        logQueue(`Decisions answered — releasing ${released.map(i => i.id).join(', ')} back to pending`);
+        logQueue(`Todo out of decision-needed — releasing ${released.map(i => i.id).join(', ')} back to pending`);
         this.persist();
         this._onDidChange.fire();
         return released;
     }
 
     /**
-     * Held items were released (blocker completed, decisions answered): switch on again the runs their hold had
+     * Held items were released (blocker completed, the todo out of decision-needed): switch on again the runs their hold had
      * paused (`holdPausedRun`), when the run's `autoResumeHeld` is on, its auto-send was not set since, and no
      * other item of it is still held by a hold that paused it. A run the user paused stays paused.
      */
-    private _resumeRunsAfterHolds(released: readonly QueuedPrompt[], why = 'no longer held (blocker completed or decisions answered)'): void {
+    private _resumeRunsAfterHolds(released: readonly QueuedPrompt[], why = 'no longer held (blocker completed or the todo out of decision-needed)'): void {
         const runs = new Map<string, QueuedPrompt[]>();
         for (const item of released) {
+            delete item.holdLentAutoSend;
             if (!item.holdPausedRun) { continue; }
             delete item.holdPausedRun;
             const run = itemRun(item);
@@ -1648,6 +1876,67 @@ export class PromptQueueManager {
         if (runs.size) { this.persist(); }
     }
 
+    private _heldReviewTimer: ReturnType<typeof setTimeout> | undefined;
+
+    /** Review the held lanes once the current change is through ({@link _reviewHeldLanes}). */
+    private _scheduleHeldLaneReview(): void {
+        if (this._heldReviewTimer) { return; }
+        if (!this._items.some((i) => HELD_LANE_STATUSES.includes(i.status) || i.holdLentAutoSend)) { return; }
+        this._heldReviewTimer = setTimeout(() => {
+            this._heldReviewTimer = undefined;
+            this._reviewHeldLanes();
+        }, 0);
+    }
+
+    /**
+     * Items in front of a held item (pefix2a; utils/queueLanes.ts itemsAheadOfHeld): an item placed ahead of a
+     * `todo-blocked` / `decision-needed` item of its lane — moved up or to the front, queued next or at the top —
+     * is sent while the held item keeps its status and walk position. When the hold had switched the run's
+     * auto-send off, it is switched on again and that is recorded (`holdLentAutoSend`). Once nothing stands in
+     * front of the held item any more it is the head again and its gate runs again: released (the blocker done,
+     * the todo out of decision-needed) it goes on at the same todo; still held, the run's auto-send goes off again
+     * if it was lent.
+     */
+    private _reviewHeldLanes(): void {
+        const ahead = itemsAheadOfHeld(this._items, this._laneOptions().perRun);
+        let changed = false;
+        let send = false;
+        for (const held of this._items.filter((i) => HELD_LANE_STATUSES.includes(i.status))) {
+            const run = itemRun(held);
+            const before = ahead.get(held.id);
+            if (before) {
+                if (held.holdPausedRun && !held.holdLentAutoSend && !this._settingsOf(run).autoSend) {
+                    held.holdLentAutoSend = true;
+                    this._putRunSettings(run, { ...this._settingsOf(run), autoSend: true });
+                    this.persistSettings();
+                    logQueue(`Run ${run}: ${before.map((i) => i.id).join(', ')} placed in front of held item ${held.id} — sent first (the hold's pause lifted meanwhile)`);
+                    emitRunResumed(run, `${before.map((i) => i.id).join(', ')} placed in front of held item ${held.id}`, before[0].id);
+                    changed = true;
+                }
+                if (this._settingsOf(run).autoSend && before.some((i) => i.status === 'pending')) { send = true; }
+                continue;
+            }
+            if (!held.holdLentAutoSend) { continue; }
+            // The head again: its gate runs again.
+            delete held.holdLentAutoSend;
+            changed = true;
+            this._releaseResolvedDecisionItems();
+            if (HELD_LANE_STATUSES.includes(held.status)) {
+                if (held.holdPausedRun) {
+                    this._putRunSettings(run, { ...this._settingsOf(run), autoSend: false });
+                    this.persistSettings();
+                    logQueue(`Run ${run} paused again: held item ${held.id} is the head again and still ${held.status}`);
+                    emitRunPaused(run, `item ${held.id} is still ${held.status}`, held.id);
+                }
+            } else {
+                logQueue(`Held item ${held.id} is the head again and goes on (${held.status})`);
+                send = true;
+            }
+        }
+        if (changed) { this.persist(); this._onDidChange.fire(); }
+        if (send && this._mayDrain()) { void this.sendNext(); }
+    }
+
     /**
      * The user took held `item` out of its hold (`todo-blocked` or `decision-needed` → staged or pending): its
      * hold notices are dismissed in USER NOTIFICATIONS, and the run its hold paused goes on as when the hold is
@@ -1661,7 +1950,7 @@ export class PromptQueueManager {
 
     /**
      * Look again at the held items (`todo-blocked`, `decision-needed`) now: a todo file changed (a blocker was
-     * completed, decisions answered — in this window, another window or another quest). Released items go back to
+     * completed, a todo left decision-needed — in this window, another window or another quest). Released items go back to
      * pending and the runs their hold paused go on ({@link _resumeRunsAfterHolds}).
      */
     recheckHeldItems(): void {
@@ -1965,6 +2254,10 @@ export class PromptQueueManager {
         run?: string;
         /** Make the item a process-move marker (with `processRun`, the position it moves from). */
         processMove?: ProcessMoveSpec;
+        /** Make the item a control item of another kind (vscimpb187; checked by the caller: validateQueueControl). */
+        control?: QueueControl;
+        /** Queued by an automatic source (a timer, a todo's on_done, a done notification): staged while the workspace is silenced. */
+        automatic?: boolean;
         /** A process item: does not count towards the quest refresh (vscimpb97). */
         processItem?: boolean;
         /** Queued with a queue button of the @CHAT panel: its subpanel (QueuedPrompt.fromChatPanel). */
@@ -2074,6 +2367,7 @@ export class PromptQueueManager {
             itemKind: deriveQueueItemKind({ status: opts.initialStatus ?? 'pending', repeatCount: opts.repeatCount }),
             ...(todoIdPatternOf({ todoIdPattern: opts.todoIdPattern, repeatCount: opts.repeatCount }) ? { todoIdPattern: todoIdPatternOf({ todoIdPattern: opts.todoIdPattern, repeatCount: opts.repeatCount }) } : {}),
             ...(opts.processMove ? { processMove: opts.processMove } : {}),
+            ...(opts.control && opts.control.kind !== 'process-move' ? { control: { ...opts.control } } : {}),
             ...(opts.processItem ? { processItem: true } : {}),
             ...(opts.fromChatPanel ? { fromChatPanel: opts.fromChatPanel } : {}),
             ...(opts.reloadPrompt ? { reloadPrompt: { windowId: opts.reloadPrompt.windowId } } : {}),
@@ -2091,11 +2385,20 @@ export class PromptQueueManager {
 
         const sessionRefusal = this.sessionRefusal(item);
         if (sessionRefusal) { throw new Error(sessionRefusal); }
+        // While the workspace is silenced (vscimpb187), what an automatic source queues waits staged until the silence is lifted.
+        if (this._silence && item.status === 'pending' && (opts.automatic || item.type === 'timed' || item.notificationOf)) {
+            item.status = 'staged';
+            this._noteSilenceStaged(item.id);
+            logQueue(`Item ${item.id} staged: the workspace is silenced (${this._silence.quest}/${this._silence.run})`);
+        }
 
         // A walk with nothing to walk over is held in error at once, with the
         // reason, instead of ending later without a single send.
         const emptyIteration = this.emptyIterationReason(item);
         if (emptyIteration) {
+            // Nothing left to walk: a group whose members are all done completes now (pefix2).
+            const emptyQuest = this.activeQuestId();
+            if (emptyQuest) { this._settleWalkGroups(item, emptyQuest, walkEntriesOf(item, emptyQuest)); }
             item.status = 'error';
             item.error = emptyIteration;
             logQueue(`Item ${item.id} held in error: ${emptyIteration}`);
@@ -2144,6 +2447,17 @@ export class PromptQueueManager {
             this.toggleSendBetween(item.id);
         }
         return item;
+    }
+
+    /**
+     * "Queue on top" (vscimpb181: the @CHAT panels' top buttons, the todo panel's switch on top): the item is queued
+     * at the front of its run's queue (topQueuePosition) — behind the item that run is sending, which finishes its
+     * iterations first; never between them. The other options are enqueue's (its status, deferSend).
+     */
+    async enqueueTop(opts: Parameters<PromptQueueManager['enqueue']>[0]): Promise<QueuedPrompt> {
+        const run = normalizeRun(opts.run ?? DEFAULT_RUN);
+        const position = topQueuePosition(this._items, run);
+        return this.enqueue(position === undefined ? opts : { ...opts, position });
     }
 
     // ----- editing a pending item's text ------------------------------------
@@ -2265,7 +2579,9 @@ export class PromptQueueManager {
         if (direction === 'front') {
             const item = this._items[idx];
             if (item.status !== 'pending') { return; }
-            const firstPendingIdx = this._items.findIndex(i => i.status === 'pending' && i.id !== id);
+            // In front of the first pending item — or of a held one (todo-blocked, decision-needed): it runs first,
+            // the held item goes on after it (pefix2a). An item sending, also one waiting in an ask, is not overtaken.
+            const firstPendingIdx = this._items.findIndex(i => (i.status === 'pending' || HELD_LANE_STATUSES.includes(i.status)) && i.id !== id);
             if (firstPendingIdx < 0 || firstPendingIdx >= idx) { return; }
             this._items.splice(idx, 1);
             this._items.splice(firstPendingIdx, 0, item);
@@ -2428,7 +2744,7 @@ export class PromptQueueManager {
         const defaults = this._settingsOf(r);
         const rebuild: QueuedPrompt[] = [];
         for (const item of this._items) {
-            if (!this._inRun(item, r) || item.processMove || isChatStatus(item.status)) { continue; }
+            if (!this._inRun(item, r) || isControlItem(item) || isChatStatus(item.status)) { continue; }
             if (!this.canChangeSession(item.status)) { result.notEditable++; continue; }
             const before = {
                 transport: item.transport, anthropicProfileId: item.anthropicProfileId, anthropicConfigId: item.anthropicConfigId,
@@ -3048,7 +3364,7 @@ export class PromptQueueManager {
                 // The turn's last text, marked: the stage did not finish, the user moved past it.
                 const kept = byContinue ? `${answer}${CONTINUE_ANSWER_MARK}` : answer;
                 container.answerText = kept;
-                if (container === sending) { recordRepetitionAnswer(sending, kept, resolveRepeatCount); }
+                if (container === sending) { recordRepetitionAnswer(sending, kept, resolveRepeatCount, new Date(), false, this._walkTodoProfile(sending)); }
                 logQueue(`Captured most-recent LLM answer (${answer.length} chars) for ${sending.id} stage=${last.kind}`);
             }
         } catch (err) {
@@ -3830,6 +4146,16 @@ export class PromptQueueManager {
         return item.lastDispatched?.transport ?? this.resolveStageTransport(item).transport;
     }
 
+    /**
+     * The profile the running iteration of a walk item uses because its todo names one (vscimpb174): the claimed
+     * todo's, else the todo the last iteration ran. Undefined for an item that is not sending, not a walk, or whose
+     * todo names none (it then runs with the item's or the run's profile).
+     */
+    iterationTodoProfileOf(id: string): string | undefined {
+        const item = this._items.find(i => i.id === id);
+        return item && item.status === 'sending' ? this._walkTodoProfile(item) : undefined;
+    }
+
     /** The transport and profile the item's main prompt is sent with now: its own, else its session's, else the queue default's. */
     resolvedProfileOf(id: string): { transport: QueuedTransport; anthropicProfileId?: string } | undefined {
         const item = this._items.find(i => i.id === id);
@@ -3855,7 +4181,7 @@ export class PromptQueueManager {
         const item = this._items.find(i => i.id === id);
         if (!item) { return { ok: false, reason: 'no such item' }; }
         if (item.status === 'sent' || isChatStatus(item.status)) { return { ok: false, reason: 'the item has finished' }; }
-        if (item.processMove) { return { ok: false, reason: 'a process-move marker is never sent to a model' }; }
+        if (isControlItem(item)) { return { ok: false, reason: 'a control item is never sent to a model' }; }
         if (profileId) {
             const section = loadSendToChatConfig()?.anthropic as ProfileSection | undefined;
             if (!lookupProfile(section, profileId)) { return { ok: false, reason: `there is no Anthropic profile "${profileId}"` }; }
@@ -4125,22 +4451,74 @@ export class PromptQueueManager {
         return ids.size;
     }
 
+    // ----- control items (src/utils/queueControlItems.ts, vscimpb187) ---------
+
+    private _controlHost?: QueueControlHost;
+    /** Per run: who paused or interrupted it (`paused by <quest>/<run>`), shown in RUNS until its auto-send comes back on. */
+    private readonly _controlNotes = new Map<string, string>();
+    /** The silence this window keeps (services/workspaceSilence.ts), while it is on. */
+    private _silence?: WorkspaceSilence;
+    /** The control items being carried out now, each with the token of its carrying-out (vscimpb188). */
+    private readonly _controlTokens = new Map<string, number>();
+    private _controlTokenSeq = 0;
+    /** Waits asleep until their next look (wakeControlWaits ends the sleep early). */
+    private readonly _controlSleepers = new Set<() => void>();
+    /** `wait-user` items whose checkpoint the user passed (Continue). */
+    private readonly _checkpointsPassed = new Set<string>();
+
+    /** Install what control items need beyond this queue: the other windows, the notifications, the silence file (extension.ts). */
+    setControlHost(host: QueueControlHost): void {
+        this._controlHost = host;
+        // A window opened while the workspace is silenced keeps the silence too.
+        this._resumeSilenceAtStart();
+    }
+
+    /** Who paused or interrupted each run by a control item (RUNS reads it). */
+    get controlNotes(): Readonly<Record<string, string>> {
+        return Object.fromEntries(this._controlNotes);
+    }
+
+    /** The silence this window keeps, if the workspace is silenced. */
+    get silence(): WorkspaceSilence | undefined {
+        return this._silence;
+    }
+
     /**
-     * The queue reached a process-move marker: move the process when every
-     * earlier item of its Proceed run is sent; hold it (status error) when one
-     * failed; otherwise leave it pending — the queue waits here.
+     * The queue reached a control item: when its kind's rule lets it run
+     * (controlVerdict), it runs — the process move through the installed
+     * handler, every other kind here — and becomes `sent` with its one-line
+     * result (`answerText`), or `error` with the reason. Waiting, it stays
+     * pending and so does its lane; held (an earlier item failed), it is an
+     * error item, resettable.
      */
-    private async _runProcessMoveMarker(item: QueuedPrompt): Promise<void> {
-        const verdict = markerVerdict(this._items, item);
-        if (verdict === 'wait') {
-            logQueue(`Process-move marker ${item.id}: waiting for the items of its step`);
+    private async _runControlItem(item: QueuedPrompt): Promise<void> {
+        const control = controlOf(item);
+        if (!control) { return; }
+        const verdict = controlVerdict(this._items, item);
+        if (verdict.verdict === 'wait') {
+            if (item.controlWait !== verdict.on) { item.controlWait = verdict.on; this._onDidChange.fire(); }
+            logQueue(`Control item ${item.id} (${control.kind}): waiting — ${verdict.on}`);
             return;
         }
-        if (verdict === 'held') {
+        item.controlWait = undefined;
+        if (verdict.verdict === 'held') {
             item.status = 'error';
-            item.error = PROCESS_MARKER_HELD_ERROR;
-            logQueue(`Process-move marker ${item.id}: held — an item of its step failed`);
-        } else {
+            item.error = control.kind === 'process-move' ? PROCESS_MARKER_HELD_ERROR : `held: ${verdict.on}`;
+            logQueue(`Control item ${item.id} (${control.kind}): held — ${verdict.on}`);
+            // A silence that cannot be lifted by its item: the user is told it is still on (decision 3).
+            if (control.kind === 'unsilence' && this._silence) {
+                void this._controlHost?.notify({
+                    title: 'The workspace is still silenced',
+                    message: `The item that lifts the silence (${item.id}) did not run: ${verdict.on}. Lift it with Lift silence in the Prompt Queue or RUNS once the tree is in order.`,
+                    channel: 'auto', urgency: 'warning',
+                });
+            }
+            this.persist();
+            this._onDidChange.fire();
+            if (this._shouldAdvanceQueueAfter(item)) { void this.sendNext(); }
+            return;
+        }
+        if (control.kind === 'process-move') {
             const result = this._processMoveHandler
                 ? await this._processMoveHandler(item)
                 : { ok: false as const, error: 'the process state is not ready' };
@@ -4154,10 +4532,620 @@ export class PromptQueueManager {
                 item.error = `the process could not move: ${result.error}`;
                 logQueue(`Process-move marker ${item.id}: ${item.error}`);
             }
+        } else {
+            await this._carryOutControlItem(item, control);
+            return;
         }
         this.persist();
         this._onDidChange.fire();
         if (this._shouldAdvanceQueueAfter(item)) { void this.sendNext(); }
+    }
+
+    /**
+     * Carry out a control item of any kind but the process move: `sending`
+     * while it acts or waits, then `sent` with its result or `error` — unless
+     * its status was changed by hand meanwhile (abandoned: that status stays).
+     * Its lane goes on through the one completion gate.
+     */
+    private async _carryOutControlItem(item: QueuedPrompt, control: QueueControl): Promise<void> {
+        item.status = 'sending';
+        this.persist();
+        this._onDidChange.fire();
+        // One carrying-out per token: a status changed by hand (or the item removed) abandons it, and a later
+        // run of the same item does not take over an older wait (vscimpb188).
+        const token = ++this._controlTokenSeq;
+        this._controlTokens.set(item.id, token);
+        let outcome: { ok: true; result: string } | { ok: false; error: string };
+        try {
+            outcome = { ok: true, result: await this._carryOutControl(item, control, token) };
+        } catch (err) {
+            outcome = { ok: false, error: err instanceof Error ? err.message : String(err) };
+        } finally {
+            if (this._controlTokens.get(item.id) === token) { this._controlTokens.delete(item.id); }
+        }
+        const liveItem = this._items.find((i) => i.id === item.id);
+        if (!liveItem || liveItem.status !== 'sending') {
+            // Abandoned: the status the user set stays; a wait-time starts afresh when it runs again.
+            if (liveItem) { liveItem.controlWait = undefined; liveItem.controlUntil = undefined; liveItem.controlOpenedAt = undefined; }
+            logQueue(`Control item ${item.id} (${control.kind}): abandoned — its status was changed by hand or it was removed`);
+            return;
+        }
+        if (outcome.ok) {
+            liveItem.status = 'sent';
+            liveItem.sentAt = new Date().toISOString();
+            liveItem.error = undefined;
+            liveItem.answerText = outcome.result;
+            logQueue(`Control item ${item.id} (${control.kind}): ${outcome.result}`);
+        } else {
+            liveItem.status = 'error';
+            liveItem.error = outcome.error;
+            logQueue(`Control item ${item.id} (${control.kind}): ${outcome.error}`);
+        }
+        liveItem.controlWait = undefined;
+        this.persist();
+        this._onDidChange.fire();
+        if (this._shouldAdvanceQueueAfter(liveItem)) { void this.sendNext(); }
+    }
+
+    /** Who a control item acts as: `<quest>/<run>`. */
+    private _controlBy(item: QueuedPrompt): string {
+        return `${this.activeQuestId() || 'default'}/${itemRun(item)}`;
+    }
+
+    /** Carry out a control item's kind (not the process move); answers its one-line result, throws its error. */
+    private async _carryOutControl(item: QueuedPrompt, control: QueueControl, token: number): Promise<string> {
+        const by = this._controlBy(item);
+        switch (control.kind) {
+            case 'run-start':
+            case 'run-pause':
+            case 'run-resume':
+            case 'run-interrupt': {
+                const action = control.kind === 'run-start' ? 'start' : control.kind === 'run-pause' ? 'pause' : control.kind === 'run-resume' ? 'resume' : 'interrupt';
+                const targets = this._runControlTargets(item, control);
+                for (const t of targets) {
+                    if (t.window === '') { this.applyRunControl(action, t.run, { hard: !!control.hard, by }); }
+                    else if (!this._controlHost?.requestRunControl(t.window, action, t.run, { hard: !!control.hard, by })) {
+                        throw new Error(`the request to the window of ${t.quest ?? t.window} could not be written`);
+                    }
+                }
+                const where = control.run === ALL_RUNS
+                    ? `${targets.length} run(s) in ${new Set(targets.map((t) => t.window)).size} window(s)`
+                    : `run ${control.run}${control.quest ? ` of ${control.quest}` : ''}`;
+                if (action === 'interrupt') { await this._waitUntilHeld(item, targets, !!control.hard, token); }
+                return `${action === 'start' ? 'started' : action === 'pause' ? 'paused' : action === 'resume' ? 'resumed' : 'interrupted'} ${where}`;
+            }
+            case 'silence': {
+                const silence: WorkspaceSilence = {
+                    quest: this.activeQuestId() || 'default', run: itemRun(item), windowId: this._controlHost?.ownWindowId() ?? '',
+                    itemId: item.id, since: new Date().toISOString(), ...(control.hard ? { hard: true } : {}),
+                };
+                const told = this._controlHost?.publishSilence(silence) ?? 0;
+                this.applySilence(silence, { sparedRun: itemRun(item) });
+                const targets = this._runControlTargets(item, { kind: 'run-interrupt', run: ALL_RUNS });
+                await this._waitUntilHeld(item, targets, !!control.hard, token);
+                return `silenced the workspace: ${targets.length} run(s) held in ${told + 1} window(s)`;
+            }
+            case 'unsilence': {
+                const told = this._controlHost?.publishSilence(undefined) ?? 0;
+                const restored = this.liftSilence();
+                return `lifted the silence (${told + 1} window(s); here ${restored.runs} run(s) resumed, ${restored.staged} item(s) released)`;
+            }
+            case 'notify': {
+                if (!this._controlHost) { throw new Error('notifications are not available here'); }
+                const before = itemBefore(this._items, item);
+                const ctx = {
+                    quest: this.activeQuestId() || 'default',
+                    run: itemRun(item),
+                    itemTitle: before ? (before.originalText ?? '').split('\n')[0].trim() : '',
+                    itemOutcome: !before ? '' : before.status === 'error' ? `error: ${before.error ?? 'unknown'}` : before.status === 'sent' ? 'done' : before.status,
+                    ...this._lastTodoOf(before),
+                };
+                const message = renderNotifyText(control.text ?? '', ctx);
+                const title = control.title ? renderNotifyText(control.title, ctx) : undefined;
+                const channel = control.channel ?? 'auto';
+                await this._controlHost.notify({ message, ...(title ? { title } : {}), channel, urgency: control.urgency ?? 'info' });
+                return `notified (${channel}): ${message.split('\n')[0].slice(0, 80)}`;
+            }
+            // The waiting kinds (vscimpb188): the lane waits, holding no model turn.
+            case 'wait-todo': return this._waitForTodo(item, control, token);
+            case 'wait-run': return this._waitForRun(item, control, token);
+            case 'barrier': return this._passBarrier(item, control, token);
+            case 'wait-time': return this._waitForTime(item, control, token);
+            case 'wait-user': return this._waitForUser(item, control, token);
+            // The acting kinds (vscimpb188).
+            case 'quest-refresh': return this._questRefresh(item);
+            case 'set-variable':
+            case 'set-aspect':
+            case 'night-mode':
+            case 'proceed':
+            case 'send-to-quest':
+                return this._act(item, control);
+            default:
+                throw new Error(`a ${control.kind} item has no handler`);
+        }
+    }
+
+    /** The todo the item ran (its last one): id, title, status as the todo file has it now. */
+    private _lastTodoOf(item: QueuedPrompt | undefined): { todoId?: string; todoTitle?: string; todoStatus?: string } {
+        if (!item) { return {}; }
+        const id = item.walkedTodos?.[item.walkedTodos.length - 1] ?? item.todoClaim?.todoId ?? (item.todoIdPattern && !item.todoIdPattern.includes('*') && !item.todoIdPattern.includes(',') ? item.todoIdPattern : undefined);
+        if (!id) { return {}; }
+        const quest = item.todoClaim?.questId ?? this.activeQuestId();
+        let todo: { title?: string; status?: string } | undefined;
+        try {
+            // eslint-disable-next-line @typescript-eslint/no-require-imports
+            const { findTodoById } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
+            todo = quest ? findTodoById(quest, id) : undefined;
+        } catch { todo = undefined; }
+        return { todoId: id, ...(todo?.title ? { todoTitle: todo.title } : {}), ...(todo?.status ? { todoStatus: todo.status } : {}) };
+    }
+
+    /**
+     * The runs a run control item acts on: `{window: ''}` for this window's;
+     * `run: '*'` every run of this window but the item's own and every run of
+     * every other open window of this machine; a `quest` other than this
+     * window's: that quest's open window (the run must be one of its runs).
+     */
+    private _runControlTargets(item: QueuedPrompt, control: QueueControl): Array<{ window: string; run: string; quest?: string }> {
+        const own = itemRun(item);
+        const ownQuest = this.activeQuestId() || 'default';
+        if (control.run === ALL_RUNS) {
+            const here = this._knownRuns().filter((r) => r !== own).map((run) => ({ window: '', run }));
+            const there = (this._controlHost?.windows() ?? []).flatMap((w) => w.runs.map((r) => ({ window: w.windowId, run: r.run, quest: w.quest })));
+            return [...here, ...there];
+        }
+        const run = normalizeRun(control.run ?? DEFAULT_RUN);
+        if (!control.quest || control.quest === ownQuest) {
+            if (!this._knownRuns().includes(run)) { throw new Error(`this window has no run "${run}"; its runs: ${this._knownRuns().join(', ')}`); }
+            return [{ window: '', run }];
+        }
+        const windows = (this._controlHost?.windows() ?? []).filter((w) => w.quest === control.quest);
+        if (!windows.length) { throw new Error(`no open window of quest "${control.quest}" on this machine`); }
+        const holding = windows.filter((w) => w.runs.some((r) => r.run === run));
+        if (!holding.length) { throw new Error(`the window of "${control.quest}" has no run "${run}"; its runs: ${[...new Set(windows.flatMap((w) => w.runs.map((r) => r.run)))].join(', ') || '(none)'}`); }
+        return holding.map((w) => ({ window: w.windowId, run, quest: control.quest }));
+    }
+
+    /** The runs this window's queue knows: its quest's process runs and every run an item names. */
+    knownRuns(): string[] { return this._knownRuns(); }
+
+    private _knownRuns(): string[] {
+        const runs = new Set<string>([DEFAULT_RUN]);
+        try {
+            // eslint-disable-next-line @typescript-eslint/no-require-imports
+            const { ProcessStateStore } = require('./processStateStore') as typeof import('./processStateStore');
+            for (const r of ProcessStateStore.instance?.runs() ?? []) { runs.add(normalizeRun(r.run)); }
+        } catch { /* no process store */ }
+        for (const i of this._items) { if (!isChatStatus(i.status)) { runs.add(itemRun(i)); } }
+        return [...runs];
+    }
+
+    /**
+     * Wait until every target run holds (decision 1 of vscimpb187): no turn of
+     * it out but at a hold point — this window's from its items, another
+     * window's from its state file (RunActivity.busy). The item shows `waiting
+     * for N runs to hold`; after {@link HOLD_WAIT_ASK_MS} the user is asked:
+     * stop them now (hard), or wait on.
+     */
+    private async _waitUntilHeld(item: QueuedPrompt, targets: ReadonlyArray<{ window: string; run: string; quest?: string }>, hard: boolean, token: number): Promise<void> {
+        let askAt = Date.now() + HOLD_WAIT_ASK_MS;
+        for (;;) {
+            this._liveControlItem(item.id, token);
+            const remote = this._controlHost?.windows() ?? [];
+            const states: HoldTarget[] = targets.map((t) => ({
+                window: t.window,
+                run: t.run,
+                busy: t.window === ''
+                    ? runBusy(t.run, this._items.filter((i) => i.id !== item.id) as never)
+                    : !!remote.find((w) => w.windowId === t.window)?.runs.find((r) => r.run === t.run)?.busy,
+            }));
+            const left = notYetHeld(states);
+            if (!left.length) { return; }
+            const wait = `waiting for ${left.length} run(s) to hold: ${left.map((t) => (t.window ? `${t.run} (${targets.find((x) => x.window === t.window)?.quest ?? t.window})` : t.run)).join(', ')}`;
+            if (item.controlWait !== wait) { item.controlWait = wait; this._onDidChange.fire(); }
+            if (!hard && Date.now() >= askAt) {
+                const choice = await (this._controlHost?.holdTimeout(item.id, left) ?? Promise.resolve('wait' as const));
+                if (choice === 'hard') {
+                    const by = this._controlBy(item);
+                    for (const t of left) {
+                        if (t.window === '') { this.applyRunControl('interrupt', t.run, { hard: true, by }); }
+                        else { this._controlHost?.requestRunControl(t.window, 'interrupt', t.run, { hard: true, by }); }
+                    }
+                }
+                askAt = Date.now() + HOLD_WAIT_ASK_MS;
+            }
+            await this._controlSleep(this._controlPollMs);
+        }
+    }
+
+    /** How often a waiting control item looks again (tests shorten it); wakeControlWaits looks at once. */
+    private _controlPollMs = 2_000;
+
+    /**
+     * The live item of a control item being carried out under `token`; throws
+     * ControlWaitAbandoned when its status was changed by hand, it was removed,
+     * or a later carrying-out took over.
+     */
+    private _liveControlItem(id: string, token: number): QueuedPrompt {
+        const live = this._items.find((i) => i.id === id);
+        if (!live || live.status !== 'sending' || this._controlTokens.get(id) !== token) { throw new ControlWaitAbandoned(id); }
+        return live;
+    }
+
+    /** Sleep `ms`, or until wakeControlWaits. */
+    private _controlSleep(ms: number): Promise<void> {
+        return new Promise((resolve) => {
+            const done = (): void => { clearTimeout(timer); this._controlSleepers.delete(done); resolve(); };
+            const timer = setTimeout(done, Math.max(0, ms));
+            this._controlSleepers.add(done);
+        });
+    }
+
+    /**
+     * Every waiting control item looks again now — what it waits for may have
+     * happened (a todo file changed, another window's state, a checkpoint
+     * passed). They look every few seconds anyway.
+     */
+    wakeControlWaits(): void {
+        for (const wake of [...this._controlSleepers]) { wake(); }
+    }
+
+    /**
+     * A waiting kind's loop (vscimpb188): `look` answers the result once what
+     * it waits for happened, else what it waits for (`WAITING FOR TODO …`, shown
+     * on the item, in RUNS and tomAi_getQuestWindowStatus) and how long to
+     * sleep at most. It holds no model turn; it ends when the status is changed
+     * by hand (ControlWaitAbandoned).
+     */
+    private async _controlWaitLoop(item: QueuedPrompt, token: number, look: (live: QueuedPrompt) => { done: string } | { wait: string; sleepMs?: number }): Promise<string> {
+        for (;;) {
+            const live = this._liveControlItem(item.id, token);
+            const r = look(live);
+            if ('done' in r) { return r.done; }
+            if (live.controlWait !== r.wait) { live.controlWait = r.wait; this._onDidChange.fire(); }
+            await this._controlSleep(Math.min(this._controlPollMs, r.sleepMs ?? this._controlPollMs));
+        }
+    }
+
+    /** `wait-todo`: until the todo (any quest) is completed or cancelled; an unknown todo is an error. */
+    private _waitForTodo(item: QueuedPrompt, control: QueueControl, token: number): Promise<string> {
+        const ref = todoRef(control.todo ?? '', this.activeQuestId() || 'default');
+        return this._controlWaitLoop(item, token, () => {
+            let todo: { status?: string } | undefined;
+            // eslint-disable-next-line @typescript-eslint/no-require-imports
+            const { findTodoById } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
+            try { todo = findTodoById(ref.quest, ref.id); } catch { todo = undefined; }
+            if (!todo) { throw new Error(`no todo ${ref.quest}/${ref.id}`); }
+            const status = todo.status ?? 'not-started';
+            if (TODO_FINISHED_STATUSES.includes(status)) { return { done: `todo ${ref.quest}/${ref.id} is ${status}` }; }
+            return { wait: `WAITING FOR TODO ${ref.quest}/${ref.id} (${status})` };
+        });
+    }
+
+    /** `wait-run`: until a run (this window or another) is idle, or until an item of this window is sent. */
+    private _waitForRun(item: QueuedPrompt, control: QueueControl, token: number): Promise<string> {
+        const own = itemRun(item);
+        if (control.item) {
+            const id = control.item;
+            if (id === item.id) { throw new Error('it cannot wait for itself'); }
+            return this._controlWaitLoop(item, token, () => {
+                const target = this._items.find((i) => i.id === id);
+                if (!target) { throw new Error(`item ${id} is not in the queue`); }
+                if (target.status === 'sent') { return { done: `item ${id} is sent` }; }
+                return { wait: `WAITING FOR ITEM ${id} (${target.status})` };
+            });
+        }
+        const run = normalizeRun(control.run ?? DEFAULT_RUN);
+        const ownQuest = this.activeQuestId() || 'default';
+        if (!control.quest || control.quest === ownQuest) {
+            if (run === own) { throw new Error(`it cannot wait for its own run ${run} to be idle`); }
+            if (!this._knownRuns().includes(run)) { throw new Error(`this window has no run "${run}"; its runs: ${this._knownRuns().join(', ')}`); }
+            return this._controlWaitLoop(item, token, (live) => {
+                // Idle: nothing of it pending, running or held — a paused run with nothing left counts too.
+                const others = this._items.filter((i) => i.id !== live.id);
+                const open = others.some((i) => itemRun(i) === run && RUN_OPEN_STATUSES.includes(i.status));
+                if (!open) { return { done: `run ${run} is idle` }; }
+                const state = runActivity(run, others as never, [], this._pausedRuns().includes(run)).state;
+                return { wait: `WAITING FOR RUN ${run} (${state})` };
+            });
+        }
+        return this._controlWaitLoop(item, token, () => {
+            const windows = (this._controlHost?.windows() ?? []).filter((w) => w.quest === control.quest);
+            if (!windows.length) { throw new Error(`no open window of quest "${control.quest}" on this machine`); }
+            const r = windows.flatMap((w) => w.runs).find((x) => x.run === run);
+            if (!r) { throw new Error(`the window of "${control.quest}" has no run "${run}"`); }
+            const state = r.state ?? (r.busy ? 'running' : 'idle');
+            const idle = state === 'idle' || (state === 'paused' && !r.pending);
+            return idle ? { done: `run ${run} of ${control.quest} is idle` } : { wait: `WAITING FOR RUN ${run} (${control.quest}): ${state}` };
+        });
+    }
+
+    /**
+     * `barrier`: this lane has reached it (its file says so); it waits until
+     * every lane holding a barrier item of that name, in any open window, has
+     * reached it (and `count` lanes, when given), then goes on — its file then
+     * says it went on, so a slower lane of the same rendezvous still counts it.
+     */
+    private async _passBarrier(item: QueuedPrompt, control: QueueControl, token: number): Promise<string> {
+        const name = control.name ?? '';
+        const own = this._controlHost?.ownWindowId() ?? 'this-window';
+        const me: BarrierParticipant = {
+            windowId: own, quest: this.activeQuestId() || 'default', run: itemRun(item), itemId: item.id, reached: true, reachedAt: new Date().toISOString(),
+        };
+        writeBarrierParticipant(name, me);
+        try {
+            const result = await this._controlWaitLoop(item, token, () => {
+                const alive = new Set([own, ...(this._controlHost?.windows() ?? []).map((w) => w.windowId)]);
+                const v = barrierVerdict(readBarrierParticipants(name, alive), me, control.count, alive);
+                if (!v.release) { return { wait: barrierText(name, v) }; }
+                writeBarrierParticipant(name, { ...me, releasedAt: new Date().toISOString() });
+                return { done: `passed barrier ${name} (${v.reached} lane(s))` };
+            });
+            return result;
+        } catch (e) {
+            removeBarrierParticipant(name, own, item.id);
+            throw e;
+        }
+    }
+
+    /**
+     * The barrier files of this window's barrier items: one per item still to
+     * reach its barrier (pending, or sending before it reached it), so the
+     * lanes already there wait for it; the files of items no longer here (or
+     * no longer moving) go — those that went on stay until they are old.
+     */
+    private _syncBarrierFiles(): void {
+        if (!this._controlHost) { return; }
+        const own = this._controlHost.ownWindowId();
+        const held = new Map<string, QueuedPrompt>();
+        for (const i of this._items) {
+            if (i.control?.kind === 'barrier' && i.control.name && (i.status === 'pending' || i.status === 'sending')) { held.set(i.id, i); }
+        }
+        const files = held.size || this._hadBarrierFiles ? barrierFilesOf(own) : [];
+        this._hadBarrierFiles = held.size > 0;
+        for (const f of files) {
+            if (held.has(f.itemId)) { continue; }
+            const p = readBarrierParticipant(f.name, own, f.itemId);
+            if (p && !p.releasedAt) { removeBarrierParticipant(f.name, own, f.itemId); }
+        }
+        for (const i of held.values()) {
+            const name = i.control!.name!;
+            if (readBarrierParticipant(name, own, i.id)) { continue; }
+            writeBarrierParticipant(name, { windowId: own, quest: this.activeQuestId() || 'default', run: itemRun(i), itemId: i.id, reached: false });
+        }
+    }
+    private _hadBarrierFiles = false;
+
+    /** `wait-time`: until its time, fixed when its lane reached it (kept over a reload). */
+    private _waitForTime(item: QueuedPrompt, control: QueueControl, token: number): Promise<string> {
+        if (!item.controlUntil) {
+            item.controlUntil = new Date(waitTimeUntil(control, Date.now())).toISOString();
+            this.persist();
+        }
+        const until = Date.parse(item.controlUntil);
+        return this._controlWaitLoop(item, token, () => {
+            const now = Date.now();
+            if (now >= until) { return { done: `waited until ${new Date(until).toISOString()}` }; }
+            return { wait: waitTimeText(until, now), sleepMs: until - now };
+        });
+    }
+
+    /** `wait-user`: a checkpoint — USER NOTIFICATIONS (and its channel) until the user presses Continue. */
+    private async _waitForUser(item: QueuedPrompt, control: QueueControl, token: number): Promise<string> {
+        const text = control.text ?? 'Continue when you are ready.';
+        const info = { itemId: item.id, run: itemRun(item), text, ...(control.title ? { title: control.title } : {}), ...(control.channel ? { channel: control.channel } : {}) };
+        if (!item.controlOpenedAt) {
+            item.controlOpenedAt = new Date().toISOString();
+            this.persist();
+            this._controlHost?.checkpoint({ ...info, open: true });
+        }
+        const result = await this._controlWaitLoop(item, token, (live) => (this._checkpointsPassed.has(live.id)
+            ? { done: 'you continued' }
+            : { wait: `WAITING FOR YOU: ${text.split('\n')[0].slice(0, 80)} — Continue here or in USER NOTIFICATIONS` }));
+        this._checkpointsPassed.delete(item.id);
+        this._controlHost?.checkpoint({ ...info, open: false });
+        return result;
+    }
+
+    /**
+     * The user passed a `wait-user` checkpoint (Continue in the queue editor or
+     * USER NOTIFICATIONS): its lane goes on. False when the item is no
+     * checkpoint waiting here.
+     */
+    continueCheckpoint(itemId: string): boolean {
+        const item = this._items.find((i) => i.id === itemId);
+        if (!item || item.control?.kind !== 'wait-user' || item.status !== 'sending') { return false; }
+        this._checkpointsPassed.add(itemId);
+        this.wakeControlWaits();
+        return true;
+    }
+
+    /**
+     * The windows an acting kind reaches: this one (`''`), the window of
+     * `quest`, or every open window (`*`, set-aspect and night-mode).
+     */
+    private _actTargets(control: QueueControl): Array<{ windowId: string; quest: string; runs: string[] }> {
+        const ownQuest = this.activeQuestId() || 'default';
+        const here = { windowId: '', quest: ownQuest, runs: this._knownRuns() };
+        const others = this._controlHost?.windows() ?? [];
+        if (control.quest === ALL_WINDOWS) { return [here, ...others.map((w) => ({ windowId: w.windowId, quest: w.quest, runs: w.runs.map((r) => r.run) }))]; }
+        if (!control.quest || control.quest === ownQuest) { return [here]; }
+        const windows = others.filter((w) => w.quest === control.quest);
+        if (!windows.length) { throw new Error(`no open window of quest "${control.quest}" on this machine`); }
+        return windows.map((w) => ({ windowId: w.windowId, quest: w.quest, runs: w.runs.map((r) => r.run) }));
+    }
+
+    /** One target's answer as the item's error, with where. */
+    private static _acted(result: ControlActResult, where: string): string {
+        if (!result.ok) { throw new Error(where ? `${where}: ${result.error}` : result.error); }
+        return result.detail ?? '';
+    }
+
+    /** The acting kinds of vscimpb188: set a chat variable, a guideline choice or night mode, proceed, refresh, send. */
+    private async _act(item: QueuedPrompt, control: QueueControl): Promise<string> {
+        const host = this._controlHost;
+        if (!host) { throw new Error('control items that act on windows are not available here'); }
+        const by = this._controlBy(item);
+        const where = (t: { windowId: string; quest: string }): string => (t.windowId ? `the window of ${t.quest}` : '');
+        switch (control.kind) {
+            case 'set-variable': {
+                const [t] = this._actTargets(control);
+                const run = normalizeRun(control.run ?? (t.windowId ? DEFAULT_RUN : itemRun(item)));
+                if (!t.runs.includes(run)) { throw new Error(`${t.windowId ? `the window of "${t.quest}"` : 'this window'} has no run "${run}"; its runs: ${t.runs.join(', ')}`); }
+                PromptQueueManager._acted(await host.setChatVariable(t.windowId, run, control.name ?? '', control.value ?? '', by), where(t));
+                return `${control.value ? `set ${control.name} = "${control.value}"` : `deleted ${control.name}`} in run ${run}${t.windowId ? ` of ${t.quest}` : ''}`;
+            }
+            case 'set-aspect': {
+                const targets = this._actTargets(control);
+                for (const t of targets) { PromptQueueManager._acted(await host.setAspectChoice(t.windowId, control.aspect ?? '', control.choice ?? ''), where(t)); }
+                return `guideline choice ${control.aspect} = ${control.choice || '(inherited)'} in ${targets.length} window(s)`;
+            }
+            case 'night-mode': {
+                const targets = this._actTargets(control);
+                for (const t of targets) { PromptQueueManager._acted(await host.setNightMode(t.windowId, control.on === true), where(t)); }
+                return `night mode ${control.on ? 'on' : 'off'} in ${targets.length} window(s)`;
+            }
+            case 'proceed': {
+                const [t] = this._actTargets(control);
+                const run = normalizeRun(control.run ?? DEFAULT_RUN);
+                if (!t.runs.includes(run)) { throw new Error(`${t.windowId ? `the window of "${t.quest}"` : 'this window'} has no run "${run}"; its runs: ${t.runs.join(', ')}`); }
+                const detail = PromptQueueManager._acted(await host.proceed(t.windowId, run, by), where(t));
+                return `proceeded run ${run}${t.windowId ? ` of ${t.quest}` : ''}${detail ? `: ${detail}` : ''}`;
+            }
+            case 'send-to-quest': {
+                const detail = PromptQueueManager._acted(await host.sendToQuest(control.quest ?? '', control.send ?? {}), '');
+                return `sent to ${control.quest}${detail ? `: ${detail}` : ''}`;
+            }
+            default:
+                throw new Error(`a ${control.kind} item has no handler`);
+        }
+    }
+
+    /** `quest-refresh`: the quest refresh now (the refresh prompt with the run's defaults), as a due refresh runs it. */
+    private async _questRefresh(item: QueuedPrompt): Promise<string> {
+        const { QuestRefreshService } = await import('../services/quest-refresh-service.js');
+        const quest = WsPaths.getWorkspaceQuestId() || 'default';
+        const resolved = this.resolveStageTransport(item);
+        await QuestRefreshService.instance.runRefresh(
+            'anthropic',
+            (refreshText) => this.dispatchStage(refreshText, { ...resolved, iterationKey: undefined }, undefined, true, false).then(() => undefined),
+            quest,
+        );
+        return `refreshed quest ${quest}`;
+    }
+
+    /**
+     * A run control of this window's run `run` (`'*'`: every run; a control
+     * item of this window or of another — `by` names it): start (auto-send
+     * on), pause (off; a running item finishes), interrupt (its running turn
+     * soft-interrupted and held at its next hold point without the 15 s limit,
+     * or cancelled now with `hard`; the run paused), resume (on again, a held
+     * turn released, an interrupted item resent).
+     */
+    applyRunControl(action: RunControlAction, run: string, opts: { hard?: boolean; by: string }): boolean {
+        const runs = run === ALL_RUNS ? this._knownRuns() : [normalizeRun(run)];
+        for (const r of runs) {
+            switch (action) {
+                case 'start':
+                case 'resume': {
+                    this._controlNotes.delete(r);
+                    const held = this._items.find((i) => i.status === 'sending' && itemRun(i) === r && (i.softInterrupt || SoftInterruptRegistry.instance.stateOf(i.id)));
+                    if (action === 'resume' && held) { this.resumeHeldItem(held.id); } else { this.setRunAutoSend(r, true); }
+                    break;
+                }
+                case 'pause':
+                    this._controlNotes.set(r, `paused by ${opts.by}`);
+                    this.setRunHeld(r, true);
+                    break;
+                case 'interrupt': {
+                    this._controlNotes.set(r, `interrupted by ${opts.by}`);
+                    const sending = this._items.find((i) => i.status === 'sending' && itemRun(i) === r && !isControlItem(i));
+                    if (sending) {
+                        if (opts.hard) {
+                            this.interruptActiveItemForContinuation(sending.id, r, { hard: true });
+                        } else {
+                            // The soft interrupt, then its second press: held at the next hold point without the 15 s limit.
+                            const first = this.interruptActiveItemForContinuation(sending.id, r);
+                            if (first && sending.status === 'sending' && SoftInterruptRegistry.instance.stateOf(sending.id)) {
+                                this.interruptActiveItemForContinuation(sending.id, r);
+                            }
+                        }
+                    }
+                    this.setRunHeld(r, true);
+                    break;
+                }
+            }
+        }
+        this._onDidChange.fire();
+        return true;
+    }
+
+    /**
+     * The workspace silence reaches this window (vscimpb187, decision 2):
+     * every run with auto-send on — but `sparedRun`, the silence item's own —
+     * is interrupted (soft, or hard as the silence says) and paused; what an
+     * automatic source queues from now on is staged; the inbox is left for
+     * later. What it switched off is recorded (services/workspaceSilence.ts)
+     * so lifting it puts back exactly that.
+     */
+    applySilence(silence: WorkspaceSilence, opts: { sparedRun?: string } = {}): boolean {
+        const quest = this.activeQuestId() || 'default';
+        const restore = readSilenceRestore(quest);
+        this._silence = { ...silence };
+        const by = `${silence.quest}/${silence.run}`;
+        for (const r of this._knownRuns()) {
+            if (opts.sparedRun !== undefined && r === normalizeRun(opts.sparedRun)) { continue; }
+            if (!this._settingsOf(r).autoSend) { continue; }
+            restore.runs.push(r);
+            this.applyRunControl('interrupt', r, { hard: !!silence.hard, by: `the silence of ${by}` });
+            this._controlNotes.set(r, `silenced by ${by}`);
+        }
+        writeSilenceRestore(quest, restore);
+        logQueue(`Workspace silenced by ${by} (since ${silence.since}): ${restore.runs.length} run(s) of this queue held`);
+        this._onDidChange.fire();
+        return true;
+    }
+
+    /** Note an item a silence staged (released when it is lifted). */
+    private _noteSilenceStaged(id: string): void {
+        const quest = this.activeQuestId() || 'default';
+        const restore = readSilenceRestore(quest);
+        restore.staged.push(id);
+        writeSilenceRestore(quest, restore);
+    }
+
+    /**
+     * Lift the silence in this window: the runs it paused resume (a run the
+     * user had paused stays paused), the items it staged go pending, the inbox
+     * is taken. Answers how many runs and items it put back.
+     */
+    liftSilence(): { runs: number; staged: number } {
+        const quest = this.activeQuestId() || 'default';
+        const restore: SilenceRestore = readSilenceRestore(quest);
+        this._silence = undefined;
+        let staged = 0;
+        for (const id of restore.staged) {
+            const item = this._items.find((i) => i.id === id && i.status === 'staged');
+            if (item) { item.status = 'pending'; staged++; }
+        }
+        for (const r of restore.runs) {
+            this._controlNotes.delete(r);
+            this.applyRunControl('resume', r, { by: 'the lifted silence' });
+        }
+        for (const [r, note] of [...this._controlNotes]) { if (note.startsWith('silenced by')) { this._controlNotes.delete(r); } }
+        writeSilenceRestore(quest, { runs: [], staged: [] });
+        logQueue(`Silence lifted: ${restore.runs.length} run(s) resumed, ${staged} item(s) released`);
+        this.persist();
+        this._onDidChange.fire();
+        void this.takeInbox();
+        if (this._anyRunMayStart()) { void this.sendNext(); }
+        return { runs: restore.runs.length, staged };
+    }
+
+    /** At start: a silence still on (the file) is kept by this window too. */
+    private _resumeSilenceAtStart(): void {
+        const silence = readWorkspaceSilence();
+        if (silence) { this.applySilence(silence, silence.windowId === this._controlHost?.ownWindowId() ? { sparedRun: silence.run } : {}); }
     }
 
     private async sendItem(item: QueuedPrompt): Promise<void> {
@@ -4172,8 +5160,8 @@ export class PromptQueueManager {
         }
         // Its turn has come: a "send between iterations" mark has done its job.
         if (item.sendBetween) { item.sendBetween = undefined; }
-        if (item.processMove) {
-            await this._runProcessMoveMarker(item);
+        if (isControlItem(item)) {
+            await this._runControlItem(item);
             return;
         }
         // Its wait was interrupted (vscimpb82): the stage it waited in is sent again, with a note.
@@ -4483,6 +5471,22 @@ export class PromptQueueManager {
         try { parts.push(String(err)); } catch { /* non-stringifiable */ }
         if (interruption?.message) { parts.push(interruption.message); }
         return parts.join('\n');
+    }
+
+    /**
+     * A todo's profile the window does not have, or that cannot continue the walk's session (vscimpb174): a
+     * configuration error no retry can fix — straight to `error`, naming the todo, as an unretryable request is.
+     */
+    private _failForTodoProfile(item: QueuedPrompt, message: string, scope: string): void {
+        item.awaitingAnswer = false;
+        rollbackInFlightRepetition(item);
+        clearRetryBookkeeping(item);
+        const refused = applyErrorTransition(item, new Error(message), { interruption: null });
+        logQueue(`Item ${item.id} failed (${scope}): ${message}`);
+        if (refused.shouldDisableAutoSend) { this._pauseRunOf(item, `error on item ${item.id} (${scope})`); }
+        this.persist();
+        this._onDidChange.fire();
+        void this._itemFinished(item, { kind: 'error', message: item.error ?? message });
     }
 
     private _markItemError(
@@ -5003,9 +6007,17 @@ export class PromptQueueManager {
     private resolveStageTransport(
         item: QueuedPrompt,
         stage?: { transport?: QueuedTransport; anthropicProfileId?: string; anthropicConfigId?: string },
+        todoId?: string,
     ): { transport: QueuedTransport; anthropicProfileId?: string; anthropicConfigId?: string; session?: string; processRun?: ProcessRun; iterationKey?: string; item?: QueuedPrompt } {
+        const asQueued = this.resolveStageTransportAsQueued(item, stage);
+        // The profile the walk's todo names wins over the stage's, the item's and the run's (vscimpb174, decision 1
+        // (a)): every prompt of its iteration runs with it, on Anthropic, its configuration the profile's own.
+        const todoProfile = this._walkTodoProfile(item, todoId);
+        const resolved = todoProfile && asQueued.transport === 'anthropic'
+            ? { ...asQueued, anthropicProfileId: todoProfile, anthropicConfigId: undefined }
+            : asQueued;
         // After running out of credit the item continues on another profile.
-        return applyBudgetFallback(this.resolveStageTransportAsQueued(item, stage), item.budgetFallback);
+        return applyBudgetFallback(resolved, item.budgetFallback);
     }
 
     /** The stage's transport, profile and session as the item and the queue defaults name them. */
@@ -5108,7 +6120,7 @@ export class PromptQueueManager {
         // a module-level singleton and we don't want its module init to
         // pull in the Anthropic handler (which pulls in the SDK).
         const { AnthropicHandler } = await import('../handlers/anthropic-handler.js');
-        type AnthropicProfile = import('../handlers/anthropic-handler.js').AnthropicProfile;
+        type AnthropicProfile = import('../types/anthropicConfig.js').AnthropicProfile;
         const { resolveAnthropicTargets } = await import('../utils/resolveAnthropicTargets.js');
         const resolvedTargets = resolveAnthropicTargets({
             profileId: resolved.anthropicProfileId,
@@ -5227,7 +6239,8 @@ export class PromptQueueManager {
                 stageForAnswer.answerText = result.text;
                 if (waitItem && stageForAnswer === waitItem) {
                     // A turn that ended with background work still running: its answer (the hint in it) shows red.
-                    recordRepetitionAnswer(waitItem, result.text, resolveRepeatCount, new Date(), result.backgroundLeft === true);
+                    // The todo's own profile, when it named one: the answer chip names it (vscimpb174).
+                    recordRepetitionAnswer(waitItem, result.text, resolveRepeatCount, new Date(), result.backgroundLeft === true, this._walkTodoProfile(waitItem));
                     if (result.backgroundLeft) { waitItem.answerBackgroundLeft = true; } else { delete waitItem.answerBackgroundLeft; }
                 }
             }
@@ -5681,6 +6694,8 @@ export class PromptQueueManager {
      */
     async takeInbox(): Promise<number> {
         if (this._takingInbox) { return 0; }
+        // Silenced (vscimpb187): incoming items wait in the inbox until the silence is lifted.
+        if (this._silence) { return 0; }
         const folder = getQueueFolder();
         if (!folder || !fs.existsSync(folder)) { return 0; }
         this._takingInbox = true;
@@ -5716,7 +6731,18 @@ export class PromptQueueManager {
      * send. A profile or session this window does not have makes the item an
      * error — queued all the same, so its done-notification tells the sender.
      */
+    /** A control item from another quest's inbox file: queued in its run (else `default`); it acts when its lane reaches it. */
+    private async _queueInboxControlItem(inbox: InboxItem, control: QueueControl, file: string): Promise<void> {
+        const run = inbox.run && questRunExists(WsPaths.getWorkspaceQuestId() || 'default', inbox.run) ? inbox.run : DEFAULT_RUN;
+        const opts = { originalText: inbox.text, control, run, runIsExplicit: true, deferSend: true, initialStatus: 'pending' as const,
+            from: { quest: inbox.from.quest, ...(inbox.from.run ? { run: inbox.from.run } : {}), windowId: inbox.from.windowId, host: inbox.from.host, sentAt: inbox.from.sentAt } };
+        const item = inbox.position === 'next' ? await this.enqueueNext(opts) : inbox.position === 'top' ? await this.enqueueTop(opts) : await this.enqueue(opts);
+        logQueue(`Inbox item ${file}: control item ${item.id} (${control.kind}) from ${inbox.from.quest} queued in run ${run}`);
+    }
+
     private async _queueInboxItem(inbox: InboxItem, file: string): Promise<void> {
+        // A control item another quest sent (vscimpb187): queued as one in the named run, without session or profile.
+        if (inbox.control) { await this._queueInboxControlItem(inbox, inbox.control, file); return; }
         const section = loadSendToChatConfig()?.anthropic as ProfileSection | undefined;
         const folder = this.sessionsFolder();
         const conversion = planInboxConversion(inbox, {
@@ -5740,10 +6766,10 @@ export class PromptQueueManager {
             if (made.ok) { created = c.name; } else { error = made.error; }
         }
         // An item another quest sends is deliberate: it is queued even when its todos already are.
-        // `queueNext` (the todo panel's "next", vscimpb139): at the front of its run's queue.
+        // `queueNext` (the todo panel's "next", vscimpb139): sent next; `queueTop` (its "top", vscimpb181): the front of its run's queue.
         // Its run: the one the sender named, else `default` (vscimpb168) — never this window's current run, nor a
         // process position the take-up happens to run in: a delivered item does not land in the run the user works on.
-        const { queueNext, ...named } = conversion.enqueue;
+        const { queueNext, queueTop, ...named } = conversion.enqueue;
         const asQueued = { ...named, run: named.run ?? DEFAULT_RUN, runIsExplicit: true as const };
         const withoutSession = { ...asQueued, session: undefined, temporarySession: undefined, allowDuplicateTodo: true };
         let item: QueuedPrompt;
@@ -5752,7 +6778,9 @@ export class PromptQueueManager {
                 ? await this.enqueue({ ...withoutSession, initialStatus: 'staged', deferSend: true })
                 : queueNext
                     ? await this.enqueueNext({ ...asQueued, allowDuplicateTodo: true })
-                    : await this.enqueue({ ...asQueued, initialStatus: 'pending', allowDuplicateTodo: true });
+                    : queueTop
+                        ? await this.enqueueTop({ ...asQueued, initialStatus: 'pending', allowDuplicateTodo: true })
+                        : await this.enqueue({ ...asQueued, initialStatus: 'pending', allowDuplicateTodo: true });
         } catch (refused) {
             // The item's profile cannot continue the session's conversation (sessionRefusal).
             error = (refused as Error).message;
@@ -6095,6 +7123,7 @@ export class PromptQueueManager {
                 logQueue(`Group todo ${item.todoClaim.questId}/${item.todoClaim.todoId} not completed by its TODO item — ${group === 'restored' ? 'back to group' : 'could not be set back to group'}`);
             }
             item.todoClaim = undefined;
+            this._restoreTodoChatVariables(item);
         }
         // The pause gate (auto-send off) is checked in each stage just before
         // a further prompt would go out (`_pauseBeforeNextDispatch`), not
@@ -6125,8 +7154,14 @@ export class PromptQueueManager {
             logQueue(`PP dispatch: repeatCount=${String(pp.repeatCount)}, resolved=${ppRepeatCount}, cachedResolved=${pp.resolvedRepeatCount}, sentCount=${ppSentCount}`);
             if (ppSentCount < ppRepeatCount) {
                 if (this._pauseBeforeNextDispatch(item)) { return 'paused'; }
-                // A pre-prompt runs in the iteration it precedes.
-                const resolved = { ...this.resolveStageTransport(item, pp), iterationKey: iterationKeyFor(item, 'prePrompt'), item };
+                // A pre-prompt runs in the iteration it precedes, with the profile of the todo that iteration runs.
+                const ppTodo = this._stageTodoId(item, 'prePrompt');
+                const ppRefusal = ppTodo ? this._todoProfilesRefusal(item, [ppTodo]) : undefined;
+                if (ppRefusal) {
+                    this._failForTodoProfile(item, ppRefusal, 'pre-prompt');
+                    return 'paused';
+                }
+                const resolved = { ...this.resolveStageTransport(item, pp, ppTodo), iterationKey: iterationKeyFor(item, 'prePrompt'), item };
                 const prePromptExpanded = await runInProcessPosition(item.processRun, () => runWithQueueRole(this.stageRoleSource(item, 'prePrompt'), () => this._buildExpandedText(
                     pp.text,
                     this._templateOf(pp.template, item),
@@ -6206,12 +7241,14 @@ export class PromptQueueManager {
                 return 'paused';
             }
         }
+        const walkEntries = iterationQuestId ? walkEntriesOf(item, iterationQuestId) : [];
         const plan = planMainStageDispatch(
             item.repeatCount,
             mainSentCount,
             mainRepeatCount,
-            iterationQuestId ? walkEntriesOf(item, iterationQuestId) : [],
+            walkEntries,
         );
+        if (plan.mode === 'exhausted' && iterationQuestId) { this._settleWalkGroups(item, iterationQuestId, walkEntries); }
         if (plan.mode === 'todo-blocked') {
             // The todo the walk would take next waits for a todo that is not completed: hold the item there
             // (the todos before it have run), as at an open decision.
@@ -6284,6 +7321,13 @@ export class PromptQueueManager {
         // qualifies, and that is what makes the walk terminate. A write that
         // doesn't stick would have the same todo picked on every pass, so it
         // ends the iteration rather than spinning.
+        // A todo whose profile this window does not have, or that cannot continue the walk's session, is an error
+        // naming it — before it is claimed (vscimpb174, decisions 2 and 3).
+        const profileRefusal = plan.mode === 'todo' ? this._todoProfilesRefusal(item, [plan.todo.id]) : undefined;
+        if (profileRefusal) {
+            this._failForTodoProfile(item, profileRefusal, 'main prompt');
+            return 'paused';
+        }
         const iterationTodo = plan.mode === 'todo' && this.claimQuestTodo(item, plan.todo)
             ? plan.todo
             : undefined;
@@ -6485,6 +7529,8 @@ export class PromptQueueManager {
         this.trimSentHistory();
         this._persistToFiles();
         this._refreshQueueWindowStatus();
+        // The barrier items' files follow the queue (vscimpb188): a lane still to reach its barrier is waited for.
+        try { this._syncBarrierFiles(); } catch (e) { logQueue(`Barrier files not written: ${(e as Error).message}`); }
     }
 
     private restore(): void {
@@ -6680,7 +7726,7 @@ export class PromptQueueManager {
         }
         // Auto-send set by the user or a tool: a hold that paused the run no longer decides its resume.
         if (patch.autoSend !== undefined) {
-            for (const i of this._items) { if (i.holdPausedRun && itemRun(i) === name) { delete i.holdPausedRun; } }
+            for (const i of this._items) { if ((i.holdPausedRun || i.holdLentAutoSend) && itemRun(i) === name) { delete i.holdPausedRun; delete i.holdLentAutoSend; } }
         }
         this._putRunSettings(name, next);
         const changed = Object.keys(patch).filter((k) => (before as unknown as Record<string, unknown>)[k] !== (next as unknown as Record<string, unknown>)[k]);
@@ -6968,7 +8014,8 @@ export class PromptQueueManager {
             const mismatch = sessionTransportMismatch(this.sessionsFolder(), resolved.session, lookupProfile(section, profileId));
             if (mismatch) { return mismatch; }
         }
-        return undefined;
+        // The todos a walk runs: their profiles must exist and keep their conversation where the session does (vscimpb174).
+        return this._todoProfilesRefusal(item);
     }
 
     /**
@@ -7399,7 +8446,10 @@ export class PromptQueueManager {
                 iterationSeq: typeof main.execution?.['iteration-seq'] === 'number' ? main.execution['iteration-seq'] : undefined,
                 processRun: parseProcessRun(main['process-run']),
                 ...(typeof main.run === 'string' && main.run ? { run: main.run } : {}),
-                ...(parseProcessMove(main['process-move']) ? { processMove: parseProcessMove(main['process-move']) } : {}),
+                // A control item: `control` (any kind, the process move included), else the older `process-move` key.
+                ...readStoredControl(main.control, main['process-move']),
+                ...(typeof main['control-until'] === 'string' && main['control-until'] ? { controlUntil: main['control-until'] } : {}),
+                ...(typeof main['control-opened-at'] === 'string' && main['control-opened-at'] ? { controlOpenedAt: main['control-opened-at'] } : {}),
                 ...(main['process-item'] === true ? { processItem: true } : {}),
                 ...(typeof main['reload-prompt']?.['window-id'] === 'string' ? { reloadPrompt: { windowId: main['reload-prompt']['window-id'] } } : {}),
                 answerText: main['answer-text'] || undefined,
@@ -7407,6 +8457,7 @@ export class PromptQueueManager {
                 ...(typeof main['from-chat-panel'] === 'string' && main['from-chat-panel'] ? { fromChatPanel: main['from-chat-panel'] } : {}),
                 chatWindowId: main['chat-window-id'] || undefined,
                 todoClaim: todoClaimFromYaml(main['todo-claim']),
+                todoChatRestore: todoChatRestoreFromYaml(main['todo-chat-restore']),
                 ...(typeof main['todo-id-pattern'] === 'string' && main['todo-id-pattern'].trim() ? { todoIdPattern: main['todo-id-pattern'].trim() } : {}),
                 ...(queuedByFrom(main['queued-by']) ? { queuedBy: queuedByFrom(main['queued-by']) } : {}),
                 ...(parseGroupSelection(main['group-selection']) ? { groupSelection: parseGroupSelection(main['group-selection']) } : {}),
@@ -7419,6 +8470,7 @@ export class PromptQueueManager {
                 ...(typeof main['blocked-on'] === 'string' && main['blocked-on'] ? { blockedOn: main['blocked-on'] } : {}),
                 ...(typeof main['blocked-todo'] === 'string' && main['blocked-todo'] ? { blockedTodo: main['blocked-todo'] } : {}),
                 ...(main['hold-paused-run'] === true ? { holdPausedRun: true } : {}),
+                ...(main['hold-lent-auto-send'] === true ? { holdLentAutoSend: true } : {}),
                 ...(Array.isArray(main['skipped-todos']) ? { skippedTodos: main['skipped-todos'].filter((t): t is string => typeof t === 'string') } : {}),
                 ...(Array.isArray(main['ignore-block-todos']) ? { ignoreBlockTodos: main['ignore-block-todos'].filter((t): t is string => typeof t === 'string') } : {}),
                 ...doneNotificationMetaFromYaml(meta as Record<string, unknown>),
@@ -7559,7 +8611,9 @@ export class PromptQueueManager {
             ...(item.guidelines && Object.keys(item.guidelines).length ? { guidelines: { ...item.guidelines } } : {}),
             ...(item.processRun ? { 'process-run': item.processRun } : {}),
             ...(item.run ? { run: item.run } : {}),
-            ...(item.processMove ? { 'process-move': item.processMove } : {}),
+            ...(storedControl(item) ? { control: storedControl(item) } : {}),
+            ...(item.controlUntil ? { 'control-until': item.controlUntil } : {}),
+            ...(item.controlOpenedAt ? { 'control-opened-at': item.controlOpenedAt } : {}),
             ...(item.processItem ? { 'process-item': true } : {}),
             ...(item.reloadPrompt ? { 'reload-prompt': { 'window-id': item.reloadPrompt.windowId } } : {}),
             ...(item.answerText ? { 'answer-text': item.answerText } : {}),
@@ -7567,6 +8621,7 @@ export class PromptQueueManager {
             ...(item.fromChatPanel ? { 'from-chat-panel': item.fromChatPanel } : {}),
             ...(item.chatWindowId ? { 'chat-window-id': item.chatWindowId } : {}),
             ...(item.todoClaim ? { 'todo-claim': todoClaimToYaml(item.todoClaim) } : {}),
+            ...(item.todoChatRestore ? { 'todo-chat-restore': { run: item.todoChatRestore.run, values: { ...item.todoChatRestore.values } } } : {}),
             ...(item.todoIdPattern ? { 'todo-id-pattern': item.todoIdPattern } : {}),
             ...(item.queuedBy ? { 'queued-by': queuedByToYaml(item.queuedBy) } : {}),
             'item-kind': (item.itemKind = deriveQueueItemKind(item)),
@@ -7577,6 +8632,7 @@ export class PromptQueueManager {
                 key: a.key, text: a.text, at: a.at,
                 ...(a.backgroundLeft ? { 'background-left': true } : {}),
                 ...(a.continuations ? { continuations: a.continuations, ...(a.earlier?.length ? { earlier: a.earlier } : {}) } : {}),
+                ...(a.profile ? { profile: a.profile } : {}),
             })) } : {}),
             ...(item.answerBackgroundLeft ? { 'answer-background-left': true } : {}),
             ...(item.walkContinuations !== undefined ? { 'walk-continuations': item.walkContinuations } : {}),
@@ -7584,6 +8640,7 @@ export class PromptQueueManager {
             ...(item.blockedOn ? { 'blocked-on': item.blockedOn } : {}),
             ...(item.blockedTodo ? { 'blocked-todo': item.blockedTodo } : {}),
             ...(item.holdPausedRun ? { 'hold-paused-run': true } : {}),
+            ...(item.holdLentAutoSend ? { 'hold-lent-auto-send': true } : {}),
             ...(item.skippedTodos?.length ? { 'skipped-todos': [...item.skippedTodos] } : {}),
             ...(item.ignoreBlockTodos?.length ? { 'ignore-block-todos': [...item.ignoreBlockTodos] } : {}),
         };
@@ -7791,6 +8848,22 @@ function readTodoRole(quest: string, id: string): string | undefined {
     return findTodoById(quest, id)?.role || undefined;
 }
 
+/** The chat variables store, when it is up (loaded on use: it pulls in the vscode layer). */
+function chatVariables(): import('./chatVariablesStore').ChatVariablesStore | undefined {
+    try {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        return (require('./chatVariablesStore') as typeof import('./chatVariablesStore')).ChatVariablesStore.instance ?? undefined;
+    } catch { return undefined; }
+}
+
+/** A stored `todo-chat-restore` (vscimpb174), checked; undefined for anything else. */
+function todoChatRestoreFromYaml(raw: unknown): QueuedPrompt['todoChatRestore'] {
+    if (!raw || typeof raw !== 'object') { return undefined; }
+    const r = raw as { run?: unknown; values?: unknown };
+    if (typeof r.run !== 'string' || !r.values || typeof r.values !== 'object') { return undefined; }
+    return { run: r.run, values: Object.fromEntries(Object.entries(r.values as Record<string, unknown>).map(([k, v]) => [k, v === null || v === undefined ? '' : String(v)])) };
+}
+
 function walkEntriesOf(item: QueuedPrompt, questId: string): TodoIterationSource[] {
     const ran = walkableRepeatIds(item);
     const entries = withSelectionFlags(readQuestTodoEntries(questId, ran), item.groupSelection, ran);
@@ -7864,31 +8937,6 @@ function readQuestTodoBlock(questId: string, todoId: string): string | undefined
 }
 
 /** The live todo store, for {@link releaseUnblockedTodos}; the status write is the claim's own. */
-/**
- * The todos of `questId` still `decision-needed` whose decisions are all answered (each has a `decision`): set
- * to `not-started`, as the todo guideline says the one answering them does. So a walk held at such a todo goes on
- * once the user has answered in the todo panel, without changing the status by hand. Answers the ids set.
- */
-function settleDecidedTodos(questId: string): string[] {
-    const set: string[] = [];
-    try {
-        // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const { readAllTodos } = require('../managers/questTodoManager');
-        const todos = readAllTodos(questId) as Array<{ id: string; status?: string; decisions?: unknown }>;
-        for (const t of todos) {
-            if (t.status !== 'decision-needed') { continue; }
-            const decisions = normaliseTodoDecisions(t.decisions);
-            if (!decisions?.length || hasUnresolvedDecisions(decisions)) { continue; }
-            // Through the unblock port, as a released blocked todo (the claim rules write no status back themselves).
-            if (QUEST_TODO_UNBLOCK_PORT.writeStatus(questId, t.id, 'not-started')) {
-                logQueue(`Todo ${t.id}: every decision answered — set to not-started`);
-                set.push(t.id);
-            }
-        }
-    } catch { /* no todo manager: nothing settled */ }
-    return set;
-}
-
 const QUEST_TODO_UNBLOCK_PORT: TodoUnblockPort = questTodoUnblockPort((questId, todoId, status) => writeQuestTodoStatus(questId, todoId, status));
 
 

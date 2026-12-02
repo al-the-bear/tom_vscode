@@ -77,6 +77,8 @@ export interface WorkspaceInfoSnapshot {
     projectsError?: string;
     /** Why the projects come from the JavaScript port, not buildkit, and how to fix it (qrfix14). */
     projectsFallback?: { kind: string; reason: string; searched: string[]; binary?: string; buildkitError?: string; hint: string };
+    /** The nested buildkit workspaces below the root, listed too (vscimpb192): `{root, count, discoveredFrom, binary | fallback}` or `{root, error}`. */
+    projectsNested?: Array<Record<string, unknown>>;
     /** Whether the workspace is a git repo. `null` means not a repo. */
     git: GitSnapshot | null;
     /** The extension build this window runs and the one installed; absent outside a window. */
@@ -213,6 +215,7 @@ export async function getWorkspaceInfoImpl(
             projectsSource: snap.projectsSource,
             ...(snap.projectsError ? { projectsError: snap.projectsError } : {}),
             ...(snap.projectsFallback ? { projectsFallback: snap.projectsFallback } : {}),
+            ...(snap.projectsNested ? { projectsNested: snap.projectsNested } : {}),
         } : {}),
         git: snap.git,
         ...(snap.build ? { build: snap.build } : {}),
@@ -231,7 +234,7 @@ export const GET_WORKSPACE_INFO_DESCRIPTION =
     '`reloadNeeded: true` when a newer build is installed — a live check of a new feature stops there and asks for a ' +
     'reload. `dartBinaries`: this platform and, for `tom_bs` and `tomspecs`, `configured` / `bundled` / `missing`. ' +
     '`includeGit: false` skips git. `include` adds parts: `projects` (the project list as tomAi_listProjects answers ' +
-    'it; large), `layout` (root, workspace folder, `aiRoot`, config layers, guideline folders), `workspaceFolders` ' +
+    'it, nested workspaces in `projectsNested`; large), `layout` (root, workspace folder, `aiRoot`, config layers, guideline folders), `workspaceFolders` ' +
     '(`workspaceFolderScan`: the root\'s workspace folders, relative; cached, `refresh: true` scans again), `quests` ' +
     '(each quest\'s recorded workspace folder and the `_ai/workspaces/` lists naming it), `repos` (the root\'s ' +
     '`repos.yaml`, a map of the tree: the root and every repository with path, kind, branch / pin, url, description ' +

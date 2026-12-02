@@ -15,6 +15,12 @@
  *   - misplaced: a backticked name in a row that is a module of another folder
  *     only (the row names a module it does not hold).
  *
+ * And the layering of architecture.md § Layering (vscimpb176): no module of
+ * `src/services/` imports `src/handlers/` or `src/tools/`, no module of
+ * `src/tools/` imports `src/handlers/` — a static `import` / `export … from`,
+ * `import type`, a side-effect `import`, `import(…)` (an inline type too) and
+ * `require(…)` alike; tests are not modules. Reported as `layering`.
+ *
  *   node scripts/check-module-catalogue.cjs          (exit 1 when anything is reported)
  *   node scripts/check-module-catalogue.cjs --json   (the report as JSON)
  */
@@ -122,18 +128,78 @@ function check({ root = EXT_ROOT, text = fs.readFileSync(cataloguePath(root), 'u
     return { missing, removed: removedNames, misplaced };
 }
 
-module.exports = { check, srcModules, catalogueRows, removedModuleNames, CATALOGUE };
+/** Which layers each layer of src/ must not import (architecture.md § Layering). */
+const FORBIDDEN_IMPORTS = { services: ['handlers', 'tools'], tools: ['handlers'] };
+
+/** Every module specifier of a source text, with its line: `from '…'`, `import '…'`, `import(…)`, `require(…)`. */
+function moduleSpecifiers(text) {
+    const out = [];
+    const patterns = [
+        /\bfrom\s*(['"])([^'"\n]+)\1/g,
+        /(?:^|[^.\w$])import\s*(['"])([^'"\n]+)\1/g,
+        /(?:^|[^.\w$])import\s*\(\s*(['"])([^'"\n]+)\1\s*\)/g,
+        /(?:^|[^.\w$])require\s*\(\s*(['"])([^'"\n]+)\1\s*\)/g,
+    ];
+    for (const re of patterns) {
+        for (const m of text.matchAll(re)) {
+            // The line of the specifier itself (a match may start at the character before `import`, a newline).
+            out.push({ spec: m[2], line: text.slice(0, m.index + m[0].indexOf(m[2])).split('\n').length });
+        }
+    }
+    return out;
+}
+
+/** The non-test `.ts` modules below a folder, relative to `root` with `/`. */
+function modulesBelow(root, folder) {
+    const out = [];
+    const walk = (dir) => {
+        let entries;
+        try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+        for (const e of entries) {
+            const abs = path.join(dir, e.name);
+            if (e.isDirectory()) { if (e.name !== '__tests__') { walk(abs); } continue; }
+            if (e.name.endsWith('.ts') && !e.name.endsWith('.d.ts')) { out.push(path.relative(root, abs).split(path.sep).join('/')); }
+        }
+    };
+    walk(path.join(root, 'src', folder));
+    return out.sort();
+}
+
+/**
+ * The imports across layers architecture.md forbids: `[{file, line, spec, layer, imports}]`, `file` relative
+ * to `root`, `imports` the forbidden layer the specifier resolves into.
+ */
+function layering({ root = EXT_ROOT } = {}) {
+    const found = [];
+    for (const [layer, forbidden] of Object.entries(FORBIDDEN_IMPORTS)) {
+        for (const file of modulesBelow(root, layer)) {
+            const text = fs.readFileSync(path.join(root, file), 'utf8');
+            for (const { spec, line } of moduleSpecifiers(text)) {
+                if (!spec.startsWith('.')) { continue; }
+                const target = path.relative(path.join(root, 'src'), path.resolve(path.join(root, path.dirname(file)), spec)).split(path.sep);
+                if (forbidden.includes(target[0])) { found.push({ file, line, spec, layer, imports: target[0] }); }
+            }
+        }
+    }
+    return found;
+}
+
+module.exports = { check, layering, moduleSpecifiers, srcModules, catalogueRows, removedModuleNames, CATALOGUE, FORBIDDEN_IMPORTS };
 
 if (require.main === module) {
-    const report = check();
+    const report = { ...check(), layering: layering() };
     if (process.argv.includes('--json')) {
         process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
     } else {
+        for (const l of report.layering) { process.stdout.write(`layering   ${l.file}:${l.line} imports ${l.spec} (${l.layer}/ must not import ${l.imports}/)\n`); }
         for (const m of report.missing) { process.stdout.write(m.module ? `missing    ${m.folder}${m.module}\n` : `missing    row for ${m.folder}\n`); }
         for (const r of report.removed) { process.stdout.write(`removed    ${r.folder} names ${r.name}, no module of src/ now\n`); }
         for (const r of report.misplaced) { process.stdout.write(`misplaced  ${r.folder} names ${r.name}, a module of ${r.in.join(', ')}\n`); }
         const n = report.missing.length + report.removed.length + report.misplaced.length;
         process.stdout.write(n ? `✖ ${n} finding(s) in ${CATALOGUE}\n` : `✔ ${CATALOGUE} names every module of src/\n`);
+        process.stdout.write(report.layering.length
+            ? `✖ ${report.layering.length} import(s) across layers (architecture.md § Layering)\n`
+            : '✔ services/ imports no handlers/ or tools/, tools/ no handlers/\n');
     }
-    process.exitCode = report.missing.length + report.removed.length + report.misplaced.length ? 1 : 0;
+    process.exitCode = report.missing.length + report.removed.length + report.misplaced.length + report.layering.length ? 1 : 0;
 }

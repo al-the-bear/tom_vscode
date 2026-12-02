@@ -2,13 +2,14 @@
  * The live collaborators the assist runs share (Grill me / Explain in detail
  * on a question, the decision helpers): the config's Assist prompts, the
  * quest's sessions, the base session the work runs in, and the ANTHROPIC
- * panel's send. Loaded lazily: the stores and the router pull in the manager
- * layer.
+ * panel's send (a host port, services/hostPorts.ts). Loaded lazily: the stores
+ * pull in the manager layer.
  */
 
 import * as vscode from 'vscode';
 import type { AssistPromptsSection } from '../utils/assistPrompts';
 import { discardSessionCompletely } from './temporarySessions';
+import { hostPort } from './hostPorts';
 
 export interface AssistLiveDeps {
     workspaceRoot: string;
@@ -47,11 +48,8 @@ export function liveAssistDeps(context: vscode.ExtensionContext): AssistLiveDeps
         createSession: (folder, name, opts) => sessions.createSession(folder, name, opts),
         // A temporary session leaves nothing: file, in-memory conversation, storage (temporarySessions.ts).
         deleteSession: (folder, name) => { discardSessionCompletely(folder, paths.WsPaths.getWorkspaceQuestId(), name); },
-        send: async (prompt, session, source, hooks) => {
-            const { runAnthropicSend } = require('../handlers/sendToChatRouter.js') as typeof import('../handlers/sendToChatRouter');
-            const outcome = await runAnthropicSend(context, prompt, { session, source, ...(hooks?.onChatItem ? { onChatItem: hooks.onChatItem } : {}) });
-            return { ok: outcome.ok, error: outcome.error, rejected: outcome.rejected, ...(outcome.chatItemId ? { chatItemId: outcome.chatItemId } : {}) };
-        },
+        // The ANTHROPIC panel's send: a host port (services/hostPorts.ts).
+        send: (prompt, session, source, hooks) => hostPort('chatSend')(context, prompt, { session, source, ...(hooks?.onChatItem ? { onChatItem: hooks.onChatItem } : {}) }),
     };
 }
 /* eslint-enable @typescript-eslint/no-require-imports */
@@ -66,12 +64,11 @@ export function liveAssistProgress(): import('./questionAssist').AssistProgressP
     /* eslint-disable @typescript-eslint/no-require-imports */
     const { assistProgress } = require('./assistProgress.js') as typeof import('./assistProgress');
     const waits = require('./userWaits.js') as typeof import('./userWaits');
-    const { cancelAnthropicSendOfChatItem } = require('../handlers/sendToChatState.js') as typeof import('../handlers/sendToChatState');
     /* eslint-enable @typescript-eslint/no-require-imports */
     return {
         begin(info) {
             // Its own chat send only (the one shown as its chat item): sends in other sessions run on.
-            const id = assistProgress.start(info, () => { const chat = assistProgress.chatItemOf(id); if (chat) { cancelAnthropicSendOfChatItem(chat); } });
+            const id = assistProgress.start(info, () => { const chat = assistProgress.chatItemOf(id); if (chat) { hostPort('cancelChatSend')(chat); } });
             const sync = (): void => {
                 const chat = assistProgress.chatItemOf(id);
                 if (chat) { assistProgress.setWaiting(id, waits.queueItemWaits().has(chat)); }

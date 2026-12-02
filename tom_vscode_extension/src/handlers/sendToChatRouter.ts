@@ -34,6 +34,15 @@ import {
 import { trackChatSend, isRunningChatItem } from './chatQueueTracking';
 import { runInProcessPosition, type ProcessRun } from '../services/processRunContext';
 import { needsRunContext } from '../utils/chatPanelRuns';
+import { silenceBanner, type WorkspaceSilence } from '../services/workspaceSilence';
+
+/** The silence this window keeps, if any (the queue may not be up yet). */
+function silencedWorkspace(): WorkspaceSilence | undefined {
+    try {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        return (require('../managers/promptQueueManager') as typeof import('../managers/promptQueueManager')).PromptQueueManager.instance.silence;
+    } catch { return undefined; }
+}
 
 export type SendToChatTarget = 'anthropic';
 
@@ -130,6 +139,8 @@ export async function runAnthropicSend(
         run?: string;
         /** Told the prompt queue entry the turn is shown as, as soon as it is made (an assist's overlay follows its waits). */
         onChatItem?: (chatItemId: string) => void;
+        /** The profile the turn runs with instead of the panel's (a todo's own profile, vscimpb174). */
+        profileId?: string;
     },
 ): Promise<SendToChatOutcome> {
     if (!prompt || !prompt.trim()) {
@@ -138,6 +149,11 @@ export async function runAnthropicSend(
     // Another window migrated the workspace: no new chat send until this window reloads (vscimpb142d).
     const refusal = chatSendRefusal();
     if (refusal) { return { target: 'anthropic', ok: false, refused: true, error: refusal }; }
+    // The workspace is silenced for a reconcile (vscimpb187): the chat still sends, with a warning.
+    const silence = silencedWorkspace();
+    if (silence) {
+        void vscode.window.showWarningMessage(`The workspace is silenced for a reconcile (${silenceBanner(silence)}): this prompt is sent all the same — anything it writes may meet the reconcile.`);
+    }
     // When the caller didn't supply a cancellation token (the command / file
     // menus and the Telegram `send_prompt` path), own a CTS here so the send is
     // interruptible — otherwise `/cancel_chat` would have nothing to cancel. A
@@ -191,7 +207,7 @@ export async function runAnthropicSend(
         // its active selection into workspaceState; fall back to the default /
         // first profile when nothing has been selected yet (the panel always
         // opens with something selected — that selection drives this path).
-        const activeProfileId = context.workspaceState.get<string>(ACTIVE_ANTHROPIC_PROFILE_KEY, '');
+        const activeProfileId = opts?.profileId || context.workspaceState.get<string>(ACTIVE_ANTHROPIC_PROFILE_KEY, '');
         const resolved = resolveAnthropicTargets({ profileId: activeProfileId || undefined });
         if ('error' in resolved) {
             return { target: 'anthropic', ok: false, error: resolved.error };

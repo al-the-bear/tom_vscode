@@ -51,7 +51,6 @@
   <span id="contextSummary" class="context-summary"></span>
   <button class="ctx-btn-icon" onclick="openChatVariables()" title="Chat Variables"><span class="codicon codicon-symbol-key"></span></button>
   <button class="ctx-btn-icon" onclick="openTemplateEditor()" title="Prompt Templates"><span class="codicon codicon-file-code"></span></button>
-  <button class="ctx-btn-icon" onclick="openQueueTemplates()" title="Queue Templates"><span class="codicon codicon-symbol-file"></span></button>
   <button class="ctx-btn-icon" id="recentPromptsBtn" onclick="openRecentPrompts()" title="Recent Prompts: the last 100 prompts the queue sent in this quest, with their answers"><span class="codicon codicon-history"></span></button>
   <button class="ctx-btn-icon" id="makeDefaultBtn" onclick="makeRunSettingsDefault()" title="Make this run's settings the default for new runs"><span class="codicon codicon-pinned"></span></button>
 </div>
@@ -61,6 +60,7 @@
 </div>
 <div class="toolbar">
   <button class="ctx-btn-icon" onclick="toggleAddForm()" title="Add to Queue"><span class="codicon codicon-add"></span></button>
+  <button class="ctx-btn-icon" id="addControlItemBtn" onclick="addControlItem()" title="+ Control item: start, pause, interrupt or resume a run (of this window or another open window), silence or unsilence the workspace around a reconcile, notify you, wait (for a todo, a run, a barrier, a time, your Continue), or set a variable, a guideline choice or night mode, proceed a run, refresh the quest, send to another quest — queued at the end of this run; never sent to a model"><span class="codicon codicon-zap"></span></button>
   <button class="ctx-btn-icon" id="autoSendBtn" onclick="toggleAutoSend()" title="Auto-Send"><span class="codicon codicon-play"></span></button>
   <button class="ctx-btn-icon" id="autoStartBtn" onclick="toggleAutoStart()" title="Auto-Start (enable auto-send on extension load)"><span class="codicon codicon-rocket"></span></button>
   <button class="ctx-btn-icon" id="autoPauseBtn" onclick="toggleAutoPause()" title="Auto-Pause (pause when queue empties)"><span class="codicon codicon-debug-pause"></span></button>
@@ -75,7 +75,7 @@
   <button class="ctx-btn-icon ctx-btn-double" id="clearErrorsBtn" onclick="clearErrors()" title="Delete errors: remove every item in error state"><span class="codicon codicon-trash"></span><span class="codicon codicon-error"></span></button>
   <button class="ctx-btn-icon ctx-btn-double" id="clearSentBtn" onclick="clearSent()" title="Clear sent: remove the items that were sent"><span class="codicon codicon-trash"></span><span class="codicon codicon-check-all"></span></button>
   <button class="ctx-btn-icon ctx-btn-double" id="clearAllBtn" onclick="clearAll()" title="Clear all: remove every item of this run"><span class="codicon codicon-trash"></span><span class="codicon codicon-layers"></span></button>
-  <button class="ctx-btn-icon" id="chatOnlyBtn" onclick="toggleChatOnly()" aria-pressed="false" title="From the chat panel only: show only the items queued from the @CHAT panel (its Save to Queue and Queue next buttons) and its chat sends"><span class="codicon codicon-comment-discussion"></span></button>
+  <button class="ctx-btn-icon" id="chatOnlyBtn" onclick="toggleChatOnly()" aria-pressed="false" title="From the chat panel only: show only the items queued from the @CHAT panel (its Save to Queue, Queue on top and Queue next buttons) and its chat sends"><span class="codicon codicon-comment-discussion"></span></button>
   <button class="ctx-btn-icon" id="collapseAllBtn" onclick="collapseAll()" title="Collapse all items"><span class="codicon codicon-collapse-all"></span></button>
   <button class="ctx-btn-icon" id="expandAllBtn" onclick="expandAll()" title="Expand all items"><span class="codicon codicon-expand-all"></span></button>
   <span id="countLabel" style="margin-left:auto; font-size:0.85em; opacity:0.7;"></span>
@@ -123,12 +123,18 @@
 <div id="questRefreshBanner" role="status" style="display:none;margin:6px 0;padding:8px 12px;border-radius:4px;background:#b5730a;color:#fff;font-size:0.9em;font-weight:600;">
   🔄 Quest refresh is running… configure in the Extension Status Page
 </div>
+<!-- The workspace silence of a control item (vscimpb187): who silenced it and since when, and Lift silence. main.js shows it from state.silence. -->
+<div id="silenceBanner" class="silence-banner" role="status" style="display:none;">
+  <span class="codicon codicon-mute"></span> <span id="silenceBannerText"></span>
+  <button type="button" id="liftSilenceBtn" onclick="liftSilence()" title="Lift the silence in every window: the runs it paused resume (a run you had paused stays paused), what it held is released">Lift silence</button>
+</div>
 <div class="queue-list" id="queueList"><div class="empty">Loading…</div></div>
 </div>
 <noscript><div class="empty" style="color:var(--vscode-errorForeground,#f85149);">JavaScript is disabled in this webview.</div></noscript>
 
 <script src="{{sharedUri}}/mdOverlay.js"></script>
 <script src="{{sharedUri}}/aspectPicker.js"></script>
+<script src="{{sharedUri}}/todoLinks.js"></script>
 <script src="{{sharedUri}}/queueEntryUtils.js"></script>
 <script src="{{sharedUri}}/queueEntryRenderFunctions.js"></script>
 <script src="{{sharedUri}}/queueEntryMessageHandlers.js"></script>

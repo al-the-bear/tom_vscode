@@ -31,10 +31,15 @@
  *
  * Listings are cached per root for {@link CACHE_MS}; `fresh` skips the cache.
  *
+ * buildkit does not descend into a nested buildkit workspace (a folder with its
+ * own `buildkit_master.yaml`): {@link findNestedWorkspaceRoots} finds them and
+ * {@link listWorkspaceTreeProjects} lists a root with every one merged in.
+ *
  * vscode-free.
  */
 
 import * as fs from 'fs';
+import * as path from 'path';
 import { listProjectsJs } from './projectListingJs';
 import { getCurrentPlatform } from '../utils/executableResolver';
 import { currentDartBinariesConfig, dartBinariesExtensionRoot, runBinaryFile, type DartBinariesConfig } from './dartBinariesStatus';
@@ -51,7 +56,7 @@ export interface WorkspaceProject {
     /** Relative to the workspace root, `/` separators. */
     path: string;
     absolutePath: string;
-    /** `dart`, `typescript`, `javascript`, `python`, `java`, `go`, `rust`, `c`, `cpp`. */
+    /** `dart`, `typescript`, `javascript`, `python`, `java`, `go`, `rust`, `scala`, `c`, `cpp`. */
     language: string;
     /** The primary nature, e.g. `flutter`, `dart_package`, `python`. */
     type: string;
@@ -396,4 +401,103 @@ export function scriptingProjectInfo(p: WorkspaceProject, workspaceRoot: string,
         natures: [...p.natures],
         isSubWorkspace: isSubWorkspace(p, workspaceRoot, exists),
     };
+}
+
+// ── Nested buildkit workspaces (vscimpb192) ──────────────────────────────────
+// buildkit does not descend into a folder that holds a `buildkit_master.yaml`
+// of its own: a listing in a Tom root stops at a workspace folder below it (the
+// agent container). The tree's projects are the root's listing plus a listing
+// in each such nested workspace.
+
+/** The file that makes a folder a buildkit workspace. */
+export const BUILDKIT_MASTER_FILE = 'buildkit_master.yaml';
+
+/** How deep below a root nested workspaces are looked for. */
+export const NESTED_WORKSPACE_DEPTH = 8;
+
+/** Folders never looked into for nested workspaces (besides `.`-folders; symbolic links are not followed). */
+const NESTED_SCAN_SKIPPED = new Set(['ztmp', 'node_modules', 'build', 'out', 'dist', 'target', 'coverage', '_ai']);
+
+/**
+ * The buildkit workspaces below [root] (absolute, sorted): every folder holding a
+ * `buildkit_master.yaml`, the root itself not counted, down to [maxDepth]
+ * levels. A nested workspace is looked into too: buildkit does not descend into
+ * one inside it either.
+ */
+export function findNestedWorkspaceRoots(root: string, maxDepth = NESTED_WORKSPACE_DEPTH): string[] {
+    const found: string[] = [];
+    const visit = (dir: string, depth: number): void => {
+        if (depth > maxDepth) { return; }
+        let entries: fs.Dirent[];
+        try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+        for (const e of entries) {
+            if (!e.isDirectory() || e.name.startsWith('.') || NESTED_SCAN_SKIPPED.has(e.name)) { continue; }
+            const child = path.join(dir, e.name);
+            if (isFileOnDisk(path.join(child, BUILDKIT_MASTER_FILE))) { found.push(child); }
+            visit(child, depth + 1);
+        }
+    };
+    visit(path.resolve(root), 1);
+    return found.sort();
+}
+
+/** One nested workspace's listing, as the tree listing reports it. */
+export type NestedListingStatus =
+    | { root: string; ok: true; source: 'buildkit'; binary: string; count: number }
+    | { root: string; ok: true; source: 'javascript'; fallback: ListingFallback; count: number }
+    | { root: string; ok: false; error: string };
+
+/** The root's listing with the nested workspaces' projects merged in, and how each nested one was listed. */
+export type TreeProjectListing = ProjectListing & { nested: NestedListingStatus[] };
+
+/**
+ * The projects of [root] and of every nested buildkit workspace below it
+ * ([options.nestedRoots], default {@link findNestedWorkspaceRoots}; [options.includeNested]
+ * leaves some out), each listed with {@link listWorkspaceProjects} (cached per
+ * root). A nested project's `path` is made relative to [root]; a project listed
+ * twice (by its absolute path) counts once, the first listing's. A nested
+ * listing that fails is reported in `nested` and the others are kept; when the
+ * root's own listing fails, so does the tree's.
+ */
+export async function listWorkspaceTreeProjects(
+    root: string,
+    options: ListingOptions & { nestedRoots?: string[]; includeNested?: (absRoot: string) => boolean } = {},
+): Promise<TreeProjectListing> {
+    const { nestedRoots, includeNested, ...listingOptions } = options;
+    const nested = (nestedRoots ?? findNestedWorkspaceRoots(root)).filter((r) => !includeNested || includeNested(r));
+    const [main, ...others] = await Promise.all([root, ...nested].map((r) => listWorkspaceProjects(r, listingOptions)));
+    const statuses: NestedListingStatus[] = others.map((l, i): NestedListingStatus => {
+        if (!l.ok) { return { root: nested[i], ok: false, error: l.error }; }
+        return l.source === 'buildkit'
+            ? { root: nested[i], ok: true, source: 'buildkit', binary: l.binary, count: l.projects.length }
+            : { root: nested[i], ok: true, source: 'javascript', fallback: l.fallback, count: l.projects.length };
+    });
+    if (!main.ok) { return { ...main, nested: statuses }; }
+    const seen = new Set<string>();
+    const projects: WorkspaceProject[] = [];
+    const add = (p: WorkspaceProject): void => {
+        const key = pathKey(p.absolutePath);
+        if (seen.has(key)) { return; }
+        seen.add(key);
+        projects.push(p);
+    };
+    main.projects.forEach(add);
+    for (const l of others) {
+        if (!l.ok) { continue; }
+        for (const p of l.projects) {
+            add({ ...p, path: path.relative(root, p.absolutePath).split(path.sep).join('/') || '.' });
+        }
+    }
+    return { ...main, projects, nested: statuses };
+}
+
+/** The nested listings as a tool answers them: each root relative to [root] (`/`), with its count, or why it failed. */
+export function nestedListingSummary(root: string, nested: readonly NestedListingStatus[]): Array<Record<string, unknown>> {
+    return nested.map((n) => {
+        const rel = path.relative(root, n.root).split(path.sep).join('/') || '.';
+        if (!n.ok) { return { root: rel, error: n.error }; }
+        return n.source === 'buildkit'
+            ? { root: rel, count: n.count, discoveredFrom: PROJECTS_SOURCE, binary: n.binary }
+            : { root: rel, count: n.count, discoveredFrom: PROJECTS_SOURCE_JS, fallback: n.fallback };
+    });
 }

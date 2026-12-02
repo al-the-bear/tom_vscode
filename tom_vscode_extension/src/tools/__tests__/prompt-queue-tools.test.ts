@@ -935,3 +935,62 @@ describe('TODO and GROUP items through the tools', () => {
         assert.ok(!(props.required ?? []).includes('text'), 'text is optional with todo / group');
     });
 });
+
+describe('control items through tomAi_addQueueItem (vscimpb187)', () => {
+    test('QCT-1: a control item is queued with its label and text, never as a prompt', async () => {
+        const access = makeAccess();
+        const enqueued: EnqueueInput[] = [];
+        const original = access.enqueue.bind(access);
+        access.enqueue = async (input) => { enqueued.push(input); return original(input); };
+        const r = JSON.parse(await addQueueItemImpl(access, { control: { kind: 'run-pause', run: 'r2' }, run: 'r1', deferSend: false } as never));
+        assert.equal(r.ok, true, JSON.stringify(r));
+        assert.equal(r.label, 'CONTROL · PAUSE RUN r2');
+        assert.deepEqual(r.control, { kind: 'run-pause', run: 'r2' });
+        assert.equal(r.status, 'pending');
+        assert.deepEqual(enqueued[0].control, { kind: 'run-pause', run: 'r2' });
+        assert.equal(enqueued[0].run, 'r1');
+        assert.match(enqueued[0].originalText, /pause run r2/);
+        const notify = JSON.parse(await addQueueItemImpl(access, { control: { kind: 'notify', text: '${run} done', channel: 'telegram' } } as never));
+        assert.equal(notify.status, 'staged', 'staged by default, like every item');
+    });
+
+    test('QCT-2: refusals', async () => {
+        const access = makeAccess();
+        const call = async (input: Record<string, unknown>) => JSON.parse(await addQueueItemImpl(access, input as never));
+        for (const [input, why] of [
+            [{ control: { kind: 'reboot' } }, /kind/],
+            [{ control: { kind: 'process-move' } }, /Proceed/],
+            [{ control: { kind: 'run-pause' } }, /run/],
+            [{ control: { kind: 'run-start', run: '*' } }, /\*/],
+            [{ control: { kind: 'silence', run: 'r1' } }, /`run` makes no sense/],
+            [{ control: { kind: 'notify' } }, /text/],
+            [{ control: { kind: 'notify', text: 'x', channel: 'pigeon' } }, /channel/],
+            [{ control: { kind: 'run-pause', run: 'r2' }, text: 'a prompt' }, /`text` makes no sense with `control`/],
+            [{ control: { kind: 'silence' }, session: 's', role: 'r' }, /`session`, `role` make no sense/],
+        ] as Array<[Record<string, unknown>, RegExp]>) {
+            const r = await call(input);
+            assert.equal(r.ok, false, JSON.stringify(input));
+            assert.equal(r.code, 'invalidControl', JSON.stringify(input));
+            assert.match(r.error, why, JSON.stringify(input));
+        }
+        assert.equal(access._items.length, 0, 'nothing queued');
+        const props = (ADD_QUEUE_ITEM_TOOL.inputSchema as { properties: Record<string, { properties?: Record<string, unknown> }> }).properties;
+        assert.ok(props.control?.properties?.kind, 'the schema has control');
+    });
+
+    test('QCT-3: the further kinds (vscimpb188)', async () => {
+        const access = makeAccess();
+        for (const control of [
+            { kind: 'wait-todo', todo: 'tom_core/abc1' }, { kind: 'wait-time', at: '03:00' }, { kind: 'barrier', name: 'phase2', count: 2 },
+            { kind: 'wait-user', text: 'look' }, { kind: 'set-variable', name: 'v', value: 'x' }, { kind: 'night-mode', on: false, quest: '*' },
+            { kind: 'proceed', run: 'chg1' }, { kind: 'quest-refresh' }, { kind: 'send-to-quest', quest: 'q2', send: { text: 'hi' } },
+        ]) {
+            const r = JSON.parse(await addQueueItemImpl(access, { control } as never));
+            assert.equal(r.ok, true, JSON.stringify([control, r]));
+        }
+        const bad = JSON.parse(await addQueueItemImpl(access, { control: { kind: 'wait-time', at: '03:00', minutes: 5 } } as never));
+        assert.equal(bad.code, 'invalidControl');
+        const kinds = ((ADD_QUEUE_ITEM_TOOL.inputSchema as { properties: Record<string, { properties: Record<string, { enum?: string[] }> }> }).properties.control.properties.kind.enum) ?? [];
+        assert.ok(['wait-todo', 'wait-run', 'barrier', 'wait-time', 'wait-user', 'set-variable', 'set-aspect', 'night-mode', 'proceed', 'quest-refresh', 'send-to-quest'].every((k) => kinds.includes(k)));
+    });
+});

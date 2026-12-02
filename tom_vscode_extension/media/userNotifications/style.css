@@ -71,3 +71,7 @@ body {
 .item-ask-hint { color: var(--vscode-descriptionForeground); }
 .inline-decisions .decision { border-left: 2px solid var(--vscode-charts-yellow, #d29922); padding-left: 6px; }
 .dec-question { white-space: pre-wrap; color: var(--vscode-descriptionForeground); margin: 2px 0; }
+
+/* Todo ids link to the @TOM TODO panel (pefix6, media/shared/todoLinks.js). */
+.todo-id-link { color: var(--vscode-textLink-foreground); text-decoration: underline; cursor: pointer; }
+.todo-id-link:hover { color: var(--vscode-textLink-activeForeground, var(--vscode-textLink-foreground)); }

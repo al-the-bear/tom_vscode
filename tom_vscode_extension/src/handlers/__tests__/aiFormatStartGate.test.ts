@@ -1,5 +1,5 @@
 /**
- * Emergency mode for a workspace not in this build's `_ai` format (services/aiFormatCheckService.ts
+ * Emergency mode for a workspace not in this build's `_ai` format (handlers/aiFormatCheck-handler.ts
  * `aiFormatStartGate`, handlers/minimalMode-handler.ts, media/minimalMode; vscimpb142a), under the vscode stub.
  *
  *   AG-1 the workspace needs the migration: Tom AI does not start (the gate answers true); every webview view
@@ -46,11 +46,11 @@ stubWindow.registerWebviewViewProvider = (id: string, provider: { resolveWebview
 let commands = new Map<string, () => unknown>();
 (stubbed.stub.commands as Record<string, unknown>).registerCommand = (id: string, fn: () => unknown) => { commands.set(id, fn); return { dispose: () => undefined }; };
 
-import { aiFormatStartGate } from '../aiFormatCheckService.js';
+import { aiFormatStartGate } from '../aiFormatCheck-handler.js';
 import { readLocalStamp } from '../../utils/aiFormatMigrationRun.js';
 import { AI_FORMAT_VERSION, writeAiFormatStamp } from '../../utils/aiFormatVersion.js';
 import { hostSlugOf } from '../../utils/hostSlug.js';
-import { setExtensionPath } from '../../handlers/handler_shared.js';
+import { setExtensionPath } from '../handler_shared.js';
 
 setExtensionPath(EXT);
 

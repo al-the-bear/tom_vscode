@@ -20,9 +20,11 @@
 // (options as buttons, the agent's answer marked, a text field each) and the
 // user's words; Send prompt and Give me more details post answerPrompt
 // {kind: 'send' | 'details', key, picks: {<block id>: {letter, text}}, userText}.
-/* global acquireVsCodeApi */
+/* global acquireVsCodeApi, todoLinkApi, todoLinkHtml */
 (function () {
     var vscode = acquireVsCodeApi();
+    // Todo id links (media/shared/todoLinks.js) post through this page's handle.
+    if (typeof todoLinkApi === 'function') { todoLinkApi(vscode); }
     var INIT = window.__INIT__ || {};
     if (INIT.codiconsUri) {
         var link = document.createElement('link');
@@ -79,6 +81,11 @@
         Object.keys(cards).forEach(function (id) { if (!open[id]) { delete cards[id]; } });
     }
     /** The list of the shown tab. */
+    /** A todo id as a link to the @TOM TODO panel (pefix6, media/shared/todoLinks.js); plain text without it. */
+    function todoLink(id, quest, label) {
+        return typeof todoLinkHtml === 'function' ? todoLinkHtml(id, quest, label) : esc(label || id);
+    }
+
     function tabRows() { return (state.tab === 'answers' ? state.answers : state.questions) || []; }
 
     function renderTabs() {
@@ -131,7 +138,7 @@
                 + '<div class="title" title="' + esc(r.title) + '"><span class="codicon codicon-' + (KIND_ICON[r.kind] || 'circle') + '"></span> ' + esc(r.title) + '</div>'
                 + '<div class="meta"><span>' + esc(time(r.time)) + '</span><span class="host">' + esc(hostLabel(r.host)) + '</span><span>' + esc(r.quest) + '</span>'
                 + (r.run ? '<span>run ' + esc(r.run) + '</span>' : '')
-                + (r.todo ? '<span class="todo" title="The todo its item ran">' + esc(r.todo) + '</span>' : '')
+                + (r.todo ? '<span class="todo" title="The todo its item ran">' + todoLink(r.todo, r.quest) + '</span>' : '')
                 + (r.open ? '<span class="open" title="Waiting for your answer' + (r.otherWindow ? ' in another window' : '') + '">open' + (r.otherWindow ? ' · other window' : '') + '</span>' : '')
                 + (r.unanswered ? '<span class="muted" title="Never answered: its window went away">unanswered</span>' : '')
                 + (r.unread ? '<span class="badge">unread</span>' : '')
@@ -146,7 +153,7 @@
             + (a.run ? '<span>run ' + esc(a.run) + '</span>' : '')
             + (a.session ? '<span>session ' + esc(a.session) + '</span>' : '')
             + (a.queueItemId ? '<span>queue item ' + esc(a.queueItemId) + '</span>' : '')
-            + (a.todo ? '<span>todo ' + esc(a.todo) + '</span>' : '')
+            + (a.todo ? '<span>todo ' + todoLink(a.todo, a.quest) + '</span>' : '')
             + (a.tool ? '<span>' + esc(a.tool) + '</span>' : '')
             + '<span class="grow"></span>'
             + (a.stored
@@ -194,7 +201,7 @@
                     + '<span class="name"><span class="id">' + esc(t.id) + '</span>' + (t.title ? ' — ' + esc(t.title) : '') + ' <span class="muted">· ' + esc(t.quest) + (t.file ? ' / ' + esc(t.file) : '') + '</span></span>'
                     + '<button class="btn secondary" data-action="toggleRecord" data-index="' + i + '">' + (expanded[key] ? 'Hide record' : 'Show record') + '</button>'
                     + (t.addedId
-                        ? '<span class="added"><span class="codicon codicon-check"></span> added as ' + esc(t.addedId) + '</span>'
+                        ? '<span class="added"><span class="codicon codicon-check"></span> added as ' + todoLink(t.addedId, t.quest) + '</span>'
                         : '<button class="btn" data-action="addTodo" data-index="' + i + '">Add todo</button>')
                     + '</div>' + (expanded[key] ? '<pre>' + esc(t.record) + '</pre>' : '') + '</div>';
             }).join('');
@@ -299,7 +306,7 @@
             var html = '<section class="dec-todo' + (t.waiting ? ' waiting' : ' done') + (t.editable ? '' : ' read-only') + (t.isNew ? ' new' : '') + '" data-key="' + esc(t.key) + '">'
                 + '<div class="dec-todo-head" data-fold="' + esc(t.key) + '" title="' + (open ? 'Fold' : 'Open') + '">'
                 + '<span class="codicon codicon-chevron-' + (open ? 'down' : 'right') + '"></span>'
-                + '<span class="todo-id" title="' + esc(t.quest + '/' + t.todoId) + '">' + esc(t.todoId) + '</span>'
+                + '<span class="todo-id">' + todoLink(t.todoId, t.quest) + '</span>'
                 + '<b class="dec-todo-title">' + esc(t.title) + '</b>'
                 + '<span class="status status-' + esc(t.status) + '">' + esc(t.status) + '</span>'
                 + (t.waiting ? '' : '<span class="done-mark"><span class="codicon codicon-check"></span> done</span>')
@@ -393,6 +400,16 @@
         var item = ev.target.closest('.item');
         if (item) { vscode.postMessage({ type: 'select', key: item.getAttribute('data-key') }); }
     });
+
+    // A file name of an answer (pefix9; `tomai-file:` hrefs): the host opens it — *.md in the MD Browser, anything
+    // else in the editor. Caught before the webview would follow the href itself.
+    document.addEventListener('click', function (ev) {
+        var a = ev.target && ev.target.closest ? ev.target.closest('a[href^="tomai-file:"]') : null;
+        if (!a) { return; }
+        ev.preventDefault();
+        ev.stopPropagation();
+        vscode.postMessage({ type: 'openFileLink', href: a.getAttribute('href') });
+    }, true);
 
     detail.addEventListener('click', function (ev) {
         // A card's own buttons post through its sink.

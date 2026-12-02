@@ -48,7 +48,7 @@ function chatPanel(saved: Record<string, unknown>): { w: Win; posted: Array<Reco
         setState: (s: Record<string, unknown>) => { state = JSON.parse(JSON.stringify(s)); },
     });
     w.__INIT__ = { questLogs: { html: getQuestLogsHtmlFragment(), config: getQuestLogsClientConfig(['logs']) } };
-    w.eval(media('chatPanel', 'main.js'));
+    w.eval(media('shared', 'accordionLayout.js') + '\n;\n' + media('chatPanel', 'main.js'));
     w.eval(media('questLogs', 'main.js'));
     return { w, posted, state: () => state };
 }

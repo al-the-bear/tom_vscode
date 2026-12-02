@@ -10,7 +10,7 @@
 
 import { checkBuildStatus } from '../services/buildStatusService';
 import { currentDartBinariesStatus, summarizeDartBinaries } from '../services/dartBinariesStatus';
-import { listWorkspaceProjects, projectsSourceOf } from '../services/workspaceProjects';
+import { nestedListingSummary, projectsSourceOf } from '../services/workspaceProjects';
 import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -273,7 +273,7 @@ export type { ChatvarReadInput, ChatvarWriteInput };
 // context (source + requestId) just before the `setCustomBulk` call
 // per spec §8.5 so the change log records which handler triggered
 // each write.
-const liveChatvarAccess: ChatVariablesAccess = {
+export const liveChatvarAccess: ChatVariablesAccess = {
     getRaw(key) { return ChatVariablesStore.instance.getRaw(key); },
     has(key): boolean {
         if (BUILT_IN_CHATVAR_KEYS.has(key)) { return true; }
@@ -391,7 +391,7 @@ export const MEMORY_LIST_TOOL: SharedToolDefinition<MemoryListInput> = {
 // ============================================================================
 
 import { CHAT_ENHANCEMENT_TOOLS } from './chat-enhancement-tools';
-import { LIST_REPOSITORIES_TOOL, liveRepositorySource, workspaceRepos } from './repository-tools';
+import { LIST_REPOSITORIES_TOOL, listWindowTreeProjects, liveRepositorySource, workspaceRepos } from './repository-tools';
 import {
     EDITOR_CONTEXT_TOOLS,
     GET_WORKSPACE_INFO_TOOL as GET_WORKSPACE_INFO_DEF,
@@ -412,7 +412,8 @@ import {
     CLOSE_MD_BROWSER_TOOL, LIST_MD_BROWSER_PANELS_TOOL, MD_BROWSER_TOOLS, OPEN_IN_MD_BROWSER_TOOL, closeMdBrowserImpl,
     listMdBrowserPanelsImpl, markMdBrowserTabs, openInMdBrowserImpl, type CloseMdBrowserInput, type OpenInMdBrowserInput,
 } from './md-browser-tools';
-import { mdBrowserAskDeps, mdBrowserController } from '../handlers/markdownBrowser-handler';
+// The MD Browser's panels are the handlers': tool ports (tools/toolPorts.ts, registered by markdownBrowser-handler.ts).
+import { toolPort } from './toolPorts';
 import { ASK_IN_MD_BROWSER_TOOL, askInMdBrowserImpl, type AskInMdBrowserInput } from './ask-in-md-browser-tool';
 import { recordingAsk, setOpenAskRunner, type OpenAskTool } from '../services/openAskRecord';
 import { getLayout as getWindowLayout } from '../utils/workspaceLayout';
@@ -439,9 +440,12 @@ async function buildLiveWorkspaceInfoSnapshot(opts: { includeGit: boolean; inclu
     let projectsSource: string | null = null;
     let projectsError: string | undefined;
     let projectsFallback: WorkspaceInfoSnapshot['projectsFallback'];
+    let projectsNested: WorkspaceInfoSnapshot['projectsNested'];
     // Listed only when asked for (`include: ["projects"]`): buildkit runs, and the list is large.
     if (root && opts.includeProjects) {
-        const listing = await listWorkspaceProjects(root);
+        // The root and the nested buildkit workspaces below it (vscimpb192).
+        const listing = await listWindowTreeProjects(root);
+        if (listing.nested.length) { projectsNested = nestedListingSummary(root, listing.nested); }
         if (listing.ok) {
             projects = listing.projects;
             projectsSource = projectsSourceOf(listing);
@@ -487,6 +491,7 @@ async function buildLiveWorkspaceInfoSnapshot(opts: { includeGit: boolean; inclu
         projectsSource,
         ...(projectsError ? { projectsError } : {}),
         ...(projectsFallback ? { projectsFallback } : {}),
+        ...(projectsNested ? { projectsNested } : {}),
         git,
         // Checked now, so an agent sees a build installed a moment ago.
         ...(build ? { build } : {}),
@@ -598,12 +603,12 @@ function describeTab(input: unknown): { file: boolean; absolutePath: string | nu
 (LIST_MD_BROWSER_PANELS_TOOL as { execute: (input: Record<string, unknown>) => Promise<string> }).execute =
     (input) => listMdBrowserPanelsImpl({ registry: mdBrowserRegistry, workspaceRoot: WsPaths.wsRoot }, input);
 (OPEN_IN_MD_BROWSER_TOOL as { execute: (input: OpenInMdBrowserInput) => Promise<string> }).execute =
-    (input) => openInMdBrowserImpl(mdBrowserController, input);
+    (input) => openInMdBrowserImpl(toolPort('mdBrowserController'), input);
 (CLOSE_MD_BROWSER_TOOL as { execute: (input: CloseMdBrowserInput) => Promise<string> }).execute =
-    (input) => closeMdBrowserImpl(mdBrowserController, input);
+    (input) => closeMdBrowserImpl(toolPort('mdBrowserController'), input);
 (ASK_IN_MD_BROWSER_TOOL as { execute: (input: AskInMdBrowserInput) => Promise<string> }).execute =
     // Recorded on the queue item while open, so a reload restores it (vscimpb166, services/openAskRecord.ts).
-    (input) => recordingAsk('tomAi_askInMdBrowser', input, () => askInMdBrowserImpl(mdBrowserAskDeps, input));
+    (input) => recordingAsk('tomAi_askInMdBrowser', input, () => askInMdBrowserImpl(toolPort('mdBrowserAskDeps'), input));
 import {
     DIAGNOSTICS_TOOLS,
     GET_ERRORS_TOOL as GET_ERRORS_DEF_INSTALL,
@@ -853,7 +858,7 @@ const liveEditorCloser: EditorCloser = {
 (CLOSE_EDITOR_DEF as { execute: (input: CloseEditorInput) => Promise<string> }).execute =
     (input) => closeEditorImpl(liveEditorCloser, input);
 import { USER_INTERACTION_TOOLS } from './user-interaction-tools';
-import { ASK_USER_LIVE_TOOL } from '../handlers/askUser-handler';
+import { ASK_USER_LIVE_TOOL } from './ask-user-tool';
 import {
     WORKSPACE_EDIT_TOOLS,
     APPLY_EDIT_TOOL as APPLY_EDIT_DEF,

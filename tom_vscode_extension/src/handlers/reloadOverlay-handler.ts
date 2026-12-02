@@ -1,6 +1,6 @@
 /**
  * The reload overlay (vscimpb142b): another window migrated the workspace's
- * `_ai` files while this one runs (services/aiFormatCheckService.ts). Every
+ * `_ai` files while this one runs (handlers/aiFormatCheck-handler.ts). Every
  * run of this window is paused; this page is brought to the front — over the
  * Prompt Queue editor when it is open — saying so, and lists the prompts that
  * were still running (utils/reloadOverlayRows.ts): status and kind label, run,

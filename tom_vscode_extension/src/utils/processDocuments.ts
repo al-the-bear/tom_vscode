@@ -1,7 +1,12 @@
 /**
  * The documents a process position puts in front of the user (vscimpb64): a
- * step or sub-step declares them (`documents:`, each `{path, label}`), the
- * PROCESS view shows one link per document and the process tools name them.
+ * step or sub-step declares them (`documents:`), the PROCESS view shows them
+ * and the process tools name them. Each entry is one labelled document with
+ * one or more files (vscimpb163): `path` one file (its link says the label),
+ * `paths` a written list of files, or `fromVariable` a chat variable holding
+ * several comma-separated paths (e.g. `design-files`) — a group: one link per
+ * file, named by its file name, under the entry's label (`group`). An empty
+ * variable leaves the group with no file (`none yet`).
  *
  * A sub-step without documents of its own takes its step's. A path may hold
  * placeholders, resolved from the position's run:
@@ -38,6 +43,10 @@ export interface DocumentLink {
     unresolved: string[];
     /** For the process editor: the process id (the folder under `_ai/processes/`). */
     processId?: string;
+    /** A file of a group (`paths`, `fromVariable`): the entry's label, which heads the group (vscimpb163). */
+    group?: string;
+    /** A group with no file yet (an unset or empty variable): the link stands for the label alone. */
+    empty?: true;
 }
 
 /** The documents the position declares: the sub-step's when it has its own, else the step's. */
@@ -46,7 +55,15 @@ export function positionDocuments(def: ProcessDefinition | null, state: ProcessS
     const step = findStep(findPhase(def, state.phase), state.step);
     const sub = findSubstep(step, state.substep);
     const own = sub?.documents !== undefined ? sub : step;
-    return (own?.documents ?? []).filter((d) => d && typeof d.path === 'string' && d.path.trim() !== '');
+    return (own?.documents ?? []).filter((d) => !!d && (
+        (typeof d.path === 'string' && d.path.trim() !== '')
+        || (Array.isArray(d.paths) && d.paths.length > 0)
+        || (typeof d.fromVariable === 'string' && d.fromVariable.trim() !== '')));
+}
+
+/** The paths a list variable holds: comma- (or newline-) separated, trimmed, empty ones dropped. */
+export function listVariablePaths(value: string | undefined): string[] {
+    return (value ?? '').split(/[,\n]/).map((p) => p.trim()).filter(Boolean);
 }
 
 /** A variable's value by name; `input.` / `output.` names read the level, the rest the chat variables. */
@@ -95,16 +112,27 @@ export function documentLinks(
     workspaceRoot: string,
     exists: (absPath: string) => boolean,
 ): DocumentLink[] {
-    return docs.map((d) => {
-        const { path: resolved, unresolved } = resolveDocumentPath(d.path.trim(), lookup);
-        const fallbackLabel = path.posix.basename(resolved.split(path.sep).join('/')) || d.path;
-        const label = d.label?.trim() || fallbackLabel;
+    const link = (raw: string, label: string | undefined, group: string | undefined): DocumentLink => {
+        const { path: resolved, unresolved } = resolveDocumentPath(raw.trim(), lookup);
+        const fileName = path.posix.basename(resolved.split(path.sep).join('/')) || raw;
+        // A group's file is named by its file name; a single document by its label.
+        const shownLabel = group !== undefined ? fileName : (label?.trim() || fileName);
+        const inGroup = group !== undefined ? { group } : {};
         if (unresolved.length) {
-            return { label, path: '', absPath: '', opener: documentOpener(resolved).opener, exists: false, unresolved };
+            return { label: shownLabel, path: '', absPath: '', opener: documentOpener(resolved).opener, exists: false, unresolved, ...inGroup };
         }
         const absPath = path.isAbsolute(resolved) ? path.normalize(resolved) : path.join(workspaceRoot, resolved);
         const rel = path.relative(workspaceRoot, absPath);
         const shown = rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel.split(path.sep).join('/') : absPath;
-        return { label, path: shown, absPath, ...documentOpener(shown), exists: exists(absPath), unresolved: [] };
+        return { label: shownLabel, path: shown, absPath, ...documentOpener(shown), exists: exists(absPath), unresolved: [], ...inGroup };
+    };
+    return docs.flatMap((d): DocumentLink[] => {
+        if (typeof d.path === 'string') { return [link(d.path, d.label, undefined)]; }
+        const group = d.label?.trim() || (d.fromVariable ? d.fromVariable : 'Documents');
+        const files = Array.isArray(d.paths) ? d.paths : listVariablePaths(d.fromVariable ? lookup(d.fromVariable.trim()) : undefined);
+        if (!files.length) {
+            return [{ label: group, path: '', absPath: '', opener: 'editor', exists: false, unresolved: [], group, empty: true }];
+        }
+        return files.map((f) => link(f, undefined, group));
     });
 }

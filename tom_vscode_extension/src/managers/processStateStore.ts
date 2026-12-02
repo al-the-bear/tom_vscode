@@ -79,6 +79,8 @@ import {
     roleAfterMove,
     processContextBlock,
     PROCESS_SUBJECT_VARIABLE,
+    presetProcessSubject,
+    processSubjectRefusal,
     processVariableValues,
     type ProcessChange,
     type ProcessChangeResult,
@@ -271,16 +273,21 @@ export class ProcessStateStore {
      * `process` when given (any process, also another than the other runs'),
      * else with no process yet. Selected in this window unless `select` is false.
      */
-    createRun(run: string, process: string | undefined, source: ChangeSource, select = true): ProcessChangeResult {
+    createRun(run: string, process: string | undefined, source: ChangeSource, select = true, subject?: string): ProcessChangeResult {
         const repo = this.repo();
         if (!repo || !this.quest) { return { ok: false, error: 'no quest is active; runs belong to a quest' }; }
         const error = runNameError(run);
         if (error) { return { ok: false, error }; }
         if (repo.hasRun(this.quest, run)) { return { ok: false, error: `the quest ${this.quest} has a run "${run}" already` }; }
+        // A subject is a run parameter: only for a process that declares it (vscimpb156).
+        const subjectRefused = processSubjectRefusal(process ? this.entry(process)?.definition : undefined, process, subject);
+        if (subjectRefused) { return { ok: false, error: subjectRefused }; }
         repo.writeStateStack(this.quest, [{ ...EMPTY_PROCESS_STATE }], run);
         if (process) {
+            // Setting the process presets `process-subject` with the run's name (apply); a subject given replaces it.
             const set = this.withRun(run, () => this.apply({ process }, source));
             if (!set.ok) { repo.deleteRun(this.quest, run); return set; }
+            if (subject !== undefined && subject.trim()) { this.writeSubject(run, subject.trim(), source); }
         }
         // A new run has its default session at once: default@<run>, based on default@default (vscimpb151).
         try { ProcessStateStore.runCreatedHook?.(this.quest, run); } catch { /* the run stands; the session is made when first needed */ }
@@ -327,15 +334,18 @@ export class ProcessStateStore {
         if (!repo || !this.quest) { return { ok: false, error: 'no quest is active; runs belong to a quest' }; }
         const result = this.withRun(plan.run, () => {
             const cleared = this.writeLevels(repo, this.state, [{ ...EMPTY_PROCESS_STATE }], source);
-            if (!cleared.ok || !plan.processAfter) { return cleared; }
+            if (!cleared.ok) { return cleared; }
+            // The plan's chat variables go first: setting the process again presets `process-subject` with the
+            // run's name (vscimpb156), so a Reset Process starts like a new run; a Reset Run sets no process.
+            try {
+                ChatVariablesStore.instance.withRun(plan.run, () => {
+                    for (const v of plan.variables) { ChatVariablesStore.instance.set(v.name, '', source); }
+                });
+            } catch { /* not initialised */ }
+            if (!plan.processAfter) { return cleared; }
             return this.apply({ process: plan.processAfter }, source);
         });
         if (!result.ok) { return result; }
-        try {
-            ChatVariablesStore.instance.withRun(plan.run, () => {
-                for (const v of plan.variables) { ChatVariablesStore.instance.set(v.name, '', source); }
-            });
-        } catch { /* not initialised */ }
         this.journalReset(plan);
         this.reload();
         return { ok: true, state: plan.run === this.run ? this.state : (result as { state: ProcessState }).state };
@@ -859,12 +869,27 @@ export class ProcessStateStore {
         }
         const { nestedEnded: _ended, ...next } = result.state;
         // Another process for the quest leaves every level of the stack: it is the quest's process now.
+        let written: ProcessChangeResult;
         if (change.process !== undefined && change.process !== before.process && this.rawLevels.length > 1) {
             delete next.nested;
-            return this.writeLevels(repo, before, [next], source);
+            written = this.writeLevels(repo, before, [next], source);
+        } else {
+            if (before.nested && next.process === before.process) { next.nested = before.nested; }
+            written = this.commit(repo, before, next, source);
         }
-        if (before.nested && next.process === before.process) { next.nested = before.nested; }
-        return this.commit(repo, before, next, source);
+        // A process set on the run that declares `process-subject`: the run's name, unless it has a subject (vscimpb156).
+        if (written.ok && started) {
+            const preset = presetProcessSubject(this.entry(change.process!)?.definition, this.run, this.subjectOf(this.run));
+            if (preset !== undefined) { this.writeSubject(this.run, preset, source); }
+        }
+        return written;
+    }
+
+    /** Write run `run`'s `process-subject` chat variable (vscimpb156). */
+    private writeSubject(run: string, subject: string, source: ChangeSource): void {
+        try {
+            ChatVariablesStore.instance.withRun(run, () => ChatVariablesStore.instance.set(PROCESS_SUBJECT_VARIABLE, subject, source));
+        } catch { /* not initialised: no chat variables to write */ }
     }
 
     /**

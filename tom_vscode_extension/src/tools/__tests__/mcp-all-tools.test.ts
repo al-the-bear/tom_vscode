@@ -202,7 +202,7 @@ const vscodeStub = installVscodeStub({ workspaceFolders: [WS] });
 (vscodeStub.stub.workspace as Record<string, unknown>).workspaceFile = { fsPath: path.join(WS, `${QUEST}.code-workspace`), scheme: 'file' };
 
 import { buildToolMcpServer, resolveEffectiveMcpTools, type McpToolTrailSink } from '../../handlers/mcpServer-handler.js';
-import { registerIssueProvider, type IssueComment, type IssueItem, type IssueProvider } from '../../handlers/issueProvider.js';
+import { registerIssueProvider, type IssueComment, type IssueItem, type IssueProvider } from '../../services/issueProvider.js';
 import { ToolTrail, setActiveToolTrail } from '../../services/tool-trail.js';
 import { registerSubagentSpawner } from '../planning-tools.js';
 import { ALL_SHARED_TOOLS } from '../tool-executors.js';
@@ -221,6 +221,9 @@ import { readAnswers } from '../../utils/userAnswers.js';
 import { setExtensionLogUri } from '../../utils/outputChannelLogs.js';
 import { loadSendToChatConfig } from '../../utils/sendToChatConfig.js';
 import { ANTHROPIC_CLIENT_UNAVAILABLE, profileKeyStates } from '../../utils/anthropicApiKeyCheck.js';
+import { registerLiveHostPorts } from '../../handlers/hostPortsLive.js';
+// The live tools and services reach the handlers through their ports (services/hostPorts.ts, tools/toolPorts.ts).
+registerLiveHostPorts();
 
 const KEY_ENV = 'TOM_MCP_ALL_TOOLS_KEY';
 const env = { [KEY_ENV]: 'all-tools-secret' };

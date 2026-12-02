@@ -25,6 +25,7 @@ import { WsPaths } from '../utils/workspacePaths';
 import { readLiveAspectSections } from './aspectGuidelinesStore';
 import { liveOwnWorkspaceChoices, liveWorkspaceAspects, setLiveOwnWorkspaceChoices } from './workspaceAspects';
 import { chatPanelChoices, questDefaultChoices, roleLevelChoices, setChatPanelChoices, setQuestDefaultChoices, setWindowSectionChoice, windowChoices } from './aspectChoiceLevels';
+import { hostPort } from './hostPorts';
 
 /** The picker's shared data. */
 export interface AspectPickerState extends AspectCatalogue {
@@ -116,12 +117,11 @@ function liveConditionEvaluate(sections: readonly AspectSection[]): (expression:
 export function liveAspectChoiceWriters(): AspectChoiceWriters {
     const queue = (require('../managers/promptQueueManager') as typeof import('../managers/promptQueueManager')).PromptQueueManager;
     const todos = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
-    const { setSectionChoiceForAllWindows } = require('../handlers/aspectChoiceCommands') as typeof import('../handlers/aspectChoiceCommands');
     const quest = (questId: string | undefined): string => questId || WsPaths.getWorkspaceQuestId();
     return {
         sections: () => readPickerSections().sections,
         setWindow: (section, option) => setWindowSectionChoice(section, option),
-        setAllWindows: (section, option) => setSectionChoiceForAllWindows(section, option),
+        setAllWindows: (section, option) => hostPort('setSectionChoiceForAllWindows')(section, option),
         runChoices: (run) => queue.instance.runQueueSettings(run).guidelines,
         setRun: (choices, run) => queue.instance.setRunGuidelines(choices, run),
         itemChoices: (id) => {

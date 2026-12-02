@@ -35,6 +35,7 @@ import {
     type RemindTodo, type TodoReminderEntry,
 } from '../utils/todoRemind';
 import { describeSnoozeMoment, ringFingerprint, snoozeMoment, type ReminderKind, type SnoozeTarget } from '../utils/todoSnooze';
+import { hostPort } from './hostPorts';
 
 export type { ReminderKind } from '../utils/todoSnooze';
 
@@ -204,23 +205,18 @@ export async function sendDueReminders(
     return { sent: result.sent.map((s) => ({ questId: s.questId, todoId: s.todoId, due: s.due ?? '' })), failed: result.failed };
 }
 
-/** The live port: the quest todo manager and notifyUserLive (both loaded lazily: they pull in vscode). */
+/** The live port: the quest todo manager (loaded lazily: it pulls in vscode) and the reminder notification (a host port). */
 export function liveDueReminderPort(): DueReminderPort {
     /* eslint-disable @typescript-eslint/no-require-imports */
     const manager = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
-    const notifier = require('../tools/chat-enhancement-tools') as typeof import('../tools/chat-enhancement-tools');
     /* eslint-enable @typescript-eslint/no-require-imports */
     return {
         readTodos: (questId) => manager.readAllTodos(questId),
         markReminded: (questId, todoId, due, stamp) => manager.markDueReminded(questId, todoId, due, stamp),
         markRemindSent: (questId, todoId, expected, now) => manager.markRemindSent(questId, todoId, expected, now),
         markReminderEntrySent: (questId, todoId, index, entry, now) => manager.markReminderEntrySent(questId, todoId, index, entry, now),
-        notify: (message, title, snooze) => notifier.notifyUserLive({
-            message, title, channel: 'auto',
-            // Loaded only when a Snooze is offered: the handler pulls in the VS Code UI.
-            // eslint-disable-next-line @typescript-eslint/no-require-imports
-            ...(snooze ? { actions: [(require('../handlers/todoSnooze-handler') as typeof import('../handlers/todoSnooze-handler')).snoozeAction(snooze)] } : {}),
-        }),
+        // The notification and its Snooze are the handlers': a host port (services/hostPorts.ts).
+        notify: (message, title, snooze) => hostPort('notifyTodoReminder')(message, title, snooze),
         readTodo: (questId, todoId) => manager.findTodoById(questId, todoId) as ReminderTodo | undefined,
         snooze: (questId, todoId, target, until) => manager.snoozeTodoReminders(questId, todoId, target, until),
     };

@@ -22,7 +22,7 @@
  * and Send answers it — here directly, in another window through the request
  * channel under the real id; a todo waiting for decisions shows each open
  * decision with a field and its option letters, and Send writes them into the
- * todo (its status out of decision-needed once all are answered).
+ * todo's decisions; its status stays (it leaves decision-needed only by hand).
  *
  * **Answer** (an open ask or a todo waiting for decisions, from any window):
  * an ask of this window opens where it is answered (the Q&A editor; its MD
@@ -38,6 +38,8 @@
  * auto-send on, in its own window (services/windowRequests.ts).
  */
 
+import { TODO_REVEAL_COMMAND } from '../services/todoReveal';
+import { handleRevealTodoMessage } from './handler_shared';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
@@ -53,8 +55,8 @@ import { sendWindowRequest } from '../services/windowRequests';
 import { qaNewCounts } from '../services/qaPageData';
 import { answerRowAsk, answerRowDecisions, revealRowMdAsk, rowAskView, rowDecisions, type RowAskView, type RowDecision, type TodoAccess } from '../services/inlineAnswers';
 import { findTodoById, updateTodo } from '../managers/questTodoManager';
-import { bringWindowToFront } from './windowFront';
 import { WsPaths } from '../utils/workspacePaths';
+import { bringWindowToFront, frontableWindows, handleBringToFrontMessage } from './windowFront';
 
 export const USER_NOTIFICATIONS_VIEW_ID = 'tomAi.userNotifications';
 /** The Q&A editor's command and its alias (handlers/qaPanel-handler.ts), by id: the two handlers do not import each other. */
@@ -110,13 +112,14 @@ export async function openAskOfRow(row: Pick<UserNotificationRow, 'key' | 'windo
 
 /**
  * Answer row `row` from this window: its ask (this window's where it waits, another window's as a stand-in
- * here), or its todo's decisions in the bottom panel's Quest TODO section. Answers what happened, for a message.
+ * here), or its todo's decisions in the @TOM TODO side panel — `tomAi.todo.reveal` switches the panel to the todo's
+ * quest, of any quest, and selects it (pefix7; the bottom panel's Quest TODO section shows the window's quest only).
+ * Answers what happened, for a message.
  */
 export async function answerRow(row: UserNotificationRow, me = thisWindowId()): Promise<{ ok: boolean; message?: string }> {
     if (row.todo) {
-        const { selectTodoInBottomPanel } = await import('./questTodoPanel-handler.js');
-        const shown = await selectTodoInBottomPanel(row.todo.id, undefined, row.todo.quest);
-        return shown ? { ok: true } : { ok: false, message: `Todo ${row.todo.quest}/${row.todo.id} could not be shown in the Quest TODO panel.` };
+        const shown = await vscode.commands.executeCommand<boolean>(TODO_REVEAL_COMMAND, { quest: row.todo.quest, id: row.todo.id });
+        return shown ? { ok: true } : { ok: false, message: `Todo ${row.todo.quest}/${row.todo.id} could not be shown in the @TOM TODO panel.` };
     }
     if (row.state !== 'open' || !row.key) { return { ok: false, message: 'This ask is no longer open.' }; }
     if (row.windowId === me) {
@@ -171,6 +174,21 @@ export async function continueQueueOfRow(row: UserNotificationRow, me = thisWind
         : { ok: false, message: 'The request could not be written.' };
 }
 
+/** Continue the checkpoint (a `wait-user` control item) of row `row`, in its window. */
+export async function continueCheckpointOfRow(row: UserNotificationRow, me = thisWindowId()): Promise<{ ok: boolean; message: string }> {
+    const target = row.continueCheckpoint;
+    if (!target) { return { ok: false, message: 'No checkpoint waits here.' }; }
+    if (target.windowId === me) {
+        const { PromptQueueManager } = await import('../managers/promptQueueManager.js');
+        return PromptQueueManager.instance.continueCheckpoint(target.itemId)
+            ? { ok: true, message: `Checkpoint passed: run ${row.run} goes on.` }
+            : { ok: false, message: 'The checkpoint is no longer waiting.' };
+    }
+    return sendWindowRequest(target.windowId, { type: 'continueCheckpoint', itemId: target.itemId })
+        ? { ok: true, message: `Checkpoint passed in its window (${row.quest || target.windowId}).` }
+        : { ok: false, message: 'The request could not be written.' };
+}
+
 /** The decision answers a row posted: index → text (non-empty strings only). */
 export function decisionAnswers(raw: unknown): Record<number, string> {
     const out: Record<number, string> = {};
@@ -222,7 +240,8 @@ class UserNotificationsViewProvider implements vscode.WebviewViewProvider {
             this.view.badge = open ? { value: open, tooltip: `${open} waiting for your answer` } : undefined;
             if (!this.view.visible) { this.stale = true; return; }
             this.stale = false;
-            void this.view.webview.postMessage({ type: 'state', rows: rowsWithAnswers(rows, thisWindowId()), open, thisWindow: thisWindowId(), qa: windowQaCounts() });
+            // `frontable`: the windows a row's icon can bring to the front (vscimpb172).
+            void this.view.webview.postMessage({ type: 'state', rows: rowsWithAnswers(rows, thisWindowId()), open, thisWindow: thisWindowId(), frontable: frontableWindows(), qa: windowQaCounts() });
         } catch (error) {
             reportException('userNotifications.post', error);
         }
@@ -260,6 +279,10 @@ class UserNotificationsViewProvider implements vscode.WebviewViewProvider {
     private async onMessage(msg: { type?: string; id?: unknown; tab?: unknown; response?: unknown; answers?: unknown }): Promise<void> {
         try {
             if (msg.type === 'ready') { this.post(); return; }
+            // A row's icon: its window to the front (vscimpb172).
+            if (await handleBringToFrontMessage(msg)) { return; }
+            // A todo id link: the todo in the @TOM TODO side panel (pefix6).
+            if (handleRevealTodoMessage(msg)) { return; }
             if (msg.type === 'openQa') { await vscode.commands.executeCommand(SHOW_ANSWERS_COMMAND, { tab: msg.tab === 'decisions' || msg.tab === 'answers' ? msg.tab : 'questions' }); return; }
             if (msg.type === 'dismiss' && typeof msg.id === 'string') { this.dismiss([msg.id]); return; }
             if (msg.type === 'dismissAnswered') { this.dismiss(dismissibleAnsweredIds(currentUserRows())); return; }
@@ -284,6 +307,15 @@ class UserNotificationsViewProvider implements vscode.WebviewViewProvider {
                 if (!row) { return; }
                 const result = answerRowDecisions(row, decisionAnswers(msg.answers), liveTodos);
                 void (result.ok ? vscode.window.showInformationMessage(result.message) : vscode.window.showWarningMessage(result.message));
+                this.soon();
+                return;
+            }
+            if (msg.type === 'continueCheckpoint' && typeof msg.id === 'string') {
+                // A checkpoint of the queue (vscimpb188): here, or sent to its window.
+                const row = currentUserRows().find((r) => r.id === msg.id);
+                if (!row) { return; }
+                const result = await continueCheckpointOfRow(row);
+                void (result.ok ? vscode.window.setStatusBarMessage(`Tom AI: ${result.message}`, 4000) : vscode.window.showWarningMessage(result.message));
                 this.soon();
                 return;
             }

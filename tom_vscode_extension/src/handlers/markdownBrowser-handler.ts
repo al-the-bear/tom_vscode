@@ -89,8 +89,9 @@ import {
     type MdPanelRecord, type MdPanelSettings, type MdTabRef,
 } from '../utils/mdBrowserRestore.js';
 import type { MdBrowserController } from '../tools/md-browser-tools.js';
+import { registerToolPorts } from '../tools/toolPorts.js';
 import { mdBrowserAskSlot, type AskInMdBrowserDeps, type AskMdBar } from '../tools/ask-in-md-browser-tool.js';
-import { readChatQuestionsConfig } from './chatQuestions-config.js';
+import { readChatQuestionsConfig } from '../services/chatQuestionsConfig.js';
 import { answerTextOf, runQuestionAssist, specAnswerEdits, type AssistNotice, type QuestionAssistDeps } from '../services/questionAssist.js';
 import { assistProgress } from '../services/assistProgress.js';
 import { onDocumentWritten } from '../services/documentWrites.js';
@@ -1446,6 +1447,9 @@ export const mdBrowserAskDeps: AskInMdBrowserDeps = {
         take: (label, run) => processActions().runGateDecision(label, run),
     },
 };
+
+// The MD Browser tools (tools/tool-executors.ts) reach the panels through their tool ports.
+registerToolPorts({ mdBrowserController, mdBrowserAskDeps });
 
 /** Grill me / Explain in detail's live collaborators: the shared assist deps and the file. */
 function liveQuestionAssistDeps(context: vscode.ExtensionContext): QuestionAssistDeps {

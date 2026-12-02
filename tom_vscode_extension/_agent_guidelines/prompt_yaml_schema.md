@@ -1,6 +1,6 @@
 # Prompt Queue YAML Schema
 
-This document specifies the YAML schema for prompt queue entries and templates. The schema enables modeling complex multi-prompt flows with gates, follow-ups, and decisions.
+This document specifies the YAML schema for prompt queue entries. The schema enables modeling complex multi-prompt flows with gates, follow-ups, and decisions.
 
 ## File Extensions
 
@@ -8,7 +8,6 @@ This document specifies the YAML schema for prompt queue entries and templates. 
 |-----------|---------|
 | `*.queue.yaml` | Generic prompt queue files |
 | `*.entry.queue.yaml` | Queue entry files (active queue items) |
-| `*.template.queue.yaml` | Prompt template files |
 
 ## File Locations
 
@@ -29,15 +28,7 @@ Example: `mbp_tom_agent_container_260305_143022-a1b2c3_vscode_extension.prompt.e
 
 **Window Sharing**: VS Code windows with the same quest (same `.code-workspace` file) share the same queue.
 
-### Templates
-
-Template files are stored as:
-
-```
-<template-name>.template.queue.yaml
-```
-
-Templates appear queue template custom editor.
+Only `*.entry.queue.yaml` files are read; any other file in the queue folder is left alone.
 
 ## Schema Structure
 
@@ -68,7 +59,7 @@ prompt-queue:
 |-------|------|----------|-------------|
 | `id` | string | Yes | Unique identifier for the queue file |
 | `name` | string | Yes | Human-readable name |
-| `description` | string | No | Description of the queue/template purpose |
+| `description` | string | No | Description of the entry's purpose |
 | `main-prompt` | string | No | Entry point prompt ID when executing the file |
 | `imports` | list | No | Files to import (treated as appended to this file) |
 
@@ -93,7 +84,6 @@ prompt-queue:
 | `metadata.collapsed` | boolean | UI collapse state |
 | `metadata.name` | string | Display name override |
 | `metadata.description` | string | Description override |
-| `metadata.template-name` | string | Template name if this file is a template |
 | `metadata.*` | any | Additional UI state attributes (extensible) |
 
 ### Reference Fields

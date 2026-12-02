@@ -2,9 +2,11 @@
  * The todo `decisions` model — the list of things the user has to decide
  * before a todo can be started.
  *
- * A todo that is waiting on one of these carries the `decision-needed` status;
- * once every entry has a recorded `decision` the todo can move to
- * `not-started` ({@link answerTodoDecision}). The Q&A page's Decisions tab
+ * A todo that is waiting on one of these carries the stored `decision-needed`
+ * status. Answering a decision never changes the status: the todo leaves
+ * `decision-needed` only when the user sets another status, presses the Q and A
+ * editor's Answer done (`releaseDecisions`, {@link releasedStatus}) or an agent
+ * sets one (pefix1). The Q&A page's Decisions tab
  * renders the decisions of the live and archived todos, and answers an open
  * one in place.
  *
@@ -137,60 +139,83 @@ export function releasedStatus(todo: { comprised_of?: unknown }): 'group' | 'not
     return Array.isArray(todo.comprised_of) && todo.comprised_of.length > 0 ? 'group' : 'not-started';
 }
 
-/** What answering one decision of a todo writes: the whole `decisions` list and, when it was the last open one, the status. */
+/** The statuses a todo goes from into `decision-needed` by itself when it gets an open decision. */
+const INTO_DECISION_NEEDED: ReadonlySet<string> = new Set(['not-started', 'in-progress']);
+
+/** How many decisions of a list (in any form the todo files hold) are still open. */
+export function openDecisionCount(raw: unknown): number {
+    return (normaliseTodoDecisions(raw) ?? []).filter((d) => !isDecisionResolved(d)).length;
+}
+
+/**
+ * The status a todo is filed with (pefix1): `decision-needed` when it carries an
+ * open decision and was given no status or `not-started` / `in-progress`; else
+ * the status it was given. Blocked, group and closed todos keep theirs — an
+ * unblocked todo with an open decision becomes `decision-needed` then
+ * (todoBlockingCascade).
+ */
+export function filedStatus(status: string | undefined, decisions: unknown): string | undefined {
+    if (status !== undefined && !INTO_DECISION_NEEDED.has(status)) { return status; }
+    return openDecisionCount(decisions) > 0 ? 'decision-needed' : status;
+}
+
+/**
+ * The status an update moves a todo into by itself (pefix1): `decision-needed`
+ * when the update writes `decisions` with more open entries than the todo had,
+ * names no status of its own, and the todo is `not-started` / `in-progress`.
+ * Undefined otherwise — in particular answering a decision (fewer open entries)
+ * never changes the status; the todo leaves `decision-needed` only by an
+ * explicit status or `releaseDecisions`.
+ */
+export function statusForNewOpenDecision(
+    before: { status?: unknown; decisions?: unknown },
+    updates: { status?: unknown; decisions?: unknown },
+): 'decision-needed' | undefined {
+    if (updates.status !== undefined || updates.decisions === undefined) { return undefined; }
+    if (!INTO_DECISION_NEEDED.has(String(before.status ?? 'not-started'))) { return undefined; }
+    return openDecisionCount(updates.decisions) > openDecisionCount(before.decisions) ? 'decision-needed' : undefined;
+}
+
+/** What answering decisions of a todo writes: the whole `decisions` list (never the status). */
 export interface DecisionAnswerUpdate {
     decisions: TodoDecision[];
-    /** `not-started` when the todo was `decision-needed` and no decision is open any more. */
-    status?: 'not-started';
 }
 
 /**
  * Answer decision `index` of a todo with `answer` (trimmed; the option letter
  * first when the user picked one, `(b) because …`): the decisions with that
- * entry's `decision` set and, when the todo is `decision-needed` and every
- * decision now has its answer, the status `not-started` — the rule the todo
- * tools state (when every decision is answered and the status is
- * `decision-needed`, set it to `not-started` in the same update). Undefined for
+ * entry's `decision` set. The status is not touched — answering the last open
+ * decision leaves a `decision-needed` todo where it is (pefix1). Undefined for
  * an unknown index or an empty answer.
  */
 export function answerTodoDecision(
     raw: unknown,
-    status: string | undefined,
     index: number,
     answer: string,
 ): DecisionAnswerUpdate | undefined {
     const decisions = normaliseTodoDecisions(raw);
     const text = answer.trim();
     if (!decisions || !text || !Number.isInteger(index) || index < 0 || index >= decisions.length) { return undefined; }
-    const next = decisions.map((d, i) => (i === index ? { ...d, decision: text } : d));
-    return {
-        decisions: next,
-        ...(status === 'decision-needed' && !hasUnresolvedDecisions(next) ? { status: 'not-started' as const } : {}),
-    };
+    return { decisions: decisions.map((d, i) => (i === index ? { ...d, decision: text } : d)) };
 }
 
 /**
  * Answer several decisions of a todo at once (USER NOTIFICATIONS' inline
  * answer): `answers` maps a decision's index to its answer; empty answers are
- * skipped. The same rule as {@link answerTodoDecision}: the whole list, the
- * status `not-started` once a `decision-needed` todo has no open decision.
+ * skipped. As {@link answerTodoDecision}: the whole list, never the status.
  * Undefined when nothing was answered (no answer, or every index unknown).
  */
 export function answerTodoDecisions(
     raw: unknown,
-    status: string | undefined,
     answers: Readonly<Record<number, string>>,
 ): DecisionAnswerUpdate | undefined {
     let decisions = normaliseTodoDecisions(raw);
     if (!decisions) { return undefined; }
     let changed = false;
     for (const [key, answer] of Object.entries(answers)) {
-        const next = answerTodoDecision(decisions, undefined, Number(key), answer);
+        const next = answerTodoDecision(decisions, Number(key), answer);
         if (next) { decisions = next.decisions; changed = true; }
     }
     if (!changed) { return undefined; }
-    return {
-        decisions,
-        ...(status === 'decision-needed' && !hasUnresolvedDecisions(decisions) ? { status: 'not-started' as const } : {}),
-    };
+    return { decisions };
 }

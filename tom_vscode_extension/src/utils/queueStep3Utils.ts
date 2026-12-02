@@ -296,7 +296,7 @@ export function parseTodoPrefixPattern(value: unknown): string | undefined {
  * `comprised_of` order (`group:<quest>/<id>`, a GROUP item). All three walk
  * the same way — the per-todo prompt with the todo's record, the claim, the
  * completion check and its continuations, the rules for which todo is sent
- * (open, not blocked, not the user's, decisions answered).
+ * (open, not blocked, not the user's, not decision-needed).
  */
 export type TodoWalk =
     | { kind: 'prefix'; prefix: string }
@@ -933,7 +933,8 @@ export interface DecisionHeldItem {
  * leaves the blocked item held and lets the rest of the queue drain.
  *
  * An item is released when {@link decisionHoldingWalk} finds no todo holding
- * its walk — the todo it was held at had its decisions answered (a later
+ * its walk — the todo it was held at has left `decision-needed` (answering its decisions alone
+ * does not do it; a later
  * `decision-needed` todo of the series holds it again only when the walk
  * reaches it) — which also covers the cases where nothing *can* resolve it: a repeat
  * count that is not a `prefix*` pattern, or a todo set that came back empty.

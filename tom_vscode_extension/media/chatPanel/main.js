@@ -1,4 +1,5 @@
 // @ts-nocheck
+/* global accordionResetShares, accordionUpdateResizeHandles -- media/shared/accordionLayout.js (loaded before this file) */
 /* Chat panel (@CHAT, tomAi.chatPanel) webview client. Externalized verbatim
  * from chatPanel-handler._getScript() — Phase A.3 of the webview restructuring.
  * First-paint data arrives via window.__INIT__; live updates via postMessage.
@@ -525,9 +526,14 @@ function getSectionContent(id) {
                 queueModeToggleHtml('anthropic') +
                 // Default run, default session: the queue's profile, session (default@default) and default template.
                 '<button class="icon-btn" data-action="addToQueue" data-id="anthropic" title="Save to Queue — in the default run (default@default), with the prompt queue&#39;s profile, session and default template"><span class="codicon codicon-add"></span><span class="codicon codicon-list-ordered"></span></button>' +
+                // Queue on top (vscimpb181): the front of the default run's queue, behind the item it is sending (which
+                // finishes its iterations first); staged or pending as the queue mode says.
+                '<button class="icon-btn" data-action="addToQueueTop" data-id="anthropic" title="Queue on top — in the default run (default@default), at the front of its queue, behind the item running; with the prompt queue&#39;s profile, session and default template"><span class="codicon codicon-add"></span><span class="codicon codicon-arrow-up"></span></button>' +
                 // Queue next: pending at the front of the default run's queue, sent next — between two iterations when
                 // the item sending is a loop.
-                '<button class="icon-btn" data-action="addToQueueNext" data-id="anthropic" title="Queue next — in the default run (default@default), sent next, with the prompt queue&#39;s profile, session and default template; when a repeating item is sending, between its iterations"><span class="codicon codicon-add"></span><span class="codicon codicon-arrow-circle-up"></span></button>' +
+                '<button class="icon-btn" data-action="addToQueueNext" data-id="anthropic" title="Queue next — in the default run (default@default), sent next, with the prompt queue&#39;s profile, session and default template; when a repeating item is sending, between its iterations"><span class="codicon codicon-add"></span><span class="codicon codicon-debug-step-out"></span></button>' +
+                // Add control item (pefix11): the queue editor's + Control item flow, into the default run.
+                '<button class="icon-btn" data-action="addControlItem" data-id="anthropic" title="Add control item — in the default run: start, pause, interrupt or resume a run, silence or lift the silence, notify you, wait (for a todo, a run, a barrier, a time, your Continue), or set a variable, a guideline choice or night mode, proceed a run, refresh the quest, send to another quest; never sent to a model"><span class="codicon codicon-add"></span><span class="codicon codicon-zap"></span></button>' +
                 // Agent SDK session: the button names the session the panel sends in; a click opens VS Code's picker
                 // (pick / new / based on). A run switch selects the run's default session (vscimpb151).
                 // Session and run in one field: the session the panel sends in, `<session>@<run>`, its label above, the
@@ -543,7 +549,10 @@ function getSectionContent(id) {
                 '<button class="icon-btn primary" id="anthropic-send-btn" data-action="send" data-id="anthropic" title="Send to Anthropic"><span class="codicon codicon-send"></span></button>' +
                 '<button class="icon-btn" data-action="cancel" data-id="anthropic" title="Stop current Anthropic turn"><span class="codicon codicon-debug-stop"></span></button>' +
                 '<button class="icon-btn" data-action="addToQueuePanelTarget" data-id="anthropic" title="Save to Queue with this panel&#39;s session, run, profile and template"><span class="codicon codicon-account"></span><span class="codicon codicon-list-ordered"></span></button>' +
-                '<button class="icon-btn" data-action="addToQueueNextPanelTarget" data-id="anthropic" title="Queue next with this panel&#39;s session and run — sent next in the panel&#39;s run, with its profile and template; when a repeating item of that run is sending, between its iterations"><span class="codicon codicon-account"></span><span class="codicon codicon-arrow-circle-up"></span></button>' +
+                '<button class="icon-btn" data-action="addToQueueTopPanelTarget" data-id="anthropic" title="Queue on top with this panel&#39;s session and run — at the front of the panel&#39;s run&#39;s queue, behind the item running, with its profile and template"><span class="codicon codicon-account"></span><span class="codicon codicon-arrow-up"></span></button>' +
+                '<button class="icon-btn" data-action="addToQueueNextPanelTarget" data-id="anthropic" title="Queue next with this panel&#39;s session and run — sent next in the panel&#39;s run, with its profile and template; when a repeating item of that run is sending, between its iterations"><span class="codicon codicon-account"></span><span class="codicon codicon-debug-step-out"></span></button>' +
+                // Add control item (pefix11), into this panel's run.
+                '<button class="icon-btn" data-action="addControlItemPanelTarget" data-id="anthropic" title="Add control item — in this panel&#39;s run: start, pause, interrupt or resume a run, silence or lift the silence, notify you, wait (for a todo, a run, a barrier, a time, your Continue), or set a variable, a guideline choice or night mode, proceed a run, refresh the quest, send to another quest; never sent to a model"><span class="codicon codicon-account"></span><span class="codicon codicon-zap"></span></button>' +
                 // The trail, history and memory buttons are in the @CHAT Logs panel, behind its session switch;
                 // the Prompt Queue button is in the status bar below the input.
                 '',
@@ -606,13 +615,14 @@ function getSectionContent(id) {
                 // The quest folder first, then the Prompt Queue and the Status Page; the others as before.
                 '<button class="icon-btn" data-action="revealQuestFolder" data-id="anthropic" title="Show the quest folder (_ai/quests/&lt;quest&gt;) in the Explorer side bar"><span class="codicon codicon-folder-opened"></span></button>' +
                 '<button class="icon-btn" data-action="openQueueEditor" data-id="anthropic" title="Open Prompt Queue"><span class="codicon codicon-inbox"></span></button>' +
+                // The Q and A editor (questions, answers, decisions), right after the Prompt Queue (pefix10).
+                '<button class="icon-btn" data-action="openQaEditor" data-id="anthropic" title="Open Q and A"><span class="codicon codicon-comment-discussion"></span></button>' +
                 '<button class="icon-btn" data-action="openStatusPage" data-id="anthropic" title="Open Extension Status Page"><span class="codicon codicon-dashboard"></span></button>' +
                 '<button class="icon-btn" data-action="openConfigurationEditor" data-id="anthropic" title="Open the Tom AI Configuration editor (every key per layer: user-global, root, workspace, quest, this host)"><span class="codicon codicon-settings"></span></button>' +
                 '<button class="icon-btn" data-action="openChatVariablesEditor" title="Chat Variables Editor"><span class="codicon codicon-symbol-key"></span></button>' +
                 '<button class="icon-btn" data-action="openProcessEditor" title="Process Editor — the processes a quest can follow (_ai/processes)"><span class="codicon codicon-type-hierarchy"></span></button>' +
                 // The role editor (gsel6), the panel's role selected.
                 '<button class="icon-btn" data-action="openRoleEditor" id="anthropic-role-editor-btn" title="Role Editor — the roles a prompt can run as (_ai/roles)"><span class="codicon codicon-person"></span></button>' +
-                '<button class="icon-btn" data-action="openQueueTemplatesEditor" data-id="anthropic" title="Open Queue Templates"><span class="codicon codicon-files"></span></button>' +
                 '<button class="icon-btn" data-action="rebuildHistoryAndMemory" data-id="anthropic" title="Rebuild history and memory: fold what the quest history does not cover yet — the new turns of every host\'s trail and the newly archived todos — into the quest\'s compacted history (_ai/quests/QUEST/history/), and extract memory candidates from the new turns into this host\'s candidates file of the quest memory folder. One run, in chunks of &quot;Run every N rounds&quot;.&#10;&#10;Shift+click or right-click: Rebuild from scratch — asks first, deletes the quest\'s derived history and its watermark, then builds from every host\'s trail and the whole todo archive."><span class="codicon codicon-history"></span></button>' +
                 // Promote memory: shown only with the setting tomAi.memory.promoteMemoryButton (see applyPromoteMemoryButton).
                 '<button class="icon-btn" data-action="promoteMemory" data-id="anthropic" id="anthropic-promote-memory-btn" style="display:none" title="Promote memory: queue a prompt (in this panel\'s run and session, staged or pending as the queue mode says) that presents the memory candidates of every host and promotes the ones you choose into the curated memory files"><span class="codicon codicon-arrow-up"></span></button>' +
@@ -630,6 +640,8 @@ function getSectionContent(id) {
 }
 
 var _rendered = false;
+/** The open sections at the last render (`a|b`): a change resets the widths to equal shares (vscimpb153). */
+var _openKey = '';
 
 /*
  * The action bar's choices as fields (the Prompt Queue editor's style): each select stays the
@@ -742,6 +754,7 @@ function render() {
         html += extensionToolsOverlayHtml();
         container.innerHTML = html;
         _rendered = true;
+        _openKey = sectionsConfig.filter(function(sec) { return isExpanded(sec.id); }).map(function(sec) { return sec.id; }).join('|');
         applyPromoteMemoryButton(!!(window.__INIT__ && window.__INIT__.promoteMemoryButton));
         attachEventListeners();
         linkChatSelects();
@@ -754,8 +767,8 @@ function render() {
             if (!el) {return;}
             var exp = isExpanded(sec.id);
             var pin = isPinned(sec.id);
-            if (exp) { el.classList.remove('collapsed'); el.classList.add('expanded'); el.style.flex = ''; }
-            else { el.classList.remove('expanded'); el.classList.add('collapsed'); el.style.flex = ''; }
+            if (exp) { el.classList.remove('collapsed'); el.classList.add('expanded'); }
+            else { el.classList.remove('expanded'); el.classList.add('collapsed'); }
             var pinBtn = el.querySelector('[data-pin="' + sec.id + '"]');
             if (pinBtn) {
                 if (pin) { pinBtn.classList.add('pinned'); pinBtn.title = 'Unpin'; }
@@ -767,26 +780,19 @@ function render() {
                 }
             }
         });
+        // The set of open sections changed: every open section back to an equal share (vscimpb153).
+        var openKey = sectionsConfig.filter(function(sec) { return isExpanded(sec.id); }).map(function(sec) { return sec.id; }).join('|');
+        if (openKey !== _openKey) { accordionResetShares(container); }
+        _openKey = openKey;
         updateResizeHandles();
     }
 }
 
+/** The resize handles between adjacent expanded sections (media/shared/accordionLayout.js). */
 function updateResizeHandles() {
-    var container = document.getElementById('container');
-    container.querySelectorAll('.resize-handle').forEach(function(h) { h.remove(); });
     var expandedIds = [];
     sectionsConfig.forEach(function(sec) { if (isExpanded(sec.id)) {expandedIds.push(sec.id);} });
-    for (var i = 1; i < expandedIds.length; i++) {
-        var rightEl = container.querySelector('[data-section="' + expandedIds[i] + '"]');
-        if (rightEl) {
-            var handle = document.createElement('div');
-            handle.className = 'resize-handle';
-            handle.dataset.resizeLeft = expandedIds[i - 1];
-            handle.dataset.resizeRight = expandedIds[i];
-            container.insertBefore(handle, rightEl);
-            handle.addEventListener('mousedown', function(e) { startResize(e, this); });
-        }
-    }
+    accordionUpdateResizeHandles(document.getElementById('container'), expandedIds);
 }
 
 // /skill + @file completion is provided by the shared component
@@ -800,7 +806,7 @@ function updateResizeHandles() {
  * SUBMIT_PAUSE_MS after a click; the host also ignores an identical queue add
  * or send within 3 s (src/utils/duplicateSubmitGuard.ts).
  */
-var SUBMIT_ACTIONS = ['send', 'addToQueue', 'addToQueuePanelTarget', 'addToQueueNext', 'addToQueueNextPanelTarget'];
+var SUBMIT_ACTIONS = ['send', 'addToQueue', 'addToQueuePanelTarget', 'addToQueueTop', 'addToQueueTopPanelTarget', 'addToQueueNext', 'addToQueueNextPanelTarget'];
 var SUBMIT_PAUSE_MS = 2000;
 
 function isSubmitButtonPaused(btn) {
@@ -864,31 +870,6 @@ function attachEventListeners() {
     document.querySelectorAll('.placeholder-help-btn').forEach(function(el) { el.addEventListener('click', function() { showPlaceholderPopup(); }); });
 }
 
-var resizing = null;
-var DRAG_THRESHOLD = 5;
-function startResize(e, handle) {
-    e.preventDefault();
-    var leftId = handle.dataset.resizeLeft;
-    var rightId = handle.dataset.resizeRight;
-    var leftEl = document.querySelector('[data-section="' + leftId + '"]');
-    var rightEl = document.querySelector('[data-section="' + rightId + '"]');
-    if (!leftEl || !rightEl) {return;}
-    var startX = e.clientX;
-    var leftWidth = leftEl.offsetWidth;
-    var rightWidth = rightEl.offsetWidth;
-    var dragStarted = false;
-    function onMove(ev) {
-        var dx = ev.clientX - startX;
-        if (!dragStarted) { if (Math.abs(dx) < DRAG_THRESHOLD) {return;} dragStarted = true; handle.classList.add('dragging'); }
-        leftEl.style.flex = '0 0 ' + Math.max(120, leftWidth + dx) + 'px';
-        rightEl.style.flex = '0 0 ' + Math.max(120, rightWidth - dx) + 'px';
-    }
-    function onUp() { if (dragStarted) {handle.classList.remove('dragging');} document.removeEventListener('mousemove', onMove); document.removeEventListener('mouseup', onUp); }
-    document.addEventListener('mousemove', onMove);
-    document.addEventListener('mouseup', onUp);
-}
-function doResize() { /* legacy */ }
-function stopResize() { /* legacy */ }
 
 function handleAction(action, id, slot) {
     switch(action) {
@@ -985,9 +966,15 @@ function handleAction(action, id, slot) {
         case 'cancel': vscode.postMessage({ type: 'cancel', section: id || '' }); break;
         case 'addToQueue': addAnthropicToQueue(false); break;
         case 'addToQueuePanelTarget': addAnthropicToQueue(true); break;
-        case 'addToQueueNext': addAnthropicToQueue(false, true); break;
-        case 'addToQueueNextPanelTarget': addAnthropicToQueue(true, true); break;
+        case 'addToQueueTop': addAnthropicToQueue(false, 'top'); break;
+        case 'addToQueueTopPanelTarget': addAnthropicToQueue(true, 'top'); break;
+        case 'addToQueueNext': addAnthropicToQueue(false, 'next'); break;
+        case 'addToQueueNextPanelTarget': addAnthropicToQueue(true, 'next'); break;
+        // A control item needs no prompt text: the host asks what it does (pefix11).
+        case 'addControlItem': vscode.postMessage({ type: 'addControlItem' }); break;
+        case 'addControlItemPanelTarget': vscode.postMessage({ type: 'addControlItem', usePanelTarget: true }); break;
         case 'openQueueEditor': vscode.postMessage({ type: 'openQueueEditor' }); break;
+        case 'openQaEditor': vscode.postMessage({ type: 'openQaEditor' }); break;
         case 'pickAnthropicSession': vscode.postMessage({ type: 'pickAnthropicSession' }); break;
         case 'pickChatRunSession': vscode.postMessage({ type: 'pickChatRunSession' }); break;
         case 'pickChatRun': vscode.postMessage({ type: 'pickChatRun', section: id }); break;
@@ -1590,11 +1577,12 @@ function applyPromoteMemoryButton(visible) {
     if (btn) { btn.style.display = visible ? '' : 'none'; }
 }
 
-function addAnthropicToQueue(usePanelTarget, next) {
+function addAnthropicToQueue(usePanelTarget, place) {
     // Add a queue item with transport='anthropic'. Without usePanelTarget: the default run, the prompt queue's
     // profile, session (default@default) and default template (vscimpb151). With it: this panel's session,
-    // run, profile and user-message template. `next` queues it pending at the front of that run's queue
-    // instead (sent next; between the iterations of a repeating item that is sending).
+    // run, profile and user-message template. `place` (vscimpb181): unset, the end of that run's queue; `top`, its
+    // front, behind the item running; `next`, pending and sent next (between the iterations of a repeating item
+    // that is sending).
     var text = document.getElementById('anthropic-text');
     text = text ? text.value : '';
     if (!text.trim()) {return;}
@@ -1613,8 +1601,9 @@ function addAnthropicToQueue(usePanelTarget, next) {
         section: 'anthropic',
         slot: ensureSlotState('anthropic').activeSlot,
         ...(usePanelTarget ? { anthropicProfileId: profileId, usePanelTarget: true } : {}),
-        // Queue next is always pending; Save to Queue follows the subpanel's queue mode.
-        ...(next ? { next: true } : { initialStatus: queueInitialStatus('anthropic') }),
+        // Queue next is always pending; Save to Queue and Queue on top follow the subpanel's queue mode.
+        ...(place === 'next' ? { next: true } : { initialStatus: queueInitialStatus('anthropic') }),
+        ...(place === 'top' ? { top: true } : {}),
     });
     // Reset the repeat count to 1 so the next simple prompt isn't accidentally
     // queued again with a leftover (high) repeat count.

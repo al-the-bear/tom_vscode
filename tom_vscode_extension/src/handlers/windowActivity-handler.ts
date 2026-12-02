@@ -16,7 +16,8 @@ import { ACTIVE_ANTHROPIC_PROFILE_KEY } from '../tools/scripting-tools-bridge';
 import { WsPaths } from '../utils/workspacePaths';
 import type { WindowActivity } from '../utils/questWindowStatus';
 import { summarizeQueue } from '../utils/windowActivity';
-import { runActivityEntries, type RunActivityItem } from '../utils/runActivity';
+import { runActivityEntries, type RunActivityExtras, type RunActivityItem } from '../utils/runActivity';
+import { silenceBanner } from '../services/workspaceSilence';
 import { ownInteractions, userInteractions } from '../services/userInteractions';
 import { chatSessionFor } from './sessionPicker';
 
@@ -73,14 +74,18 @@ export function collectWindowActivity(context: vscode.ExtensionContext): WindowA
         const runs = ProcessStateStore.instance?.runs() ?? [];
         let items: readonly RunActivityItem[] = [];
         let pausedRuns: readonly string[] = [];
+        let extras: RunActivityExtras = {};
         try {
             // eslint-disable-next-line @typescript-eslint/no-require-imports
             const { PromptQueueManager } = require('../managers/promptQueueManager') as typeof import('../managers/promptQueueManager');
             items = PromptQueueManager.instance.items as unknown as readonly RunActivityItem[];
             pausedRuns = PromptQueueManager.instance.heldRuns;
+            // Who paused or interrupted a run by a control item, and the silence (vscimpb187).
+            const silence = PromptQueueManager.instance.silence;
+            extras = { notes: PromptQueueManager.instance.controlNotes, ...(silence ? { silenced: silenceBanner(silence) } : {}) };
         } catch { /* the queue is not initialised: every run idle */ }
         if (runs.length) {
-            activity.runs = runActivityEntries(runs, items, ownInteractions(userInteractions.list()), pausedRuns);
+            activity.runs = runActivityEntries(runs, items, ownInteractions(userInteractions.list()), pausedRuns, extras);
         }
     } catch { /* the process store is not initialised */ }
     return activity;

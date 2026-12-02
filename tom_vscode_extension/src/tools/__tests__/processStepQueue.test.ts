@@ -17,7 +17,7 @@
  *        item does not hold; Move on makes the marker's move and removes it
  *   PS-5 Skip removes the open marker of the quest and moves; a set state (tomAi_setProcessState) too
  *   PS-6 a step Proceed runs with no prompt (a user action) moves at once, no marker
- *   PS-7 the marker's move survives the queue file (`process-move`, `process-run` with its proceedId)
+ *   PS-7 the marker's move survives the queue file (`control: {kind: process-move, move}`, `process-run` with its proceedId)
  *   PS-8 conditions (vscimpb36): a step whose `judge:` condition the agent finds false during its Proceed run
  *        (tomAi_setProcessState {leaveOut}) keeps its marker and is left out when the run ends, recorded as the
  *        agent's; Leave out by the user passes an optional step and, by its variable, a conditional one; a
@@ -305,7 +305,8 @@ describe('a process step ends with its queue', () => {
         walk(SANDBOX);
         assert.ok(files.length > 0, 'the queue file holds the marker');
         const text = fs.readFileSync(files[0], 'utf8');
-        assert.match(text, /process-move:/);
+        assert.match(text, /control:\n\s+kind: process-move\n\s+move:/, 'a control item of kind process-move (vscimpb187)');
+        assert.doesNotMatch(text, /^\s*process-move:/m, 'the older key is read, no longer written');
         assert.match(text, new RegExp(`proceedId: ${marker.processRun!.proceedId}`));
         assert.deepEqual(parseProcessMove({ kind: 'proceed', label: 'Proceed', to: 'X' }), { kind: 'proceed', label: 'Proceed', to: 'X' });
         assert.equal(parseProcessMove({ kind: 'proceed' }), undefined);

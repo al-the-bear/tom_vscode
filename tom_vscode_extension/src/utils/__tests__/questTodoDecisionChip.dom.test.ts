@@ -9,6 +9,8 @@
  *   QD-3 the detail form shows the chip beside the status; the stylesheet colours the chip warning yellow
  *   QD-4 the list row's data (todoListItem) carries the summaries of the open decisions, only for a
  *        decision-needed todo
+ *   QD-5 (pefix5) a decision's summary in the detail's Decisions section shows in up to two lines (the stylesheet
+ *        clamps `.qt-decision-summary` to two lines, wrapping) with the full text in its tooltip, kept while typed
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- `open_decisions` is a list-row field like `user_action` */
@@ -82,5 +84,23 @@ describe('todo panel: decision-needed todos', () => {
         const row = todoListItem({ id: 'vbs3', status: 'decision-needed', decisions: [{ summary: 'Which store' }, { summary: 'Settled', decision: '(b)' }, {}] }, 'todos.q.todo.yaml');
         assert.deepEqual(row.open_decisions, ['Which store', '(a decision)']);
         assert.equal(todoListItem({ id: 'vbs1', status: 'not-started', decisions: [{ summary: 'x' }] }, 'f').open_decisions, undefined);
+    });
+
+    test('QD-5: the summary in two lines, the full text in the tooltip', (t) => {
+        const w = setup(t);
+        const long = 'Which store backs the queue: the YAML files beside the quest, a SQLite database per host, or the shared Postgres the runtime will bring';
+        w.qtRenderDetail({ id: 'vbs3', title: 'Pick a backend', status: 'decision-needed', decisions: [{ summary: long, decision_needed: '(a) or (b)' }] });
+        const label = w.document.querySelector('#qt-detail-pane .qt-decision-summary');
+        assert.equal(label.textContent, long);
+        assert.equal(label.getAttribute('title'), long, 'the full text in the tooltip');
+        const rule = /\.qt-decision-summary \{([^}]*)\}/.exec(media('questTodoPanel', 'style.css'))?.[1] ?? '';
+        for (const decl of ['display: -webkit-box', '-webkit-line-clamp: 2', '-webkit-box-orient: vertical', 'overflow: hidden', 'white-space: normal']) {
+            assert.ok(rule.includes(decl), `.qt-decision-summary has ${decl}`);
+        }
+        assert.doesNotMatch(rule, /nowrap/, 'no longer one line');
+        const field = w.document.querySelector('#qt-detail-pane .qt-decision-field[data-qt-decision-field="summary"]');
+        field.value = 'A shorter summary';
+        field.dispatchEvent(new w.Event('input', { bubbles: true }));
+        assert.equal(label.getAttribute('title'), 'A shorter summary', 'the tooltip follows the typing');
     });
 });

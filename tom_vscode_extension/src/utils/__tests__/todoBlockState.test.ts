@@ -34,13 +34,13 @@ describe('whether a todo is blocked', () => {
         // An open blocker, in the quest and in another.
         const open = state({ status: 'not-started', blocked_by: ['open1', 'done1', 'qb/far1'] });
         assert.deepEqual([open.blocked, open.open, open.met, open.releasable], [true, ['open1', 'qb/far1'], ['done1'], false]);
-        assert.equal(open.reason, 'waits for open1 (in-progress), qb/far1 (not-started)');
+        assert.equal(open.reason, 'waits for qa/open1 (in-progress), qb/far1 (not-started)');
         // Completed or cancelled blockers do not block, whatever the status says.
         assert.deepEqual(state({ status: 'not-started', blocked_by: ['done1', 'gone1', 'qb/fardone1'] }).blocked, false);
         const releasable = state({ status: 'blocked', blocked_by: ['done1', 'gone1'] });
         assert.deepEqual([releasable.blocked, releasable.releasable, releasable.reason], [false, true, ''], 'its blockers were completed in the meantime');
         // Nothing that can be read is not met: an unknown id, a bare quest name.
-        assert.equal(state({ status: 'not-started', blocked_by: ['nothing9'] }).reason, 'waits for nothing9 (not found)');
+        assert.equal(state({ status: 'not-started', blocked_by: ['nothing9'] }).reason, 'waits for qa/nothing9 (not found)');
         assert.equal(state({ status: 'not-started', blocked_by: ['qb'] }).reason, 'waits for qb (not found)');
         // Blocked with nothing named, or by a version condition.
         assert.deepEqual([state({ status: 'blocked' }).blocked, state({ status: 'blocked' }).reason], [true, 'is blocked (its status says so; no `blocked_by` names why)']);

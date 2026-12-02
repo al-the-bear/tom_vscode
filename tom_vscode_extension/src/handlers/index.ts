@@ -53,7 +53,6 @@ export { registerChatPanel } from './chatPanel-handler';
 export { registerWsPanel } from './wsPanel-handler';
 export { registerChatVariablesEditorCommand } from './chatVariablesEditor-handler';
 export { registerQueueEditorCommand } from './queueEditor-handler';
-export { registerQueueTemplateEditorCommand } from './queueTemplateEditor-handler';
 export { registerTimedRequestsEditorCommand } from './timedRequestsEditor-handler';
 export { registerGlobalTemplateEditorCommand, openGlobalTemplateEditor } from './globalTemplateEditor-handler';
 export { registerRolesEditorCommands, openRolesEditor } from './rolesEditor-handler';

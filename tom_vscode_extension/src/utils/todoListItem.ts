@@ -46,6 +46,8 @@ export interface TodoListSource {
     role?: string;
     /** The todo's own guideline choices: section → option or `remove` (gsel4). */
     guidelines?: Record<string, string | string[]>;
+    /** The Anthropic profile it is done with (vscimpb174). */
+    profile?: string;
 }
 
 export interface TodoListItem {
@@ -85,6 +87,8 @@ export interface TodoListItem {
     role?: string;
     /** Its own guideline choices, when it has any (the row's guideline indicator, gsel5). */
     guidelines?: Record<string, string | string[]>;
+    /** The profile it is done with, when it names one (the row's profile chip, vscimpb174). */
+    profile?: string;
     sourceFile: string;
 }
 
@@ -149,6 +153,7 @@ export function todoListItem(todo: TodoListSource, sourceFile: string, id: strin
     if (todo.comprised_of?.length) { row.comprised_of = [...todo.comprised_of]; }
     if (todo.user_action === true) { row.user_action = true; }
     if (typeof todo.role === 'string' && todo.role.trim()) { row.role = todo.role.trim(); }
+    if (typeof todo.profile === 'string' && todo.profile.trim()) { row.profile = todo.profile.trim(); }
     if (todo.guidelines && typeof todo.guidelines === 'object' && Object.keys(todo.guidelines).length) { row.guidelines = { ...todo.guidelines }; }
     if (todo.blocking && todo.blocking.length) { row.blocking = todo.blocking; }
     if (todo.repeat && !repeatRuleError(todo.repeat)) {

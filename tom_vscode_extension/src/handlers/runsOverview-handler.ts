@@ -23,8 +23,11 @@ import { registerGatedWebviewViewProvider } from './webviewViewGate';
 import { reportException } from './handler_shared.js';
 import { getLocalFolder, loadAllWindowStates } from './windowStatusPanel-handler';
 import { loadWebviewHtml } from '../utils/webviewLoader';
+import { readWorkspaceSilence, silenceBanner } from '../services/workspaceSilence';
+import { LIFT_SILENCE_COMMAND } from './queueControlHost';
 import { HEARTBEAT_INTERVAL_MS, HEARTBEAT_STALE_MS } from '../utils/windowHeartbeat';
 import { runsOverviewWindows, type RunsOverviewWindow } from '../utils/runActivity';
+import { frontableWindows, handleBringToFrontMessage } from './windowFront';
 
 export const RUNS_OVERVIEW_VIEW_ID = 'tomAi.runsOverview';
 
@@ -82,7 +85,15 @@ class RunsOverviewViewProvider implements vscode.WebviewViewProvider {
     post(): void {
         if (!this.view?.visible) { return; }
         try {
-            void this.view.webview.postMessage({ type: 'runs', windows: currentRunsOverview() });
+            // `canFront`: the window's icon brings it to the front (vscimpb172): alive, its workspace known.
+            const frontable = new Set(frontableWindows());
+            // The workspace silence of a control item (vscimpb187): the banner with Lift silence.
+            const silence = readWorkspaceSilence();
+            void this.view.webview.postMessage({
+                type: 'runs',
+                windows: currentRunsOverview().map((w) => ({ ...w, canFront: frontable.has(w.windowId) })),
+                silence: silence ? silenceBanner(silence) : '',
+            });
         } catch (error) {
             reportException('runsOverview.post', error);
         }
@@ -119,6 +130,9 @@ class RunsOverviewViewProvider implements vscode.WebviewViewProvider {
     private async onMessage(msg: { type?: string; windowId?: string; run?: string }): Promise<void> {
         try {
             if (msg.type === 'ready') { this.post(); return; }
+            if (msg.type === 'liftSilence') { await vscode.commands.executeCommand(LIFT_SILENCE_COMMAND); this.post(); return; }
+            // A window's icon: that window to the front (vscimpb172).
+            if (await handleBringToFrontMessage(msg)) { return; }
             if (msg.type === 'selectRun' && msg.windowId === thisWindowId() && typeof msg.run === 'string') {
                 // eslint-disable-next-line @typescript-eslint/no-require-imports
                 const { ProcessStateStore } = require('../managers/processStateStore') as typeof import('../managers/processStateStore');

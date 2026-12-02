@@ -31,7 +31,8 @@ const stubbed = installVscodeStub({});
 
 // The tool registry first: the handler is one of its members, and loading it alone hits the cycle.
 import '../../tools/tool-executors.js';
-import { ASK_USER_LIVE_TOOL, askUserWithChoices, openQuestionIds } from '../askUser-handler.js';
+import { askUserWithChoices, openQuestionIds } from '../askUser-handler.js';
+import { ASK_USER_LIVE_TOOL } from '../../tools/ask-user-tool.js';
 import { showUserInteractions } from '../userInteractionPanel.js';
 import { userInteractions } from '../../services/userInteractions.js';
 import { runAsQueueItem } from '../../services/userWaits.js';

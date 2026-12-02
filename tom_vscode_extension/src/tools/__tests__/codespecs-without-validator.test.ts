@@ -158,7 +158,7 @@ describe('CodeSpecs without tomspecs', () => {
         const processFile = path.join(WS_ROOT, '_ai', 'processes', 'tom_specs', 'tom_specs.process.yaml');
         if (!fs.existsSync(processFile)) { t.skip('no _ai/processes around this checkout'); return; }
         const yaml = fs.readFileSync(processFile, 'utf8');
-        assert.match(yaml, /When the validate tool answers `outcome: "binaryMissing"`[^\n]*"validation not run: tomspecs missing on <platform>"[^\n]*gate G4 stays unpassed/);
+        assert.match(yaml, /When the validate tool answers `outcome: "binaryMissing"`[^\n]*"validation not run: tomspecs missing on <platform>"[^\n]*gate G4\.1 stays unpassed/);
         assert.match(yaml, /G4-VAL-1 derivation-contract checks pass \(validated on a host that has tomspecs: "validation not run" is not a pass\)/);
     });
 });

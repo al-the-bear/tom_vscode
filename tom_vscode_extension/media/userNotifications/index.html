@@ -9,14 +9,18 @@
   main.js handles their buttons by their data attributes. Codicons are loaded
   by main.js from window.__INIT__.
 -->
+<link rel="stylesheet" href="{{sharedUri}}/windowFront.css">
 <link rel="stylesheet" href="{{baseUri}}/style.css">
 </head>
 <body>
 <div id="bar" class="bar"></div>
 <div id="list"><div class="muted">Loading…</div></div>
 <!-- The queue editor's ask panel (an open question or picker answered in its row). -->
+<script src="{{sharedUri}}/todoLinks.js"></script>
 <script src="{{sharedUri}}/queueEntryUtils.js"></script>
 <script src="{{sharedUri}}/queueEntryRenderFunctions.js"></script>
+<!-- An entry's icon brings its window to the front (vscimpb172). -->
+<script src="{{sharedUri}}/windowFront.js"></script>
 <script src="{{baseUri}}/main.js"></script>
 </body>
 </html>

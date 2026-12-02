@@ -16,20 +16,13 @@ import { userInteractions } from '../services/userInteractions';
 import { initUserInteractionPanel, SHOW_PENDING_QUESTION_COMMAND, showUserInteractions } from './userInteractionPanel';
 import { AskUserRegistry, PendingAsk, AskAnswerSource } from '../services/askUserRegistry';
 import { appendQuestionAsked, appendQuestionLogEntry } from '../services/qaJournal';
-import { readChatQuestionsConfig } from './chatQuestions-config';
+import { readChatQuestionsConfig } from '../services/chatQuestionsConfig';
 import { telegramNotifyTarget } from './telegram-config';
-import {
-    ASK_USER_TOOL as ASK_USER_DEF,
-    AskUserInput,
-    AskUserDeps,
-    askUserImpl,
-    panelAnswer,
-} from '../tools/ask-user-tool';
+import { AskUserDeps, askUserImpl, panelAnswer } from '../tools/ask-user-tool';
 import { NESTED_FOLLOW_UP_LABELS } from '../utils/processStack';
 import { questionText, type AskChoice, type ChoiceContext, type MoveOutcome, type StartOutcome } from '../utils/askChoices';
 import { EMPTY_PROCESS_STATE, type ProcessChange } from '../utils/processDefinition';
-import { SharedToolDefinition } from '../tools/shared-tool-registry';
-import { recordingAsk } from '../services/openAskRecord';
+import { registerToolPorts } from '../tools/toolPorts';
 import { PromptQueueManager, resolveTemplateString } from '../managers/promptQueueManager';
 import { callerSession } from '../tools/session-param';
 import { ASK_MORE_DETAILS_TEMPLATE_ID, type AskPrompt } from '../utils/askPrompts';
@@ -234,6 +227,9 @@ const liveAskUserDeps: AskUserDeps = {
     moreDetailsTemplate: () => resolveTemplateString(ASK_MORE_DETAILS_TEMPLATE_ID),
 };
 
+// The live tool (tools/ask-user-tool.ts ASK_USER_LIVE_TOOL) reaches these deps through its tool port.
+registerToolPorts({ askUserDeps: liveAskUserDeps });
+
 /**
  * Ask through the question panel with choices — the route of the Agent SDK's
  * intercepted AskUserQuestion when it carries `choices`. Answers what
@@ -242,13 +238,6 @@ const liveAskUserDeps: AskUserDeps = {
 export function askUserWithChoices(input: { questions: string[]; title?: string; choices: AskChoice[] }): Promise<string> {
     return askUserImpl(liveAskUserDeps, input);
 }
-
-/** The live `tomAi_askUser` tool with its blocking executor wired in. */
-export const ASK_USER_LIVE_TOOL: SharedToolDefinition<AskUserInput> = {
-    ...ASK_USER_DEF,
-    // Recorded on the queue item while open, so a reload restores it (vscimpb166, services/openAskRecord.ts).
-    execute: (input) => recordingAsk('tomAi_askUser', input, () => askUserImpl(liveAskUserDeps, input)),
-};
 
 /**
  * Show the newest pending question in the Q&A editor, in the Q&A editor.

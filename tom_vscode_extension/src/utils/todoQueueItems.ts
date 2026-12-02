@@ -8,7 +8,7 @@
  * `<prefix>*` walk: the walk prompt with the todo's record appended, the claim
  * (in-progress) when sent, the completion check with its continuations, and
  * the walk's rules for which todo is sent (open, not blocked, not the user's,
- * decisions answered).
+ * not decision-needed).
  *
  * vscode-free and pure.
  */

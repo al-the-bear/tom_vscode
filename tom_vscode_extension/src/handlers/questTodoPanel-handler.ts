@@ -29,6 +29,7 @@ import * as path from 'path';
 import { realPathOf, relativeInside } from '../utils/pathCompare';
 import * as questTodo from '../managers/questTodoManager.js';
 import { todoListItem, withTodoGroups, type TodoListItem } from '../utils/todoListItem';
+import { groupDoNextOrder, prefixDoNextPlan, withDoNext } from '../utils/todoDoNext';
 import { isTodoOverdue, localDate } from '../utils/todoDue';
 import { groupListInfo, questStatusIndex } from '../utils/todoBlockingCascade';
 import { blockersNotAhead, outsideBlockers, outsideBlockersQuestion, type OutsideBlocker } from '../utils/todoBlockState';
@@ -42,7 +43,7 @@ import { WsPaths } from '../utils/workspacePaths';
 import { listRoleNames } from '../utils/roleNames';
 import { applyAspectChoice, aspectPickerState, liveAspectChoiceWriters } from '../services/aspectPickerState';
 import { handleAspectPickerMessage } from './aspectPickerMessages';
-import { storedQueueTarget, storedSendTarget, TODO_PANEL_FRESH_KEY, TODO_PANEL_QUEUE_NEXT_KEY, todoPanelDoneNotificationKey, todoPanelDoneNotificationOn, todoPanelLastQueueTargetKey, todoPanelLastSendTargetKey, todoPanelQueuePosition } from '../utils/todoPanelRunSession';
+import { storedQueueTarget, storedSendTarget, TODO_PANEL_FRESH_KEY, TODO_PANEL_QUEUE_NEXT_KEY, todoPanelDoneNotificationKey, todoPanelDoneNotificationOn, todoPanelLastQueueTargetKey, todoPanelLastSendTargetKey, todoPanelQueuePosition, storedQueuePlace } from '../utils/todoPanelRunSession';
 import { busySessionsOfEntries, defaultTargetQuest, questPickItems, queueTargetSentence, runPickItems, runSessionCandidates, sendSessionPickItems, sessionPickItems, type TodoPickItem, type TodoQueuePosition, type TodoQueueTarget, type TodoRunChoice, type TodoSendTarget } from '../utils/todoQueueTarget';
 import { runQueueSession, runSessionName } from '../utils/runSessions';
 import { isAnthropicSendInFlight } from './sendToChatState.js';
@@ -173,6 +174,8 @@ interface QtPanelState {
     sortFields?: { field: string; asc: boolean }[];
     /** The list grouped by id prefix (default true; the sort picker's Group checkbox). */
     grouped?: boolean;
+    /** The prefix groups ordered by their stem (the sort picker's "Sort groups by stem", vscimpb175; default false). */
+    groupsByStem?: boolean;
     /** Group todo members only under their group todo, not again in their prefix group (the action bar's toggle). */
     hideGroupMembers?: boolean;
     filterState?: {
@@ -390,7 +393,7 @@ function _busyTest(quest: string): (session: string) => boolean {
 /**
  * The flow every queue button of the panel calls (vscimpb139): quest (one with an open window; default the
  * todo's own when it has one, else the window's) → run (with its state) → a free session of the run, the queue
- * default or a new one. Next or end is the panel's Next toggle, never asked. "Last: …" first queues where the last
+ * default or a new one. End, top or next is the panel's queue-place switch, never asked. "Last: …" first queues where the last
  * item went. Escape at any step: none.
  */
 /**
@@ -400,7 +403,7 @@ function _busyTest(quest: string): (session: string) => boolean {
  */
 let _queueToDefaultTarget = false;
 
-/** The Next toggle of the todo panels: every queue button queues next instead of at the end. */
+/** The queue-place switch of the todo panels (vscimpb181): where every queue button queues — the end, the top or next. */
 function _todoQueuePosition(): TodoQueuePosition {
     return todoPanelQueuePosition(_extensionContext?.workspaceState.get(TODO_PANEL_QUEUE_NEXT_KEY));
 }
@@ -412,7 +415,7 @@ function _todoFresh(): boolean {
 
 /**
  * The target of the default queue buttons: the default run of the todo's quest, its default session, at the end —
- * or next with the Next toggle on (`position`).
+ * the top or next as the queue-place switch says (`position`).
  */
 export function defaultTodoQueueTarget(todoQuest: string | undefined, windowQuest: string, position: TodoQueuePosition = 'end'): TodoQueueTarget {
     const quest = todoQuest && !todoQuest.startsWith('__') ? todoQuest : windowQuest;
@@ -480,7 +483,7 @@ async function pickTodoQueueTarget(instance: string, todoQuest: string | undefin
     if (!q) { return undefined; }
     let target: TodoQueueTarget;
     if ('last' in q) {
-        // Where the last item went; next or end is the Next toggle's, as for every queue button.
+        // Where the last item went; end, top or next is the queue-place switch's, as for every queue button.
         target = { ...q.last, position: _todoQueuePosition() };
     } else {
         const quest = q.quest;
@@ -524,10 +527,12 @@ interface TodoQueueEntry {
     repeatCount?: number | string;
     /** The todos the item is about: every item queued from the todo panel names them (an id, ids, `<prefix>*`). */
     todoIdPattern: string;
+    /** The todo's own profile (vscimpb174): the item runs with it. */
+    anthropicProfileId?: string;
 }
 
 /**
- * Queue `entries` at `target`: in this window's queue (`enqueueNext` for next, the end otherwise), or through
+ * Queue `entries` at `target`: in this window's queue (`enqueueNext` for next, `enqueueTop` for top, the end otherwise), or through
  * the target quest's inbox (its window queues them with run, session and position, as TODO / GROUP / plain
  * items). A todo already queued here is offered to be queued again.
  */
@@ -548,12 +553,13 @@ async function deliverTodoQueueEntries(target: TodoQueueTarget, entries: TodoQue
                     ...(e.transport ? { transport: e.transport } : {}),
                     ...(e.repeatCount !== undefined ? { repeatCount: e.repeatCount } : {}),
                     ...(e.todoIdPattern ? { todoIdPattern: e.todoIdPattern } : {}),
+                    ...(e.anthropicProfileId ? { anthropicProfileId: e.anthropicProfileId } : {}),
                     run: target.run,
                     ...(target.session && !target.newSession && !fresh ? { session: target.session } : {}),
                     ...(target.session && target.newSession ? { newSession: { name: target.session } } : {}),
                     // Fresh: a temporary session there, based on the session picked (the run's default without one).
                     ...(fresh && !target.newSession ? { newSession: { basedOn: target.session ?? runDefaultSession(target.run) } } : {}),
-                    ...(target.position === 'next' ? { position: 'next' as const } : {}),
+                    ...(target.position !== 'end' ? { position: target.position } : {}),
                     ..._queuedByFields(target),
                     from: { quest: _windowQuest() || 'default', run: _windowRuns().windowRun, windowId: me.windowId, host: me.host, sentAt: new Date().toISOString() },
                 };
@@ -587,13 +593,16 @@ async function deliverTodoQueueEntries(target: TodoQueueTarget, entries: TodoQue
             ...(e.transport ? { transport: e.transport } : {}),
             ...(e.repeatCount !== undefined ? { repeatCount: e.repeatCount } : {}),
             ...(e.todoIdPattern ? { todoIdPattern: e.todoIdPattern } : {}),
+            ...(e.anthropicProfileId ? { anthropicProfileId: e.anthropicProfileId } : {}),
             run: target.run,
             ...(freshSession ? { session: freshSession, temporarySession: true } : target.session ? { session: target.session } : {}),
             ...(again ? { allowDuplicateTodo: true } : {}),
             ..._queuedByFields(target),
         };
         try {
-            const item = target.position === 'next' ? await queue.enqueueNext(opts) : await queue.enqueue({ ...opts, deferSend: true });
+            const item = target.position === 'next' ? await queue.enqueueNext(opts)
+                : target.position === 'top' ? await queue.enqueueTop({ ...opts, deferSend: true })
+                    : await queue.enqueue({ ...opts, deferSend: true });
             added++;
             if (item.status === 'error') { held = item.error ?? 'it has nothing to walk over'; }
         } catch (err) {
@@ -755,7 +764,7 @@ function _postDoneNotification(): void {
 
 /** Tell every todo view the Next and Fresh toggles' state (one for all of the window's todo panels). */
 function _postQueueToggles(): void {
-    const message = { type: 'qtQueueToggles', next: _todoQueuePosition() === 'next', fresh: _todoFresh() };
+    const message = { type: 'qtQueueToggles', place: _todoQueuePosition(), fresh: _todoFresh() };
     for (const view of [..._doneNotificationViews]) {
         try { void view.postMessage(message); } catch { _doneNotificationViews.delete(view); }
     }
@@ -939,9 +948,13 @@ async function _handleQuestTodoMessage(msg: any, webview: vscode.Webview): Promi
             return true;
         }
         case 'qtSetQueueToggle': {
-            // The Next and Fresh toggles (the bar and a todo's Run row): one state for the window's todo panels.
-            const key = msg.which === 'fresh' ? TODO_PANEL_FRESH_KEY : msg.which === 'next' ? TODO_PANEL_QUEUE_NEXT_KEY : undefined;
-            if (key) { await _extensionContext?.workspaceState.update(key, msg.on === true ? true : undefined); }
+            // The queue-place switch (end / top / next, vscimpb181) and the Fresh toggle (the bar and a todo's Run row):
+            // one state for the window's todo panels.
+            if (msg.which === 'fresh') {
+                await _extensionContext?.workspaceState.update(TODO_PANEL_FRESH_KEY, msg.on === true ? true : undefined);
+            } else if (msg.which === 'place') {
+                await _extensionContext?.workspaceState.update(TODO_PANEL_QUEUE_NEXT_KEY, storedQueuePlace(todoPanelQueuePosition(msg.place)));
+            }
             _postQueueToggles();
             return true;
         }
@@ -1737,8 +1750,13 @@ async function _handleQuestTodoMessage(msg: any, webview: vscode.Webview): Promi
                 return true;
             }
             vscode.window.showInformationMessage(`Renamed ${oldId} → ${typed.trim()}${r.references ? ` (${r.references} reference${r.references === 1 ? '' : 's'} updated)` : ''}.`);
-            post({ type: 'qtRenamed', oldId, todoId: typed.trim() });
+            post({ type: 'qtRenamed', oldId, todoId: typed.trim(), questId });
             _sendTodoDetail(questId, typed.trim(), post, r.file);
+            return true;
+        }
+        case 'qtDoNext': {
+            // A group member's Do next (vscimpb159): it moves so the group's walk takes it next.
+            await _doNext(effectiveQuestId(msg.questId), msg, post);
             return true;
         }
         case 'qtRenameGroup': {
@@ -1771,7 +1789,8 @@ async function _handleQuestTodoMessage(msg: any, webview: vscode.Webview): Promi
                 : '';
             const kept = r.keptArchived ? ` ${r.keptArchived} archived or deleted todo${r.keptArchived === 1 ? '' : 's'} keep the old prefix.` : '';
             vscode.window.showInformationMessage(`Renamed ${r.renames.length} todo${r.renames.length === 1 ? '' : 's'} of ${from} to ${typed.trim()} (${r.references} reference${r.references === 1 ? '' : 's'} updated).${kept}${docs}`);
-            post({ type: 'qtGroupRenamed', renames: r.renames });
+            // The quest the group is in: a list of several quests keeps the selection on its own quest's todo (vscimpb177).
+            post({ type: 'qtGroupRenamed', renames: r.renames, questId });
             return true;
         }
         case 'qtMoveTodosToDestination': {
@@ -2131,6 +2150,33 @@ async function _handleQuestTodoMessage(msg: any, webview: vscode.Webview): Promi
             post({ type: 'qtExtAppAvailable', available: !!extApp });
             return true;
         }
+        case 'qtGetProfiles':
+            // The Profile field's choices (vscimpb174): the window's Anthropic profiles with their model.
+            post({ type: 'qtProfiles', profiles: todoPanelProfiles() });
+            return true;
+        case 'qtSetStackProfile': {
+            // The bar's Profile button (vscimpb174): one profile, or the run's default, for every stacked todo.
+            const entries: Array<{ todoId?: string; sourceFile?: string }> = Array.isArray(msg.todos) ? msg.todos : [];
+            const valid = entries.filter((e) => String(e?.todoId || ''));
+            if (!valid.length || isSessionMode) { return true; }
+            const profiles = todoPanelProfiles();
+            const pick = await vscode.window.showQuickPick([
+                { label: '$(circle-slash) (run default)', description: 'remove the todos\' own profile: they run with the item\'s or the run\'s', value: '' },
+                ...profiles.map((p) => ({ label: p.name || p.id, description: [p.id !== p.name ? p.id : '', p.model ?? ''].filter(Boolean).join(' · '), value: p.id })),
+            ], { title: `The profile ${valid.length} todo${valid.length === 1 ? ' is' : 's are'} done with` });
+            if (!pick) { return true; }
+            const done: string[] = [];
+            const failed: string[] = [];
+            for (const entry of valid) {
+                const todoId = String(entry.todoId);
+                const fp = _resolveArchiveSourcePath(effectiveQuestId(msg.questId), effectiveFile(msg.file), entry.sourceFile, isWorkspaceFileMode, workspaceFilePath);
+                const res = fp ? questTodo.updateTodoInFile(fp, todoId, { profile: pick.value }) : undefined;
+                if (res) { done.push(todoId); } else { failed.push(todoId); }
+            }
+            if (done.length) { vscode.window.showInformationMessage(`${pick.value ? `Profile ${pick.value}` : 'The run\'s default profile'} for ${done.length} todo${done.length === 1 ? '' : 's'}.`); }
+            if (failed.length) { vscode.window.showWarningMessage(`Could not set the profile of: ${failed.join(', ')}`); }
+            return true;
+        }
         case 'qtGetRoles': {
             // The Role field's choices (gsel3): the roles under _ai/roles.
             post({ type: 'qtRoles', roles: listRoleNames(WsPaths.ai('roles')) });
@@ -2165,7 +2211,7 @@ async function _handleQuestTodoMessage(msg: any, webview: vscode.Webview): Promi
                     return true;
                 }
                 const todo = questTodo.findTodoById(questId, todoId);
-                post({ type: 'qtAspectChanged', todoId, guidelines: todo?.guidelines ?? null });
+                post({ type: 'qtAspectChanged', todoId, questId, guidelines: todo?.guidelines ?? null });
                 _sendTodoList(questId, undefined, post);
                 return true;
             }
@@ -2230,13 +2276,20 @@ async function _handleQuestTodoMessage(msg: any, webview: vscode.Webview): Promi
                 vscode.window.showErrorMessage(`Todo not found: ${todoId}`);
                 return true;
             }
+            // The todo's own profile (vscimpb174): one this window does not have is an error naming the todo.
+            const missingProfile = todoProfileMissing(todo);
+            if (missingProfile) {
+                vscode.window.showErrorMessage(missingProfile);
+                return true;
+            }
             const wrappedText = _todoPromptFragment(todo, questId, msg.sourceFile).yaml;
             // "Run default": the item takes its run's default template when it is sent.
             const selectedTemplate = itemTemplateOfChoice(msg.template ? String(msg.template) : undefined);
             if (_isRepeatedTodoAction(`${questId}/${todo.id}`, 'queue', selectedTemplate, `queued: todo ${todo.id}`)) { return true; }
-            // Where it goes: quest → run → free session (vscimpb139); next or end is the Next toggle.
+            // Where it goes: quest → run → free session (vscimpb139); end, top or next is the queue-place switch.
             await queueTodoEntriesWithFlow(instance, _todoQuestOf(questId, msg.sourceFile, todo.id), `todo ${todoId}`, [{
                 todoId: todo.id, text: wrappedText, template: selectedTemplate, todoIdPattern: todo.id,
+                ...(todo.profile ? { anthropicProfileId: todo.profile } : {}),
             }]);
             return true;
         }
@@ -2253,8 +2306,13 @@ async function _handleQuestTodoMessage(msg: any, webview: vscode.Webview): Promi
                 return true;
             }
             if (_isRepeatedTodoAction(`${questId}/${todo.id}`, 'send', String(msg.template || '__none__'), `sent: todo ${todo.id}`)) { return true; }
+            const missingProfile = todoProfileMissing(todo);
+            if (missingProfile) {
+                vscode.window.showErrorMessage(missingProfile);
+                return true;
+            }
             const todoPrompt = buildStackedTodoPrompt([_todoPromptFragment(todo, questId, msg.sourceFile)]);
-            await _sendTodoPromptToChat(todoPrompt, String(msg.template || '__none__'), [todo.id], instance);
+            await _sendTodoPromptToChat(todoPrompt, String(msg.template || '__none__'), [todo.id], instance, todo.profile);
             return true;
         }
         case 'qtQueueTodoGroup': {
@@ -2304,8 +2362,9 @@ async function _handleQuestTodoMessage(msg: any, webview: vscode.Webview): Promi
             }
             // "Run default": the item takes its run's default template when it is sent.
             const selectedTemplate = itemTemplateOfChoice(msg.template ? String(msg.template) : undefined);
-            const prepared: Array<{ text: string; todoId: string }> = [];
+            const prepared: Array<{ text: string; todoId: string; profile?: string }> = [];
             const missing: string[] = [];
+            const missingProfiles: string[] = [];
             for (const entry of entries) {
                 const todoId = String(entry?.todoId || '');
                 const todo = todoId ? _findTodoForPromptAction(questId, todoId, entry?.sourceFile) : undefined;
@@ -2313,7 +2372,14 @@ async function _handleQuestTodoMessage(msg: any, webview: vscode.Webview): Promi
                     missing.push(todoId || '?');
                     continue;
                 }
-                prepared.push({ text: _todoPromptFragment(todo, questId, entry?.sourceFile).yaml, todoId: todo.id });
+                const noProfile = todoProfileMissing(todo);
+                if (noProfile) { missingProfiles.push(noProfile); continue; }
+                prepared.push({ text: _todoPromptFragment(todo, questId, entry?.sourceFile).yaml, todoId: todo.id, ...(todo.profile ? { profile: todo.profile } : {}) });
+            }
+            // A stacked todo naming a profile this window does not have stops the whole stack (vscimpb174, decision 3).
+            if (missingProfiles.length) {
+                vscode.window.showErrorMessage(missingProfiles.join(' '));
+                return true;
             }
             if (!prepared.length) {
                 vscode.window.showErrorMessage(`No stacked todos found (missing: ${missing.join(', ')})`);
@@ -2323,7 +2389,7 @@ async function _handleQuestTodoMessage(msg: any, webview: vscode.Webview): Promi
             // Where they go: one target for the whole stack (vscimpb139).
             const target = await queueTodoEntriesWithFlow(instance, _todoQuestOf(questId, entries[0]?.sourceFile, prepared[0].todoId),
                 `${prepared.length} stacked todo${prepared.length === 1 ? '' : 's'}`,
-                prepared.map(({ text, todoId }) => ({ todoId, text, template: selectedTemplate, todoIdPattern: todoId })));
+                prepared.map(({ text, todoId, profile }) => ({ todoId, text, template: selectedTemplate, todoIdPattern: todoId, ...(profile ? { anthropicProfileId: profile } : {}) })));
             if (target && missing.length) {
                 vscode.window.showInformationMessage(`Skipped missing stacked todos: ${missing.join(', ')}`);
             }
@@ -2342,6 +2408,7 @@ async function _handleQuestTodoMessage(msg: any, webview: vscode.Webview): Promi
             }
             const fragments: StackedTodoFragment[] = [];
             const missing: string[] = [];
+            const profiles = new Set<string>();
             for (const entry of entries) {
                 const todoId = String(entry?.todoId || '');
                 const todo = todoId ? _findTodoForPromptAction(questId, todoId, entry?.sourceFile) : undefined;
@@ -2349,7 +2416,18 @@ async function _handleQuestTodoMessage(msg: any, webview: vscode.Webview): Promi
                     missing.push(todoId || '?');
                     continue;
                 }
+                const missingProfile = todoProfileMissing(todo);
+                if (missingProfile) {
+                    vscode.window.showErrorMessage(missingProfile);
+                    return true;
+                }
+                if (todo.profile) { profiles.add(todo.profile); }
                 fragments.push(_todoPromptFragment(todo, questId, entry?.sourceFile));
+            }
+            // One prompt runs with one profile (vscimpb174): stacked todos naming different ones are sent one by one.
+            if (profiles.size > 1) {
+                vscode.window.showErrorMessage(`The stacked todos name different profiles (${[...profiles].join(', ')}): one prompt runs with one profile. Send them one by one, or queue them (each runs with its own).`);
+                return true;
             }
             if (!fragments.length) {
                 vscode.window.showErrorMessage(`No stacked todos found (missing: ${missing.join(', ')})`);
@@ -2359,7 +2437,7 @@ async function _handleQuestTodoMessage(msg: any, webview: vscode.Webview): Promi
             if (missing.length) {
                 vscode.window.showWarningMessage(`Skipping missing stacked todos: ${missing.join(', ')}`);
             }
-            await _sendTodoPromptToChat(buildStackedTodoPrompt(fragments), String(msg.template || '__none__'), fragments.map((f) => f.ref.split('/').pop() ?? f.ref), instance);
+            await _sendTodoPromptToChat(buildStackedTodoPrompt(fragments), String(msg.template || '__none__'), fragments.map((f) => f.ref.split('/').pop() ?? f.ref), instance, [...profiles][0]);
             return true;
         }
         case 'qtOpenInEditor': {
@@ -2931,7 +3009,9 @@ function _withTodoGroups(list: TodoListItem[], questId: string): TodoListItem[] 
         const questOf = (item: TodoListItem): string | undefined => (questId === '__all_quests__'
             ? (item.sourceFile.includes('/') ? item.sourceFile.split('/')[0] : undefined)
             : questId);
-        return withTodoGroups(list, questOf, groupListInfo(root));
+        // Do next on the members of a prefix group or a group todo (vscimpb159).
+        return withDoNext(withTodoGroups(list, questOf, groupListInfo(root)), questOf,
+            (quest) => questTodo.readAllTodos(quest).map((t) => ({ id: t.id, status: t.status })));
     } catch {
         return list;
     }
@@ -2983,7 +3063,7 @@ function _saveTodo(questId: string, todoId: string, updates: any, post: (m: any)
     if (updates && typeof updates === 'object') { delete updates.filed_by; }
     const onDoneError = _onDoneError(questId, updates?.on_done);
     if (onDoneError) {
-        post({ type: 'qtSaved', success: false, todoId, error: onDoneError });
+        post({ type: 'qtSaved', success: false, todoId, questId, error: onDoneError });
         void vscode.window.showWarningMessage(`After done: ${onDoneError}`);
         return;
     }
@@ -2993,12 +3073,12 @@ function _saveTodo(questId: string, todoId: string, updates: any, post: (m: any)
         const same = todoFormUnchanged(current as unknown as Record<string, unknown>,
             { ...updates, decisions: questTodo.normaliseTodoDecisions(updates.decisions) });
         if (same) {
-            post({ type: 'qtSaved', success: true, todoId });
+            post({ type: 'qtSaved', success: true, todoId, questId });
             return;
         }
     }
     const updated = questTodo.updateTodo(questId, todoId, updates);
-    post({ type: 'qtSaved', success: !!updated, todoId });
+    post({ type: 'qtSaved', success: !!updated, todoId, questId });
     if (updated) _sendTodoList(questId, undefined, post);
 }
 
@@ -3099,7 +3179,8 @@ async function _deleteTodo(questId: string, todoId: string, post: (m: any) => vo
     if (result.error || result.skipped.length) {
         _notifyMoveResult('Deleted', result);
     }
-    post({ type: 'qtDeleted', success: result.moved.length > 0, todoId });
+    // The quest the todo was in (the file resolved): a list of several quests drops only that quest's row (vscimpb177).
+    post({ type: 'qtDeleted', success: result.moved.length > 0, todoId, questId: questTodo.questOfTodoFile(fp) ?? questId });
 }
 
 function _moveTodo(questId: string, todoId: string, targetFile: string, post: (m: any) => void): void {
@@ -3333,6 +3414,12 @@ async function _runTodoButton(
     instance = 'panel',
 ): Promise<void> {
     const anthropic = loadSendToChatConfig()?.anthropic;
+    // The todo's own profile (vscimpb174): a profile this window does not have is an error naming the todo, no fallback.
+    const missingProfile = todoProfileMissing(todo);
+    if (missingProfile) {
+        vscode.window.showErrorMessage(missingProfile);
+        return;
+    }
     const tpl = resolveTodoButtonTemplate(anthropic?.todoButtonTemplates, anthropic?.userMessageTemplates, use);
     if (tpl.missing || !tpl.body) {
         vscode.window.showWarningMessage(`The Todo buttons template "${tpl.id}" (${TODO_BUTTON_TEMPLATE_INFO[use].label}) is not among the Anthropic templates: choose one in the Configuration editor (Todo buttons).`);
@@ -3354,6 +3441,7 @@ async function _runTodoButton(
     if (!sendTarget) { return; }
     const outcome = await _sendTodoInTarget(sendTarget, (session) => runAnthropicSend(ctx, todoPrompt, {
         userMessageTemplate: tpl.body, source: `todo panel: ${use === 'userAction' ? 'guide me' : 'send'}`, session, run: sendTarget.run,
+        ...(todo.profile ? { profileId: todo.profile } : {}),
         // Sent by the panel's buttons: its todo done notification (DP-part-done-notification-1).
         onChatItem: (chatItemId) => { void _recordChatQueuedBy(chatItemId); },
     }));
@@ -3374,7 +3462,82 @@ async function _queueTodo(todo: questTodo.QuestTodoItem, questId: string | undef
         template: tpl.id,
         transport: 'anthropic',
         todoIdPattern: todo.id,
+        ...(todo.profile ? { anthropicProfileId: todo.profile } : {}),
     }]);
+}
+
+/**
+ * Do next on a member (vscimpb159; utils/todoDoNext.ts). `kind: 'prefix'`: todo `todoId` of the walk over its prefix
+ * group gets a new id after the group's in-progress todo (or before its first open one), the user confirming the new
+ * id, then renamed as the todo rename does (references follow, a stub per committed old id). `kind: 'group'`: member
+ * `ref` of group todo `groupId` moves within its `comprised_of`.
+ */
+async function _doNext(questId: string, msg: { kind?: unknown; todoId?: unknown; groupId?: unknown; ref?: unknown }, post: (m: any) => void): Promise<void> {
+    if (!questId || questId.startsWith('__')) { return; }
+    if (msg.kind === 'group') {
+        const groupId = String(msg.groupId || '');
+        const ref = String(msg.ref || '');
+        const group = questTodo.findTodoById(questId, groupId);
+        const root = todoQuestsRoot();
+        if (!group || !root || !ref) {
+            vscode.window.showErrorMessage(`Do next: group ${groupId} of quest ${questId} not found.`);
+            return;
+        }
+        const members = groupListInfo(root).members(questId, group.comprised_of ?? []).map((m) => ({ ref: m.ref, status: m.found ? m.status : undefined }));
+        const order = groupDoNextOrder(members, ref);
+        if (!order) {
+            vscode.window.showWarningMessage(`Do next: ${ref} cannot move in group ${groupId} (it is next already, in progress or closed).`);
+            return;
+        }
+        if (!questTodo.updateTodo(questId, groupId, { comprised_of: order } as never)) {
+            vscode.window.showErrorMessage(`Do next: group ${groupId} could not be written.`);
+            return;
+        }
+        vscode.window.showInformationMessage(`${ref} runs next in group ${groupId}.`);
+        return;
+    }
+    const todoId = String(msg.todoId || '');
+    const prefix = todoIdPrefix(todoId);
+    const all = questTodo.readAllTodos(questId, questTodo.ALL_TODO_FILES);
+    const taken = new Set(all.map((t) => t.id));
+    const live = questTodo.readAllTodos(questId).map((t) => ({ id: t.id, status: t.status }));
+    const plan = prefix ? prefixDoNextPlan(prefix, todoId, live, (id) => !taken.has(id) && !questTodo.todoIdRefusal(id)) : undefined;
+    if (!plan) {
+        vscode.window.showWarningMessage(`Do next: ${todoId} cannot move in ${prefix}* (it is next already, in progress or closed).`);
+        return;
+    }
+    if (!plan.ok) {
+        vscode.window.showErrorMessage(`Do next: ${plan.reason}`);
+        return;
+    }
+    const where = plan.place === 'after' ? `right after ${plan.relativeTo} (in progress)` : `first, before ${plan.relativeTo}`;
+    const before = plan.stillBefore.length ? ` ${plan.stillBefore.join(', ')} still come${plan.stillBefore.length === 1 ? 's' : ''} before it (no free id between).` : '';
+    const ok = await vscode.window.showInformationMessage(
+        `Do next: ${todoId} is renamed to ${plan.newId} so the ${prefix}* walk takes it ${where}. References to it follow; the old id keeps a stub.${before}`,
+        { modal: true }, 'Rename');
+    if (ok !== 'Rename') { return; }
+    const r = questTodo.renameQuestTodo(questId, todoId, plan.newId);
+    if (!r.ok) {
+        vscode.window.showErrorMessage(`Do next: could not rename ${todoId}: ${r.reason}`);
+        return;
+    }
+    vscode.window.showInformationMessage(`Renamed ${todoId} → ${plan.newId}: it runs next in ${prefix}*${r.references ? ` (${r.references} reference${r.references === 1 ? '' : 's'} updated)` : ''}.`);
+    post({ type: 'qtRenamed', oldId: todoId, todoId: plan.newId, questId });
+}
+
+/** The window's Anthropic profiles for the todo panel's Profile picker (vscimpb174): id, name, model. */
+export function todoPanelProfiles(): Array<{ id: string; name?: string; model?: string }> {
+    const section = loadSendToChatConfig()?.anthropic as { profiles?: Array<{ id?: string; name?: string; configurationId?: string } | null>; configurations?: Array<{ id?: string; model?: string } | null> } | undefined;
+    return (section?.profiles ?? []).filter((p): p is { id: string; name?: string; configurationId?: string } => !!p && typeof p.id === 'string' && !!p.id).map((p) => {
+        const model = (section?.configurations ?? []).find((c) => !!c && c.id === p.configurationId)?.model;
+        return { id: p.id, ...(p.name ? { name: p.name } : {}), ...(model ? { model } : {}) };
+    });
+}
+
+/** Why a todo cannot be sent or queued with its profile (vscimpb174, decision 3): this window has no such profile. */
+export function todoProfileMissing(todo: { id: string; profile?: string }): string | undefined {
+    if (!todo.profile || todoPanelProfiles().some((p) => p.id === todo.profile)) { return undefined; }
+    return `Todo ${todo.id} names the profile "${todo.profile}", which this window's configuration does not have. Set the todo's profile to an existing one (or remove it), then send or queue it again.`;
 }
 
 /** The open members of a `<prefix>*` group of `quest`, as the walk reads them (lowest number first). */
@@ -3462,7 +3625,7 @@ async function _guideMeClosing(todoId: string, questId: string, sourceFile: stri
     const anthropic = loadSendToChatConfig()?.anthropic;
     const queueTpl = resolveTodoButtonTemplate(anthropic?.todoButtonTemplates, anthropic?.userMessageTemplates, 'other');
     const { askUserWithChoices } = await import('./askUser-handler.js');
-    const { readChatQuestionsConfig } = await import('./chatQuestions-config.js');
+    const { readChatQuestionsConfig } = await import('../services/chatQuestionsConfig.js');
     const reply = await askUserWithChoices(guideMeClosingAsk(todo, queueTpl.name || queueTpl.id));
     const pick = interpretGuideMeReply(reply, readChatQuestionsConfig().fallbackPrompt);
     if (!pick) { return; }
@@ -3538,7 +3701,7 @@ async function _runDefaultTemplateId(): Promise<string | undefined> {
  * responseValue footer) in the ANTHROPIC/LLM chat, the template body applied
  * as the user-message wrapper.
  */
-async function _sendTodoPromptToChat(todoPrompt: string, selectedTemplate: string, todoIds: string[] = [], instance = 'panel'): Promise<void> {
+async function _sendTodoPromptToChat(todoPrompt: string, selectedTemplate: string, todoIds: string[] = [], instance = 'panel', profileId?: string): Promise<void> {
     const config = loadSendToChatConfig();
     const ctx = _extensionContext;
     if (!ctx) {
@@ -3556,6 +3719,8 @@ async function _sendTodoPromptToChat(todoPrompt: string, selectedTemplate: strin
         : undefined;
     const outcome = await _sendTodoInTarget(sendTarget, (session) => runAnthropicSend(ctx, todoPrompt, {
         source: 'todo panel', session, run: sendTarget.run, ...(tplBody ? { userMessageTemplate: tplBody } : {}),
+        // The todos' own profile (vscimpb174).
+        ...(profileId ? { profileId } : {}),
         // Sent by the panel's buttons: the todos' done notifications (DP-part-done-notification-1).
         onChatItem: (chatItemId) => { void _recordChatQueuedBy(chatItemId); },
     }));
@@ -3888,6 +4053,29 @@ export class QuestTodoEmbeddedViewProvider implements vscode.WebviewViewProvider
         return !!this._view;
     }
 
+    /**
+     * Open todo `id` of `quest` in this view (pefix6, the command `tomAi.todo.reveal`): a panel with a scope whose
+     * quests do not include `quest` is switched to that quest; then the todo is selected and opened by quest and id
+     * (vscimpb177). Answers false when the view is not resolved.
+     */
+    async revealTodo(quest: string, id: string): Promise<boolean> {
+        const view = this._view;
+        if (!view || !id) { return false; }
+        const cfg = this.config ?? {};
+        const post = (m: unknown): void => { void view.webview.postMessage(m); };
+        const instance = _scopeInstance(cfg);
+        if (instance && quest) {
+            const scope = _scopeOf(instance, cfg);
+            if (!resolveScopeQuests(scope, _scopeSources()).includes(quest)) {
+                await _saveScope(instance, normalizeTodoPanelScope({ ...scope, kind: 'one', quest }, quest));
+            }
+            _postScope(cfg, post);
+        }
+        view.show?.(true);
+        post({ type: 'qtPendingSelect', state: { todoId: id, questId: quest } });
+        return true;
+    }
+
     /** Trigger a full refresh of the todo list in this panel. */
     refresh(): void {
         if (!this._view) return;
@@ -3901,7 +4089,7 @@ export class QuestTodoEmbeddedViewProvider implements vscode.WebviewViewProvider
 
 /**
  * Queue a todo as a TODO item, or a group todo as a GROUP item (vscimpb127), where the queue-target flow says
- * (vscimpb139: quest → run → free session; next or end is the Next toggle). A TODO item is the panel's todo prompt —
+ * (vscimpb139: quest → run → free session; end, top or next is the queue-place switch). A TODO item is the panel's todo prompt —
  * {@link TODO_ITEM_TEXT} in the Todo buttons template for that todo, on Anthropic, as the Queue button beside it;
  * a GROUP item has the quest's group prompt, as a `<prefix>*` walk. The walk appends each todo's record and goes
  * over the todos of the todo's own quest, so it is queued into that quest (another quest's through its window's

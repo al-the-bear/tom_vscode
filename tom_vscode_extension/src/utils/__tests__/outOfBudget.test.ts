@@ -85,7 +85,8 @@ describe('out of budget', () => {
         assert.ok(budget < qm.indexOf('if (isUnretryableRequestError(searchText))'), 'before the unretryable-400 rule');
         assert.match(qm, /async continueOnProfile\(id: string, profileId: string/);
         assert.match(qm, /void this\.continueOnProfile\(item\.id, decision\.profileId, \{ automatic: true \}\)/);
-        assert.match(qm, /return applyBudgetFallback\(this\.resolveStageTransportAsQueued\(item, stage\), item\.budgetFallback\);/);
+        // The todo's own profile first (vscimpb174), then the budget fallback on whatever the stage resolved to.
+        assert.match(qm, /const asQueued = this\.resolveStageTransportAsQueued\(item, stage\);[\s\S]*const todoProfile = this\._walkTodoProfile\(item, todoId\);[\s\S]*return applyBudgetFallback\(resolved, item\.budgetFallback\);/);
         assert.match(qm, /if \(decision\.kind === 'switch' && item\.budgetFallback\)/, 'switches by itself once per item');
         const fb = { fromProfileId: 'opus-5-5-direct', toProfileId: 'opus-5-5-agent-sdk-mm' };
         assert.deepEqual(applyBudgetFallback({ anthropicProfileId: 'opus-5-5-direct', anthropicConfigId: 'c', session: 's' }, fb),

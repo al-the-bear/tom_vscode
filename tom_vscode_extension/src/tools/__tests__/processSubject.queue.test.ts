@@ -10,6 +10,11 @@
  *        (a declared run parameter)
  *   PS-3 the Run selects name it after the run (chatRunOptions), and the chat panel passes the subjects
  *   PS-4 the views: the PROCESS view's run list and its "Working on" row, the Proceed page's row
+ *   PS-5 the preset (vscimpb156): a new run of a process declaring `process-subject` gets the run's name, or the
+ *        `subject` given (tomAi_createProcessRun answers it); a process that does not declare it gets nothing and
+ *        refuses `subject` (naming runParameters), so does a run with no process; setting a declaring process on a run
+ *        without one presets it (a subject set before is kept); Reset Process clears the run parameters and presets the
+ *        run's name again; Reset Run (no process afterwards) does not
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- YAML keys */
@@ -37,6 +42,12 @@ put('_ai/processes/des/des.process.yaml', [
     '    gate:', '      id: g1', '',
 ].join('\n'));
 put('_ai/processes/des/des.md', '# des\n');
+put('_ai/processes/plain/plain.process.yaml', [
+    'id: plain', 'name: Plain', 'runParameters: [design]', 'phases:', '  - id: p1', '    steps:',
+    '      - id: start', '        name: Start', '        prompt: Start.',
+    '    gate:', '      id: g1', '',
+].join('\n'));
+put('_ai/processes/plain/plain.md', '# plain\n');
 put('.tom/tom_vscode_extension.json', '{}\n');
 fs.mkdirSync(HOME, { recursive: true });
 process.env.HOME = HOME;
@@ -53,7 +64,7 @@ import { PromptQueueManager } from '../../managers/promptQueueManager.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { installProcessMoveMarkers, resetProcessRun } from '../../services/processActionService.js';
-import { LIST_PROCESS_RUNS_TOOL } from '../quest-process-tools.js';
+import { CREATE_PROCESS_RUN_TOOL, LIST_PROCESS_RUNS_TOOL } from '../quest-process-tools.js';
 import { PROCESS_SUBJECT_VARIABLE, declaresProcessSubject, parseProcessYaml, subjectContextLines } from '../../utils/processDefinition.js';
 import { chatRunOptions } from '../../utils/chatPanelRuns.js';
 
@@ -118,6 +129,9 @@ describe('the run\'s subject (process-subject)', () => {
     });
 
     test('PS-2: the store, the system prompt, the run list tool, Reset Process', async () => {
+        // A new run is preset with its name (PS-5); cleared, the context says it is not named yet.
+        assert.equal(store().subjectOf(), 'r1', 'preset with the run\'s name');
+        setVars('r1', { [PROCESS_SUBJECT_VARIABLE]: '' });
         assert.match(store().contextBlock(), /\nWorking on: not named yet/, 'declared, not set');
         assert.equal(store().subjectOf(), undefined);
         setVars('r2', { [PROCESS_SUBJECT_VARIABLE]: 'Change chg3 on tom_uam' });
@@ -133,7 +147,7 @@ describe('the run\'s subject (process-subject)', () => {
         assert.match(LIST_PROCESS_RUNS_TOOL.description, /`subject`: what the run works on, its `process-subject` chat variable/);
         const outcome = await resetProcessRun('process', 'r2');
         assert.equal(outcome.ok, true, JSON.stringify(outcome));
-        assert.equal(store().subjectOf('r2'), undefined, 'a declared run parameter: Reset Process clears it');
+        assert.equal(store().subjectOf('r2'), 'r2', 'a declared run parameter: Reset Process clears it and presets the run\'s name again (vscimpb156)');
         assert.equal(store().subjectOf(), 'Revision of tom_specs', 'the other run keeps its own');
     });
 
@@ -147,6 +161,48 @@ describe('the run\'s subject (process-subject)', () => {
         const panel = EXT('src', 'handlers', 'chatPanel-handler.ts');
         assert.match(panel, /options: chatRunOptions\(runs, windowRun, subjects\)/);
         assert.match(panel, /e\.key === PROCESS_SUBJECT_VARIABLE\) \{ this\._sendChatRuns\(\); \}/, 'a new subject updates the selects');
+    });
+
+    test('PS-5: the preset with the run\'s name', async () => {
+        // A process declaring process-subject: the run's name; `subject` instead of it, answered.
+        let r = JSON.parse(await CREATE_PROCESS_RUN_TOOL.execute({ run: 'r5', process: 'des', select: false } as never));
+        assert.equal(r.ok, true, JSON.stringify(r));
+        assert.equal(r.subject, 'r5');
+        assert.equal(store().subjectOf('r5'), 'r5');
+        r = JSON.parse(await CREATE_PROCESS_RUN_TOOL.execute({ run: 'r6', process: 'des', select: false, subject: 'Revision 2 of tom_specs' } as never));
+        assert.equal(r.subject, 'Revision 2 of tom_specs');
+        assert.equal(store().subjectOf('r6'), 'Revision 2 of tom_specs');
+        assert.match(CREATE_PROCESS_RUN_TOOL.description, /gets it preset with the run's name/);
+        // A process without the declaration: nothing; a subject refused, naming runParameters, and no run made.
+        r = JSON.parse(await CREATE_PROCESS_RUN_TOOL.execute({ run: 'r7', process: 'plain', select: false } as never));
+        assert.equal(r.ok, true);
+        assert.equal(r.subject, undefined);
+        assert.equal(store().subjectOf('r7'), undefined);
+        r = JSON.parse(await CREATE_PROCESS_RUN_TOOL.execute({ run: 'r8', process: 'plain', select: false, subject: 'x' } as never));
+        assert.equal(r.ok, false);
+        assert.match(r.error, /does not declare process-subject in its runParameters/);
+        assert.equal(store().runs().some((x) => x.run === 'r8'), false, 'nothing created');
+        r = JSON.parse(await CREATE_PROCESS_RUN_TOOL.execute({ run: 'r8', select: false, subject: 'x' } as never));
+        assert.equal(r.ok, false, 'no process: no subject');
+        // A run with no process gets nothing; setting a declaring process on it presets it.
+        assert.equal(store().createRun('r9', undefined, 'user', false).ok, true);
+        assert.equal(store().subjectOf('r9'), undefined);
+        assert.equal(store().withRun('r9', () => store().apply({ process: 'des' }, 'user')).ok, true);
+        assert.equal(store().subjectOf('r9'), 'r9');
+        // A subject set before the process is kept.
+        assert.equal(store().createRun('r10', undefined, 'user', false).ok, true);
+        setVars('r10', { [PROCESS_SUBJECT_VARIABLE]: 'Named first' });
+        store().withRun('r10', () => store().apply({ process: 'des' }, 'user'));
+        assert.equal(store().subjectOf('r10'), 'Named first');
+        // Reset Process presets it again; Reset Run (no process afterwards) does not.
+        setVars('r6', { design: 'd1' });
+        let outcome = await resetProcessRun('process', 'r6');
+        assert.equal(outcome.ok, true, JSON.stringify(outcome));
+        assert.equal(store().subjectOf('r6'), 'r6', 'Reset Process: the run\'s name, like a new run');
+        assert.equal(chat().customOf('r6', 'design'), undefined, 'the other run parameters cleared');
+        outcome = await resetProcessRun('run', 'r5');
+        assert.equal(outcome.ok, true, JSON.stringify(outcome));
+        assert.equal(store().subjectOf('r5'), undefined, 'Reset Run: no process, no preset');
     });
 
     test('PS-4: the PROCESS view and the Proceed page', () => {

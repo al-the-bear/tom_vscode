@@ -102,7 +102,8 @@ describe('the todo panel across quests (webview)', () => {
         w.qtHandleMessage(ROWS);
         w.qtExpandAllGroups();
         assert.deepEqual(rowsOf(w).sort(), ['alpha/xx1', 'beta/xx2', 'beta/xx3'], 'the quest in front of every id');
-        const old = w.document.querySelector('.qt-todo-item[data-qt-id="xx3"]');
+        // A row of a list of several quests is keyed `<quest>/<id>` (vscimpb177).
+        const old = w.document.querySelector('.qt-todo-item[data-qt-id="beta/xx3"]');
         assert.ok(old.classList.contains('retired'));
         assert.equal(old.querySelector('.qt-retired-badge').textContent, 'archived');
         assert.equal(old.querySelector('.qt-stack-circle'), null, 'not stacked');

@@ -18,7 +18,7 @@ import assert from 'node:assert/strict';
 import {
     decisionEntriesOf, markShown, newCount, normaliseQaFilter, normaliseQaMarker, questionEntries, questsOfFilter, sortDecisionEntries,
 } from '../qaView.js';
-import { answerTodoDecision, decisionOptionLetters } from '../todoDecisions.js';
+import { answerTodoDecision, answerTodoDecisions, decisionOptionLetters } from '../todoDecisions.js';
 import type { QaItem } from '../qaJournal.js';
 import type { UserAnswer } from '../userAnswers.js';
 
@@ -92,12 +92,13 @@ describe('the Q&A page model', () => {
 
     test('QV-5: answering a decision', () => {
         const decisions = [{ summary: 'one' }, { summary: 'two', decision: 'done' }, { summary: 'three' }];
-        const first = answerTodoDecision(decisions, 'decision-needed', 0, '  (b) because  ');
+        const first = answerTodoDecision(decisions, 0, '  (b) because  ');
         assert.deepEqual(first, { decisions: [{ summary: 'one', decision: '(b) because' }, { summary: 'two', decision: 'done' }, { summary: 'three' }] });
-        const last = answerTodoDecision(first!.decisions, 'decision-needed', 2, 'yes');
-        assert.equal(last?.status, 'not-started');
-        assert.equal(answerTodoDecision(first!.decisions, 'in-progress', 2, 'yes')?.status, undefined, 'only decision-needed flips');
-        assert.equal(answerTodoDecision(decisions, 'decision-needed', 5, 'x'), undefined);
-        assert.equal(answerTodoDecision(decisions, 'decision-needed', 0, '  '), undefined);
+        const last = answerTodoDecision(first!.decisions, 2, 'yes');
+        assert.deepEqual(Object.keys(last!), ['decisions'], 'answering the last open decision never writes a status');
+        const all = answerTodoDecisions(decisions, { 0: 'a', 2: 'c' });
+        assert.deepEqual(Object.keys(all!), ['decisions'], 'answering every decision at once never writes a status');
+        assert.equal(answerTodoDecision(decisions, 5, 'x'), undefined);
+        assert.equal(answerTodoDecision(decisions, 0, '  '), undefined);
     });
 });

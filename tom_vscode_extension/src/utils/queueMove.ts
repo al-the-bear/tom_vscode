@@ -18,9 +18,19 @@
 export function queueMoveTarget(items: ReadonlyArray<{ status: string }>, index: number, direction: 'up' | 'down'): number {
     const status = items[index]?.status;
     if (status === undefined) { return -1; }
+    const group = moveGroup(status);
     const step = direction === 'up' ? -1 : 1;
     for (let i = index + step; i >= 0 && i < items.length; i += step) {
-        if (items[i].status === status) { return i; }
+        if (moveGroup(items[i].status) === group) { return i; }
     }
     return -1;
+}
+
+/**
+ * The group an item moves within: its status, except that a pending item and an item held at its todo
+ * (`todo-blocked`, `decision-needed`) are one group — a pending item moves up in front of a held item, which
+ * then runs after it (pefix2a).
+ */
+function moveGroup(status: string): string {
+    return status === 'pending' || status === 'todo-blocked' || status === 'decision-needed' ? 'pending-or-held' : status;
 }

@@ -144,6 +144,7 @@
   .bg-left-note { font-size: 10px; color: #e5534b; }
   .needs-attention-badge { background: #e5534b; color: #fff; padding: 1px 5px; border-radius: 3px; font-size: 10px; }
   .rep-cont-mark { margin-left: 4px; font-size: 9px; opacity: 0.8; border-left: 1px solid currentColor; padding-left: 4px; }
+  .rep-profile-mark { margin-left: 4px; font-size: 9px; opacity: 0.75; border-left: 1px solid currentColor; padding-left: 4px; font-style: italic; }
   .earlier-answers { margin-top: 4px; font-size: 0.95em; opacity: 0.85; }
   .earlier-answers summary { cursor: pointer; }
   .earlier-answer { margin: 4px 0 4px 10px; padding-left: 6px; border-left: 2px solid var(--vscode-panel-border, #888); }
@@ -202,6 +203,17 @@
   .status-bar.chat-kind { background: #e1bee7; }
   .status-bar.chat-kind.running { background: #ce93d8; }
   .chat-source-chip { font-weight: normal; text-transform: none; }
+  /* A control item (vscimpb187): never sent to a model; its status colours stay, an amber edge and stripe set it apart. */
+  .queue-item.control-item { border-left: 4px solid #c27b00; }
+  .status-bar.control-kind { background-image: repeating-linear-gradient(135deg, transparent 0 8px, rgba(194, 123, 0, 0.18) 8px 16px); }
+  .control-badge { background: #c27b00; color: #fff; padding: 1px 5px; border-radius: 3px; font-size: 10px; font-weight: bold; }
+  .control-continue {
+  margin-left: 4px;
+  padding: 0 6px;
+  font-size: 11px;
+  cursor: pointer;
+}
+.control-wait { font-size: 10px; font-style: italic; margin-left: 4px; }
   /* A repeated item's answers, one chip per repetition (the todo id or the repetition number). */
   .rep-answer-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
   .rep-answer-chip { font-size: 10px; padding: 1px 6px; border-radius: 9px; border: 1px solid #4a9eff; background: transparent; color: var(--vscode-foreground); cursor: pointer; }
@@ -306,3 +318,12 @@ body.queue-editor-page > .queue-scroll { flex: 1 1 auto; min-height: 0; overflow
 .move-item-peek { margin: 3px 0 0; font-family: var(--vscode-editor-font-family); font-size: 0.85em; white-space: pre-wrap; word-break: break-word; max-height: 4.2em; overflow: hidden; cursor: pointer; border-left: 2px solid var(--vscode-panel-border); padding-left: 6px; }
 .move-item-peek.open { max-height: 24em; overflow: auto; }
 .move-items-note { font-size: 0.85em; color: var(--vscode-descriptionForeground); }
+/* Todo ids link to the @TOM TODO panel (pefix6, media/shared/todoLinks.js): underlined in the link colour; on the
+   coloured header bars and badges in their own colour, underlined. */
+.todo-id-link { color: var(--vscode-textLink-foreground); text-decoration: underline; cursor: pointer; }
+.todo-id-link:hover { color: var(--vscode-textLink-activeForeground, var(--vscode-textLink-foreground)); }
+.status-bar .todo-id-link, .todo-blocked-badge .todo-id-link, .queue-todo-chip .todo-id-link { color: inherit; }
+
+  /* The workspace silence (vscimpb187): a banner above the items while a control item keeps the workspace silenced. */
+  .silence-banner { display: flex; align-items: center; gap: 8px; margin: 6px 0; padding: 8px 12px; border-radius: 4px; background: #6a4c93; color: #fff; font-size: 0.9em; font-weight: 600; }
+  .silence-banner button { margin-left: auto; }

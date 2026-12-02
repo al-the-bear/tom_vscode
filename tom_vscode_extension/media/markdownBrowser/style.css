@@ -142,7 +142,9 @@ body {
 /* ---- 10 discernible heading levels ----
    Levels 1–6 render as native h1–h6; levels 7–10 render as an h6 base carrying
    an md-h7..md-h10 class (HTML has no h7+). The per-level classes below give
-   all ten a distinct, monotonically-shrinking, visually-separable style. */
+   all ten a distinct, monotonically-shrinking, visually-separable style; a
+   deeper heading (TomSpecs renditions reach 13) takes md-h10 plus md-hdeep, its
+   true level in data-level (folding and indenting read that). */
 .markdown-body .md-heading { margin: 16px 0 4px; font-weight: 600; line-height: 1.3; }
 .markdown-body .md-h1 { font-size: 2.0em; font-weight: 700; border-bottom: 2px solid var(--vscode-panel-border); padding-bottom: 4px; }
 .markdown-body .md-h2 { font-size: 1.6em; font-weight: 700; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 3px; }

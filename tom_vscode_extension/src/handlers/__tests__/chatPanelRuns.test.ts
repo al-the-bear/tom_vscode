@@ -17,6 +17,8 @@
  *   CR-6 the webview: the ANTHROPIC/LLM subpanel's run is part of its session link (`pickChatRunSession`: the
  *        run, then the session in it); there is no run link of its own; the host's `pickChatRun` picker switches
  *        the run as `setChatRun` does
+ *   CR-7 Add control item (pefix11): the default group's button queues the picked control item at the end of the
+ *        default run, the panel-target group's into the subpanel's run; a cancelled pick queues nothing
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- chat-variable names */
@@ -209,7 +211,7 @@ describe('the chat panels\' run pickers', () => {
             const sent: Json[] = [];
             w.acquireVsCodeApi = () => ({ postMessage: (m: Json) => sent.push(JSON.parse(JSON.stringify(m))), setState: () => undefined, getState: () => ({ expanded: ['anthropic'], pinned: [] }) });
             w.__INIT__ = {};
-            w.eval(fs.readFileSync(path.join(EXT, 'media', 'chatPanel', 'main.js'), 'utf8'));
+            w.eval(fs.readFileSync(path.join(EXT, 'media', 'shared', 'accordionLayout.js'), 'utf8') + '\n;\n' + fs.readFileSync(path.join(EXT, 'media', 'chatPanel', 'main.js'), 'utf8'));
             const sel = (s: string): Json => w.document.getElementById(`${s}-run`);
             assert.equal(sel('copilot'), null, 'no Copilot subpanel');
             assert.equal(sel('anthropic'), null, 'the ANTHROPIC/LLM run is part of its session link');
@@ -223,5 +225,35 @@ describe('the chat panels\' run pickers', () => {
             const host = fs.readFileSync(path.join(EXT, 'src', 'handlers', 'chatPanel-handler.ts'), 'utf8');
             assert.match(host, /case 'pickChatRun':[\s\S]{0,1200}await this\._setChatRun\(section, picked\.run\);\s*this\._sendChatRuns\(\);/);
         } finally { w.close(); }
+    });
+
+    test('CR-7: Add control item goes into the group\'s lane', async () => {
+        for (const i of [...queue().items]) { queue().remove(i.id); }
+        await provider()._setChatRun('anthropic', 'chg2');
+        const win = vscodeStub.stub.window as Record<string, unknown>;
+        const realPick = win.showQuickPick;
+        const answers: Array<(i: Json) => boolean> = [];
+        win.showQuickPick = async (items: Json[]) => { const want = answers.shift(); return want ? items.find(want) : undefined; };
+        try {
+            // The panel's group: silence (soft) into the subpanel's run.
+            answers.push((i) => i.controlKind === 'silence', (i) => i.hard === false);
+            const inRun = await provider()._handleAddControlItem(true);
+            const item = queue().items.find((i) => i.id === inRun)!;
+            assert.ok(item, 'queued');
+            assert.deepEqual([item.run, item.control], ['chg2', { kind: 'silence' }]);
+            assert.equal(item.session, undefined, 'a control item has no session');
+            // The default group: pause a run of this window, into the default run.
+            answers.push((i) => i.controlKind === 'run-pause', (i) => i.run === 'chg2');
+            const inDefault = await provider()._handleAddControlItem(false);
+            const plain = queue().items.find((i) => i.id === inDefault)!;
+            assert.deepEqual([plain.run, plain.control], ['default', { kind: 'run-pause', run: 'chg2' }]);
+            // Cancelled: nothing.
+            const before = queue().items.length;
+            assert.equal(await provider()._handleAddControlItem(false), undefined);
+            assert.equal(queue().items.length, before);
+        } finally {
+            win.showQuickPick = realPick;
+            for (const i of [...queue().items]) { queue().remove(i.id); }
+        }
     });
 });

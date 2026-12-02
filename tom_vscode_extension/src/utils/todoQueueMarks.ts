@@ -19,6 +19,8 @@
  * vscode-free.
  */
 
+import { aheadOfHeldIds } from './queueLanes';
+
 /** What this module reads of a queue item. */
 export interface QueueItemForMarks {
     id: string;
@@ -107,13 +109,16 @@ export function queueDisplayNumbers(items: readonly QueueItemForMarks[]): Map<st
     const done = statusSortRank('sent');
     const out = new Map<string, number>();
     const runs = [...new Set(items.map(queueItemRun))];
+    // Items placed in front of a held item run first: listed above it, as the editor shows them (pefix2a).
+    const ahead = aheadOfHeldIds(items, true);
+    const rank = (item: QueueItemForMarks): number => (ahead.has(item.id) ? -1 : statusSortRank(item.status || 'staged'));
     for (const run of runs) {
         const order = items
             .map((item, idx) => ({ item, idx }))
             .filter((x) => queueItemRun(x.item) === run)
             .sort((a, b) => {
-                const ra = statusSortRank(a.item.status || 'staged');
-                const rb = statusSortRank(b.item.status || 'staged');
+                const ra = rank(a.item);
+                const rb = rank(b.item);
                 if (ra !== rb) { return ra - rb; }
                 if (ra === done) { return new Date(b.item.createdAt || 0).getTime() - new Date(a.item.createdAt || 0).getTime(); }
                 return a.idx - b.idx;

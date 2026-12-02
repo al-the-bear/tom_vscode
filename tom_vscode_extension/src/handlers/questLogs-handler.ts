@@ -33,6 +33,7 @@
  * (the Documentation viewer, inlined); both route every `qlog*` message here.
  */
 
+import { answerFiles, handleFileLinkMessage, linkAnswerFiles } from '../services/answerFileLinksLive.js';
 import { layoutWorkspaceFolder } from '../utils/workspaceLayout';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -371,6 +372,10 @@ export async function handleQuestLogsMessage(message: any, webview: vscode.Webvi
             // A Trail tab pair's button: copy, Markdown overlay, open in its trail file.
             if (session) { await runTurnAction(webview, viewer, tab, session, String(message?.action || ''), String(message?.turn || '')); }
             return;
+        case 'qlogOpenFileLink':
+            // A file name of an answer (pefix9): *.md in the MD Browser, anything else in the editor.
+            handleFileLinkMessage({ type: 'openFileLink', href: message?.href });
+            return;
         case 'qlogGotoTodo': {
             // A todo reference of a Trail tab pair's answer.
             const { gotoWorkspaceTodo } = await import('./trailViewer-handler.js');
@@ -398,7 +403,7 @@ async function runTurnAction(webview: vscode.Webview, viewer: string, tab: Quest
         case 'markdown':
             webview.postMessage({
                 type: 'qlogMarkdown', viewer, tab, session,
-                title: sessionTrailTurnTitle(turn), html: renderQuestLogMarkdown(sessionTrailTurnMarkdown(turn)),
+                title: sessionTrailTurnTitle(turn), html: renderQuestLogMarkdown(linkAnswerFiles(sessionTrailTurnMarkdown(turn))),
             });
             return;
         case 'open':
@@ -455,7 +460,7 @@ function sendQuestLogContent(
             lastSent.set(key, { filePath, signature });
             let bytes = 0;
             try { bytes = fs.statSync(filePath).size; } catch { /* no trail on this machine yet */ }
-            post({ exists: true, html: renderSessionTrailHtml(name, turns), truncated: false, bytes, turns: turns.length });
+            post({ exists: true, html: renderSessionTrailHtml(name, turns, undefined, (t) => answerFiles(t.answer)), truncated: false, bytes, turns: turns.length });
         } catch (err) {
             lastSent.delete(key);
             post({ exists: false, html: '', truncated: false, bytes: 0, error: err instanceof Error ? err.message : String(err) });

@@ -40,6 +40,7 @@ import { spawn, ChildProcess, SpawnOptions } from 'child_process';
 import { SharedToolDefinition } from './shared-tool-registry';
 import { isInsideWorkspace } from './file-primitives';
 import { currentCommandOwner } from '../services/commandOwners';
+import type { OwnedCommand } from '../services/backgroundCommandWait';
 
 // ---------------------------------------------------------------------------
 // Shared dep type
@@ -160,17 +161,6 @@ function processGroupAlive(pid: number | undefined): boolean {
     } catch (err) {
         return (err as NodeJS.ErrnoException).code === 'EPERM';
     }
-}
-
-/** A command stream as the background wait sees it. */
-export interface OwnedCommand {
-    handle: string;
-    command: string;
-    startedAt: number;
-    /** Alive: the shell has not exited, or its process group still has a process. */
-    running: boolean;
-    exitCode: number | null;
-    signal: NodeJS.Signals | null;
 }
 
 /** The command streams `owner`'s tool calls started, oldest first (alive per process group). */

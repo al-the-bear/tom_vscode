@@ -11,6 +11,9 @@
  *   TGI-5 a GROUP item's selection (vscimpb129): members listed by the rules, checked / unchecked by hand, stored as
  *         `group-selection` in the entry file, shown by tomAi_listQueue and set by tomAi_updateQueueItem; the walk
  *         sends exactly the checked members, in order (a completed and a user-action one too), then the ✓ markers
+ *   TGI-6 a GROUP item's walk to the end completes the group (pefix2): its last member completed by the walk (a
+ *         cancelled member does not keep it open; `completed_by` is written), and a group whose members were all
+ *         done before the walk (written outside the todo writer) completes when its walk ends
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- YAML keys */
@@ -257,6 +260,44 @@ describe('TODO and GROUP items', () => {
         assert.equal(live(item).status, 'sent');
         assert.deepEqual(marks(), ['sel1_x:todo:false', 'sel2_x:sent:completed', 'sel3_x:todo:false', 'sel4_x:sent:completed']);
         assert.equal(queue().setGroupSelection(item.id, { all: true }), false, 'a sent item\'s selection is fixed');
+    });
+
+    test('TGI-6: a GROUP walk to the end completes the group', async () => {
+        reset();
+        const file = path.join(QDIR, `todos.${QUEST}.todo.yaml`);
+        const doc = YAML.parse(fs.readFileSync(file, 'utf8')) as { todos: Json[] };
+        doc.todos.push(
+            { id: 'grp3_x', title: 'walked to its end', status: 'group', comprised_of: ['gw1_x', 'gw2_x', 'gw3_x'] },
+            { id: 'gw1_x', title: 'open one', status: 'not-started' },
+            { id: 'gw2_x', title: 'cancelled two', status: 'cancelled' },
+            { id: 'gw3_x', title: 'open three', status: 'not-started' },
+            { id: 'grp4_x', title: 'done before its walk', status: 'group', comprised_of: ['gd1_x', 'gd2_x'] },
+            { id: 'gd1_x', title: 'done one', status: 'completed' },
+            { id: 'gd2_x', title: 'done two', status: 'cancelled' },
+        );
+        fs.writeFileSync(file, YAML.stringify(doc));
+        script = (opts) => {
+            const id = walkedIn(opts);
+            if (id === 'gw1_x') { assert.equal(todoOf('grp3_x').status, 'group', 'a member still open: the group stays'); }
+            if (id) { setStatus(id, 'completed'); }
+            return `did ${id}`;
+        };
+        const item = await run(todoWalkValue('group', QUEST, 'grp3_x'));
+        await wait(500);
+        assert.deepEqual(turns.map(walkedIn), ['gw1_x', 'gw3_x']);
+        assert.equal(live(item).status, 'sent');
+        const done = todoOf('grp3_x');
+        assert.equal(done.status, 'completed', 'every member completed or cancelled');
+        assert.match(String(done.completed_date), /^\d{4}-\d{2}-\d{2}$/);
+        assert.match(String(done.completed_by), /every member of the group is done/);
+
+        reset();
+        assert.equal(todoOf('grp4_x').status, 'group', 'written outside the todo writer: nothing followed yet');
+        const before = await run(todoWalkValue('group', QUEST, 'grp4_x'));
+        await wait(300);
+        assert.equal(turns.length, 0, 'nothing left to walk');
+        assert.ok(live(before), 'the item ran (a walk over nothing ends as an empty walk)');
+        assert.equal(todoOf('grp4_x').status, 'completed', 'the walk\'s end settles the group');
     });
 
     test('TGI-4: every item carries its kind', async () => {

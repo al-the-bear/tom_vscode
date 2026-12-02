@@ -15,7 +15,13 @@
 import { DEFAULT_RUN } from './processRuns';
 import { canonicalSessionName, runDefaultSession, runSessionName, sessionRun } from './runSessions';
 
-export type TodoQueuePosition = 'next' | 'end';
+/** Where in the queue (vscimpb181): the end of the run's queue, its top (behind the item running), or next (between a running loop's iterations). */
+export type TodoQueuePosition = 'end' | 'top' | 'next';
+
+/** The queue-place words of a position: `next in the queue` / `at the top of the queue` / `at the end of the queue`. */
+export function queuePositionWords(p: TodoQueuePosition): string {
+    return p === 'next' ? 'next in the queue' : p === 'top' ? 'at the top of the queue' : 'at the end of the queue';
+}
 
 /** Where an item goes. `session` unset: the run's queue default; `newSession`: a session made for it. */
 export interface TodoQueueTarget {
@@ -57,14 +63,14 @@ export interface TodoPickItem<T> {
     separator?: true;
 }
 
-/** `<quest> / <run> / <session> / <next|end>`. */
+/** `<quest> / <run> / <session> / <end|top|next>`. */
 export function queueTargetText(t: TodoQueueTarget): string {
     return `${t.quest} / ${t.run} / ${t.session ?? 'queue default'}${t.newSession ? ' (new)' : ''} / ${t.position}`;
 }
 
-/** The confirmation's words: `quest q, run r, session s, next in the queue` / `at the end of the queue`. */
+/** The confirmation's words: `quest q, run r, session s, next in the queue` / `at the top of the queue` / `at the end of the queue`. */
 export function queueTargetSentence(t: TodoQueueTarget): string {
-    return `quest ${t.quest}, run ${t.run}, session ${t.session ?? `the queue default`}${t.newSession ? ' (new)' : ''}, ${t.position === 'next' ? 'next in the queue' : 'at the end of the queue'}`;
+    return `quest ${t.quest}, run ${t.run}, session ${t.session ?? `the queue default`}${t.newSession ? ' (new)' : ''}, ${queuePositionWords(t.position)}`;
 }
 
 /** The quest the pick starts on: the todo's own when it has an open window, else the window's. */
@@ -147,12 +153,13 @@ export function sessionPickItems(free: readonly string[], run: string, preselect
     return items.map((i, k) => (k === at ? { ...i, active: true } : i));
 }
 
-/** The position pick: next (the front of the run's queue) or the end; the last choice preselected (default: end). */
+/** The position pick: the end, the top or next, with the queue-place icons (vscimpb181); the last choice preselected (default: end). */
 export function positionPickItems(preselect?: TodoQueuePosition): Array<TodoPickItem<TodoQueuePosition>> {
     const p = preselect ?? 'end';
     return [
-        { label: '$(arrow-up) Next', description: 'the front of the run\'s queue: sent next', value: 'next', ...(p === 'next' ? { active: true } : {}) },
-        { label: '$(arrow-down) End of the queue', description: 'after the items queued now', value: 'end', ...(p === 'end' ? { active: true } : {}) },
+        { label: '$(list-ordered) End of the queue', description: 'after the items queued now', value: 'end', ...(p === 'end' ? { active: true } : {}) },
+        { label: '$(arrow-up) Top of the queue', description: 'the front of the run\'s queue, behind the item running', value: 'top', ...(p === 'top' ? { active: true } : {}) },
+        { label: '$(debug-step-out) Next', description: 'sent next: between the iterations of a running loop', value: 'next', ...(p === 'next' ? { active: true } : {}) },
     ];
 }
 

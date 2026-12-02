@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/naming-convention -- repository paths and the "*" platform key are external names */
 /**
  * tomAi_listRepositories (src/tools/repository-tools.ts) on a sandbox root with its own repos.yaml.
  *
@@ -7,7 +8,7 @@
  *        or leading `./` ignored; both together; an unknown kind is refused
  *   LR-3 `includeProjects`: the ids of the listing's projects inside each repository, a nested repository's
  *        projects not also its parent's, projects outside every repository dropped; a failed listing answers
- *        `projectsError`, the repositories still listed; without it no `projects` field
+ *        `projectsErrors` with its root, the repositories still listed; without it no `projects` field
  *   LR-4 without repos.yaml `{ok: false, error}` naming the file looked for; no root; a file that does not parse;
  *        an entry without path, url or kind is skipped and reported
  *   LR-5 the tool: read-only (on the MCP read-only floor), registered, selectable, categorised, documented
@@ -16,6 +17,15 @@
  *        entry with path, kind, branch / pin, url, description and cloned; `repos: null` without repos.yaml or
  *        without a root, `{file, error}` for a file that does not parse; documented in the tool description and
  *        doc/llm_tools.md
+ *   LR-8 nested buildkit workspaces (vscimpb192): every `buildkit_master.yaml` folder below the root is found (one
+ *        inside another too; none in node_modules or a dot-folder); the root and each nested workspace inside a
+ *        repository are listed (no `unmanaged:` clone, no folder outside every repository), `projectRoots` names
+ *        them, and their projects land in their repositories, a project listed twice once
+ *   LR-9 a failing nested listing (or the root's) is in `projectsErrors` with its root while the others still
+ *        assign; a root listed by the JavaScript port is in `projectsFallbacks` with its root
+ *   LR-10 tomAi_listProjects and tomAi_getWorkspaceInfo: the window's listing merges the nested workspaces (the
+ *        unmanaged clones left out), paths relative to the window root, the filters on them, `nested` per root with
+ *        its count or its error; the live tools read it; the descriptions say so
  */
 
 import { describe, test, after } from 'node:test';
@@ -29,11 +39,12 @@ installVscodeStub({ workspaceFolders: [process.cwd()] });
 
 import { withTiming } from './_timing.js';
 import {
-    LIST_REPOSITORIES_TOOL_DEF, deepestContaining, isAtOrUnder, listRepositoriesImpl, normalizeUnder, workspaceRepos,
+    LIST_REPOSITORIES_TOOL_DEF, deepestContaining, isAtOrUnder, listRepositoriesImpl, listWindowTreeProjects, normalizeUnder, workspaceRepos,
     type RepositorySource,
 } from '../repository-tools.js';
+import { LIST_PROJECTS_DESCRIPTION, listProjectsImpl } from '../quest-introspection-tools.js';
 import { GET_WORKSPACE_INFO_TOOL, getWorkspaceInfoImpl, WORKSPACE_INFO_PARTS } from '../editor-context-tools.js';
-import type { ProjectListing } from '../../services/workspaceProjects.js';
+import { clearProjectListingCache, findNestedWorkspaceRoots, type BuildkitRunner, type ProjectListing } from '../../services/workspaceProjects.js';
 
 const ROOT = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'list-repositories-')));
 after(() => fs.rmSync(ROOT, { recursive: true, force: true }));
@@ -73,6 +84,7 @@ function source(over: Partial<RepositorySource> = {}): RepositorySource {
         isDirectory: (dir) => { try { return fs.statSync(dir).isDirectory(); } catch { return false; } },
         workspaceFolders: () => ['ws/agent', 'samples'],
         readProjects: async () => PROJECTS,
+        nestedWorkspaces: () => [],
         ...over,
     };
 }
@@ -143,7 +155,8 @@ describe('tomAi_listRepositories', () => {
         assert.deepEqual(filtered.repositories[0].projects, ['agent_tool'], 'the filtered-out repositories still keep their projects');
         const failed = await run({ includeProjects: true }, source({ readProjects: async () => ({ ok: false, error: 'buildkit failed' }) }));
         assert.equal(failed.ok, true);
-        assert.equal(failed.projectsError, 'buildkit failed');
+        assert.deepEqual(failed.projectsErrors, [{ root: '.', error: 'buildkit failed' }]);
+        assert.deepEqual(r.projectRoots, ['.'], 'without a nested workspace the root alone');
         assert.equal(failed.count, 6);
     });
 
@@ -212,5 +225,140 @@ describe('tomAi_listRepositories', () => {
         assert.ok(schema.properties.include.items.enum.includes('repos'));
         const doc = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'doc', 'llm_tools.md'), 'utf8');
         assert.match(doc, /`include: \["repos"\]`/, 'doc/llm_tools.md names the part');
+    });
+});
+
+// ---------------------------------------------------------------------------
+// Nested buildkit workspaces (vscimpb192): buildkit stops at a folder with a buildkit_master.yaml of its own.
+// ---------------------------------------------------------------------------
+
+const TREE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'list-repositories-tree-')));
+after(() => fs.rmSync(TREE, { recursive: true, force: true }));
+fs.writeFileSync(path.join(TREE, 'repos.yaml'), [
+    'version: 1',
+    'repos:',
+    '  - {path: c2dart, url: git@github.com:me/c2dart.git, kind: code, branch: main}',
+    '  - {path: ws/agent, url: git@github.com:me/agent.git, kind: code, branch: main}',
+    '  - {path: ws/agent/tom_ai/core, url: git@github.com:me/core.git, kind: code, branch: main}',
+    '  - {path: ws/agent/tom_ai/deep, url: git@github.com:me/deep.git, kind: code, branch: main}',
+    'unmanaged:',
+    '  - {path: ws/agent_testclone, notes: a test copy of the agent workspace}',
+    '',
+].join('\n'));
+const master = (rel: string): void => {
+    fs.mkdirSync(path.join(TREE, rel), { recursive: true });
+    fs.writeFileSync(path.join(TREE, rel, 'buildkit_master.yaml'), 'navigation: {}\n');
+};
+// The agent workspace, a workspace inside it, a test copy beside it; none in node_modules or a dot-folder; not at loose
+// folders outside every repository.
+for (const rel of ['ws/agent', 'ws/agent/tom_ai/deep', 'ws/agent_testclone', 'ws/agent/node_modules/pkg', 'ws/agent/.cache/x', 'loose']) { master(rel); }
+fs.mkdirSync(path.join(TREE, 'c2dart'), { recursive: true });
+
+const abs = (rel: string): string => path.join(TREE, ...rel.split('/'));
+const project = (id: string, rel: string, listedFrom: string): Record<string, unknown> => ({
+    id, name: id, path: path.relative(abs(listedFrom), abs(rel)).split(path.sep).join('/'), absolutePath: abs(rel),
+    language: 'dart', type: 'dart_package', natures: ['dart_package'],
+});
+/** What buildkit lists in each root: it stops at the nested workspaces. */
+const TREE_LISTINGS: Record<string, Array<Record<string, unknown>>> = {
+    '.': [project('c2dart_cli', 'c2dart/cli', '.'), project('loose_pkg', 'loose/pkg', '.')],
+    'ws/agent': [project('agent_tool', 'ws/agent/agent_tool', 'ws/agent'), project('tom_core_kernel', 'ws/agent/tom_ai/core/kernel', 'ws/agent')],
+    // The inner workspace lists a project the outer one lists too: it counts once.
+    'ws/agent/tom_ai/deep': [project('deep_pkg', 'ws/agent/tom_ai/deep/pkg', 'ws/agent/tom_ai/deep'), project('tom_core_kernel', 'ws/agent/tom_ai/core/kernel', 'ws/agent/tom_ai/deep')],
+    'ws/agent_testclone': [project('agent_tool', 'ws/agent_testclone/agent_tool', 'ws/agent_testclone')],
+    'loose': [project('loose_pkg', 'loose/pkg', 'loose')],
+};
+const relOf = (root: string): string => path.relative(TREE, root).split(path.sep).join('/') || '.';
+
+function treeSource(failing: Record<string, ProjectListing> = {}, listed: string[] = []): RepositorySource {
+    return {
+        root: () => TREE,
+        readText: (file) => { try { return fs.readFileSync(file, 'utf8'); } catch { return undefined; } },
+        isDirectory: (dir) => { try { return fs.statSync(dir).isDirectory(); } catch { return false; } },
+        workspaceFolders: () => ['ws/agent'],
+        readProjects: async (root) => {
+            const rel = relOf(root);
+            listed.push(rel);
+            return failing[rel] ?? { ok: true, source: 'buildkit', binary: '/bin/buildkit', root, projects: TREE_LISTINGS[rel] as never };
+        },
+        nestedWorkspaces: (root) => findNestedWorkspaceRoots(root),
+    };
+}
+
+describe('tomAi_listRepositories: nested buildkit workspaces', () => {
+    test('LR-8: a nested workspace\'s projects land in their repositories', async () => {
+        assert.deepEqual(findNestedWorkspaceRoots(TREE).map(relOf), ['loose', 'ws/agent', 'ws/agent/tom_ai/deep', 'ws/agent_testclone'],
+            'every buildkit_master.yaml below the root, inside a nested one too; none in node_modules or a dot-folder');
+        const listed: string[] = [];
+        const r = await run({ includeProjects: true }, treeSource({}, listed), 'nested');
+        assert.deepEqual(listed.sort(), ['.', 'ws/agent', 'ws/agent/tom_ai/deep'], 'the root and the nested workspaces inside a repository; no unmanaged clone, no loose folder');
+        assert.deepEqual(r.projectRoots, ['.', 'ws/agent', 'ws/agent/tom_ai/deep']);
+        assert.deepEqual(Object.fromEntries(r.repositories.map((e: { path: string; projects: string[] }) => [e.path, e.projects])), {
+            'c2dart': ['c2dart_cli'],
+            'ws/agent': ['agent_tool'],
+            'ws/agent/tom_ai/core': ['tom_core_kernel'],
+            'ws/agent/tom_ai/deep': ['deep_pkg'],
+        }, 'the root\'s and the nested listings merged; a project listed twice counts once');
+        assert.equal('projectsErrors' in r, false);
+    });
+
+    test('LR-9: a failing listing is reported, the others still assign', async () => {
+        const failed = await run({ includeProjects: true }, treeSource({ 'ws/agent/tom_ai/deep': { ok: false, error: 'buildkit failed in deep' } }), 'nested-failing');
+        assert.equal(failed.ok, true);
+        assert.deepEqual(failed.projectsErrors, [{ root: 'ws/agent/tom_ai/deep', error: 'buildkit failed in deep' }]);
+        const byPath = Object.fromEntries(failed.repositories.map((e: { path: string; projects: string[] }) => [e.path, e.projects]));
+        assert.deepEqual(byPath['ws/agent'], ['agent_tool']);
+        assert.deepEqual(byPath['ws/agent/tom_ai/core'], ['tom_core_kernel'], 'the outer listing still gives it');
+        assert.deepEqual(byPath['ws/agent/tom_ai/deep'], []);
+        const rootFailed = await run({ includeProjects: true }, treeSource({ '.': { ok: false, error: 'no buildkit at the root' } }));
+        assert.deepEqual(rootFailed.projectsErrors, [{ root: '.', error: 'no buildkit at the root' }]);
+        assert.deepEqual(rootFailed.repositories.find((e: { path: string }) => e.path === 'ws/agent').projects, ['agent_tool'], 'the root failing hides no nested listing');
+        const fallback: ProjectListing = {
+            ok: true, source: 'javascript', root: abs('ws/agent'), projects: TREE_LISTINGS['ws/agent'] as never,
+            fallback: { kind: 'notFound', reason: 'no buildkit', searched: [], hint: 'install it' },
+        };
+        const js = await run({ includeProjects: true }, treeSource({ 'ws/agent': fallback }));
+        assert.deepEqual(js.projectsFallbacks, [{ root: 'ws/agent', kind: 'notFound', reason: 'no buildkit', searched: [], hint: 'install it' }], 'the fallback note per root');
+        assert.deepEqual(js.repositories.find((e: { path: string }) => e.path === 'ws/agent').projects, ['agent_tool']);
+    });
+
+    test('LR-10: tomAi_listProjects and tomAi_getWorkspaceInfo list the nested workspaces too', async () => {
+        const binary = path.join(TREE, 'bin', 'buildkit');
+        fs.mkdirSync(path.dirname(binary), { recursive: true });
+        fs.writeFileSync(binary, '');
+        const runner: BuildkitRunner = async (_binary, _args, cwd) => {
+            const rel = relOf(cwd);
+            if (rel === 'ws/agent/tom_ai/deep') { return { exitCode: 2, stdout: '', stderr: 'broken master' }; }
+            return { exitCode: 0, stdout: JSON.stringify({ formatVersion: 1, tool: 'buildkit', root: cwd, count: TREE_LISTINGS[rel].length, projects: TREE_LISTINGS[rel] }), stderr: '' };
+        };
+        const options = {
+            fresh: true, runner, extensionRoot: null, config: { executables: { buildkit: { '*': binary } } },
+            jsLister: (root: string) => { if (relOf(root) === 'ws/agent/tom_ai/deep') { throw new Error('no project file'); } return { projects: [] }; },
+        };
+        try {
+            const tree = await listWindowTreeProjects(TREE, treeSource(), options);
+            assert.ok(tree.ok);
+            assert.deepEqual(tree.projects.map((p) => p.path).sort(), ['c2dart/cli', 'loose/pkg', 'ws/agent/agent_tool', 'ws/agent/tom_ai/core/kernel'],
+                'every listed workspace except the unmanaged clone; paths relative to the root; loose/pkg once');
+            assert.deepEqual(tree.nested.map((n) => [relOf(n.root), n.ok]), [['loose', true], ['ws/agent', true], ['ws/agent/tom_ai/deep', false]]);
+            const answer = JSON.parse(await listProjectsImpl({ readProjects: () => Promise.resolve(tree) }, {}));
+            assert.equal(answer.count, 4);
+            assert.deepEqual(answer.nested.map((n: { root: string }) => n.root), ['loose', 'ws/agent', 'ws/agent/tom_ai/deep']);
+            assert.equal(answer.nested[1].count, 2);
+            assert.match(answer.nested[2].error, /broken master[\s\S]*no project file/, 'a failing nested listing says why');
+            const filtered = JSON.parse(await listProjectsImpl({ readProjects: () => Promise.resolve(tree) }, { under: 'ws/agent', compact: true }));
+            assert.deepEqual(filtered.projects.map((p: { path: string }) => p.path).sort(), ['ws/agent/agent_tool', 'ws/agent/tom_ai/core/kernel'], 'the filters work on the rebased paths');
+        } finally {
+            clearProjectListingCache();
+        }
+        // The live wiring: both tools read the window's tree listing.
+        const executors = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'src', 'tools', 'tool-executors.ts'), 'utf8');
+        assert.match(executors, /const listing = await listWindowTreeProjects\(root\);/);
+        assert.match(executors, /projectsNested = nestedListingSummary\(root, listing\.nested\)/);
+        const chat = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'src', 'tools', 'chat-enhancement-tools.ts'), 'utf8');
+        assert.match(chat, /return listWindowTreeProjects\(root\);/);
+        assert.match(LIST_REPOSITORIES_TOOL_DEF.description, /nested buildkit workspace/);
+        assert.match(LIST_PROJECTS_DESCRIPTION, /nested buildkit workspace/);
+        assert.match(GET_WORKSPACE_INFO_TOOL.description, /projectsNested/);
     });
 });

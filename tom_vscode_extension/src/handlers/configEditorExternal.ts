@@ -11,7 +11,7 @@
 import * as vscode from 'vscode';
 
 import { readEffectiveTelegramRaw } from './telegram-config';
-import { readChatQuestionsConfig, readChatQuestionsLayers, writeChatQuestionsField } from './chatQuestions-config';
+import { readChatQuestionsConfig, readChatQuestionsLayers, writeChatQuestionsField } from '../services/chatQuestionsConfig';
 import { readMachineSection, readQuestSection, writeSectionField } from '../managers/extensionConfigStore';
 import type { QuestSettingId, QuestSettingSource } from '../utils/questSettingsLayers';
 import { updateChatQuestionsSettings, updateTelegramSettings } from './statusPage-handler';

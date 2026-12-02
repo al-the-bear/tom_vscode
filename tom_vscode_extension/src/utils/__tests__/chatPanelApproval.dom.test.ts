@@ -34,7 +34,7 @@ function setup(t: { after(fn: () => void): void }) {
         getState: () => ({ expanded: ['logs'], pinned: [] }),
     });
     w.__INIT__ = {};
-    w.eval(media('chatPanel', 'main.js'));
+    w.eval(media('shared', 'accordionLayout.js') + '\n;\n' + media('chatPanel', 'main.js'));
     const send = (data: Record<string, unknown>) => w.dispatchEvent(new w.MessageEvent('message', { data }));
     const section = (id: string) => w.document.querySelector(`[data-section="${id}"]`);
     const overlay = () => w.document.getElementById('anthropic-approval-overlay');

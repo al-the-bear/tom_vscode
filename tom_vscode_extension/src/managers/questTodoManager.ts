@@ -20,11 +20,12 @@ import { spawnSync } from 'child_process';
 import { Document, parseDocument, YAMLMap, YAMLSeq, Scalar, isMap, isSeq } from 'yaml';
 import { WsPaths } from '../utils/workspacePaths';
 import { normalizeAspectChoices } from '../utils/aspectChoices';
+import { normalizeTodoChatVariables, type TodoChatVariables } from '../utils/todoRunSettings';
 import { TODO_ORCHESTRATION_FIELDS, toTodoDate, todayLocalDate, withTodoDates, type TodoOrchestrationField } from '../utils/todoDates';
 import { coarseProjectType, listedProjects } from '../services/workspaceProjects';
 import { forceBlockStyle, archiveTodos as archiveTodosInFile, deleteTodos as deleteTodosInFile, type TodoMoveResult as TodoFileMoveResult } from '../utils/todoArchive';
 import { ALL_TODO_FILES, deletedTodoFileName, matchesTodoFileScope, type TodoFileScope } from '../utils/todoArchiveNames';
-import { normaliseTodoDecisions, releasedStatus, type TodoDecision } from '../utils/todoDecisions';
+import { filedStatus, normaliseTodoDecisions, releasedStatus, statusForNewOpenDecision, type TodoDecision } from '../utils/todoDecisions';
 import { loadTodoYaml } from '../utils/todoYamlDocument';
 import { formatRepeatMoment, parseRepeatMoment, repeatRuleError, type TodoRepeat } from '../utils/todoRepeat';
 import { applySnooze, type SnoozeTarget } from '../utils/todoSnooze';
@@ -37,7 +38,7 @@ import { setTodoQuestsRoot, todoQuestsRoot, writeTodoFileText } from '../utils/t
 import { emitNotifications } from '../services/notificationLog';
 import { todoCreatedDraft, todoUpdateDraft } from '../utils/notificationDrafts';
 // Registers the hook by which blocked todos follow their blockers, and groups their members, on every write (vscimpb121, vscimpb125).
-import { setGroupCompletedHook, todoPartOf as todoPartOfIn } from '../utils/todoBlockingCascade';
+import { applyBlockingCascade, setGroupCompletedHook, todoPartOf as todoPartOfIn } from '../utils/todoBlockingCascade';
 import { todoIdRuleError, todoIdsRuleError } from '../utils/todoIdRule';
 import { isCompletion } from '../utils/todoOnDoneRun';
 import { userTodoDraft } from '../services/userNotificationEmitter';
@@ -165,6 +166,13 @@ export interface QuestTodoItem {
      * (utils/aspectGuidelines.ts). Absent or {}: none.
      */
     guidelines?: Record<string, string | string[]>;
+    /**
+     * The Anthropic profile the todo is done with (vscimpb174, utils/todoRunSettings.ts): a queue walk, a TODO or
+     * GROUP item and the todo panel's Send / Queue run it with this profile, before the item's and the run's default.
+     */
+    profile?: string;
+    /** Chat variables set in the todo's run while it runs, put back after it unless `restore: false` (vscimpb174). */
+    chat_variables?: TodoChatVariables;
     /** Worktracker orchestration: the todo this one was derived from. */
     derived_from?: string;
     /** Worktracker orchestration: the feedback that raised this todo. */
@@ -564,7 +572,7 @@ const VERIFIED_TODO_FIELDS = new Set<string>([
     'completed_date', 'completed_by', 'last_answer',
     'tags', 'dependencies', 'blocked_by', 'comprised_of', 'blocked_until', 'references',
     'decisions', 'scope', 'user_action', 'repeat', 'next_repeat', 'repeat_count', 'on_done', 'filed_by',
-    'remind', 'next_remind', 'remind_count', 'reminders', 'guidelines',
+    'remind', 'next_remind', 'remind_count', 'reminders', 'guidelines', 'chat_variables',
     ...TODO_ORCHESTRATION_FIELDS,
 ]);
 
@@ -733,6 +741,11 @@ function nodeToTodo(node: YAMLMap, sourceFile?: string): QuestTodoItem {
     if (isMap(guidelinesNode)) {
         const choices = normalizeAspectChoices((guidelinesNode as YAMLMap).toJSON());
         if (choices) { item.guidelines = choices; }
+    }
+    const chatVariablesNode = node.get('chat_variables', true);
+    if (isMap(chatVariablesNode)) {
+        const vars = normalizeTodoChatVariables((chatVariablesNode as YAMLMap).toJSON());
+        if (vars) { item.chat_variables = vars; }
     }
     const filedByNode = node.get('filed_by', true);
     if (isMap(filedByNode)) {
@@ -912,7 +925,7 @@ const BUILT_TODO_KEYS = new Set<string>([
     'dependencies', 'blocked_by', 'blocking', 'comprised_of', 'part_of', 'blocked_until', 'references', 'completed_date',
     'completed_by', 'last_answer', 'scope', 'decisions', 'created', '_sourceFile', '_extra',
     'user_action', 'repeat', 'next_repeat', 'repeat_count', 'on_done', 'filed_by', 'due', 'due_reminded',
-    'remind', 'next_remind', 'remind_count', 'reminders', 'guidelines',
+    'remind', 'next_remind', 'remind_count', 'reminders', 'guidelines', 'chat_variables',
     ...TODO_ORCHESTRATION_FIELDS,
 ]);
 
@@ -992,6 +1005,8 @@ function buildTodoPlain(todo: Omit<QuestTodoItem, '_sourceFile'>): Record<string
     if (onDone) { plain.on_done = onDone; }
     const guidelines = normalizeAspectChoices(todo.guidelines);
     if (guidelines) { plain.guidelines = guidelines; }
+    const chatVariables = normalizeTodoChatVariables(todo.chat_variables);
+    if (chatVariables) { plain.chat_variables = chatVariables; }
     if (todo.filed_by && Object.keys(todo.filed_by).length) { plain.filed_by = todo.filed_by; }
     if (todo.scope) {
         const scopeObj: Record<string, unknown> = {};
@@ -1166,6 +1181,12 @@ function applyTodoUpdates(
         const choices = normalizeAspectChoices(updates.guidelines);
         setOrDelete(item, 'guidelines', choices ? doc.createNode(choices) : undefined);
         applied.guidelines = choices;
+    }
+    if (updates.chat_variables !== undefined) {
+        // Replaced as a whole; null or {} removes them (vscimpb174).
+        const vars = normalizeTodoChatVariables(updates.chat_variables);
+        setOrDelete(item, 'chat_variables', vars ? doc.createNode(vars) : undefined);
+        applied.chat_variables = vars;
     }
     // A repeated todo set to `completed` is not completed: it waits for its
     // next repetition (utils/todoRepeat.ts). One place for every writer — the
@@ -1343,7 +1364,7 @@ export function updateTodoInFile(
         // the writer touched. SCD202 covers this function for the same reason
         // it covers `updateTodo`: a lost update leaves the todo present with
         // its old content, which no presence check can see.
-        const applied = applyTodoUpdates(doc, item as YAMLMap, updates);
+        const applied = applyTodoUpdates(doc, item as YAMLMap, withDecisionStatus(before, updates));
 
         item.set('updated', todayLocalDate());
         doc.set('updated', todayLocalDate());
@@ -1514,7 +1535,7 @@ export function createTodo(
         todosNode = doc.get('todos', true) as YAMLSeq;
     }
 
-    const plain = buildTodoPlain(todo);
+    const plain = buildTodoPlain(withFiledStatus(todo));
 
     const newNode = doc.createNode(plain);
     forceBlockStyle(newNode);
@@ -1530,7 +1551,20 @@ export function createTodo(
     assertTodoPersisted(filePath, todo.id, 'present', 'createTodo');
     assertTodoFieldsPersisted(filePath, todo.id, plain, 'createTodo');
 
-    return { ...todo, _sourceFile: fileName, created: plain.created as string };
+    return { ...withFiledStatus(todo), _sourceFile: fileName, created: plain.created as string };
+}
+
+/** A todo filed with an open decision is `decision-needed` (pefix1, {@link filedStatus}). */
+function withFiledStatus<T extends { status?: unknown; decisions?: unknown }>(todo: T): T {
+    const given = todo.status === undefined ? undefined : String(todo.status);
+    const status = filedStatus(given, todo.decisions);
+    return status === given ? todo : { ...todo, status } as T;
+}
+
+/** An update that adds an open decision moves the todo into `decision-needed` (pefix1, {@link statusForNewOpenDecision}). */
+function withDecisionStatus<U extends { status?: unknown; decisions?: unknown }>(before: QuestTodoItem, updates: U): U {
+    const status = statusForNewOpenDecision(before, updates);
+    return status ? { ...updates, status } as U : updates;
 }
 
 // ============================================================================
@@ -1567,6 +1601,23 @@ setGroupCompletedHook((questId, todoId) => {
         try { todoCompletionHook?.(questId, group); } catch { /* the follow-up never fails the write */ }
     }
 });
+
+/**
+ * Settle the groups naming todos `todoIds` of quest `questId` as they stand
+ * now — the check a member's status change runs (utils/todoGroups.ts), run
+ * when a walk ends (the queue's GROUP item or `<prefix>*` walk), so a group
+ * whose members are all done completes even when the last of them was done
+ * before. Answers nothing; the groups' `on_done` follows as on any completion.
+ */
+export function settleGroupsOf(questId: string, todoIds: readonly string[]): void {
+    const root = todoQuestsRoot();
+    if (!root || !todoIds.length) { return; }
+    const crossings = todoIds.flatMap((id) => {
+        const status = findTodoById(questId, id)?.status;
+        return status ? [{ quest: questId, id, status: String(status) }] : [];
+    });
+    applyBlockingCascade(crossings, root);
+}
 
 /**
  * Register what a call knows about where it runs (window quest, caller
@@ -1656,7 +1707,7 @@ export function updateTodo(
                 // the read-back compares against the same set the writer
                 // touched rather than against every field the caller's object
                 // happens to carry.
-                const applied = applyTodoUpdates(doc, item, updates);
+                const applied = applyTodoUpdates(doc, item, withDecisionStatus(before, updates));
                 item.set('updated', todayLocalDate());
                 doc.set('updated', todayLocalDate());
                 saveDocument(filePath, doc);

@@ -13,13 +13,16 @@
  *        none with Queue per run off
  *   QL-7 an item held at its todo (todo-blocked, decision-needed) is its lane's next item: nothing after it in its
  *        lane starts (on and off); other lanes go on; staged and sent items are passed as before
+ *   QL-8 (pefix2a) an item placed in front of a held item starts; itemsAheadOfHeld / aheadOfHeldIds name the
+ *        pending, sending and interrupted items before a held item of its lane (not staged or sent ones, not other
+ *        lanes)
  */
 
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-    SINGLE_LANE, isLaneHeld, itemRun, laneConflict, laneOf, laneSummaries, pickLaneStarts,
+    SINGLE_LANE, aheadOfHeldIds, isLaneHeld, itemsAheadOfHeld, itemRun, laneConflict, laneOf, laneSummaries, pickLaneStarts,
     type LaneItem, type LaneTarget,
 } from '../queueLanes';
 
@@ -93,5 +96,14 @@ describe('queue lanes', () => {
             assert.deepEqual(ids(pickLaneStarts(items, on, target)), ['e'], `${held}: r1 waits behind b, r2 goes on`);
             assert.deepEqual(ids(pickLaneStarts(items, off, target)), [], `${held}: the single lane waits`);
         }
+    });
+
+    test('QL-8: in front of a held item', () => {
+        const items = [it('x', 'staged', 'r1'), it('a', 'pending', 'r1'), it('o', 'pending', 'r2'), it('b', 'decision-needed', 'r1'), it('c', 'pending', 'r1')];
+        assert.deepEqual(ids(pickLaneStarts(items, on, target)), ['a', 'o'], 'a stands in front of b: it starts');
+        assert.deepEqual([...itemsAheadOfHeld(items, true)].map(([h, a]) => [h, ids(a)]), [['b', ['a']]]);
+        assert.deepEqual([...aheadOfHeldIds(items, true)], ['a']);
+        assert.deepEqual([...aheadOfHeldIds(items, false)], ['a', 'o'], 'one lane: every item before it');
+        assert.equal(itemsAheadOfHeld([it('b', 'todo-blocked', 'r1'), it('c', 'pending', 'r1')], true).size, 0, 'nothing in front');
     });
 });

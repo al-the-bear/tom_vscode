@@ -49,7 +49,7 @@ export function discardSessionCompletely(folder: string, quest: string, name: st
     try { (require('./agentSdkSessionStore.js') as typeof import('./agentSdkSessionStore')).deleteSession(folder, name); } catch { /* gone already */ }
     try {
         if (clearConversation) { clearConversation(name); }
-        else { (require('../handlers/anthropic-handler.js') as typeof import('../handlers/anthropic-handler')).AnthropicHandler.instance.clearSession(name); }
+        else { (require('./hostPorts.js') as typeof import('./hostPorts')).hostPort('clearChatSession')(name); }
     } catch { /* no handler in this process */ }
     const storage = require('./sessionStorage.js') as typeof import('./sessionStorage');
     try { storage.removeSessionStorage(folder, name); } catch { /* nothing stored */ }

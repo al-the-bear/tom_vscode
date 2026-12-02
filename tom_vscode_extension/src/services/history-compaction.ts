@@ -27,8 +27,9 @@
 
 import * as vscode from 'vscode';
 import { loadSendToChatConfig } from '../utils/sendToChatConfig';
-import { routeCompactionTarget, runTargetCall, type InternalCallRunners } from '../utils/compactionTarget';
-import type { AnthropicConfiguration } from '../handlers/anthropic-handler';
+import { routeCompactionTarget, runTargetCall } from '../utils/compactionTarget';
+import type { AnthropicConfiguration } from '../types/anthropicConfig';
+import { hostPort } from './hostPorts';
 import { resolveVariables } from '../utils/variableResolver';
 import { TwoTierMemoryService } from './memory-service';
 import { TrailService } from './trailService';
@@ -378,7 +379,7 @@ async function runCompactionCall(
 }
 
 /** A Local LLM configuration as the compaction call reads it (on disk: `ollamaUrl`, or `baseUrl`). */
-interface CompactionLocalConfig {
+export interface CompactionLocalConfig {
     id?: string;
     name?: string;
     model?: string;
@@ -424,34 +425,8 @@ async function runRoutedCompactionCall(
         TrailService.instance.writeRawPrompt(subsystem, `MODEL: ${model ?? '?'}\nSYSTEM:\n${systemPrompt}\n\nUSER:\n${userPrompt}`, windowId, requestId, questId);
     }
 
-    // Lazy imports avoid a cycle: the handlers import this module for their post-exchange passes.
-    const { AnthropicHandler } = await import('../handlers/anthropic-handler.js');
-    const runners: InternalCallRunners<AnthropicConfiguration, CompactionLocalConfig> = {
-        direct: (c, p) => AnthropicHandler.instance.runInternalCall({
-            systemPrompt: p.systemPrompt, userPrompt: p.userPrompt, model: c.model, maxTokens: c.maxTokens ?? 2048, temperature: c.temperature,
-        }),
-        agentSdk: (c, p) => AnthropicHandler.instance.runInternalAgentSdkCall(c, p),
-        vscodeLm: (c, p) => AnthropicHandler.instance.runInternalVsCodeLmCall(c, p),
-        localLlm: async (c, p) => {
-            const baseUrl = c.ollamaUrl ?? c.baseUrl;
-            if (!baseUrl || !c.model) { throw new Error(`Local LLM configuration "${c.id ?? '?'}" has no URL or model.`); }
-            const { getLocalLlmManager } = await import('../handlers/localLlm-handler.js');
-            const manager = getLocalLlmManager();
-            if (!manager) { throw new Error('The Local LLM manager is not running yet; compaction tries again after the next turn.'); }
-            const result = await manager.callLocalLlmOnce({
-                baseUrl,
-                model: c.model,
-                temperature: c.temperature ?? 0.3,
-                messages: [{ role: 'system', content: p.systemPrompt }, { role: 'user', content: p.userPrompt }],
-                tools: [],
-                keepAlive: c.keepAlive,
-                apiStyle: c.apiStyle,
-                apiKeyEnv: c.apiKeyEnv,
-                onRetryStatus: (text: string) => options.onProgress?.(text),
-            });
-            return result.text ?? '';
-        },
-    };
+    // The calls themselves are the handlers' (the Anthropic handler, the Local LLM manager): a host port.
+    const runners = hostPort('compactionRunners')(options.onProgress);
     const result = await runTargetCall(route, runners, { systemPrompt, userPrompt });
     TrailService.instance.writeRawAnswer(subsystem, result, windowId, requestId, questId);
     return result;

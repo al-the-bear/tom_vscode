@@ -9,7 +9,7 @@
  *   `config/extension_config.<host>.<quest>.yaml` (every host's: the renamed folder
  *   reaches them through git too, and their choices stay in effect there);
  * - runs — `guidelines` of every run in the queue folder's `queue-settings.yaml`;
- * - queue items — every `*.queue.yaml` of the queue folder (entries, templates,
+ * - queue items — every `*.queue.yaml` of the queue folder (entries,
  *   inbox items);
  * - todos — every `*.todo.yaml` under every quest folder (the session todos and
  *   the `-archived` / `-deleted` siblings included, so a restored todo keeps
@@ -149,7 +149,7 @@ export function rewriteStoredAspectChoices(scope: AspectRenameScope, rename: Asp
         if (type.isDirectory()) { generic('roleType')(path.join(ai, 'role-types', type.name, 'role-type.yaml')); }
     }
 
-    // The queue folder: the runs' settings, every entry, template and inbox item.
+    // The queue folder: the runs' settings, every entry and inbox item.
     const queue = scope.queueFolder ?? path.join(ai, 'queue');
     generic('run')(path.join(queue, 'queue-settings.yaml'));
     listDir(queue)

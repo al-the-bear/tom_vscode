@@ -26,7 +26,7 @@
  * `node --test` with a stub prompter.
  */
 
-import type { UserPrompter, PickerItem, QuickPickOpts } from '../tools/user-interaction-tools';
+import type { UserPrompter, PickerItem, QuickPickOpts } from '../utils/userPrompter';
 
 /** Label of the entry appended to every option list for free-text entry. */
 export const OTHER_OPTION_LABEL = 'Other…';

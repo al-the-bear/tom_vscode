@@ -5,6 +5,12 @@
  *   QA-1 the live tool stores into this window's store (in global storage), writes an `answerGiven` block to this
  *        host's journal `qa.<host>.<quest>.md` and its file to the Q&A trail `question_and_answers/`, the `answer` event to the notification log, and the Q&A page opens
  *        on it without taking focus
+ *   QA-13 (vscimpb191) an answer stored by tomAi_answerUser always brings the page forward on it, without the focus:
+ *        with no page it is opened on it (preserveFocus), with the page hidden in a background tab or another group it is
+ *        revealed in its own group (preserveFocus) and moved to it; in view it is updated (listed unread, the selection
+ *        kept on what the user reads);
+ *        USER NOTIFICATIONS is told even when the page fails, a page that fails to open is logged; every case is in
+ *        Tom Tool Log; the tool's hook reaches the page's listener (one answer store)
  *   QA-2 the Answers tab's stored answer (an arriving answer opens the tab; unread first): rendered, its todo record as YAML; read once in view; select / mark
  *        unread / delete / delete read / delete all (asks first, Cancel keeps them); the journal keeps its entry
  *   QA-3 Add todo writes exactly the suggested record, filed by the answering agent; Copy queues nothing
@@ -27,6 +33,10 @@
  *        no longer listed queues nothing
  *   QA-11 (peqa1) the old editors' commands: the Waiting-for-you panel's open the Questions tab on the ask (an approval
  *        too, answered by its card's message), the old Answers command the Answers tab
+ *   QA-12 (pefix8) an ask of another quest's window while the filter shows this quest only: opened on it (USER
+ *        NOTIFICATIONS' Answer), it is listed and selected — not the tab's first, answered entry — and stays listed while
+ *        it is open; its card's answer and answerLiveAsk go to its window under its real id; a decision of another
+ *        quest is written into that quest's todo file
  *   QA-10 (vscimpb186, peqa1) an ask open in another window: listed open first in the Questions tab with its quest and
  *        run, its card's own message answered through the request channel under its real id (carried out there by the window's
  *        own handler); an MD Browser ask's Show document sends `revealAsk` to its window; an ask no longer open is
@@ -78,7 +88,7 @@ import { configureAnswersStore, answersDir, qaReadMarkerFile } from '../../servi
 import { configureNotificationLog, readNotificationEvents, notificationLogFile } from '../../services/notificationLog.js';
 import { ANSWER_USER_TOOL } from '../../tools/chat-enhancement-tools.js';
 import { SHOW_ANSWERS_COMMAND, SHOW_QA_COMMAND, answerLiveAsk, liveAsksNow, answerNotificationDraft, showLiveAsk, initQaPanel, queueAnswerPrompt, releaseTodoDecisions, resetQaPage, writeTodoDecision, setAnswerPromptTarget, showAnswers, warnWhenOverLimit } from '../qaPanel-handler.js';
-import { readAnswer, readAnswers, writeAnswer, type UserAnswer } from '../../utils/userAnswers.js';
+import { deleteAnswers, readAnswer, readAnswers, writeAnswer, type UserAnswer } from '../../utils/userAnswers.js';
 import { userNotificationRows } from '../../utils/userNotifications.js';
 import { findTodoById, readTodoFile, updateTodo } from '../../managers/questTodoManager.js';
 import { appendProcessDecision, appendQuestionAsked, appendQuestionLogEntry } from '../../services/qaJournal.js';
@@ -88,7 +98,10 @@ import { askUserImpl, type AskUserDeps } from '../../tools/ask-user-tool.js';
 import { AskUserRegistry } from '../../services/askUserRegistry.js';
 import { processResetJournalEntry } from '../../utils/processReset.js';
 import { qaNewCounts, setLiveAsksSource } from '../../services/qaPageData.js';
-import { configureWindowRequests, takeWindowRequests } from '../../services/windowRequests.js';
+import { configureWindowRequests, publishInteractions, takeWindowRequests } from '../../services/windowRequests.js';
+import { registerLiveHostPorts } from '../hostPortsLive.js';
+// The live services and tools reach the handlers through their ports (services/hostPorts.ts, tools/toolPorts.ts).
+registerLiveHostPorts();
 
 setExtensionPath(EXT);
 assert.ok(fs.realpathSync(WsPaths.aiRoot ?? '/').startsWith(SANDBOX), `the _ai root is in the sandbox: ${WsPaths.aiRoot}`);
@@ -497,6 +510,9 @@ describe('the Q&A page', () => {
     });
     test('QA-10: an ask open in another window, answered from the editor', async () => {
         const dir = path.join(SANDBOX, 'windows');
+        // The asking window publishes its open asks (as a running window does).
+        configureWindowRequests(dir, 'w2');
+        publishInteractions([{ id: 'ask-77', kind: 'question', run: 'chg1', createdAt: Date.now() - 1000, title: 'Ship tonight?', data: { questions: ['Ship?'] } }, { id: 'md-5', kind: 'mdBrowser', run: 'chg1', createdAt: Date.now() - 2000, title: 'Review', data: {} }] as Json);
         configureWindowRequests(dir, 'me');
         setLiveAsksSource(() => [
             { windowId: 'w2', id: 'ask-77', kind: 'question', title: 'Ship tonight?', quest: QUEST, run: 'chg1', createdAt: Date.now() - 1000, data: { questions: ['Ship?'], choices: [], layout: [] } },
@@ -535,6 +551,52 @@ describe('the Q&A page', () => {
             configureWindowRequests(undefined, undefined);
         }
     });
+    test('QA-12: an ask and a decision of another quest', async () => {
+        const dir = path.join(SANDBOX, 'windows-12');
+        configureWindowRequests(dir, 'w9');
+        publishInteractions([{ id: 'ask-q2', kind: 'question', run: 'r9', createdAt: Date.now() - 500, title: 'Other quest asks', data: { requestId: 'ask-q2', questions: ['Go?'] } }] as Json);
+        configureWindowRequests(dir, 'me');
+        // The filter: this quest only; q1's own question, answered, is the tab's first entry.
+        await send({ type: 'filter', filter: { scope: 'current', selected: [] } });
+        setLiveAsksSource(() => [
+            { windowId: 'w9', id: 'ask-q2', kind: 'question', title: 'Other quest asks', quest: 'q2', run: 'r9', createdAt: Date.now() - 500, data: { requestId: 'ask-q2', questions: ['Go?'], choices: [], layout: [] } },
+        ]);
+        try {
+            await send({ type: 'tab', tab: 'questions' });
+            assert.ok(!lastState().questions.some((q: Json) => q.title === 'Other quest asks'), 'outside the filter: not listed by itself');
+            showAnswers({ askId: 'ask-q2' });
+            await tick(30);
+            let st = lastState();
+            assert.equal(st.selected.title, 'Other quest asks', 'the ask opened on, not the tab\'s first entry');
+            assert.deepEqual(st.selected.live, { kind: 'question', windowId: 'w9', mine: false, where: 'the window of q2' });
+            assert.ok(st.questions.some((q: Json) => q.title === 'Other quest asks' && q.open), 'listed');
+            await send({ type: 'tab', tab: 'questions' });
+            assert.ok(lastState().questions.some((q: Json) => q.title === 'Other quest asks'), 'still listed while open');
+            // Its card's answer goes to its window.
+            await send({ type: 'submit', requestId: 'ask-q2', text: 'Go.' });
+            assert.deepEqual(answerLiveAsk('q2|q-ask-q2', { type: 'submit', text: 'Again.' }), { ok: true, message: 'Answer sent to its window (q2).' }, 'answerLiveAsk finds it whatever the filter');
+            configureWindowRequests(dir, 'w9');
+            const answered: Array<[string, Json]> = [];
+            assert.equal(takeWindowRequests({ answerAsk: (id, response) => { answered.push([id, response]); return true; }, resumeRun: () => false }), 2);
+            assert.deepEqual(answered.map(([id, r]) => [id, r.type, r.text, r.requestId]), [['ask-q2', 'submit', 'Go.', 'ask-q2'], ['ask-q2', 'submit', 'Again.', 'ask-q2']]);
+            // Closed: it leaves the list.
+            configureWindowRequests(dir, 'me');
+            setLiveAsksSource(() => []);
+            await send({ type: 'tab', tab: 'questions' });
+            st = lastState();
+            assert.ok(!st.questions.some((q: Json) => q.title === 'Other quest asks' && q.open), 'no longer open: not kept');
+            // A decision of another quest: written into q2's todo file.
+            const q2file = path.join(WS, '_ai', 'quests', 'q2', 'todos.q2.todo.yaml');
+            fs.writeFileSync(q2file, ['quest: q2', 'todos:', '  - id: oq1_x', '    description: d', '    status: decision-needed', '    decisions:', '      - summary: Which', '        decision_needed: (a) or (b)', ''].join('\n'));
+            assert.deepEqual(writeTodoDecision('q2', 'oq1_x', 0, '(b)'), { ok: true });
+            assert.match(fs.readFileSync(q2file, 'utf8'), /decision: "?\(b\)"?/);
+            assert.match(fs.readFileSync(q2file, 'utf8'), /status: decision-needed/, 'the status stays (pefix1)');
+        } finally {
+            setLiveAsksSource(liveAsksNow);
+            configureWindowRequests(undefined, undefined);
+        }
+    });
+
     test('QA-11: the old editors\' commands open the matching tab', async () => {
         const { userInteractions } = await import('../../services/userInteractions.js');
         const { showUserInteractions, showInteractionOfItem, userInteractionPanelOpen } = await import('../userInteractionPanel.js');
@@ -566,4 +628,59 @@ describe('the Q&A page', () => {
             await send({ type: 'tab', tab: 'questions' });
         }
     });
+
+    test('QA-13: an answer always brings the page forward on it', async () => {
+        const { disposeToolLogChannel } = await import('../../utils/toolLog.js');
+        const { showStoredAnswer } = await import('../qaPanel-handler.js');
+        const lines: string[] = [];
+        disposeToolLogChannel();
+        const realChannel = stub.window.createOutputChannel;
+        stub.window.createOutputChannel = (name: string) => ({ name, appendLine: (l: string) => lines.push(l), append: () => undefined, show: () => undefined, clear: () => undefined, dispose: () => undefined });
+        const realCreate = stub.window.createWebviewPanel;
+        const created: Json[] = [];
+        stub.window.createWebviewPanel = (viewType: string, title: string, show: Json, opts: Json) => { created.push(show); const p = realCreate(viewType, title, show, opts); return p; };
+        try {
+            // No page: opened beside the user's work, on the answer.
+            for (const p of panels()) { p.dispose(); }
+            const r1 = await answer({ title: 'Opened', answer: 'One.' });
+            await tick(30);
+            assert.equal(created.length, 1, 'a page is opened');
+            assert.equal(created[0].preserveFocus, true, 'without taking the focus');
+            await send({ type: 'ready' });
+            assert.equal(lastState().selected.id, r1.id, 'on the answer');
+            assert.ok(lines.some((l) => l.includes(`answer stored (${r1.id}) → Answers page opened on it`)), lines.join('\n'));
+            assert.ok(lines.some((l) => l.includes(`answer stored (${r1.id}) → USER NOTIFICATIONS told`)));
+            // Hidden (a background tab, another group): revealed in its own group, without the focus, on the answer.
+            const revealed: Json[] = [];
+            page().reveal = (...args: Json[]) => { revealed.push(args); page().visible = true; };
+            page().visible = false;
+            const r2 = await answer({ title: 'Revealed', answer: 'Two.' });
+            await tick(30);
+            assert.equal(created.length, 1, 'no second page');
+            assert.deepEqual(revealed, [[undefined, true]], 'its own group, preserveFocus');
+            assert.equal(lastState().selected.id, r2.id);
+            assert.ok(lines.some((l) => l.includes(`answer stored (${r2.id}) → Answers page revealed (it was hidden) on it`)));
+            // In view: updated — the new answer listed unread at the top, the selection stays on what the user reads.
+            const r3 = await answer({ title: 'Updated', answer: 'Three.' });
+            await tick(30);
+            assert.equal(lastState().selected.id, r2.id, 'the selection stays');
+            assert.deepEqual(lastState().answers.slice(0, 1).map((q: Json) => [q.title, q.unread]), [['Updated', true]]);
+            assert.ok(lines.some((l) => l.includes(`answer stored (${r3.id}) → Answers page updated (in view; listed unread)`)));
+            // A page that cannot be shown is logged; USER NOTIFICATIONS is told all the same.
+            for (const p of panels()) { p.dispose(); }
+            stub.window.createWebviewPanel = () => { throw new Error('no editor group'); };
+            const before = readNotificationEvents(notificationLogFile()!).filter((e) => e.type === 'answer').length;
+            const shown = showStoredAnswer({ ...readAnswer(answersDir()!, r3.id)!, id: 'manual-1' });
+            assert.equal(shown, 'failed');
+            assert.ok(lines.some((l) => l.includes('answer stored (manual-1) → Answers page could not be shown: no editor group')));
+            assert.equal(readNotificationEvents(notificationLogFile()!).filter((e) => e.type === 'answer').length, before + 1, 'the notification went out');
+            deleteAnswers(answersDir()!, [r1.id, r2.id, r3.id]);
+        } finally {
+            stub.window.createWebviewPanel = realCreate;
+            if (!panels().some((p: Json) => p.visible)) { showAnswers({ preserveFocus: true }); }
+            stub.window.createOutputChannel = realChannel;
+            disposeToolLogChannel();
+        }
+    });
+
 });

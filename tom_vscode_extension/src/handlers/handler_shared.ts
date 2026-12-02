@@ -688,3 +688,15 @@ export async function showPreviewPanel(title: string, content: string, onSend?: 
     });
 }
 
+/**
+ * A todo id link of a webview was clicked (pefix6, media/shared/todoLinks.js): `{type: 'revealTodo', quest, id}`
+ * opens the todo in the @TOM TODO side panel through the command `tomAi.todo.reveal`. Answers whether `msg` was one.
+ */
+export function handleRevealTodoMessage(msg: unknown): boolean {
+    const m = msg as { type?: unknown; quest?: unknown; id?: unknown } | undefined;
+    if (!m || m.type !== 'revealTodo') { return false; }
+    const id = typeof m.id === 'string' ? m.id.trim() : '';
+    if (!id) { return true; }
+    void vscode.commands.executeCommand('tomAi.todo.reveal', { quest: typeof m.quest === 'string' ? m.quest : '', id });
+    return true;
+}

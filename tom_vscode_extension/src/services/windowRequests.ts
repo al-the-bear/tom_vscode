@@ -19,8 +19,16 @@
  *   guideline selector; `option` absent: *Don't add*) or `renameAspectChoices`
  *   (a guideline section or option renamed: carry the choices the window holds
  *   in memory over to the new name) or `setNightMode` (night mode on or off in
- *   the window, services/nightMode.ts). The window takes each
- *   file, deletes it and carries it out.
+ *   the window, services/nightMode.ts) or `controlRun` (a control item of
+ *   another window starts, pauses, interrupts or resumes a run of this one —
+ *   `run: '*'` every run; `by` names the item's quest/run, vscimpb187) or
+ *   `silence` / `unsilence` (the workspace silenced for a reconcile, or the
+ *   silence lifted: services/workspaceSilence.ts) or `setChatVariable` (a
+ *   control item sets a chat variable of a run of this window) or `proceedRun`
+ *   (a control item proceeds a run's process here) or `continueCheckpoint`
+ *   (the user passed a checkpoint item of this window from another window's
+ *   USER NOTIFICATIONS, vscimpb188). The window takes each file, deletes it
+ *   and carries it out.
  *
  * vscode-free (fs).
  */
@@ -30,6 +38,10 @@ import * as path from 'path';
 
 import { parseAspectRename, type AspectRename } from '../utils/aspectRename';
 import type { InteractionView } from './userInteractions';
+import type { WorkspaceSilence } from './workspaceSilence';
+
+/** What a `controlRun` request does to the run (vscimpb187). */
+export type RunControlAction = 'start' | 'pause' | 'interrupt' | 'resume';
 
 /** A request to a window. */
 export type WindowRequest =
@@ -38,7 +50,13 @@ export type WindowRequest =
     | { type: 'resumeRun'; run: string; from?: string }
     | { type: 'setAspectChoice'; section: string; option?: string | string[]; from?: string }
     | { type: 'renameAspectChoices'; rename: AspectRename; from?: string }
-    | { type: 'setNightMode'; on: boolean; from?: string };
+    | { type: 'setNightMode'; on: boolean; from?: string }
+    | { type: 'controlRun'; action: RunControlAction; run: string; hard?: boolean; by: string; from?: string }
+    | { type: 'silence'; silence: WorkspaceSilence; from?: string }
+    | { type: 'unsilence'; from?: string }
+    | { type: 'setChatVariable'; run: string; name: string; value: string; by: string; from?: string }
+    | { type: 'proceedRun'; run: string; by: string; from?: string }
+    | { type: 'continueCheckpoint'; itemId: string; from?: string };
 
 /** What a window does with the requests it is sent. */
 export interface WindowRequestHandlers {
@@ -52,6 +70,18 @@ export interface WindowRequestHandlers {
     renameAspectChoices?(rename: AspectRename): boolean;
     /** Night mode on or off in this window (the all-windows switch of the Prompt Queue's night-mode button). */
     setNightMode?(on: boolean): boolean;
+    /** Another window's control item acts on a run of this window (`'*'`: every run); `by` names it (`quest/run`). */
+    controlRun?(action: RunControlAction, run: string, opts: { hard: boolean; by: string }): boolean;
+    /** The workspace is silenced (another window's silence item). */
+    silence?(silence: WorkspaceSilence): boolean;
+    /** The silence is lifted. */
+    unsilence?(): boolean;
+    /** Another window's control item sets chat variable `name` of run `run` ('' deletes it). */
+    setChatVariable?(run: string, name: string, value: string, by: string): boolean;
+    /** Another window's control item proceeds run `run`'s process. */
+    proceedRun?(run: string, by: string): boolean;
+    /** The user passed checkpoint item `itemId` of this window (from another window's USER NOTIFICATIONS). */
+    continueCheckpoint?(itemId: string): boolean;
 }
 
 let rootDir: string | undefined;
@@ -127,6 +157,10 @@ function takeRename(handlers: WindowRequestHandlers, value: unknown): boolean {
     return rename !== undefined && handlers.renameAspectChoices !== undefined && handlers.renameAspectChoices(rename);
 }
 
+function isRunControlAction(value: unknown): value is RunControlAction {
+    return value === 'start' || value === 'pause' || value === 'interrupt' || value === 'resume';
+}
+
 /** Take and carry out the requests waiting for this window, oldest first; answers how many were carried out. */
 export function takeWindowRequests(handlers: WindowRequestHandlers): number {
     const dir = ownWindow ? requestsDir(ownWindow) : undefined;
@@ -149,7 +183,15 @@ export function takeWindowRequests(handlers: WindowRequestHandlers): number {
                         ? handlers.setAspectChoice(String(request.section), (typeof request.option === 'string' && request.option) || (Array.isArray(request.option) && request.option.length) ? request.option : undefined)
                         : request.type === 'renameAspectChoices' ? takeRename(handlers, request.rename)
                             : request.type === 'setNightMode' && handlers.setNightMode ? handlers.setNightMode(request.on === true)
-                                : false;
+                                : request.type === 'controlRun' && handlers.controlRun && isRunControlAction(request.action)
+                                    ? handlers.controlRun(request.action, String(request.run), { hard: request.hard === true, by: String(request.by ?? '') })
+                                    : request.type === 'silence' && handlers.silence && request.silence ? handlers.silence(request.silence)
+                                        : request.type === 'unsilence' && handlers.unsilence ? handlers.unsilence()
+                                            : request.type === 'setChatVariable' && handlers.setChatVariable && typeof request.name === 'string'
+                                                ? handlers.setChatVariable(String(request.run), request.name, String(request.value ?? ''), String(request.by ?? ''))
+                                                : request.type === 'proceedRun' && handlers.proceedRun ? handlers.proceedRun(String(request.run), String(request.by ?? ''))
+                                                    : request.type === 'continueCheckpoint' && handlers.continueCheckpoint ? handlers.continueCheckpoint(String(request.itemId))
+                                                        : false;
             if (ok) { done++; }
         } catch { /* a failing handler must not stop the others */ }
     }

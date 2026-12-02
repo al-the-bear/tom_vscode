@@ -50,7 +50,7 @@ describe('walk block view', () => {
         const { ctx, states } = setup(todos);
         const view = walkBlockView('a*', todos, states, ctx);
         assert.equal(byId(view, 'a2_x').blockedReason, undefined);
-        assert.equal(byId(view, 'a3_x').blockedReason, 'waits for a4_x (not-started)');
+        assert.equal(byId(view, 'a3_x').blockedReason, 'waits for q1/a4_x (not-started)');
         assert.equal('blockedBy' in byId(view, 'a2_x'), false, 'the raw fields are not passed on');
     });
 
@@ -58,7 +58,7 @@ describe('walk block view', () => {
         const todos: ViewTodo[] = [{ id: 'b1_x', status: 'not-started', blockedBy: ['g1', 'g2', 'other/o1'] }, { id: 'g1', status: 'in-progress' }, { id: 'g2', status: 'not-started' }];
         const { ctx, states } = setup(todos, { queuedAhead: (quest, id) => (quest === Q && id === 'g1') || (quest === 'other' && id === 'o1') });
         const view = walkBlockView('b*', todos, states, ctx);
-        assert.equal(byId(view, 'b1_x').blockedReason, 'waits for g2 (not-started)', 'only the entry left is named');
+        assert.equal(byId(view, 'b1_x').blockedReason, 'waits for q1/g2 (not-started)', 'only the entry left is named');
         const single = effectiveBlock({ id: 'b1_x', status: 'not-started', blockedBy: ['g1'] },
             todoBlockState({ id: 'b1_x', blocked_by: ['g1'] }, Q, ctx.statusOf, ctx.quests), ctx);
         assert.equal(single.blocked, false, 'a single queued todo too');
@@ -81,7 +81,7 @@ describe('walk block view', () => {
         assert.equal(byId(view, 'c5_x').blockedReason, undefined, 'its blocker runs before it');
         const plain = walkBlockView(undefined, todos, states, ctx);
         assert.equal(byId(plain, 'c1_x').status, 'in-progress', 'no walk: nothing is resumed');
-        assert.equal(byId(plain, 'c5_x').blockedReason, 'waits for c1_x (in-progress)');
+        assert.equal(byId(plain, 'c5_x').blockedReason, 'waits for q1/c1_x (in-progress)');
     });
 
     test('WB-4: skipped and run-anyway todos', () => {

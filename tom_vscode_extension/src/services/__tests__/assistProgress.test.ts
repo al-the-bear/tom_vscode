@@ -33,6 +33,9 @@ import { liveAssistProgress } from '../assistLiveDeps.js';
 import { beginUserWait, runAsQueueItem } from '../userWaits.js';
 import { endAnthropicSend, setAnthropicSendChatItem, tryBeginAnthropicSend } from '../../handlers/sendToChatState.js';
 import { runQuestionAssist, type AssistProgressPort, type QuestionAssistDeps } from '../questionAssist.js';
+import { registerLiveHostPorts } from '../../handlers/hostPortsLive.js';
+// The live tools and services reach the handlers through their ports (services/hostPorts.ts, tools/toolPorts.ts).
+registerLiveHostPorts();
 
 const EXT = path.join(__dirname, '..', '..', '..');
 const FIXTURE = fs.readFileSync(path.join(EXT, 'src', 'tools', '__tests__', 'fixtures', 'md_questions', 'review.md'), 'utf8');

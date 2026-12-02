@@ -13,8 +13,8 @@
  *   view: the row's Answer opens the stand-in as before;
  * - **a todo's decisions**: {@link rowDecisions} lists the todo's open
  *   decisions (question, option letters) and {@link answerRowDecisions} writes
- *   the answers (the whole list; the status out of `decision-needed` once
- *   every decision is answered), for a todo of any quest of this `_ai`;
+ *   the answers (the whole list; the status stays: a todo leaves
+ *   `decision-needed` only by hand, pefix1), for a todo of any quest of this `_ai`;
  * - **an MD Browser ask of another window**: {@link revealRowMdAsk} sends the
  *   window a `revealAsk` request, which brings the ask's panel forward there
  *   (the window itself is brought to the front by opening its workspace).
@@ -112,6 +112,11 @@ export function answerRowAsk(
             ? { ok: true, message: 'Answered.' }
             : { ok: false, message: 'This ask is no longer open; your answer was not sent.' };
     }
+    // Its window must still hold the ask (it publishes its open asks; a window that is gone publishes none): an answer
+    // written for a window that is gone would wait there unseen (pefix8).
+    if (!src.windowAsks(row.windowId).some((v) => v.id === row.key)) {
+        return { ok: false, message: `The ask is no longer open in its window (${row.quest || row.windowId}) — the window is gone or the ask was settled there; your answer was not sent.` };
+    }
     return src.send(row.windowId, { type: 'answerAsk', id: row.key, response: message })
         ? { ok: true, message: `Answer sent to its window (${row.quest || row.windowId}).` }
         : { ok: false, message: 'The answer could not be sent to its window.' };
@@ -152,23 +157,30 @@ export function rowDecisions(row: Pick<UserNotificationRow, 'todo'>, todos: Todo
 /**
  * Write the answers of decision row `row` (`answers`: decision index → text,
  * the option letter first when one was picked): the todo's whole `decisions`
- * list, and `not-started` once a `decision-needed` todo has no open decision.
+ * list. The status stays as it is: a todo leaves `decision-needed` only when
+ * the user sets another status or presses the Q and A editor's Answer done.
  */
 export function answerRowDecisions(
     row: Pick<UserNotificationRow, 'todo'>,
     answers: Readonly<Record<number, string>>,
     todos: TodoAccess,
-): { ok: true; message: string; status?: string } | { ok: false; message: string } {
+): { ok: true; message: string } | { ok: false; message: string } {
     if (!row.todo) { return { ok: false, message: 'This row is not about a todo.' }; }
     const { quest, id } = row.todo;
     const todo = todos.find(quest, id);
     if (!todo) { return { ok: false, message: `Todo ${quest}/${id} was not found.` }; }
-    const update = answerTodoDecisions(todo.decisions, todo.status, answers);
+    const update = answerTodoDecisions(todo.decisions, answers);
     if (!update) { return { ok: false, message: 'Nothing to write: answer at least one decision.' }; }
-    if (!todos.update(quest, id, { decisions: update.decisions, ...(update.status ? { status: update.status } : {}) })) {
+    if (!todos.update(quest, id, { decisions: update.decisions })) {
         return { ok: false, message: `Todo ${quest}/${id} could not be updated.` };
     }
-    return update.status
-        ? { ok: true, message: `Decisions of ${quest}/${id} saved; the todo is ${update.status} now.`, status: update.status }
-        : { ok: true, message: `Decisions of ${quest}/${id} saved; some are still open.` };
+    const open = update.decisions.filter((d) => !isDecisionResolved(d)).length;
+    return {
+        ok: true,
+        message: open
+            ? `Decisions of ${quest}/${id} saved; some are still open.`
+            : todo.status === 'decision-needed'
+                ? `Decisions of ${quest}/${id} saved; the todo stays decision-needed until you set its status (Answer done in the Q and A editor).`
+                : `Decisions of ${quest}/${id} saved.`,
+    };
 }

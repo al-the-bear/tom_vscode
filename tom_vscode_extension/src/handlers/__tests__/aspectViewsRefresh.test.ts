@@ -72,6 +72,9 @@ import {
 } from '../aspectChoiceCommands.js';
 import { __setAspectViewRefreshersForTests, refreshAspectViews } from '../aspectViewsRefresh.js';
 import { questDefaultChoices, setWindowChoices, windowChoices } from '../../services/aspectChoiceLevels.js';
+import { registerLiveHostPorts } from '../hostPortsLive.js';
+// The live services and tools reach the handlers through their ports (services/hostPorts.ts, tools/toolPorts.ts).
+registerLiveHostPorts();
 
 const subscriptions: Array<{ dispose(): void }> = [];
 const storage = path.join(SANDBOX, 'storage');

@@ -144,7 +144,9 @@ describe('chat sends: one busy slot per session', () => {
         assert.doesNotMatch(panel, /isAnthropicSendInFlight\(\)/, 'never "any send"');
         assert.equal((panel.match(/endAnthropicSend\(slotKey\)/g) ?? []).length, 3, 'every way out releases it');
         assert.match(src('handlers/telegram-commands.ts'), /cancelChat: \(\) => cancelAnthropicSend\(\),/);
-        assert.match(src('services/assistLiveDeps.ts'), /cancelAnthropicSendOfChatItem\(chat\)/);
+        // The assist's Cancel stops its own chat send through the host port `cancelChatSend` (handlers/hostPortsLive.ts).
+        assert.match(src('services/assistLiveDeps.ts'), /hostPort\('cancelChatSend'\)\(chat\)/);
+        assert.match(src('handlers/hostPortsLive.ts'), /cancelAnthropicSendOfChatItem\(chatItemId\)/);
         const router = src('handlers/sendToChatRouter.ts');
         assert.match(router, /return runAnthropicSend\(context, prompt, \{ source: 'script' \}\);/, 'the scripting bridge');
         assert.doesNotMatch(src('handlers/busySessionChoice.ts'), /canSendElsewhere/);

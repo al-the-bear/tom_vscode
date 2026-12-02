@@ -81,8 +81,8 @@ export interface SendToChatConfig {
         };
     };
     /**
-     * The order of the editors' file-based lists (queue templates, reusable
-     * prompts, group prompts, roles, role types, processes), per list key:
+     * The order of the editors' file-based lists (reusable prompts, group
+     * prompts, roles, role types, processes), per list key:
      * the ids in the order the Up / Down buttons gave them
      * (utils/listOrder.ts, services/editorListOrder.ts).
      */
@@ -763,7 +763,7 @@ function expandHomePath(p: string): string {
  *   2. Explicit `tomAi.configPath` setting (with ~, ${home}, ${workspaceFolder} expansion)
  *   3. Workspace `.tom/tom_vscode_extension.json` default target
  */
-function getConfigPathSimple(): string | undefined {
+export function getConfigPathSimple(): string | undefined {
     try {
         return TomAiConfiguration.instance.configPath;
     } catch {

@@ -18,7 +18,7 @@
  *   QB-9 runs (vscimpb71): the item's run, the sender's run, its notification's quest and run and the item it reports
  *        on round-trip; the conversion queues it in its run, fills ${senderRun}; a run the quest does not have makes
  *        it an error queued in `default`
- *   QB-11 the todo panel's queue target (vscimpb139): `position: next` and the transport round-trip and reach the
+ *   QB-11 the todo panel's queue target (vscimpb139): `position: next` (and `top`, vscimpb181) and the transport round-trip and reach the
  *         conversion (queueNext, transport anthropic); a new session without a base is a fresh one by name
  */
 
@@ -277,5 +277,11 @@ describe('queue inbox', () => {
         assert.deepEqual(conv.createSession, { name: 'fresh@rq', mode: 'continue', temporary: false }, 'fresh: no base');
         const end = planInboxConversion({ text: 'x', from: FROM }, ctx);
         assert.equal(end.enqueue.queueNext, undefined, 'unset: the end of the queue');
+        // The top (vscimpb181): `position: top` round-trips and becomes queueTop.
+        const topItem: InboxItem = { text: 'y', run: 'rq', position: 'top', from: FROM };
+        assert.deepEqual(parseInboxItem(serializeInboxItem(topItem)), { ok: true, item: topItem });
+        const top = planInboxConversion(topItem, ctx);
+        assert.deepEqual([top.enqueue.queueTop, top.enqueue.queueNext], [true, undefined]);
+        assert.equal(end.enqueue.queueTop, undefined);
     });
 });

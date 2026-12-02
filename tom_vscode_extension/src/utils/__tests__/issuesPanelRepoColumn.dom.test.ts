@@ -23,7 +23,7 @@ import { installVscodeStub } from '../../tools/__tests__/_vscode-stub.js';
 installVscodeStub({});
 
 // Safe to import after the stub is wired into the resolver.
-import { loadPanelConfig } from '../../handlers/issuesPanel-handler.js';
+import { loadPanelConfig } from '../../services/issuePanelConfig.js';
 
 const media = (...parts: string[]): string => fs.readFileSync(path.join(__dirname, '..', '..', '..', 'media', ...parts), 'utf8');
 

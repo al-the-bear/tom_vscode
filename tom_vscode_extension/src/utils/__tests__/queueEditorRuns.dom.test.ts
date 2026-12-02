@@ -23,7 +23,7 @@
  *        of a Proceed run keeps its run; the host's move flow picks the run, the session in it and the place, and calls
  *        the manager's relocateItem
  *   QR-9 Make default (vscimpb60g): a codicon button among the icon buttons of the run settings' first context bar
- *        (beside Chat Variables, Prompt Templates, Queue Templates), not in the toolbar; enabled only while the tab's run differs
+ *        (beside Chat Variables, Prompt Templates, Recent Prompts), not in the toolbar; enabled only while the tab's run differs
  *        from the start values (the state's `startQueueSettings`; unset equals ""), its tooltip naming what differs;
  *        a click posts `makeRunSettingsDefault` with the tab's run; the host calls the manager's
  *        setDefaultQueueSettings and confirms in the status bar
@@ -262,7 +262,7 @@ describe('Prompt Queue editor — one tab per run', () => {
         const btn = w.document.getElementById('makeDefaultBtn');
         assert.ok(btn, 'the button');
         assert.equal(btn.closest('.toolbar'), null, 'not in the toolbar');
-        assert.ok(btn.parentElement.querySelector('[onclick="openQueueTemplates()"]'), 'beside the other icon buttons of the first context bar');
+        assert.ok(btn.parentElement.querySelector('[onclick="openTemplateEditor()"]'), 'beside the other icon buttons of the first context bar');
         assert.ok(btn.querySelector('.codicon'), 'a codicon');
         assert.equal(btn.disabled, true, 'default equals the start values (unset equals "")');
         assert.match(btn.title, /Make these settings the default for new runs/);

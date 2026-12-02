@@ -1,5 +1,5 @@
 // @ts-nocheck
-/* global vscode, qtViewConfig, qtGroupTodosByPrefix, qtGroupTodosByQuestPrefix, qtTodoGroupsByQuest, qtTodoGroupsOf, qtTodoPrefix, qtCompareTodoIds, tomMdOverlayShow */
+/* global vscode, qtViewConfig, qtGroupTodosByPrefix, qtOrderGroupsByStem, qtGroupTodosByQuestPrefix, qtTodoGroupsByQuest, qtTodoGroupsOf, qtTodoPrefix, qtCompareTodoIds, tomMdOverlayShow */
 // Quest TODO panel client script — static body extracted from
 // getQuestTodoScript() in src/handlers/questTodoPanel-handler.ts (Phase B.5
 // webview restructuring). The single config-dependent line
@@ -10,7 +10,10 @@
 
 var qtCurrentQuestId = '';
 var qtCurrentFile = 'all';
+/** The selected todo's key ({@link qtKeyOf}): `<quest>/<id>` in a list of several quests, else its id. */
 var qtSelectedTodoId = '';
+/** The window's own quest: a bare id in a list of several quests is read as one of it. */
+var qtWindowQuestId = '';
 var qtTodos = [];
 var qtDetailTodo = null;
 // The quests of the quest select (qtQuests), for the After done group's quest picker.
@@ -35,11 +38,15 @@ var qtSortFields = []; // [{field,asc}]
 var SORTABLE_FIELDS = ['id','quest','status','priority','title','created','updated','completed_date'];
 /** Group the list by id prefix (the sort picker's Group checkbox; default on). */
 var qtGroupByPrefix = true;
+/** The sort picker's "Sort groups by stem" (vscimpb175): the prefix groups ordered by their stem; only with grouping on. */
+var qtGroupsByStem = false;
 /** Group todo members hidden below (the action bar's toggle): a member shows only under its group todo, not again in its prefix group or among the todos without one. */
 var qtHideGroupMembers = false;
 var qtUserName = '';
 /** The roles under _ai/roles (the host answers qtRoles): the detail form's Role choices (gsel3). */
 var qtRoles = [];
+/** The window's Anthropic profiles (the host answers qtProfiles): the Profile field's choices (vscimpb174), {id, name, model}. */
+var qtProfiles = [];
 /* The guideline picker (gsel5, media/shared/aspectPicker.js): the sections and shared levels (qtAspects), the window's run's choices and default role. */
 var qtAspects = null;
 var qtAspectRun = undefined;
@@ -56,6 +63,8 @@ var qtCurrentTemplate = '__none__';
 /** The template list has arrived once: before it, the select's placeholder is no pick to keep. */
 var qtTemplatesLoaded = false;
 var qtPendingSelectTodoId = '';
+/** The quest of the todo a reveal asked for ('' when it named none). */
+var qtPendingSelectQuestId = '';
 // ── Todo stack (batch send/queue) ──
 // Ordered list of stacked todos ({id, sourceFile}); the circle under each
 // row's status icon shows the 1-based stack index. Save-to-Queue enqueues one
@@ -94,17 +103,86 @@ function qtPersistState() {
         tagScope: qtTagPickerScope,
         sortFields: qtSortFields,
         grouped: qtGroupByPrefix,
+        groupsByStem: qtGroupsByStem,
         hideGroupMembers: qtHideGroupMembers,
         filterState: qtFilterState
     }});
 }
 
 /** Source file (basename) of a todo currently in the list, or undefined. */
-function qtSourceFileForId(id) {
-    for (var i = 0; i < qtTodos.length; i++) {
-        if (qtTodos[i].id === id) return qtTodos[i].sourceFile || undefined;
+function qtSourceFileForId(key) {
+    var t = qtTodoByKey(key);
+    return t ? (t.sourceFile || undefined) : undefined;
+}
+
+/**
+ * The key a todo is selected, stacked, opened and acted on by (vscimpb177): `<quest>/<id>` in a list of several
+ * quests (two quests may hold the same id), its id in a list of one quest (as before). Rows carry it in their
+ * data attributes; {@link qtIdOfKey} / {@link qtSourceFileForId} turn it back into what the host is sent.
+ */
+function qtKeyOf(t) {
+    if (!t) return '';
+    var q = qtScopeMulti ? qtQuestKey(t) : '';
+    return q ? q + '/' + t.id : String(t.id);
+}
+
+/** The key of todo `id` of quest `quest` (a key or bare id given as `id` is returned as the key it names). */
+function qtKeyFor(quest, id) {
+    if (!id) return '';
+    if (!qtScopeMulti) return String(id);
+    if (String(id).indexOf('/') > 0) return String(id);
+    return (quest || qtWindowQuestId || '') ? (quest || qtWindowQuestId) + '/' + id : String(id);
+}
+
+/**
+ * The list row a key names. A bare id in a list of several quests (a reveal request, saved state from before
+ * vscimpb177) is read as the window's quest, else the first row with that id.
+ */
+function qtTodoByKey(key) {
+    if (!key) return null;
+    var i;
+    for (i = 0; i < qtTodos.length; i++) { if (qtKeyOf(qtTodos[i]) === key) return qtTodos[i]; }
+    if (qtScopeMulti && String(key).indexOf('/') < 0) {
+        for (i = 0; i < qtTodos.length; i++) {
+            if (String(qtTodos[i].id) === key && qtQuestKey(qtTodos[i]) === qtWindowQuestId) return qtTodos[i];
+        }
+        for (i = 0; i < qtTodos.length; i++) { if (String(qtTodos[i].id) === key) return qtTodos[i]; }
     }
-    return undefined;
+    return null;
+}
+
+/** The quest of the todo in the detail pane: its own (the host resolves it in a list of several quests), else the list's. */
+function qtDetailQuestId() {
+    return (qtDetailTodo && qtDetailTodo._resolvedQuestId) || qtCurrentQuestId;
+}
+
+/** The key of the todo in the detail pane. */
+function qtDetailKey() {
+    if (!qtDetailTodo) return '';
+    return qtScopeMulti ? qtKeyFor(qtDetailTodo._resolvedQuestId || '', qtDetailTodo.id) : String(qtDetailTodo.id);
+}
+
+/** Whether the detail pane shows list row `t` (same id and, in a list of several quests, the same quest). */
+function qtDetailIsOf(t) {
+    return !!qtDetailTodo && !!t && String(qtDetailTodo.id) === String(t.id) && (!qtScopeMulti || qtDetailKey() === qtKeyOf(t));
+}
+
+/** The todo id a key names. */
+function qtIdOfKey(key) {
+    var t = qtTodoByKey(key);
+    if (t) return String(t.id);
+    var k = String(key || '');
+    var slash = qtScopeMulti ? k.indexOf('/') : -1;
+    return slash > 0 ? k.substring(slash + 1) : k;
+}
+
+/** A key as the list knows it: a bare id of a several-quest list becomes its row's key (the window's quest first). */
+function qtNormalizeKey(key) {
+    var k = String(key || '');
+    // A list of one quest: `<quest>/<id>` of that quest is its id.
+    if (!qtScopeMulti && k.indexOf('/') > 0 && k.substring(0, k.indexOf('/')) === qtCurrentQuestId) { k = k.substring(k.indexOf('/') + 1); }
+    var t = qtTodoByKey(k);
+    return t ? qtKeyOf(t) : k;
 }
 
 /**
@@ -125,8 +203,8 @@ function qtQuestKey(t) {
  * so the detail resolves from whichever quest file is being browsed — not just
  * the main todos.<quest>.todo.yaml (bug: detail pane empty on secondary files).
  */
-function qtRequestTodoDetail(id) {
-    vscode.postMessage({ type: 'qtGetTodo', questId: qtCurrentQuestId, todoId: id, sourceFile: qtSourceFileForId(id) });
+function qtRequestTodoDetail(key) {
+    vscode.postMessage({ type: 'qtGetTodo', questId: qtCurrentQuestId, todoId: qtIdOfKey(key), sourceFile: qtSourceFileForId(key) });
 }
 
 function qtNavPush(todoId) {
@@ -312,6 +390,13 @@ function qtNavPush(todoId) {
         if (!sel) return;
         vscode.postMessage({ type: 'qtReopenSelectedTodo', questId: qtCurrentQuestId, file: qtCurrentFile, todoId: sel.id, sourceFile: sel.sourceFile });
     });
+    // The profile of the stacked todos, else the selected one (vscimpb174): the host asks which.
+    var btnSetProfile = document.getElementById('qt-btn-set-profile');
+    if (btnSetProfile) btnSetProfile.addEventListener('click', function() {
+        var todos = qtStack.length ? qtStackPayload() : (function() { var sel = qtSelectedTodoEntry(); return sel ? [{ todoId: sel.id, sourceFile: sel.sourceFile }] : []; })();
+        if (!todos.length) return;
+        vscode.postMessage({ type: 'qtSetStackProfile', questId: qtCurrentQuestId, file: qtCurrentFile, todos: todos });
+    });
     // Move selected todo(s) to another todo file (file picker on the server).
     var btnMoveFile = document.getElementById('qt-btn-move-file');
     if (btnMoveFile) btnMoveFile.addEventListener('click', function() {
@@ -412,10 +497,10 @@ function qtNavPush(todoId) {
             vscode.postMessage({ type: 'qtShowError', message: 'Select a todo first.' });
             return;
         }
-        var effectiveTodoId = (qtDetailTodo && qtDetailTodo.id) ? qtDetailTodo.id : qtSelectedTodoId;
+        var effectiveTodoId = (qtDetailTodo && qtDetailTodo.id) ? qtDetailTodo.id : qtIdOfKey(qtSelectedTodoId);
         vscode.postMessage(Object.assign({
             type: 'qtAddCurrentTodoToQueue',
-            questId: qtCurrentQuestId,
+            questId: qtDetailTodo ? qtDetailQuestId() : qtCurrentQuestId,
             file: qtCurrentFile,
             todoId: effectiveTodoId,
             sourceFile: qtDetailTodo && qtDetailTodo._sourceFile ? qtDetailTodo._sourceFile : undefined,
@@ -444,10 +529,10 @@ function qtNavPush(todoId) {
             vscode.postMessage({ type: 'qtShowError', message: 'Select a todo first.' });
             return;
         }
-        var effectiveTodoId = (qtDetailTodo && qtDetailTodo.id) ? qtDetailTodo.id : qtSelectedTodoId;
+        var effectiveTodoId = (qtDetailTodo && qtDetailTodo.id) ? qtDetailTodo.id : qtIdOfKey(qtSelectedTodoId);
         vscode.postMessage({
             type: 'qtSendCurrentTodoToChat',
-            questId: qtCurrentQuestId,
+            questId: qtDetailTodo ? qtDetailQuestId() : qtCurrentQuestId,
             file: qtCurrentFile,
             todoId: effectiveTodoId,
             sourceFile: qtDetailTodo && qtDetailTodo._sourceFile ? qtDetailTodo._sourceFile : undefined,
@@ -495,6 +580,8 @@ function qtNavPush(todoId) {
     vscode.postMessage({ type: 'qtGetTemplates' });
     // The roles under _ai/roles for the Role field (gsel3): the host answers qtRoles.
     vscode.postMessage({ type: 'qtGetRoles' });
+    // The window's Anthropic profiles for the Profile field (vscimpb174): the host answers qtProfiles.
+    vscode.postMessage({ type: 'qtGetProfiles' });
     // The guideline picker's sections and levels (gsel5): the host answers qtAspects.
     vscode.postMessage({ type: 'qtGetAspects' });
     // The quest scope (vscimpb137): the host answers qtScope.
@@ -525,6 +612,7 @@ function qtNavPush(todoId) {
         vscode.postMessage({ type: 'qtGetTodos', questId: qtCurrentQuestId, file: qtCurrentFile });
     } else if (qtViewConfig.fixedQuestId) {
         qtCurrentQuestId = qtViewConfig.fixedQuestId;
+        if (!qtWindowQuestId && qtViewConfig.fixedQuestId.indexOf('__') !== 0) qtWindowQuestId = qtViewConfig.fixedQuestId;
         // A hard fixedFile locks the view; otherwise pre-select defaultFile but
         // keep the file picker live so the user can switch files (Bug 4 + Bug 5).
         qtCurrentFile = qtViewConfig.fixedFile || qtViewConfig.defaultFile || 'all';
@@ -542,9 +630,8 @@ function qtStackIndexOf(id) {
     return -1;
 }
 
-function qtStackSourceFor(id) {
-    for (var i = 0; i < qtTodos.length; i++) { if (qtTodos[i].id === id) return qtTodos[i].sourceFile || ''; }
-    return '';
+function qtStackSourceFor(key) {
+    return qtSourceFileForId(key) || '';
 }
 
 /**
@@ -591,7 +678,8 @@ function qtClearStack() {
 
 /** Message payload shape shared by qtQueueStackedTodos / qtSendStackedTodos. */
 function qtStackPayload() {
-    return qtStack.map(function(s) { return { todoId: s.id, sourceFile: s.sourceFile || undefined }; });
+    // A stack entry's `id` is its key ({@link qtKeyOf}); the host is sent the todo's id and its file.
+    return qtStack.map(function(s) { return { todoId: qtIdOfKey(s.id), sourceFile: s.sourceFile || undefined }; });
 }
 
 /**
@@ -711,9 +799,9 @@ function qtApplyScope(msg) {
 }
 
 /** Restore an archived or deleted todo into the live file it came from. */
-function qtRestoreTodo(id) {
-    if (!id) return;
-    vscode.postMessage({ type: 'qtRestoreTodo', questId: qtCurrentQuestId, todoId: id, sourceFile: qtSourceFileForId(id) });
+function qtRestoreTodo(key) {
+    if (!key) return;
+    vscode.postMessage({ type: 'qtRestoreTodo', questId: qtCurrentQuestId, todoId: qtIdOfKey(key), sourceFile: qtSourceFileForId(key) });
 }
 
 /** A template name on the template button: at most 20 characters, cut with an ellipsis. */
@@ -788,10 +876,10 @@ function qtExpandAllGroupsState() {
             qtExpandedGroups['#' + q + '::' + qtTodoPrefix(t.id)] = true;
         });
     }
-    (qtScopeMulti ? qtTodoGroupsByQuest(qtTodos, qtQuestKey) : qtTodoGroupsOf(qtTodos, qtCurrentQuestId)).forEach(function(g) { qtExpandedGroups['#' + qtTodoGroupKey(g.todo.id)] = true; });
+    (qtScopeMulti ? qtTodoGroupsByQuest(qtTodos, qtQuestKey) : qtTodoGroupsOf(qtTodos, qtCurrentQuestId)).forEach(function(g) { qtExpandedGroups['#' + qtTodoGroupKey(qtKeyOf(g.todo))] = true; });
 }
 
-/** The expand-state key of a todo group (vscimpb126); `:` never occurs in a prefix. */
+/** The expand-state key of a todo group (vscimpb126) by its todo's key ({@link qtKeyOf}); `:` never occurs in a prefix. */
 function qtTodoGroupKey(id) {
     return 'todogroup:' + String(id);
 }
@@ -800,21 +888,24 @@ function qtTodoGroupKey(id) {
  * Go to the todo `ref` names (an id of this quest, `<quest>/<id>` of another):
  * select it, open its group section when it is a group, show its details.
  */
-function qtGoToTodoRef(ref) {
+function qtGoToTodoRef(ref, ownQuest) {
     if (!ref) return;
-    var targetQuestId = qtCurrentQuestId;
+    // A bare ref names a todo of the quest it is written in (`ownQuest`: the row's or the group's quest).
+    var baseQuest = ownQuest || (qtScopeMulti ? '' : qtCurrentQuestId);
+    var targetQuestId = baseQuest || qtCurrentQuestId;
     var targetTodoId = ref;
     var slashIdx = ref.indexOf('/');
     if (slashIdx > 0) {
         targetQuestId = ref.substring(0, slashIdx);
         targetTodoId = ref.substring(slashIdx + 1);
-        if (targetQuestId === qtCurrentQuestId) { ref = targetTodoId; }
     }
-    if (ref === targetTodoId) { qtExpandedGroups['#' + qtTodoGroupKey(ref)] = true; }
-    qtSelectedTodoId = ref;
-    qtNavPush(ref);
+    var key = qtScopeMulti ? qtKeyFor(targetQuestId, targetTodoId) : (targetQuestId === qtCurrentQuestId ? targetTodoId : ref);
+    var row = qtTodoByKey(key);
+    if (row) { qtExpandedGroups['#' + qtTodoGroupKey(key)] = true; }
+    qtSelectedTodoId = key;
+    qtNavPush(key);
     qtRenderList();
-    vscode.postMessage({ type: 'qtGetTodo', questId: targetQuestId, todoId: targetTodoId, sourceFile: ref === targetTodoId ? qtSourceFileForId(targetTodoId) : undefined });
+    vscode.postMessage({ type: 'qtGetTodo', questId: row ? qtCurrentQuestId : targetQuestId, todoId: targetTodoId, sourceFile: row ? qtSourceFileForId(key) : undefined });
 }
 
 /** The chips of the groups a todo belongs to (`part_of`); a click goes to the group. */
@@ -822,7 +913,7 @@ function qtPartOfChips(t) {
     if (!t || !Array.isArray(t.part_of) || !t.part_of.length) return '';
     return t.part_of.map(function(ref) {
         var title = 'Member of the group ' + ref;
-        var tg = qtTodos.filter(function(x) { return x.id === ref; })[0];
+        var tg = qtTodoByKey(qtScopeMulti ? qtKeyFor(ref.indexOf('/') > 0 ? '' : qtQuestKey(t), ref) : ref);
         if (tg && tg.title) title += ' (' + tg.title + ')';
         return '<span class="qt-partof-chip" data-qt-partof="' + qtEsc(ref) + '" title="' + qtEsc(title + ' \u2014 click to go to it') + '">\ud83d\uddc2\ufe0f ' + qtEsc(ref) + '</span>';
     }).join('');
@@ -836,8 +927,8 @@ function qtRenderTodoGroupHeader(g, expanded) {
     var t = g.todo;
     var name = t.title || String(t.id);
     var done = t.status === 'completed';
-    return '<div class="qt-todogroup-header' + (expanded ? '' : ' collapsed') + (String(t.id) === qtSelectedTodoId ? ' selected' : '') + '"' +
-        ' data-qt-todogroup="' + qtEsc(t.id) + '"' +
+    return '<div class="qt-todogroup-header' + (expanded ? '' : ' collapsed') + (qtKeyOf(t) === qtSelectedTodoId ? ' selected' : '') + '"' +
+        ' data-qt-todogroup="' + qtEsc(qtKeyOf(t)) + '"' +
         ' title="' + qtEsc('Group ' + name + ' (' + t.id + '): click to open it; the arrow expands or collapses its members') + '">' +
         '<div class="qt-todogroup-row1">' +
         '<span class="codicon codicon-chevron-down qt-todogroup-toggle" title="' + (expanded ? 'Collapse' : 'Expand') + '"></span>' +
@@ -859,8 +950,8 @@ function qtRenderTodoGroupHeader(g, expanded) {
  * The queue button of a tile: an individual todo is queued as the detail's Queue
  * button queues it — a normal prompt with the todo in the Todo buttons template,
  * the todo's id on the item — and a group todo as a GROUP item that walks its
- * members (vscimpb127). Both ask where (quest, run, session; next or end as the
- * Next toggle says).
+ * members (vscimpb127). Both ask where (quest, run, session; the end, the top or
+ * next as the queue-place switch says).
  */
 /** Whether `t` is a group todo (status `group`, or members in `comprised_of`). */
 function qtIsGroupTodo(t) {
@@ -869,20 +960,20 @@ function qtIsGroupTodo(t) {
 
 function qtQueueItemButton(t) {
     var group = qtIsGroupTodo(t);
-    return '<button class="qt-queue-item-btn" data-qt-queue-item="' + qtEsc(t.id) + '"' + (group ? ' data-qt-queue-group="1"' : '') + ' title="' +
+    return '<button class="qt-queue-item-btn" data-qt-queue-item="' + qtEsc(qtKeyOf(t)) + '"' + (group ? ' data-qt-queue-group="1"' : '') + ' title="' +
         (group ? 'Queue as group: a GROUP item that walks the group\'s members in order' : 'Queue this todo: a prompt with the todo in the Todo buttons template (as the detail\'s Queue button)') +
         '; asks the quest, run and session">\u23e9</button>';
 }
 
 /** Queue todo `id` as a TODO item (a GROUP item for a group todo). */
-function qtQueueAsTodoItem(id, asTodo) {
-    vscode.postMessage(Object.assign({ type: 'qtQueueAsTodoItem', questId: qtCurrentQuestId, todoId: id, sourceFile: qtSourceFileForId(id) }, asTodo ? { asTodo: true } : {}));
+function qtQueueAsTodoItem(key, asTodo) {
+    vscode.postMessage(Object.assign({ type: 'qtQueueAsTodoItem', questId: qtCurrentQuestId, todoId: qtIdOfKey(key), sourceFile: qtSourceFileForId(key) }, asTodo ? { asTodo: true } : {}));
 }
 
 /** The queue button of a todo group (header or detail view); hidden until GROUP items exist (vscimpb127). */
 function qtTodoGroupQueueButton(t, cls) {
     if (!QT_GROUP_QUEUE_AVAILABLE || !t) return '';
-    return '<button class="' + cls + '" data-qt-todogroup-queue="' + qtEsc(t.id) + '" title="Queue this group as a GROUP item to the panel\'s queue target">\u23f5</button>';
+    return '<button class="' + cls + '" data-qt-todogroup-queue="' + qtEsc(qtKeyOf(t)) + '" title="Queue this group as a GROUP item to the panel\'s queue target">\u23f5</button>';
 }
 
 /**
@@ -891,27 +982,29 @@ function qtTodoGroupQueueButton(t, cls) {
  */
 function qtTodoGroupWalkButton(t) {
     if (!QT_GROUP_QUEUE_AVAILABLE || !t || t.status === 'completed' || t.status === 'cancelled') return '';
-    return '<button class="qt-todogroup-walk-btn" data-qt-todogroup-walk="' + qtEsc(t.id) + '" title="Queue Group Prompt: a GROUP item that walks the members of ' + qtEsc(t.id) + ' in order with a group prompt you pick…">\ud83d\udd01</button>';
+    return '<button class="qt-todogroup-walk-btn" data-qt-todogroup-walk="' + qtEsc(qtKeyOf(t)) + '" title="Queue Group Prompt: a GROUP item that walks the members of ' + qtEsc(t.id) + ' in order with a group prompt you pick…">\ud83d\udd01</button>';
 }
 
 /** Queue group todo `id` as a GROUP item with a group prompt the host asks for. */
-function qtQueueTodoGroupWalk(id) {
-    vscode.postMessage({ type: 'qtQueueGroupTodoPrompt', questId: qtCurrentQuestId, todoId: id, sourceFile: qtSourceFileForId(id) });
+function qtQueueTodoGroupWalk(key) {
+    vscode.postMessage({ type: 'qtQueueGroupTodoPrompt', questId: qtCurrentQuestId, todoId: qtIdOfKey(key), sourceFile: qtSourceFileForId(key) });
 }
 
 /** Queue todo group `id` (a GROUP item) to the panel's queue target. */
-function qtQueueTodoGroup(id) {
-    vscode.postMessage({ type: 'qtQueueTodoGroup', questId: qtCurrentQuestId, todoId: id, sourceFile: qtSourceFileForId(id) });
+function qtQueueTodoGroup(key) {
+    vscode.postMessage({ type: 'qtQueueTodoGroup', questId: qtCurrentQuestId, todoId: qtIdOfKey(key), sourceFile: qtSourceFileForId(key) });
 }
 
 /** A member line for a member this list has no row of: another quest's, archived, or missing. */
-function qtRenderGroupMemberLine(m) {
+function qtRenderGroupMemberLine(m, groupQuest, group) {
     var where = m.foreign ? '' : (m.found ? ' (archived)' : ' (not found)');
     return '<div class="qt-group-member-line' + (m.found ? '' : ' missing') + '" data-qt-member-ref="' + qtEsc(m.ref) + '"' +
+        (groupQuest ? ' data-qt-member-quest="' + qtEsc(groupQuest) + '"' : '') +
         ' title="' + qtEsc((m.foreign ? 'A member from another quest: ' : 'A member: ') + m.ref + (m.title ? ' \u2014 ' + m.title : '') + where + (m.found ? ' \u2014 click to open it' : '')) + '">' +
         '<span class="status-icon">' + (m.found ? qtStatusIcon(m.status) : '\u2753') + '</span>' +
         '<span class="tid">' + qtEsc(m.ref) + '</span>' +
-        '<span class="ttitle">' + qtEsc(m.title || '') + where + '</span></div>';
+        '<span class="ttitle">' + qtEsc(m.title || '') + where + '</span>' +
+        (group ? qtDoNextButton(m, m.ref, { kind: 'group', group: group, ref: m.ref }) : '') + '</div>';
 }
 
 /** Open every prefix group — the "Expand all" action-bar button. */
@@ -932,10 +1025,11 @@ function qtCollapseAllGroups() {
  * must not leave the row hidden inside a collapsed group — that would look
  * like the reveal did nothing.
  */
-function qtExpandGroupForTodo(id) {
+function qtExpandGroupForTodo(key) {
+    var id = qtIdOfKey(key);
     qtExpandedGroups['#' + qtTodoPrefix(id)] = true;
     if (qtScopeMulti) {
-        var row = qtTodos.find(function(t) { return t.id === id; });
+        var row = qtTodoByKey(key);
         var q = row ? qtQuestKey(row) : '';
         if (q) {
             qtExpandedGroups['#' + qtQuestGroupKey(q)] = true;
@@ -1062,12 +1156,37 @@ function qtDueMark(t) {
     return '<span class="qt-due" title="Due on ' + qtEsc(t.due) + '"><span class="codicon codicon-calendar"></span> ' + qtEsc(t.due) + '</span>';
 }
 
-function qtRenderTodoRow(t) {
+/**
+ * The Do next button of a group member (vscimpb159): it moves the member so the group's walk takes it next — right
+ * after the group's todo in progress, or first when none is. `doNext`: `{kind: 'prefix'}` in a prefix group (the host
+ * flags the row `do_next_prefix`), `{kind: 'group', group}` in a group todo's section (the group row lists the members
+ * that may move, `do_next_members`). Empty where it is not offered.
+ */
+function qtDoNextButton(t, ref, doNext) {
+    if (!doNext || !t) return '';
+    var attrs;
+    if (doNext.kind === 'prefix') {
+        if (t.do_next_prefix !== true) return '';
+        attrs = ' data-qt-donext-kind="prefix" data-qt-donext-todo="' + qtEsc(String(t.id)) + '"';
+    } else {
+        var g = doNext.group;
+        if (!g || !Array.isArray(g.do_next_members) || g.do_next_members.indexOf(ref) < 0) return '';
+        attrs = ' data-qt-donext-kind="group" data-qt-donext-group="' + qtEsc(String(g.id)) + '" data-qt-donext-ref="' + qtEsc(ref) + '"';
+        t = g;
+    }
+    var title = doNext.kind === 'prefix'
+        ? 'Do next: renamed so the walk over this group takes it right after the todo in progress (first when none is); asks to confirm the new id'
+        : 'Do next: moved in the group\'s member list right after the member in progress (first when none is)';
+    return '<button class="qt-do-next-btn"' + attrs + ' data-qt-donext-quest="' + qtEsc(qtQuestKey(t)) + '" title="' + qtEsc(title) + '"><span class="codicon codicon-debug-step-out"></span></button>';
+}
+
+function qtRenderTodoRow(t, doNext) {
     var icon = qtStatusIcon(t.status);
     var cls = 'qt-todo-item status-' + (t.status || 'not-started');
     if (t.user_action === true) cls += ' user-action';
     if (t.overdue === true) cls += ' overdue';
-    if (t.id === qtSelectedTodoId) cls += ' selected';
+    var key = qtKeyOf(t);
+    if (key === qtSelectedTodoId) cls += ' selected';
     var showSrc = (qtCurrentFile === 'all' || qtCurrentQuestId === '__all_quests__' || qtCurrentQuestId === '__all_workspace__') && t.sourceFile;
     var srcLabel = showSrc ? '<span class="source-file">' + qtEsc(t.sourceFile) + '</span>' : '';
     var isSpecialMode = qtCurrentQuestId === '__all_quests__' || qtCurrentQuestId === '__all_workspace__';
@@ -1087,28 +1206,28 @@ function qtRenderTodoRow(t) {
     if (retired) {
         cls += ' retired';
         restoreBtn = '<span class="qt-retired-badge" title="An ' + retired + ' todo: read-only">' + retired + '</span>' +
-            '<button class="qt-restore-btn" data-qt-restore="' + qtEsc(t.id) + '" title="Restore: back into the live file it came from">↩️ Restore</button>';
+            '<button class="qt-restore-btn" data-qt-restore="' + qtEsc(key) + '" title="Restore: back into the live file it came from">↩️ Restore</button>';
     } else if (isDone) {
-        trashBtn = isTerminalSrc ? '' : '<button class="qt-trash-btn" data-qt-trash="' + qtEsc(t.id) + '" title="Delete (move to -archived/-deleted file)">🗑️</button>';
-        reopenBtn = '<button class="qt-reopen-btn" data-qt-reopen="' + qtEsc(t.id) + '" title="Reopen (set to not-started)">🔄</button>';
+        trashBtn = isTerminalSrc ? '' : '<button class="qt-trash-btn" data-qt-trash="' + qtEsc(key) + '" title="Delete (move to -archived/-deleted file)">🗑️</button>';
+        reopenBtn = '<button class="qt-reopen-btn" data-qt-reopen="' + qtEsc(key) + '" title="Reopen (set to not-started)">🔄</button>';
     } else if (t.status === 'waiting-for-repeat') {
         // A repeated todo waiting for its next repetition: Repeat now brings it back at once.
-        reopenBtn = '<button class="qt-reopen-btn qt-repeat-now-btn" data-qt-reopen="' + qtEsc(t.id) + '" title="Repeat now (set to not-started)' + (t.next_repeat ? ' — otherwise due ' + qtEsc(t.next_repeat.replace('T', ' ')) : '') + '">⏭️</button>';
+        reopenBtn = '<button class="qt-reopen-btn qt-repeat-now-btn" data-qt-reopen="' + qtEsc(key) + '" title="Repeat now (set to not-started)' + (t.next_repeat ? ' — otherwise due ' + qtEsc(t.next_repeat.replace('T', ' ')) : '') + '">⏭️</button>';
     } else {
         queueItemBtn = isQuestMode ? (qtIsGroupTodo(t) ? qtTodoGroupWalkButton(t) : '') + qtQueueItemButton(t) : '';
-        moveBtn = isQuestMode && qtCurrentFile === 'all' ? '<button class="qt-move-btn" data-qt-move="' + qtEsc(t.id) + '" title="Move to main quest todo file">➡️</button>' : '';
-        moveWsBtn = '<button class="qt-move-ws-btn" data-qt-movews="' + qtEsc(t.id) + '" title="' + (qtStack.length > 1 ? 'Move ' + qtStack.length + ' stacked todos to another group / quest / workspace / another quest…' : 'Move this todo to another group / quest / workspace / another quest…') + '">⬆️</button>';
+        moveBtn = isQuestMode && qtCurrentFile === 'all' ? '<button class="qt-move-btn" data-qt-move="' + qtEsc(key) + '" title="Move to main quest todo file">➡️</button>' : '';
+        moveWsBtn = '<button class="qt-move-ws-btn" data-qt-movews="' + qtEsc(key) + '" title="' + (qtStack.length > 1 ? 'Move ' + qtStack.length + ' stacked todos to another group / quest / workspace / another quest…' : 'Move this todo to another group / quest / workspace / another quest…') + '">⬆️</button>';
     }
     var priorityBadge = t.priority && (t.priority === 'critical' || t.priority === 'high') ? '<span class="priority-badge ' + t.priority + '">' + t.priority.toUpperCase() + '</span>' : '';
     var priorityDot = t.priority ? '<span class="qt-priority-dot ' + qtEsc(t.priority) + '">●</span>' : '';
-    var stackIdx = qtStackIndexOf(t.id);
+    var stackIdx = qtStackIndexOf(key);
     var circleTitle = stackIdx >= 0
         ? 'Remove from todo stack (#' + (stackIdx + 1) + ')'
         : 'Add to todo stack (shift-click: add range from last picked)';
-    var stackCircle = retired ? '' : '<span class="qt-stack-circle' + (stackIdx >= 0 ? ' stacked' : '') + '" data-qt-stackid="' + qtEsc(t.id) + '" title="' + circleTitle + '">' + (stackIdx >= 0 ? (stackIdx + 1) : '') + '</span>';
+    var stackCircle = retired ? '' : '<span class="qt-stack-circle' + (stackIdx >= 0 ? ' stacked' : '') + '" data-qt-stackid="' + qtEsc(key) + '" title="' + circleTitle + '">' + (stackIdx >= 0 ? (stackIdx + 1) : '') + '</span>';
     // The quest in front of the id (the prefix toggle, vscimpb137).
     var shownId = qtShowQuestPrefix && qtQuestKey(t) ? qtQuestKey(t) + '/' + t.id : t.id;
-    return '<div class="' + cls + '" data-qt-id="' + qtEsc(t.id) + '">' +
+    return '<div class="' + cls + '" data-qt-id="' + qtEsc(key) + '">' +
         '<div class="qt-todo-item-row1">' +
         '<span class="status-icon">' + icon + '</span>' +
         (t.user_action === true ? '<span class="qt-user-action" title="Your to do: a prefix* queue walk passes it">👤</span>' : '') +
@@ -1121,7 +1240,8 @@ function qtRenderTodoRow(t) {
         qtDecisionChip(t) +
         qtPartOfChips(t) +
         qtTodoAspectIndicator(t) +
-        priorityBadge + queueItemBtn + moveBtn + moveWsBtn + trashBtn + reopenBtn + restoreBtn + '</div>' +
+        qtProfileChip(t) +
+        priorityBadge + (retired ? '' : qtDoNextButton(t, doNext && doNext.ref ? doNext.ref : String(t.id), doNext)) + queueItemBtn + moveBtn + moveWsBtn + trashBtn + reopenBtn + restoreBtn + '</div>' +
         '<div class="qt-todo-item-row2">' +
         stackCircle +
         priorityDot +
@@ -1252,23 +1372,29 @@ function qtListHtml(filtered, renderOrder, groups, quest, grouped) {
         below = filtered.filter(function(t) { return memberRows.indexOf(t) < 0; });
     }
     var prefixGroups = !grouped ? [] : perQuest ? qtGroupTodosByQuestPrefix(below, qtQuestKey) : qtGroupTodosByPrefix(below);
+    // vscimpb175: "Sort groups by stem" (in a list arranged by quest this runs per quest: the order inside each quest).
+    if (qtGroupsByStem && prefixGroups.length) { prefixGroups = qtOrderGroupsByStem(prefixGroups); }
     prefixGroups.forEach(function(g) {
         if (quest) { g.key = quest + '::' + g.prefix; g.quest = quest; }
         groups.push(g);
     });
     for (var tgi = 0; tgi < todoGroups.length; tgi++) {
         var tg = todoGroups[tgi];
-        var tgExpanded = qtIsGroupExpanded(qtTodoGroupKey(tg.todo.id));
+        var tgExpanded = qtIsGroupExpanded(qtTodoGroupKey(qtKeyOf(tg.todo)));
         html += qtRenderTodoGroupHeader(tg, tgExpanded);
         if (!tgExpanded) continue;
         html += '<div class="qt-todogroup-members">';
         for (var tm = 0; tm < tg.members.length; tm++) {
             var member = tg.members[tm];
-            if (member.row) { html += qtRenderTodoRow(member.row); continue; }
+            if (member.row) { html += qtRenderTodoRow(member.row, { kind: 'group', group: tg.todo, ref: member.ref }); continue; }
             // A member of this quest the filter hides is left out, like any row.
-            var inList = !member.foreign && qtTodos.some(function(x) { return String(x.id) === (member.ref.indexOf('/') >= 0 ? member.ref.slice(member.ref.indexOf('/') + 1) : member.ref); });
+            var memberQuest = qtQuestKey(tg.todo);
+            var inList = !member.foreign && qtTodos.some(function(x) {
+                return String(x.id) === (member.ref.indexOf('/') >= 0 ? member.ref.slice(member.ref.indexOf('/') + 1) : member.ref)
+                    && (!qtScopeMulti || qtQuestKey(x) === memberQuest);
+            });
             if (inList) continue;
-            html += qtRenderGroupMemberLine(member);
+            html += qtRenderGroupMemberLine(member, qtScopeMulti ? memberQuest : '', tg.todo);
         }
         html += '</div>';
     }
@@ -1278,14 +1404,14 @@ function qtListHtml(filtered, renderOrder, groups, quest, grouped) {
         html += qtRenderGroupHeader(group, expanded);
         if (!expanded) continue;
         for (var gt = 0; gt < group.todos.length; gt++) {
-            html += qtRenderTodoRow(group.todos[gt]);
-            renderOrder.push(group.todos[gt].id);
+            html += qtRenderTodoRow(group.todos[gt], group.prefix ? { kind: 'prefix' } : null);
+            renderOrder.push(qtKeyOf(group.todos[gt]));
         }
     }
     if (!grouped) {
         for (var pt = 0; pt < filtered.length; pt++) {
             html += qtRenderTodoRow(filtered[pt]);
-            renderOrder.push(filtered[pt].id);
+            renderOrder.push(qtKeyOf(filtered[pt]));
         }
     }
     return html;
@@ -1313,7 +1439,7 @@ function qtRenderList() {
     // Prune stack entries whose todo vanished (reload, quest/file switch).
     if (qtStack.length) {
         var qtLiveIds = {};
-        for (var li = 0; li < qtTodos.length; li++) qtLiveIds[qtTodos[li].id] = true;
+        for (var li = 0; li < qtTodos.length; li++) qtLiveIds[qtKeyOf(qtTodos[li])] = true;
         qtStack = qtStack.filter(function(s) { return !!qtLiveIds[s.id]; });
         if (qtLastStackedId && !qtLiveIds[qtLastStackedId]) {
             qtLastStackedId = qtStack.length ? qtStack[qtStack.length - 1].id : '';
@@ -1404,7 +1530,7 @@ function qtRenderList() {
             if (qtScopeOrder === 'quest-groups') {
                 html += qtListHtml(perQuest[q], renderOrder, groups, q, true);
             } else {
-                perQuest[q].forEach(function(t) { html += qtRenderTodoRow(t); renderOrder.push(t.id); });
+                perQuest[q].forEach(function(t) { html += qtRenderTodoRow(t); renderOrder.push(qtKeyOf(t)); });
             }
             html += '</div>';
         });
@@ -1485,7 +1611,7 @@ function qtRenderList() {
     pane.querySelectorAll('.qt-group-member-line').forEach(function(el) {
         el.addEventListener('click', function() {
             if (el.classList.contains('missing')) return;
-            qtGoToTodoRef(el.getAttribute('data-qt-member-ref') || '');
+            qtGoToTodoRef(el.getAttribute('data-qt-member-ref') || '', el.getAttribute('data-qt-member-quest') || '');
         });
     });
     pane.querySelectorAll('.qt-todo-item').forEach(function(el) {
@@ -1493,7 +1619,8 @@ function qtRenderList() {
             var chip = e.target.closest('.qt-partof-chip');
             if (chip) {
                 e.stopPropagation();
-                qtGoToTodoRef(chip.getAttribute('data-qt-partof') || '');
+                var chipRow = qtTodoByKey(el.dataset.qtId);
+                qtGoToTodoRef(chip.getAttribute('data-qt-partof') || '', chipRow && qtScopeMulti ? qtQuestKey(chipRow) : '');
                 return;
             }
             var circleEl = e.target.closest('.qt-stack-circle');
@@ -1519,7 +1646,7 @@ function qtRenderList() {
                     qtQueueAsTodoItem(queueId);
                 } else {
                     // An individual todo: as the detail's Queue button queues it (qtHandleTodoButtonClick).
-                    vscode.postMessage({ type: 'qtTodoButton', target: 'queue', questId: qtCurrentQuestId, todoId: queueId, sourceFile: qtSourceFileForId(queueId) });
+                    vscode.postMessage({ type: 'qtTodoButton', target: 'queue', questId: qtCurrentQuestId, todoId: qtIdOfKey(queueId), sourceFile: qtSourceFileForId(queueId) });
                 }
                 return;
             }
@@ -1533,10 +1660,25 @@ function qtRenderList() {
             vscode.postMessage({ type: 'qtGetTemplates' });
         });
     });
+    // Do next on a group member (vscimpb159): the host moves it (a prefix group: asks to confirm the new id).
+    pane.querySelectorAll('.qt-do-next-btn').forEach(function(btn) {
+        btn.addEventListener('click', function(e) {
+            e.stopPropagation();
+            var kind = btn.getAttribute('data-qt-donext-kind');
+            var msg = { type: 'qtDoNext', kind: kind, questId: btn.getAttribute('data-qt-donext-quest') || qtCurrentQuestId };
+            if (kind === 'group') {
+                msg.groupId = btn.getAttribute('data-qt-donext-group') || '';
+                msg.ref = btn.getAttribute('data-qt-donext-ref') || '';
+            } else {
+                msg.todoId = btn.getAttribute('data-qt-donext-todo') || '';
+            }
+            vscode.postMessage(msg);
+        });
+    });
     pane.querySelectorAll('.qt-move-btn').forEach(function(btn) {
         btn.addEventListener('click', function(e) {
             e.stopPropagation();
-            var tid = btn.dataset.qtMove;
+            var tid = qtIdOfKey(btn.dataset.qtMove);
             var mainFile = 'todos.' + qtCurrentQuestId + '.todo.yaml';
             vscode.postMessage({ type: 'qtMoveTodo', questId: qtCurrentQuestId, todoId: tid, targetFile: mainFile });
         });
@@ -1547,25 +1689,22 @@ function qtRenderList() {
             var tid = btn.dataset.qtMovews;
             // More than one stacked todo: the move applies to the whole stack
             // (the server's picker says so). Otherwise the clicked todo.
-            var todos = qtStack.length > 1 ? qtStackPayload() : [{ todoId: tid, sourceFile: qtStackSourceFor(tid) || undefined }];
+            var todos = qtStack.length > 1 ? qtStackPayload() : [{ todoId: qtIdOfKey(tid), sourceFile: qtStackSourceFor(tid) || undefined }];
             vscode.postMessage({ type: 'qtMoveTodosToDestination', questId: qtCurrentQuestId, file: qtCurrentFile, todos: todos });
         });
     });
     pane.querySelectorAll('.qt-trash-btn').forEach(function(btn) {
         btn.addEventListener('click', function(e) {
             e.stopPropagation();
-            var tid = btn.dataset.qtTrash;
-            var srcFile = '';
-            var match = qtTodos.filter(function(t) { return t.id === tid; });
-            if (match.length) srcFile = match[0].sourceFile || '';
-            vscode.postMessage({ type: 'qtDeleteTodo', questId: qtCurrentQuestId, todoId: tid, sourceFile: srcFile });
+            var tkey = btn.dataset.qtTrash;
+            vscode.postMessage({ type: 'qtDeleteTodo', questId: qtCurrentQuestId, todoId: qtIdOfKey(tkey), sourceFile: qtSourceFileForId(tkey) || '' });
         });
     });
     pane.querySelectorAll('.qt-reopen-btn').forEach(function(btn) {
         btn.addEventListener('click', function(e) {
             e.stopPropagation();
             var tid = btn.dataset.qtReopen;
-            vscode.postMessage({ type: 'qtReopenTodo', questId: qtCurrentQuestId, todoId: tid, sourceFile: qtSourceFileForId(tid) });
+            vscode.postMessage({ type: 'qtReopenTodo', questId: qtCurrentQuestId, todoId: qtIdOfKey(tid), sourceFile: qtSourceFileForId(tid) });
         });
     });
     qtUpdateArchiveButtons();
@@ -1591,12 +1730,10 @@ function qtIsTerminalTodoFileName(name) {
 function qtSelectedTodoEntry() {
     if (!qtSelectedTodoId) return null;
     var entry = null;
-    for (var i = 0; i < qtTodos.length; i++) {
-        if (qtTodos[i].id === qtSelectedTodoId) { entry = qtTodos[i]; break; }
-    }
+    entry = qtTodoByKey(qtSelectedTodoId);
     if (!entry) return null;
     var status = entry.status;
-    if (qtDetailTodo && qtDetailTodo.id === entry.id && qtDetailTodo.status) status = qtDetailTodo.status;
+    if (qtDetailTodo && qtDetailIsOf(entry) && qtDetailTodo.status) status = qtDetailTodo.status;
     return { id: entry.id, status: status || 'not-started', sourceFile: entry.sourceFile || '' };
 }
 
@@ -1677,6 +1814,13 @@ function qtUpdateArchiveButtons() {
         var moveVisible = !isWorkspaceFile && !isSpecialQuest && singleVisible;
         setBtn(btnMoveFile, moveVisible, actionable);
         btnMoveFile.title = stackCount > 0 ? 'Move ' + stackCount + ' stacked todo(s) to another todo file' : 'Move selected todo(s) to another todo file';
+    }
+
+    // The profile of the stack / the selected todo (vscimpb174): where Move to another file is.
+    var btnSetProfileVis = document.getElementById('qt-btn-set-profile');
+    if (btnSetProfileVis) {
+        setBtn(btnSetProfileVis, !isWorkspaceFile && !isSpecialQuest && singleVisible, actionable);
+        btnSetProfileVis.title = stackCount > 0 ? 'Set the profile of ' + stackCount + ' stacked todo(s)\u2026' : 'Set the profile of the selected todo\u2026';
     }
 
     // Bulk buttons need a concrete, non-terminal file scope.
@@ -1873,7 +2017,7 @@ function qtRenderFilterPicker() {
 function qtUpdateSortIndicator() {
     var sortBtn = document.getElementById('qt-btn-sort');
     if (!sortBtn) return;
-    if (qtSortFields.length || !qtGroupByPrefix) sortBtn.classList.add('active-indicator');
+    if (qtSortFields.length || !qtGroupByPrefix || qtGroupsByStem) sortBtn.classList.add('active-indicator');
     else sortBtn.classList.remove('active-indicator');
 }
 
@@ -1892,8 +2036,14 @@ function qtRenderSortPicker() {
     var pending = qtSortFields.slice(); // copy for editing
     var html = '<label class="qt-picker-option qt-sp-group" title="Group the list by id prefix; off: one plain list">'
         + '<input type="checkbox" id="qt-sp-group"' + (qtGroupByPrefix ? ' checked' : '') + '> Group by prefix</label>'
+        // vscimpb175: the groups by their stem — only while the list is grouped.
+        + '<label class="qt-picker-option qt-sp-stem' + (qtGroupByPrefix ? '' : ' disabled') + '" title="'
+        + (qtGroupByPrefix
+            ? 'Order the prefix groups by their stem, the prefix after its first underscore: 01b_flutterm has the stem flutterm, 02_wslayout- the stem wslayout. Groups with a stem first, alphabetically by stem (the same stem by its whole prefix: 01b_rdv before 02b_rdv); then groups without a stem (vscimpb, qr), alphabetically; Unprefixed last. Off: the groups in natural order of their prefix.'
+            : 'Only while Group by prefix is on')
+        + '"><input type="checkbox" id="qt-sp-stem"' + (qtGroupsByStem ? ' checked' : '') + (qtGroupByPrefix ? '' : ' disabled') + '> Sort groups by stem</label>'
         + '<div class="qt-picker-section-header">Sort Fields</div>'
-        + '<div class="qt-picker-hint">None chosen: by id (number order). Groups stay in alphabetical order.</div>';
+        + '<div class="qt-picker-hint">None chosen: by id (number order). Groups in natural order of their prefix (by their stem with the option above).</div>';
     SORTABLE_FIELDS.forEach(function(field) {
         var idx = -1; var asc = true;
         for (var i = 0; i < pending.length; i++) { if (pending[i].field === field) { idx = i; asc = pending[i].asc; break; } }
@@ -1912,6 +2062,19 @@ function qtRenderSortPicker() {
         groupBox.addEventListener('click', function(e) { e.stopPropagation(); });
         groupBox.addEventListener('change', function() {
             qtGroupByPrefix = !!groupBox.checked;
+            qtUpdateSortIndicator();
+            qtRenderList();
+            qtPersistState();
+            // The stem option is available only while grouped: drawn again enabled / disabled.
+            qtRenderSortPicker();
+        });
+    }
+    var stemBox = document.getElementById('qt-sp-stem');
+    if (stemBox) {
+        stemBox.addEventListener('click', function(e) { e.stopPropagation(); });
+        stemBox.addEventListener('change', function() {
+            if (!qtGroupByPrefix) { stemBox.checked = qtGroupsByStem; return; }
+            qtGroupsByStem = !!stemBox.checked;
             qtUpdateSortIndicator();
             qtRenderList();
             qtPersistState();
@@ -1938,6 +2101,7 @@ function qtRenderSortPicker() {
         e.stopPropagation();
         qtSortFields = []; pending = [];
         qtGroupByPrefix = true;
+        qtGroupsByStem = false;
         qtUpdateSortIndicator();
         qtRenderSortPicker();
         qtRenderList();
@@ -2100,8 +2264,10 @@ function qtRenderDetail(todo) {
         })) +
         qtFormRow('Priority', '<select id="qt-d-priority">' + qtPriorityOptions(todo.priority) + '</select>') +
         qtFormRow('Role', '<select id="qt-d-role" title="' + qtEsc(QT_ROLE_TITLE) + '">' + qtRoleOptions(todo.role) + '</select>') +
+        qtFormRow('Profile', '<select id="qt-d-profile" title="' + qtEsc(QT_PROFILE_TITLE) + '">' + qtProfileOptions(todo.profile) + '</select>') +
         '</div>' +
         qtTodoAspectRow(todo, todo.role || '') +
+        qtChatVarsSection(todo) +
         qtTodoButtonsRow(todo) +
         qtUserActionRow(todo.user_action === true, true) +
         qtRepeatSection(todo) +
@@ -2143,6 +2309,8 @@ function qtRenderDetail(todo) {
         qtRefreshTodoAspectRow();
     });
     qtWireTodoAspectButton();
+    document.getElementById('qt-d-profile').addEventListener('change', qtAutoSave);
+    qtWireChatVars(qtAutoSave);
     document.getElementById('qt-d-user-action').addEventListener('change', qtAutoSave);
     qtAttachOnDoneHandlers(todo);
     qtRepeatFormSync();
@@ -2239,7 +2407,14 @@ function qtMakeDetailReadOnly(todo) {
         '<span>' + (todo._retired === 'archived' ? 'Archived' : 'Deleted') + ' todo \u2014 read-only.</span>' +
         '<button type="button" class="qt-restore-btn" data-qt-restore="' + qtEsc(todo.id) + '" title="Restore: back into the live file it came from">↩️ Restore</button>';
     form.insertBefore(banner, form.firstChild);
-    banner.querySelector('.qt-restore-btn').addEventListener('click', function() { qtRestoreTodo(todo.id); });
+    banner.querySelector('.qt-restore-btn').addEventListener('click', function() {
+        // The detail's own todo: its quest and file, not the first row of the list with its id.
+        if (qtScopeMulti && !qtTodoByKey(qtDetailKey())) {
+            vscode.postMessage({ type: 'qtRestoreTodo', questId: qtDetailQuestId(), todoId: todo.id, sourceFile: todo._sourceFile || undefined });
+            return;
+        }
+        qtRestoreTodo(qtScopeMulti ? qtDetailKey() : todo.id);
+    });
 }
 
 // ── Todo badge rendering for blocked-by / dependencies ──
@@ -2594,7 +2769,7 @@ function qtDecisionRowHtml(d, i) {
         '<div class="qt-decision-header' + (open ? '' : ' collapsed') + '" data-qt-decision-idx="' + i + '">' +
         '<span class="codicon codicon-chevron-down"></span>' +
         '<span class="qt-decision-mark" title="' + (resolved ? 'Decided' : 'Waiting on you') + '">' + (resolved ? '\u2705' : '\u2753') + '</span>' +
-        '<span class="qt-decision-summary" data-qt-decision-label="' + i + '">' + qtEsc(summary) + '</span>' +
+        '<span class="qt-decision-summary" data-qt-decision-label="' + i + '" title="' + qtEsc(summary) + '">' + qtEsc(summary) + '</span>' +
         '<button class="qt-edit-btn qt-decision-rm-btn" data-qt-decision-idx="' + i + '" title="Remove decision">\uD83D\uDDD1\uFE0F</button></div>' +
         '<div class="qt-decision-body' + (open ? '' : ' hidden') + '" data-qt-decision-body="' + i + '">' +
         qtFormRow('Summary', '<input class="qt-decision-field" data-qt-decision-idx="' + i + '" data-qt-decision-field="summary" value="' + qtEsc(d.summary || '') + '">') +
@@ -2664,7 +2839,10 @@ function qtAttachDecisionHandlers() {
             if (el.dataset.qtDecisionField === 'summary') {
                 // Keep the collapsed label honest while it is being typed.
                 var label = document.querySelector('[data-qt-decision-label="' + i + '"]');
-                if (label) label.textContent = el.value.trim() || '(unnamed decision)';
+                if (label) {
+                    label.textContent = el.value.trim() || '(unnamed decision)';
+                    label.title = label.textContent;
+                }
             }
             qtAutoSave();
         });
@@ -3189,6 +3367,10 @@ function qtCollectFormData() {
         priority: document.getElementById('qt-d-priority') ? document.getElementById('qt-d-priority').value || undefined : undefined,
         // The role the todo runs in; '' (Default role) clears it on an existing todo, writes nothing on a new one.
         role: document.getElementById('qt-d-role') ? document.getElementById('qt-d-role').value : undefined,
+        // The profile it is done with (vscimpb174); '' ((run default)) clears it on an existing todo.
+        profile: document.getElementById('qt-d-profile') ? document.getElementById('qt-d-profile').value : undefined,
+        // Its chat variables; null clears them, undefined (no section) leaves them.
+        chat_variables: qtReadChatVarsForm(),
         description: document.getElementById('qt-d-desc') ? document.getElementById('qt-d-desc').value : '',
         tags: tags.length ? tags : undefined,
         dependencies: deps.length ? deps : undefined,
@@ -3240,7 +3422,9 @@ function qtShowNewTodoForm(id) {
         qtFormRow('Status', '<select id="qt-d-status">' + qtStatusOptions('not-started') + '</select>') +
         qtFormRow('Priority', '<select id="qt-d-priority">' + qtPriorityOptions('medium') + '</select>') +
         qtFormRow('Role', '<select id="qt-d-role" title="' + qtEsc(QT_ROLE_TITLE) + '">' + qtRoleOptions('') + '</select>') +
+        qtFormRow('Profile', '<select id="qt-d-profile" title="' + qtEsc(QT_PROFILE_TITLE) + '">' + qtProfileOptions('') + '</select>') +
         '</div>' +
+        qtChatVarsSection(null) +
         qtUserActionRow(false) +
         qtFormRow('Tags', '<div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;">' +
             '<div class="qt-tag-chips" id="qt-d-tags"></div>' +
@@ -3275,6 +3459,7 @@ function qtShowNewTodoForm(id) {
     });
     qtAttachSectionHandlers();
     qtAttachRefHandlers();
+    qtWireChatVars(null);
     document.getElementById('qt-btn-create').addEventListener('click', function() {
         var data = qtCollectFormData();
         data.id = document.getElementById('qt-d-id') ? document.getElementById('qt-d-id').value.trim() : '';
@@ -3722,63 +3907,93 @@ function qtTodoButtonsRow(todo) {
     // two GROUP item buttons.
     return qtFormRow('Run', '<div class="qt-todo-buttons">' +
         qtQueueToggleButtonsHtml() +
-        '<button class="icon-btn qt-todo-btn" type="button" data-qt-todo-btn="queueDefault" title="Queue this todo in the default run (default@default) (Anthropic), next or at the end as the Next toggle says, with the Todo buttons template for ' + which + ' todos (Status Page)">' +
+        '<button class="icon-btn qt-todo-btn" type="button" data-qt-todo-btn="queueDefault" title="Queue this todo in the default run (default@default) (Anthropic), at the end, the top or next as the queue-place switch says, with the Todo buttons template for ' + which + ' todos (Status Page)">' +
             '<span class="codicon codicon-add"></span><span class="codicon codicon-list-ordered"></span></button>' +
         '<button class="icon-btn qt-todo-btn" type="button" data-qt-todo-btn="chat" title="Send this todo now in a free session of this window (asked for), with the ANTHROPIC/LLM panel\'s profile and the Todo buttons template for ' + which + ' todos (Status Page)">' +
             '<span class="codicon codicon-send"></span></button>' +
-        '<button class="icon-btn qt-todo-btn" type="button" data-qt-todo-btn="queue" title="Add this todo to a prompt queue (Anthropic): asks the quest, run and free session (next or at the end as the Next toggle says); with the Todo buttons template for ' + which + ' todos (Status Page)">' +
+        '<button class="icon-btn qt-todo-btn" type="button" data-qt-todo-btn="queue" title="Add this todo to a prompt queue (Anthropic): asks the quest, run and free session (at the end, the top or next as the queue-place switch says); with the Todo buttons template for ' + which + ' todos (Status Page)">' +
             '<span class="codicon codicon-account"></span><span class="codicon codicon-list-ordered"></span></button>' +
         '<button class="icon-btn qt-queue-item-detail-btn" type="button"' + (isGroup ? ' data-qt-as-todo="1"' : '') + ' title="Queue as todo item: ' +
             (isGroup ? 'the group todo itself as a TODO item (its members are not walked) — the queue claims it when it is sent (group \u2192 in-progress) and puts it back to group when it is not completed' : 'a TODO item — the queue claims the todo when it is sent and checks it is completed') +
-            '; asks the quest, run and free session (next or at the end as the Next toggle says)">' +
+            '; asks the quest, run and free session (at the end, the top or next as the queue-place switch says)">' +
             '<span class="codicon codicon-run-all"></span></button>' +
         (isGroup
-            ? '<button class="icon-btn qt-group-item-btn" type="button" data-qt-group-item="default" title="Queue as group in the default run (default@default): a GROUP item that walks the group\'s members in order, without asking; next or at the end as the Next toggle says">' +
+            ? '<button class="icon-btn qt-group-item-btn" type="button" data-qt-group-item="default" title="Queue as group in the default run (default@default): a GROUP item that walks the group\'s members in order, without asking; at the end, the top or next as the queue-place switch says">' +
                 '<span class="codicon codicon-add"></span><span class="codicon codicon-layers"></span></button>' +
-              '<button class="icon-btn qt-group-item-btn" type="button" data-qt-group-item="ask" title="Queue as group with options: a GROUP item that walks the group\'s members in order; asks the quest, run and free session (next or at the end as the Next toggle says)">' +
+              '<button class="icon-btn qt-group-item-btn" type="button" data-qt-group-item="ask" title="Queue as group with options: a GROUP item that walks the group\'s members in order; asks the quest, run and free session (at the end, the top or next as the queue-place switch says)">' +
                 '<span class="codicon codicon-account"></span><span class="codicon codicon-layers"></span></button>'
             : '') +
         '</div>');
 }
 
-/** The Next and Fresh toggles, kept by the host (qtQueueToggles): one state in the bar and in every Run row. */
-var qtQueueNext = false;
+/**
+ * The queue-place switch (vscimpb181) and the Fresh toggle, kept by the host (qtQueueToggles): one state in the bar
+ * and in every Run row. The switch: `end` → `top` → `next` → `end`, its icon the place it queues at.
+ */
+var qtQueuePlace = 'end';
 var qtFresh = false;
+
+/**
+ * A queue place (vscimpb181): its icon, used for it everywhere (the chat panels, the queue editor), and its words. A
+ * function, not a table: the toggles are drawn while the script is still loading (initQuestTodoSection).
+ */
+function qtQueuePlaceInfo(p) {
+    if (p === 'top') { return { icon: 'codicon-arrow-up', label: 'top', what: 'at the top of its run\u2019s queue, behind the item running (which finishes its iterations first)' }; }
+    if (p === 'next') { return { icon: 'codicon-debug-step-out', label: 'next', what: 'next: sent after the item or iteration that is running \u2014 between the iterations of a running loop' }; }
+    return { icon: 'codicon-list-ordered', label: 'end', what: 'at the end of its run\u2019s queue' };
+}
+
+/** The switch's place now (`end` until the host told the stored one, also while the script loads). */
+function qtCurrentPlace() {
+    return qtQueuePlace === 'top' || qtQueuePlace === 'next' ? qtQueuePlace : 'end';
+}
+
+/** The place after `p` on a click: end → top → next → end. */
+function qtNextQueuePlace(p) {
+    return p === 'end' ? 'top' : p === 'top' ? 'next' : 'end';
+}
 
 /** The two toggles as buttons; qtApplyQueueToggles gives every copy its icon, state and tooltip. */
 function qtQueueToggleButtonsHtml() {
-    return '<button type="button" class="icon-btn qt-toggle-btn qt-next-toggle" data-qt-queue-toggle="next" aria-pressed="' + (qtQueueNext ? 'true' : 'false') + '" aria-label="Queue next" title="' + qtQueueNextTitle() + '">' +
-            '<span class="codicon ' + (qtQueueNext ? 'codicon-arrow-circle-up' : 'codicon-list-ordered') + '"></span></button>' +
+    var place = qtQueuePlaceInfo(qtCurrentPlace());
+    return '<button type="button" class="icon-btn qt-toggle-btn qt-next-toggle' + (qtCurrentPlace() !== 'end' ? ' pressed' : '') + '" data-qt-queue-toggle="place" data-qt-place="' + qtCurrentPlace() + '" aria-pressed="' + (qtCurrentPlace() !== 'end' ? 'true' : 'false') + '" aria-label="Queue place: ' + place.label + '" title="' + qtEsc(qtQueuePlaceTitle()) + '">' +
+            '<span class="codicon ' + place.icon + '"></span></button>' +
         '<button type="button" class="icon-btn qt-toggle-btn qt-fresh-toggle' + (qtFresh ? ' pressed' : '') + '" data-qt-queue-toggle="fresh" aria-pressed="' + (qtFresh ? 'true' : 'false') + '" aria-label="Fresh session" title="' + qtFreshTitle() + '">' +
             '<span class="codicon codicon-sparkle"></span></button>';
 }
 
-function qtQueueNextTitle() {
-    return (qtQueueNext
-        ? 'Queue next: on \u2014 every queue button of the todo panel puts its item at the front of the queue, sent next (after the item or iteration that is running).'
-        : 'Queue next: off \u2014 every queue button of the todo panel puts its item at the end of the queue.') +
-        ' Click to switch. It holds for the queue buttons of this bar and of a todo\u2019s Run row, in every todo panel of this window; a direct Send has no place in the queue.';
+function qtQueuePlaceTitle() {
+    var place = qtQueuePlaceInfo(qtCurrentPlace());
+    var after = qtQueuePlaceInfo(qtNextQueuePlace(qtCurrentPlace()));
+    return 'Queue place: ' + place.label + ' — every queue button of the todo panel puts its item ' + place.what + '. ' +
+        'Click to switch to ' + after.label + ' (' + after.what + '); the switch goes end → top → next → end. ' +
+        'It holds for the queue buttons of this bar and of a todo’s Run row, in every todo panel of this window; a direct Send has no place in the queue.';
 }
 
 function qtFreshTitle() {
-    return 'Fresh: ' + (qtFresh ? 'on' : 'off') + ' \u2014 when on, a todo this panel queues or sends runs in a fresh session: a new one-prompt session based on the session picked ' +
-        '(the default session of the run for the default buttons). It starts from that session\u2019s conversation, changes nothing in it and is removed when the prompt is done. ' +
-        'It holds for the buttons of this bar and of a todo\u2019s Run row, in every todo panel of this window.';
+    return 'Fresh: ' + (qtFresh ? 'on' : 'off') + ' — when on, a todo this panel queues or sends runs in a fresh session: a new one-prompt session based on the session picked ' +
+        '(the default session of the run for the default buttons). It starts from that session’s conversation, changes nothing in it and is removed when the prompt is done. ' +
+        'It holds for the buttons of this bar and of a todo’s Run row, in every todo panel of this window.';
 }
 
 /** Show the toggles' state on every copy (the bar's and an open Run row's). */
 function qtApplyQueueToggles() {
     var all = document.querySelectorAll('[data-qt-queue-toggle]');
+    var place = qtQueuePlaceInfo(qtCurrentPlace());
     for (var i = 0; i < all.length; i++) {
         var btn = all[i];
-        var next = btn.getAttribute('data-qt-queue-toggle') === 'next';
-        var on = next ? qtQueueNext : qtFresh;
+        var isPlace = btn.getAttribute('data-qt-queue-toggle') === 'place';
+        // The switch: its icon is the place; pressed for top and next (end is the default). Fresh: a pressed toggle.
+        var on = isPlace ? qtCurrentPlace() !== 'end' : qtFresh;
         btn.setAttribute('aria-pressed', on ? 'true' : 'false');
-        // Next shows its state by its icon (both states are a choice); Fresh as a pressed toggle.
-        btn.classList.toggle('pressed', !next && on);
-        btn.title = next ? qtQueueNextTitle() : qtFreshTitle();
-        var icon = btn.querySelector('.codicon');
-        if (icon && next) { icon.className = 'codicon ' + (on ? 'codicon-arrow-circle-up' : 'codicon-list-ordered'); }
+        btn.classList.toggle('pressed', on);
+        btn.title = isPlace ? qtQueuePlaceTitle() : qtFreshTitle();
+        if (isPlace) {
+            btn.setAttribute('data-qt-place', qtCurrentPlace());
+            btn.setAttribute('aria-label', 'Queue place: ' + place.label);
+            var icon = btn.querySelector('.codicon');
+            if (icon) { icon.className = 'codicon ' + place.icon; }
+        }
     }
 }
 
@@ -3786,11 +4001,15 @@ document.addEventListener('click', function(e) {
     var btn = e.target && e.target.closest ? e.target.closest('[data-qt-queue-toggle]') : null;
     if (!btn) { return; }
     e.preventDefault();
-    var which = btn.getAttribute('data-qt-queue-toggle') === 'next' ? 'next' : 'fresh';
-    var on = btn.getAttribute('aria-pressed') !== 'true';
-    if (which === 'next') { qtQueueNext = on; } else { qtFresh = on; }
+    if (btn.getAttribute('data-qt-queue-toggle') === 'place') {
+        qtQueuePlace = qtNextQueuePlace(qtCurrentPlace());
+        qtApplyQueueToggles();
+        vscode.postMessage({ type: 'qtSetQueueToggle', which: 'place', place: qtQueuePlace });
+        return;
+    }
+    qtFresh = btn.getAttribute('aria-pressed') !== 'true';
     qtApplyQueueToggles();
-    vscode.postMessage({ type: 'qtSetQueueToggle', which: which, on: on });
+    vscode.postMessage({ type: 'qtSetQueueToggle', which: 'fresh', on: qtFresh });
 });
 
 /** A group todo's GROUP item buttons: in the default run without asking, or with the queue-target flow. */
@@ -3799,7 +4018,7 @@ document.addEventListener('click', function(e) {
     if (!btn || !qtDetailTodo || btn.disabled) { return; }
     e.preventDefault();
     qtPauseButton(btn);
-    vscode.postMessage(Object.assign({ type: 'qtQueueTodoGroup', questId: qtCurrentQuestId, todoId: qtDetailTodo.id, sourceFile: qtDetailTodo._sourceFile || undefined },
+    vscode.postMessage(Object.assign({ type: 'qtQueueTodoGroup', questId: qtDetailQuestId(), todoId: qtDetailTodo.id, sourceFile: qtDetailTodo._sourceFile || undefined },
         btn.getAttribute('data-qt-group-item') === 'default' ? { defaultTarget: true } : {}));
 });
 
@@ -3823,7 +4042,7 @@ function qtHandleTodoButtonClick(e) {
     vscode.postMessage(Object.assign({
         type: 'qtTodoButton',
         target: which === 'queue' || which === 'queueDefault' ? 'queue' : 'chat',
-        questId: qtCurrentQuestId,
+        questId: qtDetailQuestId(),
         todoId: qtDetailTodo.id,
         sourceFile: qtDetailTodo._sourceFile || undefined,
     }, which === 'queueDefault' ? { defaultTarget: true } : {}));
@@ -3836,7 +4055,8 @@ document.addEventListener('click', function(e) {
     if (!btn || !qtDetailTodo || btn.disabled) { return; }
     e.preventDefault();
     qtPauseButton(btn);
-    qtQueueAsTodoItem(qtDetailTodo.id, btn.getAttribute('data-qt-as-todo') === '1');
+    var asTodo = btn.getAttribute('data-qt-as-todo') === '1';
+    vscode.postMessage(Object.assign({ type: 'qtQueueAsTodoItem', questId: qtDetailQuestId(), todoId: qtDetailTodo.id, sourceFile: qtDetailTodo._sourceFile || qtSourceFileForId(qtDetailKey()) || undefined }, asTodo ? { asTodo: true } : {}));
 });
 
 /** The Guide me buttons (qtUserActionRow): one delegated handler. */
@@ -3848,7 +4068,7 @@ function qtHandleGuideButtonClick(e) {
     vscode.postMessage({
         type: 'qtGuideUserAction',
         target: btn.getAttribute('data-qt-guide') === 'queue' ? 'queue' : 'chat',
-        questId: qtCurrentQuestId,
+        questId: qtDetailQuestId(),
         todoId: qtDetailTodo.id,
         sourceFile: qtDetailTodo._sourceFile || undefined,
     });
@@ -3862,7 +4082,7 @@ function qtHandleIdEditClick(e) {
     e.preventDefault();
     vscode.postMessage({
         type: 'qtRenameTodo',
-        questId: qtCurrentQuestId,
+        questId: qtDetailQuestId(),
         todoId: btn.getAttribute('data-qt-rename') || '',
         sourceFile: btn.getAttribute('data-qt-rename-file') || undefined,
     });
@@ -3940,6 +4160,111 @@ function qtRoleOptions(cur) {
     }).join('');
 }
 
+/** The Profile select's hover help (vscimpb174). */
+var QT_PROFILE_TITLE = 'The Anthropic profile the todo is done with: a prefix* walk, a GROUP or TODO item and this panel\'s Send, Guide me and Queue run every prompt of the todo with it, before the queue item\'s profile and the run\'s default. (run default): none of its own.';
+
+/** A profile as the field and the chip name it: its name, else its id. */
+function qtProfileLabel(id) {
+    var p = qtProfiles.filter(function(x) { return x.id === id; })[0];
+    return p ? (p.name || p.id) : id;
+}
+
+/** The Profile select's options: (run default), the window's profiles with their model, and a stored profile it does not have. */
+function qtProfileOptions(cur) {
+    var current = cur || '';
+    var known = qtProfiles.some(function(p) { return p.id === current; });
+    return '<option value=""' + (current ? '' : ' selected') + '>(run default)</option>' +
+        qtProfiles.map(function(p) {
+            return '<option value="' + qtEsc(p.id) + '"' + (p.id === current ? ' selected' : '') + '>' + qtEsc((p.name || p.id) + (p.model ? ' \u2014 ' + p.model : '')) + '</option>';
+        }).join('') +
+        (current && !known ? '<option value="' + qtEsc(current) + '" selected>' + qtEsc(current) + ' (not in this window\'s configuration)</option>' : '');
+}
+
+/** A row's profile chip (vscimpb174): the short name of the profile the todo names; red when this window has none of it. */
+function qtProfileChip(t) {
+    if (!t || !t.profile) return '';
+    var p = qtProfiles.filter(function(x) { return x.id === t.profile; })[0];
+    var name = qtProfileLabel(t.profile);
+    var shortName = name.length > 14 ? name.slice(0, 13) + '\u2026' : name;
+    var missing = qtProfiles.length > 0 && !p;
+    var title = missing
+        ? 'Profile ' + t.profile + ': this window\'s configuration has no such profile \u2014 sending or queuing the todo is refused until it does'
+        : 'Done with profile ' + name + (p && p.model ? ' (' + p.model + ')' : '') + ': its prompts run with it';
+    return '<span class="qt-profile-chip' + (missing ? ' missing' : '') + '" title="' + qtEsc(title) + '"><span class="codicon codicon-hubot"></span>' + qtEsc(shortName) + '</span>';
+}
+
+/** The Chat variables rows of the form being edited (vscimpb174): [[name, value], ...] and the restore flag. */
+var qtFormChatVars = [];
+var qtFormChatVarsRestore = true;
+
+/** The Chat variables section: name = value rows, an add button, and "Put them back after the todo". */
+function qtChatVarsSection(todo) {
+    var cv = todo && todo.chat_variables;
+    qtFormChatVars = cv && cv.values ? Object.keys(cv.values).map(function(k) { return [k, String(cv.values[k])]; }) : [];
+    qtFormChatVarsRestore = !(cv && cv.restore === false);
+    return qtFormRow('Chat variables', '<div id="qt-d-chatvars" class="qt-chatvars" title="Chat variables set in the todo\'s run while it runs; the chat variable todo holds <quest>/<id> either way">' + qtChatVarsRowsHtml() + '</div>' +
+        '<div class="qt-chatvars-bar"><button class="qt-edit-btn" id="qt-d-chatvar-add" title="Add a chat variable">\u2795</button>' +
+        '<label class="qt-chatvars-restore" title="When the todo\'s iteration ends, put each variable back to its value before (or remove it when it had none); unticked, they stay as set">' +
+        '<input type="checkbox" id="qt-d-chatvar-restore"' + (qtFormChatVarsRestore ? ' checked' : '') + '> Put them back after the todo</label></div>');
+}
+
+function qtChatVarsRowsHtml() {
+    return qtFormChatVars.map(function(row, i) {
+        return '<div class="qt-chatvar-row" data-qt-cv="' + i + '">' +
+            '<input class="qt-cv-name" placeholder="name" value="' + qtEsc(row[0]) + '">' +
+            '<span class="qt-cv-eq">=</span>' +
+            '<input class="qt-cv-value" placeholder="value" value="' + qtEsc(row[1]) + '">' +
+            '<button class="qt-edit-btn qt-cv-remove" title="Remove this variable">\u00d7</button></div>';
+    }).join('');
+}
+
+/** The chat variables as the form sends them: null clears them; undefined when the form has no such section. */
+function qtReadChatVarsForm() {
+    if (!document.getElementById('qt-d-chatvars')) return undefined;
+    var values = {};
+    var any = false;
+    qtFormChatVars.forEach(function(row) {
+        var name = String(row[0] || '').trim();
+        if (!name) return;
+        values[name] = String(row[1] || '');
+        any = true;
+    });
+    if (!any && qtFormChatVarsRestore) return null;
+    return qtFormChatVarsRestore ? { values: values } : { values: values, restore: false };
+}
+
+/** Wire the Chat variables section; `save` runs after a change (the detail form's auto-save; nothing on the new-todo form). */
+function qtWireChatVars(save) {
+    var box = document.getElementById('qt-d-chatvars');
+    if (!box) return;
+    var redraw = function() { box.innerHTML = qtChatVarsRowsHtml(); };
+    box.addEventListener('input', function(e) {
+        var row = e.target && e.target.closest ? e.target.closest('[data-qt-cv]') : null;
+        if (!row) return;
+        var i = Number(row.getAttribute('data-qt-cv'));
+        qtFormChatVars[i] = [row.querySelector('.qt-cv-name').value, row.querySelector('.qt-cv-value').value];
+    });
+    box.addEventListener('change', function() { if (save) save(); });
+    box.addEventListener('click', function(e) {
+        var btn = e.target && e.target.closest ? e.target.closest('.qt-cv-remove') : null;
+        if (!btn) return;
+        qtFormChatVars.splice(Number(btn.closest('[data-qt-cv]').getAttribute('data-qt-cv')), 1);
+        redraw();
+        if (save) save();
+    });
+    document.getElementById('qt-d-chatvar-add').addEventListener('click', function(e) {
+        e.preventDefault();
+        qtFormChatVars.push(['', '']);
+        redraw();
+        var inputs = box.querySelectorAll('.qt-cv-name');
+        if (inputs.length) inputs[inputs.length - 1].focus();
+    });
+    document.getElementById('qt-d-chatvar-restore').addEventListener('change', function() {
+        qtFormChatVarsRestore = this.checked;
+        if (save) save();
+    });
+}
+
 function qtPriorityOptions(cur) {
     var opts = ['','low','medium','high','critical'];
     return '<option value="">(none)</option>' + opts.filter(Boolean).map(function(o) { return '<option value="' + o + '"' + (o === cur ? ' selected' : '') + '>' + o + '</option>'; }).join('');
@@ -3956,7 +4281,7 @@ function qtHandleMessage(msg) {
                     '<option disabled>──────────</option>' +
                     '<option value="__all_quests__">All quests</option>' +
                     '<option value="__all_workspace__">All workspace todos</option>';
-                if (msg.activeQuest) qtCurrentQuestId = msg.activeQuest;
+                if (msg.activeQuest) { qtCurrentQuestId = msg.activeQuest; qtWindowQuestId = msg.activeQuest; }
                 else if (msg.quests.length) qtCurrentQuestId = msg.quests[0];
             }
             // Pre-select the default file if the backend specifies one
@@ -3987,25 +4312,29 @@ function qtHandleMessage(msg) {
         case 'qtTodos':
             qtTodos = msg.todos || [];
             if (msg.questId === '__session__') qtRenderSessionSwitch(msg.sessionSwitch);
+            // The selection as this list keys it (a bare id in a list of several quests, a key in a list of one).
+            if (qtSelectedTodoId) { qtSelectedTodoId = qtNormalizeKey(qtSelectedTodoId); }
             qtRenderList();
             // If the previously-selected todo is gone (file emptied, switched,
             // or the entry removed externally), revert the detail pane to the
             // empty "pick a todo" state instead of stranding a stale edit form
             // for an entry that no longer exists (Bug 2).
-            if (qtSelectedTodoId && !qtTodos.some(function(t) { return t.id === qtSelectedTodoId; })) {
+            if (qtSelectedTodoId && !qtTodoByKey(qtSelectedTodoId)) {
                 qtSelectedTodoId = '';
                 var dpStale = document.getElementById('qt-detail-pane');
                 if (dpStale) dpStale.innerHTML = '<div class="qt-empty-detail">Select a todo to view details</div>';
             }
             if (qtPendingSelectTodoId) {
-                var exists = qtTodos.some(function(t) { return t.id === qtPendingSelectTodoId; });
-                if (exists) {
-                    qtSelectedTodoId = qtPendingSelectTodoId;
+                // A reveal names the todo by id and quest; a bare id in a list of several quests is the window's quest's.
+                var pendingRow = qtTodoByKey(qtKeyFor(qtPendingSelectQuestId, qtPendingSelectTodoId));
+                if (pendingRow) {
+                    qtSelectedTodoId = qtKeyOf(pendingRow);
                     qtNavPush(qtSelectedTodoId);
                     qtExpandGroupForTodo(qtSelectedTodoId);
                     qtRenderList();
                     qtRequestTodoDetail(qtSelectedTodoId);
                     qtPendingSelectTodoId = '';
+                    qtPendingSelectQuestId = '';
                     vscode.postMessage({ type: 'qtConsumePendingSelect' });
                 }
             }
@@ -4018,7 +4347,7 @@ function qtHandleMessage(msg) {
                 qtRenderList();
                 // A group todo saved (members added, removed, reordered): its section in the list and the
                 // members' Part of chips come from the host, so the list is loaded again.
-                if (qtDetailTodo && String(qtDetailTodo.id) === String(msg.todoId)
+                if (qtDetailTodo && String(qtDetailTodo.id) === String(msg.todoId) && (!msg.questId || qtDetailQuestId() === msg.questId || !qtScopeMulti)
                     && (qtDetailTodo.status === 'group' || Array.isArray(qtDetailTodo.comprised_of))) {
                     vscode.postMessage({ type: 'qtGetTodos', questId: qtCurrentQuestId, file: qtCurrentFile });
                 }
@@ -4029,17 +4358,21 @@ function qtHandleMessage(msg) {
             break;
         case 'qtGroupRenamed':
             // A group renamed by its separator's button: keep the selection under its new id, load the list again.
-            (msg.renames || []).forEach(function(r) { if (r && r.from === qtSelectedTodoId) { qtSelectedTodoId = r.to; } });
+            (msg.renames || []).forEach(function(r) {
+                if (!r || r.from !== qtIdOfKey(qtSelectedTodoId)) return;
+                if (qtScopeMulti && msg.questId && qtSelectedTodoId !== qtKeyFor(msg.questId, r.from)) return;
+                qtSelectedTodoId = qtScopeMulti ? qtKeyFor(msg.questId || (qtTodoByKey(qtSelectedTodoId) ? qtQuestKey(qtTodoByKey(qtSelectedTodoId)) : ''), r.to) : r.to;
+            });
             vscode.postMessage({ type: 'qtGetTodos', questId: qtCurrentQuestId, file: qtCurrentFile });
             break;
         case 'qtRenamed':
             // Renamed by the ID edit button: select it under its new id and load the list again.
-            qtSelectedTodoId = msg.todoId || '';
+            qtSelectedTodoId = msg.todoId ? qtKeyFor(msg.questId || qtDetailQuestId(), msg.todoId) : '';
             vscode.postMessage({ type: 'qtGetTodos', questId: qtCurrentQuestId, file: qtCurrentFile });
             break;
         case 'qtCreated':
             if (msg.success) {
-                qtSelectedTodoId = msg.todo ? (msg.todo.id || '') : '';
+                qtSelectedTodoId = msg.todo && msg.todo.id ? qtKeyFor(msg.questId || (qtCurrentQuestId.indexOf('__') === 0 ? '' : qtCurrentQuestId), msg.todo.id) : '';
                 // Auto-refresh list from backend to pick up new todo
                 vscode.postMessage({ type: 'qtGetTodos', questId: qtCurrentQuestId, file: qtCurrentFile });
                 if (msg.todo) qtRenderDetail(msg.todo);
@@ -4051,7 +4384,8 @@ function qtHandleMessage(msg) {
                 var dp = document.getElementById('qt-detail-pane');
                 if (dp) dp.innerHTML = '<div class="qt-empty-detail">Select a todo to view details</div>';
                 // Remove deleted item client-side and re-render immediately
-                qtTodos = qtTodos.filter(function(t) { return t.id !== msg.todoId; });
+                // Only the deleted todo's row: in a list of several quests another quest's todo may share its id.
+                qtTodos = qtTodos.filter(function(t) { return t.id !== msg.todoId || (qtScopeMulti && msg.questId && qtQuestKey(t) !== msg.questId); });
                 qtRenderList();
             }
             break;
@@ -4105,6 +4439,7 @@ function qtHandleMessage(msg) {
                     qtSortFields = st.sortFields;
                 }
                 if (st.grouped === false) { qtGroupByPrefix = false; }
+                qtGroupsByStem = st.groupsByStem === true;
                 qtHideGroupMembers = st.hideGroupMembers === true;
                 qtUpdateGroupMembersButton();
                 qtUpdateSortIndicator();
@@ -4202,11 +4537,19 @@ function qtHandleMessage(msg) {
             if (typeof qtRenderList === 'function') { qtRenderList(); }
             break;
         case 'qtAspectChanged':
-            if (qtDetailTodo && qtDetailTodo.id === msg.todoId) {
+            if (qtDetailTodo && qtDetailTodo.id === msg.todoId && (!qtScopeMulti || !msg.questId || qtDetailQuestId() === msg.questId)) {
                 if (msg.guidelines) { qtDetailTodo.guidelines = msg.guidelines; } else { delete qtDetailTodo.guidelines; }
                 qtRefreshTodoAspectRow();
             }
             break;
+        case 'qtProfiles': {
+            qtProfiles = Array.isArray(msg.profiles) ? msg.profiles.filter(function(p) { return p && p.id; }) : [];
+            // A form already open gets the choices it was drawn without; the rows their chips.
+            var profileSel = document.getElementById('qt-d-profile');
+            if (profileSel) { profileSel.innerHTML = qtProfileOptions(profileSel.value); }
+            if (typeof qtRenderList === 'function' && qtTodos.length) { qtRenderList(); }
+            break;
+        }
         case 'qtRoles': {
             qtRoles = Array.isArray(msg.roles) ? msg.roles.slice() : [];
             // A form already open gets the choices it was drawn without.
@@ -4235,8 +4578,8 @@ function qtHandleMessage(msg) {
             }
             break;
         case 'qtQueueToggles':
-            // The Next and Fresh toggles, kept by the host for every todo panel of the window.
-            qtQueueNext = msg.next === true;
+            // The queue-place switch and the Fresh toggle, kept by the host for every todo panel of the window.
+            qtQueuePlace = msg.place === 'top' || msg.place === 'next' ? msg.place : 'end';
             qtFresh = msg.fresh === true;
             qtApplyQueueToggles();
             break;
@@ -4297,8 +4640,10 @@ function qtHandleMessage(msg) {
             var targetQuestId = st.questId || '';
             if (todoId) {
                 qtPendingSelectTodoId = todoId;
-                // Switch quest if specified and different
-                if (targetQuestId && targetQuestId !== qtCurrentQuestId) {
+                qtPendingSelectQuestId = targetQuestId;
+                // Switch quest if specified and different — a list of several quests keeps its scope (the host switched
+                // it to the todo's quest when the quest is outside it) and selects the todo by quest and id.
+                if (targetQuestId && targetQuestId !== qtCurrentQuestId && !qtScopeMulti) {
                     qtCurrentQuestId = targetQuestId;
                     var qsel0 = document.getElementById('qt-quest-select');
                     if (qsel0) qsel0.value = targetQuestId;
@@ -4311,7 +4656,7 @@ function qtHandleMessage(msg) {
                     if (fsel0) fsel0.value = targetFile;
                 }
                 // Always request a refresh so the pending select gets consumed
-                vscode.postMessage({ type: 'qtGetTodos', questId: targetQuestId || qtCurrentQuestId, file: targetFile || qtCurrentFile || 'all' });
+                vscode.postMessage({ type: 'qtGetTodos', questId: qtScopeMulti ? qtCurrentQuestId : (targetQuestId || qtCurrentQuestId), file: qtScopeMulti ? 'all' : (targetFile || qtCurrentFile || 'all') });
             }
             break;
         }

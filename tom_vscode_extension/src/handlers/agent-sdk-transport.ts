@@ -271,10 +271,8 @@ import { agentSdkCliHelpPage, noteAgentSdkCliMissing } from './agentSdkCliHelp-h
 import { TrailService } from '../services/trailService';
 import { ToolTrail } from '../services/tool-trail';
 import { wrapToolWithTrail } from '../utils/toolTrailWrapper';
-import type {
-    AnthropicConfiguration,
-    AnthropicToolApprovalRequest,
-} from './anthropic-handler';
+import type { AnthropicToolApprovalRequest } from './anthropic-handler';
+import type { AnthropicConfiguration } from '../types/anthropicConfig';
 import { ANTHROPIC_SUBSYSTEM } from '../services/trailSubsystems';
 import type { TrailSubsystem } from '../services/trailService';
 import {

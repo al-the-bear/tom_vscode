@@ -26,6 +26,8 @@ export interface RepetitionAnswer {
     continuations?: number;
     /** The answers of the turns before the last, oldest first: they ended before the work was done. */
     earlier?: string[];
+    /** The profile the repetition ran with when its todo named one (vscimpb174): the chip names it. */
+    profile?: string;
 }
 
 /** What this module reads and writes of a queue item. */
@@ -72,11 +74,12 @@ export function recordRepetitionAnswer(
     resolve: (raw: number | string | undefined) => number,
     now: Date = new Date(),
     backgroundLeft = false,
+    profile?: string,
 ): void {
     const key = repetitionKeyOf(item, resolve);
     if (!key || !text.trim()) { return; }
     const list = [...(item.repetitionAnswers ?? [])];
-    const entry: RepetitionAnswer = { key, text, at: now.toISOString(), ...(backgroundLeft ? { backgroundLeft: true as const } : {}) };
+    const entry: RepetitionAnswer = { key, text, at: now.toISOString(), ...(backgroundLeft ? { backgroundLeft: true as const } : {}), ...(profile ? { profile } : {}) };
     const at = list.findIndex((a) => a.key === key);
     if (at >= 0) { list[at] = entry; } else { list.push(entry); }
     item.repetitionAnswers = list.slice(-MAX_REPETITION_ANSWERS);
@@ -95,6 +98,7 @@ export function repetitionAnswersFromYaml(raw: unknown): RepetitionAnswer[] | un
             ...(a['background-left'] === true ? { backgroundLeft: true as const } : {}),
             ...(typeof a.continuations === 'number' && a.continuations > 0 ? { continuations: a.continuations } : {}),
             ...(Array.isArray(a.earlier) && a.earlier.length ? { earlier: a.earlier.map((t) => String(t)) } : {}),
+            ...(typeof a.profile === 'string' && a.profile ? { profile: a.profile } : {}),
         }));
     return list.length ? list : undefined;
 }

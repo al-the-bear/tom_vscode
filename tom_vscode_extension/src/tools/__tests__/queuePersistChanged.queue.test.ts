@@ -11,6 +11,8 @@
  *        moving an item rewrites the items whose place changed and no other; an unchanged queue writes nothing
  *   QP-3 the sent history on disk: no entry file is read while the files are the queue's own; entry files the
  *        queue does not own that push the sent entries past 50 are trimmed
+ *   QP-4 a queue file that is no entry (`*.queue.yaml` without `.entry`, a broken one too) is not listed by
+ *        readAllEntries and survives a persist
  */
 
 import test, { after, describe } from 'node:test';
@@ -52,6 +54,7 @@ import { PromptQueueManager, type QueuedPrompt } from '../../managers/promptQueu
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
+import { readAllEntries } from '../../storage/queueFileStorage.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -199,5 +202,16 @@ describe('the queue writes what changed', () => {
         const after = fs.readdirSync(QUEUE_DIR).filter((f) => f.endsWith('.entry.queue.yaml')).length;
         assert.ok(after < before, `trimmed (${before} → ${after})`);
         clear();
+    });
+
+    test('QP-4: a queue file that is no entry is never read', () => {
+        // Older files another machine may still hold (any `*.queue.yaml` without `.entry`), one of them broken.
+        fs.writeFileSync(path.join(QUEUE_DIR, 'leftover.legacy.queue.yaml'), 'meta:\n  id: leftover\nprompt-queue:\n  - id: P1\n    type: main\n    prompt-text: old\n');
+        fs.writeFileSync(path.join(QUEUE_DIR, 'broken.legacy.queue.yaml'), 'meta: [unclosed\n');
+        const entries = readAllEntries();
+        assert.ok(entries.every((e) => e.fileName.endsWith('.entry.queue.yaml')), 'entries only');
+        assert.equal(entries.some((e) => e.fileName.includes('legacy')), false);
+        persist();
+        assert.ok(fs.existsSync(path.join(QUEUE_DIR, 'leftover.legacy.queue.yaml')), 'and left alone');
     });
 });

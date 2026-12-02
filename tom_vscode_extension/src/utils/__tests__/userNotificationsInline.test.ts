@@ -6,7 +6,7 @@
  *        window's from what it published; an approval, a plan, an MD Browser ask, a stand-in, a closed row: none
  *   UI-2 the answer: this window's ask answered here (a QuickPick through its picker, else the interaction), under the
  *        real id; another window's sent as an `answerAsk` request and answered there — through the real channel, by
- *        the handler that window runs; a closed ask or a failed send is said
+ *        the handler that window runs; a closed ask, a window that no longer holds it (gone) or a failed send is said
  *   UI-3 a todo's decisions: the open ones with their option letters; Send writes the whole list (answered ones
  *        kept), a partial answer leaves the todo decision-needed, the last open one sets not-started; nothing to
  *        write is refused; the host keeps only non-empty answers by index
@@ -113,11 +113,17 @@ describe('USER NOTIFICATIONS: answering in the row', () => {
         assert.deepEqual(answerRowAsk(row({ key: 'q7', windowId: 'other', quest: 'tom_forge' }), { type: 'submit', requestId: 'x', text: 'yes' }, 'me', s), { ok: true, message: 'Answer sent to its window (tom_forge).' });
         assert.deepEqual(s.sent, [['other', { type: 'answerAsk', id: 'q7', response: { type: 'submit', requestId: 'q7', id: 'q7', text: 'yes' } }]]);
         assert.equal(answerRowAsk(row({ key: 'q7', windowId: 'other' }), {}, 'me', { ...s, send: () => false }).ok, false);
+        // A window that is gone (it publishes no ask): a real error, nothing sent (pefix8).
+        const before = s.sent.length;
+        assert.deepEqual(answerRowAsk(row({ key: 'q9', windowId: 'gone', quest: 'tom_forge' }), { type: 'submit', text: 'x' }, 'me', s),
+            { ok: false, message: 'The ask is no longer open in its window (tom_forge) — the window is gone or the ask was settled there; your answer was not sent.' });
+        assert.equal(s.sent.length, before);
 
         // Through the real channel: window A sends, window B takes the request and answers with its own handler.
         const dir = path.join(SANDBOX, 'windows');
         configureWindowRequests(dir, 'winA');
-        assert.ok(answerRowAsk(row({ key: 'q1', windowId: 'winB' }), { type: 'submit', text: 'from A' }, 'winA', { ...s, send: sendWindowRequest }).ok);
+        const winBAsks = (w: string): Json => (w === 'winB' ? [{ id: 'q1', kind: 'question', run: 'r1', createdAt: 1, title: 'Mine', data: QUESTION_DATA }] : []);
+        assert.ok(answerRowAsk(row({ key: 'q1', windowId: 'winB' }), { type: 'submit', text: 'from A' }, 'winA', { ...s, send: sendWindowRequest, windowAsks: winBAsks }).ok);
         configureWindowRequests(dir, 'winB');
         const there = interactions();
         assert.equal(takeWindowRequests({ answerAsk: (id, response) => answerAskHere(id, response, there.ui, () => undefined), resumeRun: () => false }), 1);
@@ -149,9 +155,10 @@ describe('USER NOTIFICATIONS: answering in the row', () => {
             { summary: 'Limit', decision_needed: 'How many? (a) 10 **(b)** 100' },
         ] }, 'the whole list, no status yet');
         assert.deepEqual(rowDecisions(r, todos).map((d) => d.index), [2]);
-        assert.deepEqual(answerRowDecisions(r, { 2: '(a)' }, todos), { ok: true, message: 'Decisions of q/t1 saved; the todo is not-started now.', status: 'not-started' });
-        assert.equal(writes.pop().status, 'not-started');
-        assert.deepEqual(rowDecisions(r, todos), [], 'decided');
+        assert.deepEqual(answerRowDecisions(r, { 2: '(a)' }, todos), { ok: true, message: 'Decisions of q/t1 saved; the todo stays decision-needed until you set its status (Answer done in the Q and A editor).' });
+        assert.deepEqual(Object.keys(writes.pop()), ['decisions'], 'answering the last decision writes no status (pefix1)');
+        assert.equal(store['q/t1'].status, 'decision-needed', 'the todo stays decision-needed');
+        assert.deepEqual(rowDecisions(r, todos), [], 'every decision answered');
         assert.equal(answerRowDecisions(r, {}, todos).ok, false);
         assert.equal(answerRowDecisions(row({ todo: { quest: 'q', id: 'nope' } }), { 0: 'x' }, todos).ok, false);
         assert.equal(answerRowDecisions(row({}), { 0: 'x' }, todos).ok, false);
@@ -182,14 +189,14 @@ describe('USER NOTIFICATIONS: answering in the row', () => {
     test('UI-5: the page', (t) => {
         const html = src('media', 'userNotifications', 'index.html');
         const scripts = [...html.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]);
-        assert.deepEqual(scripts, ['{{sharedUri}}/queueEntryUtils.js', '{{sharedUri}}/queueEntryRenderFunctions.js', '{{baseUri}}/main.js'], 'the shared ask panel before main.js');
+        assert.deepEqual(scripts, ['{{sharedUri}}/todoLinks.js', '{{sharedUri}}/queueEntryUtils.js', '{{sharedUri}}/queueEntryRenderFunctions.js', '{{sharedUri}}/windowFront.js', '{{baseUri}}/main.js'], 'the shared ask panel and the window-front icon (vscimpb172) before main.js');
         const dom = new JSDOM(html.replace(/<script[\s\S]*?<\/script>/g, ''), { runScripts: 'outside-only' });
         const w = dom.window as Json;
         t.after(() => w.close());
         const posted: Json[] = [];
         w.acquireVsCodeApi = () => ({ postMessage: (m: Json) => posted.push(JSON.parse(JSON.stringify(m))) });
         w.__INIT__ = {};
-        w.eval([src('media', 'shared', 'queueEntryUtils.js'), src('media', 'shared', 'queueEntryRenderFunctions.js'), src('media', 'userNotifications', 'main.js')].join('\n;\n'));
+        w.eval([src('media', 'shared', 'windowFront.js'), src('media', 'shared', 'queueEntryUtils.js'), src('media', 'shared', 'queueEntryRenderFunctions.js'), src('media', 'userNotifications', 'main.js')].join('\n;\n'));
         const rows = [
             row({ id: 'r-mine', title: 'Mine', key: 'q1', windowId: 'w1', kind: 'question', ask: { id: 'q1', kind: 'question', title: 'Release', data: QUESTION_DATA } } as Json),
             row({ id: 'r-pick', title: 'Pick', key: 'p9', windowId: 'w2', quest: 'other', kind: 'picker', ask: { id: 'p9', kind: 'picker', title: 'Pick one', data: { items: [{ label: 'A' }, { label: 'B' }], canPickMany: false } } } as Json),

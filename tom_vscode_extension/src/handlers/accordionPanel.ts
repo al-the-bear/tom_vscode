@@ -90,7 +90,8 @@ var sectionContents = ${contentsJson};
 var state = { expanded: ['${defaultExpanded}'], pinned: [] };
 var _rendered = false;
 `;
-    return prefix + readMediaText('accordionPanel', 'main.js');
+    // The widths (equal shares, the drag) are shared with the @CHAT panel: media/shared/accordionLayout.js (vscimpb153).
+    return prefix + readMediaText('shared', 'accordionLayout.js') + '\n' + readMediaText('accordionPanel', 'main.js');
 }
 
 /**

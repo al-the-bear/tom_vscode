@@ -13,6 +13,10 @@
  * and when a queue item was held at that todo (`queueHolding`, kind
  * `decision-needed`, naming the todo) it offers to continue that run.
  *
+ * A checkpoint of the queue (a `wait-user` control item, vscimpb188:
+ * `queueHolding` of kind `checkpoint`) is open until its `checkpoint-passed`
+ * arrives, and offers Continue (`continueCheckpoint`: its window and item).
+ *
  * Dismissing a row hides it here only: the user list keeps its own set of
  * dismissed event ids (a file in the extension's global storage, so every
  * window shares it); the NOTIFICATIONS log is not touched.
@@ -53,6 +57,8 @@ export interface UserNotificationRow {
     todo?: { quest: string; id: string };
     /** A decision row whose todo held a queue item: the window, run and item to continue. */
     continueQueue?: { windowId: string; run: string; itemId?: string };
+    /** An open checkpoint of the queue (a `wait-user` control item): the window and item Continue lets go on. */
+    continueCheckpoint?: { windowId: string; itemId: string };
 }
 
 /** How close a `userTodo` event and the todo event of the same change are (one write, two events). */
@@ -167,14 +173,21 @@ export function userNotificationRows(events: readonly NotificationEvent[], dismi
     for (const e of events) {
         if (e.type === 'askClosed' && e.user?.key) { closes.set(`${e.windowId}|${e.user.key}`, e); }
     }
+    // The checkpoints passed (vscimpb188): their rows are answered; the passed event itself is no row.
+    const passed = new Map<string, NotificationEvent>();
+    for (const e of events) {
+        if (e.type === 'queueHolding' && e.user?.kind === 'checkpoint-passed' && e.user.queueItemId) { passed.set(`${e.windowId}|${e.user.queueItemId}`, e); }
+    }
     const rows: UserNotificationRow[] = [];
     for (const e of events) {
         if (!ROW_TYPES.has(e.type) || dismissed.has(e.id)) { continue; }
+        if (e.type === 'queueHolding' && e.user?.kind === 'checkpoint-passed') { continue; }
         // A todo waiting for decisions is one row, open until answered (decisionRows).
         if (e.type === 'userTodo' && e.user?.kind === 'decision-needed') { continue; }
         const u = e.user;
-        const close = e.type === 'askOpened' && u?.key ? closes.get(`${e.windowId}|${u.key}`) : undefined;
-        const state: UserRowState = e.type !== 'askOpened' ? 'notice' : close ? 'answered' : 'open';
+        const close = e.type === 'askOpened' && u?.key ? closes.get(`${e.windowId}|${u.key}`)
+            : checkpointOf(e) ? passed.get(`${e.windowId}|${u?.queueItemId}`) : undefined;
+        const state: UserRowState = e.type !== 'askOpened' && !checkpointOf(e) ? 'notice' : close ? 'answered' : 'open';
         const who = e.who.kind === 'agent'
             ? [e.who.session && `session ${e.who.session}`, e.who.transport && `transport ${e.who.transport}`].filter(Boolean).join(', ')
             : e.who.kind === 'user' ? 'you' : (e.who.label ?? 'the extension');
@@ -200,12 +213,19 @@ export function userNotificationRows(events: readonly NotificationEvent[], dismi
             state,
             ...(close ? { closedAt: close.at, ...(close.user?.outcome ? { outcome: close.user.outcome } : {}) } : {}),
             ...(u?.key ? { key: u.key } : {}),
+            ...(checkpointOf(e) && close ? { outcome: 'continued' } : {}),
+            ...(checkpointOf(e) && !close && u?.queueItemId ? { continueCheckpoint: { windowId: e.windowId, itemId: u.queueItemId } } : {}),
             details,
         });
     }
     rows.push(...decisionRows(events, dismissed));
     const open = (r: UserNotificationRow): number => (r.state === 'open' ? 0 : 1);
     return rows.sort((a, b) => (open(a) - open(b)) || (Date.parse(b.at) - Date.parse(a.at)));
+}
+
+/** A checkpoint's event: a `wait-user` control item waits for the user's Continue. */
+function checkpointOf(e: NotificationEvent): boolean {
+    return e.type === 'queueHolding' && e.user?.kind === 'checkpoint';
 }
 
 /** How many rows are open asks (the view's badge). */

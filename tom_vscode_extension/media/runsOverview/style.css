@@ -33,3 +33,7 @@ body {
 .state-idle { color: var(--vscode-descriptionForeground); }
 .details { margin: 3px 0 2px; padding: 3px 6px; border-left: 2px solid var(--vscode-panel-border, #555); font-size: 0.9em; }
 .details div { overflow-wrap: anywhere; }
+
+/* The workspace silence (vscimpb187): who silenced it and since when, and Lift silence. */
+.silence-banner { display: flex; align-items: center; gap: 6px; margin: 4px 0 6px; padding: 6px 8px; border-radius: 4px; background: #6a4c93; color: #fff; font-weight: 600; }
+.silence-banner .lift-silence { margin-left: auto; }

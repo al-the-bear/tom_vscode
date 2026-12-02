@@ -101,7 +101,13 @@ export interface ProcessSubstep {
  * `${dirname:<variable>}` — and an optional `label` (default the file name).
  */
 export interface ProcessDocument {
-    path: string;
+    /** One file (vscimpb64). Exactly one of `path`, `paths`, `fromVariable`. */
+    path?: string;
+    /** A group of files under the entry's label (vscimpb163), each with placeholders. */
+    paths?: string[];
+    /** A group: the chat variable holding the files, comma-separated workspace-relative paths (vscimpb163). */
+    fromVariable?: string;
+    /** What the link says (a group: its heading); default: the file name. */
     label?: string;
 }
 
@@ -470,12 +476,21 @@ export function validateProcessDefinition(raw: unknown, context: ProcessValidati
         const list = obj.documents;
         if (list === undefined) { return; }
         const at = `${path}.documents`;
-        if (!Array.isArray(list)) { err(at, 'a list of {path, label}'); return; }
+        if (!Array.isArray(list)) { err(at, 'a list of {label, path | paths | fromVariable}'); return; }
         list.forEach((entry, i) => {
             const entryAt = `${at}[${i}]`;
-            if (!isObject(entry)) { err(entryAt, 'an object {path, label}'); return; }
-            unknownKeys(entry, ['path', 'label'], entryAt);
-            if (typeof entry.path !== 'string' || !entry.path.trim()) { err(`${entryAt}.path`, 'a path (placeholders allowed)'); }
+            if (!isObject(entry)) { err(entryAt, 'an object {label, path | paths | fromVariable}'); return; }
+            unknownKeys(entry, ['path', 'paths', 'fromVariable', 'label'], entryAt);
+            // One document with its files: one path, a written list of paths, or a chat variable holding several (vscimpb163).
+            const sources = ['path', 'paths', 'fromVariable'].filter((k) => entry[k] !== undefined);
+            if (sources.length !== 1) { err(entryAt, 'exactly one of path, paths, fromVariable'); }
+            if (entry.path !== undefined && (typeof entry.path !== 'string' || !entry.path.trim())) { err(`${entryAt}.path`, 'a path (placeholders allowed)'); }
+            if (entry.paths !== undefined && (!Array.isArray(entry.paths) || !entry.paths.length || entry.paths.some((p: unknown) => typeof p !== 'string' || !p.trim()))) {
+                err(`${entryAt}.paths`, 'a non-empty list of paths (placeholders allowed)');
+            }
+            if (entry.fromVariable !== undefined && (typeof entry.fromVariable !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(entry.fromVariable))) {
+                err(`${entryAt}.fromVariable`, 'a chat variable name (its value: comma-separated paths)');
+            }
             checkText(entry, 'label', entryAt);
         });
     };
@@ -973,9 +988,14 @@ function orderedProcessDefinition(def: ProcessDefinition): Raw {
             if (Array.isArray(out[key])) { out[key] = (out[key] as ProcessListEntry[]).map(entry); }
         }
         if (Array.isArray(out.followUps)) { out.followUps = (out.followUps as ProcessFollowUp[]).map(followUp); }
-        // A document as {path, label}, the label left out when empty.
+        // A document as {path, label} (one file) or {label, paths | fromVariable} (a group), the label left out when empty.
         if (Array.isArray(out.documents)) {
-            out.documents = (out.documents as ProcessDocument[]).map((d) => ({ path: d.path, ...(d.label ? { label: d.label } : {}) }));
+            out.documents = (out.documents as ProcessDocument[]).map((d) => ({
+                ...(d.path !== undefined ? { path: d.path } : {}),
+                ...(d.label ? { label: d.label } : {}),
+                ...(d.paths !== undefined ? { paths: [...d.paths] } : {}),
+                ...(d.fromVariable !== undefined ? { fromVariable: d.fromVariable } : {}),
+            }));
         }
         return out;
     };
@@ -2439,6 +2459,24 @@ export const PROCESS_SUBJECT_VARIABLE = 'process-subject';
 /** Whether `def` declares that its runs set {@link PROCESS_SUBJECT_VARIABLE}. */
 export function declaresProcessSubject(def: ProcessDefinition | null | undefined): boolean {
     return !!def?.runParameters?.includes(PROCESS_SUBJECT_VARIABLE);
+}
+
+/**
+ * The `process-subject` a run gets when a process is set on it (vscimpb156): its name, when the process declares
+ * {@link PROCESS_SUBJECT_VARIABLE} in its `runParameters` and the run has no subject yet — a run is usually named
+ * after what it works on. Undefined: nothing to write (another process, or a subject already set).
+ */
+export function presetProcessSubject(def: ProcessDefinition | null | undefined, run: string, current: string | undefined): string | undefined {
+    if (!declaresProcessSubject(def) || (current ?? '').trim()) { return undefined; }
+    return run;
+}
+
+/** Why `subject` cannot be given for a run of `def` (vscimpb156): the process does not declare `process-subject`. */
+export function processSubjectRefusal(def: ProcessDefinition | null | undefined, processId: string | undefined, subject: string | undefined): string | undefined {
+    if (subject === undefined || subject.trim() === '') { return undefined; }
+    if (!processId) { return `a subject needs a process: process-subject is a run parameter of the process the run follows (its runParameters)`; }
+    if (declaresProcessSubject(def)) { return undefined; }
+    return `the process ${processId} does not declare ${PROCESS_SUBJECT_VARIABLE} in its runParameters: its runs take no subject`;
 }
 
 /** The process context's line on the run's subject: what it works on, or — a process that declares it — that it is not set yet. */

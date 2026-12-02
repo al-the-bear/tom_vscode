@@ -240,7 +240,8 @@ describe('tomAi_askInMdBrowser', () => {
         assert.deepEqual(ASK_IN_MD_BROWSER_TOOL.inputSchema.required, ['filePath'], '`buttons` may be left out with `finishReviewRound`');
         const ext = path.join(__dirname, '..', '..', '..');
         const src = (rel: string) => readFileSync(path.join(ext, 'src', rel), 'utf-8');
-        assert.match(src('tools/tool-executors.ts'), /askInMdBrowserImpl\(mdBrowserAskDeps, input\)/);
+        assert.match(src('tools/tool-executors.ts'), /askInMdBrowserImpl\(toolPort\('mdBrowserAskDeps'\), input\)/);
+        assert.match(src('handlers/markdownBrowser-handler.ts'), /registerToolPorts\(\{ mdBrowserController, mdBrowserAskDeps \}\)/, 'the handler registers its tool ports');
         assert.match(src('tools/tool-executors.ts'), /\n {4}ASK_IN_MD_BROWSER_TOOL,/);
         for (const file of ['utils/toolCategories.ts', 'utils/constants.ts']) {
             assert.match(src(file), /'tomAi_askInMdBrowser'/, file);

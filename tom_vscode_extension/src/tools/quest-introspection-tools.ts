@@ -41,7 +41,7 @@
 import * as path from 'path';
 import { SharedToolDefinition } from './shared-tool-registry';
 import type { WorkspaceQuests } from '../utils/aiWorkspace';
-import { PROJECTS_SOURCE, PROJECTS_SOURCE_JS, type ProjectListing, type WorkspaceProject } from '../services/workspaceProjects';
+import { nestedListingSummary, PROJECTS_SOURCE, PROJECTS_SOURCE_JS, type NestedListingStatus, type ProjectListing, type WorkspaceProject } from '../services/workspaceProjects';
 
 // ===========================================================================
 // Narrow deps
@@ -76,7 +76,8 @@ export interface QuestSource {
 
 /** The workspace's projects for `tomAi_listProjects` (services/workspaceProjects.ts; a fake in tests). */
 export interface ProjectSource {
-    readProjects(): Promise<ProjectListing>;
+    /** The window root's listing; `nested`: the nested buildkit workspaces below it, listed and merged in too. */
+    readProjects(): Promise<ProjectListing & { nested?: NestedListingStatus[] }>;
 }
 
 /** One project: `{id, name, path, absolutePath, language, type, natures, version?, description?}`. */
@@ -324,6 +325,8 @@ export async function listProjectsImpl(projectsSrc: ProjectSource, input: ListPr
                 ? { count: kept.length, total: all.length, projects: projectEntries(kept, input.compact) }
                 : { count: all.length, projects: all };
         };
+        // The nested buildkit workspaces listed beside the root (vscimpb192): each with its count, or its error.
+        const nested = result.ok && result.nested?.length ? { nested: nestedListingSummary(result.root, result.nested) } : {};
         if (!result.ok) {
             return err(result.error, {
                 discoveredFrom: PROJECTS_SOURCE,
@@ -338,6 +341,7 @@ export async function listProjectsImpl(projectsSrc: ProjectSource, input: ListPr
                 discoveredFrom: PROJECTS_SOURCE_JS,
                 fallback: result.fallback,
                 root: result.root,
+                ...nested,
                 ...shaped(result.projects),
             });
         }
@@ -345,6 +349,7 @@ export async function listProjectsImpl(projectsSrc: ProjectSource, input: ListPr
             discoveredFrom: PROJECTS_SOURCE,
             binary: result.binary,
             root: result.root,
+            ...nested,
             ...shaped(result.projects),
         });
     } catch (e) {
@@ -354,19 +359,20 @@ export async function listProjectsImpl(projectsSrc: ProjectSource, input: ListPr
 
 export const LIST_PROJECTS_DESCRIPTION =
     'List the workspace\'s projects as the build tools see them, from ' +
-    '`buildkit :projects --all --json` run in the workspace root: every Dart, ' +
-    'Flutter, TypeScript, JavaScript, Python, Java, Go, Rust, C and C++ ' +
+    '`buildkit :projects --all --json` run in the workspace root and in each nested buildkit workspace below it ' +
+    '(own `buildkit_master.yaml`; not `unmanaged:` clones), merged: every Dart, ' +
+    'Flutter, TypeScript, JavaScript, Python, Java, Go, Rust, Scala, C and C++ ' +
     'project of the tree (not: folders under a skip marker, projects nested ' +
     'inside another project, `zom_` test projects). Each entry: `{id, name, path, absolutePath, language, type, ' +
     'natures, version?, description?}` — `path` workspace-relative with `/`, ' +
     '`type` the primary nature (e.g. `flutter`, `dart_package`). Answer `{ok, ' +
-    'discoveredFrom, binary, root, count, projects}`. Filters (optional, ' +
+    'discoveredFrom, binary, root, count, projects, nested?}` (`nested`: `{root, count | error}` each). Filters (optional, ' +
     'combined): `under` (a workspace-relative path: the projects at or below ' +
     'it), `language`, `type` (any case), `name` (a substring of id, name or ' +
     'path); `compact: true`: each entry only `{id, path, type}`. With any of ' +
-    'them the answer adds `total`, the whole listing\'s count. Without a ' +
-    'buildkit that can list, the extension\'s JavaScript port of the same rules ' +
-    'lists them (filtered the same way), with `fallback` `{kind, reason, ' +
+    'them the answer adds `total`. Without a ' +
+    'buildkit that can list, the extension\'s JavaScript port lists them ' +
+    '(filtered the same way), with `fallback` `{kind, reason, ' +
     'searched, hint}`. Cached 30 s. Where buildkit is looked for, and more: tomAi_describeTool.';
 
 export const LIST_PROJECTS_TOOL: SharedToolDefinition<ListProjectsInput> = {

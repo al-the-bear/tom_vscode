@@ -21,13 +21,9 @@
  * actually orchestrates a turn.
  */
 
-import type {
-    AnthropicConfiguration,
-    AnthropicProfile,
-    AnthropicTransport,
-} from '../handlers/anthropic-handler';
+import type { AnthropicConfiguration, AnthropicProfile, AnthropicTransport } from '../types/anthropicConfig';
 import type { ConversationMessage } from './history-compaction';
-import type { SharedToolDefinition } from '../tools/shared-tool-registry';
+import type { SharedToolDefinition } from '../types/sharedTool';
 
 /** Inputs to {@link buildPayloadDump}. Extracted verbatim from the
  *  handler so call sites don't change shape. */

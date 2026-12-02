@@ -15,6 +15,7 @@
  * `state`), so there is no inline HTML in this file.
  */
 
+import { TODO_REVEAL_COMMAND, parseTodoRevealArg, revealTodo } from '../services/todoReveal';
 import { layoutWorkspaceFolder } from '../utils/workspaceLayout';
 import { wireQuestHintMessages } from './questHint-handler';
 import * as vscode from 'vscode';
@@ -441,6 +442,20 @@ export function registerDsNotesViews(context: vscode.ExtensionContext): void {
         }),
         registerGatedWebviewViewProvider(VIEW_IDS.tomTodo, tomTodoProvider, {
             webviewOptions: { retainContextWhenHidden: true },
+        }),
+        // Open a todo in the @TOM TODO side panel (pefix6): todo id links in the webviews post `revealTodo`, their
+        // handlers run this command with `{quest, id}`; from the palette it asks for `<quest>/<id>`.
+        vscode.commands.registerCommand(TODO_REVEAL_COMMAND, async (arg?: unknown) => {
+            const given = arg ?? await vscode.window.showInputBox({ title: 'Open a todo in @TOM TODO', prompt: 'The todo: <quest>/<id>, or <id> of this window\'s quest' });
+            if (given === undefined) { return false; }
+            const shown = await revealTodo(given, {
+                executeCommand: (command, ...args) => vscode.commands.executeCommand(command, ...args),
+                view: () => tomTodoProvider,
+                windowQuest: () => { const q = WsPaths.getWorkspaceQuestId(); return q && q !== 'default' ? q : ''; },
+                wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+            });
+            if (!shown && parseTodoRevealArg(given)) { void vscode.window.showWarningMessage('The @TOM TODO panel could not be opened.'); }
+            return shown;
         }),
         vscode.commands.registerCommand('tomAi.focusChatPanel', async () => {
             // Focus the unified TOM AI panel

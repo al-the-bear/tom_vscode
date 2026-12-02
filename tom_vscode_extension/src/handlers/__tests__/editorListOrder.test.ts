@@ -49,6 +49,8 @@ const item = (id: string) => ({ id });
 const ids = (items: Array<{ id: string }>) => items.map((i) => i.id);
 /** A quest's reusable prompt list. */
 const PROMPTS_KEY = 'reusablePrompts:quest:q1';
+/** The global group prompts of one kind. */
+const GROUP_KEY = 'groupPrompts:global:assist';
 
 describe('editor lists: Up / Down on the host', () => {
     test('EO-1: a configuration list is reordered in its array', () => {
@@ -68,21 +70,21 @@ describe('editor lists: Up / Down on the host', () => {
 
     test('EO-2: a file-based list gets a stored order', () => {
         const files = [item('alpha'), item('beta'), item('gamma')];
-        assert.equal(storedListOrder('queueTemplates'), undefined);
-        assert.deepEqual(ids(inStoredOrder('queueTemplates', files, (i) => i.id)), ['alpha', 'beta', 'gamma']);
-        assert.equal(moveInStoredOrder('queueTemplates', ids(files), 'gamma', 'up'), true);
-        assert.deepEqual(onDisk().editorListOrder, { queueTemplates: ['alpha', 'gamma', 'beta'] });
+        assert.equal(storedListOrder(GROUP_KEY), undefined);
+        assert.deepEqual(ids(inStoredOrder(GROUP_KEY, files, (i) => i.id)), ['alpha', 'beta', 'gamma']);
+        assert.equal(moveInStoredOrder(GROUP_KEY, ids(files), 'gamma', 'up'), true);
+        assert.deepEqual(onDisk().editorListOrder, { [GROUP_KEY]: ['alpha', 'gamma', 'beta'] });
         assert.equal(onDisk().userName, 'kept');
-        assert.deepEqual(ids(inStoredOrder('queueTemplates', [...files, item('aaa')], (i) => i.id)), ['alpha', 'gamma', 'beta', 'aaa'], 'a new entry follows');
-        assert.equal(moveInStoredOrder('queueTemplates', ['alpha', 'gamma', 'beta'], 'alpha', 'up'), false);
-        assert.deepEqual(onDisk().editorListOrder, { queueTemplates: ['alpha', 'gamma', 'beta'] });
+        assert.deepEqual(ids(inStoredOrder(GROUP_KEY, [...files, item('aaa')], (i) => i.id)), ['alpha', 'gamma', 'beta', 'aaa'], 'a new entry follows');
+        assert.equal(moveInStoredOrder(GROUP_KEY, ['alpha', 'gamma', 'beta'], 'alpha', 'up'), false);
+        assert.deepEqual(onDisk().editorListOrder, { [GROUP_KEY]: ['alpha', 'gamma', 'beta'] });
         assert.equal(moveInStoredOrder(PROMPTS_KEY, ['x', 'y'], 'x', 'down'), true);
-        assert.deepEqual(onDisk().editorListOrder, { queueTemplates: ['alpha', 'gamma', 'beta'], [PROMPTS_KEY]: ['y', 'x'] });
+        assert.deepEqual(onDisk().editorListOrder, { [GROUP_KEY]: ['alpha', 'gamma', 'beta'], [PROMPTS_KEY]: ['y', 'x'] });
         // A renamed entry keeps its place; a list without a stored order, or without the entry, stores nothing.
         assert.equal(renameInStoredOrder(PROMPTS_KEY, 'y', 'z'), true);
         assert.equal(renameInStoredOrder(PROMPTS_KEY, 'nope', 'w'), false);
         assert.equal(renameInStoredOrder('reusablePrompts:quest:q2', 'x', 'w'), false);
-        assert.deepEqual(onDisk().editorListOrder, { queueTemplates: ['alpha', 'gamma', 'beta'], [PROMPTS_KEY]: ['z', 'x'] });
+        assert.deepEqual(onDisk().editorListOrder, { [GROUP_KEY]: ['alpha', 'gamma', 'beta'], [PROMPTS_KEY]: ['z', 'x'] });
     });
 
     test('EO-3: the Role Editor and the Role Type Editor', async () => {

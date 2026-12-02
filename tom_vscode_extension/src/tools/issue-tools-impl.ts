@@ -16,8 +16,8 @@
  * actual module load happens.
  */
 
-import type { IssueItem, IssueComment, IssueProvider } from '../handlers/issueProvider';
-import type { IssuePanelConfig, PanelMode } from '../handlers/issuesPanel-handler';
+import type { IssueItem, IssueComment, IssueProvider } from '../services/issueProvider';
+import type { IssuePanelConfig, PanelMode } from '../services/issuePanelConfig';
 
 // ===========================================================================
 // Slims

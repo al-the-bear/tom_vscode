@@ -32,8 +32,8 @@
  */
 
 import { SharedToolDefinition } from './shared-tool-registry';
-import { getDefaultProvider } from '../handlers/issueProvider';
-import { loadPanelConfig, PanelMode } from '../handlers/issuesPanel-handler';
+import { getDefaultProvider } from '../services/issueProvider';
+import { loadPanelConfig, PanelMode } from '../services/issuePanelConfig';
 
 import {
     type IssueAccess,

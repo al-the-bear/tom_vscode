@@ -34,6 +34,9 @@ import { NOTIFY_USER_TOOL } from '../chat-enhancement-tools.js';
 import { telegramNotifyTarget } from '../../handlers/telegram-config.js';
 import { parseTelegramConfig } from '../../handlers/telegram-notifier.js';
 import { WsPaths } from '../../utils/workspacePaths.js';
+import { registerLiveHostPorts } from '../../handlers/hostPortsLive.js';
+// The live tools and services reach the handlers through their ports (services/hostPorts.ts, tools/toolPorts.ts).
+registerLiveHostPorts();
 
 const TOKEN_ENV = 'TOM_TEST_NQ_BOT_TOKEN';
 const questFile = path.join(WS, '_ai', 'quests', QUEST, 'config', `extension_config.${QUEST}.yaml`);

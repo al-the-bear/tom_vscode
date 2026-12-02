@@ -20,6 +20,7 @@ import { registerGatedWebviewViewProvider } from './webviewViewGate';
 import { reportException } from './handler_shared.js';
 import { loadWebviewHtml } from '../utils/webviewLoader';
 import { notificationLogFile, readNotificationEvents } from '../services/notificationLog';
+import { frontableWindows, handleBringToFrontMessage } from './windowFront';
 import {
     NOTIFICATION_TYPES, NOTIFICATION_TYPE_INFO, filterNotifications, groupDetails, groupLine, groupNotifications, notificationWindows,
     type NotificationFilters, type NotificationType,
@@ -99,6 +100,9 @@ class NotificationsViewProvider implements vscode.WebviewViewProvider {
                 last: g.last,
                 line: groupLine(g),
                 details: groupDetails(g),
+                // The window of its newest event: its icon brings that window to the front (vscimpb172).
+                windowId: g.members[g.members.length - 1].windowId,
+                windowQuest: g.members[g.members.length - 1].quest,
             }));
             const windows = notificationWindows(events).map((w) => ({ ...w, isThisWindow: w.windowId === me }));
             if (!windows.some((w) => w.isThisWindow)) { windows.unshift({ windowId: me, quest: '', isThisWindow: true }); }
@@ -106,6 +110,8 @@ class NotificationsViewProvider implements vscode.WebviewViewProvider {
                 type: 'state',
                 groups,
                 windows,
+                thisWindow: me,
+                frontable: frontableWindows(),
                 filters: { windows: filters.windows, types: filters.types ?? [...NOTIFICATION_TYPES], cleared: !!filters.clearedAt },
                 typeInfo: NOTIFICATION_TYPES.map((t) => ({ type: t, ...NOTIFICATION_TYPE_INFO[t] })),
                 total: events.length,
@@ -140,6 +146,8 @@ class NotificationsViewProvider implements vscode.WebviewViewProvider {
     private async onMessage(msg: { type?: string; windows?: unknown; types?: unknown }): Promise<void> {
         try {
             if (msg.type === 'ready') { this.post(); return; }
+            // A line's icon: its window to the front (vscimpb172).
+            if (await handleBringToFrontMessage(msg)) { return; }
             if (msg.type === 'setFilters') {
                 const next = storedFilters({ ...this.filters, windows: msg.windows, types: msg.types });
                 // Every type ticked is the default: stored as absent, so a type added later shows.

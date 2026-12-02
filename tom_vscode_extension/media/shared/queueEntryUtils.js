@@ -3,9 +3,9 @@
 // queueEntryUtils — extracted verbatim from queueEntryUtils() in src/handlers/queueEntryComponent.ts (Phase B.13 webview
 // restructuring). This is a host-scope mixin: its functions reference page
 // globals (currentItems, vscode, detailsExpanded, editorMode,
-// render, …) declared by the host panel main.js (media/queueEditor or media/queueTemplateEditor), so no-undef is disabled. Promoted to media/shared in B.14 (used by both editors).
-// Both the queue editor and the queue template editor load this file as a
-// <script src> from media/shared/ (loader {{sharedUri}}), keeping one source of truth.
+// render, …) declared by the host page's main.js (media/queueEditor), so no-undef is disabled.
+// The Prompt Queue editor loads this file as a <script src> from media/shared/ (loader {{sharedUri}}); USER
+// NOTIFICATIONS loads it for the items' asks.
 function escapeHtml(s) {
   return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
@@ -102,6 +102,41 @@ function queueItemKindOf(item) {
   }
   if (typeof rc === 'number') { return rc > 1 ? 'iteration' : 'prompt'; }
   return 'prompt';
+}
+
+/**
+ * The ids of the items placed in front of a held item (todo-blocked, decision-needed) of their run: before it in
+ * queue order, pending, sending or interrupted (utils/queueLanes.ts aheadOfHeldIds). They run first, so the editor
+ * shows them above it (rank -1); the held item goes on after them.
+ */
+function aheadOfHeldIds(items) {
+  var out = {};
+  var runOf = function(i) { return (i.processRun && i.processRun.run) || i.run || 'default'; };
+  for (var h = 0; h < items.length; h++) {
+    var held = items[h];
+    if (held.status !== 'todo-blocked' && held.status !== 'decision-needed') { continue; }
+    for (var a = 0; a < h; a++) {
+      var it = items[a];
+      if ((it.status === 'pending' || it.status === 'sending' || it.status === 'interrupted') && runOf(it) === runOf(held)) { out[it.id] = true; }
+    }
+  }
+  return out;
+}
+
+/**
+ * The header text of a held item's blocked badge from its `blockedOn` (pefix3): the todo is named in the header
+ * already, so `todo <id> waits for <quest>/<id> (<status>), …` reads `blocked by: <quest>/<id> (<status>), …`;
+ * another reason `todo <id> is blocked until …` reads `blocked until …`. A stored value in any other form keeps
+ * `blocked: <text>`. The badge's tooltip keeps the long form.
+ */
+function blockedHeaderLabel(blockedOn) {
+  var text = String(blockedOn || '').trim();
+  if (!text) { return 'blocked: its todo is blocked'; }
+  var waits = /^todo\s+\S+\s+waits for\s+(.+)$/.exec(text);
+  if (waits) { return 'blocked by: ' + waits[1]; }
+  var other = /^todo\s+\S+\s+is\s+(blocked\b.*)$/.exec(text);
+  if (other) { return other[1]; }
+  return 'blocked: ' + text;
 }
 
 function statusSortRank(status) {

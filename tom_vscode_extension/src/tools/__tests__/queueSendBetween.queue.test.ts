@@ -14,6 +14,10 @@
  *   SBQ-5 Queue next (enqueueNext): pending directly under the running loop and marked to go between its
  *         iterations; with nothing sending, in front of the first pending item and unmarked; no profile or
  *         session pinned (the queue's own apply)
+ *   SBQ-7 Queue on top (enqueueTop, vscimpb181: the @CHAT panels' top buttons, the todo panel's switch on top): at
+ *         the front of its run's queue, behind the running loop and unmarked, so the loop goes on with its next
+ *         iteration; with nothing sending, in front of the run's first waiting item (staged too); another run's
+ *         items are not overtaken; its status is the caller's (staged stays staged)
  *   SBQ-6 editing a pending item's text: it keeps its place, the queue holds before sending it while the
  *         edit is open (also when it is the marked item between iterations), Save writes the text and sends
  *         it, Cancel keeps the old text; a sent item cannot be opened; closing the editor ends every edit
@@ -57,7 +61,7 @@ import { TimerEngine } from '../../managers/timerEngine.js';
 import { PromptQueueManager, type QueuedPrompt } from '../../managers/promptQueueManager.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
-import { runningLoopAbove } from '../../utils/queueSendBetween.js';
+import { itemToSendBetween, runningLoopAbove } from '../../utils/queueSendBetween.js';
 import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
@@ -220,6 +224,28 @@ describe('send between iterations', () => {
         const first = await queue().enqueueNext({ originalText: 'first', transport: 'anthropic', deferSend: true });
         assert.deepEqual(ids(), [staged.id, first.id, pending.id]);
         assert.equal(queue().getById(first.id)?.sendBetween, undefined);
+        clear();
+    });
+
+    test('SBQ-7: Queue on top', async () => {
+        const { loop, a, b } = await loopWithOneIterationDone();
+        const top = await queue().enqueueTop({ originalText: 'on top', transport: 'anthropic', deferSend: true, run: 'default' });
+        assert.equal(top.status, 'pending');
+        assert.deepEqual(ids(), [loop.id, top.id, a.id, b.id], 'the front of the run\'s queue, behind the running loop');
+        assert.equal(queue().getById(top.id)?.sendBetween, undefined, 'not between the loop\'s iterations');
+        // At the loop's next boundary nothing steps in between: the loop goes on with its next iteration.
+        assert.equal(itemToSendBetween(queue().items, loop, 1, true), undefined, 'the loop does not step aside for it');
+        // Nothing sending: in front of the run's first waiting item, staged included; another run's items stay ahead.
+        clear();
+        const other = await queue().enqueue({ originalText: 'other run', transport: 'anthropic', deferSend: true, run: 'r2', runIsExplicit: true });
+        const staged = await queue().enqueue({ originalText: 'staged', transport: 'anthropic', deferSend: true, initialStatus: 'staged', run: 'default', runIsExplicit: true });
+        const pending = await queue().enqueue({ originalText: 'pending', transport: 'anthropic', deferSend: true, run: 'default', runIsExplicit: true });
+        const first = await queue().enqueueTop({ originalText: 'first', transport: 'anthropic', deferSend: true, initialStatus: 'staged', run: 'default', runIsExplicit: true });
+        assert.deepEqual(ids(), [other.id, first.id, staged.id, pending.id]);
+        assert.equal(queue().getById(first.id)?.status, 'staged', 'the caller\'s status (the queue mode)');
+        // A run with nothing waiting: where a new item of the run goes (its end).
+        const lone = await queue().enqueueTop({ originalText: 'lone', transport: 'anthropic', deferSend: true, run: 'r3', runIsExplicit: true });
+        assert.equal(ids().at(-1), lone.id);
         clear();
     });
 

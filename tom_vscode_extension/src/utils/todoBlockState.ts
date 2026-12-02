@@ -59,10 +59,12 @@ export function todoBlockState(todo: TodoForBlockState, quest: string, statusOf:
     const blocked = open.length > 0 || (statusBlocked && !releasable);
     let reason = '';
     if (open.length) {
+        // Each blocker as `<quest>/<id> (<status>)` — a bare id of the todo's own quest qualified — so a queue item's
+        // header can show `blocked by: <quest>/<id> (<status>)` (pefix3).
         reason = `waits for ${open.map((e) => {
             const target = blockerOf(e, quest, quests);
             const status = target ? statusOf(target.quest, target.id) : undefined;
-            return `${e} (${status ? norm(status) : 'not found'})`;
+            return `${target ? `${target.quest}/${target.id}` : e} (${status ? norm(status) : 'not found'})`;
         }).join(', ')}`;
     } else if (blocked) {
         reason = until.length ? `is blocked until ${until.join(', ')}` : 'is blocked (its status says so; no `blocked_by` names why)';

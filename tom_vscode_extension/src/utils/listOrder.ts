@@ -8,7 +8,7 @@
  *   - entries kept in an array of the configuration (templates, profiles):
  *     the array itself is reordered ({@link moveById}), so every picker that
  *     lists them follows;
- *   - entries that are files or folders (queue templates, reusable prompts,
+ *   - entries that are files or folders (reusable prompts,
  *     group prompts, roles, role types, processes): their order is stored per
  *     list in the configuration's `editorListOrder` ({@link applyListOrder},
  *     {@link movedListOrder}) and applied to the editor's list.

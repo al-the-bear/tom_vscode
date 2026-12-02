@@ -81,6 +81,8 @@ describe('send between iterations', () => {
         assert.equal(nextQueuePosition([{ id: 's', status: 'staged' }, { id: 'p', status: 'pending' }]), 1, 'nothing sending: in front of the first pending');
         assert.equal(nextQueuePosition([{ id: 's', status: 'staged' }, { id: 'd', status: 'sent' }]), 2, 'neither: at the end');
         assert.equal(nextQueuePosition([]), 0);
+        assert.equal(nextQueuePosition([{ id: 'h', status: 'decision-needed' }, { id: 'p', status: 'pending' }]), 0, 'in front of a held item (pefix2a)');
+        assert.equal(nextQueuePosition([{ id: 'x', status: 'sending' }, { id: 'h', status: 'todo-blocked' }]), 1, 'under the sending item, in front of the held one');
     });
 
     test('SB-7: GROUP walks, and the loop of the item\'s own run', () => {

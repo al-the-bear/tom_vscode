@@ -1,6 +1,6 @@
 // D4rt Bridge - Generated file, do not edit
-// Sources: 35 files
-// Generated: 2026-11-26T13:14:13.541938 by tom_d4rt_generator 1.67.0
+// Sources: 34 files
+// Generated: 2026-12-02T11:15:23.362896 by tom_d4rt_generator 1.68.0
 
 // ignore_for_file: unused_import, deprecated_member_use, prefer_function_declarations_over_variables, implementation_imports, sort_child_properties_last, non_constant_identifier_names, avoid_function_literals_in_foreach_calls, invalid_use_of_protected_member, unnecessary_non_null_assertion, invalid_use_of_visible_for_testing_member, unnecessary_cast, unused_local_variable, no_leading_underscores_for_local_identifiers, prefer_is_empty, unnecessary_question_mark, unreachable_switch_case, unintended_html_in_doc_comment, empty_constructor_bodies, prefer_const_constructors_in_immutables, prefer_final_fields, unused_field, must_call_super, no_logic_in_create_state, use_key_in_widget_constructors, annotate_overrides, non_const_argument_for_const_parameter, unnecessary_import
 
@@ -9,10 +9,6 @@ import 'package:tom_d4rt/tom_d4rt.dart';
 import 'dart:async';
 
 import 'package:tom_d4rt/d4rt.dart' as $tom_d4rt_1;
-import 'package:tom_d4rt/src/bridge/registration.dart' as $tom_d4rt_2;
-import 'package:tom_d4rt/d4rt.dart' as $tom_d4rt_3;
-import 'package:tom_d4rt/d4rt.dart' as $tom_d4rt_4;
-import 'package:tom_d4rt/d4rt.dart' as $tom_d4rt_5;
 import 'package:tom_todo_model/tom_todo_model.dart' as $tom_todo_model_1;
 import 'package:tom_todo_model/tom_todo_model.dart' as $tom_todo_model_2;
 import 'package:tom_todo_model/tom_todo_model.dart' as $tom_todo_model_3;
@@ -238,7 +234,6 @@ class AllBridge {
       _createTomToolsApiBridge(),
       _createSendToChatResultBridge(),
       _createTomChatApiBridge(),
-      _createBridgedClassBridge(),
     ];
   }
 
@@ -402,7 +397,6 @@ class AllBridge {
       'TomToolsApi': _createTomToolsApiBridge,
       'SendToChatResult': _createSendToChatResultBridge,
       'TomChatApi': _createTomChatApiBridge,
-      'BridgedClass': _createBridgedClassBridge,
     };
   }
 
@@ -582,7 +576,6 @@ class AllBridge {
       'TomToolsApi': $tom_vscode_scripting_api_16.TomToolsApi,
       'SendToChatResult': $tom_vscode_scripting_api_11.SendToChatResult,
       'TomChatApi': $tom_vscode_scripting_api_11.TomChatApi,
-      'BridgedClass': $tom_d4rt_1.BridgedClass,
     };
   }
 
@@ -857,7 +850,6 @@ class AllBridge {
       'SendToChatResult':
           'package:tom_vscode_scripting_api/src/tom_chat_api.dart',
       'TomChatApi': 'package:tom_vscode_scripting_api/src/tom_chat_api.dart',
-      'BridgedClass': 'package:tom_d4rt/src/bridge/bridged_types.dart',
     };
   }
 
@@ -915,7 +907,6 @@ class AllBridge {
         'AgentSdkTransport',
         'AgentSdkInputTransport',
       ],
-      'BridgedClass': ['RuntimeType'],
     };
   }
 
@@ -942,13 +933,6 @@ class AllBridge {
       'ChatRequestHandler',
       'CanUseTool',
       'ToolHandler',
-      'BridgedConstructorCallable',
-      'BridgedMethodAdapter',
-      'BridgedStaticMethodAdapter',
-      'BridgedStaticGetterAdapter',
-      'BridgedStaticSetterAdapter',
-      'BridgedInstanceGetterAdapter',
-      'BridgedInstanceSetterAdapter',
     ];
   }
 
@@ -963,13 +947,6 @@ class AllBridge {
       'ChatRequestHandler': (required: 3, max: 3),
       'CanUseTool': (required: 3, max: 3),
       'ToolHandler': (required: 1, max: 1),
-      'BridgedConstructorCallable': (required: 3, max: 3),
-      'BridgedMethodAdapter': (required: 5, max: 5),
-      'BridgedStaticMethodAdapter': (required: 4, max: 4),
-      'BridgedStaticGetterAdapter': (required: 1, max: 1),
-      'BridgedStaticSetterAdapter': (required: 2, max: 2),
-      'BridgedInstanceGetterAdapter': (required: 2, max: 2),
-      'BridgedInstanceSetterAdapter': (required: 3, max: 3),
     };
   }
 
@@ -1341,7 +1318,7 @@ class AllBridge {
         source: 'package:tom_vscode_bridge/tom_vscode_bridge.dart',
         target: 'package:tom_vscode_bridge/script_api.dart',
         show: null,
-        hide: null,
+        hide: {'vsCodeBridgeDefinition'},
       ),
       (
         source: 'package:tom_vscode_bridge/tom_vscode_bridge.dart',
@@ -1781,19 +1758,6 @@ class AllBridge {
         );
       } catch (e) {
         errors.add('Failed to register variable "defaultCliServerPort": $e');
-      }
-    }
-    if (include == null ||
-        include('package:tom_vscode_bridge/script_api.dart')) {
-      try {
-        interpreter.registerGlobalVariable(
-          'vsCodeBridgeDefinition',
-          $tom_vscode_bridge_2.vsCodeBridgeDefinition,
-          importPath,
-          sourceUri: 'package:tom_vscode_bridge/script_api.dart',
-        );
-      } catch (e) {
-        errors.add('Failed to register variable "vsCodeBridgeDefinition": $e');
       }
     }
     if (include == null ||
@@ -4474,7 +4438,6 @@ class AllBridge {
   /// multiple barrels.
   static List<String> sourceLibraries() {
     return [
-      'package:tom_d4rt/src/bridge/bridged_types.dart',
       'package:tom_todo_model/src/item.dart',
       'package:tom_todo_model/src/todo.dart',
       'package:tom_todo_model/src/todo_repeat.dart',
@@ -4521,7 +4484,6 @@ class AllBridge {
     imports.writeln(
       "import 'package:tom_vscode_bridge/tom_vscode_bridge.dart';",
     );
-    imports.writeln("import 'package:tom_d4rt/tom_d4rt.dart';");
     imports.writeln("import 'package:tom_todo_model/tom_todo_model.dart';");
     imports.writeln(
       "import 'package:tom_vscode_scripting_api/tom_vscode_scripting_api.dart';",
@@ -4537,7 +4499,6 @@ class AllBridge {
   /// so that module resolution finds content for those URIs.
   static List<String> subPackageBarrels() {
     return [
-      'package:tom_d4rt/tom_d4rt.dart',
       'package:tom_todo_model/tom_todo_model.dart',
       'package:tom_vscode_scripting_api/tom_vscode_scripting_api.dart',
     ];
@@ -4754,22 +4715,22 @@ BridgedClass _createVSCodeBridgeServerBridge() {
         // Convert list with function elements inline
         final additionalBridgeRegistrarsRaw =
             named['additionalBridgeRegistrars'] as List?;
-        List<void Function($tom_d4rt_3.D4rt)>? additionalBridgeRegistrars;
+        List<void Function($tom_d4rt_1.D4rt)>? additionalBridgeRegistrars;
         if (additionalBridgeRegistrarsRaw != null) {
           for (final v in additionalBridgeRegistrarsRaw) {
             if (v == null) {
               // Skip null elements for a non-nullable function type
             } else if (v is Callable) {
               additionalBridgeRegistrars ??=
-                  <void Function($tom_d4rt_3.D4rt)>[];
-              additionalBridgeRegistrars!.add(($tom_d4rt_3.D4rt p0) {
+                  <void Function($tom_d4rt_1.D4rt)>[];
+              additionalBridgeRegistrars!.add(($tom_d4rt_1.D4rt p0) {
                 D4.callInterpreterCallback(visitor, v, [p0]);
               });
             } else {
               additionalBridgeRegistrars ??=
-                  <void Function($tom_d4rt_3.D4rt)>[];
+                  <void Function($tom_d4rt_1.D4rt)>[];
               additionalBridgeRegistrars!.add(
-                v as void Function($tom_d4rt_3.D4rt),
+                v as void Function($tom_d4rt_1.D4rt),
               );
             }
           }
@@ -23851,814 +23812,6 @@ BridgedClass _createTomChatApiBridge() {
     staticMethodSignatures: {
       'setAdapter': 'void setAdapter(VSCodeAdapter adapter)',
       'sendToChat': 'Future<SendToChatResult> sendToChat(String prompt)',
-    },
-  );
-}
-
-// =============================================================================
-// BridgedClass Bridge
-// =============================================================================
-
-BridgedClass _createBridgedClassBridge() {
-  return BridgedClass(
-    nativeType: $tom_d4rt_1.BridgedClass,
-    name: 'BridgedClass',
-    isAssignable: (v) => v is $tom_d4rt_1.BridgedClass,
-    hierarchyDepth: 1,
-    constructors: {
-      '': (visitor, positional, named) {
-        final nativeType = D4.getRequiredNamedArg<Type>(
-          named,
-          'nativeType',
-          'BridgedClass',
-        );
-        final name = D4.getRequiredNamedArg<String>(
-          named,
-          'name',
-          'BridgedClass',
-        );
-        final typedefRequiredPositional = D4.getOptionalNamedArg<int?>(
-          named,
-          'typedefRequiredPositional',
-        );
-        final typedefMaxPositional = D4.getOptionalNamedArg<int?>(
-          named,
-          'typedefMaxPositional',
-        );
-        final nativeNames = D4.coerceListOrNull<String>(
-          named['nativeNames'],
-          'nativeNames',
-        );
-        final typeParameterCount = D4.getNamedArgWithDefault<int>(
-          named,
-          'typeParameterCount',
-          0,
-        );
-        final canBeUsedAsMixin = D4.getNamedArgWithDefault<bool>(
-          named,
-          'canBeUsedAsMixin',
-          false,
-        );
-        final isAbstract = D4.getNamedArgWithDefault<bool>(
-          named,
-          'isAbstract',
-          false,
-        );
-        final hierarchyDepth = D4.getNamedArgWithDefault<int>(
-          named,
-          'hierarchyDepth',
-          0,
-        );
-        final isAssignableRaw = named['isAssignable'];
-        var constructors = <String, $tom_d4rt_2.BridgedConstructorCallable>{};
-        if (named.containsKey('constructors') &&
-            named['constructors'] != null) {
-          // Convert map with function values inline
-          final constructorsRaw = named['constructors'] as Map?;
-          constructors = <String, $tom_d4rt_2.BridgedConstructorCallable>{};
-          if (constructorsRaw != null) {
-            for (final entry in constructorsRaw.entries) {
-              final k = D4.extractBridgedArg<String>(
-                entry.key,
-                'constructors[key]',
-              );
-              final v = entry.value;
-              if (v == null) {
-                // Skip null values for non-nullable function type
-              } else if (v is Callable) {
-                constructors[k] =
-                    ((
-                          $tom_d4rt_4.InterpreterVisitor p0,
-                          List<Object?> p1,
-                          Map<String, Object?> p2,
-                        ) {
-                          return D4.castCallbackResult<Object?>(
-                            D4.callInterpreterCallback(visitor, v, [
-                              p0,
-                              p1,
-                              p2,
-                            ]),
-                          );
-                        })
-                        as Object? Function(
-                          $tom_d4rt_4.InterpreterVisitor,
-                          List<Object?>,
-                          Map<String, Object?>,
-                        );
-              } else {
-                constructors[k] = v as $tom_d4rt_2.BridgedConstructorCallable;
-              }
-            }
-          }
-        } else {
-          constructors =
-              const <String, $tom_d4rt_2.BridgedConstructorCallable>{};
-        }
-        var staticMethods = <String, $tom_d4rt_2.BridgedStaticMethodAdapter>{};
-        if (named.containsKey('staticMethods') &&
-            named['staticMethods'] != null) {
-          // Convert map with function values inline
-          final staticMethodsRaw = named['staticMethods'] as Map?;
-          staticMethods = <String, $tom_d4rt_2.BridgedStaticMethodAdapter>{};
-          if (staticMethodsRaw != null) {
-            for (final entry in staticMethodsRaw.entries) {
-              final k = D4.extractBridgedArg<String>(
-                entry.key,
-                'staticMethods[key]',
-              );
-              final v = entry.value;
-              if (v == null) {
-                // Skip null values for non-nullable function type
-              } else if (v is Callable) {
-                staticMethods[k] =
-                    ((
-                          $tom_d4rt_4.InterpreterVisitor p0,
-                          List<Object?> p1,
-                          Map<String, Object?> p2,
-                          List<$tom_d4rt_5.RuntimeType>? p3,
-                        ) {
-                          return D4.castCallbackResult<Object?>(
-                            D4.callInterpreterCallback(visitor, v, [
-                              p0,
-                              p1,
-                              p2,
-                              p3,
-                            ]),
-                          );
-                        })
-                        as Object? Function(
-                          $tom_d4rt_4.InterpreterVisitor,
-                          List<Object?>,
-                          Map<String, Object?>,
-                          List<$tom_d4rt_5.RuntimeType>?,
-                        );
-              } else {
-                staticMethods[k] = v as $tom_d4rt_2.BridgedStaticMethodAdapter;
-              }
-            }
-          }
-        } else {
-          staticMethods =
-              const <String, $tom_d4rt_2.BridgedStaticMethodAdapter>{};
-        }
-        var staticGetters = <String, $tom_d4rt_2.BridgedStaticGetterAdapter>{};
-        if (named.containsKey('staticGetters') &&
-            named['staticGetters'] != null) {
-          // Convert map with function values inline
-          final staticGettersRaw = named['staticGetters'] as Map?;
-          staticGetters = <String, $tom_d4rt_2.BridgedStaticGetterAdapter>{};
-          if (staticGettersRaw != null) {
-            for (final entry in staticGettersRaw.entries) {
-              final k = D4.extractBridgedArg<String>(
-                entry.key,
-                'staticGetters[key]',
-              );
-              final v = entry.value;
-              if (v == null) {
-                // Skip null values for non-nullable function type
-              } else if (v is Callable) {
-                staticGetters[k] =
-                    (($tom_d4rt_4.InterpreterVisitor p0) {
-                          return D4.castCallbackResult<Object?>(
-                            D4.callInterpreterCallback(visitor, v, [p0]),
-                          );
-                        })
-                        as Object? Function($tom_d4rt_4.InterpreterVisitor);
-              } else {
-                staticGetters[k] = v as $tom_d4rt_2.BridgedStaticGetterAdapter;
-              }
-            }
-          }
-        } else {
-          staticGetters =
-              const <String, $tom_d4rt_2.BridgedStaticGetterAdapter>{};
-        }
-        var staticSetters = <String, $tom_d4rt_2.BridgedStaticSetterAdapter>{};
-        if (named.containsKey('staticSetters') &&
-            named['staticSetters'] != null) {
-          // Convert map with function values inline
-          final staticSettersRaw = named['staticSetters'] as Map?;
-          staticSetters = <String, $tom_d4rt_2.BridgedStaticSetterAdapter>{};
-          if (staticSettersRaw != null) {
-            for (final entry in staticSettersRaw.entries) {
-              final k = D4.extractBridgedArg<String>(
-                entry.key,
-                'staticSetters[key]',
-              );
-              final v = entry.value;
-              if (v == null) {
-                // Skip null values for non-nullable function type
-              } else if (v is Callable) {
-                staticSetters[k] =
-                    ($tom_d4rt_4.InterpreterVisitor p0, Object? p1) {
-                      D4.callInterpreterCallback(visitor, v, [p0, p1]);
-                    };
-              } else {
-                staticSetters[k] = v as $tom_d4rt_2.BridgedStaticSetterAdapter;
-              }
-            }
-          }
-        } else {
-          staticSetters =
-              const <String, $tom_d4rt_2.BridgedStaticSetterAdapter>{};
-        }
-        var methods = <String, $tom_d4rt_2.BridgedMethodAdapter>{};
-        if (named.containsKey('methods') && named['methods'] != null) {
-          // Convert map with function values inline
-          final methodsRaw = named['methods'] as Map?;
-          methods = <String, $tom_d4rt_2.BridgedMethodAdapter>{};
-          if (methodsRaw != null) {
-            for (final entry in methodsRaw.entries) {
-              final k = D4.extractBridgedArg<String>(entry.key, 'methods[key]');
-              final v = entry.value;
-              if (v == null) {
-                // Skip null values for non-nullable function type
-              } else if (v is Callable) {
-                methods[k] =
-                    ((
-                          $tom_d4rt_4.InterpreterVisitor p0,
-                          Object p1,
-                          List<Object?> p2,
-                          Map<String, Object?> p3,
-                          List<$tom_d4rt_5.RuntimeType>? p4,
-                        ) {
-                          return D4.castCallbackResult<Object?>(
-                            D4.callInterpreterCallback(visitor, v, [
-                              p0,
-                              p1,
-                              p2,
-                              p3,
-                              p4,
-                            ]),
-                          );
-                        })
-                        as Object? Function(
-                          $tom_d4rt_4.InterpreterVisitor,
-                          Object,
-                          List<Object?>,
-                          Map<String, Object?>,
-                          List<$tom_d4rt_5.RuntimeType>?,
-                        );
-              } else {
-                methods[k] = v as $tom_d4rt_2.BridgedMethodAdapter;
-              }
-            }
-          }
-        } else {
-          methods = const <String, $tom_d4rt_2.BridgedMethodAdapter>{};
-        }
-        var getters = <String, $tom_d4rt_2.BridgedInstanceGetterAdapter>{};
-        if (named.containsKey('getters') && named['getters'] != null) {
-          // Convert map with function values inline
-          final gettersRaw = named['getters'] as Map?;
-          getters = <String, $tom_d4rt_2.BridgedInstanceGetterAdapter>{};
-          if (gettersRaw != null) {
-            for (final entry in gettersRaw.entries) {
-              final k = D4.extractBridgedArg<String>(entry.key, 'getters[key]');
-              final v = entry.value;
-              if (v == null) {
-                // Skip null values for non-nullable function type
-              } else if (v is Callable) {
-                getters[k] =
-                    (($tom_d4rt_4.InterpreterVisitor? p0, Object p1) {
-                          return D4.castCallbackResult<Object?>(
-                            D4.callInterpreterCallback(visitor, v, [p0, p1]),
-                          );
-                        })
-                        as Object? Function(
-                          $tom_d4rt_4.InterpreterVisitor?,
-                          Object,
-                        );
-              } else {
-                getters[k] = v as $tom_d4rt_2.BridgedInstanceGetterAdapter;
-              }
-            }
-          }
-        } else {
-          getters = const <String, $tom_d4rt_2.BridgedInstanceGetterAdapter>{};
-        }
-        var setters = <String, $tom_d4rt_2.BridgedInstanceSetterAdapter>{};
-        if (named.containsKey('setters') && named['setters'] != null) {
-          // Convert map with function values inline
-          final settersRaw = named['setters'] as Map?;
-          setters = <String, $tom_d4rt_2.BridgedInstanceSetterAdapter>{};
-          if (settersRaw != null) {
-            for (final entry in settersRaw.entries) {
-              final k = D4.extractBridgedArg<String>(entry.key, 'setters[key]');
-              final v = entry.value;
-              if (v == null) {
-                // Skip null values for non-nullable function type
-              } else if (v is Callable) {
-                setters[k] =
-                    (
-                      $tom_d4rt_4.InterpreterVisitor? p0,
-                      Object p1,
-                      Object? p2,
-                    ) {
-                      D4.callInterpreterCallback(visitor, v, [p0, p1, p2]);
-                    };
-              } else {
-                setters[k] = v as $tom_d4rt_2.BridgedInstanceSetterAdapter;
-              }
-            }
-          }
-        } else {
-          setters = const <String, $tom_d4rt_2.BridgedInstanceSetterAdapter>{};
-        }
-        final constructorSignatures =
-            named.containsKey('constructorSignatures') &&
-                named['constructorSignatures'] != null
-            ? D4.coerceMap<String, String>(
-                named['constructorSignatures'],
-                'constructorSignatures',
-              )
-            : const <String, String>{};
-        final methodSignatures =
-            named.containsKey('methodSignatures') &&
-                named['methodSignatures'] != null
-            ? D4.coerceMap<String, String>(
-                named['methodSignatures'],
-                'methodSignatures',
-              )
-            : const <String, String>{};
-        final staticMethodSignatures =
-            named.containsKey('staticMethodSignatures') &&
-                named['staticMethodSignatures'] != null
-            ? D4.coerceMap<String, String>(
-                named['staticMethodSignatures'],
-                'staticMethodSignatures',
-              )
-            : const <String, String>{};
-        final staticGetterSignatures =
-            named.containsKey('staticGetterSignatures') &&
-                named['staticGetterSignatures'] != null
-            ? D4.coerceMap<String, String>(
-                named['staticGetterSignatures'],
-                'staticGetterSignatures',
-              )
-            : const <String, String>{};
-        final staticSetterSignatures =
-            named.containsKey('staticSetterSignatures') &&
-                named['staticSetterSignatures'] != null
-            ? D4.coerceMap<String, String>(
-                named['staticSetterSignatures'],
-                'staticSetterSignatures',
-              )
-            : const <String, String>{};
-        final getterSignatures =
-            named.containsKey('getterSignatures') &&
-                named['getterSignatures'] != null
-            ? D4.coerceMap<String, String>(
-                named['getterSignatures'],
-                'getterSignatures',
-              )
-            : const <String, String>{};
-        final setterSignatures =
-            named.containsKey('setterSignatures') &&
-                named['setterSignatures'] != null
-            ? D4.coerceMap<String, String>(
-                named['setterSignatures'],
-                'setterSignatures',
-              )
-            : const <String, String>{};
-        final isSubtypeOfFuncRaw = named['isSubtypeOfFunc'];
-        return $tom_d4rt_1.BridgedClass(
-          nativeType: nativeType,
-          name: name,
-          typedefRequiredPositional: typedefRequiredPositional,
-          typedefMaxPositional: typedefMaxPositional,
-          nativeNames: nativeNames,
-          typeParameterCount: typeParameterCount,
-          canBeUsedAsMixin: canBeUsedAsMixin,
-          isAbstract: isAbstract,
-          hierarchyDepth: hierarchyDepth,
-          isAssignable: isAssignableRaw == null
-              ? null
-              : ((Object? p0) {
-                      return D4.callInterpreterCallback(
-                            visitor!,
-                            isAssignableRaw,
-                            [p0],
-                          )
-                          as bool;
-                    })
-                    as bool Function(Object?),
-          constructors: constructors,
-          staticMethods: staticMethods,
-          staticGetters: staticGetters,
-          staticSetters: staticSetters,
-          methods: methods,
-          getters: getters,
-          setters: setters,
-          constructorSignatures: constructorSignatures,
-          methodSignatures: methodSignatures,
-          staticMethodSignatures: staticMethodSignatures,
-          staticGetterSignatures: staticGetterSignatures,
-          staticSetterSignatures: staticSetterSignatures,
-          getterSignatures: getterSignatures,
-          setterSignatures: setterSignatures,
-          isSubtypeOfFunc: isSubtypeOfFuncRaw == null
-              ? null
-              : ($tom_d4rt_1.BridgedClass p0, {Object? value}) {
-                  return D4.callInterpreterCallback(
-                        visitor!,
-                        isSubtypeOfFuncRaw,
-                        [p0],
-                        {'value': value},
-                      )
-                      as bool;
-                },
-        );
-      },
-    },
-    getters: {
-      'nativeType': (visitor, target) => D4
-          .validateTarget<$tom_d4rt_1.BridgedClass>(target, 'BridgedClass')
-          .nativeType,
-      'name': (visitor, target) => D4
-          .validateTarget<$tom_d4rt_1.BridgedClass>(target, 'BridgedClass')
-          .name,
-      'nativeNames': (visitor, target) => D4
-          .validateTarget<$tom_d4rt_1.BridgedClass>(target, 'BridgedClass')
-          .nativeNames,
-      'isSubtypeOfFunc': (visitor, target) => D4
-          .validateTarget<$tom_d4rt_1.BridgedClass>(target, 'BridgedClass')
-          .isSubtypeOfFunc,
-      'isAssignable': (visitor, target) => D4
-          .validateTarget<$tom_d4rt_1.BridgedClass>(target, 'BridgedClass')
-          .isAssignable,
-      'typeParameterCount': (visitor, target) => D4
-          .validateTarget<$tom_d4rt_1.BridgedClass>(target, 'BridgedClass')
-          .typeParameterCount,
-      'canBeUsedAsMixin': (visitor, target) => D4
-          .validateTarget<$tom_d4rt_1.BridgedClass>(target, 'BridgedClass')
-          .canBeUsedAsMixin,
-      'isAbstract': (visitor, target) => D4
-          .validateTarget<$tom_d4rt_1.BridgedClass>(target, 'BridgedClass')
-          .isAbstract,
-      'hierarchyDepth': (visitor, target) => D4
-          .validateTarget<$tom_d4rt_1.BridgedClass>(target, 'BridgedClass')
-          .hierarchyDepth,
-      'constructors': (visitor, target) => D4
-          .validateTarget<$tom_d4rt_1.BridgedClass>(target, 'BridgedClass')
-          .constructors,
-      'methods': (visitor, target) => D4
-          .validateTarget<$tom_d4rt_1.BridgedClass>(target, 'BridgedClass')
-          .methods,
-      'staticMethods': (visitor, target) => D4
-          .validateTarget<$tom_d4rt_1.BridgedClass>(target, 'BridgedClass')
-          .staticMethods,
-      'staticGetters': (visitor, target) => D4
-          .validateTarget<$tom_d4rt_1.BridgedClass>(target, 'BridgedClass')
-          .staticGetters,
-      'staticSetters': (visitor, target) => D4
-          .validateTarget<$tom_d4rt_1.BridgedClass>(target, 'BridgedClass')
-          .staticSetters,
-      'getters': (visitor, target) => D4
-          .validateTarget<$tom_d4rt_1.BridgedClass>(target, 'BridgedClass')
-          .getters,
-      'setters': (visitor, target) => D4
-          .validateTarget<$tom_d4rt_1.BridgedClass>(target, 'BridgedClass')
-          .setters,
-      'constructorSignatures': (visitor, target) => D4
-          .validateTarget<$tom_d4rt_1.BridgedClass>(target, 'BridgedClass')
-          .constructorSignatures,
-      'methodSignatures': (visitor, target) => D4
-          .validateTarget<$tom_d4rt_1.BridgedClass>(target, 'BridgedClass')
-          .methodSignatures,
-      'staticMethodSignatures': (visitor, target) => D4
-          .validateTarget<$tom_d4rt_1.BridgedClass>(target, 'BridgedClass')
-          .staticMethodSignatures,
-      'staticGetterSignatures': (visitor, target) => D4
-          .validateTarget<$tom_d4rt_1.BridgedClass>(target, 'BridgedClass')
-          .staticGetterSignatures,
-      'staticSetterSignatures': (visitor, target) => D4
-          .validateTarget<$tom_d4rt_1.BridgedClass>(target, 'BridgedClass')
-          .staticSetterSignatures,
-      'getterSignatures': (visitor, target) => D4
-          .validateTarget<$tom_d4rt_1.BridgedClass>(target, 'BridgedClass')
-          .getterSignatures,
-      'setterSignatures': (visitor, target) => D4
-          .validateTarget<$tom_d4rt_1.BridgedClass>(target, 'BridgedClass')
-          .setterSignatures,
-      'typedefRequiredPositional': (visitor, target) => D4
-          .validateTarget<$tom_d4rt_1.BridgedClass>(target, 'BridgedClass')
-          .typedefRequiredPositional,
-      'typedefMaxPositional': (visitor, target) => D4
-          .validateTarget<$tom_d4rt_1.BridgedClass>(target, 'BridgedClass')
-          .typedefMaxPositional,
-      'hashCode': (visitor, target) => D4
-          .validateTarget<$tom_d4rt_1.BridgedClass>(target, 'BridgedClass')
-          .hashCode,
-    },
-    setters: {},
-    methods: {
-      'isSubtypeOf': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$tom_d4rt_1.BridgedClass>(
-          target,
-          'BridgedClass',
-        );
-        D4.requireMinArgs(positional, 1, 'isSubtypeOf');
-        final other = D4.getRequiredArg<$tom_d4rt_5.RuntimeType>(
-          positional,
-          0,
-          'other',
-          'isSubtypeOf',
-        );
-        final value = D4.getOptionalNamedArg<Object?>(named, 'value');
-        return t.isSubtypeOf(other, value: value);
-      },
-      'findConstructorAdapter': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$tom_d4rt_1.BridgedClass>(
-          target,
-          'BridgedClass',
-        );
-        D4.requireMinArgs(positional, 1, 'findConstructorAdapter');
-        final name = D4.getRequiredArg<String>(
-          positional,
-          0,
-          'name',
-          'findConstructorAdapter',
-        );
-        return t.findConstructorAdapter(name);
-      },
-      'findInstanceMethodAdapter':
-          (visitor, target, positional, named, typeArgs) {
-            final t = D4.validateTarget<$tom_d4rt_1.BridgedClass>(
-              target,
-              'BridgedClass',
-            );
-            D4.requireMinArgs(positional, 1, 'findInstanceMethodAdapter');
-            final name = D4.getRequiredArg<String>(
-              positional,
-              0,
-              'name',
-              'findInstanceMethodAdapter',
-            );
-            return t.findInstanceMethodAdapter(name);
-          },
-      'findStaticMethodAdapter':
-          (visitor, target, positional, named, typeArgs) {
-            final t = D4.validateTarget<$tom_d4rt_1.BridgedClass>(
-              target,
-              'BridgedClass',
-            );
-            D4.requireMinArgs(positional, 1, 'findStaticMethodAdapter');
-            final name = D4.getRequiredArg<String>(
-              positional,
-              0,
-              'name',
-              'findStaticMethodAdapter',
-            );
-            return t.findStaticMethodAdapter(name);
-          },
-      'findStaticGetterAdapter':
-          (visitor, target, positional, named, typeArgs) {
-            final t = D4.validateTarget<$tom_d4rt_1.BridgedClass>(
-              target,
-              'BridgedClass',
-            );
-            D4.requireMinArgs(positional, 1, 'findStaticGetterAdapter');
-            final name = D4.getRequiredArg<String>(
-              positional,
-              0,
-              'name',
-              'findStaticGetterAdapter',
-            );
-            return t.findStaticGetterAdapter(name);
-          },
-      'findStaticSetterAdapter':
-          (visitor, target, positional, named, typeArgs) {
-            final t = D4.validateTarget<$tom_d4rt_1.BridgedClass>(
-              target,
-              'BridgedClass',
-            );
-            D4.requireMinArgs(positional, 1, 'findStaticSetterAdapter');
-            final name = D4.getRequiredArg<String>(
-              positional,
-              0,
-              'name',
-              'findStaticSetterAdapter',
-            );
-            return t.findStaticSetterAdapter(name);
-          },
-      'findInstanceGetterAdapter':
-          (visitor, target, positional, named, typeArgs) {
-            final t = D4.validateTarget<$tom_d4rt_1.BridgedClass>(
-              target,
-              'BridgedClass',
-            );
-            D4.requireMinArgs(positional, 1, 'findInstanceGetterAdapter');
-            final name = D4.getRequiredArg<String>(
-              positional,
-              0,
-              'name',
-              'findInstanceGetterAdapter',
-            );
-            return t.findInstanceGetterAdapter(name);
-          },
-      'findInstanceSetterAdapter':
-          (visitor, target, positional, named, typeArgs) {
-            final t = D4.validateTarget<$tom_d4rt_1.BridgedClass>(
-              target,
-              'BridgedClass',
-            );
-            D4.requireMinArgs(positional, 1, 'findInstanceSetterAdapter');
-            final name = D4.getRequiredArg<String>(
-              positional,
-              0,
-              'name',
-              'findInstanceSetterAdapter',
-            );
-            return t.findInstanceSetterAdapter(name);
-          },
-      'findReachableMethodAdapter':
-          (visitor, target, positional, named, typeArgs) {
-            final t = D4.validateTarget<$tom_d4rt_1.BridgedClass>(
-              target,
-              'BridgedClass',
-            );
-            D4.requireMinArgs(positional, 2, 'findReachableMethodAdapter');
-            final memberName = D4.getRequiredArg<String>(
-              positional,
-              0,
-              'memberName',
-              'findReachableMethodAdapter',
-            );
-            final visitor_ = D4.getRequiredArg<$tom_d4rt_4.InterpreterVisitor?>(
-              positional,
-              1,
-              'visitor',
-              'findReachableMethodAdapter',
-            );
-            return t.findReachableMethodAdapter(memberName, visitor_);
-          },
-      'findReachableGetterAdapter':
-          (visitor, target, positional, named, typeArgs) {
-            final t = D4.validateTarget<$tom_d4rt_1.BridgedClass>(
-              target,
-              'BridgedClass',
-            );
-            D4.requireMinArgs(positional, 2, 'findReachableGetterAdapter');
-            final memberName = D4.getRequiredArg<String>(
-              positional,
-              0,
-              'memberName',
-              'findReachableGetterAdapter',
-            );
-            final visitor_ = D4.getRequiredArg<$tom_d4rt_4.InterpreterVisitor?>(
-              positional,
-              1,
-              'visitor',
-              'findReachableGetterAdapter',
-            );
-            return t.findReachableGetterAdapter(memberName, visitor_);
-          },
-      'findReachableSetterAdapter':
-          (visitor, target, positional, named, typeArgs) {
-            final t = D4.validateTarget<$tom_d4rt_1.BridgedClass>(
-              target,
-              'BridgedClass',
-            );
-            D4.requireMinArgs(positional, 2, 'findReachableSetterAdapter');
-            final memberName = D4.getRequiredArg<String>(
-              positional,
-              0,
-              'memberName',
-              'findReachableSetterAdapter',
-            );
-            final visitor_ = D4.getRequiredArg<$tom_d4rt_4.InterpreterVisitor?>(
-              positional,
-              1,
-              'visitor',
-              'findReachableSetterAdapter',
-            );
-            return t.findReachableSetterAdapter(memberName, visitor_);
-          },
-      '==': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$tom_d4rt_1.BridgedClass>(
-          target,
-          'BridgedClass',
-        );
-        // GEN-103: Dart spec — non-null == null is always false.
-        if (positional.isEmpty || positional[0] == null) return false;
-        final other = D4.getRequiredArg<Object>(
-          positional,
-          0,
-          'other',
-          'operator==',
-        );
-        return t == other;
-      },
-    },
-    staticMethods: {
-      'registerSupertypes': (visitor, positional, named, typeArgs) {
-        D4.requireMinArgs(positional, 1, 'registerSupertypes');
-        if (positional.isEmpty) {
-          throw ArgumentError(
-            'registerSupertypes: Missing required argument "hierarchy" at position 0',
-          );
-        }
-        final hierarchy = D4.coerceMap<String, List<String>>(
-          positional[0],
-          'hierarchy',
-        );
-        return $tom_d4rt_1.BridgedClass.registerSupertypes(hierarchy);
-      },
-      'transitiveSupertypeNames': (visitor, positional, named, typeArgs) {
-        D4.requireMinArgs(positional, 1, 'transitiveSupertypeNames');
-        final className = D4.getRequiredArg<String>(
-          positional,
-          0,
-          'className',
-          'transitiveSupertypeNames',
-        );
-        return $tom_d4rt_1.BridgedClass.transitiveSupertypeNames(className);
-      },
-    },
-    constructorSignatures: {
-      '': 'BridgedClass({required Type nativeType, required String name, int? typedefRequiredPositional, int? typedefMaxPositional, List<String>? nativeNames, int typeParameterCount = 0, bool canBeUsedAsMixin = false, bool isAbstract = false, int hierarchyDepth = 0, bool Function(Object?)? isAssignable, Map<String, BridgedConstructorCallable> constructors = const {}, Map<String, BridgedStaticMethodAdapter> staticMethods = const {}, Map<String, BridgedStaticGetterAdapter> staticGetters = const {}, Map<String, BridgedStaticSetterAdapter> staticSetters = const {}, Map<String, BridgedMethodAdapter> methods = const {}, Map<String, BridgedInstanceGetterAdapter> getters = const {}, Map<String, BridgedInstanceSetterAdapter> setters = const {}, Map<String, String> constructorSignatures = const {}, Map<String, String> methodSignatures = const {}, Map<String, String> staticMethodSignatures = const {}, Map<String, String> staticGetterSignatures = const {}, Map<String, String> staticSetterSignatures = const {}, Map<String, String> getterSignatures = const {}, Map<String, String> setterSignatures = const {}, bool Function(BridgedClass other, {Object? value})? isSubtypeOfFunc})',
-    },
-    methodSignatures: {
-      'isSubtypeOf': 'bool isSubtypeOf(RuntimeType other, {Object? value})',
-      'findConstructorAdapter':
-          'BridgedConstructorCallable? findConstructorAdapter(String name)',
-      'findInstanceMethodAdapter':
-          'BridgedMethodAdapter? findInstanceMethodAdapter(String name)',
-      'findStaticMethodAdapter':
-          'BridgedStaticMethodAdapter? findStaticMethodAdapter(String name)',
-      'findStaticGetterAdapter':
-          'BridgedStaticGetterAdapter? findStaticGetterAdapter(String name)',
-      'findStaticSetterAdapter':
-          'BridgedStaticSetterAdapter? findStaticSetterAdapter(String name)',
-      'findInstanceGetterAdapter':
-          'BridgedInstanceGetterAdapter? findInstanceGetterAdapter(String name)',
-      'findInstanceSetterAdapter':
-          'BridgedInstanceSetterAdapter? findInstanceSetterAdapter(String name)',
-      'findReachableMethodAdapter':
-          'BridgedMethodAdapter? findReachableMethodAdapter(String memberName, InterpreterVisitor? visitor)',
-      'findReachableGetterAdapter':
-          'BridgedInstanceGetterAdapter? findReachableGetterAdapter(String memberName, InterpreterVisitor? visitor)',
-      'findReachableSetterAdapter':
-          'BridgedInstanceSetterAdapter? findReachableSetterAdapter(String memberName, InterpreterVisitor? visitor)',
-    },
-    getterSignatures: {
-      'nativeType': 'Type get nativeType',
-      'name': 'String get name',
-      'nativeNames': 'List<String>? get nativeNames',
-      'isSubtypeOfFunc':
-          'bool Function(BridgedClass other, {Object? value})? get isSubtypeOfFunc',
-      'isAssignable': 'bool Function(Object?)? get isAssignable',
-      'typeParameterCount': 'int get typeParameterCount',
-      'canBeUsedAsMixin': 'bool get canBeUsedAsMixin',
-      'isAbstract': 'bool get isAbstract',
-      'hierarchyDepth': 'int get hierarchyDepth',
-      'constructors':
-          'Map<String, BridgedConstructorCallable> get constructors',
-      'methods': 'Map<String, BridgedMethodAdapter> get methods',
-      'staticMethods':
-          'Map<String, BridgedStaticMethodAdapter> get staticMethods',
-      'staticGetters':
-          'Map<String, BridgedStaticGetterAdapter> get staticGetters',
-      'staticSetters':
-          'Map<String, BridgedStaticSetterAdapter> get staticSetters',
-      'getters': 'Map<String, BridgedInstanceGetterAdapter> get getters',
-      'setters': 'Map<String, BridgedInstanceSetterAdapter> get setters',
-      'constructorSignatures': 'Map<String, String> get constructorSignatures',
-      'methodSignatures': 'Map<String, String> get methodSignatures',
-      'staticMethodSignatures':
-          'Map<String, String> get staticMethodSignatures',
-      'staticGetterSignatures':
-          'Map<String, String> get staticGetterSignatures',
-      'staticSetterSignatures':
-          'Map<String, String> get staticSetterSignatures',
-      'getterSignatures': 'Map<String, String> get getterSignatures',
-      'setterSignatures': 'Map<String, String> get setterSignatures',
-      'typedefRequiredPositional': 'int? get typedefRequiredPositional',
-      'typedefMaxPositional': 'int? get typedefMaxPositional',
-      'hashCode': 'int get hashCode',
-    },
-    setterSignatures: {
-      'constructors': 'set constructors(dynamic value)',
-      'methods': 'set methods(dynamic value)',
-      'staticMethods': 'set staticMethods(dynamic value)',
-      'staticGetters': 'set staticGetters(dynamic value)',
-      'staticSetters': 'set staticSetters(dynamic value)',
-      'getters': 'set getters(dynamic value)',
-      'setters': 'set setters(dynamic value)',
-      'constructorSignatures': 'set constructorSignatures(dynamic value)',
-      'methodSignatures': 'set methodSignatures(dynamic value)',
-      'staticMethodSignatures': 'set staticMethodSignatures(dynamic value)',
-      'staticGetterSignatures': 'set staticGetterSignatures(dynamic value)',
-      'staticSetterSignatures': 'set staticSetterSignatures(dynamic value)',
-      'getterSignatures': 'set getterSignatures(dynamic value)',
-      'setterSignatures': 'set setterSignatures(dynamic value)',
-    },
-    staticMethodSignatures: {
-      'registerSupertypes':
-          'void registerSupertypes(Map<String, List<String>> hierarchy)',
-      'transitiveSupertypeNames':
-          'List<String> transitiveSupertypeNames(String className)',
     },
   );
 }

@@ -34,7 +34,8 @@ const stub = installVscodeStub({ workspaceFolders: [base] });
 // The tool registry first: the handler is one of its members, and loading it alone hits the cycle.
 import '../../tools/tool-executors.js';
 import { AnthropicHandler } from '../anthropic-handler.js';
-import { ASK_USER_LIVE_TOOL, openQuestionIds } from '../askUser-handler.js';
+import { openQuestionIds } from '../askUser-handler.js';
+import { ASK_USER_LIVE_TOOL } from '../../tools/ask-user-tool.js';
 import { AskUserRegistry } from '../../services/askUserRegistry.js';
 import { askOwnerEnded, registerAskCancel, runAsAskOwner } from '../../services/askOwners.js';
 import { userInteractions } from '../../services/userInteractions.js';

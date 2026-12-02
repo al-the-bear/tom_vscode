@@ -13,7 +13,7 @@
  *   CR-4 another window's rename (the `renameAspectChoices` window request): the choices that window holds in memory
  *        (an item's and a run's) carried over and written; a malformed request is not carried out
  *   CR-5 the file sweep: every quest's files, every host's per-host file, session todos and the terminal siblings,
- *        templates, files that do not name it left byte-for-byte, comments kept, a broken file listed and left
+ *        every queue file, files that do not name it left byte-for-byte, comments kept, a broken file listed and left
  *   CR-6 the section editor: Rename section carries the choices over and says what it rewrote; a save carries the
  *        draft's option renames (only to an option the section has); the page sends `renames` and shows `carried`
  *   CR-7 the wiring: the live editor carries over, every window takes the request, the user guide no longer warns
@@ -308,7 +308,7 @@ describe('guideline choices carried over a rename (gsel7b)', () => {
             otherHost: at('quests/q2/config/extension_config.otherhost.q2.yaml', 'aspectGuidelines:\n  window:\n    night: on\n  chat:\n    copilot:\n      night: off\n'),
             session: at('quests/q2/history/sessions/s1/session-todos.todo.yaml', 'todos:\n  - id: s1\n    guidelines:\n      night: on\n'),
             archived: at('quests/q2/todos-archived.q2.todo.yaml', 'todos:\n  - id: a1\n    guidelines: { night: on }\n'),
-            template: at('queue/t1.template.queue.yaml', '# a template\nmain:\n  guidelines:\n    night: on\n'),
+            otherQueueFile: at('queue/t1.legacy.queue.yaml', '# another queue file\nmain:\n  guidelines:\n    night: on\n'),
             settings: at('queue/queue-settings.yaml', 'runs-by-quest:\n  q2:\n    r1:\n      guidelines:\n        night: off\n'),
             unrelated: at('quests/q2/todos.q2.todo.yaml', 'todos:\n  - id: u1\n    notes: "night is long; no guidelines here"\n    guidelines:\n      language: de\n'),
             broken: at('roles/bad/role-config.yaml', 'guidelines:\n  night: [on\n'),
@@ -320,7 +320,7 @@ describe('guideline choices carried over a rename (gsel7b)', () => {
         assert.deepEqual(parseYaml(fs.readFileSync(files.otherHost, 'utf8')), { aspectGuidelines: { window: { mode: 'on' }, chat: { copilot: { mode: 'off' } } } }, 'another host\'s file too');
         assert.deepEqual(parseYaml(fs.readFileSync(files.session, 'utf8')).todos[0].guidelines, { mode: 'on' }, 'session todos');
         assert.deepEqual(parseYaml(fs.readFileSync(files.archived, 'utf8')).todos[0].guidelines, { mode: 'on' }, 'the archived sibling');
-        assert.equal(fs.readFileSync(files.template, 'utf8'), '# a template\nmain:\n  guidelines:\n    mode: on\n', 'templates, the comment kept');
+        assert.equal(fs.readFileSync(files.otherQueueFile, 'utf8'), '# another queue file\nmain:\n  guidelines:\n    mode: on\n', 'every *.queue.yaml, the comment kept');
         assert.deepEqual(parseYaml(fs.readFileSync(files.settings, 'utf8'))['runs-by-quest'].q2.r1.guidelines, { mode: 'off' }, 'every quest\'s runs');
         assert.deepEqual([files.unrelated, files.broken, files.notAChoice].map((f) => fs.readFileSync(f, 'utf8')), untouched, 'left byte for byte');
         assert.deepEqual(result.failed.map((f) => path.basename(path.dirname(f.file))), ['bad'], 'the broken file listed');

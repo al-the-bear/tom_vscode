@@ -78,6 +78,9 @@ import { getWorkspaceName } from '../../utils/panelYamlStore.js';
 import { deferTodoOnDone, setTodoOnDonePorts, takeDeferredTodoOnDone } from '../../services/todoOnDoneRunner.js';
 import { runAsQueueItem } from '../../services/userWaits.js';
 import * as os from 'os';
+import { registerLiveHostPorts } from '../../handlers/hostPortsLive.js';
+// The live tools and services reach the handlers through their ports (services/hostPorts.ts, tools/toolPorts.ts).
+registerLiveHostPorts();
 
 let context: never;
 const subscriptions: Array<{ dispose(): void }> = [];
@@ -379,7 +382,7 @@ describe('the done notification\'s quest and run', () => {
         const folder = getQueueFolder()!;
         const before = new Set(fs.readdirSync(folder));
         // The live wiring the extension installs at activation: the runner's ports and the todo writer's hook.
-        const { installTodoOnDone } = await import('../../services/todoOnDoneLive.js');
+        const { installTodoOnDone } = await import('../../handlers/todoOnDoneLive.js');
         const { setTodoOnDonePorts } = await import('../../services/todoOnDoneRunner.js');
         const qt = await import('../../managers/questTodoManager.js');
         installTodoOnDone();

@@ -9,6 +9,9 @@
  *   TGM-4 an archived member keeps the group's entry resolvable: the group completes with it
  *   TGM-5 renaming a member rewrites the group's comprised_of
  *   TGM-6 the tools: create / update take comprised_of and refuse part_of; getQuestTodo answers part_of
+ *   TGM-7 (pefix2) completing the last member by hand (tomAi_updateQuestTodo) completes the group with
+ *          completed_date / completed_by; a member moved to the deleted sibling without being done keeps it `group`;
+ *          `settleGroupsOf` completes a group whose members were all done outside the todo writer
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- the todo schema's YAML keys */
@@ -25,6 +28,7 @@ installVscodeStub({ workspaceFolders: [tmpRoot] });
 
 import * as questTodo from '../questTodoManager.js';
 import { archiveTodos } from '../../utils/todoArchive.js';
+import { GROUP_COMPLETED_BY } from '../../utils/todoGroups.js';
 import { createQuestTodoImpl, getQuestTodoImpl, updateQuestTodoImpl, type QuestTodoToolsDeps } from '../../tools/quest-todo-tools.js';
 
 const { fileTodo, findTodoById, renameQuestTodo, todoPartOf, updateTodo, questTodoFilePath } = questTodo;
@@ -114,5 +118,42 @@ describe('todo groups through the manager', () => {
         assert.equal(JSON.parse(await updateQuestTodoImpl(deps, { questId: 'qa', todoId: 'm4', updates: { part_of: [] } as never })).ok, false);
         const got = JSON.parse(await getQuestTodoImpl(deps, { questId: 'qa', todoId: 'm4' }));
         assert.deepEqual(got.todo.part_of, ['g2', 'g4']);
+    });
+
+    test('TGM-7: completed by hand, held by a deleted member, settled at a walk\'s end', async () => {
+        const deps = { store: {
+            list: (q: string) => questTodo.readAllTodos(q),
+            findById: (q: string, id: string) => findTodoById(q, id),
+            create: (q: string, t: never, f?: string) => fileTodo(q, t, f),
+            update: (q: string, id: string, u: never) => updateTodo(q, id, u),
+            delete: () => false,
+        } as unknown as QuestTodoToolsDeps['store'], partOf: (q: string, id: string) => todoPartOf(q, id) } as QuestTodoToolsDeps;
+        fileTodo('qa', { id: 'h1', description: 'hand 1', status: 'not-started' });
+        fileTodo('qa', { id: 'h2', description: 'hand 2', status: 'not-started' });
+        fileTodo('qa', { id: 'gh', description: 'completed by hand', status: 'group', comprised_of: ['h1', 'h2'] });
+        assert.equal(JSON.parse(await updateQuestTodoImpl(deps, { questId: 'qa', todoId: 'h1', updates: { status: 'cancelled' } })).ok, true);
+        assert.equal(findTodoById('qa', 'gh')?.status, 'group', 'h2 is still open');
+        assert.equal(JSON.parse(await updateQuestTodoImpl(deps, { questId: 'qa', todoId: 'h2', updates: { status: 'completed' } })).ok, true);
+        const gh = findTodoById('qa', 'gh')!;
+        assert.equal(gh.status, 'completed');
+        assert.match(String(gh.completed_date), /^\d{4}-\d{2}-\d{2}$/);
+        assert.equal(gh.completed_by, GROUP_COMPLETED_BY);
+
+        // A member deleted while open (the -deleted sibling keeps its status) is not done.
+        fs.writeFileSync(questTodoFilePath('qa', 'todos-deleted.qa.todo.yaml'), 'todos:\n  - id: d1\n    description: deleted while open\n    status: not-started\n    deleted: 2026-12-01\n');
+        fileTodo('qa', { id: 'd2', description: 'deleted group mate', status: 'not-started' });
+        fileTodo('qa', { id: 'gd', description: 'with a deleted member', status: 'group', comprised_of: ['d1', 'd2'] });
+        updateTodo('qa', 'd2', { status: 'completed' });
+        assert.equal(findTodoById('qa', 'gd')?.status, 'group', 'd1 was deleted without being done');
+
+        // Members done outside the todo writer: nothing followed until the walk's end settles them.
+        fileTodo('qa', { id: 's1', description: 'settled 1', status: 'not-started' });
+        fileTodo('qa', { id: 'gs', description: 'settled at the end', status: 'group', comprised_of: ['s1'] });
+        const file = questTodoFilePath('qa', 'todos.qa.todo.yaml');
+        fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/(- id: s1\n(?:\s{4}.*\n)*?\s{4}status: )not-started/, '$1completed'));
+        assert.equal(findTodoById('qa', 's1')?.status, 'completed');
+        assert.equal(findTodoById('qa', 'gs')?.status, 'group');
+        questTodo.settleGroupsOf('qa', ['s1']);
+        assert.equal(findTodoById('qa', 'gs')?.status, 'completed');
     });
 });

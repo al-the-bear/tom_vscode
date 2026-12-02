@@ -13,16 +13,21 @@
  * - `workspaceFolder`: the deepest workspace folder of the root (a folder with
  *   an `_ai` entry and a `.tom` or CLAUDE.md, utils/workspaceRegistry.ts) the
  *   repository is in or is; absent when none.
- * - `projects` (`includeProjects`): the ids of the projects of the same listing
- *   tomAi_listProjects answers, each given to the deepest repository holding its
- *   folder (a project of a nested repository is not also its parent's).
+ * - `projects` (`includeProjects`): the ids of the buildkit projects, each given
+ *   to the deepest repository holding its folder (a project of a nested
+ *   repository is not also its parent's). buildkit does not descend into a nested
+ *   buildkit workspace (a folder with its own `buildkit_master.yaml`, e.g. the
+ *   agent container), so the Tom root is listed and so is every nested workspace
+ *   inside a repository (none under an `unmanaged:` clone): `projectRoots` names
+ *   them, and a listing that fails is reported in `projectsErrors` per root while
+ *   the others still assign (vscimpb192).
  */
 
 import * as fs from 'fs';
 import * as path from 'path';
 import { parse as parseYaml } from 'yaml';
 import { SharedToolDefinition } from './shared-tool-registry';
-import type { ProjectListing } from '../services/workspaceProjects';
+import type { ListingFallback, ListingOptions, ProjectListing, TreeProjectListing } from '../services/workspaceProjects';
 
 /** The file looked for at the root. */
 export const REPOS_FILE = 'repos.yaml';
@@ -73,6 +78,8 @@ export interface ReposFile {
     allPaths: string[];
     /** Entries left out: `repos[<i>]: needs path, url and kind`. */
     skipped: string[];
+    /** The `unmanaged:` paths: clones a tool makes and owns, no repositories. */
+    unmanaged: string[];
 }
 
 /** What the tool reads, live or in a test. */
@@ -85,8 +92,10 @@ export interface RepositorySource {
     isDirectory(dir: string): boolean;
     /** The root's workspace folders, root-relative with `/` (`.` for the root itself). */
     workspaceFolders(): string[];
-    /** The project listing of tomAi_listProjects. */
-    readProjects(): Promise<ProjectListing>;
+    /** The buildkit listing of one workspace root (absolute; cached per root). */
+    readProjects(root: string): Promise<ProjectListing>;
+    /** The nested buildkit workspaces below the root (absolute): folders with a `buildkit_master.yaml` of their own. */
+    nestedWorkspaces(root: string): string[];
 }
 
 const toPosix = (p: string): string => p.split(path.sep).join('/');
@@ -161,10 +170,12 @@ export function readReposFile(src: RepositorySource): ({ ok: true } & ReposFile)
             ...(folder !== undefined ? { workspaceFolder: folder } : {}),
         });
     });
-    const allPaths = repos
-        .map((r) => (r && typeof r === 'object' && typeof (r as { path?: unknown }).path === 'string' ? toPosix((r as { path: string }).path) : ''))
+    const pathsOf = (list: unknown): string[] => (Array.isArray(list) ? list : [])
+        .map((r) => (r && typeof r === 'object' && typeof (r as { path?: unknown }).path === 'string' ? toPosix((r as { path: string }).path).replace(/\/+$/, '') : ''))
         .filter(Boolean);
-    return { ok: true, root, file, rootRepository, entries, allPaths, skipped };
+    const allPaths = pathsOf(repos);
+    const unmanaged = pathsOf((record as { unmanaged?: unknown }).unmanaged);
+    return { ok: true, root, file, rootRepository, entries, allPaths, skipped, unmanaged };
 }
 
 /**
@@ -200,24 +211,13 @@ export async function listRepositoriesImpl(src: RepositorySource, input: ListRep
 
     let projectsNote: Record<string, unknown> = {};
     if (input.includeProjects) {
-        const listing = await src.readProjects();
-        if (!listing.ok) {
-            projectsNote = { projectsError: listing.error };
-        } else {
-            // Every repository of the file (not only the filtered ones) competes, so a project of a nested
-            // repository is never given to its parent.
-            const allPaths = read.allPaths;
-            const byRepo = new Map<string, string[]>();
-            for (const project of listing.projects) {
-                const rel = toPosix(path.relative(root, project.absolutePath));
-                if (rel.startsWith('..')) { continue; }
-                const owner = deepestContaining(rel, allPaths);
-                if (owner === undefined || owner === '.') { continue; }
-                byRepo.set(owner, [...(byRepo.get(owner) ?? []), project.id]);
-            }
-            entries = entries.map((e) => ({ ...e, projects: [...(byRepo.get(e.path) ?? [])].sort() }));
-            if (listing.source === 'javascript') { projectsNote = { projectsFallback: listing.fallback }; }
-        }
+        const assigned = await assignProjects(src, read);
+        entries = entries.map((e) => ({ ...e, projects: [...(assigned.byRepo.get(e.path) ?? [])].sort() }));
+        projectsNote = {
+            projectRoots: assigned.roots,
+            ...(assigned.errors.length ? { projectsErrors: assigned.errors } : {}),
+            ...(assigned.fallbacks.length ? { projectsFallbacks: assigned.fallbacks } : {}),
+        };
     }
 
     return JSON.stringify({
@@ -233,6 +233,79 @@ export async function listRepositoriesImpl(src: RepositorySource, input: ListRep
     }, null, 2);
 }
 
+/**
+ * The project ids of every repository: the Tom root's buildkit listing and that of each nested buildkit workspace
+ * inside a repository (buildkit stops at one), merged; each project given to the deepest repository holding its
+ * folder. Every repository of the file (not only the filtered ones) competes, so a project of a nested repository is
+ * never given to its parent. A listing that fails is reported for its root; the others still assign.
+ */
+async function assignProjects(src: RepositorySource, read: ReposFile): Promise<{
+    byRepo: Map<string, string[]>;
+    roots: string[];
+    errors: Array<{ root: string; error: string }>;
+    fallbacks: Array<{ root: string } & ListingFallback>;
+}> {
+    const { root, allPaths, unmanaged } = read;
+    const rel = (abs: string): string => toPosix(path.relative(root, abs)) || '.';
+    // A nested workspace counts when a repository could own its projects: inside one, and not an unmanaged clone.
+    const nested = src.nestedWorkspaces(root).filter((abs) => {
+        const r = rel(abs);
+        if (r.startsWith('..') || unmanaged.some((u) => isAtOrUnder(r, u))) { return false; }
+        const owner = deepestContaining(r, allPaths);
+        return owner !== undefined && owner !== '.';
+    });
+    const roots = [root, ...nested];
+    const listings = await Promise.all(roots.map((r) => src.readProjects(r)));
+    const byRepo = new Map<string, string[]>();
+    const seen = new Set<string>();
+    const errors: Array<{ root: string; error: string }> = [];
+    const fallbacks: Array<{ root: string } & ListingFallback> = [];
+    listings.forEach((listing, i) => {
+        if (!listing.ok) { errors.push({ root: rel(roots[i]), error: listing.error }); return; }
+        if (listing.source === 'javascript') { fallbacks.push({ root: rel(roots[i]), ...listing.fallback }); }
+        for (const project of listing.projects) {
+            const p = toPosix(path.relative(root, project.absolutePath));
+            // A project listed by two roots counts once.
+            if (p.startsWith('..') || seen.has(p)) { continue; }
+            seen.add(p);
+            const owner = deepestContaining(p, allPaths);
+            if (owner === undefined || owner === '.') { continue; }
+            byRepo.set(owner, [...(byRepo.get(owner) ?? []), project.id]);
+        }
+    });
+    return { byRepo, roots: roots.map(rel), errors, fallbacks };
+}
+
+/** The `unmanaged:` clones of the root's repos.yaml, absolute; [] without the file. */
+export function unmanagedClones(src: RepositorySource): string[] {
+    const read = readReposFile(src);
+    return read.ok ? read.unmanaged.map((u) => path.join(read.root, ...u.split('/'))) : [];
+}
+
+/**
+ * tomAi_listProjects' and tomAi_getWorkspaceInfo's listing of a window's workspace root: the root's own buildkit
+ * listing with every nested buildkit workspace below it merged in (buildkit stops at one), except the `unmanaged:`
+ * clones of the Tom root's repos.yaml (a test copy of a workspace would list every project twice).
+ */
+export function listWindowTreeProjects(
+    workspaceRoot: string,
+    src: RepositorySource = liveRepositorySource,
+    options: ListingOptions = {},
+): Promise<TreeProjectListing> {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded on use, as the live source below
+    const { listWorkspaceTreeProjects } = require('../services/workspaceProjects.js') as typeof import('../services/workspaceProjects');
+    const clones = unmanagedClones(src);
+    const under = (p: string, dir: string): boolean => {
+        const r = path.relative(dir, p);
+        return r === '' || (!r.startsWith('..') && !path.isAbsolute(r));
+    };
+    return listWorkspaceTreeProjects(workspaceRoot, {
+        ...options,
+        nestedRoots: src.nestedWorkspaces(workspaceRoot),
+        includeNested: (abs) => !clones.some((c) => under(abs, c)),
+    });
+}
+
 export const LIST_REPOSITORIES_DESCRIPTION =
     'List the repositories of the Tom root\'s `repos.yaml` (schema `.tom/json-schema/repos/repos.schema.json`): ' +
     'answers `{ok, root, file, count, repositories: [{path, name, url, kind, branch?, pin?, description?, cloned, ' +
@@ -241,8 +314,10 @@ export const LIST_REPOSITORIES_DESCRIPTION =
     '`description` what it holds and is for (one line), `cloned` ' +
     'whether its folder exists on this machine, `workspaceFolder` the root\'s workspace folder it is in (absent when ' +
     'none). Filters: `kind`, `under` (a root-relative path: that repository and those below it). `includeProjects: ' +
-    'true` adds `projects`, the ids of the buildkit projects inside each repository (the listing of ' +
-    'tomAi_listProjects; a project of a nested repository counts for that one only). Without repos.yaml: `{ok: false, ' +
+    'true` adds `projects`, the ids of the buildkit projects inside each repository (a project of a nested repository ' +
+    'counts for that one only), from the Tom root and each nested buildkit workspace inside a repository: ' +
+    '`projectRoots` the roots listed, `projectsErrors` `[{root, error}]` (the others still assign), ' +
+    '`projectsFallbacks` per root. Without repos.yaml: `{ok: false, ' +
     'error, file}` naming the file looked for. Read-only.';
 
 export const LIST_REPOSITORIES_TOOL_DEF: SharedToolDefinition<ListRepositoriesInput> = {
@@ -264,7 +339,7 @@ export const LIST_REPOSITORIES_TOOL_DEF: SharedToolDefinition<ListRepositoriesIn
 
 // ---------------------------------------------------------------------------
 // The live source: the window layout's root, the file system, the root's
-// workspace folders, tomAi_listProjects' listing.
+// workspace folders, buildkit's listing of the root and its nested workspaces.
 // ---------------------------------------------------------------------------
 
 /* eslint-disable @typescript-eslint/no-require-imports -- loaded on use: the layout module reads the vscode settings */
@@ -285,12 +360,13 @@ export const liveRepositorySource: RepositorySource = {
         const { scanWorkspaceFolders } = require('../utils/workspaceRegistry.js') as typeof import('../utils/workspaceRegistry');
         return scanWorkspaceFolders(root).map(toPosix);
     },
-    readProjects() {
-        const { WsPaths } = require('../utils/workspacePaths.js') as typeof import('../utils/workspacePaths');
+    readProjects(root) {
         const { listWorkspaceProjects } = require('../services/workspaceProjects.js') as typeof import('../services/workspaceProjects');
-        const wsRoot = WsPaths.wsRoot;
-        if (!wsRoot) { return Promise.resolve({ ok: false, error: 'no workspace folder is open' }); }
-        return listWorkspaceProjects(wsRoot);
+        return listWorkspaceProjects(root);
+    },
+    nestedWorkspaces(root) {
+        const { findNestedWorkspaceRoots } = require('../services/workspaceProjects.js') as typeof import('../services/workspaceProjects');
+        return findNestedWorkspaceRoots(root);
     },
 };
 /* eslint-enable @typescript-eslint/no-require-imports */

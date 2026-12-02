@@ -1,12 +1,11 @@
-# Prompt Queue, Timed Requests, and Queue Template Editor
+# Prompt Queue and Timed Requests
 
-Three interrelated features for automating and scheduling AI prompts:
+Two interrelated features for automating and scheduling AI prompts:
 
 | Feature | Handler / Manager | UI entry |
 |---------|-------------------|----------|
 | Prompt Queue | [promptQueueManager.ts](../src/managers/promptQueueManager.ts) + [queueEditor-handler.ts](../src/handlers/queueEditor-handler.ts) | `@CHAT` ANTHROPIC/LLM panel → "Add to Queue" / "Open Queue Editor" |
 | Timed Requests | [timerEngine.ts](../src/managers/timerEngine.ts) + dedicated panel in `@WS` | Timed Requests tab in `@WS` |
-| Queue Template Editor | [queueTemplateEditor-handler.ts](../src/handlers/queueTemplateEditor-handler.ts) | Command `tomAi.openQueueTemplateEditor` |
 
 ---
 
@@ -202,58 +201,3 @@ Stored in the panel storage folder (`_ai/local/` by default, or the folder the `
 | `tomAi_updateTimedRequest` | Patch an existing entry |
 | `tomAi_removeTimedRequest` | Delete an entry |
 | `tomAi_setTimerEngineState` | Enable or disable the timer engine globally |
-
----
-
-## 3. Queue Template Editor
-
-### Overview
-
-The Queue Template Editor (`tomAi.openQueueTemplateEditor`) is a webview panel for managing **queue templates** — pre-filled `QueuedPrompt` YAML documents saved as `*.template.queue.yaml` files. Templates are the starting point for recurring workflows: the user picks a template, optionally edits the prompt text, and clicks **Queue Prompt** to copy the template into the live queue.
-
-Source: [queueTemplateEditor-handler.ts](../src/handlers/queueTemplateEditor-handler.ts).
-
-### Layout
-
-```
-┌────────────────┬────────────────────────────────────┐
-│  Template list │  Queue item editor (right panel)   │
-│  [+ copy ✎ ⊞ 🗑]│  ┌─ prompt text ─────────────────┐ │
-│  > Template A  │  │ (editable)                    │ │
-│    Template B  │  └───────────────────────────────┘ │
-│    …           │  [bottom bar: Queue Prompt | Save] │
-└────────────────┴────────────────────────────────────┘
-```
-
-- **Left sidebar** — list of templates. Toolbar: New, Copy, Rename, Open YAML, Delete.
-- **Right panel** — shared queue-entry editor (same component as the queue editor's item form). The main prompt, pre-prompts, follow-ups and repeat count are editable.
-- **Bottom bar** — **Queue Prompt** copies the template (with the current prompt text filled in) into the live queue as a new `staged` item. **Save** persists edits back to the template file.
-
-### Template files
-
-Stored in the queue folder (`_ai/queue/` by default, `tomAi.queueFolder`) as `<name>.template.queue.yaml`. Format is the same as a live queue entry YAML (`QueueFileYaml`), plus a `meta` section:
-
-```yaml
-meta:
-  name: My Template Name
-  description: Optional description
-prompt:
-  template: my-template
-  transport: anthropic
-  anthropic-profile-id: software-engineer
-  anthropic-config-id: claude-sonnet-46
-  pre-prompts:
-    - text: "Context setup step"
-  follow-ups:
-    - text: "Verification step"
-```
-
-### Profile and template when a template is queued
-
-When a template is queued, every main prompt, pre-prompt and follow-up of it takes the prompt queue's default message template and default profile as they are at that moment (`transport: anthropic`, `anthropic-profile-id`).
-
-The **Global Template Editor** (Category dropdown, separate from the queue template editor) covers the user-message template store. The Queue Template Editor is about queue-level workflow templates (full queue entry structure), not about text-transformation templates.
-
-### Operational notes
-
-- Templates can encode complex multi-stage workflows (many pre-prompts + follow-ups) for one-click queuing of repeated processes.

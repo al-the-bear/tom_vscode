@@ -248,7 +248,7 @@ export function migrateDefaultRunProcess(ctx: DefaultRunMigrationContext): Defau
         const session = main.session;
         const sessionName = typeof session === 'string' ? session : (session as { name?: string } | undefined)?.name;
         const ofProcess = (pr && pr.quest === quest && (!pr.run || pr.run === 'default'))
-            || main['process-move'] !== undefined || main['process-item'] === true
+            || main['process-move'] !== undefined || (main.control as { kind?: unknown } | undefined)?.kind === 'process-move' || main['process-item'] === true
             || (sessionName !== undefined && renamed.has(sessionName));
         if (!ofProcess) { continue; }
         ctx.change(`queue item ${data.meta.id ?? name} -> run ${run}`);

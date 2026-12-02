@@ -19,7 +19,7 @@ installVscodeStub({});
 import {
     parseChatQuestionsConfig,
     CHAT_QUESTIONS_DEFAULTS,
-} from '../chatQuestions-config.js';
+} from '../chatQuestionsConfig.js';
 
 describe('parseChatQuestionsConfig', () => {
 

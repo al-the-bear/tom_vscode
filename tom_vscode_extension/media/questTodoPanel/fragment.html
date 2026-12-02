@@ -49,6 +49,7 @@
     <button class="icon-btn" id="qt-btn-cancel" title="Mark selected todo cancelled" style="display:none"><span class="codicon codicon-circle-slash"></span></button>
     <button class="icon-btn" id="qt-btn-reopen-sel" title="Mark selected todo not-started" style="display:none"><span class="codicon codicon-issue-reopened"></span></button>
     <button class="icon-btn" id="qt-btn-move-file" title="Move selected todo(s) to another todo file" style="display:none"><span class="codicon codicon-file-symlink-file"></span></button>
+    <button class="icon-btn" id="qt-btn-set-profile" title="Set the profile of the selected todo…" style="display:none"><span class="codicon codicon-hubot"></span></button>
     <span class="qt-spacer"></span>
     <div class="qt-top-chat-group">
         <!-- Done notification: an icon toggle (aria-pressed); main.js sets its tooltip from its state. -->
@@ -57,14 +58,14 @@
              The hidden select holds the templates offered and the selection, as before. -->
         <button type="button" class="qt-template-btn" id="qt-template-btn" title="Template: (None) — click to pick another"><span class="codicon codicon-file-code"></span><span class="qt-template-name">(None)</span></button>
         <select id="qt-template-select" hidden aria-hidden="true"><option value="__none__">(None)</option></select>
-        <!-- The Next toggle (queue next / at the end; every queue button follows it) and the Fresh toggle (a
+        <!-- The queue-place switch (end → top → next; every queue button follows it, vscimpb181) and the Fresh toggle (a
              one-prompt session based on the one picked); main.js sets icon and tooltip from their state. The same
              pair leads a todo's Run row. -->
-        <button type="button" class="icon-btn qt-toggle-btn qt-next-toggle" data-qt-queue-toggle="next" aria-pressed="false" aria-label="Queue next"><span class="codicon codicon-list-ordered"></span></button><button type="button" class="icon-btn qt-toggle-btn qt-fresh-toggle" data-qt-queue-toggle="fresh" aria-pressed="false" aria-label="Fresh session"><span class="codicon codicon-sparkle"></span></button>
+        <button type="button" class="icon-btn qt-toggle-btn qt-next-toggle" data-qt-queue-toggle="place" data-qt-place="end" aria-pressed="false" aria-label="Queue place: end"><span class="codicon codicon-list-ordered"></span></button><button type="button" class="icon-btn qt-toggle-btn qt-fresh-toggle" data-qt-queue-toggle="fresh" aria-pressed="false" aria-label="Fresh session"><span class="codicon codicon-sparkle"></span></button>
         <!-- The default queue button (the default run, default@default) comes first; the next one asks quest, run
              and session. -->
-        <button class="icon-btn" id="qt-btn-add-queue-default" title="Save to Queue in the default run (default@default) — the stacked todos, else the selected one; next or at the end as the Next toggle says"><span class="codicon codicon-add"></span><span class="codicon codicon-list-ordered"></span></button>
-        <button class="icon-btn" id="qt-btn-add-queue" title="Save to Queue — asks the quest, run and session; next or at the end as the Next toggle says"><span class="codicon codicon-account"></span><span class="codicon codicon-list-ordered"></span></button>
+        <button class="icon-btn" id="qt-btn-add-queue-default" title="Save to Queue in the default run (default@default) — the stacked todos, else the selected one; at the end, the top or next as the queue-place switch says"><span class="codicon codicon-add"></span><span class="codicon codicon-list-ordered"></span></button>
+        <button class="icon-btn" id="qt-btn-add-queue" title="Save to Queue — asks the quest, run and session; at the end, the top or next as the queue-place switch says"><span class="codicon codicon-account"></span><span class="codicon codicon-list-ordered"></span></button>
         <button class="icon-btn primary" id="qt-btn-send-chat" title="Send to chat"><span class="codicon codicon-send"></span></button>
     </div>
 </div>

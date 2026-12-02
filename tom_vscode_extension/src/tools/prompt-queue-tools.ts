@@ -48,6 +48,7 @@
  * dispatched stage without touching repetition counters).
  */
 
+import { controlLabel, controlText, validateQueueControl, type QueueControl } from '../utils/queueControlItems';
 import { deriveQueueItemKind } from '../utils/queueItemKind';
 import type { QueuedBy } from '../utils/queuedBy';
 import { memberMarkerText, type GroupMemberView } from '../utils/groupItemSelection';
@@ -93,6 +94,10 @@ export interface FollowUpItem extends FollowUpSpec {
 export interface QueueItemSnapshot {
     id: string;
     status: QueueStatus;
+    /** A control item (vscimpb187; utils/queueControlItems.ts): its kind and target, or its notify text. */
+    control?: QueueControl;
+    /** A process-move marker: the control item of kind `process-move`. */
+    processMove?: unknown;
     /** What the item holds (utils/queueItemKind.ts): todo, group, prefix, iteration, chat or prompt. */
     itemKind?: string;
     /** A GROUP item's members checked and unchecked by hand (utils/groupItemSelection.ts). */
@@ -103,6 +108,8 @@ export interface QueueItemSnapshot {
     queuedBy?: QueuedBy;
     /** "Let the next item go first" armed: yields after its running iteration (vscimpb60e). */
     yieldAfterIteration?: boolean;
+    /** A sending walk: the profile its running iteration uses because its todo names one (vscimpb174). */
+    iterationProfile?: string;
     type?: string;
     originalText: string;
     template?: string;
@@ -170,7 +177,7 @@ export const QUEUE_ITEM_SNAPSHOT_FIELDS = [
     'repeatCount', 'repeatPrefix', 'repeatSuffix', 'templateRepeatCount', 'followUpIndex',
     'followUps', 'prePrompts', 'transport', 'anthropicProfileId', 'anthropicConfigId', 'session', 'sessionCreate', 'role', 'guidelines', 'run',
     'answerText', 'lastDispatched', 'warning', 'error', 'outOfBudget', 'budgetFallback', 'doneNotificationPrompt', 'doneNotificationDisabled', 'doneNotificationQuest', 'doneNotificationRun', 'doneNotificationPosted', 'notificationOf', 'from', 'todoIdPattern',
-    'queuedBy', 'yieldAfterIteration', 'waitingFor', 'processItem', 'itemKind', 'groupSelection',
+    'queuedBy', 'yieldAfterIteration', 'waitingFor', 'processItem', 'itemKind', 'groupSelection', 'iterationProfile', 'control', 'processMove',
 ] as const satisfies readonly (keyof QueueItemSnapshot)[];
 
 type UnprojectedSnapshotField = Exclude<keyof QueueItemSnapshot, (typeof QUEUE_ITEM_SNAPSHOT_FIELDS)[number]>;
@@ -192,6 +199,8 @@ export function projectQueueItem(item: object): QueueItemSnapshot {
 
 export interface EnqueueInput {
     originalText: string;
+    /** A control item (vscimpb187): checked by validateQueueControl. */
+    control?: QueueControl;
     todoIdPattern?: string;
     allowDuplicateTodo?: boolean;
     template?: string;
@@ -433,6 +442,8 @@ function compactItem(i: QueueItemSnapshot): Record<string, unknown> {
         id: i.id,
         status: i.status,
         kind: i.itemKind ?? deriveQueueItemKind(i),
+        // A control item (vscimpb187): its kind and target; never sent to a model.
+        ...(i.control ? { control: i.control } : i.processMove ? { control: { kind: 'process-move' } } : {}),
         type: i.type,
         template: i.template,
         createdAt: i.createdAt,
@@ -445,6 +456,8 @@ function compactItem(i: QueueItemSnapshot): Record<string, unknown> {
         transport: 'anthropic',
         anthropicProfileId: i.anthropicProfileId || null,
         anthropicConfigId: i.anthropicConfigId || null,
+        // The running iteration's todo names its own profile (vscimpb174).
+        ...(i.iterationProfile ? { iterationProfile: i.iterationProfile } : {}),
         session: i.session || null,
         ...(i.sessionCreate ? { sessionSpec: { name: i.session, ...i.sessionCreate } } : {}),
         ...(i.role ? { role: i.role } : {}),
@@ -512,6 +525,28 @@ export interface AddQueueItemInput {
     run?: string;
     /** A process step's own work: does not count towards the quest refresh (vscimpb97). */
     processItem?: boolean;
+    /** A control item (vscimpb187): `{kind, quest?, run?, hard?, text?, title?, channel?, urgency?}` instead of a prompt. */
+    control?: Record<string, unknown>;
+}
+
+/** The fields of an ordinary item a control item does not take (it is never sent to a model). */
+const PROMPT_ONLY_FIELDS: ReadonlyArray<keyof AddQueueItemInput> = [
+    'text', 'todo', 'group', 'todoIdPattern', 'allowDuplicateTodo', 'template', 'prePrompts', 'followUps', 'repeatCount', 'repeatPrefix', 'repeatSuffix',
+    'templateRepeatCount', 'backgroundWaitLimitMinutes', 'walkContinuations', 'anthropicProfileId', 'anthropicConfigId', 'session', 'role', 'guidelines',
+    'doneNotificationPrompt', 'doneNotificationQuest', 'doneNotificationRun',
+];
+
+/** A control item's input checked: its spec, or why it is refused. */
+export function controlInputRefusal(input: AddQueueItemInput): { control: QueueControl } | { error: string } {
+    const given = PROMPT_ONLY_FIELDS.filter((k) => {
+        const v = input[k];
+        return v !== undefined && v !== '' && v !== null && !(Array.isArray(v) && v.length === 0) && !(k === 'allowDuplicateTodo' && v === false);
+    });
+    if (given.length) {
+        return { error: `A control item is never sent to a model: ${given.map((k) => `\`${k}\``).join(', ')} make${given.length === 1 ? 's' : ''} no sense with \`control\` (a notify item's message is \`control.text\`).` };
+    }
+    const checked = validateQueueControl(input.control);
+    return checked.ok ? { control: checked.control } : { error: checked.error };
 }
 
 /**
@@ -540,6 +575,30 @@ export function doneNotificationTargetRefusal(access: PromptQueueAccess, quest: 
 
 export async function addQueueItemImpl(access: PromptQueueAccess, input: AddQueueItemInput): Promise<string> {
     try {
+        // A control item (vscimpb187): never sent to a model; its kind does what it says when its lane reaches it.
+        if (input.control !== undefined) {
+            const checked = controlInputRefusal(input);
+            if ('error' in checked) { return err(checked.error, { code: 'invalidControl' }); }
+            const run = typeof input.run === 'string' && input.run.trim() ? input.run.trim() : undefined;
+            if (run && access.runs) {
+                const known = access.runs();
+                if (!known.includes(run)) { return err(`The quest has no run "${run}"; its runs: ${known.join(', ') || '(none)'}. tomAi_listProcessRuns lists them.`); }
+            }
+            const queuedBy = access.callerQueuedBy?.();
+            const item = await access.enqueue({
+                originalText: controlText(checked.control),
+                control: checked.control,
+                ...(queuedBy ? { queuedBy } : {}),
+                ...(run ? { run } : {}),
+                position: input.position,
+                deferSend: input.deferSend ?? true,
+                initialStatus: input.deferSend === false ? 'pending' : 'staged',
+                prePrompts: [],
+                followUps: [],
+                ...(input.processItem === true ? { processItem: true } : {}),
+            });
+            return ok({ id: item.id, status: item.status, control: checked.control, label: controlLabel(checked.control), queueLength: access.items().length });
+        }
         // A TODO / GROUP item (vscimpb127): a walk over one todo, or over a group's members.
         type TodoItemResult = { spec: Extract<TodoQueueItemSpec, { ok: true }>; text: string } | { error: string; code: string };
         const todoItem = input.todo?.trim() || input.group?.trim() ? ((): TodoItemResult => {
@@ -638,8 +697,43 @@ const DONE_NOTIFICATION_QUEST_DOC =
 const DONE_NOTIFICATION_RUN_DOC =
     'The process run the done notification is queued in (its lane; sessions `<session>@<run>`). Default: the item\'s run in this quest, `default` in another. \'\' resets.';
 
+/** A control item as the tools take it (vscimpb187; utils/queueControlItems.ts). */
+export const CONTROL_SCHEMA = {
+    type: 'object',
+    description: 'A control item instead of a prompt: never sent to a model; when its run\'s lane reaches it with every earlier item of the run sent, it acts and ends `sent` with a one-line result (or `error`, resettable). `kind`: `run-start` / `run-pause` / `run-interrupt` / `run-resume` (`run`, `quest` for another open window\'s run; `run: "*"` with pause / interrupt: every run of every open window but its own; interrupt holds each running turn at its next hold point and waits until all hold, `hard: true` cancels now), `silence` (interrupt all plus timers, on_done, incoming items and done notifications held, a banner in every window; `hard`), `unsilence` (puts back what the silence switched off), `notify` (`text` with ${quest} ${run} ${itemTitle} ${itemOutcome} ${todoId} ${todoTitle} ${todoStatus} of the item before it, `title`, `channel` auto / vscode / telegram / statusbar, `urgency`). Waiting kinds (the lane waits, no model turn held; shown in the queue and RUNS): `wait-todo` (`todo`: `<quest>/<id>` completed or cancelled), `wait-run` (`run`, `quest`: that run idle; or `item`: an item of this window sent), `barrier` (`name`, `count`: every lane holding a barrier of that name, in any window, has reached it), `wait-time` (`at`: HH:MM or a date-time, or `minutes`), `wait-user` (`text`, `title`, `channel`: until the user presses Continue). Acting kinds: `set-variable` (`name`, `value` (empty deletes), `run`, `quest`), `set-aspect` (`aspect`, `choice`, `quest`, `"*"` every window), `night-mode` (`on`, `quest`), `proceed` (`run`, `quest`), `quest-refresh`, `send-to-quest` (`quest`, `send`: tomAi_sendItemToQuest\'s arguments without quest). Unknown kinds and fields that make no sense for the kind are refused, so are prompt fields beside it. Examples: `{kind: "run-pause", run: "r2"}`; `{kind: "run-interrupt", run: "*"}`; `{kind: "notify", text: "${itemTitle}: ${itemOutcome}", channel: "telegram"}`; `{kind: "wait-time", at: "03:00"}`; `{kind: "wait-todo", todo: "tom_core/abc1_xyz"}`; `{kind: "night-mode", on: false, quest: "*"}`.',
+    properties: {
+        kind: {
+            type: 'string',
+            enum: [
+                'run-start', 'run-pause', 'run-interrupt', 'run-resume', 'silence', 'unsilence', 'notify',
+                'wait-todo', 'wait-run', 'barrier', 'wait-time', 'wait-user',
+                'set-variable', 'set-aspect', 'night-mode', 'proceed', 'quest-refresh', 'send-to-quest',
+            ],
+        },
+        quest: { type: 'string' },
+        run: { type: 'string' },
+        hard: { type: 'boolean' },
+        text: { type: 'string' },
+        title: { type: 'string' },
+        channel: { type: 'string', enum: ['auto', 'vscode', 'telegram', 'statusbar'] },
+        urgency: { type: 'string', enum: ['info', 'warning', 'error'] },
+        todo: { type: 'string' },
+        item: { type: 'string' },
+        name: { type: 'string' },
+        count: { type: 'integer', minimum: 2 },
+        at: { type: 'string' },
+        minutes: { type: 'number' },
+        value: { type: 'string' },
+        aspect: { type: 'string' },
+        choice: { type: 'string' },
+        on: { type: 'boolean' },
+        send: { type: 'object' },
+    },
+    required: ['kind'],
+} as const;
+
 export const ADD_QUEUE_ITEM_DESCRIPTION =
-    'Queue a prompt item: the main prompt `text` with optional `prePrompts` and `followUps`, run in that order, each waiting for its answer. By default the item is staged (`deferSend: true`), NOT sent: start it with tomAi_sendQueuedPrompt. It runs unattended with the Anthropic profile `anthropicProfileId` (default: the profile of its session, else the default profile of its run). `repeatCount` repeats the main prompt or walks `<prefix>*` todos; `todo` / `group` queue a TODO item (one todo) / GROUP item (a group todo\'s members), run like a walk; `session` names the session it runs in. `processItem: true` marks a process step\'s own work (what a step queues while it runs): it does not count towards the quest refresh.' + API_KEY_WARNING_DOC;
+    'Queue a prompt item: the main prompt `text` with optional `prePrompts` and `followUps`, run in that order, each waiting for its answer. By default the item is staged (`deferSend: true`), NOT sent: start it with tomAi_sendQueuedPrompt. It runs unattended with the Anthropic profile `anthropicProfileId` (default: the profile of its session, else the default profile of its run). `repeatCount` repeats the main prompt or walks `<prefix>*` todos; `todo` / `group` queue a TODO item (one todo) / GROUP item (a group todo\'s members), run like a walk; `session` names the session it runs in. `processItem: true` marks a process step\'s own work (what a step queues while it runs): it does not count towards the quest refresh. `control` queues a control item instead of a prompt, e.g. `control: {kind: "run-pause", run: "r2"}` (no `text`).' + API_KEY_WARNING_DOC;
 
 export const ADD_QUEUE_ITEM_TOOL: SharedToolDefinition<AddQueueItemInput> = {
     name: 'tomAi_addQueueItem',
@@ -677,6 +771,7 @@ export const ADD_QUEUE_ITEM_TOOL: SharedToolDefinition<AddQueueItemInput> = {
             doneNotificationQuest: { type: 'string', description: DONE_NOTIFICATION_QUEST_DOC },
             doneNotificationRun: { type: 'string', description: DONE_NOTIFICATION_RUN_DOC },
             processItem: { type: 'boolean', description: 'A process item: the work of a process step (what a step queues while it runs — its walks, its closing item). It does not count towards the quest refresh and triggers no due refresh. Default false.' },
+            control: CONTROL_SCHEMA,
         },
     },
     execute: async () => '{"ok":false,"error":"execute() must be installed by tool-executors.ts"}',
@@ -722,7 +817,8 @@ export async function listQueueImpl(access: PromptQueueAccess, input: ListQueueI
 }
 
 export const LIST_QUEUE_DESCRIPTION =
-    'List queue items with status, ids, their `kind` (todo, group, prefix, iteration, chat, prompt), the process run each belongs to, and ' +
+    'List queue items with status, ids, their `kind` (todo, group, prefix, iteration, chat, prompt), the process run each belongs to, ' +
+    '`iterationProfile` on a sending walk whose running todo names its own profile, and ' +
     'follow-up counts. **Default excludes `sent` items** — pass ' +
     '`includeSent: true` to see the whole history. Response includes ' +
     'the queue settings of one process run (`run`, default the window\'s run; each run has its own, its lane sending ' +
@@ -898,8 +994,9 @@ export const SET_QUEUE_ITEM_STATUS_DESCRIPTION =
     'Flip queue item status between `staged` (held back from the run loop) ' +
     'and `pending` (eligible for dispatch). Other statuses (`sending`, ' +
     '`sent`, `error`, `decision-needed`, `todo-blocked`, `interrupted`) are state-machine-managed and cannot ' +
-    'be set manually — an item held on `decision-needed` is released by ' +
-    'answering the todo decisions and restarting the queue, one held on `todo-blocked` once the todo that ' +
+    'be set manually — an item held on `decision-needed` is released once its todo has left `decision-needed` ' +
+    '(the user sets another status or presses the Q and A editor\'s Answer done, or an agent passes a `status` to ' +
+    'tomAi_updateQuestTodo); answering the decisions alone does not release it. One held on `todo-blocked` once the todo that ' +
     'blocks its todo is completed. ' +
     'Use this to temporarily unstage a pending item without removing it.';
 

@@ -14,6 +14,8 @@
  * vscode-free: the live access is wired in chat-enhancement-tools.ts.
  */
 
+import { controlText, validateQueueControl, type QueueControl } from '../utils/queueControlItems';
+import { CONTROL_SCHEMA } from './prompt-queue-tools';
 import { todoQueueItemSpec, type TodoForQueueItem } from '../utils/todoQueueItems';
 import { SharedToolDefinition } from './shared-tool-registry';
 import { isValidSessionName, normalizeSessionMode, type SessionRecord } from '../utils/agentSdkSessions';
@@ -51,7 +53,15 @@ export interface SendItemToQuestInput {
     todo?: string;
     /** A GROUP item: a group todo of the target quest; it walks its members there. */
     group?: string;
+    /** A control item instead of a prompt (vscimpb187): `{kind, quest?, run?, hard?, text?, title?, channel?, urgency?}`. */
+    control?: Record<string, unknown>;
 }
+
+/** The fields of a prompt item a control item does not take. */
+const PROMPT_ONLY_SEND_FIELDS: ReadonlyArray<keyof SendItemToQuestInput> = [
+    'text', 'template', 'anthropicProfileId', 'doneNotificationPrompt', 'doneNotificationQuest', 'doneNotificationRun', 'session', 'newSession',
+    'role', 'guidelines', 'repeatCount', 'todoIdPattern', 'todo', 'group',
+];
 
 /** A window of the target quest, as its state file says. */
 export interface TargetWindow {
@@ -97,7 +107,22 @@ export async function sendItemToQuestImpl(access: QuestSendAccess, input: SendIt
     try {
         const quest = String(input.quest ?? '').trim();
         if (!quest) { return err('`quest` is required.', { code: 'invalidQuest' }); }
-        if (!input.text || !String(input.text).trim()) { return err('`text` is required.'); }
+        // A control item (vscimpb187): checked here, queued in the target quest's run as one.
+        let control: QueueControl | undefined;
+        if (input.control !== undefined) {
+            const given = PROMPT_ONLY_SEND_FIELDS.filter((k) => {
+                const v = input[k];
+                return v !== undefined && v !== '' && v !== null && !(Array.isArray(v) && v.length === 0);
+            });
+            if (given.length) {
+                return err(`A control item is never sent to a model: ${given.map((k) => `\`${k}\``).join(', ')} make${given.length === 1 ? 's' : ''} no sense with \`control\` (a notify item's message is \`control.text\`).`, { code: 'invalidControl' });
+            }
+            const checked = validateQueueControl(input.control);
+            if (!checked.ok) { return err(checked.error, { code: 'invalidControl' }); }
+            control = checked.control;
+            input = { ...input, text: controlText(control) };
+        }
+        if (!input.text || !String(input.text).trim()) { return err('`text` is required (or `control` for a control item).'); }
         if (!/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(quest) || !access.questExists(quest)) {
             return err(`There is no quest "${quest}" (_ai/quests/${quest}/).`, { code: 'unknownQuest' });
         }
@@ -191,6 +216,7 @@ export async function sendItemToQuestImpl(access: QuestSendAccess, input: SendIt
             ...(dnQuest ? { doneNotificationQuest: dnQuest } : {}),
             ...(dnRun ? { doneNotificationRun: dnRun } : {}),
             ...(queuedBy ? { queuedBy } : {}),
+            ...(control ? { control } : {}),
             from: {
                 quest: access.currentQuest() || 'default', run: access.currentRun(),
                 windowId: me.windowId, host: me.host, sentAt: access.now().toISOString(),
@@ -257,7 +283,7 @@ export function postInboxItem(access: Pick<QuestSendAccess, 'liveWindows' | 'del
 }
 
 export const SEND_ITEM_TO_QUEST_DESCRIPTION =
-    'Put a prompt into the queue of ANOTHER quest\'s window on this machine (your own quest: tomAi_addQueueItem). The target queues it with ITS OWN defaults unless `anthropicProfileId`, `session` (an existing session of the target) or `newSession` (`{basedOn, name?, lifetime?, profile?, contributesToTrailAndMemory?}`; without a name temporary) override them. `run` queues it in that process run of the target (its lane; sessions `<session>@<run>`; a run the target lacks is refused, `unknownRun`). `repeatCount` / `todoIdPattern` make it a todo walk there, `todo` / `group` a TODO / GROUP item over the target quest\'s todo or group, e.g. `repeatCount: "tsm_a*"` walks the target quest\'s `tsm_a*` todos in that run. `doneNotificationPrompt` is queued after the item when it is done or fails for good (`${itemOutcome}`, `${itemAnswer}` — what the item answered —, `${itemTitle}`, `${itemTodos}`, `${senderQuest}`, `${senderRun}`): in the target quest, or with `doneNotificationQuest` in another (this one, to hear back directly), in `doneNotificationRun`. `pauseAfter` pauses the target queue. Look the quest, sessions and profiles up first with tomAi_getQuestWindowStatus. Answers `{delivered, targetRunning}`.';
+    'Put a prompt into the queue of ANOTHER quest\'s window on this machine (your own quest: tomAi_addQueueItem). The target queues it with ITS OWN defaults unless `anthropicProfileId`, `session` (an existing session of the target) or `newSession` (`{basedOn, name?, lifetime?, profile?, contributesToTrailAndMemory?}`; without a name temporary) override them. `run` queues it in that process run of the target (its lane; sessions `<session>@<run>`; a run the target lacks is refused, `unknownRun`). `repeatCount` / `todoIdPattern` make it a todo walk there, `todo` / `group` a TODO / GROUP item over the target quest\'s todo or group, e.g. `repeatCount: "tsm_a*"` walks the target quest\'s `tsm_a*` todos in that run. `doneNotificationPrompt` is queued after the item when it is done or fails for good (`${itemOutcome}`, `${itemAnswer}` — what the item answered —, `${itemTitle}`, `${itemTodos}`, `${senderQuest}`, `${senderRun}`): in the target quest, or with `doneNotificationQuest` in another (this one, to hear back directly), in `doneNotificationRun`. `pauseAfter` pauses the target queue. `control`: a control item. Look the quest, sessions and profiles up first with tomAi_getQuestWindowStatus. Answers `{delivered, targetRunning}`.';
 
 export const SEND_ITEM_TO_QUEST_TOOL: SharedToolDefinition<SendItemToQuestInput> = {
     name: 'tomAi_sendItemToQuest',
@@ -267,10 +293,10 @@ export const SEND_ITEM_TO_QUEST_TOOL: SharedToolDefinition<SendItemToQuestInput>
     readOnly: false,
     inputSchema: {
         type: 'object',
-        required: ['quest', 'text'],
+        required: ['quest'],
         properties: {
             quest: { type: 'string', description: 'The target quest id (a folder under _ai/quests/).' },
-            text: { type: 'string', description: 'The prompt.' },
+            text: { type: 'string', description: 'The prompt; required unless `control` is given (not with it).' },
             template: { type: 'string', description: 'A message template of the target queue.' },
             anthropicProfileId: { type: 'string', description: 'Anthropic profile the item runs with (transport anthropic).' },
             doneNotificationPrompt: { type: 'string', description: 'Queued when the item is done or fails for good: in the target queue, or in `doneNotificationQuest`. `${itemOutcome}`, `${itemAnswer}` (the item\'s answer), `${itemTitle}`, `${itemTodos}`.' },
@@ -297,6 +323,7 @@ export const SEND_ITEM_TO_QUEST_TOOL: SharedToolDefinition<SendItemToQuestInput>
                 required: ['basedOn'],
                 additionalProperties: false,
             },
+            control: CONTROL_SCHEMA,
         },
     },
     execute: async () => '{"ok":false,"error":"execute() must be installed by chat-enhancement-tools.ts"}',

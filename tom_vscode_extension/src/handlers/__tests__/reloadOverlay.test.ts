@@ -90,7 +90,7 @@ describe('the reload overlay', () => {
         const before = vscodeStub.spies.byMethod('commands.executeCommand').length;
         assert.equal(handleReloadOverlayMessage(deps, { type: 'reload' }), true);
         assert.deepEqual(vscodeStub.spies.byMethod('commands.executeCommand').slice(before).map((c) => c.args[0]), ['workbench.action.reloadWindow']);
-        const service = fs.readFileSync(path.join(EXT, 'src', 'services', 'aiFormatCheckService.ts'), 'utf8');
+        const service = fs.readFileSync(path.join(EXT, 'src', 'handlers', 'aiFormatCheck-handler.ts'), 'utf8');
         assert.match(service, /interruptActiveItemForContinuation\(id, undefined, \{ hard: true \}\)/, 'the hard interrupt');
         assert.match(service, /cancelAnthropicSendOfChatItem\(id\)/);
     });
@@ -151,7 +151,7 @@ describe('the reload overlay', () => {
         panels[0].webview.__receive({ type: 'interrupt', id: 'f' });
         await new Promise((r) => setTimeout(r, 10));
         // The service shows it after another window's migration.
-        const service = fs.readFileSync(path.join(EXT, 'src', 'services', 'aiFormatCheckService.ts'), 'utf8');
+        const service = fs.readFileSync(path.join(EXT, 'src', 'handlers', 'aiFormatCheck-handler.ts'), 'utf8');
         assert.match(service, /pauseAllRuns\(\);[\s\S]{0,200}const overlayDeps = reloadOverlayDeps\(\);\s*showReloadOverlay\(context, overlayDeps, now\);/);
         assert.doesNotMatch(service, /reloadRequiredText/, 'the warning is gone');
     });

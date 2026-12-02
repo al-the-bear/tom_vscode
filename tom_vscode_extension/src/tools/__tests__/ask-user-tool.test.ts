@@ -34,7 +34,7 @@ import {
     type AskUserDeps,
 } from '../ask-user-tool.js';
 import { AskUserRegistry, type PendingAsk, type AskAnswerSource } from '../../services/askUserRegistry.js';
-import type { ChatQuestionsConfig } from '../../handlers/chatQuestions-config.js';
+import type { ChatQuestionsConfig } from '../../services/chatQuestionsConfig.js';
 import type { QuestionAskedEntry, QuestionLogEntry } from '../../utils/questionsLogFormat.js';
 
 // ---------------------------------------------------------------------------

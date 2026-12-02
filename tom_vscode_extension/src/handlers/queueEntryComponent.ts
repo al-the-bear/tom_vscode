@@ -1,35 +1,22 @@
 /**
  * Shared Queue Entry Editor Component (§3.2e)
  *
- * Provides reusable HTML/CSS/JS *strings* used by both the Prompt Queue Editor
- * and the Prompt Template Editor. Both editors render queue-entry YAML
- * documents using the same visual component; differences are controlled via a
- * `mode` flag inside the rendered JS (`'queue'` vs `'template'`).
- *
- * ## Single source of truth (Phase B.13 / B.14 webview restructuring)
- *
- * The component's CSS/JS now live as real, lintable files under
- * `media/shared/` rather than inside TypeScript template literals:
+ * The queue-entry component's CSS / JS live as real, lintable files under
+ * `media/shared/`:
  *
  *   - `queueEntryStyles.css`
  *   - `queueEntryUtils.js`
  *   - `queueEntryRenderFunctions.js`
  *   - `queueEntryMessageHandlers.js`
  *
- * Both the Prompt Queue Editor and the Prompt Template Editor load them
- * directly as `<script src>` / `<link>` tags pointing at `media/shared/` (via
- * the loader's `{{sharedUri}}` placeholder). They were promoted from
- * `media/queueEditor/` to `media/shared/` in B.14 once the template editor
- * became the second consumer. Keeping both editors fed from one set of files
- * means a change to the component lands in both with no copy-paste.
+ * The Prompt Queue editor loads them directly as `<script src>` / `<link>`
+ * tags pointing at `media/shared/` (via the loader's `{{sharedUri}}`
+ * placeholder); USER NOTIFICATIONS loads the utilities and render functions for
+ * the items' asks.
  *
  * These accessors remain for any consumer that needs the raw text (e.g. tests
- * or a future inline host); they simply read the media files via
+ * or an inline host); they simply read the media files via
  * {@link readMediaText}.
- *
- * The leading `// @ts-nocheck` / `/* eslint-disable *​/` banner and the file
- * header comments in those media files are harmless JS/CSS comments when the
- * template editor concatenates them into its inline script/style.
  */
 
 import { readMediaText } from '../utils/webviewLoader';

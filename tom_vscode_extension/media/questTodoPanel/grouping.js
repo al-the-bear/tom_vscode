@@ -116,6 +116,43 @@ function qtGroupTodosByPrefix(todos) {
 }
 
 /**
+ * The stem of a group prefix (vscimpb175): the text after its first underscore, a trailing `-` or `_` dropped —
+ * `01b_flutterm` → `flutterm`, `02_wslayout-` → `wslayout`. A prefix without an underscore (`vscimpb`, `qr`) has no
+ * stem: ''.
+ *
+ * @param {string | null | undefined} prefix
+ * @returns {string}
+ */
+function qtPrefixStem(prefix) {
+    var p = String(prefix || '');
+    var at = p.indexOf('_');
+    if (at < 0) { return ''; }
+    return p.substring(at + 1).replace(/[-_]+$/, '');
+}
+
+/**
+ * The prefix groups ordered by stem (the sort picker's "Sort groups by stem", vscimpb175): the groups with a stem
+ * first, alphabetically by stem (any case); the same stem (`01b_rdv`, `02b_rdv`) in natural order of the whole prefix;
+ * then the groups without a stem, alphabetically by prefix (any case); `Unprefixed` (prefix '') last. A tie (the same
+ * prefix of two quests in a list of several) keeps the quest order. Returns a new array; the groups' rows are untouched.
+ *
+ * @template {{ prefix: string, quest?: string }} G
+ * @param {G[]} groups
+ * @returns {G[]}
+ */
+function qtOrderGroupsByStem(groups) {
+    var lower = function(/** @type {string} */ x) { return x.toLowerCase(); };
+    return (groups || []).slice().sort(function(a, b) {
+        if (!a.prefix !== !b.prefix) { return a.prefix ? -1 : 1; }
+        var sa = qtPrefixStem(a.prefix);
+        var sb = qtPrefixStem(b.prefix);
+        if (!sa !== !sb) { return sa ? -1 : 1; }
+        var byStem = sa ? qtNaturalCompare(lower(sa), lower(sb)) : qtNaturalCompare(lower(a.prefix), lower(b.prefix));
+        return byStem || qtNaturalCompare(a.prefix, b.prefix) || qtNaturalCompare(a.quest || '', b.quest || '');
+    });
+}
+
+/**
  * @typedef {{ ref: string, quest?: string, id?: string, title?: string, status?: string, found?: boolean }} QtGroupMemberInfo
  * @typedef {{ id?: unknown, title?: string, status?: string, comprised_of?: string[], group_members?: QtGroupMemberInfo[] }} QtGroupTodoLike
  * @typedef {{ ref: string, row: QtTodoLike | null, title: string, status: string, foreign: boolean, found: boolean }} QtGroupMember

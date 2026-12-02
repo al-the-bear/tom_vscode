@@ -10,7 +10,8 @@
  *        (`default@<run>`; a bare `default` is `default@default`); the session pick: the free ones, the run's default
  *        session (`default@<run>`), a new session; the last choice in this run preselected, else the run's default
  *        session — picking a run selects its default session (vscimpb151)
- *   QT-5 the position pick: next or end, end by default
+ *   QT-5 the position pick: end, top or next with the queue-place icons, end by default; the switch's stored place
+ *        (vscimpb181): `end` / `top` / `next`, the old `true` read as `next`, end → top → next → end
  *   QT-6 the direct send's pick: "Last: …" first while that session is free
  *   QT-7 busy sessions from queue entries on disk: sending and chat items hold their session (or the run's default
  *        session, `default@default` in the default run; a stored bare `default` is `default@default`)
@@ -33,7 +34,7 @@ import {
     sendSessionPickItems,
     sessionPickItems,
 } from '../todoQueueTarget.js';
-import { storedQueueTarget, storedSendTarget, todoPanelLastQueueTargetKey, todoPanelLastSendTargetKey } from '../todoPanelRunSession.js';
+import { nextQueuePlace, storedQueuePlace, storedQueueTarget, storedSendTarget, todoPanelQueuePosition, todoPanelLastQueueTargetKey, todoPanelLastSendTargetKey } from '../todoPanelRunSession.js';
 
 const active = (items: Array<{ label: string; active?: boolean }>): string | undefined => items.find((i) => i.active)?.label;
 
@@ -90,9 +91,14 @@ describe('the queue-target flow\'s picks', () => {
     });
 
     test('QT-5: the position pick', () => {
-        assert.equal(active(positionPickItems()), '$(arrow-down) End of the queue');
-        assert.equal(active(positionPickItems('next')), '$(arrow-up) Next');
-        assert.deepEqual(positionPickItems().map((i) => i.value), ['next', 'end']);
+        assert.equal(active(positionPickItems()), '$(list-ordered) End of the queue');
+        assert.equal(active(positionPickItems('top')), '$(arrow-up) Top of the queue');
+        assert.equal(active(positionPickItems('next')), '$(debug-step-out) Next');
+        assert.deepEqual(positionPickItems().map((i) => i.value), ['end', 'top', 'next']);
+        // The todo panel's queue-place switch.
+        assert.deepEqual([true, 'next', 'top', 'end', undefined, false, 'odd'].map(todoPanelQueuePosition), ['next', 'next', 'top', 'end', 'end', 'end', 'end'], 'the old true is next');
+        assert.deepEqual(['end', 'top', 'next'].map((p) => nextQueuePlace(p as 'end')), ['top', 'next', 'end']);
+        assert.deepEqual(['end', 'top', 'next'].map((p) => storedQueuePlace(p as 'end')), [undefined, 'top', 'next'], 'the end stores nothing');
     });
 
     test('QT-6: the direct send\'s pick', () => {
@@ -124,6 +130,8 @@ describe('the queue-target flow\'s picks', () => {
         assert.equal(queueTargetText(t), 'q / r / queue default / end');
         assert.equal(queueTargetSentence(t), 'quest q, run r, session the queue default, at the end of the queue');
         assert.equal(queueTargetSentence({ ...t, session: 'n@r', newSession: true, position: 'next' }), 'quest q, run r, session n@r (new), next in the queue');
+        assert.equal(queueTargetSentence({ ...t, position: 'top' }), 'quest q, run r, session the queue default, at the top of the queue');
+        assert.deepEqual(storedQueueTarget({ quest: 'q', run: 'r', position: 'top' }), { quest: 'q', run: 'r', position: 'top' });
         assert.deepEqual(storedQueueTarget({ quest: 'q', run: 'r', session: 's', position: 'next', junk: 1 }), { quest: 'q', run: 'r', session: 's', position: 'next' });
         assert.deepEqual(storedQueueTarget({ quest: 'q', run: 'r', position: 'odd' }), { quest: 'q', run: 'r', position: 'end' });
         assert.equal(storedQueueTarget({ quest: 'q' }), undefined);

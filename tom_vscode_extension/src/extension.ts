@@ -6,7 +6,8 @@
  * handler files in the handlers/ directory.
  */
 
-import { installTodoOnDone } from './services/todoOnDoneLive';
+import { installTodoOnDone } from './handlers/todoOnDoneLive';
+import { registerLiveHostPorts } from './handlers/hostPortsLive';
 import { currentTodoFiledBy, setTodoFiledByContextProvider } from './managers/questTodoManager';
 import { currentInteractionRun, currentQueueItemId } from './services/userWaits';
 import { configureNotificationLog } from './services/notificationLog';
@@ -32,7 +33,7 @@ import * as os from 'os';
 import { DartBridgeClient } from './vscode-bridge';
 
 // Command handlers
-import { bridgeLog, reportException, getBridgeClient, initializeBridgeClient, executeInTomAiBuildHandler, executeAsScriptHandler, restartBridgeHandler, switchBridgeProfileHandler, runTestsHandler, reloadWindowHandler, startCliServerHandler, startCliServerCustomPortHandler, stopCliServerHandler, startProcessMonitorHandler, toggleBridgeDebugLoggingHandler, printConfigurationHandler, showHelpHandler, LocalLlmManager, setLocalLlmManager, registerChordMenuCommands, registerCommandlineCommands, registerCombinedCommands, registerStateMachineCommands, registerDsNotesViews, registerChatPanel, registerWsPanel, registerChatVariablesEditorCommand, registerQueueEditorCommand, registerTimedRequestsEditorCommand, registerGlobalTemplateEditorCommand, registerRolesEditorCommands, registerReusablePromptEditorCommand, registerQueueTemplateEditorCommand, telegramTestHandler, telegramToggleHandler, telegramConfigureHandler, initTelegramCommands, disposeTelegramStandalone, readEffectiveTelegramRaw, showStatusPageHandler, registerStatusPageSerializer, toggleTrailHandler, getConfigPath, registerTrailViewerCommands, setExtensionPath } from './handlers';
+import { bridgeLog, reportException, getBridgeClient, initializeBridgeClient, executeInTomAiBuildHandler, executeAsScriptHandler, restartBridgeHandler, switchBridgeProfileHandler, runTestsHandler, reloadWindowHandler, startCliServerHandler, startCliServerCustomPortHandler, stopCliServerHandler, startProcessMonitorHandler, toggleBridgeDebugLoggingHandler, printConfigurationHandler, showHelpHandler, LocalLlmManager, setLocalLlmManager, registerChordMenuCommands, registerCommandlineCommands, registerCombinedCommands, registerStateMachineCommands, registerDsNotesViews, registerChatPanel, registerWsPanel, registerChatVariablesEditorCommand, registerQueueEditorCommand, registerTimedRequestsEditorCommand, registerGlobalTemplateEditorCommand, registerRolesEditorCommands, registerReusablePromptEditorCommand, telegramTestHandler, telegramToggleHandler, telegramConfigureHandler, initTelegramCommands, disposeTelegramStandalone, readEffectiveTelegramRaw, showStatusPageHandler, registerStatusPageSerializer, toggleTrailHandler, getConfigPath, registerTrailViewerCommands, setExtensionPath } from './handlers';
 
 import { registerQuestTodoCustomEditor } from './handlers/questTodoEditor-handler';
 import { registerMarkdownBrowser } from './handlers/markdownBrowser-handler';
@@ -68,7 +69,7 @@ import { initAgentSdkCliHelp } from './handlers/agentSdkCliHelp-handler';
 import { initProviderSdks } from './handlers/providerSdks-handler';
 import { dartScriptUnavailableMessage, isDartScriptAvailable } from './handlers/dartScriptGuard';
 import { loadSendToChatConfig } from './utils/sendToChatConfig';
-import { aiFormatStartGate, startAiFormatCheck } from './services/aiFormatCheckService';
+import { aiFormatStartGate, startAiFormatCheck } from './handlers/aiFormatCheck-handler';
 import { registerUsageLedger } from './services/usageLedgerService';
 import { setAgentSdkUsageStoreDir } from './services/agentSdkUsageSnapshots';
 import { collectWindowActivity, setWindowActivityBeat, watchWindowActivity } from './handlers/windowActivity-handler';
@@ -124,6 +125,9 @@ import { markShuttingDown, setOpenAskChatSender } from './services/openAskRecord
 import { startUserNotificationEmitter } from './services/userNotificationEmitter';
 import { userInteractions } from './services/userInteractions';
 import { configureWindowRequests, publishInteractions, startWindowRequests } from './services/windowRequests';
+import { configureWorkspaceSilence } from './services/workspaceSilence';
+import { configureQueueBarriers } from './services/queueBarriers';
+import { queueControlRequestHandlers, registerQueueControl } from './handlers/queueControlHost';
 import { configureAnswersStore } from './services/userAnswersStore';
 import { configureQaTrail } from './services/qaJournal';
 import { answerAskHere } from './services/inlineAnswers';
@@ -369,6 +373,8 @@ export async function activate(context: vscode.ExtensionContext) {
 
     // Store extension path for bundled binary resolution
     setExtensionPath(context.extensionPath);
+    // What the services need from handlers/ and tools/ (services/hostPorts.ts): before anything runs a service.
+    registerLiveHostPorts();
 
     stepStart = performance.now();
     installGlobalInstrumentation();
@@ -596,11 +602,6 @@ export async function activate(context: vscode.ExtensionContext) {
     timeStep('queueEditor', stepStart);
     // The Recent Prompts panel (the last prompts the queue sent; also the queue editor's button)
     registerRecentPromptsPanel(context);
-
-    // Register Queue Template Editor command
-    stepStart = performance.now();
-    registerQueueTemplateEditorCommand(context);
-    timeStep('queueTemplateEditor', stepStart);
 
     // Register Timed Requests Editor command
     stepStart = performance.now();
@@ -946,7 +947,7 @@ export async function activate(context: vscode.ExtensionContext) {
         if (!outcome.ok) { bridgeLog(`Reload: the answer to a chat send's question was not sent: ${outcome.error ?? 'unknown'}`, 'ERROR'); }
     });
     PromptQueueManager.init(context);
-    // A held item goes on by itself: a todo file changed (a blocker completed, decisions answered — here, in another
+    // A held item goes on by itself: a todo file changed (a blocker completed, a todo out of decision-needed — here, in another
     // window or quest), so the queue looks at its todo-blocked and decision-needed items again and resumes the runs
     // their hold paused (PromptQueueManager.recheckHeldItems).
     void import('./handlers/questTodoPanel-handler.js').then(({ setupQuestTodoWatcher }) => {
@@ -974,6 +975,11 @@ export async function activate(context: vscode.ExtensionContext) {
     // is listed and answered in the Q&A editor (handlers/qaPanel-handler.ts).
     {
         configureWindowRequests(path.join(context.globalStorageUri.fsPath, 'windows'), `${vscode.env.sessionId.substring(0, 8)}_${vscode.env.machineId.substring(0, 8)}`);
+        // The workspace silence of the queue's control items (vscimpb187) lives beside the requests.
+        configureWorkspaceSilence(path.join(context.globalStorageUri.fsPath, 'windows'));
+        // The barriers of the queue's control items (vscimpb188), beside it.
+        configureQueueBarriers(path.join(context.globalStorageUri.fsPath, 'windows'));
+        registerQueueControl(context, `${vscode.env.sessionId.substring(0, 8)}_${vscode.env.machineId.substring(0, 8)}`);
         publishInteractions(userInteractions.views());
         const unpublish = userInteractions.onChange(() => publishInteractions(userInteractions.views()));
         const stopRequests = startWindowRequests({
@@ -996,6 +1002,8 @@ export async function activate(context: vscode.ExtensionContext) {
             setNightMode: (on) => { void setNightMode(on); return true; },
             // Another window renamed a guideline section or option (gsel7b).
             renameAspectChoices: (rename) => applyAspectRenameRequest(rename),
+            // Another window's control item: a run of this window started / paused / interrupted / resumed, the silence (vscimpb187).
+            ...queueControlRequestHandlers(),
         }, () => { refreshUserNotifications(); refreshQaPage(); });
         context.subscriptions.push({ dispose: () => { unpublish(); stopRequests(); publishInteractions([]); } });
     }

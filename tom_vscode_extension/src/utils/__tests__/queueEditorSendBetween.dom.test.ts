@@ -4,7 +4,7 @@
  *
  *   QSB-1 an item the host flags `canSendBetween` shows "Send between iterations" instead of Send next,
  *         and clicking it posts toggleSendBetween; any other pending item keeps Send next (moveToFront)
- *   QSB-2 a marked item shows the [⇄ between iterations] badge and the button to unmark it
+ *   QSB-2 a marked item shows the between-iterations badge (the next icon) and the button to unmark it
  *   QSB-3 the host puts canSendBetween into the state
  *   QSB-4 editing a pending item's prompt: the edit button opens a textarea with Save / Cancel (posts
  *         beginTextEdit), typing survives a state push (draft, focus kept), Save posts saveTextEdit with the
@@ -61,18 +61,22 @@ describe('queue editor: send between iterations', () => {
         const btns = [...w.document.querySelectorAll('.send-between-btn')];
         assert.equal(btns.length, 1, 'only the item under the loop');
         assert.match(btns[0].title, /Send between iterations/);
+        assert.ok(btns[0].classList.contains('codicon-debug-step-out'), 'the next icon (vscimpb181)');
         // Inline handlers do not run under this DOM; call what they name.
         assert.equal(btns[0].getAttribute('onclick'), "toggleSendBetween('a')");
         w.toggleSendBetween('a');
         assert.deepEqual(JSON.parse(JSON.stringify(posted.pop())), { type: 'toggleSendBetween', id: 'a' });
-        const sendNext = [...w.document.querySelectorAll('.codicon-arrow-circle-up')];
-        assert.equal(sendNext.length, 1, 'b keeps Send next');
+        const sendNext = [...w.document.querySelectorAll('.move-to-top-btn')];
+        assert.equal(sendNext.length, 1, 'b keeps Move to the top');
+        assert.ok(sendNext[0].classList.contains('codicon-arrow-up'), 'the top icon (vscimpb181)');
         assert.equal(sendNext[0].getAttribute('onclick'), "moveToFront('b')");
     });
 
     test('QSB-2: a marked item', (t) => {
         const { w } = setup(t, [ITEMS[0], { ...ITEMS[1], sendBetween: true }, ITEMS[2]]);
-        assert.match(w.document.body.textContent, /\[⇄ between iterations\]/);
+        const badge = w.document.querySelector('.send-between-badge');
+        assert.match(badge.textContent, /between iterations/);
+        assert.ok(badge.querySelector('.codicon-debug-step-out'), 'the badge carries the next icon');
         assert.match(w.document.querySelector('.send-between-btn').title, /Click to unmark/);
     });
 

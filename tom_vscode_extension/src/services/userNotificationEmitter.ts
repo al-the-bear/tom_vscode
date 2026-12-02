@@ -187,7 +187,7 @@ export function queueHoldingDraft(i: HoldingItem, state: string): NotificationDr
             details: [
                 ...(state === 'error' && i.error ? [`Error: ${i.error}`] : []),
                 ...(state === 'needs attention' && i.needsAttention ? [i.needsAttention] : []),
-                ...(state === 'decision-needed' ? ['The item waits for the decisions of its todo.'] : []),
+                ...(state === 'decision-needed' ? ['The item waits for its todo to leave decision-needed: answer the decisions, then set the todo\'s status or press Answer done in the Q and A editor.'] : []),
                 ...(state === 'item-blocked' ? [`The item is held: ${i.blockedOn ?? 'its todo is blocked'}.`, 'It goes back to pending once the blocker is completed; resume the run then.'] : []),
             ],
             queueItemId: i.id,

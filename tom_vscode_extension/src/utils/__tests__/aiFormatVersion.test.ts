@@ -1,7 +1,7 @@
 /**
  * The `_ai` format-version stamp (src/utils/aiFormatVersion.ts), written by the
  * format migration (aiFormatMigration.ts) and checked by the extension at start
- * (services/aiFormatCheckService.ts).
+ * (handlers/aiFormatCheck-handler.ts).
  *
  *   FV-1 no stamp: `missing`, naming the migration command
  *   FV-2 an older stamp: `older`, naming the migration command
@@ -100,7 +100,7 @@ describe('ai format version', () => {
     test('FV-8: checked at start', () => {
         const src = (rel: string) => fs.readFileSync(path.join(__dirname, '..', '..', '..', 'src', rel), 'utf8');
         assert.match(src('extension.ts'), /initBuildStatus\(context\);\n[\s\S]{0,300}startAiFormatCheck\(context\);/);
-        const service = src('services/aiFormatCheckService.ts');
+        const service = src('handlers/aiFormatCheck-handler.ts');
         assert.match(src('extension.ts'), /if \(aiFormatStartGate\(context\)\) \{[\s\S]{0,200}return;\s*\}\s*bridgeLog\('Tom AI extension is now active!'\);/, 'gated before the normal start');
         assert.match(service, /const need = migrationNeed\(aiRoot, host\);/);
         assert.match(service, /showAiFormatMigration\(context\);/, 'the migration page opens by itself');

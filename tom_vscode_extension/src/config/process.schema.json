@@ -475,20 +475,50 @@
     },
     "documents": {
       "type": "array",
-      "description": "The documents this position puts in front of the user (a review step's): the PROCESS view shows one link per document and the process tools name them. A sub-step without its own takes its step's.",
+      "description": "The documents this position puts in front of the user (a review step's): the PROCESS view shows each under its label — one file as a link, a group as its label with a link per file — and the process tools name them. A sub-step without its own takes its step's.",
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["path"],
+        "oneOf": [
+          {
+            "required": [
+              "path"
+            ]
+          },
+          {
+            "required": [
+              "paths"
+            ]
+          },
+          {
+            "required": [
+              "fromVariable"
+            ]
+          }
+        ],
         "properties": {
           "path": {
             "type": "string",
             "minLength": 1,
-            "description": "Workspace-relative (or absolute) path; placeholders: ${<chat variable>} (e.g. ${idea-document}, ${quest}), ${input.<name>}, ${output.<name>}, ${dirname:<variable>} (the folder of a path a variable holds). A .md file opens in the MD Browser, a .process.yaml under _ai/processes/ in the process editor, any other file in its default editor."
+            "description": "One file: workspace-relative (or absolute); placeholders: ${<chat variable>} (e.g. ${idea-document}, ${quest}), ${input.<name>}, ${output.<name>}, ${dirname:<variable>} (the folder of a path a variable holds). A .md file opens in the MD Browser, a .process.yaml under _ai/processes/ in the process editor, any other file in its default editor."
+          },
+          "paths": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "A group of files under the label, each a path with placeholders as `path` has them."
+          },
+          "fromVariable": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+            "description": "A group: the chat variable of the run that holds the files, comma-separated workspace-relative paths (e.g. design-files). Empty or unset: the label with none yet."
           },
           "label": {
             "type": "string",
-            "description": "What the link says; default: the file name."
+            "description": "What the link says (a group: its heading); default: the file name."
           }
         }
       }

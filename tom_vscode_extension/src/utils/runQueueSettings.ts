@@ -32,7 +32,7 @@ export interface RunQueueSettings {
     autoContinue: boolean;
     /**
      * A run paused by a hold of one of its items (a blocked todo, an open decision) goes on by itself once the
-     * hold is over (the blocker completed, the decisions answered). Default on.
+     * hold is over (the blocker completed, the todo out of decision-needed). Default on.
      */
     autoResumeHeld: boolean;
     /** Continuations a walk iteration gets while its todo is not completed. */

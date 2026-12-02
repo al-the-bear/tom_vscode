@@ -21,6 +21,8 @@ export interface DraftQueueItem {
     run?: string;
     processRun?: { run?: string };
     processMove?: unknown;
+    /** A control item (vscimpb187): its kind names it. */
+    control?: { kind?: string };
     originalText?: string;
     from?: { quest: string; run?: string; session?: string };
     notificationOf?: string;
@@ -46,7 +48,7 @@ export function queueItemDraft(type: 'itemQueued' | 'itemDeleted', item: DraftQu
         item: {
             id: item.id,
             run,
-            kind: item.processMove ? 'process-move marker' : (item.type || 'normal'),
+            kind: item.processMove ? 'process-move marker' : item.control?.kind ? `control item (${item.control.kind})` : (item.type || 'normal'),
             preview: previewValue(item.originalText, 60) ?? item.id,
         },
         ...((who ?? own) ? { who: who ?? own } : {}),

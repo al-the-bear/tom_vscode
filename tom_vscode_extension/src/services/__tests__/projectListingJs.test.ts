@@ -16,6 +16,12 @@
  *   PJ-4 dartSort is Dart's List.sort: the same order of equal keys as the Dart VM gives (recorded reference)
  *   PJ-5 an Electron archive (`*.asar`, any case) is never walked into nor listed, though Electron's fs shows it as a
  *        folder (vscimpb148: buildkit sees a file)
+ *   PJ-6 tom_build_base 2.42-2.44 (vscimpb169): a folder with build.sbt is a Scala project (language and nature
+ *        `scala`, name and version from `name :=` / `version :=`, also `ThisBuild /`, else the folder's name; after
+ *        Rust and before C++ / C); C / C++ built with Meson (a meson.build declaring `project(`), Bazel (MODULE.bazel,
+ *        WORKSPACE.bazel, WORKSPACE) or Ceedling (a project.yml with a top-level `:project:`) beside C / C++ sources
+ *        is `cpp` / `c`; a subdir's meson.build without `project(`, a project.yml without `:project:` and a build file
+ *        without sources are no project, and a folder that is none is walked into
  */
 
 import test, { after, describe } from 'node:test';
@@ -24,7 +30,10 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
-import { computeBuildOrder, dartSort, isAsarArchive, listProjectsJs, nativeSourceLanguages, scanFolders } from '../projectListingJs.js';
+import {
+    computeBuildOrder, dartSort, isAsarArchive, isCeedlingProjectFile, isMesonProjectFile, listProjectsJs, nativeBuildFile, nativeSourceLanguages,
+    sbtIdentity, scanFolders,
+} from '../projectListingJs.js';
 
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pjlisting-')));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -130,6 +139,67 @@ describe('the JavaScript project listing', () => {
         assert.equal(scanFolders(root).some((d) => /\.asar$/i.test(d)), false, 'the walk never enters one');
         assert.deepEqual(listProjectsJs(root).projects.map((p) => p.name).filter((n) => n !== 'native'), ['real']);
         assert.deepEqual([...nativeSourceLanguages(path.join(root, 'native'))], ['c'], 'nor does the source scan');
+    });
+
+    test('PJ-6: Scala (sbt), and C / C++ built with Meson, Bazel or Ceedling', () => {
+        const root = path.join(tmp, 'jvm_native');
+        put('jvm_native/sbt/build.sbt', 'ThisBuild / version := "1.4.0"\nname := "scala-svc"\nlibraryDependencies += "x" %% "y" % "2.0"\n');
+        put('jvm_native/sbt_plain/build.sbt', 'scalaVersion := "3.3.1"\n');
+        put('jvm_native/sbt_rust/build.sbt', 'name := "loses"\n');
+        put('jvm_native/sbt_rust/Cargo.toml', '[package]\nname = "wins"\nversion = "1.0.0"\n');
+        put('jvm_native/sbt_cpp/build.sbt', 'name := "scala-first"\n');
+        put('jvm_native/sbt_cpp/CMakeLists.txt', '');
+        put('jvm_native/sbt_cpp/src/a.cpp');
+        put('jvm_native/meson/meson.build', "project('demo', 'c')\nsubdir('src')\n");
+        put('jvm_native/meson/src/meson.build', "executable('demo', 'main.c')\n");
+        put('jvm_native/meson/src/main.c');
+        put('jvm_native/meson_sub/meson.build', "executable('x', 'x.c')\n"); // a subdir's: no project, walked into
+        put('jvm_native/meson_sub/x.c');
+        put('jvm_native/meson_sub/inner/CMakeLists.txt', '');
+        put('jvm_native/meson_sub/inner/i.cc');
+        put('jvm_native/bazel_module/MODULE.bazel', 'module(name = "b")\n');
+        put('jvm_native/bazel_module/lib/b.cc');
+        put('jvm_native/bazel_ws/WORKSPACE', '');
+        put('jvm_native/bazel_ws/main.c');
+        put('jvm_native/bazel_wsb/WORKSPACE.bazel', '');
+        put('jvm_native/bazel_wsb/x.hpp');
+        put('jvm_native/ceedling/project.yml', '---\n:project:\n  :build_root: build\n:paths:\n  :source:\n    - src/**\n');
+        put('jvm_native/ceedling/src/unit.c');
+        put('jvm_native/not_ceedling/project.yml', 'project:\n  name: x\n'); // no `:project:`: no project
+        put('jvm_native/not_ceedling/n.c');
+        put('jvm_native/bazel_nosrc/MODULE.bazel', ''); // no sources: no project
+        const byPath = new Map(listProjectsJs(root).projects.map((p) => [p.path, p]));
+        assert.deepEqual(byPath.get('sbt'), {
+            id: 'scala-svc', name: 'scala-svc', path: 'sbt', absolutePath: path.join(root, 'sbt'), language: 'scala', type: 'scala',
+            natures: ['scala'], version: '1.4.0',
+        }, 'name and version from build.sbt, `ThisBuild / version` too');
+        assert.deepEqual([byPath.get('sbt_plain')?.name, byPath.get('sbt_plain')?.language, 'version' in (byPath.get('sbt_plain') ?? {})], ['sbt_plain', 'scala', false]);
+        assert.deepEqual([byPath.get('sbt_rust')?.type, byPath.get('sbt_rust')?.name, byPath.get('sbt_rust')?.natures], ['rust', 'wins', ['rust', 'scala']], 'Rust before Scala');
+        assert.deepEqual([byPath.get('sbt_cpp')?.type, byPath.get('sbt_cpp')?.natures], ['scala', ['scala', 'cpp']], 'Scala before C++');
+        assert.deepEqual([byPath.get('meson')?.type, byPath.get('meson')?.language], ['c', 'c'], 'a Meson project, its sources in a subdir');
+        assert.equal(byPath.has('meson/src'), false, 'a project folder is not entered');
+        assert.equal(byPath.has('meson_sub'), false, 'a subdir\'s meson.build makes no project');
+        assert.equal(byPath.get('meson_sub/inner')?.type, 'cpp', 'and the folder is walked into');
+        assert.equal(byPath.get('bazel_module')?.type, 'cpp');
+        assert.equal(byPath.get('bazel_ws')?.type, 'c');
+        assert.equal(byPath.get('bazel_wsb')?.type, 'cpp');
+        assert.equal(byPath.get('ceedling')?.type, 'c');
+        assert.equal(byPath.has('not_ceedling'), false, 'a project.yml without :project: is no Ceedling project');
+        assert.equal(byPath.has('bazel_nosrc'), false, 'a build file without sources is no project');
+        // The order of the build files, as tom_build_base's _nativeNature: make, CMake, Meson, Bazel, Ceedling.
+        put('jvm_native/order/Makefile', '');
+        put('jvm_native/order/meson.build', 'project(\'o\')\n');
+        put('jvm_native/order/WORKSPACE', '');
+        assert.equal(nativeBuildFile(path.join(root, 'order')), 'Makefile');
+        fs.rmSync(path.join(root, 'order', 'Makefile'));
+        assert.equal(nativeBuildFile(path.join(root, 'order')), 'meson.build');
+        fs.rmSync(path.join(root, 'order', 'meson.build'));
+        assert.equal(nativeBuildFile(path.join(root, 'order')), 'WORKSPACE');
+        assert.equal(nativeBuildFile(path.join(root, 'meson_sub')), undefined);
+        assert.equal(isMesonProjectFile(path.join(root, 'nowhere', 'meson.build')), false);
+        assert.equal(isCeedlingProjectFile(path.join(root, 'ceedling', 'project.yml')), true);
+        assert.deepEqual(sbtIdentity('  name := "a"\nversion   :=   "0.1"\n'), { name: 'a', version: '0.1' });
+        assert.deepEqual(sbtIdentity('// name := "commented"\nlazy val x = 1\n'), { name: undefined, version: undefined });
     });
 
     test('PJ-3: build order', () => {

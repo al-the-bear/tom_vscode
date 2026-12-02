@@ -65,7 +65,7 @@ describe('send usage summary', () => {
         t.after(() => w.close());
         w.acquireVsCodeApi = () => ({ postMessage: () => undefined, setState: () => undefined, getState: () => undefined });
         w.__INIT__ = {};
-        w.eval(media('chatPanel', 'main.js'));
+        w.eval(media('shared', 'accordionLayout.js') + '\n;\n' + media('chatPanel', 'main.js'));
         const send = (data: Record<string, unknown>) => w.dispatchEvent(new w.MessageEvent('message', { data }));
         const status = () => w.document.getElementById('anthropic-status').textContent as string;
         send({ type: 'anthropicResult', text: 'a', turnsUsed: 1, toolCallCount: 2, historyMode: 'full',

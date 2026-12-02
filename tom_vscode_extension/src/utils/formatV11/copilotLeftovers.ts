@@ -2,7 +2,7 @@
  * Format version 11, step `copilot-leftovers` (see context.ts): what the Copilot transport, the answer
  * wrapper and the reminders left in stored files (ai_format_migration.md § 3.6, § 3.7, AC-1, AC-3, AC-22).
  *
- *   - queue entries and queue templates (`*.queue.yaml` under `_ai/queue/` and `_ai/local/`): `transport:
+ *   - every queue file (`*.queue.yaml` under `_ai/queue/` and `_ai/local/`): `transport:
  *     copilot` becomes `anthropic` on every prompt (main, pre-prompts, follow-ups) and in
  *     `execution.last-dispatched`; `answer-wrapper`, `answer-wait-minutes`, `reminder`,
  *     `execution.request-id` and `execution.expected-request-id` go; a template `__answer_file__` becomes

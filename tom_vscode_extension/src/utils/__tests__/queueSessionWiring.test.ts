@@ -64,7 +64,8 @@ describe('queue session wiring', () => {
     test('QW-3: profile precedence', () => {
         // The precedence lives in the queued resolution; resolveStageTransport
         // only moves a stage off a profile that ran out of credit (outOfBudget.ts).
-        assert.match(body(queue, 'private resolveStageTransport('), /return applyBudgetFallback\(this\.resolveStageTransportAsQueued\(item, stage\), item\.budgetFallback\);/);
+        // The todo's own profile first (vscimpb174), then the budget fallback on whatever the stage resolved to.
+        assert.match(body(queue, 'private resolveStageTransport('), /const asQueued = this\.resolveStageTransportAsQueued\(item, stage\);[\s\S]*const todoProfile = this\._walkTodoProfile\(item, todoId\);[\s\S]*return applyBudgetFallback\(resolved, item\.budgetFallback\);/);
         const resolve = body(queue, 'private resolveStageTransportAsQueued(');
         assert.match(resolve, /stage\.anthropicProfileId \?\? item\.anthropicProfileId \?\? sessionProfile \?\? runDefaults\.defaultAnthropicProfileId/);
         assert.match(resolve, /item\.anthropicProfileId \?\? sessionProfile \?\? runDefaults\.defaultAnthropicProfileId/);

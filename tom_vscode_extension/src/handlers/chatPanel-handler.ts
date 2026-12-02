@@ -53,7 +53,8 @@ import { NO_QUEST_PROMPTS_MESSAGE, activeQuestPromptFolder, listQuestPromptFiles
 import { inStoredOrder } from '../services/editorListOrder';
 import { TwoTierMemoryService } from '../services/memory-service';
 import { writeWindowState } from './windowStatusPanel-handler.js';
-import { AnthropicHandler, AnthropicProfile, AnthropicConfiguration, ANTHROPIC_CHAT_SESSION_KEY } from './anthropic-handler';
+import { AnthropicHandler, ANTHROPIC_CHAT_SESSION_KEY } from './anthropic-handler';
+import type { AnthropicProfile, AnthropicConfiguration } from '../types/anthropicConfig';
 import { QuestRefreshService } from '../services/quest-refresh-service';
 import { resolveProfileTools } from '../tools/tool-executors';
 import { chatSessionFor, pickAgentSdkSession, sessionsFolder, setChatSessionFor } from './sessionPicker';
@@ -68,7 +69,7 @@ import { sessionLabel } from '../utils/sessionPickerPlan';
 import { ACTIVE_ANTHROPIC_PROFILE_KEY } from '../tools/scripting-tools-bridge';
 import { tryBeginAnthropicSend, endAnthropicSend, setAnthropicSendCancel, setAnthropicSendChatItem, isAnthropicSendInFlight, chatSendRefusal } from './sendToChatState';
 import { SharedToolDefinition } from '../tools/shared-tool-registry';
-import { chatProviders, ChatDraftState } from './chat/chatProviderRegistry';
+import { chatProviders, ChatDraftState } from '../services/chatProviderRegistry';
 import { saveChatDrafts, loadChatDrafts } from '../services/chatDraftService';
 import { wireCompletionMessages } from '../utils/completionWiring';
 import { NO_API_KEY_LABEL, directApiKeyEnvVar, profileKeyStates } from '../utils/anthropicApiKeyCheck';
@@ -81,6 +82,8 @@ import { PROCESS_SUBJECT_VARIABLE } from '../utils/processDefinition';
 import { CHAT_RUN_SECTIONS, chatRunKey, chatRunOptions, chatRunSession, effectiveChatRun, needsRunContext, type ChatRunSection } from '../utils/chatPanelRuns';
 import { runInProcessPosition, type ProcessRun } from '../services/processRunContext';
 import { DEFAULT_RUN } from '../utils/processRuns';
+import { pickAndQueueControlItem } from './queueControlHost';
+import { windowRequestsOwnWindow } from '../services/windowRequests';
 import type { LiveTrailTokenCounts } from '../services/live-trail';
 import { assistProgress } from '../services/assistProgress';
 import { registerAskCancel } from '../services/askOwners';
@@ -646,13 +649,23 @@ class ChatPanelViewProvider implements vscode.WebviewViewProvider {
                                 anthropicConfigId: message.anthropicConfigId,
                                 usePanelTarget: message.usePanelTarget === true,
                                 next: message.next === true,
+                                top: message.top === true && message.next !== true,
                                 staged: message.initialStatus === 'staged',
                             },
                             { section: typeof message.section === 'string' ? message.section : undefined, slot: typeof message.slot === 'number' ? message.slot : undefined },
                         );
                         break;
+                    case 'addControlItem':
+                        // The control-item button of a queue group (pefix11): the queue editor's + Control item flow, into
+                        // the lane that group queues into.
+                        await this._handleAddControlItem(message.usePanelTarget === true);
+                        break;
                     case 'openQueueEditor':
                         await vscode.commands.executeCommand('tomAi.editor.promptQueue');
+                        break;
+                    case 'openQaEditor':
+                        // The status bar's Q and A button (pefix10): the Q and A editor (qaPanel-handler.ts).
+                        await vscode.commands.executeCommand('tomAi.showQuestionsAndAnswers');
                         break;
                     case 'revealQuestFolder': {
                         // The status bar's first button: the quest folder in the Explorer side bar.
@@ -666,9 +679,6 @@ class ChatPanelViewProvider implements vscode.WebviewViewProvider {
                         await vscode.commands.executeCommand('revealInExplorer', vscode.Uri.file(folder));
                         break;
                     }
-                    case 'openQueueTemplatesEditor':
-                        await vscode.commands.executeCommand('tomAi.editor.queueTemplates');
-                        break;
                     case 'openChatVariablesEditor':
                         await vscode.commands.executeCommand('tomAi.editor.chatVariables');
                         break;
@@ -1754,6 +1764,19 @@ class ChatPanelViewProvider implements vscode.WebviewViewProvider {
         await vscode.commands.executeCommand('tomAi.openInMdBrowserLive', uri);
     }
 
+    /**
+     * A control item from a queue group's button (pefix11): the same pick flow as the queue editor's + Control item
+     * (kind, target, soft / hard, notify text and channel; handlers/queueControlHost.ts), queued at the end of the run
+     * the group queues into — the panel's run with the panel's target, else the default run. Answers the item's id,
+     * undefined when the pick was cancelled.
+     */
+    private async _handleAddControlItem(panelTarget: boolean): Promise<string | undefined> {
+        const run = panelTarget ? this._chatRun('anthropic') : DEFAULT_RUN;
+        const id = await pickAndQueueControlItem(run, windowRequestsOwnWindow() ?? '');
+        if (id) { vscode.window.setStatusBarMessage(`$(zap) Control item queued in run ${run}`, 4000); }
+        return id;
+    }
+
     private async _handleAddToQueue(
         text: string,
         template: string,
@@ -1762,12 +1785,14 @@ class ChatPanelViewProvider implements vscode.WebviewViewProvider {
             anthropicProfileId?: string;
             anthropicConfigId?: string;
             /**
-             * The panel's target: its session, run, profile and template. Without it (Save to Queue, Queue next)
+             * The panel's target: its session, run, profile and template. Without it (Save to Queue, Queue on top, Queue next)
              * the default run with the queue's profile, session (`default@default`) and default template (vscimpb151).
              */
             usePanelTarget?: boolean;
             /** Queue next: pending at the front, between a running loop's iterations (enqueueNext). */
             next?: boolean;
+            /** Queue on top (vscimpb181): the front of the run's queue, behind the item it runs (enqueueTop). */
+            top?: boolean;
             /** The subpanel's queue mode: Save to Queue adds the prompt staged instead of pending. */
             staged?: boolean;
         },
@@ -1784,10 +1809,11 @@ class ChatPanelViewProvider implements vscode.WebviewViewProvider {
                 // The panel's target: its run (its session there, `<session>@<run>`); else the default run with the
                 // queue's own settings and default template, nothing from the panel (vscimpb151).
                 const run = panelTarget ? this._chatRun(section) : DEFAULT_RUN;
-                const queueTemplate = queue.runQueueSettings(DEFAULT_RUN).defaultMessageTemplateId || undefined;
-                await (next ? queue.enqueueNext.bind(queue) : queue.enqueue.bind(queue))({
+                const runDefaultTemplate = queue.runQueueSettings(DEFAULT_RUN).defaultMessageTemplateId || undefined;
+                const top = !next && transportOpts?.top === true;
+                await (next ? queue.enqueueNext.bind(queue) : top ? queue.enqueueTop.bind(queue) : queue.enqueue.bind(queue))({
                     originalText: text,
-                    template: panelTarget ? (template || undefined) : queueTemplate,
+                    template: panelTarget ? (template || undefined) : runDefaultTemplate,
                     // Preserve non-numeric strings (chat variables, `prefix*`
                     // patterns like `tod*`) verbatim so they resolve when the
                     // item is processed; only coerce actual numeric input.
@@ -1800,8 +1826,8 @@ class ChatPanelViewProvider implements vscode.WebviewViewProvider {
                     initialStatus: !next && transportOpts?.staged ? 'staged' : 'pending',
                     // "Run default" profile with the panel's target: no transport of its own, the run's (vscimpb: run default).
                     transport: !(panelTarget && isRunDefaultChoice(transportOpts?.anthropicProfileId)) ? 'anthropic' : undefined,
-                    // Save to Queue / Queue next: the prompt queue's own profile and session (nothing pinned).
-                    // With the panel's target (Save to Queue, Queue next): this panel's profile and session,
+                    // Save to Queue / Queue on top / Queue next: the prompt queue's own profile and session (nothing pinned).
+                    // With the panel's target (Save to Queue, Queue on top, Queue next): this panel's profile and session,
                     // so the queued prompt continues the panel's conversation as Send would.
                     ...(panelTarget
                         ? {
@@ -1823,7 +1849,9 @@ class ChatPanelViewProvider implements vscode.WebviewViewProvider {
                 const where = panelTarget ? `run ${run}, session ${runSessionName(this._chatSessionKey(), run)}` : `run ${DEFAULT_RUN}`;
                 vscode.window.showInformationMessage(next
                     ? `Queued next (${where}; ${count} items)`
-                    : `Added to prompt queue ${transportOpts?.staged ? 'staged' : 'pending'} (${where}; ${count} items)`);
+                    : top
+                        ? `Queued on top ${transportOpts?.staged ? 'staged' : 'pending'} (${where}; ${count} items)`
+                        : `Added to prompt queue ${transportOpts?.staged ? 'staged' : 'pending'} (${where}; ${count} items)`);
                 this._view?.webview.postMessage({ type: 'queueAdded', count, ...(origin?.section ? { section: origin.section } : {}), ...(origin?.slot ? { slot: origin.slot } : {}) });
             } else {
                 vscode.window.showWarningMessage('Prompt queue not available');

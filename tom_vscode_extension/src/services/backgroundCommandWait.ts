@@ -10,9 +10,19 @@
  * Pure: the process list, the clock and the sleep are passed in.
  */
 
-import type { OwnedCommand } from '../tools/process-tools';
 import type { BackgroundWaitControl, BackgroundWaitState, BackgroundWorkItem } from '../utils/backgroundWait';
 import { takeReminderFor } from '../utils/backgroundWorkReminder';
+
+/** A command stream as the background wait sees it. */
+export interface OwnedCommand {
+    handle: string;
+    command: string;
+    startedAt: number;
+    /** Alive: the shell has not exited, or its process group still has a process. */
+    running: boolean;
+    exitCode: number | null;
+    signal: NodeJS.Signals | null;
+}
 
 export type CommandWaitOutcome =
     /** Nothing of the send's was running. */
