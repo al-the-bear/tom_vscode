@@ -496,9 +496,16 @@ The **PREREQUISITES** view of the **@TOM VSC** sidebar lists every such file of 
 
 - **Check now** (before the first check) and then **Refresh** run the checks: presence only, never a value. An environment variable and a tool get two marks — VS Code's environment and an interactive login shell (what a terminal has) — so you see whether it works in VS Code and in a terminal. A file readable by the group or others gets a warning; `kdbx`, cloud secret managers and `other` are ? unless the file gives a `check` command. Every program a check runs has a timeout and runs one check at a time.
 - The results and the time of the last check (shown at the top, with how long it took) are kept per VS Code installation: another window shows them at once, without checking again. Which nodes are open and the filters are kept the same way.
-- A click on a name shows its details: what it is for, how to get it, the option's fields, and the check's result with its time. The file button opens the `prerequisites.yaml` at that entry; the pencil opens the file.
+- A click on a name shows its details: what it is for, how to get it, the option's fields, and the check's result with its time. The pencil (on a file, a section or an entry) opens the **prerequisites editor** with that entry selected; the file button opens the `prerequisites.yaml` as text at that entry.
 - **missing only** / **required only** narrow the tree.
-- **Projects without prerequisites.yaml** (closed at first) lists the other projects of the workspace listing; **Create** writes a starting file there and opens it. The view re-reads a file when it changes.
+- **Projects without prerequisites.yaml** (closed at first) lists the other projects of the workspace listing; **Create** writes a starting file there and opens it in the prerequisites editor. The view re-reads a file when it changes.
+
+**The prerequisites editor** edits a `prerequisites.yaml` without touching YAML (the view's pencil and Create open it; for any `prerequisites.yaml` also *Reopen Editor With… › Prerequisites Editor* — the YAML text editor stays the default):
+
+- The file's **sections** are cards (id, title, description). In each, the **secrets** (id, title, type — `other` asks for a type note —, required, description, how to obtain it) with their **ways to provide it** (via, then the fields that way needs — an environment variable's name, a `.env` file and key, a keychain service with optional account and target, … — and a description and an optional check command), and the **tools** (id, title, command, required, description, how to obtain it, check). Every card has move up, move down and remove; every list has its Add button. A field's tooltip is the schema's description of it; a field left empty is removed from the file.
+- Each change is written to the file at once, as an edit of the document: **Ctrl+Z / Cmd+Z** undoes it. The file's comments and the order of its keys stay as they are.
+- The problems of the file — the format's own check and the schema's — show at the card they concern. A file that is not YAML, not a mapping or has no `sections` list opens read-only with its problems; **Open as text** opens the text editor to fix it.
+- **Never a value**: the file says where a secret is found, not what it is; the editor has no field for a value.
 
 The **TOOL USE** view of the **@TOM VSC** sidebar shows how the agent tools were used on this machine — every call of every window and transport (direct, Agent SDK, MCP, VS Code LM, Local LLM) is recorded with its duration and outcome, so you can see which tools take time or fail and might be worth optimising:
 

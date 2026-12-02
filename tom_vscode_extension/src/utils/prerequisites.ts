@@ -43,6 +43,20 @@ export const VIA_REQUIRED_FIELDS: Record<ProvideVia, string[]> = {
     other: ['viaNote'],
 };
 
+/** The optional fields each way of providing knows besides `description` and `check`. */
+export const VIA_OPTIONAL_FIELDS: Record<ProvideVia, string[]> = {
+    env: [],
+    dotenv: [],
+    file: [],
+    keychain: ['account', 'target'],
+    vscode_secret: [],
+    kdbx: [],
+    cli_login: [],
+    ssh_agent: ['fingerprint'],
+    cloud_secret_manager: [],
+    other: [],
+};
+
 /** One way to provide a secret. */
 export interface ProvideOption {
     via: ProvideVia;

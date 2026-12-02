@@ -81,7 +81,8 @@
             mark(item.status) + '<span class="name" data-details="' + esc(key) + '" title="' + esc(tip) + '">' + esc(item.title)
             + (item.required ? '' : ' <span class="badge">optional</span>') + ' <span class="muted">' + esc(item.type) + '</span></span>'
             + (item.kind === 'tool' ? twoMarks(item.result) : '')
-            + btn('go-to-file', 'Open prerequisites.yaml at this entry', { open: file.file, nodeid: item.nodeId }),
+            + btn('edit', 'Edit this entry in the prerequisites editor', { edit: file.file, nodeid: item.nodeId })
+            + btn('go-to-file', 'Open prerequisites.yaml at this entry (text)', { open: file.file, nodeid: item.nodeId }),
             item.kind === 'secret' && item.options.length > 0);
         if (details[key]) {
             html += '<div class="details d3">' + para('What for', item.description) + para('How to get it', item.obtain)
@@ -113,7 +114,8 @@
         var html = headRow(key, false, 1,
             mark(file.error ? 'unknown' : file.rollup.status) + '<span class="name" data-details="' + esc(key) + '" title="' + esc(file.relDir) + '">' + esc(file.name) + '</span>'
             + (problems ? '<span class="codicon codicon-warning warn" title="' + esc((file.error ? file.error + '\n' : '') + file.problems.map(function (p) { return p.path + ': ' + p.message; }).join('\n')) + '"></span>' : '')
-            + counts(file.rollup) + btn('edit', 'Edit prerequisites.yaml', { open: file.file }),
+            + counts(file.rollup) + btn('edit', 'Edit prerequisites.yaml in the prerequisites editor', { edit: file.file })
+            + btn('go-to-file', 'Open prerequisites.yaml as text', { open: file.file }),
             file.sections.length > 0);
         if (details[key]) {
             html += '<div class="details d1"><div class="para muted">' + esc(file.relDir) + '/prerequisites.yaml</div>'
@@ -128,7 +130,8 @@
             var sopen = isOpen(skey, true);
             html += headRow(skey, true, 2,
                 mark(s.rollup.status) + '<span class="name" data-details="' + esc(skey) + '" title="' + esc(s.description || s.title) + '">' + esc(s.title) + '</span>'
-                + counts(s.rollup) + btn('go-to-file', 'Open prerequisites.yaml at this section', { open: file.file, nodeid: s.nodeId }), items.length > 0);
+                + counts(s.rollup) + btn('edit', 'Edit this section in the prerequisites editor', { edit: file.file, nodeid: s.nodeId })
+                + btn('go-to-file', 'Open prerequisites.yaml at this section (text)', { open: file.file, nodeid: s.nodeId }), items.length > 0);
             if (details[skey]) { html += '<div class="details d2">' + para('', s.description) + '</div>'; }
             if (sopen) { items.forEach(function (i) { html += renderItem(file, i); }); }
         });
@@ -183,7 +186,7 @@
     }
 
     root.addEventListener('click', function (e) {
-        var t = e.target.closest('[data-toggle],[data-details],[data-open],[data-create],[data-check]');
+        var t = e.target.closest('[data-toggle],[data-details],[data-open],[data-edit],[data-create],[data-check]');
         if (!t) { return; }
         if (t.dataset.check) { vscode.postMessage({ type: 'check' }); return; }
         if (t.dataset.toggle) {
@@ -194,6 +197,7 @@
             render();
             return;
         }
+        if (t.dataset.edit) { vscode.postMessage({ type: 'edit', file: t.dataset.edit, nodeId: t.dataset.nodeid || undefined }); return; }
         if (t.dataset.open) { vscode.postMessage({ type: 'open', file: t.dataset.open, nodeId: t.dataset.nodeid || undefined }); return; }
         if (t.dataset.create) { vscode.postMessage({ type: 'create', dir: t.dataset.create }); return; }
         if (t.dataset.details) { details[t.dataset.details] = !details[t.dataset.details]; render(); }

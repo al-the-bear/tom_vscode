@@ -1,0 +1,60 @@
+/* The prerequisites.yaml editor — see main.js. */
+body {
+    font-family: var(--vscode-font-family);
+    font-size: var(--vscode-font-size);
+    color: var(--vscode-foreground);
+    padding: 8px 14px 24px;
+    max-width: 980px;
+}
+.muted { color: var(--vscode-descriptionForeground); }
+.head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.head .file { font-weight: 600; font-size: 1.1em; flex: 1 1 auto; }
+.help { color: var(--vscode-descriptionForeground); margin: 0 0 10px; line-height: 1.4; }
+.readonly { padding: 6px 8px; border-radius: 3px; background: var(--vscode-inputValidation-errorBackground, rgba(255, 0, 0, 0.12)); margin: 6px 0; }
+.problem { color: var(--vscode-editorWarning-foreground, #cca700); margin: 2px 0 4px; font-size: 0.95em; }
+.card {
+    border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.35));
+    border-radius: 4px;
+    padding: 6px 8px 8px;
+    margin: 6px 0;
+    background: var(--vscode-editorWidget-background, transparent);
+}
+.card.selected { border-color: var(--vscode-focusBorder); box-shadow: 0 0 0 1px var(--vscode-focusBorder); }
+.card.section { margin: 10px 0; }
+.card.secret, .card.tool { background: var(--vscode-editor-background); }
+.card.broken { border-style: dashed; }
+.card-head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.card-head .title { font-weight: 600; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tools { display: inline-flex; gap: 2px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 4px 10px; }
+.field { display: flex; flex-direction: column; gap: 1px; margin: 2px 0; }
+.field.check { flex-direction: row; align-items: center; gap: 4px; padding-top: 14px; }
+.field .lbl { font-size: 0.88em; color: var(--vscode-descriptionForeground); }
+.field.req .lbl { color: var(--vscode-foreground); }
+input[type="text"], textarea, select {
+    font-family: var(--vscode-font-family);
+    font-size: var(--vscode-font-size);
+    color: var(--vscode-input-foreground);
+    background: var(--vscode-input-background);
+    border: 1px solid var(--vscode-input-border, transparent);
+    padding: 2px 4px;
+    border-radius: 2px;
+}
+textarea { resize: vertical; width: 100%; box-sizing: border-box; }
+.sub { margin: 6px 0 0 6px; padding-left: 8px; border-left: 2px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.35)); }
+.sub-head { font-weight: 600; font-size: 0.92em; margin: 4px 0; color: var(--vscode-descriptionForeground); }
+button {
+    font-family: var(--vscode-font-family);
+    font-size: var(--vscode-font-size);
+    color: var(--vscode-button-foreground);
+    background: var(--vscode-button-background);
+    border: none;
+    padding: 3px 8px;
+    border-radius: 2px;
+    cursor: pointer;
+}
+button.secondary, button.add { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); }
+button.add { margin: 2px 0; }
+button.icon { background: transparent; color: var(--vscode-foreground); padding: 2px 3px; }
+button.icon:hover:not([disabled]) { background: var(--vscode-toolbar-hoverBackground); }
+button[disabled] { opacity: 0.4; cursor: default; }

@@ -14,6 +14,10 @@
  *   another window shows them at once without checking again.
  * - **Collapse state** and the filter are kept in global storage too, per
  *   node (`<file>#<node id>`), never in `_ai`.
+ * - **Edit** (a file, a section, an entry) opens the prerequisites editor
+ *   (handlers/prerequisitesEditor-handler.ts) with that entry selected;
+ *   **Create** writes the skeleton and opens it there; the go-to-file buttons
+ *   open the text editor at the entry's line.
  */
 
 import { layoutWorkspaceFolder } from '../utils/workspaceLayout';
@@ -29,6 +33,7 @@ import {
 import { PREREQUISITES_FILE, prerequisitesLineOf, prerequisitesSkeleton, type CheckResult, type PrerequisiteCheckDeps } from '../utils/prerequisites';
 import { buildPrerequisitesTree, type DiscoveredFile, type DiscoveredProject } from '../utils/prerequisitesTree';
 import { loadWebviewHtml } from '../utils/webviewLoader';
+import { openPrerequisitesEditor } from './prerequisitesEditor-handler';
 import { WsPaths } from '../utils/workspacePaths';
 
 export const PREREQUISITES_VIEW_ID = 'tomAi.prerequisites';
@@ -51,6 +56,11 @@ export const LIVE_PREREQUISITES_VIEW_DEPS: PrerequisitesViewDeps = {
     checkDeps: async (envNames, commands, vscodeSecretHas) => liveCheckDeps(await probeLoginShell(envNames, commands), vscodeSecretHas),
 };
 
+/** Opens a file in the prerequisites editor (handlers/prerequisitesEditor-handler.ts), the node's entry selected; tests give their own. */
+export interface PrerequisitesEditorOpener {
+    open(file: string, nodeId?: string): Promise<void>;
+}
+
 export interface StoredResults {
     checkedAt: string;
     durationMs: number;
@@ -68,7 +78,11 @@ export class PrerequisitesViewProvider implements vscode.WebviewViewProvider {
     private live: Record<string, CheckResult> = {};
     private lastPost = 0;
 
-    constructor(private readonly context: vscode.ExtensionContext, private readonly deps: PrerequisitesViewDeps = LIVE_PREREQUISITES_VIEW_DEPS) {
+    constructor(
+        private readonly context: vscode.ExtensionContext,
+        private readonly deps: PrerequisitesViewDeps = LIVE_PREREQUISITES_VIEW_DEPS,
+        private readonly editors: PrerequisitesEditorOpener = { open: openPrerequisitesEditor },
+    ) {
         const watcher = vscode.workspace.createFileSystemWatcher(`**/${PREREQUISITES_FILE}`);
         const changed = (): void => { if (this.scanned) { void this.rescan(); } };
         watcher.onDidChange(changed);
@@ -187,18 +201,25 @@ export class PrerequisitesViewProvider implements vscode.WebviewViewProvider {
                 this.send();
                 return;
             case 'open': {
+                // The text editor at the node's line.
                 if (!msg.file || !this.isKnownFile(msg.file)) { return; }
                 await openAt(msg.file, msg.nodeId);
+                return;
+            }
+            case 'edit': {
+                // The prerequisites editor, the node's entry selected.
+                if (!msg.file || !this.isKnownFile(msg.file)) { return; }
+                await this.editors.open(msg.file, msg.nodeId);
                 return;
             }
             case 'create': {
                 const project = this.without.find((p) => p.dir === msg.dir);
                 if (!project) { return; }
                 const file = path.join(project.dir, PREREQUISITES_FILE);
-                if (fs.existsSync(file)) { await openAt(file); return; }
+                if (fs.existsSync(file)) { await this.editors.open(file); return; }
                 fs.writeFileSync(file, prerequisitesSkeleton(project.name), 'utf8');
                 await this.rescan();
-                await openAt(file);
+                await this.editors.open(file);
                 return;
             }
         }
@@ -218,8 +239,8 @@ async function openAt(file: string, nodeId?: string): Promise<void> {
 }
 
 /** Register @TOM VSC's PREREQUISITES view. */
-export function registerPrerequisitesView(context: vscode.ExtensionContext, deps: PrerequisitesViewDeps = LIVE_PREREQUISITES_VIEW_DEPS): PrerequisitesViewProvider {
-    const provider = new PrerequisitesViewProvider(context, deps);
+export function registerPrerequisitesView(context: vscode.ExtensionContext, deps: PrerequisitesViewDeps = LIVE_PREREQUISITES_VIEW_DEPS, editors?: PrerequisitesEditorOpener): PrerequisitesViewProvider {
+    const provider = new PrerequisitesViewProvider(context, deps, editors);
     context.subscriptions.push(registerGatedWebviewViewProvider(PREREQUISITES_VIEW_ID, provider));
     return provider;
 }

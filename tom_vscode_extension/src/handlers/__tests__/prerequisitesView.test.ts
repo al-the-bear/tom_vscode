@@ -8,7 +8,9 @@
  *        them without running a check
  *   PV-3 collapse state and the filter are kept in global storage per node and come back after a reload
  *   PV-4 Create writes a prerequisites.yaml that parses into a project without one, and it moves out of the
- *        without-file group; Open goes to the entry's line; a file the view does not know is not opened
+ *        without-file group, and opens it in the prerequisites editor (vscimpb152b); Edit opens the editor at a
+ *        node (the node's entry selected), a file and nothing at all for an unknown file; Open goes to the entry's
+ *        line in the text editor; a file the view does not know is not opened
  *   PV-5 the webview: Check now before the first check, Refresh and the time after it, the filters, two marks
  *        (VS Code and terminal) for env options and tools, Create in the without-file group
  */
@@ -190,8 +192,21 @@ describe('the PREREQUISITES view', () => {
         const files = (state.tree as Tree).repositories[0].files;
         assert.deepEqual(files.map((f) => [f.name, f.error, f.problems.length]), [['app', undefined, 0], ['lib', undefined, 0]]);
         assert.deepEqual((state.tree as Tree).withoutFile, []);
-        const opened = stubbed.spies.byMethod('window.showTextDocument').length;
-        assert.ok(opened > 0, 'the new file is opened');
+        const openWith = (): unknown[][] => stubbed.spies.byMethod('commands.executeCommand').map((c) => c.args as unknown[]).filter((a) => a[0] === 'vscode.openWith');
+        const created1 = openWith().at(-1)!;
+        assert.equal((created1[1] as { fsPath: string }).fsPath, created, 'the new file opens in the prerequisites editor');
+        assert.equal(created1[2], 'tomAi.prerequisitesEditor');
+        // Edit: the editor, the node's entry selected (an injected opener sees the node); an unknown file opens nothing.
+        const edits: Array<[string, string | undefined]> = [];
+        handler.registerPrerequisitesView(context() as never, deps, { open: async (f, n) => { edits.push([f, n]); } });
+        const w = makeView();
+        await registered!.resolveWebviewView(w.view, {}, {});
+        await w.send({ type: 'ready' });
+        const app = path.join(WS, 'repo', 'app', 'prerequisites.yaml');
+        await w.send({ type: 'edit', file: app, nodeId: 'main/tool:node' });
+        await w.send({ type: 'edit', file: app });
+        await w.send({ type: 'edit', file: path.join(WS, 'elsewhere.yaml') });
+        assert.deepEqual(edits, [[app, 'main/tool:node'], [app, undefined]]);
 
         const before = stubbed.spies.byMethod('window.showTextDocument').length;
         await v.send({ type: 'open', file: path.join(WS, 'elsewhere.yaml') });

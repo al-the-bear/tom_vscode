@@ -708,6 +708,16 @@
           }
         ],
         "priority": "default"
+      },
+      {
+        "viewType": "tomAi.prerequisitesEditor",
+        "displayName": "Prerequisites Editor",
+        "selector": [
+          {
+            "filenamePattern": "prerequisites.yaml"
+          }
+        ],
+        "priority": "option"
       }
     ],
     "yamlValidation": [

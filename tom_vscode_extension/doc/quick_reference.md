@@ -53,7 +53,7 @@
 **@TOM VSC** (this window; `tomAi.tomVscSidebar.focus`):
 
 - RESOURCES (the window's extension helper processes: Pause / Resume / Kill; Lean / Full profiles; heavy workspace settings)
-- PREREQUISITES (every project's `prerequisites.yaml`: the secrets it needs and the software it expects, checked on Check now / Refresh — presence only; Create for a project without one)
+- PREREQUISITES (every project's `prerequisites.yaml`: the secrets it needs and the software it expects, checked on Check now / Refresh — presence only; Create for a project without one; the pencil opens the **prerequisites editor** — sections, secrets with their ways to provide them, tools as cards, add / remove / move, written at once with undo, comments kept, never a field for a value — at that entry, the file button the text at that entry)
 - TOOL USE (calls, total / mean / median / max duration and errors per agent tool on this machine, every window and transport; filters: period, quest, transport; a header sorts, a row opens the tool's slowest calls; Refresh, Reset asks first; the last 30 days, at most 100,000 calls; agents: `tomAi_getToolUseStats`)
 
 **@TOM INFO** (the quest notes on their own, the runs, the notifications; `tomAi.tomInfoSidebar.focus`):

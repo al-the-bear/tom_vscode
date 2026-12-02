@@ -101,6 +101,7 @@ import { registerNestedProcessCommands } from './services/nestedProcessCommands'
 import { registerSessionsView } from './handlers/sessionsView-handler';
 import { registerVscResourcesView } from './handlers/vscResourcesView-handler';
 import { registerPrerequisitesView } from './handlers/prerequisitesView-handler';
+import { registerPrerequisitesEditor } from './handlers/prerequisitesEditor-handler';
 import { registerProcessEditor } from './handlers/processEditor-handler';
 import { registerProcessTemplateEditor } from './handlers/processTemplateEditor-handler';
 import { registerQuestManagementView } from './handlers/questManagement-handler';
@@ -564,6 +565,8 @@ export async function activate(context: vscode.ExtensionContext) {
     // @TOM VSC: this window's extension helper processes, profiles, heavy settings, and the status-bar total (vscimpb30).
     registerVscResourcesView(context);
     registerPrerequisitesView(context);
+    // The prerequisites.yaml editor the view's Edit and Create open (vscimpb152b).
+    registerPrerequisitesEditor(context);
     // @TOM VSC › TOOL USE (peqa2): every agent tool call recorded in the machine's store, aggregated in the view.
     configureToolUseStore(path.join(context.globalStorageUri.fsPath, 'tool-use', 'calls.jsonl'), {
         windowId: `${vscode.env.sessionId.substring(0, 8)}_${vscode.env.machineId.substring(0, 8)}`,
