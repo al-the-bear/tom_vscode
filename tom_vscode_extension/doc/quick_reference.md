@@ -182,10 +182,11 @@
 - **Reload required**: after another window migrated the `_ai` files, every
   panel of this window shows only that it needs a reload (Reload window, Show
   running prompts); new chat sends are refused, running ones finish.
-- **`_ai` merge drivers**: the extension carries its own drivers for the `_ai`
-  files (live trails, session histories, compacted histories, YAML); the
-  migration merges with them, and git can use them once registered for the
-  `_ai` repository (offered on an upgrade).
+- **`_ai` merge drivers**: the extension carries the drivers for the `_ai`
+  files (live trails, session histories, compacted histories, YAML, quest
+  Markdown by section) — al_the_bear's bundle from
+  `tom_binaries/merge_drivers/`; the migration merges with them, and git can
+  use them once registered for the `_ai` repository (offered on an upgrade).
 - **QUEST MANAGEMENT** (@TOM INFO; `tomAi.showQuestManagement`, @T: Quest
   Management): `_ai/quests.yaml` (every quest: folder, single-quest repo,
   multi-quest repo) with each quest's state here and a details pane; New quest

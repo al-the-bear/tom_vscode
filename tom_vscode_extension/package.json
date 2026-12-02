@@ -999,7 +999,7 @@
     "vscode:prepublish": "npm run compile",
     "clean": "node scripts/clean-out.cjs",
     "compile": "node scripts/build-lock.cjs run --command \"npm run compile\" -- npm run compile:steps",
-    "compile:steps": "npm run clean && tsc -p ./ && node scripts/copy-config.cjs && node scripts/write-build-info.cjs",
+    "compile:steps": "npm run clean && tsc -p ./ && node scripts/copy-config.cjs && node scripts/copy-merge-drivers.cjs && node scripts/write-build-info.cjs",
     "watch": "tsc -watch -p ./",
     "pretest": "npm run compile && npm run typecheck:media",
     "test:tools": "node --test --test-concurrency=1 out/tools/__tests__/*.test.js",

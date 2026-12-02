@@ -7,6 +7,7 @@
  * wherever an edit did not change a value (mergeYamlLayout), and the dry-run
  * diff stays bounded (unifiedDiff).
  *
+ *   (Within seconds: of this process's CPU time, which other processes' load does not stretch.)
  *   LD-1  tomAi_specSetContent with `marked: true` succeeds within seconds; the only lines that change are
  *         the edited value's and the model-version stamp's
  *   LD-2  tomAi_specDecideMarks with `all: accept` succeeds within seconds and leaves the file as a plain
@@ -34,7 +35,11 @@ const SAMPLES = path.resolve(__dirname, '..', '..', '..', '..', '..', 'ai_build'
 const MERIDIAN_YAML = fs.readFileSync(path.join(SAMPLES, 'meridian_order_management.tomspecs.yaml'), 'utf8');
 
 const COPIES = 12_000;
-/** Generous for a loaded machine; the tools take a few seconds on the 16 MB Tom UAM Blueprint. */
+/**
+ * The limit on this process's CPU time (user + system) for one call: the tools take a few seconds on the 16 MB Tom
+ * UAM Blueprint, and the layout-keeping write they guard took minutes before. CPU time, not wall-clock time: other
+ * processes on a loaded machine (other sessions' builds and test runs) slow the clock, not the work.
+ */
 const SECONDS = 30;
 const VALUE = 'SBP/content';
 
@@ -125,9 +130,11 @@ function rootContentLines(text: string): Set<number> {
 
 async function timed<T>(what: string, f: () => Promise<T>): Promise<T> {
     const started = Date.now();
+    const cpu = process.cpuUsage();
     const r = await f();
-    const seconds = (Date.now() - started) / 1000;
-    assert.ok(seconds < SECONDS, `${what} took ${seconds.toFixed(1)} s`);
+    const used = process.cpuUsage(cpu);
+    const seconds = (used.user + used.system) / 1e6;
+    assert.ok(seconds < SECONDS, `${what} took ${seconds.toFixed(1)} s of CPU (${((Date.now() - started) / 1000).toFixed(1)} s on the clock)`);
     return r;
 }
 

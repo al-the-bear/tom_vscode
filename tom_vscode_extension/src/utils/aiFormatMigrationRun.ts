@@ -27,7 +27,7 @@ import { parse, stringify } from 'yaml';
 
 import { AI_FORMAT_VERSION, checkAiFormatVersion, type AiFormatCheck, type AiFormatStamp } from './aiFormatVersion';
 import type { FormatMigrationResult, MergeDriver } from './aiFormatMigration';
-import { makeBuiltinMerger } from './aiMergeDrivers';
+import { makeBuiltinMerger } from './aiMergeDriversBundle';
 
 /** The machine-local stamp's file, under `_ai/local/` (not versioned). */
 export function localStampFile(aiRoot: string, host: string): string {
@@ -141,7 +141,7 @@ export function releaseMigrationLock(aiRoot: string, windowId: string): void {
 // ---------------------------------------------------------------------------
 
 /**
- * The migration's merger: the extension's own `_ai` merge drivers (utils/aiMergeDrivers/, vscimpb142c), no
+ * The migration's merger: the `_ai` merge drivers the extension carries (utils/aiMergeDriversBundle.ts), no
  * git and no registered driver needed. The merged text, or undefined when the driver cannot merge the files
  * (a problem in the report).
  */

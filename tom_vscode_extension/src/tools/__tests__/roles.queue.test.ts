@@ -88,7 +88,7 @@ import { parseInboxItem as parseInboxFile, planInboxConversion, serializeInboxIt
 import { parse as parseYaml } from 'yaml';
 import { cachedTodoRoles } from '../../handlers/queueEditor-handler.js';
 import { LiveTrailWriter, promptHeaderLines } from '../../services/live-trail.js';
-import { mergeTrail } from '../../utils/aiMergeDrivers/trail.js';
+import { aiMergeDrivers } from '../../utils/aiMergeDriversBundle.js';
 import { registerLiveHostPorts } from '../../handlers/hostPortsLive.js';
 // The live tools and services reach the handlers through their ports (services/hostPorts.ts, tools/toolPorts.ts).
 registerLiveHostPorts();
@@ -399,7 +399,7 @@ describe('roles per todo, item and run default', () => {
         const block = (ts: string, role: string, body: string): string => `## \u{1F680} PROMPT ${ts} [direct / opus · role ${role} (todo)]\n\n${body}\n`;
         const ours = `<!-- tom-ai live-trail -->\n\n${block('20261121_100000', 'writer', 'ours')}`;
         const theirs = `<!-- tom-ai live-trail -->\n\n${block('20261121_090000', 'idea_author', 'theirs')}\n${block('20261121_100000', 'writer', 'ours longer')}`;
-        const merged = mergeTrail({ ours, theirs });
+        const merged = aiMergeDrivers().mergeWith('ai-trail', { ours, theirs });
         assert.equal(merged.status, 'merged', JSON.stringify(merged));
         const text = (merged as { text: string }).text;
         assert.equal(promptHeaderLines(text.split('\n')).length, 2, 'two blocks');

@@ -8,7 +8,7 @@
  *        machine's stamp; a second run lists nothing
  *   MR-4 the lock: one window at a time; another live window's lock refuses; a gone window's or a stale lock (older
  *        than 30 minutes) is taken over; this window's own is taken again; released only by its holder
- *   MR-5 the merger is the extension's own drivers, no git: a live trail and its legacy copy merge (both entries,
+ *   MR-5 the merger is the drivers the extension carries (the tom_binaries bundle), no git: a live trail and its legacy copy merge (both entries,
  *        sorted); a broken compacted history is no merge
  *   MR-6 the report: per quest and step, the problems; nothing to do says so
  */

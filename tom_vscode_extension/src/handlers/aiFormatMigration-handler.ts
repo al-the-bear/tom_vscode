@@ -153,7 +153,7 @@ export function applyMigration(d: MigrationPageDeps, now = new Date()): Migratio
     }
     let result: FormatMigrationResult;
     try {
-        // The extension's own merge drivers: no git and no registered driver needed (vscimpb142c).
+        // The merge drivers the extension carries (the tom_binaries bundle): no git and no registered driver needed.
         result = runAiFormatMigration({ aiRoot, hostSlug: d.host(), apply: true, merge: makeMigrationMerger(), ...configPaths(d), ...makeGitUntrack(aiRoot) });
     } catch (e) {
         releaseMigrationLock(aiRoot, d.windowId());

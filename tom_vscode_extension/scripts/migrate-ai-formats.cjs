@@ -11,8 +11,9 @@
  *   --workspace DIR   the workspace root holding `_ai` and `.tom/` (default: found upward from here)
  *
  * Files the session already has are merged the way a reconcile merges, with
- * the extension's own `_ai` merge drivers (src/utils/aiMergeDrivers/): no git
- * and no registered driver needed.
+ * the `_ai` merge drivers the build carries (out/merge_drivers/, from
+ * tom_binaries; src/utils/aiMergeDriversBundle.ts): no git and no registered
+ * driver needed.
  *
  * Last, when nothing is left as a problem, `_ai/format-version.yaml` gets the
  * format version migrated to and the date (src/utils/aiFormatVersion.ts), and

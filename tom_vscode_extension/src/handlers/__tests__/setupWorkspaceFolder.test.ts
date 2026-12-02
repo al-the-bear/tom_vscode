@@ -388,6 +388,9 @@ describe('Setup New Workspace Folder', () => {
         const target = dir('drivers');
         await runSetupWorkspaceFolder(ext, scriptedUi(target, { mergeDrivers: 'global' }));
         assert.match(fs.readFileSync(path.join(target, '_ai', '.gitattributes'), 'utf8'), /merge=ai-trail/);
-        assert.match(fs.readFileSync(cfg, 'utf8'), /\[merge "ai-history-md"\][\s\S]*aiMergeDriverCli\.js\\?" ai-history-md %O %A %B %L %P/);
+        // The bundle the build carries (out/merge_drivers/, from tom_binaries), every one of the six drivers.
+        assert.match(fs.readFileSync(cfg, 'utf8'), /\[merge "ai-history-md"\][\s\S]*out\/merge_drivers\/ai_merge_drivers\.cjs\\?" ai-history-md %O %A %B %L %P/);
+        assert.match(fs.readFileSync(cfg, 'utf8'), /\[merge "ai-md-sections"\][\s\S]*ai_merge_drivers\.cjs\\?" ai-md-sections %O %A %B %L %P/);
+        assert.match(fs.readFileSync(path.join(target, '_ai', '.gitattributes'), 'utf8'), /merge=ai-md-sections/);
     });
 });

@@ -51,7 +51,7 @@ const BUILD_TOOLS = ['buildkit', 'd4rtgen', 'reflectiongenerator', 'testkit'];
 const EXTERNAL_TOOLS = ['typst'];
 const HOST_PLATFORM = `${process.platform}-${process.arch}`;
 
-/** Entries the SOM and CodeSpecs tools load at run time. */
+/** Entries the extension loads at run time (the SOM and CodeSpecs tools, the tool docs, the merge drivers, …). */
 const REQUIRED = [
     'extension/node_modules/tom_som_typescript_runtime/package.json',
     'extension/node_modules/tom_som_typescript_runtime/dist/src/index.js',
@@ -84,6 +84,10 @@ const REQUIRED = [
     'extension/out/services/providerInstaller.js',
     // What @T: Setup New Workspace Folder unpacks (scripts/build-workspace-template.cjs).
     'extension/resources/workspace_template.zip',
+    // The _ai merge drivers (tom_binaries/merge_drivers/, scripts/copy-merge-drivers.cjs): the migration merges with
+    // them and git runs them (src/utils/aiMergeDriversBundle.ts).
+    'extension/out/merge_drivers/ai_merge_drivers.cjs',
+    'extension/out/merge_drivers/ai_merge_drivers.build.json',
 ];
 
 const SOM_PREFIXES = [

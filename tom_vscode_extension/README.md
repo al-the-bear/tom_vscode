@@ -522,12 +522,18 @@ their runs and show **Reload required**: the prompts still running, each with
 Interrupt, and Reload window. Their panels show only that the window needs a
 reload, and new chat sends are refused until it is reloaded.
 
-The migration merges with the extension's own `_ai` merge drivers, so it needs
-neither git nor registered drivers. The same five drivers serve git: the page
-(and Setup New Workspace Folder) registers them — `<VS Code's Node>
-out/utils/aiMergeDriverCli.js <driver> %O %A %B %L %P`, for the `_ai`
-repository or globally — and binds them in `_ai/.gitattributes`; a window
-offers to update them when they point to an older install. In a checkout the same migration runs from the
+The migration merges with the `_ai` merge drivers the extension carries, so it
+needs neither git nor registered drivers. They are al_the_bear's bundle
+`tom_binaries/merge_drivers/ai_merge_drivers.cjs` (built from
+`.claude/skills/_lib/merge_drivers/ts/`), which `npm run compile` copies into
+`out/merge_drivers/`: a build without a tom_binaries checkout beside `tom_ai`
+(or `TOM_MERGE_DRIVERS_DIR`) fails and says so. The same six drivers serve
+git: the page (and Setup New Workspace Folder) registers them — `<VS Code's
+Node> out/merge_drivers/ai_merge_drivers.cjs <driver> %O %A %B %L %P`, for the
+`_ai` repository or globally — and binds them in `_ai/.gitattributes`; the
+fleet skills' registration of the same bundle in tom_binaries counts as the
+same drivers, and a window offers to update drivers that point to an older
+install. In a checkout the same migration runs from the
 command line (in this folder, after `npm run compile`):
 
 ```bash

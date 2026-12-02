@@ -149,6 +149,7 @@ describe('the _ai format migration page', () => {
                 { driver: 'ai-block-history', state: 'other', scope: 'global' },
                 { driver: 'ai-history-json', state: 'missing' },
                 { driver: 'ai-history-md', state: 'missing' },
+                { driver: 'ai-md-sections', state: 'shared', scope: 'global' },
             ],
         };
         const calls: string[] = [];
@@ -158,7 +159,7 @@ describe('the _ai format migration page', () => {
             setUpMergeDrivers: (scope) => { calls.push(scope); if (scope === 'global') { throw new Error('no git'); } return 'Registered.'; },
         };
         const view = mergeDriversView(d, 'note')!;
-        assert.deepEqual(view.lines, ["ai-yaml-smart: this extension's (local)", "ai-trail: an older extension's (to update) (local)", "ai-block-history: another tool's (global)", 'ai-history-json: not registered', 'ai-history-md: not registered']);
+        assert.deepEqual(view.lines, ["ai-yaml-smart: this extension's (local)", 'ai-trail: an older registration (to update) (local)', "ai-block-history: another tool's (global)", 'ai-history-json: not registered', 'ai-history-md: not registered', 'ai-md-sections: the same drivers from tom_binaries/merge_drivers (global)']);
         assert.deepEqual([view.ok, view.repo, view.outdated, view.note], [false, true, true, 'note']);
         assert.equal(setUpMergeDriversFromPage(d, 'local'), 'Registered.');
         assert.equal(setUpMergeDriversFromPage(d, 'global'), 'Not registered: no git');
@@ -173,7 +174,7 @@ describe('the _ai format migration page', () => {
         w.eval(read('main.js'));
         const $ = (id: string): Json => w.document.getElementById(id);
         assert.equal($('fmDrivers').hidden, false);
-        assert.equal($('fmDriverLines').querySelectorAll('li').length, 5);
+        assert.equal($('fmDriverLines').querySelectorAll('li').length, 6);
         assert.equal($('fmDriverNote').textContent, 'note');
         assert.equal($('fmDriversLocal').textContent, 'Update the extension\'s drivers for this repository');
         $('fmDriversLocal').click();

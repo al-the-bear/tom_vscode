@@ -1,19 +1,25 @@
 /**
- * Registering the extension's `_ai` merge drivers in git, and checking them
- * (vscimpb142c). Git merges an `_ai` file with a driver when the `_ai`
- * repository's `.gitattributes` binds it (`merge=ai-trail`, …) and git's
- * config names the driver's command (`merge.<driver>.driver`, in the
- * repository's config or the global one). The extension's command is
+ * Registering the `_ai` merge drivers the extension carries in git, and
+ * checking them (vscimpb142c, vscimpb152aaa). Git merges an `_ai` file with a
+ * driver when the `_ai` repository's `.gitattributes` binds it
+ * (`merge=ai-trail`, …) and git's config names the driver's command
+ * (`merge.<driver>.driver`, in the repository's config or the global one).
+ * The drivers are al_the_bear's bundle `ai_merge_drivers.cjs`
+ * (utils/aiMergeDriversBundle.ts); the extension's command runs its copy in
+ * the build,
  *
- *   <node> "<extension>/out/utils/aiMergeDriverCli.js" <driver> %O %A %B %L %P
+ *   <node> "<extension>/out/merge_drivers/ai_merge_drivers.cjs" <driver> %O %A %B %L %P
  *
  * with VS Code's own Node (`ELECTRON_RUN_AS_NODE=1 "<VS Code helper>"`) in the
  * extension host, or the Node running the script elsewhere.
  *
  * A driver's state: `missing` (git has no command), `current` (this
- * extension's command), `outdated` (an extension's command, but another
- * folder or Node — e.g. after VS Code or the extension moved), `other`
- * (another tool's, e.g. the al_the_bear skills' Python drivers).
+ * extension's command), `shared` (the same bundle from
+ * `tom_binaries/merge_drivers/`, as the al_the_bear fleet skills register it:
+ * the same drivers, left as they are), `outdated` (the extension's drivers,
+ * but another folder or Node — e.g. after VS Code or the extension moved —, a
+ * former extension's `aiMergeDriverCli.js`, or a tom_binaries bundle that is
+ * gone), `other` (another tool's).
  *
  * vscode-free; git runs through an injectable runner.
  */
@@ -22,19 +28,20 @@ import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 
-import { AI_MERGE_DRIVER_NAMES, AI_MERGE_DRIVER_TITLES, type AiMergeDriverName } from './aiMergeDrivers';
+import { AI_MERGE_DRIVERS_FILE, aiMergeDriverNames, aiMergeDrivers, aiMergeDriversBundlePath, type AiMergeDriverName } from './aiMergeDriversBundle';
 
 /** Runs git with `args` in `cwd`; answers stdout, throws on a non-zero exit. */
 export type GitRunner = (args: string[], cwd: string) => string;
 
 export const defaultGitRunner: GitRunner = (args, cwd) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 
-/** The CLI git runs (beside this module in `out/utils/`). */
+/** The program git runs: the bundle in this build (`out/merge_drivers/ai_merge_drivers.cjs`). */
 export function defaultAiMergeDriverCli(): string {
-    return path.join(__dirname, 'aiMergeDriverCli.js');
+    return aiMergeDriversBundlePath();
 }
 
-const CLI_NAME = 'aiMergeDriverCli.js';
+/** The program a former extension registered (its own driver source, before vscimpb152aaa). */
+const FORMER_CLI_NAME = 'aiMergeDriverCli.js';
 
 const slash = (p: string): string => p.replace(/\\/g, '/');
 
@@ -48,7 +55,7 @@ export function driverCommandLine(driver: AiMergeDriverName, cli = defaultAiMerg
     return `${node} "${slash(cli)}" ${driver} %O %A %B %L %P`;
 }
 
-export type DriverState = 'missing' | 'current' | 'outdated' | 'other';
+export type DriverState = 'missing' | 'current' | 'shared' | 'outdated' | 'other';
 
 export interface DriverStatus {
     driver: AiMergeDriverName;
@@ -67,15 +74,27 @@ export interface AiMergeDriverReport {
     drivers: DriverStatus[];
     /** The drivers no `merge=<driver>` line names (`<_ai>/.gitattributes`, and the repository's when `_ai` is a folder in it). */
     unboundDrivers: AiMergeDriverName[];
-    /** Every driver is this extension's and bound. */
+    /** Every driver is this extension's (or the same bundle from tom_binaries) and bound. */
     ok: boolean;
 }
 
-/** The state of a registered command against the expected one. */
-export function classifyDriverCommand(command: string | undefined, expected: string): DriverState {
+/**
+ * The state of a registered command against the expected one. A command running the bundle from a
+ * `tom_binaries/merge_drivers/` folder for the same driver (the fleet skills' registration) is `shared` while that
+ * file is there (`exists`), else `outdated`, as is a command running the bundle or a former extension's CLI from
+ * anywhere else.
+ */
+export function classifyDriverCommand(command: string | undefined, expected: string, exists: (file: string) => boolean = fs.existsSync): DriverState {
     if (!command) { return 'missing'; }
-    if (command.trim() === expected) { return 'current'; }
-    return command.includes(CLI_NAME) ? 'outdated' : 'other';
+    const c = command.trim();
+    if (c === expected) { return 'current'; }
+    const bundle = /"([^"]*ai_merge_drivers\.cjs)"\s+(\S+)\s+%O\b/.exec(c);
+    if (bundle) {
+        const driver = /\s([A-Za-z0-9_-]+)\s+%O %A %B %L %P\s*$/.exec(expected)?.[1];
+        const fromTomBinaries = /(^|\/)tom_binaries\/merge_drivers\/ai_merge_drivers\.cjs$/.test(slash(bundle[1]));
+        return fromTomBinaries && bundle[2] === driver && exists(bundle[1]) ? 'shared' : 'outdated';
+    }
+    return c.includes(FORMER_CLI_NAME) || c.includes(AI_MERGE_DRIVERS_FILE) ? 'outdated' : 'other';
 }
 
 function gitTry(git: GitRunner, args: string[], cwd: string): string | undefined {
@@ -103,7 +122,7 @@ export function checkAiMergeDrivers(aiRoot: string, opts: { git?: GitRunner; cli
     const git = opts.git ?? defaultGitRunner;
     const repoRoot = fs.existsSync(aiRoot) ? repoRootOf(aiRoot, git) : undefined;
     const cwd = repoRoot ?? (fs.existsSync(aiRoot) ? aiRoot : path.dirname(aiRoot));
-    const drivers = AI_MERGE_DRIVER_NAMES.map((driver): DriverStatus => {
+    const drivers = aiMergeDriverNames().map((driver): DriverStatus => {
         const scoped = gitTry(git, ['config', '--show-scope', '--get', `merge.${driver}.driver`], cwd);
         let scope: string | undefined;
         let command: string | undefined;
@@ -118,8 +137,8 @@ export function checkAiMergeDrivers(aiRoot: string, opts: { git?: GitRunner; cli
         return { driver, state, ...(command ? { command } : {}), ...(scope ? { scope } : {}) };
     });
     const bound = boundDrivers(gitattributesTexts(aiRoot, repoRoot));
-    const unboundDrivers = AI_MERGE_DRIVER_NAMES.filter((d) => !bound.has(d));
-    return { aiRoot, repoRoot, drivers, unboundDrivers, ok: drivers.every((d) => d.state === 'current') && !unboundDrivers.length };
+    const unboundDrivers = aiMergeDriverNames().filter((d) => !bound.has(d));
+    return { aiRoot, repoRoot, drivers, unboundDrivers, ok: drivers.every((d) => d.state === 'current' || d.state === 'shared') && !unboundDrivers.length };
 }
 
 /**
@@ -132,16 +151,25 @@ export function installAiMergeDrivers(aiRoot: string, scope: 'local' | 'global',
     if (scope === 'local' && !repoRoot) { throw new Error(`${aiRoot} is in no git repository: register the drivers globally, or make it a repository first.`); }
     const cwd = repoRoot ?? aiRoot;
     const where = scope === 'global' ? ['--global'] : ['--local'];
-    const drivers = opts.only ?? AI_MERGE_DRIVER_NAMES;
+    const drivers = opts.only ?? aiMergeDriverNames();
+    const titles = aiMergeDrivers().AI_MERGE_DRIVER_TITLES;
     for (const d of drivers) {
-        git(['config', ...where, `merge.${d}.name`, AI_MERGE_DRIVER_TITLES[d]], cwd);
+        git(['config', ...where, `merge.${d}.name`, titles[d]], cwd);
         git(['config', ...where, `merge.${d}.driver`, driverCommandLine(d, opts.cli, opts.node)], cwd);
     }
     return drivers;
 }
 
-/** The `.gitattributes` rules of the `_ai` repository for the five drivers (paths relative to `_ai`). */
+/** The `.gitattributes` rules of the `_ai` repository for the six drivers (paths relative to `_ai`). */
 export const AI_GITATTRIBUTES_RULES: ReadonlyArray<{ pattern: string; driver: AiMergeDriverName }> = [
+    { pattern: 'quests/*/overview.*.md', driver: 'ai-md-sections' },
+    { pattern: 'quests/*/deferred.*.md', driver: 'ai-md-sections' },
+    { pattern: 'quests/*/open_topics.*.md', driver: 'ai-md-sections' },
+    { pattern: 'quests/*/references.*.md', driver: 'ai-md-sections' },
+    { pattern: 'quests/*/short_description.*.md', driver: 'ai-md-sections' },
+    { pattern: 'quests/*/quest_documentation_update.*.md', driver: 'ai-md-sections' },
+    { pattern: 'quests/*/progress.*.md', driver: 'ai-md-sections' },
+    { pattern: 'quests/*/memory/facts*.md', driver: 'ai-md-sections' },
     { pattern: 'quests/*/history/compacted_history.md', driver: 'ai-block-history' },
     { pattern: 'quests/*/history/sessions/*/compacted_history.md', driver: 'ai-block-history' },
     { pattern: 'quests/*/live-trail.md', driver: 'ai-trail' },
@@ -194,7 +222,10 @@ export function setUpAiMergeDrivers(aiRoot: string, scope: 'local' | 'global', o
 
 /** One line per driver for a report or a page. */
 export function aiMergeDriverSummary(report: AiMergeDriverReport): string[] {
-    const word: Record<DriverState, string> = { missing: 'not registered', current: "this extension's", outdated: "an older extension's (to update)", other: "another tool's" };
+    const word: Record<DriverState, string> = {
+        missing: 'not registered', current: "this extension's", shared: 'the same drivers from tom_binaries/merge_drivers',
+        outdated: 'an older registration (to update)', other: "another tool's",
+    };
     const lines = report.drivers.map((d) => `${d.driver}: ${word[d.state]}${d.scope ? ` (${d.scope})` : ''}`);
     if (!report.repoRoot) { lines.push('The _ai folder is in no git repository yet: git merges nothing there until it is one.'); }
     if (report.unboundDrivers.length) {
