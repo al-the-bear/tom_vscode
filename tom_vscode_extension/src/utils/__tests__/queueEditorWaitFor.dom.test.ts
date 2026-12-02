@@ -7,8 +7,9 @@
  *        a view shows no line
  *   QE-2 the time left moves on without a redraw (tickWaitForLines)
  *   QE-3 the run tab shows the wait as a state of its own (⏳, vscimpb112): reason, until, time left and since when
- *   QE-4 the host: waitForViewOf builds the view of a sending item only; the `interruptWaitFor` message reaches the
- *        manager (handler source)
+ *   QE-4 the host: waitForViewOf builds the view of a sending item only; its label is the end's time, with the weekday
+ *        when it ends on another local day (checked with the clock fixed at noon and at 23:57, and on the live clock);
+ *        the `interruptWaitFor` message reaches the manager (handler source)
  */
 
 import test, { describe } from 'node:test';
@@ -98,7 +99,26 @@ describe('Prompt Queue editor — a turn waiting in tomAi_waitFor', () => {
         const view = waitForViewOf({ status: 'sending', waitingFor: state } as unknown as QueuedPrompt);
         assert.equal(view?.reason, 'r');
         assert.equal(view?.details, 'd');
+        // The live clock: the end may fall on the next day (between 23:55 and 00:00), then the label names its weekday.
         assert.match(view?.left ?? '', /^until (\w{3} )?\d\d:\d\d \((4|5) min left\)$/);
+        // The rule, with the clock fixed (pefix13): a wait ending today shows the time only, one ending on another
+        // local day its weekday too — at noon and three minutes before midnight (Wednesday 2026-11-18, local time).
+        for (const [now, until, left] of [
+            [new Date(2026, 10, 18, 12, 0), '12:05', 'until 12:05 (5 min left)'],
+            [new Date(2026, 10, 18, 23, 57), 'Thu 00:02', 'until Thu 00:02 (5 min left)'],
+        ] as Array<[Date, string, string]>) {
+            const ending = { ...state, until: new Date(now.getTime() + 5 * 60_000).toISOString() };
+            // Node 22's `enable({apis, now})`; the installed @types/node still describes the older array form.
+            (t.mock.timers as unknown as { enable(o: { apis: string[]; now: number }): void }).enable({ apis: ['Date'], now: now.getTime() });
+            try {
+                const mocked = waitForViewOf({ status: 'sending', waitingFor: ending } as unknown as QueuedPrompt);
+                assert.deepEqual([mocked?.untilLabel, mocked?.left], [until, left], `the clock at ${now.toString()}`);
+            } finally {
+                t.mock.timers.reset();
+            }
+            const given = waitForViewOf({ status: 'sending', waitingFor: ending } as unknown as QueuedPrompt, now.getTime());
+            assert.deepEqual([given?.untilLabel, given?.left], [until, left], `now given: ${now.toString()}`);
+        }
         assert.equal(waitForViewOf({ status: 'pending', waitingFor: state } as unknown as QueuedPrompt), undefined);
         assert.equal(waitForViewOf({ status: 'sending' } as unknown as QueuedPrompt), undefined);
         const host = readFileSync(join(__dirname, '..', '..', '..', 'src', 'handlers', 'queueEditor-handler.ts'), 'utf-8');
