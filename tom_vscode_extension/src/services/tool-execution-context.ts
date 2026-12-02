@@ -14,11 +14,13 @@
  *       // ...
  *   });
  *
- * Tools read the current context via `getCurrentToolContext()`. The
- * implementation is a simple synchronous stack rather than
- * `AsyncLocalStorage` because tools are awaited one at a time in the
- * handler loops.
+ * Tools read the current context via `getCurrentToolContext()`. It is an
+ * `AsyncLocalStorage` context, not a window-wide stack (qr5): several
+ * sessions of a window run tool calls at the same time, and each reads its
+ * own call's context.
  */
+
+import { AsyncLocalStorage } from 'async_hooks';
 
 import type { ChangeSource } from '../managers/chatVariablesStore';
 
@@ -29,19 +31,14 @@ export interface ToolExecutionContext {
     requestId?: string;
 }
 
-const _stack: ToolExecutionContext[] = [];
+const contextStore = new AsyncLocalStorage<ToolExecutionContext>();
 
-/** Push a context, run `fn`, and pop the context — even if `fn` throws. */
+/** Run `fn` with `ctx` as its tool context (the innermost wins when nested). */
 export async function runWithToolContext<T>(ctx: ToolExecutionContext, fn: () => Promise<T>): Promise<T> {
-    _stack.push(ctx);
-    try {
-        return await fn();
-    } finally {
-        _stack.pop();
-    }
+    return contextStore.run(ctx, fn);
 }
 
 /** Return the innermost active context, or `undefined` if none is set. */
 export function getCurrentToolContext(): ToolExecutionContext | undefined {
-    return _stack.length > 0 ? _stack[_stack.length - 1] : undefined;
+    return contextStore.getStore();
 }

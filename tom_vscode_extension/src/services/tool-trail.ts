@@ -19,6 +19,8 @@
  * use from the agent's side.
  */
 
+import { AsyncLocalStorage } from 'async_hooks';
+
 export interface ToolTrailEntry {
     /** Short stable key, e.g. `t14`. The key embeds the call's position in
      *  the session so the model can pass it back to readPastToolResult. */
@@ -308,13 +310,26 @@ export class ToolTrail {
  * time; the past-tool-access tools (list/search/read) fetch it via
  * `getActiveToolTrail()` without importing the handler module directly
  * (avoids a circular dep with tool-executors.ts).
+ *
+ * The trail of the calling send comes first (qr5): each send runs in its own
+ * session's trail ({@link runWithToolTrail}, an `AsyncLocalStorage` context),
+ * so a tool call of one session never reads another session's trail — and so
+ * its session (`callerSession`, `filed_by`, session todos) — when several
+ * sessions of a window run at once. The window-wide pointer (the last session
+ * a send selected) is the fallback outside a send.
  */
 let _activeToolTrail: ToolTrail | undefined;
+const callerTrail = new AsyncLocalStorage<ToolTrail>();
 
 export function setActiveToolTrail(trail: ToolTrail): void {
     _activeToolTrail = trail;
 }
 
 export function getActiveToolTrail(): ToolTrail | undefined {
-    return _activeToolTrail;
+    return callerTrail.getStore() ?? _activeToolTrail;
+}
+
+/** Run `fn` (a send, and every tool call it makes) with `trail` as its session's trail. */
+export function runWithToolTrail<T>(trail: ToolTrail, fn: () => Promise<T>): Promise<T> {
+    return callerTrail.run(trail, fn);
 }

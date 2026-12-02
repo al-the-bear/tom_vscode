@@ -23,6 +23,7 @@
  * our MCP server when the configuration enables them.
  */
 
+import { AsyncLocalStorage } from 'async_hooks';
 import { layoutWorkspaceFolder } from '../utils/workspaceLayout';
 import { registerLiveQuery } from '../services/agentSdkLiveInputs';
 import type { AgentSdkThinkingOptions } from '../utils/thinkingAndEffort';
@@ -645,6 +646,10 @@ function buildMcpServer(
             def.name,
             def.description,
             toRawShape(def.inputSchema),
+            // In the send's own context (qr5): its queue item, run, process
+            // position, role, session and ask owner, whatever context the SDK
+            // calls the handler from.
+            bindToCallContext(
             // Plan mode is checked here too: under bypassPermissions (Tool
             // Approval "Never", every queued prompt) the SDK runs these
             // handlers without asking canUseTool.
@@ -679,7 +684,7 @@ function buildMcpServer(
                 },
                 () => ({ source: 'anthropic', requestId: ctx.requestId }),
                 'agentSdk',
-            ))),
+            )))),
         ),
     );
 
@@ -694,6 +699,34 @@ function buildMcpServer(
         tools: mcpTools,
         alwaysLoad: true,
     });
+}
+
+/**
+ * `handler`, run in the async context it is bound in, whatever context it is
+ * called from (qr5). The SDK calls an MCP tool handler from its own message
+ * handling, whose async context is that of whoever created the stream it reads
+ * — an earlier send of the same session (a walk item before a plain prompt),
+ * or another session's. Bound when the send builds its MCP server, a tool call
+ * reads the send's own context: its queue item (the claim, `filed_by`), run,
+ * process position, role, session (its tool trail) and ask and command owner —
+ * every `AsyncLocalStorage` value at once.
+ */
+export function bindToCallContext<H extends (...args: never[]) => Promise<unknown>>(handler: H): H {
+    const inBindingContext = AsyncLocalStorage.snapshot();
+    return ((...args: Parameters<H>) => inBindingContext(() => handler(...args))) as unknown as H;
+}
+
+/** Every callback of an SDK hook map bound to the send's context ({@link bindToCallContext}). */
+export function bindHooks<M extends object>(hooks: M): M {
+    const out: Record<string, unknown> = {};
+    for (const [event, entries] of Object.entries(hooks as Record<string, unknown>)) {
+        out[event] = Array.isArray(entries)
+            ? entries.map((entry: { hooks?: Array<(...args: never[]) => Promise<unknown>> }) => (Array.isArray(entry?.hooks)
+                ? { ...entry, hooks: entry.hooks.map((h) => bindToCallContext(h)) }
+                : entry))
+            : entries;
+    }
+    return out as M;
 }
 
 /**
@@ -1072,7 +1105,8 @@ async function runAgentSdkAttempt(
     const offeredTools = params.queueRun === true ? queueRunTools(tools) : tools;
     const mcpServer = buildMcpServer(sdk, offeredTools, context);
     const approvalMode = params.toolApprovalMode ?? 'always';
-    const canUseToolFn = makeCanUseTool(offeredTools, context, approvalMode, params.interactiveQuestions);
+    // Bound to the send's context like the tool handlers (qr5): its approvals and questions are the send's own.
+    const canUseToolFn = bindToCallContext(makeCanUseTool(offeredTools, context, approvalMode, params.interactiveQuestions));
 
     // The prompt goes in as a stream that stays open until the CLI is really
     // done — see agent-sdk-input-channel.ts for why a string prompt killed
@@ -1230,8 +1264,8 @@ async function runAgentSdkAttempt(
             ...(params.agents && Object.keys(params.agents).length > 0 ? { agents: params.agents } : {}),
             // A queue run refuses detaching Bash commands (a hook: canUseTool is not asked in bypass mode).
             ...(params.queueRun === true
-                ? { hooks: withSoftInterruptHold(withDetachGuard(sdkHooks as Parameters<typeof withDetachGuard>[0]), `mcp__${MCP_SERVER_NAME}__`), disallowedTools: [...QUEUE_RUN_DISALLOWED_BUILT_INS] }
-                : (Object.keys(sdkHooks).length > 0 ? { hooks: sdkHooks } : {})),
+                ? { hooks: bindHooks(withSoftInterruptHold(withDetachGuard(sdkHooks as Parameters<typeof withDetachGuard>[0]), `mcp__${MCP_SERVER_NAME}__`)), disallowedTools: [...QUEUE_RUN_DISALLOWED_BUILT_INS] }
+                : (Object.keys(sdkHooks).length > 0 ? { hooks: bindHooks(sdkHooks) } : {})),
             // The installed Anthropic provider's Claude CLI for this platform.
             ...cliOption(),
             // Makes the CLI report `session_state_changed`, whose `idle` is the

@@ -50,7 +50,7 @@ import {
 import { TrailService, type TrailSubsystem } from '../services/trailService';
 import { nextFreeToolResultIndex } from '../services/sessionStorage';
 import { ANTHROPIC_SUBSYSTEM } from '../services/trailSubsystems';
-import { ToolTrail, setActiveToolTrail, type ToolTrailEntry } from '../services/tool-trail';
+import { ToolTrail, runWithToolTrail, setActiveToolTrail, type ToolTrailEntry } from '../services/tool-trail';
 import { LiveTrailWriter, type PromptSource } from '../services/live-trail';
 import { livePromptRole } from '../services/queueRoleContext';
 import { QuestRefreshStore } from '../managers/questRefreshStore';
@@ -1629,11 +1629,16 @@ export class AnthropicHandler {
      * The send owns the questions its tool calls ask (services/askOwners.ts):
      * those still open when it ends — stopped, aborted, failed — are cancelled,
      * so their panels close with it; when it is cancelled, at once (vscimpb78).
+     * It runs in its session's tool trail (qr5): its tool calls read their own
+     * session, not the one another send selected meanwhile; an isolated
+     * sub-agent send keeps its caller's.
      */
     async sendMessage(options: AnthropicSendOptions): Promise<AnthropicSendResult> {
+        const owned = (): Promise<AnthropicSendResult> =>
+            runAsAskOwner(() => runAsCommandOwner(randomUUID(), () => this.sendMessageOwned(options)), options.cancellationToken);
         try {
             // The send owns the questions its tools ask and the command streams they start.
-            return await runAsAskOwner(() => runAsCommandOwner(randomUUID(), () => this.sendMessageOwned(options)), options.cancellationToken);
+            return await (options.isolated ? owned() : runWithToolTrail(this.toolTrailFor(options.sessionKey || DEFAULT_AGENT_SDK_SESSION_KEY), owned));
         } finally {
             // After each send: the stored tool results are pruned to their retention (vscimpb49) —
             // the trigger needs no scheduler. Off the send's path, so the answer is not held up.

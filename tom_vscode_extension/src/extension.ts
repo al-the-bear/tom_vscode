@@ -9,13 +9,13 @@
 import { installTodoOnDone } from './handlers/todoOnDoneLive';
 import { registerLiveHostPorts } from './handlers/hostPortsLive';
 import { currentTodoFiledBy, setTodoFiledByContextProvider } from './managers/questTodoManager';
+import { liveTodoFiledByContext } from './handlers/todoFiledByLive';
 import { currentInteractionRun, currentQueueItemId } from './services/userWaits';
 import { configureNotificationLog } from './services/notificationLog';
 import { getCurrentToolContext } from './services/tool-execution-context';
 import { registerNotificationsView } from './handlers/notifications-handler';
 import { refreshUserNotifications, registerUserNotificationsView } from './handlers/userNotifications-handler';
 import { callerSession } from './tools/session-param';
-import { currentProcessRun } from './services/processRunContext';
 import { registerQuestNotesPanel } from './handlers/questNotesPanel-handler';
 import { registerSendToLlmCommands } from './handlers/sendToLlm-handler';
 import { setToolCallLogSink, setToolCallRecorder } from './utils/toolCallLog';
@@ -1010,17 +1010,7 @@ export async function activate(context: vscode.ExtensionContext) {
     // A completed todo's `on_done`: carried out by the extension (ww_a_collab-5).
     installTodoOnDone();
     // `filed_by` of a todo the tools or the todo panel file: where the call runs.
-    setTodoFiledByContextProvider(() => {
-        const quest = WsPaths.getWorkspaceQuestId();
-        const item = PromptQueueManager.instance.getById(currentQueueItemId() ?? '');
-        return {
-            windowQuest: quest === 'default' ? undefined : quest,
-            session: callerSession(),
-            run: currentProcessRun()?.run ?? item?.run,
-            claim: item?.todoClaim ? { quest: item.todoClaim.questId, id: item.todoClaim.todoId } : undefined,
-            sender: item?.from ? { quest: item.from.quest, run: item.from.run } : undefined,
-        };
-    });
+    setTodoFiledByContextProvider(() => liveTodoFiledByContext());
     // A process step ends with its queue: the queue's process-move markers move the process.
     installProcessMoveMarkers();
     registerNestedProcessCommands(context);

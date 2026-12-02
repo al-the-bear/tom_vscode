@@ -220,7 +220,7 @@ describe('a cancelled send ends the tool call it is blocked in', () => {
         } finally {
             handler.getClient = savedClient;
         }
-        assert.match(src('handlers', 'anthropic-handler.ts'), /return await runAsAskOwner\(\(\) => runAsCommandOwner\(randomUUID\(\), \(\) => this\.sendMessageOwned\(options\)\), options\.cancellationToken\);/);
+        assert.match(src('handlers', 'anthropic-handler.ts'), /runAsAskOwner\(\(\) => runAsCommandOwner\(randomUUID\(\), \(\) => this\.sendMessageOwned\(options\)\), options\.cancellationToken\);/);
         fs.rmSync(base, { recursive: true, force: true });
     });
 });
