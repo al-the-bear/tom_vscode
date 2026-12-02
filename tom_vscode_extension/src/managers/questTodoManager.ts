@@ -829,15 +829,40 @@ function nodeToTodo(node: YAMLMap, sourceFile?: string): QuestTodoItem {
 // ============================================================================
 
 /**
- * Read all todos from a single file.
+ * The todos of each file as last parsed, keyed by path and checked against the
+ * file's stat (mtime, ctime, size, inode): a todo file of thousands of lines
+ * takes hundreds of ms to parse, and the queue editor's state asks for the
+ * same files many times per build (one `findTodoById` per item and stage).
+ */
+const todoFileCache = new Map<string, { stamp: string; items: QuestTodoItem[] }>();
+const TODO_FILE_CACHE_MAX = 200;
+
+function todoFileStamp(st: fs.Stats): string {
+    return `${st.mtimeMs}:${st.ctimeMs}:${st.size}:${st.ino}`;
+}
+
+/** Forget the parsed todo files (tests; a write that keeps the stat would not need it). */
+export function clearTodoFileCache(): void { todoFileCache.clear(); }
+
+/**
+ * Read all todos from a single file. Parsed once per version of the file; each
+ * call gets its own copies, so a caller changing them changes nothing else.
  */
 export function readTodoFile(filePath: string): QuestTodoItem[] {
-    if (!fs.existsSync(filePath)) { return []; }
+    let st: fs.Stats;
+    try { st = fs.statSync(filePath); } catch { todoFileCache.delete(filePath); return []; }
+    if (!st.isFile()) { return []; }
+    const stamp = todoFileStamp(st);
+    const cached = todoFileCache.get(filePath);
+    if (cached && cached.stamp === stamp) { return structuredClone(cached.items); }
     const doc = loadDocument(filePath);
     const todosNode = doc.get('todos', true);
-    if (!isSeq(todosNode)) { return []; }
     const basename = path.basename(filePath);
-    return todosNode.items.filter(isMap).map((n: YAMLMap) => nodeToTodo(n, basename));
+    const items = isSeq(todosNode) ? todosNode.items.filter(isMap).map((n: YAMLMap) => nodeToTodo(n, basename)) : [];
+    todoFileCache.delete(filePath);
+    if (todoFileCache.size >= TODO_FILE_CACHE_MAX) { todoFileCache.delete(todoFileCache.keys().next().value as string); }
+    todoFileCache.set(filePath, { stamp, items });
+    return structuredClone(items);
 }
 
 /**
