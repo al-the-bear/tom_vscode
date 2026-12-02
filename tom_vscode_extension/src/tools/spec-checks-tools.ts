@@ -124,6 +124,20 @@ export function specCoverageImpl(deps: SpecChecksDeps, input: SpecCoverageInput)
     }));
 }
 
+/**
+ * Copies the other documents of [documentAbs]'s set (the `*.tomspecs.yaml` beside it) into [dir], read only: the
+ * check renders the staged copy as its set renders it, and the set is the folder the copy lies in.
+ */
+function copySetSiblings(documentAbs: string, dir: string): void {
+    const folder = path.dirname(documentAbs);
+    if (!fs.existsSync(folder)) { return; }
+    for (const name of fs.readdirSync(folder)) {
+        const from = path.join(folder, name);
+        if (!name.endsWith('.tomspecs.yaml') || from === documentAbs || fs.existsSync(path.join(dir, name))) { continue; }
+        if (fs.statSync(from).isFile()) { fs.copyFileSync(from, path.join(dir, name)); }
+    }
+}
+
 /** Input errors (a path outside the workspace) answer like the check's own refusals. */
 async function guarded(work: () => Promise<string>): Promise<string> {
     try { return await work(); } catch (e) { return missingOrFailure(e); }
@@ -145,6 +159,7 @@ export function specImportAnswersImpl(deps: SpecChecksDeps, input: SpecImportAns
     return guarded(() => withScratch(deps, async (dir) => {
         const yaml = { ...stage(deps, dir, input.file, path.basename(input.file)), expectedRevision: input.expectedRevision };
         const md = stage(deps, dir, input.rendition, path.basename(input.rendition));
+        copySetSiblings(yaml.abs, dir);
         // The check writes the copies (the YAML in place, the rendition regenerated); the store writes the files.
         const run = await runnerOf(deps)('import-answers', [...(input.allowOtherEdits ? ['--allow-other-edits'] : []), yaml.copy, md.copy], {});
         const report = readSpecCheckRun('import-answers', run);

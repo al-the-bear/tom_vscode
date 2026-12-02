@@ -250,14 +250,15 @@ describe('TomSpecs process checks', () => {
     test('SK-6: Tom UAM gives what the binary gives', async (t) => {
         const why = cannotRun(path.join(UAM, 'checks'));
         if (why) { t.skip(why); return; }
-        const B = 'tom_uam/tom_specs/phase2_solution_blueprint';
+        const B = 'tom_uam/tom_specs/documents';
+        const P2 = 'tom_uam/tom_specs/phase2_solution_blueprint';
         const live = deps({ wsRoot: WORKSPACE });
         const cases: Array<[string, Promise<string>, string[]]> = [
             ['required-fields', specRequiredFieldsImpl(live, { file: `${B}/tom_uam.sbp.tomspecs.yaml` }), [`${B}/tom_uam.sbp.tomspecs.yaml`]],
             ['feature-register', specFeatureRegisterImpl(live, { file: `${B}/tom_uam.sbp.tomspecs.yaml` }), [`${B}/tom_uam.sbp.tomspecs.yaml`]],
             ['blueprint-coverage', specBlueprintCoverageImpl(live, { file: `${B}/tom_uam.sbp.tomspecs.yaml` }), [`${B}/tom_uam.sbp.tomspecs.yaml`]],
             ['authorization', specAuthorizationCheckImpl(live, { file: `${B}/tom_uam.sbp.tomspecs.yaml` }), [`${B}/tom_uam.sbp.tomspecs.yaml`]],
-            ['question-register', specQuestionRegisterImpl(live, { file: `${B}/tom_uam.sbp.tomspecs.yaml`, index: `${B}/clarifications.sbp.md` }), [`${B}/tom_uam.sbp.tomspecs.yaml`, `${B}/clarifications.sbp.md`]],
+            ['question-register', specQuestionRegisterImpl(live, { file: `${B}/tom_uam.sbp.tomspecs.yaml`, index: `${P2}/clarifications.sbp.md` }), [`${B}/tom_uam.sbp.tomspecs.yaml`, `${P2}/clarifications.sbp.md`]],
             ['project-idea-coverage', specProjectIdeaCoverageImpl(live, { projectIdea: 'tom_uam/tom_specs/phase1_project_idea/project_idea.tom_uam.md', file: `${B}/tom_uam.sbp.tomspecs.yaml` }),
                 ['tom_uam/tom_specs/phase1_project_idea/project_idea.tom_uam.md', `${B}/tom_uam.sbp.tomspecs.yaml`]],
         ];

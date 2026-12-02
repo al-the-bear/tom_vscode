@@ -197,8 +197,11 @@ function renderStripped(deps: SpecToolDeps, loaded: ReturnType<typeof loadDocume
     const plain = loaded.document.toMarkdown(model, loaded.root.type);
     const schemaId = /^<!-- docspec: ([^/\s]+)\/\S+ -->/.exec(plain)?.[1] ?? null;
     const schema: DocSpecsSchema | null = schemaId && deps.service.schemaIds.includes(schemaId) ? deps.service.schema(schemaId) : null;
+    // The readable rendition links its set: the documents beside the file, by file name, only where they hold the section.
+    const set = deps.store.setLinkContext(loaded.document, loaded.root, loaded.filePath);
     const result = SpecDocumentStrip.strip(loaded.document, options, {
         model, schema, rootType: loaded.root.type, source: readableSource(loaded.filePath, loaded.revision),
+        documentFiles: set.documentFiles, linkTargets: set.linkTargets,
     });
     const summary = stripSummary(result);
     let markdown: string | null = result.readable;

@@ -33,7 +33,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
-import { SpecDocument, SpecEditor, SomEditability } from 'tom_som_typescript_runtime';
+import { SpecDocument, SpecEditor, SomEditability, yamlEncode } from 'tom_som_typescript_runtime';
 import { SomModelService } from '../som-model-service.js';
 import { SomDocumentStore, SomDocumentError, nodeSomDocumentIo } from '../som-document-store.js';
 import { olderSameMajor, renderedMarkdown, stampOf, withStamp } from '../../tools/__tests__/_somSamples.js';
@@ -86,6 +86,24 @@ async function refusal(promise: Promise<unknown>): Promise<SomDocumentError> {
 }
 
 describe('SomDocumentStore', () => {
+    test('SD-SET: a rendition links its set by file name alone, only where the other document holds the section; alone, nothing outside itself', () => {
+        const dir = fs.mkdtempSync(path.join(tmp, 'set-'));
+        fs.writeFileSync(path.join(dir, 'acme.sbp.tomspecs.yaml'), MERIDIAN_YAML);
+        const rsp = new SpecDocument();
+        const item = rsp.addListItem('RSP/functionalRequirements/FRE-REQU-LST', 'FRE-REQU-ORDER-CAPTURE');
+        rsp.setHeadline(item, 'Order capture');
+        const rspRoot = service.model.roots.find((r) => r.sectionId === 'RSP')!;
+        fs.writeFileSync(path.join(dir, 'acme.rsp.tomspecs.yaml'), yamlEncode(rsp, service.metaTree(rspRoot.type), service.modelVersion, null));
+        const loaded = store().load(path.join(dir, 'acme.sbp.tomspecs.yaml'));
+        const md = store().renderInSet(loaded.document, loaded.root, path.join(dir, 'acme.sbp.tomspecs.md'));
+        assert.match(md, /\]\(acme\.rsp\.tomspecs\.md#FRE-REQU-ORDER-CAPTURE\)/);
+        const files = new Set([...md.matchAll(/\]\(([^)#\s]+)#/g)].map((m) => m[1]));
+        assert.deepEqual([...files], ['acme.rsp.tomspecs.md'], 'the other document by its file name, no path');
+        assert.ok(md.includes('RSP FRE-REQU-SYNC-PRICING') && !md.includes('[RSP FRE-REQU-SYNC-PRICING]'), 'a requirement the RSP lacks stays plain text');
+        const alone = store().renderInSet(loaded.document, loaded.root, path.join(tmp, 'alone', 'x.tomspecs.md'));
+        assert.doesNotMatch(alone, /\]\([^)#\s]+#/, 'alone: no link outside itself');
+    });
+
     test('SD-1: a YAML file loads', () => {
         const p = write('sd1.tomspecs.yaml', MERIDIAN_YAML);
         const doc = store().load(p);

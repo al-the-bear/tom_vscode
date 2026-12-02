@@ -47,6 +47,10 @@ import * as fs from 'fs';
 import * as path from 'path';
 import {
     SpecDocument,
+    SpecDocumentMarkdown,
+    SpecSetRenditionMember,
+    renderSpecDocumentSet,
+    specRenditionAnchors,
     SomEditability,
     somEditabilityFor,
     staleReviewPaths,
@@ -200,11 +204,70 @@ function formatOf(filePath: string): SomDocumentFormat {
         `${path.basename(filePath)} is not a SOM document file: expected *.tomspecs.yaml or a SOM-rendered *.tomspecs.md.`);
 }
 
+/** The rendition file name of a document file: `x.tomspecs.yaml` → `x.tomspecs.md` (a Markdown file keeps its name). */
+export function renditionFileName(filePath: string): string {
+    return path.basename(filePath).replace(/\.yaml$/, '.md');
+}
+
 export class SomDocumentStore {
     constructor(
         private readonly service: SomModelService = SomModelService.instance,
         private readonly io: SomDocumentIo = nodeSomDocumentIo,
     ) {}
+
+    /**
+     * The other documents of the set `filePath` belongs to: the `*.tomspecs.yaml`
+     * beside it, by rendition file name, a document of `root`'s own root left
+     * out (tom_specs_model_rules.md §9.7: the documents of a set lie in one
+     * folder). A file that does not load is left out.
+     */
+    private siblingMembers(filePath: string, root: SpecRoot): SpecSetRenditionMember[] {
+        const dir = path.dirname(filePath);
+        if (!fs.existsSync(dir)) { return []; }
+        const own = path.resolve(filePath);
+        const out: SpecSetRenditionMember[] = [];
+        for (const name of fs.readdirSync(dir).sort()) {
+            const f = path.join(dir, name);
+            if (!name.endsWith('.tomspecs.yaml') || path.resolve(f) === own) { continue; }
+            try {
+                const loaded = this.load(f);
+                if (loaded.root.type === root.type) { continue; }
+                out.push(new SpecSetRenditionMember(renditionFileName(f), loaded.document, loaded.root));
+            } catch {
+                // Not a document of the set; rendered without it.
+            }
+        }
+        return out;
+    }
+
+    /**
+     * The rendition of `document` (root `root`) for the file at `filePath`, as
+     * its set renders it: the other documents beside it linked by file name
+     * alone, and only to sections they hold (SOM §11.11).
+     */
+    renderInSet(document: SpecDocument, root: SpecRoot, filePath: string): string {
+        const file = renditionFileName(filePath);
+        const members = [new SpecSetRenditionMember(file, document, root), ...this.siblingMembers(filePath, root)];
+        return renderSpecDocumentSet(this.service.model, members, { render: new Set([file]) }).get(file)!;
+    }
+
+    /**
+     * What a readable rendition of the file at `filePath` needs to link its set:
+     * the set's file names by root and every document's anchors.
+     */
+    setLinkContext(document: SpecDocument, root: SpecRoot, filePath: string): { documentFiles: Record<string, string>; linkTargets: Map<string, Set<string>> } {
+        const members = [new SpecSetRenditionMember(renditionFileName(filePath), document, root), ...this.siblingMembers(filePath, root)];
+        const key = (r: SpecRoot): string => r.sectionId ?? r.type;
+        const documentFiles: Record<string, string> = {};
+        for (const m of members) { documentFiles[key(m.root)] = m.file; }
+        const linkTargets = new Map<string, Set<string>>();
+        for (const m of members) {
+            linkTargets.set(key(m.root), specRenditionAnchors(
+                new SpecDocumentMarkdown(this.service.model, m.document, { documentFiles }).exportRoot(m.root),
+            ));
+        }
+        return { documentFiles, linkTargets };
+    }
 
     /** Load a SOM document file. Throws SomDocumentError for a missing, unknown or unparsable file. */
     load(filePath: string): LoadedSomDocument {
@@ -273,7 +336,7 @@ export class SomDocumentStore {
         }
         const text = format === 'yaml'
             ? yamlEncode(loaded.document, this.service.metaTree(loaded.root.type), this.service.modelVersion, null)
-            : loaded.document.toMarkdown(this.service.model, loaded.root.type);
+            : this.renderInSet(loaded.document, loaded.root, targetPath);
         const before = exists ? this.io.read(targetPath) : '';
         const result = {
             written: false,
@@ -349,7 +412,7 @@ export class SomDocumentStore {
                 throw new SomDocumentError('encode', `The document cannot be written as YAML: ${(e as Error).message}`);
             }
         }
-        const markdown = loaded.document.toMarkdown(this.service.model, loaded.root.type);
+        const markdown = this.renderInSet(loaded.document, loaded.root, loaded.filePath);
         return stamp ? markdown.replace(DOCSPEC_HEADER, (_m, schema: string) => `<!-- docspec: ${schema}/${stamp} -->`) : markdown;
     }
 

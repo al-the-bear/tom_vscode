@@ -286,7 +286,7 @@ export const SPEC_WRITE_ANSWERS_TOOL: SharedToolDefinition<SpecWriteAnswersInput
         type: 'object',
         properties: {
             ...INPUT_PROPS,
-            output: { type: 'string', description: 'The answers.md to write, e.g. `<spec-root>/phase2_solution_blueprint/02_Deepening/answers.md`.' },
+            output: { type: 'string', description: 'The answers.md to write, e.g. `<spec-root>/phase2_solution_blueprint/02_Deepening/answers.md` (a step folder).' },
             overwrite: { type: 'boolean', description: 'Replace an existing file whose text differs. Default false.' },
             dryRun: { type: 'boolean', description: 'Return the diff and the text without writing. Default false.' },
         },

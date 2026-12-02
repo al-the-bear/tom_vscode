@@ -124,6 +124,20 @@ describe('TomSpecs document-set tools', () => {
         assert.equal(SPEC_COMMANDS['sync-report'], ':spec-sync-report');
     });
 
+    test('SY-2b: a spec root with documents/ reads its set there, not the older phase folders', async () => {
+        specRoot();
+        put('uam2/tom_specs/documents/tom_uam.sbp.tomspecs.yaml', SBP);
+        put('uam2/tom_specs/documents/tom_uam.rsp.tomspecs.yaml', RSP);
+        put('uam2/tom_specs/documents/tom_uam.rsp.tomspecs.md', '# rendition\n');
+        put('uam2/tom_specs/phase3_detailed_specifications/03_01_01_Questions Round/tom_uam.rsp.tomspecs.yaml', RSP);
+        const r = recorder(() => ok());
+        const answer = await parse(specSyncReportImpl(deps(r.runner), { specRoot: 'uam2/tom_specs' }));
+        assert.deepEqual(answer.documents.map((d: Json) => d.file), [
+            'uam2/tom_specs/documents/tom_uam.rsp.tomspecs.yaml',
+            'uam2/tom_specs/documents/tom_uam.sbp.tomspecs.yaml',
+        ]);
+    });
+
     test('SY-2: the set', async () => {
         const root = specRoot();
         const r = recorder(() => ok());

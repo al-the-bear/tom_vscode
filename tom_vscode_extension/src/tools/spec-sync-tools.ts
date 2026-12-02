@@ -25,7 +25,9 @@
  * `expectedRevision` writes onto exactly what was reported.
  *
  * Which documents form the set: `files`, or `specRoot` — every
- * `*.tomspecs.yaml` / `*.docspecs.yaml` directly in its
+ * `*.tomspecs.yaml` / `*.docspecs.yaml` directly in its `documents/`
+ * (tom_specs_model_rules.md §9.7: the documents of a set lie in one folder);
+ * a spec root without one is read in the older layout, directly in its
  * `phase2_solution_blueprint/` and `phase3_detailed_specifications/`, never in
  * the step folders below them (they hold copies of the same documents).
  */
@@ -55,8 +57,15 @@ export interface SpecSyncDeps extends SpecToolDeps {
 const runnerOf = (deps: SpecSyncDeps): SpecSyncRunner => deps.runSync ?? ((command, args) => runSpecSync(command, args));
 const importRunnerOf = (deps: SpecSyncDeps): SpecImportRunner => deps.runImport ?? ((args) => runSpecChecks('import-answers', args));
 
-/** The phase folders of a spec root whose documents form the set. */
+/** The folder of a spec root that holds its documents of record. */
+export const SPEC_DOCUMENTS_FOLDER = 'documents';
+/** The phase folders of a spec root in the older layout, read when it has no `documents/`. */
 export const SPEC_SET_FOLDERS = ['phase2_solution_blueprint', 'phase3_detailed_specifications'] as const;
+
+/** The folders whose documents form the set of `root`: its `documents/`, else the older phase folders. */
+export function specSetFolders(root: string): readonly string[] {
+    return fs.existsSync(path.join(root, SPEC_DOCUMENTS_FOLDER)) ? [SPEC_DOCUMENTS_FOLDER] : SPEC_SET_FOLDERS;
+}
 const SET_FILE = /\.(tomspecs|docspecs)\.yaml$/;
 
 /** A refusal before anything ran: answered like the command's own. */
@@ -73,7 +82,8 @@ export function setFiles(deps: SpecToolDeps, input: { files?: string[]; specRoot
     if (hasFiles) { return input.files!.map((f) => resolveInput(deps, f)); }
     const root = resolveInput(deps, input.specRoot!);
     const found: string[] = [];
-    for (const folder of SPEC_SET_FOLDERS) {
+    const folders = specSetFolders(root);
+    for (const folder of folders) {
         const dir = path.join(root, folder);
         if (!fs.existsSync(dir)) { continue; }
         // Directly in the phase folder only: the step folders below hold copies of the same documents.
@@ -83,7 +93,7 @@ export function setFiles(deps: SpecToolDeps, input: { files?: string[]; specRoot
     }
     found.sort((a, b) => a.localeCompare(b));
     if (!found.length) {
-        throw new SyncInputError('usageError', `No *.tomspecs.yaml or *.docspecs.yaml directly in ${SPEC_SET_FOLDERS.join(' or ')} of ${toWorkspacePath(deps, root)}.`);
+        throw new SyncInputError('usageError', `No *.tomspecs.yaml or *.docspecs.yaml directly in ${folders.join(' or ')} of ${toWorkspacePath(deps, root)}.`);
     }
     return found;
 }
@@ -615,7 +625,10 @@ export function specPrefillImpl(deps: SpecSyncDeps, input: SpecPrefillInput): Pr
             } else if (input.specRoot) {
                 const blueprint = blueprintOf(deps, files);
                 if (!blueprint) { throw new SyncInputError('setRefused', 'The set has no Blueprint to name the target after.', { refusal: 'noBlueprint' }); }
-                target = path.join(resolveInput(deps, input.specRoot), 'phase3_detailed_specifications', prefillTargetName(blueprint, root.sectionId ?? root.type));
+                // Beside the set's other documents: documents/, or the older layout's Phase 3 folder.
+                const specRoot = resolveInput(deps, input.specRoot);
+                const folder = specSetFolders(specRoot)[0] === SPEC_DOCUMENTS_FOLDER ? SPEC_DOCUMENTS_FOLDER : 'phase3_detailed_specifications';
+                target = path.join(specRoot, folder, prefillTargetName(blueprint, root.sectionId ?? root.type));
             } else {
                 throw new SyncInputError('usageError', '`target` is required with `files` (the default is named under `specRoot`).');
             }
@@ -794,7 +807,7 @@ const SET_PARAMS = {
     },
     specRoot: {
         type: 'string',
-        description: 'The spec root of the tom_specs process (e.g. `tom_uam/tom_specs`): the set is every `*.tomspecs.yaml` / `*.docspecs.yaml` directly in `phase2_solution_blueprint/` and `phase3_detailed_specifications/`, never in their step folders. Or pass `files`.',
+        description: 'The spec root of the tom_specs process (e.g. `tom_uam/tom_specs`): the set is every `*.tomspecs.yaml` / `*.docspecs.yaml` directly in its `documents/` (in the older layout, directly in `phase2_solution_blueprint/` and `phase3_detailed_specifications/`, never in their step folders). Or pass `files`.',
     },
     pairs: {
         type: 'array',
@@ -867,7 +880,7 @@ export const SPEC_PREFILL_TOOL: SharedToolDefinition<SpecPrefillInput> = {
     name: 'tomAi_specPrefill',
     displayName: 'TomSpecs: Prefill',
     description:
-        'Start a Phase 3 document from the Blueprint (tomspecs :spec-prefill): every pair it holds nothing of yet filled once, then its derived places; a filled pair is skipped, so a second run writes nothing. `root` (`RSP`, or the type); `target` — default under `specRoot`: `phase3_detailed_specifications/<project>.<abbreviation>.tomspecs.yaml` (the project from the Blueprint\'s file name); required with `files`. An existing target of another root: `rootMismatch`; a new one appearing meanwhile: `exists`. Answers `{ok, created, written, file, revision, filledPairs, skippedPairs, findingCount, findings}`: the agent\'s work list.'
+        'Start a Phase 3 document from the Blueprint (tomspecs :spec-prefill): every pair it holds nothing of yet filled once, then its derived places; a filled pair is skipped, so a second run writes nothing. `root` (`RSP`, or the type); `target` — default under `specRoot`: `documents/<project>.<abbreviation>.tomspecs.yaml` (in the older layout `phase3_detailed_specifications/…`) (the project from the Blueprint\'s file name); required with `files`. An existing target of another root: `rootMismatch`; a new one appearing meanwhile: `exists`. Answers `{ok, created, written, file, revision, filledPairs, skippedPairs, findingCount, findings}`: the agent\'s work list.'
         + STAGED + SET_REFUSALS + FIRST_LOOK,
     tags: TAGS,
     readOnly: false,
