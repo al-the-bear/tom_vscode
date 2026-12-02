@@ -1,0 +1,16 @@
+# What the VS Code repository beyond the Tom AI extension (which has its own prerequisites.yaml) needs beyond Dart: Node.js for tom_vscode_workflow. No secrets.
+# Format: _agent_guidelines/prerequisites_yaml.md (root guidelines); schema: the Tom AI extension's
+# prerequisites.schema.json.
+formatVersion: 1
+sections:
+  - id: tom_vscode_workflow
+    title: tom_vscode_workflow (TOM Tracker)
+    description: >-
+      A VS Code extension in TypeScript: `npm run compile` (tsc), its tests and reinstall_for_testing.sh go through npm.
+    secrets: []
+    tools:
+      - id: node
+        title: Node.js with npm
+        command: node
+        description: Compiles, lints and packages the extension.
+        obtain: Install nvm, then `nvm install 22`; or https://nodejs.org.
