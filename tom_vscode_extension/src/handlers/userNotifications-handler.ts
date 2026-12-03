@@ -56,7 +56,7 @@ import { qaNewCounts } from '../services/qaPageData';
 import { answerRowAsk, answerRowDecisions, revealRowMdAsk, rowAskView, rowDecisions, type RowAskView, type RowDecision, type TodoAccess } from '../services/inlineAnswers';
 import { findTodoById, updateTodo } from '../managers/questTodoManager';
 import { WsPaths } from '../utils/workspacePaths';
-import { bringWindowToFront, frontableWindows, handleBringToFrontMessage } from './windowFront';
+import { bringWindowToFront, entryFrontWindowResolver, frontableWindows, handleBringToFrontMessage } from './windowFront';
 
 export const USER_NOTIFICATIONS_VIEW_ID = 'tomAi.userNotifications';
 /** The Q&A editor's command and its alias (handlers/qaPanel-handler.ts), by id: the two handlers do not import each other. */
@@ -241,7 +241,9 @@ class UserNotificationsViewProvider implements vscode.WebviewViewProvider {
             if (!this.view.visible) { this.stale = true; return; }
             this.stale = false;
             // `frontable`: the windows a row's icon can bring to the front (vscimpb172).
-            void this.view.webview.postMessage({ type: 'state', rows: rowsWithAnswers(rows, thisWindowId()), open, thisWindow: thisWindowId(), frontable: frontableWindows(), qa: windowQaCounts() });
+            // `frontWindow`: the window a row's icon brings forward, the live one of its quest after a reload (vscimpb172a).
+            const front = entryFrontWindowResolver(thisWindowId());
+            void this.view.webview.postMessage({ type: 'state', rows: rowsWithAnswers(rows, thisWindowId()).map((r) => ({ ...r, frontWindow: front(r.windowId, r.quest) })), open, thisWindow: thisWindowId(), frontable: frontableWindows(), qa: windowQaCounts() });
         } catch (error) {
             reportException('userNotifications.post', error);
         }

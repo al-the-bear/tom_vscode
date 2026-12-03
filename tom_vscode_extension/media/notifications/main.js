@@ -73,7 +73,7 @@
             return '<div class="event" data-id="' + esc(g.id) + '" title="' + esc(details) + '">'
                 + '<div class="event-line"><span class="time">' + esc(time(g.last)) + '</span>'
                 // The icon brings the event's window to the front (vscimpb172); the text opens the details.
-                + windowFrontIconHtml({ icon: g.icon, iconClass: 'type-' + g.type, windowId: g.windowId, thisWindow: state.thisWindow, frontable: state.frontable || [], label: g.windowQuest })
+                + windowFrontIconHtml({ icon: g.icon, iconClass: 'type-' + g.type, windowId: g.frontWindow || g.windowId, thisWindow: state.thisWindow, frontable: state.frontable || [], label: g.windowQuest })
                 + '<span class="text">' + esc(g.line) + '</span>'
                 + (g.count > 1 ? '<span class="count">' + g.count + '</span>' : '') + '</div>'
                 + (open[g.id] ? '<div class="details">' + esc(details) + '</div>' : '')

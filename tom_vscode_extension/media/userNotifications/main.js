@@ -109,7 +109,7 @@
             }
             return '<div class="row ' + esc(r.state) + '" data-id="' + esc(r.id) + '">'
                 // The icon brings the row's window to the front (vscimpb172); the text opens the details.
-                + '<div class="row-line">' + windowFrontIconHtml({ icon: r.icon, iconClass: 'type-' + r.type, windowId: r.windowId, thisWindow: state.thisWindow, frontable: state.frontable || [], label: r.quest })
+                + '<div class="row-line">' + windowFrontIconHtml({ icon: r.icon, iconClass: 'type-' + r.type, windowId: r.frontWindow || r.windowId, thisWindow: state.thisWindow, frontable: state.frontable || [], label: r.quest })
                 + '<span class="title" title="' + esc(r.title) + '">' + esc(r.title) + '</span>'
                 + stateBadge(r)
                 + answerBtn + continueBtn

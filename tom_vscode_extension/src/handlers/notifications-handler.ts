@@ -20,7 +20,7 @@ import { registerGatedWebviewViewProvider } from './webviewViewGate';
 import { reportException } from './handler_shared.js';
 import { loadWebviewHtml } from '../utils/webviewLoader';
 import { notificationLogFile, readNotificationEvents } from '../services/notificationLog';
-import { frontableWindows, handleBringToFrontMessage } from './windowFront';
+import { entryFrontWindowResolver, frontableWindows, handleBringToFrontMessage } from './windowFront';
 import {
     NOTIFICATION_TYPES, NOTIFICATION_TYPE_INFO, filterNotifications, groupDetails, groupLine, groupNotifications, notificationWindows,
     type NotificationFilters, type NotificationType,
@@ -92,6 +92,7 @@ class NotificationsViewProvider implements vscode.WebviewViewProvider {
             const events = file ? readNotificationEvents(file) : [];
             const filters = this.filters;
             const me = thisWindowId();
+            const front = entryFrontWindowResolver(me);
             const groups = groupNotifications(filterNotifications(events, filters)).slice(0, MAX_LINES).map((g) => ({
                 id: g.id,
                 type: g.type,
@@ -100,8 +101,10 @@ class NotificationsViewProvider implements vscode.WebviewViewProvider {
                 last: g.last,
                 line: groupLine(g),
                 details: groupDetails(g),
-                // The window of its newest event: its icon brings that window to the front (vscimpb172).
+                // The window of its newest event: its icon brings that window to the front (vscimpb172), the
+                // live window of its quest when that one was reloaded since (vscimpb172a).
                 windowId: g.members[g.members.length - 1].windowId,
+                frontWindow: front(g.members[g.members.length - 1].windowId, g.members[g.members.length - 1].quest),
                 windowQuest: g.members[g.members.length - 1].quest,
             }));
             const windows = notificationWindows(events).map((w) => ({ ...w, isThisWindow: w.windowId === me }));

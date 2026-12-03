@@ -92,6 +92,22 @@ export function frontableWindowIds(states: readonly HeartbeatState[], nowMs: num
     return states.map((s) => s.windowId).filter((id): id is string => !!id && !!windowWorkspaceUri(states, id, nowMs));
 }
 
+/**
+ * The window an entry's icon brings to the front (vscimpb172a). A window's id changes with every reload (it is made
+ * from the VS Code session), so an entry written before a reload names an id that is gone although its window is
+ * open again. The entry's own window while it is alive; else, by the entry's quest, this window when it works on that
+ * quest (`thisWindowId`: its icon is then the plain one), else the first live window that does; else the entry's own
+ * id (gone).
+ */
+export function entryFrontWindow(states: readonly HeartbeatState[], windowId: string, quest: string | undefined, thisWindowId: string, nowMs: number): string {
+    const own = states.find((s) => s.windowId === windowId);
+    if (own && isWindowAlive(own, nowMs)) { return windowId; }
+    if (!quest) { return windowId; }
+    const live = states.filter((s) => !!s.windowId && (s.activeQuest || s.workspace) === quest && isWindowAlive(s, nowMs));
+    if (live.some((s) => s.windowId === thisWindowId)) { return thisWindowId; }
+    return live[0]?.windowId ?? windowId;
+}
+
 export function windowWorkspaceUri(states: readonly HeartbeatState[], windowId: string, nowMs: number): string | undefined {
     const state = states.find((s) => s.windowId === windowId);
     return state && isWindowAlive(state, nowMs) && typeof state.workspaceUri === 'string' && state.workspaceUri ? state.workspaceUri : undefined;

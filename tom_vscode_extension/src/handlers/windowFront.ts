@@ -1,16 +1,24 @@
 /**
  * Bring another VS Code window of this machine to the front. VS Code has no
  * API to focus a window; opening the workspace a window already has open
- * brings that window to the front instead of opening a second one
- * (`vscode.openFolder` with `forceNewWindow`). Each window records what it has
- * open in its heartbeat (`workspaceUri`: its workspace file, else its first
- * folder; utils/windowHeartbeat.ts), and {@link bringWindowToFront} looks it
- * up there (vscimpb182; the icon clicks of vscimpb172 use the same lookup).
+ * brings that window to the front instead of opening a second one. That is
+ * done with the running VS Code's `code` CLI (`<appRoot>/bin/code`): tried live
+ * (vscimpb172a), it focuses the window, where `vscode.openFolder` with
+ * `forceNewWindow` opened no second window but left the focus where it was;
+ * `openFolder` stays the fallback (no CLI, a workspace that is no file). Each
+ * window records what it has open in its heartbeat (`workspaceUri`: its
+ * workspace file, else its first folder; utils/windowHeartbeat.ts), and
+ * {@link bringWindowToFront} looks it up there (vscimpb182; the icon clicks of
+ * vscimpb172 use the same lookup).
  */
 
+import { spawn } from 'child_process';
+import * as fs from 'fs';
+import * as path from 'path';
+import { fileURLToPath } from 'url';
 import * as vscode from 'vscode';
 import { loadAllWindowStates } from './windowStatusPanel-handler';
-import { frontableWindowIds, windowWorkspaceUri } from '../utils/windowHeartbeat';
+import { entryFrontWindow, frontableWindowIds, windowWorkspaceUri, type HeartbeatState } from '../utils/windowHeartbeat';
 
 /** This window's `workspaceUri` heartbeat field: its workspace file, else its first folder; none without either. */
 export function windowWorkspaceField(): { workspaceUri?: string } {
@@ -21,6 +29,17 @@ export function windowWorkspaceField(): { workspaceUri?: string } {
 /** The windows of this machine an entry's icon can bring to the front now (alive, their workspace known). */
 export function frontableWindows(now = Date.now()): string[] {
     try { return frontableWindowIds(loadAllWindowStates(), now); } catch { return []; }
+}
+
+/**
+ * For one refresh of a page: an entry's window, by its id and quest, as its icon brings it to the front — the live
+ * window of the entry's quest when the window that wrote it was reloaded since (utils/windowHeartbeat.ts
+ * `entryFrontWindow`). The window states are read once.
+ */
+export function entryFrontWindowResolver(thisWindowId: string, now = Date.now()): (windowId: string, quest?: string) => string {
+    let states: ReturnType<typeof loadAllWindowStates> = [];
+    try { states = loadAllWindowStates(); } catch { /* none readable: every entry keeps its own id */ }
+    return (windowId, quest) => entryFrontWindow(states, windowId, quest, thisWindowId, now);
 }
 
 /**
@@ -37,14 +56,53 @@ export async function handleBringToFrontMessage(msg: unknown, bring: (windowId: 
     return true;
 }
 
+/** The running VS Code's command-line launcher: `<appRoot>/bin/code`, `code.cmd` on Windows. */
+export function codeCliPath(appRoot: string, platform: NodeJS.Platform = process.platform): string {
+    return platform === 'win32' ? path.win32.join(appRoot, 'bin', 'code.cmd') : path.posix.join(appRoot, 'bin', 'code');
+}
+
+/** Start the CLI and let it go (it hands the workspace to the running VS Code and exits). */
+function runDetached(cli: string, args: string[]): void {
+    const child = process.platform === 'win32'
+        // A .cmd runs through cmd.exe; the paths quoted, the line passed as it is.
+        ? spawn('cmd.exe', ['/d', '/s', '/c', `"${[cli, ...args].map((a) => `"${a}"`).join(' ')}"`], { detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true })
+        : spawn(cli, args, { detached: true, stdio: 'ignore' });
+    child.on('error', () => { /* nothing to report: the click simply did nothing */ });
+    child.unref();
+}
+
+/** What {@link bringWindowToFront} reads and runs (a test stands in). */
+export interface BringToFrontDeps {
+    states: () => readonly HeartbeatState[];
+    appRoot: string;
+    platform: NodeJS.Platform;
+    exists: (file: string) => boolean;
+    run: (cli: string, args: string[]) => void;
+    openFolder: (uri: string) => Promise<void>;
+}
+
+const liveBringToFrontDeps = (): BringToFrontDeps => ({
+    states: loadAllWindowStates,
+    appRoot: vscode.env.appRoot,
+    platform: process.platform,
+    exists: (f) => fs.existsSync(f),
+    run: runDetached,
+    openFolder: async (uri) => { await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.parse(uri), { forceNewWindow: true }); },
+});
+
 /**
- * Bring window `windowId` to the front by opening its workspace again. Answers
- * false when its workspace is not known (the window is gone, or runs an older
+ * Bring window `windowId` to the front by opening its workspace again: through the running VS Code's `code` CLI,
+ * else `vscode.openFolder`. Answers false when its workspace is not known (the window is gone, or runs an older
  * build that does not record it).
  */
-export async function bringWindowToFront(windowId: string, now = Date.now()): Promise<boolean> {
-    const uri = windowWorkspaceUri(loadAllWindowStates(), windowId, now);
+export async function bringWindowToFront(windowId: string, now = Date.now(), deps: BringToFrontDeps = liveBringToFrontDeps()): Promise<boolean> {
+    const uri = windowWorkspaceUri(deps.states(), windowId, now);
     if (!uri) { return false; }
-    await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.parse(uri), { forceNewWindow: true });
+    const cli = codeCliPath(deps.appRoot, deps.platform);
+    if (uri.startsWith('file:') && deps.exists(cli)) {
+        deps.run(cli, [fileURLToPath(uri)]);
+        return true;
+    }
+    await deps.openFolder(uri);
     return true;
 }
