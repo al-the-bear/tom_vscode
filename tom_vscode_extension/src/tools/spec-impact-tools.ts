@@ -20,7 +20,7 @@ import * as path from 'path';
 import { specImpactLevel, specImpactWalk, specImpactWalkMarkdown } from 'tom_som_typescript_runtime';
 import type { SpecDocument, SpecImpactFolder, SpecImpactRootWalk } from 'tom_som_typescript_runtime';
 import type { SharedToolDefinition } from './shared-tool-registry';
-import { failure, json, liveDeps, resolveInput, toWorkspacePath, type SpecToolDeps } from './spec-tool-common';
+import { FIRST_LOOK, PATH_PARAM_HINT, failure, json, liveDeps, resolveInput, toWorkspacePath, type SpecToolDeps } from './spec-tool-common';
 import { specSetFolders } from './spec-sync-tools';
 
 export interface SpecImpactWalkInput {
@@ -190,16 +190,14 @@ export const SPEC_IMPACT_WALK_TOOL: SharedToolDefinition<SpecImpactWalkInput> = 
     description:
         'The impact walk of a change (tom_specs change mode, Phase 0 › impact): every section of every document root of '
         + 'the model, filled or not, the roots the project never created included (`present: false`), each row with its '
-        + 'path, section-id chain, kind (root, complex, section, list, item, template — an empty list\'s `<list>/*`), '
-        + 'class, values, items and CodeSpecs routing; and the project\'s level (documents, extracts, gate record, IR, '
-        + 'gates, tests, code, the phases reached). The documents: `files`, or those of `specRoot` (`*.tomspecs.yaml` '
-        + 'directly in its `documents/`; in the older layout in `phase2_solution_blueprint/` and '
-        + '`phase3_detailed_specifications/`); two of one root are refused (`duplicateRoot`). `roots` keeps those roots\' '
-        + 'rows (the walk and the level still cover all; an unknown one `unknownRoot`); `filled`, `routing` and `path` '
-        + 'narrow the rows; `limit` (200) / `offset` page them. `out` writes the whole Markdown table of the selected '
-        + 'roots and § Level to a workspace file (refused when it is dirty in an editor). Answers `{ok, documents: '
-        + '{rootType: file}, level, roots: [{type, sectionId, present, rows, filled}], rows, total, nextOffset, out?}`. '
-        + 'Command line: `tomspecs :spec-impact-walk`.',
+        + 'path, section-id chain, kind (an empty list\'s `<list>/*` a template), class, values, items and CodeSpecs '
+        + 'routing; and the project\'s level (documents, extracts, IR, gates, tests, code, the phases reached). Documents: '
+        + '`files`, or those of `specRoot` (`*.tomspecs.yaml` in its `documents/`, in the older layout its phase folders); '
+        + 'two of one root are refused (`duplicateRoot`). `roots` keeps those roots\' rows (walk and level still cover '
+        + 'all; an unknown one `unknownRoot`); `filled`, `routing`, `path` narrow the rows; `limit` (200) / `offset` page '
+        + 'them. `out` writes the whole Markdown table of the selected roots and § Level to a workspace file. Answers '
+        + '`{ok, documents: {rootType: file}, level, roots: [{type, sectionId, present, rows, filled}], rows, total, '
+        + 'nextOffset, out?}`. Command line: `tomspecs :spec-impact-walk`.' + FIRST_LOOK,
     tags: ['tomspecs', 'tom-ai-chat'],
     readOnly: true,
     inputSchema: {
@@ -212,7 +210,7 @@ export const SPEC_IMPACT_WALK_TOOL: SharedToolDefinition<SpecImpactWalkInput> = 
             roots: { type: 'array', items: { type: 'string' }, description: 'Only these roots\' rows (types or section ids, e.g. `SBP`), in the answer and in `out`.' },
             filled: { type: 'boolean', description: 'true: only rows holding values; false: only empty ones.' },
             routing: { type: 'string', enum: [...IMPACT_ROUTINGS], description: 'Only rows with this CodeSpecs routing.' },
-            path: { type: 'string', description: 'Only rows at or below this document path.' },
+            path: { type: 'string', description: `Only rows at or below this document path. ${PATH_PARAM_HINT}` },
             limit: { type: 'number', description: `Rows per page. Default ${IMPACT_WALK_DEFAULT_LIMIT}, max ${IMPACT_WALK_MAX_LIMIT}.` },
             offset: { type: 'number', description: 'The first row of the page; the previous answer\'s `nextOffset`. Default 0.' },
             out: { type: 'string', description: 'A workspace file the whole Markdown table of the selected roots and § Level is written to, e.g. a round folder\'s `walk/impact_walk.md`.' },
