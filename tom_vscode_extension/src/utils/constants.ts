@@ -227,6 +227,8 @@ export const AVAILABLE_LLM_TOOLS = [
     'tomAi_specPrefill',
     'tomAi_specDeriveFields',
     'tomAi_specRenameId',
+    // TomSpecs change mode: the impact walk
+    'tomAi_specImpactWalk',
     // CodeSpecs (Phase 4: spec → code-generation inputs)
     'tomAi_specCodeSpecsAreas',
     'tomAi_specCodeSpecsRouting',

@@ -462,6 +462,8 @@ function inputs(): Record<string, Input> {
         tomAi_specImportAnswers: { file: SPEC, rendition: 'specs/meridian.md', dryRun: true },
         // The document set of the one sandbox document: its own findings, every pair not started.
         tomAi_specSyncReport: { files: [SPEC] },
+        // The impact walk of the one sandbox document: every other root absent; the answer only, no `out`.
+        tomAi_specImpactWalk: { files: [SPEC], roots: ['SBP'], limit: 5 },
         // The document-set writes as dry runs on the one sandbox document: nothing is written.
         tomAi_specBackfill: { files: [SPEC], dryRun: true },
         tomAi_specPrefill: { files: [SPEC], root: 'RSP', target: 'specs/meridian.rsp.tomspecs.yaml', dryRun: true },

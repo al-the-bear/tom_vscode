@@ -904,6 +904,7 @@ did not decode back to the document: nothing is written).
 | ---- | ----------- | --------- | ------ | ---------- | --------- |
 | `tomAi_specBackfill` | The Phase 3 documents' values into the Blueprint as plain values (`:spec-backfill`): no marks, no author; writes the Blueprint only, staged. `path` narrows it to a Blueprint path. A set holding marks is refused (`setHasMarks`). `changes` (value, element added / removed, derived, revision), `left` (the findings it does not resolve, with their reason), `leftCountsByCode`, `validation`, `rendition`; `dryRun` the diff. Approval. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_specDeriveFields` | The derived places of one document (`:spec-derive-fields`): inverses, extracted links, derived values, summaries, counts; as review marks signed `agent_<role>` (default; `author`, `at`) or plain (`marked: false`). `dryRun` with `changeCount: 0` is the check "nothing left to derive". Approval. | ✅ | ✅ | ⚪ | ✅ |
+| `tomAi_specImpactWalk` | The impact walk of a change (tom_specs change mode, Phase 0 › impact), in-process on tom_som_typescript_runtime (`specImpactWalk`; the command line's `:spec-impact-walk`): every section of every document root of the model, filled or not, the roots the project never created included (`present: false`), with path, section-id chain, kind, class, values, items and CodeSpecs routing; and the project's level (documents, extracts, gate record, IR, gates, tests, code, the phases reached). `files` or `specRoot` (its `documents/`, in the older layout its phase folders); `roots`, `filled`, `routing`, `path` narrow the rows, `limit` (200) / `offset` page them; `out` writes the whole Markdown table of the selected roots and § Level. Read-only. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_specPrefill` | A Phase 3 document started from the Blueprint (`:spec-prefill`): every pair it holds nothing of filled once, then its derived places; `root`, `target` (default under `specRoot`: `<project>.<abbreviation>.tomspecs.yaml`). Filled, never overwritten (`rootMismatch`, `exists`); `findings` are the agent's work list. Approval. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_specRenameId` | A section id renamed in every document of the set at once (`:spec-rename-id`): the item's id and every link naming it; refused when `to` exists. Every changed document staged and written. Approval. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_specSyncReport` | The document-set validation (`:spec-sync-report`): pair by pair, the Blueprint against the Phase 3 documents, and each document's own findings (`validateDocument`, `validateLinks`). Read-only. `documents` with name, file, root, revision, model version and `dirty` (open with unsaved changes: reported, not refused); `countsByCode` / `countsByResolution` / `findingCount` cover the whole set; `codes`, `resolutions`, `includeInfo` filter the listed findings, `limit` (200) / `offset` page them; `output` writes the full report JSON (a gate's evidence). One document in `files`: its link check, every pair not started. | ✅ | ✅ | ⚪ | ✅ |
@@ -1735,6 +1736,24 @@ One node of a TomSpecs document with its values. A value leaf (content, scalar, 
 **Arguments:**
 
 - `path`: A document path: the root section id, then field segments (a field's @SectionId, else its name) and list items `<LIST>-<n>`, e.g. `SBP/introductionAndScope/requirements/functionalRequirements/FRE-REQU-LST-1`. Take paths from tomAi_specOutline rather than composing them.
+
+### `tomAi_specImpactWalk`
+
+The starting table of a change's impact evaluation (the `tom_specs` process in change mode, Phase 0 › impact › 01-walk): every section of every document root of the model for a specification, filled or not, and the roots the project never created as well (walked over an empty document, `present: false`), so that nothing the SOM covers is missed. In-process on tom_som_typescript_runtime (`specImpactWalk`, `specImpactLevel`, `specImpactWalkMarkdown`); outside VS Code the same walk is `tomspecs :spec-impact-walk`.
+
+Rows: one per class node (the root, each `complex` and `section` field, each list item) and one per list with its item count; an empty list of class elements gets one `template` row `<list>/*` with what a new item holds below it. Each row: `path`, `chain` (the section-id chain, outer first, joined by ` > `), `kind` (root, complex, section, list, item, template), `className`, `depth`, `filled`, `values`, `items`, `routing` (feedsCode, feedsProcess, feedsNothing, documentRoot, unrouted), `routingValues`, `routingDeclaredAt`. The level: `documents` (every root, present or not), `projectIdea`, `extracts`, `gateRecord`, `ir`, `gates`, `tests`, `code`, `phasesReached`, `phasesLeftOut` (Phases 7–8 are not visible on disk).
+
+**Answer:** `{ok, documents: {<rootType>: <file>}, level, roots: [{type, sectionId, present, rows, filled}], rows: [...the page...], total, nextOffset, out?}`; `total` counts the rows the filters keep, `nextOffset` is null on the last page. Refused: neither `specRoot` nor `files`, a missing file or folder (`usageError`), two documents of one root (`duplicateRoot`), an unknown root (`unknownRoot`, the model's roots named), an `out` dirty in an editor (`dirtyInEditor`).
+
+**Arguments:**
+
+- `specRoot`: the spec root of the tom_specs process (e.g. `tom_uam/tom_specs`). Its documents are the `*.tomspecs.yaml` directly in its `documents/` (in the older layout, directly in `phase2_solution_blueprint/` and `phase3_detailed_specifications/`, never in the step folders below them); its files give the level. Required unless `files`.
+- `files`: the documents to walk instead, one per root; each is read through the document store (an editor's buffer when open), its root from its `document:` key.
+- `tests`, `code`: folders of the project's tests and code, each reported present or absent (Phases 5 and 6). Omitted: not given (`null` in the level).
+- `roots`: only these roots' rows (types or section ids), in the answer and in `out`; the walk and the level still cover every root.
+- `filled`: true keeps the rows holding values, false the empty ones. `routing`: only rows with that routing. `path`: only rows at or below that document path.
+- `limit` (default 200, at most 2000) and `offset`: the page.
+- `out`: a workspace file the whole Markdown table of the selected roots and § Level is written to (`filled`, `routing`, `path` and the page narrow the answer only), e.g. a round folder's `walk/impact_walk.md`; written through the store when it exists.
 
 ### `tomAi_specInsertComment`
 
