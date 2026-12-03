@@ -93,8 +93,8 @@ function Write-TomNoDartWarning([string]$Reason, [bool]$FromSource) {
     Write-Host $rule -ForegroundColor Red
 }
 
-# The closing block of a VSIX packaged with binaries from the binaries layer
-# (create_currentbinaries_vsix.ps1, create_fleetcompiled_vsix.ps1): the VSIX
+# The closing block of the per-platform VSIX (create_all_vsix.ps1, from the
+# binaries layer; one platform's, built from source, by create_windows_vsix.ps1): the VSIX
 # and template paths, the binaries it carries per platform, and each binary's
 # build stamp and freshness. $Platforms: comma-separated, '' for the default set.
 function Write-TomLayerVsixSummary([string]$Dir, [string]$Platforms) {

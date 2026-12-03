@@ -183,13 +183,36 @@ blocks (CLAUDE.md and its mirror end with the workspace's own part, which the
 template leaves out) and without list items or table rows linking to a
 left-out file (`templateFileData`, `EXCLUDED_PATHS`).
 
-**Packaging without installing** (private distribution): `create_vsix.sh` /
-`.ps1` build from source with the Dart binaries for this platform,
-`create_vsix_nodart.sh` / `.ps1` without the Dart step; both run
-`install_extension.*` in its package-only mode (`--package-only` / `-PackageOnly` / `TOM_PACKAGE_ONLY=1`:
-no uninstall, no prompt, no `code --install-extension`). They end with the
-VSIX path, the template path and the per-platform report of
-`check-vsix-contents.cjs`. Tests: `createVsixScripts.test.ts` (CS-1 – CS-5).
+**Packaging without installing** (private distribution), five scripts, all
+through `install_extension.*` in its package-only mode (`--package-only` /
+`-PackageOnly` / `TOM_PACKAGE_ONLY=1`: no uninstall, no prompt, no
+`code --install-extension`), each packing one VSIX per platform
+(`TOM_SPLIT_PLATFORMS=1`, below):
+
+- **`create_all_vsix.sh` / `.ps1`** — the three platforms' VSIX from the
+  binaries layer, no Dart step: the layer is the workspace's `tom_binaries`
+  checkout, `--layer <dir>` (`-Layer`), or with `--clone` (`-Clone`, or when
+  neither exists) a fresh shallow clone of the public `al-the-bear/tom_binaries`
+  into `.tom_binaries/` (never reset: removed and cloned again). It runs
+  `binaries-layer.cjs sync` (a fast-forward of the layer checkout only; a dirty
+  or diverged layer refused), then `binaries-layer.cjs require --platforms
+  darwin-arm64,linux-x64,win32-x64` (a missing `tom_bs` / `tomspecs` refused),
+  then one package-only run with `TOM_LAYER_BINARIES=1`, `TOM_LAYER_PLATFORMS`
+  and `TOM_LAYER_NO_SYNC=1`.
+- **`create_macos_vsix.sh`, `create_linux_vsix.sh`** (through
+  `scripts/create_platform_vsix.sh`) **and `create_windows_vsix.ps1`** — this
+  host's platform only: the platform checked first (`uname -s` / `uname -m`;
+  `$IsWindows` and `PROCESSOR_ARCHITECTURE`), a wrong one refused naming the
+  script for this machine; the Dart SDK required; a from-source package-only run
+  (`TOM_BRIDGE_FROM_SOURCE=1`), which puts the binaries into the layer
+  (`publish`) where `create_all_vsix` takes them. A fresh `bin.staging/` holds
+  only this platform, so one `tom-ai-extension-<platform>.vsix` is packed.
+
+They end with the VSIX paths, the template path, the per-platform report of
+`check-vsix-contents.cjs --target` and `binaries-layer.cjs report`. Tests:
+`createVsixScripts.test.ts` (CS-1 – CS-7: the order of the steps, create_all's
+refusals run for real on a throw-away layer, the platform check run with a faked
+`uname`, the old scripts' names gone).
 
 **The VSIX as a download.** Every `create_*_vsix` script (sh and ps1) ends
 with `scripts/vsix-release.cjs` (`tom_release_precheck` / `tom_release_publish`
@@ -199,10 +222,11 @@ checkout is clean and pushed (the release must name a commit anyone can check
 out); at its end `publish` uploads the VSIX files as assets of the GitHub
 Release `vscode-extension-latest` of `al-the-bear/tom_binaries` (`gh release
 create` the first time, `gh release upload --clobber` and `gh release edit`
-after): the multi-platform scripts' per-platform VSIX each as its own asset,
-`tom-ai-extension-<platform>.vsix` (`--vsix` once per file), `create_vsix`'s
-single VSIX as `tom-ai-extension.vsix`, which stays in the release beside
-them so older links keep working — links
+after): each per-platform VSIX as its own asset,
+`tom-ai-extension-<platform>.vsix` (`--vsix` once per file; a file naming no
+platform is refused) — `create_all_vsix` three, a single-platform script one,
+the other assets kept and listed (a leftover single `tom-ai-extension.vsix` as
+an older build no longer made) — links
 https://github.com/al-the-bear/tom_binaries/releases/download/vscode-extension-latest/tom-ai-extension-<platform>.vsix —
 and writes `vscode_extension/vsix/README.md` there (commit, date, size,
 script, one download per platform with the Dart binaries and build tools it
@@ -211,14 +235,16 @@ pushed in the tom_binaries checkout, else through the GitHub API. Skipped with
 a warning, the VSIX left local and the script still succeeding: `--no-release`
 / `-NoRelease`, a dirty or unpushed checkout, HEAD moved during the build, no
 `gh`, no login that may push. Before bundling from the layer, `install_extension.*`
-runs `binaries-layer.cjs sync` (`TOM_LAYER_NO_SYNC=1` skips it). Tests:
-`vsixRelease.test.ts` (VR-1 – VR-6), `binariesLayer.test.ts` (BL-7).
+runs `binaries-layer.cjs sync`, a refusal fatal (`TOM_LAYER_NO_SYNC=1` skips it;
+`create_all_vsix` syncs itself first). Tests: `vsixRelease.test.ts` (VR-1 –
+VR-6), `binariesLayer.test.ts` (BL-7, BL-13).
 
-**One VSIX per platform.** `create_currentbinaries_vsix.*`,
-`create_fleetcompiled_vsix.*` and `create_layerbinaries_vsix.*` set
+**One VSIX per platform.** Every `create_*_vsix` script sets
 `TOM_SPLIT_PLATFORMS=1` (with package-only; `install_extension.*` refuses it
-otherwise): after bundling every platform's binaries into `bin/<platform>/`,
-`scripts/vsix-split.cjs package` runs, for each platform `bin/` holds,
+otherwise): after `bin/<platform>/` is filled (every platform's from the layer,
+or this host's built from source), `scripts/vsix-split.cjs package` first
+removes the per-platform VSIX of platforms it does not pack (an earlier run's),
+then runs, for each platform `bin/` holds,
 `vsce package --target <platform> --ignoreFile .vsix-split/vscodeignore-<platform>
 -o tom-ai-extension-<platform>.vsix` (the ignore file is `.vscodeignore` plus
 the other platforms' `bin/<p>/**`; nothing is moved; it lives outside `out/`, which each
@@ -226,8 +252,8 @@ the other platforms' `bin/<p>/**`; nothing is moved; it lives outside `out/`, wh
 `check-vsix-contents.cjs <vsix> --target <platform>` (another platform's `bin/`
 fails it). The summary (`tom_print_layer_vsix_summary` / `Write-TomLayerVsixSummary`)
 lists every VSIX (`tom_platform_vsixes` / `Get-TomPlatformVsixes`, `vsix-split.cjs
-list`). `create_vsix.*` and `compile_and_install.*` keep one VSIX without a
-target. Tests: `vsixSplit.test.ts` (VS-1 – VS-6).
+list`). `compile_and_install.*` keeps one VSIX without a target. Tests:
+`vsixSplit.test.ts` (VS-1 – VS-7).
 
 **Typst in the layer.** `md_export`'s PDF engine is not built here: `node scripts/binaries-layer.cjs typst
 <version>` downloads Typst's official release for each of `DEFAULT_PLATFORMS`, checks each archive against the
@@ -237,7 +263,7 @@ with the build tools (`EXTERNAL_TOOLS`), its `typst.bundle.json` naming the rele
 passes it to md_export (`--typst`). Run it again with a newer version to update it.
 
 **The binaries layer** (`tom_binaries/tom/<platform>/`): every from-source build
-(`TOM_BRIDGE_FROM_SOURCE=1`: `compile_and_install.*`, `create_vsix.*`) ends its
+(`TOM_BRIDGE_FROM_SOURCE=1`: `compile_and_install.*` and the single-platform create scripts) ends its
 Dart part with `node scripts/binaries-layer.cjs publish`: it copies this host's
 `tom_bs`, the clitool binary `tomspecs` with its `<name>.build.json` and, when it was built, `md_export` with
 `md_export.build.json` (a hash of tom_md_export's lib/, bin/ and pubspec.yaml, CRLF normalised; its untracked
@@ -268,32 +294,13 @@ is current when its `bridgeSourceHash` is the bridge sources' hash here
 each clitool binary through its stamp's source hash against
 `codespecs-binary-stamp.cjs`'s `sourceHash` (of that binary) now.
 
-On top of it, two private-distribution scripts:
-`create_currentbinaries_vsix.sh` / `.ps1` (this host's binaries built with
-`--binaries-only`, then one `--package-only` run with `TOM_LAYER_BINARIES=1`)
-and `create_fleetcompiled_vsix.sh` / `.ps1`, which first runs
-`scripts/fleet-binaries.cjs`: the `build: true` hosts of the `fleet_hosts`
-registry (`al_the_bear/repo_structure.md`), a read-only preflight over SSH
-(reached; `tom_ai/vscode`, `tom_ai/d4rt`, `tom_ai/ai_build` at this host's
-commits; a Dart SDK found by `find-dart.cjs`; Node), then
-`compile_and_install --binaries-only` with `TOM_LAYER_FF=1` on each — this
-host first, Linux at nice 10, Windows as `powershell -File
-compile_and_install.ps1 -BinariesOnly` — where `publish --ff` fast-forwards
-the layer first (refused when it has commits of its own) and every failure is
-fatal; then this host's layer is fast-forwarded. A host that is not level stops
-the run before anything is built: the reconcile is the user's. Tests:
-`createVsixScripts.test.ts` (CS-6 – CS-10), `binariesLayer.test.ts` (BL-1 –
-BL-4 against throw-away git repositories, FB-1 – FB-3 the fleet helpers).
-
-For a machine without Dart there is `create_layerbinaries_vsix.sh` / `.ps1`:
-it builds the VSIX from source with no Dart step, bundling every platform's
-`tom_bs` and `tomspecs` from a binaries layer — the workspace's
-`tom_binaries` checkout, `--layer <dir>` (`-Layer`), or with `--clone`
-(`-Clone`) a shallow clone of the public `al-the-bear/tom_binaries` into
-`.tom_binaries/`. The layer is public, so its build stamps and commit messages
-name the platform, never the host. Binaries are built and bundled for the
-fleet's build platforms only — darwin-arm64, linux-x64, win32-x64
-(`binaries-layer.cjs` `DEFAULT_PLATFORMS`, which `fleet-binaries.cjs` reads).
+The layer is public, so its build stamps and commit messages name the
+platform, never the host. Binaries are built and bundled for darwin-arm64,
+linux-x64 and win32-x64 (`binaries-layer.cjs` `DEFAULT_PLATFORMS`): each
+platform's host refreshes its own folder — `create_<platform>_vsix` or
+`compile_and_install` (`--binaries-only` for the binaries alone) there — and
+`create_all_vsix` collects them. Tests: `binariesLayer.test.ts` (BL-1 – BL-13
+against throw-away git repositories).
 
 `vsce package` rewrites the README's relative links into absolute ones for the
 extension's details page. Every installer passes the base URLs from

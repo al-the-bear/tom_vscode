@@ -190,9 +190,8 @@ describe('the Agent SDK from the installed provider', () => {
 
     test('AC-5: no CLI bundling left', () => {
         const read = (f: string): string => fs.readFileSync(path.join(EXT, f), 'utf8');
-        for (const f of ['install_extension.sh', 'install_extension.ps1', 'compile_and_install.sh', 'compile_and_install.ps1', 'create_vsix.sh', 'create_vsix.ps1',
-            'create_vsix_nodart.sh', 'create_vsix_nodart.ps1', 'create_currentbinaries_vsix.sh', 'create_currentbinaries_vsix.ps1', 'create_fleetcompiled_vsix.sh',
-            'create_fleetcompiled_vsix.ps1', 'reinstall_for_testing.sh', 'reinstall_for_testing.ps1']) {
+        for (const f of ['install_extension.sh', 'install_extension.ps1', 'compile_and_install.sh', 'compile_and_install.ps1', 'create_all_vsix.sh', 'create_all_vsix.ps1',
+            'create_macos_vsix.sh', 'create_linux_vsix.sh', 'create_windows_vsix.ps1', 'scripts/create_platform_vsix.sh', 'reinstall_for_testing.sh', 'reinstall_for_testing.ps1']) {
             const text = read(f);
             for (const gone of ['--all-platforms', 'TOM_ALL_PLATFORMS', 'AllPlatforms', 'npm pack', 'claude-agent-sdk']) {
                 assert.ok(!text.includes(gone), `${f}: no ${gone}`);

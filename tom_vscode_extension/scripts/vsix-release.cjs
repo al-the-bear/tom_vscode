@@ -17,21 +17,22 @@
  *   uncommitted or unpushed.
  * publish — without --no-release and with a precheck `ok` whose commit is still
  *   HEAD: with `gh` and a login that may push to the repository, uploads the
- *   VSIX as an asset of the release (`gh release create` the first time,
- *   `gh release upload --clobber` after): the per-platform VSIX of the
- *   multi-platform create scripts (`--vsix` once per file,
- *   tom-ai-extension-<platform>.vsix; scripts/vsix-split.cjs) each as its own
- *   asset of that name, the single VSIX of create_vsix.* as
- *   `tom-ai-extension.vsix`. The other kind's assets stay in the release (the
- *   single asset keeps the links to it working) and the README lists them. It sets the
- *   release notes (commit, date, size, script, the platforms whose Dart
- *   binaries it carries with their build stamps), and writes the README with
+ *   VSIX as assets of the release (`gh release create` the first time,
+ *   `gh release upload --clobber` after): each per-platform VSIX
+ *   (`--vsix` once per file, tom-ai-extension-<platform>.vsix;
+ *   scripts/vsix-split.cjs) as its own asset of that name — create_all_vsix.*
+ *   three, create_macos_vsix.sh / create_linux_vsix.sh /
+ *   create_windows_vsix.ps1 one. The release's other assets stay and the
+ *   README lists them (a leftover single `tom-ai-extension.vsix` as an
+ *   older build no longer made). A file that names no platform is
+ *   refused. It sets the release notes (commit, date, size, script, the
+ *   Dart binaries and build tools each carries), and writes the README with
  *   the same, committed and pushed in the tom_binaries checkout (else through
  *   the GitHub API). Anything missing: a warning naming what to run, the VSIX
  *   stays local. It always exits 0 (the script that packed it still
  *   succeeds); its last line says whether the release was updated.
  *
- * No other check: fleet hosts may be on other tom_vscode commits, and the
+ * No other check: build hosts may be on other tom_vscode commits, and the
  * layer's state is reported by the scripts themselves.
  */
 'use strict';
@@ -45,8 +46,8 @@ const vsixSplit = require('./vsix-split.cjs');
 const EXT_ROOT = path.resolve(__dirname, '..');
 const REPO = 'al-the-bear/tom_binaries';
 const TAG = 'vscode-extension-latest';
+/** The single VSIX of an older script: no longer made; a leftover in the release is listed as such. */
 const ASSET = 'tom-ai-extension.vsix';
-const LINK = `https://github.com/${REPO}/releases/download/${TAG}/${ASSET}`;
 const README_PATH = 'vscode_extension/vsix/README.md';
 const TITLE = 'Tom AI VS Code extension — latest build';
 const DART_BINARIES = ['tom_bs', 'tomspecs', 'md_export'];
@@ -130,55 +131,6 @@ function vsixPlatforms(vsix, { extBin = path.join(EXT_ROOT, 'bin'), layer, targe
     });
 }
 
-/** The README (and the release notes) for a published VSIX. */
-function readmeText(info) {
-    const mib = (info.size / (1024 * 1024)).toFixed(1);
-    const withBinaries = info.platforms.filter((p) => p.carried.length);
-    const lines = [
-        '# Tom AI VS Code extension — the latest VSIX',
-        '',
-        `Download: <${LINK}>`,
-        '',
-        'Install it with VS Code\'s command line (or *Extensions: Install from VSIX…*):',
-        '',
-        '```sh',
-        `code --install-extension ${ASSET}`,
-        '```',
-        '',
-        '| | |',
-        '|---|---|',
-        `| Built from | tom_vscode \`${info.commit}\` |`,
-        `| Built at | ${info.date} |`,
-        `| Size | ${mib} MiB |`,
-        `| Packed by | \`${info.script}\` |`,
-        '',
-        '## Dart binaries carried',
-        '',
-    ];
-    if (withBinaries.length === 0) {
-        lines.push('None: DartScript and CodeSpecs validation are not available on any platform; everything else works.');
-    } else {
-        lines.push('| Platform | Binaries | Build stamps |', '|---|---|---|');
-        for (const p of withBinaries) {
-            const stamps = p.carried.map((b) => `${b}: ${p.stamps[b] || 'no stamp'}`).join('; ');
-            lines.push(`| ${p.platform} | ${p.carried.join(', ')} | ${stamps} |`);
-        }
-        const without = info.platforms.filter((p) => !p.carried.length).map((p) => p.platform);
-        const others = ['darwin-arm64', 'linux-x64', 'win32-x64'].filter((p) => !withBinaries.some((w) => w.platform === p));
-        const missing = [...new Set([...without, ...others])];
-        if (missing.length) {
-            lines.push('', `On ${missing.join(', ')} the extension runs without DartScript and CodeSpecs validation (@T: Missing Dart Binaries says how to add them).`);
-        }
-    }
-    const others = (info.others || []).filter((a) => a.name !== ASSET);
-    if (others.length) {
-        lines.push('', '## Also in the release', '', 'The per-platform VSIX of the last multi-platform build (each installs only on its platform):', '');
-        for (const a of others) { lines.push(otherAssetLine(a)); }
-    }
-    lines.push('', 'Provider SDKs (Anthropic, Agent SDK) are not in the VSIX: the extension installs them on request (Provider SDKs page).', '');
-    return lines.join('\n');
-}
-
 /** One row of the release's other assets, for the README. */
 function otherAssetLine(a) {
     const mib = typeof a.size === 'number' ? ` (${(a.size / (1024 * 1024)).toFixed(1)} MiB` : ' (';
@@ -188,8 +140,8 @@ function otherAssetLine(a) {
 /**
  * The README (and the release notes) for the per-platform VSIX of one run
  * (scripts/vsix-split.cjs): one download per platform with the Dart binaries
- * and build tools it carries; the release's other assets (the single-platform
- * `tom-ai-extension.vsix` of create_vsix.*) listed after them.
+ * and build tools it carries; the release's other assets listed after them (a
+ * single-platform run lists the other platforms' VSIX there).
  */
 function readmeTextPlatforms(info) {
     const lines = [
@@ -224,7 +176,7 @@ function readmeTextPlatforms(info) {
     if (others.length) {
         lines.push('## Also in the release', '');
         for (const a of others) {
-            lines.push(otherAssetLine(a) + (a.name === ASSET ? ': the single-platform build of `create_vsix` (one VSIX for every platform, Dart binaries only for the platform it was built on)' : ''));
+            lines.push(otherAssetLine(a) + (a.name === ASSET ? ': an older single VSIX, no longer made — take the one for your platform above' : ''));
         }
         lines.push('');
     }
@@ -241,7 +193,7 @@ function publish(opts, deps = {}) {
     const run = deps.run || defaultRun;
     const log = deps.log || ((line) => console.log(line));
     const gh = deps.gh || ghCommand();
-    // One VSIX, or the per-platform VSIX of a multi-platform run (tom-ai-extension-<platform>.vsix).
+    // The per-platform VSIX of a run (tom-ai-extension-<platform>.vsix): three of create_all_vsix, one of a single-platform script.
     const files = (Array.isArray(opts.vsix) ? opts.vsix : [opts.vsix]).filter(Boolean);
     const notUpdated = (why, hint) => {
         log(`⚠️  The release was not updated: ${why}.`);
@@ -252,11 +204,9 @@ function publish(opts, deps = {}) {
     if (opts.noRelease) { return notUpdated('--no-release given'); }
     if (!files.length || files.some((f) => !fs.existsSync(f))) { return notUpdated('no VSIX was packed'); }
     const perPlatform = files.map((f) => vsixSplit.platformOfVsix(f));
-    const split = perPlatform.some(Boolean);
-    if (split && (perPlatform.some((p) => !p) || new Set(perPlatform).size !== perPlatform.length)) {
+    if (perPlatform.some((p) => !p) || new Set(perPlatform).size !== perPlatform.length) {
         return notUpdated(`the files are not one VSIX per platform (${files.map((f) => path.basename(f)).join(', ')})`);
     }
-    if (!split && files.length > 1) { return notUpdated(`several VSIX files that name no platform (${files.map((f) => path.basename(f)).join(', ')})`); }
     const pre = parsePrecheck(opts.precheck);
     if (!pre.ok) { return notUpdated(pre.reason, 'Commit and push tom_vscode, then run the script again, so the release names a commit anyone can check out.'); }
     const head = run('git', ['rev-parse', 'HEAD'], { cwd: deps.repoDir || EXT_ROOT });
@@ -282,35 +232,17 @@ function publish(opts, deps = {}) {
     const script = opts.script || 'a create_*_vsix script';
     const workDir = deps.workDir || path.join(EXT_ROOT, 'out', 'vsix-release');
     fs.mkdirSync(workDir, { recursive: true });
-    const assets = [];
-    let info;
-    let text;
-    if (split) {
-        const vsixes = files.map((file, i) => {
-            const platform = perPlatform[i];
-            const stat = fs.statSync(file);
-            const found = (typeof deps.platforms === 'function' ? deps.platforms(file, platform) : vsixPlatforms(file, { target: platform }))
-                .find((p) => p.platform === platform) || { carried: [], stamps: {}, tools: [] };
-            return { asset: vsixSplit.vsixName(platform), platform, size: stat.size, date: stat.mtime.toISOString(), carried: found.carried, stamps: found.stamps, tools: found.tools || [], file };
-        });
-        const newest = Math.max(...files.map((f) => fs.statSync(f).mtimeMs));
-        info = { commit: pre.commit, date: (deps.now || new Date(newest)).toISOString(), script, vsixes, others: others.filter((a) => !vsixes.some((v) => v.asset === a.name)) };
-        text = readmeTextPlatforms(info);
-        for (const v of vsixes) { assets.push({ src: v.file, name: v.asset }); }
-    } else {
-        const stat = fs.statSync(files[0]);
-        info = {
-            commit: pre.commit,
-            // When the VSIX was packed (its file time), not when it is uploaded.
-            date: (deps.now || stat.mtime).toISOString(),
-            size: stat.size,
-            script,
-            platforms: (typeof deps.platforms === 'function' ? deps.platforms(files[0], null) : deps.platforms) || vsixPlatforms(files[0]),
-            others: others.filter((a) => a.name !== ASSET),
-        };
-        text = readmeText(info);
-        assets.push({ src: files[0], name: ASSET });
-    }
+    const vsixes = files.map((file, i) => {
+        const platform = perPlatform[i];
+        const stat = fs.statSync(file);
+        const found = (typeof deps.platforms === 'function' ? deps.platforms(file, platform) : vsixPlatforms(file, { target: platform }))
+            .find((p) => p.platform === platform) || { carried: [], stamps: {}, tools: [] };
+        return { asset: vsixSplit.vsixName(platform), platform, size: stat.size, date: stat.mtime.toISOString(), carried: found.carried, stamps: found.stamps, tools: found.tools || [], file };
+    });
+    const newest = Math.max(...files.map((f) => fs.statSync(f).mtimeMs));
+    const info = { commit: pre.commit, date: (deps.now || new Date(newest)).toISOString(), script, vsixes, others: others.filter((a) => !vsixes.some((v) => v.asset === a.name)) };
+    const text = readmeTextPlatforms(info);
+    const assets = vsixes.map((v) => ({ src: v.file, name: v.asset }));
     const uploads = assets.map((a) => {
         const copy = path.join(workDir, a.name);
         fs.copyFileSync(a.src, copy);
@@ -380,7 +312,7 @@ function argValues(argv, name) {
     return out;
 }
 
-module.exports = { REPO, TAG, ASSET, LINK, README_PATH, assetLink, precheck, precheckLine, parsePrecheck, vsixPlatforms, readmeText, readmeTextPlatforms, publish, writeReadme, ghCommand };
+module.exports = { REPO, TAG, ASSET, README_PATH, assetLink, precheck, precheckLine, parsePrecheck, vsixPlatforms, readmeTextPlatforms, publish, writeReadme, ghCommand };
 
 if (require.main === module) {
     const [cmd, ...argv] = process.argv.slice(2);

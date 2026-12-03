@@ -10,7 +10,7 @@
  *        a program it is the driver git calls
  *   MB-2 a missing bundle is refused saying where it comes from; a bundle of another API is refused
  *   MB-3 the copy step: the folders it looks in (TOM_MERGE_DRIVERS_DIR, TOM_BINARIES_LAYER's tom_binaries, the
- *        workspace's tom_binaries, create_layerbinaries_vsix's clone), the two files copied, a build without the
+ *        workspace's tom_binaries, create_all_vsix's clone), the two files copied, a build without the
  *        bundle fails naming tom_binaries; `npm run compile` runs it; the VSIX check requires the file
  *   MB-4 the extension has no driver source of its own any more
  */

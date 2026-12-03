@@ -92,7 +92,7 @@ export async function runSetupWorkspaceFolder(extensionPath: string, ui: SetupUi
     const zipFile = path.join(extensionPath, TEMPLATE_ZIP);
     if (!fs.existsSync(zipFile)) {
         const error = `The workspace template is missing: ${zipFile} does not exist. `
-            + 'This build of the extension was packaged without it; build the VSIX again (compile_and_install or create_vsix).';
+            + 'This build of the extension was packaged without it; build the VSIX again (compile_and_install, or a create_*_vsix script).';
         await ui.showError(error);
         return { status: 'missingTemplate', error };
     }

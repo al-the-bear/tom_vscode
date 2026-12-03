@@ -7,9 +7,9 @@
  *
  * Where tom_binaries is, the first that holds `merge_drivers/`:
  *   - TOM_MERGE_DRIVERS_DIR: the folder holding the two files (tests, another checkout);
- *   - TOM_BINARIES_LAYER's tom_binaries (create_layerbinaries_vsix exports it as <tom_binaries>/tom);
+ *   - TOM_BINARIES_LAYER's tom_binaries (create_all_vsix exports it as <tom_binaries>/tom);
  *   - the workspace's checkout beside tom_ai (../../../tom_binaries);
- *   - create_layerbinaries_vsix's clone here (.tom_binaries/).
+ *   - create_all_vsix's clone here (.tom_binaries/).
  * Without the bundle the build fails and says where it comes from.
  */
 const fs = require('fs');

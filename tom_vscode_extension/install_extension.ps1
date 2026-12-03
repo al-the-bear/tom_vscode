@@ -13,28 +13,27 @@
     DartScript and CodeSpecs validation; everything else works.
 
     -PackageOnly (or --package-only, or TOM_PACKAGE_ONLY=1) builds and checks
-    the VSIX without the prompt and does not install it (create_vsix*.ps1 use
+    the VSIX without the prompt and does not install it (the create_*_vsix scripts use
     it).
 
     -BinariesOnly (or --binaries-only, or TOM_BINARIES_ONLY=1; from source
     only) builds tom_bs, tomspecs and md_export for this host and puts them into
-    the binaries layer - no npm, no TypeScript, no VSIX (the fleet build of
-    create_fleetcompiled_vsix.* runs it on every fleet host).
+    the binaries layer - no npm, no TypeScript, no VSIX
+    (compile_and_install.ps1 -BinariesOnly).
 
     -LayerBinaries (or --layer-binaries, or TOM_LAYER_BINARIES=1) builds
     nothing with Dart: tom_bs, tomspecs and md_export for every platform come
     from the binaries layer (TOM_LAYER_PLATFORMS=a,b,... narrows them;
-    create_*binaries_vsix.*).
+    create_all_vsix.*).
 
-    TOM_SPLIT_PLATFORMS=1 (with -PackageOnly; the multi-platform create
-    scripts set it) packs one VSIX per platform bin\ holds,
+    TOM_SPLIT_PLATFORMS=1 (with -PackageOnly; every create_*_vsix script
+    sets it) packs one VSIX per platform bin\ holds,
     tom-ai-extension-<platform>.vsix, each with only that platform's binaries
     and build tools (packed per target platform by scripts/vsix-split.cjs).
 
     A from-source build puts the binaries it built into the binaries layer,
     tom_binaries/tom/<platform>/, commits them there and pushes
-    (scripts/binaries-layer.cjs publish; TOM_LAYER_FF=1 fast-forwards the
-    layer first, as the fleet build does). -NoLayer (or --no-layer, or
+    (scripts/binaries-layer.cjs publish). -NoLayer (or --no-layer, or
     TOM_NO_LAYER=1) leaves the layer alone.
 #>
 param([switch]$NoDart, [switch]$PackageOnly, [switch]$BinariesOnly, [switch]$LayerBinaries, [switch]$NoLayer)
@@ -290,7 +289,7 @@ Write-Host ""
 
 $VsixBuilt = $false
 # Ask if user wants to package (and install) as VSIX. compile_and_install.ps1
-# sets TOM_BRIDGE_FROM_SOURCE=1, create_vsix*.ps1 TOM_PACKAGE_ONLY=1, to run
+# sets TOM_BRIDGE_FROM_SOURCE=1, the create_*_vsix scripts TOM_PACKAGE_ONLY=1, to run
 # unattended (auto-confirm).
 if ($FromSource -or $PackageOnlyMode -or $LayerBinariesMode) {
     $Result = 'y'
@@ -343,14 +342,16 @@ if ($Result -match "^[Yy]") {
 
     if ($LayerBinariesMode) {
         # Every platform's tom_bs, tomspecs and md_export from the binaries
-        # layer, as its hosts left them (create_fleetcompiled_vsix.ps1,
-        # create_currentbinaries_vsix.ps1); how current each is, is reported
-        # there.
-        # The layer level with its remote first: the other hosts' binaries pulled, this
-        # host's unpushed ones pushed (scripts/binaries-layer.cjs sync; TOM_LAYER_NO_SYNC=1 skips it).
+        # layer, as its hosts left them (create_macos_vsix.sh,
+        # create_linux_vsix.sh, create_windows_vsix.ps1, compile_and_install
+        # there); how current each is, is reported by create_all_vsix.ps1.
+        # The layer fast-forwarded to its remote first: the other hosts'
+        # binaries pulled; a dirty or diverged layer stops here
+        # (scripts/binaries-layer.cjs sync; TOM_LAYER_NO_SYNC=1 skips it).
         if ($env:TOM_LAYER_NO_SYNC -ne '1') {
             Write-Host "Bringing the binaries layer level with its remote..."
             Invoke-Native { node scripts/binaries-layer.cjs sync }
+            if ($LASTEXITCODE -ne 0) { Write-Error "The binaries layer could not be brought level with its remote (see above)"; exit 1 }
         }
         Write-Host "Bundling tom_bs, tomspecs and md_export from the binaries layer..."
         if ($env:TOM_LAYER_PLATFORMS) {
@@ -557,19 +558,14 @@ if ($Result -match "^[Yy]") {
     # that built it, so a VSIX for several platforms can take theirs from
     # there (scripts/binaries-layer.cjs publish: copy, build stamps, commit
     # those files, push). A refused push leaves the commit local and is not
-    # fatal here; in the fleet build (TOM_LAYER_FF=1) the layer is
-    # fast-forwarded first and every failure is.
+    # fatal here.
     if ($FromSource -and -not $NoDartMode -and -not $NoLayerMode) {
         Write-Host "Putting this host's binaries into the binaries layer..."
         Push-Location $ExtensionDir
-        if ($env:TOM_LAYER_FF -eq '1') {
-            Invoke-Native { node scripts/binaries-layer.cjs publish --ff }
-        } else {
-            Invoke-Native { node scripts/binaries-layer.cjs publish }
-        }
+        Invoke-Native { node scripts/binaries-layer.cjs publish }
         $PublishStatus = $LASTEXITCODE
         Pop-Location
-        if ($PublishStatus -eq 1 -or ($PublishStatus -ne 0 -and $env:TOM_LAYER_FF -eq '1')) {
+        if ($PublishStatus -eq 1) {
             Write-Error "Putting the binaries into the binaries layer failed (see above)"
             exit 1
         }

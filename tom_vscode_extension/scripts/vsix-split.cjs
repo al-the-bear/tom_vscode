@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 /**
- * One VSIX per platform (vscimpb103): the multi-platform create scripts
- * (create_currentbinaries_vsix, create_fleetcompiled_vsix,
- * create_layerbinaries_vsix — sh and ps1) bundle every platform's binaries
- * into bin/<platform>/, then install_extension packs, for each platform there,
+ * One VSIX per platform (vscimpb103): the create scripts fill bin/<platform>/
+ * — create_all_vsix (sh and ps1) every platform's from the binaries layer,
+ * create_macos_vsix.sh / create_linux_vsix.sh / create_windows_vsix.ps1 this
+ * host's, built from source — then install_extension packs, for each platform
+ * there,
  *
  *   vsce package --target <platform> --ignoreFile <.vscodeignore + the other platforms' bin/> \
  *       -o tom-ai-extension-<platform>.vsix
@@ -20,8 +21,11 @@
  *                                                    pack and check one VSIX per platform
  *   node scripts/vsix-split.cjs list                 the per-platform VSIX files here, newest first
  *
- * `package` checks each VSIX with scripts/check-vsix-contents.cjs --target and
- * exits 1 when packing or a check fails, 2 when bin/ holds no platform.
+ * `package` first removes the per-platform VSIX files here of platforms it does
+ * not pack (an earlier run's: the folder then holds exactly this run's, which
+ * is what the scripts list and publish), checks each VSIX with
+ * scripts/check-vsix-contents.cjs --target and exits 1 when packing or a check
+ * fails, 2 when bin/ holds no platform.
  */
 'use strict';
 
@@ -109,7 +113,19 @@ function packageAll({ vsce, extRoot = EXT_ROOT, platforms = platformsInBin(path.
     return results;
 }
 
-module.exports = { VSCODE_TARGETS, vsixName, platformOfVsix, platformsInBin, ignoreText, listVsix, packageAll };
+/** Remove the per-platform VSIX files in `dir` of platforms not in `platforms`; answers the names removed. */
+function removeStale(platforms, dir = EXT_ROOT) {
+    const removed = [];
+    for (const file of listVsix(dir)) {
+        if (!platforms.includes(platformOfVsix(file))) {
+            fs.rmSync(file, { force: true });
+            removed.push(path.basename(file));
+        }
+    }
+    return removed;
+}
+
+module.exports = { VSCODE_TARGETS, vsixName, platformOfVsix, platformsInBin, ignoreText, listVsix, removeStale, packageAll };
 
 if (require.main === module) {
     const [cmd, ...argv] = process.argv.slice(2);
@@ -125,6 +141,7 @@ if (require.main === module) {
             console.error('❌ bin/ holds no platform folder: nothing to pack per platform.');
             process.exit(2);
         }
+        for (const name of removeStale(platforms)) { console.log(`🗑  ${name}: an earlier run's, not packed now — removed`); }
         const results = packageAll({ vsce, platforms });
         console.log('');
         for (const r of results) { console.log(`${r.ok ? '✅' : '❌'} ${path.basename(r.vsix)}${r.ok ? '' : `: ${r.error}`}`); }

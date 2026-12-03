@@ -5,20 +5,20 @@
  *
  *   VR-1 precheck: a clean, pushed checkout answers `ok <commit>`; uncommitted changes (named), unpushed commits
  *        (counted) and a branch without upstream answer `skip <why>`
- *   VR-2 publish: the first time `gh release create` with the asset tom-ai-extension.vsix and the notes, after that
- *        `gh release upload --clobber` and `gh release edit` with the notes; the README is committed (that file
- *        only) and pushed in the tom_binaries checkout; without a checkout it goes through the GitHub API
+ *   VR-2 publish: the first time `gh release create` with the asset tom-ai-extension-<platform>.vsix and the notes,
+ *        after that `gh release upload --clobber` and `gh release edit` with the notes; the README is committed
+ *        (that file only) and pushed in the tom_binaries checkout; without a checkout it goes through the GitHub API
  *   VR-3 skipped, the VSIX left local, with a warning and nothing uploaded: --no-release, a dirty / unpushed
  *        checkout (the precheck's reason), HEAD moved during the build, no `gh` (how to install it), no login
  *        that may push (gh auth login)
- *   VR-4 the README: the link, the install command, commit, date, size, the script, the platforms whose binaries
- *        it carries with their build stamps, the platforms without them named; none at all said so
- *   VR-5 the scripts: each of the five create scripts (sh and ps1) checks at its start (before anything is built),
- *        publishes at its end and takes --no-release / -NoRelease; the nodart wrappers name themselves
+ *   VR-4 a single-platform run (vscimpb155): its one asset uploaded, the other platforms' kept and listed, a
+ *        leftover single tom-ai-extension.vsix listed as an older build no longer made
+ *   VR-5 the scripts: create_all_vsix (sh and ps1) and the three single-platform scripts check at their start
+ *        (before anything is built), publish at their end and take --no-release / -NoRelease
  *   VR-6 one VSIX per platform (vscimpb103): each tom-ai-extension-<platform>.vsix its own asset (one upload),
- *        the README a download per platform with its binaries and build tools, the single tom-ai-extension.vsix
- *        kept and listed; a single publish lists the per-platform assets; files that are not one per platform
- *        are refused; the command line takes --vsix more than once
+ *        the README a download per platform with its binaries and build tools, the release's other assets
+ *        listed; files that are not one per platform (one naming no platform, a platform twice) are refused;
+ *        the command line takes --vsix more than once
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- environment variables as written */
@@ -79,16 +79,16 @@ function ghStub(opts: { installed?: boolean; canPush?: boolean; exists?: boolean
     return { calls, run };
 }
 
-/** A VSIX-like file (its content is not read when `platforms` is given). */
-function vsixFile(): string {
-    const file = path.join(SANDBOX, `t${++n}.vsix`);
+/** A per-platform VSIX-like file, tom-ai-extension-<platform>.vsix (its content is not read when `platforms` is given). */
+function vsixFile(platform = 'darwin-arm64'): string {
+    const dir = path.join(SANDBOX, `t${++n}`);
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, `tom-ai-extension-${platform}.vsix`);
     fs.writeFileSync(file, Buffer.alloc(3 * 1024 * 1024));
     return file;
 }
-const PLATFORMS = [
-    { platform: 'darwin-arm64', carried: ['tom_bs', 'tomspecs'], stamps: { tom_bs: '2026-11-11T17:23:07Z from 4113c17' } },
-    { platform: 'linux-x64', carried: [], stamps: {} },
-];
+/** What each VSIX carries, for `deps.platforms`. */
+const PLATFORMS = (_file: string, platform: string) => [{ platform, carried: ['tom_bs', 'tomspecs'], stamps: { tom_bs: '2026-11-11T17:23:07Z from 4113c17' }, tools: ['buildkit'] }];
 
 describe('the VSIX as a release', () => {
     test('VR-1: precheck', () => {
@@ -118,26 +118,26 @@ describe('the VSIX as a release', () => {
         const stub = ghStub();
         const logs: string[] = [];
         const deps = { run: stub.run, gh: 'gh', repoDir: tom.clone, binariesRepo: bins.clone, workDir: path.join(SANDBOX, 'work'), platforms: PLATFORMS, log: (l: string) => logs.push(l) };
-        const first = release.publish({ vsix: vsixFile(), script: 'create_vsix.sh', precheck: `ok ${commit}` }, deps);
+        const first = release.publish({ vsix: vsixFile(), script: 'create_macos_vsix.sh', precheck: `ok ${commit}` }, deps);
         assert.equal(first.updated, true, logs.join('\n'));
         assert.equal(first.created, true);
         const create = stub.calls.find((c) => c[0] === 'release' && c[1] === 'create')!;
-        assert.deepEqual([create[2], path.basename(create[3]), create.slice(-2)], ['vscode-extension-latest', 'tom-ai-extension.vsix', ['-R', 'al-the-bear/tom_binaries']]);
+        assert.deepEqual([create[2], path.basename(create[3]), create.slice(-2)], ['vscode-extension-latest', 'tom-ai-extension-darwin-arm64.vsix', ['-R', 'al-the-bear/tom_binaries']]);
         assert.ok(create.includes('--notes-file'));
-        assert.match(logs.join('\n'), /🚀 Release created: https:\/\/github\.com\/al-the-bear\/tom_binaries\/releases\/download\/vscode-extension-latest\/tom-ai-extension\.vsix/);
+        assert.match(logs.join('\n'), /🚀 Release created: https:\/\/github\.com\/al-the-bear\/tom_binaries\/releases\/download\/vscode-extension-latest\/tom-ai-extension-darwin-arm64\.vsix/);
         // The README: that file only, committed and pushed.
         const readme = git(bins.remote, 'show', 'main:vscode_extension/vsix/README.md');
         assert.match(readme, /Built from \| tom_vscode `[0-9a-f]{40}`/);
         assert.deepEqual(git(bins.remote, 'show', '--name-only', '--format=', 'main').split('\n'), ['vscode_extension/vsix/README.md']);
         // The second time: upload --clobber and the notes edited.
         stub.calls.length = 0;
-        const second = release.publish({ vsix: vsixFile(), script: 'create_vsix.sh', precheck: `ok ${commit}` }, deps);
+        const second = release.publish({ vsix: vsixFile(), script: 'create_macos_vsix.sh', precheck: `ok ${commit}` }, deps);
         assert.equal(second.created, false);
         assert.deepEqual(stub.calls.filter((c) => c[0] === 'release').map((c) => c.slice(0, 2).join(' ')), ['release view', 'release upload', 'release edit']);
         assert.ok(stub.calls.find((c) => c[1] === 'upload')!.includes('--clobber'));
         // No checkout: through the API.
         stub.calls.length = 0;
-        const api = release.publish({ vsix: vsixFile(), script: 'create_vsix.sh', precheck: `ok ${commit}` }, { ...deps, binariesRepo: path.join(SANDBOX, 'none') });
+        const api = release.publish({ vsix: vsixFile(), script: 'create_macos_vsix.sh', precheck: `ok ${commit}` }, { ...deps, binariesRepo: path.join(SANDBOX, 'none') });
         assert.equal(api.updated, true);
         const put = stub.calls.find((c) => c[0] === 'api' && c.includes('PUT'))!;
         assert.ok(put.includes(`repos/al-the-bear/tom_binaries/contents/vscode_extension/vsix/README.md`));
@@ -152,7 +152,7 @@ describe('the VSIX as a release', () => {
             const stub = ghStub(stubOpts);
             const logs: string[] = [];
             const vsix = vsixFile();
-            const r = release.publish({ vsix, script: 'create_vsix.sh', precheck: `ok ${commit}`, ...opts }, { run: stub.run, gh: 'gh', repoDir: tom.clone, binariesRepo: path.join(SANDBOX, 'none'), workDir: path.join(SANDBOX, 'w'), platforms: PLATFORMS, log: (l: string) => logs.push(l) });
+            const r = release.publish({ vsix, script: 'create_linux_vsix.sh', precheck: `ok ${commit}`, ...opts }, { run: stub.run, gh: 'gh', repoDir: tom.clone, binariesRepo: path.join(SANDBOX, 'none'), workDir: path.join(SANDBOX, 'w'), platforms: PLATFORMS, log: (l: string) => logs.push(l) });
             assert.equal(r.updated, false);
             assert.ok(!stub.calls.some((c) => c[0] === 'release' && ['create', 'upload'].includes(c[1])), 'nothing uploaded');
             assert.ok(fs.existsSync(vsix), 'the VSIX stays');
@@ -169,37 +169,48 @@ describe('the VSIX as a release', () => {
         assert.match(attempt({}, { canPush: false }), /gh has no login that may push to al-the-bear\/tom_binaries[\s\S]*Run `gh auth login`/);
     });
 
-    test('VR-4: the README', () => {
-        const text = release.readmeText({ commit: 'c'.repeat(40), date: '2026-11-11T17:30:00.000Z', size: 95.9 * 1024 * 1024, script: 'create_currentbinaries_vsix.sh', platforms: PLATFORMS });
-        assert.match(text, /Download: <https:\/\/github\.com\/al-the-bear\/tom_binaries\/releases\/download\/vscode-extension-latest\/tom-ai-extension\.vsix>/);
-        assert.match(text, /code --install-extension tom-ai-extension\.vsix/);
-        assert.match(text, /\| Built from \| tom_vscode `c{40}` \|\n\| Built at \| 2026-11-11T17:30:00\.000Z \|\n\| Size \| 95\.9 MiB \|\n\| Packed by \| `create_currentbinaries_vsix\.sh` \|/);
-        assert.match(text, /\| darwin-arm64 \| tom_bs, tomspecs \| tom_bs: 2026-11-11T17:23:07Z from 4113c17; tomspecs: no stamp \|/);
-        assert.match(text, /On linux-x64, win32-x64 the extension runs without DartScript and CodeSpecs validation/);
-        const none = release.readmeText({ commit: 'c', date: 'd', size: 1, script: 'create_vsix_nodart.sh', platforms: [{ platform: 'darwin-arm64', carried: [], stamps: {} }] });
-        assert.match(none, /None: DartScript and CodeSpecs validation are not available on any platform/);
+    test('VR-4: a single-platform run', () => {
+        const tom = repoPair();
+        const bins = repoPair();
+        const commit = git(tom.clone, 'rev-parse', 'HEAD');
+        const stub = ghStub({ exists: true, assets: [
+            { name: 'tom-ai-extension.vsix', size: 80 * 1024 * 1024, updatedAt: '2026-11-10T09:00:00Z' },
+            { name: 'tom-ai-extension-darwin-arm64.vsix', size: 2 * 1024 * 1024, updatedAt: '2026-12-01T09:00:00Z' },
+            { name: 'tom-ai-extension-linux-x64.vsix', size: 1, updatedAt: 'old' },
+        ] });
+        const logs: string[] = [];
+        const r = release.publish({ vsix: [vsixFile('linux-x64')], script: 'create_linux_vsix.sh', precheck: `ok ${commit}` },
+            { run: stub.run, gh: 'gh', repoDir: tom.clone, binariesRepo: bins.clone, workDir: path.join(SANDBOX, 'work4'), platforms: PLATFORMS, log: (l: string) => logs.push(l) });
+        assert.equal(r.updated, true, logs.join('\n'));
+        assert.deepEqual(r.assets, ['tom-ai-extension-linux-x64.vsix'], 'its own asset only');
+        assert.ok(!stub.calls.some((c) => c.includes('delete-asset')), 'the other assets are kept');
+        assert.match(r.text, /\| linux-x64 \| \[`tom-ai-extension-linux-x64\.vsix`\]/);
+        assert.match(r.text, /\| Packed by \| `create_linux_vsix\.sh` \|/);
+        assert.match(r.text, /## Also in the release\n\n- \[`tom-ai-extension\.vsix`\]\([^)]*\) \(80\.0 MiB, updated 2026-11-10T09:00:00Z\): an older single VSIX, no longer made — take the one for your platform above\n- \[`tom-ai-extension-darwin-arm64\.vsix`\]/);
+        assert.doesNotMatch(r.text, /Also in the release[\s\S]*tom-ai-extension-linux-x64\.vsix\]/, 'the replaced asset is not listed twice');
     });
 
     test('VR-5: the scripts', () => {
         const read = (f: string): string => fs.readFileSync(path.join(EXT, f), 'utf8');
-        for (const name of ['create_vsix', 'create_currentbinaries_vsix', 'create_fleetcompiled_vsix', 'create_layerbinaries_vsix']) {
-            const sh = read(`${name}.sh`);
-            assert.match(sh, /--no-release\) NO_RELEASE=1/, `${name}.sh takes --no-release`);
-            const pre = sh.indexOf('RELEASE_PRECHECK="$(tom_release_precheck "$SCRIPT_DIR" "$NO_RELEASE")"');
-            assert.ok(pre > 0, `${name}.sh checks at its start`);
-            assert.ok(pre < sh.indexOf('"$SCRIPT_DIR/install_extension.sh"'), `${name}.sh: before the build`);
-            const pub = sh.indexOf('tom_release_publish "$SCRIPT_DIR"');
-            assert.ok(pub > sh.indexOf('"$SCRIPT_DIR/install_extension.sh"') && pub < sh.lastIndexOf('Finished at'), `${name}.sh publishes at its end`);
-            const ps = read(`${name}.ps1`);
-            assert.match(ps, /\[switch\]\$NoRelease/, `${name}.ps1 takes -NoRelease`);
-            assert.match(ps, /'--no-release'\) \{ \$NoRelease = \$true \}/, `${name}.ps1 takes --no-release`);
+        const all = read('create_all_vsix.sh');
+        assert.match(all, /--no-release\) NO_RELEASE=1/);
+        const pre = all.indexOf('RELEASE_PRECHECK="$(tom_release_precheck "$SCRIPT_DIR" "$NO_RELEASE")"');
+        assert.ok(pre > 0 && pre < all.indexOf('node scripts/binaries-layer.cjs sync'), 'create_all_vsix.sh checks before anything');
+        const pub = all.indexOf('tom_release_publish "$SCRIPT_DIR"');
+        assert.ok(pub > all.indexOf('"$SCRIPT_DIR/install_extension.sh"') && pub < all.lastIndexOf('Finished at'), 'create_all_vsix.sh publishes at its end');
+        const one = read('scripts/create_platform_vsix.sh');
+        assert.match(one, /--no-release\) no_release=1 ;;/);
+        const onePre = one.indexOf('precheck="$(tom_release_precheck "$dir" "$no_release")"');
+        assert.ok(onePre > 0 && onePre < one.indexOf('"$dir/install_extension.sh"'), 'the single-platform scripts check before the build');
+        assert.ok(one.indexOf('tom_release_publish "$dir" "$vsix"') > one.indexOf('"$dir/install_extension.sh"'), 'and publish at their end');
+        for (const name of ['create_all_vsix.ps1', 'create_windows_vsix.ps1']) {
+            const ps = read(name);
+            assert.match(ps, /\[switch\]\$NoRelease/, `${name} takes -NoRelease`);
+            assert.match(ps, /'--no-release'\) \{ \$NoRelease = \$true \}/, `${name} takes --no-release`);
             const pp = ps.indexOf('$ReleasePrecheck = Get-TomReleasePrecheck $ScriptDir $NoRelease');
-            assert.ok(pp > 0 && pp < ps.indexOf("install_extension.ps1')"), `${name}.ps1 checks before the build`);
-            assert.ok(ps.indexOf('Publish-TomRelease $ScriptDir') > ps.indexOf("install_extension.ps1')"), `${name}.ps1 publishes at its end`);
+            assert.ok(pp > 0 && pp < ps.indexOf("install_extension.ps1')"), `${name} checks before the build`);
+            assert.ok(ps.indexOf('Publish-TomRelease $ScriptDir') > ps.indexOf("install_extension.ps1')"), `${name} publishes at its end`);
         }
-        assert.ok(read('create_currentbinaries_vsix.sh').indexOf('tom_release_precheck') < read('create_currentbinaries_vsix.sh').indexOf('compile_and_install.sh" --binaries-only'), 'before this host\'s binaries are built');
-        assert.match(read('create_vsix_nodart.sh'), /export TOM_RELEASE_SCRIPT="create_vsix_nodart\.sh"\nexec "\$SCRIPT_DIR\/create_vsix\.sh" --no-dart "\$\{PASS\[@\]\}"/);
-        assert.match(read('create_vsix_nodart.ps1'), /\$env:TOM_RELEASE_SCRIPT = 'create_vsix_nodart\.ps1'[\s\S]*create_vsix\.ps1'\) -NoDart -NoRelease:\$NoRelease/);
         assert.match(read('scripts/install_summary.sh'), /tom_release_publish\(\) \{[\s\S]*node scripts\/vsix-release\.cjs "\$\{args\[@\]\}" \) \|\| true/, 'the step never fails the script');
     });
 
@@ -221,7 +232,7 @@ describe('the VSIX as a release', () => {
             ? { platform, carried: [], stamps: {}, tools: [] }
             : { platform, carried: ['tom_bs', 'tomspecs'], stamps: { tom_bs: '2026-11-14T10:00:00Z from abc' }, tools: ['buildkit', 'testkit'] }];
         const deps = { run: stub.run, gh: 'gh', repoDir: tom.clone, binariesRepo: bins.clone, workDir: path.join(SANDBOX, 'work6'), platforms: platformsOf, log: (l: string) => logs.push(l) };
-        const r = release.publish({ vsix: files, script: 'create_layerbinaries_vsix.sh', precheck: `ok ${commit}` }, deps);
+        const r = release.publish({ vsix: files, script: 'create_all_vsix.sh', precheck: `ok ${commit}` }, deps);
         assert.equal(r.updated, true, logs.join('\n'));
         assert.deepEqual(r.assets, ['tom-ai-extension-darwin-arm64.vsix', 'tom-ai-extension-linux-x64.vsix', 'tom-ai-extension-win32-x64.vsix']);
         const upload = stub.calls.filter((c) => c[0] === 'release' && c[1] === 'upload');
@@ -236,21 +247,19 @@ describe('the VSIX as a release', () => {
         assert.match(readme, /\| linux-x64 \| .* \| 2\.0 MiB \| none \(no DartScript, no CodeSpecs validation\) \| none \|/);
         assert.match(readme, /\| win32-x64 \| \[`tom-ai-extension-win32-x64\.vsix`\]/);
         assert.match(readme, /code --install-extension tom-ai-extension-<platform>\.vsix/);
-        assert.match(readme, /## Also in the release\n\n- \[`tom-ai-extension\.vsix`\]\(https:[^)]*\/tom-ai-extension\.vsix\) \(80\.0 MiB, updated 2026-11-10T09:00:00Z\): the single-platform build of `create_vsix`/);
+        assert.match(readme, /## Also in the release\n\n- \[`tom-ai-extension\.vsix`\]\(https:[^)]*\/tom-ai-extension\.vsix\) \(80\.0 MiB, updated 2026-11-10T09:00:00Z\): an older single VSIX, no longer made/);
         assert.doesNotMatch(readme, /Also in the release[\s\S]*tom-ai-extension-linux-x64\.vsix\]\([^)]*\) \(0\.0 MiB/, 'the replaced asset is not listed twice');
-
-        // A single publish lists the per-platform assets.
-        const stub2 = ghStub({ exists: true, assets: [{ name: 'tom-ai-extension-win32-x64.vsix', size: 2 * 1024 * 1024, updatedAt: '2026-11-14T11:00:00Z' }] });
-        const one = release.publish({ vsix: vsixFile(), script: 'create_vsix.sh', precheck: `ok ${commit}` }, { ...deps, run: stub2.run, platforms: PLATFORMS });
-        assert.equal(one.updated, true);
-        assert.deepEqual(one.assets, ['tom-ai-extension.vsix']);
-        assert.match(one.text, /## Also in the release\n\nThe per-platform VSIX of the last multi-platform build \(each installs only on its platform\):\n\n- \[`tom-ai-extension-win32-x64\.vsix`\]/);
 
         // Not one per platform: refused, nothing uploaded.
         const stub3 = ghStub({ exists: true });
         const twice = release.publish({ vsix: [files[0], vsixFile()], script: 's', precheck: `ok ${commit}` }, { ...deps, run: stub3.run });
         assert.equal(twice.updated, false);
         assert.match(twice.reason, /not one VSIX per platform/);
+        const noPlatform = path.join(dir, 'tom-ai-extension.vsix');
+        fs.writeFileSync(noPlatform, '');
+        const unnamed = release.publish({ vsix: noPlatform, script: 's', precheck: `ok ${commit}` }, { ...deps, run: stub3.run });
+        assert.equal(unnamed.updated, false);
+        assert.match(unnamed.reason, /not one VSIX per platform \(tom-ai-extension\.vsix\)/, 'a file naming no platform is refused');
         assert.ok(!stub3.calls.some((c) => c[1] === 'upload' || c[1] === 'create'));
 
         // The command line: --vsix more than once.

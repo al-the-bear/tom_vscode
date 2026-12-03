@@ -90,10 +90,10 @@ tom_print_no_dart_warning() {
     printf '%s%s%s\n' "$red" "$rule" "$reset"
 }
 
-# The closing block of a VSIX packaged with binaries from the binaries layer
-# (create_currentbinaries_vsix.sh, create_fleetcompiled_vsix.sh): the VSIX and
-# template paths, the binaries it carries per platform, and each binary's build
-# stamp and freshness. <platforms>: comma-separated, "" for the default set.
+# The closing block of the per-platform VSIX (create_all_vsix.sh, from the
+# binaries layer; one platform's, built from source, by create_macos_vsix.sh /
+# create_linux_vsix.sh): the VSIX and template paths, the binaries each
+# carries for its platform, and each binary's build stamp and freshness. <platforms>: comma-separated, "" for the default set.
 #
 #   tom_print_layer_vsix_summary <extension dir> <platforms>
 tom_print_layer_vsix_summary() {

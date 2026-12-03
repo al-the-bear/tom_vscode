@@ -1,5 +1,5 @@
 /**
- * One VSIX per platform (scripts/vsix-split.cjs, vscimpb103): the multi-platform create scripts pack
+ * One VSIX per platform (scripts/vsix-split.cjs, vscimpb103): the create scripts pack
  * `tom-ai-extension-<platform>.vsix` with `vsce package --target`, each with only its platform's bin/ folder.
  *
  *   VS-1 the platforms bin/ holds, in packing order (only VS Code targets); the file names and back
@@ -9,9 +9,11 @@
  *   VS-4 with the real vsce (when one is cached on this machine): a fake extension with three platforms gives
  *        three VSIX, each holding only its own bin/<platform>/ and naming its target platform
  *   VS-5 check-vsix-contents --target: another platform's bin/ fails, the report names the VSIX's platform
- *   VS-6 the scripts: the three multi-platform create scripts (sh and ps1) set TOM_SPLIT_PLATFORMS and publish
- *        every per-platform VSIX; create_vsix.* do not; install_extension.* pack per platform only with
- *        package-only (the refusal run for real in bash); .vscodeignore leaves the scratch out
+ *   VS-6 the scripts: create_all_vsix (sh and ps1) and the three single-platform scripts set TOM_SPLIT_PLATFORMS and
+ *        publish their per-platform VSIX; compile_and_install does not; install_extension.* pack per platform only
+ *        with package-only (the refusal run for real in bash); .vscodeignore leaves the scratch out
+ *   VS-7 an earlier run's VSIX of another platform is removed before packing, so the folder holds exactly this
+ *        run's (what the scripts list and publish)
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- environment variables as written */
@@ -196,17 +198,19 @@ describe('one VSIX per platform', () => {
     });
 
     test('VS-6: the scripts', () => {
-        for (const name of ['create_currentbinaries_vsix', 'create_fleetcompiled_vsix', 'create_layerbinaries_vsix']) {
-            const sh = read(`${name}.sh`);
-            assert.ok(sh.indexOf('export TOM_SPLIT_PLATFORMS=1') > 0 && sh.indexOf('export TOM_SPLIT_PLATFORMS=1') < sh.indexOf('"$SCRIPT_DIR/install_extension.sh"'), `${name}.sh splits`);
-            assert.match(sh, /tom_release_publish "\$SCRIPT_DIR" "\$\(tom_platform_vsixes "\$SCRIPT_DIR"\)"/, `${name}.sh publishes every VSIX`);
-            assert.match(sh, /tom-ai-extension-<platform>\.vsix/);
-            const ps = read(`${name}.ps1`);
-            assert.ok(ps.indexOf("$env:TOM_SPLIT_PLATFORMS = '1'") > 0 && ps.indexOf("$env:TOM_SPLIT_PLATFORMS = '1'") < ps.indexOf("install_extension.ps1')"), `${name}.ps1 splits`);
-            assert.match(ps, /'TOM_SPLIT_PLATFORMS'\)/, `${name}.ps1 clears it`);
-            assert.match(ps, /Publish-TomRelease \$ScriptDir "\$\(\(Get-TomPlatformVsixes \$ScriptDir\) -join "`n"\)"/, `${name}.ps1 publishes every VSIX`);
-        }
-        for (const name of ['create_vsix.sh', 'create_vsix.ps1', 'compile_and_install.sh', 'compile_and_install.ps1']) {
+        const all = read('create_all_vsix.sh');
+        assert.ok(all.indexOf('export TOM_SPLIT_PLATFORMS=1') > 0 && all.indexOf('export TOM_SPLIT_PLATFORMS=1') < all.indexOf('"$SCRIPT_DIR/install_extension.sh"'), 'create_all_vsix.sh splits');
+        assert.match(all, /tom_release_publish "\$SCRIPT_DIR" "\$\(tom_platform_vsixes "\$SCRIPT_DIR"\)"/, 'create_all_vsix.sh publishes every VSIX');
+        assert.match(all, /tom-ai-extension-<platform>\.vsix/);
+        const allPs = read('create_all_vsix.ps1');
+        assert.ok(allPs.indexOf("$env:TOM_SPLIT_PLATFORMS = '1'") > 0 && allPs.indexOf("$env:TOM_SPLIT_PLATFORMS = '1'") < allPs.indexOf("install_extension.ps1')"), 'create_all_vsix.ps1 splits');
+        assert.match(allPs, /'TOM_SPLIT_PLATFORMS'/, 'create_all_vsix.ps1 clears it');
+        assert.match(allPs, /Publish-TomRelease \$ScriptDir "\$\(\(Get-TomPlatformVsixes \$ScriptDir\) -join "`n"\)"/, 'create_all_vsix.ps1 publishes every VSIX');
+        const one = read('scripts/create_platform_vsix.sh');
+        assert.ok(one.indexOf('export TOM_SPLIT_PLATFORMS=1') > 0 && one.indexOf('export TOM_SPLIT_PLATFORMS=1') < one.indexOf('"$dir/install_extension.sh"'), 'the single-platform scripts split');
+        const win = read('create_windows_vsix.ps1');
+        assert.ok(win.indexOf("$env:TOM_SPLIT_PLATFORMS = '1'") > 0 && win.indexOf("$env:TOM_SPLIT_PLATFORMS = '1'") < win.indexOf("install_extension.ps1')"), 'create_windows_vsix.ps1 splits');
+        for (const name of ['compile_and_install.sh', 'compile_and_install.ps1']) {
             assert.doesNotMatch(read(name), /TOM_SPLIT_PLATFORMS/, `${name}: one VSIX for this host`);
         }
         const sh = read('install_extension.sh');
@@ -225,6 +229,18 @@ describe('one VSIX per platform', () => {
         assert.match(read('scripts/install_summary.ps1'), /node scripts\/check-vsix-contents\.cjs \$vsix --target \$platform/);
         const ignore = read('.vscodeignore').split('\n');
         assert.ok(ignore.includes('.vsix-split/**') && ignore.includes('out/vsix-release/**'));
+    });
+
+    test('VS-7: an earlier run\'s VSIX of another platform is removed before packing', () => {
+        const dir = path.join(SANDBOX, 'stale');
+        fs.mkdirSync(dir, { recursive: true });
+        for (const f of ['tom-ai-extension-darwin-arm64.vsix', 'tom-ai-extension-linux-x64.vsix', 'tom-ai-extension-win32-x64.vsix', 'tom-ai-extension.vsix', 'other.vsix']) {
+            fs.writeFileSync(path.join(dir, f), '');
+        }
+        assert.deepEqual(split.removeStale(['linux-x64'], dir).sort(), ['tom-ai-extension-darwin-arm64.vsix', 'tom-ai-extension-win32-x64.vsix']);
+        assert.deepEqual(fs.readdirSync(dir).sort(), ['other.vsix', 'tom-ai-extension-linux-x64.vsix', 'tom-ai-extension.vsix'], 'this run\'s platform and files that name none stay');
+        assert.deepEqual(split.removeStale(['linux-x64'], dir), [], 'nothing more to remove');
+        assert.match(read('scripts/vsix-split.cjs'), /for \(const name of removeStale\(platforms\)\)[^\n]*\n\s+const results = packageAll\(\{ vsce, platforms \}\);/, 'the command removes them before packing');
     });
 });
 

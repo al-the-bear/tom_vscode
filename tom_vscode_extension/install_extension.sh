@@ -11,23 +11,23 @@
 # found (scripts/find-dart.cjs). The extension then loses only DartScript and
 # CodeSpecs validation; everything else works.
 # --package-only (also TOM_PACKAGE_ONLY=1) builds and checks the VSIX but does
-# not uninstall the old one or install it (create_vsix*.sh use it).
+# not uninstall the old one or install it (the create_*_vsix scripts use it).
 # --binaries-only (also TOM_BINARIES_ONLY=1; from source only) builds tom_bs and
 # tomspecs for this host and puts them into the binaries layer —
-# no npm, no TypeScript, no VSIX (create_fleetcompiled_vsix.sh runs it on
-# every fleet host).
+# no npm, no TypeScript, no VSIX (compile_and_install.sh --binaries-only).
 # --layer-binaries (also TOM_LAYER_BINARIES=1) builds nothing with Dart: tom_bs
 # and tomspecs for every platform come from the binaries layer
-# (TOM_LAYER_PLATFORMS=a,b,... narrows them; create_*binaries_vsix.sh).
-# TOM_SPLIT_PLATFORMS=1 (with --package-only; the multi-platform create
-# scripts set it) packs one VSIX per platform bin/ holds,
+# (TOM_LAYER_PLATFORMS=a,b,... narrows them; create_all_vsix.sh). The layer is
+# first fast-forwarded to its remote (scripts/binaries-layer.cjs sync; a dirty
+# or diverged layer stops the install; TOM_LAYER_NO_SYNC=1 skips it).
+# TOM_SPLIT_PLATFORMS=1 (with --package-only; every create_*_vsix script sets
+# it) packs one VSIX per platform bin/ holds,
 # tom-ai-extension-<platform>.vsix, each with only that platform's binaries
 # and build tools (vsce package --target; scripts/vsix-split.cjs).
 # A from-source build puts the binaries it built into the binaries layer,
 # tom_binaries/tom/<platform>/, commits them there and pushes
-# (scripts/binaries-layer.cjs publish; TOM_LAYER_FF=1 fast-forwards the layer
-# first, as the fleet build does). --no-layer (also TOM_NO_LAYER=1) leaves the
-# layer alone.
+# (scripts/binaries-layer.cjs publish). --no-layer (also TOM_NO_LAYER=1)
+# leaves the layer alone.
 
 set -e
 
@@ -236,13 +236,15 @@ trap 'tom_bin_kept_on_failure $?; tom_build_lock_release' EXIT
 
 if [ "$LAYER_BINARIES" = "1" ]; then
     # Every platform's tom_bs, tomspecs and md_export from the binaries layer, as
-    # its hosts left them (create_fleetcompiled_vsix.sh,
-    # create_currentbinaries_vsix.sh); how current each is, is reported there.
-    # The layer level with its remote first: the other hosts' binaries pulled, this
-    # host's unpushed ones pushed (scripts/binaries-layer.cjs sync; TOM_LAYER_NO_SYNC=1 skips it).
+    # its hosts left them (create_macos_vsix.sh, create_linux_vsix.sh,
+    # create_windows_vsix.ps1, compile_and_install there); how current each is,
+    # is reported by create_all_vsix.sh.
+    # The layer fast-forwarded to its remote first: the other hosts' binaries
+    # pulled; a dirty or diverged layer stops here (scripts/binaries-layer.cjs
+    # sync; TOM_LAYER_NO_SYNC=1 skips it).
     if [ "${TOM_LAYER_NO_SYNC:-0}" != "1" ]; then
         echo "🔄 Bringing the binaries layer level with its remote..."
-        node scripts/binaries-layer.cjs sync || true
+        node scripts/binaries-layer.cjs sync || exit 1
     fi
     echo "📦 Bundling tom_bs, tomspecs and md_export from the binaries layer..."
     LAYER_ARGS=()
@@ -419,19 +421,15 @@ fi
 # tom_binaries/tom/<platform>/ always holds the latest build of the host that
 # built it, so a VSIX for several platforms can take theirs from there
 # (scripts/binaries-layer.cjs publish: copy, build stamps, commit those files,
-# push). A refused push leaves the commit local and is not fatal here; in the
-# fleet build (TOM_LAYER_FF=1) the layer is fast-forwarded first and every
-# failure is.
+# push). A refused push leaves the commit local and is not fatal here.
 if [ "$FROM_SOURCE" = "1" ] && [ "$NO_DART" != "1" ] && [ "$NO_LAYER" != "1" ]; then
     echo ""
     echo "📦 Putting this host's binaries into the binaries layer..."
-    PUBLISH_ARGS=()
-    [ "${TOM_LAYER_FF:-0}" = "1" ] && PUBLISH_ARGS=(--ff)
     set +e
-    ( cd "$SCRIPT_DIR" && node scripts/binaries-layer.cjs publish "${PUBLISH_ARGS[@]}" )
+    ( cd "$SCRIPT_DIR" && node scripts/binaries-layer.cjs publish )
     PUBLISH_STATUS=$?
     set -e
-    if [ "$PUBLISH_STATUS" = "1" ] || { [ "$PUBLISH_STATUS" != "0" ] && [ "${TOM_LAYER_FF:-0}" = "1" ]; }; then
+    if [ "$PUBLISH_STATUS" = "1" ]; then
         echo "❌ Putting the binaries into the binaries layer failed (see above)"
         exit 1
     fi
@@ -464,8 +462,9 @@ echo "📦 Building the workspace template..."
     exit 1
 }
 
-# One VSIX per platform (TOM_SPLIT_PLATFORMS=1, the multi-platform create
-# scripts): `vsce package --target <platform>` for each platform bin/ holds,
+# One VSIX per platform (TOM_SPLIT_PLATFORMS=1, the create_*_vsix scripts):
+# `vsce package --target <platform>` for each platform bin/ holds (a
+# from-source build: this host's only),
 # each with only its own bin/<platform>/ (scripts/vsix-split.cjs), each
 # checked; nothing is installed. VS Code installs a VSIX only on its platform.
 if [ "${TOM_SPLIT_PLATFORMS:-0}" = "1" ]; then

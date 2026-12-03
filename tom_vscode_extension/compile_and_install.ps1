@@ -16,7 +16,8 @@
     holds the latest build of every host; -NoLayer (or --no-layer, or
     TOM_NO_LAYER=1) skips that. -BinariesOnly (or --binaries-only) builds
     tom_bs, tomspecs and md_export, puts them into the layer and stops: no VSIX,
-    nothing installed (create_fleetcompiled_vsix.* runs it on every fleet host).
+    nothing installed: a build host's way to refresh its platform in the
+    layer for create_all_vsix.
 
     Thin wrapper over install_extension.ps1: TOM_BRIDGE_FROM_SOURCE=1 switches
     the bundling step from "copy all prebuilt platforms out of tom_binaries" to

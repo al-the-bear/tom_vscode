@@ -2,12 +2,13 @@
 /**
  * The extension's Dart-built binaries in the binaries layer (tom_binaries).
  *
- *   node scripts/binaries-layer.cjs publish [--ff] [--no-push]
+ *   node scripts/binaries-layer.cjs publish [--no-push]
  *   node scripts/binaries-layer.cjs bundle [--platforms a,b,...]
+ *   node scripts/binaries-layer.cjs require [--platforms a,b,...]
  *   node scripts/binaries-layer.cjs tools [--platforms a,b,...]
  *   node scripts/binaries-layer.cjs report [--platforms a,b,...]
  *   node scripts/binaries-layer.cjs unpushed
- *   node scripts/binaries-layer.cjs sync
+ *   node scripts/binaries-layer.cjs sync [--platforms a,b,...]
  *   node scripts/binaries-layer.cjs typst <version> [--no-push]
  *
  * The extension carries three binaries per platform, built with the Dart SDK:
@@ -25,16 +26,14 @@
  * its own.
  *
  * publish — after a from-source build (install_extension.* with
- *   TOM_BRIDGE_FROM_SOURCE=1, so compile_and_install.*, create_vsix* and the
- *   binaries-only build): copy this host's bin/<platform>/tom_bs[.exe] and
+ *   TOM_BRIDGE_FROM_SOURCE=1, so compile_and_install.*, create_macos_vsix.sh,
+ *   create_linux_vsix.sh, create_windows_vsix.ps1 and the binaries-only
+ *   build): copy this host's bin/<platform>/tom_bs[.exe] and
  *   each clitool binary with its <name>.build.json into the layer,
  *   write tom_bs.build.json (the versioner stamp tom_bs prints on start, with
  *   the build time and host), commit exactly those files and push. A push the
  *   remote refuses (the layer is behind it) leaves the commit local, says so
  *   and exits 3: the install goes on, and nothing pulls the layer on its own.
- *   --ff (the fleet build, create_fleetcompiled_vsix.*): first fast-forward
- *   the layer to its remote — only when it has no commits of its own — so the
- *   hosts' commits follow each other; any failure is then fatal (exit 1).
  *   --no-push commits only.
  * bundle — copy each platform's tom_bs and clitool binaries from the layer
  *   into the extension's bin/<platform>/ for packaging, with their build
@@ -56,6 +55,10 @@
  *   Default platforms: DEFAULT_PLATFORMS. A tool or a platform the layer does
  *   not have, or no layer at all, is named and passed: the VSIX goes without
  *   it (exit 0).
+ * require — every listed platform (default DEFAULT_PLATFORMS) has its
+ *   required binaries in the layer: tom_bs and the clitool binaries
+ *   (md_export is optional). Names each missing one and exits 1, else 0
+ *   (create_all_vsix.* refuses to pack then).
  * report — per platform: each binary's build stamp and whether it is older
  *   than the sources here (tom_bs: the bridge files changed since the commit
  *   it was built from, check-tom-bs-provenance.cjs; a clitool binary: the
@@ -76,15 +79,17 @@
  *   and never merges, rebases or pushes: bringing the layer level is the
  *   user's step. Silent when the layer is level or absent; always exit 0.
  *
- * sync — before packaging from the layer (install_extension.* with
- *   TOM_LAYER_BINARIES=1, so every create_*binaries_vsix script): bring the
- *   layer level with its remote, so the VSIX packs the binaries every host
- *   published. Behind: fast-forwarded. This host's binaries commits not on the
- *   remote: pushed. Both (the remote moved meanwhile): rebased onto it (each
- *   host's commit touches only its own platform's files), then pushed; a
- *   rebase that does not go through is aborted and the layer packaged as it
- *   is, with a warning. No layer, no repository or no upstream: nothing to do.
- *   Always exit 0: the VSIX can still be packed from the local layer.
+ * sync — before packaging from the layer (create_all_vsix.*, so
+ *   install_extension.* with TOM_LAYER_BINARIES=1): bring the layer checkout
+ *   level with its remote by a fast-forward, nothing else — never a merge, a
+ *   rebase or a push, never another repository. Refused (exit 1, with what to
+ *   do): no layer or no repository, uncommitted changes in a packed platform's
+ *   folder (dirty; `--platforms`, default DEFAULT_PLATFORMS — the build tools'
+ *   bookkeeping elsewhere in the layer, e.g. `.buildkit/`, does not count),
+ *   no upstream, a fetch that fails, a layer that moved on both sides
+ *   (diverged), a fast-forward git refuses. Behind: fast-forwarded. Commits of its own only (a refused
+ *   publish push): packed as they are, named, left for /tom_push_binaries.
+ *   Level: nothing to do. Exit 0 when the layer may be packed.
  *
  * TOM_BINARIES_LAYER overrides the layer folder (default
  * <workspace>/tom_binaries/tom), TOM_BINARIES_EXT_BIN the extension's bin/
@@ -104,7 +109,7 @@ const codespecsStamp = require('./codespecs-binary-stamp.cjs');
 const mdExport = require('./build-md-export.cjs');
 
 const EXT_ROOT = path.resolve(__dirname, '..');
-/** The platforms the binaries are built for and a VSIX carries them for: the fleet's build platforms (macOS ARM, Linux x64, Windows x64; fleet-binaries.cjs builds them). */
+/** The platforms the binaries are built for and a VSIX carries them for: macOS ARM, Linux x64, Windows x64 (create_all_vsix.* packs one VSIX each). */
 const DEFAULT_PLATFORMS = ['darwin-arm64', 'linux-x64', 'win32-x64'];
 const CLITOOL_BINARIES = codespecsStamp.CLITOOL_BINARIES;
 /** Built here like tomspecs, but optional: a platform without it lacks only the MD Browser's HTML / PDF export. */
@@ -207,22 +212,7 @@ function tomBsStamp(binary, platform, now = new Date()) {
     };
 }
 
-/** Fast-forward the layer's branch to its remote; refused when it has commits of its own. */
-function fastForward(repo) {
-    git(['fetch', '--quiet', 'origin'], repo);
-    const upstream = git(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'], repo);
-    const ahead = Number(git(['rev-list', '--count', `${upstream}..HEAD`], repo));
-    if (ahead > 0) {
-        throw new Error(`the binaries layer has ${ahead} commit(s) not on ${upstream}: reconcile first (nothing is merged here)`);
-    }
-    const behind = Number(git(['rev-list', '--count', `HEAD..${upstream}`], repo));
-    if (behind > 0) {
-        git(['merge', '--ff-only', '--quiet', upstream], repo);
-        console.log(`  ↻ binaries layer fast-forwarded by ${behind} commit(s) to ${upstream}`);
-    }
-}
-
-function publish({ ff = false, push = true } = {}) {
+function publish({ push = true } = {}) {
     const platform = hostPlatform();
     const srcDir = path.join(extBinDir(), platform);
     const dstDir = path.join(layerDir(), platform);
@@ -239,7 +229,6 @@ function publish({ ff = false, push = true } = {}) {
     let repo;
     try {
         repo = git(['rev-parse', '--show-toplevel'], path.dirname(dstDir));
-        if (ff) { fastForward(repo); }
     } catch (e) {
         console.error(`❌ Binaries layer: ${e.message.split('\n')[0]}`);
         return 1;
@@ -326,10 +315,6 @@ function publish({ ff = false, push = true } = {}) {
         return 0;
     } catch (e) {
         const why = (e.stderr || e.message).toString().trim().split('\n').slice(-1)[0];
-        if (ff) {
-            console.error(`❌ Pushing the binaries layer failed: ${why}`);
-            return 1;
-        }
         console.warn(`⚠️  The binaries layer commit stays local: the push was refused (${why}). Push it after the next reconcile (/tom_push_binaries).`);
         return 3;
     }
@@ -463,7 +448,7 @@ function report(platforms) {
         }
     }
     if (stale > 0) {
-        console.log(`  ${stale} binary(ies) are older than the sources or of unknown source: the host of that platform rebuilds them (compile_and_install, or create_fleetcompiled_vsix on a reconciled fleet).`);
+        console.log(`  ${stale} binary(ies) are older than the sources or of unknown source: the host of that platform rebuilds them (create_macos_vsix.sh, create_linux_vsix.sh, create_windows_vsix.ps1 or compile_and_install there).`);
     }
     return 0;
 }
@@ -498,20 +483,36 @@ function unpushed() {
     return 0;
 }
 
-/** `sync`: the layer level with its remote before packaging (see the header). Answers what it did. */
-function sync() {
+/**
+ * `sync`: the layer level with its remote by a fast-forward before packaging (see the header).
+ * Answers `{status, code}`: code 0 when the layer may be packed, 1 when it is refused.
+ */
+function sync(platforms = DEFAULT_PLATFORMS) {
+    const refuse = (status, lines) => {
+        for (const line of lines) { console.error(line); }
+        return { status, code: 1 };
+    };
+    const dir = layerDir();
     let repo;
+    if (!fs.existsSync(dir)) { return refuse('no layer', [`❌ No binaries layer at ${dir}: check out tom_binaries beside tom_ai, or give --layer <dir> / --clone.`]); }
     try {
-        if (!fs.existsSync(layerDir())) { return 'no layer'; }
-        repo = git(['rev-parse', '--show-toplevel'], layerDir());
+        repo = git(['rev-parse', '--show-toplevel'], dir);
     } catch {
-        return 'not a repository';
+        return refuse('not a repository', [`❌ The binaries layer ${dir} is no git checkout: it cannot be brought level with its remote.`]);
+    }
+    let dirty;
+    try { dirty = git(['status', '--porcelain', '--untracked-files=all', '--', ...platforms], dir); } catch (e) { dirty = `? ${firstLine(e)}`; }
+    if (dirty) {
+        const files = dirty.split('\n').filter(Boolean);
+        return refuse('dirty', [
+            `❌ The binaries layer has ${files.length} uncommitted change(s) (${files.slice(0, 5).map((l) => l.slice(3)).join(', ')}${files.length > 5 ? ', …' : ''}).`,
+            '   Commit and push them (/tom_push_binaries) or remove them, then run the script again: the VSIX packs only what the remote holds.',
+        ]);
     }
     try {
         git(['fetch', '--quiet', 'origin'], repo, { timeout: 60000 });
     } catch (e) {
-        console.log(`⚠️  The binaries layer could not be fetched (${firstLine(e)}): packaging what it holds.`);
-        return 'offline';
+        return refuse('offline', [`❌ The binaries layer could not be fetched (${firstLine(e)}): it cannot be brought level with its remote.`]);
     }
     let upstream; let ahead; let behind;
     try {
@@ -519,35 +520,48 @@ function sync() {
         ahead = Number(git(['rev-list', '--count', `${upstream}..HEAD`], repo));
         behind = Number(git(['rev-list', '--count', `HEAD..${upstream}`], repo));
     } catch {
-        return 'no upstream';
+        return refuse('no upstream', ['❌ The binaries layer\'s branch has no upstream: it cannot be brought level with its remote.']);
     }
-    try {
-        if (behind > 0 && ahead === 0) {
+    if (ahead > 0 && behind > 0) {
+        return refuse('diverged', [
+            `❌ The binaries layer has diverged: ${ahead} commit(s) of its own, ${behind} on ${upstream} it lacks.`,
+            '   Bring it level with /tom_push_binaries (or a reconcile), then run the script again; nothing is merged here.',
+        ]);
+    }
+    if (behind > 0) {
+        try {
             git(['merge', '--ff-only', '--quiet', upstream], repo);
-            console.log(`  ↻ binaries layer fast-forwarded by ${behind} commit(s) to ${upstream} (the other hosts' binaries)`);
-            return 'pulled';
+        } catch (e) {
+            return refuse('failed', [`❌ The binaries layer could not be fast-forwarded (${firstLine(e)}).`]);
         }
-        if (behind > 0) {
-            try {
-                git(['rebase', '--quiet', upstream], repo);
-            } catch (e) {
-                try { git(['rebase', '--abort'], repo); } catch { /* nothing to abort */ }
-                console.log(`⚠️  The binaries layer has ${ahead} commit(s) of its own and is ${behind} behind ${upstream}; they could not be put on top (${firstLine(e)}).`);
-                console.log('   Packaging the layer as it is; bring it level with /tom_push_binaries.');
-                return 'diverged';
-            }
-            console.log(`  ↻ binaries layer: ${ahead} commit(s) of this host put on top of ${behind} from ${upstream}`);
-        }
-        if (ahead > 0) {
-            git(['push', '--quiet'], repo, { timeout: 120000 });
-            console.log(`  ⬆ binaries layer: ${ahead} unpushed commit(s) pushed to ${upstream}`);
-            return 'pushed';
-        }
-    } catch (e) {
-        console.log(`⚠️  The binaries layer could not be brought level (${firstLine(e)}): packaging what it holds.`);
-        return 'failed';
+        console.log(`  ↻ binaries layer fast-forwarded by ${behind} commit(s) to ${upstream} (the other hosts' binaries)`);
+        return { status: 'pulled', code: 0 };
     }
-    return 'level';
+    if (ahead > 0) {
+        console.log(`  ⚠️  binaries layer: ${ahead} commit(s) of this host not on ${upstream}, packed as they are; push them with /tom_push_binaries.`);
+        return { status: 'ahead', code: 0 };
+    }
+    console.log(`  ✔ binaries layer level with ${upstream}`);
+    return { status: 'level', code: 0 };
+}
+
+/** `require`: the required binaries of every listed platform in the layer; names each missing one. */
+function requireBinaries(platforms) {
+    const dir = layerDir();
+    const list = platforms || DEFAULT_PLATFORMS;
+    const missing = [];
+    for (const platform of list) {
+        for (const name of ['tom_bs', ...CLITOOL_BINARIES]) {
+            if (!fs.existsSync(path.join(dir, platform, exe(platform, name)))) { missing.push(`${platform}/${exe(platform, name)}`); }
+        }
+    }
+    if (missing.length) {
+        console.error(`❌ The binaries layer (${dir}) lacks ${missing.join(', ')}.`);
+        console.error('   A platform\'s binaries are put there by its own host (create_macos_vsix.sh, create_linux_vsix.sh, create_windows_vsix.ps1 or compile_and_install there); nothing is packed without them.');
+        return 1;
+    }
+    console.log(`  ✔ binaries layer: tom_bs and ${CLITOOL_BINARIES.join(', ')} for ${list.join(', ')}`);
+    return 0;
 }
 
 function firstLine(e) {
@@ -710,12 +724,12 @@ function typst(version, {
     }
 }
 
-module.exports = { DEFAULT_PLATFORMS, BUILD_TOOLS, EXTERNAL_TOOLS, OPTIONAL_BINARIES, TYPST_ASSETS, MD_EXPORT_STAMP, typst, RETIRED_BINARIES, retiredFiles: codespecsStamp.retiredFiles, toolStampName, toolStamp, tools, layerDir, hostPlatform, bridgeSourceHash, tomBsStamp, publish, bundle, describePlatform, report, unpushed, sync };
+module.exports = { DEFAULT_PLATFORMS, BUILD_TOOLS, EXTERNAL_TOOLS, OPTIONAL_BINARIES, TYPST_ASSETS, MD_EXPORT_STAMP, typst, RETIRED_BINARIES, retiredFiles: codespecsStamp.retiredFiles, toolStampName, toolStamp, tools, layerDir, hostPlatform, bridgeSourceHash, tomBsStamp, publish, bundle, describePlatform, report, unpushed, sync, requireBinaries };
 
 if (require.main === module) {
     const [cmd, ...argv] = process.argv.slice(2);
     if (cmd === 'publish') {
-        process.exitCode = publish({ ff: argv.includes('--ff'), push: !argv.includes('--no-push') });
+        process.exitCode = publish({ push: !argv.includes('--no-push') });
     } else if (cmd === 'bundle') {
         process.exitCode = bundle(platformsArg(argv));
     } else if (cmd === 'tools') {
@@ -725,12 +739,13 @@ if (require.main === module) {
     } else if (cmd === 'unpushed') {
         process.exitCode = unpushed();
     } else if (cmd === 'sync') {
-        sync();
-        process.exitCode = 0;
+        process.exitCode = sync(platformsArg(argv) || undefined).code;
+    } else if (cmd === 'require') {
+        process.exitCode = requireBinaries(platformsArg(argv));
     } else if (cmd === 'typst') {
         process.exitCode = typst(argv.find((a) => !a.startsWith('--')), { push: !argv.includes('--no-push') });
     } else {
-        console.error('usage: binaries-layer.cjs publish [--ff] [--no-push] | bundle [--platforms a,b] | tools [--platforms a,b] | report [--platforms a,b] | unpushed | sync | typst <version> [--no-push]');
+        console.error('usage: binaries-layer.cjs publish [--no-push] | bundle [--platforms a,b] | require [--platforms a,b] | tools [--platforms a,b] | report [--platforms a,b] | unpushed | sync | typst <version> [--no-push]');
         process.exitCode = 2;
     }
 }

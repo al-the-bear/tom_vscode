@@ -1,11 +1,9 @@
 /**
- * The binaries layer (scripts/binaries-layer.cjs) and the fleet build
- * (scripts/fleet-binaries.cjs): a from-source build leaves this host's tom_bs
- * and clitool binary (tomspecs) in tom_binaries/tom/<platform>/, committed and
- * pushed; a VSIX for several platforms takes theirs from there and reports
- * how current each is. Run for real against throw-away git repositories (a
- * bare remote and its clones); the fleet driver's SSH side is checked through
- * its pure helpers (no host is contacted).
+ * The binaries layer (scripts/binaries-layer.cjs): a from-source build leaves
+ * this host's tom_bs and clitool binary (tomspecs) in
+ * tom_binaries/tom/<platform>/, committed and pushed; create_all_vsix takes
+ * every platform's from there and reports how current each is. Run for real
+ * against throw-away git repositories (a bare remote and its clones).
  *
  *   BL-1 publish: copies tom_bs and tomspecs with their stamps, writes tom_bs.build.json from the stamp
  *        tom_bs prints, commits exactly those files with a message naming the build, pushes; a second
@@ -13,8 +11,7 @@
  *        is public)
  *   BL-9 publish removes the retired clitool binaries (validate_codespecs, spec_checks, irspecs) and their
  *        stamps from this platform's layer folder: committed ones in the build's commit, which names them
- *   BL-2 a refused push leaves the commit local (exit 3); --ff fast-forwards a layer that is only behind
- *        and pushes; --ff refuses a layer with commits of its own (exit 1) and commits nothing
+ *   BL-2 a refused push leaves the commit local (exit 3)
  *   BL-3 bundle: the listed platforms' binaries into the extension's bin/<platform>/ with their stamps,
  *        a platform without binaries named; retired clitool binaries are neither bundled nor left there
  *   BL-4 report verdicts: no stamp, a tom_bs commit this checkout lacks, tomspecs fresh / stale against its own hash;
@@ -31,13 +28,13 @@
  *   BL-6 unpushed: silent when the layer is level (or absent); after refused pushes it names how many
  *        layer commits are not on the remote and how to push them, repeated in the closing lines of every
  *        install and VSIX script (sh and ps1), so a refusal printed mid-build is not the only trace
- *   BL-7 sync (before packaging from the layer, vscimpb70): a layer behind its remote is fast-forwarded (the other
- *        hosts' binaries), one with commits of its own is pushed, one that moved on both sides gets its commits put
- *        on top and pushed; a rebase that conflicts is aborted and the layer packaged as it is; no layer: nothing
- *   FB-1 the fleet_hosts registry: entries, build flags, comments ignored, the block's end
- *   FB-2 platform names from uname, Windows paths, the remote build commands (nice on Linux; PowerShell
- *        -File -BinariesOnly with TOM_LAYER_FF on Windows), a probe without `$`
- *   FB-3 the probe answer read behind login noise; hosts not level with this one named per repo
+ *   BL-7 sync (before packaging from the layer, vscimpb155): a fast-forward of the layer checkout, nothing else — a
+ *        layer behind its remote is fast-forwarded (the other hosts' binaries), one with commits of its own only is
+ *        packed as it is and named (never pushed); refused (exit 1, nothing changed): uncommitted changes in a
+ *        packed platform's folder (elsewhere in the layer they do not count), a layer that moved on both sides
+ *        (never merged or rebased), no upstream, no layer
+ *   BL-13 require: every listed platform's tom_bs and tomspecs in the layer (md_export optional); each missing one
+ *        named (exit 1)
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- environment variables and repository paths as written */
@@ -52,8 +49,6 @@ const EXT = path.resolve(__dirname, '..', '..', '..');
 const LAYER_SCRIPT = path.join(EXT, 'scripts', 'binaries-layer.cjs');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const layer = require(LAYER_SCRIPT);
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const fleet = require(path.join(EXT, 'scripts', 'fleet-binaries.cjs'));
 
 const GIT_ENV = {
     GIT_AUTHOR_NAME: 'test', GIT_AUTHOR_EMAIL: 'test@example.invalid',
@@ -162,7 +157,7 @@ describe('binaries layer', () => {
         fs.rmSync(t.root, { recursive: true, force: true });
     });
 
-    test('BL-2: refused push, --ff on a behind layer, --ff on a layer with own commits', () => {
+    test('BL-2: a refused push', () => {
         const t = makeLayer();
         // Another host pushes first: this clone is behind.
         const other = path.join(t.root, 'other');
@@ -178,26 +173,7 @@ describe('binaries layer', () => {
         assert.match(refused.stderr, /commit stays local: the push was refused/);
         assert.match(git(t.repo, 'log', '-1', '--format=%s'), /^tom_bs 1\.0\.0\+42/, 'committed locally');
 
-        // A layer with commits of its own: --ff refuses and adds none.
-        const head = git(t.repo, 'rev-parse', 'HEAD');
-        writeBuild(t.bin, 43);
-        const own = runLayer(t, 'publish', '--ff');
-        assert.equal(own.status, 1);
-        assert.match(own.stderr, /has 1 commit\(s\) not on origin\/main: reconcile first/);
-        assert.equal(git(t.repo, 'rev-parse', 'HEAD'), head);
-
-        // Only behind: --ff fast-forwards, then commits on top and pushes.
-        const fresh = path.join(t.root, 'fresh');
-        git(t.root, 'clone', '--quiet', t.remote, fresh);
-        fs.writeFileSync(path.join(other, 'tom', 'other2.txt'), 'y\n');
-        git(other, 'add', '.');
-        git(other, 'commit', '--quiet', '-m', 'other host again');
-        git(other, 'push', '--quiet', 'origin', 'HEAD:main');
-        const ff = runLayer({ layerDir: path.join(fresh, 'tom'), bin: t.bin }, 'publish', '--ff');
-        assert.equal(ff.status, 0, ff.stdout + ff.stderr);
-        assert.match(ff.stdout, /fast-forwarded by 1 commit/);
-        assert.equal(git(t.remote, 'rev-parse', 'main'), git(fresh, 'rev-parse', 'HEAD'));
-        assert.equal(git(fresh, 'log', '-2', '--format=%s').split('\n')[1], 'other host again');
+        fs.rmSync(t.root, { recursive: true, force: true });
     });
 
     test('BL-3: bundle copies the binaries, not the stamps', () => {
@@ -450,7 +426,7 @@ describe('fleet build', () => {
         }
     });
 
-    test('BL-7: sync brings the layer level before packaging', () => {
+    test('BL-7: sync fast-forwards the layer, nothing else', () => {
         const t = makeLayer();
         const other = path.join(t.root, 'other');
         git(t.root, 'clone', '--quiet', t.remote, other);
@@ -460,87 +436,85 @@ describe('fleet build', () => {
             git(repo, 'add', '.');
             git(repo, 'commit', '--quiet', '-m', file);
         };
-        const remoteLog = (): string => git(t.root, '--git-dir', t.remote, 'log', '--format=%s', 'main');
+        const remoteHead = (): string => git(t.root, '--git-dir', t.remote, 'rev-parse', 'main');
+        // Level.
+        let r = runLayer(t, 'sync');
+        assert.equal(r.status, 0, r.stderr);
+        assert.match(r.stdout, /binaries layer level with origin\/main/);
         // Behind: fast-forwarded.
         commitIn(other, 'tom/win32-x64/tom_bs.exe', 'w1');
         git(other, 'push', '--quiet');
-        let r = runLayer(t, 'sync');
+        r = runLayer(t, 'sync');
         assert.equal(r.status, 0, r.stderr);
         assert.match(r.stdout, /fast-forwarded by 1 commit/);
         assert.ok(fs.existsSync(path.join(t.layerDir, 'win32-x64', 'tom_bs.exe')));
-        // Ahead (a refused push left it local): pushed.
+        // Dirty: refused, nothing pulled.
+        commitIn(other, 'tom/win32-x64/tomspecs.exe', 'w2');
+        git(other, 'push', '--quiet');
+        fs.mkdirSync(path.join(t.layerDir, PLATFORM), { recursive: true });
+        fs.writeFileSync(path.join(t.layerDir, PLATFORM, 'stray.txt'), 'x\n');
+        const before = git(t.repo, 'rev-parse', 'HEAD');
+        r = runLayer(t, 'sync');
+        assert.equal(r.status, 1);
+        assert.match(r.stderr, new RegExp(`The binaries layer has 1 uncommitted change\\(s\\) \\(tom/${PLATFORM}/stray\\.txt\\)`));
+        assert.equal(git(t.repo, 'rev-parse', 'HEAD'), before, 'nothing pulled');
+        assert.equal(runLayer(t, 'sync', '--platforms', 'darwin-arm64').status, 0, 'only the listed platforms count');
+        fs.rmSync(path.join(t.layerDir, PLATFORM, 'stray.txt'));
+        // A change outside the platforms' folders (the build tools' bookkeeping, another part of the repository) does not count.
+        fs.mkdirSync(path.join(t.layerDir, '.buildkit'), { recursive: true });
+        fs.writeFileSync(path.join(t.layerDir, '.buildkit', 'step.json'), '{}');
+        fs.writeFileSync(path.join(t.repo, 'outside.txt'), 'x\n');
+        r = runLayer(t, 'sync');
+        assert.equal(r.status, 0, r.stderr);
+        fs.rmSync(path.join(t.repo, 'outside.txt'));
+        fs.rmSync(path.join(t.layerDir, '.buildkit'), { recursive: true });
+        // Ahead only: packed as it is, named, never pushed.
         commitIn(t.repo, `tom/${PLATFORM}/tom_bs`, 'l1');
         r = runLayer(t, 'sync');
-        assert.match(r.stdout, /1 unpushed commit\(s\) pushed/);
-        assert.match(remoteLog(), new RegExp(`^tom/${PLATFORM}/tom_bs`));
-        // Both moved: this host's commit on top of the other's, then pushed.
-        git(other, 'pull', '--quiet');
-        commitIn(other, 'tom/win32-x64/tom_bs.exe', 'w2');
+        assert.equal(r.status, 0, r.stderr);
+        assert.match(r.stdout, /1 commit\(s\) of this host not on origin\/main, packed as they are; push them with \/tom_push_binaries/);
+        assert.notEqual(remoteHead(), git(t.repo, 'rev-parse', 'HEAD'), 'not pushed');
+        // Diverged: refused, nothing merged or rebased.
+        commitIn(other, 'tom/win32-x64/tom_bs.exe', 'w3');
         git(other, 'push', '--quiet');
-        commitIn(t.repo, `tom/${PLATFORM}/tomspecs`, 'l2');
+        const mine = git(t.repo, 'rev-parse', 'HEAD');
         r = runLayer(t, 'sync');
-        assert.match(r.stdout, /1 commit\(s\) of this host put on top of 1/);
-        assert.deepEqual(remoteLog().split('\n').slice(0, 2), [`tom/${PLATFORM}/tomspecs`, 'tom/win32-x64/tom_bs.exe']);
-        // A conflict: aborted, packaged as it is.
-        git(other, 'pull', '--quiet');
-        commitIn(other, `tom/${PLATFORM}/tomspecs`, 'theirs');
-        git(other, 'push', '--quiet');
-        commitIn(t.repo, `tom/${PLATFORM}/tomspecs`, 'mine');
+        assert.equal(r.status, 1);
+        assert.match(r.stderr, /The binaries layer has diverged: 1 commit\(s\) of its own, 1 on origin\/main it lacks/);
+        assert.equal(git(t.repo, 'rev-parse', 'HEAD'), mine, 'nothing merged or rebased');
+        assert.equal(git(t.repo, 'status', '--porcelain'), '');
+        // No upstream, no layer: refused.
+        git(t.repo, 'checkout', '--quiet', '-b', 'topic');
         r = runLayer(t, 'sync');
-        assert.equal(r.status, 0);
-        assert.match(r.stdout, /could not be put on top[\s\S]*Packaging the layer as it is/);
-        assert.equal(fs.readFileSync(path.join(t.layerDir, PLATFORM, 'tomspecs'), 'utf8'), 'mine', 'the rebase was aborted');
-        assert.equal(git(t.repo, 'status', '--porcelain'), '', 'nothing left half-done');
-        // No layer: nothing to do.
-        assert.equal(runLayer({ layerDir: path.join(t.root, 'missing'), bin: t.bin }, 'sync').status, 0);
-        // The install scripts sync before bundling.
+        assert.equal(r.status, 1);
+        assert.match(r.stderr, /has no upstream/);
+        r = runLayer({ layerDir: path.join(t.root, 'missing'), bin: t.bin }, 'sync');
+        assert.equal(r.status, 1);
+        assert.match(r.stderr, /No binaries layer at/);
+        // The install scripts sync before bundling; a refusal stops them.
         const sh = fs.readFileSync(path.join(EXT, 'install_extension.sh'), 'utf8');
-        assert.ok(sh.indexOf('node scripts/binaries-layer.cjs sync') < sh.indexOf('node scripts/binaries-layer.cjs bundle'), 'sh: sync, then bundle');
+        assert.ok(sh.indexOf('node scripts/binaries-layer.cjs sync || exit 1') > 0 && sh.indexOf('node scripts/binaries-layer.cjs sync') < sh.indexOf('node scripts/binaries-layer.cjs bundle'), 'sh: sync, then bundle');
         const ps = fs.readFileSync(path.join(EXT, 'install_extension.ps1'), 'utf8');
         assert.ok(ps.indexOf('node scripts/binaries-layer.cjs sync') > 0 && ps.indexOf('node scripts/binaries-layer.cjs sync') < ps.indexOf('node scripts/binaries-layer.cjs bundle'), 'ps1: sync, then bundle');
         fs.rmSync(t.root, { recursive: true, force: true });
     });
 
-    test('FB-1: the fleet_hosts registry', () => {
-        const text = [
-            '# Repo structure', '', '```yaml', 'fleet_hosts:',
-            '  - id: mbp', '    ssh: alexiskyaw@10.8.0.7', '    root: /Users/x/al_the_bear', '    shell: bash', '    ai: true', '    build: true      # macOS builder',
-            '  - id: bomber', '    ssh: alexis@10.8.0.9', '    root: /srv/repos/al_the_bear', '    shell: bash', '    build: false     # reconcile-only',
-            '  - id: legiondary01', '    ssh: alexi@10.8.0.6', '    root: /c/Code/al_the_bear', '    shell: gitbash', '    build: true',
-            '```', 'after: ignored',
-        ].join('\n');
-        const hosts = fleet.parseRegistry(text);
-        assert.deepEqual(hosts.map((h: { id: string }) => h.id), ['mbp', 'bomber', 'legiondary01']);
-        assert.deepEqual(hosts.filter((h: { build: boolean }) => h.build).map((h: { id: string }) => h.id), ['mbp', 'legiondary01']);
-        assert.equal(hosts[0].ssh, 'alexiskyaw@10.8.0.7');
-        assert.equal(hosts[2].shell, 'gitbash');
-        assert.deepEqual(fleet.FLEET_PLATFORMS, ['darwin-arm64', 'linux-x64', 'win32-x64']);
-    });
-
-    test('FB-2: platforms, paths and the remote commands', () => {
-        assert.equal(fleet.platformFromUname('Darwin', 'arm64'), 'darwin-arm64');
-        assert.equal(fleet.platformFromUname('Linux', 'x86_64'), 'linux-x64');
-        assert.equal(fleet.platformFromUname('MINGW64_NT-10.0-26100', 'x86_64'), 'win32-x64');
-        assert.equal(fleet.platformFromUname('SunOS', 'sparc'), null);
-        assert.equal(fleet.windowsPath('/c/Code/al_the_bear'), 'C:\\Code\\al_the_bear');
-        const rel = 'inhouse/ws';
-        const linux = fleet.remoteBuild({ shell: 'bash', root: '/srv/repos/al_the_bear' }, rel);
-        assert.equal(linux, "bash -lc 'cd /srv/repos/al_the_bear/inhouse/ws/tom_ai/vscode/tom_vscode_extension && TOM_LAYER_FF=1 nice -n 10 ./compile_and_install.sh --binaries-only'");
-        const win = fleet.remoteBuild({ shell: 'gitbash', root: '/c/Code/al_the_bear' }, rel);
-        assert.equal(win, "$env:TOM_LAYER_FF='1'; powershell -NoProfile -ExecutionPolicy Bypass -File \"C:\\Code\\al_the_bear\\inhouse\\ws\\tom_ai\\vscode\\tom_vscode_extension\\compile_and_install.ps1\" -BinariesOnly; exit $LASTEXITCODE");
-        const probe = fleet.probeScript('/c/Code/al_the_bear/inhouse/ws');
-        assert.ok(!probe.includes('$'), 'PowerShell would expand $ in the Git Bash wrap');
-        assert.match(fleet.remoteBash({ shell: 'gitbash' }, probe), /^& "C:\\Program Files\\Git\\bin\\bash\.exe" -lc "cd \/c\/Code/);
-        assert.match(fleet.remoteBash({ shell: 'bash' }, probe), /^bash -lc 'cd /);
-    });
-
-    test('FB-3: the probe answer and the level check', () => {
-        const answer = ['Welcome to the host', 'Linux', 'x86_64', 'aaa1111', 'bbb2222', 'none', 'dart', 'node', ''].join('\r\n');
-        const p = fleet.parseProbe(answer);
-        assert.deepEqual(p, { platform: 'linux-x64', heads: { 'tom_ai/vscode': 'aaa1111', 'tom_ai/d4rt': 'bbb2222', 'tom_ai/ai_build': 'none' }, dart: true, node: true });
-        assert.equal(fleet.parseProbe('Linux\nx86_64\n'), null);
-        const here = { heads: { 'tom_ai/vscode': 'aaa1111', 'tom_ai/d4rt': 'ccc3333', 'tom_ai/ai_build': 'ddd4444' } };
-        assert.deepEqual(fleet.levelDiffs(p, here), ['tom_ai/d4rt (bbb2222, here ccc3333)', 'tom_ai/ai_build (none, here ddd4444)']);
-        assert.deepEqual(fleet.levelDiffs(here, here), []);
+    test('BL-13: require names each missing binary', () => {
+        const t = makeLayer();
+        for (const [platform, ext] of [['darwin-arm64', ''], ['linux-x64', ''], ['win32-x64', '.exe']]) {
+            fs.mkdirSync(path.join(t.layerDir, platform), { recursive: true });
+            for (const name of ['tom_bs', 'tomspecs']) { fs.writeFileSync(path.join(t.layerDir, platform, `${name}${ext}`), 'x'); }
+        }
+        let r = runLayer(t, 'require');
+        assert.equal(r.status, 0, r.stderr);
+        assert.match(r.stdout, /tom_bs and tomspecs for darwin-arm64, linux-x64, win32-x64/);
+        fs.rmSync(path.join(t.layerDir, 'win32-x64', 'tomspecs.exe'));
+        fs.rmSync(path.join(t.layerDir, 'linux-x64', 'tom_bs'));
+        r = runLayer(t, 'require');
+        assert.equal(r.status, 1);
+        assert.match(r.stderr, /lacks linux-x64\/tom_bs, win32-x64\/tomspecs\.exe\./);
+        r = runLayer(t, 'require', '--platforms', 'darwin-arm64');
+        assert.equal(r.status, 0, 'only the listed platforms');
+        fs.rmSync(t.root, { recursive: true, force: true });
     });
 });

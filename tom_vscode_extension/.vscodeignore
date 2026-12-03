@@ -38,15 +38,15 @@ bin/*/*.bundle.json
 # into node_modules, which is what ships; the tarballs themselves are build input.
 vendor/**
 
-# The Agent SDK CLI tarballs --all-platforms fetches (install_extension.*); the
-# binaries themselves ship as bin/<platform>/claude[.exe].
+# Build caches (nothing of it ships; the Agent SDK's CLI is installed on
+# request by the Provider SDKs page, never packed).
 .cache/**
 
 # The copy of the workspace template beside the VSIX (the one in resources/
 # ships)
 workspace_template.zip
 
-# create_layerbinaries_vsix's clone of tom_binaries: build input, not shipped.
+# create_all_vsix's clone of tom_binaries: build input, not shipped.
 .tom_binaries/**
 
 # Scratch of the per-platform packaging (scripts/vsix-split.cjs) and of the
