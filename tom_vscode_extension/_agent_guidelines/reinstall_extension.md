@@ -363,8 +363,9 @@ session:
   workspace is mirrored at the same shape under every fleet root.) Name the log
   by the ztmp rule (`<quest>_<yymmdd>_<todo-id>_install.log`). The log is
   UTF-8 (cmd.exe's redirection), apart from PowerShell's error records.
-  Then follow the log (`Get-Content ...\<quest>_<yymmdd>_<todo-id>_install.log -Tail 20`), and delete it once the todo is done. The run has
-  succeeded when the log ends with `Installation complete!` and the
+  Then follow the log
+  (`Get-Content ...\<quest>_<yymmdd>_<todo-id>_install.log -Tail 20`), and
+  delete it once the todo is done. The run has succeeded when the log ends with `Installation complete!` and the
   `Finished at` line.
 - **Do not use `Start-Process`** from an SSH session for this. Its process is a
   child of the session and is killed when the session ends, which leaves a
@@ -375,4 +376,7 @@ session:
 
 ## Pattern prompt
 
-When the user issues `!!!reload finished` after a reload, the extension changes are in effect and you can resume the task. See [restart_debugging_flow.backup.md](restart_debugging_flow.backup.md) if the reload doesn't fix the issue.
+When the user issues `!!!reload finished` after a reload, the extension changes
+are in effect and you can resume the task. See
+[restart_debugging_flow.backup.md](restart_debugging_flow.backup.md) if the
+reload doesn't fix the issue.
