@@ -9,7 +9,8 @@
  *   RM-3 the MD Browser host signs comments with the member id (else the OS user) and sends it to the webview
  *   RM-4 the Configuration editor: `review.memberId` in its Team review section, a bad id refused by the schema's
  *        pattern (empty allowed); schema and config type say the same
- *   RM-5 the spec tools: tomAi_specSetAnswer and the marked edits take `author`, defaulting to the member id
+ *   RM-5 the spec tools: tomAi_specSetAnswer and the marked edits (content, form field, headline) take `author`,
+ *        defaulting to the member id
  */
 
 import test, { describe } from 'node:test';
@@ -118,7 +119,7 @@ describe('team review: the user\'s member id', () => {
         const annotations = src('tools', 'spec-annotation-tools.ts');
         assert.match(annotations, /const author = memberAuthorFor\(deps, input\.author\);\s*notes\.setAnswer\(id, input\.answer, \{ \.\.\.\(author \? \{ author \} : \{\}\), \.\.\.atOf\(input\) \}\);/);
         const edits = src('tools', 'spec-edit-tools.ts');
-        assert.equal((edits.match(/writeMarked\(ctx, input\.path, [^)]*, memberAuthorFor\(deps, input\.author\), input\.at \?\? null\)/g) ?? []).length, 2, 'setContent and setFormField');
+        assert.equal((edits.match(/writeMarked\(ctx, input\.path, [^)]*, memberAuthorFor\(deps, input\.author\), input\.at \?\? null\)/g) ?? []).length, 3, 'setContent, setFormField and setHeadline');
         assert.match(src('tools', 'spec-tool-common.ts'), /memberAuthor: \(\) => \{[\s\S]{0,300}reviewMemberId\(loadSendToChatConfig\(\)\)/);
     });
 });

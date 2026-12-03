@@ -635,8 +635,9 @@ function opRemoveAllAnnotations(_deps: SpecToolDeps, ctx: EditContext, _input: O
  * now (SpecReviewAnnotations.setMarked, SOM §11.9.3): a reviewer accepting
  * every mark gets `text`, rejecting every mark the value as it was. A value
  * that already holds marks is compared from its original, so editing a passage
- * again updates its mark. Only text takes marks: the caller has checked the
- * target is a text value. Answers whether the marks reproduce both versions
+ * again updates its mark. The caller has turned the value into the text its
+ * type reads (a typed value reads as its old value until accepted; a headline is
+ * `K_SPEC_HEADLINE_FIELD`). Answers whether the marks reproduce both versions
  * exactly (false when a difference sits in fenced code or the text holds mark
  * delimiters — the new value is then written unmarked).
  */

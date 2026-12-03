@@ -115,11 +115,13 @@ Markdown by hand: the runtime keeps every byte outside the annotation as it was.
    and question removed; the file is not changed.
 
 **Write changes as marks.** When the reviewer is to see what you changed, pass
-`marked: true` to `tomAi_specSetContent` / `tomAi_specSetFormField` (or the
-batch's `setContent` / `setFormField`): the new text is written with its
-differences as inline marks, which the reviewer accepts or rejects. Editing a
-marked passage again updates its mark rather than nesting one. Only text takes
-marks; a typed or enum field is refused (`notText`).
+`marked: true` to `tomAi_specSetContent` / `tomAi_specSetFormField` /
+`tomAi_specSetHeadline` (or the batch's `setContent` / `setFormField` /
+`setHeadline`): the new value is written with its differences as inline marks,
+which the reviewer accepts or rejects. Editing a marked passage again updates
+its mark rather than nesting one. A typed value (an enum name, a number, a
+boolean) reads as its old value until the change is accepted; a value its type
+cannot read is refused (`wrongValue`).
 
 **Collect a round's answers.** `tomAi_specExtractAnswers` returns the
 `answers.md` of a round — answered questions and comments, per document, with

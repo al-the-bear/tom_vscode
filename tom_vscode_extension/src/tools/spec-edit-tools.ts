@@ -45,6 +45,7 @@ import {
     splitListItemSegment,
     validateDocument,
 } from 'tom_som_typescript_runtime';
+import { K_SPEC_HEADLINE_FIELD, somFormatDouble, somIsTypedField, somScalarBase, somTypedTextReadable } from 'tom_som_typescript_runtime';
 import type { SomValue } from 'tom_som_typescript_runtime';
 
 import { SharedToolDefinition } from './shared-tool-registry';
@@ -104,6 +105,12 @@ export interface SpecSetFormFieldInput extends SpecEditOptions {
 export interface SpecSetHeadlineInput extends SpecEditOptions {
     path: string;
     headline: string | null;
+    /** Write the new headline as a marked change against the headline there now. */
+    marked?: boolean;
+    /** With `marked`: the review member id the change is attributed to (`{@author}`); default the user's member id; '' none. */
+    author?: string;
+    /** With `marked`: the change time to record (SOM §11.9.10); default now. */
+    at?: string;
 }
 export interface SpecSetCodeSpecInput extends SpecEditOptions {
     path: string;
@@ -178,15 +185,45 @@ export async function specCreateDocumentImpl(deps: SpecToolDeps, input: SpecCrea
     }
 }
 
-/** A marked write takes text: a String value, given as a string ('' / null mark the whole value deleted). */
+/**
+ * The text a marked write puts in place (SOM §11.9.3): '' / null mark the whole value deleted. A text value takes a
+ * string. A typed value — an enum, `int`, `double`, `num` or `bool` — takes the value as the text its type reads (a
+ * number, a boolean, an enum name, or a string that reads as one); while the change is under review the value reads as
+ * its old value, and accepting the marks writes the new one. A value its type cannot read is refused (`wrongValue`), as
+ * an unmarked write refuses it; any other declared type takes no marks (`notText`).
+ */
 function markedText(value: SomValue, declaredType: string | null | undefined, enumValues: readonly string[], where: string): string {
-    if ((declaredType && declaredType !== 'String') || enumValues.length > 0) {
-        throw new SpecEditRefusal('notText', `${where} holds a ${declaredType ?? 'typed'} value; only text takes change marks. Write it without \`marked\`.`, { type: declaredType ?? null });
+    if (value === null || value === '') { return ''; }
+    if (somIsTypedField(declaredType, enumValues)) {
+        return markedTypedText(value, declaredType, enumValues, where);
     }
-    if (value !== null && typeof value !== 'string') {
-        throw new SpecEditRefusal('notText', `A marked write takes a string, not ${typeof value}.`);
+    if (declaredType && declaredType !== 'String') {
+        throw new SpecEditRefusal('notText', `${where} holds a ${declaredType} value, which takes no change marks. Write it without \`marked\`.`, { type: declaredType });
     }
-    return value ?? '';
+    if (typeof value !== 'string') {
+        throw new SpecEditRefusal('notText', `A marked write of a text value takes a string, not ${typeof value}.`);
+    }
+    return value;
+}
+
+/** A typed value as the text its type reads; mark delimiters and unreadable text are refused (`wrongValue`). */
+function markedTypedText(value: SomValue, declaredType: string | null | undefined, enumValues: readonly string[], where: string): string {
+    const declared = { type: declaredType ?? null, ...(enumValues.length > 0 ? { enumValues } : {}) };
+    let text: string;
+    if (typeof value === 'number') {
+        text = somScalarBase(declaredType) === 'double' ? somFormatDouble(value) : String(value);
+    } else if (typeof value === 'boolean' || typeof value === 'string') {
+        text = String(value).trim();
+    } else {
+        throw new SpecEditRefusal('wrongValue', `${where} takes a ${declaredType ?? 'typed'} value, not ${typeof value}.`, { field: declared });
+    }
+    const readable = !/[{}]/.test(text)
+        && (enumValues.length > 0 ? enumValues.includes(text) : somTypedTextReadable(declaredType, text));
+    if (!readable) {
+        const expected = enumValues.length > 0 ? `one of ${enumValues.join(', ')}` : `a ${declaredType} value`;
+        throw new SpecEditRefusal('wrongValue', `${where}: '${text}' is not ${expected}.`, { field: declared });
+    }
+    return text;
 }
 
 function opSetContent(deps: SpecToolDeps, ctx: EditContext, input: OpInput<SpecSetContentInput>): OpOutcome {
@@ -247,6 +284,12 @@ function headlineValue(headline: unknown): string | null {
 
 function opSetHeadline(deps: SpecToolDeps, ctx: EditContext, input: OpInput<SpecSetHeadlineInput>): OpOutcome {
     ctx.inspector.resolve(input.path);
+    if (input.marked === true) {
+        // A headline takes inline marks under the runtime's reserved field (SOM §11.9.3): one line, never a block.
+        const text = headlineValue(input.headline) ?? '';
+        const { exact } = writeMarked(ctx, input.path, K_SPEC_HEADLINE_FIELD, text, memberAuthorFor(deps, input.author), input.at ?? null);
+        return { touched: input.path, result: { path: input.path, headline: ctx.loaded.document.headline(input.path) ?? null, marked: true, exact } };
+    }
     ctx.editor.setHeadline(input.path, headlineValue(input.headline));
     return { touched: input.path, result: { path: input.path, headline: ctx.loaded.document.headline(input.path) } };
 }
@@ -414,7 +457,7 @@ export async function specClearSectionImpl(deps: SpecToolDeps, input: SpecClearS
 // ---------------------------------------------------------------------------
 
 const MARKED_NOTE =
-    ' `marked: true` writes the new text as a change the reviewer accepts or rejects (inline marks, SOM §11.9.3; text values only, `notText` otherwise); `exact: false` when part of it could not be marked.';
+    ' `marked: true` writes the new value as a change the reviewer accepts or rejects (inline marks, SOM §11.9.3): text, or a typed value (an enum name, a number, a boolean), which reads as its old value until the change is accepted; `exact: false` when part of it could not be marked.';
 const MARKED_PARAM = { type: 'boolean', description: 'Write the new text as a marked change against the value there now. Default false.' };
 const MARK_AT_PARAM = { type: 'string', description: 'With `marked`: the change time to record in the attribution token, `2026-11-07T14:05+01:00` (§11.9.10). Default now.' };
 const MARK_AUTHOR_PARAM = { type: 'string', description: 'With `marked`: the review member id the change is attributed to, written as `{@author}` (§11.9.8). Default: the user\'s member id when set (Configuration editor, Team review); "" attributes it to nobody.' };
@@ -467,8 +510,16 @@ export const SPEC_SET_HEADLINE_TOOL = editTool<SpecSetHeadlineInput>(
     { name: 'tomAi_specSetHeadline', displayName: 'Spec: Set Headline' },
     'Set the stored headline of a section, list item or the root; null or "" returns it to its default title. A headline '
     + 'is one line (a line break is refused as `invalidHeadline`: it would end the Markdown heading). A new item can get '
-    + 'its headline in tomAi_specAddNode already.' + RESULT_NOTE,
-    { ...EDIT_PARAMS, path: { type: 'string', description: PATH_PARAM_HINT }, headline: { type: ['string', 'null'], description: 'The headline text.' } },
+    + 'its headline in tomAi_specAddNode already. `marked: true` writes the new headline as a change the reviewer accepts '
+    + 'or rejects (inline marks, SOM §11.9.3).' + RESULT_NOTE,
+    {
+        ...EDIT_PARAMS,
+        path: { type: 'string', description: PATH_PARAM_HINT },
+        headline: { type: ['string', 'null'], description: 'The headline text (with `marked`: null or "" marks the whole headline deleted).' },
+        marked: { type: 'boolean', description: 'Write the new headline as a marked change against the headline there now. Default false.' },
+        author: MARK_AUTHOR_PARAM,
+        at: MARK_AT_PARAM,
+    },
     ['file', 'path', 'headline'],
     specSetHeadlineImpl,
 );

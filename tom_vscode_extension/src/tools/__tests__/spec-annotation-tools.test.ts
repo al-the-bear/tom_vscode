@@ -28,8 +28,8 @@
  *         counts before answered as `removed`; dryRun writes nothing; also a batch op
  *   SA-14 a marked write (vscannot3): setContent / setFormField with `marked: true` write the new text as
  *         marks against the old (accept all gives the new text, reject all the old); a second marked edit
- *         updates the mark instead of nesting one; a typed or enum field is refused (`notText`); the batch
- *         ops take `marked` too
+ *         updates the mark instead of nesting one; a typed or enum value its type cannot read is refused
+ *         (`wrongValue`), nothing written; the batch ops take `marked` too
  *   SA-15 tomAi_specExtractAnswers (vscannot3): the answered questions and comments as answers.md, the
  *         open questions and marks on request, counts per document and in total, a subtree by `path`, two
  *         documents in the order given, labelled by file name; writes nothing; on the read-only floor
@@ -55,6 +55,13 @@
  *         commentChange, editMarkComment and a marked setContent record it (single tools and batch ops); the
  *         listing answers a question's header time as `changedAt` beside `answerChangedAt`; a malformed time is
  *         refused and nothing is written
+ *   SA-23 typed and headline marks (SOM §11.9.3): a marked enum write and a marked count read as their old
+ *         values (tomAi_specGetSection) and validate clean until accepted, then as the new values; a number
+ *         given as a number is written as the text its type reads; a marked headline is listed under
+ *         `@headline`, rejected gives the old headline back, accepted the new one; setHeadline is a batch op
+ *         with `marked`
+ *   SA-24 tomAi_specRemoveAllAnnotations on Tom UAM's XDS as it stood with 35 marked headlines
+ *         (tom_uam 22fb102) leaves no mark, in a headline or anywhere else
  */
 
 import test, { before, describe } from 'node:test';
@@ -71,7 +78,9 @@ installVscodeStub({});
 import { SomModelService } from '../../services/som-model-service.js';
 import { SomDocumentStore } from '../../services/som-document-store.js';
 import type { SpecToolDeps } from '../spec-tool-common.js';
-import { specCreateDocumentImpl, specSetContentImpl, specApplyEditsImpl } from '../spec-edit-tools.js';
+import { specCreateDocumentImpl, specSetContentImpl, specApplyEditsImpl, specSetHeadlineImpl } from '../spec-edit-tools.js';
+import { specGetSectionImpl } from '../spec-tools.js';
+import { execFileSync } from 'child_process';
 import {
     SPEC_ANNOTATION_TOOLS,
     specAnnotationsImpl,
@@ -402,11 +411,14 @@ describe('TomSpecs annotation tools', () => {
         assert.equal((await list(file, { kinds: ['mark'], path: FR1 })).marks.length, 1, 'the form field\'s mark is listed');
 
         const before = read(file);
-        const enumField = await run(specSetFormFieldImpl, { file, path: `${FR1}/FREP`, field: 'priority', value: 'could', marked: true });
-        assert.equal(enumField.code, 'notText');
-        const intField = await run(specSetFormFieldImpl, { file, path: 'SBP/introductionAndScope/summary/SYSCL', field: 'estimatedUserCount', value: '12', marked: true });
-        assert.equal(intField.code, 'notText');
-        assert.equal(intField.type, 'int');
+        const enumField = await run(specSetFormFieldImpl, { file, path: `${FR1}/FREP`, field: 'priority', value: 'never', marked: true });
+        assert.equal(enumField.code, 'wrongValue', JSON.stringify(enumField));
+        assert.deepEqual(enumField.field.enumValues, ['must', 'should', 'could', 'wontThisTime']);
+        const intField = await run(specSetFormFieldImpl, { file, path: 'SBP/introductionAndScope/summary/SYSCL', field: 'estimatedUserCount', value: 'twelve', marked: true });
+        assert.equal(intField.code, 'wrongValue', JSON.stringify(intField));
+        assert.equal(intField.field.type, 'int');
+        const delimiters = await run(specSetFormFieldImpl, { file, path: 'SBP/introductionAndScope/summary/SYSCL', field: 'estimatedUserCount', value: '{~~ 1 ~> 2 ~~}', marked: true });
+        assert.equal(delimiters.code, 'wrongValue', 'mark delimiters are not a typed value');
         assert.equal(read(file), before, 'refused: nothing written');
 
         const batched = await run(specApplyEditsImpl, {
@@ -419,6 +431,85 @@ describe('TomSpecs annotation tools', () => {
         assert.equal(batched.ok, true, JSON.stringify(batched));
         assert.deepEqual(batched.results.map((x: Json) => x.marked), [true, true]);
         assert.deepEqual((await list(file, { kinds: ['mark'] })).marks.map((m: Json) => m.newText).sort(), ['delete', 'five']);
+    });
+
+    test('SA-23: typed and headline marks', async () => {
+        const file = `m${++counter}.tomspecs.yaml`;
+        fs.writeFileSync(path.join(ws, file), MERIDIAN_YAML);
+        const FR1 = 'SBP/introductionAndScope/requirements/functionalRequirements/FRE-REQU-LST-1';
+        const SYSCL = 'SBP/introductionAndScope/summary/SYSCL';
+        const fieldValue = async (form: string, name: string): Promise<unknown> =>
+            (await run(specGetSectionImpl, { file, path: form })).section.fields.find((f: Json) => f.name === name).value;
+
+        // An enum: the marked change reads as the old name until accepted.
+        assert.equal((await run(specSetFormFieldImpl, { file, path: `${FR1}/FREP`, field: 'priority', value: 'should' })).ok, true);
+        const enumMarked = await run(specSetFormFieldImpl, { file, path: `${FR1}/FREP`, field: 'priority', value: 'could', marked: true });
+        assert.equal(enumMarked.ok, true, JSON.stringify(enumMarked));
+        assert.deepEqual([enumMarked.marked, enumMarked.exact], [true, true]);
+        assert.match(enumMarked.value, /\{~~\s*should\s*~>\s*could\s*~~\}/);
+        assert.deepEqual(enumMarked.validation.introduced, [], 'the validator reads the old value: clean before acceptance');
+        assert.equal(await fieldValue(`${FR1}/FREP`, 'priority'), 'should', 'read as the old value until accepted');
+
+        // A count: given as a number, written as the text the int reads.
+        assert.equal((await run(specSetFormFieldImpl, { file, path: SYSCL, field: 'estimatedUserCount', value: 12 })).ok, true);
+        const count = await run(specSetFormFieldImpl, { file, path: SYSCL, field: 'estimatedUserCount', value: 15, marked: true });
+        assert.equal(count.ok, true, JSON.stringify(count));
+        assert.match(count.value, /\{~~\s*12\s*~>\s*15\s*~~\}/);
+        assert.deepEqual(count.validation.introduced, []);
+        assert.equal(await fieldValue(SYSCL, 'estimatedUserCount'), 12);
+
+        const typedMarks = (await list(file, { kinds: ['mark'] })).marks;
+        assert.deepEqual(typedMarks.map((m: Json) => [m.field, m.markKind, m.oldText, m.newText]).sort(),
+            [['estimatedUserCount', 'substitution', '12', '15'], ['priority', 'substitution', 'should', 'could']]);
+        const accepted = await run(specDecideMarksImpl, { file, all: 'accept' });
+        assert.equal(accepted.ok, true, JSON.stringify(accepted));
+        assert.equal(await fieldValue(`${FR1}/FREP`, 'priority'), 'could', 'accepted: the new name');
+        assert.equal(await fieldValue(SYSCL, 'estimatedUserCount'), 15, 'accepted: the new number');
+        assert.equal(accepted.validation.total, 0);
+
+        // A headline: listed under @headline; rejected gives the old one back, accepted the new one.
+        const old = (await run(specGetSectionImpl, { file, path: FR1 })).section.headline as string;
+        const headline = await run(specSetHeadlineImpl, { file, path: FR1, headline: 'Order intake', marked: true });
+        assert.equal(headline.ok, true, JSON.stringify(headline));
+        assert.deepEqual([headline.marked, headline.exact], [true, true]);
+        assert.match(headline.headline, /~> Order intake ~~\}/);
+        const headlineMarks = (await list(file, { kinds: ['mark'] })).marks;
+        assert.deepEqual(headlineMarks.map((m: Json) => [m.path, m.field, m.newText]), [[FR1, '@headline', 'Order intake']]);
+        const rejected = await run(specDecideMarksImpl, { file, all: 'reject' });
+        assert.equal(rejected.ok, true, JSON.stringify(rejected));
+        assert.equal((await run(specGetSectionImpl, { file, path: FR1 })).section.headline, old, 'rejected: the old headline');
+
+        const batched = await run(specApplyEditsImpl, { file, edits: [{ op: 'setHeadline', path: FR1, headline: 'Order intake', marked: true }] });
+        assert.equal(batched.ok, true, JSON.stringify(batched));
+        assert.equal(batched.results[0].marked, true);
+        assert.equal((await run(specDecideMarksImpl, { file, all: 'accept' })).ok, true);
+        assert.equal((await run(specGetSectionImpl, { file, path: FR1 })).section.headline, 'Order intake', 'accepted: the new headline');
+        assert.equal((await list(file, { kinds: ['mark'] })).marks.length, 0);
+
+        const twoLines = await run(specSetHeadlineImpl, { file, path: FR1, headline: 'Order\nintake', marked: true });
+        assert.equal(twoLines.code, 'invalidHeadline', 'a marked headline is one line too');
+    });
+
+    const UAM = path.resolve(__dirname, '..', '..', '..', '..', '..', '..', 'tom_uam');
+    const XDS_AT = '22fb102:tom_specs/phase3_detailed_specifications/tom_uam.xds.tomspecs.yaml';
+    const xdsAt = (): string | null => {
+        try {
+            return execFileSync('git', ['show', XDS_AT], { cwd: UAM, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
+        } catch { return null; }
+    };
+    test('SA-24: remove-all leaves no headline mark in Tom UAM\'s XDS', { skip: !fs.existsSync(UAM) ? `no tom_uam clone at ${UAM}` : false }, async (t) => {
+        const text = xdsAt();
+        if (text === null) { t.skip(`tom_uam has no ${XDS_AT}`); return; }
+        const file = `xds${++counter}.tomspecs.yaml`;
+        fs.writeFileSync(path.join(ws, file), text);
+        const before = (await list(file, { kinds: ['mark'], limit: 5000 })).marks as Json[];
+        const headlines = before.filter((m) => m.field === '@headline');
+        assert.ok(headlines.length >= 35, `the headline marks are listed (${headlines.length})`);
+        const r = await run(specRemoveAllAnnotationsImpl, { file });
+        assert.equal(r.ok, true, JSON.stringify(r).slice(0, 2000));
+        const after = await list(file, { limit: 5000 });
+        assert.equal(after.marks.length, 0, 'no mark left');
+        assert.doesNotMatch(read(file), /headline: [^\n]*\{(~~|\+\+|--)|\{~~[^\n]*~>/, 'no mark text left in the file');
     });
 
     test('SA-15: extracting the answers', async () => {
