@@ -12,16 +12,21 @@
  *   SP-5 after removing the installed copies and their lockfile entries it installs the new tarballs at
  *        once, so a build running meanwhile never finds node_modules without the SOM packages for longer
  *        than that install
+ *   SP-6 versions.json records the ai_build commit packed (`aiBuild`: head, dirty), which
+ *        `tomspecs :gate-extension-bundles` compares with ai_build's HEAD: dirty when the packed paths
+ *        hold uncommitted changes, never for a pack from HEAD, nulls outside a git checkout
  */
 
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
 
 const SCRIPT = path.join(__dirname, '..', '..', '..', 'scripts', 'build-som-packages.cjs');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { versionMismatchMessage } = require(SCRIPT) as {
+const { packedFromRecord, versionMismatchMessage } = require(SCRIPT) as {
+    packedFromRecord(checkout: string, fromHead: boolean): { head: string | null; dirty: boolean | null };
     versionMismatchMessage(versions: Record<string, string>, dirty: string[]): string | null;
 };
 
@@ -65,5 +70,32 @@ describe('build-som-packages', () => {
         const removed = body.indexOf("fs.rmSync(path.join(EXT_ROOT, 'node_modules', pkg)");
         const reinstalled = body.indexOf("npm(['install', '--no-audit', '--no-fund'], EXT_ROOT)");
         assert.ok(removed > 0 && reinstalled > removed, 'npm install in the extension after the copies are removed');
+    });
+
+    test('SP-6: the commit packed', () => {
+        const ztmp = path.join(__dirname, '..', '..', '..', '..', '..', '..', 'ztmp');
+        mkdirSync(ztmp, { recursive: true });
+        const repo = mkdtempSync(path.join(ztmp, 'tom_vscode_extension_sp6_'));
+        try {
+            const git = (...args: string[]): string => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' }).trim();
+            git('init', '-q');
+            git('config', 'user.email', 'test@example.com');
+            git('config', 'user.name', 'test');
+            const runtimeFile = path.join(repo, 'tom_som_typescript_runtime', 'package.json');
+            mkdirSync(path.dirname(runtimeFile), { recursive: true });
+            writeFileSync(runtimeFile, '{}\n');
+            git('add', '-A');
+            git('commit', '-q', '-m', 'initial');
+            const head = git('rev-parse', 'HEAD');
+            assert.deepEqual(packedFromRecord(repo, false), { head, dirty: false });
+            writeFileSync(runtimeFile, '{"version": "2"}\n');
+            assert.deepEqual(packedFromRecord(repo, false), { head, dirty: true });
+            assert.deepEqual(packedFromRecord(repo, true), { head, dirty: false }, 'a pack from HEAD is never dirty');
+            assert.deepEqual(packedFromRecord(path.join(repo, 'missing'), false), { head: null, dirty: null });
+        } finally {
+            rmSync(repo, { recursive: true, force: true });
+        }
+        const main = readFileSync(SCRIPT, 'utf8');
+        assert.ok(main.includes('versions.aiBuild = packedFrom;'), 'versions.json carries the record');
     });
 });

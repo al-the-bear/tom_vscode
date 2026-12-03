@@ -15,7 +15,9 @@
  * Why version-free names: package.json then stays the same across model bumps;
  * the versions are recorded in vendor/tom_som/versions.json instead, with the
  * packed model's `modelHash`: a model can change under an unchanged version,
- * and only the hash says so.
+ * and only the hash says so; and with `aiBuild` (`head`, `dirty`), the ai_build
+ * commit the pack was taken from, which `tomspecs :gate-extension-bundles`
+ * compares with ai_build's HEAD to name what needs a repack.
  *
  * The packages live in ai_build, two levels up from this extension's repo
  * (tom_ai/ai_build). TOM_SOM_AI_BUILD overrides that location. Neither package
@@ -165,7 +167,22 @@ function versionMismatchMessage(versions, dirty) {
         + "or pack ai_build's committed state: npm run som:pack -- --from-head (then the install's later steps).";
 }
 
-function main(aiBuild) {
+/**
+ * The ai_build commit a pack is taken from: `head` of the checkout (null
+ * outside a git checkout) and `dirty` — whether the packed paths held
+ * uncommitted changes. A pack from HEAD (`fromHead`) is never dirty.
+ */
+function packedFromRecord(checkout, fromHead) {
+    let head = null;
+    try {
+        head = execFileSync('git', ['-C', checkout, 'rev-parse', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    } catch {
+        head = null;
+    }
+    return { head, dirty: head === null ? null : (fromHead ? false : uncommitted(checkout).length > 0) };
+}
+
+function main(aiBuild, packedFrom = packedFromRecord(aiBuild, false)) {
     if (!fs.existsSync(aiBuild)) {
         fail(`ai_build not found at ${aiBuild}. The SOM packages are built from it; set TOM_SOM_aiBuild to its location.`);
     }
@@ -211,6 +228,10 @@ function main(aiBuild) {
     // a test holds this against ai_build's meta (CS-2b).
     const meta = JSON.parse(fs.readFileSync(path.join(aiBuild, PACKAGES[1], 'meta', 'spec_model.meta.json'), 'utf8'));
     versions.modelHash = meta.modelHash ?? null;
+    // The ai_build commit the pack was taken from, and whether the packed
+    // paths held uncommitted changes then: `tomspecs :gate-extension-bundles`
+    // compares it with ai_build's HEAD and names what needs a repack.
+    versions.aiBuild = packedFrom;
     fs.writeFileSync(path.join(VENDOR_DIR, 'versions.json'), `${JSON.stringify(versions, null, 2)}\n`);
     // npm does not re-extract a `file:` tarball whose name and version are
     // unchanged, even when its content changed, and reinstalling it serves the
@@ -250,10 +271,10 @@ if (require.main === module) {
     if (process.argv.includes('--catalog-only')) {
         copyCodeSpecsCatalog(source);
     } else {
-        main(source);
+        main(source, packedFromRecord(AI_BUILD_CHECKOUT, fromHead));
     }
 }
 
 // The exported names are the constants above, kept in their own case.
 // eslint-disable-next-line @typescript-eslint/naming-convention
-module.exports = { CATALOG_SOURCE, CATALOG_TARGET, CONTRACT_SOURCE, CONTRACT_TARGET, VOCABULARY_SOURCE, VOCABULARY_TARGET, versionMismatchMessage };
+module.exports = { CATALOG_SOURCE, CATALOG_TARGET, CONTRACT_SOURCE, CONTRACT_TARGET, VOCABULARY_SOURCE, VOCABULARY_TARGET, packedFromRecord, versionMismatchMessage };
