@@ -74,7 +74,12 @@ ai_build's HEAD). Right after
 pack recorded, so an install never ships a model npm kept from an earlier pack.
 Between installs, the CodeSpecs freshness test (CS-2b) fails once ai_build's
 model moves on; `npm run som:pack && npm install` (what every install does)
-brings the checkout level. The install
+brings the checkout level. Which bundled copies an ai_build change has made
+stale — the SOM packages, the CodeSpecs resources, the `tomspecs` binary — is
+answered from the ai_build side by `tomspecs :gate-extension-bundles` (run by
+hand in `tom_ai/ai_build/tom_specs_clitool`), which compares each copy with
+ai_build's HEAD and names its repack command; `som:pack` records the commit it
+packed in `vendor/tom_som/versions.json` (`aiBuild`) for it. The install
 scripts also compile `tomspecs` (tom_specs_clitool's binary, which the tools call) into
 `bin/<platform>/` (`npm run codespecs:build`) with the Dart SDK, and beside it `md_export`
 (tom_md_export's binary, the MD Browser's HTML / PDF export; `npm run mdexport:build`,
