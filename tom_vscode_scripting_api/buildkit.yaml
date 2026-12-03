@@ -1,8 +1,8 @@
 # yaml-language-server: $schema=../../../../../../../.tom/json-schema/buildkit/buildkit.schema.json
 # buildkit configuration of tom_vscode_scripting_api
 
-project_id: VS
-name: vs-api
+project_id: VSAPI
+natures: [tom-framework]
 description: >-
   VS Code scripting API.
 license: BSD-3-Clause

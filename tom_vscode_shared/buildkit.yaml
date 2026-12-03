@@ -1,8 +1,9 @@
 # yaml-language-server: $schema=../../../../../../../.tom/json-schema/buildkit/buildkit.schema.json
 # buildkit configuration of tom_vscode_shared
 
-project_id: VSS
-name: vs-shared
+project_id: VSSHA
+name: tom_vscode_shared
+natures: [tom-framework]
 description: >-
   Shared components for the Tom VS Code extensions
 license: BSD-3-Clause

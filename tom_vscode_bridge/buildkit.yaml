@@ -2,7 +2,7 @@
 # Tom Build Configuration for tom_vscode_bridge
 
 project_id: VSB
-name: bridge
+natures: [tom-framework]
 description: >-
   VS Code Dart bridge.
 license: BSD-3-Clause
