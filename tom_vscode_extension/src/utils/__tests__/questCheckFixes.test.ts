@@ -3,12 +3,12 @@
  * fixes (utils/questCheckFixes.ts `applyQuestGitFix`), on a fixture `_ai` with a single-quest repo quest and a
  * multi-quest repo quest made by New quest, and local bare repositories.
  *
- *   CF-1 a stray clone: reported as a clone of its origin and branch; registered as a single-quest repo (entry,
- *        ignore block, core.hooksPath)
- *   CF-2 a stray worktree of a bare clone in .quest-repos/: registered as a multi-quest repo (tracking origin);
- *        on another branch than quest/<id> only the delete is offered
- *   CF-3 a stray folder deleted with its file count; a stray clone with uncommitted changes, untracked files or
- *        commits on no remote is not; a registered quest's folder never
+ *   CF-1 an untracked clone: reported as a clone of its origin and branch; its descriptor created as a
+ *        single-quest repo (descriptor, ignore block, core.hooksPath)
+ *   CF-2 an untracked worktree of a bare clone in .quest-repos/: its descriptor created as a multi-quest repo
+ *        (tracking origin); on another branch than quest/<id> only the delete is offered
+ *   CF-3 an untracked clone with uncommitted changes, untracked files or commits on no remote is not deleted; a
+ *        quest's folder never
  *   CF-4 a checkout missing here: checked out again (the step of Set up this machine)
  *   CF-5 a checkout on another branch or URL: switched back to the entry, or the entry updated; a multi-quest
  *        quest's branch is only switched, its repository's URL updated for all its quests
@@ -53,7 +53,6 @@ const AI = path.join(SANDBOX, '_ai');
 put(path.join(AI, '.gitattributes'), 'quests/*/overview.*.md merge=ai-md-sections\n');
 put(path.join(AI, '.gitignore'), 'quests/*/quest_refresh.*.md\n');
 put(path.join(AI, '.githooks', 'pre-commit'), '#!/bin/sh\nexit 0\n');
-put(path.join(AI, 'quests.yaml'), 'quests: []\n');
 function remote(name: string): string {
     const bare = path.join(SANDBOX, 'remotes', `${name}.git`);
     fs.mkdirSync(bare, { recursive: true });
@@ -82,9 +81,10 @@ describe('the git-side findings and their fixes', () => {
         git(['push', '-q', 'origin', 'main'], seed);
         git(['clone', '-q', url, questFolder(AI, 'sc')], SANDBOX);
         const [f] = findings('unregisteredCheckout', 'sc');
-        assert.equal(f.message, `quests/sc/ has no entry in quests.yaml: a clone of ${url}, branch main`);
+        assert.equal(f.message, `untracked repo quest: quests/sc/ is a clone of ${url}, branch main, and has no descriptor quest_repos/sc.quest.yaml`);
         assert.deepEqual(f.fixes, ['registerRepo', 'deleteFolder']);
-        assert.equal(await applyQuestGitFix(AI, f, 'registerRepo', ctx), 'Registered sc in _ai/quests.yaml (repo). Rewrote the generated block of _ai/.gitignore.');
+        assert.equal(await applyQuestGitFix(AI, f, 'registerRepo', ctx), 'Wrote its descriptor _ai/quest_repos/sc.quest.yaml (repo). Rewrote the generated block of _ai/.gitignore.');
+        assert.match(fs.readFileSync(path.join(AI, 'quest_repos', 'sc.quest.yaml'), 'utf8'), /\ntype: repo\nurl: .*quest_stray\.git\nbranch: main\n/);
         assert.deepEqual(readQuestRegistry(AI).registry.quests.find((q) => q.id === 'sc'), { id: 'sc', type: 'repo', url, branch: 'main' });
         assert.equal(git(['config', '--get', 'core.hooksPath'], questFolder(AI, 'sc')).trim(), path.join(AI, '.githooks'));
         assert.ok(readIgnoreBlock(fs.readFileSync(path.join(AI, '.gitignore'), 'utf8'))!.includes('quests/sc/'));
@@ -105,7 +105,7 @@ describe('the git-side findings and their fixes', () => {
         git(['fetch', '-q', 'origin'], bare);
         git(['worktree', 'add', '-q', '-b', 'quest/sw', questFolder(AI, 'sw'), 'origin/quest/sw'], bare);
         const [f] = findings('unregisteredCheckout', 'sw');
-        assert.equal(f.message, 'quests/sw/ has no entry in quests.yaml: a worktree of .quest-repos/team.git, branch quest/sw');
+        assert.equal(f.message, 'untracked repo quest: quests/sw/ is a worktree of .quest-repos/team.git, branch quest/sw, and has no descriptor quest_repos/sw.quest.yaml');
         assert.deepEqual(f.fixes, ['registerMulti', 'deleteFolder']);
         await applyQuestGitFix(AI, f, 'registerMulti', ctx);
         assert.deepEqual(readQuestRegistry(AI).registry.quests.find((q) => q.id === 'sw'), { id: 'sw', type: 'multi', repo: 'team' });
@@ -115,21 +115,19 @@ describe('the git-side findings and their fixes', () => {
         // A worktree on another branch than quest/<id>: only the delete.
         git(['worktree', 'add', '-q', '-b', 'scratch', questFolder(AI, 'odd'), 'origin/quest/sw'], bare);
         const [odd] = findings('unregisteredCheckout', 'odd');
-        assert.match(odd.message, /branch scratch \(not quest\/odd: register it by hand\)$/);
+        assert.match(odd.message, /branch scratch \(not quest\/odd: write its descriptor by hand\), and has no descriptor/);
         assert.deepEqual(odd.fixes, ['deleteFolder']);
         assert.equal(await applyQuestGitFix(AI, odd, 'deleteFolder', ctx), `Deleted quests/odd/ (${1} file).`);
         assert.ok(!git(['worktree', 'list'], bare).includes('/odd'), 'the worktree pruned from the bare clone');
     });
 
-    test('CF-3: deleting a stray folder', async () => {
+    test('CF-3: deleting an untracked clone', async () => {
         await ready;
         put(path.join(AI, 'quests', 'junk', 'a.md'), 'a\n');
         put(path.join(AI, 'quests', 'junk', 'sub', 'b.md'), 'b\n');
         assert.equal(countFiles(questFolder(AI, 'junk')), 2);
-        const [plain] = findings('unregistered', 'junk');
-        assert.deepEqual(plain.fixes, ['registerFolder', 'deleteFolder']);
-        assert.equal(await applyQuestGitFix(AI, plain, 'deleteFolder', ctx), 'Deleted quests/junk/ (2 files).');
-        assert.equal(fs.existsSync(questFolder(AI, 'junk')), false);
+        assert.deepEqual(findings('unregisteredCheckout', 'junk'), [], 'a plain folder is a folder quest: nothing to fix');
+        fs.rmSync(questFolder(AI, 'junk'), { recursive: true, force: true });
 
         const url = remote('quest_busy');
         git(['clone', '-q', url, questFolder(AI, 'busy')], SANDBOX);
@@ -141,7 +139,7 @@ describe('the git-side findings and their fixes', () => {
         await assert.rejects(applyQuestGitFix(AI, finding, 'deleteFolder', ctx), /not deleted: it holds 1 commit on no remote/);
         assert.ok(fs.existsSync(path.join(questFolder(AI, 'busy'), 'new.md')));
         fs.rmSync(questFolder(AI, 'busy'), { recursive: true, force: true });
-        await assert.rejects(applyQuestGitFix(AI, { kind: 'unregistered', quest: 'rq' }, 'deleteFolder', ctx), /rq is in quests\.yaml/);
+        await assert.rejects(applyQuestGitFix(AI, { kind: 'unregisteredCheckout', quest: 'rq' }, 'deleteFolder', ctx), /rq is a quest: delete its descriptor or its checkout instead/);
     });
 
     test('CF-4: a checkout missing here', async () => {
@@ -166,7 +164,7 @@ describe('the git-side findings and their fixes', () => {
         assert.deepEqual(findings('wrongCheckout', 'rq'), []);
         git(['switch', '-q', 'other'], rq);
         [f] = findings('wrongCheckout', 'rq');
-        assert.equal(await applyQuestGitFix(AI, f, 'updateEntry', ctx), `rq in quests.yaml: ${RQ_URL}, branch other.`);
+        assert.equal(await applyQuestGitFix(AI, f, 'updateEntry', ctx), `The descriptor of rq: ${RQ_URL}, branch other.`);
         assert.deepEqual(findings('wrongCheckout', 'rq'), []);
 
         git(['remote', 'set-url', 'origin', OTHER_URL], rq);
@@ -182,12 +180,12 @@ describe('the git-side findings and their fixes', () => {
         assert.equal(f.message, 'quests/mq/ is on branch mq-scratch, not quest/mq');
         assert.deepEqual(f.fixes, ['switchCheckout']);
         assert.equal(await applyQuestGitFix(AI, f, 'switchCheckout', ctx), 'mq: switched to quest/mq.');
-        // Its repository's URL: updated in quests.yaml for every quest of the repository.
+        // Its repository's URL: updated in the descriptor of every quest of the repository.
         const bare = questRepoBareClone(AI, 'team');
         git(['remote', 'set-url', 'origin', OTHER_URL], bare);
         const wrong = findings('wrongCheckout');
         assert.deepEqual(wrong.map((x) => [x.quest, x.fixes]), [['mq', ['switchCheckout', 'updateEntry']], ['mq2', ['switchCheckout', 'updateEntry']], ['sw', ['switchCheckout', 'updateEntry']]]);
-        assert.equal(await applyQuestGitFix(AI, wrong[0], 'updateEntry', ctx), `The repository team in quests.yaml: ${OTHER_URL} (also for mq2, sw).`);
+        assert.equal(await applyQuestGitFix(AI, wrong[0], 'updateEntry', ctx), `The repository team in the descriptors: ${OTHER_URL} (also for mq2, sw).`);
         assert.deepEqual(findings('wrongCheckout'), []);
         assert.deepEqual(readQuestRegistry(AI).registry.repos.team, { url: OTHER_URL });
         git(['remote', 'set-url', 'origin', MQ_URL], bare);
@@ -202,7 +200,6 @@ describe('the git-side findings and their fixes', () => {
         put(path.join(fq, 'quest-notes.old.md'), '# notes\n\nmine\n');
         put(path.join(fq, 'process-state.old.yaml'), 'process: ""\n');
         put(path.join(fq, 'old.anthropic.prompts.md'), '=== PROMPT t1 2026-08-04T00:59:04.078Z 1 ===\n\nhello\n\n');
-        put(path.join(AI, 'quests.yaml'), fs.readFileSync(path.join(AI, 'quests.yaml'), 'utf8').replace('quests:\n', 'quests:\n  - { id: old, type: folder }\n'));
         const [f] = findings('oldFormat', 'old');
         assert.equal(f.message, 'quests/old/ is not in format version 11: configuration at the quest\'s top (process-state.old.yaml), not in config/; quest-notes.old.md, not in notes/; a summary trail pair at the quest\'s top, not in the host trail');
         assert.deepEqual(f.fixes, ['migrateFormat']);

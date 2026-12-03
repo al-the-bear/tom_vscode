@@ -1,7 +1,8 @@
 /**
  * Status, Pull, Push, Set up this machine and Remove from this machine (src/utils/questSync.ts), on two fixture
- * `_ai` folders standing for two machines with one `quests.yaml`: machine A makes a single-quest repo quest and
- * two multi-quest repo quests (local bare repositories), machine B is set up from the registry; then they pull
+ * `_ai` folders standing for two machines: machine A makes a single-quest repo quest and two multi-quest repo
+ * quests (local bare repositories), whose descriptors in `_ai/quest_repos/` reach machine B (as a reconcile
+ * brings them); machine B is set up from them; then they pull
  * and push against each other.
  *
  *   QS-1 Set up this machine: the picked repo-based quests missing here (a folder quest, an unpicked quest and one
@@ -27,7 +28,7 @@ import * as path from 'path';
 
 import { commandRunner, newMultiQuest, newRepoQuest, type QuestRunners } from '../questCheckout.js';
 import {
-    questFolder, questRepoBareClone, readIgnoreBlock, readQuestRegistry, setQuestsPicked, writeQuestRegistry,
+    questDescriptorsFolder, questFolder, questRepoBareClone, readIgnoreBlock, readQuestRegistry, setQuestsPicked,
 } from '../questRegistry.js';
 import { questPull, questPush, questStatus, questsToSetUp, removeFromMachine, setUpThisMachine } from '../questSync.js';
 
@@ -48,7 +49,6 @@ function machine(name: string): string {
     put(path.join(ai, '.gitignore'), 'queue/\nquests/*/quest_refresh.*.md\n');
     put(path.join(ai, '.githooks', 'pre-commit'), '#!/bin/sh\nexit 0\n');
     put(path.join(ai, 'quests', 'fq', 'overview.fq.md'), '# fq\n');
-    writeQuestRegistry(ai, { quests: [{ id: 'fq', type: 'folder' }], repos: {} });
     return ai;
 }
 function remote(name: string): string {
@@ -64,7 +64,7 @@ function change(ai: string, id: string, file: string, text: string): void {
     git(['commit', '-q', '-m', `${file}`], questFolder(ai, id));
 }
 
-// Machine A makes the quests; machine B shares quests.yaml (as _ai's git would carry it).
+// Machine A makes the quests; machine B gets their descriptors (as _ai's git carries them on the next reconcile).
 const A = machine('machineA');
 const B = machine('machineB');
 const RQ_URL = remote('quest_rq');
@@ -74,14 +74,14 @@ const ready = (async () => {
     await newMultiQuest(A, { id: 'm1', name: 'M1', repo: 'team', url: MQ_URL }, runners);
     await newMultiQuest(A, { id: 'm2', name: 'M2', repo: 'team' }, runners);
     await newMultiQuest(A, { id: 'm3', name: 'M3', repo: 'team' }, runners);
-    fs.copyFileSync(path.join(A, 'quests.yaml'), path.join(B, 'quests.yaml'));
+    fs.cpSync(questDescriptorsFolder(A), questDescriptorsFolder(B), { recursive: true });
 })();
 
 describe('Status, Pull, Push, Set up, Remove', () => {
     test('QS-1: Set up this machine', async () => {
         await ready;
         setQuestsPicked(B, 'ws', readQuestRegistry(B).registry.quests.map((q) => q.id), ['m3'], false);
-        assert.deepEqual(questsToSetUp(B, 'ws').map((q) => q.id), ['m1', 'm2', 'rq'], 'picked, repo-based, missing (quests.yaml\'s order, by id); m3 not picked');
+        assert.deepEqual(questsToSetUp(B, 'ws').map((q) => q.id), ['m1', 'm2', 'rq'], 'picked, repo-based, missing (by id); m3 not picked');
         const outcomes = await setUpThisMachine(B, 'ws', runners);
         assert.deepEqual(outcomes.map((o) => [o.id, o.ok, o.message]), [
             ['m1', true, 'added the worktree of quest/m1 from team'],
@@ -117,7 +117,7 @@ describe('Status, Pull, Push, Set up, Remove', () => {
             ['m1', true, 'clean, ↑0 ↓1 against origin/quest/m1'],
             ['m2', true, 'clean, ↑0 ↓0 against origin/quest/m2'],
             ['fq', false, 'a folder quest: it goes with _ai'],
-            ['nosuch', false, 'not in quests.yaml'],
+            ['nosuch', false, 'no quest of this _ai'],
         ]);
         assert.deepEqual(fetches, [questFolder(B, 'rq'), questRepoBareClone(B, 'team')], 'the multi-quest repository fetched once for m1 and m2');
     });

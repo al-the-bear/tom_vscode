@@ -188,14 +188,19 @@
   `tom_binaries/merge_drivers/`; the migration merges with them, and git can
   use them once registered for the `_ai` repository (offered on an upgrade).
 - **QUEST MANAGEMENT** (@TOM INFO; `tomAi.showQuestManagement`, @T: Quest
-  Management): `_ai/quests.yaml` (every quest: folder, single-quest repo,
-  multi-quest repo) with each quest's state here and a details pane; New quest
+  Management): every quest (a folder quest is its folder; a single-quest or
+  multi-quest repo quest has its descriptor `_ai/quest_repos/<id>.quest.yaml`;
+  a checkout without one is flagged and gets one from its chip) with each
+  quest's state chip (here: reveal the folder; not here: clone it), its
+  description in a Markdown overlay, round marks numbered in the order marked
+  (shift: a range; All: top to bottom, again: none) and a header that stays
+  put; New quest
   (any type; a new private GitHub repository through `gh`), Add quest (an
   existing single-quest repository or `quest/*` branches); Status / Pull /
-  Push of the selected repo-based quests (user-started, never forced), Set up
+  Push of the marked repo-based quests (user-started, never forced), Set up
   this machine, Remove… (from this workspace or this machine), Migrate… (folder
   quests into repositories with their history, git filter-repo or filter-branch); Check and fix
-  also of stray checkouts, missing or wrong checkouts and quest folders not in
+  also of untracked repo quests, missing or wrong checkouts and quest folders not in
   format version 11; Pick /
   Unpick / All quests for `_ai/workspaces/<workspace>.yaml` (the workspace's
   quests, which the quest choosers and `tomAi_listQuests` offer first); Check

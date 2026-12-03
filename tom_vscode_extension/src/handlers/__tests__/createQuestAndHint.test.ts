@@ -65,7 +65,7 @@ import { readTodoFile } from '../../managers/questTodoManager.js';
 after(() => { fs.rmSync(SANDBOX, { recursive: true, force: true }); });
 
 const FILES = (id: string): string[] => [
-    `${id}.code-workspace`, `overview.${id}.md`, `short_description.${id}.md`, `todos.${id}.todo.yaml`, 'notes/quest-notes.md', `deferred.${id}.md`,
+    `${id}.code-workspace`, `overview.${id}.md`, `short_description.${id}.md`, 'quest.yaml', `todos.${id}.todo.yaml`, 'notes/quest-notes.md', `deferred.${id}.md`,
     `progress.${id}.md`, `open_topics.${id}.md`, `references.${id}.md`,
     `quest_refresh.${id}.md`, `quest_documentation_update.${id}.md`, `config/extension_config.${id}.yaml`,
 ];
@@ -146,7 +146,7 @@ describe('Create New Quest', () => {
         assert.match(todo.description, /a `\*\*Repositories:\*\*` line naming the repositories its `quest\.yaml` lists/, 'the short description names them');
         assert.match(todo.description, /_ai\/workspaces\/<workspace>\.yaml/, 'the workspace\'s quest list, when it keeps one');
         createQuestScaffold(path.join(workspace(false), '_ai', 'quests'), 'other', 'Other', date);
-        assert.equal(questScaffoldFiles('q', 'Q', date).length, 12);
+        assert.equal(questScaffoldFiles('q', 'Q', date).length, 13);
     });
 
     test('CQ-2: ids refused', () => {
@@ -178,7 +178,7 @@ describe('Create New Quest', () => {
         assert.equal(inputBoxes[2].title, 'Create New Quest (3/3)', 'the purpose, asked with the name');
         assert.match(fs.readFileSync(path.join(WS, '_ai', 'quests', 'first_quest', 'short_description.first_quest.md'), 'utf8'), /^# First Quest \(`first_quest`\)\n\nA first quest to try things\.\n/);
         assert.deepEqual(infos.at(-1)!.slice(1), [OPEN_QUEST_WORKSPACE]);
-        assert.match(String(infos.at(-1)![0]), /Created the quest first_quest \(12 files .*Its todo questsetup1_.*-define-the-quest defines the quest with you/);
+        assert.match(String(infos.at(-1)![0]), /Created the quest first_quest \(13 files .*Its todo questsetup1_.*-define-the-quest defines the quest with you/);
         const opened = openFolderCalls().slice(before);
         assert.equal((opened[0][1] as { fsPath: string }).fsPath, path.join(WS, '_ai', 'quests', 'first_quest', 'first_quest.code-workspace'));
         assert.deepEqual(opened[0][2], { forceNewWindow: true });

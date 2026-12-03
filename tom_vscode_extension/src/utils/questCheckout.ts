@@ -1,7 +1,7 @@
 /**
  * New quest and Add an existing quest (QUEST MANAGEMENT,
  * `_ai/quests/al_the_bear/ai_format_migration.md` § 4 actions 1 and 2): the
- * git work behind the three quest types of `_ai/quests.yaml`
+ * git work behind the three quest types (utils/questRegistry.ts)
  * (utils/questRegistry.ts).
  *
  * - **folder:** the scaffold (utils/questScaffold.ts) in `_ai/quests/<id>/`.
@@ -23,8 +23,8 @@
  * and the local `core.hooksPath` = `_ai/.githooks`. A new GitHub repository
  * is created private, with Actions off, by `gh`.
  *
- * Nothing is half-registered: the id is checked against the folder and
- * `quests.yaml` before any git step, the entry, pick and ignore block are
+ * Nothing is half-registered: the id is checked against the folders and
+ * the descriptors before any git step, the descriptor, pick and ignore block are
  * written only once the checkout exists, and a step that fails removes the
  * checkout this run made.
  *
@@ -88,7 +88,7 @@ export function multiQuestReadme(repo: string): string {
         '',
         'Each quest of this repository is an orphan branch `quest/<id>` that is never merged. In an `_ai`,',
         `\`_ai/.quest-repos/${repo}.git\` is a bare clone of this repository and each quest a worktree`,
-        '`_ai/quests/<id>/` of its branch; `_ai/quests.yaml` registers them (QUEST MANAGEMENT, @TOM INFO).',
+        '`_ai/quests/<id>/` of its branch; each one\'s descriptor `_ai/quest_repos/<id>.quest.yaml` says where it is cloned from (QUEST MANAGEMENT, @TOM INFO).',
         '',
         '`main` holds only this README.',
         '',
@@ -189,7 +189,7 @@ export interface NewQuestOptions {
     date?: Date;
 }
 
-/** Why `id` cannot be a new quest here: the id, its folder, `quests.yaml`. */
+/** Why `id` cannot be a new quest here: the id, its folder, the descriptors. */
 export function newQuestIdProblem(aiRoot: string, id: string): string | undefined {
     return questIdProblem(id, path.join(aiRoot, 'quests')) ?? questRegistrationProblem(aiRoot, id);
 }
@@ -272,15 +272,15 @@ export async function newRepoQuest(aiRoot: string, o: NewRepoQuestOptions, runne
     return { id: o.id, folder: dir, workspaceFile: workspaceFileOf(dir, o.id), messages };
 }
 
-/** The multi-quest repository of `repo`: its URL from `quests.yaml`, or the one given for a new repository. */
+/** The multi-quest repository of `repo`: its URL from the descriptors, or the one given for a new repository. */
 export function multiRepoUrl(aiRoot: string, repo: string, url?: string): { url: string; isNew: boolean } {
     const known = readQuestRegistry(aiRoot).registry.repos[repo];
     if (known) {
-        if (url && url !== known.url) { throw new Error(`The repository ${repo} of quests.yaml is ${known.url}, not ${url}.`); }
+        if (url && url !== known.url) { throw new Error(`The repository ${repo} of the descriptors is ${known.url}, not ${url}.`); }
         return { url: known.url, isNew: false };
     }
     if (!QUEST_ID_PATTERN.test(repo)) { throw new Error(`A repository name has letters, digits and _ only: ${repo}`); }
-    if (!url) { throw new Error(`The repository ${repo} is not in quests.yaml: give its URL.`); }
+    if (!url) { throw new Error(`No descriptor names the repository ${repo}: give its URL.`); }
     return { url, isNew: true };
 }
 
@@ -325,9 +325,9 @@ export async function ensureMultiRepoMain(repo: string, bare: string, runners: Q
 }
 
 export interface NewMultiQuestOptions extends NewQuestOptions {
-    /** The repository's name in `quests.yaml` (`repos:`). */
+    /** The repository's name (a descriptor's `repo.name`). */
     repo: string;
-    /** Its URL, for a repository not in `quests.yaml` yet. */
+    /** Its URL, for a repository no descriptor names yet. */
     url?: string;
     /** Create it on GitHub (private, Actions off) as `owner/name`. */
     create?: { owner: string; name: string };
@@ -339,7 +339,7 @@ export async function newMultiQuest(aiRoot: string, o: NewMultiQuestOptions, run
     const messages: string[] = [];
     let given = o.url?.trim();
     if (o.create) {
-        if (readQuestRegistry(aiRoot).registry.repos[o.repo]) { throw new Error(`The repository ${o.repo} is in quests.yaml already.`); }
+        if (readQuestRegistry(aiRoot).registry.repos[o.repo]) { throw new Error(`A descriptor names the repository ${o.repo} already.`); }
         given = await createGithubRepository(o.create.owner, o.create.name, runners, aiRoot);
         messages.push(`Created the private GitHub repository ${o.create.owner}/${o.create.name} (Actions off).`);
     }
@@ -427,7 +427,7 @@ export async function listMultiRepoQuests(url: string, runners: QuestRunners, cw
 
 export interface AddMultiQuestsOptions {
     repo: string;
-    /** Its URL, for a repository not in `quests.yaml` yet. */
+    /** Its URL, for a repository no descriptor names yet. */
     url?: string;
     ids: string[];
     workspace?: string;

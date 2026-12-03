@@ -106,8 +106,10 @@ the top `.tom` (the root's, or a standalone workspace folder's own):
 `json-schema/aspect-guidelines/aspect-guideline.schema.json` (an aspect's
 `aspect.yaml`, § Aspect guidelines) with `aspect-guideline-section.schema.json`
 (its `section.yaml` before `_ai` format version 10), and
-`json-schema/ai/quests.schema.json` (`_ai/quests.yaml`, the quests of the `_ai`
-the QUEST MANAGEMENT view keeps). Each folder
+`json-schema/ai/quest.schema.json` (a quest's own record `quest.yaml` and a
+repo-based quest's descriptor `_ai/quest_repos/<id>.quest.yaml`, which the
+QUEST MANAGEMENT view writes) with `quests.schema.json` (`_ai/quests.yaml`, the
+former list of every quest, which the extension no longer reads). Each folder
 carries a `.generated-by` file (extension id, version, build): a stamped folder
 is kept current, never by an older build than the one that stamped it; an
 unstamped folder whose files are the shipped ones is adopted; one that differs

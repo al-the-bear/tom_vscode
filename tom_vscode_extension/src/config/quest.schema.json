@@ -2,7 +2,7 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "https://tom.al-the-bear.dev/schemas/ai/quest.schema.json",
     "title": "A quest's own record",
-    "description": "_ai/quests/<id>/quest.yaml: one quest's type, its setup and the repositories it works on; the quest's id is its folder's name. The quests ARE the folders under _ai/quests/, each with this file (al_the_bear 14_loose_wslayout-7, decisions QY-1 to QY-4 in quest_yaml_decisions.al_the_bear.md); _ai/quests.yaml is retired once every reader has moved. A repo-based quest (repo, multi) also has a tracked stub _ai/quests/<id>.quest.yaml BESIDE its folder, with the same content, so that a machine which has not checked the quest out yet still sees it and knows where to clone it from. Root guideline: quests_and_processes.md.",
+    "description": "Two files take this schema. (1) _ai/quests/<id>/quest.yaml: a quest's own record - its type and the repositories it works on; the quest's id is its folder's name. A folder quest is its folder: the quests are derived from the folders under _ai/quests/, no list names them. (2) _ai/quest_repos/<id>.quest.yaml: the descriptor of a repo-based quest (repo, multi) - where it is cloned from (url and branch, or the multi-quest repository), written when the quest is created or added and tracked in _ai, so that the next reconcile brings it to every machine, which can then clone the quest. A checkout in _ai/quests/ without a descriptor is an untracked repo quest: the QUEST MANAGEMENT panel flags it and offers to create the descriptor. Root guideline: quests_and_processes.md.",
     "type": "object",
     "required": ["type"],
     "properties": {

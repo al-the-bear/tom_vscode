@@ -14,8 +14,8 @@
  *        `_ai`'s remote
  *   QC-5 refusals and failures leave nothing: a branch that exists, a repository that cannot be cloned
  *   QC-6 new multi-quest repo quests: the bare clone with its fetch refspec, main with the README (once), the
- *        orphan branch quest/<id> pushed, the worktree tracking origin/quest/<id>, the entry and the repository in
- *        quests.yaml, .quest-repos/ and the folders in the ignore block; a second quest in the same repository; a
+ *        orphan branch quest/<id> pushed, the worktree tracking origin/quest/<id>, the descriptor naming the repository,
+ *        .quest-repos/ and the folders in the ignore block; a second quest in the same repository; a
  *        new GitHub repository; a branch that exists refused with nothing left
  *   QC-7 add an existing single-quest repo: cloned on its branch, the missing rules committed locally (ahead 1),
  *        registered; a branch that does not exist refused
@@ -37,7 +37,7 @@ import {
 } from '../questCheckout.js';
 import {
     IGNORE_BLOCK_BEGIN, questFolder, questRepoBareClone, questState, readIgnoreBlock, readQuestPicks, readQuestRegistry,
-    setQuestsPicked, writeQuestRegistry,
+    setQuestsPicked,
 } from '../questRegistry.js';
 
 const SANDBOX = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'quest-checkout-')));
@@ -79,7 +79,6 @@ function fixtureAi(name: string): string {
     put(path.join(ai, 'quests', 'existing', 'overview.existing.md'), '# existing\n');
     gitSync(['init', '-q'], ai);
     gitSync(['remote', 'add', 'origin', 'git@github.com:al-the-bear/tom_agent_state.git'], ai);
-    writeQuestRegistry(ai, { quests: [{ id: 'existing', type: 'folder' }], repos: {} });
     setQuestsPicked(ai, 'ws', ['existing'], ['existing'], true);
     return ai;
 }
@@ -118,14 +117,16 @@ describe('New quest and Add an existing quest', () => {
         assert.ok(r.messages.includes('Picked it for ws.'));
         assert.equal(fs.existsSync(path.join(ai, 'quests', 'fresh', '.gitattributes')), false, 'a folder quest takes _ai\'s rules');
         await assert.rejects(newFolderQuest(ai, { id: 'existing', name: 'X' }), /exists already/);
-        writeQuestRegistry(ai, { quests: [...readQuestRegistry(ai).registry.quests, { id: 'ghost', type: 'folder' }], repos: {} });
-        await assert.rejects(newFolderQuest(ai, { id: 'ghost', name: 'X' }), /ghost is in quests\.yaml already/);
+        assert.match(fs.readFileSync(path.join(ai, 'quests', 'fresh', 'quest.yaml'), 'utf8'), /\ntype: folder\nrepositories: \[\]\n$/, 'its own record');
+        assert.equal(fs.existsSync(path.join(ai, 'quest_repos')), false, 'a folder quest has no descriptor');
+        // A repo-based quest not here (only its descriptor): its id is taken.
+        put(path.join(ai, 'quest_repos', 'ghost.quest.yaml'), 'type: repo\nurl: git@github.com:x/ghost.git\n');
+        await assert.rejects(newFolderQuest(ai, { id: 'ghost', name: 'X' }), /ghost is a quest already/);
         assert.equal(fs.existsSync(path.join(ai, 'quests', 'ghost')), false);
-        const good = fs.readFileSync(path.join(ai, 'quests.yaml'), 'utf8');
-        put(path.join(ai, 'quests.yaml'), 'quests:\n  - {id: x, type: thing}\n');
-        await assert.rejects(newFolderQuest(ai, { id: 'other', name: 'X' }), /quests\.yaml has problems/);
+        put(path.join(ai, 'quest_repos', 'bad.quest.yaml'), 'type: thing\n');
+        await assert.rejects(newFolderQuest(ai, { id: 'other', name: 'X' }), /a quest descriptor has problems/);
         assert.equal(fs.existsSync(path.join(ai, 'quests', 'other')), false);
-        put(path.join(ai, 'quests.yaml'), good);
+        fs.rmSync(path.join(ai, 'quest_repos', 'bad.quest.yaml'));
     });
 
     test('QC-3: new single-quest repo on an existing repository', async () => {
@@ -172,7 +173,8 @@ describe('New quest and Add an existing quest', () => {
         const ai = fixtureAi('fail');
         const url = remote('quest_taken');
         await newRepoQuest(ai, { id: 'first', name: 'First', url }, runners);
-        const before = fs.readFileSync(path.join(ai, 'quests.yaml'), 'utf8');
+        const descriptors = (): string[] => fs.readdirSync(path.join(ai, 'quest_repos')).sort();
+        const before = descriptors();
         const ignoreBefore = fs.readFileSync(path.join(ai, '.gitignore'), 'utf8');
         await assert.rejects(newRepoQuest(ai, { id: 'second', name: 'Second', url }, runners), /has a branch main already: Add an existing quest takes it/);
         await assert.rejects(newRepoQuest(ai, { id: 'third', name: 'Third', url: path.join(SANDBOX, 'nowhere.git') }, runners), /git ls-remote/);
@@ -181,7 +183,7 @@ describe('New quest and Add an existing quest', () => {
             ...runners, git: async (args, cwd) => { if (args[0] === 'push') { throw new Error('git push: rejected'); } return runners.git(args, cwd); },
         }), /git push: rejected \(the GitHub repository al-the-bear\/quest_taken_gh was created and stays\)/);
         for (const id of ['second', 'third', 'fourth']) { assert.equal(fs.existsSync(questFolder(ai, id)), false, `no folder ${id}`); }
-        assert.equal(fs.readFileSync(path.join(ai, 'quests.yaml'), 'utf8'), before, 'quests.yaml untouched');
+        assert.deepEqual(descriptors(), before, 'no descriptor written');
         assert.equal(fs.readFileSync(path.join(ai, '.gitignore'), 'utf8'), ignoreBefore, 'the ignore block untouched');
     });
 
@@ -211,14 +213,13 @@ describe('New quest and Add an existing quest', () => {
         assert.ok(!r2.messages.some((m) => m.includes('README')), 'main is made once');
         assert.ok(filesOn(url, 'quest/m2').includes('overview.m2.md'));
         await assert.rejects(newMultiQuest(ai, { id: 'm3', name: 'M3', repo: 'quests', url: '/elsewhere.git' }, runners), /is .*, not \/elsewhere\.git/);
-        await assert.rejects(newMultiQuest(ai, { id: 'm4', name: 'M4', repo: 'unknown' }, runners), /not in quests\.yaml: give its URL/);
+        await assert.rejects(newMultiQuest(ai, { id: 'm4', name: 'M4', repo: 'unknown' }, runners), /No descriptor names the repository unknown: give its URL/);
 
         // A branch quest/<id> that exists already: refused, nothing left.
         gitSync(['push', '-q', url, 'quest/m1:quest/m5'], dir);
-        const before = fs.readFileSync(path.join(ai, 'quests.yaml'), 'utf8');
         await assert.rejects(newMultiQuest(ai, { id: 'm5', name: 'M5', repo: 'quests' }, runners), /has a branch quest\/m5 already/);
         assert.equal(fs.existsSync(questFolder(ai, 'm5')), false);
-        assert.equal(fs.readFileSync(path.join(ai, 'quests.yaml'), 'utf8'), before);
+        assert.equal(fs.existsSync(path.join(ai, 'quest_repos', 'm5.quest.yaml')), false);
 
         // A new GitHub repository.
         ghCalls.length = 0;
@@ -280,7 +281,7 @@ describe('New quest and Add an existing quest', () => {
         }
         const reg = readQuestRegistry(ai).registry;
         assert.deepEqual(reg.repos, { shared: { url } });
-        assert.deepEqual(reg.quests.map((q) => q.id).sort(), ['existing', 'q1', 'q3']);
+        assert.deepEqual(reg.quests.map((q) => [q.id, q.type]), [['existing', 'folder'], ['q1', 'multi'], ['q2', 'folder'], ['q3', 'multi']], 'the plain folder in the way is a folder quest');
         assert.deepEqual(readQuestPicks(ai, 'ws', []).picked, ['existing', 'q1', 'q3']);
         assert.deepEqual(readIgnoreBlock(fs.readFileSync(path.join(ai, '.gitignore'), 'utf8')), ['.quest-repos/', 'quests/q1/', 'quests/q3/']);
     });

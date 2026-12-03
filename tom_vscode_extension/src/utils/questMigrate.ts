@@ -7,10 +7,11 @@
  * Per quest, in this order — the live `_ai` is changed only by the last
  * steps:
  *
- * 1. **Refusals:** not a folder quest of `quests.yaml`; uncommitted changes
- *    or untracked files under `quests/<id>/` (they would not reach the
- *    repository); uncommitted changes of `quests.yaml` or `.gitignore` (the
- *    commit takes them whole); a target branch that exists. Before any quest:
+ * 1. **Refusals:** not a folder quest; uncommitted changes or untracked
+ *    files under `quests/<id>/` (they would not reach the repository);
+ *    uncommitted changes of its descriptor `quest_repos/<id>.quest.yaml` or
+ *    of `.gitignore` (the commit takes them whole); a target branch that
+ *    exists. Before any quest:
  *    `_ai` must be a git work tree on a branch.
  * 2. **Split:** a fresh clone of `_ai`'s branch in a scratch folder,
  *    `git filter-repo --subdirectory-filter quests/<id>` (never in the live
@@ -26,11 +27,13 @@
  *    or the worktree of the bare clone tracking `origin/quest/<id>`, with
  *    `core.hooksPath`.
  * 5. **The `_ai` commit**, built in a temporary index from HEAD so it holds
- *    nothing but this: `quests/<id>/` leaves the index, `quests.yaml` gets the
- *    entry, `.gitignore` the generated block's line. The folder leaves `_ai`
- *    in the commit that registers it. Other changes staged in `_ai` stay
- *    staged and out of it. A refused commit (a hook) restores `quests.yaml`
- *    and `.gitignore` and removes the checkout: `_ai` is as it was.
+ *    nothing but this: `quests/<id>/` leaves the index, the quest's
+ *    descriptor `quest_repos/<id>.quest.yaml` is added (its `repositories:`
+ *    from the folder's `quest.yaml`), `.gitignore` gets the generated block's
+ *    line. The folder leaves `_ai` in the commit that describes it. Other
+ *    changes staged in `_ai` stay staged and out of it. A refused commit (a
+ *    hook) removes the descriptor, restores `.gitignore` and removes the
+ *    checkout: `_ai` is as it was.
  * 6. **The swap:** the folder's machine-local files (the ones the ignore
  *    rules kept out of git) move into the checkout, the folder goes, the
  *    checkout takes its place.
@@ -49,10 +52,12 @@ import {
     questRulesFiles, setQuestHooksPath, type QuestRunners,
 } from './questCheckout';
 import {
-    ignoreBlockLines, questFolder, readQuestRegistry, withIgnoreBlock, writeQuestRegistry,
+    QUEST_DESCRIPTORS_FOLDER, QUEST_DESCRIPTOR_SUFFIX, ignoreBlockLines, questDescriptorFile, questDescriptorText, questFolder,
+    readQuestRegistry, withIgnoreBlock,
     type QuestEntry, type QuestRegistry,
 } from './questRegistry';
 import type { QuestOutcome } from './questSync';
+import { readQuestRepositories } from './aiWorkspace';
 
 /** How to install git filter-repo, named when it is missing. */
 export const FILTER_REPO_HINT = 'git filter-repo is not installed: install it with `brew install git-filter-repo` (macOS), `apt install git-filter-repo` (Debian/Ubuntu) or `pip install git-filter-repo`, see https://github.com/newren/git-filter-repo';
@@ -67,7 +72,7 @@ export const FILTER_BRANCH_NOTE = `split with git filter-branch (slower) — ${F
 export type MigrationTarget =
     /** A single-quest repository per quest: an existing empty one (`url`) or a new GitHub repository (`create`). */
     | { kind: 'repo'; quests: Record<string, { url?: string; create?: { owner: string; name: string } }> }
-    /** One multi-quest repository: of `quests.yaml` (`repo`), or a new one by `url` or `create`. */
+    /** One multi-quest repository: one the descriptors name (`repo`), or a new one by `url` or `create`. */
     | { kind: 'multi'; repo: string; url?: string; create?: { owner: string; name: string } };
 
 export interface MigrationContext {
@@ -96,12 +101,22 @@ export async function migrationPreflight(aiRoot: string, runners: QuestRunners):
     return { branch, splitter };
 }
 
+/** A quest's descriptor, `_ai`-relative with `/` (as git takes it). */
+function descriptorPath(id: string): string {
+    return `${QUEST_DESCRIPTORS_FOLDER}/${id}${QUEST_DESCRIPTOR_SUFFIX}`;
+}
+
+/** The `repositories:` of a folder quest's own `quest.yaml` (its descriptor takes them on); [] without. */
+function folderRepositories(aiRoot: string, id: string): string[] {
+    return readQuestRepositories(path.join(aiRoot, 'quests'), id) ?? [];
+}
+
 /** Why a quest cannot be migrated now; undefined when it can. */
 export async function migrationProblem(aiRoot: string, id: string, runners: QuestRunners): Promise<string | undefined> {
     const read = readQuestRegistry(aiRoot);
-    if (read.problems.length) { return `quests.yaml has problems; fix them first: ${read.problems[0]}`; }
+    if (read.problems.length) { return `a quest descriptor has problems; fix them first: ${read.problems[0]}`; }
     const entry = read.registry.quests.find((q) => q.id === id);
-    if (!entry) { return 'not in quests.yaml'; }
+    if (!entry) { return 'no quest of this _ai'; }
     if (entry.type !== 'folder') { return 'not a folder quest'; }
     if (!fs.existsSync(questFolder(aiRoot, id))) { return 'its folder is not here'; }
     const dirty = (await runners.git(['status', '--porcelain', '--untracked-files=all', '--', `quests/${id}`], aiRoot)).trim();
@@ -111,8 +126,8 @@ export async function migrationProblem(aiRoot: string, id: string, runners: Ques
     }
     const tracked = (await runners.git(['ls-files', '--', `quests/${id}`], aiRoot)).trim();
     if (!tracked) { return `quests/${id}/ has no file in _ai's git: nothing to migrate`; }
-    const shared = (await runners.git(['status', '--porcelain', '--', 'quests.yaml', '.gitignore'], aiRoot)).trim();
-    if (shared) { return `_ai has uncommitted changes of quests.yaml or .gitignore: commit them first (the migration commits both)`; }
+    const shared = (await runners.git(['status', '--porcelain', '--', descriptorPath(id), '.gitignore'], aiRoot)).trim();
+    if (shared) { return `_ai has uncommitted changes of ${descriptorPath(id)} or .gitignore: commit them first (the migration commits both)`; }
     return undefined;
 }
 
@@ -216,10 +231,9 @@ async function migrateOne(aiRoot: string, id: string, branchOfAi: string, splitt
         return { id, ok: false, message: `not migrated: the checkout failed: ${errorText(e)}; ${notes.join('; ')}` };
     }
 
-    // 5. The _ai commit, in a temporary index from HEAD: only this quest's folder, quests.yaml and .gitignore.
-    const registryFile = path.join(aiRoot, 'quests.yaml');
+    // 5. The _ai commit, in a temporary index from HEAD: only this quest's folder, its descriptor and .gitignore.
+    const descriptorFile = questDescriptorFile(aiRoot, id);
     const ignoreFile = path.join(aiRoot, '.gitignore');
-    const registryBefore = fs.readFileSync(registryFile, 'utf8');
     let ignoreBefore = '';
     try { ignoreBefore = fs.readFileSync(ignoreFile, 'utf8'); } catch { /* none */ }
     const read = readQuestRegistry(aiRoot);
@@ -231,22 +245,23 @@ async function migrateOne(aiRoot: string, id: string, branchOfAi: string, splitt
     // eslint-disable-next-line @typescript-eslint/naming-convention -- an environment variable
     const index = { GIT_INDEX_FILE: path.join(scratch, `index-${id}`) };
     try {
-        writeQuestRegistry(aiRoot, registry);
+        fs.mkdirSync(path.dirname(descriptorFile), { recursive: true });
+        fs.writeFileSync(descriptorFile, questDescriptorText(entry, registry, folderRepositories(aiRoot, id)));
         fs.writeFileSync(ignoreFile, withIgnoreBlock(ignoreBefore, ignoreBlockLines(registry)));
         await runners.git(['read-tree', 'HEAD'], aiRoot, index);
         await runners.git(['rm', '-r', '-q', '--cached', '--', `quests/${id}`], aiRoot, index);
-        await runners.git(['add', '--', 'quests.yaml', '.gitignore'], aiRoot, index);
+        await runners.git(['add', '--', descriptorPath(id), '.gitignore'], aiRoot, index);
         const messageFile = path.join(scratch, `message-${id}`);
-        fs.writeFileSync(messageFile, `quests/${id}: migrated into ${target.kind === 'repo' ? url : `${target.repo} (${url}), branch ${branch}`} (QUEST MANAGEMENT)\n\nThe folder leaves _ai in the commit that registers the quest in quests.yaml; its history is in the repository.\n`);
+        fs.writeFileSync(messageFile, `quests/${id}: migrated into ${target.kind === 'repo' ? url : `${target.repo} (${url}), branch ${branch}`} (QUEST MANAGEMENT)\n\nThe folder leaves _ai in the commit that adds the quest's descriptor ${descriptorPath(id)}; its history is in the repository.\n`);
         await runners.git(['commit', '-q', '-F', messageFile], aiRoot, index);
     } catch (e) {
-        fs.writeFileSync(registryFile, registryBefore);
+        fs.rmSync(descriptorFile, { force: true });
         if (ignoreBefore) { fs.writeFileSync(ignoreFile, ignoreBefore); } else { fs.rmSync(ignoreFile, { force: true }); }
         await removeStaging();
         return { id, ok: false, message: `not migrated: the _ai commit was refused: ${errorText(e)}; _ai is as it was; ${notes.join('; ')}` };
     }
     // The real index follows HEAD for these paths only (other staged changes stay).
-    await runners.git(['reset', '-q', '--', `quests/${id}`, 'quests.yaml', '.gitignore'], aiRoot);
+    await runners.git(['reset', '-q', '--', `quests/${id}`, descriptorPath(id), '.gitignore'], aiRoot);
     const commit = (await runners.git(['rev-parse', '--short', 'HEAD'], aiRoot)).trim();
 
     // 6. The swap.
@@ -270,7 +285,7 @@ export async function migrateFolderQuests(aiRoot: string, ids: readonly string[]
     // A new multi-quest repository is created once for all the quests.
     if (target.kind === 'multi' && target.create) {
         const repo = target.repo;
-        if (readQuestRegistry(aiRoot).registry.repos[repo]) { return ids.map((id) => ({ id, ok: false, message: `not migrated: the repository ${repo} is in quests.yaml already` })); }
+        if (readQuestRegistry(aiRoot).registry.repos[repo]) { return ids.map((id) => ({ id, ok: false, message: `not migrated: a descriptor names the repository ${repo} already` })); }
         try {
             const url = await createGithubRepository(target.create.owner, target.create.name, ctx.runners, aiRoot);
             target = { kind: 'multi', repo: target.repo, url };

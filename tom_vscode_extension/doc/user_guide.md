@@ -63,8 +63,8 @@ Both accordions behave the same: a click on a section's header opens or closes i
   a sentence or two, creates `_ai/quests/<id>/` with the quest's files (empty
   but for their headings; `short_description.<id>.md` holds its title, that
   purpose or a pointer to the setup todo, and a `**State:**` line) and offers
-  to open the quest's workspace. When `_ai/quests.yaml` exists, the new quest is
-  registered there as a folder quest, and a workspace that keeps a pick list
+  to open the quest's workspace. The folder is the quest (its own record
+  `quest.yaml` says `type: folder`), and a workspace that keeps a pick list
   picks it. When a window opens
   a quest it records the quest's workspace folder (relative to the root) in the
   quest's `config/extension_config.<quest>.yaml` (`workspaceFolder`), and a
@@ -94,89 +94,145 @@ The view **QUEST MANAGEMENT** in the **@TOM INFO** side bar (also
 `@T: Quest Management`, `tomAi.showQuestManagement`, and Extension Tools) keeps
 the quests of this `_ai` and the ones this workspace picks.
 
-**`_ai/quests.yaml`** (schema `.tom/json-schema/ai/quests.schema.json`) lists
-every quest of the `_ai`, folder quests included, with its type and setup:
+**The quests are the folders.** There is no list of them: every folder under
+`_ai/quests/` that is no git checkout is a **folder quest**, and its own
+record `quest.yaml` holds its type and the repositories it works on. A
+**repo-based quest** has its own repository; its folder is a checkout, and
+its **descriptor** `_ai/quest_repos/<id>.quest.yaml` (schema
+`.tom/json-schema/ai/quest.schema.json`) says where it is cloned from. The
+view writes the descriptor when it creates or adds the quest. The
+descriptor is tracked in `_ai`, so the next reconcile brings it to the other
+machines, which can then clone the quest. There is one small file per quest,
+so two machines have nothing to conflict over.
 
 ```yaml
-quests:
-  - {id: al_the_bear, type: folder}
-  - {id: tom_secrets_manager, type: repo, url: git@github.com:al-the-bear/quest_tsm.git, branch: main}
-  - {id: webwork, type: multi, repo: quests}
-repos:                       # multi-quest repositories; a quest's branch is quest/<id>
-  quests: {url: git@github.com:al-the-bear/tom_quests.git}
+# _ai/quest_repos/tom_secrets_manager.quest.yaml — a single-quest repository
+type: repo
+url: git@github.com:al-the-bear/quest_tsm.git
+branch: main
+repositories: []
+```
+
+```yaml
+# _ai/quest_repos/webwork.quest.yaml — a quest of a multi-quest repository (its branch is quest/<id>)
+type: multi
+repo: {name: quests, url: git@github.com:al-the-bear/tom_quests.git}
+repositories: []
 ```
 
 | Type | `_ai/quests/<id>/` is | Tracked in |
 | --- | --- | --- |
 | `folder` | a folder of `_ai` | `_ai` |
 | `repo` (single-quest repo) | a clone of `url`, branch `branch` (default `main`) | that repository |
-| `multi` (multi-quest repo) | a worktree of the bare clone `_ai/.quest-repos/<repo>.git`, branch `quest/<id>` | that branch |
+| `multi` (multi-quest repo) | a worktree of the bare clone `_ai/.quest-repos/<name>.git`, branch `quest/<id>` | that branch |
+
+A checkout in `_ai/quests/<id>/` without a descriptor is an **untracked repo
+quest**. The view flags it and offers to create its descriptor.
 
 The folders of the repo-based quests stay out of `_ai` through a generated
 block of `_ai/.gitignore` (between `# >>> QUEST MANAGEMENT` and
-`# <<< QUEST MANAGEMENT`), which the view writes; with a multi-quest
-repository it also holds `.quest-repos/`, the folder of the bare clones. A workspace picks its quests
-in `_ai/workspaces/<workspace>.yaml` (`quests:`); without that file it has
-every quest.
+`# <<< QUEST MANAGEMENT`), which the view writes. With a multi-quest
+repository the block also holds `.quest-repos/`, the folder of the bare
+clones. A workspace picks its quests in `_ai/workspaces/<workspace>.yaml`
+(`quests:`); without that file it has every quest.
 
-**The list:** every quest of `quests.yaml` (while the file does not exist,
-every quest folder, in italics as not registered), each with a checkbox, its
-pick (a filled circle: picked by this workspace), its type, its repository and
-branch (a folder quest: its short description) and its state on this machine:
-*here* or *missing here* for a folder quest; for a repo-based quest *missing
-here*, *not a checkout*, *clean* or *uncommitted*, with ↑ / ↓ for the commits
-ahead of and behind its upstream as git last fetched them (the view never
-fetches). **All** selects every row the filter shows; the filter matches the
-id and the short description.
+**The header** — the actions and the filter — stays in place while the quests
+scroll below it.
 
-**The details** of the quest you click: its type, repository, URL and branch,
-its folder, its state (with the branch or URL checked out when it differs from
-its entry), the files and folders at the top of its folder, and **Show in the
-Explorer**.
+**The list:** every quest, and every untracked repo quest (in italics). Each
+row shows:
 
-**The toolbar:** **New quest**, **Add quest**, **Status**, **Pull**, **Push**, **Set up**, **Remove…**, **Migrate…** (below), **Pick** / **Unpick** the selected quests for this workspace
-(the first change of a workspace without a list writes the list from every
-quest), **All quests** (removes the list: the workspace has every quest
-again), refresh, and open `quests.yaml` or the pick file. The view refreshes
-by itself when `quests.yaml`, `.gitignore`, a pick file or a quest folder
-changes.
+- a round **mark**;
+- its pick (a filled circle: picked by this workspace);
+- its type chip (`folder`, `repo`, `multi`);
+- its short description (for a repo-based quest without one, its repository
+  and branch);
+- its **state chip** on this machine.
+
+**State chips:**
+
+- *here* — the folder or checkout is on this machine. For a repo-based quest,
+  *uncommitted* replaces *here* when its checkout has changes, and ↑ / ↓ count
+  the commits ahead of and behind its upstream, as git last fetched them (the
+  view never fetches).
+- *not here* — a repo-based quest that is not checked out here.
+- *no descriptor* — an untracked repo quest.
+- *not here, no descriptor* — a quest this workspace picks that is neither here
+  nor described.
+
+The filter matches the id and the short description.
+
+**The marks** work as the Quest TODO panel's:
+
+- A click marks a quest, numbered in the order marked; a click on a marked
+  quest's mark unmarks it.
+- **Shift**-click marks every row from the last marked one to the clicked one.
+- **All** marks every row the filter shows, numbered from top to bottom; a
+  second click unmarks them all.
+- The actions take the marked quests in the order marked.
+
+**A click on the state chip:**
+
+- *here*: shows the quest's folder in the Explorer.
+- *not here*: asks, then clones the quest here, as its descriptor says.
+- *no descriptor*: asks, then creates the descriptor from the checkout (its
+  `origin` and branch; a worktree of a bare clone in `_ai/.quest-repos/` as a
+  multi-quest repository).
+- *not here, no descriptor*: asks where the quest is cloned from (a
+  single-quest repository's URL and branch, or a multi-quest repository) and
+  writes its descriptor; a second click then clones it.
+
+**A click on the description** opens the quest in a Markdown overlay. The
+overlay shows its short description, then its type, repository, URL and
+branch, its descriptor, its folder, its state (with the branch or URL checked
+out when it differs from the descriptor) and the files and folders at the top
+of its folder. Close it with its button, Escape or a click beside it.
+
+**The toolbar:**
+
+- **New quest**, **Add quest**, **Status**, **Pull**, **Push**, **Set up**,
+  **Remove…**, **Migrate…** (below).
+- **Pick** / **Unpick** the marked quests for this workspace. The first change
+  of a workspace without a list writes the list from every quest.
+- **All quests**: removes the list, so the workspace has every quest again.
+- **Refresh**.
+
+The view refreshes by itself when a descriptor, `.gitignore`, a pick file or
+a quest folder changes.
 
 **Check and fix** runs with every refresh (local git commands only, no fetch)
 and shows its findings above the list, each with its fix buttons:
 
 | Finding | Fix |
 | --- | --- |
-| `_ai/quests.yaml` does not exist | **Register all unregistered folders** (each as a folder quest) |
-| a folder in `_ai/quests/` with no entry | **Register as folder quest**, or all of them at once; **Delete the folder…** |
-| a folder with no entry that is a git clone or worktree (the message says which: its origin and branch, or the bare clone it is a worktree of) | **Register as single-quest repo** (a clone: its origin and branch), **Register as multi-quest repo** (a worktree of `_ai/.quest-repos/<repo>.git` on `quest/<id>`); **Delete the folder…** |
-| a folder quest whose folder is missing | **Remove the entry** |
-| a repo-based quest that is not checked out here | **Check it out here** (as **Set up** does), **Remove the entry** |
-| a repo-based quest checked out on another branch or another `origin` than its entry | **Switch the checkout to the entry** (sets `origin`'s URL, fetches and switches the branch), **Update the entry to the checkout** |
+| an untracked repo quest: a git clone or worktree in `_ai/quests/` without a descriptor (the message says which: its origin and branch, or the bare clone it is a worktree of) | **Create the descriptor (single-quest repo)** (a clone: its origin and branch), **Create the descriptor (multi-quest repo)** (a worktree of `_ai/.quest-repos/<name>.git` on `quest/<id>`); **Delete the folder…** |
+| a repo-based quest that is not checked out here | **Check it out here** (as **Set up** does), **Delete the descriptor** |
+| a repo-based quest checked out on another branch or another `origin` than its descriptor | **Switch the checkout to the descriptor** (sets `origin`'s URL, fetches and switches the branch), **Update the descriptor to the checkout** |
 | a repo-based quest whose folder is no git checkout | reported |
 | a quest folder not in format version 11 (files at the places the `_ai` format migration moves them from: configuration at the quest's top, `quest-notes.<id>.md`, the old journals, `_ai/memory/<id>/`, old session storage or session definitions, summary trail pairs) | **Migrate to format version 11…** |
 | a picked id that is no quest | **Drop the pick** |
 | the generated ignore block missing or out of date | **Rewrite the ignore block** |
-| a line of `quests.yaml` that is wrong | reported; the fixes that write `quests.yaml` wait until it is corrected |
+| a descriptor that is wrong (does not parse, no URL, a folder type, two URLs for one multi-quest repository) | reported; the fixes that write descriptors wait until it is corrected |
 
-Removing an entry also rewrites the ignore block, and so does checking a quest
-out.
+Deleting a descriptor also rewrites the ignore block, and so does checking a
+quest out.
 
 - **Delete the folder…** asks first, naming the folder and how many files it
   holds. A clone or worktree with uncommitted changes, untracked files or
   commits on no remote is not deleted; nothing in a git repository is. A
   worktree is also pruned from its bare clone.
-- **Registering a checkout** also points its `core.hooksPath` at
+- **Creating the descriptor of a checkout** also points its `core.hooksPath` at
   `_ai/.githooks`; a worktree gets its upstream `origin/quest/<id>` when the bare
   clone has it.
-- **Update the entry** of a multi-quest quest changes its repository's URL in
-  `quests.yaml`, for every quest of that repository (its branch is always
+- **Update the descriptor** of a multi-quest quest changes its repository's URL
+  in the descriptor of every quest of that repository (its branch is always
   `quest/<id>`: a worktree on another branch is only switched back).
 - **Migrate to format version 11…** shows the `_ai` format migration's dry run
   for that quest first, then runs the migration for it under the machine's
   migration lock (refused while another window migrates).
 
 **New quest** asks the type, then the id (letters, digits and `_`; refused as
-you type when the folder exists or `quests.yaml` lists it), the name (default
+you type when the folder or a descriptor exists), the name (default
 from the id) and, optionally, what the quest is for:
 
 - **Folder quest:** the quest's files in `_ai/quests/<id>/`, as
@@ -188,8 +244,8 @@ from the id) and, optionally, what the quest is for:
   yet). The repository is cloned into `_ai/quests/<id>/`, the branch started
   empty (an orphan branch), the quest's files committed and pushed with its
   upstream.
-- **Multi-quest repository:** a repository of `quests.yaml`, another one (its
-  URL and the name `quests.yaml` gives it) or a new private GitHub repository.
+- **Multi-quest repository:** a repository the descriptors name, another one
+  (its URL and a name for it) or a new private GitHub repository.
   The view keeps the bare clone `_ai/.quest-repos/<repo>.git` (fetching every
   branch into `origin/*`, so each quest has its upstream); a repository
   without `main` gets one holding a README that explains the convention; the
@@ -202,8 +258,9 @@ Every repo-based quest gets the quest rules: a `.gitattributes` and a
 `_ai/.gitignore`, relative to the quest folder (the merge drivers of the quest
 files; the machine-local files such as `quest_refresh.<id>.md` and the session
 storage stay out of the repository), and its local `core.hooksPath` points at
-`_ai/.githooks`. Then — for every type — the quest is registered in
-`quests.yaml`, the ignore block rewritten, the quest picked when the workspace
+`_ai/.githooks`. Then a repo-based quest gets its descriptor
+`_ai/quest_repos/<id>.quest.yaml` and the ignore block is rewritten; for every
+type the quest is the quest picked when the workspace
 keeps a pick list, and the quest's window offered (**Open the quest window**).
 
 **Add quest** takes a quest that exists elsewhere:
@@ -211,7 +268,7 @@ keeps a pick list, and the quest's window offered (**Open the quest window**).
 - **A single-quest repository:** its URL, the branch (default `main`, which
   must exist) and the id here (offered from the URL); it is cloned into
   `_ai/quests/<id>/`.
-- **Quests of a multi-quest repository** (one of `quests.yaml`, or another
+- **Quests of a multi-quest repository** (one the descriptors name, or another
   one by URL and name): its `quest/*` branches are listed, without the quests
   that are here already; the ones you pick become worktrees, as above. One that
   cannot be added (its folder exists, say) is reported; the others are added.
@@ -220,13 +277,13 @@ A checkout without the quest rules gets them committed locally (not pushed:
 the quest shows ↑1 until you push it). Then the same registrations follow.
 
 A step that fails or is refused leaves nothing half made: the id is checked
-before any git step, the entry, pick and ignore block are written only once
+before any git step, the descriptor, pick and ignore block are written only once
 the checkout exists, and a checkout the action made is removed again. A GitHub
 repository created in that run stays, and the error says so. git never asks
 for credentials here (it fails with its message instead), and a clone or push
 runs in the background with a progress notification.
 
-**Status**, **Pull** and **Push** work on the selected repo-based quests and
+**Status**, **Pull** and **Push** work on the marked repo-based quests and
 run only when you click them (never on a timer). Each quest's outcome shows
 under its row until the next of these actions, with a summary above the list;
 a folder quest or one not checked out here is skipped with the reason.
@@ -240,38 +297,38 @@ a folder quest or one not checked out here is skipped with the reason.
   remote rejects (it has commits this checkout lacks) says to pull first.
 
 A multi-quest repository is fetched once, in its bare clone, for all its
-selected worktrees.
+marked worktrees.
 
-**Set up** (*Set up this machine*) checks out every repo-based quest of
-`quests.yaml` that this workspace picks (every quest, without a pick list) and
+**Set up** (*Set up this machine*) checks out every repo-based quest with a
+descriptor that this workspace picks (every quest, without a pick list) and
 that is missing here — the clone on its branch, or the bare clone and the
 worktree tracking `origin/quest/<id>` — with `core.hooksPath`, then rewrites
 the ignore block. It names the quests and asks first. Run it on a new machine,
-or after a reconcile brought quests made elsewhere.
+or after a reconcile brought the descriptors of quests made elsewhere.
 
 **Remove…** asks where from:
 
-- **From this workspace:** unpicks the selected quests (as **Unpick**); this is
+- **From this workspace:** unpicks the marked quests (as **Unpick**); this is
   the only removal for a folder quest, which goes with `_ai`.
-- **From this machine:** deletes the checkout of each selected repo-based quest
+- **From this machine:** deletes the checkout of each marked repo-based quest
   (a worktree with `git worktree remove`), with the machine-local files in it
   (session storage, live trails, `quest_refresh.<id>.md`). It asks first, and a
   quest with uncommitted changes, untracked files or commits on no remote is
-  refused with the reason. Nothing is deleted in git, and `quests.yaml` keeps
-  the entry: **Set up** checks it out again.
+  refused with the reason. Nothing is deleted in git, and the descriptor stays:
+  **Set up** checks it out again.
 
-**Migrate…** moves the selected folder quests out of `_ai` into repositories,
+**Migrate…** moves the marked folder quests out of `_ai` into repositories,
 with their history: into a single-quest repository each (an existing empty
 repository by its URL, or a new private GitHub repository per quest, named
 `quest_<id>` by default and created after a confirmation), or into one
-multi-quest repository (one of `quests.yaml`, another by URL and name, or a
+multi-quest repository (one the descriptors name, another by URL and name, or a
 new GitHub repository), a branch `quest/<id>` per quest. It asks the target,
 names what will happen and asks once more; then, per quest:
 
 1. **Refused**, with the reason, while `_ai` has uncommitted changes or
    untracked files under the quest's folder (only committed files reach the
-   repository), while `quests.yaml` or `_ai/.gitignore` have uncommitted
-   changes (the migration commits both), or when the target already has the
+   repository), while the quest's descriptor or `_ai/.gitignore` have
+   uncommitted changes (the migration commits both), or when the target already has the
    branch (`main` / `quest/<id>`). Before any quest: `_ai` must be a git work
    tree on a branch.
 2. **The history:** a fresh clone of `_ai` in the workspace folder's `ztmp/`,
@@ -285,17 +342,18 @@ names what will happen and asks once more; then, per quest:
    more commit, and the branch is pushed to the target.
 3. **The checkout** is made beside the folder: the clone, or the worktree of
    the bare clone tracking `origin/quest/<id>`, with `core.hooksPath`.
-4. **One `_ai` commit** removes the folder from `_ai`'s index, registers the
-   quest in `quests.yaml` and adds its folder to the ignore block — the folder
-   leaves `_ai` in the commit that registers it. The commit holds nothing else:
+4. **One `_ai` commit** removes the folder from `_ai`'s index, adds the
+   quest's descriptor `_ai/quest_repos/<id>.quest.yaml` (its `repositories:`
+   taken from the folder's `quest.yaml`) and adds its folder to the ignore
+   block — the folder leaves `_ai` in the commit that describes it. The commit holds nothing else:
    changes another session has staged in `_ai` stay staged. It is not pushed;
    push `_ai` as usual.
 5. **The folder becomes the checkout:** the files the ignore rules kept out of
    git (session storage, `quest_refresh.<id>.md`, …) move into it.
 
 A quest whose step fails is reported and the next one goes on. Up to the
-commit, `_ai` is not changed: a refused commit restores `quests.yaml` and
-`.gitignore` and removes the checkout. A branch already pushed, or a GitHub
+commit, `_ai` is not changed: a refused commit removes the descriptor,
+restores `.gitignore` and removes the checkout. A branch already pushed, or a GitHub
 repository already created, stays, and the outcome says so (migrating the
 quest again then needs another target, or the branch deleted). The `_ai`
 todo guard (its pre-commit hook) accepts the commit: the quest's todo files

@@ -1,16 +1,22 @@
 /**
  * @TOM INFO › QUEST MANAGEMENT (`tomAi.questManagement`): the quests of this
- * `_ai` (`_ai/quests.yaml`, utils/questRegistry.ts) and the ones this
- * workspace picks (`_ai/workspaces/<workspace>.yaml`).
+ * `_ai` (utils/questRegistry.ts: the folder quests are the folders, the
+ * repo-based quests have a descriptor `_ai/quest_repos/<id>.quest.yaml`) and
+ * the ones this workspace picks (`_ai/workspaces/<workspace>.yaml`).
  *
- * - **The list:** every quest of `quests.yaml` (without the file: every quest
- *   folder, marked unregistered) with its pick, type, repository, branch and
- *   state here; a checkbox per row and *select all*, as the todo panels.
- * - **The details** of the quest clicked: its setup, its state, the entries at
- *   the top of its folder.
+ * - **The list:** every quest, and every untracked repo quest (a checkout
+ *   without a descriptor, flagged), with its pick, type, repository, branch
+ *   and state here; a round mark per row, numbered in the order marked, as
+ *   the todo panel's (shift adds the rows from the last marked one), and
+ *   *All*.
+ * - **The chips:** the state chip of a quest that is here reveals its folder
+ *   in the Explorer; of a repo-based quest not here it checks it out (a
+ *   descriptor first, asked for when there is none); of an untracked repo
+ *   quest it offers to create the descriptor.
+ * - **The details** of a quest (a click on its description): its short
+ *   description, setup, state and top-level entries in a Markdown overlay.
  * - **Pick / Unpick** the selected quests; **All quests** removes the
- *   workspace's list (it then has every quest); open `quests.yaml` or the
- *   pick file.
+ *   workspace's list (it then has every quest).
  * - **Check and fix** (C-1): the findings of `checkQuests`, each with its
  *   fixes; {@link fixFlow} applies the git-free ones (`applyQuestFix`) and
  *   the ones that run git or the format migration (utils/questCheckFixes.ts),
@@ -33,12 +39,13 @@
  *   each or one multi-quest repository, with their history
  *   ({@link migrateFlow} over utils/questMigrate.ts).
  *
- * The view refreshes when `quests.yaml`, `.gitignore`, a workspace file or a
+ * The view refreshes when a descriptor, `.gitignore`, a workspace file or a
  * quest folder changes, and on Refresh. The command `tomAi.showQuestManagement`
  * opens it (the former AI Workspace Quests editor merged into it).
  * Assets: `media/questManagement/`.
  */
 
+import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 
@@ -47,8 +54,10 @@ import { registerGatedWebviewViewProvider } from './webviewViewGate';
 import { questShortDescription, windowAiWorkspaceName } from '../services/aiWorkspaceLive';
 import { defaultGitRunner, type GitRunner } from '../utils/aiMergeDriverSetup';
 import {
-    QUEST_FIX_LABELS, applyQuestFix, checkQuests, pickAllQuests, questBranch, questFolder, questFolderIds, questRepoUrl,
-    questState, questTopLevelEntries, readQuestPicks, readQuestRegistry, setQuestsPicked,
+    DEFAULT_QUEST_BRANCH, QUEST_DESCRIPTORS_FOLDER, QUEST_DESCRIPTOR_SUFFIX, QUEST_FIX_LABELS, applyQuestFix, checkQuests, identifyCheckout,
+    isGitCheckout, isRepoBased, registerQuest, pickAllQuests, questBranch, questDescriptorFile,
+    questFolder, questFolderIds, questRepoUrl, questState, questTopLevelEntries, readQuestPicks, readQuestRegistry, setQuestsPicked,
+    untrackedRepoQuestIds,
     type QuestEntry, type QuestFinding, type QuestFix, type QuestState, type QuestType,
 } from '../utils/questRegistry';
 import {
@@ -62,6 +71,7 @@ import { hostSlugOf } from '../utils/hostSlug';
 import { migrateFolderQuests, type MigrationTarget } from '../utils/questMigrate';
 import { questPull, questPush, questStatus, questsToSetUp, removeFromMachine, setUpThisMachine, type QuestOutcome } from '../utils/questSync';
 import { loadWebviewHtml } from '../utils/webviewLoader';
+import { renderQuestLogMarkdown } from '../utils/questLogMarkdown';
 import { layoutWorkspaceFolder } from '../utils/workspaceLayout';
 import { WsPaths } from '../utils/workspacePaths';
 
@@ -109,7 +119,7 @@ export const liveQuestManagementDeps: QuestManagementDeps = {
 export interface QuestRow {
     id: string;
     type: QuestType;
-    /** In `quests.yaml` (false: a folder listed while there is no `quests.yaml`). */
+    /** A folder quest, or a repo-based quest with its descriptor (false: an untracked repo quest, a checkout without one). */
     registered: boolean;
     picked: boolean;
     url?: string;
@@ -130,9 +140,6 @@ export interface QuestManagementState {
     /** Why the view has nothing to show. */
     reason?: string;
     workspace?: string;
-    /** `quests.yaml`, workspace-relative. */
-    registryFile?: string;
-    registryExists?: boolean;
     /** The pick file, workspace-relative. */
     pickFile?: string;
     /** The workspace keeps a list (else it has every quest). */
@@ -153,16 +160,54 @@ export interface QuestDetails {
     state: QuestState;
     files: string[];
     shortDescription?: string;
+    /** A repo-based quest's descriptor, workspace-relative (it may not exist yet: an untracked repo quest). */
+    descriptor?: string;
+}
+
+const STATE_TEXT: Readonly<Record<QuestState['kind'], string>> = {
+    here: 'here', missing: 'not here', notACheckout: 'no git checkout', clean: 'here, clean', uncommitted: 'here, uncommitted changes', unknown: 'unknown',
+};
+
+/**
+ * The quest as Markdown, for the overlay a click on its description opens: its short description, then its
+ * setup and state.
+ */
+export function questDetailsMarkdown(details: QuestDetails): string {
+    const type = { folder: 'folder quest', repo: 'single-quest repository', multi: 'multi-quest repository' }[details.entry?.type ?? 'folder'];
+    const s = details.state;
+    const ab = [s.ahead ? `${s.ahead} ahead` : '', s.behind ? `${s.behind} behind` : ''].filter(Boolean).join(', ');
+    const code = (v: string): string => `\`${v.replace(/`/g, "'")}\``;
+    const lines = [
+        details.shortDescription ?? '*No short description yet.*',
+        '',
+        '---',
+        '',
+        `- **Type:** ${type}${details.registered ? '' : ' — **untracked**: no descriptor yet'}`,
+        ...(details.entry?.repo ? [`- **Repository:** ${details.entry.repo}`] : []),
+        ...(details.url ? [`- **URL:** ${code(details.url)}`] : []),
+        ...(details.branch ? [`- **Branch:** ${code(details.branch)}`] : []),
+        ...(details.descriptor ? [`- **Descriptor:** ${code(details.descriptor)}`] : []),
+        `- **Folder:** ${code(details.folder)}`,
+        `- **State:** ${STATE_TEXT[s.kind]}${ab ? ` (${ab})` : ''}${s.branch && details.branch && s.branch !== details.branch ? ` — checked out: ${code(s.branch)}` : ''}${s.url && details.url && s.url !== details.url ? ` — origin: ${code(s.url)}` : ''}`,
+        `- **Files at the top:** ${details.files.length ? details.files.map(code).join(', ') : 'none'}`,
+    ];
+    return lines.join('\n');
 }
 
 function relTo(root: string | undefined, file: string): string {
     return root ? path.relative(root, file).split(path.sep).join('/') : file;
 }
 
-/** The ids the workspace can pick: the registry's, else every quest folder. */
+/** The ids the workspace can pick: every quest, the untracked repo quests included. */
 function allQuestIds(aiRoot: string): string[] {
-    const read = readQuestRegistry(aiRoot);
-    return read.exists ? read.registry.quests.map((q) => q.id) : questFolderIds(aiRoot);
+    return [...new Set([...readQuestRegistry(aiRoot).registry.quests.map((q) => q.id), ...questFolderIds(aiRoot)])].sort();
+}
+
+/** The entry an untracked repo quest (a checkout without a descriptor) would get, from its checkout. */
+function untrackedEntry(aiRoot: string, id: string, git: GitRunner): QuestEntry {
+    const ident = identifyCheckout(aiRoot, id, git);
+    // A multi checkout's URL (its bare clone's origin) rides in `url`: no descriptor names its repository yet.
+    return ident.kind === 'multi' ? { id, type: 'multi', repo: ident.repo, ...(ident.url ? { url: ident.url } : {}) } : { id, type: 'repo', ...(ident.kind === 'repo' && ident.url ? { url: ident.url } : {}), ...(ident.kind === 'repo' && ident.branch ? { branch: ident.branch } : {}) };
 }
 
 /** What the view shows now. */
@@ -172,13 +217,19 @@ export function questManagementState(d: QuestManagementDeps, message?: string, e
     if (!aiRoot) { return { available: false, reason: 'This window has no _ai folder.', quests: [], findings: [] }; }
     const root = d.workspaceRoot();
     const read = readQuestRegistry(aiRoot);
-    const entries: Array<{ entry: QuestEntry; registered: boolean }> = read.exists
-        ? read.registry.quests.map((entry) => ({ entry, registered: true }))
-        : questFolderIds(aiRoot).map((id) => ({ entry: { id, type: 'folder' as const }, registered: false }));
+    const entries: Array<{ entry: QuestEntry; registered: boolean }> = [
+        ...read.registry.quests.map((entry) => ({ entry, registered: true })),
+        ...untrackedRepoQuestIds(aiRoot, read).map((id) => ({ entry: untrackedEntry(aiRoot, id, d.git), registered: false })),
+    ];
     const picks = workspace ? readQuestPicks(aiRoot, workspace, entries.map((e) => e.entry.id)) : undefined;
     const picked = new Set(picks?.picked ?? entries.map((e) => e.entry.id));
+    // A quest the workspace picks that is neither here nor described: not here, no descriptor (its chip creates one).
+    const known = new Set(entries.map((e) => e.entry.id));
+    for (const id of picks?.listed ? picks.picked : []) {
+        if (!known.has(id) && QUEST_ID_PATTERN.test(id)) { entries.push({ entry: { id, type: 'repo' }, registered: false }); known.add(id); }
+    }
     const quests = [...entries].sort((a, b) => a.entry.id.localeCompare(b.entry.id)).map(({ entry, registered }): QuestRow => {
-        const url = questRepoUrl(entry, read.registry);
+        const url = questRepoUrl(entry, read.registry) ?? entry.url;
         const branch = questBranch(entry);
         const shortDescription = d.shortDescription(entry.id);
         return {
@@ -193,8 +244,6 @@ export function questManagementState(d: QuestManagementDeps, message?: string, e
     return {
         available: true,
         ...(workspace ? { workspace } : {}),
-        registryFile: relTo(root, read.file),
-        registryExists: read.exists,
         ...(picks ? { pickFile: relTo(root, picks.file), listed: picks.listed } : {}),
         quests,
         findings,
@@ -210,13 +259,14 @@ export function questDetails(d: QuestManagementDeps, id: string): QuestDetails |
     const read = readQuestRegistry(aiRoot);
     const entry = read.registry.quests.find((q) => q.id === id);
     if (!entry && !questFolderIds(aiRoot).includes(id)) { return undefined; }
-    const effective: QuestEntry = entry ?? { id, type: 'folder' };
-    const url = questRepoUrl(effective, read.registry);
+    const effective: QuestEntry = entry ?? untrackedEntry(aiRoot, id, d.git);
+    const url = questRepoUrl(effective, read.registry) ?? effective.url;
     const branch = questBranch(effective);
     const shortDescription = d.shortDescription(id);
     return {
         id, folder: relTo(d.workspaceRoot(), questFolder(aiRoot, id)), registered: !!entry,
-        ...(entry ? { entry } : {}), ...(url ? { url } : {}), ...(branch ? { branch } : {}),
+        ...(isRepoBased(effective) ? { descriptor: relTo(d.workspaceRoot(), questDescriptorFile(aiRoot, id)) } : {}),
+        entry: effective, ...(url ? { url } : {}), ...(branch ? { branch } : {}),
         state: questState(aiRoot, effective, d.git),
         files: questTopLevelEntries(aiRoot, id),
         ...(shortDescription ? { shortDescription } : {}),
@@ -323,7 +373,7 @@ async function askNewGithubRepository(d: QuestManagementDeps, dialog: QuestDialo
     return ok ? { owner, name } : undefined;
 }
 
-/** A multi-quest repository: one of quests.yaml's, or a new name with its URL (or a new GitHub repository). */
+/** A multi-quest repository: one the descriptors name, or a new name with its URL (or a new GitHub repository). */
 async function askMultiRepository(d: QuestManagementDeps, dialog: QuestDialog, aiRoot: string, allowCreate: boolean, defaultName: string):
     Promise<{ repo: string; url?: string; create?: { owner: string; name: string } } | undefined> {
     const repos = readQuestRegistry(aiRoot).registry.repos;
@@ -334,14 +384,14 @@ async function askMultiRepository(d: QuestManagementDeps, dialog: QuestDialog, a
     ], 'The multi-quest repository');
     if (!choice) { return undefined; }
     if (choice.startsWith('repo:')) { return { repo: choice.slice(5) }; }
-    const nameProblem = (v: string): string | undefined => (!QUEST_ID_PATTERN.test(v) ? 'Letters, digits and _ only.' : repos[v] ? `${v} is in quests.yaml already: pick it.` : undefined);
+    const nameProblem = (v: string): string | undefined => (!QUEST_ID_PATTERN.test(v) ? 'Letters, digits and _ only.' : repos[v] ? `${v} is a repository of the descriptors already: pick it.` : undefined);
     if (choice === 'url') {
         const url = await dialog.input({ title: 'The repository\'s URL', prompt: 'e.g. git@github.com:owner/quests.git', validate: (v) => (v ? undefined : 'Enter the URL.') });
         if (!url) { return undefined; }
-        const repo = await dialog.input({ title: 'Its name in quests.yaml', prompt: 'How quests.yaml names the repository (repos:)', value: questIdFromUrl(url), validate: nameProblem });
+        const repo = await dialog.input({ title: 'Its name', prompt: 'How the quests\' descriptors name the repository (repo.name; the bare clone is _ai/.quest-repos/<name>.git)', value: questIdFromUrl(url), validate: nameProblem });
         return repo ? { repo, url } : undefined;
     }
-    const repo = await dialog.input({ title: 'Its name in quests.yaml', prompt: 'How quests.yaml names the repository (repos:)', value: defaultName, validate: nameProblem });
+    const repo = await dialog.input({ title: 'Its name', prompt: 'How the quests\' descriptors name the repository (repo.name; the bare clone is _ai/.quest-repos/<name>.git)', value: defaultName, validate: nameProblem });
     if (!repo) { return undefined; }
     const create = await askNewGithubRepository(d, dialog, aiRoot, repo, 'the multi-quest repository');
     return create ? { repo, create } : undefined;
@@ -471,7 +521,7 @@ export async function fixFlow(d: QuestManagementDeps, dialog: QuestDialog, actio
     if (action.fix === 'deleteFolder') {
         const files = countFiles(questFolder(aiRoot, id));
         const ok = await dialog.confirm(`Delete the folder quests/${id}/?`,
-            `It holds ${files} file${files === 1 ? '' : 's'} and has no entry in quests.yaml. The folder is deleted from this machine and cannot be restored here; nothing in a git repository is deleted. A checkout with uncommitted changes, untracked files or commits on no remote is refused.`, 'Delete');
+            `It holds ${files} file${files === 1 ? '' : 's'} and has no descriptor. The folder is deleted from this machine and cannot be restored here; nothing in a git repository is deleted. A checkout with uncommitted changes, untracked files or commits on no remote is refused.`, 'Delete');
         if (!ok) { return {}; }
     } else if (action.fix === 'migrateFormat') {
         if (!migration) { return { error: 'The format migration needs this window: it is not available here.' }; }
@@ -490,6 +540,78 @@ export async function fixFlow(d: QuestManagementDeps, dialog: QuestDialog, actio
 }
 
 // ---------------------------------------------------------------------------
+// The state chip of a row
+// ---------------------------------------------------------------------------
+
+/** The overlay's title: the quest and its type. */
+export function questOverlayTitle(details: QuestDetails): string {
+    const type = { folder: 'folder quest', repo: 'single-quest repo', multi: 'multi-quest repo' }[details.entry?.type ?? 'folder'];
+    return `${details.id} — ${type}${details.registered ? '' : ', no descriptor'}`;
+}
+
+/**
+ * A click on a row's state chip:
+ *
+ * - **a quest that is here** (a folder quest, a checkout): its folder, for the Explorer to reveal (`reveal`);
+ * - **a repo-based quest not here** (its descriptor says where from): asked, then cloned (Check it out here);
+ * - **an untracked repo quest** (a checkout without a descriptor): asked, then its descriptor created from the
+ *   checkout (origin, branch; a worktree of a bare clone in `.quest-repos/` as a multi-quest repo);
+ * - **a quest the workspace picks that is not here and has no descriptor**: its repository asked (single-quest:
+ *   URL and branch; multi-quest: the repository), its descriptor written — the next click clones it.
+ */
+export async function chipFlow(d: QuestManagementDeps, dialog: QuestDialog, id: string): Promise<{ message?: string; error?: string; reveal?: string }> {
+    const aiRoot = d.aiRoot();
+    if (!aiRoot) { return { error: 'This window has no _ai folder.' }; }
+    const read = readQuestRegistry(aiRoot);
+    const entry = read.registry.quests.find((q) => q.id === id);
+    const dir = questFolder(aiRoot, id);
+    const exists = fs.existsSync(dir);
+    const descriptor = `_ai/${QUEST_DESCRIPTORS_FOLDER}/${id}${QUEST_DESCRIPTOR_SUFFIX}`;
+    if (entry && exists) { return { reveal: dir }; }
+    if (entry) {
+        const url = questRepoUrl(entry, read.registry) ?? '(no URL)';
+        const ok = await dialog.confirm(`Clone ${id} here?`,
+            `From ${url}, branch ${questBranch(entry)}, into _ai/quests/${id}/ (as its descriptor ${descriptor} says).`, 'Clone');
+        return ok ? fixFlow(d, dialog, { kind: 'missingCheckout', quest: id, fix: 'setUpCheckout' }) : {};
+    }
+    if (exists && isGitCheckout(dir)) {
+        const finding = checkQuests(aiRoot, d.workspace(), d.git).find((f) => f.kind === 'unregisteredCheckout' && f.quest === id);
+        const fix = finding?.fixes.find((f) => f === 'registerRepo' || f === 'registerMulti');
+        if (!finding || !fix) {
+            return { error: `${finding?.message ?? `quests/${id}/ is a checkout without a descriptor`}: its descriptor cannot be made from the checkout (no origin, or no branch); write ${descriptor} by hand.` };
+        }
+        const ok = await dialog.confirm(`Create the descriptor of ${id}?`,
+            `${finding.message[0].toUpperCase()}${finding.message.slice(1)}.\n\n${descriptor} records where the quest is cloned from; it is tracked in _ai, so the next reconcile brings it to the other machines, which can then clone the quest.`, 'Create');
+        return ok ? fixFlow(d, dialog, { kind: 'unregisteredCheckout', quest: id, fix }) : {};
+    }
+    if (exists) { return { reveal: dir }; }
+    if (!QUEST_ID_PATTERN.test(id)) { return { error: `${id} is no valid quest id (letters, digits and _ only).` }; }
+    const kind = await dialog.pick([
+        { label: 'Single-quest repository', description: 'a repository of its own (URL and branch)', value: 'repo' },
+        { label: 'Multi-quest repository', description: `the branch quest/${id} of a repository several quests share`, value: 'multi' },
+    ], `${id} is not here and has no descriptor: where is it cloned from?`);
+    if (!kind) { return {}; }
+    try {
+        if (kind === 'repo') {
+            const url = await dialog.input({ title: `The descriptor of ${id}: its repository`, prompt: 'The URL the quest is cloned from', validate: (v) => (v ? undefined : 'The URL.') });
+            if (!url) { return {}; }
+            const branch = await dialog.input({ title: `The descriptor of ${id}: its branch`, prompt: 'The branch checked out', value: DEFAULT_QUEST_BRANCH, validate: (v) => (v ? undefined : 'The branch.') });
+            if (!branch) { return {}; }
+            registerQuest(aiRoot, { id, type: 'repo', url, branch }, d.workspace());
+        } else {
+            const repo = await askMultiRepository(d, dialog, aiRoot, false, 'quests');
+            if (!repo) { return {}; }
+            const url = repo.url ?? read.registry.repos[repo.repo]?.url;
+            if (!url) { return { error: `The repository ${repo.repo} has no URL.` }; }
+            registerQuest(aiRoot, { id, type: 'multi', repo: repo.repo }, d.workspace(), read.registry.repos[repo.repo] ? undefined : { name: repo.repo, url });
+        }
+    } catch (e) {
+        return { error: `The descriptor of ${id}: ${e instanceof Error ? e.message : String(e)}` };
+    }
+    return { message: `Wrote the descriptor ${descriptor}. Click its chip again to clone ${id} here.` };
+}
+
+// ---------------------------------------------------------------------------
 // Status / Pull / Push, Set up this machine, Remove
 // ---------------------------------------------------------------------------
 
@@ -504,7 +626,7 @@ export interface QuestOutcomesResult {
 function summarize(what: string, outcomes: QuestOutcome[]): QuestOutcomesResult {
     const failed = outcomes.filter((o) => !o.ok);
     const done = outcomes.length - failed.length;
-    const line = `${what}: ${done} of ${outcomes.length} quest${outcomes.length === 1 ? '' : 's'} done${failed.length ? ` — ${failed.map((o) => `${o.id || 'quests.yaml'}: ${o.message}`).join('; ')}` : '.'}`;
+    const line = `${what}: ${done} of ${outcomes.length} quest${outcomes.length === 1 ? '' : 's'} done${failed.length ? ` — ${failed.map((o) => `${o.id || 'the descriptors'}: ${o.message}`).join('; ')}` : '.'}`;
     return failed.length ? { error: line, outcomes } : { message: line, outcomes };
 }
 
@@ -583,7 +705,7 @@ export async function migrateFlow(d: QuestManagementDeps, dialog: QuestDialog, i
         where = `${repo.repo}${repo.url ? ` (${repo.url})` : repo.create ? ` (${repo.create.owner}/${repo.create.name}, new)` : ''}, a branch quest/<id> each`;
     }
     const ok = await dialog.confirm(`Migrate ${ids.length} folder quest${ids.length === 1 ? '' : 's'} into repositories?`,
-        `${where}.\n\nPer quest: its history is split out of a fresh clone of _ai (git filter-repo, else git filter-branch) and pushed with the quest rules; then one _ai commit removes the folder from _ai and registers the quest in quests.yaml; the folder becomes the checkout, its machine-local files kept. `
+        `${where}.\n\nPer quest: its history is split out of a fresh clone of _ai (git filter-repo, else git filter-branch) and pushed with the quest rules; then one _ai commit removes the folder from _ai and adds the quest's descriptor _ai/quest_repos/<id>.quest.yaml; the folder becomes the checkout, its machine-local files kept. `
         + 'Refused for a quest with uncommitted work in its folder. A refused _ai commit leaves _ai as it was. The _ai commits are not pushed: push _ai yourself.', 'Migrate');
     if (!ok) { return {}; }
     const root = d.workspaceRoot();
@@ -607,7 +729,7 @@ export async function removeFlow(d: QuestManagementDeps, dialog: QuestDialog, id
     if (where === 'workspace') { return questManagementAction(d, { type: 'unpick', ids: [...ids] }); }
     const ok = await dialog.confirm(`Remove ${ids.join(', ')} from this machine?`,
         'The checkout is deleted (a worktree with git worktree remove), with the quest\'s machine-local files in it (session storage, live trails, quest_refresh). '
-        + 'Refused while it holds uncommitted changes, untracked files or commits on no remote. Nothing is deleted in git; quests.yaml keeps the entry, and Set up this machine checks it out again.', 'Remove');
+        + 'Refused while it holds uncommitted changes, untracked files or commits on no remote. Nothing is deleted in git; the descriptor stays, and Set up this machine checks it out again.', 'Remove');
     if (!ok) { return {}; }
     try {
         return summarize('Remove from this machine', await dialog.progress('Removing from this machine…', () => removeFromMachine(aiRoot, ids, d.runners)));
@@ -665,7 +787,7 @@ class QuestManagementViewProvider implements vscode.WebviewViewProvider {
         const aiRoot = this.deps.aiRoot();
         if (!aiRoot) { return; }
         try {
-            for (const pattern of ['{quests.yaml,.gitignore,workspaces/*.yaml}', 'quests/*']) {
+            for (const pattern of ['{.gitignore,workspaces/*.yaml,quest_repos/*.quest.yaml}', 'quests/*']) {
                 const w = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(aiRoot), pattern));
                 w.onDidCreate(() => this.soon());
                 w.onDidChange(() => this.soon());
@@ -677,14 +799,6 @@ class QuestManagementViewProvider implements vscode.WebviewViewProvider {
         }
     }
 
-    private async open(file: string | undefined, missing: string): Promise<void> {
-        const aiRoot = this.deps.aiRoot();
-        if (!file || !aiRoot) { return; }
-        const fs = await import('fs');
-        if (!fs.existsSync(file)) { void vscode.window.showInformationMessage(missing); return; }
-        await vscode.window.showTextDocument(vscode.Uri.file(file), { preview: false });
-    }
-
     private async onMessage(msg: { type?: string; ids?: unknown; id?: unknown; kind?: unknown; quest?: unknown; fix?: unknown }): Promise<void> {
         try {
             const ids = Array.isArray(msg.ids) ? msg.ids.filter((x): x is string => typeof x === 'string') : [];
@@ -693,9 +807,17 @@ class QuestManagementViewProvider implements vscode.WebviewViewProvider {
                 case 'refresh':
                     this.post();
                     return;
-                case 'details': {
+                case 'describe': {
                     const details = typeof msg.id === 'string' ? questDetails(this.deps, msg.id) : undefined;
-                    void this.view?.webview.postMessage({ type: 'details', id: msg.id, details: details ?? null });
+                    if (!details) { this.post(undefined, `${String(msg.id)} is no quest here.`); return; }
+                    void this.view?.webview.postMessage({ type: 'markdown', id: details.id, title: questOverlayTitle(details), html: renderQuestLogMarkdown(questDetailsMarkdown(details)) });
+                    return;
+                }
+                case 'chip': {
+                    if (typeof msg.id !== 'string') { return; }
+                    const r = await chipFlow(this.deps, liveQuestDialog, msg.id);
+                    if (r.reveal) { await vscode.commands.executeCommand('revealInExplorer', vscode.Uri.file(r.reveal)); return; }
+                    if (r.message || r.error) { this.post(r.message, r.error); }
                     return;
                 }
                 case 'fix': {
@@ -709,18 +831,6 @@ class QuestManagementViewProvider implements vscode.WebviewViewProvider {
                     const action: QuestManagementAction = msg.type === 'allQuests' ? { type: 'allQuests' } : { type: msg.type, ids };
                     const r = questManagementAction(this.deps, action);
                     this.post(r.message, r.error);
-                    return;
-                }
-                case 'openRegistry': {
-                    const aiRoot = this.deps.aiRoot();
-                    await this.open(aiRoot ? path.join(aiRoot, 'quests.yaml') : undefined, '_ai/quests.yaml does not exist yet: Check and fix offers to register the quest folders.');
-                    return;
-                }
-                case 'openPickFile': {
-                    const aiRoot = this.deps.aiRoot();
-                    const workspace = this.deps.workspace();
-                    const file = aiRoot && workspace ? readQuestPicks(aiRoot, workspace, []).file : undefined;
-                    await this.open(file, 'This workspace has no pick file: it has every quest. Pick or Unpick writes it.');
                     return;
                 }
                 case 'status':
@@ -741,11 +851,6 @@ class QuestManagementViewProvider implements vscode.WebviewViewProvider {
                 case 'addQuest': {
                     const r = msg.type === 'newQuest' ? await newQuestFlow(this.deps, liveQuestDialog) : await addQuestFlow(this.deps, liveQuestDialog);
                     this.post(r.message, r.error);
-                    return;
-                }
-                case 'revealFolder': {
-                    const aiRoot = this.deps.aiRoot();
-                    if (aiRoot && typeof msg.id === 'string') { await vscode.commands.executeCommand('revealInExplorer', vscode.Uri.file(questFolder(aiRoot, msg.id))); }
                     return;
                 }
             }

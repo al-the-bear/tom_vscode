@@ -6,10 +6,9 @@
  *
  * | Finding | Fixes |
  * | --- | --- |
- * | a stray clone / worktree | register it as a single-quest repo (origin, branch) or a multi-quest repo (a worktree of `_ai/.quest-repos/<repo>.git` on `quest/<id>`); delete the folder |
- * | a stray folder | delete it (asked first by the view, which names the folder and its file count) |
+ * | an untracked repo quest (a clone / worktree without a descriptor) | create its descriptor as a single-quest repo (origin, branch) or a multi-quest repo (a worktree of `_ai/.quest-repos/<repo>.git` on `quest/<id>`); delete the folder (asked first by the view, which names the folder and its file count) |
  * | a checkout missing here | check it out (Set up this machine's step) |
- * | a checkout on another branch / URL | switch it to the entry, or update the entry |
+ * | a checkout on another branch / URL | switch it to the descriptor, or update the descriptor |
  * | a quest folder not in format version 11 | the format migration for that quest (its dry run shown first by the view) |
  *
  * A checkout is never deleted while it holds uncommitted changes, untracked
@@ -147,7 +146,7 @@ export async function applyQuestGitFix(aiRoot: string, finding: Pick<QuestFindin
             if (ident.kind !== 'multi' || !ident.url) { throw new Error(`quests/${id}/ is no worktree of a bare clone in .quest-repos/ with an origin`); }
             if (ident.branch !== `quest/${id}`) { throw new Error(`quests/${id}/ is on ${ident.branch ?? 'no branch'}, not quest/${id}`); }
             const known = read.registry.repos[ident.repo];
-            if (known && known.url !== ident.url) { throw new Error(`the bare clone's origin ${ident.url} is not ${known.url}, the URL quests.yaml has for ${ident.repo}`); }
+            if (known && known.url !== ident.url) { throw new Error(`the bare clone's origin ${ident.url} is not ${known.url}, the URL the descriptors have for ${ident.repo}`); }
             const bare = questRepoBareClone(aiRoot, ident.repo);
             await ctx.runners.git(['config', 'remote.origin.fetch', BARE_CLONE_FETCH_REFSPEC], bare);
             try { await ctx.runners.git(['rev-parse', '--verify', '-q', `refs/remotes/origin/quest/${id}`], bare); await ctx.runners.git(['branch', '-q', `--set-upstream-to=origin/quest/${id}`, `quest/${id}`], dir); } catch { /* no remote-tracking ref yet: Status fetches it */ }
@@ -155,7 +154,7 @@ export async function applyQuestGitFix(aiRoot: string, finding: Pick<QuestFindin
             return registerQuest(aiRoot, { id, type: 'multi', repo: ident.repo }, ctx.workspace, known ? undefined : { name: ident.repo, url: ident.url }).join(' ');
         }
         case 'deleteFolder': {
-            if (entry) { throw new Error(`${id} is in quests.yaml: remove the entry or the checkout instead`); }
+            if (entry) { throw new Error(`${id} is a quest: delete its descriptor or its checkout instead`); }
             if (!fs.existsSync(dir)) { return `quests/${id}/ is gone already.`; }
             const problem = await unpushedWorkProblem(dir, ctx.runners);
             if (problem) { throw new Error(`quests/${id}/ is not deleted: ${problem}`); }
@@ -166,14 +165,14 @@ export async function applyQuestGitFix(aiRoot: string, finding: Pick<QuestFindin
             return `Deleted quests/${id}/ (${files} file${files === 1 ? '' : 's'}).`;
         }
         case 'setUpCheckout': {
-            if (!entry) { throw new Error(`${id} is not in quests.yaml`); }
+            if (!entry) { throw new Error(`${id} has no descriptor`); }
             const outcome = await setUpQuest(aiRoot, entry, read.registry, ctx.runners, git);
             if (!outcome.ok) { throw new Error(outcome.message); }
             syncIgnoreBlock(aiRoot, read.registry);
             return `Checked out ${id}: ${outcome.message}.`;
         }
         case 'switchCheckout': {
-            if (!entry || entry.type === 'folder') { throw new Error(`${id} is no repo-based quest of quests.yaml`); }
+            if (!entry || entry.type === 'folder') { throw new Error(`${id} is no repo-based quest with a descriptor`); }
             const state = questState(aiRoot, entry, git);
             const wantUrl = questRepoUrl(entry, read.registry);
             const wantBranch = questBranch(entry)!;
@@ -187,22 +186,22 @@ export async function applyQuestGitFix(aiRoot: string, finding: Pick<QuestFindin
                 await ctx.runners.git(['switch', '-q', wantBranch], dir);
                 done.push(`switched to ${wantBranch}`);
             }
-            return done.length ? `${id}: ${done.join(', ')}.` : `${id} is on its entry's branch and URL already.`;
+            return done.length ? `${id}: ${done.join(', ')}.` : `${id} is on its descriptor's branch and URL already.`;
         }
         case 'updateEntry': {
-            if (!entry || entry.type === 'folder') { throw new Error(`${id} is no repo-based quest of quests.yaml`); }
-            if (read.problems.length) { throw new Error(`quests.yaml has problems; fix them first: ${read.problems[0]}`); }
+            if (!entry || entry.type === 'folder') { throw new Error(`${id} is no repo-based quest with a descriptor`); }
+            if (read.problems.length) { throw new Error(`a quest descriptor has problems; fix them first: ${read.problems[0]}`); }
             const state = questState(aiRoot, entry, git);
             if (!state.url) { throw new Error(`quests/${id}/ has no origin`); }
             if (entry.type === 'repo') {
                 if (!state.branch) { throw new Error(`quests/${id}/ has no branch checked out`); }
                 writeQuestRegistry(aiRoot, { ...read.registry, quests: read.registry.quests.map((q) => (q.id === id ? { id, type: 'repo', url: state.url, branch: state.branch } : q)) });
-                return `${id} in quests.yaml: ${state.url}, branch ${state.branch}.`;
+                return `The descriptor of ${id}: ${state.url}, branch ${state.branch}.`;
             }
             if (state.branch !== `quest/${id}`) { throw new Error(`a multi-quest quest's branch is quest/${id}: switch the checkout instead`); }
             const others = read.registry.quests.filter((q) => q.type === 'multi' && q.repo === entry.repo && q.id !== id).map((q) => q.id);
             writeQuestRegistry(aiRoot, { ...read.registry, repos: { ...read.registry.repos, [entry.repo!]: { url: state.url } } });
-            return `The repository ${entry.repo} in quests.yaml: ${state.url}${others.length ? ` (also for ${others.join(', ')})` : ''}.`;
+            return `The repository ${entry.repo} in the descriptors: ${state.url}${others.length ? ` (also for ${others.join(', ')})` : ''}.`;
         }
         case 'migrateFormat': {
             if (!ctx.migration) { throw new Error('the format migration needs this window (host, lock)'); }

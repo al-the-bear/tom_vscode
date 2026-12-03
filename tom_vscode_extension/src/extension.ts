@@ -522,7 +522,7 @@ export async function activate(context: vscode.ExtensionContext) {
     registerRunsOverviewView(context);
     timeStep('runsOverview', stepStart);
 
-    // @TOM INFO › QUEST MANAGEMENT: _ai/quests.yaml and this workspace's picks (the AI Workspace Quests editor merged into it)
+    // @TOM INFO › QUEST MANAGEMENT: the quests (folders, _ai/quest_repos/ descriptors) and this workspace's picks (the AI Workspace Quests editor merged into it)
     stepStart = performance.now();
     registerQuestManagementView(context);
     timeStep('questManagement', stepStart);

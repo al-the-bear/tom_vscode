@@ -2,7 +2,7 @@
  * Status, Pull, Push, Set up this machine and Remove from this machine
  * (QUEST MANAGEMENT, `_ai/quests/al_the_bear/ai_format_migration.md` § 4
  * actions 4, 6 and 7; QM-8, QM-10): the git work on the repo-based quests of
- * `_ai/quests.yaml` (utils/questRegistry.ts), always started by the user,
+ * their descriptors `_ai/quest_repos/<id>.quest.yaml` (utils/questRegistry.ts), always started by the user,
  * never on a timer.
  *
  * - **Status** fetches and answers each quest's state (ahead / behind).
@@ -20,7 +20,7 @@
  * - **Remove from this machine** deletes a repo-based quest's checkout (a
  *   worktree with `git worktree remove`), refused while it holds
  *   uncommitted changes, untracked files or commits on no remote. Nothing
- *   is deleted in git; the `quests.yaml` entry stays.
+ *   is deleted in git; the descriptor stays.
  *
  * Every action answers one outcome per quest. vscode-free; git through the
  * runners of utils/questCheckout.ts.
@@ -61,7 +61,7 @@ function checkoutsOf(aiRoot: string, ids: readonly string[]): { entries: QuestEn
     const skipped: QuestOutcome[] = [];
     for (const id of ids) {
         const entry = read.registry.quests.find((q) => q.id === id);
-        if (!entry) { skipped.push({ id, ok: false, message: 'not in quests.yaml' }); continue; }
+        if (!entry) { skipped.push({ id, ok: false, message: 'no quest of this _ai' }); continue; }
         if (!isRepoBased(entry)) { skipped.push({ id, ok: false, message: 'a folder quest: it goes with _ai' }); continue; }
         if (!isGitCheckout(questFolder(aiRoot, id))) { skipped.push({ id, ok: false, message: 'not checked out here (Set up this machine makes it)' }); continue; }
         entries.push(entry);
@@ -170,7 +170,7 @@ export async function setUpQuest(aiRoot: string, e: QuestEntry, registry: QuestR
     const dir = questFolder(aiRoot, e.id);
     if (fs.existsSync(dir)) { return { id: e.id, ok: false, message: `quests/${e.id}/ exists already` }; }
     const url = questRepoUrl(e, registry);
-    if (!url) { return { id: e.id, ok: false, message: 'its repository has no URL in quests.yaml' }; }
+    if (!url) { return { id: e.id, ok: false, message: 'its repository has no URL in its descriptor' }; }
     try {
         if (e.type === 'repo') {
             const branch = questBranch(e)!;
@@ -199,7 +199,7 @@ export async function setUpQuest(aiRoot: string, e: QuestEntry, registry: QuestR
 /** Set up this machine: every missing checkout of a picked repo-based quest, then the ignore block. */
 export async function setUpThisMachine(aiRoot: string, workspace: string | undefined, runners: QuestRunners = defaultQuestRunners, git: GitRunner = defaultGitRunner): Promise<QuestOutcome[]> {
     const read = readQuestRegistry(aiRoot);
-    if (read.problems.length) { return [{ id: '', ok: false, message: `quests.yaml has problems; fix them first: ${read.problems[0]}` }]; }
+    if (read.problems.length) { return [{ id: '', ok: false, message: `a quest descriptor has problems; fix them first: ${read.problems[0]}` }]; }
     const outcomes: QuestOutcome[] = [];
     for (const e of questsToSetUp(aiRoot, workspace)) { outcomes.push(await setUpQuest(aiRoot, e, read.registry, runners, git)); }
     syncIgnoreBlock(aiRoot, read.registry);
@@ -236,7 +236,7 @@ export async function removeFromMachine(aiRoot: string, ids: readonly string[], 
     const outcomes: QuestOutcome[] = [];
     for (const id of ids) {
         const entry = registry.quests.find((q) => q.id === id);
-        if (!entry) { outcomes.push({ id, ok: false, message: 'not in quests.yaml' }); continue; }
+        if (!entry) { outcomes.push({ id, ok: false, message: 'no quest of this _ai' }); continue; }
         try {
             const problem = await removeFromMachineProblem(aiRoot, entry, runners);
             if (problem) { outcomes.push({ id, ok: false, message: `not removed: ${problem}` }); continue; }

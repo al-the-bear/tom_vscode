@@ -3,13 +3,21 @@
  * with a folder quest, a single-quest repo (a clone of a local bare repository) and a multi-quest repo (a worktree
  * of the bare clone `_ai/.quest-repos/quests.git`, branch `quest/mq`).
  *
- *   QM-1 the state: without quests.yaml every folder unregistered, with one finding offering to register them all;
- *        with it every quest with pick, type, repository, branch and state here; the findings with their fix labels
- *   QM-2 the details: setup, state, the top-level files; an unknown id has none
+ *   QM-1 the state: without descriptors the folder is a folder quest and the two checkouts untracked repo quests
+ *        (flagged, with the fix that creates their descriptor); with the descriptors every quest with pick, type,
+ *        repository, branch and state here; a picked quest neither here nor described is a row too; the findings
+ *        with their fix labels
+ *   QM-2 the details: setup, descriptor, state, the top-level files, as Markdown for the overlay; an unknown id has
+ *        none
  *   QM-3 the actions: pick / unpick (the list made from every quest), All quests, a fix applied (looked up again;
  *        a stale one refused); no _ai / no workspace refused
- *   QM-4 the page: the rows with their badges, select all, Pick posts the selected ids, a fix button posts its
- *        finding, a click on a row asks its details and shows them, the filter
+ *   QM-4 the page: the header (actions, filter) apart from the list and no button opening a YAML file; the rows
+ *        with their badges; the round marks numbered in the order marked, shift marking from the last marked
+ *        one, a second click unmarking; All marking every row top to bottom and a second click unmarking them;
+ *        Pick posting the marked ids in the order marked; a fix button posts its finding; a click on the
+ *        description asks for it and the answer opens the Markdown overlay; a chip posts its quest; the filter
+ *   QM-6 the chips: here reveals the folder; an untracked repo quest gets its descriptor (asked first); a picked
+ *        quest neither here nor described gets one from its repository, and the next click clones it
  *   QM-5 the wiring: the view in @TOM INFO, the command (the former AI Workspace Quests command gone), the
  *        Extension Tools entry, registered at activation, the old editor's files gone
  */
@@ -26,11 +34,14 @@ import { JSDOM } from 'jsdom';
 import { installVscodeStub } from '../../tools/__tests__/_vscode-stub.js';
 const stubbed = installVscodeStub({ workspaceFolders: [os.tmpdir()] });
 
-import { questDetails, questManagementAction, questManagementState, type QuestManagementDeps } from '../questManagement-handler.js';
+import {
+    chipFlow, questDetails, questDetailsMarkdown, questManagementAction, questManagementState, questOverlayTitle, type QuestDialog, type QuestManagementDeps,
+} from '../questManagement-handler.js';
 import { defaultGitRunner } from '../../utils/aiMergeDriverSetup.js';
 import { defaultQuestRunners } from '../../utils/questCheckout.js';
 import { EXTENSION_TOOLS } from '../../utils/extensionToolsCatalog.js';
-import { questFolder, questRepoBareClone, readQuestPicks, readQuestRegistry, writeQuestRegistry } from '../../utils/questRegistry.js';
+import { questDescriptorFile, questFolder, questRepoBareClone, readQuestPicks, readQuestRegistry, writeQuestRegistry } from '../../utils/questRegistry.js';
+import { renderQuestLogMarkdown } from '../../utils/questLogMarkdown.js';
 
 const EXT = path.resolve(__dirname, '..', '..', '..');
 const SANDBOX = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'quest-management-')));
@@ -89,16 +100,15 @@ const register = (): void => { writeQuestRegistry(AI, {
 describe('QUEST MANAGEMENT', () => {
     test('QM-1: the state', () => {
         const before = questManagementState(deps);
-        assert.equal(before.registryExists, false);
-        assert.deepEqual(before.quests.map((q) => [q.id, q.type, q.registered]), [['fq', 'folder', false], ['mq', 'folder', false], ['rq', 'folder', false]]);
+        assert.deepEqual(before.quests.map((q) => [q.id, q.type, q.registered, q.url ?? '']), [['fq', 'folder', true, ''], ['mq', 'multi', false, MQ_URL], ['rq', 'repo', false, RQ_URL]],
+            'the folder is a quest; the checkouts without a descriptor are untracked repo quests');
         assert.deepEqual(before.findings.map((f) => [f.kind, f.fixLabels.map((l) => l.label)]), [
-            ['noRegistry', ['Register all unregistered folders']], ['unregisteredCheckout', ['Register as multi-quest repo', 'Delete the folder…']], ['unregisteredCheckout', ['Register as single-quest repo', 'Delete the folder…']],
+            ['unregisteredCheckout', ['Create the descriptor (multi-quest repo)', 'Delete the folder…']], ['unregisteredCheckout', ['Create the descriptor (single-quest repo)', 'Delete the folder…']],
         ]);
 
         register();
         const s = questManagementState(deps);
         assert.equal(s.available, true);
-        assert.equal(s.registryFile, '_ai/quests.yaml');
         assert.equal(s.pickFile, '_ai/workspaces/tom_agent_container.yaml');
         assert.equal(s.listed, false);
         assert.deepEqual(s.quests.map((q) => [q.id, q.type, q.registered, q.picked, q.url ?? '', q.branch ?? '', q.repo ?? '', q.state.kind]), [
@@ -109,13 +119,28 @@ describe('QUEST MANAGEMENT', () => {
         assert.equal(s.quests[0].shortDescription, 'The folder quest.');
         assert.deepEqual(s.findings.map((f) => [f.kind, f.fixLabels.map((l) => l.label)]), [['ignoreBlock', ['Rewrite the ignore block']]]);
         assert.deepEqual(questManagementState({ ...deps, aiRoot: () => undefined }), { available: false, reason: 'This window has no _ai folder.', quests: [], findings: [] });
+        // A picked quest neither here nor described: a row, not here, no descriptor.
+        const ws = { ...deps, workspace: () => 'picky' };
+        questManagementAction(ws, { type: 'pick', ids: ['fq'] });
+        fs.writeFileSync(path.join(AI, 'workspaces', 'picky.yaml'), 'quests:\n  - fq\n  - elsewhere\n');
+        const row = questManagementState(ws).quests.find((q) => q.id === 'elsewhere')!;
+        assert.deepEqual([row.registered, row.picked, row.state.kind], [false, true, 'missing']);
     });
 
     test('QM-2: the details', () => {
         register();
         const d = questDetails(deps, 'rq')!;
-        assert.deepEqual([d.id, d.folder, d.registered, d.url, d.branch, d.state.kind, d.state.branch], ['rq', '_ai/quests/rq', true, RQ_URL, 'main', 'clean', 'main']);
+        assert.deepEqual([d.id, d.folder, d.registered, d.url, d.branch, d.state.kind, d.state.branch, d.descriptor], ['rq', '_ai/quests/rq', true, RQ_URL, 'main', 'clean', 'main', '_ai/quest_repos/rq.quest.yaml']);
         assert.deepEqual(d.files, ['overview.rq.md']);
+        const md = questDetailsMarkdown(d);
+        assert.match(md, /\*No short description yet\.\*/);
+        assert.match(md, /- \*\*Type:\*\* single-quest repository\n/);
+        assert.match(md, /- \*\*Descriptor:\*\* `_ai\/quest_repos\/rq\.quest\.yaml`/);
+        assert.match(md, /- \*\*State:\*\* here, clean\n/);
+        assert.equal(questOverlayTitle(d), 'rq — single-quest repo');
+        const fqMd = questDetailsMarkdown(questDetails(deps, 'fq')!);
+        assert.match(fqMd, /^The folder quest\.\n/, 'the short description first');
+        assert.doesNotMatch(fqMd, /Descriptor/, 'a folder quest has none');
         assert.deepEqual(questDetails(deps, 'fq')!.files, ['overview.fq.md', 'short_description.fq.md']);
         assert.equal(questDetails(deps, 'nope'), undefined);
     });
@@ -140,12 +165,17 @@ describe('QUEST MANAGEMENT', () => {
     test('QM-4: the page', () => {
         register();
         const read = (f: string): string => fs.readFileSync(path.join(EXT, 'media', 'questManagement', f), 'utf8');
-        const html = read('index.html').replace(/<script[\s\S]*?<\/script>/g, '').replace(/\{\{[a-zA-Z]+\}\}/g, '');
+        const raw = read('index.html');
+        assert.match(raw, /<div id="head" class="head">\s*<div id="toolbar"[\s\S]*<input id="filter"[^>]*>\s*<\/div>\s*<div id="message"/, 'the actions and the filter in the header, the list below it');
+        assert.match(read('style.css'), /\.head \{ position: sticky; top: 0;/, 'the header stays in place');
+        assert.doesNotMatch(raw, /openRegistry|openPickFile/, 'no button opens a YAML file');
+        assert.match(raw, /\{\{sharedUri\}\}\/mdOverlay\.js/);
+        const html = raw.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<link[^>]*>/g, '').replace(/\{\{[a-zA-Z]+\}\}/g, '');
         const w = new JSDOM(html, { runScripts: 'outside-only' }).window as Json;
         const posted: Json[] = [];
         w.acquireVsCodeApi = () => ({ postMessage: (m: Json) => posted.push(JSON.parse(JSON.stringify(m))), setState: () => undefined, getState: () => ({}) });
         w.__INIT__ = {};
-        w.eval(read('main.js'));
+        w.eval(fs.readFileSync(path.join(EXT, 'media', 'shared', 'mdOverlay.js'), 'utf8') + '\n;\n' + read('main.js'));
         assert.deepEqual(posted, [{ type: 'ready' }]);
         const send = (data: Json): void => { w.dispatchEvent(new w.MessageEvent('message', { data })); };
         // Make the ignore block stale again so a finding shows.
@@ -154,38 +184,55 @@ describe('QUEST MANAGEMENT', () => {
         const rows = (): Json[] => [...w.document.querySelectorAll('.row')];
         assert.deepEqual(rows().map((r) => r.getAttribute('data-id')), ['fq', 'mq', 'rq']);
         assert.deepEqual(rows().map((r) => r.querySelector('.badge.type-folder, .badge.type-repo, .badge.type-multi').textContent), ['folder', 'multi', 'repo']);
-        assert.deepEqual(rows().map((r) => r.querySelectorAll('.badge')[1].textContent), ['here', 'clean', 'clean']);
+        assert.deepEqual(rows().map((r) => r.querySelector('.chip').textContent), ['here', 'here', 'here']);
         assert.match(w.document.getElementById('list').textContent, /tom_agent_container has every quest \(no pick list\)/);
         // A fix button posts its finding.
         const fix = w.document.querySelector('button[data-fix="rewriteIgnore"]');
         assert.ok(fix);
         fix.click();
         assert.deepEqual(posted.at(-1), { type: 'fix', kind: 'ignoreBlock', fix: 'rewriteIgnore' });
-        // Select all, then Pick posts every id; one unticked, Unpick posts the rest.
-        const all = w.document.getElementById('selectAll');
-        all.checked = true;
-        all.dispatchEvent(new w.Event('change'));
+        // The round marks: numbered in the order marked; Pick posts them in that order.
+        const mark = (id: string, shiftKey = false): void => { w.document.querySelector(`.mark[data-mark="${id}"]`).dispatchEvent(new w.MouseEvent('click', { bubbles: true, shiftKey })); };
+        const numbers = (): string[] => rows().map((r) => r.querySelector('.mark').textContent);
+        mark('rq');
+        mark('fq');
+        assert.deepEqual(numbers(), ['2', '', '1']);
         w.document.querySelector('button[data-action="pick"]').click();
-        assert.deepEqual(posted.at(-1), { type: 'pick', ids: ['fq', 'mq', 'rq'] });
-        const box = w.document.querySelector('.sel[data-id="mq"]');
-        box.checked = false;
-        box.dispatchEvent(new w.Event('change', { bubbles: true }));
+        assert.deepEqual(posted.at(-1), { type: 'pick', ids: ['rq', 'fq'] });
         assert.equal(w.document.getElementById('selectAll').indeterminate, true);
+        mark('rq');
+        assert.deepEqual(numbers(), ['1', '', ''], 'a click on a marked one unmarks it, the others renumbered');
+        // Shift: every row from the last marked one to the clicked one.
+        mark('rq', true);
+        assert.deepEqual(numbers(), ['1', '2', '3']);
         w.document.querySelector('button[data-action="unpick"]').click();
-        assert.deepEqual(posted.at(-1), { type: 'unpick', ids: ['fq', 'rq'] });
+        assert.deepEqual(posted.at(-1), { type: 'unpick', ids: ['fq', 'mq', 'rq'] });
+        // All: from some marked, the first click marks every row top to bottom, the second unmarks them.
+        mark('fq');
+        mark('mq');
+        assert.deepEqual(numbers(), ['', '', '1']);
+        const all = w.document.getElementById('selectAll');
+        all.click();
+        assert.deepEqual(numbers(), ['1', '2', '3'], 'numbered from top to bottom');
+        assert.equal(all.checked, true);
+        all.click();
+        assert.deepEqual(numbers(), ['', '', ''], 'the second click unmarks them all');
+        assert.equal(all.checked, false);
         w.document.querySelector('button[data-action="allQuests"]').click();
         assert.deepEqual(posted.at(-1), { type: 'allQuests' });
-        // A click on a row asks its details; the answer shows them.
-        rows()[2].querySelector('.id').click();
-        assert.deepEqual(posted.at(-1), { type: 'details', id: 'rq' });
-        send({ type: 'details', id: 'rq', details: questDetails(deps, 'rq') });
-        const details = w.document.getElementById('details');
-        assert.equal(details.hidden, false);
-        assert.match(details.textContent, /Type: single-quest repo/);
-        assert.match(details.textContent, /Branch: main/);
-        assert.match(details.textContent, /overview\.rq\.md/);
-        details.querySelector('button[data-reveal]').click();
-        assert.deepEqual(posted.at(-1), { type: 'revealFolder', id: 'rq' });
+        // A click on the description asks for it; the answer opens the Markdown overlay.
+        rows()[2].querySelector('.where').click();
+        assert.deepEqual(posted.at(-1), { type: 'describe', id: 'rq' });
+        const d = questDetails(deps, 'rq')!;
+        send({ type: 'markdown', id: 'rq', title: questOverlayTitle(d), html: renderQuestLogMarkdown(questDetailsMarkdown(d)) });
+        const overlay = w.document.querySelector('.tom-md-overlay');
+        assert.ok(overlay.classList.contains('visible'));
+        assert.equal(overlay.querySelector('.tom-md-title').textContent, 'rq — single-quest repo');
+        assert.match(overlay.querySelector('.tom-md-body').textContent, /Branch: main[\s\S]*overview\.rq\.md/);
+        assert.equal(w.document.getElementById('details'), null, 'no details pane below the quests');
+        // A chip posts its quest.
+        rows()[0].querySelector('.chip').click();
+        assert.deepEqual(posted.at(-1), { type: 'chip', id: 'fq' });
         // The filter: by id and description.
         const filter = w.document.getElementById('filter');
         filter.value = 'folder quest';
@@ -208,5 +255,41 @@ describe('QUEST MANAGEMENT', () => {
         assert.match(fs.readFileSync(path.join(EXT, 'src', 'extension.ts'), 'utf8'), /registerQuestManagementView\(context\);/);
         assert.equal(fs.existsSync(path.join(EXT, 'src', 'handlers', 'aiWorkspaceQuestsEditor-handler.ts')), false);
         assert.equal(fs.existsSync(path.join(EXT, 'media', 'aiWorkspaceQuests')), false);
+    });
+
+    test('QM-6: the chips', async () => {
+        register();
+        const asked: string[] = [];
+        const script = (answers: Array<string | boolean>): QuestDialog => ({
+            pick: async (_items, title) => { asked.push(title); return answers.shift() as string; },
+            pickMany: async () => [],
+            input: async (o) => { asked.push(o.title); return answers.shift() as string; },
+            confirm: async (message) => { asked.push(message); return answers.shift() as boolean; },
+            progress: (_t, run) => run(),
+            info: async () => undefined,
+            warn: () => undefined,
+            openWindow: async () => undefined,
+        });
+        // Here: the folder, revealed.
+        assert.deepEqual(await chipFlow(deps, script([]), 'fq'), { reveal: questFolder(AI, 'fq') });
+        assert.deepEqual(await chipFlow(deps, script([]), 'rq'), { reveal: questFolder(AI, 'rq') });
+        // An untracked repo quest: asked, declined; then its descriptor created.
+        fs.rmSync(questDescriptorFile(AI, 'rq'));
+        assert.deepEqual(await chipFlow(deps, script([false]), 'rq'), {});
+        assert.equal(asked.at(-1), 'Create the descriptor of rq?');
+        assert.equal(fs.existsSync(questDescriptorFile(AI, 'rq')), false, 'declined: nothing written');
+        const created = await chipFlow(deps, script([true]), 'rq');
+        assert.match(created.message ?? '', /^Wrote its descriptor _ai\/quest_repos\/rq\.quest\.yaml \(repo\)\./);
+        assert.deepEqual(readQuestRegistry(AI).registry.quests.find((q) => q.id === 'rq'), { id: 'rq', type: 'repo', url: RQ_URL, branch: 'main' });
+        // Picked, not here, no descriptor: the repository asked, the descriptor written; the next click offers the clone.
+        const ws = { ...deps, workspace: () => 'chips' };
+        fs.mkdirSync(path.join(AI, 'workspaces'), { recursive: true });
+        fs.writeFileSync(path.join(AI, 'workspaces', 'chips.yaml'), 'quests:\n  - fq\n  - away\n');
+        const wrote = await chipFlow(ws, script(['repo', RQ_URL, 'main']), 'away');
+        assert.deepEqual(wrote, { message: 'Wrote the descriptor _ai/quest_repos/away.quest.yaml. Click its chip again to clone away here.' });
+        assert.deepEqual(readQuestRegistry(AI).registry.quests.find((q) => q.id === 'away'), { id: 'away', type: 'repo', url: RQ_URL, branch: 'main' });
+        assert.deepEqual(await chipFlow(ws, script([false]), 'away'), {}, 'the clone asked, declined');
+        assert.equal(asked.at(-1), 'Clone away here?');
+        fs.rmSync(questDescriptorFile(AI, 'away'));
     });
 });

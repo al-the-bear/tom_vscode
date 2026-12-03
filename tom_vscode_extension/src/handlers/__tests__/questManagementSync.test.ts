@@ -29,7 +29,7 @@ import {
 } from '../questManagement-handler.js';
 import { defaultGitRunner } from '../../utils/aiMergeDriverSetup.js';
 import { commandRunner, newMultiQuest, newRepoQuest, type QuestRunners } from '../../utils/questCheckout.js';
-import { questFolder, readQuestPicks, writeQuestRegistry } from '../../utils/questRegistry.js';
+import { questDescriptorsFolder, questFolder, readQuestPicks } from '../../utils/questRegistry.js';
 
 const EXT = path.resolve(__dirname, '..', '..', '..');
 const SANDBOX = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'quest-mgmt-sync-')));
@@ -50,7 +50,6 @@ function machine(name: string): string {
     const ai = path.join(SANDBOX, name, '_ai');
     put(path.join(ai, '.gitignore'), 'quests/*/quest_refresh.*.md\n');
     put(path.join(ai, 'quests', 'fq', 'overview.fq.md'), '# fq\n');
-    writeQuestRegistry(ai, { quests: [{ id: 'fq', type: 'folder' }], repos: {} });
     return ai;
 }
 function remote(name: string): string {
@@ -65,7 +64,8 @@ const B = machine('b');
 const ready = (async () => {
     await newRepoQuest(A, { id: 'rq', name: 'RQ', url: remote('quest_rq') }, runners);
     await newMultiQuest(A, { id: 'mq', name: 'MQ', repo: 'team', url: remote('team') }, runners);
-    fs.copyFileSync(path.join(A, 'quests.yaml'), path.join(B, 'quests.yaml'));
+    // The next reconcile brings A's descriptors to B: B learns where the repo-based quests are cloned from.
+    fs.cpSync(questDescriptorsFolder(A), questDescriptorsFolder(B), { recursive: true });
 })();
 const deps: QuestManagementDeps = { aiRoot: () => B, workspace: () => 'ws', workspaceRoot: () => path.dirname(B), shortDescription: () => undefined, git: defaultGitRunner, runners };
 
@@ -143,7 +143,7 @@ describe('QUEST MANAGEMENT: Status / Pull / Push, Set up, Remove', () => {
         assert.deepEqual(s.quests.find((q) => q.id === 'mq')?.outcome, { ok: false, message: 'not removed: x' });
         assert.equal(s.quests.find((q) => q.id === 'fq')?.outcome, undefined);
         const read = (f: string): string => fs.readFileSync(path.join(EXT, 'media', 'questManagement', f), 'utf8');
-        const html = read('index.html').replace(/<script[\s\S]*?<\/script>/g, '').replace(/\{\{[a-zA-Z]+\}\}/g, '');
+        const html = read('index.html').replace(/<script[\s\S]*?<\/script>/g, '').replace(/<link[^>]*>/g, '').replace(/\{\{[a-zA-Z]+\}\}/g, '');
         const w = new JSDOM(html, { runScripts: 'outside-only' }).window as Json;
         const posted: Json[] = [];
         w.acquireVsCodeApi = () => ({ postMessage: (m: Json) => posted.push(JSON.parse(JSON.stringify(m))), setState: () => undefined, getState: () => ({}) });
@@ -153,9 +153,7 @@ describe('QUEST MANAGEMENT: Status / Pull / Push, Set up, Remove', () => {
         const line = w.document.querySelector('.outcome[data-outcome="mq"]');
         assert.equal(line.className, 'outcome failed');
         assert.equal(line.textContent.trim(), 'not removed: x');
-        const box = w.document.querySelector('.sel[data-id="mq"]');
-        box.checked = true;
-        box.dispatchEvent(new w.Event('change', { bubbles: true }));
+        w.document.querySelector('.mark[data-mark="mq"]').click();
         for (const action of ['status', 'pull', 'push', 'remove']) {
             w.document.querySelector(`button[data-action="${action}"]`).click();
             assert.deepEqual(posted.at(-1), { type: action, ids: ['mq'] });

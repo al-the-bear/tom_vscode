@@ -42,7 +42,6 @@ const put = (file: string, text: string): void => { fs.mkdirSync(path.dirname(fi
 
 const AI = path.join(SANDBOX, '_ai');
 put(path.join(AI, '.gitignore'), 'quests/*/quest_refresh.*.md\n');
-put(path.join(AI, 'quests.yaml'), 'quests:\n  - { id: qa, type: folder }\n  - { id: qb, type: folder }\n  - { id: qc, type: folder }\n');
 for (const q of ['qa', 'qb', 'qc']) { put(path.join(AI, 'quests', q, `overview.${q}.md`), `# ${q}\n`); }
 git(['init', '-q', '-b', 'main'], AI);
 git(['add', '-A'], AI);
@@ -100,10 +99,10 @@ describe('QUEST MANAGEMENT: Migrate…', () => {
         assert.deepEqual(await migrateFlow(deps, scripted([undefined]), ['qa']), {});
         assert.deepEqual(await migrateFlow(deps, scripted([]), []), { error: 'Select the folder quests first.' });
         const read = (f: string): string => fs.readFileSync(path.join(EXT, 'media', 'questManagement', f), 'utf8');
-        const html = read('index.html').replace(/<script[\s\S]*?<\/script>/g, '').replace(/\{\{[a-zA-Z]+\}\}/g, '');
+        const html = read('index.html').replace(/<script[\s\S]*?<\/script>/g, '').replace(/<link[^>]*>/g, '').replace(/\{\{[a-zA-Z]+\}\}/g, '');
         const w = new JSDOM(html, { runScripts: 'outside-only' }).window as Json;
         const posted: Json[] = [];
-        w.acquireVsCodeApi = () => ({ postMessage: (m: Json) => posted.push(JSON.parse(JSON.stringify(m))), setState: () => undefined, getState: () => ({ selected: ['qa'] }) });
+        w.acquireVsCodeApi = () => ({ postMessage: (m: Json) => posted.push(JSON.parse(JSON.stringify(m))), setState: () => undefined, getState: () => ({ marks: ['qa'] }) });
         w.__INIT__ = {};
         w.eval(read('main.js'));
         w.dispatchEvent(new w.MessageEvent('message', { data: { type: 'state', state: { available: true, quests: [{ id: 'qa', type: 'folder', registered: true, picked: true, state: { kind: 'here' } }], findings: [] } } }));

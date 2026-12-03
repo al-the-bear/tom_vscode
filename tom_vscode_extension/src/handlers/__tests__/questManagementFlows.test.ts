@@ -9,10 +9,10 @@
  *   QF-3 New quest › single-quest repo, a new GitHub repository: the owner of _ai's remote offered, the name
  *        quest_<id>, the confirmation; declined: nothing made, no gh call
  *   QF-4 New quest › multi-quest repo: another repository (URL, its name), then the same one picked from
- *        quests.yaml
+ *        the descriptors
  *   QF-5 Add quest › single-quest repo: URL, branch, the id offered from the URL
  *   QF-6 Add quest › multi-quest repo: the quest/* branches not here listed, two picked and added
- *   QF-7 the id is checked as it is typed (an existing folder, a registered id); a cancel at any question makes
+ *   QF-7 the id is checked as it is typed (an existing folder, a described repo quest not here); a cancel at any question makes
  *        nothing; a failing action comes back as the view's error
  *   QF-8 the page: New quest and Add quest post their messages
  */
@@ -35,7 +35,7 @@ import {
 } from '../questManagement-handler.js';
 import { defaultGitRunner } from '../../utils/aiMergeDriverSetup.js';
 import { commandRunner, newMultiQuest, type QuestRunners } from '../../utils/questCheckout.js';
-import { questFolder, readQuestRegistry, writeQuestRegistry } from '../../utils/questRegistry.js';
+import { questDescriptorsFolder, questFolder, readQuestRegistry, registerQuest } from '../../utils/questRegistry.js';
 
 const EXT = path.resolve(__dirname, '..', '..', '..');
 const SANDBOX = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'quest-flows-')));
@@ -76,7 +76,6 @@ function fixture(): { ai: string; deps: QuestManagementDeps } {
     put(path.join(ai, 'quests', 'existing', 'overview.existing.md'), '# existing\n');
     gitSync(['init', '-q'], ai);
     gitSync(['remote', 'add', 'origin', 'git@github.com:al-the-bear/tom_agent_state.git'], ai);
-    writeQuestRegistry(ai, { quests: [{ id: 'existing', type: 'folder' }], repos: {} });
     return { ai, deps: { aiRoot: () => ai, workspace: () => 'ws', workspaceRoot: () => path.dirname(ai), shortDescription: () => undefined, git: defaultGitRunner, runners } };
 }
 function remote(name: string): string {
@@ -168,7 +167,7 @@ describe('New quest and Add quest flows', () => {
         const url = remote('team_quests');
         const first = scripted(['multi', 'm1', DEFAULT, '', 'url', url, DEFAULT]);
         assert.equal((await newQuestFlow(deps, first)).error, undefined);
-        assert.deepEqual(first.offered.at(-1)!.map((i) => i.value), ['url', 'create'], 'no repository in quests.yaml yet');
+        assert.deepEqual(first.offered.at(-1)!.map((i) => i.value), ['url', 'create'], 'no repository in the descriptors yet');
         assert.deepEqual(readQuestRegistry(ai).registry.repos, { team_quests: { url } }, 'the name offered from the URL');
         const second = scripted(['multi', 'm2', DEFAULT, '', 'repo:team_quests']);
         assert.equal((await newQuestFlow(deps, second)).error, undefined);
@@ -216,16 +215,17 @@ describe('New quest and Add quest flows', () => {
     test('QF-7: the id checked, a cancel, a failure', async () => {
         const { ai, deps } = fixture();
         await assert.rejects(newQuestFlow(deps, scripted(['folder', 'existing'])), /refused by New quest: its id: The quest "existing" exists already/);
-        writeQuestRegistry(ai, { quests: [...readQuestRegistry(ai).registry.quests, { id: 'listed', type: 'folder' }], repos: {} });
-        await assert.rejects(newQuestFlow(deps, scripted(['folder', 'listed'])), /listed is in quests\.yaml already/);
+        registerQuest(ai, { id: 'listed', type: 'repo', url: 'git@github.com:x/listed.git' });
+        await assert.rejects(newQuestFlow(deps, scripted(['folder', 'listed'])), /listed is a quest already/);
         await assert.rejects(newQuestFlow(deps, scripted(['folder', 'bad-id'])), /letters, digits and `_` only/);
-        const before = fs.readFileSync(path.join(ai, 'quests.yaml'), 'utf8');
+        const descriptors = (): string[] => fs.readdirSync(questDescriptorsFolder(ai)).sort();
+        const before = descriptors();
         for (const answers of [[undefined], ['folder', undefined], ['folder', 'c1', undefined], ['folder', 'c1', 'C', undefined], ['repo', 'c1', 'C', '', undefined], ['repo', 'c1', 'C', '', 'url', undefined], ['multi', 'c1', 'C', '', undefined]] as Answer[][]) {
             assert.deepEqual(await newQuestFlow(deps, scripted(answers)), {}, JSON.stringify(answers));
         }
         assert.deepEqual(await addQuestFlow(deps, scripted([undefined])), {});
         assert.equal(fs.existsSync(questFolder(ai, 'c1')), false);
-        assert.equal(fs.readFileSync(path.join(ai, 'quests.yaml'), 'utf8'), before, 'a cancel changes nothing');
+        assert.deepEqual(descriptors(), before, 'a cancel changes nothing');
         const url = remote('quest_twice');
         await newQuestFlow(deps, scripted(['repo', 'once', DEFAULT, '', 'url', url, DEFAULT]));
         const r = await newQuestFlow(deps, scripted(['repo', 'twice', DEFAULT, '', 'url', url, DEFAULT]));
@@ -236,7 +236,7 @@ describe('New quest and Add quest flows', () => {
 
     test('QF-8: the page', () => {
         const read = (f: string): string => fs.readFileSync(path.join(EXT, 'media', 'questManagement', f), 'utf8');
-        const html = read('index.html').replace(/<script[\s\S]*?<\/script>/g, '').replace(/\{\{[a-zA-Z]+\}\}/g, '');
+        const html = read('index.html').replace(/<script[\s\S]*?<\/script>/g, '').replace(/<link[^>]*>/g, '').replace(/\{\{[a-zA-Z]+\}\}/g, '');
         const w = new JSDOM(html, { runScripts: 'outside-only' }).window as Json;
         const posted: Json[] = [];
         w.acquireVsCodeApi = () => ({ postMessage: (m: Json) => posted.push(JSON.parse(JSON.stringify(m))), setState: () => undefined, getState: () => ({}) });
