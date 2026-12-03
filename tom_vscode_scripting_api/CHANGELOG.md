@@ -1,3 +1,9 @@
+## 9.0.1
+
+- `tom_todo_model` ^6.1.0, up from ^4.1.0: a todo's `guidelines` hold
+  several choices per aspect, and its `profile` and `chat_variables` are read
+  instead of refused. The scripting API's own surface is unchanged.
+
 ## 9.0.0
 
 The trail operations read the quest's host trail; the folders that are no
