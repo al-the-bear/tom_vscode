@@ -11,7 +11,7 @@ import { recordedQuestsOf, recordQuestWorkspaceFolder, relativeWorkspaceFolder }
 import * as path from 'path';
 
 import { listQuestIds } from '../managers/questTodoManager';
-import { aiWorkspaceName, readQuestShortDescription, resolveWorkspaceQuests, type WorkspaceQuests } from '../utils/aiWorkspace';
+import { aiWorkspaceName, readQuestRepositories, readQuestShortDescription, resolveWorkspaceQuests, type WorkspaceQuests } from '../utils/aiWorkspace';
 import { WsPaths } from '../utils/workspacePaths';
 
 /** The window's workspace name: its root folder's name; undefined without a folder. */
@@ -70,6 +70,12 @@ export function workspaceQuestChoices(alsoQuest?: string): { quests: string[]; a
 export function questShortDescription(quest: string): string | undefined {
     const root = WsPaths.ai('quests');
     return root ? readQuestShortDescription(root, quest) : undefined;
+}
+
+/** The repositories a quest's `quest.yaml` records (vscimpb154), or undefined. */
+export function questRepositories(quest: string): string[] | undefined {
+    const root = WsPaths.ai('quests');
+    return root ? readQuestRepositories(root, quest) : undefined;
 }
 
 /** `_ai/quests` (absolute), or undefined. */

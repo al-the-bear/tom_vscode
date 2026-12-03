@@ -256,6 +256,9 @@ describe('listQuestsImpl', () => {
         assert.deepEqual([all.scope, all.listApplied, all.count], ['all', false, 2]);
         assert.deepEqual(all.quests, [{ id: 'alpha' }, { id: 'beta', shortDescription: 'Beta quest.' }]);
         assert.equal(JSON.parse(await listQuestsImpl(src, { scope: 'all' })).count, 2);
+        // The repositories a quest's quest.yaml records (vscimpb154), left out where it records none.
+        const withRepos = JSON.parse(await listQuestsImpl({ ...src, repositories: (id) => (id === 'alpha' ? ['.', 'tom_ai/vscode'] : undefined) }, { all: true }));
+        assert.deepEqual(withRepos.quests, [{ id: 'alpha', repositories: ['.', 'tom_ai/vscode'] }, { id: 'beta', shortDescription: 'Beta quest.' }]);
         const noList = JSON.parse(await listQuestsImpl({ ...src, workspaceQuests: () => ({ workspace: 'w', file: '/x/_ai/workspaces/w.yaml', fileExists: false, source: 'all', quests: ['alpha', 'beta'], unknown: [] }) }, {}));
         assert.deepEqual([noList.workspaceSource, noList.listApplied, noList.count], ['all', false, 2]);
     });

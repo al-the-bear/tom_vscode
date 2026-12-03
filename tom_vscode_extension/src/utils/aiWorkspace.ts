@@ -127,6 +127,21 @@ export function readQuestShortDescription(questsRoot: string, quest: string): st
     return body || undefined;
 }
 
+/**
+ * The repositories a quest works on: the `repositories` list of its own record `_ai/quests/<quest>/quest.yaml`
+ * (paths of the root's repos.yaml, '.' the root; .tom/json-schema/ai/quest.schema.json). Undefined without the file,
+ * when it does not read, or when it records no list; the strings of the list as written otherwise.
+ */
+export function readQuestRepositories(questsRoot: string, quest: string): string[] | undefined {
+    let text: string;
+    try { text = fs.readFileSync(path.join(questsRoot, quest, 'quest.yaml'), 'utf8'); } catch { return undefined; }
+    const doc = parseDocument(text);
+    if (doc.errors.length) { return undefined; }
+    const record = doc.toJS() as { repositories?: unknown } | null;
+    const list = record && typeof record === 'object' ? record.repositories : undefined;
+    return Array.isArray(list) ? list.filter((r): r is string => typeof r === 'string') : undefined;
+}
+
 /** Each quest named by a workspace list `_ai/workspaces/<workspace>.yaml`, with the workspaces listing it (sorted). */
 export function workspacesListingQuests(aiRoot: string): Map<string, string[]> {
     const out = new Map<string, string[]>();

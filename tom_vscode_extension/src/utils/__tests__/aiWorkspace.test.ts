@@ -16,7 +16,7 @@ import * as os from 'os';
 import * as path from 'path';
 
 import {
-    AI_WORKSPACE_SCHEMA_LINE, aiWorkspaceFile, aiWorkspaceName, readQuestShortDescription, resolveWorkspaceQuests, writeAiWorkspaceQuests,
+    AI_WORKSPACE_SCHEMA_LINE, aiWorkspaceFile, aiWorkspaceName, readQuestRepositories, readQuestShortDescription, resolveWorkspaceQuests, writeAiWorkspaceQuests,
 } from '../aiWorkspace';
 
 const SANDBOX = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ai-workspace-')));
@@ -82,5 +82,18 @@ describe('AI workspaces', () => {
         fs.writeFileSync(path.join(root, 'webwork', 'short_description.webwork.md'), '# Webwork (`webwork`)\n\nThe web runtime.\n\n**State:** going.\n');
         assert.equal(readQuestShortDescription(root, 'webwork'), 'The web runtime.\n\n**State:** going.');
         assert.equal(readQuestShortDescription(root, 'tom_specs'), undefined);
+    });
+
+    test('AW-5: the repositories a quest\'s quest.yaml records (vscimpb154)', () => {
+        const root = path.join(AI, 'quests');
+        fs.writeFileSync(path.join(root, 'webwork', 'quest.yaml'), '# a comment\ntype: folder\nrepositories:\n  - .\n  - inhouse/app_webwork\n');
+        assert.deepEqual(readQuestRepositories(root, 'webwork'), ['.', 'inhouse/app_webwork']);
+        fs.writeFileSync(path.join(root, 'tom_specs', 'quest.yaml'), 'type: folder\nrepositories: []\n');
+        assert.deepEqual(readQuestRepositories(root, 'tom_specs'), [], 'an empty list is recorded as none');
+        fs.writeFileSync(path.join(root, 'al_the_bear', 'quest.yaml'), 'type: folder\n');
+        assert.equal(readQuestRepositories(root, 'al_the_bear'), undefined, 'no list');
+        fs.writeFileSync(path.join(root, 'vscode_extension', 'quest.yaml'), 'type: [folder\n');
+        assert.equal(readQuestRepositories(root, 'vscode_extension'), undefined, 'a file that does not read');
+        assert.equal(readQuestRepositories(root, 'missing'), undefined, 'no quest.yaml');
     });
 });
