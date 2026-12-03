@@ -40,7 +40,7 @@ function setup(t: { after(fn: () => void): void }) {
         getState: () => ({ expanded: ['anthropic'], pinned: [] }),
     });
     w.__INIT__ = { extensionTools: extensionToolsForWebview() };
-    w.eval(read('media', 'shared', 'accordionLayout.js') + '\n;\n' + read('media', 'chatPanel', 'main.js'));
+    w.eval(read('media', 'shared', 'accordion.js') + '\n;\n' + read('media', 'chatPanel', 'main.js'));
     const $ = (id: string) => w.document.getElementById(id);
     const overlay = () => $('extension-tools-overlay');
     return { w, posted, $, overlay };

@@ -1,5 +1,5 @@
 /**
- * The bottom-panel accordion's widths (vscimpb153; media/shared/accordion.css, media/shared/accordionLayout.js, the
+ * The bottom-panel accordion's widths (vscimpb153; media/shared/accordion.css, media/shared/accordion.js, the
  * generic accordion panel media/accordionPanel/main.js and the @CHAT panel media/chatPanel/main.js), the generic panel
  * run in a JSDOM as handlers/accordionPanel.ts builds its script.
  *
@@ -12,8 +12,8 @@
  *        the others to equal shares
  *   AW-3 a drag on a handle moves width between its two sections only (the others keep theirs), never below 120 px;
  *        a re-render with the same open set keeps it; opening or closing a section resets every share
- *   AW-4 one copy: the generic panel inlines the shared script; the @CHAT panel loads it before its main.js and carries
- *        no resize code of its own; both reset the shares when the set of open sections changes
+ *   AW-4 one implementation: the generic panel inlines media/shared/accordion.js; the @CHAT panel loads it before its
+ *        main.js; both create their accordion with tomAccordion and carry no accordion code of their own
  */
 
 import test, { describe } from 'node:test';
@@ -139,16 +139,16 @@ describe('the accordion\'s open sections share the width equally', () => {
         for (const id of ['a', 'b', 'c', 'd']) { assert.equal(section(w, id).style.flex, '', `${id}: no inline flex`); }
     });
 
-    test('AW-4: one copy for both accordions', () => {
+    test('AW-4: one implementation for both accordions', () => {
         const generic = getAccordionScript(SECTIONS as never, 'a');
-        assert.ok(generic.indexOf('function accordionStartResize') >= 0 && generic.indexOf('function accordionStartResize') < generic.indexOf('function render()'), 'the generic panel inlines the shared script first');
+        assert.ok(generic.indexOf('function tomAccordion') >= 0 && generic.indexOf('function tomAccordion') < generic.indexOf('var accordion = tomAccordion('), 'the generic panel inlines the shared accordion first');
         const html = read('media', 'chatPanel', 'index.html');
-        assert.ok(html.indexOf('{{sharedUri}}/accordionLayout.js') >= 0 && html.indexOf('{{sharedUri}}/accordionLayout.js') < html.indexOf('{{baseUri}}/main.js'), 'the @CHAT panel loads it before its main.js');
+        assert.ok(html.indexOf('{{sharedUri}}/accordion.js') >= 0 && html.indexOf('{{sharedUri}}/accordion.js') < html.indexOf('{{baseUri}}/main.js'), 'the @CHAT panel loads it before its main.js');
         for (const file of [['media', 'chatPanel', 'main.js'], ['media', 'accordionPanel', 'main.js']]) {
             const src = read(...file);
-            assert.doesNotMatch(src, /function startResize|style\.flex = '0 0 '/, `${file.join('/')}: no resize code of its own`);
-            assert.match(src, /if \(openKey !== _openKey\) \{ accordionResetShares\(container\); \}/, `${file.join('/')}: resets on a change of the open set`);
-            assert.match(src, /accordionUpdateResizeHandles\(document\.getElementById\('container'\), expandedIds\);/);
+            assert.match(src, /accordion = tomAccordion\(\{/, `${file.join('/')}: creates the shared accordion`);
+            assert.doesNotMatch(src, /function startResize|style\.flex = '0 0 '|accordionResetShares|function togglePin|class="accordion-section /,
+                `${file.join('/')}: no accordion code of its own (widths, pin, sections)`);
         }
     });
 });

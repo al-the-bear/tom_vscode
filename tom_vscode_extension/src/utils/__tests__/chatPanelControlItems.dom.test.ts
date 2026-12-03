@@ -32,7 +32,7 @@ function setup(t: { after(fn: () => void): void }) {
         getState: () => ({ expanded: ['anthropic'], pinned: [] }),
     });
     w.__INIT__ = {};
-    w.eval(read('media', 'shared', 'accordionLayout.js') + '\n;\n' + read('media', 'chatPanel', 'main.js'));
+    w.eval(read('media', 'shared', 'accordion.js') + '\n;\n' + read('media', 'chatPanel', 'main.js'));
     return { w, posted };
 }
 

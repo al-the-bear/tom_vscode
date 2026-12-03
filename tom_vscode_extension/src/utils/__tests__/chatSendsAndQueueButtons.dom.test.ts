@@ -83,7 +83,7 @@ function chatPanel(expanded: string[] = ['anthropic']): { w: Win; posted: Array<
     const posted: Array<Record<string, unknown>> = [];
     w.acquireVsCodeApi = () => ({ postMessage: (m: Record<string, unknown>) => posted.push(JSON.parse(JSON.stringify(m))), setState: () => undefined, getState: () => ({ expanded, pinned: [] }) });
     w.__INIT__ = {};
-    w.eval(media('shared', 'accordionLayout.js') + '\n;\n' + media('chatPanel', 'main.js'));
+    w.eval(media('shared', 'accordion.js') + '\n;\n' + media('chatPanel', 'main.js'));
     return { w, posted };
 }
 
@@ -442,7 +442,7 @@ describe('chat sends and the queue buttons', () => {
             getState: () => saved,
         });
         w.__INIT__ = {};
-        w.eval(media('shared', 'accordionLayout.js') + '\n;\n' + media('chatPanel', 'main.js'));
+        w.eval(media('shared', 'accordion.js') + '\n;\n' + media('chatPanel', 'main.js'));
         const doc = w.document;
         const fire = (data: Record<string, unknown>): void => { w.dispatchEvent(new w.MessageEvent('message', { data })); };
         for (const id of ['anthropic-keep-slot', 'anthropic-fresh-session', 'anthropic-queue-pending']) {

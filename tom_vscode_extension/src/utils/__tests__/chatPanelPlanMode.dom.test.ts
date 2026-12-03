@@ -32,7 +32,7 @@ function setup(t: { after(fn: () => void): void }) {
         getState: () => ({ expanded: ['logs'], pinned: [] }),
     });
     w.__INIT__ = {};
-    w.eval(media('shared', 'accordionLayout.js') + '\n;\n' + media('chatPanel', 'main.js'));
+    w.eval(media('shared', 'accordion.js') + '\n;\n' + media('chatPanel', 'main.js'));
     const send = (data: Record<string, unknown>) => w.dispatchEvent(new w.MessageEvent('message', { data }));
     const $ = (id: string) => w.document.getElementById(id);
     const click = (action: string) => w.document.querySelector(`[data-action="${action}"]`).click();

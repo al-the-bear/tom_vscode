@@ -1,9 +1,11 @@
 /**
  * Reusable Accordion Panel Component
  * 
- * A configurable multi-section panel with:
- * - Accordion behavior: opening one section collapses unpinned others
- * - Pin functionality: pinned sections stay open
+ * A configurable multi-section panel on the one accordion implementation
+ * (media/shared/accordion.js, shared with the @CHAT panel):
+ * - Accordion behavior: opening one section collapses unpinned others; a
+ *   header click opens or closes a section, a pinned one too
+ * - Pin functionality: pinned sections stay open when another opens
  * - Resizable sections
  * - Vertical tab rotation for collapsed sections
  * 
@@ -88,10 +90,9 @@ var vscode = acquireVsCodeApi();
 var sectionsConfig = ${sectionsJson};
 var sectionContents = ${contentsJson};
 var state = { expanded: ['${defaultExpanded}'], pinned: [] };
-var _rendered = false;
 `;
-    // The widths (equal shares, the drag) are shared with the @CHAT panel: media/shared/accordionLayout.js (vscimpb153).
-    return prefix + readMediaText('shared', 'accordionLayout.js') + '\n' + readMediaText('accordionPanel', 'main.js');
+    // The one accordion implementation (behaviour and widths), shared with the @CHAT panel: media/shared/accordion.js.
+    return prefix + readMediaText('shared', 'accordion.js') + '\n' + readMediaText('accordionPanel', 'main.js');
 }
 
 /**

@@ -1,6 +1,6 @@
 # Bottom Panel Accordion
 
-Reusable accordion component for webview section containers. Source: [accordionPanel.ts](../src/handlers/accordionPanel.ts).
+Reusable accordion component for webview section containers. Source: [accordion.js](../media/shared/accordion.js) (the behaviour and widths, every panel), [accordionPanel.ts](../src/handlers/accordionPanel.ts) (the generic panel's HTML and script).
 
 ## Used by
 
@@ -20,13 +20,17 @@ Use `getAccordionHtml(...)` with:
 
 ## Behavior
 
-- One-section-focus default: opening a section collapses unpinned siblings.
-- **Pin** a section to keep it expanded when others open.
+One implementation for every bottom panel: `media/shared/accordion.js` (`tomAccordion({container, sections, state, content, extraHtml, save, onRender})`). The generic panel inlines it before `media/accordionPanel/main.js` (`getAccordionScript`); the @CHAT panel loads it with a `<script>` before its `main.js`. A new bottom panel creates its accordion the same way and keeps no accordion code of its own (sections, header and pin clicks, widths).
+
+- **A header click opens or closes a section** — a pinned section too.
+- **Opening a section closes the open ones that are not pinned**; a pinned section stays open when another opens.
+- **Pin** a section with its pin button (pinning a closed section opens it); unpinning closes nothing.
+- **The last open section stays open** (a click on its header does nothing).
 - **Rotate** collapsed sections as vertical tabs (see [tab_navigation.md](tab_navigation.md)).
-- Section state persistence across webview reloads via `retainContextWhenHidden` + extension-host persistence.
+- Section state (`expanded`, `pinned`) is the page's object, changed in place; the page's `save` callback persists it (merged into `vscode.getState()`, see below).
 - Codicon-based section headers.
 - **Open sections share the width equally**: n open sections get 1/n of the row each (two 50 %, three 33 %, …), whatever their content — `.accordion-section.expanded { flex: 1 1 0; min-width: 120px; }` in `media/shared/accordion.css` (a zero basis: content claims no width; it scrolls or wraps inside its section). A drag on the handle between two open sections moves width between those two only, written inline as flex-grow ratios (the others keep their share, each stays at least 120 px). Whenever the set of open sections changes — open, close, pin or unpin that opens one, restore — every inline flex is cleared, so all open sections are back to equal shares; a re-render with the same open set keeps the drag.
-- **One copy of the width logic**: `media/shared/accordionLayout.js` (`accordionResetShares`, `accordionUpdateResizeHandles`, `accordionStartResize`). The generic panel inlines it before `media/accordionPanel/main.js` (`getAccordionScript`); the @CHAT panel loads it with a `<script>` before its `main.js`. Tests: `accordionWidths.dom.test.ts` (AW-1..4).
+- Tests: `accordionBehaviour.dom.test.ts` (AB-1..3: the rules, the same clicks on both panels), `accordionWidths.dom.test.ts` (AW-1..4: the widths, one implementation).
 
 ## Guidance
 

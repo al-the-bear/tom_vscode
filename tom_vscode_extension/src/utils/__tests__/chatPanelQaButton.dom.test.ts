@@ -33,7 +33,7 @@ describe('the chat panel\'s Q and A button', () => {
             getState: () => ({ expanded: ['anthropic'], pinned: [] }),
         });
         w.__INIT__ = {};
-        w.eval(read('media', 'shared', 'accordionLayout.js') + '\n;\n' + read('media', 'chatPanel', 'main.js'));
+        w.eval(read('media', 'shared', 'accordion.js') + '\n;\n' + read('media', 'chatPanel', 'main.js'));
         const queue = w.document.querySelector('.status-bar-actions [data-action="openQueueEditor"]');
         assert.ok(queue, 'the Prompt Queue button');
         const qa = queue.nextElementSibling;

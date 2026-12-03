@@ -15,6 +15,8 @@ Current bottom panel layout:
   history, memory and Clear are behind it — see [Logs Panel](#logs-panel).
 - `@WS` (`tomAi.wsPanel`): Guidelines, Documentation, Settings, Issues, Tests, Quest TODO. The Documentation section's sub-tabs hold the document editor and the quest's own documents — see [Documentation Panel](#documentation-panel).
 
+Both accordions behave the same: a click on a section's header opens or closes it — a pinned section too. Opening a section closes the open ones that are not pinned; a pinned section stays open when another opens. The pin button pins or unpins a section (pinning a closed section opens it). The last open section stays open. The open sections share the panel's width equally; a drag on the handle between two moves width between those two only, until the set of open sections changes.
+
 ### Setting up a workspace, creating quests
 
 - **Setup New Workspace Folder** (`@T: Setup New Workspace Folder`; also the

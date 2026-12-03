@@ -69,7 +69,7 @@ function chat(t: T): { w: Win; posted: Posted; $: (id: string) => Win; click: (a
         getState: () => ({ expanded: ['anthropic'], pinned: [] }),
     });
     w.__INIT__ = {};
-    w.eval(asset('shared', 'accordionLayout.js') + '\n;\n' + asset('chatPanel', 'main.js'));
+    w.eval(asset('shared', 'accordion.js') + '\n;\n' + asset('chatPanel', 'main.js'));
     const $ = (id: string): Win => w.document.getElementById(id);
     const click = (action: string): void => w.document.querySelector(`[data-action="${action}"]`).click();
     return { w, posted, $, click };

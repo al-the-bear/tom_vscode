@@ -33,7 +33,7 @@ media/
     completion.js # reusable textarea-completion client (opt-in)
     base.css      # shared base styles
     accordion.css # shared accordion styles
-    accordionLayout.js # the accordion's widths: equal shares, the drag (both accordions)
+    accordion.js  # the one accordion of every bottom panel: open / close / pin, the sections, the widths (tomAccordion)
     windowFront.js / windowFront.css # @TOM INFO entries' icons that bring their window to the front
     templateEditor.css # the template editors' layout (process templates, group prompts)
   types/

@@ -1,5 +1,5 @@
 // @ts-nocheck
-/* global accordionResetShares, accordionUpdateResizeHandles -- media/shared/accordionLayout.js (loaded before this file) */
+/* global tomAccordion -- media/shared/accordion.js (loaded before this file): the one accordion implementation */
 /* Chat panel (@CHAT, tomAi.chatPanel) webview client. Externalized verbatim
  * from chatPanel-handler._getScript() — Phase A.3 of the webview restructuring.
  * First-paint data arrives via window.__INIT__; live updates via postMessage.
@@ -274,33 +274,12 @@ function saveState() {
     vscode.setState(all);
 }
 
-function isExpanded(id) { return state.expanded && state.expanded.includes(id); }
-function isPinned(id) { return state.pinned && state.pinned.includes(id); }
-
-function toggleSection(id) {
-    if (isExpanded(id)) {
-        state.expanded = state.expanded.filter(function(s) { return s !== id; });
-    } else {
-        state.expanded.push(id);
-        sectionsConfig.forEach(function(sec) {
-            if (sec.id !== id && !isPinned(sec.id)) {
-                state.expanded = state.expanded.filter(function(s) { return s !== sec.id; });
-            }
-        });
-    }
-    if (state.expanded.length === 0) {state.expanded = [id];}
-    saveState();
-    render();
-}
-
-function togglePin(id, e) {
-    e.stopPropagation();
-    var idx = state.pinned.indexOf(id);
-    if (idx >= 0) { state.pinned.splice(idx, 1); }
-    else { state.pinned.push(id); if (!isExpanded(id)) {state.expanded.push(id);} }
-    saveState();
-    render();
-}
+// The accordion — the one implementation every bottom panel uses (media/shared/accordion.js, loaded first); created
+// at the end of this file, after loadState(). The names the rest of the page calls:
+var accordion = null;
+function isExpanded(id) { return accordion ? accordion.isExpanded(id) : (state.expanded || []).indexOf(id) >= 0; }
+function isPinned(id) { return accordion ? accordion.isPinned(id) : (state.pinned || []).indexOf(id) >= 0; }
+function toggleSection(id) { if (accordion) { accordion.toggleSection(id); } }
 
 function getPromptEditorComponent(options) {
     var selectorId = options.sectionId + '-' + options.selectorKind;
@@ -639,9 +618,6 @@ function getSectionContent(id) {
     return contents[id] || '<div>Unknown section</div>';
 }
 
-var _rendered = false;
-/** The open sections at the last render (`a|b`): a change resets the widths to equal shares (vscimpb153). */
-var _openKey = '';
 
 /*
  * The action bar's choices as fields (the Prompt Queue editor's style): each select stays the
@@ -736,63 +712,27 @@ function applySelectPick(msg) {
     sel.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
+/** Create the panel's accordion (media/shared/accordion.js) and render it: the sections, then the panel's own parts. */
 function render() {
-    var container = document.getElementById('container');
-    if (!_rendered) {
-        // --- Initial render: build full DOM ---
-        var html = '';
-        sectionsConfig.forEach(function(sec, idx) {
-            var exp = isExpanded(sec.id);
-            var pin = isPinned(sec.id);
-            html += '<div class="accordion-section ' + (exp ? 'expanded' : 'collapsed') + '" data-section="' + sec.id + '">';
-            html += '<div class="header-expanded" data-toggle="' + sec.id + '"><span class="arrow"><span class="codicon codicon-chevron-right"></span></span><span class="icon">' + sec.icon + '</span><span class="title">' + sec.title + '</span><button class="pin-btn ' + (pin ? 'pinned' : '') + '" data-pin="' + sec.id + '" title="' + (pin ? 'Unpin' : 'Pin') + '"><span class="codicon ' + (pin ? 'codicon-pinned' : 'codicon-pin') + '"></span></button></div>';
-            html += '<div class="header-collapsed" data-toggle="' + sec.id + '"><span class="arrow"><span class="codicon codicon-chevron-down"></span></span><span class="icon">' + sec.icon + '</span><span class="title">' + sec.title + '</span></div>';
-            html += '<div class="section-content">' + getSectionContent(sec.id) + '</div></div>';
-        });
-        // The Extension Tools overlay, shared by both subpanels' tools button:
-        // rendered at container level so collapsing a section never hides it.
-        html += extensionToolsOverlayHtml();
-        container.innerHTML = html;
-        _rendered = true;
-        _openKey = sectionsConfig.filter(function(sec) { return isExpanded(sec.id); }).map(function(sec) { return sec.id; }).join('|');
-        applyPromoteMemoryButton(!!(window.__INIT__ && window.__INIT__.promoteMemoryButton));
-        attachEventListeners();
-        linkChatSelects();
-        updateResizeHandles();
-        populateDropdowns();
-    } else {
-        // --- Subsequent renders: preserve DOM, toggle classes only ---
-        sectionsConfig.forEach(function(sec) {
-            var el = container.querySelector('[data-section="' + sec.id + '"]');
-            if (!el) {return;}
-            var exp = isExpanded(sec.id);
-            var pin = isPinned(sec.id);
-            if (exp) { el.classList.remove('collapsed'); el.classList.add('expanded'); }
-            else { el.classList.remove('expanded'); el.classList.add('collapsed'); }
-            var pinBtn = el.querySelector('[data-pin="' + sec.id + '"]');
-            if (pinBtn) {
-                if (pin) { pinBtn.classList.add('pinned'); pinBtn.title = 'Unpin'; }
-                else { pinBtn.classList.remove('pinned'); pinBtn.title = 'Pin'; }
-                var pinIcon = pinBtn.querySelector('.codicon');
-                if (pinIcon) {
-                    pinIcon.classList.remove('codicon-pin', 'codicon-pinned');
-                    pinIcon.classList.add(pin ? 'codicon-pinned' : 'codicon-pin');
-                }
-            }
-        });
-        // The set of open sections changed: every open section back to an equal share (vscimpb153).
-        var openKey = sectionsConfig.filter(function(sec) { return isExpanded(sec.id); }).map(function(sec) { return sec.id; }).join('|');
-        if (openKey !== _openKey) { accordionResetShares(container); }
-        _openKey = openKey;
-        updateResizeHandles();
-    }
-}
-
-/** The resize handles between adjacent expanded sections (media/shared/accordionLayout.js). */
-function updateResizeHandles() {
-    var expandedIds = [];
-    sectionsConfig.forEach(function(sec) { if (isExpanded(sec.id)) {expandedIds.push(sec.id);} });
-    accordionUpdateResizeHandles(document.getElementById('container'), expandedIds);
+    if (accordion) { accordion.render(); return; }
+    accordion = tomAccordion({
+        container: document.getElementById('container'),
+        sections: sectionsConfig,
+        state: state,
+        content: getSectionContent,
+        // The Extension Tools overlay, shared by both subpanels' tools button: at container level, so collapsing a
+        // section never hides it.
+        extraHtml: extensionToolsOverlayHtml,
+        save: saveState,
+        onRender: function (initial) {
+            if (!initial) { return; }
+            applyPromoteMemoryButton(!!(window.__INIT__ && window.__INIT__.promoteMemoryButton));
+            attachEventListeners();
+            linkChatSelects();
+            populateDropdowns();
+        },
+    });
+    accordion.render();
 }
 
 // /skill + @file completion is provided by the shared component
@@ -840,16 +780,7 @@ function attachEventListeners() {
                 return;
             }
 
-            var pinEl = target.closest('[data-pin]');
-            if (pinEl) {
-                togglePin(pinEl.dataset.pin, event);
-                return;
-            }
-
-            var toggleEl = target.closest('[data-toggle]');
-            if (toggleEl) {
-                toggleSection(toggleEl.dataset.toggle);
-            }
+            // Header clicks (open / close, pin) are the accordion's own (media/shared/accordion.js).
         });
         delegatedUiHandlersAttached = true;
     }

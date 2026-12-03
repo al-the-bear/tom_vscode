@@ -211,7 +211,7 @@ describe('the chat panels\' run pickers', () => {
             const sent: Json[] = [];
             w.acquireVsCodeApi = () => ({ postMessage: (m: Json) => sent.push(JSON.parse(JSON.stringify(m))), setState: () => undefined, getState: () => ({ expanded: ['anthropic'], pinned: [] }) });
             w.__INIT__ = {};
-            w.eval(fs.readFileSync(path.join(EXT, 'media', 'shared', 'accordionLayout.js'), 'utf8') + '\n;\n' + fs.readFileSync(path.join(EXT, 'media', 'chatPanel', 'main.js'), 'utf8'));
+            w.eval(fs.readFileSync(path.join(EXT, 'media', 'shared', 'accordion.js'), 'utf8') + '\n;\n' + fs.readFileSync(path.join(EXT, 'media', 'chatPanel', 'main.js'), 'utf8'));
             const sel = (s: string): Json => w.document.getElementById(`${s}-run`);
             assert.equal(sel('copilot'), null, 'no Copilot subpanel');
             assert.equal(sel('anthropic'), null, 'the ANTHROPIC/LLM run is part of its session link');
