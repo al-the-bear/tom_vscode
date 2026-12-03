@@ -365,8 +365,8 @@ session:
   UTF-8 (cmd.exe's redirection), apart from PowerShell's error records.
   Then follow the log
   (`Get-Content ...\<quest>_<yymmdd>_<todo-id>_install.log -Tail 20`), and
-  delete it once the todo is done. The run has succeeded when the log ends with `Installation complete!` and the
-  `Finished at` line.
+  delete it once the todo is done. The run has succeeded when the log ends
+  with `Installation complete!` and the `Finished at` line.
 - **Do not use `Start-Process`** from an SSH session for this. Its process is a
   child of the session and is killed when the session ends, which leaves a
   half-built `bin/` and no error.
