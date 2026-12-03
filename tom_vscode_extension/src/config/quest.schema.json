@@ -1,0 +1,37 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://tom.al-the-bear.dev/schemas/ai/quest.schema.json",
+    "title": "A quest's own record",
+    "description": "_ai/quests/<id>/quest.yaml: one quest's type, its setup and the repositories it works on; the quest's id is its folder's name. The quests ARE the folders under _ai/quests/, each with this file (al_the_bear 14_loose_wslayout-7, decisions QY-1 to QY-4 in quest_yaml_decisions.al_the_bear.md); _ai/quests.yaml is retired once every reader has moved. A repo-based quest (repo, multi) also has a tracked stub _ai/quests/<id>.quest.yaml BESIDE its folder, with the same content, so that a machine which has not checked the quest out yet still sees it and knows where to clone it from. Root guideline: quests_and_processes.md.",
+    "type": "object",
+    "required": ["type"],
+    "properties": {
+        "type": {
+            "enum": ["folder", "repo", "multi"],
+            "description": "folder: a folder tracked in _ai. repo: a clone of its own repository (url, branch). multi: a worktree of the bare clone _ai/.quest-repos/<repo name>.git, branch quest/<id>."
+        },
+        "url": { "type": "string", "minLength": 1, "description": "repo: the repository the quest folder is a clone of." },
+        "branch": { "type": "string", "minLength": 1, "default": "main", "description": "repo: the branch checked out." },
+        "repo": {
+            "type": "object",
+            "description": "multi: the multi-quest repository the quest is a branch of.",
+            "required": ["name", "url"],
+            "properties": {
+                "name": { "type": "string", "pattern": "^[A-Za-z0-9_]+$", "description": "Its name: the bare clone is _ai/.quest-repos/<name>.git." },
+                "url": { "type": "string", "minLength": 1 }
+            },
+            "additionalProperties": false
+        },
+        "repositories": {
+            "type": "array",
+            "description": "The repositories this quest works on: paths as the root's repos.yaml names them (an entry's `path`, '.' for the root itself), e.g. inhouse/second_wind/enterprise_flutter/tom_agent_container/tom_ai/vscode. Kept by whoever works on the quest; the _ai checks report a path repos.yaml does not have. Empty for a quest without code (an idea, a plan, an external project).",
+            "items": { "type": "string", "minLength": 1, "pattern": "^(\\.|[A-Za-z0-9_][A-Za-z0-9_./-]*)$" },
+            "uniqueItems": true
+        }
+    },
+    "allOf": [
+        { "if": { "properties": { "type": { "const": "repo" } } }, "then": { "required": ["url"] } },
+        { "if": { "properties": { "type": { "const": "multi" } } }, "then": { "required": ["repo"] } }
+    ],
+    "additionalProperties": false
+}

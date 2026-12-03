@@ -12,7 +12,7 @@
  * | `json-schema/roles/`      | `role-config.schema.json`, `role-type.schema.json` |
  * | `json-schema/processes/`  | `process.schema.json`                           |
  * | `json-schema/extension/`  | `tom_vscode_extension.schema.json`              |
- * | `json-schema/ai/`         | `quests.schema.json` (`_ai/quests.yaml`, utils/questRegistry.ts); `qa-trail.schema.json` (a quest's `question_and_answers/*.qa.yaml`, utils/qaTrail.ts) |
+ * | `json-schema/ai/`         | `quests.schema.json` (`_ai/quests.yaml`, utils/questRegistry.ts); `quest.schema.json` (a quest's own `quest.yaml`, al_the_bear 14_loose_wslayout-7); `qa-trail.schema.json` (a quest's `question_and_answers/*.qa.yaml`, utils/qaTrail.ts) |
  * | `json-schema/aspect-guidelines/` | `aspect-guideline.schema.json` (`_ai/aspect_guidelines/<aspect>/aspect.yaml`); `aspect-guideline-section.schema.json` (`section.yaml`, before format version 10, for the migration); `workspace-aspects.schema.json` (`workspace_aspects.yaml`, the workspace level) |
  *
  * Each folder written gets a `.generated-by` file (extension id, version,
@@ -56,7 +56,7 @@ export const GENERATED_SCHEMA_SETS: readonly GeneratedSchemaSet[] = [
     { folder: 'json-schema/processes', files: [{ name: 'process.schema.json', source: 'out/config/process.schema.json' }] },
     { folder: 'json-schema/extension', files: [{ name: 'tom_vscode_extension.schema.json', source: 'out/config/tom_vscode_extension.schema.json' }] },
     { folder: 'json-schema/aspect-guidelines', files: ['aspect-guideline', 'aspect-guideline-section', 'workspace-aspects'].map((n) => ({ name: `${n}.schema.json`, source: `out/config/${n}.schema.json` })) },
-    { folder: 'json-schema/ai', files: ['quests', 'qa-trail'].map((n) => ({ name: `${n}.schema.json`, source: `out/config/${n}.schema.json` })) },
+    { folder: 'json-schema/ai', files: ['quests', 'quest', 'qa-trail'].map((n) => ({ name: `${n}.schema.json`, source: `out/config/${n}.schema.json` })) },
 ];
 
 /** Who wrote a generated folder. */
