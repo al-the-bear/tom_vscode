@@ -204,7 +204,7 @@ describe('the Assist prompt gateDecision', () => {
         assert.ok(ASSIST_PROMPT_USES.includes('gateDecision'));
         const info = ASSIST_PROMPT_INFO.gateDecision;
         assert.equal(info.defaultId, 'gate-decision');
-        assert.deepEqual(Object.keys(info.placeholders), ['process', 'step', 'resultsFile']);
+        assert.deepEqual(Object.keys(info.placeholders), ['process', 'run', 'step', 'resultsFile']);
         assert.match(info.defaultBody, /tomAi_askInMdBrowser: `gateDecision: true`/);
         assert.match(info.defaultBody, /Do not move the process or queue anything yourself/);
         const config: { assistPrompts?: AssistPromptsSection } = {};

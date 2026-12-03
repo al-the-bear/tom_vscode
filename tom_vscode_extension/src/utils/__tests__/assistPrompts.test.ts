@@ -16,6 +16,9 @@
  *   AP-6 Finish review round tells one document from several: one is shown itself, its current version in
  *        front; several get the review document ${reviewFile}; a default still holding the earlier text is
  *        brought to the current one
+ *   AP-8 Finish review round and Gate decision tell the user the run waits (tomAi_notifyUser: the run, the step,
+ *        the document) before they show the document and wait; a default still holding the earlier text is brought
+ *        to the current one
  *   AP-7 Promote memory: the prompt names the quest, its memory folder and this host's candidates file; it reads every
  *        host's candidates, presents them as a list (tomAi_askInMdBrowser / tomAi_askUser), asks which to promote into
  *        which curated file, writes them with the memory tools and removes them from the candidates files; the chat
@@ -131,6 +134,34 @@ describe('Assist prompts', () => {
         };
         ensureDefaultAssistPrompts(config);
         assert.equal(config.assistPrompts!.templates!.find((t) => t.id === info.defaultId)!.template, info.defaultBody);
+    });
+
+    test('AP-8: a review and a gate tell the user the run waits', () => {
+        for (const use of ['finishReviewRound', 'gateDecision'] as const) {
+            const info = ASSIST_PROMPT_INFO[use];
+            assert.ok('run' in info.placeholders, use);
+            const filled = buildAssistPrompt(undefined, use, {
+                process: 'tom_specs', run: 'r2', step: 'Phase 3 / 03 / 01 Answer the Questions', resultsFile: 'the document', reviewFile: 'review.md',
+            });
+            const notify = filled.indexOf('tomAi_notifyUser');
+            assert.ok(notify > 0, `${use}: notifies`);
+            assert.match(filled, /the title `Waiting for you: Phase 3 \/ 03 \/ 01 Answer the Questions`/);
+            assert.match(filled, /the run `r2` of process tom_specs/);
+            assert.ok(notify < filled.indexOf('with tomAi_askInMdBrowser'), `${use}: before the document is shown and waited on`);
+            // The text before the notification, as a workspace seeded it: seeding replaces it.
+            const before = info.defaultBody
+                .replace(/\n2\. Tell the user the run waits for them[^\n]*/, '')
+                .replace('\n3. ', '\n2. ').replace('\n4. ', '\n3. ').replace('\n5. ', '\n4. ');
+            assert.notEqual(before, info.defaultBody);
+            const config: { assistPrompts?: AssistPromptsSection } = {
+                assistPrompts: { templates: [{ id: info.defaultId, name: 'x', template: before }] },
+            };
+            ensureDefaultAssistPrompts(config);
+            assert.equal(config.assistPrompts!.templates!.find((t) => t.id === info.defaultId)!.template, info.defaultBody, `${use}: upgraded`);
+        }
+        // The process prompts fill the run (processActionService).
+        const service = src('src', 'services', 'processActionService.ts');
+        assert.equal((service.match(/run: store\.currentRun,/g) ?? []).length, 2);
     });
 
     test('AP-4: the out-of-budget prompt is the template\'s', () => {

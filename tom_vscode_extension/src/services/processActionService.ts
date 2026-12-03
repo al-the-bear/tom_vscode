@@ -129,6 +129,7 @@ export function buildProcessActionPrompt(
     const review = userActionAt(def, move.target) ? move.target : store.state;
     values['finish-review-round'] = buildAssistPrompt(loadSendToChatConfig()?.assistPrompts, 'finishReviewRound', {
         process: def.id,
+        run: store.currentRun,
         step: positionText(def, review),
         resultsFile: 'the document this step produced',
         reviewFile: reviewFileName(review),
@@ -137,6 +138,7 @@ export function buildProcessActionPrompt(
     // buttons of the decision after the gate (tomAi_askInMdBrowser + gateDecision).
     values['gate-decision'] = buildAssistPrompt(loadSendToChatConfig()?.assistPrompts, 'gateDecision', {
         process: def.id,
+        run: store.currentRun,
         step: positionText(def, store.state),
         resultsFile: 'the gate\'s result document',
     });

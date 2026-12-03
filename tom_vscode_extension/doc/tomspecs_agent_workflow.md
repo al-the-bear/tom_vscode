@@ -236,7 +236,9 @@ an earlier copy left open from a previous step folder:
   the **Finish review round** button closes that panel, confirms the review,
   moves the process on and queues the next step's prompt (or opens the
   decision). The tom_specs closing items do this through
-  `${finish-review-round}`, the Assist prompt of that name. When no review
+  `${finish-review-round}`, the Assist prompt of that name, which first tells
+  the user through `tomAi_notifyUser` that the run waits (the run, the step and
+  the document); a gate's `${gate-decision}` does the same. When no review
   follows, the call is refused; `tomAi_openInMdBrowser` (reuse, the default)
   then brings the working rendition to the front, or opens it once.
 

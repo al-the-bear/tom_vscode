@@ -225,7 +225,8 @@ const FINISH_REVIEW_ROUND_BODY_V2 = [
     '3. On anything else (the panel closed, a timeout) report it and end without moving the process.',
 ].join('\n');
 
-const FINISH_REVIEW_ROUND_BODY = [
+/** Finish review round before it told the user, through a notification, that the run waits (qr26). */
+const FINISH_REVIEW_ROUND_BODY_V3 = [
     '**Finish review round** — put the results in front of the user for the review, ${step} of process ${process}.',
     '',
     '1. What is under review: ${resultsFile} — every document this step produced or changed that the user is to review (the step\'s prompt names them). Close the MD Browser panels that show older copies of them (round folders; tomAi_listMdBrowserPanels, tomAi_closeMdBrowser with each `panelId`), so only current versions are open.',
@@ -236,13 +237,36 @@ const FINISH_REVIEW_ROUND_BODY = [
     '4. On anything else (the panel closed, a timeout) report it and end without moving the process.',
 ].join('\n');
 
-const GATE_DECISION_BODY = [
+const FINISH_REVIEW_ROUND_BODY = [
+    '**Finish review round** — put the results in front of the user for the review, ${step} of process ${process}.',
+    '',
+    '1. What is under review: ${resultsFile} — every document this step produced or changed that the user is to review (the step\'s prompt names them). Close the MD Browser panels that show older copies of them (round folders; tomAi_listMdBrowserPanels, tomAi_closeMdBrowser with each `panelId`), so only current versions are open.',
+    '2. Tell the user the run waits for them: tomAi_notifyUser with the title `Waiting for you: ${step}` and a message naming the run `${run}` of process ${process}, the step, and the document(s) under review by file name — the review is open in the MD Browser.',
+    '3. One document: make sure its current version is open and in front, and show it with tomAi_askInMdBrowser: `finishReviewRound: true`, the title `Review: ${step}`.',
+    '   Several documents: write the review document `${reviewFile}` in the step\'s round folder (else beside the first document): the review\'s title and position, then one entry per document — a Markdown link relative to it (a space written `%20`), what changed in it this round, its open questions (count and ids) and what to look at. Open each document\'s current version (tomAi_openInMdBrowser, `preserveFocus: true`), then show the review document with tomAi_askInMdBrowser: `finishReviewRound: true`, the title `Review: ${step}`.',
+    '   Keep this file is the user\'s to decide. If the call is refused (no review follows), open the document(s) with tomAi_openInMdBrowser instead and say so.',
+    '4. Wait for the answer. On `finish` the extension has confirmed the review, closed that panel and moved the process on — the next step\'s prompt is queued, or the decision is open: report its `summary` in one line and end your answer. Do not move the process or queue anything yourself.',
+    '5. On anything else (the panel closed, a timeout) report it and end without moving the process.',
+].join('\n');
+
+/** Gate decision before it told the user, through a notification, that the run waits (qr26). */
+const GATE_DECISION_BODY_V1 = [
     '**Gate decision** — put the gate\'s result in front of the user with the decision\'s buttons, ${step} of process ${process}.',
     '',
     '1. The result: ${resultsFile} — each checklist item with pass or fail and why, the answers taken in, and your recommendation (go on, or repeat / gate failed) with its full explanation. Name every file it refers to as a Markdown link relative to it. Close the MD Browser panels that show older copies of it (tomAi_listMdBrowserPanels, tomAi_closeMdBrowser with each `panelId`).',
     '2. Show it with tomAi_askInMdBrowser: `gateDecision: true`, the title `Gate: ${step}` — the buttons are the decision\'s own choices (gate passed / gate failed, go on / repeat). Keep this file is the user\'s to decide. If the call is refused, open the document with tomAi_openInMdBrowser instead, say so, and leave the decision to the PROCESS view (Decide…).',
     '3. Wait for the answer. On a choice (`decisionTaken`) the extension has ended the gate\'s step and taken the decision as Decide… does: report its `summary` in one line and end your answer. Do not move the process or queue anything yourself.',
     '4. On anything else (the panel closed, a timeout) report it and end without moving the process: the decision opens in the PROCESS view once this prompt has ended.',
+].join('\n');
+
+const GATE_DECISION_BODY = [
+    '**Gate decision** — put the gate\'s result in front of the user with the decision\'s buttons, ${step} of process ${process}.',
+    '',
+    '1. The result: ${resultsFile} — each checklist item with pass or fail and why, the answers taken in, and your recommendation (go on, or repeat / gate failed) with its full explanation. Name every file it refers to as a Markdown link relative to it. Close the MD Browser panels that show older copies of it (tomAi_listMdBrowserPanels, tomAi_closeMdBrowser with each `panelId`).',
+    '2. Tell the user the run waits for them: tomAi_notifyUser with the title `Waiting for you: ${step}` and a message naming the run `${run}` of process ${process}, the gate, its result document by file name and your recommendation in a few words — the decision is open in the MD Browser.',
+    '3. Show it with tomAi_askInMdBrowser: `gateDecision: true`, the title `Gate: ${step}` — the buttons are the decision\'s own choices (gate passed / gate failed, go on / repeat). Keep this file is the user\'s to decide. If the call is refused, open the document with tomAi_openInMdBrowser instead, say so, and leave the decision to the PROCESS view (Decide…).',
+    '4. Wait for the answer. On a choice (`decisionTaken`) the extension has ended the gate\'s step and taken the decision as Decide… does: report its `summary` in one line and end your answer. Do not move the process or queue anything yourself.',
+    '5. On anything else (the panel closed, a timeout) report it and end without moving the process: the decision opens in the PROCESS view once this prompt has ended.',
 ].join('\n');
 
 /**
@@ -255,7 +279,8 @@ const PREVIOUS_DEFAULT_BODIES: Partial<Record<string, string[]>> = {
     grillMe: [GRILL_ME_BODY_V1],
     explainInDetail: [EXPLAIN_IN_DETAIL_BODY_V1, EXPLAIN_IN_DETAIL_BODY_V2],
     grillMeDecision: [GRILL_ME_DECISION_BODY_V1, GRILL_ME_DECISION_BODY_V2],
-    finishReviewRound: [FINISH_REVIEW_ROUND_BODY_V2, [
+    gateDecision: [GATE_DECISION_BODY_V1],
+    finishReviewRound: [FINISH_REVIEW_ROUND_BODY_V3, FINISH_REVIEW_ROUND_BODY_V2, [
         '**Finish review round** of step ${step} (process ${process}).',
         '',
         'The review\'s results are in `${resultsFile}`.',
@@ -357,6 +382,7 @@ export const ASSIST_PROMPT_INFO: Record<AssistPromptUse, AssistPromptUseInfo> = 
         defaultId: 'finish-review-round', defaultName: 'Finish review round', defaultBody: FINISH_REVIEW_ROUND_BODY,
         placeholders: {
             process: 'the process id',
+            run: 'the process run the step belongs to (the notification names it)',
             step: 'the review (the user-action step the results are reviewed in)',
             resultsFile: 'the document to review (`the document this step produced` in a process step\'s prompt)',
             reviewFile: 'the name of the review document a review of several documents gets (`review_<phase>_<step>_repetition_<n>_<yyyymmdd_hhmmss>.md`)',
@@ -368,6 +394,7 @@ export const ASSIST_PROMPT_INFO: Record<AssistPromptUse, AssistPromptUseInfo> = 
         defaultId: 'gate-decision', defaultName: 'Gate decision', defaultBody: GATE_DECISION_BODY,
         placeholders: {
             process: 'the process id',
+            run: 'the process run the gate belongs to (the notification names it)',
             step: 'the gate (where the process is)',
             resultsFile: 'the gate\'s result document (`the gate\'s result document` in a process step\'s prompt; the gate\'s prompt names it, e.g. gates/G<n>.md)',
         },
