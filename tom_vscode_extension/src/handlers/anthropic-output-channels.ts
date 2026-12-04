@@ -185,8 +185,6 @@ export function formatToolSummary(
         case 'tomAi_readProjectGuideline':
         case 'tomAi_listProjectGuidelines':
         case 'tomAi_searchProjectGuidelines':
-        case 'tomAi_listPatternPrompts':
-        case 'tomAi_readPatternPrompt':
             return `${name.slice('tomAi_'.length)}(${safeJson(i, 80)})${result ? arrow + truncate(result, 120) : ''}${failedTag}`;
         default: {
             // Fallback: JSON input + truncated result

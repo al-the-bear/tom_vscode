@@ -8,7 +8,6 @@
  *   GF-5 project guidelines under each name, not layered
  *   GF-6 resolving: exact path first, else by name (the workspace's first), and says so
  *   GF-7 the guideline tools on two levels: list, read, search, the found-by-name hook
- *   GF-8 pattern prompts are found under each name, the workspace folder's first
  *   GF-9 the container shape: root al_the_bear/_agent_guidelines, container _copilot_guidelines
  *   GF-10 a rule heading's name: workspace guidelines, root guidelines, root documents, in that order
  *   GF-11 the `§` reference: by number, by title, the brackets, a section that is not there
@@ -37,7 +36,6 @@ import {
     resolveInFiles,
 } from '../guidelineFolders.js';
 import { listGlobalGuidelinesImpl, readGlobalGuidelineImpl, searchGlobalGuidelinesImpl, readProjectGuidelineImpl } from '../../tools/guideline-tools.js';
-import { patternPromptDirs } from '../../tools/pattern-prompts-tools.js';
 
 function tmp(): string {
     return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'guidelines-')));
@@ -160,13 +158,6 @@ describe('guideline levels', () => {
         assert.equal(await readProjectGuidelineImpl(scope, { projectPath: 'pkg', fileName: 'p.md' }), 'pkg new\n');
     });
 
-    test('GF-8: pattern prompts under each name, the workspace folder first', () => {
-        const { root, ws } = twoLevels();
-        put(path.join(root, '_agent_guidelines', 'pattern_prompts', 'commit.md'));
-        put(path.join(ws, '_copilot_guidelines', 'pattern_prompts', 'build.md'));
-        const dirs = patternPromptDirs(ws, guidelineLevels(dirsOf(root, ws))).map((d) => d.relativePath);
-        assert.deepEqual(dirs, ['_copilot_guidelines/pattern_prompts', '../_agent_guidelines/pattern_prompts', '_copilot_tomai/pattern_prompts']);
-    });
 
     test('GF-9: the container shape', () => {
         const atb = tmp();

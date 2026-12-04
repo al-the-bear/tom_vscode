@@ -278,7 +278,7 @@ inline script by hand instead of going through the loader.
    `window.__tomVscodeApi`, call `wireCompletionMessages(webview)`.
 5. **QA:** `source ~/.nvm/nvm.sh; nvm use 25 && npm run compile && npm test &&
    npm run lint:media && npm run typecheck:media`.
-6. **Verify (manual):** `!reinstall_extension` + reload; confirm the panel
+6. **Verify (manual):** `./compile_and_install.sh` + reload; confirm the panel
    renders, its actions work, and completion (if any) works.
 
 ## The MD Browser page and its host

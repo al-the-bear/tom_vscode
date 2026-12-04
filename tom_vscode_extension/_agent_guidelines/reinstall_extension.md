@@ -381,9 +381,10 @@ session:
   `Installing npm dependencies...`, kill the process tree and start the run
   again.
 
-## Pattern prompt
+## After the reload
 
-When the user issues `!!!reload finished` after a reload, the extension changes
-are in effect and you can resume the task. See
+A test reinstall (`reinstall_for_testing.sh`) queues a *Reload finished* prompt at
+the front of the window's run once the reloaded extension is active: the changes
+are in effect, and the agent that reinstalled goes on with its task. See
 [restart_debugging_flow.backup.md](restart_debugging_flow.backup.md) if the
 reload doesn't fix the issue.

@@ -5,8 +5,7 @@
  *
  * An agent runs it with arguments (`tomAi_runVscodeCommandTyped`,
  * `tomAi.createQuest`, `[{ id, name, offerOpen: false }]`): then no input box
- * opens, and nothing is offered when `offerOpen` is false. The pattern prompt
- * `!create quest` does so.
+ * opens, and nothing is offered when `offerOpen` is false.
  */
 
 import * as vscode from 'vscode';

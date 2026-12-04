@@ -153,10 +153,6 @@ export const CATEGORY_MAP: Record<string, string[]> = {
         'tomAi_readPastToolResult',
         'tomAi_searchPastToolResults',
     ],
-    'Pattern Prompts': [
-        'tomAi_listPatternPrompts',
-        'tomAi_readPatternPrompt',
-    ],
     'Planning': [
         'tomAi_enterPlanMode',
         'tomAi_exitPlanMode',

@@ -202,7 +202,7 @@ repository test).
 | `tomAi_notebookEdit` | Insert / replace / delete cells (approval). | 🔁 | ✅ | ⚪ | ⚪ |
 | `tomAi_notebookRun` | Execute cells or the whole notebook. | ✅ | ✅ | ⚪ | ⚪ |
 
-### 4.10 Guidelines and pattern prompts
+### 4.10 Guidelines
 
 Guidelines split into two scopes:
 
@@ -212,7 +212,7 @@ Guidelines split into two scopes:
 
 **Rule headings.** Instruction and guideline files name a rule's detail file in its heading without a path: `## [repo_skills_userguide.md § 5] Reconciles are started by the user` (root `_agent_guidelines/workspace_agents.md` § How the rules are written). `tomAi_readGlobalGuideline` takes that reference as it stands, the brackets included or not: a bare name is looked up in the workspace folder's guidelines, then the root's (nested folders included in both; at each level `_agent_guidelines/` before `_copilot_guidelines/`, then the shorter path), then the root's own documents, and the first match is read (`filesNamed`). A root guideline at the same relative path as a workspace one is overridden, not a duplicate. `§ <n>` (`5`, `3.1`: the heading starting with that number) or `§ <title>` (any case, without its number; else the one heading starting with it) returns only that section, to the next heading of its level, with a line naming the file and the heading; a section that is not there returns the whole file with its headings listed. A name found in more than one place is read from the first, and the answer names the others (file names are meant to be unique across these places).
 
-A requested path (with folders) that does not exist is looked up by its file name (the workspace's first); the file is read and a VS Code warning names the requested and the found path, so the stale path can be corrected where it came from. Pattern prompts are looked up in the levels' `pattern_prompts/` (the workspace folder's first, each under both names), then `_copilot_tomai/pattern_prompts/`.
+A requested path (with folders) that does not exist is looked up by its file name (the workspace's first); the file is read and a VS Code warning names the requested and the found path, so the stale path can be corrected where it came from.
 
 Guidelines are not read from `_copilot_tomai/` or `_copilot_local/`.
 
@@ -224,8 +224,6 @@ Guidelines are not read from `_copilot_tomai/` or `_copilot_local/`.
 | `tomAi_readProjectGuideline` | Read a single project guideline. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_listProjectGuidelines` | List a project's guidelines recursively. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_searchProjectGuidelines` | Grep inside one project's guidelines (both folder names). | ✅ | ✅ | ⚪ | ✅ |
-| `tomAi_listPatternPrompts` | List workspace `!<name>` pattern prompts. | ✅ | ✅ | ✅ | ✅ |
-| `tomAi_readPatternPrompt` | Read a `!<name>` prompt body. | ✅ | ✅ | ✅ | ✅ |
 | `tomAi_getAspectGuidelines` | The guideline aspects (`_ai/aspect_guidelines/`) with their choices, every level's choices for a quest, run, role, todo or queue item, and the selection with the level deciding each aspect, cut at a `level` (read-only). | ⚪ | ⚪ | ⚪ | ⚪ |
 
 **Aspect guideline choices** (gsel4). Each aspect (language, night mode, …; a folder `_ai/aspect_guidelines/<aspect>/` with its `aspect.yaml` and one `<choice>.md` per choice) gets one choice per level, lowest winning: the aspect's default (`aspectDefault`) < workspace (`workspace_aspects.md` / `.yaml` of the Tom root and the workspace folders down to the window's, the nearer winning) < quest default (`aspectGuidelines:` in the quest's shared `config/extension_config.<quest>.yaml`) < window (the per-host `config/extension_config.<host>.<quest>.yaml`, `aspectGuidelines.window`) < run (its queue settings, `runs.<run>.guidelines`) < role type (`role-type.yaml` `guidelines`) < role (`role-config.yaml` `guidelines`) < item (the queue item; a @CHAT send carries its panel's sticky choices, `aspectGuidelines.chat.<panel>`) < todo (the todo's `guidelines`). A level maps an aspect to a choice's short name, a list of choices (replacing the levels below's; every entry with `+`: added to them, `["+react"]`), or `remove` (nothing is sent for it); an aspect a level does not name inherits. Agents set the item and todo levels with the `guidelines` argument of `tomAi_addQueueItem`, `tomAi_updateQueueItem`, `tomAi_sendItemToQuest`, `tomAi_createQuestTodo` and `tomAi_updateQuestTodo` (replaced as a whole; `{}` or `null` removes it; an unknown aspect or choice is refused with the ones there are). The window, run and quest-default levels and the all-windows change are the user's: @T: Set Guideline Choices as Quest Default, @T: Clear Quest Default Guideline Choices, and the guideline selector. `tomAi_getAspectGuidelines` answers `aspects: [{id, label, placement, default?, choices}]`, the stored `levels`, the `level` it cut at and `selection: [{aspect, choice, choices?, fromByChoice?, from, file?, guidelineFile?, conditional?, conditions?, removeWhen?}]` — `choice` the first choice sent, `remove` or `null`, `choices` every one sent when there are several (with `fromByChoice` and `files`), `conditional` whether a `when` / `remove_when` decided it, `conditions: [{choice, when, holds}]` and `removeWhen: {expression, holds}` (evaluated for the context: `prompt.kind` todo with a `todoId`, queue with an `itemId`, else chat), `from` the deciding level (`aspectDefault` for the aspect's default), `file` where the choice's text is (its own text in `_ai/aspect_guidelines/`, or a guideline file `_agent_guidelines/aspects/<aspect>/<choice>.md` of the root or a workspace folder, then `guidelineFile: true`) — plus `ignored: [{level, aspect, choice}]` for entries naming no choice of an aspect, and the store's `problems`; `workspace: {files, sources, problems}` names the workspace level's files, where each entry comes from and its broken paths. The Proceed template's *Work you queue* section tells a process step's agent to name `role` and `guidelines` on the secondary work it queues (a review, a fix in another area, research, a task for another quest) and to leave them out when the work should run like the step, which then runs as the step's role with the guideline choices of its run, role and quest.
@@ -1205,7 +1203,7 @@ Tool descriptions are short: purpose, arguments and the one trap, each at most 1
 - The built-ins go through the profile's **Tool Approval** like the `tomAi_*` tools: under *Always* the writers (`Bash`, `Write`, `Edit`, `MultiEdit`, `NotebookEdit`, `KillShell`) ask, with the command or the file in the approval bar, and *Allow All (session)* covers one tool for the session; the readers (`Read`, `Grep`, `Glob`, `WebFetch`, `WebSearch`, `BashOutput`, the task-list tools, `Task`, …) never ask; a built-in neither list knows asks. Under *Accept edits* the file edits (`Edit`, `Write`, `MultiEdit`, `NotebookEdit` and the `tomAi_*` editors) go through unasked and the send runs in the SDK's `acceptEdits`; `Bash` and the other writers still ask (tests PM-7..9, AE-1..3). A configured `permissionMode` of `acceptEdits` or `auto` would let edits through without asking, so with the built-ins on and *Always* it runs as `default` (`src/utils/agentSdkPermissionMode.ts`; tests PM-5/6, BA-1..4). Queued prompts never ask.
 - Plan mode: `tomAi_enterPlanMode` puts the send in the SDK's own `plan` permission mode and gates the writers (§4.19); the SDK's `ExitPlanMode` is then a proposal the user accepts, like `tomAi_exitPlanMode`.
 - `tomAi_spawnSubagent` is redundant when `Task` is available; keep off.
-- Keep all the ✅-rows on — they're VS Code specific and have no SDK equivalent (editor context, problems, symbols, code actions, git writes, tasks/debug, issues/tests, quest/session todos, chat variables, memory, pattern prompts, guidelines, user interaction).
+- Keep all the ✅-rows on — they're VS Code specific and have no SDK equivalent (editor context, problems, symbols, code actions, git writes, tasks/debug, issues/tests, quest/session todos, chat variables, memory, guidelines, user interaction).
 
 ### 5.0 Tools a request carries
 
@@ -1267,7 +1265,6 @@ Tools are grouped by functional family, one file per family under `src/tools/`:
 | `diagnostics-tools.ts` | Problems panel |
 | `language-service-tools.ts` | Symbol search, navigation, refactor, rename, code actions |
 | `guideline-tools.ts` | Guideline + guideline-index access |
-| `pattern-prompts-tools.ts` | `!<name>` workspace pattern prompts |
 | `vscode-command-tools.ts` | `openFile`, `listCommands`, typed-args meta-tool |
 | `user-interaction-tools.ts` | `askUser`, `askUserPicker` |
 | `workspace-edit-tools.ts` | Transactional multi-file edits (`applyEdit`) |

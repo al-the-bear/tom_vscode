@@ -1491,6 +1491,12 @@ function registerCommands(context: vscode.ExtensionContext) {
 /**
  * Check for test reinstall marker and show reminder notification
  */
+/**
+ * What a test reinstall queues after the reload (reinstall_for_testing.sh marks it): the agent that reinstalled reads
+ * it as the signal that the new build is running and goes on with its task.
+ */
+const RELOAD_FINISHED_PROMPT = 'Reload finished: the reinstalled Tom AI extension is running in this window. Go on with the task that waited for the reload.';
+
 function checkTestReinstallMarker(): void {
     try {
         const markerPath = path.join(os.homedir(), '.vscode-tom-test-reinstall');
@@ -1508,7 +1514,7 @@ function checkTestReinstallMarker(): void {
                 setTimeout(() => {
                     // Queued at the front of the window's run and sent, as the configured reload prompt is.
                     void Promise.all([PromptQueueManager.whenReady(), ProcessStateStore.ready])
-                        .then(([manager]) => manager.queueReloadPrompt('!!!Reload finished'))
+                        .then(([manager]) => manager.queueReloadPrompt(RELOAD_FINISHED_PROMPT))
                         .catch((error) => bridgeLog(`Reload-finished prompt could not be queued: ${error instanceof Error ? error.message : String(error)}`, 'ERROR'));
                     try {
                         fs.unlinkSync(markerPath);

@@ -1,6 +1,6 @@
 /**
  * The files of a new quest ("@T: Create New Quest", handlers/createQuest-handler.ts;
- * the pattern prompt `!create quest` runs the same command). Every file is
+ * agents run the same command with arguments). Every file is
  * empty but for its headings; the quest's one todo defines the quest with the
  * user and writes the overview and the first todos. No vscode here.
  */

@@ -1174,7 +1174,6 @@ import {
 import { GIT_TOOLS } from './git-tools';
 import { PLANNING_TOOLS } from './planning-tools';
 import { NOTEBOOK_TOOLS } from './notebook-tools';
-import { PATTERN_PROMPTS_TOOLS } from './pattern-prompts-tools';
 import { ISSUE_TOOLS } from './issue-tools';
 import { TEST_TOOLS } from './test-tools';
 import { PAST_TOOL_ACCESS_TOOLS } from './past-tool-access-tools';
@@ -1271,7 +1270,6 @@ export const ALL_SHARED_TOOLS: SharedToolDefinition<any>[] = [
     ...GIT_TOOLS,               // git, gitShow, gitExec
     ...PLANNING_TOOLS,          // enterPlanMode, exitPlanMode, spawnSubagent
     ...NOTEBOOK_TOOLS,          // notebookEdit, notebookRun
-    ...PATTERN_PROMPTS_TOOLS,   // listPatternPrompts, readPatternPrompt
     ...ISSUE_TOOLS,             // Issues subpanel: list/get/createIssue, addComment, setStatus, toggleLabel
     ...TEST_TOOLS,              // Tests subpanel (testkit): parallel to ISSUE_TOOLS against testkit repos
     ...PAST_TOOL_ACCESS_TOOLS,    // listPastToolCalls, searchPastToolResults, readPastToolResult

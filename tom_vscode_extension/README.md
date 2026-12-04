@@ -784,9 +784,8 @@ Run the extension host for manual testing: open this project in VS Code, press
 > *installed* VSIX (`~/.vscode/extensions/peter-nicolai-alexis-kyaw.tom-ai-extension-<version>/`;
 > a stack trace pointing there means the extension was not reinstalled since the
 > edit). Repackage + reinstall first (`compile_and_install.sh`; `reinstall_for_testing.sh`
-> also marks it a test reinstall, which queues `!!!Reload finished` at the front of the window's run after the reload), then reload. The workspace's pattern prompt
-> `!reinstall_extension` runs this cycle, and `!reload_finished` signals that the
-> reload is done.
+> also marks it a test reinstall, which queues a *Reload finished* prompt at the front of the window's run after the reload,
+> telling the agent that reinstalled that the new build runs), then reload.
 
 Every compile writes `out/build-info.json` (commit, dirty, build time). A window
 compares the build it runs with the installed one

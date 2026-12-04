@@ -76,7 +76,7 @@ Both accordions behave the same: a click on a section's header opens or closes i
   description; the quest refresh keeps it current. The quest lists show it
   (the todo panel's quest scope, the queue editor's quest picker, QUEST
   MANAGEMENT, `tomAi_listQuests`). Agents run the command with
-  `{ id, name, purpose, offerOpen }` (the `!create quest` pattern prompt does).
+  `{ id, name, purpose, offerOpen }`.
 - **No quest is open:** while the window's workspace is not a quest's (quest
   `default`), @CHAT, @WS and the @TOM views PROCESS, QUEST NOTES, QUEST TODOS,
   SESSIONS and SESSION TODOS show a banner *No quest is open. Open a quest

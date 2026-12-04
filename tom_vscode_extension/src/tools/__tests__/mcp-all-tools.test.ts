@@ -125,7 +125,6 @@ function seedFixture(): void {
         '',
     ].join('\n'));
     put('_copilot_guidelines/index.md', '# Guidelines\n\nThe fixture guidelines.\n');
-    put('_copilot_guidelines/pattern_prompts/continue.md', 'Continue the work.\n');
     put('pkg/_copilot_guidelines/index.md', '# Package guidelines\n');
     put('notes/doc.md', '<!-- docspec: none -->\n# <!--[notes]--> Notes\n\nalpha beta\n\n## <!--[more]--> More\n\ngamma\n');
     // One Anthropic profile on the direct API, one (the default) on the Agent SDK; the direct key variable is
@@ -360,7 +359,6 @@ function inputs(): Record<string, Input> {
         tomAi_listProjectGuidelines: { projectPath: 'pkg' },
         tomAi_searchProjectGuidelines: { projectPath: 'pkg', query: 'Package' },
         tomAi_searchGlobalGuidelines: { query: 'fixture' },
-        tomAi_readPatternPrompt: { name: 'continue' },
         tomAi_listDocuments: { category: 'guidelines' },
         tomAi_listRepositories: { kind: 'code' },
         tomAi_saveMemory: { content: 'a fact from the MCP test' },
