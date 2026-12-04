@@ -34,21 +34,27 @@ export function isTwoPartTemplate(entries: readonly ZipEntry[]): boolean {
     return entries.some((e) => e.path.startsWith('root/')) && entries.some((e) => e.path.startsWith('workspace/'));
 }
 
+/** What only a root (`.tom/tom_root.yaml`) can use: the root's skills and the schemas of their setup (vscimpb212). */
+export const ROOT_ONLY_PATHS: readonly string[] = ['.claude/skills/', '.tom/json-schema/fleet/', '.tom/json-schema/repos/'];
+
 /**
  * The entries of a two-part template as one standalone folder gets them: the
  * root part and the workspace part together (a file both carry — CLAUDE.md,
  * AGENTS.md — taken from the workspace part), without `tom_root.yaml` (a
- * standalone folder is no root), the root token written as `.`, folder entries
- * dropped. A template of one part is answered as it is.
+ * standalone folder is no root) and without the root's skills and their setup
+ * schemas, which find their root by it ({@link ROOT_ONLY_PATHS}); the root token
+ * written as `.`, folder entries dropped. `asRoot`: the root's own window (root
+ * and workspace folder one folder, a root): the skills kept. A template of one
+ * part is answered as it is.
  */
-export function standaloneEntries(entries: readonly ZipEntry[]): ZipEntry[] {
+export function standaloneEntries(entries: readonly ZipEntry[], asRoot = false): ZipEntry[] {
     if (!isTwoPartTemplate(entries)) { return [...entries]; }
     const byPath = new Map<string, ZipEntry>();
     const take = (prefix: string, rewrite: boolean): void => {
         for (const e of entries) {
             if (!e.path.startsWith(prefix) || e.path.endsWith('/')) { continue; }
             const rel = e.path.slice(prefix.length);
-            if (rel === '.tom/tom_root.yaml') { continue; }
+            if (rel === '.tom/tom_root.yaml' || (!asRoot && ROOT_ONLY_PATHS.some((p) => rel.startsWith(p)))) { continue; }
             const data = rewrite && rel.endsWith('.md') && e.data.includes(TEMPLATE_ROOT_TOKEN)
                 ? Buffer.from(e.data.toString('utf8').split(TEMPLATE_ROOT_TOKEN).join('.'), 'utf8')
                 : e.data;
@@ -178,6 +184,11 @@ export function entryTarget(targetDir: string, entryPath: string): string | unde
     return path.join(targetDir, ...parts);
 }
 
+/** An executable entry (a skill's script, vscimpb212) is written executable; Windows has no such bit. */
+export function markExecutable(file: string, entry: { executable?: boolean }): void {
+    if (entry.executable && process.platform !== 'win32') { fs.chmodSync(file, 0o755); }
+}
+
 /**
  * Write `entries` into `targetDir`. A file that does not exist is written; for
  * one that exists `askExisting` decides, until an "all" answer settles every
@@ -206,11 +217,13 @@ export async function unpackTemplate(
             if (choice === 'skipAll') { forAll = 'skip'; choice = 'skip'; }
             if (choice === 'skip') { result.skipped.push(entry.path); continue; }
             fs.writeFileSync(file, entry.data);
+            markExecutable(file, entry);
             result.overwritten.push(entry.path);
             continue;
         }
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(file, entry.data);
+        markExecutable(file, entry);
         result.written.push(entry.path);
     }
     return result;

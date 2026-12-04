@@ -152,8 +152,9 @@
   placeholder panels of a folder without `.tom/` and at the top of the Status
   Page)
 - `tomAi.updateWorkspaceGuidelines` — Update Workspace Guidelines: the
-  workspace's guidelines (root and workspace folder) from the template, after
-  an analysis; keep your changes, overwrite all, or reset
+  workspace's guidelines (root and workspace folder) and the root's skills
+  from the template, after an analysis; keep your changes, overwrite all, or
+  reset
 - `tomAi.migrateAiFormats` — @T: Migrate _ai Formats: the page Upgrade the
   workspace (the `_ai` format migration: a dry run, the warning, Migrate now);
   opens by itself, and is the button **Upgrade the workspace…** of every
@@ -173,7 +174,7 @@
 - **Setup New Workspace Folder** (`tomAi.setupWorkspaceFolder`): the
   workspace template into a folder, as a new root with a first workspace
   folder, a new root alone, a workspace folder in an existing root (then the
-  offer to update the root's guidelines), a standalone folder, or a clone of a
+  offer to update the root's guidelines and skills), a standalone folder, or a clone of a
   workspace from its `repos.yaml` (the root repository or a list with the
   template, then the repo quests and the repositories to clone, the links);
   the Agent State from the template, a cloned repository or a linked clone;
@@ -181,6 +182,7 @@
   Skip All, Cancel); then the configuration to adapt and what to open. An
   interrupted setup is offered at the next start: continue or start over.
 - **Update Workspace Guidelines** (`tomAi.updateWorkspaceGuidelines`): the
+  guidelines and the root's skills; the
   analysis (new, newer, changed by you, not in the template), then keep your
   changes (default), overwrite all, or overwrite all and delete unknown
   guidelines; the record `.tom/workspace_template_files.json`.

@@ -19,6 +19,12 @@
  *   - CLAUDE.md, and AGENTS.md as a generic stub the build writes (ROOT_AGENTS_STUB)
  *   - _ai/roles/, role-types/, processes/, schemas/, format-version.yaml,
  *     quests/tomai_introduction/ (without the files its use on this machine writes)
+ *   - the root's skills, `.claude/skills/` (vscimpb212: README, install.sh, `_lib`, every `tom_` skill folder with
+ *     `tom_setup_workspace`; `node_modules` and `__pycache__` left out), and the schemas they validate
+ *     against, `.tom/json-schema/fleet/` and `.tom/json-schema/repos/`. The skills read the workspace's own
+ *     setup — `.tom/fleet.yaml` (its machines) and `repos.yaml` (its repositories, the root URL) — which the
+ *     template never carries (SETUP_FILES): every skill but tom_clone and tom_setup_workspace stops without it
+ *     and names /tom_setup_workspace. An executable source file is packed executable (mode 0755).
  * **`workspace/`**, read from a workspace folder (`--workspace`; default three
  * levels above this extension, the container):
  *   - an empty .tom/
@@ -42,6 +48,13 @@
  * workspace guidelines, the root's guidelines or the root's documents, a root-part
  * file in the root's — the lookup tomAi_readGlobalGuideline makes. One that names
  * nothing stops the build.
+ *
+ * No packed skill may name this fleet (checkPrivateNames, over the skills and their schemas): the private names of
+ * the building root's own
+ * `.tom/fleet.yaml` — its hosts, users, addresses, roots, `private_names` — as the skills' own release check
+ * derives them (`python3 .claude/skills/_lib/fleet_setup.py private-re <root>`); the generic placeholder
+ * `/Users/me/` of the skills' examples is allowed. A root without that file, or without python3, has no
+ * names to check, and the build says so.
  *
  * Before writing, every file is checked: inside its part's list, nothing personal
  * or machine-bound (`config/extension_config.<host>.<quest>.yaml`, `session-todo.*`, a
@@ -138,6 +151,10 @@ function partSources(rootDir) {
             { path: '_ai/format-version.yaml', kind: 'file' },
             // A quest that is used on this machine collects files of its use: left out, not refused.
             { path: '_ai/quests/tomai_introduction', kind: 'dir', optional: true, leaveOutUse: true },
+            // The root's skills (vscimpb212) and the schemas they validate the workspace's setup files against.
+            { path: '.claude/skills', kind: 'dir', optional: true },
+            { path: '.tom/json-schema/fleet', kind: 'dir', optional: true },
+            { path: '.tom/json-schema/repos', kind: 'dir', optional: true },
         ],
         workspace: [
             { path: '.tom', kind: 'emptyDir' },
@@ -309,6 +326,89 @@ const PERSONAL_PATH_RULES = [
     { re: /(^|\/)history\//, what: 'a history folder' },
 ];
 
+/**
+ * A workspace's own setup (vscimpb212): what the skills read of the user's machines and repositories. Never packed,
+ * whatever the lists say.
+ */
+const SETUP_FILES = new Set(['.tom/fleet.yaml', '.tom/machine_id', 'repos.yaml']);
+
+/**
+ * What the private-name check reads (vscimpb212): the packed skills and the schemas they validate against. The other
+ * parts of the template still name this fleet in places (the `_ai/schemas` tools' comments, a few guidelines); they
+ * are cleaned up on their own (vscimpb213) before the check takes in the whole template.
+ */
+const PRIVATE_NAME_SCOPE = /^root\/(\.claude\/skills\/|\.tom\/json-schema\/(fleet|repos)\/)/;
+
+/** The generic placeholder of the skills' examples (`/Users/me/Code/root`), allowed by the private-name check. */
+const PRIVATE_NAME_PLACEHOLDERS = [/^\/Users\/me\/$/];
+
+/**
+ * The private names of the building root's fleet as one regular expression (vscimpb212): the skills' own derivation
+ * from `.tom/fleet.yaml` (`fleet_setup.py private-re`, what tom_release refuses). Undefined, with the reason, when
+ * the root has no fleet file, no skills or no python3.
+ * @returns {{ re?: RegExp, reason?: string }}
+ */
+function privateNamesOf(rootDir) {
+    const script = path.join(rootDir, '.claude', 'skills', '_lib', 'fleet_setup.py');
+    if (!fs.existsSync(path.join(rootDir, '.tom', 'fleet.yaml'))) { return { reason: 'the root has no .tom/fleet.yaml' }; }
+    if (!fs.existsSync(script)) { return { reason: 'the root has no .claude/skills/_lib/fleet_setup.py' }; }
+    try {
+        const out = require('child_process').execFileSync('python3', [script, 'private-re', rootDir], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+        return out ? { re: new RegExp(out) } : { reason: 'the fleet file names no private names' };
+    } catch (e) {
+        return { reason: `fleet_setup.py private-re failed: ${String(e.message || e).split('\n')[0]}` };
+    }
+}
+
+/**
+ * The packed text files that name this fleet (vscimpb212): each line matching `re` (the placeholder aside).
+ * @param {Array<{ path: string, data: Buffer }>} entries
+ * @param {RegExp | undefined} re
+ */
+function checkPrivateNames(entries, re) {
+    if (!re) { return []; }
+    const global = new RegExp(re.source, re.flags.includes('g') ? re.flags : `${re.flags}g`);
+    const findings = [];
+    for (const e of entries) {
+        if (e.path.endsWith('/') || !PRIVATE_NAME_SCOPE.test(e.path) || !TEXT_EXTENSIONS.has(path.extname(e.path))) { continue; }
+        e.data.toString('utf8').split('\n').forEach((line, i) => {
+            for (const m of line.matchAll(global)) {
+                if (PRIVATE_NAME_PLACEHOLDERS.some((p) => p.test(m[0]))) { continue; }
+                findings.push(`${e.path}:${i + 1}: names this fleet (${m[0]})`);
+                return;
+            }
+        });
+    }
+    return findings;
+}
+
+/** The skills' Markdown whose links may name the root's own documents (vscimpb212). */
+const SKILLS_MARKDOWN = /^root\/\.claude\/skills\/.+\.md$/;
+
+/**
+ * A link in the skills' Markdown to a file the template does not carry (the root's own documents, its setup files)
+ * is written as its text: the skills' documentation names them, a new root has none of them (vscimpb212).
+ * @param {Array<{ path: string, data: Buffer }>} entries all entries of the template
+ */
+function unlinkUnpacked(entries) {
+    const all = new Set(entries.map((e) => e.path.replace(/\/$/, '')));
+    for (const e of entries) {
+        if (!SKILLS_MARKDOWN.test(e.path)) { continue; }
+        let fence = false;
+        const lines = e.data.toString('utf8').split('\n').map((line) => {
+            if (/^\s*```/.test(line)) { fence = !fence; return line; }
+            if (fence) { return line; }
+            return line.replace(/\[([^\]]*)\]\(([^)#\s]+)(#[^)]*)?\)/g, (whole, label, target) => {
+                if (/^[a-z]+:/i.test(target)) { return whole; }
+                const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(e.path), decodeURI(target))).replace(/\/$/, '');
+                if (all.has(resolved) || [...all].some((p) => p.startsWith(`${resolved}/`))) { return whole; }
+                return label;
+            });
+        });
+        e.data = Buffer.from(lines.join('\n'), 'utf8');
+    }
+}
+
 /** Literal secrets: the config names environment variables instead. */
 const SECRET_RULES = [
     { re: /sk-ant-[A-Za-z0-9_-]{20,}/, what: 'an Anthropic API key (sk-ant-…)' },
@@ -395,7 +495,7 @@ function writeZip(entries) {
         central.writeUInt32LE(body.length, 20);
         central.writeUInt32LE(e.data.length, 24);
         central.writeUInt16LE(name.length, 28);
-        central.writeUInt32LE((0o100644 << 16) >>> 0, 38);
+        central.writeUInt32LE(((e.executable ? 0o100755 : 0o100644) << 16) >>> 0, 38);
         central.writeUInt32LE(offset, 42);
         centrals.push(central, name);
         offset += local.length + name.length + body.length;
@@ -552,6 +652,7 @@ function isAllowed(rel, sources) {
 function checkTemplate(entries, sources = partSources(findRoot(EXT_ROOT) ?? DEFAULT_WORKSPACE)) {
     const findings = [];
     for (const e of entries) {
+        if (SETUP_FILES.has(e.path.replace(/^(root|workspace)\//, ''))) { findings.push(`${e.path}: the workspace's own setup (never in the template)`); continue; }
         if (!isAllowed(e.path, sources)) { findings.push(`${e.path}: outside the template's list`); continue; }
         for (const rule of PERSONAL_PATH_RULES) {
             if (rule.re.test(e.path)) { findings.push(`${e.path}: ${rule.what}`); }
@@ -639,7 +740,9 @@ function buildTemplate(rootDir, workspaceDir) {
         for (const f of p.files) {
             try {
                 const data = f.generated !== undefined ? Buffer.from(f.generated, 'utf8') : templateFileData(f.path, fs.readFileSync(path.join(dir, f.path)), p.excluded, part, p.rewrites, rootRelOf);
-                entries.push({ path: `${part}/${f.path}`, data });
+                // A script of the skills is run as it is: its executable bit travels (vscimpb212).
+                const executable = f.generated === undefined && (fs.statSync(path.join(dir, f.path)).mode & 0o111) !== 0;
+                entries.push({ path: `${part}/${f.path}`, data, ...(executable ? { executable: true } : {}) });
             } catch (e) { markerErrors.push(`${part}/${e.message}`); }
         }
     }
@@ -655,10 +758,13 @@ function buildTemplate(rootDir, workspaceDir) {
     };
     entries.push({ path: TEMPLATE_INFO_PATH, data: Buffer.from(`${JSON.stringify(info, null, 2)}\n`, 'utf8') });
     entries.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-    const findings = [...checkTemplate(entries, sources), ...checkRuleBrackets(entries)];
+    unlinkUnpacked(entries);
+    const privateNames = privateNamesOf(rootDir);
+    const findings = [...checkTemplate(entries, sources), ...checkRuleBrackets(entries), ...checkPrivateNames(entries, privateNames.re)];
     if (findings.length > 0) { return { ok: false, errors: findings }; }
     return {
         ok: true, zip: writeZip(entries), files: entries.map((e) => e.path), info,
+        privateNameCheck: privateNames.re ? 'checked' : `not checked: ${privateNames.reason}`,
         skipped: [...parts.root.skipped, ...parts.workspace.skipped], leftOut: [...parts.root.leftOut, ...parts.workspace.leftOut],
     };
 }
@@ -689,6 +795,7 @@ function main() {
     console.log(`✅ Workspace template (${TEMPLATE_TYPE}, v${TEMPLATE_VERSION}): root/ ${result.info.parts.root.length} files, workspace/ ${result.info.parts.workspace.length} entries, ${(result.zip.length / 1024).toFixed(0)} KB → ${args.out}`);
     for (const s of result.skipped) { console.log(`   ℹ not there yet, left out: ${s}`); }
     if (result.leftOut.length > 0) { console.log(`   ℹ left out ${result.leftOut.length} file(s) of the introduction quest's use on this machine (history, session todos, host config, process state)`); }
+    console.log(`   ℹ private names of the root's fleet: ${result.privateNameCheck}`);
     if (args.copyTo) {
         const copy = path.join(args.copyTo, path.basename(args.out));
         fs.copyFileSync(args.out, copy);
@@ -700,7 +807,7 @@ function main() {
 module.exports = {
     partSources, findRoot, QUEST_USE_RULES, CONFIG_PATH, EXCLUDED_PATHS, ROOT_AGENTS_STUB, WORKSPACE_ROOT_TOKEN, TEMPLATE_VERSION,
     genericConfig, stripWorkspaceSpecific, dropLinksTo, rewriteLinks, rewriteImports, templateFileData, tokenizeRootImport, withRootIndexLink, TEMPLATE_INFO_PATH, TEMPLATE_TYPE,
-    collectPart, checkTemplate, checkRuleBrackets, isAllowed, writeZip, buildTemplate, crc32,
+    collectPart, checkTemplate, checkRuleBrackets, checkPrivateNames, unlinkUnpacked, privateNamesOf, SETUP_FILES, isAllowed, writeZip, buildTemplate, crc32,
 };
 
 if (require.main === module) {

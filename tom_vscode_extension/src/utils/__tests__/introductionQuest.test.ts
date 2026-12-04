@@ -7,7 +7,8 @@
  *        the overview is Active and the setup command finds its workspace file
  *   IQ-2 the overview describes the features in order (AI and workspace first, DartScript last), each with a link
  *        to its page; every relative link of the quest's Markdown files resolves
- *   IQ-3 the todos: valid against the todo schema; intro1-3 are user actions; the walk `intro*` takes the tour
+ *   IQ-3 the todos: valid against the todo schema; intro1-3 and intro11 (set up the workspace for the root's skills,
+ *        pointing to /tom_setup_workspace) are user actions; the walk `intro*` takes the tour
  *        in number order and passes the user actions; the practice todos the tour creates are outside it
  *   IQ-4 the README names it as the starting quest; the template build carries it
  */
@@ -83,8 +84,11 @@ describe('the quest tomai_introduction', () => {
         const todos = doc.todos;
         const source = todos.map((t) => ({ id: t.id, title: t.title, status: t.status, userAction: t.user_action === true }));
         const walk = collectPrefixTodos('intro', source);
-        assert.deepEqual(walk.map((e) => e.index), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 'every todo, in number order');
-        assert.deepEqual(walk.filter((e) => e.userAction).map((e) => e.index), [1, 2, 3], 'the user actions');
+        assert.deepEqual(walk.map((e) => e.index), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], 'every todo, in number order');
+        assert.deepEqual(walk.filter((e) => e.userAction).map((e) => e.index), [1, 2, 3, 11], 'the user actions');
+        const setup = todos.find((t) => t.id.startsWith('intro11_'))!;
+        assert.equal(setup.title, 'Set up the workspace');
+        assert.match(setup.description, /\/tom_setup_workspace/);
         assert.equal(pickNextTodoForIteration('intro*', source)?.index, 4, 'the walk passes the user actions');
         const practice = todos.find((t) => t.id.startsWith('intro6'))!.description;
         assert.match(practice, /`practice1` and `practice2`/);

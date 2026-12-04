@@ -161,9 +161,13 @@ It runs end to end:
    extension alone.
 7. Builds the workspace template (`npm run template:build`) in two parts: `root/`
    (the root's `.tom`, guidelines with the shared `workspace_agents.md`,
-   CLAUDE.md, an AGENTS.md stub and the generic `_ai` folders) and `workspace/`
+   CLAUDE.md, an AGENTS.md stub, the root's skills `.claude/skills/` with the
+   fleet and repos schemas, and the generic `_ai` folders) and `workspace/`
    (a workspace folder's `.tom`, AGENTS.md, CLAUDE.md and guidelines), checked
-   for personal files and literal secrets, as `resources/workspace_template.zip`
+   for personal files, literal secrets, the root's own setup (`.tom/fleet.yaml`,
+   `.tom/machine_id`, `repos.yaml`: never packed) and, in the skills and their
+   schemas, the private names of the building root's fleet
+   (`fleet_setup.py private-re`), as `resources/workspace_template.zip`
    (in the VSIX) and a copy beside it.
 8. Packages the VSIX (bundling only the host `tom_bs`, `tomspecs` and the build tools),
    checks that it is self-contained (`scripts/check-vsix-contents.cjs`: the SOM
@@ -432,7 +436,7 @@ Status Page, beside **Create new quest**): it unpacks the workspace template the
 - **A new root alone**: the root only (`.tom/tom_root.yaml`, the shared guidelines, `_ai`); workspace
   folders are added below it later with the next setup.
 - **A workspace folder in an existing root**: the folder must lie inside a root (else the setup refuses);
-  its `_ai` is linked to the root's. Then it offers to update the root's guidelines from this template.
+  its `_ai` is linked to the root's. Then it offers to update the root's guidelines and skills from this template.
 - **A standalone workspace folder**: root and workspace folder in one, without `tom_root.yaml`.
 - **Clone a workspace**: a root from a workspace's repository list (`repos.yaml`) — its root repository cloned
   into an empty folder, or the template's root part with a `repos.yaml` you pick; then the repo-based quests you
@@ -455,6 +459,10 @@ Status Page, beside **Create new quest**): it unpacks the workspace template the
   `[file.md § n]` names no file inside it. Each folder records what the template wrote of its guidelines
   (`.tom/workspace_template_files.json`); **@T: Update Workspace Guidelines** later brings them up to a newer
   extension's template, after an analysis, keeping the files you changed unless you overwrite all (or reset).
+- **The root's skills** (`.claude/skills/`) come with the root part, executable, without the root's own setup:
+  every skill but `tom_clone` and `tom_setup_workspace` stops until `/tom_setup_workspace` has written
+  `.tom/fleet.yaml` (the introduction quest's todo **Set up the workspace**). The guidelines update covers them
+  at the root level too.
 - **Adapt the configuration afterwards.** `.tom/tom_vscode_extension.json`
   comes from the machine the VSIX was built on: its bridge profiles' paths,
   `bridge.executables`, the Local LLM endpoint and the name of the API key's

@@ -22,13 +22,14 @@ Both accordions behave the same: a click on a section's header opens or closes i
 - **Setup New Workspace Folder** (`@T: Setup New Workspace Folder`; also the
   button on the panels of a folder without `.tom/` and at the top of the Status
   Page, beside **Create new quest**) unpacks the workspace template the VSIX carries — a root part (the
-  configuration, the root guidelines with the shared `workspace_agents.md`, CLAUDE.md, AGENTS.md, the `_ai`
-  roles, processes, schemas and prompts, the starting quest `tomai_introduction`) and a workspace part (its
+  configuration, the root guidelines with the shared `workspace_agents.md`, CLAUDE.md, AGENTS.md, the root's
+  skills `.claude/skills/` with the schemas of their setup, the `_ai` roles, processes, schemas and prompts, the
+  starting quest `tomai_introduction`) and a workspace part (its
   `.tom`, AGENTS.md, CLAUDE.md, guidelines) — as one of five setups: **a new root with a first workspace
   folder** (the root in the folder you pick, the workspace folder in a named subfolder, its `_ai` linked to the
   root's), **a new root alone** (the root only; add workspace folders below it later), **a workspace folder in
   an existing root** (refused unless a folder above has `.tom/tom_root.yaml`; its `_ai` linked to the root's;
-  then it offers to update the root's guidelines from this template, see *Update Workspace Guidelines* below)
+  then it offers to update the root's guidelines and skills from this template, see *Update Workspace Guidelines* below)
   or **a standalone workspace folder** (both in one folder, no `tom_root.yaml`), or **Clone a workspace** (below).
   A new root, a standalone folder and a clone ask where the **Agent State** (`_ai`) comes from: **a new Agent
   State from the template**, **Clone an existing Agent State repository** (its git URL; cloned into `_ai`, the
@@ -44,8 +45,12 @@ Both accordions behave the same: a click on a section's header opens or closes i
   window closed, a clone failed), the next start asks **Continue the setup** — it goes on after the last step done,
   without asking again, and asks only about files that differ from the template's — or **Start over**. The template carries every
   level's guidelines: the root's shared rules with the files their rule headings point to, and the workspace
-  folder's own; it is only built when every rule heading's `[file.md § n]` names a file inside it. Each folder
-  set up records what the template wrote of its guidelines (`.tom/workspace_template_files.json`). Every `.code-workspace` it and **Create new quest** write sets `chat.useAgentsMdFile`
+  folder's own; it is only built when every rule heading's `[file.md § n]` names a file inside it. The root's
+  skills come without the root's own setup — the machines of `.tom/fleet.yaml` and the repository list
+  `repos.yaml` are never in the template — so every skill but `tom_clone` and `tom_setup_workspace` stops with
+  `<root>/.tom/fleet.yaml is missing - run /tom_setup_workspace ...` until you run `/tom_setup_workspace` (the
+  introduction quest's todo **Set up the workspace**); their scripts are written executable. Each folder
+  set up records what the template wrote of its guidelines and skills (`.tom/workspace_template_files.json`). Every `.code-workspace` it and **Create new quest** write sets `chat.useAgentsMdFile`
   and keeps the generated and churning folders of every language (build output, dependency and tool caches,
   test output, `.git` objects and logs, the quest trails and `_ai/local`) out of the file watcher and search,
   the noisiest caches out of the Explorer: a quest window opens the whole root, and without them a burst of
@@ -65,12 +70,16 @@ Both accordions behave the same: a click on a section's header opens or closes i
   what to open: the introduction quest or the folder, each in a new window, or
   stay here.
 - **Update Workspace Guidelines** (`@T: Update Workspace Guidelines`; also Extension Tools) — brings the
-  guidelines of the window's workspace up to the template this extension carries: the root's from its root
-  part, the workspace folder's from its workspace part, a standalone folder's from both. It shows the analysis
+  guidelines of the window's workspace up to the template this extension carries, and the root's skills
+  (`.claude/skills/`) with them: the root's guidelines and skills from its root part, the workspace folder's
+  guidelines from its workspace part, a standalone folder's from both (a workspace folder's own skills are never
+  touched). It shows the analysis
   first — per level every file that is new in the template, newer in the template (and unchanged by you),
   changed by you, or not in the template — then asks: **Update, keeping the files you changed** (the default),
-  **Overwrite all with the template**, or **Overwrite all and delete unknown guidelines** (a reset). Only the
-  guidelines folders are touched; what it writes is recorded in `.tom/workspace_template_files.json`, which is
+  **Overwrite all with the template**, or **Overwrite all and delete unknown guidelines** (a reset, which also
+  deletes the root's skills the template does not have). Only the guidelines folders and the root's skills are
+  touched (never their caches and installed packages, `__pycache__`, `node_modules`); a script is written
+  executable; what it writes is recorded in `.tom/workspace_template_files.json`, which is
   how a later update tells your changes from the template's. A folder set up before the record existed has
   none: every file that differs counts as yours until you overwrite.
 - **AI workspaces** — one `_ai` folder serves several workspace folders (e.g.

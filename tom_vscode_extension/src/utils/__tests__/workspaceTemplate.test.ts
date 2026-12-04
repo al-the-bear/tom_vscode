@@ -32,7 +32,9 @@
  *        links point into the root part)
  *   WT-12 the console Markdown guideline is generic in the template
  *   WT-13 the standalone check (BP-22): the rules a folder gets — CLAUDE.md, AGENTS.md, workspace_agents.md — name
- *        no fleet skill and need no root CLAUDE.md: the workspace CLAUDE.md imports the shared file itself
+ *        no fleet skill and need no root CLAUDE.md: the workspace CLAUDE.md imports the shared file itself; the root's
+ *        skills, unpacked into a new root without its setup, stop (exit 2) naming the missing `.tom/fleet.yaml` and
+ *        /tom_setup_workspace, which itself runs and reports the setup incomplete
  *   WT-14 today's Setup unpacks the two parts as one standalone folder: root and workspace together, the workspace's
  *        CLAUDE.md / AGENTS.md winning, no tom_root.yaml, the token written as `.` so the import resolves
  *   WT-17 every rule heading's bracket (`## [file.md § n]`) in the packed Markdown names a file inside the template
@@ -41,6 +43,16 @@
  *        names nothing refuses the build
  *   WT-18 built from this tree: both parts carry their guidelines (the root's shared rules and their detail files, the
  *        workspace's own) and every bracket resolves
+ *   WT-19 the root's skills (vscimpb212): `.claude/skills/` packed into the root part without `__pycache__`,
+ *        `node_modules` and `.pyc`, with the fleet and repos schemas; a script's executable bit travels through the zip;
+ *        the root's own setup (`.tom/fleet.yaml`, `.tom/machine_id`, `repos.yaml`) is never packed, and refused when it
+ *        appears in the entries; a link in the skills' Markdown to a file the template does not carry is its text
+ *   WT-20 the private-name check: a packed skill or schema line naming the building root's fleet (hosts, users, URLs,
+ *        owners, as `fleet_setup.py private-re` derives them) refuses the build, the `/Users/me/` placeholder aside;
+ *        files outside the skills and schemas are not checked; without a fleet file the build says it was not checked;
+ *        built from this tree it is checked and clean
+ *   WT-21 built from this tree: the introduction quest carries the "Set up the workspace" todo pointing to
+ *        /tom_setup_workspace, and the root part carries that skill
  */
 
 import test, { describe } from 'node:test';
@@ -59,13 +71,16 @@ const EXT = path.resolve(__dirname, '..', '..', '..');
 const WS = path.resolve(EXT, '..', '..', '..');
 const SCRIPT = path.join(EXT, 'scripts', 'build-workspace-template.cjs');
 interface Entry { path: string; data: Buffer }
-type Build = { ok: true; zip: Buffer; files: string[]; skipped: string[]; leftOut: string[]; info: Record<string, unknown> } | { ok: false; errors: string[] };
+type Build = { ok: true; zip: Buffer; files: string[]; skipped: string[]; leftOut: string[]; info: Record<string, unknown>; privateNameCheck: string } | { ok: false; errors: string[] };
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const tpl = require(SCRIPT) as {
     findRoot(from: string): string | undefined;
     buildTemplate(root: string | undefined, ws: string): Build;
     checkTemplate(entries: Entry[], sources?: unknown): string[];
     checkRuleBrackets(entries: Entry[]): string[];
+    checkPrivateNames(entries: Entry[], re: RegExp | undefined): string[];
+    privateNamesOf(root: string): { re?: RegExp; reason?: string };
+    SETUP_FILES: Set<string>; // eslint-disable-line @typescript-eslint/naming-convention -- the script's constant
     CONFIG_PATH: string; // eslint-disable-line @typescript-eslint/naming-convention -- the script's constant
     TEMPLATE_INFO_PATH: string; // eslint-disable-line @typescript-eslint/naming-convention -- the script's constant
     ROOT_AGENTS_STUB: string; // eslint-disable-line @typescript-eslint/naming-convention -- the script's constant
@@ -222,6 +237,7 @@ describe('the workspace template in two parts', () => {
         fs.mkdirSync(path.join(root, '_ai', 'processes'));
         fs.writeFileSync(path.join(root, '_ai', 'processes', 'x.md'), 'x\n');
         assert.deepEqual((tpl.buildTemplate(root, ws) as { skipped: string[] }).skipped, ['root/_agent_guidelines/aspects', 'root/workspace_aspects.md', 'root/workspace_aspects.yaml', 'root/CLAUDE-aspects-template.md', 'root/_ai/aspect_guidelines', 'root/_ai/quests/tomai_introduction',
+            'root/.claude/skills', 'root/.tom/json-schema/fleet', 'root/.tom/json-schema/repos',
             'workspace/workspace_aspects.md', 'workspace/workspace_aspects.yaml', 'workspace/CLAUDE-aspects-template.md']);
         assert.match((tpl.buildTemplate(undefined, ws) as { errors: string[] }).errors[0], /no root: no folder with \.tom\/tom_root\.yaml above the extension \(pass --root\)/);
         fs.rmSync(root, { recursive: true, force: true });
@@ -419,6 +435,86 @@ describe('the workspace template in two parts', () => {
         assert.deepEqual(tpl.checkRuleBrackets(readZip((r as { zip: Buffer }).zip).map((x) => ({ path: x.path, data: Buffer.from(x.data) }))), []);
     });
 
+    test('WT-19: the root\'s skills packed, executable, without the root\'s own setup', () => {
+        const f = fixture();
+        f.put('.claude/skills/README.md', '# Skills\n\nSee [`../../repo_skills.md`](../../repo_skills.md), [the lib](_lib/core_lib.sh), [x](tom_x/) and [web](https://example.com).\n\n```\n[k](../../nope.md)\n```\n');
+        f.put('.claude/skills/_lib/core_lib.sh', '# lib\n');
+        f.put('.claude/skills/tom_x/SKILL.md', '# tom_x\n');
+        f.put('.claude/skills/tom_x/tom_x.sh', '#!/usr/bin/env bash\necho x\n');
+        fs.chmodSync(path.join(f.root, '.claude/skills/tom_x/tom_x.sh'), 0o755);
+        f.put('.claude/skills/_lib/__pycache__/core.cpython-313.pyc', 'bytes');
+        f.put('.claude/skills/_lib/node_modules/dep/index.js', 'x');
+        f.put('.claude/skills/_lib/old.pyc', 'bytes');
+        f.put('.tom/json-schema/fleet/fleet.schema.json', '{}\n');
+        f.put('.tom/json-schema/repos/repos.schema.json', '{}\n');
+        f.put('.tom/fleet.yaml', 'version: 1\n');
+        f.put('.tom/machine_id', 'alpha\n');
+        f.put('repos.yaml', 'root:\n  url: git@example.com:me/root.git\n');
+        const r = tpl.buildTemplate(f.root, f.ws);
+        assert.ok(r.ok, r.ok ? '' : r.errors.join('\n'));
+        const packed = names(r).filter((n) => /^root\/(\.claude|\.tom\/json-schema\/(fleet|repos)|\.tom\/fleet|\.tom\/machine_id|repos\.yaml)/.test(n));
+        assert.deepEqual(packed, [
+            'root/.claude/skills/README.md', 'root/.claude/skills/_lib/core_lib.sh', 'root/.claude/skills/tom_x/SKILL.md', 'root/.claude/skills/tom_x/tom_x.sh',
+            'root/.tom/json-schema/fleet/fleet.schema.json', 'root/.tom/json-schema/repos/repos.schema.json',
+        ], 'no cache, no installed packages, no setup file');
+        const entries = readZip((r as { zip: Buffer }).zip);
+        assert.deepEqual(entries.filter((e) => e.executable).map((e) => e.path), ['root/.claude/skills/tom_x/tom_x.sh'], 'the script\'s exec bit, read back from the zip');
+        assert.equal(r.privateNameCheck, 'not checked: the root has no .claude/skills/_lib/fleet_setup.py');
+        assert.equal(text(r, 'root/.claude/skills/README.md'), '# Skills\n\nSee `../../repo_skills.md`, [the lib](_lib/core_lib.sh), [x](tom_x/) and [web](https://example.com).\n\n```\n[k](../../nope.md)\n```\n',
+            'a link to a root document the template does not carry is its text; fenced code as it is');
+        for (const setup of tpl.SETUP_FILES) {
+            assert.deepEqual(tpl.checkTemplate([{ path: `root/${setup}`, data: Buffer.from('x') }]), [`root/${setup}: the workspace's own setup (never in the template)`]);
+        }
+        fs.rmSync(f.root, { recursive: true, force: true });
+    });
+
+    const fleetSetup = ROOT ? path.join(ROOT, '.claude', 'skills', '_lib', 'fleet_setup.py') : '';
+    const hasPython = spawnSync('python3', ['-c', 'import yaml'], { encoding: 'utf8' }).status === 0;
+    test('WT-20: the private-name check over the skills and schemas', { skip: fleetSetup && fs.existsSync(fleetSetup) && hasPython ? false : 'no fleet_setup.py or no python3 with PyYAML' }, () => {
+        const re = /\bcarol@|\balpha\b|\/Users\/[a-z]+\//;
+        const e = (p: string, t: string): Entry => ({ path: p, data: Buffer.from(t) });
+        assert.deepEqual(tpl.checkPrivateNames([
+            e('root/.claude/skills/tom_x/tom_x.sh', 'ssh carol@10.0.0.1\nok\n'),
+            e('root/.claude/skills/tom_x/SKILL.md', 'e.g. "/Users/me/Code/root"\n'),
+            e('root/.tom/json-schema/fleet/fleet.schema.json', '{"examples": ["alpha"]}\n'),
+            e('root/_agent_guidelines/x.md', 'alpha\n'),
+            e('root/.claude/skills/tom_x/logo.png', 'alpha'),
+        ], re), [
+            'root/.claude/skills/tom_x/tom_x.sh:1: names this fleet (carol@)',
+            'root/.tom/json-schema/fleet/fleet.schema.json:1: names this fleet (alpha)',
+        ], 'the placeholder, files outside the scope and binaries are not findings');
+        assert.deepEqual(tpl.checkPrivateNames([e('root/.claude/skills/a.sh', 'carol@')], undefined), [], 'nothing to check against');
+        // Through the build: a fixture root with its own fleet, a skill naming one of its hosts.
+        const f = fixture();
+        f.put('.claude/skills/_lib/fleet_setup.py', fs.readFileSync(fleetSetup, 'utf8'));
+        f.put('.tom/json-schema/fleet/fleet.schema.json', fs.readFileSync(path.join(ROOT!, '.tom', 'json-schema', 'fleet', 'fleet.schema.json'), 'utf8'));
+        f.put('.tom/fleet.yaml', 'version: 1\ndriver: alpha\nhosts:\n  - id: alpha\n    hostnames: ["alpha-box*"]\n    root: /home/carol/Code/root\n    shell: bash\n');
+        f.put('.claude/skills/tom_x/tom_x.sh', '#!/usr/bin/env bash\ncd /home/carol/Code/root\n');
+        const r = tpl.buildTemplate(f.root, f.ws);
+        assert.ok(!r.ok && r.errors.includes('root/.claude/skills/tom_x/tom_x.sh:2: names this fleet (/home/carol/Code/root)'), JSON.stringify(r));
+        f.put('.claude/skills/tom_x/tom_x.sh', '#!/usr/bin/env bash\ncd "$TOM_WS_ROOT"\n');
+        const clean = tpl.buildTemplate(f.root, f.ws);
+        assert.ok(clean.ok, clean.ok ? '' : clean.errors.join('\n'));
+        assert.equal(clean.privateNameCheck, 'checked');
+        fs.rmSync(f.root, { recursive: true, force: true });
+        if (present && fs.existsSync(path.join(ROOT!, '.tom', 'fleet.yaml'))) {
+            const real = tpl.buildTemplate(ROOT, WS);
+            assert.ok(real.ok, real.ok ? '' : real.errors.join('\n'));
+            assert.equal(real.privateNameCheck, 'checked', 'this tree\'s skills name none of its fleet');
+        }
+    });
+
+    test('WT-21: the introduction quest\'s "Set up the workspace" todo', { skip: present ? false : 'no root and workspace around this checkout' }, () => {
+        const r = tpl.buildTemplate(ROOT, WS);
+        const todos = names(r).find((n) => /^root\/_ai\/quests\/tomai_introduction\/todos\.tomai_introduction\.todo\.yaml$/.test(n));
+        assert.ok(todos, 'the introduction quest\'s todos packed');
+        const body = text(r, todos!);
+        assert.match(body, /id: intro\d+_[a-zäñößü]{4}-set-up-the-workspace/);
+        assert.match(body, /title: Set up the workspace/);
+        assert.match(body, /\/tom_setup_workspace/);
+        assert.ok(names(r).includes('root/.claude/skills/tom_setup_workspace/SKILL.md'), 'the skill it points to');
+    });
+
     test('WT-10: quests_and_processes.md packed as it is', () => {
         const body = '# Quests\n\n## Active Quests\n\n| ID | Name |\n|----|------|\n| mine | Mine |\n';
         assert.equal(tpl.templateFileData('_agent_guidelines/quests_and_processes.md', Buffer.from(body)).toString('utf8'), body);
@@ -473,6 +569,28 @@ describe('the workspace template in two parts', () => {
         const ws = text(r, 'workspace/CLAUDE.md');
         assert.match(ws, /^@\{\{root\}\}\/_agent_guidelines\/workspace_agents\.md$/m, 'the workspace CLAUDE.md imports the shared rules itself');
         assert.doesNotMatch(ws, /@\{\{root\}\}\/CLAUDE\.md/, 'not through the root CLAUDE.md');
+        if (process.platform === 'win32' || !skills.length) { return; }
+        // The packed skills in a new root without its setup: each stops and names what to run.
+        const fresh = fs.realpathSync(fs.mkdtempSync(path.join(SCRATCH, 'vscode_extension_261204_vscimpb212_wt13-')));
+        try {
+            for (const e of readZip((r as { zip: Buffer }).zip).filter((x) => x.path.startsWith('root/') && !x.path.endsWith('/'))) {
+                const dest = path.join(fresh, e.path.slice('root/'.length));
+                fs.mkdirSync(path.dirname(dest), { recursive: true });
+                fs.writeFileSync(dest, e.data, { mode: e.executable ? 0o755 : 0o644 });
+            }
+            const env = { ...process.env, TOM_WS_ROOT: fresh }; // eslint-disable-line @typescript-eslint/naming-convention
+            // Read-only skills only: none of them may act on a root before the check stops it.
+            for (const s of ['tom_fleet_status', 'tom_fleet_verify', 'tom_stash_triage', 'tom_dirty_work']) {
+                const run = spawnSync(path.join(fresh, '.claude', 'skills', s, `${s}.sh`), [], { cwd: fresh, env, encoding: 'utf8' });
+                assert.equal(run.status, 2, `${s}: ${run.stderr}`);
+                assert.match(run.stderr, /\.tom\/fleet\.yaml is missing - run \/tom_setup_workspace/, s);
+            }
+            const setup = spawnSync(path.join(fresh, '.claude', 'skills', 'tom_setup_workspace', 'tom_setup_workspace.sh'), ['--check'], { cwd: fresh, env, encoding: 'utf8' });
+            assert.equal(setup.status, 1, `tom_setup_workspace runs without the setup and reports it incomplete: ${setup.stderr}`);
+            assert.match(setup.stderr, /\.tom\/fleet\.yaml: missing/);
+        } finally {
+            fs.rmSync(fresh, { recursive: true, force: true });
+        }
     });
 
     test('WT-14: today\'s Setup unpacks both parts as one standalone folder', () => {

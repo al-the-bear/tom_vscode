@@ -105,7 +105,7 @@ export interface SetupUi {
     /** What to open; `introAvailable` false leaves the introduction quest out. */
     askWhatToOpen(introAvailable: boolean): Promise<OpenChoice>;
     /**
-     * A workspace folder added to an existing root: update the root's guidelines from this template too? The
+     * A workspace folder added to an existing root: update the root's guidelines and skills from this template too? The
      * update shows its analysis and its choice through `guidelineUpdateUi`. Optional: a UI without it skips the offer.
      */
     askUpdateRootGuidelines?(root: string): Promise<boolean>;
@@ -427,7 +427,7 @@ export async function runSetupWorkspaceFolder(extensionPath: string, ui: SetupUi
             await ui.showError(`The workspace folder's _ai could not be linked to ${path.join(root, '_ai')}: ${(e as Error).message}`);
         }
     }
-    // A workspace folder in an existing root: its root's guidelines may be older than this template.
+    // A workspace folder in an existing root: its root's guidelines and skills may be older than this template.
     let rootGuidelines: GuidelineUpdateOutcome | undefined;
     if (kind === 'workspace' && twoParts && ui.askUpdateRootGuidelines && ui.guidelineUpdateUi && await ui.askUpdateRootGuidelines(root)) {
         rootGuidelines = await runGuidelineUpdate(templateLevels(all, { root, workspaceFolder: folder, standalone: false }, 'root'), ui.guidelineUpdateUi, templateVersion);
@@ -521,7 +521,7 @@ function shortList(names: string[]): string {
 }
 
 /** The setup's steps as VS Code dialogs. A modal's own Cancel (or Escape) is the "Cancel" answer. */
-export const UPDATE_ROOT_GUIDELINES = 'Update the root\'s guidelines';
+export const UPDATE_ROOT_GUIDELINES = 'Update the root\'s guidelines and skills';
 
 /** A git URL as the setup takes it: `git@host:path`, `https://`, `ssh://`, `file://`, or a local path. */
 export function gitUrlProblem(url: string): string | undefined {
@@ -599,10 +599,10 @@ export function vscodeSetupUi(): SetupUi {
         guidelineUpdateUi: vscodeGuidelineUpdateUi(),
         async askUpdateRootGuidelines(root) {
             const answer = await vscode.window.showInformationMessage(
-                'Update the root\'s guidelines from this template too?',
+                'Update the root\'s guidelines and skills from this template too?',
                 {
                     modal: true,
-                    detail: `${root} was set up from an earlier template, perhaps: its shared guidelines (workspace_agents.md and the files its rules point to) may be older than this workspace folder's. The update shows first which files it would write, which you changed and keeps, and what the template no longer has; then you choose.`,
+                    detail: `${root} was set up from an earlier template, perhaps: its shared guidelines (workspace_agents.md and the files its rules point to) and its skills (.claude/skills) may be older than this workspace folder's. The update shows first which files it would write, which you changed and keeps, and what the template no longer has; then you choose.`,
                 },
                 UPDATE_ROOT_GUIDELINES,
             );

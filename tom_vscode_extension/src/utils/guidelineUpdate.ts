@@ -5,7 +5,7 @@
  *
  * Each level is updated from its part of the template — the root from `root/`, a workspace folder from `workspace/`,
  * a standalone folder from both together — and only its guidelines folders (`_agent_guidelines/`,
- * `_copilot_guidelines/`). To tell a file the user changed from one the template wrote, Setup and every update
+ * `_copilot_guidelines/`) and, at the root (or a standalone folder), the root's skills `.claude/skills/` (vscimpb212). To tell a file the user changed from one the template wrote, Setup and every update
  * record the template's content of each guideline they write (its SHA-256) in the level's
  * `.tom/workspace_template_files.json`:
  *
@@ -31,6 +31,17 @@ export const TEMPLATE_FILES_MANIFEST = path.join('.tom', 'workspace_template_fil
 
 /** The guidelines folders a level's update covers. */
 export const GUIDELINE_FOLDERS = ['_agent_guidelines', '_copilot_guidelines'] as const;
+
+/** The root's skills (vscimpb212): updated at the root level (and a standalone folder's) beside its guidelines. */
+export const SKILL_FOLDERS = ['.claude/skills'] as const;
+
+/** Everything the template writes and the record keeps: the guidelines and the root's skills. */
+export const TEMPLATE_TRACKED_FOLDERS: readonly string[] = [...GUIDELINE_FOLDERS, ...SKILL_FOLDERS];
+
+/** The folders a level's update covers: the root (or a standalone folder) its guidelines and skills, a workspace folder its guidelines. */
+export function levelFolders(kind: 'root' | 'workspace'): readonly string[] {
+    return kind === 'root' ? TEMPLATE_TRACKED_FOLDERS : GUIDELINE_FOLDERS;
+}
 
 export type GuidelineFileState = 'new' | 'same' | 'update' | 'changedLocally' | 'unknown';
 export type GuidelineUpdateMode = 'keepMine' | 'overwriteAll' | 'overwriteAllDeleteUnknown';
@@ -58,10 +69,10 @@ export function sha256(data: Buffer | string): string {
     return createHash('sha256').update(data).digest('hex');
 }
 
-/** Whether `rel` lies in a guidelines folder. */
-export function isGuidelinePath(rel: string): boolean {
-    const first = rel.split('/')[0];
-    return (GUIDELINE_FOLDERS as readonly string[]).includes(first) && rel.length > first.length + 1 && !rel.endsWith('/');
+/** Whether `rel` lies in one of `folders` (default: the guidelines folders): a file below it, not the folder. */
+export function isGuidelinePath(rel: string, folders: readonly string[] = GUIDELINE_FOLDERS): boolean {
+    if (rel.endsWith('/')) { return false; }
+    return folders.some((f) => rel.startsWith(`${f}/`) && rel.length > f.length + 1);
 }
 
 /** The action a file in `state` gets in `mode`. */
@@ -161,7 +172,7 @@ export function guidelineUpdateReport(levels: readonly GuidelineLevelReport[], m
         overwriteAll: 'Overwrite all with the template',
         overwriteAllDeleteUnknown: 'Overwrite all, and delete the guidelines the template does not have',
     };
-    const out: string[] = ['# Update the workspace guidelines', '', `Shown for: **${modeText[mode]}**. Nothing is written until you choose.`, ''];
+    const out: string[] = ['# Update the workspace guidelines and skills', '', `Shown for: **${modeText[mode]}**. Nothing is written until you choose.`, ''];
     for (const level of levels) {
         const c = planCounts(level.plans);
         out.push(`## ${level.label}`, '', `\`${level.dir}\``, '');

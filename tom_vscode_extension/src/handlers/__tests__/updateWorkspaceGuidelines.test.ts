@@ -13,6 +13,11 @@
  *        overwrites the user's; overwriteAllDeleteUnknown also deletes the unknown ones; cancelled writes nothing
  *   GU-5 up to date: nothing to do, said, no choice asked
  *   GU-6 the command is declared (`@T: Update Workspace Guidelines`), registered, and in Extension Tools
+ *   GU-7 the root's skills (vscimpb212): the root level (also the root's own window) covers `.claude/skills/` beside its
+ *        guidelines, with the same analysis, modes and record; a workspace folder's level (and a standalone folder,
+ *        which is no root and gets no skills) only its guidelines, so its
+ *        own skills are never in the plan (a reset leaves them); caches and installed packages are never the user's
+ *        files; a script is written executable, by the update and by the setup
  */
 
 import test, { after, describe } from 'node:test';
@@ -25,6 +30,7 @@ installVscodeStub({});
 
 import { guidelineUpdateReport, manifestAfter, parseManifest, planGuidelineUpdate, sha256, type GuidelineUpdateMode } from '../../utils/guidelineUpdate.js';
 import { readLocalGuidelines, runGuidelineUpdate, templateLevels, type GuidelineLevel, type GuidelineUpdateUi, type ModeCounts } from '../updateWorkspaceGuidelines-handler.js';
+import { standaloneEntries, unpackTemplate } from '../../utils/workspaceSetup.js';
 import { EXTENSION_TOOLS } from '../../utils/extensionToolsCatalog.js';
 import type { ZipEntry } from '../../utils/zipArchive.js';
 
@@ -150,8 +156,64 @@ describe('updating the workspace guidelines', () => {
         put(d, '_agent_guidelines/a.md', 'A');
         const u = ui('keepMine');
         assert.deepEqual(await runGuidelineUpdate([{ label: 'The root', dir: d, template: new Map([['_agent_guidelines/a.md', B('A')]]) }], u), { status: 'upToDate' });
-        assert.deepEqual(u.log, ['done The workspace guidelines are up to date with this extension\'s template.']);
-        assert.equal(guidelineUpdateReport([], 'keepMine').startsWith('# Update the workspace guidelines'), true);
+        assert.deepEqual(u.log, ['done The workspace guidelines and skills are up to date with this extension\'s template.']);
+        assert.equal(guidelineUpdateReport([], 'keepMine').startsWith('# Update the workspace guidelines and skills'), true);
+    });
+
+    test('GU-7: the root\'s skills', async () => {
+        const zip: ZipEntry[] = [
+            { path: 'root/_agent_guidelines/shared.md', data: B('shared') },
+            { path: 'root/.claude/skills/tom_x/SKILL.md', data: B('# tom_x v2') },
+            { path: 'root/.claude/skills/tom_x/tom_x.sh', data: B('#!/bin/sh\necho v2\n'), executable: true },
+            { path: 'root/.claude/settings.json', data: B('{}') },
+            { path: 'workspace/_agent_guidelines/own.md', data: B('own') },
+        ];
+        const root = dir();
+        const ws = path.join(root, 'ws');
+        const levels = templateLevels(zip, { root, workspaceFolder: ws, standalone: false });
+        assert.deepEqual(levels.map((l) => [l.label, [...l.template.keys()].sort()]), [
+            ['The root', ['.claude/skills/tom_x/SKILL.md', '.claude/skills/tom_x/tom_x.sh', '_agent_guidelines/shared.md']],
+            ['This workspace folder', ['_agent_guidelines/own.md']],
+        ], 'the skills at the root, nothing else of .claude');
+        assert.deepEqual([...levels[0].executable!], ['.claude/skills/tom_x/tom_x.sh']);
+        assert.deepEqual([...templateLevels(zip, { root: '/s', workspaceFolder: '/s', standalone: true })[0].template.keys()].sort(),
+            ['_agent_guidelines/own.md', '_agent_guidelines/shared.md'], 'a standalone folder is no root: its guidelines, no skills');
+        assert.deepEqual([...templateLevels(zip, { root: '/r', workspaceFolder: '/r', standalone: false })[0].template.keys()].sort(),
+            ['.claude/skills/tom_x/SKILL.md', '.claude/skills/tom_x/tom_x.sh', '_agent_guidelines/own.md', '_agent_guidelines/shared.md'], 'the root\'s own window: both, with the skills');
+        put(root, '.claude/skills/tom_x/SKILL.md', '# tom_x v1');
+        put(root, '.claude/skills/tom_old/SKILL.md', '# retired');
+        put(root, '.claude/skills/my_skill/SKILL.md', '# mine');
+        put(root, '.claude/skills/_lib/__pycache__/x.cpython-313.pyc', 'cache');
+        put(root, '.claude/skills/_lib/node_modules/dep/index.js', 'dep');
+        put(root, '.claude/skills/_lib/y.pyc', 'cache');
+        put(root, '.tom/workspace_template_files.json', JSON.stringify({ version: 1, files: { '.claude/skills/tom_x/SKILL.md': sha256('# tom_x v1'), '.claude/skills/tom_old/SKILL.md': sha256('# retired') } }));
+        put(ws, '.claude/skills/ws_skill/SKILL.md', '# the workspace folder\'s own');
+        assert.deepEqual([...readLocalGuidelines(root, levels[0].folders).keys()].sort(), [
+            '.claude/skills/my_skill/SKILL.md', '.claude/skills/tom_old/SKILL.md', '.claude/skills/tom_x/SKILL.md',
+        ], 'no cache, no installed package');
+        const u = ui('keepMine');
+        await runGuidelineUpdate(levels, u);
+        assert.match(u.reports[0], /`\.claude\/skills\/tom_old\/SKILL\.md`/, 'the retired skill named in the analysis');
+        assert.doesNotMatch(u.reports[0], /ws_skill/, 'the workspace folder\'s skills are not the template\'s');
+        assert.equal(read(root, '.claude/skills/tom_x/SKILL.md'), '# tom_x v2', 'updated: the template wrote it');
+        assert.equal(read(root, '.claude/skills/tom_x/tom_x.sh'), '#!/bin/sh\necho v2\n');
+        if (process.platform !== 'win32') { assert.ok((fs.statSync(path.join(root, '.claude/skills/tom_x/tom_x.sh')).mode & 0o111) !== 0, 'written executable'); }
+        const rec = JSON.parse(read(root, '.tom/workspace_template_files.json'));
+        assert.equal(rec.files['.claude/skills/tom_x/tom_x.sh'], sha256('#!/bin/sh\necho v2\n'), 'recorded like a guideline');
+        await runGuidelineUpdate(levels, ui('overwriteAllDeleteUnknown'));
+        assert.equal(fs.existsSync(path.join(root, '.claude/skills/tom_old/SKILL.md')), false, 'the reset deletes the root\'s unknown skills');
+        assert.equal(fs.existsSync(path.join(root, '.claude/skills/my_skill/SKILL.md')), false);
+        assert.ok(fs.existsSync(path.join(root, '.claude/skills/_lib/__pycache__/x.cpython-313.pyc')), 'caches are not touched');
+        assert.ok(fs.existsSync(path.join(root, '.claude/skills/_lib/node_modules/dep/index.js')));
+        assert.equal(read(ws, '.claude/skills/ws_skill/SKILL.md'), '# the workspace folder\'s own', 'the workspace folder\'s skills left');
+        // The setup unpacks a script executable too.
+        const fresh = dir();
+        await unpackTemplate(standaloneEntries(zip, true), fresh, async () => 'overwrite');
+        assert.ok(!standaloneEntries(zip).some((e) => e.path.startsWith('.claude/skills/')), 'a standalone setup carries no skills');
+        if (process.platform !== 'win32') {
+            assert.ok((fs.statSync(path.join(fresh, '.claude/skills/tom_x/tom_x.sh')).mode & 0o111) !== 0, 'the setup writes it executable');
+            assert.equal(fs.statSync(path.join(fresh, '.claude/skills/tom_x/SKILL.md')).mode & 0o111, 0, 'the rest as it is');
+        }
     });
 
     test('GU-6: declared, registered, listed', () => {

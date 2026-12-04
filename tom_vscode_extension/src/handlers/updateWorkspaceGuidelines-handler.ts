@@ -21,11 +21,11 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 
 import { readZip, type ZipEntry } from '../utils/zipArchive';
-import { partEntries, rootTokenFor, standaloneEntries, WORKSPACE_TEMPLATE_ZIP } from '../utils/workspaceSetup';
+import { markExecutable, partEntries, rootTokenFor, standaloneEntries, WORKSPACE_TEMPLATE_ZIP } from '../utils/workspaceSetup';
 import { getLayout } from '../utils/workspaceLayout';
 import { UPDATE_WORKSPACE_GUIDELINES_COMMAND } from '../utils/setupCommandIds';
 import {
-    GUIDELINE_FOLDERS, TEMPLATE_FILES_MANIFEST, guidelineUpdateReport, isGuidelinePath, manifestAfter, parseManifest, planCounts, planGuidelineUpdate,
+    TEMPLATE_FILES_MANIFEST, TEMPLATE_TRACKED_FOLDERS, levelFolders, guidelineUpdateReport, isGuidelinePath, manifestAfter, parseManifest, planCounts, planGuidelineUpdate,
     type GuidelineFilePlan, type GuidelineUpdateMode, type TemplateFilesManifest,
 } from '../utils/guidelineUpdate';
 
@@ -36,6 +36,10 @@ export interface GuidelineLevel {
     label: string;
     dir: string;
     template: Map<string, Buffer>;
+    /** The folders the level's update covers (default: its guidelines folders). */
+    folders?: readonly string[];
+    /** The template's files that are executable (a skill's scripts). */
+    executable?: ReadonlySet<string>;
 }
 
 /** What each mode does, counted over every level (the choice shows it). */
@@ -66,8 +70,16 @@ export function templateVersionOf(entries: readonly ZipEntry[]): number | undefi
     try { const v = JSON.parse(info?.data.toString('utf8') ?? '') as { version?: unknown }; return typeof v.version === 'number' ? v.version : undefined; } catch { return undefined; }
 }
 
-const guidelineFiles = (entries: readonly ZipEntry[]): Map<string, Buffer> =>
-    new Map(entries.filter((e) => isGuidelinePath(e.path)).map((e) => [e.path, e.data]));
+const guidelineFiles = (entries: readonly ZipEntry[], folders: readonly string[]): Map<string, Buffer> =>
+    new Map(entries.filter((e) => isGuidelinePath(e.path, folders)).map((e) => [e.path, e.data]));
+const executablesOf = (entries: readonly ZipEntry[], folders: readonly string[]): Set<string> =>
+    new Set(entries.filter((e) => e.executable && isGuidelinePath(e.path, folders)).map((e) => e.path));
+
+/** One level as the template gives it: the files of `folders`, which of them are executable. */
+function levelOf(label: string, dir: string, entries: readonly ZipEntry[], kind: 'root' | 'workspace'): GuidelineLevel {
+    const folders = levelFolders(kind);
+    return { label, dir, folders, template: guidelineFiles(entries, folders), executable: executablesOf(entries, folders) };
+}
 
 /**
  * The levels of a workspace: `root` and `workspaceFolder` as the layout has them. Standalone (or the root's own
@@ -76,26 +88,32 @@ const guidelineFiles = (entries: readonly ZipEntry[]): Map<string, Buffer> =>
  */
 export function templateLevels(entries: readonly ZipEntry[], layout: { root: string; workspaceFolder: string; standalone: boolean }, only?: 'root'): GuidelineLevel[] {
     const twoParts = entries.some((e) => e.path.startsWith('root/')) && entries.some((e) => e.path.startsWith('workspace/'));
-    if (!twoParts) { return [{ label: 'This folder', dir: layout.workspaceFolder, template: guidelineFiles(entries) }]; }
+    if (!twoParts) { return [levelOf('This folder', layout.workspaceFolder, entries, 'workspace')]; }
     if (layout.standalone || path.resolve(layout.root) === path.resolve(layout.workspaceFolder)) {
-        return [{ label: layout.standalone ? 'This standalone folder' : 'The root', dir: layout.root, template: guidelineFiles(standaloneEntries(entries)) }];
+        // A standalone folder is no root: its level is its guidelines, the skills left out as its setup leaves them out.
+        return [layout.standalone
+            ? levelOf('This standalone folder', layout.root, standaloneEntries(entries), 'workspace')
+            : levelOf('The root', layout.root, standaloneEntries(entries, true), 'root')];
     }
-    const levels: GuidelineLevel[] = [{ label: 'The root', dir: layout.root, template: guidelineFiles(partEntries(entries, 'root')) }];
+    const levels: GuidelineLevel[] = [levelOf('The root', layout.root, partEntries(entries, 'root'), 'root')];
     if (only !== 'root') {
-        levels.push({ label: 'This workspace folder', dir: layout.workspaceFolder, template: guidelineFiles(partEntries(entries, 'workspace', rootTokenFor(layout.workspaceFolder, layout.root))) });
+        levels.push(levelOf('This workspace folder', layout.workspaceFolder, partEntries(entries, 'workspace', rootTokenFor(layout.workspaceFolder, layout.root)), 'workspace'));
     }
     return levels;
 }
 
-/** The guideline files a level's folder holds now (relative path → content), in the folders the template uses or the level has. */
-export function readLocalGuidelines(dir: string): Map<string, Buffer> {
+/** What is never the template's in a tracked folder (as the template build leaves it out): installed packages, caches. */
+const UNTRACKED_NAMES = new Set(['node_modules', '__pycache__', '.git', '.DS_Store', 'Thumbs.db']);
+
+/** The files a level's folders hold now (relative path → content): its guidelines folders, and the root's skills. */
+export function readLocalGuidelines(dir: string, folders: readonly string[] = levelFolders('workspace')): Map<string, Buffer> {
     const out = new Map<string, Buffer>();
-    for (const folder of GUIDELINE_FOLDERS) {
+    for (const folder of folders) {
         const visit = (rel: string): void => {
             let names: fs.Dirent[] = [];
             try { names = fs.readdirSync(path.join(dir, rel), { withFileTypes: true }); } catch { return; }
             for (const e of names) {
-                if (e.name.startsWith('.') || e.name === '__pycache__') { continue; }
+                if (e.name.startsWith('.') || UNTRACKED_NAMES.has(e.name) || e.name.endsWith('.pyc')) { continue; }
                 const child = `${rel}/${e.name}`;
                 if (e.isDirectory()) { visit(child); } else if (e.isFile()) { out.set(child, fs.readFileSync(path.join(dir, child))); }
             }
@@ -111,7 +129,7 @@ export function readManifestOf(dir: string): TemplateFilesManifest | undefined {
 
 /** Record what the template wrote into `dir` (its guideline files among `written`), merged with the record there. */
 export function recordTemplateFiles(dir: string, written: ReadonlyMap<string, Buffer>, deleted: readonly string[] = [], templateVersion?: number): void {
-    const guidelines = new Map([...written].filter(([rel]) => isGuidelinePath(rel)));
+    const guidelines = new Map([...written].filter(([rel]) => isGuidelinePath(rel, TEMPLATE_TRACKED_FOLDERS)));
     if (!guidelines.size && !deleted.length) { return; }
     const manifest = manifestAfter(readManifestOf(dir), guidelines, deleted, templateVersion);
     const file = path.join(dir, TEMPLATE_FILES_MANIFEST);
@@ -121,14 +139,14 @@ export function recordTemplateFiles(dir: string, written: ReadonlyMap<string, Bu
 
 /** The update over `levels`: analysis, choice, then the writes, the deletes and the records. */
 export async function runGuidelineUpdate(levels: readonly GuidelineLevel[], ui: GuidelineUpdateUi, templateVersion?: number): Promise<GuidelineUpdateOutcome> {
-    const state = levels.map((l) => ({ level: l, local: readLocalGuidelines(l.dir), manifest: readManifestOf(l.dir) }));
+    const state = levels.map((l) => ({ level: l, local: readLocalGuidelines(l.dir, l.folders ?? levelFolders('workspace')), manifest: readManifestOf(l.dir) }));
     const plansFor = (mode: GuidelineUpdateMode): GuidelineFilePlan[][] => state.map((s) => planGuidelineUpdate(s.level.template, s.local, s.manifest, mode));
     const keep = plansFor('keepMine');
     const all = plansFor('overwriteAll');
     const reset = plansFor('overwriteAllDeleteUnknown');
     const sum = (plans: GuidelineFilePlan[][], key: 'write' | 'skip' | 'delete' | 'changedLocally'): number => plans.reduce((n, p) => n + planCounts(p)[key], 0);
     if (sum(keep, 'write') + sum(keep, 'skip') + sum(reset, 'delete') === 0) {
-        await ui.showDone('The workspace guidelines are up to date with this extension\'s template.');
+        await ui.showDone('The workspace guidelines and skills are up to date with this extension\'s template.');
         return { status: 'upToDate' };
     }
     await ui.showReport(guidelineUpdateReport(state.map((s, i) => ({ label: s.level.label, dir: s.level.dir, plans: keep[i], manifestFound: !!s.manifest })), 'keepMine'));
@@ -153,6 +171,8 @@ export async function runGuidelineUpdate(levels: readonly GuidelineLevel[], ui: 
                     const data = s.level.template.get(p.path)!;
                     fs.mkdirSync(path.dirname(abs), { recursive: true });
                     fs.writeFileSync(abs, data);
+                    // A skill's script stays executable (vscimpb212).
+                    markExecutable(abs, { executable: s.level.executable?.has(p.path) });
                     wrote.set(p.path, data);
                     written.push(shown);
                 } else if (p.action === 'delete') {
@@ -172,7 +192,7 @@ export async function runGuidelineUpdate(levels: readonly GuidelineLevel[], ui: 
         await ui.showError(`The guidelines update stopped: ${(e as Error).message}`);
         throw e;
     }
-    await ui.showDone(`Guidelines updated: ${written.length} written, ${deleted.length} deleted, ${kept.length} of yours kept.`);
+    await ui.showDone(`Guidelines and skills updated: ${written.length} written, ${deleted.length} deleted, ${kept.length} of yours kept.`);
     return { status: 'done', mode, written, deleted, kept };
 }
 

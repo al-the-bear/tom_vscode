@@ -12,6 +12,8 @@ export interface ZipEntry {
     /** The entry's path inside the archive, `/`-separated. Folder entries end in `/`. */
     path: string;
     data: Buffer;
+    /** The entry is an executable file (Unix mode in the central directory with an execute bit; vscimpb212: the skills' scripts). */
+    executable?: boolean;
 }
 
 const EOCD_SIGNATURE = 0x06054b50;
@@ -39,6 +41,9 @@ export function readZip(buf: Buffer): ZipEntry[] {
         const extraLen = buf.readUInt16LE(p + 30);
         const commentLen = buf.readUInt16LE(p + 32);
         const localOffset = buf.readUInt32LE(p + 42);
+        // Made by Unix (the high byte of `version made by` is 3): the external attributes' upper half is the mode.
+        const madeByUnix = buf.readUInt8(p + 5) === 3;
+        const executable = madeByUnix && ((buf.readUInt32LE(p + 38) >>> 16) & 0o111) !== 0;
         const name = buf.toString('utf8', p + 46, p + 46 + nameLen);
         if (buf.readUInt32LE(localOffset) !== LOCAL_SIGNATURE) { throw new Error(`${name}: bad local header`); }
         const start = localOffset + 30 + buf.readUInt16LE(localOffset + 26) + buf.readUInt16LE(localOffset + 28);
@@ -51,7 +56,7 @@ export function readZip(buf: Buffer): ZipEntry[] {
         } else {
             throw new Error(`${name}: unsupported compression method ${method}`);
         }
-        out.push({ path: name, data });
+        out.push({ path: name, data, ...(executable ? { executable: true } : {}) });
         p += 46 + nameLen + extraLen + commentLen;
     }
     return out;
