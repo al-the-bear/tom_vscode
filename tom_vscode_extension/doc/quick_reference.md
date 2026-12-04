@@ -52,13 +52,13 @@
 
 **@TOM VSC** (this window; `tomAi.tomVscSidebar.focus`):
 
-- RESOURCES (the window's extension helper processes: Pause / Resume / Kill; Lean / Full profiles; heavy workspace settings)
+- RESOURCES (the machine's memory and processor load with this window's share, a warning over 90 % memory or 85 % load; the window's extension helper processes: Pause / Resume / Kill; Lean / Full profiles; heavy workspace settings)
 - PREREQUISITES (every project's `prerequisites.yaml`: the secrets it needs and the software it expects, checked on Check now / Refresh — presence only; Create for a project without one; the pencil opens the **prerequisites editor** — sections, secrets with their ways to provide them, tools as cards, add / remove / move, written at once with undo, comments kept, never a field for a value — at that entry, the file button the text at that entry)
 - TOOL USE (calls, total / mean / median / max duration and errors per agent tool on this machine, every window and transport; filters: period, quest, transport; a header sorts, a row opens the tool's slowest calls; Refresh, Reset asks first; the last 30 days, at most 100,000 calls; agents: `tomAi_getToolUseStats`)
 
 **@TOM INFO** (the quest notes on their own, the runs, the notifications; `tomAi.tomInfoSidebar.focus`):
 
-- QUEST NOTES — <quest> (`tomAi.questNotesPanel`): the notes file dropdown and New notes file (the same files and choice as @TOM's QUEST NOTES), Edit tab (text area, saved as you type; asks when the file changed while you have unsaved text), View tab (rendered as in the MD Browser: folding, +/− per level, search, links; read-only), Open in MD Browser, Open in Editor
+- QUEST NOTES — `<quest>` (`tomAi.questNotesPanel`): the notes file dropdown and New notes file (the same files and choice as @TOM's QUEST NOTES), Edit tab (text area, saved as you type; asks when the file changed while you have unsaved text), View tab (rendered as in the MD Browser: folding, +/− per level, search, links; read-only), Open in MD Browser, Open in Editor
 - RUNS (`tomAi.runsOverview`): every run of every window on this machine, one folding tile per window (expanded while a run waits for you; collapsed, its runs' state badges in the headline, alphabetical) — run, subject, process › position, state badge (waiting for user / interrupted / waiting for event / waiting on task / running / paused / idle) with what it waits for; click this window's run to select it, another window's for its details; another window's tile icon brings that window to the front (dimmed and disabled when it is gone)
 - Prompt Queue headline: 🌙 night mode (the window-wide chat variable `night-mode`; this window or every window) — the `night_mode` aspect: no asking, decisions recorded as `ND-…` question blocks for the morning
 - Prompt Queue editor, a pending item: chevrons move it one place; **Move to the top** (arrow up) or, under a running loop, **Send between iterations** (arrow up to a point, the next icon — also *Let the next item go first*)
@@ -84,7 +84,7 @@
 ## Quest TODO Panel — where a todo goes
 
 - Every queue button asks: quest (an open window's; default the window's, or the todo's own) → run (with its state: busy / paused / idle) → a free session, the queue default or a new session; the place (end, top or next) is the queue-place switch's
-- After the first use: **Last: <quest> / <run> / <session> / <next|end>** first (one Enter); the later picks preselect the last choices; kept per panel; Escape cancels
+- After the first use: **Last: `<quest>` / `<run>` / `<session>` / <next|end>** first (one Enter); the later picks preselect the last choices; kept per panel; Escape cancels
 - Another quest: through its window's inbox, with run, session and position; TODO items and walks only into their own quest
 - Send / Guide me's send: pick a free session of this window's runs (its own **Last: …**)
 

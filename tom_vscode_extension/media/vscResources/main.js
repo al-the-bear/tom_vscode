@@ -1,7 +1,7 @@
 // @ts-nocheck
-// @TOM VSC › RESOURCES — this window's extension helper processes, profiles and heavy settings.
-// Host: src/handlers/vscResourcesView-handler.ts. The host posts one 'state'
-// message per refresh (every 5 s while visible); every button posts back.
+// @TOM VSC › RESOURCES — the machine's memory and processor load, this window's extension helper processes,
+// profiles and heavy settings. Host: src/handlers/vscResourcesView-handler.ts. The host posts one 'state'
+// message per refresh (every 10 s while visible); every button posts back.
 /* global acquireVsCodeApi */
 (function () {
     var vscode = acquireVsCodeApi();
@@ -76,6 +76,41 @@
         return html;
     }
 
+    function pct(v) { return Math.round(v) + ' %'; }
+    function bar(percent, warn) {
+        var w = Math.max(0, Math.min(100, percent));
+        return '<span class="bar' + (warn ? ' warn' : '') + '"><span class="fill" style="width:' + w.toFixed(1) + '%"></span></span>';
+    }
+
+    /** The local machine: memory in use (and swap), processor load, and this window's extensions' share of both. */
+    function machineHtml(m) {
+        var html = '<h3>Machine</h3>';
+        if (!m) { return html + '<div class="muted">The machine\'s figures could not be read.</div>'; }
+        var memTitle = m.memory.warn
+            ? 'Over 90 % of the memory is in use: the machine is short of memory and may start to swap.'
+            : 'Memory in use: the total less what the system can hand out at once.';
+        html += '<div class="mrow memory' + (m.memory.warn ? ' warn' : '') + '" title="' + esc(memTitle) + '">'
+            + '<span class="label">Memory</span>' + bar(m.memory.percent, m.memory.warn)
+            + '<span class="num">' + pct(m.memory.percent) + ' · ' + mem(m.memory.usedKb) + ' of ' + mem(m.memory.totalKb) + '</span></div>';
+        if (m.swap) { html += '<div class="msub muted swap">Swap: ' + mem(m.swap.usedKb) + ' of ' + mem(m.swap.totalKb) + ' used</div>'; }
+        var cpuTitle = m.cpu.warn
+            ? 'Over 85 % of all cores are busy: the machine is busy, and everything in it slows down.'
+            : 'Processor load: the busy share of all cores since the previous refresh.';
+        html += '<div class="mrow cpu' + (m.cpu.warn ? ' warn' : '') + '" title="' + esc(cpuTitle) + '">'
+            + '<span class="label">Processor</span>' + bar(m.cpu.percent === null ? 0 : m.cpu.percent, m.cpu.warn)
+            + '<span class="num">' + (m.cpu.percent === null ? '—' : pct(m.cpu.percent)) + ' of ' + m.cpu.cores + ' core' + (m.cpu.cores === 1 ? '' : 's') + '</span></div>';
+        if (m.cpu.loadAverage) {
+            html += '<div class="msub muted load" title="The average number of processes running or waiting for a core over 1, 5 and 15 minutes.">Load: '
+                + m.cpu.loadAverage.map(function (n) { return n.toFixed(2); }).join(' / ') + '</div>';
+        }
+        if (m.share) {
+            html += '<div class="msub muted share" title="The helper processes listed below and the extension host itself.">This window\'s extensions: '
+                + mem(m.share.rssKb) + ' (' + pct(m.share.memoryPercent) + ' of the memory)'
+                + (m.share.cpuPercent === null ? '' : ' · ' + pct(m.share.cpuPercent) + ' of the processor') + '</div>';
+        }
+        return html;
+    }
+
     function profilesHtml(profiles) {
         var html = '<h3>Profiles</h3><div class="muted">VS Code cannot switch one extension off; a lean profile with fewer extensions enabled can.</div>';
         (profiles || []).forEach(function (p) {
@@ -113,7 +148,7 @@
         last = msg;
         var html = '';
         if (msg.note) { html += '<div class="note' + (msg.note.error ? ' error' : '') + '">' + esc(msg.note.text) + '</div>'; }
-        html += processesHtml(msg.snapshot) + profilesHtml(msg.profiles) + settingsHtml(msg.settings);
+        html += machineHtml(msg.machine) + processesHtml(msg.snapshot) + profilesHtml(msg.profiles) + settingsHtml(msg.settings);
         root.innerHTML = html;
     }
 

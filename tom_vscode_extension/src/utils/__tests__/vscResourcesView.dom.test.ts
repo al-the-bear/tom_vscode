@@ -9,6 +9,9 @@
  *   VR-3 profiles: a button per command, disabled when this VS Code lacks it; a click posts the command
  *   VR-4 settings: a checkbox, a select and a number field per kind; a change posts the setting's id and value;
  *        a setting whose extension is not installed is disabled; a host note is shown
+ *   VR-5 the machine (vscimpb194), first in the view: memory used / total as a bar with the percentage, swap, the
+ *        processor's percent of its cores and the load averages, this window's extensions' share; over 90 % memory or
+ *        85 % load marked as a warning with a tooltip saying so; no load average or swap: no line; no sample: says so
  */
 
 import test, { describe } from 'node:test';
@@ -130,5 +133,44 @@ describe('@TOM VSC › RESOURCES', () => {
         glob.dispatchEvent(new w.Event('change', { bubbles: true }));
         assert.deepEqual(posted.pop(), { type: 'setting', id: 'search.exclude:**/ztmp/**', value: false });
         assert.match(glob.parentNode.textContent, /workspace/);
+    });
+
+    test('VR-5: the machine', () => {
+        const { w } = setup();
+        const GB = 1024 * 1024;
+        const machine = {
+            memory: { totalKb: 32 * GB, usedKb: 24 * GB, percent: 75, warn: false },
+            swap: { totalKb: 2 * GB, usedKb: GB },
+            cpu: { percent: 34.4, cores: 10, loadAverage: [2.5, 1.75, 1.25], warn: false },
+            share: { rssKb: 4 * GB, cpuPercent: 4.2, memoryPercent: 12.5 },
+        };
+        send(w, { ...STATE, machine });
+        const h3 = $(w, 'h3').map((h) => h.textContent.trim());
+        assert.equal(h3[0], 'Machine', 'the first section');
+        assert.match(h3[1], /Processes/);
+        const memory = w.document.querySelector('.mrow.memory');
+        assert.match(memory.textContent, /Memory/);
+        assert.match(memory.textContent, /75 % · 24\.0 GB of 32\.0 GB/);
+        assert.equal(memory.querySelector('.bar .fill').style.width, '75%');
+        assert.equal(memory.classList.contains('warn'), false);
+        assert.match(w.document.querySelector('.swap').textContent, /Swap: 1\.0 GB of 2\.0 GB used/);
+        const cpu = w.document.querySelector('.mrow.cpu');
+        assert.match(cpu.textContent, /34 % of 10 cores/);
+        assert.match(w.document.querySelector('.load').textContent, /Load: 2\.50 \/ 1\.75 \/ 1\.25/);
+        assert.match(w.document.querySelector('.share').textContent, /This window's extensions: 4\.0 GB \(13 % of the memory\) · 4 % of the processor/);
+
+        send(w, { ...STATE, machine: { ...machine, swap: null, memory: { ...machine.memory, percent: 95, usedKb: 30.4 * GB, warn: true }, cpu: { percent: 92, cores: 8, loadAverage: null, warn: true } } });
+        const warnMem = w.document.querySelector('.mrow.memory');
+        assert.ok(warnMem.classList.contains('warn'), 'memory over 90 %: a warning');
+        assert.match(warnMem.getAttribute('title'), /short of memory/);
+        assert.ok(warnMem.querySelector('.bar').classList.contains('warn'));
+        const warnCpu = w.document.querySelector('.mrow.cpu');
+        assert.ok(warnCpu.classList.contains('warn'), 'load over 85 %: a warning');
+        assert.match(warnCpu.getAttribute('title'), /busy/);
+        assert.equal(w.document.querySelector('.swap'), null, 'no swap: no line');
+        assert.equal(w.document.querySelector('.load'), null, 'no load average (Windows): no line');
+
+        send(w, { ...STATE, machine: null });
+        assert.match($(w, 'h3')[0].nextElementSibling.textContent, /could not be read/);
     });
 });

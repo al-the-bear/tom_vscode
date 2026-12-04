@@ -2,9 +2,11 @@
  * @TOM VSC's host side (src/handlers/vscResourcesView-handler.ts, vscimpb30) with a fake process system and a
  * stand-in configuration, under the vscode stub.
  *
- *   VH-1 the status-bar item: the window's total (`$(server-process) … in N processes`), the largest groups in its
- *        tooltip, a click opens the view; hidden when the process list fails
- *   VH-2 the view: its state carries the snapshot, the settings and which profile commands exist; Pause posts
+ *   VH-1 the status-bar item: the window's total (`$(server-process) … in N processes`), the largest groups and the
+ *        machine's memory and processor in its tooltip (vscimpb194), a click opens the view; hidden when the process
+ *        list fails
+ *   VH-2 the view: its state carries the snapshot, the machine with the extensions' share, the settings and which
+ *        profile commands exist; Pause posts
  *        SIGSTOP to the group's processes; Kill asks first and does nothing when the user declines
  *   VH-3 a setting written to the workspace settings (a glob into the object, off over an inherited on = false);
  *        a setting whose extension is missing answers a note; a profile command is run
@@ -63,6 +65,7 @@ import { registerVscResourcesView } from '../vscResourcesView-handler';
 import { setExtensionPath } from '../handler_shared';
 import { ExtensionProcessService, type ProcessSystem } from '../../services/extensionProcessService';
 import { parsePsOutput } from '../../utils/extensionProcesses';
+import { MachineSampler, type MachineProbe } from '../../utils/machineLoad';
 
 const PS = [
     ' 100 1 S 600000 10.0 01:00 /Applications/VS Code/Code Helper (Plugin) --type=utility',
@@ -80,7 +83,18 @@ const sys: ProcessSystem = {
 const subscriptions: Array<{ dispose(): void }> = [];
 const context = { subscriptions, extensionUri: { fsPath: '/ext', scheme: 'file' } } as never;
 setExtensionPath(path.resolve(__dirname, '..', '..', '..'));
-registerVscResourcesView(context, new ExtensionProcessService(sys));
+let cpuReads = 0;
+const machineProbe: MachineProbe = {
+    platform: 'linux',
+    totalmem: () => 16 * 1024 * 1024 * 1024,
+    freemem: () => 8 * 1024 * 1024 * 1024,
+    cpus: () => { const n = cpuReads++; return [0, 1, 2, 3].map(() => ({ times: { user: n * 250, nice: 0, sys: 0, idle: n * 750, irq: 0 } })); },
+    loadavg: () => [1, 0.5, 0.25],
+    run: async () => null,
+    readFile: async () => 'MemTotal: 16777216 kB\nMemAvailable: 4194304 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n',
+    sleep: async () => undefined,
+};
+registerVscResourcesView(context, new ExtensionProcessService(sys), new MachineSampler(machineProbe));
 after(() => {
     for (const s of subscriptions.splice(0)) { try { s.dispose(); } catch { /* */ } }
     stubbed.restore();
@@ -111,6 +125,9 @@ describe('@TOM VSC host', () => {
         assert.equal(status.text, '$(server-process) 1.6 GB in 3 processes');
         assert.match(status.tooltip, /extension host itself: 586 MB/);
         assert.match(status.tooltip, /dart-code\.dart-code: 1\.5 GB/);
+        assert.match(status.tooltip, /Machine memory: 75 % used \(12\.0 GB of 16\.0 GB\)\n/, 'MemAvailable; no swap configured');
+        assert.match(status.tooltip, /Machine processor: 25 % of 4 cores, load 1\.00 \/ 0\.50 \/ 0\.25/);
+        assert.doesNotMatch(status.text, /Machine|%/, 'the item itself stays short');
         assert.equal(status.command, 'tomAi.vscResources.focus');
         assert.equal(status.visible, true);
     });
@@ -122,6 +139,12 @@ describe('@TOM VSC host', () => {
         assert.equal(state.type, 'state');
         assert.equal(state.snapshot.processes.length, 3);
         assert.equal(state.snapshot.totalText, '1.6 GB');
+        assert.equal(state.machine.memory.percent, 75);
+        assert.equal(state.machine.cpu.cores, 4);
+        assert.equal(state.machine.swap, null);
+        // The extensions: the helpers and the extension host (600000 + 1048576 + 524288 + 102400 KB), 55 % of one core over 4.
+        assert.equal(state.machine.share.rssKb, 600000 + 1048576 + 524288 + 102400);
+        assert.equal(state.machine.share.cpuPercent, 55 / 4);
         assert.deepEqual(state.profiles.map((p: Json) => [p.id, p.available]), [
             ['workbench.profiles.actions.switchProfile', true],
             ['workbench.profiles.actions.createFromCurrentProfile', false],

@@ -40,3 +40,11 @@ input[type="number"] { width: 4em; }
 .profile { margin: 2px 0; }
 .profile button { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); border: none; padding: 2px 8px; border-radius: 2px; cursor: pointer; }
 .profile button:disabled { opacity: 0.5; cursor: default; }
+.mrow { display: flex; align-items: center; gap: 6px; padding: 2px 0; }
+.mrow .label { flex: 0 0 5.5em; }
+.mrow .num { flex: 0 0 auto; }
+.bar { flex: 1 1 auto; height: 6px; min-width: 30px; border-radius: 3px; background: var(--vscode-editorWidget-border, rgba(128,128,128,0.25)); overflow: hidden; }
+.bar .fill { display: block; height: 100%; background: var(--vscode-progressBar-background, #0e70c0); }
+.bar.warn .fill { background: var(--vscode-editorWarning-foreground, #cca700); }
+.mrow.warn .label, .mrow.warn .num { color: var(--vscode-editorWarning-foreground, #cca700); }
+.msub { padding: 0 0 1px 5.5em; font-size: 0.9em; }
