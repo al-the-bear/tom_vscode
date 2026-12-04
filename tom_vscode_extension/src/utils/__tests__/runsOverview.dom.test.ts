@@ -6,6 +6,9 @@
  *        run rows; expanded, the rows and no badges in the headline
  *   RO-2 a click (or Enter) on the headline folds or unfolds it, kept across refreshes and in the view's state; once
  *        the tile's need for the user changes, it follows the need again; a click on a run still selects it
+ *   RO-3 a run's state chip (vscimpb209), in a run's line and in a collapsed headline, posts `openRun` with the window,
+ *        the run, its state and the window's quest; the tooltip says what it opens (the question it waits on, else its
+ *        queue); the click neither folds the tile nor selects or opens the row; Enter on a chip leaves the tile alone
  */
 
 import test, { describe } from 'node:test';
@@ -49,12 +52,12 @@ describe('@TOM INFO › RUNS: the window tiles fold', () => {
         assert.ok(other.classList.contains('collapsed'), 'nothing needs the user');
         assert.equal(other.querySelectorAll('.run').length, 0, 'no run rows');
         const badges = [...other.querySelectorAll('.window-head .head-badges .badge')];
-        assert.deepEqual(badges.map((b: Win) => b.title), ['Run b1: running', 'Run b2: idle'], 'in the runs\' alphabetical order');
+        assert.deepEqual(badges.map((b: Win) => b.title.split('\n')[0]), ['Run b1: running', 'Run b2: idle'], 'in the runs\' alphabetical order');
         assert.deepEqual(badges.map((b: Win) => b.textContent), ['running', 'idle']);
         assert.ok(badges[0].classList.contains('state-running'));
         send(w, WINDOWS(false));
         assert.ok(tile(w, 'me').classList.contains('collapsed'), 'no longer needed: collapsed');
-        assert.deepEqual([...tile(w, 'me').querySelectorAll('.head-badges .badge')].map((b: Win) => b.title), ['Run alpha: idle', 'Run mid: paused', 'Run zeta: running']);
+        assert.deepEqual([...tile(w, 'me').querySelectorAll('.head-badges .badge')].map((b: Win) => b.title.split('\n')[0]), ['Run alpha: idle', 'Run mid: paused', 'Run zeta: running']);
     });
 
     test('RO-2: folded by hand, kept until the need changes', () => {
@@ -83,5 +86,27 @@ describe('@TOM INFO › RUNS: the window tiles fold', () => {
         // A run row still selects its run.
         tile(w, 'me').querySelector('.run[data-run="mid"]').click();
         assert.deepEqual(posted.filter((m) => m.type === 'selectRun').at(-1), { type: 'selectRun', windowId: 'me', run: 'mid' });
+    });
+
+    test('RO-3: a run\'s state chip opens the run', () => {
+        const { w, posted } = setup();
+        send(w, WINDOWS(true));
+        // In a run's line of this window: the question it waits on.
+        const alpha = tile(w, 'me').querySelector('.run[data-run="alpha"] [data-open-run]');
+        assert.ok(alpha, 'the chip is a button');
+        assert.equal(alpha.tagName, 'BUTTON');
+        assert.equal(alpha.title, 'Open quest-a, run alpha: the question it waits on');
+        const before = posted.length;
+        alpha.click();
+        assert.deepEqual(posted.slice(before), [{ type: 'openRun', windowId: 'me', run: 'alpha', state: 'waiting for user', quest: 'quest-a' }], 'only openRun: the row is not selected');
+        // In another window's collapsed headline: its queue, that window brought to the front.
+        const b1 = [...tile(w, 'other').querySelectorAll('.head-badges [data-open-run]')][0];
+        assert.equal(b1.title, 'Run b1: running\nOpen quest-b, run b1: its queue (that window comes to the front)');
+        b1.click();
+        assert.deepEqual(posted.at(-1), { type: 'openRun', windowId: 'other', run: 'b1', state: 'running', quest: 'quest-b' });
+        assert.ok(tile(w, 'other').classList.contains('collapsed'), 'the tile did not fold open');
+        // Enter on a chip: the tile stays as it is.
+        b1.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        assert.ok(tile(w, 'other').classList.contains('collapsed'));
     });
 });

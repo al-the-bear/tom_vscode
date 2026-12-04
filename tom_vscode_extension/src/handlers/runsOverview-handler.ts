@@ -13,6 +13,9 @@
  *
  * A click on a run of this window selects it (the window works on it from
  * then on); a click on another window's run shows its details in place.
+ * A click on a run's state chip opens that run (vscimpb209, handlers/runOpen.ts):
+ * its window brought to the front, the run selected there, its waiting question
+ * or its queue shown.
  */
 
 import * as os from 'os';
@@ -28,6 +31,8 @@ import { LIFT_SILENCE_COMMAND } from './queueControlHost';
 import { HEARTBEAT_INTERVAL_MS, HEARTBEAT_STALE_MS } from '../utils/windowHeartbeat';
 import { runsOverviewWindows, type RunsOverviewWindow } from '../utils/runActivity';
 import { frontableWindows, handleBringToFrontMessage } from './windowFront';
+import { openRunFromView } from './runOpen';
+import { liveRunOpenDeps } from './runOpenLive';
 
 export const RUNS_OVERVIEW_VIEW_ID = 'tomAi.runsOverview';
 
@@ -127,12 +132,18 @@ class RunsOverviewViewProvider implements vscode.WebviewViewProvider {
         if (this.timer) { clearInterval(this.timer); this.timer = undefined; }
     }
 
-    private async onMessage(msg: { type?: string; windowId?: string; run?: string }): Promise<void> {
+    private async onMessage(msg: { type?: string; windowId?: string; run?: string; state?: string; quest?: string }): Promise<void> {
         try {
             if (msg.type === 'ready') { this.post(); return; }
             if (msg.type === 'liftSilence') { await vscode.commands.executeCommand(LIFT_SILENCE_COMMAND); this.post(); return; }
             // A window's icon: that window to the front (vscimpb172).
             if (await handleBringToFrontMessage(msg)) { return; }
+            // A run's state chip (vscimpb209): its window to the front, the run selected there, its question or queue shown.
+            if (msg.type === 'openRun' && typeof msg.windowId === 'string' && typeof msg.run === 'string') {
+                await openRunFromView({ windowId: msg.windowId, run: msg.run, state: String(msg.state ?? ''), quest: typeof msg.quest === 'string' ? msg.quest : undefined }, liveRunOpenDeps());
+                this.soon();
+                return;
+            }
             if (msg.type === 'selectRun' && msg.windowId === thisWindowId() && typeof msg.run === 'string') {
                 // eslint-disable-next-line @typescript-eslint/no-require-imports
                 const { ProcessStateStore } = require('../managers/processStateStore') as typeof import('../managers/processStateStore');

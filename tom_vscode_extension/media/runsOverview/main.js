@@ -3,7 +3,9 @@
 // Host: src/handlers/runsOverview-handler.ts posts {type: 'runs', windows}
 // (src/utils/runActivity.ts runsOverviewWindows) on every state-file change and
 // once per heartbeat interval while shown. A click on a run of this window
-// selects it; on another window's run it opens its details in place.
+// selects it; on another window's run it opens its details in place. A click
+// on a run's state chip posts openRun {windowId, run, state, quest}: the host
+// opens the run where it is (src/handlers/runOpen.ts).
 // Each window is a tile that folds: expanded while one of its runs waits for the
 // user, collapsed otherwise; collapsed, its headline shows its runs' state badges
 // in the runs' alphabetical order. A tile folded or unfolded by hand stays so
@@ -41,8 +43,20 @@
     /** The state badges of a collapsed tile: one per run, in the runs' alphabetical order. */
     function headBadges(w) {
         return (w.runs || []).slice().sort(function (a, b) { return String(a.run).localeCompare(String(b.run)); }).map(function (r) {
-            return '<span class="badge ' + stateClass(r.state) + '" title="' + esc('Run ' + r.run + ': ' + r.state + (r.detail ? ' — ' + r.detail : '')) + '">' + esc(r.state) + '</span>';
+            return chipHtml(w, r, 'Run ' + r.run + ': ' + r.state + (r.detail ? ' — ' + r.detail : ''));
         }).join('');
+    }
+
+    /**
+     * A run's state chip (vscimpb209): a click opens the run — its window to the front, the run selected there, the
+     * question it waits on (waiting for user) or its queue. `lead` comes first in the tooltip.
+     */
+    function chipHtml(w, r, lead) {
+        var opens = String(r.state || '') === 'waiting for user' ? 'the question it waits on' : 'its queue';
+        var tip = (lead ? lead + '\n' : '') + 'Open ' + (w.quest || w.workspace || 'the window') + ', run ' + r.run + ': ' + opens
+            + (w.isThisWindow ? '' : ' (that window comes to the front)');
+        return '<button type="button" class="badge chip ' + stateClass(r.state) + '" data-open-run="' + esc(r.run) + '" data-open-window="' + esc(w.windowId) + '"'
+            + ' data-open-state="' + esc(r.state || '') + '" data-open-quest="' + esc(w.quest || '') + '" title="' + esc(tip) + '">' + esc(r.state) + '</button>';
     }
 
     function esc(text) {
@@ -65,7 +79,7 @@
         var html = '<div class="run' + (w.isThisWindow && r.current ? ' current' : '') + '" data-window="' + esc(w.windowId) + '" data-run="' + esc(r.run) + '" title="' + esc(tip) + '">'
             + '<div class="run-line"><span class="name">' + esc(r.run) + '</span>'
             + '<span class="subject">' + esc(r.subject || '') + '</span>'
-            + '<span class="badge ' + stateClass(r.state) + '">' + esc(r.state) + '</span></div>'
+            + chipHtml(w, r, '') + '</div>'
             + '<div class="run-sub">' + esc(where) + (r.detail ? ' — ' + esc(r.detail) : '') + '</div>';
         if (open[key]) {
             html += '<div class="details">'
@@ -124,11 +138,23 @@
         render(last);
     }
     root.addEventListener('keydown', function (ev) {
+        // A chip is a button of its own: Enter and Space click it, the tile stays as it is.
+        if (ev.target.closest && ev.target.closest('[data-open-run]')) { return; }
         var head = ev.target.closest && ev.target.closest('.window-head');
         if (head && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); toggleWindow(head); }
     });
     root.addEventListener('click', function (ev) {
         if (ev.target.closest('.lift-silence')) { vscode.postMessage({ type: 'liftSilence' }); return; }
+        // A run's state chip (vscimpb209): the run opened where it is; neither the tile folds nor the row reacts.
+        var chip = ev.target.closest('[data-open-run]');
+        if (chip) {
+            ev.stopPropagation();
+            vscode.postMessage({
+                type: 'openRun', windowId: chip.getAttribute('data-open-window'), run: chip.getAttribute('data-open-run'),
+                state: chip.getAttribute('data-open-state'), quest: chip.getAttribute('data-open-quest'),
+            });
+            return;
+        }
         var head = ev.target.closest('.window-head');
         if (head) { toggleWindow(head); return; }
         var el = ev.target.closest('.run');

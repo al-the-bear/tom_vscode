@@ -130,6 +130,8 @@ function renderChatOnlyButton() {
 }
 // One tab per run (vscimpb60b): the selected tab is kept in the view state over a reload; the window's run first.
 let selectedRun = typeof __runViewState.queueTab === 'string' && __runViewState.queueTab ? __runViewState.queueTab : currentRun;
+// Opened on a run (the RUNS view's state chip, vscimpb209): that run's tab.
+if (typeof __INITIAL__.focusRun === 'string' && __INITIAL__.focusRun) { selectedRun = __INITIAL__.focusRun; }
 // The lanes, one per run (each says whether its run is paused), and the queue settings of each run (from the host).
 let lanes = Array.isArray(__INITIAL__.lanes) ? __INITIAL__.lanes : [];
 let runQueueSettings = (__INITIAL__.runQueueSettings && typeof __INITIAL__.runQueueSettings === 'object') ? __INITIAL__.runQueueSettings : {};
@@ -391,6 +393,8 @@ window.addEventListener('message', e => {
       render();
       populateAddForm();
       updateContextSummary();
+      // Asked to show a run (the RUNS view's state chip, vscimpb209): its tab, when the quest has it.
+      if (typeof msg.focusRun === 'string' && msg.focusRun && processRuns.indexOf(msg.focusRun) >= 0 && msg.focusRun !== selectedRun) { selectRunTab(msg.focusRun); }
     } else if (msg.type === 'addSuccess') {
       showAddFeedback('Added to queue ✓', 'success');
       document.getElementById('addForm').classList.remove('visible');

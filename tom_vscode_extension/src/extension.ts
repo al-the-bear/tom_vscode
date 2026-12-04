@@ -1011,6 +1011,15 @@ export async function activate(context: vscode.ExtensionContext) {
             renameAspectChoices: (rename) => applyAspectRenameRequest(rename),
             // Another window's control item: a run of this window started / paused / interrupted / resumed, the silence (vscimpb187).
             ...queueControlRequestHandlers(),
+            // Another window's RUNS chip (vscimpb209): a run of this window selected, its question or its queue shown.
+            openRun: (run, show) => {
+                void (async () => {
+                    const { openRunHere } = await import('./handlers/runOpen.js');
+                    const { liveRunOpenDeps } = await import('./handlers/runOpenLive.js');
+                    await openRunHere(run, show, liveRunOpenDeps());
+                })();
+                return true;
+            },
         }, () => { refreshUserNotifications(); refreshQaPage(); });
         context.subscriptions.push({ dispose: () => { unpublish(); stopRequests(); publishInteractions([]); } });
     }

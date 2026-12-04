@@ -56,7 +56,8 @@ export type WindowRequest =
     | { type: 'unsilence'; from?: string }
     | { type: 'setChatVariable'; run: string; name: string; value: string; by: string; from?: string }
     | { type: 'proceedRun'; run: string; by: string; from?: string }
-    | { type: 'continueCheckpoint'; itemId: string; from?: string };
+    | { type: 'continueCheckpoint'; itemId: string; from?: string }
+    | { type: 'openRun'; run: string; show: 'question' | 'queue'; from?: string };
 
 /** What a window does with the requests it is sent. */
 export interface WindowRequestHandlers {
@@ -82,6 +83,8 @@ export interface WindowRequestHandlers {
     proceedRun?(run: string, by: string): boolean;
     /** The user passed checkpoint item `itemId` of this window (from another window's USER NOTIFICATIONS). */
     continueCheckpoint?(itemId: string): boolean;
+    /** The RUNS view's state chip in another window (vscimpb209): run `run` selected here, its question or its queue shown. */
+    openRun?(run: string, show: 'question' | 'queue'): boolean;
 }
 
 let rootDir: string | undefined;
@@ -191,7 +194,9 @@ export function takeWindowRequests(handlers: WindowRequestHandlers): number {
                                                 ? handlers.setChatVariable(String(request.run), request.name, String(request.value ?? ''), String(request.by ?? ''))
                                                 : request.type === 'proceedRun' && handlers.proceedRun ? handlers.proceedRun(String(request.run), String(request.by ?? ''))
                                                     : request.type === 'continueCheckpoint' && handlers.continueCheckpoint ? handlers.continueCheckpoint(String(request.itemId))
-                                                        : false;
+                                                        : request.type === 'openRun' && handlers.openRun && typeof request.run === 'string'
+                                                            ? handlers.openRun(request.run, request.show === 'question' ? 'question' : 'queue')
+                                                            : false;
             if (ok) { done++; }
         } catch { /* a failing handler must not stop the others */ }
     }

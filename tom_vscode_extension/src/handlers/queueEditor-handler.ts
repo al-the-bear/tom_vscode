@@ -109,7 +109,12 @@ async function persistCollapsedQueueState(): Promise<void> {
 
 export function registerQueueEditorCommand(ctx: vscode.ExtensionContext): void {
     ctx.subscriptions.push(
-        vscode.commands.registerCommand('tomAi.editor.promptQueue', () => openQueueEditor(ctx))
+        // `{run}` (the RUNS view's state chip, vscimpb209): opened on that run's tab.
+        vscode.commands.registerCommand('tomAi.editor.promptQueue', (arg?: { run?: string }) => {
+            if (arg && typeof arg.run === 'string' && arg.run) { _focusRun = arg.run; }
+            openQueueEditor(ctx);
+            if (_focusRun) { sendState(); }
+        })
     );
     // Restore the panel after a window reload. The queue editor is a singleton
     // that rebuilds its entire view from PromptQueueManager on open, so no
@@ -145,6 +150,9 @@ function getQueueEditorWebviewOptions(ctx: vscode.ExtensionContext): vscode.Webv
 export function queueEditorViewColumn(): vscode.ViewColumn | undefined {
     return _panel?.viewColumn;
 }
+
+/** A run tab the next state shows (the command's `{run}`), sent once. */
+let _focusRun: string | undefined;
 
 function openQueueEditor(ctx: vscode.ExtensionContext): void {
     if (_panel) { _panel.reveal(); return; }
@@ -1852,7 +1860,16 @@ function buildState(): Record<string, unknown> {
         ...queueRunState(),
         // Queue per run: the setting, the held runs and each lane (empty while it is off).
         ...queueLaneState(),
+        // The run tab to show (vscimpb209), once.
+        ...takeFocusRun(),
     };
+}
+
+/** The run tab the command asked for, once: `{focusRun}`, or nothing. */
+function takeFocusRun(): { focusRun?: string } {
+    const run = _focusRun;
+    _focusRun = undefined;
+    return run ? { focusRun: run } : {};
 }
 
 /** The quest's process runs and the window's current run, for the run filter and the add form. */

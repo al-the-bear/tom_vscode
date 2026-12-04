@@ -37,3 +37,7 @@ body {
 /* The workspace silence (vscimpb187): who silenced it and since when, and Lift silence. */
 .silence-banner { display: flex; align-items: center; gap: 6px; margin: 4px 0 6px; padding: 6px 8px; border-radius: 4px; background: #6a4c93; color: #fff; font-weight: 600; }
 .silence-banner .lift-silence { margin-left: auto; }
+
+/* A run's state chip opens the run (vscimpb209): a button that keeps the badge's look. */
+button.chip { background: none; font-family: inherit; line-height: inherit; cursor: pointer; }
+button.chip:hover, button.chip:focus-visible { background: var(--vscode-toolbar-hoverBackground); outline: 1px solid var(--vscode-focusBorder); }
