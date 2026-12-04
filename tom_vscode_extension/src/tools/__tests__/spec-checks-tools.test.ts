@@ -21,8 +21,11 @@
  *        before the run, `files` naming what the run wrote
  *   SK-9 FREM from git with the real binary: the Meridian Blueprint with a revision list, committed to a git
  *        repository of its own; the dry run writes nothing, the run fills every FREM and writes the rendition
+ *   SK-10 the status matrix (a runner standing in): `--dry-run` on the spec root, the answer's phases, documents
+ *         with their counts and summary; a folder that is no spec root, a missing folder, a failed run
+ *   SK-11 the status matrix with the real binary: the Meridian Blueprint in a spec root of its own; nothing written
  *
- * SK-2, SK-3, SK-6 and SK-9 need the binary in bin/<platform>/ (npm run codespecs:build) and the ai_build checkout;
+ * SK-2, SK-3, SK-6, SK-9 and SK-11 need the binary in bin/<platform>/ (npm run codespecs:build) and the ai_build checkout;
  * they are skipped, saying why, without them.
  */
 
@@ -45,7 +48,7 @@ import { SPEC_COMMANDS } from '../../services/tomspecsCalls.js';
 import { getCurrentPlatform } from '../../utils/executableResolver.js';
 import {
     SPEC_CHECKS_TOOLS, specAuthorizationCheckImpl, specBlueprintCoverageImpl, specCoverageImpl, specFeatureRegisterImpl, specFillFremImpl,
-    specImportAnswersImpl, specProjectIdeaCoverageImpl, specQuestionRegisterImpl, specRequiredFieldsImpl, type SpecChecksDeps,
+    specImportAnswersImpl, specProjectIdeaCoverageImpl, specStatusImpl, specQuestionRegisterImpl, specRequiredFieldsImpl, type SpecChecksDeps,
 } from '../spec-checks-tools.js';
 
 const EXT = path.join(__dirname, '..', '..', '..');
@@ -432,10 +435,60 @@ describe('TomSpecs process checks', () => {
         assert.notEqual(read('fremgit/sbp.tomspecs.md'), before[1]);
     });
 
+    test('SK-10: the status matrix, the arguments and the answer', async () => {
+        const root = path.join(ws, 'stat');
+        fs.mkdirSync(path.join(root, 'documents'), { recursive: true });
+        fs.mkdirSync(path.join(root, 'quality'), { recursive: true });
+        fs.writeFileSync(path.join(root, 'documents', 'p.sbp.tomspecs.yaml'), 'document:\n');
+        const calls: Array<{ check: string; args: string[] }> = [];
+        const matrix = [
+            '# Specification status — stat', '', '## Phase 2', '', '0 of 1 document(s) accepted. No gate of this phase has run.', '',
+            '| Document | Status | Draft | Review | Verify | Accepted | Notes |', '| --- | --- | --- | --- | --- | --- | --- |',
+            '| SBP | REVIEW | ✅ | 🔄 | — | — | 3 mark(s) |', '',
+            '| Document | Questions | Comments | Marks | Schema | Instance | Set | Last review round | Gate |', '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+            '| [SBP](../documents/p.sbp.tomspecs.yaml) | 1 | 2 | 3 | 0 | 0 | 4 | — | G2 — |', '',
+            '## Summary', '', '```text', 'Phase 2: 0/1 accepted (REVIEW 1); gates: none run', '```', '',
+        ].join('\n');
+        const runner: SpecChecksDeps['runChecks'] = async (check, args) => { calls.push({ check, args }); return { exitCode: 0, stdout: matrix, stderr: '' }; };
+        const r = await parse(specStatusImpl(deps({ runChecks: runner }), { specRoot: 'stat' }));
+        assert.deepEqual(calls, [{ check: 'status', args: [root, '--dry-run'] }], 'a dry run: nothing written');
+        assert.equal(r.ok, true, JSON.stringify(r));
+        assert.deepEqual([r.specRoot, r.file], ['stat', 'stat/quality/status.md']);
+        assert.deepEqual(r.summary, ['Phase 2: 0/1 accepted (REVIEW 1); gates: none run']);
+        assert.deepEqual(r.phases[0].documents[0], {
+            id: 'SBP', status: 'REVIEW', draft: '✅', review: '🔄', verify: '—', accepted: '—', notes: '3 mark(s)',
+            questions: '1', comments: '2', marks: '3', schemaFindings: '0', instanceFindings: '0', setFindings: '4', lastRound: '—', gate: 'G2 —',
+        });
+        assert.equal(r.phases[0].sentence, '0 of 1 document(s) accepted. No gate of this phase has run.');
+        fs.mkdirSync(path.join(ws, 'nospec', 'documents'), { recursive: true });
+        assert.equal((await parse(specStatusImpl(deps({ runChecks: runner }), { specRoot: 'nospec' }))).code, 'noSpecRoot');
+        assert.equal((await parse(specStatusImpl(deps({ runChecks: runner }), { specRoot: 'gone' }))).code, 'notFound');
+        const failing: SpecChecksDeps['runChecks'] = async () => ({ exitCode: 2, stdout: '', stderr: 'spec-status: no such folder' });
+        const f = await parse(specStatusImpl(deps({ runChecks: failing }), { specRoot: 'stat' }));
+        assert.deepEqual([f.ok, f.outcome, f.error], [false, 'usageError', 'spec-status: no such folder']);
+        assert.equal(calls.length, 1, 'refused inputs run nothing');
+    });
+
+    test('SK-11: the status matrix with the real binary', async (t) => {
+        const why = cannotRun(MERIDIAN);
+        if (why) { t.skip(why); return; }
+        const root = path.join(ws, 'merstat');
+        fs.mkdirSync(path.join(root, 'documents'), { recursive: true });
+        fs.mkdirSync(path.join(root, 'phase2_solution_blueprint'), { recursive: true });
+        fs.copyFileSync(MERIDIAN, path.join(root, 'documents', 'mom.sbp.tomspecs.yaml'));
+        const r = await withTiming('tomAi_specStatus:typical', () => parse(specStatusImpl(deps(), { specRoot: 'merstat' })));
+        assert.equal(r.ok, true, JSON.stringify(r));
+        assert.ok(r.summary.length > 0, 'a summary line per phase');
+        const docs = r.phases.flatMap((p: Json) => p.documents);
+        assert.equal(docs.length, 1);
+        assert.match(docs[0].status, /^(DRAFT|REVIEW|VERIFY|ACCEPTED)$/);
+        assert.equal(fs.existsSync(path.join(root, 'quality', 'status.md')), false, 'the tool writes nothing');
+    });
+
     test('SK-7: registration and documentation', () => {
         const names = SPEC_CHECKS_TOOLS.map((t) => t.name);
         assert.deepEqual(names, ['tomAi_specImportAnswers', 'tomAi_specRequiredFields', 'tomAi_specQuestionRegister', 'tomAi_specFeatureRegister',
-            'tomAi_specBlueprintCoverage', 'tomAi_specProjectIdeaCoverage', 'tomAi_specAuthorizationCheck', 'tomAi_specCoverage', 'tomAi_specFillFrem']);
+            'tomAi_specBlueprintCoverage', 'tomAi_specProjectIdeaCoverage', 'tomAi_specAuthorizationCheck', 'tomAi_specCoverage', 'tomAi_specFillFrem', 'tomAi_specStatus']);
         assert.deepEqual(SPEC_CHECKS_TOOLS.filter((t) => !t.readOnly).map((t) => t.name), ['tomAi_specImportAnswers', 'tomAi_specQuestionRegister', 'tomAi_specFillFrem']);
         assert.ok(SPEC_CHECKS_TOOLS.filter((t) => !t.readOnly).every((t) => t.requiresApproval));
         const executors = fs.readFileSync(path.join(EXT, 'src', 'tools', 'tool-executors.ts'), 'utf8');

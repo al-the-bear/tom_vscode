@@ -24,7 +24,7 @@ const CHECKS: Array<[string, string]> = [
     ['validate', ':spec-render'], ['import-answers', ':spec-import-answers'], ['readable', ':spec-readable'], ['accept-marks', ':spec-accept-marks'],
     ['required-fields', ':spec-required-fields'], ['question-register', ':spec-question-register'],
     ['feature-register', ':spec-feature-register'], ['blueprint-coverage', ':spec-blueprint-coverage'], ['project-idea-coverage', ':spec-idea-coverage'],
-    ['authorization', ':spec-authorization'], ['coverage', ':spec-coverage'], ['fill-frem', ':spec-fill-frem'],
+    ['authorization', ':spec-authorization'], ['coverage', ':spec-coverage'], ['fill-frem', ':spec-fill-frem'], ['status', ':spec-status'],
     ['sync-report', ':spec-sync-report'], ['backfill', ':spec-backfill'], ['prefill', ':spec-prefill'],
     ['derive-fields', ':spec-derive-fields'], ['rename-id', ':spec-rename-id'],
 ];

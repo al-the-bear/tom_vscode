@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<!--
+  Process status editor — src/handlers/processStatus-handler.ts. The host posts { type: 'model', model } whenever the
+  run, the queue or the chat variables change; main.js draws it. Every interaction is wired with addEventListener
+  (the loader's nonce-only CSP). Codicons come from window.__INIT__.codiconsUri.
+-->
+<link rel="stylesheet" href="{{baseUri}}/style.css">
+</head>
+<body>
+<div id="root" class="wrap"><div class="muted">Loading…</div></div>
+<script src="{{baseUri}}/main.js"></script>
+</body>
+</html>

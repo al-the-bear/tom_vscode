@@ -22,6 +22,9 @@
  * A position that declares `documents:` (a review step's, vscimpb64) shows a
  * link per document: a `.md` file opens in the MD Browser, a process
  * definition in the process editor, any other file in its default editor.
+ * The status button beside the process opens the Process status editor
+ * (processStatus-handler.ts): the run, its files, and for a TomSpecs run the
+ * spec root's status matrix, regenerated as the run moves.
  *
  * View: `tomAi.process` (between VS CODE NOTES and QUEST NOTES).
  * Assets: `media/processPanel/`.
@@ -47,6 +50,7 @@ import { PromptQueueManager } from '../managers/promptQueueManager';
 import { openProcessTemplateEditor } from './processTemplateEditor-handler';
 import { openMarkdownBrowser } from './markdownBrowser-handler';
 import { openProcessEditor } from './processEditor-handler';
+import { PROCESS_STATUS_COMMAND } from './processStatus-handler';
 import * as fs from 'fs';
 import { documentLinks, documentLookup, positionDocuments, type DocumentLink } from '../utils/processDocuments';
 import { openInMdBrowserImpl } from '../tools/md-browser-tools';
@@ -330,6 +334,10 @@ class ProcessViewProvider implements vscode.WebviewViewProvider {
             }
             case 'openTemplates':
                 openProcessTemplateEditor(this.context);
+                break;
+            case 'openStatus':
+                // The Process status editor (processStatus-handler.ts): the run, its files and the spec root's status matrix.
+                await vscode.commands.executeCommand(PROCESS_STATUS_COMMAND);
                 break;
             case 'openEditor':
                 openProcessEditor(this.context, msg.id || store.state.process || undefined);

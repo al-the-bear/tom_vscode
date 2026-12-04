@@ -20,7 +20,7 @@ import { runClitool } from './tomspecsCalls';
 /** The checks the tools run (`validate` and `accept-marks` have tools of their own: tomAi_specValidate, tomAi_specDecideMarks). */
 export type SpecCheck =
     | 'import-answers' | 'required-fields' | 'question-register' | 'feature-register'
-    | 'blueprint-coverage' | 'project-idea-coverage' | 'authorization' | 'coverage' | 'fill-frem';
+    | 'blueprint-coverage' | 'project-idea-coverage' | 'authorization' | 'coverage' | 'fill-frem' | 'status';
 
 /** A large Blueprint (16 MB YAML) takes seconds per check; a hung binary must still not hang a tool call. */
 export const SPEC_CHECKS_TIMEOUT_MS = 5 * 60_000;
@@ -31,10 +31,13 @@ export const SPEC_CHECKS_TIMEOUT_MS = 5 * 60_000;
  */
 export const SPEC_FILL_FREM_TIMEOUT_MS = 30 * 60_000;
 
+/** `status` validates the whole document set of the spec root: Tom UAM takes about 80 seconds. */
+export const SPEC_STATUS_TIMEOUT_MS = 10 * 60_000;
+
 /** Run a check: `tomspecs :spec-<check> [--spec-root <dir>] <args>`. */
 export function runSpecChecks(check: SpecCheck, args: string[], options: { specRoot?: string; extensionRoot?: string } = {}): Promise<BinaryRun> {
     return runClitool({ tool: 'spec', args: [check, ...args], specRoot: options.specRoot },
-        { timeoutMs: check === 'fill-frem' ? SPEC_FILL_FREM_TIMEOUT_MS : SPEC_CHECKS_TIMEOUT_MS, extensionRoot: options.extensionRoot });
+        { timeoutMs: check === 'fill-frem' ? SPEC_FILL_FREM_TIMEOUT_MS : check === 'status' ? SPEC_STATUS_TIMEOUT_MS : SPEC_CHECKS_TIMEOUT_MS, extensionRoot: options.extensionRoot });
 }
 
 export interface SpecCheckFinding {
@@ -178,6 +181,15 @@ const READERS: Record<SpecCheck, Reader> = {
             checks: Object.fromEntries(sections.filter((s) => s.finding).map((s) => [s.name, s.count])),
             notes: sections.filter((s) => !s.finding).map((s) => ({ name: s.name, count: s.count, items: s.items })),
         };
+        r.stderr = err;
+    },
+    'status': (out, err, r) => {
+        // `written <file>` and the summary, one line per phase (services/specStatus.ts reads the matrix itself).
+        const summary: string[] = [];
+        for (const line of out) {
+            if (/^Phase \d+: /.test(line)) { summary.push(line.trim()); } else if (line.trim()) { r.lines.push(line); }
+        }
+        r.summary = { ...r.summary, phases: summary };
         r.stderr = err;
     },
     'fill-frem': (out, err, r) => {

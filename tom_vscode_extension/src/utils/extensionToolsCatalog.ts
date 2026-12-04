@@ -76,6 +76,8 @@ export const EXTENSION_TOOLS: readonly ToolEntry[] = [
     // (3) Quest & process
     { id: 'process', label: 'Process Editor', group: 'quest', icon: 'type-hierarchy', command: 'tomAi.editor.process',
         purpose: 'Processes: phases, steps, gates, sessions, subprocesses and branches.' },
+    { id: 'processStatus', label: 'Process Status', group: 'quest', icon: 'dashboard', command: 'tomAi.processStatus',
+        purpose: 'The window\'s process run: where it is, where its files are, and for a TomSpecs run the spec root\'s status matrix, regenerated as the run moves.' },
     { id: 'processBranching', label: 'Process branching editor', group: 'quest', icon: 'git-merge', command: 'tomAi.process.startNested',
         purpose: 'Start (or see suggested) subprocesses and branches of the running step.',
         whenAvailable: 'when the running step lists subprocesses or branches' },

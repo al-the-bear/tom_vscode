@@ -191,6 +191,12 @@
         "category": "@Tom"
       },
       {
+        "command": "tomAi.processStatus",
+        "title": "@T: Process Status",
+        "category": "@Tom",
+        "icon": "$(dashboard)"
+      },
+      {
         "command": "tomAi.configurationEditor",
         "title": "@T: Configuration Editor",
         "category": "@Tom",

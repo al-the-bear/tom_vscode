@@ -36,7 +36,7 @@
 
 **@TOM** (the quest; `tomAi.tomSidebar.focus`):
 
-- PROCESS (the active quest's process: phase, step, sub-step, iterations; the Runs list — select, +, trash, Reset Process, Reset Run; the action bar — Proceed / Decide…, Skip, Leave out, Back, Back to the start of the current phase, Back to the start of the previous phase; Jumps lists where decision steps sent the process)
+- PROCESS (the active quest's process: phase, step, sub-step, iterations; the Runs list — select, +, trash, Reset Process, Reset Run; the action bar — Proceed / Decide…, Skip, Leave out, Back, Back to the start of the current phase, Back to the start of the previous phase; Jumps lists where decision steps sent the process; the dashboard button opens Process status)
 - QUEST NOTES (the quest's notes files `_ai/quests/<quest>/notes/*.md`; toolbar: the notes file dropdown — default `quest-notes.md` first —, New notes file, Preview Markdown, Open in Editor, Open in MD Browser, Open in MD Viewer)
 - QUEST TODOS
 - SESSIONS (the quest's named sessions: + new, Remove unused sessions, per row Reset and Delete)
@@ -235,6 +235,7 @@
 | Process Template Editor | `tomAi.processTemplateEditor` | `tomAi.editor.processTemplates` (`'proceed', {layer}`), or the snippet button of the PROCESS view's action bar; Write into picks the layer |
 | Group Prompt Editor | `tomAi.groupPromptEditor` | `tomAi.editor.groupPrompts`, or the last entry of a todo group's Queue Group Prompt picker (🔁) |
 | Process Action Page | `tomAi.processAction` | The Proceed (▶) button of the PROCESS view's action bar (at a user action Proceed asks for a confirmation instead) |
+| Process Status | `tomAi.processStatusEditor` | The dashboard button beside the process in the PROCESS view, or `@T: Process Status` (`tomAi.processStatus`): the run, its files and, for a TomSpecs run, the spec root's status matrix (`tomspecs :spec-status`), regenerated as the run moves and by Refresh |
 | Quest TODO Pop-out | `tomAi.questTodoEditor` | Pop-out from sidebar |
 
 ## Bottom Panel Sub-sections

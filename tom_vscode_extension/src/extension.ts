@@ -95,6 +95,7 @@ import { ChatVariablesStore } from './managers/chatVariablesStore';
 import { ProcessStateStore } from './managers/processStateStore';
 import { ensureRunDefaultSession } from './services/agentSdkSessionStore';
 import { registerProcessView } from './handlers/processPanel-handler';
+import { registerProcessStatus } from './handlers/processStatus-handler';
 import { installProcessMoveMarkers, onSuggestionsDue } from './services/processActionService';
 import { openProcessBranchingEditor } from './handlers/processBranching-handler';
 import { registerNestedProcessCommands } from './services/nestedProcessCommands';
@@ -561,6 +562,7 @@ export async function activate(context: vscode.ExtensionContext) {
     // Register the PROCESS view and the process editor
     stepStart = performance.now();
     registerProcessView(context);
+    registerProcessStatus(context);
     registerSessionsView(context);
     // @TOM VSC: this window's extension helper processes, profiles, heavy settings, and the status-bar total (vscimpb30).
     registerVscResourcesView(context);

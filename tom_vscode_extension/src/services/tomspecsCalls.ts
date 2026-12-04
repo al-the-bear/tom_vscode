@@ -44,6 +44,8 @@ export const SPEC_COMMANDS: Readonly<Record<string, string>> = {
     'coverage': ':spec-coverage',
     // FREM filled from the document's git history (writes the document, and its rendition with --rendition).
     'fill-frem': ':spec-fill-frem',
+    // A spec root's status matrix, `<spec-root>/quality/status.md` (`--dry-run` prints it, `--summary` the phase lines).
+    'status': ':spec-status',
     // The document-set commands (spec_sync_cli.dart): `--json` prints one JSON object.
     'sync-report': ':spec-sync-report',
     'backfill': ':spec-backfill',

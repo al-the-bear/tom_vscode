@@ -426,7 +426,8 @@
         var procOptions = [{ value: '', label: '— none —' }].concat(c.processes.map(function (p) {
             return { value: p.id, label: p.valid ? p.name + ' (' + p.id + ')' : p.id + ' (invalid)', disabled: !p.valid && p.id !== c.state.process };
         }));
-        var edit = '<button class="icon" data-edit="1" title="Open the process editor"><span class="codicon codicon-edit"></span></button>';
+        var edit = '<button class="icon" data-status="1" title="Process status: the run, where its files are and, for a TomSpecs run, the spec root\'s status matrix"><span class="codicon codicon-dashboard"></span></button>'
+            + '<button class="icon" data-edit="1" title="Open the process editor"><span class="codicon codicon-edit"></span></button>';
         // The quest's own process is switched only here, in the bottom level's dropdown (any process);
         // a subprocess or branch level shows its process, which is what its step listed.
         var questProcessRow = row('Process', select('sel-process', procOptions, nested ? levels[0].process : c.state.process, 'The process this quest follows' + (nested ? ' — switching leaves every level above' : '')),
@@ -540,6 +541,8 @@
         } else if (btn.dataset.help) {
             open[btn.dataset.help] = !open[btn.dataset.help];
             render();
+        } else if (btn.dataset.status) {
+            post({ type: 'openStatus' });
         } else if (btn.dataset.edit) {
             post({ type: 'openEditor', id: current && current.state.process });
         } else if (btn.dataset.abort) {

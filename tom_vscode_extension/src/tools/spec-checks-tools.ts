@@ -11,6 +11,7 @@
  *   - tomAi_specAuthorizationCheck   — operations, role matrix, screens and use cases agree
  *   - tomAi_specCoverage             — how much of the model the document fills
  *   - tomAi_specFillFrem             — every functional requirement's FREM from the document's git history (writes)
+ *   - tomAi_specStatus               — a spec root's status matrix: every document's stage and the gates of each phase
  *
  * `:spec-render` and `:spec-accept-marks` have none: tomAi_specValidate and
  * tomAi_specDecideMarks (`all: "accept"`) do the same.
@@ -36,6 +37,7 @@ import { stage, withScratch, writeBack } from './spec-staging';
 import { DartBinaryMissing, dartBinariesHelp, type BinaryRun } from '../services/dartBinariesStatus';
 import { readSpecCheckRun, runSpecChecks, type SpecCheck, type SpecCheckReport } from '../services/spec-checks';
 import { SPEC_COMMANDS } from '../services/tomspecsCalls';
+import { isSpecRoot, parseSpecStatusMarkdown } from '../services/specStatus';
 
 /** How a check is run: `tomspecs :spec-<check>` with the arguments; replaceable in a test. */
 export type SpecChecksRunner = (check: SpecCheck, args: string[], options: { specRoot?: string }) => Promise<BinaryRun>;
@@ -258,6 +260,52 @@ export function specFillFremImpl(deps: SpecChecksDeps, input: SpecFillFremInput)
 }
 
 // ---------------------------------------------------------------------------
+// The status matrix
+// ---------------------------------------------------------------------------
+
+export interface SpecStatusInput {
+    specRoot: string;
+}
+
+/**
+ * A spec root's status matrix (`tomspecs :spec-status --dry-run`): read-only — the matrix is printed, not written to
+ * `quality/status.md` (the Process status editor writes it). Answers the summary lines and, per phase, every
+ * document's stage and the counts behind it.
+ */
+export function specStatusImpl(deps: SpecChecksDeps, input: SpecStatusInput): Promise<string> {
+    return guarded(async () => {
+        const root = resolveInput(deps, input.specRoot);
+        const probe = {
+            isDirectory: (abs: string): boolean => { try { return fs.statSync(abs).isDirectory(); } catch { return false; } },
+            list: (abs: string): string[] => { try { return fs.readdirSync(abs); } catch { return []; } },
+        };
+        if (!probe.isDirectory(root)) { return json({ ok: false, code: 'notFound', error: `No folder ${toWorkspacePath(deps, root)}.` }); }
+        if (!isSpecRoot(root, probe)) {
+            return json({ ok: false, code: 'noSpecRoot', error: `${toWorkspacePath(deps, root)} is no spec root: it needs documents/*.tomspecs.yaml and the process's folders (quality/, checks/, changes/ or the phase folders).` });
+        }
+        const run = await runnerOf(deps)('status', [root, '--dry-run'], {});
+        if (run.exitCode !== 0) {
+            return json({ ok: false, outcome: 'usageError', exitCode: run.exitCode, error: (run.stderr || run.stdout).trim() || `tomspecs :spec-status exited ${run.exitCode}` });
+        }
+        const report = parseSpecStatusMarkdown(run.stdout);
+        return json({
+            ok: true,
+            specRoot: toWorkspacePath(deps, root),
+            summary: report.summary,
+            phases: report.phases.map((p) => ({
+                phase: p.phase,
+                sentence: p.sentence,
+                documents: p.documents.map((d) => {
+                    const detail = p.details.find((x) => x.id === d.id);
+                    return { ...d, ...(detail ? { questions: detail.questions, comments: detail.comments, marks: detail.marks, schemaFindings: detail.schema, instanceFindings: detail.instance, setFindings: detail.set, lastRound: detail.lastRound, gate: detail.gate } : {}) };
+                }),
+            })),
+            file: toWorkspacePath(deps, path.join(root, 'quality', 'status.md')),
+        });
+    });
+}
+
+// ---------------------------------------------------------------------------
 // The tool definitions
 // ---------------------------------------------------------------------------
 
@@ -438,6 +486,24 @@ export const SPEC_FILL_FREM_TOOL: SharedToolDefinition<SpecFillFremInput> = {
     execute: async (input) => specFillFremImpl(liveDeps(), input),
 };
 
+export const SPEC_STATUS_TOOL: SharedToolDefinition<SpecStatusInput> = {
+    name: 'tomAi_specStatus',
+    displayName: 'TomSpecs: Status matrix',
+    description:
+        'A spec root\'s status matrix (tomspecs :spec-status --dry-run; writes nothing): every document of the spec root in the document quality sequence — `status` DRAFT, REVIEW, VERIFY or ACCEPTED with the stage marks `draft`, `review`, `verify`, `accepted` — and the counts behind it (`questions`, `comments`, `marks`, `schemaFindings`, `instanceFindings`, `setFindings`), its last review round and its gate, per phase with the phase\'s sentence (accepted documents, the latest gate reports); `summary` one line per phase, the lines a commit message carries. Derived from the documents, the step folders and the gate reports; a large spec root takes about a minute (the document-set validation). Answers `{ok, specRoot, summary, phases: [{phase, sentence, documents}], file}` — `file` the `quality/status.md` the Process status editor writes; `noSpecRoot` for a folder without documents/*.tomspecs.yaml and the process\'s folders, `binaryMissing` (with `help` and `page`) without tomspecs for this platform.'
+        + FIRST_LOOK,
+    tags: TAGS,
+    readOnly: true,
+    inputSchema: {
+        type: 'object',
+        properties: {
+            specRoot: { type: 'string', description: 'The spec root (e.g. `tom_uam/tom_specs`): the folder holding `documents/` and the process\'s phase, quality and checks folders. Workspace-relative or absolute.' },
+        },
+        required: ['specRoot'],
+    },
+    execute: async (input) => specStatusImpl(liveDeps(), input),
+};
+
 export const SPEC_CHECKS_TOOLS: SharedToolDefinition<any>[] = [
     SPEC_IMPORT_ANSWERS_TOOL,
     SPEC_REQUIRED_FIELDS_TOOL,
@@ -448,4 +514,5 @@ export const SPEC_CHECKS_TOOLS: SharedToolDefinition<any>[] = [
     SPEC_AUTHORIZATION_CHECK_TOOL,
     SPEC_COVERAGE_TOOL,
     SPEC_FILL_FREM_TOOL,
+    SPEC_STATUS_TOOL,
 ];
