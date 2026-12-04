@@ -4331,7 +4331,9 @@
         });
 
         // ---- The document changed on disk while editors are open (vscimpb66b) ----
-        // A refresh no longer waits silently for the last editor to close: editors
+        // Only a refresh whose text differs from what is shown counts (vscimpb204b): the host
+        // sends a refresh from disk only when the text changed, and the same text again is
+        // passed over here. A refresh no longer waits silently for the last editor to close: editors
         // holding nothing typed go and the new version shows; with typed text the
         // bar asks first. A save of text typed against the old version is refused
         // by the host when its lines changed (`expected`), so it never overwrites
@@ -4430,7 +4432,10 @@
             // The questions this refresh changes (not after our own save: the reader stays put).
             changedOnRender = sameFileText && restoreScrollTop === null && typeof mdbChangedQuestions === 'function' && shownText && msg.content !== shownText
                 ? mdbChangedQuestions(shownText, msg.content || '') : null;
-            if (openEditors > 0 && sameFileText) {
+            // The same text again (the file only touched — its time changed —, a reveal, our own save coming back):
+            // nothing changed, so open editors stay and nothing is asked (vscimpb204b).
+            var unchanged = sameFileText && msg.content === shownText && (typeof msg.crlf !== 'boolean' || msg.crlf === shownCrlf);
+            if (openEditors > 0 && sameFileText && !unchanged) {
                 var typed = liveEditors.filter(function(e) { return e.area.value !== e.initial; });
                 if (typed.length === 0) {
                     // Nothing typed: the editors go, the new version shows.

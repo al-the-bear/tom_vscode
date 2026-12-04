@@ -17,6 +17,10 @@
  *   AU-5 the host: every write of the spec / md question tools (vscodeSomDocumentIo, through the editor or on
  *        disk) notifies the panels on the file, which render it again at once; the file watcher also takes
  *        create events (an atomic rename); the notifier tells every listener and survives a failing one
+ *   AU-6 the same text again (the file only touched, a reveal, the panel's own save coming back; vscimpb204b): no
+ *        bar, the typed text and its editor stay, also with an untouched editor; a real change still asks
+ *   AU-7 no write without a save: an answer typed and left for ten minutes on a fake clock — the panel posts
+ *        nothing the host writes on (applyEdit, editHolder, review marks); the Save posts the one applyEdit
  */
 
 import test, { describe } from 'node:test';
@@ -57,20 +61,47 @@ const DOC = [
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Win = any;
 
-function setup(): { window: Win; posted: Array<Record<string, unknown>> } {
+/** A fake clock for the webview's timers: `advance` runs what falls due, in order, intervals again and again. */
+interface FakeClock { advance(ms: number): void; now(): number }
+function installFakeClock(window: Win): FakeClock {
+    let now = 0;
+    let seq = 0;
+    const timers = new Map<number, { at: number; fn: () => void; every?: number }>();
+    window.setTimeout = (fn: () => void, ms = 0) => { const id = ++seq; timers.set(id, { at: now + Number(ms || 0), fn }); return id; };
+    window.setInterval = (fn: () => void, ms = 0) => { const id = ++seq; timers.set(id, { at: now + Math.max(1, Number(ms || 0)), fn, every: Math.max(1, Number(ms || 0)) }); return id; };
+    window.clearTimeout = window.clearInterval = (id: number) => { timers.delete(id); };
+    return {
+        now: () => now,
+        advance(ms: number) {
+            const end = now + ms;
+            for (;;) {
+                const due = [...timers.entries()].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at || a[0] - b[0])[0];
+                if (!due) { break; }
+                const [id, t] = due;
+                now = t.at;
+                if (t.every) { t.at += t.every; } else { timers.delete(id); }
+                t.fn();
+            }
+            now = end;
+        },
+    };
+}
+
+function setup(options: { clock?: boolean } = {}): { window: Win; posted: Array<Record<string, unknown>>; clock?: FakeClock } {
     const body = asset('index.html').split('<body>')[1].split('<script')[0].replace(/\{\{[a-zA-Z]+\}\}/g, '');
     const dom = new JSDOM(`<!DOCTYPE html><head><style>${asset('style.css')}</style></head><body>${body}</body>`, { runScripts: 'outside-only', pretendToBeVisual: true });
     const window = dom.window as Win;
     const posted: Array<Record<string, unknown>> = [];
     window.acquireVsCodeApi = () => ({ postMessage: (m: Record<string, unknown>) => posted.push(JSON.parse(JSON.stringify(m))), setState: () => undefined });
     window.HTMLElement.prototype.scrollIntoView = function (this: { __scrolled?: boolean }) { this.__scrolled = true; };
+    const clock = options.clock ? installFakeClock(window) : undefined;
     window.eval(MARKED);
     window.eval(readFileSync(join(ROOT, 'media', 'shared', 'mdQuestions.js'), 'utf-8'));
     window.eval(asset('blocks.js'));
     window.eval(asset('teamReview.js'));
     window.eval(asset('main.js'));
     window.mdbReviewTime = () => '';
-    return { window, posted };
+    return { window, posted, ...(clock ? { clock } : {}) };
 }
 const send = (window: Win, msg: Record<string, unknown>): void => { window.dispatchEvent(new window.MessageEvent('message', { data: msg })); };
 const content = (text: string): Record<string, unknown> => ({ type: 'mdContent', content: text, filePath: '/ws/tsm.md', relativePath: 'tsm.md', crlf: false });
@@ -175,8 +206,55 @@ describe('the MD Browser follows what Grill me writes', () => {
         assert.equal((io.match(/notifyDocumentWritten\(path\.resolve\(filePath\)\)/g) ?? []).length, 2, 'on disk and through the editor');
         const md = readFileSync(join(ROOT, 'src', 'handlers', 'markdownBrowser-handler.ts'), 'utf-8');
         assert.match(md, /onDocumentWritten\(\(absPath\) => \{ for \(const panel of allPanels\) \{ panel\.refreshIfShowing\(absPath\); \} \}\)/);
-        assert.match(md, /refreshIfShowing\(absPath: string\): void \{[\s\S]*?this\._sendFileContent\(absPath\);/);
+        assert.match(md, /refreshIfShowing\(absPath: string\): void \{[\s\S]*?this\._refreshFromDisk\(absPath, 'a tool wrote it'\);/);
         assert.match(md, /createFileSystemWatcher\(pattern, false, false, true\)/, 'create events too');
         assert.match(md, /this\._fileWatcher\.onDidCreate\(onChanged\);/);
+    });
+
+    test('AU-6: the same text again asks nothing', () => {
+        const { window, posted } = setup();
+        send(window, content(DOC));
+        answerButton(window, 1).click();
+        const area = $(window, '.mdb-editor textarea')[0];
+        area.value = '(a) git';
+        // The file only touched, the panel revealed, our own earlier save coming back: the same text.
+        send(window, content(DOC));
+        send(window, { ...content(DOC), crlf: false });
+        assert.equal(window.document.getElementById('mdbChangeBar'), null, 'no bar');
+        assert.equal($(window, '.mdb-editor').length, 1, 'the editor stays');
+        assert.equal($(window, '.mdb-editor textarea')[0].value, '(a) git', 'with the typed text');
+        assert.equal(lastEditState(posted), 1);
+        // An editor with nothing typed stays too.
+        answerButton(window, 0).click();
+        send(window, content(DOC));
+        assert.equal($(window, '.mdb-editor').length, 2, 'both editors stay');
+        // A real change still asks.
+        send(window, content(PROPOSED));
+        const bar = window.document.getElementById('mdbChangeBar');
+        assert.ok(bar && !bar.hidden, 'a real change asks');
+        assert.match(bar.textContent, /DP-19 was changed on disk while you are typing in an editor\./);
+    });
+
+    test('AU-7: no write without a save, ten minutes typing', () => {
+        const { window, posted, clock } = setup({ clock: true });
+        clock!.advance(1000);
+        send(window, content(DOC));
+        answerButton(window, 1).click();
+        const area = $(window, '.mdb-editor textarea')[0];
+        const before = posted.length;
+        for (let minute = 1; minute <= 10; minute++) {
+            area.value = `${area.value}typing ${minute} `;
+            area.dispatchEvent(new window.Event('input', { bubbles: true }));
+            area.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'a', bubbles: true }));
+            clock!.advance(60_000);
+        }
+        const WRITES = new Set(['applyEdit', 'editHolder', 'reviewMark', 'reviewAllChanges', 'reviewAuthorChanges']);
+        const during = posted.slice(before);
+        assert.deepEqual(during.filter((m) => WRITES.has(String(m.type))), [], 'nothing the host writes on');
+        assert.equal(window.document.getElementById('mdbChangeBar'), null, 'no bar');
+        assert.equal($(window, '.mdb-editor').length, 1, 'still typing');
+        // The Save writes, once.
+        $(window, '.mdb-editor-btn')[0].click();
+        assert.deepEqual(posted.slice(before).filter((m) => WRITES.has(String(m.type))).map((m) => m.type), ['applyEdit']);
     });
 });

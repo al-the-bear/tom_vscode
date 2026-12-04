@@ -299,20 +299,38 @@ class MdBrowserPanel {
         return this._settings;
     }
 
-    /** A tool wrote `absPath` (services/documentWrites.ts): render it again when this panel shows it. */
+    /** A tool wrote `absPath` (services/documentWrites.ts): render it again when this panel shows it and its text changed. */
     refreshIfShowing(absPath: string): void {
         const current = this._history.current;
         if (!current || path.resolve(current.filePath) !== path.resolve(absPath) || !fs.existsSync(absPath)) { return; }
         this._refreshMtimeBaseline(absPath);
-        this._sendFileContent(absPath);
+        this._refreshFromDisk(absPath, 'a tool wrote it');
     }
 
-    /** Bring the panel to the front (into `viewColumn` when given) and render its file again. */
+    /** Bring the panel to the front (into `viewColumn` when given) and render its file again when its text changed. */
     revealAndRefresh(show: MdBrowserShowOptions): void {
         this._panel.reveal(show.viewColumn as vscode.ViewColumn | undefined, show.preserveFocus === true);
         const current = this._history.current;
-        if (current && fs.existsSync(current.filePath)) { this._sendFileContent(current.filePath); }
+        if (current && fs.existsSync(current.filePath)) { this._refreshFromDisk(current.filePath, 'revealed'); }
     }
+
+    /**
+     * Send the file again after something outside the panel may have changed it (the file watcher, the mtime poll,
+     * a tool's write notice, a reveal) — only when its text differs from what this panel was last sent
+     * (vscimpb204b). A file only touched (its time changed, git or an editor's save of the same text) or the
+     * panel's own save coming back sends nothing, so the webview never asks about a change that is none. The
+     * trigger is logged either way (channel mdBrowser), so a refresh can be traced to its cause.
+     */
+    private _refreshFromDisk(absPath: string, trigger: string): void {
+        let raw: string;
+        try { raw = fs.readFileSync(absPath, 'utf-8'); } catch { return; }
+        const unchanged = this._sentRaw !== undefined && samePath(this._sentRaw.filePath, absPath) && this._sentRaw.raw === raw;
+        debugLog(`[MdBrowser] ${trigger}: ${path.basename(absPath)} ${unchanged ? 'unchanged, not sent again' : 'changed, sent'}`, 'INFO', 'mdBrowser');
+        if (!unchanged) { this._sendFileContent(absPath); }
+    }
+
+    /** The file and text this panel last sent the webview (see {@link _refreshFromDisk}). */
+    private _sentRaw: { filePath: string; raw: string } | undefined;
 
     /** Close the panel (its dispose handler unregisters it). */
     close(): void {
@@ -384,6 +402,7 @@ class MdBrowserPanel {
 
             const absPath = resolveFilePath(filePath);
             if (!absPath || !fs.existsSync(absPath)) {
+                this._sentRaw = undefined;
                 this._panel.webview.postMessage({ type: 'mdContent', content: '', error: 'File not found: ' + filePath });
                 return;
             }
@@ -531,11 +550,13 @@ class MdBrowserPanel {
             });
             // A file of a team review round (a member's copy, the merged document): the
             // round's members by id, for the browser's names, colours and filter.
+            this._sentRaw = { filePath: absPath, raw };
             const round = roundTeamFor(absPath);
             this._panel.webview.postMessage({ type: 'reviewTeam', filePath: absPath, members: round ? round.members : [] });
             this._sendSomComments(absPath, raw, content.length);
         } catch (err) {
             debugLog(`[MdBrowser] sendFileContent error: ${err}`, 'ERROR', 'mdBrowser');
+            this._sentRaw = undefined;
             this._panel.webview.postMessage({ type: 'mdContent', content: '', error: String(err) });
         }
     }
@@ -568,7 +589,7 @@ class MdBrowserPanel {
                     this._fileWatcherDebounce = undefined;
                     if (this._history.current?.filePath === absPath) {
                         this._refreshMtimeBaseline(absPath);
-                        this._sendFileContent(absPath);
+                        this._refreshFromDisk(absPath, 'file watcher');
                     }
                 }, 200);
             };
@@ -585,7 +606,7 @@ class MdBrowserPanel {
                     const m = fs.statSync(absPath).mtimeMs;
                     if (this._lastMtimeMs === undefined || m > this._lastMtimeMs) {
                         this._lastMtimeMs = m;
-                        this._sendFileContent(absPath);
+                        this._refreshFromDisk(absPath, 'mtime poll');
                     }
                 } catch { /* file may be mid-write or briefly absent; ignore */ }
             }, FILE_POLL_INTERVAL_MS);
