@@ -37,7 +37,7 @@ flowchart TB
   <text x="32" y="334" font-size="12" fill="#222">agent groups, messages, deputies, guideline levels, reviews and rework</text>
   <rect x="510" y="296" width="470" height="72" rx="8" fill="#e7f5ec" stroke="#2e8b57" stroke-width="2"/>
   <text x="522" y="316" font-size="13" fill="#1e6b40" font-weight="bold">8  Release todos</text>
-  <text x="522" y="334" font-size="12" fill="#222">a release's groups in phases; dependency groups in other quests (was: features)</text>
+  <text x="522" y="334" font-size="12" fill="#222">group the todo groups of every quest for a release (was: features)</text>
   <rect x="20" y="378" width="470" height="72" rx="8" fill="#efe7f7" stroke="#7a4fb0" stroke-width="2"/>
   <text x="32" y="398" font-size="13" fill="#5a3590" font-weight="bold">9  Coordinating roles</text>
   <text x="32" y="416" font-size="12" fill="#222">release master, quest master, quest keeper; prompt QA</text>

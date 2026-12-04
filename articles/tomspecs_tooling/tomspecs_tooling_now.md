@@ -58,7 +58,7 @@ A few rules make todos work for agents:
 
 - **Ids come from a tool.** `tomAi_generateIdPrefix` returns a four-letter date code (`alde` reads 2026, December, the 4th, 04:00); with the number and a short description it keeps ids apart across machines and sessions. The number before it orders the group: a walk runs `vscimpb*` lowest first.
 - **Decisions come before work.** A todo that needs the user's choice lists the choice in `decisions:` and gets the status `decision-needed`. A walk stops at it and asks; it never guesses.
-- **Blocked todos say why.** `blocked_by` names other todos (also in other quests), `blocked_until` names package versions. When a blocker completes, the todos it blocked are released by themselves.
+- **Blocked todos say why.** `blocked_by` names other todos (also in other quests), `blocked_until` names package versions. A todo that completes removes itself from every todo it was blocking; a todo whose last blocker is gone goes back to `not-started` by itself.
 - **Groups.** A todo with the status `group` lists its members in `comprised_of`; a group is walked like a list.
 - **Dates and reminders.** `due` (one reminder and an overdue state), `remind` (a schedule) and one-shot `reminders`.
 - **The user's own todos** are marked `user_action: true`; a walk passes them.
@@ -79,9 +79,13 @@ The **prompt queue** is where work is scheduled. Each queue item is a prompt wit
 | `group` | The members of a group todo, in `comprised_of` order. |
 | `iteration` | A repeated prompt or walk that is still running. |
 
-![A todo walk: the queue item picks the next open todo, skips the blocked, decision-needed and user's ones, sends it, checks completion, sends a continuation if it is not done, and goes on](images/now_todo_walk.svg)
+![A todo walk: the queue item picks the next open todo, waits at a blocked or decision-needed one, passes the user's own, sends it, checks completion, sends a continuation if it is not done, and goes on](images/now_todo_walk.svg)
 
-A walk is more careful than a loop. Before each iteration it re-reads the todo file: a todo another session completed meanwhile is skipped, a `decision-needed` one stops the walk and asks the user, a blocked one is passed. After the turn it checks whether the todo really is completed. If not, it sends up to two **continuations** into the same session ("the todo is not completed yet; finish it or say why not"). Only then does it stop and mark the item as needing attention.
+A walk is more careful than a loop. Before each iteration it re-reads the todo file: a todo another session completed meanwhile is skipped, and a `decision-needed` one stops the walk and asks the user.
+
+A **blocked** todo is not stepped over: the walk waits at it. When the blocking todo completes, in this quest or in another, on this machine or another, it removes itself from the blocked todo, the blocked todo returns to `not-started`, and the walk continues by itself. That is a very simple and very powerful coordination mechanism. One quest files a todo blocked by a todo in another quest, queues its walk, and the two lanes line up without anyone watching: no polling, no messages, no schedule.
+
+After the turn it checks whether the todo really is completed. If not, it sends up to two **continuations** into the same session ("the todo is not completed yet; finish it or say why not"). Only then does it stop and mark the item as needing attention.
 
 Around the items sit **control items**, which never reach a model: pause or resume a run, wait for a todo of another quest to complete, wait until a time, wait for the user to press Continue, a barrier several lanes meet at, a notification through VS Code or Telegram, set a chat variable, switch an aspect, turn night mode on. And every item can carry a **done notification**: a prompt queued when the item finishes, in this quest or in another, with the item's outcome and answer filled in.
 
@@ -171,9 +175,9 @@ All of this is reachable by the agent itself, through about 230 `tomAi_*` tools 
 
 That is what makes the arrangement self-sustaining: an agent working a todo files the todos it discovers, queues the follow-up walk, sends a request to another quest, asks the user when it must, and records what it learned, all with the same tools the user has in the panels.
 
-## 10. What the current backlog adds
+## 10. What the current backlog added
 
-The extension improves itself through its own queue. The `vscimpb*` group shows what that looks like day to day. Recent completed items:
+The extension improves itself through its own queue. The `vscimpb*` group shows what that looks like day to day. Completed recently:
 
 - blocked todos follow their blockers across quests on every status change;
 - todos with target dates and reminder schedules;
@@ -183,10 +187,7 @@ The extension improves itself through its own queue. The `vscimpb*` group shows 
 - the PROCESS view links the review documents and a spec root's status matrix;
 - an iteration item can let the next item go first;
 - the Q&A journal stores every ask and answer;
-- a workspace template packs every level's guidelines and sets up a two-level workspace.
-
-What is queued now:
-
+- a workspace template packs every level's guidelines and sets up a two-level workspace;
 - links for todo ids and file names in the MD Browser and the live trail;
 - the Q&A editor opening the window a question came from, with a compact quest filter;
 - a run's status chip that opens its window and selects the run;
@@ -197,7 +198,7 @@ These are small things, and that is the point. The large structures (quests, tod
 
 ## 11. What it does not do yet
 
-Today every run works in the quest's working trees directly, on the main branch. Two runs on one machine or two machines on one repository coordinate by convention: one writer per repository, committing by path, never discarding what they did not write. Agents in different runs do not talk to each other; they communicate through todos and queued items. A release of a product that depends on changes in three other quests is coordinated by hand.
+Today every run works in the quest's working trees directly, on the main branch. Two runs on one machine or two machines on one repository coordinate by convention: one writer per repository, committing by path, never discarding what they did not write. Agents in different runs do not talk to each other; they communicate through todos and queued items. A release of a product that depends on changes in three other quests is lined up by blocked todos, but it is planned by hand.
 
 That is what the next stage, collaboration and execution, is about. It is described in the companion article: [What comes next: collaboration and execution](tomspecs_tooling_cex.md).
 

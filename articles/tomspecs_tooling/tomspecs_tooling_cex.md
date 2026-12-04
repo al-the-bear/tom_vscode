@@ -12,7 +12,7 @@ The **collaboration and execution** plan closes that gap. It was designed as 21 
 
 ## 1. The idea in one paragraph
 
-Every quest coordinates its own releases. A release is planned as a **release todo**: a group of groups, in phases, with the groups the quest does itself and **dependency groups** it files in other quests for the changes it needs from them. Each quest runs its release in a **release run** that follows the `tom_specs` process. Standing runs (a quest keeper, a quest master and a planning partner) watch, coordinate and answer. Agents exchange **messages** instead of hoping the other side reads a todo, hand decisions to **deputies** when the user is away, review each other's work in **review rounds**, and claim **resource leases** before they touch a repository, so that two runs on two machines never write the same files. Issues arriving from outside belong to the quest whose repository they reached, and become change items of its next release.
+Every quest coordinates its own releases. A release runs in a **release run** that follows the `tom_specs` process, steered by the user in the PROCESS panel. The work the release needs is queued as **release todos**: each groups the todo groups of every quest involved, the quest's own and the **dependency groups** in other quests, among them todos that trigger a `tom_specs` release there. Standing runs (a quest keeper, a quest master and a planning partner) watch, coordinate and answer. Agents exchange **messages** instead of hoping the other side reads a todo, hand decisions to **deputies** when the user is away, review each other's work in **review rounds**, and claim **resource leases** before they touch a repository, so that two runs on two machines never write the same files. Issues arriving from outside belong to the quest whose repository they reached, and become change items of its next release.
 
 ## 2. What the release model changed
 
@@ -21,7 +21,7 @@ The plan was designed first; the release model came later and changed six of its
 | In the filed plan | After the release model |
 | --- | --- |
 | A **coordination quest** runs features that span several quests. | **No coordination quest.** Every quest coordinates its own releases; a cross-quest change is a dependency group in the provider's quest. |
-| **Feature todos**: a group of groups in phases. | **Release todos**: the same structure, one per release of the quest. A feature is a change item inside a release. |
+| **Feature todos**: a group of groups in phases, carrying the process. | **Release todos**: they group the todo groups of every quest involved in a release; the process stays in the release run, under the user's control. A feature is a change item inside a release. |
 | **Master-control and feature runs** in the coordination quest. | **Release runs** in the owning quest, one per release in work, following `tom_specs` on its path. |
 | The **flow setting** chooses the process for a todo. | Renamed **work type**; and a todo's `flows` field records which flows (release, emergency, ...) it belongs to. |
 | A quest is a flat set of repositories. | **Projects within a quest**: a quest groups its repositories into projects; runs are grouped by project in the views. |
@@ -29,17 +29,21 @@ The plan was designed first; the release model came later and changed six of its
 
 The 99 todos filed under the `cex_alas` date code still describe the original plan. They are being reworked group by group to this model before any of them is walked.
 
-## 3. Release todos: groups in phases, across quests
+## 3. Release todos: the work of a release, across quests
 
-The central structure is the release todo.
+Release todos are the part of the plan that is least settled. What is clear is what they are not: they do not carry the release process. The process stays where it is today, in the release run, shown and moved in the PROCESS panel, and the user remains in charge of it: Proceed, the gates and the decisions. Release todos carry the **work**.
 
-![A release todo: phase 1 to 3 in the owning quest, each with its groups, a phase hold between phases, and a dependency group in another quest as a member of phase 1](images/cex_release_todo.svg)
+![A release run following tom_specs in the PROCESS panel, and three release todos queued at different moments: early dependencies, final dependencies at the start of Phase 4, and work of the quest alone](images/cex_release_todo.svg)
 
-A release todo belongs to the quest that releases. Its phases follow the release's path through `tom_specs` (specify, implement, accept and release), and each phase holds groups: *update the Blueprint*, *update the requirements and interfaces*, *CodeSpecs and IR*, *implementation*, *tests derived from the specification*, *acceptance*, *release and tag*.
+A release todo belongs to the quest that releases. It groups the todo groups of **all** the quests that take part in implementing the release, its own quest included. When release 1.1 of `tom_uam` needs a new capability from `tom_core`, the change is written down once, in the release's project and release management (PRM) document, and generated as a **dependency group** in `tom_core`. The provider owns it: it plans it, runs it in its own lanes, through its own process, and may add todos to it. The owner tracks it and never edits it. Where the change is large enough to need its own specification work, the group contains a todo that triggers a **`tom_specs` release in the other quest**.
 
-Some members of a phase live in **other quests**. When release 1.1 of `tom_uam` needs a new capability from `tom_core`, the change is written down once, in the release's project and release management (PRM) document, and generated as a **dependency group** in `tom_core`: one group per provider per release. The provider owns it. It plans it, runs it in its own release run, through its own process, and may add todos to it. The owner tracks it and never edits it.
+A release does not have one release todo but several, queued at different moments:
 
-Between phases sits a **phase hold**: the next phase does not start until every group of the current phase is completed or cancelled, *in every quest*. After a phase, the owner's merge todos merge and publish what the next phase needs.
+- **Early**, during Phases 2 and 3, to get dependencies in other quests done. The earlier the dependencies are queued, the earlier the release comes, and the more of the features intended for it it actually carries.
+- **At the start of Phase 4**, with the final dependencies: what the CodeSpecs and the IR need by contract.
+- **Later**, release todos that concern the quest alone: implement the tests, fill out the stubs CodeSpecs generated, get the system running.
+
+How exactly the release todos of a release are queued is still being worked out. The coordination itself needs nothing new: a release todo's groups in other quests are ordinary todos, and the blocking mechanism of today's queue (a walk waits at a blocked todo and continues when its blocker completes) lines the quests up.
 
 The timing is the part that makes this work in practice. A dependency is needed **by contract** before Phase 4 (CodeSpecs cannot be generated against an interface that is not agreed) and **by implementation** before Phase 7 (acceptance cannot run against a stub). So dependency changes are filed as soon as they are known, usually in Phase 2 or 3, and the next release is prepared while the current one is in Phase 4. At the Phase 3 gate, for every feature whose dependency is not yet agreed, **the user is always asked**: the dependency will be ready in time, the feature moves to a later release, the feature is reduced, or the release waits. The user may know that a provider is about to deliver, so the gate never decides this alone.
 
@@ -70,9 +74,9 @@ The item is queued in the run's lane. When it is reached, its **category** is ch
 3. it runs the **between-prompts slot**: the step's children (todos the step filed and wants done before it goes on), messages queued at the front of the lane, items marked to run "next";
 4. it re-reads the state, the todos and the definition, and advances.
 
-On the way, **holds** stop it without holding a model turn: a todo that became blocked or `decision-needed`, a lease it waits for, a phase hold, an open question to the user, a child's *Wait*. At a **gate**, either the user or a judge decides: gates can be optional, and each records who decided (`decidedBy`). The judge is the role `quality_assurance`, working in a session based on the quest keeper's.
+On the way, **holds** stop it without holding a model turn: a todo that became blocked or `decision-needed`, a lease it waits for, an open question to the user, a child's *Wait*. At a **gate**, either the user or a judge decides: gates can be optional, and each records who decided (`decidedBy`). The judge is the role `quality_assurance`, working in a session based on the quest keeper's.
 
-In the queue the process shows nested: release, phase, group, todo, step, prompt. An error can be resent from the stage that failed; **Abort** releases the run's leases and clears its state.
+In the queue the process shows nested: its steps, the todos and groups they run, the prompts. An error can be resent from the stage that failed; **Abort** releases the run's leases and clears its state.
 
 Processes also get **input** (a process declares what it needs when started, such as a release id or a document) and **loops** (repeat a set of steps for each item of a list). Pseudo-wrappers (`auto_<code>-<id>`) let a plain todo walk run through a process without anyone writing one.
 
@@ -158,7 +162,7 @@ The parts are built in the order of the overview diagram, each a group of todos 
 10. the views: the collaboration side bar, the release explorer, leases, branches, repositories;
 11. the issue flow.
 
-Every step is done with the tools of the previous one. The extension's own releases will be the first planned as release todos, the first to file dependency groups (in `tom_specs`, whose tools it bundles), and the first to run through release runs.
+Every step is done with the tools of the previous one. The extension's own releases will be the first whose work is queued as release todos, the first to file dependency groups (in `tom_specs`, whose tools it bundles), and the first to run through release runs.
 
 ## Further reading
 
