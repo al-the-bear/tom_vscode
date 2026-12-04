@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="520" viewBox="0 0 1000 520" font-family="Helvetica, Arial, sans-serif">
+  <desc>Left: when a group's members are done, a review todo (round n) runs with the role code_reviewer in a fresh session based on the informed session; recordReview passes, fails or is inconclusive. Passed: the group-finished prompt, the merge or the notification. Failed: one rework todo per repository with findings, then round n+1. After three failed rounds the user chooses another round, accept as it is, or stop the group. Right: a decision a process step needs goes to the user first (optionally with a countdown), then to a deputy (the judge, the quest master or the quest keeper) if the user hands it over or does not answer; the decision is recorded; a deputy may hand it back, and after 30 minutes without an answer the question returns to the user. Tool approvals, plans and Proceed anyway are never handed to a deputy.</desc>
+  <metadata>
+    <tom:source xmlns:tom="urn:tom:diagram" format="mermaid"><![CDATA[
+flowchart LR
+  subgraph REV["review and rework"]
+    G["group members done"] --> RT["review todo, round n"] --> V{"verdict"}
+    V -- passed --> P["finished prompt, merge"]
+    V -- failed --> RW["rework todos per repository"] --> RT
+    V -- "3 failed rounds" --> U["user: another round, accept, stop"]
+  end
+  subgraph DEP["decisions and deputies"]
+    D["a decision"] --> UF["user first, optional countdown"]
+    UF -- "hands over or no answer" --> DP["deputy: judge, quest master, quest keeper"]
+    DP --> REC["decision recorded"]
+    UF --> REC
+    DP -. "hands back after 30 min" .-> UF
+  end
+]]></tom:source>
+  </metadata>
+  <defs><marker id="a555" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker><marker id="a999" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#999"/></marker><marker id="ab03a2e" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#b03a2e"/></marker></defs>
+  <rect width="1000" height="520" fill="#ffffff"/>
+  <text x="500" y="30" text-anchor="middle" font-size="18" font-weight="bold" fill="#222">Reviews, rework and deputies</text>
+  <rect x="20" y="52" width="470" height="450" rx="10" fill="#ffffff" stroke="#999999" stroke-width="2"/>
+  <text x="32" y="72" font-size="13" fill="#333333" font-weight="bold">Review and rework</text>
+  <rect x="40" y="92" width="200" height="60" rx="8" fill="#f4f4f4" stroke="#777777" stroke-width="2"/>
+  <text x="52" y="112" font-size="13" fill="#333333" font-weight="bold">group members done</text>
+  <text x="52" y="130" font-size="12" fill="#222">review: on (setting)</text>
+  <line x1="242" y1="122" x2="266" y2="122" stroke="#555" stroke-width="2" marker-end="url(#a555)"/>
+  <rect x="270" y="92" width="200" height="60" rx="8" fill="#e8f0fb" stroke="#2f6db5" stroke-width="2"/>
+  <text x="282" y="112" font-size="13" fill="#1d4f8f" font-weight="bold">review todo, round n</text>
+  <text x="282" y="130" font-size="12" fill="#222">code_reviewer, fresh session</text>
+  <line x1="370" y1="154" x2="370" y2="188" stroke="#555" stroke-width="2" marker-end="url(#a555)"/>
+  <rect x="270" y="192" width="200" height="60" rx="8" fill="#fdf6dc" stroke="#d9a400" stroke-width="2"/>
+  <text x="282" y="212" font-size="13" fill="#7a5c00" font-weight="bold">verdict</text>
+  <text x="282" y="230" font-size="12" fill="#222">passed · failed · inconclusive</text>
+  <line x1="268" y1="222" x2="224" y2="222" stroke="#555" stroke-width="2" marker-end="url(#a555)"/>
+  <text x="246" y="214" font-size="10" fill="#555" text-anchor="middle">passed</text>
+  <rect x="40" y="192" width="180" height="60" rx="8" fill="#e7f5ec" stroke="#2e8b57" stroke-width="2"/>
+  <text x="52" y="212" font-size="13" fill="#1e6b40" font-weight="bold">finished prompt</text>
+  <text x="52" y="230" font-size="12" fill="#222">merge or Notify</text>
+  <line x1="370" y1="254" x2="370" y2="288" stroke="#b03a2e" stroke-width="2" marker-end="url(#ab03a2e)"/>
+  <text x="378" y="276" font-size="10" fill="#b03a2e">failed</text>
+  <rect x="270" y="292" width="200" height="60" rx="8" fill="#fbe9e7" stroke="#b03a2e" stroke-width="2"/>
+  <text x="282" y="312" font-size="13" fill="#8a2a20" font-weight="bold">rework todos</text>
+  <text x="282" y="330" font-size="12" fill="#222">one per repository</text>
+  <path d="M 472 322 C 486 322, 486 122, 472 122" fill="none" stroke="#b03a2e" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#ab03a2e)"/>
+  <text x="440" y="278" font-size="10" fill="#b03a2e" font-weight="bold" text-anchor="middle">round n+1</text>
+  <rect x="40" y="392" width="430" height="92" rx="8" fill="#efe7f7" stroke="#7a4fb0" stroke-width="2"/>
+  <text x="52" y="412" font-size="13" fill="#5a3590" font-weight="bold">After three failed rounds</text>
+  <text x="52" y="430" font-size="12" fill="#222">the user chooses: another round, accept as it is,</text>
+  <text x="52" y="446" font-size="12" fill="#222">or stop the group (a deputy may choose only</text>
+  <text x="52" y="462" font-size="12" fill="#222">another round or stop)</text>
+  <rect x="510" y="52" width="470" height="450" rx="10" fill="#ffffff" stroke="#999999" stroke-width="2"/>
+  <text x="522" y="72" font-size="13" fill="#333333" font-weight="bold">Decisions and deputies</text>
+  <rect x="530" y="92" width="200" height="60" rx="8" fill="#f4f4f4" stroke="#777777" stroke-width="2"/>
+  <text x="542" y="112" font-size="13" fill="#333333" font-weight="bold">a decision</text>
+  <text x="542" y="130" font-size="12" fill="#222">a gate; repeat or go on</text>
+  <line x1="732" y1="122" x2="756" y2="122" stroke="#555" stroke-width="2" marker-end="url(#a555)"/>
+  <rect x="760" y="92" width="200" height="60" rx="8" fill="#fdf6dc" stroke="#d9a400" stroke-width="2"/>
+  <text x="772" y="112" font-size="13" fill="#7a5c00" font-weight="bold">user first</text>
+  <text x="772" y="130" font-size="12" fill="#222">optional countdown</text>
+  <line x1="860" y1="154" x2="860" y2="208" stroke="#555" stroke-width="2" marker-end="url(#a555)"/>
+  <text x="852" y="186" font-size="10" fill="#555" text-anchor="end">hand over, or no answer</text>
+  <rect x="760" y="212" width="200" height="76" rx="8" fill="#efe7f7" stroke="#7a4fb0" stroke-width="2"/>
+  <text x="772" y="232" font-size="13" fill="#5a3590" font-weight="bold">deputy</text>
+  <text x="772" y="250" font-size="12" fill="#222">the judge, the quest master</text>
+  <text x="772" y="266" font-size="12" fill="#222">or the quest keeper</text>
+  <line x1="758" y1="250" x2="734" y2="250" stroke="#555" stroke-width="2" marker-end="url(#a555)"/>
+  <rect x="530" y="212" width="200" height="76" rx="8" fill="#e7f5ec" stroke="#2e8b57" stroke-width="2"/>
+  <text x="542" y="232" font-size="13" fill="#1e6b40" font-weight="bold">decision recorded</text>
+  <text x="542" y="250" font-size="12" fill="#222">in the result, the Q&amp;A</text>
+  <text x="542" y="266" font-size="12" fill="#222">journal, notifications</text>
+  <path d="M 962 250 C 990 250, 990 122, 962 122" fill="none" stroke="#999" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#a999)"/>
+  <text x="978" y="304" font-size="10" fill="#777" font-weight="bold" text-anchor="end">back after 30 min</text>
+  <rect x="530" y="320" width="430" height="164" rx="8" fill="#fbe9e7" stroke="#b03a2e" stroke-width="2"/>
+  <text x="542" y="340" font-size="13" fill="#8a2a20" font-weight="bold">Never handed to a deputy</text>
+  <text x="542" y="358" font-size="12" fill="#222">tool approvals, plans, Proceed anyway,</text>
+  <text x="542" y="374" font-size="12" fill="#222">the choice of a release's process, large re-plans</text>
+  <text x="542" y="390" font-size="12" fill="#222"></text>
+  <text x="542" y="406" font-size="12" fill="#222">A deputy's choice is recorded with its reason;</text>
+  <text x="542" y="422" font-size="12" fill="#222">it may hand the question back to the user.</text>
+</svg>

@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="520" viewBox="0 0 1000 520" font-family="Helvetica, Arial, sans-serif">
+  <desc>How the extension assembles one prompt. The system prompt is built from the profile's template, the role (its text and, through its role type, its tools), the current process position, the quest memory and the system aspects. The user turn carries the user-message template, the user aspects and the prompt itself; a todo walk appends the todo's full record. Aspect choices are taken from levels, each overriding the one before: aspect default, workspace, quest default, window, run, role type, role, queue item, todo. The assembled request goes to the transport chosen by the profile, with the tools of the role.</desc>
+  <metadata>
+    <tom:source xmlns:tom="urn:tom:diagram" format="mermaid"><![CDATA[
+flowchart LR
+  T["profile template"] --> SYS
+  R["role: text, tools by role type"] --> SYS
+  P["current process position"] --> SYS
+  M["quest memory"] --> SYS
+  AS["system aspects"] --> SYS
+  SYS["system prompt"] --> REQ
+  UT["user-message template"] --> USR
+  AU["user aspects"] --> USR
+  PR["the prompt; a walk adds the todo record"] --> USR
+  USR["user turn"] --> REQ
+  REQ["request with the role's tools"] --> TRN["transport: Agent SDK, direct API, local LLM"]
+  %% aspect levels: default < workspace < quest < window < run < role type < role < item < todo
+]]></tom:source>
+  </metadata>
+  <defs><marker id="a555" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker><marker id="a888" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#888"/></marker></defs>
+  <rect width="1000" height="520" fill="#ffffff"/>
+  <text x="500" y="30" text-anchor="middle" font-size="18" font-weight="bold" fill="#222">What one prompt carries</text>
+  <rect x="20" y="52" width="260" height="50" rx="8" fill="#f4f4f4" stroke="#777777" stroke-width="2"/>
+  <text x="32" y="72" font-size="13" fill="#333333" font-weight="bold">profile template</text>
+  <text x="32" y="90" font-size="12" fill="#222">the frame of the system prompt</text>
+  <line x1="282" y1="77" x2="356" y2="170" stroke="#888" stroke-width="1.5" marker-end="url(#a888)"/>
+  <rect x="20" y="110" width="260" height="50" rx="8" fill="#efe7f7" stroke="#7a4fb0" stroke-width="2"/>
+  <text x="32" y="130" font-size="13" fill="#5a3590" font-weight="bold">role</text>
+  <text x="32" y="148" font-size="12" fill="#222">its text; its tools by role type</text>
+  <line x1="282" y1="135" x2="356" y2="170" stroke="#888" stroke-width="1.5" marker-end="url(#a888)"/>
+  <rect x="20" y="168" width="260" height="50" rx="8" fill="#e8f0fb" stroke="#2f6db5" stroke-width="2"/>
+  <text x="32" y="188" font-size="13" fill="#1d4f8f" font-weight="bold">process position</text>
+  <text x="32" y="206" font-size="12" fill="#222">phase, step, its description</text>
+  <line x1="282" y1="193" x2="356" y2="170" stroke="#888" stroke-width="1.5" marker-end="url(#a888)"/>
+  <rect x="20" y="226" width="260" height="50" rx="8" fill="#eef6e4" stroke="#6b9e2f" stroke-width="2"/>
+  <text x="32" y="246" font-size="13" fill="#3f6b12" font-weight="bold">quest memory</text>
+  <text x="32" y="264" font-size="12" fill="#222">the curated facts</text>
+  <line x1="282" y1="251" x2="356" y2="170" stroke="#888" stroke-width="1.5" marker-end="url(#a888)"/>
+  <rect x="20" y="284" width="260" height="50" rx="8" fill="#fdf6dc" stroke="#d9a400" stroke-width="2"/>
+  <text x="32" y="304" font-size="13" fill="#7a5c00" font-weight="bold">system aspects</text>
+  <text x="32" y="322" font-size="12" fill="#222">chosen guideline texts</text>
+  <line x1="282" y1="309" x2="356" y2="170" stroke="#888" stroke-width="1.5" marker-end="url(#a888)"/>
+  <rect x="360" y="130" width="200" height="80" rx="10" fill="#efe7f7" stroke="#7a4fb0" stroke-width="2"/>
+  <text x="460" y="150" font-size="13" fill="#5a3590" font-weight="bold" text-anchor="middle">System prompt</text>
+  <text x="460" y="168" font-size="12" fill="#222" text-anchor="middle">assembled per request</text>
+  <rect x="20" y="372" width="170" height="54" rx="8" fill="#f4f4f4" stroke="#777777" stroke-width="2"/>
+  <text x="32" y="392" font-size="13" fill="#333333" font-weight="bold">user-message template</text>
+  <text x="32" y="410" font-size="12" fill="#222">e.g. Execute TODO</text>
+  <line x1="190" y1="399" x2="380" y2="302" stroke="#888" stroke-width="1.5" marker-end="url(#a888)"/>
+  <rect x="200" y="372" width="170" height="54" rx="8" fill="#fdf6dc" stroke="#d9a400" stroke-width="2"/>
+  <text x="212" y="392" font-size="13" fill="#7a5c00" font-weight="bold">user aspects</text>
+  <text x="212" y="410" font-size="12" fill="#222">e.g. night mode</text>
+  <line x1="285" y1="370" x2="430" y2="302" stroke="#888" stroke-width="1.5" marker-end="url(#a888)"/>
+  <rect x="380" y="372" width="170" height="54" rx="8" fill="#fdf0e1" stroke="#c06a12" stroke-width="2"/>
+  <text x="392" y="392" font-size="13" fill="#7a3d00" font-weight="bold">the prompt</text>
+  <text x="392" y="410" font-size="12" fill="#222">a walk appends the todo record</text>
+  <line x1="465" y1="370" x2="480" y2="302" stroke="#888" stroke-width="1.5" marker-end="url(#a888)"/>
+  <rect x="360" y="250" width="200" height="50" rx="10" fill="#fdf0e1" stroke="#c06a12" stroke-width="2"/>
+  <text x="460" y="270" font-size="13" fill="#7a3d00" font-weight="bold" text-anchor="middle">User turn</text>
+  <line x1="562" y1="170" x2="640" y2="230" stroke="#555" stroke-width="2" marker-end="url(#a555)"/>
+  <line x1="562" y1="275" x2="640" y2="250" stroke="#555" stroke-width="2" marker-end="url(#a555)"/>
+  <rect x="644" y="200" width="336" height="80" rx="10" fill="#e7f5ec" stroke="#2e8b57" stroke-width="2"/>
+  <text x="656" y="220" font-size="13" fill="#1e6b40" font-weight="bold">Request</text>
+  <text x="656" y="238" font-size="12" fill="#222">with the tools of the role (or a line</text>
+  <text x="656" y="254" font-size="12" fill="#222">&lt;!-- tools: … --&gt; choosing them)</text>
+  <line x1="812" y1="282" x2="812" y2="316" stroke="#555" stroke-width="2" marker-end="url(#a555)"/>
+  <rect x="644" y="320" width="336" height="70" rx="10" fill="#f4f4f4" stroke="#777777" stroke-width="2"/>
+  <text x="656" y="340" font-size="13" fill="#333333" font-weight="bold">Transport (from the profile)</text>
+  <text x="656" y="358" font-size="12" fill="#222">Agent SDK · direct API · local LLM ·</text>
+  <text x="656" y="374" font-size="12" fill="#222">VS Code language models</text>
+  <rect x="20" y="440" width="960" height="64" rx="10" fill="#ffffff" stroke="#999999" stroke-width="2"/>
+  <text x="32" y="460" font-size="13" fill="#333333" font-weight="bold">Aspect levels: a later level overrides an earlier one</text>
+  <text x="32" y="478" font-size="12" fill="#222">aspect default  &lt;  workspace  &lt;  quest default  &lt;  window  &lt;  run  &lt;  role type  &lt;  role  &lt;  queue item  &lt;  todo</text>
+  <text x="32" y="494" font-size="12" fill="#666">an aspect is a folder of choices (e.g. dart: packages | flutter); a level picks one or several, or removes the aspect</text>
+</svg>

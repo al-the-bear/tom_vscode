@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="560" viewBox="0 0 1000 560" font-family="Helvetica, Arial, sans-serif">
+  <desc>The parts of the collaboration and execution plan, in their build order, with the changes the release model makes: the todo model release (new fields, flows, bodies, release and project fields); standard runs and the quest keeper with its informed session and heartbeat; the process engine (categories, optional gates, decided by the user or the judge, input and loop); queued processes; the work type (formerly flow setting); revisioning modes, branches and resource leases; agent collaboration with messages, deputies and reviews; release todos run per quest (formerly features run from a coordination quest); coordinating roles and prompt QA; the views; the issue flow per quest.</desc>
+  <metadata>
+    <tom:source xmlns:tom="urn:tom:diagram" format="mermaid"><![CDATA[
+flowchart TB
+  M["1 Todo model release: fields, flows, bodies, release and project fields"] --> R["2 Standard runs, quest keeper, heartbeat"]
+  R --> E["3 Process engine: categories, optional gates, judge, input and loop"]
+  E --> Q["4 Queued processes"] --> W["5 Work type (was: flow setting)"]
+  W --> L["6 Revisioning, branches, leases"] --> C["7 Collaboration, deputies, guidelines, reviews"]
+  C --> F["8 Release todos per quest (was: features from a coordination quest)"]
+  F --> K["9 Coordinating roles, prompt QA"] --> V["10 Views"] --> I["11 Issue flow per quest"]
+]]></tom:source>
+  </metadata>
+  <defs></defs>
+  <rect width="1000" height="560" fill="#ffffff"/>
+  <text x="500" y="30" text-anchor="middle" font-size="18" font-weight="bold" fill="#222">Collaboration and execution: what comes</text>
+  <rect x="20" y="50" width="470" height="72" rx="8" fill="#f4f4f4" stroke="#777777" stroke-width="2"/>
+  <text x="32" y="70" font-size="13" fill="#333333" font-weight="bold">1  Todo model release</text>
+  <text x="32" y="88" font-size="12" fill="#222">new fields in one consumer-first release; + flows, bodies, release and project fields</text>
+  <rect x="510" y="50" width="470" height="72" rx="8" fill="#e7f5ec" stroke="#2e8b57" stroke-width="2"/>
+  <text x="522" y="70" font-size="13" fill="#1e6b40" font-weight="bold">2  Runs and the quest keeper</text>
+  <text x="522" y="88" font-size="12" fill="#222">standard runs, an informed session, what-changed prompts, a heartbeat</text>
+  <rect x="20" y="132" width="470" height="72" rx="8" fill="#e8f0fb" stroke="#2f6db5" stroke-width="2"/>
+  <text x="32" y="152" font-size="13" fill="#1d4f8f" font-weight="bold">3  Process engine</text>
+  <text x="32" y="170" font-size="12" fill="#222">categories, optional gates decided by the user or the judge, input and loop</text>
+  <rect x="510" y="132" width="470" height="72" rx="8" fill="#e8f0fb" stroke="#2f6db5" stroke-width="2"/>
+  <text x="522" y="152" font-size="13" fill="#1d4f8f" font-weight="bold">4  Queued processes</text>
+  <text x="522" y="170" font-size="12" fill="#222">a process runs as one queue item, nested display, holds, children</text>
+  <rect x="20" y="214" width="470" height="72" rx="8" fill="#e8f0fb" stroke="#2f6db5" stroke-width="2"/>
+  <text x="32" y="234" font-size="13" fill="#1d4f8f" font-weight="bold">5  Work type</text>
+  <text x="32" y="252" font-size="12" fill="#222">which process runs a todo, a queued prompt, a chat prompt (was: flow setting)</text>
+  <rect x="510" y="214" width="470" height="72" rx="8" fill="#fdf0e1" stroke="#c06a12" stroke-width="2"/>
+  <text x="522" y="234" font-size="13" fill="#7a3d00" font-weight="bold">6  Revisioning and leases</text>
+  <text x="522" y="252" font-size="12" fill="#222">main or branches per release, worktrees, resource leases in git refs</text>
+  <rect x="20" y="296" width="470" height="72" rx="8" fill="#efe7f7" stroke="#7a4fb0" stroke-width="2"/>
+  <text x="32" y="316" font-size="13" fill="#5a3590" font-weight="bold">7  Collaboration</text>
+  <text x="32" y="334" font-size="12" fill="#222">agent groups, messages, deputies, guideline levels, reviews and rework</text>
+  <rect x="510" y="296" width="470" height="72" rx="8" fill="#e7f5ec" stroke="#2e8b57" stroke-width="2"/>
+  <text x="522" y="316" font-size="13" fill="#1e6b40" font-weight="bold">8  Release todos</text>
+  <text x="522" y="334" font-size="12" fill="#222">a release's groups in phases; dependency groups in other quests (was: features)</text>
+  <rect x="20" y="378" width="470" height="72" rx="8" fill="#efe7f7" stroke="#7a4fb0" stroke-width="2"/>
+  <text x="32" y="398" font-size="13" fill="#5a3590" font-weight="bold">9  Coordinating roles</text>
+  <text x="32" y="416" font-size="12" fill="#222">release master, quest master, quest keeper; prompt QA</text>
+  <rect x="510" y="378" width="470" height="72" rx="8" fill="#fdf6dc" stroke="#d9a400" stroke-width="2"/>
+  <text x="522" y="398" font-size="13" fill="#7a5c00" font-weight="bold">10 Views</text>
+  <text x="522" y="416" font-size="12" fill="#222">collaboration side bar, release explorer, leases, branches, repositories</text>
+  <rect x="20" y="460" width="470" height="72" rx="8" fill="#fbe9e7" stroke="#b03a2e" stroke-width="2"/>
+  <text x="32" y="480" font-size="13" fill="#8a2a20" font-weight="bold">11 Issue flow</text>
+  <text x="32" y="498" font-size="12" fill="#222">incoming, accepted, verified; owned by the quest the issue arrived in</text>
+  <text x="500" y="548" font-size="12" fill="#8a2a20" font-weight="bold" text-anchor="middle">Changes by the release model: no coordination quest; every quest coordinates its own releases.</text>
+</svg>

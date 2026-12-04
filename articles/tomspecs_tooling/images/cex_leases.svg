@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="480" viewBox="0 0 1000 480" font-family="Helvetica, Arial, sans-serif">
+  <desc>A lease table is one git ref per remote, refs/tom-leases/table, written compare-and-swap, so two runs on two machines cannot claim the same resources. A run claims its todo's projects and resources all or nothing, retrying with jitter; it renews every 15 minutes and releases after the todo. A lease without renewal for 30 minutes is stale, and only the user frees it; a run that finds its lease gone pauses. Two resources conflict when one path is a prefix of the other. The revisioning mode decides when leases are claimed: main claims (or checks and waits when switched off), featurebranch-strict always claims, featurebranch-free claims only for the merge.</desc>
+  <metadata>
+    <tom:source xmlns:tom="urn:tom:diagram" format="mermaid"><![CDATA[
+stateDiagram-v2
+  [*] --> claiming: todo starts
+  claiming --> claiming: retry with jitter
+  claiming --> held: all or nothing
+  held --> held: renew every 15 min
+  held --> released: todo done
+  held --> stale: 30 min without renewal
+  stale --> released: the user frees it
+  held --> lost: lease gone
+  lost --> paused: the run pauses
+  released --> [*]
+]]></tom:source>
+  </metadata>
+  <defs><marker id="a555" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker><marker id="a999" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#999"/></marker></defs>
+  <rect width="1000" height="480" fill="#ffffff"/>
+  <text x="500" y="30" text-anchor="middle" font-size="18" font-weight="bold" fill="#222">Resource leases: who works where</text>
+  <rect x="20" y="60" width="220" height="76" rx="10" fill="#fdf6dc" stroke="#d9a400" stroke-width="2"/>
+  <text x="32" y="80" font-size="13" fill="#7a5c00" font-weight="bold">claiming</text>
+  <text x="32" y="98" font-size="12" fill="#222">all or nothing, fixed order;</text>
+  <text x="32" y="114" font-size="12" fill="#222">retry 30 s, up to 2 min</text>
+  <rect x="280" y="60" width="220" height="76" rx="10" fill="#e7f5ec" stroke="#2e8b57" stroke-width="2"/>
+  <text x="292" y="80" font-size="13" fill="#1e6b40" font-weight="bold">held</text>
+  <text x="292" y="98" font-size="12" fill="#222">renewed every 15 min</text>
+  <rect x="540" y="60" width="220" height="76" rx="10" fill="#f4f4f4" stroke="#777777" stroke-width="2"/>
+  <text x="552" y="80" font-size="13" fill="#333333" font-weight="bold">released</text>
+  <text x="552" y="98" font-size="12" fill="#222">after the todo, or</text>
+  <text x="552" y="114" font-size="12" fill="#222">after the group-finished prompt</text>
+  <rect x="280" y="200" width="220" height="76" rx="10" fill="#fbe9e7" stroke="#b03a2e" stroke-width="2"/>
+  <text x="292" y="220" font-size="13" fill="#8a2a20" font-weight="bold">stale</text>
+  <text x="292" y="238" font-size="12" fill="#222">30 min without renewal;</text>
+  <text x="292" y="254" font-size="12" fill="#222">only the user frees it</text>
+  <rect x="20" y="200" width="220" height="76" rx="10" fill="#fbe9e7" stroke="#b03a2e" stroke-width="2"/>
+  <text x="32" y="220" font-size="13" fill="#8a2a20" font-weight="bold">lost</text>
+  <text x="32" y="238" font-size="12" fill="#222">the lease is gone: the run</text>
+  <text x="32" y="254" font-size="12" fill="#222">pauses, the user is told</text>
+  <line x1="242" y1="98" x2="276" y2="98" stroke="#555" stroke-width="2" marker-end="url(#a555)"/>
+  <line x1="502" y1="98" x2="536" y2="98" stroke="#555" stroke-width="2" marker-end="url(#a555)"/>
+  <line x1="390" y1="138" x2="390" y2="196" stroke="#555" stroke-width="2" marker-end="url(#a555)"/>
+  <line x1="300" y1="138" x2="210" y2="196" stroke="#555" stroke-width="2" marker-end="url(#a555)"/>
+  <line x1="502" y1="230" x2="620" y2="140" stroke="#999" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#a999)"/>
+  <text x="572" y="200" font-size="10" fill="#999">the user frees it</text>
+  <rect x="780" y="60" width="200" height="216" rx="10" fill="#ffffff" stroke="#999999" stroke-width="2"/>
+  <text x="792" y="80" font-size="13" fill="#333333" font-weight="bold">Where the table is</text>
+  <text x="792" y="98" font-size="12" fill="#222">one git ref per remote:</text>
+  <text x="792" y="114" font-size="12" fill="#222">refs/tom-leases/table</text>
+  <text x="792" y="130" font-size="12" fill="#222"></text>
+  <text x="792" y="146" font-size="12" fill="#222">a commit whose message</text>
+  <text x="792" y="162" font-size="12" fill="#222">is the JSON table;</text>
+  <text x="792" y="178" font-size="12" fill="#222">compare-and-swap writes;</text>
+  <text x="792" y="194" font-size="12" fill="#222">read by a fetch that</text>
+  <text x="792" y="210" font-size="12" fill="#222">touches no branch</text>
+  <rect x="20" y="300" width="960" height="160" rx="10" fill="#ffffff" stroke="#999999" stroke-width="2"/>
+  <text x="32" y="320" font-size="13" fill="#333333" font-weight="bold">The revisioning mode decides when to claim</text>
+  <text x="40" y="350" font-size="12" fill="#222" font-weight="bold">mode</text>
+  <text x="380" y="350" font-size="12" fill="#222" font-weight="bold">leases switched on</text>
+  <text x="680" y="350" font-size="12" fill="#222" font-weight="bold">leases switched off</text>
+  <text x="40" y="374" font-size="12" fill="#222">main (default, no branches)</text>
+  <text x="380" y="374" font-size="12" fill="#222">claim</text>
+  <text x="680" y="374" font-size="12" fill="#222">check and wait</text>
+  <text x="40" y="398" font-size="12" fill="#222">featurebranch-strict</text>
+  <text x="380" y="398" font-size="12" fill="#222">claim (ignores the switch)</text>
+  <text x="680" y="398" font-size="12" fill="#222">claim</text>
+  <text x="40" y="422" font-size="12" fill="#222">featurebranch-free</text>
+  <text x="380" y="422" font-size="12" fill="#222">only the merge lease</text>
+  <text x="680" y="422" font-size="12" fill="#222">only the merge lease</text>
+  <text x="40" y="448" font-size="11" fill="#555">What is claimed: the folders of the todo's scope.projects plus its resources (git://, git-release://, named://).</text>
+</svg>

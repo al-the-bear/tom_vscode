@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="500" viewBox="0 0 1000 500" font-family="Helvetica, Arial, sans-serif">
+  <desc>The runs every quest has after the rework: default (no process), planning (the planning partner of the release runs and the answer point for other quests), the quest keeper (its informed session reads the quest in once; reviewers, the judge and the planning session are based on it; its heartbeat replaces the quest refresh), the quest master (coordinates the work of the quest's releases and escalates to the user), and one release run per release in work, following tom_specs on its path. Emergency and major releases are started by hand. What-changed prompts and done notifications go to the quest keeper; event items go to the run concerned.</desc>
+  <metadata>
+    <tom:source xmlns:tom="urn:tom:diagram" format="mermaid"><![CDATA[
+flowchart TB
+  QK["quest-keeper: informed session, heartbeat, what changed"]
+  QM["quest-master: coordinates the quest's releases"]
+  PL["planning: partner of the release runs, requests from other quests"]
+  D["default: no process"]
+  R1["release run 1.1: tom_specs, full path"]
+  R2["release run 1.0.4: emergency path, started by hand"]
+  QK -. "informed session is the base of" .-> PL & R1 & R2
+  QM --> R1 & R2
+  PL --> R1
+]]></tom:source>
+  </metadata>
+  <defs><marker id="a7a4fb0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#7a4fb0"/></marker></defs>
+  <rect width="1000" height="500" fill="#ffffff"/>
+  <text x="500" y="30" text-anchor="middle" font-size="18" font-weight="bold" fill="#222">The runs of a quest</text>
+  <rect x="20" y="52" width="300" height="130" rx="10" fill="#efe7f7" stroke="#7a4fb0" stroke-width="2"/>
+  <text x="32" y="72" font-size="13" fill="#5a3590" font-weight="bold">quest-keeper</text>
+  <text x="32" y="90" font-size="12" fill="#222">an informed session: reads the</text>
+  <text x="32" y="106" font-size="12" fill="#222">quest in once; reviewers, the judge</text>
+  <text x="32" y="122" font-size="12" fill="#222">and planning are based on it;</text>
+  <text x="32" y="138" font-size="12" fill="#222">heartbeat at 12:30 and 21:00</text>
+  <rect x="350" y="52" width="300" height="130" rx="10" fill="#efe7f7" stroke="#7a4fb0" stroke-width="2"/>
+  <text x="362" y="72" font-size="13" fill="#5a3590" font-weight="bold">quest-master</text>
+  <text x="362" y="90" font-size="12" fill="#222">coordinates the work of the</text>
+  <text x="362" y="106" font-size="12" fill="#222">quest's releases; handles event</text>
+  <text x="362" y="122" font-size="12" fill="#222">items; escalates to the user</text>
+  <text x="362" y="138" font-size="12" fill="#666">(was: also feature master per feature)</text>
+  <rect x="680" y="52" width="300" height="130" rx="10" fill="#e8f0fb" stroke="#2f6db5" stroke-width="2"/>
+  <text x="692" y="72" font-size="13" fill="#1d4f8f" font-weight="bold">planning</text>
+  <text x="692" y="90" font-size="12" fill="#222">the planning partner of the</text>
+  <text x="692" y="106" font-size="12" fill="#222">release runs: requests from other</text>
+  <text x="692" y="122" font-size="12" fill="#222">quests, providers' answers,</text>
+  <text x="692" y="138" font-size="12" fill="#222">the next release's change set</text>
+  <rect x="20" y="220" width="470" height="120" rx="10" fill="#e7f5ec" stroke="#2e8b57" stroke-width="2"/>
+  <text x="32" y="240" font-size="13" fill="#1e6b40" font-weight="bold">release run 1.1 (minor)</text>
+  <text x="32" y="258" font-size="12" fill="#222">follows tom_specs on its path (full or short),</text>
+  <text x="32" y="274" font-size="12" fill="#222">from planning to specification, implementation</text>
+  <text x="32" y="290" font-size="12" fill="#222">and release; its own lane, sessions, leases</text>
+  <text x="32" y="306" font-size="12" fill="#666">(was: master-control and feature runs)</text>
+  <rect x="510" y="220" width="470" height="120" rx="10" fill="#fbe9e7" stroke="#b03a2e" stroke-width="2"/>
+  <text x="522" y="240" font-size="13" fill="#8a2a20" font-weight="bold">release run 1.0.4 (emergency)</text>
+  <text x="522" y="258" font-size="12" fill="#222">started by hand with the emergency path;</text>
+  <text x="522" y="274" font-size="12" fill="#222">take-in or replay into 1.1 follows from the</text>
+  <text x="522" y="290" font-size="12" fill="#222">open release runs</text>
+  <text x="522" y="306" font-size="12" fill="#222"></text>
+  <rect x="20" y="370" width="300" height="110" rx="10" fill="#f4f4f4" stroke="#777777" stroke-width="2"/>
+  <text x="32" y="390" font-size="13" fill="#333333" font-weight="bold">default</text>
+  <text x="32" y="408" font-size="12" fill="#222">no process; ad-hoc prompts</text>
+  <text x="32" y="424" font-size="12" fill="#222">and chat work</text>
+  <rect x="350" y="370" width="630" height="110" rx="10" fill="#ffffff" stroke="#999999" stroke-width="2"/>
+  <text x="362" y="390" font-size="13" fill="#333333" font-weight="bold">Notifications and events</text>
+  <text x="362" y="408" font-size="12" fill="#222">what-changed prompts and done notifications go to the quest keeper (combined, skipped</text>
+  <text x="362" y="424" font-size="12" fill="#222">when nothing is new); event items (a failed group, a third failed review, a phase</text>
+  <text x="362" y="440" font-size="12" fill="#222">finished, a hand change, a stale lease) go to the run concerned, then up to the quest master</text>
+  <line x1="500" y1="184" x2="300" y2="216" stroke="#7a4fb0" stroke-width="2" marker-end="url(#a7a4fb0)"/>
+  <line x1="500" y1="184" x2="700" y2="216" stroke="#7a4fb0" stroke-width="2" marker-end="url(#a7a4fb0)"/>
+</svg>

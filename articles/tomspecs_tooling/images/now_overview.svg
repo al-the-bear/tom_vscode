@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="560" viewBox="0 0 1000 560" font-family="Helvetica, Arial, sans-serif">
+  <desc>The layers of the Tom AI VS Code extension, top to bottom: the user interaction (chat panels, MD Browser, ask tools, Q&amp;A editor, notifications, Telegram); running work (the prompt queue with its items, walks and control items, process runs as lanes, sessions, timed requests); processes (definitions, the PROCESS view, gates, reviews, subprocesses); the context every prompt gets (the quest as memory, guidelines, aspects, roles, chat variables); the tool surface (about 230 tools over MCP); and the transports (Agent SDK, direct Anthropic API, local LLM, VS Code language models). Beside them, the _ai repository holds quests, todos, processes, roles and aspects, one clone shared by every window.</desc>
+  <metadata>
+    <tom:source xmlns:tom="urn:tom:diagram" format="mermaid"><![CDATA[
+flowchart TB
+  UI["User interaction: chat panels, MD Browser, ask tools,<br/>Q&A editor, notifications, Telegram"]
+  RUN["Running work: prompt queue, todo walks, control items,<br/>process runs as lanes, sessions, timed requests"]
+  PROC["Processes: definitions, PROCESS view, gates,<br/>reviews, subprocesses"]
+  CTX["Context: the quest as memory, guidelines,<br/>aspects, roles, chat variables"]
+  TOOLS["Tools: about 230 tomAi_* tools over MCP"]
+  TR["Transports: Agent SDK, direct API, local LLM, VS Code LM"]
+  UI --> RUN --> PROC --> CTX --> TOOLS --> TR
+  AI[("_ai repository: quests, todos, processes,<br/>roles, aspects; one clone per machine")]
+  AI -.- RUN & PROC & CTX
+]]></tom:source>
+  </metadata>
+  <defs></defs>
+  <rect width="1000" height="560" fill="#ffffff"/>
+  <text x="500" y="30" text-anchor="middle" font-size="18" font-weight="bold" fill="#222">The Tom AI extension: the layers of the work</text>
+  <rect x="20" y="52" width="700" height="72" rx="10" fill="#fdf6dc" stroke="#d9a400" stroke-width="2"/>
+  <text x="32" y="72" font-size="13" fill="#7a5c00" font-weight="bold">User interaction</text>
+  <text x="32" y="90" font-size="12" fill="#222">chat panels · MD Browser · ask tools (askUser, picker, askInMdBrowser)</text>
+  <text x="32" y="106" font-size="12" fill="#222">Q&amp;A editor · answers · notifications · Telegram remote control</text>
+  <rect x="20" y="132" width="700" height="72" rx="10" fill="#e7f5ec" stroke="#2e8b57" stroke-width="2"/>
+  <text x="32" y="152" font-size="13" fill="#1e6b40" font-weight="bold">Running work</text>
+  <text x="32" y="170" font-size="12" fill="#222">the prompt queue: items with pre-prompts and follow-ups, todo walks,</text>
+  <text x="32" y="186" font-size="12" fill="#222">TODO and GROUP items, control items · process runs as lanes · sessions · timed requests</text>
+  <rect x="20" y="212" width="700" height="72" rx="10" fill="#e8f0fb" stroke="#2f6db5" stroke-width="2"/>
+  <text x="32" y="232" font-size="13" fill="#1d4f8f" font-weight="bold">Processes</text>
+  <text x="32" y="250" font-size="12" fill="#222">phases, steps, gates, post-gates, decisions · the PROCESS view and Proceed</text>
+  <text x="32" y="266" font-size="12" fill="#222">review rounds in the MD Browser · subprocesses and branches on a stack</text>
+  <rect x="20" y="292" width="700" height="72" rx="10" fill="#efe7f7" stroke="#7a4fb0" stroke-width="2"/>
+  <text x="32" y="312" font-size="13" fill="#5a3590" font-weight="bold">Context</text>
+  <text x="32" y="330" font-size="12" fill="#222">the quest: overview, progress, todos, notes, memory, trails</text>
+  <text x="32" y="346" font-size="12" fill="#222">guidelines (root, workspace, project) · aspects with levels · roles and role types</text>
+  <rect x="20" y="372" width="700" height="72" rx="10" fill="#fdf0e1" stroke="#c06a12" stroke-width="2"/>
+  <text x="32" y="392" font-size="13" fill="#7a3d00" font-weight="bold">Tools</text>
+  <text x="32" y="410" font-size="12" fill="#222">about 230 tomAi_* tools: todos, queue, processes, specs (TomSpecs, DocSpecs, CodeSpecs),</text>
+  <text x="32" y="426" font-size="12" fill="#222">git, editor, language server, issues, memory, ask, notify · served over MCP</text>
+  <rect x="20" y="452" width="700" height="72" rx="10" fill="#f4f4f4" stroke="#777777" stroke-width="2"/>
+  <text x="32" y="472" font-size="13" fill="#333333" font-weight="bold">Transports</text>
+  <text x="32" y="490" font-size="12" fill="#222">Claude Agent SDK · direct Anthropic API · local LLM (Ollama, OpenAI-compatible)</text>
+  <text x="32" y="506" font-size="12" fill="#222">· VS Code language models; profiles bundle model, transport and template</text>
+  <rect x="750" y="52" width="230" height="472" rx="10" fill="#ffffff" stroke="#999999" stroke-width="2"/>
+  <text x="762" y="72" font-size="13" fill="#333333" font-weight="bold">_ai repository</text>
+  <text x="762" y="90" font-size="12" fill="#222">one clone per machine,</text>
+  <text x="762" y="106" font-size="12" fill="#222">shared by every window</text>
+  <text x="762" y="122" font-size="12" fill="#222"></text>
+  <text x="762" y="138" font-size="12" fill="#222">quests/&lt;id&gt;/</text>
+  <text x="762" y="154" font-size="12" fill="#222">  overview, progress,</text>
+  <text x="762" y="170" font-size="12" fill="#222">  todos, notes, memory,</text>
+  <text x="762" y="186" font-size="12" fill="#222">  history, Q&amp;A</text>
+  <text x="762" y="202" font-size="12" fill="#222">processes/</text>
+  <text x="762" y="218" font-size="12" fill="#222">roles/, role-types/</text>
+  <text x="762" y="234" font-size="12" fill="#222">aspect_guidelines/</text>
+  <text x="762" y="250" font-size="12" fill="#222">queue/ (one file per item)</text>
+  <text x="762" y="266" font-size="12" fill="#222">workspaces/</text>
+  <text x="762" y="282" font-size="12" fill="#222"></text>
+  <text x="762" y="298" font-size="12" fill="#666">merged across machines</text>
+  <text x="762" y="314" font-size="12" fill="#666">by its own merge drivers</text>
+</svg>

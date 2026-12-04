@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="520" viewBox="0 0 1000 520" font-family="Helvetica, Arial, sans-serif">
+  <desc>A quest is a long-lived folder of knowledge for a group of related projects. It holds the overview (objectives, state, rules), progress (what shipped), todos (what comes next, with decisions), the user's notes, memory facts, the Q&amp;A journal, session trails and the compacted history, plus working documents (ideas, designs, articles). It names the repositories it works on. Every prompt run for the quest reads its overview and memory; every turn writes the trail, completed todos go to progress, and memory candidates are promoted to facts. Several sessions, runs and machines work from the same quest.</desc>
+  <metadata>
+    <tom:source xmlns:tom="urn:tom:diagram" format="mermaid"><![CDATA[
+flowchart LR
+  REPOS["projects and repositories<br/>named in quest.yaml"] --- Q
+  subgraph Q["quest: center of competence"]
+    OV["overview: objectives, state, rules"]
+    PR["progress: what shipped"]
+    TD["todos: what comes next, decisions"]
+    NT["notes: the user's"]
+    MEM["memory: facts"]
+    QA["Q&A journal"]
+    TRL["trails, compacted history"]
+    DOCS["ideas, designs, articles"]
+  end
+  Q -- "read first: overview, memory" --> AG["every prompt, every run, every machine"]
+  AG -- "writes: trails, progress, memory candidates, todos" --> Q
+]]></tom:source>
+  </metadata>
+  <defs><marker id="a2e8b57" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2e8b57"/></marker><marker id="a2f6db5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2f6db5"/></marker><marker id="a555" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker></defs>
+  <rect width="1000" height="520" fill="#ffffff"/>
+  <text x="500" y="30" text-anchor="middle" font-size="18" font-weight="bold" fill="#222">The quest: a center of competence</text>
+  <rect x="280" y="60" width="440" height="330" rx="10" fill="#efe7f7" stroke="#7a4fb0" stroke-width="2"/>
+  <text x="292" y="80" font-size="13" fill="#5a3590" font-weight="bold">Quest: a center of competence</text>
+  <rect x="296" y="92" width="200" height="62" rx="8" fill="#e8f0fb" stroke="#2f6db5" stroke-width="2"/>
+  <text x="308" y="112" font-size="13" fill="#1d4f8f" font-weight="bold">overview</text>
+  <text x="308" y="130" font-size="12" fill="#222">objectives, state, the rules</text>
+  <rect x="508" y="92" width="200" height="62" rx="8" fill="#e7f5ec" stroke="#2e8b57" stroke-width="2"/>
+  <text x="520" y="112" font-size="13" fill="#1e6b40" font-weight="bold">progress</text>
+  <text x="520" y="130" font-size="12" fill="#222">what shipped, newest first</text>
+  <rect x="296" y="164" width="200" height="62" rx="8" fill="#fdf0e1" stroke="#c06a12" stroke-width="2"/>
+  <text x="308" y="184" font-size="13" fill="#7a3d00" font-weight="bold">todos</text>
+  <text x="308" y="202" font-size="12" fill="#222">what comes next; decisions</text>
+  <rect x="508" y="164" width="200" height="62" rx="8" fill="#fdf6dc" stroke="#d9a400" stroke-width="2"/>
+  <text x="520" y="184" font-size="13" fill="#7a5c00" font-weight="bold">notes</text>
+  <text x="520" y="202" font-size="12" fill="#222">the user's; agents only read</text>
+  <rect x="296" y="236" width="200" height="62" rx="8" fill="#eef6e4" stroke="#6b9e2f" stroke-width="2"/>
+  <text x="308" y="256" font-size="13" fill="#3f6b12" font-weight="bold">memory</text>
+  <text x="308" y="274" font-size="12" fill="#222">curated facts; candidates</text>
+  <rect x="508" y="236" width="200" height="62" rx="8" fill="#fdf6dc" stroke="#d9a400" stroke-width="2"/>
+  <text x="520" y="256" font-size="13" fill="#7a5c00" font-weight="bold">Q&amp;A journal</text>
+  <text x="520" y="274" font-size="12" fill="#222">every question and answer</text>
+  <rect x="296" y="308" width="200" height="62" rx="8" fill="#f4f4f4" stroke="#777777" stroke-width="2"/>
+  <text x="308" y="328" font-size="13" fill="#333333" font-weight="bold">trails, history</text>
+  <text x="308" y="346" font-size="12" fill="#222">per session; compacted</text>
+  <rect x="508" y="308" width="200" height="62" rx="8" fill="#ffffff" stroke="#999999" stroke-width="2"/>
+  <text x="520" y="328" font-size="13" fill="#333333" font-weight="bold">documents</text>
+  <text x="520" y="346" font-size="12" fill="#222">ideas, designs, articles</text>
+  <rect x="20" y="90" width="220" height="200" rx="10" fill="#ffffff" stroke="#999999" stroke-width="2"/>
+  <text x="32" y="110" font-size="13" fill="#333333" font-weight="bold">Projects it serves</text>
+  <text x="32" y="128" font-size="12" fill="#222">named in quest.yaml</text>
+  <text x="32" y="144" font-size="12" fill="#222">(repositories from repos.yaml)</text>
+  <text x="32" y="160" font-size="12" fill="#222"></text>
+  <text x="32" y="176" font-size="12" fill="#222">tom_specs: ~30 packages</text>
+  <text x="32" y="192" font-size="12" fill="#222">tom_uam: spec and code</text>
+  <text x="32" y="208" font-size="12" fill="#222">vscode_extension: 1 repo</text>
+  <text x="32" y="224" font-size="12" fill="#222"></text>
+  <text x="32" y="240" font-size="12" fill="#666">one quest, many projects</text>
+  <line x1="242" y1="190" x2="276" y2="190" stroke="#555" stroke-width="2" marker-end="url(#a555)"/>
+  <rect x="790" y="90" width="190" height="200" rx="10" fill="#ffffff" stroke="#999999" stroke-width="2"/>
+  <text x="802" y="110" font-size="13" fill="#333333" font-weight="bold">Who works from it</text>
+  <text x="802" y="128" font-size="12" fill="#222">sessions (continue,</text>
+  <text x="802" y="144" font-size="12" fill="#222">per-prompt, per-iteration)</text>
+  <text x="802" y="160" font-size="12" fill="#222">process runs (lanes)</text>
+  <text x="802" y="176" font-size="12" fill="#222">windows on several machines</text>
+  <text x="802" y="192" font-size="12" fill="#222">other quests (send item,</text>
+  <text x="802" y="208" font-size="12" fill="#222">done notice back)</text>
+  <text x="802" y="224" font-size="12" fill="#222"></text>
+  <text x="802" y="240" font-size="12" fill="#666">the workspace lists its quests</text>
+  <line x1="724" y1="170" x2="786" y2="170" stroke="#2e8b57" stroke-width="2" marker-end="url(#a2e8b57)"/>
+  <text x="755" y="160" font-size="10" fill="#2e8b57" text-anchor="middle">read first</text>
+  <line x1="786" y1="230" x2="724" y2="230" stroke="#2f6db5" stroke-width="2" marker-end="url(#a2f6db5)"/>
+  <text x="755" y="220" font-size="10" fill="#2f6db5" text-anchor="middle">write back</text>
+  <rect x="20" y="410" width="960" height="92" rx="10" fill="#f4f4f4" stroke="#777777" stroke-width="2"/>
+  <text x="32" y="430" font-size="13" fill="#333333" font-weight="bold">Why it works as a memory</text>
+  <text x="32" y="448" font-size="12" fill="#222">Every agent reads the overview before anything else; its rules are short bracket lines naming the guideline with the details.</text>
+  <text x="32" y="464" font-size="12" fill="#222">Every turn leaves a trail; completed todos move to progress; facts are promoted into memory. The next session, the next run and the</text>
+  <text x="32" y="480" font-size="12" fill="#222">next machine start where the last one stopped, so the quest accumulates the knowledge of its projects instead of each chat starting empty.</text>
+</svg>

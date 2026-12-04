@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="470" viewBox="0 0 1000 470" font-family="Helvetica, Arial, sans-serif">
+  <desc>Each quest opens in its own VS Code window, which writes a heartbeat; the Window Status view and tomAi_getQuestWindowStatus show every window of the machine. A quest has runs: default and any number of process runs, each a lane of the prompt queue with its own settings, sessions and state, sending in parallel. Work for another quest is filed as todos in that quest and sent there with tomAi_sendItemToQuest, as a walk or a group item in one of its runs; a done notification comes back when it finishes. All windows share the one _ai clone of the machine.</desc>
+  <metadata>
+    <tom:source xmlns:tom="urn:tom:diagram" format="mermaid"><![CDATA[
+flowchart LR
+  subgraph W1["window: quest tom_specs"]
+    D1["run default: lane"]
+    R1["run section_automation: lane"]
+    R2["run another: lane"]
+  end
+  subgraph W2["window: quest vscode_extension"]
+    D2["run default: lane"]
+  end
+  R1 -- "tomAi_sendItemToQuest: a walk of its todos" --> D2
+  D2 -. "done notification" .-> R1
+  W1 --- AI[("_ai: one clone per machine")]
+  W2 --- AI
+]]></tom:source>
+  </metadata>
+  <defs><marker id="a2f6db5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2f6db5"/></marker><marker id="ac06a12" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#c06a12"/></marker></defs>
+  <rect width="1000" height="470" fill="#ffffff"/>
+  <text x="500" y="30" text-anchor="middle" font-size="18" font-weight="bold" fill="#222">Windows, runs and other quests</text>
+  <rect x="20" y="52" width="410" height="280" rx="10" fill="#ffffff" stroke="#999999" stroke-width="2"/>
+  <text x="32" y="72" font-size="13" fill="#333333" font-weight="bold">Window: quest tom_specs</text>
+  <text x="32" y="90" font-size="12" fill="#666">heartbeat every 30 s; status in the Window Status view</text>
+  <rect x="36" y="96" width="378" height="66" rx="8" fill="#f4f4f4" stroke="#777777" stroke-width="2"/>
+  <text x="48" y="116" font-size="13" fill="#333333" font-weight="bold">run default</text>
+  <text x="48" y="134" font-size="12" fill="#222">no process; ad-hoc prompts</text>
+  <text x="48" y="150" font-size="12" fill="#666">own lane, settings, sessions (&lt;session&gt;@&lt;run&gt;)</text>
+  <rect x="36" y="172" width="378" height="66" rx="8" fill="#e8f0fb" stroke="#2f6db5" stroke-width="2"/>
+  <text x="48" y="192" font-size="13" fill="#1d4f8f" font-weight="bold">run section_automation</text>
+  <text x="48" y="210" font-size="12" fill="#222">process idea_to_todos, Phase 3</text>
+  <text x="48" y="226" font-size="12" fill="#666">own lane, settings, sessions (&lt;session&gt;@&lt;run&gt;)</text>
+  <rect x="36" y="248" width="378" height="66" rx="8" fill="#e7f5ec" stroke="#2e8b57" stroke-width="2"/>
+  <text x="48" y="268" font-size="13" fill="#1e6b40" font-weight="bold">run another</text>
+  <text x="48" y="286" font-size="12" fill="#222">a todo walk tspubnondart*</text>
+  <text x="48" y="302" font-size="12" fill="#666">own lane, settings, sessions (&lt;session&gt;@&lt;run&gt;)</text>
+  <rect x="570" y="52" width="410" height="160" rx="10" fill="#ffffff" stroke="#999999" stroke-width="2"/>
+  <text x="582" y="72" font-size="13" fill="#333333" font-weight="bold">Window: quest vscode_extension</text>
+  <text x="582" y="90" font-size="12" fill="#666">another quest, another window</text>
+  <rect x="586" y="96" width="378" height="100" rx="8" fill="#fdf0e1" stroke="#c06a12" stroke-width="2"/>
+  <text x="598" y="116" font-size="13" fill="#7a3d00" font-weight="bold">run default</text>
+  <text x="598" y="134" font-size="12" fill="#222">receives the walk of the todos</text>
+  <text x="598" y="150" font-size="12" fill="#222">filed for it</text>
+  <text x="598" y="166" font-size="12" fill="#666">its sessions, its role, its aspects</text>
+  <line x1="416" y1="190" x2="582" y2="140" stroke="#c06a12" stroke-width="2" marker-end="url(#ac06a12)"/>
+  <text x="500" y="128" font-size="10" fill="#c06a12" font-weight="bold" text-anchor="middle">send item: a walk</text>
+  <text x="500" y="141" font-size="10" fill="#c06a12" text-anchor="middle">of the todos filed there</text>
+  <line x1="582" y1="176" x2="416" y2="220" stroke="#2f6db5" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#a2f6db5)"/>
+  <text x="500" y="226" font-size="10" fill="#2f6db5" font-weight="bold" text-anchor="middle">done notification</text>
+  <rect x="570" y="232" width="410" height="100" rx="10" fill="#f4f4f4" stroke="#777777" stroke-width="2"/>
+  <text x="582" y="252" font-size="13" fill="#333333" font-weight="bold">The same machine</text>
+  <text x="582" y="270" font-size="12" fill="#222">every window works on the one _ai clone;</text>
+  <text x="582" y="286" font-size="12" fill="#222">control items act across windows (pause</text>
+  <text x="582" y="302" font-size="12" fill="#222">a run, wait for another quest's todo)</text>
+  <rect x="20" y="352" width="960" height="100" rx="10" fill="#ffffff" stroke="#999999" stroke-width="2"/>
+  <text x="32" y="372" font-size="13" fill="#333333" font-weight="bold">Across machines</text>
+  <text x="32" y="390" font-size="12" fill="#222">Sessions, trails, the Q&amp;A journal and memory candidates are kept per host; the _ai repository is merged by its own drivers when</text>
+  <text x="32" y="406" font-size="12" fill="#222">machines reconcile. Telegram reaches a quest from anywhere: queue a prompt, halt, continue, answer. Coordinating runs across machines</text>
+  <text x="32" y="422" font-size="12" fill="#222">(claims on repositories, messages between machines) is the next step, in the collaboration plan.</text>
+</svg>

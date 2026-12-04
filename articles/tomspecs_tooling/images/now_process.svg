@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="500" viewBox="0 0 1000 500" font-family="Helvetica, Arial, sans-serif">
+  <desc>A process definition has phases; each phase has steps (with sub-steps), ends with a gate, and may have a post-gate step that files todos. Steps can be decisions, repeatable, optional or conditional, and can start subprocesses or branches, which stack on top of the running level. Each step names a role and may name documents to review. A run of the quest follows the process; its state is kept per run. In the PROCESS view, Proceed queues the step's prompt followed by a move marker; when the queue reaches the marker, the run's state moves on. Gates and reviews put their decision buttons into the MD Browser.</desc>
+  <metadata>
+    <tom:source xmlns:tom="urn:tom:diagram" format="mermaid"><![CDATA[
+flowchart LR
+  subgraph DEF["process definition"]
+    PH1["Phase 1: steps, sub-steps"] --> G1{"gate"} --> PG1["post-gate: file todos"] --> PH2["Phase 2 ..."]
+  end
+  RUN["a run of the quest<br/>its own state, lane, variables"] --> PV["PROCESS view: Proceed"]
+  PV -- "queues the step prompt + move marker" --> Q["the run's queue lane"]
+  Q -- "marker reached: state moves on" --> RUN
+  G1 -- "decision buttons" --> MDB["MD Browser"]
+  PH1 -. "subprocess or branch" .-> SUB["stacked level"]
+]]></tom:source>
+  </metadata>
+  <defs><marker id="a2f6db5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2f6db5"/></marker><marker id="a555" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker><marker id="a999" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#999"/></marker></defs>
+  <rect width="1000" height="500" fill="#ffffff"/>
+  <text x="500" y="30" text-anchor="middle" font-size="18" font-weight="bold" fill="#222">A process, its runs and the PROCESS view</text>
+  <rect x="20" y="52" width="960" height="150" rx="10" fill="#e8f0fb" stroke="#2f6db5" stroke-width="2"/>
+  <text x="32" y="72" font-size="13" fill="#1d4f8f" font-weight="bold">Process definition (_ai/processes/&lt;id&gt;/&lt;id&gt;.process.yaml and &lt;id&gt;.md)</text>
+  <rect x="36" y="84" width="168" height="104" rx="8" fill="#ffffff" stroke="#999999" stroke-width="2"/>
+  <text x="48" y="104" font-size="13" fill="#333333" font-weight="bold">Phase 1</text>
+  <text x="48" y="122" font-size="12" fill="#222">steps with roles,</text>
+  <text x="48" y="138" font-size="12" fill="#222">sub-steps, decisions</text>
+  <rect x="224" y="84" width="168" height="104" rx="8" fill="#fdf6dc" stroke="#d9a400" stroke-width="2"/>
+  <text x="236" y="104" font-size="13" fill="#7a5c00" font-weight="bold">Gate G1</text>
+  <text x="236" y="122" font-size="12" fill="#222">checklist; user or</text>
+  <text x="236" y="138" font-size="12" fill="#222">judge decides</text>
+  <line x1="206" y1="136" x2="222" y2="136" stroke="#555" stroke-width="2" marker-end="url(#a555)"/>
+  <rect x="412" y="84" width="168" height="104" rx="8" fill="#ffffff" stroke="#999999" stroke-width="2"/>
+  <text x="424" y="104" font-size="13" fill="#333333" font-weight="bold">Post-gate</text>
+  <text x="424" y="122" font-size="12" fill="#222">files the todos</text>
+  <text x="424" y="138" font-size="12" fill="#222">the phase found</text>
+  <line x1="394" y1="136" x2="410" y2="136" stroke="#555" stroke-width="2" marker-end="url(#a555)"/>
+  <rect x="600" y="84" width="168" height="104" rx="8" fill="#ffffff" stroke="#999999" stroke-width="2"/>
+  <text x="612" y="104" font-size="13" fill="#333333" font-weight="bold">Phase 2</text>
+  <text x="612" y="122" font-size="12" fill="#222">repeatable, optional,</text>
+  <text x="612" y="138" font-size="12" fill="#222">when: conditions</text>
+  <line x1="582" y1="136" x2="598" y2="136" stroke="#555" stroke-width="2" marker-end="url(#a555)"/>
+  <rect x="788" y="84" width="168" height="104" rx="8" fill="#ffffff" stroke="#999999" stroke-width="2"/>
+  <text x="800" y="104" font-size="13" fill="#333333" font-weight="bold">… Phase n</text>
+  <text x="800" y="122" font-size="12" fill="#222">documents to review,</text>
+  <text x="800" y="138" font-size="12" fill="#222">run parameters</text>
+  <line x1="770" y1="136" x2="786" y2="136" stroke="#555" stroke-width="2" marker-end="url(#a555)"/>
+  <rect x="20" y="230" width="300" height="110" rx="10" fill="#e7f5ec" stroke="#2e8b57" stroke-width="2"/>
+  <text x="32" y="250" font-size="13" fill="#1e6b40" font-weight="bold">A run of the quest</text>
+  <text x="32" y="268" font-size="12" fill="#222">its own process state file,</text>
+  <text x="32" y="284" font-size="12" fill="#222">queue lane, chat variables and</text>
+  <text x="32" y="300" font-size="12" fill="#222">sessions (&lt;session&gt;@&lt;run&gt;);</text>
+  <text x="32" y="316" font-size="12" fill="#222">`default` runs no process</text>
+  <line x1="322" y1="285" x2="366" y2="285" stroke="#555" stroke-width="2" marker-end="url(#a555)"/>
+  <text x="344" y="262" font-size="11" fill="#333" font-weight="bold" text-anchor="middle">Proceed</text>
+  <rect x="370" y="230" width="280" height="110" rx="10" fill="#fdf0e1" stroke="#c06a12" stroke-width="2"/>
+  <text x="382" y="250" font-size="13" fill="#7a3d00" font-weight="bold">The run's queue lane</text>
+  <text x="382" y="268" font-size="12" fill="#222">the step's prompt,</text>
+  <text x="382" y="284" font-size="12" fill="#222">then a process-move marker;</text>
+  <text x="382" y="300" font-size="12" fill="#222">the step's role, documents</text>
+  <text x="382" y="316" font-size="12" fill="#222">and aspects travel with it</text>
+  <path d="M 510 342 C 510 395, 170 395, 170 344" fill="none" stroke="#2f6db5" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#a2f6db5)"/>
+  <text x="340" y="392" font-size="11" fill="#1d4f8f" font-weight="bold" text-anchor="middle">the marker is reached: the run's state moves to the next position</text>
+  <rect x="690" y="230" width="290" height="110" rx="10" fill="#fdf6dc" stroke="#d9a400" stroke-width="2"/>
+  <text x="702" y="250" font-size="13" fill="#7a5c00" font-weight="bold">Gates and reviews</text>
+  <text x="702" y="268" font-size="12" fill="#222">results and checklists in the</text>
+  <text x="702" y="284" font-size="12" fill="#222">MD Browser with decision buttons;</text>
+  <text x="702" y="300" font-size="12" fill="#222">review rounds, Grill me,</text>
+  <text x="702" y="316" font-size="12" fill="#222">Finish review round</text>
+  <line x1="530" y1="204" x2="760" y2="228" stroke="#999" stroke-width="1.5" stroke-dasharray="6 4" marker-end="url(#a999)"/>
+  <rect x="20" y="410" width="960" height="74" rx="10" fill="#efe7f7" stroke="#7a4fb0" stroke-width="2"/>
+  <text x="32" y="430" font-size="13" fill="#5a3590" font-weight="bold">Subprocesses and branches</text>
+  <text x="32" y="448" font-size="12" fill="#222">A step may start a subprocess (it hands outputs back) or a branch (it does not); they stack on the running level, the step waits.</text>
+  <text x="32" y="464" font-size="12" fill="#222">Existing processes: tom_specs (idea to release, change mode), tom_specs_small_change, idea_to_todos, process_design, team_document_review.</text>
+</svg>

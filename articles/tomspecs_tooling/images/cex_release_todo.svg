@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="520" viewBox="0 0 1000 520" font-family="Helvetica, Arial, sans-serif">
+  <desc>A release todo (formerly a feature todo) is a group of groups in phases for one release of one quest. In the owning quest it holds the release's own groups per phase. Its members in other quests are dependency groups: the other quest owns them and runs them through its own process, in its own release. A phase is finished when every group of the phase is completed or cancelled, in every quest; the phase hold releases the next phase then. After each phase the owner's merge todos merge and publish what the next phase needs.</desc>
+  <metadata>
+    <tom:source xmlns:tom="urn:tom:diagram" format="mermaid"><![CDATA[
+flowchart LR
+  subgraph OWN["owning quest tom_uam: release todo 1.1"]
+    A1["phase 1: spec groups"] --> H1{"phase hold"} --> A2["phase 2: implementation groups"] --> H2{"phase hold"} --> A3["phase 3: acceptance, release"]
+  end
+  subgraph OTHER["quest tom_core: its own release"]
+    B1["dependency group (phase 1): its input"]
+  end
+  A1 -. "member, owned by tom_core" .-> B1
+  B1 -- "completed" --> H1
+  H1 -- "merge and publish" --> A2
+]]></tom:source>
+  </metadata>
+  <defs><marker id="a2f6db5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2f6db5"/></marker><marker id="ac06a12" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#c06a12"/></marker></defs>
+  <rect width="1000" height="520" fill="#ffffff"/>
+  <text x="500" y="30" text-anchor="middle" font-size="18" font-weight="bold" fill="#222">A release todo: groups in phases, across quests</text>
+  <rect x="20" y="52" width="960" height="250" rx="10" fill="#e7f5ec" stroke="#2e8b57" stroke-width="2"/>
+  <text x="32" y="72" font-size="13" fill="#1e6b40" font-weight="bold">Owning quest tom_uam: release todo 1.1</text>
+  <rect x="36" y="86" width="296" height="150" rx="8" fill="#ffffff" stroke="#999999" stroke-width="2"/>
+  <text x="48" y="106" font-size="13" fill="#333333" font-weight="bold">Phase 1: specify</text>
+  <text x="48" y="124" font-size="12" fill="#222">group: Blueprint update</text>
+  <text x="48" y="140" font-size="12" fill="#222">group: RSP and IFM update</text>
+  <text x="48" y="156" font-size="12" fill="#666">member: dependency group</text>
+  <text x="48" y="172" font-size="12" fill="#666">in tom_core (its own)</text>
+  <rect x="352" y="86" width="296" height="150" rx="8" fill="#ffffff" stroke="#999999" stroke-width="2"/>
+  <text x="364" y="106" font-size="13" fill="#333333" font-weight="bold">Phase 2: implement</text>
+  <text x="364" y="124" font-size="12" fill="#222">group: CodeSpecs and IR</text>
+  <text x="364" y="140" font-size="12" fill="#222">group: implementation</text>
+  <text x="364" y="156" font-size="12" fill="#222">group: tests derived</text>
+  <text x="364" y="172" font-size="12" fill="#666">merge todos at the end</text>
+  <rect x="668" y="86" width="296" height="150" rx="8" fill="#ffffff" stroke="#999999" stroke-width="2"/>
+  <text x="680" y="106" font-size="13" fill="#333333" font-weight="bold">Phase 3: accept, release</text>
+  <text x="680" y="124" font-size="12" fill="#222">group: acceptance</text>
+  <text x="680" y="140" font-size="12" fill="#222">group: release and tag</text>
+  <text x="680" y="156" font-size="12" fill="#666">closing todo</text>
+  <polygon points="334,150 345,161 334,172 323,161" fill="#fdf6dc" stroke="#d9a400" stroke-width="2"/>
+  <polygon points="650,150 661,161 650,172 639,161" fill="#fdf6dc" stroke="#d9a400" stroke-width="2"/>
+  <text x="360" y="262" font-size="11" fill="#7a5c00" font-weight="bold">phase hold: every group of the phase completed or cancelled, in every quest;</text>
+  <text x="360" y="278" font-size="11" fill="#7a5c00">then the next phase starts</text>
+  <rect x="20" y="330" width="470" height="120" rx="10" fill="#fdf0e1" stroke="#c06a12" stroke-width="2"/>
+  <text x="32" y="350" font-size="13" fill="#7a3d00" font-weight="bold">Quest tom_core (a provider)</text>
+  <text x="32" y="368" font-size="12" fill="#222">the dependency group is its input: it plans it,</text>
+  <text x="32" y="384" font-size="12" fill="#222">runs it in its own release run, through its own</text>
+  <text x="32" y="400" font-size="12" fill="#222">process, and may add todos to the group</text>
+  <text x="32" y="416" font-size="12" fill="#666">the owner tracks it; it never edits it</text>
+  <line x1="184" y1="238" x2="184" y2="326" stroke="#c06a12" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#ac06a12)"/>
+  <text x="192" y="290" font-size="11" fill="#c06a12">member</text>
+  <line x1="326" y1="326" x2="334" y2="176" stroke="#2f6db5" stroke-width="2" marker-end="url(#a2f6db5)"/>
+  <text x="338" y="310" font-size="11" fill="#2f6db5">completed</text>
+  <rect x="510" y="330" width="470" height="120" rx="10" fill="#f4f4f4" stroke="#777777" stroke-width="2"/>
+  <text x="522" y="350" font-size="13" fill="#333333" font-weight="bold">Ownership</text>
+  <text x="522" y="368" font-size="12" fill="#222">the release todo belongs to the quest that releases;</text>
+  <text x="522" y="384" font-size="12" fill="#222">its feature tools of today become release tools;</text>
+  <text x="522" y="400" font-size="12" fill="#222">a provider's change to its group is its own work,</text>
+  <text x="522" y="416" font-size="12" fill="#222">taken in by the owner's dependency update</text>
+  <text x="500" y="490" font-size="12" fill="#8a2a20" font-weight="bold" text-anchor="middle">In the filed plan this is a feature run from the coordination quest; the release model runs it in the owning quest.</text>
+</svg>
