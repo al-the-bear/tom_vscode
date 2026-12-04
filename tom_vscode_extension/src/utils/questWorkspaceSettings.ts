@@ -49,6 +49,8 @@ const OTHER_WATCH_PATTERNS: readonly string[] = [
     '**/_ai/quests/*/history/**',
     '**/_ai/local/**',
     '**/*.vsix',
+    // The Dart analyzer cache the Tom tools keep per workspace (gitignored, rewritten by every analysis).
+    '**/.tom/analyzer-cache/**',
 ];
 
 const record = (patterns: readonly string[]): Readonly<Record<string, true>> =>
@@ -62,6 +64,7 @@ export const QUEST_SEARCH_EXCLUDE = record([
     ...QUEST_GENERATED_FOLDERS.map((f) => `**/${f}`),
     '**/cmake-build-*',
     '**/_ai/quests/*/history',
+    '**/.tom/analyzer-cache',
     '**/*.g.dart',
 ]);
 

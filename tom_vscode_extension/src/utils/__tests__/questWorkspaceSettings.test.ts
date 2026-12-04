@@ -26,7 +26,7 @@ describe('quest workspace exclusions', () => {
     test('QW-1: the watcher', () => {
         const generated = ['build', '.dart_tool', 'Pods', '.gradle', 'node_modules', 'out', 'dist', '.next', '.vscode-test', 'target', 'CMakeFiles', '__pycache__', '.venv', '.pytest_cache', 'testlog', 'coverage', 'ztmp'];
         for (const folder of generated) { assert.equal(QUEST_WATCHER_EXCLUDE[`**/${folder}/**`], true, folder); }
-        for (const p of ['**/cmake-build-*/**', '**/.git/objects/**', '**/.git/logs/**', '**/_ai/quests/*/history/**', '**/_ai/local/**', '**/*.vsix']) {
+        for (const p of ['**/cmake-build-*/**', '**/.git/objects/**', '**/.git/logs/**', '**/_ai/quests/*/history/**', '**/_ai/local/**', '**/*.vsix', '**/.tom/analyzer-cache/**']) {
             assert.equal(QUEST_WATCHER_EXCLUDE[p], true, p);
         }
         for (const kept of ['**/vendor/**', '**/bin/**', '**/lib/**', '**/src/**', '**/.git/**', '**/.git/refs/**', '**/_ai/**', '**/_ai/quests/**']) {
@@ -35,7 +35,7 @@ describe('quest workspace exclusions', () => {
     });
 
     test('QW-2: search and the Explorer', () => {
-        for (const p of ['**/out', '**/dist', '**/target', '**/node_modules', '**/__pycache__', '**/_ai/quests/*/history', '**/*.g.dart']) {
+        for (const p of ['**/out', '**/dist', '**/target', '**/node_modules', '**/__pycache__', '**/_ai/quests/*/history', '**/.tom/analyzer-cache', '**/*.g.dart']) {
             assert.equal(QUEST_SEARCH_EXCLUDE[p], true, p);
         }
         assert.deepEqual(Object.keys(QUEST_FILES_EXCLUDE).sort(),
