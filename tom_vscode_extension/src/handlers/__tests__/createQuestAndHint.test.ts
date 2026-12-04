@@ -57,6 +57,7 @@ const stubWorkspace = stubbed.stub.workspace as Record<string, unknown>;
 
 // Safe to import after the stub is wired into the resolver.
 import { createQuestScaffold, questIdProblem, questScaffoldFiles } from '../../utils/questScaffold.js';
+import { questWorkspaceSettings } from '../../utils/questWorkspaceSettings.js';
 import { CREATE_QUEST_COMMAND, OPEN_QUEST_WORKSPACE, createQuest, registerCreateQuestCommand } from '../createQuest-handler.js';
 import { QUEST_HINT_TEXT, handleQuestHintMessage, questHintMessage, wireQuestHintMessages } from '../questHint-handler.js';
 import { SETUP_WORKSPACE_COMMAND } from '../setupWorkspaceFolder-handler.js';
@@ -101,7 +102,7 @@ describe('Create New Quest', () => {
         assert.match(fs.readFileSync(path.join(folder, 'notes', 'quest-notes.md'), 'utf8'), /^# Quest Notes — my_quest\n\nYour own notes\. The assistant does not write here/);
         assert.equal(fs.existsSync(path.join(folder, 'quest-notes.my_quest.md')), false);
         assert.equal(r.workspaceFile, path.join(folder, 'my_quest.code-workspace'));
-        assert.deepEqual(JSON.parse(fs.readFileSync(r.workspaceFile, 'utf8')), { folders: [{ path: '../../..' }], settings: { 'chat.useAgentsMdFile': true } });
+        assert.deepEqual(JSON.parse(fs.readFileSync(r.workspaceFile, 'utf8')), { folders: [{ path: '../../..' }], settings: questWorkspaceSettings() });
         // Headings only: every Markdown file is headings, the quest id line, and fixed preamble text.
         const overview = fs.readFileSync(path.join(folder, 'overview.my_quest.md'), 'utf8');
         assert.match(overview, /^# Quest Overview: My Quest\n/);

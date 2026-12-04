@@ -5,6 +5,7 @@
  */
 
 import * as fs from 'fs';
+import { questWorkspaceSettings } from './questWorkspaceSettings';
 import * as path from 'path';
 import type { ZipEntry } from './zipArchive';
 
@@ -133,9 +134,13 @@ export function linkAi(
     }
 }
 
-/** A quest's `.code-workspace`: the workspace folder three levels up (opened through its `_ai`), Copilot reading AGENTS.md. */
+/**
+ * A quest's `.code-workspace`: the workspace folder three levels up (opened through its `_ai`), Copilot reading
+ * AGENTS.md, and the exclusions that keep generated and churning folders out of the file watcher, search and the
+ * Explorer (utils/questWorkspaceSettings.ts).
+ */
 export function questCodeWorkspaceText(): string {
-    return `${JSON.stringify({ folders: [{ path: '../../..' }], settings: { 'chat.useAgentsMdFile': true } }, null, '\t')}\n`;
+    return `${JSON.stringify({ folders: [{ path: '../../..' }], settings: questWorkspaceSettings() }, null, '\t')}\n`;
 }
 
 /** What a folder holds at its top level (sorted by code unit, the same on every machine), `[]` for a missing folder. */

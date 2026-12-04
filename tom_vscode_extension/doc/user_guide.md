@@ -28,7 +28,13 @@ Both accordions behave the same: a click on a section's header opens or closes i
   folder** (the root in the folder you pick, the workspace folder in a named subfolder, its `_ai` linked to the
   root's), **a workspace folder in an existing root** (refused unless a folder above has `.tom/tom_root.yaml`;
   its `_ai` linked to the root's) or **a standalone workspace folder** (both in one folder, no
-  `tom_root.yaml`). Every `.code-workspace` it and **Create new quest** write sets `chat.useAgentsMdFile`. A
+  `tom_root.yaml`). Every `.code-workspace` it and **Create new quest** write sets `chat.useAgentsMdFile`
+  and keeps the generated and churning folders of every language (build output, dependency and tool caches,
+  test output, `.git` objects and logs, the quest trails and `_ai/local`) out of the file watcher and search,
+  the noisiest caches out of the Explorer: a quest window opens the whole root, and without them a burst of
+  writes anywhere overflowed the file watcher of every window at once. Existing quests get them with
+  `npm run quest-workspaces:excludes -- --apply` in the extension's checkout; a window takes them when reloaded
+  (`npm run vscode-log-rates` counts the dropped watcher events and long tasks per window-hour in VS Code's logs). A
   folder that is not empty shows what is in it first (**Set up anyway** goes
   on). For each file that already exists you choose **Overwrite**, **Skip**,
   **Overwrite All**, **Skip All** or **Cancel** (what was written stays); the

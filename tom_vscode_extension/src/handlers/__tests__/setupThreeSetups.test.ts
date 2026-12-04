@@ -42,6 +42,7 @@ win.showInputBox = async (opts: Record<string, unknown>) => { inputBoxes.push(op
 import { INTRO_WORKSPACE, SETUP_KIND_ITEMS, TEMPLATE_ZIP, runSetupWorkspaceFolder, vscodeSetupUi, type OpenChoice, type SetupUi } from '../setupWorkspaceFolder-handler.js';
 import { linkAi, questCodeWorkspaceText, workspaceNameProblem, type ExistingFileChoice, type SetupKind, type UnpackResult } from '../../utils/workspaceSetup.js';
 import { questScaffoldFiles } from '../../utils/questScaffold.js';
+import { questWorkspaceSettings } from '../../utils/questWorkspaceSettings.js';
 import { collectWithImports } from '../../services/claudeMd.js';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -122,7 +123,7 @@ describe('Setup New Workspace Folder: the three setups', () => {
         assert.ok(!fs.existsSync(path.join(ws, '.tom', 'tom_root.yaml')) && !fs.existsSync(path.join(ws, '_agent_guidelines')), 'nothing of the root in the workspace folder');
         const codeWs = path.join(root, INTRO_WORKSPACE);
         assert.equal(read(codeWs), questCodeWorkspaceText());
-        assert.deepEqual(JSON.parse(read(codeWs)), { folders: [{ path: '../../..' }], settings: { 'chat.useAgentsMdFile': true } });
+        assert.deepEqual(JSON.parse(read(codeWs)), { folders: [{ path: '../../..' }], settings: questWorkspaceSettings() });
         const opened = openFolderCalls().slice(before);
         assert.equal(opened.length, 1);
         assert.equal((opened[0][1] as { fsPath: string }).fsPath, path.join(ws, INTRO_WORKSPACE), 'opened through the workspace folder\'s _ai');
