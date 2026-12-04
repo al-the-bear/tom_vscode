@@ -167,7 +167,7 @@
             return '<div class="row' + (at >= 0 ? ' marked' : '') + (q.registered ? '' : ' unregistered') + '" data-id="' + esc(q.id) + '">'
                 + '<span class="mark' + (at >= 0 ? ' on' : '') + '" data-mark="' + esc(q.id) + '" title="' + (at >= 0 ? 'Marked ' + (at + 1) + ': click to unmark' : 'Mark (shift: every quest from the last marked one)') + '">' + (at >= 0 ? (at + 1) : '') + '</span>'
                 + '<span class="codicon ' + (q.picked ? 'codicon-pass-filled' : 'codicon-circle-large-outline off') + ' pick" title="' + (q.picked ? 'Picked by this workspace' : 'Not picked by this workspace') + '"></span>'
-                + '<span class="id">' + esc(q.id) + '</span>'
+                + nameHtml(q)
                 + '<span class="badge type-' + esc(q.type) + '">' + esc(q.type) + '</span>'
                 + '<span class="where" data-describe="' + esc(q.id) + '" title="Show the quest\'s description">' + esc(where || '(no description)') + '</span>'
                 + stateChip(q)
@@ -215,8 +215,22 @@
         if (!f) { return; }
         vscode.postMessage({ type: 'fix', kind: f.kind, quest: f.quest, fix: b.getAttribute('data-fix') });
     });
+    /**
+     * A quest's name as a link (vscimpb210), its hover saying where it goes: this window's quest, another window that
+     * has it open (brought to the front), or a new window (asked first).
+     */
+    function nameHtml(q) {
+        var tip = q.window === 'this' ? 'This window\'s quest'
+            : q.window === 'window' ? 'Go to the ' + q.id + ' window'
+                : 'Open ' + q.id + ' in a new window';
+        return '<a href="#" class="id quest-link' + (q.window === 'this' ? ' this' : '') + '" data-open-quest="' + esc(q.id) + '" title="' + esc(tip) + '">' + esc(q.id) + '</a>';
+    }
+
     listEl.addEventListener('click', function (ev) {
         var t = ev.target;
+        // A quest's name (vscimpb210): its window to the front, or (asked first) a new window on it.
+        var open = t.closest && t.closest('[data-open-quest]');
+        if (open) { ev.preventDefault(); vscode.postMessage({ type: 'openQuest', id: open.getAttribute('data-open-quest') }); return; }
         var mark = t.closest && t.closest('[data-mark]');
         if (mark) { toggleMark(mark.getAttribute('data-mark'), !!ev.shiftKey); return; }
         var chip = t.closest && t.closest('[data-chip]');

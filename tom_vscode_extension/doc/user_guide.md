@@ -176,6 +176,14 @@ row shows:
 
 - a round **mark**;
 - its pick (a filled circle: picked by this workspace);
+- its **name**, a link to the quest's window: when another VS Code window of
+  this machine has the quest open, a click brings that window to the front
+  (*Go to the tom_specs window*); when none has it, it asks *Open a new VS Code
+  window with this quest?* and **Open** opens
+  `_ai/quests/<quest>/<quest>.code-workspace` in a new window (*Open tom_specs
+  in a new window*). A quest without that file here (a repo-based quest not
+  cloned on this machine) says so and opens nothing. This window's own quest
+  only shows a note in the status bar;
 - its type chip (`folder`, `repo`, `multi`);
 - its short description (for a repo-based quest without one, its repository
   and branch);

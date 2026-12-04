@@ -20,6 +20,11 @@
  *        quest neither here nor described gets one from its repository, and the next click clones it
  *   QM-5 the wiring: the view in @TOM INFO, the command (the former AI Workspace Quests command gone), the
  *        Extension Tools entry, registered at activation, the old editor's files gone
+ *   QM-7 a quest's name (vscimpb210), through the view's `openQuest` message with the window lookup and the dialog
+ *        stubbed: this window's quest — a status note only; open in another window — that window brought to the
+ *        front; not open — asked (Open / Cancel), its workspace file opened in a new window on Open, nothing on
+ *        Cancel; no workspace file — said so, nothing asked or opened. The rows tell the page where each name goes, and
+ *        the page shows the name as a link with that hover, a click posting `openQuest`
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- file names as keys */
@@ -35,13 +40,15 @@ import { installVscodeStub } from '../../tools/__tests__/_vscode-stub.js';
 const stubbed = installVscodeStub({ workspaceFolders: [os.tmpdir()] });
 
 import {
-    chipFlow, questDetails, questDetailsMarkdown, questManagementAction, questManagementState, questOverlayTitle, type QuestDialog, type QuestManagementDeps,
+    chipFlow, questDetails, questDetailsMarkdown, questManagementAction, questManagementState, questOverlayTitle, registerQuestManagementView, questWorkspaceFile,
+    type QuestDialog, type QuestManagementDeps, type QuestWindowLookup,
 } from '../questManagement-handler.js';
 import { defaultGitRunner } from '../../utils/aiMergeDriverSetup.js';
 import { defaultQuestRunners } from '../../utils/questCheckout.js';
 import { EXTENSION_TOOLS } from '../../utils/extensionToolsCatalog.js';
 import { questDescriptorFile, questFolder, questRepoBareClone, readQuestPicks, readQuestRegistry, writeQuestRegistry } from '../../utils/questRegistry.js';
 import { renderQuestLogMarkdown } from '../../utils/questLogMarkdown.js';
+import { setExtensionPath } from '../handler_shared.js';
 
 const EXT = path.resolve(__dirname, '..', '..', '..');
 const SANDBOX = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'quest-management-')));
@@ -291,5 +298,82 @@ describe('QUEST MANAGEMENT', () => {
         assert.deepEqual(await chipFlow(ws, script([false]), 'away'), {}, 'the clone asked, declined');
         assert.equal(asked.at(-1), 'Clone away here?');
         fs.rmSync(questDescriptorFile(AI, 'away'));
+    });
+
+    test('QM-7: a quest\'s name goes to its window', async () => {
+        // The view as VS Code would resolve it, its dialog and window lookup stubbed.
+        const win = stubbed.stub.window as Record<string, unknown>;
+        let provider: Json;
+        const original = win.registerWebviewViewProvider;
+        win.registerWebviewViewProvider = (_id: string, p: Json) => { provider = p; return { dispose: () => undefined }; };
+        const log: string[] = [];
+        let confirmAnswer = true;
+        const dialog = {
+            confirm: async (message: string, detail: string, button: string) => { log.push(`confirm ${message} [${button}] ${detail}`); return confirmAnswer; },
+            openWindow: async (file: string) => { log.push(`open ${file}`); },
+        } as unknown as QuestDialog;
+        const windows: QuestWindowLookup = {
+            thisQuest: () => 'mq',
+            windowOf: (quest) => (quest === 'rq' ? 'w-rq' : undefined),
+            bring: async (windowId) => { log.push(`bring ${windowId}`); return true; },
+            status: (note) => { log.push(`status ${note}`); },
+        };
+        const withWindows: QuestManagementDeps = { ...deps, questWindows: () => ({ thisQuest: 'mq', elsewhere: new Set(['rq']) }) };
+        const context = { subscriptions: [] as unknown[], extensionUri: (stubbed.stub.Uri as { file(p: string): unknown }).file(EXT) } as never;
+        setExtensionPath(EXT);
+        try {
+            registerQuestManagementView(context, withWindows, { dialog, windows });
+        } finally { win.registerWebviewViewProvider = original; }
+        let receive: (m: Json) => Promise<void> | void = () => undefined;
+        const posted: Json[] = [];
+        const webview = { options: {}, html: '', asWebviewUri: (u: unknown) => u, cspSource: 'x', onDidReceiveMessage: (cb: (m: Json) => void) => { receive = cb; return { dispose: () => undefined }; }, postMessage: async (m: Json) => { posted.push(m); return true; } };
+        provider.resolveWebviewView({ webview, visible: true, onDidChangeVisibility: () => ({ dispose: () => undefined }), onDidDispose: () => ({ dispose: () => undefined }) });
+        const send = async (id: string): Promise<void> => { await receive({ type: 'openQuest', id }); await new Promise((r) => setTimeout(r, 20)); };
+
+        // This window's quest: a status note, nothing switched.
+        await send('mq');
+        assert.deepEqual(log, ['status mq is this window\'s quest.']);
+        // Open in another window: brought to the front, nothing asked.
+        log.length = 0;
+        await send('rq');
+        assert.deepEqual(log, ['bring w-rq']);
+        // Not open, with its workspace file: asked; Open opens it in a new window, Cancel nothing.
+        const file = questWorkspaceFile(AI, 'fq');
+        put(file, '{"folders": [{"path": "../../.."}]}\n');
+        try {
+            log.length = 0;
+            await send('fq');
+            assert.equal(log.length, 2);
+            assert.match(log[0], /^confirm Open a new VS Code window with this quest\? \[Open\] No window of this machine has fq open\./);
+            assert.equal(log[1], `open ${file}`);
+            log.length = 0;
+            confirmAnswer = false;
+            await send('fq');
+            assert.equal(log.length, 1, 'asked, nothing opened');
+        } finally { fs.rmSync(file, { force: true }); }
+        // No workspace file: said so, nothing asked or opened.
+        log.length = 0;
+        posted.length = 0;
+        await send('fq');
+        assert.deepEqual(log, []);
+        const note = posted.filter((m) => m.type === 'state').at(-1);
+        assert.match(note.state.message, /fq has no workspace file here \(_ai\/quests\/fq\/fq\.code-workspace\): there is no window to open\./);
+
+        // The rows tell the page where each name goes; the page links it with that hover.
+        const state = questManagementState(withWindows);
+        assert.deepEqual(state.quests.map((q) => [q.id, q.window]), [['fq', 'new'], ['mq', 'this'], ['rq', 'window']]);
+        const read = (f: string): string => fs.readFileSync(path.join(EXT, 'media', 'questManagement', f), 'utf8');
+        const html = read('index.html').replace(/<script[\s\S]*?<\/script>/g, '').replace(/<link[^>]*>/g, '').replace(/\{\{[a-zA-Z]+\}\}/g, '');
+        const w = new JSDOM(html, { runScripts: 'outside-only' }).window as Json;
+        const pagePosted: Json[] = [];
+        w.acquireVsCodeApi = () => ({ postMessage: (m: Json) => pagePosted.push(JSON.parse(JSON.stringify(m))), setState: () => undefined, getState: () => ({}) });
+        w.__INIT__ = {};
+        w.eval(read('main.js'));
+        w.dispatchEvent(new w.MessageEvent('message', { data: { type: 'state', state } }));
+        const links = [...w.document.querySelectorAll('a[data-open-quest]')] as Json[];
+        assert.deepEqual(links.map((a) => [a.textContent, a.title]), [['fq', 'Open fq in a new window'], ['mq', 'This window\'s quest'], ['rq', 'Go to the rq window']]);
+        links[2].click();
+        assert.deepEqual(pagePosted.at(-1), { type: 'openQuest', id: 'rq' });
+        w.close();
     });
 });

@@ -74,6 +74,9 @@ import { loadWebviewHtml } from '../utils/webviewLoader';
 import { renderQuestLogMarkdown } from '../utils/questLogMarkdown';
 import { layoutWorkspaceFolder } from '../utils/workspaceLayout';
 import { WsPaths } from '../utils/workspacePaths';
+import { bringWindowToFront } from './windowFront';
+import { loadAllWindowStates } from './windowStatusPanel-handler';
+import { isWindowAlive } from '../utils/windowHeartbeat';
 
 export const QUEST_MANAGEMENT_VIEW_ID = 'tomAi.questManagement';
 export const QUEST_MANAGEMENT_COMMAND = 'tomAi.showQuestManagement';
@@ -92,6 +95,72 @@ export interface QuestManagementDeps {
     migration?(): QuestMigrationContext | undefined;
     /** Where Migrate… makes its scratch clones (default: the workspace folder's `ztmp/`). */
     scratchDir?(): string | undefined;
+    /** The quests open in windows of this machine (vscimpb210): this window's, and those another live window has open. */
+    questWindows?(): QuestWindows;
+}
+
+/** Which quests are open where (a live heartbeat): this window's, and the others'. */
+export interface QuestWindows {
+    thisQuest?: string;
+    elsewhere: ReadonlySet<string>;
+}
+
+/** The windows a quest's name goes to (vscimpb210): which one has it open, and bringing one to the front. */
+export interface QuestWindowLookup {
+    /** This window's quest. */
+    thisQuest(): string | undefined;
+    /** Another live window of this machine that has `quest` open, or undefined. */
+    windowOf(quest: string): string | undefined;
+    bring(windowId: string): Promise<boolean>;
+    /** A short status note (the status bar). */
+    status(note: string): void;
+}
+
+/** The live windows of this machine that are not this one, with their quests. */
+function liveOtherWindows(): Array<{ windowId: string; quest: string }> {
+    const now = Date.now();
+    const me = `${vscode.env.sessionId.substring(0, 8)}_${vscode.env.machineId.substring(0, 8)}`;
+    let states: ReturnType<typeof loadAllWindowStates> = [];
+    try { states = loadAllWindowStates(); } catch { states = []; }
+    return states.filter((s) => s.windowId !== me && s.activeQuest && isWindowAlive(s, now)).map((s) => ({ windowId: s.windowId, quest: s.activeQuest as string }));
+}
+
+export const liveQuestWindowLookup: QuestWindowLookup = {
+    thisQuest: () => WsPaths.getWorkspaceQuestId(),
+    windowOf: (quest) => liveOtherWindows().find((w) => w.quest === quest)?.windowId,
+    bring: (windowId) => bringWindowToFront(windowId),
+    status: (note) => { vscode.window.setStatusBarMessage(note, 4000); },
+};
+
+/** A quest's workspace file: `_ai/quests/<quest>/<quest>.code-workspace`. */
+export function questWorkspaceFile(aiRoot: string, quest: string): string {
+    return path.join(aiRoot, 'quests', quest, `${quest}.code-workspace`);
+}
+
+/**
+ * A click on a quest's name (vscimpb210): this window's quest — a status note, nothing to switch; open in another
+ * window of this machine — that window to the front; else asked, its workspace file opened in a new window; a quest
+ * without one (a repo quest not cloned here) says so and opens nothing.
+ */
+export async function questNameFlow(d: QuestManagementDeps, dialog: QuestDialog, windows: QuestWindowLookup, id: string): Promise<{ message?: string; error?: string }> {
+    if (id === windows.thisQuest()) {
+        windows.status(`${id} is this window's quest.`);
+        return {};
+    }
+    const other = windows.windowOf(id);
+    if (other) {
+        if (await windows.bring(other)) { return {}; }
+        return { error: `The window of ${id} could not be brought to the front: switch to it yourself.` };
+    }
+    const aiRoot = d.aiRoot();
+    if (!aiRoot) { return { error: 'This window has no _ai folder.' }; }
+    const file = questWorkspaceFile(aiRoot, id);
+    if (!fs.existsSync(file)) {
+        return { message: `${id} has no workspace file here (_ai/quests/${id}/${id}.code-workspace${fs.existsSync(path.dirname(file)) ? '' : ': the quest is not here'}): there is no window to open.` };
+    }
+    if (!await dialog.confirm('Open a new VS Code window with this quest?', `No window of this machine has ${id} open. Open _ai/quests/${id}/${id}.code-workspace in a new window.`, 'Open')) { return {}; }
+    await dialog.openWindow(file);
+    return {};
 }
 
 export const liveQuestManagementDeps: QuestManagementDeps = {
@@ -101,6 +170,7 @@ export const liveQuestManagementDeps: QuestManagementDeps = {
     shortDescription: (q) => questShortDescription(q),
     git: defaultGitRunner,
     runners: defaultQuestRunners,
+    questWindows: () => ({ thisQuest: WsPaths.getWorkspaceQuestId(), elsewhere: new Set(liveOtherWindows().map((w) => w.quest)) }),
     migration: () => {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         const { migrationWindowIdentity } = require('./aiFormatCheck-handler.js') as typeof import('./aiFormatCheck-handler');
@@ -129,6 +199,8 @@ export interface QuestRow {
     shortDescription?: string;
     /** The outcome of the last Status / Pull / Push / Set up / Remove for this quest. */
     outcome?: { ok: boolean; message: string };
+    /** Where its name goes (vscimpb210): `this` (this window's quest), `window` (another window has it), `new` (a new window). */
+    window: 'this' | 'window' | 'new';
 }
 
 export interface QuestFindingRow extends QuestFinding {
@@ -228,6 +300,8 @@ export function questManagementState(d: QuestManagementDeps, message?: string, e
     for (const id of picks?.listed ? picks.picked : []) {
         if (!known.has(id) && QUEST_ID_PATTERN.test(id)) { entries.push({ entry: { id, type: 'repo' }, registered: false }); known.add(id); }
     }
+    let windows: QuestWindows = { elsewhere: new Set() };
+    try { windows = d.questWindows?.() ?? windows; } catch { /* none known: every name opens a new window */ }
     const quests = [...entries].sort((a, b) => a.entry.id.localeCompare(b.entry.id)).map(({ entry, registered }): QuestRow => {
         const url = questRepoUrl(entry, read.registry) ?? entry.url;
         const branch = questBranch(entry);
@@ -238,6 +312,7 @@ export function questManagementState(d: QuestManagementDeps, message?: string, e
             state: questState(aiRoot, entry, d.git),
             ...(shortDescription ? { shortDescription } : {}),
             ...(outcomes?.has(entry.id) ? { outcome: outcomes.get(entry.id)! } : {}),
+            window: entry.id === windows.thisQuest ? 'this' : windows.elsewhere.has(entry.id) ? 'window' : 'new',
         };
     });
     const findings = checkQuests(aiRoot, workspace, d.git).map((f): QuestFindingRow => ({ ...f, fixLabels: f.fixes.map((fix) => ({ fix, label: QUEST_FIX_LABELS[fix] })) }));
@@ -745,7 +820,12 @@ class QuestManagementViewProvider implements vscode.WebviewViewProvider {
     /** The outcomes of the last Status / Pull / Push / Set up / Remove, per quest, until the next action. */
     private outcomes = new Map<string, { ok: boolean; message: string }>();
 
-    constructor(private readonly extensionUri: vscode.Uri, private readonly deps: QuestManagementDeps) {}
+    constructor(
+        private readonly extensionUri: vscode.Uri,
+        private readonly deps: QuestManagementDeps,
+        private readonly dialog: QuestDialog = liveQuestDialog,
+        private readonly windows: QuestWindowLookup = liveQuestWindowLookup,
+    ) {}
 
     resolveWebviewView(view: vscode.WebviewView): void {
         this.view = view;
@@ -813,6 +893,13 @@ class QuestManagementViewProvider implements vscode.WebviewViewProvider {
                     void this.view?.webview.postMessage({ type: 'markdown', id: details.id, title: questOverlayTitle(details), html: renderQuestLogMarkdown(questDetailsMarkdown(details)) });
                     return;
                 }
+                case 'openQuest': {
+                    // A quest's name (vscimpb210): its window to the front, or asked and opened in a new window.
+                    if (typeof msg.id !== 'string') { return; }
+                    const r = await questNameFlow(this.deps, this.dialog, this.windows, msg.id);
+                    if (r.message || r.error) { this.post(r.message, r.error); }
+                    return;
+                }
                 case 'chip': {
                     if (typeof msg.id !== 'string') { return; }
                     const r = await chipFlow(this.deps, liveQuestDialog, msg.id);
@@ -861,8 +948,12 @@ class QuestManagementViewProvider implements vscode.WebviewViewProvider {
 }
 
 /** Register the QUEST MANAGEMENT view of @TOM INFO and the command that opens it. */
-export function registerQuestManagementView(context: vscode.ExtensionContext, deps: QuestManagementDeps = liveQuestManagementDeps): void {
-    const provider = new QuestManagementViewProvider(context.extensionUri, deps);
+export function registerQuestManagementView(
+    context: vscode.ExtensionContext,
+    deps: QuestManagementDeps = liveQuestManagementDeps,
+    opts: { dialog?: QuestDialog; windows?: QuestWindowLookup } = {},
+): void {
+    const provider = new QuestManagementViewProvider(context.extensionUri, deps, opts.dialog ?? liveQuestDialog, opts.windows ?? liveQuestWindowLookup);
     context.subscriptions.push(
         registerGatedWebviewViewProvider(QUEST_MANAGEMENT_VIEW_ID, provider, { webviewOptions: { retainContextWhenHidden: true } }),
         vscode.commands.registerCommand(QUEST_MANAGEMENT_COMMAND, async () => {

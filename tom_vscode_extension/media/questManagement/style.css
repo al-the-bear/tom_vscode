@@ -50,3 +50,8 @@ body {
 .outcome { padding: 0 2px 3px 26px; font-size: 0.88em; overflow-wrap: anywhere; }
 .outcome.ok { color: var(--vscode-descriptionForeground); }
 .outcome.failed { color: var(--vscode-editorError-foreground, #f14c4c); }
+
+/* A quest's name (vscimpb210): a link to its window, or to a new window on it. */
+.row a.quest-link { color: var(--vscode-textLink-foreground); text-decoration: none; cursor: pointer; }
+.row a.quest-link:hover { text-decoration: underline; }
+.row a.quest-link.this { color: inherit; cursor: default; }
