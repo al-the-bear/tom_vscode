@@ -112,14 +112,85 @@
             + opt('all', 'All quests')
             + opt('selected', 'Selected quests')
             + '</select></label>';
+        // One line (vscimpb208): the workspace's and all quests show no list; Selected quests shows its quests, cut
+        // to about 50 characters (the host's qaFilterLabel), the full list as the tooltip, and opens the pick list on a click.
         if (f.scope === 'selected') {
-            html += '<div class="quest-picks">' + (state.allQuests || []).map(function (q) {
-                return '<label class="pick"><input type="checkbox" data-quest="' + esc(q) + '"' + (f.selected.indexOf(q) >= 0 ? ' checked' : '') + '> ' + esc(q) + '</label>';
-            }).join('') + '</div>';
-        } else {
-            html += '<span class="muted shown">' + esc((state.quests || []).join(', ') || 'no quest') + '</span>';
+            var label = state.filterLabel || { text: (f.selected || []).join(', '), title: '' };
+            html += '<button id="questPicks" class="quest-picks-btn" type="button" title="' + esc((label.title || label.text) + ' — click to choose the quests') + '">'
+                + '<span class="codicon codicon-checklist"></span> ' + esc(label.text) + '</button>';
         }
         filterBox.innerHTML = html;
+    }
+
+    // ---- The Selected quests pick list (vscimpb208): a popup over the editor, from the quests the state carries ----
+    // Every quest with its short description, the workspace's first (state.questChoices; the host reads only the
+    // quest folders and their short descriptions, kept for a while), a filter field, check marks, OK / Cancel. It opens
+    // without asking the host; OK posts the filter.
+    var picker = null;
+    function closePicker() {
+        if (picker && picker.parentNode) { picker.parentNode.removeChild(picker); }
+        picker = null;
+    }
+    function openPicker(selected) {
+        closePicker();
+        var chosen = {};
+        (selected || []).forEach(function (q) { chosen[q] = true; });
+        var choices = state.questChoices || (state.allQuests || []).map(function (q) { return { id: q, description: '', workspace: false }; });
+        picker = document.createElement('div');
+        picker.className = 'qp-overlay';
+        picker.innerHTML = '<div class="qp-box" role="dialog" aria-label="Selected quests">'
+            + '<div class="qp-head"><b>Selected quests</b><input id="qpFilter" type="search" placeholder="Filter quests" title="Narrow the list by id or description"></div>'
+            + '<div class="qp-list" id="qpList"></div>'
+            + '<div class="qp-foot"><span class="muted" id="qpCount"></span><span class="qp-spacer"></span>'
+            + '<button class="btn secondary" type="button" data-qp="none" title="Clear every check mark">None</button>'
+            + '<button class="btn" type="button" data-qp="ok">OK</button><button class="btn secondary" type="button" data-qp="cancel">Cancel</button></div>'
+            + '</div>';
+        document.body.appendChild(picker);
+        var listEl = picker.querySelector('#qpList');
+        var filterEl = picker.querySelector('#qpFilter');
+        var countEl = picker.querySelector('#qpCount');
+        function count() { countEl.textContent = Object.keys(chosen).filter(function (k) { return chosen[k]; }).length + ' chosen'; }
+        function draw() {
+            var q = (filterEl.value || '').trim().toLowerCase();
+            var lastGroup = null;
+            listEl.innerHTML = choices.filter(function (c) { return !q || c.id.toLowerCase().indexOf(q) >= 0 || (c.description || '').toLowerCase().indexOf(q) >= 0; })
+                .map(function (c) {
+                    var head = '';
+                    if (c.workspace !== lastGroup) {
+                        lastGroup = c.workspace;
+                        head = '<div class="qp-group">' + (c.workspace ? 'The workspace\'s quests' : 'Other quests') + '</div>';
+                    }
+                    return head + '<label class="qp-row"><input type="checkbox" data-qp-quest="' + esc(c.id) + '"' + (chosen[c.id] ? ' checked' : '') + '>'
+                        + '<span class="qp-id">' + esc(c.id) + '</span><span class="qp-desc muted" title="' + esc(c.description || '') + '">' + esc(c.description || '') + '</span></label>';
+                }).join('') || '<div class="muted qp-empty">No quest matches.</div>';
+            count();
+        }
+        listEl.addEventListener('change', function (ev) {
+            var id = ev.target.getAttribute('data-qp-quest');
+            if (id) { chosen[id] = ev.target.checked; count(); }
+        });
+        filterEl.addEventListener('input', draw);
+        picker.addEventListener('click', function (ev) {
+            if (ev.target === picker) { closePicker(); renderFilter(); return; }
+            var b = ev.target.closest('[data-qp]');
+            if (!b) { return; }
+            var what = b.getAttribute('data-qp');
+            if (what === 'none') { chosen = {}; draw(); return; }
+            if (what === 'ok') {
+                var list = choices.map(function (c) { return c.id; }).filter(function (id) { return chosen[id]; });
+                closePicker();
+                postFilter('selected', list);
+                return;
+            }
+            closePicker();
+            renderFilter();   // Cancel: the choice shown goes back to the filter in force
+        });
+        picker.addEventListener('keydown', function (ev) {
+            if (ev.key === 'Escape') { closePicker(); renderFilter(); }
+            if (ev.key === 'Enter' && ev.target === filterEl) { picker.querySelector('[data-qp="ok"]').click(); }
+        });
+        draw();
+        filterEl.focus();
     }
 
     function renderBar() {
@@ -146,7 +217,8 @@
                 + '<div class="meta"><span>' + esc(time(r.time)) + '</span><span class="host">' + esc(hostLabel(r.host)) + '</span><span>' + esc(r.quest) + '</span>'
                 + (r.run ? '<span>run ' + esc(r.run) + '</span>' : '')
                 + (r.todo ? '<span class="todo" title="The todo its item ran">' + todoLink(r.todo, r.quest) + '</span>' : '')
-                + (r.open ? '<span class="open" title="Waiting for your answer' + (r.otherWindow ? ' in another window' : '') + '">open' + (r.otherWindow ? ' · other window' : '') + '</span>' : '')
+                + (r.open ? '<span class="open" title="Waiting for your answer' + (r.otherWindow ? ' in another window' : '') + '">open'
+                    + (r.otherWindow ? ' · <a href="#" class="other-window" data-front-window="' + esc(r.frontWindow || '') + '" title="' + esc('Bring the window of quest ' + (r.quest || '?') + ' to the front') + '">other window</a>' : '') + '</span>' : '')
                 + (r.unanswered ? '<span class="muted" title="Never answered: its window went away">unanswered</span>' : '')
                 + (r.unread ? '<span class="badge">unread</span>' : '')
                 + (r.isNew ? '<span class="badge">new</span>' : '')
@@ -174,7 +246,9 @@
         var html = '<h1 class="title">' + esc(a.title || 'Question') + '</h1>' + metaLine(a);
         if (a.live) {
             // Open now: its card (answered right here, or shown where it waits).
-            return html + '<div class="live-where">Open in ' + esc(a.live.where) + '.</div><div class="live-card"></div>';
+            var where = a.live.mine || !a.live.frontWindow ? esc(a.live.where)
+                : '<a href="#" class="other-window" data-front-window="' + esc(a.live.frontWindow) + '" title="' + esc('Bring the window of quest ' + (a.live.quest || '?') + ' to the front') + '">' + esc(a.live.where) + '</a>';
+            return html + '<div class="live-where">Open in ' + where + '.</div><div class="live-card"></div>';
         }
         (a.questions || []).forEach(function (q, i) {
             html += '<div class="question"><b>' + (i + 1) + '.</b> ' + esc(q) + '</div>';
@@ -389,12 +463,14 @@
     });
     filterBox.addEventListener('change', function (ev) {
         var f = state.filter || { scope: 'current', selected: [] };
-        if (ev.target.id === 'scope') { postFilter(ev.target.value, f.selected || []); return; }
-        var q = ev.target.getAttribute('data-quest');
-        if (q === null) { return; }
-        var selected = (f.selected || []).filter(function (x) { return x !== q; });
-        if (ev.target.checked) { selected.push(q); }
-        postFilter('selected', selected);
+        if (ev.target.id !== 'scope') { return; }
+        // Selected quests: the pick list first; the filter changes on its OK.
+        if (ev.target.value === 'selected') { openPicker(f.selected || []); return; }
+        postFilter(ev.target.value, f.selected || []);
+    });
+    filterBox.addEventListener('click', function (ev) {
+        var btn = ev.target.closest ? ev.target.closest('#questPicks') : null;
+        if (btn) { openPicker((state.filter && state.filter.selected) || []); }
     });
 
     bar.addEventListener('click', function (ev) {
@@ -402,6 +478,15 @@
         if (btn) { vscode.postMessage({ type: btn.getAttribute('data-action'), tab: state && state.tab === 'answers' ? 'answers' : 'questions' }); }
     });
 
+    // `open · other window` and the detail's "the window of <quest>" (vscimpb208): that window brought to the front;
+    // caught before the list selects the row.
+    document.addEventListener('click', function (ev) {
+        var front = ev.target && ev.target.closest ? ev.target.closest('.other-window') : null;
+        if (!front) { return; }
+        ev.preventDefault();
+        ev.stopPropagation();
+        vscode.postMessage({ type: 'bringToFront', windowId: front.getAttribute('data-front-window') || '' });
+    }, true);
     list.addEventListener('click', function (ev) {
         var item = ev.target.closest('.item');
         if (item) { vscode.postMessage({ type: 'select', key: item.getAttribute('data-key') }); }

@@ -85,12 +85,12 @@ import { WsPaths } from '../utils/workspacePaths';
 import { deleteTodos, findTodoById, listQuestIds, releaseDecisions, updateTodo } from '../managers/questTodoManager';
 import { setDecisionText } from '../utils/todoDecisions';
 import {
-    DEFAULT_QA_FILTER, entriesToDelete, isNewEntry, isOpenEntry, matchesDecisionSearch, newCount, normaliseQaFilter, normaliseQaTab, tabEntries,
+    DEFAULT_QA_FILTER, entriesToDelete, isNewEntry, isOpenEntry, matchesDecisionSearch, newCount, normaliseQaFilter, normaliseQaTab, qaFilterLabel, tabEntries,
     type QaDecisionTodo, type QaFilter, type QaQuestionEntry, type QaTab,
 } from '../utils/qaView';
 import {
     filterQuests, markTabShown, readDecisionTodos, readQaMarker, readQuestionEntries, removeQaEntries, setHeldDecisionsSource, setLiveAsksSource,
-    skipDecisionTodo, unskipDecisionTodos,
+    qaQuestChoiceList, skipDecisionTodo, unskipDecisionTodos,
 } from '../services/qaPageData';
 import { collectLiveAsks } from '../services/qaLiveAsks';
 import { userInteractions } from '../services/userInteractions';
@@ -99,7 +99,7 @@ import { listWindowInteractions, windowRequestsOwnWindow } from '../services/win
 import { answerRowAsk, revealRowMdAsk } from '../services/inlineAnswers';
 import { loadAllWindowStates } from './windowStatusPanel-handler';
 import { isWindowAlive } from '../utils/windowHeartbeat';
-import { bringWindowToFront } from './windowFront';
+import { bringWindowToFront, entryFrontWindowResolver, handleBringToFrontMessage } from './windowFront';
 
 /** The Q&A editor's command; {@link SHOW_ANSWERS_COMMAND} stays as its alias. */
 export const SHOW_QA_COMMAND = 'tomAi.showQuestionsAndAnswers';
@@ -154,8 +154,11 @@ export function answerDetail(a: UserAnswer): Record<string, unknown> {
     };
 }
 
-/** A Questions-tab entry in the list. */
-function questionRow(e: QaQuestionEntry, isNew: boolean): Record<string, unknown> {
+/**
+ * A Questions-tab entry in the list. `front` resolves the window an open ask of another window waits in to the
+ * window to bring to the front (a window reloaded since the ask: the live window of its quest; vscimpb208).
+ */
+function questionRow(e: QaQuestionEntry, isNew: boolean, front?: (windowId: string, quest?: string) => string): Record<string, unknown> {
     const i = e.item;
     return {
         key: e.key,
@@ -170,6 +173,8 @@ function questionRow(e: QaQuestionEntry, isNew: boolean): Record<string, unknown
         // A question with no answer whose ask is not open anywhere: its window went away.
         unanswered: i.kind === 'question' && !i.reply && !e.live,
         ...(e.live ? { liveKind: e.live.kind, liveId: e.live.id, otherWindow: e.live.windowId !== ownWindowId() } : {}),
+        // The window to bring to the front for an ask waiting in another window (its `other window` link).
+        ...(e.live && e.live.windowId !== ownWindowId() ? { frontWindow: front ? front(e.live.windowId, e.live.quest) : e.live.windowId } : {}),
         isNew,
         ...(e.stored ? { stored: true, unread: !e.stored.read } : {}),
     };
@@ -186,7 +191,11 @@ function liveDetail(e: QaQuestionEntry): Record<string, unknown> | undefined {
     if (!live) { return undefined; }
     const mine = live.windowId === ownWindowId();
     return {
-        live: { kind: live.kind, windowId: live.windowId, mine, where: mine ? 'this window' : `the window of ${live.quest}` },
+        live: {
+            kind: live.kind, windowId: live.windowId, mine, where: mine ? 'this window' : `the window of ${live.quest}`,
+            // Another window's: the window to bring to the front (a reloaded one resolves to its quest's live window).
+            ...(mine ? {} : { frontWindow: entryFrontWindowResolver(ownWindowId())(live.windowId, live.quest), quest: live.quest }),
+        },
         // Its card (media/shared/interactionCards.js): the interaction as the retired user-input panel rendered it.
         interaction: {
             id: live.id, kind: live.kind, run: live.run, title: live.title, data: live.data, createdAt: live.createdAt,
@@ -306,17 +315,22 @@ export function qaState(opts: { markRead?: boolean } = {}): Record<string, unkno
         ?? inTab[0];
     const dir = answersDir();
     const stored = dir ? readAnswers(dir) : [];
+    const front = entryFrontWindowResolver(ownWindowId());
     const state = {
         type: 'state',
         tab,
         filter,
         currentQuest: WsPaths.getWorkspaceQuestId(),
         allQuests: listQuestIds(),
+        // The Selected quests pick list (every quest with its short description, the workspace's first) and what the
+        // filter line shows of a selection (vscimpb208): the page opens the list from these, without asking.
+        questChoices: qaQuestChoiceList(),
+        filterLabel: qaFilterLabel(filter),
         quests,
         counts,
         search,
-        questions: questions.map((e) => questionRow(e, isNewEntry(e, 'questions', marker))),
-        answers: answers.map((e) => questionRow(e, isNewEntry(e, 'answers', marker))),
+        questions: questions.map((e) => questionRow(e, isNewEntry(e, 'questions', marker), front)),
+        answers: answers.map((e) => questionRow(e, isNewEntry(e, 'answers', marker), front)),
         selected: tab !== 'decisions' && chosen ? questionDetail(chosen) : null,
         decisions: decisions.map((e) => decisionTodoView(e, isNewEntry(e, 'decisions', marker))),
         total: stored.length,
@@ -780,6 +794,9 @@ async function onMessage(msg: Record<string, unknown>): Promise<void> {
         if (handleRevealTodoMessage(msg)) { return; }
         // A file name of an answer (pefix9): *.md in the MD Browser, anything else in the editor.
         if (handleFileLinkMessage(msg)) { return; }
+        // `open · other window` (vscimpb208): that window brought to the front, or a notice that it is gone. Only this
+        // message waits for it: every other one is handled at once, as before.
+        if (msg.type === 'bringToFront') { await handleBringToFrontMessage(msg); return; }
         if (INTERACTION_MESSAGES.includes(String(msg.type ?? ''))) {
             const result = respondToInteraction(msg);
             if (!result.ok || result.message) {

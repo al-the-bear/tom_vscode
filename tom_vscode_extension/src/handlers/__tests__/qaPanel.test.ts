@@ -533,7 +533,8 @@ describe('the Q&A page', () => {
             assert.deepEqual(s.questions.slice(0, 2).map((q: Json) => [q.title, q.open, q.otherWindow, q.run]), [['Ship tonight?', true, true, 'chg1'], ['Review', true, true, 'chg1']], 'open asks first');
             await send({ type: 'select', key: `${QUEST}|q-ask-77` });
             const sel = lastState().selected;
-            assert.deepEqual(sel.live, { kind: 'question', windowId: 'w2', mine: false, where: `the window of ${QUEST}` });
+            // The window to bring to the front (vscimpb208): its own id, no live window of the quest replacing it here.
+            assert.deepEqual(sel.live, { kind: 'question', windowId: 'w2', mine: false, where: `the window of ${QUEST}`, frontWindow: 'w2', quest: QUEST });
             assert.deepEqual([sel.interaction.id, sel.interaction.kind, sel.interaction.run], ['ask-77', 'question', 'chg1'], 'its card\'s interaction');
             // The card's own message, as the retired user-input panel posted it.
             await send({ type: 'submit', requestId: 'ask-77', text: 'Yes, tonight.' });
@@ -577,7 +578,7 @@ describe('the Q&A page', () => {
             await tick(30);
             let st = lastState();
             assert.equal(st.selected.title, 'Other quest asks', 'the ask opened on, not the tab\'s first entry');
-            assert.deepEqual(st.selected.live, { kind: 'question', windowId: 'w9', mine: false, where: 'the window of q2' });
+            assert.deepEqual(st.selected.live, { kind: 'question', windowId: 'w9', mine: false, where: 'the window of q2', frontWindow: 'w9', quest: 'q2' });
             assert.ok(st.questions.some((q: Json) => q.title === 'Other quest asks' && q.open), 'listed');
             await send({ type: 'tab', tab: 'questions' });
             assert.ok(lastState().questions.some((q: Json) => q.title === 'Other quest asks'), 'still listed while open');

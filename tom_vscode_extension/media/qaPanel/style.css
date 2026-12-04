@@ -69,7 +69,6 @@ button.tab.active { border-bottom-color: var(--vscode-focusBorder); font-weight:
 .count, .badge { background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); border-radius: 8px; padding: 0 6px; font-size: 0.85em; }
 .filter { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .filter select { background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground); border: 1px solid var(--vscode-dropdown-border, transparent); }
-.quest-picks { display: flex; flex-wrap: wrap; gap: 4px 12px; max-height: 80px; overflow-y: auto; }
 .item.new .title { font-weight: 700; }
 .item .host { font-style: italic; }
 .item .open, .detail .open { color: var(--vscode-charts-yellow, #d29922); }
@@ -134,3 +133,28 @@ button.tab.active { border-bottom-color: var(--vscode-focusBorder); font-weight:
 /* File names of answers linked to their files (pefix9): underlined in the link colour; *.md opens in the MD Browser. */
 a[href^="tomai-file:"], .answer-file-link { color: var(--vscode-textLink-foreground); text-decoration: underline; cursor: pointer; }
 a[href^="tomai-file:"]:hover, .answer-file-link:hover { color: var(--vscode-textLink-activeForeground, var(--vscode-textLink-foreground)); }
+
+/* The filter on one line (vscimpb208): the choice, a Selected quests button showing the quests (cut), the search. */
+.top { flex-wrap: nowrap; }
+.filter { flex-wrap: nowrap; min-width: 0; }
+.quest-picks-btn { background: none; border: 1px solid var(--vscode-input-border, #555); color: var(--vscode-foreground); padding: 1px 8px; border-radius: 3px; cursor: pointer; white-space: nowrap; max-width: 420px; overflow: hidden; text-overflow: ellipsis; }
+.quest-picks-btn:hover { background: var(--vscode-toolbar-hoverBackground); }
+#search { flex: 0 1 220px; }
+
+/* An ask waiting in another window: a link that brings that window to the front. */
+a.other-window { color: var(--vscode-textLink-foreground); text-decoration: underline; cursor: pointer; }
+
+/* The Selected quests pick list: a popup over the editor. */
+.qp-overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.35); display: flex; align-items: flex-start; justify-content: center; padding-top: 8vh; z-index: 50; }
+.qp-box { background: var(--vscode-editorWidget-background, var(--vscode-editor-background)); border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border, #555)); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4); width: min(640px, 92vw); max-height: 76vh; display: flex; flex-direction: column; }
+.qp-head { display: flex; gap: 10px; align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--vscode-panel-border, #555); }
+.qp-head input { flex: 1; background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border, #555); padding: 2px 6px; }
+.qp-list { overflow-y: auto; padding: 4px 0; }
+.qp-group { font-size: 0.85em; text-transform: uppercase; opacity: 0.7; padding: 6px 10px 2px; }
+.qp-row { display: flex; gap: 8px; align-items: baseline; padding: 2px 10px; cursor: pointer; }
+.qp-row:hover { background: var(--vscode-list-hoverBackground); }
+.qp-id { font-weight: 600; white-space: nowrap; }
+.qp-desc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.qp-foot { display: flex; gap: 6px; align-items: center; padding: 8px 10px; border-top: 1px solid var(--vscode-panel-border, #555); }
+.qp-spacer { flex: 1; }
+.qp-empty { padding: 8px 10px; }

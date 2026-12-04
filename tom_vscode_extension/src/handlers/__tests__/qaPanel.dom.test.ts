@@ -2,8 +2,10 @@
  * The Q&A page's webview (media/qaPanel/) and the Q&A link of USER NOTIFICATIONS (media/userNotifications/).
  *
  *   QD-1 the tabs with their "N new" counters post `tab`; the shown tab's page is visible, the other hidden
- *   QD-2 the filter: the scope select posts `filter`; Selected quests shows a checkbox per quest, ticking posts the
- *        selection; the other scopes name the quests shown
+ *   QD-2 the filter on one line (vscimpb208): the scope select posts `filter`; the current, the workspace's and all
+ *        quests show no list; Selected quests shows the host's label (cut, the full list as tooltip) as a button. Choosing
+ *        Selected quests opens the pick list at once (posting nothing): every quest with its description, the workspace's
+ *        first, a filter field, check marks; OK posts the selection, Cancel and Escape go back to the filter in force
  *   QD-3 the Questions list: newest first as given, the host (unknown when a block names none), open questions and new entries
  *        marked; a click posts `select` with the key; a question with its choices and answer; a process decision
  *   QD-4 a stored answer given: the rendered answer, its question, a suggested todo's record on demand (kept across a
@@ -15,6 +17,8 @@
  *        `releaseDecisions` (pending writes first) and Skip `skipDecisions`, and either takes the todo off the list at
  *        once (back when the host refuses it); Delete todo posts `deleteTodo` and the list follows the host's state
  *   QD-6 USER NOTIFICATIONS: the bar links the Q&A page's new entries; a click posts `openQa` with the tab
+ *   QD-12 (vscimpb208) `open · other window` and the detail's window are links posting `bringToFront` with the window
+ *        the host resolved (the row is not selected); the pick list of 400 quests opens in well under a second
  *   QD-8 (vscimpb186, peqa1) the Q&A editor: the Answers tab's list; a row's run, todo, open (another window) and
  *        unanswered marks; the search field (made once, kept while typing) posts `search`; an open question answered
  *        here with its card (choices, text, its prompts, Give me more details) posting the card's own message with the
@@ -87,19 +91,95 @@ describe('the Q&A page', () => {
 
     test('QD-2: the filter', (t) => {
         const { doc, posted, send, w } = page(t);
-        send(BASE);
+        const CHOICES = [
+            { id: 'q2', description: 'Second <quest>', workspace: true },
+            { id: 'q1', description: 'First quest', workspace: true },
+            { id: 'q3', description: 'Third, elsewhere', workspace: false },
+        ];
+        send({ ...BASE, questChoices: CHOICES, filterLabel: { text: '', title: '' } });
         const scope = doc.getElementById('scope');
         assert.deepEqual([...scope.options].map((o: Json) => o.textContent), ['Current quest (q1)', 'The workspace\'s quests', 'All quests', 'Selected quests']);
-        assert.match(doc.getElementById('filter').textContent, /q1/);
+        assert.equal(doc.getElementById('questPicks'), null, 'no list for the current quest');
         scope.value = 'workspace';
         scope.dispatchEvent(new w.Event('change', { bubbles: true }));
         assert.deepEqual(posted.pop(), { type: 'filter', filter: { scope: 'workspace', selected: [] } });
-        send({ ...BASE, filter: { scope: 'selected', selected: ['q2'] }, quests: ['q2'] });
-        const boxes = [...doc.querySelectorAll('#filter input[data-quest]')] as Json[];
-        assert.deepEqual(boxes.map((b) => [b.getAttribute('data-quest'), b.checked]), [['q1', false], ['q2', true], ['q3', false]]);
-        boxes[2].checked = true;
-        boxes[2].dispatchEvent(new w.Event('change', { bubbles: true }));
-        assert.deepEqual(posted.pop(), { type: 'filter', filter: { scope: 'selected', selected: ['q2', 'q3'] } });
+        send({ ...BASE, filter: { scope: 'all', selected: [] }, quests: ['q1', 'q2', 'q3'], questChoices: CHOICES, filterLabel: { text: '', title: '' } });
+        assert.doesNotMatch(doc.getElementById('filter').textContent, /q2|q3/, 'all quests: no list written out');
+
+        // Selected quests: the pick list opens at once, posting nothing.
+        const before = posted.length;
+        doc.getElementById('scope').value = 'selected';
+        doc.getElementById('scope').dispatchEvent(new w.Event('change', { bubbles: true }));
+        assert.equal(posted.length, before, 'nothing posted on opening');
+        const overlay = doc.querySelector('.qp-overlay');
+        assert.ok(overlay, 'the pick list');
+        assert.deepEqual([...overlay.querySelectorAll('.qp-group')].map((g: Json) => g.textContent), ['The workspace\'s quests', 'Other quests']);
+        const rows = () => [...overlay.querySelectorAll('.qp-row')].map((r: Json) => [r.querySelector('.qp-id').textContent, r.querySelector('.qp-desc').textContent]);
+        assert.deepEqual(rows(), [['q2', 'Second <quest>'], ['q1', 'First quest'], ['q3', 'Third, elsewhere']], 'in the host\'s order, the workspace\'s first');
+        const filterField = overlay.querySelector('#qpFilter');
+        filterField.value = 'elsewhere';
+        filterField.dispatchEvent(new w.Event('input'));
+        assert.deepEqual(rows(), [['q3', 'Third, elsewhere']], 'the filter field matches descriptions too');
+        const box = overlay.querySelector('input[data-qp-quest="q3"]');
+        box.checked = true;
+        box.dispatchEvent(new w.Event('change', { bubbles: true }));
+        filterField.value = '';
+        filterField.dispatchEvent(new w.Event('input'));
+        const q2 = overlay.querySelector('input[data-qp-quest="q2"]');
+        q2.checked = true;
+        q2.dispatchEvent(new w.Event('change', { bubbles: true }));
+        assert.equal(overlay.querySelector('#qpCount').textContent, '2 chosen');
+        overlay.querySelector('[data-qp="ok"]').click();
+        assert.deepEqual(posted.pop(), { type: 'filter', filter: { scope: 'selected', selected: ['q2', 'q3'] } }, 'OK: the selection in the list\'s order');
+        assert.equal(doc.querySelector('.qp-overlay'), null, 'closed');
+
+        // The selection shown on the filter line: the host's label, the full list as tooltip; a click opens the list again.
+        send({ ...BASE, filter: { scope: 'selected', selected: ['q2', 'q3'] }, quests: ['q2', 'q3'], questChoices: CHOICES, filterLabel: { text: 'q2, q3', title: 'q2, q3' } });
+        const btn = doc.getElementById('questPicks');
+        assert.match(btn.textContent, /q2, q3/);
+        assert.match(btn.getAttribute('title'), /^q2, q3/);
+        btn.click();
+        assert.deepEqual([...doc.querySelectorAll('.qp-overlay input:checked')].map((b: Json) => b.getAttribute('data-qp-quest')), ['q2', 'q3'], 'opened with the selection checked');
+        doc.querySelector('.qp-overlay [data-qp="cancel"]').click();
+        assert.equal(doc.querySelector('.qp-overlay'), null);
+        assert.equal(doc.getElementById('scope').value, 'selected');
+
+        // Cancel after choosing Selected quests from another scope: the filter in force is shown again.
+        send({ ...BASE, questChoices: CHOICES, filterLabel: { text: '', title: '' } });
+        doc.getElementById('scope').value = 'selected';
+        doc.getElementById('scope').dispatchEvent(new w.Event('change', { bubbles: true }));
+        doc.querySelector('.qp-overlay').dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        assert.equal(doc.querySelector('.qp-overlay'), null);
+        assert.equal(doc.getElementById('scope').value, 'current');
+    });
+
+    test('QD-12: other window links, and the pick list opening at once', (t) => {
+        const { doc, posted, send, w } = page(t);
+        const OPEN = { key: 'q2|q-a7', kind: 'question', title: 'Release', time: '2026-12-01T09:00:00Z', host: '', quest: 'q2', open: true, liveKind: 'question', liveId: 'a7', otherWindow: true, frontWindow: 'win-live', isNew: false };
+        send({ ...BASE, questions: [OPEN], selected: { key: OPEN.key, kind: 'question', title: 'Release', quest: 'q2', live: { kind: 'question', windowId: 'win-old', mine: false, where: 'the window of q2', frontWindow: 'win-live', quest: 'q2' } } });
+        const link = doc.querySelector('#list .other-window');
+        assert.ok(link, 'the marker is a link');
+        assert.equal(link.textContent, 'other window');
+        assert.equal(link.getAttribute('title'), 'Bring the window of quest q2 to the front');
+        const before = posted.length;
+        link.dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true }));
+        assert.deepEqual(posted.slice(before), [{ type: 'bringToFront', windowId: 'win-live' }], 'the resolved window, and the row is not selected');
+        const detailLink = doc.querySelector('#detail .other-window');
+        assert.ok(detailLink, 'the detail names that window as a link too');
+        detailLink.dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true }));
+        assert.deepEqual(posted.pop(), { type: 'bringToFront', windowId: 'win-live' });
+
+        // The pick list with every quest of a large root: it opens at once (measured; noted under vscimpb208).
+        const many = Array.from({ length: 400 }, (_, i) => ({ id: `quest_${String(i).padStart(3, '0')}`, description: `Quest number ${i}, with a description of a sensible length to show`, workspace: i < 20 }));
+        send({ ...BASE, questChoices: many, filterLabel: { text: '', title: '' } });
+        const started = Date.now();
+        doc.getElementById('scope').value = 'selected';
+        doc.getElementById('scope').dispatchEvent(new w.Event('change', { bubbles: true }));
+        const took = Date.now() - started;
+        assert.equal(doc.querySelectorAll('.qp-overlay .qp-row').length, 400);
+        assert.ok(took < 500, `opened in ${took} ms`);
+        // eslint-disable-next-line no-console
+        console.log(`# QD-12: the pick list of 400 quests opened in ${took} ms`);
     });
 
     test('QD-3: the Questions list and a question', (t) => {

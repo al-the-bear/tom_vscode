@@ -540,3 +540,38 @@ export function trailItem(r: QaTrailEntry): QaItem {
     };
 }
 
+
+/** The most characters the filter line shows of the selected quests (vscimpb208). */
+export const QA_FILTER_LABEL_MAX = 50;
+
+/**
+ * What the filter line shows beside the choice (vscimpb208): nothing for the current quest, the workspace's quests or
+ * all quests (the choice says it); for selected quests their names, cut to {@link QA_FILTER_LABEL_MAX} characters with
+ * an ellipsis, the full list as the tooltip.
+ */
+export function qaFilterLabel(filter: QaFilter): { text: string; title: string } {
+    if (filter.scope !== 'selected') { return { text: '', title: '' }; }
+    const full = filter.selected.join(', ');
+    if (!full) { return { text: 'none chosen', title: 'No quest is chosen: choose them in the list' }; }
+    const text = full.length > QA_FILTER_LABEL_MAX ? `${full.slice(0, QA_FILTER_LABEL_MAX - 1).trimEnd()}…` : full;
+    return { text, title: full };
+}
+
+/** One quest of the Selected quests pick list: its id, its short description, whether the workspace lists it. */
+export interface QaQuestChoice {
+    id: string;
+    description: string;
+    workspace: boolean;
+}
+
+/**
+ * The Selected quests pick list (vscimpb208): every quest folder, the workspace's quests first, each group by id, with
+ * its short description. Built from the folder names and `describe` alone — never from a quest's journals or todos —
+ * so it is at hand at once.
+ */
+export function qaQuestChoices(all: readonly string[], workspace: readonly string[], describe: (quest: string) => string | undefined): QaQuestChoice[] {
+    const listed = new Set(workspace);
+    const byId = (a: string, b: string): number => a.localeCompare(b);
+    const ordered = [...all.filter((q) => listed.has(q)).sort(byId), ...all.filter((q) => !listed.has(q)).sort(byId)];
+    return ordered.map((id) => ({ id, description: describe(id) ?? '', workspace: listed.has(id) }));
+}

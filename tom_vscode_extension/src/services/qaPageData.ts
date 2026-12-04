@@ -29,14 +29,15 @@ import { listQuestIds, listTodoFiles, readTodoFile } from '../managers/questTodo
 import { readAnswers, type UserAnswer } from '../utils/userAnswers';
 import {
     decisionTodosOf, markShown, newCount, normaliseQaDismissals, normaliseQaMarker, openDecisionTodos, questionEntries, questsOfFilter,
-    sortDecisionTodos, tabOfEntry, trailItem, withoutRemoved,
-    type QaDecisionTodo, type QaDismissals, type QaFilter, type QaLiveAsk, type QaQuestionEntry, type QaReadMarker, type QaTab, type QaTrailInfo,
+    qaQuestChoices, sortDecisionTodos, tabOfEntry, trailItem, withoutRemoved,
+    type QaDecisionTodo, type QaQuestChoice, type QaDismissals, type QaFilter, type QaLiveAsk, type QaQuestionEntry, type QaReadMarker, type QaTab, type QaTrailInfo,
 } from '../utils/qaView';
 import { readQaTrail } from '../utils/qaTrail';
 import type { QaItem } from '../utils/qaJournal';
 import { readQaItems } from './qaJournal';
 import { answersDir, qaDismissalsFile, qaReadMarkerFile } from './userAnswersStore';
 import { windowWorkspaceQuests } from './aiWorkspaceLive';
+import { readQuestShortDescription } from '../utils/aiWorkspace';
 
 /** The quests a filter shows in this window. */
 export function filterQuests(filter: QaFilter): string[] {
@@ -46,6 +47,35 @@ export function filterQuests(filter: QaFilter): string[] {
         try { workspace = windowWorkspaceQuests()?.quests ?? all; } catch { workspace = all; }
     }
     return questsOfFilter(filter, WsPaths.getWorkspaceQuestId(), workspace, all);
+}
+
+/** How long the Selected quests pick list is kept before it is read again (a new quest shows within it). */
+const QUEST_CHOICES_TTL_MS = 30_000;
+let questChoicesCache: { at: number; key: string; choices: QaQuestChoice[] } | undefined;
+
+/**
+ * The Selected quests pick list (vscimpb208): every quest folder with its short description, the workspace's quests
+ * first (utils/qaView.ts qaQuestChoices). Only the folder listing, the workspace's list and each quest's
+ * `short_description.<quest>.md` are read — no journal, no todo — and the result is kept for a while, so the page has it
+ * with every state and opens the list at once.
+ */
+export function qaQuestChoiceList(now = Date.now()): QaQuestChoice[] {
+    // Keyed on the folder listing (a new or removed quest shows at once); the workspace's quests and the descriptions
+    // are read on a miss only, and again after the cache's time.
+    const all = listQuestIds();
+    const key = all.join(',');
+    if (questChoicesCache && questChoicesCache.key === key && now - questChoicesCache.at < QUEST_CHOICES_TTL_MS) { return questChoicesCache.choices; }
+    let workspace: string[] = [];
+    try { workspace = windowWorkspaceQuests()?.quests ?? []; } catch { workspace = []; }
+    const questsDir = WsPaths.ai('quests');
+    const describe = (quest: string): string | undefined => {
+        if (!questsDir) { return undefined; }
+        const text = readQuestShortDescription(questsDir, quest);
+        return text ? text.replace(/\s+/g, ' ').trim().slice(0, 200) : undefined;
+    };
+    const choices = qaQuestChoices(all, workspace, describe);
+    questChoicesCache = { at: now, key, choices };
+    return choices;
 }
 
 /** The journal items of the quests. */

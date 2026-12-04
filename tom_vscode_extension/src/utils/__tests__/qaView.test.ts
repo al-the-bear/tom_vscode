@@ -10,13 +10,18 @@
  *   QV-4 the counters: no marker = all new; markShown moves each quest's time to its newest entry; later entries new
  *   QV-5 answering a decision: the text written, the status flipped only when it was the last open one of a
  *        decision-needed todo; an unknown index or an empty answer is refused
+ *   QV-6 the filter line (vscimpb208): nothing for the current, the workspace's and all quests; the selected quests cut
+ *        to 50 characters with an ellipsis, the full list as the tooltip; none chosen said so
+ *   QV-7 the Selected quests pick list: every quest folder, the workspace's quests first (each group by id), each with
+ *        its short description from `describe` alone; a quest the workspace lists that has no folder is left out
  */
 
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-    decisionEntriesOf, markShown, newCount, normaliseQaFilter, normaliseQaMarker, questionEntries, questsOfFilter, sortDecisionEntries,
+    decisionEntriesOf, markShown, newCount, normaliseQaFilter, normaliseQaMarker, qaFilterLabel, qaQuestChoices, questionEntries, questsOfFilter,
+    sortDecisionEntries, QA_FILTER_LABEL_MAX,
 } from '../qaView.js';
 import { answerTodoDecision, answerTodoDecisions, decisionOptionLetters } from '../todoDecisions.js';
 import type { QaItem } from '../qaJournal.js';
@@ -100,5 +105,31 @@ describe('the Q&A page model', () => {
         assert.deepEqual(Object.keys(all!), ['decisions'], 'answering every decision at once never writes a status');
         assert.equal(answerTodoDecision(decisions, 5, 'x'), undefined);
         assert.equal(answerTodoDecision(decisions, 0, '  '), undefined);
+    });
+
+    test('QV-6: the filter line', () => {
+        for (const scope of ['current', 'workspace', 'all'] as const) {
+            assert.deepEqual(qaFilterLabel({ scope, selected: ['a', 'b'] }), { text: '', title: '' }, `${scope}: no list`);
+        }
+        assert.deepEqual(qaFilterLabel({ scope: 'selected', selected: ['vscode_extension', 'tom_specs'] }), { text: 'vscode_extension, tom_specs', title: 'vscode_extension, tom_specs' });
+        const many = ['vscode_extension', 'tom_specs', 'al_the_bear', 'tom_uam', 'ai_runtime'];
+        const label = qaFilterLabel({ scope: 'selected', selected: many });
+        assert.equal(label.title, many.join(', '), 'the full list as the tooltip');
+        assert.ok(label.text.endsWith('…'));
+        assert.ok(label.text.length <= QA_FILTER_LABEL_MAX, `${label.text.length} characters`);
+        assert.ok(many.join(', ').startsWith(label.text.slice(0, -1)));
+        assert.equal(qaFilterLabel({ scope: 'selected', selected: [] }).text, 'none chosen');
+    });
+
+    test('QV-7: the Selected quests pick list', () => {
+        const asked: string[] = [];
+        const describe = (q: string): string | undefined => { asked.push(q); return q === 'b' ? undefined : `About ${q}`; };
+        assert.deepEqual(qaQuestChoices(['d', 'a', 'c', 'b'], ['c', 'a', 'gone'], describe), [
+            { id: 'a', description: 'About a', workspace: true },
+            { id: 'c', description: 'About c', workspace: true },
+            { id: 'b', description: '', workspace: false },
+            { id: 'd', description: 'About d', workspace: false },
+        ]);
+        assert.deepEqual(asked.sort(), ['a', 'b', 'c', 'd'], 'each quest described once, nothing else asked');
     });
 });
