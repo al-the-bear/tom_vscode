@@ -5,7 +5,9 @@
  *
  * - **A blocker that runs first does not hold.** A `blocked_by` entry naming
  *   a todo the item itself will run earlier (it comes before the blocked todo
- *   in the walk's order: lowest number first, or the group's member order), or
+ *   in the walk's order: lowest number first, or the group's member order —
+ *   not the user's own todos and not the skipped ones, which the walk passes
+ *   and so never runs first, unless the item's selection sends them), or
  *   a todo a queue item ahead of this one runs (a single todo it names, or an
  *   open todo of its walk or group), is taken as done by the time the blocked
  *   todo is reached; the todo runs. Only the entries left decide.
@@ -110,8 +112,11 @@ export function walkBlockView(
         }
         return t;
     });
-    // The walk's order, so a todo knows which ones the item runs before it.
-    const order = walk ? collectWalkTodos(walk, resumed).map((e) => e.id) : [];
+    // The walk's order, so a todo knows which ones the item runs before it. A todo the walk passes — the user's
+    // own, one the user skipped — is in the order but never runs first: a todo blocked by it keeps waiting.
+    const walked = walk ? collectWalkTodos(walk, resumed) : [];
+    const order = walked.map((e) => e.id);
+    const runs = new Set(walked.filter((e) => e.forced || (!e.excluded && !e.userAction)).map((e) => e.id));
     const position = new Map(order.map((id, i) => [id, i]));
     return resumed.map((t) => {
         const { blockedBy: _blockedBy, blockedUntil: _blockedUntil, ...source } = t;
@@ -119,7 +124,7 @@ export function walkBlockView(
         const state = states.get(t.id);
         if (!state) { return source; }
         const at = position.get(t.id);
-        const earlier = new Set(at === undefined ? [] : order.slice(0, at));
+        const earlier = new Set(at === undefined ? [] : order.slice(0, at).filter((id) => runs.has(id)));
         const block = effectiveBlock(t, state, ctx, earlier);
         if (block.blocked) { return { ...source, blockedReason: block.reason }; }
         return block.runsAsNotStarted ? { ...source, status: 'not-started' } : source;

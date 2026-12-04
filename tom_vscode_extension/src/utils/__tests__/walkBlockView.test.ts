@@ -8,6 +8,8 @@
  *   WB-4 the user's choices: a skipped todo is passed, a todo run anyway is not held (a `blocked` status runs as
  *        not-started)
  *   WB-5 a `blocked` status whose blockers all run first runs as not-started, unless it also waits for a version
+ *   WB-6 a blocker earlier in the walk that the walk does not run holds: the user's own todo (the walk passes it),
+ *        a todo the user skipped on the item; one the item's selection sends anyway (forced) does not
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- `blocked_by` is the todo schema's key */
@@ -108,5 +110,22 @@ describe('walk block view', () => {
         assert.equal(byId(view, 'e2_x').status, 'not-started');
         assert.equal(byId(view, 'e2_x').blockedReason, undefined);
         assert.equal(byId(view, 'e3_x').blockedReason, 'is blocked until tom_basics >= 9.0.0');
+    });
+
+    test('WB-6: an earlier blocker the walk does not run holds', () => {
+        const todos: ViewTodo[] = [
+            { id: 'f1_x', status: 'not-started', userAction: true },
+            { id: 'f2_x', status: 'blocked', blockedBy: ['f1_x'] },
+            { id: 'f3_x', status: 'not-started' },
+            { id: 'f4_x', status: 'not-started', blockedBy: ['f3_x'] },
+            { id: 'f5_x', status: 'not-started', userAction: true, forced: true },
+            { id: 'f6_x', status: 'not-started', blockedBy: ['f5_x'] },
+        ];
+        const { ctx, states } = setup(todos, { skipped: new Set(['f3_x']) });
+        const view = walkBlockView('f*', todos, states, ctx);
+        assert.equal(byId(view, 'f2_x').blockedReason, 'waits for q1/f1_x (not-started)', 'the user\'s todo is passed by the walk: it still holds');
+        assert.equal(byId(view, 'f2_x').status, 'blocked');
+        assert.equal(byId(view, 'f4_x').blockedReason, 'waits for q1/f3_x (not-started)', 'a skipped todo is not run either');
+        assert.equal(byId(view, 'f6_x').blockedReason, undefined, 'a forced member is sent: it runs first');
     });
 });
