@@ -884,10 +884,13 @@ the one its copy was made from.
 copies (its own stage in a scratch folder, `--stage-folder`). The tool then
 checks what changed: each changed document's new stage — its YAML and its
 rendition `<stem>.tomspecs.md`, each through a temporary file and a rename — is
-written into the **step folder** (`stageFolder`, default the last step folder of
-the document's phase folder in process order, e.g. `03_01_01_Questions Round`,
-`W2_05_Result`; none there: `noStageFolder`), and only when the stage is complete
-are the document of record and its rendition written, through the store. Before
+written complete in the write's scratch folder in `ztmp/`, and only then are the
+document of record and its rendition written, through the store; the scratch
+folder goes when the write ends. **No step folder gets a copy**: a step folder of
+the tom_specs process holds no copy of the documents, only the revision they
+stood at (`tom_specs.md` § The step folders). A caller that wants a copy names
+`stageFolder`: the stage is kept there, its rendition relinked to the documents
+of record, and the answer names it (`stageFolders`). Before
 anything runs, a document whose revision differs from `expectedRevision` /
 `expectedRevisions` is refused (`revisionConflict`), a document stamped with a
 newer model than the extension's (`modelTooNew`); a written document dirty in an
@@ -910,7 +913,7 @@ root without documents), `timedOut` (past `SPEC_CHECKS_TIMEOUT_MS`, 5 minutes),
 `failed` (the command ended otherwise, e.g. a crash: its stderr in `error`). The
 writes add `setHasMarks` (backfill on a set holding marks or comment / question
 blocks: `placeCount`, `placeCountsByDocument`, `places`), `readOnly`,
-`dirtyInEditor`, `revisionConflict`, `modelTooNew`, `noStageFolder`, `exists`
+`dirtyInEditor`, `revisionConflict`, `modelTooNew`, `exists`
 (prefill: a new target appeared meanwhile; renameId: `to` exists), `rootMismatch`
 (prefill: the target holds another root) and `verification` (the command's YAML
 did not decode back to the document: nothing is written).

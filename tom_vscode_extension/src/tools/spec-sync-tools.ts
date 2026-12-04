@@ -12,10 +12,12 @@
  *
  * The writes are staged (part-tools section 4): the command runs on the copies
  * (`--stage-folder` a scratch folder); each changed document's new stage —
- * YAML and rendition, through a temporary file and a rename — is written into
- * the step folder (`stageFolder`, default the last step folder of the
- * document's phase folder), and only then over the document of record and its
- * rendition through the store.
+ * YAML and rendition, through a temporary file and a rename — is written
+ * complete before the document of record and its rendition move through the
+ * store. The stage lies in the write's scratch folder in `ztmp/` and goes with
+ * it: a step folder of the tom_specs process holds no copy of the documents
+ * (`tom_specs.md` § The step folders). Only a caller that names `stageFolder`
+ * gets the stage kept there, its rendition relinked to the documents of record.
  *
  * The documents are staged (spec-staging.ts): read through the document store
  * (an editor's buffer when open), copied into a scratch folder of `ztmp/`,
@@ -29,7 +31,7 @@
  * (tom_specs_model_rules.md §9.7: the documents of a set lie in one folder);
  * a spec root without one is read in the older layout, directly in its
  * `phase2_solution_blueprint/` and `phase3_detailed_specifications/`, never in
- * the step folders below them (they hold copies of the same documents).
+ * the step folders below them (older ones may hold copies of the same documents).
  */
 
 import * as fs from 'fs';
@@ -86,7 +88,7 @@ export function setFiles(deps: SpecToolDeps, input: { files?: string[]; specRoot
     for (const folder of folders) {
         const dir = path.join(root, folder);
         if (!fs.existsSync(dir)) { continue; }
-        // Directly in the phase folder only: the step folders below hold copies of the same documents.
+        // Directly in the phase folder only: older step folders below may hold copies of the same documents.
         for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
             if (e.isFile() && SET_FILE.test(e.name)) { found.push(path.join(dir, e.name)); }
         }
@@ -315,7 +317,8 @@ const STEP_FOLDER = /^(W\d+_)?\d{2}(_\d{2})*_/;
 
 /**
  * The current step folder of the phase folder `phaseDir`: the last of its step folders in process order (their
- * names sort so), or undefined when it has none.
+ * names sort so), or undefined when it has none. (The writes no longer stage there by default; kept for the callers
+ * and checks that look for the step a phase is in.)
  */
 export function currentStepFolder(phaseDir: string): string | undefined {
     if (!fs.existsSync(phaseDir)) { return undefined; }
@@ -461,8 +464,9 @@ function validationOf(deps: SpecToolDeps, dir: string, before: string | null, af
 /**
  * The write every operation shares (part-tools section 4): the set staged in `ztmp/`; the revision, dirty and
  * model-version checks; the command run on the copies; the changed documents diffed; then — unless `dryRun` —
- * each changed document's new stage (YAML and rendition, through a temporary file and a rename) written into the
- * step folder, and only then the document of record and its rendition through the store.
+ * each changed document's new stage (YAML and rendition, through a temporary file and a rename) written complete,
+ * and only then the document of record and its rendition through the store. The stage is the scratch folder's
+ * (`record-stage/<n>/`, removed with it), or the caller's `stageFolder`, where it is kept.
  */
 async function runSyncWrite(deps: SpecSyncDeps, input: SyncWriteInput, plan: SyncWritePlan): Promise<string> {
     const dryRun = input.dryRun === true;
@@ -532,26 +536,23 @@ async function runSyncWrite(deps: SpecSyncDeps, input: SyncWriteInput, plan: Syn
         // 6. A written document dirty in an editor refuses the write; nothing is written then.
         const dirty = changed.filter((c) => deps.store.isDirty(c.abs)).map((c) => toWorkspacePath(deps, c.abs));
         if (dirty.length) { throw new SyncWriteRefusal('dirtyInEditor', `Open with unsaved changes: ${dirty.join(', ')}. Save or revert them first.`, { files: dirty }); }
-        // 7. The stage folders, settled before anything is written.
+        // 7. The stage folders, settled before anything is written: the caller's `stageFolder` (kept), else one per
+        //    document in the scratch folder (removed with it) — never a step folder by default.
+        const kept = input.stageFolder ? resolveInput(deps, input.stageFolder) : undefined;
         const stageOf = new Map<string, string>();
-        for (const c of changed) {
-            const folder = input.stageFolder ? resolveInput(deps, input.stageFolder) : currentStepFolder(path.dirname(c.abs));
-            if (!folder) {
-                throw new SyncWriteRefusal('noStageFolder', `${toWorkspacePath(deps, path.dirname(c.abs))} has no step folder to stage ${path.basename(c.abs)} in: pass \`stageFolder\` (the current step's folder).`);
-            }
-            stageOf.set(c.abs, folder);
-        }
-        // 8. The stage: the new document and its rendition in the step folder, complete before the record moves.
+        changed.forEach((c, i) => { stageOf.set(c.abs, kept ?? path.join(dir, 'record-stage', String(i))); });
+        // 8. The stage: the new document and its rendition, complete before the record moves.
         for (const c of changed) {
             const folder = stageOf.get(c.abs)!;
             writeAtomic(path.join(folder, path.basename(c.abs)), c.yaml);
         }
-        // The renditions after every YAML is staged, so a document the folder now holds keeps its bare link.
+        // The renditions after every YAML is staged; a kept copy is relinked to the documents of record, so a
+        // document the folder now holds keeps its bare link and every other points where it lies.
         for (const c of changed) {
             if (c.rendition === null) { continue; }
             const folder = stageOf.get(c.abs)!;
             const staging = new Set(changed.filter((x) => x.rendition !== null && stageOf.get(x.abs) === folder).map((x) => path.basename(renditionOf(x.abs))));
-            writeAtomic(path.join(folder, path.basename(renditionOf(c.abs))), relinkStepCopy(c.rendition, folder, path.dirname(c.abs), staging));
+            writeAtomic(path.join(folder, path.basename(renditionOf(c.abs))), kept ? relinkStepCopy(c.rendition, folder, path.dirname(c.abs), staging) : c.rendition);
         }
         // 9. The documents of record and their renditions, through the store's checks.
         const written: Array<{ file?: string; revision?: string; rendition?: string }> = [];
@@ -562,7 +563,7 @@ async function runSyncWrite(deps: SpecSyncDeps, input: SyncWriteInput, plan: Syn
                 revision = (await deps.store.writeText(c.abs, c.yaml, { baseRevision: c.before.revision, expectedRevision })).revision;
             } else {
                 if (fs.existsSync(c.abs)) {
-                    throw new SyncWriteRefusal('exists', `${toWorkspacePath(deps, c.abs)} appeared while the document was staged; it is not overwritten.`, { file: toWorkspacePath(deps, c.abs), stageFolder: toWorkspacePath(deps, stageOf.get(c.abs)!) });
+                    throw new SyncWriteRefusal('exists', `${toWorkspacePath(deps, c.abs)} appeared while the document was staged; it is not overwritten.`, { file: toWorkspacePath(deps, c.abs), ...(kept ? { stageFolder: toWorkspacePath(deps, kept) } : {}) });
                 }
                 writeAtomic(c.abs, c.yaml);
                 revision = deps.store.readText(c.abs).revision;
@@ -581,7 +582,8 @@ async function runSyncWrite(deps: SpecSyncDeps, input: SyncWriteInput, plan: Syn
             ok: true, written: true, dryRun: false,
             ...plan.answer(result, written, limit),
             ...(validation ? { validation } : {}),
-            stageFolders: [...new Set(stageOf.values())].map((f) => toWorkspacePath(deps, f)),
+            // The folder the stage was kept in, only when the caller named one.
+            ...(kept ? { stageFolders: [toWorkspacePath(deps, kept)] } : {}),
         });
     }, 'tom-spec-sync-');
 }
@@ -894,14 +896,14 @@ export const SPEC_SYNC_REPORT_TOOL: SharedToolDefinition<SpecSyncReportInput> = 
 
 const WRITE_PARAMS = {
     expectedRevision: { type: 'string', description: 'The written document\'s `revision` (tomAi_specSyncReport\'s `documents[].revision`); refused when it moved since.' },
-    stageFolder: { type: 'string', description: 'The step folder the new stage is written into (YAML and rendition) before the document of record. Default: the last step folder of the document\'s phase folder.' },
+    stageFolder: { type: 'string', description: 'A folder to keep a copy of the new stage in (YAML and its rendition, relinked to the documents of record), written before the document of record. Default: none — the stage is made in a scratch folder and removed; a step folder holds no copy of the documents.' },
     dryRun: { type: 'boolean', description: 'Answer the changes and the diff (cut at 2,000 lines), write nothing. Default false.' },
     limit: { type: 'number', description: `Most entries per list (changes, left, findings, unresolved); their counts are always complete. Default ${SYNC_WRITE_DEFAULT_LIMIT}.` },
 };
 const EXPECTED_REVISIONS = { type: 'object', additionalProperties: { type: 'string' }, description: '`{file: revision}` of the documents it reads; one that moved since is refused (`revisionConflict`).' };
 const STAGED =
-    ' Staged: the new document and rendition into the step folder, then over the record through the store; `dryRun` answers the diff, writes nothing.'
-    + ' Also refused: `dirtyInEditor`, `revisionConflict`, `readOnly`, `modelTooNew`, `noStageFolder`, `verification`.';
+    ' Staged in a scratch folder (removed; a copy kept only in `stageFolder`), then over the record through the store; `dryRun` answers the diff, writes nothing.'
+    + ' Also refused: `dirtyInEditor`, `revisionConflict`, `readOnly`, `modelTooNew`, `verification`.';
 
 export const SPEC_BACKFILL_TOOL: SharedToolDefinition<SpecBackfillInput> = {
     name: 'tomAi_specBackfill',

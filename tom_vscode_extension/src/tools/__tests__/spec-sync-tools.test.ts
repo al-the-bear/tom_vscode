@@ -290,34 +290,63 @@ describe('TomSpecs document-set tools', () => {
 // ---------------------------------------------------------------------------
 
 /**
- *   SW-1 backfill: the Blueprint's new stage (YAML and rendition) is written into the current step folder before the
- *        document of record and its rendition move; the answer: written, revision, changes paged by `limit` with the
- *        count, left with its reason and counts by code, the stage folder; `--stage-folder` and `--json` passed
+ *   SW-1 backfill: the Blueprint's new stage (YAML and rendition) is written complete in the write's scratch folder
+ *        before the document of record and its rendition move, and removed with it — no step folder holds a copy
+ *        (`tom_specs.md` § The step folders); the answer: written, revision, changes paged by `limit` with the count,
+ *        left with its reason and counts by code, no stage folder; `--stage-folder` and `--json` passed
  *   SW-2 dryRun writes nothing (no stage, no record) and answers the diff, cut at 2,000 lines (`diffTruncated`,
  *        `diffLinesLeftOut`); nothing to do: `written: false`, `changeCount: 0`, no diff
  *   SW-3 the refusals of the table: setHasMarks (the places counted per document), dirtyInEditor (a read document,
  *        before anything runs), revisionConflict (`expectedRevision`, `expectedRevisions`), readOnly (a Markdown
- *        document), modelTooNew, noStageFolder, binaryOutdated, setRefused, usageError, timedOut — none writes
+ *        document), modelTooNew, binaryOutdated, setRefused, usageError, timedOut — none writes; a phase folder without
+ *        a step folder is no refusal (the stage needs none)
  *   SW-4 prefill: the default target named from the Blueprint's file name, created with its rendition; an existing
  *        target of another root `rootMismatch`; a target appearing while it is staged `exists` (not overwritten)
  *   SW-5 deriveFields: marked by default, signed `agent_<role>` and `at`; `marked: false` writes plain values, no author
- *   SW-6 renameId: every changed document staged and written, the command given `--from` / `--to` (no stage folder)
+ *   SW-6 renameId: every changed document staged and written, the command given `--from` / `--to` (no stage folder);
+ *        the step folders untouched
  *   SW-7 registration: the four writers need approval, are selectable and in the TomSpecs (edit) category; documented
  *   SW-8 the real binary: deriveFields as a dry run on a shipped document answers its changes and writes nothing
  *   SW-9 edit with the holder (a section copy, the MD Browser): the edited rendition imported into the YAML copy
  *        (`--allow-other-edits`), then derive-fields `--unmarked` on that copy, the record written once, staged
- *        first; an import refused writes nothing (`importRefused`, its REFUSED lines); a rendition is no document
+ *        first, the step folders untouched; an import refused writes nothing (`importRefused`, its REFUSED lines); a
+ *        rendition is no document
+ *   SW-10 an explicit `stageFolder` keeps the stage there (the answer names it), its rendition relinked to the record
  */
 
-/** A store whose writes are recorded, with what the step folders held at that moment. */
+/** Whether a write's scratch stage (`ztmp/tom-spec-sync-<id>/record-stage/<n>/`) holds a file of this name. */
+function scratchStageHolds(name: string): boolean {
+    const scratch = path.join(ws, 'ztmp');
+    if (!fs.existsSync(scratch)) { return false; }
+    for (const write of fs.readdirSync(scratch).filter((n) => n.startsWith('tom-spec-sync-'))) {
+        const stage = path.join(scratch, write, 'record-stage');
+        if (!fs.existsSync(stage)) { continue; }
+        if (fs.readdirSync(stage).some((n) => fs.existsSync(path.join(stage, n, name)))) { return true; }
+    }
+    return false;
+}
+
+/** Every file in the step folders of a spec root's phase folders (`<phase>/<step>/<file>`). */
+function stepFolderFiles(root: string): string[] {
+    const out: string[] = [];
+    for (const phase of ['phase2_solution_blueprint', 'phase3_detailed_specifications']) {
+        const dir = path.join(ws, root, phase);
+        if (!fs.existsSync(dir)) { continue; }
+        for (const step of fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory())) {
+            for (const f of fs.readdirSync(path.join(dir, step.name))) { out.push(`${phase}/${step.name}/${f}`); }
+        }
+    }
+    return out;
+}
+
+/** A store whose writes are recorded, with whether the stage was complete (in the scratch stage) at that moment. */
 function recordingDeps(runSync: SpecSyncRunner, over: Partial<SpecSyncDeps> = {}): { deps: SpecSyncDeps; writes: Array<{ file: string; stageExisted: boolean }> } {
     const writes: Array<{ file: string; stageExisted: boolean }> = [];
     const io = {
         ...nodeSomDocumentIo,
         isDirty: (p: string) => dirty.has(path.resolve(p)),
         write: async (p: string, t: string) => {
-            const step = currentStepFolder(path.dirname(p));
-            writes.push({ file: path.relative(ws, p), stageExisted: !!step && fs.existsSync(path.join(step, path.basename(p))) });
+            writes.push({ file: path.relative(ws, p), stageExisted: scratchStageHolds(path.basename(p)) });
             return nodeSomDocumentIo.write(p, t);
         },
     };
@@ -357,19 +386,18 @@ const BACKFILLED = {
 };
 
 describe('TomSpecs document-set writes', () => {
-    test('SW-1: backfill, staged before the record', async () => {
+    test('SW-1: backfill, staged before the record, no copy in a step folder', async () => {
         const root = writeRoot('sw1');
         const w = writer((copies) => rewrite(copies.find((c) => c.includes('sbp'))!, NEW_SBP), BACKFILLED, 1);
         const { deps: d, writes } = recordingDeps(w.runner);
         const answer = await withTiming('tomAi_specBackfill:typical', () => parse(specBackfillImpl(d, { specRoot: root, pairs: ['FR'], limit: 1 })));
         assert.equal(answer.ok, true, JSON.stringify(answer));
         const sbp = `${root}/phase2_solution_blueprint/tom_uam.sbp.tomspecs.yaml`;
-        const step = `${root}/phase2_solution_blueprint/03_01_01_Questions Round`;
         assert.deepEqual([answer.written, answer.file, answer.rendition], [true, sbp, sbp.replace(/\.yaml$/, '.md')]);
-        assert.deepEqual(answer.stageFolders, [step], 'the last step folder in process order');
+        assert.equal('stageFolders' in answer, false, 'no stage kept');
         assert.equal(fs.readFileSync(path.join(ws, sbp), 'utf8'), NEW_SBP);
-        assert.equal(fs.readFileSync(path.join(ws, step, 'tom_uam.sbp.tomspecs.yaml'), 'utf8'), NEW_SBP, 'the stage in the step folder');
-        assert.ok(fs.existsSync(path.join(ws, step, 'tom_uam.sbp.tomspecs.md')), 'its rendition beside it');
+        assert.deepEqual(stepFolderFiles(root), [], 'no copy in any step folder');
+        assert.equal(currentStepFolder(path.join(ws, root, 'phase2_solution_blueprint')), path.join(ws, root, 'phase2_solution_blueprint', '03_01_01_Questions Round'), 'the step the phase is in, in process order');
         assert.match(fs.readFileSync(path.join(ws, sbp.replace(/\.yaml$/, '.md')), 'utf8'), /backfilled/, 'the record\'s rendition');
         assert.deepEqual(writes.map((x) => [x.file, x.stageExisted]), [[sbp, true], [sbp.replace(/\.yaml$/, '.md'), true]], 'the stage was complete before the record moved');
         assert.equal(answer.revision, d.store.readText(path.join(ws, sbp)).revision);
@@ -430,13 +458,13 @@ describe('TomSpecs document-set writes', () => {
         put('sw3c/tom_specs/phase3_detailed_specifications/tom_uam.rsp.tomspecs.yaml', RSP);
         const tooNew = await parse(specBackfillImpl(recordingDeps(notRun).deps, { specRoot: 'sw3c/tom_specs' }));
         assert.equal(tooNew.code, 'modelTooNew', JSON.stringify(tooNew));
-        // No step folder to stage in.
+        assert.equal(fs.readFileSync(sbp, 'utf8'), before, 'no refusal wrote');
+        // No step folder in the phase folder: no refusal, the stage needs none.
         put('sw3b/tom_specs/phase2_solution_blueprint/tom_uam.sbp.tomspecs.yaml', SBP);
         put('sw3b/tom_specs/phase3_detailed_specifications/tom_uam.rsp.tomspecs.yaml', RSP);
-        const noStage = await parse(specBackfillImpl(recordingDeps(writer((c) => rewrite(c.find((x) => x.includes('sbp'))!, NEW_SBP), BACKFILLED).runner).deps, { specRoot: 'sw3b/tom_specs' }));
-        assert.equal(noStage.code, 'noStageFolder');
-        assert.equal(fs.readFileSync(path.join(ws, 'sw3b/tom_specs/phase2_solution_blueprint/tom_uam.sbp.tomspecs.yaml'), 'utf8'), SBP);
-        assert.equal(fs.readFileSync(sbp, 'utf8'), before, 'no refusal wrote');
+        const noStep = await parse(specBackfillImpl(recordingDeps(writer((c) => rewrite(c.find((x) => x.includes('sbp'))!, NEW_SBP), BACKFILLED).runner).deps, { specRoot: 'sw3b/tom_specs' }));
+        assert.deepEqual([noStep.ok, noStep.written], [true, true], JSON.stringify(noStep));
+        assert.equal(fs.readFileSync(path.join(ws, 'sw3b/tom_specs/phase2_solution_blueprint/tom_uam.sbp.tomspecs.yaml'), 'utf8'), NEW_SBP);
         assert.deepEqual(fs.readdirSync(path.join(ws, root, 'phase2_solution_blueprint/03_01_01_Questions Round')), [], 'no stage either');
     });
 
@@ -451,7 +479,7 @@ describe('TomSpecs document-set writes', () => {
         assert.equal(answer.ok, true, JSON.stringify(answer));
         assert.deepEqual([answer.created, answer.written, answer.file, answer.filledPairs, answer.derivedChangeCount, answer.findingCount], [true, true, target, ['ACC'], 1, 2]);
         assert.equal(fs.readFileSync(path.join(ws, target), 'utf8'), ATS);
-        assert.ok(fs.existsSync(path.join(ws, root, 'phase3_detailed_specifications/W2_05_Result/tom_uam.ats.tomspecs.yaml')), 'staged in the last step folder');
+        assert.deepEqual(stepFolderFiles(root), [], 'no copy in any step folder');
         assert.ok(fs.existsSync(path.join(ws, target.replace(/\.yaml$/, '.md'))), 'its rendition');
         const args = create.calls[0];
         assert.deepEqual(args.slice(args.indexOf('--root'), args.indexOf('--root') + 2), ['--root', atsType]);
@@ -471,8 +499,11 @@ describe('TomSpecs document-set writes', () => {
         const root = writeRoot('sw5');
         const rsp = `${root}/phase3_detailed_specifications/tom_uam.rsp.tomspecs.yaml`;
         const derive = writer((c) => rewrite(c[0], RSP.replace('requirements.', 'requirements, derived.')), { changes: [{ step: 1, kind: 'count', path: 'RSP/x', old: '1', new: '2' }], unresolved: [], document: {} });
-        const answer = await withTiming('tomAi_specDeriveFields:typical', () => parse(specDeriveFieldsImpl(recordingDeps(derive.runner).deps, { file: rsp, at: '2026-11-25T10:00+01:00' })));
+        const rec = recordingDeps(derive.runner);
+        const answer = await withTiming('tomAi_specDeriveFields:typical', () => parse(specDeriveFieldsImpl(rec.deps, { file: rsp, at: '2026-11-25T10:00+01:00' })));
         assert.deepEqual([answer.ok, answer.written, answer.marked, answer.author, answer.changeCount], [true, true, true, 'agent_spec_author', 1]);
+        assert.deepEqual(rec.writes.map((w) => [path.basename(w.file), w.stageExisted]), [['tom_uam.rsp.tomspecs.yaml', true]], 'staged in the scratch folder before the record moved (its new rendition is created, not written through the store)');
+        assert.deepEqual(stepFolderFiles(root), [], 'no copy in any step folder');
         assert.ok(derive.calls[0].includes('--author') && derive.calls[0].includes('agent_spec_author') && derive.calls[0].includes('2026-11-25T10:00+01:00'));
         assert.ok(!derive.calls[0].includes('--unmarked'));
         const plain = writer(() => undefined, { changes: [], unresolved: [] });
@@ -499,6 +530,8 @@ describe('TomSpecs document-set writes', () => {
         const rsp = `${root}/documents/tom_uam.rsp.tomspecs.yaml`;
         const answer = await parse(specDeriveFieldsImpl(recordingDeps(derive.runner).deps, { file: rsp, stageFolder: step }));
         assert.equal(answer.ok, true, JSON.stringify(answer));
+        assert.deepEqual(answer.stageFolders, [step], 'the folder named keeps the stage');
+        assert.equal(fs.readFileSync(path.join(ws, step, 'tom_uam.rsp.tomspecs.yaml'), 'utf8'), RSP.replace('requirements.', 'requirements, derived.'));
         assert.ok(siblingSeen, 'the copy\'s folder holds the record\'s sibling');
         const record = fs.readFileSync(path.join(ws, `${root}/documents/tom_uam.rsp.tomspecs.md`), 'utf8');
         assert.match(record, /\]\(tom_uam\.sbp\.tomspecs\.md#FR\)/, 'the record links by file name');
@@ -517,7 +550,8 @@ describe('TomSpecs document-set writes', () => {
         assert.deepEqual([answer.ok, answer.written, answer.changeCount, answer.files.length], [true, true, 2, 2]);
         assert.deepEqual(rename.calls[0].slice(-5), ['--from', 'FR-1', '--to', 'FR-2', '--json']);
         assert.ok(!rename.calls[0].includes('--stage-folder'), 'rename-id stages nothing itself: the tool does');
-        assert.deepEqual(answer.stageFolders.sort(), [`${root}/phase2_solution_blueprint/03_01_01_Questions Round`, `${root}/phase3_detailed_specifications/W2_05_Result`]);
+        assert.equal('stageFolders' in answer, false);
+        assert.deepEqual(stepFolderFiles(root), [], 'no copy in any step folder');
         assert.equal((await parse(specRenameIdImpl(recordingDeps(rename.runner).deps, { specRoot: root, from: '', to: 'x' }))).code, 'usageError');
         const taken = await parse(specRenameIdImpl(recordingDeps(async () => ({ exitCode: 2, stdout: '{"refused":{"code":"exists","documents":["tom_uam.rsp.tomspecs.yaml"]}}\n', stderr: 'refused' })).deps, { specRoot: root, from: 'A', to: 'B' }));
         assert.deepEqual([taken.code, taken.documents], ['exists', ['tom_uam.rsp.tomspecs.yaml']]);
@@ -576,6 +610,7 @@ describe('TomSpecs document-set writes', () => {
         assert.ok(derive.calls[0].includes('--unmarked'));
         assert.equal(fs.readFileSync(path.join(ws, rsp), 'utf8'), RSP.replace('requirements.', 'requirements, edited at the holder; copy refreshed.'));
         assert.deepEqual(rec.writes.map((w) => [path.basename(w.file), w.stageExisted]), [['tom_uam.rsp.tomspecs.yaml', true]], 'one write of the record, staged first');
+        assert.deepEqual(stepFolderFiles(root), [], 'no copy in any step folder');
         assert.match(fs.readFileSync(path.join(ws, rsp.replace(/\.yaml$/, '.md')), 'utf8'), /copy refreshed/, 'its rendition, the derived one');
 
         // With the holder's section only its edits are imported; the document's own findings (exit 1 after the rendition
