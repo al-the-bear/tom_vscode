@@ -96,7 +96,7 @@ describe('the quest layer of the configuration', () => {
         assert.deepEqual(c.questLayerPaths(), [questFile, hostFile]);
         assert.deepEqual(c.getSection('probe'), { user: 'user', root: 'root', ws: 'ws', quest: 'quest', host: 'host' });
         assert.equal(c.getBridge().requestTimeout, 1000, 'the root layer');
-        assert.equal(c.getBridge().maxRestarts, TomAiConfiguration.defaults.bridge.maxRestarts, 'the compiled defaults under everything');
+        assert.equal((c.getSection('trail') as { compact?: { maxEntries?: number } }).compact?.maxEntries, (TomAiConfiguration.defaults.trail as { compact?: { maxEntries?: number } }).compact?.maxEntries, 'the compiled defaults under everything');
         for (const key of ['telegram', 'questRefresh', 'cliServer']) {
             assert.equal(c.getSection(key), undefined, `${key}: a subsystem section, no configuration key`);
         }
@@ -111,7 +111,7 @@ describe('the quest layer of the configuration', () => {
         (quest.config as Record<string, unknown>).compaction = { compactionModel: 'localLlm:quest', memoryExtractionModel: 'localLlm:q', disabled: false };
         write(questFile, quest);
         const c = cfg();
-        assert.deepEqual(c.getTodo(), { defaultColumns: ['quest'] }, 'the quest\'s array replaces the workspace\'s');
+        assert.deepEqual(c.getSection<{ defaultColumns?: string[] }>('todo')!, { defaultColumns: ['quest'] }, 'the quest\'s array replaces the workspace\'s');
         assert.deepEqual(c.getSection('extra'), { mode: 'quest', x: 2 }, 'objects merged: the quest\'s mode, the host\'s x');
         assert.deepEqual(c.getSection('compaction'), { compactionModel: 'anthropic:ws', disabled: false }, 'the quest switches compaction on; the model stays the workspace\'s');
     });

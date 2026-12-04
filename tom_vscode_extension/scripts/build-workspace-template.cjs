@@ -162,9 +162,44 @@ const CONFIG_PATH = '.tom/tom_vscode_extension.json';
  * file is not changed. Same 2-space JSON and final newline as the source.
  * @param {Buffer} data
  */
+/** The configuration schema: the template's config keeps only the keys it declares. */
+const CONFIG_SCHEMA_FILE = path.join(__dirname, '..', 'src', 'config', 'tom_vscode_extension.schema.json');
+
+const isPlainObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** `node` with its `$ref` (to `#/…`) followed. */
+function resolveSchemaRef(node, root) {
+    let cur = node;
+    for (let i = 0; isPlainObject(cur) && typeof cur.$ref === 'string' && i < 10; i++) {
+        let target = root;
+        for (const seg of cur.$ref.replace(/^#\//, '').split('/')) { target = isPlainObject(target) ? target[seg] : undefined; }
+        cur = target;
+    }
+    return cur;
+}
+
+/**
+ * `value` without the keys its schema does not declare (an object with `properties`; a map, whose
+ * `additionalProperties` is a schema, keeps every key). Such a key is one the extension does not read — an older
+ * place it no longer reads, or a misspelt one — and a new workspace should not start with it.
+ */
+function withoutUnknownKeys(value, node, root) {
+    const n = resolveSchemaRef(node, root);
+    if (!isPlainObject(value) || !isPlainObject(n)) { return value; }
+    const props = isPlainObject(n.properties) ? n.properties : null;
+    const free = isPlainObject(n.additionalProperties) ? n.additionalProperties : null;
+    if (!props && !free) { return value; }
+    const out = {};
+    for (const [k, v] of Object.entries(value)) {
+        if (props && k in props) { out[k] = withoutUnknownKeys(v, props[k], root); } else if (free) { out[k] = withoutUnknownKeys(v, free, root); } else if (!props) { out[k] = v; }
+    }
+    return out;
+}
+
 function genericConfig(data) {
     const text = data.toString('utf8');
-    const config = JSON.parse(text);
+    const schema = JSON.parse(fs.readFileSync(CONFIG_SCHEMA_FILE, 'utf8'));
+    const config = withoutUnknownKeys(JSON.parse(text), schema, schema);
     for (const panel of Object.values(config.issuePanels ?? {})) {
         if (!panel || typeof panel !== 'object') { continue; }
         if (Array.isArray(panel.additionalRepos)) { panel.additionalRepos = []; }

@@ -16,8 +16,9 @@
  *   WT-5 built from this tree: the config in the zip passes the extension's config schema
  *   WT-6 it ships: both install scripts build it before packaging and copy it beside the VSIX, the VSIX check
  *        requires it, git ignores both copies, the copy beside the VSIX is not packed again
- *   WT-7 the template's config: the issue / test panels' repositories and the command lines emptied, everything else
- *        as in the root's file, which is not changed
+ *   WT-7 the template's config: the issue / test panels' repositories and the command lines emptied, the keys the
+ *        schema does not declare left out (nothing reads them), everything else as in the root's file, which is not
+ *        changed
  *   WT-8 `<!-- workspace-specific -->` blocks are left out of the packed Markdown; unbalanced markers refuse the build;
  *        built from this tree, CLAUDE.md and AGENTS.md pack only their generic parts
  *   WT-16 the workspace aspect files and CLAUDE-aspects-template.md in both parts: workspace-specific lines left out,
@@ -174,7 +175,7 @@ describe('the workspace template in two parts', () => {
 
     test('WT-3: literal secrets', () => {
         for (const [file, body, why] of [
-            ['.tom/tom_vscode_extension.json', '{"anthropic": {"apiKey": "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123"}}', /root\/\.tom\/tom_vscode_extension\.json: contains an Anthropic API key/],
+            ['.tom/tom_vscode_extension.json', '{"anthropic": {"apiKeyEnvVar": "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123"}}', /root\/\.tom\/tom_vscode_extension\.json: contains an Anthropic API key/],
             ['ws/_copilot_guidelines/index.md', 'token ghp_abcdefghijklmnopqrstuvwxyz0123456789', /workspace\/_copilot_guidelines\/index\.md: contains a GitHub token \(ghp_/],
             ['ws/CLAUDE.md', 'github_pat_11ABCDEFG0123456789_abcdefghij', /GitHub token \(github_pat_/],
             ['_ai/roles/default/role.md', 'bot 123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsawq', /Telegram bot token/],
@@ -253,6 +254,11 @@ describe('the workspace template in two parts', () => {
             issuePanels: { common: { growthPriority: ['title'] }, issueKit: { additionalRepos: ['Mine:me/repo'], excludeRepos: ['x/y'], provider: 'github' }, testkit: { additionalRepos: ['me/tests'], excludeRepos: [] } },
             commandlines: [{ command: 'git status', cwd: '${workspaceFolder}/mine' }],
             commandlinePostActions: [{ commandId: 'workbench.action.reloadWindow' }],
+            questRefresh: { anthropic: { promptInterval: 5 }, localLlm: { promptInterval: 3 } },
+            trail: { cleanupDays: 7, raw: { enabled: true, maxEntries: 9 }, compact: { maxEntries: 50 } },
+            bridge: { current: 'p', profiles: { p: { cwd: 'x' } }, requestTimeout: 1 },
+            todo: { defaultColumns: ['a'] },
+            timedRequests: [],
         };
         const body = JSON.stringify(live, null, 2);
         const generic = JSON.parse(tpl.genericConfig(Buffer.from(body)).toString('utf8'));
@@ -261,6 +267,10 @@ describe('the workspace template in two parts', () => {
         assert.deepEqual(generic.issuePanels.common, live.issuePanels.common, 'everything else stays');
         assert.deepEqual(generic.commandlines, []);
         assert.deepEqual(generic.commandlinePostActions, live.commandlinePostActions);
+        assert.deepEqual(generic.questRefresh, { anthropic: { promptInterval: 5 } }, 'a key the schema does not declare is left out');
+        assert.deepEqual(generic.trail, { raw: { enabled: true }, compact: { maxEntries: 50 } });
+        assert.deepEqual(generic.bridge, { current: 'p', profiles: { p: { cwd: 'x' } } }, 'a map keeps its keys');
+        assert.equal('todo' in generic || 'timedRequests' in generic, false);
         assert.equal(tpl.genericConfig(Buffer.from(body)).toString('utf8').endsWith('\n'), false, 'the source\'s final newline is kept as it is');
         assert.equal(tpl.genericConfig(Buffer.from(body + '\n')).toString('utf8').endsWith('}\n'), true);
         const { root, ws, put } = fixture();

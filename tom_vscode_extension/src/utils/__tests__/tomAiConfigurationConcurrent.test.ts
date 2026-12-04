@@ -197,7 +197,7 @@ describe('the shared configuration, several writers', () => {
         fs.writeFileSync(file, '{ "half": ');
         const handle = installVscodeStub({ workspaceFolders: [ws] });
         handle.spies.clear();
-        await assert.rejects(tc.saveTodo({ defaultColumns: ['z'] }), new RegExp(`Not saved: ${file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+        await assert.rejects(tc.saveBridge({ current: 'z' }), new RegExp(`Not saved: ${file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
         const shown = handle.spies.byMethod('window.showErrorMessage').map((c) => String(c.args[0]));
         assert.ok(shown.some((m) => m.includes(file) && /does not parse/.test(m)), shown.join('\n'));
         assert.equal(fs.readFileSync(file, 'utf8'), '{ "half": ', 'nothing written');

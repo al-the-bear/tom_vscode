@@ -126,7 +126,6 @@ The quest memory (`_ai/quests/<quest>/memory/`: the curated files such as `facts
   "memory": {
     "memoryToolsEnabled": true,
     "memoryExtractionTemplateId": "default-memory",
-    "autoExtractMode": "trim_and_summary",
     "maxInjectedTokens": 3000
   }
 }
@@ -208,7 +207,7 @@ A 429 on a `direct` profile is not retried on the exponential schedule: the API 
 **`localLlm` too.** vLLM and OpenAI-compatible gateways send `retry-after` (or `retry-after-ms`) on a 429 / 503; Ollama may behind a proxy. The leaf rejects an HTTP error with the server's message, its `status` / `statusCode` and the response headers (`httpStatusError`, `src/utils/httpStatusError.ts`), and its loop reads them with the same `providerRetryDelayMs` — so such a 429 waits as long as the server asks, and the status classifies the error whatever the body says (a 503 "Model is loading" is retried). Without the header the backoff is the usual exponential one. Tests: `local-llm-retry-after.test.ts` (LA-1..5, a local HTTP server).
 
 - **Within the budget** the send waits that long plus one second and tries again. The wait counts against `retryMaxTotalWaitMinutes` like a backoff does.
-- **Beyond the budget** it does not wait: it stamps the reset instant on the error and rethrows it. The prompt queue then parks the item as `waiting` ("WAITING FOR API RATE LIMIT RESET 14:32") and sends it again once the instant has passed (checked every minute), the way it waits out a "resets <time>" clause from the Agent SDK. Auto-send stays on, so an unattended `<prefix>*` walk does not stop.
+- **Beyond the budget** it does not wait: it stamps the reset instant on the error and rethrows it. The prompt queue then parks the item as `waiting` ("WAITING FOR API RATE LIMIT RESET 14:32") and sends it again once the instant has passed (checked every minute), the way it waits out a "resets `<time>`" clause from the Agent SDK. Auto-send stays on, so an unattended `<prefix>*` walk does not stop.
 - **While a send waits** inside its loop, the queue item shows it: "SENDING — RATE LIMITED, RETRY 2 AT 14:32:05" (or "API BUSY" for a backoff), from `QueuedPrompt.sendWait`, set and cleared through `AnthropicSendOptions.onRetryWait` — on `direct`, `localLlm` and `vscodeLm` alike.
 
 ### Retries are visible in the live-trail

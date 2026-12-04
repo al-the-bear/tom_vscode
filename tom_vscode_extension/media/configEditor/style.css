@@ -75,3 +75,9 @@ header.top .bar { position: static; }
 col.col-key { width: 22%; }
 col.col-edit { width: 28%; }
 button.icon.pressed { background: var(--vscode-toolbar-activeBackground, var(--vscode-toolbar-hoverBackground)); }
+.help-btn { padding: 0 2px; vertical-align: middle; opacity: 0.75; }
+.help-btn:hover, .help-btn[aria-expanded="true"] { opacity: 1; }
+.help-btn .codicon { font-size: 13px; }
+.help-text { margin: 4px 0 8px; padding: 6px 10px; border-left: 3px solid var(--vscode-textLink-foreground); background: var(--vscode-textBlockQuote-background, rgba(127,127,127,0.1)); font-weight: normal; white-space: normal; line-height: 1.45; }
+.help-row td { padding-top: 0; }
+td.key > .help-btn { float: right; margin-left: 4px; }

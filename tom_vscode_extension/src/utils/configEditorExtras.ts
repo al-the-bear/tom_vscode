@@ -79,14 +79,6 @@ function str(value: unknown): string {
     return typeof value === 'string' ? value : '';
 }
 
-export const AUTO_EXTRACT_MODES: readonly ConfigEditorChoice[] = [
-    { value: 'all', label: 'All modes (the default)' },
-    { value: 'never', label: 'Never' },
-    { value: 'summary', label: 'Only on Summary mode' },
-    { value: 'trim_and_summary', label: 'Only on Trim+Summary mode' },
-    { value: 'llm_extract', label: 'Only on LLM Extract mode' },
-];
-
 /** The choices and the actions for the configuration `input.config`. */
 export function configEditorExtras(input: ConfigEditorExtrasInput): ConfigEditorExtras {
     const c = input.config;
@@ -97,7 +89,6 @@ export function configEditorExtras(input: ConfigEditorExtrasInput): ConfigEditor
         'compaction.memoryExtractionTemplateId': templateChoices(at(c, 'compaction', 'memoryExtractionTemplates')),
         'anthropic.transportRetry.templateId': templateChoices(at(c, 'anthropic', 'transportRetry', 'templates')),
         'anthropic.memory.memoryExtractionTemplateId': templateChoices(at(c, 'compaction', 'memoryExtractionTemplates')),
-        'anthropic.memory.autoExtractMode': [...AUTO_EXTRACT_MODES],
     };
     const assistTemplates = templateChoices(at(c, 'assistPrompts', 'templates'));
     for (const u of input.uses.assist) { choices[`assistPrompts.selected.${u.use}`] = assistTemplates; }

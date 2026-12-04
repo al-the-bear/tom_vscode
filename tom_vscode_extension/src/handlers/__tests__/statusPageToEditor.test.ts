@@ -82,8 +82,8 @@ const CHECKLIST: Record<string, Counterpart[]> = {
     updateCompactionSettings: ['disabled', 'compactionModel', 'memoryExtractionModel', 'compactionTemplateId', 'memoryExtractionTemplateId', 'compactionMaxRounds',
         'maxHistoryTokens', 'historyMaxChars', 'memoryMaxChars', 'fullTrailMaxTurns', 'runMemoryExtractionOnCompaction', 'rebuildFromLastNPrompts',
         'archiveHistoryEveryTurn', 'toolTrailMaxResultChars', 'toolTrailKeepRounds', 'toolTrailCollapseRounds', 'toolTrailCollapseChars', 'rawTurnsKept',
-        'runEveryNRounds', 'backgroundExtractionEnabled'].map((f) => ({ key: `compaction.${f}` }))
-        .concat([{ key: 'anthropic.memory.memoryToolsEnabled' }, { key: 'anthropic.memory.maxInjectedTokens' }, { key: 'anthropic.memory.autoExtractMode' }]),
+        'runEveryNRounds'].map((f) => ({ key: `compaction.${f}` }))
+        .concat([{ key: 'anthropic.memory.memoryToolsEnabled' }, { key: 'anthropic.memory.maxInjectedTokens' }]),
     runCompactionDryRun: [{ action: 'runCompactionDryRun' }],
     updateTransportRetrySettings: [{ key: 'anthropic.transportRetry.maxAttempts' }, { key: 'anthropic.transportRetry.templateId' }],
     updateAnthropicApiKeyEnvVar: [{ key: 'anthropic.apiKeyEnvVar' }],

@@ -2,13 +2,12 @@
  * The raw trail's file limit (src/utils/rawTrailLimit.ts): one key, `trail.raw.maxRawFiles`, read by the trail
  * service's prune and shown and saved by the Status Page.
  *
- *   RL-1 the key: `trail.raw.maxRawFiles`, else the flat `trail.maxRawFiles` of an older config, else 1000; a
- *        value that is no whole number ≥ 1 is not taken; the save writes it under `raw` and drops the flat key
+ *   RL-1 the key: `trail.raw.maxRawFiles`, else 1000 (the flat `trail.maxRawFiles` of older configs is not read); a
+ *        value that is no whole number ≥ 1 is not taken; the save writes it under `raw`
  *   RL-2 the value the Status Page saves is the limit TrailService.pruneRawTrailDir applies — with a `trail.raw`
- *        section (the case where the flat key was ignored before) and without one; an older config's flat key
- *        holds until a save moves it
+ *        section and without one; an older config's flat key is not read
  *   RL-3 the Status Page reads and writes through the helper (the Trail section, the shown value); the compiled
- *        defaults set no `raw.maxRawFiles` (they would shadow an older config's flat key)
+ *        defaults set no `raw.maxRawFiles` (the default limit is the helper's)
  */
 
 import test, { describe } from 'node:test';
@@ -39,12 +38,12 @@ describe('the raw trail file limit', () => {
         assert.equal(RAW_TRAIL_DEFAULT_MAX_FILES, 1000);
         assert.equal(rawTrailMaxFiles(undefined), 1000);
         assert.equal(rawTrailMaxFiles({ raw: { maxRawFiles: 300 } }), 300);
-        assert.equal(rawTrailMaxFiles({ maxRawFiles: 200 }), 200, 'an older config\'s flat key');
-        assert.equal(rawTrailMaxFiles({ raw: { maxRawFiles: 300 }, maxRawFiles: 200 }), 300, 'raw wins');
-        assert.equal(rawTrailMaxFiles({ raw: { enabled: true }, maxRawFiles: 200 }), 200, 'a raw section without the key: the flat one');
+        assert.equal(rawTrailMaxFiles({ maxRawFiles: 200 }), 1000, 'an older config\'s flat key is not read');
+        assert.equal(rawTrailMaxFiles({ raw: { maxRawFiles: 300 }, maxRawFiles: 200 }), 300);
+        assert.equal(rawTrailMaxFiles({ raw: { enabled: true }, maxRawFiles: 200 }), 1000, 'a raw section without the key: the default');
         assert.equal(rawTrailMaxFiles({ raw: { maxRawFiles: 0 } }), 1000);
         const saved = setRawTrailMaxFiles({ maxRawFiles: 200, raw: { enabled: true } } as Record<string, unknown>, 50);
-        assert.deepEqual(saved, { raw: { enabled: true, maxRawFiles: 50 } }, 'under raw, the flat key dropped, raw kept');
+        assert.deepEqual(saved, { maxRawFiles: 200, raw: { enabled: true, maxRawFiles: 50 } }, 'under raw, the rest kept');
         assert.deepEqual(setRawTrailMaxFiles({ maxRawFiles: 200 } as Record<string, unknown>, Number.NaN), { maxRawFiles: 200 }, 'an invalid value changes nothing');
     });
 
@@ -67,9 +66,9 @@ describe('the raw trail file limit', () => {
         trailConfig = setRawTrailMaxFiles({}, 3);
         assert.equal(filesAfterWrites('q2', 8), 3, 'without a trail.raw section');
 
-        // An older config's flat key holds until a save moves it.
+        // An older config's flat key is not read: the default limit.
         trailConfig = { raw: { enabled: true }, maxRawFiles: 5 };
-        assert.equal(filesAfterWrites('q3', 9), 5, 'the flat key of an older config');
+        assert.equal(filesAfterWrites('q3', 9), 9, 'the flat key of an older config is not read');
     });
 
     test('RL-3: the Status Page and the defaults', () => {

@@ -155,7 +155,8 @@ describe('stored tool results: retention', () => {
         assert.match(page, /stcConfig\.trail\.toolResultsMaxPerSession = message\.toolResultsMaxPerSession/);
         assert.match(src('media', 'statusPage', 'listeners.js'), /msgData\.toolResultsMaxAgeDays = parseInt/);
         const schema = JSON.parse(src('src', 'config', 'tom_vscode_extension.schema.json'));
-        const { type, minimum, default: dflt } = schema.definitions.trailRaw.properties.toolResultsMaxAgeDays;
-        assert.deepEqual({ type, minimum, dflt }, { type: 'integer', minimum: 0, dflt: 30 });
+        const { type, minimum } = schema.properties.trail.properties.toolResultsMaxAgeDays;
+        assert.deepEqual({ type, minimum }, { type: 'integer', minimum: 0 });
+        assert.equal(schema.definitions.trailRaw.properties.toolResultsMaxAgeDays, undefined, 'the older place under trail.raw is gone');
     });
 });

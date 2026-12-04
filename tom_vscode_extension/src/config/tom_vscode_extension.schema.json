@@ -6,6 +6,7 @@
     "type": "object",
     "properties": {
         "userConfigPath": {
+            "x-help": "Where your user-global file is: a YAML file layered between the extension's defaults and the shared files (root, workspace folder, quest), so personal values (your name, preferred profiles, binary folders) follow you into every workspace. The editor's User-global layer reads and writes that file.",
             "title": "User-global file",
             "type": "string",
             "description": "Where the user-global overlay is (a YAML file layered between the defaults and the shared files). Placeholders: ${home}, ~, ${tomRoot}, ${workspaceFolder}. Read from the root and workspace layers before the overlay is loaded; in the overlay itself it has no effect.",
@@ -17,6 +18,7 @@
             "description": "The Dart bridge (tom_bs) and the executables the extension runs. Only the keys below are described here; the bridge profiles and other keys are read as they are.",
             "properties": {
                 "binaryPath": {
+                    "x-help": "The folder per platform that `${binaryPath}` stands for in the bridge profiles and the executables (`bridge.executables`). Change it here to move every binary at once, e.g. to a local build of tom_binaries.",
                     "title": "Binary folder per platform",
                     "type": "object",
                     "description": "Per platform (darwin-arm64, win32-x64, …, a family wildcard such as darwin-* or *): the folder ${binaryPath} stands for in the executables.",
@@ -28,6 +30,7 @@
                     "description": "Named executables, each a path per platform (keys as in binaryPath). A bare name means the binary bundled in the extension's bin/<platform>/. Paths may use ~, ${home}, ${workspaceFolder}, ${env:NAME} and ${binaryPath}. A configured file that exists is used before the bundled one (services/dartBinariesStatus.ts).",
                     "properties": {
                         "tom_bs": {
+                            "x-help": "The Dart bridge binary (DartScript) the bridge profiles start (`bridge.profiles`, `bridge.current`), usually under `${binaryPath}`. Empty: the binary bundled with the extension.",
                             "title": "tom_bs (the Dart bridge)",
                             "type": "object",
                             "description": "The Dart bridge binary (DartScript), as the bridge profiles name it.",
@@ -49,11 +52,13 @@
                     "additionalProperties": { "type": "object", "additionalProperties": { "type": "string" } }
                 },
                 "current": {
+                    "x-help": "The bridge profile in use: a key of `bridge.profiles`. Switch it with Tom AI: Switch Bridge Profile; the bridge restarts with that profile's command.",
                     "title": "Current bridge profile",
                     "type": "string",
                     "description": "The bridge profile in use (a key of `bridge.profiles`), e.g. `production` or `development`."
                 },
                 "profiles": {
+                    "x-help": "How the Dart bridge (tom_bs) is started, by name: each profile is a command with its arguments and working folder. `bridge.current` picks one; the commands may use `${binaryPath}` (`bridge.binaryPath`) and the executables of `bridge.executables`.",
                     "title": "Bridge profiles",
                     "type": "object",
                     "description": "The bridge profiles by name: how tom_bs is started.",
@@ -75,30 +80,6 @@
                             "runPubGet": { "title": "Run dart pub get first", "type": "boolean", "description": "Run `dart pub get` before starting." }
                         }
                     }
-                },
-                "requestTimeout": {
-                    "title": "Request timeout (ms)",
-                    "type": "integer",
-                    "description": "How long a bridge request may take, in milliseconds.",
-                    "minimum": 0
-                },
-                "restartDelay": {
-                    "title": "Restart delay (ms)",
-                    "type": "integer",
-                    "description": "The wait before the bridge is restarted after it stopped, in milliseconds.",
-                    "minimum": 0
-                },
-                "maxRestarts": {
-                    "title": "Restarts at most",
-                    "type": "integer",
-                    "description": "How often the bridge is restarted before the extension gives up.",
-                    "minimum": 0
-                },
-                "cliServerAutostart": {
-                    "title": "CLI server autostart (older place)",
-                    "type": "boolean",
-                    "description": "Older place of the CLI server autostart; read once and moved to the quest's host file (`cliServer.autostart`).",
-                    "deprecated": true
                 }
             },
             "additionalProperties": true
@@ -108,7 +89,7 @@
             "type": "object",
             "description": "The prompt template of the PROCESS view's Proceed button — the only move that runs anything; the other moves only move the state. Edited in the process template editor (@T: Open Process Template Editor). Resolved by the placeholder engine with the chat variables, the process variables of the position being run, and the action variables (${custom-instructions}, ${action-prompt}, ${action-after}, ...). Not set: the built-in default; an empty string queues nothing.",
             "properties": {
-                "proceed": { "title": "Proceed prompt template", "type": "string", "format": "multiline" }
+                "proceed": { "x-help": "The one prompt template the PROCESS view's Proceed button queues, for every process and position. What is specific to a step comes from the process definition's `prompt` fields, which the template inserts with `${action-prompt}` (or `${phase-prompt}` / `${step-prompt}` / `${substep-prompt}`). Edited in the Process Template Editor; unset: the built-in template.", "title": "Proceed prompt template", "type": "string", "format": "multiline" }
             },
             "additionalProperties": false
         },
@@ -118,6 +99,7 @@
             "description": "Team review (SOM review teams): the current user's member id. tomAi_specSetAnswer and marked edits (tomAi_specSetContent / tomAi_specSetFormField with marked) default their author to it; the MD Browser signs the comments written in it with it and marks the user's own comments, changes and answers. Configuration editor: Team review.",
             "properties": {
                 "memberId": {
+                    "x-help": "Your member id in the review teams of TomSpecs documents. The spec tools sign your answers and marked changes with it (`**Answer (<id>):**`, `{@<id>}`), and a team review round names your copy by it. Empty: answers and marks are unattributed.",
                     "title": "Your review member id",
                     "type": "string",
                     "pattern": "^[a-z0-9_]*$",
@@ -132,6 +114,7 @@
             "description": "Nested processes: a subprocess or branch started from a step is a level on the quest's process stack (src/utils/processStack.ts). No hard limit; a start that takes the stack beyond maxDepth levels above the quest's own process asks for a confirmation. Configuration editor: Process nesting.",
             "properties": {
                 "maxDepth": {
+                    "x-help": "Subprocesses and branches can start further processes, each one level deeper on the process stack. Up to this depth a start runs at once; deeper, the PROCESS view asks first. 0: every start is confirmed.",
                     "title": "Depth before a start is confirmed",
                     "type": "integer",
                     "minimum": 0,
@@ -151,19 +134,21 @@
                     "type": "object",
                     "description": "The template id each use runs. Empty or missing: the use's default template.",
                     "properties": {
-                        "grillMe": { "title": "Grill me", "type": "string" },
-                        "explainInDetail": { "title": "Explain in detail", "type": "string" },
-                        "explainDecision": { "title": "Explain a decision", "type": "string" },
-                        "grillMeDecision": { "title": "Grill me at a decision", "type": "string" },
-                        "finishReviewRound": { "title": "Finish review round", "type": "string" },
-                        "gateDecision": { "title": "Gate decision", "type": "string" },
-                        "outOfBudget": { "title": "Out of budget", "type": "string" },
+                        "grillMe": { "x-help": "Which template of `assistPrompts.templates` the MD Browser's Grill me button runs on an open question (it asks you questions until the answer is clear). Empty: the default Grill me template.", "title": "Grill me", "type": "string" },
+                        "explainInDetail": { "x-help": "Which template of `assistPrompts.templates` the MD Browser's Explain in detail button runs on an open question. Empty: the default template.", "title": "Explain in detail", "type": "string" },
+                        "explainDecision": { "x-help": "Which template of `assistPrompts.templates` runs when you ask for a process decision to be explained (the PROCESS view's decision, the decision buttons in the MD Browser). Empty: the default template.", "title": "Explain a decision", "type": "string" },
+                        "grillMeDecision": { "x-help": "Which template of `assistPrompts.templates` Grill me runs at a process decision. Empty: the default template.", "title": "Grill me at a decision", "type": "string" },
+                        "finishReviewRound": { "x-help": "Which template of `assistPrompts.templates` ends a process step that leads to a review: it shows the document with the Finish review round button (`${finish-review-round}` in a step's prompt). Empty: the default template.", "title": "Finish review round", "type": "string" },
+                        "gateDecision": { "x-help": "Which template of `assistPrompts.templates` ends a gate's step: it shows the gate result with the decision's buttons (`${gate-decision}` in a gate's prompt). Empty: the default template.", "title": "Gate decision", "type": "string" },
+                        "outOfBudget": { "x-help": "Which template of `assistPrompts.templates` a queue item sends when it continues on another Anthropic profile after its own ran out of credit (Continue on profile). Empty: the default template.", "title": "Out of budget", "type": "string" },
                         "backgroundWork": {
+                            "x-help": "Which template of `assistPrompts.templates` reminds a queue turn that ended while its own background work still runs, so it waits for that work. A template whose text is empty sends no reminder. Empty: the default template.",
                             "title": "Background work reminder",
                             "type": "string",
                             "description": "The background-work reminder (a queue turn ended while its own background work runs). A template whose text is empty sends no reminder."
                         },
                         "promoteMemory": {
+                            "x-help": "Which template of `assistPrompts.templates` the chat panel's Promote memory button queues (VS Code setting `tomAi.memory.promoteMemoryButton`): it presents every host's memory candidates and promotes the ones you choose. Empty: the default template.",
                             "title": "Promote memory",
                             "type": "string",
                             "description": "The prompt the chat panel's Promote memory button queues (setting tomAi.memory.promoteMemoryButton): every host's memory candidates presented, the chosen ones promoted into the curated memory files."
@@ -172,6 +157,7 @@
                     "additionalProperties": false
                 },
                 "templates": {
+                    "x-help": "The assist prompt templates, edited in the Global Template Editor (category Assist Prompts). Each use (Grill me, Explain in detail, Finish review round, …) runs the template its `assistPrompts.selected.<use>` names, else its default.",
                     "title": "Assist prompt templates",
                     "type": "array",
                     "items": {
@@ -199,12 +185,12 @@
             "type": "object",
             "description": "Quest Refresh (quest_refresh_implementation_plan.md). An automatic 'refresh prompt' that fires every N prompts to run maintenance work off the recent trail (update overview, prune todos, maintain the deferred list). These settings are GLOBAL (shared across quests); the per-quest activation flag + the prompt counter live in _ai/quests/{questId}/quest-refresh.{hostname}.{questId}.yaml (QuestRefreshStore, host-specific so the shared _ai clone doesn't collide state across machines), not here.",
             "properties": {
-                "anthropic": { "title": "Anthropic/LLM panel", "$ref": "#/definitions/questRefreshPanel" },
-                "localLlm": { "title": "Local LLM panel (older)", "$ref": "#/definitions/questRefreshPanel" }
+                "anthropic": { "title": "Anthropic/LLM panel", "$ref": "#/definitions/questRefreshPanel" }
             },
             "additionalProperties": false
         },
         "editorListOrder": {
+            "x-help": "The order of the file-based lists in the editors (reusable prompts, group prompts, roles, role types, processes), per list, as you arranged it there.",
             "title": "Editor list order",
             "type": "object",
             "description": "The order of the editors' file-based lists (reusable prompts, group prompts, roles, role types, processes), per list key: the ids in the order the Up / Down buttons gave them. An entry a list does not name follows the named ones; an id that names no entry is ignored.",
@@ -216,6 +202,7 @@
             "description": "The todo panel's queue items and chat sends.",
             "properties": {
                 "doneNotificationTemplate": {
+                    "x-help": "The text of a todo's done notification when the todo has no `notify_prompt` of its own (its on_done `notify`). The Global Template Editor's category Todo — Done Notification edits it.",
                     "title": "Done notification template",
                     "type": "string",
                     "description": "The text of a todo's done notification when the todo has no notify_prompt of its own: sent when the todo panel that queued the todo had its Done notification box on, or when the todo's on_done notify asks for the filed-by quest and run. It is queued next in the run and session that queued the todo (the queue item's queuedBy), with notify in the filed-by quest and run. Placeholders: ${todoId}, ${todoTitle}, ${todoFile}, ${todoStatus}, ${itemOutcome}, ${itemAnswer}, ${todoLastAnswer}, ${todoOnDone}, ${filedBy}, ${reportTo}, ${senderQuest}, ${senderRun}. Not set: no text — only a notify_prompt is sent, and the todo panel's Done notification box is disabled. Edited in the template editor (Todo — Done Notification).",
@@ -236,6 +223,7 @@
             "description": "Anthropic SDK integration (anthropic_sdk_integration.md §14).",
             "properties": {
                 "apiKeyEnvVar": {
+                    "x-help": "The environment variable the direct Anthropic API key is read from, for the configurations of `anthropic.configurations` that use the direct API. No key is stored in the configuration.",
                     "title": "API key variable",
                     "type": "string",
                     "default": "ANTHROPIC_API_KEY",
@@ -265,18 +253,21 @@
                     "format": "multiline"
                 },
                 "configurations": {
+                    "x-help": "The Anthropic configurations: transport (direct API or Agent SDK), model and its settings. A profile (`anthropic.profiles`) names one; `compaction.compactionModel` and `compaction.memoryExtractionModel` may name one as `anthropic:<id>`.",
                     "title": "Anthropic configurations",
                     "type": "array",
                     "description": "Named Anthropic configurations selectable in the ANTHROPIC/LLM panel section.",
                     "items": { "$ref": "#/definitions/anthropicConfiguration" }
                 },
                 "profiles": {
+                    "x-help": "The Anthropic profiles: each binds a system prompt and tools to a configuration of `anthropic.configurations`. The ANTHROPIC/LLM panel, queue items, sessions and todos name a profile; one is the default.",
                     "title": "Anthropic profiles",
                     "type": "array",
                     "description": "System-prompt profiles. A profile binds a system prompt to a configuration.",
                     "items": { "$ref": "#/definitions/anthropicProfile" }
                 },
                 "userMessageTemplates": {
+                    "x-help": "The prompt templates, one store for every send: the panel's template picker, queue items (`template`), the todo buttons (`anthropic.todoButtonTemplates`). Edited in the Global Template Editor (Anthropic — User Message).",
                     "title": "User message templates",
                     "type": "array",
                     "description": "The prompt templates, the one template store: every send and queue item takes its template from here (template editor category Anthropic — User Message).",
@@ -288,11 +279,13 @@
                     "description": "The templates of the todo detail's Send / Queue (and Guide me) buttons, which always send on Anthropic: ids of userMessageTemplates. Chosen in the Configuration editor (Todo buttons).",
                     "properties": {
                         "userAction": {
+                            "x-help": "The template of `anthropic.userMessageTemplates` the todo panel's Send and Queue buttons wrap a user-action todo in. Empty: guide-user-action.",
                             "title": "Template for user-action todos",
                             "type": "string",
                             "description": "For a todo marked user action. Empty: guide-user-action (Guide me through a user action)."
                         },
                         "other": {
+                            "x-help": "The template of `anthropic.userMessageTemplates` the todo panel's Send and Queue buttons wrap every other todo in. Empty: execute-todo.",
                             "title": "Template for other todos",
                             "type": "string",
                             "description": "For every other todo. Empty: execute-todo (Execute TODO)."
@@ -307,6 +300,7 @@
                     "description": "Agent SDK transport retry (agent-sdk-transport.ts). Retries a failed SDK stream, resuming the session with a continuation prompt or repeating on a fresh session when the session id is missing/unknown.",
                     "properties": {
                         "maxAttempts": {
+                            "x-help": "How often an Agent SDK or direct-API send is tried when its stream fails (the first try included); each retry sends the continuation prompt of `anthropic.transportRetry.templateId`. 1: no retry.",
                             "title": "Attempts at most",
                             "type": "integer",
                             "minimum": 1,
@@ -314,6 +308,7 @@
                             "description": "Total attempts including the first. 1 disables retry."
                         },
                         "templateId": {
+                            "x-help": "The continuation prompt a retry sends: an id of `anthropic.transportRetry.templates`. Empty: the built-in one.",
                             "title": "Retry prompt template",
                             "type": "string",
                             "description": "Selected continuation-prompt template id (from templates). Empty = built-in default."
@@ -343,6 +338,7 @@
                     "additionalProperties": true
                 },
                 "interactiveQuestionsTemplates": {
+                    "x-help": "The templates the Agent SDK's AskUserQuestion tool falls back to when it shows its questions in the chat (Global Template Editor: Anthropic — Interactive Questions).",
                     "title": "Interactive questions templates",
                     "type": "array",
                     "description": "Fallback templates for the Agent SDK built-in AskUserQuestion tool (agent-sdk-questions.ts). Used as the tool result when a profile does not allow interactive questions (or the user dismisses the picker), telling the agent to proceed autonomously. Bodies may reference ${questions} (a digest of the skipped questions). Selected per-profile via interactiveQuestionsTemplateId.",
@@ -373,12 +369,14 @@
                     "description": "Global kill switch. When true, the background build of the quest history (every runEveryNRounds rounds) and its memory extraction are skipped entirely (both direct and Agent SDK transports); Rebuild history and memory still runs on demand. Use when you want the SDK to own conversation state by itself, or when the extra API call per turn isn't worth it."
                 },
                 "compactionModel": {
+                    "x-help": "The model the quest history is compacted with: `anthropic:<id>` (a configuration of `anthropic.configurations`) or `localLlm:<id>` (one of `localLlm.configurations`). Only the workspace layers set it, not a quest. Unset: no compaction.",
                     "title": "Compaction model",
                     "type": "string",
                     "pattern": "^(anthropic|localLlm):.+$",
                     "description": "The model history compaction runs on: 'anthropic:<configuration id>' (any Anthropic configuration — direct API, Agent SDK or VS Code LM — through its own transport) or 'localLlm:<configuration id>'. Unset: no compaction (unless the older llmProvider / llmConfigId pair is set)."
                 },
                 "memoryExtractionModel": {
+                    "x-help": "The model memory candidates are extracted with, written like `compaction.compactionModel`. Unset: no memory extraction.",
                     "title": "Memory extraction model",
                     "type": "string",
                     "pattern": "^(anthropic|localLlm):.+$",
@@ -396,11 +394,13 @@
                     "description": "Older form, with llmProvider: the configuration both ran on."
                 },
                 "compactionTemplateId": {
+                    "x-help": "Which compaction template (an id of `compaction.templates`) builds the history. Empty: the default template.",
                     "title": "Compaction template",
                     "type": "string",
                     "description": "Active 'compaction' template id (managed via Global Template Editor)."
                 },
                 "memoryExtractionTemplateId": {
+                    "x-help": "Which memory extraction template (an id of `compaction.memoryExtractionTemplates`) extracts memory. Empty: the default template.",
                     "title": "Memory extraction template",
                     "type": "string",
                     "description": "Active 'memoryExtraction' template id (managed via Global Template Editor)."
@@ -482,14 +482,9 @@
                     "default": 15,
                     "description": "Round-based trigger for compaction + memory extraction. A round = one completed user→assistant exchange. A session's uncompacted-rounds accumulator (compaction_rounds.json in its storage folder, NOT versioned) grows by one round per turn; when it reaches this threshold the quest history is built — the new turns of every host's trail and the newly archived todos are folded into the quest's compacted history (history/compacted_history.md) — and the accumulator clears. Memory extraction runs in the same pass. Also the number of inputs folded per compaction call (Rebuild history and memory too). Single knob; both subsystems share the cadence so the prompt prefix stays cache-stable for runEveryNRounds−1 turns at a time."
                 },
-                "backgroundExtractionEnabled": {
-                    "title": "Background memory extraction",
-                    "type": "boolean",
-                    "default": true,
-                    "description": "Enable implicit llm_extract memory writes after each turn."
-                },
-                "templates": { "title": "Compaction templates", "type": "array", "items": { "$ref": "#/definitions/compactionTemplate" } },
+                "templates": { "x-help": "The compaction templates (Global Template Editor: Compaction); `compaction.compactionTemplateId` picks the one in use.", "title": "Compaction templates", "type": "array", "items": { "$ref": "#/definitions/compactionTemplate" } },
                 "memoryExtractionTemplates": {
+                    "x-help": "The memory extraction templates (Global Template Editor: Memory Extraction); `compaction.memoryExtractionTemplateId` and `anthropic.memory.memoryExtractionTemplateId` pick one.",
                     "title": "Memory extraction templates",
                     "type": "array",
                     "items": { "$ref": "#/definitions/memoryExtractionTemplate" }
@@ -525,6 +520,7 @@
             "description": "Memory settings: the quest memory, _ai/quests/<quest>/memory/ — curated files and one candidates file per host (anthropic_sdk_integration.md §5, §14).",
             "properties": {
                 "enabled": {
+                    "x-help": "Master switch of the quest memory (`_ai/quests/<quest>/memory/`): the memory tools, `${memory}`, the keyword triggers and the memory extraction.",
                     "title": "Memory on",
                     "type": "boolean",
                     "default": true,
@@ -541,8 +537,8 @@
                     "title": "Keyword triggers",
                     "type": "object",
                     "properties": {
-                        "remember": { "title": "\"Remember\" saves a fact", "type": "boolean", "default": true },
-                        "forget": { "title": "\"Forget\" removes a fact", "type": "boolean", "default": true }
+                        "remember": { "x-help": "A prompt that starts with \"remember\" saves the rest as a fact in the quest's memory (`facts.md`).", "title": "\"Remember\" saves a fact", "type": "boolean", "default": true },
+                        "forget": { "x-help": "A prompt that starts with \"forget\" removes a matching fact from the quest's memory.", "title": "\"Forget\" removes a fact", "type": "boolean", "default": true }
                     },
                     "additionalProperties": false
                 }
@@ -599,13 +595,6 @@
                     "type": "integer",
                     "description": "At most this many stored tool results per session, the newest kept (0: no limit).",
                     "minimum": 0
-                },
-                "maxRawFiles": {
-                    "title": "Raw files per folder (older place)",
-                    "type": "integer",
-                    "description": "Older place of the raw trail's file limit; read only while `trail.raw.maxRawFiles` is unset.",
-                    "minimum": 0,
-                    "deprecated": true
                 }
             },
             "additionalProperties": true
@@ -621,6 +610,7 @@
             "description": "Local LLM (Ollama / OpenAI-compatible) configurations, used through an Anthropic profile whose configuration is one of them.",
             "properties": {
                 "configurations": {
+                    "x-help": "The Local LLM configurations (an Ollama or OpenAI-style server, a model, its tools and history limits). The Local LLM transport uses them, and `compaction.compactionModel` / `compaction.memoryExtractionModel` may name one as `localLlm:<id>`.",
                     "title": "LLM configurations",
                     "type": "array",
                     "description": "The Local LLM configurations (id, name, URL, API style, model, …).",
@@ -648,6 +638,7 @@
             "description": "The WINDOW STATUS view.",
             "properties": {
                 "localFolder": {
+                    "x-help": "Where each window writes its heartbeat status file (`${ai}` supported): WINDOW STATUS, RUNS and tomAi_getQuestWindowStatus read the windows from it.",
                     "title": "Status files folder",
                     "type": "string",
                     "description": "Where the windows write their status files (supports ${ai})."
@@ -660,6 +651,7 @@
             "description": "External applications that open files by extension.",
             "properties": {
                 "mappings": {
+                    "x-help": "Which application opens which file extensions when a file is opened externally (the notes' and quest documents' Open externally).",
                     "title": "Applications by file extension",
                     "type": "array",
                     "description": "Which application opens which file extensions.",
@@ -680,18 +672,21 @@
             }
         },
         "commandlines": {
+            "x-help": "The commandlines of the commandline menu (chord menu): a shell command or VS Code expression with its working folder, and the VS Code command ids run after it finished (`postActions`, any command id). `@T: Define Commandline` offers the post actions of `commandlinePostActions` to pick from.",
             "title": "Commandlines",
             "type": "array",
             "description": "The saved commandlines of the commandline menu (command, description, working folder, post actions).",
             "items": { "type": "object" }
         },
         "commandlinePostActions": {
+            "x-help": "The list of post actions `@T: Define Commandline` offers to pick from: a VS Code command id with its label. Unset: a built-in list (Reload Window, Focus Terminal, …). The commandlines themselves keep only the command ids (`commandlines[].postActions`), so a commandline may run any command, listed here or not.",
             "title": "Commandline post actions",
             "type": "array",
             "description": "The actions a commandline may run after it finished (a VS Code command with a label).",
             "items": { "type": "object" }
         },
         "favorites": {
+            "x-help": "The favorites of the chord menu: a key, a label and the VS Code command it runs.",
             "title": "Favorites",
             "type": "array",
             "description": "The favorites of the chord menu: a key, a label and the command it runs.",
@@ -822,6 +817,7 @@
             }
         },
         "stateMachines": {
+            "x-help": "The state machines of the chord menu: commands that step a window state through a cycle (e.g. layouts).",
             "title": "State machines",
             "type": "object",
             "description": "The state machines of the chord menu: commands that toggle a window state step by step.",
@@ -835,6 +831,7 @@
             "description": "Per-panel Quest Refresh configuration. Global (shared across quests).",
             "properties": {
                 "promptInterval": {
+                    "x-help": "Quest Refresh: after this many prompts of the ANTHROPIC/LLM panel, the refresh prompt (`questRefresh.anthropic.refreshPrompt`) is queued to maintain the quest (overview, todos, deferred list). It is global; whether a quest takes part and its prompt count are the quest's own (@TOM INFO, the Quest Refresh switch). 0: never.",
                     "title": "Every N prompts",
                     "type": "integer",
                     "minimum": 0,
@@ -842,6 +839,7 @@
                     "description": "Number of prompts between refreshes. 0 (default) = never auto-refresh."
                 },
                 "refreshPrompt": {
+                    "x-help": "The prompt Quest Refresh queues every `questRefresh.anthropic.promptInterval` prompts. `${refreshSessions}` becomes the live trails written since the last refresh (appended when absent).",
                     "title": "Refresh prompt",
                     "type": "string",
                     "default": "",
@@ -1131,14 +1129,9 @@
             "type": "object",
             "description": "Cross-config memory defaults applied when a configuration does not override them.",
             "properties": {
-                "memoryToolsEnabled": { "title": "Memory tools", "type": "boolean" },
-                "memoryExtractionTemplateId": { "title": "Memory extraction template", "type": "string" },
-                "autoExtractMode": {
-                    "title": "Auto-extract on history mode",
-                    "type": "string",
-                    "enum": ["never", "summary", "trim_and_summary", "llm_extract", "all"]
-                },
-                "maxInjectedTokens": { "title": "Memory in the prompt: tokens at most", "type": "integer", "minimum": 0 }
+                "memoryToolsEnabled": { "x-help": "Whether the memory tools (tomAi_saveMemory, tomAi_readMemory, …) are on for the Anthropic configurations that do not set it themselves.", "title": "Memory tools", "type": "boolean" },
+                "memoryExtractionTemplateId": { "x-help": "The memory extraction template (an id of `compaction.memoryExtractionTemplates`) for the Anthropic configurations that do not name their own.", "title": "Memory extraction template", "type": "string" },
+                "maxInjectedTokens": { "x-help": "How many tokens of memory `${memory}` puts into a prompt, for the Anthropic configurations that do not set it themselves.", "title": "Memory in the prompt: tokens at most", "type": "integer", "minimum": 0 }
             }
         },
         "compactionTemplate": {
@@ -1175,14 +1168,7 @@
             "type": "object",
             "description": "Raw trail subsystem configuration (anthropic_sdk_integration.md §4, §14).",
             "properties": {
-                "enabled": { "title": "Raw trail on", "type": "boolean", "default": true },
-                "maxEntries": {
-                    "title": "Entries at most",
-                    "type": "integer",
-                    "minimum": 1,
-                    "default": 1000,
-                    "description": "Raw trail key kept for older configs; it does not limit the compact trail (trail.compact.maxEntries does). The raw trail's file limit is maxRawFiles."
-                },
+                "enabled": { "x-help": "Whether every send writes its raw trail: the prompt, the answer, the payload and each tool request and answer as files under `trail.raw.paths` (the Trail Viewer reads them).", "title": "Raw trail on", "type": "boolean", "default": true },
                 "maxRawFiles": {
                     "title": "Raw files per folder",
                     "type": "integer",
@@ -1190,28 +1176,14 @@
                     "default": 1000,
                     "description": "Max total raw trail files (prompt, answer, payload, tool_request, tool_answer combined) per quest directory. Oldest files are deleted when the limit is exceeded."
                 },
-                "toolResultsMaxAgeDays": {
-                    "title": "Stored tool results: days kept (older place)",
-                    "type": "integer",
-                    "minimum": 0,
-                    "default": 30,
-                    "description": "The stored tool results of a session (history/<host>/sessions/<session>/trail/tool_results/t<n>.json, read back by tomAi_readPastToolResult) older than this many days are pruned after each send. 0: no age limit."
-                },
-                "toolResultsMaxPerSession": {
-                    "title": "Stored tool results per session (older place)",
-                    "type": "integer",
-                    "minimum": 0,
-                    "default": 1000,
-                    "description": "At most this many stored tool results per session, the newest; the older ones are pruned after each send. 0: no count limit."
-                },
-                "stripThinking": { "title": "Leave thinking out", "type": "boolean", "default": false },
+                "stripThinking": { "x-help": "Leave the model's thinking out of the raw trail files.", "title": "Leave thinking out", "type": "boolean", "default": false },
                 "paths": {
                     "title": "Folders",
                     "type": "object",
                     "properties": {
-                        "localLlm": { "title": "Local LLM folder", "type": "string", "default": "${ai}/trail/localllm/${quest}" },
-                        "lmApi": { "title": "LM API folder", "type": "string", "default": "${ai}/trail/lm-api/${quest}" },
-                        "anthropic": { "title": "Anthropic folder", "type": "string", "default": "${ai}/trail/anthropic/${quest}" }
+                        "localLlm": { "x-help": "The folder of the Local LLM transport's raw trail files (placeholders `${ai}`, `${quest}`).", "title": "Local LLM folder", "type": "string", "default": "${ai}/trail/localllm/${quest}" },
+                        "lmApi": { "x-help": "The folder of the VS Code LM transport's raw trail files (placeholders `${ai}`, `${quest}`).", "title": "LM API folder", "type": "string", "default": "${ai}/trail/lm-api/${quest}" },
+                        "anthropic": { "x-help": "The folder of the ANTHROPIC/LLM panel's raw trail files (placeholders `${ai}`, `${quest}`).", "title": "Anthropic folder", "type": "string", "default": "${ai}/trail/anthropic/${quest}" }
                     },
                     "additionalProperties": false
                 }

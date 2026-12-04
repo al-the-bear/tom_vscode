@@ -25,6 +25,12 @@
  *        key, a set of an unknown key or a structure, and a value against the schema (wrong type, enum, pattern,
  *        minimum, unknown property, missing required field, bad item) are refused with the reason, nothing written;
  *        with the real schema no row offers JSON editing
+ *   CE-7 help and the keys nothing reads (vscimpb197): every section (the Status Page's and the others, the quest's own
+ *        settings with each field, Unknown keys, the settings kept elsewhere, the quest files) and every schema leaf
+ *        has its explanation; the page's `?` button on a section header opens it in place without folding the
+ *        section, the one on a key row opens it in a row below, a second click closes it, and it stays open across a
+ *        refresh; the removed keys are gone from the schema, a layer that still sets one shows it under Unknown keys,
+ *        and no code reads them (the migrations that convert older files aside)
  */
 
 import test, { describe } from 'node:test';
@@ -36,7 +42,10 @@ import { JSDOM } from 'jsdom';
 import { installVscodeStub } from '../../tools/__tests__/_vscode-stub.js';
 installVscodeStub({});
 
-import { buildConfigEditorState, readableKey, sectionOf, schemaInfoAt, type ConfigEditorState } from '../../utils/configEditorState.js';
+import { CONFIG_EDITOR_SECTIONS, CONFIG_SECTION_HELP, buildConfigEditorState, readableKey, sectionOf, schemaInfoAt, type ConfigEditorState } from '../../utils/configEditorState.js';
+import { QUEST_SETTINGS } from '../../utils/questSettingsLayers.js';
+import { rawTrailMaxFiles, RAW_TRAIL_DEFAULT_MAX_FILES } from '../../utils/rawTrailLimit.js';
+import { readdirSync, statSync } from 'node:fs';
 import { configKeyPaths, describeConfig, type ConfigLayer, type ConfigLayerEdit, type WritableConfigLayer } from '../../utils/configLayerModel.js';
 import { CONFIG_KEY_OWNERS, checkConfigWrite, ownerOf, schemaPlaceOf } from '../../utils/configKeyOwners.js';
 import { configEditorState, handleConfigEditorMessage, structureGuard, type ConfigEditorHost, type ConfigEditorModel } from '../configEditor-handler.js';
@@ -314,7 +323,6 @@ describe('the configuration editor', () => {
         // The registry: every owner's prefixes are keys of the schema (or older places), and the right editors.
         for (const o of CONFIG_KEY_OWNERS) {
             for (const p of o.prefixes) {
-                if (p === 'timedRequests') { continue; } // an older place, no longer in the schema: shown under Unknown keys
                 assert.ok(!('refused' in schemaPlaceOf(real, p.split('.'))), `${o.id}: ${p} is in the schema`);
             }
         }
@@ -326,7 +334,7 @@ describe('the configuration editor', () => {
         assert.equal(ownerOf(['anthropic', 'profilesx']), undefined, 'by whole segments');
         const templateCategories = src('src/handlers/globalTemplateEditor-handler.ts').match(/CATEGORY_LABELS[^=]*=\s*\{([\s\S]*?)\};/)![1].match(/^\s*(\w+):/gm)!.map((m) => m.trim().replace(':', ''));
         const owned = new Set(CONFIG_KEY_OWNERS.flatMap((o) => o.args?.('root') ?? []).map((a) => (a as { category?: string })?.category).filter(Boolean));
-        assert.deepEqual(templateCategories.filter((c) => c !== 'timedRequests' && !owned.has(c)), [], 'every template category stored in the configuration has an owner');
+        assert.deepEqual(templateCategories.filter((c) => !owned.has(c)), [], 'every template category stored in the configuration has an owner');
         // Every owned key of the real schema renders read-only with Open editor; no row offers JSON editing.
         const rootContent = { anthropic: { profiles: [{ id: 'p1', name: 'Default' }, { id: 'p2', name: 'Fast' }] }, favorites: [{ label: 'Build' }] };
         const ls: ConfigLayer[] = [
@@ -461,5 +469,102 @@ describe('the configuration editor', () => {
         assert.equal(doc.querySelector('#body details.section').getAttribute('data-section'), 'external');
         // `timedRequests` of the configuration is an older place nothing runs: no editor owns it.
         assert.equal(ownerOf(['timedRequests']), undefined);
+    });
+    test('CE-7: help on every section and key; the keys nothing reads are gone', (t) => {
+        const real = JSON.parse(src('src/config/tom_vscode_extension.schema.json'));
+        // Every section and every schema leaf has its explanation.
+        assert.deepEqual(CONFIG_EDITOR_SECTIONS.filter((x) => !(CONFIG_SECTION_HELP[x.id] ?? '').trim()).map((x) => x.id), [], 'every section has its help');
+        assert.deepEqual(Object.keys(CONFIG_SECTION_HELP).filter((id) => !CONFIG_EDITOR_SECTIONS.some((x) => x.id === id)), [], 'no help of a section that is gone');
+        for (const spec of QUEST_SETTINGS) {
+            assert.ok(spec.help.trim(), `${spec.id}: its help`);
+            for (const f of spec.fields) { assert.ok(f.description?.trim(), `${spec.id}.${f.name}: its help`); }
+        }
+        const leaves = configKeyPaths(real, []);
+        assert.deepEqual(leaves.filter((p) => !schemaInfoAt(real, p).help?.trim()).map((p) => p.join('.')), [], 'every schema leaf has its help');
+        assert.match(schemaInfoAt(real, ['compaction', 'compactionModel']).help!, /`anthropic:<id>`.*`localLlm:<id>`/, 'the x-help: how the key relates');
+        assert.match(schemaInfoAt(real, ['assistPrompts', 'selected', 'grillMe']).help!, /`assistPrompts\.templates`/);
+        assert.match(schemaInfoAt(real, ['commandlinePostActions']).help!, /Define Commandline/);
+        const st = buildConfigEditorState({ layers: [], views: describeConfig([], real), schema: real, standalone: false, questSettings: {} });
+        for (const sec of st.sections) {
+            assert.ok(sec.help.trim(), `${sec.id}: help in the state`);
+            for (const k of sec.keys) { assert.ok(k.schema.help?.trim(), `${k.key}: help in the state`); }
+        }
+        assert.ok(st.sections.some((x) => x.id === 'quest-telegram'), 'the quest\'s own settings are shown');
+        assert.ok(st.externalHelp.trim() && st.questFilesHelp.trim());
+
+        // The page: `?` on a section header and on a key row.
+        const schema = { type: 'object', properties: { compaction: { type: 'object', properties: {
+            compactionModel: { type: 'string', title: 'Compaction model', description: 'The model', 'x-help': 'Names `anthropic:<id>` or `localLlm:<id>`.' },
+        } } } };
+        const ls: ConfigLayer[] = [{ kind: 'root', label: 'Root', file: '/r/.tom/x.json', exists: true, writable: true, content: { compaction: { compactionModel: 'm' }, trail: { maxRawFiles: 5 } } }];
+        const pageState = buildConfigEditorState({ layers: ls, views: describeConfig(ls, schema), schema, standalone: false });
+        const html = media('index.html');
+        const dom = new JSDOM(`<body>${html.slice(html.indexOf('<body>') + 6, html.indexOf('<script'))}</body>`, { runScripts: 'outside-only' });
+        const w = dom.window as Win;
+        t.after(() => w.close());
+        w.acquireVsCodeApi = () => ({ postMessage: () => undefined });
+        w.__INIT__ = {};
+        w.eval(readFileSync(join(ROOT, 'media', 'shared', 'configSubEditors.js'), 'utf8'));
+        w.eval(media('main.js'));
+        w.dispatchEvent(new w.MessageEvent('message', { data: pageState }));
+        const doc = w.document;
+        const click = (el: Win): void => el.dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true }));
+        const section = doc.querySelector('details.section[data-section="compaction"]');
+        const sectionHelp = section.querySelector('[data-help-for="section:compaction"]');
+        assert.equal(sectionHelp.hidden, true, 'closed at first');
+        click(section.querySelector('summary [data-help="section:compaction"]'));
+        assert.equal(sectionHelp.hidden, false, 'the section\'s `?` opens its explanation');
+        assert.equal(section.open, true, 'without folding the section');
+        assert.match(sectionHelp.textContent, /quest history/);
+        const keyHelp = doc.querySelector('tr.help-row[data-help-for="key:compaction.compactionModel"]');
+        assert.equal(keyHelp.hidden, true);
+        const keyButton = doc.querySelector('.key-row[data-key="compaction.compactionModel"] [data-help="key:compaction.compactionModel"]');
+        click(keyButton);
+        assert.equal(keyHelp.hidden, false, 'the key\'s `?` opens its explanation below the row');
+        assert.equal(keyButton.getAttribute('aria-expanded'), 'true');
+        assert.deepEqual([...keyHelp.querySelectorAll('code')].map((c: Win) => c.textContent), ['anthropic:<id>', 'localLlm:<id>'], 'code spans kept');
+        w.dispatchEvent(new w.MessageEvent('message', { data: pageState }));
+        assert.equal(doc.querySelector('tr.help-row[data-help-for="key:compaction.compactionModel"]').hidden, false, 'still open after a refresh');
+        click(doc.querySelector('[data-help="key:compaction.compactionModel"]'));
+        assert.equal(doc.querySelector('tr.help-row[data-help-for="key:compaction.compactionModel"]').hidden, true, 'a second click closes it');
+        assert.ok(doc.querySelector('[data-help="section:unknown"]'), 'Unknown keys has its `?` too');
+        assert.ok(doc.querySelector('[data-help="section:external"]'), 'so has the section of the settings kept elsewhere');
+
+        // The removed keys: gone from the schema; a layer that still sets one shows it under Unknown keys.
+        const removed = [
+            'anthropic.memory.autoExtractMode', 'compaction.backgroundExtractionEnabled',
+            'bridge.requestTimeout', 'bridge.restartDelay', 'bridge.maxRestarts', 'bridge.cliServerAutostart',
+            'questRefresh.localLlm.promptInterval', 'questRefresh.localLlm.refreshPrompt',
+            'trail.maxRawFiles', 'trail.raw.maxEntries', 'trail.raw.toolResultsMaxAgeDays', 'trail.raw.toolResultsMaxPerSession',
+        ];
+        for (const key of removed) { assert.deepEqual(schemaInfoAt(real, key.split('.')), {}, `${key}: gone from the schema`); }
+        const left: ConfigLayer[] = [{ kind: 'root', label: 'Root', exists: true, writable: true, content: { bridge: { requestTimeout: 5 }, trail: { maxRawFiles: 5, cleanupDays: 3 }, todo: { defaultColumns: ['a'] }, timedRequests: [] } }];
+        const leftState = buildConfigEditorState({ layers: left, views: describeConfig(left, real), schema: real, standalone: false });
+        assert.deepEqual(leftState.sections.find((x) => x.unknown)!.keys.map((k) => k.key).sort(),
+            ['bridge.requestTimeout', 'timedRequests', 'todo.defaultColumns', 'trail.cleanupDays', 'trail.maxRawFiles'], 'set by a layer: Unknown keys');
+        // No code reads them: the sources of src/ without the tests and the migrations that convert older files.
+        const migrations = /(aiFormatMigration|formatV11|extensionConfigStore|localLlmProfileMigration|copilotLeftovers)/;
+        const sources: string[] = [];
+        const walk = (dir: string): void => {
+            for (const name of readdirSync(dir)) {
+                const full = join(dir, name);
+                if (statSync(full).isDirectory()) { if (name !== '__tests__') { walk(full); } continue; }
+                if (/\.(ts|js)$/.test(name) && !migrations.test(full)) { sources.push(readFileSync(full, 'utf8')); }
+            }
+        };
+        walk(join(ROOT, 'src'));
+        walk(join(ROOT, 'media'));
+        const code = sources.join('\n');
+        for (const token of ['autoExtractMode', 'backgroundExtractionEnabled', 'AUTO_EXTRACT_MODES', 'cliServerAutostart']) {
+            assert.ok(!code.includes(token), `nothing reads ${token}`);
+        }
+        // The configuration's timedRequests (`tomAi.editor.timedRequests` and `tomAi.timedRequests.*` are the timed requests' own editor and settings).
+        assert.doesNotMatch(code, /\)\.timedRequests\b|\bconfig\b[^\n]*\.timedRequests\b/, 'nothing reads the configuration\'s timedRequests');
+        assert.doesNotMatch(src('src/handlers/globalTemplateEditor-handler.ts'), /timedRequests|Timed Requests/, 'the template editor has no Timed Requests category');
+        assert.doesNotMatch(src('src/utils/tomAiConfiguration.ts'), /requestTimeout|restartDelay|maxRestarts|defaultColumns/, 'the defaults set none of them');
+        assert.doesNotMatch(src('src/services/tool-result-store.ts'), /raw\.toolResultsMax/, 'the tool results\' retention: the trail keys only');
+        assert.doesNotMatch(src('src/utils/sendToChatConfig.ts'), /QuestRefreshPanel = [^;]*localLlm/, 'Quest Refresh runs on the anthropic panel only');
+        assert.equal(rawTrailMaxFiles({ maxRawFiles: 5 }), RAW_TRAIL_DEFAULT_MAX_FILES, 'the flat trail.maxRawFiles is not read');
+        assert.equal(rawTrailMaxFiles({ raw: { maxRawFiles: 5 } }), 5);
     });
 });

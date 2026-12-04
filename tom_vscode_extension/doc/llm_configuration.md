@@ -567,7 +567,7 @@ A queue turn is not over while background work it started still runs: an agent t
 - **Agent SDK**: the CLI's background tasks (`run_in_background` Bash, background agents). A task counts as running while the CLI lists it (`background_tasks_changed`), silent or not. When they end, the CLI runs the follow-up turn with their result.
 - **Direct API and Local LLM**: the `tomAi_runCommandStream` handles the turn started. A handle counts as running while its process group exists — also after its shell exited, while something it started runs on. When they end, the turn goes on with a message naming each command and its exit code (read the output with `tomAi_readCommandOutput`). Chat sends on these transports do not wait.
 
-The wait is bounded by a hard limit: the queue item's `backgroundWaitLimitMinutes` (`tomAi_addQueueItem` / `tomAi_updateQueueItem`), else the profile's (profile editor: *Background Wait Limit*), else **360 minutes (6 hours)**; `0` means do not wait. When the limit is reached the turn ends and its answer ends with a hint naming what was still running; the queue goes on with the next item. While a turn waits, the queue item carries the state — since when, the limit, and each task or command — as `background-wait` in its queue file, so the editor can show it after a reload; it is cleared when the wait ends (and when a window reload ends the turn). The queue editor and the @CHAT ANTHROPIC/LLM subpanel show the waiting item with **Wait without limit**, **Keep waiting up to <limit>** (the limit again from now) and **Stop waiting** (the turn ends now with the hint, the queue goes on); Continue offers them too.
+The wait is bounded by a hard limit: the queue item's `backgroundWaitLimitMinutes` (`tomAi_addQueueItem` / `tomAi_updateQueueItem`), else the profile's (profile editor: *Background Wait Limit*), else **360 minutes (6 hours)**; `0` means do not wait. When the limit is reached the turn ends and its answer ends with a hint naming what was still running; the queue goes on with the next item. While a turn waits, the queue item carries the state — since when, the limit, and each task or command — as `background-wait` in its queue file, so the editor can show it after a reload; it is cleared when the wait ends (and when a window reload ends the turn). The queue editor and the @CHAT ANTHROPIC/LLM subpanel show the waiting item with **Wait without limit**, **Keep waiting up to `<limit>`** (the limit again from now) and **Stop waiting** (the turn ends now with the hint, the queue goes on); Continue offers them too.
 
 An **Agent SDK queue run** starts nothing it could not wait for: a `PreToolUse` hook refuses Bash commands that detach from their call — a lone `&`, `nohup`, `setsid`, `disown`, `daemonize`, `screen -d…`, `tmux new … -d` — answering *start it with run_in_background instead — the queue waits for it* (`src/utils/detachingCommand.ts`; lists and redirections such as `a && b`, `cmd 2>&1`, `[ -f x ] && y` pass). A hook rather than `canUseTool`, because the SDK does not ask `canUseTool` in `bypassPermissions`. `tomAi_runCommandStream` is not offered and Claude Code's `Monitor` is disallowed in a queue run (`src/utils/agentSdkQueueRun.ts`); chat sends keep all three.
 
@@ -822,7 +822,6 @@ behaviour that is genuinely system-wide (e.g. the global kill switch).
 | **`toolTrailMaxResultChars`** | `30000` | Fallback per-result inline truncation (both tool loops; Local LLM configurations with a small context set their own). |
 | **`toolTrailKeepRounds`** | `2` | Fallback in-message keep window for tool_result blocks. |
 | `fullTrailMaxTurns` | `200` | Safety cap on `historyMode: full`. |
-| `backgroundExtractionEnabled` | `true` | Anthropic background `llm_extract` pass on/off. |
 | `runEveryNRounds` | `15` | A session's accumulator of rounds triggers a build of the quest history when it reaches this many; also the number of inputs (trail turns, archived todos) folded per compaction call of a build. |
 | `runMemoryExtractionOnCompaction` | `true` | The automatic builds of the quest history extract memory candidates from the new turns (Rebuild history and memory always does). |
 | `rebuildFromLastNPrompts` | `200` | At most this many of the newest inputs are folded by one build of the quest history; older ones are passed over (the watermark moves past them). |
@@ -920,7 +919,6 @@ Config (relevant excerpt):
     "toolTrailMaxResultChars": 1000,
     "toolTrailKeepRounds": 2,
     "fullTrailMaxTurns": 200,
-    "backgroundExtractionEnabled": false,
     "runMemoryExtractionOnCompaction": true
   }
 }

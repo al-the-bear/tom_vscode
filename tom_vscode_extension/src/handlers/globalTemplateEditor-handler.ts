@@ -7,14 +7,13 @@
  *
  * Categories:
  *   1. Todo — Done Notification      — config.todoPanel.doneNotificationTemplate (one item)
- *   3. Timed Requests                — config.timedRequests
- *   4. Anthropic — Profiles          — config.anthropic.profiles
- *   5. Anthropic — User Message      — config.anthropic.userMessageTemplates
- *   6. Compaction                    — config.compaction.templates
- *   7. Memory Extraction             — config.compaction.memoryExtractionTemplates
- *   8. Transport Retry               — config.anthropic.transportRetry.templates
- *   9. Interactive Questions         — config.anthropic.interactiveQuestionsTemplates
- *  10. Assist Prompts                — config.assistPrompts.templates (which one each use
+ *   2. Anthropic — Profiles          — config.anthropic.profiles
+ *   3. Anthropic — User Message      — config.anthropic.userMessageTemplates
+ *   4. Compaction                    — config.compaction.templates
+ *   5. Memory Extraction             — config.compaction.memoryExtractionTemplates
+ *   6. Transport Retry               — config.anthropic.transportRetry.templates
+ *   7. Interactive Questions         — config.anthropic.interactiveQuestionsTemplates
+ *   8. Assist Prompts                — config.assistPrompts.templates (which one each use
  *                                      runs is chosen on the Status Page)
  *
  * `Anthropic — User Message` is the one template store every send reads.
@@ -25,7 +24,7 @@ import { parseSettingSources, parseSystemPromptMode, SETTING_SOURCES, type Setti
 import { DEFAULT_LEGACY_THINKING_BUDGET, EFFORT_LEVELS, profileThinkingSettings, type EffortLevel, type ThinkingMode } from '../utils/thinkingAndEffort';
 import * as vscode from 'vscode';
 import { loadWebviewHtml } from '../utils/webviewLoader';
-import { loadSendToChatConfig, saveSendToChatConfig, SendToChatConfig, DEFAULT_TRANSPORT_RETRY_TEMPLATE_BODY } from '../utils/sendToChatConfig';
+import { loadSendToChatConfig, SendToChatConfig, DEFAULT_TRANSPORT_RETRY_TEMPLATE_BODY } from '../utils/sendToChatConfig';
 import { PLACEHOLDER_HELP } from './promptTemplate';
 import { AVAILABLE_LLM_TOOLS } from '../utils/constants';
 import { categorizeTools } from '../utils/toolCategories';
@@ -48,7 +47,6 @@ const TODO_DONE_NOTIFICATION_ITEM_ID = 'todoDoneNotification';
 
 export type TemplateCategory =
     | 'todoDoneNotification'
-    | 'timedRequests'
     | 'anthropicProfiles'
     | 'anthropicUserMessage'
     | 'compaction'
@@ -59,7 +57,6 @@ export type TemplateCategory =
 
 export const CATEGORY_LABELS: Record<TemplateCategory, string> = {
     todoDoneNotification: 'Todo — Done Notification',
-    timedRequests: 'Timed Requests',
     anthropicProfiles: 'Anthropic — Profiles',
     anthropicUserMessage: 'Anthropic — User Message',
     compaction: 'Compaction',
@@ -155,11 +152,6 @@ function _saveWorking(config: SendToChatConfig): boolean {
     if (!before) { return false; }
     try {
         writeChanges(_access, _target(), before, config, LAYERED_PATHS);
-        const timed = (config as unknown as Record<string, unknown>).timedRequests;
-        if (JSON.stringify(timed) !== JSON.stringify(before.timedRequests)) {
-            const effective = loadSendToChatConfig();
-            if (effective) { (effective as unknown as Record<string, unknown>).timedRequests = timed; saveSendToChatConfig(effective); }
-        }
         _snapshots.set(config as object, JSON.parse(JSON.stringify(config)));
         return true;
     } catch (err) {
@@ -314,12 +306,6 @@ function _getItemsForCategory(config: SendToChatConfig, category: TemplateCatego
     switch (category) {
         case 'todoDoneNotification':
             return [{ id: TODO_DONE_NOTIFICATION_ITEM_ID, label: 'Todo Done Notification' }];
-        case 'timedRequests':
-            return ((config as any).timedRequests || [])
-                .map((t: any, i: number) => ({
-                    id: t.id || String(i),
-                    label: t.originalText?.substring(0, 40) || `Timed Request ${i + 1}`,
-                }));
         case 'anthropicProfiles':
             return (config.anthropic?.profiles || [])
                 .map(p => ({ id: p.id, label: p.name || p.id }));
@@ -353,21 +339,6 @@ function _getFieldsForItem(config: SendToChatConfig, category: TemplateCategory,
             const placeholders = TODO_DONE_NOTIFICATION_PLACEHOLDERS.map(([p, what]) => `<code>${p}</code> ${what}`).join('<br>');
             fields.push(
                 { name: 'template', label: 'Notification', type: 'textarea', value: todoDoneNotificationTemplate(config) ?? '', help: 'The text of a todo\'s done notification: queued when a todo whose After done (on_done) asks for <strong>notify</strong> is completed and has no notify prompt of its own. It goes into the run and session that queued the todo — the agent session that queued it with a tool, or the run and session chosen in the todo panel while its <strong>Done notification</strong> box is on. A todo without After done notify gets none. While this is empty there is no notification text: a todo with notify but no notify prompt gets none, and the todo panel\'s Done notification box is disabled.<br><br>' + placeholders + '<br><br>Saving it empty, or Delete, removes it.' },
-            );
-            break;
-        }
-        case 'timedRequests': {
-            const requests: any[] = (config as any).timedRequests || [];
-            const req = requests.find((r: any) => (r.id || '') === itemId);
-            if (!req) break;
-            fields.push(
-                { name: 'id', label: 'ID', type: 'text', value: req.id || '', readonly: true },
-                { name: 'enabled', label: 'Enabled', type: 'checkbox', value: String(req.enabled !== false) },
-                { name: 'template', label: 'Template', type: 'text', value: req.template || '' },
-                { name: 'originalText', label: 'Prompt Text', type: 'textarea', value: req.originalText || '' },
-                { name: 'scheduleMode', label: 'Schedule Mode', type: 'text', value: req.scheduleMode || 'interval' },
-                { name: 'intervalMinutes', label: 'Interval (minutes)', type: 'number', value: String(req.intervalMinutes ?? 30) },
-                { name: 'status', label: 'Status', type: 'text', value: req.status || 'active' },
             );
             break;
         }
@@ -709,22 +680,6 @@ async function _saveItem(category: TemplateCategory, itemId: string, values: Rec
             }
             break;
         }
-        case 'timedRequests': {
-            const requests: any[] = (config as any).timedRequests || [];
-            const idx = requests.findIndex((r: any) => r.id === itemId);
-            if (idx >= 0) {
-                requests[idx] = {
-                    ...requests[idx],
-                    enabled: values.enabled === 'true',
-                    template: values.template,
-                    originalText: values.originalText,
-                    scheduleMode: values.scheduleMode,
-                    intervalMinutes: parseInt(values.intervalMinutes) || 30,
-                    status: values.status,
-                };
-            }
-            break;
-        }
         case 'anthropicProfiles': {
             if (!config.anthropic) config.anthropic = {};
             const profiles = config.anthropic.profiles ?? [];
@@ -1006,17 +961,6 @@ async function _addItem(category: TemplateCategory): Promise<void> {
     if (!config) return;
 
     switch (category) {
-        case 'timedRequests': {
-            const requests: any[] = (config as any).timedRequests || [];
-            const { v4: uuidv4 } = require('uuid');
-            requests.push({
-                id: uuidv4(), enabled: true, template: '(None)',
-                originalText: name, scheduleMode: 'interval',
-                intervalMinutes: 30, scheduledTimes: [], status: 'active',
-            });
-            (config as any).timedRequests = requests;
-            break;
-        }
         case 'anthropicProfiles': {
             if (!config.anthropic) config.anthropic = {};
             const profiles = config.anthropic.profiles ?? [];
@@ -1134,7 +1078,6 @@ function _uniqueIdFromBase(base: string, existingIds: Set<string>): string {
 function _listIds(config: NonNullable<ReturnType<typeof loadSendToChatConfig>>, category: TemplateCategory): Set<string> {
     switch (category) {
         case 'todoDoneNotification':  return new Set([TODO_DONE_NOTIFICATION_ITEM_ID]);
-        case 'timedRequests':         return new Set(((config as any).timedRequests ?? []).map((r: any) => r.id));
         case 'anthropicProfiles':     return new Set((config.anthropic?.profiles ?? []).map((p) => p.id));
         case 'anthropicUserMessage':  return new Set((config.anthropic?.userMessageTemplates ?? []).map((t) => t.id));
         case 'compaction':            return new Set((config.compaction?.templates ?? []).map((t) => t.id));
@@ -1175,13 +1118,6 @@ async function _copyItem(category: TemplateCategory, itemId: string): Promise<vo
     const targetId = newId.trim();
 
     switch (category) {
-        case 'timedRequests': {
-            const requests: any[] = (config as any).timedRequests || [];
-            const src = requests.find((r: any) => r.id === itemId);
-            if (!src) return;
-            requests.push({ ...JSON.parse(JSON.stringify(src)), id: targetId });
-            break;
-        }
         case 'anthropicProfiles': {
             const src = (config.anthropic?.profiles ?? []).find((p) => p.id === itemId);
             if (!src) return;
@@ -1286,13 +1222,6 @@ async function _renameItem(category: TemplateCategory, itemId: string): Promise<
     const targetId = newId.trim();
 
     switch (category) {
-        case 'timedRequests': {
-            const reqs: any[] = (config as any).timedRequests || [];
-            const entry = reqs.find((r: any) => r.id === itemId);
-            if (!entry) return;
-            entry.id = targetId;
-            break;
-        }
         case 'anthropicProfiles': {
             const entry = (config.anthropic?.profiles ?? []).find((p) => p.id === itemId);
             if (!entry) return;
@@ -1366,8 +1295,6 @@ async function _renameItem(category: TemplateCategory, itemId: string): Promise<
 function _categoryArray(config: SendToChatConfig, category: TemplateCategory): { items: any[]; idOf(item: any, index: number): string; set(next: any[]): void } | undefined {
     const byId = (item: any): string => String(item?.id ?? '');
     switch (category) {
-        case 'timedRequests':
-            return { items: (config as any).timedRequests ?? [], idOf: (item, i) => String(item?.id || i), set: (next) => { (config as any).timedRequests = next; } };
         case 'anthropicProfiles':
             return { items: config.anthropic?.profiles ?? [], idOf: byId, set: (next) => { if (config.anthropic) { config.anthropic.profiles = next; } } };
         case 'anthropicUserMessage':
@@ -1423,11 +1350,6 @@ async function _deleteItem(category: TemplateCategory, itemId: string): Promise<
         case 'todoDoneNotification':
             if (config.todoPanel) { delete config.todoPanel.doneNotificationTemplate; }
             break;
-        case 'timedRequests': {
-            const requests: any[] = (config as any).timedRequests || [];
-            (config as any).timedRequests = requests.filter((r: any) => r.id !== itemId);
-            break;
-        }
         case 'anthropicProfiles':
             if (config.anthropic?.profiles) {
                 config.anthropic.profiles = config.anthropic.profiles.filter(p => p.id !== itemId);

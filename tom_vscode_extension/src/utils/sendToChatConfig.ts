@@ -68,7 +68,6 @@ export interface SendToChatConfig {
             /** Per-configuration override for `compaction.maxHistoryTokens` token safety cap. */
             maxHistoryTokens?: number;
         }>;
-        defaultTemplate?: string;
     };
     /**
      * Only `telegram` is left of the AI Conversation section (the panel was
@@ -109,8 +108,6 @@ export interface SendToChatConfig {
             maxRawFiles?: number;
             [key: string]: unknown;
         };
-        /** The file limit as older configs wrote it; read only when `raw.maxRawFiles` is unset, dropped on save. */
-        maxRawFiles?: number;
         /** The compact trail: the host trail `history/trail.<host>.md` (services/hostTrail.ts). */
         compact?: {
             /** The prompt / answer turns the host trail keeps (default 2000; only turns a history covers are dropped; utils/compactTrailTrim.ts). */
@@ -282,8 +279,6 @@ export interface SendToChatConfig {
         memory?: {
             memoryToolsEnabled?: boolean;
             memoryExtractionTemplateId?: string;
-            /** Which history modes trigger background memory extraction. */
-            autoExtractMode?: 'never' | 'summary' | 'trim_and_summary' | 'llm_extract' | 'all';
             maxInjectedTokens?: number;
         };
         /**
@@ -393,7 +388,6 @@ export interface SendToChatConfig {
          * compaction call of a build.
          */
         runEveryNRounds?: number;
-        backgroundExtractionEnabled?: boolean;
         /** Whether the automatic builds of the quest history extract memory candidates. */
         runMemoryExtractionOnCompaction?: boolean;
         /**

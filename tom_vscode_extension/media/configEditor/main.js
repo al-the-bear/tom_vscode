@@ -25,6 +25,8 @@
     var lastError = '';
     /** Sections folded by the user, kept across refreshes. */
     var folded = {};
+    /** The explanations opened with a `?` button (`section:<id>`, `key:<key path>`), kept across refreshes. */
+    var helpOpen = {};
     /** The filter text. */
     var filter = '';
     /** Only keys the target layer sets. */
@@ -219,9 +221,30 @@
         return text.length > 600 ? text.slice(0, 597) + '…' : text;
     }
 
+    /** A `?` button: it opens (and closes) the explanation `id` in place. */
+    function helpButtonHtml(id, what) {
+        return '<button class="icon help-btn" data-help="' + esc(id) + '" aria-expanded="' + (helpOpen[id] ? 'true' : 'false')
+            + '" title="What ' + esc(what) + ' configures and how it relates"><span class="codicon codicon-question"></span></button>';
+    }
+    /** An explanation's text: escaped, `code` spans kept. */
+    function helpTextHtml(text) {
+        return esc(text || 'No explanation yet.').replace(/`([^`]+)`/g, '<code>$1</code>');
+    }
+    /** The explanation of a section, under its header (hidden until its `?` button opens it). */
+    function sectionHelpHtml(id, text) {
+        return '<div class="help-text" data-help-for="' + esc(id) + '"' + (helpOpen[id] ? '' : ' hidden') + '>' + helpTextHtml(text) + '</div>';
+    }
+    /** The explanation of a key: a row under its row, across the table. */
+    function keyHelpRowHtml(k, columns) {
+        var id = 'key:' + k.key;
+        return '<tr class="help-row" data-help-for="' + esc(id) + '"' + (helpOpen[id] ? '' : ' hidden') + '><td colspan="' + columns + '">'
+            + '<div class="help-text">' + helpTextHtml(k.schema && k.schema.help) + '</div></td></tr>';
+    }
+
     /** The key cell: label, key path, marks. */
     function keyCellHtml(k) {
         return '<td class="key" title="' + esc(k.schema && k.schema.description ? k.schema.description : k.key) + '">'
+            + helpButtonHtml('key:' + k.key, 'this key')
             + '<div class="label">' + esc(k.label || k.key) + '</div><code class="path">' + esc(k.key) + '</code>'
             + (k.schema && k.schema.deprecated ? ' <span class="badge older" title="An older place: still read, no longer written by the extension">older</span>' : '')
             + (k.overridden ? ' <span class="badge" title="A higher layer hides the value of a lower one">overridden</span>' : '') + '</td>';
@@ -298,21 +321,27 @@
             return '<details class="section" data-section="' + esc(s.id) + '"' + (folded[s.id] ? '' : ' open') + '>'
                 + '<summary>' + esc(s.title) + ' <span class="muted">' + s.keys.length + ' key' + (s.keys.length === 1 ? '' : 's') + (setHere ? ', ' + setHere + ' set in ' + esc(layerLabel(state.target)) : '') + '</span>'
                 + (s.unknown ? ' <span class="badge unknown" title="A layer sets these keys, but the configuration schema does not know them: the extension does not read them">not in the schema</span>' : '')
-                + (s.statusPage ? ' <span class="muted small" title="The Status Page edits these keys in its section of this name">· Status Page</span>' : '') + '</summary>'
+                + (s.statusPage ? ' <span class="muted small" title="The Status Page edits these keys in its section of this name">· Status Page</span>' : '')
+                + ' ' + helpButtonHtml('section:' + s.id, 'this section') + '</summary>'
+                + sectionHelpHtml('section:' + s.id, s.help)
                 + (s.actions ? '<div class="section-actions">' + s.actions.map(function (a, i) {
                     return '<button class="small" data-action="statusAction" data-section="' + esc(s.id) + '" data-index="' + i + '"' + (a.title ? ' title="' + esc(a.title) + '"' : '') + '>' + esc(a.label) + '</button>';
                 }).join('') + '</div>' : '')
                 + (s.questSetting ? '<div class="muted small quest-files">Kept in the quest\'s files — Quest: ' + esc(s.questSetting.files.quest) + '; Quest, this host: ' + esc(s.questSetting.files.questHost) + '. A field of this host can only be written there.</div>' : '')
-                + '<table class="keys">' + head + keys.map(function (k) { return keyRowHtml(k, layers); }).join('') + '</table></details>';
+                + '<table class="keys">' + head + keys.map(function (k) { return keyRowHtml(k, layers) + keyHelpRowHtml(k, layers.length + 2); }).join('') + '</table></details>';
         }).join('');
         html += (state.questSections || []).map(function (q) {
             return '<details class="section quest" data-section="quest-' + esc(q.layer) + '"' + (folded['quest-' + q.layer] ? '' : ' open') + '>'
-                + '<summary>' + esc(q.label) + ': its own sections <span class="muted">(read-only; edited on their own pages)</span></summary>'
+                + '<summary>' + esc(q.label) + ': its own sections <span class="muted">(read-only; edited on their own pages)</span> '
+                + helpButtonHtml('section:quest-' + q.layer, 'this section') + '</summary>'
+                + sectionHelpHtml('section:quest-' + q.layer, state.questFilesHelp)
                 + Object.keys(q.sections).map(function (name) {
                     return '<div class="quest-section"><b>' + esc(name) + '</b><pre>' + esc(JSON.stringify(q.sections[name], null, 2)) + '</pre></div>';
                 }).join('') + '</details>';
         }).join('');
-        var externalHtml = '<details class="section external" data-section="external"' + (folded.external ? '' : ' open') + '><summary>Kept outside the configuration <span class="muted">— the Timer Schedule, Telegram, Chat questions: Edit opens their editor</span></summary>'
+        var externalHtml = '<details class="section external" data-section="external"' + (folded.external ? '' : ' open') + '><summary>Kept outside the configuration <span class="muted">— the Timer Schedule, Telegram, Chat questions: Edit opens their editor</span> '
+            + helpButtonHtml('section:external', 'this section') + '</summary>'
+            + sectionHelpHtml('section:external', state.externalHelp)
             + (state.external || []).map(function (e) {
                 var value = (state.externalValues || {})[e.id];
                 return '<div class="external-row" data-external-row="' + esc(e.id) + '">' + esc(e.title) + ' <span class="muted">(' + esc(e.where) + ')</span> '
@@ -439,6 +468,19 @@
     }
 
     document.addEventListener('click', function (event) {
+        // A `?` button: open or close its explanation in place (inside a section header it must not fold the section).
+        var help = event.target.closest('[data-help]');
+        if (help) {
+            event.preventDefault();
+            event.stopPropagation();
+            var id = help.getAttribute('data-help');
+            helpOpen[id] = !helpOpen[id];
+            help.setAttribute('aria-expanded', helpOpen[id] ? 'true' : 'false');
+            document.querySelectorAll('[data-help-for]').forEach(function (n) {
+                if (n.getAttribute('data-help-for') === id) { n.hidden = !helpOpen[id]; }
+            });
+            return;
+        }
         var button = event.target.closest('[data-action]');
         if (!button || (overlay && overlay.node.contains(button))) { return; }
         var action = button.getAttribute('data-action');

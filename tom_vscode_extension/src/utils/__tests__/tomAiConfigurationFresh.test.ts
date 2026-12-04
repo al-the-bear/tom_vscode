@@ -89,7 +89,7 @@ describe('TomAiConfiguration follows hand edits', () => {
         const c = cfg();
         assert.equal(c.getBridge().requestTimeout, 1001);
         fs.rmSync(wsConfig);
-        assert.equal(c.getBridge().requestTimeout, TomAiConfiguration.defaults.bridge.requestTimeout, 'defaults once it is gone');
+        assert.equal(c.getBridge().requestTimeout, undefined, 'gone with the file: the defaults set no bridge keys');
         handEdit(wsConfig, JSON.stringify({ bridge: { requestTimeout: 1004 } }));
         assert.equal(c.getBridge().requestTimeout, 1004);
     });
@@ -107,15 +107,15 @@ describe('TomAiConfiguration follows hand edits', () => {
         const c = cfg();
         assert.equal(c.getSection('bridge') !== undefined, true);
         handEdit(userConfig, 'todo:\n  defaultColumns: [a, b]\n');
-        assert.deepEqual(c.getTodo().defaultColumns, ['a', 'b']);
+        assert.deepEqual(c.getSection<{ defaultColumns?: string[] }>('todo')?.defaultColumns, ['a', 'b']);
         fs.rmSync(userConfig);
-        assert.deepEqual(c.getTodo().defaultColumns, TomAiConfiguration.defaults.todo.defaultColumns);
+        assert.equal(c.getSection('todo'), undefined, 'gone with the file');
     });
 
     test('TC-6: an unparsable hand edit', () => {
         const c = cfg();
         handEdit(wsConfig, '{ "bridge": ');
-        assert.equal(c.getBridge().requestTimeout, TomAiConfiguration.defaults.bridge.requestTimeout);
+        assert.equal(c.getBridge().requestTimeout, undefined, 'the unparsable file adds nothing; the defaults set no bridge keys');
         handEdit(wsConfig, JSON.stringify({ bridge: { requestTimeout: 1007 } }));
         assert.equal(c.getBridge().requestTimeout, 1007);
     });
@@ -132,7 +132,7 @@ describe('TomAiConfiguration follows hand edits', () => {
         // The layers merge deep: the saved key sits on the defaults' other keys of the section.
         assert.equal((c.getTrail().raw as Record<string, unknown>).enabled, false);
         assert.equal((c.getTrail().raw as Record<string, unknown>).stripThinking, TomAiConfiguration.defaults.trail.raw && (TomAiConfiguration.defaults.trail.raw as Record<string, unknown>).stripThinking);
-        assert.deepEqual(c.getTodo().defaultColumns, ['mine'], 'the overlay still serves its section');
+        assert.deepEqual(c.getSection<{ defaultColumns?: string[] }>('todo')?.defaultColumns, ['mine'], 'the overlay still serves its section');
     });
 
     test('TC-8: after a save, an overlay edit is still seen', async () => {
@@ -140,7 +140,7 @@ describe('TomAiConfiguration follows hand edits', () => {
         const c = cfg();
         await c.saveBridge({ requestTimeout: 1005 });
         handEdit(userConfig, 'todo:\n  defaultColumns: [second]\n');
-        assert.deepEqual(c.getTodo().defaultColumns, ['second']);
+        assert.deepEqual(c.getSection<{ defaultColumns?: string[] }>('todo')?.defaultColumns, ['second']);
         assert.equal(JSON.parse(fs.readFileSync(wsConfig, 'utf-8')).todo, undefined);
     });
 

@@ -72,7 +72,7 @@ describe('TomAiConfiguration in layers', () => {
         layers();
         const c = cfg();
         assert.deepEqual(c.getBridge(), { requestTimeout: 1000, restartDelay: 7, maxRestarts: 3, own: 'root' });
-        assert.deepEqual(c.getTodo(), { defaultColumns: ['ws'] }, 'an array of the workspace layer replaces the root one');
+        assert.deepEqual(c.getSection('todo'), { defaultColumns: ['ws'] }, 'an array of the workspace layer replaces the root one');
         assert.deepEqual(c.getSection('extra'), { mode: 'ws', x: 1 }, 'a scalar of the workspace layer wins');
     });
 
@@ -122,7 +122,7 @@ describe('TomAiConfiguration in layers', () => {
         fs.symlinkSync(path.relative(path.dirname(wsFile), rootFile), wsFile);
         try {
             const c = cfg();
-            assert.deepEqual(c.getTodo(), { defaultColumns: ['a', 'b'] });
+            assert.deepEqual(c.getSection('todo'), { defaultColumns: ['a', 'b'] });
             const loaded = loadSendToChatConfig() as unknown as Record<string, Record<string, unknown>>;
             loaded.extra.x = 9;
             saveSendToChatConfig(loaded as never);

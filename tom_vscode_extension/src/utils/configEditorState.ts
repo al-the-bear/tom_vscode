@@ -35,7 +35,6 @@ export interface ConfigEditorSectionDef {
 export const CONFIG_EDITOR_SECTIONS: readonly ConfigEditorSectionDef[] = [
     // The Status Page's sections.
     { id: 'trail', title: 'AI Trail', prefixes: ['trail'], statusPage: true },
-    { id: 'cliServer', title: 'CLI Server', prefixes: ['bridge.cliServerAutostart'], statusPage: true },
     { id: 'questRefresh', title: 'Quest Refresh', prefixes: ['questRefresh'], statusPage: true },
     { id: 'bridge', title: 'Bridge', prefixes: ['bridge'], statusPage: true },
     { id: 'telegram', title: 'Telegram', prefixes: ['aiConversation'], statusPage: true },
@@ -61,6 +60,44 @@ export const CONFIG_EDITOR_SECTIONS: readonly ConfigEditorSectionDef[] = [
     { id: 'externalApplications', title: 'External applications', prefixes: ['externalApplications'], statusPage: false },
     { id: 'windowStatus', title: 'Window status', prefixes: ['windowStatus'], statusPage: false },
 ];
+
+/**
+ * What each section configures, where the extension uses it and how it relates to other keys and editors: the
+ * explanation its `?` button shows. Every section of {@link CONFIG_EDITOR_SECTIONS} has one (a test checks it).
+ */
+export const CONFIG_SECTION_HELP: Readonly<Record<string, string>> = {
+    trail: 'The trails every send writes: the raw trail (the prompt, answer, payload and tool calls as files per transport, read by the Trail Viewer), the summary trail (prompts and answers per subsystem), the compact host trail (`history/trail.<host>.md`, one block per turn, which the quest history is built from), and how long stored tool results are kept (tomAi_readPastToolResult reads them back). The history build of History Compaction reads the compact trail.',
+    questRefresh: 'Quest Refresh queues a maintenance prompt every N prompts of the ANTHROPIC/LLM panel (the overview, the todos, the deferred list). The interval and the prompt are global, set here; whether a quest takes part and how many prompts it has counted are the quest\'s own (@TOM INFO, the Quest Refresh switch).',
+    bridge: 'The Dart bridge (tom_bs) that runs DartScript and the CLI integration: its profiles (how it is started), the profile in use, and the binary folder per platform the profiles and executables refer to as `${binaryPath}`. Its timeouts and restarts are VS Code settings (`tomAi.bridge.*`), not keys of this file.',
+    telegram: 'The older shared Telegram settings. A quest keeps its own Telegram settings in its files (the section Telegram (the quest\'s files)); this key is only read to seed them.',
+    executables: 'The binaries the extension runs: tom_bs (the bridge), tomspecs (the TomSpecs checks and CodeSpecs tools), buildkit (the project list), each a path per platform (`${binaryPath}` from `bridge.binaryPath`). Unset: the binaries bundled with the extension.',
+    commandlines: 'The commandlines of the commandline menu (the chord menu): a shell command or VS Code expression, its working folder, and the VS Code commands run after it (`postActions`, any command id). `commandlinePostActions` is the list `@T: Define Commandline` offers to pick post actions from.',
+    favorites: 'The chord menu\'s favorites: a key, a label and the VS Code command it runs.',
+    localLlm: 'The Local LLM configurations (an Ollama or OpenAI-style server and its model). The Local LLM transport sends with them, and the compaction and memory extraction models (History Compaction) may name one as `localLlm:<id>`.',
+    compaction: 'How the quest history is built and memory extracted: the models (`anthropic:<id>` of Anthropic/LLM — Configurations, or `localLlm:<id>` of LLM Configurations), the templates (edited in the Global Template Editor), how often (every N rounds), and how much of the history, the raw turns and the tool results go into a prompt. The cross-configuration memory defaults (`anthropic.memory`) are here too.',
+    transportRetry: 'When an Agent SDK or direct-API send fails mid-stream: how often it is tried again and which continuation prompt the retry sends (its templates are edited in the Global Template Editor, Anthropic Transport Retry).',
+    assistPrompts: 'The prompts the extension runs to help you (Grill me, Explain in detail, Explain a decision, Finish review round, Gate decision, Out of budget, the background-work reminder, Promote memory). The templates are edited in the Global Template Editor (Assist Prompts); `assistPrompts.selected.<use>` picks the one each use runs.',
+    todoButtons: 'Which prompt template (of `anthropic.userMessageTemplates`) the todo panel\'s Send and Queue buttons wrap a todo in: one for user-action todos, one for the others.',
+    review: 'Team review of TomSpecs documents: your member id, which signs your answers and marked changes and names your copy of a review round.',
+    processNesting: 'Processes started from a process step (subprocesses, branches) nest on the process stack; above this depth a start asks first.',
+    anthropic: 'The ANTHROPIC/LLM panel\'s setup: the configurations (transport, model), the profiles that bind a system prompt and tools to a configuration, the prompt templates of every send, the model prices for the cost lines, the API key variable and the Agent SDK\'s question templates. Profiles name configurations; queue items, sessions and todos name profiles and templates.',
+    general: 'Who you are (your name in prompts and todo records) and where your user-global file is, the layer between the defaults and the shared files.',
+    memory: 'The quest memory (`_ai/quests/<quest>/memory/`): the master switch, how much of it `${memory}` puts into a prompt, and the "remember" / "forget" keyword triggers.',
+    todoPanel: 'The todo panel: the text of a todo\'s done notification and the time of day a due date\'s reminder goes out.',
+    processActionTemplates: 'The prompt the PROCESS view\'s Proceed button queues, one template for every process; the steps\' own prompts go into it through `${action-prompt}`. Edited in the Process Template Editor.',
+    editorListOrder: 'The order you gave the file-based lists of the editors (reusable prompts, group prompts, roles, role types, processes).',
+    issuePanels: 'The Issues and Tests panels of @WS: the provider, which repositories (found in the workspace, added, left out), the statuses, labels and columns; `issueKit` for Issues, `testkit` for Tests, `common` for both.',
+    stateMachines: 'The chord menu\'s state machines: commands that step a window state through a cycle.',
+    externalApplications: 'Which application opens which file extensions when a file is opened outside VS Code.',
+    windowStatus: 'Where each window writes its status (heartbeat) file, which WINDOW STATUS, RUNS and the cross-window tools read.',
+};
+
+/** The help of the Unknown keys section. */
+export const UNKNOWN_SECTION_HELP = 'Keys a layer sets that the configuration schema does not know: the extension does not read them (a removed or misspelt key). Remove clears them from the target layer.';
+/** The help of the section of settings kept outside the configuration. */
+export const EXTERNAL_SECTION_HELP = 'Settings that are not keys of this file: the timed requests\' schedule (their own store), and the quest\'s Telegram and chat-question settings (the quest\'s files). Edit opens them here; Save writes into their own place.';
+/** The help of the quest files' other sections. */
+export const QUEST_FILES_HELP = 'The other sections of the quest\'s own files (`config/extension_config.<quest>.yaml` and this host\'s), shown read-only: they belong to the views and editors that write them.';
 
 /**
  * The Status Page's former configuration sections (their ids as `tomAi.statusPage <section>` and its links named
@@ -112,6 +149,11 @@ export interface KeySchemaInfo {
     /** The label the editor shows (the schema's `title`). */
     title?: string;
     description?: string;
+    /**
+     * The explanation the key's `?` button shows: what it configures, where the extension uses it and how it relates to
+     * other keys (the schema's `x-help`, else its `description`).
+     */
+    help?: string;
     /** For an array: its items' type. */
     itemType?: string;
     /** Prose or a prompt (the schema's `"format": "multiline"`): edited in a text area. */
@@ -162,6 +204,8 @@ export interface ConfigEditorKey extends ConfigKeyView {
 export interface ConfigEditorSection {
     id: string;
     title: string;
+    /** What the section configures and how it relates (its `?` button). */
+    help: string;
     keys: ConfigEditorKey[];
     /** The Status Page edits these keys too (false: a section of keys it never showed; the Unknown keys). */
     statusPage: boolean;
@@ -195,6 +239,9 @@ export interface ConfigEditorState {
     /** The quest files' other sections (telegram, questRefresh, …), read-only. */
     questSections: { layer: ConfigLayerKind; label: string; file?: string; sections: Record<string, unknown> }[];
     external: typeof EXTERNAL_SETTINGS;
+    /** The help of the section of settings kept outside the configuration, and of the quest files' other sections. */
+    externalHelp: string;
+    questFilesHelp: string;
     /**
      * The values the overlays of settings kept elsewhere start from (`timerSchedule`, `telegram`,
      * `chatQuestions`) and the quest's Quest Refresh switch and count (`questRefresh: { anthropic: { active,
@@ -205,7 +252,7 @@ export interface ConfigEditorState {
     reveal?: string;
 }
 
-type SchemaNode = { type?: unknown; properties?: Record<string, SchemaNode>; items?: SchemaNode; enum?: unknown[]; title?: unknown; description?: unknown; format?: unknown; deprecated?: unknown; $ref?: string; additionalProperties?: unknown };
+type SchemaNode = { type?: unknown; properties?: Record<string, SchemaNode>; items?: SchemaNode; enum?: unknown[]; title?: unknown; description?: unknown; format?: unknown; deprecated?: unknown; $ref?: string; additionalProperties?: unknown; 'x-help'?: unknown };
 
 function resolve(node: SchemaNode | undefined, root: SchemaNode): SchemaNode | undefined {
     let cur = node;
@@ -231,14 +278,19 @@ function typeOf(node: SchemaNode | undefined): string | undefined {
 export function schemaInfoAt(schema: unknown, path: readonly string[]): KeySchemaInfo {
     const root = isPlainObject(schema) ? schema as SchemaNode : {};
     let node: SchemaNode | undefined = resolve(root, root);
+    // The property as its parent declares it: its own `x-help` / description win over its `$ref` target's.
+    let site: SchemaNode | undefined;
     for (const seg of path) {
         node = resolve(node, root);
         const next: SchemaNode | undefined = node?.properties?.[seg] ?? (isPlainObject(node?.additionalProperties) ? node?.additionalProperties as SchemaNode : undefined);
         if (!next) { return {}; }
+        site = next;
         node = resolve(next, root);
     }
     if (!node) { return {}; }
     const info: KeySchemaInfo = {};
+    const help = [site?.['x-help'], node['x-help'], site?.description, node.description].find((h): h is string => typeof h === 'string' && h.trim() !== '');
+    if (help) { info.help = help; }
     const t = typeOf(node);
     if (t) { info.type = t; }
     if (Array.isArray(node.enum)) { info.enum = node.enum; }
@@ -308,8 +360,8 @@ export function buildConfigEditorState(input: ConfigEditorInput): ConfigEditorSt
     const targets = targetLayers(input.layers);
     const target: WritableConfigLayer = targets.includes(input.target as WritableConfigLayer) ? input.target as WritableConfigLayer : (targets.includes('root') ? 'root' : targets[0]);
     const byId = new Map<string, ConfigEditorSection>();
-    for (const s of CONFIG_EDITOR_SECTIONS) { byId.set(s.id, { id: s.id, title: s.title, keys: [], statusPage: s.statusPage }); }
-    byId.set(UNKNOWN_SECTION_ID, { id: UNKNOWN_SECTION_ID, title: 'Unknown keys', keys: [], statusPage: false, unknown: true });
+    for (const s of CONFIG_EDITOR_SECTIONS) { byId.set(s.id, { id: s.id, title: s.title, help: CONFIG_SECTION_HELP[s.id] ?? '', keys: [], statusPage: s.statusPage }); }
+    byId.set(UNKNOWN_SECTION_ID, { id: UNKNOWN_SECTION_ID, title: 'Unknown keys', help: UNKNOWN_SECTION_HELP, keys: [], statusPage: false, unknown: true });
     for (const view of input.views) {
         const inTarget = view.values.find((v) => v.layer === target);
         const blocked = input.blockedIn?.(target, view.path);
@@ -336,6 +388,7 @@ export function buildConfigEditorState(input: ConfigEditorInput): ConfigEditorSt
             byId.set(`quest-${spec.id}`, {
                 id: `quest-${spec.id}`,
                 title: `${spec.title} (the quest's files)`,
+                help: spec.help,
                 statusPage: true,
                 questSetting: { id: spec.id, files: spec.files },
                 keys: views.map((view) => {
@@ -381,6 +434,8 @@ export function buildConfigEditorState(input: ConfigEditorInput): ConfigEditorSt
             .map((l) => ({ layer: l.kind, label: l.label, ...(l.file ? { file: l.file } : {}), sections: withoutQuestSettings(l.sections as Record<string, unknown>, !!input.questSettings) }))
             .filter((q) => Object.keys(q.sections).length),
         external: EXTERNAL_SETTINGS,
+        externalHelp: EXTERNAL_SECTION_HELP,
+        questFilesHelp: QUEST_FILES_HELP,
         externalValues: input.externalValues ?? {},
         ...(input.reveal ? { reveal: input.reveal } : {}),
     };

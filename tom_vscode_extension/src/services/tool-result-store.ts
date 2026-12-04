@@ -186,12 +186,10 @@ export const DEFAULT_TOOL_RESULT_RETENTION: ToolResultRetention = { maxAgeDays: 
 export function configuredToolResultRetention(): ToolResultRetention {
     let trail: Record<string, unknown> = {};
     try { trail = TomAiConfiguration.instance.getTrail() as Record<string, unknown>; } catch { /* not initialised: the defaults */ }
-    // The Status Page writes the keys at `trail`; a `trail.raw` section may hold them too.
-    const raw = (typeof trail.raw === 'object' && trail.raw !== null ? trail.raw : {}) as Record<string, unknown>;
     const num = (v: unknown, d: number): number => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : d);
     return {
-        maxAgeDays: num(trail.toolResultsMaxAgeDays ?? raw.toolResultsMaxAgeDays, DEFAULT_TOOL_RESULT_RETENTION.maxAgeDays),
-        maxPerSession: num(trail.toolResultsMaxPerSession ?? raw.toolResultsMaxPerSession, DEFAULT_TOOL_RESULT_RETENTION.maxPerSession),
+        maxAgeDays: num(trail.toolResultsMaxAgeDays, DEFAULT_TOOL_RESULT_RETENTION.maxAgeDays),
+        maxPerSession: num(trail.toolResultsMaxPerSession, DEFAULT_TOOL_RESULT_RETENTION.maxPerSession),
     };
 }
 

@@ -10,11 +10,6 @@ import { FsUtils } from './fsUtils';
 import { WsPaths } from './workspacePaths';
 import { logConfigAccess } from './toolLog';
 import { osLoginName } from './osUserName';
-import {
-    BRIDGE_MAX_RESTARTS,
-    BRIDGE_REQUEST_TIMEOUT,
-    BRIDGE_RESTART_DELAY,
-} from './constants';
 import { COMPACT_TRAIL_DEFAULT_MAX_ENTRIES } from './compactTrailTrim';
 import { QUEST_CONFIG_SECTION, LEGACY_COMPACTION_SECTION, isWorkspaceOnlyKey, questFolderOf, questLayerFiles, questOverlayOf, readQuestFile, updateQuestFile } from './questConfigLayer';
 import { readConfigFileOnce } from './lockedConfigWrite';
@@ -26,14 +21,11 @@ import { isPlainObject } from './configLayers';
 
 export type TrailConfig = Record<string, unknown>;
 export type BridgeConfig = Record<string, unknown>;
-export type TodoConfig = Record<string, unknown>;
 export type FavoriteEntry = Record<string, unknown>;
 
 export interface TomAiConfigDefaults {
     userName: string;
     trail: TrailConfig;
-    bridge: BridgeConfig;
-    todo: TodoConfig;
     favorites: FavoriteEntry[];
     /** Where the user-global overlay is: placeholders `${home}`, `~`, `${tomRoot}`, `${workspaceFolder}`. */
     userConfigPath: string;
@@ -156,14 +148,6 @@ export class TomAiConfiguration {
                     maxEntries: COMPACT_TRAIL_DEFAULT_MAX_ENTRIES,
                 },
             },
-            bridge: {
-                requestTimeout: BRIDGE_REQUEST_TIMEOUT,
-                restartDelay: BRIDGE_RESTART_DELAY,
-                maxRestarts: BRIDGE_MAX_RESTARTS,
-            },
-            todo: {
-                defaultColumns: ['backlog', 'in-progress', 'done'],
-            },
             favorites: [],
             userConfigPath: DEFAULT_USER_CONFIG_PATH,
         };
@@ -251,12 +235,10 @@ export class TomAiConfiguration {
 
     getTrail(): TrailConfig { return this.getSection<TrailConfig>('trail') ?? {}; }
     getBridge(): BridgeConfig { return this.getSection<BridgeConfig>('bridge') ?? {}; }
-    getTodo(): TodoConfig { return this.getSection<TodoConfig>('todo') ?? {}; }
     getFavorites(): FavoriteEntry[] { return this.getSection<FavoriteEntry[]>('favorites') ?? []; }
 
     async saveTrail(config: TrailConfig): Promise<void> { await this.updateSection('trail', config); }
     async saveBridge(config: BridgeConfig): Promise<void> { await this.updateSection('bridge', config); }
-    async saveTodo(config: TodoConfig): Promise<void> { await this.updateSection('todo', config); }
     async saveFavorites(favorites: FavoriteEntry[]): Promise<void> { await this.updateSection('favorites', favorites); }
 
     getSection<T>(key: string): T | undefined {

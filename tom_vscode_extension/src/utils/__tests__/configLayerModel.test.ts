@@ -163,7 +163,7 @@ describe('the layer model of the configuration', () => {
         }
         assert.deepEqual(view('probe.host').values.filter((v) => v.set).map((v) => [v.layer, v.value]),
             [['userGlobal', 'user'], ['root', 'root'], ['workspace', 'ws'], ['quest', 'quest'], ['questHost', 'host']]);
-        assert.equal(view('bridge.requestTimeout').winner, 'defaults', 'a schema key only the defaults set');
+        assert.equal(view('trail.summary.promptsFilePattern').winner, 'defaults', 'a schema key only the defaults set');
         assert.deepEqual(view('todo.defaultColumns').effective, ['r1', 'r2']);
         assert.deepEqual(layers.find((l) => l.kind === 'quest')?.sections, { telegram: { defaultChatId: 7 } }, 'the subsystem sections, read-only');
         assert.deepEqual(layers.find((l) => l.kind === 'questHost')?.sections, { questRefresh: { panels: { a: 1 } } });
@@ -191,17 +191,17 @@ describe('the layer model of the configuration', () => {
             assert.deepEqual(readLayer(layer).todo.defaultColumns, [...effective, layer], `${layer}: then edited there`);
             // The user-global file lies under the root's, which sets the array too.
             if (layer !== 'userGlobal') { effective = [...effective, layer]; }
-            assert.deepEqual(tc.getTodo().defaultColumns, effective, `${layer}: effective`);
+            assert.deepEqual(tc.getSection<{ defaultColumns?: string[] }>('todo')!.defaultColumns, effective, `${layer}: effective`);
             for (const [k, before] of Object.entries(others)) { assert.equal(fs.readFileSync(files[k], 'utf8'), before, `${layer}: ${k} untouched`); }
         }
         assert.deepEqual(readYaml(t.questFile).telegram, { defaultChatId: 7 }, 'the quest file\'s other sections kept');
         assert.equal(readJson(t.rootFile).rootOnly, 1, 'the root file\'s other keys kept');
         // Remove: back to the inherited value, layer by layer from the top.
         tc.writeLayer('questHost', { op: 'remove', path: ['todo', 'defaultColumns'] });
-        assert.deepEqual(tc.getTodo().defaultColumns, ['r1', 'r2', 'root', 'workspace', 'quest']);
+        assert.deepEqual(tc.getSection<{ defaultColumns?: string[] }>('todo')!.defaultColumns, ['r1', 'r2', 'root', 'workspace', 'quest']);
         assert.equal(readYaml(t.hostFile).config.todo, undefined, 'the emptied object pruned');
         for (const layer of ['quest', 'workspace', 'root'] as const) { tc.writeLayer(layer, { op: 'remove', path: ['todo', 'defaultColumns'] }); }
-        assert.deepEqual(tc.getTodo().defaultColumns, ['r1', 'r2', 'userGlobal'], 'the user-global value shows again');
+        assert.deepEqual(tc.getSection<{ defaultColumns?: string[] }>('todo')!.defaultColumns, ['r1', 'r2', 'userGlobal'], 'the user-global value shows again');
         // Refused.
         assert.throws(() => tc.writeLayer('quest', { op: 'set', path: ['compaction', 'compactionModel'], value: 'localLlm:x' }), /workspace's alone/);
         assert.throws(() => tc.writeLayer('defaults' as never, { op: 'set', path: ['x'], value: 1 }), /not written here/);

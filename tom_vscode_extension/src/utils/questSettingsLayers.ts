@@ -38,6 +38,8 @@ export interface QuestSettingSpec {
     title: string;
     /** The files of its quest and host layers, for the notes. */
     files: { quest: string; questHost: string };
+    /** What the setting configures and how it relates (its section's `?` button). */
+    help: string;
     fields: QuestSettingField[];
     defaults: Record<string, unknown>;
 }
@@ -46,40 +48,43 @@ export const QUEST_SETTINGS: readonly QuestSettingSpec[] = [
     {
         id: 'telegram',
         title: 'Telegram',
+        help: 'The quest\'s Telegram bot: questions, notifications and remote prompts reach you on Telegram. The chat id and the allowed users are the quest\'s (every host); whether this host runs the bot, starts it with the window and which variable holds its token are this host\'s. tomAi_notifyUser and the asking tools use it when it is set up.',
         files: { quest: 'extension_config.<quest>.yaml, section telegram', questHost: 'extension_config.<host>.<quest>.yaml, section telegram' },
         fields: [
             { name: 'enabled', title: 'Enabled', type: 'boolean', hostOnly: true, description: 'Whether this host runs the quest\'s bot.' },
-            { name: 'autostart', title: 'Start with the window', type: 'boolean', hostOnly: true },
+            { name: 'autostart', title: 'Start with the window', type: 'boolean', hostOnly: true, description: 'Start this host\'s bot when the window opens.' },
             { name: 'botTokenEnv', title: 'Bot token variable', type: 'string', hostOnly: true, description: 'The environment variable holding the bot token (never the token).' },
             { name: 'defaultChatId', title: 'Chat id', type: 'integer', description: 'The chat the bot writes to; also an allowed user.' },
-            { name: 'allowedUserIds', title: 'Allowed user ids', type: 'array', itemType: 'integer' },
-            { name: 'pollIntervalMs', title: 'Poll interval (ms)', type: 'integer' },
+            { name: 'allowedUserIds', title: 'Allowed user ids', type: 'array', itemType: 'integer', description: 'The Telegram users whose messages the bot accepts, besides the chat id.' },
+            { name: 'pollIntervalMs', title: 'Poll interval (ms)', type: 'integer', description: 'How often the bot asks Telegram for new messages.' },
         ],
         defaults: { enabled: false, autostart: false, botTokenEnv: '', defaultChatId: 0, allowedUserIds: [], pollIntervalMs: 2000 },
     },
     {
         id: 'chatQuestions',
         title: 'Chat questions',
+        help: 'How long tomAi_askUser and the other asking tools block the queue waiting for your answer, and the reply sent when that wait runs out. 0: they wait until you answer.',
         files: { quest: 'extension_config.<quest>.yaml, section chatQuestions', questHost: 'chat-questions.<host>.<quest>.yaml' },
         fields: [
             { name: 'maxWaitMinutes', title: 'Longest wait (minutes)', type: 'integer', description: 'How long an ask may block the queue; 0 waits until the user answers.' },
-            { name: 'fallbackPrompt', title: 'Reply when it times out', type: 'string', multiline: true },
+            { name: 'fallbackPrompt', title: 'Reply when it times out', type: 'string', multiline: true, description: 'The answer an ask gets when its wait (Longest wait) runs out.' },
         ],
         defaults: { maxWaitMinutes: 0, fallbackPrompt: 'The user didn\'t answer. Please follow your recommendations.' },
     },
     {
         id: 'mcpServer',
         title: 'MCP server',
+        help: 'The quest\'s standalone MCP server, which offers the extension\'s tools to other MCP clients (Claude Code, Claude Desktop): whether it runs, where it listens, the bearer token\'s variable and which tools it offers. Whether this host starts it with the window is this host\'s.',
         files: { quest: 'extension_config.<quest>.yaml, section mcpServer', questHost: 'extension_config.<host>.<quest>.yaml, section mcpServer' },
         fields: [
-            { name: 'enabled', title: 'Enabled', type: 'boolean' },
-            { name: 'autostart', title: 'Start with the window', type: 'boolean', hostOnly: true },
-            { name: 'host', title: 'Bind address', type: 'string' },
-            { name: 'basePort', title: 'First port', type: 'integer' },
+            { name: 'enabled', title: 'Enabled', type: 'boolean', description: 'Whether the quest has an MCP server.' },
+            { name: 'autostart', title: 'Start with the window', type: 'boolean', hostOnly: true, description: 'Start this host\'s MCP server when the window opens.' },
+            { name: 'host', title: 'Bind address', type: 'string', description: 'The address the server listens on (0.0.0.0: every interface).' },
+            { name: 'basePort', title: 'First port', type: 'integer', description: 'The first port tried; the next free one is taken when it is in use.' },
             { name: 'apiKeyEnv', title: 'API key variable', type: 'string', description: 'The environment variable holding the inbound bearer token.' },
-            { name: 'allowWriteWithoutAuth', title: 'Write tools without a key', type: 'boolean' },
-            { name: 'toolsMode', title: 'Tools', type: 'string', enum: ['all', 'readonly', 'custom'] },
-            { name: 'enabledTools', title: 'Enabled tools (custom)', type: 'array', itemType: 'string' },
+            { name: 'allowWriteWithoutAuth', title: 'Write tools without a key', type: 'boolean', description: 'Offer the writing tools also to clients without the bearer token.' },
+            { name: 'toolsMode', title: 'Tools', type: 'string', enum: ['all', 'readonly', 'custom'], description: 'Which tools the server offers: all, the read-only ones, or the list of Enabled tools.' },
+            { name: 'enabledTools', title: 'Enabled tools (custom)', type: 'array', itemType: 'string', description: 'The tools offered when Tools is custom.' },
         ],
         defaults: { enabled: false, autostart: false, host: '0.0.0.0', basePort: 19920, apiKeyEnv: '', allowWriteWithoutAuth: false, toolsMode: 'all', enabledTools: [] },
     },
@@ -131,7 +136,7 @@ export function questFieldSchema(field: QuestSettingField): KeySchemaInfo {
     return {
         type: field.type,
         title: field.title,
-        ...(field.description ? { description: field.description } : {}),
+        ...(field.description ? { description: field.description, help: field.description } : {}),
         ...(field.enum ? { enum: field.enum } : {}),
         ...(field.itemType ? { itemType: field.itemType } : {}),
         ...(field.multiline ? { multiline: true } : {}),

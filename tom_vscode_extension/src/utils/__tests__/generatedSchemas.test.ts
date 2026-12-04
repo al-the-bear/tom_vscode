@@ -189,13 +189,13 @@ describe('the generated schemas in the top .tom', () => {
         put(path.join(ROOT, 'c', 'u.yaml'), 'todo:\n  defaultColumns: [from-root-named]\n');
         put(path.join(CONTAINER, 'd', 'u.yaml'), 'todo:\n  defaultColumns: [from-ws-named]\n');
         fs.writeFileSync(cfgFile, JSON.stringify({ userConfigPath: '${tomRoot}/c/u.yaml' }));
-        assert.deepEqual(read().getTodo().defaultColumns, ['from-root-named'], 'the overlay read from the named place');
+        assert.deepEqual(read().getSection<{ defaultColumns?: string[] }>('todo')!.defaultColumns, ['from-root-named'], 'the overlay read from the named place');
         fs.writeFileSync(wsFile, JSON.stringify({ userConfigPath: '${workspaceFolder}/d/u.yaml' }));
         const c = read();
         assert.equal(c.userGlobalConfigPath, path.join(CONTAINER, 'd', 'u.yaml'), 'the workspace layer over the root\'s');
-        assert.deepEqual(c.getTodo().defaultColumns, ['from-ws-named']);
+        assert.deepEqual(c.getSection<{ defaultColumns?: string[] }>('todo')!.defaultColumns, ['from-ws-named']);
         fs.writeFileSync(path.join(CONTAINER, 'd', 'u.yaml'), 'todo:\n  defaultColumns: [edited]\n');
-        assert.deepEqual(c.getTodo().defaultColumns, ['edited'], 'a hand edit of the named overlay is seen');
+        assert.deepEqual(c.getSection<{ defaultColumns?: string[] }>('todo')!.defaultColumns, ['edited'], 'a hand edit of the named overlay is seen');
         fs.rmSync(wsFile);
         fs.writeFileSync(cfgFile, '{}');
         const schema = JSON.parse(fs.readFileSync(path.join(EXT, 'src', 'config', 'tom_vscode_extension.schema.json'), 'utf8'));

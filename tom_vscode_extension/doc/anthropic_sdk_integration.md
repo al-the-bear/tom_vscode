@@ -1095,7 +1095,7 @@ type AnthropicProfile = AnthropicProfileTemplate;
 | `handlers/localLlm-handler.ts` | Wire `summary`/`trim_and_summary`/`llm_extract` to shared module |
 | `types/webviewMessages.ts` | Add anthropic + approval + memory message types |
 | `extension.ts` | Register anthropic manager, memory service |
-| `tom_vscode_extension.json` _(schema)_ | Add `anthropic`, `compaction`, `memory` sections; add `trail.raw.paths.anthropic` |
+| `tom_vscode_extension.json` *(schema)* | Add `anthropic`, `compaction`, `memory` sections; add `trail.raw.paths.anthropic` |
 | `_ai/trail/anthropic/` | **New** subsystem folder (created on first use, same structure as existing subsystems) |
 | `_ai/quests/{quest}/memory/` | **New** folder (created on first write) |
 
@@ -1194,8 +1194,7 @@ type AnthropicProfile = AnthropicProfileTemplate;
   "compactionMaxRounds": 1,
   "maxHistoryTokens": 8000,
   "toolTrailMaxResultChars": 500,
-  "toolTrailKeepRounds": 2,
-  "backgroundExtractionEnabled": true
+  "toolTrailKeepRounds": 2
 }
 ```
 
@@ -1292,7 +1291,7 @@ The following were open during design and have been resolved in this document:
 
 ### Still open
 
-_All open questions have been resolved. See "Decided" list above._
+*All open questions have been resolved. See "Decided" list above.*
 
 ---
 
@@ -1822,7 +1821,7 @@ The following subsystems remain in-extension and apply to both transports unchan
 - **`history-compaction.ts` invocations** for this configuration — the SDK compacts.
 - **Prompt-caching segment logic** (`buildSystemSegments` / `buildSystemParam` cache_control path) — the SDK caches.
 - **Manual tool-use `while (turn < maxRounds)` loop** in `AnthropicHandler.send()` — replaced with `for await (const msg of query(...))`.
-- **System-prompt memory injection** (§5.2) — the agent pulls memory through `tomAi_readMemory` / `tomAi_listMemory` on demand. The memory _tools_ remain; only the injection into the system prompt is dropped.
+- **System-prompt memory injection** (§5.2) — the agent pulls memory through `tomAi_readMemory` / `tomAi_listMemory` on demand. The memory *tools* remain; only the injection into the system prompt is dropped.
 
 Cross-configuration memory writes and background memory extraction (§6 `llm_extract`) are likewise unnecessary on the `agentSdk` path — the SDK's own session handling covers the summarize-then-inject loop. They are not invoked when `transport === 'agentSdk'`.
 
@@ -1861,7 +1860,7 @@ Two fallbacks prevent a hang:
 
 Cancellation and the end of the stream always close the channel. If a `tomAi_*` call still fails this way, the Tom Tool Log records `[agent-sdk] tom-ai unreachable: <tool> in request <id> — input open|closed (<reason>)`, and `tom-ai status at init: …` when the server is not connected at startup.
 
-**A resumed session Claude Code no longer has.** Resuming a stored session id can fail with *No conversation found with session ID: <id>* — Claude Code keeps conversations per machine and working directory, while the session files under `_ai/quests/<quest>/history/` travel with the `_ai` sync, so an id written on another host (or before the CLI's own conversation store was cleared) is unknown here. `runAgentSdkQuery` recovers from it once, whatever the profile's retry settings: it reports the id through `onStaleSession` — the handler forgets it wherever a session of the quest holds it (`forgetSessionId` in `src/services/agentSdkSessionStore.ts`: the session's own conversation, an iteration's, a base the session forks from) — and sends the prompt again on a fresh session with the original text. The live trail and the Tom Tool Log say so. A fresh attempt that fails the same way is not recovered again. The new session's id is saved as usual, so the next prompt continues it.
+**A resumed session Claude Code no longer has.** Resuming a stored session id can fail with *No conversation found with session ID: `<id>`* — Claude Code keeps conversations per machine and working directory, while the session files under `_ai/quests/<quest>/history/` travel with the `_ai` sync, so an id written on another host (or before the CLI's own conversation store was cleared) is unknown here. `runAgentSdkQuery` recovers from it once, whatever the profile's retry settings: it reports the id through `onStaleSession` — the handler forgets it wherever a session of the quest holds it (`forgetSessionId` in `src/services/agentSdkSessionStore.ts`: the session's own conversation, an iteration's, a base the session forks from) — and sends the prompt again on a fresh session with the original text. The live trail and the Tom Tool Log say so. A fresh attempt that fails the same way is not recovered again. The new session's id is saved as usual, so the next prompt continues it.
 
 ### 18.6 Auth status indicator
 
@@ -1871,7 +1870,7 @@ The ANTHROPIC/LLM panel toolbar gets a second status dot next to the existing �
 - 🤖 **red** — `claude` binary not found on PATH, or `claude --version` exited non-zero.
 - 🤖 **hidden** — no configuration has `transport: 'agentSdk'` (keeps the toolbar clean for direct-only users).
 
-Detection is a single `child_process.execFile('claude', ['--version'], { timeout: 500 })` at activation and on configuration save. We do _not_ poll or retry — red dot means "reload the window after fixing `claude login`."
+Detection is a single `child_process.execFile('claude', ['--version'], { timeout: 500 })` at activation and on configuration save. We do *not* poll or retry — red dot means "reload the window after fixing `claude login`."
 
 ### 18.7 Event → trail mapping
 
@@ -1894,8 +1893,8 @@ The configuration editor (status page → LLM Configurations → Anthropic) gets
 - Selecting **Direct API** shows all existing fields from Phases 1–5. No change.
 - Selecting **Claude Agent SDK**:
   - Greys out and disables (but preserves values of): `apiKeyEnvVar`, `promptCachingEnabled`, `historyMode`, `maxHistoryTokens`.
-  - Replaces `apiKeyEnvVar` with a read-only label: _"Auth inherited from Claude Code install (see 🤖 dot)."_
-  - Shows a collapsible **Agent SDK** group: `permissionMode` dropdown, `settingSources` tri-checkbox, `maxTurns` number input (placeholder text: _"Leave blank to use `maxRounds`."_).
+  - Replaces `apiKeyEnvVar` with a read-only label: *"Auth inherited from Claude Code install (see 🤖 dot)."*
+  - Shows a collapsible **Agent SDK** group: `permissionMode` dropdown, `settingSources` tri-checkbox, `maxTurns` number input (placeholder text: *"Leave blank to use `maxRounds`."*).
 
 Switching back to **Direct API** restores all previously set direct-only field values — the form never discards data. The `transport` field itself is always visible regardless of selection.
 
@@ -1916,7 +1915,7 @@ Switching back to **Direct API** restores all previously set direct-only field v
 | Context compaction  | Our `history-compaction.ts` (§6)                   | SDK-managed                                   |
 | Prompt caching      | Our `cache_control` logic (§5.2)                   | SDK-managed                                   |
 | Memory injection    | Into system prompt at send time (§5.2)             | Pulled by agent via tools on demand           |
-| Memory writes       | Via `tomAi_*Memory` tools (same for both)         | Via `tomAi_*Memory` tools (same for both)    |
+| Memory writes       | Via `tomAi_*Memory` tools (same for both)          | Via `tomAi_*Memory` tools (same for both)     |
 | Trail entries       | `subsystem: 'anthropic'`                           | `subsystem: 'anthropic'` (same shape)         |
 | Approval gate       | In-handler intercept before `execute()`            | `canUseTool` callback before `execute()`      |
 | Model dropdown      | Live from `anthropic.models.list()` (§2)           | Live from `anthropic.models.list()` (same)    |
