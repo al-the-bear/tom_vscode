@@ -73,6 +73,7 @@ export interface SpecConvertInput {
     overwrite?: boolean;
     dropReview?: boolean;
     dryRun?: boolean;
+    upgradeModelVersion?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -238,7 +239,7 @@ export async function specConvertImpl(deps: SpecToolDeps, input: SpecConvertInpu
         const loaded = loadDocument(deps, input.file);
         const target = resolveInput(deps, input.target ?? defaultConvertTarget(input.file));
         const result = await deps.store.convert(loaded, target, {
-            overwrite: input.overwrite, dropReview: input.dropReview, dryRun: input.dryRun,
+            overwrite: input.overwrite, dropReview: input.dropReview, dryRun: input.dryRun, upgradeModelVersion: input.upgradeModelVersion === true,
         });
         return json({
             ok: true,
@@ -313,8 +314,8 @@ export const SPEC_CONVERT_TOOL: SharedToolDefinition<SpecConvertInput> = {
     name: 'tomAi_specConvert',
     displayName: 'Spec: Convert',
     description:
-        'Write a TomSpecs document in the other format: `*.tomspecs.yaml` → `*.tomspecs.md` or `*.tomspecs.md` → `*.tomspecs.yaml`, stamped '
-        + 'with the current model version. `target` defaults to the same name beside the source; an existing target needs '
+        'Write a TomSpecs document in the other format: `*.tomspecs.yaml` → `*.tomspecs.md` or `*.tomspecs.md` → `*.tomspecs.yaml`, with '
+        + 'the source\'s model stamp (`upgradeModelVersion: true`: the current one). `target` defaults to the same name beside the source; an existing target needs '
         + '`overwrite`. Refused: a source that is read-only (Markdown whose import is not faithful or has parse '
         + 'rejections, or a model version that cannot be edited), a target in the source\'s format, a target dirty in an '
         + 'editor. Markdown has no review pass: a YAML source with review entries is refused (`reviewWouldBeDropped`) '
@@ -331,6 +332,7 @@ export const SPEC_CONVERT_TOOL: SharedToolDefinition<SpecConvertInput> = {
             overwrite: { type: 'boolean', description: 'Replace an existing target. Default false.' },
             dropReview: { type: 'boolean', description: 'Convert YAML with review entries to Markdown anyway (they are not carried). Default false.' },
             dryRun: { type: 'boolean', description: 'Return the diff, write nothing. Default false.' },
+            upgradeModelVersion: { type: 'boolean', description: 'Stamp the target with the model\'s version. Default false: it keeps the source\'s stamp (SOM §4.2).' },
         },
         required: ['file'],
     },

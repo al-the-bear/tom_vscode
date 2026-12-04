@@ -298,8 +298,8 @@ describe('TomSpecs document-set tools', () => {
  *        `diffLinesLeftOut`); nothing to do: `written: false`, `changeCount: 0`, no diff
  *   SW-3 the refusals of the table: setHasMarks (the places counted per document), dirtyInEditor (a read document,
  *        before anything runs), revisionConflict (`expectedRevision`, `expectedRevisions`), readOnly (a Markdown
- *        document), modelTooNew, binaryOutdated, setRefused, usageError, timedOut — none writes; a phase folder without
- *        a step folder is no refusal (the stage needs none)
+ *        document), modelTooNew (also the command's own `notEditable`), binaryOutdated, setRefused, usageError, timedOut —
+ *        none writes; a phase folder without a step folder is no refusal (the stage needs none)
  *   SW-4 prefill: the default target named from the Blueprint's file name, created with its rendition; an existing
  *        target of another root `rootMismatch`; a target appearing while it is staged `exists` (not overwritten)
  *   SW-5 deriveFields: marked by default, signed `agent_<role>` and `at`; `marked: false` writes plain values, no author
@@ -447,6 +447,9 @@ describe('TomSpecs document-set writes', () => {
         assert.equal((await backfill(notRun, { expectedRevision: 'stale' })).code, 'revisionConflict');
         assert.equal((await backfill(notRun, { expectedRevisions: { [`${root}/phase3_detailed_specifications/tom_uam.rsp.tomspecs.yaml`]: 'stale' } })).code, 'revisionConflict');
         assert.equal((await backfill(refused({ refused: { code: 'notYaml', file: 'x.tomspecs.md' } }))).code, 'readOnly');
+        // The clitool's own stamp check (somWriteStamp, vscimpb206): answered as the tool's modelTooNew.
+        const notEditable = await backfill(refused({ refused: { code: 'notEditable', file: 'x.tomspecs.yaml', stamp: '9.0' } }));
+        assert.deepEqual([notEditable.code, notEditable.stamp], ['modelTooNew', '9.0']);
         assert.equal((await backfill(refused({ refused: { refusal: 'twoDocumentsOneRoot', documents: ['tom_uam.sbp.tomspecs.yaml'] } }))).code, 'setRefused');
         assert.equal((await backfill(async () => ({ exitCode: 2, stdout: '', stderr: 'Unknown command: :spec-backfill' }))).code, 'binaryOutdated');
         assert.equal((await backfill(async () => ({ exitCode: 2, stdout: '', stderr: 'error: --path is outside the Blueprint' }))).code, 'usageError');

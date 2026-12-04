@@ -18,7 +18,11 @@
  *
  * Guards (an edit is refused, with the reason, rather than writing a wrong file):
  *   - model version (SOM §4.2): a newer same-major or a cross-major stamp loads
- *     read-only; an older same-major stamp is upgraded when saved;
+ *     read-only; an older same-major stamp is kept when saved — a project
+ *     adopts a newer model at a gate, so a routine edit never moves its
+ *     version (vscimpb206) — and restamped to the model's only on request
+ *     (`upgradeModelVersion`); every write's stamp is the runtime's
+ *     `somWriteStamp`, a never-stamped document getting the model's;
  *   - Markdown fidelity: the import must reproduce the file when rendered
  *     again, must encode as a document (every value placed), and must not put
  *     values where the model has no value leaf. An import defect can re-render
@@ -53,6 +57,7 @@ import {
     specRenditionAnchors,
     SomEditability,
     somEditabilityFor,
+    somWriteStamp,
     staleReviewPaths,
     validateDocument,
     yamlDecode,
@@ -172,6 +177,8 @@ export interface SomSaveOptions {
     expectedRevision?: string;
     /** Compute the new text and the diff, write nothing. */
     dryRun?: boolean;
+    /** Restamp an older-stamped document with the model's version; by default it keeps its own (SOM §4.2, vscimpb206). */
+    upgradeModelVersion?: boolean;
 }
 
 export interface SomSaveResult {
@@ -304,7 +311,7 @@ export class SomDocumentStore {
 
     /**
      * Write `loaded` in the other format at `targetPath` (the format its name
-     * says), stamped with the model version. Refuses a read-only source (its
+     * says), with the source's model stamp ({@link writeStamp}). Refuses a read-only source (its
      * Markdown import is not faithful, or its model version is not editable),
      * a target in the source's own format, an existing target unless
      * `overwrite`, a target dirty in an editor, and — because Markdown has no
@@ -313,7 +320,7 @@ export class SomDocumentStore {
     async convert(
         loaded: LoadedSomDocument,
         targetPath: string,
-        options: { overwrite?: boolean; dropReview?: boolean; dryRun?: boolean } = {},
+        options: { overwrite?: boolean; dropReview?: boolean; dryRun?: boolean; upgradeModelVersion?: boolean } = {},
     ): Promise<{ written: boolean; format: SomDocumentFormat; text: string; revision: string; diff: string; droppedReviewEntries: number }> {
         if (loaded.readOnlyReason) {
             throw new SomDocumentError('readOnly', loaded.readOnlyReason);
@@ -334,9 +341,11 @@ export class SomDocumentStore {
             throw new SomDocumentError('reviewWouldBeDropped',
                 `The source carries ${reviewEntries} review entr${reviewEntries === 1 ? 'y' : 'ies'}, and Markdown has no review pass, so the converted file would not have them. Pass dropReview to convert anyway; the source keeps them.`);
         }
+        // The source's stamp, as a save keeps it (the model's with upgradeModelVersion).
+        const stamp = this.writeStamp(loaded, options.upgradeModelVersion === true);
         const text = format === 'yaml'
-            ? yamlEncode(loaded.document, this.service.metaTree(loaded.root.type), this.service.modelVersion, null)
-            : this.renderInSet(loaded.document, loaded.root, targetPath);
+            ? yamlEncode(loaded.document, this.service.metaTree(loaded.root.type), stamp, null)
+            : this.renderInSet(loaded.document, loaded.root, targetPath).replace(DOCSPEC_HEADER, (_m, schema: string) => `<!-- docspec: ${schema}/${stamp} -->`);
         const before = exists ? this.io.read(targetPath) : '';
         const result = {
             written: false,
@@ -399,12 +408,14 @@ export class SomDocumentStore {
     }
 
     /**
-     * The file text for `loaded` as it stands. `stamp` defaults to the model
-     * version, which is what a save writes; pass the document's own stamp to
-     * reproduce the file unchanged.
+     * The file text for `loaded` as it stands. `stamp` defaults to what a save
+     * writes: the document's own stamp when it may be written (SOM §4.2,
+     * `somWriteStamp`), else the model version.
      */
     render(loaded: LoadedSomDocument, options: { stamp?: string | null } = {}): string {
-        const stamp = options.stamp === undefined ? this.service.modelVersion : options.stamp;
+        const stamp = options.stamp === undefined
+            ? somWriteStamp(this.service.modelVersion, loaded.stamp, true) ?? this.service.modelVersion
+            : options.stamp;
         if (loaded.format === 'yaml') {
             try {
                 return yamlEncode(loaded.document, this.service.metaTree(loaded.root.type), stamp, loaded.review ?? null);
@@ -417,15 +428,17 @@ export class SomDocumentStore {
     }
 
     /**
-     * Write `loaded.document` back to its file, in its format, stamped with the
-     * model version. Refuses (SomDocumentError) a read-only document, a
+     * Write `loaded.document` back to its file, in its format, keeping its model
+     * stamp (the model's version with `upgradeModelVersion`, or for a document
+     * without one; {@link writeStamp}). Refuses (SomDocumentError) a read-only document, a
      * document dirty in an editor, and a file whose revision changed.
      */
     async save(loaded: LoadedSomDocument, options: SomSaveOptions = {}): Promise<SomSaveResult> {
         if (loaded.readOnlyReason) {
             throw new SomDocumentError('readOnly', loaded.readOnlyReason);
         }
-        const text = this.keepLayout(loaded, this.render(loaded));
+        const stamp = this.writeStamp(loaded, options.upgradeModelVersion === true);
+        const text = this.keepLayout(loaded, this.render(loaded, { stamp }), stamp);
         const written = await this.writeText(loaded.filePath, text, {
             baseRevision: loaded.revision,
             expectedRevision: options.expectedRevision,
@@ -441,9 +454,23 @@ export class SomDocumentStore {
         if (!written.written) { return result; }
         loaded.text = text;
         loaded.revision = written.revision;
-        loaded.stamp = this.service.modelVersion;
-        loaded.editability = SomEditability.editable;
+        loaded.stamp = stamp;
+        loaded.editability = somEditabilityFor(this.service.modelVersion, stamp);
         return result;
+    }
+
+    /**
+     * The stamp a write of `loaded` carries (SOM §4.2, the runtime's `somWriteStamp`): its own when it is stamped
+     * and editable, the model's with `upgrade` or when it has none. A stamp that may not be written is the
+     * read-only refusal.
+     */
+    private writeStamp(loaded: LoadedSomDocument, upgrade: boolean): string {
+        const stamp = somWriteStamp(this.service.modelVersion, loaded.stamp, !upgrade);
+        if (stamp === null) {
+            throw new SomDocumentError('readOnly', this.readOnlyReason(loaded.editability, loaded.stamp, [], [])
+                ?? `The document's model stamp '${loaded.stamp}' may not be written by this extension's model ${this.service.modelVersion} (SOM §4.2).`);
+        }
+        return stamp;
     }
 
     /**
@@ -452,7 +479,7 @@ export class SomDocumentStore {
      * without a document yet, and whenever the merged text would not decode to
      * the same document.
      */
-    private keepLayout(loaded: LoadedSomDocument, encoded: string): string {
+    private keepLayout(loaded: LoadedSomDocument, encoded: string, stamp: string): string {
         if (loaded.format !== 'yaml' || !loaded.text) { return encoded; }
         const meta = this.service.metaTree(loaded.root.type);
         const holdsTheDocument = (text: string): boolean => {
@@ -469,7 +496,7 @@ export class SomDocumentStore {
         let before: string | undefined;
         try {
             const original = yamlDecode(loaded.text, meta);
-            before = yamlEncode(original.document, meta, this.service.modelVersion, original.review ?? null);
+            before = yamlEncode(original.document, meta, stamp, original.review ?? null);
         } catch {
             before = undefined;
         }

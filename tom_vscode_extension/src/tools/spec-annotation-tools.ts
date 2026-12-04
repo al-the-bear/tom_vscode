@@ -697,6 +697,8 @@ export async function specRemoveAllAnnotationsImpl(deps: SpecToolDeps, input: Sp
 
 const NOTATION =
     ' Notation (SOM §11.9): comment `> ⬆️ **C-12** (author, change time): text`; question `> **❓ BQ-81 — topic:** …` with options and `> **Answer:**`; inline marks `{++…++}` `{--…--}` `{~~…~>…~~}` `{==…==}{>>…<<}` `{>>…<<}`; a change comment `{>>[~~…~>…~~] …<<}` quotes its change.';
+/** FIRST_LOOK, short: the two insert tools carry the notation and the paragraph rules, which leave no room for it (TD-3). */
+const PATHS_FIRST = ' Paths and editability: tomAi_specOutline.';
 const PARAGRAPHS =
     'Paragraphs are the value\'s blank-line separated blocks, from 0 (-1 = the start); or name one by `afterTextStart` / `afterTextContains` (no match, or more than one, is refused with the candidates).';
 const ANCHOR_PARAMS = {
@@ -754,7 +756,7 @@ const AT_PARAM = {
 export const SPEC_INSERT_COMMENT_TOOL = editTool<SpecInsertCommentInput>(
     { name: 'tomAi_specInsertComment', displayName: 'Spec: Insert Comment' },
     'Insert a reviewer comment `> ⬆️ **C-<n>** (author, time): text` after a paragraph; its id `id` or the next free one (answered). '
-    + 'Signed `agent_<role>` by default; `___check here___` + why flags what needs the reviewer. ' + PARAGRAPHS + NOTATION + FIRST_LOOK + RESULT_NOTE,
+    + 'Signed `agent_<role>` by default; `___check here___` + why flags what needs the reviewer. ' + PARAGRAPHS + NOTATION + PATHS_FIRST + RESULT_NOTE,
     {
         ...EDIT_PARAMS, ...TARGET_PARAMS,
         afterParagraph: { type: 'number', description: 'The paragraph (0-based) the comment follows; -1 for the start of the value.' },
@@ -770,7 +772,7 @@ export const SPEC_INSERT_COMMENT_TOOL = editTool<SpecInsertCommentInput>(
 
 export const SPEC_INSERT_QUESTION_TOOL = editTool<SpecInsertQuestionInput>(
     { name: 'tomAi_specInsertQuestion', displayName: 'Spec: Insert Question' },
-    'Insert a question block (SOM §11.9.2) after a comment (`afterComment`) or a paragraph of the value at `path`; the runtime writes the header, the options (the recommended one bold) and an empty `> **Answer:**`. ' + PARAGRAPHS + NOTATION + FIRST_LOOK + RESULT_NOTE,
+    'Insert a question block (SOM §11.9.2) after a comment (`afterComment`) or a paragraph of the value at `path`; the runtime writes the header, the options (the recommended one bold) and an empty `> **Answer:**`. ' + PARAGRAPHS + NOTATION + PATHS_FIRST + RESULT_NOTE,
     {
         ...EDIT_PARAMS, ...TARGET_PARAMS,
         question: QUESTION_SCHEMA,

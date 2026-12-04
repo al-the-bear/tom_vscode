@@ -26,6 +26,8 @@
  *          refused; the batch's `setUnits` op; units naming no declared unit introduce `unknownUnit`
  *   SE-20  the five validation phase-8 codes surface through the edit tools' `validation` and tomAi_specValidate:
  *          unknownUnit, unitsUnrouted, duplicateUnitId, unitBuildsNothing, unitAreaMalformed
+ *   SE-21  an older-stamped document (a gate-versioned project, vscimpb206) edited with a marked setContent keeps its
+ *          stamp, YAML and the Markdown header alike, and validates as before; `upgradeModelVersion: true` restamps it
  *   SE-18  addNode with a headline (vscimpa9): one call adds a populated, headlined item; a headline with a line
  *          break (it would break the Markdown heading) refuses the whole add, and setHeadline refuses it too
  */
@@ -38,7 +40,7 @@ import * as path from 'path';
 
 import { installVscodeStub } from './_vscode-stub.js';
 import { withTiming } from './_timing.js';
-import { withStamp } from './_somSamples.js';
+import { olderSameMajor, withStamp } from './_somSamples.js';
 installVscodeStub({});
 
 import { SomModelService } from '../../services/som-model-service.js';
@@ -325,6 +327,35 @@ describe('TomSpecs edit tools', () => {
         // So is a document stamped with a newer model version.
         fs.writeFileSync(path.join(ws, 'newer.tomspecs.yaml'), withStamp(MERIDIAN_YAML, '1.99'));
         assert.equal((await run(specSetContentImpl, { file: 'newer.tomspecs.yaml', path: 'SBP/content', text: 'x' })).code, 'readOnly');
+    });
+
+    test('SE-21: an older stamp is kept; upgradeModelVersion restamps', async () => {
+        const older = olderSameMajor(service.modelVersion);
+        fs.writeFileSync(path.join(ws, 'gate.tomspecs.yaml'), withStamp(MERIDIAN_YAML, older));
+        fs.writeFileSync(path.join(ws, 'current.tomspecs.yaml'), MERIDIAN_YAML);
+        const edit = { path: 'SBP/content', text: 'A summary under review.', marked: true, author: 'agent_test' };
+        const dry = await run(specSetContentImpl, { file: 'gate.tomspecs.yaml', ...edit, dryRun: true });
+        assert.equal(dry.ok, true, JSON.stringify(dry));
+        assert.ok(!/^[-+]modelVersion/m.test(dry.diff), 'the dry run shows no stamp change');
+        const r = await run(specSetContentImpl, { file: 'gate.tomspecs.yaml', ...edit });
+        assert.equal(r.ok, true, JSON.stringify(r));
+        assert.match(read('gate.tomspecs.yaml'), new RegExp(`^modelVersion: "${older.replace('.', '\\.')}"$`, 'm'), 'the stamp is kept');
+        assert.match(read('gate.tomspecs.yaml'), /\{\+\+|\{~~/, 'written as a marked change');
+        // It validates as the same edit does on a document at the model's stamp.
+        await run(specSetContentImpl, { file: 'current.tomspecs.yaml', ...edit });
+        const verdict = async (file: string) => { const v = await run(specValidateImpl, { file }); return [v.passed, (v.violations ?? []).map((x: Json) => x.code).sort()]; };
+        assert.deepEqual(await verdict('gate.tomspecs.yaml'), await verdict('current.tomspecs.yaml'));
+        // On request: restamped.
+        const up = await run(specSetContentImpl, { file: 'gate.tomspecs.yaml', path: 'SBP/content', text: 'Adopted.', upgradeModelVersion: true });
+        assert.equal(up.ok, true, JSON.stringify(up));
+        assert.match(read('gate.tomspecs.yaml'), new RegExp(`^modelVersion: "${service.modelVersion.replace('.', '\\.')}"$`, 'm'), 'restamped');
+
+        // Markdown: the docspec header keeps the document's version.
+        fs.writeFileSync(path.join(ws, 'gate.tomspecs.md'), withStamp(MERIDIAN_MD, older));
+        const md = await run(specSetContentImpl, { file: 'gate.tomspecs.md', path: 'SBP/content', text: 'Markdown summary.' });
+        assert.equal(md.ok, true, JSON.stringify(md));
+        const header = read('gate.tomspecs.md').split('\n')[0];
+        assert.ok(header.endsWith(`/${older} -->`), `the header keeps ${older}: ${header}`);
     });
 
     test('SE-16: all eleven need approval and stay outside the MCP read-only floor', () => {

@@ -29,6 +29,8 @@ export interface SpecEditOptions {
     expectedRevision?: string;
     /** Compute the result and the diff; write nothing. */
     dryRun?: boolean;
+    /** Restamp an older-stamped document with the model's version; by default it keeps its own (SOM §4.2, vscimpb206). */
+    upgradeModelVersion?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -101,7 +103,7 @@ export async function runEdit(
         const after = validateDocument(model, loaded.document);
         const beforeKeys = new Set(before.map(errorKey));
         const afterKeys = new Set(after.map(errorKey));
-        const saved = await deps.store.save(loaded, { expectedRevision: options.expectedRevision, dryRun: options.dryRun });
+        const saved = await deps.store.save(loaded, { expectedRevision: options.expectedRevision, dryRun: options.dryRun, upgradeModelVersion: options.upgradeModelVersion === true });
         return json({
             ok: true,
             written: saved.written,
@@ -195,9 +197,10 @@ export const EDIT_PARAMS = {
     file: FILE_PARAM,
     expectedRevision: { type: 'string', description: 'The `revision` from the last read; the edit is refused when the file has changed since.' },
     dryRun: { type: 'boolean', description: 'Return the result and a unified `diff` without writing. Default false.' },
+    upgradeModelVersion: { type: 'boolean', description: 'Restamp an older-stamped document with the model\'s version. Default false: it keeps its own stamp (SOM §4.2), as a project adopts a newer model at a gate.' },
 };
 export const RESULT_NOTE =
-    ' Answers `{ok, written, revision, validation: {introduced, resolved, underPath, total}}` (`diff` on a dry run); a refused edit writes nothing (`{ok:false, code, error}`), and the document must be editable (`readOnlyReason` in tomAi_specOutline). ' + UNRESOLVED_NOTE + BATCH_HINT;
+    ' Answers `{ok, written, revision, validation: {introduced, resolved, underPath, total}}` (`diff` on a dry run); a refused edit writes nothing (`{ok:false, code, error}`), and the document must be editable (`readOnlyReason` in tomAi_specOutline); an older model stamp is kept (`upgradeModelVersion: true` restamps). ' + UNRESOLVED_NOTE + BATCH_HINT;
 
 /**
  * One edit tool. The `{ name, displayName }` literal keeps `name: 'tomAi_…'`

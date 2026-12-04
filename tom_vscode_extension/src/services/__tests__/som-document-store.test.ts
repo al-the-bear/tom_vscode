@@ -10,9 +10,10 @@
  *   SD-3   the review pass: absent stays absent, `review: {}` stays, entries stay
  *   SD-3b  the pass's presence is the runtime's decode, not a text match: a quoted `"review": {}` key survives a save,
  *          written as the file wrote it (a save keeps the file's layout where nothing changed)
- *   SD-4   save writes the file, stamps the model version, returns the revision
+ *   SD-4   save writes the file, keeps an older document's stamp (vscimpb206; `upgradeModelVersion` restamps it),
+ *          returns the revision
  *   SD-5   a file changed since load is never overwritten (revision conflict)
- *   SD-6   dryRun writes nothing and returns the diff
+ *   SD-6   dryRun writes nothing and returns the diff (the stamp line only with `upgradeModelVersion`)
  *   SD-7   a document dirty in an editor is refused
  *   SD-8   a newer same-major stamp and a cross-major stamp load read-only
  *   SD-9   the Meridian Markdown imports faithfully (tom_specs qrb8 fixed); a non-canonical file loads read-only
@@ -151,21 +152,31 @@ describe('SomDocumentStore', () => {
         }
     });
 
-    test('SD-4: save writes, stamps the model version and returns the new revision', async () => {
+    test('SD-4: save writes, keeps an older stamp and returns the new revision', async () => {
         const s = store();
-        const p = write('sd4.tomspecs.yaml', withStamp(MERIDIAN_YAML, olderSameMajor(service.modelVersion)));
+        const older = olderSameMajor(service.modelVersion);
+        const p = write('sd4.tomspecs.yaml', withStamp(MERIDIAN_YAML, older));
         const doc = s.load(p);
         SpecEditor.forModel(doc.document, service.model).setValue('SBP/content', 'Replaced summary.');
         const result = await s.save(doc);
         assert.equal(result.written, true);
         const onDisk = fs.readFileSync(p, 'utf8');
         assert.equal(onDisk, result.text);
-        assert.match(onDisk, new RegExp(`modelVersion: "${service.modelVersion}"`), 'the stamp is upgraded on save');
+        assert.match(onDisk, new RegExp(`modelVersion: "${older}"`), 'the document keeps its stamp');
+        assert.equal(doc.stamp, older, 'the loaded document carries what was written');
         const again = s.load(p);
         assert.equal(again.document.content('SBP/content'), 'Replaced summary.');
         assert.equal(again.revision, result.revision);
         assert.equal(doc.revision, result.revision, 'the loaded document follows its own save');
         assert.ok(!fs.readdirSync(tmp).some((f) => f.includes('.tmp-')), 'no temp file left behind');
+        assert.equal(again.stamp, older);
+        assert.equal(again.readOnlyReason, null, 'still editable');
+        // On request: restamped with the model version.
+        SpecEditor.forModel(again.document, service.model).setValue('SBP/content', 'Upgraded.');
+        const upgraded = await s.save(again, { upgradeModelVersion: true });
+        assert.match(fs.readFileSync(p, 'utf8'), new RegExp(`modelVersion: "${service.modelVersion}"`), 'upgradeModelVersion restamps');
+        assert.match(upgraded.text, /Upgraded\./);
+        assert.equal(again.stamp, service.modelVersion);
     });
 
     test('SD-5: a file changed since load is never overwritten', async () => {
@@ -184,7 +195,7 @@ describe('SomDocumentStore', () => {
 
     test('SD-6: dryRun writes nothing and returns the diff', async () => {
         const s = store();
-        // An older stamp, so the diff also shows the upgrade a save would write.
+        // An older stamp: a save keeps it, so only the edit is in the diff; with upgradeModelVersion the stamp line too.
         const older = olderSameMajor(service.modelVersion);
         const original = withStamp(MERIDIAN_YAML, older);
         const p = write('sd6.tomspecs.yaml', original);
@@ -194,8 +205,11 @@ describe('SomDocumentStore', () => {
         assert.equal(result.written, false);
         assert.equal(fs.readFileSync(p, 'utf8'), original);
         assert.match(result.diff, /^\+ {6}Dry run\.$/m);
-        assert.ok(result.diff.includes(`-modelVersion: "${older}"`), 'the old stamp goes');
-        assert.ok(result.diff.includes(`+modelVersion: "${service.modelVersion}"`), 'the model version comes');
+        assert.ok(!/^[-+]modelVersion/m.test(result.diff), 'the stamp stays');
+        const upgrade = await s.save(doc, { dryRun: true, upgradeModelVersion: true });
+        assert.equal(fs.readFileSync(p, 'utf8'), original);
+        assert.ok(upgrade.diff.includes(`-modelVersion: "${older}"`), 'upgradeModelVersion: the old stamp goes');
+        assert.ok(upgrade.diff.includes(`+modelVersion: "${service.modelVersion}"`), 'the model version comes');
     });
 
     test('SD-7: a document dirty in an editor is refused', async () => {

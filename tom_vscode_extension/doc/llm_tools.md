@@ -645,10 +645,18 @@ enum name outside its domain, a child the model does not allow, or a section id
 that breaks its pattern or collides is refused, and a refused edit writes
 nothing. Each call loads, edits and saves the file in its own format. It takes
 `expectedRevision` (refused when the file changed since it was read) and
-`dryRun` (returns a `diff`, writes nothing). A YAML file keeps its own layout:
-only the values an edit changes (and the `modelVersion` stamp) are written
-anew; every other key keeps its place and every other value its text and scalar
-style, even in a file another encoder wrote. Large documents work the same: on
+`dryRun` (returns a `diff`, writes nothing). **The model version stamp is
+kept** (SOM §4.2, the runtime's `somWriteStamp`): a document stamped with an
+older model of the same major (a project that adopts a newer model only at a
+gate) keeps its `modelVersion`, and a Markdown document its `<!-- docspec:
+…/<version> -->` header, on every write; `upgradeModelVersion: true` restamps
+it with the model's version. A document without a stamp gets the model's, and a
+newer or another major's stamp stays read-only (`readOnly`). `tomAi_specConvert`
+keeps the source's stamp the same way, and the set writers' own refusal of a
+stamp (`notEditable` from tomspecs) is answered as `modelTooNew`. A YAML file
+keeps its own layout: only the values an edit changes (and the stamp, when it is
+upgraded) are written anew; every other key keeps its place and every other
+value its text and scalar style, even in a file another encoder wrote. Large documents work the same: on
 the 16 MB Tom UAM Blueprint a write tool takes a few seconds.
 
 | Tool | Purpose | Agent SDK | Anthropic API | Local LLM | VS Code LM |

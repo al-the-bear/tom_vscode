@@ -401,6 +401,9 @@ function writeRefusal(deps: SpecToolDeps, run: SpecJsonRun, staged: Array<Staged
             return json({ ...base, code: 'readOnly', reason: 'assembled from fragments', files: Array.isArray(r.files) ? (r.files as unknown[]).map(fileOf) : [] });
         case 'notYaml':
             return json({ ...base, code: 'readOnly', reason: 'not a *.tomspecs.yaml document (Markdown is read, never written)', file: fileOf(r.file) });
+        case 'notEditable':
+            // The clitool's own check of a document's stamp (SOM §4.2, somWriteStamp): answered as the tool's check answers it.
+            return json({ ...base, code: 'modelTooNew', file: fileOf(r.file), stamp: r.stamp ?? null });
         case 'unknownRoot':
             return json({ ...base, code: 'usageError' });
         default:
