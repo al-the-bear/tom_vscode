@@ -18,8 +18,10 @@ import {
     archiveTodos,
     deleteTodos,
     archiveAllCompleted,
+    completionDateOf,
     deleteAllCancelled,
 } from '../todoArchive.js';
+import { todayLocalDate } from '../todoDates.js';
 
 const SCHEMA_LINE = '# yaml-language-server: $schema=../../schemas/yaml/todo.schema.json';
 
@@ -90,6 +92,24 @@ afterEach(() => {
 });
 
 describe('archiveTodos', () => {
+    test('a completed todo is never archived undated (vscimpb205)', () => {
+        // t6: completed, no completed_date, last changed on 2026-03-04 — archived with that date.
+        fs.writeFileSync(sourceFile, SOURCE_YAML.replace('updated: "2026-01-10"', [
+            '  - id: t6', '    description: Completed without a date', '    status: completed', '    updated: 2026-03-04T18:20:00+01:00',
+            'updated: "2026-01-10"',
+        ].join('\n')), 'utf8');
+        const res = archiveTodos(sourceFile, ['t1', 't4', 't6']);
+        assert.deepEqual(res.moved, ['t1', 't4', 't6']);
+        const target = readTodoMap(res.targetFile);
+        assert.equal(String(target['t1'].completed_date), '2026-02-01', 'a date it has is kept');
+        assert.equal(target['t4'].completed_date, todayLocalDate(), 'no updated: today');
+        assert.equal(target['t6'].completed_date, '2026-03-04', 'its updated date');
+        assert.equal(completionDateOf('2026-03-04'), '2026-03-04');
+        assert.equal(completionDateOf(new Date('2026-05-06T12:00:00Z')), '2026-05-06');
+        assert.equal(completionDateOf('last tuesday'), todayLocalDate(), 'not a date: today');
+        assert.equal(completionDateOf(undefined), todayLocalDate());
+    });
+
     test('moves a completed todo to the -archived sibling with an archived stamp', () => {
         const res = archiveTodos(sourceFile, ['t1']);
 

@@ -1133,6 +1133,12 @@ function applyTodoUpdates(
     if (updates.blocked_until !== undefined) { setOrDelete(item, 'blocked_until', updates.blocked_until?.length ? doc.createNode(updates.blocked_until) : undefined); applied.blocked_until = updates.blocked_until; }
     if (updates.decisions !== undefined) { setDecisions(doc, item, updates.decisions); applied.decisions = normaliseTodoDecisions(updates.decisions) ?? []; }
     if (completedDate !== undefined) { setOrDelete(item, 'completed_date', completedDate); applied.completed_date = completedDate; }
+    // Completed without a date (vscimpb205): today's local date, unless the update gives one or the todo has one already.
+    if (updates.status === 'completed' && updates.completed_date === undefined && !item.get('completed_date')) {
+        const today = todayLocalDate();
+        item.set('completed_date', today);
+        applied.completed_date = today;
+    }
     if (updates.completed_by !== undefined) { setOrDelete(item, 'completed_by', updates.completed_by); applied.completed_by = updates.completed_by; }
     if (updates.last_answer !== undefined) {
         // A multi-line answer as a block literal, so the todo file stays readable.

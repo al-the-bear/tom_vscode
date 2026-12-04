@@ -26,6 +26,9 @@
  *        the queue's unblock): written on create and read back (the write is verified), kept by an update that
  *        does not name it, replaced by one that does, removed by []; an entry outside the schema's pattern is
  *        refused with nothing written
+ *   QD-8 `status: completed` through the tool (vscimpb205): without a date it writes today's `completed_date`;
+ *        an explicit one wins; a todo dated already keeps its date when completed again or updated; a
+ *        repeated todo going to `waiting-for-repeat` carries none
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- field names are the todo schema's YAML keys (snake_case) */
@@ -203,5 +206,35 @@ describe('quest-todo writers: schema dates and orchestration fields', () => {
         assert.equal(cleared.ok, true, cleared.error);
         assert.doesNotMatch(raw(), /blocked_until/);
         assert.equal(findTodoById(QUEST, 'b1')?.blocked_until, undefined);
+    });
+
+    test('QD-8: completed fills completed_date when the todo has none', async () => {
+        await call(createQuestTodoImpl(deps, { questId: QUEST, todo: { id: 'c1', description: 'no date given' } }));
+        const done = await call(updateQuestTodoImpl(deps, { questId: QUEST, todoId: 'c1', updates: { status: 'completed' } }));
+        assert.equal(done.ok, true, done.error);
+        assert.equal(done.todo.completed_date, todayLocalDate(), 'today');
+        assert.equal(findTodoById(QUEST, 'c1')?.completed_date, todayLocalDate());
+
+        await call(createQuestTodoImpl(deps, { questId: QUEST, todo: { id: 'c2', description: 'a date given' } }));
+        const given = await call(updateQuestTodoImpl(deps, { questId: QUEST, todoId: 'c2', updates: { status: 'completed', completed_date: '2026-11-30' } }));
+        assert.equal(given.todo.completed_date, '2026-11-30', 'the explicit date wins');
+
+        // Dated already: completed again, or another field updated — the date stays.
+        const again = await call(updateQuestTodoImpl(deps, { questId: QUEST, todoId: 'c2', updates: { status: 'completed', notes: 'again' } }));
+        assert.equal(again.todo.completed_date, '2026-11-30', 'never overwritten');
+        await call(updateQuestTodoImpl(deps, { questId: QUEST, todoId: 'c2', updates: { notes: 'later' } }));
+        assert.equal(findTodoById(QUEST, 'c2')?.completed_date, '2026-11-30');
+
+        // Another status: no date written.
+        await call(createQuestTodoImpl(deps, { questId: QUEST, todo: { id: 'c3', description: 'in progress' } }));
+        const wip = await call(updateQuestTodoImpl(deps, { questId: QUEST, todoId: 'c3', updates: { status: 'in-progress' } }));
+        assert.equal(wip.todo.completed_date, undefined);
+
+        // A repeated todo: completing it waits for its next round, undated.
+        await call(createQuestTodoImpl(deps, { questId: QUEST, todo: { id: 'c4', description: 'weekly', repeat: { rule: 'manual' } } }));
+        const repeated = await call(updateQuestTodoImpl(deps, { questId: QUEST, todoId: 'c4', updates: { status: 'completed' } }));
+        assert.equal(repeated.ok, true, repeated.error);
+        assert.equal(repeated.todo.status, 'waiting-for-repeat');
+        assert.equal(findTodoById(QUEST, 'c4')?.completed_date, undefined);
     });
 });

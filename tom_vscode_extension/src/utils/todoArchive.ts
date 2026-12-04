@@ -46,7 +46,7 @@ import {
     liveTodoFileName,
 } from './todoArchiveNames';
 import { TodoYamlError, loadTodoYaml, parseTodoYaml } from './todoYamlDocument';
-import { todayLocalDate } from './todoDates';
+import { toTodoDate, todayLocalDate } from './todoDates';
 import { writeTodoFileText } from './todoBlockingSync';
 // Registers the write hook that lets blocked todos follow their blockers (vscimpb121).
 import './todoBlockingCascade';
@@ -116,6 +116,15 @@ export function forceBlockStyle(node: unknown): void {
 }
 
 function isoDate(): string {
+    return todayLocalDate();
+}
+
+/** The `completed_date` an undated completed todo is archived with: its `updated` as a date, else today's. */
+export function completionDateOf(updated: unknown): string {
+    const text = updated instanceof Date ? updated.toISOString() : typeof updated === 'string' ? updated : '';
+    if (text) {
+        try { const date = toTodoDate('completed_date', text); if (date) { return date; } } catch { /* not a date: today's */ }
+    }
     return todayLocalDate();
 }
 
@@ -272,6 +281,11 @@ function moveTodosOrThrow(sourceFilePath: string, spec: MoveSpec): TodoMoveResul
         // The queue run's answer is for reading from the live todo; the
         // archive keeps the todo, not the answer (TODO_LAST_ANSWER_FIELD).
         if (spec.stamp === 'archived') { delete plain[TODO_LAST_ANSWER_FIELD]; }
+        // Nothing reaches the archive undated (vscimpb205): a completed todo without `completed_date` gets its
+        // `updated` date (when it was last changed, the closest to its completion), else today's.
+        if (spec.stamp === 'archived' && status === 'completed' && !plain.completed_date) {
+            plain.completed_date = completionDateOf(plain.updated);
+        }
         movedPlain.push(plain);
         moved.push(id);
         removeIdx.push(idx);

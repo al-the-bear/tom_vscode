@@ -966,7 +966,7 @@ export async function updateQuestTodoImpl(deps: QuestTodoToolsDeps, input: Updat
 }
 
 export const UPDATE_QUEST_TODO_DESCRIPTION =
-    'Update fields of a quest todo. **Every field you pass REPLACES the stored value as a whole; nothing is merged or appended**: `notes` and `description` are overwritten, never appended to (read with tomAi_getQuestTodo and send the old text plus the new); `tags`, `dependencies`, `blocked_by`, `blocked_until`, `references` and `decisions` replace the whole list; `scope` replaces the whole object, and so does `on_done`; an empty string or empty list removes the field. Fields you do not pass are kept. `blocking`, `last_answer` and `filed_by` cannot be set. `references` entries are objects; a bare string is rejected. Answers in `decisions[].decision` never change the status: a `decision-needed` todo leaves it only with an explicit `status`. A replacement keeping less than half of a `notes` / `description` text answers a `warning` quoting it.' + DATES_AND_ORCHESTRATION_DOC;
+    'Update fields of a quest todo. **Every field you pass REPLACES the stored value as a whole; nothing is merged or appended**: `notes` and `description` are overwritten, never appended to (send the old text plus the new); `tags`, `dependencies`, `blocked_by`, `blocked_until`, `references` and `decisions` replace the whole list; `scope` replaces the whole object, and so does `on_done`; an empty string or empty list removes the field. Fields you do not pass are kept. `blocking`, `last_answer` and `filed_by` cannot be set. `references` entries are objects; a bare string is rejected. Answers in `decisions[].decision` never change the status: a `decision-needed` todo leaves it only with an explicit `status`. A replacement keeping less than half of a `notes` / `description` text answers a `warning` quoting it. `status: completed` without `completed_date` writes the date of today, unless it has one.' + DATES_AND_ORCHESTRATION_DOC;
 
 export const UPDATE_QUEST_TODO_TOOL: SharedToolDefinition<UpdateQuestTodoInput> = {
     name: 'tomAi_updateQuestTodo',
@@ -1257,7 +1257,7 @@ export const ARCHIVE_QUEST_TODOS_DESCRIPTION =
     'Archive **completed** quest todos by MOVING them from a `*.todo.yaml` ' +
     'file to its `-archived` sibling (first dot-segment suffixed, e.g. ' +
     '`todos.myquest.todo.yaml` → `todos-archived.myquest.todo.yaml`), ' +
-    'stamping each with `archived: <date>`. Only `status: completed` todos ' +
+    'stamping each with `archived: <date>`; one without `completed_date` gets its `updated` date (else today). Only `status: completed` todos ' +
     'are eligible — others are skipped per-id with a reason (use ' +
     '`tomAi_deleteQuestTodos` for non-completed todos). Pass EITHER ' +
     '`todoIds` (explicit) OR `allCompleted: true` (bulk over the file). ' +
