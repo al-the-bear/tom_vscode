@@ -63,9 +63,10 @@ export function standaloneEntries(entries: readonly ZipEntry[]): ZipEntry[] {
 /**
  * The setups of a two-part template (02_wslayout-10, workspace layout BP-22 (a), vscimpb204): a new root with a
  * first workspace folder, a new root alone (`rootOnly`; workspace folders added below it later), a workspace folder
- * in an existing root, a standalone folder (both in one).
+ * in an existing root, a standalone folder (both in one), and a clone of a whole workspace from its repos.yaml
+ * (`clone`, vscimpb204a: utils/workspaceClone.ts).
  */
-export type SetupKind = 'root' | 'rootOnly' | 'workspace' | 'standalone';
+export type SetupKind = 'root' | 'rootOnly' | 'workspace' | 'standalone' | 'clone';
 
 /**
  * The entries of one part of a two-part template, its prefix taken off: the
@@ -115,30 +116,40 @@ export interface AiLinkResult {
     target: string;
 }
 
+/** How a directory link is made: an injectable `fs.symlinkSync` and the platform (tests). */
+export interface DirLinkDeps {
+    symlink?: (target: string, link: string, type?: 'dir' | 'junction') => void;
+    platform?: NodeJS.Platform;
+}
+
 /**
- * Link the workspace folder's `_ai` to the root's: a relative symbolic link;
- * on Windows, where creating one may need a privilege, a junction instead.
- * An `_ai` that is there already is left as it is. Throws when neither works.
+ * Make `link` a link to the folder `target` (relative to the link's own folder, `/` or the platform's separator):
+ * a relative symbolic link; on Windows, where creating one may need a privilege, a junction to the absolute
+ * folder instead. A `link` that is there already is left as it is. Throws when neither works.
  */
-export function linkAi(
-    ws: string,
-    root: string,
-    deps: { symlink?: (target: string, link: string, type?: 'dir' | 'junction') => void; platform?: NodeJS.Platform } = {},
-): AiLinkResult {
+export function makeDirLink(link: string, target: string, deps: DirLinkDeps = {}): AiLinkResult {
     const symlink = deps.symlink ?? ((t, l, type) => fs.symlinkSync(t, l, type));
     const platform = deps.platform ?? process.platform;
-    const link = path.join(ws, '_ai');
-    const target = path.join(root, '_ai');
     try { fs.lstatSync(link); return { link, kind: 'exists', target }; } catch { /* not there: make it */ }
-    const rel = path.relative(ws, target);
     try {
-        symlink(rel, link, 'dir');
-        return { link, kind: 'symlink', target: rel };
+        symlink(target, link, 'dir');
+        return { link, kind: 'symlink', target };
     } catch (err) {
         if (platform !== 'win32') { throw err; }
-        symlink(target, link, 'junction');
-        return { link, kind: 'junction', target };
+        const absolute = path.resolve(path.dirname(link), target);
+        symlink(absolute, link, 'junction');
+        return { link, kind: 'junction', target: absolute };
     }
+}
+
+/** Link `<ws>/_ai` to the Agent State folder `target` (an existing clone, vscimpb204a): {@link makeDirLink}. */
+export function linkAiTo(ws: string, target: string, deps: DirLinkDeps = {}): AiLinkResult {
+    return makeDirLink(path.join(ws, '_ai'), path.relative(ws, target), deps);
+}
+
+/** Link the workspace folder's `_ai` to the root's ({@link linkAiTo} `<root>/_ai`). */
+export function linkAi(ws: string, root: string, deps: DirLinkDeps = {}): AiLinkResult {
+    return linkAiTo(ws, path.join(root, '_ai'), deps);
 }
 
 /**

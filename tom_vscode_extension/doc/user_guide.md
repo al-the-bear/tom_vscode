@@ -24,12 +24,25 @@ Both accordions behave the same: a click on a section's header opens or closes i
   Page, beside **Create new quest**) unpacks the workspace template the VSIX carries — a root part (the
   configuration, the root guidelines with the shared `workspace_agents.md`, CLAUDE.md, AGENTS.md, the `_ai`
   roles, processes, schemas and prompts, the starting quest `tomai_introduction`) and a workspace part (its
-  `.tom`, AGENTS.md, CLAUDE.md, guidelines) — as one of four setups: **a new root with a first workspace
+  `.tom`, AGENTS.md, CLAUDE.md, guidelines) — as one of five setups: **a new root with a first workspace
   folder** (the root in the folder you pick, the workspace folder in a named subfolder, its `_ai` linked to the
   root's), **a new root alone** (the root only; add workspace folders below it later), **a workspace folder in
   an existing root** (refused unless a folder above has `.tom/tom_root.yaml`; its `_ai` linked to the root's;
   then it offers to update the root's guidelines from this template, see *Update Workspace Guidelines* below)
-  or **a standalone workspace folder** (both in one folder, no `tom_root.yaml`). The template carries every
+  or **a standalone workspace folder** (both in one folder, no `tom_root.yaml`), or **Clone a workspace** (below).
+  A new root, a standalone folder and a clone ask where the **Agent State** (`_ai`) comes from: **a new Agent
+  State from the template**, **Clone an existing Agent State repository** (its git URL; cloned into `_ai`, the
+  template's `_ai` files left out), or **Link an existing clone on this machine** (a folder you pick; `_ai` becomes
+  a relative link to it, a junction on Windows). **Clone a workspace** sets up a root from a workspace's repository
+  list (`repos.yaml`): **Clone the root repository** (its URL, an empty folder) or **Start from the template with a
+  repos.yaml** (the template's root part with the list you pick); then the Agent State (the list's `ai` entry is
+  suggested); then the repo-based quests of `_ai/quest_repos/` to check out (all checked); then the repositories of
+  the list to clone, checked are those the chosen quests name (with none named, every entry without `hosts:`). A
+  repository inside another brings that one too; code and forks are cloned on their branch, upstreams detached at
+  their pin, and the list's `links:` (each workspace folder's `_ai`) are made. The setup writes your choices and
+  each step done as it goes (`setup_progress.json` in the extension's global storage): when it was interrupted (the
+  window closed, a clone failed), the next start asks **Continue the setup** — it goes on after the last step done,
+  without asking again, and asks only about files that differ from the template's — or **Start over**. The template carries every
   level's guidelines: the root's shared rules with the files their rule headings point to, and the workspace
   folder's own; it is only built when every rule heading's `[file.md § n]` names a file inside it. Each folder
   set up records what the template wrote of its guidelines (`.tom/workspace_template_files.json`). Every `.code-workspace` it and **Create new quest** write sets `chat.useAgentsMdFile`

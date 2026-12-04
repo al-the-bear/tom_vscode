@@ -289,7 +289,8 @@ describe('Setup New Workspace Folder', () => {
         const original = cmds.registerCommand;
         cmds.registerCommand = (id: string, fn: () => Promise<unknown>) => { registered.set(id, fn); return { dispose: () => undefined }; };
         try {
-            const ctx = { extensionPath: ext, subscriptions: [] as unknown[] };
+            // The setup's progress lives in the extension's global storage (vscimpb204a).
+            const ctx = { extensionPath: ext, globalStorageUri: { fsPath: path.join(SANDBOX, 'globalStorage') }, subscriptions: [] as unknown[] };
             registerSetupWorkspaceFolderCommand(ctx as never);
             assert.equal(ctx.subscriptions.length, 1);
         } finally { cmds.registerCommand = original; }

@@ -215,8 +215,12 @@ function flowMap(value: Record<string, string>): string {
     return doc.toString({ lineWidth: 0 }).trim();
 }
 
-/** The `repositories:` a descriptor keeps when it is rewritten: its own, else the checkout's `quest.yaml`'s. */
-function keptRepositories(aiRoot: string, id: string): string[] {
+/**
+ * The repositories a repo-based quest records (paths of the root's repos.yaml): its descriptor's `repositories:`,
+ * else its checkout's `quest.yaml`'s; [] without either. A descriptor rewritten keeps them; a workspace clone
+ * (utils/workspaceClone.ts) offers them.
+ */
+export function recordedQuestRepositories(aiRoot: string, id: string): string[] {
     for (const file of [questDescriptorFile(aiRoot, id), path.join(questFolder(aiRoot, id), 'quest.yaml')]) {
         try {
             const data = parseDocument(fs.readFileSync(file, 'utf8')).toJS() as { repositories?: unknown } | null;
@@ -252,7 +256,7 @@ export function writeQuestRegistry(aiRoot: string, registry: QuestRegistry): str
     for (const q of registry.quests.filter(isRepoBased)) {
         keep.add(q.id);
         const file = questDescriptorFile(aiRoot, q.id);
-        const text = questDescriptorText(q, registry, keptRepositories(aiRoot, q.id));
+        const text = questDescriptorText(q, registry, recordedQuestRepositories(aiRoot, q.id));
         let before: string | undefined;
         try { before = fs.readFileSync(file, 'utf8'); } catch { /* new */ }
         if (before === text) { continue; }

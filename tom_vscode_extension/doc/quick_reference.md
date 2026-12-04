@@ -173,9 +173,13 @@
 - **Setup New Workspace Folder** (`tomAi.setupWorkspaceFolder`): the
   workspace template into a folder, as a new root with a first workspace
   folder, a new root alone, a workspace folder in an existing root (then the
-  offer to update the root's guidelines) or a standalone folder; an existing
-  file is asked about one by one (Overwrite, Skip, Overwrite All, Skip All,
-  Cancel); then the configuration to adapt and what to open.
+  offer to update the root's guidelines), a standalone folder, or a clone of a
+  workspace from its `repos.yaml` (the root repository or a list with the
+  template, then the repo quests and the repositories to clone, the links);
+  the Agent State from the template, a cloned repository or a linked clone;
+  an existing file is asked about one by one (Overwrite, Skip, Overwrite All,
+  Skip All, Cancel); then the configuration to adapt and what to open. An
+  interrupted setup is offered at the next start: continue or start over.
 - **Update Workspace Guidelines** (`tomAi.updateWorkspaceGuidelines`): the
   analysis (new, newer, changed by you, not in the template), then keep your
   changes (default), overwrite all, or overwrite all and delete unknown

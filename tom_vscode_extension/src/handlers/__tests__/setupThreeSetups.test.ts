@@ -15,7 +15,7 @@
  *   S3-5 the _ai link: a relative symbolic link; on Windows a junction when the symbolic link fails (a mocked
  *        fs.symlinkSync failure); elsewhere the failure stands; an existing _ai is left as it is
  *   S3-6 every new quest's .code-workspace sets chat.useAgentsMdFile (the quest scaffold); the VS Code UI asks the
- *        setup with a quick pick (the four setups) and the name with an input box that refuses a bad one
+ *        setup with a quick pick (the five setups) and the name with an input box that refuses a bad one
  *   S3-7 a new root alone (vscimpb204): root/ into the picked folder, no workspace folder, no name asked, no _ai link;
  *        the introduction quest's .code-workspace written in the root; a workspace folder is added below it later
  *   S3-8 the record (vscimpb204): each folder written into records the template's guideline files it wrote
@@ -244,7 +244,7 @@ describe('Setup New Workspace Folder: the three setups', () => {
     test('S3-6: new quests set chat.useAgentsMdFile; the VS Code UI', async () => {
         const files = questScaffoldFiles('q', 'Q', new Date(2026, 10, 18));
         assert.equal(files.find((f) => f.name === 'q.code-workspace')!.content, questCodeWorkspaceText());
-        assert.deepEqual(SETUP_KIND_ITEMS.map((i) => i.kind), ['root', 'rootOnly', 'workspace', 'standalone']);
+        assert.deepEqual(SETUP_KIND_ITEMS.map((i) => i.kind), ['root', 'rootOnly', 'workspace', 'standalone', 'clone']);
         const ui = vscodeSetupUi();
         quickPickAnswer = { label: SETUP_KIND_ITEMS[2].label, setup: 'workspace' };
         assert.equal(await ui.askSetupKind!(), 'workspace');

@@ -424,7 +424,7 @@ needed.
 In a folder without `.tom/`, the extension's panels offer **Setup new
 workspace folder** (also `@T: Setup New Workspace Folder` and the top of the
 Status Page, beside **Create new quest**): it unpacks the workspace template the VSIX carries
-(`resources/workspace_template.zip`) into a folder you pick or create, as one of four setups:
+(`resources/workspace_template.zip`) into a folder you pick or create, as one of five setups:
 
 - **A new root with a first workspace folder**: the root (`.tom/tom_root.yaml`, the shared guidelines,
   `_ai`) in the folder you pick, the workspace folder in a subfolder you name, its `_ai` a link to the
@@ -434,6 +434,15 @@ Status Page, beside **Create new quest**): it unpacks the workspace template the
 - **A workspace folder in an existing root**: the folder must lie inside a root (else the setup refuses);
   its `_ai` is linked to the root's. Then it offers to update the root's guidelines from this template.
 - **A standalone workspace folder**: root and workspace folder in one, without `tom_root.yaml`.
+- **Clone a workspace**: a root from a workspace's repository list (`repos.yaml`) — its root repository cloned
+  into an empty folder, or the template's root part with a `repos.yaml` you pick; then the repo-based quests you
+  check out and the repositories you clone (checked: those your quests name; a repository inside another brings
+  that one; upstreams at their pin), and the list's `links:` (each workspace folder's `_ai`).
+
+- **The Agent State** of a new root, a standalone folder or a clone comes from the template, from a clone of an
+  existing Agent State repository (its git URL), or from a link to a clone on this machine (a junction on Windows).
+- **An interrupted setup** (the window closed, a clone failed) is offered at the next start: **Continue the
+  setup** goes on after the last step done without asking again, **Start over** forgets it.
 
 - **A folder that is not empty** shows what is in it first; **Set up anyway**
   goes on.
