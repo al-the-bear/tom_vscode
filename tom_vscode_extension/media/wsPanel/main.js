@@ -22,7 +22,7 @@
 // `attachStatusPanelListeners`. Declared here so `no-undef` lint passes.
 /* global vscode, isExpanded, toggleSection, qtHandleMessage,
    attachStatusPanelListeners, docs_getEffectiveGroup, docs_getSelectedFile,
-   docs_updateUI, docs_selectGroup */
+   docs_updateUI, docs_selectGroup, qlogHandleLinkClick */
 
 // Publish the host bridge so the shared completion component
 // (media/shared/completion.js) can reuse it without calling acquireVsCodeApi()
@@ -211,22 +211,42 @@ function deleteDocsFile() {
     vscode.postMessage({ type: 'deleteDocsFile', file: file, group: docs_getEffectiveGroup() });
 }
 
-function openDocsInEditor() {
-    var file = docs_getSelectedFile();
-    if (!file) return;
-    vscode.postMessage({ type: 'openDocsInEditor', file: file, group: docs_getEffectiveGroup() });
-}
+// The Documents pane shows its file rendered (#docs-rendered, by the host's Markdown renderer); Show source in
+// the Documentation toolbar (media/questLogs/main.js) shows the editable text area instead.
+var docsSourceMode = false;
+var docsRenderedHtml = '';
 
-function previewDocs() {
-    var file = docs_getSelectedFile();
-    if (!file) return;
-    vscode.postMessage({ type: 'previewDocsFile', file: file, group: docs_getEffectiveGroup() });
-}
-
-function openDocsExternal() {
+/**
+ * The Documentation toolbar's buttons on the Documents tab (qdocPaneAction, called by media/questLogs/main.js):
+ * `refresh` reads the chosen file again, `openInEditor`, `openInMdBrowser`, `openExternal` open it, `source`
+ * switches between the rendered view and the editable text (`source` true: the text).
+ */
+function qdocPaneAction(tab, action, source) {
+    if (action === 'source') { setDocsSourceMode(!!source); return; }
     var file = docs_getSelectedFile();
     if (!file) { vscode.postMessage({ type: 'showWarning', text: 'No file selected' }); return; }
-    vscode.postMessage({ type: 'openDocsExternal', file: file, group: docs_getEffectiveGroup() });
+    var group = docs_getEffectiveGroup();
+    if (action === 'refresh') { vscode.postMessage({ type: 'loadDocsFile', file: file, group: group }); return; }
+    var type = { openInEditor: 'openDocsInEditor', openInMdBrowser: 'openDocsInMdBrowser', openExternal: 'openDocsExternal' }[action];
+    if (type) { vscode.postMessage({ type: type, file: file, group: group }); }
+}
+
+function setDocsSourceMode(on) {
+    var wasSource = docsSourceMode;
+    docsSourceMode = on;
+    // Back from editing: render what the text area holds now (its save may still be pending).
+    if (wasSource && !on) {
+        var ta = document.getElementById('docs-text');
+        vscode.postMessage({ type: 'renderDocsMarkdown', content: ta ? ta.value : (docsContent || '') });
+    }
+    applyDocsMode();
+}
+
+function applyDocsMode() {
+    var ta = document.getElementById('docs-text');
+    var rendered = document.getElementById('docs-rendered');
+    if (ta) { ta.hidden = !docsSourceMode; }
+    if (rendered) { rendered.hidden = docsSourceMode; }
 }
 
 function updateDocsContent() {
@@ -234,6 +254,11 @@ function updateDocsContent() {
     if (ta) {
         ta.value = docsContent || '';
     }
+    var rendered = document.getElementById('docs-rendered');
+    if (rendered) {
+        rendered.innerHTML = docsRenderedHtml || '<div class="qlog-empty">No file chosen, or the file is empty.</div>';
+    }
+    applyDocsMode();
 }
 
 function onDocsInput() {
@@ -282,6 +307,10 @@ window.addEventListener('message', function(e) {
         // to do here (main.js only owns the docs editor text area).
     } else if (msg.type === 'docsContent') {
         docsContent = msg.content || '';
+        docsRenderedHtml = msg.html || '';
+        updateDocsContent();
+    } else if (msg.type === 'docsRendered') {
+        docsRenderedHtml = msg.html || '';
         updateDocsContent();
     }
 });
@@ -293,6 +322,7 @@ window.addEventListener('message', function(e) {
 function onRenderComplete() {
     if (guidelinesGroups) updateGuidelinesUI();
     if (typeof docs_updateUI === 'function') docs_updateUI();
+    applyDocsMode();
 }
 
 setTimeout(function() {
@@ -315,6 +345,17 @@ setTimeout(function() {
     // main.js only owns the editor text area below.
     var docsText = document.getElementById('docs-text');
     if (docsText) docsText.addEventListener('input', onDocsInput);
+    // The rendered file's links open their targets, relative to the chosen file (qlogHandleLinkClick:
+    // media/questLogs/main.js, inlined ahead of this file).
+    var docsRendered = document.getElementById('docs-rendered');
+    if (docsRendered) {
+        docsRendered.addEventListener('click', function (ev) {
+            qlogHandleLinkClick(ev, docsRendered, function (href) {
+                vscode.postMessage({ type: 'docsOpenLink', href: href, file: docs_getSelectedFile(), group: docs_getEffectiveGroup() });
+            });
+        });
+    }
+    applyDocsMode();
 
     vscode.postMessage({ type: 'getGuidelinesGroups' });
     vscode.postMessage({ type: 'getGuidelinesFiles', group: 'global' });

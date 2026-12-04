@@ -1,0 +1,15 @@
+<!-- The @WS Documentation section (getQuestDocsHtmlFragment, src/handlers/questLogs-handler.ts): the tab strip —
+     Documents, then the quest documents — the toolbar every tab shares, the Documents pane and the file viewer. -->
+<div class="toolbar qlog-toolbar">
+    <div class="qlog-tabs" id="qdoc-tabs">
+        {{TABS}}
+    </div>
+    <button class="icon-btn" id="qdoc-refresh" title="Refresh from disk"><span class="codicon codicon-refresh"></span></button>
+    <button class="icon-btn" id="qdoc-mdbrowser" title="Open in MD Browser"><span class="codicon codicon-preview"></span></button>
+    <button class="icon-btn" id="qdoc-external" title="Open in external viewer"><span class="codicon codicon-link-external"></span></button>
+    <button class="icon-btn qlog-toggle" id="qdoc-source" title="Show source" aria-pressed="false"><span class="codicon codicon-code"></span></button>
+    <button class="icon-btn" id="qdoc-open" title="Open in editor"><span class="codicon codicon-go-to-file"></span></button>
+</div>
+<div class="qdoc-pane" id="qdoc-documents-pane">{{DOCUMENTS}}</div>
+<div class="qlog-body" id="qdoc-body" hidden><div class="qlog-empty">Loading…</div></div>
+<div class="status-bar" id="qdoc-status" hidden>Quest documents</div>

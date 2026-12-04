@@ -1,0 +1,13 @@
+<!-- The Documents pane of the @WS Documentation section (wsPanel-handler.ts): the document picker and its file
+     actions, the chosen file rendered, and its editable text, shown while the Documentation toolbar's Show source
+     is pressed (media/wsPanel/main.js). Opening the file in the editor, the MD Browser or the external viewer is in
+     the Documentation toolbar (media/questLogs/docs.html). -->
+<div class="toolbar">
+    {{PICKER}}
+    <button class="icon-btn" onclick="reloadDocs()" title="Reload the groups and files"><span class="codicon codicon-refresh"></span></button>
+    <button class="icon-btn" onclick="addDocsFile()" title="Add"><span class="codicon codicon-add"></span></button>
+    <button class="icon-btn" onclick="deleteDocsFile()" title="Delete"><span class="codicon codicon-trash"></span></button>
+</div>
+<div class="qlog-body" id="docs-rendered"><div class="qlog-empty">Loading…</div></div>
+<textarea id="docs-text" placeholder="Documentation..." spellcheck="false" data-completion="on" hidden></textarea>
+<div class="status-bar">Documentation viewer</div>

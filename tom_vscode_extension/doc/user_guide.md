@@ -428,12 +428,15 @@ opens this machine's whole trail file.
 
 The Documentation section of @WS has its own sub-tabs:
 
-- **Documents** — the document editor: pick a group (Workspace, Projects)
-  and a file, edit it, open it in an editor or the MD viewer.
-- The quest's documents, read-only like the Logs (the same toolbar, 7 s
-  refresh and 256 KB window): **Quest Progress** (`progress.{quest}.md`),
-  **Quest Overview** (`overview.{quest}.md`), **Quest Notes**
-  (`notes/quest-notes.md`, the quest's default notes file), **Quest Refresh** (`quest_refresh.{quest}.md`),
+- **Documents** — pick a group (Workspace, Projects, a quest — a quest's group
+  also lists every notes file of its `notes/` folder) and a file: it is shown
+  rendered; **Show source** shows its text to edit (saved as you type).
+- The quest's own documents, read-only like the Logs (7 s refresh, 256 KB
+  window): **Quest Progress** (`progress.{quest}.md`), **Quest Overview**
+  (`overview.{quest}.md`), **Short Description** (`short_description.{quest}.md`),
+  **Quest Notes** (`notes/quest-notes.md`, the quest's default notes file),
+  **Open Topics** (`open_topics.{quest}.md`), **References**
+  (`references.{quest}.md`), **Quest Refresh** (`quest_refresh.{quest}.md`),
   **DocUpdate** (`quest_documentation_update.{quest}.md`), **Deferred**
   (`deferred.{quest}.md`), **Q&A** (`qa.{host}.{quest}.md` — this machine's Q&A
   journal: the questions asked of you with your answers, the answers agents gave
@@ -441,6 +444,23 @@ The Documentation section of @WS has its own sub-tabs:
   journals (Deferred, Q&A) are appended to and open at their end; the others open
   at the top. These are one set per quest, shared by every session. Not every quest has
   every document; a missing one is reported in the viewer.
+
+Every tab opens its file **rendered as Markdown**. A link in the rendered text
+opens its target: a web address in the browser, a Markdown file (relative to the
+document) in the MD Browser, any other file in an editor (at the line `#L12`
+names), and `#heading` scrolls to that heading.
+
+One toolbar serves every tab, the Documents tab included:
+
+- **Refresh from disk** reads the file again.
+- **Open in MD Browser** shows it in the MD Browser.
+- **Open in external viewer** opens it in the external Markdown viewer
+  configured under *External applications* (e.g. MarkText).
+- **Show source** (a toggle; pressed while on) shows the plain text — on the
+  Documents tab the text to edit — and back the rendered view. Each tab keeps
+  its own choice while the panel is open.
+- **Open in editor** opens the file in a normal text editor, to change a quest
+  document the tabs only show.
 
 ### Markdown Browser
 

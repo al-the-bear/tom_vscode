@@ -1,5 +1,5 @@
 // @ts-nocheck
-/* global vscode, isExpanded, qlogViewers, tomMdOverlayShow */
+/* global vscode, isExpanded, qlogViewers, tomMdOverlayShow, qdocPaneAction */
 // Quest Logs client script — two read-only viewers: the Logs section of @CHAT
 // (one Anthropic session's files, with a session switch) and the quest-document
 // sub-tabs of the @WS Documentation section. A panel hosts the ones it lists.
@@ -48,6 +48,46 @@ function qlogFormatBytes(bytes) {
     return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
 }
 
+/** A heading's anchor id, as linkResolver.ts textToAnchorId (GitHub / marked) makes it. */
+function qlogAnchorId(text) {
+    return String(text).toLowerCase().trim()
+        .replace(/[^\w\s-]/g, '')
+        .replace(/\s+/g, '-')
+        .replace(/-+/g, '-')
+        .replace(/^-|-$/g, '');
+}
+
+/** Scroll `container` to the element or heading `anchor` names; false when none does. */
+function qlogScrollToAnchor(container, anchor) {
+    if (!container || !anchor) { return false; }
+    var id = String(anchor);
+    try { id = decodeURIComponent(id); } catch (e) { /* as written */ }
+    var target = null;
+    var byId = container.querySelectorAll('[id]');
+    for (var i = 0; i < byId.length && !target; i++) { if (byId[i].id === id) { target = byId[i]; } }
+    var headings = container.querySelectorAll('h1, h2, h3, h4, h5, h6');
+    for (var j = 0; j < headings.length && !target; j++) { if (qlogAnchorId(headings[j].textContent) === qlogAnchorId(id)) { target = headings[j]; } }
+    if (!target) { return false; }
+    if (typeof target.scrollIntoView === 'function') { target.scrollIntoView({ block: 'start' }); }
+    return true;
+}
+
+/**
+ * A click on a link of rendered Markdown in `container`: an `#anchor` scrolls there; any other href (a URL, a file
+ * relative to the document) goes to `open(href)`, which asks the host to open it. `tomai-file:` links and todo
+ * links have handlers of their own. Answers whether the click was such a link.
+ */
+function qlogHandleLinkClick(ev, container, open) {
+    var a = ev.target && ev.target.closest ? ev.target.closest('a[href]') : null;
+    if (!a || !container.contains(a) || a.hasAttribute('data-qlog-todo')) { return false; }
+    var href = a.getAttribute('href') || '';
+    if (!href || href.indexOf('tomai-file:') === 0) { return false; }
+    ev.preventDefault();
+    if (href.charAt(0) === '#') { qlogScrollToAnchor(container, href.slice(1)); return true; }
+    open(href);
+    return true;
+}
+
 /**
  * The session a viewer's saved state chose: `session` (one for the whole
  * viewer), else — state saved when each tab kept its own (`sessions`, tab →
@@ -69,8 +109,11 @@ function qlogSavedSession(saved) {
  * One viewer. `cfg`: `id` (sent with every message), `prefix` (of its element
  * ids), `section` (the accordion section whose visibility gates polling),
  * `tabIds`, `defaultTab`, `paneTabs` (tabs that show a pane of their own
- * instead of a file — the Documentation section's Documents editor) and
- * `sessions` (whether its tabs show one session's files).
+ * instead of a file — the Documentation section's Documents editor),
+ * `sessions` (whether its tabs show one session's files) and `sourceToggle`
+ * (the Documentation toolbar: Open in MD Browser, Open in external viewer and
+ * Show source, pressed per tab while the panel lives; a pane tab's buttons are
+ * its pane's, `qdocPaneAction(tab, action, source)` of the panel's script).
  */
 function qlogCreateViewer(cfg) {
     var v = {
@@ -80,6 +123,8 @@ function qlogCreateViewer(cfg) {
         /** The session plan the host sent last. */
         plan: null,
         loadedView: '',
+        /** Show source per tab (tab → true), kept while the panel lives, never saved. */
+        source: {},
     };
     var paneTabs = cfg.paneTabs || {};
     var stateKey = 'qlog_' + cfg.id;
@@ -88,10 +133,11 @@ function qlogCreateViewer(cfg) {
     function isKnownTab(id) { return typeof id === 'string' && cfg.tabIds.indexOf(id) >= 0; }
     function isPaneTab() { return Object.prototype.hasOwnProperty.call(paneTabs, v.tab); }
     function session() { return cfg.sessions ? v.session : ''; }
+    function sourceOn() { return !!(cfg.sourceToggle && v.source[v.tab]); }
 
     /** What is on screen — the identity the host keys its change-detection cache by. */
     function viewKey() {
-        return v.tab + (cfg.sessions ? '@' + session() : '');
+        return v.tab + (cfg.sessions ? '@' + session() : '') + (sourceOn() ? ':source' : '');
     }
 
     // State is merged into the shared object: `vscode.setState` replaces the
@@ -135,7 +181,11 @@ function qlogCreateViewer(cfg) {
         }
     }
 
-    /** A pane tab shows its pane; every other tab the file viewer. */
+    /**
+     * A pane tab shows its pane; every other tab the file viewer. With the
+     * Documentation toolbar the buttons stay for a pane tab too (they act on
+     * its file); without it a pane tab has no file buttons.
+     */
     function renderPanes() {
         var pane = isPaneTab();
         for (var tab in paneTabs) {
@@ -143,10 +193,20 @@ function qlogCreateViewer(cfg) {
             var node = document.getElementById(paneTabs[tab]);
             if (node) { node.hidden = tab !== v.tab; }
         }
-        ['body', 'status', 'refresh', 'open'].forEach(function (name) {
+        ['body', 'status'].concat(cfg.sourceToggle ? [] : ['refresh', 'open']).forEach(function (name) {
             var node = el(name);
             if (node) { node.hidden = pane; }
         });
+        var toggle = el('source');
+        if (toggle) {
+            toggle.setAttribute('aria-pressed', sourceOn() ? 'true' : 'false');
+            toggle.title = sourceOn() ? 'Show source (on: click for the rendered view)' : 'Show source';
+        }
+    }
+
+    /** A toolbar button on a pane tab: the pane's own handler, when the panel has one. */
+    function paneAction(action) {
+        if (typeof qdocPaneAction === 'function') { qdocPaneAction(v.tab, action, sourceOn()); }
     }
 
     /**
@@ -235,13 +295,16 @@ function qlogCreateViewer(cfg) {
         // A hidden webview (another panel in front) asks for nothing; it asks again when shown.
         if (!force && document.visibilityState === 'hidden') { return; }
         var stale = v.loadedView !== viewKey();
-        vscode.postMessage({
+        var req = {
             type: 'qlogRequest',
             viewer: cfg.id,
             tab: v.tab,
             session: session(),
             force: !!force || stale,
-        });
+        };
+        // Only the Documentation viewer has Show source.
+        if (cfg.sourceToggle) { req.source = sourceOn(); }
+        vscode.postMessage(req);
     }
 
     /**
@@ -294,6 +357,8 @@ function qlogCreateViewer(cfg) {
             return;
         }
         if (cfg.sessions && msg.session !== session()) { return; }
+        // A reply for the other view of this tab (Show source toggled meanwhile).
+        if (cfg.sourceToggle && (msg.type === 'qlogContent' || msg.type === 'qlogUnchanged') && !!msg.source !== sourceOn()) { return; }
         if (msg.type === 'qlogMarkdown') {
             if (typeof tomMdOverlayShow === 'function') { tomMdOverlayShow(msg.title, msg.html); }
             return;
@@ -313,6 +378,14 @@ function qlogCreateViewer(cfg) {
             });
         }
         var body = el('body');
+        if (body) {
+            // The rendered text's links open their targets (an #anchor scrolls).
+            body.addEventListener('click', function (ev) {
+                qlogHandleLinkClick(ev, body, function (href) {
+                    vscode.postMessage({ type: 'qlogOpenLink', viewer: cfg.id, tab: v.tab, session: session(), href: href });
+                });
+            });
+        }
         if (body && cfg.sessions) {
             // The Trail tab's pairs: their buttons and todo links.
             body.addEventListener('click', function (ev) {
@@ -347,11 +420,30 @@ function qlogCreateViewer(cfg) {
             });
         }
         var refreshBtn = el('refresh');
-        if (refreshBtn) { refreshBtn.addEventListener('click', function () { request(true); }); }
-        var openBtn = el('open');
-        if (openBtn) {
-            openBtn.addEventListener('click', function () {
-                vscode.postMessage({ type: 'qlogOpenInEditor', viewer: cfg.id, tab: v.tab, session: session() });
+        if (refreshBtn) {
+            refreshBtn.addEventListener('click', function () {
+                if (isPaneTab()) { paneAction('refresh'); } else { request(true); }
+            });
+        }
+        // The file buttons: a pane tab's go to its pane, the others to the host.
+        [['open', 'qlogOpenInEditor', 'openInEditor'], ['mdbrowser', 'qlogOpenInMdBrowser', 'openInMdBrowser'], ['external', 'qlogOpenExternal', 'openExternal']]
+            .forEach(function (b) {
+                var btn = el(b[0]);
+                if (!btn) { return; }
+                btn.addEventListener('click', function () {
+                    if (isPaneTab()) { paneAction(b[2]); return; }
+                    vscode.postMessage({ type: b[1], viewer: cfg.id, tab: v.tab, session: session() });
+                });
+            });
+        var sourceBtn = el('source');
+        if (sourceBtn && cfg.sourceToggle) {
+            sourceBtn.addEventListener('click', function () {
+                if (sourceOn()) { delete v.source[v.tab]; } else { v.source[v.tab] = true; }
+                renderPanes();
+                if (isPaneTab()) { paneAction('source'); return; }
+                var view = el('body');
+                if (view) { view.innerHTML = '<div class="qlog-empty">Loading…</div>'; }
+                request(true);
             });
         }
         request(true);
@@ -360,7 +452,7 @@ function qlogCreateViewer(cfg) {
     }
 
     loadState();
-    return { start: start, onMessage: onMessage, state: v, select: { tab: selectTab, session: selectSession } };
+    return { start: start, onMessage: onMessage, state: v, sourceOn: sourceOn, select: { tab: selectTab, session: selectSession } };
 }
 
 var qlogViewerList = (qlogViewers || []).map(qlogCreateViewer);

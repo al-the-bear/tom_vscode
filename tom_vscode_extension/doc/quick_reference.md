@@ -292,22 +292,36 @@ answer names are links to them.
 
 #### Documentation sub-tabs
 
-**Documents** is the document editor (Workspace / Projects groups). The
-other sub-tabs are read-only viewers over the quest's own documents in
-`_ai/quests/{quest}/`, one set for every session, with the same toolbar, refresh
-and 256 KB window as the Logs:
+**Documents** is the document editor (Workspace / Projects / quest groups; a
+quest's group lists its `notes/` files too). The other sub-tabs are read-only
+viewers over the quest's own documents in `_ai/quests/{quest}/`, one set for
+every session, with the same refresh and 256 KB window as the Logs:
 
 | Sub-tab | File | Opens at |
 | --- | --- | --- |
 | Quest Progress | `progress.{quest}.md` | Top |
 | Quest Overview | `overview.{quest}.md` | Top |
+| Short Description | `short_description.{quest}.md` | Top |
 | Quest Notes | `notes/quest-notes.md` | Top |
+| Open Topics | `open_topics.{quest}.md` | Top |
+| References | `references.{quest}.md` | Top |
 | Quest Refresh | `quest_refresh.{quest}.md` | Top |
 | DocUpdate | `quest_documentation_update.{quest}.md` | Top |
 | Deferred | `deferred.{quest}.md` | Bottom (appended to) |
 | Q&A | `qa.{host}.{quest}.md` (this machine's Q&A journal) | Bottom (appended to) |
 
 Not every quest has every file; a missing one is reported in the viewer.
+
+Every tab opens rendered; links open their targets (Markdown files in the MD
+Browser). The toolbar, the same on every tab:
+
+| Button | Does |
+| --- | --- |
+| Refresh from disk | Reads the file again |
+| Open in MD Browser | Shows the file in the MD Browser |
+| Open in external viewer | Opens it in the configured external Markdown viewer |
+| Show source | Toggle: the plain text (Documents: the text to edit), kept per tab |
+| Open in editor | Opens it in a text editor |
 
 ## Prompt Queue
 

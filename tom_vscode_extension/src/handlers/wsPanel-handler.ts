@@ -35,6 +35,8 @@ import {
 import { questFolderNotesEntries } from '../utils/notesFiles.js';
 import {
     getQuestDocsHtmlFragment,
+    openInMdBrowser,
+    openQuestDocLink,
     getQuestLogsCss,
     getQuestLogsScript,
     handleQuestLogsMessage,
@@ -57,7 +59,8 @@ import {
     getDocumentPickerCss,
     getDocumentPickerScript,
 } from './documentPicker.js';
-import { readMediaText } from '../utils/webviewLoader.js';
+import { readMediaText, stripHtmlComments } from '../utils/webviewLoader.js';
+import { renderQuestLogMarkdown } from '../utils/questLogMarkdown.js';
 import { wireCompletionMessages } from '../utils/completionWiring.js';
 import { resolveWorkspaceDocsDir } from '../utils/workspaceDocsDir.js';
 import { AGENTS_MD, AGENTS_MD_GROUP_PREFIX, agentsMdGroupDir, agentsMdGroups } from '../utils/agentInstructions';
@@ -213,11 +216,21 @@ export class WsPanelHandler implements vscode.WebviewViewProvider {
             case 'openDocsInEditor':
                 await this._openDocsInEditor(message.file, message.group);
                 return;
-            case 'previewDocsFile':
-                await this._previewFile(message.file, message.group, 'docs');
-                return;
             case 'openDocsExternal':
                 await this._openFileExternal(message.file, message.group, 'docs');
+                return;
+            case 'openDocsInMdBrowser': {
+                const filePath = this._docsFilePath(message.file, message.group);
+                if (filePath && fs.existsSync(filePath)) { await openInMdBrowser(filePath); }
+                else { vscode.window.showWarningMessage(`File not found: ${message.file}`); }
+                return;
+            }
+            case 'renderDocsMarkdown':
+                // Show source switched off: the text as the pane holds it, rendered.
+                this._view?.webview.postMessage({ type: 'docsRendered', html: renderQuestLogMarkdown(String(message.content ?? '')) });
+                return;
+            case 'docsOpenLink':
+                await openQuestDocLink(String(message.href || ''), this._docsFilePath(message.file, message.group) ?? undefined);
                 return;
             case 'showWarning':
                 vscode.window.showWarningMessage(message.text || 'Warning');
@@ -289,18 +302,7 @@ export class WsPanelHandler implements vscode.WebviewViewProvider {
                 title: 'Documentation',
                 icon: 'note',
                 // Sub-tabs: Documents (this editor), then the quest's documents (questLogs-handler).
-                content: getQuestDocsHtmlFragment(`
-<div class="toolbar">
-    ${getDocumentPickerHtml({ idPrefix: 'docs', allowOtherFile: true, showGroupSelector: true, groupLabel: 'Group:', fileLabel: 'File:' })}
-    <button class="icon-btn" onclick="reloadDocs()" title="Reload"><span class="codicon codicon-refresh"></span></button>
-    <button class="icon-btn" onclick="addDocsFile()" title="Add"><span class="codicon codicon-add"></span></button>
-    <button class="icon-btn" onclick="deleteDocsFile()" title="Delete"><span class="codicon codicon-trash"></span></button>
-    <button class="icon-btn" onclick="openDocsInEditor()" title="Open in editor"><span class="codicon codicon-go-to-file"></span></button>
-    <button class="icon-btn" onclick="previewDocs()" title="Preview in overlay"><span class="codicon codicon-open-preview"></span></button>
-    <button class="icon-btn" onclick="openDocsExternal()" title="Open in MD viewer"><span class="codicon codicon-link-external"></span></button>
-</div>
-<textarea id="docs-text" placeholder="Documentation..." spellcheck="false" data-completion="on"></textarea>
-<div class="status-bar">Documentation viewer</div>`),
+                content: getQuestDocsHtmlFragment(docsPaneHtml()),
             },
             {
                 id: 'settings',
@@ -725,18 +727,24 @@ export class WsPanelHandler implements vscode.WebviewViewProvider {
         this._view?.webview.postMessage({ type: 'docsFiles', files });
     }
 
-    private _loadDocsFile(file: string, group?: string): void {
+    /** The Documents pane's file `file` of `group`; null without a docs folder. */
+    private _docsFilePath(file: unknown, group?: string): string | null {
         const dir = this._getDocsDir(group);
-        if (!dir) {
+        return dir && typeof file === 'string' && file ? path.join(dir, file) : null;
+    }
+
+    private _loadDocsFile(file: string, group?: string): void {
+        const filePath = this._docsFilePath(file, group);
+        if (!filePath) {
             return;
         }
-        const filePath = path.join(dir, file);
         if (!fs.existsSync(filePath)) {
-            this._view?.webview.postMessage({ type: 'docsContent', content: '' });
+            this._view?.webview.postMessage({ type: 'docsContent', content: '', html: '' });
             return;
         }
         const content = fs.readFileSync(filePath, 'utf-8');
-        this._view?.webview.postMessage({ type: 'docsContent', content });
+        // The pane shows the file rendered; its text is edited under Show source.
+        this._view?.webview.postMessage({ type: 'docsContent', content, html: renderQuestLogMarkdown(content) });
     }
 
     private async _browseDocsFile(): Promise<void> {
@@ -761,7 +769,7 @@ export class WsPanelHandler implements vscode.WebviewViewProvider {
         // Also load the content
         if (fs.existsSync(filePath)) {
             const content = fs.readFileSync(filePath, 'utf-8');
-            this._view?.webview.postMessage({ type: 'docsContent', content });
+            this._view?.webview.postMessage({ type: 'docsContent', content, html: renderQuestLogMarkdown(content) });
         }
     }
 
@@ -827,6 +835,12 @@ export class WsPanelHandler implements vscode.WebviewViewProvider {
             await vscode.window.showTextDocument(doc);
         }
     }
+}
+
+/** The Documents pane (media/wsPanel/docsPane.html) with the document picker in it. */
+function docsPaneHtml(): string {
+    return stripHtmlComments(readMediaText('wsPanel', 'docsPane.html')).split('{{PICKER}}').join(
+        getDocumentPickerHtml({ idPrefix: 'docs', allowOtherFile: true, showGroupSelector: true, groupLabel: 'Group:', fileLabel: 'File:' }));
 }
 
 let _provider: WsPanelHandler | undefined;

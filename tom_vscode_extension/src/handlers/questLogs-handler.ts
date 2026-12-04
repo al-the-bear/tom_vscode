@@ -9,9 +9,12 @@
  *     overview / notes / refresh / doc-update / deferred-steps / Q&A (this host's
  *     journal), beside its *Documents* editor.
  *
- * The view is
- * read-only; the toolbar's *Open in editor* button hands the file to a normal
- * text editor when the user wants to change something.
+ * The view is read-only; the toolbar's *Open in editor* button hands the file
+ * to a normal text editor when the user wants to change something. The
+ * Documentation tabs open rendered and share one toolbar with the Documents
+ * pane: *Open in MD Browser*, *Open in external viewer* and the *Show source*
+ * toggle (the plain view; the Documents pane's editable text). Links in the
+ * rendered text open their targets ({@link openQuestDocLink}).
  *
  * Three constraints shape the implementation:
  *
@@ -39,7 +42,10 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 
-import { readMediaText } from '../utils/webviewLoader.js';
+import { readMediaText, stripHtmlComments } from '../utils/webviewLoader.js';
+import { questDocLinkOpening } from '../utils/questDocLinks.js';
+import { hostPort } from '../services/hostPorts.js';
+import { openInExternalApplication } from './handler_shared.js';
 import { WsPaths } from '../utils/workspacePaths.js';
 import { TwoTierMemoryService } from '../services/memory-service.js';
 import { questTrailFolder, sanitizeQuestSegment } from '../utils/questPaths.js';
@@ -71,6 +77,7 @@ import {
     questLogLocation,
     questLogSession,
     questLogViewKey,
+    questLogViewOf,
     trimToLineStart,
     trimToLineEnd,
     type QuestLogNewestAt,
@@ -113,22 +120,16 @@ export function getQuestLogsHtmlFragment(): string {
 export const DOCUMENTS_PANE_TAB = 'documents';
 
 /**
- * The Documentation section: a tab strip — *Documents* (the existing editor,
- * `documentsHtml`) then the quest documents — and the quest-document viewer.
+ * The Documentation section (media/questLogs/docs.html): a tab strip —
+ * *Documents* (the document editor, `documentsHtml`) then the quest documents —
+ * the toolbar every tab shares (Refresh from disk, Open in MD Browser, Open in
+ * external viewer, Show source, Open in editor) and the quest-document viewer.
  */
 export function getQuestDocsHtmlFragment(documentsHtml: string): string {
     const tabs = [{ id: DOCUMENTS_PANE_TAB, label: 'Documents', icon: 'files' }, ...questLogTabsOf('docs')];
-    return `
-<div class="toolbar qlog-toolbar">
-    <div class="qlog-tabs" id="qdoc-tabs">
-        ${tabButtonsHtml(tabs)}
-    </div>
-    <button class="icon-btn" id="qdoc-refresh" title="Refresh from disk"><span class="codicon codicon-refresh"></span></button>
-    <button class="icon-btn" id="qdoc-open" title="Open in editor"><span class="codicon codicon-go-to-file"></span></button>
-</div>
-<div class="qdoc-pane" id="qdoc-documents-pane">${documentsHtml}</div>
-<div class="qlog-body" id="qdoc-body" hidden><div class="qlog-empty">Loading…</div></div>
-<div class="status-bar" id="qdoc-status" hidden>Quest documents</div>`;
+    return stripHtmlComments(readMediaText('questLogs', 'docs.html'))
+        .split('{{TABS}}').join(tabButtonsHtml(tabs))
+        .split('{{DOCUMENTS}}').join(documentsHtml);
 }
 
 export function getQuestLogsCss(): string {
@@ -159,6 +160,8 @@ export function getQuestLogsClientConfig(viewerIds: readonly QuestLogViewerId[] 
             defaultTab: DOCUMENTS_PANE_TAB,
             paneTabs: { [DOCUMENTS_PANE_TAB]: 'qdoc-documents-pane' },
             sessions: false,
+            // Show source, Open in MD Browser, Open in external viewer; the rendered text's links open their targets.
+            sourceToggle: true,
         },
     };
     return { viewers: viewerIds.map(id => all[id]) };
@@ -341,6 +344,8 @@ function filesSignature(files: readonly string[]): string {
 export async function handleQuestLogsMessage(message: any, webview: vscode.Webview): Promise<void> {
     const tab: QuestLogTabId = isQuestLogTabId(message?.tab) ? message.tab : DEFAULT_QUEST_LOG_TAB_ID;
     const viewer = typeof message?.viewer === 'string' ? message.viewer : 'logs';
+    // A Documentation tab with Show source pressed.
+    const source = message?.source === true;
     // A Logs tab shows one session: the plan says which (and the webview draws it).
     let session: string | undefined;
     if (isSessionTab(tab)) {
@@ -354,10 +359,24 @@ export async function handleQuestLogsMessage(message: any, webview: vscode.Webvi
     }
     switch (message?.type) {
         case 'qlogRequest':
-            sendQuestLogContent(webview, viewer, tab, session, !!message.force);
+            sendQuestLogContent(webview, viewer, tab, session, !!message.force, source);
             return;
         case 'qlogOpenInEditor':
             await openQuestLogInEditor(tab, session);
+            return;
+        case 'qlogOpenInMdBrowser':
+        case 'qlogOpenExternal': {
+            const { filePath, fileName, questId } = resolveQuestLogPath(tab, session);
+            if (!fs.existsSync(filePath)) {
+                vscode.window.showInformationMessage(`Quest "${questId}" has no ${fileName} yet (${filePath}).`);
+                return;
+            }
+            await (message.type === 'qlogOpenInMdBrowser' ? openInMdBrowser(filePath) : openInExternalApplication(filePath));
+            return;
+        }
+        case 'qlogOpenLink':
+            // A link of a rendered tab: resolved relative to the tab's file.
+            await openQuestDocLink(String(message?.href || ''), resolveQuestLogPath(tab, session).filePath);
             return;
         case 'qlogSessionAction': {
             // The trail / history / memory buttons behind the session switch:
@@ -434,14 +453,15 @@ function sendQuestLogContent(
     tab: QuestLogTabId,
     session: string | undefined,
     force: boolean,
+    source = false,
 ): void {
     const entry = QUEST_LOG_TABS.find(t => t.id === tab);
-    const view = entry?.view ?? 'source';
+    const view = questLogViewOf(tab, source);
     const newestAt: QuestLogNewestAt = entry?.newestAt ?? 'end';
     const { questId, filePath, fileName } = resolveQuestLogPath(tab, session);
-    const key = questLogViewKey(tab, session);
+    const key = questLogViewKey(tab, session, source);
     const post = (fields: Record<string, unknown>): void => {
-        webview.postMessage({ type: 'qlogContent', viewer, tab, session, questId, fileName, filePath, newestAt, ...fields });
+        webview.postMessage({ type: 'qlogContent', viewer, tab, session, source, questId, fileName, filePath, newestAt, ...fields });
     };
 
     if (view === 'turns') {
@@ -452,7 +472,7 @@ function sendQuestLogContent(
         const signature = filesSignature(sessionTrailFiles(questFolder, quest));
         const previous = lastSent.get(key);
         if (!force && previous && previous.filePath === filePath && previous.signature === signature) {
-            webview.postMessage({ type: 'qlogUnchanged', viewer, tab, session });
+            webview.postMessage({ type: 'qlogUnchanged', viewer, tab, session, source });
             return;
         }
         try {
@@ -480,7 +500,7 @@ function sendQuestLogContent(
     const signature = `${stat.size}:${stat.mtimeMs}`;
     const previous = lastSent.get(key);
     if (!force && previous && previous.filePath === filePath && previous.signature === signature) {
-        webview.postMessage({ type: 'qlogUnchanged', viewer, tab, session });
+        webview.postMessage({ type: 'qlogUnchanged', viewer, tab, session, source });
         return;
     }
 
@@ -514,4 +534,41 @@ async function openQuestLogInEditor(tab: QuestLogTabId, session?: string): Promi
     }
     const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(filePath));
     await vscode.window.showTextDocument(doc, { preview: false });
+}
+
+/** Show a Markdown file in the MD Browser: the command `tomAi_openInMdBrowser` runs (a host port, services/hostPorts.ts). */
+export async function openInMdBrowser(filePath: string): Promise<void> {
+    try {
+        await hostPort('openInMdBrowser')(filePath);
+    } catch (err) {
+        vscode.window.showWarningMessage(`The MD Browser could not open ${filePath}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+}
+
+/**
+ * Open the target of a link in a rendered quest document (written in `currentFile`): a URL in the system's
+ * handler, a Markdown file in the MD Browser, any other file in an editor (at its `#L<n>` line). An `#anchor` is
+ * the webview's (it scrolls to the heading); a link that leads nowhere is said.
+ */
+export async function openQuestDocLink(href: string, currentFile: string | undefined): Promise<void> {
+    const opening = questDocLinkOpening(href, currentFile, layoutWorkspaceFolder() ?? undefined);
+    switch (opening.kind) {
+        case 'external':
+            await vscode.env.openExternal(vscode.Uri.parse(opening.url));
+            return;
+        case 'markdown':
+            await openInMdBrowser(opening.filePath);
+            return;
+        case 'editor': {
+            const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(opening.filePath));
+            const at = new vscode.Position(Math.max(0, (opening.line ?? 1) - 1), 0);
+            await vscode.window.showTextDocument(doc, { preview: false, selection: new vscode.Range(at, at) });
+            return;
+        }
+        case 'anchor':
+            return;
+        case 'none':
+            vscode.window.showInformationMessage(opening.reason);
+            return;
+    }
 }

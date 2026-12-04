@@ -2,7 +2,8 @@
  * Tests for the quest log-file catalogue that backs two viewers: the @CHAT Logs
  * section (one session on this machine: Trail, Live Trail, Live Source) and the
  * quest-document sub-tabs of @WS Documentation (Quest Progress, Quest Overview,
- * Quest Notes, Quest Refresh, DocUpdate, Deferred, Q&A).
+ * Short Description, Quest Notes, Open Topics, References, Quest Refresh,
+ * DocUpdate, Deferred, Q&A — rendered, or as source under Show source).
  *
  * The catalogue is pure, so the sub-tab → file mapping, the quest-id
  * sanitisation and the tail window can be pinned down here rather than by
@@ -35,6 +36,7 @@ import {
     questLogLocation,
     questLogSession,
     questLogViewKey,
+    questLogViewOf,
     questLogTabsOf,
     isSessionTab,
     computeTailStart,
@@ -45,18 +47,18 @@ import {
 import { hostSlugOf } from '../hostSlug.js';
 
 describe('QUEST_LOG_TABS catalogue', () => {
-    test('declares exactly the ten sub-tabs, in order: the Logs tabs, then the quest documents', () => {
+    test('declares exactly the thirteen sub-tabs, in order: the Logs tabs, then the quest documents', () => {
         assert.deepEqual(
             QUEST_LOG_TABS.map(t => t.id),
             [
                 'turns', 'mdTrail', 'trail',
-                'progress', 'overview', 'notes', 'refresh', 'docUpdate', 'deferred',
+                'progress', 'overview', 'shortDescription', 'notes', 'openTopics', 'references', 'refresh', 'docUpdate', 'deferred',
                 'questions',
             ],
         );
         assert.deepEqual(questLogTabsOf('logs').map(t => t.id), ['turns', 'mdTrail', 'trail']);
         assert.deepEqual(questLogTabsOf('docs').map(t => t.id),
-            ['progress', 'overview', 'notes', 'refresh', 'docUpdate', 'deferred', 'questions']);
+            ['progress', 'overview', 'shortDescription', 'notes', 'openTopics', 'references', 'refresh', 'docUpdate', 'deferred', 'questions']);
         assert.equal(QUEST_LOG_TABS.find(t => t.id === 'questions')?.label, 'Q&A');
         assert.deepEqual(QUEST_LOG_TABS.filter(t => isSessionTab(t.id)).map(t => t.id), questLogTabsOf('logs').map(t => t.id),
             'exactly the Logs tabs show a session');
@@ -67,17 +69,32 @@ describe('QUEST_LOG_TABS catalogue', () => {
             QUEST_LOG_TABS.map(t => t.label),
             [
                 'Trail', 'Live Trail', 'Live Source',
-                'Quest Progress', 'Quest Overview', 'Quest Notes', 'Quest Refresh', 'DocUpdate', 'Deferred',
+                'Quest Progress', 'Quest Overview', 'Short Description', 'Quest Notes', 'Open Topics', 'References',
+                'Quest Refresh', 'DocUpdate', 'Deferred',
                 'Q&A',
             ],
         );
     });
 
-    test('the Trail tab shows turns, Live Trail rendered markdown, every other tab highlighted source', () => {
+    test('the Trail tab shows turns, Live Source highlighted source, Live Trail and every Documentation tab rendered markdown', () => {
         assert.deepEqual(QUEST_LOG_TABS.filter(t => t.view === 'turns').map(t => t.id), ['turns']);
-        assert.deepEqual(QUEST_LOG_TABS.filter(t => t.view === 'rendered').map(t => t.id), ['mdTrail']);
-        assert.deepEqual(QUEST_LOG_TABS.filter(t => t.view === 'source').map(t => t.id),
-            ['trail', 'progress', 'overview', 'notes', 'refresh', 'docUpdate', 'deferred', 'questions']);
+        assert.deepEqual(QUEST_LOG_TABS.filter(t => t.view === 'rendered').map(t => t.id),
+            ['mdTrail', ...questLogTabsOf('docs').map(t => t.id)]);
+        assert.deepEqual(QUEST_LOG_TABS.filter(t => t.view === 'source').map(t => t.id), ['trail']);
+    });
+
+    test('Show source: a Documentation tab shows its source, a Logs tab keeps its view', () => {
+        for (const tab of questLogTabsOf('docs')) {
+            assert.equal(questLogViewOf(tab.id, false), 'rendered', `${tab.id} opens rendered`);
+            assert.equal(questLogViewOf(tab.id, true), 'source', `${tab.id} under Show source`);
+        }
+        assert.deepEqual(['turns', 'mdTrail', 'trail'].map(t => questLogViewOf(t as QuestLogTabId, true)), ['turns', 'rendered', 'source']);
+    });
+
+    test('the two views of a Documentation tab are two cache keys, a Logs tab\'s one', () => {
+        assert.equal(questLogViewKey('overview'), 'overview');
+        assert.equal(questLogViewKey('overview', undefined, true), 'overview:source');
+        assert.equal(questLogViewKey('mdTrail', 'chat', true), questLogViewKey('mdTrail', 'chat'));
     });
 
     test('ids are unique', () => {
@@ -100,7 +117,7 @@ describe('QUEST_LOG_TABS catalogue', () => {
         assert.deepEqual(fromEnd, ['mdTrail', 'trail', 'deferred', 'questions']);
 
         const fromStart = QUEST_LOG_TABS.filter(t => t.newestAt === 'start').map(t => t.id);
-        assert.deepEqual(fromStart, ['turns', 'progress', 'overview', 'notes', 'refresh', 'docUpdate']);
+        assert.deepEqual(fromStart, ['turns', 'progress', 'overview', 'shortDescription', 'notes', 'openTopics', 'references', 'refresh', 'docUpdate']);
     });
 
     test('every tab carries a codicon name for the tab strip', () => {
@@ -134,7 +151,10 @@ describe('questLogLocation', () => {
     const cases: [QuestLogTabId, string][] = [
         ['progress', 'progress.vscode_extension.md'],
         ['overview', 'overview.vscode_extension.md'],
+        ['shortDescription', 'short_description.vscode_extension.md'],
         ['notes', 'notes/quest-notes.md'],
+        ['openTopics', 'open_topics.vscode_extension.md'],
+        ['references', 'references.vscode_extension.md'],
         ['refresh', 'quest_refresh.vscode_extension.md'],
         ['docUpdate', 'quest_documentation_update.vscode_extension.md'],
         ['deferred', 'deferred.vscode_extension.md'],

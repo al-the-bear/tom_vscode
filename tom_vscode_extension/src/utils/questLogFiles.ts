@@ -1,6 +1,7 @@
 /**
- * Catalogue of the quest log files shown in the @CHAT panel's **Logs** section,
- * plus the pure helpers the viewer needs to read them cheaply.
+ * Catalogue of the quest files shown in the @CHAT panel's **Logs** section and
+ * the @WS panel's **Documentation** section, plus the pure helpers the viewer
+ * needs to read them cheaply.
  *
  * The files use fixed, derivable names — there is no globbing to do — so the
  * whole sub-tab → file mapping is a lookup table. Keeping it here (free of
@@ -35,7 +36,10 @@ export type QuestLogTabId =
     | 'trail'
     | 'progress'
     | 'overview'
+    | 'shortDescription'
     | 'notes'
+    | 'openTopics'
+    | 'references'
     | 'refresh'
     | 'docUpdate'
     | 'deferred'
@@ -58,7 +62,8 @@ export interface QuestLogLocation {
  * How a tab presents its file: `rendered` runs it through the markdown
  * renderer, `source` shows the raw markdown with syntax colouring, `turns`
  * shows the session's turns of the host trail as prompt/answer pairs
- * (src/utils/sessionTrailTurns.ts).
+ * (src/utils/sessionTrailTurns.ts). A Documentation tab opens rendered; its
+ * *Show source* toggle shows it as source ({@link questLogViewOf}).
  */
 export type QuestLogView = 'rendered' | 'source' | 'turns';
 
@@ -105,23 +110,37 @@ export const QUEST_LOG_TABS: readonly QuestLogTab[] = [
     { id: 'turns', section: 'logs', label: 'Trail', icon: 'comment-discussion', view: 'turns', newestAt: 'start' },
     { id: 'mdTrail', section: 'logs', label: 'Live Trail', icon: 'preview', view: 'rendered', newestAt: 'end' },
     { id: 'trail', section: 'logs', label: 'Live Source', icon: 'pulse', view: 'source', newestAt: 'end' },
-    // Documentation: the quest's own documents, one set for every session.
-    { id: 'progress', section: 'docs', label: 'Quest Progress', icon: 'graph', view: 'source', newestAt: 'start' },
-    { id: 'overview', section: 'docs', label: 'Quest Overview', icon: 'book', view: 'source', newestAt: 'start' },
-    { id: 'notes', section: 'docs', label: 'Quest Notes', icon: 'note', view: 'source', newestAt: 'start' },
-    { id: 'refresh', section: 'docs', label: 'Quest Refresh', icon: 'refresh', view: 'source', newestAt: 'start' },
-    { id: 'docUpdate', section: 'docs', label: 'DocUpdate', icon: 'file-symlink-file', view: 'source', newestAt: 'start' },
+    // Documentation: the quest's own documents, one set for every session, rendered
+    // (the toolbar's Show source shows the plain text).
+    { id: 'progress', section: 'docs', label: 'Quest Progress', icon: 'graph', view: 'rendered', newestAt: 'start' },
+    { id: 'overview', section: 'docs', label: 'Quest Overview', icon: 'book', view: 'rendered', newestAt: 'start' },
+    { id: 'shortDescription', section: 'docs', label: 'Short Description', icon: 'info', view: 'rendered', newestAt: 'start' },
+    { id: 'notes', section: 'docs', label: 'Quest Notes', icon: 'note', view: 'rendered', newestAt: 'start' },
+    { id: 'openTopics', section: 'docs', label: 'Open Topics', icon: 'comment-unresolved', view: 'rendered', newestAt: 'start' },
+    { id: 'references', section: 'docs', label: 'References', icon: 'references', view: 'rendered', newestAt: 'start' },
+    { id: 'refresh', section: 'docs', label: 'Quest Refresh', icon: 'refresh', view: 'rendered', newestAt: 'start' },
+    { id: 'docUpdate', section: 'docs', label: 'DocUpdate', icon: 'file-symlink-file', view: 'rendered', newestAt: 'start' },
     // The two journals. Unlike their neighbours these are appended to — a
     // deferred step and a Q&A block are added after the ones already there —
     // so they grow at the bottom. Q&A is this host's journal (qa.<host>.<quest>.md);
     // the Q&A page shows every host's.
-    { id: 'deferred', section: 'docs', label: 'Deferred', icon: 'bookmark', view: 'source', newestAt: 'end' },
-    { id: 'questions', section: 'docs', label: 'Q&A', icon: 'question', view: 'source', newestAt: 'end' },
+    { id: 'deferred', section: 'docs', label: 'Deferred', icon: 'bookmark', view: 'rendered', newestAt: 'end' },
+    { id: 'questions', section: 'docs', label: 'Q&A', icon: 'question', view: 'rendered', newestAt: 'end' },
 ];
 
 /** The tabs of one section, in display order. */
 export function questLogTabsOf(section: QuestLogSection): readonly QuestLogTab[] {
     return QUEST_LOG_TABS.filter(t => t.section === section);
+}
+
+/**
+ * How a tab is shown: its own view, or — a Documentation tab with *Show source*
+ * pressed — the plain source. The Logs tabs have no toggle (Live Source is a tab).
+ */
+export function questLogViewOf(tab: QuestLogTabId, source: boolean): QuestLogView {
+    const entry = QUEST_LOG_TABS.find(t => t.id === tab);
+    if (!entry) { return 'source'; }
+    return entry.section === 'docs' && source ? 'source' : entry.view;
 }
 
 /** Whether a tab shows a session's file (the Logs tabs). */
@@ -180,8 +199,15 @@ export function questLogLocation(
             return { area: 'quest', fileName: `progress.${quest}.md` };
         case 'overview':
             return { area: 'quest', fileName: `overview.${quest}.md` };
+        case 'shortDescription':
+            return { area: 'quest', fileName: `short_description.${quest}.md` };
+        case 'openTopics':
+            return { area: 'quest', fileName: `open_topics.${quest}.md` };
+        case 'references':
+            return { area: 'quest', fileName: `references.${quest}.md` };
         case 'notes':
-            // The quest's default notes file (utils/notesFiles.ts).
+            // The quest's default notes file (utils/notesFiles.ts); the other notes
+            // files are in the Documents pane's quest groups (`notes/<file>`).
             return { area: 'quest', fileName: `${QUEST_NOTES_FOLDER}/${DEFAULT_QUEST_NOTES_FILE}` };
         case 'refresh':
             return { area: 'quest', fileName: `quest_refresh.${quest}.md` };
@@ -197,13 +223,16 @@ export function questLogLocation(
 
 /**
  * Identity of what the viewer is currently showing, used as the key of the
- * host's "what did I last send" cache: the tab, and on a Logs tab the session
+ * host's "what did I last send" cache: the tab (a Documentation tab shown as
+ * source apart from its rendered view), and on a Logs tab the session
  * — keyed by tab alone, switching the session would be answered "unchanged"
  * and keep the other session's text.
  */
-export function questLogViewKey(tab: QuestLogTabId, session?: string): string {
+export function questLogViewKey(tab: QuestLogTabId, session?: string, source = false): string {
     const entry = QUEST_LOG_TABS.find(t => t.id === tab);
-    return entry?.section === 'logs' ? `${tab}@${questLogSession(session)}` : tab;
+    if (entry?.section === 'logs') { return `${tab}@${questLogSession(session)}`; }
+    // A Documentation tab's two views are two sends: toggling Show source must not answer "unchanged".
+    return questLogViewOf(tab, source) === 'source' && entry?.view !== 'source' ? `${tab}:source` : tab;
 }
 
 /**
