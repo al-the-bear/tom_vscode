@@ -137,7 +137,7 @@ describe('the MD Browser page protocol', () => {
     });
 
     test('MP-2: one version, one set of capabilities', () => {
-        assert.equal(Number(/\*\*Protocol version: (\d+)\*\*/.exec(DOC)?.[1]), MD_BROWSER_PROTOCOL_VERSION);
+        assert.equal(Number(/The protocol version is \*\*(\d+)\*\*\./.exec(DOC)?.[1]), MD_BROWSER_PROTOCOL_VERSION);
         const main = read('media', 'markdownBrowser', 'main.js');
         assert.equal(Number(/var MDB_PROTOCOL_VERSION = (\d+);/.exec(main)?.[1]), MD_BROWSER_PROTOCOL_VERSION);
         const pageCaps = /var MDB_CAPABILITIES = \[([^\]]+)\];/.exec(main)![1].split(',').map((c) => c.trim().replace(/'/g, ''));

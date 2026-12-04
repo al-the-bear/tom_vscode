@@ -204,6 +204,51 @@
         var liveEditors = [];           // the open in-place editors: {area, initial, close} (vscimpb66b)
         var changedOnRender = null;     // the questions a refresh changed, shown once it rendered
         var restoreScrollTop = null;    // where to stay after our own save re-renders
+
+        // ---- The document's local images (mdbimg1) ----
+        // The page's base is the extension's own folder, so a relative image source cannot load as written: the
+        // host maps each one (as the document writes it) to a webview URI, or says why it is not shown
+        // (`images` of mdContent). Every <img> that reaches the page — a render, a live tail, a block patched
+        // after an edit, Markdown or raw HTML — gets its source swapped, or a placeholder naming the path.
+        var docImages = null;
+        var IMAGE_NOT_RELATIVE = /^[a-zA-Z][a-zA-Z0-9+.-]*:|^\/\/|^[\/\\#]/;
+        function imageTarget(src) {
+            if (!docImages) { return null; }
+            if (Object.prototype.hasOwnProperty.call(docImages, src)) { return docImages[src]; }
+            var decoded = src;
+            try { decoded = decodeURI(src); } catch (e) { /* a stray % */ }
+            return Object.prototype.hasOwnProperty.call(docImages, decoded) ? docImages[decoded] : null;
+        }
+        function resolveImage(img) {
+            var src = img.getAttribute('data-mdb-src') || img.getAttribute('src') || '';
+            if (!src || IMAGE_NOT_RELATIVE.test(src.trim())) { return; }
+            var target = imageTarget(src);
+            if (!target) { return; }
+            if (target.uri) {
+                img.setAttribute('data-mdb-src', src);
+                if (img.getAttribute('src') !== target.uri) { img.setAttribute('src', target.uri); }
+                return;
+            }
+            if (!img.parentNode) { return; }
+            var hold = document.createElement('span');
+            hold.className = 'mdb-image-missing';
+            hold.setAttribute('data-mdb-src', src);
+            hold.title = target.path || src;
+            hold.textContent = '\uD83D\uDDBC ' + (img.getAttribute('alt') || src) + ' \u2014 '
+                + (target.missing === 'outsideRoots' ? 'outside the folders this panel may load from: ' : 'not found: ')
+                + (target.path || src);
+            img.parentNode.replaceChild(hold, img);
+        }
+        function resolveImagesIn(node) {
+            if (!node || node.nodeType !== 1) { return; }
+            if (node.tagName === 'IMG') { resolveImage(node); return; }
+            Array.prototype.forEach.call(node.querySelectorAll('img'), resolveImage);
+        }
+        if (contentArea && typeof MutationObserver !== 'undefined') {
+            new MutationObserver(function(mutations) {
+                mutations.forEach(function(m) { Array.prototype.forEach.call(m.addedNodes, resolveImagesIn); });
+            }).observe(contentArea, { childList: true, subtree: true });
+        }
         var afterNextRender = null;     // Save and next, when its save needs a full render first
         var forceRender = false;        // Reload: render the next content in any case
         var busyTimer = null;           // the safety end of a busy state the host never answered
@@ -4494,6 +4539,9 @@
                 // Also when the text is the same and is not rendered again (the setting changed).
                 markOwnLines();
                 var text = msg.content || '';
+                // The images of this document (a host of an older build sends none: sources stay as written).
+                docImages = msg.images && typeof msg.images === 'object' ? msg.images : null;
+                resolveImagesIn(contentArea);
                 // What the host read for an earlier text no longer fits this one.
                 if (!sameFile || text !== shownText) { somComments = null; }
                 if (!sameFile) {

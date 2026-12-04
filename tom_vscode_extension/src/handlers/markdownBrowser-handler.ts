@@ -38,6 +38,8 @@ import {
     type DocPickerGroup,
 } from './documentPicker.js';
 import { WsPaths } from '../utils/workspacePaths.js';
+import { getLayout } from '../utils/workspaceLayout.js';
+import { resolveImages } from '../utils/mdBrowserImages.js';
 import { resolveWorkspaceDocsDir } from '../utils/workspaceDocsDir.js';
 import { debugLog } from '../utils/debugLogger.js';
 import { openInExternalApplication } from './handler_shared.js';
@@ -143,8 +145,30 @@ function getMdBrowserWebviewOptions(context: vscode.ExtensionContext): vscode.We
             vscode.Uri.joinPath(context.extensionUri, 'node_modules', '@vscode', 'codicons', 'dist'),
             // Allow reading any workspace file for markdown rendering
             ...(vscode.workspace.workspaceFolders?.map(f => f.uri) || []),
+            // The documents' images (mdbimg1): the real paths of the workspace folders, the Tom root and `_ai`
+            // (a symlink onto the root's clone, outside a workspace folder's real path).
+            ...mdBrowserImageRoots().map((r) => vscode.Uri.file(r)),
         ],
     };
+}
+
+/**
+ * The real paths a document's images may be loaded from: every workspace folder, the Tom root and the `_ai` folder,
+ * symlinks resolved, without duplicates. Set once with the panel (changing a webview's roots reloads its page): an
+ * image outside them is shown as a placeholder naming its path.
+ */
+export function mdBrowserImageRoots(): string[] {
+    const candidates = [
+        ...(vscode.workspace.workspaceFolders?.map((f) => f.uri.fsPath) ?? []),
+        getLayout()?.root,
+        WsPaths.aiRoot,
+    ];
+    const real = new Set<string>();
+    for (const c of candidates) {
+        if (!c) { continue; }
+        try { real.add(fs.realpathSync(c)); } catch { /* not there */ }
+    }
+    return [...real];
 }
 
 // ============================================================================
@@ -547,6 +571,12 @@ class MdBrowserPanel {
                 // With CR/LF on: where each shown line is in the file (null when they are
                 // the file's lines), so a block of file lines can still be edited.
                 lineMap: this._crlfMode ? crlfLineMap(raw) : null,
+                // The document's local images: each relative source as written → its webview URI, or why it is not shown.
+                images: resolveImages(absPath, raw, {
+                    realpath: (p) => fs.realpathSync(p),
+                    roots: mdBrowserImageRoots(),
+                    toUri: (p) => this._panel.webview.asWebviewUri(vscode.Uri.file(p)).toString(),
+                }),
             });
             // A file of a team review round (a member's copy, the merged document): the
             // round's members by id, for the browser's names, colours and filter.
