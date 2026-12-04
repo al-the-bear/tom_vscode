@@ -5,18 +5,25 @@
  * what in the configuration to adapt and offer what to open.
  *
  * The template has two parts, `root/` and `workspace/` (02_wslayout-9); the
- * user chooses one of three setups (02_wslayout-10):
+ * user chooses one of four setups (02_wslayout-10, vscimpb204):
  * - **a new root with a first workspace folder**: `root/` into the picked
  *   folder, `workspace/` into a subfolder named by the user, its `_ai` a link
  *   to the root's; the introduction quest's `.code-workspace` written, opened
  *   through the workspace folder's `_ai`;
+ * - **a new root alone**: `root/` into the picked folder (its shared
+ *   guidelines, `_ai`, `.tom/tom_root.yaml`); workspace folders are added below
+ *   it later with the next setup;
  * - **a workspace folder in an existing root**: refused unless a folder above
  *   the picked one has `.tom/tom_root.yaml` (and an `_ai`); `workspace/` into
- *   the picked folder, its `_ai` linked to the root's;
+ *   the picked folder, its `_ai` linked to the root's; then the root's
+ *   guidelines may be updated from the template (updateWorkspaceGuidelines-handler.ts);
  * - **a standalone workspace folder**: both parts into the picked folder
  *   (utils/workspaceSetup.ts standaloneEntries).
  * The workspace part's root token is written as the path from the workspace
- * folder to its root. A template of one part is unpacked as it is.
+ * folder to its root. A template of one part is unpacked as it is. Each folder
+ * written into records what the template wrote of its guidelines
+ * (`.tom/workspace_template_files.json`), so a later update tells the user's
+ * changes from the template's.
  *
  * The flow (`runSetupWorkspaceFolder`) talks to the user only through a
  * {@link SetupUi}; `vscodeSetupUi` is the one with VS Code's dialogs. Opening a
@@ -36,6 +43,7 @@ import {
 } from '../utils/workspaceSetup';
 import { SETUP_WORKSPACE_COMMAND } from '../utils/setupCommandIds';
 import { aiMergeDriverSummary, checkAiMergeDrivers, setUpAiMergeDrivers, type AiMergeDriverReport } from '../utils/aiMergeDriverSetup';
+import { recordTemplateFiles, runGuidelineUpdate, templateLevels, templateVersionOf, vscodeGuidelineUpdateUi, type GuidelineUpdateOutcome, type GuidelineUpdateUi } from './updateWorkspaceGuidelines-handler';
 
 export { SETUP_WORKSPACE_COMMAND };
 
@@ -76,6 +84,12 @@ export interface SetupUi {
     askMergeDrivers?(report: AiMergeDriverReport): Promise<'local' | 'global' | 'skip'>;
     /** What to open; `introAvailable` false leaves the introduction quest out. */
     askWhatToOpen(introAvailable: boolean): Promise<OpenChoice>;
+    /**
+     * A workspace folder added to an existing root: update the root's guidelines from this template too? The
+     * update shows its analysis and its choice through `guidelineUpdateUi`. Optional: a UI without it skips the offer.
+     */
+    askUpdateRootGuidelines?(root: string): Promise<boolean>;
+    guidelineUpdateUi?: GuidelineUpdateUi;
     showError(message: string): Promise<void>;
 }
 
@@ -85,7 +99,7 @@ export type SetupOutcome =
     | { status: 'noRoot'; folder: string; error: string }
     | { status: 'declined'; folder: string }
     | { status: 'cancelled'; folder: string; result: UnpackResult }
-    | { status: 'done'; folder: string; result: UnpackResult; opened: OpenChoice; kind?: SetupKind; workspaceFolder?: string; aiLink?: AiLinkResult };
+    | { status: 'done'; folder: string; result: UnpackResult; opened: OpenChoice; kind?: SetupKind; workspaceFolder?: string; aiLink?: AiLinkResult; rootGuidelines?: GuidelineUpdateOutcome };
 
 /** The setup, start to end. */
 export async function runSetupWorkspaceFolder(extensionPath: string, ui: SetupUi = vscodeSetupUi()): Promise<SetupOutcome> {
@@ -143,9 +157,12 @@ export async function runSetupWorkspaceFolder(extensionPath: string, ui: SetupUi
         ? [{ entries: all, dir: folder }]
         : kind === 'root'
             ? [{ entries: partEntries(all, 'root'), dir: folder }, { entries: partEntries(all, 'workspace', rootTokenFor(wsFolder, folder)), dir: wsFolder }]
-            : kind === 'workspace'
-                ? [{ entries: partEntries(all, 'workspace', rootTokenFor(folder, root)), dir: folder }]
-                : [{ entries: standaloneEntries(all), dir: folder }];
+            : kind === 'rootOnly'
+                ? [{ entries: partEntries(all, 'root'), dir: folder }]
+                : kind === 'workspace'
+                    ? [{ entries: partEntries(all, 'workspace', rootTokenFor(folder, root)), dir: folder }]
+                    : [{ entries: standaloneEntries(all), dir: folder }];
+    const templateVersion = templateVersionOf(all);
     let result: UnpackResult = { written: [], overwritten: [], skipped: [], cancelled: false };
     let forAll: ExistingFileChoice | undefined;
     for (const step of plan) {
@@ -156,6 +173,9 @@ export async function runSetupWorkspaceFolder(extensionPath: string, ui: SetupUi
             if (choice === 'overwriteAll' || choice === 'skipAll') { forAll = choice; }
             return choice;
         });
+        // What the template wrote here (new and overwritten files): recorded, so a later update tells the user's changes.
+        const byPath = new Map(step.entries.map((e) => [e.path, e.data]));
+        recordTemplateFiles(step.dir, new Map([...r.written, ...r.overwritten].filter((p) => byPath.has(p)).map((p) => [p, byPath.get(p)!])), [], templateVersion);
         result = {
             written: [...result.written, ...r.written.map((p) => `${prefix}${p}`)],
             overwritten: [...result.overwritten, ...r.overwritten.map((p) => `${prefix}${p}`)],
@@ -176,8 +196,13 @@ export async function runSetupWorkspaceFolder(extensionPath: string, ui: SetupUi
             await ui.showError(`The workspace folder's _ai could not be linked to ${path.join(root, '_ai')}: ${(e as Error).message}`);
         }
     }
+    // A workspace folder in an existing root: its root's guidelines may be older than this template.
+    let rootGuidelines: GuidelineUpdateOutcome | undefined;
+    if (kind === 'workspace' && twoParts && ui.askUpdateRootGuidelines && ui.guidelineUpdateUi && await ui.askUpdateRootGuidelines(root)) {
+        rootGuidelines = await runGuidelineUpdate(templateLevels(all, { root, workspaceFolder: folder, standalone: false }, 'root'), ui.guidelineUpdateUi, templateVersion);
+    }
     // A new root: the introduction quest's workspace (the first quest), opened through the workspace folder's _ai.
-    if (kind === 'root') {
+    if (kind === 'root' || kind === 'rootOnly') {
         const questFolder = path.join(folder, path.dirname(INTRO_WORKSPACE));
         if (fs.existsSync(questFolder) && !fs.existsSync(path.join(folder, INTRO_WORKSPACE))) {
             fs.writeFileSync(path.join(folder, INTRO_WORKSPACE), questCodeWorkspaceText());
@@ -209,7 +234,7 @@ export async function runSetupWorkspaceFolder(extensionPath: string, ui: SetupUi
     if (opened !== 'stay') {
         await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(opened === 'intro' ? intro : wsFolder), { forceNewWindow: true });
     }
-    return { status: 'done', folder, result, opened, ...(kind ? { kind } : {}), ...(wsFolder !== folder ? { workspaceFolder: wsFolder } : {}), ...(aiLink ? { aiLink } : {}) };
+    return { status: 'done', folder, result, opened, ...(kind ? { kind } : {}), ...(wsFolder !== folder ? { workspaceFolder: wsFolder } : {}), ...(aiLink ? { aiLink } : {}), ...(rootGuidelines ? { rootGuidelines } : {}) };
 }
 
 // ── The VS Code dialogs ─────────────────────────────────────────────────────────
@@ -230,7 +255,8 @@ export const OPEN_BUTTONS: Record<OpenChoice, string> = {
 };
 export const SETUP_KIND_ITEMS: Array<{ kind: SetupKind; label: string; detail: string }> = [
     { kind: 'root', label: 'A new root with a first workspace folder', detail: 'The root (.tom with tom_root.yaml, the shared guidelines, _ai) in the folder you pick, the workspace folder in a subfolder, its _ai linked to the root\'s' },
-    { kind: 'workspace', label: 'A workspace folder in an existing root', detail: 'The folder you pick must lie inside a root (a folder above it with .tom/tom_root.yaml); its _ai is linked to the root\'s' },
+    { kind: 'rootOnly', label: 'A new root alone', detail: 'The root (.tom with tom_root.yaml, the shared guidelines, _ai) in the folder you pick; add workspace folders below it later with “A workspace folder in an existing root”' },
+    { kind: 'workspace', label: 'A workspace folder in an existing root', detail: 'The folder you pick must lie inside a root (a folder above it with .tom/tom_root.yaml); its _ai is linked to the root\'s; then you may update the root\'s guidelines from this template' },
     { kind: 'standalone', label: 'A standalone workspace folder', detail: 'Root and workspace folder in one: no tom_root.yaml, its own _ai and guidelines' },
 ];
 
@@ -244,8 +270,22 @@ function shortList(names: string[]): string {
 }
 
 /** The setup's steps as VS Code dialogs. A modal's own Cancel (or Escape) is the "Cancel" answer. */
+export const UPDATE_ROOT_GUIDELINES = 'Update the root\'s guidelines';
+
 export function vscodeSetupUi(): SetupUi {
     return {
+        guidelineUpdateUi: vscodeGuidelineUpdateUi(),
+        async askUpdateRootGuidelines(root) {
+            const answer = await vscode.window.showInformationMessage(
+                'Update the root\'s guidelines from this template too?',
+                {
+                    modal: true,
+                    detail: `${root} was set up from an earlier template, perhaps: its shared guidelines (workspace_agents.md and the files its rules point to) may be older than this workspace folder's. The update shows first which files it would write, which you changed and keeps, and what the template no longer has; then you choose.`,
+                },
+                UPDATE_ROOT_GUIDELINES,
+            );
+            return answer === UPDATE_ROOT_GUIDELINES;
+        },
         async askSetupKind() {
             const picked = await vscode.window.showQuickPick(
                 SETUP_KIND_ITEMS.map((i) => ({ label: i.label, detail: i.detail, setup: i.kind })),

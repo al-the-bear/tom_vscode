@@ -102,6 +102,8 @@ export const EXTENSION_TOOLS: readonly ToolEntry[] = [
         purpose: 'A new quest\'s files and the todo that defines it with you.' },
     { id: 'setupWorkspaceFolder', label: 'Setup New Workspace Folder', group: 'quest', icon: 'root-folder', command: 'tomAi.setupWorkspaceFolder',
         purpose: 'Unpack the workspace template (configuration, guidelines, _ai roles / processes and the starting quest) into a folder.' },
+    { id: 'updateWorkspaceGuidelines', label: 'Update Workspace Guidelines', group: 'quest', icon: 'sync', command: 'tomAi.updateWorkspaceGuidelines',
+        purpose: 'Update this workspace\'s guidelines (the root\'s and the workspace folder\'s) from the template the extension carries: an analysis first, then keep your changes, overwrite all, or reset.' },
 
     // (4) Trails, logs & setup
     { id: 'rawTrailViewer', label: 'Raw Trail Files Viewer', group: 'trails', icon: 'history', command: 'tomAi.editor.rawTrailViewer',

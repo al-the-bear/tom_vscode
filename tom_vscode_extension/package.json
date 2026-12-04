@@ -223,6 +223,11 @@
         "category": "@Tom"
       },
       {
+        "command": "tomAi.updateWorkspaceGuidelines",
+        "title": "@T: Update Workspace Guidelines",
+        "category": "@Tom"
+      },
+      {
         "command": "tomAi.showDartBinariesHelp",
         "title": "@T: Missing Dart Binaries (DartScript / CodeSpecs validation)",
         "category": "@Tom"

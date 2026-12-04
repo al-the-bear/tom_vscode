@@ -48,6 +48,7 @@ import { getLayout, registerLayoutTracking, layoutWorkspaceFolder, onDidChangeLa
 import { recordWindowQuestWorkspaceFolder } from './services/aiWorkspaceLive';
 import { initGeneratedSchemas } from './services/generatedSchemasService';
 import { registerSetupWorkspaceFolderCommand } from './handlers/setupWorkspaceFolder-handler';
+import { registerUpdateWorkspaceGuidelinesCommand } from './handlers/updateWorkspaceGuidelines-handler';
 import { registerCreateQuestCommand } from './handlers/createQuest-handler';
 import { openQuestOverviewOnce } from './handlers/questOverviewOnOpen-handler';
 import { initTomScriptingBridgeHandler } from './handlers/tomScriptingBridge-handler';
@@ -1130,6 +1131,7 @@ export function deactivate() {
 function registerCommands(context: vscode.ExtensionContext) {
     // Setup New Workspace Folder: unpack the bundled workspace template (minimal mode too)
     registerSetupWorkspaceFolderCommand(context);
+    registerUpdateWorkspaceGuidelinesCommand(context);
     // Create New Quest: the quest's files under _ai/quests/<id>/
     registerCreateQuestCommand(context);
 

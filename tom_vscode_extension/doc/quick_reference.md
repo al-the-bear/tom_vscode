@@ -151,6 +151,9 @@
   workspace template the VSIX carries into a folder (also a button on the
   placeholder panels of a folder without `.tom/` and at the top of the Status
   Page)
+- `tomAi.updateWorkspaceGuidelines` — Update Workspace Guidelines: the
+  workspace's guidelines (root and workspace folder) from the template, after
+  an analysis; keep your changes, overwrite all, or reset
 - `tomAi.migrateAiFormats` — @T: Migrate _ai Formats: the page Upgrade the
   workspace (the `_ai` format migration: a dry run, the warning, Migrate now);
   opens by itself, and is the button **Upgrade the workspace…** of every
@@ -168,9 +171,15 @@
 ## Workspace and Quest Setup
 
 - **Setup New Workspace Folder** (`tomAi.setupWorkspaceFolder`): the
-  workspace template into a folder; an existing file is asked about one by one
-  (Overwrite, Skip, Overwrite All, Skip All, Cancel); then the configuration
-  to adapt and what to open.
+  workspace template into a folder, as a new root with a first workspace
+  folder, a new root alone, a workspace folder in an existing root (then the
+  offer to update the root's guidelines) or a standalone folder; an existing
+  file is asked about one by one (Overwrite, Skip, Overwrite All, Skip All,
+  Cancel); then the configuration to adapt and what to open.
+- **Update Workspace Guidelines** (`tomAi.updateWorkspaceGuidelines`): the
+  analysis (new, newer, changed by you, not in the template), then keep your
+  changes (default), overwrite all, or overwrite all and delete unknown
+  guidelines; the record `.tom/workspace_template_files.json`.
 - **Create New Quest** (`tomAi.createQuest`): `_ai/quests/<id>/` with the
   quest's files and the `questsetup1` todo that defines the quest with you.
 - **No quest is open** banner: in @CHAT, @WS and the @TOM quest views while

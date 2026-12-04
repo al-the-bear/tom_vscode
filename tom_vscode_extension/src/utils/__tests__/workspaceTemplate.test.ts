@@ -35,6 +35,12 @@
  *        no fleet skill and need no root CLAUDE.md: the workspace CLAUDE.md imports the shared file itself
  *   WT-14 today's Setup unpacks the two parts as one standalone folder: root and workspace together, the workspace's
  *        CLAUDE.md / AGENTS.md winning, no tom_root.yaml, the token written as `.` so the import resolves
+ *   WT-17 every rule heading's bracket (`## [file.md § n]`) in the packed Markdown names a file inside the template
+ *        (vscimpb204): a workspace-part file in the workspace guidelines, the root's guidelines or the root's
+ *        documents, a root-part file in the root's only; a name with a `/` as a path; fenced code not read; one that
+ *        names nothing refuses the build
+ *   WT-18 built from this tree: both parts carry their guidelines (the root's shared rules and their detail files, the
+ *        workspace's own) and every bracket resolves
  */
 
 import test, { describe } from 'node:test';
@@ -59,6 +65,7 @@ const tpl = require(SCRIPT) as {
     findRoot(from: string): string | undefined;
     buildTemplate(root: string | undefined, ws: string): Build;
     checkTemplate(entries: Entry[], sources?: unknown): string[];
+    checkRuleBrackets(entries: Entry[]): string[];
     CONFIG_PATH: string; // eslint-disable-line @typescript-eslint/naming-convention -- the script's constant
     TEMPLATE_INFO_PATH: string; // eslint-disable-line @typescript-eslint/naming-convention -- the script's constant
     ROOT_AGENTS_STUB: string; // eslint-disable-line @typescript-eslint/naming-convention -- the script's constant
@@ -371,6 +378,45 @@ describe('the workspace template in two parts', () => {
             '# CLAUDE\n\n@{{root}}/_agent_guidelines/workspace_agents.md\n@AGENTS.md\n@{{root}}/_agent_guidelines/aspects/docs/rules.md\n@{{root}}/workspace_aspects.md\n@workspace_aspects.md\n',
             'root imports become the root token; an import of a transition copy points to the root\'s');
         fs.rmSync(root, { recursive: true, force: true });
+    });
+
+    test('WT-17: every rule heading\'s bracket resolves inside the template', () => {
+        const e = (p: string, t: string): Entry => ({ path: p, data: Buffer.from(t) });
+        const base = [
+            e('root/_agent_guidelines/workspace_agents.md', '# Shared\n\n## [quest_todos.md § 3] Ids\n## [workspace_layout.md] Levels\n'),
+            e('root/_agent_guidelines/quest_todos.md', '# Todos\n'),
+            e('root/_agent_guidelines/nested/workspace_layout.md', '# Layout\n'),
+            e('root/CLAUDE.md', '@AGENTS.md\n'),
+            e('root/machines.md', '# A root document\n'),
+            e('workspace/AGENTS.md', '# Rules\n\n## [project_structure.md § 5] Folders\n## [quest_todos.md] Root rule\n## [machines.md] A root document\n## [dart/coding.md] By path\n'),
+            e('workspace/_agent_guidelines/project_structure.md', '# Structure\n'),
+            e('workspace/_agent_guidelines/dart/coding.md', '# Coding\n'),
+            e('workspace/_agent_guidelines/fenced.md', '```\n## [nowhere.md] not a heading in a fence\n```\n'),
+        ];
+        assert.deepEqual(tpl.checkRuleBrackets(base), [], 'workspace guidelines, root guidelines at any depth, root documents, a path');
+        const missing = tpl.checkRuleBrackets([...base, e('workspace/_agent_guidelines/extra.md', '# X\n\n## [gone.md § 2] Somewhere\n')]);
+        assert.equal(missing.length, 1);
+        assert.match(missing[0], /^workspace\/_agent_guidelines\/extra\.md:3: the rule heading's \[gone\.md § 2\] names no file inside the template/);
+        const rootUp = tpl.checkRuleBrackets([...base, e('root/_agent_guidelines/up.md', '## [project_structure.md] the workspace\'s\n')]);
+        assert.equal(rootUp.length, 1, 'a root-part file does not resolve in the workspace part');
+        // The build refuses a template with one.
+        const { root, ws, put } = fixture();
+        put('ws/AGENTS.md', '# Group rules\n\n## [nowhere.md § 1] A rule without its file\n');
+        const r = tpl.buildTemplate(root, ws);
+        assert.equal(r.ok, false);
+        assert.ok(!r.ok && r.errors.some((x) => /workspace\/AGENTS\.md:3: the rule heading's \[nowhere\.md § 1\]/.test(x)), JSON.stringify(r));
+        fs.rmSync(root, { recursive: true, force: true });
+    });
+
+    test('WT-18: built from this tree, both levels\' guidelines and every bracket resolving', { skip: present ? false : 'no root and workspace around this checkout' }, () => {
+        const r = tpl.buildTemplate(ROOT, WS);
+        assert.ok(r.ok, r.ok ? '' : r.errors.join('\n'));
+        const all = names(r);
+        for (const shared of ['workspace_agents.md', 'parallel_work.md', 'asking_questions.md', 'quest_todos.md', 'workspace_layout.md']) {
+            assert.ok(all.includes(`root/_agent_guidelines/${shared}`), `the root's ${shared}`);
+        }
+        assert.ok(all.some((n) => /^workspace\/_(agent|copilot)_guidelines\/.+\.md$/.test(n)), 'the workspace folder\'s own guidelines');
+        assert.deepEqual(tpl.checkRuleBrackets(readZip((r as { zip: Buffer }).zip).map((x) => ({ path: x.path, data: Buffer.from(x.data) }))), []);
     });
 
     test('WT-10: quests_and_processes.md packed as it is', () => {

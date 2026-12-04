@@ -424,13 +424,15 @@ needed.
 In a folder without `.tom/`, the extension's panels offer **Setup new
 workspace folder** (also `@T: Setup New Workspace Folder` and the top of the
 Status Page, beside **Create new quest**): it unpacks the workspace template the VSIX carries
-(`resources/workspace_template.zip`) into a folder you pick or create, as one of three setups:
+(`resources/workspace_template.zip`) into a folder you pick or create, as one of four setups:
 
 - **A new root with a first workspace folder**: the root (`.tom/tom_root.yaml`, the shared guidelines,
   `_ai`) in the folder you pick, the workspace folder in a subfolder you name, its `_ai` a link to the
   root's; the introduction quest opens through the workspace folder.
+- **A new root alone**: the root only (`.tom/tom_root.yaml`, the shared guidelines, `_ai`); workspace
+  folders are added below it later with the next setup.
 - **A workspace folder in an existing root**: the folder must lie inside a root (else the setup refuses);
-  its `_ai` is linked to the root's.
+  its `_ai` is linked to the root's. Then it offers to update the root's guidelines from this template.
 - **A standalone workspace folder**: root and workspace folder in one, without `tom_root.yaml`.
 
 - **A folder that is not empty** shows what is in it first; **Set up anyway**
@@ -439,6 +441,11 @@ Status Page, beside **Create new quest**): it unpacks the workspace template the
   **Skip**, **Overwrite All** or **Skip All** for the rest, or **Cancel**
   (the files written so far stay). The end shows what was written,
   overwritten and skipped.
+- **The template carries every level's guidelines** — the root's shared rules with the files their rule
+  headings point to, and the workspace folder's own; the build refuses a template in which a rule heading's
+  `[file.md § n]` names no file inside it. Each folder records what the template wrote of its guidelines
+  (`.tom/workspace_template_files.json`); **@T: Update Workspace Guidelines** later brings them up to a newer
+  extension's template, after an analysis, keeping the files you changed unless you overwrite all (or reset).
 - **Adapt the configuration afterwards.** `.tom/tom_vscode_extension.json`
   comes from the machine the VSIX was built on: its bridge profiles' paths,
   `bridge.executables`, the Local LLM endpoint and the name of the API key's

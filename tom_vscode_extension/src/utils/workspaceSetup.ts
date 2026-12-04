@@ -23,6 +23,9 @@ export interface UnpackResult {
     cancelled: boolean;
 }
 
+/** The workspace template inside the installed extension (scripts/build-workspace-template.cjs). */
+export const WORKSPACE_TEMPLATE_ZIP = path.join('resources', 'workspace_template.zip');
+
 /** The token the template's workspace part names its root by (scripts/build-workspace-template.cjs). */
 export const TEMPLATE_ROOT_TOKEN = '{{root}}';
 
@@ -57,8 +60,12 @@ export function standaloneEntries(entries: readonly ZipEntry[]): ZipEntry[] {
     return [...byPath.values()];
 }
 
-/** The three setups of a two-part template (02_wslayout-10, workspace layout BP-22 (a)). */
-export type SetupKind = 'root' | 'workspace' | 'standalone';
+/**
+ * The setups of a two-part template (02_wslayout-10, workspace layout BP-22 (a), vscimpb204): a new root with a
+ * first workspace folder, a new root alone (`rootOnly`; workspace folders added below it later), a workspace folder
+ * in an existing root, a standalone folder (both in one).
+ */
+export type SetupKind = 'root' | 'rootOnly' | 'workspace' | 'standalone';
 
 /**
  * The entries of one part of a two-part template, its prefix taken off: the

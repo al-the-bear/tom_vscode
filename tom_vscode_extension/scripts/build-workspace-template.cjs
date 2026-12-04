@@ -37,6 +37,12 @@
  * list items / table rows linking to a left-out file (templateFileData).
  * `.github/copilot-instructions.md` is not packed.
  *
+ * Every rule heading's bracket (`## [file.md § n] …`) in the packed Markdown must
+ * name a file inside the template (checkRuleBrackets): a workspace-part file in the
+ * workspace guidelines, the root's guidelines or the root's documents, a root-part
+ * file in the root's — the lookup tomAi_readGlobalGuideline makes. One that names
+ * nothing stops the build.
+ *
  * Before writing, every file is checked: inside its part's list, nothing personal
  * or machine-bound (`config/extension_config.<host>.<quest>.yaml`, `session-todo.*`, a
  * `history/` folder; in the introduction quest these are left out instead) and
@@ -560,6 +566,59 @@ function checkTemplate(entries, sources = partSources(findRoot(EXT_ROOT) ?? DEFA
     return findings;
 }
 
+/** A rule heading: `## [file.md § 3] The rule` (workspace_agents.md, "Reading a rule's detail file"). */
+const RULE_HEADING = /^#{1,6}\s+\[([^\]]+)\]/;
+
+/**
+ * The rule headings of the packed Markdown whose bracket names no file inside the template (vscimpb204): a bracket
+ * names its detail file (and a section after `§`), looked up as tomAi_readGlobalGuideline does — in the workspace
+ * folder's guidelines, then the root's, then the root's own documents; a name with a `/` as a path relative to a
+ * guidelines folder or the root. A workspace-part file resolves in both parts, a root-part file in the root part
+ * only (a root without workspace folders must stand on its own). Fenced code is not read. Empty when every bracket
+ * resolves.
+ * @param {Array<{ path: string, data: Buffer }>} entries zip paths with their part
+ */
+function checkRuleBrackets(entries) {
+    const md = entries.filter((e) => e.path.endsWith('.md') && !e.path.endsWith('/'));
+    const isGuidelines = (rel) => /^(_agent_guidelines|_copilot_guidelines)\//.test(rel);
+    /** Per part: the guideline files (path below the guidelines folder) and the top-level documents. */
+    const index = { root: { guidelines: new Set(), docs: new Set() }, workspace: { guidelines: new Set(), docs: new Set() } };
+    for (const e of md) {
+        const slash = e.path.indexOf('/');
+        const part = e.path.slice(0, slash);
+        const rel = e.path.slice(slash + 1);
+        if (!index[part]) { continue; }
+        if (isGuidelines(rel)) { index[part].guidelines.add(rel.slice(rel.indexOf('/') + 1)); } else { index[part].docs.add(rel); }
+    }
+    const names = (set) => new Set([...set].map((p) => p.split('/').pop()));
+    const has = (part, target) => {
+        const ix = index[part];
+        if (target.includes('/')) {
+            const t = target.replace(/^(_agent_guidelines|_copilot_guidelines)\//, '');
+            return ix.guidelines.has(t) || ix.docs.has(target);
+        }
+        // A bare name: a guideline file of that name at any depth, or a top-level document of the root.
+        return names(ix.guidelines).has(target) || (part === 'root' && [...ix.docs].some((d) => !d.includes('/') && d === target));
+    };
+    const findings = [];
+    for (const e of md) {
+        const part = e.path.slice(0, e.path.indexOf('/'));
+        if (!index[part]) { continue; }
+        let inFence = false;
+        e.data.toString('utf8').split('\n').forEach((line, i) => {
+            if (/^\s*(```|~~~)/.test(line)) { inFence = !inFence; return; }
+            if (inFence) { return; }
+            const m = RULE_HEADING.exec(line);
+            if (!m) { return; }
+            const target = m[1].split('§')[0].trim();
+            if (!/\.md$/i.test(target)) { return; }
+            const ok = part === 'workspace' ? has('workspace', target) || has('root', target) : has('root', target);
+            if (!ok) { findings.push(`${e.path}:${i + 1}: the rule heading's [${m[1].trim()}] names no file inside the template (${part === 'workspace' ? 'the workspace guidelines, the root guidelines or the root\'s documents' : 'the root guidelines or the root\'s documents'})`); }
+        });
+    }
+    return findings;
+}
+
 /**
  * Collect, check and zip the template from the root `rootDir` and the
  * workspace folder `workspaceDir`.
@@ -596,7 +655,7 @@ function buildTemplate(rootDir, workspaceDir) {
     };
     entries.push({ path: TEMPLATE_INFO_PATH, data: Buffer.from(`${JSON.stringify(info, null, 2)}\n`, 'utf8') });
     entries.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-    const findings = checkTemplate(entries, sources);
+    const findings = [...checkTemplate(entries, sources), ...checkRuleBrackets(entries)];
     if (findings.length > 0) { return { ok: false, errors: findings }; }
     return {
         ok: true, zip: writeZip(entries), files: entries.map((e) => e.path), info,
@@ -641,7 +700,7 @@ function main() {
 module.exports = {
     partSources, findRoot, QUEST_USE_RULES, CONFIG_PATH, EXCLUDED_PATHS, ROOT_AGENTS_STUB, WORKSPACE_ROOT_TOKEN, TEMPLATE_VERSION,
     genericConfig, stripWorkspaceSpecific, dropLinksTo, rewriteLinks, rewriteImports, templateFileData, tokenizeRootImport, withRootIndexLink, TEMPLATE_INFO_PATH, TEMPLATE_TYPE,
-    collectPart, checkTemplate, isAllowed, writeZip, buildTemplate, crc32,
+    collectPart, checkTemplate, checkRuleBrackets, isAllowed, writeZip, buildTemplate, crc32,
 };
 
 if (require.main === module) {

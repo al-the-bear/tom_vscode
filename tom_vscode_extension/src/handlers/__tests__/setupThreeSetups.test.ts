@@ -4,7 +4,7 @@
  * folders, the dialogs answered by a scripted UI.
  *
  *   S3-1 a new root with a first workspace folder: root/ into the picked folder, workspace/ into the named
- *        subfolder (its empty .tom/ made), its _ai a relative link resolving to the root's, the root token written
+ *        subfolder (its .tom/ made, holding only the record of S3-8), its _ai a relative link resolving to the root's, the root token written
  *        as `..` so CLAUDE.md's import resolves, the introduction quest's .code-workspace written
  *        (chat.useAgentsMdFile) and opened through the workspace folder's _ai
  *   S3-2 a workspace folder in an existing root: workspace/ into the picked folder deeper in the root, the token
@@ -15,7 +15,13 @@
  *   S3-5 the _ai link: a relative symbolic link; on Windows a junction when the symbolic link fails (a mocked
  *        fs.symlinkSync failure); elsewhere the failure stands; an existing _ai is left as it is
  *   S3-6 every new quest's .code-workspace sets chat.useAgentsMdFile (the quest scaffold); the VS Code UI asks the
- *        setup with a quick pick and the name with an input box that refuses a bad one
+ *        setup with a quick pick (the four setups) and the name with an input box that refuses a bad one
+ *   S3-7 a new root alone (vscimpb204): root/ into the picked folder, no workspace folder, no name asked, no _ai link;
+ *        the introduction quest's .code-workspace written in the root; a workspace folder is added below it later
+ *   S3-8 the record (vscimpb204): each folder written into records the template's guideline files it wrote
+ *        (`.tom/workspace_template_files.json`: their SHA-256, the template version); a workspace folder added to an
+ *        existing root offers to update the root's guidelines: declined, nothing changes; accepted, the update runs
+ *        on the root alone (a root guideline the user changed is kept, a new one written)
  */
 
 import test, { after, describe } from 'node:test';
@@ -40,6 +46,8 @@ win.showQuickPick = async (...args: unknown[]) => { quickPicks.push(args); retur
 win.showInputBox = async (opts: Record<string, unknown>) => { inputBoxes.push(opts); return inputAnswer; };
 
 import { INTRO_WORKSPACE, SETUP_KIND_ITEMS, TEMPLATE_ZIP, runSetupWorkspaceFolder, vscodeSetupUi, type OpenChoice, type SetupUi } from '../setupWorkspaceFolder-handler.js';
+import { sha256, type GuidelineUpdateMode } from '../../utils/guidelineUpdate.js';
+import type { GuidelineUpdateUi } from '../updateWorkspaceGuidelines-handler.js';
 import { linkAi, questCodeWorkspaceText, workspaceNameProblem, type ExistingFileChoice, type SetupKind, type UnpackResult } from '../../utils/workspaceSetup.js';
 import { questScaffoldFiles } from '../../utils/questScaffold.js';
 import { questWorkspaceSettings } from '../../utils/questWorkspaceSettings.js';
@@ -68,10 +76,10 @@ const TEMPLATE: Record<string, string> = {
 
 let counter = 0;
 const dir = (name: string, base = SANDBOX): string => { const d = path.join(base, `${name}-${++counter}`); fs.mkdirSync(d, { recursive: true }); return d; };
-function fakeExtension(): string {
+function fakeExtension(extra: Record<string, string> = {}): string {
     const ext = dir('ext');
     fs.mkdirSync(path.join(ext, 'resources'), { recursive: true });
-    fs.writeFileSync(path.join(ext, TEMPLATE_ZIP), writeZip(Object.entries(TEMPLATE).map(([p, d]) => ({ path: p, data: Buffer.from(d) }))));
+    fs.writeFileSync(path.join(ext, TEMPLATE_ZIP), writeZip(Object.entries({ ...TEMPLATE, ...extra }).map(([p, d]) => ({ path: p, data: Buffer.from(d) }))));
     return ext;
 }
 const openFolderCalls = (): unknown[][] => stubbed.spies.byMethod('commands.executeCommand').map((c) => c.args).filter((a) => a[0] === 'vscode.openFolder');
@@ -110,7 +118,7 @@ describe('Setup New Workspace Folder: the three setups', () => {
             assert.ok(fs.existsSync(path.join(root, f)), `root: ${f}`);
         }
         assert.ok(fs.statSync(path.join(ws, '.tom')).isDirectory(), 'the workspace folder\'s empty .tom');
-        assert.equal(fs.readdirSync(path.join(ws, '.tom')).length, 0);
+        assert.deepEqual(fs.readdirSync(path.join(ws, '.tom')), ['workspace_template_files.json'], 'only the record of what the template wrote (S3-8)');
         assert.equal(read(ws, 'CLAUDE.md'), '# CLAUDE\n\n@../_agent_guidelines/workspace_agents.md\n@AGENTS.md\n', 'the token: the path to the root');
         assert.deepEqual(loads(ws), ['CLAUDE.md', path.join('..', '_agent_guidelines', 'workspace_agents.md'), 'AGENTS.md'], 'the import resolves');
         assert.match(read(ws, '_copilot_guidelines', 'index.md'), /\]\(\.\.\/\.\.\/_agent_guidelines\/index\.md\)/);
@@ -236,9 +244,9 @@ describe('Setup New Workspace Folder: the three setups', () => {
     test('S3-6: new quests set chat.useAgentsMdFile; the VS Code UI', async () => {
         const files = questScaffoldFiles('q', 'Q', new Date(2026, 10, 18));
         assert.equal(files.find((f) => f.name === 'q.code-workspace')!.content, questCodeWorkspaceText());
-        assert.deepEqual(SETUP_KIND_ITEMS.map((i) => i.kind), ['root', 'workspace', 'standalone']);
+        assert.deepEqual(SETUP_KIND_ITEMS.map((i) => i.kind), ['root', 'rootOnly', 'workspace', 'standalone']);
         const ui = vscodeSetupUi();
-        quickPickAnswer = { label: SETUP_KIND_ITEMS[1].label, setup: 'workspace' };
+        quickPickAnswer = { label: SETUP_KIND_ITEMS[2].label, setup: 'workspace' };
         assert.equal(await ui.askSetupKind!(), 'workspace');
         assert.deepEqual((quickPicks.at(-1)![0] as Array<{ label: string }>).map((i) => i.label), SETUP_KIND_ITEMS.map((i) => i.label));
         quickPickAnswer = undefined;
@@ -251,4 +259,76 @@ describe('Setup New Workspace Folder: the three setups', () => {
         assert.equal(validate('ok'), null);
         assert.match(String(validate('a/b')), /One folder name/);
     });
+
+    test('S3-7: a new root alone', async () => {
+        const ext = fakeExtension();
+        const root = dir('rootalone');
+        const ui = scriptedUi(root, { kind: 'rootOnly', open: 'intro' });
+        const out = await runSetupWorkspaceFolder(ext, ui);
+        assert.equal(out.status, 'done');
+        assert.deepEqual(ui.log, ['kind?', 'pick', 'report', `config ${path.join(root, '.tom', 'tom_vscode_extension.json')}`, 'open? true'], 'no workspace folder name');
+        for (const f of ['.tom/tom_root.yaml', 'CLAUDE.md', 'AGENTS.md', '_agent_guidelines/workspace_agents.md', '_ai/roles/default/role.md', INTRO_WORKSPACE]) {
+            assert.ok(fs.existsSync(path.join(root, f)), `root: ${f}`);
+        }
+        assert.equal(read(root, 'AGENTS.md'), '# Root\n', 'the root part\'s, not the workspace part\'s');
+        assert.ok(!fs.existsSync(path.join(root, '_copilot_guidelines')), 'nothing of the workspace part');
+        assert.equal(fs.lstatSync(path.join(root, '_ai')).isSymbolicLink(), false, 'its own _ai');
+        assert.equal(out.status === 'done' && out.workspaceFolder, undefined);
+        assert.equal(out.status === 'done' && out.aiLink, undefined);
+        // A workspace folder added below it later.
+        const ws = path.join(root, 'ws');
+        fs.mkdirSync(ws);
+        assert.equal((await runSetupWorkspaceFolder(ext, scriptedUi(ws, { kind: 'workspace' }))).status, 'done');
+        assert.equal(fs.realpathSync(path.join(ws, '_ai')), fs.realpathSync(path.join(root, '_ai')));
+    });
+
+    test('S3-8: the record, and updating the root\'s guidelines when a workspace folder joins', async () => {
+        const ext = fakeExtension();
+        const root = dir('rec');
+        await runSetupWorkspaceFolder(ext, scriptedUi(root, { kind: 'root', name: 'first' }));
+        const record = JSON.parse(read(root, '.tom', 'workspace_template_files.json'));
+        assert.deepEqual(record, {
+            version: 1, templateVersion: 2,
+            files: { '_agent_guidelines/index.md': sha256('# Root index\n'), '_agent_guidelines/workspace_agents.md': sha256('# Shared\n') },
+        }, 'the root\'s guideline files, not CLAUDE.md or _ai');
+        const wsRecord = JSON.parse(read(root, 'first', '.tom', 'workspace_template_files.json'));
+        assert.deepEqual(Object.keys(wsRecord.files), ['_copilot_guidelines/index.md']);
+        assert.equal(wsRecord.files['_copilot_guidelines/index.md'], sha256(read(root, 'first', '_copilot_guidelines', 'index.md')), 'the content as written (the token resolved)');
+        // A newer template: the root's workspace_agents.md changed, a new root guideline; the user changed the index.
+        fs.writeFileSync(path.join(root, '_agent_guidelines', 'index.md'), '# My own root index\n');
+        const newer = fakeExtension({ 'root/_agent_guidelines/workspace_agents.md': '# Shared, newer\n', 'root/_agent_guidelines/parallel_work.md': '# Parallel\n' });
+        const second = path.join(root, 'second');
+        fs.mkdirSync(second);
+        // Declined: the root unchanged.
+        const declined = { ...scriptedUi(second, { kind: 'workspace' }), askUpdateRootGuidelines: async () => false, guidelineUpdateUi: updateUi('keepMine') };
+        assert.equal((await runSetupWorkspaceFolder(newer, declined)).status, 'done');
+        assert.equal(read(root, '_agent_guidelines', 'workspace_agents.md'), '# Shared\n');
+        // Accepted: the root's guidelines updated, the user's change kept; the workspace folder's own are not touched by it.
+        const third = path.join(root, 'third');
+        fs.mkdirSync(third);
+        const gu = updateUi('keepMine');
+        const asked: string[] = [];
+        const accepted = { ...scriptedUi(third, { kind: 'workspace' }), askUpdateRootGuidelines: async (r: string) => { asked.push(r); return true; }, guidelineUpdateUi: gu };
+        const out = await runSetupWorkspaceFolder(newer, accepted);
+        assert.equal(out.status, 'done');
+        assert.deepEqual(asked, [root]);
+        assert.equal(read(root, '_agent_guidelines', 'workspace_agents.md'), '# Shared, newer\n', 'not changed by the user: updated');
+        assert.equal(read(root, '_agent_guidelines', 'parallel_work.md'), '# Parallel\n', 'new: written');
+        assert.equal(read(root, '_agent_guidelines', 'index.md'), '# My own root index\n', 'changed by the user: kept');
+        assert.equal(out.status === 'done' && out.rootGuidelines?.status, 'done');
+        assert.match(gu.reports[0], /## The root/);
+        assert.doesNotMatch(gu.reports[0], /This workspace folder/, 'the root alone');
+    });
 });
+
+/** A guideline update UI answering `mode`, keeping what it was shown. */
+function updateUi(mode: GuidelineUpdateMode | undefined): GuidelineUpdateUi & { reports: string[]; done: string[] } {
+    const ui = {
+        reports: [] as string[], done: [] as string[],
+        async showReport(md: string) { ui.reports.push(md); },
+        async pickMode() { return mode; },
+        async showDone(m: string) { ui.done.push(m); },
+        async showError(m: string) { ui.done.push(`error ${m}`); },
+    };
+    return ui;
+}

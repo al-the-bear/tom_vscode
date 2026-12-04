@@ -8,3 +8,4 @@
 
 export const CREATE_QUEST_COMMAND = 'tomAi.createQuest';
 export const SETUP_WORKSPACE_COMMAND = 'tomAi.setupWorkspaceFolder';
+export const UPDATE_WORKSPACE_GUIDELINES_COMMAND = 'tomAi.updateWorkspaceGuidelines';
