@@ -814,7 +814,8 @@ one tool per check of tom_specs_clitool's process checks (its
 `doc/process_checks.md`), each run as a command of the one clitool binary,
 `tomspecs :spec-<check>` (`:spec-import-answers`, `:spec-required-fields`,
 `:spec-question-register`, `:spec-feature-register`, `:spec-blueprint-coverage`,
-`:spec-idea-coverage`, `:spec-authorization`, `:spec-coverage`;
+`:spec-idea-coverage`, `:spec-authorization`, `:spec-coverage`,
+`:spec-fill-frem`;
 `src/services/tomspecsCalls.ts`). The
 binary is compiled from `tom_ai/ai_build/tom_specs_clitool/bin/tomspecs.dart`
 into `<extension>/bin/<platform>/` by `npm run codespecs:build` (the install
@@ -842,6 +843,7 @@ is `binaryMissing` (no `tomspecs` for this platform and none configured as
 | `tomAi_specProjectIdeaCoverage` | Every Project Idea id cited by a requirement's source, carried by a covered id, or excluded by a record (`checks/project_idea_coverage.yaml`, or `exclusions`). Findings: `uncovered` ids, `UNKNOWN` exclusions; `summary.entries` the ids not plainly covered (`all`: every id), `summary.classes` the count per class. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_specAuthorizationCheck` | Operations, the role matrix, screens and use cases agree (`checks/authorization_cross_check.yaml`, required). One finding per item, `kind` the check (A … F); `summary.checks` the count per check, `summary.notes` the consistent other-actor steps and the steps waiting for an open question. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_specCoverage` | How much of the model the document fills, per configured row, against a full-model sample, and the class of every empty section (`checks/coverage_rows.yaml`, `checks/coverage_reasons.yaml`, required). `summary.table` the report's lines; `tsv: true` adds the TSV. | ✅ | ✅ | ⚪ | ✅ |
+| `tomAi_specFillFrem` | Every functional requirement's `FREM` (version, last modified, modified by) from the document's git history (`fill-frem`): the document revision of the commit that last changed the requirement. It reads the git history, so it runs on the document where it is, not on a copy: the store's checks are made first — refused when the document or its rendition is dirty in an editor, or the document changed since read (`expectedRevision`) — and the command writes the document (staged, read back) and the rendition (`rendition`, default the `*.tomspecs.md` beside it) in the same run; `dryRun` writes nothing. `summary.fills` lists each requirement (`changes`: false when already right) with the revision entry and commit; findings `REVISION` (a commit without its own revision entry), `NOREVISION`, `DUPLICATE` — the fills are written all the same. The document must be committed; a long history takes minutes (30-minute limit). `files` lists what was written. Approval. | ✅ | ✅ | ⚪ | ✅ |
 
 `:spec-render` and `:spec-accept-marks` have no tools: `tomAi_specValidate`
 runs the same tiers, and `tomAi_specDecideMarks` with `all: "accept"` accepts

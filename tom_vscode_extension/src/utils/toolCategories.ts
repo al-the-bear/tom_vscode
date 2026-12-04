@@ -292,6 +292,7 @@ export const CATEGORY_MAP: Record<string, string[]> = {
         'tomAi_specWriteAnswers',
         'tomAi_specImportAnswers',
         'tomAi_specQuestionRegister',
+        'tomAi_specFillFrem',
     ],
     'Tool Help': [
         'tomAi_describeTool',

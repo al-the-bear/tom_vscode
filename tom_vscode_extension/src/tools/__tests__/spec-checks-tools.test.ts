@@ -16,8 +16,13 @@
  *   SK-5 no binary for the platform: `binaryMissing` with the expected path, `help` and `page`
  *   SK-6 Tom UAM, when the workspace holds it: each tool's verdict and finding count equal the binary's own run
  *   SK-7 registration, the tool descriptions and doc/llm_tools.md
+ *   SK-8 FREM from git (a runner standing in): the document where it is, `--dry-run` or `--rendition` (given, or the
+ *        `.md` beside it), a document or rendition dirty in an editor and a document past `expectedRevision` refused
+ *        before the run, `files` naming what the run wrote
+ *   SK-9 FREM from git with the real binary: the Meridian Blueprint with a revision list, committed to a git
+ *        repository of its own; the dry run writes nothing, the run fills every FREM and writes the rendition
  *
- * SK-2, SK-3 and SK-6 need the binary in bin/<platform>/ (npm run codespecs:build) and the ai_build checkout;
+ * SK-2, SK-3, SK-6 and SK-9 need the binary in bin/<platform>/ (npm run codespecs:build) and the ai_build checkout;
  * they are skipped, saying why, without them.
  */
 
@@ -39,8 +44,8 @@ import { importWentThrough, readSpecCheckRun, type SpecCheck } from '../../servi
 import { SPEC_COMMANDS } from '../../services/tomspecsCalls.js';
 import { getCurrentPlatform } from '../../utils/executableResolver.js';
 import {
-    SPEC_CHECKS_TOOLS, specAuthorizationCheckImpl, specBlueprintCoverageImpl, specCoverageImpl, specFeatureRegisterImpl, specImportAnswersImpl,
-    specProjectIdeaCoverageImpl, specQuestionRegisterImpl, specRequiredFieldsImpl, type SpecChecksDeps,
+    SPEC_CHECKS_TOOLS, specAuthorizationCheckImpl, specBlueprintCoverageImpl, specCoverageImpl, specFeatureRegisterImpl, specFillFremImpl,
+    specImportAnswersImpl, specProjectIdeaCoverageImpl, specQuestionRegisterImpl, specRequiredFieldsImpl, type SpecChecksDeps,
 } from '../spec-checks-tools.js';
 
 const EXT = path.join(__dirname, '..', '..', '..');
@@ -134,6 +139,28 @@ describe('TomSpecs process checks', () => {
         assert.equal(importWentThrough(sec), true, 'exit 1 after the rendition: the document\'s own findings');
         assert.equal(importWentThrough(run('import-answers', 'decode    OK\n', 'VERIFY    x — nothing written\n', 1)), false);
         assert.equal(importWentThrough(run('import-answers', 'decode    OK\nimport    1 value(s) of section `S`\ndry run   nothing written\n', '', 1)), false, 'a dry run wrote no rendition');
+        const frem = run('fill-frem', [
+            'FREM      FRE-REQU-A  0.33 2026-12-02 Product owner (agent, Phase 3) (RVENT-REVS-CLEAN, ae5dbd8c)',
+            'same      FRE-REQU-B  0.1 2026-10-11 Product owner (RVENT-REVS-INITIAL, 0123abcd)',
+            'REVISION  b48fb0ba changed the document without a revision entry of its own; its changes are attributed to RVENT-REVS-CLEAN',
+            'NOREVISION FRE-REQU-C last changed in da0a47a7, which has no revision list; FREM left as it is',
+            'fill-frem 689 version(s), 2 requirement(s), 1 to change (in place) — 2 finding(s)',
+            'written   a.yaml',
+            'rendition a.md',
+        ].join('\n'), '', 1);
+        assert.equal(frem.outcome, 'findings');
+        assert.deepEqual(frem.findings.map((f) => f.kind), ['REVISION', 'NOREVISION']);
+        assert.deepEqual(frem.summary, {
+            versions: 689, requirements: 2, toChange: 1, rewrite: 'in place', findings: 2,
+            fills: [
+                { id: 'FRE-REQU-A', changes: true, version: '0.33', date: '2026-12-02', author: 'Product owner (agent, Phase 3)', revisionEntry: 'RVENT-REVS-CLEAN', commit: 'ae5dbd8c' },
+                { id: 'FRE-REQU-B', changes: false, version: '0.1', date: '2026-10-11', author: 'Product owner', revisionEntry: 'RVENT-REVS-INITIAL', commit: '0123abcd' },
+            ],
+        });
+        assert.deepEqual(frem.lines, ['written   a.yaml', 'rendition a.md']);
+        const fremDry = run('fill-frem', 'fill-frem 1 version(s), 0 requirement(s), 0 to change — 0 finding(s)\ndry run   nothing written\n');
+        assert.deepEqual([fremDry.outcome, fremDry.summary.dryRun, fremDry.summary.rewrite, fremDry.lines], ['clean', true, undefined, []]);
+        assert.deepEqual(run('fill-frem', '', 'VERIFY    the written document does not read back\n', 1).findings, [{ kind: 'VERIFY', text: 'the written document does not read back' }]);
         const usage = run('authorization', '', 'usage: tomspecs :spec-authorization <sbp.tomspecs.yaml> — operations, role matrix, screens and use cases agree (checks/authorization_cross_check.yaml)\nthe role model is the project\'s: x/checks/authorization_cross_check.yaml\n', 2);
         assert.equal(usage.outcome, 'usageError');
         assert.equal(usage.stderr.length, 2);
@@ -314,11 +341,102 @@ describe('TomSpecs process checks', () => {
         assert.equal(fs.statSync(yaml).mtimeMs, before, 'a dry run writes nothing');
     });
 
+    test('SK-8: FREM from git, the checks and the arguments', async () => {
+        fs.mkdirSync(path.join(ws, 'frem'), { recursive: true });
+        const yaml = 'frem/doc.tomspecs.yaml';
+        const md = 'frem/doc.tomspecs.md';
+        fs.writeFileSync(path.join(ws, yaml), 'document:\n');
+        fs.writeFileSync(path.join(ws, md), '# Doc\n');
+        const calls: string[][] = [];
+        const runner: SpecChecksDeps['runChecks'] = async (check, args) => {
+            assert.equal(check, 'fill-frem');
+            calls.push(args);
+            if (args.includes('--dry-run')) {
+                return { exitCode: 0, stdout: 'FREM      FRE-REQU-A  1.0 2026-05-18 Team (RVENT-REVS-FIRST, c34a84cb)\nfill-frem 1 version(s), 1 requirement(s), 1 to change (re-encoded) — 0 finding(s)\ndry run   nothing written\n', stderr: '' };
+            }
+            fs.appendFileSync(args[0], '# filled\n');
+            const rendition = args[args.indexOf('--rendition') + 1];
+            if (args.includes('--rendition')) { fs.appendFileSync(rendition, 'filled\n'); }
+            return { exitCode: 0, stdout: `FREM      FRE-REQU-A  1.0 2026-05-18 Team (RVENT-REVS-FIRST, c34a84cb)\nfill-frem 1 version(s), 1 requirement(s), 1 to change (re-encoded) — 0 finding(s)\nwritten   ${args[0]}\n${args.includes('--rendition') ? `rendition ${rendition}\n` : ''}`, stderr: '' };
+        };
+        const d = deps({ runChecks: runner });
+        const dry = await parse(specFillFremImpl(d, { file: yaml, dryRun: true }));
+        assert.deepEqual(calls.pop(), [path.join(ws, yaml), '--dry-run'], 'the document where it is: its git history');
+        assert.deepEqual([dry.ok, dry.outcome, dry.summary.dryRun, dry.summary.fills[0].id, dry.files], [true, 'clean', true, 'FRE-REQU-A', []]);
+        assert.equal(read(yaml), 'document:\n');
+        // Refused before the run: dirty in an editor (the document or its rendition), past expectedRevision.
+        dirty.add(path.join(ws, yaml));
+        assert.equal((await parse(specFillFremImpl(d, { file: yaml }))).code, 'dirtyInEditor');
+        dirty.clear();
+        dirty.add(path.join(ws, md));
+        assert.equal((await parse(specFillFremImpl(d, { file: yaml }))).code, 'dirtyInEditor', 'the rendition written with it');
+        dirty.clear();
+        assert.equal((await parse(specFillFremImpl(d, { file: yaml, expectedRevision: 'f'.repeat(64) }))).code, 'revisionConflict');
+        assert.equal(calls.length, 0, 'a refused call runs nothing');
+        assert.equal((await parse(specFillFremImpl(d, { file: 'frem/none.tomspecs.yaml' }))).code, 'notFound');
+        // The run: the rendition beside it by default, both named in `files`, the paths workspace-relative.
+        const revision = d.store.readText(path.join(ws, yaml)).revision;
+        const done = await parse(specFillFremImpl(d, { file: yaml, expectedRevision: revision }));
+        assert.deepEqual(calls.pop(), [path.join(ws, yaml), '--rendition', path.join(ws, md)]);
+        assert.equal(done.ok, true, JSON.stringify(done));
+        assert.deepEqual(done.files.map((f: Json) => [f.file, f.written]), [[yaml, true], [md, true]]);
+        assert.notEqual(done.files[0].revision, revision);
+        assert.ok(!JSON.stringify(done).includes(ws), 'no absolute path in the answer');
+        // A given rendition; none beside it and none given: the document alone.
+        fs.writeFileSync(path.join(ws, 'frem/other.md'), '# Other\n');
+        await parse(specFillFremImpl(d, { file: yaml, rendition: 'frem/other.md' }));
+        assert.deepEqual(calls.pop(), [path.join(ws, yaml), '--rendition', path.join(ws, 'frem/other.md')]);
+        fs.rmSync(path.join(ws, md));
+        const alone = await parse(specFillFremImpl(d, { file: yaml }));
+        assert.deepEqual(calls.pop(), [path.join(ws, yaml)]);
+        assert.deepEqual(alone.files.map((f: Json) => f.file), [yaml]);
+    });
+
+    test('SK-9: FREM from git with the real binary', async (t) => {
+        const why = cannotRun(MERIDIAN);
+        if (why) { t.skip(why); return; }
+        const repo = path.join(ws, 'fremgit');
+        fs.mkdirSync(repo, { recursive: true });
+        const anchor = '        the 2025 "Order Platform Vision" one-pager.\n';
+        const source = fs.readFileSync(MERIDIAN, 'utf8');
+        assert.ok(source.includes(anchor));
+        fs.writeFileSync(path.join(repo, 'sbp.tomspecs.yaml'), source.replace(anchor, `${anchor}      RVENT-REVS-LST revisionHistory:
+        RVENT-REVS-FIRST:
+          content:
+            version: |2-
+              1.0
+            date: |2-
+              2026-05-18
+            author: |2-
+              Solution Architecture chapter
+            summary: |2-
+              First version.
+`));
+        try { execFileSync(BINARY, [':spec-render', path.join(repo, 'sbp.tomspecs.yaml'), path.join(repo, 'sbp.tomspecs.md')], { stdio: 'ignore' }); } catch { /* findings, not a failure */ }
+        const git = (...args: string[]): void => { execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: repo, stdio: 'ignore' }); };
+        git('init', '-q');
+        git('add', '.');
+        git('commit', '-qm', 'first');
+        const yaml = 'fremgit/sbp.tomspecs.yaml';
+        const before = [read(yaml), read('fremgit/sbp.tomspecs.md')];
+        const dry = await withTiming('tomAi_specFillFrem:typical', () => parse(specFillFremImpl(deps(), { file: yaml, dryRun: true })));
+        assert.deepEqual([dry.ok, dry.outcome, dry.findingCount], [true, 'clean', 0], JSON.stringify(dry));
+        assert.equal(dry.summary.requirements, dry.summary.fills.length);
+        assert.ok(dry.summary.fills.length > 0);
+        assert.ok(dry.summary.fills.every((f: Json) => f.changes && f.version === '1.0' && f.revisionEntry === 'RVENT-REVS-FIRST'));
+        assert.deepEqual([read(yaml), read('fremgit/sbp.tomspecs.md')], before, 'a dry run writes nothing');
+        const done = await parse(specFillFremImpl(deps(), { file: yaml }));
+        assert.equal(done.ok, true, JSON.stringify(done));
+        assert.deepEqual(done.files.map((f: Json) => f.file), [yaml, 'fremgit/sbp.tomspecs.md']);
+        assert.match(read(yaml), /FREM metadata:\n\s+version: \|2-\n\s+1\.0/);
+        assert.notEqual(read('fremgit/sbp.tomspecs.md'), before[1]);
+    });
+
     test('SK-7: registration and documentation', () => {
         const names = SPEC_CHECKS_TOOLS.map((t) => t.name);
         assert.deepEqual(names, ['tomAi_specImportAnswers', 'tomAi_specRequiredFields', 'tomAi_specQuestionRegister', 'tomAi_specFeatureRegister',
-            'tomAi_specBlueprintCoverage', 'tomAi_specProjectIdeaCoverage', 'tomAi_specAuthorizationCheck', 'tomAi_specCoverage']);
-        assert.deepEqual(SPEC_CHECKS_TOOLS.filter((t) => !t.readOnly).map((t) => t.name), ['tomAi_specImportAnswers', 'tomAi_specQuestionRegister']);
+            'tomAi_specBlueprintCoverage', 'tomAi_specProjectIdeaCoverage', 'tomAi_specAuthorizationCheck', 'tomAi_specCoverage', 'tomAi_specFillFrem']);
+        assert.deepEqual(SPEC_CHECKS_TOOLS.filter((t) => !t.readOnly).map((t) => t.name), ['tomAi_specImportAnswers', 'tomAi_specQuestionRegister', 'tomAi_specFillFrem']);
         assert.ok(SPEC_CHECKS_TOOLS.filter((t) => !t.readOnly).every((t) => t.requiresApproval));
         const executors = fs.readFileSync(path.join(EXT, 'src', 'tools', 'tool-executors.ts'), 'utf8');
         assert.match(executors, /\.\.\.SPEC_CHECKS_TOOLS,/);

@@ -458,6 +458,7 @@ function inputs(): Record<string, Input> {
         tomAi_specAuthorizationCheck: { file: SPEC },
         tomAi_specCoverage: { sample: SPEC, file: SPEC },
         tomAi_specImportAnswers: { file: SPEC, rendition: 'specs/meridian.md', dryRun: true },
+        tomAi_specFillFrem: { file: SPEC, dryRun: true },
         // The document set of the one sandbox document: its own findings, every pair not started.
         tomAi_specSyncReport: { files: [SPEC] },
         // The impact walk of the one sandbox document: every other root absent; the answer only, no `out`.

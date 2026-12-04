@@ -20,15 +20,21 @@ import { runClitool } from './tomspecsCalls';
 /** The checks the tools run (`validate` and `accept-marks` have tools of their own: tomAi_specValidate, tomAi_specDecideMarks). */
 export type SpecCheck =
     | 'import-answers' | 'required-fields' | 'question-register' | 'feature-register'
-    | 'blueprint-coverage' | 'project-idea-coverage' | 'authorization' | 'coverage';
+    | 'blueprint-coverage' | 'project-idea-coverage' | 'authorization' | 'coverage' | 'fill-frem';
 
 /** A large Blueprint (16 MB YAML) takes seconds per check; a hung binary must still not hang a tool call. */
 export const SPEC_CHECKS_TIMEOUT_MS = 5 * 60_000;
 
+/**
+ * `fill-frem` walks every commit of the document (`git log --follow`) and compares each requirement in each version:
+ * on Tom UAM's Blueprint (689 versions, 103 requirements) a dry run took about ten minutes.
+ */
+export const SPEC_FILL_FREM_TIMEOUT_MS = 30 * 60_000;
+
 /** Run a check: `tomspecs :spec-<check> [--spec-root <dir>] <args>`. */
 export function runSpecChecks(check: SpecCheck, args: string[], options: { specRoot?: string; extensionRoot?: string } = {}): Promise<BinaryRun> {
     return runClitool({ tool: 'spec', args: [check, ...args], specRoot: options.specRoot },
-        { timeoutMs: SPEC_CHECKS_TIMEOUT_MS, extensionRoot: options.extensionRoot });
+        { timeoutMs: check === 'fill-frem' ? SPEC_FILL_FREM_TIMEOUT_MS : SPEC_CHECKS_TIMEOUT_MS, extensionRoot: options.extensionRoot });
 }
 
 export interface SpecCheckFinding {
@@ -173,6 +179,30 @@ const READERS: Record<SpecCheck, Reader> = {
             notes: sections.filter((s) => !s.finding).map((s) => ({ name: s.name, count: s.count, items: s.items })),
         };
         r.stderr = err;
+    },
+    'fill-frem': (out, err, r) => {
+        // `FREM      <id>  <version> <date> <author> (<revision entry>, <commit>)`, `same` when nothing changes; the
+        // author may hold parentheses itself, so the entry and the commit are read from the end.
+        const fills: Array<{ id: string; changes: boolean; version: string; date: string; author: string; revisionEntry: string; commit: string }> = [];
+        const rest: string[] = [];
+        tagged(out, ['REVISION', 'NOREVISION', 'DUPLICATE'], r, rest);
+        for (const line of rest) {
+            const fill = /^(FREM|same)\s+(\S+)\s+(\S+) (\S+) (.*) \(([^(),]+), ([0-9a-f]+)\)$/.exec(line);
+            const summary = /^fill-frem (\d+) version\(s\), (\d+) requirement\(s\), (\d+) to change(?: \((in place|re-encoded)\))? — (\d+) finding\(s\)$/.exec(line);
+            if (fill) {
+                fills.push({ id: fill[2], changes: fill[1] === 'FREM', version: fill[3], date: fill[4], author: fill[5], revisionEntry: fill[6], commit: fill[7] });
+            } else if (summary) {
+                r.summary = {
+                    ...r.summary, versions: num(summary[1]), requirements: num(summary[2]), toChange: num(summary[3]),
+                    ...(summary[4] ? { rewrite: summary[4] } : {}), findings: num(summary[5]),
+                };
+            } else if (/^dry run\s+nothing written$/.test(line)) { r.summary = { ...r.summary, dryRun: true }; }
+            else { r.lines.push(line); } // `written <file>`, `rendition <file>`
+        }
+        r.summary = { ...r.summary, fills };
+        const errRest: string[] = [];
+        tagged(err, ['VERIFY', 'DECODE FAILED'], r, errRest);
+        r.stderr = errRest;
     },
     coverage: (out, err, r) => {
         // The coverage table, as the check renders it: its lines are the report.

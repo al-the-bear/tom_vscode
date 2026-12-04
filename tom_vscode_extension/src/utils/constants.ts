@@ -218,6 +218,7 @@ export const AVAILABLE_LLM_TOOLS = [
     'tomAi_specAuthorizationCheck',
     'tomAi_specCoverage',
     'tomAi_specImportAnswers',
+    'tomAi_specFillFrem',
     // TomSpecs document set (the bundled tomspecs :spec-sync-report …)
     'tomAi_specSyncReport',
     'tomAi_specBackfill',

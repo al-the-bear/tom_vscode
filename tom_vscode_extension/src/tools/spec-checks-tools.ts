@@ -10,11 +10,16 @@
  *   - tomAi_specProjectIdeaCoverage  — the requirements' coverage of the Project Idea
  *   - tomAi_specAuthorizationCheck   — operations, role matrix, screens and use cases agree
  *   - tomAi_specCoverage             — how much of the model the document fills
+ *   - tomAi_specFillFrem             — every functional requirement's FREM from the document's git history (writes)
  *
  * `:spec-render` and `:spec-accept-marks` have none: tomAi_specValidate and
  * tomAi_specDecideMarks (`all: "accept"`) do the same.
  *
- * The two writes go through the document store like every spec write: the
+ * `fill-frem` reads the document's git history, so it runs on the file of record, not on a copy: the store's checks
+ * (dirty in an editor, `expectedRevision`) are made before it runs, and the command itself writes the document (staged:
+ * a sibling file, read back, renamed over it) and its rendition in the same run.
+ *
+ * The two other writes go through the document store like every spec write: the
  * check runs on copies of the files in a temporary folder of the workspace's
  * `ztmp/` (removed afterwards: a tool writes nowhere outside the workspace),
  * and what it changed
@@ -199,6 +204,60 @@ export function specQuestionRegisterImpl(deps: SpecChecksDeps, input: SpecQuesti
 }
 
 // ---------------------------------------------------------------------------
+// FREM from git
+// ---------------------------------------------------------------------------
+
+export interface SpecFillFremInput {
+    file: string;
+    /** The rendition written in the same run; default the `<document>.tomspecs.md` beside it, when there is one. */
+    rendition?: string;
+    dryRun?: boolean;
+    expectedRevision?: string;
+}
+
+/** The rendition beside `yamlAbs` (`<doc>.tomspecs.yaml` → `<doc>.tomspecs.md`), when it exists. */
+function siblingRendition(yamlAbs: string): string | undefined {
+    const md = yamlAbs.replace(/\.yaml$/, '.md');
+    return md !== yamlAbs && fs.existsSync(md) ? md : undefined;
+}
+
+/**
+ * The store's checks of a file about to be written outside it: refused (SomDocumentError `dirtyInEditor` /
+ * `revisionConflict`) when dirty in an editor or not at `expectedRevision`. A dry write of the text as it is: nothing is
+ * written. Answers the revision checked.
+ */
+async function checkWritable(deps: SpecToolDeps, abs: string, expectedRevision?: string): Promise<string> {
+    const { text, revision } = deps.store.readText(abs);
+    await deps.store.writeText(abs, text, { baseRevision: revision, expectedRevision, dryRun: true });
+    return revision;
+}
+
+export function specFillFremImpl(deps: SpecChecksDeps, input: SpecFillFremInput): Promise<string> {
+    return guarded(async () => {
+        const dryRun = input.dryRun === true;
+        const yamlAbs = resolveInput(deps, input.file);
+        if (!fs.existsSync(yamlAbs)) { return json({ ok: false, code: 'notFound', error: `No file ${toWorkspacePath(deps, yamlAbs)}.` }); }
+        const renditionAbs = input.rendition ? resolveInput(deps, input.rendition) : siblingRendition(yamlAbs);
+        const before = await checkWritable(deps, yamlAbs, input.expectedRevision);
+        if (renditionAbs && fs.existsSync(renditionAbs)) { await checkWritable(deps, renditionAbs); }
+        const run = await runnerOf(deps)('fill-frem', [yamlAbs, ...(dryRun ? ['--dry-run'] : renditionAbs ? ['--rendition', renditionAbs] : [])], {});
+        const report = readSpecCheckRun('fill-frem', run);
+        const renames: Array<[string, string]> = [[yamlAbs, toWorkspacePath(deps, yamlAbs)]];
+        if (renditionAbs) { renames.push([renditionAbs, toWorkspacePath(deps, renditionAbs)]); }
+        renamePaths(report, renames);
+        const files: Array<Record<string, unknown>> = [];
+        if (!dryRun) {
+            const after = deps.store.readText(yamlAbs).revision;
+            if (after !== before) { files.push({ file: toWorkspacePath(deps, yamlAbs), written: true, revision: after }); }
+            if (renditionAbs && report.lines.some((l) => l.startsWith('rendition '))) {
+                files.push({ file: toWorkspacePath(deps, renditionAbs), written: true, revision: deps.store.readText(renditionAbs).revision });
+            }
+        }
+        return answerFor(report, { dryRun, files });
+    });
+}
+
+// ---------------------------------------------------------------------------
 // The tool definitions
 // ---------------------------------------------------------------------------
 
@@ -356,6 +415,29 @@ export const SPEC_COVERAGE_TOOL: SharedToolDefinition<SpecCoverageInput> = {
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const SPEC_FILL_FREM_TOOL: SharedToolDefinition<SpecFillFremInput> = {
+    name: 'tomAi_specFillFrem',
+    displayName: 'TomSpecs: Fill FREM from git',
+    description:
+        'Every functional requirement\'s `FREM` (version, last modified, modified by) from the document\'s git history (tomspecs :spec-fill-frem); the document must be committed, a long history takes minutes. `summary.fills`: each requirement (`changes` false when already right) with its revision entry and commit; findings `REVISION`, `NOREVISION`, `DUPLICATE` (the fills are written all the same). Refused when the document or its rendition is dirty in an editor or the document changed since read (`expectedRevision`); `dryRun` writes nothing. The rendition (default the `*.tomspecs.md` beside it) is written in the same run; `files` lists what was written.'
+        + COMMON,
+    tags: TAGS,
+    readOnly: false,
+    requiresApproval: true,
+    inputSchema: {
+        type: 'object',
+        properties: {
+            file: YAML_FILE,
+            rendition: { type: 'string', description: 'The rendition written with it (`*.tomspecs.md`). Default: the one beside the document, when there is one.' },
+            dryRun: { type: 'boolean', description: 'Answer the fills and findings, write nothing. Default false.' },
+            expectedRevision: { type: 'string', description: 'The document\'s `revision` from the last read; refused when it changed since.' },
+        },
+        required: ['file'],
+    },
+    approvalSummary: (input) => `Fill FREM of ${input.file} from its git history${input.dryRun ? ' (dry run)' : ''}`,
+    execute: async (input) => specFillFremImpl(liveDeps(), input),
+};
+
 export const SPEC_CHECKS_TOOLS: SharedToolDefinition<any>[] = [
     SPEC_IMPORT_ANSWERS_TOOL,
     SPEC_REQUIRED_FIELDS_TOOL,
@@ -365,4 +447,5 @@ export const SPEC_CHECKS_TOOLS: SharedToolDefinition<any>[] = [
     SPEC_PROJECT_IDEA_COVERAGE_TOOL,
     SPEC_AUTHORIZATION_CHECK_TOOL,
     SPEC_COVERAGE_TOOL,
+    SPEC_FILL_FREM_TOOL,
 ];
