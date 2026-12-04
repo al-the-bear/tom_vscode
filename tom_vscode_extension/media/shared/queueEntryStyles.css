@@ -327,3 +327,6 @@ body.queue-editor-page > .queue-scroll { flex: 1 1 auto; min-height: 0; overflow
   /* The workspace silence (vscimpb187): a banner above the items while a control item keeps the workspace silenced. */
   .silence-banner { display: flex; align-items: center; gap: 8px; margin: 6px 0; padding: 8px 12px; border-radius: 4px; background: #6a4c93; color: #fff; font-size: 0.9em; font-weight: 600; }
   .silence-banner button { margin-left: auto; }
+
+/* A file name in the inline answer preview (vscimpb207): opens the file, as in the answer overlay. */
+.answer-preview a.answer-file-link { color: var(--vscode-textLink-foreground); text-decoration: underline; cursor: pointer; }

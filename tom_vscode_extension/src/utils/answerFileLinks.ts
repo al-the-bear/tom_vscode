@@ -167,3 +167,34 @@ export function resolvedFileNames(text: string, resolve: (name: string) => strin
     }
     return out;
 }
+
+/** A heading of a live trail (`live-trail.md`): a prompt, an assistant message, a tool call, thinking, usage, done. */
+const LIVE_TRAIL_HEADING = /^#{2,3} (?:🚀|💬|🔧|🧠|📊|✅)/u;
+/** The heading of an assistant message: its section is answer text. */
+const LIVE_TRAIL_ANSWER = /^### 💬 assistant\b/u;
+
+/**
+ * A live trail (`live-trail.md`, the @CHAT Logs Live Trail tab) with `link` applied to its answer text only
+ * (vscimpb207): each `### 💬 assistant` section, up to the trail's next own heading (a `##` the answer itself writes
+ * stays inside it). Prompts, tool calls and their output, thinking and usage are left as they are: their paths are
+ * the tool's, and linking them would cost a lookup per line of output.
+ */
+export function linkLiveTrailAnswers(trail: string, link: (markdown: string) => string): string {
+    const lines = trail.split('\n');
+    const out: string[] = [];
+    let answer: string[] | undefined;
+    const flush = (): void => {
+        if (answer) { out.push(link(answer.join('\n'))); answer = undefined; }
+    };
+    for (const line of lines) {
+        if (LIVE_TRAIL_HEADING.test(line)) {
+            flush();
+            out.push(line);
+            if (LIVE_TRAIL_ANSWER.test(line)) { answer = []; }
+            continue;
+        }
+        if (answer) { answer.push(line); } else { out.push(line); }
+    }
+    flush();
+    return out.join('\n');
+}

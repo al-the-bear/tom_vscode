@@ -11,7 +11,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { fileLinkTarget, linkFileNames, resolveFileName, resolvedFileNames, type FileLinkContext } from '../utils/answerFileLinks';
+import { fileLinkTarget, linkFileNames, linkLiveTrailAnswers, resolveFileName, resolvedFileNames, type FileLinkContext } from '../utils/answerFileLinks';
 import { getLayout } from '../utils/workspaceLayout';
 import { WsPaths } from '../utils/workspacePaths';
 import { hostPort } from './hostPorts';
@@ -93,6 +93,39 @@ export function linkAnswerFiles(markdown: string, ctx?: FileLinkContext): string
     if (!markdown) { return markdown; }
     try { return linkFileNames(markdown, answerResolver(ctx)); } catch { return markdown; }
 }
+
+/**
+ * A live trail with the file names of its answer sections linked (the @CHAT Logs Live Trail tab, vscimpb207): one
+ * resolver for the whole render, so a name the trail repeats is looked up once.
+ */
+export function linkLiveTrailFiles(trail: string, ctx?: FileLinkContext): string {
+    if (!trail) { return trail; }
+    try {
+        const resolve = answerResolver(ctx);
+        return linkLiveTrailAnswers(trail, (markdown) => linkFileNames(markdown, resolve));
+    } catch { return trail; }
+}
+
+/**
+ * The files each answer text names, by name (the queue editor's inline answer preview, vscimpb207): `{name: path}`
+ * over all `texts`, cached per text — the queue's state is sent often, its answers change rarely.
+ */
+export function answerFileMap(texts: readonly string[], ctx?: FileLinkContext): Record<string, string> {
+    const out: Record<string, string> = {};
+    for (const text of texts) {
+        if (!text) { continue; }
+        let files = answerFileCache.get(text);
+        if (!files) {
+            files = answerFiles(text, ctx);
+            if (answerFileCache.size >= ANSWER_FILE_CACHE_MAX) { answerFileCache.delete(answerFileCache.keys().next().value as string); }
+            answerFileCache.set(text, files);
+        }
+        for (const f of files) { out[f.name] = f.path; }
+    }
+    return out;
+}
+const answerFileCache = new Map<string, Array<{ name: string; path: string }>>();
+const ANSWER_FILE_CACHE_MAX = 200;
 
 /** The files an answer names, resolved (a @CHAT Logs Trail pair's Files row). */
 export function answerFiles(markdown: string, ctx?: FileLinkContext): Array<{ name: string; path: string }> {

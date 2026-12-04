@@ -8,7 +8,7 @@
  * Opened via `tomAi.editor.promptQueue` command.
  */
 
-import { handleFileLinkMessage, linkAnswerFiles } from '../services/answerFileLinksLive';
+import { answerFileMap, handleFileLinkMessage, linkAnswerFiles } from '../services/answerFileLinksLive';
 import { todoIdPatternOf } from '../utils/todoQueueMarks';
 import { pickAgentSdkSession, sessionsFolder } from './sessionPicker';
 import { listSessions } from '../services/agentSdkSessionStore';
@@ -1542,6 +1542,17 @@ async function resendRunningStage(qm: PromptQueueManager, id: string, confirmed 
 }
 
 /** What the editor shows of a sending item's background wait, or undefined when it does not wait. */
+/**
+ * The files an item's answers name, `{answerFiles: {name: path}}` (vscimpb207): the inline answer preview links them
+ * as the answer overlay does. Nothing for an item without an answer or one naming no file.
+ */
+export function answerFilesViewOf(item: QueuedPrompt): { answerFiles?: Record<string, string> } {
+    const texts = [item.answerText ?? '', ...(item.repetitionAnswers ?? []).map((r) => r.text ?? '')].filter(Boolean);
+    if (!texts.length) { return {}; }
+    const files = answerFileMap(texts);
+    return Object.keys(files).length ? { answerFiles: files } : {};
+}
+
 export function backgroundWaitViewOf(item: QueuedPrompt, now = Date.now()): { line: string; limit: string; unlimited: boolean; items: Array<{ id: string; description: string; command?: string; outputFile?: string; kind: string }> } | undefined {
     if (item.status !== 'sending' || !item.backgroundWait) { return undefined; }
     const state = item.backgroundWait;
@@ -1783,6 +1794,8 @@ function buildState(): Record<string, unknown> {
                 ...(groupMembersOf(item) ? { groupMembers: groupMembersOf(item) } : {}),
                 // The role it runs as and where it comes from: its todo's, its own, its step's, its run's default (gsel11).
                 ...(isControlItem(item) ? {} : { roleView: PromptQueueManager.instance.roleViewOf(item, todoRoleOf) }),
+                // The files its answers name (vscimpb207): linked in the inline answer preview.
+                ...answerFilesViewOf(item),
                 // A control item (vscimpb187): its kind label (CONTROL · PAUSE RUN r2 …) and what it waits for.
                 ...(controlOf(item) ? { controlLabel: controlLabel(controlOf(item)!), controlKind: controlOf(item)!.kind } : {}),
             };

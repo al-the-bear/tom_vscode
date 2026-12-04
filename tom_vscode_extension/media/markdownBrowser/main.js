@@ -40,7 +40,7 @@
         reviewAuthorChanges: 'teamReview',
         assistQuestion: 'assists', assistCancel: 'assists',
         askAnswer: 'askBar', askKeepFile: 'askBar',
-        navigateLink: 'navigation', goBack: 'navigation', goForward: 'navigation', readingPosition: 'navigation',
+        navigateLink: 'navigation', goBack: 'navigation', goForward: 'navigation', readingPosition: 'navigation', revealTodo: 'navigation',
         mdBrowserGetGroups: 'navigation', mdBrowserGetFiles: 'navigation', mdBrowserLoadFile: 'navigation', mdBrowserBrowseFile: 'navigation',
         readableExport: 'readableExchange', readableImport: 'readableExchange', readableImportApply: 'readableExchange',
     };
@@ -211,6 +211,10 @@
         // (`images` of mdContent). Every <img> that reaches the page — a render, a live tail, a block patched
         // after an edit, Markdown or raw HTML — gets its source swapped, or a placeholder naming the path.
         var docImages = null;
+        /** The todo ids this document names that exist (vscimpb207): the text as written → the quest to open it in. */
+        var docTodoIds = null;
+        /** An id-shaped word with an underscore, optionally `<quest>/` (the host's todoIdIndex.ts CANDIDATE). */
+        var TODO_ID_CANDIDATE = /(?<![A-Za-z0-9_äñößüÄÑÖ\-.\/])(?:[A-Za-z0-9_]+\/)?[A-Za-z0-9_äñößüÄÑÖ\-.]*_[A-Za-z0-9_äñößüÄÑÖ\-.]*[A-Za-z0-9äñößü](?![A-Za-z0-9_äñößüÄÑÖ\-]|\.[A-Za-z0-9äñößü])/g;
         var IMAGE_NOT_RELATIVE = /^[a-zA-Z][a-zA-Z0-9+.-]*:|^\/\/|^[\/\\#]/;
         function imageTarget(src) {
             if (!docImages) { return null; }
@@ -1429,6 +1433,8 @@
         var LINKABLE_HTML = /[A-Z0-9][ \t]*&gt;[ \t]*[A-Z]|\.md(?![\w/-])/i;
         /** Rendered HTML that may hold a single section id (an upper-case run of five or more; mdbSectionRefs decides). */
         var SINGLE_ID_HTML = /[A-Z][A-Z0-9-]{4,}/;
+        /** Rendered HTML that may hold a todo id (vscimpb207; checked only when the document names any). */
+        var TODO_ID_HTML = /[A-Za-z0-9]_[A-Za-z0-9]/;
 
         function piecesToNodes(pieces) {
             var holder = document.createElement('div');
@@ -1449,7 +1455,7 @@
                     el.__mdbBlock = pieces[k].block;
                     wrappers.push(el);
                     blocks.push(pieces[k].block);
-                    if (LINKABLE_HTML.test(pieces[k].html) || SINGLE_ID_HTML.test(pieces[k].html)) { linkables.push(el); }
+                    if (LINKABLE_HTML.test(pieces[k].html) || SINGLE_ID_HTML.test(pieces[k].html) || (docTodoIds && TODO_ID_HTML.test(pieces[k].html))) { linkables.push(el); }
                     k++;
                 }
             });
@@ -3725,6 +3731,15 @@
                 if (target && !(r.ids.length === 1 && target.contains(node))) { found.push({ start: r.start, end: r.end, ref: r.ids.join(' > ') }); }
             });
             mdbMdPaths(text).forEach(function(m) { found.push({ start: m.start, end: m.end, path: m.path }); });
+            // Todo ids of a known quest (vscimpb207): only those the host found in its index.
+            if (docTodoIds) {
+                TODO_ID_CANDIDATE.lastIndex = 0;
+                for (var tm = TODO_ID_CANDIDATE.exec(text); tm; tm = TODO_ID_CANDIDATE.exec(text)) {
+                    if (Object.prototype.hasOwnProperty.call(docTodoIds, tm[0])) {
+                        found.push({ start: tm.index, end: tm.index + tm[0].length, todo: tm[0], quest: docTodoIds[tm[0]] });
+                    }
+                }
+            }
             if (found.length === 0) { return; }
             found.sort(function(a, b) { return a.start - b.start; });
             var frag = document.createDocumentFragment();
@@ -3734,7 +3749,14 @@
                 if (f.start > at) { frag.appendChild(document.createTextNode(text.slice(at, f.start))); }
                 var a = document.createElement('a');
                 a.textContent = text.slice(f.start, f.end);
-                if (f.ref) {
+                if (f.todo) {
+                    var slash = f.todo.indexOf('/');
+                    a.className = 'todo-id-link';
+                    a.href = '#';
+                    a.dataset.todoLink = slash > 0 ? f.todo.slice(slash + 1) : f.todo;
+                    a.dataset.todoLinkQuest = f.quest || '';
+                    a.title = 'Open todo ' + (f.quest ? f.quest + '/' : '') + a.dataset.todoLink + ' in the @TOM TODO panel';
+                } else if (f.ref) {
                     a.className = 'mdb-secref';
                     a.href = '#';
                     a.dataset.secref = f.ref;
@@ -4077,6 +4099,11 @@
                 var link = t.closest('a');
                 if (!link || !docRoot.contains(link)) { return; }
                 e.preventDefault();
+                if (link.classList.contains('todo-id-link')) {
+                    // A todo id (vscimpb207): opened in the @TOM TODO panel, as on the other pages (todoLinks.js).
+                    vscode.postMessage({ type: 'revealTodo', quest: link.dataset.todoLinkQuest || '', id: link.dataset.todoLink || '' });
+                    return;
+                }
                 if (link.classList.contains('mdb-secref')) {
                     var target = headingForRef(link.dataset.secref.split(' > '));
                     if (target) { jumpWithinDocument(target); }
@@ -4124,7 +4151,7 @@
 
         function popupLinkAt(target) {
             var a = target && target.closest ? target.closest('a[href]') : null;
-            if (!a || !docRoot.contains(a) || a.classList.contains('mdb-secref')) { return null; }
+            if (!a || !docRoot.contains(a) || a.classList.contains('mdb-secref') || a.classList.contains('todo-id-link')) { return null; }
             return mdbIsMdLink(a.getAttribute('href')) ? a : null;
         }
 
@@ -4541,6 +4568,7 @@
                 var text = msg.content || '';
                 // The images of this document (a host of an older build sends none: sources stay as written).
                 docImages = msg.images && typeof msg.images === 'object' ? msg.images : null;
+                docTodoIds = msg.todoIds && typeof msg.todoIds === 'object' ? msg.todoIds : null;
                 resolveImagesIn(contentArea);
                 // What the host read for an earlier text no longer fits this one.
                 if (!sameFile || text !== shownText) { somComments = null; }

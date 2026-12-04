@@ -55,6 +55,7 @@ export const MD_BROWSER_PAGE_MESSAGES: Readonly<Record<string, MdBrowserCapabili
     goBack: 'navigation',
     goForward: 'navigation',
     readingPosition: 'navigation',
+    revealTodo: 'navigation',
     // Answered by a host; the page of this version does not send it (the groups come after webviewReady).
     mdBrowserGetGroups: 'navigation',
     mdBrowserGetFiles: 'navigation',

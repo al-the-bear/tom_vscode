@@ -217,7 +217,9 @@ function toggleAnswerExpand(ansId) {
   var el = document.getElementById(ansId);
   if (!el) { return; }
   var isExpanded = el.getAttribute('data-expanded') === 'true';
-  el.textContent = isExpanded ? el.getAttribute('data-truncated') : el.getAttribute('data-full');
+  // The text with its file names linked (vscimpb207) when the page wrote it; else the plain text.
+  var html = el.getAttribute(isExpanded ? 'data-truncated-html' : 'data-full-html');
+  if (html !== null) { el.innerHTML = html; } else { el.textContent = isExpanded ? el.getAttribute('data-truncated') : el.getAttribute('data-full'); }
   el.setAttribute('data-expanded', isExpanded ? 'false' : 'true');
   el.style.maxHeight = isExpanded ? '200px' : 'none';
   // Flip the toggle chevron so the icon mirrors the state.

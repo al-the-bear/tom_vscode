@@ -40,9 +40,10 @@ import {
 import { WsPaths } from '../utils/workspacePaths.js';
 import { getLayout } from '../utils/workspaceLayout.js';
 import { resolveImages } from '../utils/mdBrowserImages.js';
+import { todoIdIndex, todoIdsIn } from '../utils/todoIdIndex.js';
 import { resolveWorkspaceDocsDir } from '../utils/workspaceDocsDir.js';
 import { debugLog } from '../utils/debugLogger.js';
-import { openInExternalApplication } from './handler_shared.js';
+import { handleRevealTodoMessage, openInExternalApplication } from './handler_shared.js';
 import { resolveLink, resolveFoundFile, markdownHasSectionId, type ResolvedLink, type LinkContext } from '../utils/linkResolver.js';
 
 /** A link fragment URL-decoded, or as written when it is no valid encoding. */
@@ -157,6 +158,18 @@ function getMdBrowserWebviewOptions(context: vscode.ExtensionContext): vscode.We
  * symlinks resolved, without duplicates. Set once with the panel (changing a webview's roots reloads its page): an
  * image outside them is shown as a placeholder naming its path.
  */
+/** The todo ids `raw` names that some quest's live todo files hold (utils/todoIdIndex.ts); {} when there is no `_ai`. */
+function documentTodoIds(raw: string): Record<string, string> {
+    const questsDir = WsPaths.ai('quests');
+    if (!questsDir) { return {}; }
+    try {
+        return todoIdsIn(raw, todoIdIndex(questsDir), WsPaths.getWorkspaceQuestId() ?? '');
+    } catch (err) {
+        debugLog(`[MdBrowser] todo id index: ${err}`, 'WARN', 'mdBrowser');
+        return {};
+    }
+}
+
 export function mdBrowserImageRoots(): string[] {
     const candidates = [
         ...(vscode.workspace.workspaceFolders?.map((f) => f.uri.fsPath) ?? []),
@@ -577,6 +590,8 @@ class MdBrowserPanel {
                     roots: mdBrowserImageRoots(),
                     toUri: (p) => this._panel.webview.asWebviewUri(vscode.Uri.file(p)).toString(),
                 }),
+                // The todo ids it names that exist (vscimpb207): linked to the @TOM TODO panel.
+                todoIds: documentTodoIds(raw),
             });
             // A file of a team review round (a member's copy, the merged document): the
             // round's members by id, for the browser's names, colours and filter.
@@ -780,6 +795,10 @@ class MdBrowserPanel {
                     }
                     break;
                 }
+                case 'revealTodo':
+                    // A todo id link (vscimpb207): the todo in the @TOM TODO panel.
+                    handleRevealTodoMessage(msg);
+                    break;
                 case 'editState':
                     // The webview's open in-place editors: text not yet saved.
                     mdBrowserRegistry.update(this._panelId, { unsavedEdits: Number(msg.openEditors) > 0 });

@@ -36,7 +36,7 @@
  * (the Documentation viewer, inlined); both route every `qlog*` message here.
  */
 
-import { answerFiles, handleFileLinkMessage, linkAnswerFiles } from '../services/answerFileLinksLive.js';
+import { answerFiles, handleFileLinkMessage, linkAnswerFiles, linkLiveTrailFiles } from '../services/answerFileLinksLive.js';
 import { layoutWorkspaceFolder } from '../utils/workspaceLayout';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -507,7 +507,8 @@ function sendQuestLogContent(
     try {
         const { text, truncated } = readQuestLogSlice(filePath, stat.size, newestAt);
         const html = view === 'rendered'
-            ? renderQuestLogMarkdown(text)
+            // The Live Trail: the file names of its answers linked (vscimpb207); the documents' tabs as written.
+            ? renderQuestLogMarkdown(tab === 'mdTrail' ? linkLiveTrailFiles(text) : text)
             : `<pre class="qlog-source">${highlightMarkdownSource(text)}</pre>`;
         lastSent.set(key, { filePath, signature });
         post({ exists: true, html, truncated, bytes: stat.size });

@@ -1259,6 +1259,30 @@ function promptTemplateOptionsHtml(selected) {
 /** The title of the Prompt template dropdowns. */
 var PROMPT_TEMPLATE_TITLE = 'The prompt template that wraps this prompt (the template store the ANTHROPIC/LLM panel\'s User Prompt uses).';
 
+/**
+ * Plain answer text as HTML with the file names the host resolved linked (vscimpb207; `files` = the item's
+ * `answerFiles`, name → path): each name, where it stands as a whole word of a path, becomes a `tomai-file:` link,
+ * which the queue editor opens (*.md in the MD Browser, else the editor) as its answer overlay does. Without files
+ * the text is only escaped.
+ */
+function answerPreviewHtml(text, files) {
+  var source = String(text === null || text === undefined ? '' : text);
+  var names = files && typeof files === 'object' ? Object.keys(files).filter(function(n) { return n && files[n]; }) : [];
+  if (!names.length) { return escapeHtml(source); }
+  names.sort(function(a, b) { return b.length - a.length; });
+  var alternation = names.map(function(n) { return n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }).join('|');
+  var re = new RegExp('(?<![\\p{L}\\p{N}_\\-./\\\\@])(' + alternation + ')(?![\\p{L}\\p{N}_\\-/\\\\@])(?!\\.[\\p{L}\\p{N}])', 'gu');
+  var out = '';
+  var at = 0;
+  for (var m = re.exec(source); m; m = re.exec(source)) {
+    var name = m[1];
+    out += escapeHtml(source.slice(at, m.index))
+      + '<a class="answer-file-link" href="tomai-file:' + escapeHtml(encodeURIComponent(files[name])) + '" title="' + escapeHtml('Open ' + files[name]) + '">' + escapeHtml(name) + '</a>';
+    at = m.index + name.length;
+  }
+  return out + escapeHtml(source.slice(at));
+}
+
 function renderAnswerBlock(item, safeId) {
   var answerBlock = '';
   var reps = Array.isArray(item.repetitionAnswers) ? item.repetitionAnswers.filter(function(r) { return r && typeof r.text === 'string'; }) : [];
@@ -1293,8 +1317,10 @@ function renderAnswerBlock(item, safeId) {
         mdBtns +
         (fullText.length > 600 ? '<span id="' + ansId + '-toggle" class="codicon codicon-chevron-down answer-toggle-icon" style="margin-left:auto;cursor:pointer;color:var(--fg);opacity:1;" onclick="toggleAnswerExpand(\'' + ansId + '\')" title="Expand / collapse"></span>' : '') +
       '</div>' +
-      '<div id="' + ansId + '" data-full="' + escapeHtml(fullText) + '" data-truncated="' + escapeHtml(truncated) + '" data-expanded="false" style="white-space:pre-wrap;max-height:200px;overflow:auto;">' +
-        escapeHtml(truncated) +
+      '<div id="' + ansId + '" data-full="' + escapeHtml(fullText) + '" data-truncated="' + escapeHtml(truncated) + '"'
+        + ' data-full-html="' + escapeHtml(answerPreviewHtml(fullText, item.answerFiles)) + '" data-truncated-html="' + escapeHtml(answerPreviewHtml(truncated, item.answerFiles)) + '"'
+        + ' data-expanded="false" style="white-space:pre-wrap;max-height:200px;overflow:auto;">' +
+        answerPreviewHtml(truncated, item.answerFiles) +
       '</div>' +
       // The turns before the last of a continued iteration: folded under its final answer.
       renderEarlierAnswers(shownRep) +
