@@ -43,6 +43,14 @@
  *         (the refresh prompt dispatched, the refresh recorded); a host refusal is the item's error; a run the
  *         target lacks is an error
  *   CQ-13 the + Control item menu queues the new kinds (wait-time from `30m`, a checkpoint with its channel)
+ *   CQ-14 the other window's reply (vscimpb214): a run control item to another window stays `sending` — `waiting for
+ *         window w-b to confirm` — until that window replies, and only then is `sent`, its answer saying `(its window
+ *         confirmed)`; past the limit unanswered it shows `waiting for window w-b to take the request` and waits on;
+ *         stopped by hand it withdraws the request; a refusal is the item's error; an acting kind (set-variable) to
+ *         another window waits for its reply the same way; run again after this window's reload, an item waits for
+ *         the requests it sent already when one was taken (no second Proceed), else withdraws and sends them afresh;
+ *         the live host addresses a request to the window's quest
+ *         when it is that quest's only window here (or the window is gone and the caller names its quest)
  */
 
 import test, { after, describe } from 'node:test';
@@ -82,6 +90,7 @@ const vscodeStub = installVscodeStub({ workspaceFolders: [WS] });
 import { ChatVariablesStore } from '../../managers/chatVariablesStore.js';
 import { TimerEngine } from '../../managers/timerEngine.js';
 import { PromptQueueManager, type ControlWindow, type QueuedPrompt, type QueueControlHost } from '../../managers/promptQueueManager.js';
+import type { RequestHandle } from '../../services/windowRequests.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
@@ -91,7 +100,7 @@ import { configureQueueBarriers, readBarrierParticipants, writeBarrierParticipan
 import { runActivityEntries } from '../../utils/runActivity.js';
 import { QuestRefreshStore } from '../../managers/questRefreshStore.js';
 import { controlText, validateQueueControl } from '../../utils/queueControlItems.js';
-import { controlTargetPicks, liveQueueControlHost, pickAndQueueControlItem } from '../../handlers/queueControlHost.js';
+import { controlTargetPicks, liveQueueControlHost, pickAndQueueControlItem, requestTargetOf } from '../../handlers/queueControlHost.js';
 import { registerToolPorts } from '../toolPorts.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
@@ -131,30 +140,45 @@ const notified: Array<Record<string, unknown>> = [];
 const host: QueueControlHost = {
     ownWindowId: () => 'w-own',
     windows: () => others,
-    requestRunControl: (windowId, action, run, opts) => { requests.push(`${windowId} ${action} ${run}${opts.hard ? ' hard' : ''} by ${opts.by}`); return true; },
+    requestRunControl: (windowId, action, run, opts) => { requests.push(`${windowId} ${action} ${run}${opts.hard ? ' hard' : ''} by ${opts.by}`); return fakeRequest(windowId); },
     publishSilence: (silence) => {
         published.push(silence);
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         (require('../../services/workspaceSilence.js') as typeof import('../../services/workspaceSilence')).writeWorkspaceSilence(silence);
-        return others.length;
+        return others.map((w) => fakeRequest(w.windowId));
     },
+    // The other window's reply (vscimpb214): at once, unless `holdReplies` keeps it back (not taken).
+    replyOf: (r) => (unanswered.has(r.id) ? undefined : replyErrors.has(r.id) ? { ok: false, window: r.to, error: replyErrors.get(r.id), at: '' } : { ok: true, window: r.to, at: '' }),
+    requestPending: (r) => unanswered.has(r.id),
+    withdrawRequest: (r) => { withdrawn.push(r.id); unanswered.delete(r.id); },
     notify: async (input) => { notified.push({ ...input }); },
     holdTimeout: async () => 'wait',
     // The acting kinds (vscimpb188): what they asked of which window; `refuse` makes the next call fail.
-    setChatVariable: async (windowId, run, name, value, by) => act(`${windowId || 'here'} set ${name}=${value} in ${run} by ${by}`),
-    setAspectChoice: async (windowId, aspect, choice) => act(`${windowId || 'here'} aspect ${aspect}=${choice}`),
-    setNightMode: async (windowId, on) => act(`${windowId || 'here'} night ${on ? 'on' : 'off'}`),
-    proceed: async (windowId, run, by) => act(`${windowId || 'here'} proceed ${run} by ${by}`),
+    setChatVariable: async (windowId, run, name, value, by) => act(`${windowId || 'here'} set ${name}=${value} in ${run} by ${by}`, windowId),
+    setAspectChoice: async (windowId, aspect, choice) => act(`${windowId || 'here'} aspect ${aspect}=${choice}`, windowId),
+    setNightMode: async (windowId, on) => act(`${windowId || 'here'} night ${on ? 'on' : 'off'}`, windowId),
+    proceed: async (windowId, run, by) => act(`${windowId || 'here'} proceed ${run} by ${by}`, windowId),
     sendToQuest: async (quest, send) => act(`send ${quest} ${JSON.stringify(send)}`),
     checkpoint: (info) => { checkpoints.push(`${info.open ? 'open' : 'passed'} ${info.itemId} ${info.text}${info.channel ? ` (${info.channel})` : ''}`); },
 };
 const acted: string[] = [];
 const checkpoints: string[] = [];
 let refuse: string | undefined;
-async function act(what: string): Promise<{ ok: true } | { ok: false; error: string }> {
+async function act(what: string, windowId = ''): Promise<{ ok: true; request?: RequestHandle } | { ok: false; error: string }> {
     acted.push(what);
     if (refuse) { const error = refuse; refuse = undefined; return { ok: false, error }; }
-    return { ok: true };
+    return windowId ? { ok: true, request: fakeRequest(windowId) } : { ok: true };
+}
+// The requests to other windows (vscimpb214): `holdReplies` leaves the next ones untaken; `replyErrors` refuses one.
+let requestSeq = 0;
+let holdReplies = false;
+const unanswered = new Set<string>();
+const replyErrors = new Map<string, string>();
+const withdrawn: string[] = [];
+function fakeRequest(windowId: string): RequestHandle {
+    const id = `req${++requestSeq}`;
+    if (holdReplies) { unanswered.add(id); }
+    return { id, file: '', to: windowId, sentAt: Date.now() };
 }
 
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
@@ -191,6 +215,11 @@ function clear(): void {
     checkpoints.length = 0;
     refuse = undefined;
     others = [];
+    holdReplies = false;
+    unanswered.clear();
+    replyErrors.clear();
+    withdrawn.length = 0;
+    (queue() as unknown as { _replyLateMs: number })._replyLateMs = 120_000;
 }
 
 /** Write todo file `todos.<quest>.todo.yaml` with `todos` (id → status). */
@@ -280,7 +309,7 @@ describe('control items in the prompt queue', () => {
         others = [{ windowId: 'w-b', quest: 'q2', runs: [{ run: 'main', busy: true }, { run: 'side' }] }];
         const pause = await control('r1', { kind: 'run-pause', quest: 'q2', run: 'main' });
         await done(pause);
-        assert.equal(byId(pause.id).answerText, 'paused run main of q2');
+        assert.equal(byId(pause.id).answerText, 'paused run main of q2 (its window confirmed)');
         assert.deepEqual(requests, ['w-b pause main by q1/r1']);
         const lacking = await control('r1', { kind: 'run-start', quest: 'q2', run: 'nope' });
         await done(lacking);
@@ -296,7 +325,7 @@ describe('control items in the prompt queue', () => {
         assert.deepEqual(requests, ['w-b interrupt main by q1/r1']);
         others = [{ windowId: 'w-b', quest: 'q2', runs: [{ run: 'main' }, { run: 'side' }] }];
         await done(interrupt);
-        assert.equal(byId(interrupt.id).answerText, 'interrupted run main of q2');
+        assert.equal(byId(interrupt.id).answerText, 'interrupted run main of q2 (its window confirmed)');
     });
 
     test('CQ-3: interrupt all spares the item\'s own run', async () => {
@@ -308,7 +337,7 @@ describe('control items in the prompt queue', () => {
         const next = await queue().enqueue({ originalText: 'the reconcile prompt', run: 'r1', initialStatus: 'staged' });
         await done(all);
         assert.equal(byId(all.id).status, 'sent', String(byId(all.id).error));
-        assert.match(String(byId(all.id).answerText), /^interrupted \d+ run\(s\) in 2 window\(s\)$/);
+        assert.match(String(byId(all.id).answerText), /^interrupted \d+ run\(s\) in 2 window\(s\) \(its window confirmed\)$/);
         assert.ok(queue().heldRuns.includes('r3'), 'another run of this window paused');
         assert.ok(!queue().heldRuns.includes('r1'), 'its own run goes on');
         assert.deepEqual(requests, ['w-b interrupt main by q1/r1']);
@@ -327,7 +356,7 @@ describe('control items in the prompt queue', () => {
         const unsilence = await queue().enqueue({ originalText: controlText({ kind: 'unsilence' }), control: { kind: 'unsilence' }, run: 'rec', initialStatus: 'pending' });
         await done(silence);
         assert.equal(byId(silence.id).status, 'sent', String(byId(silence.id).error));
-        assert.match(String(byId(silence.id).answerText), /^silenced the workspace: \d+ run\(s\) held in 2 window\(s\)$/);
+        assert.match(String(byId(silence.id).answerText), /^silenced the workspace: \d+ run\(s\) held in 2 window\(s\) \(its window confirmed\)$/);
         assert.equal(readWorkspaceSilence()?.run, 'rec', 'the silence file');
         assert.equal(published[0]?.itemId, silence.id);
         assert.equal(queue().silence?.quest, 'q1');
@@ -567,10 +596,10 @@ describe('the further control kinds (vscimpb188)', () => {
         others = [{ windowId: 'w-b', quest: 'q2', runs: [{ run: 'main' }, { run: 'default' }] }];
         const run = async (raw: Record<string, unknown>): Promise<QueuedPrompt> => { const i = await control('r1', raw); await done(i); return byId(i.id); };
         assert.equal((await run({ kind: 'set-variable', name: 'phase', value: 'two' })).answerText, 'set phase = "two" in run r1');
-        assert.equal((await run({ kind: 'set-variable', name: 'phase', value: '', quest: 'q2', run: 'main' })).answerText, 'deleted phase in run main of q2');
-        assert.equal((await run({ kind: 'set-aspect', aspect: 'language', choice: 'de', quest: '*' })).answerText, 'guideline choice language = de in 2 window(s)');
+        assert.equal((await run({ kind: 'set-variable', name: 'phase', value: '', quest: 'q2', run: 'main' })).answerText, 'deleted phase in run main of q2 (its window confirmed)');
+        assert.equal((await run({ kind: 'set-aspect', aspect: 'language', choice: 'de', quest: '*' })).answerText, 'guideline choice language = de in 2 window(s) (its window confirmed)');
         assert.equal((await run({ kind: 'night-mode', on: true })).answerText, 'night mode on in 1 window(s)');
-        assert.equal((await run({ kind: 'proceed', run: 'main', quest: 'q2' })).answerText, 'proceeded run main of q2');
+        assert.equal((await run({ kind: 'proceed', run: 'main', quest: 'q2' })).answerText, 'proceeded run main of q2 (its window confirmed)');
         assert.equal((await run({ kind: 'send-to-quest', quest: 'q2', send: { text: 'hello', run: 'main' } })).answerText, 'sent to q2');
         assert.deepEqual(acted, [
             'here set phase=two in r1 by q1/r1',
@@ -623,5 +652,86 @@ describe('the further control kinds (vscimpb188)', () => {
             win.showInputBox = realInput;
             for (const i of [...queue().items]) { queue().remove(i.id); }
         }
+    });
+
+    test('CQ-14: control items wait for the other window\'s reply', async () => {
+        clear();
+        others = [{ windowId: 'w-b', quest: 'q2', runs: [{ run: 'main' }] }];
+        const waitText = (id: string, re: RegExp): Promise<void> => until(`${id} waits ${re}`, () => re.test(byId(id).controlWait ?? ''));
+        // Not answered yet: the item waits, it is not sent.
+        holdReplies = true;
+        const resume = await control('r1', { kind: 'run-resume', quest: 'q2', run: 'main' });
+        await waitText(resume.id, /^waiting for window w-b to confirm$/);
+        assert.equal(byId(resume.id).status, 'sending', 'no success before the reply');
+        // Past the limit: still waiting (decision 2), now saying the request was not taken.
+        (queue() as unknown as { _replyLateMs: number })._replyLateMs = 0;
+        await waitText(resume.id, /^waiting for window w-b to take the request$/);
+        assert.equal(byId(resume.id).status, 'sending');
+        // The window takes it and replies: sent, with the confirmation.
+        unanswered.clear();
+        await done(resume);
+        assert.deepEqual([byId(resume.id).status, byId(resume.id).answerText], ['sent', 'resumed run main of q2 (its window confirmed)']);
+        assert.deepEqual(withdrawn, [], 'an answered request is not withdrawn');
+
+        // Stopped by hand while waiting: the request is withdrawn (it does not act later by surprise).
+        const pause = await control('r1', { kind: 'run-pause', quest: 'q2', run: 'main' });
+        await waitText(pause.id, /^waiting for window w-b to take the request$/);
+        const pending = [...unanswered];
+        assert.equal(pending.length, 1);
+        assert.deepEqual(queue().changeItemStatus(pause.id, 'staged'), { ok: true });
+        await until('the request withdrawn', () => withdrawn.length === 1);
+        assert.deepEqual(withdrawn, pending);
+        assert.equal(byId(pause.id).status, 'staged');
+        queue().remove(pause.id);
+
+        (queue() as unknown as { _replyLateMs: number })._replyLateMs = 120_000;
+        // An acting kind to another window waits the same way.
+        holdReplies = true;
+        const setVar = await control('r1', { kind: 'set-variable', name: 'phase', value: 'three', quest: 'q2', run: 'main' });
+        await waitText(setVar.id, /^waiting for window w-b to confirm$/);
+        unanswered.clear();
+        await done(setVar);
+        assert.equal(byId(setVar.id).answerText, 'set phase = "three" in run main of q2 (its window confirmed)');
+
+        // A refusal is the item's error.
+        holdReplies = false;
+        replyErrors.set(`req${requestSeq + 1}`, 'this window has no run "main"');
+        const refused = await control('r1', { kind: 'run-start', quest: 'q2', run: 'main' });
+        await done(refused);
+        assert.equal(byId(refused.id).status, 'error');
+        assert.equal(byId(refused.id).error, 'window w-b: this window has no run "main"');
+
+        // Run again after this window's reload with the requests it had sent: one taken already — it waits for its reply
+        // and sends nothing again; none taken — they are withdrawn and sent afresh.
+        const again = async (taken: boolean): Promise<QueuedPrompt> => {
+            const checked = validateQueueControl({ kind: 'proceed', quest: 'q2', run: 'main' });
+            assert.ok(checked.ok);
+            const i = await queue().enqueue({ originalText: controlText(checked.control), control: checked.control, run: 'r9', initialStatus: 'staged', deferSend: true });
+            const old: RequestHandle = { id: `old-${taken}`, file: '', to: 'quest q2', sentAt: Date.now() };
+            if (!taken) { unanswered.add(old.id); }
+            byId(i.id).controlRequests = [old];
+            queue().setRunQueueSettings('r9', { autoSend: true, autoPause: false });
+            assert.deepEqual(queue().changeItemStatus(i.id, 'pending'), { ok: true });
+            await done(i);
+            return byId(i.id);
+        };
+        acted.length = 0;
+        withdrawn.length = 0;
+        const carried = await again(true);
+        assert.equal(carried.answerText, '▶ proceed: the process of run main (q2) moves on: sent before this window was reloaded (its window confirmed)');
+        assert.deepEqual(acted, [], 'not proceeded twice');
+        assert.equal(carried.controlRequests, undefined);
+        const resent = await again(false);
+        assert.deepEqual(withdrawn, ['old-false']);
+        assert.deepEqual(acted, ['w-b proceed main by q1/r9']);
+        assert.equal(resent.answerText, 'proceeded run main of q2 (its window confirmed)');
+
+        // Where the live host sends a request: the quest when it has one window here (or none: being reloaded).
+        const wins: ControlWindow[] = [{ windowId: 'w-b', quest: 'q2', runs: [] }, { windowId: 'w-c', quest: 'q3', runs: [] }, { windowId: 'w-d', quest: 'q3', runs: [] }, { windowId: 'w-e', quest: 'default', runs: [] }];
+        assert.deepEqual(requestTargetOf('w-b', wins), { quest: 'q2' });
+        assert.equal(requestTargetOf('w-c', wins), 'w-c', 'two windows of q3: the window itself');
+        assert.equal(requestTargetOf('w-e', wins), 'w-e', 'no quest');
+        assert.deepEqual(requestTargetOf('w-gone', wins, 'q2'), { quest: 'q2' }, 'a reloaded window: by the quest its row names');
+        assert.equal(requestTargetOf('w-gone', wins), 'w-gone');
     });
 });

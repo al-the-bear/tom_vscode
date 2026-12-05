@@ -14,6 +14,7 @@
  * Uses the same WebviewViewProvider pattern as todoLogPanel-handler.ts.
  */
 
+import { untakenRequestCount } from '../services/windowRequests';
 import * as vscode from 'vscode';
 import { registerGatedWebviewViewProvider } from './webviewViewGate';
 import * as fs from 'fs';
@@ -217,6 +218,8 @@ export class WindowStatusViewProvider implements vscode.WebviewViewProvider {
                         ...s,
                         servers: serverSummary(s),
                         gone: !!s.heartbeat && !isWindowAlive(s, now),
+                        // Requests from other windows waiting for it longer than 2 minutes (vscimpb214).
+                        untaken: untakenRequestCount(s.windowId, s.activeQuest),
                         // A newer build is installed than this window runs.
                         reload: s.build?.reloadNeeded
                             ? { running: buildLabel(s.build.running), installed: buildLabel(s.build.installed) }

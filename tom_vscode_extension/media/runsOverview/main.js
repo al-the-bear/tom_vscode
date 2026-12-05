@@ -121,6 +121,9 @@
                 + windowFrontIconHtml({ icon: 'window', windowId: w.windowId, thisWindow: w.isThisWindow ? w.windowId : '', frontable: w.canFront ? [w.windowId] : [], label: w.quest || w.workspace })
                 + '<span class="name" title="' + esc(w.windowId) + '">' + esc(w.quest || w.workspace || w.windowId) + '</span>'
                 + (tag ? '<span class="tag">' + esc(tag) + '</span>' : '')
+                // Requests from other windows it has not taken for 2 minutes (a control item waits on them).
+                + (w.untaken ? '<span class="tag untaken" title="Requests from other windows (control items, Continue, Resume) have waited more than 2 minutes for this window: is it running? They are carried out when it takes them.">'
+                    + esc(w.untaken + (w.untaken === 1 ? ' request' : ' requests') + ' not taken') + '</span>' : '')
                 + (expanded ? '' : '<span class="head-badges">' + headBadges(w) + '</span>')
                 + '</div>'
                 + runs + '</div>';

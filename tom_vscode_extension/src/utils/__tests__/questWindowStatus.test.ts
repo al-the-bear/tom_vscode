@@ -2,7 +2,8 @@
  * tomAi_getQuestWindowStatus (src/utils/questWindowStatus.ts, src/tools/quest-window-status-tools.ts).
  *
  *   QS-1 windows: this host's files only (by `host`, else by the machine half of the window id); alive by the
- *        heartbeat, with its age; a stale window left out unless includeGone; this window marked
+ *        heartbeat, with its age; a stale window left out unless includeGone; this window marked; the requests from
+ *        other windows it has not taken in time counted (`untakenRequests`)
  *   QS-2 what a window writes about itself is read: role, process position, the panel's profile and session, the
  *        queue summary with its default profile and the item being sent with its profile
  *   QS-3 profiles are {id, name, model, transport}; an id the config no longer holds is unknownProfile
@@ -91,6 +92,11 @@ describe('quest window status', () => {
         const gone = buildQuestWindowStatus(input({ includeGone: true })).windows.find((w) => w.windowId === 'cccc3333_mach0001');
         assert.deepEqual([gone?.alive, gone?.heartbeatAgeSeconds], [false, 600]);
         assert.equal(buildQuestWindowStatus(input({ includeGone: true })).windows.some((w) => w.quest === 'webwork'), false);
+        // Requests from other windows not taken in time (vscimpb214): counted per window, absent when none.
+        const asked: string[] = [];
+        const counted = buildQuestWindowStatus(input({ untakenOf: (id, quest) => { asked.push(`${id} ${quest}`); return id === 'aaaa1111_mach0001' ? 2 : 0; } }));
+        assert.deepEqual(counted.windows.map((w) => w.untakenRequests), [2, undefined]);
+        assert.ok(asked.length >= 2);
     });
 
     test('QS-2: what a window says about itself', () => {

@@ -996,6 +996,8 @@ const liveQuestWindowStatusAccess: QuestWindowStatusAccess = {
             thisMachine: vscode.env.machineId.substring(0, 8),
             thisWindowId: answerWindowId(),
             nowMs: Date.now(),
+            // eslint-disable-next-line @typescript-eslint/no-require-imports
+            untakenOf: (windowId, quest) => (require('../services/windowRequests') as typeof import('../services/windowRequests')).untakenRequestCount(windowId, quest),
         };
     },
 };

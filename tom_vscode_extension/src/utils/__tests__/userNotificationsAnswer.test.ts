@@ -160,7 +160,8 @@ describe('USER NOTIFICATIONS: decisions and answering', () => {
         assert.match(host, /executeCommand\(SHOW_QA_COMMAND, \{ askId: row\.key \}\)/);
         assert.doesNotMatch(host, /openRemoteAsk|syncRemoteAsks/);
         assert.match(host, /PromptQueueManager\.instance\.setRunAutoSend\(target\.run, true\)/);
-        assert.match(host, /sendWindowRequest\(target\.windowId, \{ type: 'resumeRun', run: target\.run \}\)/);
+        // By the window's quest where it can be (vscimpb214): the request outlives a reload of that window.
+        assert.match(host, /sendWindowRequest\(requestTargetOf\(target\.windowId, otherControlWindows\(me\), row\.quest\), \{ type: 'resumeRun', run: target\.run \}\)/);
         assert.match(host, /msg\.type === 'answer' \? await answerRow\(row\) : await continueQueueOfRow\(row\)/);
         const ext = src('src', 'extension.ts');
         assert.match(ext, /configureWindowRequests\(path\.join\(context\.globalStorageUri\.fsPath, 'windows'\)/);
@@ -191,6 +192,6 @@ describe('USER NOTIFICATIONS: decisions and answering', () => {
         assert.equal(row('other').querySelector('[data-checkpoint]'), null, 'passed: no Continue');
         const host = src('src', 'handlers', 'userNotifications-handler.ts');
         assert.match(host, /msg\.type === 'continueCheckpoint'[\s\S]{0,300}continueCheckpointOfRow\(row\)/);
-        assert.match(host, /sendWindowRequest\(target\.windowId, \{ type: 'continueCheckpoint', itemId: target\.itemId \}\)/);
+        assert.match(host, /sendWindowRequest\(requestTargetOf\(target\.windowId, otherControlWindows\(me\), row\.quest\), \{ type: 'continueCheckpoint', itemId: target\.itemId \}\)/);
     });
 });

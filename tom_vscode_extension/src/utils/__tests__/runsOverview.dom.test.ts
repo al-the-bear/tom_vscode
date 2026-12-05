@@ -9,6 +9,8 @@
  *   RO-3 a run's state chip (vscimpb209), in a run's line and in a collapsed headline, posts `openRun` with the window,
  *        the run, its state and the window's quest; the tooltip says what it opens (the question it waits on, else its
  *        queue); the click neither folds the tile nor selects or opens the row; Enter on a chip leaves the tile alone
+ *   RO-4 a window with requests from other windows not taken for 2 minutes (vscimpb214) says so in its headline
+ *        (`2 requests not taken`, `1 request not taken`); none, nothing
  */
 
 import test, { describe } from 'node:test';
@@ -108,5 +110,19 @@ describe('@TOM INFO › RUNS: the window tiles fold', () => {
         // Enter on a chip: the tile stays as it is.
         b1.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
         assert.ok(tile(w, 'other').classList.contains('collapsed'));
+    });
+
+    test('RO-4: requests not taken', () => {
+        const { w } = setup();
+        send(w, [
+            { windowId: 'a', quest: 'quest-a', isThisWindow: false, alive: true, untaken: 2, runs: [run('main', 'paused')] },
+            { windowId: 'b', quest: 'quest-b', isThisWindow: false, alive: true, untaken: 1, runs: [] },
+            { windowId: 'c', quest: 'quest-c', isThisWindow: false, alive: true, runs: [] },
+        ]);
+        const tag = (id: string): string => w.document.querySelector(`[data-window-id="${id}"] .tag.untaken`)?.textContent ?? '';
+        assert.equal(tag('a'), '2 requests not taken');
+        assert.equal(tag('b'), '1 request not taken');
+        assert.equal(tag('c'), '');
+        w.close();
     });
 });

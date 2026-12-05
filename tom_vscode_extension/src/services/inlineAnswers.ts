@@ -24,7 +24,7 @@
 
 import { userInteractions, type InteractionView, type UserInteractions } from './userInteractions';
 import { livePicker, type LivePicker, type PickerResponse } from './livePickers';
-import { readWindowInteractions, sendWindowRequest } from './windowRequests';
+import { readWindowInteractions, sendWindowRequest, type WindowRequest } from './windowRequests';
 import { answerTodoDecisions, decisionOptionLetters, isDecisionResolved, normaliseTodoDecisions } from '../utils/todoDecisions';
 import type { UserNotificationRow } from '../utils/userNotifications';
 
@@ -57,7 +57,7 @@ export interface InlineAskSources {
     interactions: Pick<UserInteractions, 'get'>;
     picker: (id: string) => LivePicker | undefined;
     windowAsks: (windowId: string) => InteractionView[];
-    send: typeof sendWindowRequest;
+    send: (windowId: string, request: WindowRequest) => boolean;
 }
 
 const live: InlineAskSources = { interactions: userInteractions, picker: livePicker, windowAsks: readWindowInteractions, send: sendWindowRequest };

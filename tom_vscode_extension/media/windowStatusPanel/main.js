@@ -102,9 +102,12 @@
             // `dartMissing`: Dart-built binaries the window lacks on its platform (computed by the extension).
             var dartHtml = s.dartMissing ? ' <span class="window-reload" title="' + escapeHtml(s.dartMissing)
                 + ' not available on that window\'s platform (@T: Missing Dart Binaries explains it).">no Dart binaries</span>' : '';
+            // `untaken`: requests from other windows it has not taken for 2 minutes (a control item waits on them).
+            var untakenHtml = s.untaken ? ' <span class="window-reload" title="Requests from other windows have waited more than 2 minutes for this window: is it running? They are carried out when it takes them.">'
+                + escapeHtml(s.untaken + (s.untaken === 1 ? ' request' : ' requests') + ' not taken') + '</span>' : '';
             html += '<div class="window-card' + (s.gone ? ' gone' : '') + '">'
                 + '<div class="window-card-header">'
-                + '<span class="window-workspace">' + escapeHtml(questLabel) + goneHtml + reloadHtml + dartHtml + '</span>'
+                + '<span class="window-workspace">' + escapeHtml(questLabel) + goneHtml + reloadHtml + dartHtml + untakenHtml + '</span>'
                 + '<button class="delete-btn" data-windowid="' + escapeHtml(s.windowId) + '" title="Remove window status">'
                 + '<span class="codicon codicon-trash"></span></button>'
                 + '</div>'

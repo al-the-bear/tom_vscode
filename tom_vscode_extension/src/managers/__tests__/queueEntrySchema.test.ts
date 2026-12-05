@@ -74,6 +74,7 @@ const ITEM: Required<QueuedPrompt> = {
     controlWait: 'waiting',
     controlUntil: '2026-12-03T03:00:00.000Z',
     controlOpenedAt: '2026-12-02T10:00:00.000Z',
+    controlRequests: [{ id: 'mx1-1-0', file: '/g/windows/requests/_quest/q2/mx1-1-0.json', to: 'quest q2', sentAt: 1764939600000 }],
     restartResume: true,
     processItem: true, reloadPrompt: { windowId: 'w-1' }, answerText: 'answer',
     sentPrompts: [{ label: 'Follow-up 1', sentAt: AT, promptRef: '0123456789abcdef0123', systemRef: 'abcdef0123456789abcd', promptChars: 5, systemChars: 12 }],

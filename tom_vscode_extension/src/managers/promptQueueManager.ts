@@ -24,13 +24,13 @@ import { RoleOverrides, queueItemRoleView, rolesShownInChatVariable, type QueueI
 import { markerInsertIndex, openMarkerIds, stepRunProgress, type ProcessMoveSpec, type StepRunProgress } from '../utils/processMoveMarker';
 import {
     ALL_RUNS, ALL_WINDOWS, HOLD_WAIT_ASK_MS, TODO_FINISHED_STATUSES, barrierText, barrierVerdict, controlOf, controlVerdict, isControlItem,
-    itemBefore, notYetHeld, parseProcessMoveSpec, readStoredControl, renderNotifyText, storedControl, todoRef, waitTimeText, waitTimeUntil,
+    controlText, itemBefore, notYetHeld, parseProcessMoveSpec, readStoredControl, renderNotifyText, storedControl, todoRef, waitTimeText, waitTimeUntil,
     type BarrierParticipant, type HoldTarget, type QueueControl,
 } from '../utils/queueControlItems';
 import { barrierFilesOf, readBarrierParticipant, readBarrierParticipants, removeBarrierParticipant, writeBarrierParticipant } from '../services/queueBarriers';
 import { readSilenceRestore, readWorkspaceSilence, writeSilenceRestore, type SilenceRestore, type WorkspaceSilence } from '../services/workspaceSilence';
 import { runActivity, runBusy } from '../utils/runActivity';
-import type { RunControlAction } from '../services/windowRequests';
+import { REQUEST_TAKE_LIMIT_MS, type RequestHandle, type RequestReply, type RunControlAction } from '../services/windowRequests';
 
 /** A run of another open window, as a control item sees it (its state file). */
 export interface ControlWindowRun {
@@ -44,7 +44,7 @@ export interface ControlWindowRun {
 }
 
 /** What an acting control item's host call answers (vscimpb188). */
-export type ControlActResult = { ok: true; detail?: string } | { ok: false; error: string };
+export type ControlActResult = { ok: true; detail?: string; request?: RequestHandle } | { ok: false; error: string };
 
 /** Another open window of this machine, as a control item sees it. */
 export interface ControlWindow {
@@ -63,10 +63,19 @@ export interface QueueControlHost {
     ownWindowId(): string;
     /** The other open windows of this machine, with their runs (their state files). */
     windows(): ControlWindow[];
-    /** Ask window `windowId` to start / pause / interrupt / resume its run `run` (`'*'`: every run). */
-    requestRunControl(windowId: string, action: RunControlAction, run: string, opts: { hard: boolean; by: string }): boolean;
-    /** Record the silence (undefined: lifted) and tell every other open window; answers how many were told. */
-    publishSilence(silence: WorkspaceSilence | undefined): number;
+    /**
+     * Ask window `windowId` to start / pause / interrupt / resume its run `run` (`'*'`: every run); answers the
+     * request (its reply is waited for, vscimpb214), undefined when it could not be written.
+     */
+    requestRunControl(windowId: string, action: RunControlAction, run: string, opts: { hard: boolean; by: string }): RequestHandle | undefined;
+    /** Record the silence (undefined: lifted) and tell every other open window; answers the requests sent. */
+    publishSilence(silence: WorkspaceSilence | undefined): RequestHandle[];
+    /** The other window's reply to a request, once it took it and answered (read once). */
+    replyOf(request: RequestHandle): RequestReply | undefined;
+    /** Whether a request still waits to be taken. */
+    requestPending(request: RequestHandle): boolean;
+    /** Withdraw a request not taken (its item stopped or was removed). */
+    withdrawRequest(request: RequestHandle): void;
     /** A message to the user, as tomAi_notifyUser sends it (VS Code, the status bar, Telegram). */
     notify(input: { message: string; title?: string; channel: 'auto' | 'vscode' | 'telegram' | 'statusbar'; urgency: 'info' | 'warning' | 'error' }): Promise<unknown>;
     /** An interrupt waited long for runs to hold: ask the user — stop them now (`hard`) or wait on. */
@@ -83,6 +92,18 @@ export interface QueueControlHost {
     sendToQuest(quest: string, send: Record<string, unknown>): Promise<ControlActResult>;
     /** `wait-user`: the checkpoint opened (a USER NOTIFICATIONS row with Continue, and its channel) or passed. */
     checkpoint(info: { itemId: string; run: string; text: string; title?: string; channel?: string; open: boolean }): void;
+}
+
+/** A control item's requests as the queue file keeps them (`control-requests`); undefined when none or malformed. */
+function controlRequestsFromYaml(raw: unknown): RequestHandle[] | undefined {
+    if (!Array.isArray(raw)) { return undefined; }
+    const out = raw.flatMap((r): RequestHandle[] => {
+        const o = r as Record<string, unknown>;
+        return o && typeof o.id === 'string' && typeof o.file === 'string' && typeof o.to === 'string'
+            ? [{ id: o.id, file: o.file, to: o.to, sentAt: typeof o['sent-at'] === 'number' ? o['sent-at'] : Date.now() }]
+            : [];
+    });
+    return out.length ? out : undefined;
 }
 
 /** The statuses of an item that keep its run from being idle (what a `wait-run` item waits on). */
@@ -589,6 +610,11 @@ export interface QueuedPrompt {
     controlUntil?: string;
     /** A `wait-user` item: when its checkpoint opened (ISO); kept over a reload, so it is not reported twice. */
     controlOpenedAt?: string;
+    /**
+     * The requests to other windows a control item waits on (vscimpb214), kept over a reload of this window: run again,
+     * the item waits for those it sent already instead of sending them again (a Proceed would run twice).
+     */
+    controlRequests?: RequestHandle[];
     /**
      * A process item (vscimpb97): the work of a process step — the prompt
      * Proceed queues for a position, its process-move marker, and what the
@@ -4575,7 +4601,10 @@ export class PromptQueueManager {
         this._controlTokens.set(item.id, token);
         let outcome: { ok: true; result: string } | { ok: false; error: string };
         try {
-            outcome = { ok: true, result: await this._carryOutControl(item, control, token) };
+            // Requests it sent before this window's reload: some taken already, so it waits for them, not sends again.
+            // Awaited only when there are some: a control item acts in the tick its lane reached it (a silence before auto-pause).
+            const carried = item.controlRequests?.length ? await this._carriedOverRequests(item, control, token) : undefined;
+            outcome = { ok: true, result: carried ?? await this._carryOutControl(item, control, token) };
         } catch (err) {
             outcome = { ok: false, error: err instanceof Error ? err.message : String(err) };
         } finally {
@@ -4584,7 +4613,7 @@ export class PromptQueueManager {
         const liveItem = this._items.find((i) => i.id === item.id);
         if (!liveItem || liveItem.status !== 'sending') {
             // Abandoned: the status the user set stays; a wait-time starts afresh when it runs again.
-            if (liveItem) { liveItem.controlWait = undefined; liveItem.controlUntil = undefined; liveItem.controlOpenedAt = undefined; }
+            if (liveItem) { liveItem.controlWait = undefined; liveItem.controlUntil = undefined; liveItem.controlOpenedAt = undefined; liveItem.controlRequests = undefined; }
             logQueue(`Control item ${item.id} (${control.kind}): abandoned — its status was changed by hand or it was removed`);
             return;
         }
@@ -4600,9 +4629,28 @@ export class PromptQueueManager {
             logQueue(`Control item ${item.id} (${control.kind}): ${outcome.error}`);
         }
         liveItem.controlWait = undefined;
+        liveItem.controlRequests = undefined;
         this.persist();
         this._onDidChange.fire();
         if (this._shouldAdvanceQueueAfter(liveItem)) { void this.sendNext(); }
+    }
+
+    /**
+     * A control item run again with requests it sent before (this window was reloaded while it waited): none taken
+     * yet, they are withdrawn and it sends afresh (undefined); some taken, it waits for all of them and answers
+     * without sending again.
+     */
+    private async _carriedOverRequests(item: QueuedPrompt, control: QueueControl, token: number): Promise<string | undefined> {
+        const prior = item.controlRequests ?? [];
+        const host = this._controlHost;
+        if (!prior.length || !host) { item.controlRequests = undefined; return undefined; }
+        if (prior.every((r) => host.requestPending(r))) {
+            for (const r of prior) { host.withdrawRequest(r); }
+            item.controlRequests = undefined;
+            return undefined;
+        }
+        const replies = await this._awaitReplies(item, token, prior);
+        return `${controlText(control)}: sent before this window was reloaded${PromptQueueManager._confirmed(replies)}`;
     }
 
     /** Who a control item acts as: `<quest>/<run>`. */
@@ -4620,33 +4668,41 @@ export class PromptQueueManager {
             case 'run-interrupt': {
                 const action = control.kind === 'run-start' ? 'start' : control.kind === 'run-pause' ? 'pause' : control.kind === 'run-resume' ? 'resume' : 'interrupt';
                 const targets = this._runControlTargets(item, control);
+                const sent: RequestHandle[] = [];
                 for (const t of targets) {
-                    if (t.window === '') { this.applyRunControl(action, t.run, { hard: !!control.hard, by }); }
-                    else if (!this._controlHost?.requestRunControl(t.window, action, t.run, { hard: !!control.hard, by })) {
+                    if (t.window === '') { this.applyRunControl(action, t.run, { hard: !!control.hard, by }); continue; }
+                    const request = this._controlHost?.requestRunControl(t.window, action, t.run, { hard: !!control.hard, by });
+                    if (!request) {
+                        for (const r of sent) { this._controlHost?.withdrawRequest(r); }
                         throw new Error(`the request to the window of ${t.quest ?? t.window} could not be written`);
                     }
+                    sent.push(request);
                 }
+                // The other windows' replies (vscimpb214): the item answers what they did, not that a file was written.
+                const replies = await this._awaitReplies(item, token, sent);
                 const where = control.run === ALL_RUNS
                     ? `${targets.length} run(s) in ${new Set(targets.map((t) => t.window)).size} window(s)`
                     : `run ${control.run}${control.quest ? ` of ${control.quest}` : ''}`;
                 if (action === 'interrupt') { await this._waitUntilHeld(item, targets, !!control.hard, token); }
-                return `${action === 'start' ? 'started' : action === 'pause' ? 'paused' : action === 'resume' ? 'resumed' : 'interrupted'} ${where}`;
+                return `${action === 'start' ? 'started' : action === 'pause' ? 'paused' : action === 'resume' ? 'resumed' : 'interrupted'} ${where}${PromptQueueManager._confirmed(replies)}`;
             }
             case 'silence': {
                 const silence: WorkspaceSilence = {
                     quest: this.activeQuestId() || 'default', run: itemRun(item), windowId: this._controlHost?.ownWindowId() ?? '',
                     itemId: item.id, since: new Date().toISOString(), ...(control.hard ? { hard: true } : {}),
                 };
-                const told = this._controlHost?.publishSilence(silence) ?? 0;
+                const told = this._controlHost?.publishSilence(silence) ?? [];
                 this.applySilence(silence, { sparedRun: itemRun(item) });
+                const replies = await this._awaitReplies(item, token, told);
                 const targets = this._runControlTargets(item, { kind: 'run-interrupt', run: ALL_RUNS });
                 await this._waitUntilHeld(item, targets, !!control.hard, token);
-                return `silenced the workspace: ${targets.length} run(s) held in ${told + 1} window(s)`;
+                return `silenced the workspace: ${targets.length} run(s) held in ${told.length + 1} window(s)${PromptQueueManager._confirmed(replies)}`;
             }
             case 'unsilence': {
-                const told = this._controlHost?.publishSilence(undefined) ?? 0;
+                const told = this._controlHost?.publishSilence(undefined) ?? [];
                 const restored = this.liftSilence();
-                return `lifted the silence (${told + 1} window(s); here ${restored.runs} run(s) resumed, ${restored.staged} item(s) released)`;
+                const replies = await this._awaitReplies(item, token, told);
+                return `lifted the silence (${told.length + 1} window(s); here ${restored.runs} run(s) resumed, ${restored.staged} item(s) released)${PromptQueueManager._confirmed(replies)}`;
             }
             case 'notify': {
                 if (!this._controlHost) { throw new Error('notifications are not available here'); }
@@ -4677,9 +4733,70 @@ export class PromptQueueManager {
             case 'night-mode':
             case 'proceed':
             case 'send-to-quest':
-                return this._act(item, control);
+                return this._act(item, control, token);
             default:
                 throw new Error(`a ${control.kind} item has no handler`);
+        }
+    }
+
+    /** How long a request may wait for its reply before the item says it was not taken (tests shorten it). */
+    private _replyLateMs = REQUEST_TAKE_LIMIT_MS;
+
+    /** Who a request went to, for the item's wait and error: `the window of <quest>` or `window <id>`. */
+    private static _requestLabel(request: RequestHandle): string {
+        return request.to.startsWith('quest ') ? `the window of ${request.to.slice('quest '.length)}` : `window ${request.to}`;
+    }
+
+    /** ` (its window confirmed)` / ` (N windows confirmed)` after an item's answer; nothing when nothing was sent. */
+    private static _confirmed(replies: readonly RequestReply[]): string {
+        if (!replies.length) { return ''; }
+        const windows = new Set(replies.map((r) => r.window)).size;
+        return windows === 1 ? ' (its window confirmed)' : ` (${windows} windows confirmed)`;
+    }
+
+    /**
+     * Wait for the other windows' replies to `requests` (vscimpb214): `waiting
+     * for the window of <quest> to confirm`, after {@link REQUEST_TAKE_LIMIT_MS}
+     * `... to take the request` while the file still waits (decision 2: the item
+     * waits on). A refusal is the item's error. Stopped or removed, the item
+     * withdraws the requests not answered, so none acts later by surprise.
+     */
+    private async _awaitReplies(item: QueuedPrompt, token: number, requests: readonly RequestHandle[]): Promise<RequestReply[]> {
+        const host = this._controlHost;
+        if (!host || !requests.length) { return []; }
+        const replies = new Map<string, RequestReply>();
+        // Kept on the item over a reload of this window (persisted), until answered or withdrawn.
+        const keep = (live: QueuedPrompt | undefined, list: RequestHandle[] | undefined): void => {
+            if (!live) { return; }
+            live.controlRequests = list && list.length ? list : undefined;
+            this.persist();
+        };
+        const own = this._items.find((i) => i.id === item.id);
+        keep(own, [...(own?.controlRequests ?? []).filter((r) => !requests.some((x) => x.id === r.id)), ...requests]);
+        const names = (rs: readonly RequestHandle[]): string => [...new Set(rs.map((r) => PromptQueueManager._requestLabel(r)))].join(', ');
+        let finished = false;
+        try {
+            await this._controlWaitLoop(item, token, () => {
+                for (const r of requests) {
+                    if (replies.has(r.id)) { continue; }
+                    const reply = host.replyOf(r);
+                    if (!reply) { continue; }
+                    if (!reply.ok) { throw new Error(`${PromptQueueManager._requestLabel(r)}: ${reply.error ?? 'refused'}`); }
+                    replies.set(r.id, reply);
+                }
+                const left = requests.filter((r) => !replies.has(r.id));
+                if (!left.length) { return { done: '' }; }
+                const late = left.filter((r) => Date.now() - r.sentAt >= this._replyLateMs);
+                const untaken = late.filter((r) => host.requestPending(r));
+                if (untaken.length) { return { wait: `waiting for ${names(untaken)} to take the request` }; }
+                return { wait: late.length ? `waiting for ${names(late)} to answer` : `waiting for ${names(left)} to confirm` };
+            });
+            finished = true;
+            return requests.map((r) => replies.get(r.id)!);
+        } finally {
+            if (!finished) { for (const r of requests) { if (!replies.has(r.id)) { host.withdrawRequest(r); } } }
+            const live = this._items.find((i) => i.id === item.id);
+            keep(live, live?.controlRequests?.filter((r) => !requests.some((x) => x.id === r.id)));
         }
     }
 
@@ -4767,6 +4884,7 @@ export class PromptQueueManager {
                     const by = this._controlBy(item);
                     for (const t of left) {
                         if (t.window === '') { this.applyRunControl('interrupt', t.run, { hard: true, by }); }
+                        // Its reply is not waited for: the hold wait sees the interrupt take effect (old replies are cleared).
                         else { this._controlHost?.requestRunControl(t.window, 'interrupt', t.run, { hard: true, by }); }
                     }
                 }
@@ -5000,35 +5118,44 @@ export class PromptQueueManager {
     }
 
     /** The acting kinds of vscimpb188: set a chat variable, a guideline choice or night mode, proceed, refresh, send. */
-    private async _act(item: QueuedPrompt, control: QueueControl): Promise<string> {
+    private async _act(item: QueuedPrompt, control: QueueControl, token: number): Promise<string> {
         const host = this._controlHost;
         if (!host) { throw new Error('control items that act on windows are not available here'); }
         const by = this._controlBy(item);
         const where = (t: { windowId: string; quest: string }): string => (t.windowId ? `the window of ${t.quest}` : '');
+        // A request to another window: its reply is waited for (vscimpb214), and its detail is the answer's.
+        const replied = async (result: ControlActResult, at: string): Promise<{ detail: string; replies: RequestReply[] }> => {
+            const detail = PromptQueueManager._acted(result, at);
+            if (!result.ok || !result.request) { return { detail, replies: [] }; }
+            const replies = await this._awaitReplies(item, token, [result.request]);
+            return { detail: replies[0]?.detail ?? '', replies };
+        };
         switch (control.kind) {
             case 'set-variable': {
                 const [t] = this._actTargets(control);
                 const run = normalizeRun(control.run ?? (t.windowId ? DEFAULT_RUN : itemRun(item)));
                 if (!t.runs.includes(run)) { throw new Error(`${t.windowId ? `the window of "${t.quest}"` : 'this window'} has no run "${run}"; its runs: ${t.runs.join(', ')}`); }
-                PromptQueueManager._acted(await host.setChatVariable(t.windowId, run, control.name ?? '', control.value ?? '', by), where(t));
-                return `${control.value ? `set ${control.name} = "${control.value}"` : `deleted ${control.name}`} in run ${run}${t.windowId ? ` of ${t.quest}` : ''}`;
+                const r = await replied(await host.setChatVariable(t.windowId, run, control.name ?? '', control.value ?? '', by), where(t));
+                return `${control.value ? `set ${control.name} = "${control.value}"` : `deleted ${control.name}`} in run ${run}${t.windowId ? ` of ${t.quest}` : ''}${PromptQueueManager._confirmed(r.replies)}`;
             }
             case 'set-aspect': {
                 const targets = this._actTargets(control);
-                for (const t of targets) { PromptQueueManager._acted(await host.setAspectChoice(t.windowId, control.aspect ?? '', control.choice ?? ''), where(t)); }
-                return `guideline choice ${control.aspect} = ${control.choice || '(inherited)'} in ${targets.length} window(s)`;
+                const replies: RequestReply[] = [];
+                for (const t of targets) { replies.push(...(await replied(await host.setAspectChoice(t.windowId, control.aspect ?? '', control.choice ?? ''), where(t))).replies); }
+                return `guideline choice ${control.aspect} = ${control.choice || '(inherited)'} in ${targets.length} window(s)${PromptQueueManager._confirmed(replies)}`;
             }
             case 'night-mode': {
                 const targets = this._actTargets(control);
-                for (const t of targets) { PromptQueueManager._acted(await host.setNightMode(t.windowId, control.on === true), where(t)); }
-                return `night mode ${control.on ? 'on' : 'off'} in ${targets.length} window(s)`;
+                const replies: RequestReply[] = [];
+                for (const t of targets) { replies.push(...(await replied(await host.setNightMode(t.windowId, control.on === true), where(t))).replies); }
+                return `night mode ${control.on ? 'on' : 'off'} in ${targets.length} window(s)${PromptQueueManager._confirmed(replies)}`;
             }
             case 'proceed': {
                 const [t] = this._actTargets(control);
                 const run = normalizeRun(control.run ?? DEFAULT_RUN);
                 if (!t.runs.includes(run)) { throw new Error(`${t.windowId ? `the window of "${t.quest}"` : 'this window'} has no run "${run}"; its runs: ${t.runs.join(', ')}`); }
-                const detail = PromptQueueManager._acted(await host.proceed(t.windowId, run, by), where(t));
-                return `proceeded run ${run}${t.windowId ? ` of ${t.quest}` : ''}${detail ? `: ${detail}` : ''}`;
+                const r = await replied(await host.proceed(t.windowId, run, by), where(t));
+                return `proceeded run ${run}${t.windowId ? ` of ${t.quest}` : ''}${r.detail ? `: ${r.detail}` : ''}${PromptQueueManager._confirmed(r.replies)}`;
             }
             case 'send-to-quest': {
                 const detail = PromptQueueManager._acted(await host.sendToQuest(control.quest ?? '', control.send ?? {}), '');
@@ -8497,6 +8624,7 @@ export class PromptQueueManager {
                 ...readStoredControl(main.control, main['process-move']),
                 ...(typeof main['control-until'] === 'string' && main['control-until'] ? { controlUntil: main['control-until'] } : {}),
                 ...(typeof main['control-opened-at'] === 'string' && main['control-opened-at'] ? { controlOpenedAt: main['control-opened-at'] } : {}),
+                ...(controlRequestsFromYaml(main['control-requests']) ? { controlRequests: controlRequestsFromYaml(main['control-requests']) } : {}),
                 ...(main['process-item'] === true ? { processItem: true } : {}),
                 ...(typeof main['reload-prompt']?.['window-id'] === 'string' ? { reloadPrompt: { windowId: main['reload-prompt']['window-id'] } } : {}),
                 answerText: main['answer-text'] || undefined,
@@ -8663,6 +8791,7 @@ export class PromptQueueManager {
             ...(storedControl(item) ? { control: storedControl(item) } : {}),
             ...(item.controlUntil ? { 'control-until': item.controlUntil } : {}),
             ...(item.controlOpenedAt ? { 'control-opened-at': item.controlOpenedAt } : {}),
+            ...(item.controlRequests?.length ? { 'control-requests': item.controlRequests.map((r) => ({ id: r.id, file: r.file, to: r.to, 'sent-at': r.sentAt })) } : {}),
             ...(item.processItem ? { 'process-item': true } : {}),
             ...(item.reloadPrompt ? { 'reload-prompt': { 'window-id': item.reloadPrompt.windowId } } : {}),
             ...(item.answerText ? { 'answer-text': item.answerText } : {}),

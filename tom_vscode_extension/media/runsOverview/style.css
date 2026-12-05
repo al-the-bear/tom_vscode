@@ -15,6 +15,7 @@ body {
 .window-head .head-badges { display: inline-flex; flex-wrap: wrap; gap: 3px; justify-content: flex-end; font-weight: normal; flex: 0 1 auto; min-width: 0; }
 .window-head .name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .window-head .tag { font-weight: normal; font-size: 0.85em; color: var(--vscode-descriptionForeground); white-space: nowrap; }
+.window-head .tag.untaken { color: var(--vscode-editorWarning-foreground); }
 .run { padding: 2px 0 2px 12px; cursor: pointer; border-radius: 3px; }
 .run:hover { background: var(--vscode-list-hoverBackground); }
 .run.current { background: var(--vscode-list-inactiveSelectionBackground); }

@@ -18,6 +18,7 @@
  * or its queue shown.
  */
 
+import { untakenRequestCount } from '../services/windowRequests';
 import * as os from 'os';
 import * as fs from 'fs';
 import * as vscode from 'vscode';
@@ -96,7 +97,8 @@ class RunsOverviewViewProvider implements vscode.WebviewViewProvider {
             const silence = readWorkspaceSilence();
             void this.view.webview.postMessage({
                 type: 'runs',
-                windows: currentRunsOverview().map((w) => ({ ...w, canFront: frontable.has(w.windowId) })),
+                // `untaken`: requests from other windows waiting for it longer than 2 minutes (vscimpb214).
+                windows: currentRunsOverview().map((w) => ({ ...w, canFront: frontable.has(w.windowId), untaken: untakenRequestCount(w.windowId, w.quest) })),
                 silence: silence ? silenceBanner(silence) : '',
             });
         } catch (error) {

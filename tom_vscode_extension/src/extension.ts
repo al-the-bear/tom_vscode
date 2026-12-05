@@ -128,7 +128,7 @@ import { instrumentWebviewMessages } from './utils/webviewMessageInstrumentation
 import { markShuttingDown, setOpenAskChatSender } from './services/openAskRecord';
 import { startUserNotificationEmitter } from './services/userNotificationEmitter';
 import { userInteractions } from './services/userInteractions';
-import { configureWindowRequests, publishInteractions, startWindowRequests } from './services/windowRequests';
+import { configureWindowRequests, onRequestNotTaken, publishInteractions, startWindowRequests } from './services/windowRequests';
 import { configureWorkspaceSilence } from './services/workspaceSilence';
 import { configureQueueBarriers } from './services/queueBarriers';
 import { queueControlRequestHandlers, registerQueueControl } from './handlers/queueControlHost';
@@ -981,7 +981,13 @@ export async function activate(context: vscode.ExtensionContext) {
     // carries out what other windows ask of it (services/windowRequests.ts); another window's ask answered here
     // is listed and answered in the Q&A editor (handlers/qaPanel-handler.ts).
     {
-        configureWindowRequests(path.join(context.globalStorageUri.fsPath, 'windows'), `${vscode.env.sessionId.substring(0, 8)}_${vscode.env.machineId.substring(0, 8)}`);
+        // The window's quest: requests to whichever window of it is open outlive this window's reload (vscimpb214).
+        configureWindowRequests(path.join(context.globalStorageUri.fsPath, 'windows'), `${vscode.env.sessionId.substring(0, 8)}_${vscode.env.machineId.substring(0, 8)}`, WsPaths.getWorkspaceQuestId() || undefined);
+        // A request this window sent that another window has not taken in time (2 minutes): said once.
+        onRequestNotTaken(({ to, type, waitedMs }) => {
+            const where = to.startsWith('quest ') ? `the window of ${to.slice('quest '.length)}` : `window ${to}`;
+            void vscode.window.showWarningMessage(`${where} has not taken this window's ${type} request for ${Math.round(waitedMs / 60_000)} minute(s): is it open? It is carried out when that window takes it.`);
+        });
         // The workspace silence of the queue's control items (vscimpb187) lives beside the requests.
         configureWorkspaceSilence(path.join(context.globalStorageUri.fsPath, 'windows'));
         // The barriers of the queue's control items (vscimpb188), beside it.

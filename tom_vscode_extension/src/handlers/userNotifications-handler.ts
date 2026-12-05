@@ -52,6 +52,7 @@ import { USER_DISMISSED_FILE, addDismissed, dismissibleAnsweredIds, openAskCount
 import { userInteractions } from '../services/userInteractions';
 import { SHOW_USER_INTERACTION_COMMAND } from './userInteractionPanel';
 import { sendWindowRequest } from '../services/windowRequests';
+import { otherControlWindows, requestTargetOf } from './queueControlHost';
 import { qaNewCounts } from '../services/qaPageData';
 import { answerRowAsk, answerRowDecisions, revealRowMdAsk, rowAskView, rowDecisions, type RowAskView, type RowDecision, type TodoAccess } from '../services/inlineAnswers';
 import { findTodoById, updateTodo } from '../managers/questTodoManager';
@@ -169,8 +170,9 @@ export async function continueQueueOfRow(row: UserNotificationRow, me = thisWind
         PromptQueueManager.instance.setRunAutoSend(target.run, true);
         return { ok: true, message: `Run ${target.run} continues.` };
     }
-    return sendWindowRequest(target.windowId, { type: 'resumeRun', run: target.run })
-        ? { ok: true, message: `Run ${target.run} continues in its window (${row.quest || target.windowId}).` }
+    // By quest where it can be (vscimpb214): the request outlives a reload of that window.
+    return sendWindowRequest(requestTargetOf(target.windowId, otherControlWindows(me), row.quest), { type: 'resumeRun', run: target.run })
+        ? { ok: true, message: `Asked its window (${row.quest || target.windowId}) to continue run ${target.run}.` }
         : { ok: false, message: 'The request could not be written.' };
 }
 
@@ -184,8 +186,8 @@ export async function continueCheckpointOfRow(row: UserNotificationRow, me = thi
             ? { ok: true, message: `Checkpoint passed: run ${row.run} goes on.` }
             : { ok: false, message: 'The checkpoint is no longer waiting.' };
     }
-    return sendWindowRequest(target.windowId, { type: 'continueCheckpoint', itemId: target.itemId })
-        ? { ok: true, message: `Checkpoint passed in its window (${row.quest || target.windowId}).` }
+    return sendWindowRequest(requestTargetOf(target.windowId, otherControlWindows(me), row.quest), { type: 'continueCheckpoint', itemId: target.itemId })
+        ? { ok: true, message: `Asked its window (${row.quest || target.windowId}) to pass the checkpoint.` }
         : { ok: false, message: 'The request could not be written.' };
 }
 

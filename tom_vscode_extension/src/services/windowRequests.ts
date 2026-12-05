@@ -29,6 +29,21 @@
  *   (the user passed a checkpoint item of this window from another window's
  *   USER NOTIFICATIONS, vscimpb188). The window takes each file, deletes it
  *   and carries it out.
+ * - `requests/_quest/<quest>/<time>-<n>.json` — a request to whichever window
+ *   of `<quest>` is open (vscimpb214): what a run of a quest is asked to do
+ *   (the control items' requests, resuming a run, passing a checkpoint)
+ *   outlives a reload of its window, whose id changes with the reload — the
+ *   reloaded window takes what was left for its predecessor. One window takes
+ *   each file (the unlink decides); a window never takes its own.
+ * - `replies/<id>.json` — the taker's answer to a request sent with `reply`
+ *   (`{ok, window, quest, detail?, error?}`): a control item waits for it, so
+ *   its answer says what the other window did, not that a file was written.
+ *
+ * Each window takes its requests by a sweep every few seconds
+ * ({@link REQUEST_SWEEP_MS}); a file watcher only makes it sooner (in some
+ * extension hosts `fs.watch` delivers nothing, so the sweep is the mechanism).
+ * A request another window has not taken after {@link REQUEST_TAKE_LIMIT_MS}
+ * is reported (the sender's notice, the RUNS and WINDOW STATUS views).
  *
  * vscode-free (fs).
  */
@@ -39,6 +54,38 @@ import * as path from 'path';
 import { parseAspectRename, type AspectRename } from '../utils/aspectRename';
 import type { InteractionView } from './userInteractions';
 import type { WorkspaceSilence } from './workspaceSilence';
+
+/** How often a window looks for its requests and for changed asks (the sweep; the watcher only makes it sooner). */
+export const REQUEST_SWEEP_MS = 3_000;
+
+/** How long a request may wait to be taken before it counts as not taken (decision 1 of vscimpb214: 2 minutes). */
+export const REQUEST_TAKE_LIMIT_MS = 120_000;
+
+/** Where a request goes: one window, or whichever window of a quest is open (survives the window's reload). */
+export type RequestTarget = string | { windowId?: string; quest?: string };
+
+/** A request written, to wait for its reply or withdraw it. */
+export interface RequestHandle {
+    id: string;
+    file: string;
+    /** Who it went to: a window id, or `quest <id>`. */
+    to: string;
+    sentAt: number;
+}
+
+/** A taker's answer to a request sent with `reply`. */
+export interface RequestReply {
+    ok: boolean;
+    /** The window that took it. */
+    window: string;
+    quest?: string;
+    detail?: string;
+    error?: string;
+    at: string;
+}
+
+/** What a handler answers: carried out (true), not (false), or with a detail / error; possibly later. */
+export type RequestOutcome = boolean | { ok: boolean; detail?: string; error?: string };
 
 /** What a `controlRun` request does to the run (vscimpb187). */
 export type RunControlAction = 'start' | 'pause' | 'interrupt' | 'resume';
@@ -72,15 +119,15 @@ export interface WindowRequestHandlers {
     /** Night mode on or off in this window (the all-windows switch of the Prompt Queue's night-mode button). */
     setNightMode?(on: boolean): boolean;
     /** Another window's control item acts on a run of this window (`'*'`: every run); `by` names it (`quest/run`). */
-    controlRun?(action: RunControlAction, run: string, opts: { hard: boolean; by: string }): boolean;
+    controlRun?(action: RunControlAction, run: string, opts: { hard: boolean; by: string }): RequestOutcome | Promise<RequestOutcome>;
     /** The workspace is silenced (another window's silence item). */
     silence?(silence: WorkspaceSilence): boolean;
     /** The silence is lifted. */
     unsilence?(): boolean;
     /** Another window's control item sets chat variable `name` of run `run` ('' deletes it). */
-    setChatVariable?(run: string, name: string, value: string, by: string): boolean;
+    setChatVariable?(run: string, name: string, value: string, by: string): RequestOutcome | Promise<RequestOutcome>;
     /** Another window's control item proceeds run `run`'s process. */
-    proceedRun?(run: string, by: string): boolean;
+    proceedRun?(run: string, by: string): RequestOutcome | Promise<RequestOutcome>;
     /** The user passed checkpoint item `itemId` of this window (from another window's USER NOTIFICATIONS). */
     continueCheckpoint?(itemId: string): boolean;
     /** The RUNS view's state chip in another window (vscimpb209): run `run` selected here, its question or its queue shown. */
@@ -89,12 +136,24 @@ export interface WindowRequestHandlers {
 
 let rootDir: string | undefined;
 let ownWindow: string | undefined;
+let ownQuest: string | undefined;
 let counter = 0;
 
-/** Register the folder (global storage) and this window's id (activation). */
-export function configureWindowRequests(dir: string | undefined, windowId: string | undefined): void {
+/** Requests this window sent and watches: told about once when not taken in time (the sender's notice). */
+const watched = new Map<string, { handle: RequestHandle; type: string }>();
+let notTakenListener: ((info: { to: string; type: string; waitedMs: number }) => void) | undefined;
+
+/** Register the folder (global storage), this window's id and its quest (activation; the quest takes quest requests). */
+export function configureWindowRequests(dir: string | undefined, windowId: string | undefined, quest?: string): void {
     rootDir = dir;
     ownWindow = windowId;
+    ownQuest = quest && quest !== 'default' ? quest : undefined;
+    watched.clear();
+}
+
+/** What the sender does when a request it sent was not taken in time (a warning; once per request). */
+export function onRequestNotTaken(listener: ((info: { to: string; type: string; waitedMs: number }) => void) | undefined): void {
+    notTakenListener = listener;
 }
 
 function interactionsFile(windowId: string): string | undefined {
@@ -103,6 +162,22 @@ function interactionsFile(windowId: string): string | undefined {
 
 function requestsDir(windowId: string): string | undefined {
     return rootDir ? path.join(rootDir, 'requests', windowId) : undefined;
+}
+
+/** The folder of requests to whichever window of `quest` is open. */
+function questRequestsDir(quest: string): string | undefined {
+    return rootDir && quest ? path.join(rootDir, 'requests', '_quest', quest) : undefined;
+}
+
+function replyFile(id: string): string | undefined {
+    return rootDir ? path.join(rootDir, 'replies', `${id}.json`) : undefined;
+}
+
+/** A quest-addressed target when it names a quest, else the window's folder. */
+function targetDir(target: RequestTarget): { dir: string | undefined; to: string } {
+    if (typeof target === 'string') { return { dir: requestsDir(target), to: target }; }
+    if (target.quest) { return { dir: questRequestsDir(target.quest), to: `quest ${target.quest}` }; }
+    return { dir: target.windowId ? requestsDir(target.windowId) : undefined, to: target.windowId ?? '' };
 }
 
 function writeAtomic(file: string, text: string): void {
@@ -144,14 +219,98 @@ export function listWindowInteractions(): Array<{ windowId: string; interactions
         .filter((w) => w.interactions.length > 0);
 }
 
-/** Send `request` to window `windowId`; answers whether it was written. */
-export function sendWindowRequest(windowId: string, request: WindowRequest): boolean {
-    const dir = requestsDir(windowId);
-    if (!dir) { return false; }
+/**
+ * Write `request` for `target` (a window id, or `{quest}`: whichever window of
+ * the quest is open). `reply`: the taker answers in a reply file
+ * ({@link readRequestReply}). `watch` (default true): the sender is told once
+ * when it is not taken in time ({@link onRequestNotTaken}). Answers the handle,
+ * or undefined when it could not be written.
+ */
+export function postWindowRequest(target: RequestTarget, request: WindowRequest, opts: { reply?: boolean; watch?: boolean } = {}): RequestHandle | undefined {
+    const { dir, to } = targetDir(target);
+    if (!dir) { return undefined; }
+    const id = `${Date.now().toString(36)}-${process.pid}-${counter++}`;
+    const file = path.join(dir, `${id}.json`);
     try {
-        writeAtomic(path.join(dir, `${Date.now().toString(36)}-${process.pid}-${counter++}.json`), `${JSON.stringify({ ...request, ...(ownWindow ? { from: ownWindow } : {}) })}\n`);
-        return true;
-    } catch { return false; }
+        // `requestId`, not `id`: an ask's request carries the ask's `id`.
+        writeAtomic(file, `${JSON.stringify({ ...request, requestId: id, ...(ownWindow ? { from: ownWindow } : {}), ...(opts.reply ? { reply: true } : {}) })}\n`);
+    } catch { return undefined; }
+    const handle: RequestHandle = { id, file, to, sentAt: Date.now() };
+    if (opts.watch !== false) { watched.set(id, { handle, type: request.type }); }
+    return handle;
+}
+
+/** Send `request` to `target` (a window id, or `{quest}`); answers whether it was written. */
+export function sendWindowRequest(target: RequestTarget, request: WindowRequest): boolean {
+    return postWindowRequest(target, request) !== undefined;
+}
+
+/** Whether the request still waits to be taken. */
+export function requestPending(handle: RequestHandle): boolean {
+    return fs.existsSync(handle.file);
+}
+
+/** The taker's reply to `handle`, once written (read once: the file is removed). */
+export function readRequestReply(handle: RequestHandle): RequestReply | undefined {
+    const file = replyFile(handle.id);
+    if (!file) { return undefined; }
+    let reply: RequestReply | undefined;
+    try { reply = JSON.parse(fs.readFileSync(file, 'utf8')) as RequestReply; } catch { return undefined; }
+    try { fs.unlinkSync(file); } catch { /* read twice at worst */ }
+    watched.delete(handle.id);
+    return reply;
+}
+
+/** Withdraw a request not taken yet (its item stopped): answers whether it was still waiting. */
+export function withdrawWindowRequest(handle: RequestHandle): boolean {
+    watched.delete(handle.id);
+    const reply = replyFile(handle.id);
+    if (reply) { try { fs.unlinkSync(reply); } catch { /* none */ } }
+    try { fs.unlinkSync(handle.file); return true; } catch { return false; }
+}
+
+/** The requests waiting for window `windowId` (and for its quest) longer than `limitMs`: the views show them. */
+export function untakenRequestCount(windowId: string, quest: string | undefined, nowMs = Date.now(), limitMs = REQUEST_TAKE_LIMIT_MS): number {
+    let n = 0;
+    for (const dir of [requestsDir(windowId), quest && quest !== 'default' ? questRequestsDir(quest) : undefined]) {
+        if (!dir) { continue; }
+        let names: string[] = [];
+        try { names = fs.readdirSync(dir).filter((x) => x.endsWith('.json')); } catch { continue; }
+        for (const name of names) {
+            try { if (nowMs - fs.statSync(path.join(dir, name)).mtimeMs > limitMs) { n++; } } catch { /* taken meanwhile */ }
+        }
+    }
+    return n;
+}
+
+/** How long an unread reply is kept (its sender stopped waiting, or never waited: a hard interrupt's). */
+export const REPLY_KEEP_MS = 3_600_000;
+
+/** Remove the replies nobody read within {@link REPLY_KEEP_MS}. */
+export function clearOldReplies(nowMs = Date.now()): number {
+    const dir = rootDir ? path.join(rootDir, 'replies') : undefined;
+    if (!dir) { return 0; }
+    let removed = 0;
+    let names: string[] = [];
+    try { names = fs.readdirSync(dir); } catch { return 0; }
+    for (const name of names) {
+        const file = path.join(dir, name);
+        try { if (nowMs - fs.statSync(file).mtimeMs > REPLY_KEEP_MS) { fs.unlinkSync(file); removed++; } } catch { /* gone */ }
+    }
+    return removed;
+}
+
+/** The sender's side of the sweep: a watched request not taken in time is reported once; a taken one is forgotten. */
+export function checkSentRequests(nowMs = Date.now(), limitMs = REQUEST_TAKE_LIMIT_MS): number {
+    let late = 0;
+    for (const [id, w] of [...watched]) {
+        if (!fs.existsSync(w.handle.file)) { watched.delete(id); continue; }
+        if (nowMs - w.handle.sentAt < limitMs) { continue; }
+        watched.delete(id);
+        late++;
+        try { notTakenListener?.({ to: w.handle.to, type: w.type, waitedMs: nowMs - w.handle.sentAt }); } catch { /* a notice only */ }
+    }
+    return late;
 }
 
 /** A `renameAspectChoices` request: carried out when the window handles it and the rename is one. */
@@ -164,70 +323,159 @@ function isRunControlAction(value: unknown): value is RunControlAction {
     return value === 'start' || value === 'pause' || value === 'interrupt' || value === 'resume';
 }
 
-/** Take and carry out the requests waiting for this window, oldest first; answers how many were carried out. */
+/** Carry out one request with the window's handlers: its outcome (a promise when the handler answers later). */
+function carryOut(handlers: WindowRequestHandlers, request: WindowRequest): RequestOutcome | Promise<RequestOutcome> {
+    switch (request.type) {
+        case 'answerAsk': return handlers.answerAsk(String(request.id), request.response ?? {});
+        case 'revealAsk': return handlers.revealAsk ? handlers.revealAsk(String(request.id)) : false;
+        case 'resumeRun': return handlers.resumeRun(String(request.run));
+        case 'setAspectChoice':
+            return handlers.setAspectChoice
+                ? handlers.setAspectChoice(String(request.section), (typeof request.option === 'string' && request.option) || (Array.isArray(request.option) && request.option.length) ? request.option : undefined)
+                : false;
+        case 'renameAspectChoices': return takeRename(handlers, request.rename);
+        case 'setNightMode': return handlers.setNightMode ? handlers.setNightMode(request.on === true) : false;
+        case 'controlRun':
+            return handlers.controlRun && isRunControlAction(request.action)
+                ? handlers.controlRun(request.action, String(request.run), { hard: request.hard === true, by: String(request.by ?? '') })
+                : false;
+        case 'silence': return handlers.silence && request.silence ? handlers.silence(request.silence) : false;
+        case 'unsilence': return handlers.unsilence ? handlers.unsilence() : false;
+        case 'setChatVariable':
+            return handlers.setChatVariable && typeof request.name === 'string'
+                ? handlers.setChatVariable(String(request.run), request.name, String(request.value ?? ''), String(request.by ?? ''))
+                : false;
+        case 'proceedRun': return handlers.proceedRun ? handlers.proceedRun(String(request.run), String(request.by ?? '')) : false;
+        case 'continueCheckpoint': return handlers.continueCheckpoint ? handlers.continueCheckpoint(String(request.itemId)) : false;
+        case 'openRun':
+            return handlers.openRun && typeof request.run === 'string' ? handlers.openRun(request.run, request.show === 'question' ? 'question' : 'queue') : false;
+        default: return false;
+    }
+}
+
+function outcomeOk(outcome: RequestOutcome): boolean {
+    return typeof outcome === 'boolean' ? outcome : outcome.ok;
+}
+
+/** Write the reply to a request sent with `reply`. */
+function writeReply(id: string, outcome: RequestOutcome): void {
+    const file = replyFile(id);
+    if (!file) { return; }
+    const o = typeof outcome === 'boolean' ? { ok: outcome } : outcome;
+    const reply: RequestReply = {
+        ok: o.ok, window: ownWindow ?? '', ...(ownQuest ? { quest: ownQuest } : {}), at: new Date().toISOString(),
+        ...(o.detail ? { detail: o.detail } : {}),
+        ...(o.ok ? {} : { error: o.error ?? 'that window could not carry it out' }),
+    };
+    try { writeAtomic(file, `${JSON.stringify(reply)}\n`); } catch { /* the sender then waits on */ }
+}
+
+type SentRequest = WindowRequest & { requestId?: string; reply?: boolean; from?: string };
+
+/**
+ * Take and carry out the requests waiting for this window — its own folder and
+ * its quest's (not its own requests there) — oldest first; a request sent with
+ * `reply` is answered. Answers how many were carried out (an outcome a handler
+ * answers later counts).
+ */
 export function takeWindowRequests(handlers: WindowRequestHandlers): number {
-    const dir = ownWindow ? requestsDir(ownWindow) : undefined;
-    if (!dir) { return 0; }
-    let names: string[] = [];
-    try { names = fs.readdirSync(dir).filter((n) => n.endsWith('.json')).sort(); } catch { return 0; }
+    const own = ownWindow ? requestsDir(ownWindow) : undefined;
+    if (!own) { return 0; }
+    const files: Array<{ file: string; name: string; quest: boolean }> = [];
+    const dirs: Array<[string | undefined, boolean]> = [[own, false], [ownQuest ? questRequestsDir(ownQuest) : undefined, true]];
+    for (const [dir, quest] of dirs) {
+        if (!dir) { continue; }
+        try { for (const name of fs.readdirSync(dir).filter((n) => n.endsWith('.json'))) { files.push({ file: path.join(dir, name), name, quest }); } } catch { /* none yet */ }
+    }
+    files.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     let done = 0;
-    for (const name of names) {
-        const file = path.join(dir, name);
-        let request: WindowRequest | undefined;
-        try { request = JSON.parse(fs.readFileSync(file, 'utf8')) as WindowRequest; } catch { request = undefined; }
-        try { fs.unlinkSync(file); } catch { continue; } // another taker (a second listener) has it
+    for (const { file, quest } of files) {
+        let request: SentRequest | undefined;
+        try { request = JSON.parse(fs.readFileSync(file, 'utf8')) as SentRequest; } catch { request = undefined; }
+        // A window does not take what it sent to its own quest (another window of it is meant).
+        if (quest && request?.from && request.from === ownWindow) { continue; }
+        try { fs.unlinkSync(file); } catch { continue; } // another taker has it
         if (!request) { continue; }
-        try {
-            const ok = request.type === 'answerAsk'
-                ? handlers.answerAsk(String(request.id), request.response ?? {})
-                : request.type === 'revealAsk' && handlers.revealAsk ? handlers.revealAsk(String(request.id))
-                : request.type === 'resumeRun' ? handlers.resumeRun(String(request.run))
-                    : request.type === 'setAspectChoice' && handlers.setAspectChoice
-                        ? handlers.setAspectChoice(String(request.section), (typeof request.option === 'string' && request.option) || (Array.isArray(request.option) && request.option.length) ? request.option : undefined)
-                        : request.type === 'renameAspectChoices' ? takeRename(handlers, request.rename)
-                            : request.type === 'setNightMode' && handlers.setNightMode ? handlers.setNightMode(request.on === true)
-                                : request.type === 'controlRun' && handlers.controlRun && isRunControlAction(request.action)
-                                    ? handlers.controlRun(request.action, String(request.run), { hard: request.hard === true, by: String(request.by ?? '') })
-                                    : request.type === 'silence' && handlers.silence && request.silence ? handlers.silence(request.silence)
-                                        : request.type === 'unsilence' && handlers.unsilence ? handlers.unsilence()
-                                            : request.type === 'setChatVariable' && handlers.setChatVariable && typeof request.name === 'string'
-                                                ? handlers.setChatVariable(String(request.run), request.name, String(request.value ?? ''), String(request.by ?? ''))
-                                                : request.type === 'proceedRun' && handlers.proceedRun ? handlers.proceedRun(String(request.run), String(request.by ?? ''))
-                                                    : request.type === 'continueCheckpoint' && handlers.continueCheckpoint ? handlers.continueCheckpoint(String(request.itemId))
-                                                        : request.type === 'openRun' && handlers.openRun && typeof request.run === 'string'
-                                                            ? handlers.openRun(request.run, request.show === 'question' ? 'question' : 'queue')
-                                                            : false;
-            if (ok) { done++; }
-        } catch { /* a failing handler must not stop the others */ }
+        const replyId = request.reply && typeof request.requestId === 'string' ? request.requestId : undefined;
+        let outcome: RequestOutcome | Promise<RequestOutcome>;
+        try { outcome = carryOut(handlers, request); } catch (e) { outcome = { ok: false, error: e instanceof Error ? e.message : String(e) }; }
+        if (outcome instanceof Promise) {
+            done++;
+            void outcome.then(
+                (o) => { if (replyId) { writeReply(replyId, o); } },
+                (e: unknown) => { if (replyId) { writeReply(replyId, { ok: false, error: e instanceof Error ? e.message : String(e) }); } },
+            );
+            continue;
+        }
+        if (outcomeOk(outcome)) { done++; }
+        if (replyId) { writeReply(replyId, outcome); }
     }
     return done;
 }
 
-/**
- * Watch this window's requests and every window's open asks: requests are
- * carried out as they arrive (and once now); `onInteractions` runs when any
- * window's asks change (stand-ins whose ask was settled leave). Answers the
- * stop function.
- */
-export function startWindowRequests(handlers: WindowRequestHandlers, onInteractions?: () => void): () => void {
-    if (!rootDir || !ownWindow) { return () => undefined; }
-    const watchers: fs.FSWatcher[] = [];
-    const reqDir = requestsDir(ownWindow)!;
-    const askDir = path.join(rootDir, 'interactions');
+/** A signature of the asks folder: its files and their times (a change means some window's asks changed). */
+function asksSignature(dir: string): string {
     try {
-        fs.mkdirSync(reqDir, { recursive: true });
-        fs.mkdirSync(askDir, { recursive: true });
-        takeWindowRequests(handlers);
-        const w1 = fs.watch(reqDir, () => { takeWindowRequests(handlers); });
-        w1.on('error', () => w1.close());
-        watchers.push(w1);
-        if (onInteractions) {
-            const w2 = fs.watch(askDir, () => { try { onInteractions(); } catch { /* display only */ } });
-            w2.on('error', () => w2.close());
-            watchers.push(w2);
-        }
-    } catch { /* no watching: requests wait for the next start */ }
-    return () => { for (const w of watchers) { try { w.close(); } catch { /* closed */ } } };
+        return fs.readdirSync(dir).filter((n) => n.endsWith('.json')).sort()
+            .map((n) => { try { return `${n}:${fs.statSync(path.join(dir, n)).mtimeMs}`; } catch { return n; } }).join('|');
+    } catch { return ''; }
+}
+
+/**
+ * Take this window's requests and follow every window's open asks: a sweep
+ * every `sweepMs` (the mechanism — `fs.watch` delivers nothing in some
+ * extension hosts) takes the requests waiting here and for this window's quest,
+ * runs `onInteractions` when any window's asks changed, and reports the
+ * requests this window sent that were not taken in time; watchers make it
+ * sooner and are made again after an error. Runs once now. Answers the stop
+ * function.
+ */
+export function startWindowRequests(handlers: WindowRequestHandlers, onInteractions?: () => void, opts: { sweepMs?: number } = {}): () => void {
+    if (!rootDir || !ownWindow) { return () => undefined; }
+    const reqDir = requestsDir(ownWindow)!;
+    const questDir = ownQuest ? questRequestsDir(ownQuest) : undefined;
+    const askDir = path.join(rootDir, 'interactions');
+    for (const d of [reqDir, questDir, askDir]) { if (d) { try { fs.mkdirSync(d, { recursive: true }); } catch { /* the sweep tries again */ } } }
+    let stopped = false;
+    let lastAsks = asksSignature(askDir);
+    const take = (): void => { if (!stopped) { try { takeWindowRequests(handlers); } catch { /* the next sweep */ } } };
+    const asks = (): void => {
+        if (stopped || !onInteractions) { return; }
+        const sig = asksSignature(askDir);
+        if (sig === lastAsks) { return; }
+        lastAsks = sig;
+        try { onInteractions(); } catch { /* display only */ }
+    };
+    const watchers = new Map<string, fs.FSWatcher>();
+    let nextReplyClear = 0;
+    const watch = (dir: string | undefined, on: () => void): void => {
+        if (!dir || watchers.has(dir)) { return; }
+        try {
+            fs.mkdirSync(dir, { recursive: true });
+            const w = fs.watch(dir, on);
+            // A watcher that fails is made again by the next sweep.
+            w.on('error', () => { try { w.close(); } catch { /* closed */ } watchers.delete(dir); });
+            watchers.set(dir, w);
+        } catch { /* the sweep is enough */ }
+    };
+    const sweep = (): void => {
+        if (stopped) { return; }
+        watch(reqDir, take);
+        watch(questDir, take);
+        if (onInteractions) { watch(askDir, asks); }
+        take();
+        asks();
+        try { checkSentRequests(); } catch { /* a notice only */ }
+        if (Date.now() >= nextReplyClear) { nextReplyClear = Date.now() + 600_000; clearOldReplies(); }
+    };
+    sweep();
+    const timer = setInterval(sweep, Math.max(10, opts.sweepMs ?? REQUEST_SWEEP_MS));
+    return () => {
+        stopped = true;
+        clearInterval(timer);
+        for (const w of watchers.values()) { try { w.close(); } catch { /* closed */ } }
+        watchers.clear();
+    };
 }
 
 /** This window's id, as configured. */

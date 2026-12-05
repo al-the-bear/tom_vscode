@@ -15,7 +15,10 @@ import * as vscode from 'vscode';
 
 import { PromptQueueManager, type ControlActResult, type ControlWindow, type QueueControlHost } from '../managers/promptQueueManager';
 import { openWindowsOnThisMachine } from '../services/aspectChoiceLevels';
-import { sendWindowRequest, type RunControlAction, type WindowRequestHandlers } from '../services/windowRequests';
+import {
+    postWindowRequest, readRequestReply, requestPending, withdrawWindowRequest,
+    type RequestHandle, type RequestOutcome, type RequestTarget, type RunControlAction, type WindowRequest, type WindowRequestHandlers,
+} from '../services/windowRequests';
 import { silenceBanner, writeWorkspaceSilence, type WorkspaceSilence } from '../services/workspaceSilence';
 import { itemRun as itemRunOf } from '../utils/queueLanes';
 import { notifyUserLive } from '../tools/chat-enhancement-tools';
@@ -53,12 +56,30 @@ export function otherControlWindows(ownWindowId: string, now = Date.now()): Cont
         }));
 }
 
-/** Record the silence (undefined: lifted) and tell every other open window; answers how many were told. */
-export function publishSilence(ownWindowId: string, silence: WorkspaceSilence | undefined): number {
+/**
+ * Where a request to window `windowId` goes (vscimpb214): to its quest when it is the only open window of that quest
+ * here (or none, the window being reloaded) — whichever window of the quest is open takes it, so it outlives a reload
+ * of the window (whose id changes); else to the window itself (no quest, or several windows of one quest).
+ */
+export function requestTargetOf(windowId: string, windows: readonly ControlWindow[], questOf?: string): RequestTarget {
+    // `questOf`: the window's quest as the caller knows it (a window reloaded since is no longer among the open ones).
+    const quest = windows.find((w) => w.windowId === windowId)?.quest ?? questOf;
+    if (!quest || quest === 'default') { return windowId; }
+    return windows.filter((w) => w.quest === quest).length <= 1 ? { quest } : windowId;
+}
+
+/** Send a control item's request to another window, its reply asked for (the item waits for it). */
+function postControlRequest(ownWindowId: string, windowId: string, request: WindowRequest, reply = true): RequestHandle | undefined {
+    return postWindowRequest(requestTargetOf(windowId, otherControlWindows(ownWindowId)), request, { reply, watch: !reply });
+}
+
+/** Record the silence (undefined: lifted) and tell every other open window; answers the requests sent (`reply`: answered). */
+export function publishSilence(ownWindowId: string, silence: WorkspaceSilence | undefined, reply = true): RequestHandle[] {
     writeWorkspaceSilence(silence);
-    let told = 0;
+    const told: RequestHandle[] = [];
     for (const w of otherControlWindows(ownWindowId)) {
-        if (sendWindowRequest(w.windowId, silence ? { type: 'silence', silence } : { type: 'unsilence' })) { told++; }
+        const request = postControlRequest(ownWindowId, w.windowId, silence ? { type: 'silence', silence } : { type: 'unsilence' }, reply);
+        if (request) { told.push(request); }
     }
     return told;
 }
@@ -103,12 +124,17 @@ export function checkpointDraft(info: { itemId: string; run: string; text: strin
 
 /** The host the queue manager's control items use. */
 export function liveQueueControlHost(ownWindowId: string): QueueControlHost {
-    const asked = (ok: boolean): ControlActResult => (ok ? { ok: true, detail: 'requested' } : { ok: false, error: 'the request could not be written' });
+    // A request to another window: the item waits for its reply (vscimpb214).
+    const asked = (request: RequestHandle | undefined): ControlActResult => (request ? { ok: true, request } : { ok: false, error: 'the request could not be written' });
+    const send = (windowId: string, request: WindowRequest): RequestHandle | undefined => postControlRequest(ownWindowId, windowId, request);
     return {
         ownWindowId: () => ownWindowId,
         windows: () => otherControlWindows(ownWindowId),
-        requestRunControl: (windowId, action, run, opts) => sendWindowRequest(windowId, { type: 'controlRun', action, run, hard: opts.hard, by: opts.by }),
+        requestRunControl: (windowId, action, run, opts) => send(windowId, { type: 'controlRun', action, run, hard: opts.hard, by: opts.by }),
         publishSilence: (silence) => publishSilence(ownWindowId, silence),
+        replyOf: (request) => readRequestReply(request),
+        requestPending: (request) => requestPending(request),
+        withdrawRequest: (request) => { withdrawWindowRequest(request); },
         notify: (input) => notifyUserLive({
             message: input.message,
             ...(input.title ? { title: input.title } : {}),
@@ -124,21 +150,21 @@ export function liveQueueControlHost(ownWindowId: string): QueueControlHost {
             return choice === 'Stop them now' ? 'hard' : 'wait';
         },
         setChatVariable: async (windowId, run, name, value, by) => (windowId
-            ? asked(sendWindowRequest(windowId, { type: 'setChatVariable', run, name, value, by }))
+            ? asked(send(windowId, { type: 'setChatVariable', run, name, value, by }))
             : setChatVariableHere(run, name, value)),
         setAspectChoice: async (windowId, aspect, choice) => {
             const refused = aspectChoiceRefusal(aspect, choice);
             if (refused) { return { ok: false, error: refused }; }
-            if (windowId) { return asked(sendWindowRequest(windowId, { type: 'setAspectChoice', section: aspect, ...(choice ? { option: choice } : {}) })); }
+            if (windowId) { return asked(send(windowId, { type: 'setAspectChoice', section: aspect, ...(choice ? { option: choice } : {}) })); }
             applyAspectChoiceRequest(aspect, choice || undefined);
             return { ok: true };
         },
         setNightMode: async (windowId, on) => {
-            if (windowId) { return asked(sendWindowRequest(windowId, { type: 'setNightMode', on })); }
+            if (windowId) { return asked(send(windowId, { type: 'setNightMode', on })); }
             await setNightModeHere(on);
             return { ok: true };
         },
-        proceed: async (windowId, run, by) => (windowId ? asked(sendWindowRequest(windowId, { type: 'proceedRun', run, by })) : proceedHere(run)),
+        proceed: async (windowId, run, by) => (windowId ? asked(send(windowId, { type: 'proceedRun', run, by })) : proceedHere(run)),
         sendToQuest: async (quest, send) => {
             const answer = JSON.parse(await sendItemToQuestImpl(liveQuestSendAccess, { ...send, quest } as never)) as {
                 ok?: boolean; error?: string; targetRunning?: boolean;
@@ -157,7 +183,8 @@ export function liveQueueControlHost(ownWindowId: string): QueueControlHost {
 
 /** Lift the silence everywhere: the file removed, every other open window told, this window's queue put back. */
 export function liftSilenceEverywhere(ownWindowId: string): { told: number; runs: number; staged: number } {
-    const told = publishSilence(ownWindowId, undefined);
+    // Watched rather than answered: a window that does not take it is reported (the sender's notice).
+    const told = publishSilence(ownWindowId, undefined, false).length;
     const restored = PromptQueueManager.instance.liftSilence();
     return { told, ...restored };
 }
@@ -168,10 +195,16 @@ export function queueControlRequestHandlers(): Pick<WindowRequestHandlers, 'cont
         controlRun: (action: RunControlAction, run: string, opts) => PromptQueueManager.instance.applyRunControl(action, run, opts),
         silence: (silence) => PromptQueueManager.instance.applySilence(silence),
         unsilence: () => { PromptQueueManager.instance.liftSilence(); return true; },
-        setChatVariable: (run, name, value) => { void setChatVariableHere(run, name, value); return true; },
-        proceedRun: (run) => { void proceedHere(run); return true; },
+        // Answered when done: the requesting item's answer says what happened here (vscimpb214).
+        setChatVariable: (run, name, value) => setChatVariableHere(run, name, value).then(outcomeOf),
+        proceedRun: (run) => proceedHere(run).then(outcomeOf),
         continueCheckpoint: (itemId) => PromptQueueManager.instance.continueCheckpoint(itemId),
     };
+}
+
+/** A control action's result as a request's reply. */
+function outcomeOf(result: ControlActResult): RequestOutcome {
+    return result.ok ? { ok: true, ...(result.detail ? { detail: result.detail } : {}) } : { ok: false, error: result.error };
 }
 
 /** Install the control host on the queue and register Lift silence (activation). */

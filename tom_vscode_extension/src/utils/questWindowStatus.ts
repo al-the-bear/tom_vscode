@@ -171,6 +171,8 @@ export interface WindowStatusEntry {
     };
     /** Every process run of the window's quest: run, process, position, subject, state and what it waits for. */
     runs?: RunActivityEntry[];
+    /** Requests from other windows waiting for it longer than 2 minutes (vscimpb214); absent when none. */
+    untakenRequests?: number;
     isThisWindow: boolean;
 }
 
@@ -227,6 +229,8 @@ export interface QuestWindowStatusInput {
     /** Only this quest's windows and sessions. */
     quest?: string;
     includeGone?: boolean;
+    /** How many requests from other windows wait for a window (and its quest) longer than the limit. */
+    untakenOf?(windowId: string, quest: string | undefined): number;
 }
 
 function onThisHost(s: WindowStateInput, host: string, machine: string): boolean {
@@ -281,6 +285,7 @@ export function buildQuestWindowStatus(input: QuestWindowStatusInput): QuestWind
                     },
                 } : {}),
                 ...(s.runs ? { runs: s.runs } : {}),
+                ...((n) => (n > 0 ? { untakenRequests: n } : {}))(input.untakenOf?.(s.windowId, s.activeQuest || undefined) ?? 0),
                 isThisWindow: s.windowId === input.thisWindowId,
             };
         })
