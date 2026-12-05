@@ -879,7 +879,7 @@ source tree; they are not part of this documentation.
 | | |
 | --- | --- |
 | Name / publisher | `tom-ai-extension` (`@Tom`) · `peter-nicolai-alexis-kyaw` |
-| Version | 0.2.0 (every published VSIX raises it) |
+| Version | 0.2.1 (every published VSIX raises it) |
 | VS Code engine | `^1.96.0` |
 | Node.js | ≥ 20 (targets v25) |
 | Tests | 200 test files (`npm test` runs every stage — the tools, services, utils, managers and handlers suites and the tool-coverage audit — and summarizes each) |

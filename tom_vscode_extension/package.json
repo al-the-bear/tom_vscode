@@ -2,7 +2,7 @@
   "name": "tom-ai-extension",
   "displayName": "@Tom",
   "description": "AI-powered workspace automation with Anthropic, Local LLM, and AI Chat integration",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "publisher": "peter-nicolai-alexis-kyaw",
   "repository": {
     "type": "git",
