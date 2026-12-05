@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="400" viewBox="0 0 1000 400" font-family="Helvetica, Arial, sans-serif">
+  <desc>The life of a todo. A new todo is not-started, or decision-needed when it lists a decision only you can make, or blocked when it waits for another todo. You answer the decision and it becomes not-started; the last blocker completes and it becomes not-started by itself. A walk or a TODO item claims a not-started todo (in-progress) and checks after the turn that it is completed, sending up to two continuations when it is not. A completed todo is archived later; a todo you decline is cancelled. A group todo lists its members and is walked in their order.</desc>
+  <metadata>
+    <tom:source xmlns:tom="urn:tom:diagram" format="mermaid"><![CDATA[
+stateDiagram-v2
+  [*] --> not_started
+  [*] --> decision_needed: lists a decision
+  [*] --> blocked: blocked_by another todo
+  decision_needed --> not_started: you answer
+  blocked --> not_started: last blocker completes
+  not_started --> in_progress: a walk claims it
+  in_progress --> completed: DONE WHEN met (checked)
+  in_progress --> in_progress: continuation (up to 2)
+  not_started --> cancelled: you say no
+  completed --> archived
+]]></tom:source>
+  </metadata>
+  <defs>
+    <marker id="lb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker>
+  </defs>
+  <rect width="1000" height="400" fill="#ffffff"/>
+  <text x="500" y="24" text-anchor="middle" font-size="18" font-weight="bold" fill="#222">The life of a todo</text>
+  <g font-size="13" text-anchor="middle">
+    <rect x="30" y="60" width="180" height="56" rx="28" fill="#fff8d6" stroke="#b89a00" stroke-width="2"/>
+    <text x="120" y="84" font-weight="bold" fill="#7a6600">decision-needed</text><text x="120" y="102" font-size="11" fill="#666">a question only you answer</text>
+    <rect x="30" y="250" width="180" height="56" rx="28" fill="#fdecea" stroke="#b8402f" stroke-width="2"/>
+    <text x="120" y="274" font-weight="bold" fill="#8a2a1c">blocked</text><text x="120" y="292" font-size="11" fill="#666">waits for another todo</text>
+    <rect x="300" y="155" width="170" height="56" rx="28" fill="#f4f4f4" stroke="#777" stroke-width="2"/>
+    <text x="385" y="180" font-weight="bold" fill="#333">not-started</text><text x="385" y="198" font-size="11" fill="#666">ready to work</text>
+    <rect x="560" y="155" width="170" height="56" rx="28" fill="#e8f0fb" stroke="#2f6db5" stroke-width="2"/>
+    <text x="645" y="180" font-weight="bold" fill="#1d4f8f">in-progress</text><text x="645" y="198" font-size="11" fill="#666">claimed by a walk</text>
+    <rect x="810" y="155" width="160" height="56" rx="28" fill="#e7f5ec" stroke="#2e8b57" stroke-width="2"/>
+    <text x="890" y="180" font-weight="bold" fill="#1e6b40">completed</text><text x="890" y="198" font-size="11" fill="#666">DONE WHEN met</text>
+    <rect x="810" y="290" width="160" height="44" rx="22" fill="#ffffff" stroke="#999" stroke-width="2" stroke-dasharray="5 3"/>
+    <text x="890" y="317" fill="#555">archived</text>
+    <rect x="300" y="300" width="170" height="44" rx="22" fill="#ffffff" stroke="#999" stroke-width="2" stroke-dasharray="5 3"/>
+    <text x="385" y="327" fill="#555">cancelled</text>
+  </g>
+  <g fill="none" stroke="#555" stroke-width="2">
+    <path d="M210,92 C260,100 290,140 320,158" marker-end="url(#lb)"/>
+    <path d="M210,274 C260,266 290,226 320,208" marker-end="url(#lb)"/>
+    <line x1="470" y1="183" x2="556" y2="183" marker-end="url(#lb)"/>
+    <line x1="730" y1="183" x2="806" y2="183" marker-end="url(#lb)"/>
+    <line x1="890" y1="211" x2="890" y2="286" marker-end="url(#lb)"/>
+    <line x1="385" y1="211" x2="385" y2="296" marker-end="url(#lb)"/>
+    <path d="M610,155 C590,110 700,110 680,152" marker-end="url(#lb)"/>
+  </g>
+  <g font-size="11" fill="#333">
+    <text x="130" y="140">you answer</text>
+    <text x="110" y="226">the last blocker</text>
+    <text x="110" y="240">completes</text>
+    <text x="474" y="174">a walk claims it</text>
+    <text x="768" y="148" text-anchor="middle">checked after the turn</text>
+    <text x="600" y="102">continuation (up to 2)</text>
+    <text x="395" y="262">you say no</text>
+    <text x="898" y="256">later</text>
+  </g>
+  <text x="30" y="380" font-size="12" fill="#666">A group todo (status group) lists its members in comprised_of and is walked in their order. Your own todos (user_action) are passed by walks.</text>
+</svg>

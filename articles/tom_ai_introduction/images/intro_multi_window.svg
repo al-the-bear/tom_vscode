@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="560" viewBox="0 0 1000 560" font-family="Helvetica, Arial, sans-serif">
+  <desc>Several topics at once: one VS Code window per quest on one machine. The window of tom_uam runs a release walk and a review run, the window of tom_core a walk of its todos, the window of vscode_extension its backlog walk and a chat. Every window writes a heartbeat and its state file into the shared _ai clone, which also holds every quest's todos, trails and Q&amp;A journal. A window sends an item to another quest's window (tomAi_sendItemToQuest) and gets a done notification back. The cross-window views (RUNS, USER NOTIFICATIONS, the Q&amp;A editor and WINDOW STATUS) read every window's state, so you answer any question from any window. Other machines share the same _ai repository through git.</desc>
+  <metadata>
+    <tom:source xmlns:tom="urn:tom:diagram" format="mermaid"><![CDATA[
+flowchart TB
+  subgraph M["one machine"]
+    W1["window tom_uam: run release (walk), run review"]
+    W2["window tom_core: run default (walk)"]
+    W3["window vscode_extension: run default (walk), chat"]
+    AI[("_ai clone: todos, trails, Q&A journals, window states, heartbeats")]
+    V["RUNS, USER NOTIFICATIONS, Q&A editor, WINDOW STATUS (in every window)"]
+  end
+  W1 -- "tomAi_sendItemToQuest" --> W2
+  W2 -. "done notification" .-> W1
+  W1 --- AI
+  W2 --- AI
+  W3 --- AI
+  AI --> V
+  AI <-. "git (fleet reconcile)" .-> O["other machines"]
+]]></tom:source>
+  </metadata>
+  <defs>
+    <marker id="mb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2f6db5"/></marker>
+    <marker id="mo" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#c06a12"/></marker>
+    <marker id="mg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#777"/></marker>
+  </defs>
+  <rect width="1000" height="560" fill="#ffffff"/>
+  <text x="500" y="24" text-anchor="middle" font-size="18" font-weight="bold" fill="#222">Several topics at once: one window per quest</text>
+  <rect x="20" y="40" width="960" height="460" rx="12" fill="#fbfbfb" stroke="#bbb" stroke-width="2" stroke-dasharray="6 4"/>
+  <text x="34" y="60" font-size="13" font-weight="bold" fill="#555">One machine</text>
+
+  <!-- three windows -->
+  <g font-size="12">
+    <rect x="40" y="76" width="290" height="190" rx="10" fill="#ffffff" stroke="#999" stroke-width="2"/>
+    <rect x="40" y="76" width="290" height="24" rx="10" fill="#e6e6e6"/>
+    <text x="54" y="93" font-weight="bold" fill="#333">Window: quest tom_uam</text>
+    <rect x="54" y="112" width="262" height="60" rx="8" fill="#e8f0fb" stroke="#2f6db5" stroke-width="2"/>
+    <text x="66" y="132" font-weight="bold" fill="#1d4f8f">run release-1.1</text>
+    <text x="66" y="150" fill="#222">tom_specs process, Phase 4</text>
+    <text x="66" y="164" fill="#666">walk 04a_uam* in its lane</text>
+    <rect x="54" y="182" width="262" height="60" rx="8" fill="#e7f5ec" stroke="#2e8b57" stroke-width="2"/>
+    <text x="66" y="202" font-weight="bold" fill="#1e6b40">run review</text>
+    <text x="66" y="220" fill="#222">review round of a document</text>
+    <text x="66" y="234" fill="#666">waiting for you</text>
+
+    <rect x="355" y="76" width="290" height="190" rx="10" fill="#ffffff" stroke="#999" stroke-width="2"/>
+    <rect x="355" y="76" width="290" height="24" rx="10" fill="#e6e6e6"/>
+    <text x="369" y="93" font-weight="bold" fill="#333">Window: quest tom_core</text>
+    <rect x="369" y="112" width="262" height="60" rx="8" fill="#e8f0fb" stroke="#2f6db5" stroke-width="2"/>
+    <text x="381" y="132" font-weight="bold" fill="#1d4f8f">run default</text>
+    <text x="381" y="150" fill="#222">walk core_api* (a todo another</text>
+    <text x="381" y="164" fill="#222">quest's work is waiting for)</text>
+    <text x="369" y="196" fill="#666">sessions core@default, todo@default</text>
+
+    <rect x="670" y="76" width="290" height="190" rx="10" fill="#ffffff" stroke="#999" stroke-width="2"/>
+    <rect x="670" y="76" width="290" height="24" rx="10" fill="#e6e6e6"/>
+    <text x="684" y="93" font-weight="bold" fill="#333">Window: quest vscode_extension</text>
+    <rect x="684" y="112" width="262" height="60" rx="8" fill="#e8f0fb" stroke="#2f6db5" stroke-width="2"/>
+    <text x="696" y="132" font-weight="bold" fill="#1d4f8f">run default</text>
+    <text x="696" y="150" fill="#222">walk vscimpb* (the backlog)</text>
+    <text x="696" y="164" fill="#666">plus your chat in @CHAT</text>
+  </g>
+
+  <!-- send item -->
+  <path d="M316,128 C340,110 345,110 365,118" fill="none" stroke="#2f6db5" stroke-width="2" marker-end="url(#mb)"/>
+  <path d="M369,160 C345,175 340,175 320,165" fill="none" stroke="#c06a12" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#mo)"/>
+  <rect x="236" y="276" width="236" height="44" rx="6" fill="#ffffff" stroke="#ddd"/>
+  <text x="244" y="294" font-size="11" fill="#1d4f8f">→ tomAi_sendItemToQuest: a walk there</text>
+  <text x="244" y="310" font-size="11" fill="#8a4a0c">⇢ a done notification comes back</text>
+
+  <!-- _ai -->
+  <rect x="160" y="350" width="460" height="120" rx="12" fill="#fdf1e4" stroke="#c06a12" stroke-width="2"/>
+  <text x="176" y="374" font-size="14" font-weight="bold" fill="#8a4a0c">_ai: one clone per machine, shared by every window</text>
+  <text x="176" y="398" font-size="12" fill="#222">every quest's todos, trails, memory and Q&amp;A journal</text>
+  <text x="176" y="418" font-size="12" fill="#222">window state files: quest, runs, what each run waits for</text>
+  <text x="176" y="438" font-size="12" fill="#222">heartbeats: which windows are alive</text>
+  <text x="176" y="458" font-size="12" fill="#666">a todo completed in one window frees the blocked ones in another</text>
+  <line x1="185" y1="266" x2="230" y2="346" stroke="#777" stroke-width="2" marker-end="url(#mg)"/>
+  <line x1="500" y1="266" x2="470" y2="346" stroke="#777" stroke-width="2" marker-end="url(#mg)"/>
+  <line x1="700" y1="266" x2="606" y2="346" stroke="#777" stroke-width="2" marker-end="url(#mg)"/>
+
+  <!-- cross window views -->
+  <rect x="660" y="300" width="300" height="170" rx="12" fill="#fff8d6" stroke="#b89a00" stroke-width="2"/>
+  <text x="676" y="324" font-size="14" font-weight="bold" fill="#7a6600">Seen from every window</text>
+  <text x="676" y="348" font-size="12" fill="#222">RUNS: every run of every window,</text>
+  <text x="690" y="364" font-size="12" fill="#222">its state, what it waits for</text>
+  <text x="676" y="386" font-size="12" fill="#222">USER NOTIFICATIONS, Q&amp;A editor:</text>
+  <text x="690" y="402" font-size="12" fill="#222">answer any window's question here</text>
+  <text x="676" y="424" font-size="12" fill="#222">WINDOW STATUS: windows, queues,</text>
+  <text x="690" y="440" font-size="12" fill="#222">builds; bring one to the front</text>
+  <line x1="620" y1="410" x2="656" y2="410" stroke="#b89a00" stroke-width="2" marker-end="url(#mo)"/>
+
+  <!-- other machines -->
+  <rect x="300" y="514" width="400" height="34" rx="8" fill="#f4f4f4" stroke="#777" stroke-width="2"/>
+  <text x="500" y="536" text-anchor="middle" font-size="12" fill="#333">other machines: the same _ai repository, through git</text>
+  <line x1="390" y1="470" x2="420" y2="510" stroke="#777" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#mg)"/>
+</svg>

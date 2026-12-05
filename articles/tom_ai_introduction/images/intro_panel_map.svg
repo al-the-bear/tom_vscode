@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="560" viewBox="0 0 1000 560" font-family="Helvetica, Arial, sans-serif">
+  <desc>Where Tom AI lives in the VS Code window. The activity bar has five Tom AI side bars: @TOM (PROCESS, QUEST NOTES, QUEST TODOS, SESSIONS, SESSION TODOS), @TOM WS (notes, workspace todos, TODO LOG, WINDOW STATUS), @TOM VSC (RESOURCES, PREREQUISITES, TOOL USE), @TOM INFO (QUEST NOTES, RUNS, QUEST MANAGEMENT, USER NOTIFICATIONS, NOTIFICATIONS) and @TOM TODO (the todo panel). The editor area holds the editors: Prompt Queue, Q&amp;A, MD Browser, Process editor, Configuration editor and Status page. The bottom panel holds @CHAT (the chat with Claude and the logs) and @WS (guidelines, documentation, settings, issues, tests, quest todos). Ctrl+Shift+2, 3 and 4 show or hide the left, the middle bottom and the right panel.</desc>
+  <metadata>
+    <tom:source xmlns:tom="urn:tom:diagram" format="mermaid"><![CDATA[
+flowchart LR
+  AB["Activity bar: @TOM, @TOM WS, @TOM VSC, @TOM INFO, @TOM TODO"]
+  SB["Side bar: the views of the side bar picked"]
+  ED["Editor area: Prompt Queue, Q&A, MD Browser, Process editor, Configuration, Status page"]
+  BP["Bottom panel: @CHAT (chat, logs) and @WS (guidelines, docs, settings, issues, tests, quest todos)"]
+  AB --> SB
+  SB --- ED
+  ED --- BP
+]]></tom:source>
+  </metadata>
+  <rect width="1000" height="560" fill="#ffffff"/>
+  <text x="500" y="24" text-anchor="middle" font-size="18" font-weight="bold" fill="#222">Where Tom AI lives in the VS Code window</text>
+  <!-- window frame -->
+  <rect x="20" y="44" width="960" height="496" rx="10" fill="#fafafa" stroke="#999" stroke-width="2"/>
+  <rect x="20" y="44" width="960" height="26" rx="10" fill="#e6e6e6"/>
+  <circle cx="40" cy="57" r="5" fill="#e0605a"/><circle cx="56" cy="57" r="5" fill="#e0b040"/><circle cx="72" cy="57" r="5" fill="#5ab05a"/>
+  <text x="500" y="62" text-anchor="middle" font-size="12" fill="#555">one window = one quest (the window title names it)</text>
+
+  <!-- activity bar -->
+  <rect x="20" y="70" width="70" height="470" fill="#2b2f3a"/>
+  <g font-size="11" fill="#ffffff" text-anchor="middle">
+    <rect x="28" y="84" width="54" height="40" rx="6" fill="#2f6db5"/><text x="55" y="108">@TOM</text>
+    <rect x="28" y="134" width="54" height="40" rx="6" fill="#444a58"/><text x="55" y="152">@TOM</text><text x="55" y="166">WS</text>
+    <rect x="28" y="184" width="54" height="40" rx="6" fill="#444a58"/><text x="55" y="202">@TOM</text><text x="55" y="216">VSC</text>
+    <rect x="28" y="234" width="54" height="40" rx="6" fill="#444a58"/><text x="55" y="252">@TOM</text><text x="55" y="266">INFO</text>
+    <rect x="28" y="284" width="54" height="40" rx="6" fill="#444a58"/><text x="55" y="302">@TOM</text><text x="55" y="316">TODO</text>
+  </g>
+
+  <!-- side bar -->
+  <rect x="90" y="70" width="270" height="470" fill="#eef2f8" stroke="#c9d3e3"/>
+  <text x="104" y="92" font-size="13" font-weight="bold" fill="#1d4f8f">Side bars (left, Ctrl+Shift+2)</text>
+  <text x="104" y="116" font-size="12" font-weight="bold" fill="#222">@TOM</text>
+  <text x="104" y="132" font-size="11" fill="#444">PROCESS · QUEST NOTES · QUEST TODOS</text>
+  <text x="104" y="146" font-size="11" fill="#444">SESSIONS · SESSION TODOS</text>
+  <text x="104" y="172" font-size="12" font-weight="bold" fill="#222">@TOM WS</text>
+  <text x="104" y="188" font-size="11" fill="#444">VS CODE / WORKSPACE NOTES</text>
+  <text x="104" y="202" font-size="11" fill="#444">WORKSPACE TODOS · TODO LOG</text>
+  <text x="104" y="216" font-size="11" fill="#444">WINDOW STATUS</text>
+  <text x="104" y="242" font-size="12" font-weight="bold" fill="#222">@TOM VSC</text>
+  <text x="104" y="258" font-size="11" fill="#444">RESOURCES · PREREQUISITES · TOOL USE</text>
+  <text x="104" y="284" font-size="12" font-weight="bold" fill="#222">@TOM INFO</text>
+  <text x="104" y="300" font-size="11" fill="#444">QUEST NOTES · RUNS</text>
+  <text x="104" y="314" font-size="11" fill="#444">QUEST MANAGEMENT</text>
+  <text x="104" y="328" font-size="11" fill="#444">USER NOTIFICATIONS · NOTIFICATIONS</text>
+  <text x="104" y="354" font-size="12" font-weight="bold" fill="#222">@TOM TODO</text>
+  <text x="104" y="370" font-size="11" fill="#444">the todo panel, one quest or several</text>
+
+  <!-- editor area -->
+  <rect x="360" y="70" width="620" height="290" fill="#ffffff" stroke="#ddd"/>
+  <text x="374" y="92" font-size="13" font-weight="bold" fill="#1e6b40">Editors (middle)</text>
+  <g font-size="12">
+    <rect x="374" y="106" width="190" height="66" rx="8" fill="#e7f5ec" stroke="#2e8b57"/>
+    <text x="386" y="128" font-weight="bold" fill="#1e6b40">Prompt Queue</text><text x="386" y="146" fill="#444">a tab per run, items,</text><text x="386" y="162" fill="#444">stages, answers</text>
+    <rect x="574" y="106" width="190" height="66" rx="8" fill="#e7f5ec" stroke="#2e8b57"/>
+    <text x="586" y="128" font-weight="bold" fill="#1e6b40">Q&amp;A editor</text><text x="586" y="146" fill="#444">questions, answers,</text><text x="586" y="162" fill="#444">decisions of todos</text>
+    <rect x="774" y="106" width="190" height="66" rx="8" fill="#e7f5ec" stroke="#2e8b57"/>
+    <text x="786" y="128" font-weight="bold" fill="#1e6b40">MD Browser</text><text x="786" y="146" fill="#444">documents, reviews,</text><text x="786" y="162" fill="#444">Grill me, buttons</text>
+    <rect x="374" y="182" width="190" height="66" rx="8" fill="#e7f5ec" stroke="#2e8b57"/>
+    <text x="386" y="204" font-weight="bold" fill="#1e6b40">Process editor</text><text x="386" y="222" fill="#444">phases, steps, gates,</text><text x="386" y="238" fill="#444">roles, sessions</text>
+    <rect x="574" y="182" width="190" height="66" rx="8" fill="#e7f5ec" stroke="#2e8b57"/>
+    <text x="586" y="204" font-weight="bold" fill="#1e6b40">Configuration</text><text x="586" y="222" fill="#444">every setting per layer,</text><text x="586" y="238" fill="#444">with help</text>
+    <rect x="774" y="182" width="190" height="66" rx="8" fill="#e7f5ec" stroke="#2e8b57"/>
+    <text x="786" y="204" font-weight="bold" fill="#1e6b40">Status page</text><text x="786" y="222" fill="#444">Ctrl+Shift+8: state</text><text x="786" y="238" fill="#444">and fixes at a glance</text>
+  </g>
+  <text x="374" y="280" font-size="12" fill="#666">also: Timed Requests, Role Editor, Chat Variables, Recent Prompts,</text>
+  <text x="374" y="296" font-size="12" fill="#666">the *.todo.yaml editor, Provider SDKs, the raw trail viewer</text>
+  <text x="374" y="330" font-size="12" fill="#666">Ctrl+Shift+3 (middle bottom) and Ctrl+Shift+4 (right) show or hide the other panels</text>
+
+  <!-- bottom panel -->
+  <rect x="360" y="360" width="620" height="180" fill="#fff8d6" stroke="#e0d090"/>
+  <rect x="372" y="370" width="70" height="22" rx="4" fill="#b89a00"/><text x="407" y="385" text-anchor="middle" font-size="12" fill="#fff" font-weight="bold">@CHAT</text>
+  <rect x="448" y="370" width="54" height="22" rx="4" fill="#e9dca0"/><text x="475" y="385" text-anchor="middle" font-size="12" fill="#7a6600" font-weight="bold">@WS</text>
+  <text x="374" y="416" font-size="13" font-weight="bold" fill="#7a6600">@CHAT: talk to Claude</text>
+  <text x="374" y="434" font-size="12" fill="#444">profile (model), session, run, role, Fresh; Send queues it</text>
+  <text x="374" y="450" font-size="12" fill="#444">Logs: the session's turns and its live trail</text>
+  <text x="374" y="478" font-size="13" font-weight="bold" fill="#7a6600">@WS: the workspace</text>
+  <text x="374" y="496" font-size="12" fill="#444">Guidelines · Documentation · Settings (status, configuration)</text>
+  <text x="374" y="512" font-size="12" fill="#444">Issues · Tests · Quest TODO</text>
+</svg>

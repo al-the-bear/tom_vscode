@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="440" viewBox="0 0 1000 440" font-family="Helvetica, Arial, sans-serif">
+  <desc>A todo dependency across windows. In the window of quest tom_uam a walk runs uam1 and uam2, then reaches uam3, which is blocked by tom_core/core3, and waits there. In the window of quest tom_core a walk runs core1, core2 and core3. When core3 completes it removes itself from uam3's blocked_by; uam3 goes back to not-started by itself and the tom_uam walk continues with uam3 and uam4. No polling, no messages, no schedule: the todo files in the shared _ai clone carry the coordination.</desc>
+  <metadata>
+    <tom:source xmlns:tom="urn:tom:diagram" format="mermaid"><![CDATA[
+sequenceDiagram
+  participant U as window tom_uam (walk uam*)
+  participant AI as _ai todo files
+  participant C as window tom_core (walk core*)
+  U->>U: uam1, uam2 done
+  U->>AI: uam3 blocked_by tom_core/core3: wait
+  C->>C: core1, core2
+  C->>AI: core3 completed
+  AI->>AI: core3 removed from uam3.blocked_by; uam3 not-started
+  AI-->>U: the walk goes on
+  U->>U: uam3, uam4
+]]></tom:source>
+  </metadata>
+  <defs>
+    <marker id="kb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2f6db5"/></marker>
+    <marker id="kg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2e8b57"/></marker>
+    <marker id="kr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#b8402f"/></marker>
+  </defs>
+  <rect width="1000" height="440" fill="#ffffff"/>
+  <text x="500" y="24" text-anchor="middle" font-size="18" font-weight="bold" fill="#222">A todo that waits for another quest's todo</text>
+
+  <!-- lanes -->
+  <rect x="20" y="50" width="960" height="120" rx="10" fill="#f6f9fe" stroke="#2f6db5" stroke-width="2"/>
+  <text x="34" y="72" font-size="13" font-weight="bold" fill="#1d4f8f">Window: quest tom_uam — walk uam*</text>
+  <rect x="20" y="270" width="960" height="120" rx="10" fill="#f3faf6" stroke="#2e8b57" stroke-width="2"/>
+  <text x="34" y="292" font-size="13" font-weight="bold" fill="#1e6b40">Window: quest tom_core — walk core*</text>
+
+  <!-- time axis -->
+  <line x1="40" y1="412" x2="960" y2="412" stroke="#999" stroke-width="1.5" marker-end="url(#kb)"/>
+  <text x="960" y="430" text-anchor="end" font-size="11" fill="#666">time</text>
+
+  <g font-size="12" text-anchor="middle">
+    <!-- uam lane -->
+    <rect x="40" y="96" width="90" height="44" rx="8" fill="#ffffff" stroke="#2e8b57" stroke-width="2"/><text x="85" y="116" fill="#1e6b40" font-weight="bold">uam1</text><text x="85" y="132" fill="#666">completed</text>
+    <rect x="145" y="96" width="90" height="44" rx="8" fill="#ffffff" stroke="#2e8b57" stroke-width="2"/><text x="190" y="116" fill="#1e6b40" font-weight="bold">uam2</text><text x="190" y="132" fill="#666">completed</text>
+    <rect x="250" y="96" width="400" height="44" rx="8" fill="#fdecea" stroke="#b8402f" stroke-width="2" stroke-dasharray="6 3"/>
+    <text x="450" y="116" fill="#8a2a1c" font-weight="bold">uam3 blocked_by tom_core/core3</text>
+    <text x="450" y="132" fill="#8a2a1c">the walk waits here (it does not skip it)</text>
+    <rect x="665" y="96" width="120" height="44" rx="8" fill="#ffffff" stroke="#2f6db5" stroke-width="2"/><text x="725" y="116" fill="#1d4f8f" font-weight="bold">uam3</text><text x="725" y="132" fill="#666">runs now</text>
+    <rect x="800" y="96" width="90" height="44" rx="8" fill="#ffffff" stroke="#2f6db5" stroke-width="2"/><text x="845" y="116" fill="#1d4f8f" font-weight="bold">uam4</text><text x="845" y="132" fill="#666">next</text>
+
+    <!-- core lane -->
+    <rect x="250" y="316" width="120" height="44" rx="8" fill="#ffffff" stroke="#2e8b57" stroke-width="2"/><text x="310" y="336" fill="#1e6b40" font-weight="bold">core1</text><text x="310" y="352" fill="#666">completed</text>
+    <rect x="385" y="316" width="120" height="44" rx="8" fill="#ffffff" stroke="#2e8b57" stroke-width="2"/><text x="445" y="336" fill="#1e6b40" font-weight="bold">core2</text><text x="445" y="352" fill="#666">completed</text>
+    <rect x="520" y="316" width="130" height="44" rx="8" fill="#e7f5ec" stroke="#2e8b57" stroke-width="3"/><text x="585" y="336" fill="#1e6b40" font-weight="bold">core3</text><text x="585" y="352" fill="#1e6b40">completed ✔</text>
+  </g>
+
+  <!-- dependency line -->
+  <path d="M450,140 L450,200 L585,200 L585,312" fill="none" stroke="#b8402f" stroke-width="1.5" stroke-dasharray="4 3"/>
+  <text x="300" y="196" font-size="11" fill="#8a2a1c">blocked_by: tom_core/core3</text>
+  <!-- release arrow -->
+  <path d="M650,330 C700,300 700,190 700,144" fill="none" stroke="#2e8b57" stroke-width="2.5" marker-end="url(#kg)"/>
+  <rect x="712" y="196" width="262" height="58" rx="8" fill="#ffffff" stroke="#2e8b57"/>
+  <text x="722" y="214" font-size="11" fill="#1e6b40">core3 completes: it leaves uam3's blocked_by,</text>
+  <text x="722" y="230" font-size="11" fill="#1e6b40">uam3 goes back to not-started by itself,</text>
+  <text x="722" y="246" font-size="11" fill="#1e6b40">the waiting walk goes on</text>
+  <text x="40" y="240" font-size="12" fill="#666">no polling · no messages · no schedule:</text>
+  <text x="40" y="256" font-size="12" fill="#666">the todo files in the shared _ai carry it</text>
+</svg>

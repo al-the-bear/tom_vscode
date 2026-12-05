@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="500" viewBox="0 0 1000 500" font-family="Helvetica, Arial, sans-serif">
+  <desc>How the pieces of Tom AI fit together. The quest folder holds the overview, todos, notes, memory, trails and the Q&amp;A journal. Its todos are queued as todo, group or walk items in the prompt queue, which sends them in a run (a lane) and a session to the agent, Claude through the Agent SDK with the tomAi tools. A process queues its steps with Proceed. The system prompt is assembled from the role, the guidelines chosen by aspects, the quest overview and the memory. The agent writes back to the quest (todos, memory, progress), asks the user and receives answers through the chat panel, the Q&amp;A editor, the notifications and the MD Browser.</desc>
+  <metadata>
+    <tom:source xmlns:tom="urn:tom:diagram" format="mermaid"><![CDATA[
+flowchart LR
+  Q["Quest folder: overview, todos, notes, memory, trails, Q&A journal"]
+  P["Process: phases, steps, gates"]
+  QU["Prompt queue: items in runs (lanes)"]
+  C["Context: role, aspect guidelines, overview, memory"]
+  A["Agent: Claude via Agent SDK + tomAi tools"]
+  U["You: chat panel, Q&A editor, notifications, MD Browser, Telegram"]
+  Q -- "todos, groups, walks" --> QU
+  P -- "Proceed" --> QU
+  QU -- "prompt in a session" --> A
+  Q -- "overview, memory, guidelines" --> C
+  C -- "system prompt" --> A
+  A -- "writes back: todos, memory, progress" --> Q
+  A -- "asks" --> U
+  U -- "answers" --> A
+  U -- "chat, Proceed, queue" --> QU
+]]></tom:source>
+  </metadata>
+  <defs>
+    <marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2f6db5"/></marker>
+    <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2e8b57"/></marker>
+    <marker id="ao" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#c06a12"/></marker>
+  </defs>
+  <rect width="1000" height="500" fill="#ffffff"/>
+  <text x="500" y="24" text-anchor="middle" font-size="18" font-weight="bold" fill="#222">How the pieces fit together</text>
+
+  <!-- quest -->
+  <rect x="20" y="60" width="250" height="370" rx="10" fill="#fdf1e4" stroke="#c06a12" stroke-width="2"/>
+  <text x="34" y="84" font-size="15" font-weight="bold" fill="#8a4a0c">Quest</text>
+  <text x="34" y="102" font-size="12" fill="#666">_ai/quests/&lt;quest&gt;/</text>
+  <text x="34" y="132" font-size="13" fill="#222">• overview (system prompt)</text>
+  <text x="34" y="156" font-size="13" fill="#222">• todos (YAML)</text>
+  <text x="34" y="180" font-size="13" fill="#222">• notes (yours)</text>
+  <text x="34" y="204" font-size="13" fill="#222">• memory (learned facts)</text>
+  <text x="34" y="228" font-size="13" fill="#222">• trails (every prompt</text>
+  <text x="46" y="246" font-size="13" fill="#222">and answer)</text>
+  <text x="34" y="270" font-size="13" fill="#222">• Q&amp;A journal</text>
+  <text x="34" y="294" font-size="13" fill="#222">• repositories it works on</text>
+  <text x="34" y="400" font-size="12" fill="#666">one git repository (_ai),</text>
+  <text x="34" y="416" font-size="12" fill="#666">shared by every window</text>
+
+  <!-- process -->
+  <rect x="330" y="60" width="300" height="90" rx="10" fill="#f3ecfa" stroke="#7a4fb0" stroke-width="2"/>
+  <text x="344" y="84" font-size="15" font-weight="bold" fill="#5a3590">Process</text>
+  <text x="344" y="106" font-size="13" fill="#222">phases → steps → gate</text>
+  <text x="344" y="126" font-size="12" fill="#666">each step: a prompt, a role, a session</text>
+
+  <!-- context -->
+  <rect x="690" y="60" width="290" height="90" rx="10" fill="#f4f4f4" stroke="#777" stroke-width="2"/>
+  <text x="704" y="84" font-size="15" font-weight="bold" fill="#333">Context</text>
+  <text x="704" y="106" font-size="13" fill="#222">role, guidelines chosen by aspects,</text>
+  <text x="704" y="126" font-size="13" fill="#222">quest overview, memory</text>
+
+  <!-- queue -->
+  <rect x="330" y="200" width="300" height="110" rx="10" fill="#e8f0fb" stroke="#2f6db5" stroke-width="2"/>
+  <text x="344" y="224" font-size="15" font-weight="bold" fill="#1d4f8f">Prompt queue</text>
+  <text x="344" y="246" font-size="13" fill="#222">items: prompt, todo, group, walk,</text>
+  <text x="344" y="264" font-size="13" fill="#222">control items</text>
+  <text x="344" y="290" font-size="12" fill="#666">sent in runs (lanes), side by side</text>
+
+  <!-- agent -->
+  <rect x="690" y="200" width="290" height="110" rx="10" fill="#e7f5ec" stroke="#2e8b57" stroke-width="2"/>
+  <text x="704" y="224" font-size="15" font-weight="bold" fill="#1e6b40">Agent</text>
+  <text x="704" y="246" font-size="13" fill="#222">Claude through the Agent SDK</text>
+  <text x="704" y="264" font-size="13" fill="#222">in a session (a conversation)</text>
+  <text x="704" y="290" font-size="12" fill="#666">~230 tomAi_* tools over MCP</text>
+
+  <!-- user -->
+  <rect x="330" y="370" width="650" height="100" rx="10" fill="#fff8d6" stroke="#b89a00" stroke-width="2"/>
+  <text x="344" y="394" font-size="15" font-weight="bold" fill="#7a6600">You</text>
+  <text x="344" y="418" font-size="13" fill="#222">@CHAT panel · Q&amp;A editor · USER NOTIFICATIONS · MD Browser · Telegram</text>
+  <text x="344" y="440" font-size="13" fill="#222">PROCESS view (Proceed, decisions, gates) · todo panels · Prompt Queue editor</text>
+
+  <!-- arrows -->
+  <line x1="270" y1="245" x2="326" y2="245" stroke="#c06a12" stroke-width="2" marker-end="url(#ao)"/>
+  <text x="298" y="236" text-anchor="middle" font-size="11" fill="#8a4a0c">todos</text>
+  <line x1="480" y1="150" x2="480" y2="196" stroke="#7a4fb0" stroke-width="2" marker-end="url(#ab)"/>
+  <text x="488" y="178" font-size="12" fill="#5a3590">Proceed</text>
+  <line x1="630" y1="255" x2="686" y2="255" stroke="#2f6db5" stroke-width="2" marker-end="url(#ab)"/>
+  <text x="658" y="246" text-anchor="middle" font-size="11" fill="#1d4f8f">prompt</text>
+  <line x1="835" y1="150" x2="835" y2="196" stroke="#777" stroke-width="2" marker-end="url(#ab)"/>
+  <text x="843" y="178" font-size="12" fill="#333">system prompt</text>
+  <path d="M145,60 L145,46 L835,46 L835,56" fill="none" stroke="#c06a12" stroke-width="2" marker-end="url(#ao)"/>
+  <text x="490" y="41" text-anchor="middle" font-size="11" fill="#8a4a0c">overview, memory, guidelines</text>
+  <path d="M760,310 L760,340 L274,340" fill="none" stroke="#2e8b57" stroke-width="2" marker-end="url(#ag)"/>
+  <text x="420" y="334" text-anchor="middle" font-size="11" fill="#1e6b40">writes back: new todos, completions, memory, progress</text>
+  <line x1="900" y1="310" x2="900" y2="366" stroke="#2e8b57" stroke-width="2" marker-end="url(#ag)"/>
+  <text x="866" y="360" text-anchor="end" font-size="11" fill="#1e6b40">asks</text>
+  <line x1="940" y1="370" x2="940" y2="314" stroke="#b89a00" stroke-width="2" marker-end="url(#ao)"/>
+  <text x="946" y="360" font-size="11" fill="#7a6600">answers</text>
+  <line x1="610" y1="370" x2="610" y2="314" stroke="#b89a00" stroke-width="2" marker-end="url(#ao)"/>
+  <text x="602" y="362" text-anchor="end" font-size="11" fill="#7a6600">chat, queue, Proceed</text>
+</svg>

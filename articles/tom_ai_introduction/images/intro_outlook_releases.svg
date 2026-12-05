@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="480" viewBox="0 0 1000 480" font-family="Helvetica, Arial, sans-serif">
+  <desc>The outlook: releases that coordinate themselves. The quest tom_uam runs release 1.1 in a release run that follows the tom_specs process, phases 1 to 8, steered by you in the PROCESS view. The work is queued as release todos at different moments: early during phases 2 and 3 for dependencies, at the start of phase 4 for the final dependencies, and later for the quest's own work. A release todo groups todo groups of every quest involved: its own, and dependency groups in tom_core and tom_specs, which those quests own, plan and run in their own lanes. The blocking mechanism of today's queue lines the quests up; the planning run of a provider quest receives the requests.</desc>
+  <metadata>
+    <tom:source xmlns:tom="urn:tom:diagram" format="mermaid"><![CDATA[
+flowchart LR
+  subgraph UAM["quest tom_uam"]
+    RR["release run 1.1: tom_specs phases 1-8 (PROCESS view)"]
+    T1["release todo: early dependencies (phases 2-3)"]
+    T2["release todo: final dependencies (phase 4)"]
+    T3["release todo: own work (tests, stubs, running)"]
+  end
+  subgraph CORE["quest tom_core"]
+    PC["planning run"]
+    DG1["dependency group (owned by tom_core)"]
+  end
+  subgraph SPECS["quest tom_specs"]
+    DG2["dependency group: may trigger a tom_specs release there"]
+  end
+  RR --> T1 --> T2 --> T3
+  T1 -. "groups" .-> DG1
+  T2 -. "groups" .-> DG2
+  PC --> DG1
+  DG1 -- "completes: releases the waiting walk" --> T2
+]]></tom:source>
+  </metadata>
+  <defs>
+    <marker id="ob" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2f6db5"/></marker>
+    <marker id="og" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2e8b57"/></marker>
+    <marker id="op" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#7a4fb0"/></marker>
+  </defs>
+  <rect width="1000" height="480" fill="#ffffff"/>
+  <text x="500" y="24" text-anchor="middle" font-size="18" font-weight="bold" fill="#222">Coming next: releases that coordinate themselves</text>
+
+  <!-- tom_uam -->
+  <rect x="20" y="44" width="600" height="410" rx="12" fill="#fbfbfb" stroke="#999" stroke-width="2"/>
+  <text x="34" y="66" font-size="14" font-weight="bold" fill="#333">Quest tom_uam (releases 1.1)</text>
+  <text x="34" y="92" font-size="12" font-weight="bold" fill="#5a3590">Release run release-tom_uam-1.1 — the tom_specs process in the PROCESS view</text>
+  <g font-size="11" text-anchor="middle">
+    <rect x="34" y="102" width="68" height="34" rx="4" fill="#e7f5ec" stroke="#2e8b57"/><text x="68" y="123">1 Idea</text>
+    <rect x="106" y="102" width="68" height="34" rx="4" fill="#e7f5ec" stroke="#2e8b57"/><text x="140" y="123">2 Blueprint</text>
+    <rect x="178" y="102" width="68" height="34" rx="4" fill="#e7f5ec" stroke="#2e8b57"/><text x="212" y="123">3 Specs</text>
+    <rect x="250" y="102" width="68" height="34" rx="4" fill="#f3ecfa" stroke="#7a4fb0" stroke-width="2"/><text x="284" y="123" font-weight="bold" font-size="10">4 CodeSpecs</text>
+    <rect x="322" y="102" width="68" height="34" rx="4" fill="#f4f4f4" stroke="#999"/><text x="356" y="123">5 Tests</text>
+    <rect x="394" y="102" width="68" height="34" rx="4" fill="#f4f4f4" stroke="#999"/><text x="428" y="123">6 Code</text>
+    <rect x="466" y="102" width="68" height="34" rx="4" fill="#f4f4f4" stroke="#999"/><text x="500" y="123">7 Accept</text>
+    <rect x="538" y="102" width="68" height="34" rx="4" fill="#f4f4f4" stroke="#999"/><text x="572" y="123">8 Release</text>
+  </g>
+  <text x="34" y="156" font-size="11" fill="#666">you stay in charge: Proceed, the gates and the decisions</text>
+
+  <g font-size="12">
+    <rect x="34" y="176" width="250" height="78" rx="8" fill="#e8f0fb" stroke="#2f6db5" stroke-width="2"/>
+    <text x="46" y="196" font-weight="bold" fill="#1d4f8f">Release todo A (phases 2–3)</text>
+    <text x="46" y="214" fill="#222">early dependencies:</text>
+    <text x="46" y="230" fill="#222">filed as soon as they are known</text>
+    <text x="46" y="246" fill="#666">needed by contract before Phase 4</text>
+    <rect x="34" y="268" width="250" height="78" rx="8" fill="#e8f0fb" stroke="#2f6db5" stroke-width="2"/>
+    <text x="46" y="288" font-weight="bold" fill="#1d4f8f">Release todo B (start of Phase 4)</text>
+    <text x="46" y="306" fill="#222">final dependencies: what the</text>
+    <text x="46" y="322" fill="#222">CodeSpecs and the IR need</text>
+    <text x="46" y="338" fill="#666">by implementation before Phase 7</text>
+    <rect x="34" y="360" width="250" height="78" rx="8" fill="#e8f0fb" stroke="#2f6db5" stroke-width="2"/>
+    <text x="46" y="380" font-weight="bold" fill="#1d4f8f">Release todo C (later)</text>
+    <text x="46" y="398" fill="#222">the quest's own work: tests,</text>
+    <text x="46" y="414" fill="#222">filling the generated stubs,</text>
+    <text x="46" y="430" fill="#666">getting the system running</text>
+  </g>
+  <rect x="320" y="350" width="280" height="100" rx="8" fill="#ffffff" stroke="#ccc"/>
+  <text x="332" y="370" font-size="12" font-weight="bold" fill="#333">A release todo is a group of groups</text>
+  <text x="332" y="390" font-size="12" fill="#222">its own quest's todo groups and the</text>
+  <text x="332" y="406" font-size="12" fill="#222">dependency groups in other quests,</text>
+  <text x="332" y="422" font-size="12" fill="#222">written once in the release's PRM</text>
+  <text x="332" y="440" font-size="12" fill="#666">it carries the work, not the process</text>
+  <line x1="160" y1="254" x2="160" y2="264" stroke="#2f6db5" stroke-width="2" marker-end="url(#ob)"/>
+  <line x1="160" y1="346" x2="160" y2="356" stroke="#2f6db5" stroke-width="2" marker-end="url(#ob)"/>
+
+  <!-- providers -->
+  <rect x="660" y="44" width="320" height="200" rx="12" fill="#fbfbfb" stroke="#999" stroke-width="2"/>
+  <text x="674" y="66" font-size="14" font-weight="bold" fill="#333">Quest tom_core (a provider)</text>
+  <rect x="674" y="80" width="292" height="50" rx="8" fill="#f4f4f4" stroke="#777" stroke-width="2"/>
+  <text x="686" y="100" font-size="12" font-weight="bold" fill="#333">planning run</text>
+  <text x="686" y="118" font-size="11" fill="#666">receives the request, plans it</text>
+  <rect x="674" y="142" width="292" height="86" rx="8" fill="#e7f5ec" stroke="#2e8b57" stroke-width="2"/>
+  <text x="686" y="162" font-size="12" font-weight="bold" fill="#1e6b40">dependency group 1.1-uam</text>
+  <text x="686" y="180" font-size="11" fill="#222">owned, planned and run by tom_core</text>
+  <text x="686" y="196" font-size="11" fill="#222">in its own lanes, its own process;</text>
+  <text x="686" y="212" font-size="11" fill="#666">tom_uam tracks it, never edits it</text>
+
+  <rect x="660" y="270" width="320" height="130" rx="12" fill="#fbfbfb" stroke="#999" stroke-width="2"/>
+  <text x="674" y="292" font-size="14" font-weight="bold" fill="#333">Quest tom_specs (a provider)</text>
+  <rect x="674" y="304" width="292" height="80" rx="8" fill="#e7f5ec" stroke="#2e8b57" stroke-width="2"/>
+  <text x="686" y="324" font-size="12" font-weight="bold" fill="#1e6b40">dependency group</text>
+  <text x="686" y="342" font-size="11" fill="#222">large enough for its own specification:</text>
+  <text x="686" y="358" font-size="11" fill="#222">triggers a tom_specs release there</text>
+  <text x="686" y="374" font-size="11" fill="#666">(a release run of its own)</text>
+
+  <line x1="820" y1="130" x2="820" y2="138" stroke="#777" stroke-width="2" marker-end="url(#og)"/>
+  <path d="M284,206 C460,180 520,160 670,176" fill="none" stroke="#7a4fb0" stroke-width="2" stroke-dasharray="6 3" marker-end="url(#op)"/>
+  <path d="M284,300 C460,330 540,345 670,342" fill="none" stroke="#7a4fb0" stroke-width="2" stroke-dasharray="6 3" marker-end="url(#op)"/>
+  <path d="M674,222 C560,250 420,250 288,290" fill="none" stroke="#2e8b57" stroke-width="2.5" marker-end="url(#og)"/>
+  <text x="670" y="428" font-size="11" fill="#1e6b40">a completed dependency group frees</text>
+  <text x="670" y="444" font-size="11" fill="#1e6b40">the waiting walk (today's blocking mechanism)</text>
+  <text x="440" y="170" font-size="11" fill="#5a3590">groups</text>
+  <text x="470" y="312" font-size="11" fill="#5a3590">groups</text>
+</svg>
