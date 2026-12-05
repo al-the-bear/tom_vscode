@@ -1,6 +1,6 @@
 # Screenshots for the Tom AI introduction
 
-The article [tom_ai_introduction.md](tom_ai_introduction.md) names 14 screenshots, `images/shot_NN_<name>.png`. The six diagrams (`images/intro_*.svg`, each with its PNG) are finished. This list says what each screenshot shows and how to set it up.
+The article [tom_ai_introduction.md](tom_ai_introduction.md) names 14 screenshots, `images/shot_NN_<name>.png`. Until they are taken, each of those files is a labelled placeholder (a dashed frame with the shot's number and description), so the document shows where every shot goes; overwrite it with the capture under the same name. The six diagrams (`images/intro_*.svg`, each with its PNG) are finished. This list says what each screenshot shows and how to set it up.
 
 ## How to take them
 
