@@ -47,10 +47,10 @@
  *        `node_modules` and `.pyc`, with the fleet and repos schemas; a script's executable bit travels through the zip;
  *        the root's own setup (`.tom/fleet.yaml`, `.tom/machine_id`, `repos.yaml`) is never packed, and refused when it
  *        appears in the entries; a link in the skills' Markdown to a file the template does not carry is its text
- *   WT-20 the private-name check: a packed skill or schema line naming the building root's fleet (hosts, users, URLs,
- *        owners, as `fleet_setup.py private-re` derives them) refuses the build, the `/Users/me/` placeholder aside;
- *        files outside the skills and schemas are not checked; without a fleet file the build says it was not checked;
- *        built from this tree it is checked and clean
+ *   WT-20 the private-name check: a line of any packed text file, in either part, naming the building root's fleet
+ *        (hosts, users, URLs, owners, as `fleet_setup.py private-re` derives them) refuses the build, the `/Users/me/`
+ *        placeholder aside; binaries are not read; without a fleet file the build says it was not checked; this
+ *        `_ai`'s layout exceptions are not packed; built from this tree it is checked and clean
  *   WT-21 built from this tree: the introduction quest carries the "Set up the workspace" todo pointing to
  *        /tom_setup_workspace, and the root part carries that skill
  */
@@ -470,19 +470,24 @@ describe('the workspace template in two parts', () => {
 
     const fleetSetup = ROOT ? path.join(ROOT, '.claude', 'skills', '_lib', 'fleet_setup.py') : '';
     const hasPython = spawnSync('python3', ['-c', 'import yaml'], { encoding: 'utf8' }).status === 0;
-    test('WT-20: the private-name check over the skills and schemas', { skip: fleetSetup && fs.existsSync(fleetSetup) && hasPython ? false : 'no fleet_setup.py or no python3 with PyYAML' }, () => {
+    test('WT-20: the private-name check over every packed text file', { skip: fleetSetup && fs.existsSync(fleetSetup) && hasPython ? false : 'no fleet_setup.py or no python3 with PyYAML' }, () => {
         const re = /\bcarol@|\balpha\b|\/Users\/[a-z]+\//;
         const e = (p: string, t: string): Entry => ({ path: p, data: Buffer.from(t) });
         assert.deepEqual(tpl.checkPrivateNames([
             e('root/.claude/skills/tom_x/tom_x.sh', 'ssh carol@10.0.0.1\nok\n'),
             e('root/.claude/skills/tom_x/SKILL.md', 'e.g. "/Users/me/Code/root"\n'),
             e('root/.tom/json-schema/fleet/fleet.schema.json', '{"examples": ["alpha"]}\n'),
-            e('root/_agent_guidelines/x.md', 'alpha\n'),
+            e('root/_agent_guidelines/x.md', 'ok\nalpha\n'),
+            e('root/_ai/schemas/test_x.py', '# measured on alpha\n'),
+            e('workspace/_agent_guidelines/dart/y.md', 'see /Users/carol/Code\n'),
             e('root/.claude/skills/tom_x/logo.png', 'alpha'),
         ], re), [
             'root/.claude/skills/tom_x/tom_x.sh:1: names this fleet (carol@)',
             'root/.tom/json-schema/fleet/fleet.schema.json:1: names this fleet (alpha)',
-        ], 'the placeholder, files outside the scope and binaries are not findings');
+            'root/_agent_guidelines/x.md:2: names this fleet (alpha)',
+            'root/_ai/schemas/test_x.py:1: names this fleet (alpha)',
+            'workspace/_agent_guidelines/dart/y.md:1: names this fleet (/Users/carol/)',
+        ], 'every packed text file, in both parts; the placeholder and binaries are not findings');
         assert.deepEqual(tpl.checkPrivateNames([e('root/.claude/skills/a.sh', 'carol@')], undefined), [], 'nothing to check against');
         // Through the build: a fixture root with its own fleet, a skill naming one of its hosts.
         const f = fixture();
@@ -493,6 +498,14 @@ describe('the workspace template in two parts', () => {
         const r = tpl.buildTemplate(f.root, f.ws);
         assert.ok(!r.ok && r.errors.includes('root/.claude/skills/tom_x/tom_x.sh:2: names this fleet (/home/carol/Code/root)'), JSON.stringify(r));
         f.put('.claude/skills/tom_x/tom_x.sh', '#!/usr/bin/env bash\ncd "$TOM_WS_ROOT"\n');
+        // A guideline outside the skills, and a workspace-part file, refuse it too.
+        f.put('_agent_guidelines/quest_todos.md', '# Todos\n\nOn alpha the cache broke.\n');
+        f.put('ws/_copilot_guidelines/dart/coding.md', '# Coding\n\nssh carol@alpha-box\n');
+        const outside = tpl.buildTemplate(f.root, f.ws);
+        assert.ok(!outside.ok && outside.errors.includes('root/_agent_guidelines/quest_todos.md:3: names this fleet (alpha)')
+            && outside.errors.some((x) => x.startsWith('workspace/_copilot_guidelines/dart/coding.md:3: names this fleet')), JSON.stringify(outside));
+        f.put('_agent_guidelines/quest_todos.md', '# Todos\n');
+        f.put('ws/_copilot_guidelines/dart/coding.md', '# Coding\n');
         const clean = tpl.buildTemplate(f.root, f.ws);
         assert.ok(clean.ok, clean.ok ? '' : clean.errors.join('\n'));
         assert.equal(clean.privateNameCheck, 'checked');
@@ -500,7 +513,8 @@ describe('the workspace template in two parts', () => {
         if (present && fs.existsSync(path.join(ROOT!, '.tom', 'fleet.yaml'))) {
             const real = tpl.buildTemplate(ROOT, WS);
             assert.ok(real.ok, real.ok ? '' : real.errors.join('\n'));
-            assert.equal(real.privateNameCheck, 'checked', 'this tree\'s skills name none of its fleet');
+            assert.equal(real.privateNameCheck, 'checked', 'no packed file of this tree names its fleet');
+            assert.ok(!names(real).includes('root/_ai/schemas/ai_layout_exceptions.txt'), 'this _ai\'s own layout exceptions stay out');
         }
     });
 

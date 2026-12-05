@@ -49,11 +49,10 @@
  * file in the root's — the lookup tomAi_readGlobalGuideline makes. One that names
  * nothing stops the build.
  *
- * No packed skill may name this fleet (checkPrivateNames, over the skills and their schemas): the private names of
- * the building root's own
- * `.tom/fleet.yaml` — its hosts, users, addresses, roots, `private_names` — as the skills' own release check
+ * No packed text file may name this fleet (checkPrivateNames, over both parts): the private names of the building
+ * root's own `.tom/fleet.yaml` — its hosts, users, addresses, roots, `private_names` — as the skills' own release check
  * derives them (`python3 .claude/skills/_lib/fleet_setup.py private-re <root>`); the generic placeholder
- * `/Users/me/` of the skills' examples is allowed. A root without that file, or without python3, has no
+ * `/Users/me/` of the examples is allowed. A root without that file, or without python3, has no
  * names to check, and the build says so.
  *
  * Before writing, every file is checked: inside its part's list, nothing personal
@@ -287,6 +286,9 @@ const EXCLUDED_PATHS = withGuidelineAliases([
     '_copilot_guidelines/d4rt/generator_strategies.md',
     '_copilot_guidelines/d4rt/d4rt_interpreter_vs_d4rt_generator.md',
     '_ai/schemas/yaml/tom_analyzer_analysis.schema.json',
+    // The layout guard's exceptions are this _ai's own paths (its quests' old files); a new root's _ai has none, and
+    // the guard and the sweep read a missing list as empty.
+    '_ai/schemas/ai_layout_exceptions.txt',
     // This workspace's D4rt rules as an aspect choice (gsel24): they named this workspace's packages
     // (inside the workspace-specific block of AGENTS.md before), so the template leaves them out.
     '_copilot_guidelines/aspects/d4rt/rules.md',
@@ -332,14 +334,7 @@ const PERSONAL_PATH_RULES = [
  */
 const SETUP_FILES = new Set(['.tom/fleet.yaml', '.tom/machine_id', 'repos.yaml']);
 
-/**
- * What the private-name check reads (vscimpb212): the packed skills and the schemas they validate against. The other
- * parts of the template still name this fleet in places (the `_ai/schemas` tools' comments, a few guidelines); they
- * are cleaned up on their own (vscimpb213) before the check takes in the whole template.
- */
-const PRIVATE_NAME_SCOPE = /^root\/(\.claude\/skills\/|\.tom\/json-schema\/(fleet|repos)\/)/;
-
-/** The generic placeholder of the skills' examples (`/Users/me/Code/root`), allowed by the private-name check. */
+/** The generic placeholder of the examples (`/Users/me/Code/root`), allowed by the private-name check. */
 const PRIVATE_NAME_PLACEHOLDERS = [/^\/Users\/me\/$/];
 
 /**
@@ -361,7 +356,8 @@ function privateNamesOf(rootDir) {
 }
 
 /**
- * The packed text files that name this fleet (vscimpb212): each line matching `re` (the placeholder aside).
+ * The packed text files that name this fleet (vscimpb212, every text file of both parts since vscimpb213): each line
+ * matching `re` (the placeholder aside).
  * @param {Array<{ path: string, data: Buffer }>} entries
  * @param {RegExp | undefined} re
  */
@@ -370,7 +366,7 @@ function checkPrivateNames(entries, re) {
     const global = new RegExp(re.source, re.flags.includes('g') ? re.flags : `${re.flags}g`);
     const findings = [];
     for (const e of entries) {
-        if (e.path.endsWith('/') || !PRIVATE_NAME_SCOPE.test(e.path) || !TEXT_EXTENSIONS.has(path.extname(e.path))) { continue; }
+        if (e.path.endsWith('/') || !TEXT_EXTENSIONS.has(path.extname(e.path))) { continue; }
         e.data.toString('utf8').split('\n').forEach((line, i) => {
             for (const m of line.matchAll(global)) {
                 if (PRIVATE_NAME_PLACEHOLDERS.some((p) => p.test(m[0]))) { continue; }

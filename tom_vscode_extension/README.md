@@ -165,9 +165,8 @@ It runs end to end:
    fleet and repos schemas, and the generic `_ai` folders) and `workspace/`
    (a workspace folder's `.tom`, AGENTS.md, CLAUDE.md and guidelines), checked
    for personal files, literal secrets, the root's own setup (`.tom/fleet.yaml`,
-   `.tom/machine_id`, `repos.yaml`: never packed) and, in the skills and their
-   schemas, the private names of the building root's fleet
-   (`fleet_setup.py private-re`), as `resources/workspace_template.zip`
+   `.tom/machine_id`, `repos.yaml`: never packed) and, in every text file, the
+   private names of the building root's fleet (`fleet_setup.py private-re`), as `resources/workspace_template.zip`
    (in the VSIX) and a copy beside it.
 8. Packages the VSIX (bundling only the host `tom_bs`, `tomspecs` and the build tools),
    checks that it is self-contained (`scripts/check-vsix-contents.cjs`: the SOM
