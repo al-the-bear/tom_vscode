@@ -7,7 +7,11 @@
  * there,
  *
  *   vsce package --target <platform> --ignoreFile <.vscodeignore + the other platforms' bin/> \
- *       -o tom-ai-extension-<platform>.vsix
+ *       --readme-path MARKETPLACE.md -o tom-ai-extension-<platform>.vsix
+ *
+ * MARKETPLACE.md is the users' overview the Marketplace and the Extensions view
+ * show; README.md stays the repository's documentation. `--readme-path` needs
+ * vsce 4 (the default command: `npx --yes @vscode/vsce@4`).
  *
  * so each VSIX carries only its own platform's Dart binaries and build tools
  * (TOM_SPLIT_PLATFORMS=1). Nothing is moved: the other platforms' folders are
@@ -100,7 +104,7 @@ function packageAll({ vsce, extRoot = EXT_ROOT, platforms = platformsInBin(path.
         fs.writeFileSync(ignore, ignoreText(base, platform, platforms), 'utf8');
         const out = path.join(extRoot, vsixName(platform));
         log(`\n📦 Packaging ${path.basename(out)} (only bin/${platform}/)...`);
-        const packed = run(vsce[0], [...vsce.slice(1), 'package', '--skip-license', '--target', platform, '--ignoreFile', ignore, '-o', out,
+        const packed = run(vsce[0], [...vsce.slice(1), 'package', '--skip-license', '--readme-path', 'MARKETPLACE.md', '--target', platform, '--ignoreFile', ignore, '-o', out,
             '--baseContentUrl', urls.content, '--baseImagesUrl', urls.images], { cwd: extRoot });
         if (packed !== 0 || !fs.existsSync(out)) {
             results.push({ platform, vsix: out, ok: false, error: 'vsce package failed' });
@@ -135,7 +139,7 @@ if (require.main === module) {
         process.stdout.write(listVsix().map((f) => `${f}\n`).join(''));
     } else if (cmd === 'package') {
         const i = argv.indexOf('--vsce');
-        const vsce = (i >= 0 && argv[i + 1] ? argv[i + 1] : 'vsce').split(/\s+/).filter(Boolean);
+        const vsce = (i >= 0 && argv[i + 1] ? argv[i + 1] : 'npx --yes @vscode/vsce@4').split(/\s+/).filter(Boolean);
         const platforms = platformsInBin();
         if (platforms.length === 0) {
             console.error('❌ bin/ holds no platform folder: nothing to pack per platform.');

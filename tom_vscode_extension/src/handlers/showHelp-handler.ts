@@ -1,40 +1,19 @@
 /**
- * Handler for showing extension help/documentation.
- * 
- * Opens the extension's README.md or user_guide.md in a markdown preview.
+ * Handler for @T: Show Extension Help: opens the users' overview
+ * (utils/helpDocument.ts) in a Markdown preview.
  */
 
 import * as vscode from 'vscode';
-import * as path from 'path';
+import * as fs from 'fs';
+import { getExtensionPath } from './handler_shared';
+import { helpDocumentPath } from '../utils/helpDocument';
 
-/**
- * Show the extension help/reference documentation
- */
 export async function showHelpHandler(): Promise<void> {
-    // Get the extension's installation path
-    const extension = vscode.extensions.getExtension('tom.tom-ai-extension');
-    if (!extension) {
-        vscode.window.showErrorMessage('Could not find Tom AI extension');
+    const extensionPath = getExtensionPath();
+    const doc = extensionPath ? helpDocumentPath(extensionPath, (f) => fs.existsSync(f)) : undefined;
+    if (!doc) {
+        vscode.window.showErrorMessage('Tom AI: the extension overview (readme.md) was not found in the extension folder.');
         return;
     }
-
-    const extensionPath = extension.extensionPath;
-    
-    // Try user_guide.md first, fall back to README.md
-    const userGuidePath = path.join(extensionPath, 'doc', 'user_guide.md');
-    const readmePath = path.join(extensionPath, 'README.md');
-    
-    // Check which file exists
-    let docPath: string;
-    try {
-        await vscode.workspace.fs.stat(vscode.Uri.file(userGuidePath));
-        docPath = userGuidePath;
-    } catch {
-        docPath = readmePath;
-    }
-
-    const docUri = vscode.Uri.file(docPath);
-    
-    // Open the markdown file in preview mode
-    await vscode.commands.executeCommand('markdown.showPreview', docUri);
+    await vscode.commands.executeCommand('markdown.showPreview', vscode.Uri.file(doc));
 }

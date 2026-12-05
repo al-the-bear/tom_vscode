@@ -227,7 +227,7 @@ after): each per-platform VSIX as its own asset,
 platform is refused) — `create_all_vsix` three, a single-platform script one,
 the other assets kept and listed (a leftover single `tom-ai-extension.vsix` as
 an older build no longer made) — links
-https://github.com/al-the-bear/tom_binaries/releases/download/vscode-extension-latest/tom-ai-extension-<platform>.vsix —
+`https://github.com/al-the-bear/tom_binaries/releases/download/vscode-extension-latest/tom-ai-extension-<platform>.vsix` —
 and writes `vscode_extension/vsix/README.md` there (commit, date, size,
 script, one download per platform with the Dart binaries and build tools it
 carries and their stamps, the release's other assets listed), committed and
@@ -244,7 +244,7 @@ uploads its files into the release of the version in `package.json`,
 `vscode-extension-v<version>` (created the first time without GitHub's
 *latest* mark, `--clobber` after), and rebuilds the download page from every
 version release: `vscode_extension/README.md` and `docs/index.html` (GitHub
-Pages, https://al-the-bear.github.io/tom_binaries/) in tom_binaries, newest
+Pages, <https://al-the-bear.github.io/tom_binaries/>) in tom_binaries, newest
 version first, committed by path and pushed (`scripts/vsix-versions.cjs`;
 `node scripts/vsix-versions.cjs page` rebuilds the page alone). Raise the
 version before a VSIX meant for others. Tests: `vsixVersions.test.ts`
@@ -324,6 +324,12 @@ platform's host refreshes its own folder — `create_<platform>_vsix` or
 `compile_and_install` (`--binaries-only` for the binaries alone) there — and
 `create_all_vsix` collects them. Tests: `binariesLayer.test.ts` (BL-1 – BL-13
 against throw-away git repositories).
+
+**The details page is `MARKETPLACE.md`**, the users' overview (prerequisites, getting started,
+the panels, Dart scripting): every installer packs it as the VSIX's `readme.md`
+(`vsce package --readme-path MARKETPLACE.md`, vsce 4 through `npx --yes @vscode/vsce@4`),
+and `.vscodeignore` leaves `README.md` (this repository's documentation) out, since
+vsce refuses both in one VSIX. *@T: Show Extension Help* opens the same overview.
 
 `vsce package` rewrites the README's relative links into absolute ones for the
 extension's details page. Every installer passes the base URLs from

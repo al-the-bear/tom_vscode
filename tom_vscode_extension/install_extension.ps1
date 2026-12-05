@@ -299,17 +299,8 @@ if ($FromSource -or $PackageOnlyMode -or $LayerBinariesMode) {
 Write-Host ""
 
 if ($Result -match "^[Yy]") {
-    # Check if vsce is installed
-    if (-not $BinariesOnlyMode -and -not (Get-Command vsce -ErrorAction SilentlyContinue)) {
-        Write-Host "Installing @vscode/vsce globally..."
-        Invoke-Native { npm install -g @vscode/vsce }
-        
-        if ($LASTEXITCODE -ne 0) {
-            Write-Error "Failed to install vsce."
-            Write-Host "After installing vsce, run this script again."
-            exit 1
-        }
-    }
+    # vsce 4 runs through npx (whatever vsce is installed globally): `--readme-path` puts
+    # MARKETPLACE.md into the VSIX as its README, the page the Marketplace shows.
     
     Write-Host ""
     Write-Host "Packaging extension as VSIX..."
@@ -615,14 +606,14 @@ if ($Result -match "^[Yy]") {
         # vsce package --target <platform>, each with only its own bin\<platform>\
         # (scripts/vsix-split.cjs), each checked; nothing is installed.
         Write-Host "Packaging one VSIX per platform..."
-        Invoke-Native { node scripts/vsix-split.cjs package --vsce vsce }
+        Invoke-Native { node scripts/vsix-split.cjs package --vsce "npx --yes @vscode/vsce@4" }
         if ($LASTEXITCODE -ne 0) {
             Write-Error "Packaging the per-platform VSIX files failed (see above)"
             exit 1
         }
         $VsixBuilt = $true
     } else {
-    Invoke-Native { cmd /c vsce package --skip-license --baseContentUrl $BaseContentUrl --baseImagesUrl $BaseImagesUrl }
+    Invoke-Native { cmd /c npx --yes @vscode/vsce@4 package --skip-license --readme-path MARKETPLACE.md --baseContentUrl $BaseContentUrl --baseImagesUrl $BaseImagesUrl }
     
     if ($LASTEXITCODE -eq 0) {
         # Find the generated VSIX file

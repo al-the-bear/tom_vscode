@@ -183,13 +183,9 @@ else
     echo "⚠️  VS Code CLI \`code\` not found (not on PATH, not in the VS Code installation; set TOM_CODE_CLI to its path): the VSIX is built but not installed."
 fi
 
-# Check if vsce is available (globally or via npx)
-if command -v vsce &> /dev/null; then
-    VSCE_CMD="vsce"
-else
-    echo "📦 Using npx to run @vscode/vsce..."
-    VSCE_CMD="npx --yes @vscode/vsce"
-fi
+# vsce 4 (through npx, whatever vsce is installed globally): `--readme-path` puts MARKETPLACE.md
+# into the VSIX as its README, the page the Marketplace and the Extensions view show.
+VSCE_CMD="npx --yes @vscode/vsce@4"
 
 # Uninstall old version(s)
 if [ -n "$CODE_CLI" ]; then
@@ -486,7 +482,7 @@ echo ""
 echo "📦 Packaging extension as VSIX..."
 # The README's relative links are rewritten against the package's folder in its
 # repository (package.json `repository`; vsce itself would drop the folder).
-$VSCE_CMD package --skip-license --baseContentUrl "$(node scripts/vsix-base-url.cjs content)" --baseImagesUrl "$(node scripts/vsix-base-url.cjs images)"
+$VSCE_CMD package --skip-license --readme-path MARKETPLACE.md --baseContentUrl "$(node scripts/vsix-base-url.cjs content)" --baseImagesUrl "$(node scripts/vsix-base-url.cjs images)"
 
 if [ $? -eq 0 ]; then
     # Find the generated VSIX file

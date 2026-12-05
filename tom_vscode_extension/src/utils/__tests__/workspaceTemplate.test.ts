@@ -259,7 +259,7 @@ describe('the workspace template in two parts', () => {
         assert.ok(sh.indexOf('node scripts/build-workspace-template.cjs') < sh.indexOf('$VSCE_CMD package'), '.sh: before packaging');
         const ps1 = read('install_extension.ps1');
         assert.ok(ps1.indexOf('Invoke-Native { node scripts/build-workspace-template.cjs --copy-to $ExtensionDir }') > 0);
-        assert.ok(ps1.indexOf('build-workspace-template.cjs') < ps1.indexOf('cmd /c vsce package'), '.ps1: before packaging');
+        assert.ok(ps1.indexOf('build-workspace-template.cjs') < ps1.indexOf('cmd /c npx --yes @vscode/vsce@4 package'), '.ps1: before packaging');
         // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/naming-convention
         const { REQUIRED } = require(path.join(EXT, 'scripts', 'check-vsix-contents.cjs')) as { REQUIRED: string[] };
         assert.ok(REQUIRED.includes('extension/resources/workspace_template.zip'));

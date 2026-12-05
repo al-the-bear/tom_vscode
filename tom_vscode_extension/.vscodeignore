@@ -59,3 +59,8 @@ bin.staging/**
 # The CodeSpecs CLIs' scratch folder (scripts/build-validate-codespecs.cjs).
 out/codespecs-build/**
 prerequisites.yaml
+
+# The repository's documentation: the VSIX carries the users' overview MARKETPLACE.md
+# as its readme.md instead (vsce --readme-path; vsce refuses README.md beside it).
+README.md
+MARKETPLACE.md

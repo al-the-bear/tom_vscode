@@ -47,7 +47,7 @@ clients drive the live window. This is the product of the Tom VS Code repo.
 | nvm | latest | Recommended — lets the installer install/switch to a supported Node automatically |
 | VS Code | ≥ 1.96.0 | `engines.vscode` in `package.json` |
 | `code` CLI | — | Installs the VSIX: `code` on `PATH` (VS Code → *Shell Command: Install 'code' command in PATH*), else the CLI inside the VS Code installation (macOS `/Applications` or `~/Applications`, Linux `/usr/share/code` or `/snap/bin`, Windows `%LOCALAPPDATA%` or `%ProgramFiles%`; Insiders after Stable), or `TOM_CODE_CLI` naming it. The installer prints the one it uses; without one the VSIX is only packaged |
-| `@vscode/vsce` | latest | Auto-run via `npx` if not installed globally |
+| `@vscode/vsce` | 4.x | Run through `npx --yes @vscode/vsce@4` (a global vsce is not used): `--readme-path` needs vsce 4 |
 
 The from-source build also needs two sibling Tom projects present on disk (see
 [Directory Layout](#directory-layout)):
@@ -366,7 +366,7 @@ others, so every published version keeps its own downloads.
 
 The extension is also on the **Visual Studio Marketplace** (publisher
 `peter-nicolai-alexis-kyaw`): every version release is published there by the
-workflow `tomai_publish.yml` of tom_binaries (see `_agent_guidelines/reinstall_extension.md`).
+workflow `tomai_publish.yml` of tom_binaries (see `_agent_guidelines/reinstall_extension.md`). Its details page is [MARKETPLACE.md](MARKETPLACE.md), the users' overview the VSIX carries as its readme.
 
 **Installing from the VS Code UI** is the same as the command line: the
 Extensions view's `…` menu, **Install from VSIX…**. It replaces the installed

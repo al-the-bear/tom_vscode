@@ -5,8 +5,8 @@
  *   VS-1 the platforms bin/ holds, in packing order (only VS Code targets); the file names and back
  *   VS-2 the per-platform ignore file: the package's .vscodeignore, the other platforms' bin/, the scratch
  *   VS-3 packing (vsce stubbed): one `vsce package --target <p> --ignoreFile … -o tom-ai-extension-<p>.vsix` per
- *        platform, each checked with `check-vsix-contents --target <p>`; a failed pack or check is reported
- *   VS-4 with the real vsce (when one is cached on this machine): a fake extension with three platforms gives
+ *        platform, MARKETPLACE.md as its README, each checked with `check-vsix-contents --target <p>`; a failed pack or check is reported
+ *   VS-4 with the real vsce 4 (when one is cached on this machine): a fake extension with three platforms gives
  *        three VSIX, each holding only its own bin/<platform>/ and naming its target platform
  *   VS-5 check-vsix-contents --target: another platform's bin/ fails, the report names the VSIX's platform
  *   VS-6 the scripts: create_all_vsix (sh and ps1) and the three single-platform scripts set TOM_SPLIT_PLATFORMS and
@@ -42,7 +42,8 @@ function fakeExt(name: string, platforms: string[]): string {
         repository: { type: 'git', url: 'https://github.com/al-the-bear/tom_vscode.git', directory: 'tom_vscode_extension' },
     }));
     fs.writeFileSync(path.join(dir, 'README.md'), '# fake\n');
-    fs.writeFileSync(path.join(dir, '.vscodeignore'), 'src/**\n');
+    fs.writeFileSync(path.join(dir, 'MARKETPLACE.md'), '# fake for users\n');
+    fs.writeFileSync(path.join(dir, '.vscodeignore'), 'src/**\nREADME.md\nMARKETPLACE.md\n');
     fs.writeFileSync(path.join(dir, 'out', 'x.js'), 'x\n');
     for (const p of platforms) {
         fs.mkdirSync(path.join(dir, 'bin', p), { recursive: true });
@@ -55,9 +56,13 @@ function fakeExt(name: string, platforms: string[]): string {
 function cachedVsce(): string | undefined {
     const root = path.join(os.homedir(), '.npm', '_npx');
     if (!fs.existsSync(root)) { return undefined; }
+    // vsce 4, as the packaging runs it: older ones lack --readme-path.
     for (const d of fs.readdirSync(root)) {
-        const bin = path.join(root, d, 'node_modules', '@vscode', 'vsce', 'vsce');
-        if (fs.existsSync(bin)) { return bin; }
+        const pkg = path.join(root, d, 'node_modules', '@vscode', 'vsce');
+        const bin = path.join(pkg, 'vsce');
+        if (!fs.existsSync(bin)) { continue; }
+        const major = Number(JSON.parse(fs.readFileSync(path.join(pkg, 'package.json'), 'utf8')).version.split('.')[0]);
+        if (major >= 4) { return bin; }
     }
     return undefined;
 }
@@ -145,7 +150,7 @@ describe('one VSIX per platform', () => {
             assert.deepEqual(c.slice(0, 4), ['npx', '--yes', '@vscode/vsce', 'package']);
             assert.equal(c[c.indexOf('--target') + 1], p);
             assert.equal(c[c.indexOf('-o') + 1], path.join(dir, `tom-ai-extension-${p}.vsix`));
-            assert.ok(c.includes('--skip-license') && c.includes('--baseContentUrl') && c.includes('--baseImagesUrl'));
+            assert.ok(c.includes('--skip-license') && c[c.indexOf('--readme-path') + 1] === 'MARKETPLACE.md' && c.includes('--baseContentUrl') && c.includes('--baseImagesUrl'));
             const ignore = ignores[i];
             assert.ok(!ignore.includes(`bin/${p}/**`) && ignore.includes('src/**'), ignore);
             assert.ok(!c[c.indexOf('--ignoreFile') + 1].includes(`${path.sep}out${path.sep}`), 'not under out/, which the prepublish compile wipes');
@@ -156,7 +161,7 @@ describe('one VSIX per platform', () => {
     });
 
     const vsce = cachedVsce();
-    test('VS-4: with the real vsce', { skip: vsce ? false : 'no vsce cached by npx here' }, () => {
+    test('VS-4: with the real vsce', { skip: vsce ? false : 'no vsce 4 cached by npx here' }, () => {
         const dir = fakeExt('p4', ['darwin-arm64', 'linux-x64', 'win32-x64']);
         const results = split.packageAll({
             vsce: [process.execPath, vsce], extRoot: dir, log: () => undefined,
@@ -216,7 +221,7 @@ describe('one VSIX per platform', () => {
         const sh = read('install_extension.sh');
         assert.match(sh, /if \[ "\$\{TOM_SPLIT_PLATFORMS:-0\}" = "1" \]; then[\s\S]*node scripts\/vsix-split\.cjs package --vsce "\$VSCE_CMD"[\s\S]*exit 0\nfi\n\n# Package as VSIX/);
         const ps = read('install_extension.ps1');
-        assert.match(ps, /if \(\$SplitPlatformsMode\) \{[\s\S]*Invoke-Native \{ node scripts\/vsix-split\.cjs package --vsce vsce \}/);
+        assert.match(ps, /if \(\$SplitPlatformsMode\) \{[\s\S]*Invoke-Native \{ node scripts\/vsix-split\.cjs package --vsce "npx --yes @vscode\/vsce@4" \}/);
         assert.match(ps, /\$SplitPlatformsMode -and -not \$PackageOnlyMode/);
         // Without --package-only: refused at once (no build).
         const r = spawnSync('bash', [path.join(EXT, 'install_extension.sh')], { encoding: 'utf8', env: { ...process.env, TOM_SPLIT_PLATFORMS: '1', TOM_PACKAGE_ONLY: '' } });
