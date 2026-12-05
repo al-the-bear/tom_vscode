@@ -228,6 +228,12 @@ function genericConfig(data) {
         if (Array.isArray(panel.excludeRepos)) { panel.excludeRepos = []; }
     }
     if (Array.isArray(config.commandlines)) { config.commandlines = []; }
+    // The networks the root's MCP servers serve without the key are its fleet's (a VPN range): a new root trusts
+    // only its own machine until it names its own (vscimpb215).
+    if (config.mcpServer && typeof config.mcpServer === 'object') {
+        delete config.mcpServer.keylessNetworks;
+        if (!Object.keys(config.mcpServer).length) { delete config.mcpServer; }
+    }
     return Buffer.from(JSON.stringify(config, null, 2) + (text.endsWith('\n') ? '\n' : ''), 'utf8');
 }
 

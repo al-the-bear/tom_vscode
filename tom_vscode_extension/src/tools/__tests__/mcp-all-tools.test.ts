@@ -228,7 +228,7 @@ const KEY_ENV = 'TOM_MCP_ALL_TOOLS_KEY';
 const env = { [KEY_ENV]: 'all-tools-secret' };
 const settings: ResolvedMcpServerSettings = {
     enabled: true, host: '127.0.0.1', basePort: 19930, apiKeyEnv: KEY_ENV,
-    allowWriteWithoutAuth: false, toolsEnabled: true, enabledTools: [],
+    allowWriteWithoutAuth: false, keylessNetworks: [], toolsEnabled: true, enabledTools: [],
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

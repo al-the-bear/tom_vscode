@@ -16,9 +16,9 @@
  *   WT-5 built from this tree: the config in the zip passes the extension's config schema
  *   WT-6 it ships: both install scripts build it before packaging and copy it beside the VSIX, the VSIX check
  *        requires it, git ignores both copies, the copy beside the VSIX is not packed again
- *   WT-7 the template's config: the issue / test panels' repositories and the command lines emptied, the keys the
- *        schema does not declare left out (nothing reads them), everything else as in the root's file, which is not
- *        changed
+ *   WT-7 the template's config: the issue / test panels' repositories and the command lines emptied, the MCP
+ *        server's keyless networks (the root's VPN) left out, the keys the schema does not declare left out (nothing
+ *        reads them), everything else as in the root's file, which is not changed
  *   WT-8 `<!-- workspace-specific -->` blocks are left out of the packed Markdown; unbalanced markers refuse the build;
  *        built from this tree, CLAUDE.md and AGENTS.md pack only their generic parts
  *   WT-16 the workspace aspect files and CLAUDE-aspects-template.md in both parts: workspace-specific lines left out,
@@ -282,6 +282,7 @@ describe('the workspace template in two parts', () => {
             bridge: { current: 'p', profiles: { p: { cwd: 'x' } }, requestTimeout: 1 },
             todo: { defaultColumns: ['a'] },
             timedRequests: [],
+            mcpServer: { keylessNetworks: ['10.77.0.0/16'] },
         };
         const body = JSON.stringify(live, null, 2);
         const generic = JSON.parse(tpl.genericConfig(Buffer.from(body)).toString('utf8'));
@@ -294,6 +295,7 @@ describe('the workspace template in two parts', () => {
         assert.deepEqual(generic.trail, { raw: { enabled: true }, compact: { maxEntries: 50 } });
         assert.deepEqual(generic.bridge, { current: 'p', profiles: { p: { cwd: 'x' } } }, 'a map keeps its keys');
         assert.equal('todo' in generic || 'timedRequests' in generic, false);
+        assert.equal('mcpServer' in generic, false, 'a new root serves keyless clients from its own machine only');
         assert.equal(tpl.genericConfig(Buffer.from(body)).toString('utf8').endsWith('\n'), false, 'the source\'s final newline is kept as it is');
         assert.equal(tpl.genericConfig(Buffer.from(body + '\n')).toString('utf8').endsWith('}\n'), true);
         const { root, ws, put } = fixture();

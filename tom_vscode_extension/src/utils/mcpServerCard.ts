@@ -110,6 +110,11 @@ export function buildMcpServerConfigFromMessage(payload: McpServerSavePayload): 
     };
 }
 
+/** The saved card's config with the quest's own `keylessNetworks` kept (the card does not edit it). */
+export function withKeptKeylessNetworks(next: McpServerConfig, current: McpServerConfig | undefined): McpServerConfig {
+    return Array.isArray(current?.keylessNetworks) ? { ...next, keylessNetworks: current.keylessNetworks } : next;
+}
+
 /** Escape a string for safe interpolation into an HTML attribute or text. */
 function escapeHtml(value: string): string {
     return value
@@ -153,18 +158,22 @@ export function deriveToolsMode(
  * an earlier release, so "Read-only tools" would follow the floor instead.
  */
 export function renderToolsNote(
-    model: Pick<McpServerCardModel, 'apiKeyEnv' | 'allowWriteWithoutAuth' | 'enabledTools' | 'effectiveToolCounts'>,
+    model: Pick<McpServerCardModel, 'apiKeyEnv' | 'allowWriteWithoutAuth' | 'enabledTools' | 'effectiveToolCounts' | 'keylessNetworks'>,
     mode: McpToolsMode,
     readOnlyToolNames?: ReadonlySet<string>,
 ): string {
     const lines: string[] = [];
     const counts = model.effectiveToolCounts;
     if (counts) {
-        // A client without the key is served only from this machine or the fleet VPN (src/utils/mcpPeerAccess.ts).
+        // A client without the key is served only from this machine and the configured networks (src/utils/mcpPeerAccess.ts).
+        const networks = model.keylessNetworks ?? [];
+        const where = networks.length
+            ? `this machine or ${networks.join(', ')} (mcpServer.keylessNetworks)`
+            : 'this machine (mcpServer.keylessNetworks names no other network)';
         lines.push(model.apiKeyEnv
             ? `Serves ${counts.authenticated} tools to a client with the API key, ${counts.unauthenticated} without it — `
-                + `from this machine or the fleet VPN (10.8.0.0/16) only; other networks need the key.`
-            : `No API key is configured: a client on this machine or the fleet VPN (10.8.0.0/16) is served ${counts.unauthenticated} tools`
+                + `from ${where} only; other networks need the key.`
+            : `No API key is configured: a client on ${where} is served ${counts.unauthenticated} tools`
                 + `${model.allowWriteWithoutAuth ? '' : ' (the read-only part of the selection)'}; one from any other network is refused.`);
     }
     if (mode === 'custom' && readOnlyToolNames && model.enabledTools.length > 0) {
@@ -286,7 +295,7 @@ export function renderMcpServerCard(
                     <input type="text" data-mcp-field="apiKeyEnv" value="${escapeHtml(model.apiKeyEnv)}" placeholder="(none, e.g. MCP_API_KEY)" style="flex:1">
                 </div>
                 <div class="sp-settings-row">
-                    <label class="sp-tool-checkbox" title="Binding 0.0.0.0 exposes the server to every host on the VPN, and MCP calls bypass the approval gate. With this ON, any VPN host gets unattended file-write / shell-exec. The API key is the real boundary; leave this OFF unless you accept that.">
+                    <label class="sp-tool-checkbox" title="A client without the API key is served from this machine and the networks of mcpServer.keylessNetworks (configuration), and MCP calls bypass the approval gate. With this ON, every host of those networks gets unattended file-write / shell-exec. The API key is the real boundary; leave this OFF unless you accept that.">
                         <input type="checkbox" data-mcp-field="allowWriteWithoutAuth"${checked(model.allowWriteWithoutAuth)}>
                         Allow write tool access if not authenticated
                     </label>

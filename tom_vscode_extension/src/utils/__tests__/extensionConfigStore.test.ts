@@ -5,7 +5,8 @@
  *
  * Covers: path resolution, section-scoped read/write that preserves unknown
  * sections, the CLI/MCP autostart helpers, the telegram machine/quest field
- * split + merge, and the one-time migration from the legacy per-subsystem files.
+ * split + merge, and the one-time migration from the legacy per-subsystem files
+ * (the MCP server's `keylessNetworks` stays in the configuration, read from there).
  *
  * `vscode` is stubbed before importing the store (which requires it via
  * WsPaths); a throwaway workspace root lets the store resolve files into a temp
@@ -35,6 +36,7 @@ import {
     getMcpServerAutostart,
     setMcpServerAutostart,
     getMcpServerConfig,
+    readEffectiveMcpServerSettings,
     readMergedTelegramRaw,
     writeSplitTelegramRaw,
     migrateQuestExtensionConfig,
@@ -205,7 +207,7 @@ describe('extensionConfigStore — migration from legacy files', () => {
         fs.mkdirSync(path.dirname(p), { recursive: true });
         fs.writeFileSync(p, JSON.stringify({
             bridge: { cliServerAutostart: true, profiles: {} },
-            mcpServer: { enabled: true, autoStart: true, basePort: 20001, host: '127.0.0.1' },
+            mcpServer: { enabled: true, autoStart: true, basePort: 20001, host: '127.0.0.1', keylessNetworks: ['10.77.0.0/16'] },
         }), 'utf-8');
     }
 
@@ -231,12 +233,14 @@ describe('extensionConfigStore — migration from legacy files', () => {
         assert.equal(getCliServerAutostart(QUEST), true);
         assert.equal(getMcpServerAutostart(QUEST), true);
         // The non-autostart MCP settings migrate into the machine-independent
-        // quest `mcpServer` section; the autostart-only keys are dropped.
+        // quest `mcpServer` section; the autostart-only keys are dropped, and so is
+        // `keylessNetworks`: a key of the layered configuration, for every quest (vscimpb215).
         assert.deepEqual(getMcpServerConfig(QUEST), {
             enabled: true,
             basePort: 20001,
             host: '127.0.0.1',
         });
+        assert.deepEqual(readEffectiveMcpServerSettings(QUEST).keylessNetworks, ['10.77.0.0/16'], 'read from the configuration, not the quest');
     });
 
     test('is idempotent and does not overwrite already-migrated sections', () => {

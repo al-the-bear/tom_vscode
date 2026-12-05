@@ -27,6 +27,12 @@ import type { AssistPromptsSection } from './assistPrompts';
 // ============================================================================
 
 export interface SendToChatConfig {
+    /**
+     * The standalone MCP server's settings that hold for every quest (the rest of `mcpServer` is each quest's,
+     * `extension_config.<quest>.yaml`): `keylessNetworks`, the networks (CIDR ranges) a client without the API key is
+     * served from besides this machine; none by default. A quest's own `mcpServer.keylessNetworks` replaces it.
+     */
+    mcpServer?: { keylessNetworks?: string[] };
     localLlm: {
         configurations?: Array<{
             id: string;
@@ -592,6 +598,11 @@ export interface McpServerConfig {
      */
     allowWriteWithoutAuth?: boolean;
     /**
+     * The networks (CIDR ranges, e.g. a VPN's) a client without the API key is served from besides this machine,
+     * for this quest; replaces the configuration's `mcpServer.keylessNetworks`. Absent: the configuration's.
+     */
+    keylessNetworks?: string[];
+    /**
      * Which tools the server offers. `all`: every tool; `readonly`: the
      * read-only floor as it is at each start, so a read-only tool added later
      * is served without picking again; `custom`: {@link enabledTools}.
@@ -624,6 +635,8 @@ export interface ResolvedMcpServerSettings {
     basePort: number;
     apiKeyEnv: string;
     allowWriteWithoutAuth: boolean;
+    /** The networks served without the key besides loopback (CIDR ranges); none by default (vscimpb215). */
+    keylessNetworks: string[];
     /** The stored mode; undefined when the config has none (then derived from toolsEnabled / enabledTools). */
     toolsMode?: McpToolsMode;
     toolsEnabled: boolean;
@@ -646,8 +659,12 @@ export interface ResolvedMcpServerSettings {
  */
 export function getMcpServerSettings(
     mcp: McpServerConfig | null | undefined,
+    shared?: SendToChatConfig['mcpServer'] | null,
 ): ResolvedMcpServerSettings {
     const host = (mcp?.host ?? '').trim();
+    const networks = (list: unknown): string[] | undefined => (Array.isArray(list)
+        ? list.filter((n): n is string => typeof n === 'string').map((n) => n.trim()).filter(Boolean)
+        : undefined);
     const basePort = mcp?.basePort;
     return {
         enabled: mcp?.enabled === true,
@@ -655,6 +672,8 @@ export function getMcpServerSettings(
         basePort: typeof basePort === 'number' && basePort > 0 ? basePort : MCP_SERVER_DEFAULT_BASE_PORT,
         apiKeyEnv: (mcp?.apiKeyEnv ?? '').trim(),
         allowWriteWithoutAuth: mcp?.allowWriteWithoutAuth === true,
+        // The quest's own list, else the configuration's (the root names a fleet's VPN); none: this machine only.
+        keylessNetworks: networks(mcp?.keylessNetworks) ?? networks(shared?.keylessNetworks) ?? [],
         ...(asMcpToolsMode(mcp?.toolsMode) ? { toolsMode: asMcpToolsMode(mcp?.toolsMode) } : {}),
         toolsEnabled: mcp?.toolsEnabled !== false,
         enabledTools: Array.isArray(mcp?.enabledTools) ? mcp.enabledTools : [],

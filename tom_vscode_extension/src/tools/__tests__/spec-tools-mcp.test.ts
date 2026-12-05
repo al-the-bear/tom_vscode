@@ -42,7 +42,7 @@ const KEY_ENV = 'TOM_SPEC_MCP_TEST_KEY';
 const env = { [KEY_ENV]: 'spec-mcp-secret' };
 const settings: ResolvedMcpServerSettings = {
     enabled: true, host: '127.0.0.1', basePort: 19920, apiKeyEnv: KEY_ENV,
-    allowWriteWithoutAuth: false, toolsEnabled: true, enabledTools: [],
+    allowWriteWithoutAuth: false, keylessNetworks: [], toolsEnabled: true, enabledTools: [],
 };
 const SPEC = /^tomAi_(spec|docspecs)[A-Z]/;
 

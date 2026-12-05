@@ -57,10 +57,11 @@ All fields are optional; `getMcpServerSettings` applies the defaults below.
 | --- | --- | --- | --- |
 | `enabled` | boolean | `false` | Master on/off switch. |
 | `autostart` | boolean | `false` | Start on extension activation (only when `enabled`). Machine-specific (per-host file). |
-| `host` | string | `0.0.0.0` | Bind address. `0.0.0.0` listens on every interface, but a client without the key is served only from this machine or the fleet VPN (§4.1); use `127.0.0.1` to keep it host-local. |
+| `host` | string | `0.0.0.0` | Bind address. `0.0.0.0` listens on every interface, but a client without the key is served only from this machine and the networks of `keylessNetworks` (§4.1); use `127.0.0.1` to keep it host-local. |
 | `basePort` | number | `19920` | First port to try. The server probes **upward** to the first free port (clear of the CLI bridge's `19900`). |
 | `apiKeyEnv` | string | `""` | **Name** of the env var holding the expected inbound bearer token — never the secret itself. Empty ⇒ no auth configured. |
 | `allowWriteWithoutAuth` | boolean | `false` | When `true`, unauthenticated clients also get the write tools. **Read the security note in §5 first.** |
+| `keylessNetworks` | string[] | the configuration's `mcpServer.keylessNetworks`, else `[]` | The networks (CIDR ranges such as a VPN's `10.0.0.0/16`, or single addresses, IPv4 or IPv6) a client **without** the key is served from besides this machine (§4.1). Usually set once for every quest in the layered configuration (`.tom/tom_vscode_extension.json`, key `mcpServer.keylessNetworks`; Tom AI Configuration editor, *MCP server (every quest)*); a quest's own list here replaces it (an empty one too). The card does not edit it and keeps it when it saves. |
 | `toolsMode` | `all` \| `readonly` \| `custom` | derived | Which tools are offered: every tool; the read-only tools of the registry **as it is at each start**; or `enabledTools`. Absent (a config saved before the key existed): derived from `toolsEnabled` / `enabledTools`, see §2.1. |
 | `toolsEnabled` | boolean | `true` | Without `toolsMode`: `true` ⇒ expose all registry tools; `false` ⇒ expose only `enabledTools`. With it: written to match (`all` ⇒ `true`) for older extension builds. |
 | `enabledTools` | string[] | `[]` | The independent allow-list (its own picker, not a chat profile). Honoured in `custom` mode. With `readonly` it holds the read-only set as it was when saved — read only by older builds. |
@@ -119,7 +120,7 @@ the preset never ran); `custom` → the checked boxes.
 
 Authentication is a single comparison: a request is **authenticated** only when the operator configured an expected token (`apiKeyEnv` names a non-empty env var) **and** the client presents a matching bearer:
 
-```
+```text
 Authorization: Bearer <value of the env var named by apiKeyEnv>
 ```
 
@@ -135,7 +136,7 @@ The read-only floor is the safe default: an unconfigured or unauthenticated serv
 
 ### 4.1 Where a client without the key may connect from
 
-Before any of the above, each request is checked for where it comes from (`admitMcpRequest`, `src/utils/mcpPeerAccess.ts`). A request **with** the key is served from any address. A request **without** it is served only when its peer address is loopback (`127.0.0.0/8`, `::1`) or on the fleet VPN (`10.8.0.0/16`), IPv4-mapped IPv6 addresses included. Any other address is answered **401** with a JSON-RPC error that names the address and how to get in (the key from `apiKeyEnv` as a bearer token). This is checked before a tool set is built, so a client without the key on a home or public Wi-Fi reaches **nothing**: not the read-only floor, not the CodeSpecs resources. The check runs per request, so it holds when the VPN comes up after the server started. The refusal is logged with the peer address, never a token; `allowWriteWithoutAuth` does not widen it.
+Before any of the above, each request is checked for where it comes from (`admitMcpRequest`, `src/utils/mcpPeerAccess.ts`). A request **with** the key is served from any address. A request **without** it is served only when its peer address is loopback (`127.0.0.0/8`, `::1`, always) or inside one of the networks of `keylessNetworks` — the configuration's `mcpServer.keylessNetworks`, which names none by default, or the quest's own list (§2) — IPv4-mapped IPv6 addresses included. A workspace whose machines reach each other over a VPN names its range there (in the root's configuration, so every quest and every machine of the root has it). Any other address is answered **401** with a JSON-RPC error that names the address, the networks served without the key, and how to get in (the key from `apiKeyEnv` as a bearer token, or the network added to `mcpServer.keylessNetworks`). This is checked before a tool set is built, so a client without the key on a home or public Wi-Fi reaches **nothing**: not the read-only floor, not the CodeSpecs resources. The check runs per request, so it holds when the VPN comes up after the server started; a changed `keylessNetworks` takes effect when the server restarts (saving the card, or `@T: Restart Tom MCP Server`). The refusal is logged with the peer address, never a token; `allowWriteWithoutAuth` does not widen it.
 
 ### The TomSpecs, DocSpecs and CodeSpecs tools
 
@@ -171,9 +172,9 @@ resources (the Agent SDK's in-process server carries tools only).
 
 ## 5. Security warning — `0.0.0.0` + `allowWriteWithoutAuth`
 
-The default `host` is `0.0.0.0`, which listens on **every interface** the host has. Without the key only this machine and the fleet VPN (OpenVPN, `10.8.0.0/16`) are served (§4.1); a client on any other network needs the key. Keyless VPN access is intentional (so other fleet hosts can drive it) but it means:
+The default `host` is `0.0.0.0`, which listens on **every interface** the host has. Without the key only this machine and the networks of `keylessNetworks` are served (§4.1); a client on any other network needs the key. Keyless access from a VPN named there is what lets other machines of the workspace drive the server without the key, but it means:
 
-> **`host: "0.0.0.0"` together with `allowWriteWithoutAuth: true` exposes unattended write + command-execution tools to every VPN peer with no credential.** Anyone who can route to the port can edit files and run shell commands in this workspace.
+> **`host: "0.0.0.0"` together with `allowWriteWithoutAuth: true` exposes unattended write + command-execution tools to every host of the `keylessNetworks` with no credential.** Anyone who can route to the port can edit files and run shell commands in this workspace.
 
 There is a second reason the key matters here: **MCP calls bypass the `canUseTool` approval gate** that the Agent SDK transport applies to its in-SDK tools (`anthropic_handler.md` §2b). An MCP `tools/call` that lands in the effective set executes immediately — there is no interactive per-call confirmation. So the auth decision (and the read-only floor) is the *only* thing standing between a caller and an unattended mutation; nothing downstream will prompt for approval.
 
@@ -198,7 +199,7 @@ The API key is the real boundary. When you expose write tools:
 
    On start, a toast reports the bound URL (`http://<host>:<port>`).
 
-3. **Reach it.** Point the external MCP client at `http://<host>:<port>` over Streamable HTTP. With `host: 0.0.0.0`, use the host's VPN IP (`10.8.0.x`) from another fleet machine; with `127.0.0.1`, only local clients can connect. Add the `Authorization: Bearer …` header when authenticating.
+3. **Reach it.** Point the external MCP client at `http://<host>:<port>` over Streamable HTTP. With `host: 0.0.0.0`, use the host's address on a network both machines share (its VPN address); without the key that network must be one of `keylessNetworks`. With `127.0.0.1`, only local clients can connect. Add the `Authorization: Bearer …` header when authenticating.
 
 4. **Edit settings live.** Saving the card reconciles the running server, and so does editing the `mcpServer` section in the per-quest `config/extension_config.{quest}.yaml` from another window or by hand — a file-system watcher on the quest config file reloads the config and calls `reconcileMcpServerConfig` (disabled ⇒ stop; running ⇒ restart onto the new host/port/tools/auth).
 

@@ -53,9 +53,10 @@ import {
     getMcpServerAutostart,
     setMcpServerAutostart,
     setMcpServerConfig,
+    getMcpServerConfig,
     readEffectiveMcpServerSettings,
 } from '../managers/extensionConfigStore';
-import { McpServerCardModel, buildMcpServerCardModel, renderMcpServerCard, buildMcpServerConfigFromMessage } from '../utils/mcpServerCard';
+import { McpServerCardModel, buildMcpServerCardModel, renderMcpServerCard, buildMcpServerConfigFromMessage, withKeptKeylessNetworks } from '../utils/mcpServerCard';
 import { READ_ONLY_TOOLS } from '../tools/tool-executors';
 import { getMcpServerStatus, mcpEffectiveToolCounts, reconcileMcpServerConfig } from './mcpServer-handler';
 
@@ -555,7 +556,8 @@ export async function handleStatusAction(action: string, message: any): Promise<
             // MCP settings (other than autostart) are machine-INDEPENDENT and
             // live in the per-quest `extension_config.{quest}.yaml`, not the
             // shared send-to-chat config.
-            setMcpServerConfig(buildMcpServerConfigFromMessage(message));
+            // The card does not edit the quest's own keylessNetworks (a configuration key): it is kept.
+            setMcpServerConfig(withKeptKeylessNetworks(buildMcpServerConfigFromMessage(message), getMcpServerConfig()));
             // Autostart is machine-scoped — persisted to the per-quest,
             // per-machine config file instead.
             setMcpServerAutostart(message.autoStart === true);

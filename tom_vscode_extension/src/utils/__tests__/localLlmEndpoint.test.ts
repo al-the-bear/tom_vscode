@@ -22,7 +22,7 @@ describe('Local LLM endpoint', () => {
             assert.equal(ollama(base), 'http://localhost:11434/api/chat', base);
             assert.equal(openai(base), 'http://localhost:11434/v1/chat/completions', base);
         }
-        assert.equal(openai('http://10.8.0.1:8000'), 'http://10.8.0.1:8000/v1/chat/completions');
+        assert.equal(openai('http://10.77.0.1:8000'), 'http://10.77.0.1:8000/v1/chat/completions');
     });
 
     test('LE-2: a base with a path is the API root', () => {

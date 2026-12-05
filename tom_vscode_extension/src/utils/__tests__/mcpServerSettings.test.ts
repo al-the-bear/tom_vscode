@@ -38,6 +38,7 @@ describe('getMcpServerSettings — defaults', () => {
         basePort: MCP_SERVER_DEFAULT_BASE_PORT,
         apiKeyEnv: '',
         allowWriteWithoutAuth: false,
+        keylessNetworks: [],
         toolsEnabled: true,
         enabledTools: [],
     };
@@ -72,6 +73,7 @@ describe('getMcpServerSettings — overrides honoured', () => {
             basePort: 20000,
             apiKeyEnv: 'MCP_KEY',
             allowWriteWithoutAuth: true,
+            keylessNetworks: ['10.77.0.0/16'],
             toolsEnabled: false,
             enabledTools: ['tomAi_readFile'],
         }));
@@ -81,6 +83,7 @@ describe('getMcpServerSettings — overrides honoured', () => {
             basePort: 20000,
             apiKeyEnv: 'MCP_KEY',
             allowWriteWithoutAuth: true,
+            keylessNetworks: ['10.77.0.0/16'],
             toolsEnabled: false,
             enabledTools: ['tomAi_readFile'],
         });

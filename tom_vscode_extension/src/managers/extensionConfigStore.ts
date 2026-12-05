@@ -44,6 +44,7 @@ import {
 } from '../utils/questConfigLayer';
 import {
     getMcpServerSettings,
+    loadSendToChatConfig,
     type McpServerConfig,
     type ResolvedMcpServerSettings,
 } from '../utils/sendToChatConfig';
@@ -290,7 +291,8 @@ export function setMcpServerConfig(config: McpServerConfig, questId?: string): v
  * the shared resolver (so the documented defaults apply consistently).
  */
 export function readEffectiveMcpServerSettings(questId?: string): ResolvedMcpServerSettings {
-    return getMcpServerSettings(getMcpServerConfig(questId));
+    // `keylessNetworks` holds for every quest in the layered configuration (the root's), unless the quest names its own.
+    return getMcpServerSettings(getMcpServerConfig(questId), loadSendToChatConfig()?.mcpServer);
 }
 
 // ============================================================================
@@ -437,6 +439,8 @@ function migrateLegacyMcpServerSettings(safeQuest: string): void {
     // `autoStart` was the legacy spelling of the machine-scoped autostart flag;
     // drop it too so only machine-independent settings reach the quest file.
     delete settings.autoStart;
+    // `keylessNetworks` is a key of the layered configuration (it holds for every quest): never copied into one.
+    delete settings.keylessNetworks;
     if (Object.keys(settings).length > 0) {
         writeQuestSection(SECTION_MCP_SERVER, settings, safeQuest);
     }

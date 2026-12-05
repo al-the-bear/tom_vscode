@@ -645,6 +645,23 @@
                 }
             }
         },
+        "mcpServer": {
+            "title": "MCP server (every quest)",
+            "type": "object",
+            "description": "The standalone MCP server's settings that hold for every quest; the rest of its settings are each quest's (Status Page, MCP Server Configuration).",
+            "properties": {
+                "keylessNetworks": {
+                    "x-help": "The networks a client WITHOUT the API key may use the MCP server from, besides this machine (loopback, always): CIDR ranges such as a VPN's `10.0.0.0/16`, or single addresses. Empty or unset: only this machine; every other client needs the key (`apiKeyEnv` of the quest's MCP server settings). A quest's own `mcpServer.keylessNetworks` (its `config/extension_config.<quest>.yaml`) replaces this list. Name only networks whose hosts you trust: a keyless client gets the read-only tools, and all of them with Allow write tool access.",
+                    "title": "Networks served without the API key",
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "pattern": "^([0-9]{1,3}(\\.[0-9]{1,3}){3}(/[0-9]{1,2})?|[0-9a-fA-F:.]*:[0-9a-fA-F:.]*(/[0-9]{1,3})?)$"
+                    },
+                    "description": "CIDR ranges (or single addresses) a client without the API key is served from besides loopback; none by default."
+                }
+            }
+        },
         "externalApplications": {
             "title": "External applications",
             "type": "object",

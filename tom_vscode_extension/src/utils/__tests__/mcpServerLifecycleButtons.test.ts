@@ -37,7 +37,7 @@ function renderCard(): string {
             host: '0.0.0.0',
             basePort: 19920,
             apiKeyEnv: 'MCP_KEY',
-            allowWriteWithoutAuth: false,
+            allowWriteWithoutAuth: false, keylessNetworks: [],
             toolsEnabled: true,
             enabledTools: ['tomAi_readFile'],
         },

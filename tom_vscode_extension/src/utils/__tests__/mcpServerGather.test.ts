@@ -29,7 +29,7 @@ describe('buildMcpServerConfigFromMessage — type coercion', () => {
     test('coerces the explicit field payload into the on-disk shape', () => {
         const built = buildMcpServerConfigFromMessage({
             enabled: true,
-            host: '  10.8.0.7  ',
+            host: '  10.77.0.7  ',
             basePort: '20000', // webview number inputs arrive as strings
             apiKeyEnv: '  MCP_KEY  ',
             allowWriteWithoutAuth: true,
@@ -37,7 +37,7 @@ describe('buildMcpServerConfigFromMessage — type coercion', () => {
             enabledTools: ['tomAi_readFile', 'tomAi_applyEdit'],
         });
         assert.equal(built.enabled, true);
-        assert.equal(built.host, '10.8.0.7'); // trimmed
+        assert.equal(built.host, '10.77.0.7'); // trimmed
         assert.equal(built.basePort, 20000); // string → number
         assert.equal(built.apiKeyEnv, 'MCP_KEY'); // trimmed
         assert.equal(built.allowWriteWithoutAuth, true);
@@ -81,7 +81,7 @@ describe('gather map → resolver round-trip (edits round-trip to disk)', () => 
     test('a full edit round-trips to the same resolved settings', () => {
         const built = buildMcpServerConfigFromMessage({
             enabled: true,
-            host: '10.8.0.7',
+            host: '10.77.0.7',
             basePort: 20000,
             apiKeyEnv: 'MCP_KEY',
             allowWriteWithoutAuth: true,
@@ -95,10 +95,11 @@ describe('gather map → resolver round-trip (edits round-trip to disk)', () => 
         const resolved = getMcpServerSettings(onDisk);
         assert.deepEqual(resolved, {
             enabled: true,
-            host: '10.8.0.7',
+            host: '10.77.0.7',
             basePort: 20000,
             apiKeyEnv: 'MCP_KEY',
             allowWriteWithoutAuth: true,
+            keylessNetworks: [],
             toolsEnabled: false,
             enabledTools: ['tomAi_readFile'],
         });

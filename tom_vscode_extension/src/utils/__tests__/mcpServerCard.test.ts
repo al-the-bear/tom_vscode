@@ -22,6 +22,7 @@ import {
     deriveToolsMode,
     renderToolsNote,
     buildMcpServerConfigFromMessage,
+    withKeptKeylessNetworks,
     type McpServerCardModel,
 } from '../mcpServerCard.js';
 
@@ -30,7 +31,7 @@ const baseSettings = {
     host: '0.0.0.0',
     basePort: 19920,
     apiKeyEnv: 'MCP_KEY',
-    allowWriteWithoutAuth: false,
+    allowWriteWithoutAuth: false, keylessNetworks: [],
     toolsEnabled: true,
     enabledTools: ['tomAi_readFile'],
 };
@@ -53,11 +54,11 @@ describe('buildMcpServerCardModel', () => {
     test('running runtime → running true with the live bound host:port', () => {
         const model = buildMcpServerCardModel(baseSettings, {
             running: true,
-            host: '10.8.0.7',
+            host: '10.77.0.7',
             port: 19923,
         }, false);
         assert.equal(model.running, true);
-        assert.equal(model.boundHost, '10.8.0.7');
+        assert.equal(model.boundHost, '10.77.0.7');
         assert.equal(model.boundPort, 19923);
     });
 });
@@ -224,11 +225,11 @@ describe('renderMcpServerCard — status line', () => {
 
     test('running → status line shows the live bound host:port', () => {
         const html = renderMcpServerCard(
-            buildMcpServerCardModel(baseSettings, { running: true, host: '10.8.0.7', port: 19923 }, false),
+            buildMcpServerCardModel(baseSettings, { running: true, host: '10.77.0.7', port: 19923 }, false),
             [],
         );
         assert.match(html, /sp-running/);
-        assert.match(html, /10\.8\.0\.7:19923/);
+        assert.match(html, /10\.77\.0\.7:19923/);
     });
 });
 
@@ -257,6 +258,12 @@ describe('the read-only mode is stored as a mode (vbs1)', () => {
         assert.equal(deriveToolsMode({ toolsEnabled: false, enabledTools: [...readOnly] }, readOnly), 'readonly');
     });
 
+    test('MR-2b: saving keeps the quest\'s own keylessNetworks (the card does not edit them)', () => {
+        const saved = buildMcpServerConfigFromMessage({ toolsMode: 'all', host: '0.0.0.0' });
+        assert.deepEqual(withKeptKeylessNetworks(saved, { keylessNetworks: ['10.77.0.0/16'] }).keylessNetworks, ['10.77.0.0/16']);
+        assert.equal('keylessNetworks' in withKeptKeylessNetworks(saved, {}), false, 'none: none');
+    });
+
     test('MR-2: saving writes the mode, and toolsEnabled to match it for older builds', () => {
         const ro = buildMcpServerConfigFromMessage({ toolsMode: 'readonly', toolsEnabled: false, enabledTools: oldList });
         assert.deepEqual([ro.toolsMode, ro.toolsEnabled, ro.enabledTools], ['readonly', false, oldList]);
@@ -272,19 +279,21 @@ describe('the read-only mode is stored as a mode (vbs1)', () => {
             effectiveToolCounts: { authenticated: 3, unauthenticated: 3 } };
         const html = renderMcpServerCard(model, [...readOnly, 'tomAi_applyEdit'], readOnly);
         assert.match(html, /<option value="readonly" selected>/);
-        assert.match(html, /Serves 3 tools to a client with the API key, 3 without it — from this machine or the fleet VPN \(10\.8\.0\.0\/16\) only; other networks need the key\./);
+        assert.match(html, /Serves 3 tools to a client with the API key, 3 without it — from this machine \(mcpServer\.keylessNetworks names no other network\) only; other networks need the key\./);
         assert.doesNotMatch(html, /not in it/, 'no stale-list hint in Read-only mode');
     });
 
     test('MR-4: the note', () => {
         const counts = { authenticated: 10, unauthenticated: 4 };
-        assert.match(renderToolsNote({ apiKeyEnv: '', allowWriteWithoutAuth: false, enabledTools: [], effectiveToolCounts: counts }, 'all'),
-            /No API key is configured: a client on this machine or the fleet VPN \(10\.8\.0\.0\/16\) is served 4 tools \(the read-only part of the selection\); one from any other network is refused\./);
-        const stale = renderToolsNote({ apiKeyEnv: 'K', allowWriteWithoutAuth: false, enabledTools: oldList }, 'custom', readOnly);
+        assert.match(renderToolsNote({ apiKeyEnv: '', allowWriteWithoutAuth: false, keylessNetworks: ['10.77.0.0/16'], enabledTools: [], effectiveToolCounts: counts }, 'all'),
+            /No API key is configured: a client on this machine or 10\.77\.0\.0\/16 \(mcpServer\.keylessNetworks\) is served 4 tools \(the read-only part of the selection\); one from any other network is refused\./);
+        assert.match(renderToolsNote({ apiKeyEnv: 'K', allowWriteWithoutAuth: false, keylessNetworks: [], enabledTools: [], effectiveToolCounts: counts }, 'all'),
+            /4 without it — from this machine \(mcpServer\.keylessNetworks names no other network\) only/);
+        const stale = renderToolsNote({ apiKeyEnv: 'K', allowWriteWithoutAuth: false, keylessNetworks: [], enabledTools: oldList }, 'custom', readOnly);
         assert.match(stale, /1 read-only tools are not in it/);
         assert.match(stale, /Pick &quot;Read-only tools&quot;/);
-        assert.equal(renderToolsNote({ apiKeyEnv: 'K', allowWriteWithoutAuth: false, enabledTools: [...oldList, 'tomAi_applyEdit'] }, 'custom', readOnly), '',
+        assert.equal(renderToolsNote({ apiKeyEnv: 'K', allowWriteWithoutAuth: false, keylessNetworks: [], enabledTools: [...oldList, 'tomAi_applyEdit'] }, 'custom', readOnly), '',
             'a list with a write tool was hand-picked: no hint');
-        assert.equal(renderToolsNote({ apiKeyEnv: 'K', allowWriteWithoutAuth: false, enabledTools: [...readOnly] }, 'custom', readOnly), '');
+        assert.equal(renderToolsNote({ apiKeyEnv: 'K', allowWriteWithoutAuth: false, keylessNetworks: [], enabledTools: [...readOnly] }, 'custom', readOnly), '');
     });
 });

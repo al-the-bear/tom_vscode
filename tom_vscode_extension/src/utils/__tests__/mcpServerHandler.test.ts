@@ -339,6 +339,7 @@ describe('resolveEffectiveMcpTools — full matrix against the real registry', (
         basePort: 19920,
         apiKeyEnv: ENV_KEY,
         allowWriteWithoutAuth: false,
+        keylessNetworks: [],
         toolsEnabled: true,
         enabledTools: [],
         ...over,
@@ -413,6 +414,7 @@ describe('resolveMcpRequestTools — logs the auth decision, never the token', (
         basePort: 19920,
         apiKeyEnv: ENV_KEY,
         allowWriteWithoutAuth: false,
+        keylessNetworks: [],
         toolsEnabled: true,
         enabledTools: [],
         ...over,
@@ -790,7 +792,7 @@ describe('the read-only mode follows the read-only set (vbs1)', () => {
     const oldList = readOnly.slice(0, 2);
     const KEY = 'TOM_MCP_KEY';
     const base = (over: Partial<ResolvedMcpServerSettings>): ResolvedMcpServerSettings => ({
-        enabled: true, host: '0.0.0.0', basePort: 19920, apiKeyEnv: KEY, allowWriteWithoutAuth: false,
+        enabled: true, host: '0.0.0.0', basePort: 19920, apiKeyEnv: KEY, allowWriteWithoutAuth: false, keylessNetworks: [],
         toolsEnabled: false, enabledTools: oldList, ...over,
     });
     const names = (tools: SharedToolDefinition[]): string[] => tools.map((t) => t.name).sort();

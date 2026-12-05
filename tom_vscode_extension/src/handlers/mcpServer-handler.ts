@@ -245,7 +245,7 @@ export function resolveMcpRequestTools(
 
 /**
  * Whether to serve a request: with the key from anywhere, without it only from
- * loopback or the fleet VPN ({@link mcpRequestAdmission}). A refusal is logged
+ * loopback or the configured `mcpServer.keylessNetworks` ({@link mcpRequestAdmission}). A refusal is logged
  * with the peer address (never a token). `env` defaults to `process.env`.
  */
 export function admitMcpRequest(
@@ -260,9 +260,10 @@ export function admitMcpRequest(
         authenticated: isMcpAuthenticated(expectedToken, bearer),
         remoteAddress,
         apiKeyEnv: settings.apiKeyEnv || undefined,
+        keylessNetworks: settings.keylessNetworks,
     });
     if (!admission.admitted) {
-        log(`request refused (401): no API key from ${remoteAddress ?? 'an unknown address'}, outside loopback and the fleet VPN`);
+        log(`request refused (401): no API key from ${remoteAddress ?? 'an unknown address'}, outside this machine and mcpServer.keylessNetworks (${settings.keylessNetworks.join(', ') || 'none'})`);
     }
     return admission;
 }
