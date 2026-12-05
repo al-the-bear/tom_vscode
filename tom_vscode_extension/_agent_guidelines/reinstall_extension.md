@@ -250,6 +250,18 @@ version first, committed by path and pushed (`scripts/vsix-versions.cjs`;
 version before a VSIX meant for others. Tests: `vsixVersions.test.ts`
 (VV-1 – VV-5).
 
+**The Visual Studio Marketplace.** A new version release starts the workflow
+`.github/workflows/tomai_publish.yml` in tom_binaries: it downloads the
+release's per-platform VSIX, checks their version against the tag and
+publishes each with `vsce publish --oidc --packagePath <file>` (the
+Marketplace's trusted publishing: the publisher `peter-nicolai-alexis-kyaw`
+has a policy for al-the-bear/tom_binaries and this workflow; no token is
+stored). Run it by hand for an existing release: `gh workflow run
+tomai_publish.yml -R al-the-bear/tom_binaries -f
+tag=vscode-extension-v<version>`. A rebuild of an already published version
+replaces the release's files but cannot be published again (the Marketplace
+refuses a version twice): raise the version.
+
 **One VSIX per platform.** Every `create_*_vsix` script sets
 `TOM_SPLIT_PLATFORMS=1` (with package-only; `install_extension.*` refuses it
 otherwise): after `bin/<platform>/` is filled (every platform's from the layer,

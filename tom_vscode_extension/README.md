@@ -364,6 +364,10 @@ rebuilds the download page from the version releases
 tom_binaries. Raise the version in `package.json` before a VSIX meant for
 others, so every published version keeps its own downloads.
 
+The extension is also on the **Visual Studio Marketplace** (publisher
+`peter-nicolai-alexis-kyaw`): every version release is published there by the
+workflow `tomai_publish.yml` of tom_binaries (see `_agent_guidelines/reinstall_extension.md`).
+
 **Installing from the VS Code UI** is the same as the command line: the
 Extensions view's `…` menu, **Install from VSIX…**. It replaces the installed
 Tom AI extension of any version (same publisher and name) and asks to reload.
