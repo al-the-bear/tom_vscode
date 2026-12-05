@@ -1,6 +1,6 @@
 // D4rt Bridge - Generated file, do not edit
 // Test runner for tom_vscode_bridge
-// Generated: 2026-12-03T22:25:25.932010 by tom_d4rt_generator 1.68.0
+// Generated: 2026-12-05T03:26:05.373098 by tom_d4rt_generator 1.71.0
 
 // ignore_for_file: avoid_print
 
