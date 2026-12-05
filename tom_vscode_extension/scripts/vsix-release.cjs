@@ -32,6 +32,10 @@
  *   stays local. It always exits 0 (the script that packed it still
  *   succeeds); its last line says whether the release was updated.
  *
+ * After the latest release, the run's VSIX also go into the release of their
+ * version (`vscode-extension-v<version>`, package.json), and the download page
+ * is rebuilt from the version releases (scripts/vsix-versions.cjs).
+ *
  * No other check: build hosts may be on other tom_vscode commits, and the
  * layer's state is reported by the scripts themselves.
  */
@@ -261,7 +265,7 @@ function publish(opts, deps = {}) {
     const links = assets.map((a) => assetLink(a.name));
     log(`🚀 Release ${exists ? 'updated' : 'created'}: ${links.join(', ')}`);
     writeReadme(text, info, { run, gh, log, binariesRepo: deps.binariesRepo });
-    return { updated: true, created: !exists, link: links[0], links, assets: assets.map((a) => a.name), text };
+    return { updated: true, created: !exists, link: links[0], links, assets: assets.map((a) => a.name), text, uploads, notes };
 }
 
 /** The README in tom_binaries: committed and pushed in the checkout, else through the GitHub API. */
@@ -321,12 +325,23 @@ if (require.main === module) {
         process.exitCode = 0;
     } else if (cmd === 'publish') {
         try {
-            publish({
+            const result = publish({
                 vsix: argValues(argv, '--vsix'),
                 script: argValue(argv, '--script'),
                 precheck: argValue(argv, '--precheck'),
                 noRelease: argv.includes('--no-release'),
             });
+            if (result.updated) {
+                // eslint-disable-next-line global-require
+                const versions = require('./vsix-versions.cjs');
+                const gh = ghCommand();
+                const version = versions.readVersion();
+                const v = versions.publishVersion({ uploads: result.uploads, version, notesFile: result.notes }, { gh });
+                console.log(v.ok
+                    ? `🚀 Release ${v.tag} ${v.created ? 'created' : 'updated'}: ${result.uploads.map((u) => versions.assetUrl(v.tag, path.basename(u))).join(', ')}`
+                    : `⚠️  The release of version ${version} was not updated: ${v.error}.`);
+                versions.writeDownloadPage({ gh });
+            }
         } catch (e) {
             console.log(`⚠️  The release was not updated: ${e && e.message ? e.message : e}.`);
         }

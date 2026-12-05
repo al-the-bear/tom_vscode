@@ -328,8 +328,12 @@ extension updates:
 
 ### Installing the VSIX on another machine
 
-The latest VSIX files are downloads of the GitHub Release
-`vscode-extension-latest` of `al-the-bear/tom_binaries`. Take the one for the
+Every released version is on the **download page**,
+<https://al-the-bear.github.io/tom_binaries/> (the same as
+`vscode_extension/README.md` in `al-the-bear/tom_binaries`): the newest version
+first, each with one VSIX per platform. Each version is a GitHub Release of
+`al-the-bear/tom_binaries`, `vscode-extension-v<version>`, and the newest build
+is also the release `vscode-extension-latest`. The latest files, for the
 machine you install on:
 
 | Machine | Download |
@@ -352,12 +356,24 @@ tom_vscode checkout it builds from has no local change and no unpushed commit
 in with an account that may write to the repository; without it the script
 warns and the VSIX stays local.
 
+The same run puts its files into the release of the version in `package.json`
+(`vscode-extension-v<version>`; a rebuild of a version replaces its files) and
+rebuilds the download page from the version releases
+(`scripts/vsix-versions.cjs`, `node scripts/vsix-versions.cjs page` alone):
+`vscode_extension/README.md` and `docs/index.html` (GitHub Pages) in
+tom_binaries. Raise the version in `package.json` before a VSIX meant for
+others, so every published version keeps its own downloads.
+
+**Installing from the VS Code UI** is the same as the command line: the
+Extensions view's `…` menu, **Install from VSIX…**. It replaces the installed
+Tom AI extension of any version (same publisher and name) and asks to reload.
+
 Both installers end with the VSIX's path. Copy that file (or the download) to
 another machine and install it there (no checkout, Node or Dart needed):
 
 ```bash
 code --install-extension <path-to>/tom-ai-extension-<platform>.vsix   # a create_*_vsix VSIX
-code --install-extension <path-to>/tom-ai-extension-0.1.0.vsix        # compile_and_install
+code --install-extension <path-to>/tom-ai-extension-<version>.vsix    # compile_and_install
 ```
 
 What runs there depends on the binaries the VSIX carries for that machine's
@@ -859,7 +875,7 @@ source tree; they are not part of this documentation.
 | | |
 | --- | --- |
 | Name / publisher | `tom-ai-extension` (`@Tom`) · `peter-nicolai-alexis-kyaw` |
-| Version | 0.1.0 |
+| Version | 0.2.0 (every published VSIX raises it) |
 | VS Code engine | `^1.96.0` |
 | Node.js | ≥ 20 (targets v25) |
 | Tests | 200 test files (`npm test` runs every stage — the tools, services, utils, managers and handlers suites and the tool-coverage audit — and summarizes each) |

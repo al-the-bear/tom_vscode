@@ -239,6 +239,17 @@ runs `binaries-layer.cjs sync`, a refusal fatal (`TOM_LAYER_NO_SYNC=1` skips it;
 `create_all_vsix` syncs itself first). Tests: `vsixRelease.test.ts` (VR-1 –
 VR-6), `binariesLayer.test.ts` (BL-7, BL-13).
 
+**Versions and the download page.** After the latest release, the same run
+uploads its files into the release of the version in `package.json`,
+`vscode-extension-v<version>` (created the first time without GitHub's
+*latest* mark, `--clobber` after), and rebuilds the download page from every
+version release: `vscode_extension/README.md` and `docs/index.html` (GitHub
+Pages, https://al-the-bear.github.io/tom_binaries/) in tom_binaries, newest
+version first, committed by path and pushed (`scripts/vsix-versions.cjs`;
+`node scripts/vsix-versions.cjs page` rebuilds the page alone). Raise the
+version before a VSIX meant for others. Tests: `vsixVersions.test.ts`
+(VV-1 – VV-5).
+
 **One VSIX per platform.** Every `create_*_vsix` script sets
 `TOM_SPLIT_PLATFORMS=1` (with package-only; `install_extension.*` refuses it
 otherwise): after `bin/<platform>/` is filled (every platform's from the layer,
