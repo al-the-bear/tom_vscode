@@ -69,6 +69,8 @@ my-root/                        the root, marked by .tom/tom_root.yaml
     └── …                       your repositories go here
 ```
 
+Here is an overview diagram of the same structure:
+
 ![What the workspace setup creates: the root with its configuration, guidelines and the _ai agent state; a workspace folder with its own rules, a link to _ai and your repositories; how a quest window finds its folder; guidelines in three levels; settings in layers](images/intro_workspace_structure.png)
 
 **The root** is the top of the tree. It holds what every workspace below it shares:
