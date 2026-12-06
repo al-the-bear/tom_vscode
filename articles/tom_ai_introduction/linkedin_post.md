@@ -1,8 +1,8 @@
 # LinkedIn post: Tom AI, a cockpit for Claude in VS Code
 
-The post for LinkedIn, with the published Medium article at <https://alexiskyaw.medium.com/tom-ai-a-cockpit-for-claude-in-vs-code-15581c2161a2>. The image `images/tom_vscode_extension_logo.png` goes with it.
+The post for LinkedIn, with the published Medium article at <https://alexiskyaw.medium.com/tom-ai-a-cockpit-for-claude-in-vs-code-15581c2161a2>. The image `images/tom_vscode_extension_logo.png` goes with it. Posted on LinkedIn (shortened version) at <https://www.linkedin.com/feed/update/urn:li:share:7535270511728197632/>.
 
-The full text below is 3,707 characters; LinkedIn takes at most 3,000. The shortened version after it (2,727 characters) is the one to post.
+The full text below is 3,707 characters; LinkedIn takes at most 3,000. The shortened version after it (2,727 characters) is the one posted.
 
 ## Full text
 
@@ -42,7 +42,7 @@ Coming next: a tomspecs/SOM upgrade for full multi-version workflows and depende
 
 ---
 
-## Shortened version to post
+## Shortened version (posted)
 
 ---
 
