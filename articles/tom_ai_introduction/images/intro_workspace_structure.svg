@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="640" viewBox="0 0 1000 640" font-family="Helvetica, Arial, sans-serif">
+  <desc>The structure a workspace setup creates. The root folder holds .tom with tom_root.yaml (the marker) and the configuration, the root guidelines in _agent_guidelines, CLAUDE.md and AGENTS.md with the rules every workspace shares, and _ai, the agent state: a git repository of its own with the quests, roles and processes. Each workspace folder below the root holds its own AGENTS.md, a CLAUDE.md that imports the shared rules and its AGENTS.md, its own guidelines, an _ai entry that is a link to the root's _ai, and your code repositories. A quest's .code-workspace file sits in _ai/quests/quest and names ../../.., so opened through a workspace folder's _ai link it opens that workspace folder. Guidelines are read root first, then the workspace folder, then the project; a file of the same name lower down wins. The configuration is layered: defaults, user, root, workspace folder, quest, quest on this machine.</desc>
+  <metadata>
+    <tom:source xmlns:tom="urn:tom:diagram" format="mermaid"><![CDATA[
+flowchart TB
+  subgraph R["root folder (.tom/tom_root.yaml)"]
+    RT[".tom: configuration, schemas"]
+    RG["_agent_guidelines: rules every workspace shares"]
+    RC["CLAUDE.md, AGENTS.md"]
+    AI[("_ai: agent state, its own git repository")]
+    subgraph W["workspace folder"]
+      WC["CLAUDE.md imports the shared rules + AGENTS.md"]
+      WG["_agent_guidelines: this workspace's rules"]
+      WL["_ai -> link to the root's _ai"]
+      REP["your repositories"]
+    end
+  end
+  AI --> Q["quests/<quest>/: <quest>.code-workspace, overview, todos, notes, memory, history"]
+  WL -.-> AI
+  Q -- "folders: ../../.. opens the workspace folder" --> W
+]]></tom:source>
+  </metadata>
+  <defs>
+    <marker id="wa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#c06a12"/></marker>
+    <marker id="wb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2f6db5"/></marker>
+  </defs>
+  <rect width="1000" height="640" fill="#ffffff"/>
+  <text x="500" y="26" text-anchor="middle" font-size="18" font-weight="bold" fill="#222">What the workspace setup creates</text>
+
+  <!-- root -->
+  <rect x="20" y="46" width="600" height="574" rx="12" fill="#f6f9fe" stroke="#2f6db5" stroke-width="2"/>
+  <text x="36" y="70" font-size="15" font-weight="bold" fill="#1d4f8f">Root folder</text>
+  <text x="140" y="70" font-size="12" fill="#666">found by its marker .tom/tom_root.yaml</text>
+  <g font-size="12">
+    <rect x="36" y="84" width="270" height="56" rx="8" fill="#ffffff" stroke="#999"/>
+    <text x="48" y="104" font-weight="bold" fill="#333">.tom/</text>
+    <text x="48" y="122" fill="#444">tom_root.yaml, the configuration,</text>
+    <text x="48" y="136" fill="#444">document schemas</text>
+    <rect x="322" y="84" width="282" height="56" rx="8" fill="#ffffff" stroke="#999"/>
+    <text x="334" y="104" font-weight="bold" fill="#333">CLAUDE.md, AGENTS.md</text>
+    <text x="334" y="122" fill="#444">the rules for every workspace</text>
+    <text x="334" y="136" fill="#444">folder below this root</text>
+    <rect x="36" y="150" width="568" height="40" rx="8" fill="#ffffff" stroke="#999"/>
+    <text x="48" y="175" fill="#333"><tspan font-weight="bold">_agent_guidelines/</tspan>  the shared guidelines (workspace_agents.md, quests, todos, documentation, …)</text>
+  </g>
+
+  <!-- _ai -->
+  <rect x="36" y="202" width="568" height="150" rx="10" fill="#fdf1e4" stroke="#c06a12" stroke-width="2"/>
+  <text x="50" y="224" font-size="14" font-weight="bold" fill="#8a4a0c">_ai/  — the agent state, a git repository of its own</text>
+  <g font-size="12" fill="#222">
+    <text x="50" y="246"><tspan font-weight="bold">quests/&lt;quest&gt;/</tspan>  &lt;quest&gt;.code-workspace · overview · todos · notes ·</text>
+    <text x="50" y="262">memory · history (trails) · Q&amp;A journal · config (the quest's settings)</text>
+    <text x="50" y="286"><tspan font-weight="bold">roles/ · role-types/ · processes/ · aspect_guidelines/</tspan>  shared by every quest</text>
+    <text x="50" y="310"><tspan font-weight="bold">workspaces/</tspan>  optional: which quests a workspace shows</text>
+    <text x="50" y="336" fill="#666">versioned and synchronised on its own, so every machine and window sees the same quests</text>
+  </g>
+
+  <!-- workspace folder -->
+  <rect x="36" y="366" width="568" height="238" rx="10" fill="#e7f5ec" stroke="#2e8b57" stroke-width="2"/>
+  <text x="50" y="388" font-size="14" font-weight="bold" fill="#1e6b40">Workspace folder  (any depth below the root; several possible)</text>
+  <g font-size="12">
+    <rect x="50" y="400" width="264" height="56" rx="8" fill="#ffffff" stroke="#999"/>
+    <text x="62" y="420" font-weight="bold" fill="#333">CLAUDE.md</text>
+    <text x="62" y="438" fill="#444">imports the root's shared rules</text>
+    <text x="62" y="452" fill="#444">and this folder's AGENTS.md</text>
+    <rect x="326" y="400" width="264" height="56" rx="8" fill="#ffffff" stroke="#999"/>
+    <text x="338" y="420" font-weight="bold" fill="#333">AGENTS.md, _agent_guidelines/</text>
+    <text x="338" y="438" fill="#444">the rules of this workspace only</text>
+    <text x="338" y="452" fill="#444">(e.g. Dart, its projects)</text>
+    <rect x="50" y="466" width="264" height="56" rx="8" fill="#ffffff" stroke="#c06a12" stroke-dasharray="5 3"/>
+    <text x="62" y="486" font-weight="bold" fill="#8a4a0c">_ai  →  link to the root's _ai</text>
+    <text x="62" y="504" fill="#444">one agent state for every</text>
+    <text x="62" y="518" fill="#444">workspace folder of the root</text>
+    <rect x="326" y="466" width="264" height="56" rx="8" fill="#ffffff" stroke="#999"/>
+    <text x="338" y="486" font-weight="bold" fill="#333">.tom/</text>
+    <text x="338" y="504" fill="#444">this workspace's settings layer</text>
+    <text x="338" y="518" fill="#444">(empty to start with)</text>
+    <rect x="50" y="532" width="540" height="56" rx="8" fill="#ffffff" stroke="#2e8b57" stroke-width="2"/>
+    <text x="62" y="552" font-weight="bold" fill="#1e6b40">your repositories</text>
+    <text x="62" y="570" fill="#444">the code the quests work on; each project may add its own _agent_guidelines/</text>
+  </g>
+  <path d="M50,494 L28,494 L28,300 L32,300" fill="none" stroke="#c06a12" stroke-width="2" stroke-dasharray="6 3" marker-end="url(#wa)"/>
+
+  <!-- right column -->
+  <rect x="650" y="46" width="330" height="190" rx="12" fill="#ffffff" stroke="#c06a12" stroke-width="2"/>
+  <text x="664" y="70" font-size="14" font-weight="bold" fill="#8a4a0c">How a quest window finds its folder</text>
+  <g font-size="12" fill="#222">
+    <text x="664" y="94">A quest's file</text>
+    <text x="664" y="112" font-family="Menlo, monospace" font-size="11">_ai/quests/q/q.code-workspace</text>
+    <text x="664" y="132">names the folder</text>
+    <text x="664" y="150" font-family="Menlo, monospace" font-size="11">"folders": [{ "path": "../../.." }]</text>
+    <text x="664" y="172">Opened through a workspace folder's</text>
+    <text x="664" y="188">_ai link, ../../.. is that workspace</text>
+    <text x="664" y="204">folder: the window opens your code,</text>
+    <text x="664" y="220">with the quest's files beside it.</text>
+  </g>
+  <path d="M650,140 C628,300 640,420 608,470" fill="none" stroke="#2f6db5" stroke-width="2" marker-end="url(#wb)"/>
+
+  <rect x="650" y="256" width="330" height="170" rx="12" fill="#ffffff" stroke="#2e8b57" stroke-width="2"/>
+  <text x="664" y="280" font-size="14" font-weight="bold" fill="#1e6b40">Guidelines in three levels</text>
+  <g font-size="12" fill="#222">
+    <text x="664" y="304">1. the root: rules for every workspace</text>
+    <text x="664" y="324">2. the workspace folder: this group</text>
+    <text x="684" y="340">of repositories</text>
+    <text x="664" y="360">3. a project: one package</text>
+    <text x="664" y="384" fill="#666">read root first; a file of the same</text>
+    <text x="664" y="400" fill="#666">path lower down wins</text>
+  </g>
+
+  <rect x="650" y="446" width="330" height="174" rx="12" fill="#ffffff" stroke="#2f6db5" stroke-width="2"/>
+  <text x="664" y="470" font-size="14" font-weight="bold" fill="#1d4f8f">Settings in layers</text>
+  <g font-size="12" fill="#222">
+    <text x="664" y="494">defaults</text>
+    <text x="680" y="512">&lt; your user settings</text>
+    <text x="696" y="530">&lt; the root (.tom)</text>
+    <text x="712" y="548">&lt; the workspace folder (.tom)</text>
+    <text x="728" y="566">&lt; the quest</text>
+    <text x="744" y="584">&lt; the quest on this machine</text>
+    <text x="664" y="608" fill="#666">the Configuration Editor shows each layer</text>
+  </g>
+</svg>

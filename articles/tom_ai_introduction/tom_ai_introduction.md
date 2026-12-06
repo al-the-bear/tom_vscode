@@ -33,11 +33,69 @@ Then open an empty folder and run **@T: Setup New Workspace Folder** from the co
 - the roles and processes;
 - an `_ai` folder that will hold your quests.
 
-At the end it offers the introduction quest `tomai_introduction`, which walks you through the panels with small exercises.
+At the end it offers the introduction quest `tomai_introduction`, which walks you through the panels with small exercises. The next section explains what the setup has built.
 
 ![@T: Setup New Workspace Folder: choosing the kind of setup](images/shot_03_setup.png)
 
 *Screenshot 3: setting up a workspace.*
+
+## What the setup builds: the workspace structure
+
+A Tom workspace keeps three kinds of things apart:
+- **your code**, in its own repositories;
+- **the rules** the agents follow: instruction files and guidelines;
+- **the agent state**: the quests with their todos, notes, memory and the trails of every conversation.
+
+Each is versioned and shared in its own way, so the setup gives each its own place. With the first choice, *a new root with a first workspace folder*, you get this tree:
+
+```text
+my-root/                        the root, marked by .tom/tom_root.yaml
+├── .tom/                       tom_root.yaml, the configuration, document schemas
+├── CLAUDE.md, AGENTS.md        rules for everything below this folder
+├── _agent_guidelines/          the shared guidelines
+├── _ai/                        the agent state, a git repository of its own
+│   ├── quests/
+│   │   └── tomai_introduction/
+│   │       ├── tomai_introduction.code-workspace
+│   │       ├── overview.tomai_introduction.md
+│   │       ├── todos.tomai_introduction.todo.yaml
+│   │       └── notes/  memory/  history/  config/
+│   └── roles/  role-types/  processes/  aspect_guidelines/
+└── workspace/                  a workspace folder (the name you chose)
+    ├── CLAUDE.md, AGENTS.md
+    ├── _agent_guidelines/
+    ├── .tom/
+    ├── _ai  →  ../_ai          a link to the root's _ai, not a copy
+    └── …                       your repositories go here
+```
+
+![What the workspace setup creates: the root with its configuration, guidelines and the _ai agent state; a workspace folder with its own rules, a link to _ai and your repositories; how a quest window finds its folder; guidelines in three levels; settings in layers](images/intro_workspace_structure.png)
+
+**The root** is the top of the tree. It holds what every workspace below it shares:
+- the configuration, in `.tom/tom_vscode_extension.json`;
+- the instruction files and the shared guidelines;
+- the one `_ai` folder.
+
+The marker file `.tom/tom_root.yaml` is how the extension finds the root from wherever a window is opened. After the setup, open the configuration once and adapt what is specific to your machine. The setup offers that with **Open the configuration**.
+
+**A workspace folder** is a group of related repositories: a product with its packages, one client's projects, your tools. It has its own `AGENTS.md` and guidelines for the rules of that group only, such as a language's coding rules or the layout of its projects. A root can hold several workspace folders. Add one with the setup's choice *a workspace folder in an existing root*. Clone or create your repositories inside the workspace folder; Tom AI never moves your code.
+
+**`_ai` is the agent state.** It is a git repository of its own, kept apart from your code. You can push it to a private remote and pull it on another machine: every machine then sees the same quests and todos. Each workspace folder reaches it through a link, so all workspace folders of a root share one agent state.
+
+**A quest opens through its `.code-workspace` file.** Every quest has one in its folder, and all of them say the same thing: open the folder three levels up (`../../..`). Opened through a workspace folder's `_ai` link, that is the workspace folder itself. So the window shows your code, with the quest's files and panels beside it, and the quest belongs to the workspace folder it was opened through. You don't open these files by hand: *@T: Create New Quest* and QUEST MANAGEMENT open them for you, one window per quest.
+
+**The instruction files** follow how Claude Code reads them. Claude Code loads every `CLAUDE.md` from the working directory upwards. A workspace folder's `CLAUDE.md` imports the root's shared rules and the folder's own `AGENTS.md`, so a session gets both, each once. `AGENTS.md` is also the file other agents, such as Copilot, read.
+
+**Guidelines come in three levels.** The root's apply everywhere, the workspace folder's to its group of repositories, and a project's own `_agent_guidelines/` to one package. They are read root first; a file with the same path at a lower level wins.
+
+**Settings come in layers:** defaults, your user settings, the root, the workspace folder, the quest, and the quest on this machine. The Configuration Editor shows which layer a value comes from.
+
+**The other setups** fit other starting points:
+- *a standalone workspace folder* puts the root and the workspace into one folder: the simplest choice for a single project;
+- *a new root alone* prepares a root to add workspace folders to later;
+- *a clone of a workspace* rebuilds an existing workspace on another machine from its `repos.yaml`: the agent state, the repositories, and the links between them.
+
+When a new version of the extension brings updated guidelines, **@T: Update Workspace Guidelines** shows what changed, file by file. It updates them and keeps your own edits.
 
 ## The idea in one picture
 
