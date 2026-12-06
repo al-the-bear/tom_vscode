@@ -83,9 +83,9 @@ The **@CHAT** panel at the bottom is the conversation with Claude. Above the tex
 
 **Fresh** sends a prompt in a one-time session based on the current one. Use it for a side question that should not end up in the main conversation.
 
-![The @CHAT panel: profile, session, run and role above the prompt; the answer streaming below](images/shot_05_chat_panel.png)
+![The @CHAT panel: the model, the template, the session and the role above the prompt field](images/shot_05_chat_panel.png)
 
-*Screenshot 5: the @CHAT panel with an answer streaming in.*
+*Screenshot 5: the @CHAT panel.*
 
 A detail that matters more than it looks: every chat send goes through the queue too. Your hand-typed prompt and the agent's scheduled work share one history and one view of what is running. The **Logs** section below the chat shows the session's turns as prompt and answer pairs, and its live trail: every tool call as it happens.
 
@@ -122,9 +122,9 @@ The **todo panel** (@TOM TODO, and *Quest TODO* in the @WS panel) lists, filters
 
 From a todo you send it to Claude right away, queue it, or queue its whole group. A switch chooses where it goes in the queue (at the end, at the top, or next), and **Fresh** runs it in a new session.
 
-![The todo panel: a group of todos with their statuses, the detail form of one todo, and the Send / Queue buttons](images/shot_06_todo_panel.png)
+![The todo panel on the groups of all quests, with one todo's detail form open: title, description, status, priority, role, profile and the run buttons](images/shot_06_todo_panel.png)
 
-*Screenshot 6: the todo panel.*
+*Screenshot 6: the todo panel, one todo open.*
 
 ## The prompt queue: work that runs without you
 
@@ -134,9 +134,9 @@ The **Prompt Queue editor** is where the work is scheduled and watched. It has a
 - its stages: optional pre-prompts, the main prompt, follow-ups, each waiting for the previous answer;
 - the answers.
 
-![The Prompt Queue editor: a walk in progress, the todo it is on, the items waiting behind it](images/shot_07_prompt_queue.png)
+![The Prompt Queue editor: a walk over a todo group, the todos it has completed and the ones still to come](images/shot_07_prompt_queue.png)
 
-*Screenshot 7: the Prompt Queue editor with a walk running.*
+*Screenshot 7: the Prompt Queue editor with a walk over a todo group.*
 
 A **walk** is more careful than a loop:
 - Before each iteration it reads the todo file again. A todo another session finished meanwhile is skipped.
@@ -161,9 +161,9 @@ Items run in **sessions**, and a session has a lifetime:
 
 Some work has a shape. A specification goes through a blueprint, a review, a deepening and another review. An idea becomes a set of todos only after its open questions are settled. A **process** writes that shape down as data: phases, steps and sub-steps, each with a prompt, a role and a session, and at the end of every phase a **gate** with a checklist.
 
-![The PROCESS view: the run's position in its process, the current step, Proceed, and the documents the step asks you to review](images/shot_08_process_view.png)
+![The PROCESS view: the quest's runs, and for the selected run its process, phase, step and role, with Proceed in the action bar](images/shot_08_process_view.png)
 
-*Screenshot 8: the PROCESS view during a review step.*
+*Screenshot 8: the PROCESS view, a run at a quality gate.*
 
 The **PROCESS** view in the @TOM side bar shows where a run stands:
 - **Proceed** queues the current step's prompt in the run's lane; the run moves on when the step's work is done.
@@ -206,9 +206,9 @@ An unattended agent fails in one of two ways: it guesses where it should have as
 - **USER NOTIFICATIONS** in the @TOM INFO side bar lists what is directed at you, with a badge for the open questions.
 - **Telegram.** A quest can be connected to a Telegram bot. Questions, answers and notifications reach your phone, and you can answer from there.
 
-![The Q&A editor: open questions from three windows, one of them with choice buttons](images/shot_11_qa_editor.png)
+![The Q&A editor: the questions asked in the quest, one of them open with its choice buttons and the answer given](images/shot_11_qa_editor.png)
 
-*Screenshot 11: the Q&A editor with questions from several windows.*
+*Screenshot 11: the Q&A editor.*
 
 ## Several topics at once: one window per quest
 
@@ -231,9 +231,9 @@ So the views that matter work across windows:
 - **WINDOW STATUS** (@TOM WS) lists the windows with their quests, queues and builds.
 - **QUEST MANAGEMENT** lists the quests of the workspace and opens a quest's window by its name.
 
-![The RUNS view: the runs of four windows, two running, one waiting for the user, one paused](images/shot_12_runs_view.png)
+![The RUNS view: the runs of thirteen quest windows, most paused, one running, one waiting for an event; QUEST MANAGEMENT below](images/shot_12_runs_view.png)
 
-*Screenshot 12: the RUNS view across four windows.*
+*Screenshot 12: the RUNS view across thirteen windows, and QUEST MANAGEMENT.*
 
 A window can also hand work to another. One quest files todos in another quest, then puts a walk of those todos into the other window's queue, with a done notification that comes back when the walk is finished.
 
@@ -260,13 +260,13 @@ The **Extension Status Page** (*@T: Extension Status Page*, **Ctrl+Shift+8**) sh
 - the queue and the timers;
 - the Dart binaries.
 
-![The Extension Status Page: providers, profiles, servers, queue and binaries with their state](images/shot_13_status_page.png)
+![The Extension Status Page: every editor and page of the extension, with what it is for and a button to open it](images/shot_13_status_page.png)
 
-*Screenshot 13: the Extension Status Page.*
+*Screenshot 13: the Extension Status Page, its catalogue of editors and pages.*
 
 The **Configuration Editor** (*@T: Configuration Editor*) edits every setting with help for each. The configuration is layered: defaults, your user settings, the workspace root, the workspace folder, the quest, and the quest on this machine. The editor shows which layer a value comes from and writes into the layer you pick. One quest can use a different model, another template, its own Telegram chat, without touching the others.
 
-![The Configuration Editor: a setting with its value per layer and its help](images/shot_14_configuration_editor.png)
+![The Configuration Editor: settings with their value in each layer (defaults, user, root, workspace, quest, quest on this host) and the layer written into](images/shot_14_configuration_editor.png)
 
 *Screenshot 14: the Configuration Editor.*
 

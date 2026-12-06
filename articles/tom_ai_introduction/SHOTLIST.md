@@ -1,10 +1,10 @@
 # Screenshots for the Tom AI introduction
 
-The article [tom_ai_introduction.md](tom_ai_introduction.md) names 14 screenshots, `images/shot_NN_<name>.png`. Until they are taken, each of those files is a labelled placeholder (a dashed frame with the shot's number and description), so the document shows where every shot goes; overwrite it with the capture under the same name. The six diagrams (`images/intro_*.svg`, each with its PNG) are finished. This list says what each screenshot shows and how to set it up.
+The article [tom_ai_introduction.md](tom_ai_introduction.md) names 14 screenshots, `images/shot_NN_<name>.png`. Thirteen are real captures (dark theme, taken on 2026-12-06 from the running windows; private data such as Telegram ids and home paths cropped out). `shot_03_setup.png` is still a labelled placeholder: *@T: Setup New Workspace Folder* shows its pick only in a folder that is not set up yet, so take it in an empty folder and save it under the same name. The six diagrams (`images/intro_*.svg`, each with its PNG) are finished. This list says what each screenshot shows and how to set it up.
 
 ## How to take them
 
-- Use a light theme (the diagrams are light), a window of about 1600 × 1000 points, and macOS's *Shift+Cmd+4, Space* on the window: Medium scales images to 700 px wide, so crop to what the caption names.
+- The captures use a dark theme; keep it for a replacement so the shots match. Use a window of about 1600 × 1000 points, and macOS's *Shift+Cmd+4, Space* on the window: Medium scales images to 700 px wide, so crop to what the caption names.
 - Show real work, not empty panels. A quest with a few dozen todos, a walk running and one or two open questions looks best.
 - Hide personal data: no Telegram chat ids, no API keys, no customer names. Private quest names are fine to blur.
 - Save the PNG under the file name below; the article already links it.
