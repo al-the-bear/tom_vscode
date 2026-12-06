@@ -1,10 +1,10 @@
 # Screenshots for the Tom AI introduction
 
-The article [tom_ai_introduction.md](tom_ai_introduction.md) names 14 screenshots, `images/shot_NN_<name>.png`. Thirteen are real captures (dark theme, taken on 2026-12-06 from the running windows; private data such as Telegram ids and home paths cropped out). `shot_03_setup.png` is still a labelled placeholder: *@T: Setup New Workspace Folder* shows its pick only in a folder that is not set up yet, so take it in an empty folder and save it under the same name. The six diagrams (`images/intro_*.svg`, each with its PNG) are finished. This list says what each screenshot shows and how to set it up.
+The article [tom_ai_introduction.md](tom_ai_introduction.md) names 14 screenshots, `images/shot_NN_<name>.png`, all real captures (dark theme, taken on 2026-12-06 from the running windows; private data such as Telegram ids and home paths cropped out). The captures of a small area (`shot_04`, `shot_06`, `shot_08`, `shot_12`) are at the screen's resolution and sit on a transparent canvas 1600 px wide, so that Medium shows them at about the size of the real UI instead of stretching them over the full column. The six diagrams (`images/intro_*.svg`, each with its PNG) are finished. This list says what each screenshot shows and how to set it up. The LinkedIn post that announces the article is [linkedin_post.md](linkedin_post.md).
 
 ## How to take them
 
-- The captures use a dark theme; keep it for a replacement so the shots match. Use a window of about 1600 × 1000 points, and macOS's *Shift+Cmd+4, Space* on the window: Medium scales images to 700 px wide, so crop to what the caption names.
+- The captures use a dark theme; keep it for a replacement so the shots match. Use a window of about 1600 × 1000 points, and macOS's *Shift+Cmd+4, Space* on the window: Medium stretches every image wider than its column (about 680 px) to the full column, so crop to what the caption names. A capture of a small area goes, at the screen's resolution, onto a transparent canvas 1600 px wide.
 - Show real work, not empty panels. A quest with a few dozen todos, a walk running and one or two open questions looks best.
 - Hide personal data: no Telegram chat ids, no API keys, no customer names. Private quest names are fine to blur.
 - Save the PNG under the file name below; the article already links it.
