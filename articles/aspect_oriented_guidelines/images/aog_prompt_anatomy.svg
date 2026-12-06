@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="600" viewBox="0 0 1000 600" font-family="Helvetica, Arial, sans-serif">
+  <desc>The anatomy of a prompt. The system prompt, stable across a session and cached, holds: the root workspace's general rules (the cross-workspace rules, no aspects needed), the workspace folder's rules split into aspects so they are written once instead of in several AGENTS.md or CLAUDE.md files, and the quest's topic-specific guidelines chosen for the quest's goals. The user prompt, which changes with every prompt, usually holds: technology guidelines from the technical natures of the packages the task touches, guidelines from custom natures such as framework package or application package, the user's preferences (how much to explain, how often to ask, night mode), and guidelines set on a todo group or a single todo; then the task itself.</desc>
+  <metadata>
+    <tom:source xmlns:tom="urn:tom:diagram" format="mermaid"><![CDATA[
+flowchart TB
+  subgraph S["system prompt: stable, cached"]
+    S1["root: cross-workspace rules (no aspects)"]
+    S2["workspace folder: its rules, split into aspects"]
+    S3["quest: guidelines for the quest's goals"]
+  end
+  subgraph U["user prompt: changes per prompt"]
+    U1["technology: the natures of the packages touched"]
+    U2["custom natures: framework vs application package"]
+    U3["preferences: explanations, asking, night mode"]
+    U4["todo group / todo specific"]
+    U5["the task"]
+  end
+  S --> U
+]]></tom:source>
+  </metadata>
+  <rect width="1000" height="600" fill="#ffffff"/>
+  <text x="500" y="26" text-anchor="middle" font-size="18" font-weight="bold" fill="#222">What goes where in a prompt</text>
+
+  <rect x="30" y="46" width="600" height="250" rx="12" fill="#e8f0fb" stroke="#2f6db5" stroke-width="2"/>
+  <text x="46" y="70" font-size="15" font-weight="bold" fill="#1d4f8f">System prompt</text>
+  <text x="170" y="70" font-size="12" fill="#666">the same for every turn of a session · cached</text>
+  <g font-size="12">
+    <rect x="46" y="84" width="568" height="58" rx="8" fill="#ffffff" stroke="#2f6db5"/>
+    <text x="58" y="104" font-weight="bold" fill="#1d4f8f">1 · Root: the general rules</text>
+    <text x="58" y="122" fill="#333">cross-workspace rules every session needs: commit discipline, asking, ids, quests.</text>
+    <text x="58" y="136" fill="#666">Always the same, so they need no aspects.</text>
+    <rect x="46" y="150" width="568" height="58" rx="8" fill="#ffffff" stroke="#2f6db5"/>
+    <text x="58" y="170" font-weight="bold" fill="#1d4f8f">2 · Workspace folder: its rules, split into aspects</text>
+    <text x="58" y="188" fill="#333">written once in the library instead of repeated in several AGENTS.md / CLAUDE.md;</text>
+    <text x="58" y="202" fill="#666">each workspace names the choices it uses.</text>
+    <rect x="46" y="216" width="568" height="64" rx="8" fill="#ffffff" stroke="#2f6db5"/>
+    <text x="58" y="236" font-weight="bold" fill="#1d4f8f">3 · Quest: guidelines for the quest's goals</text>
+    <text x="58" y="254" fill="#333">a specification quest gets the specification process and review syntax,</text>
+    <text x="58" y="270" fill="#333">an extension quest the extension's build and test rules.</text>
+  </g>
+
+  <rect x="30" y="314" width="600" height="270" rx="12" fill="#e7f5ec" stroke="#2e8b57" stroke-width="2"/>
+  <text x="46" y="338" font-size="15" font-weight="bold" fill="#1e6b40">User prompt</text>
+  <text x="150" y="338" font-size="12" fill="#666">changes with every prompt · costs nothing extra to vary</text>
+  <g font-size="12">
+    <rect x="46" y="350" width="278" height="64" rx="8" fill="#ffffff" stroke="#2e8b57"/>
+    <text x="58" y="370" font-weight="bold" fill="#1e6b40">4 · Technology</text>
+    <text x="58" y="388" fill="#333">the natures of the packages the</text>
+    <text x="58" y="402" fill="#333">task touches: Dart, Flutter, TS …</text>
+    <rect x="336" y="350" width="278" height="64" rx="8" fill="#ffffff" stroke="#2e8b57"/>
+    <text x="348" y="370" font-weight="bold" fill="#1e6b40">5 · Custom natures</text>
+    <text x="348" y="388" fill="#333">your own package kinds: framework</text>
+    <text x="348" y="402" fill="#333">package vs application package</text>
+    <rect x="46" y="422" width="278" height="64" rx="8" fill="#ffffff" stroke="#2e8b57"/>
+    <text x="58" y="442" font-weight="bold" fill="#1e6b40">6 · Your preferences</text>
+    <text x="58" y="460" fill="#333">how much to explain, how often to</text>
+    <text x="58" y="474" fill="#333">ask, night mode (decide and log)</text>
+    <rect x="336" y="422" width="278" height="64" rx="8" fill="#ffffff" stroke="#2e8b57"/>
+    <text x="348" y="442" font-weight="bold" fill="#1e6b40">7 · Todo group, todo</text>
+    <text x="348" y="460" fill="#333">rules for one piece of work, e.g. a</text>
+    <text x="348" y="474" fill="#333">migration group's conventions</text>
+    <rect x="46" y="496" width="568" height="72" rx="8" fill="#fff8d6" stroke="#b89a00" stroke-width="2"/>
+    <text x="58" y="518" font-weight="bold" fill="#7a6600">The task itself</text>
+    <text x="58" y="536" fill="#333">the prompt, or the todo with its description and DONE WHEN</text>
+    <text x="58" y="554" fill="#666">the parts above are woven in before it, only those that apply</text>
+  </g>
+
+  <rect x="660" y="46" width="320" height="250" rx="12" fill="#ffffff" stroke="#999" stroke-width="2"/>
+  <text x="676" y="70" font-size="14" font-weight="bold" fill="#333">Why the split matters</text>
+  <g font-size="12" fill="#222">
+    <text x="676" y="96">The system prompt is cached: the</text>
+    <text x="676" y="114">model re-reads it cheaply on every turn.</text>
+    <text x="676" y="138">Change it, and the next turn reads the</text>
+    <text x="676" y="156">whole conversation once without the</text>
+    <text x="676" y="174">cache. So it holds what stays put for a</text>
+    <text x="676" y="192">session: the workspace and the quest.</text>
+    <text x="676" y="220">What changes from prompt to prompt —</text>
+    <text x="676" y="238">which packages, which preferences,</text>
+    <text x="676" y="256">which todo — goes into the user prompt,</text>
+    <text x="676" y="274">where varying it costs nothing extra.</text>
+  </g>
+  <rect x="660" y="314" width="320" height="270" rx="12" fill="#ffffff" stroke="#999" stroke-width="2"/>
+  <text x="676" y="338" font-size="14" font-weight="bold" fill="#333">Each aspect says where it goes</text>
+  <g font-size="12" fill="#222">
+    <text x="676" y="364" font-family="Menlo, monospace" font-size="11"># _ai/aspect_guidelines/dart/aspect.yaml</text>
+    <text x="676" y="382" font-family="Menlo, monospace" font-size="11">name: Dart</text>
+    <text x="676" y="398" font-family="Menlo, monospace" font-size="11">placement: system</text>
+    <text x="676" y="414" font-family="Menlo, monospace" font-size="11">default: packages</text>
+    <text x="676" y="444" font-family="Menlo, monospace" font-size="11"># night_mode/aspect.yaml</text>
+    <text x="676" y="462" font-family="Menlo, monospace" font-size="11">placement: user</text>
+    <text x="676" y="478" font-family="Menlo, monospace" font-size="11">choices:</text>
+    <text x="676" y="494" font-family="Menlo, monospace" font-size="11">&#160;&#160;- name: on</text>
+    <text x="676" y="510" font-family="Menlo, monospace" font-size="11">&#160;&#160;&#160;&#160;when: night-mode == "on"</text>
+    <text x="676" y="540" fill="#666">one folder per aspect, one Markdown</text>
+    <text x="676" y="558" fill="#666">file per choice</text>
+  </g>
+</svg>

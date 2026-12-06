@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="440" viewBox="0 0 1000 440" font-family="Helvetica, Arial, sans-serif">
+  <desc>A preference as an aspect: night mode. By day, the asking rules apply: when a decision is the user's, the agent asks and waits, or files the todo as decision-needed. At night the night mode choice is added to every user prompt (its condition: the chat variable night-mode is on): the agent does not ask; it takes the reversible, small-scope option a careful colleague would take, records each decision as a question block with the answer filled in, and offers prompts to change it. In the morning the user reads the decision log in the Q&amp;A editor and changes any decision with one click. The same mechanism carries other preferences: how much to explain, how often to ask.</desc>
+  <metadata>
+    <tom:source xmlns:tom="urn:tom:diagram" format="mermaid"><![CDATA[
+flowchart LR
+  D["day: ask and wait; decision-needed todos"] -->|"night-mode = on"| N["night: decide the reversible option, record ND-... blocks"]
+  N --> M["morning: the decision log in the Q&amp;A editor; change one with a click"]
+]]></tom:source>
+  </metadata>
+  <defs>
+    <marker id="nm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker>
+  </defs>
+  <rect width="1000" height="440" fill="#ffffff"/>
+  <text x="500" y="26" text-anchor="middle" font-size="18" font-weight="bold" fill="#222">A preference as an aspect: night mode</text>
+
+  <rect x="20" y="50" width="290" height="250" rx="12" fill="#fff8d6" stroke="#b89a00" stroke-width="2"/>
+  <text x="36" y="76" font-size="15" font-weight="bold" fill="#7a6600">☀ By day</text>
+  <g font-size="12" fill="#222">
+    <text x="36" y="102">The asking rules apply:</text>
+    <text x="36" y="126">• a decision that is yours: the</text>
+    <text x="48" y="142">agent asks, with the options and</text>
+    <text x="48" y="158">its recommendation, and waits</text>
+    <text x="36" y="182">• new work with an open question:</text>
+    <text x="48" y="198">filed as a decision-needed todo,</text>
+    <text x="48" y="214">which holds the queue</text>
+    <text x="36" y="246" fill="#666">Good when you are there to answer.</text>
+    <text x="36" y="264" fill="#666">Bad at 3 a.m.: one question stops</text>
+    <text x="36" y="280" fill="#666">a walk for hours.</text>
+  </g>
+
+  <rect x="355" y="50" width="290" height="250" rx="12" fill="#2b2f4a" stroke="#2b2f4a" stroke-width="2"/>
+  <text x="371" y="76" font-size="15" font-weight="bold" fill="#ffffff">☾ Night mode on</text>
+  <g font-size="12" fill="#e8e8f0">
+    <text x="371" y="102">The choice night_mode/on.md is</text>
+    <text x="371" y="118">added to every user prompt:</text>
+    <text x="371" y="142">• do not ask; do not file</text>
+    <text x="383" y="158">decision-needed todos</text>
+    <text x="371" y="182">• take the reversible, small-scope</text>
+    <text x="383" y="198">option a careful colleague would</text>
+    <text x="371" y="222">• record it: a question block with</text>
+    <text x="383" y="238">the answer filled in (ND-…), and</text>
+    <text x="383" y="254">a prompt to undo it</text>
+    <text x="371" y="280" fill="#aab">• stop only for the irreversible</text>
+  </g>
+
+  <rect x="690" y="50" width="290" height="250" rx="12" fill="#e7f5ec" stroke="#2e8b57" stroke-width="2"/>
+  <text x="706" y="76" font-size="15" font-weight="bold" fill="#1e6b40">☕ In the morning</text>
+  <g font-size="12" fill="#222">
+    <text x="706" y="102">The decision log is in the Q&amp;A</text>
+    <text x="706" y="118">editor:</text>
+    <text x="706" y="142" font-family="Menlo, monospace" font-size="10">❓ ND-alfa-3 — cache size:</text>
+    <text x="706" y="158" font-family="Menlo, monospace" font-size="10">- (a) 64 MB</text>
+    <text x="706" y="174" font-family="Menlo, monospace" font-size="10">- **(b)** 256 MB</text>
+    <text x="706" y="190" font-family="Menlo, monospace" font-size="10">Answer (night mode, agent): (b)</text>
+    <text x="706" y="220">Each decision has its options as</text>
+    <text x="706" y="236">buttons: one click queues the</text>
+    <text x="706" y="252">prompt that changes it.</text>
+  </g>
+  <line x1="310" y1="175" x2="351" y2="175" stroke="#555" stroke-width="2" marker-end="url(#nm)"/>
+  <line x1="645" y1="175" x2="686" y2="175" stroke="#555" stroke-width="2" marker-end="url(#nm)"/>
+
+  <rect x="20" y="320" width="960" height="100" rx="12" fill="#ffffff" stroke="#999" stroke-width="2"/>
+  <text x="36" y="344" font-size="14" font-weight="bold" fill="#333">Why this is an aspect, not a mode switch in the code</text>
+  <g font-size="12" fill="#222">
+    <text x="36" y="368">It is just a choice file with a condition (<tspan font-family="Menlo, monospace">when: night-mode == "on"</tspan>), switched for every window at once. The same mechanism</text>
+    <text x="36" y="386">carries every other preference: how much an answer explains (full or concise), how often to ask, how a review is written.</text>
+    <text x="36" y="404" fill="#666">Changing how the agent behaves at night means editing one Markdown file, not the extension.</text>
+  </g>
+</svg>

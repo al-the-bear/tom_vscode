@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="460" viewBox="0 0 1000 460" font-family="Helvetica, Arial, sans-serif">
+  <desc>One library for many workspaces, evolving over time. The guideline library (the root's guidelines, the aspect choices, the package types) feeds every workspace and quest: an extension workspace, a Dart framework workspace, a client's application workspace, a specification quest. Each takes its selection. When a prompt goes wrong because a rule was missing or unclear, the rule is fixed once in the library, and every workspace gets the better rule with its next prompt; a workspace template carries the library to new workspaces, and Update Workspace Guidelines brings an existing workspace up to date while keeping its own edits.</desc>
+  <metadata>
+    <tom:source xmlns:tom="urn:tom:diagram" format="mermaid"><![CDATA[
+flowchart LR
+  L["guideline library: root guidelines, aspects, package types"] --> W1["extension workspace"]
+  L --> W2["framework workspace"]
+  L --> W3["client app workspace"]
+  L --> W4["specification quest"]
+  W1 -. "a rule was missing: fix it once" .-> L
+  W3 -. "a better wording" .-> L
+]]></tom:source>
+  </metadata>
+  <defs>
+    <marker id="lb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2e8b57"/></marker>
+    <marker id="lo" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#c06a12"/></marker>
+  </defs>
+  <rect width="1000" height="460" fill="#ffffff"/>
+  <text x="500" y="26" text-anchor="middle" font-size="18" font-weight="bold" fill="#222">One library for many workspaces, getting better with use</text>
+
+  <rect x="350" y="170" width="300" height="130" rx="14" fill="#e7f5ec" stroke="#2e8b57" stroke-width="3"/>
+  <text x="500" y="200" text-anchor="middle" font-size="16" font-weight="bold" fill="#1e6b40">The guideline library</text>
+  <g font-size="12" fill="#222" text-anchor="middle">
+    <text x="500" y="226">root guidelines (the shared rules)</text>
+    <text x="500" y="246">aspects and their choices</text>
+    <text x="500" y="266">package types and custom natures</text>
+    <text x="500" y="288" fill="#666">versioned in git, one place to improve</text>
+  </g>
+
+  <g font-size="12">
+    <rect x="30" y="60" width="250" height="80" rx="10" fill="#e8f0fb" stroke="#2f6db5" stroke-width="2"/>
+    <text x="44" y="82" font-weight="bold" fill="#1d4f8f">VS Code extension workspace</text>
+    <text x="44" y="102" fill="#222">TypeScript, the extension's build</text>
+    <text x="44" y="120" fill="#666">Dart removed</text>
+    <rect x="720" y="60" width="250" height="80" rx="10" fill="#e8f0fb" stroke="#2f6db5" stroke-width="2"/>
+    <text x="734" y="82" font-weight="bold" fill="#1d4f8f">Dart framework workspace</text>
+    <text x="734" y="102" fill="#222">dart/packages, framework type</text>
+    <text x="734" y="120" fill="#666">publishing rules</text>
+    <rect x="30" y="330" width="250" height="80" rx="10" fill="#e8f0fb" stroke="#2f6db5" stroke-width="2"/>
+    <text x="44" y="352" font-weight="bold" fill="#1d4f8f">a client's application workspace</text>
+    <text x="44" y="372" fill="#222">dart/flutter, application type</text>
+    <text x="44" y="390" fill="#666">the client's own rules on top</text>
+    <rect x="720" y="330" width="250" height="80" rx="10" fill="#e8f0fb" stroke="#2f6db5" stroke-width="2"/>
+    <text x="734" y="352" font-weight="bold" fill="#1d4f8f">a specification quest</text>
+    <text x="734" y="372" fill="#222">the spec process, review syntax</text>
+    <text x="734" y="390" fill="#666">no code rules at all</text>
+  </g>
+  <line x1="380" y1="180" x2="280" y2="130" stroke="#2e8b57" stroke-width="2.5" marker-end="url(#lb)"/>
+  <line x1="620" y1="180" x2="720" y2="130" stroke="#2e8b57" stroke-width="2.5" marker-end="url(#lb)"/>
+  <line x1="380" y1="292" x2="280" y2="342" stroke="#2e8b57" stroke-width="2.5" marker-end="url(#lb)"/>
+  <line x1="620" y1="292" x2="720" y2="342" stroke="#2e8b57" stroke-width="2.5" marker-end="url(#lb)"/>
+  <path d="M160,140 C170,200 260,230 346,224" fill="none" stroke="#c06a12" stroke-width="2" stroke-dasharray="6 3" marker-end="url(#lo)"/>
+  <text x="70" y="196" font-size="11" fill="#8a4a0c">a rule was missing:</text>
+  <text x="70" y="210" font-size="11" fill="#8a4a0c">fix it once, here</text>
+  <path d="M840,330 C830,280 740,250 654,250" fill="none" stroke="#c06a12" stroke-width="2" stroke-dasharray="6 3" marker-end="url(#lo)"/>
+  <text x="820" y="286" font-size="11" fill="#8a4a0c">a clearer wording:</text>
+  <text x="820" y="300" font-size="11" fill="#8a4a0c">every workspace gains</text>
+  <text x="500" y="440" text-anchor="middle" font-size="12" fill="#666">A workspace template carries the library to new workspaces; Update Workspace Guidelines brings it to existing ones and keeps local edits.</text>
+</svg>

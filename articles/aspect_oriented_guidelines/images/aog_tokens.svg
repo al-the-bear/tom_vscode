@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="380" viewBox="0 0 1000 380" font-family="Helvetica, Arial, sans-serif">
+  <desc>The token budget, measured in one real workspace (December 2026, about four characters per token). The guideline documents total about 685,000 tokens: 69,000 in the root's guidelines, 141,000 in the workspace folder's, 475,000 in project guidelines. A prompt in the VS Code extension quest receives about 13,000: 3,700 of shared rules (the shared rules file and two AGENTS.md), 6,600 of aspect choices (the two guideline indexes, documentation, Dart, fleet, guideline authoring, the extension's build rules) and 2,900 of quest overview. Everything else is read on demand: each rule heading names its detail file, and the agent reads that file when the short rule leaves something open.</desc>
+  <metadata>
+    <tom:source xmlns:tom="urn:tom:diagram" format="mermaid"><![CDATA[
+xychart-beta
+  title "tokens"
+  x-axis ["all guideline documents", "one prompt's selection"]
+  bar [685000, 13200]
+]]></tom:source>
+  </metadata>
+  <rect width="1000" height="380" fill="#ffffff"/>
+  <text x="500" y="26" text-anchor="middle" font-size="18" font-weight="bold" fill="#222">How much of the guidelines a prompt actually carries</text>
+  <text x="500" y="46" text-anchor="middle" font-size="12" fill="#666">measured in one real workspace, about 4 characters per token</text>
+
+  <text x="30" y="90" font-size="13" font-weight="bold" fill="#333">All guideline documents: ≈ 685,000 tokens</text>
+  <rect x="30" y="100" width="94" height="40" fill="#2f6db5"/>
+  <rect x="124" y="100" width="193" height="40" fill="#6b9be0"/>
+  <rect x="317" y="100" width="653" height="40" fill="#b9cff0"/>
+  <g font-size="11" fill="#ffffff" font-weight="bold">
+    <text x="38" y="125">root 69k</text>
+    <text x="132" y="125">workspace folder 141k</text>
+  </g>
+  <text x="325" y="125" font-size="11" fill="#1d4f8f" font-weight="bold">project guidelines 475k</text>
+  <text x="30" y="160" font-size="11" fill="#666">far more than any context window; most of it matters only for a few tasks</text>
+
+  <text x="30" y="210" font-size="13" font-weight="bold" fill="#333">One prompt in the extension quest: ≈ 13,000 tokens</text>
+  <rect x="30" y="220" width="5" height="40" fill="#2e8b57"/>
+  <rect x="35" y="220" width="9" height="40" fill="#5cb37f"/>
+  <rect x="44" y="220" width="4" height="40" fill="#a8d8ba"/>
+  <g font-size="12" fill="#222">
+    <text x="60" y="236"><tspan fill="#2e8b57" font-weight="bold">■</tspan> shared rules 3,700 · <tspan fill="#5cb37f" font-weight="bold">■</tspan> aspect choices 6,600 · <tspan fill="#a8d8ba" font-weight="bold">■</tspan> quest overview 2,900</text>
+    <text x="60" y="254" fill="#666">drawn to the same scale as the bar above: under 2 % of it</text>
+  </g>
+
+  <rect x="30" y="284" width="940" height="80" rx="10" fill="#f4f4f4" stroke="#999"/>
+  <g font-size="12" fill="#222">
+    <text x="46" y="308">The rest is read on demand. A rule in the prompt is one short heading that names its detail file —</text>
+    <text x="46" y="326" font-family="Menlo, monospace" font-size="11">## [quest_todos.md § 3] Every id comes from tomAi_generateIdPrefix</text>
+    <text x="46" y="348">— and the agent opens the file only when the short rule leaves something open.</text>
+  </g>
+</svg>

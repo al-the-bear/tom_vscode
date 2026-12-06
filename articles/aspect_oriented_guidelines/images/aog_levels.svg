@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="520" viewBox="0 0 1000 520" font-family="Helvetica, Arial, sans-serif">
+  <desc>The levels that choose, lowest first; per aspect the highest level with a choice wins: the aspect's default, the workspace (workspace_aspects.md at the root and in a workspace folder), the quest's default, the window, the run, the role type, the role, the queue item, the todo. On each level an aspect has three states: don't add (inherit from below), remove (send nothing for this aspect, whatever the levels below chose), or a choice. An example follows the aspect question style: default full, the role reviewer chooses concise, the todo chooses full again, so the prompt gets full; and the aspect Dart: workspace packages, a todo touching a Flutter app chooses flutter.</desc>
+  <metadata>
+    <tom:source xmlns:tom="urn:tom:diagram" format="mermaid"><![CDATA[
+flowchart BT
+  D["aspect default"] --> W["workspace"] --> QD["quest default"] --> WI["window"] --> R["run"] --> RT["role type"] --> RO["role"] --> I["queue item"] --> T["todo"]
+]]></tom:source>
+  </metadata>
+  <defs>
+    <marker id="la" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2f6db5"/></marker>
+  </defs>
+  <rect width="1000" height="520" fill="#ffffff"/>
+  <text x="500" y="26" text-anchor="middle" font-size="18" font-weight="bold" fill="#222">Nine levels choose; per aspect, the highest choice wins</text>
+
+  <g font-size="13">
+    <rect x="40" y="440" width="300" height="34" rx="6" fill="#f4f4f4" stroke="#999"/><text x="54" y="462" fill="#333"><tspan font-weight="bold">aspect default</tspan>  in aspect.yaml</text>
+    <rect x="40" y="396" width="300" height="34" rx="6" fill="#f4f4f4" stroke="#999"/><text x="54" y="418" fill="#333"><tspan font-weight="bold">workspace</tspan>  workspace_aspects.md</text>
+    <rect x="40" y="352" width="300" height="34" rx="6" fill="#e8f0fb" stroke="#2f6db5"/><text x="54" y="374" fill="#333"><tspan font-weight="bold">quest default</tspan>  shared by the quest</text>
+    <rect x="40" y="308" width="300" height="34" rx="6" fill="#e8f0fb" stroke="#2f6db5"/><text x="54" y="330" fill="#333"><tspan font-weight="bold">window</tspan>  this machine's window</text>
+    <rect x="40" y="264" width="300" height="34" rx="6" fill="#e8f0fb" stroke="#2f6db5"/><text x="54" y="286" fill="#333"><tspan font-weight="bold">run</tspan>  a lane of the queue</text>
+    <rect x="40" y="220" width="300" height="34" rx="6" fill="#f3ecfa" stroke="#7a4fb0"/><text x="54" y="242" fill="#333"><tspan font-weight="bold">role type</tspan>  e.g. reviewer roles</text>
+    <rect x="40" y="176" width="300" height="34" rx="6" fill="#f3ecfa" stroke="#7a4fb0"/><text x="54" y="198" fill="#333"><tspan font-weight="bold">role</tspan>  e.g. code_reviewer</text>
+    <rect x="40" y="132" width="300" height="34" rx="6" fill="#e7f5ec" stroke="#2e8b57"/><text x="54" y="154" fill="#333"><tspan font-weight="bold">queue item</tspan>  this prompt</text>
+    <rect x="40" y="88" width="300" height="34" rx="6" fill="#e7f5ec" stroke="#2e8b57"/><text x="54" y="110" fill="#333"><tspan font-weight="bold">todo</tspan>  its guidelines: field</text>
+  </g>
+  <line x1="20" y1="470" x2="20" y2="96" stroke="#2f6db5" stroke-width="2" marker-end="url(#la)"/>
+  <text x="14" y="290" font-size="12" fill="#1d4f8f" transform="rotate(-90 14 290)" text-anchor="middle">wins over the levels below</text>
+  <text x="40" y="70" font-size="12" fill="#666">blue: where you work · purple: who works · green: what is worked on</text>
+
+  <rect x="380" y="88" width="590" height="120" rx="10" fill="#ffffff" stroke="#999" stroke-width="2"/>
+  <text x="396" y="112" font-size="14" font-weight="bold" fill="#333">Three states per aspect, on every level</text>
+  <g font-size="12" fill="#222">
+    <text x="396" y="136"><tspan font-weight="bold">Don't add</tspan> — no choice here: inherit what the levels below chose</text>
+    <text x="396" y="158"><tspan font-weight="bold">Remove</tspan> — send nothing for this aspect, whatever the levels below say</text>
+    <text x="396" y="180"><tspan font-weight="bold">A choice</tspan> — send this choice's text (or several choices of the aspect)</text>
+    <text x="396" y="200" fill="#666">a choice may be conditional: when: / remove_when: on chat variables or the prompt stage</text>
+  </g>
+
+  <rect x="380" y="226" width="590" height="248" rx="10" fill="#ffffff" stroke="#999" stroke-width="2"/>
+  <text x="396" y="250" font-size="14" font-weight="bold" fill="#333">Two aspects through the levels</text>
+  <g font-size="12">
+    <text x="396" y="276" font-weight="bold" fill="#1d4f8f">Question style</text>
+    <text x="396" y="296" fill="#222">default: full</text>
+    <text x="396" y="314" fill="#222">role code_reviewer: concise   (reviews are read quickly)</text>
+    <text x="396" y="332" fill="#222">todo "explain the release model": full   (the user wants detail)</text>
+    <text x="396" y="352" fill="#1e6b40" font-weight="bold">→ this prompt gets: full</text>
+
+    <text x="396" y="386" font-weight="bold" fill="#1d4f8f">Dart</text>
+    <text x="396" y="406" fill="#222">workspace: packages   (a workspace of Dart packages)</text>
+    <text x="396" y="424" fill="#222">todo on the Flutter app: flutter   (adds flutter analyze, app locks)</text>
+    <text x="396" y="444" fill="#1e6b40" font-weight="bold">→ this prompt gets: flutter; the next todo on a package: packages</text>
+    <text x="396" y="464" fill="#666">a TypeScript quest removes Dart at its quest default: no Dart rules at all</text>
+  </g>
+</svg>

@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="470" viewBox="0 0 1000 470" font-family="Helvetica, Arial, sans-serif">
+  <desc>The problem and the idea. Left: every workspace has its own CLAUDE.md or AGENTS.md, each a copy of the same rules with small differences (Dart rules, documentation rules, how to ask), so a fix in one never reaches the others, and every prompt carries the whole file whether it applies or not. Right: one library of guideline aspects, each aspect a dimension such as language, documentation, question style or night mode, each with choices; every workspace, quest, role and todo picks the choices it needs, and the prompt is assembled from that selection.</desc>
+  <metadata>
+    <tom:source xmlns:tom="urn:tom:diagram" format="mermaid"><![CDATA[
+flowchart LR
+  subgraph Today["copies per workspace"]
+    A1["workspace A: CLAUDE.md (Dart rules v3, docs rules, asking)"]
+    A2["workspace B: CLAUDE.md (Dart rules v2, docs rules v1)"]
+    A3["workspace C: AGENTS.md (Dart rules v3 + TS rules)"]
+  end
+  subgraph Aspects["one library of aspects"]
+    L["aspects: language, documentation, question style, night mode, ..."]
+  end
+  L -- "choices per workspace, quest, role, todo" --> P["each prompt: only what applies"]
+]]></tom:source>
+  </metadata>
+  <defs>
+    <marker id="pa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2e8b57"/></marker>
+  </defs>
+  <rect width="1000" height="470" fill="#ffffff"/>
+  <text x="500" y="26" text-anchor="middle" font-size="18" font-weight="bold" fill="#222">From copied rule files to one library of aspects</text>
+
+  <text x="230" y="60" text-anchor="middle" font-size="14" font-weight="bold" fill="#8a2a1c">Today, in most setups</text>
+  <g font-size="12">
+    <rect x="30" y="74" width="400" height="92" rx="8" fill="#fdecea" stroke="#b8402f" stroke-width="2"/>
+    <text x="42" y="94" font-weight="bold" fill="#8a2a1c">workspace A — CLAUDE.md (2,400 lines)</text>
+    <text x="42" y="114" fill="#333">Dart rules v3 · docs rules · how to ask · commit rules</text>
+    <text x="42" y="132" fill="#333">· test rules · project map · the old Flutter notes</text>
+    <text x="42" y="152" fill="#8a2a1c">every prompt carries all of it</text>
+    <rect x="30" y="178" width="400" height="74" rx="8" fill="#fdecea" stroke="#b8402f" stroke-width="2"/>
+    <text x="42" y="198" font-weight="bold" fill="#8a2a1c">workspace B — CLAUDE.md</text>
+    <text x="42" y="218" fill="#333">Dart rules v2 (copied last spring) · docs rules v1</text>
+    <text x="42" y="238" fill="#8a2a1c">the fix made in A never arrived here</text>
+    <rect x="30" y="264" width="400" height="74" rx="8" fill="#fdecea" stroke="#b8402f" stroke-width="2"/>
+    <text x="42" y="284" font-weight="bold" fill="#8a2a1c">workspace C — AGENTS.md</text>
+    <text x="42" y="304" fill="#333">Dart rules v3 + TypeScript rules, in one file</text>
+    <text x="42" y="324" fill="#8a2a1c">a TypeScript task still reads every Dart rule</text>
+  </g>
+  <text x="30" y="372" font-size="12" fill="#666">Copies drift apart, fixes stay local, and the context window</text>
+  <text x="30" y="388" font-size="12" fill="#666">fills with rules that do not apply to the task at hand.</text>
+
+  <line x1="460" y1="210" x2="530" y2="210" stroke="#2e8b57" stroke-width="3" marker-end="url(#pa)"/>
+
+  <text x="760" y="60" text-anchor="middle" font-size="14" font-weight="bold" fill="#1e6b40">With aspect-oriented guidelines</text>
+  <rect x="545" y="74" width="430" height="200" rx="10" fill="#e7f5ec" stroke="#2e8b57" stroke-width="2"/>
+  <text x="560" y="96" font-size="13" font-weight="bold" fill="#1e6b40">One library: aspects, each with choices</text>
+  <g font-size="12">
+    <rect x="560" y="108" width="196" height="44" rx="6" fill="#ffffff" stroke="#2e8b57"/>
+    <text x="570" y="126" font-weight="bold" fill="#333">language</text><text x="570" y="142" fill="#444">dart: packages | flutter</text>
+    <rect x="764" y="108" width="196" height="44" rx="6" fill="#ffffff" stroke="#2e8b57"/>
+    <text x="774" y="126" font-weight="bold" fill="#333">documentation</text><text x="774" y="142" fill="#444">rules | none</text>
+    <rect x="560" y="160" width="196" height="44" rx="6" fill="#ffffff" stroke="#2e8b57"/>
+    <text x="570" y="178" font-weight="bold" fill="#333">question style</text><text x="570" y="194" fill="#444">full | concise</text>
+    <rect x="764" y="160" width="196" height="44" rx="6" fill="#ffffff" stroke="#2e8b57"/>
+    <text x="774" y="178" font-weight="bold" fill="#333">night mode</text><text x="774" y="194" fill="#444">on | (off)</text>
+    <rect x="560" y="212" width="400" height="44" rx="6" fill="#ffffff" stroke="#2e8b57" stroke-dasharray="5 3"/>
+    <text x="570" y="230" font-weight="bold" fill="#333">… package types, commit style, review style, …</text><text x="570" y="246" fill="#444">every rule written once, improved in one place</text>
+  </g>
+  <rect x="545" y="292" width="430" height="96" rx="10" fill="#e8f0fb" stroke="#2f6db5" stroke-width="2"/>
+  <text x="560" y="314" font-size="13" font-weight="bold" fill="#1d4f8f">Each prompt gets its selection</text>
+  <text x="560" y="336" font-size="12" fill="#222">the workspace, the quest, the role, the run and the todo</text>
+  <text x="560" y="354" font-size="12" fill="#222">each choose per aspect; the last one wins</text>
+  <text x="560" y="376" font-size="12" fill="#666">a TypeScript todo gets the TypeScript rules, not the Dart ones</text>
+  <text x="500" y="440" text-anchor="middle" font-size="12" fill="#666">Aspect: a dimension of the rules that cuts across workspaces and tasks · Choice: one text for that dimension</text>
+</svg>

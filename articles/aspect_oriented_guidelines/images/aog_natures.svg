@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="500" viewBox="0 0 1000 500" font-family="Helvetica, Arial, sans-serif">
+  <desc>Natures pick the technology guidelines. A todo names the packages it works on. Each package has natures: its language and the standard natures the build tools detect (Dart package, Flutter app, TypeScript extension), plus custom natures the workspace gives it (framework package, application package, server). Each nature maps to package-type guidelines and to choices of language aspects. The prompt gets the union, once each: a todo on a framework Dart package gets the Dart package rules and the framework rules (public API, versioning, publishing); a todo on a Flutter application gets the Flutter rules and the application rules (locks, i18n, authorization); a TypeScript todo gets no Dart rules at all.</desc>
+  <metadata>
+    <tom:source xmlns:tom="urn:tom:diagram" format="mermaid"><![CDATA[
+flowchart LR
+  T["todo: scope.projects"] --> P1["tom_core_kernel: dart, dart_package, custom: framework"]
+  T --> P2["tom_forge_app: dart, flutter_app, custom: application"]
+  P1 --> G1["Dart packages rules + framework rules"]
+  P2 --> G2["Flutter rules + application rules"]
+  G1 --> U["user prompt: the union, each text once"]
+  G2 --> U
+]]></tom:source>
+  </metadata>
+  <defs>
+    <marker id="na" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker>
+  </defs>
+  <rect width="1000" height="500" fill="#ffffff"/>
+  <text x="500" y="26" text-anchor="middle" font-size="18" font-weight="bold" fill="#222">Natures choose the technology guidelines (planned)</text>
+
+  <rect x="20" y="60" width="200" height="150" rx="10" fill="#fff8d6" stroke="#b89a00" stroke-width="2"/>
+  <text x="34" y="84" font-size="14" font-weight="bold" fill="#7a6600">The todo</text>
+  <text x="34" y="108" font-size="12" fill="#222">names its packages:</text>
+  <text x="34" y="130" font-size="11" font-family="Menlo, monospace" fill="#222">scope:</text>
+  <text x="34" y="146" font-size="11" font-family="Menlo, monospace" fill="#222">&#160;&#160;projects:</text>
+  <text x="34" y="162" font-size="11" font-family="Menlo, monospace" fill="#222">&#160;&#160;- tom_core_kernel</text>
+  <text x="34" y="178" font-size="11" font-family="Menlo, monospace" fill="#222">&#160;&#160;- tom_forge_app</text>
+
+  <g font-size="12">
+    <rect x="270" y="50" width="300" height="104" rx="10" fill="#e8f0fb" stroke="#2f6db5" stroke-width="2"/>
+    <text x="284" y="72" font-weight="bold" fill="#1d4f8f">tom_core_kernel</text>
+    <text x="284" y="94" fill="#222">language: Dart</text>
+    <text x="284" y="112" fill="#222">detected nature: dart_package</text>
+    <text x="284" y="130" fill="#7a4fb0" font-weight="bold">custom nature: framework</text>
+    <text x="284" y="146" fill="#666">(set in the workspace's build configuration)</text>
+    <rect x="270" y="176" width="300" height="104" rx="10" fill="#e8f0fb" stroke="#2f6db5" stroke-width="2"/>
+    <text x="284" y="198" font-weight="bold" fill="#1d4f8f">tom_forge_app</text>
+    <text x="284" y="220" fill="#222">language: Dart</text>
+    <text x="284" y="238" fill="#222">detected nature: flutter_app</text>
+    <text x="284" y="256" fill="#7a4fb0" font-weight="bold">custom nature: application</text>
+  </g>
+  <line x1="220" y1="120" x2="266" y2="104" stroke="#555" stroke-width="2" marker-end="url(#na)"/>
+  <line x1="220" y1="160" x2="266" y2="222" stroke="#555" stroke-width="2" marker-end="url(#na)"/>
+
+  <g font-size="12">
+    <rect x="620" y="44" width="360" height="66" rx="8" fill="#e7f5ec" stroke="#2e8b57"/>
+    <text x="632" y="64" font-weight="bold" fill="#1e6b40">dart / packages</text>
+    <text x="632" y="82" fill="#222">dart analyze, the tests with testkit, no path</text>
+    <text x="632" y="98" fill="#222">overrides, publish before you depend on it</text>
+    <rect x="620" y="118" width="360" height="66" rx="8" fill="#f3ecfa" stroke="#7a4fb0"/>
+    <text x="632" y="138" font-weight="bold" fill="#5a3590">package type: framework</text>
+    <text x="632" y="156" fill="#222">public API stability, semantic versions,</text>
+    <text x="632" y="172" fill="#222">documented exports, consumers move after you</text>
+    <rect x="620" y="192" width="360" height="66" rx="8" fill="#e7f5ec" stroke="#2e8b57"/>
+    <text x="632" y="212" font-weight="bold" fill="#1e6b40">dart / flutter</text>
+    <text x="632" y="230" fill="#222">the packages rules plus flutter analyze,</text>
+    <text x="632" y="246" fill="#222">flutter test, the app's pubspec.lock</text>
+    <rect x="620" y="266" width="360" height="66" rx="8" fill="#f3ecfa" stroke="#7a4fb0"/>
+    <text x="632" y="286" font-weight="bold" fill="#5a3590">package type: application</text>
+    <text x="632" y="304" fill="#222">texts through the resources (i18n), UI</text>
+    <text x="632" y="320" fill="#222">authorization, the application locks</text>
+  </g>
+  <line x1="570" y1="90" x2="616" y2="78" stroke="#555" stroke-width="2" marker-end="url(#na)"/>
+  <line x1="570" y1="120" x2="616" y2="150" stroke="#555" stroke-width="2" marker-end="url(#na)"/>
+  <line x1="570" y1="216" x2="616" y2="224" stroke="#555" stroke-width="2" marker-end="url(#na)"/>
+  <line x1="570" y1="246" x2="616" y2="296" stroke="#555" stroke-width="2" marker-end="url(#na)"/>
+
+  <rect x="20" y="352" width="960" height="130" rx="12" fill="#ffffff" stroke="#999" stroke-width="2"/>
+  <text x="36" y="376" font-size="14" font-weight="bold" fill="#333">The prompt gets the union, each text once</text>
+  <g font-size="12" fill="#222">
+    <text x="36" y="400">• A language aspect marked <tspan font-family="Menlo, monospace">package_bound</tspan> is sent only when a package of the todo asks for it: a TypeScript todo gets no Dart rules,</text>
+    <text x="48" y="418">even in a workspace full of Dart.</text>
+    <text x="36" y="442">• Custom natures are yours: give packages kinds that matter in your codebase (framework, application, server, generated) and</text>
+    <text x="48" y="460">attach a guideline to each kind. The build tools already know the standard natures; the custom ones live in the build configuration.</text>
+  </g>
+</svg>
