@@ -364,6 +364,14 @@ rebuilds the download page from the version releases
 tom_binaries. Raise the version in `package.json` before a VSIX meant for
 others, so every published version keeps its own downloads.
 
+**A release that changes a published schema** publishes it into the schema tree
+of tom_binaries (its `schemas/README.md` holds the rules): the flow-facet schema
+of the process definitions, `process-flow`, which this extension owns. The
+schema's `$id` is set to the raw URL of its new version (a new minor for an
+additive change, a new major for a breaking one); then, in a clone of
+tom_binaries, `python3 schemas/publish_schema.py --id process-flow --version
+<major>.<minor> --source <the schema file>`, pushed with `tom_push_binaries`.
+
 The extension is also on the **Visual Studio Marketplace** (publisher
 `peter-nicolai-alexis-kyaw`): every version release is published there by the
 workflow `tomai_publish.yml` of tom_binaries (see `_agent_guidelines/reinstall_extension.md`). Its details page is [MARKETPLACE.md](MARKETPLACE.md), the users' overview the VSIX carries as its readme.
