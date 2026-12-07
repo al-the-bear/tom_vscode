@@ -780,8 +780,9 @@ data (`qtGetAspects`) a fresh `qtAspects`, the @CHAT panel a fresh
 `chatAspects`. A todo's own choice is in the todo file, whose watcher reloads
 the todo views.
 
-**The @CHAT role dropdown** (ANTHROPIC/LLM, gsel6; `utils/chatPanelRole.ts`)
-is the item role of the panel's sends: the send runs inside
+**The @CHAT panel's role** (ANTHROPIC/LLM, gsel6; `utils/chatPanelRole.ts`),
+picked in the target flow of each send (`utils/chatTargetFlow.ts`), is the
+item role of the panel's sends: the send runs inside
 `runWithQueueRole({itemRole})`, so its tools, guideline levels and `${role}`
 follow it ahead of the step role and the chat variable, which stays as it is.
 What the panel queues with its own target, or because its session is busy,

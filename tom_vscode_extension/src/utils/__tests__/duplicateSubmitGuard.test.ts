@@ -79,7 +79,8 @@ describe('duplicate guard: Queue and Send', () => {
         const { w, posted } = chatPanel();
         const doc = w.document;
         doc.getElementById('anthropic-text').value = 'Do it';
-        const count = (type: string): number => posted.filter((m) => m.type === type).length;
+        // A message through the target flow (chatTargetFlow) counts as the one it carries.
+        const count = (type: string): number => posted.filter((m) => m.type === type || (m.type === 'chatTargetFlow' && (m.then as { type?: string })?.type === type)).length;
         for (const [sel, type] of [
             ['[data-action="addToQueue"][data-id="anthropic"]', 'addToQueue'],
             ['[data-action="addToQueuePanelTarget"][data-id="anthropic"]', 'addToQueue'],

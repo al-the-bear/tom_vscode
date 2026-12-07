@@ -13,10 +13,11 @@
  *        with the queue's default template; with the panel's target they take the panel's run, session, profile
  *        and template; Queue next goes through enqueueNext, pending; queueAdded names the section and slot; the
  *        Logs actions go to the chat panel's runSessionAction
- *   CB-14 the action rows (vscimpb151): ANTHROPIC/LLM — Save to Queue and Queue next (the default run) before the
- *        Session and Run fields (label above, value a link), Send, Stop and the two panel-target queue buttons after them; the new
- *        "Queue next with this panel's session and run" posts addToQueue with next and usePanelTarget; every action
- *        button an icon button; the Run select narrow, its options without a "Run:" prefix
+ *   CB-14 the action rows (vscimpb151): ANTHROPIC/LLM — Save to Queue and Queue next (the default run) before Send,
+ *        Stop and the panel-target queue buttons; no session, run or role field: Send, the panel-target buttons and its
+ *        control item go through the target flow (chatTargetFlow), the default-run buttons do not; Send reusable
+ *        prompt titled so; "Queue next" with the panel's target posts addToQueue with next and usePanelTarget; every
+ *        action button an icon button; the host runs the flow, then the message, and reports a closed flow as not sent
  *   CB-15 the host's run switch (vscimpb151): switching the ANTHROPIC/LLM run selects Run default, that run's
  *        default session, created when missing
  *   CB-6 Queue next (+ and the send-between icon) posts addToQueue with next, on Anthropic, nothing pinned
@@ -76,12 +77,23 @@ type Win = any;
 const open: Win[] = [];
 afterEach(() => { while (open.length) { open.pop().close(); } });
 
+/** The types of the messages that went through the target picker flow, in order. */
+const flowed: string[] = [];
+function unwrapFlow(m: Record<string, unknown>): Record<string, unknown> {
+    if (m.type !== 'chatTargetFlow') { return m; }
+    const then = m.then as Record<string, unknown>;
+    flowed.push(String(then.type));
+    return then;
+}
+
 function chatPanel(expanded: string[] = ['anthropic']): { w: Win; posted: Array<Record<string, unknown>> } {
     const html = media('chatPanel', 'index.html').replace(/<script[\s\S]*?<\/script>/g, '');
     const w = new JSDOM(html, { runScripts: 'outside-only' }).window as Win;
     open.push(w);
     const posted: Array<Record<string, unknown>> = [];
-    w.acquireVsCodeApi = () => ({ postMessage: (m: Record<string, unknown>) => posted.push(JSON.parse(JSON.stringify(m))), setState: () => undefined, getState: () => ({ expanded, pinned: [] }) });
+    // A message sent through the target picker flow (chatTargetFlow) counts as the message it carries; `flowed` keeps
+    // the types that went through it.
+    w.acquireVsCodeApi = () => ({ postMessage: (m: Record<string, unknown>) => posted.push(unwrapFlow(JSON.parse(JSON.stringify(m)))), setState: () => undefined, getState: () => ({ expanded, pinned: [] }) });
     w.__INIT__ = {};
     w.eval(media('shared', 'accordion.js') + '\n;\n' + media('chatPanel', 'main.js'));
     return { w, posted };
@@ -211,7 +223,7 @@ describe('chat sends and the queue buttons', () => {
         assert.ok(top.querySelector('.codicon-add') && top.querySelector('.codicon-arrow-up'), '+ and the arrow up (the top)');
         assert.ok(topPanel.querySelector('.codicon-account') && topPanel.querySelector('.codicon-arrow-up'), 'the panel\'s session and the arrow up');
         assert.match(top.title, /default run \(default@default\)/);
-        assert.match(topPanel.title, /this panel(&#39;|')s session and run/);
+        assert.match(topPanel.title, /asks where: the last choice or a run, the role, the session in that run/);
         // Beside Save to Queue and Queue next.
         const actions = [...doc.querySelectorAll('[data-id="anthropic"][data-action^="addToQueue"]')].map((b: Win) => b.getAttribute('data-action'));
         assert.deepEqual(actions, ['addToQueue', 'addToQueueTop', 'addToQueueNext', 'addToQueuePanelTarget', 'addToQueueTopPanelTarget', 'addToQueueNextPanelTarget']);
@@ -225,9 +237,11 @@ describe('chat sends and the queue buttons', () => {
         assert.equal(m.anthropicProfileId, undefined, 'the queue\'s profile and session');
         pauseOver(w);
         doc.getElementById('anthropic-text').value = 'On top, mine';
+        flowed.length = 0;
         topPanel.click();
         const m2 = posted.filter((x) => x.type === 'addToQueue').pop() as Record<string, unknown>;
         assert.deepEqual([m2.top, m2.usePanelTarget, m2.anthropicProfileId], [true, true, 'opus-direct']);
+        assert.deepEqual(flowed, ['addToQueue'], 'the panel-target button asks where first (chatTargetFlow)');
     });
 
     test('CB-7: Keep per prompt slot', () => {
@@ -276,7 +290,7 @@ describe('chat sends and the queue buttons', () => {
         const w = new JSDOM(html, { runScripts: 'outside-only' }).window as Win;
         open.push(w);
         const posted: Array<Record<string, unknown>> = [];
-        w.acquireVsCodeApi = () => ({ postMessage: (m: Record<string, unknown>) => posted.push(m), setState: () => undefined, getState: () => undefined });
+        w.acquireVsCodeApi = () => ({ postMessage: (m: Record<string, unknown>) => posted.push(unwrapFlow(m)), setState: () => undefined, getState: () => undefined });
         const longLine = 'word '.repeat(60).trim();
         const prompt = `First line of the prompt\n${longLine}\nthird line`;
         const answer = `# Answer\n\n${'x'.repeat(700)}\nTHE-END`;
@@ -323,7 +337,7 @@ describe('chat sends and the queue buttons', () => {
         const w = new JSDOM(html, { runScripts: 'outside-only' }).window as Win;
         open.push(w);
         const posted: Array<Record<string, unknown>> = [];
-        w.acquireVsCodeApi = () => ({ postMessage: (m: Record<string, unknown>) => posted.push(m), setState: () => undefined, getState: () => undefined });
+        w.acquireVsCodeApi = () => ({ postMessage: (m: Record<string, unknown>) => posted.push(unwrapFlow(m)), setState: () => undefined, getState: () => undefined });
         const base = { type: 'normal', transport: 'anthropic', template: '(none)', anthropicProfileId: 'opus-direct', session: 'chat', chatSource: 'panel', createdAt: new Date().toISOString() };
         const items = [
             { ...base, id: 'c1', status: 'chat', originalText: 'running prompt', expandedText: 'running prompt', chatActive: true },
@@ -390,7 +404,7 @@ describe('chat sends and the queue buttons', () => {
         fire({ type: 'anthropicStatus', text: 'Still working' });
         assert.match(status(), /Still working/, 'status updates of the running send still show');
         fire({ type: 'anthropicResult', text: 'done', turnsUsed: 1, toolCallCount: 0 });
-        assert.equal(sendBtn.title, 'Send to Anthropic', 'ended by its result');
+        assert.match(sendBtn.title, /^Send to Anthropic — asks where/, 'ended by its result');
     });
 
     test('CB-9: a busy session', () => {
@@ -403,7 +417,7 @@ describe('chat sends and the queue buttons', () => {
         doc.querySelector('[data-action="send"][data-id="anthropic"]').click();
         assert.match(sendBtn.title, /A prompt is running/, 'sending');
         fire({ type: 'anthropicNotSent', message: 'Not sent: session walk is busy.' });
-        assert.equal(sendBtn.title, 'Send to Anthropic', 'free again');
+        assert.match(sendBtn.title, /^Send to Anthropic — asks where/, 'free again');
         assert.equal(text.value, 'one', 'not sent: the text stays even in an unkept slot');
         assert.match(doc.getElementById('anthropic-status')?.textContent ?? doc.body.textContent, /Not sent: session walk is busy\./);
         doc.querySelector('[data-action="send"][data-id="anthropic"]').click();
@@ -437,7 +451,7 @@ describe('chat sends and the queue buttons', () => {
         const posted: Array<Record<string, unknown>> = [];
         let saved: Record<string, unknown> = { expanded: ['anthropic'], pinned: [], queuePending: {} };
         w.acquireVsCodeApi = () => ({
-            postMessage: (m: Record<string, unknown>) => posted.push(JSON.parse(JSON.stringify(m))),
+            postMessage: (m: Record<string, unknown>) => posted.push(unwrapFlow(JSON.parse(JSON.stringify(m)))),
             setState: (v: Record<string, unknown>) => { saved = JSON.parse(JSON.stringify(v)); },
             getState: () => saved,
         });
@@ -539,12 +553,15 @@ describe('chat sends and the queue buttons', () => {
             .map((el: Win) => (el.id === `${section}-run` ? 'RUN' : el.getAttribute('data-action')));
         const a = actions('anthropic');
         const at = (x: string): number => a.indexOf(x);
-        for (const x of ['addToQueue', 'addToQueueNext', 'pickChatRunSession', 'send', 'cancel', 'addToQueuePanelTarget', 'addToQueueNextPanelTarget']) {
+        for (const x of ['addToQueue', 'addToQueueNext', 'send', 'cancel', 'addToQueuePanelTarget', 'addToQueueNextPanelTarget', 'addControlItemPanelTarget']) {
             assert.ok(at(x) >= 0, `${x} in ${a.join(', ')}`);
         }
-        assert.equal(at('RUN'), -1, 'no run field of its own: run and session are one link');
-        assert.ok(at('addToQueue') < at('pickChatRunSession') && at('addToQueueNext') < at('pickChatRunSession'), 'the default-run buttons first');
-        for (const x of ['send', 'cancel', 'addToQueuePanelTarget', 'addToQueueNextPanelTarget']) { assert.ok(at(x) > at('pickChatRunSession'), `${x} after the session`); }
+        assert.equal(at('RUN'), -1, 'no run field of its own');
+        assert.equal(at('pickChatRunSession'), -1, 'no session field: the target is asked at each send');
+        assert.equal(w.document.getElementById('anthropic-session-link'), null);
+        assert.equal(w.document.getElementById('anthropic-role'), null, 'no role dropdown');
+        assert.ok(at('addToQueue') < at('send') && at('addToQueueNext') < at('send'), 'the default-run buttons first');
+        for (const x of ['cancel', 'addToQueuePanelTarget', 'addToQueueNextPanelTarget']) { assert.ok(at(x) > at('send'), `${x} after Send`); }
         assert.equal(w.document.querySelector('[data-section="copilot"]'), null, 'no Copilot subpanel');
         // Every action button an icon button.
         for (const section of ['anthropic']) {
@@ -557,26 +574,28 @@ describe('chat sends and the queue buttons', () => {
         w.document.querySelector('[data-action="addToQueueNextPanelTarget"][data-id="anthropic"]').click();
         const m = posted.filter((x) => x.type === 'addToQueue').pop() as Record<string, unknown>;
         assert.deepEqual([m.next, m.usePanelTarget, m.anthropicProfileId, m.transport, m.section], [true, true, 'opus-direct', 'anthropic', 'anthropic']);
-        // The session: a field, its label above, its value a link naming the session and its run.
-        w.dispatchEvent(new w.MessageEvent('message', { data: { type: 'chatRuns', options: [{ run: 'default', label: 'default' }, { run: 'collab', label: 'collab — the subject' }], selected: { anthropic: 'collab' }, windowRun: 'default' } }));
-        assert.equal(w.document.getElementById('anthropic-run'), null, 'the ANTHROPIC/LLM run is part of its session link');
-        const fieldOf = (el: Win): [string, string] => [el.parentElement.className, el.parentElement.querySelector('.chat-field-label').textContent];
-        assert.deepEqual(fieldOf(w.document.getElementById('anthropic-session-link')), ['chat-field', 'Session']);
-        w.dispatchEvent(new w.MessageEvent('message', { data: { type: 'anthropicSession', name: 'work@collab', label: 'work@collab', tooltip: 'Session work@collab' } }));
-        assert.equal(w.document.getElementById('anthropic-session-name').textContent, 'work@collab', 'one text: the session and its run');
-        assert.match(w.document.getElementById('anthropic-session-link').title, /click to pick the run, then the session in it/);
+        // What asks where it goes (chatTargetFlow): Send, Send reusable prompt, the panel-target buttons and its control
+        // item; the default-run buttons do not.
+        assert.match(w.document.getElementById('anthropic-send-btn').title, /asks where: the last choice or a run, the role, the session in that run/);
+        flowed.length = 0;
         posted.length = 0;
-        w.document.getElementById('anthropic-session-link').click();
-        assert.deepEqual(posted.map((m: Win) => [m.type]), [['pickChatRunSession']]);
+        w.document.querySelector('[data-action="addToQueue"][data-id="anthropic"]').click();
+        w.document.querySelector('[data-action="addToQueueNext"][data-id="anthropic"]').click();
+        assert.deepEqual(flowed, [], 'the default run: queued at once');
+        w.document.querySelector('[data-action="addControlItemPanelTarget"][data-id="anthropic"]').click();
+        w.document.getElementById('anthropic-send-btn').click();
+        assert.deepEqual(flowed, ['addControlItem', 'sendAnthropic']);
+        assert.match(w.document.querySelector('[data-action="sendReusablePrompt"][data-id="anthropic"]').title, /^Send reusable prompt$/);
         assert.equal(w.document.querySelector('select#anthropic-run, #copilot-run'), null, 'no run dropdown, no run link of its own');
-        assert.match(media('chatPanel', 'style.css'), /\.chat-link \{ color: var\(--vscode-textLink-foreground\); text-decoration: underline; cursor: pointer;/, 'marked clickable');
-        assert.match(src('handlers', 'chatPanel-handler.ts'), /case 'pickChatRun':[\s\S]{0,800}showQuickPick\([\s\S]{0,600}this\._setChatRun\(section, picked\.run\)/, 'the host picks and switches');
-        // The session link's flow: the run, then the session in that run, both set together.
+        // The host: the flow runs, then the message as it came; closed, nothing runs and a send is reported not sent.
         const flow = src('handlers', 'chatPanel-handler.ts');
-        const block = flow.slice(flow.indexOf("case 'pickChatRunSession':"), flow.indexOf("case 'pickAnthropicSession':"));
-        assert.match(block, /showQuickPick\([\s\S]{0,400}1\. the run/);
-        assert.match(block, /pickAgentSdkSession\(\{[\s\S]{0,200}run,/, 'the sessions of that run');
-        assert.match(block, /if \(picked === undefined\) \{ break; \}\s*if \(run !== current\) \{ await this\._setChatRun\('anthropic', run\); \}\s*await setChatSessionFor/, 'nothing changes before both are chosen');
+        const block = flow.slice(flow.indexOf("case 'chatTargetFlow':"), flow.indexOf('private async _pickChatTarget('));
+        assert.match(block, /if \(await this\._pickChatTarget\(flow, chatTargetActionName\(then\)\)\) \{\s*await handleMessage\(then\);\s*\} else if \(then\.type === 'sendAnthropic' \|\| then\.type === 'sendReusablePrompt'\) \{[\s\S]{0,200}anthropicNotSent/);
+        const pick = flow.slice(flow.indexOf('private async _pickChatTarget('), flow.indexOf('private async _pickChatTarget(') + 4000);
+        assert.match(pick, /if \(step1\.value === LAST_CHOICE\) \{ return true; \}/, 'the last choice: one click');
+        assert.match(pick, /if \(flow === 'run'\) \{/, 'the control item: the run only');
+        assert.match(pick, /chatTargetRoleOptions\([\s\S]{0,300}if \(!step2\) \{ return false; \}[\s\S]{0,200}pickAgentSdkSession\(\{[\s\S]{0,200}run,/, 'the role, then the session in that run');
+        assert.match(pick, /if \(session === undefined\) \{ return false; \}\s*if \(run !== current\) \{ await this\._setChatRun\('anthropic', run\); \}\s*await setChatSessionFor[\s\S]{0,200}chatRoleKey\(quest\), step2\.value \|\| undefined\)/, 'nothing changes before all three are chosen');
     });
 
     test('CB-15: the run switch selects the run\'s default session', () => {

@@ -58,6 +58,7 @@ import type { AnthropicProfile, AnthropicConfiguration } from '../types/anthropi
 import { QuestRefreshService } from '../services/quest-refresh-service';
 import { resolveProfileTools } from '../tools/tool-executors';
 import { chatSessionFor, pickAgentSdkSession, sessionsFolder, setChatSessionFor } from './sessionPicker';
+import { CHAT_TARGET_FLOWS, LAST_CHOICE, chatTargetActionName, chatTargetRoleOptions, chatTargetRunOptions, chatTargetStepTitle, type ChatTargetFlow } from '../utils/chatTargetFlow';
 import { createSession, ensureRunDefaultSession, readSession } from '../services/agentSdkSessionStore';
 import { canonicalSessionName, runQueueSession, runSessionName } from '../utils/runSessions';
 import { chatDraftsOnRunDefault, isRunDefaultChoice, resolveRunDefaultChoice, runDefaultLabel, RUN_DEFAULT_CHOICE } from '../utils/runDefaultChoice';
@@ -383,8 +384,7 @@ class ChatPanelViewProvider implements vscode.WebviewViewProvider {
         // A queue item waiting for its background work: shown here too, with the same choices.
 
         // Handle messages from the webview
-        webviewView.webview.onDidReceiveMessage(
-            async (message) => {
+        const handleMessage = async (message: any): Promise<void> => {
                 // The Logs section's viewer (prefixed with 'qlog').
                 if (typeof message?.type === 'string' && message.type.startsWith('qlog')) {
                     await handleQuestLogsMessage(message, webviewView.webview);
@@ -469,10 +469,6 @@ class ChatPanelViewProvider implements vscode.WebviewViewProvider {
                     case 'getChatAspects':
                         this.postChatAspects();
                         break;
-                    case 'setChatRole':
-                        await this._context.workspaceState.update(chatRoleKey(WsPaths.getWorkspaceQuestId()), typeof message.role === 'string' && message.role ? message.role : undefined);
-                        this.postChatAspects();
-                        break;
                     case 'openRoleEditor': {
                         const role = this._chatRole();
                         await vscode.commands.executeCommand('tomAi.editor.roles', role ? { role } : undefined);
@@ -483,36 +479,6 @@ class ChatPanelViewProvider implements vscode.WebviewViewProvider {
                         // Writes the level, then refreshes every view showing it (this panel included).
                         await handleAspectPickerMessage(message);
                         break;
-                    case 'pickChatRunSession': {
-                        // The ANTHROPIC/LLM subpanel's session link: its run and its session are set together — the
-                        // run (the current one marked), then the session in that run (its sessions, Run default, the
-                        // panel's own, or a new one named in the run). Dismissing either step changes nothing.
-                        const quest = WsPaths.getWorkspaceQuestId();
-                        const { runs, windowRun, subjects } = this._questRuns();
-                        const current = this._chatRun('anthropic');
-                        const runPick = await vscode.window.showQuickPick(
-                            chatRunOptions(runs, windowRun, subjects).map((o) => ({ label: `${o.run === current ? '$(check) ' : ''}${o.label}`, run: o.run })),
-                            { title: 'Session of the ANTHROPIC/LLM subpanel — 1. the run', placeHolder: `Now: ${this._panelSession()} (run ${current})` },
-                        );
-                        if (!runPick) { break; }
-                        const run = effectiveChatRun(runPick.run, runs);
-                        try { ensureRunDefaultSession(sessionsFolder(quest), run); } catch { /* made by the first send */ }
-                        const picked = await pickAgentSdkSession({
-                            questId: quest,
-                            current: run === current ? this._chatSessionChoice() : RUN_DEFAULT_CHOICE,
-                            run,
-                            runDefaultLabel: runDefaultLabel(runQueueSession(this._runSettings(run).defaultAgentSdkSession, run)),
-                            title: `Session of the ANTHROPIC/LLM subpanel — 2. the session in run ${run}`,
-                            defaultLabel: `The panel's own session (${ANTHROPIC_CHAT_SESSION_KEY})`,
-                        });
-                        if (picked === undefined) { break; }
-                        if (run !== current) { await this._setChatRun('anthropic', run); }
-                        await setChatSessionFor(this._context.workspaceState, quest, picked);
-                        this._sendChatRuns();
-                        this._sendChatSession(true);
-                        this.postChatAspects();
-                        break;
-                    }
                     case 'pickAnthropicSession': {
                         const quest = WsPaths.getWorkspaceQuestId();
                         const picked = await pickAgentSdkSession({
@@ -764,11 +730,79 @@ class ChatPanelViewProvider implements vscode.WebviewViewProvider {
                     case 'loadDrafts':
                         await this._loadDrafts();
                         break;
+                    // Send, Send reusable prompt, the queue buttons with the panel's target and its control item ask
+                    // where they go first (utils/chatTargetFlow.ts); the message then runs as it came.
+                    case 'chatTargetFlow': {
+                        const then = message.then;
+                        const flow = then && typeof then.type === 'string' ? CHAT_TARGET_FLOWS[then.type] : undefined;
+                        if (!flow) { break; }
+                        if (await this._pickChatTarget(flow, chatTargetActionName(then))) {
+                            await handleMessage(then);
+                        } else if (then.type === 'sendAnthropic' || then.type === 'sendReusablePrompt') {
+                            // The webview set itself to "sending": tell it nothing was sent.
+                            void this._view?.webview.postMessage({ type: 'anthropicNotSent', message: 'Not sent: the target picker was closed.' });
+                        }
+                        break;
+                    }
                 }
-            },
-            undefined,
-            this._context.subscriptions
+        };
+        webviewView.webview.onDidReceiveMessage(handleMessage, undefined, this._context.subscriptions);
+    }
+
+    /**
+     * The target picker flow of the ANTHROPIC/LLM subpanel (utils/chatTargetFlow.ts): 1. the last choice or a run,
+     * 2. the role (the run's default role or a role), 3. the session in that run (its default, another or a new one).
+     * The `run` flow (the control item) asks step 1 only. What is picked becomes the panel's target (its run, role and
+     * session), which the message then runs with. Escape at any step: false, nothing changed.
+     */
+    private async _pickChatTarget(flow: ChatTargetFlow, action: string): Promise<boolean> {
+        const quest = WsPaths.getWorkspaceQuestId();
+        const { runs, windowRun, subjects } = this._questRuns();
+        const current = this._chatRun('anthropic');
+        const defaultRoleOf = (run: string): string => {
+            try {
+                const queue = (require('../managers/promptQueueManager.js') as typeof import('../managers/promptQueueManager')).PromptQueueManager.instance;
+                return (queue?.runQueueSettings(run) as { defaultRole?: string } | undefined)?.defaultRole ?? '';
+            } catch { return ''; }
+        };
+        const step1 = await vscode.window.showQuickPick(
+            chatTargetRunOptions({ session: this._panelSession(), run: current, role: this._chatRole(), runDefaultRole: defaultRoleOf(current) }, chatRunOptions(runs, windowRun, subjects), flow),
+            { title: chatTargetStepTitle(action, 1), placeHolder: 'Last choice, or the run', matchOnDescription: true },
         );
+        if (!step1) { return false; }
+        if (step1.value === LAST_CHOICE) { return true; }
+        const run = effectiveChatRun(step1.value, runs);
+        if (flow === 'run') {
+            if (run !== current) { await this._setChatRun('anthropic', run); }
+            this._sendChatRuns();
+            this._sendChatSession(true);
+            this.postChatAspects();
+            return true;
+        }
+        let roles: string[] = [];
+        try { roles = listRoleNames(WsPaths.ai('roles')); } catch { roles = []; }
+        const step2 = await vscode.window.showQuickPick(
+            chatTargetRoleOptions(roles, this._chatRole(), defaultRoleOf(run)),
+            { title: chatTargetStepTitle(action, 2, run), placeHolder: 'The role it runs as' },
+        );
+        if (!step2) { return false; }
+        try { ensureRunDefaultSession(sessionsFolder(quest), run); } catch { /* made by the first send */ }
+        const session = await pickAgentSdkSession({
+            questId: quest,
+            current: run === current ? this._chatSessionChoice() : RUN_DEFAULT_CHOICE,
+            run,
+            runDefaultLabel: runDefaultLabel(runQueueSession(this._runSettings(run).defaultAgentSdkSession, run)),
+            title: chatTargetStepTitle(action, 3, run),
+            defaultLabel: `The panel's own session (${ANTHROPIC_CHAT_SESSION_KEY})`,
+        });
+        if (session === undefined) { return false; }
+        if (run !== current) { await this._setChatRun('anthropic', run); }
+        await setChatSessionFor(this._context.workspaceState, quest, session);
+        await this._context.workspaceState.update(chatRoleKey(quest), step2.value || undefined);
+        this._sendChatRuns();
+        this._sendChatSession(true);
+        this.postChatAspects();
+        return true;
     }
 
     /**

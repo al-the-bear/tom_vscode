@@ -244,7 +244,8 @@ describe('saved prompts: the pages', () => {
         ]);
         posted.splice(0);
         click('sendReusablePrompt');
-        const sent = posted.filter((m) => m.type === 'sendReusablePrompt');
+        // Through the target flow: the host asks where, then sends it.
+        const sent = posted.filter((m) => m.type === 'chatTargetFlow').map((m) => m.then as Record<string, unknown>).filter((m) => m.type === 'sendReusablePrompt');
         assert.equal(sent.length, 1);
         assert.equal(sent[0].reusableId, 'b.prompt.md');
         assert.equal(sent[0].section, 'anthropic');

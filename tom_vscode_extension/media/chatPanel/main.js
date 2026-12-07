@@ -129,7 +129,7 @@ function getReusablePromptControlsHtml(sectionId) {
     '<select id="' + sectionId + '-reusable-file" class="reusable-prompt-file" title="Reusable prompt file"><option value="">(File)</option></select>' +
     '<button class="icon-btn" data-action="previewReusablePrompt" data-id="' + sectionId + '" title="Preview in overlay"><span class="codicon codicon-open-preview"></span></button>' +
         '<button class="icon-btn" data-action="openReusablePromptExternal" data-id="' + sectionId + '" title="Open in MD viewer"><span class="codicon codicon-link-external"></span></button>' +
-        '<button class="icon-btn" data-action="sendReusablePrompt" data-id="' + sectionId + '" title="Send reusable prompt to this section"><span class="codicon codicon-send"></span></button>' +
+        '<button class="icon-btn" data-action="sendReusablePrompt" data-id="' + sectionId + '" title="Send reusable prompt"><span class="codicon codicon-send"></span></button>' +
         '<button class="icon-btn" data-action="copyReusablePrompt" data-id="' + sectionId + '" title="Copy reusable prompt into this tab"><span class="codicon codicon-copy"></span></button>' +
         '<button class="icon-btn" data-action="openReusablePrompt" data-id="' + sectionId + '" title="Open reusable prompt file in editor"><span class="codicon codicon-edit"></span></button>' +
         '<button class="icon-btn" data-action="saveReusablePrompt" data-id="' + sectionId + '" title="Save current tab as reusable prompt"><span class="codicon codicon-save"></span></button>';
@@ -372,12 +372,12 @@ function renderChatRunSelects() {
 }
 
 /*
- * The role dropdown and the guideline buttons (gsel6; design
+ * The panel's role and the guideline buttons (gsel6; design
  * role_and_guideline_selector.vscode_extension.md R-3, L-7, P-5, AS-3).
  *
- * - The role dropdown (ANTHROPIC/LLM): the role of the panel's sends, their
- *   item role. *Run default* leaves the role to the step, the run's default
- *   and the chat variable. A change goes to the host at once (setChatRole).
+ * - The role (ANTHROPIC/LLM): the role of the panel's sends, their item role,
+ *   picked in the target flow of each send (utils/chatTargetFlow.ts); kept
+ *   here for the guideline levels of the panel's role.
  * - The guideline buttons (both subpanels): the item level of the panel's
  *   sends, kept by the host per quest until changed (aspectChoose, level
  *   `chat`). A dot when the panel chose something, the effective selection
@@ -395,7 +395,6 @@ function applyChatAspects(msg) {
         aspects: msg.aspects && Array.isArray(msg.aspects.sections) ? msg.aspects : null,
         panels: msg.panels || {},
     };
-    renderChatRoleSelect();
     renderChatAspectButtons();
 }
 /** The levels of a subpanel's send: quest default, window, its run, its role's type and role, its own (the item). */
@@ -412,22 +411,6 @@ function chatAspectLevels(section) {
 function chatAspectView(section) {
     var p = chatAspectPicker();
     return p && chatAspectsState.aspects ? p.view(chatAspectsState.aspects, chatAspectLevels(section), 'item') : null;
-}
-function renderChatRoleSelect() {
-    var sel = document.getElementById('anthropic-role');
-    if (!sel) { return; }
-    var current = chatAspectsState.role;
-    var roles = chatAspectsState.roles.slice();
-    if (current && roles.indexOf(current) < 0) { roles.push(current); }
-    sel.innerHTML = '<option value="">Run default</option>' + roles.map(function(r) {
-        return '<option value="' + escapeAttr(r) + '"' + (r === current ? ' selected' : '') + '>' + escapeAttr(r) + '</option>';
-    }).join('');
-    sel.value = current;
-    sel.title = 'Role of this panel\'s sends: ' + (current || 'Run default (the step\'s, the run\'s default or the chat variable)') + '. The run\'s chat variable role is not changed.';
-    sel.onchange = function() {
-        chatAspectsState.role = sel.value;
-        vscode.postMessage({ type: 'setChatRole', role: sel.value });
-    };
 }
 function renderChatAspectButtons() {
     var p = chatAspectPicker();
@@ -513,25 +496,18 @@ function getSectionContent(id) {
                 '<button class="icon-btn" data-action="addToQueueNext" data-id="anthropic" title="Queue next — in the default run (default@default), sent next, with the prompt queue&#39;s profile, session and default template; when a repeating item is sending, between its iterations"><span class="codicon codicon-add"></span><span class="codicon codicon-debug-step-out"></span></button>' +
                 // Add control item (pefix11): the queue editor's + Control item flow, into the default run.
                 '<button class="icon-btn" data-action="addControlItem" data-id="anthropic" title="Add control item — in the default run: start, pause, interrupt or resume a run, silence or lift the silence, notify you, wait (for a todo, a run, a barrier, a time, your Continue), or set a variable, a guideline choice or night mode, proceed a run, refresh the quest, send to another quest; never sent to a model"><span class="codicon codicon-add"></span><span class="codicon codicon-zap"></span></button>' +
-                // Agent SDK session: the button names the session the panel sends in; a click opens VS Code's picker
-                // (pick / new / based on). A run switch selects the run's default session (vscimpb151).
-                // Session and run in one field: the session the panel sends in, `<session>@<run>`, its label above, the
-                // link below; a click goes through the run, then the session in that run (or a new one): pickChatRunSession.
-                // The run this subpanel is on (vscimpb48): its session in that run, its chat variables, its queued items.
-                '<span class="chat-field"><span class="chat-field-label">Session</span>' +
-                    '<a href="#" id="anthropic-session-link" class="chat-link session-link" data-action="pickChatRunSession" data-id="anthropic" title="Agent SDK session and its run — click to pick the run, then the session in it (or a new one)"><span id="anthropic-session-name" class="session-name">chat</span></a></span>' +
-                // The role of this subpanel's sends (gsel6): their item role; the run's chat variable is untouched.
-                '<select id="anthropic-role" class="chat-compact-select chat-role-select" title="Role of this panel&#39;s sends"><option value="">Run default</option></select>' +
+                // Where the sends below go is asked at each click (utils/chatTargetFlow.ts): the last choice or a run,
+                // the role, then the session in that run; no session or role field of their own.
                 // The guideline button (gsel6): the item level of this subpanel's sends, sticky until changed.
                 '<span id="anthropic-aspects-slot" class="chat-aspects-slot"></span>' +
                 // What uses the panel's session and run: Send, Stop, and the two queue buttons with the panel's target.
-                '<button class="icon-btn primary" id="anthropic-send-btn" data-action="send" data-id="anthropic" title="Send to Anthropic"><span class="codicon codicon-send"></span></button>' +
+                '<button class="icon-btn primary" id="anthropic-send-btn" data-action="send" data-id="anthropic" title="Send to Anthropic — asks where: the last choice or a run, the role, the session in that run"><span class="codicon codicon-send"></span></button>' +
                 '<button class="icon-btn" data-action="cancel" data-id="anthropic" title="Stop current Anthropic turn"><span class="codicon codicon-debug-stop"></span></button>' +
-                '<button class="icon-btn" data-action="addToQueuePanelTarget" data-id="anthropic" title="Save to Queue with this panel&#39;s session, run, profile and template"><span class="codicon codicon-account"></span><span class="codicon codicon-list-ordered"></span></button>' +
-                '<button class="icon-btn" data-action="addToQueueTopPanelTarget" data-id="anthropic" title="Queue on top with this panel&#39;s session and run — at the front of the panel&#39;s run&#39;s queue, behind the item running, with its profile and template"><span class="codicon codicon-account"></span><span class="codicon codicon-arrow-up"></span></button>' +
-                '<button class="icon-btn" data-action="addToQueueNextPanelTarget" data-id="anthropic" title="Queue next with this panel&#39;s session and run — sent next in the panel&#39;s run, with its profile and template; when a repeating item of that run is sending, between its iterations"><span class="codicon codicon-account"></span><span class="codicon codicon-debug-step-out"></span></button>' +
+                '<button class="icon-btn" data-action="addToQueuePanelTarget" data-id="anthropic" title="Save to Queue — asks where: the last choice or a run, the role, the session in that run; with this panel&#39;s profile and template"><span class="codicon codicon-account"></span><span class="codicon codicon-list-ordered"></span></button>' +
+                '<button class="icon-btn" data-action="addToQueueTopPanelTarget" data-id="anthropic" title="Queue on top — asks where: the last choice or a run, the role, the session in that run; at the front of that run&#39;s queue, behind the item running, with this panel&#39;s profile and template"><span class="codicon codicon-account"></span><span class="codicon codicon-arrow-up"></span></button>' +
+                '<button class="icon-btn" data-action="addToQueueNextPanelTarget" data-id="anthropic" title="Queue next — asks where: the last choice or a run, the role, the session in that run; sent next in that run, with this panel&#39;s profile and template; when a repeating item of that run is sending, between its iterations"><span class="codicon codicon-account"></span><span class="codicon codicon-debug-step-out"></span></button>' +
                 // Add control item (pefix11), into this panel's run.
-                '<button class="icon-btn" data-action="addControlItemPanelTarget" data-id="anthropic" title="Add control item — in this panel&#39;s run: start, pause, interrupt or resume a run, silence or lift the silence, notify you, wait (for a todo, a run, a barrier, a time, your Continue), or set a variable, a guideline choice or night mode, proceed a run, refresh the quest, send to another quest; never sent to a model"><span class="codicon codicon-account"></span><span class="codicon codicon-zap"></span></button>' +
+                '<button class="icon-btn" data-action="addControlItemPanelTarget" data-id="anthropic" title="Add control item — asks the run (the last choice or a run): start, pause, interrupt or resume a run, silence or lift the silence, notify you, wait (for a todo, a run, a barrier, a time, your Continue), or set a variable, a guideline choice or night mode, proceed a run, refresh the quest, send to another quest; never sent to a model"><span class="codicon codicon-account"></span><span class="codicon codicon-zap"></span></button>' +
                 // The trail, history and memory buttons are in the @CHAT Logs panel, behind its session switch;
                 // the Prompt Queue button is in the status bar below the input.
                 '',
@@ -628,7 +604,6 @@ function getSectionContent(id) {
 var LINKED_SELECT_LABELS = {
     'anthropic-profile': 'Model',
     'anthropic-userMessage': 'Template',
-    'anthropic-role': 'Role',
 };
 var pendingSelectPicks = {};
 var selectPickSeq = 0;
@@ -804,7 +779,7 @@ function attachEventListeners() {
 
 function handleAction(action, id, slot) {
     switch(action) {
-        case 'send': { var text = document.getElementById(id + '-text'); text = text ? text.value : ''; if (!text.trim()) {return;} var profile = document.getElementById(id + '-profile'); profile = profile ? profile.value : ''; var template = document.getElementById(id + '-template'); template = template ? template.value : ''; var anthropicUserMessage = document.getElementById('anthropic-userMessage'); anthropicUserMessage = anthropicUserMessage ? anthropicUserMessage.value : ''; var slotNo = ensureSlotState(id).activeSlot; if (id === 'anthropic' && !anthropicSending) { anthropicSending = true; updateAnthropicSendButton(); setAnthropicStatus('Sending…'); } var freshCb = id === 'anthropic' ? document.getElementById('anthropic-fresh-session') : null; vscode.postMessage({ type: 'send' + id.charAt(0).toUpperCase() + id.slice(1), text: text, profile: profile, template: template, model: '', config: '', userMessageTemplate: anthropicUserMessage, slot: slotNo, fresh: !!(freshCb && freshCb.checked) }); break; }
+        case 'send': { var text = document.getElementById(id + '-text'); text = text ? text.value : ''; if (!text.trim()) {return;} var profile = document.getElementById(id + '-profile'); profile = profile ? profile.value : ''; var template = document.getElementById(id + '-template'); template = template ? template.value : ''; var anthropicUserMessage = document.getElementById('anthropic-userMessage'); anthropicUserMessage = anthropicUserMessage ? anthropicUserMessage.value : ''; var slotNo = ensureSlotState(id).activeSlot; if (id === 'anthropic' && !anthropicSending) { anthropicSending = true; updateAnthropicSendButton(); setAnthropicStatus('Sending…'); } var freshCb = id === 'anthropic' ? document.getElementById('anthropic-fresh-session') : null; var sendMsg = { type: 'send' + id.charAt(0).toUpperCase() + id.slice(1), text: text, profile: profile, template: template, model: '', config: '', userMessageTemplate: anthropicUserMessage, slot: slotNo, fresh: !!(freshCb && freshCb.checked) }; if (id === 'anthropic') { postThroughTargetFlow(sendMsg); } else { vscode.postMessage(sendMsg); } break; }
         case 'preview': { var prvText = document.getElementById(id + '-text'); prvText = prvText ? prvText.value : ''; var prvTpl = document.getElementById(id + '-template'); prvTpl = prvTpl ? prvTpl.value : ''; vscode.postMessage({ type: 'preview', section: id, text: prvText, template: prvTpl }); break; }
         case 'clearText': {
             if (!id) {break;}
@@ -855,7 +830,7 @@ function handleAction(action, id, slot) {
                 updateAnthropicSendButton();
                 setAnthropicStatus('Sending reusable prompt…');
             }
-            vscode.postMessage(rpMsg);
+            if (id === 'anthropic') { postThroughTargetFlow(rpMsg); } else { vscode.postMessage(rpMsg); }
             break;
         }
         case 'copyReusablePrompt': {
@@ -903,11 +878,10 @@ function handleAction(action, id, slot) {
         case 'addToQueueNextPanelTarget': addAnthropicToQueue(true, 'next'); break;
         // A control item needs no prompt text: the host asks what it does (pefix11).
         case 'addControlItem': vscode.postMessage({ type: 'addControlItem' }); break;
-        case 'addControlItemPanelTarget': vscode.postMessage({ type: 'addControlItem', usePanelTarget: true }); break;
+        case 'addControlItemPanelTarget': postThroughTargetFlow({ type: 'addControlItem', usePanelTarget: true }); break;
         case 'openQueueEditor': vscode.postMessage({ type: 'openQueueEditor' }); break;
         case 'openQaEditor': vscode.postMessage({ type: 'openQaEditor' }); break;
         case 'pickAnthropicSession': vscode.postMessage({ type: 'pickAnthropicSession' }); break;
-        case 'pickChatRunSession': vscode.postMessage({ type: 'pickChatRunSession' }); break;
         case 'pickChatRun': vscode.postMessage({ type: 'pickChatRun', section: id }); break;
         case 'openChatVariablesEditor': vscode.postMessage({ type: 'openChatVariablesEditor' }); break;
         case 'openProcessEditor': vscode.postMessage({ type: 'openProcessEditor' }); break;
@@ -1095,8 +1069,7 @@ function confirmDelete(itemType, sectionId) {
 function populateDropdowns() {
     // The run pickers are part of the sections: fill them again after a render.
     renderChatRunSelects();
-    // So are the role dropdown and the guideline buttons (gsel6).
-    renderChatRoleSelect();
+    // So are the guideline buttons (gsel6).
     renderChatAspectButtons();
     // Use populateEntitySelect for anthropic profiles so the entry marked
     // isDefault is preselected; the label shown is the human-readable name.
@@ -1208,7 +1181,7 @@ function updateAnthropicSendButton() {
     btn.disabled = isSubmitButtonPaused(btn);
     btn.title = anthropicSending
         ? 'A prompt is running: Send offers to send this as an update to it, or to queue it'
-        : 'Send to Anthropic';
+        : SEND_IDLE_TITLE;
 }
 
 function setAnthropicStatus(text) {
@@ -1339,11 +1312,6 @@ window.addEventListener('message', function(e) {
     } else if (msg.type === 'chatAspects') {
         applyChatAspects(msg);
     } else if (msg.type === 'anthropicSession') {
-        // The session as the queue's context bar shows it: name, base, lifetime, model.
-        var sessionLabel = document.getElementById('anthropic-session-name');
-        if (sessionLabel) { sessionLabel.textContent = msg.label || msg.name || 'chat'; }
-        var sessionBtn = sessionLabel ? sessionLabel.closest('.session-link') : null;
-        if (sessionBtn && msg.tooltip) { sessionBtn.title = msg.tooltip + ' — click to pick the run, then the session in it (or a new one)'; }
         // A session just picked that names a profile: preselect it (the panel's choice still wins).
         if (msg.profileId) {
             var sessionProfileSel = document.getElementById('anthropic-profile');
@@ -1508,6 +1476,17 @@ function applyPromoteMemoryButton(visible) {
     if (btn) { btn.style.display = visible ? '' : 'none'; }
 }
 
+/**
+ * Send a message of the ANTHROPIC/LLM subpanel through the target picker flow (utils/chatTargetFlow.ts): the host
+ * asks the last choice or a run, the role and the session (the control item: the run only), then runs the message.
+ */
+function postThroughTargetFlow(msg) {
+    vscode.postMessage({ type: 'chatTargetFlow', then: msg });
+}
+
+/** Send's tooltip while nothing runs: where it goes is asked at each click. */
+var SEND_IDLE_TITLE = 'Send to Anthropic — asks where: the last choice or a run, the role, the session in that run';
+
 function addAnthropicToQueue(usePanelTarget, place) {
     // Add a queue item with transport='anthropic'. Without usePanelTarget: the default run, the prompt queue's
     // profile, session (default@default) and default template (vscimpb151). With it: this panel's session,
@@ -1523,7 +1502,7 @@ function addAnthropicToQueue(usePanelTarget, place) {
     var templateName = templateEl ? templateEl.value : '';
     var repeatEl = document.getElementById('anthropic-repeat-count');
     var repeatCount = normalizeRepeatField(repeatEl ? repeatEl.value : '1');
-    vscode.postMessage({
+    var queueMsg = {
         type: 'addToQueue',
         text: text,
         template: templateName,
@@ -1535,7 +1514,9 @@ function addAnthropicToQueue(usePanelTarget, place) {
         // Queue next is always pending; Save to Queue and Queue on top follow the subpanel's queue mode.
         ...(place === 'next' ? { next: true } : { initialStatus: queueInitialStatus('anthropic') }),
         ...(place === 'top' ? { top: true } : {}),
-    });
+    };
+    // With the panel's target: where it goes is asked first (the last choice or a run, the role, the session).
+    if (usePanelTarget) { postThroughTargetFlow(queueMsg); } else { vscode.postMessage(queueMsg); }
     // Reset the repeat count to 1 so the next simple prompt isn't accidentally
     // queued again with a leftover (high) repeat count.
     if (repeatEl) { repeatEl.value = '1'; }

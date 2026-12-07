@@ -44,7 +44,7 @@ describe('the chat panel\'s Add control item buttons', () => {
         assert.equal(plain.length, 1, 'the default queue group');
         assert.equal(panel.length, 1, 'the panel-target group');
         assert.match(plain[0].title, /^Add control item — in the default run/);
-        assert.match(panel[0].title, /^Add control item — in this panel's run/);
+        assert.match(panel[0].title, /^Add control item — asks the run \(the last choice or a run\)/);
         for (const b of [plain[0], panel[0]]) { assert.ok(b.querySelector('.codicon-zap'), 'the control-item mark'); }
         // Each beside its group's buttons.
         assert.equal(plain[0].previousElementSibling?.dataset.action, 'addToQueueNext');
@@ -56,7 +56,7 @@ describe('the chat panel\'s Add control item buttons', () => {
         assert.deepEqual(posted.at(-1), { type: 'addControlItem' }, 'no prompt text needed');
         if (text) { text.value = 'my draft'; }
         panel[0].click();
-        assert.deepEqual(posted.at(-1), { type: 'addControlItem', usePanelTarget: true });
+        assert.deepEqual(posted.at(-1), { type: 'chatTargetFlow', then: { type: 'addControlItem', usePanelTarget: true } }, 'the panel\'s run is asked first (the target flow, run only)');
         if (text) { assert.equal(text.value, 'my draft', 'the draft stays'); }
     });
 

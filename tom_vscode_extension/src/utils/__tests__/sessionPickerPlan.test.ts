@@ -7,7 +7,7 @@
  *   PP-3 every path writes the expected session file: new / based on; each lifetime; no profile, a
  *        profile (stored with its model), the base's profile inherited, "No profile" on a based session
  *   PP-4 the panel label: name, base, lifetime, model
- *   PP-5 the panel: its button shows the label, a picked session's profile is preselected, Save to
+ *   PP-5 the panel: no session field (the target flow asks it), a picked session's profile is preselected, Save to
  *        Queue carries the panel's session, Send refuses a profile that cannot continue the session
  *   PP-6 the picker uses these plans
  *   PP-7 the process editor's picker returns the spec a definition stores, in its smallest form, and
@@ -98,7 +98,7 @@ describe('session picker plans', () => {
         assert.ok(send > 0 && send < handler.indexOf('const sessionKey = freshSession ?? targetSession;'), 'Send checks the session before it sends (a Fresh session is based on it: the same check)');
         assert.ok(handler.indexOf('let targetSession = this._chatSessionKey();') < send, 'the panel\'s session (or a free one chosen when it was busy)');
         const main = source('media', 'chatPanel', 'main.js');
-        assert.match(main, /sessionLabel\.textContent = msg\.label \|\| msg\.name \|\| 'chat';/);
+        assert.doesNotMatch(main, /anthropic-session-name/, 'no session field: the session is asked in the target flow');
         assert.match(main, /if \(msg\.profileId\) \{[\s\S]*sessionProfileSel\.value = msg\.profileId;/);
     });
 

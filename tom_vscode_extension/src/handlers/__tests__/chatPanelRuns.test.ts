@@ -14,9 +14,9 @@
  *        switch in the ANTHROPIC/LLM subpanel selects that run's default session, created when missing
  *   CR-5 the fallback: a run deleted elsewhere is `default` again for the subpanel that was on it, the pick
  *        forgotten, and the webview is told
- *   CR-6 the webview: the ANTHROPIC/LLM subpanel's run is part of its session link (`pickChatRunSession`: the
- *        run, then the session in it); there is no run link of its own; the host's `pickChatRun` picker switches
- *        the run as `setChatRun` does
+ *   CR-6 the webview: the ANTHROPIC/LLM subpanel has no run or session field; its run is picked in the target
+ *        flow of each send (`chatTargetFlow`: the last choice or a run, the role, the session in that run); the
+ *        host's `pickChatRun` picker switches the run as `setChatRun` does
  *   CR-7 Add control item (pefix11): the default group's button queues the picked control item at the end of the
  *        default run, the panel-target group's into the subpanel's run; a cancelled pick queues nothing
  */
@@ -214,14 +214,17 @@ describe('the chat panels\' run pickers', () => {
             w.eval(fs.readFileSync(path.join(EXT, 'media', 'shared', 'accordion.js'), 'utf8') + '\n;\n' + fs.readFileSync(path.join(EXT, 'media', 'chatPanel', 'main.js'), 'utf8'));
             const sel = (s: string): Json => w.document.getElementById(`${s}-run`);
             assert.equal(sel('copilot'), null, 'no Copilot subpanel');
-            assert.equal(sel('anthropic'), null, 'the ANTHROPIC/LLM run is part of its session link');
+            assert.equal(sel('anthropic'), null, 'no run field: the run is asked at each send');
             w.dispatchEvent(new w.MessageEvent('message', { data: {
                 type: 'chatRuns', windowRun: 'default',
                 options: [{ run: 'default', label: 'default (PROCESS view)' }, { run: 'chg2', label: 'chg2' }],
                 selected: { anthropic: 'chg2' },
             } }));
-            w.document.getElementById('anthropic-session-link').click();
-            assert.deepEqual(sent.at(-1), { type: 'pickChatRunSession' });
+            assert.equal(w.document.getElementById('anthropic-session-link'), null, 'no session field');
+            w.document.getElementById('anthropic-text').value = 'Hello';
+            w.document.getElementById('anthropic-send-btn').click();
+            assert.equal(sent.at(-1).type, 'chatTargetFlow', 'Send asks where first');
+            assert.equal(sent.at(-1).then.type, 'sendAnthropic');
             const host = fs.readFileSync(path.join(EXT, 'src', 'handlers', 'chatPanel-handler.ts'), 'utf8');
             assert.match(host, /case 'pickChatRun':[\s\S]{0,1200}await this\._setChatRun\(section, picked\.run\);\s*this\._sendChatRuns\(\);/);
         } finally { w.close(); }

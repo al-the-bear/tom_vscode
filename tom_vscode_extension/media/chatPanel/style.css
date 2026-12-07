@@ -52,7 +52,6 @@
    of their width (the toolbar select's 60–120px, the template's 40%); each tooltip names what it is. */
 .toolbar select.chat-compact-select { min-width: 36px; max-width: 72px; }
 .toolbar select.chat-compact-template { width: 24%; }
-.toolbar select.chat-role-select { margin-left: 4px; }
 /* The guideline button (gsel6): the shared picker's icon button, a dot and the hover help only. */
 .chat-aspects-slot { display: inline-flex; align-items: center; margin-left: 2px; }
 

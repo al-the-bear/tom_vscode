@@ -6,17 +6,17 @@
  *
  *   CG-1 the rules: the role key per quest; the panel's role while the role exists, else Default role (''); the
  *        send's role source (item role and the panel's choices) only with a role; what a queued send carries
- *   CG-2 the host: setChatRole keeps the role per window and quest, a deleted role is forgotten; `chatAspects`
+ *   CG-2 the host: the target flow's role step keeps the role per window and quest, a deleted role is forgotten; `chatAspects`
  *        carries the roles, the panel's role, the picker state and each subpanel's run and own choices; a picker
  *        choice at level `chat` sets the subpanel's sticky choices (Don't add, Remove) and posts fresh data
  *   CG-3 an ANTHROPIC/LLM send runs as the panel's role (the item role, ahead of the chat variable, which stays)
  *        with the panel's choices at the item level; Default role leaves the role to the chat variable
  *   CG-4 queued sends carry them: Save to Queue with the panel's target (role and choices),
  *        a send into a busy session queued; plain Save to Queue carries neither
- *   CG-5 the webview: the role dropdown (Run default, the roles, the panel's selected; a change posts
- *        setChatRole); a guideline button in the subpanel (dot when the panel chose,
+ *   CG-5 the webview: no role dropdown and no session field (both are asked in the target flow of each send,
+ *        utils/chatTargetFlow.ts); a guideline button in the subpanel (dot when the panel chose,
  *        the effective selection on hover, no list); its popup posts aspectChoose at level chat with the
- *        subpanel; the session, model (profile), template, role and reusable-prompt choices each a field (label
+ *        subpanel; the model (profile), template and reusable-prompt choices each a field (label
  *        above, value a link, width limited; the select hidden; a click posts pickFromSelect, its answer is a
  *        change); No template;
  *        the role editor icon posts openRoleEditor; the page loads the picker's script and style
@@ -167,7 +167,9 @@ describe('@CHAT: role dropdown and guideline buttons', () => {
 
         // The handler's messages.
         const src = fs.readFileSync(path.join(EXT, 'src', 'handlers', 'chatPanel-handler.ts'), 'utf8');
-        assert.match(src, /case 'setChatRole':\n\s+await this\._context\.workspaceState\.update\(chatRoleKey\(WsPaths\.getWorkspaceQuestId\(\)\)/);
+        // The role is set by the target flow of a send (its step 2), with the run and the session (utils/chatTargetFlow.ts).
+        assert.match(src, /await this\._context\.workspaceState\.update\(chatRoleKey\(quest\), step2\.value \|\| undefined\);/);
+        assert.doesNotMatch(src, /case 'setChatRole':/, 'no role dropdown sets it any more');
         assert.match(src, /case 'aspectChoose':\n\s+case 'aspectEditSections':\n[^\n]*\n\s+await handleAspectPickerMessage\(message\);/);
         assert.match(src, /case 'openRoleEditor': \{[\s\S]{0,200}executeCommand\('tomAi\.editor\.roles'/);
     });
@@ -236,25 +238,26 @@ describe('@CHAT: role dropdown and guideline buttons', () => {
             const $ = (id: string): Json => w.document.getElementById(id);
             assert.ok(sent.some((m) => m.type === 'getChatAspects'), 'it asks for the data');
             // The dropdowns: unlabelled and compact; No template.
-            for (const id of ['anthropic-profile', 'anthropic-userMessage', 'anthropic-role']) {
+            for (const id of ['anthropic-profile', 'anthropic-userMessage']) {
                 assert.ok($(id).classList.contains('chat-compact-select'), `${id} compact`);
                 assert.notEqual($(id).previousElementSibling?.tagName, 'LABEL', `${id} unlabelled`);
                 assert.ok($(id).title, `${id} named by its tooltip`);
             }
-            assert.equal($('anthropic-run'), null, 'the run: part of the session link');
-            assert.ok($('anthropic-session-name').closest('.chat-link'), 'the session (with its run): a link');
+            assert.equal($('anthropic-run'), null, 'no run field');
+            assert.equal($('anthropic-role'), null, 'no role dropdown: asked at each send');
+            assert.equal($('anthropic-session-name'), null, 'no session field: asked at each send');
             // Run default first (the panel's run's template), then No template.
             assert.deepEqual([...$('anthropic-userMessage').options].slice(0, 2).map((o: Json) => [o.value, o.textContent]), [['__run_default__', 'Run default (no template)'], ['', 'No template']]);
-            const toolbar = $('anthropic-role').parentElement;
+            const toolbar = $('anthropic-profile').closest('.toolbar') ?? $('anthropic-profile').parentElement;
             assert.equal([...toolbar.querySelectorAll('label')].filter((l: Json) => /Profile|User Prompt/.test(l.textContent)).length, 0, 'no Profile / User Prompt labels');
             const css = fs.readFileSync(path.join(EXT, 'media', 'chatPanel', 'style.css'), 'utf8');
             assert.match(css, /\.toolbar select\.chat-compact-select \{ min-width: 36px; max-width: 72px; \}/, '60% of 60–120px');
             assert.match(css, /\.chat-field \{ display: inline-flex; flex-direction: column;[^}]*max-width: 110px;/, 'label above value, width limited');
             // Every choice of the action bar is a field: its label above, its value a link; the select behind it is hidden.
             const field = (id: string): [string, string] => { const f = $(id).closest('.chat-field'); return [f.querySelector('.chat-field-label').textContent, f.querySelector('.chat-link').textContent]; };
-            assert.deepEqual(field('anthropic-session-name'), ['Session', 'chat']);
+            void field;
             const linked = (id: string): [string, string] => [$(id + '-field').querySelector('.chat-field-label').textContent, $(id + '-field').querySelector('.chat-link').textContent];
-            for (const [id, label] of [['anthropic-profile', 'Model'], ['anthropic-userMessage', 'Template'], ['anthropic-role', 'Role'],
+            for (const [id, label] of [['anthropic-profile', 'Model'], ['anthropic-userMessage', 'Template'],
                 ['anthropic-reusable-file', 'Prompt file']]) {
                 assert.ok($(id).classList.contains('linked-select'), `${id}: hidden behind its field`);
                 assert.equal(linked(id)[0], label, `${id}: labelled ${label}`);
@@ -278,17 +281,7 @@ describe('@CHAT: role dropdown and guideline buttons', () => {
                 },
                 panels: { anthropic: { run: {}, item: { night: 'on' } } },
             } }));
-            assert.deepEqual([...$('anthropic-role').options].map((o: Json) => o.textContent), ['Run default', 'reviewer', 'writer']);
-            assert.equal($('anthropic-role').value, 'reviewer');
-            assert.equal(linked('anthropic-role')[1], 'reviewer', 'a value set in code shows in the field');
-            // A click on the field asks the host for VS Code's picker over the options; the answer is a change.
-            $('anthropic-role-field').querySelector('.chat-link').click();
-            const pick = sent.filter((m) => m.type === 'pickFromSelect').at(-1);
-            assert.deepEqual([pick.title, pick.current, pick.items.map((i: Json) => [i.label, i.value])], ['Role', 'reviewer', [['Run default', ''], ['reviewer', 'reviewer'], ['writer', 'writer']]]);
-            w.dispatchEvent(new w.MessageEvent('message', { data: { type: 'pickFromSelectResult', requestId: pick.requestId, value: 'writer' } }));
-            assert.equal($('anthropic-role').value, 'writer');
-            assert.equal(linked('anthropic-role')[1], 'writer');
-            assert.deepEqual(sent.filter((m) => m.type === 'setChatRole').at(-1), { type: 'setChatRole', role: 'writer' });
+            assert.equal(sent.filter((m) => m.type === 'setChatRole').length, 0, 'the role is no longer set from the panel');
             // The guideline button: a dot when the panel chose, hover help only.
             const aBtn = $('anthropic-aspects-btn');
             assert.ok(aBtn, 'a guideline button in the subpanel');
