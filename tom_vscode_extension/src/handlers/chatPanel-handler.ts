@@ -52,7 +52,7 @@ import { normalizeRepeatCountInput } from '../utils/queueStep3Utils';
 import { NO_QUEST_PROMPTS_MESSAGE, activeQuestPromptFolder, listQuestPromptFiles, onQuestPromptsChanged, questPromptFileName, questPromptFilePath, questPromptsListKey, writeQuestPrompt } from '../utils/questPrompts';
 import { inStoredOrder } from '../services/editorListOrder';
 import { TwoTierMemoryService } from '../services/memory-service';
-import { writeWindowState } from './windowStatusPanel-handler.js';
+import { writeWindowState } from '../services/windowState.js';
 import { AnthropicHandler, ANTHROPIC_CHAT_SESSION_KEY } from './anthropic-handler';
 import type { AnthropicProfile, AnthropicConfiguration } from '../types/anthropicConfig';
 import { QuestRefreshService } from '../services/quest-refresh-service';

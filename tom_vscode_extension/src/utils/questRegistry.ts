@@ -233,7 +233,7 @@ export function recordedQuestRepositories(aiRoot: string, id: string): string[] 
 /** A repo-based quest's descriptor text. */
 export function questDescriptorText(entry: QuestEntry, registry: QuestRegistry, repositories: readonly string[] = []): string {
     const lines = [QUEST_DESCRIPTOR_SCHEMA_LINE,
-        `# The repo-based quest ${entry.id}: where it is cloned from (QUEST MANAGEMENT, @TOM INFO; quests_and_processes.md).`,
+        `# The repo-based quest ${entry.id}: where it is cloned from (QUEST MANAGEMENT, @TOM MANAGEMENT; quests_and_processes.md).`,
         `type: ${entry.type}`];
     if (entry.type === 'repo') {
         lines.push(new Document({ url: entry.url ?? '' }).toString({ lineWidth: 0 }).trim());

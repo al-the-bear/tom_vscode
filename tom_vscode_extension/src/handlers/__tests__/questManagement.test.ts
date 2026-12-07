@@ -1,5 +1,5 @@
 /**
- * @TOM INFO › QUEST MANAGEMENT (handlers/questManagement-handler.ts, media/questManagement), on a fixture `_ai`
+ * @TOM MANAGEMENT › QUEST MANAGEMENT (handlers/questManagement-handler.ts, media/questManagement), on a fixture `_ai`
  * with a folder quest, a single-quest repo (a clone of a local bare repository) and a multi-quest repo (a worktree
  * of the bare clone `_ai/.quest-repos/quests.git`, branch `quest/mq`).
  *
@@ -18,7 +18,7 @@
  *        description asks for it and the answer opens the Markdown overlay; a chip posts its quest; the filter
  *   QM-6 the chips: here reveals the folder; an untracked repo quest gets its descriptor (asked first); a picked
  *        quest neither here nor described gets one from its repository, and the next click clones it
- *   QM-5 the wiring: the view in @TOM INFO, the command (the former AI Workspace Quests command gone), the
+ *   QM-5 the wiring: the view in @TOM MANAGEMENT, the command (the former AI Workspace Quests command gone), the
  *        Extension Tools entry, registered at activation, the old editor's files gone
  *   QM-7 a quest's name (vscimpb210), through the view's `openQuest` message with the window lookup and the dialog
  *        stubbed: this window's quest — a status note only; open in another window — that window brought to the
@@ -254,7 +254,7 @@ describe('QUEST MANAGEMENT', () => {
 
     test('QM-5: the wiring', () => {
         const pkg = JSON.parse(fs.readFileSync(path.join(EXT, 'package.json'), 'utf8'));
-        assert.ok(pkg.contributes.views['tomAi-info-sidebar'].some((v: Json) => v.id === 'tomAi.questManagement' && v.name === 'QUEST MANAGEMENT' && v.type === 'webview'));
+        assert.ok(pkg.contributes.views['tomAi-management-sidebar'].some((v: Json) => v.id === 'tomAi.questManagement' && v.name === 'QUEST MANAGEMENT' && v.type === 'webview'));
         assert.ok(pkg.contributes.commands.some((c: Json) => c.command === 'tomAi.showQuestManagement' && c.title === '@T: Quest Management'));
         assert.ok(!pkg.contributes.commands.some((c: Json) => c.command === 'tomAi.editor.aiWorkspaceQuests'), 'the old command is gone');
         assert.equal(EXTENSION_TOOLS.find((t) => t.id === 'questManagement')?.command, 'tomAi.showQuestManagement');

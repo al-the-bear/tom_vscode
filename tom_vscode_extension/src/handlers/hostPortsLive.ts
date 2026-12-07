@@ -19,7 +19,7 @@ export function registerLiveHostPorts(): void {
         telegramNotifyTarget: () => (require('./telegram-config.js') as typeof import('./telegram-config')).telegramNotifyTarget(),
         refreshSessionTodoPanel: () => { (require('./questTodoPanel-handler.js') as typeof import('./questTodoPanel-handler')).refreshSessionPanel(); },
         deleteSessionTodo: (todoId) => (require('./questTodoPanel-handler.js') as typeof import('./questTodoPanel-handler')).deleteSessionTodoToFile(todoId),
-        windowStates: () => (require('./windowStatusPanel-handler.js') as typeof import('./windowStatusPanel-handler')).loadAllWindowStates() as unknown as import('../utils/questWindowStatus').WindowStateInput[],
+        windowStates: () => (require('../services/windowState.js') as typeof import('../services/windowState')).loadAllWindowStates() as unknown as import('../utils/questWindowStatus').WindowStateInput[],
     });
     // These two register their own tool ports when they load (the ask panel's deps, the MD Browser's panels).
     require('./askUser-handler.js');

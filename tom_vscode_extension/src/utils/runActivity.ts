@@ -1,7 +1,7 @@
 /**
  * What each process run of a window is doing (vscimpb123): the per-run
  * entries a window writes into its state file with every heartbeat, which the
- * @TOM INFO › RUNS view and tomAi_getQuestWindowStatus read.
+ * @TOM › RUNS view and tomAi_getQuestWindowStatus read.
  *
  * A run's state, from its queue items, the window's open user interactions
  * (services/userInteractions) and its auto-send — the most specific wins:

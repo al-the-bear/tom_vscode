@@ -1,11 +1,9 @@
 /**
  * Sidebar notepad WebviewView providers for the @TOM sidebar.
  *
- * Three live providers, each backed by a file on disk:
+ * Two notepad providers, each backed by a file on disk:
  * - TomNotepad     — global notes (`~/.tom/notes/global_notes.md`).
  * - WorkspaceNotepad — the workspace's notes file (`_ai/workspaces/<workspace>.notes.md`).
- * - QuestNotes     — the active quest's notes files (`_ai/quests/<quest>/notes/*.md`), one at a
- *                    time, chosen with the view's picker ({@link QuestNotesSession}).
  *
  * Each offers a markdown preview, copy / clear where it has them, and opens its
  * file in the editor, the MD Browser or the MD Viewer ({@link
@@ -17,7 +15,6 @@
 
 import { TODO_REVEAL_COMMAND, parseTodoRevealArg, revealTodo } from '../services/todoReveal';
 import { layoutWorkspaceFolder } from '../utils/workspaceLayout';
-import { wireQuestHintMessages } from './questHint-handler';
 import * as vscode from 'vscode';
 import { registerGatedWebviewViewProvider } from './webviewViewGate';
 import * as path from 'path';
@@ -32,17 +29,19 @@ import { NotepadFileStorage } from './notepad/notepadFileStorage';
 import { loadWebviewHtml } from '../utils/webviewLoader';
 import { wireCompletionMessages } from '../utils/completionWiring';
 import { handleNotesFileMessage } from './notepad/notesFileActions';
-import { QuestNotesSession } from './notepad/questNotesSession';
 import { ensureWorkspaceNotesFile, workspaceNotesFile } from '../utils/notesFiles';
 import { aiWorkspaceName } from '../utils/aiWorkspace';
 
+/** The panel instance of @TOM TODO's QUEST TODOS: its filter, sort and scope, apart from @TOM's QUEST TODOS. */
+export const QUEST_TODOS_TODO_INSTANCE = 'quest-todos-todo';
+
 // View IDs
-const VIEW_IDS = {
+export const VIEW_IDS = {
     tomNotepad: 'tomAi.vscodeNotes',
     workspaceNotepad: 'tomAi.workspaceNotes',
     workspaceTodos: 'tomAi.workspaceTodos',
-    questNotes: 'tomAi.questNotes',
     questTodos: 'tomAi.questTodos',
+    questTodosTodo: 'tomAi.questTodosTodo',
     sessionTodos: 'tomAi.sessionTodos',
     tomTodo: 'tomAi.tomTodo',
 };
@@ -286,86 +285,17 @@ class WorkspaceNotepadProvider implements vscode.WebviewViewProvider {
     }
 }
 
-class QuestNotesProvider implements vscode.WebviewViewProvider {
-    private _view?: vscode.WebviewView;
-    /** The notes file shown and the picker's list; shared logic with the QUEST NOTES side panel. */
-    private readonly _session: QuestNotesSession;
-
-    constructor(private readonly _context: vscode.ExtensionContext) {
-        // A change on disk: the storage is current. A change of the choice: the session loaded the file chosen.
-        this._session = new QuestNotesSession(_context, () => this._sendState());
-    }
-
-    dispose(): void {
-        this._session.dispose();
-    }
-
-    resolveWebviewView(webviewView: vscode.WebviewView): void {
-        this._view = webviewView;
-        webviewView.webview.options = {
-            enableScripts: true,
-            localResourceRoots: [vscode.Uri.joinPath(this._context.extensionUri, 'media')],
-        };
-        webviewView.webview.html = loadWebviewHtml(webviewView.webview, 'sidebarNotes/questNotes');
-        wireCompletionMessages(webviewView.webview);
-        // The "no quest is open" banner (media/shared/questHint.js).
-        this._context.subscriptions.push(wireQuestHintMessages(webviewView.webview));
-
-        webviewView.onDidChangeVisibility(() => {
-            if (webviewView.visible) {
-                this._session.load();
-                this._sendState();
-            }
-        });
-
-        webviewView.webview.onDidReceiveMessage(async (msg) => {
-            const storage = this._session.storage;
-            if (await handleNotesFileMessage(msg.type, storage, this._context)) { return; }
-            if (await this._session.handleMessage(msg)) { return; }
-            switch (msg.type) {
-                case 'ready':
-                    this._session.load();
-                    this._sendState();
-                    break;
-                case 'updateContent':
-                    storage?.save(msg.content || '');
-                    break;
-                case 'previewMarkdown':
-                    if (storage) {
-                        await showNotesMarkdownPreview(this._context, 'QUEST NOTES Preview', storage.content, storage.path);
-                    }
-                    break;
-            }
-        });
-    }
-
-    private _sendState(): void {
-        if (!this._view) { return; }
-        const storage = this._session.storage;
-        this._view.webview.postMessage({
-            type: 'state',
-            content: storage?.content ?? '',
-            filePath: storage?.path ?? null,
-            hasWorkspaceFile: !!vscode.workspace.workspaceFile,
-            ...this._session.pickerState,
-        });
-    }
-}
-
-
 // ============================================================================
 // Registration
 // ============================================================================
 
 let tomNotepadProvider: TomNotepadProvider | undefined;
 let workspaceNotepadProvider: WorkspaceNotepadProvider | undefined;
-let questNotesProvider: QuestNotesProvider | undefined;
 
 export function registerDsNotesViews(context: vscode.ExtensionContext): void {
     // Explorer panel views
     tomNotepadProvider = new TomNotepadProvider(context);
     workspaceNotepadProvider = new WorkspaceNotepadProvider(context);
-    questNotesProvider = new QuestNotesProvider(context);
 
     const wsRoot = layoutWorkspaceFolder();
     const hasWorkspaceFile = !!vscode.workspace.workspaceFile;
@@ -404,6 +334,19 @@ export function registerDsNotesViews(context: vscode.ExtensionContext): void {
         hideFileSelect: false,
         disableFileActions: !workspaceQuestId || !questExists,
     });
+    // @TOM TODO's QUEST TODOS (01b_rcy2): the same provider as @TOM's QUEST TODOS under a second view id, an
+    // instance of its own, so its filter, sort and scope are kept apart (the webview keeps its own scroll).
+    const questTodosTodoProvider = new QuestTodoEmbeddedViewProvider(context.extensionUri, context, {
+        mode: 'fixed-file',
+        fixedQuestId: resolvedQuestId,
+        questHint: true,
+        defaultFile: questExists && questTodoFile !== 'all' ? questTodoFile : undefined,
+        fixedFileLabel: questLabel,
+        hideQuestSelect: true,
+        hideFileSelect: false,
+        disableFileActions: !workspaceQuestId || !questExists,
+        scopeInstance: QUEST_TODOS_TODO_INSTANCE,
+    });
     const sessionTodosProvider = new QuestTodoEmbeddedViewProvider(context.extensionUri, context, {
         mode: 'session',
         fixedFileLabel: 'Session (*.todo.yaml)',
@@ -431,10 +374,10 @@ export function registerDsNotesViews(context: vscode.ExtensionContext): void {
         registerGatedWebviewViewProvider(VIEW_IDS.workspaceTodos, workspaceTodosProvider, {
             webviewOptions: { retainContextWhenHidden: true },
         }),
-        registerGatedWebviewViewProvider(VIEW_IDS.questNotes, questNotesProvider, {
+        registerGatedWebviewViewProvider(VIEW_IDS.questTodos, questTodosProvider, {
             webviewOptions: { retainContextWhenHidden: true },
         }),
-        registerGatedWebviewViewProvider(VIEW_IDS.questTodos, questTodosProvider, {
+        registerGatedWebviewViewProvider(VIEW_IDS.questTodosTodo, questTodosTodoProvider, {
             webviewOptions: { retainContextWhenHidden: true },
         }),
         registerGatedWebviewViewProvider(VIEW_IDS.sessionTodos, sessionTodosProvider, {

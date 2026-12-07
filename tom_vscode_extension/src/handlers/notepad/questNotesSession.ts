@@ -1,6 +1,5 @@
 /**
- * The host side both QUEST NOTES views share (@TOM's `tomAi.questNotes`,
- * sidebarNotes-handler.ts, and @TOM INFO's `tomAi.questNotesPanel`,
+ * The host side of the QUEST NOTES view (@TOM WS's `tomAi.questNotesPanel`,
  * questNotesPanel-handler.ts): the notes files of the active quest
  * (`_ai/quests/<quest>/notes/*.md`, rules in utils/notesFiles.ts), the file
  * the window shows, switching it and creating a new one.
@@ -8,8 +7,8 @@
  * Each view owns a {@link QuestNotesSession}: its `NotepadFileStorage` on the
  * file selected, the list for the page's picker, and the handling of the
  * picker's messages. The choice is kept per window and quest (workspaceState
- * {@link QUEST_NOTES_CHOICE_KEY}) and is one for both views: a switch in one
- * view reaches the other through {@link onDidChangeQuestNotesChoice}.
+ * {@link QUEST_NOTES_CHOICE_KEY}), one for every view on it: a switch in one
+ * reaches the others through {@link onDidChangeQuestNotesChoice}.
  */
 
 import * as fs from 'fs';

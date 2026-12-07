@@ -40,4 +40,4 @@ User-facing documentation for the `tom_vscode_extension` plugin. Implementation 
 
 - Bottom panel **@CHAT** hosts the chat webview (`tomAi.chatPanel`) with the ANTHROPIC/LLM subpanel and the Logs section.
 - Bottom panel **@WS** hosts the workspace webview (`tomAi.wsPanel`).
-- Sidebar **@TOM** hosts the quest's views (process, quest notes, quest and session todos); sidebar **@TOM WS** the workspace's (VS Code and workspace notes, workspace todos, the todo log, window status).
+- Sidebar **@TOM** hosts the quest's views (process, quest and session todos, sessions, the runs of every window); sidebar **@TOM WS** the workspace's (VS Code and workspace notes, workspace todos, quest notes); **@TOM INFO** the user notifications and notifications; **@TOM MANAGEMENT** quest management; **@TOM TODO** the todo panel across quests and the window quest's todos; **@TOM PRODUCT** and **@TOM RELEASE** appear with their views.

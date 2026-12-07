@@ -1,5 +1,5 @@
 /**
- * @TOM INFO › RUNS in the webview (media/runsOverview/main.js): the window tiles fold.
+ * @TOM › RUNS in the webview (media/runsOverview/main.js): the window tiles fold.
  *
  *   RO-1 a tile is expanded while one of its runs waits for the user, collapsed otherwise; collapsed, its headline
  *        shows its runs' state badges in the runs' alphabetical order (the run named in each badge's tooltip) and no
@@ -11,6 +11,9 @@
  *        queue); the click neither folds the tile nor selects or opens the row; Enter on a chip leaves the tile alone
  *   RO-4 a window with requests from other windows not taken for 2 minutes (vscimpb214) says so in its headline
  *        (`2 requests not taken`, `1 request not taken`); none, nothing
+ *   RO-5 reload needed (01b_rcy2): with the build state stubbed (this window older than the installed build) a line
+ *        at the top names both builds and has Reload window, which posts `reloadWindow`; current, no line (with no
+ *        windows too); the host's line from the build status (reloadLine) and its handling of the message
  */
 
 import test, { describe } from 'node:test';
@@ -43,7 +46,7 @@ const WINDOWS = (needs: boolean): unknown[] => [
 ];
 const tile = (w: Win, id: string): Win => w.document.querySelector(`.window[data-window-id="${id}"]`);
 
-describe('@TOM INFO › RUNS: the window tiles fold', () => {
+describe('@TOM › RUNS: the window tiles fold', () => {
     test('RO-1: expanded when a run needs the user, collapsed with the badges otherwise', () => {
         const { w } = setup();
         send(w, WINDOWS(true));
@@ -124,5 +127,28 @@ describe('@TOM INFO › RUNS: the window tiles fold', () => {
         assert.equal(tag('b'), '1 request not taken');
         assert.equal(tag('c'), '');
         w.close();
+    });
+    test('RO-5: reload needed', () => {
+        const { w, posted } = setup();
+        const post = (reload: unknown, windows: unknown[] = WINDOWS(false)): void => {
+            w.dispatchEvent(new w.MessageEvent('message', { data: { type: 'runs', windows, reload } }));
+        };
+        post({ running: '151805bd 2026-12-07 18:37', installed: '1075c866 2026-12-07 20:10' });
+        const banner = w.document.querySelector('#root > .reload-banner');
+        assert.ok(banner, 'a line at the top');
+        assert.equal(w.document.querySelector('#root').firstElementChild, banner, 'first in the view');
+        assert.match(banner.textContent, /Reload needed: this window runs 151805bd 2026-12-07 18:37, installed is 1075c866 2026-12-07 20:10/);
+        banner.querySelector('button.reload-window').click();
+        assert.deepEqual(posted.at(-1), { type: 'reloadWindow' });
+        post(null);
+        assert.equal(w.document.querySelector('.reload-banner'), null, 'current: no line');
+        post({ running: 'a', installed: 'b' }, []);
+        assert.ok(w.document.querySelector('.reload-banner'), 'also without windows');
+        w.close();
+        // The host: the line from the build status (as tomAi_getWorkspaceInfo's build.reloadNeeded), and the button's message.
+        const host = readFileSync(join(__dirname, '..', '..', '..', 'src', 'handlers', 'runsOverview-handler.ts'), 'utf-8');
+        assert.match(host, /reload: reloadLine\(currentBuildStatus\(\)\),/);
+        assert.match(host, /if \(msg\.type === 'reloadWindow'\) \{ await vscode\.commands\.executeCommand\('workbench\.action\.reloadWindow'\); return; \}/);
+        assert.match(host, /return status\?\.reloadNeeded \? \{ running: buildLabel\(status\.running\), installed: buildLabel\(status\.installed\) \} : null;/);
     });
 });

@@ -1,14 +1,16 @@
 /**
- * The activity-bar containers (package.json contributes.viewsContainers / views).
+ * The activity-bar containers (package.json contributes.viewsContainers / views; release_cycles 01b_rcy2).
  *
- *   SB-1 four containers: @TOM (the quest: PROCESS, QUEST NOTES, QUEST TODOS, SESSIONS, SESSION TODOS), @TOM WS
- *        (the workspace: VS CODE NOTES, WORKSPACE NOTES, WORKSPACE TODOS, TODO LOG, WINDOW STATUS), @TOM VSC
- *        (RESOURCES: resource-hungry extensions; PREREQUISITES, vscimpb152) and @TOM INFO (the quest notes side panel, vscimpb101, and RUNS, every run
- *        of every window, vscimpb123) and @TOM TODO (the todo panel on its own, its one view TODO, vscimpb138), in that
- *        order, each with its icon on disk
- *   SB-2 the moved views keep their ids, and nothing opens a moved view through the @TOM container
- *   SB-3 each container has a focus command (`tomAi.tomSidebar.focus`, `tomAi.tomWsSidebar.focus`, `tomAi.tomVscSidebar.focus`,
- *        `tomAi.tomInfoSidebar.focus`, `tomAi.tomTodoSidebar.focus` — "@T: Focus @TOM TODO")
+ *   SB-1 eight containers, in this order, each with its icon on disk: @TOM (the quest: PROCESS, QUEST TODOS, SESSIONS,
+ *        SESSION TODOS, RUNS), @TOM WS (the workspace: VS CODE NOTES, WORKSPACE NOTES, WORKSPACE TODOS, QUEST NOTES),
+ *        @TOM VSC (RESOURCES, PREREQUISITES, TOOL USE), @TOM INFO (USER NOTIFICATIONS, NOTIFICATIONS), @TOM MANAGEMENT
+ *        (QUEST MANAGEMENT), @TOM TODO (TODO, QUEST TODOS), @TOM PRODUCT and @TOM RELEASE (declared, no views yet);
+ *        nothing in the Explorer
+ *   SB-2 the moved views keep their ids; the removed views (@TOM's QUEST NOTES, TODO LOG, WINDOW STATUS) and their
+ *        handlers and assets are gone, and nothing names them; nothing opens a view through the @TOM container
+ *   SB-3 each container with views has a focus command
+ *   SB-4 @TOM TODO's QUEST TODOS: the same provider as @TOM's under a second id, an instance of its own, whose
+ *        filter, sort and scope are kept under its own name (the panel state is saved per instance)
  */
 
 import test, { describe } from 'node:test';
@@ -18,63 +20,98 @@ import { join } from 'node:path';
 
 const ROOT = join(__dirname, '..', '..', '..');
 const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf-8'));
-const WS_VIEWS = ['tomAi.vscodeNotes', 'tomAi.workspaceNotes', 'tomAi.workspaceTodos', 'tomAi.todoLogTom', 'tomAi.windowStatusTom'];
+const MOVED = ['tomAi.runsOverview', 'tomAi.questNotesPanel', 'tomAi.questManagement'];
+const REMOVED = ['tomAi.questNotes', 'tomAi.todoLog', 'tomAi.todoLogTom', 'tomAi.windowStatus', 'tomAi.windowStatusTom'];
 
-function sources(dir: string): string[] {
+function files(dir: string, ext: RegExp): string[] {
     return readdirSync(dir).flatMap((f) => {
         const p = join(dir, f);
-        if (statSync(p).isDirectory()) { return f === '__tests__' ? [] : sources(p); }
-        return f.endsWith('.ts') ? [p] : [];
+        if (statSync(p).isDirectory()) { return f === '__tests__' ? [] : files(p, ext); }
+        return ext.test(f) ? [p] : [];
     });
 }
 
 describe('activity-bar containers', () => {
-    test('SB-1: @TOM, @TOM WS, @TOM VSC, @TOM INFO and @TOM TODO with their views', () => {
+    test('SB-1: the eight containers and their views', () => {
         const containers = pkg.contributes.viewsContainers.activitybar as Array<{ id: string; title: string; icon: string }>;
-        assert.deepEqual(containers.map((c) => [c.id, c.title]), [['tomAi-sidebar', '@TOM'], ['tomAi-ws-sidebar', '@TOM WS'], ['tomAi-vsc-sidebar', '@TOM VSC'], ['tomAi-info-sidebar', '@TOM INFO'], ['tomAi-todo-sidebar', '@TOM TODO']]);
+        assert.deepEqual(containers.map((c) => [c.id, c.title]), [
+            ['tomAi-sidebar', '@TOM'], ['tomAi-ws-sidebar', '@TOM WS'], ['tomAi-vsc-sidebar', '@TOM VSC'], ['tomAi-info-sidebar', '@TOM INFO'],
+            ['tomAi-management-sidebar', '@TOM MANAGEMENT'], ['tomAi-todo-sidebar', '@TOM TODO'], ['tomAi-product-sidebar', '@TOM PRODUCT'],
+            ['tomAi-release-sidebar', '@TOM RELEASE'],
+        ]);
         for (const c of containers) { assert.ok(existsSync(join(ROOT, c.icon)), `${c.icon} exists`); }
-        const views = (id: string): string[][] => (pkg.contributes.views[id] as Array<{ id: string; name: string }>).map((v) => [v.id, v.name]);
+        const views = (id: string): string[][] => ((pkg.contributes.views[id] ?? []) as Array<{ id: string; name: string }>).map((v) => [v.id, v.name]);
         assert.deepEqual(views('tomAi-sidebar'), [
-            ['tomAi.process', 'PROCESS'], ['tomAi.questNotes', 'QUEST NOTES'], ['tomAi.questTodos', 'QUEST TODOS'], ['tomAi.sessions', 'SESSIONS'],
-            ['tomAi.sessionTodos', 'SESSION TODOS'],
+            ['tomAi.process', 'PROCESS'], ['tomAi.questTodos', 'QUEST TODOS'], ['tomAi.sessions', 'SESSIONS'], ['tomAi.sessionTodos', 'SESSION TODOS'],
+            ['tomAi.runsOverview', 'RUNS'],
         ]);
         assert.deepEqual(views('tomAi-ws-sidebar'), [
             ['tomAi.vscodeNotes', 'VS CODE NOTES'], ['tomAi.workspaceNotes', 'WORKSPACE NOTES'], ['tomAi.workspaceTodos', 'WORKSPACE TODOS'],
-            ['tomAi.todoLogTom', 'TODO LOG'], ['tomAi.windowStatusTom', 'WINDOW STATUS'],
+            ['tomAi.questNotesPanel', 'QUEST NOTES'],
         ]);
         assert.deepEqual(views('tomAi-vsc-sidebar'), [['tomAi.vscResources', 'RESOURCES'], ['tomAi.prerequisites', 'PREREQUISITES'], ['tomAi.toolUse', 'TOOL USE']]);
-        assert.deepEqual(views('tomAi-info-sidebar'), [['tomAi.questNotesPanel', 'QUEST NOTES'], ['tomAi.runsOverview', 'RUNS'], ['tomAi.questManagement', 'QUEST MANAGEMENT'], ['tomAi.userNotifications', 'USER NOTIFICATIONS'], ['tomAi.notifications', 'NOTIFICATIONS']]);
-        assert.deepEqual(views('tomAi-todo-sidebar'), [['tomAi.tomTodo', 'TODO']], 'the todo panel, its only view');
-        assert.equal(pkg.contributes.views['tomAi-todo-sidebar'][0].type, 'webview');
-        // The same todo panel (media and handler) as QUEST TODOS, as an instance of its own with its defaults.
-        const sidebar = readFileSync(join(ROOT, 'src', 'handlers', 'sidebarNotes-handler.ts'), 'utf-8');
-        assert.match(sidebar, /tomTodo: 'tomAi\.tomTodo'/);
-        assert.match(sidebar, /new QuestTodoEmbeddedViewProvider\(context\.extensionUri, context, \{\s*scopeInstance: 'tom-todo',\s*defaultScopeKind: 'workspace',\s*questPrefixByDefault: true,/);
-        assert.match(sidebar, /registerGatedWebviewViewProvider\(VIEW_IDS\.tomTodo, tomTodoProvider/);
-    });
-
-    test('SB-2: the moved views are reached by their own ids', () => {
-        const all = sources(join(ROOT, 'src')).map((f) => readFileSync(f, 'utf-8')).join('\n');
-        for (const id of WS_VIEWS) {
-            assert.ok(all.includes(`'${id}'`) || all.includes(`"${id}"`), `${id} is still registered by its id`);
+        assert.deepEqual(views('tomAi-info-sidebar'), [['tomAi.userNotifications', 'USER NOTIFICATIONS'], ['tomAi.notifications', 'NOTIFICATIONS']]);
+        assert.deepEqual(views('tomAi-management-sidebar'), [['tomAi.questManagement', 'QUEST MANAGEMENT']]);
+        assert.deepEqual(views('tomAi-todo-sidebar'), [['tomAi.tomTodo', 'TODO'], ['tomAi.questTodosTodo', 'QUEST TODOS']]);
+        assert.deepEqual(views('tomAi-product-sidebar'), [], '@TOM PRODUCT: declared, its views come with their todos');
+        assert.deepEqual(views('tomAi-release-sidebar'), []);
+        assert.equal(pkg.contributes.views.explorer, undefined, 'nothing in the Explorer');
+        for (const list of Object.values(pkg.contributes.views) as Array<Array<{ type?: string }>>) {
+            for (const v of list) { assert.equal(v.type, 'webview'); }
         }
-        // Opening @TOM is a quest action; nothing focuses @TOM to reach a workspace view.
-        assert.equal((all.match(/workbench\.view\.extension\.tomAi-sidebar/g) ?? []).length, 1, 'only tomAi.tomSidebar.focus opens @TOM');
-        const keybindings = JSON.stringify(pkg.contributes.keybindings ?? []);
-        assert.doesNotMatch(keybindings, /workbench\.view\.extension\.tomAi-sidebar/);
-        // @NOTES was renamed to @TOM INFO, its ids with it (vscimpb123).
-        assert.doesNotMatch(all + JSON.stringify(pkg), /tomAi-notes-sidebar|notesSidebar|@NOTES/);
     });
 
-    test('SB-3: a focus command per container', () => {
+    test('SB-2: moved views by their own ids, removed views gone', () => {
+        const src = files(join(ROOT, 'src'), /\.ts$/).map((f) => readFileSync(f, 'utf-8')).join('\n');
+        const media = files(join(ROOT, 'media'), /\.(js|html|css)$/).map((f) => readFileSync(f, 'utf-8')).join('\n');
+        for (const id of MOVED) { assert.ok(src.includes(`'${id}'`), `${id} is still registered by its id`); }
+        const manifest = JSON.stringify(pkg);
+        for (const id of REMOVED) {
+            for (const [where, text] of [['src', src], ['media', media], ['package.json', manifest]]) {
+                assert.ok(!new RegExp(`['"\`]${id.replace('.', '\\.')}['"\`.]`).test(text), `${id} is named in ${where}`);
+            }
+        }
+        for (const gone of ['src/handlers/todoLogPanel-handler.ts', 'src/handlers/windowStatusPanel-handler.ts', 'media/todoLogPanel', 'media/windowStatusPanel', 'media/sidebarNotes/questNotes']) {
+            assert.ok(!existsSync(join(ROOT, gone)), `${gone} removed`);
+        }
+        assert.doesNotMatch(src, /class QuestNotesProvider\b/, '@TOM\'s QUEST NOTES provider removed');
+        // The window state the WINDOW STATUS view read lives on, for RUNS, the window links and the queue.
+        assert.match(readFileSync(join(ROOT, 'src', 'services', 'windowState.ts'), 'utf-8'), /export function loadAllWindowStates\(\)/);
+        // Opening @TOM is a quest action; nothing focuses @TOM to reach another view.
+        assert.equal((src.match(/workbench\.view\.extension\.tomAi-sidebar/g) ?? []).length, 1, 'only tomAi.tomSidebar.focus opens @TOM');
+        assert.doesNotMatch(JSON.stringify(pkg.contributes.keybindings ?? []), /workbench\.view\.extension\.tomAi-sidebar/);
+        assert.doesNotMatch(src + manifest, /tomAi-notes-sidebar|notesSidebar|@NOTES/);
+        // The minimal mode's fallback list names no removed view.
+        const minimal = readFileSync(join(ROOT, 'src', 'handlers', 'minimalMode-handler.ts'), 'utf-8');
+        for (const id of REMOVED) { assert.ok(!minimal.includes(`'${id}'`), `minimal mode: ${id}`); }
+    });
+
+    test('SB-3: a focus command per container with views', () => {
         const declared = (pkg.contributes.commands as Array<{ command: string }>).map((c) => c.command);
         const ext = readFileSync(join(ROOT, 'src', 'extension.ts'), 'utf-8');
-        for (const [cmd, container] of [['tomAi.tomSidebar.focus', 'tomAi-sidebar'], ['tomAi.tomWsSidebar.focus', 'tomAi-ws-sidebar'], ['tomAi.tomVscSidebar.focus', 'tomAi-vsc-sidebar'], ['tomAi.tomInfoSidebar.focus', 'tomAi-info-sidebar'], ['tomAi.tomTodoSidebar.focus', 'tomAi-todo-sidebar']]) {
+        for (const [cmd, container] of [['tomAi.tomSidebar.focus', 'tomAi-sidebar'], ['tomAi.tomWsSidebar.focus', 'tomAi-ws-sidebar'], ['tomAi.tomVscSidebar.focus', 'tomAi-vsc-sidebar'],
+            ['tomAi.tomInfoSidebar.focus', 'tomAi-info-sidebar'], ['tomAi.tomManagementSidebar.focus', 'tomAi-management-sidebar'], ['tomAi.tomTodoSidebar.focus', 'tomAi-todo-sidebar']]) {
             assert.ok(declared.includes(cmd), `${cmd} declared`);
-            if (cmd === 'tomAi.tomTodoSidebar.focus') {
-                assert.equal((pkg.contributes.commands as Array<{ command: string; title: string }>).find((c) => c.command === cmd)!.title, '@T: Focus @TOM TODO');
-            }
             assert.match(ext, new RegExp(`'${cmd.replace(/\./g, '\\.')}',\\s*async \\(\\) => \\{\\s*await vscode\\.commands\\.executeCommand\\('workbench\\.view\\.extension\\.${container}'\\)`));
         }
+        assert.equal((pkg.contributes.commands as Array<{ command: string; title: string }>).find((c) => c.command === 'tomAi.tomTodoSidebar.focus')!.title, '@T: Focus @TOM TODO');
+    });
+
+    test('SB-4: the two QUEST TODOS instances', () => {
+        const sidebar = readFileSync(join(ROOT, 'src', 'handlers', 'sidebarNotes-handler.ts'), 'utf-8');
+        assert.match(sidebar, /questTodosTodo: 'tomAi\.questTodosTodo'/);
+        assert.match(sidebar, /registerGatedWebviewViewProvider\(VIEW_IDS\.questTodos, questTodosProvider/);
+        assert.match(sidebar, /registerGatedWebviewViewProvider\(VIEW_IDS\.questTodosTodo, questTodosTodoProvider/);
+        // The same provider class, the same view of the quest's todos, an instance name of its own.
+        const own = sidebar.slice(sidebar.indexOf('const questTodosTodoProvider = new QuestTodoEmbeddedViewProvider('));
+        assert.match(own.slice(0, 600), /mode: 'fixed-file',\s*fixedQuestId: resolvedQuestId,[\s\S]*scopeInstance: QUEST_TODOS_TODO_INSTANCE,/);
+        assert.match(sidebar, /export const QUEST_TODOS_TODO_INSTANCE = 'quest-todos-todo';/);
+        const questTodos = sidebar.slice(sidebar.indexOf('const questTodosProvider = new QuestTodoEmbeddedViewProvider('), sidebar.indexOf('const questTodosTodoProvider'));
+        assert.doesNotMatch(questTodos, /scopeInstance/, '@TOM\'s QUEST TODOS keeps its state where it was');
+        // The panel's state (filter, sort) and its scope are kept per instance name.
+        const panel = readFileSync(join(ROOT, 'src', 'handlers', 'questTodoPanel-handler.ts'), 'utf-8');
+        assert.match(panel, /await _savePanelState\(msg\.state as QtPanelState, cfg\.scopeInstance\);/);
+        assert.match(panel, /const saved = _loadPanelState\(cfg\.scopeInstance\);/);
+        assert.match(panel, /if \(cfg\.scopeInstance\) \{ return cfg\.scopeInstance; \}/);
     });
 });

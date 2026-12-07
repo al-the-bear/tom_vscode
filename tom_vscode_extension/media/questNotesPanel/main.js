@@ -1,5 +1,5 @@
 // @ts-nocheck
-// QUEST NOTES side panel (@TOM INFO, view tomAi.questNotesPanel) —
+// QUEST NOTES side panel (@TOM WS, view tomAi.questNotesPanel) —
 // src/handlers/questNotesPanel-handler.ts.
 //
 // The bar's picker lists the quest's notes files (the default first); a change

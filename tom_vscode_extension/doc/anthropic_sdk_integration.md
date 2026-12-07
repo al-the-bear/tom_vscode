@@ -183,7 +183,7 @@ sub-agent (`tomAi_spawnSubagent`, the send's `isolated` option) — is an inner
 step of its parent's turn and writes no turn, by design: its result reaches the
 trail through the parent's answer, and its prompts would add the same work
 twice to the history and memory built from the trail. A session's trail is its turns in the file
-(`sessionView`); `tomAi_listPromptPairs`, the TODO LOG and the history and memory
+(`sessionView`); `tomAi_listPromptPairs`, the todo panel's agent answers and the history and memory
 build read it.
 
 The other subsystems' compact trail accumulates in the quest's `history/`

@@ -8,7 +8,7 @@
  *   QNP-3 save writes the file and the View follows; the MD Browser's writing messages change nothing
  *   QNP-4 a change on disk reaches the page (notesState, external) and the View
  *   QNP-5 links: an anchor scrolls the View; Open in Editor opens the notes file
- *   QNP-6 the @TOM INFO container and its view are contributed
+ *   QNP-6 the view is contributed in @TOM WS, below WORKSPACE TODOS (01b_rcy2); @TOM has no QUEST NOTES of its own
  *   QNP-7 the picker: the state lists the quest's notes files (the default first) and names the one shown;
  *         selectNotesFile shows another file, save writes that file, the open buttons open it; a second view
  *         follows the switch; a name that is not in the list changes nothing
@@ -172,13 +172,11 @@ describe('QUEST NOTES side panel (host)', () => {
         assert.ok(JSON.stringify(shown).includes(JSON.stringify(NOTES).slice(1, -1)), JSON.stringify(shown));
     });
 
-    test('QNP-6: contributed as an activity-bar container of its own', () => {
+    test('QNP-6: contributed in @TOM WS', () => {
         const pkg = JSON.parse(fs.readFileSync(path.join(EXT_ROOT, 'package.json'), 'utf8'));
-        const container = pkg.contributes.viewsContainers.activitybar.find((c: Msg) => c.id === 'tomAi-info-sidebar');
-        assert.ok(container, '@TOM INFO container');
-        assert.ok(fs.existsSync(path.join(EXT_ROOT, container.icon)));
-        assert.deepEqual(pkg.contributes.views['tomAi-info-sidebar'].map((v: Msg) => [v.type, v.id]), [['webview', QUEST_NOTES_PANEL_VIEW_ID], ['webview', 'tomAi.runsOverview'], ['webview', 'tomAi.questManagement'], ['webview', 'tomAi.userNotifications'], ['webview', 'tomAi.notifications']]);
-        assert.ok(pkg.contributes.views['tomAi-sidebar'].some((v: Msg) => v.id === 'tomAi.questNotes'), 'the @TOM QUEST NOTES view stays');
+        assert.deepEqual(pkg.contributes.views['tomAi-ws-sidebar'].map((v: Msg) => [v.type, v.id]).slice(-2), [['webview', 'tomAi.workspaceTodos'], ['webview', QUEST_NOTES_PANEL_VIEW_ID]], 'below WORKSPACE TODOS');
+        assert.ok(!pkg.contributes.views['tomAi-sidebar'].some((v: Msg) => v.id === 'tomAi.questNotes'), '@TOM has no QUEST NOTES of its own');
+        assert.ok(!pkg.contributes.views['tomAi-info-sidebar'].some((v: Msg) => v.id === QUEST_NOTES_PANEL_VIEW_ID));
     });
 
     test('QNP-7: the picker lists the notes files and switches', async () => {

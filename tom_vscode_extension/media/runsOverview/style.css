@@ -1,4 +1,4 @@
-/* @TOM INFO › RUNS — see main.js. */
+/* @TOM › RUNS — see main.js. */
 body {
     font-family: var(--vscode-font-family);
     font-size: var(--vscode-font-size);
@@ -42,3 +42,6 @@ body {
 /* A run's state chip opens the run (vscimpb209): a button that keeps the badge's look. */
 button.chip { background: none; font-family: inherit; line-height: inherit; cursor: pointer; }
 button.chip:hover, button.chip:focus-visible { background: var(--vscode-toolbar-hoverBackground); outline: 1px solid var(--vscode-focusBorder); }
+/* Reload needed (01b_rcy2): this window runs an older build than the one installed, and Reload window. */
+.reload-banner { display: flex; align-items: center; gap: 6px; margin: 4px 0 6px; padding: 6px 8px; border-radius: 4px; background: var(--vscode-statusBarItem-warningBackground, #b07800); color: var(--vscode-statusBarItem-warningForeground, #fff); font-weight: 600; }
+.reload-banner .reload-window { margin-left: auto; }

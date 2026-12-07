@@ -287,7 +287,7 @@ describe('The no-quest hint', () => {
     test('QH-4: the panels', () => {
         const read = (...p: string[]): string => fs.readFileSync(path.join(EXT, ...p), 'utf8');
         // Pages loaded from media/: the CSS, and the helper after the panel's script.
-        for (const page of ['chatPanel', 'processPanel', 'sessionsView', path.join('sidebarNotes', 'questNotes'), 'questNotesPanel']) {
+        for (const page of ['chatPanel', 'processPanel', 'sessionsView', 'questNotesPanel']) {
             const html = read('media', page, 'index.html');
             assert.ok(html.includes('<link rel="stylesheet" href="{{sharedUri}}/questHint.css">'), `${page}: css`);
             assert.ok(html.indexOf('{{sharedUri}}/questHint.js') > html.indexOf('{{baseUri}}/main.js'), `${page}: after main.js`);
@@ -301,14 +301,13 @@ describe('The no-quest hint', () => {
         }
         assert.match(read('src', 'handlers', 'questNotesPanel-handler.ts'), /_disposables\.push\(wireQuestHintMessages\(webviewView\.webview\)\)/, 'questNotesPanel');
         const notes = read('src', 'handlers', 'sidebarNotes-handler.ts');
-        assert.match(notes, /sidebarNotes\/questNotes'\);\n\s+wireCompletionMessages\(webviewView\.webview\);\n\s+\/\/ The "no quest is open" banner[^\n]*\n\s+this\._context\.subscriptions\.push\(wireQuestHintMessages/);
         // @WS inlines the helper after main.js and completion.js.
         const ws = read('src', 'handlers', 'wsPanel-handler.ts');
         assert.ok(ws.indexOf("readMediaText('shared', 'questHint.js')") > ws.indexOf("readMediaText('shared', 'completion.js')"));
         assert.ok(ws.includes("readMediaText('shared', 'questHint.css')"));
-        // QUEST TODOS and SESSION TODOS (questHint: true), not WORKSPACE TODOS, nor @TOM TODO (it works without a quest).
+        // Both QUEST TODOS views and SESSION TODOS (questHint: true), not WORKSPACE TODOS, nor @TOM TODO (it works without a quest).
         const providers = [...notes.matchAll(/const (\w+)Provider = new QuestTodoEmbeddedViewProvider\([^{]*\{([^}]*)\}/g)].map((m) => [m[1], /questHint: true/.test(m[2])]);
-        assert.deepEqual(providers, [['workspaceTodos', false], ['questTodos', true], ['sessionTodos', true], ['tomTodo', false]]);
+        assert.deepEqual(providers, [['workspaceTodos', false], ['questTodos', true], ['questTodosTodo', true], ['sessionTodos', true], ['tomTodo', false]]);
         const todo = read('src', 'handlers', 'questTodoPanel-handler.ts');
         assert.match(todo, /if \(this\.config\?\.questHint\) \{\n\s+this\.context\.subscriptions\.push\(wireQuestHintMessages\(webviewView\.webview\)\);/);
         assert.match(todo, /const questHintJs = config\?\.questHint \? `<script src="\$\{shared\('questHint\.js'\)\}"><\/script>` : '';/);

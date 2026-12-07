@@ -33,7 +33,7 @@ Reference for the shortcut surface. Canonical tables (with descriptions) live in
 - **Bridge + CLI + Telegram + Process Monitor** — lifecycle commands; fail-soft when subsystems aren't available.
 - **Editors** — queue, timed requests, prompt templates, reusable prompts, chat variables, raw / summary trail viewer. The window's quest, role, projects and todo are chat variables (Chat Variables Editor).
 - **Layout** — reset / maximize / toggle / window state flow.
-- **Notes + todos + status + config** — sidebar focus commands (`tomAi.tomSidebar.focus` opens @TOM, the quest's views; `tomAi.tomWsSidebar.focus` opens @TOM WS, the workspace's; `tomAi.tomVscSidebar.focus` opens @TOM VSC, this window's resources; `tomAi.tomInfoSidebar.focus` opens @TOM INFO, the quest notes on their own and the runs of every window; `tomAi.tomTodoSidebar.focus` opens @TOM TODO, the todo panel on its own across quests) and the status / settings pair.
+- **Notes + todos + status + config** — sidebar focus commands (`tomAi.tomSidebar.focus` opens @TOM, the quest's views; `tomAi.tomWsSidebar.focus` opens @TOM WS, the workspace's; `tomAi.tomVscSidebar.focus` opens @TOM VSC, this window's resources; `tomAi.tomInfoSidebar.focus` opens @TOM INFO, the user notifications and the notifications; `tomAi.tomManagementSidebar.focus` opens @TOM MANAGEMENT, quest management; `tomAi.tomTodoSidebar.focus` opens @TOM TODO, the todo panel on its own across quests and the window quest's todos), `tomAi.selectProduct` / `tomAi.selectRelease` (the window's product and release, `services/windowSelection.ts`) and the status / settings pair.
 
 ## Maintenance checklist
 

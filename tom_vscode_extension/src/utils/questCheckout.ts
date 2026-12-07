@@ -89,7 +89,7 @@ export function multiQuestReadme(repo: string): string {
         '',
         'Each quest of this repository is an orphan branch `quest/<id>` that is never merged. In an `_ai`,',
         `\`_ai/.quest-repos/${repo}.git\` is a bare clone of this repository and each quest a worktree`,
-        '`_ai/quests/<id>/` of its branch; each one\'s descriptor `_ai/quest_repos/<id>.quest.yaml` says where it is cloned from (QUEST MANAGEMENT, @TOM INFO).',
+        '`_ai/quests/<id>/` of its branch; each one\'s descriptor `_ai/quest_repos/<id>.quest.yaml` says where it is cloned from (QUEST MANAGEMENT, @TOM MANAGEMENT).',
         '',
         '`main` holds only this README.',
         '',

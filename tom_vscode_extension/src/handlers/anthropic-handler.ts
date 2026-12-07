@@ -2146,7 +2146,7 @@ export class AnthropicHandler {
             // needed here. The SDK branch returns early (doesn't go through
             // finalize()), so it writes the turn explicitly. The `#TODO=`
             // references the answer text carries are read from it by the
-            // TODO LOG (todoLogRefs.ts).
+            // todo panel's agent answer (todoLogRefs.ts).
             this.rememberAssistantText(result.text);
             TrailService.instance.completeHostTrailTurn(requestId, result.text);
 
@@ -3317,7 +3317,7 @@ export class AnthropicHandler {
         // The host trail's turn: its prompt was noted at the top of
         // sendMessage() before the API call, so only the answer is needed
         // here. The `#TODO=` references the answer text carries are read from
-        // it by the TODO LOG (todoLogRefs.ts).
+        // it by the todo panel's agent answer (todoLogRefs.ts).
         TrailService.instance.completeHostTrailTurn(requestId, text);
 
         // Accumulate this exchange into rawTurns, then schedule the

@@ -37,18 +37,17 @@
 **@TOM** (the quest; `tomAi.tomSidebar.focus`):
 
 - PROCESS (the active quest's process: phase, step, sub-step, iterations; the Runs list — select, +, trash, Reset Process, Reset Run; the action bar — Proceed / Decide…, Skip, Leave out, Back, Back to the start of the current phase, Back to the start of the previous phase; Jumps lists where decision steps sent the process; the dashboard button opens Process status)
-- QUEST NOTES (the quest's notes files `_ai/quests/<quest>/notes/*.md`; toolbar: the notes file dropdown — default `quest-notes.md` first —, New notes file, Preview Markdown, Open in Editor, Open in MD Browser, Open in MD Viewer)
 - QUEST TODOS
 - SESSIONS (the quest's named sessions: + new, Remove unused sessions, per row Reset and Delete)
 - SESSION TODOS
+- RUNS (`tomAi.runsOverview`) — below
 
 **@TOM WS** (the workspace; `tomAi.tomWsSidebar.focus`):
 
 - VS CODE NOTES (`~/.tom/notes/global_notes.md`; Preview Markdown and the open buttons, plus Copy and Clear)
 - WORKSPACE NOTES (one file, `_ai/workspaces/<workspace>.notes.md`; Preview Markdown and the open buttons)
 - WORKSPACE TODOS
-- TODO LOG
-- WINDOW STATUS
+- QUEST NOTES — `<quest>` (`tomAi.questNotesPanel`) — below
 
 **@TOM VSC** (this window; `tomAi.tomVscSidebar.focus`):
 
@@ -56,10 +55,10 @@
 - PREREQUISITES (every project's `prerequisites.yaml`: the secrets it needs and the software it expects, checked on Check now / Refresh — presence only; Create for a project without one; the pencil opens the **prerequisites editor** — sections, secrets with their ways to provide them, tools as cards, add / remove / move, written at once with undo, comments kept, never a field for a value — at that entry, the file button the text at that entry)
 - TOOL USE (calls, total / mean / median / max duration and errors per agent tool on this machine, every window and transport; filters: period, quest, transport; a header sorts, a row opens the tool's slowest calls; Refresh, Reset asks first; the last 30 days, at most 100,000 calls; agents: `tomAi_getToolUseStats`)
 
-**@TOM INFO** (the quest notes on their own, the runs, the notifications; `tomAi.tomInfoSidebar.focus`):
+**QUEST NOTES and RUNS** (in @TOM WS and @TOM):
 
-- QUEST NOTES — `<quest>` (`tomAi.questNotesPanel`): the notes file dropdown and New notes file (the same files and choice as @TOM's QUEST NOTES), Edit tab (text area, saved as you type; asks when the file changed while you have unsaved text), View tab (rendered as in the MD Browser: folding, +/− per level, search, links; read-only), Open in MD Browser, Open in Editor
-- RUNS (`tomAi.runsOverview`): every run of every window on this machine, one folding tile per window (expanded while a run waits for you; collapsed, its runs' state badges in the headline, alphabetical) — run, subject, process › position, state badge (waiting for user / interrupted / waiting for event / waiting on task / running / paused / idle) with what it waits for; click this window's run to select it, another window's for its details; another window's tile icon brings that window to the front (dimmed and disabled when it is gone)
+- QUEST NOTES — `<quest>` (`tomAi.questNotesPanel`, @TOM WS): the notes file dropdown and New notes file, Edit tab (text area, saved as you type; asks when the file changed while you have unsaved text), View tab (rendered as in the MD Browser: folding, +/− per level, search, links; read-only), Open in MD Browser, Open in Editor
+- RUNS (`tomAi.runsOverview`, @TOM): **Reload needed** at the top while this window runs an older build than the one installed (both builds named, **Reload window**); every run of every window on this machine, one folding tile per window (expanded while a run waits for you; collapsed, its runs' state badges in the headline, alphabetical) — run, subject, process › position, state badge (waiting for user / interrupted / waiting for event / waiting on task / running / paused / idle) with what it waits for; click this window's run to select it, another window's for its details; another window's tile icon brings that window to the front (dimmed and disabled when it is gone)
 - Prompt Queue headline: 🌙 night mode (the window-wide chat variable `night-mode`; this window or every window) — the `night_mode` aspect: no asking, decisions recorded as `ND-…` question blocks for the morning
 - Prompt Queue editor, a pending item: chevrons move it one place; **Move to the top** (arrow up) or, under a running loop, **Send between iterations** (arrow up to a point, the next icon — also *Let the next item go first*)
 - @CHAT ANTHROPIC/LLM: ⚡ **Add control item** after Queue next in each queue group — the default run's (+ ⚡) and the panel target's (person ⚡) — the same picks as the Prompt Queue's + Control item, into that group's run
@@ -69,12 +68,24 @@
 - @CHAT input row: 📂 quest folder in the Explorer, Prompt Queue, Status Page, then the others; 🤖 **Available models** overlay (the Anthropic API's list, or why empty); the Template field picks from a fresh list
 - Prompt Queue editor, a waiting item: the `tomAi_waitFor` and background-work panels have **Message** (a text area in the item; Send goes to the item's own turn, the agent reads it and waits on; the messages and their answers are listed under the panel); an item whose turn asks shows an ask panel — a question's choices and text area, a picker's items, an MD Browser ask's buttons — answered right there, **Open question** for the full panel; Continue offers **Message…** and **Type an answer…**
 - Questions and Answers (`@T: Questions and Answers`, `tomAi.showQuestionsAndAnswers`; alias `tomAi.showAnswers`): the Q&A editor over the current quest, the workspace's quests, all quests or quests you tick, with a search; lists on the left with time, quest, run and todo. **Questions** tab: the asks open now in any window first — questions, approvals, plans, pickers, MD Browser asks, each with its card (the retired *Waiting for you* panel's: choices, notes, Send answers, Give me more details, prompts; Approve / Deny; Accept / Keep planning; Choose; Show it), another window's too, then the answered ones (journals, Q&A trail; Send prompt / Give me more details to revise) and the process decisions. **Answers** tab: `tomAi_answerUser`'s answers, unread first (decisions as buttons, Send prompt, Give me more details — queued into the answer's quest and run —, **Add todo**, **Copy**). Both lists: **Delete read** (answered questions and process decisions are read) / **Delete all** (asks first) take the listed entries off the page on this machine, never an open ask; the journals keep them. **Decisions** tab: the todos waiting in `decision-needed`, one foldable section each (id, title, description summary, description, work analysis); each decision's field writes into the todo as you type (never the status); **Reset todo / Answer done** sets `not-started` (`group` for a group todo), **Skip** leaves the todo as it is (back when a queue stops at it) — both take it off the list at once —, **Delete todo** (asks first) moves it to the `-deleted` file. Each tab counts its new entries; opens when an answer arrives, from its row and from the Q&A link in USER NOTIFICATIONS
+
+**@TOM INFO** (what is directed at you, and the events; `tomAi.tomInfoSidebar.focus`):
+
 - USER NOTIFICATIONS (`tomAi.userNotifications`): everything directed at you, from every window on this machine, the open ones on top under a header that does not scroll — asks (questions, pickers, MD Browser asks, plans, tool approvals) shown open with how long until answered, then answered with the answer; tomAi_notifyUser messages; suggested subprocesses; process decisions waiting; todos for you (decision-needed, your action); the queue holding (decision-needed, error, needs attention, a run paused); one row each, newest first; click for the details (an open ask of this window opens too, unless the row answers it); an open question or picker of any window is answered in its details (choices, text, Send, Give me more details, its prompts); a todo's open decisions too (option letters, a field each, Send writes them and leaves decision-needed once all are answered); Answer on another window's MD Browser ask brings that window and its MD Browser panel to the front; the icon of another window's row brings that window to the front (the text opens the details; dimmed when the window is gone); Dismiss / Dismiss answered hide rows here only; badge: the open asks
 - NOTIFICATIONS (`tomAi.notifications`): queue and todo events of every window on this machine — item queued / deleted, todo created / edited / status changed, the user-directed kinds above (asks, answers, messages, suggestions, decisions, todos for you, queue holds) and *You wrote* (a message you wrote to a waiting turn from its queue item), each with a toggle; one line each (time, icon, text), merged per kind, source and quest within 60 s; the icon of another window's line brings that window to the front; hover or click the text for who (agent: transport, profile, session, queue item, todo; you; the extension), the fields old → new and the members; toggles per kind, a window filter, Clear (this window only); filters kept per window; one shared log (global storage, last 1000 events)
 
 **@TOM TODO** (the todo panel on its own; `tomAi.tomTodoSidebar.focus`, `@T: Focus @TOM TODO`):
 
 - TODO (`tomAi.tomTodo`): the todo panel across quests, a panel instance of its own (scope, toggles, sort and filters kept apart); starts on the open windows' quests with the quest prefix on, on all quests without an active quest
+- QUEST TODOS (`tomAi.questTodosTodo`): the window quest's todos, as @TOM's QUEST TODOS, with its own filter, sort, scope and scroll
+
+**@TOM MANAGEMENT** (`tomAi.tomManagementSidebar.focus`):
+
+- QUEST MANAGEMENT (`tomAi.questManagement`) — below
+
+**@TOM PRODUCT** and **@TOM RELEASE**: shown once their views are there (PRODUCT TODOS, the release views).
+
+**The window's product and release:** `@T: Select Product` (`tomAi.selectProduct`: `<product>@<quest>`, or a pick of every quest's products and *No product*) and `@T: Select Release` (`tomAi.selectRelease`: `<product>@<version>`, or a pick of the product's releases and *No release*; it selects the product too). Kept per window across reloads; the default is the window quest's product when it has exactly one.
 
 ## Quest TODO Panel — top bar
 
@@ -202,7 +213,7 @@
   Markdown by section) — al_the_bear's bundle from
   `tom_binaries/merge_drivers/`; the migration merges with them, and git can
   use them once registered for the `_ai` repository (offered on an upgrade).
-- **QUEST MANAGEMENT** (@TOM INFO; `tomAi.showQuestManagement`, @T: Quest
+- **QUEST MANAGEMENT** (@TOM MANAGEMENT; `tomAi.showQuestManagement`, @T: Quest
   Management): every quest (a folder quest is its folder; a single-quest or
   multi-quest repo quest has its descriptor `_ai/quest_repos/<id>.quest.yaml`;
   a checkout without one is flagged and gets one from its chip) with each
@@ -417,14 +428,6 @@ Open: `Ctrl+Shift+7` or `@T: Open Timed Requests`
 | Tom AI Compaction and Memory Extraction | Compaction and memory-extraction passes |
 | Tom AI: MCP Server | MCP server requests |
 | Tom AI Local Log | Local LLM debug (endpoint, timing, retries) |
-
-## Window Status Panel
-
-View in the @TOM WS sidebar showing all open @Tom windows with per-subsystem status:
-
-- **Orange**: Prompt sent, awaiting answer
-- **Green**: Answer received
-- Auto-refreshes every 15 seconds from `_ai/local/*.window-state.json`, only while the view is visible
 
 ## Trails on Disk
 

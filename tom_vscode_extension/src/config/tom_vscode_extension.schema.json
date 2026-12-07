@@ -635,10 +635,10 @@
         "windowStatus": {
             "title": "Window status",
             "type": "object",
-            "description": "The WINDOW STATUS view.",
+            "description": "The window-state files: each window's heartbeat, quest and activity, which RUNS and the cross-window tools read.",
             "properties": {
                 "localFolder": {
-                    "x-help": "Where each window writes its heartbeat status file (`${ai}` supported): WINDOW STATUS, RUNS and tomAi_getQuestWindowStatus read the windows from it.",
+                    "x-help": "Where each window writes its heartbeat status file (`${ai}` supported): RUNS and tomAi_getQuestWindowStatus read the windows from it.",
                     "title": "Status files folder",
                     "type": "string",
                     "description": "Where the windows write their status files (supports ${ai})."

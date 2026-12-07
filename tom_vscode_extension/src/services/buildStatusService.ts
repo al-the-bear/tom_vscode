@@ -7,8 +7,8 @@
  * so and reloads the window on click. Nothing reloads by itself: a reload ends
  * a queue send that is running.
  *
- * The status is also in the window's heartbeat (the WINDOW STATUS view,
- * tomAi_getQuestWindowStatus), on the Status Page and in
+ * The status is also in the window's heartbeat (tomAi_getQuestWindowStatus), at the top
+ * of the RUNS view (a reload line with Reload window), on the Status Page and in
  * tomAi_getWorkspaceInfo, so an agent can stop a live check with "reload
  * first" instead of testing old code.
  */

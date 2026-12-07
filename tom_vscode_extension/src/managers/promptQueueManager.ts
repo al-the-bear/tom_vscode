@@ -182,7 +182,7 @@ import { groupItemMembers, parseGroupSelection, selectionOf, withMemberChoice, w
 import { claimTodo, reclaimForResend, releaseTodoClaim, settleGroupClaim, todoClaimFromYaml, todoClaimToYaml, type TodoClaim, type TodoStatusPort } from '../utils/queueTodoClaim';
 import { resolveVariables } from '../utils/variableResolver.js';
 import { computeHealthCheckDecisions } from '../utils/queueStep4Utils';
-import { setWindowSubsystemActive, loadAllWindowStates } from '../handlers/windowStatusPanel-handler';
+import { setWindowSubsystemActive, loadAllWindowStates } from '../services/windowState';
 import { isWindowAlive } from '../utils/windowHeartbeat';
 import { onUserWaitsChanged, queueItemsWaitingForUser, runAsQueueItem, type UserWaitKind } from '../services/userWaits';
 import { isAskLiveHere, openAskContinuationPrompt, sendOpenAskChatContinuation, openAskRecordToYaml, parseOpenAskRecord, runOpenAskTool, setOpenAskStore, shouldRestoreOpenAsk, type OpenAskRecord, type OpenAskTool } from '../services/openAskRecord';

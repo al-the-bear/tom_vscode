@@ -34,13 +34,18 @@ const FALLBACK_VIEW_IDS = [
     'tomAi.wsPanel',
     'tomAi.vscodeNotes',
     'tomAi.process',
-    'tomAi.questNotes',
     'tomAi.questTodos',
     'tomAi.sessions',
     'tomAi.sessionTodos',
-    'tomAi.todoLog',
+    'tomAi.runsOverview',
     'tomAi.workspaceNotes',
     'tomAi.workspaceTodos',
+    'tomAi.questNotesPanel',
+    'tomAi.tomTodo',
+    'tomAi.questTodosTodo',
+    'tomAi.userNotifications',
+    'tomAi.notifications',
+    'tomAi.questManagement',
 ];
 
 /** Every webview view package.json contributes (a placeholder for each, so none spins forever). */

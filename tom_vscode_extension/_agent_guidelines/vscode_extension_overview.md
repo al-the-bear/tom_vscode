@@ -74,18 +74,19 @@ The **Trail** sub-tab is the session's view of this host's trail (`sessionView` 
 `@TOM` (the quest):
 
 - PROCESS
-- QUEST NOTES
 - QUEST TODOS
 - SESSIONS (the quest's named sessions; add, reset, delete, remove the unused ones)
 - SESSION TODOS
+- RUNS (every run of every window; *Reload needed* at its top when this window runs an older build)
 
 `@TOM WS` (the workspace):
 
 - VS CODE NOTES
 - WORKSPACE NOTES
 - WORKSPACE TODOS
-- TODO LOG (session-scoped execution log)
-- WINDOW STATUS
+- QUEST NOTES
+
+The other side bars (@TOM VSC, @TOM INFO, @TOM MANAGEMENT, @TOM TODO, @TOM PRODUCT, @TOM RELEASE) and the window's selected product and release: [panels_and_views.md](panels_and_views.md) § 3.
 
 See [explorer_notes.md](explorer_notes.md).
 

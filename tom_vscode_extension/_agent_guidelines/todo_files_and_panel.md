@@ -280,7 +280,7 @@ MP-1–6, `questTodoLastAnswer.dom.test.ts` QA-1–4.
 The **Agent answer** row (every saved todo) posts `qtShowAgentAnswer` with the
 stored `last_answer` as fallback; the host takes the newest trail answer that
 reports the todo (`todoAgentAnswer.latestTodoAnswer` over the quest's trail
-sets, the TODO Log's reader) and answers `qtMarkdownHtml` or opens the preview
+sets, `utils/todoLogTrailSets.ts`) and answers `qtMarkdownHtml` or opens the preview
 editor. The **Send** / **Queue** buttons of every saved todo (`qtTodoButtonsRow`,
 the Run row) post `qtTodoButton` (`chat` / `queue`), the **Guide me** buttons
 beside the user-action checkbox (`qtUserActionRow(checked, true)`) post

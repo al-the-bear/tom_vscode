@@ -61,9 +61,11 @@ Any change to the config shape must update both `sendToChatConfig.ts` and the JS
 - Tests
 - Quest TODO
 
-`@TOM` sidebar (the quest): PROCESS, QUEST NOTES, QUEST TODOS, SESSIONS, SESSION TODOS.
+`@TOM` sidebar (the quest): PROCESS, QUEST TODOS, SESSIONS, SESSION TODOS, RUNS.
 
-`@TOM WS` sidebar (the workspace): VS CODE NOTES, WORKSPACE NOTES, WORKSPACE TODOS, TODO LOG (session-scoped), WINDOW STATUS.
+`@TOM WS` sidebar (the workspace): VS CODE NOTES, WORKSPACE NOTES, WORKSPACE TODOS, QUEST NOTES.
+
+The other side bars (@TOM VSC, @TOM INFO, @TOM MANAGEMENT, @TOM TODO, @TOM PRODUCT, @TOM RELEASE): [panels_and_views.md](panels_and_views.md) § 3.
 
 ## Coding constraints
 

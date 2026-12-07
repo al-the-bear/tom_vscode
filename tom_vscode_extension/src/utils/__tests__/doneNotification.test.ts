@@ -40,7 +40,7 @@ import {
 import { ALL_QUESTS_PICK, questPicks, runPicks } from '../doneNotificationTargets.js';
 import { unescapePlaceholders } from '../placeholderEscape.js';
 import { planInboxConversion } from '../questInbox.js';
-import { HEARTBEAT_STALE_MS, isWindowAlive, liveWindowsOf, serverSummary, withHeartbeat } from '../windowHeartbeat.js';
+import { HEARTBEAT_STALE_MS, isWindowAlive, liveWindowsOf, withHeartbeat } from '../windowHeartbeat.js';
 import { buildNextTemplateIterationParams } from '../queueStep3Utils.js';
 
 const FROM = { quest: 'tom_uam', windowId: 'w1', host: 'mbp', sentAt: '2026-10-27T12:00:00.000Z' };
@@ -266,9 +266,6 @@ describe('window heartbeat', () => {
             { windowId: 'd', workspace: 'tom_uam', activeQuest: '' , heartbeat: fresh },
         ];
         assert.deepEqual(liveWindowsOf(states, 'tom_uam', now).map((s) => s.windowId), ['a', 'd']);
-        assert.equal(serverSummary({ cliServer: { running: true, port: 19901 }, mcpServer: { running: true, host: '0.0.0.0', port: 19921 } }), 'CLI :19901 · MCP :19921');
-        assert.equal(serverSummary({ cliServer: { running: false }, mcpServer: { running: true } }), 'MCP');
-        assert.equal(serverSummary({}), '');
         const merged = withHeartbeat({ windowId: 'a', status: [{ subsystem: 'queue' }] }, { pid: 42, mcpServer: { running: true, port: 19920 } }, new Date(now));
         assert.deepEqual(merged, {
             windowId: 'a',

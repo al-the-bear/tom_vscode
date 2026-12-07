@@ -62,7 +62,7 @@ import { setExtensionPath } from '../../handlers/handler_shared.js';
 // Loaded for its tool port (askUserDeps), which ASK_USER_LIVE_TOOL asks through.
 import '../../handlers/askUser-handler.js';
 import { ASK_USER_LIVE_TOOL } from '../ask-user-tool.js';
-import { getLocalFolder } from '../../handlers/windowStatusPanel-handler.js';
+import { getLocalFolder } from '../../services/windowState.js';
 import '../tool-executors.js';
 import { describeOpenAsk, markShuttingDown, openAskContinuationPrompt, parseOpenAskRecord, setOpenAskChatSender, shouldRestoreOpenAsk, type OpenAskRecord } from '../../services/openAskRecord.js';
 import { RELOADED_CHAT_SEND_NOTE } from '../../managers/promptQueueManager.js';

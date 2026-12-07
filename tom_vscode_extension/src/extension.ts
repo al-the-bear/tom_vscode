@@ -6,6 +6,7 @@
  * handler files in the handlers/ directory.
  */
 
+import { registerWindowSelection } from './handlers/windowSelection-handler';
 import { installTodoOnDone } from './handlers/todoOnDoneLive';
 import { registerLiveHostPorts } from './handlers/hostPortsLive';
 import { currentTodoFiledBy, setTodoFiledByContextProvider } from './managers/questTodoManager';
@@ -39,8 +40,7 @@ import { bridgeLog, reportException, getBridgeClient, initializeBridgeClient, ex
 import { registerQuestTodoCustomEditor } from './handlers/questTodoEditor-handler';
 import { registerMarkdownBrowser } from './handlers/markdownBrowser-handler';
 import { registerTrailCustomEditor } from './handlers/trailEditor-handler';
-import { registerTodoLogView } from './handlers/todoLogPanel-handler';
-import { registerWindowStatusView, deleteCurrentWindowState, cleanupStaleWindowStates, ensureWindowStateRegistered, writeWindowHeartbeat } from './handlers/windowStatusPanel-handler';
+import { deleteCurrentWindowState, cleanupStaleWindowStates, ensureWindowStateRegistered, writeWindowHeartbeat } from './services/windowState';
 import { getWorkspaceName } from './utils/panelYamlStore';
 import { getChatResponseValues, clearChatResponseValues } from './handlers/handler_shared';
 import { registerMinimalModePanels } from './handlers/minimalMode-handler';
@@ -514,17 +514,17 @@ export async function activate(context: vscode.ExtensionContext) {
     registerDsNotesViews(context);
     timeStep('dsNotesViews', stepStart);
 
-    // The QUEST NOTES side panel (@TOM INFO activity-bar container)
+    // The QUEST NOTES side panel (in @TOM WS, below WORKSPACE TODOS)
     stepStart = performance.now();
     registerQuestNotesPanel(context);
     timeStep('questNotesPanel', stepStart);
 
-    // @TOM INFO › RUNS: every run of every window on this machine
+    // @TOM › RUNS: every run of every window on this machine
     stepStart = performance.now();
     registerRunsOverviewView(context);
     timeStep('runsOverview', stepStart);
 
-    // @TOM INFO › QUEST MANAGEMENT: the quests (folders, _ai/quest_repos/ descriptors) and this workspace's picks (the AI Workspace Quests editor merged into it)
+    // @TOM MANAGEMENT › QUEST MANAGEMENT: the quests (folders, _ai/quest_repos/ descriptors) and this workspace's picks (the AI Workspace Quests editor merged into it)
     stepStart = performance.now();
     registerQuestManagementView(context);
     timeStep('questManagement', stepStart);
@@ -641,14 +641,8 @@ export async function activate(context: vscode.ExtensionContext) {
     setAgentSdkUsageStoreDir(context.globalStorageUri.fsPath);
     timeStep('markdownBrowser', stepStart);
 
-    // Register TODO Log explorer sidebar panel
+    // This window's state file (services/windowState.ts): what RUNS, the window links and the queue read.
     stepStart = performance.now();
-    context.subscriptions.push(registerTodoLogView(context));
-    timeStep('todoLogView', stepStart);
-
-    // Register Window Status explorer sidebar panel
-    stepStart = performance.now();
-    context.subscriptions.push(registerWindowStatusView(context));
     // Compute the trail-compatible window ID (matches chatPanel-handler getWindowId())
     const wsWindowId = `${vscode.env.sessionId.substring(0, 8)}_${vscode.env.machineId.substring(0, 8)}`;
     cleanupStaleWindowStates(wsWindowId);
@@ -656,6 +650,8 @@ export async function activate(context: vscode.ExtensionContext) {
     // even before it dispatches anything (otherwise open-but-idle windows
     // never appear). Does not clobber an existing file with real status.
     ensureWindowStateRegistered(wsWindowId, getWorkspaceName(), WsPaths.getWorkspaceQuestId());
+    // The window's selected product and release (01b_rcy2): window state, with tomAi.selectProduct / tomAi.selectRelease.
+    registerWindowSelection(context);
     // The running build, compared with the installed one on every heartbeat:
     // a status-bar item asks for a reload when a newer build is installed.
     initBuildStatus(context);
@@ -664,7 +660,7 @@ export async function activate(context: vscode.ExtensionContext) {
     // gated by aiFormatStartGate above).
     startAiFormatCheck(context);
     // The heartbeat: every 30 s the time, this process and its CLI / MCP
-    // servers, so other windows (WINDOW STATUS, tomAi_sendItemToQuest) can
+    // servers, so other windows (RUNS, tomAi_sendItemToQuest) can
     // tell a running window from a gone one.
     {
         let beating = false;
@@ -1386,7 +1382,7 @@ function registerCommands(context: vscode.ExtensionContext) {
             await vscode.commands.executeCommand('workbench.view.extension.tomAi-sidebar');
         }
     );
-    // Focus @TOM WS: the workspace views (notes, workspace todos, todo log, window status)
+    // Focus @TOM WS: the workspace views (notes, workspace todos, quest notes)
     const focusTomWsSidebarCmd = vscode.commands.registerCommand(
         'tomAi.tomWsSidebar.focus',
         async () => {
@@ -1400,11 +1396,18 @@ function registerCommands(context: vscode.ExtensionContext) {
             await vscode.commands.executeCommand('workbench.view.extension.tomAi-vsc-sidebar');
         }
     );
-    // Focus @TOM INFO: the active quest's notes, Edit and View tabs
+    // Focus @TOM INFO: USER NOTIFICATIONS and NOTIFICATIONS
     const focusNotesSidebarCmd = vscode.commands.registerCommand(
         'tomAi.tomInfoSidebar.focus',
         async () => {
             await vscode.commands.executeCommand('workbench.view.extension.tomAi-info-sidebar');
+        }
+    );
+    // Focus @TOM MANAGEMENT: QUEST MANAGEMENT (and the product and workspace management views to come)
+    const focusTomManagementSidebarCmd = vscode.commands.registerCommand(
+        'tomAi.tomManagementSidebar.focus',
+        async () => {
+            await vscode.commands.executeCommand('workbench.view.extension.tomAi-management-sidebar');
         }
     );
 
@@ -1497,6 +1500,7 @@ function registerCommands(context: vscode.ExtensionContext) {
         focusTomWsSidebarCmd,
         focusTomVscSidebarCmd,
         focusNotesSidebarCmd,
+        focusTomManagementSidebarCmd,
         focusTomTodoSidebarCmd,
         openInMdViewerCmd,
         openExtensionSettingsCmd

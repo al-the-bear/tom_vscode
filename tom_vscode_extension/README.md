@@ -710,7 +710,7 @@ processes, refreshed every 30 s; a click opens the view.
 | Prompt Queue | One-file-per-entry YAML storage; auto-send / auto-start / auto-pause / auto-continue / restart; repeat with prefix/suffix placeholders; watchdog health checks. |
 | Timed Requests | Interval and scheduled firing; `sentCount`-based `sendMaximum` auto-pause; repeat config; global schedule-slot filtering; all fires enqueue through the Prompt Queue (single dispatch path). |
 | Browsing | Markdown Browser with a grouped document picker, quest filters, line anchors, and auto-reload. |
-| Status | Window Status panel showing per-window subsystem state from window-state files. |
+| Status | RUNS (@TOM) shows every run of every window from the window-state files, and *Reload needed* at its top while this window runs an older build than the one installed. |
 | MCP server | Standalone MCP server publishing the tool registry over HTTP — see [doc/mcp_server.md](doc/mcp_server.md). |
 | TomSpecs | 36 tools over TomSpecs, DocSpecs and CodeSpecs documents, readers on the MCP read-only floor, writers behind approval — see [doc/tomspecs_agent_workflow.md](doc/tomspecs_agent_workflow.md). |
 
@@ -858,7 +858,7 @@ Every compile writes `out/build-info.json` (commit, dirty, build time). A window
 compares the build it runs with the installed one
 (`src/services/buildStatusService.ts`): when a newer one is installed it shows
 **Reload: newer Tom AI build** in the status bar, an **Extension build** section
-on the Status Page and *reload needed* in WINDOW STATUS. Agents read it as
+on the Status Page and **Reload needed** at the top of RUNS (with **Reload window**). Agents read it as
 `build.reloadNeeded` in `tomAi_getWorkspaceInfo`, and per window in
 `tomAi_getQuestWindowStatus`.
 

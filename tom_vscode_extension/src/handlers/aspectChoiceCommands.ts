@@ -35,7 +35,7 @@ import { aspectRenameText, type AspectRename } from '../utils/aspectRename';
 import { WsPaths } from '../utils/workspacePaths';
 import { isWindowAlive } from '../utils/windowHeartbeat';
 import { refreshAspectViews } from './aspectViewsRefresh';
-import { loadAllWindowStates } from './windowStatusPanel-handler';
+import { loadAllWindowStates } from '../services/windowState';
 
 export const SET_QUEST_DEFAULT_GUIDELINES_COMMAND = 'tomAi.setQuestDefaultGuidelines';
 export const CLEAR_QUEST_DEFAULT_GUIDELINES_COMMAND = 'tomAi.clearQuestDefaultGuidelines';

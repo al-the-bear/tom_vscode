@@ -7,7 +7,7 @@
 
 import * as vscode from 'vscode';
 import { entryFrontWindowResolver, bringWindowToFront } from './windowFront';
-import { loadAllWindowStates } from './windowStatusPanel-handler';
+import { loadAllWindowStates } from '../services/windowState';
 import { isWindowAlive } from '../utils/windowHeartbeat';
 import { sendWindowRequest } from '../services/windowRequests';
 import { SHOW_USER_INTERACTION_COMMAND } from './userInteractionPanel';

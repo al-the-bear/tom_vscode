@@ -2,7 +2,7 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "https://tom.al-the-bear.dev/schemas/ai/quests.schema.json",
     "title": "The quests of an _ai",
-    "description": "_ai/quests.yaml: every quest of this _ai with its type and setup, folder quests included. Written by the QUEST MANAGEMENT view (@TOM INFO); read by the extension (src/utils/questRegistry.ts) and the AI skills. A workspace picks its quests in _ai/workspaces/<workspace>.yaml.",
+    "description": "_ai/quests.yaml: every quest of this _ai with its type and setup, folder quests included. Written by the QUEST MANAGEMENT view (@TOM MANAGEMENT); read by the extension (src/utils/questRegistry.ts) and the AI skills. A workspace picks its quests in _ai/workspaces/<workspace>.yaml.",
     "type": ["object", "null"],
     "properties": {
         "quests": {

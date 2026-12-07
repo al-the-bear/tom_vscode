@@ -5,8 +5,7 @@
  *        files are not (an Anthropic session's turns are the host trail's)
  *   TL-2 a missing history folder or one without sessions: what there is, no error
  *   TL-3 the host trail: its turns whose answers carry TODO response values, with their session and refs, also as
- *        answer entries of a trail set (`variables` as ` - TODO = <ref>` lines); the TODO LOG reads the host trail
- *        first and opens a trail turn at its block
+ *        answer entries of a trail set (`variables` as ` - TODO = <ref>` lines)
  */
 
 import test, { describe } from 'node:test';
@@ -15,7 +14,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
-import { hostTrailAnswerEntries, hostTrailTodoEntries, todoLogTrailSets } from '../todoLogTrailSets.js';
+import { hostTrailAnswerEntries, todoLogTrailSets } from '../todoLogTrailSets.js';
 import { extractTodoRefsFromVariables } from '../todoLogRefs.js';
 import type { HostTrailTurn } from '../../services/hostTrail.js';
 /** The trail editor's discoverTrailSets (which needs vscode), as it pairs the files. */
@@ -67,20 +66,11 @@ describe('TODO Log trail sets', () => {
             turn('b', '2026-11-25T11:00:00.000Z', 'No todo here.'),
             turn('c', '2026-11-25T12:00:00.000Z', '{"responseValues": {"TODO": "_ai/quests/q/todos.q.todo.yaml/q3"}}'),
         ];
-        assert.deepEqual(hostTrailTodoEntries(turns), [
-            { requestId: 'a', timestamp: '2026-11-25T10:00:00.000Z', session: 'walk', refs: ['_ai/quests/q/todos.q.todo.yaml/q1', '_ai/quests/q/todos.q.todo.yaml/q2'] },
-            { requestId: 'c', timestamp: '2026-11-25T12:00:00.000Z', session: 'walk', refs: ['_ai/quests/q/todos.q.todo.yaml/q3'] },
-        ]);
         const entries = hostTrailAnswerEntries(turns);
         assert.deepEqual(entries.map((e) => [e.type, e.requestId, e.session, e.timestamp]), [
             ['ANSWER', 'a', 'walk', '2026-11-25T10:00:00.000Z'], ['ANSWER', 'c', 'walk', '2026-11-25T12:00:00.000Z'],
         ]);
         assert.deepEqual(extractTodoRefsFromVariables(entries[0].variables), ['_ai/quests/q/todos.q.todo.yaml/q1', '_ai/quests/q/todos.q.todo.yaml/q2']);
         assert.equal(entries[0].content, turns[0].answer);
-        const handler = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'src', 'handlers', 'todoLogPanel-handler.ts'), 'utf8');
-        const load = handler.slice(handler.indexOf('private _loadTodoExchanges('));
-        assert.ok(load.indexOf('hostTrailTodoEntries(turns)') < load.indexOf('todoLogTrailSets(folder, discoverTrailSets)'), 'the host trail first');
-        const open = handler.slice(handler.indexOf('private async _openAnswerInTrailEditor('));
-        assert.ok(open.indexOf('hostTrailFile(') < open.indexOf('todoLogTrailSets('), 'a trail turn opens in the trail file');
     });
 });

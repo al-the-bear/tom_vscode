@@ -1,5 +1,5 @@
 /**
- * @TOM INFO › RUNS (`tomAi.runsOverview`, vscimpb123): every process run of
+ * @TOM › RUNS (`tomAi.runsOverview`, vscimpb123): every process run of
  * every window on this machine, grouped by window — run name, subject,
  * process › position and a state badge with what it waits for.
  *
@@ -18,6 +18,8 @@
  * or its queue shown.
  */
 
+import { currentBuildStatus } from '../services/buildStatusService';
+import { buildLabel, type BuildStatus } from '../utils/buildStamp';
 import { untakenRequestCount } from '../services/windowRequests';
 import * as os from 'os';
 import * as fs from 'fs';
@@ -25,7 +27,7 @@ import * as vscode from 'vscode';
 import { registerGatedWebviewViewProvider } from './webviewViewGate';
 
 import { reportException } from './handler_shared.js';
-import { getLocalFolder, loadAllWindowStates } from './windowStatusPanel-handler';
+import { getLocalFolder, loadAllWindowStates } from '../services/windowState';
 import { loadWebviewHtml } from '../utils/webviewLoader';
 import { readWorkspaceSilence, silenceBanner } from '../services/workspaceSilence';
 import { LIFT_SILENCE_COMMAND } from './queueControlHost';
@@ -100,6 +102,8 @@ class RunsOverviewViewProvider implements vscode.WebviewViewProvider {
                 // `untaken`: requests from other windows waiting for it longer than 2 minutes (vscimpb214).
                 windows: currentRunsOverview().map((w) => ({ ...w, canFront: frontable.has(w.windowId), untaken: untakenRequestCount(w.windowId, w.quest) })),
                 silence: silence ? silenceBanner(silence) : '',
+                // This window runs an older build than the one installed (as tomAi_getWorkspaceInfo's build.reloadNeeded).
+                reload: reloadLine(currentBuildStatus()),
             });
         } catch (error) {
             reportException('runsOverview.post', error);
@@ -138,6 +142,7 @@ class RunsOverviewViewProvider implements vscode.WebviewViewProvider {
         try {
             if (msg.type === 'ready') { this.post(); return; }
             if (msg.type === 'liftSilence') { await vscode.commands.executeCommand(LIFT_SILENCE_COMMAND); this.post(); return; }
+            if (msg.type === 'reloadWindow') { await vscode.commands.executeCommand('workbench.action.reloadWindow'); return; }
             // A window's icon: that window to the front (vscimpb172).
             if (await handleBringToFrontMessage(msg)) { return; }
             // A run's state chip (vscimpb209): its window to the front, the run selected there, its question or queue shown.
@@ -160,7 +165,12 @@ class RunsOverviewViewProvider implements vscode.WebviewViewProvider {
     }
 }
 
-/** Register the RUNS view of @TOM INFO. */
+/** RUNS' reload line: the running and the installed build when a newer one is installed, else null. */
+export function reloadLine(status: BuildStatus | undefined): { running: string; installed: string } | null {
+    return status?.reloadNeeded ? { running: buildLabel(status.running), installed: buildLabel(status.installed) } : null;
+}
+
+/** Register the RUNS view of @TOM. */
 export function registerRunsOverviewView(context: vscode.ExtensionContext): void {
     const provider = new RunsOverviewViewProvider(context.extensionUri);
     context.subscriptions.push(registerGatedWebviewViewProvider(RUNS_OVERVIEW_VIEW_ID, provider, { webviewOptions: { retainContextWhenHidden: true } }));

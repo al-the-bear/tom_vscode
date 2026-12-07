@@ -25,7 +25,7 @@ import { notifyUserLive } from '../tools/chat-enhancement-tools';
 import { ALL_RUNS, NOTIFY_PLACEHOLDERS, controlText, validateQueueControl, type QueueControlKind } from '../utils/queueControlItems';
 import { WsPaths } from '../utils/workspacePaths';
 import { isWindowAlive } from '../utils/windowHeartbeat';
-import { getLocalFolder, loadAllWindowStates } from './windowStatusPanel-handler';
+import { getLocalFolder, loadAllWindowStates } from '../services/windowState';
 import { realPathOf } from '../utils/pathCompare';
 import { applyAspectChoiceRequest } from './aspectChoiceCommands';
 import { emitNotifications } from '../services/notificationLog';

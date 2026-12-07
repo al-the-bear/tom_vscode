@@ -7,14 +7,12 @@
  *         when missing; another message is not taken; without a file it warns and opens nothing
  *   SNB-2 VS CODE NOTES: Open in MD Browser opens the global notes file in the MD Browser, Open in MD
  *         Viewer hands it to the external application, Open in Editor shows it in an editor
- *   SNB-3 QUEST NOTES opens the quest's default notes file (notes/quest-notes.md, created with its header);
- *         WORKSPACE NOTES opens `_ai/workspaces/<workspace>.notes.md`, created from the file the window had
+ *   SNB-3 WORKSPACE NOTES opens `_ai/workspaces/<workspace>.notes.md`, created from the file the window had
  *         picked (the one-time import; the picked file stays, its workspaceState key is dropped)
  *   SNB-4 the prompt features are gone: sendToCopilot, selectTemplate and previewPrompt do nothing, and
  *         no panel's state carries templates
- *   SNB-5 QUEST NOTES (sidebar): the state lists the quest's notes files and names the one shown;
- *         selectNotesFile shows and saves another file; newNotesFile creates one in notes/ and shows it; the
- *         QUEST NOTES side panel shares the choice and shows what the sidebar view saves
+ *   SNB-5 the registrations (01b_rcy2): @TOM's QUEST NOTES is gone (QUEST NOTES is the @TOM WS view,
+ *         questNotesPanel.test.ts); @TOM's QUEST TODOS and @TOM TODO's QUEST TODOS are two provider instances
  *   SNB-6 WORKSPACE NOTES: one file, read and saved; no file pick (changeFile / createNotesFile do nothing,
  *         no file dialog, the host names no picked-file state but for the import); an existing workspace
  *         notes file is never replaced by an import
@@ -64,7 +62,6 @@ stubWindow.registerWebviewViewProvider = (id: string, provider: { resolveWebview
 
 import { setExtensionPath } from '../handler_shared.js';
 import { registerDsNotesViews } from '../sidebarNotes-handler.js';
-import { QuestNotesPanelProvider } from '../questNotesPanel-handler.js';
 import { handleNotesFileMessage, NOTES_FILE_MESSAGES, type NotesFileOpeners } from '../notepad/notesFileActions.js';
 
 setExtensionPath(EXT_ROOT);
@@ -122,8 +119,6 @@ function resolve(viewId: string): { send(msg: Record<string, unknown>): Promise<
 }
 
 const GLOBAL_NOTES = path.join(HOME, '.tom', 'notes', 'global_notes.md');
-const NOTES_DIR = path.join(WS, '_ai', 'quests', QUEST, 'notes');
-const QUEST_NOTES = path.join(NOTES_DIR, 'quest-notes.md');
 const WS_NOTES = path.join(WS, '_ai', 'workspaces', 'ws.notes.md');
 
 describe('NOTES panels: open buttons', () => {
@@ -167,14 +162,7 @@ describe('NOTES panels: open buttons', () => {
         assert.equal((shown[0].args[0] as { uri: { fsPath: string } }).uri.fsPath, GLOBAL_NOTES);
     });
 
-    test('SNB-3: QUEST NOTES opens the quest notes; WORKSPACE NOTES opens the workspace notes file', async () => {
-        const quest = resolve('tomAi.questNotes');
-        await quest.send({ type: 'ready' });
-        assert.equal(fs.readFileSync(QUEST_NOTES, 'utf8'), `# Quest Notes — ${QUEST}\n\n`, 'created with its header when first shown');
-        mdBrowserOpens.length = 0;
-        await quest.send({ type: 'openInMdBrowser' });
-        assert.deepEqual(mdBrowserOpens.map((o) => o.filePath), [QUEST_NOTES]);
-
+    test('SNB-3: WORKSPACE NOTES opens the workspace notes file', async () => {
         assert.equal(fs.existsSync(WS_NOTES), false);
         const ws = resolve('tomAi.workspaceNotes');
         await ws.send({ type: 'ready' });
@@ -191,7 +179,7 @@ describe('NOTES panels: open buttons', () => {
     });
 
     test('SNB-4: the prompt messages do nothing and the state has no templates', async () => {
-        for (const id of ['tomAi.vscodeNotes', 'tomAi.questNotes', 'tomAi.workspaceNotes']) {
+        for (const id of ['tomAi.vscodeNotes', 'tomAi.workspaceNotes']) {
             const panel = resolve(id);
             commands.length = 0;
             vscodeStub.spies.clear();
@@ -209,65 +197,13 @@ describe('NOTES panels: open buttons', () => {
         }
     });
 
-    test('SNB-5: QUEST NOTES lists, switches and creates notes files, with the side panel', async () => {
-        fs.writeFileSync(path.join(NOTES_DIR, 'ideas.md'), '# ideas\n');
-        const quest = resolve('tomAi.questNotes');
-        await quest.send({ type: 'ready' });
-        const states = (): Array<Record<string, unknown>> => quest.posted.filter((m) => m.type === 'state');
-        const list = [{ name: 'quest-notes.md', isDefault: true }, { name: 'ideas.md', isDefault: false }];
-        assert.deepEqual([states()[0].notesFiles, states()[0].notesFile, states()[0].filePath], [list, 'quest-notes.md', QUEST_NOTES]);
-
-        // The side panel, on the same quest in the same window.
-        const panel = new QuestNotesPanelProvider(context as never, 40);
-        const panelPosted: Array<Record<string, unknown>> = [];
-        panel.resolveWebviewView({
-            visible: true, title: '',
-            onDidChangeVisibility: () => ({ dispose: () => undefined }),
-            onDidDispose: () => ({ dispose: () => undefined }),
-            webview: {
-                options: {}, html: '', cspSource: 'vscode-resource:',
-                asWebviewUri: (u: { fsPath?: string; path?: string }) => ({ toString: () => `res:${u.fsPath ?? u.path}` }),
-                onDidReceiveMessage: () => ({ dispose: () => undefined }),
-                postMessage: async (m: Record<string, unknown>) => { panelPosted.push(m); return true; },
-            },
-        } as never);
-        try {
-            await panel.handleMessage({ type: 'ready' });
-            const panelStates = (): Array<Record<string, unknown>> => panelPosted.filter((m) => m.type === 'notesState');
-
-            quest.posted.length = 0;
-            await quest.send({ type: 'selectNotesFile', name: 'ideas.md' });
-            assert.deepEqual([states().pop()!.notesFile, states().pop()!.content, states().pop()!.filePath], ['ideas.md', '# ideas\n', path.join(NOTES_DIR, 'ideas.md')]);
-            assert.deepEqual([panelStates().pop()!.notesFile, panelStates().pop()!.content], ['ideas.md', '# ideas\n'], 'the side panel follows the switch');
-
-            await quest.send({ type: 'updateContent', content: '# ideas\n\none more\n' });
-            assert.equal(fs.readFileSync(path.join(NOTES_DIR, 'ideas.md'), 'utf8'), '# ideas\n\none more\n');
-            assert.equal(fs.readFileSync(QUEST_NOTES, 'utf8'), `# Quest Notes — ${QUEST}\n\n`, 'the default is not written');
-            const end = Date.now() + 3000;
-            while (!panelStates().some((m) => m.external === true && m.content === '# ideas\n\none more\n')) {
-                assert.ok(Date.now() < end, 'the side panel shows what the sidebar view saved');
-                await new Promise((r) => setTimeout(r, 20));
-            }
-
-            mdBrowserOpens.length = 0;
-            await quest.send({ type: 'openInMdBrowser' });
-            assert.deepEqual(mdBrowserOpens.map((o) => o.filePath), [path.join(NOTES_DIR, 'ideas.md')], 'the buttons act on the file shown');
-
-            // The side panel switches back: the sidebar view follows.
-            quest.posted.length = 0;
-            await panel.handleMessage({ type: 'selectNotesFile', name: 'quest-notes.md' });
-            assert.deepEqual([states().pop()!.notesFile, states().pop()!.filePath], ['quest-notes.md', QUEST_NOTES]);
-
-            inputAnswers.push('Retro 1');
-            await quest.send({ type: 'newNotesFile' });
-            assert.equal(fs.readFileSync(path.join(NOTES_DIR, 'Retro 1.md'), 'utf8'), '# Retro 1\n\n');
-            assert.deepEqual([states().pop()!.notesFile, (states().pop()!.notesFiles as Array<{ name: string }>).map((f) => f.name)],
-                ['Retro 1.md', ['quest-notes.md', 'ideas.md', 'Retro 1.md']]);
-            assert.equal(panelStates().pop()!.notesFile, 'Retro 1.md');
-            assert.deepEqual(context.workspaceState.get('tomAi.notes.questNotesFile'), { [QUEST]: 'Retro 1.md' });
-        } finally {
-            panel.dispose();
-        }
+    test('SNB-5: the registrations', () => {
+        assert.equal(providers.has('tomAi.questNotes'), false, '@TOM\'s QUEST NOTES is not registered');
+        const questTodos = providers.get('tomAi.questTodos');
+        const questTodosTodo = providers.get('tomAi.questTodosTodo');
+        assert.ok(questTodos && questTodosTodo, 'both QUEST TODOS views registered');
+        assert.notEqual(questTodos, questTodosTodo, 'an instance each: their own state');
+        assert.equal(questTodos.constructor, questTodosTodo.constructor, 'the same provider');
     });
 
     test('SNB-6: WORKSPACE NOTES is one file without a file pick', async () => {

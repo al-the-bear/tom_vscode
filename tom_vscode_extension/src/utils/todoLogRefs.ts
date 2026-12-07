@@ -1,5 +1,5 @@
 /**
- * Pure helpers for the TODO Log view (`todoLogPanel-handler.ts`).
+ * Pure helpers for the todo references of trail answers (a todo's agent answer, the queue editor's repetition answers).
  *
  * A TODO reference is the fully-qualified id the model echoes back in an answer:
  * `<workspace-relative-path>/<file>.todo.yaml/<todoId>` (see CLAUDE.md →

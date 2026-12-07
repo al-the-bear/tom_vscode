@@ -1,5 +1,5 @@
 // @ts-nocheck
-// @TOM INFO › RUNS — every process run of every window on this machine.
+// @TOM › RUNS — every process run of every window on this machine.
 // Host: src/handlers/runsOverview-handler.ts posts {type: 'runs', windows}
 // (src/utils/runActivity.ts runsOverviewWindows) on every state-file change and
 // once per heartbeat interval while shown. A click on a run of this window
@@ -96,6 +96,16 @@
 
     /** The workspace silence of a control item (vscimpb187): its banner and Lift silence, '' when not silenced. */
     var silence = '';
+    /** This window runs an older build than the one installed (01b_rcy2): {running, installed}, or null. */
+    var reload = null;
+
+    function reloadHtml() {
+        return reload
+            ? '<div class="reload-banner" role="status"><span class="codicon codicon-debug-restart"></span> <span class="reload-text">Reload needed: this window runs '
+                + esc(reload.running) + ', installed is ' + esc(reload.installed) + '</span>'
+                + '<button type="button" class="reload-window" title="Reload this window to run the installed build (a queue send that is running is ended)">Reload window</button></div>'
+            : '';
+    }
 
     function silenceHtml() {
         return silence
@@ -106,8 +116,8 @@
 
     function render(windows) {
         last = windows || [];
-        if (!last.length) { root.innerHTML = silenceHtml() + '<div class="muted">No window of this machine has written its runs yet.</div>'; return; }
-        root.innerHTML = silenceHtml() + last.map(function (w) {
+        if (!last.length) { root.innerHTML = reloadHtml() + silenceHtml() + '<div class="muted">No window of this machine has written its runs yet.</div>'; return; }
+        root.innerHTML = reloadHtml() + silenceHtml() + last.map(function (w) {
             var tag = w.isThisWindow ? 'this window' : (w.alive ? '' : 'gone, ' + age(w.heartbeatAgeSeconds) + ' ago');
             var expanded = isExpanded(w);
             var runs = !expanded ? ''
@@ -148,6 +158,7 @@
     });
     root.addEventListener('click', function (ev) {
         if (ev.target.closest('.lift-silence')) { vscode.postMessage({ type: 'liftSilence' }); return; }
+        if (ev.target.closest('.reload-window')) { vscode.postMessage({ type: 'reloadWindow' }); return; }
         // A run's state chip (vscimpb209): the run opened where it is; neither the tile folds nor the row reacts.
         var chip = ev.target.closest('[data-open-run]');
         if (chip) {
@@ -176,7 +187,7 @@
 
     window.addEventListener('message', function (ev) {
         var msg = ev.data || {};
-        if (msg.type === 'runs') { silence = typeof msg.silence === 'string' ? msg.silence : ''; render(msg.windows); }
+        if (msg.type === 'runs') { silence = typeof msg.silence === 'string' ? msg.silence : ''; reload = msg.reload && typeof msg.reload.running === 'string' ? msg.reload : null; render(msg.windows); }
     });
     vscode.postMessage({ type: 'ready' });
 })();

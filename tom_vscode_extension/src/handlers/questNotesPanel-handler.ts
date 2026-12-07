@@ -1,7 +1,6 @@
 /**
- * QUEST NOTES side panel (vscimpb101): an activity-bar container of its own
- * (`tomAi-info-sidebar`, @TOM INFO) beside @TOM, @TOM WS and @TOM VSC, holding
- * one webview view, `tomAi.questNotesPanel`, on the active quest's notes
+ * QUEST NOTES side panel (vscimpb101): the webview view `tomAi.questNotesPanel`
+ * in @TOM WS (`tomAi-ws-sidebar`), below WORKSPACE TODOS, on the active quest's notes
  * files (`_ai/quests/<quest>/notes/*.md`; `quest-notes.md`, named by
  * `tomAi.notes.questNotesPattern`, is the default).
  *

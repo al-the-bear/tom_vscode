@@ -68,7 +68,7 @@ export function migrationWindowIdentity(): { windowId: string; isAlive(id: strin
 function liveStates(): Array<{ windowId: string; workspace?: string; activeQuest?: string }> {
     try {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const ws = require('./windowStatusPanel-handler.js') as typeof import('./windowStatusPanel-handler');
+        const ws = require('../services/windowState.js') as typeof import('../services/windowState');
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         const hb = require('../utils/windowHeartbeat.js') as typeof import('../utils/windowHeartbeat');
         const now = Date.now();

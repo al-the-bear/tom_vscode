@@ -71,9 +71,24 @@
           "icon": "resources/tom-info-sidebar.svg"
         },
         {
+          "id": "tomAi-management-sidebar",
+          "title": "@TOM MANAGEMENT",
+          "icon": "resources/tom-management-sidebar.svg"
+        },
+        {
           "id": "tomAi-todo-sidebar",
           "title": "@TOM TODO",
           "icon": "resources/tom-todo-sidebar.svg"
+        },
+        {
+          "id": "tomAi-product-sidebar",
+          "title": "@TOM PRODUCT",
+          "icon": "resources/tom-product-sidebar.svg"
+        },
+        {
+          "id": "tomAi-release-sidebar",
+          "title": "@TOM RELEASE",
+          "icon": "resources/tom-release-sidebar.svg"
         }
       ],
       "panel": [
@@ -399,7 +414,22 @@
       },
       {
         "command": "tomAi.tomInfoSidebar.focus",
-        "title": "@T: Focus @TOM INFO Sidebar (quest notes, runs, notifications)",
+        "title": "@T: Focus @TOM INFO Sidebar (user notifications, notifications)",
+        "category": "@Tom"
+      },
+      {
+        "command": "tomAi.tomManagementSidebar.focus",
+        "title": "@T: Focus @TOM MANAGEMENT Sidebar (quest management)",
+        "category": "@Tom"
+      },
+      {
+        "command": "tomAi.selectProduct",
+        "title": "@T: Select Product",
+        "category": "@Tom"
+      },
+      {
+        "command": "tomAi.selectRelease",
+        "title": "@T: Select Release",
         "category": "@Tom"
       },
       {
@@ -565,13 +595,6 @@
         },
         {
           "type": "webview",
-          "id": "tomAi.questNotes",
-          "name": "QUEST NOTES",
-          "icon": "$(book)",
-          "when": "tomAi.hasWorkspaceFile"
-        },
-        {
-          "type": "webview",
           "id": "tomAi.questTodos",
           "name": "QUEST TODOS",
           "icon": "$(checklist)"
@@ -587,6 +610,12 @@
           "id": "tomAi.sessionTodos",
           "name": "SESSION TODOS",
           "icon": "$(clock)"
+        },
+        {
+          "type": "webview",
+          "id": "tomAi.runsOverview",
+          "name": "RUNS",
+          "icon": "$(run-all)"
         }
       ],
       "tomAi-ws-sidebar": [
@@ -610,15 +639,9 @@
         },
         {
           "type": "webview",
-          "id": "tomAi.todoLogTom",
-          "name": "TODO LOG",
-          "icon": "$(history)"
-        },
-        {
-          "type": "webview",
-          "id": "tomAi.windowStatusTom",
-          "name": "WINDOW STATUS",
-          "icon": "$(window)"
+          "id": "tomAi.questNotesPanel",
+          "name": "QUEST NOTES",
+          "icon": "$(book)"
         }
       ],
       "tomAi-vsc-sidebar": [
@@ -647,27 +670,15 @@
           "id": "tomAi.tomTodo",
           "name": "TODO",
           "icon": "$(checklist)"
+        },
+        {
+          "type": "webview",
+          "id": "tomAi.questTodosTodo",
+          "name": "QUEST TODOS",
+          "icon": "$(checklist)"
         }
       ],
       "tomAi-info-sidebar": [
-        {
-          "type": "webview",
-          "id": "tomAi.questNotesPanel",
-          "name": "QUEST NOTES",
-          "icon": "$(book)"
-        },
-        {
-          "type": "webview",
-          "id": "tomAi.runsOverview",
-          "name": "RUNS",
-          "icon": "$(run-all)"
-        },
-        {
-          "type": "webview",
-          "id": "tomAi.questManagement",
-          "name": "QUEST MANAGEMENT",
-          "icon": "$(repo)"
-        },
         {
           "type": "webview",
           "id": "tomAi.userNotifications",
@@ -681,18 +692,12 @@
           "icon": "$(bell)"
         }
       ],
-      "explorer": [
+      "tomAi-management-sidebar": [
         {
           "type": "webview",
-          "id": "tomAi.todoLog",
-          "name": "TODO LOG",
-          "icon": "$(history)"
-        },
-        {
-          "type": "webview",
-          "id": "tomAi.windowStatus",
-          "name": "WINDOW STATUS",
-          "icon": "$(window)"
+          "id": "tomAi.questManagement",
+          "name": "QUEST MANAGEMENT",
+          "icon": "$(repo)"
         }
       ]
     },

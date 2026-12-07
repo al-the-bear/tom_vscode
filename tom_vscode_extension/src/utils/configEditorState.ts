@@ -90,7 +90,7 @@ export const CONFIG_SECTION_HELP: Readonly<Record<string, string>> = {
     issuePanels: 'The Issues and Tests panels of @WS: the provider, which repositories (found in the workspace, added, left out), the statuses, labels and columns; `issueKit` for Issues, `testkit` for Tests, `common` for both.',
     stateMachines: 'The chord menu\'s state machines: commands that step a window state through a cycle.',
     externalApplications: 'Which application opens which file extensions when a file is opened outside VS Code.',
-    windowStatus: 'Where each window writes its status (heartbeat) file, which WINDOW STATUS, RUNS and the cross-window tools read.',
+    windowStatus: 'Where each window writes its status (heartbeat) file, which RUNS and the cross-window tools read.',
     mcpServer: 'The standalone MCP server\'s settings for every quest: the networks a client without the API key is served from besides this machine (`keylessNetworks`, CIDR ranges such as a VPN\'s; none by default). The server\'s other settings — on or off, host, port, the API key variable, the tools — are each quest\'s (Status Page, MCP Server Configuration), and a quest\'s own `keylessNetworks` there replaces this list.',
 };
 

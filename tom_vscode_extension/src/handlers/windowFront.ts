@@ -17,7 +17,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
 import * as vscode from 'vscode';
-import { loadAllWindowStates } from './windowStatusPanel-handler';
+import { loadAllWindowStates } from '../services/windowState';
 import { entryFrontWindow, frontableWindowIds, windowWorkspaceUri, type HeartbeatState } from '../utils/windowHeartbeat';
 
 /** This window's `workspaceUri` heartbeat field: its workspace file, else its first folder; none without either. */

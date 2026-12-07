@@ -1,52 +1,22 @@
 /**
- * Window Status Panel - Explorer sidebar panel showing status of all open VS Code windows.
- *
- * Displays window state files from `_ai/local/` as a flat list of cards.
- * Each card shows the workspace name (first line), active quest, and subsystem
- * statuses with colour coding:
- *   - Orange (#e8a317): prompt sent, waiting for answer
- *   - Green  (#3fb950): answer received
- *
- * Status files are written by the trail creation hooks (writePromptTrail /
- * writeAnswerTrail in chatPanel-handler.ts) and cleaned up on window
- * deactivation or stale-session detection on activation.
- *
- * Uses the same WebviewViewProvider pattern as todoLogPanel-handler.ts.
+ * The window state files of this machine (`_ai/local/<windowId>.window-state.json`): what each VS Code window
+ * says about itself — its heartbeat (utils/windowHeartbeat.ts), its quest, its subsystems' state and its
+ * activity (utils/questWindowStatus.ts). Every window writes its own and reads the others' (the RUNS view, the
+ * window links, tomAi_getQuestWindowStatus, the queue). Written by the trail hooks and the heartbeat, removed
+ * when the window closes or goes stale.
  */
 
-import { untakenRequestCount } from '../services/windowRequests';
-import * as vscode from 'vscode';
-import { registerGatedWebviewViewProvider } from './webviewViewGate';
 import * as fs from 'fs';
 import * as path from 'path';
-import { reportException } from './handler_shared.js';
-import { debugLog } from '../utils/debugLogger.js';
+import { debugException, debugLog } from '../utils/debugLogger.js';
 import { WsPaths } from '../utils/workspacePaths.js';
 import { layoutWorkspaceFolder } from '../utils/workspaceLayout.js';
 import { loadSendToChatConfig } from '../utils/sendToChatConfig.js';
-import { loadWebviewHtml } from '../utils/webviewLoader';
-import { isWindowAlive, serverSummary, withHeartbeat, type WindowHeartbeat } from '../utils/windowHeartbeat';
-import { buildLabel } from '../utils/buildStamp';
+import { withHeartbeat, type WindowHeartbeat } from '../utils/windowHeartbeat';
 import type { WindowActivity } from '../utils/questWindowStatus';
-
-// ============================================================================
-// Constants
-// ============================================================================
-
-/** View ID registered in package.json */
-const WINDOW_STATUS_VIEW_ID = 'tomAi.windowStatus';
-const WINDOW_STATUS_TOM_VIEW_ID = 'tomAi.windowStatusTom';
 
 /** File name suffix for window state files */
 const WINDOW_STATE_FILE_SUFFIX = '.window-state.json';
-
-/** How often the panel auto-refreshes (ms) */
-/** Every 15 s, and only while the view is visible (a rebuild every 3 s kept the window busy). */
-const AUTO_REFRESH_INTERVAL_MS = 15_000;
-
-// ============================================================================
-// Types
-// ============================================================================
 
 /** Status of a single subsystem within a window */
 export interface SubsystemStatus {
@@ -77,187 +47,6 @@ export interface WindowStateFile extends WindowHeartbeat, WindowActivity {
     activeQuest: string;
     /** Per-subsystem statuses */
     status: SubsystemStatus[];
-}
-
-// ============================================================================
-// Singleton accessor
-// ============================================================================
-
-let windowStatusProviderInstance: WindowStatusViewProvider | undefined;
-
-export function setWindowStatusProvider(p: WindowStatusViewProvider): void {
-    windowStatusProviderInstance = p;
-}
-
-export function getWindowStatusProvider(): WindowStatusViewProvider | undefined {
-    return windowStatusProviderInstance;
-}
-
-// ============================================================================
-// Provider
-// ============================================================================
-
-export class WindowStatusViewProvider implements vscode.WebviewViewProvider {
-    private _view?: vscode.WebviewView;
-    private _watcher?: vscode.FileSystemWatcher;
-    private _refreshTimer?: ReturnType<typeof setInterval>;
-
-    constructor(
-        private readonly _extensionUri: vscode.Uri,
-        private readonly _context: vscode.ExtensionContext,
-    ) {}
-
-    // ──────────────────────────────────────────────────────────────────────
-    // WebviewViewProvider
-    // ──────────────────────────────────────────────────────────────────────
-
-    public resolveWebviewView(
-        webviewView: vscode.WebviewView,
-        _resolveContext: vscode.WebviewViewResolveContext,
-        _token: vscode.CancellationToken,
-    ): void {
-        this._view = webviewView;
-
-        webviewView.webview.options = {
-            enableScripts: true,
-            localResourceRoots: [
-                vscode.Uri.joinPath(this._extensionUri, 'media'),
-                vscode.Uri.joinPath(this._extensionUri, 'node_modules', '@vscode', 'codicons', 'dist'),
-            ],
-        };
-
-        webviewView.webview.html = this._getHtml(webviewView.webview);
-
-        // Handle messages from webview
-        webviewView.webview.onDidReceiveMessage(
-            (msg) => this._handleMessage(msg),
-            undefined,
-            this._context.subscriptions,
-        );
-
-        // File watcher on _ai/local/ folder
-        this._setupWatcher();
-
-        // Periodic auto-refresh, only while the view is visible; shown again: refreshed at once.
-        if (webviewView.visible) { this._startAutoRefresh(); }
-        webviewView.onDidChangeVisibility(() => {
-            if (webviewView.visible) { this.refresh(); this._startAutoRefresh(); } else { this._stopAutoRefresh(); }
-        });
-
-        webviewView.onDidDispose(() => {
-            this._view = undefined;
-            this._disposeWatcher();
-            this._stopAutoRefresh();
-        });
-    }
-
-    /** Trigger a refresh of the panel contents. */
-    public refresh(): void {
-        // A hidden view is refreshed when it is shown again.
-        if (this._view && this._view.visible) {
-            this._view.webview.postMessage({ type: 'refresh' });
-        }
-    }
-
-    // ──────────────────────────────────────────────────────────────────────
-    // File watcher
-    // ──────────────────────────────────────────────────────────────────────
-
-    private _setupWatcher(): void {
-        try {
-            this._disposeWatcher();
-            const folder = getLocalFolder();
-            if (!folder || !fs.existsSync(folder)) { return; }
-
-            const pattern = new vscode.RelativePattern(folder, `*${WINDOW_STATE_FILE_SUFFIX}`);
-            this._watcher = vscode.workspace.createFileSystemWatcher(pattern);
-
-            const scheduleRefresh = debounce(() => this.refresh(), 500);
-            this._watcher.onDidCreate(() => scheduleRefresh());
-            this._watcher.onDidChange(() => scheduleRefresh());
-            this._watcher.onDidDelete(() => scheduleRefresh());
-        } catch (error) {
-            reportException('windowStatusPanel._setupWatcher', error);
-        }
-    }
-
-    private _disposeWatcher(): void {
-        if (this._watcher) {
-            this._watcher.dispose();
-            this._watcher = undefined;
-        }
-    }
-
-    // ──────────────────────────────────────────────────────────────────────
-    // Auto-refresh timer
-    // ──────────────────────────────────────────────────────────────────────
-
-    private _startAutoRefresh(): void {
-        this._stopAutoRefresh();
-        this._refreshTimer = setInterval(() => this.refresh(), AUTO_REFRESH_INTERVAL_MS);
-    }
-
-    private _stopAutoRefresh(): void {
-        if (this._refreshTimer) {
-            clearInterval(this._refreshTimer);
-            this._refreshTimer = undefined;
-        }
-    }
-
-    // ──────────────────────────────────────────────────────────────────────
-    // Message handling (from webview)
-    // ──────────────────────────────────────────────────────────────────────
-
-    private async _handleMessage(msg: any): Promise<void> {
-        try {
-            switch (msg.type) {
-                case 'loadWindowStates': {
-                    // `gone`: the heartbeat is older than 90 s (a window without one — an older build — is not judged).
-                    const now = Date.now();
-                    const states = loadAllWindowStates().map((s) => ({
-                        ...s,
-                        servers: serverSummary(s),
-                        gone: !!s.heartbeat && !isWindowAlive(s, now),
-                        // Requests from other windows waiting for it longer than 2 minutes (vscimpb214).
-                        untaken: untakenRequestCount(s.windowId, s.activeQuest),
-                        // A newer build is installed than this window runs.
-                        reload: s.build?.reloadNeeded
-                            ? { running: buildLabel(s.build.running), installed: buildLabel(s.build.installed) }
-                            : undefined,
-                        // The Dart-built binaries it lacks on its platform (tom_bs: DartScript, tomspecs: TomSpecs checks, CodeSpecs validation and mapping).
-                        dartMissing: s.dartBinaries?.missing.length
-                            ? `${s.dartBinaries.missing.join(', ')} (${s.dartBinaries.platform})`
-                            : undefined,
-                    }));
-                    this._view?.webview.postMessage({ type: 'windowStates', states });
-                    break;
-                }
-                case 'deleteWindowState': {
-                    const windowId = String(msg.windowId || '');
-                    if (windowId) {
-                        deleteWindowStateFile(windowId);
-                        this.refresh();
-                    }
-                    break;
-                }
-            }
-        } catch (error) {
-            reportException('windowStatusPanel._handleMessage', error, { msgType: msg?.type });
-        }
-    }
-
-    // ──────────────────────────────────────────────────────────────────────
-    // HTML
-    // ──────────────────────────────────────────────────────────────────────
-
-    private _getHtml(webview: vscode.Webview): string {
-        const codiconsUri = webview.asWebviewUri(
-            vscode.Uri.joinPath(this._extensionUri, 'node_modules', '@vscode', 'codicons', 'dist', 'codicon.css'),
-        );
-        return loadWebviewHtml(webview, 'windowStatusPanel', {
-            init: { codiconsUri: codiconsUri.toString() },
-        });
-    }
 }
 
 // ============================================================================
@@ -301,7 +90,7 @@ export function getLocalFolder(): string | undefined {
             fs.mkdirSync(folder, { recursive: true });
         }
     } catch (error) {
-        reportException('windowStatusPanel.getLocalFolder', error);
+        debugException('windowState.getLocalFolder', error);
     }
     return folder;
 }
@@ -355,7 +144,7 @@ export function loadAllWindowStates(): WindowStateFile[] {
 
         return states;
     } catch (error) {
-        reportException('windowStatusPanel.loadAllWindowStates', error);
+        debugException('windowState.loadAllWindowStates', error);
         return [];
     }
 }
@@ -430,7 +219,7 @@ export function writeWindowState(
 
         debugLog(`[WindowStatus] Updated state: windowId=${windowId} subsystem=${subsystem} status=${status}`, 'INFO', 'windowStatus');
     } catch (error) {
-        reportException('windowStatusPanel.writeWindowState', error, { windowId, subsystem, status });
+        debugException('windowState.writeWindowState', error, { windowId, subsystem, status });
     }
 }
 
@@ -507,7 +296,7 @@ export function setWindowSubsystemActive(
 
         debugLog(`[WindowStatus] Set subsystem active: windowId=${windowId} subsystem=${subsystem} active=${active}`, 'INFO', 'windowStatus');
     } catch (error) {
-        reportException('windowStatusPanel.setWindowSubsystemActive', error, { windowId, subsystem, active });
+        debugException('windowState.setWindowSubsystemActive', error, { windowId, subsystem, active });
     }
 }
 
@@ -550,7 +339,7 @@ export function ensureWindowStateRegistered(
         fs.renameSync(tempPath, filePath);
         debugLog(`[WindowStatus] Registered idle window state: windowId=${windowId}`, 'INFO', 'windowStatus');
     } catch (error) {
-        reportException('windowStatusPanel.ensureWindowStateRegistered', error, { windowId });
+        debugException('windowState.ensureWindowStateRegistered', error, { windowId });
     }
 }
 
@@ -577,7 +366,7 @@ export function writeWindowHeartbeat(
         fs.writeFileSync(tempPath, JSON.stringify(state, null, 2), 'utf-8');
         fs.renameSync(tempPath, filePath);
     } catch (error) {
-        reportException('windowStatusPanel.writeWindowHeartbeat', error, { windowId });
+        debugException('windowState.writeWindowHeartbeat', error, { windowId });
     }
 }
 
@@ -592,7 +381,7 @@ export function deleteWindowStateFile(windowId: string): void {
             debugLog(`[WindowStatus] Deleted state file for windowId=${windowId}`, 'INFO', 'windowStatus');
         }
     } catch (error) {
-        reportException('windowStatusPanel.deleteWindowStateFile', error, { windowId });
+        debugException('windowState.deleteWindowStateFile', error, { windowId });
     }
 }
 
@@ -639,40 +428,7 @@ export function cleanupStaleWindowStates(currentWindowId: string): void {
             }
         }
     } catch (error) {
-        reportException('windowStatusPanel.cleanupStaleWindowStates', error);
+        debugException('windowState.cleanupStaleWindowStates', error);
     }
 }
 
-// ============================================================================
-// Registration
-// ============================================================================
-
-/**
- * Register the Window Status sidebar panel view.
- *
- * @returns Disposable to unregister the view
- */
-export function registerWindowStatusView(context: vscode.ExtensionContext): vscode.Disposable {
-    const explorerProvider = new WindowStatusViewProvider(context.extensionUri, context);
-    const tomProvider = new WindowStatusViewProvider(context.extensionUri, context);
-    setWindowStatusProvider(explorerProvider);
-    const explorerRegistration = registerGatedWebviewViewProvider(WINDOW_STATUS_VIEW_ID, explorerProvider, {
-        webviewOptions: { retainContextWhenHidden: true },
-    });
-    const tomRegistration = registerGatedWebviewViewProvider(WINDOW_STATUS_TOM_VIEW_ID, tomProvider, {
-        webviewOptions: { retainContextWhenHidden: true },
-    });
-    return vscode.Disposable.from(explorerRegistration, tomRegistration);
-}
-
-// ============================================================================
-// Helpers
-// ============================================================================
-
-function debounce(fn: () => void, delayMs: number): () => void {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    return () => {
-        if (timer) { clearTimeout(timer); }
-        timer = setTimeout(() => { timer = undefined; fn(); }, delayMs);
-    };
-}

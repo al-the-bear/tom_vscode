@@ -1,10 +1,10 @@
 /**
- * Where the answers that report todos are found (the TODO Log view, a todo's
- * agent answer, a sent walk's repetition answers).
+ * Where the answers that report todos are found (a todo's agent answer, a sent
+ * walk's repetition answers).
  *
  * - This host's compact trail `history/trail.<host>.md` (src/services/hostTrail.ts):
  *   every turn whose answer carries `TODO` response values
- *   ({@link hostTrailTodoEntries}, {@link hostTrailAnswerEntries}), labelled
+ *   ({@link hostTrailAnswerEntries}), labelled
  *   with its session.
  * - The summary trail pairs (`*.prompts.md` / `*.answers.md`) of the other
  *   subsystems in the quest's `history/` folder: one set per pair, keyed by
@@ -24,7 +24,7 @@ export interface TodoLogTrailSet {
     directory?: string;
 }
 
-/** Every trail set the TODO Log reads, under the quest's history folder. */
+/** Every summary trail set under the quest's history folder. */
 export function todoLogTrailSets(
     historyFolder: string,
     discover: (folder: string) => Map<string, TodoLogTrailSet>,
@@ -33,25 +33,6 @@ export function todoLogTrailSets(
     if (!historyFolder || !fs.existsSync(historyFolder)) { return out; }
     for (const [name, set] of discover(historyFolder)) {
         out.set(name, { ...set, directory: historyFolder });
-    }
-    return out;
-}
-
-/** A host trail turn whose answer references todos. */
-export interface HostTrailTodoEntry {
-    requestId: string;
-    timestamp: string;
-    session: string;
-    /** The `TODO*` response values of its answer, in their order (not yet deduplicated). */
-    refs: string[];
-}
-
-/** The host trail's turns that reference todos (the `TODO*` response values of their answers), in file order. */
-export function hostTrailTodoEntries(turns: readonly HostTrailTurn[]): HostTrailTodoEntry[] {
-    const out: HostTrailTodoEntry[] = [];
-    for (const t of turns) {
-        const refs = Object.values(extractTodoResponseValues(t.answer));
-        if (refs.length > 0) { out.push({ requestId: t.id, timestamp: t.time, session: t.session, refs }); }
     }
     return out;
 }

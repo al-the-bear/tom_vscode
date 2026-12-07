@@ -1,5 +1,5 @@
 /**
- * @TOM INFO › QUEST MANAGEMENT (`tomAi.questManagement`): the quests of this
+ * @TOM MANAGEMENT › QUEST MANAGEMENT (`tomAi.questManagement`): the quests of this
  * `_ai` (utils/questRegistry.ts: the folder quests are the folders, the
  * repo-based quests have a descriptor `_ai/quest_repos/<id>.quest.yaml`) and
  * the ones this workspace picks (`_ai/workspaces/<workspace>.yaml`).
@@ -75,7 +75,7 @@ import { renderQuestLogMarkdown } from '../utils/questLogMarkdown';
 import { layoutWorkspaceFolder } from '../utils/workspaceLayout';
 import { WsPaths } from '../utils/workspacePaths';
 import { bringWindowToFront } from './windowFront';
-import { loadAllWindowStates } from './windowStatusPanel-handler';
+import { loadAllWindowStates } from '../services/windowState';
 import { isWindowAlive } from '../utils/windowHeartbeat';
 
 export const QUEST_MANAGEMENT_VIEW_ID = 'tomAi.questManagement';
@@ -947,7 +947,7 @@ class QuestManagementViewProvider implements vscode.WebviewViewProvider {
     }
 }
 
-/** Register the QUEST MANAGEMENT view of @TOM INFO and the command that opens it. */
+/** Register the QUEST MANAGEMENT view of @TOM MANAGEMENT and the command that opens it. */
 export function registerQuestManagementView(
     context: vscode.ExtensionContext,
     deps: QuestManagementDeps = liveQuestManagementDeps,

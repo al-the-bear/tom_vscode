@@ -53,7 +53,7 @@ export function questSetupTodoDescription(id: string): string {
         '',
         `Then write \`overview.${id}.md\` (its sections are there, empty), set the process with tomAi_setProcessState when one was chosen, and create the first todos with tomAi_createQuestTodo: ids from tomAi_generateIdPrefix, each decision the user still has to make in \`decisions\` with status decision-needed. Show the user the overview and the todos and adjust them until they agree.`,
         '',
-        `The quest is its folder: creating it picked it for the workspace that keeps a pick list (\`_ai/workspaces/<workspace>.yaml\`); another workspace picks it in QUEST MANAGEMENT (@TOM INFO).`,
+        `The quest is its folder: creating it picked it for the workspace that keeps a pick list (\`_ai/workspaces/<workspace>.yaml\`); another workspace picks it in QUEST MANAGEMENT (@TOM MANAGEMENT).`,
         '',
         `Last, bring \`short_description.${id}.md\` up to date — every active quest must have one (quests_and_processes.md): keep its title line, write 2–4 sentences on what the quest is for and what it covers, a \`**Repositories:**\` line naming the repositories its \`quest.yaml\` lists (their names from repos.yaml in backticks, comma-separated; none when it lists none), and a \`**State:**\` line with where it stands now. It holds the current state only; the overview stays the long form.`,
     ].join('\n');

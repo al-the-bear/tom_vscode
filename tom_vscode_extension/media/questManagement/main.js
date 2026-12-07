@@ -1,5 +1,5 @@
 // @ts-nocheck
-// @TOM INFO › QUEST MANAGEMENT — the quests of this _ai (the folder quests are
+// @TOM MANAGEMENT › QUEST MANAGEMENT — the quests of this _ai (the folder quests are
 // the folders, the repo-based quests have a descriptor in _ai/quest_repos/)
 // and the ones this workspace picks. Host: src/handlers/questManagement-handler.ts
 // posts {type: 'state', state} (questManagementState) on every change of a

@@ -101,8 +101,8 @@ describe('queue done-notification wiring', () => {
         assert.match(beat, /pid: process\.pid/);
         assert.match(beat, /getCliServerStatus\(\)/);
         assert.match(beat, /mcpServer: getMcpServerStatus\(\)/);
-        const panel = source('src', 'handlers', 'windowStatusPanel-handler.ts');
-        assert.match(panel, /gone: !!s\.heartbeat && !isWindowAlive\(s, now\)/);
-        assert.match(panel, /servers: serverSummary\(s\)/);
+        // The WINDOW STATUS view that showed gone windows and their servers is retired (01b_rcy2); the window
+        // state it read is services/windowState.ts, which RUNS and the window links read.
+        assert.match(source('src', 'services', 'windowState.ts'), /export function loadAllWindowStates\(\)/);
     });
 });

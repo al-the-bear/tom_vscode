@@ -43,7 +43,7 @@
  * ({@link REQUEST_SWEEP_MS}); a file watcher only makes it sooner (in some
  * extension hosts `fs.watch` delivers nothing, so the sweep is the mechanism).
  * A request another window has not taken after {@link REQUEST_TAKE_LIMIT_MS}
- * is reported (the sender's notice, the RUNS and WINDOW STATUS views).
+ * is reported (the sender's notice, the RUNS view).
  *
  * vscode-free (fs).
  */

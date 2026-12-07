@@ -97,7 +97,7 @@ import { userInteractions } from '../services/userInteractions';
 import { allLivePickers, onLivePickersChange } from '../services/livePickers';
 import { listWindowInteractions, windowRequestsOwnWindow } from '../services/windowRequests';
 import { answerRowAsk, revealRowMdAsk } from '../services/inlineAnswers';
-import { loadAllWindowStates } from './windowStatusPanel-handler';
+import { loadAllWindowStates } from '../services/windowState';
 import { isWindowAlive } from '../utils/windowHeartbeat';
 import { bringWindowToFront, entryFrontWindowResolver, handleBringToFrontMessage } from './windowFront';
 
