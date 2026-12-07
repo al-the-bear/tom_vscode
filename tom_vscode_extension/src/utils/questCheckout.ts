@@ -36,6 +36,7 @@
  * vscode-free.
  */
 
+import { questKeyFor, takenQuestKeys } from './questProducts';
 import { execFile } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -129,7 +130,7 @@ function writeFiles(dir: string, files: ReadonlyArray<{ name: string; content: s
 
 /** The quest's files: its scaffold and the quest rules. */
 export function questFilesFor(aiRoot: string, id: string, name: string, date: Date, purpose?: string): Array<{ name: string; content: string }> {
-    return [...questScaffoldFiles(id, name, date, purpose), ...questRulesFiles(aiRoot)];
+    return [...questScaffoldFiles(id, name, date, purpose, questKeyFor(id, takenQuestKeys(path.join(aiRoot, 'quests')))), ...questRulesFiles(aiRoot)];
 }
 
 /** `core.hooksPath` of the checkout (a worktree shares its bare clone's config) = the absolute `_ai/.githooks`. */
@@ -216,7 +217,7 @@ export async function undoCheckout(dir: string, worktreeOf?: { bare: string }, r
 export async function newFolderQuest(aiRoot: string, o: NewQuestOptions): Promise<QuestActionResult> {
     refuseId(aiRoot, o.id);
     const dir = questFolder(aiRoot, o.id);
-    writeFiles(dir, questScaffoldFiles(o.id, o.name, o.date ?? new Date(), o.purpose));
+    writeFiles(dir, questScaffoldFiles(o.id, o.name, o.date ?? new Date(), o.purpose, questKeyFor(o.id, takenQuestKeys(path.join(aiRoot, 'quests')))));
     const messages = [`Created the folder quest ${o.id} (its todo ${questSetupTodoId(o.date ?? new Date())} defines it with you).`,
         ...registerQuest(aiRoot, { id: o.id, type: 'folder' }, o.workspace)];
     return { id: o.id, folder: dir, workspaceFile: workspaceFileOf(dir, o.id), messages };

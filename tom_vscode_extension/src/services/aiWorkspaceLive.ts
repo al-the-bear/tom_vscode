@@ -5,6 +5,7 @@
  * quests for a choice.
  */
 
+import { readQuestKey, readQuestProducts, type QuestProduct } from '../utils/questProducts';
 import { getLayout, layoutWorkspaceFolder } from '../utils/workspaceLayout';
 import { readQuestSection, writeQuestSection } from '../managers/extensionConfigStore';
 import { recordedQuestsOf, recordQuestWorkspaceFolder, relativeWorkspaceFolder } from '../utils/workspaceRegistry';
@@ -76,6 +77,18 @@ export function questShortDescription(quest: string): string | undefined {
 export function questRepositories(quest: string): string[] | undefined {
     const root = WsPaths.ai('quests');
     return root ? readQuestRepositories(root, quest) : undefined;
+}
+
+/** The key a quest's `quest.yaml` records (questProducts.ts), or undefined. */
+export function questKey(quest: string): string | undefined {
+    const root = WsPaths.ai('quests');
+    return root ? readQuestKey(root, quest) : undefined;
+}
+
+/** The products a quest's `quest.yaml` records (questProducts.ts); [] without. */
+export function questProducts(quest: string): QuestProduct[] {
+    const root = WsPaths.ai('quests');
+    return root ? readQuestProducts(root, quest) : [];
 }
 
 /** `_ai/quests` (absolute), or undefined. */

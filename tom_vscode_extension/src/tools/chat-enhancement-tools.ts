@@ -188,7 +188,7 @@ import {
     listDocumentsImpl,
 } from './quest-introspection-tools';
 import { listWindowTreeProjects } from './repository-tools';
-import { questRepositories, questShortDescription, windowWorkspaceQuests } from '../services/aiWorkspaceLive';
+import { questKey, questProducts, questRepositories, questShortDescription, windowWorkspaceQuests } from '../services/aiWorkspaceLive';
 
 // — QuestSource bridge ——————————————————————————————————————————————
 
@@ -214,6 +214,8 @@ const liveQuestSource: QuestSource = {
     workspaceQuests: () => windowWorkspaceQuests(),
     shortDescription: (questId) => questShortDescription(questId),
     repositories: (questId) => questRepositories(questId),
+    key: (questId) => questKey(questId),
+    products: (questId) => questProducts(questId),
 };
 
 export const DETERMINE_QUEST_TOOL: SharedToolDefinition<IntroGetActiveQuestInput> = {

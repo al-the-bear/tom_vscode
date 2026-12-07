@@ -203,6 +203,11 @@ export function migrationReportMarkdown(result: FormatMigrationResult, apply: bo
         if (trailMoves) { lines.push(`- storage: ${trailMoves} raw trail file(s) moved into the session's trail/`); }
         lines.push('');
     }
+    if (result.notes?.length) {
+        lines.push('## Left as it is', '', 'Reported only: nothing is written for these, and they do not stop the format stamp.', '');
+        for (const n of result.notes) { lines.push(`- ${n.quest} (${n.step}): ${n.detail}`); }
+        lines.push('');
+    }
     if (result.problems.length) {
         lines.push('## Problems', '', 'These stay as they are; the format stamp is not written until they are solved.', '');
         for (const p of result.problems) { lines.push(`- ${p.quest} (${p.step}): ${p.detail}`); }

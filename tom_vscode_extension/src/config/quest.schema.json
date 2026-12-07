@@ -27,6 +27,36 @@
             "description": "The repositories this quest works on: paths as the root's repos.yaml names them (an entry's `path`, '.' for the root itself), e.g. inhouse/second_wind/enterprise_flutter/tom_agent_container/tom_ai/vscode. Kept by whoever works on the quest; the _ai checks report a path repos.yaml does not have. Empty for a quest without code (an idea, a plan, an external project).",
             "items": { "type": "string", "minLength": 1, "pattern": "^(\\.|[A-Za-z0-9_][A-Za-z0-9_./-]*)$" },
             "uniqueItems": true
+        },
+        "key": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9]{1,5}$",
+            "description": "The quest's short key for its issue ids, unique across the workspace's quests (the _ai checks). A new quest gets the initials of its id's _-separated parts in upper case (tom_core: TC), extended by the next character of the last part while the key is taken."
+        },
+        "products": {
+            "type": "array",
+            "description": "The quest's products: what has a specification and releases (Tom UAM is the product tom_uam), addressed <product>@<quest> across quests and released as <product>@<version> inside the quest. A product is not a project: a project is a code package (buildkit's project ids). There is no default product: a quest without products is valid.",
+            "items": {
+                "type": "object",
+                "required": ["id", "name"],
+                "properties": {
+                    "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "description": "Unique in the quest." },
+                    "name": { "type": "string", "minLength": 1, "description": "The display name." },
+                    "description": { "type": "string", "description": "One paragraph." },
+                    "folder": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_][A-Za-z0-9_./-]*$",
+                        "description": "The product folder, relative to the root as repositories writes them, inside one of the quest's repositories (the _ai checks). Any folder; below it releases/<version>/ per release and the product's README.md. None for a product without a specification."
+                    },
+                    "projects": {
+                        "type": "array",
+                        "description": "Buildkit project ids (as tomAi_listProjects answers them). A project may belong to several products.",
+                        "items": { "type": "string", "minLength": 1 },
+                        "uniqueItems": true
+                    }
+                },
+                "additionalProperties": false
+            }
         }
     },
     "allOf": [

@@ -259,6 +259,16 @@ describe('listQuestsImpl', () => {
         // The repositories a quest's quest.yaml records (vscimpb154), left out where it records none.
         const withRepos = JSON.parse(await listQuestsImpl({ ...src, repositories: (id) => (id === 'alpha' ? ['.', 'tom_ai/vscode'] : undefined) }, { all: true }));
         assert.deepEqual(withRepos.quests, [{ id: 'alpha', repositories: ['.', 'tom_ai/vscode'] }, { id: 'beta', shortDescription: 'Beta quest.' }]);
+        // The key and the products of its quest.yaml (01b_rcy1): products always a list, projects too.
+        const withProducts = JSON.parse(await listQuestsImpl({
+            ...src,
+            key: (id) => (id === 'alpha' ? 'AL' : undefined),
+            products: (id) => (id === 'alpha' ? [{ id: 'alpha_app', name: 'Alpha App', folder: 'alpha/specs' }, { id: 'alpha_lib', name: 'Alpha Lib', description: 'The library.', projects: ['alpha_core'] }] : []),
+        }, { all: true }));
+        assert.deepEqual(withProducts.quests, [
+            { id: 'alpha', key: 'AL', products: [{ id: 'alpha_app', name: 'Alpha App', folder: 'alpha/specs', projects: [] }, { id: 'alpha_lib', name: 'Alpha Lib', description: 'The library.', projects: ['alpha_core'] }] },
+            { id: 'beta', shortDescription: 'Beta quest.', products: [] },
+        ]);
         const noList = JSON.parse(await listQuestsImpl({ ...src, workspaceQuests: () => ({ workspace: 'w', file: '/x/_ai/workspaces/w.yaml', fileExists: false, source: 'all', quests: ['alpha', 'beta'], unknown: [] }) }, {}));
         assert.deepEqual([noList.workspaceSource, noList.listApplied, noList.count], ['all', false, 2]);
     });

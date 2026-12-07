@@ -78,5 +78,8 @@ const counts = {};
 for (const c of result.changes) { counts[c.step] = (counts[c.step] || 0) + 1; }
 console.log(`${args.apply ? 'applied' : 'dry run'}: ${result.changes.length} change(s) ${JSON.stringify(counts)}, ${result.problems.length} problem(s)`);
 for (const p of result.problems) { console.log(`  problem ${p.quest} (${p.step}): ${p.detail}`); }
+for (const n of result.notes || []) { console.log(`  note ${n.quest} (${n.step}): ${n.detail}`); }
+// The quest records (format version 12) one line each: the key per quest, the products.
+for (const c of result.changes.filter((x) => x.step === 'quest-products')) { console.log(`  ${c.quest}: ${c.detail}`); }
 if (args.report) { fs.writeFileSync(args.report, migrationReportMarkdown(result, args.apply) + '\n', 'utf8'); console.log(`report: ${args.report}`); }
 process.exit(result.problems.length ? 1 : 0);

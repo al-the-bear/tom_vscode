@@ -5,6 +5,7 @@
  * user and writes the overview and the first todos. No vscode here.
  */
 
+import { questKeyFor, takenQuestKeys } from './questProducts';
 import * as fs from 'fs';
 import * as path from 'path';
 import { buildIdPrefix } from '../tools/id-prefix-tools';
@@ -72,7 +73,11 @@ export function questShortDescriptionContent(id: string, name: string, purpose?:
 }
 
 /** The quest's files: name in the quest folder (with `/` for a file of a subfolder) → content. */
-export function questScaffoldFiles(id: string, name: string, date: Date, purpose?: string): Array<{ name: string; content: string }> {
+/**
+ * The files of a new quest. `key`: the quest's key (questProducts.ts `questKeyFor`); default the id's own key
+ * with nothing taken. A new quest gets no product: its products are added in PRODUCT MANAGEMENT.
+ */
+export function questScaffoldFiles(id: string, name: string, date: Date, purpose?: string, key: string | undefined = questKeyFor(id)): Array<{ name: string; content: string }> {
     const day = isoDate(date);
     const md = (title: string, ...sections: string[]): string =>
         [`# ${title}`, '', `**Quest ID:** ${id}`, ...sections.flatMap((s) => ['', `## ${s}`]), ''].join('\n');
@@ -100,10 +105,11 @@ export function questScaffoldFiles(id: string, name: string, date: Date, purpose
             name: 'quest.yaml',
             content: [
                 '# yaml-language-server: $schema=../../../.tom/json-schema/ai/quest.schema.json',
-                "# This quest's own record (quests_and_processes.md, \"The quest's record\"): its type and the",
-                "# repositories of the root's repos.yaml it works on ('.' = the root). Kept by whoever works on",
-                '# the quest; the _ai checks report a repository path repos.yaml does not have.',
+                "# This quest's own record (quests_and_processes.md, \"The quest's record\"): its type, its key,",
+                "# the repositories of the root's repos.yaml it works on ('.' = the root) and its products. Kept by",
+                '# whoever works on the quest; the _ai checks report a repository path repos.yaml does not have.',
                 'type: folder',
+                ...(key ? [`key: ${key}`] : []),
                 'repositories: []',
                 '',
             ].join('\n'),
@@ -161,7 +167,7 @@ export function createQuestScaffold(questsDir: string, id: string, name: string,
     if (problem) { throw new Error(problem); }
     const folder = path.join(questsDir, id);
     fs.mkdirSync(folder, { recursive: true });
-    const files = questScaffoldFiles(id, name, date, purpose);
+    const files = questScaffoldFiles(id, name, date, purpose, questKeyFor(id, takenQuestKeys(questsDir)));
     for (const f of files) {
         const file = path.join(folder, ...f.name.split('/'));
         fs.mkdirSync(path.dirname(file), { recursive: true });

@@ -117,7 +117,7 @@ describe('New quest and Add an existing quest', () => {
         assert.ok(r.messages.includes('Picked it for ws.'));
         assert.equal(fs.existsSync(path.join(ai, 'quests', 'fresh', '.gitattributes')), false, 'a folder quest takes _ai\'s rules');
         await assert.rejects(newFolderQuest(ai, { id: 'existing', name: 'X' }), /exists already/);
-        assert.match(fs.readFileSync(path.join(ai, 'quests', 'fresh', 'quest.yaml'), 'utf8'), /\ntype: folder\nrepositories: \[\]\n$/, 'its own record');
+        assert.match(fs.readFileSync(path.join(ai, 'quests', 'fresh', 'quest.yaml'), 'utf8'), /\ntype: folder\nkey: FR\nrepositories: \[\]\n$/, 'its own record, with its key');
         assert.equal(fs.existsSync(path.join(ai, 'quest_repos')), false, 'a folder quest has no descriptor');
         // A repo-based quest not here (only its descriptor): its id is taken.
         put(path.join(ai, 'quest_repos', 'ghost.quest.yaml'), 'type: repo\nurl: git@github.com:x/ghost.git\n');

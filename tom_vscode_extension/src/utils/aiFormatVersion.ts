@@ -50,8 +50,10 @@ import { parse, stringify } from 'yaml';
  *      host trail from the old prompt/answer pairs, the machine-local and
  *      derived files out of git, the Copilot and reminder leftovers of the
  *      stored files removed
+ *  12  every folder quest's record has its `key`, and a quest that already
+ *      has a specification its one product (questProductsMigration.ts)
  */
-export const AI_FORMAT_VERSION = 11;
+export const AI_FORMAT_VERSION = 12;
 
 /** The stamp's file, in the `_ai` folder. */
 export const AI_FORMAT_FILE = 'format-version.yaml';

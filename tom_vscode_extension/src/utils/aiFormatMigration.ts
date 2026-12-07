@@ -33,6 +33,11 @@
  *   - default run: a process the quest still follows on `default` moves into
  *     a run of its own with its chat variables, sessions and queued items;
  *     `default` keeps no process (defaultRunMigration.ts). Format version 9.
+ *   - quest products: the folder quest's record gets its `key`, and a quest
+ *     that already has exactly one specification folder its one product;
+ *     what is left (a repo quest's record, two specifications) is a note,
+ *     which does not stop the stamp (questProductsMigration.ts). Format
+ *     version 12.
  * And once for the workspace:
  *   - the legacy `mcpServer` block of `.tom/tom_vscode_extension.json` folds
  *     into each quest's existing `extension_config.<quest>.yaml` that has no
@@ -113,6 +118,7 @@
  * passed in (scripts/migrate-ai-formats.cjs runs the ones git has registered).
  */
 
+import { migrateQuestProducts } from './questProductsMigration';
 import * as fs from 'fs';
 import * as path from 'path';
 import { isDeepStrictEqual } from 'util';
@@ -183,6 +189,8 @@ export interface FormatMigrationOptions {
      * workspace config's (`workspaceConfigPath`), else COMPACT_TRAIL_DEFAULT_MAX_ENTRIES.
      */
     compactTrailMaxEntries?: number;
+    /** The Tom root the quest records' paths are relative to (default: the folder holding the real `_ai`). */
+    root?: string;
     /** `git rm --cached` in `aiRoot` (format version 11, step `untrack`); undefined: no git. */
     untrack?: V11Context['untrack'];
     /** The tracked files the ignore rules cover (`git ls-files -ci --exclude-standard`); undefined: no git. */
@@ -192,7 +200,7 @@ export interface FormatMigrationOptions {
 export interface FormatChange {
     /** The quest, or `(workspace)`. */
     quest: string;
-    step: 'storage' | 'sessions' | 'legacy-config' | 'mcpServer' | 'blocking' | 'user_action' | 'process-state' | 'profiles' | 'templates' | 'copilot-templates' | 'local-llm-profiles' | 'removed-panels' | 'local-llm-keys' | 'telegram-settings' | 'expressions' | 'removed-ask-tools' | 'default-run' | 'aspect-files' | 'format-version' | V11Step;
+    step: 'storage' | 'sessions' | 'legacy-config' | 'mcpServer' | 'blocking' | 'user_action' | 'process-state' | 'profiles' | 'templates' | 'copilot-templates' | 'local-llm-profiles' | 'removed-panels' | 'local-llm-keys' | 'telegram-settings' | 'expressions' | 'removed-ask-tools' | 'default-run' | 'aspect-files' | 'quest-products' | 'format-version' | V11Step;
     detail: string;
 }
 
@@ -200,6 +208,8 @@ export interface FormatMigrationResult {
     changes: FormatChange[];
     /** What could not be migrated and stays as it is. */
     problems: FormatChange[];
+    /** What is reported and left as it is on purpose; unlike a problem it does not stop the stamp. */
+    notes?: FormatChange[];
 }
 
 const SCRATCH_FILES = new Set(['rawTurns.json', 'compaction_rounds.json']);
@@ -279,6 +289,7 @@ class Run {
     }
     change(quest: string, step: FormatChange['step'], detail: string): void { this.result.changes.push({ quest, step, detail }); }
     problem(quest: string, step: FormatChange['step'], detail: string): void { this.result.problems.push({ quest, step, detail }); }
+    note(quest: string, step: FormatChange['step'], detail: string): void { (this.result.notes ??= []).push({ quest, step, detail }); }
 
     // ---- storage ----------------------------------------------------------
 
@@ -922,6 +933,15 @@ export function migrateAiFormats(opts: FormatMigrationOptions): FormatMigrationR
     migrateV11HostSessions(v11);
     migrateV11CopilotLeftovers(v11);
     untrackIgnoredV11(v11);
+    // Format version 12: each folder quest's key, and the one product of a quest that has a specification.
+    migrateQuestProducts({
+        aiRoot: opts.aiRoot,
+        root: opts.root ?? path.dirname(fs.realpathSync(opts.aiRoot)),
+        apply: opts.apply,
+        change: (quest, detail) => run.change(quest, 'quest-products', detail),
+        problem: (quest, detail) => run.problem(quest, 'quest-products', detail),
+        note: (quest, detail) => run.note(quest, 'quest-products', detail),
+    });
     stampFormatVersion(opts, run);
     return run.result;
 }

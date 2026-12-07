@@ -549,7 +549,14 @@ npm run migrate:ai-formats -- --apply   # does it
 ```
 
 It brings every quest to the current formats in one run and writes the stamps
-last, once nothing is left as a problem. A change to an `_ai` format raises `AI_FORMAT_VERSION`
+last, once nothing is left as a problem; what it reports and leaves as it is on
+purpose (a note) does not stop them. Format version 12 gives every folder
+quest's record `quest.yaml` its `key` (the initials of the quest id's parts,
+extended while taken, the quests taken in the order of their ids) and a quest
+that already has a specification (a spec root in one of its repositories, up
+to four levels below it) its one product, named after the specification
+folder's `README.md`; a quest with two specification folders is a note and
+gets none, and a repo-based quest's record (in its own repository) is left. A change to an `_ai` format raises `AI_FORMAT_VERSION`
 (`src/utils/aiFormatVersion.ts`) and adds its step to the migration. After a reconcile brings older files
 to another machine, that machine's window opens the page there too (its own
 stamp is behind).
