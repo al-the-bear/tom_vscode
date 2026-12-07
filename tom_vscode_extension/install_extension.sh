@@ -502,6 +502,16 @@ if [ $? -eq 0 ]; then
             echo ""
             echo "🚀 Installing extension in VS Code..."
             if "$CODE_CLI" --install-extension "$VSIX_FILE"; then
+                # The default profile above; every profile with its own extension list that already has Tom AI
+                # here (code --install-extension reaches only the default profile; scripts/vscode-profiles.cjs).
+                while IFS= read -r tom_profile; do
+                    [ -n "$tom_profile" ] || continue
+                    echo "🚀 Installing into the VS Code profile \"$tom_profile\"..."
+                    if ! "$CODE_CLI" --install-extension "$VSIX_FILE" --profile "$tom_profile"; then
+                        echo "❌ Failed to install extension into the profile \"$tom_profile\""
+                        exit 1
+                    fi
+                done < <(node scripts/vscode-profiles.cjs targets)
                 echo ""
                 echo "✅ Extension installed successfully!"
                 echo ""

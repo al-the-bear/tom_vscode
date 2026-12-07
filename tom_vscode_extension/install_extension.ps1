@@ -640,6 +640,17 @@ if ($Result -match "^[Yy]") {
                 Write-Host "Installing extension in VS Code..."
                 Invoke-Native { & $CodeCli --install-extension "$($VsixFile.FullName)" }
 
+                # The default profile above; every profile with its own extension list that already has Tom AI
+                # here (code --install-extension reaches only the default profile; scripts/vscode-profiles.cjs).
+                if ($LASTEXITCODE -eq 0) {
+                    $TomProfiles = @(Invoke-Native { node scripts/vscode-profiles.cjs targets } | Where-Object { $_ })
+                    foreach ($TomProfile in $TomProfiles) {
+                        Write-Host "Installing into the VS Code profile `"$TomProfile`"..."
+                        Invoke-Native { & $CodeCli --install-extension "$($VsixFile.FullName)" --profile "$TomProfile" }
+                        if ($LASTEXITCODE -ne 0) { break }
+                    }
+                }
+
                 if ($LASTEXITCODE -eq 0) {
                     Write-Host ""
                     Write-Host "Extension installed successfully!"

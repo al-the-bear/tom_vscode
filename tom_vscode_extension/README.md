@@ -207,6 +207,13 @@ with its Claude CLI are devDependencies (for the types and the tests), which
 vsce leaves out, and the extension installs them on request (see
 [Provider SDKs](#provider-sdks) below).
 
+The installers install into the default VS Code profile and into every other profile
+that keeps its own extension list and already has Tom AI (`code --install-extension
+<vsix> --profile <name>`; `scripts/vscode-profiles.cjs` reads the profiles from VS
+Code's `storage.json`). A profile without Tom AI stays without it: install it there
+once by hand, and later builds reach it too. `TOM_VSCODE_USER_DIR` names another
+user data folder (e.g. VS Code Insiders').
+
 After install, reload VS Code: `Cmd/Ctrl+Shift+P` → **Developer: Reload Window**.
 
 ### Alternative: bundle prebuilt binaries for all platforms
@@ -387,6 +394,8 @@ another machine and install it there (no checkout, Node or Dart needed):
 code --install-extension <path-to>/tom-ai-extension-<platform>.vsix   # a create_*_vsix VSIX
 code --install-extension <path-to>/tom-ai-extension-<version>.vsix    # compile_and_install
 ```
+
+Add `--profile <name>` to install into a VS Code profile other than the default one.
 
 What runs there depends on the binaries the VSIX carries for that machine's
 platform. The extension checks them when it starts, for the platform it runs

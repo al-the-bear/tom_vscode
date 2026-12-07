@@ -13,7 +13,9 @@ Use this workflow after changing extension code when the runtime doesn't reflect
    on each platform's host, so `install_extension.*`, which bundles them, is
    only for a machine without the d4rt and bridge checkouts, and its bridge may
    lack newer scripting-API members (`npm run binaries:report` says per
-   platform).
+   platform). It installs into the default VS Code profile and into every
+   profile with its own extension list that already has Tom AI
+   (`scripts/vscode-profiles.cjs`, tests `vscodeProfiles.test.ts` VP-1 – VP-3).
 3. Reload the VS Code window (`Developer: Reload Window`). Until it is reloaded, a window runs the build it started with: its status bar says **Reload: newer Tom AI build**, and `tomAi_getWorkspaceInfo` answers `build.reloadNeeded: true` (`tomAi_getQuestWindowStatus` per window). A live check of a new feature reads that first and stops with "reload first" instead of testing old code.
 4. Re-run the affected command or open the affected view.
 
