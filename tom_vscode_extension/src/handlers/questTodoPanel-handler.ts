@@ -28,7 +28,11 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { realPathOf, relativeInside } from '../utils/pathCompare';
 import * as questTodo from '../managers/questTodoManager.js';
-import { todoListItem, withTodoGroups, type TodoListItem } from '../utils/todoListItem';
+import * as YAML from 'yaml';
+import { todoListItem, withResolvedPointers, withTodoGroups, type TodoListItem } from '../utils/todoListItem';
+import { normaliseTodoResources, releaseModelShapeError } from '../utils/todoReleaseModel';
+import { liveTodoResolver } from '../services/todoResolverLive';
+import { readQuestProducts } from '../utils/questProducts';
 import { groupDoNextOrder, prefixDoNextPlan, withDoNext } from '../utils/todoDoNext';
 import { isTodoOverdue, localDate } from '../utils/todoDue';
 import { groupListInfo, questStatusIndex } from '../utils/todoBlockingCascade';
@@ -896,6 +900,9 @@ export async function handleQuestTodoMessage(msg: any, webview: vscode.Webview):
     _queueToDefaultTarget = true;
     try { return await _handleQuestTodoMessage(msg, webview); } finally { _queueToDefaultTarget = false; }
 }
+
+/** The command that opens the RELEASE TODOS editor on a release todo (release_cycles 10_rcy5). */
+export const SHOW_RELEASE_TODOS_COMMAND = 'tomAi.showReleaseTodos';
 
 async function _handleQuestTodoMessage(msg: any, webview: vscode.Webview): Promise<boolean> {
     const post = (m: any) => webview.postMessage(_withQueueMarks(m, webview));
@@ -2150,6 +2157,21 @@ async function _handleQuestTodoMessage(msg: any, webview: vscode.Webview): Promi
             post({ type: 'qtExtAppAvailable', available: !!extApp });
             return true;
         }
+        case 'qtGetReleaseChoices': {
+            const qid = typeof msg.questId === 'string' ? msg.questId : '';
+            post({ type: 'qtReleaseChoices', questId: qid, ..._releaseChoices(qid) });
+            return true;
+        }
+        case 'qtOpenReleaseTodos': {
+            // The release todo opens the RELEASE TODOS editor (release_cycles 10_rcy5): its release phase todos and
+            // their members are shown and edited there, not as rows of this panel.
+            const args = { questId: String(msg.questId ?? ''), todoId: String(msg.todoId ?? '') };
+            const known = (await vscode.commands.getCommands(true)).includes(SHOW_RELEASE_TODOS_COMMAND);
+            if (known) { await vscode.commands.executeCommand(SHOW_RELEASE_TODOS_COMMAND, args); } else {
+                void vscode.window.showInformationMessage(`The RELEASE TODOS editor (${SHOW_RELEASE_TODOS_COMMAND}) is not in this build yet: the release todo ${args.questId}/${args.todoId} opens there once it is.`);
+            }
+            return true;
+        }
         case 'qtGetProfiles':
             // The Profile field's choices (vscimpb174): the window's Anthropic profiles with their model.
             post({ type: 'qtProfiles', profiles: todoPanelProfiles() });
@@ -2940,6 +2962,58 @@ function _sendTodoList(questId: string, file: string | undefined, post: (m: any)
     } catch { /* */ }
 }
 
+/**
+ * A reference entry's record as the panel shows it: the record (read through the todo manager), the quest it lives
+ * in, and how it was reached — `deleted` (in a `-deleted` file), `archived`, `stale` (through a rename stub),
+ * `missing` (no record).
+ */
+function _resolvedPointerRecord(root: string, quest: string, id: string): { record?: questTodo.QuestTodoItem; quest?: string; state?: TodoListItem['ref_state']; findings: string[] } {
+    const res = liveTodoResolver(root).resolve(quest, id);
+    const findings = res.findings.map((f) => `${f.code}: ${f.message}`);
+    if (!res.record) { return { state: 'missing', findings }; }
+    const record = questTodo.readTodoFile(path.join(root, res.record.quest, res.record.fileName)).find((t) => t.id === String(res.record!.entry.id));
+    const codes = res.findings.map((f) => f.code);
+    const state: TodoListItem['ref_state'] = codes.includes('refDeleted') ? 'deleted' : codes.includes('refStale') ? 'stale'
+        : res.record.sibling === 'archived' ? 'archived' : undefined;
+    return { record, quest: res.record.quest, ...(state ? { state } : {}), findings };
+}
+
+/**
+ * A todo's body as the panel shows it (by its `body_type`): Markdown and other text as written; a TomSpecs fragment
+ * (`application/vnd.tom.tomspecs.fragment+yaml`) through its readable rendition, once a renderer for the fragment
+ * format is installed (`setTodoBodyRenderer`), else as its YAML; anything else as JSON.
+ */
+let todoBodyRenderer: ((body: unknown, bodyType: string) => string | undefined) | undefined;
+export function setTodoBodyRenderer(r: typeof todoBodyRenderer): void { todoBodyRenderer = r; }
+export const TOMSPECS_FRAGMENT_TYPE = 'application/vnd.tom.tomspecs.fragment+yaml';
+export function todoBodyView(body: unknown, bodyType: string | undefined): { kind: 'markdown' | 'text' | 'readable' | 'yaml' | 'json'; text: string } | undefined {
+    if (body === undefined || body === null || body === '') { return undefined; }
+    const type = (bodyType ?? '').toLowerCase();
+    if (type === TOMSPECS_FRAGMENT_TYPE) {
+        let readable: string | undefined;
+        try { readable = todoBodyRenderer?.(body, type); } catch { readable = undefined; }
+        if (readable) { return { kind: 'readable', text: readable }; }
+        return { kind: 'yaml', text: typeof body === 'string' ? body : YAML.stringify(body) };
+    }
+    if (type.startsWith('text/markdown')) { return { kind: 'markdown', text: String(body) }; }
+    if (type.startsWith('text/') || typeof body === 'string') { return { kind: 'text', text: String(body) }; }
+    return { kind: 'json', text: JSON.stringify(body, null, 2) };
+}
+
+/** The choices of the detail form's Product and Work type fields: the quest's products, the processes and `none`. */
+function _releaseChoices(questId: string): { products: Array<{ id: string; name?: string }>; processes: string[] } {
+    const root = todoQuestsRoot() ?? '';
+    const products = root && questId && !questId.startsWith('__') ? readQuestProducts(root, questId).map((p) => ({ id: p.id, name: p.name })) : [];
+    let processes: string[] = [];
+    try {
+        const dir = WsPaths.ai('processes') ?? '';
+        processes = fs.readdirSync(dir, { withFileTypes: true })
+            .filter((e) => e.isDirectory() && !e.name.startsWith('_') && !e.name.startsWith('.') && fs.existsSync(path.join(dir, e.name, `${e.name}.process.yaml`)))
+            .map((e) => e.name).sort();
+    } catch { processes = []; }
+    return { products, processes };
+}
+
 function _sendTodoDetail(questId: string, todoId: string, post: (m: any) => void, sourceFile?: string): void {
     let todo: questTodo.QuestTodoItem | undefined;
     let resolvedQuestId = questId;
@@ -2974,8 +3048,23 @@ function _sendTodoDetail(questId: string, todoId: string, post: (m: any) => void
         const fp = _resolveDeleteSourcePath(questId, todoId, sourceFile);
         todo = fp ? questTodo.findTodoByIdInFile(fp, todoId) : undefined;
     }
-    const payload: any = todo ? { ...todo } : null;
+    let payload: any = todo ? { ...todo } : null;
     if (payload && resolvedQuestId !== questId) { payload._resolvedQuestId = resolvedQuestId; }
+    // A reference entry (tom_todo_model 7): its record's fields, read-only here, marked with the record's quest.
+    if (payload?.ref && !resolvedQuestId.startsWith('__')) {
+        const root = todoQuestsRoot();
+        const res = root ? _resolvedPointerRecord(root, resolvedQuestId, todoId) : { findings: [] as string[] };
+        payload = {
+            ...(res.record ?? {}), id: payload.id, ref: payload.ref, _sourceFile: payload._sourceFile, _pointer: true,
+            ...(payload._resolvedQuestId ? { _resolvedQuestId: payload._resolvedQuestId } : {}),
+            ...(res.quest ? { _recordQuest: res.quest } : {}),
+            ...((res as { state?: string }).state ? { _refState: (res as { state?: string }).state } : {}),
+            ...(res.findings.length ? { _refFindings: res.findings } : {}),
+        };
+    }
+    // The body by its type: Markdown, text, a TomSpecs fragment's readable rendition (tom_todo_model 7).
+    const bodyView = payload ? todoBodyView(payload.body, payload.body_type) : undefined;
+    if (bodyView) { payload._bodyView = bodyView; }
     // The overdue state is derived (vscimpb152aa): the detail's Due field shows it.
     if (payload && isTodoOverdue(payload, localDate(new Date()))) { payload.overdue = true; }
     // An archived or deleted todo is shown read-only, with Restore (vscimpb137).
@@ -3009,8 +3098,10 @@ function _withTodoGroups(list: TodoListItem[], questId: string): TodoListItem[] 
         const questOf = (item: TodoListItem): string | undefined => (questId === '__all_quests__'
             ? (item.sourceFile.includes('/') ? item.sourceFile.split('/')[0] : undefined)
             : questId);
+        // A reference entry's row is its record's (tom_todo_model 7), marked with the record's quest.
+        const resolved = list.some((r) => r.ref) ? withResolvedPointers(list, questOf, (quest, id) => _resolvedPointerRecord(root, quest, id)) : list;
         // Do next on the members of a prefix group or a group todo (vscimpb159).
-        return withDoNext(withTodoGroups(list, questOf, groupListInfo(root)), questOf,
+        return withDoNext(withTodoGroups(resolved, questOf, groupListInfo(root)), questOf,
             (quest) => questTodo.readAllTodos(quest).map((t) => ({ id: t.id, status: t.status })));
     } catch {
         return list;
@@ -3061,6 +3152,15 @@ function _todoAspectMessage(): { type: 'qtAspects'; aspects: unknown; runGuideli
 function _saveTodo(questId: string, todoId: string, updates: any, post: (m: any) => void): void {
     // `filed_by` is the record of who filed it: never written from the form.
     if (updates && typeof updates === 'object') { delete updates.filed_by; }
+    // The release model's fields (tom_todo_model 7): their shapes, and `resources` in the resource notation.
+    const releaseError = updates && typeof updates === 'object'
+        ? (releaseModelShapeError(updates) ?? (updates.resources ? normaliseTodoResources(updates.resources).error : undefined)) : undefined;
+    if (releaseError) {
+        post({ type: 'qtSaved', success: false, todoId, questId, error: releaseError });
+        void vscode.window.showWarningMessage(releaseError);
+        return;
+    }
+    if (Array.isArray(updates?.resources)) { updates.resources = normaliseTodoResources(updates.resources).resources; }
     const onDoneError = _onDoneError(questId, updates?.on_done);
     if (onDoneError) {
         post({ type: 'qtSaved', success: false, todoId, questId, error: onDoneError });

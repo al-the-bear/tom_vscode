@@ -322,3 +322,28 @@
 .qt-cv-eq { opacity: 0.7; }
 .qt-chatvars-bar { display: flex; gap: 8px; align-items: center; margin-top: 2px; }
 .qt-chatvars-restore { display: inline-flex; gap: 4px; align-items: center; font-size: 0.95em; }
+
+/* The release model (tom_todo_model 7): failed, pointers, the release todo row, phases, processes, bodies. */
+.qt-todo-item.status-failed .ttitle { color: var(--vscode-errorForeground); }
+.qt-failed-chip { margin-left: 4px; padding: 0 5px; border-radius: 8px; font-size: 0.8em; background: var(--vscode-inputValidation-errorBackground, rgba(200, 40, 40, 0.25)); color: var(--vscode-errorForeground); }
+.qt-pointer-chip { margin-left: 4px; padding: 0 5px; border-radius: 8px; font-size: 0.8em; border: 1px solid var(--vscode-textLink-foreground); color: var(--vscode-textLink-foreground); white-space: nowrap; }
+.qt-pointer-chip .codicon { font-size: 0.9em; margin-right: 2px; }
+.qt-pointer-chip.deleted, .qt-pointer-chip.missing { border-color: var(--vscode-errorForeground); color: var(--vscode-errorForeground); }
+.qt-pointer-chip.archived, .qt-pointer-chip.stale { border-color: var(--vscode-descriptionForeground); color: var(--vscode-descriptionForeground); }
+.qt-pointer-banner { display: flex; gap: 6px; align-items: center; padding: 4px 6px; margin-bottom: 6px; border-left: 3px solid var(--vscode-textLink-foreground); background: var(--vscode-textBlockQuote-background); }
+.qt-pointer-state { margin-left: auto; color: var(--vscode-errorForeground); font-weight: bold; }
+.qt-pointer-findings { font-size: 0.85em; color: var(--vscode-descriptionForeground); margin-bottom: 6px; }
+.qt-release-row { border-left: 3px solid var(--vscode-textLink-foreground); cursor: pointer; }
+.qt-release-light { margin-right: 4px; }
+.qt-release-light.green { color: var(--vscode-testing-iconPassed, #3c3); }
+.qt-release-light.red { color: var(--vscode-errorForeground); }
+.qt-release-light.yellow { color: var(--vscode-editorWarning-foreground, #cc3); }
+.qt-release-light.blue { color: var(--vscode-textLink-foreground); }
+.qt-release-chip, .qt-release-process { margin-left: 6px; font-size: 0.85em; color: var(--vscode-descriptionForeground); }
+.qt-phase-header { font-size: 0.8em; font-weight: bold; padding: 2px 6px; margin-top: 2px; color: var(--vscode-descriptionForeground); border-bottom: 1px dotted var(--vscode-panel-border); }
+.qt-process-entry { margin-bottom: 4px; }
+.qt-process-position, .qt-process-status, .qt-process-run { margin-left: 6px; font-size: 0.9em; color: var(--vscode-descriptionForeground); }
+.qt-process-history { margin: 2px 0 0 18px; padding: 0; font-size: 0.85em; color: var(--vscode-descriptionForeground); }
+.qt-body-type { font-size: 0.85em; color: var(--vscode-descriptionForeground); margin-bottom: 2px; }
+.qt-body { white-space: pre-wrap; max-height: 300px; overflow: auto; padding: 4px; background: var(--vscode-textCodeBlock-background); }
+.qt-field-error { color: var(--vscode-errorForeground); font-size: 0.85em; }

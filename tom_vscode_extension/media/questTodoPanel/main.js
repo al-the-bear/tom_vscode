@@ -1181,6 +1181,8 @@ function qtDoNextButton(t, ref, doNext) {
 }
 
 function qtRenderTodoRow(t, doNext) {
+    // The release todo: one row, opening the RELEASE TODOS editor (tom_todo_model 7).
+    if (t.group_kind === 'release') return qtRenderReleaseTodoRow(t);
     var icon = qtStatusIcon(t.status);
     var cls = 'qt-todo-item status-' + (t.status || 'not-started');
     if (t.user_action === true) cls += ' user-action';
@@ -1237,6 +1239,7 @@ function qtRenderTodoRow(t, doNext) {
         qtBlockingMark(t) +
         qtDueMark(t) +
         '<span class="ttitle">' + qtEsc(t.title || '') + '</span>' +
+        qtPointerChip(t) +
         qtDecisionChip(t) +
         qtPartOfChips(t) +
         qtTodoAspectIndicator(t) +
@@ -1286,6 +1289,9 @@ function qtOpenDecisionText(t) {
  * runs the todos before it and holds only when it reaches this one.
  */
 function qtDecisionChip(t) {
+    if (t && t.status === 'failed') {
+        return '<span class="qt-failed-chip" title="Failed: its work did not succeed; replan it (not-started) or cancel it. A queue walk holds here as at decision-needed.">failed</span>';
+    }
     if (!t || t.status !== 'decision-needed') { return ''; }
     var open = Array.isArray(t.open_decisions) ? t.open_decisions.length : 0;
     var title = 'Decision needed' + (open ? ' (' + open + ' open)' : '') + ': ' + qtOpenDecisionText(t) +
@@ -1295,10 +1301,12 @@ function qtDecisionChip(t) {
 
 /** A group holding `decision-needed` todos: a yellow ❓ with their count, the tooltip naming them. */
 function qtGroupDecisionMark(group) {
-    var waiting = group.todos.filter(function(t) { return t && t.status === 'decision-needed'; });
+    // Needing attention: open decisions, and failed todos to replan (tom_todo_model 7).
+    var waiting = group.todos.filter(function(t) { return t && (t.status === 'decision-needed' || t.status === 'failed'); });
     if (!waiting.length) { return ''; }
-    var title = waiting.length + ' todo' + (waiting.length === 1 ? '' : 's') + ' with open decisions: ' +
-        waiting.map(function(t) { return t.id + (t.title ? ' (' + t.title + ')' : '') + ' \u2014 ' + qtOpenDecisionText(t); }).join('; ');
+    var anyFailed = waiting.some(function(t) { return t.status === 'failed'; });
+    var title = waiting.length + ' todo' + (waiting.length === 1 ? '' : 's') + (anyFailed ? ' needing attention: ' : ' with open decisions: ') +
+        waiting.map(function(t) { return t.id + (t.title ? ' (' + t.title + ')' : '') + ' \u2014 ' + (t.status === 'failed' ? 'failed, to replan' : qtOpenDecisionText(t)); }).join('; ');
     return '<span class="qt-decision-chip qt-group-decisions" title="' + qtEsc(title) + '">\u2753' + waiting.length + '</span>';
 }
 
@@ -1351,6 +1359,8 @@ function qtUpdateStackButtons() {
  */
 function qtListHtml(filtered, renderOrder, groups, quest, grouped) {
     var html = '';
+    // Release phase todos are shown in the RELEASE TODOS editor, not as rows (tom_todo_model 7).
+    filtered = filtered.filter(function(t) { return t.group_kind !== 'release_phase'; });
     // Several quests in one set (not arranged by quest): the groups are still one quest's each, so a prefix two
     // quests use gives two groups, and a group todo's members are its own quest's.
     var perQuest = !quest && qtScopeMulti;
@@ -1360,6 +1370,8 @@ function qtListHtml(filtered, renderOrder, groups, quest, grouped) {
     // Members are not in renderOrder, so a shift-click range never counts a row
     // twice.
     var todoGroups = !grouped ? [] : perQuest ? qtTodoGroupsByQuest(filtered, qtQuestKey) : qtTodoGroupsOf(filtered, quest || qtCurrentQuestId);
+    // A release todo is one row (it opens the RELEASE TODOS editor), not a group heading its members.
+    todoGroups = todoGroups.filter(function(g) { return !g.todo || g.todo.group_kind !== 'release'; });
     var below = filtered;
     if (grouped && qtHideGroupMembers && todoGroups.length) {
         // Hidden below: every member row, and every group todo (it heads its own section above), so a prefix
@@ -1384,8 +1396,15 @@ function qtListHtml(filtered, renderOrder, groups, quest, grouped) {
         html += qtRenderTodoGroupHeader(tg, tgExpanded);
         if (!tgExpanded) continue;
         html += '<div class="qt-todogroup-members">';
+        var phaseShown = -1;
         for (var tm = 0; tm < tg.members.length; tm++) {
             var member = tg.members[tm];
+            // A group with phases: a sub-header where a phase starts (tom_todo_model 7).
+            var phaseAt = qtPhaseOfMember(tg.todo, member.ref);
+            if (phaseAt >= 0 && phaseAt !== phaseShown) {
+                phaseShown = phaseAt;
+                html += '<div class="qt-phase-header" data-qt-phase="' + (phaseAt + 1) + '">Phase ' + (phaseAt + 1) + '</div>';
+            }
             if (member.row) { html += qtRenderTodoRow(member.row, { kind: 'group', group: tg.todo, ref: member.ref }); continue; }
             // A member of this quest the filter hides is left out, like any row.
             var memberQuest = qtQuestKey(tg.todo);
@@ -1478,7 +1497,7 @@ function qtRenderList() {
     // Apply multi-field sort; ties (and no field chosen) by id in natural order.
     {
         var priOrd = { critical: 0, high: 1, medium: 2, low: 3 };
-        var staOrd = { 'in-progress': 0, 'blocked': 1, 'decision-needed': 2, 'not-started': 3, 'waiting-for-repeat': 4, 'group': 5, 'completed': 6, 'cancelled': 7 };
+        var staOrd = { 'in-progress': 0, 'blocked': 1, 'decision-needed': 2, 'failed': 2, 'not-started': 3, 'waiting-for-repeat': 4, 'group': 5, 'completed': 6, 'cancelled': 7 };
         // Rank 0 is falsy, so `|| 9` would sort the *first* rank last. Look the
         // key up instead of leaning on truthiness.
         var rank = function(table, key) {
@@ -1616,6 +1635,12 @@ function qtRenderList() {
     });
     pane.querySelectorAll('.qt-todo-item').forEach(function(el) {
         el.addEventListener('click', function(e) {
+            if (el.classList.contains('qt-release-row')) {
+                e.stopPropagation();
+                var rel = qtTodoByKey(el.dataset.qtId);
+                vscode.postMessage({ type: 'qtOpenReleaseTodos', questId: rel ? (qtQuestKey(rel) || qtCurrentQuestId) : qtCurrentQuestId, todoId: rel ? rel.id : qtIdOfKey(el.dataset.qtId) });
+                return;
+            }
             var chip = e.target.closest('.qt-partof-chip');
             if (chip) {
                 e.stopPropagation();
@@ -1835,6 +1860,8 @@ function qtStatusIcon(s) {
         case 'completed': return '✅';
         case 'blocked': return '⛔';
         case 'decision-needed': return '❓';
+        // The work did not succeed: it needs attention (tom_todo_model 7).
+        case 'failed': return '❗';
         case 'waiting-for-repeat': return '⏳';
         case 'group': return '🗂️';
         case 'cancelled': return '🚫';
@@ -1916,7 +1943,7 @@ function qtToggleOnlyUserActions() {
 function qtRenderFilterPicker() {
     var el = document.getElementById('qt-filter-picker');
     if (!el) return;
-    var statuses = ['not-started','in-progress','blocked','decision-needed','waiting-for-repeat','group','completed','cancelled'];
+    var statuses = ['not-started','in-progress','blocked','decision-needed','failed','waiting-for-repeat','group','completed','cancelled'];
     var priorities = ['critical','high','medium','low'];
     // Collect all tags from current todos
     var allTags = [];
@@ -2241,6 +2268,9 @@ function qtRenderDetail(todo) {
     var pane = document.getElementById('qt-detail-pane');
     if (!pane) return;
     if (!todo) { pane.innerHTML = '<div class="qt-empty-detail">Select a todo to view details</div>'; return; }
+    // A reference entry: its record, read-only; the entry can only be removed (tom_todo_model 7).
+    if (todo._pointer) { qtRenderPointerDetail(todo); return; }
+    qtRequestReleaseChoices(qtDetailQuestId());
 
     qtFormTags = (todo.tags || []).slice();
     qtFormScope = todo.scope ? JSON.parse(JSON.stringify(todo.scope)) : null;
@@ -2286,10 +2316,14 @@ function qtRenderDetail(todo) {
             ? qtFormRow('Blocking', '<div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;" id="qt-d-blocking-wrap" title="The todos whose Blocked By names this one; set Blocked By on those to change it">' +
                 qtRenderTodoBadges(todo.blocking, 'blocking') + '</div>')
             : '') +
+        qtFormRow('Work analysis', '<textarea id="qt-d-work-analysis" placeholder="How the todo is done (Markdown); the description says what, the notes how it went">' + qtEsc(todo.work_analysis || '') + '</textarea>') +
         qtFormRow('Notes' + qtMdButtons('notes', 'Notes'), '<textarea id="qt-d-notes" data-completion="on">' + qtEsc(todo.notes || '') + '</textarea>') +
         qtRenderDecisionsSection() +
         qtRenderScopeSection(qtFormScope) +
         qtRenderRefsSection(qtFormRefs) +
+        qtReleaseSection(todo) +
+        qtProcessesSection(todo) +
+        qtBodySection(todo) +
         qtOnDoneSection(todo) +
         qtRenderDatesSection(todo) +
         '<div class="qt-form-actions">' +
@@ -2297,7 +2331,7 @@ function qtRenderDetail(todo) {
         '</div></div>';
 
     qtWireTitleField();
-    ['qt-d-title','qt-d-desc','qt-d-notes'].forEach(function(id) {
+    ['qt-d-title','qt-d-desc','qt-d-notes','qt-d-work-analysis'].forEach(function(id) {
         var el = document.getElementById(id);
         if (el) el.addEventListener('input', qtAutoSave);
     });
@@ -2313,6 +2347,7 @@ function qtRenderDetail(todo) {
     qtWireChatVars(qtAutoSave);
     document.getElementById('qt-d-user-action').addEventListener('change', qtAutoSave);
     qtAttachOnDoneHandlers(todo);
+    qtWireReleaseSection();
     qtRepeatFormSync();
     // A rule is saved once it is complete (a weekly rule needs a weekday).
     ['rp', 'rm'].forEach(function(k) {
@@ -3361,7 +3396,7 @@ function qtCollectFormData() {
     var createdEl = document.getElementById('qt-d-created-date') || document.getElementById('qt-d-created');
     var createdValue = createdEl ? createdEl.value.trim() : '';
     var dueEl = document.getElementById('qt-d-due-date');
-    return {
+    return Object.assign({
         title: document.getElementById('qt-d-title') ? qtOneLine(document.getElementById('qt-d-title').value) : '',
         status: document.getElementById('qt-d-status') ? document.getElementById('qt-d-status').value : '',
         priority: document.getElementById('qt-d-priority') ? document.getElementById('qt-d-priority').value || undefined : undefined,
@@ -3397,7 +3432,9 @@ function qtCollectFormData() {
         reminders: qtReadRemindersForm(),
         // null removes it; absent (no After done group: the new-todo form) leaves it.
         on_done: qtReadOnDoneForm(),
-    };
+        // The release model's fields (tom_todo_model 7); absent where the form has no such field.
+        work_analysis: document.getElementById('qt-d-work-analysis') ? document.getElementById('qt-d-work-analysis').value : undefined,
+    }, qtReadReleaseForm());
 }
 
 function qtShowNewTodoForm(id) {
@@ -3578,6 +3615,7 @@ function qtOnDoneSection(todo) {
         qtFormRow('Quest', '<select id="qt-od-quest" title="The quest the instructions are sent to; (current quest): this todo\'s quest">' + questOpts + '</select>') +
         qtFormRow('Run', '<select id="qt-od-run" title="The run the instructions are sent to; (current run): the run the todo is completed in (in another quest: its default run)">' + runOpts + '</select>') +
         '</div>' +
+        qtFormRow('Finished prompt', '<textarea id="qt-od-finished" placeholder="Always queued in the same quest and run, directly after the todo; for a group the group-finished prompt">' + qtEsc(od.finished_prompt || '') + '</textarea>') +
         qtFormRow('Notify prompt' + qtMdButtons('od-notify', 'Notify prompt'), '<textarea id="qt-od-notify" placeholder="The done notification, sent next in the run that queued the todo (notify filed-by: the filed-by quest and run). Empty: the Todo — Done Notification template when the queuing panel\'s bell was on, or with notify filed-by">' + qtEsc(od.notify_prompt || '') + '</textarea>') +
         qtFormRow('Report to', '<input id="qt-od-report" placeholder="path#section" value="' + qtEsc(od.report_to || '') + '">') +
         qtFormRow('Filed by', '<input id="qt-od-filed-by" readonly class="qt-readonly" value="' + qtEsc(filedBy || '(not recorded)') + '" title="Written when the todo was filed; not editable">') +
@@ -3598,6 +3636,7 @@ function qtReadOnDoneForm() {
     root.querySelectorAll('input[data-od-action]').forEach(function(cb) { if (cb.checked) acts.push(cb.dataset.odAction); });
     if (acts.length) od.action = acts;
     if (val('qt-od-instructions').trim()) od.instructions = val('qt-od-instructions');
+    if (val('qt-od-finished').trim()) od.finished_prompt = val('qt-od-finished');
     if (val('qt-od-notify').trim()) od.notify_prompt = val('qt-od-notify');
     if (val('qt-od-report').trim()) od.report_to = val('qt-od-report').trim();
     return Object.keys(od).length ? od : null;
@@ -4143,7 +4182,7 @@ function qtShowMassAddOverlay() {
 }
 function qtEsc(s) { if (!s) return ''; return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 function qtStatusOptions(cur) {
-    var opts = ['not-started','in-progress','blocked','decision-needed','waiting-for-repeat','group','completed','cancelled'];
+    var opts = ['not-started','in-progress','blocked','decision-needed','failed','waiting-for-repeat','group','completed','cancelled'];
     return opts.map(function(o) { return '<option value="' + o + '"' + (o === cur ? ' selected' : '') + '>' + o + '</option>'; }).join('');
 }
 /** The Role select's hover help (gsel3). */
@@ -4542,6 +4581,11 @@ function qtHandleMessage(msg) {
                 qtRefreshTodoAspectRow();
             }
             break;
+        case 'qtReleaseChoices': {
+            qtReleaseChoices = { questId: msg.questId || '', products: Array.isArray(msg.products) ? msg.products : [], processes: Array.isArray(msg.processes) ? msg.processes : [] };
+            qtRefreshReleaseSelects();
+            break;
+        }
         case 'qtProfiles': {
             qtProfiles = Array.isArray(msg.profiles) ? msg.profiles.filter(function(p) { return p && p.id; }) : [];
             // A form already open gets the choices it was drawn without; the rows their chips.
@@ -4661,4 +4705,245 @@ function qtHandleMessage(msg) {
             break;
         }
     }
+}
+
+// ── The release model's fields (tom_todo_model 7, collab_execution 01a_cex6) ──
+
+/** The Product and Work type choices of the quest the detail shows (the host answers qtReleaseChoices). */
+var qtReleaseChoices = { questId: '', products: [], processes: [] };
+var QT_REVIEW_VALUES = ['review', 'no_review', 'default'];
+var QT_REVISIONING_MODES = ['main', 'releasebranch-strict', 'releasebranch-free'];
+
+/** Ask for the Product and Work type choices of `questId` when they are not those of that quest yet. */
+function qtRequestReleaseChoices(questId) {
+    if (!questId || questId.indexOf('__') === 0 || qtReleaseChoices.questId === questId) return;
+    vscode.postMessage({ type: 'qtGetReleaseChoices', questId: questId });
+}
+
+/** A select's options: an empty first option, the values, and a stored value not among them, marked. */
+function qtValueOptions(values, current, emptyLabel, labelOf) {
+    var list = values.slice();
+    var html = '<option value="">' + qtEsc(emptyLabel) + '</option>';
+    if (current && list.indexOf(current) < 0) list.push(current);
+    list.forEach(function(v) {
+        var known = values.indexOf(v) >= 0;
+        html += '<option value="' + qtEsc(v) + '"' + (v === current ? ' selected' : '') + '>' + qtEsc(labelOf ? labelOf(v) : v) + (known ? '' : ' (unknown)') + '</option>';
+    });
+    return html;
+}
+
+function qtProductOptions(current) {
+    var ids = qtReleaseChoices.products.map(function(p) { return p.id; });
+    return qtValueOptions(ids, current, '(the quest’s own)', function(id) {
+        var p = qtReleaseChoices.products.filter(function(x) { return x.id === id; })[0];
+        return p && p.name ? id + ' — ' + p.name : id;
+    });
+}
+
+function qtWorkTypeOptions(current) {
+    return qtValueOptions(qtReleaseChoices.processes.concat(['none']), current, '(the run’s work type)');
+}
+
+/** The choices arrived: the selects rebuilt with their value kept. */
+function qtRefreshReleaseSelects() {
+    var product = document.getElementById('qt-d-product');
+    if (product) { var pv = product.value; product.innerHTML = qtProductOptions(pv); product.value = pv; }
+    var wt = document.getElementById('qt-d-work-type');
+    if (wt) { var wv = wt.value; wt.innerHTML = qtWorkTypeOptions(wv); wt.value = wv; }
+}
+
+/** `phases` as text: a line per phase, its members comma-separated. */
+function qtPhasesText(phases) {
+    return (phases || []).map(function(p) { return (p || []).join(', '); }).join('\n');
+}
+
+/**
+ * The Release section of the detail form: Product, Work type, Review, Revisioning mode, Guidelines text, Resources,
+ * Phases (on a group) and what the release-todo and planning tools write, read-only (group kind, release, release
+ * phase, change item).
+ */
+function qtReleaseSection(todo) {
+    var isGroup = todo.status === 'group' || Array.isArray(todo.comprised_of);
+    var readOnly = [];
+    if (todo.group_kind) readOnly.push(['Group kind', todo.group_kind]);
+    if (todo.release) readOnly.push(['Release', todo.release]);
+    if (todo.release_phase) readOnly.push(['Release phase', todo.release_phase]);
+    if (todo.change_item) readOnly.push(['Change item', todo.change_item]);
+    return '<div class="qt-section-header" data-qt-section="release">' +
+        '<span class="codicon codicon-chevron-down"></span> Release</div>' +
+        '<div class="qt-section-body" data-qt-section-body="release" id="qt-release">' +
+        '<div class="qt-inline-row">' +
+        qtFormRow('Product', '<select id="qt-d-product" title="The product the todo belongs to: a product of the quest (its quest.yaml); empty: the quest’s own">' + qtProductOptions(todo.product || '') + '</select>') +
+        qtFormRow('Work type', '<select id="qt-d-work-type" title="On a group: the process that runs it when it is queued, or none; empty: the queuing run’s work type">' + qtWorkTypeOptions(todo.work_type || '') + '</select>') +
+        '</div><div class="qt-inline-row">' +
+        qtFormRow('Review', '<select id="qt-d-review" title="Whether the work is reviewed; the most specific value that is not default wins">' + qtValueOptions(QT_REVIEW_VALUES, todo.review || '', '(not set)') + '</select>') +
+        qtFormRow('Revisioning mode', '<select id="qt-d-revisioning" title="How the unit queued at this level is revisioned; empty: the quest’s setting">' + qtValueOptions(QT_REVISIONING_MODES, todo.revisioning_mode || '', '(the quest’s)') + '</select>') +
+        '</div>' +
+        qtFormRow('Guidelines text', '<textarea id="qt-d-guidelines-text" placeholder="A Markdown guideline sent after the aspect guidelines">' + qtEsc(todo.guidelines_text || '') + '</textarea>') +
+        qtFormRow('Resources', '<textarea id="qt-d-resources" placeholder="One per line: git://<server>/<owner>/<repository>[@<branch>][#<path>], git-release://…, named://<name>" title="What the todo claims beside its packages, in the resource notation; an older form is written in the notation, a short form is refused">' + qtEsc((todo.resources || []).join('\n')) + '</textarea>' +
+            '<div class="qt-field-error" id="qt-d-resources-error"></div>') +
+        (isGroup ? qtFormRow('Phases', '<textarea id="qt-d-phases" placeholder="One line per phase: its members, comma-separated (as in Members); empty: one phase" title="Every member in exactly one phase; a member depends only on members of earlier phases">' + qtEsc(qtPhasesText(todo.phases)) + '</textarea>') : '') +
+        readOnly.map(function(r) {
+            return qtFormRow(r[0], '<input readonly class="qt-readonly qt-release-readonly" value="' + qtEsc(r[1]) + '" title="Written by the release-todo and planning tools">');
+        }).join('') +
+        '</div>';
+}
+
+/** The resource notation, as far as the form checks it before saving (the host checks it in full). */
+function qtResourceError(line) {
+    if (/^(git|git-release|named):\/\//.test(line)) {
+        if (/[*?[\]{}]/.test(line)) return '"' + line + '": a path is plain (no globs; a folder ends in /)';
+        return '';
+    }
+    if (/^[a-z][a-z+.-]*:\/\//i.test(line)) return '"' + line + '": the types are git://, git-release:// and named://';
+    // Older forms are mapped by the host: <owner>/<repository>[#glob], github/…, ai:…, infra:…
+    if (/^(github\/)?[^\/:#\s]+\/[^\/:#@\s]+(#.*)?$/.test(line) || /^(ai|infra):/.test(line)) return '';
+    return '"' + line + '": a short form — write git://<server>/<owner>/<repository>, git-release://… or named://…';
+}
+
+function qtWireReleaseSection() {
+    ['qt-d-product', 'qt-d-work-type', 'qt-d-review', 'qt-d-revisioning'].forEach(function(id) {
+        var el = document.getElementById(id);
+        if (el) el.addEventListener('change', qtAutoSave);
+    });
+    ['qt-d-guidelines-text', 'qt-d-phases'].forEach(function(id) {
+        var el = document.getElementById(id);
+        if (el) el.addEventListener('change', qtAutoSave);
+    });
+    var res = document.getElementById('qt-d-resources');
+    if (res) res.addEventListener('change', function() {
+        var bad = res.value.split('\n').map(function(l) { return l.trim(); }).filter(Boolean).map(qtResourceError).filter(Boolean);
+        var err = document.getElementById('qt-d-resources-error');
+        if (err) err.textContent = bad.join('; ');
+        if (!bad.length) qtAutoSave();
+    });
+}
+
+/**
+ * The release fields of the form as updates: a field the todo had and the form emptied is cleared (null / ''); one
+ * it never had and the form leaves empty is not written. Absent when the form has no Release section.
+ */
+function qtReadReleaseForm() {
+    if (!document.getElementById('qt-release')) return {};
+    var t = qtDetailTodo || {};
+    var val = function(id) { var el = document.getElementById(id); return el ? el.value : undefined; };
+    var str = function(id, key) {
+        var v = val(id);
+        if (v === undefined) return undefined;
+        if (v.trim()) return v;
+        return t[key] ? '' : undefined;
+    };
+    var lines = function(id) { var v = val(id); return v === undefined ? undefined : v.split('\n').map(function(l) { return l.trim(); }).filter(Boolean); };
+    var out = {
+        product: str('qt-d-product', 'product'),
+        work_type: str('qt-d-work-type', 'work_type'),
+        review: str('qt-d-review', 'review'),
+        revisioning_mode: str('qt-d-revisioning', 'revisioning_mode'),
+        guidelines_text: str('qt-d-guidelines-text', 'guidelines_text'),
+    };
+    var resources = lines('qt-d-resources');
+    if (resources !== undefined) out.resources = resources.length ? resources : (Array.isArray(t.resources) && t.resources.length ? null : undefined);
+    var phaseLines = lines('qt-d-phases');
+    if (phaseLines !== undefined) {
+        var phases = phaseLines.map(function(l) { return l.split(',').map(function(m) { return m.trim(); }).filter(Boolean); }).filter(function(p) { return p.length; });
+        out.phases = phases.length ? phases : (Array.isArray(t.phases) && t.phases.length ? null : undefined);
+    }
+    return out;
+}
+
+/** The Processes section: each process of the todo with its position or status, its lane and its history; read-only. */
+function qtProcessesSection(todo) {
+    var list = Array.isArray(todo.processes) ? todo.processes : [];
+    if (!list.length) return '';
+    var rows = list.map(function(p, i) {
+        var name = p.owner ? p.process + '@' + p.owner : p.process;
+        var where = qtProcessPosition(p.position);
+        var history = (p.history || []).slice().reverse().map(function(h) {
+            return '<li>' + qtEsc((h.status || qtProcessPosition(h.position) || '?') + ' — ' + String(h.at || '').replace('T', ' ') + (h.by ? ' (' + h.by + ')' : '')) + '</li>';
+        }).join('');
+        return '<div class="qt-process-entry" data-qt-process="' + i + '">' +
+            '<div class="qt-process-line"><span class="codicon codicon-workflow"></span> <b>' + qtEsc(name) + '</b>' +
+            (where ? ' <span class="qt-process-position" title="Its position: phase › step">' + qtEsc(where) + '</span>' : '') +
+            (p.status ? ' <span class="qt-process-status" title="Its flow status">' + qtEsc(p.status) + '</span>' : '') +
+            (p.run ? ' <span class="qt-process-run" title="The lane it runs in">run ' + qtEsc(p.run) + '</span>' : '') + '</div>' +
+            (history ? '<ul class="qt-process-history" title="Its history, newest first">' + history + '</ul>' : '') +
+            '</div>';
+    }).join('');
+    return '<div class="qt-section-header" data-qt-section="processes">' +
+        '<span class="codicon codicon-chevron-down"></span> Processes</div>' +
+        '<div class="qt-section-body" data-qt-section-body="processes" id="qt-processes" title="Moved through the process tools (tomAi_startProcess, tomAi_setProcessState, tomAi_setFlowStatus); read-only here">' + rows + '</div>';
+}
+
+/** A process position as `phase › step[ › sub-step]`: the top level of a stack, or a `phase/step` text. */
+function qtProcessPosition(pos) {
+    if (!pos) return '';
+    if (typeof pos === 'string') return pos.split('/').filter(Boolean).join(' › ');
+    var levels = Array.isArray(pos.levels) ? pos.levels : [pos];
+    var top = levels[levels.length - 1] || {};
+    return [top.phase, top.step, top.substep].filter(function(x) { return typeof x === 'string' && x; }).join(' › ');
+}
+
+/** The body by its type (the host prepares `_bodyView`): Markdown, text, a TomSpecs fragment's readable rendition. */
+function qtBodySection(todo) {
+    var v = todo._bodyView;
+    if (!v) return '';
+    var label = { markdown: 'Markdown', text: 'text', readable: 'readable rendition', yaml: 'YAML (no readable rendition yet)', json: 'JSON' }[v.kind] || v.kind;
+    return '<div class="qt-section-header" data-qt-section="body">' +
+        '<span class="codicon codicon-chevron-down"></span> Body</div>' +
+        '<div class="qt-section-body" data-qt-section-body="body" id="qt-body">' +
+        '<div class="qt-body-type" title="body_type">' + qtEsc(todo.body_type || '') + ' — ' + qtEsc(label) + '</div>' +
+        '<pre class="qt-body qt-body-' + qtEsc(v.kind) + '">' + qtEsc(v.text) + '</pre></div>';
+}
+
+/** The phase (0-based) of a group's member `ref`, or -1 (no phases, or not in one). */
+function qtPhaseOfMember(group, ref) {
+    var phases = group && Array.isArray(group.phases) ? group.phases : [];
+    for (var i = 0; i < phases.length; i++) { if ((phases[i] || []).indexOf(ref) >= 0) return i; }
+    return -1;
+}
+
+/** A reference entry's chip in its row: the record's quest, and a deleted / archived / stale / missing record. */
+function qtPointerChip(t) {
+    if (!t || !t.ref) return '';
+    var state = t.ref_state ? ' ' + t.ref_state : '';
+    var title = 'A reference entry: the todo ' + t.ref + ' of quest ' + (t.record_quest || t.ref.split('/')[0]) +
+        (t.ref_state ? ' — its record is ' + t.ref_state : '') + '. Its fields are the record’s; edit it there.';
+    return '<span class="qt-pointer-chip' + state + '" title="' + qtEsc(title) + '"><span class="codicon codicon-link"></span>' +
+        qtEsc(t.record_quest || t.ref.split('/')[0]) + (t.ref_state ? ' · ' + qtEsc(t.ref_state) : '') + '</span>';
+}
+
+/** The release todo's one row: its title, release, process position and light; a click opens the RELEASE TODOS editor. */
+function qtRenderReleaseTodoRow(t) {
+    var key = qtKeyOf(t);
+    var light = t.status === 'completed' ? 'green' : t.status === 'failed' || t.status === 'blocked' ? 'red' : t.status === 'decision-needed' ? 'yellow' : 'blue';
+    return '<div class="qt-todo-item qt-release-row status-' + qtEsc(t.status || 'group') + (key === qtSelectedTodoId ? ' selected' : '') + '" data-qt-id="' + qtEsc(key) + '" title="The release todo of ' + qtEsc(t.release || '') + ': click to open the RELEASE TODOS editor (its release phase todos and their members)">' +
+        '<div class="qt-todo-item-row1">' +
+        '<span class="qt-release-light ' + light + '" title="' + qtEsc(t.status || '') + '">●</span>' +
+        '<span class="codicon codicon-rocket"></span>' +
+        '<span class="ttitle">' + qtEsc(t.title || '') + '</span>' +
+        (t.release ? '<span class="qt-release-chip">' + qtEsc(t.release) + '</span>' : '') +
+        (t.process_lines && t.process_lines.length ? '<span class="qt-release-process">' + qtEsc(t.process_lines[0]) + '</span>' : '') +
+        '</div><div class="qt-todo-item-row2"><span class="tid">' + qtEsc(t.id) + '</span></div></div>';
+}
+
+/** A reference entry's detail: its record's fields, read-only, marked with the record's quest; only Remove. */
+function qtRenderPointerDetail(todo) {
+    var pane = document.getElementById('qt-detail-pane');
+    var quest = todo._recordQuest || String(todo.ref || '').split('/')[0];
+    var state = todo._refState ? '<span class="qt-pointer-state">' + qtEsc(todo._refState) + '</span>' : '';
+    var fields = [['Title', todo.title], ['Status', todo.status], ['Priority', todo.priority], ['Product', todo.product], ['Description', todo.description], ['Notes', todo.notes]]
+        .filter(function(f) { return f[1]; })
+        .map(function(f) { return qtFormRow(f[0], f[0] === 'Description' || f[0] === 'Notes'
+            ? '<textarea readonly class="qt-readonly">' + qtEsc(f[1]) + '</textarea>'
+            : '<input readonly class="qt-readonly" value="' + qtEsc(f[1]) + '">'); }).join('');
+    pane.innerHTML = '<div class="qt-detail-form qt-pointer-detail">' +
+        '<div class="qt-pointer-banner"><span class="codicon codicon-link"></span><span>A reference entry to <b>' + qtEsc(todo.ref) +
+        '</b> — the record lives in quest <b>' + qtEsc(quest) + '</b>. Read-only here: edit the record in its quest.</span>' + state + '</div>' +
+        (todo._refFindings && todo._refFindings.length ? '<div class="qt-pointer-findings">' + todo._refFindings.map(qtEsc).join('<br>') + '</div>' : '') +
+        qtFormRow('ID', '<input readonly class="qt-readonly" id="qt-d-id" value="' + qtEsc(todo.id) + '">') +
+        fields + qtProcessesSection(todo) + qtBodySection(todo) +
+        '<div class="qt-form-actions"><button class="icon-btn" id="qt-btn-remove-pointer" title="Remove this reference entry from this quest; the record stays">🗑️ Remove reference entry</button></div></div>';
+    document.getElementById('qt-btn-remove-pointer').addEventListener('click', function() {
+        vscode.postMessage({ type: 'qtDeleteTodo', questId: todo._resolvedQuestId || qtCurrentQuestId, todoId: todo.id, sourceFile: todo._sourceFile });
+    });
 }

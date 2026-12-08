@@ -22,7 +22,7 @@ Key source files:
 Every `*.todo.yaml` file has two derived **terminal siblings**, named by
 suffixing the **first dot-separated segment** of the basename:
 
-```
+```text
 todos.vscode_extension.todo.yaml
   → todos-archived.vscode_extension.todo.yaml   (archive target)
   → todos-deleted.vscode_extension.todo.yaml    (delete target)
@@ -338,6 +338,15 @@ The quest list (`_sendTodoList`) runs through `_withTodoGroups`. It reads the co
 - **Do next** (`src/utils/todoDoNext.ts`, pure): `_withTodoGroups` also runs `withDoNext` over the rows — `do_next_prefix` on a row that may move in the walk over its prefix group (`todoIdPrefix`, ordered by `collectPrefixTodos`), `do_next_members` on a group row (the `comprised_of` refs that may). Offered on an open member that is not in progress and not next already (next: the open todo right after the first in-progress one, else the first open one); none on archived or deleted rows. `qtDoNextButton` in `main.js` (`.qt-do-next-btn`, `codicon-debug-step-out`) renders it on prefix-group rows and on a group section's member rows and member lines, and posts `qtDoNext` (`kind: 'prefix'` with `todoId`, `kind: 'group'` with `groupId` and `ref`). The host's `_doNext`: a prefix member gets `prefixDoNextPlan`'s id (`<prefix>N<letter><rest>` after the in-progress `N`, a letter after its own; `<prefix>(M-1)<letter><rest>` before the first open `M`, the digit width kept; the first free letter, preferring one with no open todo left between — `stillBefore` names those), confirmed in a modal, then `renameQuestTodo`; a group member's new order is `groupDoNextOrder`, written to `comprised_of`. Walks read the files at every pick, so a running walk follows; a GROUP item's `group-selection` is untouched. Tests: `todoDoNext.test.ts` (DN-1..6), `todoDoNextPanel.test.ts` (DP-1..4).
 - **Tests:** `questTodoTodoGroups.dom.test.ts` (TGP-1..10), `todoGroupList.test.ts` (TGL-1..4).
 
+### The release model in the panel
+
+tom_todo_model 7's keys in the todo panel's three instances and the todo editor (one script, `media/questTodoPanel/main.js`; the host `questTodoPanel-handler.ts`).
+
+- **Rows** (`todoListItem` carries `product`, `group_kind`, `release`, `phases`, `ref` and `process_lines`): `_withTodoGroups` runs `withResolvedPointers` first, so a reference entry's row is its record's (`_resolvedPointerRecord`: `record_quest`, `ref_state` deleted / archived / stale / missing) — `qtPointerChip`; `groupListInfo` resolves a member that is a pointer to its record's title and status. `failed` has ❗, `.qt-failed-chip` and counts in `qtGroupDecisionMark`. A release todo (`group_kind: release`) is one `.qt-release-row` (`qtRenderReleaseTodoRow`: light, title, release, first process line) and not a todo group; a click posts `qtOpenReleaseTodos`, which runs `tomAi.showReleaseTodos` (`SHOW_RELEASE_TODOS_COMMAND`, the RELEASE TODOS editor of release_cycles 10_rcy5) when it is registered, else says it is not in this build. Release phase todos are not rows (`qtListHtml`). A group with `phases` shows `.qt-phase-header` sub-headers among its members (`qtPhaseOfMember`).
+- **Detail form:** Work analysis between Description and Notes; the Release section (`qtReleaseSection`): Product and Work type from `qtReleaseChoices` (the host answers `qtGetReleaseChoices` with the quest's products, `readQuestProducts`, and the processes of `_ai/processes/` plus `none`), Review, Revisioning mode, Guidelines text, Resources (`qtResourceError` refuses a short form or a glob before saving), Phases on a group, and read-only Group kind / Release / Release phase / Change item; Processes (`qtProcessesSection`, read-only: position or status, run, history newest first); Body (`qtBodySection` from the host's `_bodyView`, `todoBodyView`: Markdown, text, a TomSpecs fragment's readable rendition through `setTodoBodyRenderer` — YAML until a fragment renderer is installed); After done's Finished prompt. `qtReadReleaseForm` writes a field the todo had and the form emptied as cleared and leaves one it never had unwritten. The host's `_saveTodo` checks the fields (`releaseModelShapeError`, resources with `normaliseTodoResources`, written in the notation).
+- **A reference entry's detail** (`_sendTodoDetail` sets `_pointer`, `_recordQuest`, `_refState`, `_refFindings`): `qtRenderPointerDetail` shows the record read-only with only *Remove reference entry* (`qtDeleteTodo` on the entry).
+- **Tests:** `questTodoReleaseModel.dom.test.ts` (TRF-1..9).
+
 ### Blocked todos follow their blockers
 
 `src/utils/todoBlockingCascade.ts` hooks into `writeTodoFileText`
@@ -377,7 +386,7 @@ for itself while carrying out a quest todo, in the flow of that session. Work
 that outlives the session, or belongs to the quest, is a quest todo. Each
 session keeps its todos in its own storage root:
 
-```
+```text
 _ai/quests/<quest>/history/<host>/sessions/<session>/session-todos.todo.yaml
 ```
 

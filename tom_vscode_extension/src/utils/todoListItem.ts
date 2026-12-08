@@ -48,6 +48,14 @@ export interface TodoListSource {
     guidelines?: Record<string, string | string[]>;
     /** The Anthropic profile it is done with (vscimpb174). */
     profile?: string;
+    /** The release model's keys (tom_todo_model 7) the rows show. */
+    product?: string;
+    group_kind?: string;
+    release?: string;
+    release_phase?: string;
+    phases?: string[][];
+    ref?: string;
+    processes?: Array<{ process: string; owner?: string; status?: string; position?: unknown }>;
 }
 
 export interface TodoListItem {
@@ -89,7 +97,57 @@ export interface TodoListItem {
     guidelines?: Record<string, string | string[]>;
     /** The profile it is done with, when it names one (the row's profile chip, vscimpb174). */
     profile?: string;
+    /** The product it belongs to (tom_todo_model 7). */
+    product?: string;
+    /** On a group: `release` (shown as one row opening the RELEASE TODOS editor), `release_phase` (not listed), `candidates`. */
+    group_kind?: string;
+    /** On a release todo: `<product>@<version>`. */
+    release?: string;
+    /** On a group: its phases (the members' phase sub-headers). */
+    phases?: string[][];
+    /** Its processes in a line each: `<process>: <phase › step>` or `<process>: <status>` (the release todo's row). */
+    process_lines?: string[];
+    /** A reference entry: `<quest>/<id>` of its record; the row's title, status and fields are the record's. */
+    ref?: string;
+    /** A reference entry: the quest its record lives in. */
+    record_quest?: string;
+    /** A reference entry whose record is deleted, archived, reached through a rename stub or missing. */
+    ref_state?: 'deleted' | 'archived' | 'stale' | 'missing';
     sourceFile: string;
+}
+
+/** A process entry in a line: its position as `phase › step[ › sub-step]`, else its status. */
+export function processLine(p: { process: string; owner?: string; status?: string; position?: unknown }): string {
+    const name = p.owner ? `${p.process}@${p.owner}` : p.process;
+    const pos = p.position;
+    let where: string | undefined;
+    if (typeof pos === 'string' && pos) { where = pos.split('/').filter(Boolean).join(' › '); }
+    if (pos && typeof pos === 'object') {
+        const levels = Array.isArray((pos as { levels?: unknown }).levels) ? (pos as { levels: Array<Record<string, unknown>> }).levels : [pos as Record<string, unknown>];
+        const top = levels.filter((l) => l && (l.process === undefined || l.process === '' || l.process === p.process)).pop();
+        if (top) { where = [top.phase, top.step, top.substep].filter((x) => typeof x === 'string' && x).join(' › ') || undefined; }
+    }
+    return `${name}: ${where ?? p.status ?? '(not started)'}`;
+}
+
+/**
+ * A reference entry's row through its record (`resolve`: the record as a list source, its quest and how it was
+ * reached): the record's title, status and fields, the entry's id, `ref` and `record_quest`; `ref_state` when the
+ * record is deleted, archived, stale or missing. Other rows are left as they are.
+ */
+export function withResolvedPointers(
+    items: readonly TodoListItem[],
+    questOf: (item: TodoListItem) => string | undefined,
+    resolve: (quest: string, id: string) => { record?: TodoListSource; quest?: string; state?: TodoListItem['ref_state'] },
+): TodoListItem[] {
+    return items.map((item) => {
+        const quest = questOf(item);
+        if (!item.ref || !quest) { return item; }
+        const res = resolve(quest, item.id);
+        if (!res.record) { return { ...item, title: `(no record: ${item.ref})`, ref_state: 'missing' }; }
+        const row = todoListItem(res.record, item.sourceFile, item.id);
+        return { ...row, ref: item.ref, ...(res.quest ? { record_quest: res.quest } : {}), ...(res.state ? { ref_state: res.state } : {}) };
+    });
 }
 
 /** A member of a group todo, as the panel lists it under the group. */
@@ -155,6 +213,12 @@ export function todoListItem(todo: TodoListSource, sourceFile: string, id: strin
     if (typeof todo.role === 'string' && todo.role.trim()) { row.role = todo.role.trim(); }
     if (typeof todo.profile === 'string' && todo.profile.trim()) { row.profile = todo.profile.trim(); }
     if (todo.guidelines && typeof todo.guidelines === 'object' && Object.keys(todo.guidelines).length) { row.guidelines = { ...todo.guidelines }; }
+    if (todo.product) { row.product = todo.product; }
+    if (todo.group_kind) { row.group_kind = todo.group_kind; }
+    if (todo.release) { row.release = todo.release; }
+    if (Array.isArray(todo.phases) && todo.phases.length) { row.phases = todo.phases.map((p) => [...p]); }
+    if (todo.ref) { row.ref = todo.ref; }
+    if (Array.isArray(todo.processes) && todo.processes.length) { row.process_lines = todo.processes.map(processLine); }
     if (todo.blocking && todo.blocking.length) { row.blocking = todo.blocking; }
     if (todo.repeat && !repeatRuleError(todo.repeat)) {
         row.repeat = describeRepeat(todo.repeat);

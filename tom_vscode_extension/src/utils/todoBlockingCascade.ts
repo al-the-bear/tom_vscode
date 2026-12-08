@@ -42,6 +42,7 @@ import { liveQuestTodoFiles, setAfterTodoWriteHook, writeTodoFileText } from './
 import { loadTodoYaml } from './todoYamlDocument';
 import { emitNotifications } from '../services/notificationLog';
 import { groupDecisions, partOfRefs, type GroupRecord } from './todoGroups';
+import { TodoResolver, type TodoSource } from './todoResolver';
 
 export const DONE_STATUSES: ReadonlySet<string> = new Set(['completed', 'cancelled']);
 
@@ -397,8 +398,15 @@ export function groupListInfo(questsRoot: string): {
     members(quest: string, comprisedOf: readonly string[]): GroupMemberInfo[];
 } {
     const groups = liveGroups(questsRoot).map((g) => g.group);
-    const byQuest = new Map<string, Map<string, { title?: string; status?: string }>>();
-    const questTodos = (quest: string): Map<string, { title?: string; status?: string }> => {
+    const byQuest = new Map<string, Map<string, { title?: string; status?: string; ref?: string }>>();
+    // A member that is a reference entry is shown as its record (tom_todo_model 7), read through the resolver.
+    let resolver: TodoResolver | undefined;
+    const source: TodoSource = {
+        quests: () => { try { return fs.readdirSync(questsRoot).filter((q) => !q.startsWith('.')); } catch { return []; } },
+        todoFileNames: (quest) => { try { return fs.readdirSync(path.join(questsRoot, quest)).filter((n) => n.endsWith('.todo.yaml')); } catch { return []; } },
+        readTodoFile: (quest, name) => { try { return fs.readFileSync(path.join(questsRoot, quest, name), 'utf8'); } catch { return undefined; } },
+    };
+    const questTodos = (quest: string): Map<string, { title?: string; status?: string; ref?: string }> => {
         let map = byQuest.get(quest);
         if (map) { return map; }
         map = new Map();
@@ -410,7 +418,7 @@ export function groupListInfo(questsRoot: string): {
                 if (map.has(t.id as string)) { continue; }
                 const title = typeof t.title === 'string' && t.title ? t.title
                     : typeof t.description === 'string' ? t.description.replace(/\s+/g, ' ').trim().slice(0, 60) : undefined;
-                map.set(t.id as string, { ...(title ? { title } : {}), ...(typeof t.status === 'string' ? { status: t.status } : {}) });
+                map.set(t.id as string, { ...(title ? { title } : {}), ...(typeof t.status === 'string' ? { status: t.status } : {}), ...(typeof t.ref === 'string' ? { ref: t.ref } : {}) });
             }
         }
         byQuest.set(quest, map);
@@ -422,7 +430,16 @@ export function groupListInfo(questsRoot: string): {
             const slash = ref.indexOf('/');
             const mq = slash > 0 ? ref.slice(0, slash) : quest;
             const mid = slash > 0 ? ref.slice(slash + 1) : ref;
-            const t = questTodos(mq).get(mid);
+            let t = questTodos(mq).get(mid);
+            if (t?.ref) {
+                resolver ??= new TodoResolver(source);
+                const record = resolver.resolve(mq, mid).record;
+                const entry = record?.entry;
+                t = entry ? {
+                    ...(typeof entry.title === 'string' && entry.title ? { title: entry.title } : {}),
+                    ...(typeof entry.status === 'string' ? { status: entry.status } : {}),
+                } : undefined;
+            }
             return { ref, quest: mq, id: mid, ...(t?.title ? { title: t.title } : {}), ...(t?.status ? { status: t.status } : {}), found: !!t };
         }),
     };
