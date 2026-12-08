@@ -1,4 +1,4 @@
-// Generated: 2026-12-05T03:36:02.901778 by tom_d4rt_generator 1.71.0
+// Generated: 2026-12-08T06:55:29.168358 by tom_d4rt_generator 1.72.0
 /// D4rt Bridges for tom_vscode_bridge
 library;
 
