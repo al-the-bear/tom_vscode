@@ -18,68 +18,27 @@ import { loadSendToChatConfig } from '../utils/sendToChatConfig';
 import { WsPaths } from '../utils/workspacePaths';
 import { isTimedItemOf } from '../utils/timedQueueItems';
 import { timerTickIntervalMs } from '../utils/vscodeSettings';
+import {
+    applyTimedPatch, createTimedEntry, normalizeTimedStore, putTimerGroup, removeTimerGroup,
+    type TimedRequest, type TimedRequestPatch, type TimedRequestSpec, type TimerGroupPatch, type TimerScheduleSlot,
+} from '../utils/timedStore';
+import { intervalSlot, sameMinute, timedEntryGate, type TimedSkipReason, type TimerGroup } from '../utils/timerGroups';
 
 // ============================================================================
-// Types
+// Types (utils/timedStore.ts, utils/timerGroups.ts)
 // ============================================================================
 
-export interface ScheduledTime {
-    time: string;      // "HH:MM"
-    date?: string;     // "YYYY-MM-DD" — one-shot if present
-    /** Day-of-week filter: 0=Sun,1=Mon,...,6=Sat. Absent or empty means every day. */
-    weekdays?: number[];
-}
-
-export type TimedRequestStatus = 'active' | 'paused' | 'completed';
-
-/** What an entry does when it is due: queue its prompt, or run the repeated-todo check. */
-export type TimedRequestKind = 'prompt' | 'repeated-todos';
+export type { ScheduledTime, TimedRequest, TimedRequestKind, TimedRequestPatch, TimedRequestSpec, TimedRequestStatus, TimerScheduleSlot } from '../utils/timedStore';
+export type { TimerGroup, TimerOwner, TimerOwnerKind } from '../utils/timerGroups';
 
 /** The repeated-todo controller's default check interval. */
 export const REPEATED_TODOS_DEFAULT_MINUTES = 15;
 
-export interface TimedRequest {
-    id: string;
-    /**
-     * `prompt` (the default, absent): the entry queues its prompt.
-     * `repeated-todos`: the repeated-todo controller — due, it releases the
-     * `waiting-for-repeat` todos whose moment has come (services/repeatedTodoController.ts);
-     * it queues nothing, takes no prompt, and ignores the timer's time slots.
-     */
-    kind?: TimedRequestKind;
-    enabled: boolean;
-    template: string;
-    originalText: string;
-    scheduleMode: 'interval' | 'scheduled';
-    intervalMinutes?: number;
-    scheduledTimes?: ScheduledTime[];
-    repeatCount?: number;
-    repeatPrefix?: string;
-    repeatSuffix?: string;
-    sendMaximum?: number;
-    sentCount?: number;
-    /** Day-of-week filter for interval mode: 0=Sun, 1=Mon … 6=Sat. Absent or empty = fire on any day. */
-    intervalWeekdays?: number[];
-    lastSentAt?: string;
-    status: TimedRequestStatus;
-}
+/** A slot due longer ago than this when the tick reaches it was missed (the window closed or asleep): skipped. */
+export const MISSED_SLOT_GRACE_MS = 120_000;
 
-export interface TimerScheduleSlot {
-    id: string;
-    dayType: 'weekday' | 'first-weekday' | 'last-weekday' | 'day-of-month';
-    /** Weekday indexes: 0=Sun,1=Mon,...,6=Sat */
-    weekdays?: number[];
-    /** Single weekday for first/last-weekday-of-month: 0=Sun..6=Sat */
-    monthWeekday?: number;
-    /** Months (1-12) for first/last-weekday or day-of-month */
-    months?: number[];
-    /** Day number 1-31 for day-of-month */
-    dayOfMonth?: number;
-    /** Start time HH:MM (empty = from midnight) */
-    timeFrom?: string;
-    /** End time HH:MM (empty = until midnight) */
-    timeTo?: string;
-}
+/** Whether a run's queue is paused: a slot due then is skipped (DP-201). */
+export type RunPausedCheck = (run: string) => boolean;
 
 // ============================================================================
 // Singleton
@@ -92,6 +51,11 @@ export class TimerEngine {
     private _entries: TimedRequest[] = [];
     private _schedule: TimerScheduleSlot[] = [];
     private _timerActivated = true;
+    private _groups: TimerGroup[] = [];
+    /** Whether a run's queue is paused; default: the queue manager's run settings (auto-send off). */
+    private _runPaused: RunPausedCheck = (run) => {
+        try { return !PromptQueueManager.instance.runQueueSettings(run).autoSend; } catch { return false; }
+    };
     private _timer?: ReturnType<typeof setInterval>;
     private _tickCount = 0;
 
@@ -230,52 +194,32 @@ export class TimerEngine {
 
     // ----- CRUD --------------------------------------------------------------
 
-    addEntry(entry: Omit<TimedRequest, 'id' | 'status'>): TimedRequest {
-        const full: TimedRequest = {
-            ...entry,
-            id: randomUUID(),
-            status: entry.enabled ? 'active' : 'paused',
-        };
+    addEntry(entry: TimedRequestSpec): TimedRequest {
+        const full = createTimedEntry(entry, randomUUID());
+        if (full.group) { putTimerGroup(this._groups, full.group); }
         this._entries.push(full);
-        logTimed(`Entry added: '${full.originalText.substring(0, 60)}' (id=${full.id.substring(0, 8)}, mode=${full.scheduleMode})`);
+        logTimed(`Entry added: '${full.originalText.substring(0, 60)}' (id=${full.id.substring(0, 8)}, mode=${full.scheduleMode}, run=${full.run}${full.group ? `, group=${full.group}` : ''})`);
         this.saveEntries();
         this._onDidChange.fire();
         return full;
     }
 
-    updateEntry(id: string, patch: Partial<Omit<TimedRequest, 'id'>>): void {
+    updateEntry(id: string, patch: TimedRequestPatch): void {
         const e = this._entries.find(x => x.id === id);
         if (!e) { return; }
 
-        // Editing rules (revised — active is no longer locked):
-        // - COMPLETED entries stay locked (fully immutable; use the
-        //   enable toggle to re-open the entry, which flips it back to
-        //   active / paused).
-        // - ACTIVE and PAUSED entries are fully editable. The tick
-        //   loop rereads fresh state on every iteration, so edits are
-        //   safe mid-run. The previous "active is locked" rule forced
-        //   users to pause before adding a scheduled time, which made
-        //   new scheduled entries (initial scheduledTimes=[]) impossible
-        //   to configure without a pause/resume round-trip, and
-        //   silently dropped any patch that wasn't `enabled=false` —
-        //   including any scheduled-time edits that did sneak through.
-        if (e.status === 'completed') {
-            return;
-        }
-
-        const changedKeys = Object.keys(patch).join(', ');
-        Object.assign(e, patch);
-        // Recalculate status from enabled flag
-        if (patch.enabled !== undefined) {
-            e.status = patch.enabled ? 'active' : 'paused';
-            if (!patch.enabled) {
-                const removed = this.removeQueuedTimedItems(e.id);
-                if (removed > 0) {
-                    logTimed(`Removed ${removed} pending/staged timed queue item(s) for paused entry ${e.id.substring(0, 8)}`);
-                }
+        // Editing rules: a COMPLETED entry stays locked (the enable toggle re-opens it); ACTIVE and PAUSED entries are
+        // fully editable — the tick rereads fresh state on every iteration, so edits are safe mid-run.
+        const result = applyTimedPatch(e, patch);
+        if (!result.applied) { return; }
+        if (e.group) { putTimerGroup(this._groups, e.group); }
+        if (result.paused) {
+            const removed = this.removeQueuedTimedItems(e.id);
+            if (removed > 0) {
+                logTimed(`Removed ${removed} pending/staged timed queue item(s) for paused entry ${e.id.substring(0, 8)}`);
             }
         }
-        logTimed(`Entry updated: '${e.originalText.substring(0, 40)}' [${changedKeys}]`);
+        logTimed(`Entry updated: '${e.originalText.substring(0, 40)}' [${Object.keys(patch).join(', ')}]`);
         this.saveEntries();
         this._onDidChange.fire();
     }
@@ -283,9 +227,50 @@ export class TimerEngine {
     removeEntry(id: string): void {
         const removed = this._entries.find(e => e.id === id);
         this._entries = this._entries.filter(e => e.id !== id);
-        if (removed) { logTimed(`Entry removed: '${removed.originalText.substring(0, 40)}'`); }
+        if (removed) {
+            this.removeQueuedTimedItems(removed.id);
+            logTimed(`Entry removed: '${removed.originalText.substring(0, 40)}'`);
+        }
         this.saveEntries();
         this._onDidChange.fire();
+    }
+
+    // ----- timer groups ------------------------------------------------------
+
+    get groups(): readonly TimerGroup[] { return this._groups; }
+
+    getGroup(name: string): TimerGroup | undefined {
+        return this._groups.find((g) => g.name === name);
+    }
+
+    /** Create group `name` or change its switch, system mark or owner; answers it. */
+    setGroup(name: string, patch: TimerGroupPatch = {}): TimerGroup {
+        const group = putTimerGroup(this._groups, name, patch);
+        if (patch.enabled === false) {
+            for (const e of this._entries.filter((x) => x.group === name)) { this.removeQueuedTimedItems(e.id); }
+        }
+        logTimed(`Timer group '${name}': ${group.enabled ? 'on' : 'off'}${group.system ? ', system' : ''}${group.owner ? `, owner ${group.owner.kind}${group.owner.id ? ` ${group.owner.id}` : ''}` : ''}`);
+        this.saveEntries();
+        this._onDidChange.fire();
+        return group;
+    }
+
+    /** Remove group `name` with its entries (their waiting items too); answers the entries removed. */
+    removeGroup(name: string): { existed: boolean; removedEntries: string[] } {
+        const data = { entries: this._entries, groups: this._groups };
+        const result = removeTimerGroup(data, name);
+        this._entries = data.entries;
+        this._groups = data.groups;
+        for (const id of result.removedEntries) { this.removeQueuedTimedItems(id); }
+        if (result.existed) { logTimed(`Timer group '${name}' removed with ${result.removedEntries.length} entr${result.removedEntries.length === 1 ? 'y' : 'ies'}`); }
+        this.saveEntries();
+        this._onDidChange.fire();
+        return result;
+    }
+
+    /** How the engine learns that a run's queue is paused (tests; the default reads the queue manager). */
+    setRunPausedCheck(check: RunPausedCheck): void {
+        this._runPaused = check;
     }
 
     enableAll(): void {
@@ -324,49 +309,63 @@ export class TimerEngine {
     }
 
     private async tick(): Promise<void> {
-        if (!this._timerActivated) { return; }
         this._tickCount++;
         const now = new Date();
-        const hh = String(now.getHours()).padStart(2, '0');
-        const mm = String(now.getMinutes()).padStart(2, '0');
-        const ss = String(now.getSeconds()).padStart(2, '0');
-        const activeCount = this._entries.filter(e => e.enabled && e.status === 'active').length;
-        // The repeated-todo controller sends no prompt: it runs outside the time slots.
-        this.runRepeatedTodoControllers(now);
-
-        // Check global timer schedule (allowed time slots)
+        // The repeated-todo controller sends no prompt: it runs outside the time slots, while the timer is on.
+        if (this._timerActivated) { this.runRepeatedTodoControllers(now); }
+        // A system group fires with the global switch off; without one on, nothing is due.
+        if (!this._timerActivated && !this._groups.some((g) => g.system && g.enabled)) { return; }
         const inSchedule = this._isWithinSchedule(now);
-        logTimed(`Tick #${this._tickCount} at ${hh}:${mm}:${ss} — ${this._entries.length} entries (${activeCount} active), timer active, schedule ${inSchedule ? 'in-slot' : 'out-of-slot'}`);
-        if (!inSchedule) { return; }
+        const activeCount = this._entries.filter(e => e.enabled && e.status === 'active').length;
+        logTimed(`Tick #${this._tickCount} at ${now.toTimeString().slice(0, 8)} — ${this._entries.length} entries (${activeCount} active), timer ${this._timerActivated ? 'active' : 'off (system groups only)'}, schedule ${inSchedule ? 'in-slot' : 'out-of-slot'}`);
+        await this.runDueEntries(now, inSchedule);
+    }
 
-        for (const entry of this._entries) {
+    /**
+     * Fire the prompt entries due at `now` (the tick; tests call it with a time of their own): each passes its
+     * switches (utils/timerGroups.ts timedEntryGate), then its slot is fired into its run, or skipped — missed (the
+     * window was closed), its run paused, its previous item still waiting. Answers how many it queued.
+     */
+    async runDueEntries(now: Date, inGlobalSlot = this._isWithinSchedule(now)): Promise<number> {
+        let fired = 0;
+        for (const entry of [...this._entries]) {
             if (entry.kind === 'repeated-todos') { continue; }
-            if (!entry.enabled || entry.status !== 'active') {
-                if (!entry.enabled) {
-                    logTimed(`Entry '${entry.originalText.substring(0, 40)}' skipped: disabled`);
-                } else if (entry.status === 'completed') {
-                    logTimed(`Entry '${entry.originalText.substring(0, 40)}' skipped: completed`);
-                }
+            const label = `'${entry.originalText.substring(0, 40)}' (id=${entry.id.substring(0, 8)})`;
+            const gate = timedEntryGate(entry, { timerActivated: this._timerActivated, inGlobalSlot, groups: this._groups });
+            if (!gate.fires) {
+                if (gate.reason !== 'disabled' || entry.status !== 'paused') { logTimed(`Entry ${label} skipped: ${gate.reason}`); }
                 continue;
             }
-
-            let shouldFire = false;
-
-            if (entry.scheduleMode === 'interval') {
-                shouldFire = this.checkInterval(entry, now);
-                if (!shouldFire && entry.lastSentAt) {
-                    const remaining = Math.max(0, Math.round(((entry.intervalMinutes || 0) * 60_000 - (now.getTime() - new Date(entry.lastSentAt).getTime())) / 60_000));
-                    logTimed(`Checking entry '${entry.originalText.substring(0, 40)}' (id=${entry.id.substring(0, 8)}): mode=interval, last sent=${entry.lastSentAt}, interval=${entry.intervalMinutes}min — not due: ${remaining}min remaining`);
-                }
-            } else if (entry.scheduleMode === 'scheduled') {
-                shouldFire = this.checkScheduledTimes(entry, now);
+            const slot = this.dueSlot(entry, now);
+            if (slot.kind === 'none') { continue; }
+            if (slot.kind === 'missed') {
+                this.recordSkip(entry, now, slot.slotAt, 'missed');
+                continue;
             }
-
-            if (shouldFire) {
-                logTimed(`Checking entry '${entry.originalText.substring(0, 40)}' (id=${entry.id.substring(0, 8)}): mode=${entry.scheduleMode} — due, firing`);
-                await this.fire(entry, now);
+            if (this._runPaused(entry.run)) {
+                this.recordSkip(entry, now, slot.slotAt, 'run paused');
+                continue;
             }
+            logTimed(`Entry ${label}: mode=${entry.scheduleMode} — due, firing into run ${entry.run}`);
+            if (await this.fire(entry, now, slot.slotAt)) { fired++; }
         }
+        return fired;
+    }
+
+    /** The slot of `entry` due at `now`: none, due, or missed (utils/timerGroups.ts intervalSlot). */
+    private dueSlot(entry: TimedRequest, now: Date): { kind: 'none' } | { kind: 'due' | 'missed'; slotAt: Date } {
+        if (entry.scheduleMode === 'interval') { return intervalSlot(entry, now, MISSED_SLOT_GRACE_MS); }
+        return this.checkScheduledTimes(entry, now) ? { kind: 'due', slotAt: now } : { kind: 'none' };
+    }
+
+    /** A due slot that queued nothing: recorded on the entry, and counted as its last slot. */
+    private recordSkip(entry: TimedRequest, now: Date, slotAt: Date, reason: TimedSkipReason): void {
+        entry.lastSlotAt = slotAt.toISOString();
+        entry.lastSkippedAt = now.toISOString();
+        entry.lastSkipReason = reason;
+        logTimed(`Entry '${entry.originalText.substring(0, 40)}' (id=${entry.id.substring(0, 8)}): slot ${slotAt.toISOString()} skipped — ${reason}`);
+        this.saveEntries();
+        this._onDidChange.fire();
     }
 
     private checkInterval(entry: TimedRequest, now: Date): boolean {
@@ -401,17 +400,9 @@ export class TimerEngine {
             // If date-specific, check date match
             if (st.date && st.date !== nowDate) { continue; }
 
-            // Don't fire if already sent within this minute
-            if (entry.lastSentAt) {
-                const lastDate = new Date(entry.lastSentAt);
-                if (lastDate.getHours() === now.getHours() &&
-                    lastDate.getMinutes() === now.getMinutes() &&
-                    lastDate.getFullYear() === now.getFullYear() &&
-                    lastDate.getMonth() === now.getMonth() &&
-                    lastDate.getDate() === now.getDate()) {
-                    continue;
-                }
-            }
+            // Not twice in one minute: the slot was fired or skipped already.
+            const last = entry.lastSlotAt ?? entry.lastSentAt;
+            if (last && sameMinute(new Date(last), now)) { continue; }
 
             return true;
         }
@@ -469,39 +460,31 @@ export class TimerEngine {
         return nowTime >= from && nowTime <= to;
     }
 
-    private async fire(entry: TimedRequest, now: Date): Promise<void> {
+    /** Queue `entry`'s prompt into its run for the slot at `slotAt`; answers whether it queued. */
+    private async fire(entry: TimedRequest, now: Date, slotAt: Date = now): Promise<boolean> {
         let queue: PromptQueueManager;
-        try { queue = PromptQueueManager.instance; } catch { return; }
+        try { queue = PromptQueueManager.instance; } catch { return false; }
 
         // Safety guard: entry state may have changed after due-check but before enqueue.
         if (!entry.enabled || entry.status !== 'active') {
             logTimed(`Entry '${entry.originalText.substring(0, 40)}' skipped: state changed to ${entry.status}`);
-            return;
+            return false;
         }
 
-        // Skip if this timed entry already has an in-flight item in the queue.
-        // Checking pending + sending + staged prevents the same entry from being
-        // double-enqueued while its previous item is still processing.  Different
-        // entries each do their own independent check, so they never block each other.
+        // One item in flight per entry: while its previous item waits (staged, pending or sending), the slot is
+        // dropped. Different entries each do their own check, so they never block each other.
         const hasPending = queue.items.some(
             i => i.type === 'timed' &&
             (i.status === 'pending' || i.status === 'sending' || i.status === 'staged') &&
             isTimedItemOf(i, entry.id)
         );
         if (hasPending) {
-            logTimed(`Entry '${entry.originalText.substring(0, 40)}' skipped: already pending in queue`);
-            return;
+            this.recordSkip(entry, now, slotAt, 'in flight');
+            return false;
         }
 
-        // Re-check state just before enqueue in case UI changed during processing.
-        if (!entry.enabled || entry.status !== 'active') {
-            logTimed(`Entry '${entry.originalText.substring(0, 40)}' skipped: state changed to ${entry.status} before enqueue`);
-            return;
-        }
+        logTimed(`Firing entry '${entry.originalText.substring(0, 40)}' → enqueueing to prompt queue, run ${entry.run}${entry.session ? `, session ${entry.session}` : ''}`);
 
-        logTimed(`Firing entry '${entry.originalText.substring(0, 40)}' → enqueueing to prompt queue`);
-
-        // Enqueue
         await queue.enqueue({
             originalText: entry.originalText,
             // The entry's template is applied like any item's; the item names its entry in a field of its own.
@@ -509,11 +492,16 @@ export class TimerEngine {
             type: 'timed',
             timedEntryId: entry.id,
             initialStatus: 'pending',
+            run: entry.run,
+            ...(entry.session ? { session: entry.session } : {}),
+            // A timer is an automatic source: staged while the workspace is silenced.
+            automatic: true,
             repeatCount: Math.max(0, Math.round(Number(entry.repeatCount || 0))),
             repeatPrefix: entry.repeatPrefix,
             repeatSuffix: entry.repeatSuffix,
         });
 
+        entry.lastSlotAt = slotAt.toISOString();
         // Update lastSentAt and sentCount
         entry.lastSentAt = now.toISOString();
         entry.sentCount = (entry.sentCount || 0) + 1;
@@ -545,6 +533,7 @@ export class TimerEngine {
 
         this.saveEntries();
         this._onDidChange.fire();
+        return true;
     }
 
     private removeQueuedTimedItems(entryId: string): number {
@@ -568,63 +557,18 @@ export class TimerEngine {
     // ----- persistence (config file + YAML) ------------------------------------
 
     private loadEntries(): void {
-        // Load from YAML file only (no JSON config fallback)
         try {
-            const data = readPanelYamlSync<{ timerActivated?: boolean; schedule?: TimerScheduleSlot[]; entries?: TimedRequest[] }>('timed');
-            if (data?.timerActivated !== undefined) {
-                this._timerActivated = data.timerActivated;
-            }
-            if (data?.schedule && Array.isArray(data.schedule)) {
-                this._schedule = data.schedule;
-            }
-            if (data?.entries && Array.isArray(data.entries)) {
-                this._entries = data.entries;
-                for (const entry of this._entries) {
-                    if (!entry.id) {
-                        entry.id = randomUUID();
-                    }
-                    if (!entry.scheduleMode || (entry.scheduleMode !== 'interval' && entry.scheduleMode !== 'scheduled')) {
-                        entry.scheduleMode = 'interval';
-                    }
-                    if (!entry.template) {
-                        entry.template = '(None)';
-                    }
-                    if (typeof entry.originalText !== 'string') {
-                        entry.originalText = '';
-                    }
-                    if (typeof entry.enabled !== 'boolean') {
-                        entry.enabled = true;
-                    }
-                    if (!entry.status || (entry.status !== 'active' && entry.status !== 'paused' && entry.status !== 'completed')) {
-                        entry.status = entry.enabled ? 'active' : 'paused';
-                    }
-                    if (entry.scheduleMode === 'interval' && (!entry.intervalMinutes || entry.intervalMinutes < 1)) {
-                        entry.intervalMinutes = 30;
-                    }
-                    if (entry.scheduleMode === 'scheduled' && !Array.isArray(entry.scheduledTimes)) {
-                        entry.scheduledTimes = [];
-                    }
-                    entry.repeatCount = Math.max(0, Math.round(Number(entry.repeatCount || 0)));
-                    if (typeof entry.repeatPrefix !== 'string') {
-                        entry.repeatPrefix = '';
-                    }
-                    if (typeof entry.repeatSuffix !== 'string') {
-                        entry.repeatSuffix = '';
-                    }
-                    if (!Array.isArray(entry.intervalWeekdays)) {
-                        entry.intervalWeekdays = [];
-                    }
-                }
-                console.log('[TimerEngine] loadEntries: loaded', this._entries.length, 'entries from YAML');
-                logTimed(`Loaded ${this._entries.length} entries from YAML`);
-            } else {
-                console.log('[TimerEngine] loadEntries: no entries in YAML, data =', data);
-                logTimed('No entries found in YAML store');
-            }
+            const raw = readPanelYamlSync<unknown>('timed');
+            const data = normalizeTimedStore(raw, randomUUID);
+            if (raw !== undefined) { this._timerActivated = data.timerActivated; }
+            this._schedule = data.schedule;
+            this._entries = data.entries;
+            this._groups = data.groups;
+            logTimed(`Loaded ${this._entries.length} entries and ${this._groups.length} timer group(s) from YAML`);
         } catch (e) {
-            console.error('[TimerEngine] loadEntries: error loading YAML:', e);
             logTimedError('loadEntries', e);
             this._entries = [];
+            this._groups = [];
         }
     }
 
@@ -638,6 +582,7 @@ export class TimerEngine {
             await writePanelYaml('timed', {
                 timerActivated: this._timerActivated,
                 schedule: this._schedule,
+                groups: this._groups,
                 entries: this._entries,
             }, 'json-schema/panels/timed.schema.json');
         } catch { /* best effort */ }

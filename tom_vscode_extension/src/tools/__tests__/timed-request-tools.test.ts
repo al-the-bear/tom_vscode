@@ -73,7 +73,7 @@ function makeAccess(): FakeAccess {
         },
         addEntry(spec) {
             const id = `t-${nextSeq++}`;
-            const entry: TimedEntrySnapshot = { id, status: 'pending', ...spec };
+            const entry: TimedEntrySnapshot = { id, status: spec.enabled ? 'active' : 'paused', ...spec };
             entries.push(entry);
             return structuredClone(entry);
         },
@@ -93,6 +93,10 @@ function makeAccess(): FakeAccess {
             entries.splice(idx, 1);
             return true;
         },
+        // Timer groups: the routing and group tests are in timedTargets.queue.test.ts.
+        groups() { return []; },
+        setGroup(name, patch) { return { name, system: patch.system ?? false, enabled: patch.enabled ?? true }; },
+        removeGroup() { return { existed: false, removedEntries: [] }; },
     };
 }
 
@@ -332,7 +336,8 @@ describe('removeTimedRequestImpl', () => {
     test('missing entryId returns instructive error', async () => {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const r = JSON.parse(await removeTimedRequestImpl(access, {} as any));
-        assert.match(r.error, /`entryId` is required/);
+        // `group` (a whole timer group) is the other way to name what to remove (02_cex3).
+        assert.match(r.error, /`entryId` \(or `group`\) is required/);
     });
 });
 

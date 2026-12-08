@@ -27,8 +27,10 @@
  *   control item sets a chat variable of a run of this window) or `proceedRun`
  *   (a control item proceeds a run's process here) or `continueCheckpoint`
  *   (the user passed a checkpoint item of this window from another window's
- *   USER NOTIFICATIONS, vscimpb188). The window takes each file, deletes it
- *   and carries it out.
+ *   USER NOTIFICATIONS, vscimpb188) or `timedRequest` (a timed-request tool
+ *   run on this window's timer for another window's agent:
+ *   tools/timedQuestRouting.ts, collab_execution 02_cex3). The window takes
+ *   each file, deletes it and carries it out.
  * - `requests/_quest/<quest>/<time>-<n>.json` — a request to whichever window
  *   of `<quest>` is open (vscimpb214): what a run of a quest is asked to do
  *   (the control items' requests, resuming a run, passing a checkpoint)
@@ -104,7 +106,8 @@ export type WindowRequest =
     | { type: 'setChatVariable'; run: string; name: string; value: string; by: string; from?: string }
     | { type: 'proceedRun'; run: string; by: string; from?: string }
     | { type: 'continueCheckpoint'; itemId: string; from?: string }
-    | { type: 'openRun'; run: string; show: 'question' | 'queue'; from?: string };
+    | { type: 'openRun'; run: string; show: 'question' | 'queue'; from?: string }
+    | { type: 'timedRequest'; tool: string; input: Record<string, unknown>; from?: string };
 
 /** What a window does with the requests it is sent. */
 export interface WindowRequestHandlers {
@@ -132,6 +135,8 @@ export interface WindowRequestHandlers {
     continueCheckpoint?(itemId: string): boolean;
     /** The RUNS view's state chip in another window (vscimpb209): run `run` selected here, its question or its queue shown. */
     openRun?(run: string, show: 'question' | 'queue'): boolean;
+    /** Another window's agent runs timed-request tool `tool` on this window's timer; the detail is the tool's JSON. */
+    timedRequest?(tool: string, input: Record<string, unknown>): RequestOutcome | Promise<RequestOutcome>;
 }
 
 let rootDir: string | undefined;
@@ -349,6 +354,10 @@ function carryOut(handlers: WindowRequestHandlers, request: WindowRequest): Requ
         case 'continueCheckpoint': return handlers.continueCheckpoint ? handlers.continueCheckpoint(String(request.itemId)) : false;
         case 'openRun':
             return handlers.openRun && typeof request.run === 'string' ? handlers.openRun(request.run, request.show === 'question' ? 'question' : 'queue') : false;
+        case 'timedRequest':
+            return handlers.timedRequest && typeof request.tool === 'string'
+                ? handlers.timedRequest(request.tool, request.input && typeof request.input === 'object' ? request.input : {})
+                : false;
         default: return false;
     }
 }

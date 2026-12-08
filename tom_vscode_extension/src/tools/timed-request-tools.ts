@@ -48,16 +48,25 @@
  *     takes 90 s to answer): the engine awaits each fire's answer
  *     before scheduling the next one.
  *     No parallel fires per entry.
+ *
+ * ## Targets, groups, other quests (collab_execution 02_cex3)
+ *
+ *   - An entry fires into `run` of its quest (default `default`), in `session` when given; `process` is recorded.
+ *   - **Timer groups** (`group`): their own switch; a **system group** fires with the global switch off. A slot due
+ *     while the target run is paused, or missed while the window was closed, is skipped (utils/timerGroups.ts).
+ *   - **`quest`** on every tool: another quest's entries, through that quest's window when it is open, else in its
+ *     store file (tools/timedQuestRouting.ts).
  */
 
 import { SharedToolDefinition } from './shared-tool-registry';
+import { TIMER_OWNER_KINDS, parseTimerOwner, type TimedSkipReason, type TimerGroup, type TimerOwner } from '../utils/timerGroups';
 
 // ===========================================================================
 // Shared shapes
 // ===========================================================================
 
 export type TimedScheduleMode = 'interval' | 'scheduled';
-export type TimedEntryStatus = 'pending' | 'running' | 'paused' | 'completed' | 'cancelled';
+export type TimedEntryStatus = 'active' | 'paused' | 'completed';
 
 export interface TimedScheduleSlot {
     /** HH:MM 24-hour. */
@@ -69,6 +78,16 @@ export interface TimedScheduleSlot {
 export interface TimedEntrySnapshot {
     id: string;
     status: TimedEntryStatus;
+    /** `prompt` (absent) or a kind that queues no prompt (`repeated-todos`). */
+    kind?: string;
+    /** The lane of the quest it fires into. */
+    run?: string;
+    session?: string;
+    process?: string;
+    group?: string;
+    owner?: TimerOwner;
+    lastSkippedAt?: string;
+    lastSkipReason?: TimedSkipReason;
     enabled: boolean;
     template?: string;
     originalText: string;
@@ -79,10 +98,22 @@ export interface TimedEntrySnapshot {
     repeatPrefix?: string;
     repeatSuffix?: string;
     sendMaximum?: number;
-    lastSentAt?: number;
+    lastSentAt?: string | number;
 }
 
-export interface AddTimedEntryInput {
+/** The target and group fields the add and update tools take. */
+export interface TimedTargetFields {
+    /** The run (lane) of the quest the prompt is queued in. Default `default`. */
+    run?: string;
+    session?: string;
+    process?: string;
+    /** The timer group; created when new. */
+    group?: string;
+}
+
+export interface AddTimedEntryInput extends TimedTargetFields {
+    /** Another quest's timed requests (tools/timedQuestRouting.ts). */
+    quest?: string;
     text: string;
     template?: string;
     enabled?: boolean;
@@ -96,6 +127,10 @@ export interface AddTimedEntryInput {
     repeatPrefix?: string;
     repeatSuffix?: string;
     sendMaximum?: number;
+    /** With a new `group`: make it a system group. */
+    groupSystem?: boolean;
+    /** Who owns the entry and, with a new `group`, the group. */
+    owner?: TimerOwner;
 }
 
 // ===========================================================================
@@ -111,6 +146,25 @@ export interface TimerEngineAccess {
     addEntry(spec: Omit<TimedEntrySnapshot, 'id' | 'status'>): TimedEntrySnapshot;
     updateEntry(id: string, patch: Partial<Omit<TimedEntrySnapshot, 'id'>>): TimedEntrySnapshot | undefined;
     removeEntry(id: string): boolean;
+    /** The timer groups. */
+    groups(): TimerGroup[];
+    /** Create group `name` or change it. */
+    setGroup(name: string, patch: { system?: boolean; enabled?: boolean; owner?: TimerOwner }): TimerGroup;
+    /** Remove group `name` with its entries. */
+    removeGroup(name: string): { existed: boolean; removedEntries: string[] };
+    /** Routes a call naming another quest (tools/timedQuestRouting.ts); absent: `quest` is refused. */
+    router?: TimedQuestRouter;
+}
+
+/** The timed-request tools, by the name a routed call carries. */
+export type TimedToolName = 'add' | 'list' | 'update' | 'remove' | 'setState';
+
+/** Carries a call naming another quest to that quest's timed requests. */
+export interface TimedQuestRouter {
+    /** This window's quest. */
+    currentQuest(): string | undefined;
+    /** Run `tool` with `input` (without `quest`) on `quest`'s timed requests; answers the tool's JSON. */
+    run(quest: string, tool: TimedToolName, input: Record<string, unknown>): Promise<string>;
 }
 
 // ===========================================================================
@@ -132,10 +186,38 @@ function validateScheduleSlot(slot: TimedScheduleSlot): string | null {
     return null;
 }
 
+/** A call naming another quest: answered by the router; this window's quest or none: undefined (run here). */
+async function routeToQuest(access: TimerEngineAccess, tool: TimedToolName, input: object): Promise<string | undefined> {
+    const raw = input as Record<string, unknown>;
+    const quest = typeof raw.quest === 'string' ? raw.quest.trim() : '';
+    if (!quest) { return undefined; }
+    const router = access.router;
+    if (router && router.currentQuest() === quest) { return undefined; }
+    if (!router) { return err(`\`quest\` "${quest}" is not this window's quest, and no other quest can be reached from here.`); }
+    const { quest: _quest, ...rest } = raw;
+    return router.run(quest, tool, rest);
+}
+
+/** The target fields of `input` that are set, trimmed; `run` "" means `default`. */
+function targetFields(input: TimedTargetFields): TimedTargetFields {
+    const out: TimedTargetFields = {};
+    for (const key of ['run', 'session', 'process', 'group'] as const) {
+        if (typeof input[key] === 'string') { out[key] = input[key]!.trim(); }
+    }
+    return out;
+}
+
 function compactEntry(e: TimedEntrySnapshot): Record<string, unknown> {
     return {
         id: e.id,
         status: e.status,
+        ...(e.kind && e.kind !== 'prompt' ? { kind: e.kind } : {}),
+        run: e.run ?? 'default',
+        ...(e.session ? { session: e.session } : {}),
+        ...(e.process ? { process: e.process } : {}),
+        ...(e.group ? { group: e.group } : {}),
+        ...(e.owner ? { owner: e.owner } : {}),
+        ...(e.lastSkippedAt ? { lastSkippedAt: e.lastSkippedAt, lastSkipReason: e.lastSkipReason } : {}),
         enabled: !!e.enabled,
         template: e.template,
         scheduleMode: e.scheduleMode,
@@ -152,6 +234,8 @@ function compactEntry(e: TimedEntrySnapshot): Record<string, unknown> {
 
 export async function addTimedRequestImpl(access: TimerEngineAccess, input: AddTimedEntryInput): Promise<string> {
     try {
+        const routed = await routeToQuest(access, 'add', input);
+        if (routed !== undefined) { return routed; }
         if (!input.text || !input.text.trim()) {
             return err('`text` is required.');
         }
@@ -165,7 +249,20 @@ export async function addTimedRequestImpl(access: TimerEngineAccess, input: AddT
                 if (slotErr) { return err(slotErr); }
             }
         }
+        const owner = input.owner === undefined ? undefined : parseTimerOwner(input.owner);
+        if (input.owner !== undefined && !owner) {
+            return err(`\`owner\` must be \`{kind, id?}\` with kind one of ${TIMER_OWNER_KINDS.join(', ')}.`);
+        }
+        const target = targetFields(input);
+        let group: TimerGroup | undefined;
+        if (target.group) {
+            const known = access.groups().some((g) => g.name === target.group);
+            // A new group takes the system mark and the owner; an existing one keeps its own.
+            group = access.setGroup(target.group, known ? {} : { system: input.groupSystem === true, ...(owner ? { owner } : {}) });
+        }
         const entry = access.addEntry({
+            ...target,
+            ...(owner ? { owner } : {}),
             enabled: input.enabled ?? false,
             template: input.template ?? '(None)',
             originalText: input.text,
@@ -181,11 +278,13 @@ export async function addTimedRequestImpl(access: TimerEngineAccess, input: AddT
             id: entry.id,
             status: entry.status,
             enabled: entry.enabled,
+            run: entry.run ?? 'default',
+            ...(group ? { group } : {}),
             scheduleMode: entry.scheduleMode,
             intervalMinutes: entry.intervalMinutes ?? null,
             scheduledTimes: entry.scheduledTimes ?? [],
-            // Warn the model when the entry won't fire because the global engine is off.
-            warning: entry.enabled && !access.isTimerActivated()
+            // Warn the model when the entry won't fire because the global engine is off (a system group's do).
+            warning: entry.enabled && !access.isTimerActivated() && !group?.system
                 ? 'Entry created with `enabled: true` but the global timer engine is OFF. Call `tomAi_setTimerEngineState` to enable.'
                 : undefined,
         });
@@ -205,8 +304,11 @@ export const ADD_TIMED_REQUEST_DESCRIPTION =
     '**BOTH** `entry.enabled` (this field, default false) AND the global ' +
     '`timer.timerActivated` (controlled by `tomAi_setTimerEngineState`) must ' +
     'be true. Response surfaces a `warning` when you set `enabled: true` ' +
-    'while the global engine is off. Supports per-entry `repeatCount` ' +
-    '(count/prefix/suffix) and `sendMaximum` (auto-pause after N sends).';
+    'while the global engine is off. `repeatCount` and `sendMaximum` (auto-pause after N sends). ' +
+    '**Target:** `run` (default `default`), `session`, `process`. **Group:** `group` with, when new, ' +
+    '`groupSystem` (a system group fires with the global switch off; its own switch stops it) and ' +
+    '`owner`. A slot due while the run is paused, or missed while the window was closed, is skipped. ' +
+    '`quest`: another quest\'s entry.';
 
 export const ADD_TIMED_REQUEST_TOOL: SharedToolDefinition<AddTimedEntryInput> = {
     name: 'tomAi_addTimedRequest',
@@ -218,9 +320,24 @@ export const ADD_TIMED_REQUEST_TOOL: SharedToolDefinition<AddTimedEntryInput> = 
         type: 'object',
         required: ['text'],
         properties: {
+            quest: { type: 'string', description: 'Another quest\'s timed requests: through its window when open, else its store file. Default: this window\'s quest.' },
             text: { type: 'string' },
             template: { type: 'string', description: 'A prompt template (tomAi_listPromptTemplates) the prompt is wrapped by each time the entry fires. Default none.' },
             enabled: { type: 'boolean', description: 'Per-entry switch. Default false. AND-ed with `timer.timerActivated`.' },
+            run: { type: 'string', description: 'The run (lane) the prompt is queued in. Default `default`.' },
+            session: { type: 'string', description: 'The named session it runs in. Default: the run\'s.' },
+            process: { type: 'string', description: 'The process the prompt belongs to (recorded).' },
+            group: { type: 'string', description: 'The timer group (created when new), e.g. `release/<product>@<version>`.' },
+            groupSystem: { type: 'boolean', description: 'With a new `group`: a system group. Default false.' },
+            owner: {
+                type: 'object',
+                required: ['kind'],
+                description: 'Who owns it (and a new group): `{kind, id?}`.',
+                properties: {
+                    kind: { type: 'string', enum: [...TIMER_OWNER_KINDS] },
+                    id: { type: 'string', description: 'e.g. `<product>@<version>` for `release`, a todo id for `todo`.' },
+                },
+            },
             scheduleMode: { type: 'string', enum: ['interval', 'scheduled'], description: 'Default `interval`.' },
             intervalMinutes: { type: 'number', description: 'For `interval` mode. Min 1, default 30.' },
             scheduledTimes: {
@@ -249,19 +366,34 @@ export const ADD_TIMED_REQUEST_TOOL: SharedToolDefinition<AddTimedEntryInput> = 
 // ===========================================================================
 
 export interface ListTimedRequestsInput {
+    quest?: string;
     includeCompleted?: boolean;
+    /** Only the entries of this timer group. */
+    group?: string;
 }
 
 export async function listTimedRequestsImpl(access: TimerEngineAccess, input: ListTimedRequestsInput): Promise<string> {
     try {
+        const routed = await routeToQuest(access, 'list', input);
+        if (routed !== undefined) { return routed; }
         const includeCompleted = !!input.includeCompleted;
-        const entries = access.entries()
+        const all = access.entries();
+        const group = typeof input.group === 'string' && input.group ? input.group : undefined;
+        if (group && !access.groups().some((g) => g.name === group) && !all.some((e) => e.group === group)) {
+            return err(`Timer group "${group}" not found.`, { groups: access.groups().map((g) => g.name) });
+        }
+        const entries = all
             .filter((e) => includeCompleted || e.status !== 'completed')
+            .filter((e) => !group || e.group === group)
             .map(compactEntry);
+        const groups = access.groups()
+            .filter((g) => !group || g.name === group)
+            .map((g) => ({ ...g, entryCount: all.filter((e) => e.group === g.name).length }));
         return JSON.stringify({
             ok: true,
             timerActivated: access.isTimerActivated(),
             totalCount: entries.length,
+            groups,
             entries,
         }, null, 2);
     } catch (e) {
@@ -274,8 +406,10 @@ export const LIST_TIMED_REQUESTS_DESCRIPTION =
     'Response opens with **`timerActivated`** (the global ' +
     'engine state) so you can tell at a glance whether any entries will ' +
     'actually fire — an enabled entry with `timerActivated: false` is ' +
-    'effectively paused. Default excludes `completed` entries; pass ' +
-    '`includeCompleted: true` for the full history.';
+    'effectively paused (unless its group is a system group). Default excludes `completed` entries; pass ' +
+    '`includeCompleted: true` for the full history. Each entry shows its target (`run`, `session`, ' +
+    '`process`), `group`, `owner` and its last skipped slot; `groups` lists the timer groups (switch, ' +
+    'system mark, owner, entry count). `group` lists one group; `quest` another quest\'s entries.';
 
 export const LIST_TIMED_REQUESTS_TOOL: SharedToolDefinition<ListTimedRequestsInput> = {
     name: 'tomAi_listTimedRequests',
@@ -286,7 +420,9 @@ export const LIST_TIMED_REQUESTS_TOOL: SharedToolDefinition<ListTimedRequestsInp
     inputSchema: {
         type: 'object',
         properties: {
+            quest: { type: 'string', description: 'Another quest\'s timed requests: through its window when open, else its store file. Default: this window\'s quest.' },
             includeCompleted: { type: 'boolean' },
+            group: { type: 'string', description: 'Only this timer group\'s entries.' },
         },
     },
     execute: async () => '{"ok":false,"error":"execute() must be installed by tool-executors.ts"}',
@@ -297,8 +433,9 @@ export const LIST_TIMED_REQUESTS_TOOL: SharedToolDefinition<ListTimedRequestsInp
 // ===========================================================================
 
 export interface UpdateTimedRequestInput {
+    quest?: string;
     entryId: string;
-    patch: {
+    patch: TimedTargetFields & {
         enabled?: boolean;
         template?: string;
         originalText?: string;
@@ -314,6 +451,8 @@ export interface UpdateTimedRequestInput {
 
 export async function updateTimedRequestImpl(access: TimerEngineAccess, input: UpdateTimedRequestInput): Promise<string> {
     try {
+        const routed = await routeToQuest(access, 'update', input);
+        if (routed !== undefined) { return routed; }
         if (!input.entryId || !input.patch) {
             return err('`entryId` and `patch` are both required.');
         }
@@ -323,7 +462,9 @@ export async function updateTimedRequestImpl(access: TimerEngineAccess, input: U
                 if (slotErr) { return err(slotErr); }
             }
         }
-        const updated = access.updateEntry(input.entryId, input.patch);
+        const target = targetFields(input.patch);
+        if (target.group) { access.setGroup(target.group, {}); }
+        const updated = access.updateEntry(input.entryId, { ...input.patch, ...target });
         if (!updated) {
             return err(`Timed entry "${input.entryId}" not found. Use \`tomAi_listTimedRequests\` to see available ids.`);
         }
@@ -331,8 +472,10 @@ export async function updateTimedRequestImpl(access: TimerEngineAccess, input: U
             id: updated.id,
             status: updated.status,
             enabled: updated.enabled,
+            run: updated.run ?? 'default',
+            ...(updated.group ? { group: updated.group } : {}),
             scheduleMode: updated.scheduleMode,
-            warning: updated.enabled && !access.isTimerActivated()
+            warning: updated.enabled && !access.isTimerActivated() && !access.groups().some((g) => g.name === updated.group && g.system)
                 ? 'Entry is enabled but the global timer engine is OFF. Call `tomAi_setTimerEngineState` to enable.'
                 : undefined,
         });
@@ -349,7 +492,8 @@ export const UPDATE_TIMED_REQUEST_DESCRIPTION =
     '`^\\d{4}-\\d{2}-\\d{2}$`. Setting `enabled: true` while the global ' +
     'engine is off surfaces the same warning as add. **Repeat and ' +
     'sendMaximum** fields are independent of the schedule and persist across ' +
-    'mode switches.';
+    'mode switches. The target (`run`, `session`, `process`) and `group` can change too ("" clears ' +
+    'one; `run` "" is `default`). `quest`: another quest\'s entry.';
 
 export const UPDATE_TIMED_REQUEST_TOOL: SharedToolDefinition<UpdateTimedRequestInput> = {
     name: 'tomAi_updateTimedRequest',
@@ -361,11 +505,17 @@ export const UPDATE_TIMED_REQUEST_TOOL: SharedToolDefinition<UpdateTimedRequestI
         type: 'object',
         required: ['entryId', 'patch'],
         properties: {
+            quest: { type: 'string', description: 'Another quest\'s timed requests: through its window when open, else its store file. Default: this window\'s quest.' },
             entryId: { type: 'string' },
             patch: {
                 type: 'object',
                 properties: {
                     enabled: { type: 'boolean' },
+                    run: { type: 'string', description: 'The run (lane) the prompt is queued in. Default `default`.' },
+                    session: { type: 'string', description: 'The named session it runs in. Default: the run\'s.' },
+                    process: { type: 'string', description: 'The process the prompt belongs to (recorded).' },
+                    group: { type: 'string', description: 'The timer group (created when new), e.g. `release/<product>@<version>`.' },
+
                     template: { type: 'string', description: 'A prompt template (tomAi_listPromptTemplates) the prompt is wrapped by each time the entry fires. Default none.' },
                     originalText: { type: 'string' },
                     scheduleMode: { type: 'string', enum: ['interval', 'scheduled'] },
@@ -397,12 +547,22 @@ export const UPDATE_TIMED_REQUEST_TOOL: SharedToolDefinition<UpdateTimedRequestI
 // ===========================================================================
 
 export interface RemoveTimedRequestInput {
-    entryId: string;
+    quest?: string;
+    entryId?: string;
+    /** Remove this timer group with every entry of it. */
+    group?: string;
 }
 
 export async function removeTimedRequestImpl(access: TimerEngineAccess, input: RemoveTimedRequestInput): Promise<string> {
     try {
-        if (!input.entryId) { return err('`entryId` is required.'); }
+        const routed = await routeToQuest(access, 'remove', input);
+        if (routed !== undefined) { return routed; }
+        if (input.group && input.entryId) { return err('Pass `entryId` or `group`, not both.'); }
+        if (input.group) {
+            const result = access.removeGroup(input.group);
+            return ok({ deletedGroup: input.group, existed: result.existed, removedEntries: result.removedEntries });
+        }
+        if (!input.entryId) { return err('`entryId` (or `group`) is required.'); }
         const removed = access.removeEntry(input.entryId);
         return ok({ deletedId: input.entryId, existed: removed });
     } catch (e) {
@@ -414,7 +574,8 @@ export const REMOVE_TIMED_REQUEST_DESCRIPTION =
     'Remove a timed entry by id. **Idempotent** — succeeds whether the entry ' +
     'existed or not (`existed` flag in the response says which). To temporarily ' +
     'pause an entry without removing it, set `enabled: false` via ' +
-    '`tomAi_updateTimedRequest` instead.';
+    '`tomAi_updateTimedRequest` instead. `group` instead of `entryId` removes a whole timer group with ' +
+    'its entries (`removedEntries`). `quest`: another quest\'s.';
 
 export const REMOVE_TIMED_REQUEST_TOOL: SharedToolDefinition<RemoveTimedRequestInput> = {
     name: 'tomAi_removeTimedRequest',
@@ -424,8 +585,11 @@ export const REMOVE_TIMED_REQUEST_TOOL: SharedToolDefinition<RemoveTimedRequestI
     readOnly: false,
     inputSchema: {
         type: 'object',
-        required: ['entryId'],
-        properties: { entryId: { type: 'string' } },
+        properties: {
+            quest: { type: 'string', description: 'Another quest\'s timed requests: through its window when open, else its store file. Default: this window\'s quest.' },
+            entryId: { type: 'string' },
+            group: { type: 'string', description: 'Remove this timer group with its entries, instead of one entry.' },
+        },
     },
     execute: async () => '{"ok":false,"error":"execute() must be installed by tool-executors.ts"}',
 };
@@ -435,13 +599,24 @@ export const REMOVE_TIMED_REQUEST_TOOL: SharedToolDefinition<RemoveTimedRequestI
 // ===========================================================================
 
 export interface SetTimerEngineStateInput {
+    quest?: string;
     activated: boolean;
+    /** Switch this timer group's own switch instead of the global one. */
+    group?: string;
 }
 
 export async function setTimerEngineStateImpl(access: TimerEngineAccess, input: SetTimerEngineStateInput): Promise<string> {
     try {
+        const routed = await routeToQuest(access, 'setState', input);
+        if (routed !== undefined) { return routed; }
         if (typeof input.activated !== 'boolean') {
             return err('`activated` (boolean) is required.');
+        }
+        if (input.group) {
+            const before = access.groups().find((g) => g.name === input.group);
+            if (!before) { return err(`Timer group "${input.group}" not found.`, { groups: access.groups().map((g) => g.name) }); }
+            const group = access.setGroup(input.group, { enabled: input.activated });
+            return ok({ group, wasPreviously: before.enabled, entries: access.entries().filter((e) => e.group === input.group).length });
         }
         const previous = access.isTimerActivated();
         access.setTimerActivated(input.activated);
@@ -467,7 +642,8 @@ export const SET_TIMER_ENGINE_STATE_DESCRIPTION =
     '`wasPreviously` (so idempotent calls are visible) and `enabledEntries` ' +
     '(count of entries that will resume firing when activated). To query ' +
     'the current state without changing it, use `tomAi_listTimedRequests` ' +
-    'and read the `timerActivated` field at the top of the response.';
+    'and read the `timerActivated` field at the top of the response. A system group\'s entries fire ' +
+    'with it off. `group`: switch that timer group\'s own switch instead. `quest`: another quest\'s.';
 
 export const SET_TIMER_ENGINE_STATE_TOOL: SharedToolDefinition<SetTimerEngineStateInput> = {
     name: 'tomAi_setTimerEngineState',
@@ -478,7 +654,11 @@ export const SET_TIMER_ENGINE_STATE_TOOL: SharedToolDefinition<SetTimerEngineSta
     inputSchema: {
         type: 'object',
         required: ['activated'],
-        properties: { activated: { type: 'boolean' } },
+        properties: {
+            quest: { type: 'string', description: 'Another quest\'s timed requests: through its window when open, else its store file. Default: this window\'s quest.' },
+            activated: { type: 'boolean' },
+            group: { type: 'string', description: 'Switch this timer group\'s own switch instead of the global one.' },
+        },
     },
     execute: async () => '{"ok":false,"error":"execute() must be installed by tool-executors.ts"}',
 };

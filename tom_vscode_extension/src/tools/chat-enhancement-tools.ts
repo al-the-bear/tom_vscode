@@ -1067,7 +1067,7 @@ import {
     UpdateTimedRequestInput,
     RemoveTimedRequestInput,
     SetTimerEngineStateInput,
-    type TimedEntrySnapshot,
+    type TimedQuestRouter,
     type TimerEngineAccess,
     addTimedRequestImpl,
     listTimedRequestsImpl,
@@ -1075,61 +1075,88 @@ import {
     removeTimedRequestImpl,
     setTimerEngineStateImpl,
 } from './timed-request-tools';
+import { createTimedQuestRouter, projectTimedEntry } from './timedQuestRouting';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function projectTimedEntry(e: any): TimedEntrySnapshot {
-    return {
-        id: e.id, status: e.status, enabled: !!e.enabled,
-        template: e.template,
-        originalText: e.originalText ?? '',
-        scheduleMode: e.scheduleMode,
-        intervalMinutes: e.intervalMinutes, scheduledTimes: e.scheduledTimes,
-        repeatCount: e.repeatCount, repeatPrefix: e.repeatPrefix, repeatSuffix: e.repeatSuffix,
-        sendMaximum: e.sendMaximum,
-        lastSentAt: e.lastSentAt,
-    };
+/** The timer engine of this window (managers/timerEngine.ts), loaded when first used. */
+function timerEngine(): import('../managers/timerEngine').TimerEngine {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    return (require('../managers/timerEngine.js') as typeof import('../managers/timerEngine')).TimerEngine.instance;
 }
 
-const liveTimerEngineAccess: TimerEngineAccess = {
-    entries(): TimedEntrySnapshot[] {
+/** How long a call naming another quest waits for that quest's window to answer. */
+const TIMED_WINDOW_ANSWER_MS = 20_000;
+
+/** A call naming another quest: through its open window, else into its store file (tools/timedQuestRouting.ts). */
+const liveTimedQuestRouter: TimedQuestRouter = createTimedQuestRouter({
+    currentQuest: () => WsPaths.getWorkspaceQuestId() || undefined,
+    questExists: (quest) => liveQuestSendAccess.questExists(quest),
+    windowOpen: (quest) => liveQuestSendAccess.liveWindows(quest).length > 0,
+    askWindow: async (quest, tool, input) => {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const TimerEngine = require('../managers/timerEngine.js').TimerEngine;
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        return (TimerEngine.instance.entries as any[]).map(projectTimedEntry);
+        const requests = require('../services/windowRequests') as typeof import('../services/windowRequests');
+        const handle = requests.postWindowRequest({ quest }, { type: 'timedRequest', tool, input }, { reply: true, watch: false });
+        if (!handle) { return { error: 'the request could not be written' }; }
+        const until = Date.now() + TIMED_WINDOW_ANSWER_MS;
+        while (Date.now() < until) {
+            await new Promise((r) => setTimeout(r, 200));
+            const reply = requests.readRequestReply(handle);
+            if (reply) { return reply.ok && reply.detail ? { json: reply.detail } : { error: reply.error ?? 'no answer' }; }
+        }
+        requests.withdrawWindowRequest(handle);
+        return { error: `no answer within ${TIMED_WINDOW_ANSWER_MS / 1000} s (the request was withdrawn)` };
     },
-    isTimerActivated() {
+    readStore: (quest) => {
+        const file = questTimedStoreFile(quest);
+        if (!file || !fs.existsSync(file)) { return undefined; }
         // eslint-disable-next-line @typescript-eslint/no-require-imports
-        return !!require('../managers/timerEngine.js').TimerEngine.instance.timerActivated;
+        return (require('yaml') as typeof import('yaml')).parse(fs.readFileSync(file, 'utf8'));
     },
-    setTimerActivated(v: boolean) {
+    writeStore: (quest, data) => {
+        const file = questTimedStoreFile(quest);
+        if (!file) { throw new Error('no panel storage folder: the quest\'s timed store cannot be written'); }
+        fs.mkdirSync(path.dirname(file), { recursive: true });
         // eslint-disable-next-line @typescript-eslint/no-require-imports
-        require('../managers/timerEngine.js').TimerEngine.instance.timerActivated = v;
+        fs.writeFileSync(file, (require('yaml') as typeof import('yaml')).stringify({ updated: new Date().toISOString(), ...data }), 'utf8');
     },
-    getEntry(id: string) {
-        // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const e = require('../managers/timerEngine.js').TimerEngine.instance.getEntry(id);
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    newId: () => (require('crypto') as typeof import('crypto')).randomUUID(),
+});
+
+/** The store file of `quest`'s timed requests on this host (utils/panelYamlStore.ts names this window's the same way). */
+function questTimedStoreFile(quest: string): string | undefined {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { getStorageFolder } = require('../utils/panelYamlStore') as typeof import('../utils/panelYamlStore');
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { buildHostPrefixedPanelFileName } = require('../utils/queueStep5Utils') as typeof import('../utils/queueStep5Utils');
+    const folder = getStorageFolder();
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    return folder ? path.join(folder, buildHostPrefixedPanelFileName((require('os') as typeof import('os')).hostname(), quest, 'timed')) : undefined;
+}
+
+/** The timed-request tools' access to this window's timer. */
+export const liveTimerEngineAccess: TimerEngineAccess = {
+    entries: () => timerEngine().entries.map(projectTimedEntry),
+    isTimerActivated: () => timerEngine().timerActivated,
+    setTimerActivated: (v: boolean) => { timerEngine().timerActivated = v; },
+    getEntry: (id: string) => {
+        const e = timerEngine().getEntry(id);
         return e ? projectTimedEntry(e) : undefined;
     },
-    addEntry(spec) {
-        // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const e = require('../managers/timerEngine.js').TimerEngine.instance.addEntry(spec);
-        return projectTimedEntry(e);
-    },
-    updateEntry(id: string, patch) {
-        // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const TimerEngine = require('../managers/timerEngine.js').TimerEngine;
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        TimerEngine.instance.updateEntry(id, patch as any);
-        const updated = TimerEngine.instance.getEntry(id);
+    addEntry: (spec) => projectTimedEntry(timerEngine().addEntry(spec as unknown as import('../managers/timerEngine').TimedRequestSpec)),
+    updateEntry: (id: string, patch) => {
+        timerEngine().updateEntry(id, patch as unknown as import('../managers/timerEngine').TimedRequestPatch);
+        const updated = timerEngine().getEntry(id);
         return updated ? projectTimedEntry(updated) : undefined;
     },
-    removeEntry(id: string): boolean {
-        // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const TimerEngine = require('../managers/timerEngine.js').TimerEngine;
-        const existed = !!TimerEngine.instance.getEntry(id);
-        TimerEngine.instance.removeEntry(id);
+    removeEntry: (id: string): boolean => {
+        const existed = !!timerEngine().getEntry(id);
+        timerEngine().removeEntry(id);
         return existed;
     },
+    groups: () => timerEngine().groups.map((g) => ({ ...g })),
+    setGroup: (name, patch) => ({ ...timerEngine().setGroup(name, patch) }),
+    removeGroup: (name) => timerEngine().removeGroup(name),
+    router: liveTimedQuestRouter,
 };
 
 export const ADD_TIMED_REQUEST_TOOL: SharedToolDefinition<AddTimedEntryInput> = {

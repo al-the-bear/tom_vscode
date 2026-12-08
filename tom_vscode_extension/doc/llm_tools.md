@@ -534,6 +534,10 @@ These tools drive the **prompt queue**, the timed requests and the prompt templa
 
 Timed-request entries take `repeatCount`, `repeatPrefix`, `repeatSuffix` and `sendMaximum` (auto-pause after N sends); `scheduledTimes` takes the manager's native `{time:"HH:MM", date?:"YYYY-MM-DD"}` shape.
 
+**Targets and timer groups.** An entry fires into its quest's run `run` (default `default`), in the session `session` when given; `process` names the process its prompt belongs to. Each window's timer holds only its quest's entries (the store is `<host>_<quest>.timed.yaml`) and fires them into its own lanes. An entry may belong to a timer group (`group`, created on first use): a group has its own switch, an `owner` (`{kind, id?}`, kind `user`, `extension`, `quest-keeper`, `release` — a release run's group, `release/<product>@<version>` — or `todo`) and may be a **system group** (`groupSystem: true` when created): its entries fire with the global switch `timerActivated` off and outside the global time slots, and its own switch stops them. A slot due while the target run is paused (its auto-send off) is skipped, nothing is queued for later; a slot missed while the window was closed is skipped; a slot due while the entry's previous item still waits is dropped. Each skip is recorded on the entry (`lastSkippedAt`, `lastSkipReason`: `run paused`, `missed`, `in flight`) and the next slot comes on the entry's schedule.
+
+**Another quest.** Every timed-request tool takes `quest`: the call runs on that quest's timed requests — through its window when one is open on this machine (a window request its timer carries out; no answer within 20 s is an error, `windowNoAnswer`), else in its store file, which its window reads when it opens. The answer is the tool's own with `quest` and `via` (`window` or `store file`); an unknown quest is refused (`unknownQuest`).
+
 | Tool | Purpose | Agent SDK | Anthropic API | Local LLM | VS Code LM |
 | --- | --- | :-: | :-: | :-: | :-: |
 | `tomAi_addQueueItem` | Stage a prompt, or a control item (`control`: start / pause / interrupt / resume a run, silence / unsilence the workspace, notify the user); `processItem: true` marks a process step's own work (it does not count towards the quest refresh); accepts prePrompts, per-item repeat, follow-ups, `session` (the named session it runs in), `role` (the role it runs as, a folder of `_ai/roles/`; an unknown one is refused), `guidelines` (its aspect guideline choices, the item level), `doneNotificationPrompt` and where it goes (`doneNotificationQuest`, `doneNotificationRun`); records the calling agent's quest, run and session as the item's `queuedBy` (where a todo it completes sends its done notification); queued into `planning` by hand it answers `confirmNeeded` until `confirm: true`. | ⚪ | ⚪ | ⚪ | ⚪ |
@@ -553,11 +557,11 @@ Timed-request entries take `repeatCount`, `repeatPrefix`, `repeatSuffix` and `se
 | `tomAi_removeQueueItem` | Delete. | ⚪ | ⚪ | ⚪ | ⚪ |
 | `tomAi_updateQueueFollowUp` | Patch follow-up incl. repeat. | ⚪ | ⚪ | ⚪ | ⚪ |
 | `tomAi_removeQueueFollowUp` | Remove a follow-up. | ⚪ | ⚪ | ⚪ | ⚪ |
-| `tomAi_addTimedRequest` | Create a timed entry (interval) with repeat / sendMaximum. | ⚪ | ⚪ | ⚪ | ⚪ |
-| `tomAi_listTimedRequests` | List timed entries. | ⚪ | ⚪ | ⚪ | ⚪ |
-| `tomAi_updateTimedRequest` | Patch timed entry; schedule slots use `{time:"HH:MM", date?:...}`. | ⚪ | ⚪ | ⚪ | ⚪ |
-| `tomAi_removeTimedRequest` | Remove a timed entry. | ⚪ | ⚪ | ⚪ | ⚪ |
-| `tomAi_setTimerEngineState` | Enable / disable the timer engine. | ⚪ | ⚪ | ⚪ | ⚪ |
+| `tomAi_addTimedRequest` | Create a timed entry (interval or scheduled) with repeat / sendMaximum, its target (`run`, `session`, `process`), `group` (with `groupSystem` and `owner` for a new group) and `owner`; `quest`: another quest's. | ⚪ | ⚪ | ⚪ | ⚪ |
+| `tomAi_listTimedRequests` | List timed entries with their target, group, owner and last skipped slot, and the timer groups (switch, system mark, owner, entry count); `group`: one group's; `quest`: another quest's. | ⚪ | ⚪ | ⚪ | ⚪ |
+| `tomAi_updateTimedRequest` | Patch timed entry; schedule slots use `{time:"HH:MM", date?:...}`; the target and `group` too (`""` clears one); `quest`: another quest's. | ⚪ | ⚪ | ⚪ | ⚪ |
+| `tomAi_removeTimedRequest` | Remove a timed entry, or with `group` a whole timer group with its entries (`removedEntries`); `quest`: another quest's. | ⚪ | ⚪ | ⚪ | ⚪ |
+| `tomAi_setTimerEngineState` | Enable / disable the timer engine; with `group`, that timer group's own switch; `quest`: another quest's. | ⚪ | ⚪ | ⚪ | ⚪ |
 | `tomAi_listPromptTemplates` | List prompt templates (the seeded ones include `with-asking`, `execute-todo`, `explain-todo`; `with-context` and `with-role-banner` are retired, and a reference to them resolves to `default-raw`). | ⚪ | ⚪ | ⚪ | ⚪ |
 | `tomAi_createPromptTemplate` | Create a new prompt template. | ⚪ | ⚪ | ⚪ | ⚪ |
 | `tomAi_updatePromptTemplate` | Patch (optionally rename) a prompt template. | ⚪ | ⚪ | ⚪ | ⚪ |

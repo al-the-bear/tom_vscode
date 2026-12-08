@@ -49,3 +49,10 @@ select { background: var(--vscode-dropdown-background); color: var(--vscode-drop
 .add-feedback { font-size: 0.85em; margin-top: 6px; padding: 4px 8px; border-radius: 3px; display: none; }
 .add-feedback.success { display: block; color: var(--vscode-charts-green, #388a34); }
 .add-feedback.error { display: block; color: var(--vscode-errorForeground, #f85149); }
+.timer-groups { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+.timer-group { display: flex; gap: 8px; align-items: center; padding: 3px 8px; border: 1px solid var(--border); border-radius: 3px; }
+.timer-group.off { opacity: 0.6; }
+.timer-group label.inline { display: inline; margin: 0; }
+.system-mark { font-size: 0.7em; font-weight: bold; padding: 0 4px; border-radius: 3px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
+.target-line { margin: 0 0 4px; }
+input[type="text"].target-input { width: 9em; background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--border); padding: 3px 6px; font-size: 0.9em; }

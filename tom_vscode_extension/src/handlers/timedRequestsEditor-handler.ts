@@ -9,7 +9,7 @@
  */
 
 import * as vscode from 'vscode';
-import { TimerEngine, TimedRequest } from '../managers/timerEngine';
+import { TimerEngine, type TimedRequest, type TimerGroup } from '../managers/timerEngine';
 import { applyTemplateWrapping } from '../managers/promptQueueManager';
 import { ChatVariablesStore } from '../managers/chatVariablesStore';
 import { loadSendToChatConfig } from './handler_shared';
@@ -276,6 +276,10 @@ async function handleMessage(msg: any): Promise<void> {
             sendState();
             break;
         }
+        case 'setGroupEnabled':
+            if (typeof msg.name === 'string' && msg.name) { te.setGroup(msg.name, { enabled: msg.enabled === true }); }
+            sendState();
+            break;
         case 'enableAll':
             te.enableAll();
             break;
@@ -303,11 +307,13 @@ async function deletePromptTemplate(currentName?: string): Promise<void> {
 
 function buildState(): Record<string, unknown> {
     let entries: readonly TimedRequest[] = [];
+    let groups: readonly TimerGroup[] = [];
     let timerActivated = true;
 
     try {
         const te = TimerEngine.instance;
         entries = te.entries;
+        groups = te.groups;
         timerActivated = te.timerActivated;
         console.log('[TimedRequestsEditor] buildState: entries count =', entries.length);
     } catch (e) {
@@ -336,6 +342,7 @@ function buildState(): Record<string, unknown> {
     return {
         type: 'state',
         entries: [...entries],  // spread to plain array for serialisation
+        groups: [...groups],
         timerActivated,
         promptTemplates,
         promptTemplateLabels,

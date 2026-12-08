@@ -1055,6 +1055,12 @@ export async function activate(context: vscode.ExtensionContext) {
                 })();
                 return true;
             },
+            // Another window's agent runs a timed-request tool on this window's timer (collab_execution 02_cex3).
+            timedRequest: async (tool, input) => {
+                const { takeTimedRequest } = await import('./tools/timedQuestRouting.js');
+                const { liveTimerEngineAccess } = await import('./tools/chat-enhancement-tools.js');
+                return takeTimedRequest(liveTimerEngineAccess, tool, input);
+            },
         }, () => { refreshUserNotifications(); refreshQaPage(); });
         context.subscriptions.push({ dispose: () => { unpublish(); stopRequests(); publishInteractions([]); } });
     }

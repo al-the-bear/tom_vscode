@@ -11,6 +11,32 @@
       "format": "date-time",
       "description": "Last modification timestamp"
     },
+    "timerActivated": {
+      "type": "boolean",
+      "description": "The global timer switch: off, only the entries of enabled system groups fire"
+    },
+    "groups": {
+      "type": "array",
+      "description": "Timer groups: their own switch, their owner, and the system mark (a system group fires with the global switch off)",
+      "items": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": { "type": "string", "description": "The group's name, e.g. quest-keeper or release/<product>@<version>" },
+          "system": { "type": "boolean", "default": false, "description": "Fires regardless of the global switch and the global time slots" },
+          "enabled": { "type": "boolean", "default": true, "description": "The group's own switch" },
+          "owner": {
+            "type": "object",
+            "required": ["kind"],
+            "description": "Who owns it: user, extension, quest-keeper, release (id <product>@<version>), todo (id the todo id)",
+            "properties": {
+              "kind": { "type": "string", "enum": ["user", "extension", "quest-keeper", "release", "todo"] },
+              "id": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
     "schedule": {
       "type": "array",
       "description": "Global timer schedule — allowed time slots when timed requests may fire",
@@ -55,6 +81,20 @@
         "required": ["id", "originalText", "scheduleMode", "status"],
         "properties": {
           "id": { "type": "string", "description": "Unique entry ID" },
+          "kind": { "type": "string", "enum": ["prompt", "repeated-todos"], "description": "prompt (default): queues its prompt; repeated-todos: the repeated-todo controller, queues nothing" },
+          "run": { "type": "string", "description": "The lane (run) of the quest the prompt is queued in; default 'default'" },
+          "session": { "type": "string", "description": "The named session the prompt runs in" },
+          "process": { "type": "string", "description": "The process the prompt belongs to" },
+          "group": { "type": "string", "description": "The timer group the entry belongs to" },
+          "owner": {
+              "type": "object",
+              "required": ["kind"],
+              "description": "Who owns it: user, extension, quest-keeper, release (id <product>@<version>), todo (id the todo id)",
+              "properties": {
+                "kind": { "type": "string", "enum": ["user", "extension", "quest-keeper", "release", "todo"] },
+                "id": { "type": "string" }
+              }
+            },
           "enabled": { "type": "boolean", "default": true },
           "template": { "type": "string", "description": "Prompt template name" },
           "originalText": { "type": "string", "description": "Original prompt text" },
@@ -84,6 +124,9 @@
           "repeatPrefix": { "type": "string" },
           "repeatSuffix": { "type": "string" },
           "lastSentAt": { "type": "string", "format": "date-time" },
+          "lastSlotAt": { "type": "string", "format": "date-time", "description": "The last slot handled, fired or skipped" },
+          "lastSkippedAt": { "type": "string", "format": "date-time", "description": "When a due slot last queued nothing" },
+          "lastSkipReason": { "type": "string", "enum": ["run paused", "missed", "in flight"] },
           "status": {
             "type": "string",
             "enum": ["active", "paused", "completed"],

@@ -94,6 +94,8 @@ var __INITIAL__ = (window.__INIT__ && window.__INIT__.state) || {};
 
 let entries = __INITIAL__.entries || [];
 let timerActivated = __INITIAL__.timerActivated !== undefined ? __INITIAL__.timerActivated : true;
+/* Timer groups (collab_execution 02_cex3): their own switch, the system mark, the owner. */
+let timerGroups = Array.isArray(__INITIAL__.groups) ? __INITIAL__.groups : [];
 let promptTemplates = __INITIAL__.promptTemplates || [];
 let promptTemplateLabels = __INITIAL__.promptTemplateLabels || {};
 let currentContext = __INITIAL__.context || { quest: '', role: '', activeProjects: [] };
@@ -169,6 +171,7 @@ window.addEventListener('message', e => {
     if (msg.type === 'state') {
       entries = msg.entries || [];
       timerActivated = msg.timerActivated !== undefined ? msg.timerActivated : true;
+      timerGroups = Array.isArray(msg.groups) ? msg.groups : [];
       promptTemplates = msg.promptTemplates || [];
       promptTemplateLabels = msg.promptTemplateLabels || {};
       currentContext = msg.context || { quest: '', role: '', activeProjects: [] };
@@ -359,6 +362,63 @@ function renderRepeatedTodoController(entry, safeStatus) {
 function addRepeatedTodoController() { vscode.postMessage({ type: 'addRepeatedTodoController' }); }
 function runRepeatedTodoCheck() { vscode.postMessage({ type: 'runRepeatedTodoCheck' }); }
 
+function ownerLabel(owner) {
+  if (!owner || typeof owner.kind !== 'string') { return ''; }
+  return owner.kind + (owner.id ? ' ' + owner.id : '');
+}
+
+function groupOf(name) {
+  return timerGroups.find(function(g) { return g && g.name === name; });
+}
+
+/* The timer groups above the entries: each with its own switch, the system mark and the owner. */
+function renderTimerGroups() {
+  const box = document.getElementById('timerGroups');
+  if (!box) { return; }
+  if (timerGroups.length === 0) { box.innerHTML = ''; return; }
+  box.innerHTML = '<label>Timer groups</label>' + timerGroups.map(function(g) {
+    const count = entries.filter(function(e) { return e.group === g.name; }).length;
+    return '<div class="timer-group' + (g.enabled ? '' : ' off') + '">' +
+      '<label class="inline"><input type="checkbox"' + (g.enabled ? ' checked' : '') +
+        ' onchange="setGroupEnabled(\'' + esc(escapeJsSingleQuoted(g.name)) + '\', this.checked)"/> ' + esc(g.name) + '</label>' +
+      (g.system ? '<span class="system-mark" title="A system group: fires with the global timer switch off; its own switch stops it">SYSTEM</span>' : '') +
+      (g.owner ? '<span class="meta">owner ' + esc(ownerLabel(g.owner)) + '</span>' : '') +
+      '<span class="meta">' + count + ' entr' + (count === 1 ? 'y' : 'ies') + '</span>' +
+    '</div>';
+  }).join('');
+}
+
+function setGroupEnabled(name, enabled) {
+  vscode.postMessage({ type: 'setGroupEnabled', name: name, enabled: enabled });
+}
+
+/* An entry's target (run, session, process), group and last skipped slot, as one line. */
+function targetLine(entry) {
+  const parts = ['run ' + esc(entry.run || 'default')];
+  if (entry.session) { parts.push('session ' + esc(entry.session)); }
+  if (entry.process) { parts.push('process ' + esc(entry.process)); }
+  if (entry.group) {
+    const g = groupOf(entry.group);
+    parts.push('group ' + esc(entry.group) + (g && g.system ? ' <span class="system-mark">SYSTEM</span>' : ''));
+  }
+  if (entry.owner) { parts.push('owner ' + esc(ownerLabel(entry.owner))); }
+  const skipped = entry.lastSkippedAt
+    ? ' · last slot skipped ' + esc(new Date(entry.lastSkippedAt).toLocaleString()) + ' (' + esc(entry.lastSkipReason || '') + ')'
+    : '';
+  return '<div class="meta target-line">→ ' + parts.join(' · ') + skipped + '</div>';
+}
+
+/* The target and group fields of an entry. */
+function targetFieldsHtml(entry, disabledAttr) {
+  function field(key, label, placeholder) {
+    return '<span>' + label + '</span> <input type="text" class="target-input" placeholder="' + placeholder + '" value="' + esc(entry[key] || '') + '"' + disabledAttr +
+      ' onchange="updateField(\'' + entry.id + '\',\'' + key + '\',this.value.trim())"/>';
+  }
+  return '<label>Target</label><div class="schedule-row">' +
+    field('run', 'Run', 'default') + field('session', 'Session', 'the run\'s') + field('process', 'Process', 'none') + field('group', 'Group', 'none') +
+    '</div>';
+}
+
 function render() {
   /* Timer toggle button */
   const timerBtn = document.getElementById('timerToggleBtn');
@@ -367,6 +427,8 @@ function render() {
     timerBtn.title = timerActivated ? 'Timer ON (click to pause)' : 'Timer OFF (click to resume)';
     timerBtn.style.opacity = timerActivated ? '1' : '0.5';
   }
+
+  renderTimerGroups();
 
   const addRt = document.getElementById('addRepeatedTodosBtn');
   if (addRt) { addRt.hidden = entries.some(function(e) { return e.kind === 'repeated-todos'; }); }
@@ -471,7 +533,9 @@ function render() {
         '<label style="display:inline;margin:0;font-weight:normal;color:#000;"><input type="checkbox"' + (entry.enabled ? ' checked' : '') +
           (isEditable ? ' onchange="toggleEnabled(\'' + entry.id + '\', this.checked)"' : ' disabled') + '/> Enabled</label>' +
       '</div>' +
+      targetLine(entry) +
       '<div class="prompt-section ' + (expanded ? '' : 'details-hidden') + '">' +
+        targetFieldsHtml(entry, disabledAttr) +
         '<label>Prompt</label>' +
         '<textarea' + disabledAttr + ' data-completion="on" onchange="updateField(\'' + entry.id + '\',\'originalText\',this.value)">' + esc(entry.originalText) + '</textarea>' +
       '</div>' +

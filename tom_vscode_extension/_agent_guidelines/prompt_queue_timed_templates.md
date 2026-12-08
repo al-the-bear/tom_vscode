@@ -3,7 +3,7 @@
 Two interrelated features for automating and scheduling AI prompts:
 
 | Feature | Handler / Manager | UI entry |
-|---------|-------------------|----------|
+| --- | --- | --- |
 | Prompt Queue | [promptQueueManager.ts](../src/managers/promptQueueManager.ts) + [queueEditor-handler.ts](../src/handlers/queueEditor-handler.ts) | `@CHAT` ANTHROPIC/LLM panel → "Add to Queue" / "Open Queue Editor" |
 | Timed Requests | [timerEngine.ts](../src/managers/timerEngine.ts) + dedicated panel in `@WS` | Timed Requests tab in `@WS` |
 
@@ -11,7 +11,7 @@ Two interrelated features for automating and scheduling AI prompts:
 
 ## 1. Prompt Queue
 
-### Overview
+### Prompt Queue overview
 
 The queue is a **strictly sequential, ordered list** of `QueuedPrompt` items. One item is `'sending'` at a time; the next `'pending'` item only starts once the current one reaches `'sent'` or `'error'`. Every item is sent through the Anthropic handler, with the profile it resolves to.
 
@@ -23,7 +23,7 @@ Each item is a separate YAML file in the queue folder — `_ai/queue/` by defaul
 
 ### Item lifecycle
 
-```
+```text
 staged → pending → sending → sent
                             → error
 ```
@@ -78,7 +78,7 @@ Every item, pre-prompt and follow-up stage is sent through the Anthropic handler
 
 For every stage (pre-prompt / main / follow-up), the profile resolves as:
 
-```
+```text
 stage profile  →  item profile  →  session's profile  →  the run's default profile
 ```
 
@@ -130,12 +130,12 @@ The queue editor webview (opened via "Open Queue Editor") provides:
 
 **Add form.** A **Profile** select: a profile for the new item, or `(default profile)` — the default profile of its run.
 
-### Tool surface
+### Queue tools
 
 Queue MCP tools for AI agents:
 
 | Tool | Purpose |
-|------|---------|
+| --- | --- |
 | `tomAi_addQueueItem` | Stage a main prompt |
 | `tomAi_updateQueueItem` | Patch fields of an existing item |
 | `tomAi_removeQueueItem` | Delete an item |
@@ -156,48 +156,78 @@ Add/update tools accept `anthropicProfileId` and `anthropicConfigId` (`transport
 
 ## 2. Timed Requests
 
-### Overview
+### Timed Requests overview
 
 The **Timed Requests** panel (in `@WS`) manages `TimedRequest` entries that fire prompts on a schedule. The `TimerEngine` (singleton, `src/managers/timerEngine.ts`) checks entries every 30 s and dispatches due items.
 
 ### `TimedRequest` schema
 
+The types are in [timedStore.ts](../src/utils/timedStore.ts), the group rules in [timerGroups.ts](../src/utils/timerGroups.ts).
+
 ```ts
 interface TimedRequest {
     id: string;
+    kind?: 'prompt' | 'repeated-todos'; // prompt (default) queues its prompt; repeated-todos queues none
+    run: string;                 // the lane of the quest the prompt is queued in (default `default`)
+    session?: string;            // the named session it runs in; unset: the run's queue default
+    process?: string;            // the process the prompt belongs to (recorded, shown)
+    group?: string;              // the timer group it belongs to
+    owner?: TimerOwner;          // who made it: {kind: user | extension | quest-keeper | release | todo, id?}
+    enabled: boolean;
+    template: string;            // a template of the one store, or `(None)`
     originalText: string;        // the prompt text to send
-    templateId?: string;         // expand via a template (the one store) before sending
-    questId?: string;            // target quest context
     scheduleMode: 'interval' | 'scheduled';
     intervalMinutes?: number;    // used when mode === 'interval'
+    intervalWeekdays?: number[]; // interval mode: the days it fires on (empty: every day)
     scheduledTimes?: ScheduledTime[];  // used when mode === 'scheduled'
     sendMaximum?: number;        // auto-pause after N sends (interval mode)
-    sentCount: number;           // incremented on each fire
+    sentCount?: number;          // incremented on each fire
     lastSentAt?: string;         // ISO timestamp of last fire
+    lastSlotAt?: string;         // the last slot handled, fired or skipped
+    lastSkippedAt?: string;      // the last slot that queued nothing ...
+    lastSkipReason?: 'run paused' | 'missed' | 'in flight'; // ... and why
     status: 'active' | 'paused' | 'completed';
+}
+
+interface TimerGroup {
+    name: string;                // e.g. `quest-keeper`, `release/<product>@<version>`
+    system: boolean;             // fires regardless of the global switch and the global time slots
+    enabled: boolean;            // the group's own switch
+    owner?: TimerOwner;
 }
 ```
 
+### Targets and timer groups
+
+- **The target.** An entry fires into its quest's run `run`, in `session` when given. Each window's timer holds only its own quest's entries (the store file is per host and quest) and fires them into its own lanes.
+- **Timer groups.** The groups the extension makes — the quest keeper's heartbeat, a release run's timers (owner kind `release`, group `release/<product>@<version>`, created by the release start and removed at the release's end) — are **system groups**: their entries fire with the global switch `timerActivated` off and outside the global time slots, and their own switch stops them. Another group's entries need the global switch, the global slots and their group's switch. Switching a group off removes its entries' waiting items; removing a group removes its entries with their waiting items.
+- **Slots that do not fire.** A slot due while the target run is paused (its auto-send off) is skipped and nothing is queued for later. A slot missed while the window was closed or asleep — the latest interval slot passed more than two minutes ago (`MISSED_SLOT_GRACE_MS`) — is skipped; a scheduled time fires only in its own minute, so a passed one is never caught up. A slot due while the entry's previous item still waits is dropped. Each is recorded on the entry (`lastSkippedAt`, `lastSkipReason`, `lastSlotAt`) and the next slot comes on the entry's schedule.
+- **The gate**, in order: the entry's switch; its group's switch; a system group fires; otherwise the global switch and the global time slots.
+
 ### Schedule modes
 
-**Interval mode.** Fires every `intervalMinutes` minutes after `lastSentAt`. Auto-pauses when `sentCount >= sendMaximum` (if set). Useful for periodic check-ins or status polls.
+**Interval mode.** Fires every `intervalMinutes` minutes after its last slot (`lastSlotAt`, else `lastSentAt`); an entry that never fired fires at once. Auto-pauses when `sentCount >= sendMaximum` (if set). Useful for periodic check-ins or status polls.
 
 **Scheduled mode.** Fires at specific `ScheduledTime` slots. Each slot has a `time` (`HH:MM`), an optional `date` (`YYYY-MM-DD`) and optional `weekdays` (0 = Sunday … 6 = Saturday; absent or empty means every day). A slot without a date fires daily at its time on the days its weekdays allow; a slot with a date is a one-shot that fires on that date only. When every slot of an entry is dated and all of them have passed, the entry completes.
 
 ### Dispatch
 
-A due timed request is enqueued into the prompt queue as a `pending` item of type `timed` and runs there with the queue's default profile (an entry carries no profile of its own). Its `template` is the entry's template (the one store, `config.anthropic.userMessageTemplates`; `(None)` without one), applied to `originalText` like any item's. The item names its entry in `timedEntryId` (entry file meta: `type: timed`, `timed-entry-id`; `src/utils/timedQueueItems.ts`): the engine skips an entry that still has a staged, pending or sending item, and pausing an entry removes its staged and pending items. An entry file of an earlier build, which marked the item by the template `timed:<entry id>`, reads as a timed item of that entry with no template.
+A due timed request is enqueued into the prompt queue as a `pending` item of type `timed`, in its run and session, and runs there with that run's default profile (an entry carries no profile of its own). It is an automatic item: staged while the workspace is silenced. Its `template` is the entry's template (the one store, `config.anthropic.userMessageTemplates`; `(None)` without one), applied to `originalText` like any item's. The item names its entry in `timedEntryId` (entry file meta: `type: timed`, `timed-entry-id`; `src/utils/timedQueueItems.ts`): the engine skips an entry that still has a staged, pending or sending item, and pausing an entry removes its staged and pending items. An entry file of an earlier build, which marked the item by the template `timed:<entry id>`, reads as a timed item of that entry with no template.
 
 ### Persistence
 
-Stored in the panel storage folder (`_ai/local/` by default, or the folder the `tomAi.panelStoragePath` setting names) as `<hostname>_<workspace>.timed.yaml`, alongside a `timerActivated` flag and optional `schedule` slots (global schedule overrides), with `$schema` pointing at `.tom/json-schema/panels/timed.schema.json` relative to that folder. Managed by `panelYamlStore.ts`.
+Stored in the panel storage folder (`_ai/local/` by default, or the folder the `tomAi.panelStoragePath` setting names) as `<hostname>_<quest>.timed.yaml`, alongside a `timerActivated` flag, the timer `groups` and optional `schedule` slots (global schedule overrides), with `$schema` pointing at `.tom/json-schema/panels/timed.schema.json` relative to that folder. Managed by `panelYamlStore.ts`.
 
-### Tool surface
+### Timed request tools
 
 | Tool | Purpose |
-|------|---------|
-| `tomAi_listTimedRequests` | List all timed requests |
-| `tomAi_addTimedRequest` | Create a new entry |
+| --- | --- |
+| `tomAi_listTimedRequests` | List the timed requests and the timer groups; `group`: one group |
+| `tomAi_addTimedRequest` | Create a new entry, with its target, group and owner |
 | `tomAi_updateTimedRequest` | Patch an existing entry |
-| `tomAi_removeTimedRequest` | Delete an entry |
-| `tomAi_setTimerEngineState` | Enable or disable the timer engine globally |
+| `tomAi_removeTimedRequest` | Delete an entry, or a whole timer group with `group` |
+| `tomAi_setTimerEngineState` | Enable or disable the timer engine globally, or a timer group's own switch with `group` |
+
+Every one takes `quest`: another quest's timed requests, through that quest's window when one is open on this machine (the window request `timedRequest`, carried out by its timer), else in its store file ([timedQuestRouting.ts](../src/tools/timedQuestRouting.ts)). The answer adds `quest` and `via`.
+
+**The editor.** The Timed Requests editor lists the timer groups above the entries, each with its own switch, the system mark and its owner; each entry shows its target (run, session, process), its group with the system mark, its owner and its last skipped slot, and has the target and group fields.
