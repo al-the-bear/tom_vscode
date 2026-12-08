@@ -47,6 +47,7 @@ export function completionVerdict(todo: WalkedTodo | undefined, pendingQuestion:
     if (status === 'completed' || status === 'waiting-for-repeat' || status === 'cancelled') { return { kind: 'done' }; }
     if (status === 'blocked') { return { kind: 'reason', why: 'the todo is blocked' }; }
     if (status === 'decision-needed') { return { kind: 'reason', why: 'the todo waits for a decision' }; }
+    if (status === 'failed') { return { kind: 'reason', why: 'the todo failed and waits to be replanned' }; }
     if (hasOpenDecision(todo)) { return { kind: 'reason', why: 'the todo has an open decision' }; }
     if (pendingQuestion) { return { kind: 'reason', why: 'a question waits for the user' }; }
     return { kind: 'continue', status: status || 'not-started' };

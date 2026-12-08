@@ -21,6 +21,9 @@ import { Document, parseDocument, YAMLMap, YAMLSeq, Scalar, isMap, isSeq } from 
 import { WsPaths } from '../utils/workspacePaths';
 import { normalizeAspectChoices } from '../utils/aspectChoices';
 import { normalizeTodoChatVariables, type TodoChatVariables } from '../utils/todoRunSettings';
+import { TODO_RELEASE_MODEL_KEYS, type TodoReleaseModelFields } from '../utils/todoReleaseModel';
+import { TodoResolver } from '../utils/todoResolver';
+import { liveTodoSource } from '../services/todoResolverLive';
 import { TODO_ORCHESTRATION_FIELDS, toTodoDate, todayLocalDate, withTodoDates, type TodoOrchestrationField } from '../utils/todoDates';
 import { coarseProjectType, listedProjects } from '../services/workspaceProjects';
 import { forceBlockStyle, archiveTodos as archiveTodosInFile, deleteTodos as deleteTodosInFile, type TodoMoveResult as TodoFileMoveResult } from '../utils/todoArchive';
@@ -96,12 +99,18 @@ export type QuestTodoStatus =
     | 'in-progress'
     | 'blocked'
     | 'decision-needed'
+    | 'failed'
     | 'waiting-for-repeat'
     | 'group'
     | 'completed'
     | 'cancelled';
 
-export interface QuestTodoItem {
+/**
+ * A todo as the tools and the panel see it. The release model's keys (tom_todo_model 7: `processes`, `product`,
+ * `release`, `release_phase`, `group_kind`, `phases`, `on_event`, `spec`, `ref`, the issue item, `body`, ...) are
+ * {@link TodoReleaseModelFields}, read and written as plain values (utils/todoReleaseModel.ts).
+ */
+export interface QuestTodoItem extends TodoReleaseModelFields {
     id: string;
     title?: string;
     description: string;
@@ -235,6 +244,8 @@ export interface QuestTodoItem {
     filed_by?: TodoFiledBy;
     /** Runtime: which file this item was loaded from (not persisted). */
     _sourceFile?: string;
+    /** Runtime: a reference entry read through its record — the quest the record lives in (not persisted). */
+    recordQuest?: string;
 }
 
 export interface QuestTodoFile {
@@ -574,6 +585,7 @@ const VERIFIED_TODO_FIELDS = new Set<string>([
     'decisions', 'scope', 'user_action', 'repeat', 'next_repeat', 'repeat_count', 'on_done', 'filed_by',
     'remind', 'next_remind', 'remind_count', 'reminders', 'guidelines', 'chat_variables',
     ...TODO_ORCHESTRATION_FIELDS,
+    ...TODO_RELEASE_MODEL_KEYS,
 ]);
 
 /** Whether [value] is what the writers store as an absent key. */
@@ -751,6 +763,15 @@ function nodeToTodo(node: YAMLMap, sourceFile?: string): QuestTodoItem {
     if (isMap(filedByNode)) {
         item.filed_by = Object.fromEntries(Object.entries((filedByNode as YAMLMap).toJSON() as Record<string, unknown>)
             .map(([k, v]) => [k, String(v)])) as TodoFiledBy;
+    }
+
+    // The release model's keys (tom_todo_model 7): plain values.
+    for (const key of TODO_RELEASE_MODEL_KEYS) {
+        const value = node.get(key, true);
+        if (value === undefined || value === null) { continue; }
+        const plain = isMap(value) || isSeq(value) ? (value as YAMLMap | YAMLSeq).toJSON() : (value instanceof Scalar ? value.value : value);
+        if (plain === undefined || plain === null || plain === '') { continue; }
+        (item as unknown as Record<string, unknown>)[key] = plain;
     }
 
     // scope
@@ -952,6 +973,7 @@ const BUILT_TODO_KEYS = new Set<string>([
     'user_action', 'repeat', 'next_repeat', 'repeat_count', 'on_done', 'filed_by', 'due', 'due_reminded',
     'remind', 'next_remind', 'remind_count', 'reminders', 'guidelines', 'chat_variables',
     ...TODO_ORCHESTRATION_FIELDS,
+    ...TODO_RELEASE_MODEL_KEYS,
 ]);
 
 /**
@@ -978,6 +1000,8 @@ const BUILT_TODO_KEYS = new Set<string>([
  * last.
  */
 function buildTodoPlain(todo: Omit<QuestTodoItem, '_sourceFile'>): Record<string, unknown> {
+    // A reference entry (tom_todo_model 7) is exactly `id` and `ref`: its record holds everything else.
+    if (todo.ref) { return { id: todo.id, ref: todo.ref }; }
     const plain: Record<string, unknown> = {
         id: todo.id,
         description: todo.description,
@@ -1044,6 +1068,13 @@ function buildTodoPlain(todo: Omit<QuestTodoItem, '_sourceFile'>): Record<string
     }
     const decisions = normaliseTodoDecisions(todo.decisions);
     if (decisions) { plain.decisions = decisions; }
+    for (const key of TODO_RELEASE_MODEL_KEYS) {
+        const value = (todo as Record<string, unknown>)[key];
+        if (key === 'ref' || value === undefined || value === null || value === '') { continue; }
+        // `resources: []` claims nothing on purpose and is kept; every other empty list is no value.
+        if (Array.isArray(value) && !value.length && key !== 'resources') { continue; }
+        plain[key] = value;
+    }
     plain.created = todo.created ? toTodoDate('created', todo.created) : todayLocalDate();
     const extra = (todo as { _extra?: Record<string, unknown> })._extra;
     if (extra) {
@@ -1212,6 +1243,21 @@ function applyTodoUpdates(
         const choices = normalizeAspectChoices(updates.guidelines);
         setOrDelete(item, 'guidelines', choices ? doc.createNode(choices) : undefined);
         applied.guidelines = choices;
+    }
+    for (const key of TODO_RELEASE_MODEL_KEYS) {
+        // Replaced as a whole; null, '' or [] removes the key (tom_todo_model 7).
+        const value = (updates as Record<string, unknown>)[key];
+        if (value === undefined) { continue; }
+        const empty = value === null || value === '' || (Array.isArray(value) && !value.length && key !== 'resources');
+        if (empty) {
+            item.delete(key);
+            applied[key] = undefined;
+        } else {
+            const node = doc.createNode(value);
+            if (typeof value === 'string' && value.includes('\n')) { (node as unknown as Scalar).type = Scalar.BLOCK_LITERAL; }
+            item.set(key, node);
+            applied[key] = value;
+        }
     }
     if (updates.chat_variables !== undefined) {
         // Replaced as a whole; null or {} removes them (vscimpb174).
@@ -1522,7 +1568,36 @@ export function listWorkspaceTodoFiles(): string[] {
 export function findTodoById(questId: string, todoId: string): QuestTodoItem | undefined {
     // Resolving an id must still reach a todo that was archived or deleted —
     // otherwise the caller cannot tell "no such todo" from "retired todo".
-    return readAllTodos(questId, ALL_TODO_FILES).find(t => t.id === todoId);
+    const todo = readAllTodos(questId, ALL_TODO_FILES).find(t => t.id === todoId);
+    // A reference entry answers its record (marked with `ref` and the record's quest): what a walk reads.
+    if (todo?.ref) {
+        const record = resolveTodoPointer(questId, todoId);
+        if (record) { return { ...record.item, id: todo.id, ref: todo.ref, recordQuest: record.quest }; }
+    }
+    return todo;
+}
+
+/**
+ * The release a todo belongs to, derived (utils/todoResolver.ts `releasesOf`): the `release` of the release todo it
+ * is a member of (directly or through a release phase todo) and that todo as `<quest>/<id>`; undefined when none.
+ */
+export function releaseOfTodo(questId: string, todoId: string): { release: string; releaseTodoId: string } | undefined {
+    const root = path.dirname(questFolder(questId));
+    const [release] = new TodoResolver(liveTodoSource(root)).releasesOf(questId, todoId);
+    if (!release || typeof release.entry.release !== 'string') { return undefined; }
+    return { release: release.entry.release, releaseTodoId: `${release.quest}/${String(release.entry.id)}` };
+}
+
+/**
+ * The record a reference entry `questId`/`todoId` stands for (utils/todoResolver.ts: rename stubs followed, a
+ * deleted record answered), read through this manager; undefined when it is no reference entry or does not resolve.
+ */
+export function resolveTodoPointer(questId: string, todoId: string): { quest: string; item: QuestTodoItem } | undefined {
+    const root = path.dirname(questFolder(questId));
+    const res = new TodoResolver(liveTodoSource(root)).resolve(questId, todoId);
+    if (!res.entry || res.entry.entry.ref === undefined || !res.record) { return undefined; }
+    const item = readTodoFile(path.join(root, res.record.quest, res.record.fileName)).find((t) => t.id === String(res.record!.entry.id));
+    return item ? { quest: res.record.quest, item } : undefined;
 }
 
 /**
@@ -1610,6 +1685,13 @@ let todoCompletionHook: ((questId: string, todo: QuestTodoItem) => void) | undef
  * `on_done` (services/todoOnDoneRunner.ts: carried out now, or left to the
  * queue's claim when a walk runs the todo). Set once at activation.
  */
+let todoEventHook: ((questId: string, before: QuestTodoItem, after: QuestTodoItem) => void) | undefined;
+
+/** Install what raises a todo's events on every update (services/todoEventRunner.ts; activation). */
+export function setTodoEventHook(hook: ((questId: string, before: QuestTodoItem, after: QuestTodoItem) => void) | undefined): void {
+    todoEventHook = hook;
+}
+
 export function setTodoCompletionHook(hook: ((questId: string, todo: QuestTodoItem) => void) | undefined): void {
     todoCompletionHook = hook;
 }
@@ -1687,6 +1769,8 @@ export function notifyTodoCreated(questId: string, todo: QuestTodoItem): void {
 
 /** NOTIFICATIONS: a todo of `questId` was updated; one event per call, its status change or its edit. */
 export function notifyTodoUpdated(questId: string, before: QuestTodoItem, after: QuestTodoItem): void {
+    // The todo's events (on_event) and the failure event: raised here, the one point every update passes.
+    try { todoEventHook?.(questId, before, after); } catch { /* an event never fails the write */ }
     const draft = todoUpdateDraft(questId, before as unknown as Record<string, unknown> & { id: string }, after as unknown as Record<string, unknown> & { id: string });
     // USER NOTIFICATIONS (vscimpb170): a todo that became the user's (decision-needed, a user action).
     const forUser = userTodoDraft(questId, after as unknown as Parameters<typeof userTodoDraft>[1], before as unknown as Parameters<typeof userTodoDraft>[2]);
@@ -1721,6 +1805,15 @@ export function updateTodo(
     todoId: string,
     updates: Partial<Omit<QuestTodoItem, 'id' | '_sourceFile'>>,
 ): QuestTodoItem | undefined {
+    // A reference entry holds only `id` and `ref`: the update is written into its record, in the record's quest
+    // (a walk that reached the pointer; the todo tools refuse such a write before it gets here).
+    const raw = readAllTodos(questId, ALL_TODO_FILES).find((t) => t.id === todoId);
+    if (raw?.ref) {
+        const record = resolveTodoPointer(questId, todoId);
+        if (!record) { throw new Error(`"${todoId}" in quest "${questId}" is a reference entry to ${raw.ref}, which does not resolve: nothing written.`); }
+        const after = updateTodo(record.quest, record.item.id, updates);
+        return after ? { ...after, id: todoId, ref: raw.ref, recordQuest: record.quest } : undefined;
+    }
     // Find which file contains this todo — including retired files, so an
     // archived todo can still be edited rather than silently not found.
     const folder = questFolder(questId);
@@ -1993,6 +2086,7 @@ export function moveTodoToDestination(
         if (todo.blocked_by) { todo.blocked_by = follow(todo.blocked_by); }
         if (todo.dependencies) { todo.dependencies = follow(todo.dependencies); }
         if (todo.comprised_of) { todo.comprised_of = follow(todo.comprised_of); }
+        if (todo.phases) { todo.phases = todo.phases.map((phase) => follow(phase) ?? phase); }
     }
 
     // 1. The target, verified by the create itself.
@@ -2009,6 +2103,12 @@ export function moveTodoToDestination(
     doc.set('updated', todayLocalDate());
     saveDocument(sourcePath, doc);
     assertTodoPersisted(sourcePath, todoId, 'absent', 'moveTodoToDestination');
+
+    // 3. The reference entries to it in every quest follow it to its new quest (the same id).
+    const sourceQuest = questOfTodoFile(sourcePath);
+    if (dest.kind === 'quest' && sourceQuest && sourceQuest !== dest.questId && newId === todoId) {
+        retargetPointers(sourceQuest, dest.questId, todoId);
+    }
 
     return { ok: true, todo: { ...moved, _sourceFile: path.basename(targetPath) }, targetPath };
 }
@@ -2109,7 +2209,9 @@ export function renameQuestTodo(
         [others(), new Map([[`${questId}/${oldId}`, `${questId}/${id}`]])],
     ];
     if (opts.dryRun) {
-        const references = id === oldId ? 0 : renames().reduce((n, [f, named]) => n + rewriteTodoReferences(f, named, false, renamed), 0);
+        const holders: string[] = [];
+        const references = id === oldId ? 0 : renames().reduce((n, [f, named]) => n + rewriteTodoReferences(f, named, false, renamed, holders), 0)
+            + renamePointerIds(holders, oldId, id, false);
         return { ok: true, dryRun: true, file: path.basename(target), references, ...(stubFile ? { stubFile } : {}) };
     }
 
@@ -2143,8 +2245,10 @@ export function renameQuestTodo(
     // 2. The references to it, and the stub that keeps the old id in the corpus.
     let references = 0;
     if (id !== oldId) {
-        for (const [f, named] of renames()) { references += rewriteTodoReferences(f, named, true, renamed); }
+        const holders: string[] = [];
+        for (const [f, named] of renames()) { references += rewriteTodoReferences(f, named, true, renamed, holders); }
         if (stubFile) { writeRenameStub(questId, source, oldId, id); }
+        references += renamePointerIds(holders, oldId, id, true);
     }
     return { ok: true, dryRun: false, file: path.basename(target), references, ...(stubFile ? { stubFile } : {}) };
 }
@@ -2161,6 +2265,8 @@ function rewriteTodoReferences(
     named: ReadonlyMap<string, string>,
     write = true,
     renamed?: { quest: string; from: string; to: string },
+    /** Filled with the files whose reference entries (pointers) to the renamed todo were rewritten, id included. */
+    pointerHolders?: string[],
 ): number {
     let references = 0;
     for (const file of files) {
@@ -2183,6 +2289,29 @@ function rewriteTodoReferences(
                     changed++;
                 });
             }
+            // A group's phases name its members as comprised_of does (tom_todo_model 7).
+            const phases = (item as YAMLMap).get('phases', true);
+            if (isSeq(phases)) {
+                for (const phase of phases.items) {
+                    if (!isSeq(phase)) { continue; }
+                    phase.items.forEach((entry, k) => {
+                        const value = entry instanceof Scalar ? entry.value : entry;
+                        const next = typeof value === 'string' ? named.get(value) : undefined;
+                        if (next === undefined) { return; }
+                        if (entry instanceof Scalar) { entry.value = next; } else { phase.items[k] = next; }
+                        changed++;
+                    });
+                }
+            }
+            // A reference entry to the renamed todo follows it: its ref and its id (a pointer's id is its record's).
+            if (renamed && (item as YAMLMap).get('ref') === `${renamed.quest}/${renamed.from}`) {
+                (item as YAMLMap).set('ref', `${renamed.quest}/${renamed.to}`);
+                (item as YAMLMap).set('id', renamed.to);
+                changed++;
+                if (pointerHolders && !pointerHolders.includes(file)) { pointerHolders.push(file); }
+                written.set(renamed.to, { ref: `${renamed.quest}/${renamed.to}` });
+                continue;
+            }
             if (renamed) { changed += rewriteFollowUpIds(item as YAMLMap, path.basename(path.dirname(file)), renamed); }
             if (changed > before) {
                 const fields: Record<string, unknown> = {};
@@ -2190,6 +2319,7 @@ function rewriteTodoReferences(
                     const list = (item as YAMLMap).get(field, true);
                     if (isSeq(list)) { fields[field] = list.toJSON(); }
                 }
+                if (isSeq(phases)) { fields.phases = phases.toJSON(); }
                 const read = nodeToTodo(item as YAMLMap);
                 if (read.on_done) { fields.on_done = read.on_done; }
                 if (read.filed_by) { fields.filed_by = read.filed_by; }
@@ -2204,6 +2334,53 @@ function rewriteTodoReferences(
         }
     }
     return references;
+}
+
+/**
+ * A reference entry renamed with its record (its id is the record's): in each holder quest, the entries naming the
+ * pointer by its bare id follow it, and a committed old id keeps a stub for the commit guard. Answers the
+ * references rewritten (with `write: false`, that would be).
+ */
+function renamePointerIds(holderFiles: readonly string[], oldId: string, newId: string, write: boolean): number {
+    let references = 0;
+    const quests = [...new Set(holderFiles.map((f) => path.basename(path.dirname(f))))];
+    for (const quest of quests) {
+        const files = listTodoFiles(quest).map((f) => path.join(questFolder(quest), f));
+        references += rewriteTodoReferences(files, new Map([[oldId, newId]]), write);
+        if (!write) { continue; }
+        const holder = holderFiles.find((f) => path.basename(path.dirname(f)) === quest)!;
+        if (renameNeedsStub(oldId, committedTodoIds(questFolder(quest)))) { writeRenameStub(quest, holder, oldId, newId); }
+    }
+    return references;
+}
+
+/**
+ * Point every reference entry to `fromQuest`/`todoId` at `toQuest`/`todoId` (the record moved to another quest,
+ * tomAi_transferTodos); answers how many were rewritten.
+ */
+export function retargetPointers(fromQuest: string, toQuest: string, todoId: string): number {
+    let count = 0;
+    for (const quest of listQuestIds()) {
+        for (const f of listTodoFiles(quest)) {
+            const file = path.join(questFolder(quest), f);
+            const doc = loadDocument(file);
+            const seq = doc.get('todos', true);
+            if (!isSeq(seq)) { continue; }
+            let changed = 0;
+            for (const item of seq.items) {
+                if (isMap(item) && (item as YAMLMap).get('ref') === `${fromQuest}/${todoId}`) {
+                    (item as YAMLMap).set('ref', `${toQuest}/${todoId}`);
+                    changed++;
+                }
+            }
+            if (changed) {
+                saveDocument(file, doc);
+                assertTodoFieldsPersisted(file, todoId, { ref: `${toQuest}/${todoId}` }, 'retargetPointers');
+                count += changed;
+            }
+        }
+    }
+    return count;
 }
 
 /**

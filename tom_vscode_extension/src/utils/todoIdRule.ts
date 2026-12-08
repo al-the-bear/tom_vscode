@@ -39,12 +39,19 @@ export function todoIdRule(aiRoot: string): TodoIdRule | undefined {
     let rule: TodoIdRule | undefined;
     try {
         const schema = JSON.parse(fs.readFileSync(file, 'utf8'));
-        const id = schema?.$defs?.todo?.properties?.id;
-        if (typeof id?.pattern === 'string') {
-            const description = typeof id.description === 'string' ? id.description : '';
+        const todo = schema?.$defs?.todo;
+        const id = todo?.properties?.id;
+        // The pattern is the id's own, or (tom_todo_model 7: an issue item has an issue id) the one the todo's
+        // `allOf` conditional gives an item that is no issue.
+        const conditional = Array.isArray(todo?.allOf)
+            ? (todo.allOf as Array<{ else?: { properties?: { id?: { pattern?: unknown } } } }>).map((r) => r.else?.properties?.id?.pattern).find((p) => typeof p === 'string')
+            : undefined;
+        const pattern = typeof id?.pattern === 'string' ? id.pattern as string : conditional as string | undefined;
+        if (pattern) {
+            const description = typeof id?.description === 'string' ? id.description : '';
             const words = /^[^.]*?\(([^)]*)\)/.exec(description)?.[1]?.trim();
             // JSON Schema patterns are ECMA-262 regular expressions, read with Unicode semantics.
-            rule = { pattern: id.pattern, words: words || id.pattern, regex: new RegExp(id.pattern, 'u') };
+            rule = { pattern, words: words || pattern, regex: new RegExp(pattern, 'u') };
         }
     } catch {
         rule = undefined;

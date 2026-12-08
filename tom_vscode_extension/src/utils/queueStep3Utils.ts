@@ -268,6 +268,14 @@ const NOT_STARTED = 'not-started';
 /** The status that says "the user has not answered this todo's questions yet". */
 const DECISION_NEEDED = 'decision-needed';
 
+/**
+ * A todo the walk holds at, waiting for the user: `decision-needed`, or `failed` (its work did not succeed and waits
+ * to be replanned, tom_todo_model 7). Both hold a walk the same way.
+ */
+export function needsAttentionStatus(status: string | undefined): boolean {
+    return status === DECISION_NEEDED || status === 'failed';
+}
+
 /** A repeated todo done once, waiting for its next repetition. */
 const WAITING_FOR_REPEAT = 'waiting-for-repeat';
 
@@ -544,7 +552,7 @@ export function emptyTodoIterationReason(
         return `${EMPTY_TODO_ITERATION_ERROR}: no todo of quest "${questId}" has an id starting with "${prefix}" followed by a number.`;
     }
     // A todo whose blocker is not done counts too: the walk holds at it and runs it once it is released.
-    const workable = series.some((e) => isWalkable(e) || isBlockedStop(e) || e.status === 'blocked' || e.status === DECISION_NEEDED);
+    const workable = series.some((e) => isWalkable(e) || isBlockedStop(e) || e.status === 'blocked' || needsAttentionStatus(e.status));
     if (workable) { return undefined; }
     const counts = new Map<string, number>();
     for (const e of series) {
@@ -586,7 +594,7 @@ export function collectDecisionNeededTodos(
     if (walk === undefined) {
         return [];
     }
-    return collectWalkTodos(walk, todos).filter(e => e.status === DECISION_NEEDED);
+    return collectWalkTodos(walk, todos).filter(e => needsAttentionStatus(e.status));
 }
 
 /**
@@ -605,8 +613,8 @@ export function decisionHoldingWalk(
     if (walk === undefined) {
         return [];
     }
-    const next = collectWalkTodos(walk, todos).find(e => (e.status === DECISION_NEEDED && !e.excluded && !e.forced) || isBlockedStop(e) || isWalkable(e));
-    return next && next.status === DECISION_NEEDED ? [next] : [];
+    const next = collectWalkTodos(walk, todos).find(e => (needsAttentionStatus(e.status) && !e.excluded && !e.forced) || isBlockedStop(e) || isWalkable(e));
+    return next && needsAttentionStatus(next.status) ? [next] : [];
 }
 
 /**
@@ -623,8 +631,8 @@ export function blockHoldingWalk(
     if (walk === undefined) {
         return [];
     }
-    const next = collectWalkTodos(walk, todos).find(e => (e.status === DECISION_NEEDED && !e.excluded && !e.forced) || isBlockedStop(e) || isWalkable(e));
-    return next && next.status !== DECISION_NEEDED && isBlockedStop(next) ? [next] : [];
+    const next = collectWalkTodos(walk, todos).find(e => (needsAttentionStatus(e.status) && !e.excluded && !e.forced) || isBlockedStop(e) || isWalkable(e));
+    return next && !needsAttentionStatus(next.status) && isBlockedStop(next) ? [next] : [];
 }
 
 /** A todo as the unblock check needs it: its id, status and machine-readable block conditions. */

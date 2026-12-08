@@ -1,0 +1,153 @@
+/* eslint-disable @typescript-eslint/naming-convention -- the todo schema's YAML keys (snake_case) */
+/**
+ * A todo's events (`on_event`, tom_todo_model 7, collab_execution 01a_cex5): which of them a write raises, and what
+ * carrying one out writes and sends. Raised at one point, the todo writer's update notification
+ * (questTodoManager `notifyTodoUpdated`), so every writer — the tools, the panel, a walk — raises them.
+ *
+ * - `status`: the core status changed (narrowed by `from` / `to`).
+ * - `flow`: the status of a `processes` entry changed (narrowed by `flow`, the process id, and `from` / `to`).
+ * - `member_added`: a group's `comprised_of` gained a member (once per member).
+ *
+ * An event's actions: `unblock` sets the todo's `on_done.todos` free (as `on_done` does); `notify` sends the event
+ * to the quest and run in `filed_by`; `dependency_update` asks for the dependency update of the `PRM` the todo's
+ * `source` names (its runner comes with the dependency sync; until then it is sent as a prompt);
+ * `instructions` are sent to `quest` / `run` (default the todo's quest and the run of the write).
+ *
+ * Separately, a todo that **becomes `failed`** raises the failure event ({@link failedTransition}), which the
+ * routing sends to the release's `release_master` once that exists (release_cycles 02b_rcy6) and to the quest's
+ * user until then.
+ *
+ * Pure; the runner is services/todoEventRunner.ts. Tested in `__tests__/todoEvents.test.ts`.
+ */
+
+import type { TodoEvent, TodoProcessEntry } from './todoReleaseModel';
+
+/** What a todo is, as far as its events are concerned. */
+export interface EventTodo {
+    id: string;
+    title?: string;
+    status?: string;
+    comprised_of?: string[];
+    processes?: TodoProcessEntry[];
+    on_event?: TodoEvent[];
+    on_done?: { todos?: string[] };
+    filed_by?: { quest?: string; run?: string };
+    source?: string;
+}
+
+/** What raised an event. */
+export type EventTrigger =
+    | { kind: 'status'; from?: string; to?: string }
+    | { kind: 'flow'; flow: string; from?: string; to?: string }
+    | { kind: 'member_added'; member: string };
+
+export interface RaisedEvent {
+    event: TodoEvent;
+    trigger: EventTrigger;
+}
+
+/** The changes a write made: status, flow statuses, added members. */
+export function writeTriggers(before: EventTodo, after: EventTodo): EventTrigger[] {
+    const out: EventTrigger[] = [];
+    if ((before.status ?? '') !== (after.status ?? '')) { out.push({ kind: 'status', from: before.status, to: after.status }); }
+    const flowStatus = (t: EventTodo): Map<string, string | undefined> =>
+        new Map((t.processes ?? []).map((p) => [`${p.process}@${p.owner ?? ''}`, p.status]));
+    const was = flowStatus(before);
+    for (const p of after.processes ?? []) {
+        const key = `${p.process}@${p.owner ?? ''}`;
+        if (p.status !== undefined && was.get(key) !== p.status) { out.push({ kind: 'flow', flow: p.process, from: was.get(key), to: p.status }); }
+    }
+    const members = new Set(before.comprised_of ?? []);
+    for (const m of after.comprised_of ?? []) {
+        if (!members.has(m)) { out.push({ kind: 'member_added', member: m }); }
+    }
+    return out;
+}
+
+/** The `on_event` entries of `after` a write from `before` raises, each with what raised it. */
+export function raisedEvents(before: EventTodo, after: EventTodo): RaisedEvent[] {
+    const triggers = writeTriggers(before, after);
+    const out: RaisedEvent[] = [];
+    for (const event of after.on_event ?? []) {
+        for (const trigger of triggers) {
+            if (event.when !== trigger.kind) { continue; }
+            if (trigger.kind !== 'member_added') {
+                if (event.from !== undefined && event.from !== trigger.from) { continue; }
+                if (event.to !== undefined && event.to !== trigger.to) { continue; }
+            }
+            if (trigger.kind === 'flow' && event.flow !== undefined && event.flow !== trigger.flow) { continue; }
+            out.push({ event, trigger });
+        }
+    }
+    return out;
+}
+
+/** Whether the write made the todo `failed` (the failure event). */
+export function failedTransition(before: EventTodo, after: EventTodo): boolean {
+    return after.status === 'failed' && before.status !== 'failed';
+}
+
+/** A trigger in words: `status not-started → failed`, `flow negotiation sent → refused`, `member_added x`. */
+export function describeTrigger(t: EventTrigger): string {
+    if (t.kind === 'member_added') { return `member added: ${t.member}`; }
+    const change = `${t.from ?? '(none)'} → ${t.to ?? '(none)'}`;
+    return t.kind === 'flow' ? `flow ${t.flow}: ${change}` : `status ${change}`;
+}
+
+/** A prompt sent for an event: who raised it, what changed, and the event's instructions or action. */
+export function eventPrompt(quest: string, todo: EventTodo, raised: RaisedEvent, body: string): string {
+    const title = todo.title?.trim() ? ` — ${todo.title.trim()}` : '';
+    return [
+        `An event of the todo \`${quest}/${todo.id}\`${title} was raised (${describeTrigger(raised.trigger)}).`,
+        '',
+        body.trim(),
+        '',
+    ].join('\n');
+}
+
+/** A prompt queued at a quest and run, next in its queue. */
+export interface EventSend {
+    quest: string;
+    run: string;
+    text: string;
+}
+
+/** What carrying out the raised events writes and sends. */
+export interface EventPlan {
+    /** The `on_done.todos` to set free (`unblock`), as `[quest, id]`. */
+    unblock: Array<[string, string]>;
+    sends: EventSend[];
+    /** Why something was not sent, for the log. */
+    notes: string[];
+}
+
+/** The plan for `raised`, raised on `todo` of `quest` by a write in run `run`. */
+export function planTodoEvents(quest: string, run: string, todo: EventTodo, raised: RaisedEvent[]): EventPlan {
+    const plan: EventPlan = { unblock: [], sends: [], notes: [] };
+    for (const r of raised) {
+        const actions = r.event.action === undefined ? [] : Array.isArray(r.event.action) ? r.event.action : [r.event.action];
+        if (actions.includes('unblock')) {
+            for (const t of todo.on_done?.todos ?? []) {
+                const slash = t.indexOf('/');
+                plan.unblock.push(slash < 0 ? [quest, t] : [t.slice(0, slash), t.slice(slash + 1)]);
+            }
+        }
+        if (actions.includes('notify')) {
+            if (todo.filed_by?.quest && todo.filed_by.quest !== 'default') {
+                plan.sends.push({ quest: todo.filed_by.quest, run: todo.filed_by.run || 'default', text: eventPrompt(quest, todo, r, 'You filed this todo; it notifies you of the change.') });
+            } else {
+                plan.notes.push(`notify on ${quest}/${todo.id}: the todo records no filed-by quest`);
+            }
+        }
+        if (actions.includes('dependency_update')) {
+            plan.sends.push({
+                quest: r.event.quest || quest, run: r.event.run || run,
+                text: eventPrompt(quest, todo, r, `Run the dependency update for the PRM this todo's \`source\` names${todo.source ? ` (\`${todo.source}\`)` : ' (the todo names no `source`: report that)'}.`),
+            });
+        }
+        if (r.event.instructions?.trim()) {
+            plan.sends.push({ quest: r.event.quest || quest, run: r.event.run || run, text: eventPrompt(quest, todo, r, r.event.instructions) });
+        }
+    }
+    return plan;
+}

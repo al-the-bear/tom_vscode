@@ -291,6 +291,10 @@ function toSummary(t: questTodo.QuestTodoItem): QuestTodoSummary {
         ...(t.due ? { due: t.due } : {}),
         ...(t.profile ? { profile: t.profile } : {}),
         ...(t.chat_variables ? { chat_variables: t.chat_variables } : {}),
+        ...(t.product ? { product: t.product } : {}),
+        // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML key
+        ...(t.group_kind ? { group_kind: t.group_kind } : {}),
+        ...(t.ref ? { ref: t.ref } : {}),
         sourceFile: t._sourceFile,
     };
 }
@@ -349,6 +353,16 @@ export const liveQuestTodoDeps: QuestTodoToolsDeps = {
     idRefusal: (id) => questTodo.todoIdRefusal(id),
     rolesDir: () => WsPaths.ai('roles'),
     aspectSections: liveSectionsReader,
+    resolvePointer: (questId, todoId) => {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const { liveTodoResolver } = require('../services/todoResolverLive') as typeof import('../services/todoResolverLive');
+        const res = liveTodoResolver().resolve(questId, todoId);
+        const findings = res.findings.map((f) => `${f.code}: ${f.message}`);
+        if (!res.record) { return { findings }; }
+        const recordFile = path.join(WsPaths.ai('quests') ?? '', res.record.quest, res.record.fileName);
+        const record = questTodo.readTodoFile(recordFile).find((t) => t.id === String(res.record!.entry.id));
+        return { record: record ? toFull(record) : undefined, recordQuest: res.record.quest, findings };
+    },
     profileExists: (id) => {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         const { lookupProfile } = require('../utils/sessionSpecs') as typeof import('../utils/sessionSpecs');

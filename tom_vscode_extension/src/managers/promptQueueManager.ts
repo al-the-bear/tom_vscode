@@ -152,7 +152,7 @@ import { appendSentRecord, pruneSentTexts, referencedSentTexts, sentRecordsFromY
 import { debugLog } from '../utils/debugLogger';
 import { logQueue, logQueueError, promptPreview } from '../utils/queueLogger';
 import { describeQueueSendTarget } from '../utils/queueSendTarget';
-import { applyQueueDefaultTransportToItem, collectWalkTodos, applyRepeatEditToItem, applyRepetitionAffixes, buildNextTemplateIterationParams, computeRemovalEffect, computeRepeatEditability, convertStagedToPending, decideAdvanceAfterCompletion, emptyTodoIterationReason, isEmptyTodoIterationError, parseTodoWalk, pickNextTodoForIteration, planMainStageDispatch, todoPrefixPatternError, walkableRepeatIds, releaseResolvedDecisionItems, releaseUnblockedTodos, blockHoldingWalk, resolveResendText, resolveTodoPrefixRepeatCount, shouldAutoPauseOnEmpty, type TodoIterationSource, type TodoUnblockPort } from '../utils/queueStep3Utils';
+import { applyQueueDefaultTransportToItem, collectWalkTodos, applyRepeatEditToItem, applyRepetitionAffixes, buildNextTemplateIterationParams, computeRemovalEffect, computeRepeatEditability, convertStagedToPending, decideAdvanceAfterCompletion, emptyTodoIterationReason, isEmptyTodoIterationError, parseTodoWalk, pickNextTodoForIteration, planMainStageDispatch, todoPrefixPatternError, walkableRepeatIds, releaseResolvedDecisionItems, releaseUnblockedTodos, needsAttentionStatus, blockHoldingWalk, resolveResendText, resolveTodoPrefixRepeatCount, shouldAutoPauseOnEmpty, type TodoIterationSource, type TodoUnblockPort } from '../utils/queueStep3Utils';
 import { todoForStage, todoYamlBlock, withTodoYaml, type IterationStage } from '../utils/todoIterationRecord';
 import { runMainStageWithRefresh } from '../utils/questRefreshDispatch.js';
 import { applyCrashRecovery } from '../utils/queueCrashRecoveryUtils';
@@ -1095,16 +1095,21 @@ export class PromptQueueManager {
         // A claim never left settled (a crash): what it owes is put back first.
         this._restoreTodoChatVariables(item);
         let vars: TodoChatVariables | undefined;
+        // A GROUP walk of a group inside a release todo (derived membership): `release` and `releaseTodoId`.
+        let walkVariables: Record<string, string> = {};
         try {
             // eslint-disable-next-line @typescript-eslint/no-require-imports
-            const { findTodoById } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
+            const { findTodoById, releaseOfTodo } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
             vars = findTodoById(questId, todoId)?.chat_variables;
+            const walk = parseTodoWalk(item.repeatCount);
+            const release = walk?.kind === 'group' ? releaseOfTodo(walk.quest, walk.id) : undefined;
+            if (release) { walkVariables = { release: release.release, releaseTodoId: release.releaseTodoId }; }
         } catch { /* no todo store */ }
         const run = itemRun(item);
         const plan = todoChatVariablesPlan(questId, todoId, vars, (name) => {
             const value = store.withRun(run, () => store.getRaw(name));
             return typeof value === 'string' && value !== '' ? value : undefined;
-        });
+        }, walkVariables);
         store.withRun(run, () => { for (const [k, v] of Object.entries(plan.set)) { store.set(k, v, 'agent'); } });
         item.todoChatRestore = { run, values: plan.restore };
         logQueue(`Todo ${questId}/${todoId}: chat variables set in run ${run} (${Object.keys(plan.set).join(', ')})`);
@@ -1834,12 +1839,12 @@ export class PromptQueueManager {
         try {
             const walk = parseTodoWalk(item.repeatCount);
             if (walk) {
-                const hit = collectWalkTodos(walk, walkEntriesOf(item, questId)).find((e) => e.status === 'decision-needed' && !e.excluded);
+                const hit = collectWalkTodos(walk, walkEntriesOf(item, questId)).find((e) => needsAttentionStatus(e.status) && !e.excluded);
                 if (hit) { return { quest: walk.kind === 'prefix' ? questId : walk.quest, id: hit.id }; }
             }
             const ids = (item.todoIdPattern ?? '').split(',').map((p) => p.trim()).filter((p) => p && !p.endsWith('*'));
             const entries = readQuestTodoEntries(questId);
-            const hit = ids.find((id) => entries.some((e) => e.id === id && e.status === 'decision-needed'));
+            const hit = ids.find((id) => entries.some((e) => e.id === id && needsAttentionStatus(e.status)));
             return hit ? { quest: questId, id: hit } : undefined;
         } catch { return undefined; }
     }
@@ -9001,9 +9006,16 @@ function await_import_ChatVariablesStore(): { quest: string } | undefined {
 function readQuestTodoEntries(questId: string, ran?: ReadonlySet<string>): TodoIterationSource[] {
     try {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const { readAllTodos } = require('../managers/questTodoManager');
-        // eslint-disable-next-line @typescript-eslint/naming-convention -- `user_action` is the todo schema's YAML key
-        const todos = readAllTodos(questId) as Array<{ id: string; title?: string; description?: string; status?: string; user_action?: boolean; repeat?: { rule?: string }; comprised_of?: string[] }>;
+        const { readAllTodos, resolveTodoPointer } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
+        // A reference entry is walked as its record (tom_todo_model 7): its status, title and members; the walk's
+        // reads and writes of it reach the record through the todo manager. One that does not resolve is passed.
+        const todos = readAllTodos(questId).flatMap((t) => {
+            if (!t.ref) { return [t]; }
+            const record = resolveTodoPointer(questId, t.id);
+            if (!record) { return []; }
+            const members = record.item.comprised_of?.map((m) => (m.includes('/') ? m : `${record.quest}/${m}`));
+            return [{ ...record.item, id: t.id, ...(members ? { comprised_of: members } : {}) }];
+        });
         return todos.map(t => ({
             id: t.id, title: t.title || t.description, status: t.status,
             ...(t.user_action === true ? { userAction: true } : {}),
@@ -9106,9 +9118,15 @@ function questTodoBlockData(questId: string, only?: ReadonlySet<string>): { stat
 function readQuestTodoBlock(questId: string, todoId: string): string | undefined {
     try {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const { readAllTodos } = require('../managers/questTodoManager');
-        const todo = (readAllTodos(questId) as Array<Record<string, unknown>>).find((t) => t.id === todoId);
+        const { readAllTodos, resolveTodoPointer } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
+        const todo = (readAllTodos(questId) as unknown as Array<Record<string, unknown>>).find((t) => t.id === todoId);
         if (!todo) { return undefined; }
+        // A reference entry's record, from the quest it lives in (tom_todo_model 7).
+        const record = typeof todo.ref === 'string' ? resolveTodoPointer(questId, todoId) : undefined;
+        if (record) {
+            const recordFile = record.item._sourceFile ? `_ai/quests/${record.quest}/${record.item._sourceFile}` : undefined;
+            return todoYamlBlock(record.item as unknown as Record<string, unknown>, recordFile);
+        }
         const file = typeof todo._sourceFile === 'string' ? `_ai/quests/${questId}/${todo._sourceFile}` : undefined;
         return todoYamlBlock(todo, file);
     } catch { return undefined; }

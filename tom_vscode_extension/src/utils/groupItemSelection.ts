@@ -110,10 +110,10 @@ export function groupItemMembers(input: {
     });
 }
 
-/** A member the walk holds at until it can be sent: `blocked` or `decision-needed`, not the user's own. */
+/** A member the walk holds at until it can be sent: `blocked`, `decision-needed` or `failed`, not the user's own. */
 export function walkHoldsAt(e: { status?: string; userAction?: boolean }): boolean {
     const status = (e.status || '').trim().toLowerCase().replace(/_/g, '-');
-    return (status === 'blocked' || status === 'decision-needed') && e.userAction !== true;
+    return (status === 'blocked' || status === 'decision-needed' || status === 'failed') && e.userAction !== true;
 }
 
 /** A member's marker as text (tomAi_listQueue): `→`, `✓ completed`, `☑`, `☐`. */

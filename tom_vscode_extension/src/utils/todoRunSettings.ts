@@ -97,9 +97,20 @@ export interface TodoChatVariablesPlan {
  * set and put back; the todo's own are put back unless `restore: false`. A
  * todo variable named `todo` does not override the standard one.
  */
-export function todoChatVariablesPlan(quest: string, id: string, vars: TodoChatVariables | undefined, current: (name: string) => string | undefined): TodoChatVariablesPlan {
+export function todoChatVariablesPlan(
+    quest: string,
+    id: string,
+    vars: TodoChatVariables | undefined,
+    current: (name: string) => string | undefined,
+    /** Variables the walk sets beside the todo's (a GROUP walk in a release: `release`, `releaseTodoId`); always put back. */
+    walkVariables: Record<string, string> = {},
+): TodoChatVariablesPlan {
     const set: Record<string, string> = {};
     const restore: Record<string, string> = {};
+    for (const [name, value] of Object.entries(walkVariables)) {
+        set[name] = value;
+        restore[name] = current(name) ?? '';
+    }
     for (const [name, value] of Object.entries(vars?.values ?? {})) {
         if (name === TODO_CHAT_VARIABLE) { continue; }
         set[name] = value;

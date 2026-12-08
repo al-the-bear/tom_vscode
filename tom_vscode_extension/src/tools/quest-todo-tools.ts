@@ -64,6 +64,10 @@ import { normalizeAspectChoices } from '../utils/aspectChoices';
 import { remindersError, remindRuleError, type TodoReminderEntry } from '../utils/todoRemind';
 import { isTodoOverdue, localDate } from '../utils/todoDue';
 import { onDoneShapeError, onDoneTargetRefusal, TODO_ON_DONE_ACTIONS, type TodoFiledBy, type TodoOnDone } from '../utils/todoOnDone';
+import {
+    normaliseTodoResources, parsePointerRef, pointerRefusal, pointerWriteRefusal, releaseModelShapeError, releaseModelWriteRefusal,
+    TODO_EVENT_ACTIONS, TODO_EVENT_WHEN, TODO_REVIEW_SETTINGS, TODO_REVISIONING_MODES, TODO_SPEC_FORMS, type TodoReleaseModelFields,
+} from '../utils/todoReleaseModel';
 
 export type { QuestTodoStatus, TodoDecision };
 
@@ -78,7 +82,7 @@ export type QuestTodoPriority = 'low' | 'medium' | 'high' | 'critical';
  * on-disk schema but uses optional fields where the YAML would just
  * omit them.
  */
-export interface QuestTodoFull {
+export interface QuestTodoFull extends TodoReleaseModelFields {
     id: string;
     title?: string;
     description: string;
@@ -137,6 +141,10 @@ export interface QuestTodoFull {
     filed_by?: TodoFiledBy;
     /** Runtime: which file the item was loaded from. */
     sourceFile?: string;
+    /** On a reference entry read through tomAi_getQuestTodo / tomAi_listQuestTodos: the quest its record lives in. */
+    recordQuest?: string;
+    /** On a reference entry: what resolving it reported (`refDeleted`, `refStale`, ...), each `<code>: <message>`. */
+    refFindings?: string[];
 }
 
 /** Compact summary surfaced by `listQuestTodos`. */
@@ -155,6 +163,16 @@ export interface QuestTodoSummary {
     profile?: string;
     /** Its chat variables, when it sets any (vscimpb174). */
     chat_variables?: TodoChatVariables;
+    /** The product it belongs to, when it names one (tom_todo_model 7). */
+    product?: string;
+    /** On a group: `release`, `release_phase` or `candidates`. */
+    group_kind?: string;
+    /** On a reference entry: `<quest>/<id>` of its record (its other fields are the record's). */
+    ref?: string;
+    /** On a reference entry: the quest its record lives in. */
+    recordQuest?: string;
+    /** On a reference entry: what resolving it reported, each `<code>: <message>`. */
+    refFindings?: string[];
     sourceFile?: string;
 }
 
@@ -187,6 +205,25 @@ export interface QuestTodoToolsDeps {
     aspectSections?: AspectSectionsReader;
     /** Whether this window's configuration has the Anthropic profile `id` (a todo's `profile`: a warning, not a refusal); unset: not checked. */
     profileExists?(id: string): boolean;
+    /**
+     * A reference entry `questId`/`todoId` resolved to its record (utils/todoResolver.ts): the record, the quest it
+     * lives in and the findings (`<code>: <message>`); unset: pointers are answered as written.
+     */
+    resolvePointer?(questId: string, todoId: string): { record?: QuestTodoFull; recordQuest?: string; findings: string[] };
+}
+
+/** A reference entry answered through its record: the record's fields, the entry's `id` and `ref`, the record's quest. */
+function throughPointer(deps: QuestTodoToolsDeps, questId: string, entry: { id: string; ref?: string }): QuestTodoFull | undefined {
+    if (!entry.ref || !deps.resolvePointer) { return undefined; }
+    const res = deps.resolvePointer(questId, entry.id);
+    const { id: _recordId, ...record } = res.record ?? ({ id: entry.id, description: '', status: 'not-started' } as QuestTodoFull);
+    return {
+        ...record,
+        id: entry.id,
+        ref: entry.ref,
+        ...(res.recordQuest ? { recordQuest: res.recordQuest } : {}),
+        ...(res.findings.length ? { refFindings: res.findings } : {}),
+    };
 }
 
 /** Today for the overdue state: the deps' clock, else the local date now. */
@@ -213,7 +250,41 @@ const DECISIONS_SCHEMA = {
     },
 } as const;
 
-const STATUS_ENUM = ['not-started', 'in-progress', 'blocked', 'decision-needed', 'waiting-for-repeat', 'group', 'completed', 'cancelled'] as const;
+const STATUS_ENUM = ['not-started', 'in-progress', 'blocked', 'decision-needed', 'failed', 'waiting-for-repeat', 'group', 'completed', 'cancelled'] as const;
+
+/**
+ * The release model's keys the general tools take (tom_todo_model 7, utils/todoReleaseModel.ts). The keys other tools
+ * own — `group_kind`, `release`, `release_phase`, `change_item`, `processes` — are refused, naming those tools.
+ */
+const RELEASE_MODEL_SCHEMA = {
+    work_analysis: { type: 'string', description: 'How the todo is done (Markdown).' },
+    product: { type: 'string', description: 'A product id of the quest.' },
+    work_type: { type: 'string', description: 'On a group: the process that runs it, or `none`.' },
+    review: { type: 'string', enum: TODO_REVIEW_SETTINGS },
+    revisioning_mode: { type: 'string', enum: TODO_REVISIONING_MODES },
+    guidelines_text: { type: 'string', description: 'Markdown sent after the aspect guidelines.' },
+    origin_correlation_id: { type: 'string' },
+    internal_correlation_id: { type: 'string' },
+    remind_target: { type: 'string', description: '`<quest>/<run>` a reminder is also sent to as `remind_prompt`.' },
+    remind_prompt: { type: 'string' },
+    resources: { type: ['array', 'null'], items: { type: 'string' }, description: 'Resource notation: `git://…`, `git-release://…`, `named://…`; older forms are mapped (a `warning`).' },
+    phases: { type: ['array', 'null'], items: { type: 'array', items: { type: 'string' } }, description: 'On an ordinary group: lists of member ids.' },
+    on_event: {
+        type: ['array', 'null'],
+        items: {
+            type: 'object',
+            properties: {
+                when: { type: 'string', enum: TODO_EVENT_WHEN }, flow: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' },
+                action: { type: 'array', items: { type: 'string', enum: TODO_EVENT_ACTIONS } },
+                quest: { type: 'string' }, run: { type: 'string' }, instructions: { type: 'string' },
+            },
+            additionalProperties: false,
+        },
+    },
+    spec: { type: ['object', 'null'], properties: { form: { type: 'string', enum: TODO_SPEC_FORMS } } },
+    body_type: { type: 'string', description: 'The MIME type of `body`.' },
+    body: { description: 'Needs `body_type`.' },
+} as const;
 
 /** A schema date field: a date, or a timestamp written as the date it names. */
 const DATE_SCHEMA = {
@@ -391,6 +462,7 @@ const ON_DONE_SCHEMA = {
             todos: { type: 'array', items: { type: 'string' } },
             action: { type: 'array', items: { type: 'string', enum: TODO_ON_DONE_ACTIONS } },
             instructions: { type: 'string' },
+            finished_prompt: { type: 'string', description: 'Queued in the same run directly after the todo.' },
             notify_prompt: { type: 'string' },
             report_to: { type: 'string' },
         },
@@ -400,7 +472,7 @@ const ON_DONE_SCHEMA = {
 
 /** The sentence both write tools' descriptions carry about dates and the orchestration fields. */
 const DATES_AND_ORCHESTRATION_DOC =
-    ' Dates are written as YYYY-MM-DD (a timestamp as the date it names; anything else is refused). `user_action: true` marks the user\'s todo (a walk passes it); `blocked_until` takes `<package> >= <x.y.z>` conditions. Reminders: `due` (once), `remind` (a schedule, the `repeat` rule forms but manual), `reminders` (one-shot); `repeat` does not ring.';
+    ' Dates are YYYY-MM-DD (a timestamp is written as its date). `user_action: true`: the user\'s todo (a walk passes it); `blocked_until`: `<package> >= <x.y.z>`. Reminders: `due`, `remind` (a schedule), `reminders` (one-shot).';
 
 // ===========================================================================
 // listQuestTodos
@@ -422,6 +494,20 @@ export async function listQuestTodosImpl(deps: QuestTodoToolsDeps, input: ListQu
             return JSON.stringify({ ok: false, error: '`questId` is required.' });
         }
         let items = deps.store.listTodos(input.questId, input.file && input.file !== 'all' ? input.file : undefined);
+        // A reference entry is listed through its record, marked with the record's quest (tom_todo_model 7).
+        items = items.map((t) => {
+            const full = t.ref ? throughPointer(deps, input.questId, t) : undefined;
+            if (!full) { return t; }
+            return {
+                id: t.id, title: full.title, description: full.description, status: full.status, priority: full.priority, tags: full.tags,
+                ...(full.due ? { due: full.due } : {}),
+                ...(full.product ? { product: full.product } : {}),
+                ...(full.group_kind ? { group_kind: full.group_kind } : {}),
+                ref: t.ref, ...(full.recordQuest ? { recordQuest: full.recordQuest } : {}),
+                ...(full.refFindings ? { refFindings: full.refFindings } : {}),
+                sourceFile: t.sourceFile,
+            };
+        });
         if (input.status) {
             items = items.filter((t) => t.status === input.status);
         }
@@ -448,12 +534,12 @@ export const LIST_QUEST_TODOS_DESCRIPTION =
     '`tomAi_listSessionTodos`. `file: "all"` (default) aggregates across ' +
     'every `*.todo.yaml` file in the quest folder; pass a specific file name ' +
     '(e.g. `"todos.vscode_extension.todo.yaml"`) to scope to one. **`status`** ' +
-    '(`not-started` / `in-progress` / `blocked` / `decision-needed` / ' +
+    '(`not-started` / `in-progress` / `blocked` / `decision-needed` / `failed` / ' +
     '`completed` / `cancelled`) ' +
     'and **`tags`** (any-match) filter the result; **`overdue: true`** keeps the ' +
     'overdue todos (`due` before today, not completed / cancelled). Response is the **summary** ' +
     'shape (`id`, `title`, `description`, `status`, `priority`, `tags`, `due` and ' +
-    '`overdue: true` when it is, `profile` and `chat_variables` when set, `sourceFile`) — call `tomAi_getQuestTodo` for the full record including ' +
+    '`overdue: true` when it is, `profile`, `chat_variables`, `product` and `group_kind` when set, `sourceFile`); a reference entry is listed through its record (`ref`, `recordQuest`, `refFindings`) — call `tomAi_getQuestTodo` for the full record including ' +
     '`scope`, `references`, `dependencies`, `blocked_by`, `notes`, timestamps.';
 
 export const LIST_QUEST_TODOS_TOOL: SharedToolDefinition<ListQuestTodosInput> = {
@@ -498,8 +584,10 @@ export async function getQuestTodoImpl(deps: QuestTodoToolsDeps, input: GetQuest
             });
         }
         const partOf = deps.partOf?.(input.questId, input.todoId) ?? [];
+        // A reference entry answers its record's fields, marked with the record's quest (tom_todo_model 7).
+        const resolved = throughPointer(deps, input.questId, todo) ?? todo;
         // A todo with a date says whether it is overdue (derived, TD-21).
-        const dated = todo.due ? { ...todo, overdue: isTodoOverdue(todo, todayOf(deps)) } : todo;
+        const dated = resolved.due ? { ...resolved, overdue: isTodoOverdue(resolved, todayOf(deps)) } : resolved;
         // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's key
         return JSON.stringify({ ok: true, todo: partOf.length ? { ...dated, part_of: partOf } : dated }, null, 2);
     } catch (err) {
@@ -514,7 +602,7 @@ export const GET_QUEST_TODO_DESCRIPTION =
     '`dependencies`/`blocked_by`, `blocking` (the todos this one blocks, derived), `comprised_of` (a group todo\'s members, status `group`) and `part_of` (the groups it is a member of, derived), `decisions[]` (the open questions behind a ' +
     '`decision-needed` status), `on_done` (what happens when it is completed) and `filed_by` (who filed it), `notes`, `created`/`updated`/`completed_date`/' +
     '`completed_by` timestamps, `due` (the target date) with `overdue` (derived: passed and still open) and `due_reminded` (when its one reminder went out), and `sourceFile` (which YAML file holds the ' +
-    'item). Use this when you need the full record; `tomAi_listQuestTodos` ' +
+    'item), the release model\'s keys (`processes`, `product`, `release`, `release_phase`, `change_item`, `phases`, `on_event`, `spec`, ...); a reference entry answers its record\'s fields with `ref`, `recordQuest` (the record\'s quest) and `refFindings`. Use this when you need the full record; `tomAi_listQuestTodos` ' +
     'returns only the summary fields. Missing id surfaces structured ' +
     '`{ok: false, error: "..."}` with a pointer to `tomAi_listQuestTodos`.';
 
@@ -578,7 +666,7 @@ export interface CreateQuestTodoInput {
         remind?: TodoRepeat | null;
         reminders?: TodoReminderEntry[] | null;
         on_done?: TodoOnDone | null;
-    };
+    } & Omit<TodoReleaseModelFields, 'resources'> & { resources?: string[] | null };
 }
 
 /**
@@ -747,6 +835,11 @@ function unknownProfileWarning(deps: QuestTodoToolsDeps, profile: string | undef
     return `This window's configuration has no Anthropic profile "${profile}": the todo is stored with it, but queuing it here is refused until the profile exists (or the todo names another).`;
 }
 
+/** The resources written in the notation instead of the older forms given. */
+function mappedResourcesWarning(mapped: string[] | undefined): string | undefined {
+    return mapped?.length ? `Resources in an older form were written in the resource notation: ${mapped.join('; ')}.` : undefined;
+}
+
 /** Two warnings in one (either may be missing). */
 function joinWarnings(a: string | null | undefined, b: string | undefined): string | undefined {
     return [a, b].filter(Boolean).join(' ') || undefined;
@@ -757,7 +850,10 @@ export function createQuestTodoProblem(deps: QuestTodoToolsDeps, input: CreateQu
     if (!input.todo?.id) {
         return '`todo.id` is required — there are NO auto-id rules for quest todos. Pick a stable lowercase id like `add-auth-flow`.';
     }
+    if (input.todo.ref !== undefined) { return pointerCreateProblem(deps, input); }
     if (!input.todo?.description) { return '`todo.description` is required.'; }
+    const releaseModel = releaseModelWriteRefusal(input.todo) ?? releaseModelShapeError(input.todo) ?? normaliseTodoResources(input.todo.resources).error;
+    if (releaseModel) { return releaseModel; }
     const shapeError = validateNoBlocking(input.todo) ?? validateNoLastAnswer(input.todo) ?? validateNoFiledBy(input.todo) ?? validateTodoReferences(input.todo.references) ?? validateBlockedUntil(input.todo.blocked_until) ?? validateRepeat(input.todo.repeat) ?? validateRemind(input.todo as never) ?? roleRefusal(input.todo.role, deps.rolesDir?.()) ?? guidelinesRefusal(input.todo.guidelines, deps.aspectSections) ?? todoProfileShapeError(input.todo.profile) ?? todoChatVariablesError(input.todo.chat_variables) ?? validateOnDone(deps, input.questId, input.todo.on_done);
     if (shapeError) { return shapeError; }
     const idRefused = deps.idRefusal?.(String(input.todo.id));
@@ -768,18 +864,43 @@ export function createQuestTodoProblem(deps: QuestTodoToolsDeps, input: CreateQu
     return undefined;
 }
 
+/**
+ * Why a reference entry `{id, ref}` cannot be created: other keys, a malformed `ref`, an id other than the record's,
+ * a record that does not exist or is itself a reference entry, an id the quest already has.
+ */
+function pointerCreateProblem(deps: QuestTodoToolsDeps, input: CreateQuestTodoInput): string | undefined {
+    const why = pointerRefusal(input.todo as unknown as Record<string, unknown>);
+    if (why) { return why; }
+    const ref = parsePointerRef(input.todo.ref)!;
+    if (ref.quest === input.questId) { return `A reference entry stands for a todo of another quest; ${String(input.todo.ref)} is in this one.`; }
+    const record = deps.store.findById(ref.quest, ref.id);
+    if (!record) { return `The record ${String(input.todo.ref)} does not exist: a reference entry names a todo that is there.`; }
+    if (record.ref) { return `${String(input.todo.ref)} is itself a reference entry (to ${record.ref}): a reference entry names a record.`; }
+    if (deps.store.findById(input.questId, input.todo.id)) {
+        return `Todo "${input.todo.id}" already exists in quest "${input.questId}".`;
+    }
+    return undefined;
+}
+
 export async function createQuestTodoImpl(deps: QuestTodoToolsDeps, input: CreateQuestTodoInput): Promise<string> {
     try {
         const problem = createQuestTodoProblem(deps, input);
         if (problem) { return JSON.stringify({ ok: false, error: problem }); }
+        if (input.todo.ref !== undefined) {
+            const created = deps.store.create(input.questId, { id: input.todo.id, ref: input.todo.ref } as QuestTodoFull, input.file);
+            deps.onMutate?.();
+            return JSON.stringify({ ok: true, todo: created });
+        }
         // SCD203: computed BEFORE the create, so the proposed id is not in
         // the list it is being compared against.
-        const warning = joinWarnings(stemCollisionWarning(deps, input.questId, input.todo.id), unknownProfileWarning(deps, input.todo.profile));
-        const { guidelines, chat_variables: chatVariables, ...todo } = input.todo;
+        const resources = normaliseTodoResources(input.todo.resources);
+        const warning = joinWarnings(joinWarnings(stemCollisionWarning(deps, input.questId, input.todo.id), unknownProfileWarning(deps, input.todo.profile)), mappedResourcesWarning(resources.mapped));
+        const { guidelines, chat_variables: chatVariables, resources: _given, ...todo } = input.todo;
         const choices = normalizeAspectChoices(guidelines);
         const vars = normalizeTodoChatVariables(chatVariables);
         const created = deps.store.create(input.questId, {
             ...todo,
+            ...(resources.resources ? { resources: resources.resources } : {}),
             ...(choices ? { guidelines: choices } : {}),
             ...(vars ? { chat_variables: vars } : {}),
             status: input.todo.status ?? 'not-started',
@@ -792,7 +913,7 @@ export async function createQuestTodoImpl(deps: QuestTodoToolsDeps, input: Creat
 }
 
 export const CREATE_QUEST_TODO_DESCRIPTION =
-    'Create a quest todo in a `*.todo.yaml` (default `todos.<questId>.todo.yaml`). You pick `todo.id` (`<baseId>_<tomAi_generateIdPrefix>-<description>`); an id the todo schema\'s id pattern refuses (named in the error) or an existing id is refused, a reused id stem is only warned about (`warning`: renumber before a `<prefix>*` walk). **List the open questions in `decisions`** (`summary`, `decision_needed`) **and set `status: "decision-needed"`** (an open decision files it so anyway). `references` entries are objects (`{path}`, `{url}` or `{description}`); a bare string is rejected. `on_done`: what happens when it is completed (unblock sets its targets free then; targets of another quest are written `<quest>/<id>` and must exist; the instructions go to `quest` / `run`). `filed_by` is written from the call\'s context, never by you. `ok: true` is verified: the file is re-read and every field checked.' + DATES_AND_ORCHESTRATION_DOC;
+    'Create a quest todo in a `*.todo.yaml` (default `todos.<questId>.todo.yaml`). You pick `todo.id` (`<baseId>_<tomAi_generateIdPrefix>-<description>`); an id the todo schema\'s id pattern refuses (named in the error) or an existing id is refused, a reused id stem is only warned about (`warning`: renumber before a `<prefix>*` walk). **List the open questions in `decisions`** (`summary`, `decision_needed`) **and set `status: "decision-needed"`** (an open decision files it so anyway). `references` entries are objects (`{path}`, `{url}` or `{description}`); a bare string is rejected. `on_done`: what happens when it is completed (unblock sets its targets free then; targets of another quest are written `<quest>/<id>` and must exist; the instructions go to `quest` / `run`). `filed_by` is written from the call\'s context, never by you. `ok: true` is verified: the file is re-read and every field checked. Release model keys and refusals: doc/llm_tools.md; `{id, ref}` alone: a reference entry.' + DATES_AND_ORCHESTRATION_DOC;
 
 export const CREATE_QUEST_TODO_TOOL: SharedToolDefinition<CreateQuestTodoInput> = {
     name: 'tomAi_createQuestTodo',
@@ -811,6 +932,7 @@ export const CREATE_QUEST_TODO_TOOL: SharedToolDefinition<CreateQuestTodoInput> 
                 required: ['id', 'description'],
                 properties: {
                     id: { type: 'string', description: 'Model-chosen stable id. Lowercase, hyphen-separated by convention.' },
+                    ref: { type: 'string', description: 'With `id` alone: a reference entry to `<quest>/<id>` (its record).' },
                     description: { type: 'string' },
                     status: { type: 'string', enum: STATUS_ENUM, description: 'Default `not-started`. Use `decision-needed` when `decisions` are unanswered.' },
                     title: { type: 'string' },
@@ -831,6 +953,7 @@ export const CREATE_QUEST_TODO_TOOL: SharedToolDefinition<CreateQuestTodoInput> 
                     ...ON_DONE_SCHEMA,
                     ...GUIDELINES_SCHEMA,
                     ...CHAT_VARIABLES_SCHEMA,
+                    ...RELEASE_MODEL_SCHEMA,
                 },
             },
         },
@@ -879,7 +1002,7 @@ export interface UpdateQuestTodoInput {
         reminders?: TodoReminderEntry[] | null;
         /** Replaces the block as a whole; null removes it. */
         on_done?: TodoOnDone | null;
-    };
+    } & Omit<TodoReleaseModelFields, 'resources'> & { resources?: string[] | null };
 }
 
 // ---------------------------------------------------------------------------
@@ -940,12 +1063,19 @@ export async function updateQuestTodoImpl(deps: QuestTodoToolsDeps, input: Updat
         if (referencesError) {
             return JSON.stringify({ ok: false, error: referencesError });
         }
+        const releaseModel = releaseModelWriteRefusal(input.updates) ?? releaseModelShapeError(input.updates) ?? normaliseTodoResources(input.updates?.resources).error;
+        if (releaseModel) { return JSON.stringify({ ok: false, error: releaseModel }); }
         // Read before writing: the warning compares against what is replaced.
         const before = deps.store.findById(input.questId, input.todoId);
+        // A reference entry holds only `id` and `ref`: its fields are written into its record.
+        if (before?.ref) { return JSON.stringify({ ok: false, error: pointerWriteRefusal(input.questId, input.todoId, before.ref) }); }
+        const resources = input.updates?.resources === undefined ? {} : normaliseTodoResources(input.updates.resources);
         // `guidelines` null or {} removes them (an empty map is what the writer deletes).
-        const { guidelines, chat_variables: chatVariables, ...rest } = input.updates ?? {};
+        const { guidelines, chat_variables: chatVariables, resources: _given, ...rest } = input.updates ?? {};
         const updates = {
             ...rest,
+            // null removes them: the writer deletes a null key.
+            ...(input.updates?.resources !== undefined ? { resources: (input.updates.resources === null ? null : resources.resources) as string[] | undefined } : {}),
             ...(guidelines !== undefined ? { guidelines: normalizeAspectChoices(guidelines) ?? {} } : {}),
             // null or {} removes them (vscimpb174): the writer deletes what normalizes to nothing.
             ...(chatVariables !== undefined ? { chat_variables: normalizeTodoChatVariables(chatVariables) ?? ({} as TodoChatVariables) } : {}),
@@ -958,7 +1088,7 @@ export async function updateQuestTodoImpl(deps: QuestTodoToolsDeps, input: Updat
             });
         }
         deps.onMutate?.();
-        const warning = joinWarnings(replacementWarning(before, input.updates ?? {}), unknownProfileWarning(deps, input.updates?.profile));
+        const warning = joinWarnings(joinWarnings(replacementWarning(before, input.updates ?? {}), unknownProfileWarning(deps, input.updates?.profile)), mappedResourcesWarning(resources.mapped));
         return JSON.stringify({ ok: true, todo: updated, ...(warning ? { warning } : {}) });
     } catch (err) {
         return JSON.stringify({ ok: false, error: (err as Error).message });
@@ -966,7 +1096,7 @@ export async function updateQuestTodoImpl(deps: QuestTodoToolsDeps, input: Updat
 }
 
 export const UPDATE_QUEST_TODO_DESCRIPTION =
-    'Update fields of a quest todo. **Every field you pass REPLACES the stored value as a whole; nothing is merged or appended**: `notes` and `description` are overwritten, never appended to (send the old text plus the new); `tags`, `dependencies`, `blocked_by`, `blocked_until`, `references` and `decisions` replace the whole list; `scope` replaces the whole object, and so does `on_done`; an empty string or empty list removes the field. Fields you do not pass are kept. `blocking`, `last_answer` and `filed_by` cannot be set. `references` entries are objects; a bare string is rejected. Answers in `decisions[].decision` never change the status: a `decision-needed` todo leaves it only with an explicit `status`. A replacement keeping less than half of a `notes` / `description` text answers a `warning` quoting it. `status: completed` without `completed_date` writes the date of today, unless it has one.' + DATES_AND_ORCHESTRATION_DOC;
+    'Update fields of a quest todo. **Every field you pass REPLACES the stored value as a whole; nothing is merged or appended**: `notes` and `description` are overwritten, never appended to (send the old text plus the new); `tags`, `dependencies`, `blocked_by`, `blocked_until`, `references` and `decisions` replace the whole list; `scope` replaces the whole object, and so does `on_done`; an empty string or empty list removes the field. Fields you do not pass are kept. `blocking`, `last_answer` and `filed_by` cannot be set. `references` entries are objects; a bare string is rejected. Answers in `decisions[].decision` never change the status: a `decision-needed` todo leaves it only with an explicit `status`. A replacement keeping less than half of a `notes` / `description` text answers a `warning` quoting it. `status: completed` without `completed_date` writes the date of today, unless it has one. Release model keys and refusals: doc/llm_tools.md; a reference entry is refused.' + DATES_AND_ORCHESTRATION_DOC;
 
 export const UPDATE_QUEST_TODO_TOOL: SharedToolDefinition<UpdateQuestTodoInput> = {
     name: 'tomAi_updateQuestTodo',
@@ -1003,6 +1133,7 @@ export const UPDATE_QUEST_TODO_TOOL: SharedToolDefinition<UpdateQuestTodoInput> 
                     ...ON_DONE_SCHEMA,
                     ...GUIDELINES_SCHEMA,
                     ...CHAT_VARIABLES_SCHEMA,
+                    ...RELEASE_MODEL_SCHEMA,
                 },
             },
         },

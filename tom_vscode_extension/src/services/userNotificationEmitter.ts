@@ -121,8 +121,10 @@ export function subprocessSuggestedDraft(suggestions: ReadonlyArray<{ process: s
 }
 
 /** Why a todo is the user's: `decision-needed`, a user action, or neither. */
-export function userTodoReason(todo: { status?: unknown; user_action?: unknown }): 'decision-needed' | 'user action' | undefined {
+export function userTodoReason(todo: { status?: unknown; user_action?: unknown }): 'decision-needed' | 'failed' | 'user action' | undefined {
     if (todo.status === 'decision-needed') { return 'decision-needed'; }
+    // The failure event's routing until the release's release_master gets it (release_cycles 02b_rcy6): the user.
+    if (todo.status === 'failed') { return 'failed'; }
     if (todo.user_action === true) { return 'user action'; }
     return undefined;
 }
@@ -147,7 +149,7 @@ export function userTodoDraft(
         todo: { id: todo.id, quest, ...(previewValue(todo.title ?? todo.description, 70) ? { title: previewValue(todo.title ?? todo.description, 70) } : {}), fields: [] },
         user: {
             kind: reason,
-            title: `${reason === 'decision-needed' ? 'Decision needed in' : 'Your action in'} todo ${todo.id}${todo.title ? `: ${previewValue(todo.title, 80)}` : ''}`,
+            title: `${reason === 'decision-needed' ? 'Decision needed in' : reason === 'failed' ? 'Failed (replan it):' : 'Your action in'} todo ${todo.id}${todo.title ? `: ${previewValue(todo.title, 80)}` : ''}`,
             details: [...(open.length ? ['Open decisions:', ...open] : [])],
         },
     };

@@ -21,6 +21,8 @@ import { WsPaths } from '../utils/workspacePaths';
 import { currentProcessRun } from '../services/processRunContext';
 import { currentQueueItemId } from '../services/userWaits';
 import { deferTodoOnDone, runTodoOnDone, setTodoOnDonePorts } from '../services/todoOnDoneRunner';
+import { raiseTodoEvents, setTodoEventPorts } from '../services/todoEventRunner';
+import { unblockedStatus } from '../utils/todoOnDoneRun';
 import type { OnDoneTarget } from '../utils/todoOnDoneRun';
 
 function where(sourceFile: string | undefined): OnDoneTarget['where'] {
@@ -79,6 +81,7 @@ export function installTodoOnDone(): void {
         log: (line) => logQueue(line),
         today: () => todayLocalDate(),
     });
+    installTodoEvents();
     questTodo.setTodoCompletionHook((questId, todo) => {
         let queue: PromptQueueManager | undefined;
         try { queue = PromptQueueManager.instance; } catch { queue = undefined; }
@@ -93,4 +96,37 @@ export function installTodoOnDone(): void {
         const queuedBy = itemId ? queue?.queuedByOf(itemId) : undefined;
         void runTodoOnDone(questId, { ...todo, sourceFile: todo._sourceFile }, run, queuedBy ? { queuedBy } : {});
     });
+}
+
+/** The todo events' ports (services/todoEventRunner.ts) and the writer's event hook: every update raises them. */
+function installTodoEvents(): void {
+    const windowQuest = (): string | undefined => {
+        const q = WsPaths.getWorkspaceQuestId();
+        return q && q !== 'default' ? q : undefined;
+    };
+    setTodoEventPorts({
+        currentRun: () => currentProcessRun()?.run ?? ProcessStateStore.instance?.currentRun ?? 'default',
+        unblock: (quest, id) => {
+            const t = questTodo.findTodoById(quest, id);
+            if (!t || !['blocked', 'not-started', 'decision-needed', 'group'].includes(t.status)) { return; }
+            const next = unblockedStatus({ status: t.status, decisions: t.decisions, where: 'live', group: t.status === 'group' || (t.comprised_of ?? []).length > 0 });
+            if (next !== t.status) { questTodo.updateTodo(quest, id, { status: next }); }
+        },
+        send: async (quest, run, text) => {
+            if (quest === windowQuest()) {
+                await PromptQueueManager.instance.enqueueNext({ automatic: true, originalText: text, run, runIsExplicit: true });
+                return;
+            }
+            const me = liveQuestSendAccess.sender();
+            postInboxItem(liveQuestSendAccess, quest, {
+                text, ...(run && run !== 'default' ? { run } : {}), position: 'next',
+                from: { quest: windowQuest() ?? 'default', run: 'default', windowId: me.windowId, host: me.host || os.hostname(), sentAt: new Date().toISOString() },
+            });
+        },
+        // The user notification is emitted by the todo writer itself (userTodoDraft: `failed`); the release's
+        // release_master takes it over with the release routing (release_cycles 02b_rcy6).
+        routeFailed: (quest, todo) => logQueue(`[events] ${quest}/${todo.id} failed: the user is notified (no release routing yet)`),
+        log: (line) => logQueue(line),
+    });
+    questTodo.setTodoEventHook((quest, before, after) => { raiseTodoEvents(quest, before, after); });
 }

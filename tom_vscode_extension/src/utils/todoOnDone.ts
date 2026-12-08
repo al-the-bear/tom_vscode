@@ -42,6 +42,11 @@ export interface TodoOnDone {
     todos?: string[];
     action?: TodoOnDoneAction[];
     instructions?: string;
+    /**
+     * Always queued in the same quest and run, directly after the todo; for a group, the group-finished prompt
+     * (tom_todo_model 7, collab_execution part-leases). Carried here; queued by the walk.
+     */
+    finished_prompt?: string;
     notify_prompt?: string;
     report_to?: string;
 }
@@ -54,9 +59,9 @@ export interface TodoFiledBy {
     at?: string;
 }
 
-const ON_DONE_KEYS = ['quest', 'run', 'todos', 'action', 'instructions', 'notify_prompt', 'report_to'] as const;
+const ON_DONE_KEYS = ['quest', 'run', 'todos', 'action', 'instructions', 'finished_prompt', 'notify_prompt', 'report_to'] as const;
 const FILED_BY_KEYS = ['quest', 'run', 'session', 'todo', 'at'] as const;
-const STRING_KEYS = ['quest', 'run', 'instructions', 'notify_prompt', 'report_to'] as const;
+const STRING_KEYS = ['quest', 'run', 'instructions', 'finished_prompt', 'notify_prompt', 'report_to'] as const;
 
 /** A target todo: its quest and id. */
 export interface TodoRef { quest: string; id: string }
@@ -213,6 +218,7 @@ export function normaliseOnDone(value: TodoOnDone | undefined | null): TodoOnDon
     const actions = (value.action ?? []).filter((a) => (TODO_ON_DONE_ACTIONS as readonly string[]).includes(a));
     if (actions.length) { out.action = [...new Set(actions)]; }
     if (value.instructions?.trim()) { out.instructions = value.instructions; }
+    if (value.finished_prompt?.trim()) { out.finished_prompt = value.finished_prompt; }
     if (value.notify_prompt?.trim()) { out.notify_prompt = value.notify_prompt; }
     if (value.report_to?.trim()) { out.report_to = value.report_to.trim(); }
     return Object.keys(out).length ? out : undefined;

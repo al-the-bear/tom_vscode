@@ -71,6 +71,7 @@ const CENSUS = [
     'questTodoManager.ts: renameQuestTodo → saveDocument(source)',
     'questTodoManager.ts: renameQuestTodo → saveDocument(source)',
     'questTodoManager.ts: renameQuestTodo → saveDocument(target)',
+    'questTodoManager.ts: retargetPointers → saveDocument(file)',
     'questTodoManager.ts: rewriteTodoReferences → saveDocument(file)',
     'questTodoManager.ts: updateTodo → saveDocument(filePath)',
     'questTodoManager.ts: updateTodoInFile → saveDocument(filePath)',
