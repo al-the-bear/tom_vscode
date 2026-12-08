@@ -108,6 +108,7 @@ import { registerPrerequisitesEditor } from './handlers/prerequisitesEditor-hand
 import { registerProcessEditor } from './handlers/processEditor-handler';
 import { registerProcessTemplateEditor } from './handlers/processTemplateEditor-handler';
 import { registerQuestManagementView } from './handlers/questManagement-handler';
+import { registerProductManagementView } from './handlers/productManagement-handler';
 import { registerGroupPromptEditor } from './handlers/groupPromptEditor-handler';
 import { AnthropicHandler } from './handlers/anthropic-handler';
 import { TwoTierMemoryService } from './services/memory-service';
@@ -530,6 +531,7 @@ export async function activate(context: vscode.ExtensionContext) {
     // @TOM MANAGEMENT › QUEST MANAGEMENT: the quests (folders, _ai/quest_repos/ descriptors) and this workspace's picks (the AI Workspace Quests editor merged into it)
     stepStart = performance.now();
     registerQuestManagementView(context);
+    registerProductManagementView(context);
     timeStep('questManagement', stepStart);
 
     // @TOM INFO › NOTIFICATIONS: queue and todo events of every window on this machine

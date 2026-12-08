@@ -159,6 +159,11 @@ export const AVAILABLE_LLM_TOOLS = [
     'tomAi_listProjects',
     'tomAi_listRepositories',
     'tomAi_listDocuments',
+    // A quest's products (01b_rcy3)
+    'tomAi_listProducts',
+    'tomAi_createProduct',
+    'tomAi_updateProduct',
+    'tomAi_moveProduct',
     // Session todos
     'tomAi_addSessionTodo',
     'tomAi_listSessionTodos',

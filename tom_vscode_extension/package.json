@@ -129,6 +129,11 @@
         "category": "@Tom"
       },
       {
+        "command": "tomAi.showProductManagement",
+        "title": "@T: Product Management",
+        "category": "@Tom"
+      },
+      {
         "command": "tomAi.refreshProjectListing",
         "title": "@T: Refresh Project Listing",
         "category": "@Tom"
@@ -703,6 +708,12 @@
           "id": "tomAi.questManagement",
           "name": "QUEST MANAGEMENT",
           "icon": "$(repo)"
+        },
+        {
+          "type": "webview",
+          "id": "tomAi.productManagement",
+          "name": "PRODUCT MANAGEMENT",
+          "icon": "$(package)"
         }
       ]
     },

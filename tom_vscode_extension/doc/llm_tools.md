@@ -426,6 +426,10 @@ shows, else `default`.
 | --- | --- | :-: | :-: | :-: | :-: |
 | `tomAi_listProjects` | The projects as the build tools see them, from `buildkit :projects --all --json` in the workspace root and in every nested buildkit workspace below it (merged; `nested` says how each was listed), every project of the tree: `{id, name, path, absolutePath, language, type, natures, version?, description?}`. Optional filters `under`, `language`, `type`, `name` and `compact: true` (each entry `{id, path, type}`; with any of them the answer adds `total`); `refresh: true` lists now instead of the listing every window shares (5 minutes, listed again when a project file appears or goes). buildkit is looked for in turn — `bridge.executables.buildkit`, `bridge.binaryPath` (passed with a note when its `${env:…}` variable is unset, as in a VS Code started from the Dock), the workspace's binaries layer, `$TOM_BINARY_PATH/<platform>/`, PATH (never `~/.tom/bin`). Without one, or when it cannot list (a buildkit before tom_build_kit 1.19.0 has no `:projects`), the extension's JavaScript port of the same rules lists them (`discoveredFrom` says so; `fallback` `{kind, reason, searched, binary?, buildkitError?, hint}`), and a notification once per reason shows the diagnostic and how to fix it. | ✅ | ✅ | ✅ | ✅ |
 | `tomAi_listRepositories` | The repositories of the Tom root's `repos.yaml`: `{path, name, url, kind, branch?, pin?, cloned, workspaceFolder?, projects?}` per entry of its `repos:` list — `kind` and `under` filters, `includeProjects` adds the buildkit project ids inside each (the Tom root and every nested buildkit workspace inside a repository listed; `projectRoots`, `projectsErrors` per root). Without repos.yaml `{ok: false, error, file}`. Read-only (MCP read-only floor). | ✅ | ✅ | ✅ | ✅ |
+| `tomAi_listProducts` | A quest's products (its `quest.yaml` `products`) with folder, repository, folder state, projects, releases, candidates count, release todos, findings and whether each may be removed; `questId` default this window's quest, `"*"` every quest. Read-only. | ✅ | ✅ | ✅ | ✅ |
+| `tomAi_createProduct` | Add a product to a quest (`id`, `name`, `description`, `folder`, `projects`; `createFolder` makes `releases/` and a `README.md`). Refused: a duplicate id, a folder outside the quest's repositories, a folder in use. | ✅ | ✅ | ✅ | ✅ |
+| `tomAi_updateProduct` | Change a product's name, description, folder or projects; refused when the record changed since `expectedRevision`. | ✅ | ✅ | ✅ | ✅ |
+| `tomAi_moveProduct` | Move a product and its todos (its own, its candidates group, its release todos) to another quest; reference entries follow. Refused while a release is in work, and when the target has the id. | ✅ | ✅ | ✅ | ✅ |
 | `tomAi_listDocuments` | Files in a document category: `prompts` (the active quest's saved prompts, `_ai/quests/<quest>/prompt`; `exists: false` in a window without a quest), `roles` (`_ai/roles`), `guidelines`. | ✅ | ✅ | ✅ | ✅ |
 
 ### 4.14 Issues (bottom-panel WS tab, Issues subpanel)
@@ -1642,6 +1646,41 @@ The answer is `{ok, root, file, count, repositories}`, and with a filter the `ki
 **Refused:** no repos.yaml at the root (`{ok: false, error, file}`, `file` the path looked at), no workspace open, a file that does not parse or has no `repos:` list, an unknown `kind`. An entry without `path`, `url` or `kind` is left out and named in `skipped`.
 
 **The workspace map in `tomAi_getWorkspaceInfo`:** `include: ["repos"]` adds `repos`, the same file unfiltered, for finding one's way around the tree: `{file, root, count, repositories, skipped?}`. `root` is the root repository itself, `{path: ".", url, branch, description, cloned: true, absolutePath}` from the file's `root:` record; `repositories` are the entries with the fields above (no `projects`). Without repos.yaml, or without a workspace, `repos` is `null`; a file that does not parse or has no `repos:` list answers `{file, error}`.
+
+### `tomAi_listProducts`
+
+A quest's **products** are the entries of `products:` in its record `_ai/quests/<quest>/quest.yaml` (`{id, name, description?, folder?, projects?}`, `utils/questProducts.ts`); a product is addressed `<product>@<quest>`, a bare `<product>` meaning this window's quest. Every write keeps the record's comments and order. PRODUCT MANAGEMENT (@TOM MANAGEMENT) is the view on the same operations.
+
+**`tomAi_listProducts {questId?}`** answers `{ok, quests, count, products, revision?}`; `questId` defaults to this window's quest, `"*"` lists every quest (then no `revision`). Each product:
+
+| Field | Holds |
+| --- | --- |
+| `ref`, `quest`, `id`, `name`, `description` | Who it is. |
+| `folder`, `absoluteFolder` | The product folder, relative to the Tom root, and made absolute. |
+| `repository` | `{path, cloned}`: the repository of the root's `repos.yaml` the folder lies in (the deepest), and whether it is cloned here. |
+| `projects` | Buildkit project ids. |
+| `folderState`, `folderStateLabel` | `notSet`, `missing`, `empty`, `oldLayout` (today's layout: `documents/` with `*.tomspecs.yaml`), `releaseLayout` (`releases/<version>/` folders), `other`. |
+| `releases` | The `releases/<version>/` folder names, by version. |
+| `candidates` | The members of its candidates group(s) (`group_kind: candidates`, `product` naming it). |
+| `releaseTodos` | `{total, inWork}`: the release todos naming it (`group_kind: release`), and those still in work (open, and a process of it, or none yet, not completed). |
+| `findings` | `[{code, severity, message}]`: `folderMissing` (error), `outsideQuestRepositories` (error; the quest's `repositories` hold no part of the folder), `repositoryNotCloned` (warning), `folderInUse` (error: another product of any quest has it), `oldLayout` (information: the spec root migration moves it into `releases/1.0.0/`), `codeInFolder` (warning: a listed project lies at or below the folder; allowed), `unknownProject` (warning: a `projects` entry the quest's project listing does not have). |
+| `removable`, `notRemovable` | Whether PRODUCT MANAGEMENT's *Remove* is allowed (no releases, no release todos, no candidates), and why not. |
+
+`revision` is the record's, for `expectedRevision`.
+
+### `tomAi_createProduct`
+
+**`tomAi_createProduct {questId?, id, name, description?, folder?, projects?, createFolder?}`** adds the entry (`id`: lower case, digits and `_`, starting with a letter). `createFolder: true` creates the folder with `releases/` and a `README.md` naming the product and the layout, and nothing else; the answer's `note` says to commit it in its repository. Refused, nothing written: a bad id (`invalidProduct`), an id the quest has (`duplicateProduct`), a folder outside the quest's repositories (`outsideQuestRepositories`), a folder another product has (`folderInUse`). Answers `{product, revision, findings, createdFolder?, note?}`.
+
+### `tomAi_updateProduct`
+
+**`tomAi_updateProduct {product, name?, description?, folder?, projects?, expectedRevision?}`** replaces what is given (`""` removes the description or the folder, `[]` the projects). Refused: a record changed since `expectedRevision` (`recordChanged`), a new folder outside the quest's repositories or in use, an unknown product. Answers `{product, revision, findings}`.
+
+### `tomAi_moveProduct`
+
+**`tomAi_moveProduct {product, toQuest}`** writes the entry into the target quest's record, moves the product's todos there with the todo transfer of `tomAi_transferTodos` (every todo whose `product` names it or whose `release` is one of its releases: its own todos, its candidates group, its release todos), so reference entries in other quests point at the new quest, and then removes the entry from the source. Refused: a release of the product in work (`releaseInWork`, naming the release todos), the target holding the id (`duplicateProduct`), the same quest (`sameQuest`). Answers `{product, from, movedTodos, skippedTodos?, findings}` (the findings in the new quest, e.g. a folder outside its repositories).
+
+**Removing and restoring** are PRODUCT MANAGEMENT's actions, not tools: *Remove* (only when `removable`) writes the entry into the product's folder as `product-deleted.yaml` (`{quest, removed_at, product}`) and removes it from the record, the folder staying; *Restore product…* reads that file back into a quest (the one it came from, else the quest shown) and deletes it.
 
 ### `tomAi_listPromptPairs`
 

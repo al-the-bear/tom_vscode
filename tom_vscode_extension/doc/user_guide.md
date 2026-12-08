@@ -409,6 +409,45 @@ todo guard (its pre-commit hook) accepts the commit: the quest's todo files
 leave `_ai` whole, which it does not count as erasing todos; anything else the
 commit carried would be judged as in every `_ai` commit.
 
+### PRODUCT MANAGEMENT
+
+The view **PRODUCT MANAGEMENT** in the **@TOM MANAGEMENT** side bar, below QUEST MANAGEMENT (also
+`@T: Product Management`), lists a quest's **products** and changes them. A product is what has a specification and
+releases (Tom UAM is the product `tom_uam`); it is an entry of the quest's record `quest.yaml` and is addressed
+`<product>@<quest>`. A quest may have several products, or none.
+
+**The list** shows the window quest's products; the quest picker at the top shows another quest's. Per product:
+
+- its name and `<product>@<quest>` (a click selects the product for this window), and its description;
+- its **folder** (relative to the root), the repository of `repos.yaml` it lies in (*not cloned here* when it is not),
+  and the folder's state: *not set*, *missing*, *empty*, *today's layout, not migrated* (`documents/` with the
+  specifications), *release layout* (`releases/<version>/` folders) or *neither layout*;
+- its **projects** (buildkit project ids), its **releases** (the `releases/<version>/` folders, by version) and its
+  **candidates** (the members of its candidates group);
+- the findings of the check: the folder missing, outside the quest's repositories, in a repository not cloned here, in
+  use by another product, in today's layout (the migration moves it into `releases/1.0.0/` later), holding code (a
+  warning; allowed), and projects the project listing does not have.
+
+A quest without products shows *no products*.
+
+**The actions** (each selects the product for this window):
+
+- **New product…**: the id, the name, a description, the projects (picked from the quest's project listing), then the
+  folder: a new folder proposed beside the first project chosen (`<product>_specs`, editable), a new folder elsewhere,
+  an existing folder, or none. A new folder gets `releases/` and a `README.md` naming the product and the layout;
+  commit it in its repository yourself.
+- **Edit** (name, description, folder) and **Projects…** (the picker, with the product's projects checked).
+- **Todos**, **Release planning** and **Start release…**: shown once those features are installed.
+- **Open folder**: reveals the folder in the Explorer.
+- **Move to quest…**: the product and its todos (the todos naming it, its candidates group, its release todos) move to
+  another quest; reference entries follow. Refused while a release of it is in work.
+- **Remove**: only for a product without releases and candidates (otherwise disabled, its tooltip says why). The entry
+  is written into the product's folder as `product-deleted.yaml`, then removed from `quest.yaml`; the folder stays.
+- **Restore product…**: pick the folder of a removed product (it holds `product-deleted.yaml`); the product goes back
+  into the quest it came from (else the quest shown), and the file is removed.
+
+The view follows changes of the quests' `quest.yaml` by itself; **Refresh** checks the folders again.
+
 ### Guidelines Panel
 
 The Guidelines panel in @WS provides a document browser for the guidelines. Features:
@@ -662,7 +701,7 @@ The side bars, each with its own Activity Bar icon:
 - **@TOM WS** — the workspace's: VS Code Notes, Workspace Notes, Workspace Todos, Quest Notes;
 - **@TOM VSC** — this window: Resources, Prerequisites, Tool Use;
 - **@TOM INFO** — what is directed at you and the events: User Notifications, Notifications;
-- **@TOM MANAGEMENT** — Quest Management (`@T: Focus @TOM MANAGEMENT Sidebar`);
+- **@TOM MANAGEMENT** — Quest Management, Product Management (`@T: Focus @TOM MANAGEMENT Sidebar`);
 - **@TOM TODO** — Todo (across quests) and Quest Todos (the window quest's, as in @TOM, with its own filter, sort, scope and scroll);
 - **@TOM PRODUCT** and **@TOM RELEASE** — shown once their views come (product todos, the releases).
 

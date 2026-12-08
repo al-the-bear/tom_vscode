@@ -82,6 +82,7 @@
 **@TOM MANAGEMENT** (`tomAi.tomManagementSidebar.focus`):
 
 - QUEST MANAGEMENT (`tomAi.questManagement`) — below
+- PRODUCT MANAGEMENT (`tomAi.productManagement`) — below
 
 **@TOM PRODUCT** and **@TOM RELEASE**: shown once their views are there (PRODUCT TODOS, the release views).
 
@@ -234,6 +235,14 @@
   Unpick / All quests for `_ai/workspaces/<workspace>.yaml` (the workspace's
   quests, which the quest choosers and `tomAi_listQuests` offer first); Check
   and fix of quest folders, registry, picks and the generated ignore block.
+- **PRODUCT MANAGEMENT** (@TOM MANAGEMENT; `tomAi.showProductManagement`, @T: Product
+  Management): a quest's products (quest picker; default the window's quest) with
+  folder, repository (cloned or not), folder state, projects, releases, candidates
+  and findings; New product… (folder proposed beside the first project, created with
+  `releases/` and README.md), Edit, Projects…, Open folder, Move to quest…, Remove
+  (only without releases and candidates; the entry kept in the folder as
+  `product-deleted.yaml`), Restore product…; Todos, Release planning and Start
+  release… once their commands exist. Every action selects the product for the window.
 - **The quest overview** opens in the MD Browser the first time a quest's
   window opens on a machine (globalState `tomAi.questOverview.shown`).
 

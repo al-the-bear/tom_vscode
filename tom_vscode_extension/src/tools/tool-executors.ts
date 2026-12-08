@@ -392,6 +392,7 @@ export const MEMORY_LIST_TOOL: SharedToolDefinition<MemoryListInput> = {
 
 import { CHAT_ENHANCEMENT_TOOLS } from './chat-enhancement-tools';
 import { LIST_REPOSITORIES_TOOL, listWindowTreeProjects, liveRepositorySource, workspaceRepos } from './repository-tools';
+import { PRODUCT_TOOLS } from './product-tools';
 import {
     EDITOR_CONTEXT_TOOLS,
     GET_WORKSPACE_INFO_TOOL as GET_WORKSPACE_INFO_DEF,
@@ -1255,6 +1256,7 @@ export const ALL_SHARED_TOOLS: SharedToolDefinition<any>[] = [
     // --- Families defined in dedicated files ---
     ...CHAT_ENHANCEMENT_TOOLS,  // quest/session todos, notify, queue, timed, templates
     LIST_REPOSITORIES_TOOL,     // the repositories of the root's repos.yaml (read-only)
+    ...PRODUCT_TOOLS,           // listProducts, createProduct, updateProduct, moveProduct (01b_rcy3)
     ...EDITOR_CONTEXT_TOOLS,    // getWorkspaceInfoFull, getActiveEditor, getOpenEditors
     ...MD_BROWSER_TOOLS,        // listMdBrowserPanels
     ...DIAGNOSTICS_TOOLS,       // getProblems, getOutputChannel, getTerminalOutput

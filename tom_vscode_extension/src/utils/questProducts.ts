@@ -252,6 +252,39 @@ export function writeQuestProduct(questsRoot: string, quest: string, product: Qu
     return { ok: true, file, created, revision: recordRevision(out) };
 }
 
+/**
+ * Remove one product from a quest's record, keeping the file's comments and order; the last one removes `products`.
+ * Answers the removed entry. Refused, nothing written: an unknown id (`invalidProduct`), a record that is missing or
+ * does not read, a file changed since `expectedRevision` (`recordChanged`).
+ */
+export function removeQuestProduct(questsRoot: string, quest: string, id: string, opts: { expectedRevision?: string } = {}):
+    | { ok: true; file: string; removed: QuestProduct; revision: string }
+    | { ok: false; code: ProductWriteRefusal; error: string } {
+    const file = recordFile(questsRoot, quest);
+    let text: string;
+    try { text = fs.readFileSync(file, 'utf8'); } catch { return { ok: false, code: 'noRecord', error: `Quest ${quest} has no record (_ai/quests/${quest}/${QUEST_RECORD_FILE}).` }; }
+    if (opts.expectedRevision && opts.expectedRevision !== recordRevision(text)) {
+        return { ok: false, code: 'recordChanged', error: `_ai/quests/${quest}/${QUEST_RECORD_FILE} changed since it was read: read it again.` };
+    }
+    const doc = parseDocument(text);
+    const seq = doc.errors.length || !isMap(doc.contents) ? undefined : doc.get('products', true);
+    if (!seq || !isSeq(seq)) { return { ok: false, code: 'invalidProduct', error: `Quest ${quest} has no product "${id}".` }; }
+    const items = (seq as YAMLSeq).items;
+    const at = items.findIndex((i) => isMap(i) && (i as YAMLMap).get('id') === id);
+    const removed = at >= 0 ? asProduct((items[at] as YAMLMap).toJSON()) : undefined;
+    if (!removed) { return { ok: false, code: 'invalidProduct', error: `Quest ${quest} has no product "${id}".` }; }
+    items.splice(at, 1);
+    if (items.length === 0) { doc.delete('products'); }
+    const out = doc.toString({ indentSeq: indentSeqOf(text) });
+    fs.writeFileSync(file, out, 'utf8');
+    return { ok: true, file, removed, revision: recordRevision(out) };
+}
+
+/** The record's revision now; undefined without a record. */
+export function questRecordRevision(questsRoot: string, quest: string): string | undefined {
+    try { return recordRevision(fs.readFileSync(recordFile(questsRoot, quest), 'utf8')); } catch { return undefined; }
+}
+
 /** Whether a YAML text indents its block sequences (`key:\n  - x`) or not (`key:\n- x`). */
 function indentSeqOf(text: string): boolean {
     return !/^( *)[^\s#-][^\n]*:\n\1- /m.test(text);
