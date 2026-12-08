@@ -160,8 +160,9 @@ abstract final class TodoWire {
         take('$key', value);
       }
     }
-    // The schema makes `title` optional, the model does not.
-    fields['title'] ??= fields['id'];
+    // The schema makes `title` optional, the model does not. A reference
+    // entry (`id` and `ref` only) has no title of its own: its record has.
+    if (!fields.containsKey('ref')) fields['title'] ??= fields['id'];
 
     return TodoEntry(
       todo: TomItem.fromMap(fields),

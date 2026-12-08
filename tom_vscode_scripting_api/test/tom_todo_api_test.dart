@@ -17,11 +17,17 @@
 ///   TODOAPI-9 the published floor admits no tom_todo_model before 1.2.0: the
 ///             extension writes `blocking` (1.2.0) and `user_action` (1.1.0),
 ///             which an older model reads as unknown keys
+///   TODOAPI-10 a todo file with every key of the release model (tom_todo_model
+///             7.0.0: a release todo with a release phase todo, a reference
+///             entry, `processes`, an issue item, a todo in status `failed`)
+///             is read without a refusal or an unknown key
 library;
 
 import 'dart:io';
 
 import 'package:test/test.dart';
+import 'package:tom_todo_model/tom_todo_model.dart'
+    show TomItemType, TomTodoFile, TomTodoGroupKind;
 import 'package:tom_vscode_scripting_api/tom_vscode_scripting_api.dart';
 
 class _FakeAdapter implements VSCodeAdapter {
@@ -341,5 +347,33 @@ void main() {
       reason:
           'declared ^${floor.join('.')}; 2.0.0 carries repeated todos (`waiting-for-repeat`, `repeat`)',
     );
+  });
+
+  test('TODOAPI-10: every key of the release model is read', () {
+    final file = TomTodoFile.parse(
+      File('test/fixtures/release_model.todo.yaml').readAsStringSync(),
+    );
+    expect(file.entries.map((e) => e.error), everyElement(isNull));
+    final entries = [
+      for (final e in file.entries)
+        TodoWire.fromBridge({
+          ...e.raw,
+          '_sourceFile': 'todos.tom_uam.todo.yaml',
+        }),
+    ];
+    expect(entries.map((e) => e.unknownFields), everyElement(isEmpty));
+    final byId = {for (final e in entries) e.todo.id: e.todo};
+    expect(byId['rel1']!.workflow!.groupKind, TomTodoGroupKind.release);
+    expect(byId['relph1']!.workflow!.releasePhase, 'gate2');
+    expect(byId['01b_rel4_alek-tenant-export-api']!.isPointer, isTrue);
+    expect(TodoWire.toBridge(byId['01b_rel4_alek-tenant-export-api']!), {
+      'id': '01b_rel4_alek-tenant-export-api',
+      'ref': 'tom_core/01b_rel4_alek-tenant-export-api',
+    });
+    expect(byId['w1']!.status, TomTodoStatus.failed);
+    expect(byId['w1']!.workflow!.processes.single.status, 'refused');
+    expect(byId['UAM-alghAb']!.types(), {TomItemType.issue});
+    expect(byId['UAM-alghAb']!.issue!.severity, 'high');
+    expect(byId['cand1']!.workflow!.groupKind, TomTodoGroupKind.candidates);
   });
 }

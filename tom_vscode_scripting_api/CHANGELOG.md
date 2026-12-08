@@ -1,3 +1,11 @@
+## 9.1.0
+
+- `tom_todo_model` ^7.0.0, up from ^6.1.0: the release model's keys, reference
+  entries, the issue item and the status `failed` are read instead of
+  refused (`TomTodoStatus`, re-exported, has the value `failed`).
+- `TodoWire.fromBridge` leaves a reference entry (`id` and `ref` only)
+  without a title: the record has it.
+
 ## 9.0.1
 
 - `tom_todo_model` ^6.1.0, up from ^4.1.0: a todo's `guidelines` hold

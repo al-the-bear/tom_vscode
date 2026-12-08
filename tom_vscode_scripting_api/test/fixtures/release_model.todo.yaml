@@ -1,0 +1,102 @@
+# A todo file with every key of tom_todo_model 7.0.0's release model
+# (TODOAPI-10): a consumer reads it without refusing anything.
+quest: tom_uam
+todos:
+  - id: rel1
+    title: Release tom_uam 1.1.0
+    description: The release todo. DONE WHEN released.
+    status: group
+    product: tom_uam
+    release: tom_uam@1.1.0
+    group_kind: release
+    work_type: release_cycle
+    comprised_of: [relph1]
+    revisioning_mode: releasebranch-strict
+    review: review
+    guidelines:
+      dart: packages
+    guidelines_text: Keep the API stable.
+    on_done:
+      instructions: Report the release.
+      finished_prompt: The release group is finished.
+    processes:
+      - process: release_cycle
+        run: uam
+        position:
+          levels:
+            - {process: release_cycle, phase: plan, step: scope}
+        variables:
+          process-subject: Release tom_uam 1.1.0
+        history:
+          - {position: plan/scope, at: "2026-12-08T09:00+01:00", by: agent}
+  - id: relph1
+    title: Gate 2 dependencies
+    description: The release phase todo. DONE WHEN the dependencies are in.
+    status: group
+    group_kind: release_phase
+    release_phase: gate2
+    comprised_of: [01b_rel4_alek-tenant-export-api, w1]
+    phases:
+      - [01b_rel4_alek-tenant-export-api]
+      - [w1]
+  - id: 01b_rel4_alek-tenant-export-api
+    ref: tom_core/01b_rel4_alek-tenant-export-api
+  - id: w1
+    title: Export tenants
+    description: A planned todo. DONE WHEN exported.
+    status: failed
+    product: tom_uam
+    change_item: tom_uam@1.1.0#CI-3
+    work_analysis: Extend the export handler.
+    origin_correlation_id: UAM-alghAb
+    internal_correlation_id: corr-12
+    remind_target: tom_uam/default
+    remind_prompt: Check the export.
+    resources: [git://github.com/al-the-bear/tom_uam#tom_uam_server/lib/]
+    spec:
+      provider: tom_core
+      form: negotiation
+      interface: TenantExport
+      neededBy: {changeItems: [tom_uam@1.1.0#CI-3], stages: [gate2]}
+      changeItems: [tom_core@2.0.0#CI-1]
+      generated:
+        - {todo: tom_core/01b_rel4_alek-tenant-export-api, flow: negotiation, flowStatus: refused, status: failed}
+    on_event:
+      - {when: flow, flow: negotiation, to: refused, action: [notify], instructions: Replan the export.}
+      - {when: member_added, action: dependency_update}
+    processes:
+      - process: negotiation
+        owner: tom_core
+        status: refused
+        history:
+          - {status: sent, at: "2026-12-07"}
+          - {status: refused, at: "2026-12-08T08:00Z", by: user}
+  - id: UAM-alghAb
+    item_types: [issue]
+    title: Export fails on empty tenants
+    description: An issue. DONE WHEN closed.
+    status: in-progress
+    processes:
+      - {process: issue, status: testing}
+    issue:
+      severity: high
+      reporter: {login: al-the-bear}
+      report: {repo: al-the-bear/tom_uam, number: 42, url: "https://github.com/al-the-bear/tom_uam/issues/42"}
+      labels: [bug]
+      context: Tenant export
+      expected: An empty file
+      root_cause: A null list
+      resolution: Fixed in CI-3
+      candidate: tom_uam/cand1
+      change_items: [tom_uam@1.1.0#CI-3]
+      tests:
+        - {project: tom_uam_server, module: export, ids: [EXP-4], scanned: "2026-12-08T10:00Z", spec_sections: [FRE-REQU-EXPORT]}
+      mirror: {status: testing, at: "2026-12-08T10:00+01:00"}
+      migrated_from: {repo: al-the-bear/tom_uam, number: 42, ids: [uam42]}
+  - id: cand1
+    title: Candidates of tom_uam
+    description: The candidates group. DONE WHEN empty.
+    status: group
+    group_kind: candidates
+    product: tom_uam
+    comprised_of: [UAM-alghAb]
