@@ -51,6 +51,8 @@
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- field names are the todo schema's YAML keys (snake_case) */
+import { scopeProjectNames, scopeProjectsWarning, type TodoScopeProjects } from '../utils/todoScopeProjects';
+import type { WorkspaceProject } from '../services/workspaceProjects';
 import { SharedToolDefinition } from './shared-tool-registry';
 // Type-only imports — erased at compile time, so this module stays free of the
 // `vscode` runtime import that `questTodoManager` carries.
@@ -210,6 +212,12 @@ export interface QuestTodoToolsDeps {
      * lives in and the findings (`<code>: <message>`); unset: pointers are answered as written.
      */
     resolvePointer?(questId: string, todoId: string): { record?: QuestTodoFull; recordQuest?: string; findings: string[] };
+    /**
+     * The projects of the workspace folder `questId` is bound to (services/questProjects.ts) and that folder, which a
+     * todo's `scope.projects` / `scope.project` names are checked against (a warning, never a refusal); unset or
+     * undefined (no listing): not checked.
+     */
+    questProjects?(questId: string): Promise<{ root: string; projects: readonly WorkspaceProject[] } | undefined>;
 }
 
 /** A reference entry answered through its record: the record's fields, the entry's `id` and `ref`, the record's quest. */
@@ -840,6 +848,14 @@ function mappedResourcesWarning(mapped: string[] | undefined): string | undefine
     return mapped?.length ? `Resources in an older form were written in the resource notation: ${mapped.join('; ')}.` : undefined;
 }
 
+/** The scope's project names the quest's listing does not have, or has more than once (01a_cex8): a warning. */
+async function scopeProjectsCheckWarning(deps: QuestTodoToolsDeps, questId: string, scope: unknown): Promise<string | undefined> {
+    if (!deps.questProjects || scopeProjectNames(scope as TodoScopeProjects).length === 0) { return undefined; }
+    let listing: { root: string; projects: readonly WorkspaceProject[] } | undefined;
+    try { listing = await deps.questProjects(questId); } catch { return undefined; }
+    return listing ? scopeProjectsWarning(scope as TodoScopeProjects, listing.projects, listing.root) : undefined;
+}
+
 /** Two warnings in one (either may be missing). */
 function joinWarnings(a: string | null | undefined, b: string | undefined): string | undefined {
     return [a, b].filter(Boolean).join(' ') || undefined;
@@ -894,7 +910,10 @@ export async function createQuestTodoImpl(deps: QuestTodoToolsDeps, input: Creat
         // SCD203: computed BEFORE the create, so the proposed id is not in
         // the list it is being compared against.
         const resources = normaliseTodoResources(input.todo.resources);
-        const warning = joinWarnings(joinWarnings(stemCollisionWarning(deps, input.questId, input.todo.id), unknownProfileWarning(deps, input.todo.profile)), mappedResourcesWarning(resources.mapped));
+        const warning = joinWarnings(
+            joinWarnings(joinWarnings(stemCollisionWarning(deps, input.questId, input.todo.id), unknownProfileWarning(deps, input.todo.profile)), mappedResourcesWarning(resources.mapped)),
+            await scopeProjectsCheckWarning(deps, input.questId, input.todo.scope),
+        );
         const { guidelines, chat_variables: chatVariables, resources: _given, ...todo } = input.todo;
         const choices = normalizeAspectChoices(guidelines);
         const vars = normalizeTodoChatVariables(chatVariables);
@@ -986,6 +1005,8 @@ export interface UpdateQuestTodoInput {
         decisions?: TodoDecision[];
         /** Replaces the list; each entry an object (see `validateTodoReferences`). */
         references?: QuestTodoFull['references'];
+        /** Replaces the scope as a whole; its project names are checked against the quest's listing (a warning). */
+        scope?: QuestTodoFull['scope'];
         execution_role?: string;
         qa_role?: string;
         orchestration_role?: string;
@@ -1088,7 +1109,10 @@ export async function updateQuestTodoImpl(deps: QuestTodoToolsDeps, input: Updat
             });
         }
         deps.onMutate?.();
-        const warning = joinWarnings(joinWarnings(replacementWarning(before, input.updates ?? {}), unknownProfileWarning(deps, input.updates?.profile)), mappedResourcesWarning(resources.mapped));
+        const warning = joinWarnings(
+            joinWarnings(joinWarnings(replacementWarning(before, input.updates ?? {}), unknownProfileWarning(deps, input.updates?.profile)), mappedResourcesWarning(resources.mapped)),
+            input.updates?.scope ? await scopeProjectsCheckWarning(deps, input.questId, input.updates.scope) : undefined,
+        );
         return JSON.stringify({ ok: true, todo: updated, ...(warning ? { warning } : {}) });
     } catch (err) {
         return JSON.stringify({ ok: false, error: (err as Error).message });

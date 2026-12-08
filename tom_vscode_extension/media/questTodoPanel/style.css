@@ -347,3 +347,14 @@
 .qt-body-type { font-size: 0.85em; color: var(--vscode-descriptionForeground); margin-bottom: 2px; }
 .qt-body { white-space: pre-wrap; max-height: 300px; overflow: auto; padding: 4px; background: var(--vscode-textCodeBlock-background); }
 .qt-field-error { color: var(--vscode-errorForeground); font-size: 0.85em; }
+
+/* The project picker of scope.projects / scope.project (01a_cex8) */
+.qt-project-picker { margin-top: 4px; border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border)); border-radius: 3px; padding: 4px; }
+.qt-project-picker input { width: 100%; box-sizing: border-box; margin-bottom: 4px; }
+.qt-project-picker-list { max-height: 180px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.qt-project-choice { display: flex; gap: 6px; align-items: baseline; cursor: pointer; }
+.qt-project-choice-lang { opacity: 0.7; font-size: 0.9em; }
+.qt-project-choice-path { opacity: 0.6; font-size: 0.85em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qt-project-choice-dup { opacity: 1; color: var(--vscode-editorWarning-foreground); }
+.qt-proj-flagged { border-color: var(--vscode-editorWarning-foreground); }
+.qt-project-picker.hidden { display: none; }

@@ -187,7 +187,7 @@ import {
     listProjectsImpl,
     listDocumentsImpl,
 } from './quest-introspection-tools';
-import { listWindowTreeProjects } from './repository-tools';
+import { listQuestProjects, listWindowTreeProjects } from './repository-tools';
 import { questKey, questProducts, questRepositories, questShortDescription, windowWorkspaceQuests } from '../services/aiWorkspaceLive';
 
 // — QuestSource bridge ——————————————————————————————————————————————
@@ -363,6 +363,7 @@ export const liveQuestTodoDeps: QuestTodoToolsDeps = {
         const record = questTodo.readTodoFile(recordFile).find((t) => t.id === String(res.record!.entry.id));
         return { record: record ? toFull(record) : undefined, recordQuest: res.record.quest, findings };
     },
+    questProjects: (questId) => listQuestProjects(questId),
     profileExists: (id) => {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         const { lookupProfile } = require('../utils/sessionSpecs') as typeof import('../utils/sessionSpecs');

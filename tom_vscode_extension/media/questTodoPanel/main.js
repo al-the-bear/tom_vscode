@@ -2687,19 +2687,12 @@ function qtRenderScopeSection(scope) {
         '<div class="qt-scope-summary">' + qtEsc(summary) + '</div>' + filesBody + '</div>';
 }
 
-function qtGetScopeProjects(scope) {
-    if (!scope) return [];
-    if (scope.projects && scope.projects.length) return scope.projects.slice();
-    if (scope.project) return [scope.project];
-    return [];
-}
-
 function qtBuildScopeSummary(scope) {
     var summary = '(none)';
     if (scope) {
         var parts = [];
-        var projects = qtGetScopeProjects(scope);
-        if (projects.length) parts.push('projects: ' + projects.join(', '));
+        if (scope.projects && scope.projects.length) parts.push('projects: ' + scope.projects.join(', '));
+        if (scope.project) parts.push('project: ' + scope.project);
         if (scope.module) parts.push('module: ' + scope.module);
         if (scope.area) parts.push('area: ' + scope.area);
         if (scope.files && scope.files.length) parts.push(scope.files.length + ' file(s)');
@@ -3144,14 +3137,18 @@ function qtClosePopup() {
 
 function qtShowScopePopup() {
     var s = qtFormScope || {};
-    var projects = qtGetScopeProjects(s);
-    window._qtScopePopupProjects = projects.slice();
+    window._qtScopePopupProjects = (s.projects || []).slice();
+    window._qtScopePopupProject = s.project || '';
     window._qtScopePopupFiles = (s.files || []).slice();
 
     var html = '<h4>Edit Scope</h4>' +
         qtFormRow('Projects', '<div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;">' +
             '<div id="qt-p-scope-projects" style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;flex:1;"></div>' +
-            '<button class="qt-edit-btn" id="qt-p-scope-projects-pick" title="Pick projects">📦 Pick...</button></div>') +
+            '<button class="qt-edit-btn" id="qt-p-scope-projects-pick" title="Pick the packages this todo touches">📦 Pick...</button></div>' +
+            '<div id="qt-p-scope-project-picker" class="qt-project-picker hidden">' +
+            '<input id="qt-p-scope-project-filter" placeholder="Filter by name, path or language">' +
+            '<div id="qt-p-scope-project-list" class="qt-project-picker-list"><span class="qt-scope-summary">Loading the project listing\u2026</span></div></div>') +
+        qtFormRow('Project', '<select id="qt-p-scope-project" title="The one project this todo is about (scope.project)"></select>') +
         qtFormRow('Module', '<input id="qt-p-scope-module" list="qt-dl-modules" value="' + qtEsc(s.module || '') + '" placeholder="Select or type...">' +
             '<datalist id="qt-dl-modules"></datalist>') +
         qtFormRow('Area', '<input id="qt-p-scope-area" list="qt-dl-areas" value="' + qtEsc(s.area || '') + '" placeholder="Select or type...">' +
@@ -3173,7 +3170,9 @@ function qtShowScopePopup() {
             return;
         }
         el.innerHTML = arr.map(function(p) {
-            return '<span class="qt-tag-chip" data-qt-scope-proj="' + qtEsc(p) + '">' + qtEsc(p) +
+            var note = qtProjectNameNote(p);
+            return '<span class="qt-tag-chip' + (note ? ' qt-proj-flagged' : '') + '" data-qt-scope-proj="' + qtEsc(p) + '"' +
+                (note ? ' title="' + qtEsc(note) + '"' : '') + '>' + qtEsc(p) + (note ? ' \u26A0' : '') +
                 '<span class="qt-remove-tag" data-qt-scope-proj-rm="' + qtEsc(p) + '">×</span></span>';
         }).join('');
         el.querySelectorAll('[data-qt-scope-proj-rm]').forEach(function(btn) {
@@ -3182,6 +3181,7 @@ function qtShowScopePopup() {
                 var p = btn.dataset.qtScopeProjRm;
                 window._qtScopePopupProjects = (window._qtScopePopupProjects || []).filter(function(v) { return v !== p; });
                 renderProjects();
+                qtRenderProjectPickerList();
             });
         });
     };
@@ -3232,25 +3232,30 @@ function qtShowScopePopup() {
     renderFiles();
 
     vscode.postMessage({ type: 'qtGetScopeData' });
+    qtRenderProjectSelect();
+    qtRequestProjectChoices(qtDetailQuestId());
     document.getElementById('qt-p-scope-projects-pick').addEventListener('click', function() {
-        vscode.postMessage({ type: 'qtPickProjects', selected: window._qtScopePopupProjects || [] });
+        var picker = document.getElementById('qt-p-scope-project-picker');
+        if (picker) picker.classList.toggle('hidden');
+        qtRenderProjectPickerList();
     });
+    document.getElementById('qt-p-scope-project-filter').addEventListener('input', function() { qtRenderProjectPickerList(); });
+    document.getElementById('qt-p-scope-project').addEventListener('change', function(e) { window._qtScopePopupProject = e.target.value; });
     document.getElementById('qt-p-scope-files-browse').addEventListener('click', function() {
         vscode.postMessage({ type: 'qtBrowseFile', purpose: 'scope-files' });
     });
     document.getElementById('qt-p-scope-ok').addEventListener('click', function() {
         var projList = (window._qtScopePopupProjects || []).slice();
+        var projOne = (window._qtScopePopupProject || '').trim();
         var mod = document.getElementById('qt-p-scope-module').value.trim();
         var area = document.getElementById('qt-p-scope-area').value.trim();
         var files = (window._qtScopePopupFiles || []).slice();
-        if (!projList.length && !mod && !area && !files.length) {
+        if (!projList.length && !projOne && !mod && !area && !files.length) {
             qtFormScope = null;
         } else {
             qtFormScope = {};
-            if (projList.length) {
-                qtFormScope.projects = projList;
-                qtFormScope.project = projList[0];
-            }
+            if (projList.length) qtFormScope.projects = projList;
+            if (projOne) qtFormScope.project = projOne;
             if (mod) qtFormScope.module = mod;
             if (area) qtFormScope.area = area;
             if (files.length) qtFormScope.files = files;
@@ -3414,7 +3419,8 @@ function qtCollectFormData() {
         comprised_of: qtDetailTodo && (Array.isArray(qtDetailTodo.comprised_of) || qtDetailTodo.status === 'group')
             ? (qtDetailTodo.comprised_of || []).slice() : undefined,
         notes: document.getElementById('qt-d-notes') ? document.getElementById('qt-d-notes').value || undefined : undefined,
-        scope: qtFormScope || undefined,
+        // null removes a scope the todo had and the form emptied; one it never had is not written.
+        scope: qtFormScope || (qtDetailTodo && qtDetailTodo.scope ? null : undefined),
         references: qtFormRefs.length ? qtFormRefs : undefined,
         decisions: qtFormDecisions.length ? qtFormDecisions : undefined,
         created: createdValue || undefined,
@@ -4505,11 +4511,11 @@ function qtHandleMessage(msg) {
                 }
             }
             break;
-        case 'qtPickedProjects':
-            if (Array.isArray(msg.projects)) {
-                window._qtScopePopupProjects = msg.projects;
-                if (window._qtRenderScopePopupProjects) window._qtRenderScopePopupProjects();
-            }
+        case 'qtProjectChoices':
+            qtProjectChoices = { questId: msg.questId || '', root: msg.root || '', projects: Array.isArray(msg.projects) ? msg.projects : [], error: msg.error || '' };
+            if (window._qtRenderScopePopupProjects) window._qtRenderScopePopupProjects();
+            qtRenderProjectPickerList();
+            qtRenderProjectSelect();
             break;
         case 'qtPathExtAppAvailability':
             if (msg.paths) {
@@ -4718,6 +4724,88 @@ var QT_REVISIONING_MODES = ['main', 'releasebranch-strict', 'releasebranch-free'
 function qtRequestReleaseChoices(questId) {
     if (!questId || questId.indexOf('__') === 0 || qtReleaseChoices.questId === questId) return;
     vscode.postMessage({ type: 'qtGetReleaseChoices', questId: questId });
+}
+
+/**
+ * The project picker's choices (01a_cex8): the listing of the workspace folder the todo's quest is bound to, from the
+ * host's qtProjectChoices — `{name, path, language, duplicate}` each; `loaded` once the host answered for the quest.
+ */
+var qtProjectChoices = { questId: null, root: '', projects: [], error: '' };
+
+/** Ask for the project choices of `questId` when they are not those of that quest yet. */
+function qtRequestProjectChoices(questId) {
+    var qid = questId || '';
+    if (qtProjectChoices.questId === qid) return;
+    vscode.postMessage({ type: 'qtGetProjectChoices', questId: qid });
+}
+
+/** Why a scope project name needs a look: not in the listing, or in it more than once; '' when fine or not loaded. */
+function qtProjectNameNote(name) {
+    if (qtProjectChoices.questId === null || qtProjectChoices.error) return '';
+    var matches = qtProjectChoices.projects.filter(function(c) { return c.name === name; });
+    if (!matches.length) return 'Not in the project listing of ' + (qtProjectChoices.root || 'this quest\'s workspace folder');
+    if (matches.length > 1) return 'Names ' + matches.length + ' projects: ' + matches.map(function(c) { return c.path; }).join(', ');
+    return '';
+}
+
+/** One choice's label: the name, its language, and its path (always shown for a duplicate name). */
+function qtProjectChoiceLabel(c) {
+    return c.name + ' \u2014 ' + c.language + (c.duplicate ? ' \u2014 ' + c.path : '');
+}
+
+/** The checkbox list of `scope.projects`, filtered by the picker's filter text. */
+function qtRenderProjectPickerList() {
+    var list = document.getElementById('qt-p-scope-project-list');
+    if (!list) return;
+    if (qtProjectChoices.error) { list.innerHTML = '<span class="qt-scope-summary">' + qtEsc(qtProjectChoices.error) + '</span>'; return; }
+    if (qtProjectChoices.questId === null) return;
+    var filterEl = document.getElementById('qt-p-scope-project-filter');
+    var f = filterEl ? filterEl.value.trim().toLowerCase() : '';
+    var selected = window._qtScopePopupProjects || [];
+    var shown = qtProjectChoices.projects.filter(function(c) {
+        return !f || c.name.toLowerCase().indexOf(f) >= 0 || c.path.toLowerCase().indexOf(f) >= 0 || c.language.toLowerCase().indexOf(f) >= 0;
+    });
+    if (!shown.length) { list.innerHTML = '<span class="qt-scope-summary">(no project matches)</span>'; return; }
+    list.innerHTML = shown.map(function(c) {
+        return '<label class="qt-project-choice" title="' + qtEsc(c.path) + '">' +
+            '<input type="checkbox" data-qt-project-choice="' + qtEsc(c.name) + '"' + (selected.indexOf(c.name) >= 0 ? ' checked' : '') + '> ' +
+            '<span class="qt-project-choice-name">' + qtEsc(c.name) + '</span> ' +
+            '<span class="qt-project-choice-lang">' + qtEsc(c.language) + '</span> ' +
+            '<span class="qt-project-choice-path' + (c.duplicate ? ' qt-project-choice-dup' : '') + '">' + qtEsc(c.path) + '</span></label>';
+    }).join('');
+    list.querySelectorAll('[data-qt-project-choice]').forEach(function(box) {
+        box.addEventListener('change', function() {
+            var name = box.dataset.qtProjectChoice;
+            var arr = (window._qtScopePopupProjects || []).filter(function(v) { return v !== name; });
+            if (box.checked) arr.push(name);
+            window._qtScopePopupProjects = arr;
+            if (window._qtRenderScopePopupProjects) window._qtRenderScopePopupProjects();
+            // A duplicate name checks every project of that name: the todo claims them all.
+            qtRenderProjectPickerList();
+        });
+    });
+}
+
+/** The select of `scope.project`: empty, every listed name (a duplicate once, with its paths), and a stored value not among them, marked. */
+function qtRenderProjectSelect() {
+    var sel = document.getElementById('qt-p-scope-project');
+    if (!sel) return;
+    var current = window._qtScopePopupProject || '';
+    var names = [];
+    qtProjectChoices.projects.forEach(function(c) { if (names.indexOf(c.name) < 0) names.push(c.name); });
+    var options = ['<option value="">(none)</option>'];
+    names.forEach(function(n) {
+        var matches = qtProjectChoices.projects.filter(function(c) { return c.name === n; });
+        var label = matches.length > 1
+            ? n + ' \u2014 ' + matches.map(function(c) { return c.path; }).join(', ')
+            : qtProjectChoiceLabel(matches[0]);
+        options.push('<option value="' + qtEsc(n) + '"' + (n === current ? ' selected' : '') + '>' + qtEsc(label) + '</option>');
+    });
+    if (current && names.indexOf(current) < 0) {
+        options.push('<option value="' + qtEsc(current) + '" selected>' + qtEsc(current) +
+            (qtProjectChoices.questId === null ? '' : ' (not in the project listing)') + '</option>');
+    }
+    sel.innerHTML = options.join('');
 }
 
 /** A select's options: an empty first option, the values, and a stored value not among them, marked. */

@@ -12,6 +12,8 @@
  * All YAML operations use the CST-preserving `questTodoManager`.
  */
 
+import { listQuestProjects } from '../tools/repository-tools';
+import { projectPickerChoices } from '../utils/todoScopeProjects';
 import { layoutWorkspaceFolder } from '../utils/workspaceLayout';
 import { runOfStateFile } from '../utils/processRuns';
 import { questConfigFolder } from '../utils/questConfigFiles';
@@ -2115,20 +2117,18 @@ async function _handleQuestTodoMessage(msg: any, webview: vscode.Webview): Promi
             }
             return true;
         }
-        case 'qtPickProjects': {
-            const projects = (await scanWorkspaceProjects()).map((p) => p.name);
-            const selected = Array.isArray(msg.selected) ? msg.selected : [];
-            const picked = await vscode.window.showQuickPick(
-                projects.map((name) => ({ label: name, picked: selected.includes(name) })),
-                {
-                    canPickMany: true,
-                    placeHolder: 'Select projects',
-                    title: 'Scope Projects',
-                },
-            );
-            if (picked) {
-                post({ type: 'qtPickedProjects', projects: picked.map((item) => item.label) });
-            }
+        case 'qtGetProjectChoices': {
+            // The project picker of `scope.projects` / `scope.project` (01a_cex8): the listing of the workspace folder
+            // the todo's quest is bound to, from the cache every window shares.
+            const qid = typeof msg.questId === 'string' && !msg.questId.startsWith('__') ? msg.questId : (_windowQuest() ?? '');
+            const listing = await listQuestProjects(qid).catch(() => undefined);
+            post({
+                type: 'qtProjectChoices',
+                questId: typeof msg.questId === 'string' ? msg.questId : '',
+                ...(listing
+                    ? { root: listing.root, projects: projectPickerChoices(listing.projects) }
+                    : { projects: [], error: 'No project listing for this quest: neither buildkit nor the JavaScript port could list its workspace folder.' }),
+            });
             return true;
         }
         case 'qtPopout':

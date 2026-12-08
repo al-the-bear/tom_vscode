@@ -27,7 +27,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { parse as parseYaml } from 'yaml';
 import { SharedToolDefinition } from './shared-tool-registry';
-import type { ListingFallback, ListingOptions, ProjectListing, TreeProjectListing } from '../services/workspaceProjects';
+import type { ListingFallback, ListingOptions, ProjectListing, TreeProjectListing, WorkspaceProject } from '../services/workspaceProjects';
 
 /** The file looked for at the root. */
 export const REPOS_FILE = 'repos.yaml';
@@ -304,6 +304,24 @@ export function listWindowTreeProjects(
         nestedRoots: src.nestedWorkspaces(workspaceRoot),
         includeNested: (abs) => !clones.some((c) => under(abs, c)),
     });
+}
+
+/**
+ * The projects of the workspace folder quest [questId] is bound to (its recorded folder, else the window's), listed as
+ * tomAi_listProjects lists a window's root (01a_cex8): what `scope.projects` is checked against and the todo panel's
+ * project picker offers. Undefined without a folder or a listing.
+ */
+export function listQuestProjects(questId: string, src: RepositorySource = liveRepositorySource): Promise<{ root: string; projects: WorkspaceProject[] } | undefined> {
+    /* eslint-disable @typescript-eslint/no-require-imports -- loaded on use, as the live source below */
+    const { questProjects } = require('../services/questProjects.js') as typeof import('../services/questProjects');
+    const { getLayout, layoutWorkspaceFolder } = require('../utils/workspaceLayout.js') as typeof import('../utils/workspaceLayout');
+    const { WsPaths } = require('../utils/workspacePaths.js') as typeof import('../utils/workspacePaths');
+    /* eslint-enable @typescript-eslint/no-require-imports */
+    return questProjects(
+        questId,
+        { tomRoot: getLayout()?.root, windowFolder: layoutWorkspaceFolder(), questsRoot: WsPaths.ai('quests') },
+        (root) => listWindowTreeProjects(root, src),
+    );
 }
 
 export const LIST_REPOSITORIES_DESCRIPTION =
