@@ -217,7 +217,46 @@ export interface ProcessStep extends ProcessSubstep, ProcessConditional, Process
      * to pass the other alternative at the end of a branch.
      */
     goto?: string;
+    /** A loop step: runs `process` on each group of its release todo or each todo of its group. */
+    loop?: ProcessLoop;
 }
+
+/**
+ * A loop step: it runs `process` on each member of what the process works
+ * on — `groups`, the groups of its release phase todo (only in a process of
+ * input `release-todo`, naming a process of input `group`), or `todos`, the
+ * todos of its group (only in a group process, naming a todo process). It has
+ * no prompt of its own.
+ */
+export interface ProcessLoop {
+    over: ProcessLoopOver;
+    process: string;
+    /** Default: three times the members at the loop's start. */
+    maxIterations?: number;
+}
+export type ProcessLoopOver = 'groups' | 'todos';
+
+/**
+ * What a queued process works on: the user's text (`prompt`, the default), a
+ * release phase todo (`release-todo`), a group todo (`group`), a todo, or an
+ * issue. The todo it names is the todo the process runs on; its `processes`
+ * entry holds the process's position and variables.
+ */
+export type ProcessInputKind = 'prompt' | 'todo' | 'group' | 'release-todo' | 'issue';
+export const PROCESS_INPUT_KINDS: readonly ProcessInputKind[] = ['prompt', 'todo', 'group', 'release-todo', 'issue'];
+
+export interface ProcessInput {
+    kind: ProcessInputKind;
+    /** The input template its first prompt receives the input through (a template id). */
+    template?: string;
+}
+
+/**
+ * How a todo-execution process works with the repository (the release model):
+ * on `main`, or on the release branch strictly or freely.
+ */
+export type RevisioningMode = 'main' | 'releasebranch-strict' | 'releasebranch-free';
+export const REVISIONING_MODES: readonly RevisioningMode[] = ['main', 'releasebranch-strict', 'releasebranch-free'];
 
 /** The decision a step makes: its `decision:` block, or its `goto:` as an automatic decision with one target. */
 export function decisionOf(step: ProcessStep | ProcessPostGateStep | undefined): ProcessDecisionSpec | undefined {
@@ -381,15 +420,51 @@ export function isExecutionProcess(def: Pick<ProcessDefinition, 'categories'> | 
     return categoriesOf(def).some((c) => (EXECUTION_CATEGORIES as readonly string[]).includes(c));
 }
 
-/**
- * A process's type: what its `input` takes (a feature, group, todo, prompt or
- * issue process). It is no field of its own; a process without `input` has none.
- */
-export function processTypeOf(def: ProcessDefinition): string | null {
-    const input = (def as { input?: unknown }).input;
-    const kind = typeof input === 'string' ? input : input && typeof input === 'object' ? (input as { kind?: unknown }).kind : undefined;
-    return typeof kind === 'string' && kind ? kind : null;
+/** What a process works on: its `input.kind`, `prompt` without one. */
+export function inputKindOf(def: Pick<ProcessDefinition, 'input'> | undefined): ProcessInputKind {
+    return def?.input?.kind ?? 'prompt';
 }
+
+/** A process's type: its input kind (a release-todo, group, todo, prompt or issue process). It is no field of its own. */
+export function processTypeOf(def: Pick<ProcessDefinition, 'input'>): ProcessInputKind {
+    return inputKindOf(def);
+}
+
+/** A process's revisioning modes, as a list ([] when it declares none). */
+export function revisioningModesOf(def: Pick<ProcessDefinition, 'revisioning_mode'> | undefined): RevisioningMode[] {
+    const m = def?.revisioning_mode;
+    return m === undefined ? [] : Array.isArray(m) ? [...m] : [m];
+}
+
+/** A process that runs one release phase todo of a release (input `release-todo`). */
+export function isReleaseTodoProcess(def: Pick<ProcessDefinition, 'input' | 'categories'> | undefined): boolean {
+    return !!def && categoriesOf(def).includes('todo-execution') && inputKindOf(def) === 'release-todo';
+}
+
+/** A process a run may take as its todo work type: a todo-execution process of input release-todo, group or todo. */
+export function isTodoWorkTypeProcess(def: Pick<ProcessDefinition, 'input' | 'categories'> | undefined): boolean {
+    return !!def && categoriesOf(def).includes('todo-execution') && (TODO_WORK_INPUTS as readonly string[]).includes(inputKindOf(def));
+}
+
+const TODO_WORK_INPUTS: readonly ProcessInputKind[] = ['release-todo', 'group', 'todo'];
+
+/** The input kinds a category takes (unset: any). */
+const CATEGORY_INPUTS: ReadonlyMap<string, readonly ProcessInputKind[]> = new Map([
+    ['todo-execution', TODO_WORK_INPUTS],
+    ['queued-prompt-execution', ['prompt']],
+    ['chat-prompt-execution', ['prompt']],
+    ['planning', ['prompt']],
+    ['quest-keeper', ['prompt']],
+    ['quest-master', ['prompt']],
+    ['release-master', ['prompt']],
+    ['issue-acceptance', ['issue']],
+] as Array<[string, readonly ProcessInputKind[]]>);
+
+/** What a loop over `over` needs: the outer process's input kind, and the input kind of the process it runs. */
+const LOOP_LEVELS: Readonly<Record<ProcessLoopOver, { outer: ProcessInputKind; inner: ProcessInputKind }>> = {
+    groups: { outer: 'release-todo', inner: 'group' },
+    todos: { outer: 'group', inner: 'todo' },
+};
 
 /** The process a category falls back to: the one whose id is the category's name. */
 export function defaultProcessOfCategory<T extends { id: string }>(category: string, processes: readonly T[]): T | undefined {
@@ -403,6 +478,11 @@ export interface ProcessDefinition extends ProcessFollowUps {
     categories?: string[];
     /** The author's group within a category (the pickers' second level); free text. */
     group?: string;
+    /** What a queued process works on; default `{kind: prompt}`. */
+    input?: ProcessInput;
+    /** A todo-execution process: the revisioning mode(s) it works in. */
+    // eslint-disable-next-line @typescript-eslint/naming-convention -- the YAML key
+    revisioning_mode?: RevisioningMode | RevisioningMode[];
     /** One line; the full description is the process's `.md` file. */
     summary?: string;
     /** The session every prompt of the process runs in, unless a phase, step or sub-step names its own. */
@@ -471,7 +551,7 @@ function isSessionName(v: string): boolean {
     return ID_PATTERN.test(v.replace(SESSION_PLACEHOLDER, '1'));
 }
 
-const DEFINITION_KEYS = ['id', 'name', 'categories', 'group', 'summary', 'session', 'inputs', 'outputs', 'runParameters', 'followUps', 'phases'];
+const DEFINITION_KEYS = ['id', 'name', 'categories', 'group', 'input', 'revisioning_mode', 'summary', 'session', 'inputs', 'outputs', 'runParameters', 'followUps', 'phases'];
 const FOLLOW_UP_KEYS = ['process', 'phase', 'step', 'description', 'carry', 'context'];
 const IO_KEYS = ['name', 'kind', 'description', 'required'];
 const IO_KINDS: readonly ProcessIoKind[] = ['document', 'documents', 'folder'];
@@ -479,7 +559,8 @@ const CONDITIONAL_KEYS = ['optional', 'when'];
 const PHASE_KEYS = ['id', 'name', 'description', 'prompt', 'session', 'repeatable', 'maxIterations', ...CONDITIONAL_KEYS, 'followUps', 'steps', 'gate', 'postGate', 'next'];
 const NEXT_KEYS = ['phase', 'end', 'when', 'label'];
 const SUBSTEP_KEYS = ['id', 'name', 'description', 'prompt', 'session', 'role', 'repeatable', 'maxIterations', 'userAction', 'subprocesses', 'branches', 'documents'];
-const STEP_KEYS = [...SUBSTEP_KEYS, ...CONDITIONAL_KEYS, 'followUps', 'substeps', 'decision', 'goto'];
+const STEP_KEYS = [...SUBSTEP_KEYS, ...CONDITIONAL_KEYS, 'followUps', 'substeps', 'decision', 'goto', 'loop'];
+const LOOP_KEYS = ['over', 'process', 'maxIterations'];
 const DECIDED_BY_KEYS = ['decidedBy', 'userFirst', 'deputy'];
 const DECISION_KEYS = ['mode', 'targets', ...DECIDED_BY_KEYS];
 const DECISION_TARGET_KEYS = ['to', 'label', 'when'];
@@ -515,6 +596,16 @@ export function validateProcessDefinition(raw: unknown, context: ProcessValidati
     const errors: ProcessProblem[] = [];
     const err = (path: string, message: string): void => { errors.push({ path, message }); };
     const notes: ProcessNote[] = [];
+    // What the definition itself works on and declares, read before its steps are checked (a loop and the
+    // subprocesses fit them); set where the top-level keys are checked.
+    let ownKind: ProcessInputKind = 'prompt';
+    let ownModes: string[] = [];
+    let ownExecution = false;
+    /** A process named by a loop or a step: this definition itself, or one the context knows. */
+    const processNamed = (id: string): ProcessDefinition | undefined => {
+        if (isObject(raw) && raw.id === id) { return raw as unknown as ProcessDefinition; }
+        return context.processOf?.(id);
+    };
     const note = (severity: ProcessNote['severity'], path: string, message: string): void => { notes.push({ severity, path, message }); };
     /** `decidedBy` and the keys that go with `agent`, on a gate or a decision block. */
     const checkDecidedBy = (obj: Raw, at: string): void => {
@@ -748,9 +839,55 @@ export function validateProcessDefinition(raw: unknown, context: ProcessValidati
         if (obj.substeps !== undefined) { err(`${path}.goto`, 'a goto step has no sub-steps'); }
         if (obj.userAction !== undefined) { err(`${path}.userAction`, 'a goto step goes on by itself; it is no user action'); }
     };
+    const checkLoop = (obj: Raw, path: string): void => {
+        const loop = obj.loop;
+        if (loop === undefined) { return; }
+        const at = `${path}.loop`;
+        if (!isObject(loop)) { err(at, '{over: groups | todos, process, maxIterations}'); return; }
+        unknownKeys(loop, LOOP_KEYS, at);
+        for (const key of ['prompt', 'session', 'userAction', 'substeps', 'decision', 'goto', 'subprocesses', 'branches']) {
+            if (obj[key] !== undefined) { err(`${path}.${key}`, 'a loop step runs its process on each member and has no prompt, sub-steps, decision or processes of its own'); }
+        }
+        if (loop.maxIterations !== undefined && (!Number.isInteger(loop.maxIterations) || (loop.maxIterations as number) < 1)) {
+            err(`${at}.maxIterations`, 'a whole number of at least 1');
+        }
+        const over = loop.over as ProcessLoopOver;
+        const level = over === 'groups' || over === 'todos' ? LOOP_LEVELS[over] : undefined;
+        if (!level) { err(`${at}.over`, '"groups" (the groups of the input release todo) or "todos" (the todos of the input group)'); }
+        else if (ownKind !== level.outer) {
+            err(`${at}.over`, `a loop over ${over} runs in a process of input ${level.outer}; this one has input ${ownKind}`);
+        }
+        if (typeof loop.process !== 'string' || !ID_PATTERN.test(loop.process)) { err(`${at}.process`, `required: a process id (${ID_MESSAGE})`); return; }
+        if (!level || !context.processOf) { return; }
+        const inner = processNamed(loop.process);
+        if (!inner) { err(`${at}.process`, `no process "${loop.process}" under _ai/processes/`); return; }
+        if (inputKindOf(inner) !== level.inner) { err(`${at}.process`, `a loop over ${over} runs a process of input ${level.inner}; "${loop.process}" has input ${inputKindOf(inner)}`); }
+        if (!categoriesOf(inner).includes('todo-execution')) { err(`${at}.process`, `"${loop.process}" is no todo-execution process (its categories: ${categoriesOf(inner).join(', ')})`); }
+        const innerModes = revisioningModesOf(inner);
+        const missing = ownModes.filter((m) => !(innerModes as string[]).includes(m));
+        if (ownModes.length && innerModes.length && missing.length) {
+            err(`${at}.process`, `"${loop.process}" does not work in the revisioning mode(s) ${missing.join(', ')} this process declares`);
+        }
+    };
+    /** Inside an execution process, a subprocess or branch that is an execution process works on the same input. */
+    const checkNestedFit = (obj: Raw, path: string): void => {
+        if (!ownExecution || !context.processOf) { return; }
+        for (const key of ['subprocesses', 'branches']) {
+            const list = obj[key];
+            if (!Array.isArray(list)) { continue; }
+            list.forEach((e, i) => {
+                const id = typeof e === 'string' ? e : isObject(e) ? e.process : undefined;
+                const named = typeof id === 'string' ? processNamed(id) : undefined;
+                if (!named || !isExecutionProcess(named)) { return; }
+                if (inputKindOf(named) !== ownKind) {
+                    err(`${path}.${key}[${i}]`, `"${id}" works on input ${inputKindOf(named)}; an execution process at this level (input ${ownKind}) starts only ${ownKind} processes`);
+                }
+            });
+        }
+    };
     const checkStep = (obj: unknown, path: string, allowed: string[]): string => {
         const id = checkSubstep(obj, path, allowed, 'step');
-        if (isObject(obj)) { checkConditional(obj, path); checkFollowUps(obj, path); checkDecision(obj, path); checkGoto(obj, path); }
+        if (isObject(obj)) { checkConditional(obj, path); checkFollowUps(obj, path); checkDecision(obj, path); checkGoto(obj, path); checkLoop(obj, path); checkNestedFit(obj, path); }
         if (isObject(obj) && obj.userAction === true && obj.substeps !== undefined) {
             err(`${path}.userAction`, 'a step with sub-steps is a group — flag the sub-steps the user does');
         }
@@ -795,6 +932,37 @@ export function validateProcessDefinition(raw: unknown, context: ProcessValidati
     }
     if (raw.group !== undefined && (typeof raw.group !== 'string' || raw.group.trim() === '')) { err('group', 'the group\'s name (free text), or leave it out'); }
     const execution = Array.isArray(raw.categories) && raw.categories.some((c) => (EXECUTION_CATEGORIES as readonly unknown[]).includes(c));
+    ownExecution = execution;
+    if (raw.input !== undefined) {
+        const input = raw.input;
+        if (!isObject(input)) {
+            err('input', `{kind: ${PROCESS_INPUT_KINDS.join(' | ')}, template}`);
+        } else {
+            unknownKeys(input, ['kind', 'template'], 'input');
+            if (!PROCESS_INPUT_KINDS.includes(input.kind as ProcessInputKind)) { err('input.kind', `one of ${PROCESS_INPUT_KINDS.join(', ')}`); }
+            else { ownKind = input.kind as ProcessInputKind; }
+            if (input.template !== undefined && (typeof input.template !== 'string' || input.template.trim() === '')) { err('input.template', 'an input template id'); }
+        }
+    }
+    const categories = Array.isArray(raw.categories) ? raw.categories.filter((c): c is string => typeof c === 'string') : ['other'];
+    categories.forEach((c, i) => {
+        const takes = CATEGORY_INPUTS.get(c);
+        if (takes && !takes.includes(ownKind)) {
+            err(raw.input === undefined ? 'input' : 'input.kind', `a ${c} process takes input ${takes.join(' | ')}; this one ${raw.input === undefined ? 'has none (prompt)' : `has ${ownKind}`} (categories[${i}])`);
+        }
+    });
+    if (raw.revisioning_mode !== undefined) {
+        const modes = Array.isArray(raw.revisioning_mode) ? raw.revisioning_mode : [raw.revisioning_mode];
+        const shape = `${REVISIONING_MODES.join(', ')}, or a list of them`;
+        if (modes.length === 0) { err('revisioning_mode', shape); }
+        modes.forEach((m, i) => {
+            const at = Array.isArray(raw.revisioning_mode) ? `revisioning_mode[${i}]` : 'revisioning_mode';
+            if (!REVISIONING_MODES.includes(m as RevisioningMode)) { err(at, `no revisioning mode "${String(m)}": ${shape}`); }
+            else if (modes.indexOf(m) !== i) { err(at, `"${String(m)}" is listed twice`); }
+        });
+        if (!categories.includes('todo-execution')) { err('revisioning_mode', 'only a todo-execution process works in a revisioning mode'); }
+        ownModes = modes.filter((m): m is string => typeof m === 'string');
+    }
     checkSession(raw, '');
     checkFollowUps(raw, '');
     if (raw.runParameters !== undefined) {
@@ -909,6 +1077,9 @@ export function validateProcessDefinition(raw: unknown, context: ProcessValidati
                         err(`${path}.gate.onFail`, `the step a failed gate goes back to: one of ${targets.filter((t) => typeof t === 'string').map((t) => `"${t}"`).join(', ')}`);
                     }
                 }
+                if (isObject(phase.gate) && phase.gate.loop !== undefined) {
+                    err(`${path}.gate.loop`, 'a gate checks the phase; put a loop step among the phase\'s steps');
+                }
                 if (isObject(phase.gate) && phase.gate.goto !== undefined) {
                     err(`${path}.gate.goto`, 'a gate is decided by Gate passed / failed; a phase names what follows it in `next:`');
                 }
@@ -927,6 +1098,9 @@ export function validateProcessDefinition(raw: unknown, context: ProcessValidati
             if (phase.postGate !== undefined) {
                 const postPath = `${path}.postGate`;
                 noteStep(checkStep(phase.postGate, postPath, POST_GATE_KEYS), postPath);
+                if (isObject(phase.postGate) && phase.postGate.loop !== undefined) {
+                    err(`${postPath}.loop`, 'a loop step is one of the phase\'s steps, not its post-gate step');
+                }
                 if (isObject(phase.postGate) && phase.postGate.goto !== undefined) {
                     err(`${postPath}.goto`, 'the post-gate step ends its phase: name the phases that follow in the phase\'s `next:`');
                 }
@@ -1174,6 +1348,7 @@ function orderedProcessDefinition(def: ProcessDefinition): Raw {
         const out = lists(pick(s, [...SUBSTEP_KEYS, ...CONDITIONAL_KEYS, 'followUps']));
         if (s.substeps && s.substeps.length) { out.substeps = s.substeps.map(substep); }
         if (typeof s.goto === 'string' && s.goto) { out.goto = s.goto; }
+        if (s.loop) { out.loop = pick(s.loop, LOOP_KEYS); }
         if (s.decision) {
             out.decision = {
                 ...(s.decision.mode ? { mode: s.decision.mode } : {}),
@@ -1186,7 +1361,11 @@ function orderedProcessDefinition(def: ProcessDefinition): Raw {
     return {
         ...pick(def, ['id', 'name']),
         ...(def.categories?.length ? { categories: [...def.categories] } : {}),
-        ...pick(def, ['group', 'summary', 'session']),
+        ...pick(def, ['group']),
+        ...(def.input ? { input: pick(def.input, ['kind', 'template']) } : {}),
+        // eslint-disable-next-line @typescript-eslint/naming-convention -- the YAML key
+        ...(def.revisioning_mode !== undefined ? { revisioning_mode: Array.isArray(def.revisioning_mode) ? [...def.revisioning_mode] : def.revisioning_mode } : {}),
+        ...pick(def, ['summary', 'session']),
         ...(def.inputs?.length ? { inputs: def.inputs.map((d) => pick(d, IO_KEYS)) } : {}),
         ...(def.outputs?.length ? { outputs: def.outputs.map((d) => pick(d, [...IO_KEYS, 'value'])) } : {}),
         ...(def.runParameters?.length ? { runParameters: [...def.runParameters] } : {}),

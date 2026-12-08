@@ -51,6 +51,46 @@
       "minLength": 1,
       "description": "The author's group within a category: the second level of the process pickers. Free text; optional."
     },
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ],
+      "description": "What a queued process works on (beside `inputs`, the named inputs of a subprocess). Unset: {kind: prompt}, the user's text. The kind is the process type: a todo-execution process takes release-todo (one release phase todo of a release), group or todo; the prompt categories and the standard runs' categories take prompt; issue-acceptance takes issue. The todo it names is the todo the process runs on; that todo's `processes` entry holds the process's position and variables.",
+      "properties": {
+        "kind": {
+          "enum": [
+            "prompt",
+            "todo",
+            "group",
+            "release-todo",
+            "issue"
+          ]
+        },
+        "template": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The input template the first prompt receives the input through (a template id)."
+        }
+      }
+    },
+    "revisioning_mode": {
+      "description": "Only on a todo-execution process: the revisioning mode(s) it works in — main, or the release branch strictly or freely.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/revisioningMode"
+        },
+        {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/revisioningMode"
+          }
+        }
+      ]
+    },
     "summary": {
       "type": "string",
       "description": "One line; the full description is the process's .md file."
@@ -257,6 +297,9 @@
         "onFail": {
           "type": "string",
           "description": "Gate only: where a failed gate goes — the id of one of the phase's steps (or the gate's own id). Unset: the gate is run again. The validator refuses it on other steps and checks the id."
+        },
+        "loop": {
+          "$ref": "#/$defs/loop"
         },
         "decidedBy": {
           "$ref": "#/$defs/decidedBy",
@@ -528,6 +571,38 @@
           }
         }
       ]
+    },
+    "revisioningMode": {
+      "enum": [
+        "main",
+        "releasebranch-strict",
+        "releasebranch-free"
+      ]
+    },
+    "loop": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "over",
+        "process"
+      ],
+      "description": "A loop step: runs `process` on each member — over: groups (the groups of the input release todo; only in a process of input release-todo, naming a process of input group) or over: todos (the todos of the input group; only in a group process, naming a todo process). The named process is a todo-execution process and works in every revisioning mode this one declares. The step has no prompt, sub-steps, decision or processes of its own; not on a gate or post-gate step.",
+      "properties": {
+        "over": {
+          "enum": [
+            "groups",
+            "todos"
+          ]
+        },
+        "process": {
+          "$ref": "#/$defs/id"
+        },
+        "maxIterations": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Default: three times the members at the loop's start."
+        }
+      }
     },
     "decidedBy": {
       "enum": [

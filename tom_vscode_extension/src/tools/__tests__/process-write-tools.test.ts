@@ -85,7 +85,7 @@ describe('process creation tools', () => {
         const unmarked = await validate({ yaml: VALID.replace('      decidedBy: user\n', '') });
         assert.equal(unmarked.valid, true, 'a note does not make it invalid');
         assert.deepEqual(unmarked.findings.map((f: Json) => [f.severity, f.path]), [['info', 'phases[0].gate']]);
-        const execution = await validate({ yaml: VALID.replace('summary:', 'categories: [todo-execution]\nsummary:') });
+        const execution = await validate({ yaml: VALID.replace('summary:', 'categories: [todo-execution]\ninput: {kind: todo}\nsummary:') });
         assert.equal(execution.valid, true);
         assert.deepEqual(execution.findings.map((f: Json) => [f.source, f.severity, f.path]), [
             ['rules', 'warning', 'phases[0].steps[1].userAction'], ['rules', 'warning', 'phases[0].gate.decidedBy'],

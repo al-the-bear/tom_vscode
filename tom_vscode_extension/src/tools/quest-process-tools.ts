@@ -27,6 +27,7 @@ import {
     defaultProcessOfCategory,
     phaseSteps,
     processTypeOf,
+    revisioningModesOf,
     type ProcessGate,
     type ProcessChange,
     type ProcessChangeResult,
@@ -137,9 +138,16 @@ export function outlineDefinition(def: ProcessDefinition): unknown {
     };
 }
 
-/** What a process is for: its categories (`[other]` without them), its type (from `input`; null without one) and its group. */
-export function categoryFields(def: ProcessDefinition): { categories: string[]; processType: string | null; group?: string } {
-    return { categories: categoriesOf(def), processType: processTypeOf(def), ...(def.group ? { group: def.group } : {}) };
+/** What a process is for: its categories (`[other]` without them), its type (its input kind, `prompt` without one), its group and revisioning modes. */
+// eslint-disable-next-line @typescript-eslint/naming-convention -- the YAML key
+export function categoryFields(def: ProcessDefinition): { categories: string[]; processType: string; group?: string; revisioning_mode?: string[] } {
+    const modes = revisioningModesOf(def);
+    return {
+        categories: categoriesOf(def), processType: processTypeOf(def),
+        ...(def.group ? { group: def.group } : {}),
+        // eslint-disable-next-line @typescript-eslint/naming-convention -- the YAML key
+        ...(modes.length ? { revisioning_mode: modes } : {}),
+    };
 }
 
 // ===========================================================================
@@ -181,9 +189,9 @@ export const LIST_PROCESSES_TOOL: SharedToolDefinition<ListProcessesInput> = {
     displayName: 'List Processes',
     description:
         'List the processes defined under `_ai/processes/` — each `{id, name, summary, categories, processType, ' +
-        'group?, valid, phases: [{id, name, repeatable, steps: [{id, kind, name, role, repeatable, decidedBy?, ' +
-        'substeps?}]}]}`: `categories` what it is for (`[other]` when unset), `processType` derived from its ' +
-        '`input` (null without one); a step\'s `kind` is `step`, `gate` (the optional quality gate ending a ' +
+        'group?, revisioning_mode?, valid, phases: [{id, name, repeatable, steps: [{id, kind, name, role, repeatable, ' +
+        'decidedBy?, substeps?}]}]}`: `categories` what it is for (`[other]` when unset), `processType` its `input` ' +
+        'kind (release-todo, group, todo, prompt — the default — or issue); a step\'s `kind` is `step`, `gate` (the optional quality gate ending a ' +
         'phase, with `decidedBy` user | agent) or `post-gate` (after a passed gate). `category` / `group` filter; ' +
         'with `category` also `defaultProcess` (the process whose id is the category). An invalid definition ' +
         'is listed with its `errors` (not when filtering). Also the active `quest` and its `currentProcess`. ' +

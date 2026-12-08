@@ -116,7 +116,7 @@ function draftText(deps: ProcessWriteDeps, input: ProcessDraftInput): { text: st
 }
 
 /** Check a draft on all four levels; every finding, not only the first. */
-export function checkProcessDraft(deps: ProcessWriteDeps, input: ProcessDraftInput): ProcessDraftCheck {
+export function checkProcessDraft(deps: ProcessWriteDeps, input: ProcessDraftInput, family?: ReadonlyMap<string, ProcessDefinition>): ProcessDraftCheck {
     const text = draftText(deps, input);
     if ('error' in text) { return { valid: false, findings: [{ source: 'input', severity: 'error', path: '', message: text.error }] }; }
     let raw: unknown;
@@ -134,7 +134,8 @@ export function checkProcessDraft(deps: ProcessWriteDeps, input: ProcessDraftInp
     }
     const rules = validateProcessDefinition(raw, {
         ...(deps.profileIds ? { profileIds: deps.profileIds() } : {}),
-        ...(deps.processOf ? { processOf: (id: string) => deps.processOf!(id) } : {}),
+        // The other drafts of a family first: they name each other before any is written.
+        ...(deps.processOf || family ? { processOf: (id: string) => family?.get(id) ?? deps.processOf?.(id) } : {}),
     });
     for (const e of rules.errors) { findings.push({ source: 'rules', severity: 'error', path: e.path, message: e.message }); }
     for (const n of rules.notes ?? []) { findings.push({ source: 'rules', severity: n.severity, path: n.path, message: n.message }); }
@@ -151,7 +152,46 @@ export function checkProcessDraft(deps: ProcessWriteDeps, input: ProcessDraftInp
     return { valid, ...(id ? { id } : {}), findings, ...(valid ? { definition: rules.definition } : {}) };
 }
 
-export async function validateProcessImpl(deps: ProcessWriteDeps, input: ProcessDraftInput): Promise<string> {
+export interface ValidateProcessInput extends ProcessDraftInput {
+    /** Several drafts validated together, each a known process for the others (instead of `yaml` / `file`). */
+    drafts?: ProcessDraftInput[];
+}
+
+/** The drafts of a family by id, as far as they parse (each one's own findings come from its own check). */
+function familyOf(deps: ProcessWriteDeps, drafts: readonly ProcessDraftInput[]): Map<string, ProcessDefinition> {
+    const out = new Map<string, ProcessDefinition>();
+    for (const d of drafts) {
+        const text = draftText(deps, d);
+        if ('error' in text) { continue; }
+        try {
+            const raw = parse(text.text) as { id?: unknown } | null;
+            if (raw && typeof raw === 'object' && typeof raw.id === 'string') { out.set(raw.id, raw as unknown as ProcessDefinition); }
+        } catch { /* its own check reports the YAML */ }
+    }
+    return out;
+}
+
+export async function validateProcessImpl(deps: ProcessWriteDeps, input: ValidateProcessInput): Promise<string> {
+    if (input.drafts !== undefined) {
+        if (input.yaml !== undefined || input.file !== undefined) {
+            return JSON.stringify({ valid: false, error: 'Give `drafts` (several drafts) or `yaml` / `file` (one), not both.' });
+        }
+        if (!Array.isArray(input.drafts) || input.drafts.length === 0) {
+            return JSON.stringify({ valid: false, error: '`drafts` is a non-empty list of {yaml | file}.' });
+        }
+        const family = familyOf(deps, input.drafts);
+        const seen = new Set<string>();
+        const drafts = input.drafts.map((d) => {
+            const check = checkProcessDraft(deps, { ...d, draftRoles: [...(input.draftRoles ?? []), ...(d.draftRoles ?? [])] }, family);
+            if (check.id && seen.has(check.id)) {
+                check.findings.push({ source: 'input', severity: 'error', path: 'id', message: `"${check.id}" is drafted twice in this family` });
+                check.valid = false;
+            }
+            if (check.id) { seen.add(check.id); }
+            return { valid: check.valid, id: check.id ?? null, exists: check.id ? fs.existsSync(path.join(deps.processesDir, check.id)) : false, findings: check.findings };
+        });
+        return JSON.stringify({ valid: drafts.every((d) => d.valid), drafts });
+    }
     const check = checkProcessDraft(deps, input);
     const exists = check.id ? fs.existsSync(path.join(deps.processesDir, check.id)) : false;
     return JSON.stringify({ valid: check.valid, id: check.id ?? null, exists, findings: check.findings });
@@ -198,20 +238,31 @@ const DRAFT_PROPS = {
     draftRoles: { type: 'array', items: { type: 'string' }, description: 'Roles the draft names that do not exist under _ai/roles/ yet (write them too).' },
 };
 
-export const VALIDATE_PROCESS_TOOL: SharedToolDefinition<ProcessDraftInput> = {
+export const VALIDATE_PROCESS_TOOL: SharedToolDefinition<ValidateProcessInput> = {
     name: 'tomAi_validateProcess',
     displayName: 'Validate Process',
     description:
         'Check a draft process definition (`yaml` text or a `file`) before writing it: YAML, `src/config/process.schema.json`, the ' +
-        'rules the process editor applies (known `categories`; a post-gate step only after a gate; a gate\'s `decidedBy`; `onFail` names a step of ' +
-        'its phase; a user-action step has no prompt or session; ids unique in their scope; maxIterations only on a repeatable level; a session\'s ' +
-        'profile exists; a `followUps:` entry\'s process, phase and step exist) and the roles (each `role` exists under `_ai/roles/` or is in ' +
+        'rules the process editor applies (known `categories` with a fitting `input`; `revisioning_mode`; a loop step\'s level and process; a ' +
+        'post-gate step only after a gate; a gate\'s `decidedBy`; `onFail` in its phase; no prompt on a user-action step; unique ids; profiles ' +
+        'and follow-up targets that exist) and the roles (each `role` exists under `_ai/roles/` or is in ' +
         '`draftRoles`). Answers `{valid, id, exists, findings: [{source: yaml | schema | rules | roles | input, severity: error | warning | info, ' +
         'path, message}]}` — every finding; only errors make it invalid (warning: an execution process stopping for the user; info: a gate ' +
-        'without `decidedBy`). Read-only; tomAi_writeProcess writes.',
+        'without `decidedBy`). `drafts` (a list of {yaml | file}) checks a family together, each a known process for the others (a loop ' +
+        'or subprocess naming a sibling): `{valid, drafts: [{valid, id, exists, findings}]}`. Read-only; tomAi_writeProcess writes.',
     tags: ['process', 'quest', 'tom-ai-chat'],
     readOnly: true,
-    inputSchema: { type: 'object', properties: { ...DRAFT_PROPS } },
+    inputSchema: {
+        type: 'object',
+        properties: {
+            ...DRAFT_PROPS,
+            drafts: {
+                type: 'array',
+                items: { type: 'object', properties: { yaml: DRAFT_PROPS.yaml, file: DRAFT_PROPS.file, draftRoles: DRAFT_PROPS.draftRoles } },
+                description: 'Several drafts validated together, each a known process for the others; instead of `yaml` / `file`.',
+            },
+        },
+    },
     execute: async (input) => validateProcessImpl(liveDeps(), input),
 };
 

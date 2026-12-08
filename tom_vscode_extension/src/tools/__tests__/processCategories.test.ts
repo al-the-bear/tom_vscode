@@ -59,7 +59,7 @@ const one = (extra: object = {}, gate: object | undefined = { id: 'g', decidedBy
 
 describe('process categories, optional gates and decidedBy', () => {
     test('PC-1: categories and group', () => {
-        assert.deepEqual(errors(one({ categories: ['todo-execution', 'chat-prompt-execution', 'release-master', 'x-try-it'] })), []);
+        assert.deepEqual(errors(one({ categories: ['chat-prompt-execution', 'release-master', 'x-try-it'] })), []);
         assert.equal(schemaValid(one({ categories: ['todo-execution', 'x-try-it'], group: 'Specs' })), true, JSON.stringify(schemaValid.errors));
         assert.deepEqual(errors(one({ categories: [] })), ['categories: a list of at least one category: todo-execution, queued-prompt-execution, chat-prompt-execution, issue-acceptance, release-master, quest-master, quest-keeper, planning, user-process, other (or x-… for experiments)']);
         assert.deepEqual(errors(one({ categories: ['other', 'other'] })), ['categories[1]: "other" is listed twice']);
@@ -73,6 +73,7 @@ describe('process categories, optional gates and decidedBy', () => {
         assert.deepEqual(categoriesOf(one({ categories: ['planning'] }) as ProcessDefinition), ['planning']);
         assert.equal(isExecutionProcess(one({ categories: ['user-process', 'quest-keeper'] }) as ProcessDefinition), true);
         assert.equal(isExecutionProcess(one() as ProcessDefinition), false);
+        assert.equal(isExecutionProcess(one({ categories: ['planning'] }) as ProcessDefinition), true);
         const procs = [{ id: 'quest-keeper' }, { id: 'other_one' }];
         assert.equal(defaultProcessOfCategory('quest-keeper', procs)?.id, 'quest-keeper');
         assert.equal(defaultProcessOfCategory('planning', procs), undefined, 'none: no default');
@@ -128,7 +129,7 @@ describe('process categories, optional gates and decidedBy', () => {
         assert.deepEqual(notes(one()), [], 'decidedBy given');
         assert.deepEqual(validateProcessDefinition(one({}, { id: 'g' })).errors, [], 'a note is no error');
         const userSteps = {
-            id: 'x', categories: ['todo-execution'],
+            id: 'x', categories: ['todo-execution'], input: { kind: 'todo' },
             phases: [{
                 id: 'a',
                 steps: [
@@ -147,7 +148,7 @@ describe('process categories, optional gates and decidedBy', () => {
         ]);
         assert.deepEqual(notes({ ...userSteps, categories: ['user-process'] }), [], 'a user process stops for the user by design');
         assert.deepEqual(notes({ ...userSteps, categories: undefined }), [], 'nor does `other`');
-        assert.deepEqual(notes(one({ categories: ['todo-execution'] }, { id: 'g', decidedBy: 'agent' })), [], 'an agent gate');
+        assert.deepEqual(notes(one({ categories: ['todo-execution'], input: { kind: 'todo' } }, { id: 'g', decidedBy: 'agent' })), [], 'an agent gate');
     });
 
     test('PC-5: the processes under _ai/processes/ still load', { skip: fs.existsSync(path.join(WS, '_ai', 'processes')) ? false : 'no _ai/processes around this checkout' }, () => {
@@ -185,7 +186,7 @@ describe('process categories, optional gates and decidedBy', () => {
         const all = JSON.parse(await withTiming('tomAi_listProcesses:categories', () => listProcessesImpl(deps, {})));
         const byId = (r: Json): Record<string, Json> => Object.fromEntries(r.processes.map((p: Json) => [p.id, p]));
         assert.deepEqual(Object.keys(byId(all)).sort(), ['broken', 'plain', 'planning', 'review']);
-        assert.deepEqual([byId(all).plain.categories, byId(all).plain.processType, 'group' in byId(all).plain], [['other'], null, false]);
+        assert.deepEqual([byId(all).plain.categories, byId(all).plain.processType, 'group' in byId(all).plain], [['other'], 'prompt', false]);
         assert.deepEqual([byId(all).planning.categories, byId(all).planning.group], [['planning'], 'Weekly']);
         assert.equal(byId(all).plain.phases[0].steps.find((s: Json) => s.kind === 'gate').decidedBy, 'agent', 'unmarked: agent');
         assert.equal(byId(all).review.phases[0].steps.find((s: Json) => s.kind === 'gate').decidedBy, 'user');
@@ -196,7 +197,7 @@ describe('process categories, optional gates and decidedBy', () => {
         assert.equal(JSON.parse(await listProcessesImpl(deps, { category: 'user-process' })).defaultProcess, null);
         assert.deepEqual(JSON.parse(await listProcessesImpl(deps, { group: 'Weekly' })).processes.map((p: Json) => p.id), ['planning']);
         const got = JSON.parse(await withTiming('tomAi_getProcess:categories', () => getProcessImpl(deps, { id: 'review' })));
-        assert.deepEqual([got.categories, got.processType], [['user-process', 'planning'], null]);
+        assert.deepEqual([got.categories, got.processType], [['user-process', 'planning'], 'prompt']);
         assert.equal('categories' in JSON.parse(await getProcessImpl(deps, { id: 'broken' })), false, 'an invalid one: no categories');
     });
 });
