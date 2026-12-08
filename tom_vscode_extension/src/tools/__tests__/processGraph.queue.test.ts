@@ -137,13 +137,13 @@ describe('non-linear processes', () => {
 
     test('NLQ-2: the validator tool checks the graph', () => {
         const deps = { workspaceRoot: WS, processesDir: path.join(WS, '_ai', 'processes'), rolesDir: path.join(WS, '_ai', 'roles'), write: () => ({ ok: true }) };
-        assert.deepEqual(checkProcessDraft(deps as never, { yaml: GRAPH }).findings, []);
+        assert.deepEqual(checkProcessDraft(deps as never, { yaml: GRAPH }).findings.filter((f) => f.severity === 'error'), []);
         const unreached = checkProcessDraft(deps as never, { yaml: GRAPH.replace("      - { phase: solo, label: Alone, when: { var: way, equals: solo } }\n", '') });
-        assert.deepEqual(unreached.findings.map((f) => `${f.source} ${f.path}`), ['rules phases[3]']);
+        assert.deepEqual(unreached.findings.filter((f) => f.severity === 'error').map((f) => `${f.source} ${f.path}`), ['rules phases[3]']);
         assert.match(unreached.findings[0].message, /the phase "solo" is never reached/);
         const endless = checkProcessDraft(deps as never, { yaml: GRAPH.replace("    next: []", '    next: [alpha]').replace(/next: \[join\]/g, 'next: [solo]') });
         assert.ok(endless.findings.some((f) => /from the phase "solo" the process never ends/.test(f.message)), JSON.stringify(endless.findings));
-        assert.ok(endless.findings.every((f) => f.source === 'rules' && /never ends|never reached/.test(f.message)), JSON.stringify(endless.findings));
+        assert.ok(endless.findings.filter((f) => f.severity === 'error').every((f) => f.source === 'rules' && /never ends|never reached/.test(f.message)), JSON.stringify(endless.findings));
     });
 
     test('NLQ-3: the view shows the flow and the path; the editor has the blocks', () => {

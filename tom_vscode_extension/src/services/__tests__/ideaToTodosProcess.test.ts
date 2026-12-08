@@ -55,13 +55,13 @@ const at = (phase: string, step: string, substep = ''): ProcessState =>
 describe('the idea_to_todos process', { skip: present ? false : 'no _ai/processes/idea_to_todos around this checkout' }, () => {
     test('IT-1: the definition', () => {
         const check = checkProcessDraft({ workspaceRoot: WS, processesDir: path.join(WS, '_ai', 'processes'), rolesDir: path.join(WS, '_ai', 'roles'), write: () => ({ ok: true }) }, { yaml: yamlText });
-        assert.deepEqual(check.findings, [], 'valid: YAML, schema, editor rules, roles');
+        assert.deepEqual(check.findings.filter((f) => f.severity === 'error'), [], 'valid: YAML, schema, editor rules, roles');
         assert.equal(def!.name, 'Idea → Todos');
         assert.deepEqual(def!.phases.map((p) => p.id), ['idea', 'blueprint', 'deepening', 'todos']);
         for (const phase of def!.phases) {
-            assert.match(phase.gate.description ?? '', /Light gate[\s\S]*Checklist: G\d-/, `${phase.id}: a checklist`);
-            assert.equal(phase.gate.role, 'idea_reviewer');
-            assert.ok(phaseSteps(phase).some((e) => e.step.id === phase.gate.onFail), `${phase.id}: onFail inside the phase`);
+            assert.match(phase.gate!.description ?? '', /Light gate[\s\S]*Checklist: G\d-/, `${phase.id}: a checklist`);
+            assert.equal(phase.gate!.role, 'idea_reviewer');
+            assert.ok(phaseSteps(phase).some((e) => e.step.id === phase.gate!.onFail), `${phase.id}: onFail inside the phase`);
         }
         const step = (p: string, s: string) => def!.phases.find((x) => x.id === p)!.steps.find((x) => x.id === s)!;
         assert.equal(step('idea', 'questions').repeatable, true, 'repeatable question rounds');

@@ -156,7 +156,7 @@ describe('follow-up processes: the store', () => {
         assert.equal(ok.valid, true, JSON.stringify(ok.findings));
         const missing = await check('  - process: nope');
         assert.equal(missing.valid, false);
-        assert.deepEqual(missing.findings.map((f: { source: string; path: string }) => [f.source, f.path]), [['rules', 'followUps[0].process']]);
+        assert.deepEqual(missing.findings.filter((f: { severity: string }) => f.severity === 'error').map((f: { source: string; path: string }) => [f.source, f.path]), [['rules', 'followUps[0].process']]);
         assert.match((await check('  - process: specs\n    phase: p2\n    step: zz')).findings[0].message, /has no step "zz"/);
     });
 });

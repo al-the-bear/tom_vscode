@@ -4,8 +4,8 @@
  *
  * A draft definition (YAML text, or a file) is checked on four levels: it
  * parses as YAML; it matches `src/config/process.schema.json`; it passes the
- * rules the process editor applies (`validateProcessDefinition`: every phase
- * ends with a gate, `onFail` inside its phase, user-action steps without
+ * rules the process editor applies (`validateProcessDefinition`: the
+ * categories, a post-gate step only after a gate, `onFail` inside its phase, user-action steps without
  * prompts, ids unique in their scope, sessions naming profiles that exist);
  * and every `role` it names exists under `_ai/roles/` or is drafted alongside
  * it (`draftRoles`). The writer writes `_ai/processes/<id>/<id>.process.yaml`
@@ -46,6 +46,8 @@ export type ProcessFindingSource = 'yaml' | 'schema' | 'rules' | 'roles' | 'inpu
 
 export interface ProcessFinding {
     source: ProcessFindingSource;
+    /** `error` makes the draft invalid; `warning` and `info` (the rules' notes) do not. */
+    severity: 'error' | 'warning' | 'info';
     /** Where in the definition (`phases[0].gate.onFail`); '' for the whole. */
     path: string;
     message: string;
@@ -116,35 +118,36 @@ function draftText(deps: ProcessWriteDeps, input: ProcessDraftInput): { text: st
 /** Check a draft on all four levels; every finding, not only the first. */
 export function checkProcessDraft(deps: ProcessWriteDeps, input: ProcessDraftInput): ProcessDraftCheck {
     const text = draftText(deps, input);
-    if ('error' in text) { return { valid: false, findings: [{ source: 'input', path: '', message: text.error }] }; }
+    if ('error' in text) { return { valid: false, findings: [{ source: 'input', severity: 'error', path: '', message: text.error }] }; }
     let raw: unknown;
     try {
         raw = parse(text.text);
     } catch (e) {
-        return { valid: false, findings: [{ source: 'yaml', path: '', message: (e as Error).message.split('\n')[0] }] };
+        return { valid: false, findings: [{ source: 'yaml', severity: 'error', path: '', message: (e as Error).message.split('\n')[0] }] };
     }
     const findings: ProcessFinding[] = [];
     const validate = schemaCheck();
     if (!validate(raw)) {
         for (const e of validate.errors ?? []) {
-            findings.push({ source: 'schema', path: schemaPath(e.instancePath, e.params), message: e.message ?? 'does not match the schema' });
+            findings.push({ source: 'schema', severity: 'error', path: schemaPath(e.instancePath, e.params), message: e.message ?? 'does not match the schema' });
         }
     }
     const rules = validateProcessDefinition(raw, {
         ...(deps.profileIds ? { profileIds: deps.profileIds() } : {}),
         ...(deps.processOf ? { processOf: (id: string) => deps.processOf!(id) } : {}),
     });
-    for (const e of rules.errors) { findings.push({ source: 'rules', path: e.path, message: e.message }); }
+    for (const e of rules.errors) { findings.push({ source: 'rules', severity: 'error', path: e.path, message: e.message }); }
+    for (const n of rules.notes ?? []) { findings.push({ source: 'rules', severity: n.severity, path: n.path, message: n.message }); }
     const id = raw && typeof raw === 'object' && typeof (raw as { id?: unknown }).id === 'string' ? (raw as { id: string }).id : undefined;
     if (rules.definition) {
         const known = new Set([...listRoleNames(deps.rolesDir), ...(input.draftRoles ?? []).map((r) => String(r).trim()).filter(Boolean)]);
         for (const { role, path: at } of rolesNamed(rules.definition)) {
             if (!known.has(role)) {
-                findings.push({ source: 'roles', path: at, message: `no role "${role}" under _ai/roles/ — name an existing role or list it in \`draftRoles\` (and write it)` });
+                findings.push({ source: 'roles', severity: 'error', path: at, message: `no role "${role}" under _ai/roles/ — name an existing role or list it in \`draftRoles\` (and write it)` });
             }
         }
     }
-    const valid = findings.length === 0 && !!rules.definition;
+    const valid = !findings.some((f) => f.severity === 'error') && !!rules.definition;
     return { valid, ...(id ? { id } : {}), findings, ...(valid ? { definition: rules.definition } : {}) };
 }
 
@@ -200,11 +203,12 @@ export const VALIDATE_PROCESS_TOOL: SharedToolDefinition<ProcessDraftInput> = {
     displayName: 'Validate Process',
     description:
         'Check a draft process definition (`yaml` text or a `file`) before writing it: YAML, `src/config/process.schema.json`, the ' +
-        'rules the process editor applies (every phase ends with a gate; `onFail` names a step of its phase; a user-action step has ' +
-        'no prompt or session; ids unique in their scope; maxIterations only on a repeatable level; a session\'s profile exists; a `followUps:` entry\'s ' +
-        'process, phase and step exist) and the ' +
-        'roles (each `role` exists under `_ai/roles/` or is in `draftRoles`). Answers `{valid, id, exists, findings: [{source: yaml | ' +
-        'schema | rules | roles | input, path, message}]}` — every finding, not just the first. Read-only; tomAi_writeProcess writes.',
+        'rules the process editor applies (known `categories`; a post-gate step only after a gate; a gate\'s `decidedBy`; `onFail` names a step of ' +
+        'its phase; a user-action step has no prompt or session; ids unique in their scope; maxIterations only on a repeatable level; a session\'s ' +
+        'profile exists; a `followUps:` entry\'s process, phase and step exist) and the roles (each `role` exists under `_ai/roles/` or is in ' +
+        '`draftRoles`). Answers `{valid, id, exists, findings: [{source: yaml | schema | rules | roles | input, severity: error | warning | info, ' +
+        'path, message}]}` — every finding; only errors make it invalid (warning: an execution process stopping for the user; info: a gate ' +
+        'without `decidedBy`). Read-only; tomAi_writeProcess writes.',
     tags: ['process', 'quest', 'tom-ai-chat'],
     readOnly: true,
     inputSchema: { type: 'object', properties: { ...DRAFT_PROPS } },

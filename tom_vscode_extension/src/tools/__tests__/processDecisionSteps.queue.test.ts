@@ -193,9 +193,9 @@ describe('decision steps', () => {
     test('DSQ-4: the validator, the view, the editor and the tool know it', () => {
         const yaml = fs.readFileSync(path.join(WS, '_ai/processes/branchy/branchy.process.yaml'), 'utf8');
         const deps = { workspaceRoot: WS, processesDir: path.join(WS, '_ai', 'processes'), rolesDir: path.join(WS, '_ai', 'roles'), write: () => ({ ok: true }) };
-        assert.deepEqual(checkProcessDraft(deps as never, { yaml }).findings, []);
+        assert.deepEqual(checkProcessDraft(deps as never, { yaml }).findings.filter((f) => f.severity === 'error'), []);
         const broken = checkProcessDraft(deps as never, { yaml: yaml.replace('to: p1/draft', 'to: p1/nothing') });
-        assert.deepEqual(broken.findings.map((f) => `${f.source} ${f.path}`), ['rules phases[1].steps[1].decision.targets[0].to']);
+        assert.deepEqual(broken.findings.filter((f) => f.severity === 'error').map((f) => `${f.source} ${f.path}`), ['rules phases[1].steps[1].decision.targets[0].to']);
         const handler = EXT('src', 'handlers', 'processPanel-handler.ts');
         assert.match(handler, /jumps: \(state\.jumps \?\? \[\]\)\.slice\(-8\)\.reverse\(\)/);
         const view = EXT('media', 'processPanel', 'main.js');

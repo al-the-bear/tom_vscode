@@ -39,7 +39,7 @@ export type GateDecisionOutcome =
 /** Whether `state` is at the gate step of its phase. */
 function atGate(def: ProcessDefinition, state: ProcessState): boolean {
     const phase = findPhase(def, state.phase);
-    return !!phase && !!state.step && phase.gate.id === state.step;
+    return !!phase && !!state.step && phase.gate?.id === state.step;
 }
 
 /** The decision the buttons offer: the gate's decision now, else the one the running gate step leads to. */

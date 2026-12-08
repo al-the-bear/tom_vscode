@@ -2,7 +2,7 @@
  * Process tools — the process a quest follows and where it is in it.
  *
  * A process (`_ai/processes/<id>/<id>.process.yaml` + `<id>.md`) has phases
- * of steps (some grouping sub-steps); each phase ends with a quality-gate
+ * of steps (some grouping sub-steps); a phase may end with a quality-gate
  * step and optionally a post-gate step whose todos are done before the next
  * phase starts. The active quest's position — process, phase, step, sub-step
  * and their iterations — is kept in its quest folder and shown to the model in
@@ -22,7 +22,12 @@ import { SharedToolDefinition } from './shared-tool-registry';
 import type { ProcessStateStore } from '../managers/processStateStore';
 import type { ProcessEntry } from '../utils/processRepository';
 import {
+    categoriesOf,
+    deciderOf,
+    defaultProcessOfCategory,
     phaseSteps,
+    processTypeOf,
+    type ProcessGate,
     type ProcessChange,
     type ProcessChangeResult,
     type ProcessDefinition,
@@ -106,6 +111,7 @@ export function outlineDefinition(def: ProcessDefinition): unknown {
         id: def.id,
         name: def.name,
         summary: def.summary,
+        ...categoryFields(def),
         phases: def.phases.map((p) => ({
             id: p.id,
             name: p.name,
@@ -122,6 +128,7 @@ export function outlineDefinition(def: ProcessDefinition): unknown {
                 ...(e.step.maxIterations ? { maxIterations: e.step.maxIterations } : {}),
                 ...((e.step as ProcessStep).optional ? { optional: true } : {}),
                 ...((e.step as ProcessStep).when ? { when: (e.step as ProcessStep).when } : {}),
+                ...(e.kind === 'gate' ? { decidedBy: deciderOf(e.step as ProcessGate) } : {}),
                 ...(e.step.substeps?.length ? {
                     substeps: e.step.substeps.map((s) => ({ id: s.id, name: s.name, role: s.role, repeatable: s.repeatable === true })),
                 } : {}),
@@ -130,36 +137,67 @@ export function outlineDefinition(def: ProcessDefinition): unknown {
     };
 }
 
+/** What a process is for: its categories (`[other]` without them), its type (from `input`; null without one) and its group. */
+export function categoryFields(def: ProcessDefinition): { categories: string[]; processType: string | null; group?: string } {
+    return { categories: categoriesOf(def), processType: processTypeOf(def), ...(def.group ? { group: def.group } : {}) };
+}
+
 // ===========================================================================
 // tomAi_listProcesses
 // ===========================================================================
 
-export async function listProcessesImpl(deps: ProcessToolDeps): Promise<string> {
+export interface ListProcessesInput {
+    /** Only the processes of this category (a process without `categories` is `other`). */
+    category?: string;
+    /** Only the processes of this group. */
+    group?: string;
+}
+
+export async function listProcessesImpl(deps: ProcessToolDeps, input: ListProcessesInput = {}): Promise<string> {
     const state = deps.state();
+    const filtered = !!(input.category || input.group);
+    const entries = deps.list().filter((e) => {
+        if (!filtered) { return true; }
+        if (!e.definition) { return false; }
+        if (input.category && !categoriesOf(e.definition).includes(input.category)) { return false; }
+        return !input.group || e.definition.group === input.group;
+    });
+    const valid = deps.list().filter((e) => !!e.definition).map((e) => e.definition!);
     return JSON.stringify({
         ok: true,
         quest: deps.activeQuest(),
         currentProcess: state.process,
-        processes: deps.list().map((e) => e.definition
+        // A category's default process: the one whose id is the category's name.
+        ...(input.category ? { category: input.category, defaultProcess: defaultProcessOfCategory(input.category, valid)?.id ?? null } : {}),
+        ...(input.group ? { group: input.group } : {}),
+        processes: entries.map((e) => e.definition
             ? { ...(outlineDefinition(e.definition) as object), valid: true }
             : { id: e.id, valid: false, errors: e.errors.map((x) => `${x.path}: ${x.message}`) }),
     }, null, 2);
 }
 
-export const LIST_PROCESSES_TOOL: SharedToolDefinition<Record<string, never>> = {
+export const LIST_PROCESSES_TOOL: SharedToolDefinition<ListProcessesInput> = {
     name: 'tomAi_listProcesses',
     displayName: 'List Processes',
     description:
-        'List the processes defined under `_ai/processes/` — each `{id, name, summary, valid, phases: ' +
-        '[{id, name, repeatable, steps: [{id, kind, name, role, repeatable, substeps?}]}]}`, where a ' +
-        'step\'s `kind` is `step`, `gate` (the quality gate that ends every phase) or `post-gate` (the ' +
-        'optional step after a passed gate whose todos are done before the next phase). An invalid ' +
-        'definition is listed with its `errors`. Also returns the active `quest` and its `currentProcess`. ' +
-        'Read a process in full with `tomAi_getProcess`; move the quest with `tomAi_setProcessState`.',
+        'List the processes defined under `_ai/processes/` — each `{id, name, summary, categories, processType, ' +
+        'group?, valid, phases: [{id, name, repeatable, steps: [{id, kind, name, role, repeatable, decidedBy?, ' +
+        'substeps?}]}]}`: `categories` what it is for (`[other]` when unset), `processType` derived from its ' +
+        '`input` (null without one); a step\'s `kind` is `step`, `gate` (the optional quality gate ending a ' +
+        'phase, with `decidedBy` user | agent) or `post-gate` (after a passed gate). `category` / `group` filter; ' +
+        'with `category` also `defaultProcess` (the process whose id is the category). An invalid definition ' +
+        'is listed with its `errors` (not when filtering). Also the active `quest` and its `currentProcess`. ' +
+        'Read one with `tomAi_getProcess`.',
     tags: ['process', 'quest', 'tom-ai-chat'],
     readOnly: true,
-    inputSchema: { type: 'object', properties: {} },
-    execute: async () => listProcessesImpl(liveDeps()),
+    inputSchema: {
+        type: 'object',
+        properties: {
+            category: { type: 'string', description: 'Only processes of this category (todo-execution, user-process, other, ...).' },
+            group: { type: 'string', description: 'Only processes of this group.' },
+        },
+    },
+    execute: async (input) => listProcessesImpl(liveDeps(), input),
 };
 
 // ===========================================================================
@@ -178,6 +216,7 @@ export async function getProcessImpl(deps: ProcessToolDeps, input: GetProcessInp
         id,
         valid: !!entry.definition,
         errors: entry.errors.map((x) => `${x.path}: ${x.message}`),
+        ...(entry.definition ? categoryFields(entry.definition) : {}),
         description: entry.description,
         definition: entry.definition,
         files: { yaml: entry.yamlPath, description: entry.mdPath },
@@ -188,7 +227,8 @@ export const GET_PROCESS_TOOL: SharedToolDefinition<GetProcessInput> = {
     name: 'tomAi_getProcess',
     displayName: 'Get Process',
     description:
-        'Read one process in full: its definition (phases, steps, gate, post-gate with its `todos` and ' +
+        'Read one process in full: its `categories` (`[other]` when unset), `processType` (from `input`) and ' +
+        '`group`; its definition (phases, steps, the optional gate with `decidedBy`, post-gate with its `todos` and ' +
         '`todoPrefix`, sub-steps, roles, repeatable / maxIterations, every `description`), its Markdown ' +
         'description (`_ai/processes/<id>/<id>.md`) and the two file paths. `id` defaults to the active ' +
         'quest\'s process. The definitions are edited by the user in the process editor.',

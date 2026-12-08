@@ -178,7 +178,7 @@
     /** The steps of a phase in order: steps, gate, post-gate. */
     function stepsOf(phase) {
         var out = phase.steps.map(function (st) { return { kind: 'step', step: st }; });
-        out.push({ kind: 'gate', step: phase.gate });
+        if (phase.gate) { out.push({ kind: 'gate', step: phase.gate }); }
         if (phase.postGate) { out.push({ kind: 'post-gate', step: phase.postGate }); }
         return out;
     }

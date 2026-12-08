@@ -102,7 +102,7 @@ async function sendList(): Promise<void> {
             // Its phases and their steps: a follow-up names where it continues.
             phases: (e.definition?.phases ?? []).map((ph) => ({
                 id: ph.id, name: ph.name ?? '',
-                steps: [...ph.steps, ph.gate, ...(ph.postGate ? [ph.postGate] : [])].map((st) => ({ id: st.id, name: st.name ?? '' })),
+                steps: [...ph.steps, ...(ph.gate ? [ph.gate] : []), ...(ph.postGate ? [ph.postGate] : [])].map((st) => ({ id: st.id, name: st.name ?? '' })),
             })),
         })),
         roles: listRoleNames(WsPaths.ai('roles')),

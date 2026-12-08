@@ -254,14 +254,43 @@ export interface ProcessDecisionTarget {
 }
 
 /** A step's `decision:` block. */
-export interface ProcessDecisionSpec {
+export interface ProcessDecisionSpec extends ProcessDecidedBy {
     /** Default `user`. */
     mode?: ProcessDecisionMode;
     targets: ProcessDecisionTarget[];
 }
 
+/**
+ * Who passes a gate or decides a `user`-mode decision step: `user` — the user
+ * only, never an agent or a deputy; `agent` (the default) — an agent may, at
+ * once or after the user had the first chance for `userFirst` minutes, by the
+ * `deputy` it names (default the judge).
+ */
+export type ProcessDecider = 'user' | 'agent';
+export const PROCESS_DECIDERS: readonly ProcessDecider[] = ['user', 'agent'];
+/** The deputies an agent-decided gate or decision may name. */
+export type ProcessDeputy = 'judge' | 'coordinator' | 'questKeeper';
+export const PROCESS_DEPUTIES: readonly ProcessDeputy[] = ['judge', 'coordinator', 'questKeeper'];
+/** The minutes `userFirst` may take. */
+export const PROCESS_USER_FIRST_MINUTES: readonly number[] = [0, 1, 3, 5, 15, 30, 60, 120];
+
+/** `decidedBy` with the keys that go with `agent`. */
+export interface ProcessDecidedBy {
+    /** Default `agent`. */
+    decidedBy?: ProcessDecider;
+    /** With `agent`: the minutes the user gets the first chance (absent or 0: the deputy at once). */
+    userFirst?: number;
+    /** With `agent`: who decides for the user; default `judge`. */
+    deputy?: ProcessDeputy;
+}
+
+/** Who decides a gate or decision: `agent` unless it says `user`. */
+export function deciderOf(spec: ProcessDecidedBy | undefined): ProcessDecider {
+    return spec?.decidedBy === 'user' ? 'user' : 'agent';
+}
+
 /** A phase's quality gate. */
-export interface ProcessGate extends ProcessStep {
+export interface ProcessGate extends ProcessStep, ProcessDecidedBy {
     /**
      * Where a failed gate goes: the id of one of the phase's steps (or the
      * gate's own id). Unset: the gate is run again.
@@ -288,8 +317,12 @@ export interface ProcessPhase extends ProcessConditional, ProcessFollowUps {
     repeatable?: boolean;
     maxIterations?: number;
     steps: ProcessStep[];
-    /** Every phase ends with a quality gate. */
-    gate: ProcessGate;
+    /**
+     * The quality gate that ends it. Optional: a phase without one ends after
+     * its last step (a repeatable one at the decision point of every
+     * repeatable level); a post-gate step needs a gate.
+     */
+    gate?: ProcessGate;
     postGate?: ProcessPostGateStep;
     /**
      * The phases that may follow it (vscimpb96): ids, or `{phase | end,
@@ -303,9 +336,73 @@ export interface ProcessPhase extends ProcessConditional, ProcessFollowUps {
 /** An entry of a phase's `next:` — a phase id, or `{phase | end: true, when, label}`. */
 export type ProcessNextEntry = string | { phase?: string; end?: boolean; when?: ProcessCondition; label?: string };
 
+/**
+ * What a process is for (collab_execution part categories): who may pick it.
+ * The execution categories run work the flow hands them; one category per
+ * standard run (`quest-master`, `quest-keeper`, `planning`) is what that run
+ * may run; `user-process` is a process the user works through; `other` the
+ * rest, and every process without `categories`. A category's default process
+ * is the process whose id is the category's name.
+ */
+export type ProcessCategory =
+    | 'todo-execution' | 'queued-prompt-execution' | 'chat-prompt-execution'
+    | 'issue-acceptance' | 'release-master' | 'quest-master' | 'quest-keeper' | 'planning'
+    | 'user-process' | 'other';
+
+export const PROCESS_CATEGORIES: readonly ProcessCategory[] = [
+    'todo-execution', 'queued-prompt-execution', 'chat-prompt-execution',
+    'issue-acceptance', 'release-master', 'quest-master', 'quest-keeper', 'planning',
+    'user-process', 'other',
+];
+
+/** The categories that run work the flow hands them: a queued process of these runs alone. */
+export const EXECUTION_CATEGORIES: readonly ProcessCategory[] = [
+    'todo-execution', 'queued-prompt-execution', 'chat-prompt-execution', 'issue-acceptance',
+    'release-master', 'quest-master', 'quest-keeper', 'planning',
+];
+
+/** Category names of earlier drafts, refused with what replaced them. */
+const RETIRED_CATEGORIES: ReadonlyMap<string, string> = new Map([
+    ['master-control', 'the release model replaced it with "release-master"'],
+    ['feature-master', 'the release model replaced it with "release-master"'],
+    ['issue-execution', 'the release model replaced it with "release-master" (an accepted issue becomes release work)'],
+]);
+
+/** A category of experiments: `x-` and letters, digits, "-". */
+const EXPERIMENT_CATEGORY = /^x-[a-z0-9][a-z0-9-]*$/;
+
+/** A process's categories: its `categories`, `[other]` without them. */
+export function categoriesOf(def: Pick<ProcessDefinition, 'categories'> | undefined): string[] {
+    return def?.categories && def.categories.length ? [...def.categories] : ['other'];
+}
+
+/** Whether a process runs work the flow hands it (one of its categories is an execution category). */
+export function isExecutionProcess(def: Pick<ProcessDefinition, 'categories'> | undefined): boolean {
+    return categoriesOf(def).some((c) => (EXECUTION_CATEGORIES as readonly string[]).includes(c));
+}
+
+/**
+ * A process's type: what its `input` takes (a feature, group, todo, prompt or
+ * issue process). It is no field of its own; a process without `input` has none.
+ */
+export function processTypeOf(def: ProcessDefinition): string | null {
+    const input = (def as { input?: unknown }).input;
+    const kind = typeof input === 'string' ? input : input && typeof input === 'object' ? (input as { kind?: unknown }).kind : undefined;
+    return typeof kind === 'string' && kind ? kind : null;
+}
+
+/** The process a category falls back to: the one whose id is the category's name. */
+export function defaultProcessOfCategory<T extends { id: string }>(category: string, processes: readonly T[]): T | undefined {
+    return processes.find((p) => p.id === category);
+}
+
 export interface ProcessDefinition extends ProcessFollowUps {
     id: string;
     name?: string;
+    /** What it is for ({@link ProcessCategory}, or `x-…` for experiments); unset: `[other]`. */
+    categories?: string[];
+    /** The author's group within a category (the pickers' second level); free text. */
+    group?: string;
     /** One line; the full description is the process's `.md` file. */
     summary?: string;
     /** The session every prompt of the process runs in, unless a phase, step or sub-step names its own. */
@@ -333,7 +430,7 @@ export interface PhaseStepEntry {
 
 export function phaseSteps(phase: ProcessPhase): PhaseStepEntry[] {
     const out: PhaseStepEntry[] = phase.steps.map((step) => ({ kind: 'step' as const, step }));
-    out.push({ kind: 'gate', step: phase.gate });
+    if (phase.gate) { out.push({ kind: 'gate', step: phase.gate }); }
     if (phase.postGate) { out.push({ kind: 'post-gate', step: phase.postGate }); }
     return out;
 }
@@ -348,9 +445,16 @@ export interface ProcessProblem {
     message: string;
 }
 
+/** What is not wrong but worth a look: a warning, or an info. */
+export interface ProcessNote extends ProcessProblem {
+    severity: 'warning' | 'info';
+}
+
 export interface ProcessValidation {
     definition?: ProcessDefinition;
     errors: ProcessProblem[];
+    /** Warnings and infos; they never make a definition invalid. */
+    notes?: ProcessNote[];
 }
 
 const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
@@ -367,7 +471,7 @@ function isSessionName(v: string): boolean {
     return ID_PATTERN.test(v.replace(SESSION_PLACEHOLDER, '1'));
 }
 
-const DEFINITION_KEYS = ['id', 'name', 'summary', 'session', 'inputs', 'outputs', 'runParameters', 'followUps', 'phases'];
+const DEFINITION_KEYS = ['id', 'name', 'categories', 'group', 'summary', 'session', 'inputs', 'outputs', 'runParameters', 'followUps', 'phases'];
 const FOLLOW_UP_KEYS = ['process', 'phase', 'step', 'description', 'carry', 'context'];
 const IO_KEYS = ['name', 'kind', 'description', 'required'];
 const IO_KINDS: readonly ProcessIoKind[] = ['document', 'documents', 'folder'];
@@ -376,11 +480,12 @@ const PHASE_KEYS = ['id', 'name', 'description', 'prompt', 'session', 'repeatabl
 const NEXT_KEYS = ['phase', 'end', 'when', 'label'];
 const SUBSTEP_KEYS = ['id', 'name', 'description', 'prompt', 'session', 'role', 'repeatable', 'maxIterations', 'userAction', 'subprocesses', 'branches', 'documents'];
 const STEP_KEYS = [...SUBSTEP_KEYS, ...CONDITIONAL_KEYS, 'followUps', 'substeps', 'decision', 'goto'];
-const DECISION_KEYS = ['mode', 'targets'];
+const DECIDED_BY_KEYS = ['decidedBy', 'userFirst', 'deputy'];
+const DECISION_KEYS = ['mode', 'targets', ...DECIDED_BY_KEYS];
 const DECISION_TARGET_KEYS = ['to', 'label', 'when'];
 const CONDITION_TESTS = ['equals', 'notEquals', 'in', 'set'];
 const POST_GATE_KEYS = [...STEP_KEYS, 'todos', 'todoPrefix'];
-const GATE_KEYS = [...STEP_KEYS, 'onFail'];
+const GATE_KEYS = [...STEP_KEYS, 'onFail', ...DECIDED_BY_KEYS];
 const TODO_KEYS = ['title', 'description'];
 
 type Raw = Record<string, unknown>;
@@ -409,6 +514,25 @@ export interface ProcessValidationContext {
 export function validateProcessDefinition(raw: unknown, context: ProcessValidationContext = {}): ProcessValidation {
     const errors: ProcessProblem[] = [];
     const err = (path: string, message: string): void => { errors.push({ path, message }); };
+    const notes: ProcessNote[] = [];
+    const note = (severity: ProcessNote['severity'], path: string, message: string): void => { notes.push({ severity, path, message }); };
+    /** `decidedBy` and the keys that go with `agent`, on a gate or a decision block. */
+    const checkDecidedBy = (obj: Raw, at: string): void => {
+        if (obj.decidedBy !== undefined && !PROCESS_DECIDERS.includes(obj.decidedBy as ProcessDecider)) {
+            err(`${at}.decidedBy`, '"user" (the user only) or "agent" (an agent may decide it; the default)');
+        }
+        if (obj.userFirst !== undefined && (typeof obj.userFirst !== 'number' || !PROCESS_USER_FIRST_MINUTES.includes(obj.userFirst))) {
+            err(`${at}.userFirst`, `the minutes the user has first: one of ${PROCESS_USER_FIRST_MINUTES.join(', ')}`);
+        }
+        if (obj.deputy !== undefined && !PROCESS_DEPUTIES.includes(obj.deputy as ProcessDeputy)) {
+            err(`${at}.deputy`, '"judge" (the default), "coordinator" or "questKeeper"');
+        }
+        if (obj.decidedBy === 'user') {
+            for (const key of ['userFirst', 'deputy']) {
+                if (obj[key] !== undefined) { err(`${at}.${key}`, 'decidedBy: user is the user\'s alone — no agent and no deputy decides it'); }
+            }
+        }
+    };
 
     const unknownKeys = (obj: Raw, allowed: string[], path: string): void => {
         for (const key of Object.keys(obj)) {
@@ -565,7 +689,7 @@ export function validateProcessDefinition(raw: unknown, context: ProcessValidati
             const phase = target.phases.find((p) => isObject(p) && p.id === entry.phase);
             if (!phase) { err(`${entryAt}.phase`, `the process "${entry.process}" has no phase "${entry.phase}" (its phases: ${target.phases.map((p) => p.id).join(', ')})`); return; }
             if (entry.step === undefined) { return; }
-            const steps = [...(phase.steps ?? []), phase.gate, ...(phase.postGate ? [phase.postGate] : [])].filter(isObject).map((x) => (x as { id: string }).id);
+            const steps = [...(phase.steps ?? []), ...(phase.gate ? [phase.gate] : []), ...(phase.postGate ? [phase.postGate] : [])].filter(isObject).map((x) => (x as { id: string }).id);
             if (!steps.includes(entry.step as string)) { err(`${entryAt}.step`, `the phase "${entry.phase}" of "${entry.process}" has no step "${entry.step}" (its steps: ${steps.join(', ')})`); }
         });
     };
@@ -598,6 +722,12 @@ export function validateProcessDefinition(raw: unknown, context: ProcessValidati
         if (!isObject(decision)) { err(at, 'a decision step: {mode: auto | user | judge, targets: [{to, label, when}]}'); return; }
         unknownKeys(decision, DECISION_KEYS, at);
         if (decision.mode !== undefined && !PROCESS_DECISION_MODES.includes(decision.mode as ProcessDecisionMode)) { err(`${at}.mode`, '"auto" (the extension decides from chat variables), "user" (the Decide… dialog) or "judge" (the agent decides)'); }
+        checkDecidedBy(decision, at);
+        if (decision.mode !== undefined && decision.mode !== 'user') {
+            for (const key of DECIDED_BY_KEYS) {
+                if (decision[key] !== undefined) { err(`${at}.${key}`, `only a decision in user mode says who decides it; mode ${String(decision.mode)} decides by itself`); }
+            }
+        }
         if (obj.substeps !== undefined) { err(`${at}`, 'a decision step has no sub-steps: it only chooses where the process goes'); }
         if (obj.userAction !== undefined) { err(`${path}.userAction`, 'a decision step is decided by its mode (user: the Decide… dialog), not confirmed as a user action'); }
         if (!Array.isArray(decision.targets) || decision.targets.length === 0) { err(`${at}.targets`, 'at least one target {to, label, when}'); return; }
@@ -644,6 +774,27 @@ export function validateProcessDefinition(raw: unknown, context: ProcessValidati
     if (typeof raw.id !== 'string' || raw.id === '') { err('id', 'required'); } else if (!ID_PATTERN.test(raw.id)) { err('id', ID_MESSAGE); }
     checkText(raw, 'name', '');
     checkText(raw, 'summary', '');
+    if (raw.categories !== undefined) {
+        const list = raw.categories;
+        if (!Array.isArray(list) || list.length === 0) {
+            err('categories', `a list of at least one category: ${PROCESS_CATEGORIES.join(', ')} (or x-… for experiments)`);
+        } else {
+            const seen = new Set<string>();
+            list.forEach((c, i) => {
+                const at = `categories[${i}]`;
+                if (typeof c !== 'string') { err(at, 'a category name'); return; }
+                if (seen.has(c)) { err(at, `"${c}" is listed twice`); }
+                seen.add(c);
+                const retired = RETIRED_CATEGORIES.get(c);
+                if (retired) { err(at, `there is no category "${c}": ${retired}`); return; }
+                if (!(PROCESS_CATEGORIES as readonly string[]).includes(c) && !EXPERIMENT_CATEGORY.test(c)) {
+                    err(at, `no category "${c}": one of ${PROCESS_CATEGORIES.join(', ')}, or x-… (letters, digits, "-") for experiments`);
+                }
+            });
+        }
+    }
+    if (raw.group !== undefined && (typeof raw.group !== 'string' || raw.group.trim() === '')) { err('group', 'the group\'s name (free text), or leave it out'); }
+    const execution = Array.isArray(raw.categories) && raw.categories.some((c) => (EXECUTION_CATEGORIES as readonly unknown[]).includes(c));
     checkSession(raw, '');
     checkFollowUps(raw, '');
     if (raw.runParameters !== undefined) {
@@ -722,6 +873,16 @@ export function validateProcessDefinition(raw: unknown, context: ProcessValidati
                 phase.steps.forEach((step, k) => {
                     const stepPath = `${path}.steps[${k}]`;
                     noteStep(checkStep(step, stepPath, STEP_KEYS), stepPath);
+                    if (execution && isObject(step)) {
+                        const userSteps = [
+                            ...(step.userAction === true ? [stepPath] : []),
+                            ...(Array.isArray(step.substeps) ? step.substeps.flatMap((sub, s) => (isObject(sub) && sub.userAction === true ? [`${stepPath}.substeps[${s}]`] : [])) : []),
+                        ];
+                        for (const at of userSteps) { note('warning', `${at}.userAction`, 'an execution process with a user-action step stops there for the user when it is queued'); }
+                        if (isObject(step.decision) && (step.decision.mode ?? 'user') === 'user' && step.decision.decidedBy === 'user') {
+                            note('warning', `${stepPath}.decision.decidedBy`, 'an execution process with a decision marked for the user stops there for the user when it is queued');
+                        }
+                    }
                     if (isObject(step) && isObject(step.decision) && typeof step.id === 'string') {
                         decisionSteps.push({ path: `${stepPath}.decision`, phase: phaseId, step: step.id, decision: step.decision });
                     } else if (isObject(step) && typeof step.goto === 'string' && typeof step.id === 'string') {
@@ -730,9 +891,18 @@ export function validateProcessDefinition(raw: unknown, context: ProcessValidati
                 });
             }
             if (phase.gate === undefined) {
-                err(`${path}.gate`, 'a phase ends with a quality gate step');
+                if (Array.isArray(phase.steps) && phase.steps.length === 0) { err(`${path}.steps`, 'a phase without a gate has at least one step'); }
+                if (phase.postGate !== undefined) { err(`${path}.postGate`, 'a post-gate step follows a passed gate: give the phase a gate, or make the step one of its steps'); }
             } else {
                 noteStep(checkStep(phase.gate, `${path}.gate`, GATE_KEYS), `${path}.gate`);
+                if (isObject(phase.gate)) {
+                    checkDecidedBy(phase.gate, `${path}.gate`);
+                    if (phase.gate.decidedBy === undefined) {
+                        note('info', `${path}.gate`, 'no decidedBy: an agent may pass this gate (the default) — say decidedBy: user to keep it the user\'s, or decidedBy: agent to make it explicit');
+                    } else if (execution && phase.gate.decidedBy === 'user') {
+                        note('warning', `${path}.gate.decidedBy`, 'an execution process with a gate marked for the user stops there for the user when it is queued');
+                    }
+                }
                 if (isObject(phase.gate) && phase.gate.onFail !== undefined) {
                     const targets = [...(Array.isArray(phase.steps) ? phase.steps.filter(isObject).map((x) => x.id) : []), phase.gate.id];
                     if (typeof phase.gate.onFail !== 'string' || !targets.includes(phase.gate.onFail)) {
@@ -828,7 +998,7 @@ export function validateProcessDefinition(raw: unknown, context: ProcessValidati
             });
         }
     }
-    return errors.length ? { errors } : { definition: raw as unknown as ProcessDefinition, errors };
+    return errors.length ? { errors, notes } : { definition: raw as unknown as ProcessDefinition, errors, notes };
 }
 
 /** Parse and validate the text of a `.process.yaml`. */
@@ -1008,21 +1178,28 @@ function orderedProcessDefinition(def: ProcessDefinition): Raw {
             out.decision = {
                 ...(s.decision.mode ? { mode: s.decision.mode } : {}),
                 targets: s.decision.targets.map((t) => pick(t, DECISION_TARGET_KEYS)),
+                ...pick(s.decision, DECIDED_BY_KEYS),
             };
         }
         return out;
     };
     return {
-        ...pick(def, ['id', 'name', 'summary', 'session']),
+        ...pick(def, ['id', 'name']),
+        ...(def.categories?.length ? { categories: [...def.categories] } : {}),
+        ...pick(def, ['group', 'summary', 'session']),
         ...(def.inputs?.length ? { inputs: def.inputs.map((d) => pick(d, IO_KEYS)) } : {}),
         ...(def.outputs?.length ? { outputs: def.outputs.map((d) => pick(d, [...IO_KEYS, 'value'])) } : {}),
         ...(def.runParameters?.length ? { runParameters: [...def.runParameters] } : {}),
         ...(def.followUps?.length ? { followUps: def.followUps.map(followUp) } : {}),
         phases: def.phases.map((p) => {
-            const gate = step(p.gate);
-            for (const key of CONDITIONAL_KEYS) { delete gate[key]; }
-            if (p.gate.onFail) { gate.onFail = p.gate.onFail; }
-            const out: Raw = { ...lists(pick(p, ['id', 'name', 'description', 'prompt', 'session', 'repeatable', 'maxIterations', ...CONDITIONAL_KEYS, 'followUps'])), steps: p.steps.map(step), gate };
+            const out: Raw = { ...lists(pick(p, ['id', 'name', 'description', 'prompt', 'session', 'repeatable', 'maxIterations', ...CONDITIONAL_KEYS, 'followUps'])), steps: p.steps.map(step) };
+            if (p.gate) {
+                const gate = step(p.gate);
+                for (const key of CONDITIONAL_KEYS) { delete gate[key]; }
+                if (p.gate.onFail) { gate.onFail = p.gate.onFail; }
+                Object.assign(gate, pick(p.gate, DECIDED_BY_KEYS));
+                out.gate = gate;
+            }
             if (Array.isArray(p.next)) { out.next = p.next.map((e) => (typeof e === 'string' ? e : pick(e, NEXT_KEYS))); }
             if (p.postGate) {
                 const post = step(p.postGate);
@@ -1759,7 +1936,7 @@ function enterPhase(state: ProcessState, phase: ProcessPhase): ProcessState {
  * own phase when it has one, else a phase. Null when nothing matches.
  */
 export function resolveDecisionTarget(phases: readonly ProcessPhase[], fromPhase: string, to: string): { phase: ProcessPhase; step: ProcessStep } | null {
-    const stepsOf = (p: ProcessPhase): ProcessStep[] => [...(Array.isArray(p.steps) ? p.steps : []), p.gate, ...(p.postGate ? [p.postGate] : [])]
+    const stepsOf = (p: ProcessPhase): ProcessStep[] => [...(Array.isArray(p.steps) ? p.steps : []), ...(p.gate ? [p.gate] : []), ...(p.postGate ? [p.postGate] : [])]
         .filter((x): x is ProcessStep => !!x && typeof x === 'object' && typeof (x as ProcessStep).id === 'string');
     const [first, second] = to.split('/');
     if (second !== undefined) {
@@ -2211,7 +2388,7 @@ function decisionOptions(def: ProcessDefinition, here: ProcessState, pos: Positi
         moves.push({ kind: 'finish', label: onward.charAt(0).toUpperCase() + onward.slice(1), target: forward });
     }
     if (isGate && stepEnds) {
-        const gate = pos.phase.gate;
+        const gate = pos.phase.gate!;
         const back = gate.onFail && gate.onFail !== gate.id ? findStep(pos.phase, gate.onFail) : undefined;
         moves.push(back
             ? { kind: 'gate-failed', label: `Gate failed — back to ${nameOf(back)}`, target: withStep(here, back, reentryIteration(here, pos.phase, back)) }

@@ -174,7 +174,7 @@ describe('process definitions', () => {
 
     test('PD-2: validation', () => {
         const errors = (raw: unknown): string[] => validateProcessDefinition(raw).errors.map((e) => `${e.path}: ${e.message}`);
-        assert.deepEqual(errors({ id: 'x', phases: [{ id: 'a', steps: [] }] }), ['phases[0].gate: a phase ends with a quality gate step']);
+        assert.deepEqual(errors({ id: 'x', phases: [{ id: 'a', steps: [{ id: 's' }] }] }), [], 'a phase without a gate');
         assert.ok(errors({ id: 'x', phases: [{ id: 'a', steps: [{ id: 's' }, { id: 's' }], gate: { id: 'g' } }] })
             .includes('phases[0].steps[1].id: "s" is used twice in phase "a"'));
         assert.ok(errors({ id: 'x', phases: [{ id: 'a', steps: [{ id: 'g' }], gate: { id: 'g' } }] })
@@ -326,6 +326,7 @@ describe('process definitions', () => {
         assert.equal(validate(parse(YAML)), true, JSON.stringify(validate.errors));
         const shapes: unknown[] = [
             { id: 'x', phases: [{ id: 'a', steps: [] }] },
+            { id: 'x', phases: [{ id: 'a', steps: [{ id: 's' }], postGate: { id: 'p' } }] },
             { id: 'x', phases: [{ id: 'a', steps: [{ id: 's', rol: 'x' }], gate: { id: 'g' } }] },
             { id: 'x', phases: [{ id: 'a', steps: [{ id: 's', todos: [] }], gate: { id: 'g' } }] },
             { id: 'Bad Id!', phases: [{ id: 'a', steps: [], gate: { id: 'g' } }] },
@@ -352,7 +353,7 @@ describe('process definitions', () => {
     test('PD-12: the prompt field', () => {
         const def = definition();
         assert.equal(def.phases[0].prompt, 'Draft the document.');
-        assert.equal(def.phases[0].gate.prompt, 'Run the draft gate checklist.');
+        assert.equal(def.phases[0].gate!.prompt, 'Run the draft gate checklist.');
         assert.equal(def.phases[0].steps[1].substeps![1].prompt, 'Comment on what you read.');
         const text = stringifyProcessDefinition(def);
         assert.ok(text.indexOf('description: Write it.') < text.indexOf('prompt: Write the first version'), 'prompt after description');
@@ -606,7 +607,7 @@ describe('decisions', () => {
         const parsed = parseProcessYaml(yaml);
         assert.deepEqual(parsed.errors, []);
         const def = parsed.definition!;
-        assert.equal(def.phases[0].gate.onFail, 'review');
+        assert.equal(def.phases[0].gate!.onFail, 'review');
         assert.match(stringifyProcessDefinition(def), /onFail: review/, 'written back');
         const gate = selectStep(selectProcess(def), def, 'gate');
         const decision = availableMoves(def, gate).find((m) => m.kind === 'proceed')!.target;

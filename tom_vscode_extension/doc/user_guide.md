@@ -607,7 +607,7 @@ The Markdown Browser is a standalone webview panel for reading markdown document
 
 ### Processes
 
-A **process** is a named way of working through a quest, so you do not have to explain it to the agent again in every prompt. It has **phases**; each phase has **steps**, and a step can group **sub-steps** (the step is then just their group). A step or sub-step can name the **role** doing it. Every phase ends with a **quality gate** step and can have a **post-gate** step whose todos are done after the gate passed and before the next phase starts. Phases, steps and sub-steps can be **repeatable** — run in several iterations, optionally up to a maximum.
+A **process** is a named way of working through a quest, so you do not have to explain it to the agent again in every prompt. It has **phases**; each phase has **steps**, and a step can group **sub-steps** (the step is then just their group). A step or sub-step can name the **role** doing it. A phase can end with a **quality gate** step — decided by you alone (`decidedBy: user`) or by an agent (`agent`, the default) — and then have a **post-gate** step whose todos are done after the gate passed and before the next phase starts; a phase without a gate ends after its last step. A process's **categories** say what it is for (e.g. `todo-execution`, `user-process`; `other` when it names none). Phases, steps and sub-steps can be **repeatable** — run in several iterations, optionally up to a maximum.
 
 Processes live in `_ai/processes/<id>/`: `<id>.process.yaml` is the structure and `<id>.md` the description.
 

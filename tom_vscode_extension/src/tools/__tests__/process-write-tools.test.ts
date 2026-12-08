@@ -4,7 +4,9 @@
  * `_ai/roles`.
  *
  *   PW-1 valid: a draft that passes YAML, the schema, the editor's rules and the roles answers no findings
- *   PW-2 invalid: broken YAML; a phase without a gate (schema and rules); `onFail` outside its phase; a prompt on a
+ *   PW-2 findings: broken YAML; a phase without a gate is valid, a post-gate step without one is not; the notes
+ *        (info: a gate without decidedBy; warnings: an execution process stopping for the user) leave it valid; a
+ *        retired category; `onFail` outside its phase; a prompt on a
  *        user-action step; an unknown key; a role that neither exists nor is drafted (`draftRoles` makes it pass);
  *        an unknown session profile; `yaml` and `file` both or neither; a draft read from a file
  *   PW-3 write: both files written (the definition reads back the same), the editor opened; an invalid draft writes
@@ -60,6 +62,7 @@ phases:
       role: reviewer
       prompt: Check the draft is complete.
       onFail: draft
+      decidedBy: user
 `;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Json = any;
@@ -75,9 +78,22 @@ describe('process creation tools', () => {
     test('PW-2: findings', async () => {
         assert.deepEqual(sources(await validate({ yaml: 'id: [unclosed' })), ['yaml ']);
         const noGate = await validate({ yaml: VALID.replace(/    gate:\n[\s\S]*$/, '') });
-        assert.equal(noGate.valid, false);
-        assert.ok(sources(noGate).includes('schema phases[0].gate'), 'the schema says the gate is required');
-        assert.ok(sources(noGate).includes('rules phases[0].gate'), 'and so do the editor\'s rules');
+        assert.deepEqual([noGate.valid, noGate.findings], [true, []], 'a gate is optional');
+        const postGateAlone = await validate({ yaml: VALID.replace(/    gate:\n[\s\S]*$/, '    postGate:\n      id: close\n') });
+        assert.equal(postGateAlone.valid, false);
+        assert.deepEqual(sources(postGateAlone).sort(), ['rules phases[0].postGate', 'schema phases[0].gate'], 'a post-gate step needs a gate');
+        const unmarked = await validate({ yaml: VALID.replace('      decidedBy: user\n', '') });
+        assert.equal(unmarked.valid, true, 'a note does not make it invalid');
+        assert.deepEqual(unmarked.findings.map((f: Json) => [f.severity, f.path]), [['info', 'phases[0].gate']]);
+        const execution = await validate({ yaml: VALID.replace('summary:', 'categories: [todo-execution]\nsummary:') });
+        assert.equal(execution.valid, true);
+        assert.deepEqual(execution.findings.map((f: Json) => [f.source, f.severity, f.path]), [
+            ['rules', 'warning', 'phases[0].steps[1].userAction'], ['rules', 'warning', 'phases[0].gate.decidedBy'],
+        ], 'an execution process stopping for the user is warned about');
+        const retired = await validate({ yaml: VALID.replace('summary:', 'categories: [feature-master]\nsummary:') });
+        assert.equal(retired.valid, false);
+        assert.ok(sources(retired).includes('schema categories[0]'), 'the schema has no such category');
+        assert.match(retired.findings.find((f: Json) => f.source === 'rules').message, /no category "feature-master".*release-master/);
         const onFail = await validate({ yaml: VALID.replace('onFail: draft', 'onFail: elsewhere') });
         assert.deepEqual(onFail.findings.filter((f: Json) => f.source === 'rules').map((f: Json) => f.path), ['phases[0].gate.onFail']);
         const userAction = await validate({ yaml: VALID.replace('description: Review the draft.', 'prompt: Review it.') });
@@ -85,7 +101,7 @@ describe('process creation tools', () => {
         const unknownKey = await validate({ yaml: VALID.replace('name: Idea to todos', 'name: Idea to todos\ncolour: blue') });
         assert.deepEqual(sources(unknownKey).sort(), ['rules colour', 'schema colour']);
         const role = await validate({ yaml: VALID.replace('role: author', 'role: planner') });
-        assert.deepEqual(role.findings, [{ source: 'roles', path: 'phases[0].steps[0].role', message: 'no role "planner" under _ai/roles/ — name an existing role or list it in `draftRoles` (and write it)' }]);
+        assert.deepEqual(role.findings, [{ source: 'roles', severity: 'error', path: 'phases[0].steps[0].role', message: 'no role "planner" under _ai/roles/ — name an existing role or list it in `draftRoles` (and write it)' }]);
         assert.equal((await validate({ yaml: VALID.replace('role: author', 'role: planner'), draftRoles: ['planner'] })).valid, true, 'a drafted role');
         const profile = await validate({ yaml: VALID.replace('profile: opus-5-5-agent-sdk-mm', 'profile: nobody') });
         assert.match(profile.findings.find((f: Json) => f.source === 'rules').message, /no Anthropic profile "nobody"/);

@@ -1132,11 +1132,33 @@ For the Meridian sample, the written extracts equal the conformance corpus
 A process is defined in `_ai/processes/<id>/`: `<id>.process.yaml` holds the
 structure (schema: `src/config/process.schema.json`) and `<id>.md` its
 description. It has phases of steps; a step may group sub-steps (it is then no
-action of its own), and a step or sub-step may name the role doing it. Every
-phase ends with a quality-gate step and may have a post-gate step, whose todos —
-listed in the YAML, plus the quest todos with its `todoPrefix` — are done after
-the gate passed and before the next phase starts. Phases, steps and sub-steps
-can be repeatable, optionally with a `maxIterations`.
+action of its own), and a step or sub-step may name the role doing it. A
+phase may end with a quality-gate step and, after a gate, have a post-gate
+step, whose todos — listed in the YAML, plus the quest todos with its
+`todoPrefix` — are done after the gate passed and before the next phase
+starts. A phase without a gate ends after its last step; one phase with one
+step and no gate is a single-prompt process. Phases, steps and sub-steps can
+be repeatable, optionally with a `maxIterations`.
+
+A process says what it is for in `categories` (at least one, no duplicates):
+`todo-execution`, `queued-prompt-execution`, `chat-prompt-execution`,
+`issue-acceptance`, the standard runs' `release-master`, `quest-master`,
+`quest-keeper` and `planning`, `user-process` (a process the user works
+through) and `other`; `x-<name>` is free for experiments. A process without
+the key counts as `[other]`; a category's default process is the process whose
+id is the category's name. `group` (free text, optional) is the author's group
+within a category. Its type (a feature, group, todo, prompt or issue process)
+is derived from its `input`; a process without one has none.
+
+A gate's `decidedBy` says who passes it: `user` (the user only — no agent and
+no deputy) or `agent` (the default: an agent may, at once or after the user
+had the first chance for `userFirst` minutes — 0, 1, 3, 5, 15, 30, 60 or 120 —
+by its `deputy`, `judge` by default, `coordinator` or `questKeeper`). A
+decision step in `user` mode takes the same keys in its `decision:` block.
+The validator reports a gate without `decidedBy` as info, and warns about an
+execution process (one of the execution or standard-run categories) with a
+user-action step, a gate or a decision marked for the user: queued, it stops
+there for the user.
 
 The active quest's position — process, phase, step, sub-step and their
 iterations — is kept in `_ai/quests/<quest>/config/process-state.<quest>.yaml`, the
@@ -1198,8 +1220,8 @@ shared), so two runs of one process never continue each other's conversation.
 
 | Tool | Purpose | Agent SDK | Anthropic API | Local LLM | VS Code LM |
 | --- | --- | :-: | :-: | :-: | :-: |
-| `tomAi_listProcesses` | Every process with its outline (phases, steps with `kind` step / gate / post-gate, sub-steps, roles, repeat flags); invalid ones with their errors; the quest's current process. | ✅ | ✅ | ✅ | ✅ |
-| `tomAi_getProcess` | One process in full: definition, Markdown description, file paths (default: the quest's process). | ✅ | ✅ | ✅ | ✅ |
+| `tomAi_listProcesses` | Every process with its `categories` (`[other]` when unset), `processType` (from its `input`; null without one), `group` and outline (phases, steps with `kind` step / gate / post-gate, a gate's `decidedBy`, sub-steps, roles, repeat flags); invalid ones with their errors; the quest's current process. `category` and `group` filter (invalid ones left out); with `category` also `defaultProcess`, the process whose id is the category. | ✅ | ✅ | ✅ | ✅ |
+| `tomAi_getProcess` | One process in full: `categories`, `processType`, `group`, definition, Markdown description, file paths (default: the quest's process). | ✅ | ✅ | ✅ | ✅ |
 | `tomAi_getProcessState` | The quest's state, the role its step names, and the `${process-context}` block; `level` reads another level of the process stack (0 the quest's own process, -1 the running level, the default) — a lower level's answer says it waits and carries its own context; `run` reads another run of the quest; a position with `documents:` (a review step) adds `documents` — each `{label, path, exists, opensIn}`, resolved from the run's chat variables (`unresolved` names a placeholder without a value); a file of a group (`paths`, or `fromVariable`: a chat variable holding comma-separated paths) carries the entry's label as `group`, an empty group one entry with `empty`. | ✅ | ✅ | ✅ | ✅ |
 | `tomAi_getProcessStack` | Every level of the quest's process stack, bottom to top: kind (process, subprocess, branch), process, position, the step it was started from, its follow-up and start, inputs, outputs, handed-back outputs, open suggestions. | ✅ | ✅ | ✅ | ✅ |
 | `tomAi_listSubprocessCandidates` | The processes the running step lists (`subprocesses:`, `branches:` — closed lists): kind, name, summary, the step's description, where it starts, the inputs the step fills, whether suggested. | ✅ | ✅ | ✅ | ✅ |
@@ -1211,7 +1233,7 @@ shared), so two runs of one process never continue each other's conversation.
 | `tomAi_deleteProcessRuns` | Delete runs (their state files and chat-variable sets); `default` and an unknown run are refused, then nothing is deleted. The runs' sessions (`<session>@<run>`) go with `deleteSessions: true`, else they are kept and named in `sessionsKept`. | ✅ | ✅ | ✅ | ✅ |
 | `tomAi_resetProcess` | Reset a run (default the window's), as the PROCESS view's buttons do: `mode: "run"` (Reset Run) — no process afterwards (`default` too: it runs no process), every level of its process stack, its open process-move markers and every custom chat variable of the run go; `mode: "process"` (Reset Process) — back to its process's first position, only the chat variables the process declares as `runParameters` cleared. Answers what was reset; written to the quest's Q&A journal. Asks for approval. | ✅ | ✅ | ✅ | ✅ |
 | `tomAi_setProcessState` | Move the quest: `process` (`""` clears; refused on the run `default`, which runs no process — start it in a run of its own with `tomAi_createProcessRun`), `phase`, `step`, `substep`, the three iterations (a gate can always be run again; a step that already ran in this phase iteration is entered at its next iteration) and `completed` (the process finished; any other change opens it again); in a subprocess or branch, `outputs` sets its process's declared outputs (merged; an outputs-only call moves nothing and keeps a running step's marker), and a subprocess finishes only once its required outputs are set; checked against the definition, no approval prompt (visible live in the PROCESS view); `leaveOut` (alone) leaves out the running phase or step whose `when:` the agent judges false; `decide` (alone, with `reason`) chooses the target of the running decision step (its label or `to`) — inside the step's Proceed run it is recorded and taken when the run ends, otherwise the process jumps at once; an unknown target is refused with the targets; `run` moves another run of the quest. | ✅ | ✅ | ✅ | ✅ |
-| `tomAi_validateProcess` | Check a draft definition (`yaml` text or a `file`) before writing it: YAML, `process.schema.json`, the process editor's rules (a gate ends every phase, `onFail` inside its phase, no prompt on a user-action step, unique ids, profiles that exist, a `followUps:` entry's process, phase and step that exist, decision and goto targets that exist, every phase reached and every path able to end — the phase graph of `next:`) and the roles (existing under `_ai/roles/` or listed in `draftRoles`). Answers every finding with its source and path. Read-only. | ✅ | ✅ | ✅ | ✅ |
+| `tomAi_validateProcess` | Check a draft definition (`yaml` text or a `file`) before writing it: YAML, `process.schema.json`, the process editor's rules (known `categories`, a post-gate step only after a gate, a phase without a gate has a step, `decidedBy` / `userFirst` / `deputy` where they belong, `onFail` inside its phase, no prompt on a user-action step, unique ids, profiles that exist, a `followUps:` entry's process, phase and step that exist, decision and goto targets that exist, every phase reached and every path able to end — the phase graph of `next:`) and the roles (existing under `_ai/roles/` or listed in `draftRoles`). Answers every finding with its source, `severity` (`error`; `warning` and `info` leave the draft valid) and path. Read-only. | ✅ | ✅ | ✅ | ✅ |
 | `tomAi_writeProcess` | Create a process: writes `_ai/processes/<id>/<id>.process.yaml` and `<id>.md` (`description`) only when the draft passes tomAi_validateProcess's checks; an existing id is refused unless `replace: true`, which changes the existing file only where the definition changed (key order, quoting, block scalars and comments of the rest stay; strings a YAML 1.1 reader would take for a bool or number are quoted); opens the result in the process editor (`open: false` not to). Approval. | ✅ | ✅ | ⚪ | ✅ |
 
 ### 4.27 Tool help

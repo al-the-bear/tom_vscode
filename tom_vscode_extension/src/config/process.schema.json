@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://tom-ai.dev/schemas/process.schema.json",
   "title": "Tom process definition (<id>.process.yaml)",
-  "description": "A process: phases of steps (some grouping sub-steps), each phase ending with a quality-gate step and optionally a post-gate step whose todos are done before the next phase starts. Lives at _ai/processes/<id>/<id>.process.yaml beside <id>.md, the process description. Checked by validateProcessDefinition (src/utils/processDefinition.ts), which also enforces what a schema cannot: ids unique within their scope, maxIterations only with repeatable, onFail only on a gate and naming a step of its phase, a process listed at most once in a step's subprocesses / branches.",
+  "description": "A process: phases of steps (some grouping sub-steps), each phase ending with an optional quality-gate step and, after a gate, optionally a post-gate step whose todos are done before the next phase starts. Lives at _ai/processes/<id>/<id>.process.yaml beside <id>.md, the process description. Checked by validateProcessDefinition (src/utils/processDefinition.ts), which also enforces what a schema cannot: ids unique within their scope, maxIterations only with repeatable, onFail only on a gate and naming a step of its phase, a process listed at most once in a step's subprocesses / branches.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -17,6 +17,39 @@
     "name": {
       "type": "string",
       "description": "Display name."
+    },
+    "categories": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "description": "What the process is for: who may pick it. todo-execution, queued-prompt-execution, chat-prompt-execution, issue-acceptance and the standard runs' categories (release-master, quest-master, quest-keeper, planning) run work they are handed; user-process is worked through by the user; other is the rest. Unset: [other]. A category's default process is the process whose id is the category's name. x-<name> is free for experiments.",
+      "items": {
+        "anyOf": [
+          {
+            "enum": [
+              "todo-execution",
+              "queued-prompt-execution",
+              "chat-prompt-execution",
+              "issue-acceptance",
+              "release-master",
+              "quest-master",
+              "quest-keeper",
+              "planning",
+              "user-process",
+              "other"
+            ]
+          },
+          {
+            "type": "string",
+            "pattern": "^x-[a-z0-9][a-z0-9-]*$"
+          }
+        ]
+      }
+    },
+    "group": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The author's group within a category: the second level of the process pickers. Free text; optional."
     },
     "summary": {
       "type": "string",
@@ -225,6 +258,16 @@
           "type": "string",
           "description": "Gate only: where a failed gate goes — the id of one of the phase's steps (or the gate's own id). Unset: the gate is run again. The validator refuses it on other steps and checks the id."
         },
+        "decidedBy": {
+          "$ref": "#/$defs/decidedBy",
+          "description": "Gate only: who passes it — user (the user only) or agent (the default). The validator refuses it on other steps."
+        },
+        "userFirst": {
+          "$ref": "#/$defs/userFirst"
+        },
+        "deputy": {
+          "$ref": "#/$defs/deputy"
+        },
         "subprocesses": {
           "$ref": "#/$defs/processList",
           "description": "The processes that may start from here as a subprocess: a level on the quest's process stack that hands a result back. A closed list: nothing else starts from this position. A sub-step without lists of its own takes its step's."
@@ -347,9 +390,27 @@
       "additionalProperties": false,
       "required": [
         "id",
-        "steps",
-        "gate"
+        "steps"
       ],
+      "dependentRequired": {
+        "postGate": [
+          "gate"
+        ]
+      },
+      "if": {
+        "not": {
+          "required": [
+            "gate"
+          ]
+        }
+      },
+      "then": {
+        "properties": {
+          "steps": {
+            "minItems": 1
+          }
+        }
+      },
       "properties": {
         "id": {
           "$ref": "#/$defs/id"
@@ -423,11 +484,11 @@
         },
         "gate": {
           "$ref": "#/$defs/step",
-          "description": "The quality gate that ends the phase."
+          "description": "The quality gate that ends the phase. Optional: a phase without one ends after its last step (one step in one phase without a gate is a single-prompt process)."
         },
         "postGate": {
           "$ref": "#/$defs/postGate",
-          "description": "Optional step after the gate passed."
+          "description": "Optional step after the gate passed; only with a gate (the validator refuses it without one)."
         }
       }
     },
@@ -467,6 +528,34 @@
           }
         }
       ]
+    },
+    "decidedBy": {
+      "enum": [
+        "user",
+        "agent"
+      ],
+      "description": "Gate, or decision in user mode: who decides it. user: the user only, never an agent or a deputy; agent (the default): an agent may, at once or after the user had the first chance for userFirst minutes, by its deputy. The validator reports a gate without it as info."
+    },
+    "userFirst": {
+      "enum": [
+        0,
+        1,
+        3,
+        5,
+        15,
+        30,
+        60,
+        120
+      ],
+      "description": "With decidedBy agent: the minutes the user gets the first chance before the deputy decides; absent or 0: the deputy at once. Refused with decidedBy user."
+    },
+    "deputy": {
+      "enum": [
+        "judge",
+        "coordinator",
+        "questKeeper"
+      ],
+      "description": "With decidedBy agent: who decides for the user; default judge. Refused with decidedBy user."
     },
     "sessionName": {
       "type": "string",
@@ -572,6 +661,15 @@
             "judge"
           ],
           "description": "auto: the extension takes the first target whose `when:` holds (a target without one always holds), the user decides when none does; user (default): the Decide… dialog; judge: Proceed runs the step's prompt and the agent chooses (tomAi_setProcessState `decide`)."
+        },
+        "decidedBy": {
+          "$ref": "#/$defs/decidedBy"
+        },
+        "userFirst": {
+          "$ref": "#/$defs/userFirst"
+        },
+        "deputy": {
+          "$ref": "#/$defs/deputy"
         },
         "targets": {
           "type": "array",

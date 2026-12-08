@@ -48,12 +48,12 @@ const at = (phase: string, step: string, substep = ''): ProcessState =>
 describe('the process_design process', { skip: present ? false : 'no _ai/processes/process_design around this checkout' }, () => {
     test('PD-1: the definition', () => {
         const check = checkProcessDraft({ workspaceRoot: WS, processesDir: PROCESSES, rolesDir: path.join(WS, '_ai', 'roles'), write: () => ({ ok: true }) }, { yaml: yamlText });
-        assert.deepEqual(check.findings, []);
+        assert.deepEqual(check.findings.filter((f) => f.severity === 'error'), []);
         assert.equal(def!.name, 'Process Design');
         assert.deepEqual(def!.phases.map((p) => p.id), ['intent', 'design', 'generation']);
         for (const phase of def!.phases) {
-            assert.match(phase.gate.description ?? '', /Light gate[\s\S]*Checklist: G\d-/, phase.id);
-            assert.ok(phaseSteps(phase).some((e) => e.step.id === phase.gate.onFail), `${phase.id}: onFail inside the phase`);
+            assert.match(phase.gate!.description ?? '', /Light gate[\s\S]*Checklist: G\d-/, phase.id);
+            assert.ok(phaseSteps(phase).some((e) => e.step.id === phase.gate!.onFail), `${phase.id}: onFail inside the phase`);
         }
         const step = (p: string, s: string) => def!.phases.find((x) => x.id === p)!.steps.find((x) => x.id === s)!;
         for (const phase of def!.phases) { assert.equal(phase.repeatable, true, `${phase.id} is repeatable`); }
