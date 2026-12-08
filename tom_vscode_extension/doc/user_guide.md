@@ -727,6 +727,8 @@ VS CODE NOTES (`~/.tom/notes/global_notes.md`), WORKSPACE NOTES (`_ai/workspaces
 
 The bar's 📖 opens the notes in the MD Browser, the file icon in an editor for more space. With no quest open the view says so.
 
+**Standard runs:** every quest has the runs `default`, `planning`, `quest-keeper` and `quest-master`; the quest's window creates the last three, which are **hidden** — they send as usual, but their tabs in the Prompt Queue editor (its **Hidden runs** eye button shows them) and their rows in RUNS are left out unless they need you. Every run is its own lane; a release's lane `rel-<product>-<x>_<y>_<z>` is made only by the release start (the editor's **Release lanes** rocket button shows those tabs).
+
 **RUNS** — in @TOM, below SESSION TODOS. While this window runs an older build than the one installed, its top line says **Reload needed**, names both builds and has **Reload window**. Below it every process run of every VS Code window on this machine, grouped by window (its quest; this window on top; a window that has not written its heartbeat for 90 s is shown as gone, and left out 10 minutes after its last one). Each window is a tile that folds: it is expanded while one of its runs waits for you, collapsed otherwise; a collapsed tile shows its runs' state badges in its headline, in the runs' alphabetical order (hover a badge for its run). A click on the headline (or Enter) folds or unfolds it; your choice holds until the tile's need for you changes. **The icon brings its window to the front:** in RUNS, USER NOTIFICATIONS and NOTIFICATIONS the icon of another window's entry (a tile's window icon, a row's or a line's kind icon) is a button — it shows a frame when you point at it, and its tooltip says so — that brings that VS Code window to the front (the extension hands the window's workspace to the running VS Code's `code` command, which focuses the window that has it open; without that command it opens the workspace through VS Code's API); a click on the text still shows the details. This window's entries have a plain icon; a window that is gone has its icon dimmed and disabled, its tooltip saying so. A window's id changes when it is reloaded: an entry written before a reload belongs to the window now open on its quest (this window's: the plain icon), and only an entry whose quest has no open window shows as gone. Expanded, one line per run: its name, its subject (the run's `process-subject`), its process › position, and a badge with its state and what it waits for:
 
 - **waiting for user** — a question, approval, plan, picker or MD Browser ask of the run is open (its title), or an item is held on its todo's open decisions;
@@ -1651,6 +1653,12 @@ Timed requests fire prompts on a schedule or at regular intervals. Open the edit
 | Repeat prefix/suffix | Text affixes per repetition |
 | Send maximum | Maximum total fires before auto-pause |
 | Sent count | Fires so far (tracking) |
+
+### Target and Timer Groups
+
+- **Target:** an entry fires into a run of its quest (`run`, default `default`) and, when given, into a named `session`; it runs with that run's default profile. Each window fires only its own quest's entries.
+- **Timer groups:** the Timed Requests editor lists the groups above the entries, each with its own switch, its owner and, for the groups the extension makes, the **system** mark. A system group (the quest keeper's heartbeat, a release run's timers) fires with the global switch off and outside the global schedule slots; its own switch stops it. Every other entry needs its own switch, its group's switch, the global switch and the global schedule slots.
+- **Slots that do not fire:** a slot due while the target run is paused, a slot missed while the window was closed or asleep, and a slot due while the entry's previous item still waits are skipped, not caught up later; the entry shows its last skipped slot and why.
 
 ### Send Maximum and Auto-pause
 

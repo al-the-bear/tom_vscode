@@ -434,6 +434,10 @@ Open: `Ctrl+Shift+7` or `@T: Open Timed Requests`
 | Repeat count | Times to repeat each fire (min 1) |
 | Repeat prefix/suffix | Text affixes with placeholders `${repeatNumber}`, `${repeatIndex}`, `${repeatCount}` |
 | Send maximum | Max total fires before auto-pause (interval mode) |
+| Target | The run (default `default`) and session of its quest it fires into |
+| Group | Its timer group: own switch and owner; a **system** group (quest keeper, release timers) fires with the global switch off |
+
+Slots due while the run is paused, missed while the window was closed, or due while the previous item waits are skipped (the entry shows the last one and why).
 
 ## Output Channels
 
