@@ -22,6 +22,7 @@ import { moveDirection } from '../utils/listOrder';
 export const PROCESSES_LIST_KEY = 'processes';
 import { listRoleNames } from '../utils/roleNames';
 import { WsPaths } from '../utils/workspacePaths';
+import { liveAspectSections } from '../services/aspectGuidelinesStore';
 import { validateProcessDefinition, type ProcessDefinition, type ProcessValidation } from '../utils/processDefinition';
 import { loadSendToChatConfig } from '../utils/sendToChatConfig';
 import { pickDefinitionSession } from './sessionPicker';
@@ -32,7 +33,8 @@ function validateInWindow(def: unknown): ProcessValidation {
     const profileIds = profiles.map((p) => p?.id).filter((id): id is string => typeof id === 'string' && id.length > 0);
     // A follow-up's process, phase and step must exist (vscimpb47).
     const processOf = (id: string): ProcessDefinition | undefined => ProcessStateStore.instance?.entry(id)?.definition ?? undefined;
-    return validateProcessDefinition(def, { profileIds, processOf });
+    const aspectSections = liveAspectSections();
+    return validateProcessDefinition(def, { profileIds, processOf, ...(aspectSections ? { aspectSections } : {}) });
 }
 
 /** Refuse to save a definition naming an unknown profile; the reason as a save error. */

@@ -26,6 +26,8 @@
 
 import { Document, isMap, isScalar, isSeq, parse, parseDocument, Scalar, stringify, visit, type Node as YamlNode, type Pair, type YAMLMap, type YAMLSeq } from 'yaml';
 import { runSessionName } from './runSessions';
+import { processGuidelinesProblems, processSettingsProblems, type ProcessGuidelines, type ProcessSettings } from './processSettings';
+import type { AspectSection } from './aspectGuidelines';
 
 // ============================================================================
 // Definition types
@@ -483,6 +485,10 @@ export interface ProcessDefinition extends ProcessFollowUps {
     /** A todo-execution process: the revisioning mode(s) it works in. */
     // eslint-disable-next-line @typescript-eslint/naming-convention -- the YAML key
     revisioning_mode?: RevisioningMode | RevisioningMode[];
+    /** The built-in mechanisms' switches it sets while its items run (utils/processSettings.ts). */
+    settings?: ProcessSettings;
+    /** Per process type, the aspect choices its prompts get. */
+    guidelines?: ProcessGuidelines;
     /** One line; the full description is the process's `.md` file. */
     summary?: string;
     /** The session every prompt of the process runs in, unless a phase, step or sub-step names its own. */
@@ -551,7 +557,7 @@ function isSessionName(v: string): boolean {
     return ID_PATTERN.test(v.replace(SESSION_PLACEHOLDER, '1'));
 }
 
-const DEFINITION_KEYS = ['id', 'name', 'categories', 'group', 'input', 'revisioning_mode', 'summary', 'session', 'inputs', 'outputs', 'runParameters', 'followUps', 'phases'];
+const DEFINITION_KEYS = ['id', 'name', 'categories', 'group', 'input', 'revisioning_mode', 'settings', 'guidelines', 'summary', 'session', 'inputs', 'outputs', 'runParameters', 'followUps', 'phases'];
 const FOLLOW_UP_KEYS = ['process', 'phase', 'step', 'description', 'carry', 'context'];
 const IO_KEYS = ['name', 'kind', 'description', 'required'];
 const IO_KINDS: readonly ProcessIoKind[] = ['document', 'documents', 'folder'];
@@ -585,6 +591,8 @@ export interface ProcessValidationContext {
      * validator tool and the editor check them).
      */
     processOf?: (id: string) => ProcessDefinition | undefined;
+    /** The aspect store's sections: `guidelines` names are checked against them. Unset: only their form. */
+    aspectSections?: readonly AspectSection[];
 }
 
 /**
@@ -931,6 +939,8 @@ export function validateProcessDefinition(raw: unknown, context: ProcessValidati
         }
     }
     if (raw.group !== undefined && (typeof raw.group !== 'string' || raw.group.trim() === '')) { err('group', 'the group\'s name (free text), or leave it out'); }
+    for (const p of processSettingsProblems(raw.settings)) { err(p.path, p.message); }
+    for (const p of processGuidelinesProblems(raw.guidelines, context.aspectSections ? { sections: context.aspectSections } : {})) { err(p.path, p.message); }
     const execution = Array.isArray(raw.categories) && raw.categories.some((c) => (EXECUTION_CATEGORIES as readonly unknown[]).includes(c));
     ownExecution = execution;
     if (raw.input !== undefined) {
@@ -1290,12 +1300,13 @@ export function yaml11ReadsAsNonString(text: string): boolean {
     }
 }
 
-/** Every string value a YAML 1.1 reader would take for a bool, null or number is double-quoted. */
+/** Every string value or key a YAML 1.1 reader would take for a bool, null or number is double-quoted. */
 function quoteYaml11Ambiguous(doc: Document): void {
     visit(doc, {
         // eslint-disable-next-line @typescript-eslint/naming-convention -- the yaml visitor's node-kind key
         Scalar(key, node) {
-            if (key === 'key' || typeof node.value !== 'string') { return; }
+            // A key too: a heartbeat entry's time (`12:30`) is a number to a YAML 1.1 reader.
+            if (typeof node.value !== 'string') { return; }
             if (node.type !== undefined && node.type !== Scalar.PLAIN) { return; }
             if (yaml11ReadsAsNonString(node.value)) { node.type = Scalar.QUOTE_DOUBLE; }
         },
@@ -1365,6 +1376,8 @@ function orderedProcessDefinition(def: ProcessDefinition): Raw {
         ...(def.input ? { input: pick(def.input, ['kind', 'template']) } : {}),
         // eslint-disable-next-line @typescript-eslint/naming-convention -- the YAML key
         ...(def.revisioning_mode !== undefined ? { revisioning_mode: Array.isArray(def.revisioning_mode) ? [...def.revisioning_mode] : def.revisioning_mode } : {}),
+        ...(def.settings && Object.keys(def.settings).length ? { settings: def.settings } : {}),
+        ...(def.guidelines && Object.keys(def.guidelines).length ? { guidelines: def.guidelines } : {}),
         ...pick(def, ['summary', 'session']),
         ...(def.inputs?.length ? { inputs: def.inputs.map((d) => pick(d, IO_KEYS)) } : {}),
         ...(def.outputs?.length ? { outputs: def.outputs.map((d) => pick(d, [...IO_KEYS, 'value'])) } : {}),

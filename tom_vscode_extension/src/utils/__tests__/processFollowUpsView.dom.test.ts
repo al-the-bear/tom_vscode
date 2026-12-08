@@ -134,6 +134,6 @@ describe('follow-up processes: view and editor', () => {
         } finally { w.close(); }
         const host = readFileSync(join(ROOT, 'src', 'handlers', 'processEditor-handler.ts'), 'utf-8');
         assert.match(host, /phases: \(e\.definition\?\.phases \?\? \[\]\)\.map\(\(ph\) => \(\{/, 'the host sends each process\'s phases and steps');
-        assert.match(host, /return validateProcessDefinition\(def, \{ profileIds, processOf \}\);/, 'the editor checks the targets');
+        assert.match(host, /return validateProcessDefinition\(def, \{ profileIds, processOf[,} ]/, 'the editor checks the targets');
     });
 });

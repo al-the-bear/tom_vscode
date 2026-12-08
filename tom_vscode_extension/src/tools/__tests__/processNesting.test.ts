@@ -409,7 +409,7 @@ describe('nested processes', () => {
             'phases[0].steps[0].subprocesses[0].inputs', 'phases[0].steps[0].subprocesses[1].inputs.bad name', 'phases[0].steps[0].subprocesses[1].inputs.ok',
         ].sort(), JSON.stringify(bad.errors));
         const schema = JSON.parse(fs.readFileSync(path.join(EXT_ROOT, 'src', 'config', 'process.schema.json'), 'utf8'));
-        assert.deepEqual(Object.keys(schema.properties).slice(0, 10), ['id', 'name', 'categories', 'group', 'input', 'revisioning_mode', 'summary', 'session', 'inputs', 'outputs']);
+        assert.deepEqual(Object.keys(schema.properties).slice(0, 12), ['id', 'name', 'categories', 'group', 'input', 'revisioning_mode', 'settings', 'guidelines', 'summary', 'session', 'inputs', 'outputs']);
         assert.ok(schema.properties.outputs.items.properties.value);
         assert.equal(schema.properties.inputs.items.properties.value, undefined, 'a default only on outputs');
         assert.equal(schema.$defs.processList.items.oneOf[1].properties.inputs.additionalProperties.type, 'string');

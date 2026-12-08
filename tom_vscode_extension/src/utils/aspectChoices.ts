@@ -50,27 +50,33 @@ export function aspectChoicesRefusal(value: unknown, sections: readonly AspectSe
     if (typeof value !== 'object' || Array.isArray(value)) {
         return '`guidelines` must be an object mapping an aspect to a choice name, a list of choice names (replacing the levels below; each entry with a leading "+": added to them) or "remove".';
     }
-    const problems: string[] = [];
+    const problems = aspectChoiceProblems(value as Record<string, unknown>, sections).map((p) => p.message);
+    return problems.length ? `Unknown guideline choices: ${problems.join('; ')}.` : undefined;
+}
+
+/** What is wrong with each entry of a level's choices, by aspect: an unknown aspect, a malformed value, an unknown choice. */
+export function aspectChoiceProblems(value: Readonly<Record<string, unknown>>, sections: readonly AspectSection[]): Array<{ aspect: string; message: string }> {
+    const problems: Array<{ aspect: string; message: string }> = [];
     const byId = new Map(sections.map((s) => [s.id, s]));
-    for (const [section, option] of Object.entries(value as Record<string, unknown>)) {
+    for (const [section, option] of Object.entries(value)) {
         const known = byId.get(section);
         if (!known) {
-            problems.push(`"${section}" is no guideline aspect (aspects: ${sections.map((s) => s.id).join(', ') || 'none — _ai/aspect_guidelines/ has none'})`);
+            problems.push({ aspect: section, message: `"${section}" is no guideline aspect (aspects: ${sections.map((s) => s.id).join(', ') || 'none — _ai/aspect_guidelines/ has none'})` });
             continue;
         }
         const entry = parseAspectValue(option);
         if (!entry) {
-            problems.push(`"${section}" must map to a choice name, a list of choice names (all with "+" to add) or "${ASPECT_REMOVE}"`);
+            problems.push({ aspect: section, message: `"${section}" must map to a choice name, a list of choice names (all with "+" to add) or "${ASPECT_REMOVE}"` });
             continue;
         }
         if (entry.kind === 'remove') { continue; }
         for (const c of entry.choices) {
             if (!known.options.some((o) => o.name === c)) {
-                problems.push(`"${c}" is no choice of "${section}" (choices: ${[...known.options.map((o) => o.name), ASPECT_REMOVE].join(', ')})`);
+                problems.push({ aspect: section, message: `"${c}" is no choice of "${section}" (choices: ${[...known.options.map((o) => o.name), ASPECT_REMOVE].join(', ')})` });
             }
         }
     }
-    return problems.length ? `Unknown guideline choices: ${problems.join('; ')}.` : undefined;
+    return problems;
 }
 
 /**

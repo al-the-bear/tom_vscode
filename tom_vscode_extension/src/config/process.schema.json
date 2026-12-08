@@ -91,6 +91,103 @@
         }
       ]
     },
+    "settings": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The built-in mechanisms' switches the process sets while one of its items runs in a run (applied at run level, restored when the process ends). Only the known switches and values (src/utils/processSettings.ts); the revisioning mode is no setting (it is the declaration revisioning_mode), and branch creation and the phase hold have no switch.",
+      "properties": {
+        "review": {
+          "enum": [
+            "review",
+            "no_review",
+            "default"
+          ],
+          "description": "The review todo of a group: no_review when the process has its own review step."
+        },
+        "leases": {
+          "enum": [
+            "on",
+            "off"
+          ],
+          "description": "Claiming leases automatically; off still checks and waits."
+        },
+        "branches": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "autoMerge": {
+              "type": "boolean",
+              "description": "The automatically appended merge todo or item."
+            }
+          }
+        },
+        "releaseMaster": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "quietCheckMinutes": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "The interval of the release_master's quiet check; 0 off."
+            }
+          }
+        },
+        "whatChanged": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "The what-changed prompts to the quest keeper: the master switch and one per trigger.",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "finishedTodo": {
+              "type": "boolean"
+            },
+            "finishedGroup": {
+              "type": "boolean"
+            },
+            "releasePhaseFinished": {
+              "type": "boolean"
+            },
+            "releaseTagged": {
+              "type": "boolean"
+            },
+            "merge": {
+              "type": "boolean"
+            }
+          }
+        },
+        "heartbeat": {
+          "type": "object",
+          "description": "The quest keeper's heartbeat entries by their time (HH:MM), enabled or not.",
+          "propertyNames": {
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+          },
+          "additionalProperties": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "guidelines": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Per process type (release for a release-todo process, group, todo, prompt), the aspect choices its prompts get, in the level format: a choice, a list of choices (replacing), a list with \"+\" on every entry (adding), or remove. Aspect and choice names are checked against the aspect store; an aspect the extension sets is refused.",
+      "properties": {
+        "release": {
+          "$ref": "#/$defs/aspectChoices"
+        },
+        "group": {
+          "$ref": "#/$defs/aspectChoices"
+        },
+        "todo": {
+          "$ref": "#/$defs/aspectChoices"
+        },
+        "prompt": {
+          "$ref": "#/$defs/aspectChoices"
+        }
+      }
+    },
     "summary": {
       "type": "string",
       "description": "One line; the full description is the process's .md file."
@@ -571,6 +668,29 @@
           }
         }
       ]
+    },
+    "aspectChoices": {
+      "type": "object",
+      "description": "An aspect map in the level format: aspect → a choice, a list of choices, a list with \"+\" on every entry, or remove.",
+      "propertyNames": {
+        "pattern": "^[^/\\n\\r]+$"
+      },
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "string",
+            "minLength": 1
+          },
+          {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ]
+      }
     },
     "revisioningMode": {
       "enum": [

@@ -36,6 +36,8 @@ export interface ProcessWriteDeps {
     profileIds?(): readonly string[];
     /** The processes under `_ai/processes/`, by id (a follow-up's process, phase and step must exist). */
     processOf?(id: string): ProcessDefinition | undefined;
+    /** The aspect store's sections (a definition's `guidelines` names are checked against them); unset: only their form. */
+    aspectSections?(): readonly import('../utils/aspectGuidelines').AspectSection[] | undefined;
     /** Write both files (the store re-reads its processes afterwards). */
     write(def: ProcessDefinition, description: string): { ok: boolean; error?: string };
     /** Open the process editor on `id`. */
@@ -136,6 +138,7 @@ export function checkProcessDraft(deps: ProcessWriteDeps, input: ProcessDraftInp
         ...(deps.profileIds ? { profileIds: deps.profileIds() } : {}),
         // The other drafts of a family first: they name each other before any is written.
         ...(deps.processOf || family ? { processOf: (id: string) => family?.get(id) ?? deps.processOf?.(id) } : {}),
+        ...(deps.aspectSections?.() ? { aspectSections: deps.aspectSections()! } : {}),
     });
     for (const e of rules.errors) { findings.push({ source: 'rules', severity: 'error', path: e.path, message: e.message }); }
     for (const n of rules.notes ?? []) { findings.push({ source: 'rules', severity: n.severity, path: n.path, message: n.message }); }
@@ -309,6 +312,7 @@ function liveDeps(): ProcessWriteDeps {
             const repository = require('../utils/processRepository.js') as typeof import('../utils/processRepository');
             return new repository.ProcessRepository(processesDir, paths.WsPaths.ai('quests') ?? '').list().find((e) => e.id === id)?.definition ?? undefined;
         },
+        aspectSections: () => (require('../services/aspectGuidelinesStore.js') as typeof import('../services/aspectGuidelinesStore')).liveAspectSections(),
         write: (def, description) => {
             // Through the store, so the PROCESS view and the editor see the new process at once.
             const store = require('../managers/processStateStore.js').ProcessStateStore.instance as import('../managers/processStateStore').ProcessStateStore | undefined;

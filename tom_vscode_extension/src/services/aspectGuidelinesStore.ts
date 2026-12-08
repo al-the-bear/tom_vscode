@@ -295,3 +295,9 @@ export function liveAspectsForSend(
         },
     );
 }
+
+/** The live aspect store's sections (what a process definition's `guidelines` is checked against); undefined without a store folder. */
+export function liveAspectSections(): AspectSection[] | undefined {
+    const { dir, layers } = liveAspectStore();
+    return dir ? readAspectSections(dir, layers).sections : undefined;
+}
