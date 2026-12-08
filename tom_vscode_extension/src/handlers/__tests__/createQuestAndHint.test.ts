@@ -305,9 +305,10 @@ describe('The no-quest hint', () => {
         const ws = read('src', 'handlers', 'wsPanel-handler.ts');
         assert.ok(ws.indexOf("readMediaText('shared', 'questHint.js')") > ws.indexOf("readMediaText('shared', 'completion.js')"));
         assert.ok(ws.includes("readMediaText('shared', 'questHint.css')"));
-        // Both QUEST TODOS views and SESSION TODOS (questHint: true), not WORKSPACE TODOS, nor @TOM TODO (it works without a quest).
+        // Both QUEST TODOS views and SESSION TODOS (questHint: true), not WORKSPACE TODOS, nor @TOM TODO and the two
+        // PRODUCT TODOS (they work without a quest).
         const providers = [...notes.matchAll(/const (\w+)Provider = new QuestTodoEmbeddedViewProvider\([^{]*\{([^}]*)\}/g)].map((m) => [m[1], /questHint: true/.test(m[2])]);
-        assert.deepEqual(providers, [['workspaceTodos', false], ['questTodos', true], ['questTodosTodo', true], ['sessionTodos', true], ['tomTodo', false]]);
+        assert.deepEqual(providers, [['workspaceTodos', false], ['questTodos', true], ['questTodosTodo', true], ['productTodos', false], ['productTodosProduct', false], ['sessionTodos', true], ['tomTodo', false]]);
         const todo = read('src', 'handlers', 'questTodoPanel-handler.ts');
         assert.match(todo, /if \(this\.config\?\.questHint\) \{\n\s+this\.context\.subscriptions\.push\(wireQuestHintMessages\(webviewView\.webview\)\);/);
         assert.match(todo, /const questHintJs = config\?\.questHint \? `<script src="\$\{shared\('questHint\.js'\)\}"><\/script>` : '';/);

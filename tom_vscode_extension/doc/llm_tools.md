@@ -238,6 +238,7 @@ Guidelines are not read from `_copilot_tomai/` or `_copilot_local/`.
 | `tomAi_updateQuestTodo` | Patch fields on a quest todo (`role`; `''` removes it; `guidelines`, `{}` / `null` removes them; `profile`, `''` removes it; `chat_variables`, `null` / `{}` removes them; the release model's keys the general tools own). `status: completed` without a `completed_date` writes today's date unless the todo has one. A reference entry is refused, naming its record. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_moveQuestTodo` | Move between YAML files within a quest. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_transferTodos` | Move todos into a quest's own todo file (the same or another quest) or into `workspace.todo.yaml`, from any todo file of a quest (session and topic files included) or from the workspace file; the reference entries to a todo moved to another quest point there. Per-id refusals in `skipped`. | ✅ | ✅ | ⚪ | ✅ |
+| `tomAi_moveToProduct` | Set or clear the `product` of todos of one quest (a product id of the quest, or `""` for the quest itself); nothing changes file. Refused per todo: a reference entry, a release todo's tree, a candidates group, a change item (its release in work, or only planned). | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_renameTodoPrefix` | Rename a todo group's prefix (everything before its ids' number; a leading number belongs to it, `001_cleanup`) in one step: the group's live todos renamed, every `blocked_by` / `dependencies` / `comprised_of` / `phases` reference following (other quests' `<quest>/<id>` too), the reference entries to it in every quest (their `ref` and id, and what names them there), a cancelled stub per old id committed at HEAD in the `-deleted` sibling so the `_ai` commit guard accepts it (a never committed id gets none); new ids the todo schema's id pattern refuses are refused with the rule named; reports the documents still naming the old prefix; `dryRun` goes through the same steps and answers the same references and stubs | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_renameQuestTodo` | Rename one todo (`questId`, `todoId`, `newId`): every field kept, `[renamed from <old>]` in its notes, every `blocked_by` / `dependencies` / `comprised_of` / `phases` reference following (other quests' `<quest>/<id>` too), the reference entries to it in every quest (their `ref` and id, and what names them there), a cancelled stub under the old id in the `-deleted` sibling when that id was committed at HEAD; `group` also places it at the end of that id group; refuses what the todo panel's ID edit refuses (empty, a space or a path character, an id the todo schema's id pattern refuses — the rule named —, an id the quest has, archived ones too); `dryRun` counts the references and writes nothing | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_deleteQuestTodo` | HARD-delete a quest todo (not recoverable — prefer `tomAi_deleteQuestTodos`). | ⚪ | ⚪ | ⚪ | ⚪ |
@@ -1646,6 +1647,22 @@ The answer is `{ok, root, file, count, repositories}`, and with a filter the `ki
 **Refused:** no repos.yaml at the root (`{ok: false, error, file}`, `file` the path looked at), no workspace open, a file that does not parse or has no `repos:` list, an unknown `kind`. An entry without `path`, `url` or `kind` is left out and named in `skipped`.
 
 **The workspace map in `tomAi_getWorkspaceInfo`:** `include: ["repos"]` adds `repos`, the same file unfiltered, for finding one's way around the tree: `{file, root, count, repositories, skipped?}`. `root` is the root repository itself, `{path: ".", url, branch, description, cloned: true, absolutePath}` from the file's `root:` record; `repositories` are the entries with the fields above (no `projects`). Without repos.yaml, or without a workspace, `repos` is `null`; a file that does not parse or has no `repos:` list answers `{file, error}`.
+
+### `tomAi_moveToProduct`
+
+Sets the `product` of todos of one quest, or removes it: `{questId, todoIds, product}`, `product` a product id of the quest (`tomAi_listProducts`) or `""` for the quest itself. A product's todos stay in the quest's todo files, so nothing changes file and ids and references stay valid; the write is the todo manager's (`updateTodo`, read back after writing).
+
+An unknown product refuses the whole call (`unknownProduct`, naming the quest's products). Each todo is decided on its own, the others still moved:
+
+| Code | Refused |
+| --- | --- |
+| `unknownTodo` | No such todo in the quest. |
+| `pointerEntry` | A reference entry: its record's quest decides (call the tool there). |
+| `productFixed` | A release todo, a release phase or a candidates group (`group_kind`), a todo with `release` or `release_phase`, or a todo inside one of those groups at any depth: they move with their product (`tomAi_moveProduct`). |
+| `releaseInWork` | A change item (`change_item`) whose release is in work. |
+| `changeItemPlanned` | A change item of a release only planned: take it out of the change set with the release planning tools first. |
+
+Answers `{ok, product, moved, unchanged?, refused?}` (`ok` false when any todo was refused); `unchanged` lists todos that had the product already. The todo panels' *Move to product…* and *Move to quest (no product)* run it.
 
 ### `tomAi_listProducts`
 

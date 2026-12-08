@@ -1520,3 +1520,122 @@ export const QUEST_TODO_TOOLS: SharedToolDefinition<any>[] = [
     ARCHIVE_QUEST_TODOS_TOOL,
     DELETE_QUEST_TODOS_TOOL,
 ];
+
+// ===========================================================================
+// `tomAi_moveToProduct` (release_cycles 01b_rcy4)
+// ===========================================================================
+
+export interface MoveToProductInput {
+    questId: string;
+    todoIds: string[];
+    /** A product id of the quest, or `""` for the quest itself (the `product` key removed). */
+    product: string;
+}
+
+/** What `tomAi_moveToProduct` reads beside the todo store. */
+export interface MoveToProductDeps {
+    /** The product ids of a quest's record. */
+    questProducts(questId: string): string[];
+    /** Whether a release (`<product>@<version>`) of the quest is in work (its release todo open, its process not completed). */
+    releaseInWork(questId: string, release: string): boolean;
+}
+
+/** A group kind whose todos move with their product, never on their own. */
+const PRODUCT_FIXED_KINDS = new Set(['release', 'release_phase', 'candidates']);
+
+/**
+ * Why a todo may not move to another product, or undefined: a reference entry (the record's quest decides), a todo
+ * of a release todo's tree, a candidates group or a change-set group (`productFixed`), a change item whose release
+ * is in work (`releaseInWork`) or only planned (the release planning tools take it out of the change set first).
+ */
+export function moveToProductRefusal(deps: QuestTodoToolsDeps & MoveToProductDeps, questId: string, todo: QuestTodoFull): { code: string; reason: string } | undefined {
+    if (todo.ref) { return { code: 'pointerEntry', reason: `${todo.id} is a reference entry to ${todo.ref}: its record's quest decides its product (tomAi_moveToProduct there).` }; }
+    if (todo.group_kind && PRODUCT_FIXED_KINDS.has(todo.group_kind)) {
+        return { code: 'productFixed', reason: `${todo.id} is a ${todo.group_kind} group: it moves with its product (tomAi_moveProduct).` };
+    }
+    if (todo.release || todo.release_phase) { return { code: 'productFixed', reason: `${todo.id} belongs to the release ${todo.release ?? todo.release_phase}: it moves with its product.` }; }
+    // A member (at any depth) of a release todo's tree, a candidates or a change-set group.
+    const seen = new Set<string>();
+    const queue = [...(deps.partOf?.(questId, todo.id) ?? [])];
+    while (queue.length) {
+        const id = queue.shift()!;
+        if (seen.has(id) || id.includes('/')) { continue; }
+        seen.add(id);
+        const group = deps.store.findById(questId, id);
+        if (group?.group_kind && PRODUCT_FIXED_KINDS.has(group.group_kind)) {
+            return { code: 'productFixed', reason: `${todo.id} is in the ${group.group_kind} group ${group.id}: it moves with its product.` };
+        }
+        queue.push(...(deps.partOf?.(questId, id) ?? []));
+    }
+    if (todo.change_item) {
+        const release = todo.change_item.split('#')[0];
+        if (deps.releaseInWork(questId, release)) {
+            return { code: 'releaseInWork', reason: `${todo.id} is the change item ${todo.change_item}, and the release ${release} is in work.` };
+        }
+        return { code: 'changeItemPlanned', reason: `${todo.id} is the change item ${todo.change_item} of the planned release ${release}: take it out of the change set with the release planning tools first.` };
+    }
+    return undefined;
+}
+
+export async function moveToProductImpl(deps: QuestTodoToolsDeps & MoveToProductDeps, input: MoveToProductInput): Promise<string> {
+    try {
+        if (!input.questId) { return JSON.stringify({ ok: false, error: '`questId` is required.' }); }
+        const ids = Array.isArray(input.todoIds) ? input.todoIds.filter((id) => typeof id === 'string' && id.trim()) : [];
+        if (!ids.length) { return JSON.stringify({ ok: false, error: '`todoIds` must name at least one todo.' }); }
+        const product = typeof input.product === 'string' ? input.product.trim() : '';
+        if (product && !deps.questProducts(input.questId).includes(product)) {
+            const known = deps.questProducts(input.questId);
+            return JSON.stringify({ ok: false, code: 'unknownProduct', error: `Quest ${input.questId} has no product "${product}"${known.length ? ` (its products: ${known.join(', ')})` : ' (it has no products)'}.` });
+        }
+        const moved: string[] = [];
+        const unchanged: string[] = [];
+        const refused: Array<{ id: string; code: string; reason: string }> = [];
+        for (const id of ids) {
+            const todo = deps.store.findById(input.questId, id);
+            if (!todo) { refused.push({ id, code: 'unknownTodo', reason: `No todo "${id}" in quest ${input.questId}.` }); continue; }
+            if ((todo.product ?? '') === product) { unchanged.push(id); continue; }
+            const why = moveToProductRefusal(deps, input.questId, todo);
+            if (why) { refused.push({ id, ...why }); continue; }
+            // null removes the key: the todo is the quest's own again.
+            const updated = deps.store.update(input.questId, id, { product: (product || null) as unknown as string });
+            if (updated) { moved.push(id); } else { refused.push({ id, code: 'unknownTodo', reason: `"${id}" could not be written.` }); }
+        }
+        if (moved.length) { deps.onMutate?.(); }
+        return JSON.stringify({
+            ok: refused.length === 0,
+            product: product ? `${product}@${input.questId}` : `${input.questId} (the quest itself)`,
+            moved,
+            ...(unchanged.length ? { unchanged } : {}),
+            ...(refused.length ? { refused } : {}),
+        });
+    } catch (err) {
+        return JSON.stringify({ ok: false, error: (err as Error).message });
+    }
+}
+
+export const MOVE_TO_PRODUCT_DESCRIPTION =
+    'Set or clear the `product` of todos of one quest: `product` a product id of the quest (tomAi_listProducts), or "" for the ' +
+    'quest itself (the key removed). Nothing changes file, so ids and references stay valid. Refused per todo, the others ' +
+    'still moved: `unknownTodo`; a reference entry (`pointerEntry`: its record\'s quest decides); a release todo, a release ' +
+    'phase, a candidates group or any todo inside one (`productFixed`: they move with their product, tomAi_moveProduct); a ' +
+    'change item whose release is in work (`releaseInWork`) or only planned (`changeItemPlanned`: the release planning tools ' +
+    'take it out of the change set first). An unknown product refuses the call (`unknownProduct`). Answers `{ok, product, ' +
+    'moved, unchanged?, refused?}`.';
+
+export const MOVE_TO_PRODUCT_TOOL_DEF: SharedToolDefinition<MoveToProductInput> = {
+    name: 'tomAi_moveToProduct',
+    displayName: 'Move Todos to Product',
+    description: MOVE_TO_PRODUCT_DESCRIPTION,
+    tags: ['todo', 'quest', 'products', 'tom-ai-chat'],
+    readOnly: false,
+    inputSchema: {
+        type: 'object',
+        required: ['questId', 'todoIds', 'product'],
+        properties: {
+            questId: { type: 'string', description: 'The quest the todos are in.' },
+            todoIds: { type: 'array', items: { type: 'string' }, description: 'The todos to move.' },
+            product: { type: 'string', description: 'A product id of the quest, or "" for the quest itself.' },
+        },
+    },
+    execute: async () => '{"ok":false,"error":"execute() must be installed by chat-enhancement-tools.ts"}',
+};

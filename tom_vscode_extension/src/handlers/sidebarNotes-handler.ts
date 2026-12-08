@@ -24,6 +24,7 @@ import {
 } from './promptTemplate';
 import { showMarkdownHtmlPreview } from './markdownHtmlPreview';
 import { QuestTodoEmbeddedViewProvider, setSessionTodosProvider } from './questTodoPanel-handler';
+import { windowSelection } from '../services/windowSelection';
 import { WsPaths } from '../utils/workspacePaths';
 import { NotepadFileStorage } from './notepad/notepadFileStorage';
 import { loadWebviewHtml } from '../utils/webviewLoader';
@@ -31,6 +32,9 @@ import { wireCompletionMessages } from '../utils/completionWiring';
 import { handleNotesFileMessage } from './notepad/notesFileActions';
 import { ensureWorkspaceNotesFile, workspaceNotesFile } from '../utils/notesFiles';
 import { aiWorkspaceName } from '../utils/aiWorkspace';
+
+/** The command that selects a product and shows its todos in PRODUCT TODOS (01b_rcy4). */
+export const SHOW_PRODUCT_TODOS_COMMAND = 'tomAi.showProductTodos';
 
 /** The panel instance of @TOM TODO's QUEST TODOS: its filter, sort and scope, apart from @TOM's QUEST TODOS. */
 export const QUEST_TODOS_TODO_INSTANCE = 'quest-todos-todo';
@@ -42,6 +46,8 @@ export const VIEW_IDS = {
     workspaceTodos: 'tomAi.workspaceTodos',
     questTodos: 'tomAi.questTodos',
     questTodosTodo: 'tomAi.questTodosTodo',
+    productTodos: 'tomAi.productTodos',
+    productTodosProduct: 'tomAi.productTodosProduct',
     sessionTodos: 'tomAi.sessionTodos',
     tomTodo: 'tomAi.tomTodo',
 };
@@ -347,6 +353,15 @@ export function registerDsNotesViews(context: vscode.ExtensionContext): void {
         disableFileActions: !workspaceQuestId || !questExists,
         scopeInstance: QUEST_TODOS_TODO_INSTANCE,
     });
+    // PRODUCT TODOS (01b_rcy4): the todos of the window's selected product, following the selection; the same
+    // provider under two view ids — @TOM TODO below QUEST TODOS, and the first view of @TOM PRODUCT — each an instance
+    // with its own toggles. No quest hint: like @TOM TODO it works without a window quest.
+    const productTodosProvider = new QuestTodoEmbeddedViewProvider(context.extensionUri, context, {
+        scopeInstance: 'product-todos', followsProductSelection: true, hideQuestSelect: true,
+    });
+    const productTodosProductProvider = new QuestTodoEmbeddedViewProvider(context.extensionUri, context, {
+        scopeInstance: 'product-todos-product', followsProductSelection: true, hideQuestSelect: true,
+    });
     const sessionTodosProvider = new QuestTodoEmbeddedViewProvider(context.extensionUri, context, {
         mode: 'session',
         fixedFileLabel: 'Session (*.todo.yaml)',
@@ -379,6 +394,24 @@ export function registerDsNotesViews(context: vscode.ExtensionContext): void {
         }),
         registerGatedWebviewViewProvider(VIEW_IDS.questTodosTodo, questTodosTodoProvider, {
             webviewOptions: { retainContextWhenHidden: true },
+        }),
+        registerGatedWebviewViewProvider(VIEW_IDS.productTodos, productTodosProvider, {
+            webviewOptions: { retainContextWhenHidden: true },
+        }),
+        registerGatedWebviewViewProvider(VIEW_IDS.productTodosProduct, productTodosProductProvider, {
+            webviewOptions: { retainContextWhenHidden: true },
+        }),
+        // Select a product and show its todos (PRODUCT MANAGEMENT's Todos): `{product}` or the ref itself; none: the
+        // window's product picker.
+        vscode.commands.registerCommand(SHOW_PRODUCT_TODOS_COMMAND, async (arg?: unknown) => {
+            const ref = typeof arg === 'string' ? arg : (arg && typeof arg === 'object' && typeof (arg as { product?: unknown }).product === 'string' ? (arg as { product: string }).product : undefined);
+            if (ref) {
+                const r = await windowSelection()?.selectProduct(ref);
+                if (r && !r.ok) { void vscode.window.showWarningMessage(r.error); return; }
+            } else {
+                await vscode.commands.executeCommand('tomAi.selectProduct');
+            }
+            await vscode.commands.executeCommand(`${VIEW_IDS.productTodos}.focus`);
         }),
         registerGatedWebviewViewProvider(VIEW_IDS.sessionTodos, sessionTodosProvider, {
             webviewOptions: { retainContextWhenHidden: true },

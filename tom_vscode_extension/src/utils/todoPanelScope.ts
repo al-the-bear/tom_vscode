@@ -16,8 +16,14 @@
  * todos as a list). `prefix` shows the quest in front of every todo id; unset,
  * it follows {@link questPrefixShown}.
  *
- * A scope of the panel's own quest with the live files only is the panel as it
- * always was ({@link isPlainScope}): it loads that quest the usual way.
+ * `product` narrows a one-quest scope to the quest's products (release_cycles
+ * 01b_rcy4): unset, every todo of the quest and its products; `""`, the quest's
+ * own todos (no `product`); a product id, the todos whose `product` names it. A
+ * scope over several quests keeps the choice per quest in `productByQuest`.
+ *
+ * A scope of the panel's own quest with the live files only and no product
+ * choice is the panel as it always was ({@link isPlainScope}): it loads that
+ * quest the usual way.
  */
 
 import type { TodoFileScope } from './todoArchiveNames';
@@ -41,6 +47,10 @@ export interface TodoPanelScope {
     order: TodoPanelQuestOrder;
     /** The quest prefix in front of todo ids; unset, the default for the number of quests shown. */
     prefix?: boolean;
+    /** With `one`: unset every todo, `""` the quest's own todos, a product id that product's todos. */
+    product?: string;
+    /** With several quests: the same choice per quest (a quest not named: every todo). */
+    productByQuest?: Record<string, string>;
 }
 
 /** The quests the scope may name: every quest folder, the open windows' quests, the window's own, the workspace's. */
@@ -80,6 +90,11 @@ export function normalizeTodoPanelScope(raw: unknown, windowQuest: string): Todo
     if (kind === 'one') { scope.quest = typeof r.quest === 'string' && r.quest ? r.quest : windowQuest; }
     if (kind === 'all' && Array.isArray(r.picked)) { scope.picked = r.picked.filter((q): q is string => typeof q === 'string' && !!q); }
     if (typeof r.prefix === 'boolean') { scope.prefix = r.prefix; }
+    if (kind === 'one' && typeof r.product === 'string') { scope.product = r.product; }
+    if (kind !== 'one' && r.productByQuest && typeof r.productByQuest === 'object') {
+        const byQuest = Object.fromEntries(Object.entries(r.productByQuest as Record<string, unknown>).filter(([q, v]) => q && typeof v === 'string')) as Record<string, string>;
+        if (Object.keys(byQuest).length) { scope.productByQuest = byQuest; }
+    }
     return scope;
 }
 
@@ -116,9 +131,42 @@ export function scopeFileScope(files: TodoPanelFiles): TodoFileScope {
     return { showNormalFiles: files.live, showArchiveFiles: files.archived, showDeletedFiles: files.deleted };
 }
 
-/** Whether the panel works as it always did: one quest, `baseQuest` (its own), the live files only. */
+/** Whether the panel works as it always did: one quest, `baseQuest` (its own), the live files only, no product choice. */
 export function isPlainScope(scope: TodoPanelScope, quests: readonly string[], baseQuest: string): boolean {
-    return quests.length === 1 && quests[0] === baseQuest && scope.files.live && !scope.files.archived && !scope.files.deleted;
+    return quests.length === 1 && quests[0] === baseQuest && scope.files.live && !scope.files.archived && !scope.files.deleted
+        && scopeProductChoice(scope, baseQuest) === undefined;
+}
+
+/** The product choice the scope makes for `quest`: undefined (every todo), `""` (the quest's own), or a product id. */
+export function scopeProductChoice(scope: TodoPanelScope, quest: string): string | undefined {
+    if (scope.kind === 'one') { return scope.product; }
+    return scope.productByQuest?.[quest];
+}
+
+/** Whether a todo is shown under a product choice. */
+export function todoInProductChoice(todo: { product?: unknown }, choice: string | undefined): boolean {
+    if (choice === undefined) { return true; }
+    const product = typeof todo.product === 'string' ? todo.product : '';
+    return choice === '' ? !product : product === choice;
+}
+
+/** The scope with `quest`'s product choice set (undefined clears it). */
+export function withProductChoice(scope: TodoPanelScope, quest: string, choice: string | undefined): TodoPanelScope {
+    if (scope.kind === 'one') {
+        const next = { ...scope };
+        if (choice === undefined) { delete next.product; } else { next.product = choice; }
+        return next;
+    }
+    const byQuest = { ...(scope.productByQuest ?? {}) };
+    if (choice === undefined) { delete byQuest[quest]; } else { byQuest[quest] = choice; }
+    const next = { ...scope };
+    if (Object.keys(byQuest).length) { next.productByQuest = byQuest; } else { delete next.productByQuest; }
+    return next;
+}
+
+/** How a product choice reads: `the quest` (every todo), `quest only`, or the product id. */
+export function productChoiceLabel(choice: string | undefined): string {
+    return choice === undefined ? 'the quest' : choice === '' ? 'quest only' : choice;
 }
 
 /**

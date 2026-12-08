@@ -421,6 +421,15 @@ _ai/quests/<quest>/history/<host>/sessions/<session>/session-todos.todo.yaml
   when the store starts: its open todos go to `default`, and it is removed
   with its `-archived` / `-deleted` siblings.
 
+### A product's todos: the quest/product picker and Move to product
+
+A product's todos (release_cycles; `product` a product id of the quest's `quest.yaml`) stay in the quest's todo files; a todo without `product` is a todo of the quest itself.
+
+- **The picker** (`utils/todoPanelScope.ts`): the scope's `product` (a one-quest scope: unset every todo, `""` the quest's own, a product id that product's) or `productByQuest` (several quests, per quest), kept per panel instance with the rest of the scope. `scopeProductChoice` reads it, `todoInProductChoice` decides a row, `withProductChoice` sets it. A product choice makes the scope not plain (`isPlainScope`), so the list goes through `_sendScopedTodoList`, which filters by it. The host sends the quests' products in `qtScope` (`productChoices`); the page shows a select for one quest (`qt-product-select`: *The quest*, *Quest only*, each product) or the **Products** button for several (`qtPickScopeProduct`: the host asks the quest, then the choice). A todo with `product` shows it as a badge (`qtProductBadge`) while its quest's choice is unset. The queue has no todo picker of its own: todos are queued from the panel, which applies the choice.
+- **PRODUCT TODOS** (`followsProductSelection`, two view ids; `panels_and_views.md` § 3): the scope is derived from the window's selected product, posted again on every selection change; without a selection the list is empty and the page shows *No product selected* (`qtSelectProduct` runs `tomAi.selectProduct`).
+- **Move to** (`utils/todoDestinationPicker.ts`): `pickProduct` (*Move to product…*, when the todos' one quest has products) and `clearProduct` (*Move to quest (no product)*, when a moved todo has a `product`). The host's `_moveTodosToProduct` asks the product, asks once whether a group todo's members come along, and writes through `moveToProductImpl` (`tomAi_moveToProduct`), reporting its refusals. Nothing changes file, so ids and references stay valid.
+- **Tests:** `utils/__tests__/todoProductScope.test.ts` (TPS-1..3), `utils/__tests__/questTodoProductPicker.dom.test.ts` (TPP-1..4), `tools/__tests__/moveToProduct.test.ts` (MTP-1..3).
+
 ## 4. LLM / MCP move tools (TRA05)
 
 `src/tools/quest-todo-tools.ts` exposes the TRA01 operations as shared tools
@@ -434,6 +443,10 @@ _ai/quests/<quest>/history/<host>/sessions/<session>/session-todos.todo.yaml
   fromWorkspace, targetQuestId | toWorkspace }`: the panel's ⬆️ move as a tool,
   through `moveTodoToDestination`; per-id refusals come back in `skipped`.
   `tomAi_moveQuestTodo` stays the move between two files of one quest.
+- `tomAi_moveToProduct` (`quest-todo-tools.ts`, live deps `liveMoveToProductDeps` in
+  `chat-enhancement-tools.ts`) — `{ questId, todoIds, product }`: sets `product`
+  (`""` removes it), refusing per todo a reference entry, a release todo's tree,
+  a candidates group and a change item (`moveToProductRefusal`).
 - `tomAi_renameQuestTodo` (same module, live deps in `chat-enhancement-tools.ts`)
   — `{ questId, todoId, newId, group?, dryRun? }`: one todo through
   `renameQuestTodo` (below), the ID edit's refusals (`todoIdInputError`, which

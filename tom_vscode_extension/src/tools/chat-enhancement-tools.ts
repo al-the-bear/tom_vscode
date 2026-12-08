@@ -261,6 +261,10 @@ import {
     deleteQuestTodoImpl,
     archiveQuestTodosImpl,
     deleteQuestTodosImpl,
+    MOVE_TO_PRODUCT_TOOL_DEF,
+    moveToProductImpl,
+    type MoveToProductDeps,
+    type MoveToProductInput,
 } from './quest-todo-tools';
 
 // Return the record whole. The only difference between the stored item and the
@@ -497,6 +501,28 @@ export const CREATE_TODO_TOOL: SharedToolDefinition<CreateQuestTodoInput> = {
 export const UPDATE_TODO_TOOL: SharedToolDefinition<UpdateQuestTodoInput> = {
     ...UPDATE_QUEST_TODO_DEF,
     execute: (input) => updateQuestTodoImpl(liveQuestTodoDeps, input),
+};
+
+/** What tomAi_moveToProduct and the todo panel's Move to product… read beside the todo store (01b_rcy4). */
+export const liveMoveToProductDeps: QuestTodoToolsDeps & MoveToProductDeps = {
+    ...liveQuestTodoDeps,
+    questProducts: (questId) => {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const { readQuestProducts } = require('../utils/questProducts') as typeof import('../utils/questProducts');
+        const questsRoot = WsPaths.ai('quests');
+        return questsRoot ? readQuestProducts(questsRoot, questId).map((p) => p.id) : [];
+    },
+    releaseInWork: (questId, release) => {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const { releaseInWork } = require('./product-tools') as typeof import('./product-tools');
+        return questTodo.readAllTodos(questId).some((t) => (t as { group_kind?: string }).group_kind === 'release'
+            && (t as { release?: string }).release === release && releaseInWork(t as never));
+    },
+};
+
+export const MOVE_TO_PRODUCT_TOOL: SharedToolDefinition<MoveToProductInput> = {
+    ...MOVE_TO_PRODUCT_TOOL_DEF,
+    execute: (input) => moveToProductImpl(liveMoveToProductDeps, input),
 };
 
 export const TRANSFER_TODOS_LIVE_TOOL: SharedToolDefinition<TransferTodosInput> = {
@@ -1347,6 +1373,7 @@ export const CHAT_ENHANCEMENT_TOOLS: SharedToolDefinition<any>[] = [
     UPDATE_TODO_TOOL,
     MOVE_TODO_TOOL,
     TRANSFER_TODOS_LIVE_TOOL,
+    MOVE_TO_PRODUCT_TOOL,
     RENAME_TODO_PREFIX_LIVE_TOOL,
     RENAME_QUEST_TODO_LIVE_TOOL,
     SESSION_TODO_ADD_TOOL,

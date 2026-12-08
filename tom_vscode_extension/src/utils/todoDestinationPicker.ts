@@ -23,7 +23,11 @@ export type TodoMoveChoice =
     /** A group todo of the todos' own quest (status `group`; a second picker names it): they become its members. */
     | { kind: 'pickGroupTodo'; questId: string }
     /** A new group todo of the todos' own quest (an id is asked for): a prefix group's todos become its members. */
-    | { kind: 'newGroupTodo'; questId: string };
+    | { kind: 'newGroupTodo'; questId: string }
+    /** A product of the todos' own quest (a second picker names it): `product` written, nothing changes file. */
+    | { kind: 'pickProduct'; questId: string }
+    /** Back to the quest itself: `product` removed. */
+    | { kind: 'clearProduct'; questId: string };
 
 export interface TodoMoveOption {
     label: string;
@@ -44,10 +48,15 @@ export function todoMovePickerTitle(count: number): string {
  *     picker names it);
  *   - a new group todo of their quest (`newGroupTodo`: a prefix group's move button; none of the todos is a
  *     group todo itself);
+ *   - a product of their quest (`products`: how many the quest has; a second picker names it) and back to the quest
+ *     itself (`withProduct`: a todo has a `product`), when they all belong to one quest;
  *   - the workspace todos, unless all are there already;
  *   - another quest, always (a second picker names it).
  */
-export function todoMoveOptions(origins: readonly TodoMoveOrigin[], opts: { groupTodos?: boolean; newGroupTodo?: boolean } = {}): TodoMoveOption[] {
+export function todoMoveOptions(
+    origins: readonly TodoMoveOrigin[],
+    opts: { groupTodos?: boolean; newGroupTodo?: boolean; products?: number; withProduct?: boolean } = {},
+): TodoMoveOption[] {
     const options: TodoMoveOption[] = [];
     const quests = new Set(origins.map((o) => o.questId));
     const [onlyQuest] = [...quests];
@@ -77,6 +86,20 @@ export function todoMoveOptions(origins: readonly TodoMoveOrigin[], opts: { grou
             label: '$(new-folder) Move to a new group todo…',
             description: `a new group todo of ${onlyQuest} with the group's todos as its members (asks its id)`,
             choice: { kind: 'newGroupTodo', questId: onlyQuest },
+        });
+    }
+    if (quests.size === 1 && onlyQuest && (opts.products ?? 0) > 0) {
+        options.push({
+            label: '$(package) Move to product…',
+            description: `a product of ${onlyQuest}: its product key set, the file stays`,
+            choice: { kind: 'pickProduct', questId: onlyQuest },
+        });
+    }
+    if (quests.size === 1 && onlyQuest && opts.withProduct) {
+        options.push({
+            label: '$(home) Move to quest (no product)',
+            description: `a todo of ${onlyQuest} itself: its product key removed`,
+            choice: { kind: 'clearProduct', questId: onlyQuest },
         });
     }
     if (!origins.every((o) => o.inWorkspaceFile)) {

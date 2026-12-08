@@ -164,6 +164,7 @@ export const AVAILABLE_LLM_TOOLS = [
     'tomAi_createProduct',
     'tomAi_updateProduct',
     'tomAi_moveProduct',
+    'tomAi_moveToProduct',
     // Session todos
     'tomAi_addSessionTodo',
     'tomAi_listSessionTodos',

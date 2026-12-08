@@ -211,6 +211,7 @@ export const CATEGORY_MAP: Record<string, string[]> = {
         'tomAi_createProduct',
         'tomAi_updateProduct',
         'tomAi_moveProduct',
+        'tomAi_moveToProduct',
         'tomAi_listQuests',
         'tomAi_listQuestTodos',
         'tomAi_listWorkspaceQuestTodos',

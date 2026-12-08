@@ -703,7 +703,21 @@ function qtReloadView() {
 /** The scope controls: the quest picker, the three file toggles, the order, the quest prefix. */
 function qtInitScopeControls() {
     var scopeBtn = document.getElementById('qt-scope-btn');
-    if (scopeBtn) scopeBtn.addEventListener('click', function(e) { e.preventDefault(); vscode.postMessage({ type: 'qtPickScope' }); });
+    if (scopeBtn) scopeBtn.addEventListener('click', function(e) {
+        e.preventDefault();
+        // PRODUCT TODOS: its scope is the selected product; the button selects another.
+        vscode.postMessage({ type: qtViewConfig.followsProductSelection ? 'qtSelectProduct' : 'qtPickScope' });
+    });
+    var productSel = document.getElementById('qt-product-select');
+    if (productSel) productSel.addEventListener('change', function() {
+        var change = Object.assign({}, qtScopeState);
+        if (productSel.value === '*') delete change.product; else change.product = productSel.value;
+        vscode.postMessage({ type: 'qtSetScope', scope: change });
+    });
+    var productBtn = document.getElementById('qt-product-btn');
+    if (productBtn) productBtn.addEventListener('click', function(e) { e.preventDefault(); vscode.postMessage({ type: 'qtPickScopeProduct' }); });
+    var productNone = document.getElementById('qt-product-none-pick');
+    if (productNone) productNone.addEventListener('click', function(e) { e.preventDefault(); vscode.postMessage({ type: 'qtSelectProduct' }); });
     ['live', 'archived', 'deleted'].forEach(function(kind) {
         var btn = document.getElementById('qt-files-' + kind);
         if (!btn) return;
@@ -773,6 +787,7 @@ function qtApplyScope(msg) {
     var order = document.getElementById('qt-quest-order');
     if (order) { order.value = qtScopeOrder; order.style.display = qtScopeQuests.length > 1 ? '' : 'none'; }
     qtSetToggle(document.getElementById('qt-quest-prefix'), qtShowQuestPrefix, 'Quest in front of todo ids: ' + (qtShowQuestPrefix ? 'on' : 'off') + '. Click to turn it ' + (qtShowQuestPrefix ? 'off' : 'on') + '.');
+    qtRenderProductPicker(msg);
     var fileSel = document.getElementById('qt-file-select');
     if (msg.plain) {
         var quest = qtScopeQuests[0];
@@ -1240,6 +1255,7 @@ function qtRenderTodoRow(t, doNext) {
         qtDueMark(t) +
         '<span class="ttitle">' + qtEsc(t.title || '') + '</span>' +
         qtPointerChip(t) +
+        qtProductBadge(t) +
         qtDecisionChip(t) +
         qtPartOfChips(t) +
         qtTodoAspectIndicator(t) +
@@ -1276,6 +1292,57 @@ function qtGroupQueuedMark(group) {
     var title = 'Queued: ' + entries.map(function(e, k) { return label(e) + (k === 0 && entries.length > 1 ? ' (first)' : ''); }).join(', ') +
         ' \u2014 ' + queuedTodos + ' of ' + group.todos.length + ' todos';
     return '<span class="qt-queued qt-group-queued" title="' + qtEsc(title) + '">\u23f5' + qtEsc(qtQueuedLabel(entries[0].number, entries[0].run)) + '</span>';
+}
+
+/** The product choice the panel's scope makes for `quest` (01b_rcy4): undefined every todo, '' quest only, or an id. */
+function qtProductChoiceFor(quest) {
+    if (!qtScopeState) return undefined;
+    if (qtScopeState.kind === 'one') return qtScopeState.product;
+    return qtScopeState.productByQuest ? qtScopeState.productByQuest[quest] : undefined;
+}
+
+/** A todo's product badge: its product id, while the picker shows the whole quest. */
+function qtProductBadge(t) {
+    if (!t || !t.product) return '';
+    var quest = qtQuestKey(t) || qtCurrentQuestId;
+    if (qtProductChoiceFor(quest) !== undefined) return '';
+    return '<span class="qt-product-badge" title="A todo of the product ' + qtEsc(t.product) + '">' + qtEsc(t.product) + '</span>';
+}
+
+/**
+ * The quest/product picker of the scope controls (01b_rcy4): with one quest that has products a select (the quest,
+ * quest only, each product); with several such quests a button (the host asks which quest, then which todos). PRODUCT
+ * TODOS shows its selected product, and "No product selected" with a picker.
+ */
+function qtRenderProductPicker(msg) {
+    var sel = document.getElementById('qt-product-select');
+    var btn = document.getElementById('qt-product-btn');
+    var none = document.getElementById('qt-product-none');
+    var scopeBtn = document.getElementById('qt-scope-btn');
+    if (!sel || !btn || !none) return;
+    sel.style.display = 'none';
+    btn.style.display = 'none';
+    none.style.display = 'none';
+    if (msg.productFollowsSelection) {
+        if (scopeBtn) scopeBtn.title = msg.selectedProduct ? 'The selected product ' + msg.selectedProduct.ref + ' — click to select another' : 'No product selected — click to select one';
+        if (!msg.selectedProduct) none.style.display = '';
+        return;
+    }
+    var choices = msg.productChoices || {};
+    var withProducts = (msg.quests || []).filter(function(q) { return choices[q] && choices[q].length; });
+    if (!withProducts.length) return;
+    if ((msg.quests || []).length === 1) {
+        var quest = msg.quests[0];
+        var current = qtProductChoiceFor(quest);
+        var value = current === undefined ? '*' : current;
+        var opts = [['*', 'The quest'], ['', 'Quest only']].concat(choices[quest].map(function(p) { return [p.id, p.id + ' — ' + p.name]; }));
+        sel.innerHTML = opts.map(function(o) { return '<option value="' + qtEsc(o[0]) + '"' + (o[0] === value ? ' selected' : '') + '>' + qtEsc(o[1]) + '</option>'; }).join('');
+        sel.style.display = '';
+        return;
+    }
+    var set = withProducts.filter(function(q) { return qtProductChoiceFor(q) !== undefined; }).length;
+    btn.querySelector('.qt-product-btn-text').textContent = set ? 'Products (' + set + ')' : 'Products';
+    btn.style.display = '';
 }
 
 /** The open decisions of a `decision-needed` todo, as the tooltips list them. */

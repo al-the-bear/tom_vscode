@@ -78,13 +78,18 @@
 
 - TODO (`tomAi.tomTodo`): the todo panel across quests, a panel instance of its own (scope, toggles, sort and filters kept apart); starts on the open windows' quests with the quest prefix on, on all quests without an active quest
 - QUEST TODOS (`tomAi.questTodosTodo`): the window quest's todos, as @TOM's QUEST TODOS, with its own filter, sort, scope and scroll
+- PRODUCT TODOS (`tomAi.productTodos`): the todos of the window's selected product, following the selection; *No product selected* with *Select product…* otherwise (`tomAi.showProductTodos {product}`: select and show)
 
 **@TOM MANAGEMENT** (`tomAi.tomManagementSidebar.focus`):
 
 - QUEST MANAGEMENT (`tomAi.questManagement`) — below
 - PRODUCT MANAGEMENT (`tomAi.productManagement`) — below
 
-**@TOM PRODUCT** and **@TOM RELEASE**: shown once their views are there (PRODUCT TODOS, the release views).
+**@TOM PRODUCT**: PRODUCT TODOS (`tomAi.productTodosProduct`), the same view as in @TOM TODO.
+
+**@TOM RELEASE**: shown once its views are there (the release views).
+
+**The quest/product picker** (the todo panels' scope controls, when the quest shown has products): *The quest* (every todo; a product's todos carry its id as a badge), *Quest only* (no `product`), or one product; with several quests a **Products** button (quest, then choice). The move button adds **Move to product…** and **Move to quest (no product)** (`tomAi_moveToProduct`).
 
 **The window's product and release:** `@T: Select Product` (`tomAi.selectProduct`: `<product>@<quest>`, or a pick of every quest's products and *No product*) and `@T: Select Release` (`tomAi.selectRelease`: `<product>@<version>`, or a pick of the product's releases and *No release*; it selects the product too). Kept per window across reloads; the default is the window quest's product when it has exactly one.
 

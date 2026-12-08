@@ -4,7 +4,8 @@
  *   SB-1 eight containers, in this order, each with its icon on disk: @TOM (the quest: PROCESS, QUEST TODOS, SESSIONS,
  *        SESSION TODOS, RUNS), @TOM WS (the workspace: VS CODE NOTES, WORKSPACE NOTES, WORKSPACE TODOS, QUEST NOTES),
  *        @TOM VSC (RESOURCES, PREREQUISITES, TOOL USE), @TOM INFO (USER NOTIFICATIONS, NOTIFICATIONS), @TOM MANAGEMENT
- *        (QUEST MANAGEMENT), @TOM TODO (TODO, QUEST TODOS), @TOM PRODUCT and @TOM RELEASE (declared, no views yet);
+ *        (QUEST MANAGEMENT, PRODUCT MANAGEMENT), @TOM TODO (TODO, QUEST TODOS, PRODUCT TODOS), @TOM PRODUCT (PRODUCT
+ *        TODOS) and @TOM RELEASE (declared, no views yet);
  *        nothing in the Explorer
  *   SB-2 the moved views keep their ids; the removed views (@TOM's QUEST NOTES, TODO LOG, WINDOW STATUS) and their
  *        handlers and assets are gone, and nothing names them; nothing opens a view through the @TOM container
@@ -52,8 +53,8 @@ describe('activity-bar containers', () => {
         assert.deepEqual(views('tomAi-vsc-sidebar'), [['tomAi.vscResources', 'RESOURCES'], ['tomAi.prerequisites', 'PREREQUISITES'], ['tomAi.toolUse', 'TOOL USE']]);
         assert.deepEqual(views('tomAi-info-sidebar'), [['tomAi.userNotifications', 'USER NOTIFICATIONS'], ['tomAi.notifications', 'NOTIFICATIONS']]);
         assert.deepEqual(views('tomAi-management-sidebar'), [['tomAi.questManagement', 'QUEST MANAGEMENT'], ['tomAi.productManagement', 'PRODUCT MANAGEMENT']]);
-        assert.deepEqual(views('tomAi-todo-sidebar'), [['tomAi.tomTodo', 'TODO'], ['tomAi.questTodosTodo', 'QUEST TODOS']]);
-        assert.deepEqual(views('tomAi-product-sidebar'), [], '@TOM PRODUCT: declared, its views come with their todos');
+        assert.deepEqual(views('tomAi-todo-sidebar'), [['tomAi.tomTodo', 'TODO'], ['tomAi.questTodosTodo', 'QUEST TODOS'], ['tomAi.productTodos', 'PRODUCT TODOS']]);
+        assert.deepEqual(views('tomAi-product-sidebar'), [['tomAi.productTodosProduct', 'PRODUCT TODOS']], '@TOM PRODUCT: PRODUCT TODOS first');
         assert.deepEqual(views('tomAi-release-sidebar'), []);
         assert.equal(pkg.contributes.views.explorer, undefined, 'nothing in the Explorer');
         for (const list of Object.values(pkg.contributes.views) as Array<Array<{ type?: string }>>) {

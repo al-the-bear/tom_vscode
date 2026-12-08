@@ -21,7 +21,12 @@
             <option value="quest-list">By quest, then list</option>
         </select>
         <button type="button" class="icon-btn qt-toggle-btn" id="qt-quest-prefix" aria-pressed="false" aria-label="Quest in front of todo ids"><span class="codicon codicon-symbol-namespace"></span></button>
+        <!-- The quest/product picker (01b_rcy4): one quest's choice, or a button for several quests. -->
+        <select id="qt-product-select" class="qt-product-select" title="Which todos: the quest (every todo of the quest and its products), quest only (the todos without a product), or one product's" style="display:none;"></select>
+        <button type="button" class="qt-template-btn" id="qt-product-btn" title="Which todos of each quest: the quest, quest only, or one product's" style="display:none;"><span class="codicon codicon-package"></span><span class="qt-product-btn-text">Products</span></button>
     </span>
+    <!-- PRODUCT TODOS without a selected product. -->
+    <span class="qt-product-none" id="qt-product-none" style="display:none;">No product selected. <button type="button" class="qt-template-btn" id="qt-product-none-pick"><span class="codicon codicon-package"></span> Select product…</button></span>
     <span class="qt-search-wrap"><input id="qt-search" type="text" placeholder="Search..." class="qt-search-input"><button type="button" class="qt-search-clear" id="qt-search-clear" title="Clear the search" aria-label="Clear the search" hidden><span class="codicon codicon-close"></span></button></span>
     <button class="icon-btn" id="qt-btn-filter" title="Filter"><span class="codicon codicon-filter"></span></button>
     <button class="icon-btn" id="qt-btn-sort" title="Sort"><span class="codicon codicon-list-ordered"></span></button>

@@ -12,6 +12,9 @@
  * All YAML operations use the CST-preserving `questTodoManager`.
  */
 
+import { windowSelection } from '../services/windowSelection';
+import { liveMoveToProductDeps } from '../tools/chat-enhancement-tools';
+import { moveToProductImpl } from '../tools/quest-todo-tools';
 import { listQuestProjects } from '../tools/repository-tools';
 import { projectPickerChoices } from '../utils/todoScopeProjects';
 import { layoutWorkspaceFolder } from '../utils/workspaceLayout';
@@ -67,7 +70,7 @@ import { questHistoryRoot } from '../services/trailService';
 import { computeMoveTargetFiles } from '../utils/questTodoMoveTargets';
 import { isArchivedOrDeletedTodoFile } from '../utils/todoArchiveNames';
 import { restoreTodos } from '../utils/todoArchive';
-import { defaultTodoPanelScope, isPlainScope, normalizeTodoPanelScope, questPrefixShown, resolveScopeQuests, retiredKindOf, scopeButtonText, scopeFileScope, todoPanelScopeKey, type TodoPanelScope, type TodoPanelScopeKind } from '../utils/todoPanelScope';
+import { defaultTodoPanelScope, isPlainScope, normalizeTodoPanelScope, productChoiceLabel, questPrefixShown, resolveScopeQuests, retiredKindOf, scopeButtonText, scopeFileScope, scopeProductChoice, todoInProductChoice, todoPanelScopeKey, withProductChoice, type TodoPanelScope, type TodoPanelScopeKind } from '../utils/todoPanelScope';
 import { FINALIZER_INDEX, newGroupTodoId, todoIdInputError, numberIn, renamesReachFinalizer, todoIdPrefix, todoMoveNeedsIdChoice, todoMoveOptions, todoMovePickerTitle, todoOriginOfRelativePath, todoPrefixChoices, todoPrefixPreview, todoRenames, validateTodoPrefix, type TodoMoveOrigin } from '../utils/todoDestinationPicker';
 import { getExternalApplicationForFile, openInExternalApplication, resolvePathVariables } from './handler_shared';
 import { loadSendToChatConfig } from '../utils/sendToChatConfig';
@@ -257,6 +260,11 @@ export interface QuestTodoViewConfig {
     defaultScopeKind?: TodoPanelScopeKind;
     /** The quest prefix on by default, even with one quest (@TOM TODO). */
     questPrefixByDefault?: boolean;
+    /**
+     * PRODUCT TODOS (01b_rcy4): the scope is the window's selected product (services/windowSelection.ts) — its quest,
+     * narrowed to its todos — and follows the selection; its toggles (files, order, prefix) are its own.
+     */
+    followsProductSelection?: boolean;
 }
 
 /** Call once from extension.ts / wsPanel to store the extension context. */
@@ -978,6 +986,34 @@ async function _handleQuestTodoMessage(msg: any, webview: vscode.Webview): Promi
             _postScope(cfg, post);
             return true;
         }
+        case 'qtSelectProduct':
+            // PRODUCT TODOS' "no product selected": the window's product picker (its view follows the selection).
+            await vscode.commands.executeCommand('tomAi.selectProduct');
+            _postScope(cfg, post);
+            return true;
+        case 'qtPickScopeProduct': {
+            // The product choice of one quest of a scope over several quests (01b_rcy4).
+            const instance = _scopeInstance(cfg);
+            if (!instance) { return true; }
+            const scope = _scopeOf(instance, cfg);
+            const quests = resolveScopeQuests(scope, _scopeSources());
+            const questsRoot = WsPaths.ai('quests');
+            const withProducts = quests.filter((q) => questsRoot && readQuestProducts(questsRoot, q).length);
+            const quest = typeof msg.quest === 'string' && msg.quest ? msg.quest
+                : withProducts.length === 1 ? withProducts[0]
+                    : (await vscode.window.showQuickPick(withProducts.map((q) => ({ label: q, description: productChoiceLabel(scopeProductChoice(scope, q)) })), { title: 'The products of which quest?' }))?.label;
+            if (!quest || !questsRoot) { return true; }
+            const current = scopeProductChoice(scope, quest);
+            const pick = await vscode.window.showQuickPick([
+                { label: 'The quest', description: 'every todo of the quest and of all its products', choice: undefined as string | undefined, picked: current === undefined },
+                { label: 'Quest only', description: 'the todos without a product', choice: '', picked: current === '' },
+                ...readQuestProducts(questsRoot, quest).map((p) => ({ label: p.id, description: p.name, choice: p.id as string | undefined, picked: current === p.id })),
+            ], { title: `${quest}: which todos` });
+            if (!pick) { return true; }
+            await _saveScope(instance, withProductChoice(scope, quest, pick.choice));
+            _postScope(cfg, post);
+            return true;
+        }
         case 'qtPickScope': {
             const instance = _scopeInstance(cfg);
             if (!instance) { return true; }
@@ -1132,7 +1168,8 @@ async function _handleQuestTodoMessage(msg: any, webview: vscode.Webview): Promi
             }
             // A panel with a scope shows several quests as `__all_quests__`: its scope's quests and files.
             if (effectiveQuestId(msg.questId) === '__all_quests__' && _scopeInstance(cfg)) {
-                _sendScopedTodoList(_scopeOf(_scopeInstance(cfg)!, cfg), post);
+                // PRODUCT TODOS without a selected product lists nothing.
+                _sendScopedTodoList(_scopeOf(_scopeInstance(cfg)!, cfg), post, { none: cfg.followsProductSelection && !windowSelection()?.getSelection().product });
                 return true;
             }
             _sendTodoList(effectiveQuestId(msg.questId), effectiveFile(msg.file), post);
@@ -1831,7 +1868,10 @@ async function _handleQuestTodoMessage(msg: any, webview: vscode.Webview): Promi
             // "Move to a new group todo…": a prefix group's move button only (it names the group's todos).
             const newGroupTodo = Array.isArray(msg.groupTodoIds) && msg.groupTodoIds.length > 0
                 && !questTodosNow.some(t => movingSet.has(t.id) && t.status === GROUP_STATUS);
-            const options = todoMoveOptions(found.map(s => s.origin), { groupTodos, newGroupTodo });
+            // Move to product… / Move to quest (01b_rcy4): the quest's products, and whether a moved todo has one.
+            const questProductIds = moveQuest ? liveMoveToProductDeps.questProducts(moveQuest) : [];
+            const withProduct = questTodosNow.some(t => movingSet.has(t.id) && !!(t as { product?: string }).product);
+            const options = todoMoveOptions(found.map(s => s.origin), { groupTodos, newGroupTodo, products: questProductIds.length, withProduct });
             const picked = await vscode.window.showQuickPick(
                 options.map(o => ({ label: o.label, description: o.description, choice: o.choice })),
                 { title, placeHolder: 'Where should the todos go?' },
@@ -1853,6 +1893,11 @@ async function _handleQuestTodoMessage(msg: any, webview: vscode.Webview): Promi
             }
             if (picked.choice.kind === 'pickGroupTodo') {
                 await _moveTodosToGroupTodo(picked.choice.questId, membershipIds);
+                post({ type: 'qtArchiveResult', success: true, moved: [], refreshDetail: true });
+                return true;
+            }
+            if (picked.choice.kind === 'pickProduct' || picked.choice.kind === 'clearProduct') {
+                await _moveTodosToProduct(picked.choice.questId, membershipIds, picked.choice.kind === 'clearProduct' ? '' : undefined, questProductIds);
                 post({ type: 'qtArchiveResult', success: true, moved: [], refreshDetail: true });
                 return true;
             }
@@ -2819,9 +2864,54 @@ function _scopeSources(): { all: string[]; open: string[]; windowQuest: string; 
     };
 }
 
+/**
+ * Move to product… / Move to quest (01b_rcy4): `product` a product id, `""` the quest itself, undefined asked for (a
+ * picker over the quest's products). A group todo among the todos asks once whether its members come along. The
+ * write is tomAi_moveToProduct's (its refusals reported).
+ */
+async function _moveTodosToProduct(questId: string, todoIds: readonly string[], product: string | undefined, products: readonly string[]): Promise<void> {
+    let target = product;
+    if (target === undefined) {
+        const questsRoot = WsPaths.ai('quests');
+        const named = questsRoot ? readQuestProducts(questsRoot, questId) : [];
+        const pick = await vscode.window.showQuickPick(
+            products.map((id) => ({ label: id, description: named.find((p) => p.id === id)?.name, id })),
+            { title: `Move ${todoIds.length === 1 ? 'the todo' : `${todoIds.length} todos`} to a product of ${questId}`, placeHolder: 'The product' },
+        );
+        if (!pick) { return; }
+        target = pick.id;
+    }
+    const all = questTodo.readAllTodos(questId);
+    const groups = all.filter((t) => todoIds.includes(t.id) && t.status === GROUP_STATUS && (t.comprised_of?.length ?? 0) > 0);
+    let ids = [...todoIds];
+    if (groups.length) {
+        const how = await vscode.window.showQuickPick([
+            { label: 'With their members', with: true },
+            { label: 'The group todos only', with: false },
+        ], { title: `${groups.map((g) => g.id).join(', ')} ${groups.length === 1 ? 'is a group' : 'are groups'}: move the members too?` });
+        if (!how) { return; }
+        if (how.with) {
+            for (const g of groups) { for (const m of g.comprised_of ?? []) { if (!m.includes('/') && !ids.includes(m)) { ids.push(m); } } }
+        }
+    }
+    const r = JSON.parse(await moveToProductImpl(liveMoveToProductDeps, { questId, todoIds: ids, product: target })) as { moved?: string[]; refused?: Array<{ id: string; reason: string }>; error?: string; product?: string };
+    if (r.error) { void vscode.window.showErrorMessage(`Move to product: ${r.error}`); return; }
+    const moved = r.moved?.length ?? 0;
+    if (r.refused?.length) {
+        void vscode.window.showWarningMessage(`Moved ${moved} todo${moved === 1 ? '' : 's'} to ${r.product}; not moved: ${r.refused.map((x) => x.reason).join(' ')}`);
+    } else {
+        void vscode.window.showInformationMessage(`Moved ${moved} todo${moved === 1 ? '' : 's'} to ${r.product}.`);
+    }
+}
+
 /** The panel's scope: stored per instance; unset, its own quest (the @WS section's last quest, else the window's). */
 function _scopeOf(instance: string, cfg: QuestTodoViewConfig): TodoPanelScope {
     const stored = _extensionContext?.workspaceState.get<unknown>(todoPanelScopeKey(instance));
+    if (cfg.followsProductSelection) {
+        const selected = windowSelection()?.getSelection().product;
+        const base = normalizeTodoPanelScope(stored, selected?.quest ?? _windowQuest());
+        return { ...base, kind: 'one', quest: selected?.quest ?? '', product: selected?.product ?? '', productByQuest: undefined };
+    }
     const own = cfg.fixedQuestId || (instance === 'ws' ? (_loadPanelState().questId || '') : '') || _windowQuest();
     if (stored) { return normalizeTodoPanelScope(stored, own); }
     // An instance with a start of its own (@TOM TODO: the workspace's quests); without an active quest, the workspace's quests.
@@ -2865,14 +2955,24 @@ function _postScope(cfg: QuestTodoViewConfig, post: (m: any) => void): void {
     const plain = cfg.mode === 'fixed-file'
         ? isPlainScope(scope, quests, cfg.fixedQuestId || '')
         : scope.kind === 'one' && quests.length === 1 && isPlainScope(scope, quests, quests[0]);
+    // The product picker (01b_rcy4): the products of each quest shown that has some.
+    const questsRoot = WsPaths.ai('quests');
+    const productChoices: Record<string, Array<{ id: string; name: string }>> = {};
+    for (const q of quests) {
+        const products = questsRoot ? readQuestProducts(questsRoot, q) : [];
+        if (products.length) { productChoices[q] = products.map((p) => ({ id: p.id, name: p.name })); }
+    }
+    const selected = cfg.followsProductSelection ? windowSelection()?.getSelection().product : undefined;
     post({
         type: 'qtScope',
         available: true,
         scope,
-        quests,
-        plain,
-        buttonText: scopeButtonText(scope, quests, sources.all.length),
+        quests: cfg.followsProductSelection && !selected ? [] : quests,
+        plain: cfg.followsProductSelection ? false : plain,
+        buttonText: cfg.followsProductSelection ? (selected ? selected.ref : 'No product selected') : scopeButtonText(scope, quests, sources.all.length),
         prefix: questPrefixShown(scope, quests.length, cfg.questPrefixByDefault === true),
+        productChoices,
+        ...(cfg.followsProductSelection ? { productFollowsSelection: true, selectedProduct: selected ? { ref: selected.ref, name: selected.name } : null } : {}),
     });
 }
 
@@ -2919,8 +3019,8 @@ async function _pickScope(current: TodoPanelScope): Promise<TodoPanelScope | und
  * source file `<quest>/<file>` (as the all-quests list has it), an archived or
  * deleted one marked `retired`.
  */
-function _sendScopedTodoList(scope: TodoPanelScope, post: (m: any) => void): void {
-    const quests = resolveScopeQuests(scope, _scopeSources());
+function _sendScopedTodoList(scope: TodoPanelScope, post: (m: any) => void, opts: { none?: boolean } = {}): void {
+    const quests = opts.none ? [] : resolveScopeQuests(scope, _scopeSources());
     const fileScope = scopeFileScope(scope.files);
     const rows: TodoListItem[] = [];
     for (const qid of quests) {
@@ -2928,7 +3028,10 @@ function _sendScopedTodoList(scope: TodoPanelScope, post: (m: any) => void): voi
             let items: questTodo.QuestTodoItem[] = [];
             try { items = questTodo.readTodoFile(questTodo.questTodoFilePath(qid, file)); } catch { continue; }
             const retired = retiredKindOf(file);
+            // The quest/product picker (01b_rcy4): the quest's own todos, one product's, or all.
+            const choice = scopeProductChoice(scope, qid);
             for (const t of items) {
+                if (!todoInProductChoice(t, choice)) { continue; }
                 const row = todoListItem(t, `${qid}/${file}`) as TodoListItem & { retired?: string };
                 if (retired) { row.retired = retired; }
                 rows.push(row);
@@ -4127,6 +4230,15 @@ export class QuestTodoEmbeddedViewProvider implements vscode.WebviewViewProvider
         });
         if (watcher) {
             this.context.subscriptions.push(watcher);
+        }
+
+        // PRODUCT TODOS (01b_rcy4): a new selected product is a new scope; the page loads its todos.
+        if (this.config?.followsProductSelection) {
+            const cfg = this.config;
+            const sub = windowSelection()?.onDidChangeSelection(() => {
+                _postScope(cfg, (m) => { void webviewView.webview.postMessage(m); });
+            });
+            if (sub) { this.context.subscriptions.push(sub); webviewView.onDidDispose(() => sub.dispose()); }
         }
 
         webviewView.onDidDispose(() => {

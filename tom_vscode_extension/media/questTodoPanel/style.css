@@ -358,3 +358,9 @@
 .qt-project-choice-dup { opacity: 1; color: var(--vscode-editorWarning-foreground); }
 .qt-proj-flagged { border-color: var(--vscode-editorWarning-foreground); }
 .qt-project-picker.hidden { display: none; }
+
+/* The quest/product picker and the product badge (01b_rcy4) */
+.qt-product-select { max-width: 14em; }
+.qt-product-none { opacity: 0.85; }
+.qt-product-badge { margin-left: 4px; padding: 0 4px; border-radius: 3px; font-size: 0.85em;
+  background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }

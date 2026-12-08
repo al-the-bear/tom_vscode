@@ -129,6 +129,11 @@
         "category": "@Tom"
       },
       {
+        "command": "tomAi.showProductTodos",
+        "title": "@T: Show Product Todos",
+        "category": "@Tom"
+      },
+      {
         "command": "tomAi.showProductManagement",
         "title": "@T: Product Management",
         "category": "@Tom"
@@ -686,6 +691,12 @@
           "id": "tomAi.questTodosTodo",
           "name": "QUEST TODOS",
           "icon": "$(checklist)"
+        },
+        {
+          "type": "webview",
+          "id": "tomAi.productTodos",
+          "name": "PRODUCT TODOS",
+          "icon": "$(package)"
         }
       ],
       "tomAi-info-sidebar": [
@@ -713,6 +724,14 @@
           "type": "webview",
           "id": "tomAi.productManagement",
           "name": "PRODUCT MANAGEMENT",
+          "icon": "$(package)"
+        }
+      ],
+      "tomAi-product-sidebar": [
+        {
+          "type": "webview",
+          "id": "tomAi.productTodosProduct",
+          "name": "PRODUCT TODOS",
           "icon": "$(package)"
         }
       ]
