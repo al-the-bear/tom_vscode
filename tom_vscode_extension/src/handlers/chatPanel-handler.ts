@@ -11,6 +11,7 @@
  * - Logs
  */
 
+import { confirmManualQueue } from '../services/manualQueueGuard';
 import { layoutWorkspaceFolder } from '../utils/workspaceLayout';
 import { DuplicateSubmitGuard, type SubmissionFields } from '../utils/duplicateSubmitGuard';
 import { resolveBusySession } from './busySessionChoice';
@@ -1843,6 +1844,8 @@ class ChatPanelViewProvider implements vscode.WebviewViewProvider {
                 // The panel's target: its run (its session there, `<session>@<run>`); else the default run with the
                 // queue's own settings and default template, nothing from the panel (vscimpb151).
                 const run = panelTarget ? this._chatRun(section) : DEFAULT_RUN;
+                // The warnings on manual queuing (02_cex2): Queue anyway / Cancel.
+                if (!(await confirmManualQueue({ run, origin: 'manual' }))) { return; }
                 const runDefaultTemplate = queue.runQueueSettings(DEFAULT_RUN).defaultMessageTemplateId || undefined;
                 const top = !next && transportOpts?.top === true;
                 await (next ? queue.enqueueNext.bind(queue) : top ? queue.enqueueTop.bind(queue) : queue.enqueue.bind(queue))({

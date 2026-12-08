@@ -195,6 +195,8 @@ export interface QueuePromptYaml {
     'todo-id-pattern'?: string;
     /** Who queued the item (utils/queuedBy.ts): `{quest, run, session?}`. */
     'queued-by'?: { quest: string; run: string; session?: string };
+    /** The running item whose turn queued it (the queue-position rule). */
+    'queued-by-item'?: string;
     /** What the item holds (utils/queueItemKind.ts). */
     'item-kind'?: string;
     /** A GROUP item's members checked and unchecked by hand (utils/groupItemSelection.ts). */

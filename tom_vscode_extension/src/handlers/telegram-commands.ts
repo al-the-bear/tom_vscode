@@ -8,6 +8,7 @@
  * Configuration is the quest's Telegram settings, read through telegram-config.ts.
  */
 
+import { liveQueueWarning } from '../services/manualQueueGuard';
 import { layoutWorkspaceFolder } from '../utils/workspaceLayout';
 import { routeReply } from '../utils/askReplyRouting';
 import * as vscode from 'vscode';
@@ -155,6 +156,9 @@ function buildQueueControls(): QueueControls {
     return {
         addPrompt: async (prompt, opts) => {
             const qm = PromptQueueManager.instance;
+            // The warnings on manual queuing (02_cex2): the window's run; `anyway` queues past one.
+            const warning = opts.anyway ? undefined : liveQueueWarning({ run: qm.windowRun, origin: 'manual' });
+            if (warning) { return { warning: warning.message }; }
             const item = await qm.enqueue({
                 originalText: prompt,
                 ...(opts.repeatCount !== undefined ? { repeatCount: opts.repeatCount } : {}),

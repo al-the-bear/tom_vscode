@@ -91,6 +91,7 @@ const ITEM: Required<QueuedPrompt> = {
     todoChatRestore: { run: 'default', values: { todo: '', reviewer: 'bob' } },
     todoIdPattern: 'x*',
     queuedBy: { quest: 'q1', run: 'r1', session: 'work' },
+    queuedByItem: 'q-0',
     itemKind: 'prefix',
     groupSelection: { checked: ['x2_a'], unchecked: ['x3_a'] },
     walkedTodos: ['x1_a'],

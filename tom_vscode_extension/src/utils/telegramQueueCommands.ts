@@ -12,7 +12,7 @@
  *   queue_pause
  *
  * `count` (a positive integer) and the literal `next` are *optional leading*
- * tokens, in either order; everything after them is the prompt body, verbatim
+ * tokens and the word `anyway` (Queue anyway past a warning), in any order; everything after them is the prompt body, verbatim
  * apart from boundary trimming. `next` queues the prompt at the **top** (so it
  * is dispatched next); `count` repeats it. Because the count/`next` tokens are
  * peeled greedily, a prompt whose body is literally a bare number or the word
@@ -21,7 +21,8 @@
 
 /** Usage shown on a parse error and in command help. */
 export const QUEUE_PROMPT_USAGE =
-    'Usage: queue_prompt [count] [next] <prompt text>\n' +
+    'Usage: queue_prompt [count] [next] [anyway] <prompt text>\n' +
+    '  anyway: queue it although it gets a warning (the run planning, a busy release run)\n' +
     'Examples:\n' +
     '  queue_prompt Run the analyzer on tom_core\n' +
     '  queue_prompt 3 Retry the failing test\n' +
@@ -40,6 +41,8 @@ export interface QueuePromptArgs {
     repeatCount?: number;
     /** True when the literal `next` was supplied — queue at the top. */
     next: boolean;
+    /** True when the literal `anyway` was supplied — Queue anyway past a manual-queuing warning (02_cex2). */
+    anyway?: boolean;
 }
 
 /** Parse failure carrying a user-facing reason. */
@@ -65,6 +68,7 @@ export function parseQueuePromptArgs(
     let rest = (rawArgs ?? '').replace(/^\s+/, '');
     let repeatCount: number | undefined;
     let next = false;
+    let anyway = false;
 
     for (;;) {
         const m = /^(\S+)(?:\s+([\s\S]*))?$/.exec(rest);
@@ -79,6 +83,9 @@ export function parseQueuePromptArgs(
         if (!next && token.toLowerCase() === 'next') {
             next = true; rest = remainder; continue;
         }
+        if (!anyway && token.toLowerCase() === 'anyway') {
+            anyway = true; rest = remainder; continue;
+        }
         break;
     }
 
@@ -86,7 +93,7 @@ export function parseQueuePromptArgs(
     if (prompt.length === 0) {
         return { error: `No prompt text specified.\n${QUEUE_PROMPT_USAGE}` };
     }
-    return { prompt, ...(repeatCount !== undefined ? { repeatCount } : {}), next };
+    return { prompt, ...(repeatCount !== undefined ? { repeatCount } : {}), next, ...(anyway ? { anyway: true } : {}) };
 }
 
 /**

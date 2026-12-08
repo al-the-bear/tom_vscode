@@ -6,6 +6,7 @@
  * handler files in the handlers/ directory.
  */
 
+import { setManualQueueConfirmer } from './services/manualQueueGuard';
 import { ensureStandardRunLanes } from './services/standardRunLanes';
 import { registerWindowSelection } from './handlers/windowSelection-handler';
 import { installTodoOnDone } from './handlers/todoOnDoneLive';
@@ -956,6 +957,10 @@ export async function activate(context: vscode.ExtensionContext) {
         if (!outcome.ok) { bridgeLog(`Reload: the answer to a chat send's question was not sent: ${outcome.error ?? 'unknown'}`, 'ERROR'); }
     });
     PromptQueueManager.init(context);
+    // The warnings on manual queuing (02_cex2): the panels ask Queue anyway / Cancel through this modal.
+    setManualQueueConfirmer(async (warning) => (await vscode.window.showWarningMessage(
+        warning.message, { modal: true, detail: 'Queue anyway queues it as asked; Cancel queues nothing.' }, 'Queue anyway')) === 'Queue anyway');
+    context.subscriptions.push({ dispose: () => setManualQueueConfirmer(undefined) });
     // The standard runs' lanes (02_cex1): planning, quest-keeper and quest-master with their role and default session,
     // created when one is missing.
     try {

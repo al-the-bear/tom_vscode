@@ -184,7 +184,8 @@ import { resolveVariables } from '../utils/variableResolver.js';
 import { computeHealthCheckDecisions } from '../utils/queueStep4Utils';
 import { setWindowSubsystemActive, loadAllWindowStates } from '../services/windowState';
 import { isWindowAlive } from '../utils/windowHeartbeat';
-import { onUserWaitsChanged, queueItemsWaitingForUser, runAsQueueItem, type UserWaitKind } from '../services/userWaits';
+import { currentQueueItemId, onUserWaitsChanged, queueItemsWaitingForUser, runAsQueueItem, type UserWaitKind } from '../services/userWaits';
+import { queueInsertIndex } from '../utils/queuePositionRule';
 import { isAskLiveHere, openAskContinuationPrompt, sendOpenAskChatContinuation, openAskRecordToYaml, parseOpenAskRecord, runOpenAskTool, setOpenAskStore, shouldRestoreOpenAsk, type OpenAskRecord, type OpenAskTool } from '../services/openAskRecord';
 import { AskUserRegistry } from '../services/askUserRegistry';
 import { QUESTION_CLOSED_BY_RESEND, QUESTION_CLOSED_BY_SKIP, QUESTION_CLOSED_BY_STOP, RESEND_AFTER_RESTART_NOTE, RESEND_INTERRUPTED_NOTE } from '../utils/pendingQuestion';
@@ -807,6 +808,11 @@ export interface QueuedPrompt {
      * the user chose in the todo panel. A todo it completes sends its done notification (on_done `notify`) there.
      */
     queuedBy?: QueuedBy;
+    /**
+     * The running item whose turn queued this one (02_cex2): the queue-position rule puts a turn's items directly
+     * after it, in the order queued.
+     */
+    queuedByItem?: string;
     /** The send-run the done-notification was queued for (not again for the same send-run). */
     doneNotificationQueuedFor?: string;
     /** The quest the done-notification is posted to (through its inbox); unset: this item's own. */
@@ -2319,6 +2325,8 @@ export class PromptQueueManager {
         doneNotificationDisabled?: boolean;
         /** Who queued it (QueuedPrompt.queuedBy). */
         queuedBy?: QueuedBy;
+        /** A message (02_cex2): the queue-position rule puts it at the front of its lane. */
+        message?: boolean;
         /** The quest the done-notification is posted to; unset: this quest. */
         doneNotificationQuest?: string;
         /** The process run the done-notification is queued in. */
@@ -2455,9 +2463,15 @@ export class PromptQueueManager {
 
         logQueue(`Item enqueued: id=${item.id}, type=${item.type}, status=${item.status}, text=${promptPreview(item.originalText)}`);
 
-        // An item of a running Proceed goes before that run's process-move
-        // marker, so the process moves on only once it is done too.
-        const pos = opts.position ?? (item.processMove ? -1 : markerInsertIndex(this._items, item.processRun));
+        // The queue-position rule (02_cex2, utils/queuePositionRule.ts): a running item's own items right after it,
+        // a message at the front of its lane, a done notification after its item, an item of a running Proceed
+        // before that run's process-move marker; anything else at the end. An explicit `position` wins.
+        const queuing = currentQueueItemId();
+        if (queuing && queuing !== item.id && this._items.some((i) => i.id === queuing && i.status === 'sending')) { item.queuedByItem = queuing; }
+        const pos = opts.position ?? queueInsertIndex(this._items, item, {
+            ...(opts.message ? { message: true } : {}),
+            proceedMarkerIndex: item.processMove ? -1 : markerInsertIndex(this._items, item.processRun),
+        });
         if (pos >= 0 && pos < this._items.length) {
             this._items.splice(pos, 0, item);
         } else {
@@ -8645,6 +8659,7 @@ export class PromptQueueManager {
                 todoChatRestore: todoChatRestoreFromYaml(main['todo-chat-restore']),
                 ...(typeof main['todo-id-pattern'] === 'string' && main['todo-id-pattern'].trim() ? { todoIdPattern: main['todo-id-pattern'].trim() } : {}),
                 ...(queuedByFrom(main['queued-by']) ? { queuedBy: queuedByFrom(main['queued-by']) } : {}),
+                ...(typeof main['queued-by-item'] === 'string' && main['queued-by-item'] ? { queuedByItem: main['queued-by-item'] } : {}),
                 ...(parseGroupSelection(main['group-selection']) ? { groupSelection: parseGroupSelection(main['group-selection']) } : {}),
                 ...(parseOpenAskRecord(main['open-ask']) ? { openAsk: parseOpenAskRecord(main['open-ask']) } : {}),
                 ...(Array.isArray(main['walked-todos']) ? { walkedTodos: main['walked-todos'].filter((t): t is string => typeof t === 'string') } : {}),
@@ -8812,6 +8827,7 @@ export class PromptQueueManager {
             ...(item.todoChatRestore ? { 'todo-chat-restore': { run: item.todoChatRestore.run, values: { ...item.todoChatRestore.values } } } : {}),
             ...(item.todoIdPattern ? { 'todo-id-pattern': item.todoIdPattern } : {}),
             ...(item.queuedBy ? { 'queued-by': queuedByToYaml(item.queuedBy) } : {}),
+            ...(item.queuedByItem ? { 'queued-by-item': item.queuedByItem } : {}),
             'item-kind': (item.itemKind = deriveQueueItemKind(item)),
             ...(item.walkedTodos?.length ? { 'walked-todos': [...item.walkedTodos] } : {}),
             ...(item.openAsk ? { 'open-ask': openAskRecordToYaml(item.openAsk) } : {}),

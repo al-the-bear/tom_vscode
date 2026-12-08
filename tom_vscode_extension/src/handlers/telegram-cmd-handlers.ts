@@ -632,7 +632,7 @@ export interface QueueControls {
      * Add a prompt to the queue. `repeatCount` repeats it; `next` queues it at
      * the top so it is dispatched next.
      */
-    addPrompt: (prompt: string, opts: { repeatCount?: number; next: boolean }) => Promise<void>;
+    addPrompt: (prompt: string, opts: { repeatCount?: number; next: boolean; anyway?: boolean }) => Promise<void | { warning: string }>;
     /** The sending + pending entries, in queue order. */
     list: () => QueueListEntry[];
     /** Delete the entry at a 1-based index within {@link list}. */
@@ -827,10 +827,18 @@ async function queuePromptHandler(
     if (isQueueCommandParseError(parsed)) {
         return { text: `❌ ${parsed.error}`, rawText: true };
     }
-    await deps.queue.addPrompt(parsed.prompt, {
+    const added = await deps.queue.addPrompt(parsed.prompt, {
         ...(parsed.repeatCount !== undefined ? { repeatCount: parsed.repeatCount } : {}),
         next: parsed.next,
+        ...(parsed.anyway ? { anyway: true } : {}),
     });
+    // A manual-queuing warning (02_cex2): Queue anyway is the same command with `anyway`; anything else cancels.
+    if (added && 'warning' in added) {
+        return {
+            text: `⚠️ ${added.warning}\nNot queued (Cancel). Queue anyway: send the same command with the word anyway, e.g. /queue_prompt anyway${parsed.next ? ' next' : ''}${parsed.repeatCount ? ` ${parsed.repeatCount}` : ''} <the prompt>`,
+            rawText: true,
+        };
+    }
     const bits = [
         parsed.next ? 'at the top' : 'to the queue',
         parsed.repeatCount ? `×${parsed.repeatCount}` : '',

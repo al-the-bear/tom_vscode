@@ -14,6 +14,7 @@
  * vscode-free: the live access is wired in chat-enhancement-tools.ts.
  */
 
+import { liveQueueWarning } from '../services/manualQueueGuard';
 import { isStandardRun } from '../utils/processRuns';
 import { controlText, validateQueueControl, type QueueControl } from '../utils/queueControlItems';
 import { CONTROL_SCHEMA } from './prompt-queue-tools';
@@ -30,6 +31,8 @@ import { normalizeAspectChoices } from '../utils/aspectChoices';
 export interface SendItemToQuestInput {
     quest: string;
     text: string;
+    /** Queue it although it gets a manual-queuing warning (02_cex2); without it the answer is `confirmNeeded`. */
+    confirm?: boolean;
     template?: string;
     anthropicProfileId?: string;
     doneNotificationPrompt?: string;
@@ -179,6 +182,11 @@ export async function sendItemToQuestImpl(access: QuestSendAccess, input: SendIt
         if (run && !isStandardRun(run) && !access.runExists(quest, run)) {
             return err(`The quest "${quest}" has no process run "${run}".`, { code: 'unknownRun' });
         }
+        // The warnings on manual queuing (02_cex2), for the target's run.
+        if (input.confirm !== true && !input.control) {
+            const warning = liveQueueWarning({ quest, run: run ?? 'default', origin: 'manual', ...(input.role ? { role: input.role } : {}) });
+            if (warning) { return err(`${warning.message} Send it anyway with \`confirm: true\`, or leave it.`, { code: 'confirmNeeded', warning: warning.code }); }
+        }
         let walk = walkFields(input);
         if ('error' in walk) { return err(walk.error, { code: walk.code }); }
         // A TODO / GROUP item (vscimpb127): its walk value and todo pattern, checked against the target quest's todos.
@@ -310,6 +318,7 @@ export const SEND_ITEM_TO_QUEST_TOOL: SharedToolDefinition<SendItemToQuestInput>
             todo: { type: 'string', description: 'A TODO item: one todo of the target quest, run like a walk iteration there (record appended, claimed when sent, completion checked). Refused for an unknown todo; not with `repeatCount`.' },
             group: { type: 'string', description: 'A GROUP item: a group todo of the target quest; it walks its members there in `comprised_of` order. Refused for an unknown todo or one that is no group.' },
             pauseAfter: { type: 'boolean' },
+            confirm: { type: 'boolean', description: 'Send it although it gets a manual-queuing warning (the target\'s run planning, a release run while its process item runs, a process into a run that follows another); without it the answer is `confirmNeeded`.' },
             session: { type: 'string', description: 'An existing session of the target quest.' },
             role: { type: 'string', description: 'The role the item runs as there: a folder of `_ai/roles/` (shared by every quest). Its stages run as this role unless the todo it runs names its own. An unknown role is refused (`unknownRole`).' },
             ...GUIDELINES_SCHEMA,

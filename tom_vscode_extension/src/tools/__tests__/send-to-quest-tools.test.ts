@@ -106,7 +106,7 @@ describe('tomAi_sendItemToQuest', () => {
         assert.equal(SEND_ITEM_TO_QUEST_TOOL.name, 'tomAi_sendItemToQuest');
         assert.equal(SEND_ITEM_TO_QUEST_TOOL.readOnly, false, 'a write tool: the MCP read-only floor does not serve it');
         const props = Object.keys((SEND_ITEM_TO_QUEST_TOOL.inputSchema as { properties: object }).properties);
-        assert.deepEqual(props.sort(), ['anthropicProfileId', 'control', 'doneNotificationPrompt', 'doneNotificationQuest', 'doneNotificationRun',
+        assert.deepEqual(props.sort(), ['anthropicProfileId', 'confirm', 'control', 'doneNotificationPrompt', 'doneNotificationQuest', 'doneNotificationRun',
             'group', 'guidelines', 'newSession', 'pauseAfter', 'quest', 'repeatCount', 'role', 'run', 'session', 'template', 'text', 'todo', 'todoIdPattern']);
     });
 

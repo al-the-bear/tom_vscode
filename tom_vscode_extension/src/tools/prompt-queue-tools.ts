@@ -48,6 +48,8 @@
  * dispatched stage without touching repetition counters).
  */
 
+import { DEFAULT_RUN } from '../utils/processRuns';
+import { liveQueueWarning } from '../services/manualQueueGuard';
 import { controlLabel, controlText, validateQueueControl, type QueueControl } from '../utils/queueControlItems';
 import { deriveQueueItemKind } from '../utils/queueItemKind';
 import type { QueuedBy } from '../utils/queuedBy';
@@ -492,6 +494,8 @@ export interface AddQueueItemInput {
     todoIdPattern?: string;
     /** Queue it although an item with the same todo id pattern is staged, pending or sending. */
     allowDuplicateTodo?: boolean;
+    /** Queue it although it gets a manual-queuing warning (02_cex2): without it the answer is `confirmNeeded`. */
+    confirm?: boolean;
     template?: string;
     position?: number;
     deferSend?: boolean;
@@ -640,6 +644,13 @@ export async function addQueueItemImpl(access: PromptQueueAccess, input: AddQueu
         const badTarget = doneNotificationTargetRefusal(access, input.doneNotificationQuest, input.doneNotificationRun);
         if (badTarget) { return err(badTarget); }
         const queuedBy = access.callerQueuedBy?.();
+        // The warnings on manual queuing (02_cex2): an agent's queuing is by hand unless it is the run's own work.
+        if (input.confirm !== true) {
+            const warning = liveQueueWarning({ run: run ?? queuedBy?.run ?? DEFAULT_RUN, origin: 'manual', ...(queuedBy?.run ? { fromRun: queuedBy.run } : {}), ...(input.role ? { role: input.role } : {}) });
+            if (warning) {
+                return err(`${warning.message} Queue it anyway with \`confirm: true\`, or leave it.`, { code: 'confirmNeeded', warning: warning.code });
+            }
+        }
         const item = await access.enqueue({
             ...(queuedBy ? { queuedBy } : {}),
             ...(run ? { run } : {}),
@@ -733,7 +744,7 @@ export const CONTROL_SCHEMA = {
 } as const;
 
 export const ADD_QUEUE_ITEM_DESCRIPTION =
-    'Queue a prompt item: the main prompt `text` with optional `prePrompts` and `followUps`, run in that order, each waiting for its answer. By default the item is staged (`deferSend: true`), NOT sent: start it with tomAi_sendQueuedPrompt. It runs unattended with the Anthropic profile `anthropicProfileId` (default: the profile of its session, else the default profile of its run). `repeatCount` repeats the main prompt or walks `<prefix>*` todos; `todo` / `group` queue a TODO item (one todo) / GROUP item (a group todo\'s members), run like a walk; `session` names the session it runs in. `processItem: true` marks a process step\'s own work (what a step queues while it runs): it does not count towards the quest refresh. `control` queues a control item instead of a prompt, e.g. `control: {kind: "run-pause", run: "r2"}` (no `text`).' + API_KEY_WARNING_DOC;
+    'Queue a prompt item: the main prompt `text` with optional `prePrompts` and `followUps`, run in that order, each waiting for its answer. By default the item is staged (`deferSend: true`), NOT sent: start it with tomAi_sendQueuedPrompt. It runs unattended with the Anthropic profile `anthropicProfileId` (default: the profile of its session, else the default profile of its run). `repeatCount` repeats the main prompt or walks `<prefix>*` todos; `todo` / `group` queue a TODO item (one todo) / GROUP item (a group todo\'s members), run like a walk; `session` names the session it runs in. `processItem: true` marks a process step\'s own work (what a step queues while it runs): it does not count towards the quest refresh. `control` queues a control item instead of a prompt, e.g. `control: {kind: "run-pause", run: "r2"}` (no `text`). Queued by hand into `planning` (or a busy release run) it answers `confirmNeeded`; `confirm: true` queues it.' + API_KEY_WARNING_DOC;
 
 export const ADD_QUEUE_ITEM_TOOL: SharedToolDefinition<AddQueueItemInput> = {
     name: 'tomAi_addQueueItem',
@@ -752,6 +763,7 @@ export const ADD_QUEUE_ITEM_TOOL: SharedToolDefinition<AddQueueItemInput> = {
             deferSend: { type: 'boolean', description: 'Default true → staged. False → enqueue as pending.' },
             todoIdPattern: { type: 'string', description: 'The todos it runs: a todo id, `<prefix>*`, or several, comma-separated; the todo panel marks them queued. Default: a `<prefix>*` repeatCount. An item with the same pattern still staged, pending or sending refuses it (the todo is already queued).' },
             allowDuplicateTodo: { type: 'boolean', description: 'Queue it although its todo id pattern is already queued (a deliberate repeat). Default false.' },
+            confirm: { type: 'boolean', description: 'Queue it although it gets a manual-queuing warning (the run planning, a release run while its process item runs, a process into a run that follows another): without it such a call answers `confirmNeeded`. Default false.' },
             prePrompts: { type: 'array', items: { type: 'object', additionalProperties: true } },
             followUps: { type: 'array', items: { type: 'object', additionalProperties: true } },
             repeatCount: { description: REPEAT_COUNT_DOC },

@@ -12,6 +12,7 @@
  * All YAML operations use the CST-preserving `questTodoManager`.
  */
 
+import { confirmManualQueue } from '../services/manualQueueGuard';
 import { windowSelection } from '../services/windowSelection';
 import { liveMoveToProductDeps } from '../tools/chat-enhancement-tools';
 import { moveToProductImpl } from '../tools/quest-todo-tools';
@@ -551,6 +552,10 @@ interface TodoQueueEntry {
  * items). A todo already queued here is offered to be queued again.
  */
 async function deliverTodoQueueEntries(target: TodoQueueTarget, entries: TodoQueueEntry[], again = false): Promise<{ added: number; error?: string; held?: string }> {
+    // The warnings on manual queuing (02_cex2): Queue anyway / Cancel once for the whole batch.
+    if (entries.length && !(await confirmManualQueue({ quest: target.quest, run: target.run || 'default', origin: 'manual' }))) {
+        return { added: 0, error: 'Not queued: cancelled at the warning.' };
+    }
     // Fresh: each item in a one-prompt session based on the session picked; a new named session is fresh as it is.
     const fresh = _todoFresh() && !target.newSession;
     if (target.quest !== _windowQuest()) {

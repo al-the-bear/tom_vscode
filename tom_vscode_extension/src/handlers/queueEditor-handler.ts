@@ -8,6 +8,7 @@
  * Opened via `tomAi.editor.promptQueue` command.
  */
 
+import { confirmManualQueue } from '../services/manualQueueGuard';
 import { STANDARD_RUNS, isRunHidden } from '../utils/processRuns';
 import { answerFileMap, handleFileLinkMessage, linkAnswerFiles } from '../services/answerFileLinksLive';
 import { todoIdPatternOf } from '../utils/todoQueueMarks';
@@ -1188,6 +1189,9 @@ async function handleMessageUnsafe(msg: any): Promise<void> {
         case 'addPrompt':
             try {
                 console.log('[QueueEditor] addPrompt received, text length:', msg.text?.length);
+                // The warnings on manual queuing (02_cex2): Queue anyway / Cancel.
+                const addRun = typeof msg.run === 'string' && msg.run ? addFormRun(msg.run) : qm.windowRun;
+                if (!(await confirmManualQueue({ run: addRun, origin: 'manual' }))) { break; }
                 await qm.enqueue({
                     originalText: msg.text || '',
                     template: msg.template,
