@@ -35,7 +35,6 @@ export interface ConfigEditorSectionDef {
 export const CONFIG_EDITOR_SECTIONS: readonly ConfigEditorSectionDef[] = [
     // The Status Page's sections.
     { id: 'trail', title: 'AI Trail', prefixes: ['trail'], statusPage: true },
-    { id: 'questRefresh', title: 'Quest Refresh', prefixes: ['questRefresh'], statusPage: true },
     { id: 'bridge', title: 'Bridge', prefixes: ['bridge'], statusPage: true },
     { id: 'telegram', title: 'Telegram', prefixes: ['aiConversation'], statusPage: true },
     { id: 'executables', title: 'Executables', prefixes: ['bridge.executables', 'bridge.binaryPath'], statusPage: true },
@@ -53,6 +52,7 @@ export const CONFIG_EDITOR_SECTIONS: readonly ConfigEditorSectionDef[] = [
     { id: 'general', title: 'General', prefixes: ['userName', 'userConfigPath'], statusPage: false },
     { id: 'memory', title: 'Memory (Local LLM)', prefixes: ['memory'], statusPage: false },
     { id: 'todoPanel', title: 'Todo panel', prefixes: ['todoPanel'], statusPage: false },
+    { id: 'questKeeperHeartbeat', title: 'Quest keeper heartbeat', prefixes: ['questKeeperHeartbeat'], statusPage: false },
     { id: 'questKeeperNotifications', title: 'Quest keeper notifications', prefixes: ['questKeeperNotifications'], statusPage: false },
     { id: 'processActionTemplates', title: 'Process action templates', prefixes: ['processActionTemplates'], statusPage: false },
     { id: 'editorListOrder', title: 'Editor list order', prefixes: ['editorListOrder'], statusPage: false },
@@ -69,7 +69,6 @@ export const CONFIG_EDITOR_SECTIONS: readonly ConfigEditorSectionDef[] = [
  */
 export const CONFIG_SECTION_HELP: Readonly<Record<string, string>> = {
     trail: 'The trails every send writes: the raw trail (the prompt, answer, payload and tool calls as files per transport, read by the Trail Viewer), the summary trail (prompts and answers per subsystem), the compact host trail (`history/trail.<host>.md`, one block per turn, which the quest history is built from), and how long stored tool results are kept (tomAi_readPastToolResult reads them back). The history build of History Compaction reads the compact trail.',
-    questRefresh: 'Quest Refresh queues a maintenance prompt every N prompts of the ANTHROPIC/LLM panel (the overview, the todos, the deferred list). The interval and the prompt are global, set here; whether a quest takes part and how many prompts it has counted are the quest\'s own (@TOM INFO, the Quest Refresh switch).',
     bridge: 'The Dart bridge (tom_bs) that runs DartScript and the CLI integration: its profiles (how it is started), the profile in use, and the binary folder per platform the profiles and executables refer to as `${binaryPath}`. Its timeouts and restarts are VS Code settings (`tomAi.bridge.*`), not keys of this file.',
     telegram: 'The older shared Telegram settings. A quest keeps its own Telegram settings in its files (the section Telegram (the quest\'s files)); this key is only read to seed them.',
     executables: 'The binaries the extension runs: tom_bs (the bridge), tomspecs (the TomSpecs checks and CodeSpecs tools), buildkit (the project list), each a path per platform (`${binaryPath}` from `bridge.binaryPath`). Unset: the binaries bundled with the extension.',
@@ -86,6 +85,7 @@ export const CONFIG_SECTION_HELP: Readonly<Record<string, string>> = {
     general: 'Who you are (your name in prompts and todo records) and where your user-global file is, the layer between the defaults and the shared files.',
     memory: 'The quest memory (`_ai/quests/<quest>/memory/`): the master switch, how much of it `${memory}` puts into a prompt, and the "remember" / "forget" keyword triggers.',
     todoPanel: 'The todo panel: the text of a todo\'s done notification and the time of day a due date\'s reminder goes out.',
+    questKeeperHeartbeat: 'The quest keeper\'s heartbeat: the prompt its two timed requests (the system timer group quest-keeper, 12:30 and 21:00 by default; the times in the timed-requests editor) queue in the quest-keeper lane when the quest\'s trail or todos changed since the last one. `${heartbeatSessions}` lists the session live trails written since; the status check (open decisions, blocked todos, cancelled todos, stuck items) is appended. Unset: the built-in prompt.',
     questKeeperNotifications: 'The what-changed prompts the quest keeper gets in its hidden quest-keeper lane (services/whatChanged.ts): the master switch and one per trigger — a completed todo (on), a completed group (off), a release phase finished (on), a release tagged (on), a merge into a followed branch (off). The workspace sets them here; a quest sets its own in its extension_config.<quest>.yaml, its keys winning, and the Prompt Queue panel\'s bell toggles the quest\'s master switch.',
     processActionTemplates: 'The prompt the PROCESS view\'s Proceed button queues, one template for every process; the steps\' own prompts go into it through `${action-prompt}`. Edited in the Process Template Editor.',
     editorListOrder: 'The order you gave the file-based lists of the editors (reusable prompts, group prompts, roles, role types, processes).',
@@ -110,7 +110,6 @@ export const QUEST_FILES_HELP = 'The other sections of the quest\'s own files (`
  */
 export const MOVED_STATUS_SECTIONS: readonly { id: string; title: string; editorSection: string }[] = [
     { id: 'timerSchedule', title: 'Timer Schedule', editorSection: 'external' },
-    { id: 'questRefresh', title: 'Quest Refresh', editorSection: 'questRefresh' },
     { id: 'telegram', title: 'Telegram', editorSection: 'quest-telegram' },
     { id: 'chatQuestions', title: 'Chat questions', editorSection: 'quest-chatQuestions' },
     { id: 'executables', title: 'Executables', editorSection: 'executables' },
@@ -240,7 +239,7 @@ export interface ConfigEditorState {
     /** One file layer: a standalone layout, or a window whose workspace folder is the root. */
     layoutNote?: string;
     sections: ConfigEditorSection[];
-    /** The quest files' other sections (telegram, questRefresh, …), read-only. */
+    /** The quest files' other sections (telegram, …), read-only. */
     questSections: { layer: ConfigLayerKind; label: string; file?: string; sections: Record<string, unknown> }[];
     external: typeof EXTERNAL_SETTINGS;
     /** The help of the section of settings kept outside the configuration, and of the quest files' other sections. */
@@ -248,8 +247,7 @@ export interface ConfigEditorState {
     questFilesHelp: string;
     /**
      * The values the overlays of settings kept elsewhere start from (`timerSchedule`, `telegram`,
-     * `chatQuestions`) and the quest's Quest Refresh switch and count (`questRefresh: { anthropic: { active,
-     * count } }`), as the host read them.
+     * `chatQuestions`), as the host read them.
      */
     externalValues: Record<string, unknown>;
     /** A section to open and scroll to once (the editor opened at a section). */

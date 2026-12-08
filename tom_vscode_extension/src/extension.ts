@@ -757,7 +757,7 @@ export async function activate(context: vscode.ExtensionContext) {
             }
         }
         // One-shot migration of the legacy per-subsystem config files for this
-        // quest into the two consolidated files (quest-refresh + telegram +
+        // quest into the two consolidated files (telegram +
         // CLI/MCP autostart). Idempotent — a no-op once migrated.
         try {
             migrateQuestExtensionConfig();
@@ -1092,6 +1092,16 @@ export async function activate(context: vscode.ExtensionContext) {
     // The window state file follows the role, the process position and the queue as they change.
     watchWindowActivity(context);
     TimerEngine.init(context);
+    // The quest keeper's heartbeat (02_cex6): the system timer group quest-keeper written once, its entries' kind handled.
+    try {
+        const questForHeartbeat = WsPaths.getWorkspaceQuestId();
+        if (questForHeartbeat && questForHeartbeat !== 'default') {
+            const { startHeartbeat } = await import('./services/questKeeperHeartbeatLive.js');
+            context.subscriptions.push({ dispose: startHeartbeat(questForHeartbeat, TwoTierMemoryService.instance.agentSdkSessionsFolder(questForHeartbeat)) });
+        }
+    } catch (err) {
+        bridgeLog(`Heartbeat: not started: ${String(err)}`, 'ERROR');
+    }
     context.subscriptions.push({ dispose: () => PromptQueueManager.instance.dispose() });
     context.subscriptions.push({ dispose: () => TimerEngine.instance.dispose() });
     timeStep('queueAutomation', stepStart);

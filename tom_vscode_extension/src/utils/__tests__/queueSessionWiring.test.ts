@@ -4,7 +4,7 @@
  *
  *   QW-1 every stage dispatch carries its iteration key: a pre-prompt the iteration it precedes, the main
  *        prompt the next one (counted, and rolled back with the repetition), a follow-up the last; the key
- *        reaches sendMessage and is kept for a resend; the Quest Refresh prompt carries none
+ *        reaches sendMessage and is kept for a resend
  *   QW-2 a missing named session is created in dispatchStage before the send, from the item's spec
  *   QW-3 the profile: stage, item, then the session's, then the queue default
  *   QW-4 a malformed spec or a session the item's profile cannot continue is refused when the item is
@@ -49,7 +49,6 @@ describe('queue session wiring', () => {
         const dispatch = body(queue, 'private async dispatchStage(');
         assert.match(dispatch, /\.\.\.\(resolved\.iterationKey \? \{ iterationKey: resolved\.iterationKey \} : \{\}\)/);
         assert.match(body(queue, 'async resendLastPrompt('), /iterationKey: last\.iterationKey,/);
-        assert.match(queue, /this\.dispatchStage\(refreshText, \{ \.\.\.resolved, iterationKey: undefined \}/, 'no key for the refresh prompt');
     });
 
     test('QW-2: a missing session is created before the send', () => {

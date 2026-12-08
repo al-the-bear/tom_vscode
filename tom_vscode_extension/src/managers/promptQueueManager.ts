@@ -154,7 +154,6 @@ import { logQueue, logQueueError, promptPreview } from '../utils/queueLogger';
 import { describeQueueSendTarget } from '../utils/queueSendTarget';
 import { applyQueueDefaultTransportToItem, collectWalkTodos, applyRepeatEditToItem, applyRepetitionAffixes, buildNextTemplateIterationParams, computeRemovalEffect, computeRepeatEditability, convertStagedToPending, decideAdvanceAfterCompletion, emptyTodoIterationReason, isEmptyTodoIterationError, parseTodoWalk, pickNextTodoForIteration, planMainStageDispatch, todoPrefixPatternError, walkableRepeatIds, releaseResolvedDecisionItems, releaseUnblockedTodos, needsAttentionStatus, blockHoldingWalk, resolveResendText, resolveTodoPrefixRepeatCount, shouldAutoPauseOnEmpty, type TodoIterationSource, type TodoUnblockPort } from '../utils/queueStep3Utils';
 import { todoForStage, todoYamlBlock, withTodoYaml, type IterationStage } from '../utils/todoIterationRecord';
-import { runMainStageWithRefresh } from '../utils/questRefreshDispatch.js';
 import { applyCrashRecovery } from '../utils/queueCrashRecoveryUtils';
 import { mergeQueueReload } from '../utils/queueReloadMergeUtils';
 import { applyErrorTransition, applyInterruptForContinuation, applyResetToPending, applyWaitingTransition, clearWaitingState, dispatchWasSuperseded, isWaitingDue, itemHasInFlightProgress, pickInterruptedResume, resolveAnswerContainer } from '../utils/queueErrorTransitions';
@@ -626,8 +625,9 @@ export interface QueuedPrompt {
     /**
      * A process item (vscimpb97): the work of a process step — the prompt
      * Proceed queues for a position, its process-move marker, and what the
-     * step's agent queues with `processItem: true`. Its stages do not count
-     * towards the quest refresh and do not trigger a due one.
+     * step's agent queues with `processItem: true`. The todos its walk
+     * completes reach the quest keeper as one what-changed prompt at its end
+     * (handlers/whatChangedLive.ts, DP-202).
      */
     processItem?: boolean;
     /**
@@ -2333,7 +2333,7 @@ export class PromptQueueManager {
         control?: QueueControl;
         /** Queued by an automatic source (a timer, a todo's on_done, a done notification): staged while the workspace is silenced. */
         automatic?: boolean;
-        /** A process item: does not count towards the quest refresh (vscimpb97). */
+        /** A process item: a process step's own work (vscimpb97). */
         processItem?: boolean;
         /** Queued with a queue button of the @CHAT panel: its subpanel (QueuedPrompt.fromChatPanel). */
         fromChatPanel?: string;
@@ -4796,7 +4796,7 @@ export class PromptQueueManager {
             case 'wait-time': return this._waitForTime(item, control, token);
             case 'wait-user': return this._waitForUser(item, control, token);
             // The acting kinds (vscimpb188).
-            case 'quest-refresh': return this._questRefresh(item);
+            case 'heartbeat': return this._heartbeatNow();
             case 'set-variable':
             case 'set-aspect':
             case 'night-mode':
@@ -5186,7 +5186,7 @@ export class PromptQueueManager {
         return result.detail ?? '';
     }
 
-    /** The acting kinds of vscimpb188: set a chat variable, a guideline choice or night mode, proceed, refresh, send. */
+    /** The acting kinds of vscimpb188: set a chat variable, a guideline choice or night mode, proceed, the heartbeat, send. */
     private async _act(item: QueuedPrompt, control: QueueControl, token: number): Promise<string> {
         const host = this._controlHost;
         if (!host) { throw new Error('control items that act on windows are not available here'); }
@@ -5235,17 +5235,12 @@ export class PromptQueueManager {
         }
     }
 
-    /** `quest-refresh`: the quest refresh now (the refresh prompt with the run's defaults), as a due refresh runs it. */
-    private async _questRefresh(item: QueuedPrompt): Promise<string> {
-        const { QuestRefreshService } = await import('../services/quest-refresh-service.js');
-        const quest = WsPaths.getWorkspaceQuestId() || 'default';
-        const resolved = this.resolveStageTransport(item);
-        await QuestRefreshService.instance.runRefresh(
-            'anthropic',
-            (refreshText) => this.dispatchStage(refreshText, { ...resolved, iterationKey: undefined }, undefined, true, false).then(() => undefined),
-            quest,
-        );
-        return `refreshed quest ${quest}`;
+    /** `heartbeat`: the quest keeper's heartbeat now, without the nothing-new skip (services/questKeeperHeartbeatLive.ts). */
+    private async _heartbeatNow(): Promise<string> {
+        const { heartbeatNow } = await import('../services/questKeeperHeartbeatLive.js');
+        const outcome = await heartbeatNow();
+        if (!outcome) { throw new Error('the quest keeper\'s heartbeat runs only in a quest\'s window'); }
+        return outcome === 'queued' ? 'the heartbeat is queued in the quest-keeper lane' : `the heartbeat: ${outcome}`;
     }
 
     /**
@@ -6328,22 +6323,10 @@ export class PromptQueueManager {
             sentLabel?: string;
         },
         stageForAnswer: { answerText?: string } | undefined,
-        // Quest Refresh exemption forwarded to `sendMessage`. Only the **main**
-        // queue stage counts toward the refresh interval; pre-prompts,
-        // follow-ups, and resends pass `true` so they neither count nor trigger
-        // a refresh. Since qr1 the main stage also passes `true` — the refresh
-        // runs as a separate sequential step in the dispatch loop, not via the
-        // re-entrant `sendMessage` hook.
-        skipQuestRefresh = true,
-        // Propagate this answer's responseValues (chat variables / TODO
-        // analysis). `true` for real queue stages; `false` for the internal
-        // Quest Refresh dispatch, whose maintenance answer must not drive
-        // downstream chat-variable / TODO side-effects.
-        propagateAnswer = true,
     ): Promise<{ answerText: string; superseded?: true }> {
         // The role this stage runs as (gsel3): its todo's (none for a pre-prompt),
         // the item's, the step's, the run default's; the chat variable shows the
-        // queue's own while the item sends. The Quest Refresh dispatch has none.
+        // queue's own while the item sends.
         const stageItem = resolved.item;
         const isPrePrompt = !!stageItem && !!stageForAnswer && (stageItem.prePrompts ?? []).some((pp) => pp === stageForAnswer);
         const roleSource = stageForAnswer ? this.stageRoleSource(stageItem, isPrePrompt ? 'prePrompt' : 'main') : undefined;
@@ -6386,10 +6369,9 @@ export class PromptQueueManager {
         }
         // A missing named session is created from the item's spec before the first send.
         if (resolved.item) { this.ensureItemSession(resolved.item, resolved.session); }
-        // The item whose retry waits the queue shows (unset for the internal
-        // Quest Refresh dispatch, which belongs to no item).
+        // The item whose retry waits the queue shows (unset for a dispatch that belongs to no item).
         const waitItem = resolved.item;
-        // The record of this stage as sent (no item: the Quest Refresh dispatch keeps none).
+        // The record of this stage as sent (no item: none is kept).
         const sentRecord = waitItem ? this._beginSentRecord(waitItem, resolved.sentLabel) : undefined;
         // CTS scope: created here so the Stop button (`stopActiveItem`)
         // can cancel the in-flight round loop. Disposed in `finally` so
@@ -6412,7 +6394,6 @@ export class PromptQueueManager {
                 configuration,
                 tools: ALL_SHARED_TOOLS,
                 cancellationToken: cts.token,
-                skipQuestRefresh,
                 source: 'queue',
                 // The item's named session, else the queue default, else `default`.
                 ...(resolved.session ? { sessionKey: resolved.session } : {}),
@@ -6480,10 +6461,7 @@ export class PromptQueueManager {
             // Propagate responseValues on EVERY direct answer — pre-prompt,
             // main prompt, each repeat, follow-up — so chat-variable setting and
             // TODO analysis run on all final answers, not only the last stage.
-            // The internal Quest Refresh dispatch opts out (`propagateAnswer`).
-            if (propagateAnswer) {
-                this._propagateDirectAnswer(result.text, waitItem);
-            }
+            this._propagateDirectAnswer(result.text, waitItem);
             this._clearRetryOnDispatchSuccess(waitItem);
             return { answerText: result.text };
         } finally {
@@ -6823,52 +6801,6 @@ export class PromptQueueManager {
         if (sending.retryAttempt === undefined && sending.retryUntil === undefined) { return; }
         clearRetryBookkeeping(sending);
         this.persist();
-    }
-
-    /**
-     * Dispatch the **main** queue stage, running a Quest Refresh first when due.
-     *
-     * qr1: the refresh used to fire re-entrantly inside the queued turn's own
-     * `sendMessage` (the queue never modelled that nested send, and a failing
-     * refresh dropped the user's prompt). It now runs here as an explicit,
-     * sequential step via {@link runMainStageWithRefresh}: the refresh is its
-     * own dispatch, its failure is isolated, then the main prompt is sent with
-     * `skipQuestRefresh:true` so `sendMessage`'s own hook stays inert for the
-     * queue. The interactive send path keeps that hook (it works there).
-     *
-     */
-    private async _dispatchMainStageWithRefresh(
-        item: QueuedPrompt,
-        resolved: ReturnType<typeof this.resolveStageTransport>,
-    ): Promise<{ answerText: string; superseded?: true }> {
-        const { QuestRefreshService } = await import('../services/quest-refresh-service.js');
-        const { QuestRefreshStore } = await import('./questRefreshStore.js');
-        const quest = WsPaths.getWorkspaceQuestId();
-        return runMainStageWithRefresh({
-            shouldRefresh: () => QuestRefreshService.instance.shouldAutoRefresh('anthropic', quest),
-            runRefresh: () => QuestRefreshService.instance.runRefresh(
-                'anthropic',
-                // The refresh prompt is its own sequential dispatch: skip the
-                // refresh hook (no count / no recursion) and don't propagate its
-                // maintenance answer's responseValues.
-                (refreshText) => this.dispatchStage(refreshText, { ...resolved, iterationKey: undefined }, undefined, true, false).then(() => undefined),
-                quest,
-            ),
-            incrementCount: () => { QuestRefreshStore.instance.incrementCount('anthropic', quest); },
-            // A process item (the work of a process step) neither counts nor triggers a due refresh.
-            counts: !item.processItem,
-            onRefreshError: (err) => logQueue(
-                `Quest Refresh failed — the main prompt is dispatched next: ${err instanceof Error ? err.message : String(err)}`,
-            ),
-            // A stage dispatchStage would refuse (no direct-API key) runs no
-            // refresh: it would be refused the same way, and the refresh stays
-            // due for the next stage that can run.
-            stageRefused: () => stageKeyRefusal(loadSendToChatConfig()?.anthropic, {
-                profileId: resolved.anthropicProfileId,
-                configId: resolved.anthropicConfigId,
-            }, process.env),
-            sendMain: () => this.dispatchStage(item.expandedText, resolved, item, true),
-        });
     }
 
     /**
@@ -7632,11 +7564,7 @@ export class PromptQueueManager {
             };
             // On disk before it is sent: a restart meanwhile resends this stage (pefix14).
             this.persist();
-            // Main stage: counts toward the Quest Refresh interval (and may
-            // trigger an auto-refresh before it sends). qr1 — the refresh runs
-            // as an explicit sequential pre-step here, not via a re-entrant
-            // `sendMessage` hook, so a failing refresh can't drop this prompt.
-            const dispatchResult = await this._dispatchMainStageWithRefresh(item, resolved);
+            const dispatchResult = await this.dispatchStage(item.expandedText, resolved, item);
             if (this._frameLostAfterDispatch(item, frame, dispatchResult)) { return 'paused'; }
             this._onPromptSent.fire(item);
             logQueue(iterationTodo

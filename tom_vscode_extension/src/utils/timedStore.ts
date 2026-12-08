@@ -17,10 +17,11 @@ export interface ScheduledTime {
 export type TimedRequestStatus = 'active' | 'paused' | 'completed';
 
 /**
- * What an entry does when it is due. `prompt` (the default) queues its prompt; a kind that queues no prompt runs
- * the extension's own check instead — `repeated-todos`, the repeated-todo controller.
+ * What an entry does when it is due. `prompt` (the default) queues its prompt; another kind runs the handler the
+ * extension registered for it (TimerEngine.setKindHandler) — `heartbeat`, the quest keeper's heartbeat, which
+ * decides itself whether to queue anything; `repeated-todos`, the repeated-todo controller, queues nothing.
  */
-export type TimedRequestKind = 'prompt' | 'repeated-todos';
+export type TimedRequestKind = 'prompt' | 'repeated-todos' | 'heartbeat';
 
 /** The run an entry without one fires into. */
 export const DEFAULT_TIMED_RUN = 'default';

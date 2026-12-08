@@ -242,7 +242,7 @@ export async function removeFromMachine(aiRoot: string, ids: readonly string[], 
             if (problem) { outcomes.push({ id, ok: false, message: `not removed: ${problem}` }); continue; }
             const dir = questFolder(aiRoot, id);
             if (entry.type === 'multi') {
-                // --force: the worktree's ignored, machine-local files (session storage, quest_refresh) go with it.
+                // --force: the worktree's ignored, machine-local files (session storage, the quest keeper's attention notes) go with it.
                 await runners.git(['worktree', 'remove', '--force', dir], questRepoBareClone(aiRoot, entry.repo!));
             } else {
                 fs.rmSync(dir, { recursive: true, force: true });

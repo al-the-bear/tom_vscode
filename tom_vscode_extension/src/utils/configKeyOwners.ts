@@ -49,7 +49,7 @@ export interface ConfigKeyOwner {
 }
 
 /** The shared sub-editors (media/shared/configSubEditors.js). */
-export type SubEditorId = 'schedule' | 'executables' | 'binaryPath' | 'commandlines' | 'favorites' | 'llmConfigurations' | 'anthropicConfigurations' | 'telegram' | 'chatQuestions' | 'questRefresh' | 'structured';
+export type SubEditorId = 'schedule' | 'executables' | 'binaryPath' | 'commandlines' | 'favorites' | 'llmConfigurations' | 'anthropicConfigurations' | 'telegram' | 'chatQuestions' | 'structured';
 
 const templateEditor = (id: string, prefix: string, category: string): ConfigKeyOwner => ({
     id,
@@ -92,7 +92,6 @@ export const CONFIG_KEY_OWNERS: readonly ConfigKeyOwner[] = [
     overlay('commandlines', 'Commandlines editor', 'commandlines', 'commandlines'),
     overlay('favorites', 'Favorites editor', 'favorites', 'favorites'),
     overlay('llmConfigurations', 'LLM Configurations editor', 'llmConfigurations', 'localLlm.configurations'),
-    overlay('questRefresh', 'Quest Refresh editor', 'questRefresh', 'questRefresh.anthropic', ['questRefresh']),
     // The older place of the Telegram settings: Telegram is edited in the quest's files (a setting kept elsewhere).
     { id: 'telegram', editor: 'Telegram editor', prefixes: ['aiConversation'], overlay: 'telegram' },
     // The structures no specialised editor has: the structured overlay.

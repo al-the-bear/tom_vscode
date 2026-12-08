@@ -68,7 +68,7 @@ after(() => { fs.rmSync(SANDBOX, { recursive: true, force: true }); });
 const FILES = (id: string): string[] => [
     `${id}.code-workspace`, `overview.${id}.md`, `short_description.${id}.md`, 'quest.yaml', `todos.${id}.todo.yaml`, 'notes/quest-notes.md', `deferred.${id}.md`,
     `progress.${id}.md`, `open_topics.${id}.md`, `references.${id}.md`,
-    `quest_refresh.${id}.md`, `quest_documentation_update.${id}.md`, `config/extension_config.${id}.yaml`,
+    `quest_keeper.${id}.md`, `quest_documentation_update.${id}.md`, `config/extension_config.${id}.yaml`,
 ];
 /** A guideline with the old Active Quests table: the scaffold leaves it alone (02_wslayout-11). */
 const ACTIVE_QUESTS_FILE = path.join('_copilot_guidelines', 'quests_and_processes.md');

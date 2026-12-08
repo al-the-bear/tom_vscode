@@ -277,7 +277,7 @@ describe('the workspace template in two parts', () => {
             issuePanels: { common: { growthPriority: ['title'] }, issueKit: { additionalRepos: ['Mine:me/repo'], excludeRepos: ['x/y'], provider: 'github' }, testkit: { additionalRepos: ['me/tests'], excludeRepos: [] } },
             commandlines: [{ command: 'git status', cwd: '${workspaceFolder}/mine' }],
             commandlinePostActions: [{ commandId: 'workbench.action.reloadWindow' }],
-            questRefresh: { anthropic: { promptInterval: 5 }, localLlm: { promptInterval: 3 } },
+            questKeeperNotifications: { enabled: false, unknownSwitch: true },
             trail: { cleanupDays: 7, raw: { enabled: true, maxEntries: 9 }, compact: { maxEntries: 50 } },
             bridge: { current: 'p', profiles: { p: { cwd: 'x' } }, requestTimeout: 1 },
             todo: { defaultColumns: ['a'] },
@@ -291,7 +291,7 @@ describe('the workspace template in two parts', () => {
         assert.deepEqual(generic.issuePanels.common, live.issuePanels.common, 'everything else stays');
         assert.deepEqual(generic.commandlines, []);
         assert.deepEqual(generic.commandlinePostActions, live.commandlinePostActions);
-        assert.deepEqual(generic.questRefresh, { anthropic: { promptInterval: 5 } }, 'a key the schema does not declare is left out');
+        assert.deepEqual(generic.questKeeperNotifications, { enabled: false }, 'a key the schema does not declare is left out');
         assert.deepEqual(generic.trail, { raw: { enabled: true }, compact: { maxEntries: 50 } });
         assert.deepEqual(generic.bridge, { current: 'p', profiles: { p: { cwd: 'x' } } }, 'a map keeps its keys');
         assert.equal('todo' in generic || 'timedRequests' in generic, false);

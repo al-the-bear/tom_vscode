@@ -56,7 +56,6 @@ import { TwoTierMemoryService } from '../services/memory-service';
 import { writeWindowState } from '../services/windowState.js';
 import { AnthropicHandler, ANTHROPIC_CHAT_SESSION_KEY } from './anthropic-handler';
 import type { AnthropicProfile, AnthropicConfiguration } from '../types/anthropicConfig';
-import { QuestRefreshService } from '../services/quest-refresh-service';
 import { resolveProfileTools } from '../tools/tool-executors';
 import { chatSessionFor, pickAgentSdkSession, sessionsFolder, setChatSessionFor } from './sessionPicker';
 import { CHAT_TARGET_FLOWS, LAST_CHOICE, chatTargetActionName, chatTargetRoleOptions, chatTargetRunOptions, chatTargetStepTitle, type ChatTargetFlow } from '../utils/chatTargetFlow';
@@ -406,7 +405,7 @@ class ChatPanelViewProvider implements vscode.WebviewViewProvider {
                         const sendRun = this._runSettings(this._chatRun('anthropic'));
                         const sendProfile = isRunDefaultChoice(message.profile) ? (sendRun.defaultAnthropicProfileId ?? '') : message.profile;
                         const sendConfig = isRunDefaultChoice(message.profile) ? (sendRun.defaultAnthropicConfigId ?? message.config) : message.config;
-                        await this._handleSendAnthropic(message.text, sendProfile, message.model, sendConfig, resolveRunDefaultChoice(message.userMessageTemplate, sendRun.defaultMessageTemplateId, '__none__'), false, typeof message.slot === 'number' ? message.slot : undefined, message.fresh === true);
+                        await this._handleSendAnthropic(message.text, sendProfile, message.model, sendConfig, resolveRunDefaultChoice(message.userMessageTemplate, sendRun.defaultMessageTemplateId, '__none__'), typeof message.slot === 'number' ? message.slot : undefined, message.fresh === true);
                         break;
                     case 'cancel':
                         this._handleCancel(String(message.section || ''));
@@ -698,21 +697,13 @@ class ChatPanelViewProvider implements vscode.WebviewViewProvider {
                             staged: message.initialStatus === 'staged',
                         });
                         break;
-                    case 'runQuestRefresh': {
-                        // Manual Quest Refresh (Status Page button analog on the
-                        // chat panel): dispatch the configured refresh prompt
-                        // through this panel's transport with quest-refresh
-                        // skipping (so the refresh prompt itself neither counts
-                        // nor re-triggers), then the service truncates the
-                        // live-trail back to base and resets the prompt counter.
-                        const section = String(message.section || '');
-                        if (section === 'anthropic') {
-                            const profileId = String(message.profile || '');
-                            await QuestRefreshService.instance.runRefresh('anthropic', async (refreshText) => {
-                                await this._handleSendAnthropic(refreshText, profileId, '', '', undefined, true);
-                            });
-                            vscode.window.showInformationMessage('Quest Refresh run (Anthropic).');
-                        }
+                    case 'heartbeatNow': {
+                        // The quest keeper's heartbeat now (02_cex6): queued in the quest-keeper lane, also when nothing is new.
+                        const { heartbeatNow } = await import('../services/questKeeperHeartbeatLive.js');
+                        const outcome = await heartbeatNow();
+                        void vscode.window.showInformationMessage(!outcome
+                            ? 'The quest keeper\'s heartbeat runs only in a quest\'s window.'
+                            : outcome === 'queued' ? 'Heartbeat queued in the quest-keeper lane.' : `Heartbeat: ${outcome}.`);
                         break;
                     }
                     case 'openQuestHistoryInMdBrowser':
@@ -1381,7 +1372,7 @@ class ChatPanelViewProvider implements vscode.WebviewViewProvider {
      * the answer is in (services/temporarySessions.ts); nothing can follow up
      * in it.
      */
-    private async _handleSendAnthropic(text: string, profileId: string, modelId: string, configId: string, userMessageTemplateId?: string, skipQuestRefresh = false, slot?: number, fresh = false): Promise<void> {
+    private async _handleSendAnthropic(text: string, profileId: string, modelId: string, configId: string, userMessageTemplateId?: string, slot?: number, fresh = false): Promise<void> {
         if (!text || !text.trim()) { return; }
         // Two prompts never share a conversation: a busy session (a queue item
         // or another chat send runs in it) makes the user choose — queue it
@@ -1554,7 +1545,7 @@ class ChatPanelViewProvider implements vscode.WebviewViewProvider {
             // The chat item the send is shown as (its prompt as sent goes onto it).
             let chatItemIdForPrompt: string | undefined;
             const result = await trackChatSend(
-                { text, profileId: profile.id, session: sessionKey, source: skipQuestRefresh ? 'quest refresh' : 'panel', run: this._chatRun('anthropic') },
+                { text, profileId: profile.id, session: sessionKey, source: 'panel', run: this._chatRun('anthropic') },
                 // The panel's role is the send's item role (gsel6): its tools, guidelines and ${role}.
                 () => runInProcessPosition(runContext, () => runWithQueueRole(chatRoleSource(this._chatRole(), chatPanelChoices('anthropic')), () => AnthropicHandler.instance.sendMessage({
                     userText: text,
@@ -1565,7 +1556,6 @@ class ChatPanelViewProvider implements vscode.WebviewViewProvider {
                     // The session picked in the panel (its own `chat` unless another was picked),
                     // separate from the prompt queue's `default`, so the two never resume each other.
                     sessionKey,
-                    skipQuestRefresh,
                     // The panel's run and sticky guideline choices (gsel4).
                     aspectGuidelineChoices: chatSendAspectChoices('anthropic', this._chatRun('anthropic')),
                     ...(userMessageTemplate ? { userMessageTemplate } : {}),

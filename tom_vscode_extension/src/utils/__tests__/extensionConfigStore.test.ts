@@ -180,18 +180,6 @@ describe('extensionConfigStore — migration from legacy files', () => {
     let root: string;
     beforeEach(() => { root = freshWorkspace(); });
 
-    function writeLegacyQuestRefresh(): void {
-        const p = path.join(questDir(root), `quest-refresh.${WsPaths.hostSlug()}.${QUEST}.yaml`);
-        fs.mkdirSync(path.dirname(p), { recursive: true });
-        fs.writeFileSync(p, stringifyYaml({
-            panels: {
-                anthropic: { active: true, count: 3 },
-                localLlm: { active: false, count: 0 },
-                copilot: { active: false, count: 0 },
-            },
-        }), 'utf-8');
-    }
-
     function writeLegacyTelegram(): void {
         const p = path.join(questDir(root), `telegram.${WsPaths.hostSlug()}.${QUEST}.yaml`);
         fs.mkdirSync(path.dirname(p), { recursive: true });
@@ -211,20 +199,12 @@ describe('extensionConfigStore — migration from legacy files', () => {
         }), 'utf-8');
     }
 
-    test('migrates quest-refresh, telegram, and autostart into the two files', () => {
-        writeLegacyQuestRefresh();
+    test('migrates telegram and autostart into the two files', () => {
         writeLegacyTelegram();
         writeLegacyJsonAutostart();
 
         migrateQuestExtensionConfig(QUEST);
 
-        assert.deepEqual(readMachineSection('questRefresh', QUEST), {
-            panels: {
-                anthropic: { active: true, count: 3 },
-                localLlm: { active: false, count: 0 },
-                copilot: { active: false, count: 0 },
-            },
-        });
         assert.deepEqual(readMergedTelegramRaw(QUEST), {
             defaultChatId: 7,
             enabled: true,
@@ -244,17 +224,16 @@ describe('extensionConfigStore — migration from legacy files', () => {
     });
 
     test('is idempotent and does not overwrite already-migrated sections', () => {
-        writeLegacyQuestRefresh();
+        writeLegacyJsonAutostart();
         migrateQuestExtensionConfig(QUEST);
         // Mutate the migrated section, then re-run: it must be left alone.
-        writeMachineSection('questRefresh', { panels: { sentinel: true } }, QUEST);
+        writeMachineSection('cliServer', { autostart: false }, QUEST);
         migrateQuestExtensionConfig(QUEST);
-        assert.deepEqual(readMachineSection('questRefresh', QUEST), { panels: { sentinel: true } });
+        assert.deepEqual(readMachineSection('cliServer', QUEST), { autostart: false });
     });
 
     test('no-op when no legacy files exist', () => {
         migrateQuestExtensionConfig(QUEST);
-        assert.equal(readMachineSection('questRefresh', QUEST), undefined);
         assert.equal(readMergedTelegramRaw(QUEST), undefined);
         assert.equal(getCliServerAutostart(QUEST), false);
     });

@@ -41,7 +41,7 @@ const runners: QuestRunners = { git: commandRunner('git', ENV), gh: async () => 
 const put = (file: string, text: string): void => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
 
 const AI = path.join(SANDBOX, '_ai');
-put(path.join(AI, '.gitignore'), 'quests/*/quest_refresh.*.md\n');
+put(path.join(AI, '.gitignore'), 'quests/*/quest_keeper.*.md\n');
 for (const q of ['qa', 'qb', 'qc']) { put(path.join(AI, 'quests', q, `overview.${q}.md`), `# ${q}\n`); }
 git(['init', '-q', '-b', 'main'], AI);
 git(['add', '-A'], AI);

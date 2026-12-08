@@ -36,7 +36,7 @@ above every layer.
 
 **The quest layer** (`utils/questConfigLayer.ts`): any key of
 `tom_vscode_extension.json`, under `config:`, beside the subsystem sections of
-those files (`telegram`, `questRefresh`, `cliServer`, `mcpServer`,
+those files (`telegram`, `cliServer`, `mcpServer`, `questKeeperHeartbeatSetup`,
 `aspectGuidelines`, `workspaceFolder`, …), which are no configuration keys and
 keep their own pages:
 
@@ -66,7 +66,7 @@ VS Code settings `tomAi.<key path>` set explicitly (read-only) — and
 one value, and every other key a layer sets) with its value in each layer, the
 layer that wins and whether a lower layer's value is overridden. A standalone
 layout, and a window whose workspace folder is the root, have one file layer
-(`root`). A quest layer's other sections (`telegram`, `questRefresh`, …) come as
+(`root`). A quest layer's other sections (`telegram`, `cliServer`, …) come as
 its read-only `sections`. `writeLayer(layer, edit)` changes one key in one
 writable layer — user-global, root, workspace, quest or quest-host: **take over**
 copies the effective value into it (an array or object as a whole, then edited
@@ -880,6 +880,19 @@ quest layer sets keeps the quest's value until it is changed in the quest file.
 ### The quest keeper's informed session (not configured here)
 
 The informed session `default@quest-keeper` is compacted by its own rule, not by the `compaction` section: after each what-changed prompt and each heartbeat the quest keeper writes the quest's state as a summary, the session's conversation starts again, and a re-seed prompt carries the read-in summary and the last three summaries into it. Its read-in reads one setting of the quest layer: `defaultResources` in `config/extension_config.<quest>.yaml`, the projects (paths relative to the workspace root, or `{path}`) whose `README.md` and `doc/*.md` the read-in names. The session's prompts run with the quest's queue default profile. The mechanism: `llm_tools.md` § 4.20, *The informed session*.
+
+### The quest keeper's heartbeat (`questKeeperHeartbeat`)
+
+Each quest has a system timer group `quest-keeper` with two timed requests of kind `heartbeat`, at 12:30 and 21:00 by default (their times are edited per quest in the timed-requests editor; the group's own switch stops them; the global timer switch does not). A slot queues the heartbeat prompt in the hidden `quest-keeper` lane, in the informed session `default@quest-keeper`, only when the quest's trail or todo files changed since the last heartbeat; otherwise the entry records *nothing new* and nothing is read in.
+
+| Key | Default | What it is |
+| --- | --- | --- |
+| `questKeeperHeartbeat.prompt` | the built-in template | The heartbeat's prompt template: `${quest}`, `${heartbeatSessions}` (the session live trails written since the last heartbeat; appended when absent). The extension appends the status check: open decisions, blocked todos, todos cancelled since the last heartbeat, stuck queue items. |
+
+- **Setup:** `@T: Create New Quest` writes the group; an existing quest's window writes it once at start. The marker `questKeeperHeartbeatSetup` in the quest's machine configuration (`config/extension_config.<host>.<quest>.yaml`) records that it was written, so a group you deleted is not written again.
+- **After a heartbeat:** every session's live trail is trimmed back to its base; while the group is on, a session's live trail keeps the prompts since the last heartbeat (up to 40 blocks beyond its base).
+- **Heartbeat now:** the ANTHROPIC/LLM panel's ♥ button and the queue control item `heartbeat` run one at once, also when nothing is new.
+- **Removed settings:** `questRefresh` (its `promptInterval` and `refreshPrompt`) and the quest machine section `questRefresh` are not read; the `_ai` format migration (version 13) carries the refresh prompt into `questKeeperHeartbeat.prompt` when that is not set and removes them.
 
 ### The quest keeper's what-changed prompts (`questKeeperNotifications`)
 

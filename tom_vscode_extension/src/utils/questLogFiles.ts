@@ -40,7 +40,7 @@ export type QuestLogTabId =
     | 'notes'
     | 'openTopics'
     | 'references'
-    | 'refresh'
+    | 'keeper'
     | 'docUpdate'
     | 'deferred'
     | 'questions';
@@ -118,7 +118,7 @@ export const QUEST_LOG_TABS: readonly QuestLogTab[] = [
     { id: 'notes', section: 'docs', label: 'Quest Notes', icon: 'note', view: 'rendered', newestAt: 'start' },
     { id: 'openTopics', section: 'docs', label: 'Open Topics', icon: 'comment-unresolved', view: 'rendered', newestAt: 'start' },
     { id: 'references', section: 'docs', label: 'References', icon: 'references', view: 'rendered', newestAt: 'start' },
-    { id: 'refresh', section: 'docs', label: 'Quest Refresh', icon: 'refresh', view: 'rendered', newestAt: 'start' },
+    { id: 'keeper', section: 'docs', label: 'Quest keeper', icon: 'heart', view: 'rendered', newestAt: 'start' },
     { id: 'docUpdate', section: 'docs', label: 'DocUpdate', icon: 'file-symlink-file', view: 'rendered', newestAt: 'start' },
     // The two journals. Unlike their neighbours these are appended to — a
     // deferred step and a Q&A block are added after the ones already there —
@@ -209,8 +209,8 @@ export function questLogLocation(
             // The quest's default notes file (utils/notesFiles.ts); the other notes
             // files are in the Documents pane's quest groups (`notes/<file>`).
             return { area: 'quest', fileName: `${QUEST_NOTES_FOLDER}/${DEFAULT_QUEST_NOTES_FILE}` };
-        case 'refresh':
-            return { area: 'quest', fileName: `quest_refresh.${quest}.md` };
+        case 'keeper':
+            return { area: 'quest', fileName: `quest_keeper.${quest}.md` };
         case 'docUpdate':
             return { area: 'quest', fileName: `quest_documentation_update.${quest}.md` };
         case 'deferred':

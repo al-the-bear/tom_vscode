@@ -125,9 +125,9 @@ export class WsPaths {
      * Filename-safe segment identifying the current machine.
      *
      * The `_ai` layer is a single clone symlinked into every workspace and
-     * synced across the fleet, so files like `quest-refresh.yaml` resolve to
+     * synced across the fleet, so a file like `extension_config.yaml` would resolve to
      * the *same* physical file on every host. Embedding this slug in per-host
-     * config filenames (`quest-refresh.<host>.<quest>.yaml`,
+     * config filenames (`extension_config.<host>.<quest>.yaml`,
      * `telegram.<host>.<quest>.yaml`) keeps each machine's state separate
      * instead of clobbering it through the shared clone.
      *

@@ -81,7 +81,7 @@
         "required": ["id", "originalText", "scheduleMode", "status"],
         "properties": {
           "id": { "type": "string", "description": "Unique entry ID" },
-          "kind": { "type": "string", "enum": ["prompt", "repeated-todos"], "description": "prompt (default): queues its prompt; repeated-todos: the repeated-todo controller, queues nothing" },
+          "kind": { "type": "string", "enum": ["prompt", "repeated-todos", "heartbeat"], "description": "prompt (default): queues its prompt; repeated-todos: the repeated-todo controller, queues nothing; heartbeat: the quest keeper's heartbeat, which queues its prompt only when the quest has something new" },
           "run": { "type": "string", "description": "The lane (run) of the quest the prompt is queued in; default 'default'" },
           "session": { "type": "string", "description": "The named session the prompt runs in" },
           "process": { "type": "string", "description": "The process the prompt belongs to" },
@@ -126,7 +126,7 @@
           "lastSentAt": { "type": "string", "format": "date-time" },
           "lastSlotAt": { "type": "string", "format": "date-time", "description": "The last slot handled, fired or skipped" },
           "lastSkippedAt": { "type": "string", "format": "date-time", "description": "When a due slot last queued nothing" },
-          "lastSkipReason": { "type": "string", "enum": ["run paused", "missed", "in flight"] },
+          "lastSkipReason": { "type": "string", "enum": ["run paused", "missed", "in flight", "nothing new"] },
           "status": {
             "type": "string",
             "enum": ["active", "paused", "completed"],

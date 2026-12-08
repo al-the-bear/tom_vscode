@@ -20,9 +20,9 @@
  *     one. The raw trail's `current_prompt.*` files are deleted;
  *     `last_request*` stays.
  *   - sessions: a record stored as `fork-from-base` becomes `per-prompt`.
- *   - legacy config: `quest-refresh.yaml` / `quest-refresh.<host>.<quest>.yaml`
- *     fold into that host's `extension_config.<host>.<quest>.yaml`
- *     (`questRefresh`, when absent) and are removed.
+ *   - legacy config: the old count-based refresh's own files
+ *     `quest-refresh.yaml` / `quest-refresh.<host>.<quest>.yaml` are removed
+ *     (nothing reads their state since format version 13).
  *   - todos: `user_action: true` where the tag `user-action` says so.
  *   - Telegram settings: the AI Conversation panel's notification settings
  *     (REMOVED_TELEGRAM_KEYS) leave the `telegram` section of the quest's
@@ -38,6 +38,10 @@
  *     what is left (a repo quest's record, two specifications) is a note,
  *     which does not stop the stamp (questProductsMigration.ts). Format
  *     version 12.
+ *   - quest keeper (questKeeperMigration.ts): the attention notes
+ *     `quest_refresh.<quest>.md` become `quest_keeper.<quest>.md`, and the old
+ *     refresh's `questRefresh` section leaves the quest's extension
+ *     configurations. Format version 13.
  * And once for the workspace:
  *   - the legacy `mcpServer` block of `.tom/tom_vscode_extension.json` folds
  *     into each quest's existing `extension_config.<quest>.yaml` that has no
@@ -109,6 +113,10 @@
  *         `agent`;
  *       - untrack (last): the tracked machine-local and derived files the
  *         ignore rules cover leave git's index (`git rm --cached`, `untrack`);
+ *   - format version 13: the old refresh prompt becomes the quest keeper's
+ *     heartbeat template `questKeeperHeartbeat.prompt` (when none is set) and
+ *     `questRefresh` leaves that config and the user overlay
+ *     (questKeeperMigration.ts);
  *   - last, when nothing is left as a problem: `_ai/format-version.yaml` gets
  *     the format version this build migrated to and the date
  *     (aiFormatVersion.ts). A stamp newer than this build is a problem and is
@@ -119,6 +127,7 @@
  */
 
 import { migrateQuestProducts } from './questProductsMigration';
+import { migrateQuestKeeperFiles, migrateRefreshSettings } from './questKeeperMigration';
 import * as fs from 'fs';
 import * as path from 'path';
 import { isDeepStrictEqual } from 'util';
@@ -150,7 +159,7 @@ import { aspectDefinitionText, DEFINITION_FILE, LEGACY_DEFINITION_FILE } from '.
 import { compactTrailMaxEntries, trimCompactTrailContent } from './compactTrailTrim';
 import type { V11Context, V11Step } from './formatV11/context';
 import { migrateV11ConfigFiles } from './formatV11/configFiles';
-import { hostExtensionConfigFile, processStateFile, sharedExtensionConfigFile } from './questConfigFiles';
+import { processStateFile, sharedExtensionConfigFile } from './questConfigFiles';
 import { migrateV11NotesMemoryQa } from './formatV11/notesMemoryQa';
 import { migrateV11HostSessions, untrackIgnoredV11 } from './formatV11/hostSessions';
 import { migrateV11CopilotLeftovers } from './formatV11/copilotLeftovers';
@@ -200,7 +209,7 @@ export interface FormatMigrationOptions {
 export interface FormatChange {
     /** The quest, or `(workspace)`. */
     quest: string;
-    step: 'storage' | 'sessions' | 'legacy-config' | 'mcpServer' | 'blocking' | 'user_action' | 'process-state' | 'profiles' | 'templates' | 'copilot-templates' | 'local-llm-profiles' | 'removed-panels' | 'local-llm-keys' | 'telegram-settings' | 'expressions' | 'removed-ask-tools' | 'default-run' | 'aspect-files' | 'quest-products' | 'format-version' | V11Step;
+    step: 'storage' | 'sessions' | 'legacy-config' | 'mcpServer' | 'blocking' | 'user_action' | 'process-state' | 'profiles' | 'templates' | 'copilot-templates' | 'local-llm-profiles' | 'removed-panels' | 'local-llm-keys' | 'telegram-settings' | 'expressions' | 'removed-ask-tools' | 'default-run' | 'aspect-files' | 'quest-products' | 'quest-keeper' | 'format-version' | V11Step;
     detail: string;
 }
 
@@ -477,13 +486,7 @@ class Run {
             if (!e.isFile()) { continue; }
             const m = /^quest-refresh(?:\.([^.]+)\.(.+))?\.yaml$/.exec(e.name);
             if (!m || (m[2] !== undefined && m[2] !== quest)) { continue; }
-            const host = m[1] ?? this.opts.hostSlug;
             const file = path.join(folder, e.name);
-            const legacy = parseDocument(fs.readFileSync(file, 'utf8')).toJS() as { panels?: unknown } | null;
-            const target = hostExtensionConfigFile(folder, host, quest);
-            if (legacy && legacy.panels && this.foldSection(target, 'questRefresh', { panels: legacy.panels })) {
-                this.change(quest, 'legacy-config', `fold ${this.rel(file)} into ${this.rel(target)} (questRefresh)`);
-            }
             this.change(quest, 'legacy-config', `remove ${this.rel(file)}`);
             if (this.opts.apply) { fs.unlinkSync(file); }
         }
@@ -942,6 +945,15 @@ export function migrateAiFormats(opts: FormatMigrationOptions): FormatMigrationR
         problem: (quest, detail) => run.problem(quest, 'quest-products', detail),
         note: (quest, detail) => run.note(quest, 'quest-products', detail),
     });
+    // Format version 13: the quest keeper's heartbeat replaced the quest refresh.
+    migrateQuestKeeperFiles({
+        aiRoot: opts.aiRoot,
+        apply: opts.apply,
+        quests,
+        change: (quest, detail) => run.change(quest, 'quest-keeper', detail),
+        problem: (quest, detail) => run.problem(quest, 'quest-keeper', detail),
+    });
+    run.editConfigFiles('quest-keeper', migrateRefreshSettings);
     stampFormatVersion(opts, run);
     return run.result;
 }

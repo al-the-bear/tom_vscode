@@ -46,7 +46,7 @@ const put = (file: string, text: string): void => { fs.mkdirSync(path.dirname(fi
 function machine(name: string): string {
     const ai = path.join(SANDBOX, name, '_ai');
     put(path.join(ai, '.gitattributes'), 'quests/*/overview.*.md merge=ai-md-sections\n');
-    put(path.join(ai, '.gitignore'), 'queue/\nquests/*/quest_refresh.*.md\n');
+    put(path.join(ai, '.gitignore'), 'queue/\nquests/*/quest_keeper.*.md\n');
     put(path.join(ai, '.githooks', 'pre-commit'), '#!/bin/sh\nexit 0\n');
     put(path.join(ai, 'quests', 'fq', 'overview.fq.md'), '# fq\n');
     return ai;
@@ -182,7 +182,7 @@ describe('Status, Pull, Push, Set up, Remove', () => {
         assert.equal(r.message, 'not removed: it holds 1 commit on no remote: push it first');
         git(['branch', '-q', '-D', 'side'], questFolder(B, 'rq'));
 
-        // Clean: removed. The machine-local quest_refresh file goes with it.
+        // Clean: removed. The machine-local attention notes go with it.
         assert.ok(fs.existsSync(path.join(questFolder(B, 'm2'), 'overview.m2.md')));
         const outcomes = await removeFromMachine(B, ['rq', 'm2', 'fq'], runners);
         assert.deepEqual(outcomes.map((o) => [o.id, o.ok, o.message]), [

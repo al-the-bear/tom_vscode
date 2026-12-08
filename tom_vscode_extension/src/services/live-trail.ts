@@ -83,7 +83,7 @@ export const ANTHROPIC_LIVE_TRAIL_FILENAME = 'live-trail.md';
  * Local LLM live-trail filename, written next to the Anthropic-side
  * `live-trail.md` so both transports update parallel trails without clobbering
  * each other. Lives here (not in the handler) so stateless consumers — e.g. the
- * Quest Refresh service truncating the trail — can resolve the same path without
+ * quest keeper's heartbeat trimming the trail — can resolve the same path without
  * importing the handler (which would create a cycle).
  */
 export const LOCAL_LLM_LIVE_TRAIL_FILENAME = 'live-trail-localLLM.md';
@@ -401,11 +401,11 @@ export class LiveTrailWriter {
     private currentlyInThinking = false;
     /**
      * Extra prompt blocks to retain on top of {@link MAX_PROMPT_BLOCKS}.
-     * Driven by the Quest Refresh feature: while a refresh interval is active
-     * the handler sets this to the interval so every prompt since the last
-     * refresh is retained for the refresh prompt to read. `0` (default) ⇒ the
-     * original last-5-blocks behaviour. Reset to base happens via
-     * {@link truncateToBase} when a refresh fires.
+     * Driven by the quest keeper's heartbeat: while the quest's heartbeat is on
+     * the handler sets this so the prompts since the last heartbeat are
+     * retained for the heartbeat to read. `0` (default) ⇒ the original
+     * last-5-blocks behaviour. The heartbeat trims back to base with
+     * {@link truncateToBase} when it is done.
      */
     private extraBlockAllowance = 0;
 
@@ -445,8 +445,8 @@ export class LiveTrailWriter {
 
     /**
      * Set how many prompt blocks to retain **on top of** the base
-     * {@link MAX_PROMPT_BLOCKS}. Used by Quest Refresh so the live-trail holds
-     * every prompt since the last refresh (base + interval). Negative values
+     * {@link MAX_PROMPT_BLOCKS}. Used by the heartbeat so the live-trail holds
+     * the prompts since the last heartbeat. Negative values
      * clamp to 0. `0` restores the original last-5-blocks behaviour.
      */
     setExtraBlockAllowance(n: number): void {
@@ -455,9 +455,9 @@ export class LiveTrailWriter {
 
     /**
      * Force-trim the file down to the base {@link MAX_PROMPT_BLOCKS} blocks,
-     * discarding the extra blocks accumulated under an active refresh
-     * allowance. Called when a Quest Refresh fires so the trail starts the
-     * next interval window clean. No-op if the file is missing or already at
+     * discarding the extra blocks accumulated under the heartbeat's
+     * allowance. Called when the quest keeper's heartbeat is done so the trail
+     * starts the next window clean. No-op if the file is missing or already at
      * or below the base size.
      */
     truncateToBase(): void {

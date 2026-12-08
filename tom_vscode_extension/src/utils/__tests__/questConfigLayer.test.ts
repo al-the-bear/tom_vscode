@@ -86,7 +86,7 @@ function layers(): void {
         telegram: { chatId: 7 },
         config: { probe: { quest: 'quest', host: 'quest' }, todo: { defaultColumns: ['quest'] }, extra: { mode: 'quest' }, compaction: { runEveryNRounds: 5 } },
     });
-    write(hostFile, { questRefresh: { panels: {} }, cliServer: { autostart: true }, config: { probe: { host: 'host' }, extra: { x: 2 } } });
+    write(hostFile, { questKeeperHeartbeatSetup: { groupWritten: 'x' }, cliServer: { autostart: true }, config: { probe: { host: 'host' }, extra: { x: 2 } } });
 }
 
 describe('the quest layer of the configuration', () => {
@@ -97,7 +97,7 @@ describe('the quest layer of the configuration', () => {
         assert.deepEqual(c.getSection('probe'), { user: 'user', root: 'root', ws: 'ws', quest: 'quest', host: 'host' });
         assert.equal(c.getBridge().requestTimeout, 1000, 'the root layer');
         assert.equal((c.getSection('trail') as { compact?: { maxEntries?: number } }).compact?.maxEntries, (TomAiConfiguration.defaults.trail as { compact?: { maxEntries?: number } }).compact?.maxEntries, 'the compiled defaults under everything');
-        for (const key of ['telegram', 'questRefresh', 'cliServer']) {
+        for (const key of ['telegram', 'questKeeperHeartbeatSetup', 'cliServer']) {
             assert.equal(c.getSection(key), undefined, `${key}: a subsystem section, no configuration key`);
         }
         const shared = loadSendToChatConfig() as unknown as Record<string, Record<string, unknown>>;

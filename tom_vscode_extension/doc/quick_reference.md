@@ -350,7 +350,7 @@ every session, with the same refresh and 256 KB window as the Logs:
 | Quest Notes | `notes/quest-notes.md` | Top |
 | Open Topics | `open_topics.{quest}.md` | Top |
 | References | `references.{quest}.md` | Top |
-| Quest Refresh | `quest_refresh.{quest}.md` | Top |
+| Quest keeper | `quest_keeper.{quest}.md` | Top |
 | DocUpdate | `quest_documentation_update.{quest}.md` | Top |
 | Deferred | `deferred.{quest}.md` | Bottom (appended to) |
 | Q&A | `qa.{host}.{quest}.md` (this machine's Q&A journal) | Bottom (appended to) |

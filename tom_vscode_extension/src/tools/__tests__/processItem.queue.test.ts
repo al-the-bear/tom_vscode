@@ -1,11 +1,10 @@
 /**
- * Process items (vscimpb97): the work of a process step does not count towards the quest refresh. Through the real
- * process store, queue and quest-refresh store (dispatchStage stubbed: nothing reaches a model).
+ * Process items (vscimpb97): the work of a process step; the todos its walk completes reach the quest keeper as one
+ * what-changed prompt at its end (02_cex5). Through the real process store and queue (nothing reaches a model).
  *
  *   PI-1 Proceed marks the prompt it queues and its process-move marker `processItem`; tomAi_addQueueItem marks an
  *        item with `processItem: true` and leaves one without it unmarked
  *   PI-2 the marker is written to the item's entry file (`process-item: true`) and read back from it (a reload)
- *   PI-3 the anthropic main stage of a marked item leaves the quest refresh counter as it is; an unmarked item counts
  *   PI-4 the queue editor shows the marker; the system prompt of a Proceed run tells the agent to set it
  */
 
@@ -54,7 +53,6 @@ import { PromptQueueManager } from '../../managers/promptQueueManager.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { confirmProcessAction, installProcessMoveMarkers } from '../../services/processActionService.js';
-import { QuestRefreshStore } from '../../managers/questRefreshStore.js';
 import { ADD_TO_PROMPT_QUEUE_TOOL as ADD_QUEUE_ITEM_TOOL } from '../chat-enhancement-tools.js';
 import { parse as parseYaml } from 'yaml';
 
@@ -92,7 +90,6 @@ after(() => {
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
 const store = (): ProcessStateStore => ProcessStateStore.instance!;
 const ok = (r: { ok: boolean }): void => { assert.equal(r.ok, true, JSON.stringify(r)); };
-const count = (): number => QuestRefreshStore.instance.getPanelState('anthropic', QUEST).count;
 const EXT = (...p: string[]): string => fs.readFileSync(path.join(EXT_ROOT, ...p), 'utf8');
 
 describe('process items', () => {
@@ -134,29 +131,9 @@ describe('process items', () => {
         assert.doesNotMatch(fs.readFileSync(plainFile, 'utf8'), /process-item/);
     });
 
-    test('PI-3: a marked item leaves the counter as it is; an unmarked one counts', async () => {
-        const q = queue() as unknown as {
-            dispatchStage: (...a: unknown[]) => Promise<unknown>;
-            _dispatchMainStageWithRefresh(item: unknown, resolved: unknown): Promise<unknown>;
-        };
-        const real = q.dispatchStage;
-        q.dispatchStage = async () => ({ mode: 'direct', answerText: 'ok' });
-        try {
-            const start = count();
-            const marked = queue().items.find((i) => i.processItem && !i.processMove)!;
-            await q._dispatchMainStageWithRefresh(marked, { transport: 'anthropic' });
-            assert.equal(count(), start, 'a process item does not count');
-            const plain = queue().items.find((i) => i.originalText === 'something else')!;
-            await q._dispatchMainStageWithRefresh(plain, { transport: 'anthropic' });
-            assert.equal(count(), start + 1, 'a normal item counts');
-        } finally {
-            q.dispatchStage = real;
-        }
-    });
-
     test('PI-4: the queue editor shows it; the Proceed run\'s system prompt asks for it', () => {
         assert.match(EXT('media', 'shared', 'queueEntryRenderFunctions.js'), /if \(item\.processItem && !item\.processMove\)[\s\S]*\[process item\]/);
-        assert.match(EXT('src', 'utils', 'processDefinition.ts'), /pass `processItem: true`, so it does not count towards the quest refresh/);
-        assert.match(fs.readFileSync(path.join(EXT_ROOT, '..', '..', '..', '_ai', 'processes', '_prompts', 'process_engine.md'), 'utf8'), /pass `processItem: true` to tomAi_addQueueItem/);
+        assert.match(EXT('src', 'utils', 'processDefinition.ts'), /pass `processItem: true`, so the todos it completes reach the quest keeper as one what-changed prompt at its end/);
+        assert.match(fs.readFileSync(path.join(EXT_ROOT, '..', '..', '..', '_ai', 'processes', '_prompts', 'process_engine.md'), 'utf8'), /pass `processItem: true` to tomAi_addQueueItem, so the todos its walk completes reach the quest keeper/);
     });
 });

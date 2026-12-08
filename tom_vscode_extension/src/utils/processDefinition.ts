@@ -2734,7 +2734,7 @@ export function processContextBlock(def: ProcessDefinition | null, state: Proces
     }
     if (!state.completed) { lines.push('', PROCESS_FOLLOW_RULE); }
     lines.push('', inProceedRun
-        ? 'This prompt runs for a step started with Proceed in the PROCESS view: the process moves on by itself once this prompt and every queue item it queues are done. Do not record the move with `tomAi_setProcessState` — that would end the running step (`leaveOut` is the exception: it only records that the step is to be left out). Every item you queue for this step (tomAi_addQueueItem — its todo walks, its closing item) is the step\'s own work: pass `processItem: true`, so it does not count towards the quest refresh.'
+        ? 'This prompt runs for a step started with Proceed in the PROCESS view: the process moves on by itself once this prompt and every queue item it queues are done. Do not record the move with `tomAi_setProcessState` — that would end the running step (`leaveOut` is the exception: it only records that the step is to be left out). Every item you queue for this step (tomAi_addQueueItem — its todo walks, its closing item) is the step\'s own work: pass `processItem: true`, so the todos it completes reach the quest keeper as one what-changed prompt at its end.'
         : 'When the work moves on — another step, sub-step, iteration or phase — record it with `tomAi_setProcessState`.');
     const section = (title: string, text: string | undefined): void => {
         if (text && text.trim()) { lines.push('', `### ${title}`, '', text.trim()); }

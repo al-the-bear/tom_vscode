@@ -146,7 +146,7 @@ describe('the queue entry schema knows every key the queue writes', () => {
             { kind: 'barrier', name: 'phase2', count: 3 }, { kind: 'wait-time', at: '03:00' }, { kind: 'wait-time', minutes: 30 },
             { kind: 'wait-user', text: 'check', channel: 'telegram' }, { kind: 'set-variable', name: 'v', value: '', run: 'r2' },
             { kind: 'set-aspect', aspect: 'language', choice: 'de', quest: '*' }, { kind: 'night-mode', on: true }, { kind: 'proceed', run: 'r2' },
-            { kind: 'quest-refresh' }, { kind: 'send-to-quest', quest: 'q2', send: { text: 'hi', run: 'r1' } },
+            { kind: 'heartbeat' }, { kind: 'send-to-quest', quest: 'q2', send: { text: 'hi', run: 'r1' } },
         ]) {
             assert.deepEqual(check(written({ ...ITEM, processMove: undefined, control } as never)), [], JSON.stringify(control));
         }

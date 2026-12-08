@@ -76,7 +76,7 @@ function layers(fileLayers: Array<'root' | 'workspace'> = ['root', 'workspace'])
     }
     out.push(
         { kind: 'quest', label: 'Quest', file: '/q.yaml', exists: true, writable: true, content: { compaction: { disabled: false } }, sections: { telegram: { defaultChatId: 7 } } },
-        { kind: 'questHost', label: 'Quest, this host', file: '/qh.yaml', exists: true, writable: true, content: {}, sections: { questRefresh: { panels: {} } } },
+        { kind: 'questHost', label: 'Quest, this host', file: '/qh.yaml', exists: true, writable: true, content: {}, sections: { cliServer: { autostart: true } } },
         { kind: 'settings', label: 'VS Code settings', exists: true, writable: false, content: {} },
     );
     return out;
@@ -109,7 +109,7 @@ describe('the configuration editor', () => {
         assert.deepEqual([rounds.winner, rounds.effective, rounds.overridden, rounds.target, rounds.schema.description], ['workspace', 12, true, { set: true, value: 10 }, 'Rounds between builds']);
         assert.deepEqual([s.target, s.targets], ['root', ['userGlobal', 'root', 'workspace', 'quest', 'questHost']]);
         assert.equal(s.layoutNote, undefined);
-        assert.deepEqual(s.questSections.map((q) => [q.layer, q.sections]), [['quest', { telegram: { defaultChatId: 7 } }], ['questHost', { questRefresh: { panels: {} } }]]);
+        assert.deepEqual(s.questSections.map((q) => [q.layer, q.sections]), [['quest', { telegram: { defaultChatId: 7 } }], ['questHost', { cliServer: { autostart: true } }]]);
         assert.deepEqual(s.external.map((e) => e.id), ['timerSchedule', 'telegram', 'chatQuestions']);
         // Another target.
         const q = state('quest');
@@ -534,7 +534,7 @@ describe('the configuration editor', () => {
         const removed = [
             'anthropic.memory.autoExtractMode', 'compaction.backgroundExtractionEnabled',
             'bridge.requestTimeout', 'bridge.restartDelay', 'bridge.maxRestarts', 'bridge.cliServerAutostart',
-            'questRefresh.localLlm.promptInterval', 'questRefresh.localLlm.refreshPrompt',
+            'questRefresh.anthropic.promptInterval', 'questRefresh.anthropic.refreshPrompt', 'questRefresh.localLlm.promptInterval',
             'trail.maxRawFiles', 'trail.raw.maxEntries', 'trail.raw.toolResultsMaxAgeDays', 'trail.raw.toolResultsMaxPerSession',
         ];
         for (const key of removed) { assert.deepEqual(schemaInfoAt(real, key.split('.')), {}, `${key}: gone from the schema`); }
@@ -543,7 +543,7 @@ describe('the configuration editor', () => {
         assert.deepEqual(leftState.sections.find((x) => x.unknown)!.keys.map((k) => k.key).sort(),
             ['bridge.requestTimeout', 'timedRequests', 'todo.defaultColumns', 'trail.cleanupDays', 'trail.maxRawFiles'], 'set by a layer: Unknown keys');
         // No code reads them: the sources of src/ without the tests and the migrations that convert older files.
-        const migrations = /(aiFormatMigration|formatV11|extensionConfigStore|localLlmProfileMigration|copilotLeftovers)/;
+        const migrations = /(aiFormatMigration|aiFormatVersion|formatV11|extensionConfigStore|localLlmProfileMigration|copilotLeftovers|questKeeperMigration)/;
         const sources: string[] = [];
         const walk = (dir: string): void => {
             for (const name of readdirSync(dir)) {
@@ -555,7 +555,7 @@ describe('the configuration editor', () => {
         walk(join(ROOT, 'src'));
         walk(join(ROOT, 'media'));
         const code = sources.join('\n');
-        for (const token of ['autoExtractMode', 'backgroundExtractionEnabled', 'AUTO_EXTRACT_MODES', 'cliServerAutostart']) {
+        for (const token of ['autoExtractMode', 'backgroundExtractionEnabled', 'AUTO_EXTRACT_MODES', 'cliServerAutostart', 'questRefresh', 'QuestRefresh', 'quest-refresh-service', 'refreshSessions']) {
             assert.ok(!code.includes(token), `nothing reads ${token}`);
         }
         // The configuration's timedRequests (`tomAi.editor.timedRequests` and `tomAi.timedRequests.*` are the timed requests' own editor and settings).
@@ -563,7 +563,6 @@ describe('the configuration editor', () => {
         assert.doesNotMatch(src('src/handlers/globalTemplateEditor-handler.ts'), /timedRequests|Timed Requests/, 'the template editor has no Timed Requests category');
         assert.doesNotMatch(src('src/utils/tomAiConfiguration.ts'), /requestTimeout|restartDelay|maxRestarts|defaultColumns/, 'the defaults set none of them');
         assert.doesNotMatch(src('src/services/tool-result-store.ts'), /raw\.toolResultsMax/, 'the tool results\' retention: the trail keys only');
-        assert.doesNotMatch(src('src/utils/sendToChatConfig.ts'), /QuestRefreshPanel = [^;]*localLlm/, 'Quest Refresh runs on the anthropic panel only');
         assert.equal(rawTrailMaxFiles({ maxRawFiles: 5 }), RAW_TRAIL_DEFAULT_MAX_FILES, 'the flat trail.maxRawFiles is not read');
         assert.equal(rawTrailMaxFiles({ raw: { maxRawFiles: 5 } }), 5);
     });

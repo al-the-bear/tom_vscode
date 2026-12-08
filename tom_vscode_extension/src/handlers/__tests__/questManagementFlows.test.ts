@@ -72,7 +72,7 @@ let n = 0;
 function fixture(): { ai: string; deps: QuestManagementDeps } {
     const ai = path.join(SANDBOX, `ai${++n}`, '_ai');
     put(path.join(ai, '.gitattributes'), 'quests/*/overview.*.md merge=ai-md-sections\n');
-    put(path.join(ai, '.gitignore'), 'quests/*/quest_refresh.*.md\n');
+    put(path.join(ai, '.gitignore'), 'quests/*/quest_keeper.*.md\n');
     put(path.join(ai, 'quests', 'existing', 'overview.existing.md'), '# existing\n');
     gitSync(['init', '-q'], ai);
     gitSync(['remote', 'add', 'origin', 'git@github.com:al-the-bear/tom_agent_state.git'], ai);

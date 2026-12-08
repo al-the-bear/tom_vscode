@@ -240,9 +240,8 @@ export function handleConfigEditorMessage(msg: ConfigEditorMessage, model: Confi
 
 /**
  * An overlay's Save. `owner`: an overlay of CONFIG_KEY_OWNERS — its value
- * (shaped as the Status Page saves it: the LLM configurations normalised,
- * Quest Refresh's interval and prompt into `questRefresh.anthropic` and its
- * switch into the quest's store) checked against the schema and written into
+ * (shaped as the Status Page saves it: the LLM configurations normalised)
+ * checked against the schema and written into
  * the target layer. `external`: a setting kept elsewhere, saved into its
  * store. Answers the store's pending save, if any; throws when refused.
  */
@@ -276,22 +275,12 @@ function saveOverlay(msg: ConfigEditorMessage, model: ConfigEditorModel, host: C
     if (!target) { throw new Error('no layer to write into'); }
     if ((target === 'quest' || target === 'questHost') && isWorkspaceOnlyKey(owner.path)) { throw new Error(`Not saved: ${owner.path.join('.')} is the workspace's alone: a quest cannot set it`); }
     let value: unknown = msg.value;
-    let switchChange: { active: boolean } | undefined;
     if (owner.overlay === 'llmConfigurations') {
         value = storedLlmConfigurations(Array.isArray(value) ? value as LlmConfigurationInput[] : []);
-    } else if (owner.overlay === 'questRefresh') {
-        const panel = ((value ?? {}) as { anthropic?: { promptInterval?: unknown; refreshPrompt?: unknown; active?: unknown } }).anthropic ?? {};
-        const interval = typeof panel.promptInterval === 'number' && panel.promptInterval > 0 ? Math.floor(panel.promptInterval) : 0;
-        value = { promptInterval: interval, refreshPrompt: typeof panel.refreshPrompt === 'string' ? panel.refreshPrompt : '' };
-        if (typeof panel.active === 'boolean') { switchChange = { active: panel.active }; }
     }
     const refused = checkConfigWrite(model.schema(), owner.path, value);
     if (refused) { throw new Error(`Not saved: ${refused}`); }
     model.write(target, { op: 'set', path: owner.path, value });
-    if (switchChange && model.external) {
-        const r = model.external.save('questRefreshActive', { panel: 'anthropic', active: switchChange.active });
-        return r instanceof Promise ? r : undefined;
-    }
     return undefined;
 }
 

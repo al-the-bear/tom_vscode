@@ -61,7 +61,7 @@ let n = 0;
 function fixtureAi(): string {
     const ai = path.join(SANDBOX, `ai${++n}`, '_ai');
     put(path.join(ai, '.gitattributes'), 'quests/*/overview.*.md merge=ai-md-sections\n');
-    put(path.join(ai, '.gitignore'), 'queue/\nquests/*/quest_refresh.*.md\n');
+    put(path.join(ai, '.gitignore'), 'queue/\nquests/*/quest_keeper.*.md\n');
     git(['init', '-q', '-b', 'main'], ai);
     const commit = (files: Record<string, string>, message: string): void => {
         for (const [f, t] of Object.entries(files)) { put(path.join(ai, f), t); }
@@ -74,7 +74,7 @@ function fixtureAi(): string {
     commit({ 'quests/other/x.md': 'x\n' }, 'other only');
     commit({ 'quests/qa/notes/quest-notes.md': '# notes\n' }, 'qa notes');
     commit({ 'quests/qb/b.md': 'b\n' }, 'qb b');
-    put(path.join(ai, 'quests', 'qa', 'quest_refresh.qa.md'), 'machine-local\n');
+    put(path.join(ai, 'quests', 'qa', 'quest_keeper.qa.md'), 'machine-local\n');
     return ai;
 }
 function remote(name: string): string {
@@ -126,7 +126,7 @@ describe('migrate folder quests', () => {
         // The repository: the quest's 3 commits (the folder at the top) and the rules commit.
         assert.deepEqual(git(['log', '--format=%s', 'main'], url).trim().split('\n'), ['Quest qa: the quest rules (.gitattributes, .gitignore)', 'qa notes', 'qa todos', 'qa and qb']);
         assert.deepEqual(git(['ls-tree', '-r', '--name-only', 'main'], url).trim().split('\n').sort(), ['.gitattributes', '.gitignore', 'notes/quest-notes.md', 'overview.qa.md', 'todos.qa.todo.yaml']);
-        assert.equal(git(['show', 'main:.gitignore'], url).split('\n').filter((l) => l && !l.startsWith('#')).join(), 'quest_refresh.*.md');
+        assert.equal(git(['show', 'main:.gitignore'], url).split('\n').filter((l) => l && !l.startsWith('#')).join(), 'quest_keeper.*.md');
 
         // The _ai commit: the folder leaves, its descriptor comes, .gitignore changes — nothing else.
         const changed = git(['diff-tree', '--no-commit-id', '--name-status', '-r', 'HEAD'], ai).trim().split('\n').sort();
@@ -139,7 +139,7 @@ describe('migrate folder quests', () => {
         // The folder is the clone now.
         const dir = questFolder(ai, 'qa');
         assert.equal(fs.statSync(path.join(dir, '.git')).isDirectory(), true);
-        assert.equal(fs.readFileSync(path.join(dir, 'quest_refresh.qa.md'), 'utf8'), 'machine-local\n', 'the machine-local file moved over');
+        assert.equal(fs.readFileSync(path.join(dir, 'quest_keeper.qa.md'), 'utf8'), 'machine-local\n', 'the machine-local file moved over');
         assert.equal(git(['config', '--get', 'core.hooksPath'], dir).trim(), path.join(ai, '.githooks'));
         assert.equal(git(['status', '--porcelain', '--', 'quests/qa'], ai).trim(), '', 'ignored by _ai');
         const state = questState(ai, { id: 'qa', type: 'repo', url, branch: 'main' }, (a, c) => git(a, c));

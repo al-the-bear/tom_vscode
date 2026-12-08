@@ -39,8 +39,8 @@
  *   CQ-11 wait-user: the checkpoint opens once (USER NOTIFICATIONS through the host, with its channel) and waits for
  *         Continue (continueCheckpoint); a second Continue is refused; passed, it is closed
  *   CQ-12 the acting kinds through the host: set-variable (here in the item's run, another window's run), set-aspect
- *         and night-mode (here, every open window), proceed (here, another window), send-to-quest, quest-refresh
- *         (the refresh prompt dispatched, the refresh recorded); a host refusal is the item's error; a run the
+ *         and night-mode (here, every open window), proceed (here, another window), send-to-quest, heartbeat
+ *         (no heartbeat runs here: the item's error says so; an entry file's legacy kind reads as it); a host refusal is the item's error; a run the
  *         target lacks is an error
  *   CQ-13 the + Control item menu queues the new kinds (wait-time from `30m`, a checkpoint with its channel)
  *   CQ-14 the other window's reply (vscimpb214): a run control item to another window stays `sending` — `waiting for
@@ -98,8 +98,7 @@ import { SoftInterruptRegistry } from '../../services/softInterrupt.js';
 import { configureWorkspaceSilence, readWorkspaceSilence, type WorkspaceSilence } from '../../services/workspaceSilence.js';
 import { configureQueueBarriers, readBarrierParticipants, writeBarrierParticipant } from '../../services/queueBarriers.js';
 import { runActivityEntries } from '../../utils/runActivity.js';
-import { QuestRefreshStore } from '../../managers/questRefreshStore.js';
-import { controlText, validateQueueControl } from '../../utils/queueControlItems.js';
+import { controlText, readStoredControl, validateQueueControl } from '../../utils/queueControlItems.js';
 import { controlTargetPicks, liveQueueControlHost, pickAndQueueControlItem, requestTargetOf } from '../../handlers/queueControlHost.js';
 import { registerToolPorts } from '../toolPorts.js';
 
@@ -617,14 +616,11 @@ describe('the further control kinds (vscimpb188)', () => {
         const lacking = await run({ kind: 'proceed', run: 'zz' });
         assert.match(String(lacking.error), /this window has no run "zz"/);
         queue().remove(lacking.id);
-        // The quest refresh: run now, recorded (the configured refresh prompt is blank here: trim and reset only).
-        const realSend = handler.sendMessage;
-        handler.sendMessage = async () => ({ text: 'refreshed', turnsUsed: 1, toolCallCount: 0 });
-        try {
-            const r = await run({ kind: 'quest-refresh' });
-            assert.deepEqual([r.status, r.answerText], ['sent', 'refreshed quest q1']);
-            assert.ok(QuestRefreshStore.instance.lastRefreshAt('anthropic', QUEST), 'the refresh is recorded');
-        } finally { handler.sendMessage = realSend; }
+        // The heartbeat now: no quest keeper's heartbeat runs in this test window, so the item says so.
+        const beat = await run({ kind: 'heartbeat' });
+        assert.deepEqual([beat.status, beat.error], ['error', 'the quest keeper\'s heartbeat runs only in a quest\'s window']);
+        queue().remove(beat.id);
+        assert.deepEqual(readStoredControl({ kind: 'quest-refresh' }, undefined).control, { kind: 'heartbeat' }, 'the legacy kind of an entry file');
     });
 
     test('CQ-13: the + Control item menu queues the new kinds', async () => {

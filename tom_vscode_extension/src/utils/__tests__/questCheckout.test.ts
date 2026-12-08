@@ -74,7 +74,7 @@ const put = (file: string, text: string): void => { fs.mkdirSync(path.dirname(fi
 function fixtureAi(name: string): string {
     const ai = path.join(SANDBOX, name, '_ai');
     put(path.join(ai, '.gitattributes'), '# merge rules\nquests/*/overview.*.md   merge=ai-md-sections\nquests/*/todos*.todo.yaml merge=ai-yaml-smart\nother/* binary\n');
-    put(path.join(ai, '.gitignore'), 'queue/\nquests/*/quest_refresh.*.md\nquests/*/history/*/sessions/\n');
+    put(path.join(ai, '.gitignore'), 'queue/\nquests/*/quest_keeper.*.md\nquests/*/history/*/sessions/\n');
     put(path.join(ai, '.githooks', 'pre-commit'), '#!/bin/sh\nexit 0\n');
     put(path.join(ai, 'quests', 'existing', 'overview.existing.md'), '# existing\n');
     gitSync(['init', '-q'], ai);
@@ -104,7 +104,7 @@ describe('New quest and Add an existing quest', () => {
         assert.match(attrs.content, /^# The quest rules: the quests\/\*\/ merge rules of _ai\/\.gitattributes/);
         assert.match(attrs.content, /\noverview\.\*\.md {3}merge=ai-md-sections\ntodos\*\.todo\.yaml merge=ai-yaml-smart\n$/);
         assert.equal(ignore.name, '.gitignore');
-        assert.match(ignore.content, /\nquest_refresh\.\*\.md\nhistory\/\*\/sessions\/\n$/);
+        assert.match(ignore.content, /\nquest_keeper\.\*\.md\nhistory\/\*\/sessions\/\n$/);
     });
 
     test('QC-2: new folder quest', async () => {
@@ -138,8 +138,8 @@ describe('New quest and Add an existing quest', () => {
         assert.equal(r.workspaceFile, path.join(dir, 'alpha.code-workspace'));
         const files = filesOn(url, 'main');
         for (const f of ['.gitattributes', '.gitignore', 'alpha.code-workspace', 'overview.alpha.md', 'todos.alpha.todo.yaml', 'notes/quest-notes.md']) { assert.ok(files.includes(f), `${f} pushed`); }
-        assert.ok(!files.includes('quest_refresh.alpha.md'), 'machine-local: kept out by the quest\'s .gitignore');
-        assert.ok(fs.existsSync(path.join(dir, 'quest_refresh.alpha.md')), '…but there locally');
+        assert.ok(!files.includes('quest_keeper.alpha.md'), 'machine-local: kept out by the quest\'s .gitignore');
+        assert.ok(fs.existsSync(path.join(dir, 'quest_keeper.alpha.md')), '…but there locally');
         assert.equal(config(dir, 'core.hooksPath'), path.join(ai, '.githooks'));
         assert.deepEqual(readQuestRegistry(ai).registry.quests.find((q) => q.id === 'alpha'), { id: 'alpha', type: 'repo', url, branch: 'main' });
         assert.deepEqual(readIgnoreBlock(fs.readFileSync(path.join(ai, '.gitignore'), 'utf8')), ['quests/alpha/']);

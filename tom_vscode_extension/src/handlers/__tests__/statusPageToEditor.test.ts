@@ -73,8 +73,6 @@ type Counterpart = { key: string } | { owner: string } | { quest: string } | { e
  * each is in the editor.
  */
 const CHECKLIST: Record<string, Counterpart[]> = {
-    updateQuestRefresh: [{ owner: 'questRefresh' }, { key: 'questRefresh.anthropic.promptInterval' }, { key: 'questRefresh.anthropic.refreshPrompt' }],
-    setQuestRefreshActive: [{ owner: 'questRefresh' }],
     setTelegramAutostart: [{ quest: 'telegram.autostart' }],
     updateTelegram: [{ quest: 'telegram.enabled' }, { quest: 'telegram.botTokenEnv' }, { quest: 'telegram.defaultChatId' }, { quest: 'telegram.allowedUserIds' }, { quest: 'telegram.pollIntervalMs' }, { external: 'telegram' }],
     startTelegram: [{ action: 'startTelegram' }], stopTelegram: [{ action: 'stopTelegram' }], testTelegram: [{ action: 'testTelegram' }],
@@ -140,7 +138,7 @@ describe('the Status Page\'s configuration in the Configuration editor', () => {
         }
         // The listed functions are every configuration action the Status Page had and no longer has.
         const gone = Object.keys(CHECKLIST).filter((a) => !statusActions().includes(a));
-        assert.ok(gone.length >= 22, `${gone.length} actions moved`);
+        assert.ok(gone.length >= 20, `${gone.length} actions moved`);
         for (const a of CONFIG_EDITOR_STATUS_ACTIONS) { assert.ok(statusActions().includes(a), `${a}: still a host action of the Status Page, run by the editor`); }
     });
 

@@ -2,7 +2,7 @@
  * Tests for the quest log-file catalogue that backs two viewers: the @CHAT Logs
  * section (one session on this machine: Trail, Live Trail, Live Source) and the
  * quest-document sub-tabs of @WS Documentation (Quest Progress, Quest Overview,
- * Short Description, Quest Notes, Open Topics, References, Quest Refresh,
+ * Short Description, Quest Notes, Open Topics, References, Quest keeper,
  * DocUpdate, Deferred, Q&A — rendered, or as source under Show source).
  *
  * The catalogue is pure, so the sub-tab → file mapping, the quest-id
@@ -52,13 +52,13 @@ describe('QUEST_LOG_TABS catalogue', () => {
             QUEST_LOG_TABS.map(t => t.id),
             [
                 'turns', 'mdTrail', 'trail',
-                'progress', 'overview', 'shortDescription', 'notes', 'openTopics', 'references', 'refresh', 'docUpdate', 'deferred',
+                'progress', 'overview', 'shortDescription', 'notes', 'openTopics', 'references', 'keeper', 'docUpdate', 'deferred',
                 'questions',
             ],
         );
         assert.deepEqual(questLogTabsOf('logs').map(t => t.id), ['turns', 'mdTrail', 'trail']);
         assert.deepEqual(questLogTabsOf('docs').map(t => t.id),
-            ['progress', 'overview', 'shortDescription', 'notes', 'openTopics', 'references', 'refresh', 'docUpdate', 'deferred', 'questions']);
+            ['progress', 'overview', 'shortDescription', 'notes', 'openTopics', 'references', 'keeper', 'docUpdate', 'deferred', 'questions']);
         assert.equal(QUEST_LOG_TABS.find(t => t.id === 'questions')?.label, 'Q&A');
         assert.deepEqual(QUEST_LOG_TABS.filter(t => isSessionTab(t.id)).map(t => t.id), questLogTabsOf('logs').map(t => t.id),
             'exactly the Logs tabs show a session');
@@ -70,7 +70,7 @@ describe('QUEST_LOG_TABS catalogue', () => {
             [
                 'Trail', 'Live Trail', 'Live Source',
                 'Quest Progress', 'Quest Overview', 'Short Description', 'Quest Notes', 'Open Topics', 'References',
-                'Quest Refresh', 'DocUpdate', 'Deferred',
+                'Quest keeper', 'DocUpdate', 'Deferred',
                 'Q&A',
             ],
         );
@@ -117,7 +117,7 @@ describe('QUEST_LOG_TABS catalogue', () => {
         assert.deepEqual(fromEnd, ['mdTrail', 'trail', 'deferred', 'questions']);
 
         const fromStart = QUEST_LOG_TABS.filter(t => t.newestAt === 'start').map(t => t.id);
-        assert.deepEqual(fromStart, ['turns', 'progress', 'overview', 'shortDescription', 'notes', 'openTopics', 'references', 'refresh', 'docUpdate']);
+        assert.deepEqual(fromStart, ['turns', 'progress', 'overview', 'shortDescription', 'notes', 'openTopics', 'references', 'keeper', 'docUpdate']);
     });
 
     test('every tab carries a codicon name for the tab strip', () => {
@@ -155,7 +155,7 @@ describe('questLogLocation', () => {
         ['notes', 'notes/quest-notes.md'],
         ['openTopics', 'open_topics.vscode_extension.md'],
         ['references', 'references.vscode_extension.md'],
-        ['refresh', 'quest_refresh.vscode_extension.md'],
+        ['keeper', 'quest_keeper.vscode_extension.md'],
         ['docUpdate', 'quest_documentation_update.vscode_extension.md'],
         ['deferred', 'deferred.vscode_extension.md'],
         // This host's Q&A journal; decisions.<quest>.md is no tab.

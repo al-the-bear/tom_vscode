@@ -565,7 +565,12 @@ extended while taken, the quests taken in the order of their ids) and a quest
 that already has a specification (a spec root in one of its repositories, up
 to four levels below it) its one product, named after the specification
 folder's `README.md`; a quest with two specification folders is a note and
-gets none, and a repo-based quest's record (in its own repository) is left. A change to an `_ai` format raises `AI_FORMAT_VERSION`
+gets none, and a repo-based quest's record (in its own repository) is left.
+Format version 13 renames each quest's attention notes `quest_refresh.<quest>.md`
+to `quest_keeper.<quest>.md`, removes the old count-based refresh's `questRefresh`
+settings and state from the workspace configuration and the quests' extension
+configurations, and carries its prompt over as the quest keeper's heartbeat
+template `questKeeperHeartbeat.prompt`. A change to an `_ai` format raises `AI_FORMAT_VERSION`
 (`src/utils/aiFormatVersion.ts`) and adds its step to the migration. After a reconcile brings older files
 to another machine, that machine's window opens the page there too (its own
 stamp is behind).

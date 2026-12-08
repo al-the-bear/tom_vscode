@@ -137,13 +137,13 @@ export function questScaffoldFiles(id: string, name: string, date: Date, purpose
         },
         {
             name: `${QUEST_NOTES_FOLDER}/${DEFAULT_QUEST_NOTES_FILE}`,
-            content: `# Quest Notes — ${id}\n\nYour own notes. The assistant does not write here — the quest refresh maintains\n\`deferred.${id}.md\` instead.\n`,
+            content: `# Quest Notes — ${id}\n\nYour own notes. The assistant does not write here — the quest keeper's heartbeat maintains\n\`deferred.${id}.md\` and \`quest_keeper.${id}.md\` instead.\n`,
         },
         { name: `deferred.${id}.md`, content: md(`Standing notes and deferred items — ${name}`, 'Standing notes', 'Deferred implementation steps') },
         { name: `progress.${id}.md`, content: `# Progress — ${id}\n\nChronological record of shipped work, executed todo IDs, and published\nversions. Newest first.\n` },
         { name: `open_topics.${id}.md`, content: md(`${name} — Open Topics`, 'Open Topics') },
         { name: `references.${id}.md`, content: md(`${name} — References`, 'Quest Files', 'Related Quests', 'Key Documents', 'External References') },
-        { name: `quest_refresh.${id}.md`, content: `# Quest Refresh — attention notes (${id})\n\nItems that need your attention and are neither a plain todo nor stable\noverview/notes material. Remove entries once resolved.\n` },
+        { name: `quest_keeper.${id}.md`, content: `# Quest keeper — attention notes (${id})\n\nItems that need your attention and are neither a plain todo nor stable\noverview/notes material. The quest keeper's heartbeat keeps them; remove entries once resolved.\n` },
         { name: `quest_documentation_update.${id}.md`, content: `# Documentation update notes — ${id}\n` },
         { name: `${QUEST_CONFIG_FOLDER}/${sharedExtensionConfigFileName(id)}`, content: `# Per-quest extension settings, the same on every machine (one top-level key per subsystem).\n{}\n` },
     ];

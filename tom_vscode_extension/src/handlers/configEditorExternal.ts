@@ -3,8 +3,7 @@
  * the configuration (configEditorState.ts EXTERNAL_SETTINGS): the timer
  * schedule (the timed requests' store), Telegram (the quest's
  * extension_config files) and Chat questions (the quest's
- * chat-questions.<host>.<quest>.yaml), and the quest's Quest Refresh switch
- * (QuestRefreshStore). Read and saved through the same stores and functions
+ * chat-questions.<host>.<quest>.yaml). Read and saved through the same stores and functions
  * the Status Page uses, so a save from either is the same save.
  */
 
@@ -15,7 +14,6 @@ import { readChatQuestionsConfig, readChatQuestionsLayers, writeChatQuestionsFie
 import { readMachineSection, readQuestSection, writeSectionField } from '../managers/extensionConfigStore';
 import type { QuestSettingId, QuestSettingSource } from '../utils/questSettingsLayers';
 import { updateChatQuestionsSettings, updateTelegramSettings } from './statusPage-handler';
-import { QuestRefreshStore } from '../managers/questRefreshStore';
 import { TimerEngine } from '../managers/timerEngine';
 import { WsPaths } from '../utils/workspacePaths';
 
@@ -35,14 +33,10 @@ export function readConfigEditorExternalValues(): Record<string, unknown> {
     };
     const cq = readChatQuestionsConfig();
     out.chatQuestions = { maxWaitMinutes: cq.maxWaitMinutes, fallbackPrompt: cq.fallbackPrompt };
-    try {
-        const state = QuestRefreshStore.instance.getPanelState('anthropic', WsPaths.getWorkspaceQuestId() || undefined);
-        out.questRefresh = { anthropic: { active: state.active, count: state.count } };
-    } catch { /* no quest refresh store */ }
     return out;
 }
 
-/** Save a setting kept elsewhere into its store; `questRefreshActive`: `{ panel, active }`. */
+/** Save a setting kept elsewhere into its store. */
 export async function saveConfigEditorExternal(id: string, value: unknown): Promise<void> {
     switch (id) {
         case 'timerSchedule': {
@@ -56,11 +50,6 @@ export async function saveConfigEditorExternal(id: string, value: unknown): Prom
         case 'chatQuestions':
             await updateChatQuestionsSettings(value ?? {});
             return;
-        case 'questRefreshActive': {
-            const v = (value ?? {}) as { panel?: unknown; active?: unknown };
-            if (v.panel === 'anthropic') { QuestRefreshStore.instance.setActive('anthropic', !!v.active); }
-            return;
-        }
         default:
             throw new Error(`not a setting kept elsewhere: ${id}`);
     }

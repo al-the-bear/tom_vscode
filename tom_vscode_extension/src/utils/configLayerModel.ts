@@ -49,7 +49,7 @@ export interface ConfigLayer {
     /** What the layer sets (for a quest layer: its `config:` section). */
     content: JsonObject;
     /**
-     * A quest layer's other sections (`telegram`, `questRefresh`, …): the
+     * A quest layer's other sections (`telegram`, `cliServer`, …): the
      * subsystems' own, read-only here, edited on their own pages.
      */
     sections?: JsonObject;

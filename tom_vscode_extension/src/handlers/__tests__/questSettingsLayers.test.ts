@@ -78,7 +78,7 @@ describe('the quest\'s own settings per layer', () => {
         const layers: ConfigLayer[] = [
             { kind: 'defaults', label: 'Defaults', exists: true, writable: false, content: {} },
             { kind: 'root', label: 'Root', file: '/r.json', exists: true, writable: true, content: {} },
-            { kind: 'quest', label: 'Quest', file: '/q.yaml', exists: true, writable: true, content: {}, sections: { telegram: { defaultChatId: 5 }, questRefresh: { panels: {} } } },
+            { kind: 'quest', label: 'Quest', file: '/q.yaml', exists: true, writable: true, content: {}, sections: { telegram: { defaultChatId: 5 }, cliServer: { autostart: true } } },
             { kind: 'questHost', label: 'Quest, this host', file: '/qh.yaml', exists: true, writable: true, content: {} },
         ];
         const writes: Array<[string, string, string, unknown]> = [];
@@ -134,7 +134,7 @@ describe('the quest\'s own settings per layer', () => {
         assert.deepEqual(cells, [['0', false], ['·', false], ['5', true], ['·', false]], 'defaults, root, quest (the winner), quest-host');
         assert.match(chat.querySelector('.key').textContent, /overridden/);
         assert.equal(row('quest:chatQuestions.maxWaitMinutes').querySelector('td.cell.winner').textContent, '10');
-        assert.match(doc.getElementById('body').textContent, /questRefresh/, 'the quest files\' other sections still shown');
+        assert.match(doc.getElementById('body').textContent, /cliServer/, 'the quest files\' other sections still shown');
         assert.ok(!/"defaultChatId": 5/.test(doc.querySelector('.quest-section') ? doc.querySelector('.quest-section').textContent : ''), 'Telegram not shown twice');
         // A host field is not written into the quest layer: its row is blocked there, the host refuses it too.
         assert.match(row('quest:telegram.enabled').querySelector('.actions').textContent, /a field of this host/);

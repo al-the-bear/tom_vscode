@@ -8,7 +8,7 @@
  * runner owes an outcome for. When the run stops, is interrupted or errors
  * before the answer for that dispatch arrives, nobody started the todo — and a
  * todo left `in-progress` says somebody did. It happened twice in consecutive
- * quest refreshes before this existed.
+ * maintenance runs before this existed.
  *
  * So a claim records what it overwrote, and is either:
  *

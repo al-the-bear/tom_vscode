@@ -140,7 +140,7 @@ describe('completion-service.rankFiles', () => {
     });
 
     test('technical quest files', () => {
-        for (const rel of ['history/x.md', 'a/history/b.json', 'config/extension_config.mbp.demo.yaml', 'config/process-state.demo.yaml', 'quest-refresh.yaml',
+        for (const rel of ['history/x.md', 'a/history/b.json', 'config/extension_config.mbp.demo.yaml', 'config/process-state.demo.yaml',
             'telegram.demo.json', 'chat.session.json', 'tool_timings.md', 'last_request_agentsdk.json', 'todos-deleted.demo.todo.yaml', '.hidden.md']) {
             assert.equal(isTechnicalQuestFile(rel), true, rel);
         }

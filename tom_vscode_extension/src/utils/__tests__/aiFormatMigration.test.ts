@@ -15,8 +15,8 @@
  *   FM-4 the raw trail: `current_prompt.*` (now written per session) is deleted, `last_request*` stays (it is
  *        written there), a tool result whose number the session already uses gets the next free number
  *   FM-5 a session record stored as `fork-from-base` is rewritten as `per-prompt`
- *   FM-6 a legacy `quest-refresh.yaml` / `quest-refresh.<host>.<quest>.yaml` is folded into that host's
- *        `config/extension_config.<host>.<quest>.yaml` `questRefresh` section when the section is absent, and removed
+ *   FM-6 a legacy `quest-refresh.yaml` / `quest-refresh.<host>.<quest>.yaml` is removed, and the `questRefresh`
+ *        section leaves the host's `config/extension_config.<host>.<quest>.yaml` (format version 13)
  *   FM-7 the legacy `mcpServer` block of the workspace config is folded (without `autoStart`) into every
  *        quest's `config/extension_config.<quest>.yaml` that exists and has no `mcpServer` section, and removed
  *        (FM-6, FM-7: the config files start where a format version 10 `_ai` has them, the quest folder's top)
@@ -191,14 +191,15 @@ describe('ai format migration', () => {
         assert.equal(JSON.parse(s.read('quests/qa/history/mbp/f.session.json')).mode, 'per-prompt', 'and moved to this host (format version 11)');
     });
 
-    test('FM-6: legacy quest-refresh files folded and removed', () => {
+    test('FM-6: legacy quest-refresh files removed', () => {
         const s = sandbox();
         s.write('quests/qa/quest-refresh.yaml', 'panels:\n  anthropic:\n    count: 2\n');
         s.write('quests/qa/quest-refresh.big.qa.yaml', 'panels:\n  anthropic:\n    count: 5\n');
-        s.write('quests/qa/extension_config.big.qa.yaml', 'questRefresh:\n  panels:\n    anthropic:\n      count: 9\n');
+        s.write('quests/qa/extension_config.big.qa.yaml', 'questRefresh:\n  panels:\n    anthropic:\n      count: 9\ntelegram:\n  enabled: true\n');
         run(s, true);
-        assert.equal(parse(s.read('quests/qa/config/extension_config.mbp.qa.yaml')).questRefresh.panels.anthropic.count, 2);
-        assert.equal(parse(s.read('quests/qa/config/extension_config.big.qa.yaml')).questRefresh.panels.anthropic.count, 9, 'an existing section wins');
+        const big = parse(s.read('quests/qa/config/extension_config.big.qa.yaml'));
+        assert.equal(big.questRefresh, undefined, 'the section goes (format version 13)');
+        assert.equal(big.telegram.enabled, true, 'the other sections stay');
         assert.equal(s.exists('quests/qa/quest-refresh.yaml'), false);
         assert.equal(s.exists('quests/qa/quest-refresh.big.qa.yaml'), false);
     });

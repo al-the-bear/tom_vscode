@@ -35,8 +35,8 @@ export interface TimerGroup {
     owner?: TimerOwner;
 }
 
-/** Why a due slot did not queue a prompt. */
-export type TimedSkipReason = 'run paused' | 'missed' | 'in flight';
+/** Why a due slot did not queue a prompt; `nothing new`: a heartbeat found nothing new since the last. */
+export type TimedSkipReason = 'run paused' | 'missed' | 'in flight' | 'nothing new';
 
 /** What an entry needs for the gate and the slot rule. */
 export interface GatedEntry {

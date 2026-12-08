@@ -67,7 +67,7 @@
 </div>
 <div class="toolbar">
   <button class="ctx-btn-icon" onclick="toggleAddForm()" title="Add to Queue"><span class="codicon codicon-add"></span></button>
-  <button class="ctx-btn-icon" id="addControlItemBtn" onclick="addControlItem()" title="+ Control item: start, pause, interrupt or resume a run (of this window or another open window), silence or unsilence the workspace around a reconcile, notify you, wait (for a todo, a run, a barrier, a time, your Continue), or set a variable, a guideline choice or night mode, proceed a run, refresh the quest, send to another quest — queued at the end of this run; never sent to a model"><span class="codicon codicon-zap"></span></button>
+  <button class="ctx-btn-icon" id="addControlItemBtn" onclick="addControlItem()" title="+ Control item: start, pause, interrupt or resume a run (of this window or another open window), silence or unsilence the workspace around a reconcile, notify you, wait (for a todo, a run, a barrier, a time, your Continue), or set a variable, a guideline choice or night mode, proceed a run, the quest keeper's heartbeat now, send to another quest — queued at the end of this run; never sent to a model"><span class="codicon codicon-zap"></span></button>
   <button class="ctx-btn-icon" id="autoSendBtn" onclick="toggleAutoSend()" title="Auto-Send"><span class="codicon codicon-play"></span></button>
   <button class="ctx-btn-icon" id="autoStartBtn" onclick="toggleAutoStart()" title="Auto-Start (enable auto-send on extension load)"><span class="codicon codicon-rocket"></span></button>
   <button class="ctx-btn-icon" id="autoPauseBtn" onclick="toggleAutoPause()" title="Auto-Pause (pause when queue empties)"><span class="codicon codicon-debug-pause"></span></button>
@@ -124,12 +124,6 @@
   </div>
 </div>
 
-<!-- Orange banner shown while a Quest Refresh dispatch is in flight, so a
-     paused/idle-looking queue reads as "intentionally busy" rather than stuck.
-     Hidden by default; main.js toggles it from state.questRefreshActive. -->
-<div id="questRefreshBanner" role="status" style="display:none;margin:6px 0;padding:8px 12px;border-radius:4px;background:#b5730a;color:#fff;font-size:0.9em;font-weight:600;">
-  🔄 Quest refresh is running… configure in the Extension Status Page
-</div>
 <!-- The workspace silence of a control item (vscimpb187): who silenced it and since when, and Lift silence. main.js shows it from state.silence. -->
 <div id="silenceBanner" class="silence-banner" role="status" style="display:none;">
   <span class="codicon codicon-mute"></span> <span id="silenceBannerText"></span>

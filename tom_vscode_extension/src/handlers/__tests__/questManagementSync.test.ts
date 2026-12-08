@@ -48,7 +48,7 @@ const put = (file: string, text: string): void => { fs.mkdirSync(path.dirname(fi
 
 function machine(name: string): string {
     const ai = path.join(SANDBOX, name, '_ai');
-    put(path.join(ai, '.gitignore'), 'quests/*/quest_refresh.*.md\n');
+    put(path.join(ai, '.gitignore'), 'quests/*/quest_keeper.*.md\n');
     put(path.join(ai, 'quests', 'fq', 'overview.fq.md'), '# fq\n');
     return ai;
 }

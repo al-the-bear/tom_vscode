@@ -427,11 +427,6 @@
         if (!owner.path) { openExternalOverlay(owner.id); return; }
         var start = ownerStart(owner);
         var options = {};
-        if (owner.overlay === 'questRefresh') {
-            // The quest's switch and count come from its store, the interval and prompt from the layer.
-            var qr = ((state.externalValues || {}).questRefresh || {}).anthropic || {};
-            start = { anthropic: Object.assign({}, start || {}, { active: !!qr.active, count: qr.count }) };
-        }
         if (owner.overlay === 'llmConfigurations') { options.availableTools = (window.__INIT__ && window.__INIT__.availableLlmTools) || []; }
         if (owner.overlay === 'structured') { options.schema = owner.schema || {}; }
         var src = owner.source || {};

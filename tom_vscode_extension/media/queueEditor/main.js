@@ -234,9 +234,6 @@ let currentContext = __INITIAL__.context || { quest: '', role: '', activeProject
 let runContexts = (__INITIAL__.runContexts && typeof __INITIAL__.runContexts === 'object') ? __INITIAL__.runContexts : {};
 /* The guideline picker's sections and shared levels (gsel5, services/aspectPickerState.ts): quest default, window, roles. */
 let aspectState = (__INITIAL__.aspects && typeof __INITIAL__.aspects === 'object') ? __INITIAL__.aspects : null;
-// Whether a Quest Refresh dispatch is in flight — drives the orange banner
-// between the queue header and the first item.
-let questRefreshActive = __INITIAL__.questRefreshActive === true;
 // The workspace silence (vscimpb187): its banner text, '' when the workspace is not silenced.
 let silenceText = typeof __INITIAL__.silence === 'string' ? __INITIAL__.silence : '';
 let detailsExpanded = {};
@@ -407,7 +404,6 @@ window.addEventListener('message', e => {
       currentContext = msg.context || { quest: '', role: '', activeProjects: [] };
       runContexts = (msg.runContexts && typeof msg.runContexts === 'object') ? msg.runContexts : {};
       applyRunSettings();
-      questRefreshActive = msg.questRefreshActive === true;
       silenceText = typeof msg.silence === 'string' ? msg.silence : '';
       renderCompactionPickers(msg.compactionPickers);
       renderNightMode(msg.nightMode === true);
@@ -552,12 +548,6 @@ function openChatVariables() {
   vscode.postMessage({ type: 'openChatVariablesEditor', run: settingsRun() });
 }
 
-function updateQuestRefreshBanner() {
-  const banner = document.getElementById('questRefreshBanner');
-  if (!banner) { return; }
-  banner.style.display = questRefreshActive ? 'block' : 'none';
-}
-
 /** The silence banner (vscimpb187): `Silenced by <quest>/<run> since <time>` with Lift silence, while the workspace is silenced. */
 function updateSilenceBanner() {
   const banner = document.getElementById('silenceBanner');
@@ -575,7 +565,6 @@ function liftSilence() { vscode.postMessage({ type: 'liftSilence' }); }
 function addControlItem() { vscode.postMessage({ type: 'addControlItem', run: selectedRun }); }
 
 function render() {
-  updateQuestRefreshBanner();
   updateSilenceBanner();
   const btn = document.getElementById('autoSendBtn');
   btn.innerHTML = autoSend ? '<span class="codicon codicon-debug-pause"></span>' : '<span class="codicon codicon-play"></span>';

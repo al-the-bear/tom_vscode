@@ -40,6 +40,13 @@ export const MISSED_SLOT_GRACE_MS = 120_000;
 /** Whether a run's queue is paused: a slot due then is skipped (DP-201). */
 export type RunPausedCheck = (run: string) => boolean;
 
+/**
+ * What an entry of a kind other than `prompt` does when its slot is due (the gates and the paused run already
+ * passed): `queued` — it queued its item; `nothing new` / `in flight` — it queued nothing, the slot is recorded as
+ * skipped for that reason.
+ */
+export type TimedKindHandler = (entry: TimedRequest, now: Date, slotAt: Date) => Promise<'queued' | 'nothing new' | 'in flight'>;
+
 // ============================================================================
 // Singleton
 // ============================================================================
@@ -56,6 +63,8 @@ export class TimerEngine {
     private _runPaused: RunPausedCheck = (run) => {
         try { return !PromptQueueManager.instance.runQueueSettings(run).autoSend; } catch { return false; }
     };
+    /** The handlers of the entry kinds that are not plain prompts (the quest keeper's heartbeat). */
+    private readonly _kindHandlers = new Map<string, TimedKindHandler>();
     private _timer?: ReturnType<typeof setInterval>;
     private _tickCount = 0;
 
@@ -268,6 +277,12 @@ export class TimerEngine {
         return result;
     }
 
+    /** Register what an entry of `kind` does when due; answers the unregister function. */
+    setKindHandler(kind: Exclude<TimedRequest['kind'], 'prompt' | 'repeated-todos' | undefined>, handler: TimedKindHandler): () => void {
+        this._kindHandlers.set(kind, handler);
+        return () => { if (this._kindHandlers.get(kind) === handler) { this._kindHandlers.delete(kind); } };
+    }
+
     /** How the engine learns that a run's queue is paused (tests; the default reads the queue manager). */
     setRunPausedCheck(check: RunPausedCheck): void {
         this._runPaused = check;
@@ -346,10 +361,29 @@ export class TimerEngine {
                 this.recordSkip(entry, now, slot.slotAt, 'run paused');
                 continue;
             }
+            const handler = entry.kind ? this._kindHandlers.get(entry.kind) : undefined;
+            if (entry.kind && entry.kind !== 'prompt') {
+                if (!handler) { logTimed(`Entry ${label} skipped: no handler for its kind ${entry.kind}`); continue; }
+                if (await this.runKindHandler(entry, handler, now, slot.slotAt)) { fired++; }
+                continue;
+            }
             logTimed(`Entry ${label}: mode=${entry.scheduleMode} — due, firing into run ${entry.run}`);
             if (await this.fire(entry, now, slot.slotAt)) { fired++; }
         }
         return fired;
+    }
+
+    /** A due entry of a handled kind: its handler decides; queued counts as sent, else the slot is recorded as skipped. */
+    private async runKindHandler(entry: TimedRequest, handler: TimedKindHandler, now: Date, slotAt: Date): Promise<boolean> {
+        let outcome: 'queued' | 'nothing new' | 'in flight';
+        try { outcome = await handler(entry, now, slotAt); } catch (err) { logTimedError(`${entry.kind} entry ${entry.id}`, err); return false; }
+        if (outcome !== 'queued') { this.recordSkip(entry, now, slotAt, outcome); return false; }
+        entry.lastSlotAt = slotAt.toISOString();
+        entry.lastSentAt = now.toISOString();
+        entry.sentCount = (entry.sentCount ?? 0) + 1;
+        this.saveEntries();
+        this._onDidChange.fire();
+        return true;
     }
 
     /** The slot of `entry` due at `now`: none, due, or missed (utils/timerGroups.ts intervalSlot). */

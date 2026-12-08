@@ -2,8 +2,8 @@
 /**
  * The configuration sub-editors the Tom AI Configuration editor opens as overlays (media/configEditor/main.js),
  * once the Status Page's configuration sections: the timer schedule, the executables, the bridge binary path, the
- * commandlines, the favorites, the LLM configurations, the Anthropic configurations, Telegram, Chat questions, Quest
- * Refresh, and a structured editor for a list of records or a map driven by its JSON schema.
+ * commandlines, the favorites, the LLM configurations, the Anthropic configurations, Telegram, Chat questions,
+ * and a structured editor for a list of records or a map driven by its JSON schema.
  *
  * Each is `TomSubEditors.<name>(root, value, options)`: it renders into `root` (its own buttons included), keeps
  * its state there, listens on `root` only (no inline handlers, no ids of the document), and answers
@@ -502,7 +502,7 @@
         return { getValue: function () { sync(); return clone(configs); } };
     }
 
-    // ── Telegram, Chat questions, Quest Refresh ───────────────────────────
+    // ── Telegram, Chat questions ──────────────────────────────────────────
 
     /** Telegram (the quest's files): enabled, chat id, allowed user ids, bot token variable, poll interval. */
     function telegram(root, value) {
@@ -537,43 +537,6 @@
                     maxWaitMinutes: parseInt(root.querySelector('.sp-cq-maxWaitMinutes').value || '0', 10),
                     fallbackPrompt: root.querySelector('.sp-cq-fallbackPrompt').value || '',
                 };
-            },
-        };
-    }
-
-    /**
-     * Quest Refresh per panel (`questRefresh.<panel>`: prompt interval and refresh prompt) with the quest's own
-     * Active switch. `value`: `{ anthropic: { promptInterval, refreshPrompt, active, count } }`.
-     * `options.onActiveChange(panel, active)`: the switch saves at once (the Status Page); without it `getValue()`
-     * carries `active` per panel.
-     */
-    function questRefresh(root, value, options) {
-        options = options || {};
-        var panels = [['anthropic', 'Anthropic']];
-        var v = value || {};
-        root.innerHTML = panels.map(function (p) {
-            var d = v[p[0]] || {};
-            return '<div class="sp-settings-group" data-qr-panel="' + p[0] + '"><div class="sp-settings-row"><strong style="min-width:90px">' + p[1] + '</strong>'
-                + '<label style="font-size:12px;display:inline-flex;align-items:center;gap:3px"><input type="checkbox" class="sp-qr-active"' + (d.active ? ' checked' : '') + '> Active for this quest</label>'
-                + (d.count !== undefined ? '<span style="font-size:11px;opacity:0.7">count: ' + esc(d.count) + '</span>' : '') + '</div>'
-                + '<div class="sp-settings-row"><label>Prompt interval:</label><input type="number" class="sp-qr-interval" value="' + esc(d.promptInterval ?? 0) + '" min="0" step="1" style="width:80px"></div>'
-                + '<div class="sp-settings-row"><label style="align-self:flex-start">Refresh prompt:</label><textarea class="sp-qr-prompt" rows="3" style="flex:1;min-width:200px">' + esc(d.refreshPrompt || '') + '</textarea></div></div>';
-        }).join('');
-        root.addEventListener('change', function (event) {
-            if (!event.target.classList.contains('sp-qr-active') || !options.onActiveChange) { return; }
-            options.onActiveChange(event.target.closest('[data-qr-panel]').getAttribute('data-qr-panel'), event.target.checked);
-        });
-        return {
-            getValue: function () {
-                var out = {};
-                root.querySelectorAll('[data-qr-panel]').forEach(function (g) {
-                    out[g.getAttribute('data-qr-panel')] = {
-                        promptInterval: parseInt(g.querySelector('.sp-qr-interval').value || '0', 10),
-                        refreshPrompt: String(g.querySelector('.sp-qr-prompt').value || ''),
-                        active: g.querySelector('.sp-qr-active').checked,
-                    };
-                });
-                return out;
             },
         };
     }
@@ -857,7 +820,7 @@
 
     window.TomSubEditors = {
         schedule: schedule, executables: executables, binaryPath: binaryPath, commandlines: commandlines, favorites: favorites,
-        llmConfigurations: llmConfigurations, anthropicConfigurations: anthropicConfigurations, telegram: telegram, chatQuestions: chatQuestions, questRefresh: questRefresh, structured: structured,
+        llmConfigurations: llmConfigurations, anthropicConfigurations: anthropicConfigurations, telegram: telegram, chatQuestions: chatQuestions, structured: structured,
         normaliseSlot: normaliseSlot,
     };
 })();

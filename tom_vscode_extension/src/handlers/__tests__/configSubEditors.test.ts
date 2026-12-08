@@ -10,7 +10,7 @@
  *   SE-2 the components are the configuration editor's: the Status Page no longer mounts or loads them
  *   SE-3 the configuration editor: an overlay's row opens the component on the target layer's value (else the
  *        effective one), Save posts saveOverlay, the host writes the value into the target layer (checked against
- *        the schema; LLM configurations normalised; Quest Refresh split into the key and the quest's switch), the
+ *        the schema; LLM configurations normalised), the
  *        overlay closes and the row shows the saved value as JSON; a refusal stays in the overlay; the structured
  *        overlay for a list of records and a map; the settings kept elsewhere saved into their stores; only
  *        registered overlays and settings are written
@@ -141,7 +141,7 @@ describe('the configuration sub-editors', () => {
         click(w, lr2.querySelector('[data-se="deleteConfig"]'));
         assert.deepEqual(llm2.getValue().map((c: { id: string }) => c.id), ['c2'], 'without a host: removed here');
 
-        // Telegram, Chat questions, Quest Refresh.
+        // Telegram, Chat questions.
         const tr = root();
         const tg = E.telegram(tr, { enabled: true, defaultChatId: 5, allowedUserIds: [1, 2], botTokenEnv: 'TOK', pollIntervalMs: 2000 });
         set(tr.querySelector('.sp-tg-allowedUserIds'), '7, x, 9');
@@ -149,14 +149,6 @@ describe('the configuration sub-editors', () => {
         const qr = root();
         const cq = E.chatQuestions(qr, { maxWaitMinutes: 3, fallbackPrompt: 'later' });
         assert.deepEqual(cq.getValue(), { maxWaitMinutes: 3, fallbackPrompt: 'later' });
-        const rr = root();
-        const switches: unknown[] = [];
-        const ref = E.questRefresh(rr, { anthropic: { promptInterval: 4, refreshPrompt: 'Refresh', active: false, count: 2 } }, { onActiveChange: (p: string, a: boolean) => switches.push([p, a]) });
-        assert.match(rr.textContent, /count: 2/);
-        const active = rr.querySelector('.sp-qr-active');
-        active.checked = true; change(w, active);
-        assert.deepEqual(switches, [['anthropic', true]]);
-        assert.deepEqual(ref.getValue(), { anthropic: { promptInterval: 4, refreshPrompt: 'Refresh', active: true } });
 
         // The structured editor: a list of records (fields by the schema, required marked, enum, reorder) ...
         const items = { type: 'object', required: ['model'], properties: { model: { type: 'string', title: 'Model' }, tier: { type: 'string', enum: ['a', 'b'] }, price: { type: 'number' }, tags: { type: 'array', items: { type: 'string' } }, on: { type: 'boolean' } } };
@@ -187,7 +179,7 @@ describe('the configuration sub-editors', () => {
     test('SE-2: the components are the configuration editor\'s', () => {
         // The Status Page's configuration sections are gone (the editor holds them): it neither mounts nor loads them.
         const handler = read('src', 'handlers', 'statusPage-handler.ts');
-        for (const m of ['schedule', 'executables', 'binarypath', 'commandlines', 'favorites', 'llmconfigs', 'telegram', 'chatQuestions', 'questRefresh']) {
+        for (const m of ['schedule', 'executables', 'binarypath', 'commandlines', 'favorites', 'llmconfigs', 'telegram', 'chatQuestions']) {
             assert.doesNotMatch(handler, new RegExp(`id="sp-${m}-(init|editor)"`), `${m}: no mount point on the Status Page`);
         }
         assert.doesNotMatch(handler, /readMediaText\('shared', 'configSubEditors\.js'\)/);
@@ -203,13 +195,13 @@ describe('the configuration sub-editors', () => {
             anthropic: { modelPrices: [{ model: 'claude-x', inputPerMTok: 3, outputPerMTok: 15 }] },
         };
         const layers = (): ConfigLayer[] => [
-            { kind: 'defaults', label: 'Defaults', exists: true, writable: false, content: { questRefresh: { anthropic: { promptInterval: 0, refreshPrompt: 'Default prompt' } } } },
+            { kind: 'defaults', label: 'Defaults', exists: true, writable: false, content: {} },
             { kind: 'root', label: 'Root', file: '/r/.tom/x.json', exists: true, writable: true, content: rootContent },
             { kind: 'workspace', label: 'Workspace folder', file: '/r/ws/.tom/x.json', exists: true, writable: true, content: {} },
         ];
         const writes: Array<[WritableConfigLayer, ConfigLayerEdit]> = [];
         const external: Array<[string, unknown]> = [];
-        const externalValues = { timerSchedule: [], telegram: { enabled: true, defaultChatId: 4, allowedUserIds: [], botTokenEnv: 'T', pollIntervalMs: 3000 }, chatQuestions: { maxWaitMinutes: 2, fallbackPrompt: 'x' }, questRefresh: { anthropic: { active: true, count: 3 } } };
+        const externalValues = { timerSchedule: [], telegram: { enabled: true, defaultChatId: 4, allowedUserIds: [], botTokenEnv: 'T', pollIntervalMs: 3000 }, chatQuestions: { maxWaitMinutes: 2, fallbackPrompt: 'x' } };
         const model: ConfigEditorModel = {
             layers, describe: () => describeConfig(layers(), REAL), schema: () => REAL, standalone: () => false,
             write: (layer, edit) => { writes.push([layer, edit]); },
@@ -251,18 +243,7 @@ describe('the configuration sub-editors', () => {
         handleConfigEditorMessage({ type: 'refresh' }, model, host); deliver();
         assert.deepEqual(JSON.parse(row('bridge.executables.tool').querySelector('textarea.json-view').value), {});
 
-        // Quest Refresh in the workspace layer: starts from the effective value (taken over) and the quest's switch.
         handleConfigEditorMessage({ type: 'setLayer', layer: 'workspace' }, model, host); deliver();
-        click(w, row('questRefresh.anthropic.refreshPrompt').querySelector('[data-action="openEditor"]'));
-        assert.match(ov().querySelector('.ce-overlay-where').textContent, /Workspace folder \(it starts from the value of Defaults, taken over on Save\)/);
-        assert.equal(ov().querySelector('.sp-qr-prompt').value, 'Default prompt');
-        assert.equal(ov().querySelector('.sp-qr-active').checked, true, 'the quest\'s switch');
-        set(ov().querySelector('.sp-qr-interval'), '7');
-        ov().querySelector('.sp-qr-active').checked = false;
-        click(w, ov().querySelector('[data-overlay="save"]'));
-        pump();
-        assert.deepEqual(writes.pop(), ['workspace', { op: 'set', path: ['questRefresh', 'anthropic'], value: { promptInterval: 7, refreshPrompt: 'Default prompt' } }]);
-        assert.deepEqual(external.pop(), ['questRefreshActive', { panel: 'anthropic', active: false }]);
 
         // The structured overlay, a list of records: a missing required field is refused in the overlay.
         click(w, row('anthropic.modelPrices').querySelector('[data-action="openEditor"]'));

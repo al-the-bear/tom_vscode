@@ -98,6 +98,13 @@ export interface SendToChatConfig {
      * `extension_config.<quest>.yaml` (the quest winning); the Prompt Queue
      * panel's toggle is the quest's `enabled`.
      */
+    /**
+     * The quest keeper's heartbeat (services/questKeeperHeartbeat.ts): its
+     * prompt template — `${quest}`, `${heartbeatSessions}` (the session live
+     * trails written since the last heartbeat); the status check is appended.
+     * Unset: the built-in template.
+     */
+    questKeeperHeartbeat?: { prompt?: string };
     questKeeperNotifications?: {
         /** All of them. Default on. */
         enabled?: boolean;
@@ -521,17 +528,6 @@ export interface SendToChatConfig {
     userConfigPath?: string;
 
     /**
-     * Quest Refresh — an automatic "refresh prompt" that fires every *N* prompts
-     * to run maintenance work off the recent trail (update the overview, prune
-     * todos, maintain the deferred list). Global (shared across quests); the per-quest
-     * activation checkbox and the prompt counter live in
-     * `_ai/quests/{questId}/quest-refresh.{hostname}.{questId}.yaml` (see
-     * `QuestRefreshStore`), not here. Read via {@link getQuestRefreshSettings}
-     * which applies defaults.
-     */
-    questRefresh?: QuestRefreshConfig;
-
-    /**
      * The prompt template of the PROCESS view's Proceed button (`proceed`),
      * the only move that runs anything, edited in the process template
      * editor. Not set: its default (`DEFAULT_PROCESS_ACTION_TEMPLATES` in
@@ -566,27 +562,6 @@ export interface SendToChatConfig {
      */
     assistPrompts?: AssistPromptsSection;
 
-}
-
-/**
- * On-disk shape of the Quest Refresh config block. One sub-block per chat
- * transport. All fields optional; {@link getQuestRefreshSettings} resolves them
- * against defaults.
- */
-export interface QuestRefreshConfig {
-    anthropic?: QuestRefreshPanelConfig;
-}
-
-/** Per-panel Quest Refresh configuration. Global (shared across quests). */
-export interface QuestRefreshPanelConfig {
-    /** Number of prompts between refreshes. `0` (default) ⇒ never auto-refresh. */
-    promptInterval?: number;
-    /**
-     * The refresh prompt text dispatched through the panel's transport. On the
-     * anthropic panel `${refreshSessions}` becomes the list of session live
-     * trails written since the last refresh (appended when absent).
-     */
-    refreshPrompt?: string;
 }
 
 /**
@@ -697,35 +672,6 @@ export function getMcpServerSettings(
         ...(asMcpToolsMode(mcp?.toolsMode) ? { toolsMode: asMcpToolsMode(mcp?.toolsMode) } : {}),
         toolsEnabled: mcp?.toolsEnabled !== false,
         enabledTools: Array.isArray(mcp?.enabledTools) ? mcp.enabledTools : [],
-    };
-}
-
-/** Panel keys for Quest Refresh — one per chat transport. */
-export type QuestRefreshPanel = 'anthropic';
-
-/** Fully-resolved per-panel Quest Refresh settings with defaults applied. */
-export interface ResolvedQuestRefreshPanel {
-    /** `0` ⇒ never auto-refresh. */
-    promptInterval: number;
-    refreshPrompt: string;
-}
-
-/**
- * Resolve the Quest Refresh settings for a single panel from a (possibly
- * partial / absent) config, applying defaults (`promptInterval: 0`,
- * `refreshPrompt: ''`). The single source of truth for the global half of the
- * Quest Refresh state — the per-quest `active` flag + prompt counter live in
- * `QuestRefreshStore`, not here.
- */
-export function getQuestRefreshSettings(
-    config: SendToChatConfig | null | undefined,
-    panel: QuestRefreshPanel,
-): ResolvedQuestRefreshPanel {
-    const block = config?.questRefresh?.[panel];
-    const interval = block?.promptInterval;
-    return {
-        promptInterval: typeof interval === 'number' && interval > 0 ? Math.floor(interval) : 0,
-        refreshPrompt: typeof block?.refreshPrompt === 'string' ? block.refreshPrompt : '',
     };
 }
 

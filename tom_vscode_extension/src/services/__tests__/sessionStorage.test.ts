@@ -150,7 +150,7 @@ describe('per-session storage', () => {
         for (const rel of [`${s}/live-trail.md`, `${h}/sessions/walk/live-trail.md`, `${h}/sessions/walk/trail/tool_results/t1.json`,
             `${h}/sessions/.storage-version`, `${h}/sessions/walk/rawTurns.json`, `${h}/sessions/walk/session-todos.todo.yaml`,
             'quests/q/history/compacted_history.md', 'quests/q/history/history.json', 'quests/q/history/history.md',
-            'quests/q/history/history.watermark.json', 'quests/q/quest_refresh.q.md']) {
+            'quests/q/history/history.watermark.json', 'quests/q/quest_keeper.q.md']) {
             assert.equal(ignored(rel), true, `ignored: ${rel}`);
         }
     });

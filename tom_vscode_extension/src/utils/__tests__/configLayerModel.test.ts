@@ -111,7 +111,7 @@ function fill(t: Tree): void {
     write(t.rootFile, { probe: { root: 'root', ws: 'root', quest: 'root', host: 'root', settings: 'root' }, todo: { defaultColumns: ['r1', 'r2'] }, rootOnly: 1 });
     if (t.wsFile !== t.rootFile) { write(t.wsFile, { probe: { ws: 'ws', quest: 'ws', host: 'ws', settings: 'ws' }, wsOnly: true }); }
     write(t.questFile, { telegram: { defaultChatId: 7 }, config: { probe: { quest: 'quest', host: 'quest', settings: 'quest' } } });
-    write(t.hostFile, { questRefresh: { panels: { a: 1 } }, config: { probe: { host: 'host', settings: 'host' } } });
+    write(t.hostFile, { cliServer: { autostart: true }, config: { probe: { host: 'host', settings: 'host' } } });
 }
 /** The VS Code setting `tomAi.probe.settings`, set explicitly. */
 const SETTINGS = Object.fromEntries([['probe.settings', 'settings']]);
@@ -166,7 +166,7 @@ describe('the layer model of the configuration', () => {
         assert.equal(view('trail.summary.promptsFilePattern').winner, 'defaults', 'a schema key only the defaults set');
         assert.deepEqual(view('todo.defaultColumns').effective, ['r1', 'r2']);
         assert.deepEqual(layers.find((l) => l.kind === 'quest')?.sections, { telegram: { defaultChatId: 7 } }, 'the subsystem sections, read-only');
-        assert.deepEqual(layers.find((l) => l.kind === 'questHost')?.sections, { questRefresh: { panels: { a: 1 } } });
+        assert.deepEqual(layers.find((l) => l.kind === 'questHost')?.sections, { cliServer: { autostart: true } });
         const fromQuestFiles = views.filter((v) => v.values.some((x) => (x.layer === 'quest' || x.layer === 'questHost') && x.set)).map((v) => v.key);
         assert.deepEqual(fromQuestFiles.sort(), ['probe.host', 'probe.quest', 'probe.settings'], 'the subsystem sections are no configuration keys');
         assert.equal(layers.find((l) => l.kind === 'settings')?.writable, false);

@@ -32,8 +32,8 @@
  *     you press Continue);
  *   - the acting kinds (vscimpb188): `set-variable` (a chat variable of a run),
  *     `set-aspect` (a guideline choice of the window), `night-mode` (on / off),
- *     `proceed` (a Proceed of a run's process), `quest-refresh` (the quest
- *     refresh now), `send-to-quest` (an item delivered to another quest's
+ *     `proceed` (a Proceed of a run's process), `heartbeat` (the quest
+ *     keeper's heartbeat now), `send-to-quest` (an item delivered to another quest's
  *     window now, as tomAi_sendItemToQuest delivers it). A `quest` names
  *     another open window of this machine (`*`: every open window, for
  *     set-aspect and night-mode).
@@ -55,7 +55,7 @@ import { normalizeRun } from './processRuns';
 export const QUEUE_CONTROL_KINDS = [
     'process-move', 'run-start', 'run-pause', 'run-interrupt', 'run-resume', 'silence', 'unsilence', 'notify',
     'wait-todo', 'wait-run', 'barrier', 'wait-time', 'wait-user',
-    'set-variable', 'set-aspect', 'night-mode', 'proceed', 'quest-refresh', 'send-to-quest',
+    'set-variable', 'set-aspect', 'night-mode', 'proceed', 'heartbeat', 'send-to-quest',
 ] as const;
 export type QueueControlKind = typeof QUEUE_CONTROL_KINDS[number];
 
@@ -143,7 +143,7 @@ const FIELDS: Record<QueueControlKind, ReadonlyArray<keyof QueueControl>> = {
     'set-aspect': ['quest', 'aspect', 'choice'],
     'night-mode': ['quest', 'on'],
     proceed: ['quest', 'run'],
-    'quest-refresh': [],
+    heartbeat: [],
     'send-to-quest': ['quest', 'send'],
 };
 /* eslint-enable @typescript-eslint/naming-convention */
@@ -352,7 +352,12 @@ export function parseProcessMoveSpec(raw: unknown): ProcessMoveSpec | undefined 
  * `move`), else the older `process-move` key. Answers the control and, for a
  * process move, its spec (which the item keeps in `processMove`).
  */
+/** Control kinds an entry file of an earlier build may hold, read as today's (format version 13: the heartbeat replaced it). */
+const LEGACY_CONTROL_KINDS: Readonly<Record<string, QueueControlKind>> = { 'quest-refresh': 'heartbeat' };
+
 export function readStoredControl(control: unknown, legacyProcessMove: unknown): { control?: QueueControl; processMove?: ProcessMoveSpec } {
+    const legacyKind = typeof control === 'object' && control !== null ? LEGACY_CONTROL_KINDS[String((control as { kind?: unknown }).kind)] : undefined;
+    if (legacyKind) { control = { ...(control as Record<string, unknown>), kind: legacyKind }; }
     if (typeof control === 'object' && control !== null && isQueueControlKind((control as { kind?: unknown }).kind)) {
         const c = control as Record<string, unknown>;
         if (c.kind === 'process-move') {
@@ -415,7 +420,7 @@ export function controlLabel(control: QueueControl): string {
             case 'set-aspect': return `SET ASPECT ${control.aspect ?? ''} = ${control.choice || '(inherited)'}${windowsOf(control)}`;
             case 'night-mode': return `NIGHT MODE ${control.on ? 'ON' : 'OFF'}${windowsOf(control)}`;
             case 'proceed': return `PROCEED RUN ${target(control)}`;
-            case 'quest-refresh': return 'QUEST REFRESH';
+            case 'heartbeat': return 'HEARTBEAT';
             case 'send-to-quest': return `SEND TO ${control.quest ?? ''}`;
         }
     })();
@@ -448,7 +453,7 @@ export function controlText(control: QueueControl): string {
         case 'set-aspect': return `✎ set guideline choice ${control.aspect ?? ''} = ${control.choice || '(inherited)'}${control.quest === ALL_WINDOWS ? ' in every open window' : control.quest ? ` in the window of ${control.quest}` : ''}`;
         case 'night-mode': return `🌙 night mode ${control.on ? 'on' : 'off'}${control.quest === ALL_WINDOWS ? ' in every open window' : control.quest ? ` in the window of ${control.quest}` : ''}`;
         case 'proceed': return `▶ proceed: the process of ${run} moves on`;
-        case 'quest-refresh': return '↻ refresh the quest (the refresh prompt now)';
+        case 'heartbeat': return '♥ the quest keeper\'s heartbeat now';
         case 'send-to-quest': return `➜ send to ${control.quest ?? ''}: ${String(control.send?.text ?? (control.send?.todo ? `todo ${String(control.send.todo)}` : control.send?.group ? `group ${String(control.send.group)}` : 'a control item')).split('\n')[0]}`;
     }
 }

@@ -196,8 +196,6 @@ private async dispatchStage(
   expandedText: string,
   resolved: ReturnType<typeof this.resolveStageTransport>,   // profile, configuration, session, iteration key
   stageForAnswer: { answerText?: string } | undefined,       // the item / pre-prompt / follow-up that takes the answer
-  skipQuestRefresh = true,
-  propagateAnswer = true,
 ): Promise<{ answerText: string; superseded?: true }>
 ```
 
@@ -269,9 +267,7 @@ non-built-in subset (with any leading `custom.` stripped) to
   `_propagateDirectAnswer(result.text)` after every `sendMessage`. That parses
   `responseValues` out of the free-form text (`extractResponseValuesFromText`)
   and propagates with `source: 'anthropic'`. `dispatchStage` runs once per
-  stage/repeat, so every final answer is analyzed by construction. The
-  internal Quest Refresh dispatch passes `propagateAnswer = false`: its
-  maintenance answer sets nothing.
+  stage/repeat, so every final answer is analyzed by construction.
 
 ### 4.10 Queue editor UI — `queueEditor-handler.ts`
 
@@ -504,8 +500,7 @@ The direct transport reads its key only from `process.env[anthropic.apiKeyEnvVar
 - The queue editor shows each line as a **No API key** chip at the top of the item, right under its header (the interruption chip of a send that did not complete sits beside it), with the yellow `warned` border.
 - The profile pickers — the ANTHROPIC/LLM subpanel's and the queue editor's (§4.15) — label such a profile `(no API key)` (`profileKeyStates`).
 - **The stage is not sent.** `dispatchStage` runs the same check (`stageKeyRefusal`) for the stage it is about to send, before its session is made or anything leaves, and throws the transport's own no-key failure with the cause. The error path then treats it as a failed send — **not retried** (see *Backoff retry* in §4.18): `_markItemError` recognises the failure (`isMissingApiKeyFailure`) and sends the item to `error` at once, its `error` naming the stages and the fix (`missingApiKeyFailureText`); the user is told (`notifyUserLive`: Telegram when configured, else a VS Code message), the same text at most once in ten minutes. Auto-send stays on, so items on other profiles keep running.
-- **Process items do not count.** An item with `processItem: true` (meta `process-item`, vscimpb97) — the prompt Proceed queues for a position, its process-move marker, and what a step's agent queues with `tomAi_addQueueItem {processItem: true}` (the system prompt of a Proceed run asks for it) — is a process step's own work: its main stage neither counts toward the Quest Refresh interval nor runs a refresh that is due (`runMainStageWithRefresh` with `counts: false`); the refresh waits for the next stage that counts. The queue editor marks it `[process item]`.
-- **A due Quest Refresh waits.** The main stage's refresh pre-step (`runMainStageWithRefresh`) asks the same check first (`stageRefused`): a stage that would be refused runs no refresh and does not count toward the interval, so the refresh is neither refused on the same profile nor spent — it stays due for the next stage that can be sent.
+- **Process items.** An item with `processItem: true` (meta `process-item`, vscimpb97) — the prompt Proceed queues for a position, its process-move marker, and what a step's agent queues with `tomAi_addQueueItem {processItem: true}` (the system prompt of a Proceed run asks for it) — is a process step's own work: the todos its walk completes reach the quest keeper as one what-changed prompt at its end, not one by one (handlers/whatChangedLive.ts, DP-202). The queue editor marks it `[process item]`.
 - **One read.** The check, the warnings, the pickers' marks, the dispatch and the direct send itself (`AnthropicHandler.getClient`) all take the variable's name from the config file as it is now (`loadSendToChatConfig()`), so a hand edit of `anthropic.apiKeyEnvVar` changes all of them at once, without a reload. `TomAiConfiguration`, which serves every other section, follows the file the same way: each read compares the file's stat with the one its copy was built from and parses it again when it changed (`src/utils/tomAiConfiguration.ts`).
 
 The message names the fix: the key has to be in the environment VS Code was **launched** with; "Developer: Reload Window" restarts the extension host from the same main process and does not refresh it, so VS Code must be quit and started again.
@@ -948,28 +943,17 @@ logic is pure and unit-tested in
   The sending label splits into **`SENDING <KIND> (PAUSED)`** (iteration still running)
   vs **`PAUSED <KIND>`** (idle).
 
-- **Quest-refresh running banner.** While a Quest Refresh prompt is being
-  dispatched — from either the queue's own refresh step or an interactive send —
-  `QuestRefreshService` exposes `isRefreshing` and fires `onDidChangeRefreshing`.
-  The queue editor subscribes and paints an orange banner between the queue
-  header and the first item, so a refresh-induced pause reads as intentional
-  rather than stuck. `isRefreshing` is set only when there is an actual refresh
-  prompt to dispatch (the blank trim-and-reset case stays instant) and cleared in
-  the `finally`, so a failed refresh never leaves the banner stuck on.
-
-- **What a refresh reads and trims.** Every Anthropic session keeps its own live
-  trail (`history/<host>/sessions/<session>/live-trail.md`). The Anthropic refresh
-  prompt gets the list of the session trails written since the last refresh,
+- **What the heartbeat reads and trims.** Every Anthropic session keeps its own live
+  trail (`history/<host>/sessions/<session>/live-trail.md`). While the quest's
+  heartbeat group is on, a session's trail keeps up to `HEARTBEAT_TRAIL_BLOCKS` (40)
+  prompt blocks beyond the base five, the prompts since the last heartbeat. The
+  heartbeat prompt lists the session trails written since the last heartbeat,
   newest first, with their workspace-relative paths and last-write times
-  (`sessionLiveTrailsSince` in `services/sessionStorage.ts`, formatted by
-  `utils/refreshSessionTrails.ts`): in place of `${refreshSessions}` when the
-  configured `questRefresh.anthropic.refreshPrompt` holds it, else appended.
-  The refresh then trims every session's trail to the base five blocks, resets
-  the counter and records `lastRefreshAt` in the `questRefresh` section of the
-  host's `config/extension_config.<host>.<quest>.yaml` — the later of now and the
-  trim's own writes, so the next list starts after it. Before the first refresh
-  on a host, every session's trail is listed. The other panels have no
-  sessions; there the placeholder is removed.
+  (`sessionLiveTrailsSince` in `services/sessionStorage.ts`): in place of
+  `${heartbeatSessions}` in the template, else appended. Once the heartbeat item is
+  done, every session's trail is trimmed to the base five blocks and the quest's
+  trail and todo files as they are then become the base of the next nothing-new
+  check (services/questKeeperHeartbeat.ts, `_agent_guidelines/prompt_queue_timed_templates.md`).
 
 ### 4.19 Sessions, iterations and the session's profile
 
@@ -977,7 +961,7 @@ An item runs in a named session (`session`; unset: the queue default, else the q
 
 - **Name or spec.** `session` is a name or a spec `{name, basedOn?, mode?, profile?}` (`parseSessionSpec`, `src/utils/sessionSpecs.ts`). `mode` is `continue`, `per-prompt` or `per-iteration` (`fork-from-base` is read as `per-prompt`); neither lifetime needs a base. A malformed spec is refused by `enqueue` / `updateItemSession`, and by `tomAi_addQueueItem` / `tomAi_updateQueueItem` with code `invalidSession`. The item keeps the name in `session` and the rest in `sessionCreate`.
 - **Created at dispatch.** `dispatchStage` calls `ensureItemSession` before a send: a session that does not exist is created from the spec (its missing base first, plainly; the spec's profile, else the item's `anthropicProfileId`), a bare name as a fresh `continue` session. `chat` and `default` are never created here.
-- **Iteration keys.** Every stage dispatch carries `iterationKey` (`src/utils/queueIterations.ts`): `ensureRunId` gives the item a run id on its first dispatch, `iterationSeq` counts the main prompts sent, the main prompt runs in iteration `iterationSeq + 1` and counts it, a pre-prompt runs in the iteration it precedes, a follow-up in the one it follows. A failed main send rolls `iterationSeq` back with the repetition (`prevIterationSeq` in `inFlightRepetition`), so the re-send runs in the same iteration; `lastDispatched.iterationKey` makes a resend run in it too. `resetItemRunState` (Send Now on a sent item) clears the run id, so a new run starts new conversations. The Quest Refresh prompt is sent without a key.
+- **Iteration keys.** Every stage dispatch carries `iterationKey` (`src/utils/queueIterations.ts`): `ensureRunId` gives the item a run id on its first dispatch, `iterationSeq` counts the main prompts sent, the main prompt runs in iteration `iterationSeq + 1` and counts it, a pre-prompt runs in the iteration it precedes, a follow-up in the one it follows. A failed main send rolls `iterationSeq` back with the repetition (`prevIterationSeq` in `inFlightRepetition`), so the re-send runs in the same iteration; `lastDispatched.iterationKey` makes a resend run in it too. `resetItemRunState` (Send Now on a sent item) clears the run id, so a new run starts new conversations.
 - **Profile precedence.** `resolveStageTransport`: in a walk (`<prefix>*`, a GROUP item, a TODO item) the profile the walked todo names (`profile`, tom_todo_model 6.1.0; `_walkTodoProfile`: a pre-prompt the todo its iteration is about to run, the main prompt and its continuations the claimed todo, a follow-up the last iteration's), with its own configuration; else the stage's profile, else the item's, else the session's (`profileId` of its file, else the spec's `profile`), else the queue default.
 - **A todo's profile is checked, never replaced** (vscimpb174, `_todoProfilesRefusal`, utils/todoRunSettings.ts): a profile the window does not have, or one of another conversation family (`continuity`: an Agent SDK session vs our own history) than the profile the item's other prompts run with — or, when every todo of the walk names one, than the first todo's — or one the session's existing conversation cannot take (`sessionTransportMismatch`), refuses the item when it is queued (`sessionRefusal`, naming the todo) and stops it in error when that todo's turn comes (`_failForTodoProfile`: no retry, the todo not claimed).
 - **A todo's chat variables** (`chat_variables`): set in the item's run when the todo is claimed, with the built-in `todo` = `<quest>/<id>` (`_applyTodoChatVariables`); what they were is kept on the item (`todoChatRestore`, `todo-chat-restore` in the entry file) and written back when the claim is settled or released (`_restoreTodoChatVariables`): '' removes a variable that had no value, `todo` is cleared; `restore: false` keeps the todo's own. The running iteration's profile is shown in the item's header (`resolvedProfileOf`), by `tomAi_listQueue` (`iterationProfile`) and on the repetition's answer chip (`RepetitionAnswer.profile`).
@@ -1020,7 +1004,7 @@ A control item is a queue entry never sent to a model (`QueuedPrompt.control`; e
 - **The waiting kinds** (`wait-todo`, `wait-run`, `barrier`, `wait-time`, `wait-user`) are `sending` while they wait, holding no model turn (`runBusy` does not count them; RUNS reads *waiting for event* with `controlWait`). Each runs `_controlWaitLoop`: a look (the todo file through `findTodoById`; this window's items or another window's state file `runs[].state`; the barrier files; the clock; the passed checkpoints), then a sleep of at most `_controlPollMs` (2 s) that `wakeControlWaits` ends early — the live host wakes it when a todo file or a window-state file changes. Every carrying-out has a token: a status changed by hand (or the item removed) makes the next look throw `ControlWaitAbandoned`, and `_runControlItem` then leaves the status as it was set (and drops `controlUntil` / `controlOpenedAt`). A reload's crash recovery puts the item back to pending; `controlUntil` (wait-time's end, fixed when the lane reached it) and `controlOpenedAt` (a checkpoint's opening, so it is reported once) are persisted (`control-until`, `control-opened-at`).
 - **Barriers** (`src/services/queueBarriers.ts`): one file per lane holding a barrier item, `<globalStorage>/windows/barriers/<name>/<windowId>~<itemId>.json` — not reached while it is pending (`_syncBarrierFiles`, on every persist), reached when its lane reaches it, released (with when) once it goes on, kept 10 minutes. `barrierVerdict` releases a lane when every lane of an open window has reached it (a lane released after it reached counts; an older one is another rendezvous) and, with `count`, enough lanes did. Files of windows that are not open are left out and removed after 2 minutes.
 - **wait-user** opens a USER NOTIFICATIONS row (`queueHolding`, kind `checkpoint`; `checkpoint-passed` closes it) through `QueueControlHost.checkpoint`, with Continue (`continueCheckpoint`, here or by the window request `continueCheckpoint`) and on the item in the queue editor.
-- **The acting kinds** go through the host: `setChatVariable` (as `tomAi_writeChatVariable` writes it; another window: the request `setChatVariable`), `setAspectChoice` (checked against the aspects; the window level, as the all-windows change sets it; `setAspectChoice` request), `setNightMode` (`setNightMode` request), `proceed` (`confirmProcessAction('proceed', …, run)`; `proceedRun` request), `sendToQuest` (`sendItemToQuestImpl`). `quest-refresh` runs in the manager: `QuestRefreshService.runRefresh` with the item's resolved transport, as a due refresh does.
+- **The acting kinds** go through the host: `setChatVariable` (as `tomAi_writeChatVariable` writes it; another window: the request `setChatVariable`), `setAspectChoice` (checked against the aspects; the window level, as the all-windows change sets it; `setAspectChoice` request), `setNightMode` (`setNightMode` request), `proceed` (`confirmProcessAction('proceed', …, run)`; `proceedRun` request), `sendToQuest` (`sendItemToQuestImpl`). `heartbeat` runs in the manager: the quest keeper's heartbeat now (`heartbeatNow`, services/questKeeperHeartbeatLive.ts), without the nothing-new skip; an entry file's older kind `quest-refresh` reads as `heartbeat`.
 - **Tools.** `tomAi_addQueueItem` and `tomAi_sendItemToQuest` take `control` (`CONTROL_SCHEMA`); prompt fields beside it are refused (`invalidControl`). An inbox item carries `control` and is queued as a control item in the target run.
 
 ## 5. Edge cases and non-obvious bits

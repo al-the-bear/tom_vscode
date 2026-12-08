@@ -51,7 +51,7 @@ const ctx = { workspace: 'ws', runners, git: syncGit };
 
 const AI = path.join(SANDBOX, '_ai');
 put(path.join(AI, '.gitattributes'), 'quests/*/overview.*.md merge=ai-md-sections\n');
-put(path.join(AI, '.gitignore'), 'quests/*/quest_refresh.*.md\n');
+put(path.join(AI, '.gitignore'), 'quests/*/quest_keeper.*.md\n');
 put(path.join(AI, '.githooks', 'pre-commit'), '#!/bin/sh\nexit 0\n');
 function remote(name: string): string {
     const bare = path.join(SANDBOX, 'remotes', `${name}.git`);

@@ -154,7 +154,7 @@ export interface QueueItemSnapshot {
     /** Queued right after the item when it is finished (src/utils/doneNotification.ts). */
     doneNotificationPrompt?: string;
     doneNotificationDisabled?: boolean;
-    /** A process item: a process step's work; does not count towards the quest refresh (vscimpb97). */
+    /** A process item: a process step's work; its walk's todos send one what-changed prompt at its end (vscimpb97, DP-202). */
     processItem?: boolean;
     /** The quest the done notification is posted to; unset: this quest. */
     doneNotificationQuest?: string;
@@ -243,7 +243,7 @@ export interface EnqueueInput {
     doneNotificationQuest?: string;
     /** The process run the done notification is queued in. */
     doneNotificationRun?: string;
-    /** A process item: a process step's own work; does not count towards the quest refresh (vscimpb97). */
+    /** A process item: a process step's own work; its walk's todos send one what-changed prompt at its end (vscimpb97, DP-202). */
     processItem?: boolean;
     /** Who queued it: the calling agent's quest, run and session (utils/queuedBy.ts). */
     queuedBy?: QueuedBy;
@@ -534,7 +534,7 @@ export interface AddQueueItemInput {
     doneNotificationRun?: string;
     /** The process run of the quest the item belongs to (tomAi_listProcessRuns); default the window's. */
     run?: string;
-    /** A process step's own work: does not count towards the quest refresh (vscimpb97). */
+    /** A process step's own work: its walk's todos send one what-changed prompt at its end (vscimpb97, DP-202). */
     processItem?: boolean;
     /** A control item (vscimpb187): `{kind, quest?, run?, hard?, text?, title?, channel?, urgency?}` instead of a prompt. */
     control?: Record<string, unknown>;
@@ -718,14 +718,14 @@ const DONE_NOTIFICATION_RUN_DOC =
 /** A control item as the tools take it (vscimpb187; utils/queueControlItems.ts). */
 export const CONTROL_SCHEMA = {
     type: 'object',
-    description: 'A control item instead of a prompt: never sent to a model; when its run\'s lane reaches it with every earlier item of the run sent, it acts and ends `sent` with a one-line result (or `error`, resettable). `kind`: `run-start` / `run-pause` / `run-interrupt` / `run-resume` (`run`, `quest` for another open window\'s run; `run: "*"` with pause / interrupt: every run of every open window but its own; interrupt holds each running turn at its next hold point and waits until all hold, `hard: true` cancels now), `silence` (interrupt all plus timers, on_done, incoming items and done notifications held, a banner in every window; `hard`), `unsilence` (puts back what the silence switched off), `notify` (`text` with ${quest} ${run} ${itemTitle} ${itemOutcome} ${todoId} ${todoTitle} ${todoStatus} of the item before it, `title`, `channel` auto / vscode / telegram / statusbar, `urgency`). Waiting kinds (the lane waits, no model turn held; shown in the queue and RUNS): `wait-todo` (`todo`: `<quest>/<id>` completed or cancelled), `wait-run` (`run`, `quest`: that run idle; or `item`: an item of this window sent), `barrier` (`name`, `count`: every lane holding a barrier of that name, in any window, has reached it), `wait-time` (`at`: HH:MM or a date-time, or `minutes`), `wait-user` (`text`, `title`, `channel`: until the user presses Continue). Acting kinds: `set-variable` (`name`, `value` (empty deletes), `run`, `quest`), `set-aspect` (`aspect`, `choice`, `quest`, `"*"` every window), `night-mode` (`on`, `quest`), `proceed` (`run`, `quest`), `quest-refresh`, `send-to-quest` (`quest`, `send`: tomAi_sendItemToQuest\'s arguments without quest). Unknown kinds and fields that make no sense for the kind are refused, so are prompt fields beside it. Examples: `{kind: "run-pause", run: "r2"}`; `{kind: "run-interrupt", run: "*"}`; `{kind: "notify", text: "${itemTitle}: ${itemOutcome}", channel: "telegram"}`; `{kind: "wait-time", at: "03:00"}`; `{kind: "wait-todo", todo: "tom_core/abc1_xyz"}`; `{kind: "night-mode", on: false, quest: "*"}`.',
+    description: 'A control item instead of a prompt: never sent to a model; when its run\'s lane reaches it with every earlier item of the run sent, it acts and ends `sent` with a one-line result (or `error`, resettable). `kind`: `run-start` / `run-pause` / `run-interrupt` / `run-resume` (`run`, `quest` for another open window\'s run; `run: "*"` with pause / interrupt: every run of every open window but its own; interrupt holds each running turn at its next hold point and waits until all hold, `hard: true` cancels now), `silence` (interrupt all plus timers, on_done, incoming items and done notifications held, a banner in every window; `hard`), `unsilence` (puts back what the silence switched off), `notify` (`text` with ${quest} ${run} ${itemTitle} ${itemOutcome} ${todoId} ${todoTitle} ${todoStatus} of the item before it, `title`, `channel` auto / vscode / telegram / statusbar, `urgency`). Waiting kinds (the lane waits, no model turn held; shown in the queue and RUNS): `wait-todo` (`todo`: `<quest>/<id>` completed or cancelled), `wait-run` (`run`, `quest`: that run idle; or `item`: an item of this window sent), `barrier` (`name`, `count`: every lane holding a barrier of that name, in any window, has reached it), `wait-time` (`at`: HH:MM or a date-time, or `minutes`), `wait-user` (`text`, `title`, `channel`: until the user presses Continue). Acting kinds: `set-variable` (`name`, `value` (empty deletes), `run`, `quest`), `set-aspect` (`aspect`, `choice`, `quest`, `"*"` every window), `night-mode` (`on`, `quest`), `proceed` (`run`, `quest`), `heartbeat` (the quest keeper\'s heartbeat now), `send-to-quest` (`quest`, `send`: tomAi_sendItemToQuest\'s arguments without quest). Unknown kinds and fields that make no sense for the kind are refused, so are prompt fields beside it. Examples: `{kind: "run-pause", run: "r2"}`; `{kind: "run-interrupt", run: "*"}`; `{kind: "notify", text: "${itemTitle}: ${itemOutcome}", channel: "telegram"}`; `{kind: "wait-time", at: "03:00"}`; `{kind: "wait-todo", todo: "tom_core/abc1_xyz"}`; `{kind: "night-mode", on: false, quest: "*"}`.',
     properties: {
         kind: {
             type: 'string',
             enum: [
                 'run-start', 'run-pause', 'run-interrupt', 'run-resume', 'silence', 'unsilence', 'notify',
                 'wait-todo', 'wait-run', 'barrier', 'wait-time', 'wait-user',
-                'set-variable', 'set-aspect', 'night-mode', 'proceed', 'quest-refresh', 'send-to-quest',
+                'set-variable', 'set-aspect', 'night-mode', 'proceed', 'heartbeat', 'send-to-quest',
             ],
         },
         quest: { type: 'string' },
@@ -751,7 +751,7 @@ export const CONTROL_SCHEMA = {
 } as const;
 
 export const ADD_QUEUE_ITEM_DESCRIPTION =
-    'Queue a prompt item: the main prompt `text` with optional `prePrompts` and `followUps`, run in that order, each waiting for its answer. By default the item is staged (`deferSend: true`), NOT sent: start it with tomAi_sendQueuedPrompt. It runs unattended with the Anthropic profile `anthropicProfileId` (default: the profile of its session, else the default profile of its run). `repeatCount` repeats the main prompt or walks `<prefix>*` todos; `todo` / `group` queue a TODO item (one todo) / GROUP item (a group todo\'s members), run like a walk; `session` names the session it runs in. `processItem: true` marks a process step\'s own work (what a step queues while it runs): it does not count towards the quest refresh. `control` queues a control item instead of a prompt, e.g. `control: {kind: "run-pause", run: "r2"}` (no `text`). Queued by hand into `planning` (or a busy release run) it answers `confirmNeeded`; `confirm: true` queues it.' + API_KEY_WARNING_DOC;
+    'Queue a prompt item: the main prompt `text` with optional `prePrompts` and `followUps`, run in that order, each waiting for its answer. By default the item is staged (`deferSend: true`), NOT sent: start it with tomAi_sendQueuedPrompt. It runs unattended with the Anthropic profile `anthropicProfileId` (default: the profile of its session, else the default profile of its run). `repeatCount` repeats the main prompt or walks `<prefix>*` todos; `todo` / `group` queue a TODO item (one todo) / GROUP item (a group todo\'s members), run like a walk; `session` names the session it runs in. `processItem: true` marks a process step\'s own work (what a step queues while it runs): the todos it completes reach the quest keeper as one what-changed prompt at its end. `control` queues a control item instead of a prompt, e.g. `control: {kind: "run-pause", run: "r2"}` (no `text`). Queued by hand into `planning` (or a busy release run) it answers `confirmNeeded`; `confirm: true` queues it.' + API_KEY_WARNING_DOC;
 
 export const ADD_QUEUE_ITEM_TOOL: SharedToolDefinition<AddQueueItemInput> = {
     name: 'tomAi_addQueueItem',
@@ -789,7 +789,7 @@ export const ADD_QUEUE_ITEM_TOOL: SharedToolDefinition<AddQueueItemInput> = {
             doneNotificationPrompt: { type: 'string', description: DONE_NOTIFICATION_DOC },
             doneNotificationQuest: { type: 'string', description: DONE_NOTIFICATION_QUEST_DOC },
             doneNotificationRun: { type: 'string', description: DONE_NOTIFICATION_RUN_DOC },
-            processItem: { type: 'boolean', description: 'A process item: the work of a process step (what a step queues while it runs — its walks, its closing item). It does not count towards the quest refresh and triggers no due refresh. Default false.' },
+            processItem: { type: 'boolean', description: 'A process item: the work of a process step (what a step queues while it runs — its walks, its closing item). The todos it completes reach the quest keeper as one what-changed prompt at its end, not one by one. Default false.' },
             control: CONTROL_SCHEMA,
         },
     },

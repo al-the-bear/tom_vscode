@@ -3,8 +3,7 @@
  * extension-config YAML files.
  *
  * Several extension subsystems keep small bits of per-quest state that used to
- * live in their own files (`quest-refresh.<host>.<quest>.yaml`,
- * `telegram.<host>.<quest>.yaml`) or, worse, in the shared workspace
+ * live in their own files (`telegram.<host>.<quest>.yaml`) or, worse, in the shared workspace
  * `tom_vscode_extension.json` (CLI / MCP server autostart). Those are now
  * consolidated into exactly two files, both under `_ai/quests/{questId}/config/`:
  *
@@ -14,12 +13,12 @@
  *
  *   - `extension_config.{hostSlug}.{questId}.yaml` — machine-SPECIFIC settings.
  *     The `_ai` clone is a single checkout symlinked into every workspace and
- *     synced across the fleet, so per-host state (quest-refresh counters, the
- *     telegram bot token env + enable/autostart, CLI / MCP server autostart)
+ *     synced across the fleet, so per-host state (the quest keeper's heartbeat
+ *     setup marker, the telegram bot token env + enable/autostart, CLI / MCP server autostart)
  *     carries the host slug to avoid clobbering across machines.
  *
  * Both files are *section* documents: each subsystem owns one top-level key
- * (`questRefresh`, `telegram`, `cliServer`, `mcpServer`, …). Reads/writes are
+ * (`telegram`, `cliServer`, `mcpServer`, `questKeeperHeartbeatSetup`, …). Reads/writes are
  * section-scoped and preserve unknown sections, so the subsystems never tread on
  * each other when they share a file. Every write takes the file's lock, re-reads
  * it there and writes atomically (utils/questConfigLayer.ts).
@@ -53,8 +52,6 @@ import {
 // Section keys
 // ============================================================================
 
-/** Top-level section key in the machine file holding quest-refresh state. */
-export const SECTION_QUEST_REFRESH = 'questRefresh';
 /** Top-level section key (both files) holding telegram settings. */
 export const SECTION_TELEGRAM = 'telegram';
 /** Top-level section key in the machine file holding CLI-server autostart. */
@@ -354,7 +351,6 @@ export function writeSplitTelegramRaw(raw: Doc, questId?: string): void {
  * a separate, deliberate step.
  *
  * Sources migrated:
- *   - `quest-refresh.{host}.{quest}.yaml`  → machine `questRefresh` section.
  *   - `telegram.{host}.{quest}.yaml`       → split telegram sections.
  *   - `tom_vscode_extension.json`          → machine `cliServer` / `mcpServer`
  *     autostart (from `bridge.cliServerAutostart` / `mcpServer.autoStart`) and
@@ -363,7 +359,6 @@ export function writeSplitTelegramRaw(raw: Doc, questId?: string): void {
  */
 export function migrateQuestExtensionConfig(questId?: string): void {
     const safeQuest = resolveQuestId(questId);
-    migrateLegacyQuestRefresh(safeQuest);
     migrateLegacyTelegram(safeQuest);
     migrateLegacyAutostart(safeQuest);
     migrateLegacyMcpServerSettings(safeQuest);
@@ -381,18 +376,6 @@ function migrateLegacyCompactionOverride(safeQuest: string): void {
     } catch (err) {
         // Read as it is meanwhile (questOverlayOf takes the older section too); migrated at the next activation.
         logConfigAccess('extensionConfigStore.migrate', file, { action: 'migrate-failed', note: err instanceof Error ? err.message : String(err) });
-    }
-}
-
-function migrateLegacyQuestRefresh(safeQuest: string): void {
-    if (readMachineSection(SECTION_QUEST_REFRESH, safeQuest) !== undefined) { return; }
-    const legacyPath = questFilePath(
-        safeQuest,
-        `quest-refresh.${WsPaths.hostSlug()}.${safeQuest}.yaml`,
-    );
-    const legacy = FsUtils.safeReadYaml<Doc>(legacyPath);
-    if (legacy && typeof legacy === 'object' && legacy.panels) {
-        writeMachineSection(SECTION_QUEST_REFRESH, { panels: legacy.panels }, safeQuest);
     }
 }
 

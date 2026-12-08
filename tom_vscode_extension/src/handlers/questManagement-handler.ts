@@ -803,7 +803,7 @@ export async function removeFlow(d: QuestManagementDeps, dialog: QuestDialog, id
     if (!where) { return {}; }
     if (where === 'workspace') { return questManagementAction(d, { type: 'unpick', ids: [...ids] }); }
     const ok = await dialog.confirm(`Remove ${ids.join(', ')} from this machine?`,
-        'The checkout is deleted (a worktree with git worktree remove), with the quest\'s machine-local files in it (session storage, live trails, quest_refresh). '
+        'The checkout is deleted (a worktree with git worktree remove), with the quest\'s machine-local files in it (session storage, live trails, the quest keeper\'s attention notes). '
         + 'Refused while it holds uncommitted changes, untracked files or commits on no remote. Nothing is deleted in git; the descriptor stays, and Set up this machine checks it out again.', 'Remove');
     if (!ok) { return {}; }
     try {

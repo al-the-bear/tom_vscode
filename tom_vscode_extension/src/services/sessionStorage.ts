@@ -100,7 +100,7 @@ export interface SessionLiveTrail {
 
 /**
  * The live trails of the sessions written since `since` (every session with a
- * live trail when `since` is undefined), newest first — what a quest refresh,
+ * live trail when `since` is undefined), newest first — what the quest keeper's heartbeat,
  * and a new session start, read.
  */
 export function sessionLiveTrailsSince(historyRoot: string, since?: Date): SessionLiveTrail[] {
@@ -172,7 +172,7 @@ export function readToolResultRetentionMarker(folder: string): ToolResultRetenti
  * storage `history/<host>/sessions/` (class D), the derived history of the
  * quest (`history/compacted_history.md`, `history.json`, `history.md`,
  * `history.watermark.json`; class C), a host's history build lock
- * (`history/.build.<host>.lock`), the refresh notes and every live trail.
+ * (`history/.build.<host>.lock`), the quest keeper's attention notes and every live trail.
  * Tracked: the session files `history/<host>/<name>.session.json` and the
  * host trails `history/trail.<host>.md`. The `_ai` format migration removes
  * a tracked file of these kinds from the index (formatV11/hostSessions.ts).
@@ -184,6 +184,6 @@ export const SESSION_STORAGE_GITIGNORE_RULES: readonly string[] = [
     'quests/*/history/history.md',
     'quests/*/history/history.watermark.json',
     'quests/*/history/.build.*.lock',
-    'quests/*/quest_refresh.*.md',
+    'quests/*/quest_keeper.*.md',
     'quests/*/history/**/live-trail.md',
 ];

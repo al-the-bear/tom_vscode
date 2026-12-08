@@ -7,7 +7,7 @@
  * after the quest file's (objects merged key by key, arrays and scalars
  * replace; configLayers.ts).
  *
- * The other top-level sections of those files (`questRefresh`, `telegram`,
+ * The other top-level sections of those files (`telegram`, `cliServer`,
  * `cliServer`, `mcpServer`, `workspaceFolder`, …) belong to their subsystems
  * (managers/extensionConfigStore.ts) and are no configuration keys.
  *

@@ -128,7 +128,7 @@ describe('format version 12: quest products', () => {
 
     test('QPM-5: through migrateAiFormats', () => {
         const f = fixture();
-        const result = migrateAiFormats({ aiRoot: f.ai, root: f.root, hostSlug: 'mbp', apply: true, merge: () => undefined, today: '2026-12-07' });
+        const result = migrateAiFormats({ aiRoot: f.ai, root: f.root, hostSlug: 'mbp', apply: true, merge: () => undefined, today: '2026-12-07', formatVersion: 12 });
         assert.deepEqual(result.problems, []);
         assert.equal(result.changes.filter((c) => c.step === 'quest-products').length, 8);
         assert.equal(result.notes?.length, 1, 'the two-specification quest');

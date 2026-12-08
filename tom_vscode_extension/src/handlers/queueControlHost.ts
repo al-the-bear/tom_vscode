@@ -280,7 +280,7 @@ export const CONTROL_MENU: ReadonlyArray<{ kind: Exclude<QueueControlKind, 'proc
     { kind: 'set-aspect', label: '$(book) Set a guideline choice', detail: 'The window\'s choice of an aspect guideline, in this, another or every open window.' },
     { kind: 'night-mode', label: '$(color-mode) Night mode on or off', detail: 'In this, another or every open window.' },
     { kind: 'proceed', label: '$(run-all) Proceed a run', detail: 'A Proceed of a run\'s process, in this or another window.' },
-    { kind: 'quest-refresh', label: '$(refresh) Refresh the quest', detail: 'The quest refresh now (the refresh prompt), instead of by count.' },
+    { kind: 'heartbeat', label: '$(heart) Heartbeat now', detail: 'The quest keeper\'s heartbeat now, also when nothing is new.' },
     { kind: 'send-to-quest', label: '$(send) Send to another quest', detail: 'A prompt delivered to another quest\'s window when the lane gets here, not now.' },
 ];
 

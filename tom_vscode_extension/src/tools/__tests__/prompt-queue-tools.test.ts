@@ -983,7 +983,7 @@ describe('control items through tomAi_addQueueItem (vscimpb187)', () => {
         for (const control of [
             { kind: 'wait-todo', todo: 'tom_core/abc1' }, { kind: 'wait-time', at: '03:00' }, { kind: 'barrier', name: 'phase2', count: 2 },
             { kind: 'wait-user', text: 'look' }, { kind: 'set-variable', name: 'v', value: 'x' }, { kind: 'night-mode', on: false, quest: '*' },
-            { kind: 'proceed', run: 'chg1' }, { kind: 'quest-refresh' }, { kind: 'send-to-quest', quest: 'q2', send: { text: 'hi' } },
+            { kind: 'proceed', run: 'chg1' }, { kind: 'heartbeat' }, { kind: 'send-to-quest', quest: 'q2', send: { text: 'hi' } },
         ]) {
             const r = JSON.parse(await addQueueItemImpl(access, { control } as never));
             assert.equal(r.ok, true, JSON.stringify([control, r]));
@@ -991,6 +991,6 @@ describe('control items through tomAi_addQueueItem (vscimpb187)', () => {
         const bad = JSON.parse(await addQueueItemImpl(access, { control: { kind: 'wait-time', at: '03:00', minutes: 5 } } as never));
         assert.equal(bad.code, 'invalidControl');
         const kinds = ((ADD_QUEUE_ITEM_TOOL.inputSchema as { properties: Record<string, { properties: Record<string, { enum?: string[] }> }> }).properties.control.properties.kind.enum) ?? [];
-        assert.ok(['wait-todo', 'wait-run', 'barrier', 'wait-time', 'wait-user', 'set-variable', 'set-aspect', 'night-mode', 'proceed', 'quest-refresh', 'send-to-quest'].every((k) => kinds.includes(k)));
+        assert.ok(['wait-todo', 'wait-run', 'barrier', 'wait-time', 'wait-user', 'set-variable', 'set-aspect', 'night-mode', 'proceed', 'heartbeat', 'send-to-quest'].every((k) => kinds.includes(k)));
     });
 });

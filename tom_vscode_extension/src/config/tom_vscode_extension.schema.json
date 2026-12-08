@@ -180,21 +180,26 @@
             },
             "additionalProperties": false
         },
-        "questRefresh": {
-            "title": "Quest Refresh",
-            "type": "object",
-            "description": "Quest Refresh (quest_refresh_implementation_plan.md). An automatic 'refresh prompt' that fires every N prompts to run maintenance work off the recent trail (update overview, prune todos, maintain the deferred list). These settings are GLOBAL (shared across quests); the per-quest activation flag + the prompt counter live in _ai/quests/{questId}/quest-refresh.{hostname}.{questId}.yaml (QuestRefreshStore, host-specific so the shared _ai clone doesn't collide state across machines), not here.",
-            "properties": {
-                "anthropic": { "title": "Anthropic/LLM panel", "$ref": "#/definitions/questRefreshPanel" }
-            },
-            "additionalProperties": false
-        },
         "editorListOrder": {
             "x-help": "The order of the file-based lists in the editors (reusable prompts, group prompts, roles, role types, processes), per list, as you arranged it there.",
             "title": "Editor list order",
             "type": "object",
             "description": "The order of the editors' file-based lists (reusable prompts, group prompts, roles, role types, processes), per list key: the ids in the order the Up / Down buttons gave them. An entry a list does not name follows the named ones; an id that names no entry is ignored.",
             "additionalProperties": { "type": "array", "items": { "type": "string" } }
+        },
+        "questKeeperHeartbeat": {
+            "title": "Quest keeper heartbeat",
+            "type": "object",
+            "description": "The quest keeper's heartbeat: two timed requests of the system timer group quest-keeper per quest (12:30 and 21:00 by default, their times edited in the timed-requests editor) that queue this prompt in the quest-keeper lane when the quest's trail or todos changed since the last heartbeat.",
+            "properties": {
+                "prompt": {
+                    "title": "Heartbeat prompt",
+                    "type": "string",
+                    "description": "The heartbeat's prompt template. Placeholders: ${quest}, ${heartbeatSessions} (the session live trails written since the last heartbeat; appended when absent). The status check — open decisions, blocked todos, todos cancelled since the last heartbeat, stuck queue items — is appended by the extension. Not set: the built-in template (the session trails, the overview, the attention notes quest_keeper.<quest>.md).",
+                    "format": "multiline"
+                }
+            },
+            "additionalProperties": false
         },
         "questKeeperNotifications": {
             "title": "Quest keeper notifications",
@@ -857,29 +862,6 @@
     },
     "additionalProperties": true,
     "definitions": {
-        "questRefreshPanel": {
-            "type": "object",
-            "description": "Per-panel Quest Refresh configuration. Global (shared across quests).",
-            "properties": {
-                "promptInterval": {
-                    "x-help": "Quest Refresh: after this many prompts of the ANTHROPIC/LLM panel, the refresh prompt (`questRefresh.anthropic.refreshPrompt`) is queued to maintain the quest (overview, todos, deferred list). It is global; whether a quest takes part and its prompt count are the quest's own (@TOM INFO, the Quest Refresh switch). 0: never.",
-                    "title": "Every N prompts",
-                    "type": "integer",
-                    "minimum": 0,
-                    "default": 0,
-                    "description": "Number of prompts between refreshes. 0 (default) = never auto-refresh."
-                },
-                "refreshPrompt": {
-                    "x-help": "The prompt Quest Refresh queues every `questRefresh.anthropic.promptInterval` prompts. `${refreshSessions}` becomes the live trails written since the last refresh (appended when absent).",
-                    "title": "Refresh prompt",
-                    "type": "string",
-                    "default": "",
-                    "description": "The refresh prompt text dispatched through the panel's transport when the interval elapses. On the anthropic panel, ${refreshSessions} is replaced by the list of session live trails written since the last refresh, newest first (appended when the prompt does not hold it).",
-                    "format": "multiline"
-                }
-            },
-            "additionalProperties": false
-        },
         "anthropicConfiguration": {
             "type": "object",
             "required": ["id", "name", "model"],

@@ -74,6 +74,11 @@ export async function createQuest(args: CreateQuestArgs = {}): Promise<CreateQue
 
     const result = createQuestScaffold(dir, questId, name.trim() || defaultQuestName(questId), new Date(), purpose);
     const registration = registerNewFolderQuest(path.dirname(dir), questId, windowAiWorkspaceName());
+    // The quest keeper's heartbeat (02_cex6): its system timer group in the new quest's timed store on this host.
+    try {
+        const { writeHeartbeatGroupForNewQuest } = await import('../services/questKeeperHeartbeatLive.js');
+        writeHeartbeatGroupForNewQuest(questId);
+    } catch { /* the window of the quest writes it at its start */ }
     const message = `Created the quest ${questId} (${result.files.length} files in ${result.folder}). `
         + `Its todo ${result.todoId} defines the quest with you: run it in the queue or the chat from the quest's workspace.`
         + (registration ? ` ${registration}` : '');

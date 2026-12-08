@@ -161,10 +161,7 @@ describe('format version 11: config/', () => {
             'qb: move quests/qb/extension_config.qb.yaml -> quests/qb/config/extension_config.qb.yaml',
         ]);
         assert.equal(dry.changes[0].step, 'config-files', 'the first step of the run');
-        assert.deepEqual(details('legacy-config'), [
-            'qa: fold quests/qa/quest-refresh.mbp.qa.yaml into quests/qa/config/extension_config.mbp.qa.yaml (questRefresh)',
-            'qa: remove quests/qa/quest-refresh.mbp.qa.yaml',
-        ]);
+        assert.deepEqual(details('legacy-config'), ['qa: remove quests/qa/quest-refresh.mbp.qa.yaml']);
         assert.deepEqual(details('process-state'), ['qa: config/process-state.qa.yaml: the position as the one level of a stack']);
         assert.ok(details('default-run').some((d) => d.startsWith('qa: the default run\'s process des -> run des (config/process-state.qa.des.yaml)')), details('default-run').join('\n'));
         assert.deepEqual(details('telegram-settings'), ['qa: quests/qa/config/extension_config.qa.yaml: remove telegram notifyOnTurn']);
@@ -178,9 +175,8 @@ describe('format version 11: config/', () => {
         assert.deepEqual(applied.problems.filter((p) => p.step === 'config-files'), []);
         assert.deepEqual(fs.readdirSync(path.join(s.ai, 'quests', 'qa')).filter((f) => /^(process-state|extension_config|quest-refresh)\./.test(f)), [], 'nothing left at the top');
         assert.deepEqual(fs.readdirSync(path.join(s.ai, 'quests', 'qa', 'config')).sort(), [
-            'extension_config.mbp.qa.yaml', 'extension_config.qa.yaml', 'process-state.qa.des.yaml', 'process-state.qa.yaml',
-        ]);
-        assert.deepEqual(parse(s.read('quests/qa/config/extension_config.mbp.qa.yaml')), { questRefresh: { panels: { anthropic: { count: 3 } } } });
+            'extension_config.qa.yaml', 'process-state.qa.des.yaml', 'process-state.qa.yaml',
+        ], 'the legacy refresh state is not carried over (format version 13)');
         assert.deepEqual(parse(s.read('quests/qa/config/extension_config.qa.yaml')), { telegram: { defaultChatId: 1 }, mcpServer: { enabledTools: ['tomAi_readFile'] } });
         assert.deepEqual(parse(s.read('quests/qb/config/extension_config.qb.yaml')), { telegram: {}, mcpServer: { basePort: 19920 } });
         const des = parse(s.read('quests/qa/config/process-state.qa.des.yaml'));

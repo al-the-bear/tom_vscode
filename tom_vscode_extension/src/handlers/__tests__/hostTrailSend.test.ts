@@ -60,7 +60,6 @@ function send(userText: string, extra: Record<string, unknown> = {}) {
         profile: { id: 'p-test', name: 'p', systemPrompt: 'Base.', toolApprovalMode: 'never', toolSearch: false },
         configuration: { id: 'd', name: 'd', model: 'claude-test', maxTokens: 100, maxRounds: 2, transport: 'direct' },
         tools: [],
-        skipQuestRefresh: true,
         ...extra,
     } as never);
 }

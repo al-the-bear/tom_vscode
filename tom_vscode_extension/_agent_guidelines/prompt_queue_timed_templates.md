@@ -167,7 +167,7 @@ The types are in [timedStore.ts](../src/utils/timedStore.ts), the group rules in
 ```ts
 interface TimedRequest {
     id: string;
-    kind?: 'prompt' | 'repeated-todos'; // prompt (default) queues its prompt; repeated-todos queues none
+    kind?: 'prompt' | 'repeated-todos' | 'heartbeat'; // prompt (default) queues its prompt; the others run the extension's handler
     run: string;                 // the lane of the quest the prompt is queued in (default `default`)
     session?: string;            // the named session it runs in; unset: the run's queue default
     process?: string;            // the process the prompt belongs to (recorded, shown)
@@ -185,7 +185,7 @@ interface TimedRequest {
     lastSentAt?: string;         // ISO timestamp of last fire
     lastSlotAt?: string;         // the last slot handled, fired or skipped
     lastSkippedAt?: string;      // the last slot that queued nothing ...
-    lastSkipReason?: 'run paused' | 'missed' | 'in flight'; // ... and why
+    lastSkipReason?: 'run paused' | 'missed' | 'in flight' | 'nothing new'; // ... and why
     status: 'active' | 'paused' | 'completed';
 }
 
@@ -203,6 +203,17 @@ interface TimerGroup {
 - **Timer groups.** The groups the extension makes — the quest keeper's heartbeat, a release run's timers (owner kind `release`, group `release/<product>@<version>`, created by the release start and removed at the release's end) — are **system groups**: their entries fire with the global switch `timerActivated` off and outside the global time slots, and their own switch stops them. Another group's entries need the global switch, the global slots and their group's switch. Switching a group off removes its entries' waiting items; removing a group removes its entries with their waiting items.
 - **Slots that do not fire.** A slot due while the target run is paused (its auto-send off) is skipped and nothing is queued for later. A slot missed while the window was closed or asleep — the latest interval slot passed more than two minutes ago (`MISSED_SLOT_GRACE_MS`) — is skipped; a scheduled time fires only in its own minute, so a passed one is never caught up. A slot due while the entry's previous item still waits is dropped. Each is recorded on the entry (`lastSkippedAt`, `lastSkipReason`, `lastSlotAt`) and the next slot comes on the entry's schedule.
 - **The gate**, in order: the entry's switch; its group's switch; a system group fires; otherwise the global switch and the global time slots.
+
+### The quest keeper's heartbeat
+
+The heartbeat is a timed request kind of its own (`kind: heartbeat`, [questKeeperHeartbeat.ts](../src/services/questKeeperHeartbeat.ts), live in [questKeeperHeartbeatLive.ts](../src/services/questKeeperHeartbeatLive.ts)):
+
+- **The entries:** the system timer group `quest-keeper` (owner `quest-keeper`) with two `scheduled` entries, 12:30 and 21:00 by default, target run `quest-keeper`, session `default@quest-keeper`. The engine passes the gates (the group's switch; a system group fires with the global switch off and outside the global slots), the paused-run and missed-slot skips, then calls the kind's handler (`TimerEngine.setKindHandler`): `queued` counts as sent; `nothing new` and `in flight` are recorded as the slot's skip reason.
+- **Nothing new:** the handler compares the quest's host trail and `*.todo.yaml` files (size and modification time) with what they were after the last heartbeat; unchanged, it queues nothing and does not read the informed session in. The base is taken when the window starts on a host without one, and again when a heartbeat is done, so its own turn is no news.
+- **The prompt:** `questKeeperHeartbeat.prompt` (else the built-in template) with `${quest}` and `${heartbeatSessions}`, then the status check the extension computes: open decisions, blocked todos, todos cancelled since the last heartbeat, stuck queue items (in error, interrupted, or sending for more than six hours). It is queued as a keeper item (`keeperKind: heartbeat`) behind what the lane holds; a compaction of the informed session follows it.
+- **After it:** every session's live trail is trimmed back to its base (the trail keeps up to 40 extra blocks while the group is on).
+- **Setup:** written once per quest — by `@T: Create New Quest` into the new quest's store file, else by the window at start — with the marker `questKeeperHeartbeatSetup` in the quest's machine configuration; a group you deleted stays deleted.
+- **Heartbeat now:** the control item `heartbeat` and the ANTHROPIC/LLM panel's ♥ button, without the nothing-new skip.
 
 ### Schedule modes
 

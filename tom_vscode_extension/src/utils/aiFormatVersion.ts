@@ -52,8 +52,12 @@ import { parse, stringify } from 'yaml';
  *      stored files removed
  *  12  every folder quest's record has its `key`, and a quest that already
  *      has a specification its one product (questProductsMigration.ts)
+ *  13  the quest keeper's heartbeat replaced the count-based quest refresh:
+ *      the attention notes quest_refresh.<quest>.md as quest_keeper.<quest>.md,
+ *      the refresh prompt as questKeeperHeartbeat.prompt, the questRefresh
+ *      settings and state removed (questKeeperMigration.ts)
  */
-export const AI_FORMAT_VERSION = 12;
+export const AI_FORMAT_VERSION = 13;
 
 /** The stamp's file, in the `_ai` folder. */
 export const AI_FORMAT_FILE = 'format-version.yaml';

@@ -53,9 +53,6 @@ import { ANTHROPIC_SUBSYSTEM } from '../services/trailSubsystems';
 import { ToolTrail, runWithToolTrail, setActiveToolTrail, type ToolTrailEntry } from '../services/tool-trail';
 import { LiveTrailWriter, type PromptSource } from '../services/live-trail';
 import { livePromptRole } from '../services/queueRoleContext';
-import { QuestRefreshStore } from '../managers/questRefreshStore';
-import { QuestRefreshService } from '../services/quest-refresh-service';
-import { shouldRunInteractiveRefreshHook, runInteractiveRefreshHook } from '../utils/questRefreshDispatch';
 import { classifyAnthropicError, Interruption } from '../utils/anthropicErrorClassifier';
 import { withRetryBudget, RetryWait } from '../utils/retryWithBudget';
 import { isRetryableVsCodeLmError } from '../utils/retryableError';
@@ -182,13 +179,6 @@ export interface AnthropicSendOptions {
      * iteration. See src/utils/agentSdkSessions.ts.
      */
     iterationKey?: string;
-    /**
-     * Quest Refresh exemption. When `true`, this send does not count toward the
-     * Quest Refresh interval and never triggers an auto-refresh. Set on the
-     * refresh prompt itself (so it can't recurse) and on any internal /
-     * follow-up send that shouldn't advance the user-prompt counter.
-     */
-    skipQuestRefresh?: boolean;
     /**
      * Originator of this send — `'queue'` for prompt-queue dispatch, `'chat'`
      * for direct sends (panel Send, Send-to-Chat, Telegram `send_prompt`).
@@ -1686,36 +1676,6 @@ export class AnthropicHandler {
 
         const quest = WsPaths.getWorkspaceQuestId();
 
-        // Quest Refresh auto-trigger for INTERACTIVE sends (chat panel Send,
-        // Send-to-Chat, Telegram). Before counting this upcoming user prompt,
-        // fire a refresh if the interval has elapsed: send the refresh prompt
-        // through this same transport (with `skipQuestRefresh` so it neither
-        // counts nor recurses), await it, truncate the live-trail back to base,
-        // reset the counter — then count this prompt and proceed. Isolated
-        // sub-agent runs and the refresh prompt itself are exempt.
-        //
-        // The prompt QUEUE does NOT use this hook: it passes `skipQuestRefresh`
-        // and runs the refresh as an explicit sequential step in its dispatch
-        // loop (`PromptQueueManager._dispatchMainStageWithRefresh`). Firing it
-        // here for a queued turn re-entered `sendMessage` inside itself — a
-        // nested send the queue state machine never modelled, whose failure
-        // dropped the user's prompt (qr1).
-        if (shouldRunInteractiveRefreshHook(options)) {
-            await runInteractiveRefreshHook({
-                shouldRefresh: () => QuestRefreshService.instance.shouldAutoRefresh('anthropic', quest),
-                runRefresh: () => QuestRefreshService.instance.runRefresh(
-                    'anthropic',
-                    (refreshText) => this.sendMessage({
-                        ...options,
-                        userText: refreshText,
-                        skipQuestRefresh: true,
-                    }).then(() => undefined),
-                    quest,
-                ),
-                incrementCount: () => QuestRefreshStore.instance.incrementCount('anthropic', quest),
-            });
-        }
-
         const windowId = vscode.env.sessionId;
         const requestId = this.generateRequestId();
         this.roundCounter += 1;
@@ -1745,12 +1705,10 @@ export class AnthropicHandler {
         // sub-agents, concurrent chat-panel vs queue dispatch — can't
         // stomp it and make the parent turn's writes no-ops.
         const liveTrail: LiveTrailWriter | null = options.isolated ? null : new LiveTrailWriter(quest, undefined, this.currentSessionName());
-        // While a refresh interval is active, retain every prompt since the
-        // last refresh (base + interval) so the refresh prompt can read the
-        // full recent history. `0` ⇒ default last-5-blocks behaviour.
-        liveTrail?.setExtraBlockAllowance(
-            QuestRefreshStore.instance.extraTrailAllowance('anthropic', quest),
-        );
+        // While the quest keeper's heartbeat is on, keep the prompts since the last heartbeat for it to read.
+        // (Loaded lazily: the heartbeat module reaches the queue manager, which imports this handler.)
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        liveTrail?.setExtraBlockAllowance((require('../services/questKeeperHeartbeatLive') as typeof import('../services/questKeeperHeartbeatLive')).heartbeatTrailAllowance());
 
         // Await any background work from the previous turn before we
         // build the wire payload. This emits status events the chat

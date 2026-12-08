@@ -194,7 +194,7 @@ export async function confirmProcessAction(
     try {
         // Both deferred, then one kick: the prompt's send must not hold this
         // call (and the marker must be in the queue before anything it queues).
-        // Both are the step's own work (process items): they do not count towards the quest refresh.
+        // Both are the step's own work (process items): their todos reach the quest keeper as one what-changed prompt.
         await queue.enqueue({ originalText: text, ...(session ? { session } : {}), processRun, processItem: true, deferSend: true });
         await queue.enqueue({ originalText: markerText(spec), processRun, processMove: spec, processItem: true, deferSend: true });
     } catch (e) {

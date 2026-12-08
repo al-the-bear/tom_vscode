@@ -237,7 +237,7 @@ describe('control items: the registry', () => {
         assert.deepEqual(ok({ kind: 'set-aspect', aspect: 'language', choice: '', quest: '*' }), { kind: 'set-aspect', aspect: 'language', choice: '', quest: '*' });
         assert.deepEqual(ok({ kind: 'night-mode', on: false }), { kind: 'night-mode', on: false });
         assert.deepEqual(ok({ kind: 'proceed', run: 'chg1', quest: 'q2' }), { kind: 'proceed', run: 'chg1', quest: 'q2' });
-        assert.deepEqual(ok({ kind: 'quest-refresh' }), { kind: 'quest-refresh' });
+        assert.deepEqual(ok({ kind: 'heartbeat' }), { kind: 'heartbeat' });
         assert.deepEqual(ok({ kind: 'send-to-quest', quest: 'q2', send: { text: 'hi', run: 'r1' } }), { kind: 'send-to-quest', quest: 'q2', send: { text: 'hi', run: 'r1' } });
         for (const [raw, why] of [
             [{ kind: 'wait-todo' }, /names its `todo`/],
@@ -259,7 +259,7 @@ describe('control items: the registry', () => {
             [{ kind: 'send-to-quest', quest: 'q2' }, /as `send`/],
             [{ kind: 'send-to-quest', quest: 'q2', send: { quest: 'q3', text: 'x' } }, /takes no `quest`/],
             [{ kind: 'send-to-quest', quest: 'q2', send: {} }, /needs its `text`/],
-            [{ kind: 'quest-refresh', run: 'r1' }, /`run` makes no sense/],
+            [{ kind: 'heartbeat', run: 'r1' }, /`run` makes no sense/],
         ] as Array<[Record<string, unknown>, RegExp]>) {
             assert.match(refused(raw), why, JSON.stringify(raw));
         }
@@ -278,7 +278,7 @@ describe('control items: the registry', () => {
         assert.equal(label({ kind: 'set-aspect', aspect: 'language', choice: 'de', quest: '*' }), 'CONTROL · SET ASPECT language = de (ALL WINDOWS)');
         assert.equal(label({ kind: 'night-mode', on: true }), 'CONTROL · NIGHT MODE ON');
         assert.equal(label({ kind: 'proceed', run: 'chg1' }), 'CONTROL · PROCEED RUN chg1');
-        assert.equal(label({ kind: 'quest-refresh' }), 'CONTROL · QUEST REFRESH');
+        assert.equal(label({ kind: 'heartbeat' }), 'CONTROL · HEARTBEAT');
         assert.equal(label({ kind: 'send-to-quest', quest: 'q2', send: { text: 'hi' } }), 'CONTROL · SEND TO q2');
         assert.equal(controlText(ok({ kind: 'wait-todo', todo: 't1' })), '⏳ wait until todo t1 is completed or cancelled');
         assert.equal(controlText(ok({ kind: 'send-to-quest', quest: 'q2', send: { text: 'hi\nthere' } })), '➜ send to q2: hi');

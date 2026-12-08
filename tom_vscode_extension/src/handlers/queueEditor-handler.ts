@@ -37,7 +37,6 @@ import { loadWebviewHtml } from '../utils/webviewLoader';
 import { wireCompletionMessages } from '../utils/completionWiring';
 import { renderQuestLogMarkdown } from '../utils/questLogMarkdown';
 import { showMarkdownHtmlPreview } from './markdownHtmlPreview';
-import { QuestRefreshService } from '../services/quest-refresh-service';
 import { ProcessStateStore } from '../managers/processStateStore';
 import { positionText } from '../utils/processActionPrompt';
 import { isLoopItem, runningLoopAbove } from '../utils/queueSendBetween';
@@ -88,7 +87,6 @@ function processPositionOf(item: QueuedPrompt): string | undefined {
 
 let _panel: vscode.WebviewPanel | undefined;
 let _queueListener: vscode.Disposable | undefined;
-let _questRefreshListener: vscode.Disposable | undefined;
 /** The process store's changes: the state is sent again when the runs or the window's run changed. */
 let _runsListener: vscode.Disposable | undefined;
 let _ctx: vscode.ExtensionContext | undefined;
@@ -222,14 +220,6 @@ function bindQueueEditorPanel(ctx: vscode.ExtensionContext, panel: vscode.Webvie
     _nightModeListener?.dispose();
     _nightModeListener = onNightModeChange(() => sendState());
 
-    // Re-push state when a Quest Refresh starts/ends so the webview can show
-    // (or hide) its orange "refresh running" banner. The refresh fires outside
-    // the queue's own change events, so it needs a separate subscription.
-    try {
-        _questRefreshListener = QuestRefreshService.instance.onDidChangeRefreshing(() => sendState());
-    } catch (e) {
-        console.error('[QueueEditor] Failed to bind onDidChangeRefreshing:', e);
-    }
 
     // The run filter and the add form's run follow the quest's runs and the window's run.
     try {
@@ -270,8 +260,6 @@ function bindQueueEditorPanel(ctx: vscode.ExtensionContext, panel: vscode.Webvie
         _runsListener = undefined;
         _queueListener?.dispose();
         _queueListener = undefined;
-        _questRefreshListener?.dispose();
-        _questRefreshListener = undefined;
         _nightModeListener?.dispose();
         _nightModeListener = undefined;
     });
@@ -1740,11 +1728,6 @@ function buildState(): Record<string, unknown> {
         activeProjects = store.activeProjects || [];
     } catch { /* */ }
 
-    let questRefreshActive = false;
-    try {
-        questRefreshActive = QuestRefreshService.instance.isRefreshing;
-    } catch { /* service not ready */ }
-
     let promptTemplates: string[] = [];
     // `noApiKey`: a direct-API profile whose key variable is not in this VS
     // Code's environment (the pickers mark it, as the host-rendered ones do).
@@ -1883,9 +1866,6 @@ function buildState(): Record<string, unknown> {
         context: { quest, role, activeProjects },
         // Each run's context for its tab's links: position, role, chat variables (vscimpb60c).
         runContexts: runContextsFor(items),
-        // Drives the webview's orange "Quest refresh is running…" banner
-        // between the queue header and the first item.
-        questRefreshActive,
         // The workspace silence of a control item (vscimpb187): the banner's text, '' when not silenced.
         // Read from the machine's silence file: the editor may be restored before the queue manager starts.
         silence: ((s) => (s ? silenceBanner(s) : ''))(readWorkspaceSilence()),
