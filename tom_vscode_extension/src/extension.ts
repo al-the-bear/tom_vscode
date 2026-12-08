@@ -65,6 +65,7 @@ import { HEARTBEAT_INTERVAL_MS } from './utils/windowHeartbeat';
 import { checkBuildStatus, initBuildStatus } from './services/buildStatusService';
 import { currentDartBinariesStatus, setDartBinariesConfigSource, summarizeDartBinaries } from './services/dartBinariesStatus';
 import { projectListingNoticeLine, projectListingNoticeMarkdown, setProjectListingNotifier } from './services/workspaceProjects';
+import { initProjectListing } from './handlers/projectListingWatcher-handler';
 import { initDartBinariesHelp, showWithDartBinariesHelp } from './handlers/dartBinariesHelp-handler';
 import { initPendingQuestionUi } from './handlers/askUser-handler';
 import { initAgentSdkCliHelp } from './handlers/agentSdkCliHelp-handler';
@@ -451,6 +452,8 @@ export async function activate(context: vscode.ExtensionContext) {
         });
     });
     context.subscriptions.push({ dispose: () => setProjectListingNotifier(undefined) });
+    // The listing shared by the machine's windows: its store, its file watcher, @T: Refresh Project Listing.
+    initProjectListing(context);
     // A question waiting for the user's answer: @T: Show Pending Question and its status-bar entry.
     initPendingQuestionUi(context);
     // The page the Agent SDK transport points to when the Anthropic provider's

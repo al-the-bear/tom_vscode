@@ -24,11 +24,11 @@ import * as path from 'path';
 import {
     coarseProjectType,
     listedProjects,
-    nearestListedProject,
     scriptingProjectInfo,
     scriptingProjectType,
     type WorkspaceProject,
 } from '../workspaceProjects.js';
+import { nearestListedProject } from '../projectLookups.js';
 
 const EXT = path.resolve(__dirname, '..', '..', '..');
 const read = (...p: string[]) => fs.readFileSync(path.join(EXT, ...p), 'utf8');

@@ -429,7 +429,7 @@ const editorExecFileAsync = promisify(execFile);
 // --- Live deps for the editor-context tools. The bridges live here so the
 //     impl file stays vscode-free + testable.
 
-async function buildLiveWorkspaceInfoSnapshot(opts: { includeGit: boolean; includeProjects?: boolean }): Promise<WorkspaceInfoSnapshot> {
+async function buildLiveWorkspaceInfoSnapshot(opts: { includeGit: boolean; includeProjects?: boolean; refreshProjects?: boolean }): Promise<WorkspaceInfoSnapshot> {
     const wsFile = vscode.workspace.workspaceFile?.fsPath ?? '';
     const wsName = vscode.workspace.name ?? '';
     const folders = (vscode.workspace.workspaceFolders ?? []).map((f) => ({ name: f.name, fsPath: f.uri.fsPath }));
@@ -444,7 +444,7 @@ async function buildLiveWorkspaceInfoSnapshot(opts: { includeGit: boolean; inclu
     // Listed only when asked for (`include: ["projects"]`): buildkit runs, and the list is large.
     if (root && opts.includeProjects) {
         // The root and the nested buildkit workspaces below it (vscimpb192).
-        const listing = await listWindowTreeProjects(root);
+        const listing = await listWindowTreeProjects(root, undefined, opts.refreshProjects ? { fresh: true } : {});
         if (listing.nested.length) { projectsNested = nestedListingSummary(root, listing.nested); }
         if (listing.ok) {
             projects = listing.projects;

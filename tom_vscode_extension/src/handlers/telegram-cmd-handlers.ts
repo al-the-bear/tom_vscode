@@ -37,7 +37,8 @@ import {
 } from './telegram-cmd-parser';
 import { escapeMarkdownV2 } from './telegram-markdown';
 import { snoozeCommand } from './todoSnooze-handler';
-import { listedProjects, nearestListedProject } from '../services/workspaceProjects';
+import { listedProjects } from '../services/workspaceProjects';
+import { nearestListedProject } from '../services/projectLookups';
 import {
     parseSendPromptArgs,
     isSendPromptParseError,

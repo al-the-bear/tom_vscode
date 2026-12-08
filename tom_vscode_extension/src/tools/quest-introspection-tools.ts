@@ -83,7 +83,7 @@ export interface QuestSource {
 /** The workspace's projects for `tomAi_listProjects` (services/workspaceProjects.ts; a fake in tests). */
 export interface ProjectSource {
     /** The window root's listing; `nested`: the nested buildkit workspaces below it, listed and merged in too. */
-    readProjects(): Promise<ProjectListing & { nested?: NestedListingStatus[] }>;
+    readProjects(options?: { fresh?: boolean }): Promise<ProjectListing & { nested?: NestedListingStatus[] }>;
 }
 
 /** One project: `{id, name, path, absolutePath, language, type, natures, version?, description?}`. */
@@ -141,6 +141,8 @@ export interface ListProjectsInput {
     name?: string;
     /** Each entry only `{id, path, type}`. */
     compact?: boolean;
+    /** List now and write the shared listing every window of the machine reads. */
+    refresh?: boolean;
 }
 
 /** A project as `compact: true` answers it. */
@@ -330,7 +332,7 @@ export const LIST_QUESTS_TOOL: SharedToolDefinition<ListQuestsInput> = {
 
 export async function listProjectsImpl(projectsSrc: ProjectSource, input: ListProjectsInput = {}): Promise<string> {
     try {
-        const result = await projectsSrc.readProjects();
+        const result = await projectsSrc.readProjects(input.refresh === true ? { fresh: true } : undefined);
         // The filters and the compact form, on buildkit's listing and the JavaScript port's alike. Unfiltered: the
         // answer as it always was; filtered: `count` the projects answered, `total` the whole listing.
         const filtered = projectFiltersGiven(input);
@@ -388,7 +390,7 @@ export const LIST_PROJECTS_DESCRIPTION =
     'them the answer adds `total`. Without a ' +
     'buildkit that can list, the extension\'s JavaScript port lists them ' +
     '(filtered the same way), with `fallback` `{kind, reason, ' +
-    'searched, hint}`. Cached 30 s. Where buildkit is looked for, and more: tomAi_describeTool.';
+    'searched, hint}`. Shared by all windows for 5 min; `refresh: true` lists now. More: tomAi_describeTool.';
 
 export const LIST_PROJECTS_TOOL: SharedToolDefinition<ListProjectsInput> = {
     name: 'tomAi_listProjects',
@@ -404,6 +406,7 @@ export const LIST_PROJECTS_TOOL: SharedToolDefinition<ListProjectsInput> = {
             type: { type: 'string', description: 'Only projects of this primary nature, e.g. `dart_package`, `flutter` (any case).' },
             name: { type: 'string', description: 'Only projects whose id, name or path contains this text (any case).' },
             compact: { type: 'boolean', description: 'Each entry only `{id, path, type}`. Default false.' },
+            refresh: { type: 'boolean', description: 'List now (buildkit runs) and share the result with every window. Default false: the cached listing.' },
         },
     },
     execute: async () => '{"ok":false,"error":"execute() must be installed by tool-executors.ts"}',

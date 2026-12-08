@@ -129,6 +129,11 @@
         "category": "@Tom"
       },
       {
+        "command": "tomAi.refreshProjectListing",
+        "title": "@T: Refresh Project Listing",
+        "category": "@Tom"
+      },
+      {
         "command": "tomAi.executeFile",
         "title": "@T: Execute File",
         "category": "@Tom",

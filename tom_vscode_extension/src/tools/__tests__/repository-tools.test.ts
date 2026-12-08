@@ -353,10 +353,10 @@ describe('tomAi_listRepositories: nested buildkit workspaces', () => {
         }
         // The live wiring: both tools read the window's tree listing.
         const executors = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'src', 'tools', 'tool-executors.ts'), 'utf8');
-        assert.match(executors, /const listing = await listWindowTreeProjects\(root\);/);
+        assert.match(executors, /const listing = await listWindowTreeProjects\(root, undefined, opts\.refreshProjects \? \{ fresh: true \} : \{\}\);/);
         assert.match(executors, /projectsNested = nestedListingSummary\(root, listing\.nested\)/);
         const chat = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'src', 'tools', 'chat-enhancement-tools.ts'), 'utf8');
-        assert.match(chat, /return listWindowTreeProjects\(root\);/);
+        assert.match(chat, /return listWindowTreeProjects\(root, undefined, options\);/);
         assert.match(LIST_REPOSITORIES_TOOL_DEF.description, /nested buildkit workspace/);
         assert.match(LIST_PROJECTS_DESCRIPTION, /nested buildkit workspace/);
         assert.match(GET_WORKSPACE_INFO_TOOL.description, /projectsNested/);

@@ -143,7 +143,7 @@ export interface WorkspaceInfoSource {
      * with `includeProjects`, and (optionally) runs git
      * rev-parse/status. Tests pass a pre-built snapshot.
      */
-    snapshot(opts: { includeGit: boolean; includeProjects?: boolean }): Promise<WorkspaceInfoSnapshot>;
+    snapshot(opts: { includeGit: boolean; includeProjects?: boolean; refreshProjects?: boolean }): Promise<WorkspaceInfoSnapshot>;
 }
 
 export interface ActiveEditorSource {
@@ -169,7 +169,7 @@ export interface GetWorkspaceInfoInput {
     includeGit?: boolean;
     /** Parts to add (02_wslayout-11): `projects`, `layout`, `workspaceFolders`, `quests`, `repos`. */
     include?: string[];
-    /** With `workspaceFolders`: scan the root again instead of the window's cached scan. */
+    /** With `workspaceFolders`: scan the root again instead of the window's cached scan; with `projects`: list them again. */
     refresh?: boolean;
 }
 
@@ -202,7 +202,11 @@ export async function getWorkspaceInfoImpl(
     }
     // The project list (~130 KB in a large workspace) only on request: `include: ["projects"]` (gsel14).
     const withProjects = include.includes('projects');
-    const snap = await deps.source.snapshot({ includeGit: input.includeGit !== false, includeProjects: withProjects });
+    const snap = await deps.source.snapshot({
+        includeGit: input.includeGit !== false,
+        includeProjects: withProjects,
+        ...(withProjects && input.refresh === true ? { refreshProjects: true } : {}),
+    });
     const ex = deps.extras;
     const scan = include.includes('workspaceFolders') && ex ? ex.workspaceFolders(input.refresh === true) : undefined;
     return JSON.stringify({
@@ -251,7 +255,7 @@ export const GET_WORKSPACE_INFO_TOOL: SharedToolDefinition<GetWorkspaceInfoInput
         properties: {
             includeGit: { type: 'boolean', description: 'Include git branch/commit/dirty. Default true.' },
             include: { type: 'array', items: { type: 'string', enum: [...WORKSPACE_INFO_PARTS] }, description: 'Parts to add: projects (the project list), layout, workspaceFolders, quests, repos (repos.yaml with descriptions).' },
-            refresh: { type: 'boolean', description: 'With workspaceFolders: scan the root again. Default false (the window\'s cached scan).' },
+            refresh: { type: 'boolean', description: 'With workspaceFolders: scan the root again; with projects: list them again, for every window. Default false (the cached scan and listing).' },
         },
     },
     execute: async () => '{"error":"execute() must be installed by tool-executors.ts"}',

@@ -178,6 +178,7 @@
 - `tomAi.showUserInteraction` — what a queue item waits for (`{itemId}`, `{run}`, `{focusId}`): the Q&A editor on the ask, or its MD Browser; run by the item's waiting badge and **Open question** button
 - `tomAi.showAgentSdkCliHelp` — the Missing Agent SDK page (the Anthropic provider's SDK or its Claude CLI not installed)
 - `tomAi.providerSdks` — the Provider SDKs page: install, update or remove the model providers' SDKs (not in the VSIX; also the Status Page's **Provider SDKs** button; opens at start while none is installed)
+- `tomAi.refreshProjectListing` — @T: Refresh Project Listing: the project listing (`tomAi_listProjects`, the project pickers and scopes) is listed again on its next use, in every window of the machine; it is otherwise shared for 5 minutes and listed again when a project file appears or goes
 - `tomAi.showQuickReference`
 - `tomAi.openConfig`
 - `tomAi.openSettings`

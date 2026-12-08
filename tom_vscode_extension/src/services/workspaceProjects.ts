@@ -29,7 +29,14 @@
  * The diagnostic goes to the registered notifier once per reason and window
  * (setProjectListingNotifier).
  *
- * Listings are cached per root for {@link CACHE_MS}; `fresh` skips the cache.
+ * Listings are cached per root in one file in the extension's global storage,
+ * shared by every window of the machine ({@link ProjectListingCache}): fresh
+ * for {@link CACHE_MS}, a JavaScript listing for {@link FALLBACK_CACHE_MS};
+ * listed by one window at a time under a lock; marked stale for all by
+ * {@link invalidateProjectListing} (the project-file watcher, the refresh
+ * command, `refresh` on the tools). `fresh` lists now and writes the file.
+ * Projects in a worktree folder (`<clone>@<branch>`) are never listed.
+ * The lookups on a listing are in services/projectLookups.ts.
  *
  * buildkit does not descend into a nested buildkit workspace (a folder with its
  * own `buildkit_master.yaml`): {@link findNestedWorkspaceRoots} finds them and
@@ -40,7 +47,9 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { listProjectsJs } from './projectListingJs';
+import { createHash } from 'crypto';
+import { isWorktreeFolderName, listProjectsJs } from './projectListingJs';
+import { projectPathKey } from './projectLookups';
 import { getCurrentPlatform } from '../utils/executableResolver';
 import { currentDartBinariesConfig, dartBinariesExtensionRoot, runBinaryFile, type DartBinariesConfig } from './dartBinariesStatus';
 import { resolveBuildTool } from './buildTools';
@@ -101,9 +110,6 @@ export function projectsSourceOf(listing: ProjectListing): string | null {
 
 /** The `formatVersion` this reader understands. */
 export const PROJECTS_FORMAT_VERSION = 1;
-
-/** How long a listing is reused. */
-export const CACHE_MS = 30_000;
 
 const TIMEOUT_MS = 120_000;
 
@@ -226,44 +232,358 @@ export type BuildkitRunner = (binary: string, args: string[], cwd: string) => Pr
 const defaultRunner: BuildkitRunner = (binary, args, cwd) =>
     runBinaryFile(binary, args, 'buildkit :projects', { cwd, timeoutMs: TIMEOUT_MS });
 
-const cache = new Map<string, { at: number; listing: Promise<ProjectListing> }>();
+// ── The shared cache (01a_cex7) ─────────────────────────────────────────────
+// One file per listing root in the extension's global storage, shared by every
+// window of the machine: a window that finds it fresh reads it (a `stat`, and the
+// file only when its mtime moved) instead of running buildkit.
 
-/** Forget every cached listing. */
+/** What the cache file of a listing root holds. */
+interface ListingCacheFile {
+    formatVersion: number;
+    /** The listing root, as given (absolute). */
+    root: string;
+    source: 'buildkit' | 'javascript';
+    binary?: string;
+    /** When it was listed (ms since the epoch). */
+    listedAt: number;
+    /** Raised by every listing and every invalidation. */
+    generation: number;
+    /** Set by an invalidation: listed again on the next read, in any window. */
+    stale?: boolean;
+    /** Why it was invalidated last. */
+    invalidatedBy?: string;
+    projects: WorkspaceProject[];
+    fallback?: ListingFallback;
+}
+
+/** The cache file's format; a file of another version is ignored and listed again. */
+export const LISTING_CACHE_FORMAT_VERSION = 1;
+
+/** How long a buildkit listing is reused (by every window). */
+export const CACHE_MS = 5 * 60_000;
+
+/** How long a JavaScript fallback listing is reused: a buildkit that becomes available is soon used. */
+export const FALLBACK_CACHE_MS = 30_000;
+
+/** A lock older than this is taken over: its window died while listing. */
+export const LISTING_LOCK_STALE_MS = 2 * 60_000;
+
+const LOCK_POLL_MS = 100;
+
+/** The cache file of [root] in [dir]: `listing-<hash of the normalised root>.json`. */
+export function listingCacheFile(dir: string, root: string): string {
+    const key = createHash('sha1').update(projectPathKey(path.resolve(root))).digest('hex').slice(0, 16);
+    return path.join(dir, `listing-${key}.json`);
+}
+
+function lifetimeOf(source: ListingCacheFile['source']): number {
+    return source === 'javascript' ? FALLBACK_CACHE_MS : CACHE_MS;
+}
+
+/** The file's content when it is a cache file of [root] in this format; undefined for anything else (corrupt too). */
+function readCacheFile(file: string, root: string): ListingCacheFile | undefined {
+    let doc: ListingCacheFile;
+    try { doc = JSON.parse(fs.readFileSync(file, 'utf8')) as ListingCacheFile; } catch { return undefined; }
+    if (!doc || typeof doc !== 'object' || doc.formatVersion !== LISTING_CACHE_FORMAT_VERSION) { return undefined; }
+    if (typeof doc.root !== 'string' || projectPathKey(path.resolve(doc.root)) !== projectPathKey(path.resolve(root))) { return undefined; }
+    if ((doc.source !== 'buildkit' && doc.source !== 'javascript') || !Array.isArray(doc.projects)) { return undefined; }
+    if (typeof doc.listedAt !== 'number' || typeof doc.generation !== 'number') { return undefined; }
+    if (doc.source === 'javascript' && !doc.fallback) { return undefined; }
+    if (doc.source === 'buildkit' && typeof doc.binary !== 'string') { return undefined; }
+    return doc;
+}
+
+/** Written whole or not at all: a reader never sees half a file. */
+function writeCacheFile(file: string, doc: ListingCacheFile): void {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const tmpFile = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(doc));
+    fs.renameSync(tmpFile, file);
+}
+
+function fileStamp(file: string): string | undefined {
+    try {
+        const st = fs.statSync(file);
+        return `${st.mtimeMs}:${st.size}`;
+    } catch { return undefined; }
+}
+
+function listingOf(doc: ListingCacheFile): ProjectListing {
+    return doc.source === 'buildkit'
+        ? { ok: true, source: 'buildkit', binary: doc.binary as string, root: doc.root, projects: doc.projects }
+        : { ok: true, source: 'javascript', root: doc.root, projects: doc.projects, fallback: doc.fallback as ListingFallback };
+}
+
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** The listing's options. */
+export interface ListingOptions {
+    /** List now (and write the shared file), whatever the cache holds. */
+    fresh?: boolean;
+    config?: DartBinariesConfig;
+    runner?: BuildkitRunner;
+    now?: () => number;
+    env?: NodeJS.ProcessEnv;
+    jsLister?: JsLister;
+    /** The extension whose bundled buildkit is the last place (default the installed one; null: not looked at). */
+    extensionRoot?: string | null;
+    /** How long to wait for another window's lock before listing anyway. Default the listing timeout. */
+    lockWaitMs?: number;
+}
+
+/**
+ * One window's view of the shared listing cache: the files in [dir] (none configured: this window's memory only),
+ * the last file it read per root, and the listings in progress (concurrent callers share one).
+ */
+export class ProjectListingCache {
+    private readonly memory = new Map<string, { stamp?: string; doc?: ListingCacheFile; at?: number; listing?: ProjectListing }>();
+    private readonly inflight = new Map<string, Promise<ProjectListing>>();
+
+    constructor(private readonly dir: () => string | undefined) {}
+
+    /** The listing of [root]: the cached one while fresh, else listed (one window at a time) and written. */
+    list(root: string, options: ListingOptions = {}): Promise<ProjectListing> {
+        const key = projectPathKey(path.resolve(root));
+        const now = (options.now ?? Date.now)();
+        if (!options.fresh) {
+            const running = this.inflight.get(key);
+            if (running) { return running; }
+            const hit = this.cached(root, key, now);
+            if (hit) { return Promise.resolve(hit); }
+        }
+        const listing = this.listAndStore(root, key, now, options);
+        this.inflight.set(key, listing);
+        const done = (): void => { if (this.inflight.get(key) === listing) { this.inflight.delete(key); } };
+        listing.then(done, done);
+        return listing;
+    }
+
+    /**
+     * Mark [root]'s listing stale for every window: its file's `generation` is raised and the next read in any window
+     * lists again. Answers whether a file was marked.
+     */
+    invalidate(root: string, reason = 'invalidated'): boolean {
+        const key = projectPathKey(path.resolve(root));
+        this.memory.delete(key);
+        const dir = this.dir();
+        if (!dir) { return false; }
+        const file = listingCacheFile(dir, root);
+        const doc = readCacheFile(file, root);
+        if (!doc) {
+            try { fs.unlinkSync(file); } catch { /* none, or gone */ }
+            return false;
+        }
+        writeCacheFile(file, { ...doc, stale: true, invalidatedBy: reason, generation: doc.generation + 1 });
+        return true;
+    }
+
+    /**
+     * Invalidate every cached listing whose root holds one of [paths] (a project file created, deleted or renamed
+     * there); answers the roots marked.
+     */
+    invalidateContaining(paths: readonly string[], reason = 'project files changed'): string[] {
+        const keys = paths.map((p) => projectPathKey(path.resolve(p)));
+        return this.invalidateWhere((root) => {
+            const r = projectPathKey(path.resolve(root));
+            return keys.some((k) => k === r || k.startsWith(`${r}/`));
+        }, reason);
+    }
+
+    /** Invalidate every cached listing (the refresh command); answers the roots marked. */
+    invalidateAll(reason = 'refresh'): string[] {
+        return this.invalidateWhere(() => true, reason);
+    }
+
+    private invalidateWhere(holds: (root: string) => boolean, reason: string): string[] {
+        const roots = new Set<string>();
+        for (const [key, entry] of this.memory) {
+            const root = entry.doc?.root ?? (entry.listing?.ok ? entry.listing.root : undefined);
+            if (holds(root ?? key)) { roots.add(root ?? key); }
+        }
+        const dir = this.dir();
+        if (dir) {
+            let names: string[] = [];
+            try { names = fs.readdirSync(dir); } catch { /* no listing written yet */ }
+            for (const name of names) {
+                if (!/^listing-[0-9a-f]+\.json$/.test(name)) { continue; }
+                try {
+                    const root = (JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8')) as { root?: unknown }).root;
+                    if (typeof root === 'string' && holds(root)) { roots.add(root); }
+                } catch { /* corrupt: listed again when read */ }
+            }
+        }
+        for (const root of roots) { this.invalidate(root, reason); }
+        return [...roots];
+    }
+
+    /** Forget what this window read (the files stay). */
+    clear(): void {
+        this.memory.clear();
+        this.inflight.clear();
+    }
+
+    /** The fresh listing this window or the shared file holds, if any. */
+    private cached(root: string, key: string, now: number): ProjectListing | undefined {
+        const dir = this.dir();
+        if (!dir) {
+            const entry = this.memory.get(key);
+            if (entry?.listing?.ok && entry.at !== undefined && now - entry.at < lifetimeOf(entry.listing.source)) { return entry.listing; }
+            return undefined;
+        }
+        const file = listingCacheFile(dir, root);
+        const stamp = fileStamp(file);
+        if (stamp === undefined) { this.memory.delete(key); return undefined; }
+        let entry = this.memory.get(key);
+        if (!entry || entry.stamp !== stamp) {
+            entry = { stamp, doc: readCacheFile(file, root) };
+            this.memory.set(key, entry);
+        }
+        const doc = entry.doc;
+        if (!doc || doc.stale || now - doc.listedAt >= lifetimeOf(doc.source) || now < doc.listedAt - CACHE_MS) { return undefined; }
+        return listingOf(doc);
+    }
+
+    private async listAndStore(root: string, key: string, now: number, options: ListingOptions): Promise<ProjectListing> {
+        const dir = this.dir();
+        if (!dir) {
+            const listing = withoutWorktrees(await runListing(root, options));
+            if (listing.ok) { this.memory.set(key, { at: now, listing }); } else { this.memory.delete(key); }
+            return listing;
+        }
+        const file = listingCacheFile(dir, root);
+        const lock = `${file}.lock`;
+        const startStamp = fileStamp(file);
+        const waitMs = options.lockWaitMs ?? TIMEOUT_MS;
+        const started = Date.now();
+        let held = false;
+        for (;;) {
+            try {
+                fs.mkdirSync(path.dirname(lock), { recursive: true });
+                fs.mkdirSync(lock);
+                held = true;
+                break;
+            } catch (e) {
+                if ((e as NodeJS.ErrnoException).code !== 'EEXIST') { break; }
+            }
+            // Another window lists: its result, once written, is this window's too.
+            let lockAge = 0;
+            try { lockAge = Date.now() - fs.statSync(lock).mtimeMs; } catch { continue; }
+            if (lockAge > LISTING_LOCK_STALE_MS) {
+                try { fs.rmdirSync(lock); } catch { /* taken over by another window */ }
+                continue;
+            }
+            if (fileStamp(file) !== startStamp) {
+                const hit = this.cached(root, key, (options.now ?? Date.now)());
+                if (hit) { return hit; }
+            }
+            if (Date.now() - started >= waitMs) { break; }
+            await sleep(LOCK_POLL_MS);
+        }
+        try {
+            // Listed by another window while this one took the lock.
+            if (!options.fresh && fileStamp(file) !== startStamp) {
+                const hit = this.cached(root, key, now);
+                if (hit) { return hit; }
+            }
+            const listing = withoutWorktrees(await runListing(root, options));
+            // A failed listing is not kept: the next call tries again.
+            if (!listing.ok) { return listing; }
+            const previous = readCacheFile(file, root);
+            const doc: ListingCacheFile = {
+                formatVersion: LISTING_CACHE_FORMAT_VERSION,
+                root,
+                source: listing.source,
+                ...(listing.source === 'buildkit' ? { binary: listing.binary } : { fallback: listing.fallback }),
+                listedAt: (options.now ?? Date.now)(),
+                generation: (previous?.generation ?? 0) + 1,
+                projects: listing.projects,
+            };
+            try {
+                writeCacheFile(file, doc);
+                this.memory.set(key, { stamp: fileStamp(file), doc });
+            } catch {
+                // The listing stands without the shared file (a full disk, a read-only storage).
+                this.memory.delete(key);
+            }
+            return listing;
+        } finally {
+            if (held) { try { fs.rmdirSync(lock); } catch { /* already gone */ } }
+        }
+    }
+}
+
+let storeDir: string | undefined;
+
+/**
+ * Where the shared listing files are (`<globalStorage>/projects`, set at activation); undefined: each window keeps
+ * its listings in memory only.
+ */
+export function configureProjectListingStore(dir: string | undefined): void {
+    storeDir = dir;
+    defaultCache.clear();
+}
+
+/** This window's cache. */
+const defaultCache = new ProjectListingCache(() => storeDir);
+
+/** Forget every listing this window read (tests; the shared files stay). */
 export function clearProjectListingCache(): void {
-    cache.clear();
+    defaultCache.clear();
+}
+
+/** Mark [root]'s listing stale for every window of the machine. */
+export function invalidateProjectListing(root: string, reason?: string): boolean {
+    return defaultCache.invalidate(root, reason);
+}
+
+/** Mark stale every listing of the machine (the refresh command); answers the roots. */
+export function invalidateAllProjectListings(reason?: string): string[] {
+    return defaultCache.invalidateAll(reason);
+}
+
+/** Mark stale every listing whose root holds one of [paths]; answers the roots. */
+export function invalidateProjectListingsContaining(paths: readonly string[], reason?: string): string[] {
+    return defaultCache.invalidateContaining(paths, reason);
+}
+
+// ── Worktrees (`<main clone>@<branch>`) are never listed ─────────────────────
+// tom_build_base and the JavaScript port skip folders with `@`; a buildkit built
+// before that rule lists a worktree's projects a second time. They are dropped
+// here, and the binary named once per window.
+
+let worktreeNotifier: ((dropped: string[], binary: string | undefined) => void) | undefined;
+const worktreeNotices = new Set<string>();
+
+/** Register what is told when a listing held worktree folders; undefined unregisters. */
+export function setWorktreeListingNotifier(fn: ((dropped: string[], binary: string | undefined) => void) | undefined): void {
+    worktreeNotifier = fn;
+    worktreeNotices.clear();
+}
+
+/** The listing without the projects in a worktree folder (a path segment with `@`). */
+export function withoutWorktrees(listing: ProjectListing): ProjectListing {
+    if (!listing.ok) { return listing; }
+    const dropped = listing.projects.filter((p) => p.path.split('/').some(isWorktreeFolderName));
+    if (dropped.length === 0) { return listing; }
+    const binary = listing.source === 'buildkit' ? listing.binary : undefined;
+    const noticeKey = binary ?? 'javascript';
+    if (!worktreeNotices.has(noticeKey)) {
+        worktreeNotices.add(noticeKey);
+        try { worktreeNotifier?.(dropped.map((p) => p.path), binary); } catch { /* a notifier must not break the listing */ }
+    }
+    return { ...listing, projects: listing.projects.filter((p) => !dropped.includes(p)) };
 }
 
 /**
  * The projects of the workspace at [workspaceRoot], from
- * `buildkit :projects --all --json` run there.
+ * `buildkit :projects --all --json` run there; shared by the machine's windows
+ * for {@link CACHE_MS} ({@link FALLBACK_CACHE_MS} for the JavaScript port's).
  */
-export function listWorkspaceProjects(
-    workspaceRoot: string,
-    options: {
-        fresh?: boolean;
-        config?: DartBinariesConfig;
-        runner?: BuildkitRunner;
-        now?: () => number;
-        env?: NodeJS.ProcessEnv;
-        jsLister?: JsLister;
-        /** The extension whose bundled buildkit is the last place (default the installed one; null: not looked at). */
-        extensionRoot?: string | null;
-    } = {},
-): Promise<ProjectListing> {
-    const now = (options.now ?? Date.now)();
-    const cached = cache.get(workspaceRoot);
-    if (!options.fresh && cached && now - cached.at < CACHE_MS) { return cached.listing; }
-    const listing = runListing(workspaceRoot, options);
-    cache.set(workspaceRoot, { at: now, listing });
-    // A failed listing is not kept: the next call tries again.
-    void listing.then((l) => { if (!l.ok) { cache.delete(workspaceRoot); } });
-    return listing;
+export function listWorkspaceProjects(workspaceRoot: string, options: ListingOptions = {}): Promise<ProjectListing> {
+    return defaultCache.list(workspaceRoot, options);
 }
 
-async function runListing(
-    workspaceRoot: string,
-    options: { config?: DartBinariesConfig; runner?: BuildkitRunner; env?: NodeJS.ProcessEnv; jsLister?: JsLister; extensionRoot?: string | null },
-): Promise<ProjectListing> {
+async function runListing(workspaceRoot: string, options: ListingOptions): Promise<ProjectListing> {
     const config = options.config ?? currentDartBinariesConfig();
     const { binary, searched } = options.extensionRoot === undefined
         ? resolveBuildkitBinary(workspaceRoot, config, options.env)
@@ -320,9 +640,6 @@ function fallBack(workspaceRoot: string, jsLister: JsLister | undefined, fallbac
 // found). Everything they need is derived from a listed project here: its
 // path, language, natures and type.
 
-/** The listing's options, for callers that pass them through. */
-export type ListingOptions = Parameters<typeof listWorkspaceProjects>[1];
-
 /**
  * The listed projects of [workspaceRoot] (cached as listWorkspaceProjects is),
  * sorted by name; no listing (neither buildkit's nor the JavaScript port's)
@@ -334,26 +651,8 @@ export async function listedProjects(workspaceRoot: string, options: ListingOpti
     return [...listing.projects].sort((a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path));
 }
 
-/** The innermost listed project holding [dir] (the folder itself or one above it), if any. */
-export function nearestListedProject(projects: readonly WorkspaceProject[], dir: string): WorkspaceProject | undefined {
-    const target = pathKey(dir);
-    let best: WorkspaceProject | undefined;
-    for (const p of projects) {
-        const root = pathKey(p.absolutePath);
-        if (target === root || target.startsWith(`${root}/`)) {
-            if (!best || root.length > pathKey(best.absolutePath).length) { best = p; }
-        }
-    }
-    return best;
-}
-
 function isFileOnDisk(file: string): boolean {
     try { return fs.statSync(file).isFile(); } catch { return false; }
-}
-
-function pathKey(p: string): string {
-    const normalized = p.replace(/\\/g, '/').replace(/\/+$/, '');
-    return process.platform === 'win32' ? normalized.toLowerCase() : normalized;
 }
 
 /** The todo panel's coarse project kind: Dart (Flutter included), Node (TypeScript / JavaScript), other. */
@@ -377,7 +676,7 @@ export function scriptingProjectType(p: WorkspaceProject): 'dart' | 'flutter' | 
  * `isSubWorkspace`.
  */
 export function isSubWorkspace(p: WorkspaceProject, workspaceRoot: string, exists: (file: string) => boolean = isFileOnDisk): boolean {
-    if (pathKey(p.absolutePath) === pathKey(workspaceRoot)) { return false; }
+    if (projectPathKey(p.absolutePath) === projectPathKey(workspaceRoot)) { return false; }
     return exists(`${p.absolutePath.replace(/[\\/]+$/, '')}/buildkit_master.yaml`);
 }
 
@@ -476,7 +775,7 @@ export async function listWorkspaceTreeProjects(
     const seen = new Set<string>();
     const projects: WorkspaceProject[] = [];
     const add = (p: WorkspaceProject): void => {
-        const key = pathKey(p.absolutePath);
+        const key = projectPathKey(p.absolutePath);
         if (seen.has(key)) { return; }
         seen.add(key);
         projects.push(p);

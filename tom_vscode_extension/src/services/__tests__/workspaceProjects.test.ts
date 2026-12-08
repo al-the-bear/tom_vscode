@@ -7,7 +7,8 @@
  *        binaries layer, $TOM_BINARY_PATH/<platform>/, PATH — the first that has it wins; none: every place looked
  *        at (an unset TOM_BINARY_PATH named as such); ~/.tom/bin is never looked at (build_tom build_cleanup1002)
  *   WP-2 the JSON document is read after any lines printed before it; a foreign formatVersion is refused
- *   WP-3 a listing is reused for 30 s per root, `fresh` runs again, a failed listing is not kept
+ *   WP-3 without a shared store a listing is reused in the window for CACHE_MS per root, `fresh` runs again, a
+ *        failed listing is not kept (the shared store: projectListingCache.test.ts)
  *   WP-4 a binaryPath naming an unset variable (`${env:TOM_BINARY_PATH}` in a VS Code started from the Dock) is
  *        passed with a note, and buildkit is still found in the workspace's binaries layer
  *   WP-5 no buildkit, or one that cannot list: the JavaScript port lists the projects (`source: 'javascript'`) with
@@ -208,7 +209,7 @@ describe('workspaceProjects', () => {
         assert.throws(() => parseProjectsJson('no listing'), /no JSON document/);
     });
 
-    test('WP-3: reused for 30 s per root; fresh runs again; a failure is not kept', async () => {
+    test('WP-3: reused for CACHE_MS per root; fresh runs again; a failure is not kept', async () => {
         clearProjectListingCache();
         const binary = file('cache/buildkit');
         const config = { executables: { buildkit: { '*': binary } } };

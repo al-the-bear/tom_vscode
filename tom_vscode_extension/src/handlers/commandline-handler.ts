@@ -26,7 +26,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import { getConfigPath, resolvePathVariables, getExtensionPath } from './handler_shared';
-import { listedProjects, nearestListedProject } from '../services/workspaceProjects';
+import { listedProjects } from '../services/workspaceProjects';
+import { nearestListedProject } from '../services/projectLookups';
 import { resolveNamedExecutable, buildConfigContext, expandConfigPlaceholders, expandExecutablePlaceholders, type ExecutablesConfig } from '../utils/executableResolver';
 import { loadSendToChatConfig } from '../utils/sendToChatConfig';
 

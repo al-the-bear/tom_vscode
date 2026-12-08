@@ -1254,11 +1254,11 @@ export const DELETE_TODO_TOOL: SharedToolDefinition<DeleteQuestTodoInput> = {
 // ============================================================================
 
 const liveProjectSource: ProjectSource = {
-    readProjects() {
+    readProjects(options) {
         const root = WsPaths.wsRoot;
         if (!root) { return Promise.resolve({ ok: false, error: 'no workspace folder is open' }); }
         // The root and the nested buildkit workspaces below it (vscimpb192).
-        return listWindowTreeProjects(root);
+        return listWindowTreeProjects(root, undefined, options);
     },
 };
 

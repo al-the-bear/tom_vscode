@@ -7,7 +7,9 @@
  *  - the walk (`FolderScanner.scan('.', recursive: false)`): from the root,
  *    every folder except hidden ones and `kAlwaysSkipDirectories`; a folder
  *    with `buildkit_master.yaml` (a nested workspace), `tom_skip.yaml` or
- *    `buildkit_skip.yaml` is left out with everything under it (not the root);
+ *    `buildkit_skip.yaml` is left out with everything under it (not the root),
+ *    and so is a folder with `@` in its name (a worktree beside its main
+ *    clone, `<clone>@<branch>`: build_tom's skip rule);
  *    a project folder (pubspec.yaml, another language's project file, or a
  *    make / CMake / Meson / Bazel / Ceedling file beside C or C++ sources) is
  *    listed but not entered; nor is a folder whose `buildkit.yaml` says
@@ -61,6 +63,31 @@ const CPP_EXTENSIONS = new Set(['.cpp', '.cc', '.cxx', '.c++', '.hpp', '.hxx', '
  */
 export function isAsarArchive(name: string): boolean {
     return name.toLowerCase().endsWith('.asar');
+}
+
+/** The make files tom_build_base looks for, in its order. */
+const MAKE_FILES = ['Makefile', 'makefile', 'GNUmakefile'];
+
+/**
+ * Every file whose presence decides what the listing holds: the project files of each language, the C / C++ build
+ * files, the identity file `buildkit.yaml` and the walk's markers. Creating or deleting one can add or remove a
+ * project, so the listing's file watcher (handlers/projectListingWatcher-handler.ts) watches these.
+ */
+export const PROJECT_MARKER_FILES: readonly string[] = [
+    'pubspec.yaml', ...LANGUAGE_PROJECT_FILES, ...MAKE_FILES, 'CMakeLists.txt', 'meson.build', ...BAZEL_WORKSPACE_FILES,
+    CEEDLING_PROJECT_FILE, 'buildkit.yaml', 'buildkit_master.yaml', 'tom_skip.yaml', 'buildkit_skip.yaml',
+];
+
+/**
+ * The marker files whose **content** changes the listing: a project's id and name (`buildkit.yaml`) and the walk's
+ * rules (`recursive:`, the navigation and skip markers). Another marker file changes the listing only by appearing or
+ * disappearing (its version may lag by the cache's lifetime).
+ */
+export const CONTENT_MARKER_FILES: readonly string[] = ['buildkit.yaml', 'buildkit_master.yaml', 'tom_skip.yaml', 'buildkit_skip.yaml'];
+
+/** Whether a folder name is a worktree beside its main clone (`<clone>@<branch>`), which no walk enters. */
+export function isWorktreeFolderName(name: string): boolean {
+    return name.includes('@');
 }
 
 const SOURCE_SKIP_DIRS = new Set(['.git', 'build', 'target', 'node_modules', 'dist', '.dart_tool', 'ztmp']);
@@ -143,7 +170,7 @@ export function isCeedlingProjectFile(file: string): boolean {
  * `meson.build` declaring `project(`, a Bazel workspace file, a Ceedling `project.yml`; undefined when none.
  */
 export function nativeBuildFile(dir: string): string | undefined {
-    const make = ['Makefile', 'makefile', 'GNUmakefile'].find((f) => isFile(path.join(dir, f)));
+    const make = MAKE_FILES.find((f) => isFile(path.join(dir, f)));
     if (make) { return make; }
     if (isFile(path.join(dir, 'CMakeLists.txt'))) { return 'CMakeLists.txt'; }
     if (isMesonProjectFile(path.join(dir, 'meson.build'))) { return 'meson.build'; }
@@ -254,6 +281,8 @@ export function scanFolders(root: string): string[] {
         for (const name of rawEntries(dir)) {
             if (name.startsWith('.')) { continue; }
             if (ALWAYS_SKIP_DIRECTORIES.has(name)) { continue; }
+            // A worktree (`<clone>@<branch>`) holds the clone's projects a second time.
+            if (isWorktreeFolderName(name)) { continue; }
             // An Electron archive is a file to buildkit, whatever Electron's fs says.
             if (isAsarArchive(name)) { continue; }
             const full = path.join(dir, name);
