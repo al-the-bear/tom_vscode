@@ -14,6 +14,7 @@
  * vscode-free: the live access is wired in chat-enhancement-tools.ts.
  */
 
+import { isStandardRun } from '../utils/processRuns';
 import { controlText, validateQueueControl, type QueueControl } from '../utils/queueControlItems';
 import { CONTROL_SCHEMA } from './prompt-queue-tools';
 import { todoQueueItemSpec, type TodoForQueueItem } from '../utils/todoQueueItems';
@@ -174,7 +175,8 @@ export async function sendItemToQuestImpl(access: QuestSendAccess, input: SendIt
             };
         }
         const run = input.run?.trim() || undefined;
-        if (run && !access.runExists(quest, run)) {
+        // A standard run is there in every quest, its lane made by the target's window at start (02_cex1).
+        if (run && !isStandardRun(run) && !access.runExists(quest, run)) {
             return err(`The quest "${quest}" has no process run "${run}".`, { code: 'unknownRun' });
         }
         let walk = walkFields(input);
@@ -195,7 +197,7 @@ export async function sendItemToQuestImpl(access: QuestSendAccess, input: SendIt
             return err(`There is no quest "${dnQuest}" for the done notification.`, { code: 'unknownQuest' });
         }
         const dnRun = input.doneNotificationRun?.trim() || undefined;
-        if (dnRun && !access.runExists(dnQuest ?? quest, dnRun)) {
+        if (dnRun && !isStandardRun(dnRun) && !access.runExists(dnQuest ?? quest, dnRun)) {
             return err(`The quest "${dnQuest ?? quest}" has no process run "${dnRun}" for the done notification.`, { code: 'unknownRun' });
         }
         const me = access.sender();
@@ -283,7 +285,7 @@ export function postInboxItem(access: Pick<QuestSendAccess, 'liveWindows' | 'del
 }
 
 export const SEND_ITEM_TO_QUEST_DESCRIPTION =
-    'Put a prompt into the queue of ANOTHER quest\'s window on this machine (your own quest: tomAi_addQueueItem). The target queues it with ITS OWN defaults unless `anthropicProfileId`, `session` (an existing session of the target) or `newSession` (`{basedOn, name?, lifetime?, profile?, contributesToTrailAndMemory?}`; without a name temporary) override them. `run` queues it in that process run of the target (its lane; sessions `<session>@<run>`; a run the target lacks is refused, `unknownRun`). `repeatCount` / `todoIdPattern` make it a todo walk there, `todo` / `group` a TODO / GROUP item over the target quest\'s todo or group, e.g. `repeatCount: "tsm_a*"` walks the target quest\'s `tsm_a*` todos in that run. `doneNotificationPrompt` is queued after the item when it is done or fails for good (`${itemOutcome}`, `${itemAnswer}` — what the item answered —, `${itemTitle}`, `${itemTodos}`, `${senderQuest}`, `${senderRun}`): in the target quest, or with `doneNotificationQuest` in another (this one, to hear back directly), in `doneNotificationRun`. `pauseAfter` pauses the target queue. `control`: a control item. Look the quest, sessions and profiles up first with tomAi_getQuestWindowStatus. Answers `{delivered, targetRunning}`.';
+    'Put a prompt into the queue of ANOTHER quest\'s window on this machine (your own quest: tomAi_addQueueItem). The target queues it with ITS OWN defaults unless `anthropicProfileId`, `session` (an existing session of the target) or `newSession` (`{basedOn, name?, lifetime?, profile?, contributesToTrailAndMemory?}`; without a name temporary) override them. `run` queues it in that process run of the target (its lane; sessions `<session>@<run>`; a run the target lacks is refused, `unknownRun`, a standard run never). `repeatCount` / `todoIdPattern` make it a todo walk there, `todo` / `group` a TODO / GROUP item over the target quest\'s todo or group. `doneNotificationPrompt` is queued after the item when it is done or fails for good (`${itemOutcome}`, `${itemAnswer}` — what the item answered —, `${itemTitle}`, `${itemTodos}`, `${senderQuest}`, `${senderRun}`): in the target quest, or with `doneNotificationQuest` in another (this one, to hear back directly), in `doneNotificationRun`. `pauseAfter` pauses the target queue. `control`: a control item. Look the quest, sessions and profiles up first with tomAi_getQuestWindowStatus. Answers `{delivered, targetRunning}`.';
 
 export const SEND_ITEM_TO_QUEST_TOOL: SharedToolDefinition<SendItemToQuestInput> = {
     name: 'tomAi_sendItemToQuest',

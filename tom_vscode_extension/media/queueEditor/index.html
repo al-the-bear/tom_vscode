@@ -40,6 +40,11 @@
        choices, the all-windows change; per quest default and workspace level
        (gsel22) set from the window, clear, and edit its own selection. Drawn by main.js. -->
   <span id="aspectToolbar" class="aspect-toolbar"></span>
+  <!-- The run tabs left out (02_cex1): the hidden runs and the release lanes, each shown by its button. -->
+  <span class="run-view-toggles">
+    <button class="ctx-btn-icon" id="showHiddenRunsBtn" data-run-view="hidden" aria-pressed="false" title="Hidden runs"><span class="codicon codicon-eye-closed"></span></button>
+    <button class="ctx-btn-icon" id="showReleaseLanesBtn" data-run-view="releases" aria-pressed="false" title="Release lanes"><span class="codicon codicon-rocket"></span></button>
+  </span>
 </div>
 <!-- One tab per process run (vscimpb60b): the quest's runs and any run that has
      items. Each tab is that run's queue — its items, its toolbar, its defaults row;

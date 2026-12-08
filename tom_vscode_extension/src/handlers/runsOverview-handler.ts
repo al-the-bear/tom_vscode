@@ -15,9 +15,12 @@
  * then on); a click on another window's run shows its details in place.
  * A click on a run's state chip opens that run (vscimpb209, handlers/runOpen.ts):
  * its window brought to the front, the run selected there, its waiting question
- * or its queue shown.
+ * or its queue shown. The eye on a run of this window hides or shows it
+ * (`hidden` of its queue settings, 02_cex1); release lanes are never hidden and
+ * are grouped by product.
  */
 
+import { isReleaseRun } from '../utils/processRuns';
 import { currentBuildStatus } from '../services/buildStatusService';
 import { buildLabel, type BuildStatus } from '../utils/buildStamp';
 import { untakenRequestCount } from '../services/windowRequests';
@@ -138,7 +141,7 @@ class RunsOverviewViewProvider implements vscode.WebviewViewProvider {
         if (this.timer) { clearInterval(this.timer); this.timer = undefined; }
     }
 
-    private async onMessage(msg: { type?: string; windowId?: string; run?: string; state?: string; quest?: string }): Promise<void> {
+    private async onMessage(msg: { type?: string; windowId?: string; run?: string; state?: string; quest?: string; hidden?: boolean }): Promise<void> {
         try {
             if (msg.type === 'ready') { this.post(); return; }
             if (msg.type === 'liftSilence') { await vscode.commands.executeCommand(LIFT_SILENCE_COMMAND); this.post(); return; }
@@ -148,6 +151,16 @@ class RunsOverviewViewProvider implements vscode.WebviewViewProvider {
             // A run's state chip (vscimpb209): its window to the front, the run selected there, its question or queue shown.
             if (msg.type === 'openRun' && typeof msg.windowId === 'string' && typeof msg.run === 'string') {
                 await openRunFromView({ windowId: msg.windowId, run: msg.run, state: String(msg.state ?? ''), quest: typeof msg.quest === 'string' ? msg.quest : undefined }, liveRunOpenDeps());
+                this.soon();
+                return;
+            }
+            // The eye on a run of this window (02_cex1): hide or show it; a release lane is never hidden.
+            if (msg.type === 'toggleRunHidden' && typeof msg.run === 'string') {
+                if (isReleaseRun(msg.run)) { return; }
+                // eslint-disable-next-line @typescript-eslint/no-require-imports
+                const { PromptQueueManager } = require('../managers/promptQueueManager') as typeof import('../managers/promptQueueManager');
+                PromptQueueManager.instance.setRunQueueSettings(msg.run, { hidden: msg.hidden === true });
+                // The window state is written on the queue's change; the watcher posts then.
                 this.soon();
                 return;
             }

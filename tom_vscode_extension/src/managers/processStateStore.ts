@@ -29,7 +29,7 @@ import { WsPaths } from '../utils/workspacePaths';
 import { ProcessRepository, type ProcessEntry, type RepositoryResult } from '../utils/processRepository';
 import { currentProcessRun } from '../services/processRunContext';
 import { movedToRunOf } from '../utils/defaultRunMigration';
-import { DEFAULT_RUN, DEFAULT_RUN_NO_PROCESS, defaultRunRefusesProcess, normalizeRun, runNameError } from '../utils/processRuns';
+import { DEFAULT_RUN, DEFAULT_RUN_NO_PROCESS, defaultRunRefusesProcess, isStandardRun, normalizeRun, runNameError } from '../utils/processRuns';
 import { sessionsOfRuns } from '../utils/runSessions';
 import type { ProcessRunEntry } from '../utils/processRepository';
 import * as fs from 'fs';
@@ -273,10 +273,11 @@ export class ProcessStateStore {
      * `process` when given (any process, also another than the other runs'),
      * else with no process yet. Selected in this window unless `select` is false.
      */
-    createRun(run: string, process: string | undefined, source: ChangeSource, select = true, subject?: string): ProcessChangeResult {
+    createRun(run: string, process: string | undefined, source: ChangeSource, select = true, subject?: string, opts: { releaseStart?: boolean } = {}): ProcessChangeResult {
         const repo = this.repo();
         if (!repo || !this.quest) { return { ok: false, error: 'no quest is active; runs belong to a quest' }; }
-        const error = runNameError(run);
+        // A release lane (`rel-…`) only by the release start's own call (opts.releaseStart).
+        const error = runNameError(run, opts);
         if (error) { return { ok: false, error }; }
         if (repo.hasRun(this.quest, run)) { return { ok: false, error: `the quest ${this.quest} has a run "${run}" already` }; }
         // A subject is a run parameter: only for a process that declares it (vscimpb156).
@@ -392,7 +393,8 @@ export class ProcessStateStore {
         const repo = this.repo();
         if (!repo || !this.quest) { return { ok: false, error: 'no quest is active; runs belong to a quest' }; }
         const names = runs.map(normalizeRun);
-        if (names.includes(DEFAULT_RUN)) { return { ok: false, error: 'the run "default" cannot be deleted' }; }
+        const standard = names.filter(isStandardRun);
+        if (standard.length) { return { ok: false, error: `${standard.map((n) => `"${n}"`).join(', ')} ${standard.length === 1 ? 'is a standard run' : 'are standard runs'} and cannot be deleted; nothing was deleted` }; }
         const missing = names.filter((n) => !repo.hasRun(this.quest, n));
         if (missing.length) { return { ok: false, error: `the quest ${this.quest} has no run ${missing.map((m) => `"${m}"`).join(', ')}; nothing was deleted` }; }
         for (const n of names) {

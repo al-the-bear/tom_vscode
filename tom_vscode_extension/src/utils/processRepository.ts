@@ -18,7 +18,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { parse } from 'yaml';
 
-import { DEFAULT_RUN, runOfStateFile } from './processRuns';
+import { DEFAULT_RUN, STANDARD_RUNS, isStandardRun, runOfStateFile } from './processRuns';
 import { processStateFile, questConfigFolder } from './questConfigFiles';
 
 import {
@@ -223,14 +223,18 @@ export class ProcessRepository {
             runs.push({ run, file, changed: fs.statSync(file).mtime.toISOString() });
         }
         if (!hasDefault) { runs.push({ run: DEFAULT_RUN, file: this.stateFile(quest), changed: null }); }
+        // The standard runs are lanes every quest has (02_cex1): listed with or without a state file.
+        for (const run of STANDARD_RUNS) {
+            if (!runs.some((r) => r.run === run)) { runs.push({ run, file: this.stateFile(quest, run), changed: null }); }
+        }
         // The last changed first; never changed last, `default` before the others among those.
         return runs.sort((a, b) => (b.changed ?? '').localeCompare(a.changed ?? '')
             || Number(b.run === DEFAULT_RUN) - Number(a.run === DEFAULT_RUN) || a.run.localeCompare(b.run));
     }
 
-    /** Whether `run` of `quest` has a state file (`default` always counts as there). */
+    /** Whether `run` of `quest` is there: a state file, or a standard run (always there). */
     hasRun(quest: string, run: string): boolean {
-        return run === DEFAULT_RUN || fs.existsSync(this.stateFile(quest, run));
+        return isStandardRun(run) || fs.existsSync(this.stateFile(quest, run));
     }
 
     /** Delete `run` of `quest` (its state file). `default` is refused. */

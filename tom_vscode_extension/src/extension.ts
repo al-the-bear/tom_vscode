@@ -6,6 +6,7 @@
  * handler files in the handlers/ directory.
  */
 
+import { ensureStandardRunLanes } from './services/standardRunLanes';
 import { registerWindowSelection } from './handlers/windowSelection-handler';
 import { installTodoOnDone } from './handlers/todoOnDoneLive';
 import { registerLiveHostPorts } from './handlers/hostPortsLive';
@@ -95,7 +96,7 @@ import { initializeToolDescriptions } from './tools/guideline-tools';
 // Chat Enhancement stores & managers
 import { ChatVariablesStore } from './managers/chatVariablesStore';
 import { ProcessStateStore } from './managers/processStateStore';
-import { ensureRunDefaultSession } from './services/agentSdkSessionStore';
+import { createSession, ensureRunDefaultSession, readSession } from './services/agentSdkSessionStore';
 import { registerProcessView } from './handlers/processPanel-handler';
 import { registerProcessStatus } from './handlers/processStatus-handler';
 import { installProcessMoveMarkers, onSuggestionsDue } from './services/processActionService';
@@ -955,6 +956,28 @@ export async function activate(context: vscode.ExtensionContext) {
         if (!outcome.ok) { bridgeLog(`Reload: the answer to a chat send's question was not sent: ${outcome.error ?? 'unknown'}`, 'ERROR'); }
     });
     PromptQueueManager.init(context);
+    // The standard runs' lanes (02_cex1): planning, quest-keeper and quest-master with their role and default session,
+    // created when one is missing.
+    try {
+        const questForLanes = WsPaths.getWorkspaceQuestId();
+        if (questForLanes && questForLanes !== 'default') {
+            const sessionsDir = TwoTierMemoryService.instance.agentSdkSessionsFolder(questForLanes);
+            const qm = PromptQueueManager.instance;
+            const lanes = ensureStandardRunLanes({
+                hasRunSettings: (run) => qm.hasOwnRunSettings(run),
+                runRole: (run) => qm.runQueueSettings(run).defaultRole,
+                setRunSettings: (run, patch) => qm.setRunQueueSettings(run, patch),
+                roleExists: (role) => { const dir = WsPaths.ai('roles', role); return !!dir && fs.existsSync(dir); },
+                sessionExists: (name) => !!readSession(sessionsDir, name),
+                createSession: (name, opts) => createSession(sessionsDir, name, opts),
+            });
+            if (lanes.lanes.length || lanes.sessions.length || lanes.errors.length) {
+                bridgeLog(`Standard runs: lanes ${lanes.lanes.join(', ') || 'none'} created, sessions ${lanes.sessions.join(', ') || 'none'}${lanes.errors.length ? `; ${lanes.errors.join('; ')}` : ''}`, lanes.errors.length ? 'ERROR' : 'INFO');
+            }
+        }
+    } catch (err) {
+        bridgeLog(`Standard runs: the lanes were not created: ${String(err)}`, 'ERROR');
+    }
     // A held item goes on by itself: a todo file changed (a blocker completed, a todo out of decision-needed — here, in another
     // window or quest), so the queue looks at its todo-blocked and decision-needed items again and resumes the runs
     // their hold paused (PromptQueueManager.recheckHeldItems).

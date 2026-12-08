@@ -10,6 +10,15 @@
  * ({@link DEFAULT_RUN_NO_PROCESS}); Reset Run clears a process an older
  * `default` still holds.
  *
+ * Every run is its own queue lane (utils/queueLanes.ts): its queue, its queue
+ * settings, its sessions (`<session>@<run>`) and its role. Every quest has the
+ * **standard runs** {@link STANDARD_RUNS} — `default`, `planning`,
+ * `quest-keeper` and `quest-master` — which the quest's window creates as lanes
+ * when one is missing ({@link STANDARD_RUN_LANES}); the name rule refuses them
+ * as new names and they cannot be deleted. The prefix `rel-` is reserved for a
+ * release's lane, `rel-<product>-<major>_<minor>_<patch>`
+ * ({@link releaseRunName}), which only the release start creates.
+ *
  * Pure name rules and file names, no fs (questConfigFiles.ts places them in
  * the quest's `config/` folder, processRepository.ts reads and writes them).
  */
@@ -28,12 +37,87 @@ export function defaultRunRefusesProcess(run: string, process: string | undefine
 /** A run name: letters, digits, `_` and `-`, starting with a letter or digit; no dot (it is part of a file name). */
 const RUN_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
-/** Why `name` cannot name a new run, or null when it can. */
-export function runNameError(name: string): string | null {
+/** The standard runs of every quest (release_cycles part-cex-rework § 1). */
+export const STANDARD_RUNS: readonly string[] = [DEFAULT_RUN, 'planning', 'quest-keeper', 'quest-master'];
+
+/** Whether `run` is a standard run. */
+export function isStandardRun(run: string): boolean {
+    return STANDARD_RUNS.includes(normalizeRun(run));
+}
+
+/** A standard run's lane as the quest's window creates it: its role and its default session. */
+export interface StandardRunLane {
+    run: string;
+    /** The run's default role (a folder of `_ai/roles/`). */
+    role: string;
+    /** The run's default session `default@<run>`: its lifetime and the session it is based on. */
+    session: { mode: 'continue' | 'per-prompt'; basedOn?: string };
+    /** Hidden in the Prompt Queue editor and the Runs list by default. */
+    hidden: boolean;
+}
+
+/** The standard runs besides `default`, created when missing: their role, default session and visibility. */
+export const STANDARD_RUN_LANES: readonly StandardRunLane[] = [
+    // The informed session first: the other two are based on it.
+    { run: 'quest-keeper', role: 'quest_keeper', session: { mode: 'continue' }, hidden: true },
+    { run: 'planning', role: 'todo_planner', session: { mode: 'per-prompt', basedOn: 'default@quest-keeper' }, hidden: true },
+    { run: 'quest-master', role: 'quest_master', session: { mode: 'continue', basedOn: 'default@quest-keeper' }, hidden: true },
+];
+
+/** Whether a run is hidden when its settings do not say: the standard runs but `default`. */
+export function hiddenByDefault(run: string): boolean {
+    return STANDARD_RUN_LANES.some((l) => l.run === normalizeRun(run) && l.hidden);
+}
+
+/** Whether a run is hidden: release lanes never; else its settings' `hidden`, else {@link hiddenByDefault}. */
+export function isRunHidden(run: string, hidden: boolean | undefined): boolean {
+    if (isReleaseRun(run)) { return false; }
+    return hidden ?? hiddenByDefault(run);
+}
+
+/** The prefix reserved for release lanes. */
+export const RELEASE_RUN_PREFIX = 'rel-';
+
+const RELEASE_RUN = /^rel-([a-z][a-z0-9_]*)-(\d+)_(\d+)_(\d+)$/;
+
+/** Whether `run` is a release lane (`rel-…`). */
+export function isReleaseRun(run: string): boolean {
+    return normalizeRun(run).startsWith(RELEASE_RUN_PREFIX);
+}
+
+/**
+ * The lane of the release `version` (`<major>.<minor>.<patch>`) of `product`: `rel-<product>-<major>_<minor>_<patch>`
+ * (run names have no dots). Throws for a product id or version that does not fit.
+ */
+export function releaseRunName(product: string, version: string): string {
+    const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(version.trim());
+    if (!/^[a-z][a-z0-9_]*$/.test(product) || !m) {
+        throw new Error(`no release lane for ${product}@${version}: a product id and a version <major>.<minor>.<patch>`);
+    }
+    const name = `${RELEASE_RUN_PREFIX}${product}-${m[1]}_${m[2]}_${m[3]}`;
+    if (!RUN_NAME.test(name)) { throw new Error(`the release lane "${name}" is longer than a run name may be`); }
+    return name;
+}
+
+/** The release a lane is for, or undefined when `run` is no release lane: the inverse of {@link releaseRunName}. */
+export function parseReleaseRunName(run: string): { product: string; version: string } | undefined {
+    const m = RELEASE_RUN.exec(run);
+    return m ? { product: m[1], version: `${m[2]}.${m[3]}.${m[4]}` } : undefined;
+}
+
+/**
+ * Why `name` cannot name a new run, or null when it can. The standard runs are refused (every quest has them), and
+ * the prefix `rel-` unless the release start creates the lane (`releaseStart`), and then only in its own form.
+ */
+export function runNameError(name: string, opts: { releaseStart?: boolean } = {}): string | null {
     if (!RUN_NAME.test(name)) {
         return `"${name}" is no run name: letters, digits, "_" and "-", starting with a letter or digit, at most 64 characters`;
     }
-    if (name === DEFAULT_RUN) { return 'every quest has the run "default" already'; }
+    if (isStandardRun(name)) { return `"${name}" is a standard run: every quest has it already`; }
+    if (name.startsWith(RELEASE_RUN_PREFIX)) {
+        if (!opts.releaseStart) { return `the prefix "${RELEASE_RUN_PREFIX}" is reserved for release lanes, which only the release start (tomAi_startRelease) creates`; }
+        if (!parseReleaseRunName(name)) { return `"${name}" is no release lane: rel-<product>-<major>_<minor>_<patch>`; }
+    }
     return null;
 }
 

@@ -9,6 +9,7 @@
  * left out rather than failing the heartbeat.
  */
 
+import { isRunHidden } from '../utils/processRuns';
 import * as os from 'os';
 import * as vscode from 'vscode';
 
@@ -84,8 +85,15 @@ export function collectWindowActivity(context: vscode.ExtensionContext): WindowA
             const silence = PromptQueueManager.instance.silence;
             extras = { notes: PromptQueueManager.instance.controlNotes, ...(silence ? { silenced: silenceBanner(silence) } : {}) };
         } catch { /* the queue is not initialised: every run idle */ }
+        // Hidden runs (02_cex1): the run's queue settings, else the standard runs' default; a release lane never.
+        let hiddenOf: (run: string) => boolean = (run) => isRunHidden(run, undefined);
+        try {
+            // eslint-disable-next-line @typescript-eslint/no-require-imports
+            const { PromptQueueManager } = require('../managers/promptQueueManager') as typeof import('../managers/promptQueueManager');
+            hiddenOf = (run) => isRunHidden(run, PromptQueueManager.instance.runQueueSettings(run).hidden);
+        } catch { /* the queue is not initialised: the defaults */ }
         if (runs.length) {
-            activity.runs = runActivityEntries(runs, items, ownInteractions(userInteractions.list()), pausedRuns, extras);
+            activity.runs = runActivityEntries(runs.map((r) => ({ ...r, hidden: hiddenOf(r.run) })), items, ownInteractions(userInteractions.list()), pausedRuns, extras);
         }
     } catch { /* the process store is not initialised */ }
     return activity;

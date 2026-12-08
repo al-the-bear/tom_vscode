@@ -1,13 +1,8 @@
 /**
- * Queue per run (vscimpb46): the lanes of the prompt queue.
- *
- * With the queue setting **Queue per run** off there is one lane: one item
- * sends at a time, in queue order — the queue as it always was. Every rule
- * here answers that case with the single lane `''`, so the manager's
- * behaviour with the setting off does not change.
- *
- * With it on, each process run has its own lane (`default` the quest's own
- * position; an item without a run belongs to `default`):
+ * The lanes of the prompt queue: every run is its own lane (`default` the
+ * quest's own; an item without a run belongs to `default`). A run is a lane —
+ * its queue, its queue settings, its sessions (`<session>@<run>`) and its role
+ * (utils/processRuns.ts: the standard runs and the release lanes).
  *
  * - one item sends per lane at a time; the lanes send in parallel;
  * - a lane takes its items in queue order: its first pending item is its
@@ -42,24 +37,21 @@ const AHEAD_STATUSES: readonly string[] = ['pending', 'sending', 'interrupted'];
  * interrupted), by the held item's id; a held item with none is not listed. Those run while it is held; it is
  * its lane's head again once they are done.
  */
-export function itemsAheadOfHeld<T extends LaneItem>(items: readonly T[], perRun: boolean): Map<string, T[]> {
+export function itemsAheadOfHeld<T extends LaneItem>(items: readonly T[]): Map<string, T[]> {
     const out = new Map<string, T[]>();
     items.forEach((held, at) => {
         if (!HELD_LANE_STATUSES.includes(held.status)) { return; }
-        const lane = laneOf(held, perRun);
-        const ahead = items.slice(0, at).filter((i) => AHEAD_STATUSES.includes(i.status) && laneOf(i, perRun) === lane);
+        const lane = laneOf(held);
+        const ahead = items.slice(0, at).filter((i) => AHEAD_STATUSES.includes(i.status) && laneOf(i) === lane);
         if (ahead.length) { out.set(held.id, ahead); }
     });
     return out;
 }
 
 /** The ids of the items that stand in front of a held item of their lane ({@link itemsAheadOfHeld}). */
-export function aheadOfHeldIds(items: readonly LaneItem[], perRun: boolean): Set<string> {
-    return new Set([...itemsAheadOfHeld(items, perRun).values()].flat().map((i) => i.id));
+export function aheadOfHeldIds(items: readonly LaneItem[]): Set<string> {
+    return new Set([...itemsAheadOfHeld(items).values()].flat().map((i) => i.id));
 }
-
-/** The lane of every item while Queue per run is off. */
-export const SINGLE_LANE = '';
 
 /** What the lane rules need of a queue item. */
 export interface LaneItem {
@@ -73,9 +65,7 @@ export interface LaneItem {
 }
 
 export interface LaneOptions {
-    /** The queue setting Queue per run. */
-    perRun: boolean;
-    /** The held runs (Pause per run); only read while `perRun` is on. */
+    /** The held runs (Pause per run). */
     heldRuns: readonly string[];
 }
 
@@ -84,19 +74,19 @@ export function itemRun(item: LaneItem): string {
     return normalizeRun(item.processRun?.run ?? item.run ?? DEFAULT_RUN);
 }
 
-/** The lane of `item`: its run with Queue per run on, else the single lane. */
-export function laneOf(item: LaneItem, perRun: boolean): string {
-    return perRun ? itemRun(item) : SINGLE_LANE;
+/** The lane of `item`: its run. */
+export function laneOf(item: LaneItem): string {
+    return itemRun(item);
 }
 
-/** Whether the run of `item` is held (Pause per run), which only applies with Queue per run on. */
+/** Whether the run of `item` is held (Pause per run). */
 export function isLaneHeld(item: LaneItem, opts: LaneOptions): boolean {
-    return opts.perRun && opts.heldRuns.includes(itemRun(item));
+    return opts.heldRuns.includes(itemRun(item));
 }
 
 /** The item sending in `lane`, if any. */
-export function laneSendingItem<T extends LaneItem>(items: readonly T[], lane: string, perRun: boolean): T | undefined {
-    return items.find((i) => i.status === 'sending' && laneOf(i, perRun) === lane);
+export function laneSendingItem<T extends LaneItem>(items: readonly T[], lane: string): T | undefined {
+    return items.find((i) => i.status === 'sending' && laneOf(i) === lane);
 }
 
 /** How an item would run: its session. */
@@ -104,8 +94,8 @@ export type LaneTarget = { session: string };
 
 /**
  * Why `item` cannot start now beside the items already sending (and those
- * chosen to start in the same pass), or undefined when it can. The single
- * lane is busy while anything sends; a lane while its own item sends.
+ * chosen to start in the same pass), or undefined when it can: a lane is busy
+ * while its own item sends, a session while any item sends in it.
  */
 export function laneConflict<T extends LaneItem>(
     item: T,
@@ -113,10 +103,9 @@ export function laneConflict<T extends LaneItem>(
     opts: LaneOptions,
     targetOf: (item: T) => LaneTarget,
 ): string | undefined {
-    const lane = laneOf(item, opts.perRun);
-    const sameLane = sending.find((s) => s.id !== item.id && laneOf(s, opts.perRun) === lane);
-    if (sameLane) { return opts.perRun ? `run ${lane} is sending ${sameLane.id}` : `${sameLane.id} is sending`; }
-    if (!opts.perRun) { return undefined; }
+    const lane = laneOf(item);
+    const sameLane = sending.find((s) => s.id !== item.id && laneOf(s) === lane);
+    if (sameLane) { return `run ${lane} is sending ${sameLane.id}`; }
     // A control item (a process-move marker too) sends no prompt: no session, no transport.
     if (item.processMove || item.control) { return undefined; }
     const target = targetOf(item);
@@ -134,8 +123,7 @@ export function laneConflict<T extends LaneItem>(
  * The items to start now, in queue order: per lane its first pending item,
  * when its lane is free, its run not held and it conflicts with nothing
  * sending or chosen before it. A held item ({@link HELD_LANE_STATUSES}) before
- * it takes the lane's turn: the lane starts nothing. With Queue per run off: the first pending item
- * while nothing sends — at most one.
+ * it takes the lane's turn: the lane starts nothing.
  */
 export function pickLaneStarts<T extends LaneItem>(
     items: readonly T[],
@@ -148,7 +136,7 @@ export function pickLaneStarts<T extends LaneItem>(
     for (const item of items) {
         const held = HELD_LANE_STATUSES.includes(item.status);
         if (item.status !== 'pending' && !held) { continue; }
-        const lane = laneOf(item, opts.perRun);
+        const lane = laneOf(item);
         if (seenLanes.has(lane)) { continue; }
         // Held at its todo: the lane's next item all the same — nothing after it starts.
         if (held) { seenLanes.add(lane); continue; }
@@ -158,7 +146,6 @@ export function pickLaneStarts<T extends LaneItem>(
         if (laneConflict(item, busy, opts, targetOf)) { continue; }
         starts.push(item);
         busy.push(item);
-        if (!opts.perRun) { break; }
     }
     return starts;
 }
@@ -171,9 +158,8 @@ export interface LaneSummary {
     held: boolean;
 }
 
-/** The lanes of the queue (`default` first, then by name), with what each holds; empty with Queue per run off. */
+/** The lanes of the queue (`default` first, then by name), with what each holds. */
 export function laneSummaries(items: readonly LaneItem[], runs: readonly string[], opts: LaneOptions): LaneSummary[] {
-    if (!opts.perRun) { return []; }
     const names = new Set<string>([DEFAULT_RUN, ...runs.map(normalizeRun), ...opts.heldRuns]);
     for (const item of items) {
         if (item.status === 'sending' || item.status === 'pending') { names.add(itemRun(item)); }

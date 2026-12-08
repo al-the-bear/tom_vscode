@@ -8,6 +8,7 @@
  * Opened via `tomAi.editor.promptQueue` command.
  */
 
+import { STANDARD_RUNS, isRunHidden } from '../utils/processRuns';
 import { answerFileMap, handleFileLinkMessage, linkAnswerFiles } from '../services/answerFileLinksLive';
 import { todoIdPatternOf } from '../utils/todoQueueMarks';
 import { pickAgentSdkSession, sessionsFolder } from './sessionPicker';
@@ -21,7 +22,7 @@ import { questShortDescription, windowWorkspaceQuests } from '../services/aiWork
 import { PromptQueueManager, QueuedPrompt, applyTemplateWrapping } from '../managers/promptQueueManager';
 import * as questTodo from '../managers/questTodoManager';
 import { SOFT_INTERRUPT_TIMEOUT_MS, type SoftInterruptState } from '../services/softInterrupt';
-import type { LaneSummary } from '../utils/queueLanes';
+import { itemRun, type LaneSummary } from '../utils/queueLanes';
 import { ChatVariablesStore } from '../managers/chatVariablesStore';
 import { loadSendToChatConfig, saveSendToChatConfig, handleRevealTodoMessage } from './handler_shared';
 import { compactionPickItems, compactionPickerState, setCompactionModel, type CompactionPickerConfig } from '../utils/compactionTarget';
@@ -1858,7 +1859,7 @@ function buildState(): Record<string, unknown> {
         silence: ((s) => (s ? silenceBanner(s) : ''))(readWorkspaceSilence()),
         // The quest's process runs (the run filter, Group by run, the add form's run) and the window's.
         ...queueRunState(),
-        // Queue per run: the setting, the held runs and each lane (empty while it is off).
+        // The held runs and each lane (every run is its own lane).
         ...queueLaneState(),
         // The run tab to show (vscimpb209), once.
         ...takeFocusRun(),
@@ -2004,18 +2005,21 @@ function queueRunState(): { processRuns: string[]; currentRun: string } {
  * paused, and the queue settings of each run (vscimpb60a): the editor shows
  * those of its settings run.
  */
-function queueLaneState(): { heldRuns: string[]; lanes: LaneSummary[]; runQueueSettings: Record<string, unknown>; startQueueSettings?: Record<string, unknown> } {
+function queueLaneState(): { heldRuns: string[]; lanes: LaneSummary[]; runQueueSettings: Record<string, unknown>; startQueueSettings?: Record<string, unknown>; hiddenRuns: string[] } {
     try {
         const qm = PromptQueueManager.instance;
         const { processRuns } = queueRunState();
         const runQueueSettings: Record<string, unknown> = {};
-        for (const run of new Set(['default', ...processRuns, ...qm.allRunQueueSettings().map((r) => r.run)])) {
+        const runs = new Set([...STANDARD_RUNS, ...processRuns, ...qm.allRunQueueSettings().map((r) => r.run), ...qm.items.map((i) => itemRun(i))]);
+        for (const run of runs) {
             runQueueSettings[run] = qm.runQueueSettings(run);
         }
+        // The hidden runs (02_cex1): their tabs show behind the header's Hidden runs button; a release lane never is.
+        const hiddenRuns = [...runs].filter((run) => isRunHidden(run, qm.runQueueSettings(run).hidden));
         // The start values (the file's top-level keys): Make default is disabled while a tab's settings equal them.
-        return { heldRuns: [...qm.heldRuns], lanes: qm.laneSummaries(processRuns), runQueueSettings, startQueueSettings: { ...qm.startQueueSettings() } };
+        return { heldRuns: [...qm.heldRuns], lanes: qm.laneSummaries(processRuns), runQueueSettings, startQueueSettings: { ...qm.startQueueSettings() }, hiddenRuns };
     } catch {
-        return { heldRuns: [], lanes: [], runQueueSettings: {} };
+        return { heldRuns: [], lanes: [], runQueueSettings: {}, hiddenRuns: [] };
     }
 }
 

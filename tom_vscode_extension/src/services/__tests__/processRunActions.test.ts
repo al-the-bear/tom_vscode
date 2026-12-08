@@ -52,7 +52,7 @@ describe('the PROCESS view\'s run messages', () => {
         assert.match(runNameInputError('  ', []) ?? '', /Enter the name/);
         assert.match(runNameInputError('a b', []) ?? '', /no run name/);
         assert.match(runNameInputError('x.y', []) ?? '', /no run name/, 'no dot: it is part of a file name');
-        assert.equal(runNameInputError('default', []), 'every quest has the run "default" already');
+        assert.equal(runNameInputError('default', []), '"default" is a standard run: every quest has it already');
         assert.equal(runNameInputError('chg1', ['default', 'chg1']), 'The quest has a run "chg1" already.');
         assert.equal(runNameInputError(' chg2 ', ['default', 'chg1']), undefined);
     });
@@ -71,7 +71,7 @@ describe('the PROCESS view\'s run messages', () => {
         assert.deepEqual(await createRunAction(store, ui), { ok: true });
         assert.deepEqual(store.calls, ['create chg1 main']);
         const validate = ui.seen[0].validate as (v: string) => string | undefined;
-        assert.equal(validate('default'), 'every quest has the run "default" already');
+        assert.equal(validate('default'), '"default" is a standard run: every quest has it already');
         assert.deepEqual((ui.seen[1].processes as Array<{ id: string; label: string }>).map((i) => [i.id, i.label]),
             [['', '— no process yet —'], ['main', 'Main'], ['change', 'change'], ['design', 'Design']]);
         assert.equal(ui.seen.some((s) => 'subjectDefault' in s), false, 'a process without process-subject: no subject asked');
@@ -102,7 +102,7 @@ describe('the PROCESS view\'s run messages', () => {
         assert.equal(await createRunAction(dismissed, fakeUi({ name: undefined })), undefined);
         assert.equal(await createRunAction(dismissed, fakeUi({ name: 'chg3', process: undefined })), undefined);
         assert.deepEqual(dismissed.calls, [], 'dismissed: nothing created');
-        assert.deepEqual(await createRunAction(dismissed, fakeUi({ name: 'default', process: 'main' })), { ok: false, error: 'every quest has the run "default" already' });
+        assert.deepEqual(await createRunAction(dismissed, fakeUi({ name: 'default', process: 'main' })), { ok: false, error: '"default" is a standard run: every quest has it already' });
     });
 
     test('RA-4: delete', async () => {
@@ -124,7 +124,7 @@ describe('the PROCESS view\'s run messages', () => {
         await deleteRunsAction(keep, one);
         assert.equal(one.seen[1].message, 'Delete the run "chg1"?');
         assert.doesNotMatch(String(one.seen[1].detail), /this window's run/);
-        assert.deepEqual(await deleteRunsAction(fakeStore([entry('default', true)]), fakeUi({})), { ok: false, error: 'the quest has no run besides "default", which is never deleted' });
+        assert.deepEqual(await deleteRunsAction(fakeStore([entry('default', true)]), fakeUi({})), { ok: false, error: 'the quest has no run besides its standard runs, which are never deleted' });
     });
 
     test('RA-5: the routing', async () => {

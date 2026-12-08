@@ -110,7 +110,7 @@ export function queueDisplayNumbers(items: readonly QueueItemForMarks[]): Map<st
     const out = new Map<string, number>();
     const runs = [...new Set(items.map(queueItemRun))];
     // Items placed in front of a held item run first: listed above it, as the editor shows them (pefix2a).
-    const ahead = aheadOfHeldIds(items, true);
+    const ahead = aheadOfHeldIds(items);
     const rank = (item: QueueItemForMarks): number => (ahead.has(item.id) ? -1 : statusSortRank(item.status || 'staged'));
     for (const run of runs) {
         const order = items

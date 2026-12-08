@@ -45,3 +45,11 @@ button.chip:hover, button.chip:focus-visible { background: var(--vscode-toolbar-
 /* Reload needed (01b_rcy2): this window runs an older build than the one installed, and Reload window. */
 .reload-banner { display: flex; align-items: center; gap: 6px; margin: 4px 0 6px; padding: 6px 8px; border-radius: 4px; background: var(--vscode-statusBarItem-warningBackground, #b07800); color: var(--vscode-statusBarItem-warningForeground, #fff); font-weight: 600; }
 .reload-banner .reload-window { margin-left: auto; }
+
+/* Hidden runs and release lanes (02_cex1) */
+.run-hide { margin-left: 4px; border: none; background: none; color: inherit; cursor: pointer; opacity: 0.6; padding: 0 2px; }
+.run-hide:hover { opacity: 1; }
+.run.hidden-run .name { opacity: 0.7; font-style: italic; }
+.release-group { margin-top: 4px; }
+.release-head { font-size: 0.9em; opacity: 0.8; margin: 2px 0; }
+.show-hidden { margin: 4px 0; border: none; background: none; color: var(--vscode-textLink-foreground); cursor: pointer; padding: 0; }

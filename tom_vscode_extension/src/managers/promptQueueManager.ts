@@ -1778,7 +1778,7 @@ export class PromptQueueManager {
                     // Lanes send several runs at once (Queue per run): the values go to the answering item's run.
                     const write = (): void => chatStore.setCustomBulk(customValues, source, answerRequestId);
                     if (item && typeof chatStore.withRun === 'function') {
-                        chatStore.withRun(laneOf(item, true), write);
+                        chatStore.withRun(laneOf(item), write);
                     } else {
                         write();
                     }
@@ -1947,7 +1947,7 @@ export class PromptQueueManager {
      * if it was lent.
      */
     private _reviewHeldLanes(): void {
-        const ahead = itemsAheadOfHeld(this._items, this._laneOptions().perRun);
+        const ahead = itemsAheadOfHeld(this._items);
         let changed = false;
         let send = false;
         for (const held of this._items.filter((i) => HELD_LANE_STATUSES.includes(i.status))) {
@@ -2852,7 +2852,7 @@ export class PromptQueueManager {
      */
     /** The items of `item`'s lane (its run), in queue order. */
     private _laneItemsOf(item: QueuedPrompt): QueuedPrompt[] {
-        return this._items.filter(i => i === item || laneOf(i, true) === laneOf(item, true));
+        return this._items.filter(i => i === item || laneOf(i) === laneOf(item));
     }
 
     /** Why "Let the next item go first" is not offered on item `id` now (undefined when it is; vscimpb60e). */
@@ -4342,8 +4342,8 @@ export class PromptQueueManager {
      * is held — its lane starts nothing (`force`: runs started anyway, by an
      * explicit retry).
      */
-    private _laneOptions(force?: ReadonlySet<string>): { perRun: boolean; heldRuns: readonly string[] } {
-        return { perRun: true, heldRuns: this._pausedRuns(force) };
+    private _laneOptions(force?: ReadonlySet<string>): { heldRuns: readonly string[] } {
+        return { heldRuns: this._pausedRuns(force) };
     }
 
     /** The dispatch epoch a frame of `item` watches (see `_itemEpochs`). */
@@ -4382,7 +4382,7 @@ export class PromptQueueManager {
             logQueue('sendNext: every lane with pending items is sending, paused, waiting for a session or being edited');
             return;
         }
-        logQueue(`sendNext: starting ${starts.map(i => `${i.id} (run ${laneOf(i, true)})`).join(', ')}`);
+        logQueue(`sendNext: starting ${starts.map(i => `${i.id} (run ${laneOf(i)})`).join(', ')}`);
         await Promise.all(starts.map((item) => this.sendItem(item)));
     }
 
@@ -6820,7 +6820,7 @@ export class PromptQueueManager {
         // (its header goes amber).
         item.awaitingAnswer = false;
         item.inFlightRepetition = undefined;
-        logQueue(`dispatchNext: run ${laneOf(item, true)} paused, leaving item ${item.id} in 'sending' with progress preserved`);
+        logQueue(`dispatchNext: run ${laneOf(item)} paused, leaving item ${item.id} in 'sending' with progress preserved`);
         return true;
     }
 
@@ -7462,7 +7462,7 @@ export class PromptQueueManager {
             logQueue(`MP dispatch: item ${item.id} was to let the next item go first, but ${plan.mode === 'exhausted' ? 'its walk is done' : 'no pending item follows it in its lane'} — it goes on`);
             this.persist();
         }
-        const between = itemToSendBetween(this._items.filter(i => i === item || laneOf(i, true) === laneOf(item, true)), item, mainSentCount, plan.mode !== 'exhausted');
+        const between = itemToSendBetween(this._items.filter(i => i === item || laneOf(i) === laneOf(item)), item, mainSentCount, plan.mode !== 'exhausted');
         if (between) {
             this._items = orderForBetween(this._items, item, between);
             item.status = 'pending';
@@ -7866,6 +7866,11 @@ export class PromptQueueManager {
     /** The settings of `run` (default: the window's run), a copy. */
     runQueueSettings(run?: string): RunQueueSettings {
         return { ...this._settingsOf(run) };
+    }
+
+    /** Whether `run` has queue settings of its own (a lane created: the standard runs at start, 02_cex1). */
+    hasOwnRunSettings(run: string): boolean {
+        return this._runSettings.has(normalizeRun(run));
     }
 
     /** Every run with settings of its own, `default` first, with a copy of them. */

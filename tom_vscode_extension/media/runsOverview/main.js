@@ -10,6 +10,10 @@
 // user, collapsed otherwise; collapsed, its headline shows its runs' state badges
 // in the runs' alphabetical order. A tile folded or unfolded by hand stays so
 // until its need for the user changes; the choice is kept in the view's state.
+// Hidden runs (02_cex1; `hidden` on a run: its queue settings, else the standard runs planning, quest-keeper and
+// quest-master) are left out unless the tile's "show hidden" is on, or they need the user; the eye on a run of this
+// window hides or shows it (toggleRunHidden). Release lanes (`rel-<product>-<x>_<y>_<z>`) are never hidden and come
+// last, grouped by product.
 /* global acquireVsCodeApi, windowFrontIconHtml */
 (function () {
     var vscode = acquireVsCodeApi();
@@ -29,7 +33,9 @@
     var saved = (vscode.getState && vscode.getState()) || {};
     /** Tiles folded or unfolded by hand, by window id: {expanded, needsUser} — the need it was chosen at. */
     var folded = saved.folded && typeof saved.folded === 'object' ? saved.folded : {};
-    function keepState() { if (vscode.setState) { vscode.setState({ folded: folded }); } }
+    /** The tiles whose hidden runs are shown, by window id. */
+    var showHidden = saved.showHidden && typeof saved.showHidden === 'object' ? saved.showHidden : {};
+    function keepState() { if (vscode.setState) { vscode.setState({ folded: folded, showHidden: showHidden }); } }
     /** Whether a run waits for the user: its state says so. */
     function needsUser(r) { return String(r && r.state || '') === 'waiting for user'; }
     /** Whether the window's tile is expanded: the hand's choice while its need is unchanged, else whether a run needs the user. */
@@ -76,10 +82,14 @@
         var key = w.windowId + ' ' + r.run;
         var where = r.process ? r.process + (r.position ? ' › ' + r.position : '') : 'no process';
         var tip = w.isThisWindow ? (r.current ? 'The run this window works on' : 'Click to work on this run in this window') : 'Click for its details';
-        var html = '<div class="run' + (w.isThisWindow && r.current ? ' current' : '') + '" data-window="' + esc(w.windowId) + '" data-run="' + esc(r.run) + '" title="' + esc(tip) + '">'
+        // The eye of a run of this window: hide or show it (a release lane is never hidden).
+        var eye = w.isThisWindow && !releaseOf(r.run)
+            ? '<button type="button" class="run-hide" data-hide-run="' + esc(r.run) + '" data-hidden="' + (r.hidden ? 'true' : 'false') + '" title="' + (r.hidden ? 'Hidden: click to show it in the Runs list and the Prompt Queue' : 'Hide it in the Runs list and the Prompt Queue (it sends as before)') + '" aria-label="' + (r.hidden ? 'Show' : 'Hide') + ' the run ' + esc(r.run) + '"><span class="codicon ' + (r.hidden ? 'codicon-eye-closed' : 'codicon-eye') + '"></span></button>'
+            : '';
+        var html = '<div class="run' + (w.isThisWindow && r.current ? ' current' : '') + (r.hidden ? ' hidden-run' : '') + '" data-window="' + esc(w.windowId) + '" data-run="' + esc(r.run) + '" title="' + esc(tip) + '">'
             + '<div class="run-line"><span class="name">' + esc(r.run) + '</span>'
             + '<span class="subject">' + esc(r.subject || '') + '</span>'
-            + chipHtml(w, r, '') + '</div>'
+            + chipHtml(w, r, '') + eye + '</div>'
             + '<div class="run-sub">' + esc(where) + (r.detail ? ' — ' + esc(r.detail) : '') + '</div>';
         if (open[key]) {
             html += '<div class="details">'
@@ -114,6 +124,39 @@
             : '';
     }
 
+    /** A release lane's product and version (`rel-<product>-<x>_<y>_<z>`), or null. */
+    function releaseOf(run) {
+        var m = /^rel-([a-z][a-z0-9_]*)-(\d+)_(\d+)_(\d+)$/.exec(String(run));
+        return m ? { product: m[1], version: [Number(m[2]), Number(m[3]), Number(m[4])] } : null;
+    }
+    /** Whether a run needs the user: a hidden one is shown all the same (utils/runActivity.ts ATTENTION_RUN_STATES). */
+    function needsAttention(r) { var st = String(r.state || ''); return st === 'waiting for user' || st === 'interrupted'; }
+
+    /** A tile's runs (utils/runActivity.ts runsForDisplay): the shown ones, the hidden count, the release lanes by product. */
+    function windowRunsHtml(w) {
+        var shown = [];
+        var hidden = 0;
+        var groups = {};
+        (w.runs || []).forEach(function (r) {
+            var rel = releaseOf(r.run);
+            if (rel) { (groups[rel.product] = groups[rel.product] || []).push({ r: r, v: rel.version }); return; }
+            if (r.hidden && !showHidden[w.windowId] && !needsAttention(r)) { hidden++; return; }
+            shown.push(r);
+        });
+        var html = shown.map(function (r) { return runHtml(w, r); }).join('');
+        Object.keys(groups).sort().forEach(function (product) {
+            var list = groups[product].sort(function (a, b) { return a.v[0] - b.v[0] || a.v[1] - b.v[1] || a.v[2] - b.v[2]; });
+            html += '<div class="release-group" data-product="' + esc(product) + '"><div class="release-head"><span class="codicon codicon-rocket"></span> ' + esc(product) + '</div>'
+                + list.map(function (x) { return runHtml(w, x.r); }).join('') + '</div>';
+        });
+        var anyHidden = hidden > 0 || (showHidden[w.windowId] && (w.runs || []).some(function (r) { return r.hidden; }));
+        if (anyHidden) {
+            html += '<button type="button" class="show-hidden" data-show-hidden="' + esc(w.windowId) + '">'
+                + (showHidden[w.windowId] ? 'Leave out the hidden runs' : 'Show ' + hidden + ' hidden run' + (hidden === 1 ? '' : 's')) + '</button>';
+        }
+        return html;
+    }
+
     function render(windows) {
         last = windows || [];
         if (!last.length) { root.innerHTML = reloadHtml() + silenceHtml() + '<div class="muted">No window of this machine has written its runs yet.</div>'; return; }
@@ -122,7 +165,7 @@
             var expanded = isExpanded(w);
             var runs = !expanded ? ''
                 : (w.runs || []).length
-                    ? w.runs.map(function (r) { return runHtml(w, r); }).join('')
+                    ? windowRunsHtml(w)
                     : '<div class="run-sub no-runs">No runs reported (an older build, or no quest).</div>';
             return '<div class="window' + (w.alive ? '' : ' gone') + (expanded ? ' expanded' : ' collapsed') + '" data-window-id="' + esc(w.windowId) + '">'
                 + '<div class="window-head" role="button" tabindex="0" aria-expanded="' + (expanded ? 'true' : 'false') + '" title="' + (expanded ? 'Collapse' : 'Expand to see its runs') + '">'
@@ -167,6 +210,20 @@
                 type: 'openRun', windowId: chip.getAttribute('data-open-window'), run: chip.getAttribute('data-open-run'),
                 state: chip.getAttribute('data-open-state'), quest: chip.getAttribute('data-open-quest'),
             });
+            return;
+        }
+        var hide = ev.target.closest('[data-hide-run]');
+        if (hide) {
+            ev.stopPropagation();
+            vscode.postMessage({ type: 'toggleRunHidden', run: hide.getAttribute('data-hide-run'), hidden: hide.getAttribute('data-hidden') !== 'true' });
+            return;
+        }
+        var showBtn = ev.target.closest('[data-show-hidden]');
+        if (showBtn) {
+            var wid = showBtn.getAttribute('data-show-hidden');
+            showHidden[wid] = !showHidden[wid];
+            keepState();
+            render(last);
             return;
         }
         var head = ev.target.closest('.window-head');

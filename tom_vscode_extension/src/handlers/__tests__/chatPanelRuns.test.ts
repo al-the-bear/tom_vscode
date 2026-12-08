@@ -131,7 +131,7 @@ describe('the chat panels\' run pickers', () => {
         attachView();
         await new Promise((r) => setTimeout(r, 20));
         provider()._sendChatRuns();
-        assert.deepEqual(lastPosted('chatRuns').options.map((o: Json) => o.run), ['default', 'chg1', 'chg2']);
+        assert.deepEqual(lastPosted('chatRuns').options.map((o: Json) => o.run), ['default', 'chg1', 'chg2', 'planning', 'quest-keeper', 'quest-master'], 'the standard runs too (02_cex1)');
         assert.deepEqual(lastPosted('chatRuns').selected, { anthropic: 'default' });
         // A run the quest does not have is not taken.
         await provider()._setChatRun('anthropic', 'nope');

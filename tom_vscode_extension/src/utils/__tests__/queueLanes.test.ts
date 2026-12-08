@@ -1,18 +1,17 @@
 /**
- * The lanes of the prompt queue (src/utils/queueLanes.ts, vscimpb46: Queue per run).
+ * The lanes of the prompt queue (src/utils/queueLanes.ts): every run is its own lane (02_cex1; the single-lane
+ * mode of the former Queue per run setting is gone).
  *
- *   QL-1 an item's run: its Proceed's, else its own, else `default`; its lane: the run with Queue per run on,
- *        the single lane `''` with it off
- *   QL-2 off: at most the first pending item starts, and only while nothing sends (the queue as it was)
- *   QL-3 on: per lane its first pending item, in queue order; a lane whose first item cannot start waits (its
- *        later items do not jump ahead); a busy lane starts nothing; another lane starts beside it
- *   QL-4 on: two prompts never share a conversation — an item in a session another sending item runs in waits,
- *        a process-move marker conflicts with nothing
- *   QL-5 on: a held run starts nothing; the hold only applies with Queue per run on
- *   QL-6 the lane summaries: `default` first, every run of the quest and of the items, sending / pending / held;
- *        none with Queue per run off
+ *   QL-1 an item's run: its Proceed's, else its own, else `default`; its lane is its run
+ *   QL-2 a lane is busy while its own item sends ("run <r> is sending"); an idle lane with a free session starts
+ *   QL-3 per lane its first pending item, in queue order; a lane whose first item cannot start waits (its later
+ *        items do not jump ahead); a busy lane starts nothing; another lane starts beside it
+ *   QL-4 two prompts never share a conversation — an item in a session another sending item runs in waits, a
+ *        process-move marker conflicts with nothing
+ *   QL-5 a held run starts nothing
+ *   QL-6 the lane summaries: `default` first, every run of the quest and of the items, sending / pending / held
  *   QL-7 an item held at its todo (todo-blocked, decision-needed) is its lane's next item: nothing after it in its
- *        lane starts (on and off); other lanes go on; staged and sent items are passed as before
+ *        lane starts; other lanes go on; staged and sent items are passed as before
  *   QL-8 (pefix2a) an item placed in front of a held item starts; itemsAheadOfHeld / aheadOfHeldIds name the
  *        pending, sending and interrupted items before a held item of its lane (not staged or sent ones, not other
  *        lanes)
@@ -22,15 +21,14 @@ import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-    SINGLE_LANE, aheadOfHeldIds, isLaneHeld, itemsAheadOfHeld, itemRun, laneConflict, laneOf, laneSummaries, pickLaneStarts,
+    aheadOfHeldIds, isLaneHeld, itemsAheadOfHeld, itemRun, laneConflict, laneOf, laneSummaries, pickLaneStarts,
     type LaneItem, type LaneTarget,
 } from '../queueLanes';
 
 type It = LaneItem & { session?: string };
 const it = (id: string, status: string, run?: string, extra: Partial<It> = {}): It => ({ id, status, ...(run ? { run } : {}), ...extra });
 const target = (i: It): LaneTarget => ({ session: i.session ?? `s-${i.id}` });
-const on = { perRun: true, heldRuns: [] as string[] };
-const off = { perRun: false, heldRuns: [] as string[] };
+const on = { heldRuns: [] as string[] };
 const ids = (items: It[]): string[] => items.map((i) => i.id);
 
 describe('queue lanes', () => {
@@ -38,16 +36,15 @@ describe('queue lanes', () => {
         assert.equal(itemRun(it('a', 'pending')), 'default');
         assert.equal(itemRun(it('a', 'pending', 'chg1')), 'chg1');
         assert.equal(itemRun(it('a', 'pending', 'chg1', { processRun: { run: 'chg2' } })), 'chg2', 'the Proceed\'s run first');
-        assert.equal(laneOf(it('a', 'pending', 'chg1'), true), 'chg1');
-        assert.equal(laneOf(it('a', 'pending', 'chg1'), false), SINGLE_LANE);
+        assert.equal(laneOf(it('a', 'pending', 'chg1')), 'chg1');
+        assert.equal(laneOf(it('a', 'pending')), 'default');
     });
 
-    test('QL-2: off — one at a time, in order', () => {
+    test('QL-2: a busy lane, an idle lane', () => {
         const items = [it('a', 'pending', 'r1'), it('b', 'pending', 'r2')];
-        assert.deepEqual(ids(pickLaneStarts(items, off, target)), ['a']);
-        assert.deepEqual(ids(pickLaneStarts([it('x', 'sending', 'r9'), ...items], off, target)), [], 'something sends: nothing starts');
-        assert.match(laneConflict(items[1], [it('x', 'sending', 'r9')], off, target) ?? '', /x is sending/);
-        assert.equal(laneConflict(items[1], [], off, target), undefined);
+        assert.deepEqual(ids(pickLaneStarts([it('x', 'sending', 'r9'), ...items], on, target)), ['a', 'b'], 'another run sending stops nothing');
+        assert.match(laneConflict(items[1], [it('x', 'sending', 'r2')], on, target) ?? '', /run r2 is sending x/);
+        assert.equal(laneConflict(items[1], [it('x', 'sending', 'r9')], on, target), undefined);
     });
 
     test('QL-3: on — one per lane, each lane in order', () => {
@@ -72,38 +69,34 @@ describe('queue lanes', () => {
 
     test('QL-5: on — a held run', () => {
         const items = [it('a', 'pending', 'r1'), it('b', 'pending', 'r2')];
-        const held = { perRun: true, heldRuns: ['r1'] };
+        const held = { heldRuns: ['r1'] };
         assert.deepEqual(ids(pickLaneStarts(items, held, target)), ['b']);
         assert.equal(isLaneHeld(items[0], held), true);
-        assert.equal(isLaneHeld(items[0], { perRun: false, heldRuns: ['r1'] }), false, 'off: no hold');
-        assert.deepEqual(ids(pickLaneStarts(items, { perRun: false, heldRuns: ['r1'] }, target)), ['a']);
+        assert.equal(isLaneHeld(items[1], held), false);
     });
 
     test('QL-6: the lane summaries', () => {
         const items = [it('a', 'sending', 'r2'), it('b', 'pending', 'r2'), it('c', 'pending'), it('d', 'sent', 'r9'), it('e', 'pending', 'r3')];
-        assert.deepEqual(laneSummaries(items, ['default', 'r1', 'r2'], { perRun: true, heldRuns: ['r1'] }), [
+        assert.deepEqual(laneSummaries(items, ['default', 'r1', 'r2'], { heldRuns: ['r1'] }), [
             { run: 'default', sending: 0, pending: 1, held: false },
             { run: 'r1', sending: 0, pending: 0, held: true },
             { run: 'r2', sending: 1, pending: 1, held: false },
             { run: 'r3', sending: 0, pending: 1, held: false },
         ]);
-        assert.deepEqual(laneSummaries(items, ['default'], off), []);
     });
 
     test('QL-7: a held item keeps its lane waiting', () => {
         for (const held of ['todo-blocked', 'decision-needed']) {
             const items = [it('a', 'sent', 'r1'), it('b', held, 'r1'), it('c', 'pending', 'r1'), it('d', 'staged', 'r2'), it('e', 'pending', 'r2')];
             assert.deepEqual(ids(pickLaneStarts(items, on, target)), ['e'], `${held}: r1 waits behind b, r2 goes on`);
-            assert.deepEqual(ids(pickLaneStarts(items, off, target)), [], `${held}: the single lane waits`);
         }
     });
 
     test('QL-8: in front of a held item', () => {
         const items = [it('x', 'staged', 'r1'), it('a', 'pending', 'r1'), it('o', 'pending', 'r2'), it('b', 'decision-needed', 'r1'), it('c', 'pending', 'r1')];
         assert.deepEqual(ids(pickLaneStarts(items, on, target)), ['a', 'o'], 'a stands in front of b: it starts');
-        assert.deepEqual([...itemsAheadOfHeld(items, true)].map(([h, a]) => [h, ids(a)]), [['b', ['a']]]);
-        assert.deepEqual([...aheadOfHeldIds(items, true)], ['a']);
-        assert.deepEqual([...aheadOfHeldIds(items, false)], ['a', 'o'], 'one lane: every item before it');
-        assert.equal(itemsAheadOfHeld([it('b', 'todo-blocked', 'r1'), it('c', 'pending', 'r1')], true).size, 0, 'nothing in front');
+        assert.deepEqual([...itemsAheadOfHeld(items)].map(([h, a]) => [h, ids(a)]), [['b', ['a']]]);
+        assert.deepEqual([...aheadOfHeldIds(items)], ['a'], 'not o: another lane');
+        assert.equal(itemsAheadOfHeld([it('b', 'todo-blocked', 'r1'), it('c', 'pending', 'r1')]).size, 0, 'nothing in front');
     });
 });

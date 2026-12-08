@@ -134,6 +134,10 @@ let selectedRun = typeof __runViewState.queueTab === 'string' && __runViewState.
 if (typeof __INITIAL__.focusRun === 'string' && __INITIAL__.focusRun) { selectedRun = __INITIAL__.focusRun; }
 // The lanes, one per run (each says whether its run is paused), and the queue settings of each run (from the host).
 let lanes = Array.isArray(__INITIAL__.lanes) ? __INITIAL__.lanes : [];
+// The hidden runs (02_cex1, from the host) and the header's two buttons (kept in the view's state).
+let hiddenRuns = Array.isArray(__INITIAL__.hiddenRuns) ? __INITIAL__.hiddenRuns : [];
+let showHiddenRuns = __runViewState.showHiddenRuns === true;
+let showReleaseLanes = __runViewState.showReleaseLanes === true;
 let runQueueSettings = (__INITIAL__.runQueueSettings && typeof __INITIAL__.runQueueSettings === 'object') ? __INITIAL__.runQueueSettings : {};
 // The start values (queue-settings.yaml's top-level keys): what a run without settings of its own starts from (vscimpb60g).
 let startQueueSettings = (__INITIAL__.startQueueSettings && typeof __INITIAL__.startQueueSettings === 'object') ? __INITIAL__.startQueueSettings : null;
@@ -314,6 +318,10 @@ function renderNightMode(on) {
 }
 const nightModeBtn = document.getElementById('nightModeBtn');
 if (nightModeBtn) { nightModeBtn.addEventListener('click', function () { vscode.postMessage({ type: 'toggleNightMode' }); }); }
+/* The header's Hidden runs and Release lanes buttons (02_cex1). */
+document.querySelectorAll('[data-run-view]').forEach(function (btn) {
+  btn.addEventListener('click', function () { toggleRunView(btn.dataset.runView); });
+});
 
 /* The compaction / memory-extraction model buttons open VS Code's picker on the host (gsel22). */
 document.querySelectorAll('[data-pick-model]').forEach(function (a) {
@@ -360,6 +368,7 @@ window.addEventListener('message', e => {
       if (Array.isArray(msg.processRuns)) { processRuns = msg.processRuns; }
       if (typeof msg.currentRun === 'string') { currentRun = msg.currentRun; }
       lanes = Array.isArray(msg.lanes) ? msg.lanes : [];
+      hiddenRuns = Array.isArray(msg.hiddenRuns) ? msg.hiddenRuns : [];
       runQueueSettings = (msg.runQueueSettings && typeof msg.runQueueSettings === 'object') ? msg.runQueueSettings : {};
       startQueueSettings = (msg.startQueueSettings && typeof msg.startQueueSettings === 'object') ? msg.startQueueSettings : null;
       // An open edit of an item that is no longer pending has nothing to save into.
@@ -685,11 +694,69 @@ function tabRunOf(item) {
 }
 
 /** The tabs: the quest's runs and any run that has items; `default` first. */
-function knownRuns() {
+function allKnownRuns() {
   const set = {};
   processRuns.forEach(function(r) { set[r] = true; });
   currentItems.forEach(function(i) { set[tabRunOf(i)] = true; });
   return Object.keys(set).sort(function(a, b) { return a === 'default' ? -1 : b === 'default' ? 1 : a < b ? -1 : a > b ? 1 : 0; });
+}
+
+/** A release lane's product and version (`rel-<product>-<x>_<y>_<z>`, 02_cex1), or null. */
+function releaseLaneOf(run) {
+  const m = /^rel-([a-z][a-z0-9_]*)-(\d+)_(\d+)_(\d+)$/.exec(String(run));
+  return m ? { product: m[1], version: [Number(m[2]), Number(m[3]), Number(m[4])] } : null;
+}
+
+/**
+ * The run tabs shown (02_cex1): a hidden run (hiddenRuns, from the host) only while the header's Hidden runs button
+ * is on, or while it needs you (an answer, a held turn), or while it is this window's or the selected run; release
+ * lanes (never hidden) only while the Release lanes button is on — after the others, grouped by product, each
+ * product's by version.
+ */
+function knownRuns() {
+  const plain = [];
+  const releases = [];
+  allKnownRuns().forEach(function(run) {
+    const rel = releaseLaneOf(run);
+    if (rel) { if (showReleaseLanes || run === selectedRun) { releases.push({ run: run, rel: rel }); } return; }
+    const hidden = hiddenRuns.indexOf(run) >= 0;
+    const attention = ['question', 'held'].indexOf(runTabState(run)) >= 0;
+    if (hidden && !showHiddenRuns && !attention && run !== currentRun && run !== selectedRun) { return; }
+    plain.push(run);
+  });
+  releases.sort(function(a, b) {
+    return a.rel.product < b.rel.product ? -1 : a.rel.product > b.rel.product ? 1
+      : a.rel.version[0] - b.rel.version[0] || a.rel.version[1] - b.rel.version[1] || a.rel.version[2] - b.rel.version[2];
+  });
+  return plain.concat(releases.map(function(x) { return x.run; }));
+}
+
+/** The header's two buttons: Hidden runs and Release lanes, with how many each brings. */
+function renderRunViewToggles() {
+  const hiddenBtn = document.getElementById('showHiddenRunsBtn');
+  const relBtn = document.getElementById('showReleaseLanesBtn');
+  const runs = allKnownRuns();
+  const hiddenCount = runs.filter(function(r) { return hiddenRuns.indexOf(r) >= 0 && !releaseLaneOf(r); }).length;
+  const relCount = runs.filter(function(r) { return !!releaseLaneOf(r); }).length;
+  if (hiddenBtn) {
+    hiddenBtn.setAttribute('aria-pressed', showHiddenRuns ? 'true' : 'false');
+    hiddenBtn.classList.toggle('pressed', showHiddenRuns);
+    hiddenBtn.title = (showHiddenRuns ? 'Hidden runs shown' : 'Hidden runs left out') + ' (' + hiddenCount + ': the standard runs planning, quest-keeper, quest-master and the runs hidden in the Runs list). Click to ' + (showHiddenRuns ? 'leave them out' : 'show them') + '.';
+  }
+  if (relBtn) {
+    relBtn.setAttribute('aria-pressed', showReleaseLanes ? 'true' : 'false');
+    relBtn.classList.toggle('pressed', showReleaseLanes);
+    relBtn.title = (showReleaseLanes ? 'Release lanes shown' : 'Release lanes left out') + ' (' + relCount + ', grouped by product). Click to ' + (showReleaseLanes ? 'leave them out' : 'show them') + '.';
+  }
+}
+
+function toggleRunView(which) {
+  if (which === 'hidden') { showHiddenRuns = !showHiddenRuns; } else { showReleaseLanes = !showReleaseLanes; }
+  if (typeof vscode !== 'undefined' && vscode && typeof vscode.setState === 'function') {
+    const prev = (typeof vscode.getState === 'function' && vscode.getState()) || {};
+    vscode.setState(Object.assign({}, prev, { showHiddenRuns: showHiddenRuns, showReleaseLanes: showReleaseLanes }));
+  }
+  renderRunTabs();
 }
 
 /**
@@ -761,7 +828,13 @@ function renderRunTabs() {
   if (runs.indexOf(selectedRun) < 0) { selectedRun = runs.indexOf(currentRun) >= 0 ? currentRun : runs[0]; }
   const row = document.getElementById('runTabs');
   if (!row) { return; }
+  renderRunViewToggles();
+  let lastProduct = null;
   row.innerHTML = runs.map(function(run) {
+    const rel = releaseLaneOf(run);
+    // A release lane group's label before its first tab.
+    const groupLabel = rel && rel.product !== lastProduct ? '<span class="run-tab-group" data-product="' + escapeHtml(rel.product) + '"><span class="codicon codicon-rocket"></span> ' + escapeHtml(rel.product) + '</span>' : '';
+    if (rel) { lastProduct = rel.product; }
     const state = runTabState(run);
     const n = currentItems.filter(function(i) { return tabRunOf(i) === run && i.status !== 'sent' && i.status !== 'chat-sent'; }).length;
     const active = run === selectedRun;
@@ -778,7 +851,7 @@ function renderRunTabs() {
     const remove = orphaned
       ? '<button class="run-tab-remove" data-run="' + escapeHtml(run) + '" title="Remove this deleted run\'s queue: delete its items" aria-label="Remove the queue of the deleted run ' + escapeHtml(run) + '"><span class="codicon codicon-trash"></span></button>'
       : '';
-    return '<span class="run-tab-wrap">' + tab + remove + '</span>';
+    return groupLabel + '<span class="run-tab-wrap' + (hiddenRuns.indexOf(run) >= 0 ? ' run-tab-hidden' : '') + '">' + tab + remove + '</span>';
   }).join('');
   row.querySelectorAll('.run-tab').forEach(function(btn) {
     btn.addEventListener('click', function() { selectRunTab(btn.dataset.run); });

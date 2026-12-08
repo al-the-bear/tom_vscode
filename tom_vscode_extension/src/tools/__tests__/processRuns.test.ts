@@ -183,12 +183,12 @@ describe('process runs', () => {
     test('RN-2: the repository', () => {
         const root = fs.mkdtempSync(path.join(SANDBOX, 'repo-'));
         const repo = new ProcessRepository(path.join(root, 'processes'), path.join(root, 'quests'));
-        assert.deepEqual(repo.listRuns('qx').map((r) => [r.run, r.changed]), [[DEFAULT_RUN, null]], 'default without a file');
+        assert.deepEqual(repo.listRuns('qx').map((r) => [r.run, r.changed]), [[DEFAULT_RUN, null], ['planning', null], ['quest-keeper', null], ['quest-master', null]], 'default and the standard runs without a file (02_cex1)');
         repo.writeState('qx', { ...repo.readState('qx'), process: 'main', phase: 'p1', step: 'plan' }, 'a1');
         const later = new Date(Date.now() + 5000);
         repo.writeState('qx', { ...repo.readState('qx'), process: 'main', phase: 'p1', step: 'build' }, 'b2');
         fs.utimesSync(repo.stateFile('qx', 'b2'), later, later);
-        assert.deepEqual(repo.listRuns('qx').map((r) => r.run), ['b2', 'a1', DEFAULT_RUN], 'the last changed first');
+        assert.deepEqual(repo.listRuns('qx').map((r) => r.run), ['b2', 'a1', DEFAULT_RUN, 'planning', 'quest-keeper', 'quest-master'], 'the last changed first');
         assert.equal(repo.readState('qx', 'b2').step, 'build');
         assert.equal(repo.readState('qx').step, '', 'default untouched');
         assert.equal(repo.deleteRun('qx', DEFAULT_RUN).ok, false);
@@ -221,9 +221,13 @@ describe('process runs', () => {
         store().reload();
         assert.equal(store().currentRun, 'chg1', 'kept for the window and quest');
         assert.equal(store().selectRun('nope').ok, false);
-        assert.deepEqual(store().runs().map((r) => [r.run, r.process, r.current]).sort(), [['chg1', 'change', true], [DEFAULT_RUN, 'main', false]]);
+        assert.deepEqual(store().runs().map((r) => [r.run, r.process, r.current]).sort(), [['chg1', 'change', true], [DEFAULT_RUN, 'main', false], ['planning', '', false], ['quest-keeper', '', false], ['quest-master', '', false]]);
         // Deleting.
         assert.equal(store().deleteRuns([DEFAULT_RUN]).ok, false);
+        // The standard runs are never deleted (02_cex1).
+        const standard = store().deleteRuns(['quest-keeper']);
+        assert.equal(standard.ok, false);
+        assert.match(!standard.ok ? standard.error : '', /"quest-keeper" is a standard run and cannot be deleted/);
         assert.equal(store().deleteRuns(['chg1', 'nope']).ok, false, 'an unknown one refuses all');
         assert.ok(fs.existsSync(fileOf('chg1')));
         assert.equal(store().deleteRuns(['chg1']).ok, true);
@@ -241,7 +245,7 @@ describe('process runs', () => {
         assert.equal(fs.existsSync(fileOf('chg3')), false, 'nothing left behind');
         const listed = await withTiming('tomAi_listProcessRuns:typical', () => call(LIST_PROCESS_RUNS_TOOL));
         assert.equal(listed.currentRun, DEFAULT_RUN);
-        assert.deepEqual(listed.runs.map((r: Json) => r.run).sort(), ['chg2', DEFAULT_RUN]);
+        assert.deepEqual(listed.runs.map((r: Json) => r.run).sort(), ['chg2', DEFAULT_RUN, 'planning', 'quest-keeper', 'quest-master']);
         const moved = await call(SET_PROCESS_STATE_TOOL, { run: 'chg2', step: 'build' });
         assert.equal(moved.ok, true, JSON.stringify(moved));
         assert.equal(moved.run, 'chg2');
@@ -255,6 +259,7 @@ describe('process runs', () => {
         const selected = await withTiming('tomAi_selectProcessRun:typical', () => call(SELECT_PROCESS_RUN_TOOL, { run: 'chg2' }));
         assert.deepEqual([selected.ok, selected.run, selected.state.step], [true, 'chg2', 'build']);
         assert.equal((await call(DELETE_PROCESS_RUNS_TOOL, { runs: ['default'] })).ok, false);
+        assert.equal((await call(DELETE_PROCESS_RUNS_TOOL, { runs: ['planning', 'chg2'] })).ok, false, 'a standard run refuses the whole call');
         const deleted = await withTiming('tomAi_deleteProcessRuns:typical', () => call(DELETE_PROCESS_RUNS_TOOL, { runs: ['chg2'] }));
         assert.deepEqual([deleted.ok, deleted.deleted, deleted.currentRun], [true, ['chg2'], DEFAULT_RUN]);
     });
@@ -313,7 +318,7 @@ describe('process runs', () => {
         answer = { name: 'chg8', process: null };
         assert.deepEqual((await handleRunMessage({ type: 'createRun' }, live, ui)), { handled: true, result: { ok: true } });
         asked.length = 0;
-        assert.equal(validate!('default'), 'every quest has the run "default" already');
+        assert.equal(validate!('default'), '"default" is a standard run: every quest has it already');
         assert.equal(validate!('chg7'), 'The quest has a run "chg7" already.');
         assert.match(validate!('bad name') ?? '', /no run name/);
         assert.equal(validate!('chg8'), undefined);
@@ -321,7 +326,7 @@ describe('process runs', () => {
         answer = { name: 'chg9', process: undefined };
         assert.deepEqual(await handleRunMessage({ type: 'createRun' }, live, ui), { handled: true, result: undefined });
         asked.length = 0;
-        assert.deepEqual(store().runs().map((r) => r.run).sort(), ['chg7', 'chg8', 'default']);
+        assert.deepEqual(store().runs().map((r) => r.run).sort(), ['chg7', 'chg8', 'default', 'planning', 'quest-keeper', 'quest-master']);
         assert.equal(store().runs().find((r) => r.current)?.run, 'chg8', 'the current one marked');
         // A click selects.
         assert.deepEqual(await handleRunMessage({ type: 'selectRun', run: 'chg7' }, live, ui), { handled: true, result: { ok: true } });
@@ -334,12 +339,12 @@ describe('process runs', () => {
         assert.deepEqual(await handleRunMessage({ type: 'deleteRuns' }, live, ui), { handled: true, result: undefined });
         assert.deepEqual(asked.shift(), { runs: ['chg7', 'chg8'] });
         assert.match(asked.shift().confirm, /Delete 2 runs: chg7, chg8\?/);
-        assert.equal(store().runs().length, 3, 'not confirmed: nothing deleted');
+        assert.equal(store().runs().length, 6, 'not confirmed: nothing deleted');
         answer = { runs: ['chg7', 'chg8'], confirm: true };
         assert.deepEqual(await handleRunMessage({ type: 'deleteRuns' }, live, ui), { handled: true, result: { ok: true } });
-        assert.deepEqual(store().runs().map((r) => r.run), ['default']);
+        assert.deepEqual(store().runs().map((r) => r.run), ['default', 'planning', 'quest-keeper', 'quest-master']);
         assert.equal(store().currentRun, DEFAULT_RUN, 'the deleted current run leaves default');
-        assert.deepEqual(await handleRunMessage({ type: 'deleteRuns' }, live, ui), { handled: true, result: { ok: false, error: 'the quest has no run besides "default", which is never deleted' } });
+        assert.deepEqual(await handleRunMessage({ type: 'deleteRuns' }, live, ui), { handled: true, result: { ok: false, error: 'the quest has no run besides its standard runs, which are never deleted' } });
         assert.deepEqual(await handleRunMessage({ type: 'action' }, live, ui), { handled: false });
         clean();
     });

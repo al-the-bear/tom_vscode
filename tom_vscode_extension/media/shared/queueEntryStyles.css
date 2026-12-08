@@ -330,3 +330,9 @@ body.queue-editor-page > .queue-scroll { flex: 1 1 auto; min-height: 0; overflow
 
 /* A file name in the inline answer preview (vscimpb207): opens the file, as in the answer overlay. */
 .answer-preview a.answer-file-link { color: var(--vscode-textLink-foreground); text-decoration: underline; cursor: pointer; }
+
+/* The Prompt Queue editor's Hidden runs and Release lanes buttons and their tabs (02_cex1) */
+.run-view-toggles { margin-left: auto; display: inline-flex; gap: 2px; }
+.run-view-toggles .ctx-btn-icon.pressed { background: var(--vscode-toolbar-activeBackground, var(--vscode-button-secondaryBackground)); }
+.run-tab-group { font-size: 0.85em; opacity: 0.75; margin: 0 2px 0 8px; align-self: center; }
+.run-tab-wrap.run-tab-hidden .run-tab { font-style: italic; opacity: 0.8; }

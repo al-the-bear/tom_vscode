@@ -209,7 +209,7 @@ describe('the todo panel\'s queue-target flow', () => {
         assert.deepEqual(labels(0), ['q1', 'q2'], 'the quests with an open window, no Last yet');
         assert.equal(active(0), 'q1', 'the window\'s quest preselected');
         assert.match(picks[0].items[1].description ?? '', /inbox/);
-        assert.deepEqual(labels(1), ['default', 'r2'], 'the window\'s runs, default first');
+        assert.deepEqual(labels(1), ['default', 'planning', 'quest-keeper', 'quest-master', 'r2'], 'the window\'s runs, default first, the standard runs too (02_cex1)');
         assert.match(picks[1].items[0].description ?? '', /this window's run/);
         assert.deepEqual(labels(2), ['work@r2', '$(list-ordered) Run default (default@r2)', '$(add) New session…'], 'only the free sessions: chat (a chat send) and busy@r2 (a queue item) are not offered');
         assert.equal(enqueued.length, 1);

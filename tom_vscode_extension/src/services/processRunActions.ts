@@ -12,7 +12,7 @@
  * ProcessStateStore and vscode.window), so the tests drive them with fakes.
  */
 
-import { DEFAULT_RUN, runNameError } from '../utils/processRuns';
+import { isStandardRun, runNameError } from '../utils/processRuns';
 
 /** A run as the list shows it (ProcessStateStore.runs(), the last changed first). */
 export interface RunListEntry {
@@ -106,8 +106,9 @@ export async function createRunAction(store: RunStorePort, ui: RunUiPort): Promi
 
 /** The trash button: the runs except `default` to choose from, a confirmation, then they are deleted. */
 export async function deleteRunsAction(store: RunStorePort, ui: RunUiPort): Promise<RunActionResult | undefined> {
-    const candidates = store.runs().filter((r) => r.run !== DEFAULT_RUN);
-    if (candidates.length === 0) { return { ok: false, error: 'the quest has no run besides "default", which is never deleted' }; }
+    // The standard runs (default, planning, quest-keeper, quest-master) are never deleted (02_cex1).
+    const candidates = store.runs().filter((r) => !isStandardRun(r.run));
+    if (candidates.length === 0) { return { ok: false, error: 'the quest has no run besides its standard runs, which are never deleted' }; }
     const picked = await ui.pickRuns(candidates.map((r) => ({ run: r.run, label: r.run, description: describeRun(r) })));
     if (!picked || picked.length === 0) { return undefined; }
     const current = picked.find((r) => candidates.find((c) => c.run === r)?.current);

@@ -139,7 +139,7 @@ describe('the run\'s subject (process-subject)', () => {
         assert.equal(store().subjectOf('r2'), 'Change chg3 on tom_uam');
         assert.equal(store().subjectOf(), 'Revision of tom_specs');
         const byRun = Object.fromEntries(store().runs().map((r) => [r.run, r.subject]));
-        assert.deepEqual(byRun, { default: undefined, r1: 'Revision of tom_specs', r2: 'Change chg3 on tom_uam' });
+        assert.deepEqual(byRun, { default: undefined, planning: undefined, 'quest-keeper': undefined, 'quest-master': undefined, r1: 'Revision of tom_specs', r2: 'Change chg3 on tom_uam' });
         const block = store().contextBlock();
         assert.match(block, /^Process: \*\*Design\*\* \(`des`\)\nWorking on: Revision of tom_specs \(`\$\{process-subject\}`\)\n/, block);
         const listed = JSON.parse(await LIST_PROCESS_RUNS_TOOL.execute({} as never));

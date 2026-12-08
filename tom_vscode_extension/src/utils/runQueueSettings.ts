@@ -56,6 +56,11 @@ export interface RunQueueSettings {
      * `remove`; the run level of utils/aspectGuidelines.ts. Unset: none.
      */
     guidelines?: Record<string, string | string[]>;
+    /**
+     * The run is hidden in the Prompt Queue editor and the Runs list (02_cex1); it sends as usual. Unset: the
+     * standard runs but `default` are hidden (utils/processRuns.ts isRunHidden); a release lane is never hidden.
+     */
+    hidden?: boolean;
 }
 
 /** The default role of every run (the role `_ai/roles/default/`) unless another is chosen. */
@@ -90,6 +95,7 @@ export const RUN_QUEUE_SETTING_KEYS: Readonly<Record<StoredRunQueueSetting, stri
     defaultMessageTemplateId: 'default-message-template-id',
     defaultRole: 'default-role',
     guidelines: 'guidelines',
+    hidden: 'hidden',
 });
 
 /** Every stored setting, in the file's key order. */
@@ -109,6 +115,8 @@ export function applyRunQueueKeys(base: Readonly<RunQueueSettings>, raw: unknown
     for (const flag of ['autoSend', 'autoStart', 'autoPause', 'autoContinue', 'autoResumeHeld'] as const) {
         if (typeof r[k[flag]] === 'boolean') { out[flag] = r[k[flag]] as boolean; }
     }
+    // Hidden: a boolean, '' unset (the run's default).
+    if (typeof r[k.hidden] === 'boolean') { out.hidden = r[k.hidden] as boolean; } else if (r[k.hidden] === '') { delete out.hidden; }
     const continuations = validContinuations(r[k.walkContinuations]);
     if (continuations !== undefined) { out.walkContinuations = continuations; }
     for (const key of OPTIONAL_TEXT) {
@@ -147,7 +155,7 @@ export function runQueueSettingsToKeys(s: Readonly<RunQueueSettings>, fields: Re
  * level, gsel4).
  */
 export const DEFAULT_SETTING_FIELDS: ReadonlyArray<StoredRunQueueSetting> = Object.freeze(
-    ALL_FIELDS.filter((f) => f !== 'walkContinuations' && f !== 'guidelines' && f !== 'autoResumeHeld'),
+    ALL_FIELDS.filter((f) => f !== 'walkContinuations' && f !== 'guidelines' && f !== 'autoResumeHeld' && f !== 'hidden'),
 );
 
 /** The start values once "Make default" took `from`'s shown settings: `start` with {@link DEFAULT_SETTING_FIELDS} of `from`. */

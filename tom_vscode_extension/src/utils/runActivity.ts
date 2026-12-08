@@ -37,7 +37,7 @@
  */
 
 import { itemRun } from './queueLanes';
-import { normalizeRun } from './processRuns';
+import { normalizeRun, parseReleaseRunName } from './processRuns';
 
 export type RunActivityState = 'waiting for user' | 'interrupted' | 'waiting for event' | 'waiting on task' | 'running' | 'paused' | 'idle';
 
@@ -83,6 +83,8 @@ export interface RunInfo {
     subject?: string;
     /** The run this window works on. */
     current?: boolean;
+    /** Hidden in the Prompt Queue editor and the Runs list (its queue settings, else the standard runs' default). */
+    hidden?: boolean;
 }
 
 /** What a run is doing. */
@@ -107,6 +109,8 @@ export interface RunActivityEntry extends RunActivity {
     current?: true;
     /** A turn of the run is out and not at a hold point (what an interrupt waits for). */
     busy?: true;
+    /** Hidden in the Runs list unless shown (02_cex1); a release lane never is. */
+    hidden?: true;
 }
 
 /** Statuses of an item whose turn is out (the run is running). */
@@ -211,11 +215,54 @@ export function runActivityEntries(
             ...(r.process && r.position ? { position: r.position } : {}),
             ...(r.subject ? { subject: r.subject } : {}),
             ...(r.current ? { current: true as const } : {}),
+            ...(r.hidden ? { hidden: true as const } : {}),
             ...activity,
             ...(addition ? { detail: activity.detail ? `${activity.detail} — ${addition}` : addition } : {}),
             ...(runBusy(name, items) ? { busy: true as const } : {}),
         };
     });
+}
+
+/** The run states in which a run needs the user: a hidden run in one of them is shown all the same. */
+export const ATTENTION_RUN_STATES: readonly RunActivityState[] = ['waiting for user', 'interrupted'];
+
+/** A window's runs as the Runs list shows them. */
+export interface RunsForDisplay<T> {
+    /** The runs shown in the list, release lanes left out. */
+    runs: T[];
+    /** The hidden runs left out (none while they are shown). */
+    hiddenCount: number;
+    /** The release lanes by product, each product's by version (never hidden). */
+    releaseGroups: Array<{ product: string; runs: T[] }>;
+}
+
+/**
+ * The Runs list of one window (02_cex1): a hidden run is left out unless `showHidden`, or it needs the user
+ * ({@link ATTENTION_RUN_STATES}); release lanes (`rel-…`) are never hidden and come apart, grouped by product.
+ */
+export function runsForDisplay<T extends { run: string; state?: RunActivityState; hidden?: boolean | true }>(runs: readonly T[], opts: { showHidden: boolean }): RunsForDisplay<T> {
+    const shown: T[] = [];
+    const groups = new Map<string, Array<{ run: T; version: string }>>();
+    let hiddenCount = 0;
+    for (const r of runs) {
+        const release = parseReleaseRunName(r.run);
+        if (release) {
+            groups.set(release.product, [...(groups.get(release.product) ?? []), { run: r, version: release.version }]);
+            continue;
+        }
+        if (r.hidden && !opts.showHidden && !(r.state && ATTENTION_RUN_STATES.includes(r.state))) { hiddenCount++; continue; }
+        shown.push(r);
+    }
+    const releaseGroups = [...groups.entries()].sort(([a], [b]) => a.localeCompare(b))
+        .map(([product, list]) => ({ product, runs: list.sort((a, b) => compareVersionTriples(a.version, b.version)).map((x) => x.run) }));
+    return { runs: shown, hiddenCount, releaseGroups };
+}
+
+function compareVersionTriples(a: string, b: string): number {
+    const x = a.split('.').map(Number);
+    const y = b.split('.').map(Number);
+    for (let i = 0; i < 3; i++) { if (x[i] !== y[i]) { return x[i] - y[i]; } }
+    return 0;
 }
 
 // ---------------------------------------------------------------------------
