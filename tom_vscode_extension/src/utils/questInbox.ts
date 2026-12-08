@@ -23,6 +23,7 @@
  * vscode-free (fs and yaml only), so every rule here is tested directly.
  */
 
+import { isKeeperItemKind, type KeeperItemKind } from './keeperItems';
 import { validateQueueControl, type QueueControl } from './queueControlItems';
 import * as fs from 'fs';
 import { queuedByFrom, queuedByToYaml, type QueuedBy } from './queuedBy';
@@ -86,6 +87,8 @@ export interface InboxItem {
     guidelines?: Record<string, string | string[]>;
     /** The target quest's process run the item is queued in; unset: `default`. */
     run?: string;
+    /** An item of the target's informed session (utils/keeperItems.ts): queued at the front of its lane there. */
+    keeperKind?: KeeperItemKind;
     /** The item's repeat count in the target queue: a number, a chat variable, or `<prefix>*` (a todo walk there). */
     repeatCount?: number | string;
     /** The target quest's todos the item runs (QueuedPrompt.todoIdPattern). */
@@ -166,6 +169,7 @@ export function serializeInboxItem(item: InboxItem): string {
     if (item.pauseAfter) { doc['pause-after'] = true; }
     if (item.position === 'next' || item.position === 'top') { doc.position = item.position; }
     if (item.transport) { doc.transport = item.transport; }
+    if (item.keeperKind) { doc['keeper-kind'] = item.keeperKind; }
     if (item.queuedBy) { doc['queued-by'] = queuedByToYaml(item.queuedBy); }
     if (item.control) { doc.control = { ...item.control }; }
     if (item.session) { doc.session = item.session; }
@@ -216,6 +220,7 @@ export function parseInboxItem(content: string): ParsedInboxItem {
     if (r['pause-after'] === true) { item.pauseAfter = true; }
     if (r.position === 'next' || r.position === 'top') { item.position = r.position; }
     if (r.transport === 'anthropic') { item.transport = 'anthropic'; }
+    if (isKeeperItemKind(r['keeper-kind'])) { item.keeperKind = r['keeper-kind']; }
     const queuedBy = queuedByFrom(r['queued-by']);
     if (queuedBy) { item.queuedBy = queuedBy; }
     if (r.control !== undefined) {
@@ -376,6 +381,10 @@ export interface InboxConversion {
         queueNext?: true;
         /** Queued at the top of its run's queue (the item's `position: top`). */
         queueTop?: true;
+        /** An item of the informed session: its kind. */
+        keeperKind?: KeeperItemKind;
+        /** At the front of its lane (the queue-position rule's message). */
+        message?: true;
     };
     createSession?: InboxSessionToCreate;
     /** Why the item cannot run: it is queued as an error, so its done-notification still tells the sender. */
@@ -416,6 +425,8 @@ export function planInboxConversion(item: InboxItem, ctx: InboxConversionContext
         ...(item.queuedBy ? { queuedBy: item.queuedBy } : {}),
         ...(item.role ? { role: item.role } : {}),
         ...(item.guidelines ? { guidelines: item.guidelines } : {}),
+        // The informed session's item: its kind, at the front of its lane (the queue-position rule's message).
+        ...(item.keeperKind ? { keeperKind: item.keeperKind, message: true } : {}),
         from: item.from,
     };
     if (item.run && ctx.runExists && !ctx.runExists(item.run)) {

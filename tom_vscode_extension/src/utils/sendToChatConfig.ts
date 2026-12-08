@@ -92,6 +92,26 @@ export interface SendToChatConfig {
      * (utils/listOrder.ts, services/editorListOrder.ts).
      */
     editorListOrder?: Record<string, string[]>;
+    /**
+     * The quest keeper's what-changed prompts (services/whatChanged.ts): the
+     * master switch and one per trigger. Workspace level here, quest level in
+     * `extension_config.<quest>.yaml` (the quest winning); the Prompt Queue
+     * panel's toggle is the quest's `enabled`.
+     */
+    questKeeperNotifications?: {
+        /** All of them. Default on. */
+        enabled?: boolean;
+        /** A todo completed. Default on. */
+        finishedTodo?: boolean;
+        /** A group todo completed. Default off. */
+        finishedGroup?: boolean;
+        /** The release todo's process completed a phase. Default on. */
+        releasePhaseFinished?: boolean;
+        /** The release step tagged the version. Default on. */
+        releaseTagged?: boolean;
+        /** A merge into a followed branch. Default off. */
+        merge?: boolean;
+    };
     todoPanel?: {
         /**
          * The text of a todo's done notification when it has no

@@ -826,6 +826,8 @@ export interface QueuedPrompt {
      * for the ones that are open.
      */
     keeperKind?: KeeperItemKind;
+    /** When the item first went out (its work began): a todo it completes counts the commits since then. */
+    startedAt?: string;
     /** The send-run the done-notification was queued for (not again for the same send-run). */
     doneNotificationQueuedFor?: string;
     /** The quest the done-notification is posted to (through its inbox); unset: this item's own. */
@@ -1230,7 +1232,12 @@ export class PromptQueueManager {
      * the todo writer then leaves the todo's `on_done` to that claim's settle.
      */
     holdsTodoClaim(questId: string, todoId: string): boolean {
-        return this._items.some((i) => i.status === 'sending' && !!i.todoClaim && !i.todoClaim.released
+        return this.todoClaimHolder(questId, todoId) !== undefined;
+    }
+
+    /** The sending item holding a live claim on the todo (a walk runs it), if any. */
+    todoClaimHolder(questId: string, todoId: string): QueuedPrompt | undefined {
+        return this._items.find((i) => i.status === 'sending' && !!i.todoClaim && !i.todoClaim.released
             && i.todoClaim.questId === questId && i.todoClaim.todoId === todoId);
     }
 
@@ -5414,8 +5421,12 @@ export class PromptQueueManager {
             logQueue(`Sending prompt ${item.id} ${target} — text=${promptPreview(item.originalText)}`);
             // Fresh start: reset run state before first dispatch.
             resetItemRunState(item);
+            // A fresh start begins its work anew.
+            delete item.startedAt;
         }
         item.status = 'sending';
+        // When its work began: a todo's commits are those since then (services/whatChanged.ts).
+        if (!item.startedAt) { item.startedAt = new Date().toISOString(); }
         this.persist();
         this._onDidChange.fire();
 
@@ -8714,6 +8725,7 @@ export class PromptQueueManager {
                 ...(queuedByFrom(main['queued-by']) ? { queuedBy: queuedByFrom(main['queued-by']) } : {}),
                 ...(typeof main['queued-by-item'] === 'string' && main['queued-by-item'] ? { queuedByItem: main['queued-by-item'] } : {}),
                 ...(isKeeperItemKind(main['keeper-kind']) ? { keeperKind: main['keeper-kind'] } : {}),
+                ...(typeof main['started-at'] === 'string' && main['started-at'] ? { startedAt: main['started-at'] } : {}),
                 ...(parseGroupSelection(main['group-selection']) ? { groupSelection: parseGroupSelection(main['group-selection']) } : {}),
                 ...(parseOpenAskRecord(main['open-ask']) ? { openAsk: parseOpenAskRecord(main['open-ask']) } : {}),
                 ...(Array.isArray(main['walked-todos']) ? { walkedTodos: main['walked-todos'].filter((t): t is string => typeof t === 'string') } : {}),
@@ -8883,6 +8895,7 @@ export class PromptQueueManager {
             ...(item.queuedBy ? { 'queued-by': queuedByToYaml(item.queuedBy) } : {}),
             ...(item.queuedByItem ? { 'queued-by-item': item.queuedByItem } : {}),
             ...(item.keeperKind ? { 'keeper-kind': item.keeperKind } : {}),
+            ...(item.startedAt ? { 'started-at': item.startedAt } : {}),
             'item-kind': (item.itemKind = deriveQueueItemKind(item)),
             ...(item.walkedTodos?.length ? { 'walked-todos': [...item.walkedTodos] } : {}),
             ...(item.openAsk ? { 'open-ask': openAskRecordToYaml(item.openAsk) } : {}),

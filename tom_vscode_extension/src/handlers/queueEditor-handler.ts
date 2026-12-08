@@ -425,6 +425,15 @@ async function handleMessageUnsafe(msg: any): Promise<void> {
             await toggleNightModeFlow();
             sendState();
             break;
+        case 'toggleWhatChanged': {
+            // The quest's master switch of the what-changed prompts (02_cex5), written into its quest layer.
+            const quest = WsPaths.getWorkspaceQuestId();
+            if (!quest || quest === 'default') { void vscode.window.showWarningMessage('The what-changed prompts belong to a quest\'s window.'); break; }
+            const { setWhatChangedEnabled, whatChangedSettings } = await import('./whatChangedLive.js');
+            setWhatChangedEnabled(quest, !whatChangedSettings(quest).enabled);
+            sendState();
+            break;
+        }
         case 'pickCompactionModel': {
           // The label-less model buttons above the queue (gsel22): VS Code's picker, then the same write as setCompactionModel.
           const purpose = msg.purpose === 'memory' ? 'memory' : 'compaction';
@@ -1304,6 +1313,16 @@ async function deletePromptTemplate(currentName?: string): Promise<void> {
 // ============================================================================
 
 /** The session a pending item waits for (a chat send runs in it), or undefined. */
+/** The quest's what-changed master switch (handlers/whatChangedLive.ts); on outside a quest. */
+function whatChangedEnabledNow(): boolean {
+    const quest = WsPaths.getWorkspaceQuestId();
+    if (!quest || quest === 'default') { return true; }
+    try {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        return (require('./whatChangedLive') as typeof import('./whatChangedLive')).whatChangedSettings(quest).enabled;
+    } catch { return true; }
+}
+
 /** Why the send gate holds `item` (services/questKeeper.ts), or undefined. */
 function sendGateOf(item: QueuedPrompt): string | undefined {
     try { return PromptQueueManager.instance.sendGateOf(item); } catch { return undefined; }
@@ -1830,6 +1849,8 @@ function buildState(): Record<string, unknown> {
         // the same state as the Configuration editor's History Compaction dropdowns.
         // Night mode (services/nightMode.ts): the headline button's state.
         nightMode: isNightMode(),
+        // The quest's master switch of the what-changed prompts to the quest keeper (02_cex5).
+        whatChangedEnabled: whatChangedEnabledNow(),
         compactionPickers: (() => {
             try { return compactionPickerState(loadSendToChatConfig() as unknown as CompactionPickerConfig); } catch { return undefined; }
         })(),

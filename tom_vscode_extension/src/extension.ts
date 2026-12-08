@@ -992,6 +992,9 @@ export async function activate(context: vscode.ExtensionContext) {
             const started = startQuestKeeper(questForKeeper, TwoTierMemoryService.instance.agentSdkSessionsFolder(questForKeeper), WsPaths.wsRoot,
                 (line) => bridgeLog(line, 'INFO'));
             context.subscriptions.push({ dispose: started.stop });
+            // The what-changed prompts to the quest keeper (02_cex5): completed todos and groups, a process walk's end.
+            const { startWhatChanged } = await import('./handlers/whatChangedLive.js');
+            context.subscriptions.push({ dispose: startWhatChanged(questForKeeper, TwoTierMemoryService.instance.agentSdkSessionsFolder(questForKeeper)) });
         }
     } catch (err) {
         bridgeLog(`Quest keeper: not started: ${String(err)}`, 'ERROR');

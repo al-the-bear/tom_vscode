@@ -196,6 +196,20 @@
             "description": "The order of the editors' file-based lists (reusable prompts, group prompts, roles, role types, processes), per list key: the ids in the order the Up / Down buttons gave them. An entry a list does not name follows the named ones; an id that names no entry is ignored.",
             "additionalProperties": { "type": "array", "items": { "type": "string" } }
         },
+        "questKeeperNotifications": {
+            "title": "Quest keeper notifications",
+            "type": "object",
+            "description": "The what-changed prompts the quest keeper gets in its quest-keeper lane: a master switch and one switch per trigger. Set here for the workspace and in a quest's extension_config.<quest>.yaml for that quest (the quest winning); the Prompt Queue panel's toggle switches the quest's enabled.",
+            "properties": {
+                "enabled": { "title": "Enabled", "type": "boolean", "default": true, "description": "Every what-changed prompt; off, none is sent." },
+                "finishedTodo": { "title": "Finished todo", "type": "boolean", "default": true, "description": "A todo completed: the todo, its final status, its group, its commits since its item started (no commits recorded when completed by hand)." },
+                "finishedGroup": { "title": "Finished group", "type": "boolean", "default": false, "description": "A group todo completed: the group and its members with their status, the commits." },
+                "releasePhaseFinished": { "title": "Release phase finished", "type": "boolean", "default": true, "description": "The release todo's process completed a phase: the release, the phase, the release todo." },
+                "releaseTagged": { "title": "Release tagged", "type": "boolean", "default": true, "description": "The release step of the release todo's process tagged the version: the release, the tag, the repository." },
+                "merge": { "title": "Merge into a followed branch", "type": "boolean", "default": false, "description": "A merge into a followed branch: the repository, the branch, the merged commits." }
+            },
+            "additionalProperties": false
+        },
         "todoPanel": {
             "title": "Todo panel",
             "type": "object",

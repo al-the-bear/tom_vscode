@@ -32,6 +32,8 @@
      Shared by every run: above the tabs. -->
 <div class="context-bar" id="compactionPickers" style="gap:6px;">
   <!-- Night mode (services/nightMode.ts): the window-wide chat variable night-mode; a click asks this window or every window. -->
+  <!-- The quest keeper's what-changed prompts (02_cex5): the quest's master switch questKeeperNotifications.enabled. -->
+  <button class="ctx-btn-icon what-changed-btn" id="whatChangedBtn" aria-pressed="true" title="What-changed prompts to the quest keeper: on"><span class="codicon codicon-bell"></span></button>
   <button class="ctx-btn-icon night-mode-btn" id="nightModeBtn" aria-pressed="false" title="Night mode: off"><span class="codicon codicon-moon"></span></button>
   <!-- Label-less choice buttons (gsel22): the chosen model as link text; a click opens VS Code's picker (pickCompactionModel). -->
   <a href="#" class="ctx-link model-choice" id="compactionModelLink" data-pick-model="compaction"><span class="codicon codicon-fold"></span> <span class="model-choice-text"></span></a>

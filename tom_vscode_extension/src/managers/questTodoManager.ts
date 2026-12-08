@@ -1696,6 +1696,23 @@ export function setTodoCompletionHook(hook: ((questId: string, todo: QuestTodoIt
     todoCompletionHook = hook;
 }
 
+/** Who else hears of a completion (the quest keeper's what-changed prompts, 02_cex5). */
+const todoCompletionListeners = new Set<(questId: string, todo: QuestTodoItem) => void>();
+
+/** Hear of every completed todo (a group completed by its members too); answers the unregister function. */
+export function onTodoCompleted(listener: (questId: string, todo: QuestTodoItem) => void): () => void {
+    todoCompletionListeners.add(listener);
+    return () => { todoCompletionListeners.delete(listener); };
+}
+
+/** The completion follow-ups: the hook, then the listeners; none ever fails the write. */
+function todoCompleted(questId: string, todo: QuestTodoItem): void {
+    try { todoCompletionHook?.(questId, todo); } catch { /* the follow-up never fails the write */ }
+    for (const listener of [...todoCompletionListeners]) {
+        try { listener(questId, todo); } catch { /* the follow-up never fails the write */ }
+    }
+}
+
 /**
  * The groups todo `todoId` of `questId` is a member of (`part_of`): the live
  * group todos whose `comprised_of` names it, as their id in the same quest or
@@ -1711,7 +1728,7 @@ export function todoPartOf(questId: string, todoId: string): string[] {
 setGroupCompletedHook((questId, todoId) => {
     const group = findTodoById(questId, todoId);
     if (group) {
-        try { todoCompletionHook?.(questId, group); } catch { /* the follow-up never fails the write */ }
+        todoCompleted(questId, group);
     }
 });
 
@@ -1844,7 +1861,7 @@ export function updateTodo(
                 notifyTodoUpdated(questId, before, after);
                 // Completed (a repeated todo on every completion): its follow-up (ww_a_collab-5).
                 if (isCompletion(before, updates.status)) {
-                    try { todoCompletionHook?.(questId, after); } catch { /* the follow-up never fails the write */ }
+                    todoCompleted(questId, after);
                 }
                 return after;
             }

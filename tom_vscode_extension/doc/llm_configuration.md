@@ -881,6 +881,25 @@ quest layer sets keeps the quest's value until it is changed in the quest file.
 
 The informed session `default@quest-keeper` is compacted by its own rule, not by the `compaction` section: after each what-changed prompt and each heartbeat the quest keeper writes the quest's state as a summary, the session's conversation starts again, and a re-seed prompt carries the read-in summary and the last three summaries into it. Its read-in reads one setting of the quest layer: `defaultResources` in `config/extension_config.<quest>.yaml`, the projects (paths relative to the workspace root, or `{path}`) whose `README.md` and `doc/*.md` the read-in names. The session's prompts run with the quest's queue default profile. The mechanism: `llm_tools.md` § 4.20, *The informed session*.
 
+### The quest keeper's what-changed prompts (`questKeeperNotifications`)
+
+What reaches the quest keeper in its hidden `quest-keeper` lane as a **what-changed prompt**: an item of the informed session `default@quest-keeper` at the front of the lane, asking for a one-line acknowledgement. Events that come while one waits are added to it (combined); the items based on the informed session wait for it, and a compaction follows it.
+
+| Key | Default | Sends |
+| --- | --- | --- |
+| `enabled` | on | every what-changed prompt; off: none |
+| `finishedTodo` | on | a todo completed: the todo, its group, its commits per repository since its queue item started (else since the last what-changed prompt); *no commits recorded* when it was completed by hand |
+| `finishedGroup` | off | a group todo completed: the group, its members with their status, the commits; a member todo in the same prompt is listed once, with the group |
+| `releasePhaseFinished` | on | the release todo's process completed a phase: the release, the phase, the release todo |
+| `releaseTagged` | on | the release step tagged the version: the release, the tag, the repository |
+| `merge` | off | a merge into a followed branch: the repository, the branch, the merged commits |
+
+- **Levels:** the workspace's `tom_vscode_extension.json` and the quest's `config/extension_config.<quest>.yaml` (section `config:`), the quest's value winning per key. The Prompt Queue panel's 🔔 toggle switches the quest's `enabled`.
+- **"Finished"** means `completed`: a cancelled todo sends nothing.
+- **A process step's own walk** (a queue item marked `processItem`): its todos send nothing one by one; the walk's end sends one prompt listing them.
+- **Which quests:** a todo, a group and a release phase reach the quest they belong to (another quest's through its inbox); a merge and a tag also every quest whose `defaultResources` lie in the repository.
+- **Not here:** flow-status changes and dependency events go to the release's `release_master`, not to the quest keeper.
+
 ## 8. Example walk-through — a Local LLM on macpro2023 with the new defaults
 
 An Anthropic profile on this Local LLM configuration drives the conversation.

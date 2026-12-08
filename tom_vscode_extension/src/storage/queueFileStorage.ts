@@ -199,6 +199,8 @@ export interface QueuePromptYaml {
     'queued-by-item'?: string;
     /** An item of the informed session `default@quest-keeper` (utils/keeperItems.ts). */
     'keeper-kind'?: string;
+    /** When the item first went out (ISO). */
+    'started-at'?: string;
     /** What the item holds (utils/queueItemKind.ts). */
     'item-kind'?: string;
     /** A GROUP item's members checked and unchecked by hand (utils/groupItemSelection.ts). */

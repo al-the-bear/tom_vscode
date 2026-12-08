@@ -316,6 +316,20 @@ function renderNightMode(on) {
     ? 'Night mode: on — the agents work on without asking, take the decisions themselves and record them for the morning (chat variable night-mode, the Interaction level guideline). Click to switch it off, here or in every window'
     : 'Night mode: off — click to switch it on (here or in every window): the agents then work on without asking and record the decisions they take for the morning';
 }
+/* The quest keeper's what-changed prompts (02_cex5): the quest's master switch; a click toggles it in the quest layer. */
+function renderWhatChanged(on) {
+  const btn = document.getElementById('whatChangedBtn');
+  if (!btn) { return; }
+  btn.classList.toggle('active', !!on);
+  btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  btn.style.opacity = on ? '1' : '0.55';
+  btn.innerHTML = '<span class="codicon ' + (on ? 'codicon-bell' : 'codicon-bell-slash') + '"></span>';
+  btn.title = on
+    ? 'What-changed prompts to the quest keeper: on — a completed todo, a finished release phase, a tag reach it in the quest-keeper lane (questKeeperNotifications of this quest). Click to switch them off for this quest'
+    : 'What-changed prompts to the quest keeper: off for this quest. Click to switch them on';
+}
+const whatChangedBtn = document.getElementById('whatChangedBtn');
+if (whatChangedBtn) { whatChangedBtn.addEventListener('click', function () { vscode.postMessage({ type: 'toggleWhatChanged' }); }); }
 const nightModeBtn = document.getElementById('nightModeBtn');
 if (nightModeBtn) { nightModeBtn.addEventListener('click', function () { vscode.postMessage({ type: 'toggleNightMode' }); }); }
 /* The header's Hidden runs and Release lanes buttons (02_cex1). */
@@ -335,6 +349,7 @@ document.querySelectorAll('[data-pick-model]').forEach(function (a) {
 try {
   renderCompactionPickers(__INITIAL__.compactionPickers);
   renderNightMode(__INITIAL__.nightMode === true);
+  renderWhatChanged(__INITIAL__.whatChangedEnabled !== false);
   renderAspectToolbar();
   applyRunSettings();
   postSettingsRun();
@@ -396,6 +411,7 @@ window.addEventListener('message', e => {
       silenceText = typeof msg.silence === 'string' ? msg.silence : '';
       renderCompactionPickers(msg.compactionPickers);
       renderNightMode(msg.nightMode === true);
+      renderWhatChanged(msg.whatChangedEnabled !== false);
       aspectState = (msg.aspects && typeof msg.aspects === 'object') ? msg.aspects : null;
       renderAspectToolbar();
       normalizeState();
