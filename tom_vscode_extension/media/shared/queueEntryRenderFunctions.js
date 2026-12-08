@@ -328,6 +328,9 @@ function renderEntry(item, idx) {
       ? '  <span class="yield-badge" style="background:#0e7c86;color:#fff;padding:1px 5px;border-radius:3px;font-size:10px;" title="After its running iteration this item steps back and the next item of its lane goes first; the walk resumes after it. Click the step-over button again to keep iterating.">[yields after this iteration]</span>'
       : '');
   // A chat send runs in the session this item runs in: it waits and goes once that send ended.
+  if (item.sendGate) {
+    processBadge += '  <span class="waiting-session-badge" style="background:#3794ff;color:#fff;padding:1px 5px;border-radius:3px;font-size:10px;" title="Its session is based on the informed session default@quest-keeper: it goes once that session is ready">[' + escapeHtml(String(item.sendGate)) + ']</span>';
+  }
   if (item.waitingForSession) {
     processBadge += '  <span class="waiting-session-badge" style="background:#3794ff;color:#fff;padding:1px 5px;border-radius:3px;font-size:10px;" title="A chat send runs in this session: the item goes once it has ended (two prompts never share a conversation)">[waiting for session ' + escapeHtml(String(item.waitingForSession)) + ']</span>';
   }

@@ -983,6 +983,19 @@ export async function activate(context: vscode.ExtensionContext) {
     } catch (err) {
         bridgeLog(`Standard runs: the lanes were not created: ${String(err)}`, 'ERROR');
     }
+    // The quest keeper's informed session default@quest-keeper (02_cex4): its read-in on first need, the items based
+    // on it waiting for it, compaction after what-changed prompts and heartbeats (services/questKeeper.ts).
+    try {
+        const questForKeeper = WsPaths.getWorkspaceQuestId();
+        if (questForKeeper && questForKeeper !== 'default') {
+            const { startQuestKeeper } = await import('./services/questKeeperLive.js');
+            const started = startQuestKeeper(questForKeeper, TwoTierMemoryService.instance.agentSdkSessionsFolder(questForKeeper), WsPaths.wsRoot,
+                (line) => bridgeLog(line, 'INFO'));
+            context.subscriptions.push({ dispose: started.stop });
+        }
+    } catch (err) {
+        bridgeLog(`Quest keeper: not started: ${String(err)}`, 'ERROR');
+    }
     // A held item goes on by itself: a todo file changed (a blocker completed, a todo out of decision-needed — here, in another
     // window or quest), so the queue looks at its todo-blocked and decision-needed items again and resumes the runs
     // their hold paused (PromptQueueManager.recheckHeldItems).

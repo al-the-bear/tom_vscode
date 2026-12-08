@@ -26,6 +26,10 @@
  *   conversation ticked; the ticked ones are deleted like Delete does, after
  *   one confirmation.
  *
+ * - The informed session `default@quest-keeper` (02_cex4, services/questKeeper.ts): its state — not read in,
+ *   reading in, informed, read-in failed, compacting — with the read-in's summary, and **Inform now** (queues
+ *   the read-in at the front of the hidden `quest-keeper` lane).
+ *
  * The view refreshes when
  * this store writes or removes a session file, when the folder changes on
  * disk (another window), and when it becomes visible.
@@ -52,6 +56,8 @@ import { PromptQueueManager } from '../managers/promptQueueManager';
 import { ProcessStateStore } from '../managers/processStateStore';
 import { planUnusedSessions } from '../utils/unusedSessions';
 import { isRunDefaultSession } from '../utils/runSessions';
+import { KEEPER_SESSION, keeperView } from '../services/questKeeper';
+import { questKeeper, readKeeperState } from '../services/questKeeperLive';
 
 export const SESSIONS_VIEW_ID = 'tomAi.sessions';
 export const ADD_SESSION_COMMAND = 'tomAi.sessions.add';
@@ -97,6 +103,15 @@ class SessionsViewProvider implements vscode.WebviewViewProvider {
         // The "no quest is open" banner (media/shared/questHint.js).
         this.context.subscriptions.push(wireQuestHintMessages(webviewView.webview));
         webviewView.onDidChangeVisibility(() => { if (webviewView.visible) { this.send(); } });
+        // The informed session's state follows its read-in and compaction items (02_cex4).
+        try {
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            const sub = PromptQueueManager.instance.onDidChange(() => {
+                if (timer || !webviewView.visible) { return; }
+                timer = setTimeout(() => { timer = undefined; this.send(); }, 1000);
+            });
+            this.context.subscriptions.push(sub, { dispose: () => { if (timer) { clearTimeout(timer); } } });
+        } catch { /* the queue is not started: the view refreshes on visibility */ }
         webviewView.onDidDispose(() => { this.unwatch(); this.view = undefined; });
     }
 
@@ -114,7 +129,12 @@ class SessionsViewProvider implements vscode.WebviewViewProvider {
         try { rows = sessionRows(listSessions(folder)); } catch { /* an unreadable folder lists nothing */ }
         // Each session's todos (its open and all), shown beside its name.
         const todos = todoCountsBySession(folder);
-        void this.view.webview.postMessage({ type: 'state', quest, rows: rows.map((r) => ({ ...r, todos: todos[r.name] })) });
+        // The informed session's state and summary (02_cex4).
+        const keeper = keeperView(readKeeperState(folder), PromptQueueManager.instance.items);
+        void this.view.webview.postMessage({
+            type: 'state', quest,
+            rows: rows.map((r) => ({ ...r, todos: todos[r.name], ...(r.name === KEEPER_SESSION ? { keeper } : {}) })),
+        });
     }
 
     /**
@@ -153,6 +173,16 @@ class SessionsViewProvider implements vscode.WebviewViewProvider {
             case 'ready':
                 this.send();
                 break;
+            case 'informNow': {
+                const keeper = questKeeper();
+                if (!keeper) { void vscode.window.showWarningMessage('The quest keeper runs only in a quest\'s window.'); break; }
+                const result = await keeper.informNow();
+                void vscode.window.showInformationMessage(result.queued
+                    ? `Inform now: the read-in ${result.readInId} is queued at the front of the quest-keeper lane.`
+                    : `Inform now: ${result.reason ?? 'nothing queued'}.`);
+                this.send();
+                break;
+            }
             case 'trail':
                 // The session's trail and memory contribution, on or off (its file; a session without one stays on).
                 if (folder && msg.name && typeof msg.value === 'boolean') {

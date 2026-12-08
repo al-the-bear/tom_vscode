@@ -41,6 +41,18 @@
         return parts.join(' — ');
     }
 
+    /** The informed session's state and its read-in summary (02_cex4). */
+    function keeperHtml(k) {
+        if (!k) { return ''; }
+        var line = '<div class="keeper"><span class="tag keeper-state" title="The informed session: read in on first need, compacted after what-changed prompts and heartbeats">'
+            + esc(k.state) + '</span>'
+            + (k.summaries ? '<span class="meta"> · ' + k.summaries + ' compaction summar' + (k.summaries === 1 ? 'y' : 'ies') + ' kept</span>' : '')
+            + '</div>';
+        if (!k.summary) { return line; }
+        return line + '<details class="keeper-summary"><summary>Read-in summary' + (k.summaryAt ? ' (' + esc(when(k.summaryAt)) + ')' : '') + '</summary>'
+            + '<div class="summary-text">' + esc(k.summary) + '</div></details>';
+    }
+
     function render(state) {
         if (!state.quest) {
             root.innerHTML = '<div class="muted">No active quest.</div>';
@@ -69,8 +81,11 @@
                 + (r.usedBy ? '<span class="tag">' + esc(r.usedBy) + '</span>' : '')
                 + (r.temporary ? '<span class="tag" title="Created for an item another quest sent; deleted once the item and its notification are done">temporary</span>' : '')
                 + (r.todos && r.todos.total ? '<span class="tag todos" title="Session todos: ' + r.todos.open + ' open, ' + r.todos.total + ' in all">☑ ' + r.todos.open + '</span>' : '')
-                + '<div class="meta">' + esc(meta(r)) + '</div></div>'
+                + '<div class="meta">' + esc(meta(r)) + '</div>' + keeperHtml(r.keeper) + '</div>'
                 + '<div class="actions">'
+                + (r.keeper ? '<button class="icon" data-op="informNow" title="' + (r.keeper.readInOpen
+                    ? 'Inform now: the read-in is queued already' : 'Inform now: queue the read-in at the front of the quest-keeper lane') + '"'
+                    + (r.keeper.readInOpen ? ' disabled' : '') + '><span class="codicon codicon-sync"></span><span class="label">Inform now</span></button>' : '')
                 + '<button class="icon" data-op="trail" data-value="' + (r.contributesToTrailAndMemory === false ? 'true' : 'false') + '"'
                 + ' title="' + (r.contributesToTrailAndMemory === false
                     ? 'Trail and memory: off — its prompts and answers go neither into this machine\'s trail nor into memory or the history. Click to turn on'

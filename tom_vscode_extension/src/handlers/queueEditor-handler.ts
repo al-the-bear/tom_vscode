@@ -1304,6 +1304,11 @@ async function deletePromptTemplate(currentName?: string): Promise<void> {
 // ============================================================================
 
 /** The session a pending item waits for (a chat send runs in it), or undefined. */
+/** Why the send gate holds `item` (services/questKeeper.ts), or undefined. */
+function sendGateOf(item: QueuedPrompt): string | undefined {
+    try { return PromptQueueManager.instance.sendGateOf(item); } catch { return undefined; }
+}
+
 function waitingForSessionOf(item: QueuedPrompt): string | undefined {
     if (item.status !== 'pending') { return undefined; }
     try { return PromptQueueManager.instance.chatHoldingSessionOf(item)?.session; } catch { return undefined; }
@@ -1777,6 +1782,8 @@ function buildState(): Record<string, unknown> {
                 ...(isTextBeingEdited(item.id) ? { textEditing: true } : {}),
                 // A chat send runs in its session: it waits for the session.
                 ...(waitingForSessionOf(item) ? { waitingForSession: waitingForSessionOf(item) } : {}),
+                // The send gate holds it (02_cex4): it waits for the informed session's read-in, what-changed prompts or compaction.
+                ...(sendGateOf(item) ? { sendGate: sendGateOf(item) } : {}),
                 // A chat send whose send still runs (Remove stops it).
                 ...(item.status === 'chat' && chatSendAlive(item) ? { chatActive: true } : {}),
                 // Its running prompt waits for the user: a question or an approval is open.

@@ -243,6 +243,7 @@ import { ensureRunId, iterationKeyFor } from '../utils/queueIterations';
 import { emitNotifications } from '../services/notificationLog';
 import { queueItemDraft } from '../utils/notificationDrafts';
 import { DEFAULT_RUN_SESSION, canonicalSessionName, isRunDefaultSession } from '../utils/runSessions';
+import { isKeeperItemKind, type KeeperItemKind } from '../utils/keeperItems';
 import { dismissQueueHoldNotices, emitRunPaused, emitRunResumed, type HoldingItem } from '../services/userNotificationEmitter';
 
 // ============================================================================
@@ -362,6 +363,12 @@ export type QueuedTransport = 'anthropic';
 export function readStoredTransport(value: unknown): QueuedTransport | undefined {
     return value === 'anthropic' ? 'anthropic' : undefined;
 }
+
+/** Why an item waits before it is sent (PromptQueueManager.setSendGate): the line shown on it, or undefined. */
+export type SendGate = (item: QueuedPrompt, session: string | undefined) => string | undefined;
+
+/** Told when an item is finished: done, or an error that will not recover. */
+export type ItemFinishedListener = (item: QueuedPrompt, outcome: { kind: 'done' } | { kind: 'error'; message: string }) => void;
 
 export interface QueuedFollowUpPrompt {
     id: string;
@@ -813,6 +820,12 @@ export interface QueuedPrompt {
      * after it, in the order queued.
      */
     queuedByItem?: string;
+    /**
+     * An item of the informed session `default@quest-keeper` (02_cex4, services/questKeeper.ts): its read-in,
+     * a compaction or its re-seed, a what-changed prompt or a heartbeat. The items based on that session wait
+     * for the ones that are open.
+     */
+    keeperKind?: KeeperItemKind;
     /** The send-run the done-notification was queued for (not again for the same send-run). */
     doneNotificationQueuedFor?: string;
     /** The quest the done-notification is posted to (through its inbox); unset: this item's own. */
@@ -2327,6 +2340,8 @@ export class PromptQueueManager {
         queuedBy?: QueuedBy;
         /** A message (02_cex2): the queue-position rule puts it at the front of its lane. */
         message?: boolean;
+        /** An item of the informed session (QueuedPrompt.keeperKind). */
+        keeperKind?: KeeperItemKind;
         /** The quest the done-notification is posted to; unset: this quest. */
         doneNotificationQuest?: string;
         /** The process run the done-notification is queued in. */
@@ -2438,6 +2453,7 @@ export class PromptQueueManager {
             ...(opts.notificationOf ? { notificationOf: opts.notificationOf } : {}),
             ...(opts.from ? { from: opts.from } : {}),
             ...(opts.temporarySession ? { temporarySession: true } : {}),
+            ...(opts.keeperKind ? { keeperKind: opts.keeperKind } : {}),
         };
 
         const sessionRefusal = this.sessionRefusal(item);
@@ -4301,6 +4317,33 @@ export class PromptQueueManager {
         return candidates.filter((s, i) => candidates.indexOf(s) === i && !this.sessionHolder(s));
     }
 
+    /** What holds `item` back before it is sent (the send gate), or undefined. */
+    private _sendGate: SendGate | undefined;
+    /** Who hears when an item is finished (done, or an error that will not recover). */
+    private readonly _finishedListeners = new Set<ItemFinishedListener>();
+
+    /**
+     * Register the send gate: asked for every pending item a lane would start, it answers why the item waits
+     * (shown on the item, e.g. "waits for the read-in of default@quest-keeper") or undefined. Answers the
+     * unregister function. A gate that opens again calls {@link sendNext}.
+     */
+    setSendGate(gate: SendGate | undefined): () => void {
+        this._sendGate = gate;
+        return () => { if (this._sendGate === gate) { this._sendGate = undefined; } };
+    }
+
+    /** Why `item` waits before it is sent (the send gate), or undefined; an item already sending never waits. */
+    sendGateOf(item: QueuedPrompt): string | undefined {
+        if (!this._sendGate || item.status !== 'pending' || isControlItem(item)) { return undefined; }
+        try { return this._sendGate(item, this.anthropicSessionOf(item)); } catch (err) { logQueueError(`send gate of ${item.id}`, err); return undefined; }
+    }
+
+    /** Hear when an item is finished; answers the unregister function. */
+    onItemFinished(listener: ItemFinishedListener): () => void {
+        this._finishedListeners.add(listener);
+        return () => { this._finishedListeners.delete(listener); };
+    }
+
     /** A chat send holding the session `item` would run in, if any: then the item waits. */
     chatHoldingSessionOf(item: QueuedPrompt): { session: string; holder: SessionHolder } | undefined {
         if (isChatStatus(item.status)) { return undefined; }
@@ -4381,7 +4424,7 @@ export class PromptQueueManager {
     /** The items that may start now, one per free lane. */
     private _laneStarts(force?: ReadonlySet<string>): QueuedPrompt[] {
         return pickLaneStarts(this._items, this._laneOptions(force), (i) => this._laneTarget(i))
-            .filter((i) => !this._textEdits.has(i.id) && !this.chatHoldingSessionOf(i));
+            .filter((i) => !this._textEdits.has(i.id) && !this.chatHoldingSessionOf(i) && !this.sendGateOf(i));
     }
 
     /** `sendNext`: every free lane of a run that sends takes its next item; they send in parallel. */
@@ -5319,6 +5362,13 @@ export class PromptQueueManager {
         const waitingFor = this.chatHoldingSessionOf(item);
         if (waitingFor) {
             logQueue(`sendItem: held — item ${item.id} waits for session ${waitingFor.session}, where the chat send ${waitingFor.holder.id} runs`);
+            this._onDidChange.fire();
+            return;
+        }
+        // A send gate (the informed session's read-in, compaction, what-changed prompts: services/questKeeper.ts).
+        const gate = this.sendGateOf(item);
+        if (gate) {
+            logQueue(`sendItem: held — item ${item.id} ${gate}`);
             this._onDidChange.fire();
             return;
         }
@@ -6988,6 +7038,9 @@ export class PromptQueueManager {
      * and delete its temporary session unless the notification runs in it.
      */
     private async _itemFinished(item: QueuedPrompt, outcome: ItemOutcome): Promise<void> {
+        for (const listener of [...this._finishedListeners]) {
+            try { listener(item, outcome); } catch (err) { logQueueError(`item-finished listener of ${item.id}`, err); }
+        }
         try {
             const ownQuest = WsPaths.getWorkspaceQuestId() || 'default';
             const plan = planDoneNotification(item as DoneNotificationItem, outcome, this._items, ownQuest, this._todoStatusLookup(ownQuest));
@@ -8660,6 +8713,7 @@ export class PromptQueueManager {
                 ...(typeof main['todo-id-pattern'] === 'string' && main['todo-id-pattern'].trim() ? { todoIdPattern: main['todo-id-pattern'].trim() } : {}),
                 ...(queuedByFrom(main['queued-by']) ? { queuedBy: queuedByFrom(main['queued-by']) } : {}),
                 ...(typeof main['queued-by-item'] === 'string' && main['queued-by-item'] ? { queuedByItem: main['queued-by-item'] } : {}),
+                ...(isKeeperItemKind(main['keeper-kind']) ? { keeperKind: main['keeper-kind'] } : {}),
                 ...(parseGroupSelection(main['group-selection']) ? { groupSelection: parseGroupSelection(main['group-selection']) } : {}),
                 ...(parseOpenAskRecord(main['open-ask']) ? { openAsk: parseOpenAskRecord(main['open-ask']) } : {}),
                 ...(Array.isArray(main['walked-todos']) ? { walkedTodos: main['walked-todos'].filter((t): t is string => typeof t === 'string') } : {}),
@@ -8828,6 +8882,7 @@ export class PromptQueueManager {
             ...(item.todoIdPattern ? { 'todo-id-pattern': item.todoIdPattern } : {}),
             ...(item.queuedBy ? { 'queued-by': queuedByToYaml(item.queuedBy) } : {}),
             ...(item.queuedByItem ? { 'queued-by-item': item.queuedByItem } : {}),
+            ...(item.keeperKind ? { 'keeper-kind': item.keeperKind } : {}),
             'item-kind': (item.itemKind = deriveQueueItemKind(item)),
             ...(item.walkedTodos?.length ? { 'walked-todos': [...item.walkedTodos] } : {}),
             ...(item.openAsk ? { 'open-ask': openAskRecordToYaml(item.openAsk) } : {}),

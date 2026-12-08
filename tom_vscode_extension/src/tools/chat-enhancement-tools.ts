@@ -739,7 +739,9 @@ const livePromptQueueAccess: PromptQueueAccess = {
             const projected = projectItem(item);
             // The profile of a walk's running iteration, when its todo names one (vscimpb174).
             const iterationProfile = manager.iterationTodoProfileOf?.(item.id) as string | undefined;
-            return iterationProfile ? { ...projected, iterationProfile } : projected;
+            // Why the send gate holds it (02_cex4: the informed session's read-in, what-changed prompts, compaction).
+            const sendGate = manager.sendGateOf?.(item) as string | undefined;
+            return { ...projected, ...(iterationProfile ? { iterationProfile } : {}), ...(sendGate ? { sendGate } : {}) };
         });
     },
     autoSendEnabled() {

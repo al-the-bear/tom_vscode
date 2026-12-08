@@ -877,6 +877,10 @@ activation (`migrateQuestExtensionConfig`). Every reader of the configuration
 sees the merged section. A Status Page save writes the root's file, so a key the
 quest layer sets keeps the quest's value until it is changed in the quest file.
 
+### The quest keeper's informed session (not configured here)
+
+The informed session `default@quest-keeper` is compacted by its own rule, not by the `compaction` section: after each what-changed prompt and each heartbeat the quest keeper writes the quest's state as a summary, the session's conversation starts again, and a re-seed prompt carries the read-in summary and the last three summaries into it. Its read-in reads one setting of the quest layer: `defaultResources` in `config/extension_config.<quest>.yaml`, the projects (paths relative to the workspace root, or `{path}`) whose `README.md` and `doc/*.md` the read-in names. The session's prompts run with the quest's queue default profile. The mechanism: `llm_tools.md` § 4.20, *The informed session*.
+
 ## 8. Example walk-through — a Local LLM on macpro2023 with the new defaults
 
 An Anthropic profile on this Local LLM configuration drives the conversation.

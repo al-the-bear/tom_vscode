@@ -112,6 +112,10 @@ export interface QueueItemSnapshot {
     yieldAfterIteration?: boolean;
     /** A sending walk: the profile its running iteration uses because its todo names one (vscimpb174). */
     iterationProfile?: string;
+    /** An item of the informed session default@quest-keeper (02_cex4): read-in, compaction, reseed, what-changed, heartbeat. */
+    keeperKind?: string;
+    /** Why it waits before it is sent (the send gate: the informed session's read-in, what-changed prompts, compaction). */
+    sendGate?: string;
     type?: string;
     originalText: string;
     template?: string;
@@ -180,6 +184,7 @@ export const QUEUE_ITEM_SNAPSHOT_FIELDS = [
     'followUps', 'prePrompts', 'transport', 'anthropicProfileId', 'anthropicConfigId', 'session', 'sessionCreate', 'role', 'guidelines', 'run',
     'answerText', 'lastDispatched', 'warning', 'error', 'outOfBudget', 'budgetFallback', 'doneNotificationPrompt', 'doneNotificationDisabled', 'doneNotificationQuest', 'doneNotificationRun', 'doneNotificationPosted', 'notificationOf', 'from', 'todoIdPattern',
     'queuedBy', 'yieldAfterIteration', 'waitingFor', 'processItem', 'itemKind', 'groupSelection', 'iterationProfile', 'control', 'processMove',
+    'keeperKind', 'sendGate',
 ] as const satisfies readonly (keyof QueueItemSnapshot)[];
 
 type UnprojectedSnapshotField = Exclude<keyof QueueItemSnapshot, (typeof QUEUE_ITEM_SNAPSHOT_FIELDS)[number]>;
@@ -460,6 +465,8 @@ function compactItem(i: QueueItemSnapshot): Record<string, unknown> {
         anthropicConfigId: i.anthropicConfigId || null,
         // The running iteration's todo names its own profile (vscimpb174).
         ...(i.iterationProfile ? { iterationProfile: i.iterationProfile } : {}),
+        ...(i.keeperKind ? { keeperKind: i.keeperKind } : {}),
+        ...(i.sendGate ? { waitsFor: i.sendGate } : {}),
         session: i.session || null,
         ...(i.sessionCreate ? { sessionSpec: { name: i.session, ...i.sessionCreate } } : {}),
         ...(i.role ? { role: i.role } : {}),
@@ -830,7 +837,8 @@ export async function listQueueImpl(access: PromptQueueAccess, input: ListQueueI
 
 export const LIST_QUEUE_DESCRIPTION =
     'List queue items with status, ids, their `kind` (todo, group, prefix, iteration, chat, prompt), the process run each belongs to, ' +
-    '`iterationProfile` on a sending walk whose running todo names its own profile, and ' +
+    '`iterationProfile` on a sending walk whose running todo names its own profile, `keeperKind` on an item of the ' +
+    'informed session, `waitsFor` on an item held for it (its read-in, what-changed prompts, compaction), and ' +
     'follow-up counts. **Default excludes `sent` items** — pass ' +
     '`includeSent: true` to see the whole history. Response includes ' +
     'the queue settings of one process run (`run`, default the window\'s run; each run has its own, its lane sending ' +

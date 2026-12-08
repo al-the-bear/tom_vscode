@@ -92,6 +92,7 @@ const ITEM: Required<QueuedPrompt> = {
     todoIdPattern: 'x*',
     queuedBy: { quest: 'q1', run: 'r1', session: 'work' },
     queuedByItem: 'q-0',
+    keeperKind: 'read-in',
     itemKind: 'prefix',
     groupSelection: { checked: ['x2_a'], unchecked: ['x3_a'] },
     walkedTodos: ['x1_a'],
