@@ -879,7 +879,7 @@ quest layer sets keeps the quest's value until it is changed in the quest file.
 
 ### The quest keeper's informed session (not configured here)
 
-The informed session `default@quest-keeper` is compacted by its own rule, not by the `compaction` section: after each what-changed prompt and each heartbeat the quest keeper writes the quest's state as a summary, the session's conversation starts again, and a re-seed prompt carries the read-in summary and the last three summaries into it. Its read-in reads one setting of the quest layer: `defaultResources` in `config/extension_config.<quest>.yaml`, the projects (paths relative to the workspace root, or `{path}`) whose `README.md` and `doc/*.md` the read-in names. The session's prompts run with the quest's queue default profile. The mechanism: `llm_tools.md` § 4.20, *The informed session*.
+The informed session `default@quest-keeper` is compacted by its own rule, not by the `compaction` section: after each what-changed prompt and each heartbeat the quest keeper writes the quest's state as a summary, the session's conversation starts again, and a re-seed prompt carries the read-in summary and the last three summaries into it. Its read-in reads the quest's default resources (`defaultResources` in `config/extension_config.<quest>.yaml`, in the resource notation; @TOM QUEST › DEFAULT RESOURCES, `tomAi_getDefaultResources` / `tomAi_setDefaultResources`): the `README.md` and `doc/*.md` of each folder they name that is cloned on this machine. The session's prompts run with the quest's queue default profile. The mechanism: `llm_tools.md` § 4.20, *The informed session*.
 
 ### The quest keeper's heartbeat (`questKeeperHeartbeat`)
 

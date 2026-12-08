@@ -111,6 +111,7 @@ import { registerProcessEditor } from './handlers/processEditor-handler';
 import { registerProcessTemplateEditor } from './handlers/processTemplateEditor-handler';
 import { registerQuestManagementView } from './handlers/questManagement-handler';
 import { registerProductManagementView } from './handlers/productManagement-handler';
+import { registerDefaultResourcesView } from './handlers/defaultResources-handler';
 import { registerGroupPromptEditor } from './handlers/groupPromptEditor-handler';
 import { AnthropicHandler } from './handlers/anthropic-handler';
 import { TwoTierMemoryService } from './services/memory-service';
@@ -534,6 +535,8 @@ export async function activate(context: vscode.ExtensionContext) {
     stepStart = performance.now();
     registerQuestManagementView(context);
     registerProductManagementView(context);
+    // @TOM QUEST › DEFAULT RESOURCES (02_cex7): the quest's default resources.
+    registerDefaultResourcesView(context);
     timeStep('questManagement', stepStart);
 
     // @TOM INFO › NOTIFICATIONS: queue and todo events of every window on this machine
@@ -989,8 +992,10 @@ export async function activate(context: vscode.ExtensionContext) {
         const questForKeeper = WsPaths.getWorkspaceQuestId();
         if (questForKeeper && questForKeeper !== 'default') {
             const { startQuestKeeper } = await import('./services/questKeeperLive.js');
+            // The repositories cloned here: where the quest's default resources are (the read-in's project documents).
+            const { liveDefaultResourcesDeps } = await import('./tools/default-resources-tools.js');
             const started = startQuestKeeper(questForKeeper, TwoTierMemoryService.instance.agentSdkSessionsFolder(questForKeeper), WsPaths.wsRoot,
-                (line) => bridgeLog(line, 'INFO'));
+                (line) => bridgeLog(line, 'INFO'), () => liveDefaultResourcesDeps.repositories());
             context.subscriptions.push({ dispose: started.stop });
             // The what-changed prompts to the quest keeper (02_cex5): completed todos and groups, a process walk's end.
             const { startWhatChanged } = await import('./handlers/whatChangedLive.js');
@@ -1476,6 +1481,14 @@ function registerCommands(context: vscode.ExtensionContext) {
         }
     );
 
+    // Focus @TOM QUEST: the window quest's own settings — DEFAULT RESOURCES (02_cex7)
+    const focusTomQuestSidebarCmd = vscode.commands.registerCommand(
+        'tomAi.tomQuestSidebar.focus',
+        async () => {
+            await vscode.commands.executeCommand('workbench.view.extension.tomAi-quest-sidebar');
+        }
+    );
+
     // Focus @TOM TODO: the todo panel on its own, across quests (vscimpb138)
     const focusTomTodoSidebarCmd = vscode.commands.registerCommand(
         'tomAi.tomTodoSidebar.focus',
@@ -1566,6 +1579,7 @@ function registerCommands(context: vscode.ExtensionContext) {
         focusTomVscSidebarCmd,
         focusNotesSidebarCmd,
         focusTomManagementSidebarCmd,
+        focusTomQuestSidebarCmd,
         focusTomTodoSidebarCmd,
         openInMdViewerCmd,
         openExtensionSettingsCmd

@@ -76,6 +76,11 @@
           "icon": "resources/tom-management-sidebar.svg"
         },
         {
+          "id": "tomAi-quest-sidebar",
+          "title": "@TOM QUEST",
+          "icon": "resources/tom-quest-sidebar.svg"
+        },
+        {
           "id": "tomAi-todo-sidebar",
           "title": "@TOM TODO",
           "icon": "resources/tom-todo-sidebar.svg"
@@ -136,6 +141,11 @@
       {
         "command": "tomAi.showProductManagement",
         "title": "@T: Product Management",
+        "category": "@Tom"
+      },
+      {
+        "command": "tomAi.showDefaultResources",
+        "title": "@T: Default Resources",
         "category": "@Tom"
       },
       {
@@ -438,6 +448,11 @@
         "category": "@Tom"
       },
       {
+        "command": "tomAi.tomQuestSidebar.focus",
+        "title": "@T: Focus @TOM QUEST Sidebar (the quest's default resources)",
+        "category": "@Tom"
+      },
+      {
         "command": "tomAi.selectProduct",
         "title": "@T: Select Product",
         "category": "@Tom"
@@ -725,6 +740,14 @@
           "id": "tomAi.productManagement",
           "name": "PRODUCT MANAGEMENT",
           "icon": "$(package)"
+        }
+      ],
+      "tomAi-quest-sidebar": [
+        {
+          "type": "webview",
+          "id": "tomAi.defaultResources",
+          "name": "DEFAULT RESOURCES",
+          "icon": "$(references)"
         }
       ],
       "tomAi-product-sidebar": [

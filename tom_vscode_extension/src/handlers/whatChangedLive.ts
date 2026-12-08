@@ -11,10 +11,12 @@ import * as os from 'os';
 import * as path from 'path';
 
 import { PromptQueueManager } from '../managers/promptQueueManager';
-import { readQuestConfigOverlay, updateQuestConfigOverlay } from '../managers/extensionConfigStore';
+import { readDefaultResources, readQuestConfigOverlay, updateQuestConfigOverlay } from '../managers/extensionConfigStore';
 import * as questTodo from '../managers/questTodoManager';
 import { liveQuestSendAccess } from '../tools/chat-enhancement-tools';
 import { postInboxItem } from '../tools/send-to-quest-tools';
+import { liveRepositorySource, readReposFile } from '../tools/repository-tools';
+import { resourceInRepository } from '../utils/defaultResources';
 import { KEEPER_ROLE, KEEPER_RUN, KEEPER_SESSION } from '../services/questKeeper';
 import { currentQueueItemId } from '../services/userWaits';
 import {
@@ -65,25 +67,20 @@ function commitsSince(quest: string, since: string | undefined): RepoCommits[] {
     return out;
 }
 
-/** The quests whose default resources (`defaultResources` of their quest layer or file) lie in `repository`. */
+/**
+ * The quests whose default resources (utils/defaultResources.ts) lie in `repository` (a path of repos.yaml, relative
+ * to the Tom root): matched by the repository's remote.
+ */
 function questsNaming(repository: string): string[] {
     const quests = WsPaths.ai('quests');
-    const root = WsPaths.tomRoot ?? WsPaths.wsRoot;
-    const wsRoot = WsPaths.wsRoot;
-    if (!quests || !root || !wsRoot || !fs.existsSync(quests)) { return []; }
-    const repoDir = path.resolve(root, repository);
-    const out: string[] = [];
-    for (const quest of fs.readdirSync(quests)) {
-        let raw: Record<string, unknown> | undefined;
-        try {
-            // eslint-disable-next-line @typescript-eslint/no-require-imports
-            raw = (require('yaml') as typeof import('yaml')).parse(fs.readFileSync(path.join(quests, quest, 'config', `extension_config.${quest}.yaml`), 'utf8')) as Record<string, unknown>;
-        } catch { continue; }
-        const list = raw?.defaultResources ?? (raw?.config as Record<string, unknown> | undefined)?.defaultResources;
-        const paths = (Array.isArray(list) ? list : []).map((e) => (typeof e === 'string' ? e : (e as { path?: unknown })?.path)).filter((p): p is string => typeof p === 'string');
-        if (paths.some((p) => { const abs = path.resolve(wsRoot, p); return abs === repoDir || abs.startsWith(repoDir + path.sep); })) { out.push(quest); }
-    }
-    return out;
+    if (!quests || !fs.existsSync(quests)) { return []; }
+    const repos = readReposFile(liveRepositorySource);
+    const url = repos.ok ? (repository === '.' ? repos.rootRepository.url : repos.entries.find((e) => e.path === repository)?.url) : undefined;
+    if (!url) { return []; }
+    return fs.readdirSync(quests, { withFileTypes: true })
+        .filter((e) => e.isDirectory() && !e.name.startsWith('.'))
+        .map((e) => e.name)
+        .filter((quest) => readDefaultResources(quest).some((r) => resourceInRepository(r, url)));
 }
 
 /** The port over this window. */

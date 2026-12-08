@@ -38,6 +38,7 @@ import { WsPaths } from '../utils/workspacePaths';
 import { FsUtils } from '../utils/fsUtils';
 import { logConfigAccess } from '../utils/toolLog';
 import { sanitizeQuestSegment } from '../utils/questPaths';
+import { DEFAULT_RESOURCES_SECTION, normalizeDefaultResources, type RefusedResource } from '../utils/defaultResources';
 import {
     QUEST_CONFIG_SECTION, migrateQuestFileCompaction, questFolderOf, questLayerFiles, questOverlayOf, updateQuestFile,
 } from '../utils/questConfigLayer';
@@ -151,6 +152,25 @@ export function readMachineSection<T = any>(key: string, questId?: string): T | 
 /** Write one section of the machine-independent quest file, preserving others. */
 export function writeQuestSection(key: string, value: unknown, questId?: string): void {
     writeSection(questConfigPath(questId), key, value);
+}
+
+/**
+ * The quest's default resources (utils/defaultResources.ts): `defaultResources` of the machine-independent quest
+ * file, in normal form; entries that are no resource are left out (a hand edit). [] when unset.
+ */
+export function readDefaultResources(questId?: string): string[] {
+    return normalizeDefaultResources(readQuestSection<unknown>(DEFAULT_RESOURCES_SECTION, questId)).resources;
+}
+
+/**
+ * Write the quest's default resources, normalised; refused (nothing written) when an entry is no resource. An
+ * empty list removes the section. Answers the list written.
+ */
+export function writeDefaultResources(resources: readonly string[], questId?: string): { ok: true; resources: string[] } | { ok: false; refused: RefusedResource[] } {
+    const { resources: normal, refused } = normalizeDefaultResources(resources);
+    if (refused.length) { return { ok: false, refused }; }
+    writeQuestSection(DEFAULT_RESOURCES_SECTION, normal.length ? normal : undefined, questId);
+    return { ok: true, resources: normal };
 }
 
 /** Write one section of the machine-specific file, preserving others. */

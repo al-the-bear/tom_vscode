@@ -86,6 +86,8 @@
 - QUEST MANAGEMENT (`tomAi.questManagement`) — below
 - PRODUCT MANAGEMENT (`tomAi.productManagement`) — below
 
+**@TOM QUEST**: DEFAULT RESOURCES (`tomAi.defaultResources`, `tomAi.showDefaultResources`, @T: Default Resources) — the window quest's default resources in the resource notation, each with its folder here (or *not cloned here*) and the projects below it; Add package… (the project picker), Add resource…, Open folder, Remove.
+
 **@TOM PRODUCT**: PRODUCT TODOS (`tomAi.productTodosProduct`), the same view as in @TOM TODO.
 
 **@TOM RELEASE**: shown once its views are there (the release views).

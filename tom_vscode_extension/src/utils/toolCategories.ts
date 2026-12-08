@@ -212,6 +212,8 @@ export const CATEGORY_MAP: Record<string, string[]> = {
         'tomAi_updateProduct',
         'tomAi_moveProduct',
         'tomAi_moveToProduct',
+        'tomAi_getDefaultResources',
+        'tomAi_setDefaultResources',
         'tomAi_listQuests',
         'tomAi_listQuestTodos',
         'tomAi_listWorkspaceQuestTodos',

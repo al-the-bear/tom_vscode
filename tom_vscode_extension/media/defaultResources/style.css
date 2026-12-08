@@ -1,0 +1,18 @@
+/* @TOM QUEST › DEFAULT RESOURCES (media/defaultResources/index.html) */
+body { font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); color: var(--vscode-foreground); padding: 4px 8px; }
+.head { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-bottom: 6px; }
+.quest { flex: 1; min-width: 6em; font-weight: bold; }
+button { display: inline-flex; align-items: center; gap: 3px; border: none; padding: 2px 6px; cursor: pointer;
+  color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); }
+button:hover { background: var(--vscode-button-secondaryHoverBackground); }
+button:disabled { opacity: 0.5; cursor: default; }
+.message { padding: 4px 6px; margin-bottom: 6px; border-left: 3px solid var(--vscode-focusBorder); }
+.message.error { border-color: var(--vscode-errorForeground); color: var(--vscode-errorForeground); }
+.muted { opacity: 0.7; }
+.resource { border: 1px solid var(--vscode-panel-border); border-radius: 3px; padding: 4px 6px; margin-bottom: 4px; }
+.resource-head { display: flex; gap: 6px; align-items: center; }
+.resource-text { flex: 1; overflow-wrap: anywhere; font-family: var(--vscode-editor-font-family); }
+.actions { display: flex; gap: 2px; }
+.resource-where { margin-top: 2px; font-size: 0.9em; }
+.projects { margin-top: 2px; font-size: 0.9em; }
+.projects ul { margin: 2px 0; padding-left: 16px; }

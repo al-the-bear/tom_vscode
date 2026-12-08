@@ -32,7 +32,7 @@ put(`_ai/quests/${QUEST}/progress.${QUEST}.md`, '# Progress\n');
 put(`_ai/quests/${QUEST}/notes/quest-notes.md`, '# Notes\n');
 put(`_ai/quests/${QUEST}/todos.${QUEST}.todo.yaml`, 'todos:\n  - id: a1_x-open\n    title: Open one\n    status: not-started\n  - id: a2_x-done\n    title: Done one\n    status: completed\n');
 put(`_ai/quests/${QUEST}/todos-archived.${QUEST}.todo.yaml`, 'todos:\n  - id: a0_x-recent\n    title: Archived lately\n    status: completed\n    archived: 2026-12-01\n  - id: a9_x-old\n    title: Archived long ago\n    status: completed\n    archived: 2026-01-01\n');
-put(`_ai/quests/${QUEST}/config/extension_config.${QUEST}.yaml`, 'defaultResources:\n  - libs/pkg\n');
+put(`_ai/quests/${QUEST}/config/extension_config.${QUEST}.yaml`, 'defaultResources:\n  - git://github.com/me/libs#pkg/\n');
 put('libs/pkg/README.md', '# Pkg\n');
 put('libs/pkg/doc/guide.md', '# Guide\n');
 put('_ai/roles/quest_keeper/role.md', '# Quest Keeper\n');
@@ -83,7 +83,8 @@ const keeperStart = (() => {
     createSession(HISTORY, KEEPER_SESSION, { mode: 'continue' });
     createSession(HISTORY, 'default@planning', { mode: 'per-prompt', basedOn: KEEPER_SESSION });
     for (const run of ['default', 'planning', 'quest-keeper']) { PromptQueueManager.instance.setRunQueueSettings(run, { autoSend: false }); }
-    return startQuestKeeper(QUEST, HISTORY, WS, () => undefined);
+    // The repository cloned here that the default resource names (02_cex7).
+    return startQuestKeeper(QUEST, HISTORY, WS, () => undefined, () => [{ absolutePath: path.join(WS, 'libs'), url: 'git@github.com:me/libs.git' }]);
 })();
 after(() => {
     keeperStart.stop();

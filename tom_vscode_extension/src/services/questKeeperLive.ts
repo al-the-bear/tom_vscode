@@ -14,6 +14,8 @@ import { clearSessionId, createSession, readSession } from './agentSdkSessionSto
 import { hostTrailFile } from './hostTrail';
 import { hostSlugOf } from '../utils/hostSlug';
 import { writeFileAtomic } from '../utils/atomicWrite';
+import { readDefaultResources } from '../managers/extensionConfigStore';
+import { localFolderOfResource, type ResourceRepository } from '../utils/defaultResources';
 import { questFolderNotesEntries } from '../utils/notesFiles';
 import {
     KEEPER_ROLE, KEEPER_RUN, KEEPER_SESSION, QuestKeeper, READ_IN_ARCHIVED_DAYS, emptyKeeperState, normalizeKeeperState,
@@ -45,25 +47,17 @@ function rel(root: string | undefined, file: string): string {
 }
 
 /**
- * The documentation of the projects the quest's default resources name: `defaultResources` of
- * `config/extension_config.<quest>.yaml` (paths relative to the workspace root, or `{path}`), each project's
- * `README.md` and `doc/*.md`.
+ * The documentation of the folders the quest's default resources name (utils/defaultResources.ts): each one cloned
+ * on this machine gives its `README.md` and `doc/*.md`. A resource not cloned here, or no `git://` one, names none.
  */
-function resourceDocs(quest: string, root: string | undefined): string[] {
-    const file = path.join(questFolder(quest), 'config', `extension_config.${quest}.yaml`);
-    let entries: unknown[] = [];
-    try {
-        // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const raw = (require('yaml') as typeof import('yaml')).parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown> | undefined;
-        const list = raw?.defaultResources ?? (raw?.config as Record<string, unknown> | undefined)?.defaultResources;
-        entries = Array.isArray(list) ? list : [];
-    } catch { return []; }
+function resourceDocs(quest: string, root: string | undefined, repositories: () => ResourceRepository[]): string[] {
+    const resources = readDefaultResources(quest);
+    if (!resources.length) { return []; }
+    const repos = repositories();
     const docs: string[] = [];
-    for (const e of entries) {
-        const p = typeof e === 'string' ? e : (e && typeof e === 'object' && typeof (e as { path?: unknown }).path === 'string' ? (e as { path: string }).path : undefined);
-        if (!p || !root) { continue; }
-        const dir = path.resolve(root, p);
-        if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) { continue; }
+    for (const resource of resources) {
+        const dir = localFolderOfResource(resource, repos);
+        if (!dir || !fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) { continue; }
         if (fs.existsSync(path.join(dir, 'README.md'))) { docs.push(rel(root, path.join(dir, 'README.md'))); }
         try {
             for (const f of fs.readdirSync(path.join(dir, 'doc')).filter((n) => n.endsWith('.md')).sort()) { docs.push(rel(root, path.join(dir, 'doc', f))); }
@@ -85,7 +79,7 @@ function archivedOf(t: object): unknown {
 }
 
 /** What the read-in names, from the quest's files. */
-export function liveReadInSources(quest: string, historyFolder: string, now: Date, root: string | undefined): ReadInSources {
+export function liveReadInSources(quest: string, historyFolder: string, now: Date, root: string | undefined, repositories: () => ResourceRepository[] = () => []): ReadInSources {
     const folder = questFolder(quest);
     const existing = (name: string): string | undefined => (fs.existsSync(path.join(folder, name)) ? rel(root, path.join(folder, name)) : undefined);
     const todoFiles = fs.existsSync(folder) ? fs.readdirSync(folder).filter((f) => f.endsWith('.todo.yaml')).sort() : [];
@@ -106,12 +100,12 @@ export function liveReadInSources(quest: string, historyFolder: string, now: Dat
         notes: questFolderNotesEntries(folder).map((n) => rel(root, path.join(folder, n))),
         openTodos,
         archivedTodos,
-        resourceDocs: resourceDocs(quest, root),
+        resourceDocs: resourceDocs(quest, root, repositories),
     };
 }
 
 /** The keeper's port over this window's queue and the quest's files. */
-export function liveKeeperPort(quest: string, historyFolder: string, root: string | undefined, log: (line: string) => void): KeeperPort {
+export function liveKeeperPort(quest: string, historyFolder: string, root: string | undefined, log: (line: string) => void, repositories: () => ResourceRepository[] = () => []): KeeperPort {
     const queue = (): PromptQueueManager => PromptQueueManager.instance;
     return {
         quest: () => quest,
@@ -148,7 +142,7 @@ export function liveKeeperPort(quest: string, historyFolder: string, root: strin
             });
             return { id: item.id };
         },
-        readInSources: (now) => liveReadInSources(quest, historyFolder, now, root),
+        readInSources: (now) => liveReadInSources(quest, historyFolder, now, root, repositories),
         kick: () => { void queue().sendNext(); },
         now: () => new Date(),
         log,
@@ -159,8 +153,11 @@ export function liveKeeperPort(quest: string, historyFolder: string, root: strin
  * Start this window's quest keeper: the queue's send gate (items based on the informed session wait) and the
  * finished listener (read-in, compaction). Answers the keeper and the stop function.
  */
-export function startQuestKeeper(quest: string, historyFolder: string, root: string | undefined, log: (line: string) => void): { keeper: QuestKeeper; stop: () => void } {
-    const keeper = new QuestKeeper(liveKeeperPort(quest, historyFolder, root, log));
+export function startQuestKeeper(
+    quest: string, historyFolder: string, root: string | undefined, log: (line: string) => void,
+    repositories: () => ResourceRepository[] = () => [],
+): { keeper: QuestKeeper; stop: () => void } {
+    const keeper = new QuestKeeper(liveKeeperPort(quest, historyFolder, root, log, repositories));
     const queue = PromptQueueManager.instance;
     const ungate = queue.setSendGate((_item, session) => keeper.waitReason(session));
     const unlisten = queue.onItemFinished((item, outcome) => {

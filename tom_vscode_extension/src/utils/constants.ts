@@ -165,6 +165,9 @@ export const AVAILABLE_LLM_TOOLS = [
     'tomAi_updateProduct',
     'tomAi_moveProduct',
     'tomAi_moveToProduct',
+    // A quest's default resources (02_cex7)
+    'tomAi_getDefaultResources',
+    'tomAi_setDefaultResources',
     // Session todos
     'tomAi_addSessionTodo',
     'tomAi_listSessionTodos',

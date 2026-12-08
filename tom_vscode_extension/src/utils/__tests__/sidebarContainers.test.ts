@@ -1,10 +1,10 @@
 /**
  * The activity-bar containers (package.json contributes.viewsContainers / views; release_cycles 01b_rcy2).
  *
- *   SB-1 eight containers, in this order, each with its icon on disk: @TOM (the quest: PROCESS, QUEST TODOS, SESSIONS,
+ *   SB-1 nine containers, in this order, each with its icon on disk: @TOM (the quest: PROCESS, QUEST TODOS, SESSIONS,
  *        SESSION TODOS, RUNS), @TOM WS (the workspace: VS CODE NOTES, WORKSPACE NOTES, WORKSPACE TODOS, QUEST NOTES),
  *        @TOM VSC (RESOURCES, PREREQUISITES, TOOL USE), @TOM INFO (USER NOTIFICATIONS, NOTIFICATIONS), @TOM MANAGEMENT
- *        (QUEST MANAGEMENT, PRODUCT MANAGEMENT), @TOM TODO (TODO, QUEST TODOS, PRODUCT TODOS), @TOM PRODUCT (PRODUCT
+ *        (QUEST MANAGEMENT, PRODUCT MANAGEMENT), @TOM QUEST (DEFAULT RESOURCES), @TOM TODO (TODO, QUEST TODOS, PRODUCT TODOS), @TOM PRODUCT (PRODUCT
  *        TODOS) and @TOM RELEASE (declared, no views yet);
  *        nothing in the Explorer
  *   SB-2 the moved views keep their ids; the removed views (@TOM's QUEST NOTES, TODO LOG, WINDOW STATUS) and their
@@ -33,11 +33,11 @@ function files(dir: string, ext: RegExp): string[] {
 }
 
 describe('activity-bar containers', () => {
-    test('SB-1: the eight containers and their views', () => {
+    test('SB-1: the nine containers and their views', () => {
         const containers = pkg.contributes.viewsContainers.activitybar as Array<{ id: string; title: string; icon: string }>;
         assert.deepEqual(containers.map((c) => [c.id, c.title]), [
             ['tomAi-sidebar', '@TOM'], ['tomAi-ws-sidebar', '@TOM WS'], ['tomAi-vsc-sidebar', '@TOM VSC'], ['tomAi-info-sidebar', '@TOM INFO'],
-            ['tomAi-management-sidebar', '@TOM MANAGEMENT'], ['tomAi-todo-sidebar', '@TOM TODO'], ['tomAi-product-sidebar', '@TOM PRODUCT'],
+            ['tomAi-management-sidebar', '@TOM MANAGEMENT'], ['tomAi-quest-sidebar', '@TOM QUEST'], ['tomAi-todo-sidebar', '@TOM TODO'], ['tomAi-product-sidebar', '@TOM PRODUCT'],
             ['tomAi-release-sidebar', '@TOM RELEASE'],
         ]);
         for (const c of containers) { assert.ok(existsSync(join(ROOT, c.icon)), `${c.icon} exists`); }
@@ -53,6 +53,7 @@ describe('activity-bar containers', () => {
         assert.deepEqual(views('tomAi-vsc-sidebar'), [['tomAi.vscResources', 'RESOURCES'], ['tomAi.prerequisites', 'PREREQUISITES'], ['tomAi.toolUse', 'TOOL USE']]);
         assert.deepEqual(views('tomAi-info-sidebar'), [['tomAi.userNotifications', 'USER NOTIFICATIONS'], ['tomAi.notifications', 'NOTIFICATIONS']]);
         assert.deepEqual(views('tomAi-management-sidebar'), [['tomAi.questManagement', 'QUEST MANAGEMENT'], ['tomAi.productManagement', 'PRODUCT MANAGEMENT']]);
+        assert.deepEqual(views('tomAi-quest-sidebar'), [['tomAi.defaultResources', 'DEFAULT RESOURCES']]);
         assert.deepEqual(views('tomAi-todo-sidebar'), [['tomAi.tomTodo', 'TODO'], ['tomAi.questTodosTodo', 'QUEST TODOS'], ['tomAi.productTodos', 'PRODUCT TODOS']]);
         assert.deepEqual(views('tomAi-product-sidebar'), [['tomAi.productTodosProduct', 'PRODUCT TODOS']], '@TOM PRODUCT: PRODUCT TODOS first');
         assert.deepEqual(views('tomAi-release-sidebar'), []);
@@ -91,7 +92,8 @@ describe('activity-bar containers', () => {
         const declared = (pkg.contributes.commands as Array<{ command: string }>).map((c) => c.command);
         const ext = readFileSync(join(ROOT, 'src', 'extension.ts'), 'utf-8');
         for (const [cmd, container] of [['tomAi.tomSidebar.focus', 'tomAi-sidebar'], ['tomAi.tomWsSidebar.focus', 'tomAi-ws-sidebar'], ['tomAi.tomVscSidebar.focus', 'tomAi-vsc-sidebar'],
-            ['tomAi.tomInfoSidebar.focus', 'tomAi-info-sidebar'], ['tomAi.tomManagementSidebar.focus', 'tomAi-management-sidebar'], ['tomAi.tomTodoSidebar.focus', 'tomAi-todo-sidebar']]) {
+            ['tomAi.tomInfoSidebar.focus', 'tomAi-info-sidebar'], ['tomAi.tomManagementSidebar.focus', 'tomAi-management-sidebar'], ['tomAi.tomQuestSidebar.focus', 'tomAi-quest-sidebar'],
+            ['tomAi.tomTodoSidebar.focus', 'tomAi-todo-sidebar']]) {
             assert.ok(declared.includes(cmd), `${cmd} declared`);
             assert.match(ext, new RegExp(`'${cmd.replace(/\./g, '\\.')}',\\s*async \\(\\) => \\{\\s*await vscode\\.commands\\.executeCommand\\('workbench\\.view\\.extension\\.${container}'\\)`));
         }
