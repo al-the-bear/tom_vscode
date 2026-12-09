@@ -41,9 +41,9 @@ const ROOT = join(__dirname, '..', '..', '..');
 
 describe('Assist prompts', () => {
     test('AP-1: each use resolves its chosen template', () => {
-        assert.deepEqual([...ASSIST_PROMPT_USES], ['grillMe', 'explainInDetail', 'explainDecision', 'grillMeDecision', 'finishReviewRound', 'gateDecision', 'outOfBudget', 'backgroundWork', 'promoteMemory']);
+        assert.deepEqual([...ASSIST_PROMPT_USES], ['grillMe', 'explainInDetail', 'explainDecision', 'grillMeDecision', 'finishReviewRound', 'gateDecision', 'gateDecisionAgent', 'gateJudge', 'outOfBudget', 'backgroundWork', 'promoteMemory']);
         assert.deepEqual(ASSIST_PROMPT_USES.map((u) => ASSIST_PROMPT_INFO[u].label),
-            ['Grill me', 'Explain in detail', 'Explain a decision', 'Grill me at a decision', 'Finish review round', 'Gate decision', 'Out of budget', 'Background work reminder', 'Promote memory']);
+            ['Grill me', 'Explain in detail', 'Explain a decision', 'Grill me at a decision', 'Finish review round', 'Gate decision', 'Gate result (agent-decided gate)', 'Judge the gate', 'Out of budget', 'Background work reminder', 'Promote memory']);
         const config: { assistPrompts?: AssistPromptsSection } = {};
         ensureDefaultAssistPrompts(config);
         const section = config.assistPrompts!;
@@ -85,7 +85,7 @@ describe('Assist prompts', () => {
     test('AP-3: seeding the defaults', () => {
         const config: { assistPrompts?: AssistPromptsSection } = { assistPrompts: { selected: { grillMe: 'mine' }, templates: [{ id: 'grill-me', name: 'Grill me', template: 'edited' }] } };
         assert.equal(ensureDefaultAssistPrompts(config), true);
-        assert.deepEqual(config.assistPrompts!.templates!.map((t) => t.id), ['grill-me', 'explain-in-detail', 'explain-decision', 'grill-me-decision', 'finish-review-round', 'gate-decision', 'out-of-budget', 'background-work-reminder', 'promote-memory']);
+        assert.deepEqual(config.assistPrompts!.templates!.map((t) => t.id), ['grill-me', 'explain-in-detail', 'explain-decision', 'grill-me-decision', 'finish-review-round', 'gate-decision', 'gate-decision-agent', 'gate-judge', 'out-of-budget', 'background-work-reminder', 'promote-memory']);
         assert.equal(config.assistPrompts!.templates![0].template, 'edited', 'an existing one is kept');
         assert.deepEqual(config.assistPrompts!.selected, { grillMe: 'mine' }, 'the choices stay');
         assert.equal(ensureDefaultAssistPrompts(config), false, 'once');

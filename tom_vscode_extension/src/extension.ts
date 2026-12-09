@@ -1000,6 +1000,9 @@ export async function activate(context: vscode.ExtensionContext) {
             // The what-changed prompts to the quest keeper (02_cex5): completed todos and groups, a process walk's end.
             const { startWhatChanged } = await import('./handlers/whatChangedLive.js');
             context.subscriptions.push({ dispose: startWhatChanged(questForKeeper, TwoTierMemoryService.instance.agentSdkSessionsFolder(questForKeeper)) });
+            // The judge of agent-decided gates (03_cex6): queued before a gate's marker, in a session based on the informed one.
+            const { startGateJudge } = await import('./services/gateJudgeLive.js');
+            context.subscriptions.push({ dispose: startGateJudge(TwoTierMemoryService.instance.agentSdkSessionsFolder(questForKeeper), (line) => bridgeLog(line, 'INFO')) });
         }
     } catch (err) {
         bridgeLog(`Quest keeper: not started: ${String(err)}`, 'ERROR');

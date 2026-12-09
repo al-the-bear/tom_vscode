@@ -212,7 +212,8 @@ describe('the Assist prompt gateDecision', () => {
         assert.ok(config.assistPrompts!.templates!.some((t) => t.id === 'gate-decision'));
         const schema = JSON.parse(read('src', 'config', 'tom_vscode_extension.schema.json'));
         assert.ok(schema.properties.assistPrompts.properties.selected.properties.gateDecision);
-        assert.match(read('src', 'services', 'processActionService.ts'), /values\['gate-decision'\] = buildAssistPrompt\(loadSendToChatConfig\(\)\?\.assistPrompts, 'gateDecision', \{/);
+        // The use follows the gate's decidedBy (03_cex6): gateDecision for a gate the user decides.
+        assert.match(read('src', 'services', 'processActionService.ts'), /values\['gate-decision'\] = buildAssistPrompt\(loadSendToChatConfig\(\)\?\.assistPrompts, gateDecisionUse\(def, store\.state\), \{/);
         assert.match(read('src', 'handlers', 'markdownBrowser-handler.ts'), /gateDecision: \{\s*unavailable: \(run\) => processActions\(\)\.gateDecisionUnavailableNow\(run\),/);
         assert.match(read('doc', 'llm_tools.md'), /gateDecision/);
         assert.match(read('doc', 'user_guide.md'), /\$\{gate-decision\}/);

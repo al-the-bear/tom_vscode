@@ -77,6 +77,7 @@ export const AVAILABLE_LLM_TOOLS = [
     'tomAi_getSubprocessRuns',
     'tomAi_validateProcess',
     'tomAi_writeProcess',
+    'tomAi_decideGate',
     // Memory
     'tomAi_readMemory',
     'tomAi_listMemory',

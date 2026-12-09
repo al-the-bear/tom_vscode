@@ -38,6 +38,7 @@ import { listSource, type LayerAccess } from '../utils/layeredConfigEdit';
 import { valueAt, type WritableConfigLayer } from '../utils/configLayerModel';
 import { finishReviewRound, finishReviewUnavailable, type FinishReviewDeps, type FinishReviewOutcome } from './finishReviewRound';
 import { gateDecisionOptions, gateDecisionUnavailable, takeGateDecision, type GateDecisionDeps, type GateDecisionOutcome } from './gateDecision';
+import { gateDecisionUse } from './gateJudge';
 import {
     actionSession,
     decisionDialog,
@@ -134,9 +135,10 @@ export function buildProcessActionPrompt(
         resultsFile: 'the document this step produced',
         reviewFile: reviewFileName(review),
     });
-    // `${gate-decision}`: the Assist prompt a gate's prompt ends with — its result shown with the
-    // buttons of the decision after the gate (tomAi_askInMdBrowser + gateDecision).
-    values['gate-decision'] = buildAssistPrompt(loadSendToChatConfig()?.assistPrompts, 'gateDecision', {
+    // `${gate-decision}`: the Assist prompt a gate's prompt ends with — for a gate the user decides its result shown
+    // with the buttons of the decision after the gate (tomAi_askInMdBrowser + gateDecision); for an agent-decided
+    // gate the result written and the turn ended, the judge deciding after it (03_cex6, services/gateJudge.ts).
+    values['gate-decision'] = buildAssistPrompt(loadSendToChatConfig()?.assistPrompts, gateDecisionUse(def, store.state), {
         process: def.id,
         run: store.currentRun,
         step: positionText(def, store.state),

@@ -826,6 +826,11 @@ export interface QueuedPrompt {
      * for the ones that are open.
      */
     keeperKind?: KeeperItemKind;
+    /**
+     * A judge item (03_cex6, services/gateJudgeLive.ts): it decides the agent-decided gate whose Proceed run ends at
+     * the process-move marker `markerId`, before that marker moves. A judge that fails does not hold the marker.
+     */
+    gateJudge?: { markerId: string };
     /** When the item first went out (its work began): a todo it completes counts the commits since then. */
     startedAt?: string;
     /** The send-run the done-notification was queued for (not again for the same send-run). */
@@ -2349,6 +2354,8 @@ export class PromptQueueManager {
         message?: boolean;
         /** An item of the informed session (QueuedPrompt.keeperKind). */
         keeperKind?: KeeperItemKind;
+        /** A judge item of the marker named (QueuedPrompt.gateJudge). */
+        gateJudge?: { markerId: string };
         /** The quest the done-notification is posted to; unset: this quest. */
         doneNotificationQuest?: string;
         /** The process run the done-notification is queued in. */
@@ -2461,6 +2468,7 @@ export class PromptQueueManager {
             ...(opts.from ? { from: opts.from } : {}),
             ...(opts.temporarySession ? { temporarySession: true } : {}),
             ...(opts.keeperKind ? { keeperKind: opts.keeperKind } : {}),
+            ...(opts.gateJudge ? { gateJudge: { markerId: opts.gateJudge.markerId } } : {}),
         };
 
         const sessionRefusal = this.sessionRefusal(item);
@@ -4540,6 +4548,23 @@ export class PromptQueueManager {
     // ----- process-move markers (src/utils/processMoveMarker.ts) ------------
 
     private _processMoveHandler?: (marker: QueuedPrompt) => Promise<{ ok: true } | { ok: false; error: string }>;
+    private _gateJudgeHook?: (marker: QueuedPrompt) => Promise<boolean>;
+
+    /**
+     * Install the judge (03_cex6, services/gateJudgeLive.ts): asked when a marker would move, it queues a judge item
+     * into the marker's Proceed run (before the marker) and answers true when it did — the marker then waits for it.
+     */
+    setGateJudgeHook(hook: ((marker: QueuedPrompt) => Promise<boolean>) | undefined): () => void {
+        this._gateJudgeHook = hook;
+        return () => { if (this._gateJudgeHook === hook) { this._gateJudgeHook = undefined; } };
+    }
+
+    /** Let the open process-move marker `id` act now (its judge has finished): it moves, waits or is held as the queue would. */
+    async reachMarker(id: string): Promise<void> {
+        const marker = this._items.find((i) => i.id === id);
+        if (!marker?.processMove || marker.status === 'sent' || marker.status === 'sending') { return; }
+        await this._runControlItem(marker);
+    }
 
     /** Install what a process-move marker does when it moves (processActionService: the process state store). */
     setProcessMoveHandler(handler: (marker: QueuedPrompt) => Promise<{ ok: true } | { ok: false; error: string }>): void {
@@ -4630,6 +4655,18 @@ export class PromptQueueManager {
             this._onDidChange.fire();
             if (this._shouldAdvanceQueueAfter(item)) { void this.sendNext(); }
             return;
+        }
+        if (control.kind === 'process-move' && this._gateJudgeHook) {
+            // An agent-decided gate's run has ended: its judge goes first, and the marker waits for it.
+            let judged = false;
+            try { judged = await this._gateJudgeHook(item); } catch (err) { logQueueError(`the judge of marker ${item.id}`, err); }
+            if (judged) {
+                logQueue(`Process-move marker ${item.id}: a judge item is queued before it`);
+                this.persist();
+                this._onDidChange.fire();
+                if (this._shouldAdvanceQueueAfter(item)) { void this.sendNext(); }
+                return;
+            }
         }
         if (control.kind === 'process-move') {
             const result = this._processMoveHandler
@@ -8653,6 +8690,7 @@ export class PromptQueueManager {
                 ...(queuedByFrom(main['queued-by']) ? { queuedBy: queuedByFrom(main['queued-by']) } : {}),
                 ...(typeof main['queued-by-item'] === 'string' && main['queued-by-item'] ? { queuedByItem: main['queued-by-item'] } : {}),
                 ...(isKeeperItemKind(main['keeper-kind']) ? { keeperKind: main['keeper-kind'] } : {}),
+                ...(typeof main['gate-judge-marker'] === 'string' && main['gate-judge-marker'] ? { gateJudge: { markerId: main['gate-judge-marker'] } } : {}),
                 ...(typeof main['started-at'] === 'string' && main['started-at'] ? { startedAt: main['started-at'] } : {}),
                 ...(parseGroupSelection(main['group-selection']) ? { groupSelection: parseGroupSelection(main['group-selection']) } : {}),
                 ...(parseOpenAskRecord(main['open-ask']) ? { openAsk: parseOpenAskRecord(main['open-ask']) } : {}),
@@ -8823,6 +8861,7 @@ export class PromptQueueManager {
             ...(item.queuedBy ? { 'queued-by': queuedByToYaml(item.queuedBy) } : {}),
             ...(item.queuedByItem ? { 'queued-by-item': item.queuedByItem } : {}),
             ...(item.keeperKind ? { 'keeper-kind': item.keeperKind } : {}),
+            ...(item.gateJudge ? { 'gate-judge-marker': item.gateJudge.markerId } : {}),
             ...(item.startedAt ? { 'started-at': item.startedAt } : {}),
             'item-kind': (item.itemKind = deriveQueueItemKind(item)),
             ...(item.walkedTodos?.length ? { 'walked-todos': [...item.walkedTodos] } : {}),

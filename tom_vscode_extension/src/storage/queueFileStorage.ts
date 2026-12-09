@@ -199,6 +199,8 @@ export interface QueuePromptYaml {
     'queued-by-item'?: string;
     /** An item of the informed session `default@quest-keeper` (utils/keeperItems.ts). */
     'keeper-kind'?: string;
+    /** A judge item: the process-move marker whose gate it decides (QueuedPrompt.gateJudge). */
+    'gate-judge-marker'?: string;
     /** When the item first went out (ISO). */
     'started-at'?: string;
     /** What the item holds (utils/queueItemKind.ts). */

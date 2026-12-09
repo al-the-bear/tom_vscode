@@ -37,6 +37,7 @@ export const CATEGORY_MAP: Record<string, string[]> = {
         'tomAi_getSubprocessRuns',
         'tomAi_validateProcess',
         'tomAi_writeProcess',
+        'tomAi_decideGate',
     ],
     'Diagnostics': [
         'tomAi_getErrors',

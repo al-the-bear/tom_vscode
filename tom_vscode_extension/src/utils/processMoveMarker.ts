@@ -39,6 +39,8 @@ export interface MarkerQueueItem {
     status: string;
     processRun?: ProcessRun;
     processMove?: ProcessMoveSpec;
+    /** A judge item (03_cex6): one that fails leaves the decision to the user and does not hold the marker. */
+    gateJudge?: { markerId: string };
 }
 
 /** What a marker does when the queue reaches it. */
@@ -87,8 +89,9 @@ function runItemsBefore(items: readonly MarkerQueueItem[], marker: MarkerQueueIt
 /** What the marker does now: move, wait for its run's items, or hold on a failed one. */
 export function markerVerdict(items: readonly MarkerQueueItem[], marker: MarkerQueueItem): MarkerVerdict {
     const before = runItemsBefore(items, marker);
-    if (before.some((i) => i.status === 'error')) { return 'held'; }
-    if (before.some((i) => i.status !== 'sent')) { return 'wait'; }
+    const failedJudge = (i: MarkerQueueItem): boolean => !!i.gateJudge && i.status === 'error';
+    if (before.some((i) => i.status === 'error' && !failedJudge(i))) { return 'held'; }
+    if (before.some((i) => i.status !== 'sent' && !failedJudge(i))) { return 'wait'; }
     return 'move';
 }
 

@@ -93,6 +93,7 @@ const ITEM: Required<QueuedPrompt> = {
     queuedBy: { quest: 'q1', run: 'r1', session: 'work' },
     queuedByItem: 'q-0',
     keeperKind: 'read-in',
+    gateJudge: { markerId: 'marker-1' },
     startedAt: '2026-12-08T10:00:00.000Z',
     itemKind: 'prefix',
     groupSelection: { checked: ['x2_a'], unchecked: ['x3_a'] },

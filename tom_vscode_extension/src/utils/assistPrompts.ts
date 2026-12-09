@@ -1,7 +1,8 @@
 /**
  * The "Assist prompts": the prompts the extension runs to help the user —
  * Grill me, Explain in detail, Explain a decision, Finish review round, Gate
- * decision, and
+ * decision (a gate the user decides; an agent-decided gate's own text, and the
+ * judge's prompt), and
  * the prompt a queue item continues with on another profile when its profile
  * ran out of credit (Out of budget), and the reminder a queue turn gets when
  * it ends its answer while its own background work still runs (Background
@@ -18,7 +19,7 @@
  * vscode-free.
  */
 
-export const ASSIST_PROMPT_USES = ['grillMe', 'explainInDetail', 'explainDecision', 'grillMeDecision', 'finishReviewRound', 'gateDecision', 'outOfBudget', 'backgroundWork', 'promoteMemory'] as const;
+export const ASSIST_PROMPT_USES = ['grillMe', 'explainInDetail', 'explainDecision', 'grillMeDecision', 'finishReviewRound', 'gateDecision', 'gateDecisionAgent', 'gateJudge', 'outOfBudget', 'backgroundWork', 'promoteMemory'] as const;
 export type AssistPromptUse = typeof ASSIST_PROMPT_USES[number];
 
 export interface AssistPromptTemplate {
@@ -269,6 +270,32 @@ const GATE_DECISION_BODY = [
     '5. On anything else (the panel closed, a timeout) report it and end without moving the process: the decision opens in the PROCESS view once this prompt has ended.',
 ].join('\n');
 
+/** The end of an agent-decided gate's prompt (03_cex6): write the result, end without asking; the judge decides. */
+const GATE_DECISION_AGENT_BODY = [
+    '**Gate result** — ${step} of process ${process} is decided by an agent: the judge reads your result once this prompt has ended and passes or fails the gate.',
+    '',
+    '1. Write the result: ${resultsFile} — each checklist item with pass or fail and why, the answers taken in, and your recommendation (go on, or repeat / gate failed) with its full explanation. Name every file it refers to as a Markdown link relative to it.',
+    '2. End your answer naming the result document. Do not ask the user, do not decide the gate, do not move the process or queue anything yourself.',
+].join('\n');
+
+/** The judge's prompt (03_cex6): decide an agent-decided gate from its documents, with the reasoning. */
+const GATE_JUDGE_BODY = [
+    '**Judge the gate** ${step} of process ${process} (run `${run}`).',
+    '',
+    'The gate\'s prompt has ended; you decide whether it passed. Its checklist (the gate\'s definition):',
+    '',
+    '${checklist}',
+    '',
+    'The choices of the decision after the gate:',
+    '',
+    '${choices}',
+    '',
+    '1. Read the gate\'s result document (${resultsFile}) and the documents it refers to. Do not run the checks yourself and do not change any document.',
+    '2. Decide from them: call tomAi_decideGate with `choice` (one of the choices above, exactly as written), `reason` (why, in a few sentences: what passed, what failed, what tipped it) and `resultFile` (the result document, workspace-relative).',
+    '3. If the documents do not let you decide (the result document is missing, contradicts itself, or the choice needs the user), do not call the tool: end your answer saying why. The decision then opens for the user in the PROCESS view.',
+    '4. Report the tool\'s answer in one line and end your answer.',
+].join('\n');
+
 /**
  * Earlier built-in defaults, by use: a default template on disk whose text is
  * still exactly one of them was never edited, so seeding replaces it with the
@@ -397,6 +424,30 @@ export const ASSIST_PROMPT_INFO: Record<AssistPromptUse, AssistPromptUseInfo> = 
             run: 'the process run the gate belongs to (the notification names it)',
             step: 'the gate (where the process is)',
             resultsFile: 'the gate\'s result document (`the gate\'s result document` in a process step\'s prompt; the gate\'s prompt names it, e.g. gates/G<n>.md)',
+        },
+    },
+    gateDecisionAgent: {
+        label: 'Gate result (agent-decided gate)',
+        purpose: 'The end of an agent-decided gate\'s prompt (`decidedBy: agent`, the default): the result document is written and the turn ends without asking; the judge decides (in a process step\'s prompt as `${gate-decision}`).',
+        defaultId: 'gate-decision-agent', defaultName: 'Gate result (agent-decided gate)', defaultBody: GATE_DECISION_AGENT_BODY,
+        placeholders: {
+            process: 'the process id',
+            run: 'the process run the gate belongs to',
+            step: 'the gate (where the process is)',
+            resultsFile: 'the gate\'s result document (`the gate\'s result document` in a process step\'s prompt; the gate\'s prompt names it, e.g. gates/G<n>.md)',
+        },
+    },
+    gateJudge: {
+        label: 'Judge the gate',
+        purpose: 'The judge item queued after an agent-decided gate\'s prompt has ended (role quality_assurance): it decides the gate with tomAi_decideGate, from the documents, with its reasoning.',
+        defaultId: 'gate-judge', defaultName: 'Judge the gate', defaultBody: GATE_JUDGE_BODY,
+        placeholders: {
+            process: 'the process id',
+            run: 'the process run the gate belongs to',
+            step: 'the gate (where the process is)',
+            checklist: 'the gate\'s prompt and description from the definition',
+            choices: 'the choices of the decision after the gate, one per line',
+            resultsFile: 'the gate\'s result document, as the gate\'s prompt names it',
         },
     },
     outOfBudget: {

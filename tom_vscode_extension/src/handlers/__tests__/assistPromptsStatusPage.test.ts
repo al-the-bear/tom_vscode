@@ -72,7 +72,7 @@ describe('Assist prompts: Status Page and template editor', () => {
         const extras = editorExtras();
         for (const use of ASSIST_PROMPT_USES) {
             assert.deepEqual(extras.choices[`assistPrompts.selected.${use}`].map((c) => c.value),
-                ['mine', 'grill-me', 'explain-in-detail', 'explain-decision', 'grill-me-decision', 'finish-review-round', 'gate-decision', 'out-of-budget', 'background-work-reminder', 'promote-memory'], use);
+                ['mine', 'grill-me', 'explain-in-detail', 'explain-decision', 'grill-me-decision', 'finish-review-round', 'gate-decision', 'gate-decision-agent', 'gate-judge', 'out-of-budget', 'background-work-reminder', 'promote-memory'], use);
             const buttons = extras.actions.assistPrompts.filter((a) => a.params?.use === use).map((a) => a.action);
             assert.deepEqual(buttons, use === 'explainDecision' ? ['editAssistPrompt', 'addAssistPrompt', 'deleteAssistPrompt'] : ['editAssistPrompt', 'addAssistPrompt'], use);
         }
@@ -102,7 +102,7 @@ describe('Assist prompts: Status Page and template editor', () => {
         const section = readSection();
         assert.deepEqual(section.selected, { explainInDetail: 'a', explainDecision: 'b', finishReviewRound: 'a', outOfBudget: 'b' }, 'the removed choice is gone');
         assert.deepEqual(ASSIST_PROMPT_USES.map((u) => resolveAssistPrompt(section, u).template.slice(0, 6)),
-            [resolveAssistPrompt(section, 'grillMe').template.slice(0, 6), 'A body', 'B body', resolveAssistPrompt(section, 'grillMeDecision').template.slice(0, 6), 'A body', resolveAssistPrompt(section, 'gateDecision').template.slice(0, 6), 'B body', resolveAssistPrompt(section, 'backgroundWork').template.slice(0, 6), resolveAssistPrompt(section, 'promoteMemory').template.slice(0, 6)]);
+            [resolveAssistPrompt(section, 'grillMe').template.slice(0, 6), 'A body', 'B body', resolveAssistPrompt(section, 'grillMeDecision').template.slice(0, 6), 'A body', resolveAssistPrompt(section, 'gateDecision').template.slice(0, 6), resolveAssistPrompt(section, 'gateDecisionAgent').template.slice(0, 6), resolveAssistPrompt(section, 'gateJudge').template.slice(0, 6), 'B body', resolveAssistPrompt(section, 'backgroundWork').template.slice(0, 6), resolveAssistPrompt(section, 'promoteMemory').template.slice(0, 6)]);
         assert.equal(resolveAssistPrompt(section, 'grillMe').source, 'default');
 
         stubbed.spies.clear();
@@ -132,7 +132,7 @@ describe('Assist prompts: Status Page and template editor', () => {
         await ask({ type: 'requestData', category: 'assistPrompts' });
         const all = panel.webview.__posted.filter((m: Json) => m.type === 'allData').pop();
         assert.deepEqual(all.categories.find((c: Json) => c.id === 'assistPrompts').items.map((i: Json) => i.id),
-            ['grill-me', 'explain-in-detail', 'explain-decision', 'grill-me-decision', 'finish-review-round', 'gate-decision', 'out-of-budget', 'background-work-reminder', 'promote-memory']);
+            ['grill-me', 'explain-in-detail', 'explain-decision', 'grill-me-decision', 'finish-review-round', 'gate-decision', 'gate-decision-agent', 'gate-judge', 'out-of-budget', 'background-work-reminder', 'promote-memory']);
         await ask({ type: 'selectItem', category: 'assistPrompts', itemId: 'grill-me' });
         const fields = panel.webview.__posted.filter((m: Json) => m.type === 'itemFields').pop().fields;
         assert.deepEqual(fields.map((f: Json) => f.name), ['id', 'name', 'description', 'template']);
