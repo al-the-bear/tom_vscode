@@ -21,6 +21,16 @@
  *         position and goes on when the run resumes
  *   QPI-10 a loop over a group's todos runs each member's process as a nested level of the group's entry
  *   QPI-11 a manual GROUP item in the default lane walks as before
+ *   QPW-1 a single todo through a group process: a wrapper `auto_<date code>-<todo>` is filed around it in its file
+ *         (generated, not reviewed, its one member), the item runs on it (`process.wraps` the todo), the member's
+ *         process nested; `todogroup-pseudo` true and the todo count 1 for the conditions; at the end the wrapper is
+ *         completed with its member and archived with it
+ *   QPW-2 a group queued directly runs without a wrapper (two levels: group → todo), `todogroup-pseudo` false
+ *   QPW-3 a release-todo process is refused for a plain group or todo: no release todo is generated
+ *   QPW-4 removed before its first prompt: the wrapper goes to the -deleted sibling, its member taken out; removed
+ *         after it: the member stays, the wrapper is cancelled
+ *   QPW-5 a todo already in a group is wrapped for the run only, its group unchanged; a todo completed before the
+ *         start ends the item without prompts and without a wrapper
  */
 
 import test, { after, describe } from 'node:test';
@@ -57,6 +67,7 @@ const PROCESSES: Record<string, unknown> = {
         { id: 'b', steps: [{ id: 't', prompt: 'Ship.' }] },
     ] },
     group_main: { id: 'group_main', categories: ['todo-execution'], input: { kind: 'group' }, phases: [{ id: 'a', steps: [{ id: 'todos', loop: { over: 'todos', process: 'todo_main' } }] }] },
+    phase_main: { id: 'phase_main', categories: ['todo-execution'], input: { kind: 'release-todo' }, phases: [{ id: 'a', steps: [{ id: 'groups', loop: { over: 'groups', process: 'group_main' } }] }] },
 };
 for (const [id, def] of Object.entries(PROCESSES)) {
     fs.mkdirSync(path.join(WS, '_ai', 'processes', id), { recursive: true });
@@ -71,7 +82,8 @@ import { ChatVariablesStore } from '../../managers/chatVariablesStore.js';
 import { TimerEngine } from '../../managers/timerEngine.js';
 import { PromptQueueManager, type QueuedPrompt } from '../../managers/promptQueueManager.js';
 import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
-import { findTodoById, updateTodo } from '../../managers/questTodoManager.js';
+import { archiveTodos, findTodoById, readAllTodos, updateTodo } from '../../managers/questTodoManager.js';
+import { ALL_TODO_FILES } from '../../utils/todoArchiveNames.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { positionFromYaml } from '../../utils/processStateYaml.js';
@@ -136,6 +148,7 @@ function writeTodos(todos: Array<Record<string, unknown>>): void {
     fs.writeFileSync(path.join(QDIR, `todos.${QUEST}.todo.yaml`), YAML.stringify({ todos: todos.map((t) => ({ description: `do ${String(t.id)}`, priority: 'medium', created: '2026-12-09', ...t })) }));
 }
 function reset(): void {
+    for (const f of fs.readdirSync(QDIR)) { if (/^todos-(archived|deleted)\./.test(f)) { fs.rmSync(path.join(QDIR, f)); } }
     for (const run of ['r1', 'default']) { queue().setRunAutoSend(run, false); }
     for (const i of [...queue().items]) { queue().remove(i.id); }
     turns.length = 0;
@@ -360,5 +373,108 @@ describe('the process item', () => {
         queue().setRunAutoSend('default', true);
         await wait(800);
         assert.deepEqual(turns.map((t) => /(wa\d_x)/.exec(t)?.[1]).filter(Boolean), ['wa1_x', 'wa2_x'], JSON.stringify(queue().items.map((i) => [i.status, i.error, i.run, i.repeatCount])));
+    });
+
+    const all = (): Json[] => readAllTodos(QUEST, ALL_TODO_FILES) as Json[];
+    const wrapperOf = (todo: string): Json => all().find((t) => t.generated === true && (t.comprised_of ?? []).includes(todo));
+    const anyWrapper = (): Json[] => all().filter((t) => /^auto_/.test(t.id));
+
+    test('QPW-1: a single todo through a group process', async () => {
+        reset();
+        writeTodos([{ id: 't1', title: 'Todo one', status: 'not-started' }]);
+        let wrapperAtFirst: Json;
+        script = (text) => {
+            wrapperAtFirst ??= wrapperOf('t1');
+            if (/Two for t1/.test(text)) { updateTodo(QUEST, 't1', { status: 'completed' } as never); }
+            return 'ok';
+        };
+        const item = await processItem('t1', 'group_main');
+        await runLane(900);
+        assert.deepEqual(turns.map((t) => /(One|Two) for (t\d)/.exec(t)!.slice(1).join(' ')), ['One t1', 'Two t1']);
+        assert.match(wrapperAtFirst.id, /^auto_[a-zäñößü]{4}-t1$/, 'filed before the first prompt');
+        assert.deepEqual([wrapperAtFirst.status, wrapperAtFirst.comprised_of, wrapperAtFirst.generated, wrapperAtFirst.review, wrapperAtFirst._sourceFile],
+            ['group', ['t1'], true, 'no_review', `todos.${QUEST}.todo.yaml`]);
+        assert.deepEqual(live(item).process, { id: 'group_main', todo: `${QUEST}/${wrapperAtFirst.id}`, wraps: `${QUEST}/t1` });
+        const entry = entryOf(wrapperAtFirst.id, 'group_main');
+        assert.deepEqual(entry.variables, { 'todogroup-pseudo': 'true', 'todogroup-todo-count': '1' });
+        assert.equal(where(wrapperAtFirst.id, 'group_main'), 'group_main:a/todos (completed)');
+        assert.equal(findTodoById(QUEST, wrapperAtFirst.id)!.status, 'completed', 'completed with its member');
+        assert.equal(live(item).status, 'sent');
+        // Archived with its member.
+        archiveTodos(path.join(QDIR, `todos.${QUEST}.todo.yaml`), ['t1']);
+        const archived = YAML.parse(fs.readFileSync(path.join(QDIR, `todos-archived.${QUEST}.todo.yaml`), 'utf8')).todos.map((t: Json) => t.id).sort();
+        assert.deepEqual(archived, [wrapperAtFirst.id, 't1'].sort());
+    });
+
+    test('QPW-2: a group queued directly, no wrapper', async () => {
+        reset();
+        writeTodos([{ id: 'g1', status: 'group', comprised_of: ['m1', 'm2'] }, { id: 'm1', status: 'not-started' }, { id: 'm2', status: 'not-started' }]);
+        script = (text) => {
+            const id = /Two for (m\d)/.exec(text)?.[1];
+            if (id) { updateTodo(QUEST, id, { status: 'completed' } as never); }
+            return 'ok';
+        };
+        const item = await processItem('g1', 'group_main');
+        await runLane(1500);
+        assert.equal(turns.length, 4);
+        assert.deepEqual(anyWrapper(), []);
+        assert.deepEqual(live(item).process, { id: 'group_main', todo: 'g1' });
+        assert.deepEqual(entryOf('g1', 'group_main').variables, { 'todogroup-pseudo': 'false', 'todogroup-todo-count': '2' });
+    });
+
+    test('QPW-3: a release-todo process on a group or a todo is refused', async () => {
+        reset();
+        writeTodos([{ id: 't1', status: 'not-started' }, { id: 'g1', status: 'group', comprised_of: ['t1'] }]);
+        await assert.rejects(processItem('t1', 'phase_main'), /no release todo is generated around it — a release todo and its release phase todos are filed only by the release-todo tools \(tomAi_createReleaseTodo\)/);
+        await assert.rejects(processItem('g1', 'phase_main'), /phase_main works on a release phase todo, and g1 is a group/);
+        assert.deepEqual(anyWrapper(), []);
+    });
+
+    test('QPW-4: removal before and after the first prompt', async () => {
+        reset();
+        // Held at its member (decision-needed) before any prompt: the wrapper is there, nothing was sent.
+        writeTodos([{ id: 't1', status: 'decision-needed' }]);
+        const held = await processItem('t1', 'group_main');
+        await runLane();
+        assert.equal(turns.length, 0);
+        assert.equal(live(held).status, 'todo-blocked', JSON.stringify({ answer: live(held).answerText, error: live(held).error, process: live(held).process, hold: live(held).processHold }));
+        const w1 = wrapperOf('t1');
+        assert.ok(w1, 'filed');
+        queue().remove(held.id);
+        const deleted = YAML.parse(fs.readFileSync(path.join(QDIR, `todos-deleted.${QUEST}.todo.yaml`), 'utf8')).todos.find((t: Json) => t.id === w1.id);
+        assert.ok(deleted, 'moved to the -deleted sibling');
+        assert.deepEqual(deleted.comprised_of ?? [], [], 'its member taken out');
+        assert.equal(findTodoById(QUEST, 't1')!.status, 'decision-needed', 'the todo itself unchanged');
+
+        reset();
+        writeTodos([{ id: 't2', status: 'not-started' }]);
+        script = (text) => { if (/One for t2/.test(text)) { queue().setRunAutoSend('r1', false); } return 'ok'; };
+        const later = await processItem('t2', 'group_main');
+        await runLane();
+        assert.equal(turns.length, 1);
+        const w2 = wrapperOf('t2');
+        queue().remove(later.id);
+        assert.equal(findTodoById(QUEST, w2.id)!.status, 'cancelled', 'the wrapper is cancelled');
+        assert.ok(findTodoById(QUEST, 't2'), 'the member stays');
+    });
+
+    test('QPW-5: a todo already in a group; a todo completed before the start', async () => {
+        reset();
+        writeTodos([{ id: 'g0', status: 'group', comprised_of: ['t1'] }, { id: 't1', status: 'not-started' }]);
+        script = (text) => { if (/Two for t1/.test(text)) { updateTodo(QUEST, 't1', { status: 'completed' } as never); } return 'ok'; };
+        const inGroup = await processItem('t1', 'group_main');
+        await runLane(900);
+        assert.equal(turns.length, 2, JSON.stringify({ status: live(inGroup).status, answer: live(inGroup).answerText, error: live(inGroup).error, process: live(inGroup).process, hold: live(inGroup).processHold }));
+        assert.ok(wrapperOf('t1'), 'wrapped for this run');
+        assert.deepEqual(findTodoById(QUEST, 'g0')!.comprised_of, ['t1'], 'its real group unchanged');
+
+        reset();
+        writeTodos([{ id: 't3', status: 'completed' }]);
+        const done = await processItem('t3', 'group_main');
+        await runLane();
+        assert.equal(turns.length, 0, 'no prompts');
+        assert.equal(live(done).status, 'sent');
+        assert.match(live(done).answerText ?? '', /Nothing to run: q1\/t3 is completed already/);
+        assert.equal(wrapperOf('t3'), undefined, 'no wrapper');
     });
 });

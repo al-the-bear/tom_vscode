@@ -7997,6 +7997,15 @@ export class PromptQueueManager {
             const lane = this._items.filter((i) => laneOf(i) === laneOf(item));
             const start = service.start(item, quest, lane, (id) => this._isLiveItem(id));
             if (start.kind === 'refused') { throw new Error(`Process item: ${start.reason}`); }
+            // The todo it was queued for is done already (04_cex6): it ends without prompts.
+            if (start.kind === 'finished') {
+                item.answerText = `Nothing to run: ${start.reason}.`;
+                item.processProgress = { ...(item.processProgress ?? { prompts: 0, levels: [] }), status: 'finished' };
+                item.awaitingAnswer = false;
+                logQueue(`Process item ${item.id}: ${start.reason} — ended without prompts`);
+                this.persist();
+                return 'done';
+            }
             if (start.kind === 'hold') {
                 const busy = lane.find((i) => i !== item && i.process && i.processProgress?.status === 'running' && (i.processProgress.prompts > 0 || !!i.processProgress.started) && this._isLiveItem(i.id));
                 this._holdProcess(item, start.hold, busy);

@@ -6,7 +6,8 @@
 
 import { ProcessRepository } from '../utils/processRepository';
 import { WsPaths } from '../utils/workspacePaths';
-import { findTodoById, readAllTodos, resolveTodoPointer, updateTodo, type QuestTodoItem } from '../managers/questTodoManager';
+import { createTodo, deleteTodos, findTodoById, questTodoSourcePath, readAllTodos, resolveTodoPointer, updateTodo, type QuestTodoItem } from '../managers/questTodoManager';
+import { buildIdPrefix } from '../utils/idPrefix';
 import { groupWalkOrder, type WalkMember } from '../utils/todoWalkOrder';
 import { walkRecordOf, type TodoIterationSource } from '../utils/queueStep3Utils';
 import type { ProcessDefinition } from '../utils/processDefinition';
@@ -47,6 +48,9 @@ function recordOf(quest: string, id: string): ProcessTodoRecord | undefined {
         ...(t.issue ? { issue: true } : {}),
         entries: [...(t.processes ?? [])],
         ...(/_review$|-review$/.test(t.id) || (t.tags ?? []).includes('review') ? { review: true } : {}),
+        ...(t.title ? { title: t.title } : {}),
+        ...(Array.isArray(t.comprised_of) ? { comprisedOf: [...t.comprised_of] } : {}),
+        ...(t.generated === true ? { generated: true } : {}),
     };
 }
 
@@ -97,6 +101,19 @@ export function liveQueuedProcessPorts(): QueuedProcessPorts {
             });
         },
         todosWithEntries: (quest) => readAllTodos(quest).filter((t) => t.processes?.length).map((t) => ({ id: t.id, entries: [...t.processes!] })),
+        // A wrapper (04_cex6): filed in its member's own todo file, so it is archived with it.
+        createTodo: (quest, record, nearId) => {
+            const near = findTodoById(quest, nearId);
+            createTodo(quest, { ...record, priority: 'medium' } as never, near?._sourceFile);
+        },
+        setTodoStatus: (quest, id, status) => { updateTodo(quest, id, { status }); },
+        deleteTodo: (quest, id) => {
+            // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML key
+            updateTodo(quest, id, { comprised_of: [] } as never);
+            const file = questTodoSourcePath(quest, id);
+            if (file) { deleteTodos(file, [id], { anyStatus: true }); }
+        },
+        idPrefix: () => buildIdPrefix(new Date()),
         now: () => new Date(),
     };
 }

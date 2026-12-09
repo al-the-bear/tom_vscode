@@ -26,6 +26,7 @@ export const TODO_RELEASE_MODEL_KEYS = [
     'ref', 'item_types', 'work_analysis', 'product', 'release', 'release_phase', 'change_item', 'phases', 'group_kind',
     'work_type', 'remind_target', 'remind_prompt', 'spec', 'origin_correlation_id', 'internal_correlation_id',
     'guidelines_text', 'revisioning_mode', 'review', 'resources', 'on_event', 'processes', 'issue', 'source', 'body_type', 'body',
+    'generated',
 ] as const;
 
 export type TodoReleaseModelKey = (typeof TODO_RELEASE_MODEL_KEYS)[number];
@@ -95,6 +96,8 @@ export interface TodoReleaseModelFields {
     source?: string;
     body_type?: string;
     body?: unknown;
+    /** A group a process item filed around a single todo (04_cex6, utils/pseudoWrappers.ts): the todo panel's *auto* badge. */
+    generated?: boolean;
 }
 
 /** The tools that own the keys the general tools refuse. */
@@ -130,6 +133,9 @@ export function releaseModelWriteRefusal(fields: Record<string, unknown> | undef
     }
     if (has('processes')) {
         return `\`processes\` is written by the process tools (${PROCESS_TOOLS}), not by the general todo tools.`;
+    }
+    if (has('generated')) {
+        return '`generated` marks a group a process item filed around a todo (a wrapper); only the process item writes it.';
     }
     if (has('ref')) {
         return '`ref` is written only when a reference entry is created (tomAi_createQuestTodo with `id` and `ref` alone); it is not updated.';

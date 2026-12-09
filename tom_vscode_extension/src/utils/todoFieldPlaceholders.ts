@@ -19,6 +19,7 @@
 import { AsyncLocalStorage } from 'async_hooks';
 import * as YAML from 'yaml';
 
+import { pseudoVariables } from './pseudoWrappers';
 import { qualifyMember, todoRef, type LocatedTodo, type TodoResolver } from './todoResolver';
 
 /** A record of the context, with the quest it lives in. */
@@ -73,6 +74,14 @@ function recordField(entry: TodoContextRecord | undefined, field: string): strin
 export function resolveTodoFieldKey(key: string, ctx: TodoContext | undefined): string | undefined {
     if (key === 'release-version') { return ctx?.releaseRun?.version ?? ''; }
     if (key === 'release-folder') { return ctx?.releaseRun?.folder ?? ''; }
+    // The group a process runs on (04_cex6): whether it is a generated wrapper, how many todos it holds. The walked
+    // group, else the todo itself when it is a group (a process item's level runs on its group as its todo).
+    if (key === 'todogroup-pseudo' || key === 'todogroup-todo-count') {
+        const group = ctx?.group?.record ?? (ctx?.todo?.record.status === 'group' ? ctx.todo.record : undefined);
+        if (!group) { return ''; }
+        const vars = pseudoVariables({ generated: group.generated === true, comprisedOf: Array.isArray(group.comprised_of) ? group.comprised_of.map(String) : [] });
+        return vars[key];
+    }
     const dash = key.indexOf('-');
     if (dash <= 0) { return undefined; }
     const prefix = key.slice(0, dash);

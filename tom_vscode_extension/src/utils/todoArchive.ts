@@ -38,7 +38,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { Document, parseDocument, YAMLMap, YAMLSeq, isMap, isSeq } from 'yaml';
+import { Document, parse as parseYaml, parseDocument, YAMLMap, YAMLSeq, isMap, isSeq } from 'yaml';
 import {
     archivedTodoFileName,
     deletedTodoFileName,
@@ -485,6 +485,23 @@ function indexesOfTodoId(seq: YAMLSeq, id: string): number[] {
 // ============================================================================
 
 /**
+ * The completed generated wrappers (`generated: true`, one member) in `filePath` whose member is among `todoIds` and is
+ * archived with them (completed, or any status with `anyStatus`): they go along (04_cex6). Unreadable: none.
+ */
+export function completedWrappersOf(filePath: string, todoIds: readonly string[], anyStatus: boolean): string[] {
+    let todos: unknown;
+    try { todos = (parseYaml(fs.readFileSync(filePath, 'utf8')) as { todos?: unknown } | null)?.todos; } catch { return []; }
+    if (!Array.isArray(todos)) { return []; }
+    const rec = (t: unknown): Record<string, unknown> => (t && typeof t === 'object' ? t as Record<string, unknown> : {});
+    const statusOf = new Map(todos.map((t) => [String(rec(t).id ?? ''), String(rec(t).status ?? '')]));
+    return todos.map(rec).filter((t) => {
+        const members = Array.isArray(t.comprised_of) ? t.comprised_of.map(String) : [];
+        if (t.generated !== true || t.status !== 'completed' || members.length !== 1 || todoIds.includes(String(t.id))) { return false; }
+        return todoIds.includes(members[0]) && (anyStatus || statusOf.get(members[0]) === 'completed');
+    }).map((t) => String(t.id));
+}
+
+/**
  * Move the given completed todos to the `-archived` sibling file,
  * stamping each with `archived: <ISO date>`. Non-completed todos are
  * skipped per-todo; a terminal source file refuses the whole operation.
@@ -495,7 +512,8 @@ export function archiveTodos(
     opts?: TodoMoveOptions,
 ): TodoMoveResult {
     return moveTodosToSibling(sourceFilePath, {
-        todoIds,
+        // A completed wrapper a process item filed around a todo (04_cex6) is archived with its member.
+        todoIds: [...todoIds, ...completedWrappersOf(sourceFilePath, todoIds, opts?.anyStatus === true)],
         eligible: opts?.anyStatus ? () => true : s => s === 'completed',
         ineligibleReason: 'Only completed todos can be archived',
         stamp: 'archived',

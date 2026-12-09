@@ -364,3 +364,6 @@
 .qt-product-none { opacity: 0.85; }
 .qt-product-badge { margin-left: 4px; padding: 0 4px; border-radius: 3px; font-size: 0.85em;
   background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
+
+/* A generated wrapper (04_cex6): the auto badge. */
+.qt-todo-item .qt-auto-badge { font-size: 0.75em; padding: 0 4px; border-radius: 3px; margin-left: 4px; border: 1px solid var(--vscode-descriptionForeground); color: var(--vscode-descriptionForeground); }

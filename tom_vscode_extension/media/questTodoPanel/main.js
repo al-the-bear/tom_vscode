@@ -42,6 +42,8 @@ var qtGroupByPrefix = true;
 var qtGroupsByStem = false;
 /** Group todo members hidden below (the action bar's toggle): a member shows only under its group todo, not again in its prefix group or among the todos without one. */
 var qtHideGroupMembers = false;
+/** Hide the generated wrappers (04_cex6: groups a process item filed around a todo); on by default. */
+var qtHideGenerated = true;
 var qtUserName = '';
 /** The roles under _ai/roles (the host answers qtRoles): the detail form's Role choices (gsel3). */
 var qtRoles = [];
@@ -105,6 +107,7 @@ function qtPersistState() {
         grouped: qtGroupByPrefix,
         groupsByStem: qtGroupsByStem,
         hideGroupMembers: qtHideGroupMembers,
+        hideGenerated: qtHideGenerated,
         filterState: qtFilterState
     }});
 }
@@ -323,6 +326,9 @@ function qtNavPush(todoId) {
     var btnGroupMembers = document.getElementById('qt-btn-group-members');
     if (btnGroupMembers) btnGroupMembers.addEventListener('click', function() { qtToggleGroupMembers(); });
     qtUpdateGroupMembersButton();
+    var btnHideGenerated = document.getElementById('qt-btn-hide-generated');
+    if (btnHideGenerated) { btnHideGenerated.addEventListener('click', function() { qtToggleHideGenerated(); }); }
+    qtUpdateHideGeneratedButton();
     // Clear todo stack button
     var btnClearStack = document.getElementById('qt-btn-clear-stack');
     if (btnClearStack) btnClearStack.addEventListener('click', function() { qtClearStack(); });
@@ -1255,6 +1261,8 @@ function qtRenderTodoRow(t, doNext) {
         qtDueMark(t) +
         '<span class="ttitle">' + qtEsc(t.title || '') + '</span>' +
         qtPointerChip(t) +
+        // A wrapper a process item filed around a todo (04_cex6).
+        (t.generated === true ? '<span class="qt-auto-badge" title="Generated: a group a process item filed around the todo it was queued for; completed and archived with its member">auto</span>' : '') +
         qtProductBadge(t) +
         qtDecisionChip(t) +
         qtPartOfChips(t) +
@@ -1536,6 +1544,7 @@ function qtRenderList() {
 
     // Apply filters
     var filtered = qtVisibleTodos = qtTodos.filter(function(t) {
+        if (qtHideGenerated && t.generated === true) { return false; }
         if (qtFilterState.status.length && qtFilterState.status.indexOf(t.status || 'not-started') === -1) return false;
         if (qtFilterState.priority.length && qtFilterState.priority.indexOf(t.priority || '') === -1) return false;
         if (qtFilterState.tags.length) {
@@ -1975,6 +1984,24 @@ function qtUpdateGroupMembersButton() {
         + ' (with the list grouped). Click to ' + (qtHideGroupMembers ? 'show them again' : 'hide them') + '.';
     var icon = btn.querySelector('.codicon');
     if (icon) { icon.className = 'codicon ' + (qtHideGroupMembers ? 'codicon-eye-closed' : 'codicon-eye'); }
+}
+
+/** The "hide generated" toggle's look: pressed while the generated wrappers are hidden (the default). */
+function qtUpdateHideGeneratedButton() {
+    var btn = document.getElementById('qt-btn-hide-generated');
+    if (!btn) { return; }
+    btn.classList.toggle('active-indicator', qtHideGenerated);
+    btn.setAttribute('aria-pressed', qtHideGenerated ? 'true' : 'false');
+    btn.title = 'Generated groups (a process item\'s wrappers around a todo): ' + (qtHideGenerated ? 'hidden' : 'shown, with an auto badge')
+        + '. Click to ' + (qtHideGenerated ? 'show them' : 'hide them') + '.';
+}
+
+/** Hide or show the generated wrappers. */
+function qtToggleHideGenerated() {
+    qtHideGenerated = !qtHideGenerated;
+    qtUpdateHideGeneratedButton();
+    qtRenderList();
+    qtPersistState();
 }
 
 /** Hide or show the group todo members below their group todos. */
@@ -4554,6 +4581,8 @@ function qtHandleMessage(msg) {
                 qtGroupsByStem = st.groupsByStem === true;
                 qtHideGroupMembers = st.hideGroupMembers === true;
                 qtUpdateGroupMembersButton();
+                qtHideGenerated = st.hideGenerated !== false;
+                qtUpdateHideGeneratedButton();
                 qtUpdateSortIndicator();
                 if (st.tagScope === 'quest' || st.tagScope === 'all') {
                     qtTagPickerScope = st.tagScope;

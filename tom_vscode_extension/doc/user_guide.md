@@ -1349,6 +1349,10 @@ The item shows no prompt text of its own. Under its header it draws the process:
 
 The PROCESS view lists the processes the queue runs read-only, with **Abort**; RUNS shows each lane's process item, where it stands and its hold.
 
+**Generated wrappers.** A single todo queued with a process that works on a group gets a group around it, filed by the item before its first prompt: `auto_<date code>-<todo id>`, holding just that todo, not reviewed, and the item runs the process on it (`todogroup-pseudo` is `true` and `todogroup-todo-count` `1` for the process's conditions and prompts). A todo that already is in a group is wrapped for that run only; its own group stays as it is. A group queued directly runs as it is, and a process that works on a release phase todo is refused for a plain group or todo: release todos come only from the release tools. The wrapper is completed with its todo and archived with it; removing the item before its first prompt moves the wrapper to the deleted todos, removing it later cancels the wrapper and keeps the todo. A todo that is already done when the item starts ends the item at once, without prompts.
+
+**In the todo panel** wrappers carry an *auto* badge and are hidden by default: the wand toggle in the toolbar (*hide generated*) shows them.
+
 ### Answer Detection
 
 A send returns its answer directly:

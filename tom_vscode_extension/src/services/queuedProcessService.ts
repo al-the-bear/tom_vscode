@@ -21,8 +21,9 @@
  * (managers/promptQueueManager.ts).
  */
 
+import { planWrapper, pseudoVariables, wrapperEnd, type WrapperRecord } from '../utils/pseudoWrappers';
 import {
-    applyProcessChange, availableMoves, decisionAt, selectProcess, userActionAt,
+    applyProcessChange, availableMoves, inputKindOf, decisionAt, selectProcess, userActionAt,
     type ConditionOptions, type ProcessChange, type ProcessDefinition, type ProcessState,
 } from '../utils/processDefinition';
 import { decisionDialog, positionText, userActionConfirmation } from '../utils/processActionPrompt';
@@ -44,6 +45,11 @@ export interface ProcessTodoRecord extends ProcessItemTodo {
     review?: boolean;
     /** Why it may not run now (an unmet blocker); absent: not blocked. */
     blockedReason?: string;
+    title?: string;
+    /** A group's members. */
+    comprisedOf?: string[];
+    /** A wrapper a process item filed (04_cex6). */
+    generated?: boolean;
 }
 
 export interface QueuedProcessPorts {
@@ -57,6 +63,14 @@ export interface QueuedProcessPorts {
     isEmptyGroup?(member: WalkMember): boolean;
     /** Every todo of `quest` with a `processes` entry (for the stale marks). */
     todosWithEntries?(quest: string): Array<{ id: string; entries: TodoProcessEntry[] }>;
+    /** File a wrapper (04_cex6) in `quest`, beside the todo `nearId` (its file), through the todo writers. */
+    createTodo?(quest: string, record: WrapperRecord, nearId: string): void;
+    /** Set a todo's status (a wrapper's end). */
+    setTodoStatus?(quest: string, id: string, status: 'completed' | 'cancelled'): void;
+    /** Take a wrapper's members out and move it to the `-deleted` sibling of its file. */
+    deleteTodo?(quest: string, id: string): void;
+    /** The date code of ids (tomAi_generateIdPrefix). */
+    idPrefix?(): string;
     now(): Date;
 }
 
@@ -77,6 +91,8 @@ export interface ProcessQueueItem {
 
 export type StartResult =
     | { kind: 'started'; created: boolean }
+    /** The todo it was queued for is done already: the item ends without prompts (04_cex6). */
+    | { kind: 'finished'; reason: string }
     | { kind: 'refused'; reason: string }
     | { kind: 'hold'; hold: ProcessHold };
 
@@ -86,6 +102,8 @@ export interface ProcessDecisionOption {
     /** The move's kind, or `confirm` for a user step. */
     kind: string;
 }
+
+const DONE_STATUSES = new Set(['completed', 'cancelled']);
 
 const emptyProgress = (): ProcessProgress => ({ status: 'running', prompts: 0, levels: [] });
 
@@ -120,6 +138,9 @@ export class QueuedProcessService {
         if (refusal) { return { kind: 'refused', reason: refusal }; }
         const busy = runBusyBy(lane, item);
         if (busy) { return { kind: 'hold', hold: this._hold('run-busy', `blocked by: the process item ${busy.id} runs ${busy.process!.id} in lane ${item.run}`) }; }
+        // A single todo through a group process runs on a wrapper filed around it (04_cex6, utils/pseudoWrappers.ts).
+        const wrapped = this._wrapBeforeStart(item, quest);
+        if (wrapped) { return wrapped; }
         const { record, entry } = this._todo(item, quest)!;
         const def = this.ports.definition(item.process!.id)!;
         const stack = entryStack(entry);
@@ -132,7 +153,9 @@ export class QueuedProcessService {
         const continues = !!stack && !stack.levels[stack.levels.length - 1].completed && stack.levels[0].process === def.id;
         const levels = continues ? stack!.levels : [selectProcess(def)];
         const base: TodoProcessEntry = entry ?? { process: def.id };
-        this.ports.writeEntries(record.quest, record.id, withEntry(record.entries, { ...entryWith(base, levels, item.id), run: item.run }));
+        // A group process: whether its group is a wrapper and how many todos it holds, for `when:` conditions.
+        const variables = inputKindOf(def) === 'group' ? { ...(base.variables ?? {}), ...pseudoVariables(record) } : base.variables;
+        this.ports.writeEntries(record.quest, record.id, withEntry(record.entries, { ...entryWith(base, levels, item.id), run: item.run, ...(variables ? { variables } : {}) }));
         item.processProgress = {
             ...emptyProgress(),
             ...(item.processProgress ?? {}),
@@ -141,6 +164,50 @@ export class QueuedProcessService {
             levels: levels.map((l) => ({ process: l.process, status: 'running' as const, prompts: 0 })),
         };
         return { kind: 'started', created: !entry };
+    }
+
+    /**
+     * Before the item's first prompt: file the wrapper around a single todo queued with a group process (`item.process`
+     * then names the wrapper, `wraps` the todo), refuse a release-todo process on a group or todo, and end the item
+     * when its todo — or a wrapper's member — is done already. Undefined: start as usual.
+     */
+    private _wrapBeforeStart(item: ProcessQueueItem, quest: string): StartResult | undefined {
+        const process = item.process!;
+        const def = this.ports.definition(process.id);
+        if (!def) { return undefined; }
+        if (process.wraps) {
+            if ((item.processProgress?.prompts ?? 0) > 0) { return undefined; }
+            const [mq, mid] = processTodoOf({ todo: process.wraps }, quest);
+            const member = this.ports.readTodo(mq, mid);
+            if (member && DONE_STATUSES.has(member.status)) {
+                const [wq, wid] = processTodoOf(process, quest);
+                this.ports.setTodoStatus?.(wq, wid, 'completed');
+                return { kind: 'finished', reason: `${mq}/${mid} is ${member.status} already: nothing to run` };
+            }
+            return undefined;
+        }
+        const [q, id] = processTodoOf(process, quest);
+        const record = this.ports.readTodo(q, id);
+        if (!record) { return undefined; }
+        const plan = planWrapper(def, { ...record }, this.ports.idPrefix?.() ?? 'auto', (x) => !!this.ports.readTodo(record.quest, x));
+        if (plan.kind === 'refuse') { return { kind: 'refused', reason: plan.reason }; }
+        if (plan.kind === 'finished') { return { kind: 'finished', reason: plan.reason }; }
+        if (plan.kind === 'none') { return undefined; }
+        if (!this.ports.createTodo) { return { kind: 'refused', reason: `the process ${def.id} works on a group and ${record.id} is a todo, but no wrapper can be filed here` }; }
+        this.ports.createTodo(record.quest, plan.wrapper, record.id);
+        item.process = { ...process, todo: `${record.quest}/${plan.wrapper.id}`, wraps: `${record.quest}/${record.id}` };
+        return undefined;
+    }
+
+    /** A wrapper's end (04_cex6): completed or cancelled when the item ends, deleted or cancelled when it is removed. */
+    private _endWrapper(item: ProcessQueueItem, quest: string, event: 'finish' | 'removed'): void {
+        const process = item.process;
+        if (!process?.wraps) { return; }
+        const [mq, mid] = processTodoOf({ todo: process.wraps }, quest);
+        const [wq, wid] = processTodoOf(process, quest);
+        const end = wrapperEnd(event, this.ports.readTodo(mq, mid)?.status, item.processProgress?.prompts ?? 0);
+        if (end === 'delete') { this.ports.deleteTodo?.(wq, wid); return; }
+        this.ports.setTodoStatus?.(wq, wid, end === 'complete' ? 'completed' : 'cancelled');
     }
 
     /** The levels of the item's process as its todo holds them now; undefined when the entry is gone. */
@@ -332,6 +399,7 @@ export class QueuedProcessService {
         const p = item.processProgress ?? emptyProgress();
         item.processProgress = { ...p, status: 'finished', levels: p.levels.map((l) => (l.status === 'running' ? { ...l, status: 'finished' as const } : l)) };
         delete item.processHold;
+        this._endWrapper(item, quest, 'finish');
     }
 
     /**
@@ -342,6 +410,13 @@ export class QueuedProcessService {
         const p = item.processProgress ?? emptyProgress();
         item.processProgress = { ...p, status: 'aborted', levels: p.levels.map((l) => (l.status === 'running' ? { ...l, status: 'aborted' as const } : l)) };
         delete item.processHold;
+        const outcome = this._abortEntry(item, quest, p);
+        // A wrapper goes with its item: moved to the -deleted sibling before the first prompt, cancelled after it.
+        this._endWrapper(item, quest, 'removed');
+        return outcome;
+    }
+
+    private _abortEntry(item: ProcessQueueItem, quest: string, p: ProcessProgress): 'removed' | 'restored' | 'untouched' {
         const todo = this._todo(item, quest);
         const stack = entryStack(todo?.entry);
         if (!todo?.entry || !stack || stack.queuedBy !== item.id || !p.started) { return 'untouched'; }

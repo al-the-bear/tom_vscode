@@ -15,6 +15,10 @@
  *   PI-6 decisions: a user step is confirmed, a gate's option taken by label or kind; an unknown option refused
  *   PI-7 the todo mode: the caller's item by default; moving refused for another item and without a driving item;
  *        reset aborts; several processes need `process`
+ *   PI-9 the wrapper plan (04_cex6): a single todo with a group process is wrapped (`auto_<code>-<id>`, `-2` when
+ *        taken), a done todo finishes, a group or a todo process needs none, a release-todo process on a group or a
+ *        todo is refused; its end; `todogroup-pseudo` / `todogroup-todo-count` for conditions and placeholders; a
+ *        completed wrapper is archived with its member
  *   PI-8 the run rows (RUNS, tomAi_getQuestWindowStatus): a lane's process item with its process, todo, position and
  *        hold; a hold for the user is waiting for user, run-busy waiting for event
  */
@@ -31,6 +35,11 @@ import {
 import { QueuedProcessService, type ProcessQueueItem, type ProcessTodoRecord } from '../../services/queuedProcessService.js';
 import type { TodoProcessEntry } from '../todoReleaseModel.js';
 import { runActivityEntries } from '../runActivity.js';
+import { planWrapper, pseudoVariables, wrapperEnd, wrapperId } from '../pseudoWrappers.js';
+import { resolveTodoFieldKey } from '../todoFieldPlaceholders.js';
+import { completedWrappersOf } from '../todoArchive.js';
+import * as fs from 'node:fs';
+import * as nodePath from 'node:path';
 import { getTodoProcessState, resetTodoProcess, resolveTodoProcess, setTodoProcessState, type TodoProcessModeDeps } from '../../tools/todoProcessMode.js';
 
 const def = (raw: Record<string, unknown>): ProcessDefinition => {
@@ -228,5 +237,53 @@ describe('the process item', () => {
         assert.match(rows[1].detail!, /^process todo_main: run-busy: blocked by/);
         assert.equal(rows[1].processItem?.item, 'p2', 'the lane\'s first open process item');
         assert.equal(rows[2].processItem, undefined, 'a sent one is none');
+    });
+
+    test('PI-9: the wrapper plan', () => {
+        const t = { quest: 'q', id: 't1', status: 'not-started', title: 'One' };
+        const plan = planWrapper(GROUP_MAIN, t, 'akbc');
+        assert.equal(plan.kind, 'wrap');
+        if (plan.kind !== 'wrap') { return; }
+        assert.deepEqual({ ...plan.wrapper, description: '' }, { id: 'auto_akbc-t1', title: 'One (group around t1)', description: '', status: 'group', comprised_of: ['t1'], generated: true, review: 'no_review' });
+        assert.equal(wrapperId('akbc', 't1', (id) => id === 'auto_akbc-t1' || id === 'auto_akbc-t1-2'), 'auto_akbc-t1-3', 'a taken id is numbered on');
+        assert.deepEqual(planWrapper(GROUP_MAIN, { ...t, status: 'completed' }, 'akbc'), { kind: 'finished', reason: 'q/t1 is completed already: nothing to run' });
+        assert.deepEqual(planWrapper(GROUP_MAIN, { quest: 'q', id: 'g', status: 'group' }, 'akbc'), { kind: 'none' }, 'a group runs directly');
+        assert.deepEqual(planWrapper(TODO_MAIN, t, 'akbc'), { kind: 'none' });
+        const releaseTodo = def({ id: 'rel_phase', categories: ['todo-execution'], input: { kind: 'release-todo' }, phases: [{ id: 'a', steps: [{ id: 's', prompt: 'S.' }] }] });
+        for (const todo of [t, { quest: 'q', id: 'g', status: 'group' }]) {
+            const r = planWrapper(releaseTodo, todo, 'akbc');
+            assert.equal(r.kind, 'refuse');
+            assert.match(r.kind === 'refuse' ? r.reason : '', /filed only by the release-todo tools/);
+        }
+        assert.deepEqual(planWrapper(releaseTodo, { quest: 'q', id: 'rp', status: 'group', groupKind: 'release_phase' }, 'akbc'), { kind: 'none' });
+        assert.equal(processItemRefusal({ run: 'r1', process: { id: 'group_main', todo: 't1' }, def: GROUP_MAIN, todo: t }), undefined, 'a single todo through a group process is queued');
+        // Its end.
+        assert.equal(wrapperEnd('finish', 'completed', 2), 'complete');
+        assert.equal(wrapperEnd('finish', 'in-progress', 2), 'cancel');
+        assert.equal(wrapperEnd('removed', 'not-started', 0), 'delete');
+        assert.equal(wrapperEnd('removed', 'completed', 1), 'cancel');
+        // The variables and the placeholders.
+        assert.deepEqual(pseudoVariables({ generated: true, comprisedOf: ['t1'] }), { 'todogroup-pseudo': 'true', 'todogroup-todo-count': '1' });
+        const ctx = { todo: { quest: 'q', record: { id: 'auto_akbc-t1', status: 'group', generated: true, comprised_of: ['t1'] } } };
+        assert.equal(resolveTodoFieldKey('todogroup-pseudo', ctx), 'true');
+        assert.equal(resolveTodoFieldKey('todogroup-todo-count', ctx), '1');
+        assert.equal(resolveTodoFieldKey('todogroup-pseudo', { group: { quest: 'q', record: { id: 'g', comprised_of: ['a', 'b'] } } }), 'false');
+        assert.equal(resolveTodoFieldKey('todogroup-todo-count', undefined), '');
+        // Archived with its member.
+        const dir = fs.mkdtempSync(nodePath.join(nodePath.resolve(__dirname, '..', '..', '..', '..', '..', '..', 'ztmp'), 'vscode_extension_261209_04_cex6_archive-'));
+        try {
+            const file = nodePath.join(dir, 'todos.q.todo.yaml');
+            fs.writeFileSync(file, [
+                'todos:',
+                '  - { id: t1, status: completed }',
+                '  - { id: auto_akbc-t1, status: completed, generated: true, comprised_of: [t1] }',
+                '  - { id: auto_akbc-t2, status: completed, generated: true, comprised_of: [t2] }',
+                '  - { id: auto_akbc-t1-2, status: group, generated: true, comprised_of: [t1] }',
+                '  - { id: t2, status: in-progress }',
+            ].join('\n'));
+            assert.deepEqual(completedWrappersOf(file, ['t1'], false), ['auto_akbc-t1'], 'a completed wrapper of the member; an open one stays');
+            assert.deepEqual(completedWrappersOf(file, ['t2'], false), [], 'the member is not completed');
+            assert.deepEqual(completedWrappersOf(file, ['t2'], true), ['auto_akbc-t2']);
+        } finally { fs.rmSync(dir, { recursive: true, force: true }); }
     });
 });

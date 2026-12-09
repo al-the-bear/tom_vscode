@@ -32,6 +32,11 @@ export interface QueuedProcess {
     todo: string;
     /** The input of a prompt process: the user's text, or an issue. */
     input?: { kind: ProcessInputKind; text?: string; issue?: string };
+    /**
+     * The todo the item was queued for, when it runs on a generated wrapper around it (04_cex6,
+     * utils/pseudoWrappers.ts): `todo` is then the wrapper. `<quest>/<id>`.
+     */
+    wraps?: string;
 }
 
 /** One level the item ran, with its status and the prompts it sent. */
@@ -141,7 +146,8 @@ export function parseQueuedProcess(raw: unknown): QueuedProcess | undefined {
             ...(str(raw.input.issue) ? { issue: str(raw.input.issue) } : {}),
         }
         : undefined;
-    return { id, todo, ...(input ? { input } : {}) };
+    const wraps = str(raw.wraps);
+    return { id, todo, ...(input ? { input } : {}), ...(wraps ? { wraps } : {}) };
 }
 
 /** `process-progress` read back; undefined when it is none. */
@@ -245,6 +251,12 @@ export function todoInputKind(todo: ProcessItemTodo): ProcessInputKind {
     return 'todo';
 }
 
+/** The refusal of a group or todo queued with a release-todo process: no release todo is generated (04_cex6). */
+export function releaseTodoRefusal(processId: string, todo: Pick<ProcessItemTodo, 'id' | 'status' | 'groupKind'>): string {
+    return `the process ${processId} works on a release phase todo, and ${todo.id} is a ${todoInputKind(todo)}: `
+        + 'no release todo is generated around it — a release todo and its release phase todos are filed only by the release-todo tools (tomAi_createReleaseTodo)';
+}
+
 /**
  * Why a process item may not be queued or started; undefined when it may: the `default` lane, an unknown process, a
  * process of no queued category, a process whose input does not fit the todo, an unknown todo.
@@ -266,6 +278,10 @@ export function processItemRefusal(o: {
     const kind = inputKindOf(o.def);
     if (categories.includes('todo-execution') && (kind === 'todo' || kind === 'group' || kind === 'release-todo')) {
         const offered = todoInputKind(o.todo);
+        // A single todo through a group process: the item files a wrapper around it (04_cex6, utils/pseudoWrappers.ts).
+        if (kind === 'group' && offered === 'todo') { return undefined; }
+        // No release todo is generated: release todos are filed only by the release-todo tools.
+        if (kind === 'release-todo' && offered !== 'release-todo') { return releaseTodoRefusal(o.def.id, o.todo); }
         if (offered !== kind) { return `the process ${o.def.id} works on a ${kind}, but ${o.todo.id} is a ${offered}`; }
         return undefined;
     }

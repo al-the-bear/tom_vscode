@@ -51,6 +51,8 @@ export interface TodoListSource {
     /** The release model's keys (tom_todo_model 7) the rows show. */
     product?: string;
     group_kind?: string;
+    /** A wrapper a process item filed around a todo (04_cex6). */
+    generated?: boolean;
     release?: string;
     release_phase?: string;
     phases?: string[][];
@@ -101,6 +103,8 @@ export interface TodoListItem {
     product?: string;
     /** On a group: `release` (shown as one row opening the RELEASE TODOS editor), `release_phase` (not listed), `candidates`. */
     group_kind?: string;
+    /** A wrapper a process item filed around a todo (04_cex6). */
+    generated?: boolean;
     /** On a release todo: `<product>@<version>`. */
     release?: string;
     /** On a group: its phases (the members' phase sub-headers). */
@@ -215,6 +219,8 @@ export function todoListItem(todo: TodoListSource, sourceFile: string, id: strin
     if (todo.guidelines && typeof todo.guidelines === 'object' && Object.keys(todo.guidelines).length) { row.guidelines = { ...todo.guidelines }; }
     if (todo.product) { row.product = todo.product; }
     if (todo.group_kind) { row.group_kind = todo.group_kind; }
+    // A wrapper a process item filed around a todo (04_cex6): the *auto* badge, hidden by the panel's default filter.
+    if (todo.generated === true) { row.generated = true; }
     if (todo.release) { row.release = todo.release; }
     if (Array.isArray(todo.phases) && todo.phases.length) { row.phases = todo.phases.map((p) => [...p]); }
     if (todo.ref) { row.ref = todo.ref; }
