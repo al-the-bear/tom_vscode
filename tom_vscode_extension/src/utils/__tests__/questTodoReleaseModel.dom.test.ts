@@ -174,7 +174,10 @@ describe('the todo panel: the release model', () => {
         const lines = [...d.querySelectorAll('.qt-process-line')].map((l: Win) => l.textContent.trim());
         assert.deepEqual(lines, ['release_cycle plan › scope run rel', 'negotiation@tom_core refused']);
         assert.deepEqual([...d.querySelectorAll('.qt-process-history li')].map((l: Win) => l.textContent), ['refused — 2026-12-08 08:00Z (user)', 'sent — 2026-12-07']);
-        assert.equal(d.querySelectorAll('#qt-processes input, #qt-processes select, #qt-processes button').length, 0, 'read-only');
+        assert.equal(d.querySelectorAll('#qt-processes input, #qt-processes select').length, 0, 'read-only');
+        // Open process (02b_rcy3) is the one button: a process with a position opens the PROCESS view pinned to it.
+        const open = [...d.querySelectorAll('#qt-processes button')];
+        assert.deepEqual(open.map((b: Win) => [b.className, b.getAttribute('data-qt-open-process'), b.getAttribute('data-qt-process-id')]), [['icon-btn qt-open-process-btn', 'a1', 'release_cycle']]);
         assert.match(d.querySelector('.qt-body-type').textContent, /fragment\+yaml — readable rendition/);
         assert.equal(d.querySelector('.qt-body').textContent, '## Export\n\nThe export API.');
         w.qtRenderDetail({ id: 'a2', title: 'B', status: 'not-started', body_type: 'text/markdown', _bodyView: { kind: 'markdown', text: '# Hi' } });

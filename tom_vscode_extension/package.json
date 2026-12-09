@@ -463,6 +463,23 @@
         "category": "@Tom"
       },
       {
+        "command": "tomAi.openProcess",
+        "title": "@T: Open Process",
+        "category": "@Tom",
+        "icon": "$(type-hierarchy)"
+      },
+      {
+        "command": "tomAi.processFocus.unpin",
+        "title": "@T: Unpin the Process Focus",
+        "category": "@Tom",
+        "icon": "$(pinned)"
+      },
+      {
+        "command": "tomAi.processFocus.menu",
+        "title": "@T: Process Focus Menu",
+        "category": "@Tom"
+      },
+      {
         "command": "tomAi.migrateAiFormats",
         "title": "@T: Migrate _ai Formats",
         "category": "@Tom"
@@ -891,6 +908,10 @@
     ],
     "menus": {
       "commandPalette": [
+        {
+          "command": "tomAi.openProcess",
+          "when": "false"
+        },
         {
           "command": "tomAi.showAnswers",
           "when": "false"

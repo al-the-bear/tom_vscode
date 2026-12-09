@@ -132,9 +132,11 @@ function _ensureQueueMarksListener(): void {
     try {
         // eslint-disable-next-line @typescript-eslint/no-require-imports -- see _queueItemsForMarks
         const { PromptQueueManager } = require('../managers/promptQueueManager') as typeof import('../managers/promptQueueManager');
-        _queueMarksSignature = JSON.stringify(queuedTodoPatterns(_queueItemsForMarks()));
+        // The queued patterns and the window quest's process lights (02b_rcy3): a light that changes redraws the badges.
+        const marksSignature = (): string => JSON.stringify([queuedTodoPatterns(_queueItemsForMarks()), [..._processBadges(WsPaths.getWorkspaceQuestId() ?? '').entries()]]);
+        _queueMarksSignature = marksSignature();
         const onQueueChange = (): void => {
-            const signature = JSON.stringify(queuedTodoPatterns(_queueItemsForMarks()));
+            const signature = marksSignature();
             if (signature === _queueMarksSignature) {
                 // Nothing new, but a view that missed the last change gets it now.
                 for (const view of [..._missedQueueChange]) { _postQueueChanged(view); }
@@ -156,21 +158,44 @@ function _ensureQueueMarksListener(): void {
     } catch { /* no queue: no marks to keep current */ }
 }
 
-/** `m` with the queue marks on its todos when it is a todo list. */
+/**
+ * The process badges of the window quest's todos (02b_rcy3): per todo with a `processes` entry, each todo process's
+ * position text and light; another quest's todos get none (their queue is another window's).
+ */
+function _processBadges(questId: string): Map<string, Array<{ process: string; owner: string; text: string; light: string; detail: string }>> {
+    const out = new Map<string, Array<{ process: string; owner: string; text: string; light: string; detail: string }>>();
+    if (!questId || questId !== WsPaths.getWorkspaceQuestId()) { return out; }
+    try {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded lazily: see _queueItemsForMarks
+        const { todoProcessLights } = require('../services/todoProcessLights') as typeof import('../services/todoProcessLights');
+        for (const l of todoProcessLights(questId)) {
+            const list = out.get(l.ref.todoId) ?? [];
+            list.push({ process: l.ref.process, owner: l.ref.owner ?? '', text: l.text, light: l.light, detail: l.detail });
+            out.set(l.ref.todoId, list);
+        }
+    } catch { /* no process store yet */ }
+    return out;
+}
+
+/** `m` with the queue marks and the process badges on its todos when it is a todo list. */
 function _withQueueMarks(m: any, webview: vscode.Webview): any {
     if (!m || m.type !== 'qtTodos' || !Array.isArray(m.todos)) { return m; }
     _markedWebviews.add(webview);
     _ensureQueueMarksListener();
     const marks = todoQueueMarkEntries(_queueItemsForMarks(), m.todos, { walks: m.questId === WsPaths.getWorkspaceQuestId() });
-    if (marks.size === 0) { return m; }
+    const badges = _processBadges(m.questId);
+    if (marks.size === 0 && badges.size === 0) { return m; }
     return {
         ...m,
         todos: m.todos.map((t: { id: string }) => {
             const entries = marks.get(t.id);
+            const processBadges = badges.get(t.id);
             // `queued`: the numbers as each run's tab of the queue editor shows them; `queuedRuns`: their runs.
-            return entries
-                ? { ...t, queued: entries.map((e) => e.number), queuedRuns: entries.map((e) => e.run), queuedTitle: todoQueueMarkTitle(entries) }
-                : t;
+            return {
+                ...t,
+                ...(entries ? { queued: entries.map((e) => e.number), queuedRuns: entries.map((e) => e.run), queuedTitle: todoQueueMarkTitle(entries) } : {}),
+                ...(processBadges ? { processBadges } : {}),
+            };
         }),
     };
 }
@@ -1197,6 +1222,11 @@ async function _handleQuestTodoMessage(msg: any, webview: vscode.Webview): Promi
                 kind: e.kind, ...(on.has(e.id) ? { started: true } : {}),
             }));
             post({ type: 'qtStartProcessChoices', questId, todoId, processes });
+            return true;
+        }
+        case 'qtOpenProcess': {
+            // Open process (02b_rcy3): the PROCESS view, pinned to the todo process (the window's quest's).
+            await vscode.commands.executeCommand('tomAi.openProcess', { todoId: String(msg.todoId || ''), ...(msg.process ? { process: String(msg.process) } : {}), owner: String(msg.owner || '') });
             return true;
         }
         case 'qtStartProcess': {

@@ -41,6 +41,8 @@ import { localMomentSeconds } from '../utils/todoDue';
 import type { TodoProcessScope } from '../utils/processMoveMarker';
 import { entryProblem, stackProblem, type EntryProblem } from '../utils/processEntryProblems';
 import { appendProcessDecision } from '../services/qaJournal';
+import { ProcessFocus, sameFocus, type FocusMemento } from '../services/processFocus';
+import type { LightQueueItem } from '../utils/processLight';
 import { processResetJournalEntry, processResetPlan, processResetRefused, type ProcessResetMode, type ProcessResetPlan } from '../utils/processReset';
 import { positionText } from '../utils/processActionPrompt';
 import {
@@ -144,6 +146,13 @@ export class ProcessStateStore {
      * machine-local, so not read here.
      */
     static laneSources: Array<(quest: string) => readonly string[]> = [];
+    /**
+     * The window's queue items, in queue order (extension.ts sets it once the queue is up): the followed focus is the
+     * process whose item is sending or next in the lane (services/processFocus.ts).
+     */
+    static queueItems: () => readonly LightQueueItem[] = () => [];
+    /** The window's focus: the pin and the process shown last per lane (services/processFocus.ts). */
+    private readonly focus: ProcessFocus;
     private readonly context: vscode.ExtensionContext;
     private rawState: ProcessState = { ...EMPTY_PROCESS_STATE };
     /** The quest's process stack, bottom first; its top is `rawState`. */
@@ -151,6 +160,7 @@ export class ProcessStateStore {
 
     private constructor(context: vscode.ExtensionContext) {
         this.context = context;
+        this.focus = new ProcessFocus(context.workspaceState ?? memoryMemento());
         context.subscriptions.push(this._onDidChange);
         this.reload();
         const chat = ChatVariablesStore.instance;
@@ -188,7 +198,10 @@ export class ProcessStateStore {
         try { this.quest = ChatVariablesStore.instance.quest; } catch { this.quest = ''; }
         // The window's lane of this quest; a lane gone meanwhile (another window) falls back to `default`.
         const chosen = normalizeRun(this.context.workspaceState?.get<string>(runStateKey(this.quest)));
-        this.run = this.quest && this.hasLane(chosen) ? chosen : DEFAULT_RUN;
+        // A pinned todo process (open) brings its lane with it.
+        const pin = this.quest ? this.focus.pinned(this.quest) : undefined;
+        const pinned = pin ? listTodoProcesses(this.quest).find((r) => sameFocus(r, pin) && r.levels[0]?.completed !== true) : undefined;
+        this.run = pinned ? pinned.run : this.quest && this.hasLane(chosen) ? chosen : DEFAULT_RUN;
         // The lane's own custom chat variables are the ones read and written now.
         try { ChatVariablesStore.instance.setWindowRun(this.run); } catch { /* not initialised */ }
         this.slot = this.resolveSlot(this.run);
@@ -204,16 +217,45 @@ export class ProcessStateStore {
         this.rawState = topLevel(this.rawLevels);
     }
 
-    /** The todo process lane `run` shows: the window's focus when it is in the lane, else the lane's last moved one (an open one first). */
+    /**
+     * The todo process lane `run` shows (services/processFocus.ts): the pin in the window's lane, else the process
+     * whose item is sending or next in the lane, else the one shown last there, else the lane's last moved one (an
+     * open one first).
+     */
     private resolveSlot(run: string): TodoProcessKey | undefined {
         if (!this.quest) { return undefined; }
         const lane = normalizeRun(run);
-        const list = listTodoProcesses(this.quest).filter((r) => r.run === lane);
-        const focus = this.context.workspaceState?.get<TodoProcessKey>(focusStateKey(this.quest));
-        const picked = (focus && list.find((r) => sameTodoProcess(r, focus)))
-            ?? list.find((r) => r.levels[0]?.completed !== true)
-            ?? list[0];
-        return picked ? keyOf(picked) : undefined;
+        const list = listTodoProcesses(this.quest);
+        const resolved = this.focus.resolve({
+            quest: this.quest, lane, items: ProcessStateStore.queueItems(),
+            processes: list.map((r) => ({ todoId: r.todoId, process: r.process, ...(r.owner ? { owner: r.owner } : {}), run: r.run, completed: r.levels[0]?.completed === true })),
+            honourPin: lane === this.run,
+        });
+        return resolved.key ? { quest: this.quest, ...resolved.key } : undefined;
+    }
+
+    /** Whether the window's focus is pinned (the PROCESS view's pin). */
+    get focusPinned(): boolean {
+        return !!this.quest && !!this.slot && sameFocus(this.focus.pinned(this.quest), this.slot);
+    }
+
+    /** Release the pin: the focus follows the window's lane again. */
+    unpinTodoProcess(): void {
+        if (!this.quest) { return; }
+        this.focus.unpin(this.quest);
+        this.refocus(true);
+    }
+
+    /**
+     * Decide the focus again (the queue changed: another process's item may be sending or next): when it is another
+     * todo process, show that one. `force` tells the listeners in any case.
+     */
+    refocus(force = false): void {
+        const next = this.resolveSlot(this.run);
+        if (!force && sameFocus(next, this.slot)) { return; }
+        this.slot = next;
+        this.loadSlot();
+        this.fire();
     }
 
     /** The todo process shown now (the window's, or the one a call works on); undefined when its lane has none. */
@@ -251,7 +293,8 @@ export class ProcessStateStore {
         if (!this.quest) { return { ok: false, error: 'no quest is active; processes run on its todos' }; }
         const record = readTodoProcess({ ...key, quest: this.quest });
         if (!record) { return { ok: false, error: `the todo ${key.todoId} carries no process ${key.process}${key.owner ? ` of ${key.owner}` : ''}` }; }
-        void this.context.workspaceState?.update(focusStateKey(this.quest), keyOf(record));
+        // A pick pins the focus to it (services/processFocus.ts) until it is unpinned.
+        this.focus.pin(this.quest, keyOf(record));
         void this.context.workspaceState?.update(runStateKey(this.quest), record.run);
         this.createdLanes.add(record.run);
         this.reload();
@@ -384,6 +427,9 @@ export class ProcessStateStore {
         if (!this.quest) { return { ok: false, error: 'no quest is active; runs belong to a quest' }; }
         const name = normalizeRun(run);
         if (!this.hasLane(name)) { return { ok: false, error: `the quest ${this.quest} has no run "${name}"`, ...this.knownRuns() }; }
+        // A lane picked is followed: a pin on another lane's process is released.
+        const pin = this.focus.pinned(this.quest);
+        if (pin && !listTodoProcesses(this.quest).some((r) => sameFocus(r, pin) && r.run === name)) { this.focus.unpin(this.quest); }
         void this.context.workspaceState?.update(runStateKey(this.quest), name);
         this.reload();
         return { ok: true, state: this.state };
@@ -1216,8 +1262,11 @@ export class ProcessStateStore {
     saveFlow(id: string, flowText: string, description?: string): RepositoryResult { return this.edit((r) => r.saveFlow(id, flowText, description)); }
 }
 
-/** The todo process this window shows in `quest`, the one picked last in the PROCESS view (workspace state). */
-function focusStateKey(quest: string): string { return `tomAi.processFocus.${quest}`; }
+/** A memento in memory (a context without workspace state: tests). */
+function memoryMemento(): FocusMemento {
+    const values = new Map<string, unknown>();
+    return { get: <T>(key: string) => values.get(key) as T | undefined, update: (key, value) => { values.set(key, value); } };
+}
 
 /** A record's key. */
 function keyOf(r: TodoProcessKey): TodoProcessKey {

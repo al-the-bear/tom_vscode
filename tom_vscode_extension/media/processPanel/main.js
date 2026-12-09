@@ -29,6 +29,8 @@
     }
 
     var root = /** @type {HTMLElement} */ (document.getElementById('root'));
+    /** The todo picker's product filter (a product id; '' the whole quest), kept in the view's state. */
+    var productFilter = ((vscode.getState && vscode.getState()) || {}).productFilter || '';
     var current = null;
     /** Which descriptions are open, by level ('process', 'phase', 'step', 'substep'). */
     var open = {};
@@ -362,9 +364,19 @@
         return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()) + ' ' + two(d.getHours()) + ':' + two(d.getMinutes());
     }
 
+    var LIGHT_LABEL = { 'needs-you': 'needs you', error: 'error', running: 'running', waiting: 'waiting', idle: 'idle' };
+
+    /** A light: a coloured dot with its label in the tooltip. */
+    function lightDot(light, detail) {
+        if (!light) { return ''; }
+        return '<span class="light light-' + esc(light) + '" title="' + esc((LIGHT_LABEL[light] || light) + (detail ? ' — ' + detail : '')) + '"></span>';
+    }
+
     /**
-     * The todo picker at the top: every todo of the quest with a process (its lane and position), the one the view
-     * shows and moves selected. Picking one shows its process; its lane becomes the window's.
+     * The header (02b_rcy3): the focus todo — id, title, quest, product, its process and lane, its light — and the
+     * pin; below, the todo picker: every todo process in progress, grouped by lane, each with its light and position
+     * text. Picking one pins the focus to it; the pin button releases it (the focus follows the lane again) or pins the
+     * followed one.
      */
     function todoPicker(c) {
         var todos = c.todos || [];
@@ -372,15 +384,84 @@
             return '<div class="todo-picker muted">No todo of this quest carries a process yet: a process set below starts on a todo of its own.</div>' + problemList(c);
         }
         var key = function (t) { return t.todoId + '|' + t.process + '|' + (t.owner || ''); };
-        var shown = c.todo ? c.todo.todoId + '|' + c.todo.process + '|' + (c.todo.owner || '') : '';
-        var options = todos.map(function (t) {
-            var where = t.completed ? 'completed' : (t.position || 'no position');
-            return { value: key(t), label: t.todoId + ' — ' + t.title + ' · ' + t.process + (t.owner ? ' (' + t.owner + ')' : '') + ' · ' + where + ' · lane ' + t.run + (t.queuedBy ? ' · driven by ' + t.queuedBy : '') };
+        var f = c.focus;
+        var shown = f ? key(f) : '';
+        var head = '';
+        if (f) {
+            var where = [f.quest, f.product ? 'product ' + f.product : '', f.process + (f.owner ? ' (' + f.owner + ')' : ''), 'lane ' + f.run].filter(Boolean).join(' · ');
+            head = '<div class="focus-head">'
+                + '<div class="fh-line">' + lightDot(f.light, f.detail) + ' <b class="fh-id">' + esc(f.todoId) + '</b> <span class="fh-title">' + esc(f.title) + '</span>'
+                + '<span class="spacer"></span>'
+                + (f.pinned
+                    ? '<button class="icon pin active" data-unpin="1" title="Pinned to this todo — click to follow the lane ' + esc(f.run) + ' again (the process whose item is sending or next)"><span class="codicon codicon-pinned"></span></button>'
+                    : '<button class="icon pin" data-pin="' + esc(shown) + '" title="Following the lane ' + esc(f.run) + ' (the process whose item is sending or next, else the one shown last) — click to pin this todo"><span class="codicon codicon-pin"></span></button>')
+                + '</div>'
+                + '<div class="fh-where muted">' + esc(where) + '</div>'
+                + '<div class="fh-state">' + esc(f.text) + (f.detail ? ' <span class="muted">— ' + esc(f.detail) + '</span>' : '') + '</div>'
+                + '</div>';
+        }
+        // The product filter (01b_rcy4's quest/product picker for this view's quest): the todos of one product.
+        var products = c.products || [];
+        var productSelect = '';
+        if (products.length) {
+            if (productFilter && !products.some(function (p) { return p.id === productFilter; })) { productFilter = ''; }
+            productSelect = select('sel-todo-product', [{ value: '', label: 'The quest ' + c.quest }].concat(products.map(function (p) { return { value: p.id, label: 'Product ' + (p.name || p.id) + ' (' + p.id + ')' }; })),
+                productFilter, 'Narrow the todos to one product of the quest');
+            todos = todos.filter(function (t) { return !productFilter || t.product === productFilter || key(t) === shown; });
+        }
+        // Grouped by lane, the lanes in the order they first appear.
+        var lanes = [];
+        todos.forEach(function (t) { if (lanes.indexOf(t.run) < 0) { lanes.push(t.run); } });
+        var html = '<select id="sel-todo" title="The todo whose process this view shows and moves: picking one pins the view to it">';
+        if (!shown) { html += '<option value="" selected>(the lane ' + esc(c.run || 'default') + ' shows no todo process)</option>'; }
+        lanes.forEach(function (lane) {
+            html += '<optgroup label="lane ' + esc(lane) + '">';
+            todos.filter(function (t) { return t.run === lane; }).forEach(function (t) {
+                var label = t.todoId + ' — ' + t.title + ' · ' + t.process + (t.owner ? ' (' + t.owner + ')' : '') + ' · ' + (t.text || t.position || 'no position') + (t.queuedBy ? ' · driven by ' + t.queuedBy : '');
+                html += '<option value="' + esc(key(t)) + '" data-light="' + esc(t.light || '') + '"' + (key(t) === shown ? ' selected' : '') + '>' + esc(label) + '</option>';
+            });
+            html += '</optgroup>';
         });
-        if (!shown) { options.unshift({ value: '', label: '(the lane ' + (c.run || 'default') + ' shows no todo process)' }); }
-        return '<div class="todo-picker"><span class="codicon codicon-checklist"></span> '
-            + select('sel-todo', options, shown, 'The todo whose process this view shows and moves')
-            + '</div>' + problemList(c);
+        html += '</select>';
+        return head + '<div class="todo-picker"><span class="codicon codicon-checklist"></span> ' + productSelect + html + '</div>' + problemList(c);
+    }
+
+    /** How long since `iso`, short (`42 s`, `3 min`, `2 h 5 min`); '' when unknown. */
+    function sinceText(iso) {
+        var t = iso ? new Date(iso).getTime() : NaN;
+        if (isNaN(t)) { return ''; }
+        var s = Math.max(0, Math.round((Date.now() - t) / 1000));
+        if (s < 60) { return s + ' s'; }
+        var m = Math.round(s / 60);
+        return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + (m % 60) + ' min';
+    }
+
+    var STAGE_LABEL = { 'pre-prompt': 'pre-prompt', main: 'main', 'follow-up': 'follow-up' };
+
+    /**
+     * The lane part (02b_rcy3): the focus process's items in its lane, each with its status, stage and how many
+     * other todos' items are ahead of it; the item running and for how long, or how many wait before it. Not shown
+     * when no item of it is queued (its next step waits for Proceed).
+     */
+    function lanePart(lane) {
+        if (!lane) { return ''; }
+        var head = lane.running
+            ? '<div class="lp-running"><span class="codicon codicon-loading codicon-modifier-spin"></span> running — ' + esc(lane.running.title)
+                + (lane.running.since ? ' <span class="muted">(' + esc(sinceText(lane.running.since)) + ')</span>' : '') + '</div>'
+            : lane.ahead
+                ? '<div class="lp-waiting"><span class="codicon codicon-watch"></span> waiting in lane <code>' + esc(lane.run) + '</code>, ' + lane.ahead + ' item' + (lane.ahead === 1 ? '' : 's') + ' ahead</div>'
+                : '';
+        var rows = lane.items.map(function (i) {
+            return '<li class="lp-item status-' + esc(i.status) + '" data-lp-item="' + esc(i.id) + '">'
+                + '<span class="lp-status">' + esc(i.status) + '</span>'
+                + (i.stage ? ' <span class="lp-stage">' + esc(STAGE_LABEL[i.stage] || i.stage) + '</span>' : '')
+                + ' ' + esc(i.title)
+                + (i.ahead ? ' <span class="muted lp-ahead">(' + i.ahead + ' ahead)</span>' : '')
+                + '</li>';
+        }).join('');
+        return '<div class="lane-part"><div class="lp-head"><span class="codicon codicon-list-ordered"></span> Lane <code>' + esc(lane.run) + '</code>'
+            + '<span class="spacer"></span><button class="icon" data-lane-open="' + esc(lane.run) + '" title="Show the lane in the Prompt Queue"><span class="codicon codicon-go-to-file"></span></button></div>'
+            + head + '<ul class="lp-items">' + rows + '</ul></div>';
     }
 
     /**
@@ -473,6 +554,7 @@
         var html = queuedProcessesBox(c.queuedProcesses);
         var action = userActionHere(c);
         var decision = decisionHere(c);
+        html += lanePart(c.lane);
         if (c.stepRun) { html += stepRunBanner(c.stepRun); }
         else if (decision) { html += decisionBanner(decision); }
         else if (action) { html += userActionBanner(action, false); }
@@ -570,6 +652,12 @@
     root.addEventListener('change', function (e) {
         var t = /** @type {HTMLSelectElement} */ (e.target);
         if (!t || t.tagName !== 'SELECT') { return; }
+        if (t.id === 'sel-todo-product') {
+            productFilter = t.value;
+            if (vscode.setState) { vscode.setState({ productFilter: productFilter }); }
+            render();
+            return;
+        }
         if (t.id === 'sel-todo') {
             var parts = t.value.split('|');
             if (parts[0]) { post({ type: 'selectTodo', todoId: parts[0], process: parts[1], owner: parts[2] || undefined }); }
@@ -617,6 +705,13 @@
             post({ type: 'dismissSuggestions' });
         } else if (btn.dataset.processItemOpen) {
             post({ type: 'openProcessItem', itemId: btn.dataset.processItemOpen, run: btn.dataset.processItemRun });
+        } else if (btn.dataset.unpin) {
+            post({ type: 'unpin' });
+        } else if (btn.dataset.pin) {
+            var pin = btn.dataset.pin.split('|');
+            post({ type: 'selectTodo', todoId: pin[0], process: pin[1], owner: pin[2] || undefined });
+        } else if (btn.dataset.laneOpen !== undefined) {
+            post({ type: 'openProcessItem', run: btn.dataset.laneOpen });
         } else if (btn.dataset.processItemAbort) {
             post({ type: 'abortProcessItem', itemId: btn.dataset.processItemAbort });
         }

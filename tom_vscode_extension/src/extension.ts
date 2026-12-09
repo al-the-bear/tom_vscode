@@ -102,6 +102,7 @@ import { ProcessStateStore } from './managers/processStateStore';
 import { createSession, ensureRunDefaultSession, listSessions, readSession } from './services/agentSdkSessionStore';
 import { sessionRun } from './utils/runSessions';
 import { registerProcessView } from './handlers/processPanel-handler';
+import { registerProcessFocus } from './handlers/processFocus-handler';
 import { registerProcessStatus } from './handlers/processStatus-handler';
 import { installProcessMoveMarkers, onSuggestionsDue } from './services/processActionService';
 import { openProcessBranchingEditor } from './handlers/processBranching-handler';
@@ -987,6 +988,8 @@ export async function activate(context: vscode.ExtensionContext) {
         if (!outcome.ok) { bridgeLog(`Reload: the answer to a chat send's question was not sent: ${outcome.error ?? 'unknown'}`, 'ERROR'); }
     });
     PromptQueueManager.init(context);
+    // The window's process focus (02b_rcy3): Open process, the pin, the focus following the queue, the status bar.
+    registerProcessFocus(context);
     // The warnings on manual queuing (02_cex2): the panels ask Queue anyway / Cancel through this modal.
     setManualQueueConfirmer(async (warning) => (await vscode.window.showWarningMessage(
         warning.message, { modal: true, detail: 'Queue anyway queues it as asked; Cancel queues nothing.' }, 'Queue anyway')) === 'Queue anyway');

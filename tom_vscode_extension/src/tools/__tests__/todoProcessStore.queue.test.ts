@@ -11,6 +11,8 @@
  *   TPS-4 the declared variables: the view's todo's entry while nothing is sent, the sent item's todo's while it is;
  *         an undeclared one stays with the lane
  *   TPS-5 no module but the migration's names a run state file (a grep over src/)
+ *   TPS-6 the focus (02b_rcy3): unpinned, it follows the lane's queue — the process whose item is sending, else the one
+ *         whose item is next; a pick pins it whatever sends; Unpin follows again; a lane picked releases the pin
  */
 
 import test, { after, describe } from 'node:test';
@@ -164,7 +166,8 @@ describe('processes on todos', () => {
         assert.deepEqual(store().todoProcesses().filter((t) => t.run === 'lane1').map((t) => [t.todoId, t.current]).sort(), [['ta', true], ['tb', false]]);
         // The PROCESS view's todo picker posts the todo and process; the host shows that todo's process.
         const view = fs.readFileSync(path.join(EXT_ROOT, 'media', 'processPanel', 'main.js'), 'utf8');
-        assert.match(view, /select\('sel-todo', options, shown, 'The todo whose process this view shows and moves'\)/);
+        // The picker groups the todo processes by lane (02b_rcy3; its DOM in processFocusViews.dom.test.ts).
+        assert.match(view, /<select id="sel-todo" title="The todo whose process this view shows and moves/);
         assert.match(view, /post\(\{ type: 'selectTodo', todoId: parts\[0\], process: parts\[1\], owner: parts\[2\] \|\| undefined \}\)/);
         const host = fs.readFileSync(path.join(EXT_ROOT, 'src', 'handlers', 'processPanel-handler.ts'), 'utf8');
         assert.match(host, /msg\.type === 'selectTodo'[\s\S]{0,200}store\.selectTodoProcess\(/);
@@ -221,5 +224,31 @@ describe('processes on todos', () => {
         };
         walk(path.join(EXT_ROOT, 'src'));
         assert.deepEqual(offenders, [], 'only the migration reads the old run state files');
+    });
+    test('TPS-6: the focus follows the lane, a pick pins it', () => {
+        const items: Array<{ id: string; status: string; run: string; processRun: object }> = [];
+        const item = (id: string, status: string, todoId: string) => ({ id, status, run: 'lane1', processRun: { quest: QUEST, todoId, process: 'flow', run: 'lane1' } });
+        ProcessStateStore.queueItems = () => items;
+        try {
+            assert.equal(store().selectTodoProcess(key('ta')).ok, true);
+            assert.equal(store().focusPinned, true, 'a pick pins');
+            items.push(item('x', 'sending', 'tb'));
+            store().refocus();
+            assert.equal(store().currentTodoProcess?.todoId, 'ta', 'pinned: whatever sends');
+            store().unpinTodoProcess();
+            assert.deepEqual([store().focusPinned, store().currentTodoProcess?.todoId], [false, 'tb'], 'followed: the one sending');
+            items.splice(0, items.length, item('y', 'pending', 'ta'));
+            store().refocus();
+            assert.equal(store().currentTodoProcess?.todoId, 'ta', 'else the one whose item is next');
+            items.splice(0, items.length);
+            store().refocus();
+            assert.equal(store().currentTodoProcess?.todoId, 'ta', 'else the one shown last');
+            assert.equal(store().selectTodoProcess(key('tb')).ok, true);
+            assert.equal(store().selectRun('lane2').ok, true);
+            assert.equal(store().focusPinned, false, 'a lane picked releases the pin on another lane');
+            assert.equal(store().currentTodoProcess?.todoId, 'tp');
+        } finally {
+            ProcessStateStore.queueItems = () => [];
+        }
     });
 });

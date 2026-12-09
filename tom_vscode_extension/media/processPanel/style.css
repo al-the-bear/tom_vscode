@@ -213,3 +213,23 @@ details.level > summary { cursor: pointer; }
 
 .todo-problems { margin: 0 0 6px; padding-left: 16px; font-size: 0.92em; color: var(--vscode-editorWarning-foreground); }
 .todo-problem-shown { margin-bottom: 4px; }
+
+/* The focus header, the lights and the lane part (02b_rcy3). */
+.focus-head { margin: 4px 0 6px; padding: 4px 6px; border-left: 3px solid var(--vscode-focusBorder); background: var(--vscode-sideBar-background); }
+.focus-head .fh-line { display: flex; align-items: center; gap: 4px; }
+.focus-head .fh-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.focus-head .fh-where, .focus-head .fh-state { font-size: 11px; margin-top: 2px; }
+.focus-head .pin.active { color: var(--vscode-charts-orange); }
+.light { display: inline-block; width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--vscode-disabledForeground); }
+.light-needs-you { background: var(--vscode-charts-orange); }
+.light-error { background: var(--vscode-errorForeground); }
+.light-running { background: var(--vscode-charts-green); }
+.light-waiting { background: var(--vscode-charts-yellow); }
+.light-idle { background: var(--vscode-disabledForeground); }
+.lane-part { margin: 6px 0; padding: 4px 6px; border: 1px solid var(--vscode-panel-border); border-radius: 3px; }
+.lane-part .lp-head { display: flex; align-items: center; gap: 4px; font-weight: 600; }
+.lane-part .lp-running, .lane-part .lp-waiting { margin: 3px 0; }
+.lane-part .lp-items { margin: 2px 0 0; padding-left: 16px; font-size: 11px; }
+.lane-part .lp-status { font-family: var(--vscode-editor-font-family); }
+.lane-part .lp-stage { font-size: 10px; border: 1px solid var(--vscode-panel-border); border-radius: 3px; padding: 0 3px; }
+.lane-part .status-sent { opacity: 0.6; }

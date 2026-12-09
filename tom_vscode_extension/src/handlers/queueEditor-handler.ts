@@ -42,6 +42,9 @@ import { renderQuestLogMarkdown } from '../utils/questLogMarkdown';
 import { showMarkdownHtmlPreview } from './markdownHtmlPreview';
 import { ProcessStateStore } from '../managers/processStateStore';
 import { positionText } from '../utils/processActionPrompt';
+import { todoProcessLights } from '../services/todoProcessLights';
+import { isItemOfTodoProcess, type LightQueueItem } from '../utils/processLight';
+import { OPEN_PROCESS_COMMAND } from './processFocus-handler';
 import { isLoopItem, runningLoopAbove } from '../utils/queueSendBetween';
 import { itemUsageSummaryLine } from '../utils/usageCost';
 import { repetitionAnswersFromTrail, walkPrefixOf } from '../utils/repetitionAnswers';
@@ -74,6 +77,22 @@ import { openRecentPromptsPanel } from './recentPromptsPanel-handler';
 import { controlLabel, controlOf, isControlItem } from '../utils/queueControlItems';
 import { LIFT_SILENCE_COMMAND, pickAndQueueControlItem } from './queueControlHost';
 import { readWorkspaceSilence, silenceBanner } from '../services/workspaceSilence';
+
+/** The process state of the todo process a queue item belongs to (02b_rcy3): its todo, position text and light. */
+interface ItemProcessState { todoId: string; process: string; owner: string; text: string; light: string; detail: string }
+
+/** The process states of the items, the window quest's todo processes' lights read once. */
+function itemProcessStates(items: readonly QueuedPrompt[]): Map<string, ItemProcessState> {
+    const out = new Map<string, ItemProcessState>();
+    const quest = ProcessStateStore.instance?.activeQuest ?? '';
+    if (!quest || !items.some((i) => i.processRun?.todoId || i.process)) { return out; }
+    const lights = todoProcessLights(quest);
+    for (const item of items) {
+        const l = lights.find((x) => isItemOfTodoProcess(item as unknown as LightQueueItem, x.ref));
+        if (l) { out.set(item.id, { todoId: l.ref.todoId, process: l.ref.process, owner: l.ref.owner ?? '', text: l.text, light: l.light, detail: l.detail }); }
+    }
+    return out;
+}
 
 /** The process position a queue item belongs to, as text (`quest: Phase #n › Step #n`); undefined when none. */
 function processPositionOf(item: QueuedPrompt): string | undefined {
@@ -230,9 +249,11 @@ function bindQueueEditorPanel(ctx: vscode.ExtensionContext, panel: vscode.Webvie
         const processes = (require('../managers/processStateStore.js') as typeof import('../managers/processStateStore')).ProcessStateStore;
         void processes.ready.then((store) => {
             if (_panel !== panel || _runsListener) { return; }
-            let last = JSON.stringify(queueRunState());
+            // The runs, and the process state each item shows (02b_rcy3): a process that moved is shown moved.
+            const signature = (): string => JSON.stringify([queueRunState(), [...itemProcessStates(PromptQueueManager.instance.items).entries()]]);
+            let last = signature();
             _runsListener = store.onDidChange(() => {
-                const now = JSON.stringify(queueRunState());
+                const now = signature();
                 if (now !== last) { last = now; sendState(); }
             });
         });
@@ -1275,6 +1296,14 @@ async function handleMessageUnsafe(msg: any): Promise<void> {
             await vscode.commands.executeCommand(LIFT_SILENCE_COMMAND);
             return;
           }
+          case 'openItemProcess': {
+            // Open process on an item (02b_rcy3): the PROCESS view, pinned to the todo process it belongs to.
+            const it = PromptQueueManager.instance.items.find((i) => i.id === msg.id);
+            const state = it ? itemProcessStates([it]).get(it.id) : undefined;
+            if (!state) { void vscode.window.showWarningMessage('Open process: the item belongs to no todo process of this window\'s quest.'); break; }
+            await vscode.commands.executeCommand(OPEN_PROCESS_COMMAND, { todoId: state.todoId, process: state.process, owner: state.owner });
+            break;
+          }
           case 'continueCheckpoint': {
             // A checkpoint (wait-user control item, vscimpb188) passed: its run goes on.
             if (typeof msg.id === 'string' && !PromptQueueManager.instance.continueCheckpoint(msg.id)) {
@@ -1790,18 +1819,22 @@ function buildState(): Record<string, unknown> {
     const catalogue = profileCatalogue();
     // The role chip (gsel11): each quest's todos read once for this state.
     const todoRoleOf = cachedTodoRoles();
+    // The todo process each item belongs to, with its light (02b_rcy3).
+    const processStates = itemProcessStates(items);
     return {
         type: 'state',
         // A plain array for serialisation; an item a missing API key would make fail carries the reason.
         // The process position an item belongs to is shown on it, as text.
         items: items.map((item) => {
             const processPosition = processPositionOf(item);
+            const processState = processStates.get(item.id);
             const profileView = profileViewOf(item, catalogue);
             const extra = {
                 // The profile it runs with: its own (a clickable name) or the default's (an icon button).
                 ...(profileView ? { profileView } : {}),
                 ...(apiKeyWarnings.has(item.id) ? { apiKeyWarnings: apiKeyWarnings.get(item.id) } : {}),
                 ...(processPosition ? { processPosition } : {}),
+                ...(processState ? { processState } : {}),
                 // The tokens the item's stages used in this run, summed (input / output / cache read / cache write).
                 ...(item.sendUsage ? { sendUsageLine: itemUsageSummaryLine(item.sendUsage) } : {}),
                 // Directly under a running loop: Send next means "send between iterations".

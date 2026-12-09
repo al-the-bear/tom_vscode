@@ -116,6 +116,9 @@ function submitTemplateStartIndexFromStatus(event, id, inputEl) {
 function updateItemTemplate(id, template) { vscode.postMessage({ type: 'updateItemTemplate', id: id, template: template || '' }); }
 /* A checkpoint control item (wait-user, vscimpb188): the user passes it. */
 function continueCheckpoint(id) { vscode.postMessage({ type: 'continueCheckpoint', id: id }); }
+/** Open process (02b_rcy3): the PROCESS view, pinned to the todo process the item belongs to. */
+// eslint-disable-next-line no-unused-vars -- called from the item's inline onclick (queueEntryRenderFunctions.js)
+function openItemProcess(id) { vscode.postMessage({ type: 'openItemProcess', id: id }); }
 function addEmptyFollowUp(id) { vscode.postMessage({ type: 'addEmptyFollowUp', id: id }); }
 function updateFollowUp(id, followUpId, text) { vscode.postMessage({ type: 'updateFollowUp', id: id, followUpId: followUpId, text: text }); }
 function updateFollowUpTemplate(id, followUpId, template) { vscode.postMessage({ type: 'updateFollowUp', id: id, followUpId: followUpId, template: template || '' }); }

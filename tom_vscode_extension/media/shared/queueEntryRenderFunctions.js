@@ -361,6 +361,12 @@ function renderEntry(item, idx) {
   if (item.processMove) {
     processBadge += '  <span class="process-badge process-move" style="background:#8a63d2;color:#fff;padding:1px 5px;border-radius:3px;font-size:10px;" title="Process-move marker: never sent to a model. When the queue reaches it with the step\'s items done, it moves the process (' +
       escapeHtml(item.processPosition || '') + ' → ' + escapeHtml(item.processMove.to) + ').">[⏭ process move]</span>';
+  } else if (item.processState) {
+    // The process the item belongs to (02b_rcy3): its todo, its position text and its light, kept current as it moves.
+    var ps = item.processState;
+    processBadge += '  <span class="process-badge process-state light-' + escapeHtml(String(ps.light || '')) + '" style="border:1px solid #8a63d2;padding:0 4px;border-radius:3px;font-size:10px;" title="' +
+      escapeHtml('The process ' + ps.process + ' on todo ' + ps.todoId + ': ' + ps.text + (ps.detail ? ' — ' + ps.detail : '')) + '">[⚙ ' + escapeHtml(ps.todoId + ': ' + ps.text) + ']</span>' +
+      '  <button type="button" class="process-open" onclick="openItemProcess(\'' + safeId + '\')" title="Open process: the PROCESS view, pinned to ' + escapeHtml(ps.todoId) + '">Open process</button>';
   } else if (item.processPosition) {
     processBadge += '  <span class="process-badge" style="border:1px solid #8a63d2;padding:0 4px;border-radius:3px;font-size:10px;" title="Runs as this process position">[⚙ ' + escapeHtml(item.processPosition) + ']</span>';
   }

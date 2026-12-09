@@ -57,6 +57,11 @@ import { documentLinks, documentLookup, positionDocuments, type DocumentLink } f
 import { openInMdBrowserImpl } from '../tools/md-browser-tools';
 import { mdBrowserController } from './markdownBrowser-handler';
 import { handleRunMessage, type RunActionResult, type RunStorePort, type RunUiPort } from '../services/processRunActions';
+import { todoProcessLight, type TodoProcessLight } from '../services/todoProcessLights';
+import { laneItemsOfTodoProcess, type LightQueueItem } from '../utils/processLight';
+import { findTodoById } from '../managers/questTodoManager';
+import { readQuestProducts } from '../utils/questProducts';
+import { WsPaths } from '../utils/workspacePaths';
 
 export const PROCESS_VIEW_ID = 'tomAi.process';
 
@@ -136,6 +141,8 @@ class ProcessViewProvider implements vscode.WebviewViewProvider {
         const run = queue?.stepRunProgress(store.activeQuest, store.levelIndex, store.currentRun, store.markerScope);
         const levels = store.levels;
         const lists = positionProcessLists(entry?.definition ?? null, state);
+        const lights = store.todoProcesses().map((t) => ({ ...todoProcessLight(t), current: t.current, queuedBy: t.queuedBy ?? '' }));
+        const focusLight = lights.find((l) => l.current);
         void this.view.webview.postMessage({
             type: 'state',
             quest: store.activeQuest,
@@ -151,10 +158,23 @@ class ProcessViewProvider implements vscode.WebviewViewProvider {
             // process that is gone — read-only).
             problem: store.entryProblem ?? null,
             problems: store.todoProcessProblems(),
-            todos: store.todoProcesses().map((t) => ({
-                todoId: t.todoId, process: t.process, owner: t.owner ?? '', title: t.title, run: t.run, position: t.position,
-                completed: t.levels[0]?.completed === true, current: t.current, queuedBy: t.queuedBy ?? '',
+            // The picker (02b_rcy3): every todo process in progress (and the shown one), grouped by lane by the view,
+            // each with its light and its position text.
+            todos: lights.filter((l) => !l.completed || l.current).map((l) => ({
+                todoId: l.ref.todoId, process: l.ref.process, owner: l.ref.owner ?? '', title: l.title, run: l.ref.run, position: l.position,
+                completed: l.completed, current: l.current, queuedBy: l.queuedBy, light: l.light, text: l.text, detail: l.detail,
+                product: productOf(store.activeQuest, l.ref.todoId),
             })),
+            // The quest's products: the picker narrows the todos to one (01b_rcy4's quest/product picker, the view's quest).
+            products: questProductsOf(store.activeQuest),
+            // The focus (02b_rcy3): the todo the view shows in detail — followed or pinned — with its light.
+            focus: focusLight ? {
+                todoId: focusLight.ref.todoId, title: focusLight.title, quest: store.activeQuest, product: productOf(store.activeQuest, focusLight.ref.todoId),
+                process: focusLight.ref.process, owner: focusLight.ref.owner ?? '', run: focusLight.ref.run, pinned: store.focusPinned,
+                light: focusLight.light, text: focusLight.text, detail: focusLight.detail, position: focusLight.position,
+            } : null,
+            // The lane part: the focus process's items in its lane; none queued, none shown (its next step waits for Proceed).
+            lane: focusLight ? lanePart(focusLight, (queue?.items ?? []) as unknown as readonly LightQueueItem[]) : null,
             // The run list at the top: the last changed first, the current one marked (vscimpb42).
             runs: store.runs().map((r) => ({ run: r.run, process: r.process, position: r.position, changed: r.changed, current: r.current, subject: r.subject ?? '' })),
             // What this run works on (vscimpb118): its `process-subject` chat variable; whether the process declares it.
@@ -270,7 +290,10 @@ class ProcessViewProvider implements vscode.WebviewViewProvider {
 
     private async handle(msg: { type: string; change?: ProcessChange; level?: ProcessLevel; delta?: number; id?: string; kind?: ProcessMoveKind; run?: string; index?: number; mode?: string; itemId?: string; todoId?: string; process?: string; owner?: string }): Promise<void> {
         const store = await ProcessStateStore.ready;
-        // The todo picker: show and move that todo's process (it becomes the window's focus, its lane the window's).
+        // The pin button: the focus follows the window's lane again.
+        if (msg.type === 'unpin') { store.unpinTodoProcess(); this.send(); return; }
+        // The todo picker, or the pin button on a followed focus: show and move that todo's process, pinned (its lane
+        // the window's).
         if (msg.type === 'selectTodo' && msg.todoId && msg.process) {
             this.report(store.selectTodoProcess({ quest: store.activeQuest, todoId: msg.todoId, process: msg.process, ...(msg.owner ? { owner: msg.owner } : {}) }));
             return;
@@ -409,6 +432,42 @@ class ProcessViewProvider implements vscode.WebviewViewProvider {
             }
         }
     }
+}
+
+/** The products of `quest` (its record's `products:`), for the picker's product filter. */
+function questProductsOf(quest: string): Array<{ id: string; name: string }> {
+    const root = WsPaths.ai('quests');
+    if (!quest || !root) { return []; }
+    try { return readQuestProducts(root, quest).map((p) => ({ id: p.id, name: p.name })); } catch { return []; }
+}
+
+/** The focus todo's product (`product` of the todo), '' when it names none. */
+function productOf(quest: string, todoId: string): string {
+    try {
+        const todo = findTodoById(quest, todoId) as unknown as { product?: unknown } | undefined;
+        return typeof todo?.product === 'string' ? todo.product : '';
+    } catch { return ''; }
+}
+
+function firstLine(text: string | undefined, max = 80): string {
+    const line = (text ?? '').split('\n').find((l) => l.trim())?.trim() ?? '';
+    return line.length > max ? `${line.slice(0, max - 1)}…` : line;
+}
+
+/**
+ * The PROCESS view's lane part for the focus process (02b_rcy3): its items in its lane — staged, pending, sending and
+ * sent — each with its stage and how many of other todos' items are ahead of it; the item sending (title, since when);
+ * how many are ahead of its first queued one. Null when no item of it is queued.
+ */
+export function lanePart(light: TodoProcessLight, items: readonly LightQueueItem[]): { run: string; items: Array<{ id: string; title: string; status: string; stage: string; ahead: number }>; running: { title: string; since: string } | null; ahead: number } | null {
+    const rows = laneItemsOfTodoProcess(items, light.ref);
+    if (!rows.some((r) => r.item.status !== 'sent')) { return null; }
+    return {
+        run: light.ref.run,
+        items: rows.map((r) => ({ id: r.item.id, title: firstLine(r.item.originalText) || r.item.id, status: r.item.status, stage: r.stage, ahead: r.ahead })),
+        running: light.sending ? { title: firstLine(light.sending.originalText) || light.sending.id, since: light.sending.sentAt ?? '' } : null,
+        ahead: light.sending ? 0 : light.ahead,
+    };
 }
 
 /** The run actions' store: the process store, a new run created and selected in this window. */

@@ -1264,6 +1264,7 @@ function qtRenderTodoRow(t, doNext) {
         // A wrapper a process item filed around a todo (04_cex6).
         (t.generated === true ? '<span class="qt-auto-badge" title="Generated: a group a process item filed around the todo it was queued for; completed and archived with its member">auto</span>' : '') +
         qtProductBadge(t) +
+        qtProcessBadges(t) +
         qtDecisionChip(t) +
         qtPartOfChips(t) +
         qtTodoAspectIndicator(t) +
@@ -1310,6 +1311,19 @@ function qtProductChoiceFor(quest) {
 }
 
 /** A todo's product badge: its product id, while the picker shows the whole quest. */
+/**
+ * The process badges of a todo (02b_rcy3): each todo process it carries, its position text and light (set by the
+ * host), with Open process — the PROCESS view, pinned to it.
+ */
+function qtProcessBadges(t) {
+    if (!t || !Array.isArray(t.processBadges) || !t.processBadges.length) { return ''; }
+    return t.processBadges.map(function(b) {
+        return '<span class="qt-process-badge light-' + qtEsc(b.light) + '" title="' + qtEsc('The process ' + b.process + (b.owner ? ' (' + b.owner + ')' : '') + ': ' + b.text + (b.detail ? ' — ' + b.detail : '') + ' — click: Open process') + '"' +
+            ' data-qt-open-process="' + qtEsc(t.id) + '" data-qt-process-id="' + qtEsc(b.process) + '" data-qt-process-owner="' + qtEsc(b.owner || '') + '">' +
+            '<span class="qt-light"></span>' + qtEsc(b.text) + '</span>';
+    }).join('');
+}
+
 function qtProductBadge(t) {
     if (!t || !t.product) return '';
     var quest = qtQuestKey(t) || qtCurrentQuestId;
@@ -4202,6 +4216,15 @@ function qtShowStartProcessPicker(msg) {
     document.body.appendChild(box);
 }
 
+// Open process (02b_rcy3): a process badge or the editor's button — the PROCESS view, pinned to that todo process.
+document.addEventListener('click', function(e) {
+    var t = e.target && e.target.closest ? e.target.closest('[data-qt-open-process]') : null;
+    if (!t) { return; }
+    e.preventDefault();
+    e.stopPropagation();
+    vscode.postMessage({ type: 'qtOpenProcess', todoId: t.getAttribute('data-qt-open-process'), process: t.getAttribute('data-qt-process-id') || undefined, owner: t.getAttribute('data-qt-process-owner') || '' });
+}, true);
+
 document.addEventListener('click', function(e) {
     var t = e.target && e.target.closest ? e.target : null;
     if (!t) { return; }
@@ -5106,7 +5129,8 @@ function qtProcessesSection(todo) {
             '<div class="qt-process-line"><span class="codicon codicon-workflow"></span> <b>' + qtEsc(name) + '</b>' +
             (where ? ' <span class="qt-process-position" title="Its position: phase › step">' + qtEsc(where) + '</span>' : '') +
             (p.status ? ' <span class="qt-process-status" title="Its flow status">' + qtEsc(p.status) + '</span>' : '') +
-            (p.run ? ' <span class="qt-process-run" title="The lane it runs in">run ' + qtEsc(p.run) + '</span>' : '') + '</div>' +
+            (p.run ? ' <span class="qt-process-run" title="The lane it runs in">run ' + qtEsc(p.run) + '</span>' : '') +
+            (p.position && qtDetailTodo ? ' <button type="button" class="icon-btn qt-open-process-btn" data-qt-open-process="' + qtEsc(qtDetailTodo.id) + '" data-qt-process-id="' + qtEsc(p.process) + '" data-qt-process-owner="' + qtEsc(p.owner || '') + '" title="Open process: the PROCESS view, pinned to this todo\'s ' + qtEsc(p.process) + '"><span class="codicon codicon-type-hierarchy"></span></button>' : '') + '</div>' +
             (history ? '<ul class="qt-process-history" title="Its history, newest first">' + history + '</ul>' : '') +
             '</div>';
     }).join('');
@@ -5164,7 +5188,7 @@ function qtRenderReleaseTodoRow(t) {
         '<span class="ttitle">' + qtEsc(t.title || '') + '</span>' +
         (t.release ? '<span class="qt-release-chip">' + qtEsc(t.release) + '</span>' : '') +
         (t.process_lines && t.process_lines.length ? '<span class="qt-release-process">' + qtEsc(t.process_lines[0]) + '</span>' : '') +
-        '</div><div class="qt-todo-item-row2"><span class="tid">' + qtEsc(t.id) + '</span></div></div>';
+        qtProcessBadges(t) + '</div><div class="qt-todo-item-row2"><span class="tid">' + qtEsc(t.id) + '</span></div></div>';
 }
 
 /** A reference entry's detail: its record's fields, read-only, marked with the record's quest; only Remove. */
