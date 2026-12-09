@@ -395,6 +395,7 @@ import { LIST_REPOSITORIES_TOOL, listWindowTreeProjects, liveRepositorySource, w
 import { PRODUCT_TOOLS } from './product-tools';
 import { DEFAULT_RESOURCES_TOOLS } from './default-resources-tools';
 import { DECIDE_GATE_TOOL } from './gate-judge-tools';
+import { GET_TODO_PROCESSES_TOOL, SET_FLOW_STATUS_TOOL } from './todo-flow-tools';
 import {
     EDITOR_CONTEXT_TOOLS,
     GET_WORKSPACE_INFO_TOOL as GET_WORKSPACE_INFO_DEF,
@@ -1261,6 +1262,8 @@ export const ALL_SHARED_TOOLS: SharedToolDefinition<any>[] = [
     ...PRODUCT_TOOLS,           // listProducts, createProduct, updateProduct, moveProduct (01b_rcy3)
     ...DEFAULT_RESOURCES_TOOLS, // getDefaultResources, setDefaultResources (02_cex7)
     DECIDE_GATE_TOOL,           // the judge's decision of an agent-decided gate (03_cex6)
+    GET_TODO_PROCESSES_TOOL,    // a todo's processes with their positions / flow statuses (02b_rcy1a)
+    SET_FLOW_STATUS_TOOL,       // one transition of a state-only process on a todo (02b_rcy1a)
     ...EDITOR_CONTEXT_TOOLS,    // getWorkspaceInfoFull, getActiveEditor, getOpenEditors
     ...MD_BROWSER_TOOLS,        // listMdBrowserPanels
     ...DIAGNOSTICS_TOOLS,       // getProblems, getOutputChannel, getTerminalOutput

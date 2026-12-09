@@ -173,9 +173,9 @@ describe('process input, loop and revisioning mode', () => {
         assert.deepEqual(r, {
             valid: true,
             drafts: [
-                { valid: true, id: 'release_run', exists: false, findings: [] },
-                { valid: true, id: 'group_main', exists: false, findings: [] },
-                { valid: true, id: 'todo_main', exists: false, findings: [] },
+                { valid: true, id: 'release_run', kind: 'process', exists: false, findings: [] },
+                { valid: true, id: 'group_main', kind: 'process', exists: false, findings: [] },
+                { valid: true, id: 'todo_main', kind: 'process', exists: false, findings: [] },
             ],
         });
         const alone = JSON.parse(await validateProcessImpl(deps, { yaml: RELEASE }));

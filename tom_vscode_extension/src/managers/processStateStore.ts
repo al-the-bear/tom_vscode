@@ -960,6 +960,8 @@ export class ProcessStateStore {
     copy(fromId: string, toId: string): RepositoryResult { return this.edit((r) => r.copy(fromId, toId)); }
 
     save(def: ProcessDefinition, description: string): RepositoryResult { return this.edit((r) => r.save(def, description)); }
+    /** Write process `id`'s flow facet (and its description when given). */
+    saveFlow(id: string, flowText: string, description?: string): RepositoryResult { return this.edit((r) => r.saveFlow(id, flowText, description)); }
 }
 
 /** The run this window followed after `default`'s process moved there (once per quest and window). */

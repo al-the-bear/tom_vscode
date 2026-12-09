@@ -22,7 +22,7 @@ import { inputKindOf, type ProcessDefinition, type ProcessInputKind } from './pr
 import type { TodoProcessEntry } from './todoReleaseModel';
 import type { LoopProgress } from './processLoop';
 import type { RunnerHold } from './queuedProcessRunner';
-import { positionFromYaml, positionToYaml, type StoredPosition } from './processStateYaml';
+import { DEFAULT_FLOW_HISTORY_LIMIT, positionFromYaml, positionToYaml, withEntryHistory, type StoredPosition } from './processStateYaml';
 import type { ProcessState } from './processDefinition';
 
 /** What a process item runs: the process, the todo it belongs to, and what it works on. */
@@ -310,22 +310,27 @@ export function processItemRefusal(o: {
 
 // ---- the todo's entry -----------------------------------------------------------------------------------------------
 
-/** The entry of `process` (owner unset) on a todo's `processes`, if any. */
-export function entryOf(entries: readonly TodoProcessEntry[] | undefined, process: string): TodoProcessEntry | undefined {
-    return (entries ?? []).find((e) => e.process === process && !e.owner);
+/** Whether `e` is the entry of `process` and `owner` (unset: the entry without an owner); entries are unique by both. */
+function isEntry(e: TodoProcessEntry, process: string, owner?: string): boolean {
+    return e.process === process && (e.owner || undefined) === (owner || undefined);
 }
 
-/** `entries` with `entry` in place of the one of its process (appended when new). */
+/** The entry of `process` and `owner` (unset: the entry without an owner) on a todo's `processes`, if any. */
+export function entryOf(entries: readonly TodoProcessEntry[] | undefined, process: string, owner?: string): TodoProcessEntry | undefined {
+    return (entries ?? []).find((e) => isEntry(e, process, owner));
+}
+
+/** `entries` with `entry` in place of the one of its process and owner (appended when new). */
 export function withEntry(entries: readonly TodoProcessEntry[] | undefined, entry: TodoProcessEntry): TodoProcessEntry[] {
     const list = [...(entries ?? [])];
-    const at = list.findIndex((e) => e.process === entry.process && !e.owner);
+    const at = list.findIndex((e) => isEntry(e, entry.process, entry.owner));
     if (at >= 0) { list[at] = entry; } else { list.push(entry); }
     return list;
 }
 
-/** `entries` without the one of `process`. */
-export function withoutEntry(entries: readonly TodoProcessEntry[] | undefined, process: string): TodoProcessEntry[] {
-    return (entries ?? []).filter((e) => !(e.process === process && !e.owner));
+/** `entries` without the one of `process` and `owner`. */
+export function withoutEntry(entries: readonly TodoProcessEntry[] | undefined, process: string, owner?: string): TodoProcessEntry[] {
+    return (entries ?? []).filter((e) => !isEntry(e, process, owner));
 }
 
 /** An entry's stack and driver. */
@@ -333,9 +338,27 @@ export function entryStack(entry: TodoProcessEntry | undefined): StoredPosition 
     return entry?.position === undefined ? undefined : positionFromYaml(entry.position);
 }
 
-/** The entry with `levels` as its position, driven by `queuedBy` (unset: by nobody). */
-export function entryWith(entry: TodoProcessEntry, levels: readonly ProcessState[], queuedBy?: string): TodoProcessEntry {
-    return { ...entry, position: positionToYaml(levels, queuedBy ? { queuedBy } : {}) };
+/** One move recorded in an entry's `history`: when, by whom, and how many moves the history keeps. */
+export interface EntryMove {
+    at: string;
+    by?: string;
+    /** How many moves the history keeps; default {@link DEFAULT_FLOW_HISTORY_LIMIT}. */
+    limit?: number;
+}
+
+/**
+ * The entry with `levels` as its position, driven by `queuedBy` (unset: by nobody). With `move`, the new position is
+ * recorded in the entry's `history` too.
+ */
+export function entryWith(entry: TodoProcessEntry, levels: readonly ProcessState[], queuedBy?: string, move?: EntryMove): TodoProcessEntry {
+    const position = positionToYaml(levels, queuedBy ? { queuedBy } : {});
+    if (!move) { return { ...entry, position }; }
+    return { ...entry, position, history: withEntryHistory(entry.history, { position, at: move.at, ...(move.by ? { by: move.by } : {}) }, move.limit) };
+}
+
+/** The entry with `status` (a state-only process's), the move recorded in its `history`. */
+export function entryWithStatus(entry: TodoProcessEntry, status: string, move: EntryMove): TodoProcessEntry {
+    return { ...entry, status, history: withEntryHistory(entry.history, { status, at: move.at, ...(move.by ? { by: move.by } : {}) }, move.limit) };
 }
 
 // ---- the between-prompts slot ---------------------------------------------------------------------------------------

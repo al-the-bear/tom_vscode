@@ -72,7 +72,7 @@ const sources = (r: Json) => r.findings.map((f: Json) => `${f.source} ${f.path}`
 describe('process creation tools', () => {
     test('PW-1: a valid draft', async () => {
         const r = JSON.parse(await withTiming('tomAi_validateProcess:typical', () => validateProcessImpl(deps, { yaml: VALID })));
-        assert.deepEqual(r, { valid: true, id: 'idea_flow', exists: false, findings: [] });
+        assert.deepEqual(r, { valid: true, id: 'idea_flow', kind: 'process', exists: false, findings: [] });
     });
 
     test('PW-2: findings', async () => {
@@ -114,7 +114,7 @@ describe('process creation tools', () => {
 
     test('PW-3: write', async () => {
         const out = JSON.parse(await withTiming('tomAi_writeProcess:typical', () => writeProcessImpl(deps, { yaml: VALID, description: '# Idea to todos\n\nFrom an idea to a todo list.' })));
-        assert.deepEqual(out, { ok: true, id: 'idea_flow', replaced: false, files: ['_ai/processes/idea_flow/idea_flow.process.yaml', '_ai/processes/idea_flow/idea_flow.md'], openedInEditor: true });
+        assert.deepEqual(out, { ok: true, id: 'idea_flow', kind: 'process', replaced: false, files: ['_ai/processes/idea_flow/idea_flow.process.yaml', '_ai/processes/idea_flow/idea_flow.md'], openedInEditor: true });
         assert.deepEqual(opened, ['idea_flow']);
         const written = parseProcessYaml(fs.readFileSync(path.join(processesDir, 'idea_flow', 'idea_flow.process.yaml'), 'utf8'));
         assert.deepEqual(written.errors, []);

@@ -169,7 +169,8 @@ class ProcessViewProvider implements vscode.WebviewViewProvider {
             documents: this.documents(),
             // What the running step lists to start (the Your turn box's button).
             startable: lists.subprocesses.length + lists.branches.length,
-            processes: store.list().map((e) => ({ id: e.id, name: e.definition?.name || e.id, valid: !!e.definition })),
+            // A state-only process (a flow facet alone) runs no prompts: it is no process a run follows.
+            processes: store.list().filter((e) => e.kind !== 'flow').map((e) => ({ id: e.id, name: e.definition?.name || e.id, valid: !!e.definition })),
             state,
             definition: entry?.definition ?? null,
             processInvalid: !!entry && !entry.definition,

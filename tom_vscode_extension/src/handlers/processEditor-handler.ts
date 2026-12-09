@@ -90,6 +90,11 @@ function bind(context: vscode.ExtensionContext, p: vscode.WebviewPanel): void {
     p.onDidDispose(() => { sub?.dispose(); panel = undefined; });
 }
 
+/** The processes the editor edits: those with prompts (a state-only process is its flow facet, edited as YAML). */
+function editableProcesses<T extends { kind: string }>(entries: readonly T[]): T[] {
+    return entries.filter((e) => e.kind !== 'flow');
+}
+
 async function store(): Promise<ProcessStateStore> {
     return ProcessStateStore.ready;
 }
@@ -98,7 +103,7 @@ async function sendList(): Promise<void> {
     if (!panel) { return; }
     const s = await store();
     // In the order the Up / Down buttons gave the list (list key `processes`); a process not placed yet follows.
-    const list = inStoredOrder(PROCESSES_LIST_KEY, s.list(), (e) => e.id);
+    const list = inStoredOrder(PROCESSES_LIST_KEY, editableProcesses(s.list()), (e) => e.id);
     if (selectedId && !list.some((e) => e.id === selectedId)) { selectedId = undefined; }
     if (!selectedId && list.length) { selectedId = s.state.process || list[0].id; }
     void panel.webview.postMessage({
@@ -224,7 +229,7 @@ async function handle(msg: EditorMessage): Promise<void> {
             // Up / Down: the order is stored; the process folders are not touched. Only the list goes back,
             // so the process being edited keeps its unsaved changes.
             const direction = moveDirection(msg.direction);
-            const shown = inStoredOrder(PROCESSES_LIST_KEY, s.list(), (e) => e.id).map((e) => e.id);
+            const shown = inStoredOrder(PROCESSES_LIST_KEY, editableProcesses(s.list()), (e) => e.id).map((e) => e.id);
             if (direction && msg.id && moveInStoredOrder(PROCESSES_LIST_KEY, shown, msg.id, direction)) { await sendList(); }
             break;
         }

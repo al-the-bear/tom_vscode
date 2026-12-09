@@ -17,6 +17,8 @@
  * (Not to be confused with `process-tools.ts`, which spawns OS processes.)
  */
 
+import * as fs from 'fs';
+
 import { layoutWorkspaceFolder } from '../utils/workspaceLayout';
 import { SharedToolDefinition } from './shared-tool-registry';
 import type { ProcessStateStore } from '../managers/processStateStore';
@@ -182,10 +184,26 @@ export async function listProcessesImpl(deps: ProcessToolDeps, input: ListProces
         // A category's default process: the one whose id is the category's name.
         ...(input.category ? { category: input.category, defaultProcess: defaultProcessOfCategory(input.category, valid)?.id ?? null } : {}),
         ...(input.group ? { group: input.group } : {}),
-        processes: entries.map((e) => e.definition
-            ? { ...(outlineDefinition(e.definition) as object), valid: true }
-            : { id: e.id, valid: false, errors: e.errors.map((x) => `${x.path}: ${x.message}`) }),
+        processes: entries.map((e) => ({
+            ...(e.kind === 'flow'
+                ? { id: e.id, kind: 'flow', valid: !e.flowErrors.length }
+                : e.definition
+                    ? { ...(outlineDefinition(e.definition) as object), kind: 'process', valid: true }
+                    : { id: e.id, kind: 'process', valid: false, errors: e.errors.map((x) => `${x.path}: ${x.message}`) }),
+            ...flowSummary(e),
+        })),
     }, null, 2);
+}
+
+/** A process's flow facet in a listing: its statuses (`end` marked) and start; or the facet's errors. */
+function flowSummary(e: ProcessEntry): Record<string, unknown> {
+    if (e.facet) { return { flow: { start: e.facet.start, statuses: e.facet.statuses.map((s) => (s.end ? `${s.id} (end)` : s.id)) } }; }
+    return e.flowErrors.length ? { flowErrors: e.flowErrors.map((x) => `${x.path}: ${x.message}`) } : {};
+}
+
+/** The facet's text, '' when the folder has none. */
+function flowText(e: ProcessEntry): string {
+    try { return fs.readFileSync(e.flowPath, 'utf8'); } catch { return ''; }
 }
 
 export const LIST_PROCESSES_TOOL: SharedToolDefinition<ListProcessesInput> = {
@@ -198,7 +216,8 @@ export const LIST_PROCESSES_TOOL: SharedToolDefinition<ListProcessesInput> = {
         'kind (release-todo, group, todo, prompt — the default — or issue); a step\'s `kind` is `step`, `gate` (the optional quality gate ending a ' +
         'phase, with `decidedBy` user | agent) or `post-gate` (after a passed gate). `category` / `group` filter; ' +
         'with `category` also `defaultProcess` (the process whose id is the category). An invalid definition ' +
-        'is listed with its `errors` (not when filtering). Also the active `quest` and its `currentProcess`. ' +
+        'is listed with its `errors` (not when filtering). Each has its `kind`: `process` (prompts) or `flow` (a state-only process, a ' +
+        'flow facet `<id>.flow.yaml` alone, listed unfiltered only); a facet adds `flow: {start, statuses}`. Also the active `quest` and its `currentProcess`. ' +
         'Read one with `tomAi_getProcess`.',
     tags: ['process', 'quest', 'tom-ai-chat'],
     readOnly: true,
@@ -226,12 +245,17 @@ export async function getProcessImpl(deps: ProcessToolDeps, input: GetProcessInp
     return JSON.stringify({
         ok: true,
         id,
-        valid: !!entry.definition,
+        kind: entry.kind,
+        valid: entry.kind === 'flow' ? !entry.flowErrors.length : !!entry.definition && !entry.flowErrors.length,
         errors: entry.errors.map((x) => `${x.path}: ${x.message}`),
         ...(entry.definition ? categoryFields(entry.definition) : {}),
         description: entry.description,
-        definition: entry.definition,
-        files: { yaml: entry.yamlPath, description: entry.mdPath },
+        definition: entry.definition ?? null,
+        // The flow facet (a state-only process is nothing else): parsed, as text, and its problems.
+        facet: entry.facet ?? null,
+        flowYaml: flowText(entry) || null,
+        ...(entry.flowErrors.length ? { flowErrors: entry.flowErrors.map((x) => `${x.path}: ${x.message}`) } : {}),
+        files: { ...(entry.kind === 'flow' ? {} : { yaml: entry.yamlPath }), description: entry.mdPath, ...(fs.existsSync(entry.flowPath) ? { flow: entry.flowPath } : {}) },
     }, null, 2);
 }
 
@@ -242,7 +266,8 @@ export const GET_PROCESS_TOOL: SharedToolDefinition<GetProcessInput> = {
         'Read one process in full: its `categories` (`[other]` when unset), `processType` (from `input`) and ' +
         '`group`; its definition (phases, steps, the optional gate with `decidedBy`, post-gate with its `todos` and ' +
         '`todoPrefix`, sub-steps, roles, repeatable / maxIterations, every `description`), its Markdown ' +
-        'description (`_ai/processes/<id>/<id>.md`) and the two file paths. `id` defaults to the active ' +
+        'description (`_ai/processes/<id>/<id>.md`), its `kind` (`process`, or `flow` for a state-only process), its flow facet ' +
+        '(`facet` parsed, `flowYaml` the text, `flowErrors`) and the file paths. `id` defaults to the active ' +
         'quest\'s process. The definitions are edited by the user in the process editor.',
     tags: ['process', 'quest', 'tom-ai-chat'],
     readOnly: true,

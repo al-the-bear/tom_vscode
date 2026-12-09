@@ -4,6 +4,9 @@
  *
  *   <processes>/<id>/<id>.process.yaml   the structure (processDefinition.ts)
  *   <processes>/<id>/<id>.md             the description
+ *   <processes>/<id>/<id>.flow.yaml      the flow facet (processFlowFacet.ts), optional; a folder
+ *                                        with a facet and no `.process.yaml` is a state-only
+ *                                        process (kind `flow`)
  *   <quests>/<quest>/config/process-state.<quest>.yaml   where that quest is: a stack
  *                                                 of levels, the top one its position
  *   <quests>/<quest>/config/process-state.<quest>.<run>.yaml   another run of the
@@ -34,6 +37,10 @@ import {
     type ProcessState,
     type ProcessStateStack,
 } from './processDefinition';
+import { parseFlowYaml, type FlowFacet, type FlowProblem } from './processFlowFacet';
+
+/** A process with prompts (`<id>.process.yaml`), or a state-only process (a flow facet alone). */
+export type ProcessKind = 'process' | 'flow';
 
 export interface ProcessEntry {
     /** The folder name, which is the process id. */
@@ -47,6 +54,14 @@ export interface ProcessEntry {
     errors: ProcessProblem[];
     /** The `.md` description; `''` when absent. */
     description: string;
+    /** `flow`: a state-only process — a facet and no `<id>.process.yaml` (`definition` is then always unset). */
+    kind: ProcessKind;
+    /** `<id>.flow.yaml`, whether it exists or not. */
+    flowPath: string;
+    /** The flow facet, when the folder has a valid one. */
+    facet?: FlowFacet;
+    /** The facet's problems (with its id checked against the folder); empty without a facet. */
+    flowErrors: FlowProblem[];
 }
 
 export type RepositoryResult = { ok: true } | { ok: false; error: string };
@@ -83,12 +98,26 @@ export class ProcessRepository {
         private readonly questsDir: string,
     ) {}
 
-    private paths(id: string): { dir: string; yamlPath: string; mdPath: string } {
+    private paths(id: string): { dir: string; yamlPath: string; mdPath: string; flowPath: string } {
         const dir = path.join(this.processesDir, id);
-        return { dir, yamlPath: path.join(dir, `${id}.process.yaml`), mdPath: path.join(dir, `${id}.md`) };
+        return { dir, yamlPath: path.join(dir, `${id}.process.yaml`), mdPath: path.join(dir, `${id}.md`), flowPath: path.join(dir, `${id}.flow.yaml`) };
     }
 
-    /** Every folder holding a `<id>.process.yaml`, by id. */
+    /** A folder's flow facet read: the facet when valid, and its problems. */
+    private readFacet(id: string, flowPath: string): { facet?: FlowFacet; flowErrors: FlowProblem[] } {
+        if (!fs.existsSync(flowPath)) { return { flowErrors: [] }; }
+        const parsed = parseFlowYaml(readText(flowPath));
+        const flowErrors = [...parsed.errors];
+        if (parsed.facet && parsed.facet.id !== id) {
+            flowErrors.push({ path: 'id', message: `"${parsed.facet.id}" differs from its folder "${id}"` });
+        }
+        return { ...(flowErrors.length ? {} : { facet: parsed.facet }), flowErrors };
+    }
+
+    /**
+     * Every folder holding a `<id>.process.yaml` or a `<id>.flow.yaml`, by id: a process with prompts (kind
+     * `process`, its facet when it has one) or a state-only process (kind `flow`).
+     */
     list(): ProcessEntry[] {
         let names: string[];
         try {
@@ -101,8 +130,13 @@ export class ProcessRepository {
         }
         const out: ProcessEntry[] = [];
         for (const id of names) {
-            const { yamlPath, mdPath } = this.paths(id);
-            if (!fs.existsSync(yamlPath)) { continue; }
+            const { yamlPath, mdPath, flowPath } = this.paths(id);
+            const flow = this.readFacet(id, flowPath);
+            if (!fs.existsSync(yamlPath)) {
+                if (!fs.existsSync(flowPath)) { continue; }
+                out.push({ id, yamlPath, mdPath, errors: [], description: readText(mdPath), kind: 'flow', flowPath, ...flow });
+                continue;
+            }
             const text = readText(yamlPath);
             const parsed = parseProcessYaml(text);
             let raw: unknown;
@@ -117,9 +151,40 @@ export class ProcessRepository {
                 raw,
                 errors,
                 description: readText(mdPath),
+                kind: 'process',
+                flowPath,
+                ...flow,
             });
         }
         return out;
+    }
+
+    /** The valid flow facets, by process id. */
+    facets(): Map<string, FlowFacet> {
+        const out = new Map<string, FlowFacet>();
+        for (const entry of this.list()) {
+            if (entry.facet) { out.set(entry.id, entry.facet); }
+        }
+        return out;
+    }
+
+    /**
+     * Write process `id`'s flow facet (the text as given, checked first) and, when `description` is given, its
+     * description; nothing is written when the facet is not valid or names another id.
+     */
+    saveFlow(id: string, flowText: string, description?: string): RepositoryResult {
+        const parsed = parseFlowYaml(flowText);
+        if (!parsed.facet) { return { ok: false, error: parsed.errors.map((e) => `${e.path}: ${e.message}`).join('\n') }; }
+        if (parsed.facet.id !== id) { return { ok: false, error: `id: "${parsed.facet.id}" differs from the process "${id}"` }; }
+        try {
+            const { dir, mdPath, flowPath } = this.paths(id);
+            fs.mkdirSync(dir, { recursive: true });
+            fs.writeFileSync(flowPath, flowText.endsWith('\n') ? flowText : `${flowText}\n`, 'utf-8');
+            if (description !== undefined) { fs.writeFileSync(mdPath, description, 'utf-8'); }
+            return { ok: true };
+        } catch (e) {
+            return { ok: false, error: (e as Error).message };
+        }
     }
 
     /** The valid definitions, by id. */

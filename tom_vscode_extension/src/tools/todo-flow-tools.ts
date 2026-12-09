@@ -1,0 +1,145 @@
+/**
+ * The flow tools (release_cycles 02b_rcy1a): tomAi_getTodoProcesses reads a todo's processes, tomAi_setFlowStatus
+ * moves a state-only process one transition (services/todoFlowService.ts). A call through these tools is an agent's
+ * (actor `agent`); the panels call the service as `user`, the extension's own writers as `tool`.
+ *
+ * The live ports read the processes through utils/processRepository.ts and the todos through the todo manager: the
+ * todo read again right before each write, a pointer entry resolved to its record and written there, every write
+ * through `updateTodo` (which raises the todo's `on_event` items).
+ */
+
+import { SharedToolDefinition } from './shared-tool-registry';
+import { ALL_TODO_FILES, readAllTodos, resolveTodoPointer, updateTodo } from '../managers/questTodoManager';
+import { ProcessRepository } from '../utils/processRepository';
+import { WsPaths } from '../utils/workspacePaths';
+import { getTodoProcesses, setFlowStatus, type GetTodoProcessesInput, type SetFlowStatusInput, type TodoFlowPorts } from '../services/todoFlowService';
+import type { FlowFacet } from '../utils/processFlowFacet';
+import { parseProcessEntry } from '../utils/processStateYaml';
+import type { TodoProcessEntry } from '../utils/todoReleaseModel';
+
+/** `YYYY-MM-DDTHH:MM:SS±HH:MM` of `now`, local time. */
+export function flowMoment(now: Date): string {
+    const pad = (n: number): string => String(n).padStart(2, '0');
+    const off = -now.getTimezoneOffset();
+    const abs = Math.abs(off);
+    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`
+        + `${off >= 0 ? '+' : '-'}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`;
+}
+
+/** The quest a call names, else the window's. */
+function questOf(quest: string | undefined): string {
+    return quest || WsPaths.getWorkspaceQuestId() || '';
+}
+
+/** The live ports: the processes of `_ai/processes/` (read again per call) and the todo manager. */
+export function liveTodoFlowPorts(): TodoFlowPorts {
+    const processesDir = WsPaths.ai('processes');
+    const entries = processesDir ? new ProcessRepository(processesDir, WsPaths.ai('quests') ?? '').list() : [];
+    const facets = new Map<string, FlowFacet>(entries.filter((e) => e.facet).map((e) => [e.id, e.facet!]));
+    return {
+        facetOf: (id) => facets.get(id),
+        kindOf: (id) => entries.find((e) => e.id === id)?.kind,
+        readTodo: (quest, id) => {
+            const raw = readAllTodos(quest, ALL_TODO_FILES).find((t) => t.id === id);
+            if (!raw) { return undefined; }
+            let q = quest;
+            let item = raw;
+            if (raw.ref) {
+                const record = resolveTodoPointer(quest, id);
+                if (!record) { return undefined; }
+                q = record.quest;
+                item = record.item;
+            }
+            const processes = (Array.isArray(item.processes) ? item.processes : []).map(parseProcessEntry).filter((e): e is TodoProcessEntry => !!e);
+            /* eslint-disable @typescript-eslint/naming-convention -- the todo schema's YAML keys */
+            return {
+                todo: {
+                    quest: q,
+                    id: item.id,
+                    ...(item.title ? { title: item.title } : {}),
+                    status: item.status,
+                    processes,
+                    ...(Array.isArray(item.comprised_of) ? { comprised_of: [...item.comprised_of] } : {}),
+                    ...(item.on_event ? { on_event: item.on_event } : {}),
+                    ...(item.on_done ? { on_done: item.on_done } : {}),
+                    ...(item.filed_by ? { filed_by: item.filed_by } : {}),
+                    ...(item.source ? { source: item.source } : {}),
+                    ...(item.notes ? { notes: item.notes } : {}),
+                } as never,
+                ...(raw.ref ? { via: { quest, id } } : {}),
+            };
+            /* eslint-enable @typescript-eslint/naming-convention */
+        },
+        // The record's own quest and id: a pointer is resolved by readTodo, so the write lands on the record.
+        writeTodo: (quest, id, updates) => { updateTodo(quest, id, updates as never); },
+        now: () => flowMoment(new Date()),
+    };
+}
+
+export interface GetTodoProcessesToolInput extends Partial<GetTodoProcessesInput> { todo: string }
+export interface SetFlowStatusToolInput extends Partial<SetFlowStatusInput> { todo: string; flow: string; status: string }
+
+export async function getTodoProcessesImpl(ports: TodoFlowPorts, input: GetTodoProcessesToolInput): Promise<string> {
+    if (!input?.todo) { return JSON.stringify({ ok: false, error: '`todo` is required' }); }
+    return JSON.stringify(getTodoProcesses(ports, { quest: questOf(input.quest), todo: input.todo }, 'agent'), null, 2);
+}
+
+export async function setFlowStatusImpl(ports: TodoFlowPorts, input: SetFlowStatusToolInput): Promise<string> {
+    for (const k of ['todo', 'flow', 'status'] as const) {
+        if (typeof input?.[k] !== 'string' || !input[k]) { return JSON.stringify({ ok: false, error: `\`${k}\` is required` }); }
+    }
+    return JSON.stringify(setFlowStatus(ports, {
+        quest: questOf(input.quest), todo: input.todo, flow: input.flow, status: input.status,
+        ...(input.owner ? { owner: input.owner } : {}), ...(input.note ? { note: input.note } : {}),
+    }, 'agent'), null, 2);
+}
+
+export const GET_TODO_PROCESSES_TOOL: SharedToolDefinition<GetTodoProcessesToolInput> = {
+    name: 'tomAi_getTodoProcesses',
+    displayName: 'Get Todo Processes',
+    description:
+        'The processes a todo carries (its `processes` entries), a pointer resolved to its record: each with `kind` (`process` with prompts, ' +
+        '`flow` a state-only process), its `position` (the levels, a process with prompts) or `status` with `label` and `end` (a state-only ' +
+        'process), `owner`, `run`, `history` (newest last) and its flow facet — `statuses`, `transitions` (`from`, `to`, `by`, `reopen`), ' +
+        '`endMapping`, `historyLimit` and `next`, the moves an agent may make from where it is. Also the todo\'s core `status`. ' +
+        'Move a state-only process with tomAi_setFlowStatus. Read-only.',
+    tags: ['process', 'todo', 'tom-ai-chat'],
+    readOnly: true,
+    inputSchema: {
+        type: 'object',
+        required: ['todo'],
+        properties: {
+            quest: { type: 'string', description: 'The quest. Default: this window\'s.' },
+            todo: { type: 'string', description: 'The todo id.' },
+        },
+    },
+    execute: async (input) => getTodoProcessesImpl(liveTodoFlowPorts(), input),
+};
+
+export const SET_FLOW_STATUS_TOOL: SharedToolDefinition<SetFlowStatusToolInput> = {
+    name: 'tomAi_setFlowStatus',
+    displayName: 'Set Flow Status',
+    description:
+        'Move a state-only process (a flow facet `_ai/processes/<flow>/<flow>.flow.yaml`) on a todo to `status`: one transition, checked ' +
+        'against the facet and made as an agent (a transition only the user or a tool may make is refused, with the moves allowed). A flow the ' +
+        'todo does not carry yet is started at the facet\'s `start` first. The entry\'s `history` is written (capped at `historyLimit`), `note` ' +
+        'goes to the todo\'s notes; the core status follows: `in-progress` while a process is not at an end, the end mapping of the last one ' +
+        'to end, `in-progress` again after a reopen. The todo is re-read before the write, a pointer\'s record written; the write raises the ' +
+        'todo\'s `on_event` items with `when: flow` (`flow`, `from`, `to`), named in `events`. Answers `{ok, from, to, started?, reopen?, end, ' +
+        'coreStatus, entry, events}`.',
+    tags: ['process', 'todo', 'tom-ai-chat'],
+    readOnly: false,
+    inputSchema: {
+        type: 'object',
+        required: ['todo', 'flow', 'status'],
+        properties: {
+            quest: { type: 'string', description: 'The quest. Default: this window\'s.' },
+            todo: { type: 'string', description: 'The todo id.' },
+            flow: { type: 'string', description: 'The state-only process: its flow facet\'s id.' },
+            status: { type: 'string', description: 'The status to move to; one of the facet\'s statuses.' },
+            owner: { type: 'string', description: 'The entry\'s owner (entries are unique by process and owner). Default: the entry without one.' },
+            note: { type: 'string', description: 'Why; written to the todo\'s notes with the move.' },
+        },
+    },
+    execute: async (input) => setFlowStatusImpl(liveTodoFlowPorts(), input),
+};
