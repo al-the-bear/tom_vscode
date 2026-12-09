@@ -20,6 +20,10 @@ import { listQuestProjects } from '../tools/repository-tools';
 import { projectPickerChoices } from '../utils/todoScopeProjects';
 import { layoutWorkspaceFolder } from '../utils/workspaceLayout';
 import { lanesOfTodoProcesses } from '../managers/todoProcessPositions';
+import { liveProcessStartPorts } from '../tools/process-start-tools';
+import { ProcessRepository } from '../utils/processRepository';
+import { startProcessFlow, type StartProcessUi } from '../services/processStartService';
+import { processLaneError } from '../utils/processRuns';
 import { onDoneShapeError, onDoneTargetRefusal, type TodoOnDone } from '../utils/todoOnDone';
 import { DuplicateSubmitGuard } from '../utils/duplicateSubmitGuard';
 import { isTodoAlreadyQueued } from '../utils/todoQueueDuplicates';
@@ -897,6 +901,8 @@ export function getQuestTodoScript(config?: QuestTodoViewConfig): string {
     return `\n// ── Quest TODO variables ──\nvar qtViewConfig = ${cfgJson};\n`
         + readMediaText('shared', 'mdOverlay.js')
         + readMediaText('shared', 'aspectPicker.js')
+        // Start process… (02b_rcy1c) picks the process through the shared two-level picker.
+        + readMediaText('shared', 'processPicker.js')
         + readMediaText('questTodoPanel', 'grouping.js')
         + readMediaText('questTodoPanel', 'main.js');
 }
@@ -1178,6 +1184,40 @@ async function _handleQuestTodoMessage(msg: any, webview: vscode.Webview): Promi
             }
             _sendTodoList(effectiveQuestId(msg.questId), effectiveFile(msg.file), post);
             return true;
+        case 'qtGetStartProcesses': {
+            // Start process… (02b_rcy1c): the processes to pick from (prompts and state-only), those on the todo marked.
+            const questId = effectiveQuestId(msg.questId);
+            const todoId = String(msg.todoId || '');
+            const ports = liveProcessStartPorts();
+            const on = new Set((ports.todo(questId, todoId)?.entries ?? []).map((e) => e.process));
+            const processesDir = WsPaths.ai('processes');
+            const entries = processesDir ? new ProcessRepository(processesDir).list() : [];
+            const processes = entries.filter((e) => e.definition || e.facet).map((e) => ({
+                id: e.id, name: e.definition?.name || e.id, categories: e.definition?.categories ?? [], group: e.definition?.group ?? '',
+                kind: e.kind, ...(on.has(e.id) ? { started: true } : {}),
+            }));
+            post({ type: 'qtStartProcessChoices', questId, todoId, processes });
+            return true;
+        }
+        case 'qtStartProcess': {
+            const questId = effectiveQuestId(msg.questId);
+            const todoId = String(msg.todoId || '');
+            const processId = String(msg.process || '');
+            const ports = liveProcessStartPorts();
+            // eslint-disable-next-line @typescript-eslint/no-require-imports
+            const store = (require('../managers/processStateStore.js') as typeof import('../managers/processStateStore')).ProcessStateStore.instance;
+            const lanes = store && store.activeQuest === questId ? store.runs().map((r) => r.run) : _questRuns(questId);
+            const result = await startProcessFlow(ports, LIVE_START_PROCESS_UI, lanes, { questId, todoId, process: processId });
+            if (!result) { return true; }
+            if (!result.ok) {
+                void vscode.window.showWarningMessage(`Start process: ${result.error}`);
+            } else {
+                const where = result.position ? `${result.position.phase} › ${result.position.step}` : result.status;
+                void vscode.window.showInformationMessage(`${result.process} started on ${result.record ?? `${result.quest}/${result.todo}`} in lane ${result.run} (${where}). Proceed in the PROCESS view runs it.`);
+                _sendTodoList(questId, undefined, post);
+            }
+            return true;
+        }
         case 'qtGetRuns': {
             // The After done group's run picker: the process runs of a quest.
             const runQuest = String(msg.questId || '');
@@ -3288,6 +3328,22 @@ function _saveTodo(questId: string, todoId: string, updates: any, post: (m: any)
     post({ type: 'qtSaved', success: !!updated, todoId, questId });
     if (updated) _sendTodoList(questId, undefined, post);
 }
+
+/** The dialogs of Start process… (02b_rcy1c): the lane (a QuickPick, or a new lane's name), the declared variables. */
+const LIVE_START_PROCESS_UI: StartProcessUi = {
+    pickLane: async (lanes, suggested) => {
+        const NEW = '$(add) New lane…';
+        const picked = await vscode.window.showQuickPick([...lanes.map((l) => ({ label: l, description: l === suggested ? 'suggested' : '' })), { label: NEW, description: '' }], {
+            title: 'Start process: the lane its queue items go to', placeHolder: 'A lane (default runs no process)',
+        });
+        if (!picked) { return undefined; }
+        if (picked.label !== NEW) { return picked.label; }
+        return vscode.window.showInputBox({ title: 'New lane', prompt: 'The lane\'s name (letters, digits, "_", "-")', validateInput: (v) => processLaneError(v.trim()) ?? undefined });
+    },
+    inputVariable: (name, process) => Promise.resolve(vscode.window.showInputBox({
+        title: `Start process ${process}: ${name}`, prompt: `The value of ${name}, a variable ${process} declares (empty: leave it unset)`,
+    })),
+};
 
 /** The lanes of `questId`: `default` and those its todos' processes name. */
 function _questRuns(questId: string): string[] {

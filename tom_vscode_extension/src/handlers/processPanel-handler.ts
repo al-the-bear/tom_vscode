@@ -411,9 +411,8 @@ export function liveRunStore(store: ProcessStateStore): RunStorePort {
     const result = (r: { ok: boolean; error?: string }): RunActionResult => (r.ok ? { ok: true } : { ok: false, error: r.error ?? 'failed' });
     return {
         runs: () => store.runs(),
-        processes: () => store.list().filter((e) => !!e.definition).map((e) => ({ id: e.id, name: e.definition?.name || e.id, ...(declaresProcessSubject(e.definition) ? { subject: true } : {}) })),
         selectRun: (run) => result(store.selectRun(run)),
-        createRun: (run, process, subject) => result(store.createRun(run, process, 'user', true, subject)),
+        createRun: (run) => result(store.createRun(run, undefined, 'user', true)),
         deleteRuns: (runs) => result(store.deleteRuns(runs)),
         runSessions: (runs) => store.runSessions(runs),
         deleteRunSessions: (runs) => store.deleteRunSessions(runs),
@@ -423,21 +422,10 @@ export function liveRunStore(store: ProcessStateStore): RunStorePort {
 /** The run actions' pickers. */
 const LIVE_RUN_UI: RunUiPort = {
     inputRunName: (validate) => Promise.resolve(vscode.window.showInputBox({
-        title: 'New process run',
-        prompt: 'The run\'s name — a process position of its own in this quest (e.g. a change id). It becomes this window\'s run.',
+        title: 'New lane',
+        prompt: 'The lane\'s name — a queue with its own settings and sessions (e.g. a change id). It becomes this window\'s run; start a process on a todo in it with Start process….',
         placeHolder: 'e.g. chg-42',
         validateInput: validate,
-    })),
-    pickProcess: async (items) => {
-        const picked = await vscode.window.showQuickPick(items.map((i) => ({ label: i.label, description: i.description, id: i.id })), {
-            title: 'The process the run follows', placeHolder: 'A process, or none yet',
-        });
-        return picked === undefined ? undefined : (picked.id || null);
-    },
-    inputSubject: (defaultValue) => Promise.resolve(vscode.window.showInputBox({
-        title: 'What the run works on',
-        prompt: 'Its process-subject, shown in the PROCESS view and the Run selects. Empty: the run\'s name.',
-        value: defaultValue,
     })),
     pickRuns: async (items) => {
         const picked = await vscode.window.showQuickPick(items.map((i) => ({ label: i.label, description: i.description, run: i.run })), {

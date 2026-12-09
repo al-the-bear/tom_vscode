@@ -15,7 +15,7 @@
  *        them. The switch (vscimpb181) goes end → top → next → end, its icon the place (the numbered list, the arrow
  *        up, the arrow up to a point), pressed for top and next, the tooltip naming the state and what a click does;
  *        Fresh is a pressed toggle; the tooltips say what they do
- *   TD-6 a group todo's Run row ends with two GROUP item buttons: in the default run (`defaultTarget: true`) and
+ *   TD-6 a group todo's Run row ends with two GROUP item buttons (after Start process…): in the default run (`defaultTarget: true`) and
  *        with options, both posting qtQueueTodoGroup; a plain todo has none
  */
 
@@ -170,15 +170,16 @@ for (const [name, config] of VIEWS) {
             w.qtRenderDetail({ id: 'g1', title: 'G', status: 'group', comprised_of: ['a1'], _sourceFile: 'todos.q1.todo.yaml' });
             const row = w.document.querySelector('#qt-detail-pane .qt-todo-buttons');
             const buttons = [...row.querySelectorAll('button')] as Win[];
-            assert.equal(buttons.length, 8, 'the two toggles, the four run buttons, the two group buttons');
-            assert.deepEqual(buttons.slice(6).map((b) => b.getAttribute('data-qt-group-item')), ['default', 'ask'], 'behind the four run buttons');
-            assert.match(buttons[6].title, /^Queue as group in the default run \(default@default\)/);
-            assert.match(buttons[7].title, /^Queue as group with options: .* asks the quest, run and free session/);
-            posted.length = 0;
-            buttons[6].click();
-            assert.deepEqual(posted.find((m) => m.type === 'qtQueueTodoGroup'), { type: 'qtQueueTodoGroup', questId: posted.find((m) => m.type === 'qtQueueTodoGroup').questId, todoId: 'g1', sourceFile: 'todos.q1.todo.yaml', defaultTarget: true });
+            assert.equal(buttons.length, 9, 'the two toggles, the four run buttons, Start process…, the two group buttons');
+            assert.ok(buttons[6].classList.contains('qt-start-process-btn'), 'Start process… behind the four run buttons (02b_rcy1c)');
+            assert.deepEqual(buttons.slice(7).map((b) => b.getAttribute('data-qt-group-item')), ['default', 'ask'], 'the group buttons last');
+            assert.match(buttons[7].title, /^Queue as group in the default run \(default@default\)/);
+            assert.match(buttons[8].title, /^Queue as group with options: .* asks the quest, run and free session/);
             posted.length = 0;
             buttons[7].click();
+            assert.deepEqual(posted.find((m) => m.type === 'qtQueueTodoGroup'), { type: 'qtQueueTodoGroup', questId: posted.find((m) => m.type === 'qtQueueTodoGroup').questId, todoId: 'g1', sourceFile: 'todos.q1.todo.yaml', defaultTarget: true });
+            posted.length = 0;
+            buttons[8].click();
             const asked = posted.find((m) => m.type === 'qtQueueTodoGroup');
             assert.deepEqual([asked.todoId, 'defaultTarget' in asked], ['g1', false], 'with options: the host asks');
         });

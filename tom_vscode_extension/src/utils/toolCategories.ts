@@ -28,7 +28,6 @@ export const CATEGORY_MAP: Record<string, string[]> = {
         'tomAi_setProcessState',
         'tomAi_listProcessRuns',
         'tomAi_createProcessRun',
-        'tomAi_selectProcessRun',
         'tomAi_deleteProcessRuns',
         'tomAi_resetProcess',
         'tomAi_getProcessStack',
@@ -39,6 +38,7 @@ export const CATEGORY_MAP: Record<string, string[]> = {
         'tomAi_writeProcess',
         'tomAi_decideGate',
         'tomAi_getTodoProcesses',
+        'tomAi_startProcess',
         'tomAi_setFlowStatus',
     ],
     'Diagnostics': [

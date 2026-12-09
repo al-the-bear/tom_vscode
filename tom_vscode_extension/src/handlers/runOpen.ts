@@ -1,6 +1,6 @@
 /**
  * A run's state chip in @TOM › RUNS opens that run (vscimpb209): its window brought to the front, the run selected
- * there — as tomAi_selectProcessRun does: the PROCESS view, the queue and the chat variables follow it — and what its
+ * there — as selecting it in the PROCESS view's Runs list does: the PROCESS view, the queue and the chat variables follow it — and what its
  * state points at opened: the question waiting there for *waiting for user*, else the queue editor on that run.
  *
  * - A run of this window: selected and shown here.

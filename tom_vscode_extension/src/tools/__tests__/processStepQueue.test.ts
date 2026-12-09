@@ -386,9 +386,11 @@ describe('a process step ends with its queue', () => {
         await drive();
         assert.equal((await confirmProcessAction('finish-process', undefined, '')).ok, true);
         assert.equal(store().state.completed, true);
-        // A phase move and another process, set by the tool.
-        assert.equal(JSON.parse(String(await SET_PROCESS_STATE_TOOL.execute({ process: 'cond' } as never))).ok, true);
-        assert.equal(JSON.parse(String(await SET_PROCESS_STATE_TOOL.execute({ phase: 'pre' } as never))).ok, true);
+        // Another process, set in the view (the finished one is in progress no more), and a phase move by the tool
+        // (the todo's process now the quest's only one in progress).
+        assert.equal(store().apply({ process: 'cond' }, 'user').ok, true);
+        const moved = JSON.parse(String(await SET_PROCESS_STATE_TOOL.execute({ phase: 'pre' } as never)));
+        assert.equal(moved.ok, true, JSON.stringify(moved));
         assert.deepEqual(custom(), { ...expected, TODO: '_ai/quests/q1/todos.q1.todo.yaml/a1_x' });
         for (const k of ['design', 'design-mode', 'TODO']) { chat.remove(k); }
         clearQueue();

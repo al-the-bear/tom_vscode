@@ -64,6 +64,8 @@ import { PromptQueueManager } from '../../managers/promptQueueManager.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { installProcessMoveMarkers, resetProcessRun } from '../../services/processActionService.js';
+import { START_PROCESS_TOOL } from '../process-start-tools.js';
+import { createTodo } from '../../managers/questTodoManager.js';
 import { CREATE_PROCESS_RUN_TOOL, LIST_PROCESS_RUNS_TOOL } from '../quest-process-tools.js';
 import { PROCESS_SUBJECT_VARIABLE, declaresProcessSubject, parseProcessYaml, subjectContextLines } from '../../utils/processDefinition.js';
 import { chatRunOptions } from '../../utils/chatPanelRuns.js';
@@ -164,26 +166,31 @@ describe('the run\'s subject (process-subject)', () => {
     });
 
     test('PS-5: the preset with the run\'s name', async () => {
-        // A process declaring process-subject: the run's name; `subject` instead of it, answered.
-        let r = JSON.parse(await CREATE_PROCESS_RUN_TOOL.execute({ run: 'r5', process: 'des', select: false } as never));
+        // A lane runs no process; a process is started on a todo: declaring process-subject, it gets the lane's name,
+        // or the value given.
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const start = async (todoId: string, process: string, run: string, variables?: Record<string, string>): Promise<any> => {
+            createTodo(QUEST, { id: todoId, title: todoId, description: todoId, status: 'in-progress', priority: 'medium' } as never);
+            assert.equal(JSON.parse(await CREATE_PROCESS_RUN_TOOL.execute({ run, select: false } as never)).ok, true);
+            return JSON.parse(await START_PROCESS_TOOL.execute({ todoId, process, run, ...(variables ? { variables } : {}) } as never));
+        };
+        assert.equal(JSON.parse(await CREATE_PROCESS_RUN_TOOL.execute({ run: 'r4', process: 'des', select: false } as never)).code, 'processOnTodo');
+        let r = await start('t5', 'des', 'r5');
         assert.equal(r.ok, true, JSON.stringify(r));
-        assert.equal(r.subject, 'r5');
+        assert.equal(r.variables[PROCESS_SUBJECT_VARIABLE], 'r5');
         assert.equal(store().subjectOf('r5'), 'r5');
-        r = JSON.parse(await CREATE_PROCESS_RUN_TOOL.execute({ run: 'r6', process: 'des', select: false, subject: 'Revision 2 of tom_specs' } as never));
-        assert.equal(r.subject, 'Revision 2 of tom_specs');
+        r = await start('t6', 'des', 'r6', { [PROCESS_SUBJECT_VARIABLE]: 'Revision 2 of tom_specs' });
+        assert.equal(r.variables[PROCESS_SUBJECT_VARIABLE], 'Revision 2 of tom_specs');
         assert.equal(store().subjectOf('r6'), 'Revision 2 of tom_specs');
-        assert.match(CREATE_PROCESS_RUN_TOOL.description, /gets it preset with the run's name/);
-        // A process without the declaration: nothing; a subject refused, naming runParameters, and no run made.
-        r = JSON.parse(await CREATE_PROCESS_RUN_TOOL.execute({ run: 'r7', process: 'plain', select: false } as never));
+        assert.match(START_PROCESS_TOOL.description, /`process-subject` preset with the lane's name when declared and not given/);
+        // A process without the declaration: nothing; a subject refused, naming its runParameters, nothing written.
+        r = await start('t7', 'plain', 'r7');
         assert.equal(r.ok, true);
-        assert.equal(r.subject, undefined);
+        assert.equal(r.variables, undefined);
         assert.equal(store().subjectOf('r7'), undefined);
-        r = JSON.parse(await CREATE_PROCESS_RUN_TOOL.execute({ run: 'r8', process: 'plain', select: false, subject: 'x' } as never));
-        assert.equal(r.ok, false);
-        assert.match(r.error, /does not declare process-subject in its runParameters/);
-        assert.equal(store().runs().some((x) => x.run === 'r8'), false, 'nothing created');
-        r = JSON.parse(await CREATE_PROCESS_RUN_TOOL.execute({ run: 'r8', select: false, subject: 'x' } as never));
-        assert.equal(r.ok, false, 'no process: no subject');
+        r = await start('t8', 'plain', 'r8', { [PROCESS_SUBJECT_VARIABLE]: 'x' });
+        assert.deepEqual([r.ok, r.code], [false, 'undeclaredVariable']);
+        assert.match(r.error, /declares no variable "process-subject" \(its runParameters: design\)/);
         // A run with no process gets nothing; setting a declaring process on it presets it.
         assert.equal(store().createRun('r9', undefined, 'user', false).ok, true);
         assert.equal(store().subjectOf('r9'), undefined);

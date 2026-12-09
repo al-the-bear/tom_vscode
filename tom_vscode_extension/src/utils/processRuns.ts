@@ -117,6 +117,23 @@ export function runNameError(name: string, opts: { releaseStart?: boolean } = {}
     return null;
 }
 
+/**
+ * Why a process may not run in lane `run`, or null when it may (tomAi_startProcess, 02b_rcy1c): `default` runs no
+ * process, a lane named `rel-…` is only the release start's (in its own form), and the name must be a run name. A
+ * standard lane other than `default` (`planning`, `quest-keeper`, `quest-master`) may run one.
+ */
+export function processLaneError(run: string, opts: { releaseStart?: boolean } = {}): string | null {
+    if (normalizeRun(run) === DEFAULT_RUN) { return DEFAULT_RUN_NO_PROCESS; }
+    if (!RUN_NAME.test(run)) {
+        return `"${run}" is no lane name: letters, digits, "_" and "-", starting with a letter or digit, at most 64 characters`;
+    }
+    if (run.startsWith(RELEASE_RUN_PREFIX)) {
+        if (!opts.releaseStart) { return `the lane "${run}" is a release lane: only the release start (tomAi_startRelease) runs a process there`; }
+        if (!parseReleaseRunName(run)) { return `"${run}" is no release lane: rel-<product>-<major>_<minor>_<patch>`; }
+    }
+    return null;
+}
+
 /** `run` as a run to read or write: an empty one is `default`. */
 export function normalizeRun(run: string | undefined | null): string {
     const r = (run ?? '').trim();

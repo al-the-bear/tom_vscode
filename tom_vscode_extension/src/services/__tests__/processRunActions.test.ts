@@ -3,7 +3,7 @@
  *
  *   RA-1 a new run's name: not empty, the run-name rules (`default` reserved), not a run the quest has
  *   RA-2 a click on a run selects it; on the current one it changes nothing
- *   RA-3 +: the name, then the process (none yet first, then the processes); either dismissed creates nothing;
+ *   RA-3 +: the name, then the lane is created (a lane runs no process: none is asked); dismissed creates nothing;
  *        a name the input box let through but the rules refuse is refused again
  *   RA-4 trash: the runs but `default` to choose from; nothing chosen or not confirmed deletes nothing; the
  *        confirmation names the runs and, when it is among them, this window's run; only `default`: refused
@@ -27,21 +27,18 @@ function fakeStore(runs: RunListEntry[], sessions: string[] = []): RunStorePort 
         deleteRunSessions: (r) => { calls.push(`delete sessions of ${r.join(',')}`); return sessions; },
         calls,
         runs: () => runs,
-        processes: () => [{ id: 'main', name: 'Main' }, { id: 'change', name: '' }, { id: 'design', name: 'Design', subject: true }],
         selectRun: (run) => { calls.push(`select ${run}`); return { ok: true }; },
-        createRun: (run, process, subject) => { calls.push(`create ${run} ${process ?? '-'}${subject !== undefined ? ` subject=${subject}` : ''}`); return { ok: true }; },
+        createRun: (run) => { calls.push(`create ${run}`); return { ok: true }; },
         deleteRuns: (r) => { calls.push(`delete ${r.join(',')}`); return { ok: true }; },
     };
 }
 const entry = (run: string, current = false, process = 'main'): RunListEntry => ({ run, process, position: 'P1 › Plan', changed: '2026-11-11T07:00:00.000Z', current });
 
-function fakeUi(answers: { name?: string; process?: string | null; runs?: string[]; confirm?: boolean; subject?: string }): RunUiPort & { seen: Record<string, unknown>[] } {
+function fakeUi(answers: { name?: string; runs?: string[]; confirm?: boolean }): RunUiPort & { seen: Record<string, unknown>[] } {
     const seen: Record<string, unknown>[] = [];
     return {
         seen,
         inputRunName: async (validate) => { seen.push({ validate }); return answers.name; },
-        pickProcess: async (items) => { seen.push({ processes: items }); return answers.process; },
-        inputSubject: async (defaultValue) => { seen.push({ subjectDefault: defaultValue }); return answers.subject; },
         pickRuns: async (items) => { seen.push({ runs: items }); return answers.runs; },
         confirm: async (message, detail, button) => { seen.push({ message, detail, button }); return answers.confirm === true; },
     };
@@ -65,44 +62,18 @@ describe('the PROCESS view\'s run messages', () => {
         assert.deepEqual(selectRunAction(store, ''), { ok: false, error: 'no run named' });
     });
 
-    test('RA-3: create', async () => {
+    test('RA-3: create a lane', async () => {
         const store = fakeStore([entry('default', true)]);
-        const ui = fakeUi({ name: ' chg1 ', process: 'main' });
+        const ui = fakeUi({ name: ' chg1 ' });
         assert.deepEqual(await createRunAction(store, ui), { ok: true });
-        assert.deepEqual(store.calls, ['create chg1 main']);
+        assert.deepEqual(store.calls, ['create chg1'], 'a lane, no process');
+        assert.equal(ui.seen.length, 1, 'only the name is asked');
         const validate = ui.seen[0].validate as (v: string) => string | undefined;
         assert.equal(validate('default'), '"default" is a standard run: every quest has it already');
-        assert.deepEqual((ui.seen[1].processes as Array<{ id: string; label: string }>).map((i) => [i.id, i.label]),
-            [['', '— no process yet —'], ['main', 'Main'], ['change', 'change'], ['design', 'Design']]);
-        assert.equal(ui.seen.some((s) => 'subjectDefault' in s), false, 'a process without process-subject: no subject asked');
-    });
-
-    test('RA-3b: create with a subject (vscimpb156)', async () => {
-        // A process that declares process-subject: the run's name offered as the editable default.
-        let store = fakeStore([entry('default', true)]);
-        let ui = fakeUi({ name: ' chg2 ', process: 'design', subject: 'Revision of tom_specs' });
-        assert.deepEqual(await createRunAction(store, ui), { ok: true });
-        assert.deepEqual(ui.seen.find((s) => 'subjectDefault' in s), { subjectDefault: 'chg2' });
-        assert.deepEqual(store.calls, ['create chg2 design subject=Revision of tom_specs']);
-        // An empty answer keeps the run's name.
-        store = fakeStore([entry('default', true)]);
-        ui = fakeUi({ name: 'chg3', process: 'design', subject: '  ' });
-        await createRunAction(store, ui);
-        assert.deepEqual(store.calls, ['create chg3 design subject=chg3']);
-        // Dismissed: nothing is created.
-        store = fakeStore([entry('default', true)]);
-        ui = fakeUi({ name: 'chg4', process: 'design' });
-        assert.equal(await createRunAction(store, ui), undefined);
-        assert.deepEqual(store.calls, []);
-        // No process yet: no subject asked.
-        const none = fakeStore([entry('default', true)]);
-        assert.deepEqual(await createRunAction(none, fakeUi({ name: 'chg2', process: null })), { ok: true });
-        assert.deepEqual(none.calls, ['create chg2 -'], 'none yet');
         const dismissed = fakeStore([entry('default', true)]);
         assert.equal(await createRunAction(dismissed, fakeUi({ name: undefined })), undefined);
-        assert.equal(await createRunAction(dismissed, fakeUi({ name: 'chg3', process: undefined })), undefined);
         assert.deepEqual(dismissed.calls, [], 'dismissed: nothing created');
-        assert.deepEqual(await createRunAction(dismissed, fakeUi({ name: 'default', process: 'main' })), { ok: false, error: '"default" is a standard run: every quest has it already' });
+        assert.deepEqual(await createRunAction(dismissed, fakeUi({ name: 'default' })), { ok: false, error: '"default" is a standard run: every quest has it already' });
     });
 
     test('RA-4: delete', async () => {

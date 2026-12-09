@@ -2,9 +2,8 @@
  * The PROCESS view's run list (vscimpb42): what its messages do.
  *
  *   selectRun {run}  — work on that run in this window (ProcessStateStore.selectRun)
- *   createRun        — a name (the run-name rules, not taken), then a process (optional), then
- *                      — for a process that declares `process-subject` — the subject, the run's name
- *                      as its editable default (vscimpb156); then the run is created and selected
+ *   createRun        — a name (the run-name rules, not taken); the lane is created and selected (a
+ *                      lane has no process: a process is started on a todo, Start process…)
  *   deleteRuns       — a multi-select of the runs except `default`, a confirmation, then they go;
  *                      their sessions (`<session>@<run>`) are offered for deletion after
  *
@@ -19,7 +18,7 @@ export interface RunListEntry {
     run: string;
     process: string;
     position: string;
-    /** When its state file was last written (ISO), null when never. */
+    /** When a todo process of the lane last moved (ISO), null when none did. */
     changed: string | null;
     current: boolean;
 }
@@ -29,11 +28,9 @@ export type RunActionResult = { ok: true } | { ok: false; error: string };
 /** What the actions need of the process store. */
 export interface RunStorePort {
     runs(): RunListEntry[];
-    /** The processes a new run may follow (valid definitions); `subject`: it declares `process-subject` in its runParameters. */
-    processes(): Array<{ id: string; name: string; subject?: boolean }>;
     selectRun(run: string): RunActionResult;
-    /** `subject`: what the run works on (its `process-subject`); unset: the run's name, as the store presets it. */
-    createRun(run: string, process: string | undefined, subject?: string): RunActionResult;
+    /** A new lane (no process), selected in the window. */
+    createRun(run: string): RunActionResult;
     deleteRuns(runs: readonly string[]): RunActionResult;
     /** The sessions the runs use (`<session>@<run>`). */
     runSessions(runs: readonly string[]): string[];
@@ -45,10 +42,6 @@ export interface RunStorePort {
 export interface RunUiPort {
     /** The new run's name; `validate` answers why a value cannot be taken. */
     inputRunName(validate: (value: string) => string | undefined): Promise<string | undefined>;
-    /** The process the run follows: an id, `null` for none yet, undefined when dismissed. */
-    pickProcess(items: Array<{ id: string; label: string; description?: string }>): Promise<string | null | undefined>;
-    /** What the run works on, `defaultValue` (the run's name) offered for editing; undefined when dismissed. */
-    inputSubject(defaultValue: string): Promise<string | undefined>;
     /** The runs to delete (several). */
     pickRuns(items: Array<{ run: string; label: string; description: string }>): Promise<string[] | undefined>;
     /** A modal confirmation: true when `button` was clicked. */
@@ -78,30 +71,14 @@ export function selectRunAction(store: RunStorePort, run: string): RunActionResu
     return store.selectRun(run);
 }
 
-/**
- * The + button: a name, a process (optional), then — the process declares `process-subject` — the subject, the run's
- * name as its editable default (an empty answer keeps the name); then the run is created and selected. Dismissed at
- * any step: nothing happens.
- */
+/** The + button: a name; the lane is created and selected. Dismissed: nothing happens. */
 export async function createRunAction(store: RunStorePort, ui: RunUiPort): Promise<RunActionResult | undefined> {
     const taken = store.runs().map((r) => r.run);
     const name = await ui.inputRunName((value) => runNameInputError(value, taken));
     if (name === undefined) { return undefined; }
     const error = runNameInputError(name, taken);
     if (error) { return { ok: false, error }; }
-    const processes = store.processes();
-    const process = await ui.pickProcess([
-        { id: '', label: '— no process yet —', description: 'choose it later in the Process dropdown' },
-        ...processes.map((p) => ({ id: p.id, label: p.name || p.id, description: p.id })),
-    ]);
-    if (process === undefined) { return undefined; }
-    const run = name.trim();
-    if (process && processes.find((p) => p.id === process)?.subject) {
-        const subject = await ui.inputSubject(run);
-        if (subject === undefined) { return undefined; }
-        return store.createRun(run, process, subject.trim() || run);
-    }
-    return store.createRun(run, process || undefined);
+    return store.createRun(name.trim());
 }
 
 /** The trash button: the runs except `default` to choose from, a confirmation, then they are deleted. */
@@ -115,7 +92,7 @@ export async function deleteRunsAction(store: RunStorePort, ui: RunUiPort): Prom
     const button = picked.length === 1 ? 'Delete the run' : `Delete ${picked.length} runs`;
     const ok = await ui.confirm(
         `Delete ${picked.length === 1 ? `the run "${picked[0]}"` : `${picked.length} runs: ${picked.join(', ')}`}?`,
-        `Their state files go (process position, stack, records); nothing else of the quest changes.${current ? ` "${current}" is this window's run: the window goes back to "default".` : ''}`,
+        `The lanes go with their custom chat variables; a lane a todo's process in progress runs in is not deleted. Nothing else of the quest changes.${current ? ` "${current}" is this window's run: the window goes back to "default".` : ''}`,
         button,
     );
     if (!ok) { return undefined; }

@@ -104,9 +104,11 @@ import { EMPTY_PROCESS_STATE } from '../../utils/processDefinition.js';
 import { DEFAULT_RUN, isStandardRun, runNameError } from '../../utils/processRuns.js';
 import { processStateFile, runOfStateFile, runStateFileName } from '../../utils/legacyProcessStateFiles.js';
 import { createProcessTodo, lanesOfTodoProcesses, listTodoProcesses } from '../../managers/todoProcessPositions.js';
+import { createTodo } from '../../managers/questTodoManager.js';
+import { START_PROCESS_TOOL } from '../process-start-tools.js';
 import {
     CREATE_PROCESS_RUN_TOOL, DELETE_PROCESS_RUNS_TOOL, GET_PROCESS_STATE_TOOL, LIST_PROCESS_RUNS_TOOL,
-    SELECT_PROCESS_RUN_TOOL, SET_PROCESS_STATE_TOOL,
+    RESET_PROCESS_TOOL, SET_PROCESS_STATE_TOOL,
 } from '../quest-process-tools.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
@@ -149,6 +151,13 @@ const fileOf = (run: string): string => processStateFile(QDIR, QUEST, run);
 /** The todo processes of lane `run`. */
 const todosIn = (run: string) => listTodoProcesses(QUEST).filter((t) => t.run === run);
 /** Clear lane `run`'s shown process (its todo carries it no more): the lane may be deleted then. */
+/** A todo `id` of the quest, with process `process` started on it in lane `run` (tomAi_startProcess). */
+async function startOn(id: string, process: string, run: string): Promise<Json> {
+    createTodo(QUEST, { id, title: id, description: id, status: 'in-progress', priority: 'medium' } as never);
+    const r = await call(START_PROCESS_TOOL, { todoId: id, process, run });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    return r;
+}
 const clearLane = (run: string): void => { assert.equal((store().withRun(run, () => store().apply({ process: '' }, 'user')) as { ok: boolean }).ok, true); };
 const stepIn = (run: string): string => laneState(QUEST, run).step;
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -198,7 +207,7 @@ describe('process runs', () => {
         assert.deepEqual(store().runs().map((r) => r.run), ['b2', 'a1', DEFAULT_RUN, 'planning', 'quest-keeper', 'quest-master'], 'the standard lanes too, never moved last');
         assert.equal(laneState(QUEST, 'b2').step, 'build');
         const refused = store().deleteRuns(['a1']);
-        assert.match(!refused.ok ? refused.error : '', /"a1" is the lane of proc\d+_\S+ \(main\): reset that process first; nothing was deleted/);
+        assert.match(!refused.ok ? refused.error : '', /"a1" is the lane of proc\d+_\S+ \(main\), in progress: reset or finish that process first; nothing was deleted/);
         // No state file was written: the position is the todo's.
         assert.equal(fs.existsSync(fileOf('a1')), false);
         clean();
@@ -245,32 +254,44 @@ describe('process runs', () => {
         assert.equal(store().createRun('default', undefined, 'user').ok, false);
     });
 
-    test('RN-4: the tools', async () => {
+    test('RN-4: the tools take a todo; the lanes', async () => {
         clean();
-        const made = await withTiming('tomAi_createProcessRun:typical', () => call(CREATE_PROCESS_RUN_TOOL, { run: 'chg2', process: 'change', select: false }));
-        assert.equal(made.ok, true, JSON.stringify(made));
+        // A lane runs no process of its own: it is created alone.
+        const made = await withTiming('tomAi_createProcessRun:typical', () => call(CREATE_PROCESS_RUN_TOOL, { run: 'chg2', select: false }));
+        assert.deepEqual(made, { ok: true, run: 'chg2', selected: false });
         assert.equal((await call(CREATE_PROCESS_RUN_TOOL, { run: 'chg2' })).ok, false, 'a taken name');
-        assert.equal((await call(CREATE_PROCESS_RUN_TOOL, { run: 'chg3', process: 'nope' })).ok, false, 'an unknown process');
-        assert.equal(store().runs().some((r) => r.run === 'chg3') || todosIn('chg3').length > 0, false, 'nothing left behind');
+        assert.equal((await call(CREATE_PROCESS_RUN_TOOL, { run: 'chg3', process: 'change' })).code, 'processOnTodo');
+        assert.equal(store().runs().some((r) => r.run === 'chg3'), false, 'nothing created');
+        await startOn('t-chg2', 'change', 'chg2');
         const listed = await withTiming('tomAi_listProcessRuns:typical', () => call(LIST_PROCESS_RUNS_TOOL));
         assert.equal(listed.currentRun, DEFAULT_RUN);
         assert.deepEqual(listed.runs.map((r: Json) => r.run).sort(), ['chg2', DEFAULT_RUN, 'planning', 'quest-keeper', 'quest-master']);
-        const moved = await call(SET_PROCESS_STATE_TOOL, { run: 'chg2', step: 'build' });
-        assert.equal(moved.ok, true, JSON.stringify(moved));
-        assert.equal(moved.run, 'chg2');
+        const lane = listed.runs.find((r: Json) => r.run === 'chg2');
+        assert.deepEqual(lane.todos.map((t: Json) => [t.todoId, t.process, t.completed]), [['t-chg2', 'change', false]], 'the todos whose processes run in it');
+        assert.deepEqual([lane.queue, lane.shows], [{ staged: 0, pending: 0, sending: 0, error: 0, sent: 0 }, 't-chg2']);
+        assert.ok(Array.isArray(lane.sessions) && typeof lane.role === 'string');
+        // The tools take the todo; a `run` is a lane.
+        const moved = await call(SET_PROCESS_STATE_TOOL, { todoId: 't-chg2', step: 'build' });
+        assert.deepEqual([moved.ok, moved.todo, moved.run, moved.state.step], [true, 't-chg2', 'chg2', 'build']);
         assert.equal(store().currentRun, DEFAULT_RUN, 'not selected');
-        assert.equal(store().state.step, 'plan');
-        const read = await call(GET_PROCESS_STATE_TOOL, { run: 'chg2' });
-        assert.deepEqual([read.run, read.state.process, read.state.step], ['chg2', 'change', 'build']);
-        assert.equal((await call(GET_PROCESS_STATE_TOOL, {})).run, DEFAULT_RUN);
-        assert.equal((await call(GET_PROCESS_STATE_TOOL, { run: 'nope' })).ok, false);
-        assert.equal((await call(SET_PROCESS_STATE_TOOL, { run: 'nope', step: 'build' })).ok, false);
-        const selected = await withTiming('tomAi_selectProcessRun:typical', () => call(SELECT_PROCESS_RUN_TOOL, { run: 'chg2' }));
-        assert.deepEqual([selected.ok, selected.run, selected.state.step], [true, 'chg2', 'build']);
+        assert.equal(store().state.step, 'plan', 'the window\'s own stayed');
+        const read = await call(GET_PROCESS_STATE_TOOL, { todoId: 't-chg2' });
+        assert.deepEqual([read.todo, read.run, read.state.process, read.state.step], ['t-chg2', 'chg2', 'change', 'build']);
+        const isLane = await call(GET_PROCESS_STATE_TOOL, { run: 'chg2' });
+        assert.deepEqual([isLane.code, isLane.todos.map((t: Json) => t.todoId)], ['runIsLane', ['t-chg2']]);
+        assert.equal((await call(SET_PROCESS_STATE_TOOL, { run: 'chg2', step: 'build' })).code, 'runIsLane');
+        assert.equal((await call(GET_PROCESS_STATE_TOOL, { todoId: 'nope' })).code, 'unknownTodo');
+        // Two todos with a process in progress (default's and t-chg2): the todo must be named.
+        const required = await call(GET_PROCESS_STATE_TOOL, {});
+        assert.equal(required.code, 'todoRequired');
+        assert.deepEqual(required.todos.map((t: Json) => t.todoId).sort(), [todosIn(DEFAULT_RUN)[0].todoId, 't-chg2'].sort());
+        // Deleting a lane a process in progress runs in: refused, naming the todo.
         assert.equal((await call(DELETE_PROCESS_RUNS_TOOL, { runs: ['default'] })).ok, false);
         assert.equal((await call(DELETE_PROCESS_RUNS_TOOL, { runs: ['planning', 'chg2'] })).ok, false, 'a standard run refuses the whole call');
-        assert.equal((await call(DELETE_PROCESS_RUNS_TOOL, { runs: ['chg2'] })).ok, false, 'its todo\'s process names it');
-        assert.equal((await call(SET_PROCESS_STATE_TOOL, { run: 'chg2', process: '' })).ok, true);
+        const inUse = await call(DELETE_PROCESS_RUNS_TOOL, { runs: ['chg2'] });
+        assert.deepEqual([inUse.ok, inUse.code, inUse.todos], [false, 'laneInUse', ['t-chg2']]);
+        const reset = await call(RESET_PROCESS_TOOL, { todoId: 't-chg2', mode: 'run' });
+        assert.deepEqual([reset.ok, reset.todo, reset.run], [true, 't-chg2', 'chg2'], JSON.stringify(reset));
         const deleted = await withTiming('tomAi_deleteProcessRuns:typical', () => call(DELETE_PROCESS_RUNS_TOOL, { runs: ['chg2'] }));
         assert.deepEqual([deleted.ok, deleted.deleted, deleted.currentRun], [true, ['chg2'], DEFAULT_RUN]);
     });
@@ -311,24 +332,24 @@ describe('process runs', () => {
     test('RN-7: the PROCESS view\'s run messages', async () => {
         clean();
         const asked: Json[] = [];
-        let answer: { name?: string; process?: string | null; runs?: string[]; confirm?: boolean } = {};
+        let answer: { name?: string; runs?: string[]; confirm?: boolean } = {};
         let validate: ((v: string) => string | undefined) | undefined;
         const ui: RunUiPort = {
             inputRunName: async (v) => { validate = v; return answer.name; },
-            pickProcess: async (items) => { asked.push({ processes: items.map((i) => i.id) }); return answer.process; },
-            inputSubject: async (defaultValue) => { asked.push({ subjectDefault: defaultValue }); return defaultValue; },
             pickRuns: async (items) => { asked.push({ runs: items.map((i) => i.run) }); return answer.runs; },
             confirm: async (message) => { asked.push({ confirm: message }); return answer.confirm === true; },
         };
         const live = liveRunStore(store());
-        // +: a name, a process, created and selected.
-        answer = { name: 'chg7', process: 'change' };
+        // +: a name; the lane is created and selected (it runs no process: one starts on a todo).
+        answer = { name: 'chg7' };
         assert.deepEqual(await handleRunMessage({ type: 'createRun' }, live, ui), { handled: true, result: { ok: true } });
-        assert.deepEqual(asked.shift(), { processes: ['', 'change', 'main', 'sess'] }, 'none, then the processes');
+        assert.equal(asked.length, 0, 'only the name is asked');
         assert.equal(store().currentRun, 'chg7');
-        assert.equal(store().state.process, 'change');
-        // + without a process (its name checked against the runs there are); a dismissed picker creates nothing.
-        answer = { name: 'chg8', process: null };
+        assert.equal(store().state.process, '');
+        await startOn('t-chg7', 'change', 'chg7');
+        store().reload();
+        assert.equal(store().state.process, 'change', 'the lane shows the todo\'s process');
+        answer = { name: 'chg8' };
         assert.deepEqual((await handleRunMessage({ type: 'createRun' }, live, ui)), { handled: true, result: { ok: true } });
         asked.length = 0;
         assert.equal(validate!('default'), '"default" is a standard run: every quest has it already');
@@ -336,7 +357,7 @@ describe('process runs', () => {
         assert.match(validate!('bad name') ?? '', /no run name/);
         assert.equal(validate!('chg8'), undefined);
         assert.equal(store().state.process, '', 'no process yet');
-        answer = { name: 'chg9', process: undefined };
+        answer = { name: undefined };
         assert.deepEqual(await handleRunMessage({ type: 'createRun' }, live, ui), { handled: true, result: undefined });
         asked.length = 0;
         assert.deepEqual(store().runs().map((r) => r.run).sort(), ['chg7', 'chg8', 'default', 'planning', 'quest-keeper', 'quest-master']);
@@ -514,13 +535,13 @@ describe('process runs', () => {
 
     test('RN-11: two runs of one process', async () => {
         clean();
-        assert.equal((await call(CREATE_PROCESS_RUN_TOOL, { run: 'chgA', process: 'change', select: false })).ok, true);
-        assert.equal((await call(CREATE_PROCESS_RUN_TOOL, { run: 'chgB', process: 'change', select: false })).ok, true);
+        await startOn('t-a', 'change', 'chgA');
+        await startOn('t-b', 'change', 'chgB');
         assert.deepEqual([stepIn('chgA'), stepIn('chgB')], ['plan', 'plan'], 'both at the first position of change');
-        // The tools move one run.
-        assert.equal((await call(SET_PROCESS_STATE_TOOL, { run: 'chgA', step: 'build' })).ok, true);
+        // The tools move one todo's process.
+        assert.equal((await call(SET_PROCESS_STATE_TOOL, { todoId: 't-a', step: 'build' })).ok, true);
         assert.deepEqual([stepIn('chgA'), stepIn('chgB')], ['build', 'plan']);
-        assert.equal((await call(GET_PROCESS_STATE_TOOL, { run: 'chgB' })).state.step, 'plan');
+        assert.equal((await call(GET_PROCESS_STATE_TOOL, { todoId: 't-b' })).state.step, 'plan');
         // The PROCESS view moves the run it has selected: chgB's Skip, then chgA stays.
         assert.equal(store().selectRun('chgB').ok, true);
         assert.equal(store().move('skip', undefined, 'user').ok, true);
@@ -545,7 +566,8 @@ describe('process runs', () => {
         const refused = store().apply({ process: 'main' }, 'user');
         assert.match(String((refused as { error?: string }).error), /the run "default" runs no process: create a new run to run a process/);
         const tool = JSON.parse(await SET_PROCESS_STATE_TOOL.execute({ process: 'main' }) as string);
-        assert.match(tool.error, /runs no process[\s\S]*tomAi_createProcessRun/);
+        assert.equal(tool.code, 'todoRequired', 'no todo carries a process: start one with tomAi_startProcess');
+        assert.match(tool.error, /tomAi_startProcess/);
         const nested = store().startNested('subprocess', 'change', 'go-on', 'user');
         assert.match(String((nested as { error?: string }).error), /runs no process/, 'nothing nests on default');
         // A run state file from before processes ran on todos is not read (02b_rcy2's migration moves it into a todo).

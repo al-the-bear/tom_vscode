@@ -13,8 +13,11 @@
  * moves only the running one (quest-process-tools.ts).
  */
 
-import { getTodoProcessStack, liveTodoProcessModeDeps, resolveTodoProcess, type TodoModeInput, type TodoProcessModeDeps } from './todoProcessMode';
-import { TODO_PROCESS_PARAMS } from './quest-process-tools';
+import { getTodoProcessStack, liveTodoProcessModeDeps, viewKey, type TodoModeInput, type TodoProcessModeDeps, type TodoProcessView } from './todoProcessMode';
+import { TODO_PROCESS_PARAMS, targetOf } from './quest-process-tools';
+
+/** Which todo the stack tools work on. */
+const TODO_NOTE = ' The todo: `todoId` (and `process`), default the calling queue item\'s todo, else the quest\'s only todo with a process in progress (`todoRequired` else); `run` is refused (`runIsLane`).';
 import type { SharedToolDefinition } from './shared-tool-registry';
 import type { LevelPosition, ProcessDefinition, ProcessState, ProcessChangeResult, NestedFollowUp, NestedKind } from '../utils/processDefinition';
 import { positionText } from '../utils/processActionPrompt';
@@ -35,6 +38,26 @@ export interface ProcessStackDeps {
     stepRunning(): boolean;
     /** Show the running step's suggestions now (the process branching editor). */
     showSuggestions(): void;
+    /** Do `fn` on a todo's process (the store on that todo's entry); unset in a test without todos. */
+    withTodoProcess?<T extends object>(key: { quest: string; todoId: string; process: string; owner?: string }, fn: () => T): T | { ok: false; error: string };
+}
+
+/**
+ * `body` on the todo process the input names (tools/todoProcessMode.ts: `todoId`, the calling item's, the quest's only
+ * one; `run` refused), the store on that todo; the refusal when there is none to work on.
+ */
+function onTodoProcess(deps: ProcessStackDeps, todoDeps: TodoProcessModeDeps | undefined, input: TodoModeInput, body: (view: TodoProcessView | undefined) => string): string {
+    const target = targetOf(todoDeps, input);
+    if ('refused' in target) { return target.refused; }
+    const view = target.view;
+    if (!view || !deps.withTodoProcess) { return body(view); }
+    const r = deps.withTodoProcess(viewKey(view), () => ({ text: body(view) }));
+    return 'text' in r ? r.text : json(r);
+}
+
+/** What an answer names of the todo process it is about. */
+function todoOf(view: TodoProcessView | undefined): Record<string, unknown> {
+    return view ? { todo: view.todo, process: view.process, ...(view.owner ? { owner: view.owner } : {}), run: view.run } : {};
 }
 
 const json = (v: unknown): string => JSON.stringify(v, null, 2);
@@ -47,13 +70,18 @@ function where(deps: ProcessStackDeps, level: ProcessState): string {
 // ---- tomAi_getProcessStack ---------------------------------------------------
 
 export async function getProcessStackImpl(deps: ProcessStackDeps, input: TodoModeInput = {}, todoDeps?: TodoProcessModeDeps): Promise<string> {
-    // A todo's process driven by a process item (04_cex4): `todoId`, or the calling process item's own.
-    const todoView = resolveTodoProcess(todoDeps, input);
-    if (todoView) { return json(getTodoProcessStack(todoView)); }
+    const target = targetOf(todoDeps, input);
+    // A todo's process driven by a process item (04_cex4): its levels, the item and its hold.
+    if (!('refused' in target) && target.view?.queuedBy) { return json(getTodoProcessStack(target.view)); }
+    return onTodoProcess(deps, todoDeps, input, (view) => stackBody(deps, view));
+}
+
+function stackBody(deps: ProcessStackDeps, view: TodoProcessView | undefined): string {
     const levels = deps.levels();
     return json({
         ok: true,
-        quest: deps.activeQuest(),
+        quest: view?.quest ?? deps.activeQuest(),
+        ...todoOf(view),
         levels: levels.map((l, i) => ({
             level: i,
             running: i === levels.length - 1,
@@ -84,8 +112,8 @@ export const GET_PROCESS_STACK_TOOL: SharedToolDefinition<TodoModeInput> = {
         'or branch started from the step of the level below, which waits for it; the last one runs. Per level: kind, process, ' +
         'phase / step / sub-step with iterations, the position as text, the step it was started from, its follow-up (what that ' +
         'step does when it ends) and start time, inputs, outputs, outputs handed back to it, open suggestions. Read-only; ' +
-        'tomAi_getProcessState {level} gives one level\'s context. A todo\'s process driven by a process item: `todoId` (default ' +
-        'inside a prompt of the item) answers its levels, `queuedBy` and the `item`.',
+        'tomAi_getProcessState {level} gives one level\'s context. A process a process item drives answers its levels, `queuedBy` ' +
+        'and the `item`.' + TODO_NOTE,
     tags: ['process', 'quest', 'tom-ai-chat'],
     readOnly: true,
     inputSchema: { type: 'object', properties: { ...TODO_PROCESS_PARAMS } },
@@ -94,15 +122,20 @@ export const GET_PROCESS_STACK_TOOL: SharedToolDefinition<TodoModeInput> = {
 
 // ---- tomAi_listSubprocessCandidates -----------------------------------------
 
-export async function listSubprocessCandidatesImpl(deps: ProcessStackDeps): Promise<string> {
+export async function listSubprocessCandidatesImpl(deps: ProcessStackDeps, input: TodoModeInput = {}, todoDeps?: TodoProcessModeDeps): Promise<string> {
+    return onTodoProcess(deps, todoDeps, input, (view) => candidatesBody(deps, view));
+}
+
+function candidatesBody(deps: ProcessStackDeps, view: TodoProcessView | undefined): string {
     const levels = deps.levels();
     const top = levels[levels.length - 1];
     const def = top?.process ? deps.definitions().get(top.process) ?? null : null;
-    if (!def) { return json({ ok: false, error: 'the quest has no process running' }); }
+    if (!def) { return json({ ok: false, error: 'the todo has no process running' }); }
     const suggested = (top.suggestions ?? []).map((x) => ({ kind: x.kind, process: x.process, reason: x.reason, ...(x.followUp ? { followUp: x.followUp } : {}) }));
     const cards = branchingCards(def, top, deps.definitions(), positionText, suggested);
     return json({
         ok: true,
+        ...todoOf(view),
         step: positionText(def, top),
         candidates: cards.map((c) => ({
             kind: c.kind, process: c.process, name: c.name, summary: c.summary,
@@ -117,28 +150,33 @@ export async function listSubprocessCandidatesImpl(deps: ProcessStackDeps): Prom
     });
 }
 
-export const LIST_SUBPROCESS_CANDIDATES_TOOL: SharedToolDefinition<Record<string, never>> = {
+export const LIST_SUBPROCESS_CANDIDATES_TOOL: SharedToolDefinition<TodoModeInput> = {
     name: 'tomAi_listSubprocessCandidates',
     displayName: 'List Subprocess Candidates',
     description:
         'The processes the running step may start — its `subprocesses:` (a level that hands a result back) and `branches:` ' +
         '(hands nothing back); closed lists, nothing else starts from it. Each with kind, name, summary, the step\'s description of ' +
         'it, where it starts, the inputs the step fills, and whether it was suggested already. What tomAi_suggestSubprocess picks ' +
-        'from. Read-only.',
+        'from. Read-only.' + TODO_NOTE,
     tags: ['process', 'quest', 'tom-ai-chat'],
     readOnly: true,
-    inputSchema: { type: 'object', properties: {} },
-    execute: async () => listSubprocessCandidatesImpl(liveDeps()),
+    inputSchema: { type: 'object', properties: { ...TODO_PROCESS_PARAMS } },
+    execute: async (input) => listSubprocessCandidatesImpl(liveDeps(), input ?? {}, liveTodoProcessModeDeps()),
 };
 
 // ---- tomAi_suggestSubprocess --------------------------------------------------
 
-export interface SuggestSubprocessInput {
+export interface SuggestSubprocessInput extends TodoModeInput {
     suggestions: Array<{ process: string; kind?: NestedKind; reason: string; followUp?: NestedFollowUp }>;
 }
 
-export async function suggestSubprocessImpl(deps: ProcessStackDeps, input: SuggestSubprocessInput): Promise<string> {
-    const list = Array.isArray(input?.suggestions) ? input.suggestions : [];
+export async function suggestSubprocessImpl(deps: ProcessStackDeps, input: SuggestSubprocessInput, todoDeps?: TodoProcessModeDeps): Promise<string> {
+    const { suggestions, ...which } = input ?? ({} as SuggestSubprocessInput);
+    return onTodoProcess(deps, todoDeps, which, (view) => suggestBody(deps, view, suggestions));
+}
+
+function suggestBody(deps: ProcessStackDeps, view: TodoProcessView | undefined, suggestions: SuggestSubprocessInput['suggestions']): string {
+    const list = Array.isArray(suggestions) ? suggestions : [];
     const result = deps.suggest(list);
     if (!result.ok) { return json(result); }
     // USER NOTIFICATIONS / NOTIFICATIONS (vscimpb170): the branching editor waits for the user.
@@ -147,6 +185,7 @@ export async function suggestSubprocessImpl(deps: ProcessStackDeps, input: Sugge
     if (!running) { deps.showSuggestions(); }
     return json({
         ok: true,
+        ...todoOf(view),
         suggestions: result.state.suggestions ?? [],
         shown: running
             ? 'when the step\'s queue items are done: the process branching editor opens then, and the step\'s move waits for the user\'s choice'
@@ -164,7 +203,7 @@ export const SUGGEST_SUBPROCESS_TOOL: SharedToolDefinition<SuggestSubprocessInpu
         'as the LAST thing of the step, never in the middle. Answers at once and starts nothing: the suggestions are kept with ' +
         'the step; once the step\'s queue items are done the process branching editor opens and the step\'s move waits for the ' +
         'user, who starts one or dismisses them. A process suggested again replaces its earlier suggestion; one the step does ' +
-        'not list is refused.',
+        'not list is refused.' + TODO_NOTE,
     tags: ['process', 'quest', 'tom-ai-chat'],
     readOnly: false,
     // Starts nothing: a note for the user, visible in the PROCESS view.
@@ -187,14 +226,20 @@ export const SUGGEST_SUBPROCESS_TOOL: SharedToolDefinition<SuggestSubprocessInpu
                     },
                 },
             },
+            ...TODO_PROCESS_PARAMS,
         },
     },
-    execute: async (input) => suggestSubprocessImpl(liveDeps(), input),
+    execute: async (input) => suggestSubprocessImpl(liveDeps(), input, liveTodoProcessModeDeps()),
 };
 
 // ---- tomAi_getSubprocessRuns --------------------------------------------------
 
-export async function getSubprocessRunsImpl(deps: ProcessStackDeps, input: { level?: number; all?: boolean } = {}): Promise<string> {
+export async function getSubprocessRunsImpl(deps: ProcessStackDeps, input: { level?: number; all?: boolean } & TodoModeInput = {}, todoDeps?: TodoProcessModeDeps): Promise<string> {
+    const { level, all, ...which } = input;
+    return onTodoProcess(deps, todoDeps, which, (view) => subprocessRunsBody(deps, view, { level, all }));
+}
+
+function subprocessRunsBody(deps: ProcessStackDeps, view: TodoProcessView | undefined, input: { level?: number; all?: boolean }): string {
     const levels = deps.levels();
     const index = resolveLevelIndex(levels.length, input.level);
     if (typeof index !== 'number') { return json({ ok: false, error: index.error }); }
@@ -207,6 +252,7 @@ export async function getSubprocessRunsImpl(deps: ProcessStackDeps, input: { lev
     };
     return json({
         ok: true,
+        ...todoOf(view),
         level: index,
         process: level.process,
         step: def ? positionText(def, level) : level.step,
@@ -222,14 +268,14 @@ export async function getSubprocessRunsImpl(deps: ProcessStackDeps, input: { lev
     });
 }
 
-export const GET_SUBPROCESS_RUNS_TOOL: SharedToolDefinition<{ level?: number; all?: boolean }> = {
+export const GET_SUBPROCESS_RUNS_TOOL: SharedToolDefinition<{ level?: number; all?: boolean } & TodoModeInput> = {
     name: 'tomAi_getSubprocessRuns',
     displayName: 'Get Subprocess Runs',
     description:
         'The subprocesses and branches started from a level of the quest\'s process stack (`level`: 0 the bottom, -1 the running ' +
         'level and the default), from its current step and iteration (`all: true`: from every step): finished or aborted, when, ' +
         'the follow-up chosen, where an aborted one was left, the outputs a finished subprocess handed back — so a step run ' +
-        'again can work their results in. Read-only.',
+        'again can work their results in. Read-only.' + TODO_NOTE,
     tags: ['process', 'quest', 'tom-ai-chat'],
     readOnly: true,
     inputSchema: {
@@ -237,9 +283,10 @@ export const GET_SUBPROCESS_RUNS_TOOL: SharedToolDefinition<{ level?: number; al
         properties: {
             level: { type: 'number', description: '0 the bottom, -1 the top (default), -2 the one below it.' },
             all: { type: 'boolean', description: 'Every step of the level, not only the current one.' },
+            ...TODO_PROCESS_PARAMS,
         },
     },
-    execute: async (input) => getSubprocessRunsImpl(liveDeps(), input ?? {}),
+    execute: async (input) => getSubprocessRunsImpl(liveDeps(), input ?? {}, liveTodoProcessModeDeps()),
 };
 
 // ---- Live wiring ---------------------------------------------------------------
@@ -257,6 +304,7 @@ function liveDeps(): ProcessStackDeps {
         levels: () => store().levels,
         definitions: () => store().definitions(),
         suggest: (input) => store().suggest(input, 'anthropic'),
+        withTodoProcess: (key, fn) => store().withTodoProcess(key, fn),
         stepRunning: () => {
             try {
                 // eslint-disable-next-line @typescript-eslint/no-require-imports

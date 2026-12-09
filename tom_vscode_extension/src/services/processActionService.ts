@@ -16,6 +16,7 @@
 
 import * as vscode from 'vscode';
 
+import type { TodoProcessKey } from '../managers/todoProcessPositions';
 import { ProcessStateStore } from '../managers/processStateStore';
 import type { ProcessRun } from './processRunContext';
 import { DEFAULT_RUN, normalizeRun } from '../utils/processRuns';
@@ -341,21 +342,24 @@ export type ProcessResetOutcome =
  * naming what is reset; Cancel changes nothing. The run's open process-move
  * markers go with it (its prompts stay in the queue).
  */
-export async function resetProcessRun(mode: ProcessResetMode, run?: string, opts: { confirm?: boolean; source?: ChangeSource } = {}): Promise<ProcessResetOutcome> {
+export async function resetProcessRun(mode: ProcessResetMode, run?: string, opts: { confirm?: boolean; source?: ChangeSource; todo?: TodoProcessKey } = {}): Promise<ProcessResetOutcome> {
     const store = await ProcessStateStore.ready;
     let queue: PromptQueueManager | undefined;
     try { queue = PromptQueueManager.instance; } catch { queue = undefined; }
     const runName = normalizeRun(run ?? store.currentRun);
-    const scope = inRun(store, runName, () => store.markerScope);
+    // A named todo's process (tomAi_resetProcess), else the one the lane shows (the PROCESS view's buttons).
+    const scope = opts.todo
+        ? { todoId: opts.todo.todoId, process: opts.todo.process, ...(opts.todo.owner ? { owner: opts.todo.owner } : {}) }
+        : inRun(store, runName, () => store.markerScope);
     const markers = queue ? openMarkerIds(queue.items, store.activeQuest, runName, scope).length : 0;
-    const plan = store.resetPlan(mode, runName, markers);
+    const plan = store.resetPlan(mode, runName, markers, opts.todo);
     if ('ok' in plan) { return plan; }
     if (opts.confirm) {
         const dialog = processResetConfirmation(plan);
         const picked = await vscode.window.showWarningMessage(dialog.message, { modal: true, detail: dialog.detail }, dialog.confirm);
         if (picked !== dialog.confirm) { return { ok: false, error: 'cancelled', cancelled: true }; }
     }
-    const result = store.resetRun(plan, opts.source ?? 'user');
+    const result = store.resetRun(plan, opts.source ?? 'user', opts.todo);
     if (!result.ok) { return result; }
     const markersRemoved = queue ? queue.dropProcessMoveMarkers(store.activeQuest, `${mode === 'run' ? 'Reset Run' : 'Reset Process'}`, runName, scope) : 0;
     return { ok: true, mode, run: runName, lines: processResetLines(plan), markersRemoved, plan };

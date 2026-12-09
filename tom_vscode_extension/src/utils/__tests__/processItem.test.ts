@@ -197,8 +197,11 @@ describe('the process item', () => {
         };
         const calls: string[] = [];
         let caller: ReturnType<TodoProcessModeDeps['caller']> = { itemId: 'a', processItem: { id: 'a', todo: 't1', process: 'gated' } };
+        let open = [{ todoId: 't1', process: 'gated', run: 'r1', position: 'a › g' }, { todoId: 't2', process: 'gated', run: 'r1', position: 'a › s1' }];
         const deps: TodoProcessModeDeps = {
             caller: () => caller,
+            windowQuest: () => 'q',
+            inProgress: () => open,
             todo: (ref) => (entries[ref] ? { quest: 'q', id: ref, entries: entries[ref] } : undefined),
             item: (id) => (id === 'a' ? { status: 'todo-blocked', hold: 'ask-user: the gate to decide' } : undefined),
             definition: (id) => DEFS.get(id),
@@ -209,8 +212,23 @@ describe('the process item', () => {
         const own = resolveTodoProcess(deps, {});
         const read = getTodoProcessState(deps, own!, undefined);
         assert.deepEqual([read.todo, read.queuedBy, (read.item as { hold: string }).hold], ['t1', 'a', 'ask-user: the gate to decide'], 'the caller\'s item by default');
-        assert.equal(resolveTodoProcess(deps, { run: 'r1' }), undefined, 'a run named: the run mode');
-        assert.equal((resolveTodoProcess(deps, { todoId: 't1', run: 'r1' }) as { code: string }).code, 'runAndTodo');
+        // A run is a lane: refused, naming the todos in it.
+        const lane = resolveTodoProcess(deps, { run: 'r1' }) as { code: string; todos: Array<{ todoId: string }>; error: string };
+        assert.deepEqual([lane.code, lane.todos.map((t) => t.todoId)], ['runIsLane', ['t1', 't2']]);
+        assert.match(lane.error, /t1 \(gated at a › g, lane r1\); t2/);
+        assert.equal((resolveTodoProcess(deps, { todoId: 't1', run: 'r1' }) as { code: string }).code, 'runIsLane');
+        // Outside a queue item: the quest's only todo with a process in progress, else `todoRequired`.
+        caller = undefined;
+        const required = resolveTodoProcess(deps, {}) as { code: string; todos: unknown[] };
+        assert.deepEqual([required.code, required.todos.length], ['todoRequired', 2]);
+        open = [open[1]];
+        assert.equal((resolveTodoProcess(deps, {}) as { todo: string }).todo, 't2', 'the only one');
+        open = [];
+        assert.match((resolveTodoProcess(deps, {}) as { error: string }).error, /no todo with a process in progress: start one with tomAi_startProcess/);
+        // A Proceed's prompt: the todo it runs for.
+        caller = { itemId: 'i9', processRun: { quest: 'q', todoId: 't2', process: 'gated' } };
+        assert.equal((resolveTodoProcess(deps, {}) as { todo: string }).todo, 't2');
+        caller = { itemId: 'a', processItem: { id: 'a', todo: 't1', process: 'gated' } };
         assert.equal((resolveTodoProcess(deps, { todoId: 't3' }) as { code: string }).code, 'processRequired');
         assert.deepEqual(setTodoProcessState(deps, own!, { decide: 'gate-passed' }), { ok: true, todo: 'q/t1', process: 'gated', decided: 'gate-passed', position: 'b › t' });
         caller = { itemId: 'child-1', processItem: { id: 'a', todo: 't1', process: 'gated' } };

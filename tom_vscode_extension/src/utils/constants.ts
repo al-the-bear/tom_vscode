@@ -68,7 +68,6 @@ export const AVAILABLE_LLM_TOOLS = [
     'tomAi_setProcessState',
     'tomAi_listProcessRuns',
     'tomAi_createProcessRun',
-    'tomAi_selectProcessRun',
     'tomAi_deleteProcessRuns',
     'tomAi_resetProcess',
     'tomAi_getProcessStack',
@@ -79,6 +78,7 @@ export const AVAILABLE_LLM_TOOLS = [
     'tomAi_writeProcess',
     'tomAi_decideGate',
     'tomAi_getTodoProcesses',
+    'tomAi_startProcess',
     'tomAi_setFlowStatus',
     // Memory
     'tomAi_readMemory',

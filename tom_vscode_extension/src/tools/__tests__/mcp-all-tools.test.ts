@@ -70,6 +70,8 @@ const EXT_ROOT = path.resolve(__dirname, '..', '..', '..');
 const AI_BUILD = path.resolve(EXT_ROOT, '..', '..', 'ai_build');
 const QUEST = 'demo';
 const TODO_FILE = `todos.${QUEST}.todo.yaml`;
+/** The todo the process tools work on (MA-2 creates it; tomAi_startProcess starts flow on it). */
+const MCP_PROCESS_TODO = 'mcpproc1_aaaa-flow';
 const SPEC = 'specs/meridian.tomspecs.yaml';
 const FR = 'SBP/introductionAndScope/requirements/functionalRequirements';
 const ISSUE_REPO = 'sandbox/issues';
@@ -367,14 +369,14 @@ function inputs(): Record<string, Input> {
         tomAi_writeChatVariable: { variables: { mcpTest: 'yes' } },
         tomAi_setTimerEngineState: { activated: false },
         tomAi_readChatVariable: { key: 'mcpTest' },
-        // The window works on the run mcpRun (MA-2 selects it first): the `default` run runs no process (vscimpb122).
-        tomAi_setProcessState: { process: 'flow' },
-        tomAi_getProcessState: { level: -1 },
-        // Another run, not selected: the tools after it keep working on mcpRun.
-        tomAi_createProcessRun: { run: 'mcpRun2', process: 'flow', select: false },
-        // Reset Run of that run: back to no process, its chat variables cleared (not the window's run).
-        tomAi_resetProcess: { mode: 'run', run: 'mcpRun2' },
-        tomAi_selectProcessRun: { run: 'mcpRun' },
+        // A process runs on a todo (MA-2 creates it): started in the lane mcpRun, then moved and read by its todo.
+        tomAi_startProcess: { todoId: MCP_PROCESS_TODO, process: 'flow', run: 'mcpRun' },
+        tomAi_setProcessState: { todoId: MCP_PROCESS_TODO, step: 'code' },
+        tomAi_getProcessState: { todoId: MCP_PROCESS_TODO, level: -1 },
+        // Another lane, not selected; it runs no process of its own.
+        tomAi_createProcessRun: { run: 'mcpRun2', select: false },
+        // Reset Process of the todo's process: back to its first position (its declared variables cleared).
+        tomAi_resetProcess: { mode: 'process', todoId: MCP_PROCESS_TODO },
         tomAi_deleteProcessRuns: { runs: ['mcpRun2'] },
         tomAi_getSubprocessRuns: { all: true },
         // The sandbox's flow lists no processes to start: the suggestion is refused, nothing starts.
@@ -731,6 +733,8 @@ describe('every tool over MCP, in a sandbox', () => {
         // The process tools work on a run of their own: the `default` run runs no process.
         const run = ProcessStateStore.instance!.createRun('mcpRun', undefined, 'user', true);
         assert.equal(run.ok, true, JSON.stringify(run));
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        (require('../../managers/questTodoManager.js') as typeof import('../../managers/questTodoManager')).createTodo(QUEST, { id: MCP_PROCESS_TODO, title: 'The process todo', description: 'flow runs on it', status: 'in-progress', priority: 'medium' } as never);
         const given = inputs();
         const unknown = Object.keys(given).filter((n) => !listed.some((t) => t.name === n));
         assert.deepEqual(unknown, [], 'inputs for tools that are not registered');
@@ -1034,10 +1038,10 @@ describe('every tool over MCP, in a sandbox', () => {
 
     test('MA-5: the process store remembers a step\'s iteration when it is left', async () => {
         const set = async (args: Record<string, unknown>): Promise<Json> => {
-            const r = await client.callTool({ name: 'tomAi_setProcessState', arguments: { run: 'mcpRun', ...args } });
+            const r = await client.callTool({ name: 'tomAi_setProcessState', arguments: { todoId: MCP_PROCESS_TODO, ...args } });
             return JSON.parse((r.content as Array<{ text: string }>)[0].text);
         };
-        assert.equal((await set({ process: 'flow', step: 'review', stepIteration: 3 })).state.stepIteration, 3);
+        assert.equal((await set({ step: 'review', stepIteration: 3 })).state.stepIteration, 3);
         assert.equal((await set({ step: 'gate' })).state.step, 'gate');
         const back = await set({ step: 'review' });
         assert.equal(back.state.stepIteration, 4, 'entered again: the iteration after its last');

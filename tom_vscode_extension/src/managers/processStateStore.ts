@@ -34,7 +34,7 @@ import { DEFAULT_RUN, DEFAULT_RUN_NO_PROCESS, STANDARD_RUNS, defaultRunRefusesPr
 import { sessionsOfRuns } from '../utils/runSessions';
 import * as path from 'path';
 import {
-    createProcessTodo, lanesOfTodoProcesses, listTodoProcesses, readTodoProcess, sameTodoProcess, writeTodoProcess, writeTodoProcessVariables,
+    createProcessTodo, listTodoProcesses, readTodoProcess, sameTodoProcess, writeTodoProcess, writeTodoProcessVariables,
     type TodoProcessKey, type TodoProcessRecord,
 } from './todoProcessPositions';
 import { localMomentSeconds } from '../utils/todoDue';
@@ -220,6 +220,17 @@ export class ProcessStateStore {
         return this.slot ? { ...this.slot } : undefined;
     }
 
+    /**
+     * Process `def`'s first position as a new stack (tomAi_startProcess): its first phase and step, past what its
+     * conditions leave out.
+     */
+    firstPosition(def: ProcessDefinition): ProcessState[] {
+        const r = applyProcessChange({ ...EMPTY_PROCESS_STATE }, this.definitions(), { process: def.id });
+        if (!r.ok) { return [{ ...EMPTY_PROCESS_STATE, process: def.id }]; }
+        const { nestedEnded: _ended, ...start } = r.state;
+        return [passExcluded(def, { ...EMPTY_PROCESS_STATE }, start, this.conditionOptions(start))];
+    }
+
     /** The shown todo process as the process-move markers are scoped by it (utils/processMoveMarker.ts). */
     get markerScope(): TodoProcessScope | undefined {
         const t = this.slot;
@@ -280,7 +291,9 @@ export class ProcessStateStore {
     /** The lanes of the quest: the standard ones, those its todo processes name, those created here and those the queue and the sessions name. */
     lanes(): string[] {
         if (!this.quest) { return [DEFAULT_RUN]; }
-        const out = new Set<string>([...STANDARD_RUNS, ...lanesOfTodoProcesses(this.quest), ...this.createdLanes]);
+        // A todo's process names its lane while it is in progress (a completed one keeps no lane alive).
+        const inProgress = listTodoProcesses(this.quest).filter((r) => r.levels[0]?.completed !== true).map((r) => r.run);
+        const out = new Set<string>([...STANDARD_RUNS, ...inProgress, ...this.createdLanes]);
         for (const source of ProcessStateStore.laneSources) {
             try { for (const r of source(this.quest)) { out.add(normalizeRun(r)); } } catch { /* a source that fails names none */ }
         }
@@ -412,10 +425,10 @@ export class ProcessStateStore {
      * vscimpb91, utils/processReset.ts). `markers`: the run's open
      * process-move markers, counted by the caller (the queue holds them).
      */
-    resetPlan(mode: ProcessResetMode, run: string | undefined, markers: number): ProcessResetPlan | { ok: false; error: string } {
+    resetPlan(mode: ProcessResetMode, run: string | undefined, markers: number, todo?: TodoProcessKey): ProcessResetPlan | { ok: false; error: string } {
         if (!this.quest) { return { ok: false, error: 'no quest is active; runs belong to a quest' }; }
         const name = normalizeRun(run ?? this.run);
-        const r = this.withRun(name, () => {
+        const r = this.onTarget(name, todo, () => {
             const state = this.state;
             const def = this.currentDefinition();
             const refused = processResetRefused(mode, state.process, def ? def.runParameters ?? [] : undefined, name);
@@ -439,9 +452,9 @@ export class ProcessStateStore {
      * the plan's chat variables are cleared; the reset is journalled. The
      * open markers are the caller's to drop.
      */
-    resetRun(plan: ProcessResetPlan, source: ChangeSource): ProcessChangeResult {
+    resetRun(plan: ProcessResetPlan, source: ChangeSource, todo?: TodoProcessKey): ProcessChangeResult {
         if (!this.quest) { return { ok: false, error: 'no quest is active; runs belong to a quest' }; }
-        const result = this.withRun(plan.run, () => {
+        const result = this.onTarget(plan.run, todo, () => {
             this.loadSlot();
             // Reset Process starts the process again on the same todo: the entry stays, at the first position.
             if (plan.processAfter) {
@@ -510,19 +523,22 @@ export class ProcessStateStore {
     }
 
     /**
-     * Delete lanes of the quest (a standard one is refused, and so is a lane a todo's process names — reset or move
-     * that process first); a deleted current lane leaves this window on `default`.
+     * Delete lanes of the quest (a standard one is refused, and so is a lane a todo's process in progress runs in —
+     * `laneInUse`: reset or finish that process first); a deleted current lane leaves this window on `default`.
      */
-    deleteRuns(runs: readonly string[]): { ok: true; deleted: string[] } | { ok: false; error: string } {
+    deleteRuns(runs: readonly string[]): { ok: true; deleted: string[] } | { ok: false; error: string; code?: string; todos?: string[] } {
         if (!this.quest) { return { ok: false, error: 'no quest is active; runs belong to a quest' }; }
         const names = runs.map(normalizeRun);
         const standard = names.filter(isStandardRun);
         if (standard.length) { return { ok: false, error: `${standard.map((n) => `"${n}"`).join(', ')} ${standard.length === 1 ? 'is a standard run' : 'are standard runs'} and cannot be deleted; nothing was deleted` }; }
         const missing = names.filter((n) => !this.hasLane(n));
         if (missing.length) { return { ok: false, error: `the quest ${this.quest} has no run ${missing.map((m) => `"${m}"`).join(', ')}; nothing was deleted` }; }
-        const inUse = listTodoProcesses(this.quest).filter((r) => names.includes(r.run));
+        const inUse = listTodoProcesses(this.quest).filter((r) => names.includes(r.run) && r.levels[0]?.completed !== true);
         if (inUse.length) {
-            return { ok: false, error: `${[...new Set(inUse.map((r) => `"${r.run}"`))].join(', ')} ${inUse.length === 1 ? 'is' : 'are'} the lane of ${inUse.map((r) => `${r.todoId} (${r.process})`).join(', ')}: reset that process first; nothing was deleted` };
+            return {
+                ok: false, code: 'laneInUse', todos: inUse.map((r) => r.todoId),
+                error: `${[...new Set(inUse.map((r) => `"${r.run}"`))].join(', ')} ${inUse.length === 1 ? 'is' : 'are'} the lane of ${inUse.map((r) => `${r.todoId} (${r.process})`).join(', ')}, in progress: reset or finish that process first; nothing was deleted`,
+            };
         }
         for (const n of names) {
             this.createdLanes.delete(n);
@@ -577,6 +593,11 @@ export class ProcessStateStore {
             this.slot = own.slot;
             this.reload();
         }
+    }
+
+    /** `fn` on todo process `todo` when one is named, else on lane `run`'s shown one. */
+    private onTarget<T extends ProcessChangeResult | object>(run: string, todo: TodoProcessKey | undefined, fn: () => T): T | { ok: false; error: string } {
+        return todo ? this.withTodoProcess(todo, fn) : this.withRun(run, fn);
     }
 
     private knownRuns(): { runs: string[] } {

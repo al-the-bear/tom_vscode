@@ -367,3 +367,14 @@
 
 /* A generated wrapper (04_cex6): the auto badge. */
 .qt-todo-item .qt-auto-badge { font-size: 0.75em; padding: 0 4px; border-radius: 3px; margin-left: 4px; border: 1px solid var(--vscode-descriptionForeground); color: var(--vscode-descriptionForeground); }
+
+/* Start process… (02b_rcy1c): the process picker overlay. */
+.qt-start-process { position: fixed; left: 8px; right: 8px; top: 8px; max-height: 80vh; overflow-y: auto; z-index: 50;
+    background: var(--vscode-editorWidget-background); border: 1px solid var(--vscode-editorWidget-border, var(--vscode-panel-border)); border-radius: 4px; padding: 6px; }
+.qt-sp-head { display: flex; align-items: center; gap: 4px; font-weight: 600; margin-bottom: 4px; }
+.qt-sp-spacer { flex: 1; }
+.qt-sp-list, .qt-start-process .tom-pp-items { list-style: none; margin: 0; padding-left: 8px; }
+.qt-sp-row { background: none; border: none; color: var(--vscode-foreground); cursor: pointer; text-align: left; padding: 2px 4px; width: 100%; }
+.qt-sp-row:hover:not([disabled]) { background: var(--vscode-list-hoverBackground); }
+.qt-sp-row[disabled] { opacity: 0.5; cursor: default; }
+.qt-sp-kind { font-size: 0.85em; opacity: 0.75; }

@@ -61,6 +61,8 @@ import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { confirmProcessAction, installProcessMoveMarkers, resetProcessRun } from '../../services/processActionService.js';
 import { processResetConfirmation, processResetJournalEntry, processResetLines, processResetPlan, processResetRefused } from '../../utils/processReset.js';
 import { RESET_PROCESS_TOOL, QUEST_PROCESS_TOOLS, SET_PROCESS_STATE_TOOL, resetProcessImpl } from '../quest-process-tools.js';
+import { START_PROCESS_TOOL } from '../process-start-tools.js';
+import { createTodo } from '../../managers/questTodoManager.js';
 import { parseProcessYaml as parseProcessDefinition, stringifyProcessDefinition as serializeProcessDefinition } from '../../utils/processDefinition.js';
 import { AVAILABLE_LLM_TOOLS } from '../../utils/constants.js';
 import { CATEGORY_MAP } from '../../utils/toolCategories.js';
@@ -103,6 +105,8 @@ const queue = (): PromptQueueManager => PromptQueueManager.instance;
 const store = (): ProcessStateStore => ProcessStateStore.instance!;
 const chat = (): ChatVariablesStore => ChatVariablesStore.instance;
 const stateOf = (run: string) => laneState(QUEST, run);
+/** The todo the lane r2's process runs on from PR-3 on. */
+const R2_TODO = 'r2todo1_aaaa-des';
 const customOf = (run: string): Record<string, string> => ({ ...chat().withRun(run, () => chat().custom) });
 const setVars = (run: string, vars: Record<string, string>): void => chat().withRun(run, () => { for (const [k, v] of Object.entries(vars)) { chat().set(k, v, 'user'); } });
 // The process decisions of the quest's Q&A journal (decisions.<quest>.md is no file).
@@ -177,10 +181,15 @@ describe('Reset Run and Reset Process', () => {
         assert.equal(outcome.ok, true, JSON.stringify(outcome));
         assert.equal(stateOf('default').process, '', 'no process afterwards');
         assert.deepEqual(customOf('default'), {});
+        // No todo carries a process now: the tools ask for one, and a process is started on a todo.
         const set = JSON.parse(await SET_PROCESS_STATE_TOOL.execute({ process: 'des' }) as string);
-        assert.match(set.error, /the run "default" runs no process: create a new run to run a process/);
+        assert.equal(set.code, 'todoRequired');
+        assert.match(set.error, /start one with tomAi_startProcess/);
         assert.equal(stateOf('default').process, '', 'still none');
-        assert.equal(JSON.parse(await SET_PROCESS_STATE_TOOL.execute({ process: 'des', run: 'r2' }) as string).ok, true, 'another run takes it');
+        createTodo(QUEST, { id: R2_TODO, title: 'r2', description: 'r2', status: 'in-progress', priority: 'medium' } as never);
+        const refusedLane = JSON.parse(await START_PROCESS_TOOL.execute({ todoId: R2_TODO, process: 'des', run: 'default' }) as string);
+        assert.equal(refusedLane.code, 'laneRefused', 'the default lane runs no process');
+        assert.equal(JSON.parse(await START_PROCESS_TOOL.execute({ todoId: R2_TODO, process: 'des', run: 'r2' }) as string).ok, true, 'a todo in another lane takes it');
     });
 
     test('PR-4: Reset Process of r2 clears only the declared run parameters', async () => {
@@ -198,16 +207,18 @@ describe('Reset Run and Reset Process', () => {
         const fake = async (mode: 'run' | 'process', run: string | undefined) => { calls.push([mode, run]); return { ok: true as const, mode, run: run ?? 'default', lines: ['x'], markersRemoved: 0 }; };
         const r = JSON.parse(await resetProcessImpl(fake, {}));
         assert.deepEqual(r, { ok: true, mode: 'run', run: 'default', reset: ['x'], markersRemoved: 0 });
-        await resetProcessImpl(fake, { mode: 'process', run: ' r2 ' });
-        assert.deepEqual(calls, [['run', undefined], ['process', 'r2']]);
+        await resetProcessImpl(fake, { mode: 'process' });
+        assert.deepEqual(calls, [['run', undefined], ['process', undefined]]);
+        assert.equal(JSON.parse(await resetProcessImpl(fake, { mode: 'process', run: ' r2 ' })).code, 'runIsLane', 'a run is a lane');
         assert.match(JSON.parse(await resetProcessImpl(fake, { mode: 'all' })).error, /`mode` is `run`/);
         const refused = JSON.parse(await resetProcessImpl(async () => ({ ok: false, error: 'the run follows no process' }), { mode: 'process' }));
         assert.deepEqual(refused, { ok: false, error: 'the run follows no process' });
-        // The live tool on the real store: r2 back to no process.
-        const live = JSON.parse(await withTiming('tomAi_resetProcess:typical', () => RESET_PROCESS_TOOL.execute({ mode: 'run', run: 'r2' }) as Promise<string>));
-        assert.equal(live.ok, true, JSON.stringify(live));
+        // The live tool on the real store: the r2 todo's process goes (the todo stays).
+        assert.equal(JSON.parse(await RESET_PROCESS_TOOL.execute({ mode: 'run', run: 'r2' }) as string).code, 'runIsLane');
+        const live = JSON.parse(await withTiming('tomAi_resetProcess:typical', () => RESET_PROCESS_TOOL.execute({ mode: 'run', todoId: R2_TODO }) as Promise<string>));
+        assert.deepEqual([live.ok, live.todo, live.run], [true, R2_TODO, 'r2'], JSON.stringify(live));
         assert.equal(stateOf('r2').process, '');
-        assert.match(JSON.parse(await RESET_PROCESS_TOOL.execute({ mode: 'process', run: 'r2' }) as string).error, /follows no process/);
+        assert.equal(JSON.parse(await RESET_PROCESS_TOOL.execute({ mode: 'process', todoId: R2_TODO }) as string).code, 'noProcess', 'the todo carries it no more');
         assert.ok(QUEST_PROCESS_TOOLS.includes(RESET_PROCESS_TOOL));
         assert.equal(RESET_PROCESS_TOOL.requiresApproval, true);
         assert.ok((AVAILABLE_LLM_TOOLS as readonly string[]).includes('tomAi_resetProcess'));

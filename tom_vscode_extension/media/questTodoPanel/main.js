@@ -4056,6 +4056,8 @@ function qtTodoButtonsRow(todo) {
             (isGroup ? 'the group todo itself as a TODO item (its members are not walked) — the queue claims it when it is sent (group \u2192 in-progress) and puts it back to group when it is not completed' : 'a TODO item — the queue claims the todo when it is sent and checks it is completed') +
             '; asks the quest, run and free session (at the end, the top or next as the queue-place switch says)">' +
             '<span class="codicon codicon-run-all"></span></button>' +
+        '<button class="icon-btn qt-start-process-btn" type="button" title="Start process\u2026: start a process on this todo \u2014 pick the process, then the lane its queue items go to and the variables it declares; nothing is queued (Proceed in the PROCESS view runs it)">' +
+            '<span class="codicon codicon-play-circle"></span></button>' +
         (isGroup
             ? '<button class="icon-btn qt-group-item-btn" type="button" data-qt-group-item="default" title="Queue as group in the default run (default@default): a GROUP item that walks the group\'s members in order, without asking; at the end, the top or next as the queue-place switch says">' +
                 '<span class="codicon codicon-add"></span><span class="codicon codicon-layers"></span></button>' +
@@ -4170,6 +4172,58 @@ function qtPauseButton(btn) {
     btn.disabled = true;
     setTimeout(function() { btn.disabled = false; }, 2000);
 }
+
+/**
+ * Start process\u2026 (02b_rcy1c): the button asks the host for the processes; the overlay shows them through the shared
+ * two-level picker (media/shared/processPicker.js, window.TomProcessPicker); a pick asks the host to start it, which
+ * asks the lane and the declared variables and calls tomAi_startProcess's service.
+ */
+var qtStartProcessTarget = null;
+
+/** The overlay with the processes to start, as the host sent them (qtStartProcessChoices). */
+function qtShowStartProcessPicker(msg) {
+    qtStartProcessTarget = { questId: msg.questId, todoId: msg.todoId };
+    var old = document.getElementById('qt-start-process');
+    if (old) { old.remove(); }
+    var picker = window.TomProcessPicker;
+    var row = function(p) {
+        return '<li><button type="button" class="qt-sp-row" data-qt-sp-process="' + qtEsc(p.id) + '"' + (p.started ? ' disabled title="started on this todo already"' : '') + '>' +
+            '<span class="qt-sp-name">' + qtEsc(p.name || p.id) + '</span> <code>' + qtEsc(p.id) + '</code>' +
+            (p.kind === 'flow' ? ' <span class="qt-sp-kind">state-only</span>' : '') + '</button></li>';
+    };
+    var list = picker ? picker.html(picker.tree(msg.processes || []), row, { empty: 'No processes under _ai/processes/.' })
+        : (msg.processes || []).map(row).join('');
+    var box = document.createElement('div');
+    box.id = 'qt-start-process';
+    box.className = 'qt-start-process';
+    box.innerHTML = '<div class="qt-sp-head"><span class="codicon codicon-play-circle"></span> Start a process on ' + qtEsc(msg.todoId) +
+        '<span class="qt-sp-spacer"></span><button type="button" class="icon-btn qt-sp-close" title="Close"><span class="codicon codicon-close"></span></button></div>' +
+        '<ul class="qt-sp-list">' + list + '</ul>';
+    document.body.appendChild(box);
+}
+
+document.addEventListener('click', function(e) {
+    var t = e.target && e.target.closest ? e.target : null;
+    if (!t) { return; }
+    var open = t.closest('.qt-start-process-btn');
+    if (open && qtDetailTodo && !open.disabled) {
+        e.preventDefault();
+        vscode.postMessage({ type: 'qtGetStartProcesses', questId: qtDetailQuestId(), todoId: qtDetailTodo.id });
+        return;
+    }
+    if (t.closest('.qt-sp-close')) {
+        var box = document.getElementById('qt-start-process');
+        if (box) { box.remove(); }
+        return;
+    }
+    var pick = t.closest('.qt-sp-row');
+    if (pick && !pick.disabled && qtStartProcessTarget) {
+        e.preventDefault();
+        vscode.postMessage({ type: 'qtStartProcess', questId: qtStartProcessTarget.questId, todoId: qtStartProcessTarget.todoId, process: pick.getAttribute('data-qt-sp-process') });
+        var b = document.getElementById('qt-start-process');
+        if (b) { b.remove(); }
+    }
+});
 
 /** The Send and Queue buttons (qtTodoButtonsRow): one delegated handler. */
 function qtHandleTodoButtonClick(e) {
@@ -4412,6 +4466,9 @@ function qtPriorityOptions(cur) {
 // ── Quest TODO Message listener (handled via accordion message routing) ──
 function qtHandleMessage(msg) {
     switch(msg.type) {
+        case 'qtStartProcessChoices':
+            qtShowStartProcessPicker(msg);
+            break;
         case 'qtQuests':
             qtQuestList = (msg.quests || []).slice();
             var sel = document.getElementById('qt-quest-select');

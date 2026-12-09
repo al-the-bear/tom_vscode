@@ -185,9 +185,9 @@ export function writeTodoProcessVariables(key: TodoProcessKey, values: Record<st
     updateTodo(key.quest, key.todoId, { processes: plain(withEntry(entries, next)) });
 }
 
-/** The lanes the quest's todo processes name (`default` for an entry without one), each once. */
+/** The lanes the quest's todo processes in progress name (`default` for an entry without one), each once. */
 export function lanesOfTodoProcesses(quest: string): string[] {
-    return [...new Set(listTodoProcesses(quest).map((r) => r.run))];
+    return [...new Set(listTodoProcesses(quest).filter((r) => r.levels[0]?.completed !== true).map((r) => r.run))];
 }
 
 /** The id of a todo created for a process: `proc<n>_<date code>-<lane>`, `<n>` the next free number of `proc`. */

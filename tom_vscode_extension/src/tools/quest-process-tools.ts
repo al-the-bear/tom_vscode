@@ -43,8 +43,8 @@ import { unescapePlaceholders } from '../utils/placeholderEscape';
 import { DEFAULT_RUN_NO_PROCESS, defaultRunRefusesProcess, normalizeRun } from '../utils/processRuns';
 import { getCurrentToolContext } from '../services/tool-execution-context';
 import {
-    getTodoProcessState, liveTodoProcessModeDeps, resetTodoProcess, resolveTodoProcess, setTodoProcessState,
-    type TodoModeInput, type TodoProcessModeDeps,
+    getTodoProcessState, isFailure, liveTodoProcessModeDeps, resetTodoProcess, resolveTodoProcess, setTodoProcessState, viewKey,
+    type TodoModeInput, type TodoProcessModeDeps, type TodoProcessView,
 } from './todoProcessMode';
 import { documentLinks, documentLookup, positionDocuments, type DocumentLink } from '../utils/processDocuments';
 
@@ -64,10 +64,16 @@ export interface ProcessToolDeps {
     levelContextBlock?(index: number): string;
     /** Do `fn` on run `run` instead of the window's (an unknown run is refused). */
     withRun?<T extends object>(run: string | undefined, fn: () => T): T | { ok: false; error: string };
+    /** Do `fn` on a todo's process (the store on that todo's entry); unknown: refused. */
+    withTodoProcess?<T extends object>(key: { quest: string; todoId: string; process: string; owner?: string }, fn: () => T): T | { ok: false; error: string };
     /** The window's run. */
     currentRun?(): string;
-    /** The quest's runs, the last changed first. */
-    runs?(): Array<{ run: string; changed: string | null; process: string; position: string; levels: number; current: boolean }>;
+    /** The quest's lanes, the last moved first (the todo process each shows). */
+    runs?(): Array<{ run: string; changed: string | null; process: string; position: string; levels: number; current: boolean; subject?: string; todoId?: string }>;
+    /** The quest's todo processes (with prompts), each with its lane and position. */
+    todoProcesses?(): Array<{ todoId: string; process: string; owner?: string; run: string; position: string; completed: boolean }>;
+    /** A lane's queue counts, sessions and role. */
+    laneDetails?(run: string): LaneDetails;
     selectRun?(run: string): ProcessChangeResult;
     createRun?(run: string, process: string | undefined, select: boolean, subject?: string): ProcessChangeResult;
     /** What a run works on: its `process-subject` chat variable (vscimpb118), undefined when unset. */
@@ -95,9 +101,29 @@ export interface ProcessToolDeps {
     documents?(state: ProcessState): DocumentLink[];
 }
 
-/** `fn` on `run` when one is named and the deps know runs; else on the window's run. */
-function onRun<T extends object>(deps: ProcessToolDeps, run: string | undefined, fn: () => T): T | { ok: false; error: string } {
-    return run && deps.withRun ? deps.withRun(run, fn) : fn();
+/**
+ * The todo process a call works on (tools/todoProcessMode.ts): its view, or the refusal to answer. Without the todo
+ * deps (a fake store in a test) the deps' own process, and `run` refused all the same.
+ */
+export function targetOf(todoDeps: TodoProcessModeDeps | undefined, input: TodoModeInput): { view?: TodoProcessView } | { refused: string } {
+    if (!todoDeps) {
+        if (input.run !== undefined && String(input.run).trim() !== '') {
+            return { refused: JSON.stringify({ ok: false, code: 'runIsLane', error: '`run` names a lane, not a process: a process runs on a todo — name it with `todoId`' }, null, 2) };
+        }
+        return {};
+    }
+    const view = resolveTodoProcess(todoDeps, input);
+    return isFailure(view) ? { refused: JSON.stringify(view, null, 2) } : { view };
+}
+
+/** `fn` on the view's todo process (the store on that todo); without a view, on the deps' own process. */
+function onTodo<T extends object>(deps: ProcessToolDeps, view: TodoProcessView | undefined, fn: () => T): T | { ok: false; error: string } {
+    return view && deps.withTodoProcess ? deps.withTodoProcess(viewKey(view), fn) : fn();
+}
+
+/** What an answer names of the todo process it is about. */
+function todoFields(view: TodoProcessView | undefined): Record<string, unknown> {
+    return view ? { todo: view.todo, process: view.process, ...(view.owner ? { owner: view.owner } : {}) } : {};
 }
 
 /**
@@ -283,11 +309,13 @@ export const GET_PROCESS_TOOL: SharedToolDefinition<GetProcessInput> = {
 // tomAi_getProcessState
 // ===========================================================================
 
-export async function getProcessStateImpl(deps: ProcessToolDeps, input: { level?: number; run?: string } & TodoModeInput = {}, todoDeps?: TodoProcessModeDeps): Promise<string> {
-    // A todo's process driven by a process item (04_cex4): `todoId`, or the calling process item's own.
-    const todoView = resolveTodoProcess(todoDeps, input);
-    if (todoView) { return JSON.stringify(getTodoProcessState(todoDeps!, todoView, input.level), null, 2); }
-    const answer = onRun(deps, input.run, () => {
+export async function getProcessStateImpl(deps: ProcessToolDeps, input: { level?: number } & TodoModeInput = {}, todoDeps?: TodoProcessModeDeps): Promise<string> {
+    const target = targetOf(todoDeps, input);
+    if ('refused' in target) { return target.refused; }
+    const view = target.view;
+    // A todo's process driven by a process item (04_cex4): its levels, the item and its hold.
+    if (view?.queuedBy) { return JSON.stringify(getTodoProcessState(todoDeps!, view, input.level), null, 2); }
+    const answer = onTodo(deps, view, () => {
         const levels = deps.levels?.() ?? [deps.state()];
         const index = resolveLevelIndex(levels.length, input.level);
         if (typeof index !== 'number') { return { ok: false, error: index.error }; }
@@ -300,8 +328,9 @@ export async function getProcessStateImpl(deps: ProcessToolDeps, input: { level?
         }));
         return {
             ok: true,
-            quest: deps.activeQuest(),
-            ...(deps.currentRun ? { run: input.run || deps.currentRun() } : {}),
+            quest: view?.quest ?? deps.activeQuest(),
+            ...todoFields(view),
+            ...(deps.currentRun ? { run: deps.currentRun() } : {}),
             level: index,
             levels: levels.length,
             state: level,
@@ -315,59 +344,59 @@ export async function getProcessStateImpl(deps: ProcessToolDeps, input: { level?
     return JSON.stringify(answer, null, 2);
 }
 
-/** The `run` argument of the process-state tools. */
-const RUN_PARAM = { run: { type: 'string', description: 'A run of the quest (tomAi_listProcessRuns) to read / move instead of the window\'s current run; it is not selected.' } };
-
-/** The todo of a process item (04_cex4): its process is read (and, from a prompt of the item, moved) through the todo. */
+/** The todo a process tool works on (02b_rcy1c): every process runs on a todo. */
 export const TODO_PROCESS_PARAMS = {
-    todoId: { type: 'string', description: 'A todo (an id of this quest or `<quest>/<id>`) whose process a process item drives: its `processes` entry is read or moved instead of a run. Default inside a prompt of a process item (or of its step\'s items): the item\'s todo. Not with `run`.' },
+    questId: { type: 'string', description: 'The quest of the todo. Default: the window\'s.' },
+    todoId: { type: 'string', description: 'The todo whose process is read or moved (an id of the quest, or `<quest>/<id>`). Default inside a queue item: the item\'s todo (a process item\'s, or the one a Proceed\'s prompt runs for); outside one, the quest\'s only todo with a process in progress (else refused `todoRequired`, naming the candidates).' },
     process: { type: 'string', description: 'With `todoId`: the process, when the todo carries several.' },
 };
-const TODO_MODE_NOTE = ' `todoId`: a todo\'s process a process item drives (doc/llm_tools.md § 10).';
+/** A `run` argument is refused: a run is a lane. */
+const RUN_IS_LANE = ' `run` is refused (`runIsLane`, naming the todos in that lane): a run is a lane, its todos\' processes are named by `todoId`.';
+const TODO_MODE_NOTE = ' The todo: `todoId` (and `process`), default the calling queue item\'s todo, else the quest\'s only todo with a process in progress (`todoRequired` else). A process a process item drives is moved only from its prompts (doc/llm_tools.md § 10).' + RUN_IS_LANE;
 
-export const GET_PROCESS_STATE_TOOL: SharedToolDefinition<{ level?: number; run?: string }> = {
+export const GET_PROCESS_STATE_TOOL: SharedToolDefinition<{ level?: number } & TodoModeInput> = {
     name: 'tomAi_getProcessState',
     displayName: 'Get Process State',
     description:
-        'Where the active quest is in its process: `state` `{process, phase, phaseIteration, step, ' +
-        'stepIteration, substep, substepIteration, completed}` (empty strings when no process is set; ' +
-        '`completed` once the last step is done), the `role` ' +
-        'the current step names, and `context` — the same Markdown block the system prompt carries. ' +
-        'A position that declares `documents:` (a review step) adds `documents`: each `{label, path, exists, opensIn}` resolved from the run\'s chat variables (`unresolved` names a placeholder without a value; a file of a group — `paths`, or `fromVariable`, a chat variable holding comma-separated paths — carries the entry\'s label as `group`, an empty group one entry with `empty`); the PROCESS view links the same. ' +
-        'With subprocesses or branches running, `level` reads another level of the quest\'s process stack ' +
-        '(0 the quest\'s own process, -1 the running level and the default). ' +
-        'The state is kept in a todo\'s `processes` entry: the todo process the window shows in its lane (picked in the PROCESS view) — `run` reads the one lane `run` shows (default: the window\'s lane, answered as `run`).' + TODO_MODE_NOTE,
+        'Where a todo\'s process is (its `processes` entry): `todo`, `process`, `run` (its lane), `state` `{process, phase, ' +
+        'phaseIteration, step, stepIteration, substep, substepIteration, completed}`, the `role` the current step names, and ' +
+        '`context` — the block the system prompt carries. A position with `documents:` (a review step) adds `documents` ' +
+        '(`{label, path, exists, opensIn}`, resolved from the chat variables; `unresolved`, `group`, `empty`). `level` reads ' +
+        'another level of the process stack (0 the bottom, -1 the running level and the default). A process a process item ' +
+        'drives answers `queuedBy` and the `item`.' + TODO_MODE_NOTE,
     tags: ['process', 'quest', 'tom-ai-chat'],
     readOnly: true,
-    inputSchema: { type: 'object', properties: { level: { type: 'number', description: 'Level of the process stack: 0 the bottom, -1 the top (default), -2 the one below it.' }, ...RUN_PARAM, ...TODO_PROCESS_PARAMS } },
-    execute: async (input: { level?: number; run?: string } & TodoModeInput) => getProcessStateImpl(liveDeps(), input ?? {}, liveTodoProcessModeDeps()),
+    inputSchema: { type: 'object', properties: { level: { type: 'number', description: 'Level of the process stack: 0 the bottom, -1 the top (default), -2 the one below it.' }, ...TODO_PROCESS_PARAMS } },
+    execute: async (input) => getProcessStateImpl(liveDeps(), input ?? {}, liveTodoProcessModeDeps()),
 };
 
 // ===========================================================================
 // tomAi_setProcessState
 // ===========================================================================
 
-export async function setProcessStateImpl(deps: ProcessToolDeps, input: ProcessChange & { run?: string; leaveOut?: string; decide?: string; reason?: string } & TodoModeInput, todoDeps?: TodoProcessModeDeps): Promise<string> {
+export async function setProcessStateImpl(deps: ProcessToolDeps, input: ProcessChange & { leaveOut?: string; decide?: string; reason?: string } & TodoModeInput, todoDeps?: TodoProcessModeDeps): Promise<string> {
+    // `process` names the todo's process with `todoId`; without it, it keeps its meaning (switching the process).
+    const { todoId, questId, run: runArg, ...rest } = input;
+    const target = targetOf(todoDeps, { questId, todoId, ...(todoId ? { process: input.process } : {}), run: runArg });
+    if ('refused' in target) { return target.refused; }
+    const view = target.view;
+    const { process: named, ...withoutProcess } = rest;
+    const changeInput = todoId ? withoutProcess : rest;
     // A todo's process driven by a process item (04_cex4): moved only from a prompt of that item or of its step's items.
-    // With `todoId`, `process` names the todo's process; without it, `process` keeps its meaning (switching the process),
-    // which a process item refuses.
-    const { todoId, ...withoutTodo } = input;
-    const todoView = resolveTodoProcess(todoDeps, { todoId, process: todoId ? input.process : undefined, run: input.run });
-    if (todoView) {
-        const { run: _r, reason: _why, process: named, ...move } = withoutTodo;
-        return JSON.stringify(setTodoProcessState(todoDeps!, todoView, { ...move, ...(!todoId && named !== undefined ? { process: named } : {}) }), null, 2);
+    if (view?.queuedBy) {
+        const { reason: _why, ...move } = changeInput as typeof rest;
+        return JSON.stringify(setTodoProcessState(todoDeps!, view, { ...move, ...(!todoId && named !== undefined ? { process: named } : {}) }), null, 2);
     }
-    input = withoutTodo as typeof input;
-    const { run, leaveOut, decide, reason, ...change } = input;
+    const { leaveOut, decide, reason, ...change } = changeInput as typeof rest;
     if (decide !== undefined) {
         if (Object.keys(change).length || leaveOut !== undefined) { return JSON.stringify({ ok: false, error: '`decide` goes alone (with `reason`): it chooses the target of the running decision step, and moves nothing else' }); }
         if (typeof decide !== 'string' || decide.trim() === '') { return JSON.stringify({ ok: false, error: '`decide` names a target of the decision step: its label or its `to`' }); }
         if (!deps.decide) { return JSON.stringify({ ok: false, error: 'deciding is not available here' }); }
-        const answer = onRun(deps, run, () => {
+        const answer = onTodo(deps, view, () => {
             const result = deps.decide!(decide, typeof reason === 'string' ? reason : '');
             if (!result.ok) { return result; }
             const jump = result.state.jumps?.[result.state.jumps.length - 1];
-            return { ok: true, ...(run ? { run } : {}), state: result.state, ...(result.state.decide ? { decided: 'recorded: the process jumps when this step\'s run ends' } : { jumped: jump ?? null }) };
+            return { ok: true, ...todoFields(view), state: result.state, ...(result.state.decide ? { decided: 'recorded: the process jumps when this step\'s run ends' } : { jumped: jump ?? null }) };
         });
         return JSON.stringify(answer, null, 2);
     }
@@ -376,40 +405,40 @@ export async function setProcessStateImpl(deps: ProcessToolDeps, input: ProcessC
         if (Object.keys(change).length) { return JSON.stringify({ ok: false, error: '`leaveOut` goes alone: it records that the running phase or step is left out, and moves nothing else' }); }
         if (typeof leaveOut !== 'string') { return JSON.stringify({ ok: false, error: '`leaveOut` is the reason, as text' }); }
         if (!deps.leaveOut) { return JSON.stringify({ ok: false, error: 'leaving out is not available here' }); }
-        const answer = onRun(deps, run, () => {
+        const answer = onTodo(deps, view, () => {
             const result = deps.leaveOut!(leaveOut);
             if (!result.ok) { return result; }
-            return { ok: true, ...(run ? { run } : {}), state: result.state, leftOut: result.state.leaveOut ?? 'done' };
+            return { ok: true, ...todoFields(view), state: result.state, leftOut: result.state.leaveOut ?? 'done' };
         });
         return JSON.stringify(answer, null, 2);
     }
-    // The `default` run runs no process: a process is started in a run of its own (tomAi_createProcessRun).
-    const targetRun = run ? normalizeRun(run) : deps.currentRun?.();
-    if (typeof change.process === 'string' && targetRun !== undefined && defaultRunRefusesProcess(targetRun, change.process)) {
-        return JSON.stringify({ ok: false, error: `${DEFAULT_RUN_NO_PROCESS} (tomAi_createProcessRun {run, process})` });
+    // The `default` lane runs no process: a process is started in a lane of its own (tomAi_startProcess {run}).
+    const lane = view?.run ?? deps.currentRun?.();
+    if (typeof change.process === 'string' && lane !== undefined && defaultRunRefusesProcess(lane, change.process)) {
+        return JSON.stringify({ ok: false, error: `${DEFAULT_RUN_NO_PROCESS} (tomAi_startProcess {todoId, process, run})` });
     }
-    const answer = onRun(deps, run, () => {
+    const answer = onTodo(deps, view, () => {
         const roleBefore = deps.currentRole();
         const result = deps.apply(change);
         if (!result.ok) { return result; }
         // The state is set by hand now: a step still running from a Proceed no longer moves it.
         // Only outputs set (the subprocess's agent recording its result) moves nothing: the step runs on.
         const onlyOutputs = Object.keys(change).every((k) => k === 'outputs');
-        const markersRemoved = onlyOutputs ? 0 : (deps.dropRunMarkers ? deps.dropRunMarkers(run) : deps.dropProcessMoveMarkers());
+        const markersRemoved = onlyOutputs ? 0 : (deps.dropRunMarkers ? deps.dropRunMarkers(undefined) : deps.dropProcessMoveMarkers());
         const role = deps.currentRole();
         return {
-            ok: true, ...(run ? { run } : {}), state: result.state, role, roleChanged: role !== roleBefore && role !== '',
+            ok: true, ...todoFields(view), ...(view ? { run: view.run } : {}), state: result.state, role, roleChanged: role !== roleBefore && role !== '',
             ...(markersRemoved > 0 ? { processMoveMarkersRemoved: markersRemoved } : {}),
         };
     });
     return JSON.stringify(answer, null, 2);
 }
 
-export const SET_PROCESS_STATE_TOOL: SharedToolDefinition<ProcessChange & { run?: string; leaveOut?: string; decide?: string; reason?: string }> = {
+export const SET_PROCESS_STATE_TOOL: SharedToolDefinition<ProcessChange & { leaveOut?: string; decide?: string; reason?: string } & TodoModeInput> = {
     name: 'tomAi_setProcessState',
     displayName: 'Set Process State',
     description:
-        'Move the active quest in its process — the running (top) level of its process stack: `process` ("" clears it; leaves every level), `phase`, `step`, `substep` (applied in that order, each starting at its first child), the iterations (repeatable levels only), `completed: true`. Every name is checked against the definition; a refusal changes nothing. In a subprocess, `outputs` sets its declared outputs (handed back to the step that started it when it finishes; a required one must be set first). Answers `{state, role, roleChanged}` (a step\'s role becomes the `role` chat variable). Setting the state removes a Proceed\'s process-move marker. `leaveOut` (alone; the reason): the running phase or step whose `when:` you judge does not hold is left out and recorded — when its Proceed run ends, at once without one. `decide` (with `reason`, alone): at a decision step you judge, the target it goes to (its label or `to`) — the process jumps there when the step\'s Proceed run ends, at once without one, and records the jump. `run` moves another run of the quest (tomAi_listProcessRuns) instead of the window\'s current one. `todoId`: a todo\'s process a process item drives, moved only from its prompts (doc/llm_tools.md § 10).',
+        'Move a todo\'s process — the running (top) level of its stack: `phase`, `step`, `substep` (each starting at its first child), the iterations (repeatable levels only), `completed: true`; `process` switches it ("" clears it; with `todoId` it names the todo\'s process instead). A refusal changes nothing. In a subprocess, `outputs` sets its declared outputs. Answers `{todo, process, run, state, role, roleChanged}`; the todo\'s open process-move marker goes. `leaveOut` (alone; the reason): the running phase or step whose `when:` you judge false is left out. `decide` (with `reason`, alone): a decision step\'s target (label or `to`). Both wait for a running Proceed. Start a process with tomAi_startProcess. Details: doc/llm_tools.md § 10.' + TODO_MODE_NOTE,
     tags: ['process', 'quest', 'tom-ai-chat'],
     readOnly: false,
     // Like tomAi_writeChatVariable: state, not content, and visible live in
@@ -418,7 +447,7 @@ export const SET_PROCESS_STATE_TOOL: SharedToolDefinition<ProcessChange & { run?
     inputSchema: {
         type: 'object',
         properties: {
-            process: { type: 'string', description: 'Process id; "" clears the quest\'s process state.' },
+            process: { type: 'string', description: 'Without `todoId`: the process to switch to; "" clears it. With `todoId`: the todo\'s process, when it carries several.' },
             phase: { type: 'string', description: 'Phase id.' },
             step: { type: 'string', description: 'Step id of the phase (including its gate / post-gate step).' },
             substep: { type: 'string', description: 'Sub-step id of the step.' },
@@ -430,8 +459,8 @@ export const SET_PROCESS_STATE_TOOL: SharedToolDefinition<ProcessChange & { run?
             leaveOut: { type: 'string', description: 'Why the running phase or step is left out: its `when:` condition, judged by you, does not hold. Goes alone.' },
             decide: { type: 'string', description: 'At a decision step: the target you choose, by its label or its `to`. Goes alone (with `reason`).' },
             reason: { type: 'string', description: 'With `decide`: why that target.' },
-            ...RUN_PARAM,
-            todoId: { type: 'string', description: 'A todo whose process a process item drives: its `processes` entry is moved (`decide`, or phase / step / sub-step and iterations), only from a prompt of that item or of its step\'s items (`queuedByAnother` else, `noProcessItem` without a driving item). With it, `process` names the todo\'s process when it carries several. Default inside such a prompt: the item\'s todo. Not with `run`.' },
+            questId: TODO_PROCESS_PARAMS.questId,
+            todoId: TODO_PROCESS_PARAMS.todoId,
         },
     },
     // The change source (which transport called) is read when the tool runs, as the chat-variable tools do.
@@ -462,8 +491,24 @@ function liveDeps(source: ChangeSource = 'anthropic'): ProcessToolDeps {
         dropProcessMoveMarkers: () => dropMarkers(store().currentRun),
         dropRunMarkers: (run) => dropMarkers(run || store().currentRun),
         withRun: (run, fn) => store().withRun(run, fn),
+        withTodoProcess: (key, fn) => store().withTodoProcess(key, fn),
         currentRun: () => store().currentRun,
         runs: () => store().runs(),
+        todoProcesses: () => store().todoProcesses().map((t) => ({ todoId: t.todoId, process: t.process, ...(t.owner ? { owner: t.owner } : {}), run: t.run, position: t.position, completed: t.levels[0]?.completed === true })),
+        laneDetails: (run) => {
+            const queue: LaneDetails['queue'] = { staged: 0, pending: 0, sending: 0, error: 0, sent: 0 };
+            let role = '';
+            try {
+                // eslint-disable-next-line @typescript-eslint/no-require-imports
+                const q = (require('../managers/promptQueueManager.js') as typeof import('../managers/promptQueueManager')).PromptQueueManager.instance;
+                for (const i of q.items) {
+                    if (normalizeRun(i.run) !== run) { continue; }
+                    if (i.status === 'staged' || i.status === 'pending' || i.status === 'sending' || i.status === 'error' || i.status === 'sent') { queue[i.status]++; }
+                }
+                role = q.runQueueSettings(run).defaultRole ?? '';
+            } catch { /* no queue: counts stay 0 */ }
+            return { queue, sessions: store().runSessions([run]), role };
+        },
         selectRun: (run) => store().selectRun(run),
         createRun: (run, process, select, subject) => store().createRun(run, process, source, select, subject),
         subjectOf: (run) => store().subjectOf(run),
@@ -506,37 +551,48 @@ function liveDeps(source: ChangeSource = 'anthropic'): ProcessToolDeps {
 }
 
 // ===========================================================================
-// Runs: tomAi_listProcessRuns, tomAi_createProcessRun, tomAi_selectProcessRun, tomAi_deleteProcessRuns
+// Lanes: tomAi_listProcessRuns, tomAi_createProcessRun, tomAi_deleteProcessRuns
 // ===========================================================================
 
-const RUNS_NOTE = ' A run is a process position of its own in the quest (its own state file, any process); `default` is the quest\'s own position, always there and never deleted, and runs no process (a process runs in a run of its own).';
+const RUNS_NOTE = ' A run is a lane — a queue, its settings, its sessions (`<session>@<run>`) and its role — with no state of its own: it is there while a queue setting, a session or a todo\'s process in progress names it. `default` is always there, never deleted, and runs no process.';
 
 function needRuns(deps: ProcessToolDeps): string | null {
     return deps.runs && deps.currentRun ? null : JSON.stringify({ ok: false, error: 'runs are not available here' });
 }
 
+/** A lane's queue, sessions, role and todos (tomAi_listProcessRuns). */
+export interface LaneDetails {
+    queue: { staged: number; pending: number; sending: number; error: number; sent: number };
+    sessions: string[];
+    role: string;
+}
+
 export async function listProcessRunsImpl(deps: ProcessToolDeps): Promise<string> {
     const missing = needRuns(deps);
     if (missing) { return missing; }
-    return JSON.stringify({ ok: true, quest: deps.activeQuest(), currentRun: deps.currentRun!(), runs: deps.runs!() }, null, 2);
+    const todos = deps.todoProcesses?.() ?? [];
+    const runs = deps.runs!().map((r) => ({
+        run: r.run, current: r.current, changed: r.changed,
+        ...(deps.laneDetails ? deps.laneDetails(r.run) : {}),
+        ...(r.subject ? { subject: r.subject } : {}),
+        // The todos whose processes run in the lane (in progress first), and the one the lane shows.
+        todos: todos.filter((t) => t.run === r.run).map((t) => ({ todoId: t.todoId, process: t.process, ...(t.owner ? { owner: t.owner } : {}), position: t.position, completed: t.completed })),
+        ...(r.todoId ? { shows: r.todoId } : {}),
+    }));
+    return JSON.stringify({ ok: true, quest: deps.activeQuest(), currentRun: deps.currentRun!(), runs }, null, 2);
 }
 
-export async function createProcessRunImpl(deps: ProcessToolDeps, input: { run: string; process?: string; select?: boolean; subject?: string }): Promise<string> {
+export async function createProcessRunImpl(deps: ProcessToolDeps, input: { run: string; select?: boolean; process?: string; subject?: string }): Promise<string> {
     if (!deps.createRun) { return JSON.stringify({ ok: false, error: 'runs are not available here' }); }
-    if (typeof input.run !== 'string' || !input.run.trim()) { return JSON.stringify({ ok: false, error: '`run` is required: the new run\'s name' }); }
-    if (input.subject !== undefined && typeof input.subject !== 'string') { return JSON.stringify({ ok: false, error: '`subject` must be a text: what the run works on' }); }
+    if (typeof input.run !== 'string' || !input.run.trim()) { return JSON.stringify({ ok: false, error: '`run` is required: the new lane\'s name' }); }
+    // A lane has no process: a process starts on a todo.
+    if (input.process !== undefined || input.subject !== undefined) {
+        return JSON.stringify({ ok: false, code: 'processOnTodo', error: 'a lane runs no process of its own: create the lane, then start the process on a todo with tomAi_startProcess {todoId, process, run, variables}' });
+    }
     const run = input.run.trim();
-    const result = deps.createRun(run, input.process || undefined, input.select !== false, input.subject);
+    const result = deps.createRun(run, undefined, input.select !== false);
     if (!result.ok) { return JSON.stringify(result, null, 2); }
-    // What the run works on: its name, or the subject given (vscimpb156); none for a process that does not declare it.
-    const subject = deps.subjectOf?.(run);
-    return JSON.stringify({ ok: true, run, selected: input.select !== false, ...(subject ? { subject } : {}), state: result.state }, null, 2);
-}
-
-export async function selectProcessRunImpl(deps: ProcessToolDeps, input: { run: string }): Promise<string> {
-    if (!deps.selectRun) { return JSON.stringify({ ok: false, error: 'runs are not available here' }); }
-    const result = deps.selectRun(input.run ?? '');
-    return JSON.stringify(result.ok ? { ok: true, run: deps.currentRun?.() ?? input.run, state: result.state } : result, null, 2);
+    return JSON.stringify({ ok: true, run, selected: input.select !== false }, null, 2);
 }
 
 export async function deleteProcessRunsImpl(deps: ProcessToolDeps, input: { runs: string[]; deleteSessions?: boolean }): Promise<string> {
@@ -558,48 +614,35 @@ export async function deleteProcessRunsImpl(deps: ProcessToolDeps, input: { runs
 export const LIST_PROCESS_RUNS_TOOL: SharedToolDefinition<Record<string, never>> = {
     name: 'tomAi_listProcessRuns',
     displayName: 'List Process Runs',
-    description: 'The runs of the active quest, the last changed first: each `{run, process, position, levels, changed, current, subject?}` (`current`: the run this window works on, also `currentRun`; `subject`: what the run works on, its `process-subject` chat variable, when set).' + RUNS_NOTE,
+    description: 'The lanes of the active quest, the last moved first: each `{run, current, changed, queue: {staged, pending, sending, error, sent}, sessions, role, subject?, todos: [{todoId, process, owner?, position, completed}], shows?}` — `todos` the todos whose processes run in it, `shows` the one the lane shows in this window, `subject`: what the run works on, its `process-subject` chat variable (the shown process\'s) (`current`: the window\'s lane, also `currentRun`).' + RUNS_NOTE,
     tags: ['process', 'quest', 'tom-ai-chat'],
     readOnly: true,
     inputSchema: { type: 'object', properties: {} },
     execute: async () => listProcessRunsImpl(liveDeps()),
 };
 
-export const CREATE_PROCESS_RUN_TOOL: SharedToolDefinition<{ run: string; process?: string; select?: boolean; subject?: string }> = {
+export const CREATE_PROCESS_RUN_TOOL: SharedToolDefinition<{ run: string; select?: boolean }> = {
     name: 'tomAi_createProcessRun',
     displayName: 'Create Process Run',
-    description: 'Create a run of the active quest: `run` its name (letters, digits, `_`, `-`), `process` the process it follows from its first position (any process; default none yet). It is selected in this window unless `select: false`. Its default session `default@<run>` is created at once, based on `default@default` (the default run\'s default session): the queue\'s session for an item of the run that names none, the session a panel goes to when it switches to the run. A process that declares `process-subject` in its `runParameters` gets it preset with the run\'s name (answered as `subject`), or `subject` when given. Refused: a taken name, `default`, an unknown process, a `subject` for a process that does not declare `process-subject` in its runParameters (or for no process).' + RUNS_NOTE,
+    description: 'Create a lane of the active quest: `run` its name (letters, digits, `_`, `-`). It runs no process of its own: start one on a todo with tomAi_startProcess {todoId, process, run} (a `process` or `subject` here is refused, `processOnTodo`). It is selected in this window unless `select: false`. Its default session `default@<run>` is created at once, based on `default@default`: the queue\'s session for an item of the lane that names none. Refused: a taken name, a standard lane, `rel-…` (the release start\'s).' + RUNS_NOTE,
     tags: ['process', 'quest', 'tom-ai-chat'],
     readOnly: false,
     requiresApproval: false,
     inputSchema: {
         type: 'object',
         properties: {
-            run: { type: 'string', description: 'The new run\'s name, e.g. a change id.' },
-            process: { type: 'string', description: 'The process it follows (tomAi_listProcesses). Default: none yet.' },
+            run: { type: 'string', description: 'The new lane\'s name, e.g. a change id.' },
             select: { type: 'boolean', description: 'Work on it in this window from now on. Default true.' },
-            subject: { type: 'string', description: 'What the run works on (its `process-subject` chat variable), written instead of the run\'s name; only for a process that declares `process-subject` in its runParameters.' },
         },
         required: ['run'],
     },
-    execute: async (input) => createProcessRunImpl(liveDeps(getCurrentToolContext()?.source ?? 'anthropic'), input),
-};
-
-export const SELECT_PROCESS_RUN_TOOL: SharedToolDefinition<{ run: string }> = {
-    name: 'tomAi_selectProcessRun',
-    displayName: 'Select Process Run',
-    description: 'Work on another run of the active quest in this window: the PROCESS view, the process chat variables, the system prompt\'s process context and the process tools without `run` follow it. Answers its state.' + RUNS_NOTE,
-    tags: ['process', 'quest', 'tom-ai-chat'],
-    readOnly: false,
-    requiresApproval: false,
-    inputSchema: { type: 'object', properties: { run: { type: 'string', description: 'The run (tomAi_listProcessRuns); `default` the quest\'s own position.' } }, required: ['run'] },
-    execute: async (input) => selectProcessRunImpl(liveDeps(), input),
+    execute: async (input) => createProcessRunImpl(liveDeps(), input),
 };
 
 export const DELETE_PROCESS_RUNS_TOOL: SharedToolDefinition<{ runs: string[]; deleteSessions?: boolean }> = {
     name: 'tomAi_deleteProcessRuns',
     displayName: 'Delete Process Runs',
-    description: 'Delete runs of the active quest (their state files and chat-variable sets); `default` and an unknown run are refused and then nothing is deleted. A deleted current run leaves this window on `default`. The runs\' own sessions (`<session>@<run>`) are deleted with `deleteSessions: true`, else kept and named in `sessionsKept`.' + RUNS_NOTE,
+    description: 'Delete lanes of the active quest (with their chat-variable sets); a standard lane, an unknown one and a lane a todo\'s process in progress runs in (`laneInUse`, naming the todos: reset or finish it first) are refused, and then nothing is deleted. A deleted current lane leaves this window on `default`. The runs\' own sessions (`<session>@<run>`) are deleted with `deleteSessions: true`, else kept and named in `sessionsKept`.' + RUNS_NOTE,
     tags: ['process', 'quest', 'tom-ai-chat'],
     readOnly: false,
     inputSchema: { type: 'object', properties: {
@@ -610,27 +653,27 @@ export const DELETE_PROCESS_RUNS_TOOL: SharedToolDefinition<{ runs: string[]; de
 };
 
 /** The reset of a run, as tomAi_resetProcess asks for it (processActionService.resetProcessRun without the dialog). */
-export type ProcessResetCall = (mode: 'run' | 'process', run: string | undefined) => Promise<
+/** A reset of a todo's process (services/processActionService.ts resetProcessRun on that todo): `todo` unset in a test without todos. */
+export type ProcessResetCall = (mode: 'run' | 'process', run: string | undefined, todo?: { quest: string; todoId: string; process: string; owner?: string }) => Promise<
     { ok: true; mode: string; run: string; lines: string[]; markersRemoved: number } | { ok: false; error: string }>;
 
-export async function resetProcessImpl(reset: ProcessResetCall, input: { mode?: string; run?: string } & TodoModeInput, todoDeps?: TodoProcessModeDeps): Promise<string> {
-    // A todo's process driven by a process item (04_cex4): the reset is the PROCESS view's Abort.
-    if (input.todoId?.trim()) {
-        const view = resolveTodoProcess(todoDeps, input);
-        if (view) { return JSON.stringify(resetTodoProcess(todoDeps!, view), null, 2); }
-        return JSON.stringify({ ok: false, error: 'todo processes are not available here' });
-    }
+export async function resetProcessImpl(reset: ProcessResetCall, input: { mode?: string } & TodoModeInput, todoDeps?: TodoProcessModeDeps): Promise<string> {
     const mode = input.mode === 'process' ? 'process' : input.mode === 'run' || input.mode === undefined ? 'run' : undefined;
     if (!mode) { return JSON.stringify({ ok: false, error: '`mode` is `run` (Reset Run) or `process` (Reset Process)' }); }
-    const outcome = await reset(mode, input.run?.trim() || undefined);
+    const target = targetOf(todoDeps, input);
+    if ('refused' in target) { return target.refused; }
+    const view = target.view;
+    // A todo's process driven by a process item (04_cex4): the reset is the PROCESS view's Abort.
+    if (view?.queuedBy) { return JSON.stringify(resetTodoProcess(todoDeps!, view), null, 2); }
+    const outcome = await reset(mode, view?.run, view ? viewKey(view) : undefined);
     if (!outcome.ok) { return JSON.stringify(outcome, null, 2); }
-    return JSON.stringify({ ok: true, mode: outcome.mode, run: outcome.run, reset: outcome.lines, markersRemoved: outcome.markersRemoved }, null, 2);
+    return JSON.stringify({ ok: true, mode: outcome.mode, ...todoFields(view), run: outcome.run, reset: outcome.lines, markersRemoved: outcome.markersRemoved }, null, 2);
 }
 
-export const RESET_PROCESS_TOOL: SharedToolDefinition<{ mode?: string; run?: string }> = {
+export const RESET_PROCESS_TOOL: SharedToolDefinition<{ mode?: string } & TodoModeInput> = {
     name: 'tomAi_resetProcess',
-    displayName: 'Reset Process Run',
-    description: 'Reset a run of the active quest, as the PROCESS view\'s buttons do (vscimpb91): `mode: "run"` (Reset Run, the default) clears everything process-related — the run goes to no process yet (`default` too: it runs no process), every level of its process stack and its open process-move markers go, every custom chat variable of the run is cleared; `mode: "process"` (Reset Process) puts the run back to its process\'s first position and clears only the chat variables the process declares as `runParameters`. `run` defaults to the window\'s run. Answers what was reset; it is written to the quest\'s Q&A journal. Only when the user asked for it.' + RUNS_NOTE,
+    displayName: 'Reset Process',
+    description: 'Reset a todo\'s process, as the PROCESS view\'s buttons do (vscimpb91): `mode: "run"` (Reset Run, the default) clears everything process-related — the todo carries the process no more (the todo stays), every level of its stack and its open process-move markers go, every custom chat variable of its lane is cleared; `mode: "process"` (Reset Process) puts it back to its process\'s first position and clears only the variables the process declares as `runParameters`. A process a process item drives: its item is aborted (the entry back to where the item found it). Answers what was reset; written to the quest\'s Q&A journal. Only when the user asked for it.' + TODO_MODE_NOTE,
     tags: ['process', 'quest', 'tom-ai-chat'],
     readOnly: false,
     requiresApproval: true,
@@ -638,15 +681,13 @@ export const RESET_PROCESS_TOOL: SharedToolDefinition<{ mode?: string; run?: str
         type: 'object',
         properties: {
             mode: { type: 'string', enum: ['run', 'process'], description: '`run` (Reset Run, default) or `process` (Reset Process).' },
-            run: { type: 'string', description: 'The run to reset (tomAi_listProcessRuns). Default: the window\'s run.' },
-            todoId: { type: 'string', description: 'A todo whose process a process item drives: the reset aborts that item (its stop, the todo\'s `processes` entry back to where the item found it). Not with `run`.' },
-            process: TODO_PROCESS_PARAMS.process,
+            ...TODO_PROCESS_PARAMS,
         },
     },
     execute: async (input) => {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         const svc = require('../services/processActionService.js') as typeof import('../services/processActionService');
-        return resetProcessImpl((mode, run) => svc.resetProcessRun(mode, run, { confirm: false, source: getCurrentToolContext()?.source ?? 'anthropic' }), input, liveTodoProcessModeDeps());
+        return resetProcessImpl((mode, run, todo) => svc.resetProcessRun(mode, run, { confirm: false, source: getCurrentToolContext()?.source ?? 'anthropic', ...(todo ? { todo } : {}) }), input, liveTodoProcessModeDeps());
     },
 };
 
@@ -658,7 +699,6 @@ export const QUEST_PROCESS_TOOLS: SharedToolDefinition<any>[] = [
     SET_PROCESS_STATE_TOOL,
     LIST_PROCESS_RUNS_TOOL,
     CREATE_PROCESS_RUN_TOOL,
-    SELECT_PROCESS_RUN_TOOL,
     DELETE_PROCESS_RUNS_TOOL,
     RESET_PROCESS_TOOL,
 ];
