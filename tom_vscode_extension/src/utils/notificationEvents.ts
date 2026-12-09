@@ -28,13 +28,13 @@
 export type NotificationType =
     | 'itemQueued' | 'itemDeleted' | 'todoCreated' | 'todoUpdated' | 'todoChanged'
     | 'askOpened' | 'askClosed' | 'userNotified' | 'answer' | 'subprocessSuggested' | 'decisionWaiting' | 'userTodo' | 'queueHolding'
-    | 'message';
+    | 'processSettings' | 'message';
 
 /** Every type, in the order the view's toggles show them. */
 export const NOTIFICATION_TYPES: readonly NotificationType[] = [
     'itemQueued', 'itemDeleted', 'todoCreated', 'todoUpdated', 'todoChanged',
     'askOpened', 'askClosed', 'userNotified', 'answer', 'subprocessSuggested', 'decisionWaiting', 'userTodo', 'queueHolding',
-    'message',
+    'processSettings', 'message',
 ];
 
 /** The types directed at the user (USER NOTIFICATIONS shows them; `askClosed` marks its ask answered there). */
@@ -55,6 +55,8 @@ export const NOTIFICATION_TYPE_INFO: Readonly<Record<NotificationType, { label: 
     decisionWaiting: { label: 'Decision', icon: 'git-compare' },
     userTodo: { label: 'Todo for you', icon: 'person' },
     queueHolding: { label: 'Queue holds', icon: 'debug-pause' },
+    // A process item's settings applied to its run, or restored (04_cex7).
+    processSettings: { label: 'Process settings', icon: 'settings-gear' },
     message: { label: 'You wrote', icon: 'mail' },
 };
 
@@ -244,6 +246,7 @@ const NOUN: Record<NotificationType, [string, string, string]> = {
     decisionWaiting: ['decision', 'decisions', 'waiting'],
     userTodo: ['todo for you', 'todos for you', 'filed'],
     queueHolding: ['queue hold', 'queue holds', 'reported'],
+    processSettings: ['setting change', 'setting changes', 'made to runs'],
     message: ['message', 'messages', 'written to waiting turns'],
 };
 

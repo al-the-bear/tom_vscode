@@ -13,6 +13,7 @@
  *   PT-8 folded (the item collapsed): the header and the current path only
  *   PT-9 the header: the process, its todo (linked), the input, the position; a prompt-category process lists what it
  *        filed; no prompt text box for a process item
+ *   PT-11 the header line of the settings its process applies to its run (04_cex7): settings: review no_review, leases off
  *   PT-10 + Process: the button posts addProcessItem with the tab's run; the flow picks a process the queue runs, a todo
  *        it fits and a lane other than default; a lane that follows another process asks first (Queue anyway queues,
  *        Cancel queues nothing — 02_cex2's predicate with the open process items' processes)
@@ -261,5 +262,14 @@ describe('the nested display of a process item', () => {
         assert.deepEqual(await addProcessItemFlow(deps([todoMain, t2, 'r2']), 'default'), { id: 'new' }, 'from the default tab a lane is picked');
         assert.deepEqual(queued, ['todo_main on t2 in r1', 'todo_main on t2 in r2']);
         assert.equal(asked.length, 2, 'r2 follows no process: no warning');
+    });
+
+    test('PT-11: the settings line', (t) => {
+        const input = treeInput();
+        input.item = { ...input.item, processSettings: { settings: { review: 'no_review', leases: 'off' } } };
+        const { w } = setup(t, [processItem(buildProcessTree(input))]);
+        assert.equal(w.document.querySelector('.process-tree .pt-header .pt-settings').textContent.trim(), 'settings: review no_review, leases off');
+        const { w: w2 } = setup(t, [processItem(buildProcessTree(treeInput()))]);
+        assert.equal(w2.document.querySelector('.process-tree .pt-settings'), null, 'none applied: no line');
     });
 });

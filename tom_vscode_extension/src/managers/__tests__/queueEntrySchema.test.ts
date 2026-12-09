@@ -108,6 +108,7 @@ const ITEM: Required<QueuedPrompt> = {
     },
     processHold: { kind: 'run-busy', text: 'the item p-2 runs', since: AT },
     processChild: { item: 'p-0', position: 'todo_main:a#1/s#1/#1' },
+    processSettings: { run: 'r1', settings: { review: 'no_review', whatChanged: { finishedTodo: false } }, applied: ['whatChanged'], at: AT },
     message: true,
     walkStagesDone: { start: true, end: true, finished: ['t1'] },
     startedAt: '2026-12-08T10:00:00.000Z',

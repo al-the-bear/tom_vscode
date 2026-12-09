@@ -161,7 +161,8 @@ export interface WhatChangedState {
 /** What the mechanism needs of the window. */
 export interface WhatChangedPort {
     quest(): string;
-    settings(): WhatChangedSettings;
+    /** The switches; `run`: the run the event happened in (a process item's settings override them there, 04_cex7). */
+    settings(run?: string): WhatChangedSettings;
     readState(): WhatChangedState;
     writeState(state: WhatChangedState): void;
     /** The status of queue item `id` (undefined: gone). */
@@ -194,10 +195,10 @@ export class WhatChanged {
     /**
      * An event happened. `processItem`: the process item whose walk completed the todo — held for the walk's end.
      */
-    async notify(event: WhatChangedEvent, ctx: { processItem?: string } = {}): Promise<WhatChangedResult> {
+    async notify(event: WhatChangedEvent, ctx: { processItem?: string; run?: string } = {}): Promise<WhatChangedResult> {
         const trigger = triggerOf(event);
         if (!trigger) { return { sent: false, reason: `a ${event.kind} event goes to the release's release_master, not to the quest keeper` }; }
-        const settings = this.port.settings();
+        const settings = this.port.settings(ctx.run);
         if (!settings.enabled) { return { sent: false, reason: 'questKeeperNotifications.enabled is off' }; }
         if (!settings[trigger]) { return { sent: false, reason: `questKeeperNotifications.${trigger} is off` }; }
         const own = this.port.quest();

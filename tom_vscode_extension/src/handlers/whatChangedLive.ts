@@ -29,17 +29,36 @@ import { logQueue } from '../utils/queueLogger';
 import { recordedQuestRepositories } from '../utils/questRegistry';
 import { loadSendToChatConfig } from '../utils/sendToChatConfig';
 import { WsPaths } from '../utils/workspacePaths';
+import { normalizeRun } from '../utils/processRuns';
+import { processSettingsRuntime, type ProcessSettingApplier } from '../services/processSettingsRuntime';
 
 const SETTINGS_KEY = 'questKeeperNotifications';
 
-/** The switches: the workspace layer, then the quest's (`extension_config.<quest>.yaml`), the quest winning. */
-export function whatChangedSettings(quest: string): WhatChangedSettings {
+/**
+ * The switches: the workspace layer, then the quest's (`extension_config.<quest>.yaml`), then — for an event in run
+ * `run` — the `whatChanged` settings of the process item running there (04_cex7), the later winning.
+ */
+export function whatChangedSettings(quest: string, run?: string): WhatChangedSettings {
     let workspace: Record<string, unknown> | undefined;
     let questLayer: Record<string, unknown> | undefined;
     try { workspace = loadSendToChatConfig()?.questKeeperNotifications as Record<string, unknown> | undefined; } catch { workspace = undefined; }
     try { questLayer = readQuestConfigOverlay('quest', quest)[SETTINGS_KEY] as Record<string, unknown> | undefined; } catch { questLayer = undefined; }
-    return effectiveWhatChangedSettings(workspace, questLayer);
+    const runLayer = run ? runOverrides.get(normalizeRun(run)) : undefined;
+    return effectiveWhatChangedSettings(workspace, questLayer, runLayer);
 }
+
+/** The runs' `whatChanged` overrides, as the process settings runtime applies them (04_cex7). */
+const runOverrides = new Map<string, Record<string, unknown>>();
+
+/** The what-changed triggers' mechanism for a process's `settings.whatChanged` (services/processSettingsRuntime.ts). */
+export const WHAT_CHANGED_APPLIER: ProcessSettingApplier = {
+    apply: (run, value) => {
+        if (value && typeof value === 'object') { runOverrides.set(normalizeRun(run), { ...(value as Record<string, unknown>) }); }
+    },
+    restore: (run, remaining) => {
+        if (remaining && typeof remaining === 'object') { runOverrides.set(normalizeRun(run), { ...(remaining as Record<string, unknown>) }); } else { runOverrides.delete(normalizeRun(run)); }
+    },
+};
 
 /** The Prompt Queue panel's toggle: the quest's master switch, written into the quest layer. */
 export function setWhatChangedEnabled(quest: string, enabled: boolean): void {
@@ -89,7 +108,7 @@ function livePort(quest: string, historyFolder: string): WhatChangedPort {
     const queue = (): PromptQueueManager => PromptQueueManager.instance;
     return {
         quest: () => quest,
-        settings: () => whatChangedSettings(quest),
+        settings: (run) => whatChangedSettings(quest, run),
         readState: () => { try { return normalizeWhatChangedState(JSON.parse(fs.readFileSync(file, 'utf8'))); } catch { return normalizeWhatChangedState(undefined); } },
         writeState: (state) => { fs.mkdirSync(path.dirname(file), { recursive: true }); writeFileAtomic(file, `${JSON.stringify(state, null, 2)}\n`); },
         itemStatus: (id) => queue().getById(id)?.status,
@@ -145,6 +164,7 @@ export function completionEvent(quest: string, todo: questTodo.QuestTodoItem, it
 export function startWhatChanged(quest: string, historyFolder: string): () => void {
     const whatChanged = new WhatChanged(livePort(quest, historyFolder));
     active = { quest, whatChanged };
+    const unregister = processSettingsRuntime.register('whatChanged', WHAT_CHANGED_APPLIER);
     const unlistenTodos = questTodo.onTodoCompleted((questId, todo) => {
         let queue: PromptQueueManager | undefined;
         try { queue = PromptQueueManager.instance; } catch { queue = undefined; }
@@ -152,7 +172,9 @@ export function startWhatChanged(quest: string, historyFolder: string): () => vo
         const current = currentQueueItemId();
         const item = queue?.todoClaimHolder(questId, todo.id) ?? (current ? queue?.getById(current) : undefined);
         const event = completionEvent(questId, todo, item, whatChanged.lastPromptAt());
-        void whatChanged.notify(event, item?.processItem ? { processItem: item.id } : {})
+        // The run it happened in: a process item's settings override the switches there (04_cex7).
+        const run = item ? normalizeRun(item.processRun?.run ?? item.run) : undefined;
+        void whatChanged.notify(event, { ...(item?.processItem ? { processItem: item.id } : {}), ...(run ? { run } : {}) })
             .then((r) => logQueue(`What changed: ${questId}/${todo.id} — ${r.sent ? `in ${r.itemId}` : r.reason}`))
             .catch((err) => logQueue(`What changed: ${questId}/${todo.id} not sent: ${String(err)}`));
     });
@@ -160,7 +182,7 @@ export function startWhatChanged(quest: string, historyFolder: string): () => vo
         if (!item.processItem) { return; }
         void whatChanged.walkEnded(item.id).catch((err) => logQueue(`What changed: the walk of ${item.id} not sent: ${String(err)}`));
     });
-    return () => { unlistenTodos(); unlistenQueue(); if (active?.whatChanged === whatChanged) { active = undefined; } };
+    return () => { unlistenTodos(); unlistenQueue(); unregister(); if (active?.whatChanged === whatChanged) { active = undefined; } };
 }
 
 /**

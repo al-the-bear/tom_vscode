@@ -174,3 +174,38 @@ export function processGuidelinesProblems(value: unknown, opts: GuidelinesCheckO
     }
     return out;
 }
+
+// ---- the switches while a process item runs (04_cex7, services/processSettingsRuntime.ts) -------------------------
+
+/** The switches, as paths into `settings`; a group with one mechanism (`whatChanged`) or a map (`heartbeat`) is one switch. */
+export const PROCESS_SETTING_SWITCHES: readonly string[] = ['review', 'leases', 'branches.autoMerge', 'releaseMaster.quietCheckMinutes', 'whatChanged', 'heartbeat'];
+
+
+/** The value at switch `path` of `settings`, undefined when unset. */
+export function switchValue(settings: Record<string, unknown> | undefined, path: string): unknown {
+    let node: unknown = settings;
+    for (const part of path.split('.')) {
+        if (!isMap(node)) { return undefined; }
+        node = node[part];
+    }
+    return node;
+}
+
+/** The switches `settings` sets, with their values, in the table's order. */
+export function settingSwitches(settings: Record<string, unknown> | undefined): Array<{ path: string; value: unknown }> {
+    return PROCESS_SETTING_SWITCHES.map((path) => ({ path, value: switchValue(settings, path) })).filter((s) => s.value !== undefined);
+}
+
+/** A switch's value as one short phrase: `no_review`, `off`, `on`, `15 min`, `finishedTodo off`. */
+function phrase(value: unknown): string {
+    if (typeof value === 'boolean') { return value ? 'on' : 'off'; }
+    if (typeof value === 'number') { return value === 0 ? 'off' : `${value} min`; }
+    if (isMap(value)) { return Object.entries(value).map(([k, v]) => `${k} ${phrase(v)}`).join(', '); }
+    return String(value);
+}
+
+/** The settings as the item's header shows them: `review no_review, leases off, whatChanged: finishedTodo off`. */
+export function describeSettings(settings: Record<string, unknown> | undefined): string {
+    return settingSwitches(settings).map(({ path, value }) => (isMap(value) ? `${path}: ${phrase(value)}` : `${path} ${phrase(value)}`)).join(', ');
+}
+

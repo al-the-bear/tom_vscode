@@ -216,6 +216,12 @@ export class QueuedProcessService {
         return entryStack(todo?.entry);
     }
 
+    /** The `settings` of the item's top-level process (04_cex7); undefined when it sets none. */
+    settingsOf(item: ProcessQueueItem): Record<string, unknown> | undefined {
+        const settings = item.process ? this.ports.definition(item.process.id)?.settings : undefined;
+        return settings && Object.keys(settings).length ? settings as Record<string, unknown> : undefined;
+    }
+
     /** Where the item's process stands, as text (`Work › Review`, `finished`, `not started`). */
     positionTextOf(item: ProcessQueueItem, quest: string): string {
         const stack = this.levels(item, quest);

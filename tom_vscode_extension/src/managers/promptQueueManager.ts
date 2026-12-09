@@ -24,10 +24,11 @@ import { RoleOverrides, queueItemRoleView, rolesShownInChatVariable, type QueueI
 import { markerInsertIndex, openMarkerIds, stepRunProgress, type ProcessMoveSpec, type StepRunProgress } from '../utils/processMoveMarker';
 import { positionKey } from '../utils/queuedProcessRunner';
 import {
-    orderForSlot, withChildInHistory, withHistory, type ProcessHistoryEntry, parseProcessChild, parseProcessHold, parseProcessProgress, parseQueuedProcess, processSlot, processTodoOf,
+    orderForSlot, withChildInHistory, withHistory, type ProcessHistoryEntry, parseProcessChild, parseAppliedProcessSettings, type AppliedProcessSettings, parseProcessHold, parseProcessProgress, parseQueuedProcess, processSlot, processTodoOf,
     type ProcessChild, type ProcessHold, type ProcessProgress, type QueuedProcess,
 } from '../utils/processItem';
 import type { QueuedProcessService } from '../services/queuedProcessService';
+import { describeSettings, processSettingsRuntime } from '../services/processSettingsRuntime';
 import type { ProcessChange, ProcessState } from '../utils/processDefinition';
 import {
     ALL_RUNS, ALL_WINDOWS, HOLD_WAIT_ASK_MS, TODO_FINISHED_STATUSES, barrierText, barrierVerdict, controlOf, controlVerdict, isControlItem,
@@ -842,6 +843,8 @@ export interface QueuedPrompt {
     processHold?: ProcessHold;
     /** A step's child: queued by a prompt of the process item named, without a position. Persisted as `process-child`. */
     processChild?: ProcessChild;
+    /** Its process's `settings`, applied to its run while it runs (04_cex7). Persisted as `process-settings`. */
+    processSettings?: AppliedProcessSettings;
     /** A message (02_cex2): it runs in a process item's between-prompts slot. Persisted as `message`. */
     message?: boolean;
     /**
@@ -2707,6 +2710,8 @@ export class PromptQueueManager {
         if (removing && (removing.status === 'sending' || removing.status === 'interrupted')) {
             this.releaseQuestTodoClaim(removing, `removed while ${removing.status}`);
         }
+        // A process item's settings go back to its run's own values.
+        if (removing?.processSettings) { this._restoreProcessSettings(removing, 'removed'); }
         // A process item that started its process: removing it aborts the process (its todo's entry set back).
         if (removing?.process && removing.processProgress?.started && this._isLiveItem(id)) {
             try {
@@ -7199,6 +7204,8 @@ export class PromptQueueManager {
     }
 
     private async _itemFinished(item: QueuedPrompt, outcome: ItemOutcome): Promise<void> {
+        // A process item that ended (done, or an error that will not recover): its settings go back (04_cex7).
+        if (item.processSettings) { this._restoreProcessSettings(item, outcome.kind === 'error' ? 'failed' : 'ended'); this.persist(); }
         for (const listener of [...this._finishedListeners]) {
             try { listener(item, outcome); } catch (err) { logQueueError(`item-finished listener of ${item.id}`, err); }
         }
@@ -8015,6 +8022,8 @@ export class PromptQueueManager {
             this.persist();
             this._onDidChange.fire();
         }
+        // Its process's settings apply to its run while it runs (04_cex7): at its start, and again after an error and a resend.
+        if (!item.processSettings) { this._applyProcessSettings(item, 'started'); }
         for (let step = 0; step < 500; step++) {
             // The between-prompts slot: the step's children, the messages, an item placed next — they run first.
             const slot = processSlot(this._items, item);
@@ -8109,6 +8118,7 @@ export class PromptQueueManager {
                     return 'paused';
                 case 'finished':
                     service.finish(item, quest);
+                    this._restoreProcessSettings(item, 'ended');
                     item.awaitingAnswer = false;
                     item.inFlightRepetition = undefined;
                     logQueue(`Process item ${item.id}: ${item.process!.id} on ${item.process!.todo} finished`);
@@ -8120,6 +8130,52 @@ export class PromptQueueManager {
             }
         }
         throw new Error('Process item: no way on after 500 moves');
+    }
+
+    /**
+     * Apply process item `item`'s process `settings` to its run (04_cex7): the switches with a mechanism take them at
+     * run level until it ends; the item records them (its header shows them) and the notification log says so.
+     */
+    private _applyProcessSettings(item: QueuedPrompt, why: 'started' | 'reloaded'): void {
+        if (item.processSettings && why === 'started') { return; }
+        try {
+            const settings = item.processSettings?.settings ?? this.processService.settingsOf(item);
+            if (!settings || !item.process) { return; }
+            const run = itemRun(item);
+            const result = processSettingsRuntime.apply(run, item.id, item.process.id, settings);
+            item.processSettings = { run, settings, applied: result.applied, at: item.processSettings?.at ?? new Date().toISOString() };
+            const text = describeSettings(settings);
+            logQueue(`Process item ${item.id}: settings ${why === 'reloaded' ? 're-applied' : 'applied'} to run ${run} — ${text}${result.inert.length ? ` (no mechanism yet: ${result.inert.join(', ')})` : ''}`);
+            this._logProcessSettings(item, `${why === 'reloaded' ? 're-applied' : 'applied'}: ${text}`);
+            this.persist();
+        } catch (err) { logQueueError(`applying the settings of process item ${item.id}`, err); }
+    }
+
+    /** Restore what `item`'s settings changed in its run: the run's own values again (04_cex7). */
+    private _restoreProcessSettings(item: QueuedPrompt, why: 'ended' | 'aborted' | 'removed' | 'failed' | 'gone'): void {
+        const applied = item.processSettings;
+        if (!applied) { return; }
+        try {
+            const restored = processSettingsRuntime.restore(applied.run, item.id);
+            logQueue(`Process item ${item.id} ${why}: settings restored in run ${applied.run}${restored.length ? ` (${restored.join(', ')})` : ''}`);
+            this._logProcessSettings(item, `restored (${why}): ${describeSettings(applied.settings)}`);
+        } catch (err) { logQueueError(`restoring the settings of process item ${item.id}`, err); }
+        delete item.processSettings;
+    }
+
+    private _logProcessSettings(item: QueuedPrompt, what: string): void {
+        try {
+            const draft = queueItemDraft('itemQueued', item);
+            emitNotifications([{ ...draft, type: 'processSettings', who: { kind: 'extension', label: `process settings ${what}` } }]);
+        } catch { /* the log is not configured */ }
+    }
+
+    /** At start: the open process items' settings apply again; those of items that ended meanwhile are dropped. */
+    private _reapplyProcessSettings(): void {
+        for (const item of this._items) {
+            if (!item.processSettings) { continue; }
+            if (this._isLiveItem(item.id)) { this._applyProcessSettings(item, 'reloaded'); } else { delete item.processSettings; }
+        }
     }
 
     /** Clear the `queuedBy` marks of the window quest's todo processes that name no open queue item. */
@@ -8165,6 +8221,7 @@ export class PromptQueueManager {
         if (!item?.process) { return { ok: false, reason: `no process item ${id}` }; }
         if (item.status === 'sending') { this._cancelActiveDispatch(item); }
         const entry = this.processService.abort(item, this.activeQuestId() ?? '');
+        this._restoreProcessSettings(item, 'aborted');
         item.status = 'sent';
         item.awaitingAnswer = false;
         item.inFlightRepetition = undefined;
@@ -8265,6 +8322,8 @@ export class PromptQueueManager {
 
         // A todo's process marked by a queue item that is gone (04_cex4): the mark is cleared.
         this._clearStaleProcessMarks();
+        // The settings of the process items still open apply to their runs again (04_cex7).
+        this._reapplyProcessSettings();
 
         this._applyActivationRunSettings();
         // Runs whose soft-interrupted turn the reload lost stay paused, whatever Auto-Start says (vscimpb112).
@@ -9201,6 +9260,7 @@ export class PromptQueueManager {
                 ...(parseProcessProgress(main['process-progress']) ? { processProgress: parseProcessProgress(main['process-progress']) } : {}),
                 ...(parseProcessHold(main['process-hold']) ? { processHold: parseProcessHold(main['process-hold']) } : {}),
                 ...(parseProcessChild(main['process-child']) ? { processChild: parseProcessChild(main['process-child']) } : {}),
+                ...(parseAppliedProcessSettings(main['process-settings']) ? { processSettings: parseAppliedProcessSettings(main['process-settings']) } : {}),
                 ...(main.message === true ? { message: true } : {}),
                 ...(isKeeperItemKind(main['keeper-kind']) ? { keeperKind: main['keeper-kind'] } : {}),
                 ...(typeof main['gate-judge-marker'] === 'string' && main['gate-judge-marker'] ? { gateJudge: { markerId: main['gate-judge-marker'] } } : {}),
@@ -9379,6 +9439,7 @@ export class PromptQueueManager {
             ...(item.processProgress ? { 'process-progress': JSON.parse(JSON.stringify(item.processProgress)) as Record<string, unknown> } : {}),
             ...(item.processHold ? { 'process-hold': { ...item.processHold } } : {}),
             ...(item.processChild ? { 'process-child': { ...item.processChild } } : {}),
+            ...(item.processSettings ? { 'process-settings': JSON.parse(JSON.stringify(item.processSettings)) as Record<string, unknown> } : {}),
             ...(item.message ? { message: true } : {}),
             ...(item.keeperKind ? { 'keeper-kind': item.keeperKind } : {}),
             ...(item.gateJudge ? { 'gate-judge-marker': item.gateJudge.markerId } : {}),

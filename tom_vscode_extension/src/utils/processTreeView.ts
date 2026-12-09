@@ -18,6 +18,7 @@
 
 import { inputKindOf, type ProcessDefinition, type ProcessState } from './processDefinition';
 import { positionText } from './processActionPrompt';
+import { describeSettings } from './processSettings';
 import { processTodoOf, type ProcessHistoryEntry, type ProcessHold, type ProcessProgress, type QueuedProcess } from './processItem';
 import type { GroupWalkOrder } from './todoWalkOrder';
 
@@ -40,7 +41,7 @@ export interface TreeQueueItem {
 }
 
 export interface ProcessTreeInput {
-    item: { id: string; status: string; process: QueuedProcess; processProgress?: ProcessProgress; processHold?: ProcessHold };
+    item: { id: string; status: string; process: QueuedProcess; processProgress?: ProcessProgress; processHold?: ProcessHold; processSettings?: { settings: Record<string, unknown> } };
     /** The window's quest (a bare todo id lives there). */
     quest: string;
     /** The todo's process stack (its `processes` entry), bottom first; undefined before the item started it. */
@@ -90,6 +91,8 @@ export interface ProcessTreeView {
         hold?: string;
         status: string;
         prompts: number;
+        /** Its process's settings applied to its run (04_cex7): `review no_review, leases off`. */
+        settings?: string;
     };
     nodes: ProcessTreeNode[];
     /** Each prompt's text and answer, for the MD overlay. */
@@ -296,6 +299,7 @@ export function buildProcessTree(input: ProcessTreeInput): ProcessTreeView {
             ...(item.processHold ? { hold: `${item.processHold.kind}: ${item.processHold.text}` } : {}),
             status: item.processProgress?.status ?? 'running',
             prompts: item.processProgress?.prompts ?? 0,
+            ...(item.processSettings && describeSettings(item.processSettings.settings) ? { settings: describeSettings(item.processSettings.settings) } : {}),
         },
         nodes: [node],
         prompts,

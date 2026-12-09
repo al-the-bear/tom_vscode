@@ -121,6 +121,25 @@ export interface ProcessHold {
     since: string;
 }
 
+/** A process's settings applied to its item's run (04_cex7): the run, the settings, the switches a mechanism took, when. */
+export interface AppliedProcessSettings {
+    run: string;
+    settings: Record<string, unknown>;
+    applied: string[];
+    at: string;
+}
+
+/** `process-settings` read back; undefined when it is none. */
+export function parseAppliedProcessSettings(raw: unknown): AppliedProcessSettings | undefined {
+    if (!isObject(raw) || !str(raw.run) || !isObject(raw.settings)) { return undefined; }
+    return {
+        run: str(raw.run)!,
+        settings: { ...raw.settings },
+        applied: Array.isArray(raw.applied) ? raw.applied.filter((x): x is string => typeof x === 'string') : [],
+        at: str(raw.at) ?? '',
+    };
+}
+
 /** A step's child: the process item whose prompt queued it, and the position the prompt ran at. */
 export interface ProcessChild {
     item: string;

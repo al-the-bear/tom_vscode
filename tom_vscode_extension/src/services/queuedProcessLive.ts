@@ -177,7 +177,7 @@ export function liveProcessTree(item: QueuedPrompt, items: readonly QueuedPrompt
     };
     const started = item.processProgress?.started?.at ?? '';
     return buildProcessTree({
-        item: { id: item.id, status: item.status, process: item.process, processProgress: item.processProgress, processHold: item.processHold },
+        item: { id: item.id, status: item.status, process: item.process, processProgress: item.processProgress, processHold: item.processHold, ...(item.processSettings ? { processSettings: item.processSettings } : {}) },
         quest,
         levels: service.levels(item, quest)?.levels,
         defs: ports.definitions(),

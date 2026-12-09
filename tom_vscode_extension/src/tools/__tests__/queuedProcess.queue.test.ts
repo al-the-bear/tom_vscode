@@ -29,6 +29,11 @@
  *   QPW-3 a release-todo process is refused for a plain group or todo: no release todo is generated
  *   QPW-4 removed before its first prompt: the wrapper goes to the -deleted sibling, its member taken out; removed
  *         after it: the member stays, the wrapper is cancelled
+ *   QPS-1 the settings of its process apply at run level while the item runs — a fixture switch's mechanism (review)
+ *         and the what-changed triggers (whatChanged.finishedTodo off in that run only); leases, without a mechanism
+ *         yet, accepted; the header line; each apply and restore in the notification log; restored at the end
+ *   QPS-2 restored when the item is aborted and when it is removed; re-applied on reload from the items still open,
+ *         dropped from an item that ended
  *   QPW-5 a todo already in a group is wrapped for the run only, its group unchanged; a todo completed before the
  *         start ends the item without prompts and without a wrapper
  */
@@ -67,6 +72,7 @@ const PROCESSES: Record<string, unknown> = {
         { id: 'b', steps: [{ id: 't', prompt: 'Ship.' }] },
     ] },
     group_main: { id: 'group_main', categories: ['todo-execution'], input: { kind: 'group' }, phases: [{ id: 'a', steps: [{ id: 'todos', loop: { over: 'todos', process: 'todo_main' } }] }] },
+    set_proc: { id: 'set_proc', categories: ['todo-execution'], input: { kind: 'todo' }, settings: { review: 'no_review', leases: 'off', whatChanged: { finishedTodo: false } }, phases: [{ id: 'a', steps: [{ id: 's1', prompt: 'Set one ${todo-id}.' }, { id: 's2', prompt: 'Set two ${todo-id}.' }] }] },
     phase_main: { id: 'phase_main', categories: ['todo-execution'], input: { kind: 'release-todo' }, phases: [{ id: 'a', steps: [{ id: 'groups', loop: { over: 'groups', process: 'group_main' } }] }] },
 };
 for (const [id, def] of Object.entries(PROCESSES)) {
@@ -84,6 +90,9 @@ import { PromptQueueManager, type QueuedPrompt } from '../../managers/promptQueu
 import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
 import { archiveTodos, findTodoById, readAllTodos, updateTodo } from '../../managers/questTodoManager.js';
 import { ALL_TODO_FILES } from '../../utils/todoArchiveNames.js';
+import { processSettingsRuntime } from '../../services/processSettingsRuntime.js';
+import { WHAT_CHANGED_APPLIER, whatChangedSettings } from '../../handlers/whatChangedLive.js';
+import { readNotificationEvents, configureNotificationLog } from '../../services/notificationLog.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { positionFromYaml } from '../../utils/processStateYaml.js';
@@ -476,5 +485,83 @@ describe('the process item', () => {
         assert.equal(live(done).status, 'sent');
         assert.match(live(done).answerText ?? '', /Nothing to run: q1\/t3 is completed already/);
         assert.equal(wrapperOf('t3'), undefined, 'no wrapper');
+    });
+
+    const fixtureReview: string[] = [];
+    const unregisterReview = processSettingsRuntime.register('review', { apply: (run, v) => fixtureReview.push(`apply ${run} ${String(v)}`), restore: (run, rest) => fixtureReview.push(`restore ${run} ${String(rest)}`) });
+    const unregisterWhatChanged = processSettingsRuntime.register('whatChanged', WHAT_CHANGED_APPLIER);
+    after(() => { unregisterReview(); unregisterWhatChanged(); });
+
+    test('QPS-1: settings apply while the item runs, and go back at its end', async (t) => {
+        reset();
+        fixtureReview.length = 0;
+        const logFile = path.join(SANDBOX, 'notifications.jsonl');
+        configureNotificationLog(logFile, { windowId: 'w-test', quest: () => QUEST, run: () => 'r1', who: () => ({ kind: 'extension' }) as never });
+        t.after(() => configureNotificationLog(undefined, undefined));
+        writeTodos([{ id: 't1', status: 'not-started' }]);
+        const during: Json[] = [];
+        script = () => {
+            during.push({
+                review: processSettingsRuntime.value('r1', 'review'),
+                leases: processSettingsRuntime.value('r1', 'leases'),
+                finishedTodo: whatChangedSettings(QUEST, 'r1').finishedTodo,
+                otherRun: whatChangedSettings(QUEST, 'r2').finishedTodo,
+                header: (queue().items.find((i) => i.process?.id === 'set_proc')?.processSettings),
+            });
+            return 'ok';
+        };
+        const item = await processItem('t1', 'set_proc');
+        await runLane(900);
+        assert.equal(turns.length, 2);
+        assert.equal(during[0].review, 'no_review', 'the fixture switch at run level');
+        assert.equal(during[0].leases, 'off', 'a switch without a mechanism is accepted');
+        assert.equal(during[0].finishedTodo, false, 'the what-changed trigger off in that run');
+        assert.equal(during[0].otherRun, true, 'another run keeps its own');
+        assert.deepEqual(during[0].header.applied, ['review', 'whatChanged']);
+        assert.deepEqual(fixtureReview, ['apply r1 no_review', 'restore r1 undefined']);
+        assert.equal(processSettingsRuntime.value('r1', 'review'), undefined, 'restored at the end');
+        assert.equal(whatChangedSettings(QUEST, 'r1').finishedTodo, true);
+        assert.equal(live(item).processSettings, undefined);
+        const logged = readNotificationEvents(logFile).filter((e) => e.type === 'processSettings').map((e) => e.who.label);
+        assert.deepEqual(logged, [
+            'process settings applied: review no_review, leases off, whatChanged: finishedTodo off',
+            'process settings restored (ended): review no_review, leases off, whatChanged: finishedTodo off',
+        ]);
+    });
+
+    test('QPS-2: abort, removal and reload', async () => {
+        reset();
+        fixtureReview.length = 0;
+        writeTodos([{ id: 't1', status: 'not-started' }, { id: 't2', status: 'not-started' }]);
+        script = (text) => { if (/Set one/.test(text)) { queue().setRunAutoSend('r1', false); } return 'ok'; };
+        const a = await processItem('t1', 'set_proc');
+        await runLane();
+        assert.equal(processSettingsRuntime.value('r1', 'review'), 'no_review', 'paused mid-process: still applied');
+        assert.match(JSON.stringify(live(a).processSettings), /"run":"r1"/);
+        queue().abortProcessItem(a.id);
+        assert.equal(processSettingsRuntime.value('r1', 'review'), undefined, 'aborted: restored');
+
+        reset();
+        script = (text) => { if (/Set one/.test(text)) { queue().setRunAutoSend('r1', false); } return 'ok'; };
+        const b = await processItem('t2', 'set_proc');
+        await runLane();
+        assert.equal(processSettingsRuntime.value('r1', 'review'), 'no_review');
+        // A reload: the runtime starts empty; the open item carries its settings and applies them again.
+        processSettingsRuntime.clear();
+        assert.equal(processSettingsRuntime.value('r1', 'review'), undefined);
+        (queue() as Json)._reapplyProcessSettings();
+        assert.equal(processSettingsRuntime.value('r1', 'review'), 'no_review', 're-applied on reload');
+        assert.equal(whatChangedSettings(QUEST, 'r1').finishedTodo, false);
+        queue().remove(b.id);
+        assert.equal(processSettingsRuntime.value('r1', 'review'), undefined, 'removed: restored');
+        assert.equal(whatChangedSettings(QUEST, 'r1').finishedTodo, true);
+        assert.deepEqual(fixtureReview.filter((c) => c.startsWith('restore')).length >= 2, true);
+        // An item that ended keeps no settings: a reload drops them.
+        const ended = { id: 'ended-1', status: 'sent', processSettings: { run: 'r1', settings: { review: 'no_review' }, applied: ['review'], at: '' } };
+        (queue() as Json)._items.push(ended);
+        (queue() as Json)._reapplyProcessSettings();
+        assert.equal(processSettingsRuntime.value('r1', 'review'), undefined);
+        assert.equal((ended as Json).processSettings, undefined);
+        (queue() as Json)._items = (queue() as Json)._items.filter((i: Json) => i !== ended);
     });
 });

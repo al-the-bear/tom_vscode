@@ -350,3 +350,4 @@ body.queue-editor-page > .queue-scroll { flex: 1 1 auto; min-height: 0; overflow
 .process-tree .pt-future { opacity: 0.45; }
 .process-tree .pt-hold, .process-tree .pt-k-hold-member { color: var(--vscode-editorWarning-foreground); }
 .process-tree .pt-prompt { padding: 0 2px; }
+.process-tree .pt-settings { font-size: 0.9em; opacity: 0.85; }

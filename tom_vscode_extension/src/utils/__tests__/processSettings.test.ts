@@ -8,6 +8,12 @@
  *   PS-4 guidelines: each process type with each form (a choice, a list, a `+` list, remove); an unknown process
  *        type; a malformed value; against the store: an unknown aspect, an unknown choice; an extension-set aspect
  *   PS-5 written back and read back; the schema agrees
+ *   PS-R1 the switches while an item runs (04_cex7): every key of the table is a switch path; `describeSettings` is
+ *         the header line
+ *   PS-R2 the runtime: apply with a fixture switch's mechanism (inert without one), restore to the run's own value,
+ *         two items in one run (the one applied last wins, restoring one leaves the other's), a mechanism registered
+ *         later takes the active overrides
+ *   PS-R3 the what-changed triggers read the run's override: an event in that run uses it, another run does not
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- heartbeat entry times and YAML keys as keys */
@@ -18,7 +24,8 @@ import * as path from 'path';
 import Ajv2020 from 'ajv/dist/2020';
 
 import { PROCESS_SETTINGS, WHAT_CHANGED_SWITCHES, processGuidelinesProblems, processSettingsProblems } from '../processSettings.js';
-import { WHAT_CHANGED_DEFAULTS } from '../../services/whatChanged.js';
+import { WHAT_CHANGED_DEFAULTS, WhatChanged, effectiveWhatChangedSettings, type WhatChangedPort } from '../../services/whatChanged.js';
+import { PROCESS_SETTING_SWITCHES, describeSettings, ProcessSettingsRuntime } from '../../services/processSettingsRuntime.js';
 import { parseProcessYaml, stringifyProcessDefinition, validateProcessDefinition } from '../processDefinition.js';
 import type { AspectSection } from '../aspectGuidelines.js';
 
@@ -103,5 +110,62 @@ describe('process settings and guidelines', () => {
         assert.deepEqual(back.errors, []);
         assert.deepEqual([back.definition!.settings, back.definition!.guidelines], [top.settings, top.guidelines]);
         assert.equal(parseProcessYaml(text.replace('review: no_review', 'review: off')).errors[0].path, 'settings.review');
+    });
+
+    test('PS-R1: the switches and the header line', () => {
+        for (const key of Object.keys(PROCESS_SETTINGS)) {
+            assert.ok(PROCESS_SETTING_SWITCHES.some((p) => p === key || p.startsWith(`${key}.`)), `${key} is a switch`);
+        }
+        assert.equal(describeSettings({ review: 'no_review', leases: 'off', branches: { autoMerge: false }, releaseMaster: { quietCheckMinutes: 15 }, whatChanged: { finishedTodo: false, merge: true }, heartbeat: { '09:00': false } }),
+            'review no_review, leases off, branches.autoMerge off, releaseMaster.quietCheckMinutes 15 min, whatChanged: finishedTodo off, merge on, heartbeat: 09:00 off');
+        assert.equal(describeSettings(undefined), '');
+    });
+
+    test('PS-R2: the runtime', () => {
+        const rt = new ProcessSettingsRuntime();
+        const calls: string[] = [];
+        rt.register('review', { apply: (run, v) => calls.push(`apply ${run} ${String(v)}`), restore: (run, rest) => calls.push(`restore ${run} ${String(rest)}`) });
+        assert.deepEqual(rt.apply('r1', 'i1', 'p', { review: 'no_review', leases: 'off' }), { applied: ['review'], inert: ['leases'] }, 'leases has no mechanism yet: accepted, no effect');
+        assert.equal(rt.value('r1', 'review'), 'no_review');
+        assert.equal(rt.value('r2', 'review'), undefined, 'another run keeps its own');
+        rt.apply('r1', 'i2', 'q', { review: 'review' });
+        assert.equal(rt.value('r1', 'review'), 'review', 'the one applied last wins');
+        assert.deepEqual(rt.restore('r1', 'i2'), ['review']);
+        assert.equal(rt.value('r1', 'review'), 'no_review', 'restoring one leaves the other\'s');
+        rt.restore('r1', 'i1');
+        assert.equal(rt.value('r1', 'review'), undefined, 'back to the run\'s own');
+        assert.deepEqual(rt.restore('r1', 'i1'), [], 'twice: nothing');
+        assert.deepEqual(calls, ['apply r1 no_review', 'apply r1 review', 'restore r1 no_review', 'restore r1 undefined']);
+        // A mechanism registered later takes what is active.
+        rt.apply('r3', 'i3', 'p', { leases: 'off' });
+        const later: string[] = [];
+        rt.register('leases', { apply: (run, v) => later.push(`${run} ${String(v)}`), restore: () => undefined });
+        assert.deepEqual(later, ['r3 off']);
+    });
+
+    test('PS-R3: the what-changed triggers read the run\'s override', async () => {
+        const runLayer = new Map<string, Record<string, unknown>>();
+        const sent: string[] = [];
+        const port: WhatChangedPort = {
+            quest: () => 'q',
+            settings: (run) => effectiveWhatChangedSettings(undefined, undefined, run ? runLayer.get(run) : undefined),
+            readState: () => ({ walks: {} }) as never,
+            writeState: () => undefined,
+            itemStatus: () => undefined,
+            enqueue: async (text) => { sent.push(text); return { id: `w${sent.length}` }; },
+            updateText: async () => false,
+            postToQuest: () => undefined,
+            questsNaming: () => [],
+            now: () => new Date('2026-12-09T10:00:00Z'),
+            log: () => undefined,
+        };
+        const wc = new WhatChanged(port);
+        const event = { kind: 'finishedTodo' as const, quest: 'q', todoId: 't1', title: 'One', byHand: true };
+        runLayer.set('r1', { finishedTodo: false });
+        const off = await wc.notify(event, { run: 'r1' });
+        assert.equal(off.sent, false);
+        assert.match(off.reason ?? '', /questKeeperNotifications\.finishedTodo is off/);
+        const other = await wc.notify(event, { run: 'r2' });
+        assert.equal(other.sent, true, 'another run: its own switches');
     });
 });

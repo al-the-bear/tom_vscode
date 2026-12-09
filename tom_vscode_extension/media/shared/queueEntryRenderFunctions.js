@@ -693,6 +693,8 @@ function renderProcessTree(item, safeId, expanded) {
     + (h.input ? ' <span class="pt-input" title="Its input">\u201c' + escapeHtml(h.input) + '\u201d</span>' : '')
     + ' \u2014 <span class="pt-position">' + escapeHtml(h.position) + '</span>'
     + ' <span class="pt-count">(' + h.prompts + ' prompt' + (h.prompts === 1 ? '' : 's') + ')</span>'
+    // Its process's settings, applied to its run while it runs (04_cex7).
+    + (h.settings ? '<div class="pt-settings" title="Its process\'s settings, applied to its run while it runs and restored when it ends"><span class="codicon codicon-settings-gear"></span> settings: ' + escapeHtml(h.settings) + '</div>' : '')
     + (h.hold ? '<div class="pt-hold-line"><span class="codicon codicon-debug-pause"></span> ' + escapeHtml(h.hold) + '</div>' : '')
     + '</div>';
   if (expanded === false) {

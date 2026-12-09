@@ -908,11 +908,20 @@ What reaches the quest keeper in its hidden `quest-keeper` lane as a **what-chan
 | `releaseTagged` | on | the release step tagged the version: the release, the tag, the repository |
 | `merge` | off | a merge into a followed branch: the repository, the branch, the merged commits |
 
-- **Levels:** the workspace's `tom_vscode_extension.json` and the quest's `config/extension_config.<quest>.yaml` (section `config:`), the quest's value winning per key. The Prompt Queue panel's 🔔 toggle switches the quest's `enabled`.
+- **Levels:** the workspace's `tom_vscode_extension.json` and the quest's `config/extension_config.<quest>.yaml` (section `config:`), the quest's value winning per key; above them, while a process item runs in a run, its process's `settings.whatChanged` for events in that run (the run level, restored when the item ends). The Prompt Queue panel's 🔔 toggle switches the quest's `enabled`.
 - **"Finished"** means `completed`: a cancelled todo sends nothing.
 - **A process step's own walk** (a queue item marked `processItem`): its todos send nothing one by one; the walk's end sends one prompt listing them.
 - **Which quests:** a todo, a group and a release phase reach the quest they belong to (another quest's through its inbox); a merge and a tag also every quest whose `defaultResources` lie in the repository.
 - **Not here:** flow-status changes and dependency events go to the release's `release_master`, not to the quest keeper.
+
+### A process's settings while its item runs (the run level)
+
+A process definition's `settings` (`_ai/processes/README.md`) switch the built-in mechanisms while one of its process items runs: they apply at the **run level** of that item's run — above the workspace's and the quest's values — from the item's start until it ends, is aborted or removed, and again after a reload while it is still open (the item keeps them, `process-settings` in its queue entry). Another run keeps its own values; two items of one run: the one applied last wins for a switch both set. The item's header shows them (*settings: review no_review, leases off*), and every apply and restore is a **Process settings** entry of @TOM INFO › NOTIFICATIONS.
+
+| Switch | Its mechanism |
+| --- | --- |
+| `whatChanged` | the what-changed prompts above: the per-trigger switches for the events of that run |
+| `review`, `leases`, `branches.autoMerge`, `releaseMaster.quietCheckMinutes`, `heartbeat` | accepted; they take effect once their mechanism is built (the review setting, leases, the release branch's merge, the release master's quiet check, the keeper's heartbeats) |
 
 ## 8. Example walk-through — a Local LLM on macpro2023 with the new defaults
 

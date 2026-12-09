@@ -205,6 +205,8 @@ export interface QueuePromptYaml {
     'process-hold'?: unknown;
     /** A step's child: `{item, position}`. */
     'process-child'?: unknown;
+    /** A process's settings applied to the item's run while it runs: `{run, settings, applied, at}` (04_cex7). */
+    'process-settings'?: unknown;
     /** A message (02_cex2): run in a process item's between-prompts slot. */
     message?: boolean;
     /** An item of the informed session `default@quest-keeper` (utils/keeperItems.ts). */
