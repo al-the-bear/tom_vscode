@@ -174,7 +174,7 @@ describe('the run\'s subject (process-subject)', () => {
             assert.equal(JSON.parse(await CREATE_PROCESS_RUN_TOOL.execute({ run, select: false } as never)).ok, true);
             return JSON.parse(await START_PROCESS_TOOL.execute({ todoId, process, run, ...(variables ? { variables } : {}) } as never));
         };
-        assert.equal(JSON.parse(await CREATE_PROCESS_RUN_TOOL.execute({ run: 'r4', process: 'des', select: false } as never)).code, 'processOnTodo');
+        assert.equal(JSON.parse(await CREATE_PROCESS_RUN_TOOL.execute({ run: 'r4', process: 'des', select: false } as never)).code, 'laneOnly');
         let r = await start('t5', 'des', 'r5');
         assert.equal(r.ok, true, JSON.stringify(r));
         assert.equal(r.variables[PROCESS_SUBJECT_VARIABLE], 'r5');

@@ -258,9 +258,11 @@ describe('process runs', () => {
         clean();
         // A lane runs no process of its own: it is created alone.
         const made = await withTiming('tomAi_createProcessRun:typical', () => call(CREATE_PROCESS_RUN_TOOL, { run: 'chg2', select: false }));
-        assert.deepEqual(made, { ok: true, run: 'chg2', selected: false });
-        assert.equal((await call(CREATE_PROCESS_RUN_TOOL, { run: 'chg2' })).ok, false, 'a taken name');
-        assert.equal((await call(CREATE_PROCESS_RUN_TOOL, { run: 'chg3', process: 'change' })).code, 'processOnTodo');
+        // The answer of 05_cex2: where it was created, its settings and its default session.
+        assert.deepEqual([made.ok, made.quest, made.run, made.created, made.delivered, made.selected, made.session.name, made.workTypeChosenBy],
+            [true, 'q1', 'chg2', true, 'local', false, 'default@chg2', null]);
+        assert.deepEqual([(await call(CREATE_PROCESS_RUN_TOOL, { run: 'chg2' })).ok, (await call(CREATE_PROCESS_RUN_TOOL, { run: 'chg2' })).code], [false, 'runTaken'], 'a taken name');
+        assert.equal((await call(CREATE_PROCESS_RUN_TOOL, { run: 'chg3', process: 'change' })).code, 'laneOnly');
         assert.equal(store().runs().some((r) => r.run === 'chg3'), false, 'nothing created');
         await startOn('t-chg2', 'change', 'chg2');
         const listed = await withTiming('tomAi_listProcessRuns:typical', () => call(LIST_PROCESS_RUNS_TOOL));

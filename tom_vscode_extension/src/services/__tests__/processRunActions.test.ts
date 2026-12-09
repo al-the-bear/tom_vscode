@@ -8,6 +8,8 @@
  *   RA-4 trash: the runs but `default` to choose from; nothing chosen or not confirmed deletes nothing; the
  *        confirmation names the runs and, when it is among them, this window's run; only `default`: refused
  *   RA-5 the message routing: the three run messages are handled, any other is not
+ *   RA-7 the new-run dialog's settings (05_cex2): after the name, the settings step; its choices reach the creation;
+ *        dismissed creates nothing; `rel-…` names refused; the menu's rows and what they hand on
  *   RA-6 the runs' sessions (`<session>@<run>`, vscimpb44): after the runs are deleted they are offered for deletion
  *        (named in the question); declined, they stay; no session, no question
  */
@@ -16,8 +18,8 @@ import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-    createRunAction, deleteRunsAction, handleRunMessage, runNameInputError, selectRunAction,
-    type RunListEntry, type RunStorePort, type RunUiPort,
+    createRunAction, deleteRunsAction, handleRunMessage, laneDialogInput, laneDialogRows, runNameInputError, selectRunAction,
+    type LaneDialogChoices, type RunListEntry, type RunStorePort, type RunUiPort,
 } from '../processRunActions.js';
 
 function fakeStore(runs: RunListEntry[], sessions: string[] = []): RunStorePort & { calls: string[] } {
@@ -28,7 +30,7 @@ function fakeStore(runs: RunListEntry[], sessions: string[] = []): RunStorePort 
         calls,
         runs: () => runs,
         selectRun: (run) => { calls.push(`select ${run}`); return { ok: true }; },
-        createRun: (run) => { calls.push(`create ${run}`); return { ok: true }; },
+        createRun: (run, settings) => { calls.push(`create ${run}${settings && Object.keys(settings).length ? ` ${JSON.stringify(settings)}` : ''}`); return { ok: true }; },
         deleteRuns: (r) => { calls.push(`delete ${r.join(',')}`); return { ok: true }; },
     };
 }
@@ -122,5 +124,24 @@ describe('the PROCESS view\'s run messages', () => {
         const ui3 = fakeUi({ runs: ['chg3'], confirm: true });
         await deleteRunsAction(none, ui3);
         assert.equal(ui3.seen.length, 2, 'no session: no second question');
+    });
+    test('RA-7: the new-run dialog\'s settings', async () => {
+        const store = fakeStore([entry('default', true)]);
+        const settings = { settings: { defaultRole: 'coder', workType: { todo: 'group_flow' } }, hidden: true };
+        const ui: RunUiPort = { ...fakeUi({ name: 'chg3' }), laneSettings: async (run) => (run === 'chg3' ? settings : undefined) };
+        assert.deepEqual(await createRunAction(store, ui), { ok: true });
+        assert.deepEqual(store.calls, [`create chg3 ${JSON.stringify(settings)}`], 'the dialog\'s choices reach the creation');
+        const dismissed = fakeStore([entry('default', true)]);
+        assert.equal(await createRunAction(dismissed, { ...fakeUi({ name: 'chg4' }), laneSettings: async () => undefined }), undefined);
+        assert.deepEqual(dismissed.calls, [], 'dismissed: nothing created');
+        assert.match(runNameInputError('rel-web-1_0_0', []) ?? '', /reserved for release lanes/, 'no rel- names');
+        const c: LaneDialogChoices = { workType: { queuedPrompt: 'none' }, guidelines: { style: 'terse' }, session: { mode: 'per-prompt' }, autoSend: false };
+        assert.deepEqual(laneDialogRows(c).map((r) => `${r.label}: ${r.value}`), [
+            'Work type — todos: the quest\'s', 'Work type — queued prompts: none', 'Work type — chat prompts: the quest\'s',
+            'Role: the default role', 'Guideline choices: style=terse', 'Default profile: the queue\'s default', 'Auto-send: off', 'Hidden: no',
+            'Default session based on: default@default', 'Default session lifetime: per-prompt', 'Default session profile: the base\'s',
+        ]);
+        assert.deepEqual(laneDialogInput(c), { settings: { workType: { queuedPrompt: 'none' }, guidelines: { style: 'terse' }, autoSend: false }, session: { mode: 'per-prompt' } });
+        assert.deepEqual(laneDialogInput({ workType: {}, guidelines: {}, session: {} }), {}, 'nothing chosen: nothing named');
     });
 });

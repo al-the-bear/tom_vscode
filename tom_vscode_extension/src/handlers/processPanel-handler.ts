@@ -57,6 +57,7 @@ import { documentLinks, documentLookup, positionDocuments, type DocumentLink } f
 import { openInMdBrowserImpl } from '../tools/md-browser-tools';
 import { mdBrowserController } from './markdownBrowser-handler';
 import { handleRunMessage, type RunActionResult, type RunStorePort, type RunUiPort } from '../services/processRunActions';
+import { laneSettingsDialog } from './laneDialog';
 import { todoProcessLight, type TodoProcessLight } from '../services/todoProcessLights';
 import { laneItemsOfTodoProcess, type LightQueueItem } from '../utils/processLight';
 import { findTodoById } from '../managers/questTodoManager';
@@ -476,7 +477,13 @@ export function liveRunStore(store: ProcessStateStore): RunStorePort {
     return {
         runs: () => store.runs(),
         selectRun: (run) => result(store.selectRun(run)),
-        createRun: (run) => result(store.createRun(run, undefined, 'user', true)),
+        // The dialog's settings: one checked creation, as tomAi_createProcessRun's (services/laneCreation.ts), by the user.
+        createRun: async (run, settings) => {
+            const { liveLaneCreationPorts } = await import('../tools/laneCreationLive.js');
+            const { createLane } = await import('../services/laneCreation.js');
+            const r = await createLane(liveLaneCreationPorts('user'), { run, ...(settings ?? {}) }, { by: 'user' });
+            return r.ok ? { ok: true } : { ok: false, error: String(r.error ?? 'the lane was not created') };
+        },
         deleteRuns: (runs) => result(store.deleteRuns(runs)),
         runSessions: (runs) => store.runSessions(runs),
         deleteRunSessions: (runs) => store.deleteRunSessions(runs),
@@ -491,6 +498,8 @@ const LIVE_RUN_UI: RunUiPort = {
         placeHolder: 'e.g. chg-42',
         validateInput: validate,
     })),
+    // The new lane's settings (05_cex2): the menu of handlers/laneDialog.ts.
+    laneSettings: (run) => laneSettingsDialog(run),
     pickRuns: async (items) => {
         const picked = await vscode.window.showQuickPick(items.map((i) => ({ label: i.label, description: i.description, run: i.run })), {
             title: 'Delete process runs', placeHolder: 'The runs to delete (default is never deleted)', canPickMany: true,

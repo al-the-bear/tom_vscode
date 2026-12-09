@@ -1139,6 +1139,11 @@ export async function activate(context: vscode.ExtensionContext) {
                 const { liveTimerEngineAccess } = await import('./tools/chat-enhancement-tools.js');
                 return takeTimedRequest(liveTimerEngineAccess, tool, input);
             },
+            // Another window's agent creates a lane of this quest (05_cex2), now or from the quest's inbox at start.
+            createLane: async (input) => {
+                const { createLaneHere } = await import('./tools/laneCreationLive.js');
+                return createLaneHere(input);
+            },
         }, () => { refreshUserNotifications(); refreshQaPage(); });
         context.subscriptions.push({ dispose: () => { unpublish(); stopRequests(); publishInteractions([]); } });
     }

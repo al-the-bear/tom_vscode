@@ -40,6 +40,7 @@ import {
 } from '../utils/processDefinition';
 import type { ChangeSource } from '../managers/chatVariablesStore';
 import { unescapePlaceholders } from '../utils/placeholderEscape';
+import { createLane, type CreateLaneInput, type LaneCreationPorts } from '../services/laneCreation';
 import { DEFAULT_RUN_NO_PROCESS, defaultRunRefusesProcess, normalizeRun } from '../utils/processRuns';
 import { getCurrentToolContext } from '../services/tool-execution-context';
 import {
@@ -75,7 +76,6 @@ export interface ProcessToolDeps {
     /** A lane's queue counts, sessions and role. */
     laneDetails?(run: string): LaneDetails;
     selectRun?(run: string): ProcessChangeResult;
-    createRun?(run: string, process: string | undefined, select: boolean, subject?: string): ProcessChangeResult;
     /** What a run works on: its `process-subject` chat variable (vscimpb118), undefined when unset. */
     subjectOf?(run: string): string | undefined;
     deleteRuns?(runs: string[]): { ok: true; deleted: string[] } | { ok: false; error: string };
@@ -510,7 +510,6 @@ function liveDeps(source: ChangeSource = 'anthropic'): ProcessToolDeps {
             return { queue, sessions: store().runSessions([run]), role };
         },
         selectRun: (run) => store().selectRun(run),
-        createRun: (run, process, select, subject) => store().createRun(run, process, source, select, subject),
         subjectOf: (run) => store().subjectOf(run),
         deleteRuns: (runs) => store().deleteRuns(runs),
         runSessions: (runs) => store().runSessions(runs),
@@ -582,17 +581,9 @@ export async function listProcessRunsImpl(deps: ProcessToolDeps): Promise<string
     return JSON.stringify({ ok: true, quest: deps.activeQuest(), currentRun: deps.currentRun!(), runs }, null, 2);
 }
 
-export async function createProcessRunImpl(deps: ProcessToolDeps, input: { run: string; select?: boolean; process?: string; subject?: string }): Promise<string> {
-    if (!deps.createRun) { return JSON.stringify({ ok: false, error: 'runs are not available here' }); }
-    if (typeof input.run !== 'string' || !input.run.trim()) { return JSON.stringify({ ok: false, error: '`run` is required: the new lane\'s name' }); }
-    // A lane has no process: a process starts on a todo.
-    if (input.process !== undefined || input.subject !== undefined) {
-        return JSON.stringify({ ok: false, code: 'processOnTodo', error: 'a lane runs no process of its own: create the lane, then start the process on a todo with tomAi_startProcess {todoId, process, run, variables}' });
-    }
-    const run = input.run.trim();
-    const result = deps.createRun(run, undefined, input.select !== false);
-    if (!result.ok) { return JSON.stringify(result, null, 2); }
-    return JSON.stringify({ ok: true, run, selected: input.select !== false }, null, 2);
+export async function createProcessRunImpl(ports: LaneCreationPorts, input: CreateLaneInput): Promise<string> {
+    // An agent's call: its todo work type is a proposal (services/laneCreation.ts); `rel-…` is the release start's only.
+    return JSON.stringify(await createLane(ports, input ?? ({} as CreateLaneInput), { by: 'agent' }), null, 2);
 }
 
 export async function deleteProcessRunsImpl(deps: ProcessToolDeps, input: { runs: string[]; deleteSessions?: boolean }): Promise<string> {
@@ -621,10 +612,10 @@ export const LIST_PROCESS_RUNS_TOOL: SharedToolDefinition<Record<string, never>>
     execute: async () => listProcessRunsImpl(liveDeps()),
 };
 
-export const CREATE_PROCESS_RUN_TOOL: SharedToolDefinition<{ run: string; select?: boolean }> = {
+export const CREATE_PROCESS_RUN_TOOL: SharedToolDefinition<CreateLaneInput> = {
     name: 'tomAi_createProcessRun',
     displayName: 'Create Process Run',
-    description: 'Create a lane of the active quest: `run` its name (letters, digits, `_`, `-`). It runs no process of its own: start one on a todo with tomAi_startProcess {todoId, process, run} (a `process` or `subject` here is refused, `processOnTodo`). It is selected in this window unless `select: false`. Its default session `default@<run>` is created at once, based on `default@default`: the queue\'s session for an item of the lane that names none. Refused: a taken name, a standard lane, `rel-…` (the release start\'s).' + RUNS_NOTE,
+    description: 'Create a lane: `run` its name (letters, digits, `_`, `-`), in this window\'s quest or `quest` (through its open window, else its inbox, created when its window starts: `delivered` window | inbox | local). A lane has no process, product or release (`laneOnly`: start a process on a todo with tomAi_startProcess; a release with tomAi_startRelease). `settings`: `workType` ({todo, queuedPrompt, chatPrompt}), `defaultRole`, `guidelines`, `defaultProfile`, `autoSend`; `session` for `default@<run>` ({basedOn — default `default@default` —, mode, profile}); `hidden`; `variables` (its custom chat variables). Checked in one go: refused a taken, standard or `rel-…` name, an unknown role, guideline choice or profile, a work-type process of the wrong category or mode. A `workType.todo` is a proposal: taken when it is the one fitting process, the quest\'s todo work type or a recorded choice, else the user picks (`declined`: nothing created). Selected here unless `select: false`. Answers `{ok, quest, run, created, delivered, settings, session, workTypeChosenBy}`.',
     tags: ['process', 'quest', 'tom-ai-chat'],
     readOnly: false,
     requiresApproval: false,
@@ -632,11 +623,37 @@ export const CREATE_PROCESS_RUN_TOOL: SharedToolDefinition<{ run: string; select
         type: 'object',
         properties: {
             run: { type: 'string', description: 'The new lane\'s name, e.g. a change id.' },
-            select: { type: 'boolean', description: 'Work on it in this window from now on. Default true.' },
+            quest: { type: 'string', description: 'Another quest. Default: this window\'s.' },
+            select: { type: 'boolean', description: 'Work on it in this window from now on (this window\'s quest). Default true.' },
+            settings: {
+                type: 'object',
+                description: 'The lane\'s queue settings.',
+                properties: {
+                    workType: { type: 'object', description: '{todo, queuedPrompt, chatPrompt}: a process id or `none` each; `todo` is a proposal.' },
+                    defaultRole: { type: 'string', description: 'A folder of `_ai/roles/`.' },
+                    guidelines: { type: 'object', description: 'Aspect → choice (tomAi_getAspectGuidelines).' },
+                    defaultProfile: { type: 'string', description: 'The Anthropic profile its items run with.' },
+                    autoSend: { type: 'boolean', description: 'Its queue sends by itself. Default: the start values.' },
+                },
+            },
+            session: {
+                type: 'object',
+                description: 'Its default session `default@<run>`.',
+                properties: {
+                    basedOn: { type: 'string', description: 'Default `default@default`.' },
+                    mode: { type: 'string', enum: ['continue', 'per-prompt', 'per-iteration'] },
+                    profile: { type: 'string', description: 'An Anthropic profile id.' },
+                },
+            },
+            hidden: { type: 'boolean', description: 'Hidden in the Prompt Queue editor and the Runs list.' },
+            variables: { type: 'object', description: 'Custom chat variables of the lane: name → text.' },
         },
         required: ['run'],
     },
-    execute: async (input) => createProcessRunImpl(liveDeps(), input),
+    execute: async (input) => {
+        const { liveLaneCreationPorts } = await import('./laneCreationLive.js');
+        return createProcessRunImpl(liveLaneCreationPorts('agent'), input);
+    },
 };
 
 export const DELETE_PROCESS_RUNS_TOOL: SharedToolDefinition<{ runs: string[]; deleteSessions?: boolean }> = {

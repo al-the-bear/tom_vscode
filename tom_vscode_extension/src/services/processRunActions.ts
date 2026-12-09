@@ -2,8 +2,10 @@
  * The PROCESS view's run list (vscimpb42): what its messages do.
  *
  *   selectRun {run}  — work on that run in this window (ProcessStateStore.selectRun)
- *   createRun        — a name (the run-name rules, not taken); the lane is created and selected (a
- *                      lane has no process: a process is started on a todo, Start process…)
+ *   createRun        — a name (the run-name rules, not taken, no `rel-…`), then the lane's settings
+ *                      (05_cex2: work type, role, guideline choices, profile, auto-send, hidden, its
+ *                      default session — the same as tomAi_createProcessRun's); the lane is created and
+ *                      selected (a lane has no process: a process is started on a todo, Start process…)
  *   deleteRuns       — a multi-select of the runs except `default`, a confirmation, then they go;
  *                      their sessions (`<session>@<run>`) are offered for deletion after
  *
@@ -12,6 +14,8 @@
  */
 
 import { isStandardRun, runNameError } from '../utils/processRuns';
+import { WORK_TYPE_CATEGORIES, type WorkTypeCategory, type WorkTypeSettings } from '../utils/workType';
+import type { CreateLaneInput } from './laneCreation';
 
 /** A run as the list shows it (ProcessStateStore.runs(), the last changed first). */
 export interface RunListEntry {
@@ -29,8 +33,8 @@ export type RunActionResult = { ok: true } | { ok: false; error: string };
 export interface RunStorePort {
     runs(): RunListEntry[];
     selectRun(run: string): RunActionResult;
-    /** A new lane (no process), selected in the window. */
-    createRun(run: string): RunActionResult;
+    /** A new lane (no process) with the settings the dialog chose, selected in the window. */
+    createRun(run: string, settings?: LaneDialogInput): RunActionResult | Promise<RunActionResult>;
     deleteRuns(runs: readonly string[]): RunActionResult;
     /** The sessions the runs use (`<session>@<run>`). */
     runSessions(runs: readonly string[]): string[];
@@ -42,6 +46,8 @@ export interface RunStorePort {
 export interface RunUiPort {
     /** The new run's name; `validate` answers why a value cannot be taken. */
     inputRunName(validate: (value: string) => string | undefined): Promise<string | undefined>;
+    /** The new lane's settings (the dialog's menu, {@link laneDialogRows}); undefined: dismissed, nothing is created. */
+    laneSettings?(run: string): Promise<LaneDialogInput | undefined>;
     /** The runs to delete (several). */
     pickRuns(items: Array<{ run: string; label: string; description: string }>): Promise<string[] | undefined>;
     /** A modal confirmation: true when `button` was clicked. */
@@ -78,7 +84,65 @@ export async function createRunAction(store: RunStorePort, ui: RunUiPort): Promi
     if (name === undefined) { return undefined; }
     const error = runNameInputError(name, taken);
     if (error) { return { ok: false, error }; }
-    return store.createRun(name.trim());
+    const settings = ui.laneSettings ? await ui.laneSettings(name.trim()) : {};
+    if (settings === undefined) { return undefined; }
+    return store.createRun(name.trim(), settings);
+}
+
+/** What the new-run dialog hands to the lane's creation: tomAi_createProcessRun's settings, session and `hidden`. */
+export type LaneDialogInput = Pick<CreateLaneInput, 'settings' | 'session' | 'hidden'>;
+
+/** What the dialog's menu holds while it is open. */
+export interface LaneDialogChoices {
+    workType: WorkTypeSettings;
+    defaultRole?: string;
+    defaultProfile?: string;
+    autoSend?: boolean;
+    hidden?: boolean;
+    guidelines: Record<string, string>;
+    session: { basedOn?: string; mode?: 'continue' | 'per-prompt' | 'per-iteration'; profile?: string };
+}
+
+/** One row of the dialog's menu: what it sets and its value now. */
+export interface LaneDialogRow {
+    key: 'workType.todo' | 'workType.queuedPrompt' | 'workType.chatPrompt' | 'defaultRole' | 'guidelines' | 'defaultProfile' | 'autoSend' | 'hidden' | 'session.basedOn' | 'session.mode' | 'session.profile';
+    label: string;
+    value: string;
+}
+
+const CATEGORY_LABEL: Readonly<Record<WorkTypeCategory, string>> = { todo: 'Work type — todos', queuedPrompt: 'Work type — queued prompts', chatPrompt: 'Work type — chat prompts' };
+
+/** The dialog's rows for `c`, in their order. */
+export function laneDialogRows(c: LaneDialogChoices): LaneDialogRow[] {
+    const guidelines = Object.entries(c.guidelines).map(([a, o]) => `${a}=${o}`).join(', ');
+    return [
+        ...WORK_TYPE_CATEGORIES.map((cat) => ({ key: `workType.${cat}` as LaneDialogRow['key'], label: CATEGORY_LABEL[cat], value: c.workType[cat] ?? "the quest's" })),
+        { key: 'defaultRole', label: 'Role', value: c.defaultRole ?? 'the default role' },
+        { key: 'guidelines', label: 'Guideline choices', value: guidelines || 'none of its own' },
+        { key: 'defaultProfile', label: 'Default profile', value: c.defaultProfile ?? "the queue's default" },
+        { key: 'autoSend', label: 'Auto-send', value: c.autoSend === undefined ? 'the start value' : c.autoSend ? 'on' : 'off' },
+        { key: 'hidden', label: 'Hidden', value: c.hidden ? 'yes' : 'no' },
+        { key: 'session.basedOn', label: 'Default session based on', value: c.session.basedOn ?? 'default@default' },
+        { key: 'session.mode', label: 'Default session lifetime', value: c.session.mode ?? 'continue' },
+        { key: 'session.profile', label: 'Default session profile', value: c.session.profile ?? "the base's" },
+    ];
+}
+
+/** The dialog's choices as the creation takes them (what was left unset is not named). */
+export function laneDialogInput(c: LaneDialogChoices): LaneDialogInput {
+    const settings = {
+        ...(Object.keys(c.workType).length ? { workType: { ...c.workType } } : {}),
+        ...(c.defaultRole ? { defaultRole: c.defaultRole } : {}),
+        ...(Object.keys(c.guidelines).length ? { guidelines: { ...c.guidelines } } : {}),
+        ...(c.defaultProfile ? { defaultProfile: c.defaultProfile } : {}),
+        ...(c.autoSend !== undefined ? { autoSend: c.autoSend } : {}),
+    };
+    const session = { ...(c.session.basedOn ? { basedOn: c.session.basedOn } : {}), ...(c.session.mode ? { mode: c.session.mode } : {}), ...(c.session.profile ? { profile: c.session.profile } : {}) };
+    return {
+        ...(Object.keys(settings).length ? { settings } : {}),
+        ...(Object.keys(session).length ? { session } : {}),
+        ...(c.hidden ? { hidden: true } : {}),
+    };
 }
 
 /** The trash button: the runs except `default` to choose from, a confirmation, then they are deleted. */
