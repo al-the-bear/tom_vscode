@@ -150,8 +150,9 @@ describe('walks over the release model', () => {
         const seen: string[] = [];
         script = (opts) => {
             const store = ChatVariablesStore.instance;
-            seen.push(`${store.withRun('default', () => store.getRaw('release'))} ${store.withRun('default', () => store.getRaw('releaseTodoId'))}`);
             const id = walkedIn(opts);
+            // The members' turns (the group's own start stage, 04_cex1, claims no todo and sets none).
+            if (id) { seen.push(`${store.withRun('default', () => store.getRaw('release'))} ${store.withRun('default', () => store.getRaw('releaseTodoId'))}`); }
             if (id) { updateTodo(QUEST, id, { status: 'completed' } as never); }
             return 'ok';
         };

@@ -504,7 +504,8 @@ describe('a queue item whose todo is blocked', () => {
         reset();
         fs.writeFileSync(path.join(QDIR, `todos.tq.${QUEST}.todo.yaml`), [
             'todos:',
-            '  - id: tqg_x', '    title: the group', '    description: the group', '    status: group', '    priority: medium', '    created: 2026-11-25',
+            // No description: the walk has no group start (04_cex1), so its first turn is the first member's.
+            '  - id: tqg_x', '    title: the group', '    status: group', '    priority: medium', '    created: 2026-11-25',
             '    comprised_of:', '      - tq1_x', '      - tq2_x',
             '  - id: tq1_x', '    title: todo tq1_x', '    description: do tq1_x', '    status: not-started', '    priority: medium', '    created: 2026-11-25',
             '  - id: tq2_x', '    title: todo tq2_x', '    description: do tq2_x', '    status: not-started', '    priority: medium', '    created: 2026-11-25',

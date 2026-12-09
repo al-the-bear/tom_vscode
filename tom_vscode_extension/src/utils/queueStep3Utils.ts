@@ -1,3 +1,5 @@
+import { groupWalkOrder, phaseWaitReason, type WalkRecord } from './todoWalkOrder';
+
 export interface RepeatDecision {
     shouldRepeat: boolean;
     nextRepeatIndex: number;
@@ -230,6 +232,15 @@ export interface TodoIterationSource {
      * nothing releases. Set by the caller, which reads the blockers; absent: not blocked. The walk holds at it.
      */
     blockedReason?: string;
+    /**
+     * The quest the todo lives in, when it is not the walk's (a member of a group filed in another quest, read so its
+     * status counts for its phase; never walked). Absent: the walk's quest.
+     */
+    quest?: string;
+    /** A group's phases (lists of member refs): the walk goes phase by phase (utils/todoWalkOrder.ts). */
+    phases?: string[][];
+    /** The todo-based partner quest the todo is placed in: it runs there, never in this walk. */
+    partnerQuest?: string;
 }
 
 /** A quest todo that matched a `prefix*` pattern, with its parsed number. */
@@ -339,7 +350,7 @@ export function todoWalkLabel(walk: TodoWalk): string {
  */
 export function collectWalkTodos(walk: TodoWalk, todos: readonly TodoIterationSource[]): TodoIterationEntry[] {
     if (walk.kind === 'prefix') { return collectPrefixTodos(walk.prefix, todos); }
-    const entry = (todo: TodoIterationSource, index: number): TodoIterationEntry => ({
+    const entry = (todo: TodoIterationSource, index: number, phaseWait?: string): TodoIterationEntry => ({
         id: todo.id,
         index,
         title: todo.title,
@@ -348,9 +359,11 @@ export function collectWalkTodos(walk: TodoWalk, todos: readonly TodoIterationSo
         ...(todo.walkableRepeat === true ? { walkableRepeat: true as const } : {}),
         ...(todo.forced === true ? { forced: true as const } : {}),
         ...(todo.excluded === true ? { excluded: true as const } : {}),
-        ...(todo.blockedReason ? { blockedReason: todo.blockedReason } : {}),
+        // A member of a later phase waits for the earlier phases as a blocked todo waits for its blocker.
+        ...(todo.blockedReason || phaseWait ? { blockedReason: todo.blockedReason ?? phaseWait } : {}),
     });
-    const byId = new Map(todos.filter((t) => typeof t?.id === 'string').map((t) => [t.id, t]));
+    const own = todos.filter((t) => typeof t?.id === 'string' && (t.quest === undefined || t.quest === walk.quest));
+    const byId = new Map(own.map((t) => [t.id, t]));
     if (walk.kind === 'todo') {
         const todo = byId.get(walk.id);
         if (!todo) { return []; }
@@ -358,14 +371,38 @@ export function collectWalkTodos(walk: TodoWalk, todos: readonly TodoIterationSo
         return [one.status === GROUP_STATUS ? { ...one, groupAsTodo: true as const } : one];
     }
     const group = byId.get(walk.id);
+    if (!group) { return []; }
+    // The one walk order (utils/todoWalkOrder.ts): phase by phase; members of other quests and partner members are
+    // hold members — counted for their phase, never walked here.
+    const records = new Map<string, TodoIterationSource>();
+    for (const t of todos) { if (typeof t?.id === 'string') { records.set(`${t.quest ?? walk.quest}/${t.id}`, t); } }
+    const order = groupWalkOrder(walkRecordOf(group, walk.quest), (quest, id) => {
+        const t = records.get(`${quest}/${id}`);
+        return t ? walkRecordOf(t, quest) : undefined;
+    });
     const out: TodoIterationEntry[] = [];
-    for (const ref of group?.comprisedOf ?? []) {
-        const slash = ref.indexOf('/');
-        if (slash >= 0 && ref.slice(0, slash) !== walk.quest) { continue; }
-        const member = byId.get(slash >= 0 ? ref.slice(slash + 1) : ref);
-        if (member && !out.some((e) => e.id === member.id)) { out.push(entry(member, out.length + 1)); }
+    for (const m of order.members) {
+        if (m.where !== 'walked' || !m.record) { continue; }
+        const todo = byId.get(m.id);
+        if (todo) { out.push(entry(todo, out.length + 1, phaseWaitReason(order, m))); }
     }
     return out;
+}
+
+/** A walk source as the walk order reads it. */
+function walkRecordOf(t: TodoIterationSource, quest: string): WalkRecord {
+    return {
+        quest, id: t.id, status: t.status ?? '',
+        ...(t.title ? { title: t.title } : {}),
+        ...(t.userAction ? { userAction: true } : {}),
+        ...(t.walkableRepeat ? { walkableRepeat: true } : {}),
+        ...(t.forced ? { forced: true } : {}),
+        ...(t.excluded ? { excluded: true } : {}),
+        ...(t.blockedReason ? { blockedReason: t.blockedReason } : {}),
+        ...(t.comprisedOf ? { comprisedOf: t.comprisedOf } : {}),
+        ...(t.phases ? { phases: t.phases } : {}),
+        ...(t.partnerQuest ? { partnerQuest: t.partnerQuest } : {}),
+    };
 }
 
 /**
@@ -412,7 +449,8 @@ export function collectPrefixTodos(
     const entries: TodoIterationEntry[] = [];
     for (const todo of todos) {
         const id = todo?.id;
-        if (typeof id !== 'string' || !id.startsWith(prefix)) {
+        // A todo of another quest (a hold member read for its phase) is never part of a prefix series.
+        if (typeof id !== 'string' || !id.startsWith(prefix) || todo.quest !== undefined) {
             continue;
         }
         const match = /(\d+)/.exec(id.slice(prefix.length));

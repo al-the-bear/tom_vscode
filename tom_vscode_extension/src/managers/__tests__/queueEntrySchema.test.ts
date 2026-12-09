@@ -94,6 +94,8 @@ const ITEM: Required<QueuedPrompt> = {
     queuedByItem: 'q-0',
     keeperKind: 'read-in',
     gateJudge: { markerId: 'marker-1' },
+    walkStage: { kind: 'group-start', quest: 'q', todo: 'g1' },
+    walkStagesDone: { start: true, end: true, finished: ['t1'] },
     startedAt: '2026-12-08T10:00:00.000Z',
     itemKind: 'prefix',
     groupSelection: { checked: ['x2_a'], unchecked: ['x3_a'] },

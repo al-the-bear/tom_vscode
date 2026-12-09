@@ -32,6 +32,8 @@ export interface QueueRoleSource {
     todoId?: string;
     /** The item's process run. */
     run?: string;
+    /** `prompt.stage` (utils/groupWalkStages.ts): a single todo, a group's member, its start or its end. */
+    stage?: 'todo' | 'group-member' | 'group-start' | 'group-end';
 }
 
 /** Where the effective role comes from. */

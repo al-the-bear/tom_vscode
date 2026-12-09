@@ -731,7 +731,8 @@ sends nothing for the aspect. They read the prompt facts — `prompt.transport`
 queue / todo / proceed / timed, from the queue stage's context), `prompt.todo`,
 `prompt.role`, `prompt.roleType`, `prompt.run`, `prompt.process`,
 `prompt.quest`, `prompt.workspace`, `prompt.night` (the effective choices of
-the `night_mode` or `night` aspect) — then the chat variables and every
+the `night_mode` or `night` aspect), `prompt.stage` (todo / group-member /
+group-start / group-end) — then the chat variables and every
 placeholder `${name}` resolves. An expression that cannot be evaluated is
 logged and counts as not holding: the choice is not sent, an invalid
 `remove_when` removes nothing.

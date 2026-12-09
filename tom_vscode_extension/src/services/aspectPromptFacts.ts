@@ -2,7 +2,7 @@
  * The prompt facts an aspect condition reads (gsel20; guideline_sectioning.md
  * D-25): `prompt.transport`, `prompt.kind`, `prompt.todo`, `prompt.role`,
  * `prompt.roleType`, `prompt.run`, `prompt.process`, `prompt.quest`,
- * `prompt.workspace` and `prompt.night`, beside the chat variables and every
+ * `prompt.workspace`, `prompt.night` and `prompt.stage` (`todo`, `group-member`, `group-start`, `group-end`), beside the chat variables and every
  * placeholder `${name}` resolves.
  *
  * {@link livePromptFacts} reads them for the send the code runs in: the queue
@@ -19,13 +19,13 @@ export const PROMPT_KINDS = ['chat', 'queue', 'todo', 'proceed', 'timed'] as con
 export type PromptKind = typeof PROMPT_KINDS[number];
 
 /** The facts, by their variable name (`prompt.transport`, …). */
-export type AspectPromptFacts = Record<`prompt.${'transport' | 'kind' | 'todo' | 'role' | 'roleType' | 'run' | 'process' | 'quest' | 'workspace' | 'night'}`, string>;
+export type AspectPromptFacts = Record<`prompt.${'transport' | 'kind' | 'todo' | 'role' | 'roleType' | 'run' | 'process' | 'quest' | 'workspace' | 'night' | 'stage'}`, string>;
 
 /** The facts with every value `''` but those given. */
 export function promptFacts(given: Partial<Record<keyof AspectPromptFacts, string>> = {}): AspectPromptFacts {
     return {
         'prompt.transport': '', 'prompt.kind': '', 'prompt.todo': '', 'prompt.role': '', 'prompt.roleType': '',
-        'prompt.run': '', 'prompt.process': '', 'prompt.quest': '', 'prompt.workspace': '', 'prompt.night': '',
+        'prompt.run': '', 'prompt.process': '', 'prompt.quest': '', 'prompt.workspace': '', 'prompt.night': '', 'prompt.stage': '',
         ...given,
     };
 }
@@ -60,6 +60,8 @@ export function livePromptFacts(transport: AspectTransport | string, queued?: Qu
         'prompt.process': proc,
         'prompt.quest': attempt(() => WsPaths.getWorkspaceQuestId()) ?? '',
         'prompt.workspace': layout ? path.basename(layout.workspaceFolder) : '',
+        // A single todo, a group's member, its start or its end (utils/groupWalkStages.ts, 04_cex1).
+        'prompt.stage': stage?.stage ?? '',
     });
 }
 /* eslint-enable @typescript-eslint/no-require-imports */

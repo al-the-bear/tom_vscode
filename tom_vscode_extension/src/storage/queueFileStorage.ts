@@ -201,6 +201,10 @@ export interface QueuePromptYaml {
     'keeper-kind'?: string;
     /** A judge item: the process-move marker whose gate it decides (QueuedPrompt.gateJudge). */
     'gate-judge-marker'?: string;
+    /** A walk's stage item: its kind and the todo (QueuedPrompt.walkStage). */
+    'walk-stage'?: { kind: string; quest: string; todo: string };
+    /** What a walk did of its stages (QueuedPrompt.walkStagesDone). */
+    'walk-stages-done'?: { start?: boolean; end?: boolean; finished?: string[] };
     /** When the item first went out (ISO). */
     'started-at'?: string;
     /** What the item holds (utils/queueItemKind.ts). */

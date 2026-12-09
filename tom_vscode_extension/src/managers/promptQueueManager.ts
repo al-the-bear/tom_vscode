@@ -152,6 +152,7 @@ import { appendSentRecord, pruneSentTexts, referencedSentTexts, sentRecordsFromY
 import { debugLog } from '../utils/debugLogger';
 import { logQueue, logQueueError, promptPreview } from '../utils/queueLogger';
 import { describeQueueSendTarget } from '../utils/queueSendTarget';
+import { groupEndText, groupStartText, parseWalkStage, parseWalkStagesDone, promptStageOf, todoFinishedText, type PromptStage, type StageTodo, type WalkStage, type WalkStageKind, type WalkStagesDone } from '../utils/groupWalkStages';
 import { applyQueueDefaultTransportToItem, collectWalkTodos, applyRepeatEditToItem, applyRepetitionAffixes, buildNextTemplateIterationParams, computeRemovalEffect, computeRepeatEditability, convertStagedToPending, decideAdvanceAfterCompletion, emptyTodoIterationReason, isEmptyTodoIterationError, parseTodoWalk, pickNextTodoForIteration, planMainStageDispatch, todoPrefixPatternError, walkableRepeatIds, releaseResolvedDecisionItems, releaseUnblockedTodos, needsAttentionStatus, blockHoldingWalk, resolveResendText, resolveTodoPrefixRepeatCount, shouldAutoPauseOnEmpty, type TodoIterationSource, type TodoUnblockPort } from '../utils/queueStep3Utils';
 import { todoForStage, todoYamlBlock, withTodoYaml, type IterationStage } from '../utils/todoIterationRecord';
 import { applyCrashRecovery } from '../utils/queueCrashRecoveryUtils';
@@ -831,6 +832,13 @@ export interface QueuedPrompt {
      * the process-move marker `markerId`, before that marker moves. A judge that fails does not hold the marker.
      */
     gateJudge?: { markerId: string };
+    /**
+     * A stage item of a walk (04_cex1, utils/groupWalkStages.ts): a GROUP walk's group start or group end, or a
+     * todo's finished prompt; `prompt.stage` follows it, and a group start's answer becomes the group's `last_answer`.
+     */
+    walkStage?: WalkStage;
+    /** What a walk item has done of its stages: the group start, the group end, the todos whose finished prompt it queued. */
+    walkStagesDone?: WalkStagesDone;
     /** When the item first went out (its work began): a todo it completes counts the commits since then. */
     startedAt?: string;
     /** The send-run the done-notification was queued for (not again for the same send-run). */
@@ -1311,6 +1319,7 @@ export class PromptQueueManager {
             kind: id ? 'todo' : item.type === 'timed' ? 'timed' : item.processRun && !item.processItem ? 'proceed' : 'queue',
             ...(id ? { todoId: id } : {}),
             run: itemRun(item),
+            ...(promptStageOf(item, id) ? { stage: promptStageOf(item, id) as Exclude<PromptStage, ''> } : {}),
         };
     }
 
@@ -2356,6 +2365,8 @@ export class PromptQueueManager {
         keeperKind?: KeeperItemKind;
         /** A judge item of the marker named (QueuedPrompt.gateJudge). */
         gateJudge?: { markerId: string };
+        /** A walk's stage item (QueuedPrompt.walkStage). */
+        walkStage?: WalkStage;
         /** The quest the done-notification is posted to; unset: this quest. */
         doneNotificationQuest?: string;
         /** The process run the done-notification is queued in. */
@@ -2469,6 +2480,7 @@ export class PromptQueueManager {
             ...(opts.temporarySession ? { temporarySession: true } : {}),
             ...(opts.keeperKind ? { keeperKind: opts.keeperKind } : {}),
             ...(opts.gateJudge ? { gateJudge: { markerId: opts.gateJudge.markerId } } : {}),
+            ...(opts.walkStage ? { walkStage: { ...opts.walkStage } } : {}),
         };
 
         const sessionRefusal = this.sessionRefusal(item);
@@ -7017,9 +7029,83 @@ export class PromptQueueManager {
      * queue its done-notification (once per run) ahead of every pending item,
      * and delete its temporary session unless the notification runs in it.
      */
+    /**
+     * The walk's stages before its next send (04_cex1, utils/groupWalkStages.ts): the finished prompt of the todo the
+     * last iteration ran, when it is completed; a GROUP walk's group start before its first member, its group end
+     * once it is exhausted. A stage before the walk's next member goes in front of the walk item (answers true: the
+     * walk waits for it); one after the walk's last goes directly behind it. Each is queued at most once (walkStagesDone).
+     */
+    private async _queueWalkStages(item: QueuedPrompt, mode: string, mainSentCount: number, questId: string): Promise<boolean> {
+        const walk = parseTodoWalk(item.repeatCount);
+        if (!walk) { return false; }
+        const done: WalkStagesDone = { ...(item.walkStagesDone ?? {}) };
+        const record = (id: string): (StageTodo & { comprised_of?: string[] }) | undefined => readStageTodo(questId, id);
+        const after: QueuedPrompt[] = [];
+        let before: QueuedPrompt | undefined;
+        const make = async (kind: WalkStageKind, todo: string, text: string): Promise<QueuedPrompt> => this.enqueue({
+            originalText: text,
+            run: itemRun(item),
+            runIsExplicit: true,
+            ...(item.session ? { session: item.session } : {}),
+            ...(item.role ? { role: item.role } : {}),
+            ...(item.guidelines ? { guidelines: { ...item.guidelines } } : {}),
+            ...(item.anthropicProfileId ? { anthropicProfileId: item.anthropicProfileId } : {}),
+            ...(item.transport ? { transport: item.transport } : {}),
+            walkStage: { kind, quest: questId, todo },
+            initialStatus: 'pending',
+        });
+        // The todo the last iteration ran: its finished prompt, once it is completed.
+        const last = mainSentCount > 0 ? item.repeatTodoId : undefined;
+        if (last && !(done.finished ?? []).includes(last)) {
+            const todo = record(last);
+            const text = todo && readQuestTodoStatus(questId, last) === 'completed' && !todo.comprised_of ? todoFinishedText(todo, questId) : undefined;
+            if (text) {
+                done.finished = [...(done.finished ?? []), last];
+                const stage = await make('todo-finished', last, text);
+                if (mode === 'exhausted') { after.push(stage); } else { before = stage; }
+            }
+        }
+        if (walk.kind === 'group' && !before) {
+            const group = record(walk.id);
+            if (!done.start && mode === 'todo' && mainSentCount === 0) {
+                done.start = true;
+                const text = group ? groupStartText(group, questId, walkStageAspect('group_start')) : undefined;
+                if (text) { before = await make('group-start', walk.id, text); }
+            } else if (!done.end && mode === 'exhausted' && (mainSentCount > 0 || done.start)) {
+                done.end = true;
+                const text = group ? groupEndText(group, questId, walkStageAspect('group_end')) : undefined;
+                if (text) { after.push(await make('group-end', walk.id, text)); }
+            }
+        }
+        if (!before && !after.length && JSON.stringify(done) === JSON.stringify(item.walkStagesDone ?? {})) { return false; }
+        item.walkStagesDone = done;
+        // Directly behind the walk item, in their order; or in front of it, the walk stepping back to pending.
+        if (after.length) {
+            const rest = this._items.filter((i) => !after.includes(i));
+            const at = rest.indexOf(item);
+            this._items = [...rest.slice(0, at + 1), ...after, ...rest.slice(at + 1)];
+            logQueue(`MP dispatch: ${after.map((a) => `${a.walkStage?.kind} ${a.id}`).join(', ')} queued after walk ${item.id}`);
+        }
+        if (before) {
+            this._items = orderForBetween(this._items, item, before);
+            item.status = 'pending';
+            item.awaitingAnswer = false;
+            item.inFlightRepetition = undefined;
+            logQueue(`MP dispatch: ${before.walkStage?.kind} ${before.id} goes before walk ${item.id}`);
+        }
+        this.persist();
+        this._onDidChange.fire();
+        if (before) { setTimeout(() => { void this.sendNext(); }, 0); }
+        return !!before;
+    }
+
     private async _itemFinished(item: QueuedPrompt, outcome: ItemOutcome): Promise<void> {
         for (const listener of [...this._finishedListeners]) {
             try { listener(item, outcome); } catch (err) { logQueueError(`item-finished listener of ${item.id}`, err); }
+        }
+        // A group start's answer is the group's `last_answer` (04_cex1).
+        if (outcome.kind === 'done' && item.walkStage?.kind === 'group-start' && item.answerText?.trim()) {
+            try { QUEST_TODO_ANSWER_PORT.writeLastAnswer(item.walkStage.quest, item.walkStage.todo, item.answerText.trim()); } catch (err) { logQueueError(`last_answer of ${item.walkStage.todo}`, err); }
         }
         try {
             const ownQuest = WsPaths.getWorkspaceQuestId() || 'default';
@@ -7474,6 +7560,11 @@ export class PromptQueueManager {
             if (this._pauseRunOf(item, `walk ${item.id} waits for a decision`)) { item.holdPausedRun = true; }
             this.persist();
             this._onDidChange.fire();
+            return 'paused';
+        }
+        // The walk's stages (04_cex1): a todo's finished prompt directly after it, a GROUP walk's start before its
+        // first member and its end after its last. A stage queued before the walk sends first: the walk waits.
+        if (iterationQuestId && isTodoIteration && !item.processItem && await this._queueWalkStages(item, plan.mode, mainSentCount, iterationQuestId)) {
             return 'paused';
         }
         if ((plan.mode === 'todo' || plan.mode === 'exhausted') && plan.waitingForUser) {
@@ -8691,6 +8782,8 @@ export class PromptQueueManager {
                 ...(typeof main['queued-by-item'] === 'string' && main['queued-by-item'] ? { queuedByItem: main['queued-by-item'] } : {}),
                 ...(isKeeperItemKind(main['keeper-kind']) ? { keeperKind: main['keeper-kind'] } : {}),
                 ...(typeof main['gate-judge-marker'] === 'string' && main['gate-judge-marker'] ? { gateJudge: { markerId: main['gate-judge-marker'] } } : {}),
+                ...(parseWalkStage(main['walk-stage']) ? { walkStage: parseWalkStage(main['walk-stage']) } : {}),
+                ...(parseWalkStagesDone(main['walk-stages-done']) ? { walkStagesDone: parseWalkStagesDone(main['walk-stages-done']) } : {}),
                 ...(typeof main['started-at'] === 'string' && main['started-at'] ? { startedAt: main['started-at'] } : {}),
                 ...(parseGroupSelection(main['group-selection']) ? { groupSelection: parseGroupSelection(main['group-selection']) } : {}),
                 ...(parseOpenAskRecord(main['open-ask']) ? { openAsk: parseOpenAskRecord(main['open-ask']) } : {}),
@@ -8862,6 +8955,8 @@ export class PromptQueueManager {
             ...(item.queuedByItem ? { 'queued-by-item': item.queuedByItem } : {}),
             ...(item.keeperKind ? { 'keeper-kind': item.keeperKind } : {}),
             ...(item.gateJudge ? { 'gate-judge-marker': item.gateJudge.markerId } : {}),
+            ...(item.walkStage ? { 'walk-stage': { ...item.walkStage } } : {}),
+            ...(item.walkStagesDone && Object.keys(item.walkStagesDone).length ? { 'walk-stages-done': { ...item.walkStagesDone, ...(item.walkStagesDone.finished ? { finished: [...item.walkStagesDone.finished] } : {}) } } : {}),
             ...(item.startedAt ? { 'started-at': item.startedAt } : {}),
             'item-kind': (item.itemKind = deriveQueueItemKind(item)),
             ...(item.walkedTodos?.length ? { 'walked-todos': [...item.walkedTodos] } : {}),
@@ -9072,15 +9167,45 @@ function readQuestTodoEntries(questId: string, ran?: ReadonlySet<string>): TodoI
             const members = record.item.comprised_of?.map((m) => (m.includes('/') ? m : `${record.quest}/${m}`));
             return [{ ...record.item, id: t.id, ...(members ? { comprised_of: members } : {}) }];
         });
-        return todos.map(t => ({
+        const own: TodoIterationSource[] = todos.map(t => ({
             id: t.id, title: t.title || t.description, status: t.status,
             ...(t.user_action === true ? { userAction: true } : {}),
-            // A GROUP item walks these (vscimpb127).
+            // A GROUP item walks these (vscimpb127), phase by phase when the group has phases (04_cex1).
             ...(Array.isArray(t.comprised_of) ? { comprisedOf: t.comprised_of } : {}),
+            ...(Array.isArray(t.phases) ? { phases: t.phases as string[][] } : {}),
             // A manual repeated todo waiting to be repeated is walked, once per walk.
             ...(t.status === 'waiting-for-repeat' && t.repeat?.rule === 'manual' && !(ran?.has(t.id)) ? { walkableRepeat: true } : {}),
         }));
+        return [...own, ...foreignMemberEntries(questId, own)];
     } catch { return []; }
+}
+
+/**
+ * The members of the quest's groups that live in other quests (`<quest>/<id>`), with their status as the todo files
+ * say: hold members, never walked, but counted for their phase (utils/todoWalkOrder.ts). Read only when a group names
+ * one.
+ */
+function foreignMemberEntries(questId: string, own: readonly TodoIterationSource[]): TodoIterationSource[] {
+    const refs = new Set<string>();
+    for (const t of own) {
+        for (const m of [...(t.comprisedOf ?? []), ...(t.phases ?? []).flat()]) {
+            const slash = m.indexOf('/');
+            if (slash > 0 && m.slice(0, slash) !== questId) { refs.add(m); }
+        }
+    }
+    if (!refs.size) { return []; }
+    const root = todoQuestsRoot() ?? WsPaths.ai('quests');
+    if (!root) { return []; }
+    const index = questStatusIndex(root);
+    const out: TodoIterationSource[] = [];
+    for (const ref of refs) {
+        const slash = ref.indexOf('/');
+        const quest = ref.slice(0, slash);
+        const id = ref.slice(slash + 1);
+        const status = index.statusOf(quest, id);
+        if (status !== undefined) { out.push({ id, quest, status }); }
+    }
+    return out;
 }
 
 /**
@@ -9117,7 +9242,7 @@ function walkEntriesOf(item: QueuedPrompt, questId: string): TodoIterationSource
     // the item or an item ahead runs first does not hold, stale in-progress todos run, the user's skips are passed.
     const { states, todos } = questTodoBlockData(questId);
     const viewed: ViewTodo[] = entries.map((e) => {
-        const raw = todos.get(e.id);
+        const raw = e.quest === undefined ? todos.get(e.id) : undefined;
         return raw ? { ...e, blockedBy: raw.blocked_by, blockedUntil: raw.blocked_until } : e;
     });
     return walkBlockView(item.repeatCount, viewed, states, walkBlockContextOf(item, questId, ran, states.size > 0));
@@ -9222,6 +9347,42 @@ function readQuestTodo(questId: string, todoId: string): WalkedTodo | undefined 
 }
 
 /** Read a quest todo's current status (live files), `undefined` when unknown. */
+/** The fields of todo `id` the walk's stages read (utils/groupWalkStages.ts); undefined when there is none. */
+function readStageTodo(questId: string, id: string): (StageTodo & { comprised_of?: string[] }) | undefined {
+    try {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const { findTodoById } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
+        const todo = findTodoById(questId, id);
+        if (!todo) { return undefined; }
+        const raw = todo as unknown as Record<string, unknown>;
+        const onDone = raw.on_done as { finished_prompt?: unknown } | undefined;
+        return {
+            id: todo.id,
+            ...(todo.title ? { title: todo.title } : {}),
+            ...(todo.description ? { description: todo.description } : {}),
+            ...(typeof raw.guidelines_text === 'string' ? { guidelines_text: raw.guidelines_text } : {}),
+            ...(onDone && typeof onDone.finished_prompt === 'string' ? { on_done: { finished_prompt: onDone.finished_prompt } } : {}),
+            ...(Array.isArray(todo.comprised_of) && todo.comprised_of.length ? { comprised_of: todo.comprised_of } : {}),
+        };
+    } catch (err) {
+        logQueueError(`Failed to read todo '${id}'`, err);
+        return undefined;
+    }
+}
+
+/**
+ * Whether the system aspect of a walk stage (`group_start`, `group_end`; part guidelines) would send text: it exists
+ * and its default choice is not `none` / `remove`. No such aspect: false.
+ */
+function walkStageAspect(aspect: 'group_start' | 'group_end'): boolean {
+    try {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const { liveAspectSections } = require('../services/aspectGuidelinesStore') as typeof import('../services/aspectGuidelinesStore');
+        const section = liveAspectSections()?.find((s) => s.id === aspect);
+        return !!section && !!section.defaultOption && section.defaultOption !== 'none' && section.defaultOption !== 'remove';
+    } catch { return false; }
+}
+
 function readQuestTodoStatus(questId: string, todoId: string): string | undefined {
     try {
         // eslint-disable-next-line @typescript-eslint/no-require-imports

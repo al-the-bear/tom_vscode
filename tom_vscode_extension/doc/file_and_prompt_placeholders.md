@@ -298,6 +298,7 @@ every variable above they read the **prompt facts**:
 | `prompt.process` | the run's process, `''` when it has none |
 | `prompt.quest`, `prompt.workspace` | the quest, and the workspace folder's name |
 | `prompt.night` | the effective choices of the night-mode aspect (`night_mode` or `night`), `''` when there is none |
+| `prompt.stage` | `todo` (a single todo, a todo's finished prompt), `group-member`, `group-start` or `group-end` (a GROUP walk's stages), `''` for any other prompt |
 
 ```text
 when: prompt.transport != "direct" && prompt.kind == "todo"

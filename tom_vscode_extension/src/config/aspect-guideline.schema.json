@@ -46,7 +46,7 @@
                         "description": "A choice with its condition.",
                         "properties": {
                             "name": { "$ref": "#/$defs/choiceName" },
-                            "when": { "type": "string", "minLength": 1, "description": "A template expression (as in ${{ … }}) over the chat variables, the placeholders and the prompt facts prompt.transport, prompt.kind, prompt.todo, prompt.role, prompt.roleType, prompt.run, prompt.process, prompt.quest, prompt.workspace, prompt.night: the choice is sent only while it holds, whichever level chose it; nothing steps in for it otherwise." }
+                            "when": { "type": "string", "minLength": 1, "description": "A template expression (as in ${{ … }}) over the chat variables, the placeholders and the prompt facts prompt.transport, prompt.kind, prompt.todo, prompt.role, prompt.roleType, prompt.run, prompt.process, prompt.quest, prompt.workspace, prompt.night, prompt.stage (todo, group-member, group-start, group-end): the choice is sent only while it holds, whichever level chose it; nothing steps in for it otherwise." }
                         },
                         "required": ["name"],
                         "additionalProperties": false
