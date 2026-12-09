@@ -369,7 +369,7 @@
     function todoPicker(c) {
         var todos = c.todos || [];
         if (!todos.length) {
-            return '<div class="todo-picker muted">No todo of this quest carries a process yet: a process set below starts on a todo of its own.</div>';
+            return '<div class="todo-picker muted">No todo of this quest carries a process yet: a process set below starts on a todo of its own.</div>' + problemList(c);
         }
         var key = function (t) { return t.todoId + '|' + t.process + '|' + (t.owner || ''); };
         var shown = c.todo ? c.todo.todoId + '|' + c.todo.process + '|' + (c.todo.owner || '') : '';
@@ -380,7 +380,24 @@
         if (!shown) { options.unshift({ value: '', label: '(the lane ' + (c.run || 'default') + ' shows no todo process)' }); }
         return '<div class="todo-picker"><span class="codicon codicon-checklist"></span> '
             + select('sel-todo', options, shown, 'The todo whose process this view shows and moves')
-            + '</div>';
+            + '</div>' + problemList(c);
+    }
+
+    /**
+     * The todo processes with a problem against the definitions as they are now (02b_rcy1d): the shown one's first
+     * (positionUnknown: only Set or Reset moves it; flowDefinitionMissing: read-only), then every other todo's.
+     */
+    function problemList(c) {
+        var all = c.problems || [];
+        var shown = c.problem;
+        if (!shown && !all.length) { return ''; }
+        var label = { positionUnknown: 'Position unknown', flowStatusUnknown: 'Status unknown', flowDefinitionMissing: 'Process gone (read-only)' };
+        var rows = all.map(function (p) {
+            return '<li class="todo-problem" data-problem="' + esc(p.code) + '"><b>' + esc(p.todoId) + '</b> · ' + esc(p.process)
+                + (p.owner ? ' (' + esc(p.owner) + ')' : '') + ' — ' + esc(label[p.code] || p.code) + ': ' + esc(p.message) + '</li>';
+        }).join('');
+        return (shown ? '<div class="warn todo-problem-shown" data-problem="' + esc(shown.code) + '"><b>' + esc(label[shown.code] || shown.code) + ':</b> ' + esc(shown.message) + '</div>' : '')
+            + (rows ? '<ul class="todo-problems">' + rows + '</ul>' : '');
     }
 
     /** The run list at the top: every run with its process and position, the current one marked; + and trash. */

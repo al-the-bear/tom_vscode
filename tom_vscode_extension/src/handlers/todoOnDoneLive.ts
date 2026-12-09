@@ -7,6 +7,7 @@
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- the todo schema's YAML keys */
+import { installTodoProcessRetire } from '../services/todoProcessRetire';
 import * as os from 'os';
 
 import * as questTodo from '../managers/questTodoManager';
@@ -129,4 +130,6 @@ function installTodoEvents(): void {
         log: (line) => logQueue(line),
     });
     questTodo.setTodoEventHook((quest, before, after) => { raiseTodoEvents(quest, before, after); });
+    // A todo archived or deleted with a process in progress: the process is ended (02b_rcy1d).
+    installTodoProcessRetire();
 }

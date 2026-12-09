@@ -248,6 +248,10 @@ export class QueuedProcessService {
         if (!stack) { return { kind: 'error', reason: `the todo ${todo.record.quest}/${todo.record.id} has no ${item.process!.id} entry: the process was not started or was removed` }; }
         const progress = item.processProgress ?? emptyProgress();
         const top = stack.levels[stack.levels.length - 1];
+        // A process that is gone (02b_rcy1d): its entry is read-only, nothing runs it.
+        if (top.process && !this.ports.definition(top.process)) {
+            return { kind: 'error', reason: `flowDefinitionMissing: the process ${top.process} is gone (no valid ${top.process}.process.yaml): the entry is read-only` };
+        }
         const key = positionKey(top);
         const failed = failedChildren(items, item);
         if (failed.length) {

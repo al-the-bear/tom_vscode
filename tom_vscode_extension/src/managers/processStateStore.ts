@@ -34,11 +34,12 @@ import { DEFAULT_RUN, DEFAULT_RUN_NO_PROCESS, STANDARD_RUNS, defaultRunRefusesPr
 import { sessionsOfRuns } from '../utils/runSessions';
 import * as path from 'path';
 import {
-    createProcessTodo, listTodoProcesses, readTodoProcess, sameTodoProcess, writeTodoProcess, writeTodoProcessVariables,
+    createProcessTodo, listTodoProcessEntries, listTodoProcesses, readTodoProcess, sameTodoProcess, writeTodoProcess, writeTodoProcessVariables,
     type TodoProcessKey, type TodoProcessRecord,
 } from './todoProcessPositions';
 import { localMomentSeconds } from '../utils/todoDue';
 import type { TodoProcessScope } from '../utils/processMoveMarker';
+import { entryProblem, stackProblem, type EntryProblem } from '../utils/processEntryProblems';
 import { appendProcessDecision } from '../services/qaJournal';
 import { processResetJournalEntry, processResetPlan, processResetRefused, type ProcessResetMode, type ProcessResetPlan } from '../utils/processReset';
 import { positionText } from '../utils/processActionPrompt';
@@ -429,6 +430,9 @@ export class ProcessStateStore {
         if (!this.quest) { return { ok: false, error: 'no quest is active; runs belong to a quest' }; }
         const name = normalizeRun(run ?? this.run);
         const r = this.onTarget(name, todo, () => {
+            // A process that is gone is read-only; a position the definition no longer has may be reset (02b_rcy1d).
+            const problem = this.problemRefusal(true);
+            if (problem) { return problem; }
             const state = this.state;
             const def = this.currentDefinition();
             const refused = processResetRefused(mode, state.process, def ? def.runParameters ?? [] : undefined, name);
@@ -456,6 +460,8 @@ export class ProcessStateStore {
         if (!this.quest) { return { ok: false, error: 'no quest is active; runs belong to a quest' }; }
         const result = this.onTarget(plan.run, todo, () => {
             this.loadSlot();
+            const refusedReset = this.problemRefusal(true);
+            if (refusedReset) { return refusedReset; }
             // Reset Process starts the process again on the same todo: the entry stays, at the first position.
             if (plan.processAfter) {
                 try {
@@ -612,7 +618,39 @@ export class ProcessStateStore {
     /** The quest's state — the top level of its stack — repaired against its definition when that was edited since. */
     get state(): ProcessState {
         const def = this.currentDefinition();
-        return def ? normalizeState(this.rawState, def) : this.rawState;
+        // A position the changed definition no longer has is shown as it is (`positionUnknown`), not repaired.
+        return def && !this.entryProblem ? normalizeState(this.rawState, def) : this.rawState;
+    }
+
+    /**
+     * What is wrong with the shown todo process against the definitions as they are now (02b_rcy1d; definitions are
+     * versioned by git history, nothing migrates an entry): `positionUnknown` — moved only by `apply`
+     * (tomAi_setProcessState, the view's selects) or a reset; `flowDefinitionMissing` — read-only, every write refused.
+     */
+    get entryProblem(): EntryProblem | undefined {
+        if (!this.slot) { return undefined; }
+        return stackProblem(this.rawState.process, this.rawState, this.entry(this.rawState.process)?.definition ?? undefined);
+    }
+
+    /**
+     * Every todo process of the quest with a problem (the PROCESS view's list): `positionUnknown`,
+     * `flowStatusUnknown`, `flowDefinitionMissing` (utils/processEntryProblems.ts).
+     */
+    todoProcessProblems(): Array<{ todoId: string; process: string; owner?: string; code: string; message: string }> {
+        const out: Array<{ todoId: string; process: string; owner?: string; code: string; message: string }> = [];
+        for (const { todoId, entry } of listTodoProcessEntries(this.quest)) {
+            const e = this.entry(entry.process);
+            const problem = entryProblem(entry, e?.facet, e?.definition);
+            if (problem) { out.push({ todoId, process: entry.process, ...(entry.owner ? { owner: entry.owner } : {}), code: problem.code, message: problem.message }); }
+        }
+        return out;
+    }
+
+    /** The refusal of a write to the shown todo process for its problem; `positionUnknown` passes when `setOrReset`. */
+    private problemRefusal(setOrReset: boolean): { ok: false; error: string } | undefined {
+        const p = this.entryProblem;
+        if (!p || (p.code === 'positionUnknown' && setOrReset)) { return undefined; }
+        return { ok: false, error: `${p.code}: ${p.message}` };
     }
 
     /** The quest's process stack, bottom first (the quest's own process), each level repaired against its definition. */
@@ -637,6 +675,8 @@ export class ProcessStateStore {
     startNested(kind: NestedKind, processId: string, followUp: NestedFollowUp, source: ChangeSource, inputs: Record<string, string> = {}): ProcessChangeResult {
         if (!this.quest) { return { ok: false, error: 'no quest is active; the process state belongs to a quest' }; }
         this.loadSlot();
+        const refusedNest = this.problemRefusal(false);
+        if (refusedNest) { return refusedNest; }
         const levels = this.levels;
         // Nothing nests on `default`: it runs no process (a quest that still holds one there from before is migrated).
         if (this.run === DEFAULT_RUN) { return { ok: false, error: DEFAULT_RUN_NO_PROCESS }; }
@@ -662,6 +702,8 @@ export class ProcessStateStore {
     private endTop(outcome: 'finished' | 'aborted', source: ChangeSource, levels: ProcessState[] = this.levels): ProcessChangeResult {
         if (!this.quest) { return { ok: false, error: 'no quest is active; the process state belongs to a quest' }; }
         this.loadSlot();
+        const refusedEnd = this.problemRefusal(false);
+        if (refusedEnd) { return refusedEnd; }
         const ended = endNestedLevel(levels, this.definitions(), outcome);
         if ('error' in ended) { return { ok: false, error: ended.error }; }
         if (outcome === 'aborted') { this.journalAbort(ended.ended, ended.parentBefore); }
@@ -823,6 +865,8 @@ export class ProcessStateStore {
     suggest(input: readonly SuggestionInput[], source: ChangeSource): ProcessChangeResult {
         if (!this.quest) { return { ok: false, error: 'no quest is active; the process state belongs to a quest' }; }
         this.loadSlot();
+        const refusedSuggest = this.problemRefusal(false);
+        if (refusedSuggest) { return refusedSuggest; }
         const before = this.state;
         const checked = checkSuggestions(this.currentDefinition(), before, input);
         if (!checked.ok) { return checked; }
@@ -905,6 +949,8 @@ export class ProcessStateStore {
 
     /** The moves the PROCESS view's action bar offers at the current position. */
     moves(): ProcessMove[] {
+        // No move from a position the definition no longer has, nor on a process that is gone.
+        if (this.entryProblem) { return []; }
         return availableMoves(this.currentDefinition(), this.state, this.conditionOptions());
     }
 
@@ -918,6 +964,8 @@ export class ProcessStateStore {
     leaveOut(reason: string, running: boolean, source: ChangeSource): ProcessChangeResult {
         if (!this.quest) { return { ok: false, error: 'no quest is active; the process state belongs to a quest' }; }
         this.loadSlot();
+        const refusedLeave = this.problemRefusal(false);
+        if (refusedLeave) { return refusedLeave; }
         const judged = judgedLevelAt(this.currentDefinition(), this.state, this.conditionOptions().lookup);
         if (!judged) { return { ok: false, error: 'nothing at the current position has a condition for the agent to judge (a `when:` with `judge:`, or a variable that is not set)' }; }
         const why = reason.trim() || 'its condition does not hold';
@@ -940,6 +988,8 @@ export class ProcessStateStore {
     move(kind: ProcessMoveKind, level: ProcessLevel | undefined, source: ChangeSource, followUp?: { key?: string; resolve?: (text: string) => string }): ProcessChangeResult {
         if (!this.quest) { return { ok: false, error: 'no quest is active; the process state belongs to a quest' }; }
         this.loadSlot();
+        const refusedMove = this.problemRefusal(false);
+        if (refusedMove) { return refusedMove; }
         // The agent judged the step's condition not to hold: its Proceed run ends by leaving it out.
         if (kind === 'proceed' && this.state.leaveOut) { kind = 'leave-out'; level = this.state.leaveOut.level; }
         const move = this.findMove(kind, level, followUp?.key);
@@ -974,6 +1024,8 @@ export class ProcessStateStore {
     decide(choice: string, reason: string, running: boolean, source: ChangeSource): ProcessChangeResult {
         if (!this.quest) { return { ok: false, error: 'no quest is active; the process state belongs to a quest' }; }
         this.loadSlot();
+        const refusedDecide = this.problemRefusal(false);
+        if (refusedDecide) { return refusedDecide; }
         const def = this.currentDefinition();
         const at = decisionStepAt(def, this.state);
         if (!def || !at) { return { ok: false, error: 'the running step is no decision step: `decide` chooses the target of a decision step' }; }
@@ -1037,6 +1089,8 @@ export class ProcessStateStore {
     apply(change: ProcessChange, source: ChangeSource): ProcessChangeResult {
         if (!this.quest) { return { ok: false, error: 'no quest is active; the process state belongs to a quest' }; }
         this.loadSlot();
+        const refusedSet = this.problemRefusal(true);
+        if (refusedSet) { return refusedSet; }
         return this.applyLoaded(change, source);
     }
 
@@ -1098,6 +1152,8 @@ export class ProcessStateStore {
         const def = this.currentDefinition();
         if (!this.quest || !def) { return { ok: false, error: 'no process is set for the active quest' }; }
         this.loadSlot();
+        const refusedIteration = this.problemRefusal(false);
+        if (refusedIteration) { return refusedIteration; }
         const before = this.state;
         try {
             return this.commit(before, changeIteration(before, def, level, delta), source);

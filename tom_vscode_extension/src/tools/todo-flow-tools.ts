@@ -34,6 +34,7 @@ export function liveTodoFlowPorts(): TodoFlowPorts {
     return {
         facetOf: (id) => facets.get(id),
         kindOf: (id) => entries.find((e) => e.id === id)?.kind,
+        definitionOf: (id) => entries.find((e) => e.id === id)?.definition,
         readTodo: (quest, id) => {
             const raw = readAllTodos(quest, ALL_TODO_FILES).find((t) => t.id === id);
             if (!raw) { return undefined; }
@@ -97,6 +98,7 @@ export const GET_TODO_PROCESSES_TOOL: SharedToolDefinition<GetTodoProcessesToolI
         '`flow` a state-only process), its `position` (the levels, a process with prompts) or `status` with `label` and `end` (a state-only ' +
         'process), `owner`, `run`, `history` (newest last) and its flow facet — `statuses`, `transitions` (`from`, `to`, `by`, `reopen`), ' +
         '`endMapping`, `historyLimit` and `next`, the moves an agent may make from where it is. Also the todo\'s core `status`. ' +
+        'An entry the definitions no longer fit carries `problem`: `flowStatusUnknown`, `positionUnknown`, `flowDefinitionMissing` (read-only). ' +
         'Move a state-only process with tomAi_setFlowStatus. Read-only.',
     tags: ['process', 'todo', 'tom-ai-chat'],
     readOnly: true,
@@ -120,8 +122,9 @@ export const SET_FLOW_STATUS_TOOL: SharedToolDefinition<SetFlowStatusToolInput> 
         'todo does not carry yet is started at the facet\'s `start` first. The entry\'s `history` is written (capped at `historyLimit`), `note` ' +
         'goes to the todo\'s notes; the core status follows: `in-progress` while a process is not at an end, the end mapping of the last one ' +
         'to end, `in-progress` again after a reopen. The todo is re-read before the write, a pointer\'s record written; the write raises the ' +
-        'todo\'s `on_event` items with `when: flow` (`flow`, `from`, `to`), named in `events`. Answers `{ok, from, to, started?, reopen?, end, ' +
-        'coreStatus, entry, events}`.',
+        'todo\'s `on_event` items with `when: flow` (`flow`, `from`, `to`), named in `events`. A status the facet no longer has moves to any ' +
+        'status it has (`fromUnknown`); a gone facet is refused (`flowDefinitionMissing`). Answers `{ok, from, to, started?, reopen?, ' +
+        'fromUnknown?, end, coreStatus, entry, events}`.',
     tags: ['process', 'todo', 'tom-ai-chat'],
     readOnly: false,
     inputSchema: {

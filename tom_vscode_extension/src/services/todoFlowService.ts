@@ -19,6 +19,11 @@ import { allowedTransition, applyTransition, coreStatusFor, currentFlowStatus, i
 import { entryOf, entryStack, withEntry } from '../utils/processItem';
 import { raisedEvents, describeTrigger, type EventTodo } from '../utils/todoEvents';
 import type { TodoProcessEntry } from '../utils/todoReleaseModel';
+import type { ProcessDefinition } from '../utils/processDefinition';
+import { withEntryHistory } from '../utils/processStateYaml';
+
+export { entryProblem, type EntryProblem } from '../utils/processEntryProblems';
+import { entryProblem } from '../utils/processEntryProblems';
 
 /** A todo as the flow service reads it: the record, a pointer resolved. */
 export interface FlowTodo extends EventTodo {
@@ -34,6 +39,8 @@ export interface TodoFlowPorts {
     facetOf(id: string): FlowFacet | undefined;
     /** Whether process `id` exists: `process` (prompts), `flow` (a state-only process), undefined. */
     kindOf(id: string): 'process' | 'flow' | undefined;
+    /** Process `id`'s valid definition (prompts), when it has one: a position is checked against it. */
+    definitionOf?(id: string): ProcessDefinition | undefined;
     /** Write `updates` to the record `quest`/`id` through the todo writers (which raise the todo's events). */
     writeTodo(quest: string, id: string, updates: { processes: TodoProcessEntry[]; status?: string; notes?: string }): void;
     /** `YYYY-MM-DDTHH:MM:SS±HH:MM`, now. */
@@ -49,6 +56,7 @@ function levelText(l: { process?: string; phase?: string; step?: string; substep
 function entryView(ports: TodoFlowPorts, e: TodoProcessEntry, by: FlowActor): Record<string, unknown> {
     const facet = ports.facetOf(e.process);
     const kind = ports.kindOf(e.process);
+    const problem = entryProblem(e, facet, ports.definitionOf?.(e.process));
     const stack = entryStack(e);
     const status = facet && (e.status !== undefined || e.position === undefined) ? currentFlowStatus(facet, e) : e.status;
     return {
@@ -56,6 +64,7 @@ function entryView(ports: TodoFlowPorts, e: TodoProcessEntry, by: FlowActor): Re
         ...(e.owner ? { owner: e.owner } : {}),
         ...(e.run ? { run: e.run } : {}),
         kind: kind ?? 'unknown',
+        ...(problem ? { problem: problem.code, problemText: problem.message } : {}),
         ...(stack ? { position: stack.levels.map(levelText), ...(stack.queuedBy ? { queuedBy: stack.queuedBy } : {}) } : {}),
         ...(status !== undefined ? { status, ...(facet ? { end: isEndStatus(facet, status), label: facet.statuses.find((s) => s.id === status)?.label ?? status } : {}) } : {}),
         ...(e.variables ? { variables: e.variables } : {}),
@@ -113,7 +122,12 @@ export function setFlowStatus(ports: TodoFlowPorts, input: SetFlowStatusInput, b
     const facet = ports.facetOf(input.flow);
     if (!facet) {
         const kind = ports.kindOf(input.flow);
-        return { ok: false, error: kind ? `the process ${input.flow} has no valid flow facet (${input.flow}.flow.yaml): it has no statuses to set` : `no process "${input.flow}" under _ai/processes/` };
+        // A facet deleted under entries that carry it: they are read-only (02b_rcy1d).
+        const carried = entryOf(ports.readTodo(input.quest, input.todo)?.todo.processes, input.flow, input.owner);
+        if (carried?.status !== undefined) {
+            return { ok: false, code: 'flowDefinitionMissing', error: `the flow facet ${input.flow}.flow.yaml is gone: the entry is read-only; nothing was written` };
+        }
+        return { ok: false, code: kind ? 'noFacet' : 'unknownProcess', error: kind ? `the process ${input.flow} has no valid flow facet (${input.flow}.flow.yaml): it has no statuses to set` : `no process "${input.flow}" under _ai/processes/` };
     }
     // Read again right before the write: another writer may have moved it.
     const read = ports.readTodo(input.quest, input.todo);
@@ -126,7 +140,17 @@ export function setFlowStatus(ports: TodoFlowPorts, input: SetFlowStatusInput, b
     const from = currentFlowStatus(facet, entry);
     let reopen = false;
     let noteLine: string | undefined;
-    if (!(started && input.status === facet.start)) {
+    // A status the changed facet no longer has (02b_rcy1d) is moved on to any status the facet has, by whoever moves it.
+    const fromUnknown = !started && !facet.statuses.some((st) => st.id === from);
+    if (fromUnknown) {
+        if (!facet.statuses.some((st) => st.id === input.status)) {
+            return { ok: false, code: 'unknownStatus', error: `"${input.status}" is no status of the flow ${facet.id} (${facet.statuses.map((st) => st.id).join(', ')}); nothing was written`, status: from };
+        }
+        const history = withEntryHistory(entry.history, { status: input.status, at, by }, facet.historyLimit);
+        const text = input.note?.trim();
+        noteLine = `[${at}] ${input.flow}${input.owner ? ` (${input.owner})` : ''}: ${from} (no status of the flow now) → ${input.status} (${by})${text ? `: ${text}` : ''}`;
+        entry = { ...entry, status: input.status, history };
+    } else if (!(started && input.status === facet.start)) {
         const check = allowedTransition(facet, from, input.status, by);
         if (!check.ok) {
             return {
@@ -162,6 +186,7 @@ export function setFlowStatus(ports: TodoFlowPorts, input: SetFlowStatusInput, b
         from: started ? null : from,
         to: entry.status,
         ...(reopen ? { reopen: true } : {}),
+        ...(fromUnknown ? { fromUnknown: true } : {}),
         end: isEndStatus(facet, entry.status),
         coreStatus: status ?? before.status ?? null,
         coreStatusChanged: !!status,

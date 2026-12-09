@@ -232,6 +232,9 @@ function planProcessAction(
     sessionOverride: string | undefined,
     followUpKey: string | undefined,
 ): ProcessActionPlan {
+    // A position the changed definition no longer has, or a process that is gone (02b_rcy1d): nothing runs it.
+    const problem = store.entryProblem;
+    if (problem) { return { ok: false, error: `${problem.code}: ${problem.message}` }; }
     const move = store.findMove(kind, level, followUpKey);
     const def = store.currentDefinition();
     if (!move || !def) { return { ok: false, error: 'this move is no longer possible at the current position' }; }

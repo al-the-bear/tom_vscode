@@ -26,7 +26,7 @@ import { TodoResolver } from '../utils/todoResolver';
 import { liveTodoSource } from '../services/todoResolverLive';
 import { TODO_ORCHESTRATION_FIELDS, toTodoDate, todayLocalDate, withTodoDates, type TodoOrchestrationField } from '../utils/todoDates';
 import { coarseProjectType, listedProjects } from '../services/workspaceProjects';
-import { forceBlockStyle, archiveTodos as archiveTodosInFile, deleteTodos as deleteTodosInFile, type TodoMoveResult as TodoFileMoveResult } from '../utils/todoArchive';
+import { forceBlockStyle, notifyTodosRetired, questOfTodoFile as questFolderNameOf, archiveTodos as archiveTodosInFile, deleteTodos as deleteTodosInFile, type TodoMoveResult as TodoFileMoveResult } from '../utils/todoArchive';
 import { ALL_TODO_FILES, deletedTodoFileName, matchesTodoFileScope, type TodoFileScope } from '../utils/todoArchiveNames';
 import { filedStatus, normaliseTodoDecisions, releasedStatus, statusForNewOpenDecision, type TodoDecision } from '../utils/todoDecisions';
 import { loadTodoYaml } from '../utils/todoYamlDocument';
@@ -1910,10 +1910,13 @@ export function deleteTodo(
             isMap(item) && String((item as YAMLMap).get('id')) === todoId,
         );
         if (idx < 0) return false;
+        const erased = (todosNode.items[idx] as YAMLMap).toJSON() as Record<string, unknown>;
         todosNode.items.splice(idx, 1);
         doc.set('updated', todayLocalDate());
         saveDocument(filePath, doc);
         assertTodoPersisted(filePath, todoId, 'absent', 'deleteTodo');
+        // A process in progress on it is ended (02b_rcy1d): its queue items go, the journal says so.
+        notifyTodosRetired([{ quest: questOfTodoFile(filePath) ?? questFolderNameOf(filePath), id: todoId, processes: Array.isArray(erased.processes) ? erased.processes : [], kind: 'erased' }]);
         return true;
     };
 

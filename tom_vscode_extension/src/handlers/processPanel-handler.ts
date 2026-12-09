@@ -146,6 +146,11 @@ class ProcessViewProvider implements vscode.WebviewViewProvider {
             // The todo picker (02b_rcy1b): every todo of the quest with a process, the one shown marked. The view shows
             // and moves that todo's process; Decide…, Skip, Back, Leave out and Reset act on its entry.
             todo: store.currentTodoProcess ?? null,
+            // What is wrong with todo processes against the definitions as they are now (02b_rcy1d): the shown one's,
+            // and every todo's of the quest (a status the facet no longer has, a step the definition no longer has, a
+            // process that is gone — read-only).
+            problem: store.entryProblem ?? null,
+            problems: store.todoProcessProblems(),
             todos: store.todoProcesses().map((t) => ({
                 todoId: t.todoId, process: t.process, owner: t.owner ?? '', title: t.title, run: t.run, position: t.position,
                 completed: t.levels[0]?.completed === true, current: t.current, queuedBy: t.queuedBy ?? '',

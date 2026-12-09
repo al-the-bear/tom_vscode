@@ -52,6 +52,44 @@ import { writeTodoFileText } from './todoBlockingSync';
 import './todoBlockingCascade';
 
 // ============================================================================
+// The retire hook (release_cycles 02b_rcy1d)
+// ============================================================================
+
+/** A todo leaving the live files (archived, deleted, or erased) with its `processes` entries. */
+export interface RetiredTodo {
+    /** The quest whose folder holds the file. */
+    quest: string;
+    id: string;
+    /** Its `processes` entries as the file held them. */
+    processes: unknown[];
+    kind: 'archived' | 'deleted' | 'erased';
+}
+
+let todoRetiredHook: ((todos: RetiredTodo[]) => void) | undefined;
+
+/**
+ * Install what happens when todos with `processes` entries leave the live files (services/todoProcessRetire.ts: a
+ * process in progress is ended — its queue items removed, a Q&A journal entry; activation). Returns the previous one.
+ */
+export function setTodoRetiredHook(hook: ((todos: RetiredTodo[]) => void) | undefined): typeof todoRetiredHook {
+    const before = todoRetiredHook;
+    todoRetiredHook = hook;
+    return before;
+}
+
+/** Tell the hook about the retired todos that carry processes (a failing hook never fails the move). */
+export function notifyTodosRetired(todos: RetiredTodo[]): void {
+    const withProcesses = todos.filter((t) => t.processes.length > 0);
+    if (!withProcesses.length || !todoRetiredHook) { return; }
+    try { todoRetiredHook(withProcesses); } catch { /* the move stands; the hook reports its own trouble */ }
+}
+
+/** The quest whose folder holds `filePath` (`_ai/quests/<quest>/<file>`). */
+export function questOfTodoFile(filePath: string): string {
+    return path.basename(path.dirname(filePath));
+}
+
+// ============================================================================
 // Result types
 // ============================================================================
 
@@ -318,6 +356,13 @@ function moveTodosOrThrow(sourceFilePath: string, spec: MoveSpec): TodoMoveResul
     writeTodoFileText(sourceFilePath, sourceDoc.toString());
 
     assertMovePersisted(sourceFilePath, targetFile, moved);
+
+    // A process in progress on a todo that leaves the live files is ended (02b_rcy1d): the hook's business.
+    const quest = questOfTodoFile(sourceFilePath);
+    notifyTodosRetired(movedPlain.map((t) => ({
+        quest, id: String(t.id), processes: Array.isArray(t.processes) ? t.processes : [],
+        kind: spec.stamp === 'archived' ? 'archived' as const : 'deleted' as const,
+    })));
 
     return { moved, replaced, skipped, targetFile };
 }

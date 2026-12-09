@@ -116,6 +116,18 @@ export function listTodoProcesses(quest: string): TodoProcessRecord[] {
     return out.sort((a, b) => (b.changed ?? '').localeCompare(a.changed ?? '') || a.todoId.localeCompare(b.todoId));
 }
 
+/** Every `processes` entry of the quest's live todos (both kinds: a position or a status), with its todo's id. */
+export function listTodoProcessEntries(quest: string): Array<{ todoId: string; entry: TodoProcessEntry }> {
+    if (!quest) { return []; }
+    const out: Array<{ todoId: string; entry: TodoProcessEntry }> = [];
+    for (const raw of readAllTodos(quest)) {
+        const t = raw.ref ? readTodo(quest, raw.id) : raw;
+        if (!t) { continue; }
+        for (const entry of entriesOf(t)) { out.push({ todoId: t.id, entry }); }
+    }
+    return out;
+}
+
 /** The todo process `key` read now; undefined when the todo or its entry is gone. */
 export function readTodoProcess(key: TodoProcessKey): TodoProcessRecord | undefined {
     const t = readTodo(key.quest, key.todoId);
