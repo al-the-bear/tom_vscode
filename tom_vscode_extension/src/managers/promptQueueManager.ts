@@ -7,7 +7,7 @@
  */
 
 import { canUpdateRunningPrompt, sendUpdateToRunningPrompt } from '../services/agentSdkLiveInputs';
-import { DEFAULT_RUN, normalizeRun } from '../utils/processRuns';
+import { DEFAULT_RUN, normalizeRun, parseReleaseRunName } from '../utils/processRuns';
 import { todoChatVariablesPlan, todoProfilesRefusal, type TodoChatVariables } from '../utils/todoRunSettings';
 import { BUILTIN_RUN_QUEUE_SETTINGS, DEFAULT_RUN_ROLE, DEFAULT_SETTING_FIELDS, RUNS_BY_QUEST_KEY, defaultSettingsDiff, questRunsInFile, readQuestRunQueueSettings, runQueueSettingsToKeys, startWithDefaultsFrom, type RunQueueSettings } from '../utils/runQueueSettings';
 import { runQueueSession, runSessionName, sessionBaseName } from '../utils/runSessions';
@@ -152,6 +152,8 @@ import { appendSentRecord, pruneSentTexts, referencedSentTexts, sentRecordsFromY
 import { debugLog } from '../utils/debugLogger';
 import { logQueue, logQueueError, promptPreview } from '../utils/queueLogger';
 import { describeQueueSendTarget } from '../utils/queueSendTarget';
+import { buildTodoContext, runWithTodoContext, type TodoContext } from '../utils/todoFieldPlaceholders';
+import { TodoResolver } from '../utils/todoResolver';
 import { groupEndText, groupStartText, parseWalkStage, parseWalkStagesDone, promptStageOf, todoFinishedText, type PromptStage, type StageTodo, type WalkStage, type WalkStageKind, type WalkStagesDone } from '../utils/groupWalkStages';
 import { applyQueueDefaultTransportToItem, collectWalkTodos, applyRepeatEditToItem, applyRepetitionAffixes, buildNextTemplateIterationParams, computeRemovalEffect, computeRepeatEditability, convertStagedToPending, decideAdvanceAfterCompletion, emptyTodoIterationReason, isEmptyTodoIterationError, parseTodoWalk, pickNextTodoForIteration, planMainStageDispatch, todoPrefixPatternError, walkableRepeatIds, releaseResolvedDecisionItems, releaseUnblockedTodos, needsAttentionStatus, blockHoldingWalk, resolveResendText, resolveTodoPrefixRepeatCount, shouldAutoPauseOnEmpty, type TodoIterationSource, type TodoUnblockPort } from '../utils/queueStep3Utils';
 import { todoForStage, todoYamlBlock, withTodoYaml, type IterationStage } from '../utils/todoIterationRecord';
@@ -1270,6 +1272,48 @@ export class PromptQueueManager {
      * (src/utils/todoIterationRecord.ts: a pre-prompt the todo its iteration is about to run, the main prompt the
      * claimed one, a follow-up the iteration's); for another item its claimed todo or the one it ran.
      */
+    /**
+     * The todo context a stage of `item` expands in (04_cex2, utils/todoFieldPlaceholders.ts), computed on first use:
+     * the todo it runs, the group a GROUP walk (or a group's stage item) walks, the release todo in their chain, the
+     * release run's version and folder. Undefined for a stage that works on none of them.
+     */
+    private _todoContextOf(item: QueuedPrompt, todoId: string | undefined): () => TodoContext | undefined {
+        return () => {
+            const quest = item.todoClaim?.questId ?? this.activeQuestId();
+            if (!quest) { return undefined; }
+            const walk = parseTodoWalk(item.repeatCount);
+            const stage = item.walkStage;
+            const groupId = walk?.kind === 'group' ? walk.id : stage && stage.kind !== 'todo-finished' ? stage.todo : undefined;
+            const ownTodo = todoId ?? (stage?.kind === 'todo-finished' ? stage.todo : undefined);
+            const releaseRun = this._releaseRunVariables(itemRun(item));
+            if (!groupId && !ownTodo && !releaseRun) { return undefined; }
+            try {
+                // eslint-disable-next-line @typescript-eslint/no-require-imports
+                const { liveTodoSource } = require('../services/todoResolverLive') as typeof import('../services/todoResolverLive');
+                const source = liveTodoSource();
+                return buildTodoContext(new TodoResolver(source), source.quests(), {
+                    quest, ...(ownTodo ? { todoId: ownTodo } : {}), ...(groupId ? { groupId } : {}), ...(releaseRun ? { releaseRun } : {}),
+                });
+            } catch (err) {
+                logQueueError(`the todo context of ${item.id}`, err);
+                return releaseRun ? { releaseRun } : undefined;
+            }
+        };
+    }
+
+    /** A release run's `release-version` and `release-folder` (its run variables; the version else from its name); undefined outside one. */
+    private _releaseRunVariables(run: string): { version?: string; folder?: string } | undefined {
+        const parsed = parseReleaseRunName(run);
+        if (!parsed) { return undefined; }
+        const store = chatVariables();
+        const read = (name: string): string | undefined => {
+            const v = store?.withRun(run, () => store.getRaw(name));
+            return typeof v === 'string' && v !== '' ? v : undefined;
+        };
+        const folder = read('release-folder');
+        return { version: read('release-version') ?? parsed.version, ...(folder ? { folder } : {}) };
+    }
+
     private _stageTodoId(item: QueuedPrompt, stage: 'prePrompt' | 'main' | 'followUp'): string | undefined {
         const questId = item.todoClaim?.questId ?? this.activeQuestId();
         const isTodoIteration = parseTodoWalk(item.repeatCount) !== undefined;
@@ -7452,7 +7496,7 @@ export class PromptQueueManager {
                     return 'paused';
                 }
                 const resolved = { ...this.resolveStageTransport(item, pp, ppTodo), iterationKey: iterationKeyFor(item, 'prePrompt'), item };
-                const prePromptExpanded = await runInProcessPosition(item.processRun, () => runWithQueueRole(this.stageRoleSource(item, 'prePrompt'), () => this._buildExpandedText(
+                const prePromptExpanded = await runInProcessPosition(item.processRun, () => runWithQueueRole(this.stageRoleSource(item, 'prePrompt'), () => runWithTodoContext(this._todoContextOf(item, this._stageTodoId(item, 'prePrompt')), () => this._buildExpandedText(
                     pp.text,
                     this._templateOf(pp.template, item),
                     { repeatCount: ppRepeatCount, repeatIndex: ppSentCount },
@@ -7461,7 +7505,7 @@ export class PromptQueueManager {
                         templateRepeatIndex: item.templateRepeatIndex,
                     },
                     this.iterationTodoBlock(item, 'prePrompt'),
-                )));
+                ))));
                 pp.status = 'sent';
                 pp.repeatIndex = ppSentCount + 1;
                 // Record the advance so a failed send can roll back to re-send
@@ -7637,7 +7681,7 @@ export class PromptQueueManager {
         if (hasMainToSend) {
             // The main prompt starts the next iteration.
             const resolved = { ...this.resolveStageTransport(item), iterationKey: iterationKeyFor(item, 'main'), item };
-            item.expandedText = await runInProcessPosition(item.processRun, () => runWithQueueRole(this.stageRoleSource(item, 'main', iterationTodo?.id), () => this._buildExpandedText(
+            item.expandedText = await runInProcessPosition(item.processRun, () => runWithQueueRole(this.stageRoleSource(item, 'main', iterationTodo?.id), () => runWithTodoContext(this._todoContextOf(item, iterationTodo?.id ?? this._stageTodoId(item, 'main')), () => this._buildExpandedText(
                 item.originalText,
                 this._templateOf(item.template, item),
                 {
@@ -7656,7 +7700,7 @@ export class PromptQueueManager {
                     templateRepeatIndex: item.templateRepeatIndex,
                 },
                 this.iterationTodoBlock(item, 'main', iterationTodo?.id),
-            )));
+            ))));
             // In todo mode the counter follows the todo's own number, so the
             // entry reads "todo 7 of 9" rather than "rep 3 of 9".
             const prevRepeatTodoId = item.repeatTodoId;
@@ -7724,7 +7768,7 @@ export class PromptQueueManager {
                 if (this._pauseBeforeNextDispatch(item)) { return 'paused'; }
                 // A follow-up runs in the iteration it follows (the last).
                 const resolved = { ...this.resolveStageTransport(item, nextFollowUp), iterationKey: iterationKeyFor(item, 'followUp'), item };
-                const followUpExpanded = await runInProcessPosition(item.processRun, () => runWithQueueRole(this.stageRoleSource(item, 'followUp'), () => this._buildExpandedText(
+                const followUpExpanded = await runInProcessPosition(item.processRun, () => runWithQueueRole(this.stageRoleSource(item, 'followUp'), () => runWithTodoContext(this._todoContextOf(item, this._stageTodoId(item, 'followUp')), () => this._buildExpandedText(
                     nextFollowUp.originalText,
                     this._templateOf(nextFollowUp.template, item),
                     { repeatCount: fuRepeatCount, repeatIndex: fuSentCount },
@@ -7733,7 +7777,7 @@ export class PromptQueueManager {
                         templateRepeatIndex: item.templateRepeatIndex,
                     },
                     this.iterationTodoBlock(item, 'followUp'),
-                )));
+                ))));
                 nextFollowUp.repeatIndex = fuSentCount + 1;
                 item.expandedText = followUpExpanded;
                 // Advance to next follow-up only when all repeats for this one are done

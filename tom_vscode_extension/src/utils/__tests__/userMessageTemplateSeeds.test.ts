@@ -5,7 +5,7 @@
  *        without `timeoutMinutes`, decision-needed todos only for what the user leaves open
  *   UT-2 every seeded template names the ask tools: Execute TODO (the ask-tools paragraph), Explain TODO
  *        (tomAi_askInMdBrowser in a Markdown document)
- *   UT-3 the seeding (With asking, the two answer templates and ask-more-details added once): an unedited earlier Execute / Explain body is brought to the current one, an edited one is
+ *   UT-3 the seeding (With asking, the two answer templates, ask-more-details and the four process input templates added once): an unedited earlier Execute / Explain body is brought to the current one, an edited one is
  *        left alone, With asking is added once; idempotent
  *   UT-4 with-context and with-role-banner are removed; a default flag on one moves to default-raw; a todo-button
  *        setting naming one is dropped; a reference to one resolves to default-raw
@@ -56,7 +56,7 @@ describe('seeded user-message templates', () => {
             { id: 'explain-todo', name: 'Explain TODO', template: PREVIOUS_EXPLAIN_TODO_BODIES[0] },
         ] } };
         const changes = ensureSeededUserMessageTemplates(config, EXECUTE_TODO_USER_MESSAGE_TEMPLATE_BODY);
-        assert.deepEqual(changes, ['added "With asking"', 'added "Answer: send my choices"', 'added "Answer: give me more details"', 'added "Ask: give me more details"', 'Execute TODO: the built-in text brought up to date', 'Explain TODO: the built-in text brought up to date']);
+        assert.deepEqual(changes, ['added "With asking"', 'added "Answer: send my choices"', 'added "Answer: give me more details"', 'added "Ask: give me more details"', 'added "Process input: release phase todo"', 'added "Process input: group"', 'added "Process input: todo"', 'added "Process input: issue"', 'Execute TODO: the built-in text brought up to date', 'Explain TODO: the built-in text brought up to date']);
         const byId = (id: string) => config.anthropic.userMessageTemplates.find((t) => t.id === id)!;
         assert.equal(byId('execute-todo').template, EXECUTE_TODO_USER_MESSAGE_TEMPLATE_BODY);
         assert.equal(byId('explain-todo').template, EXPLAIN_TODO_USER_MESSAGE_TEMPLATE_BODY);
@@ -64,7 +64,7 @@ describe('seeded user-message templates', () => {
         assert.deepEqual(ensureSeededUserMessageTemplates(config, EXECUTE_TODO_USER_MESSAGE_TEMPLATE_BODY), [], 'idempotent');
 
         const edited = { anthropic: { userMessageTemplates: [{ id: 'execute-todo', template: 'my own text ${userMessage}' }, { id: 'with-asking', template: 'mine too' }] } };
-        assert.deepEqual(ensureSeededUserMessageTemplates(edited, EXECUTE_TODO_USER_MESSAGE_TEMPLATE_BODY), ['added "Answer: send my choices"', 'added "Answer: give me more details"', 'added "Ask: give me more details"'], 'only the missing answer and ask templates are added');
+        assert.deepEqual(ensureSeededUserMessageTemplates(edited, EXECUTE_TODO_USER_MESSAGE_TEMPLATE_BODY), ['added "Answer: send my choices"', 'added "Answer: give me more details"', 'added "Ask: give me more details"', 'added "Process input: release phase todo"', 'added "Process input: group"', 'added "Process input: todo"', 'added "Process input: issue"'], 'only the missing answer, ask and input templates are added');
         assert.equal(edited.anthropic.userMessageTemplates[0].template, 'my own text ${userMessage}', 'an edited body stays');
         assert.equal(edited.anthropic.userMessageTemplates[1].template, 'mine too');
     });
@@ -82,7 +82,7 @@ describe('seeded user-message templates', () => {
         } };
         const changes = ensureSeededUserMessageTemplates(config, 'exec');
         assert.ok(changes.includes('removed "with-context", "with-role-banner"'), JSON.stringify(changes));
-        assert.deepEqual(config.anthropic.userMessageTemplates.map((t) => t.id), ['default-raw', 'with-asking', 'answer-tool-template', 'answer-more-details', 'ask-more-details']);
+        assert.deepEqual(config.anthropic.userMessageTemplates.map((t) => t.id), ['default-raw', 'with-asking', 'answer-tool-template', 'answer-more-details', 'ask-more-details', 'process-input-release-todo', 'process-input-group', 'process-input-todo', 'process-input-issue']);
         assert.equal((config.anthropic.userMessageTemplates[0] as { isDefault?: boolean }).isDefault, true, 'the default flag moves to default-raw');
         assert.deepEqual(config.anthropic.todoButtonTemplates, { userAction: 'guide-user-action' }, 'a button naming a retired one falls back to its default');
 

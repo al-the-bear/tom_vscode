@@ -28,6 +28,30 @@ Primary categories:
 - Template-specific values from command/workflow context
 - Response values extracted from an answer's text
 
+## Todo context placeholders
+
+A queue stage that works on a todo, a group or a release resolves the field placeholders of its **todo context**,
+at expansion time from the records as last read (`src/utils/todoFieldPlaceholders.ts`). The walk, GROUP and TODO
+paths and a group's stage items pass it, so the placeholders work in ordinary walks and manual lanes too; in every
+other prompt they resolve to an empty string.
+
+| Placeholder | Value |
+| --- | --- |
+| `${todo-<field>}` | a field of the todo the stage runs; a pointer's record is the current todo, wherever it lives |
+| `${todogroup-<field>}` | a field of the group the GROUP walk walks (or whose start or end stage it is) |
+| `${release-<field>}` | a field of the release todo in the chain: the nearest group with `group_kind: release` up the chain of the group (else the todo), through pointers |
+| `${issue-<field>}` | a field of the todo's issue item (`title`, `body`, `labels`, `url`, …) |
+| `${release-version}`, `${release-folder}` | the release run's run variables `release-version` (else the version in the run's name) and `release-folder`; empty outside a release run |
+
+- `<field>` is a todo key as written; nested keys with dots (`${todo-scope.projects}`); `-id`, `-quest` and
+  `-yaml` (the whole record as YAML).
+- A scalar is written as text, a list or map as YAML, a missing field as an empty string.
+- A group or release todo of another quest is never in the context; only the current todo may live elsewhere (a
+  pointer's record).
+- The seeded input templates `process-input-release-todo`, `process-input-group`, `process-input-todo` and
+  `process-input-issue` say what is worked on, append its record (`${todo-yaml}`, `${todogroup-yaml}`,
+  `${issue-yaml}`) and end with `${userMessage}`; a process names one in `input.template`.
+
 ## Response values
 
 A queue item's answer text can carry response values in one of these shapes:

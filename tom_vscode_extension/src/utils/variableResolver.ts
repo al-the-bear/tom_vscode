@@ -29,6 +29,7 @@
  * Path variables automatically get .name and .extension sub-properties.
  */
 
+import { currentTodoContext, resolveTodoFieldKey } from './todoFieldPlaceholders';
 import { expandLineImports } from './lineImports';
 import { layoutWorkspaceFolder } from './workspaceLayout';
 import * as vscode from 'vscode';
@@ -754,6 +755,11 @@ export function resolveDynamicKey(key: string, values: Record<string, string>, n
         return values[key] ?? '';
     }
 
+    // ${todo-<field>}, ${todogroup-<field>}, ${release-<field>}, ${issue-<field>}, ${release-version},
+    // ${release-folder}: the todo context of the expansion (utils/todoFieldPlaceholders.ts, 04_cex2); '' outside one.
+    const todoField = resolveTodoFieldKey(key, currentTodoContext());
+    if (todoField !== undefined) { return todoField; }
+
     // File-injection placeholders — read a file and inline its contents.
     // Missing files resolve to "" (never throw).
     const fileInjection = resolveFileInjectionKey(key, values);
@@ -1244,6 +1250,14 @@ export const PLACEHOLDER_HELP = `<strong>Available Placeholders:</strong><br>
 <code>\${chat.activeProjects}</code> – Same as \${activeProjects}<br>
 <code>\${chat.todo}</code> – Same as \${todo}<br>
 <code>\${chat.todoFile}</code> – Same as \${todoFile}<br>
+<br>
+<em>Todo context (a queue stage that works on a todo, a group or a release; '' elsewhere):</em><br>
+<code>\${todo-FIELD}</code> – A field of the todo the stage runs (a pointer's record), e.g. <code>\${todo-title}</code>, <code>\${todo-scope.projects}</code>; <code>-id</code>, <code>-quest</code>, <code>-yaml</code> (the whole record)<br>
+<code>\${todogroup-FIELD}</code> – A field of the group the walk walks<br>
+<code>\${release-FIELD}</code> – A field of the release todo in the chain (the nearest group with group_kind: release)<br>
+<code>\${issue-FIELD}</code> – A field of the todo's issue item (<code>title</code>, <code>body</code>, <code>labels</code>, <code>url</code>, …)<br>
+<code>\${release-version}</code> / <code>\${release-folder}</code> – The release run's version and folder (empty outside a release run)<br>
+A scalar is written as text, a list or map as YAML, a missing field as empty.<br>
 <br>
 <em>Chat Variables (custom):</em><br>
 <code>\${custom.KEY}</code> – User-defined custom variable (set via Chat Variables Editor or an answer's response values)<br>

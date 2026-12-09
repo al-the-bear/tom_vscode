@@ -340,7 +340,8 @@ describe('roles per todo, item and run default', () => {
         assert.ok(held > 0 && held < dispatch.indexOf('AnthropicHandler.instance.sendMessage('), 'held before the stage is sent');
         assert.match(dispatch, /runInProcessPosition\(resolved\.processRun, \(\) => runWithQueueRole\(roleSource, \(\) => AnthropicHandler\.instance\.sendMessage\(/);
         for (const stage of ["'prePrompt'", "'main', iterationTodo?.id", "'followUp'"]) {
-            assert.ok(src.includes(`runInProcessPosition(item.processRun, () => runWithQueueRole(this.stageRoleSource(item, ${stage}), () => this._buildExpandedText(`), `expansion of ${stage}`);
+            // Inside the stage's todo context too (04_cex2).
+            assert.ok(src.includes(`runInProcessPosition(item.processRun, () => runWithQueueRole(this.stageRoleSource(item, ${stage}), () => runWithTodoContext(`), `expansion of ${stage}`);
         }
         assert.match(src, /m\._onDidChange\.event\(\(\) => m\._syncRoleHolds\(\)\)/, 'released on every change');
     });

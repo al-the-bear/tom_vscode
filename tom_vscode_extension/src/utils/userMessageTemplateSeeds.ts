@@ -10,6 +10,8 @@
  * - **With asking** (`with-asking`): before the work, every unclear point of
  *   the prompt is asked through the ask tools; decision-needed todos only for
  *   what the user explicitly leaves open.
+ * - **The process input templates** (`process-input-release-todo`, `process-input-group`, `process-input-todo`,
+ *   `process-input-issue`, 04_cex2): the first prompt of a queued process receives its input through one.
  * - Every seeded template names the ask tools for what it leaves open, and
  *   tomAi_answerUser for a question the prompt asks beside the work
  *   ({@link ASK_TOOLS_PARAGRAPH}; Explain TODO asks in a Markdown document
@@ -65,6 +67,47 @@ export function withAskingTemplateEntry(): { id: string; name: string; descripti
         description: WITH_ASKING_USER_MESSAGE_TEMPLATE_DESCRIPTION,
         template: WITH_ASKING_USER_MESSAGE_TEMPLATE_BODY,
     };
+}
+
+/**
+ * The input templates of the process types (04_cex2): the first prompt of a queued process receives its input
+ * through one of them — what is worked on, its record (field placeholders of the todo context,
+ * utils/todoFieldPlaceholders.ts), then `${userMessage}`. A process names one in `input.template`.
+ */
+export const PROCESS_INPUT_TEMPLATE_IDS = ['process-input-release-todo', 'process-input-group', 'process-input-todo', 'process-input-issue'] as const;
+
+/** The four input templates. */
+export function processInputTemplateEntries(): Array<{ id: string; name: string; description: string; template: string }> {
+    const record = (prefix: string): string => '```yaml\n${' + prefix + '-yaml}\n```';
+    return [
+        {
+            id: 'process-input-release-todo',
+            name: 'Process input: release phase todo',
+            description: 'The input of a release-todo process: the release phase todo it runs and its release, then the prompt.',
+            template: 'You work on the release phase todo ${todo-id} — ${todo-title} (quest ${todo-quest}) of the release ${release-release} '
+                + '(release todo ${release-id}, version ${release-version}).\n\nIts record:\n\n' + record('todo') + '\n\n${userMessage}',
+        },
+        {
+            id: 'process-input-group',
+            name: 'Process input: group',
+            description: 'The input of a group process: the group it walks (and its release, when it belongs to one), then the prompt.',
+            template: 'You work on the group ${todogroup-id} — ${todogroup-title} (quest ${todogroup-quest}).\n\nIts record:\n\n'
+                + record('todogroup') + '\n\n${userMessage}',
+        },
+        {
+            id: 'process-input-todo',
+            name: 'Process input: todo',
+            description: 'The input of a todo process: the todo it runs, then the prompt.',
+            template: 'You work on the todo ${todo-id} — ${todo-title} (quest ${todo-quest}).\n\nIts record:\n\n' + record('todo') + '\n\n${userMessage}',
+        },
+        {
+            id: 'process-input-issue',
+            name: 'Process input: issue',
+            description: 'The input of an issue process: the issue item it works on, then the prompt.',
+            template: 'You work on the issue ${issue-title} (${issue-url}), item ${todo-id} of quest ${todo-quest}.\n\nThe issue:\n\n'
+                + record('issue') + '\n\n${userMessage}',
+        },
+    ];
 }
 
 /** Id of the seeded "Execute TODO" template. */
@@ -125,7 +168,7 @@ export function ensureSeededUserMessageTemplates(config: SeedableConfig, current
         templates.push(withAskingTemplateEntry());
         changes.push('added "With asking"');
     }
-    for (const entry of [...answerTemplateEntries(), askMoreDetailsTemplateEntry()]) {
+    for (const entry of [...answerTemplateEntries(), askMoreDetailsTemplateEntry(), ...processInputTemplateEntries()]) {
         if (!templates.some((t) => t.id === entry.id)) {
             templates.push(entry);
             changes.push(`added "${entry.name}"`);
