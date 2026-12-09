@@ -858,6 +858,17 @@ describe('writing over an existing file (vscimpb92)', () => {
     });
 });
 
+describe('the flow style of the file written over (03_cex4)', () => {
+    test('PD-30: an unchanged flow list keeps its spacing, tight or padded', () => {
+        const tight = 'id: f\nrunParameters: [idea, idea-document]\nphases:\n  - id: a\n    steps:\n      - id: s\n        prompt: x\n';
+        const def = parseProcessYaml(tight).definition!;
+        const added = stringifyProcessDefinition({ ...def, categories: ['user-process'] }, tight);
+        assert.equal(added, 'id: f\ncategories:\n  - user-process\nrunParameters: [idea, idea-document]\nphases:\n  - id: a\n    steps:\n      - id: s\n        prompt: x\n', 'only the new key');
+        const padded = tight.replace('[idea, idea-document]', '[ idea, idea-document ]');
+        assert.match(stringifyProcessDefinition({ ...def, categories: ['user-process'] }, padded), /runParameters: \[ idea, idea-document \]/);
+    });
+});
+
 describe('back to the start of the previous phase (vscimpb93)', () => {
     const at = (phase: string, step: string, extra: Partial<ReturnType<typeof selectProcess>> = {}): ReturnType<typeof selectProcess> =>
         normalizeState({ ...selectProcess(definition()), phase, step, ...extra }, definition());

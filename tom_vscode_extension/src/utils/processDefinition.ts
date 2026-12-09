@@ -1209,16 +1209,33 @@ export function parseProcessYaml(text: string, context: ProcessValidationContext
 export function stringifyProcessDefinition(def: ProcessDefinition, previous?: string): string {
     const ordered = orderedProcessDefinition(def);
     let doc: Document | undefined;
+    let flowCollectionPadding = true;
     if (previous !== undefined && previous.trim() !== '') {
         const old = parseDocument(previous);
         if (old.errors.length === 0 && isMap(old.contents)) {
             mergeYamlNode(old, old.contents, ordered);
             doc = old;
+            flowCollectionPadding = flowPaddingOf(previous);
         }
     }
     doc ??= new Document(ordered);
     quoteYaml11Ambiguous(doc);
-    return doc.toString({ lineWidth: 0 });
+    return doc.toString({ lineWidth: 0, flowCollectionPadding });
+}
+
+/**
+ * Whether the file writes its flow collections padded (`[ a, b ]`, `{ k: v }`) or tight (`[a, b]`): the style most
+ * of them use, padded when it has none or as many of each. The writer prints every flow collection one way, so an
+ * unchanged `[a, b]` stays as it is.
+ */
+function flowPaddingOf(text: string): boolean {
+    const opening = /(?:^|:[ \t]|-[ \t])[\[{](.)/gm;
+    let padded = 0;
+    let tight = 0;
+    for (const m of text.matchAll(opening)) {
+        if (m[1] === ' ') { padded++; } else if (m[1] !== ']' && m[1] !== '}') { tight++; }
+    }
+    return padded >= tight;
 }
 
 /** A plain object (not an array, not null). */
