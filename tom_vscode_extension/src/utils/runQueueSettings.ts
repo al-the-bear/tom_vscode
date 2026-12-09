@@ -21,6 +21,7 @@
 import { DEFAULT_RUN, normalizeRun } from './processRuns';
 import { DEFAULT_WALK_CONTINUATIONS, validContinuations } from './walkCompletionCheck';
 import { normalizeAspectChoices } from './aspectChoices';
+import { normalizeWorkTypeSettings, type WorkTypeSettings } from './workType';
 
 /** The one transport (not kept in the settings file). */
 export type RunQueueTransport = 'anthropic';
@@ -61,6 +62,11 @@ export interface RunQueueSettings {
      * standard runs but `default` are hidden (utils/processRuns.ts isRunHidden); a release lane is never hidden.
      */
     hidden?: boolean;
+    /**
+     * The run's work type (05_cex1, utils/workType.ts): the process that runs a queued todo, a queued prompt and a
+     * chat prompt of the run — a process id or `none` each; unset: the quest's. Not copied by Make default.
+     */
+    workType?: WorkTypeSettings;
 }
 
 /** The default role of every run (the role `_ai/roles/default/`) unless another is chosen. */
@@ -96,6 +102,7 @@ export const RUN_QUEUE_SETTING_KEYS: Readonly<Record<StoredRunQueueSetting, stri
     defaultRole: 'default-role',
     guidelines: 'guidelines',
     hidden: 'hidden',
+    workType: 'work-type',
 });
 
 /** Every stored setting, in the file's key order. */
@@ -125,6 +132,11 @@ export function applyRunQueueKeys(base: Readonly<RunQueueSettings>, raw: unknown
             if (v) { (out as unknown as Record<string, unknown>)[key] = v; } else if (key === 'defaultRole') { out.defaultRole = DEFAULT_RUN_ROLE; } else { delete out[key]; }
         }
     }
+    // The work type: a map of category → process id or `none`; '' or an empty map clears it.
+    if (r[k.workType] !== undefined) {
+        const workType = normalizeWorkTypeSettings(r[k.workType]);
+        if (workType) { out.workType = workType; } else { delete out.workType; }
+    }
     // The guideline choices: a map; '' or an empty map clears them.
     if (r[k.guidelines] !== undefined) {
         const choices = normalizeAspectChoices(r[k.guidelines]);
@@ -140,6 +152,7 @@ export function runQueueSettingsToKeys(s: Readonly<RunQueueSettings>, fields: Re
         const v = s[field];
         // The guideline choices are a map: unset is written as an empty one.
         if (field === 'guidelines') { out[RUN_QUEUE_SETTING_KEYS[field]] = { ...(s.guidelines ?? {}) }; continue; }
+        if (field === 'workType') { out[RUN_QUEUE_SETTING_KEYS[field]] = { ...(s.workType ?? {}) }; continue; }
         out[RUN_QUEUE_SETTING_KEYS[field]] = v === undefined ? '' : v;
     }
     return out;
@@ -152,10 +165,10 @@ export function runQueueSettingsToKeys(s: Readonly<RunQueueSettings>, fields: Re
  * prompt template. The walk
  * continuations and the auto-resume after a hold (not shown in a tab) keep their top-level value; the run's
  * guideline choices stay the run's own (the quest default is their shared
- * level, gsel4).
+ * level, gsel4), and so does its work type (its quest level is the quest's `workType` section).
  */
 export const DEFAULT_SETTING_FIELDS: ReadonlyArray<StoredRunQueueSetting> = Object.freeze(
-    ALL_FIELDS.filter((f) => f !== 'walkContinuations' && f !== 'guidelines' && f !== 'autoResumeHeld' && f !== 'hidden'),
+    ALL_FIELDS.filter((f) => f !== 'walkContinuations' && f !== 'guidelines' && f !== 'autoResumeHeld' && f !== 'hidden' && f !== 'workType'),
 );
 
 /** The start values once "Make default" took `from`'s shown settings: `start` with {@link DEFAULT_SETTING_FIELDS} of `from`. */
@@ -183,6 +196,8 @@ export interface StoredRunQueueSettings {
 /** Read the run settings of a settings file (any shape: old top-level keys, `runs:`, both, or nothing). */
 export function readRunQueueSettings(file: unknown): StoredRunQueueSettings {
     const start = applyRunQueueKeys(BUILTIN_RUN_QUEUE_SETTINGS, file);
+    // The work type has no workspace level: a top-level `work-type` is no start value (05_cex1).
+    delete start.workType;
     const runs = new Map<string, RunQueueSettings>();
     const stored = typeof file === 'object' && file !== null ? (file as { runs?: unknown }).runs : undefined;
     if (typeof stored === 'object' && stored !== null && !Array.isArray(stored)) {

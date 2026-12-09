@@ -396,6 +396,7 @@ import { PRODUCT_TOOLS } from './product-tools';
 import { DEFAULT_RESOURCES_TOOLS } from './default-resources-tools';
 import { DECIDE_GATE_TOOL } from './gate-judge-tools';
 import { GET_TODO_PROCESSES_TOOL, SET_FLOW_STATUS_TOOL } from './todo-flow-tools';
+import { GET_WORK_TYPE_TOOL, SET_WORK_TYPE_TOOL } from './work-type-tools';
 import { START_PROCESS_TOOL } from './process-start-tools';
 import {
     EDITOR_CONTEXT_TOOLS,
@@ -1265,6 +1266,8 @@ export const ALL_SHARED_TOOLS: SharedToolDefinition<any>[] = [
     DECIDE_GATE_TOOL,           // the judge's decision of an agent-decided gate (03_cex6)
     GET_TODO_PROCESSES_TOOL,    // a todo's processes with their positions / flow statuses (02b_rcy1a)
     SET_FLOW_STATUS_TOOL,       // one transition of a state-only process on a todo (02b_rcy1a)
+    GET_WORK_TYPE_TOOL,         // the work type of a run and the quest (05_cex1)
+    SET_WORK_TYPE_TOOL,         // set a work type, checked; a todo value an agent proposes (05_cex1)
     START_PROCESS_TOOL,         // a process started on a todo, at its first position (02b_rcy1c)
     ...EDITOR_CONTEXT_TOOLS,    // getWorkspaceInfoFull, getActiveEditor, getOpenEditors
     ...MD_BROWSER_TOOLS,        // listMdBrowserPanels

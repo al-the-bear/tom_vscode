@@ -39,6 +39,7 @@ import { FsUtils } from '../utils/fsUtils';
 import { logConfigAccess } from '../utils/toolLog';
 import { sanitizeQuestSegment } from '../utils/questPaths';
 import { DEFAULT_RESOURCES_SECTION, normalizeDefaultResources, type RefusedResource } from '../utils/defaultResources';
+import { WORK_TYPE_SECTION, normalizeWorkTypeSettings, type WorkTypeSettings } from '../utils/workType';
 import {
     QUEST_CONFIG_SECTION, migrateQuestFileCompaction, questFolderOf, questLayerFiles, questOverlayOf, updateQuestFile,
 } from '../utils/questConfigLayer';
@@ -152,6 +153,16 @@ export function readMachineSection<T = any>(key: string, questId?: string): T | 
 /** Write one section of the machine-independent quest file, preserving others. */
 export function writeQuestSection(key: string, value: unknown, questId?: string): void {
     writeSection(questConfigPath(questId), key, value);
+}
+
+/** The quest's work type (its `workType` section, 05_cex1; utils/workType.ts): undefined when it sets none. */
+export function readQuestWorkType(questId?: string): WorkTypeSettings | undefined {
+    return normalizeWorkTypeSettings(readQuestSection(WORK_TYPE_SECTION, questId));
+}
+
+/** Write the quest's work type (the whole section; undefined or no value removes it). */
+export function writeQuestWorkType(value: WorkTypeSettings | undefined, questId?: string): void {
+    writeQuestSection(WORK_TYPE_SECTION, normalizeWorkTypeSettings(value), questId);
 }
 
 /**

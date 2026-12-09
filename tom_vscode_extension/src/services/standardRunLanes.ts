@@ -12,12 +12,17 @@
  * A role that does not exist yet (`_ai/roles/<role>/`) is not written; a later start writes it while the lane's role
  * is still the default one. The three are hidden unless their settings say otherwise (isRunHidden).
  *
+ * Each gets explicit work type values (05_cex1, utils/workType.ts): its queued prompts its category's default process
+ * (the process named like the category: `planning`, `quest-keeper`, `quest-master`), else `none`; its todos and chat
+ * prompts `none`. A lane that has no work type yet (made before it existed) gets them at the next start.
+ *
  * vscode-free: the queue settings, the roles and the sessions come through {@link StandardLaneDeps}.
  */
 
 import { DEFAULT_RUN_ROLE } from '../utils/runQueueSettings';
 import { STANDARD_RUN_LANES } from '../utils/processRuns';
 import { runDefaultSession } from '../utils/runSessions';
+import { standardRunWorkType, type WorkTypeSettings } from '../utils/workType';
 
 /** What creating the lanes reads and writes. */
 export interface StandardLaneDeps {
@@ -26,7 +31,11 @@ export interface StandardLaneDeps {
     /** The run's default role as its settings say. */
     runRole(run: string): string | undefined;
     /** Write settings of `run` (creating its entry). */
-    setRunSettings(run: string, patch: { defaultRole?: string }): void;
+    setRunSettings(run: string, patch: { defaultRole?: string; workType?: WorkTypeSettings }): void;
+    /** The run's work type as its settings say (undefined: none set). */
+    runWorkType?(run: string): WorkTypeSettings | undefined;
+    /** The default process of a process category (the process named like it), if there is one. */
+    defaultProcessOf?(category: string): string | undefined;
     /** Whether a role folder `_ai/roles/<role>/` exists. */
     roleExists(role: string): boolean;
     sessionExists(name: string): boolean;
@@ -40,19 +49,29 @@ export interface StandardLanesResult {
     /** Runs whose role was written. */
     roles: string[];
     sessions: string[];
+    /** Runs whose work type was written. */
+    workTypes: string[];
     errors: string[];
 }
 
-/** Create what is missing of the standard runs' lanes. Safe to repeat: nothing there is changed but a default role. */
+/** Create what is missing of the standard runs' lanes. Safe to repeat: nothing there is changed but a default role and a missing work type. */
 export function ensureStandardRunLanes(deps: StandardLaneDeps): StandardLanesResult {
-    const out: StandardLanesResult = { lanes: [], roles: [], sessions: [], errors: [] };
+    const out: StandardLanesResult = { lanes: [], roles: [], sessions: [], workTypes: [], errors: [] };
+    const workType = (run: string): WorkTypeSettings => standardRunWorkType(run, (c) => deps.defaultProcessOf?.(c));
     for (const lane of STANDARD_RUN_LANES) {
         const roleThere = deps.roleExists(lane.role);
         if (!deps.hasRunSettings(lane.run)) {
-            deps.setRunSettings(lane.run, roleThere ? { defaultRole: lane.role } : {});
+            deps.setRunSettings(lane.run, { ...(roleThere ? { defaultRole: lane.role } : {}), workType: workType(lane.run) });
             out.lanes.push(lane.run);
+            out.workTypes.push(lane.run);
             if (roleThere) { out.roles.push(lane.run); }
-        } else if (roleThere && [undefined, '', DEFAULT_RUN_ROLE].includes(deps.runRole(lane.run))) {
+        } else if (deps.runWorkType && !deps.runWorkType(lane.run)) {
+            // A lane made before the work type existed.
+            deps.setRunSettings(lane.run, { workType: workType(lane.run) });
+            out.workTypes.push(lane.run);
+        }
+        // A lane created now has its role already; an older one gets it once the role exists.
+        if (!out.lanes.includes(lane.run) && roleThere && [undefined, '', DEFAULT_RUN_ROLE].includes(deps.runRole(lane.run))) {
             // The role came after the lane (its todo created it later).
             deps.setRunSettings(lane.run, { defaultRole: lane.role });
             out.roles.push(lane.run);

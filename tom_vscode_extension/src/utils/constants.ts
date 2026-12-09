@@ -80,6 +80,8 @@ export const AVAILABLE_LLM_TOOLS = [
     'tomAi_getTodoProcesses',
     'tomAi_startProcess',
     'tomAi_setFlowStatus',
+    'tomAi_getWorkType',
+    'tomAi_setWorkType',
     // Memory
     'tomAi_readMemory',
     'tomAi_listMemory',

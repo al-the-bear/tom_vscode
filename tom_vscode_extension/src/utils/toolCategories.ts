@@ -40,6 +40,8 @@ export const CATEGORY_MAP: Record<string, string[]> = {
         'tomAi_getTodoProcesses',
         'tomAi_startProcess',
         'tomAi_setFlowStatus',
+        'tomAi_getWorkType',
+        'tomAi_setWorkType',
     ],
     'Diagnostics': [
         'tomAi_getErrors',

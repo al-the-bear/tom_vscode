@@ -923,6 +923,24 @@ A process definition's `settings` (`_ai/processes/README.md`) switch the built-i
 | `whatChanged` | the what-changed prompts above: the per-trigger switches for the events of that run |
 | `review`, `leases`, `branches.autoMerge`, `releaseMaster.quietCheckMinutes`, `heartbeat` | accepted; they take effect once their mechanism is built (the review setting, leases, the release branch's merge, the release master's quiet check, the keeper's heartbeats) |
 
+### The work type (`workType`)
+
+Which process runs a run's work: a queued todo (`todo`), a queued prompt (`queuedPrompt`) and a chat prompt (`chatPrompt`), each a process id or `none` (the item runs as a plain prompt).
+
+- **Two levels, no workspace level:** the run's queue settings (`queue-settings.yaml`, `runs.<run>.work-type`; removed with the run, not copied by *Make default*, a top-level `work-type` read as nothing) and the quest's section `workType` of `config/extension_config.<quest>.yaml` (the same on every host). The run's value wins over the quest's; without either, `none`.
+- **A queued group** decides the todo work type first: its own `work_type`, else the nearest group up its chain that sets one.
+- **What fits:** the todo work type is a `todo-execution` process of input `release-todo`, `group` or `todo`; a queued prompt a `queued-prompt-execution` process — the standard runs take their own category (`planning`, `quest-keeper`, `quest-master`) and a release run's message and event items `release-master`; a chat prompt a `chat-prompt-execution` process. A process whose `revisioning_mode` leaves out the quest's mode does not fit; a value that does not fit is answered as `invalid` and not run.
+- **Locked:** a release run (its release start sets its work type for the release's life) and a run following a user-led process (`user-process`).
+- **The standard runs** are created with explicit values: their queued prompts their category's default process (the process named like the category), else `none`; their todos and chat prompts `none`.
+- **Read and set** with `tomAi_getWorkType` and `tomAi_setWorkType` (`llm_tools.md`); a change of the quest's revisioning mode lists the values it leaves unfitting and clears them once you confirm.
+
+```yaml
+# _ai/quests/my_quest/config/extension_config.my_quest.yaml
+workType:
+  todo: group_flow
+  queuedPrompt: none
+```
+
 ## 8. Example walk-through — a Local LLM on macpro2023 with the new defaults
 
 An Anthropic profile on this Local LLM configuration drives the conversation.

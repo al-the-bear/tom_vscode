@@ -1005,6 +1005,9 @@ export async function activate(context: vscode.ExtensionContext) {
                 hasRunSettings: (run) => qm.hasOwnRunSettings(run),
                 runRole: (run) => qm.runQueueSettings(run).defaultRole,
                 setRunSettings: (run, patch) => qm.setRunQueueSettings(run, patch),
+                // The work type (05_cex1): explicit values, the queued prompts the category's default process.
+                runWorkType: (run) => qm.runQueueSettings(run).workType,
+                defaultProcessOf: (category) => { const f = WsPaths.ai('processes', category, `${category}.process.yaml`); return f && fs.existsSync(f) ? category : undefined; },
                 roleExists: (role) => { const dir = WsPaths.ai('roles', role); return !!dir && fs.existsSync(dir); },
                 sessionExists: (name) => !!readSession(sessionsDir, name),
                 createSession: (name, opts) => createSession(sessionsDir, name, opts),

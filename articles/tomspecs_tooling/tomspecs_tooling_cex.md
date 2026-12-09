@@ -23,7 +23,7 @@ The plan was designed first; the release model came later and changed six of its
 | A **coordination quest** runs features that span several quests. | **No coordination quest.** Every quest coordinates its own releases; a cross-quest change is a dependency group in the provider's quest. |
 | **Feature todos**: a group of groups in phases, carrying the process. | **Release todos**: they group the todo groups of every quest involved in a release; the process stays in the release run, under the user's control. A feature is a change item inside a release. |
 | **Master-control and feature runs** in the coordination quest. | **Release runs** in the owning quest, one per release in work, following `tom_specs` on its path. |
-| The **flow setting** chooses the process for a todo. | Renamed **work type**; and a todo's `flows` field records which flows (release, emergency, ...) it belongs to. |
+| A per-run **process setting** chooses the process for a todo. | Called the **work type**; and a todo's `processes` field names the processes running on it, each keeping its state there. |
 | A quest is a flat set of repositories. | **Projects within a quest**: a quest groups its repositories into projects; runs are grouped by project in the views. |
 | Issues are triaged by whoever reads them. | **Issues are owned by the quest** whose repository they arrived in, and become change items of its releases. |
 
@@ -80,7 +80,7 @@ In the queue the process shows nested: its steps, the todos and groups they run,
 
 Processes also get **input** (a process declares what it needs when started, such as a release id or a document) and **loops** (repeat a set of steps for each item of a list). Pseudo-wrappers (`auto_<code>-<id>`) let a plain todo walk run through a process without anyone writing one.
 
-The **work type** (until now called the flow setting) decides which process a piece of work runs through: a todo, a queued prompt, a chat prompt. A todo's `work_analysis` field records why.
+The **work type** decides which process a piece of work runs through: a todo, a queued prompt, a chat prompt. A todo's `work_analysis` field records why.
 
 ## 6. Revisioning and resource leases
 

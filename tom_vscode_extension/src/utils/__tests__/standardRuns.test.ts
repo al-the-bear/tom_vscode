@@ -54,12 +54,15 @@ describe('standard runs and release lanes', () => {
     });
 
     test('SR-3: the lanes at start', () => {
-        const settings = new Map<string, { defaultRole?: string }>();
+        const settings = new Map<string, { defaultRole?: string; workType?: Record<string, string> }>();
         const sessions = new Map<string, { mode: string; basedOn?: string }>();
         const roles = new Set(['todo_planner']);
         const deps: StandardLaneDeps = {
             hasRunSettings: (run) => settings.has(run),
             runRole: (run) => settings.get(run)?.defaultRole,
+            runWorkType: (run) => settings.get(run)?.workType,
+            // The work type (05_cex1): only `planning` has its category's default process here.
+            defaultProcessOf: (category) => (category === 'planning' ? 'planning' : undefined),
             setRunSettings: (run, patch) => settings.set(run, { ...(settings.get(run) ?? {}), ...patch }),
             roleExists: (role) => roles.has(role),
             sessionExists: (name) => sessions.has(name),
@@ -80,14 +83,22 @@ describe('standard runs and release lanes', () => {
         });
         assert.equal(settings.get('planning')?.defaultRole, 'todo_planner');
         assert.equal(settings.get('quest-keeper')?.defaultRole, undefined);
+        // Explicit work type values (05_cex1): the queued prompts the category's default process, else none.
+        assert.deepEqual(first.workTypes, ['quest-keeper', 'planning', 'quest-master']);
+        assert.deepEqual(settings.get('planning')?.workType, { todo: 'none', queuedPrompt: 'planning', chatPrompt: 'none' });
+        assert.deepEqual(settings.get('quest-master')?.workType, { todo: 'none', queuedPrompt: 'none', chatPrompt: 'none' });
+        // A lane made before the work type existed gets it at the next start; a value chosen stays.
+        settings.set('quest-keeper', { ...settings.get('quest-keeper'), workType: undefined });
+        settings.set('planning', { ...settings.get('planning'), workType: { queuedPrompt: 'none' } });
         // The roles come later: the next start writes them; a role chosen by hand stays.
         roles.add('quest_keeper');
         roles.add('quest_master');
-        settings.set('quest-master', { defaultRole: 'my_role' });
+        settings.set('quest-master', { ...settings.get('quest-master'), defaultRole: 'my_role' });
         const second = ensureStandardRunLanes(deps);
-        assert.deepEqual(second, { lanes: [], roles: ['quest-keeper'], sessions: [], errors: [] });
+        assert.deepEqual(second, { lanes: [], roles: ['quest-keeper'], sessions: [], workTypes: ['quest-keeper'], errors: [] });
+        assert.deepEqual(settings.get('planning')?.workType, { queuedPrompt: 'none' }, 'chosen: kept');
         assert.equal(settings.get('quest-master')?.defaultRole, 'my_role');
-        assert.deepEqual(ensureStandardRunLanes(deps), { lanes: [], roles: [], sessions: [], errors: [] }, 'nothing left to do');
+        assert.deepEqual(ensureStandardRunLanes(deps), { lanes: [], roles: [], sessions: [], workTypes: [], errors: [] }, 'nothing left to do');
     });
 
     test('SR-4: hidden', () => {
