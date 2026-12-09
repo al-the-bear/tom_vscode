@@ -7,7 +7,7 @@
  *         other sections and comments stay
  *   QKM-3 the workspace config: the refresh prompt as the heartbeat template (placeholders renamed), unless one is
  *         set; `questRefresh` removed
- *   QKM-4 through migrateAiFormats: the stamp 13, a second run lists nothing, a dry run writes nothing
+ *   QKM-4 through migrateAiFormats: the current stamp, a second run lists nothing, a dry run writes nothing
  */
 
 import test, { describe } from 'node:test';
@@ -94,7 +94,7 @@ describe('format version 13: the quest keeper', () => {
     });
 
     test('QKM-4: through migrateAiFormats', () => {
-        assert.equal(AI_FORMAT_VERSION, QUEST_KEEPER_FORMAT_VERSION);
+        assert.ok(AI_FORMAT_VERSION >= QUEST_KEEPER_FORMAT_VERSION, 'the keeper\'s step is part of the current migration');
         const s = sandbox();
         s.write('quests/qa/quest_refresh.qa.md', 'notes\n');
         s.write('quests/qa/config/extension_config.mbp.qa.yaml', 'questRefresh:\n  panels: {}\n');
@@ -112,7 +112,7 @@ describe('format version 13: the quest keeper', () => {
         const applied = go(true);
         assert.deepEqual(applied.problems, []);
         assert.deepEqual(JSON.parse(fs.readFileSync(cfg, 'utf8')), { questKeeperHeartbeat: { prompt: 'P ${heartbeatSessions}' } });
-        assert.equal(readAiFormatStamp(s.ai)?.version, 13);
+        assert.equal(readAiFormatStamp(s.ai)?.version, AI_FORMAT_VERSION);
         assert.deepEqual(go(false).changes.filter((c) => c.step === 'quest-keeper'), [], 'a second run lists nothing');
         fs.rmSync(s.root, { recursive: true, force: true });
     });

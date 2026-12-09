@@ -44,6 +44,8 @@ function userConfigFile(): string {
     return path.join(require('os').homedir(), '.tom', 'vscode', 'tom_vscode_extension.user.yaml');
 }
 import { WsPaths } from '../utils/workspacePaths';
+import { emitNotifications } from '../services/notificationLog';
+import { userNotifiedDraft } from '../services/userNotificationEmitter';
 
 export const MIGRATE_AI_FORMATS_COMMAND = 'tomAi.migrateAiFormats';
 
@@ -160,6 +162,7 @@ export function applyMigration(d: MigrationPageDeps, now = new Date()): Migratio
         return { phase: 'failed', to: need.to, from: need.from, message: `The migration stopped: ${(e as Error).message}` };
     }
     releaseMigrationLock(aiRoot, d.windowId());
+    notifyProcessStateMigration(result);
     const markdown = migrationReportMarkdown(result, true, now);
     lastReport = { markdown, result };
     if (result.problems.length) {
@@ -170,6 +173,26 @@ export function applyMigration(d: MigrationPageDeps, now = new Date()): Migratio
         phase: 'done', to: need.to, from: need.from, reportHtml: renderQuestLogMarkdown(markdown), changes: result.changes.length, problems: 0, windows: d.otherWindows(),
         ...(d.emergency?.() ? { restartRequired: true } : {}),
     };
+}
+
+/**
+ * The run state files the migration moved into todos (format version 14, utils/processStateMigration.ts), as one
+ * notification: every run moved, its todo, the queue items linked, the files moved and left. Nothing moved: none.
+ */
+export function processStateMigrationLines(result: FormatMigrationResult): string[] {
+    return [...result.changes, ...(result.notes ?? [])]
+        .filter((c) => c.step === 'process-state-into-todos')
+        .map((c) => `${c.quest}: ${c.detail}`);
+}
+
+function notifyProcessStateMigration(result: FormatMigrationResult): void {
+    const lines = processStateMigrationLines(result);
+    if (!lines.length) { return; }
+    const title = 'Run processes moved into todos';
+    emitNotifications([userNotifiedDraft({ title, message: lines.join('\n') })]);
+    try {
+        void vscode.window.showInformationMessage(`${title}: ${lines.length} run state file(s). ${lines.join('; ')}`);
+    } catch { /* no window (tests) */ }
 }
 
 /** The last report, written for the MD Browser (scratch, regenerable). */

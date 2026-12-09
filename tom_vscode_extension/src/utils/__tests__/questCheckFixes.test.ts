@@ -218,7 +218,8 @@ describe('the git-side findings and their fixes', () => {
         const message = await applyQuestGitFix(AI, f, 'migrateFormat', { ...ctx, migration });
         assert.match(message, /^Migrated old to format version 11 \(\d+ changes?\)\.$/);
         assert.match(fs.readFileSync(path.join(fq, 'notes', 'quest-notes.md'), 'utf8'), /mine/);
-        assert.ok(fs.existsSync(path.join(fq, 'config', 'process-state.old.yaml')));
+        // Into config/, then (format version 14, no process in it) kept in config/migrated/.
+        assert.ok(fs.existsSync(path.join(fq, 'config', 'migrated', 'process-state.old.yaml')));
         assert.match(fs.readFileSync(path.join(fq, 'history', 'trail.mbp.md'), 'utf8'), /hello/);
         assert.deepEqual(questFormatLeftovers(AI, 'old'), []);
         assert.deepEqual(findings('oldFormat'), []);

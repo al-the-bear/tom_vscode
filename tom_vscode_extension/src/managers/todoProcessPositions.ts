@@ -17,7 +17,7 @@
 
 import { createTodo, findTodoById, readAllTodos, updateTodo, type QuestTodoItem } from './questTodoManager';
 import { ALL_TODO_FILES } from '../utils/todoArchiveNames';
-import { buildIdPrefix } from '../utils/idPrefix';
+import { nextProcessTodoId } from '../utils/processStateMigration';
 import { DEFAULT_RUN, normalizeRun } from '../utils/processRuns';
 import { EMPTY_PROCESS_STATE, type ProcessState } from '../utils/processDefinition';
 import { entryOf, entryStack, withEntry, withoutEntry } from '../utils/processItem';
@@ -204,13 +204,7 @@ export function lanesOfTodoProcesses(quest: string): string[] {
 
 /** The id of a todo created for a process: `proc<n>_<date code>-<lane>`, `<n>` the next free number of `proc`. */
 export function processTodoId(quest: string, lane: string, now: Date): string {
-    let n = 0;
-    for (const t of readAllTodos(quest, ALL_TODO_FILES)) {
-        const m = /^proc(\d+)_/.exec(t.id);
-        if (m) { n = Math.max(n, Number(m[1])); }
-    }
-    const slug = normalizeRun(lane).toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || 'run';
-    return `proc${n + 1}_${buildIdPrefix(now)}-${slug}`;
+    return nextProcessTodoId(readAllTodos(quest, ALL_TODO_FILES).map((t) => t.id), normalizeRun(lane), now);
 }
 
 /**

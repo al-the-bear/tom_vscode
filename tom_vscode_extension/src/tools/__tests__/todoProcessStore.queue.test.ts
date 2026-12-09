@@ -205,6 +205,8 @@ describe('processes on todos', () => {
     test('TPS-5: no module but the migration names a run state file', () => {
         const allowed = new Set([
             'utils/legacyProcessStateFiles.ts', 'utils/aiFormatMigration.ts', 'utils/defaultRunMigration.ts', 'utils/questFormat.ts',
+            // The migration of the state files into todos (02b_rcy2) and its fill-in at each start.
+            'utils/processStateMigration.ts', 'services/processStateFillIn.ts',
         ]);
         const offenders: string[] = [];
         const walk = (dir: string): void => {

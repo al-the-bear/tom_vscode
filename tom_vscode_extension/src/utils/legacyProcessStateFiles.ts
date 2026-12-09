@@ -1,8 +1,9 @@
 /**
  * The run state files of the old process engine — `<quest folder>/config/process-state.<quest>.yaml` (the run
  * `default`) and `process-state.<quest>.<run>.yaml` (another run) — as only the `_ai` format migration still reads
- * them (aiFormatMigration.ts, defaultRunMigration.ts, formatV11/, the format check questFormat.ts), until
- * `02b_rcy2_algq-process-state-migration-format-step` moves them into todos. The process engine keeps a process's
+ * them (aiFormatMigration.ts, defaultRunMigration.ts, formatV11/, the format check questFormat.ts, and
+ * processStateMigration.ts, which moves them into todos and keeps them in `config/migrated/`, format version 14,
+ * with services/processStateFillIn.ts at each start). The process engine keeps a process's
  * state in its todo's `processes` entry (managers/processStateStore.ts) and names none of these files.
  *
  * Pure path rules, no `fs`, no `vscode`.

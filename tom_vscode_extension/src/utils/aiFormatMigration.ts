@@ -42,6 +42,14 @@
  *     `quest_refresh.<quest>.md` become `quest_keeper.<quest>.md`, and the old
  *     refresh's `questRefresh` section leaves the quest's extension
  *     configurations. Format version 13.
+ *   - process state into todos (processStateMigration.ts): every
+ *     `config/process-state.<quest>[.<run>].yaml` whose top level names a
+ *     process becomes a todo `proc<n>_<date code>-<run>` carrying it (its
+ *     stack, its declared run parameters, its lane), this machine's open
+ *     queue items of the process are linked to it, and the file moves to
+ *     `config/migrated/`; a file without a process moves without a todo; a
+ *     file that does not parse, or whose todo could not be written, stays
+ *     and is a note (the next start tries again). Format version 14.
  * And once for the workspace:
  *   - the legacy `mcpServer` block of `.tom/tom_vscode_extension.json` folds
  *     into each quest's existing `extension_config.<quest>.yaml` that has no
@@ -128,6 +136,7 @@
 
 import { migrateQuestProducts } from './questProductsMigration';
 import { migrateQuestKeeperFiles, migrateRefreshSettings } from './questKeeperMigration';
+import { migrateProcessStateFiles, migratedLine } from './processStateMigration';
 import * as fs from 'fs';
 import * as path from 'path';
 import { isDeepStrictEqual } from 'util';
@@ -210,7 +219,7 @@ export interface FormatMigrationOptions {
 export interface FormatChange {
     /** The quest, or `(workspace)`. */
     quest: string;
-    step: 'storage' | 'sessions' | 'legacy-config' | 'mcpServer' | 'blocking' | 'user_action' | 'process-state' | 'profiles' | 'templates' | 'copilot-templates' | 'local-llm-profiles' | 'removed-panels' | 'local-llm-keys' | 'telegram-settings' | 'expressions' | 'removed-ask-tools' | 'default-run' | 'aspect-files' | 'quest-products' | 'quest-keeper' | 'format-version' | V11Step;
+    step: 'storage' | 'sessions' | 'legacy-config' | 'mcpServer' | 'blocking' | 'user_action' | 'process-state' | 'profiles' | 'templates' | 'copilot-templates' | 'local-llm-profiles' | 'removed-panels' | 'local-llm-keys' | 'telegram-settings' | 'expressions' | 'removed-ask-tools' | 'default-run' | 'aspect-files' | 'quest-products' | 'quest-keeper' | 'process-state-into-todos' | 'format-version' | V11Step;
     detail: string;
 }
 
@@ -955,6 +964,13 @@ export function migrateAiFormats(opts: FormatMigrationOptions): FormatMigrationR
         problem: (quest, detail) => run.problem(quest, 'quest-keeper', detail),
     });
     run.editConfigFiles('quest-keeper', migrateRefreshSettings);
+    // Format version 14: every run state file with a process becomes a todo carrying it (processStateMigration.ts).
+    for (const quest of quests) {
+        for (const r of migrateProcessStateFiles({ aiRoot: opts.aiRoot, quest, hostSlug: opts.hostSlug, apply: opts.apply, configInput: (f) => run.configInput(f) })) {
+            // A file left in place is reported and stops nothing: the next start tries it again (processStateFillIn.ts).
+            if (r.outcome === 'unparsable' || r.outcome === 'writeFailed') { run.note(quest, 'process-state-into-todos', migratedLine(r)); } else { run.change(quest, 'process-state-into-todos', migratedLine(r)); }
+        }
+    }
     stampFormatVersion(opts, run);
     return run.result;
 }

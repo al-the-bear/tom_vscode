@@ -9,8 +9,8 @@
  *   PS-3 the migration rewrites a flat file as a stack (its `updated` kept), leaves a stack alone, lists it
  *        in a dry run without writing, and stamps format version 2; a second run lists nothing. The file
  *        starts where a format version 10 `_ai` has it (the quest folder's top) and ends in `config/`
- *   PS-4 every reader sees the same position before and after the conversion (after it, in the run the process
- *        moved to off `default`, format version 9): the repository, the chat
+ *   PS-4 every reader sees the same position before and after the conversion (after it, in the todo the process
+ *        moved to, format versions 9 and 14): the repository, the chat
  *        variables (processVariableValues) and the system prompt's *Current process* (processContextBlock)
  */
 
@@ -107,8 +107,9 @@ describe('process state stack', () => {
         assert.equal(fs.readFileSync(v10File, 'utf8'), FLAT, 'a dry run writes nothing');
         migrate(ai, true);
         assert.equal(fs.existsSync(v10File), false, 'moved into config/');
-        // Format version 9 then moves the process off `default` into a run named after it: the stack goes there.
-        const raw = parse(fs.readFileSync(file.replace(/\.yaml$/, '.demo.yaml'), 'utf8'));
+        // Format version 9 then moves the process off `default` into a run named after it: the stack goes there,
+        // and format version 14 keeps that file in config/migrated/ (its process in a todo).
+        const raw = parse(fs.readFileSync(path.join(path.dirname(file), 'migrated', path.basename(file).replace(/\.yaml$/, '.demo.yaml')), 'utf8'));
         assert.equal(raw.levels.length, 1);
         assert.equal(raw.updated, '2026-11-05T16:08:44.593Z', 'the time the position was set stays');
         assert.equal(readAiFormatStamp(ai)?.version, AI_FORMAT_VERSION);
@@ -121,8 +122,10 @@ describe('process state stack', () => {
         fs.writeFileSync(file, FLAT);
         const read = () => {
             // Before the migration the position is the `default` run's; after it, the run it moved to (format version 9).
-            const moved = file.replace(/\.yaml$/, '.demo.yaml');
-            const stack = parseProcessStateStack(fs.readFileSync(fs.existsSync(moved) ? moved : file, 'utf8')).levels;
+            // After it, format version 14: the todo carrying the process (its `processes` entry).
+            const todoFile = path.join(path.dirname(path.dirname(file)), 'todos.qa.todo.yaml');
+            const todo = fs.existsSync(todoFile) ? parse(fs.readFileSync(todoFile, 'utf8')).todos.find((t: { migrated_from?: string }) => t.migrated_from) : undefined;
+            const stack = todo ? positionFromYaml(todo.processes[0].position).levels : parseProcessStateStack(fs.readFileSync(file, 'utf8')).levels;
             const state = stack[stack.length - 1];
             const def = repo.list().find((e) => e.id === 'demo')!.definition!;
             return { state, vars: processVariableValues(def, state, 'Demo process'), context: processContextBlock(def, state, 'Demo process') };

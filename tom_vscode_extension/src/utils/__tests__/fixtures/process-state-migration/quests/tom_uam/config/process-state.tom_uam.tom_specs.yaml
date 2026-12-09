@@ -1,0 +1,45 @@
+levels:
+  - process: tom_specs
+    phase: phase3
+    phaseIteration: 1
+    step: w3-04-final-consistency
+    stepIteration: 1
+    substep: ""
+    substepIteration: 1
+    decision: true
+    stepIterations:
+      phase: phase3
+      phaseIteration: 1
+      steps:
+        01-initial-version: 1
+        02-review: 1
+        03-iteration: 4
+        04-final-consistency: 1
+        05-result: 1
+        05-review: 1
+        w2-02-deepening: 1
+        w2-02-review: 1
+        w2-03-iteration: 1
+        w2-04-final-consistency: 1
+        w2-05-result: 1
+        w2-05-review: 1
+        w3-02-deepening: 1
+        w3-02-review: 1
+        w3-03-iteration: 1
+    phasePath:
+      - phase: phase3
+        phaseIteration: 1
+    skipped:
+      - phase: phase3
+        phaseIteration: 1
+        step: w2-02-update
+        reason: runs only when `spec-mode` is `change`
+        by: condition
+        at: 2026-11-19T09:44:54.091Z
+      - phase: phase3
+        phaseIteration: 1
+        step: w3-02-update
+        reason: runs only when `spec-mode` is `change`
+        by: condition
+        at: 2026-11-23T21:28:20.576Z
+updated: 2026-12-05T21:34:58.144Z

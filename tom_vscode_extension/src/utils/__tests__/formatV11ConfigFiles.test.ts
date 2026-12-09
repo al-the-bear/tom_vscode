@@ -10,7 +10,8 @@
  *   CF-5 a `config` that is a file: a problem, nothing moves
  *   CF-6 through migrateAiFormats (format version 11) on a format version 10 quest: the step runs first, so the
  *        older steps (legacy quest-refresh, process state stack, default run, Telegram keys, the mcpServer block,
- *        the removed ask tools) find and write the files in `config/`; their dry run names the files there
+ *        the removed ask tools) find and write the files in `config/`; their dry run names the files there; the
+ *        state files end in todos and `config/migrated/` (format version 14)
  */
 
 import test, { describe } from 'node:test';
@@ -175,13 +176,16 @@ describe('format version 11: config/', () => {
         assert.deepEqual(applied.problems.filter((p) => p.step === 'config-files'), []);
         assert.deepEqual(fs.readdirSync(path.join(s.ai, 'quests', 'qa')).filter((f) => /^(process-state|extension_config|quest-refresh)\./.test(f)), [], 'nothing left at the top');
         assert.deepEqual(fs.readdirSync(path.join(s.ai, 'quests', 'qa', 'config')).sort(), [
-            'extension_config.qa.yaml', 'process-state.qa.des.yaml', 'process-state.qa.yaml',
-        ], 'the legacy refresh state is not carried over (format version 13)');
+            'extension_config.qa.yaml', 'migrated',
+        ], 'the legacy refresh state is not carried over (format version 13); the state files moved into todos (format version 14)');
+        assert.deepEqual(fs.readdirSync(path.join(s.ai, 'quests', 'qa', 'config', 'migrated')).sort(), ['process-state.qa.des.yaml', 'process-state.qa.yaml']);
         assert.deepEqual(parse(s.read('quests/qa/config/extension_config.qa.yaml')), { telegram: { defaultChatId: 1 }, mcpServer: { enabledTools: ['tomAi_readFile'] } });
         assert.deepEqual(parse(s.read('quests/qb/config/extension_config.qb.yaml')), { telegram: {}, mcpServer: { basePort: 19920 } });
-        const des = parse(s.read('quests/qa/config/process-state.qa.des.yaml'));
+        const des = parse(s.read('quests/qa/config/migrated/process-state.qa.des.yaml'));
         assert.equal(des.levels[0].process, 'des', 'the stack moved into the run');
-        assert.equal(parse(s.read('quests/qa/config/process-state.qa.yaml')).movedTo, 'des');
+        assert.equal(parse(s.read('quests/qa/config/migrated/process-state.qa.yaml')).movedTo, 'des');
+        const todo = parse(s.read('quests/qa/todos.qa.todo.yaml')).todos[0];
+        assert.deepEqual([todo.migrated_from, todo.processes[0].run, todo.processes[0].position.levels], ['config/process-state.qa.des.yaml', 'des', des.levels], 'and from the run into a todo (format version 14)');
 
         const again = run(false).changes.filter((c) => ['config-files', 'legacy-config', 'process-state', 'default-run', 'telegram-settings', 'mcpServer', 'removed-ask-tools'].includes(c.step));
         assert.deepEqual(again, [], 'a second run lists nothing of these steps');

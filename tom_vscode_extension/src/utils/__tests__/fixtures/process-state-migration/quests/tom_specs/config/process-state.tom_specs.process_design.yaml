@@ -1,0 +1,36 @@
+levels:
+  - process: idea_to_todos
+    phase: todos
+    phaseIteration: 2
+    step: g4
+    stepIteration: 1
+    substep: ""
+    substepIteration: 1
+    completed: true
+    stepIterations:
+      phase: todos
+      phaseIteration: 2
+      steps:
+        propose: 1
+        review: 1
+        iteration: 1
+        file: 1
+    phaseIterations:
+      idea: 1
+      blueprint: 1
+      deepening: 1
+      todos: 1
+    phasePath:
+      - phase: idea
+        phaseIteration: 1
+      - phase: blueprint
+        phaseIteration: 1
+      - phase: deepening
+        phaseIteration: 1
+      - phase: todos
+        phaseIteration: 1
+      - phase: deepening
+        phaseIteration: 1
+      - phase: todos
+        phaseIteration: 2
+updated: 2026-12-07T16:09:18.010Z

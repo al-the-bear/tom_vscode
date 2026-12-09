@@ -1,0 +1,62 @@
+levels:
+  - process: tom_specs
+    phase: phase1
+    phaseIteration: 1
+    step: questions
+    stepIteration: 6
+    substep: 01-questions-round
+    substepIteration: 1
+    stepIterations:
+      phase: phase1
+      phaseIteration: 1
+      steps:
+        questions: 2
+        gate-g1: 2
+    phaseIterations:
+      phase0: 1
+    jumps:
+      - from:
+          phase: phase0
+          phaseIteration: 1
+          step: mode-decision
+          stepIteration: 1
+        to:
+          phase: phase1
+          phaseIteration: 1
+          step: questions
+          stepIteration: 1
+        label: Initial development
+        reason: "`spec-mode` is not `change` holds"
+        by: condition
+        at: 2026-11-19T07:54:08.231Z
+    phasePath:
+      - phase: phase0
+        phaseIteration: 1
+      - phase: phase1
+        phaseIteration: 1
+    skipped:
+      - phase: phase1
+        phaseIteration: 1
+        step: pi-update
+        reason: runs only when `spec-mode` is `change`
+        by: condition
+        at: 2026-11-19T10:30:16.768Z
+      - phase: phase1
+        phaseIteration: 1
+        step: pi-update-review
+        reason: runs only when `spec-mode` is `change`
+        by: condition
+        at: 2026-11-19T10:30:16.768Z
+      - phase: phase1
+        phaseIteration: 1
+        step: pi-update
+        reason: runs only when `spec-mode` is `change`
+        by: condition
+        at: 2026-11-19T19:03:58.460Z
+      - phase: phase1
+        phaseIteration: 1
+        step: pi-update-review
+        reason: runs only when `spec-mode` is `change`
+        by: condition
+        at: 2026-11-19T19:03:58.460Z
+updated: 2026-11-26T07:28:48.638Z

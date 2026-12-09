@@ -56,8 +56,12 @@ import { parse, stringify } from 'yaml';
  *      the attention notes quest_refresh.<quest>.md as quest_keeper.<quest>.md,
  *      the refresh prompt as questKeeperHeartbeat.prompt, the questRefresh
  *      settings and state removed (questKeeperMigration.ts)
+ *  14  the run state files moved into todos: every run's state file with a
+ *      process is a todo's `processes` entry, the file kept in
+ *      `config/migrated/`
+ *      (processStateMigration.ts)
  */
-export const AI_FORMAT_VERSION = 13;
+export const AI_FORMAT_VERSION = 14;
 
 /** The stamp's file, in the `_ai` folder. */
 export const AI_FORMAT_FILE = 'format-version.yaml';

@@ -86,6 +86,8 @@ import { initializeDebugLogger, installConsoleDebugRouting, debugLog } from './u
 import { monitorStartupStalls, trackWebviewStartup } from './utils/webviewStartupTiming';
 import { TomAiConfiguration } from './utils/tomAiConfiguration';
 import { WsPaths } from './utils/workspacePaths';
+import { fillInMigratedProcesses, fillInLines } from './services/processStateFillIn';
+import { hostSlugOf } from './utils/hostSlug';
 import { TrailService } from './services/trailService';
 import { readQueueSettings, getQueueReloadAfterReloadSetting } from './storage/queueFileStorage';
 
@@ -427,6 +429,24 @@ export async function activate(context: vscode.ExtensionContext) {
     }
 
     bridgeLog('Tom AI extension is now active!');
+
+    // The run state files moved into todos (format version 14): on this machine, the migrated todos' variables
+    // and queue items, and any state file still in a quest's config/ (release_cycles 02b_rcy2). Before the process
+    // state and the queue start, so nothing is sending.
+    stepStart = performance.now();
+    try {
+        const aiRoot = WsPaths.aiRoot;
+        if (aiRoot) {
+            const lines = fillInLines(fillInMigratedProcesses({ aiRoot, hostSlug: hostSlugOf() }));
+            if (lines.length) {
+                bridgeLog(`Tom AI: migrated processes filled in on this machine:\n  ${lines.join('\n  ')}`);
+                void vscode.window.showInformationMessage(`Tom AI moved run processes into todos on this machine: ${lines.join('; ')}`);
+            }
+        }
+    } catch (e) {
+        bridgeLog(`Tom AI: the migrated processes' fill-in failed: ${(e as Error).message}`);
+    }
+    timeStep('processStateFillIn', stepStart);
 
     stepStart = performance.now();
     TomAiConfiguration.init(context);

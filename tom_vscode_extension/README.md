@@ -570,7 +570,18 @@ Format version 13 renames each quest's attention notes `quest_refresh.<quest>.md
 to `quest_keeper.<quest>.md`, removes the old count-based refresh's `questRefresh`
 settings and state from the workspace configuration and the quests' extension
 configurations, and carries its prompt over as the quest keeper's heartbeat
-template `questKeeperHeartbeat.prompt`. A change to an `_ai` format raises `AI_FORMAT_VERSION`
+template `questKeeperHeartbeat.prompt`. Format version 14 moves the old run state files into
+todos: every `config/process-state.<quest>[.<run>].yaml` whose process is set becomes a todo
+`proc<n>_<date code>-<run>` carrying that process — titled by the run's `process-subject`, else
+`<process> (run <run>)`; its position, the process's declared run parameters and the run's name as
+its lane in the todo's `processes` entry; `migrated_from` naming the file — and this machine's open
+queue items of the process (its Proceed prompts, the process-move marker, process items) are linked
+to it. Every state file, with a process or not, moves to `config/migrated/`; a file that does not
+parse stays and is reported. The dry run lists every todo it would create, and one notification and
+an entry in each quest's Q&A journal list what moved. On every other machine, the first start of the
+build gives those todos the run variables and links the queue items that machine holds, and migrates
+a state file still in a quest's `config/` (one a todo names already, as a reconcile may bring back,
+moves without a todo). A change to an `_ai` format raises `AI_FORMAT_VERSION`
 (`src/utils/aiFormatVersion.ts`) and adds its step to the migration. After a reconcile brings older files
 to another machine, that machine's window opens the page there too (its own
 stamp is behind).
