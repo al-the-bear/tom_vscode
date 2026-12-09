@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="560" viewBox="0 0 1000 560" font-family="Helvetica, Arial, sans-serif">
+  <desc>The guidelines tool: the rule in the prompt, the detail on demand. The prompt carries the guideline index (the map) and one short heading per rule, which names its detail file and section, for example quest_todos.md § 3. When the short rule leaves something open, the agent calls tomAi_readGlobalGuideline with that reference exactly as written. The tool looks the name up in the workspace folder's guidelines, then the root's, then the root's own documents; the first match wins. Project guidelines are read with tomAi_readProjectGuideline. It returns only the section: for quest_todos.md about 600 tokens instead of about 8,000 for the whole file.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#555"/>
+    </marker>
+  </defs>
+  <rect width="1000" height="560" fill="#ffffff"/>
+  <text x="500" y="30" text-anchor="middle" font-size="20" font-weight="bold" fill="#222">The guidelines tool: the rule in the prompt, the detail on demand</text>
+
+  <!-- 1 In the prompt -->
+  <rect x="30" y="60" width="290" height="270" rx="10" fill="#e8f0fb" stroke="#2f6db5" stroke-width="2"/>
+  <text x="48" y="90" font-size="17" font-weight="bold" fill="#1d4f8f">1 · In the prompt</text>
+  <g font-size="13" fill="#222">
+    <text x="48" y="118">the map: each level's guideline index,</text>
+    <text x="48" y="136">one line per document</text>
+    <text x="48" y="168">and one short heading per rule:</text>
+  </g>
+  <rect x="44" y="180" width="262" height="70" rx="6" fill="#ffffff" stroke="#9db7e0"/>
+  <g font-family="Menlo, monospace" font-size="12" fill="#1d4f8f">
+    <text x="54" y="202">## [quest_todos.md § 3]</text>
+    <text x="54" y="220">Every id comes from</text>
+    <text x="54" y="238">tomAi_generateIdPrefix</text>
+  </g>
+  <g font-size="12" fill="#666">
+    <text x="48" y="276">the heading names the detail file</text>
+    <text x="48" y="294">and the section; the rule itself</text>
+    <text x="48" y="312">costs one line</text>
+  </g>
+
+  <!-- arrow 1 -> 2 -->
+  <line x1="322" y1="195" x2="352" y2="195" stroke="#555" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- 2 The call -->
+  <rect x="355" y="60" width="290" height="270" rx="10" fill="#e8f5ec" stroke="#2e8b57" stroke-width="2"/>
+  <text x="373" y="90" font-size="17" font-weight="bold" fill="#1f6b41">2 · When it's needed</text>
+  <g font-size="13" fill="#222">
+    <text x="373" y="118">only when the short rule leaves</text>
+    <text x="373" y="136">something open, the agent calls</text>
+  </g>
+  <rect x="369" y="150" width="262" height="52" rx="6" fill="#ffffff" stroke="#9fd0b3"/>
+  <g font-family="Menlo, monospace" font-size="12" fill="#1f6b41">
+    <text x="379" y="172">tomAi_readGlobalGuideline(</text>
+    <text x="379" y="190">  "quest_todos.md § 3")</text>
+  </g>
+  <g font-size="12" fill="#666">
+    <text x="373" y="226">the reference as the heading writes it:</text>
+    <text x="373" y="244">a bare file name, no path;</text>
+    <text x="373" y="262">§ by number or by title</text>
+    <text x="373" y="294">list and search tools find</text>
+    <text x="373" y="312">what no heading names</text>
+  </g>
+
+  <!-- arrow 2 -> 3 -->
+  <line x1="647" y1="195" x2="677" y2="195" stroke="#555" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- 3 Where it looks -->
+  <rect x="680" y="60" width="290" height="270" rx="10" fill="#f4f4f4" stroke="#888" stroke-width="2"/>
+  <text x="698" y="90" font-size="17" font-weight="bold" fill="#333">3 · Where it looks</text>
+  <g font-size="13" fill="#222">
+    <text x="698" y="120"><tspan font-weight="bold">1</tspan>  the workspace folder's guidelines</text>
+    <text x="698" y="144"><tspan font-weight="bold">2</tspan>  the root's guidelines</text>
+    <text x="698" y="168"><tspan font-weight="bold">3</tspan>  the root's own documents</text>
+  </g>
+  <g font-size="12" fill="#666">
+    <text x="698" y="198">the first match wins; a workspace file</text>
+    <text x="698" y="216">of the same path overrides the root's</text>
+    <text x="698" y="248">project guidelines: their own tools,</text>
+    <text x="698" y="266">tomAi_readProjectGuideline …</text>
+    <text x="698" y="298">a moved file is still found by name,</text>
+    <text x="698" y="316">and a warning names the stale path</text>
+  </g>
+
+  <!-- 4 What comes back -->
+  <rect x="30" y="355" width="940" height="185" rx="10" fill="#fdf6d8" stroke="#b39500" stroke-width="2"/>
+  <text x="48" y="385" font-size="17" font-weight="bold" fill="#6b5a00">4 · What comes back: only the section</text>
+  <text x="48" y="417" font-size="13" fill="#222">the whole file quest_todos.md ≈ 8,000 tokens</text>
+  <rect x="48" y="426" width="880" height="26" fill="#d9c56a"/>
+  <text x="48" y="478" font-size="13" fill="#222">§ 3 alone ≈ 600 tokens, with one line naming the file and the heading it was read from</text>
+  <rect x="48" y="487" width="66" height="26" fill="#8a7300"/>
+  <text x="124" y="505" font-size="12" fill="#666">drawn to the same scale: under a tenth of the file</text>
+</svg>
