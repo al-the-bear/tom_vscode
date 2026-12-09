@@ -53,3 +53,6 @@ button.chip:hover, button.chip:focus-visible { background: var(--vscode-toolbar-
 .release-group { margin-top: 4px; }
 .release-head { font-size: 0.9em; opacity: 0.8; margin: 2px 0; }
 .show-hidden { margin: 4px 0; border: none; background: none; color: var(--vscode-textLink-foreground); cursor: pointer; padding: 0; }
+
+/* A lane's process item (04_cex5). */
+.run-process .run-process-hold { color: var(--vscode-editorWarning-foreground); }

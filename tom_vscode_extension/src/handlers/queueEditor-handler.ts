@@ -8,6 +8,9 @@
  * Opened via `tomAi.editor.promptQueue` command.
  */
 
+import { addProcessItemFlow, type ProcessAddDeps } from './queueProcessAdd';
+import { liveProcessDefinitions } from '../services/queuedProcessLive';
+import { liveProcessTree } from '../services/queuedProcessLive';
 import { confirmManualQueue } from '../services/manualQueueGuard';
 import { STANDARD_RUNS, isRunHidden } from '../utils/processRuns';
 import { answerFileMap, handleFileLinkMessage, linkAnswerFiles } from '../services/answerFileLinksLive';
@@ -1261,6 +1264,15 @@ async function handleMessageUnsafe(msg: any): Promise<void> {
             await pickAndQueueControlItem(run, windowRequestsOwnWindow() ?? '');
             return;
           }
+          case 'addProcessItem': {
+            // + Process (04_cex5): a process, its todo and a lane (not default), the warning when the lane follows another process.
+            const run = typeof msg.run === 'string' && msg.run ? msg.run : PromptQueueManager.instance.windowRun;
+            const result = await addProcessItemFlow(liveProcessAddDeps(), run);
+            if ('cancelled' in result && result.cancelled !== 'no process picked' && result.cancelled !== 'no todo picked' && result.cancelled !== 'no lane picked' && result.cancelled !== 'no input given') {
+              void vscode.window.showInformationMessage(`No process item queued: ${result.cancelled}.`);
+            }
+            return;
+          }
           case 'liftSilence': {
             await vscode.commands.executeCommand(LIFT_SILENCE_COMMAND);
             return;
@@ -1658,6 +1670,25 @@ const repetitionBackfillTried = new Set<string>();
  * chips show every todo's answer (repetitionAnswersFromTrail).
  */
 /** A GROUP item's members as the item's member list shows them (utils/groupItemSelection.ts); undefined otherwise. */
+/** + Process's live parts: the definitions, the window quest's todos, the lanes, VS Code's pickers, the warning, the queue. */
+function liveProcessAddDeps(): ProcessAddDeps {
+    const quest = WsPaths.getWorkspaceQuestId() || '';
+    return {
+        processes: () => [...liveProcessDefinitions().values()],
+        todos: () => (quest ? questTodo.readAllTodos(quest) : []).map((t) => ({ id: t.id, status: t.status, ...(t.title ? { title: t.title } : {}), ...(t.group_kind ? { groupKind: t.group_kind } : {}) })),
+        runs: () => PromptQueueManager.instance.knownRuns(),
+        pick: async (items, placeholder) => (await vscode.window.showQuickPick(items.map((i) => ({ label: i.label, description: i.description, value: i.value })), { placeHolder: placeholder }))?.value,
+        input: async (prompt) => vscode.window.showInputBox({ prompt }),
+        confirm: (run, process) => confirmManualQueue({ run, origin: 'manual', process }),
+        enqueue: async (process, run) => PromptQueueManager.instance.enqueue({ originalText: '', process, run, runIsExplicit: true, initialStatus: 'staged', deferSend: true }),
+    };
+}
+
+/** A process item's nested display (services/queuedProcessLive.ts liveProcessTree); undefined when it cannot be built. */
+function processTreeOf(item: QueuedPrompt): unknown {
+    try { return liveProcessTree(item, PromptQueueManager.instance.items); } catch { return undefined; }
+}
+
 function groupMembersOf(item: { id: string }): unknown[] | undefined {
     try { return PromptQueueManager.instance.groupMembers(item.id); } catch { return undefined; }
 }
@@ -1814,6 +1845,8 @@ function buildState(): Record<string, unknown> {
                 ...(!item.todoIdPattern && todoIdPatternOf(item) ? { todoIdPattern: todoIdPatternOf(item) } : {}),
                 // A GROUP item's members with → / ✓ / checkbox (vscimpb129).
                 ...(groupMembersOf(item) ? { groupMembers: groupMembersOf(item) } : {}),
+                // A process item (04_cex5): its nested display — header, release todo → … → steps → prompts.
+                ...(item.process ? { processTree: processTreeOf(item) } : {}),
                 // The role it runs as and where it comes from: its todo's, its own, its step's, its run's default (gsel11).
                 ...(isControlItem(item) ? {} : { roleView: PromptQueueManager.instance.roleViewOf(item, todoRoleOf) }),
                 // The files its answers name (vscimpb207): linked in the inline answer preview.

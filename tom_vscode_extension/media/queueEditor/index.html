@@ -67,6 +67,7 @@
 </div>
 <div class="toolbar">
   <button class="ctx-btn-icon" onclick="toggleAddForm()" title="Add to Queue"><span class="codicon codicon-add"></span></button>
+  <button class="ctx-btn-icon" id="addProcessItemBtn" onclick="addProcessItem()" title="+ Process: a process item — pick a process, the todo it runs on and a lane (not default, which runs no process); it runs the whole process prompt after prompt, staged at the end of the lane. A lane that follows another process asks first."><span class="codicon codicon-run-all"></span></button>
   <button class="ctx-btn-icon" id="addControlItemBtn" onclick="addControlItem()" title="+ Control item: start, pause, interrupt or resume a run (of this window or another open window), silence or unsilence the workspace around a reconcile, notify you, wait (for a todo, a run, a barrier, a time, your Continue), or set a variable, a guideline choice or night mode, proceed a run, the quest keeper's heartbeat now, send to another quest — queued at the end of this run; never sent to a model"><span class="codicon codicon-zap"></span></button>
   <button class="ctx-btn-icon" id="autoSendBtn" onclick="toggleAutoSend()" title="Auto-Send"><span class="codicon codicon-play"></span></button>
   <button class="ctx-btn-icon" id="autoStartBtn" onclick="toggleAutoStart()" title="Auto-Start (enable auto-send on extension load)"><span class="codicon codicon-rocket"></span></button>

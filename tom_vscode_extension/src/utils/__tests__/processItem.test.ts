@@ -15,6 +15,8 @@
  *   PI-6 decisions: a user step is confirmed, a gate's option taken by label or kind; an unknown option refused
  *   PI-7 the todo mode: the caller's item by default; moving refused for another item and without a driving item;
  *        reset aborts; several processes need `process`
+ *   PI-8 the run rows (RUNS, tomAi_getQuestWindowStatus): a lane's process item with its process, todo, position and
+ *        hold; a hold for the user is waiting for user, run-busy waiting for event
  */
 
 import test, { describe } from 'node:test';
@@ -28,6 +30,7 @@ import {
 } from '../processItem.js';
 import { QueuedProcessService, type ProcessQueueItem, type ProcessTodoRecord } from '../../services/queuedProcessService.js';
 import type { TodoProcessEntry } from '../todoReleaseModel.js';
+import { runActivityEntries } from '../runActivity.js';
 import { getTodoProcessState, resetTodoProcess, resolveTodoProcess, setTodoProcessState, type TodoProcessModeDeps } from '../../tools/todoProcessMode.js';
 
 const def = (raw: Record<string, unknown>): ProcessDefinition => {
@@ -208,5 +211,22 @@ describe('the process item', () => {
         assert.equal(setTodoProcessState(deps, resolveTodoProcess(deps, { todoId: 't2' })!, { step: 's1' }).code, 'noProcessItem');
         assert.deepEqual(resetTodoProcess(deps, resolveTodoProcess(deps, { todoId: 't1' })!), { ok: true, aborted: 'a', todo: 'q/t1', process: 'gated', entry: 'removed' });
         assert.deepEqual(calls, ['decide a gate-passed', 'set a {"step":"s1"}', 'abort a']);
+    });
+
+    test('PI-8: the run rows', () => {
+        const items = [
+            { id: 'p1', status: 'todo-blocked', run: 'r1', process: { id: 'gated', todo: 't1' }, processHold: { kind: 'ask-user', text: 'the gate to decide' }, blockedOn: 'ask-user: the gate to decide' },
+            { id: 'p2', status: 'todo-blocked', run: 'r2', process: { id: 'todo_main', todo: 't2' }, processHold: { kind: 'run-busy', text: 'blocked by: the process item p3 runs todo_main in lane r2' } },
+            { id: 'p3', status: 'pending', run: 'r2', process: { id: 'todo_main', todo: 't3' } },
+            { id: 'p4', status: 'sent', run: 'r3', process: { id: 'todo_main', todo: 't4' } },
+        ];
+        const rows = runActivityEntries([{ run: 'r1' }, { run: 'r2' }, { run: 'r3' }], items, [], [], { processPosition: (i) => (i.id === 'p1' ? 'a › gate: g' : undefined) });
+        assert.deepEqual(rows[0].processItem, { item: 'p1', process: 'gated', todo: 't1', position: 'a › gate: g', hold: 'ask-user: the gate to decide' });
+        assert.equal(rows[0].state, 'waiting for user');
+        assert.equal(rows[0].detail, 'process gated: ask-user: the gate to decide');
+        assert.equal(rows[1].state, 'waiting for event');
+        assert.match(rows[1].detail!, /^process todo_main: run-busy: blocked by/);
+        assert.equal(rows[1].processItem?.item, 'p2', 'the lane\'s first open process item');
+        assert.equal(rows[2].processItem, undefined, 'a sent one is none');
     });
 });

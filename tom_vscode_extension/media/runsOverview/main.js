@@ -78,6 +78,16 @@
     }
     function stateClass(state) { return 'state-' + String(state || 'idle').replace(/ /g, '-'); }
 
+    /** The lane's process item (04_cex5): its process on its todo, where it stands, its hold. */
+    function processItemHtml(p) {
+        if (!p) { return ''; }
+        return '<div class="run-sub run-process" title="' + esc('The process item ' + p.item + ' runs in this lane') + '">'
+            + '<span class="codicon codicon-run-all"></span> ' + esc(p.process) + ' on ' + esc(p.todo)
+            + (p.position ? ' — ' + esc(p.position) : '')
+            + (p.hold ? ' <span class="run-process-hold">(' + esc(p.hold) + ')</span>' : '')
+            + '</div>';
+    }
+
     function runHtml(w, r) {
         var key = w.windowId + ' ' + r.run;
         var where = r.process ? r.process + (r.position ? ' › ' + r.position : '') : 'no process';
@@ -90,7 +100,8 @@
             + '<div class="run-line"><span class="name">' + esc(r.run) + '</span>'
             + '<span class="subject">' + esc(r.subject || '') + '</span>'
             + chipHtml(w, r, '') + eye + '</div>'
-            + '<div class="run-sub">' + esc(where) + (r.detail ? ' — ' + esc(r.detail) : '') + '</div>';
+            + '<div class="run-sub">' + esc(where) + (r.detail ? ' — ' + esc(r.detail) : '') + '</div>'
+            + processItemHtml(r.processItem);
         if (open[key]) {
             html += '<div class="details">'
                 + '<div>Window: ' + esc(w.workspace || w.windowId) + ' (' + esc(w.quest || 'no quest') + ')</div>'

@@ -41,6 +41,51 @@ export interface ProcessProgressLevel {
     prompts: number;
 }
 
+/**
+ * One thing a process item did, in order (04_cex5: its nested display): a prompt with its answer, the items of a
+ * between-prompts slot, the judge queued, a decision taken. `position` is the runner's position key, `todo` the todo
+ * the level works on, `depth` the level.
+ */
+export interface ProcessHistoryEntry {
+    kind: 'prompt' | 'slot' | 'judge' | 'decision';
+    at: string;
+    position: string;
+    todo: string;
+    depth: number;
+    /** A prompt's text and its answer (each cut at {@link HISTORY_TEXT_LIMIT}). */
+    prompt?: string;
+    answer?: string;
+    /** The items it involved: a prompt's children, a slot's items, the judge item. */
+    items?: Array<{ id: string; why: 'child' | 'message' | 'next' | 'judge' }>;
+    /** A decision taken (its option), a judge's outcome. */
+    text?: string;
+}
+
+/** The longest prompt or answer text a history entry keeps. */
+export const HISTORY_TEXT_LIMIT = 20000;
+/** The most history entries a process item keeps (the oldest go first). */
+export const HISTORY_LIMIT = 80;
+
+const cut = (text: string | undefined): string | undefined => (text === undefined ? undefined : text.length > HISTORY_TEXT_LIMIT ? `${text.slice(0, HISTORY_TEXT_LIMIT)}\n\n_(cut at ${HISTORY_TEXT_LIMIT} characters)_` : text);
+
+/** `history` with `entry` appended (texts cut, the oldest dropped beyond the limit). */
+export function withHistory(history: readonly ProcessHistoryEntry[] | undefined, entry: ProcessHistoryEntry): ProcessHistoryEntry[] {
+    const kept: ProcessHistoryEntry = { ...entry, ...(entry.prompt !== undefined ? { prompt: cut(entry.prompt) } : {}), ...(entry.answer !== undefined ? { answer: cut(entry.answer) } : {}) };
+    return [...(history ?? []), kept].slice(-HISTORY_LIMIT);
+}
+
+/** `history` with item `id` added to the last prompt entry (a child its prompt queued). */
+export function withChildInHistory(history: readonly ProcessHistoryEntry[] | undefined, id: string): ProcessHistoryEntry[] {
+    const list = [...(history ?? [])];
+    for (let i = list.length - 1; i >= 0; i--) {
+        if (list[i].kind === 'prompt') {
+            list[i] = { ...list[i], items: [...(list[i].items ?? []), { id, why: 'child' }] };
+            break;
+        }
+    }
+    return list;
+}
+
 /** What a process item has done (kept on the item; the position is the todo's). */
 export interface ProcessProgress {
     status: 'running' | 'finished' | 'aborted';
@@ -58,6 +103,8 @@ export interface ProcessProgress {
     loops?: Record<string, LoopProgress>;
     /** The judge of a gate or decision: queued (as a child) at a position, or finished there. */
     judge?: { position: string; status: 'queued' | 'finished'; item?: string };
+    /** What it did, in order (its nested display). */
+    history?: ProcessHistoryEntry[];
 }
 
 /** Why a process item is held. */
@@ -132,8 +179,24 @@ export function parseProcessProgress(raw: unknown): ProcessProgress | undefined 
     const judge = isObject(raw.judge) && str(raw.judge.position) && (raw.judge.status === 'queued' || raw.judge.status === 'finished')
         ? { position: str(raw.judge.position)!, status: raw.judge.status as 'queued' | 'finished', ...(str(raw.judge.item) ? { item: str(raw.judge.item) } : {}) }
         : undefined;
+    const KINDS = ['prompt', 'slot', 'judge', 'decision'];
+    const WHY = ['child', 'message', 'next', 'judge'];
+    const history: ProcessHistoryEntry[] = Array.isArray(raw.history)
+        ? raw.history.filter(isObject).filter((h) => KINDS.includes(h.kind as string) && str(h.position) !== undefined).map((h) => ({
+            kind: h.kind as ProcessHistoryEntry['kind'],
+            at: str(h.at) ?? '',
+            position: str(h.position)!,
+            todo: str(h.todo) ?? '',
+            depth: Number.isInteger(h.depth) ? h.depth as number : 0,
+            ...(typeof h.prompt === 'string' ? { prompt: h.prompt } : {}),
+            ...(typeof h.answer === 'string' ? { answer: h.answer } : {}),
+            ...(Array.isArray(h.items) ? { items: h.items.filter(isObject).filter((x) => str(x.id) && WHY.includes(x.why as string)).map((x) => ({ id: str(x.id)!, why: x.why as 'child' })) } : {}),
+            ...(typeof h.text === 'string' ? { text: h.text } : {}),
+        }))
+        : [];
     return {
         status,
+        ...(history.length ? { history } : {}),
         prompts: Number.isInteger(raw.prompts) && (raw.prompts as number) > 0 ? raw.prompts as number : 0,
         levels,
         ...(started ? { started } : {}),
@@ -332,4 +395,11 @@ export function queuedProcessRows(
             prompts: i.processProgress?.prompts ?? 0,
             ...(i.processHold ? { hold: `${i.processHold.kind}: ${i.processHold.text}` } : {}),
         }));
+}
+
+/** The process an open process item of lane `run` runs (the first in queue order), if any: what the lane follows. */
+export function laneProcess(items: ReadonlyArray<{ status: string; run?: string; process?: QueuedProcess; processProgress?: ProcessProgress }>, run: string): string | undefined {
+    const lane = normalizeRun(run);
+    return items.find((i) => i.process && normalizeRun(i.run ?? DEFAULT_RUN) === lane && OPEN.includes(i.status)
+        && i.processProgress?.status !== 'finished' && i.processProgress?.status !== 'aborted')?.process?.id;
 }

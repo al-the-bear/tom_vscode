@@ -149,6 +149,16 @@ export class QueuedProcessService {
         return entryStack(todo?.entry);
     }
 
+    /** Where the item's process stands, as text (`Work › Review`, `finished`, `not started`). */
+    positionTextOf(item: ProcessQueueItem, quest: string): string {
+        const stack = this.levels(item, quest);
+        if (!stack) { return 'not started'; }
+        const top = stack.levels[stack.levels.length - 1];
+        if (top.completed) { return 'finished'; }
+        const def = this.ports.definition(top.process);
+        return def ? positionText(def, top) : [top.phase, top.step].filter(Boolean).join(' › ');
+    }
+
     /** The conditions of the item's process: its entry's variables. */
     private _conditions(entry: TodoProcessEntry | undefined): ConditionOptions {
         const vars = entry?.variables ?? {};

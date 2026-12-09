@@ -741,7 +741,9 @@ const livePromptQueueAccess: PromptQueueAccess = {
             const iterationProfile = manager.iterationTodoProfileOf?.(item.id) as string | undefined;
             // Why the send gate holds it (02_cex4: the informed session's read-in, what-changed prompts, compaction).
             const sendGate = manager.sendGateOf?.(item) as string | undefined;
-            return { ...projected, ...(iterationProfile ? { iterationProfile } : {}), ...(sendGate ? { sendGate } : {}) };
+            // A process item (04_cex5): where its process stands.
+            const processPosition = item.process ? manager.processPositionOf?.(item) as string | undefined : undefined;
+            return { ...projected, ...(iterationProfile ? { iterationProfile } : {}), ...(sendGate ? { sendGate } : {}), ...(processPosition ? { processPosition } : {}) };
         });
     },
     autoSendEnabled() {

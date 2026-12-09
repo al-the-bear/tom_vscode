@@ -101,6 +101,10 @@ const ITEM: Required<QueuedPrompt> = {
         started: { created: true, at: AT }, sent: { position: 'todo_main:a#1/s#1/#1', answer: 'answered' },
         inputSent: ['0:todo_main'], loops: { 'g:a#1/l#1/#1': { finished: { 'q1/x1_a': 'completed' }, iterations: 1, startMembers: 2, lastPhase: 0 } },
         judge: { position: 'todo_main:a#1/g#1/#1', status: 'queued', item: 'j-1' },
+        history: [
+            { kind: 'prompt', at: AT, position: 'todo_main:a#1/s#1/#1', todo: 'q1/x1_a', depth: 0, prompt: 'One.', answer: 'ok', items: [{ id: 'c-1', why: 'child' }] },
+            { kind: 'decision', at: AT, position: 'todo_main:a#1/g#1/#1', todo: 'q1/x1_a', depth: 0, text: 'gate-passed' },
+        ],
     },
     processHold: { kind: 'run-busy', text: 'the item p-2 runs', since: AT },
     processChild: { item: 'p-0', position: 'todo_main:a#1/s#1/#1' },

@@ -117,6 +117,8 @@ export interface QueueItemSnapshot {
     processHold?: ProcessHold;
     /** A step's child: the process item whose prompt queued it. */
     processChild?: { item: string; position: string };
+    /** A process item: where its process stands (`Work › Review`, `finished`, `not started`). */
+    processPosition?: string;
     /** "Let the next item go first" armed: yields after its running iteration (vscimpb60e). */
     yieldAfterIteration?: boolean;
     /** A sending walk: the profile its running iteration uses because its todo names one (vscimpb174). */
@@ -193,7 +195,7 @@ export const QUEUE_ITEM_SNAPSHOT_FIELDS = [
     'followUps', 'prePrompts', 'transport', 'anthropicProfileId', 'anthropicConfigId', 'session', 'sessionCreate', 'role', 'guidelines', 'run',
     'answerText', 'lastDispatched', 'warning', 'error', 'outOfBudget', 'budgetFallback', 'doneNotificationPrompt', 'doneNotificationDisabled', 'doneNotificationQuest', 'doneNotificationRun', 'doneNotificationPosted', 'notificationOf', 'from', 'todoIdPattern',
     'queuedBy', 'yieldAfterIteration', 'waitingFor', 'processItem', 'itemKind', 'groupSelection', 'iterationProfile', 'control', 'processMove',
-    'keeperKind', 'sendGate', 'process', 'processProgress', 'processHold', 'processChild',
+    'keeperKind', 'sendGate', 'process', 'processProgress', 'processHold', 'processChild', 'processPosition',
 ] as const satisfies readonly (keyof QueueItemSnapshot)[];
 
 type UnprojectedSnapshotField = Exclude<keyof QueueItemSnapshot, (typeof QUEUE_ITEM_SNAPSHOT_FIELDS)[number]>;
@@ -473,6 +475,7 @@ function compactItem(i: QueueItemSnapshot): Record<string, unknown> {
         ...(i.queuedBy ? { queuedBy: i.queuedBy } : {}),
         // A process item (04_cex4): its process and todo, what it has done, why it is held.
         ...(i.process ? { process: i.process } : {}),
+        ...(i.processPosition ? { processPosition: i.processPosition } : {}),
         ...(i.processProgress ? { processProgress: { status: i.processProgress.status, prompts: i.processProgress.prompts, levels: i.processProgress.levels } } : {}),
         ...(i.processHold ? { processHold: i.processHold } : {}),
         ...(i.processChild ? { processChild: i.processChild } : {}),

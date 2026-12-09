@@ -22,8 +22,9 @@ import { inheritedProcessRun, parseProcessRun, runInProcessPosition, type Proces
 import { livePromptRole, runWithQueueRole } from '../services/queueRoleContext';
 import { RoleOverrides, queueItemRoleView, rolesShownInChatVariable, type QueueItemRoleView, type QueueRoleSource } from '../utils/promptRole';
 import { markerInsertIndex, openMarkerIds, stepRunProgress, type ProcessMoveSpec, type StepRunProgress } from '../utils/processMoveMarker';
+import { positionKey } from '../utils/queuedProcessRunner';
 import {
-    orderForSlot, parseProcessChild, parseProcessHold, parseProcessProgress, parseQueuedProcess, processSlot, processTodoOf,
+    orderForSlot, withChildInHistory, withHistory, type ProcessHistoryEntry, parseProcessChild, parseProcessHold, parseProcessProgress, parseQueuedProcess, processSlot, processTodoOf,
     type ProcessChild, type ProcessHold, type ProcessProgress, type QueuedProcess,
 } from '../utils/processItem';
 import type { QueuedProcessService } from '../services/queuedProcessService';
@@ -2595,6 +2596,7 @@ export class PromptQueueManager {
         const parentProcess = item.queuedByItem ? this._items.find((i) => i.id === item.queuedByItem && i.process) : undefined;
         if (parentProcess && opts.position === undefined && !opts.message && laneOf(parentProcess) === laneOf(item) && parentProcess.processProgress?.sent) {
             item.processChild = { item: parentProcess.id, position: parentProcess.processProgress.sent.position };
+            parentProcess.processProgress = { ...parentProcess.processProgress, history: withChildInHistory(parentProcess.processProgress.history, item.id) };
         }
         const pos = opts.position ?? queueInsertIndex(this._items, item, {
             ...(opts.message ? { message: true } : {}),
@@ -7934,6 +7936,24 @@ export class PromptQueueManager {
         return quest && ref.startsWith(`${quest}/`) ? ref.slice(quest.length + 1) : undefined;
     }
 
+    /** Append to a process item's history (its nested display), at the position its todo's entry stands at now unless given. */
+    private _recordProcess(item: QueuedPrompt, entry: Pick<ProcessHistoryEntry, 'kind'> & Partial<ProcessHistoryEntry>): void {
+        try {
+            const quest = this.activeQuestId() ?? '';
+            const levels = this.processService.levels(item, quest)?.levels ?? [];
+            const depth = Math.max(0, levels.length - 1);
+            const full: ProcessHistoryEntry = {
+                at: new Date().toISOString(),
+                position: levels.length ? positionKey(levels[depth]) : '',
+                todo: levels.length ? this.processService.levelTodoRef(item, quest, levels) : '',
+                depth,
+                ...entry,
+            } as ProcessHistoryEntry;
+            const progress = item.processProgress ?? { status: 'running' as const, prompts: 0, levels: [] };
+            item.processProgress = { ...progress, history: withHistory(progress.history, full) };
+        } catch (err) { logQueueError(`the history of process item ${item.id}`, err); }
+    }
+
     /** Hold a process item (its header shows why): held as `todo-blocked`, its lane waits; its run is not paused. */
     private _holdProcess(item: QueuedPrompt, hold: { kind: ProcessHold['kind']; text: string }, busy?: QueuedPrompt): void {
         item.processHold = { kind: hold.kind, text: hold.text, since: new Date().toISOString() };
@@ -7990,6 +8010,7 @@ export class PromptQueueManager {
             // The between-prompts slot: the step's children, the messages, an item placed next — they run first.
             const slot = processSlot(this._items, item);
             if (slot.length) {
+                this._recordProcess(item, { kind: 'slot', items: slot.map((e) => ({ id: e.item.id, why: e.why })) });
                 this._items = orderForSlot(this._items, item, slot.map((e) => e.item));
                 item.status = 'pending';
                 item.awaitingAnswer = false;
@@ -8032,6 +8053,7 @@ export class PromptQueueManager {
                     this._onPromptSent.fire(item);
                     item.awaitingAnswer = false;
                     service.answered(item, true);
+                    this._recordProcess(item, { kind: 'prompt', prompt: text, answer: result.answerText, position: action.position });
                     logQueue(`Process item ${item.id}: prompt at ${action.position} answered`);
                     this.persist();
                     this._onDidChange.fire();
@@ -8057,6 +8079,7 @@ export class PromptQueueManager {
                         const child = this._items.find((i) => i.id === judgeId);
                         if (child) { child.processChild = { item: item.id, position: action.position }; }
                         service.judgeQueued(item, action.position, judgeId);
+                        this._recordProcess(item, { kind: 'judge', items: [{ id: judgeId, why: 'judge' }], position: action.position });
                     } else {
                         service.judgeQueued(item, action.position, '');
                         service.judgeFinished(item);
@@ -8115,6 +8138,7 @@ export class PromptQueueManager {
             delete item.blockedOn;
         }
         delete item.processHold;
+        this._recordProcess(item, { kind: 'decision', text: `${choice} — now at ${result.position}` });
         logQueue(`Process item ${id}: decided "${choice}" — now at ${result.position}`);
         this.persist();
         this._onDidChange.fire();
@@ -8156,6 +8180,12 @@ export class PromptQueueManager {
         this.persist();
         this._onDidChange.fire();
         return result;
+    }
+
+    /** Where process item `item`'s process stands, as text; undefined for another item. */
+    processPositionOf(item: Pick<QueuedPrompt, 'id' | 'process'>): string | undefined {
+        if (!item.process) { return undefined; }
+        try { return this.processService.positionTextOf(item as QueuedPrompt, this.activeQuestId() ?? ''); } catch { return undefined; }
     }
 
     /** The process item driving the todo `quest/todo`'s process `process`, if any is in the queue. */

@@ -83,7 +83,12 @@ export function collectWindowActivity(context: vscode.ExtensionContext): WindowA
             pausedRuns = PromptQueueManager.instance.heldRuns;
             // Who paused or interrupted a run by a control item, and the silence (vscimpb187).
             const silence = PromptQueueManager.instance.silence;
-            extras = { notes: PromptQueueManager.instance.controlNotes, ...(silence ? { silenced: silenceBanner(silence) } : {}) };
+            const queue = PromptQueueManager.instance;
+            extras = {
+                notes: queue.controlNotes, ...(silence ? { silenced: silenceBanner(silence) } : {}),
+                // A lane's process item: where its process stands (04_cex5).
+                processPosition: (item) => queue.processPositionOf(item as never),
+            };
         } catch { /* the queue is not initialised: every run idle */ }
         // Hidden runs (02_cex1): the run's queue settings, else the standard runs' default; a release lane never.
         let hiddenOf: (run: string) => boolean = (run) => isRunHidden(run, undefined);

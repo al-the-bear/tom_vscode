@@ -571,6 +571,8 @@ function renderEntry(item, idx) {
     // A GROUP item's or a walk's members, under the header (vscimpb129): the list while the item is expanded, one
     // summary line while it is collapsed — the triangle and Collapse all fold walks too (pefix4).
     renderGroupMembers(item, safeId, expanded) +
+    // A process item's nested display (04_cex5): its header, and the tree while expanded, the current path while folded.
+    renderProcessTree(item, safeId, expanded) +
     // Waiting for its background work: always visible, with the ? list and the three choices.
     renderBackgroundWait(item, safeId) +
     renderWaitFor(item, safeId) +
@@ -605,7 +607,8 @@ function renderEntry(item, idx) {
         + escapeHtml(item.warning.message || '')
         + '</span></div>'
       : '') +
-    (textEditDraft !== undefined
+    // A process item has no prompt text of its own: its prompts come from the process (the tree above).
+    (item.process ? '' : textEditDraft !== undefined
       ? '<div class="qe-text-edit-box">'
         + '<textarea id="qe-edit-' + safeId + '" class="qe-text-edit" oninput="textEditInput(\'' + safeId + '\', this.value)">' + escapeHtml(textEditDraft) + '</textarea>'
         + '<div class="qe-text-edit-bar" style="display:flex;align-items:center;gap:6px;margin:2px 0 4px;">'
@@ -626,6 +629,77 @@ function renderEntry(item, idx) {
     (item.error ? '<div style="color:var(--vscode-charts-red);font-size:0.8em;margin-top:4px;">Error: ' + escapeHtml(item.error) + '</div>' : '') +
     '</div>' +
   '</div>';
+}
+
+/*
+ * The nested display of a process item (collab_execution 04_cex5; the model: src/utils/processTreeView.ts, built by
+ * the host into item.processTree). Under the item's header: the process, its todo, its input, where it stands and
+ * its hold; then the tree release todo → release phase todo → group → todo → steps → prompts — the current path
+ * open, what is finished folded to one line, what is to come greyed; a hold member of another quest at its place
+ * with its quest and status; a prompt's button opening its prompt and answer in the MD overlay; the items a prompt
+ * queued, what ran between prompts, the judge, the decisions and the hold where they happened. Folded (the item
+ * collapsed, or a narrow list): the header and the current path only.
+ */
+var PROCESS_TREE_KIND_LABELS = {
+  'release': 'release', 'release-phase': 'release phase', 'group': 'group', 'todo': 'todo', 'hold-member': 'hold member', 'filed': 'filed',
+};
+
+function processTreeNodeLabel(node) {
+  var html = '';
+  if (PROCESS_TREE_KIND_LABELS[node.kind]) {
+    html += '<span class="pt-kind">' + escapeHtml(PROCESS_TREE_KIND_LABELS[node.kind]) + '</span> ';
+  }
+  if (node.ref) {
+    var slash = node.ref.indexOf('/');
+    html += queueTodoLink(slash > 0 ? node.ref.substring(slash + 1) : node.ref, slash > 0 ? node.ref.substring(0, slash) : '', node.label);
+  } else {
+    html += escapeHtml(node.label);
+  }
+  if (node.status) { html += ' <span class="pt-status">' + escapeHtml(node.status) + '</span>'; }
+  if (node.note) { html += ' <span class="pt-note">' + escapeHtml(node.note) + '</span>'; }
+  if (node.promptKey) {
+    html += ' <button type="button" class="icon-btn pt-prompt" data-prompt-key="' + escapeHtml(node.promptKey) + '"'
+      + ' onclick="event.stopPropagation(); queueAnswerMarkdown(\'' + escapeJsSingleQuoted(node.promptKey) + '\', \'overlay\')"'
+      + ' title="Show this prompt and its answer"><span class="codicon codicon-markdown"></span></button>';
+  }
+  return html;
+}
+
+function renderProcessTreeNode(node) {
+  var cls = 'pt-node pt-' + node.state + ' pt-k-' + node.kind;
+  var kids = Array.isArray(node.children) ? node.children : [];
+  if (!kids.length || node.state === 'future') {
+    return '<div class="' + cls + ' pt-leaf">' + processTreeNodeLabel(node) + '</div>';
+  }
+  var open = node.state === 'current' || node.state === 'hold';
+  return '<details class="' + cls + '"' + (open ? ' open' : '') + '><summary>' + processTreeNodeLabel(node) + '</summary>'
+    + '<div class="pt-children">' + kids.map(renderProcessTreeNode).join('') + '</div></details>';
+}
+
+function renderProcessTree(item, safeId, expanded) {
+  var tree = item && item.processTree;
+  if (!tree || !tree.header) { return ''; }
+  // The prompts and answers the overlay shows (queueAnswerMarkdown reads them by key).
+  window.__queueAnswers = window.__queueAnswers || {};
+  Object.keys(tree.prompts || {}).forEach(function(k) {
+    var p = tree.prompts[k];
+    window.__queueAnswers[k] = { title: p.title, text: p.markdown };
+  });
+  var h = tree.header;
+  var slash = h.todo.indexOf('/');
+  var head = '<div class="pt-header">'
+    + '<span class="codicon codicon-run-all"></span> <b>' + escapeHtml(h.processName) + '</b>'
+    + ' on ' + queueTodoLink(slash > 0 ? h.todo.substring(slash + 1) : h.todo, slash > 0 ? h.todo.substring(0, slash) : '')
+    + (h.input ? ' <span class="pt-input" title="Its input">\u201c' + escapeHtml(h.input) + '\u201d</span>' : '')
+    + ' \u2014 <span class="pt-position">' + escapeHtml(h.position) + '</span>'
+    + ' <span class="pt-count">(' + h.prompts + ' prompt' + (h.prompts === 1 ? '' : 's') + ')</span>'
+    + (h.hold ? '<div class="pt-hold-line"><span class="codicon codicon-debug-pause"></span> ' + escapeHtml(h.hold) + '</div>' : '')
+    + '</div>';
+  if (expanded === false) {
+    return '<div class="process-tree pt-collapsed">' + head
+      + '<div class="pt-path" title="The current path; expand the item for the whole process">' + escapeHtml((tree.currentPath || []).join(' \u203a ')) + '</div></div>';
+  }
+  return '<div class="process-tree">' + head + (tree.nodes || []).map(renderProcessTreeNode).join('') + '</div>';
 }
 
 /**

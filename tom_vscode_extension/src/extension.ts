@@ -1007,6 +1007,20 @@ export async function activate(context: vscode.ExtensionContext) {
     } catch (err) {
         bridgeLog(`Quest keeper: not started: ${String(err)}`, 'ERROR');
     }
+    // The warning for a process queued into a run that follows another (02_cex2's predicate, 04_cex5): what the lane
+    // follows — an open process item's process, else the run's own process.
+    try {
+        const { setQueueWarningHooks } = await import('./services/manualQueueGuard.js');
+        const { laneProcess } = await import('./utils/processItem.js');
+        setQueueWarningHooks({
+            runProcess: (quest, run) => {
+                if (quest && quest !== (WsPaths.getWorkspaceQuestId() || '')) { return undefined; }
+                return laneProcess(PromptQueueManager.instance.items, run) ?? (ProcessStateStore.instance?.runOverview(run).process || undefined);
+            },
+        });
+    } catch (err) {
+        bridgeLog(`Process items: the lane warning is not installed: ${String(err)}`, 'ERROR');
+    }
     // A process item's open decision (04_cex4): shown as a notification with its options.
     try {
         const { askProcessItemDecision } = await import('./services/queuedProcessLive.js');

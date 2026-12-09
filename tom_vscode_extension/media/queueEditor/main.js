@@ -563,6 +563,9 @@ function liftSilence() { vscode.postMessage({ type: 'liftSilence' }); }
 /** + Control item (vscimpb187): the host asks for its kind, target and text, and queues it at the end of this tab's run. */
 // eslint-disable-next-line no-unused-vars -- called by the toolbar button (index.html)
 function addControlItem() { vscode.postMessage({ type: 'addControlItem', run: selectedRun }); }
+// + Process (04_cex5): the host picks the process, its todo and the lane, with the warning for a lane following another process.
+// eslint-disable-next-line no-unused-vars -- called by the toolbar button (index.html)
+function addProcessItem() { vscode.postMessage({ type: 'addProcessItem', run: selectedRun }); }
 
 function render() {
   updateSilenceBanner();

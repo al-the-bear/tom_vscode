@@ -12,6 +12,8 @@ import { walkRecordOf, type TodoIterationSource } from '../utils/queueStep3Utils
 import type { ProcessDefinition } from '../utils/processDefinition';
 import type { TodoProcessEntry } from '../utils/todoReleaseModel';
 import { QueuedProcessService, type ProcessTodoRecord, type QueuedProcessPorts } from './queuedProcessService';
+import { buildProcessTree, type ProcessTreeView, type TreeTodo } from '../utils/processTreeView';
+import type { QueuedPrompt } from '../managers/promptQueueManager';
 
 /** The valid definitions under `_ai/processes/`, by id. */
 export function liveProcessDefinitions(): Map<string, ProcessDefinition> {
@@ -123,4 +125,55 @@ export async function askProcessItemDecision(itemId: string): Promise<void> {
     const option = options.options.find((o) => o.label === picked);
     const result = queue.decideProcessItem(itemId, option?.kind === 'confirm' ? 'confirm' : picked);
     if (!result.ok) { void vscode.window.showWarningMessage(`The decision was not taken: ${result.reason}`); }
+}
+
+/** The todo whose members (`comprised_of`, `phases`) name `<quest>/<id>`, in any quest that is read; `<quest>/<id>`. */
+function liveParentOf(ref: string): string | undefined {
+    const slash = ref.indexOf('/');
+    if (slash <= 0) { return undefined; }
+    const quest = ref.slice(0, slash);
+    const id = ref.slice(slash + 1);
+    const names = (members: unknown[], q: string): boolean => members.some((m) => String(m) === id && q === quest || String(m) === ref);
+    for (const t of readAllTodos(quest)) {
+        const members = [...(Array.isArray(t.comprised_of) ? t.comprised_of : []), ...(Array.isArray(t.phases) ? (t.phases as unknown[][]).flat() : [])];
+        if (t.id !== id && names(members, quest)) { return `${quest}/${t.id}`; }
+    }
+    return undefined;
+}
+
+/**
+ * The nested display of process item `item` (04_cex5, utils/processTreeView.ts), from its todo's entry, the
+ * definitions, the todos and the queue's items; undefined for an item that is no process item.
+ */
+export function liveProcessTree(item: QueuedPrompt, items: readonly QueuedPrompt[]): ProcessTreeView | undefined {
+    if (!item.process) { return undefined; }
+    const ports = liveQueuedProcessPorts();
+    const service = new QueuedProcessService(ports);
+    const quest = WsPaths.getWorkspaceQuestId() || '';
+    const todoOf = (ref: string): TreeTodo | undefined => {
+        const slash = ref.indexOf('/');
+        if (slash <= 0) { return undefined; }
+        const r = recordOf(ref.slice(0, slash), ref.slice(slash + 1));
+        if (!r) { return undefined; }
+        const raw = findTodoById(r.quest, r.id);
+        return { quest: r.quest, id: r.id, status: r.status, ...(raw?.title ? { title: raw.title } : {}), ...(r.groupKind ? { groupKind: r.groupKind } : {}) };
+    };
+    const started = item.processProgress?.started?.at ?? '';
+    return buildProcessTree({
+        item: { id: item.id, status: item.status, process: item.process, processProgress: item.processProgress, processHold: item.processHold },
+        quest,
+        levels: service.levels(item, quest)?.levels,
+        defs: ports.definitions(),
+        todo: todoOf,
+        parentOf: liveParentOf,
+        walkOrder: ports.walkOrder,
+        items: items.map((i) => ({ id: i.id, status: i.status, originalText: i.originalText, answerText: i.answerText })),
+        filed: (ref) => {
+            const slash = ref.indexOf('/');
+            return readAllTodos(ref.slice(0, slash)).filter((t) => {
+                const by = t.filed_by;
+                return (by?.todo === ref || by?.todo === ref.slice(slash + 1)) && (t.status === 'group' || t.group_kind === 'candidates') && (!started || !by.at || !(Date.parse(by.at) < Date.parse(started) - 60000));
+            }).map((t) => ({ quest: ref.slice(0, slash), id: t.id, status: t.status, ...(t.title ? { title: t.title } : {}), ...(t.group_kind ? { groupKind: t.group_kind } : {}) }));
+        },
+    });
 }

@@ -67,7 +67,14 @@ export interface RunActivityItem {
     softInterrupt?: { requestedAt?: number; heldAt?: number };
     /** A prompt of a `sending` item is genuinely in flight; unset between two iterations. */
     awaitingAnswer?: boolean;
+    /** A process item (04_cex4): the process and the todo it runs on. */
+    process?: { id: string; todo: string };
+    /** Why a process item is held. */
+    processHold?: { kind: string; text: string };
 }
+
+/** The process holds the user resolves (a decision, a failed child, a cap): the run waits for the user. */
+const USER_PROCESS_HOLDS = new Set(['ask-user', 'decision-needed', 'needs-attention', 'child-failed', 'todo-blocked']);
 
 /** An open user interaction, as far as the run state reads it. */
 export interface RunActivityInteraction {
@@ -111,6 +118,8 @@ export interface RunActivityEntry extends RunActivity {
     busy?: true;
     /** Hidden in the Runs list unless shown (02_cex1); a release lane never is. */
     hidden?: true;
+    /** The lane's open process item (04_cex5): the item, its process and todo, where it stands, its hold. */
+    processItem?: { item: string; process: string; todo: string; position?: string; hold?: string };
 }
 
 /** Statuses of an item whose turn is out (the run is running). */
@@ -142,8 +151,9 @@ export function runActivity(
     const asks = interactions.filter((i) => normalizeRun(i.run) === name).map((i) => i.title || 'a question');
     const decisions = [
         ...own.filter((i) => i.status === 'decision-needed').map((i) => `todo decisions: ${oneLine(i.originalText ?? i.id, 50)}`),
-        // Held because its todo waits for one that is not completed.
-        ...own.filter((i) => i.status === 'todo-blocked').map((i) => `blocked: ${oneLine(i.blockedOn ?? i.originalText ?? i.id, 80)}`),
+        // Held because its todo waits for one that is not completed; a process item held for the user.
+        ...own.filter((i) => i.status === 'todo-blocked' && (!i.processHold || USER_PROCESS_HOLDS.has(i.processHold.kind)))
+            .map((i) => (i.processHold ? `process ${i.process?.id ?? ''}: ${oneLine(`${i.processHold.kind}: ${i.processHold.text}`, 80)}` : `blocked: ${oneLine(i.blockedOn ?? i.originalText ?? i.id, 80)}`)),
     ];
     if (asks.length || decisions.length) { return { state: 'waiting for user', detail: listOf([...asks, ...decisions]), pending }; }
 
@@ -155,6 +165,9 @@ export function runActivity(
         return { state: 'interrupted', detail: `${oneLine(soft.originalText ?? soft.id, 60)} — ${soft.softInterrupt.heldAt ? 'held at a hold point' : 'stops at the next hold point'}`, pending };
     }
 
+    // A process item held by its lane or its todos (run-busy, a lease, a phase hold, a child's Wait): it goes on by itself.
+    const processWait = own.find((i) => i.status === 'todo-blocked' && i.processHold && !USER_PROCESS_HOLDS.has(i.processHold.kind));
+    if (processWait?.processHold) { return { state: 'waiting for event', detail: `process ${processWait.process?.id ?? ''}: ${oneLine(`${processWait.processHold.kind}: ${processWait.processHold.text}`, 80)}`, pending }; }
     const event = active.find((i) => i.waitingFor);
     if (event?.waitingFor) { return { state: 'waiting for event', detail: `${event.waitingFor.reason} (until ${event.waitingFor.until})`, pending }; }
     // A control item of the run waits (its wait gate, or the runs its interrupt waits to hold): no model turn is out.
@@ -192,6 +205,8 @@ export interface RunActivityExtras {
     notes?: Readonly<Record<string, string>>;
     /** The window is silenced: the banner (`Silenced by <quest>/<run> since <time>`). */
     silenced?: string;
+    /** Where a process item's process stands (04_cex5). */
+    processPosition?: (item: RunActivityItem) => string | undefined;
 }
 
 /** The entries of every run of the window's quest, in the order given. */
@@ -207,6 +222,9 @@ export function runActivityEntries(
         const name = normalizeRun(r.run);
         const activity = runActivity(name, items, interactions, paused.has(name));
         const note = extras.notes?.[name];
+        const pi = items.find((i) => i.process && i.status !== 'sent' && i.status !== 'error'
+            && itemRun({ id: i.id, status: i.status, run: i.run, processRun: i.processRun }) === name);
+        const position = pi ? extras.processPosition?.(pi) : undefined;
         const addition = activity.state === 'paused' && extras.silenced ? `silenced — ${extras.silenced}`
             : (activity.state === 'paused' || activity.state === 'interrupted') && note ? note : undefined;
         return {
@@ -219,6 +237,7 @@ export function runActivityEntries(
             ...activity,
             ...(addition ? { detail: activity.detail ? `${activity.detail} — ${addition}` : addition } : {}),
             ...(runBusy(name, items) ? { busy: true as const } : {}),
+            ...(pi?.process ? { processItem: { item: pi.id, process: pi.process.id, todo: pi.process.todo, ...(position ? { position } : {}), ...(pi.processHold ? { hold: `${pi.processHold.kind}: ${pi.processHold.text}` } : {}) } } : {}),
         };
     });
 }

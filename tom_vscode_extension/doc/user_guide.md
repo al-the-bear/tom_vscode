@@ -1334,6 +1334,21 @@ A GROUP item lists its group's **members** in the queue editor, in their order i
 The checkboxes start from the walk's rules, the same as a `<prefix>*` walk's: every open member — a blocked or decision-needed one too, the walk holds there until its blocker is completed or its decision taken —, not your own. You may check any member — a completed one too — (a checked blocked member is sent without waiting) and uncheck any; **Select all** checks every member still to come, **Reset to rules** drops your choices. The walk then sends exactly the checked members, in their order, each once. Your choices are stored on the item (`group-selection` in its entry file); a member added to the group later starts as the rules say, and a member removed from it is gone from the list. The list can be changed while the item is staged, pending or sending (for the members still to come), and while it waits because its walk had nothing to send. Agents read the members with their marker in `tomAi_listQueue` (`members`: → being sent, ✓ sent, ☑ will be sent, ☐ will not) and set them with `tomAi_updateQueueItem` (`groupSelection`: the member ids to send).
 
 **A todo's own profile and chat variables**: a walk — `prefix*`, a GROUP item, a TODO item — sends every prompt of a todo's iteration with the todo's **Profile** when it names one, else with the item's, else the run's default; the item's header shows the profile its running iteration uses, and the answer chip of that todo names it. The todo's **Chat variables** are set in the item's run while the todo runs, `todo` holds `<quest>/<id>`, and both are put back when its turn ends. A todo naming a profile this window does not have, or one that would mix the Agent SDK's sessions and our own history in the walk's session, is refused when the item is queued, naming the todo; changed after queuing, the item stops in error when that todo's turn comes, the todo left as it was.
+### Process items
+
+A process item runs a whole process on a todo from the queue, prompt after prompt, without Proceed. Queue one with **+ Process** in a run's toolbar of the Prompt Queue editor (the run-all icon): pick the process, the todo it runs on (only the todos it fits: a todo, a group or a release phase todo; a prompt process asks for its input) and, from the `default` tab, a lane — `default` runs no process. A lane that already follows another process asks first (**Queue anyway** / **Cancel**). Agents queue one with `tomAi_addQueueItem {process: {id, todo}}`.
+
+The item shows no prompt text of its own. Under its header it draws the process:
+
+- **The header**: the process, its todo (a link to the @TOM TODO panel), its input, where it stands, how many prompts it sent, and its hold (a decision to take, run-busy behind another process item of the lane, the todo's own hold).
+- **The tree**: release todo → release phase todo → group → todo → steps → prompts. The todos above the item's own are the context it runs in, with their other members at their place; below it, the process's phases and steps, a loop step's members (each member's process nested under it) and, per step, what happened there.
+- **The current path is open**; what is finished is folded to one line (open it to see its prompts); what is still to come is greyed. A **hold member** — a group of another quest, or a partner member run in a partner's lane — stands at its place with its quest and status, never expanded.
+- **Each prompt** has a button that shows its prompt and its answer in the Markdown overlay; under it the items that prompt queued (its children), then what ran between prompts (the children, messages, an item placed next), the judge of an agent-decided gate, the decisions taken, and the hold at the running step. The review and rework todos of a group are listed at its end like any member.
+- **A prompt process** (one step on a todo) lists the groups and candidates it filed.
+- **Folded** (the item's triangle, or Collapse all), only the header and the current path remain.
+
+The PROCESS view lists the processes the queue runs read-only, with **Abort**; RUNS shows each lane's process item, where it stands and its hold.
+
 ### Answer Detection
 
 A send returns its answer directly:
