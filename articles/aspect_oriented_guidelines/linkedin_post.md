@@ -1,6 +1,6 @@
 # LinkedIn post: Tom AI, token optimization with AOG and a guidelines tool
 
-The post for LinkedIn, linking the Medium article at <https://alexiskyaw.medium.com/tom-ai-token-optimization-with-aog-aspect-oriented-guidelines-and-a-guidelines-tool-01f03cf66589>. The image `images/tom_ai_harness_logo.png` goes with it. 2,071 characters, under LinkedIn's 3,000.
+The post for LinkedIn, linking the Medium article at <https://alexiskyaw.medium.com/tom-ai-token-optimization-with-aog-aspect-oriented-guidelines-and-a-guidelines-tool-01f03cf66589>. The image `images/tom_ai_harness_logo.png` goes with it. 2,071 characters, under LinkedIn's 3,000. Posted at <https://www.linkedin.com/feed/update/urn:li:share:7536475645602856962/>.
 
 ---
 
