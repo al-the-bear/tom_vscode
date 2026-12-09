@@ -1,0 +1,33 @@
+/* The work-type line of a run (media/shared/workTypeLine.js). */
+.wt-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin: 4px 0;
+    font-size: 0.9em;
+}
+.wt-heading {
+    opacity: 0.8;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+}
+.wt-field {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 1px 6px;
+    border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.35));
+    border-radius: 3px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+.wt-field:hover:not([disabled]) { background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.15)); }
+.wt-field[disabled] { cursor: default; opacity: 0.75; }
+.wt-label { font-size: 0.8em; opacity: 0.7; }
+.wt-source { opacity: 0.65; }
+.wt-invalid { border-color: var(--vscode-editorWarning-foreground, #cca700); }
+.wt-warning { color: var(--vscode-editorWarning-foreground, #cca700); margin-right: 3px; }

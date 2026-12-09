@@ -52,6 +52,7 @@ import { DEFAULT_RUN } from '../utils/processRuns';
 import { liveQueueWarning } from '../services/manualQueueGuard';
 import { controlLabel, controlText, validateQueueControl, type QueueControl } from '../utils/queueControlItems';
 import { deriveQueueItemKind } from '../utils/queueItemKind';
+import type { WorkTypePinCheck } from '../services/workTypeStart';
 import { parseQueuedProcess, type ProcessHold, type ProcessProgress, type QueuedProcess } from '../utils/processItem';
 import type { QueuedBy } from '../utils/queuedBy';
 import { memberMarkerText, type GroupMemberView } from '../utils/groupItemSelection';
@@ -119,6 +120,12 @@ export interface QueueItemSnapshot {
     processChild?: { item: string; position: string };
     /** A process item: where its process stands (`Work › Review`, `finished`, `not started`). */
     processPosition?: string;
+    /** The work type pin (05_cex3): a process id or `none`. */
+    workType?: string;
+    /** What the item's start did with its work type: a process, `none` or `skipped`. */
+    workTypeApplied?: string;
+    /** Until the item starts: `work type: X (source)` (utils/workTypeItems.ts itemWorkTypeLine). */
+    workTypeLine?: string;
     /** "Let the next item go first" armed: yields after its running iteration (vscimpb60e). */
     yieldAfterIteration?: boolean;
     /** A sending walk: the profile its running iteration uses because its todo names one (vscimpb174). */
@@ -196,6 +203,7 @@ export const QUEUE_ITEM_SNAPSHOT_FIELDS = [
     'answerText', 'lastDispatched', 'warning', 'error', 'outOfBudget', 'budgetFallback', 'doneNotificationPrompt', 'doneNotificationDisabled', 'doneNotificationQuest', 'doneNotificationRun', 'doneNotificationPosted', 'notificationOf', 'from', 'todoIdPattern',
     'queuedBy', 'yieldAfterIteration', 'waitingFor', 'processItem', 'itemKind', 'groupSelection', 'iterationProfile', 'control', 'processMove',
     'keeperKind', 'sendGate', 'process', 'processProgress', 'processHold', 'processChild', 'processPosition',
+    'workType', 'workTypeApplied', 'workTypeLine',
 ] as const satisfies readonly (keyof QueueItemSnapshot)[];
 
 type UnprojectedSnapshotField = Exclude<keyof QueueItemSnapshot, (typeof QUEUE_ITEM_SNAPSHOT_FIELDS)[number]>;
@@ -217,6 +225,8 @@ export function projectQueueItem(item: object): QueueItemSnapshot {
 
 export interface EnqueueInput {
     originalText: string;
+    /** The work type pin (05_cex3): a process id or `none`, checked by the caller. */
+    workType?: string;
     /** A process item (04_cex4): the process and its todo; refused in the `default` lane and when it does not fit. */
     process?: QueuedProcess;
     /** A control item (vscimpb187): checked by validateQueueControl. */
@@ -300,6 +310,14 @@ export interface PromptQueueAccess {
      * prompt). Unset: `todo` / `group` are refused.
      */
     todoQueueItem?(kind: 'todo' | 'group', id: string): { spec: TodoQueueItemSpec; text: string };
+    /**
+     * A work type pin checked against the item it goes on (05_cex3, services/workTypeStart.ts checkWorkTypePin): the
+     * value to store, or why not; an agent's pin of a TODO / GROUP item that differs from the effective one goes to the
+     * user's picker. Unset: `workType` is refused.
+     */
+    checkWorkTypePin?(item: { repeatCount?: number | string; run?: string; prePrompts?: readonly unknown[]; followUps?: readonly unknown[] }, pin: string): Promise<WorkTypePinCheck>;
+    /** Set or clear ('') a staged or pending item's pin; false when the item cannot change. */
+    updateItemWorkType?(id: string, pin: string): boolean;
     remove(id: string): void;
     setStatus(id: string, status: 'staged' | 'pending'): boolean;
 
@@ -462,6 +480,10 @@ function compactItem(i: QueueItemSnapshot): Record<string, unknown> {
         id: i.id,
         status: i.status,
         kind: i.itemKind ?? deriveQueueItemKind(i),
+        // Its work type (05_cex3): the pin, what the start did, and until it starts what it will get.
+        ...(i.workType ? { workType: i.workType } : {}),
+        ...(i.workTypeApplied ? { workTypeApplied: i.workTypeApplied } : {}),
+        ...(i.workTypeLine ? { workTypeLine: i.workTypeLine } : {}),
         // A control item (vscimpb187): its kind and target; never sent to a model.
         ...(i.control ? { control: i.control } : i.processMove ? { control: { kind: 'process-move' } } : {}),
         type: i.type,
@@ -512,6 +534,8 @@ function compactItem(i: QueueItemSnapshot): Record<string, unknown> {
 export interface AddQueueItemInput {
     /** The main prompt; with `todo` / `group` optional (default: the walk prompt). */
     text: string;
+    /** The work type pin (05_cex3): a process id or `none`. */
+    workType?: string;
     /** A TODO item: walks this one todo of the window's quest (vscimpb127). */
     todo?: string;
     /** A GROUP item: walks this group todo's members in `comprised_of` order. */
@@ -720,7 +744,15 @@ export async function addQueueItemImpl(access: PromptQueueAccess, input: AddQueu
                 return err(`${warning.message} Queue it anyway with \`confirm: true\`, or leave it.`, { code: 'confirmNeeded', warning: warning.code });
             }
         }
+        let workType: { value: string; proposal?: string } | undefined;
+        if (input.workType !== undefined && input.workType.trim()) {
+            if (!access.checkWorkTypePin) { return err('`workType` is not available here.', { code: 'invalidWorkType' }); }
+            const pin = await access.checkWorkTypePin({ repeatCount: input.repeatCount, run: run ?? queuedBy?.run, prePrompts: input.prePrompts, followUps: input.followUps }, input.workType);
+            if (!pin.ok) { return err(pin.error, { code: pin.code, ...(pin.fitting ? { fitting: pin.fitting } : {}) }); }
+            workType = { value: pin.value, ...(pin.asked ? { proposal: pin.proposal } : {}) };
+        }
         const item = await access.enqueue({
+            ...(workType ? { workType: workType.value } : {}),
             ...(queuedBy ? { queuedBy } : {}),
             ...(run ? { run } : {}),
             ...(input.doneNotificationQuest?.trim() ? { doneNotificationQuest: input.doneNotificationQuest.trim() } : {}),
@@ -762,12 +794,15 @@ export async function addQueueItemImpl(access: PromptQueueAccess, input: AddQueu
             queueLength: access.items().length,
             prePromptCount: item.prePrompts?.length ?? 0,
             followUpCount: item.followUps?.length ?? 0,
+            ...(workType ? { workType: workType.value, ...(workType.proposal !== undefined ? { workTypeProposal: workType.proposal, workTypeDecidedBy: 'user' } : {}) } : {}),
             ...queuedItemWarning(access, item),
         });
     } catch (e) {
         return err((e as Error).message);
     }
 }
+
+const WORK_TYPE_PIN_DOC = 'The work type pin: a process id or `none`, run instead of the work type the item would look up when it starts (`tomAi_getWorkType`). A TODO / GROUP item takes a todo process, a prompt a queued-prompt process. Refused where no work type is looked up (a walk, the `default` lane, a process item). Your pin of a TODO / GROUP item that differs from its effective work type is a proposal: the user picks.';
 
 /** What a queue item's `doneNotificationPrompt` is. */
 const DONE_NOTIFICATION_DOC =
@@ -862,6 +897,7 @@ export const ADD_QUEUE_ITEM_TOOL: SharedToolDefinition<AddQueueItemInput> = {
             doneNotificationQuest: { type: 'string', description: DONE_NOTIFICATION_QUEST_DOC },
             doneNotificationRun: { type: 'string', description: DONE_NOTIFICATION_RUN_DOC },
             processItem: { type: 'boolean', description: 'A process item: the work of a process step (what a step queues while it runs — its walks, its closing item). The todos it completes reach the quest keeper as one what-changed prompt at its end, not one by one. Default false.' },
+            workType: { type: 'string', description: WORK_TYPE_PIN_DOC },
             control: CONTROL_SCHEMA,
         },
     },
@@ -1146,6 +1182,8 @@ export interface UpdateQueueItemInput {
     letNextGoFirst?: boolean;
     /** A GROUP item: the members its walk sends (vscimpb129); the others are not sent. */
     groupSelection?: string[];
+    /** The work type pin (05_cex3): a process id or `none`; '' removes it. */
+    workType?: string;
 }
 
 export async function updateQueueItemImpl(access: PromptQueueAccess, input: UpdateQueueItemInput): Promise<string> {
@@ -1233,6 +1271,22 @@ export async function updateQueueItemImpl(access: PromptQueueAccess, input: Upda
                 return err(`The selection of queue item "${input.queueItemId}" cannot be changed (only staged, pending or sending items).`);
             }
         }
+        let workTypeProposal: string | undefined;
+        if (input.workType !== undefined) {
+            if (!access.updateItemWorkType) { return err('`workType` is not available here.', { code: 'invalidWorkType' }); }
+            let value = input.workType.trim();
+            if (value) {
+                const current = access.getById(input.queueItemId)!;
+                if (!access.checkWorkTypePin) { return err('`workType` is not available here.', { code: 'invalidWorkType' }); }
+                const pin = await access.checkWorkTypePin(current, value);
+                if (!pin.ok) { return err(pin.error, { code: pin.code, ...(pin.fitting ? { fitting: pin.fitting } : {}) }); }
+                if (pin.asked) { workTypeProposal = pin.proposal; }
+                value = pin.value;
+            }
+            if (!access.updateItemWorkType(input.queueItemId, value)) {
+                return err(`The work type of queue item "${input.queueItemId}" cannot be changed (only staged or pending items that have not started).`);
+            }
+        }
         let letNextGoFirst: { mode: string; behind?: string } | undefined;
         if (input.letNextGoFirst !== undefined) {
             const armed = access.getById(input.queueItemId)?.yieldAfterIteration === true;
@@ -1247,6 +1301,7 @@ export async function updateQueueItemImpl(access: PromptQueueAccess, input: Upda
         const updated = access.getById(input.queueItemId);
         return ok({
             ...(letNextGoFirst ? { letNextGoFirst } : {}),
+            ...(input.workType !== undefined ? { workType: updated?.workType ?? null, ...(workTypeProposal !== undefined ? { workTypeProposal, workTypeDecidedBy: 'user' } : {}) } : {}),
             ...(input.groupSelection !== undefined ? { members: (access.groupMembers?.(input.queueItemId) ?? []).map((m) => ({ id: m.id, marker: memberMarkerText(m) })) } : {}),
             id: input.queueItemId,
             status: updated?.status,
@@ -1310,6 +1365,7 @@ export const UPDATE_QUEUE_ITEM_TOOL: SharedToolDefinition<UpdateQueueItemInput> 
             doneNotificationDisabled: { type: 'boolean', description: 'Keep the done-notification prompt but do not queue it.' },
             letNextGoFirst: { type: 'boolean', description: 'An iteration item lets the next pending item of its lane go first (a sending one after its running iteration); false cancels it.' },
             groupSelection: { type: 'array', items: { type: 'string' }, description: 'A GROUP item (or a `<prefix>*` walk): the member (todo) ids its walk sends, in the walk\'s order; the others still to come are not sent.' },
+            workType: { type: 'string', description: `${WORK_TYPE_PIN_DOC} '' removes it.` },
         },
     },
     execute: async () => '{"ok":false,"error":"execute() must be installed by tool-executors.ts"}',

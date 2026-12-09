@@ -4,8 +4,8 @@
  *
  *   DW-1 every completion path goes through _afterItemDone, which queues the next template iteration or, after
  *        the last, finishes the item; the hook runs before the queue decides whether to advance
- *   DW-2 the three errors that will not recover finish the item (no API key, a refused request, an exhausted
- *        retry schedule); a usage limit being waited out and a scheduled retry do not
+ *   DW-2 the errors that will not recover finish the item (no API key, a refused request, an invalid work type, an
+ *        exhausted retry schedule); a usage limit being waited out and a scheduled retry do not
  *   DW-3 the inbox is taken up at start, on the inbox watcher and in the health check; a new session is created
  *        before the item is queued; a refused item is queued as an error and still notifies
  *   DW-4 the fields are written to and read from the entry meta; the editor and the update tool reach them
@@ -59,7 +59,9 @@ describe('queue done-notification wiring', () => {
         const retry = marked.slice(marked.indexOf("if (decision.kind === 'retry')"), marked.indexOf('// Schedule exhausted'));
         assert.doesNotMatch(retry, /_itemFinished/, 'a scheduled retry is not the end');
         const refused = marked.slice(marked.indexOf('isUnretryableRequestError(searchText)'), marked.indexOf('// Generic (non-rate-limit) failure'));
-        assert.match(refused, /_itemFinished\(item, \{ kind: 'error'/, 'a refused request');
+        assert.match(refused, /isUnretryableRequestError\(searchText\)\) \{\s*this\._failUnretried\(item, err, scope/, 'a refused request');
+        assert.match(refused, /instanceof InvalidWorkTypeError\) \{\s*this\._failUnretried\(item, err, scope/, 'an invalid work type');
+        assert.match(body(queue, 'private _failUnretried('), /_itemFinished\(item, \{ kind: 'error'/, 'both finish the item');
         assert.match(marked.slice(marked.indexOf('// Schedule exhausted')), /_itemFinished\(item, \{ kind: 'error'/, 'an exhausted schedule');
         assert.match(body(queue, 'private _failForMissingApiKey('), /_itemFinished\(item, \{ kind: 'error'/, 'no API key');
     });

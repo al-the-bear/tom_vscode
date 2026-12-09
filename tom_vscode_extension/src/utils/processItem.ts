@@ -39,6 +39,11 @@ export interface QueuedProcess {
     wraps?: string;
 }
 
+/** The first prompt of a prompt process with the queued prompt it works on before it (05_cex3). */
+export function promptInputBlock(prompt: string, stepPrompt: string): string {
+    return `The prompt to work on:\n\n${prompt}\n\n---\n\n${stepPrompt}`;
+}
+
 /** One level the item ran, with its status and the prompts it sent. */
 export interface ProcessProgressLevel {
     process: string;

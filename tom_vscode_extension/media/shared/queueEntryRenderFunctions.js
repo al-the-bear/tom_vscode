@@ -370,6 +370,13 @@ function renderEntry(item, idx) {
   } else if (item.processPosition) {
     processBadge += '  <span class="process-badge" style="border:1px solid #8a63d2;padding:0 4px;border-radius:3px;font-size:10px;" title="Runs as this process position">[⚙ ' + escapeHtml(item.processPosition) + ']</span>';
   }
+  // Until it starts (05_cex3): the work type it gets, `work type: X (source)`; a staged or pending item's chip pins it.
+  if (item.workTypeLine) {
+    var wtEditable = safeStatus === 'staged' || safeStatus === 'pending';
+    processBadge += '  <span class="process-badge work-type-badge" style="border:1px dotted #8a63d2;padding:0 4px;border-radius:3px;font-size:10px;' + (wtEditable ? 'cursor:pointer;' : '') + '"'
+      + (wtEditable ? ' onclick="event.stopPropagation();editItemWorkType(\'' + safeId + '\')"' : '')
+      + ' title="' + escapeHtml('The process it runs through when it starts' + (wtEditable ? ' — click to pin another (a process, none, or no pin)' : '')) + '">[\u2692 ' + escapeHtml(item.workTypeLine) + ']</span>';
+  }
   // A process item (vscimpb97): the work of a process step; its walk's todos send one what-changed prompt at its end.
   if (item.processItem && !item.processMove) {
     processBadge += '  <span class="process-badge process-item" style="border:1px dashed #8a63d2;padding:0 4px;border-radius:3px;font-size:10px;" title="A process item: the work of a process step. The todos its walk completes reach the quest keeper as one what-changed prompt at its end.">[process item]</span>';

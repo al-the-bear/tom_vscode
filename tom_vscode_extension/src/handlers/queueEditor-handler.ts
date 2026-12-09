@@ -22,6 +22,7 @@ import * as fs from 'fs';
 import { WsPaths } from '../utils/workspacePaths';
 import { listRoleNames } from '../utils/roleNames';
 import * as vscode from 'vscode';
+import { handleWorkTypeMessage, pickItemWorkTypePin, workTypeLinesFor } from './workTypeLineHost';
 import { questShortDescription, windowWorkspaceQuests } from '../services/aiWorkspaceLive';
 import { PromptQueueManager, QueuedPrompt, applyTemplateWrapping } from '../managers/promptQueueManager';
 import * as questTodo from '../managers/questTodoManager';
@@ -535,6 +536,26 @@ async function handleMessageUnsafe(msg: any): Promise<void> {
           return;
         }
 
+        case 'pickWorkType':
+          // A run tab's work-type line (05_cex3): the level, then the value.
+          await handleWorkTypeMessage(msg, () => sendState());
+          return;
+
+        case 'editItemWorkType': {
+          // The work type chip of an item that has not started (05_cex3): its pin — a process, none, or no pin.
+          const qm = PromptQueueManager.instance;
+          const item = qm.getById(String(msg.id ?? ''));
+          if (!item) { return; }
+          const pin = await pickItemWorkTypePin(item);
+          if (pin === undefined) { return; }
+          if (pin) {
+            const checked = await qm.checkWorkTypePin(item, pin, 'user');
+            if (!checked.ok) { void vscode.window.showWarningMessage(`Work type not pinned: ${checked.error}`); return; }
+          }
+          if (!qm.updateItemWorkType(item.id, pin)) { void vscode.window.showInformationMessage('The work type of an item that has started stays as it is.'); }
+          sendState();
+          return;
+        }
         case 'pickQueueDefaultRole':
         case 'editItemRole': {
           // The role of one item (its chip), or the run's default role (the context bar), gsel3.
@@ -1880,6 +1901,8 @@ function buildState(): Record<string, unknown> {
                 ...(item.process ? { processTree: processTreeOf(item) } : {}),
                 // The role it runs as and where it comes from: its todo's, its own, its step's, its run's default (gsel11).
                 ...(isControlItem(item) ? {} : { roleView: PromptQueueManager.instance.roleViewOf(item, todoRoleOf) }),
+                // Until it starts: the work type it gets, live (05_cex3): `work type: X (source)`, its pin when it has one.
+                ...((line) => (line ? { workTypeLine: line } : {}))(PromptQueueManager.instance.workTypeLineOf(item)),
                 // The files its answers name (vscimpb207): linked in the inline answer preview.
                 ...answerFilesViewOf(item),
                 // A control item (vscimpb187): its kind label (CONTROL · PAUSE RUN r2 …) and what it waits for.
@@ -1930,6 +1953,8 @@ function buildState(): Record<string, unknown> {
         context: { quest, role, activeProjects },
         // Each run's context for its tab's links: position, role, chat variables (vscimpb60c).
         runContexts: runContextsFor(items),
+        // Each run's work-type line under its defaults (05_cex3, handlers/workTypeLineHost.ts).
+        workTypeLines: workTypeLinesFor(Object.keys(runContextsFor(items))),
         // The workspace silence of a control item (vscimpb187): the banner's text, '' when not silenced.
         // Read from the machine's silence file: the editor may be restored before the queue manager starts.
         silence: ((s) => (s ? silenceBanner(s) : ''))(readWorkspaceSilence()),

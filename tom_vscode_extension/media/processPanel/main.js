@@ -482,6 +482,12 @@
     }
 
     /** The run list at the top: every run with its process and position, the current one marked; + and trash. */
+    /** The run's work-type line (05_cex3, media/shared/workTypeLine.js): a click opens the host's picker. */
+    function workTypeLine(c) {
+        var api = /** @type {any} */ (window).TomWorkTypeLine;
+        return api ? api.html(c.workTypeLine) : '';
+    }
+
     function runList(c) {
         var runs = c.runs || [];
         var deletable = runs.some(function (r) { return r.run !== 'default'; });
@@ -542,7 +548,7 @@
         // The `default` run runs no process: a process runs in a run of its own.
         var onDefault = (c.runs || []).some(function (r) { return r.current && r.run === 'default'; });
         if (onDefault && !c.state.process) {
-            root.innerHTML = runList(c) + queuedProcessesBox(c.queuedProcesses) + '<div class="default-run">'
+            root.innerHTML = runList(c) + workTypeLine(c) + queuedProcessesBox(c.queuedProcesses) + '<div class="default-run">'
                 + '<span class="codicon codicon-info"></span> <b>default</b> — create a new run to run a process. '
                 + '<button data-run-create="1" title="New lane: a name; it becomes this window\'s run (start a process on a todo with Start process…)"><span class="codicon codicon-add"></span> New run</button>'
                 + '</div>';
@@ -579,7 +585,7 @@
         html = top + (c.state.process && c.definition ? actionBar(c.moves) : '') + html;
         // Several runs of the quest (process positions of their own): which one this view shows and moves.
         // The quest's runs (process positions of their own), the last changed first: click one to work on it.
-        html = todoPicker(c) + runList(c) + (onDefault
+        html = todoPicker(c) + runList(c) + workTypeLine(c) + (onDefault
             ? '<div class="warn">The run <b>default</b> runs no process. <b>Reset Run</b> clears the process it still holds; create a new run to run a process.</div>'
             : '') + html;
         html += nested
@@ -674,7 +680,9 @@
         var target = /** @type {HTMLElement} */ (e.target);
         var btn = target && target.closest ? /** @type {HTMLButtonElement|null} */ (target.closest('button')) : null;
         if (!btn || btn.disabled) { return; }
-        if (btn.dataset.runSelect !== undefined) {
+        if (btn.classList.contains('wt-field')) {
+            post({ type: 'pickWorkType', run: btn.dataset.wtRun, category: btn.dataset.wtCategory });
+        } else if (btn.dataset.runSelect !== undefined) {
             if (!btn.classList.contains('current')) { post({ type: 'selectRun', run: btn.dataset.runSelect }); }
         } else if (btn.dataset.runCreate) {
             post({ type: 'createRun' });

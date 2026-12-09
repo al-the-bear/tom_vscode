@@ -1035,3 +1035,53 @@ describe('process items (04_cex4)', () => {
         assert.equal(both.code, 'invalidProcess');
     });
 });
+
+describe('the work type pin through the queue tools (05_cex3)', () => {
+    test('PQW-1: tomAi_addQueueItem and tomAi_updateQueueItem take `workType`, checked by the queue', async () => {
+        const access = makeAccess();
+        const checked: Array<{ item: Record<string, unknown>; pin: string }> = [];
+        access.checkWorkTypePin = async (item, pin) => {
+            checked.push({ item: { ...item }, pin });
+            if (pin === 'todo_flow') { return { ok: false, code: 'invalidWorkType', error: 'todo_flow is no queued-prompt process; nothing was written.' }; }
+            if (pin === 'group_flow') { return { ok: true, value: 'todo_flow', proposal: 'group_flow', asked: true }; }
+            return { ok: true, value: pin };
+        };
+        const seen: EnqueueInput[] = [];
+        const enqueue = access.enqueue.bind(access);
+        access.enqueue = async (input) => { seen.push(input); return enqueue(input); };
+        const pins: Record<string, string> = {};
+        access.updateItemWorkType = (id, pin) => { pins[id] = pin; return id !== 'q-frozen'; };
+
+        const added = JSON.parse(await addQueueItemImpl(access, { text: 'Refactor', run: 'chg1', workType: 'prompt_qa' } as never));
+        assert.equal(added.ok, true, JSON.stringify(added));
+        assert.equal(added.workType, 'prompt_qa');
+        assert.equal(seen[0].workType, 'prompt_qa');
+        assert.equal(checked[0].item.run, 'chg1');
+
+        const refused = JSON.parse(await addQueueItemImpl(access, { text: 'Refactor', run: 'chg1', workType: 'todo_flow' } as never));
+        assert.deepEqual([refused.ok, refused.code], [false, 'invalidWorkType']);
+        assert.equal(seen.length, 1, 'nothing queued');
+
+        const proposed = JSON.parse(await addQueueItemImpl(access, { text: 'x', run: 'chg1', workType: 'group_flow' } as never));
+        assert.deepEqual([proposed.workType, proposed.workTypeProposal, proposed.workTypeDecidedBy], ['todo_flow', 'group_flow', 'user'], 'the user picked');
+
+        const updated = JSON.parse(await updateQueueItemImpl(access, { queueItemId: added.id, workType: 'none' } as never));
+        assert.equal(updated.ok, true, JSON.stringify(updated));
+        assert.equal(pins[added.id], 'none');
+        const cleared = JSON.parse(await updateQueueItemImpl(access, { queueItemId: added.id, workType: '' } as never));
+        assert.equal(cleared.ok, true);
+        assert.equal(pins[added.id], '', '\'\' removes the pin without a check');
+        assert.equal(checked.filter((c) => c.pin === '').length, 0);
+
+        const props = (ADD_QUEUE_ITEM_TOOL.inputSchema as { properties: Record<string, { description?: string }> }).properties;
+        assert.match(props.workType?.description ?? '', /proposal/);
+        const updateProps = (UPDATE_QUEUE_ITEM_TOOL.inputSchema as { properties: Record<string, { description?: string }> }).properties;
+        assert.match(updateProps.workType?.description ?? '', /removes it/);
+    });
+
+    test('PQW-2: without the queue\'s check `workType` is refused', async () => {
+        const access = makeAccess();
+        const r = JSON.parse(await addQueueItemImpl(access, { text: 'x', workType: 'prompt_qa' } as never));
+        assert.deepEqual([r.ok, r.code], [false, 'invalidWorkType']);
+    });
+});

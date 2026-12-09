@@ -39,6 +39,7 @@ import { runsOverviewWindows, type RunsOverviewWindow } from '../utils/runActivi
 import { frontableWindows, handleBringToFrontMessage } from './windowFront';
 import { openRunFromView } from './runOpen';
 import { liveRunOpenDeps } from './runOpenLive';
+import { handleWorkTypeMessage, workTypeLinesFor } from './workTypeLineHost';
 
 export const RUNS_OVERVIEW_VIEW_ID = 'tomAi.runsOverview';
 
@@ -100,10 +101,14 @@ class RunsOverviewViewProvider implements vscode.WebviewViewProvider {
             const frontable = new Set(frontableWindows());
             // The workspace silence of a control item (vscimpb187): the banner with Lift silence.
             const silence = readWorkspaceSilence();
+            const windows = currentRunsOverview();
+            // This window's runs' work-type lines (05_cex3).
+            const own = windows.find((w) => w.isThisWindow);
             void this.view.webview.postMessage({
                 type: 'runs',
+                workTypeLines: own ? workTypeLinesFor((own.runs ?? []).map((r) => r.run)) : {},
                 // `untaken`: requests from other windows waiting for it longer than 2 minutes (vscimpb214).
-                windows: currentRunsOverview().map((w) => ({ ...w, canFront: frontable.has(w.windowId), untaken: untakenRequestCount(w.windowId, w.quest) })),
+                windows: windows.map((w) => ({ ...w, canFront: frontable.has(w.windowId), untaken: untakenRequestCount(w.windowId, w.quest) })),
                 silence: silence ? silenceBanner(silence) : '',
                 // This window runs an older build than the one installed (as tomAi_getWorkspaceInfo's build.reloadNeeded).
                 reload: reloadLine(currentBuildStatus()),
@@ -141,11 +146,13 @@ class RunsOverviewViewProvider implements vscode.WebviewViewProvider {
         if (this.timer) { clearInterval(this.timer); this.timer = undefined; }
     }
 
-    private async onMessage(msg: { type?: string; windowId?: string; run?: string; state?: string; quest?: string; hidden?: boolean }): Promise<void> {
+    private async onMessage(msg: { type?: string; windowId?: string; run?: string; state?: string; quest?: string; hidden?: boolean; category?: string }): Promise<void> {
         try {
             if (msg.type === 'ready') { this.post(); return; }
             if (msg.type === 'liftSilence') { await vscode.commands.executeCommand(LIFT_SILENCE_COMMAND); this.post(); return; }
             if (msg.type === 'reloadWindow') { await vscode.commands.executeCommand('workbench.action.reloadWindow'); return; }
+            // A run's work-type line (05_cex3): the level, then the value.
+            if (await handleWorkTypeMessage(msg, () => this.post())) { return; }
             // A window's icon: that window to the front (vscimpb172).
             if (await handleBringToFrontMessage(msg)) { return; }
             // A run's state chip (vscimpb209): its window to the front, the run selected there, its question or queue shown.

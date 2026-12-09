@@ -723,7 +723,13 @@ async function getQueueManager() {
 }
 
 /** The queue item as the tools see it — every snapshot field (projectQueueItem holds the list). */
-const projectItem = (item: object): QueueItemSnapshot => projectQueueItem(item);
+const projectItem = (item: object): QueueItemSnapshot => {
+    const projected = projectQueueItem(item);
+    // Until it starts: the work type it would get (05_cex3).
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const line = (require('../managers/promptQueueManager.js') as typeof import('../managers/promptQueueManager')).PromptQueueManager.instance?.workTypeLineOf(item as never);
+    return line ? { ...projected, workTypeLine: line } : projected;
+};
 
 const livePromptQueueAccess: PromptQueueAccess = {
     items(): QueueItemSnapshot[] {
@@ -818,6 +824,14 @@ const livePromptQueueAccess: PromptQueueAccess = {
     updateItemSession(id, session) {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         return require('../managers/promptQueueManager.js').PromptQueueManager.instance.updateItemSession(id, session);
+    },
+    checkWorkTypePin(item, pin) {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        return (require('../managers/promptQueueManager.js') as typeof import('../managers/promptQueueManager')).PromptQueueManager.instance.checkWorkTypePin(item, pin, 'agent');
+    },
+    updateItemWorkType(id, pin) {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        return (require('../managers/promptQueueManager.js') as typeof import('../managers/promptQueueManager')).PromptQueueManager.instance.updateItemWorkType(id, pin);
     },
     updateItemRole(id, role) {
         // eslint-disable-next-line @typescript-eslint/no-require-imports

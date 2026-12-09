@@ -15,6 +15,24 @@ import type { TodoProcessEntry } from '../utils/todoReleaseModel';
 import { QueuedProcessService, type ProcessTodoRecord, type QueuedProcessPorts } from './queuedProcessService';
 import { buildProcessTree, type ProcessTreeView, type TreeTodo } from '../utils/processTreeView';
 import type { QueuedPrompt } from '../managers/promptQueueManager';
+import { findPromptTodo, isPromptTodoId, writePromptTodoEntries } from '../utils/promptTodos';
+import { sessionTodoFile } from './sessionTodoFiles';
+import { sessionsWithStorage } from './sessionStorage';
+import { questHistoryRoot } from './trailService';
+
+/** The session todo files of `quest` on this machine: where its prompt todos are (utils/promptTodos.ts). */
+export function questSessionTodoFiles(quest: string): string[] {
+    const root = questHistoryRoot(quest);
+    return sessionsWithStorage(root).map((s) => sessionTodoFile(root, s));
+}
+
+/** A prompt todo as the process item's service reads it. */
+function promptRecordOf(quest: string, id: string): ProcessTodoRecord | undefined {
+    const found = findPromptTodo(questSessionTodoFiles(quest), id);
+    if (!found) { return undefined; }
+    const t = found.todo;
+    return { quest, id: t.id, status: t.status, entries: [...t.processes], title: t.title };
+}
 
 /** The valid definitions under `_ai/processes/`, by id. */
 export function liveProcessDefinitions(): Map<string, ProcessDefinition> {
@@ -30,6 +48,7 @@ export function liveProcessDefinitions(): Map<string, ProcessDefinition> {
 
 /** A todo record (a pointer resolved) as the service reads it. */
 function recordOf(quest: string, id: string): ProcessTodoRecord | undefined {
+    if (isPromptTodoId(id)) { return promptRecordOf(quest, id); }
     const raw = findTodoById(quest, id);
     if (!raw) { return undefined; }
     let q = quest;
@@ -86,7 +105,15 @@ export function liveQueuedProcessPorts(): QueuedProcessPorts {
         definition: (id) => definitions().get(id),
         definitions,
         readTodo: recordOf,
-        writeEntries: (quest: string, id: string, entries: TodoProcessEntry[]) => { updateTodo(quest, id, { processes: entries }); },
+        writeEntries: (quest: string, id: string, entries: TodoProcessEntry[]) => {
+            if (isPromptTodoId(id)) {
+                const found = findPromptTodo(questSessionTodoFiles(quest), id);
+                if (!found) { throw new Error(`no prompt todo "${id}" in the session todo lists of ${quest}`); }
+                writePromptTodoEntries(found.file, id, entries);
+                return;
+            }
+            updateTodo(quest, id, { processes: entries });
+        },
         walkOrder: (ref) => {
             const slash = ref.indexOf('/');
             if (slash <= 0) { return undefined; }
@@ -106,7 +133,8 @@ export function liveQueuedProcessPorts(): QueuedProcessPorts {
             const near = findTodoById(quest, nearId);
             createTodo(quest, { ...record, priority: 'medium' } as never, near?._sourceFile);
         },
-        setTodoStatus: (quest, id, status) => { updateTodo(quest, id, { status }); },
+        // A prompt todo's status stays: it is erased once the item has finished (promptQueueManager).
+        setTodoStatus: (quest, id, status) => { if (!isPromptTodoId(id)) { updateTodo(quest, id, { status }); } },
         deleteTodo: (quest, id) => {
             // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML key
             updateTodo(quest, id, { comprised_of: [] } as never);

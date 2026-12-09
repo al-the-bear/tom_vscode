@@ -232,6 +232,8 @@ let queueDefaultMessageTemplateId = __INITIAL__.queueDefaultMessageTemplateId ||
 let currentContext = __INITIAL__.context || { quest: '', role: '', activeProjects: [] };
 // Each run's context for its tab's links: position, role, chat variables (vscimpb60c; from the host).
 let runContexts = (__INITIAL__.runContexts && typeof __INITIAL__.runContexts === 'object') ? __INITIAL__.runContexts : {};
+// Each run's work-type line under its defaults (05_cex3, media/shared/workTypeLine.js; from the host).
+let workTypeLines = (__INITIAL__.workTypeLines && typeof __INITIAL__.workTypeLines === 'object') ? __INITIAL__.workTypeLines : {};
 /* The guideline picker's sections and shared levels (gsel5, services/aspectPickerState.ts): quest default, window, roles. */
 let aspectState = (__INITIAL__.aspects && typeof __INITIAL__.aspects === 'object') ? __INITIAL__.aspects : null;
 // The workspace silence (vscimpb187): its banner text, '' when the workspace is not silenced.
@@ -403,6 +405,7 @@ window.addEventListener('message', e => {
       queueDefaultMessageTemplateId = msg.queueDefaultMessageTemplateId || '';
       currentContext = msg.context || { quest: '', role: '', activeProjects: [] };
       runContexts = (msg.runContexts && typeof msg.runContexts === 'object') ? msg.runContexts : {};
+      workTypeLines = (msg.workTypeLines && typeof msg.workTypeLines === 'object') ? msg.workTypeLines : {};
       applyRunSettings();
       silenceText = typeof msg.silence === 'string' ? msg.silence : '';
       renderCompactionPickers(msg.compactionPickers);
@@ -542,6 +545,12 @@ function updateContextSummary() {
   const tpl = (anthropicUserMessageTemplates || []).find(function(t) { return t && t.id === tplId; });
   field(defaultsEl, 'Template', link('template', tplId ? (tpl && tpl.name ? tpl.name : tplId) : '(none)',
     'The prompt template run ' + run + '\'s items take unless they name their own ("Run default") — click to choose'), 'template');
+  // The run's work-type line (05_cex3): Todo, Queued prompt, Chat prompt — each a picker, read-only when locked.
+  const wtEl = document.getElementById('runWorkTypeLine');
+  if (wtEl && window.TomWorkTypeLine) {
+    wtEl.innerHTML = window.TomWorkTypeLine.html(workTypeLines[run]);
+    window.TomWorkTypeLine.bind(wtEl, function(m) { vscode.postMessage(m); });
+  }
 }
 
 function openChatVariables() {

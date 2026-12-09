@@ -24,6 +24,7 @@
 <link rel="stylesheet" href="{{sharedUri}}/queueEntryStyles.css">
 <link rel="stylesheet" href="{{sharedUri}}/mdOverlay.css">
 <link rel="stylesheet" href="{{sharedUri}}/aspectPicker.css">
+<link rel="stylesheet" href="{{sharedUri}}/workTypeLine.css">
 </head>
 <body class="queue-editor-page">
 <h2>Prompt Queue</h2>
@@ -64,6 +65,7 @@
 <!-- The run's defaults for its items: model (the Anthropic profile), session, template. -->
 <div class="context-bar" id="runDefaultsBar">
   <span id="runDefaultsSummary" class="context-summary"></span>
+  <div id="runWorkTypeLine"></div>
 </div>
 <div class="toolbar">
   <button class="ctx-btn-icon" onclick="toggleAddForm()" title="Add to Queue"><span class="codicon codicon-add"></span></button>
@@ -136,6 +138,7 @@
 
 <script src="{{sharedUri}}/mdOverlay.js"></script>
 <script src="{{sharedUri}}/aspectPicker.js"></script>
+<script src="{{sharedUri}}/workTypeLine.js"></script>
 <script src="{{sharedUri}}/todoLinks.js"></script>
 <script src="{{sharedUri}}/queueEntryUtils.js"></script>
 <script src="{{sharedUri}}/queueEntryRenderFunctions.js"></script>

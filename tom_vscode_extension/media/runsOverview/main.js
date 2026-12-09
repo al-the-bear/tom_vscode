@@ -88,6 +88,9 @@
             + '</div>';
     }
 
+    /** This window's runs' work-type lines, by run (handlers/workTypeLineHost.ts). */
+    var workTypeLines = {};
+
     function runHtml(w, r) {
         var key = w.windowId + ' ' + r.run;
         var where = r.process ? r.process + (r.position ? ' › ' + r.position : '') : 'no process';
@@ -101,7 +104,9 @@
             + '<span class="subject">' + esc(r.subject || '') + '</span>'
             + chipHtml(w, r, '') + eye + '</div>'
             + '<div class="run-sub">' + esc(where) + (r.detail ? ' — ' + esc(r.detail) : '') + '</div>'
-            + processItemHtml(r.processItem);
+            + processItemHtml(r.processItem)
+            // The run's work-type line (05_cex3): this window's runs only, a click opens its picker.
+            + (w.isThisWindow && window.TomWorkTypeLine ? window.TomWorkTypeLine.html(workTypeLines[r.run]) : '');
         if (open[key]) {
             html += '<div class="details">'
                 + '<div>Window: ' + esc(w.workspace || w.windowId) + ' (' + esc(w.quest || 'no quest') + ')</div>'
@@ -213,6 +218,13 @@
     root.addEventListener('click', function (ev) {
         if (ev.target.closest('.lift-silence')) { vscode.postMessage({ type: 'liftSilence' }); return; }
         if (ev.target.closest('.reload-window')) { vscode.postMessage({ type: 'reloadWindow' }); return; }
+        // A work-type field (05_cex3): the host's picker; the row does not react.
+        var wt = ev.target.closest('.wt-field');
+        if (wt) {
+            ev.stopPropagation();
+            if (!wt.disabled) { vscode.postMessage({ type: 'pickWorkType', run: wt.getAttribute('data-wt-run'), category: wt.getAttribute('data-wt-category') }); }
+            return;
+        }
         // A run's state chip (vscimpb209): the run opened where it is; neither the tile folds nor the row reacts.
         var chip = ev.target.closest('[data-open-run]');
         if (chip) {
@@ -255,7 +267,7 @@
 
     window.addEventListener('message', function (ev) {
         var msg = ev.data || {};
-        if (msg.type === 'runs') { silence = typeof msg.silence === 'string' ? msg.silence : ''; reload = msg.reload && typeof msg.reload.running === 'string' ? msg.reload : null; render(msg.windows); }
+        if (msg.type === 'runs') { workTypeLines = msg.workTypeLines && typeof msg.workTypeLines === 'object' ? msg.workTypeLines : {}; silence = typeof msg.silence === 'string' ? msg.silence : ''; reload = msg.reload && typeof msg.reload.running === 'string' ? msg.reload : null; render(msg.windows); }
     });
     vscode.postMessage({ type: 'ready' });
 })();

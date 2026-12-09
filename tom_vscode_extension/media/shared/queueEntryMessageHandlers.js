@@ -188,6 +188,11 @@ function editItemRole(id) {
   // Pick the role the item runs as (the roles under _ai/roles, or none).
   vscode.postMessage({ type: 'editItemRole', id: id });
 }
+// eslint-disable-next-line no-unused-vars -- called by the item chip's onclick (queueEntryRenderFunctions.js)
+function editItemWorkType(id) {
+  // Pin the item's work type (05_cex3): a process, none, or no pin.
+  vscode.postMessage({ type: 'editItemWorkType', id: id });
+}
 function editItemSession(id) {
   // Pick the item's Agent SDK session in VS Code's picker (existing, new,
   // based on another, or the queue default).

@@ -405,6 +405,8 @@ class ChatPanelViewProvider implements vscode.WebviewViewProvider {
                         const sendRun = this._runSettings(this._chatRun('anthropic'));
                         const sendProfile = isRunDefaultChoice(message.profile) ? (sendRun.defaultAnthropicProfileId ?? '') : message.profile;
                         const sendConfig = isRunDefaultChoice(message.profile) ? (sendRun.defaultAnthropicConfigId ?? message.config) : message.config;
+                        // The run's chat-prompt work type is a process (05_cex3): the Send goes through it, as a queue item.
+                        if (await this._sendThroughChatProcess(String(message.text ?? ''), sendProfile, sendConfig)) { break; }
                         await this._handleSendAnthropic(message.text, sendProfile, message.model, sendConfig, resolveRunDefaultChoice(message.userMessageTemplate, sendRun.defaultMessageTemplateId, '__none__'), typeof message.slot === 'number' ? message.slot : undefined, message.fresh === true);
                         break;
                     case 'cancel':
@@ -1800,6 +1802,39 @@ class ChatPanelViewProvider implements vscode.WebviewViewProvider {
         const id = await pickAndQueueControlItem(run, windowRequestsOwnWindow() ?? '');
         if (id) { vscode.window.setStatusBarMessage(`$(zap) Control item queued in run ${run}`, 4000); }
         return id;
+    }
+
+    /**
+     * A Send in a run whose chat-prompt work type is a process (05_cex3): the prompt is queued next in the panel's run
+     * with the panel's profile, session and role, and runs as a process item on a prompt todo (the queue's start, utils/
+     * promptTodos.ts). False when the run's chat-prompt work type is none: the Send goes out as it is.
+     */
+    private async _sendThroughChatProcess(text: string, profileId: string, configId: string): Promise<boolean> {
+        const queue = (await import('../managers/promptQueueManager.js')).PromptQueueManager.instance;
+        const section: ChatRunSection = 'anthropic';
+        const run = this._chatRun(section);
+        const chat = queue?.chatPromptProcess(run);
+        if (!queue || !chat || !text.trim()) { return false; }
+        try {
+            await queue.enqueueNext({
+                originalText: text,
+                deferSend: false,
+                initialStatus: 'pending',
+                ...(isRunDefaultChoice(profileId) || !profileId ? {} : { transport: 'anthropic' as const, anthropicProfileId: profileId, anthropicConfigId: configId }),
+                ...(isRunDefaultChoice(this._chatSessionChoice()) ? {} : { session: this._chatSessionKey() }),
+                ...chatQueueItemFields(this._chatRole(), chatPanelChoices(section)),
+                run,
+                runIsExplicit: true,
+                fromChatPanel: section,
+                workTypeCategory: 'chatPrompt',
+            });
+            this._view?.webview.postMessage({ type: 'anthropicNotSent', message: `Sent through the chat-prompt process ${chat.process} (${chat.source}): queued next in run ${run}; its answers come from the process.` });
+            vscode.window.setStatusBarMessage(`$(list-ordered) Chat prompt queued next in run ${run} — process ${chat.process}`, 5000);
+        } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            this._view?.webview.postMessage({ type: 'anthropicNotSent', message: `Not sent: ${msg}` });
+        }
+        return true;
     }
 
     private async _handleAddToQueue(

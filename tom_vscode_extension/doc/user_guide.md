@@ -1266,6 +1266,38 @@ Each queued prompt tracks:
 - **Pre-prompts**: Sent before the main prompt
 - **Follow-ups**: Sent after receiving the main answer
 - **Repeat settings**: `repeatCount`, `repeatIndex`, `repeatPrefix`, `repeatSuffix`
+- **Work type pin** (`work-type`): a process id or `none` the item runs with instead of the work type it would look up
+
+### Work type applied at an item's start
+
+When an item starts, the queue looks up its **work type** (the process that runs it; `tomAi_getWorkType`): the run's value, else the quest's, else `none`.
+
+- **A TODO or GROUP item** takes the todo work type. A queued group's own `work_type` comes first, then the nearest group up its chain that sets one, then the run's and the quest's. With a process the item becomes a **process item** on its todo. A single todo under a group process runs on a generated wrapper group.
+- **A queued prompt** takes the queued-prompt work type. Queued prompts are the queue editor's Add, the chat panel's Save to queue and Queue next with the panel's target, Telegram, agents' plain prompts and message items. With a process the prompt is put into a **prompt todo** `prompt_<date code>-<item id>`. That todo sits in the session todo list of the session the item runs in, never in the quest's todo files. The item runs the process on it, and the process's first prompt starts with *The prompt to work on:* and the prompt. The prompt todo is erased once the process has finished, or when the item is aborted or removed.
+- **The chat panel's Send** takes the chat-prompt work type of the panel's run. With a process the Send does not go out directly: the prompt is queued next in that run, with the panel's profile, session and role, and runs through the process as a queued prompt does. With `none` the Send goes out as before.
+- **Not looked up:**
+  - items a running process queues (its prompts, its children, its walks);
+  - the extension's own items (control items, process-move markers, the quest keeper's items, done notifications);
+  - timers that name their process;
+  - walks (`<prefix>*`, repeat counts above one) and prompts with pre-prompts or follow-ups of their own;
+  - chat sends shown in the queue;
+  - a message run in the between-prompts slot of its lane's running process item;
+  - process items;
+  - every item of the `default` lane, which runs no process.
+- **The pin:** the item's chip `[⚒ work type: X (source)]` in the header shows, until the item starts, the work type it will get, kept current as the run's and the quest's values change. A click on the chip of a staged or pending item pins a process or `none`, or removes the pin. Agents pin through the `workType` argument of `tomAi_addQueueItem` and `tomAi_updateQueueItem`. An agent's pin of a TODO or GROUP item that differs from its effective work type is a proposal, and the user picks.
+- **Looked up once:** the result is kept as `work-type-applied` (the process, `none` or `skipped`), so a resend after an error keeps it.
+- **An invalid work type** stops the item with `error` and is not retried; a USER NOTIFICATIONS entry names the value and where it came from. A work type is invalid when its process is missing, of another category, or does not fit the quest's mode. Pin another value or change the setting, then reset the item.
+- **Locks:**
+  - In a run following a user-led process, queued prompts skip the queued-prompt process: they are sent as they are, and the stored value is untouched. The run level of its work type cannot be set.
+  - A release lane's work type is set by its release start and cannot be changed.
+
+**The work-type line:** under each run tab's defaults row in the Prompt Queue editor, under each of this window's runs in @TOM › RUNS, and under the Runs list of the PROCESS view.
+
+- It has three buttons, **Todo**, **Queued prompt** and **Chat prompt**, each with its value and its source (run, quest, group, built-in).
+- A warning icon marks a value that does not fit.
+- A lock icon makes the line read-only (a release lane, a run following a user-led process).
+- A click opens two pickers: first the level (the run or the quest), then the value: the fitting processes, `none`, or *inherit* (removes the level's own value).
+- The `default` lane's line shows the quest's values and sets the quest level.
 
 ### Repeat and Affix Support
 

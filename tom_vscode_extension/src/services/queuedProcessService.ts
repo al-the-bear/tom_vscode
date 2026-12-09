@@ -307,6 +307,16 @@ export class QueuedProcessService {
     }
 
     /** The input template the next prompt of `levels`' top level goes out with: once per level. */
+    /**
+     * The queued prompt a prompt process works on (05_cex3): its text, sent before the first prompt of the item's own
+     * process (level 0) only; undefined after that, for another input or a nested level.
+     */
+    promptInput(item: ProcessQueueItem, levels: readonly ProcessState[]): string | undefined {
+        const input = item.process?.input;
+        if (levels.length !== 1 || input?.kind !== 'prompt' || !input.text) { return undefined; }
+        return item.processProgress?.inputSent?.includes(`0:${levels[0].process}`) ? undefined : input.text;
+    }
+
     inputTemplate(item: ProcessQueueItem, levels: readonly ProcessState[]): string | undefined {
         const depth = levels.length - 1;
         const top = levels[depth];

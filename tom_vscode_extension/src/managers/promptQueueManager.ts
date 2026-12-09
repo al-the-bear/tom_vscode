@@ -253,6 +253,11 @@ import { ensureRunId, iterationKeyFor } from '../utils/queueIterations';
 import { emitNotifications } from '../services/notificationLog';
 import { queueItemDraft } from '../utils/notificationDrafts';
 import { DEFAULT_RUN_SESSION, canonicalSessionName, isRunDefaultSession } from '../utils/runSessions';
+import { InvalidWorkTypeError, checkWorkTypePin, startWithWorkType, workTypeOfItem, type WorkTypePinCheck, type WorkTypeStartItem } from '../services/workTypeStart';
+import { erasePromptTodoOf, liveWorkTypePinPorts, liveWorkTypeStartPorts } from '../tools/workTypeStartLive';
+import { itemWorkTypeLine, type ItemWorkType } from '../utils/workTypeItems';
+import { promptInputBlock } from '../utils/processItem';
+import { WORK_TYPE_NONE } from '../utils/workType';
 import { isKeeperItemKind, type KeeperItemKind } from '../utils/keeperItems';
 import { dismissQueueHoldNotices, emitRunPaused, emitRunResumed, type HoldingItem } from '../services/userNotificationEmitter';
 
@@ -837,6 +842,18 @@ export interface QueuedPrompt {
      * entry holds the position (`queuedBy: <this item>`). Persisted as `process`.
      */
     process?: QueuedProcess;
+    /**
+     * The work type pin (05_cex3, utils/workTypeItems.ts): a process id or `none`, taken instead of the looked-up work
+     * type when the item starts. Persisted as `work-type`.
+     */
+    workType?: string;
+    /** A chat panel Send routed through the queue: it takes the chat-prompt work type. Persisted as `work-type-category`. */
+    workTypeCategory?: 'chatPrompt';
+    /**
+     * What the start did with the work type: `<process>` (the item became a process item on it), `none`, `skipped`
+     * (the run follows a user-led process). Set once: a resend does not look it up again. Persisted as `work-type-applied`.
+     */
+    workTypeApplied?: string;
     /** What a process item has done (prompts per level, the answer in flight, a loop's progress). Persisted as `process-progress`. */
     processProgress?: ProcessProgress;
     /** Why a process item is held (shown in its header). Persisted as `process-hold`. */
@@ -2437,6 +2454,10 @@ export class PromptQueueManager {
         message?: boolean;
         /** A process item (04_cex4): the process and the todo it runs on; refused in the `default` lane and when it does not fit. */
         process?: QueuedProcess;
+        /** The work type pin (QueuedPrompt.workType). */
+        workType?: string;
+        /** A chat panel Send routed through the queue (QueuedPrompt.workTypeCategory). */
+        workTypeCategory?: 'chatPrompt';
         /** An item of the informed session (QueuedPrompt.keeperKind). */
         keeperKind?: KeeperItemKind;
         /** A judge item of the marker named (QueuedPrompt.gateJudge). */
@@ -2559,6 +2580,8 @@ export class PromptQueueManager {
             ...(opts.walkStage ? { walkStage: { ...opts.walkStage } } : {}),
             ...(opts.process ? { process: { ...opts.process }, processProgress: { status: 'running' as const, prompts: 0, levels: [] } } : {}),
             ...(opts.message ? { message: true } : {}),
+            ...(opts.workType && opts.workType.trim() ? { workType: opts.workType.trim() } : {}),
+            ...(opts.workTypeCategory === 'chatPrompt' ? { workTypeCategory: 'chatPrompt' as const } : {}),
         };
         if (item.process) {
             // A process item (04_cex4): its text comes from the process; the default lane runs none, and the process must fit its todo.
@@ -2721,6 +2744,7 @@ export class PromptQueueManager {
                 logQueue(`Process item ${id} removed: its process on ${removing.process.todo} ${entry}`);
             } catch (err) { logQueueError(`aborting the removed process item ${id}`, err); }
         }
+        if (removing?.process) { this._erasePromptTodo(removing); }
         const removingAutoSend = removing ? this._autoSendFor(removing) : false;
         const effect = computeRemovalEffect(this._items, id, removingAutoSend);
         this._items = effect.items;
@@ -5928,14 +5952,12 @@ export class PromptQueueManager {
         // every retry would send the same messages and be refused the same way.
         // Fails like an exhausted retry schedule: error, auto-send off.
         if (isUnretryableRequestError(searchText)) {
-            clearRetryBookkeeping(item);
-            const refused = applyErrorTransition(item, err, { interruption: interruption ?? null });
-            logQueueError(scope, err);
-            logQueue(`Item ${item.id} failed (${scope}): the API refused the request (400 invalid_request_error) — not retried`);
-            if (refused.shouldDisableAutoSend) { this._pauseRunOf(item, `error on item ${item.id} (${scope})`); }
-            this.persist();
-            this._onDidChange.fire();
-            void this._itemFinished(item, { kind: 'error', message: item.error ?? String(err) });
+            this._failUnretried(item, err, scope, { interruption: interruption ?? null }, 'the API refused the request (400 invalid_request_error)');
+            return;
+        }
+        // An invalid work type (05_cex3): the same item would start the same way; it waits for a pin or a setting.
+        if (err instanceof InvalidWorkTypeError) {
+            this._failUnretried(item, err, scope, { interruption: interruption ?? null }, 'its work type does not fit');
             return;
         }
 
@@ -7522,6 +7544,8 @@ export class PromptQueueManager {
             item.todoClaim = undefined;
             this._restoreTodoChatVariables(item);
         }
+        // Its work type, looked up once as it starts (05_cex3): it may become a process item.
+        if (!item.process && !item.workTypeApplied) { this._applyWorkTypeAtStart(item); }
         // A process item (04_cex4) sends what its process says, not stages of its own.
         if (item.process) { return this._dispatchProcessItem(item, frame); }
         // The pause gate (auto-send off) is checked in each stage just before
@@ -7992,6 +8016,54 @@ export class PromptQueueManager {
     }
 
     /** Run a process item: prompt after prompt, moving its todo's entry, until it holds, steps aside or ends. */
+    /** Fail `item` without a retry (the same send would fail the same way): error, its run paused when auto-send went off. */
+    private _failUnretried(item: QueuedPrompt, err: unknown, scope: string, opts: Parameters<typeof applyErrorTransition>[2], why: string): void {
+        clearRetryBookkeeping(item);
+        const refused = applyErrorTransition(item, err, opts);
+        logQueueError(scope, err);
+        logQueue(`Item ${item.id} failed (${scope}): ${why} — not retried`);
+        if (refused.shouldDisableAutoSend) { this._pauseRunOf(item, `error on item ${item.id} (${scope})`); }
+        this.persist();
+        this._onDidChange.fire();
+        void this._itemFinished(item, { kind: 'error', message: item.error ?? String(err) });
+    }
+
+    /**
+     * The work type applied as `item` starts (services/workTypeStart.ts): a TODO / GROUP item or a queued prompt whose
+     * work type is a process becomes a process item (a prompt on a prompt todo of its session); an invalid work type
+     * throws, which stops the item with `error` (its USER NOTIFICATIONS entry is written by the start).
+     */
+    private _applyWorkTypeAtStart(item: QueuedPrompt): void {
+        const quest = this.activeQuestId() ?? '';
+        if (!quest) { return; }
+        // A message run in the slot of its lane's running process item goes as it is: a process of its own would wait for that one.
+        const inProcessSlot = this._items.some((i) => i !== item && laneOf(i) === laneOf(item) && i.process && i.processProgress?.status === 'running' && !!i.processProgress.started && processSlot(this._items, i).some((e) => e.item === item));
+        const start = startWithWorkType(liveWorkTypeStartPorts(quest), { ...item, session: this.anthropicSessionOf(item), ...(inProcessSlot ? { inProcessSlot } : {}) }, quest);
+        if (start.kind === 'error') { throw new InvalidWorkTypeError(start.message); }
+        if (!start.applied) { return; }
+        item.workTypeApplied = start.applied;
+        if (start.kind === 'process') {
+            item.process = start.process;
+            item.processProgress = { status: 'running', prompts: 0, levels: [] };
+            // A TODO / GROUP item runs as the process item on its todo, not as a walk.
+            item.repeatCount = 1;
+            item.repeatIndex = 0;
+            item.expandedText = '';
+            logQueue(`Item ${item.id}: work type ${start.applied} (${start.work.source}) — runs as a process item on ${start.process.todo}`);
+        } else {
+            logQueue(`Item ${item.id}: work type ${start.applied === 'skipped' ? 'skipped (the run follows a user-led process)' : 'none'} — runs as it is`);
+        }
+        this.persist();
+        this._onDidChange.fire();
+    }
+
+    /** Erase the prompt todo of a process item that finished or was removed (utils/promptTodos.ts). */
+    private _erasePromptTodo(item: QueuedPrompt): void {
+        try {
+            if (erasePromptTodoOf(item.process, this.activeQuestId() ?? '')) { logQueue(`Process item ${item.id}: its prompt todo ${item.process!.todo} erased`); }
+        } catch (err) { logQueueError(`erasing the prompt todo of ${item.id}`, err); }
+    }
+
     private async _dispatchProcessItem(item: QueuedPrompt, frame?: symbol): Promise<DispatchOutcome> {
         const service = this.processService;
         const quest = this.activeQuestId() ?? '';
@@ -8046,9 +8118,12 @@ export class PromptQueueManager {
                     const levels = service.levels(item, quest)!.levels;
                     const template = service.inputTemplate(item, levels);
                     const todoId = this._processTodoIdHere(service.levelTodoRef(item, quest, levels));
-                    const text = await runInProcessPosition(item.processRun, () => runWithQueueRole(this.stageRoleSource(item, 'main', todoId), () => runWithTodoContext(this._todoContextOf(item, todoId), () => this._buildExpandedText(
+                    // A prompt process's input (05_cex3): the queued prompt before its first prompt, never placeholder-expanded.
+                    const promptInput = service.promptInput(item, levels);
+                    const expanded = await runInProcessPosition(item.processRun, () => runWithQueueRole(this.stageRoleSource(item, 'main', todoId), () => runWithTodoContext(this._todoContextOf(item, todoId), () => this._buildExpandedText(
                         action.prompt, template, { repeatCount: 1, repeatIndex: 0 }, { templateRepeatCount: 1, templateRepeatIndex: 0 },
                     ))));
+                    const text = promptInput !== undefined ? promptInputBlock(promptInput, expanded) : expanded;
                     const resolved = {
                         ...this.resolveStageTransport(item),
                         ...(action.session.own !== 'item' ? { session: runSessionName(action.session.name, itemRun(item)) } : {}),
@@ -8119,6 +8194,7 @@ export class PromptQueueManager {
                     return 'paused';
                 case 'finished':
                     service.finish(item, quest);
+                    this._erasePromptTodo(item);
                     this._restoreProcessSettings(item, 'ended');
                     item.awaitingAnswer = false;
                     item.inFlightRepetition = undefined;
@@ -8222,6 +8298,7 @@ export class PromptQueueManager {
         if (!item?.process) { return { ok: false, reason: `no process item ${id}` }; }
         if (item.status === 'sending') { this._cancelActiveDispatch(item); }
         const entry = this.processService.abort(item, this.activeQuestId() ?? '');
+        this._erasePromptTodo(item);
         this._restoreProcessSettings(item, 'aborted');
         item.status = 'sent';
         item.awaitingAnswer = false;
@@ -8626,6 +8703,51 @@ export class PromptQueueManager {
      * clears it. False when the item cannot change it (missing, or past
      * pending); the caller checks the name (utils/roleNames.ts roleRefusal).
      */
+    /** Set or clear ('') the work type pin of a staged or pending item that has not started (05_cex3); the value is checked by the caller. */
+    updateItemWorkType(id: string, pin: string | undefined): boolean {
+        const item = this._items.find(i => i.id === id);
+        if (!item || !this.canChangeSession(item.status) || item.process || item.workTypeApplied) { return false; }
+        const next = pin && pin.trim() ? pin.trim() : undefined;
+        if (next) { item.workType = next; } else { delete item.workType; }
+        this.persist();
+        this._onDidChange.fire();
+        return true;
+    }
+
+    /** The work type an item that has not started would get (05_cex3); undefined when none is looked up or it started. */
+    itemWorkTypeOf(item: QueuedPrompt): ItemWorkType | undefined {
+        if (item.workTypeApplied || item.process) { return undefined; }
+        const quest = this.activeQuestId() ?? '';
+        if (!quest) { return undefined; }
+        try {
+            const w = workTypeOfItem(liveWorkTypeStartPorts(quest), { ...item, run: itemRun(item) }, quest);
+            return w.applies ? w : undefined;
+        } catch (err) { logQueueError(`work type of ${item.id}`, err); return undefined; }
+    }
+
+    /**
+     * The chat-prompt work type of `run` (05_cex3): the process a chat panel Send in that run goes through, undefined
+     * when it is `none`, the run is `default`, or the run follows a user-led process.
+     */
+    chatPromptProcess(run: string): { process: string; source: string } | undefined {
+        const w = this.itemWorkTypeOf({ id: 'chat-send', originalText: '', status: 'pending', type: 'normal', run: normalizeRun(run), workTypeCategory: 'chatPrompt' } as QueuedPrompt);
+        if (!w || w.invalid || w.skippedByLock || !w.value || w.value === WORK_TYPE_NONE) { return undefined; }
+        return { process: w.value, source: String(w.source) };
+    }
+
+    /** `work type: X (source)` for an item that has not started; '' when none applies. */
+    workTypeLineOf(item: QueuedPrompt): string {
+        const w = this.itemWorkTypeOf(item);
+        return w ? itemWorkTypeLine(w) : '';
+    }
+
+    /** A pin checked against the item it goes on (services/workTypeStart.ts checkWorkTypePin). */
+    checkWorkTypePin(item: Pick<QueuedPrompt, 'repeatCount' | 'run'> & { prePrompts?: readonly unknown[]; followUps?: readonly unknown[] }, pin: string, by: 'agent' | 'user'): Promise<WorkTypePinCheck> {
+        const quest = this.activeQuestId() ?? '';
+        const run = normalizeRun(item.run ?? this._windowRun());
+        return checkWorkTypePin(liveWorkTypePinPorts(quest), { id: 'new', originalText: '', ...item, run } as WorkTypeStartItem, quest, pin, by);
+    }
+
     updateItemRole(id: string, role: string | undefined): boolean {
         const item = this._items.find(i => i.id === id);
         if (!item || !this.canChangeSession(item.status)) { return false; }
@@ -9258,6 +9380,9 @@ export class PromptQueueManager {
                 ...(queuedByFrom(main['queued-by']) ? { queuedBy: queuedByFrom(main['queued-by']) } : {}),
                 ...(typeof main['queued-by-item'] === 'string' && main['queued-by-item'] ? { queuedByItem: main['queued-by-item'] } : {}),
                 ...(parseQueuedProcess(main.process) ? { process: parseQueuedProcess(main.process) } : {}),
+                ...(typeof main['work-type'] === 'string' && main['work-type'].trim() ? { workType: main['work-type'].trim() } : {}),
+                ...(main['work-type-category'] === 'chatPrompt' ? { workTypeCategory: 'chatPrompt' as const } : {}),
+                ...(typeof main['work-type-applied'] === 'string' && main['work-type-applied'] ? { workTypeApplied: main['work-type-applied'] } : {}),
                 ...(parseProcessProgress(main['process-progress']) ? { processProgress: parseProcessProgress(main['process-progress']) } : {}),
                 ...(parseProcessHold(main['process-hold']) ? { processHold: parseProcessHold(main['process-hold']) } : {}),
                 ...(parseProcessChild(main['process-child']) ? { processChild: parseProcessChild(main['process-child']) } : {}),
@@ -9437,6 +9562,8 @@ export class PromptQueueManager {
             ...(item.queuedBy ? { 'queued-by': queuedByToYaml(item.queuedBy) } : {}),
             ...(item.queuedByItem ? { 'queued-by-item': item.queuedByItem } : {}),
             ...(item.process ? { process: { ...item.process } } : {}),
+            // eslint-disable-next-line @typescript-eslint/naming-convention -- the entry file's YAML keys
+            ...(item.workType ? { 'work-type': item.workType } : {}), ...(item.workTypeCategory ? { 'work-type-category': item.workTypeCategory } : {}), ...(item.workTypeApplied ? { 'work-type-applied': item.workTypeApplied } : {}),
             ...(item.processProgress ? { 'process-progress': JSON.parse(JSON.stringify(item.processProgress)) as Record<string, unknown> } : {}),
             ...(item.processHold ? { 'process-hold': { ...item.processHold } } : {}),
             ...(item.processChild ? { 'process-child': { ...item.processChild } } : {}),

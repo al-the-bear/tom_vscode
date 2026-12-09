@@ -37,6 +37,7 @@ import { openProcessBranchingEditor } from './processBranching-handler';
 import { wireQuestHintMessages } from './questHint-handler';
 import { queuedProcessRows, type QueuedProcessRow } from '../utils/processItem';
 import * as vscode from 'vscode';
+import { handleWorkTypeMessage, workTypeLineFor } from './workTypeLineHost';
 import { registerGatedWebviewViewProvider } from './webviewViewGate';
 
 import { ProcessStateStore } from '../managers/processStateStore';
@@ -151,6 +152,8 @@ class ProcessViewProvider implements vscode.WebviewViewProvider {
             queuedProcesses: this.queuedProcesses(queue),
             // The run this window works on, and how many the quest has (vscimpb29): the view names it when there are several.
             run: store.currentRun,
+            // The run's work-type line (05_cex3): Todo, Queued prompt, Chat prompt with their pickers.
+            workTypeLine: workTypeLineFor(store.currentRun) ?? null,
             // The todo picker (02b_rcy1b): every todo of the quest with a process, the one shown marked. The view shows
             // and moves that todo's process; Decide…, Skip, Back, Leave out and Reset act on its entry.
             todo: store.currentTodoProcess ?? null,
@@ -291,6 +294,8 @@ class ProcessViewProvider implements vscode.WebviewViewProvider {
 
     private async handle(msg: { type: string; change?: ProcessChange; level?: ProcessLevel; delta?: number; id?: string; kind?: ProcessMoveKind; run?: string; index?: number; mode?: string; itemId?: string; todoId?: string; process?: string; owner?: string }): Promise<void> {
         const store = await ProcessStateStore.ready;
+        // The run's work-type line (05_cex3): the level, then the value.
+        if (await handleWorkTypeMessage(msg as { type: string; run?: unknown; category?: unknown }, () => this.send())) { return; }
         // The pin button: the focus follows the window's lane again.
         if (msg.type === 'unpin') { store.unpinTodoProcess(); this.send(); return; }
         // The todo picker, or the pin button on a followed focus: show and move that todo's process, pinned (its lane
