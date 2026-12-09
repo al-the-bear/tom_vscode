@@ -26,7 +26,7 @@ import * as vscode from 'vscode';
 
 import { ChatVariablesStore, type ChangeSource } from './chatVariablesStore';
 import { WsPaths } from '../utils/workspacePaths';
-import { ProcessRepository, type ProcessEntry, type RepositoryResult } from '../utils/processRepository';
+import { ProcessRepository, type ProcessEntry, type ProcessTemplate, type RepositoryResult } from '../utils/processRepository';
 import { currentProcessRun } from '../services/processRunContext';
 import { movedToRunOf } from '../utils/defaultRunMigration';
 import { DEFAULT_RUN, DEFAULT_RUN_NO_PROCESS, defaultRunRefusesProcess, isStandardRun, normalizeRun, runNameError } from '../utils/processRuns';
@@ -955,7 +955,7 @@ export class ProcessStateStore {
         return result;
     }
 
-    create(id: string, name?: string): RepositoryResult { return this.edit((r) => r.create(id, name)); }
+    create(id: string, name?: string, template?: ProcessTemplate): RepositoryResult { return this.edit((r) => r.create(id, name, template)); }
 
     copy(fromId: string, toId: string): RepositoryResult { return this.edit((r) => r.copy(fromId, toId)); }
 

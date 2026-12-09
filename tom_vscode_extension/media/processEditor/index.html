@@ -8,6 +8,7 @@
   Codicons are linked by main.js from window.__INIT__.codiconsUri.
 -->
 <link rel="stylesheet" href="{{baseUri}}/style.css">
+<link rel="stylesheet" href="{{sharedUri}}/aspectPicker.css">
 </head>
 <body>
 <div class="layout">
@@ -19,11 +20,25 @@
             <button class="icon" id="btn-move-up" title="Move the selected process up in the list"><span class="codicon codicon-arrow-up"></span></button>
             <button class="icon" id="btn-move-down" title="Move the selected process down in the list"><span class="codicon codicon-arrow-down"></span></button>
         </div>
+        <div class="list-tools" id="list-tools">
+            <label class="list-sort" title="The order of the list; Up / Down move a process only in the manual order">Sort
+                <select id="list-sort">
+                    <option value="manual">manual</option>
+                    <option value="name">name</option>
+                    <option value="category">category</option>
+                    <option value="changed">last changed</option>
+                </select></label>
+            <label class="check" title="One section per category; a process with several categories is in each"><input type="checkbox" id="list-group"> group by category</label>
+            <input type="text" id="list-filter-text" placeholder="filter: id, name, summary, group">
+            <details class="list-filter"><summary>Categories</summary><div id="list-filter-categories"></div></details>
+        </div>
         <ul id="list" class="list"></ul>
         <div class="side-foot muted">Stored in <code>_ai/processes/&lt;id&gt;/</code></div>
     </aside>
     <main id="main" class="main"><div class="muted">Select a process, or create one.</div></main>
 </div>
+<script src="{{sharedUri}}/processPicker.js"></script>
+<script src="{{sharedUri}}/aspectPicker.js"></script>
 <script src="{{baseUri}}/main.js"></script>
 </body>
 </html>

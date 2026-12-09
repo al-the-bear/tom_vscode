@@ -63,6 +63,12 @@ describe('ProcessRepository', () => {
         assert.deepEqual(repo.create('bad id'), { ok: false, error: 'id: letters, digits, "_" and "-" only, starting with a letter or digit' });
     });
 
+    test('PR-2b: the Single prompt template (03_cex5)', () => {
+        assert.deepEqual(repo.create('one_prompt', 'One prompt', 'single-prompt'), { ok: true });
+        const def = repo.list().find((p) => p.id === 'one_prompt')!.definition!;
+        assert.deepEqual(def.phases.map((p) => [p.id, p.steps.map((st) => st.id), 'gate' in p]), [['do', ['do'], false]], 'one phase, one step, no gate');
+    });
+
     test('PR-3: copying', () => {
         writeProcess('flow', VALID, '# Flow');
         assert.deepEqual(repo.copy('flow', 'flow2'), { ok: true });

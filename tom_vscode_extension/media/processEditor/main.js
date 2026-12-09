@@ -21,6 +21,17 @@
     var mainEl = /** @type {HTMLElement} */ (document.getElementById('main'));
     var processes = [];
     var roles = [];
+    /** What the form offers (the host's formMeta): categories, input kinds, modes, deputies, the aspect catalogue, … */
+    var meta = {};
+    /**
+     * The list's view, kept across reloads (the webview state): sort (manual, name, category, changed), group by
+     * category, the filter text and the categories left out by the filter.
+     */
+    var saved = (vscode.getState && vscode.getState()) || {};
+    var listView = {
+        sort: saved.sort || 'manual', group: !!saved.group, text: saved.text || '', hidden: saved.hidden || [], folded: saved.folded || {},
+    };
+    function keepListView() { if (vscode.setState) { vscode.setState(listView); } }
     var currentProcess = '';
     var selected = '';
     /** @type {{id: string, def: any, description: string, errors: any[], files: any, dirty: boolean, status: string} | null} */
@@ -47,12 +58,36 @@
         return node;
     }
 
-    /** Set a field; an empty optional value removes the key, so the YAML stays minimal. */
-    function setAt(path, value) {
-        var parent = getAt(path.slice(0, -1));
+    /**
+     * Set a field; an empty optional value removes the key, so the YAML stays minimal (`keepFalse`: false is a value,
+     * as an on/off switch's off). A missing map on the way is created (settings, a loop, the input); one left empty
+     * by a removal goes.
+     */
+    function setAt(path, value, keepFalse) {
         var key = path[path.length - 1];
+        var empty = value === '' || value === undefined || (value === false && !keepFalse);
+        var parent = getAt(path.slice(0, -1));
+        if (!parent && !empty && doc && doc.def) {
+            parent = doc.def;
+            for (var i = 0; i < path.length - 1; i++) {
+                if (parent[path[i]] === undefined || parent[path[i]] === null) { parent[path[i]] = {}; }
+                parent = parent[path[i]];
+            }
+        }
         if (!parent) { return; }
-        if ((value === '' || value === false || value === undefined) && key !== 'id' && key !== 'title') { delete parent[key]; } else { parent[key] = value; }
+        if (empty && key !== 'id' && key !== 'title') { delete parent[key]; pruneEmpty(path.slice(0, -1)); } else { parent[key] = value; }
+    }
+
+    /** Maps left without keys by a removal go, up to the first that holds something (never a list entry or the process). */
+    function pruneEmpty(path) {
+        for (var p = path; p.length; p = p.slice(0, -1)) {
+            var node = getAt(p);
+            if (!node || typeof node !== 'object' || Array.isArray(node) || Object.keys(node).length) { return; }
+            if (typeof p[p.length - 1] === 'number') { return; }
+            var owner = getAt(p.slice(0, -1));
+            if (!owner || Array.isArray(owner)) { return; }
+            delete owner[p[p.length - 1]];
+        }
     }
 
     /** An id not used among `items` yet: base, base2, base3, … */
@@ -78,19 +113,82 @@
 
     // ---- Rendering ----------------------------------------------------------
 
+    function itemHtml(p) {
+        return '<li class="item' + (p.id === selected ? ' selected' : '') + '" data-id="' + esc(p.id) + '">'
+            + '<span class="item-name">' + esc(p.name) + '</span>'
+            + '<span class="item-id">' + esc(p.id) + '</span>'
+            + (p.id === currentProcess ? '<span class="badge" title="The active quest follows this process">current</span>' : '')
+            + (p.valid ? '' : '<span class="badge error" title="' + p.errorCount + ' problem(s)">invalid</span>')
+            + '</li>';
+    }
+
+    function categoriesOf(p) { return p.categories && p.categories.length ? p.categories : ['other']; }
+
+    /** The processes the filter lets through: one of their categories shown, the text in id, name, summary or group. */
+    function filtered() {
+        var needle = listView.text.trim().toLowerCase();
+        return processes.filter(function (p) {
+            if (!categoriesOf(p).some(function (c) { return listView.hidden.indexOf(c) < 0; })) { return false; }
+            if (!needle) { return true; }
+            return [p.id, p.name, p.summary, p.group].some(function (x) { return String(x || '').toLowerCase().indexOf(needle) >= 0; });
+        });
+    }
+
+    /** In the chosen order: manual keeps the stored order the host sends. */
+    function sorted(list) {
+        var name = function (p) { return String(p.name || p.id).toLowerCase(); };
+        var cmp = function (a, b) { return a < b ? -1 : a > b ? 1 : 0; };
+        var out = list.slice();
+        if (listView.sort === 'name') { out.sort(function (a, b) { return cmp(name(a), name(b)); }); }
+        if (listView.sort === 'category') {
+            var rank = function (p) {
+                var known = (window.TomProcessPicker && window.TomProcessPicker.categories) || [];
+                var i = known.indexOf(categoriesOf(p)[0]);
+                return i < 0 ? known.length : i;
+            };
+            out.sort(function (a, b) { return rank(a) - rank(b) || cmp(name(a), name(b)); });
+        }
+        if (listView.sort === 'changed') { out.sort(function (a, b) { return (b.changed || 0) - (a.changed || 0) || cmp(name(a), name(b)); }); }
+        return out;
+    }
+
+    /** The category checkboxes of the filter: every category a process has. */
+    function renderFilter() {
+        var box = document.getElementById('list-filter-categories');
+        if (!box) { return; }
+        var known = (window.TomProcessPicker && window.TomProcessPicker.categories) || [];
+        var all = [];
+        processes.forEach(function (p) { categoriesOf(p).forEach(function (c) { if (all.indexOf(c) < 0) { all.push(c); } }); });
+        all.sort(function (a, b) {
+            var ia = known.indexOf(a), ib = known.indexOf(b);
+            return (ia < 0 ? 1e6 : ia) - (ib < 0 ? 1e6 : ib) || (a < b ? -1 : a > b ? 1 : 0);
+        });
+        box.innerHTML = all.map(function (c) {
+            return '<label class="check"><input type="checkbox" data-filter-category="' + esc(c) + '"' + (listView.hidden.indexOf(c) < 0 ? ' checked' : '') + '> ' + esc(c) + '</label>';
+        }).join('');
+        var sort = /** @type {HTMLSelectElement|null} */ (document.getElementById('list-sort'));
+        if (sort) { sort.value = listView.sort; }
+        var group = /** @type {HTMLInputElement|null} */ (document.getElementById('list-group'));
+        if (group) { group.checked = listView.group; }
+        var textEl = /** @type {HTMLInputElement|null} */ (document.getElementById('list-filter-text'));
+        if (textEl && textEl.value !== listView.text) { textEl.value = listView.text; }
+    }
+
     function renderList() {
-        listEl.innerHTML = processes.map(function (p) {
-            return '<li class="item' + (p.id === selected ? ' selected' : '') + '" data-id="' + esc(p.id) + '">'
-                + '<span class="item-name">' + esc(p.name) + '</span>'
-                + '<span class="item-id">' + esc(p.id) + '</span>'
-                + (p.id === currentProcess ? '<span class="badge" title="The active quest follows this process">current</span>' : '')
-                + (p.valid ? '' : '<span class="badge error" title="' + p.errorCount + ' problem(s)">invalid</span>')
-                + '</li>';
-        }).join('') || '<li class="muted">No processes yet.</li>';
-        // The move buttons follow the selection: off at the list's ends and without one.
+        var shown = sorted(filtered());
+        var picker = window.TomProcessPicker;
+        listEl.innerHTML = listView.group && picker
+            ? picker.html(picker.tree(shown), itemHtml, { open: listView.folded, empty: processes.length ? 'No process passes the filter.' : 'No processes yet.' })
+            : shown.map(itemHtml).join('') || '<li class="muted">' + (processes.length ? 'No process passes the filter.' : 'No processes yet.') + '</li>';
+        // Up / Down: only in the manual order, which they change; off at the list's ends and without a selection.
+        var manual = listView.sort === 'manual';
         var at = processes.map(function (p) { return p.id; }).indexOf(selected);
-        /** @type {HTMLButtonElement} */ (document.getElementById('btn-move-up')).disabled = at <= 0;
-        /** @type {HTMLButtonElement} */ (document.getElementById('btn-move-down')).disabled = at < 0 || at >= processes.length - 1;
+        var up = /** @type {HTMLButtonElement} */ (document.getElementById('btn-move-up'));
+        var down = /** @type {HTMLButtonElement} */ (document.getElementById('btn-move-down'));
+        up.hidden = !manual;
+        down.hidden = !manual;
+        up.disabled = !manual || at <= 0;
+        down.disabled = !manual || at < 0 || at >= processes.length - 1;
     }
 
     function roleSelect(path, value) {
@@ -214,7 +312,8 @@
             + '<label class="io-map">decided by <select data-path="' + path + '.decision.mode">' + modes.map(function (m) {
                 return '<option value="' + m[0] + '"' + (m[0] === (d.mode || 'user') ? ' selected' : '') + '>' + esc(m[1]) + '</option>';
             }).join('') + '</select></label>'
-            + '<button class="icon" data-op="remove-decision" data-path="' + path + '" title="No decision step any more"><span class="codicon codicon-trash"></span></button>';
+            + '<button class="icon" data-op="remove-decision" data-path="' + path + '" title="No decision step any more"><span class="codicon codicon-trash"></span></button>'
+            + ((d.mode || 'user') === 'user' ? decidedByHtml(path + '.decision', d) : '');
         (d.targets || []).forEach(function (t, k) {
             var tp = path + '.decision.targets.' + k;
             var value = t.to || '';
@@ -387,16 +486,18 @@
                 : '')
             + (kind === 'step' || kind === 'substep' ? moveButtons(path, index, count, true) : '')
             + (kind === 'post-gate' ? '<span class="card-ops"><button class="icon" data-op="remove-postgate" data-path="' + path + '" title="Remove the post-gate step"><span class="codicon codicon-trash"></span></button></span>' : '')
+            + (kind === 'gate' ? '<span class="card-ops"><button class="icon" data-op="remove-gate" data-path="' + path + '" title="Remove the gate (the post-gate step needs it: remove that first)"><span class="codicon codicon-trash"></span></button></span>' : '')
             + '</div>'
             + description(path, step.description, 2)
             + promptField(path, step.prompt)
             + sessionFields(path, step.session)
             + (kind === 'step' || kind === 'post-gate' ? conditionFields(path, step, 'step') : '')
-            + (kind === 'gate' ? onFailField(path, step, phaseStepsList || []) : '')
+            + (kind === 'gate' ? onFailField(path, step, phaseStepsList || []) + decidedByHtml(path, step) : '')
             + processListsBlock(path, step)
             + documentsBlock(path, step)
             + (kind !== 'substep' ? followUpsBlock(path, step, 'step') : '')
-            + (kind === 'step' && !(step.substeps && step.substeps.length) ? decisionBlock(path, step) : '');
+            + (kind === 'step' && !(step.substeps && step.substeps.length) ? decisionBlock(path, step) : '')
+            + (kind === 'step' && !(step.substeps && step.substeps.length) && !step.decision && !step.goto ? loopBlock(path, step) : '');
         if (kind !== 'substep') {
             var subs = step.substeps || [];
             if (subs.length) {
@@ -488,9 +589,10 @@
             + nextBlock(path, phase, i)
             + '<div class="steps">' + steps.map(function (s, k) { return stepCard(s, path + '.steps.' + k, 'step', k, steps.length); }).join('') + '</div>'
             + '<button class="add" data-op="add-step" data-path="' + path + '"><span class="codicon codicon-add"></span> step</button>'
-            + stepCard(phase.gate || { id: '' }, path + '.gate', 'gate', 0, 1, steps)
+            + (phase.gate ? stepCard(phase.gate, path + '.gate', 'gate', 0, 1, steps)
+                : '<button class="add" data-op="add-gate" data-path="' + path + '"><span class="codicon codicon-add"></span> quality gate (without one the phase ends after its last step)</button>')
             + (phase.postGate ? stepCard(phase.postGate, path + '.postGate', 'post-gate', 0, 1)
-                : '<button class="add" data-op="add-postgate" data-path="' + path + '"><span class="codicon codicon-add"></span> post-gate step (todos after the gate passed)</button>')
+                : phase.gate ? '<button class="add" data-op="add-postgate" data-path="' + path + '"><span class="codicon codicon-add"></span> post-gate step (todos after the gate passed)</button>' : '')
             + '</details>';
     }
 
@@ -508,10 +610,16 @@
     }
 
     function errorsHtml() {
-        if (!doc || !doc.errors.length) { return '<div id="errors"></div>'; }
-        return '<div id="errors" class="errors"><div class="errors-title">' + doc.errors.length + ' problem(s) — fix them to save:</div><ul>'
+        var notes = (doc && doc.notes) || [];
+        var notesHtml = notes.length
+            ? '<div class="notes"><div class="notes-title">' + notes.length + ' note(s) — they do not stop a save:</div><ul>'
+                + notes.map(function (n) { return '<li class="note-' + esc(n.severity) + '"><span class="severity">' + esc(n.severity) + '</span> <code>' + esc(n.path || '(root)') + '</code> ' + esc(n.message) + '</li>'; }).join('')
+                + '</ul></div>'
+            : '';
+        if (!doc || !doc.errors.length) { return '<div id="errors">' + notesHtml + '</div>'; }
+        return '<div id="errors"><div class="errors"><div class="errors-title">' + doc.errors.length + ' problem(s) — fix them to save:</div><ul>'
             + doc.errors.map(function (e) { return '<li><code>' + esc(e.path || '(root)') + '</code> ' + esc(e.message) + '</li>'; }).join('')
-            + '</ul></div>';
+            + '</ul></div>' + notesHtml + '</div>';
     }
 
     function updateHead() {
@@ -571,6 +679,9 @@
             + '<div class="card-head top">' + '<label>Name ' + text('name', def.name, 'display name', 'name') + '</label>'
             + '<label class="grow">Summary ' + text('summary', def.summary, 'one line', 'summary') + '</label></div>'
             + '<div class="card-head top process-session"><label>Session of every prompt</label>' + sessionFields('', def.session) + '</div>'
+            + purposeHtml(def)
+            + settingsHtml(def)
+            + guidelinesHtml(def)
             + ioSection('inputs', def.inputs)
             + ioSection('outputs', def.outputs)
             + '<div class="section-title">Run parameters <span class="muted">— the custom chat variables a run of this process keeps (e.g. design, design-mode); Reset Process in the PROCESS view clears them</span></div>'
@@ -578,10 +689,134 @@
             + followUpsBlock('', def, 'process (its last phase)')
             + '<div class="section-title">Description <span class="muted">(' + esc(doc.files ? doc.files.description.split(/[\\/]/).pop() : '') + ', Markdown)</span></div>'
             + '<textarea id="process-description" rows="8" placeholder="What this process is for and how it is worked through.">' + esc(doc.description) + '</textarea>'
-            + '<div class="section-title">Phases <span class="muted">— each ends with a quality gate; an optional post-gate step holds the todos done before the next phase</span></div>'
+            + '<div class="section-title">Phases <span class="muted">— a phase may end with a quality gate; a post-gate step after it holds the todos done before the next phase</span></div>'
             + def.phases.map(function (p, i) { return phaseCard(p, i, def.phases.length); }).join('')
             + '<button class="add" data-op="add-phase"><span class="codicon codicon-add"></span> phase</button>';
         updateErrors();
+    }
+
+
+    // ---- The process's purpose, settings and guidelines (collab_execution part categories) -------------------
+
+    function opt(value, label, current) {
+        return '<option value="' + esc(value) + '"' + (String(current === undefined || current === null ? '' : current) === String(value) ? ' selected' : '') + '>' + esc(label) + '</option>';
+    }
+
+    /** Categories (multi), group (with the names in use), input kind and template, revisioning mode (one or several). */
+    function purposeHtml(def) {
+        var cats = (meta.categories || []).slice();
+        (def.categories || []).forEach(function (c) { if (cats.indexOf(c) < 0) { cats.push(c); } });
+        var own = def.categories || [];
+        var groups = [];
+        processes.forEach(function (p) { if (p.group && groups.indexOf(p.group) < 0) { groups.push(p.group); } });
+        var kind = def.input && def.input.kind ? def.input.kind : '';
+        var modes = Array.isArray(def.revisioning_mode) ? def.revisioning_mode : def.revisioning_mode ? [def.revisioning_mode] : [];
+        return '<div class="section-title">Purpose <span class="muted">— who may pick the process; none ticked: other</span></div>'
+            + '<div class="purpose">'
+            + '<div class="categories" title="What the process is for">' + cats.map(function (c) {
+                return '<label class="check"><input type="checkbox" data-category="' + esc(c) + '"' + (own.indexOf(c) >= 0 ? ' checked' : '') + '> ' + esc(c) + '</label>';
+            }).join('') + '</div>'
+            + '<label>Group <input type="text" data-path="group" list="process-groups" value="' + esc(def.group || '') + '" placeholder="the author\'s group within a category"></label>'
+            + '<datalist id="process-groups">' + groups.sort().map(function (g) { return '<option value="' + esc(g) + '">'; }).join('') + '</datalist>'
+            + '<label title="What a queued run of the process works on; its type">Input <select data-input-kind="1">'
+            + opt('', 'prompt (default)', kind) + (meta.inputKinds || []).filter(function (k) { return k !== 'prompt'; }).map(function (k) { return opt(k, k, kind); }).join('')
+            + '</select></label>'
+            + (kind ? '<label>Input template ' + text('input.template', def.input.template, 'template id', 'input-template') + '</label>' : '')
+            + '<span class="modes" title="Only on a todo-execution process">Revisioning mode ' + (meta.revisioningModes || []).map(function (m) {
+                return '<label class="check"><input type="checkbox" data-mode="' + esc(m) + '"' + (modes.indexOf(m) >= 0 ? ' checked' : '') + '> ' + esc(m) + '</label>';
+            }).join('') + '</span>'
+            + '</div>';
+    }
+
+    /** A switch that may be unset, true or false. */
+    function triSelect(path, value, title) {
+        var current = value === true ? 'true' : value === false ? 'false' : '';
+        return '<select data-path="' + path + '" data-kind="tri" title="' + esc(title) + '">' + opt('', '— unset —', current) + opt('true', 'on', current) + opt('false', 'off', current) + '</select>';
+    }
+
+    /** The built-in mechanisms' switches the process sets while its items run (utils/processSettings.ts). */
+    function settingsHtml(def) {
+        var st = def.settings || {};
+        var hb = st.heartbeat || {};
+        var wc = st.whatChanged || {};
+        return '<details class="proc-lists settings-block"' + (def.settings ? ' open' : '') + '><summary>Settings <span class="muted">— switched at run level while its items run, restored afterwards</span></summary><div class="proc-list settings">'
+            + '<label>Review <select data-path="settings.review">' + opt('', '— unset —', st.review) + ['review', 'no_review', 'default'].map(function (v) { return opt(v, v, st.review); }).join('') + '</select></label>'
+            + '<label>Leases <select data-path="settings.leases">' + opt('', '— unset —', st.leases) + opt('on', 'on', st.leases) + opt('off', 'off', st.leases) + '</select></label>'
+            + '<label>Automatic merge ' + triSelect('settings.branches.autoMerge', st.branches && st.branches.autoMerge, 'The merge todo or item appended automatically') + '</label>'
+            + '<label>Release master\'s quiet check <input type="number" min="0" class="max" data-path="settings.releaseMaster.quietCheckMinutes" data-kind="int" value="' + esc(st.releaseMaster && st.releaseMaster.quietCheckMinutes !== undefined ? st.releaseMaster.quietCheckMinutes : '') + '" placeholder="min, 0 off"></label>'
+            + '<div class="what-changed"><span class="muted">What-changed prompts:</span> ' + (meta.whatChanged || []).map(function (k) {
+                return '<label>' + esc(k) + ' ' + triSelect('settings.whatChanged.' + k, wc[k], 'The what-changed switch ' + k) + '</label>';
+            }).join('') + '</div>'
+            + '<div class="heartbeat"><span class="muted">Heartbeat entries:</span> ' + Object.keys(hb).map(function (time) {
+                return '<span class="hb-entry"><input type="text" class="hb-time" data-hb-time="' + esc(time) + '" value="' + esc(time) + '" placeholder="HH:MM">'
+                    + '<label class="check"><input type="checkbox" data-hb-enabled="' + esc(time) + '"' + (hb[time] ? ' checked' : '') + '> enabled</label>'
+                    + '<button class="icon" data-op="remove-heartbeat" data-key="' + esc(time) + '" title="Remove"><span class="codicon codicon-trash"></span></button></span>';
+            }).join('') + '<button class="add" data-op="add-heartbeat"><span class="codicon codicon-add"></span> entry</button></div>'
+            + '</div></details>';
+    }
+
+    /** The process types whose prompts this process runs: its own, and those of the processes its loops run. */
+    function guidelineTypesOf(def) {
+        var own = { 'release-todo': 'release', group: 'group', todo: 'todo', prompt: 'prompt' }[(def.input && def.input.kind) || 'prompt'];
+        var types = own ? [own] : [];
+        (def.phases || []).forEach(function (ph) {
+            (ph.steps || []).forEach(function (st) {
+                if (!st.loop) { return; }
+                if (st.loop.over === 'groups') { types.push('group', 'todo'); }
+                if (st.loop.over === 'todos') { types.push('todo'); }
+            });
+        });
+        Object.keys(def.guidelines || {}).forEach(function (t) { types.push(t); });
+        return (meta.guidelineTypes || ['release', 'group', 'todo', 'prompt']).filter(function (t) { return types.indexOf(t) >= 0; });
+    }
+
+    /** The aspect picker's view of one process type's choices (its own level only). */
+    function guidelineView(type) {
+        var picker = window.TomAspectPicker;
+        if (!picker || !meta.aspects) { return null; }
+        return picker.view(meta.aspects, { item: (doc.def.guidelines || {})[type] }, 'item');
+    }
+
+    function guidelinesHtml(def) {
+        var types = guidelineTypesOf(def);
+        var rows = types.map(function (type) {
+            var choices = (def.guidelines || {})[type] || {};
+            var textValue = Object.keys(choices).map(function (a) { var v = choices[a]; return a + ': ' + (Array.isArray(v) ? v.join(', ') : v); }).join(' · ') || 'none';
+            var v = guidelineView(type);
+            return '<div class="guidelines-row" data-guidelines-row="' + esc(type) + '"><span class="kind">' + esc(type) + '</span> '
+                + (v ? window.TomAspectPicker.buttonHtml(v, { title: 'Guidelines of the ' + type + ' prompts', attrs: { 'data-guidelines-type': type } }) : '')
+                + '<span class="tom-aspect-text">' + esc(textValue) + '</span></div>';
+        }).join('');
+        return '<div class="section-title">Guidelines <span class="muted">— per process type the process runs, the aspect choices its prompts get</span></div>'
+            + '<div class="guidelines">' + (rows || '<span class="muted">No process type yet.</span>') + '</div>';
+    }
+
+    /** decidedBy with userFirst and deputy, on a gate (`path` the gate) or a user-mode decision (`path` its decision block). */
+    function decidedByHtml(path, node) {
+        node = node || {};
+        var user = node.decidedBy === 'user';
+        return '<span class="decided-by">'
+            + '<label title="Who passes it: the user only, or an agent (the default)">decided by <select data-path="' + path + '.decidedBy">'
+            + opt('', 'an agent (default)', node.decidedBy) + opt('agent', 'an agent', node.decidedBy) + opt('user', 'the user only', node.decidedBy) + '</select></label>'
+            + '<label title="With an agent: the minutes the user has first">user first <select data-path="' + path + '.userFirst" data-kind="int"' + (user ? ' disabled' : '') + '>'
+            + opt('', '—', node.userFirst) + (meta.userFirstMinutes || []).map(function (m) { return opt(m, m + ' min', node.userFirst); }).join('') + '</select></label>'
+            + '<label title="With an agent: who decides for the user">deputy <select data-path="' + path + '.deputy"' + (user ? ' disabled' : '') + '>'
+            + opt('', 'judge (default)', node.deputy) + (meta.deputies || []).map(function (d) { return opt(d, d, node.deputy); }).join('') + '</select></label>'
+            + '</span>';
+    }
+
+    /** A loop step: the process it runs on each group of the release todo or each todo of the group. */
+    function loopBlock(path, step) {
+        var loop = step.loop || {};
+        var want = loop.over === 'groups' ? 'group' : loop.over === 'todos' ? 'todo' : '';
+        var choices = processes.filter(function (p) { return !want || p.input === want; });
+        if (loop.process && !choices.some(function (p) { return p.id === loop.process; })) { choices = choices.concat([{ id: loop.process, name: loop.process + ' (not a ' + want + ' process)' }]); }
+        return '<details class="proc-lists loop-block"' + (step.loop ? ' open' : '') + '><summary>Loop step' + (step.loop ? ' — over ' + esc(loop.over || '?') + ': ' + esc(loop.process || '?') : '') + '</summary><div class="proc-list">'
+            + '<div class="note">Runs a process on each group of the input release todo (in a release-todo process) or each todo of the input group (in a group process); it has no prompt of its own.</div>'
+            + '<label>over <select data-path="' + path + '.loop.over">' + opt('', '— no loop —', loop.over) + opt('groups', 'groups', loop.over) + opt('todos', 'todos', loop.over) + '</select></label>'
+            + (step.loop ? '<label>process <select data-path="' + path + '.loop.process">' + opt('', '— choose —', loop.process) + choices.map(function (p) { return opt(p.id, p.name || p.id, loop.process); }).join('') + '</select></label>'
+                + '<input type="number" min="1" class="max" data-path="' + path + '.loop.maxIterations" data-kind="int" value="' + esc(loop.maxIterations || '') + '" placeholder="max" title="At most this many members (default: three times those at the start)">' : '')
+            + '</div></details>';
     }
 
     // ---- Operations ---------------------------------------------------------
@@ -612,6 +847,24 @@
             case 'remove-postgate':
                 delete getAt(path.slice(0, -1)).postGate;
                 break;
+            case 'add-gate':
+                node.gate = { id: freshId('gate', phaseNodes(node)), name: 'Quality gate' };
+                break;
+            case 'remove-gate': {
+                var gatePhase = getAt(path.slice(0, -1));
+                if (gatePhase.postGate) { return; }
+                delete gatePhase.gate;
+                break;
+            }
+            case 'add-heartbeat': {
+                def.settings = def.settings || {};
+                def.settings.heartbeat = def.settings.heartbeat || {};
+                var slot = 12 * 60;
+                var hhmm = function (m) { return String(Math.floor(m / 60) % 24).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
+                while (def.settings.heartbeat[hhmm(slot)] !== undefined) { slot += 60; }
+                def.settings.heartbeat[hhmm(slot)] = true;
+                break;
+            }
             case 'add-entry': {
                 // The list may not exist yet: its owner is the step (the process itself for its follow-ups).
                 var ownerNode = path.length === 1 ? def : getAt(path.slice(0, -1));
@@ -720,10 +973,16 @@
             return;
         }
         if (t.id === 'process-description') { doc.description = t.value; changed(); return; }
+        if (onPurposeField(t)) { return; }
         if (t.dataset && (t.dataset.condMode !== undefined || t.dataset.condTest !== undefined)) { onCondition(t); return; }
         var p = t.dataset && t.dataset.path;
         if (!p) { return; }
         var kind = t.dataset.kind;
+        if (kind === 'tri') {
+            setAt(parsePath(p), t.value === '' ? '' : t.value === 'true', true);
+            changed();
+            return;
+        }
         var value = kind === 'bool' ? t.checked : kind === 'int' ? (t.value === '' ? '' : Number(t.value))
             : kind === 'list' ? t.value.split(',').map(function (x) { return x.trim(); }).filter(Boolean)
                 : kind === 'kv' ? kvValue(t.value) : t.value;
@@ -753,7 +1012,34 @@
             renderMain();
             return;
         }
+        // A loop without `over` is no loop; another `over` takes another kind of process.
+        if (/\.loop\.over$/.test(p)) {
+            var stepNode = getAt(parsePath(p).slice(0, -2));
+            if (stepNode) {
+                if (value === '') { delete stepNode.loop; } else { stepNode.loop = stepNode.loop || {}; if (stepNode.loop.over !== value) { delete stepNode.loop.process; } stepNode.loop.over = value; }
+            }
+            changed();
+            renderMain();
+            return;
+        }
         setAt(parsePath(p), value);
+        // Only a decision in user mode says who decides it: another mode drops the keys.
+        if (/\.decision\.mode$/.test(p)) {
+            var decision = getAt(parsePath(p).slice(0, -1));
+            if (decision && value !== 'user') { delete decision.decidedBy; delete decision.userFirst; delete decision.deputy; }
+            changed();
+            renderMain();
+            return;
+        }
+        // The user only: no agent and no deputy, so their keys go.
+        if (/decidedBy$/.test(p)) {
+            var decided = getAt(parsePath(p).slice(0, -1));
+            if (decided && value === 'user') { delete decided.userFirst; delete decided.deputy; }
+            changed();
+            renderMain();
+            return;
+        }
+        if (p === 'group' || /^input\./.test(p)) { changed(); return; }
         // A follow-up's other process or phase: the phase and step it named belong to the old one.
         if (/followUps\.\d+\.(process|phase)$/.test(p)) {
             var fu = getAt(parsePath(p).slice(0, -1));
@@ -780,6 +1066,44 @@
             if (title) { title.textContent = 'Phase ' + (Number(phase.getAttribute('data-phase')) + 1) + (t.value ? ': ' + t.value : ''); }
         }
         changed();
+    }
+
+    /** The purpose fields that are no plain path: categories, the input kind, the modes, the heartbeat entries. True when handled. */
+    function onPurposeField(t) {
+        var def = doc.def;
+        var d = t.dataset || {};
+        if (d.category !== undefined) {
+            var known = (meta.categories || []).slice();
+            var now = (def.categories || []).filter(function (c) { return c !== d.category; });
+            if (t.checked) { now.push(d.category); }
+            now.sort(function (a, b) { var ia = known.indexOf(a), ib = known.indexOf(b); return (ia < 0 ? 1e6 : ia) - (ib < 0 ? 1e6 : ib) || (a < b ? -1 : 1); });
+            if (now.length) { def.categories = now; } else { delete def.categories; }
+        } else if (d.inputKind !== undefined) {
+            if (t.value) {
+                var template = def.input && def.input.template;
+                def.input = { kind: t.value };
+                if (template) { def.input.template = template; }
+            } else { delete def.input; }
+        } else if (d.mode !== undefined) {
+            var order = meta.revisioningModes || [];
+            var modes = (Array.isArray(def.revisioning_mode) ? def.revisioning_mode : def.revisioning_mode ? [def.revisioning_mode] : []).filter(function (m) { return m !== d.mode; });
+            if (t.checked) { modes.push(d.mode); }
+            modes.sort(function (a, b) { return order.indexOf(a) - order.indexOf(b); });
+            if (modes.length === 0) { delete def.revisioning_mode; } else { def.revisioning_mode = modes.length === 1 ? modes[0] : modes; }
+        } else if (d.hbEnabled !== undefined) {
+            def.settings.heartbeat[d.hbEnabled] = t.checked;
+        } else if (d.hbTime !== undefined) {
+            var hb = def.settings.heartbeat;
+            if (t.value === d.hbTime || hb[t.value] !== undefined) { return true; }
+            var renamed = {};
+            Object.keys(hb).forEach(function (k) { renamed[k === d.hbTime ? t.value : k] = hb[k]; });
+            def.settings.heartbeat = renamed;
+        } else {
+            return false;
+        }
+        changed();
+        renderMain();
+        return true;
     }
 
     /** `name: text` lines as a mapping ('' when none): a follow-up's call context. */
@@ -817,10 +1141,33 @@
         renderMain();
     }
 
-    mainEl.addEventListener('input', onField);
+    /** The aspect picker of one process type's guidelines; a choice is written into the definition. */
+    function openGuidelines(btn, type) {
+        var v = guidelineView(type);
+        if (!v) { return; }
+        window.TomAspectPicker.open(btn, v, {
+            title: 'Guidelines — the ' + type + ' prompts of ' + doc.id,
+            onChoose: function (section, value) {
+                var def = doc.def;
+                def.guidelines = def.guidelines || {};
+                def.guidelines[type] = def.guidelines[type] || {};
+                if (value === '' || (Array.isArray(value) && !value.length)) { delete def.guidelines[type][section]; } else { def.guidelines[type][section] = value; }
+                pruneEmpty(['guidelines', type]);
+                changed();
+                renderMain();
+            },
+        });
+    }
+
+    mainEl.addEventListener('input', function (e) {
+        // A heartbeat entry's time is renamed when the field is left, not on each key.
+        var t = /** @type {HTMLElement} */ (e.target);
+        if (t && t.dataset && t.dataset.hbTime !== undefined) { return; }
+        onField(e);
+    });
     mainEl.addEventListener('change', function (e) {
         var t = /** @type {HTMLElement} */ (e.target);
-        if (t && (t.tagName === 'SELECT' || /** @type {HTMLInputElement} */ (t).type === 'checkbox' || t.dataset.kind === 'list')) { onField(e); }
+        if (t && (t.tagName === 'SELECT' || /** @type {HTMLInputElement} */ (t).type === 'checkbox' || t.dataset.kind === 'list' || t.dataset.hbTime !== undefined)) { onField(e); }
     });
     mainEl.addEventListener('toggle', function (e) {
         var d = /** @type {HTMLDetailsElement} */ (e.target);
@@ -829,7 +1176,14 @@
     mainEl.addEventListener('click', function (e) {
         var target = /** @type {HTMLElement} */ (e.target);
         var btn = target && target.closest ? /** @type {HTMLButtonElement|null} */ (target.closest('button')) : null;
+        if (btn && btn.dataset.guidelinesType && doc && doc.def) { e.preventDefault(); openGuidelines(btn, btn.dataset.guidelinesType); return; }
         if (!btn || btn.disabled || !btn.dataset.op) { return; }
+        if (btn.dataset.op === 'remove-heartbeat') {
+            e.preventDefault();
+            var beats = doc && doc.def && doc.def.settings && doc.def.settings.heartbeat;
+            if (beats) { delete beats[btn.dataset.key || '']; pruneEmpty(['settings', 'heartbeat']); changed(); renderMain(); }
+            return;
+        }
         e.preventDefault();
         var name = btn.dataset.op;
         if (name === 'save') { save(); return; }
@@ -849,6 +1203,35 @@
         if (!item || !item.dataset.id || (doc && item.dataset.id === doc.id)) { return; }
         post({ type: 'select', id: item.dataset.id, dirty: !!(doc && doc.dirty), definition: doc && doc.def, description: doc && doc.description });
     });
+    // The list's view: sort, grouping, the filter text and categories; kept in the webview state.
+    var listTools = document.getElementById('list-tools');
+    if (listTools) {
+        listTools.addEventListener('change', function (e) {
+            var t = /** @type {HTMLInputElement} */ (e.target);
+            if (t.id === 'list-sort') { listView.sort = t.value; }
+            else if (t.id === 'list-group') { listView.group = t.checked; }
+            else if (t.dataset && t.dataset.filterCategory !== undefined) {
+                var c = t.dataset.filterCategory;
+                listView.hidden = listView.hidden.filter(function (x) { return x !== c; });
+                if (!t.checked) { listView.hidden.push(c); }
+            } else { return; }
+            keepListView();
+            renderList();
+        });
+        listTools.addEventListener('input', function (e) {
+            var t = /** @type {HTMLInputElement} */ (e.target);
+            if (t.id !== 'list-filter-text') { return; }
+            listView.text = t.value;
+            keepListView();
+            renderList();
+        });
+    }
+    listEl.addEventListener('toggle', function (e) {
+        var d = /** @type {HTMLDetailsElement} */ (e.target);
+        if (!d || !d.classList || !d.classList.contains('tom-pp-section')) { return; }
+        listView.folded[d.getAttribute('data-section') || ''] = d.open;
+        keepListView();
+    }, true);
     /** @type {HTMLElement} */ (document.getElementById('btn-new')).addEventListener('click', function () { post({ type: 'create' }); });
     /** @type {HTMLElement} */ (document.getElementById('btn-copy')).addEventListener('click', function () { post({ type: 'copy', id: selected }); });
     // Up / Down: the selected process moves one place in the list (the host stores the order and sends the list again).
@@ -866,13 +1249,15 @@
                 processes = msg.processes;
                 roles = msg.roles;
                 currentProcess = msg.currentProcess;
+                meta = msg.meta || {};
                 if (msg.selected && !doc) { selected = msg.selected; }
+                renderFilter();
                 renderList();
                 break;
             case 'load':
                 selected = msg.id;
                 folded = {};
-                doc = { id: msg.id, def: msg.definition ? JSON.parse(JSON.stringify(msg.definition)) : null, description: msg.description || '', errors: msg.errors || [], files: msg.files, dirty: false, status: '' };
+                doc = { id: msg.id, def: msg.definition ? JSON.parse(JSON.stringify(msg.definition)) : null, description: msg.description || '', errors: msg.errors || [], notes: msg.notes || [], files: msg.files, dirty: false, status: '' };
                 renderList();
                 renderMain();
                 break;
@@ -890,7 +1275,7 @@
                 break;
             }
             case 'validation':
-                if (doc) { doc.errors = msg.errors || []; updateErrors(); }
+                if (doc) { doc.errors = msg.errors || []; doc.notes = msg.notes || []; updateErrors(); }
                 break;
             case 'saved':
                 if (!doc) { break; }

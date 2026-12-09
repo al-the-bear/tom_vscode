@@ -56,7 +56,13 @@ function readText(file: string): string {
 }
 
 /** A definition to start a new process from: one phase, one step, its gate. */
-export function starterDefinition(id: string, name?: string): ProcessDefinition {
+/** What a new process starts from: a phase with a step and a gate, or one prompt (one phase, one step, no gate). */
+export type ProcessTemplate = 'standard' | 'single-prompt';
+
+export function starterDefinition(id: string, name?: string, template: ProcessTemplate = 'standard'): ProcessDefinition {
+    if (template === 'single-prompt') {
+        return { id, name: name || id, summary: '', phases: [{ id: 'do', name: 'Do it', steps: [{ id: 'do', name: 'Do it', prompt: '' }] }] };
+    }
     return {
         id,
         name: name || id,
@@ -133,10 +139,10 @@ export class ProcessRepository {
     }
 
     /** A new process with a starter definition and description. */
-    create(id: string, name?: string): RepositoryResult {
+    create(id: string, name?: string, template: ProcessTemplate = 'standard'): RepositoryResult {
         const problem = this.checkNewId(id);
         if (problem) { return { ok: false, error: problem }; }
-        const def = starterDefinition(id, name);
+        const def = starterDefinition(id, name, template);
         return this.write(def, `# ${def.name}\n\nWhat this process is for, and how it is meant to be worked through.\n`);
     }
 

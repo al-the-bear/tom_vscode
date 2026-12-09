@@ -754,7 +754,7 @@ describe('process-level session', () => {
         assert.match(service, /const error = ensureProcessSession\(store\.activeQuest, session\.spec\);/);
         const editor = readFileSync(join(__dirname, '..', '..', '..', 'src', 'handlers', 'processEditor-handler.ts'), 'utf-8');
         assert.match(editor, /validateProcessDefinition\(def, \{ profileIds(, processOf)?(, \.\.\.\(aspectSections [^)]*\))? \}\)/, 'the editor checks against the window\'s profiles');
-        assert.match(editor, /errors: validateInWindow\(msg\.definition\)\.errors/);
+        assert.match(editor, /const checked = validateInWindow\(msg\.definition\);[\s\S]*?errors: checked\.errors/, 'the validation the page gets is the window\'s');
         assert.equal((editor.match(/const refusal = windowRefusal\(msg\.definition\);/g) ?? []).length, 2, 'both saves refuse an unknown profile');
         assert.match(editor, /case 'pickSession':[\s\S]*?pickDefinitionSession\(/, 'the editor\'s picker edits the definition only');
     });

@@ -23,7 +23,13 @@ export const PROCESSES_LIST_KEY = 'processes';
 import { listRoleNames } from '../utils/roleNames';
 import { WsPaths } from '../utils/workspacePaths';
 import { liveAspectSections } from '../services/aspectGuidelinesStore';
-import { validateProcessDefinition, type ProcessDefinition, type ProcessValidation } from '../utils/processDefinition';
+import * as fs from 'fs';
+import {
+    PROCESS_CATEGORIES, PROCESS_DEPUTIES, PROCESS_INPUT_KINDS, PROCESS_USER_FIRST_MINUTES, REVISIONING_MODES,
+    categoriesOf, inputKindOf, revisioningModesOf, validateProcessDefinition, type ProcessDefinition, type ProcessValidation,
+} from '../utils/processDefinition';
+import { GUIDELINE_PROCESS_TYPES, WHAT_CHANGED_SWITCHES } from '../utils/processSettings';
+import { aspectPickerState } from '../services/aspectPickerState';
 import { loadSendToChatConfig } from '../utils/sendToChatConfig';
 import { pickDefinitionSession } from './sessionPicker';
 
@@ -100,6 +106,9 @@ async function sendList(): Promise<void> {
         // The declared inputs too: a step's subprocesses: / branches: entries fill them.
         processes: list.map((e) => ({
             id: e.id, name: e.definition?.name || e.id, valid: !!e.definition, errorCount: e.errors.length,
+            // What the list sorts, filters and groups by, and the form offers (categories, groups, loop targets).
+            categories: categoriesOf(e.definition), group: e.definition?.group ?? '', summary: e.definition?.summary ?? '',
+            input: inputKindOf(e.definition), modes: revisioningModesOf(e.definition), changed: modifiedAt(e.yamlPath),
             inputs: (e.definition?.inputs ?? []).map((d) => ({ name: d.name, ...(d.kind ? { kind: d.kind } : {}), required: d.required === true, description: d.description ?? '' })),
             // Its phases and their steps: a follow-up names where it continues.
             phases: (e.definition?.phases ?? []).map((ph) => ({
@@ -110,7 +119,25 @@ async function sendList(): Promise<void> {
         roles: listRoleNames(WsPaths.ai('roles')),
         currentProcess: s.state.process,
         selected: selectedId,
+        meta: formMeta(),
     });
+}
+
+/** When the definition file last changed (ms since the epoch; 0 when it cannot be read). */
+function modifiedAt(file: string): number {
+    try { return fs.statSync(file).mtimeMs; } catch { return 0; }
+}
+
+/** What the form offers: the keys' values and the aspect catalogue for the guidelines per process type. */
+function formMeta(): Record<string, unknown> {
+    let aspects: unknown;
+    try { const a = aspectPickerState(); aspects = { sections: a.sections }; } catch { aspects = undefined; }
+    return {
+        categories: PROCESS_CATEGORIES, inputKinds: PROCESS_INPUT_KINDS, revisioningModes: REVISIONING_MODES,
+        deputies: PROCESS_DEPUTIES, userFirstMinutes: PROCESS_USER_FIRST_MINUTES,
+        whatChanged: WHAT_CHANGED_SWITCHES, guidelineTypes: GUIDELINE_PROCESS_TYPES,
+        ...(aspects ? { aspects } : {}),
+    };
 }
 
 async function sendProcess(id: string): Promise<void> {
@@ -125,6 +152,7 @@ async function sendProcess(id: string): Promise<void> {
         definition: entry.definition ?? entry.raw ?? null,
         description: entry.description,
         errors: entry.errors,
+        notes: entry.definition ? validateInWindow(JSON.parse(JSON.stringify(entry.definition))).notes ?? [] : [],
         files: { yaml: entry.yamlPath, description: entry.mdPath },
     });
 }
@@ -170,7 +198,11 @@ async function handle(msg: EditorMessage): Promise<void> {
             break;
         }
         case 'validate':
-            void panel?.webview.postMessage({ type: 'validation', errors: validateInWindow(msg.definition).errors });
+            {
+                // The notes (a gate without decidedBy, an execution process stopping for the user) are shown, not blocking.
+                const checked = validateInWindow(msg.definition);
+                void panel?.webview.postMessage({ type: 'validation', errors: checked.errors, notes: checked.notes ?? [] });
+            }
             break;
         case 'save': {
             if (!msg.definition) { break; }
@@ -203,7 +235,13 @@ async function handle(msg: EditorMessage): Promise<void> {
             const id = await askId('Id of the new process (also its folder name)', '');
             if (!id) { break; }
             const name = await vscode.window.showInputBox({ title: 'New process', prompt: 'Display name', value: id });
-            const result = s.create(id, name || id);
+            if (name === undefined) { break; }
+            const template = await vscode.window.showQuickPick([
+                { label: 'Standard', description: 'a phase with a step and a quality gate', value: 'standard' as const },
+                { label: 'Single prompt', description: 'one phase, one step, no gate', value: 'single-prompt' as const },
+            ], { title: 'New process — template' });
+            if (!template) { break; }
+            const result = s.create(id, name || id, template.value);
             if (!result.ok) { void vscode.window.showErrorMessage(result.error); break; }
             selectedId = id;
             await sendList();
