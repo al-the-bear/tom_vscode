@@ -97,7 +97,8 @@ import { initializeToolDescriptions } from './tools/guideline-tools';
 // Chat Enhancement stores & managers
 import { ChatVariablesStore } from './managers/chatVariablesStore';
 import { ProcessStateStore } from './managers/processStateStore';
-import { createSession, ensureRunDefaultSession, readSession } from './services/agentSdkSessionStore';
+import { createSession, ensureRunDefaultSession, listSessions, readSession } from './services/agentSdkSessionStore';
+import { sessionRun } from './utils/runSessions';
 import { registerProcessView } from './handlers/processPanel-handler';
 import { registerProcessStatus } from './handlers/processStatus-handler';
 import { installProcessMoveMarkers, onSuggestionsDue } from './services/processActionService';
@@ -919,6 +920,12 @@ export async function activate(context: vscode.ExtensionContext) {
     ProcessStateStore.runCreatedHook = (quest, run) => {
         ensureRunDefaultSession(TwoTierMemoryService.instance.agentSdkSessionsFolder(quest), run);
     };
+    // A lane is there while a session (`<session>@<run>`) or a queue setting names it, besides the todo processes'
+    // lanes (02b_rcy1b): both are machine-local, so the store asks for them here.
+    ProcessStateStore.laneSources.push(
+        (quest) => listSessions(TwoTierMemoryService.instance.agentSdkSessionsFolder(quest)).map((r) => sessionRun(r.name)),
+        () => { try { return PromptQueueManager.instance.allRunQueueSettings().map((r) => r.run); } catch { return []; } },
+    );
     registerMemoryPanelCommand(context);
     // The notice after a reconcile brought another host's turns the quest history does not cover.
     registerHistoryRebuildNotice(context);

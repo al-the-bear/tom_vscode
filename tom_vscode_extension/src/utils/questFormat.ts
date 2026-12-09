@@ -22,7 +22,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
-import { isQuestConfigFileName } from './questConfigFiles';
+import { isQuestConfigFileName } from './legacyProcessStateFiles';
 
 /** The files of an old session storage that stay for the quest history's first build. */
 const KEPT_OLD_HISTORY_FILES = new Set(['compacted_history.md', 'history.json', 'history.md']);

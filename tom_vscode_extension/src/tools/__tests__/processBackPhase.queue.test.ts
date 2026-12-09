@@ -58,7 +58,7 @@ import { PromptQueueManager } from '../../managers/promptQueueManager.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { confirmProcessAction, decisionOptionLabels, installProcessMoveMarkers, takeDecisionOption } from '../../services/processActionService.js';
-import { ProcessRepository } from '../../utils/processRepository.js';
+import { laneState } from './_processTestRun.js';
 import { decisionEntriesText } from './_qaJournal.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
@@ -94,7 +94,7 @@ after(() => {
 
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
 const store = (): ProcessStateStore => ProcessStateStore.instance!;
-const stateOf = (run: string) => new ProcessRepository(path.join(WS, '_ai', 'processes'), path.join(WS, '_ai', 'quests')).readState(QUEST, run);
+const stateOf = (run: string) => laneState(QUEST, run);
 // The process decisions of the quest's Q&A journal (decisions.<quest>.md is no file).
 const journal = (): string => { assert.equal(fs.existsSync(path.join(WS, '_ai', 'quests', QUEST, `decisions.${QUEST}.md`)), false); return decisionEntriesText(path.join(WS, '_ai', 'quests', QUEST), QUEST); };
 const where = (run: string): string => { const s = stateOf(run); return `${s.phase}#${s.phaseIteration}/${s.step}#${s.stepIteration}${s.decision ? ' (decision)' : ''}`; };

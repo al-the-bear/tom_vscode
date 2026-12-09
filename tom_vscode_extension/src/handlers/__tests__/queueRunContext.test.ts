@@ -109,8 +109,10 @@ describe('the context of a Prompt Queue tab\'s run', () => {
         assert.match(r2.position, /Build/);
         assert.deepEqual([d.role, r2.role], ['planner', 'builder'], 'the role each step names');
         assert.deepEqual([d.variables.mode, r2.variables.mode], ['fast', 'careful'], 'each run\'s own chat variables');
-        assert.match(r2.stateFile, new RegExp(`process-state\\.${QUEST}\\.r2\\.yaml$`));
-        assert.match(d.stateFile, new RegExp(`process-state\\.${QUEST}\\.yaml$`));
+        // Each lane's position is its todo's `processes` entry: the link opens the todo's file.
+        assert.match(r2.stateFile, new RegExp(`todos\\.${QUEST}\\.todo\\.yaml$`));
+        assert.match(d.stateFile, new RegExp(`todos\\.${QUEST}\\.todo\\.yaml$`));
+        assert.notEqual(store().runOverview('r2').todoId, store().runOverview('default').todoId, 'two todos');
         assert.equal(store().runOverview('r2').variables.step, 'build');
     });
 

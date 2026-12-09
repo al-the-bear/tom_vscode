@@ -50,7 +50,7 @@ const vscodeStub = installVscodeStub({ workspaceFolders: [WS] });
 (vscodeStub.stub.workspace as Record<string, unknown>).workspaceFile = { fsPath: path.join(WS, `${QUEST}.code-workspace`), scheme: 'file' };
 
 import { ChatVariablesStore } from '../../managers/chatVariablesStore.js';
-import { TEST_RUN, useRun } from './_processTestRun.js';
+import { TEST_RUN, useRun, laneState } from './_processTestRun.js';
 import { ProcessStateStore } from '../../managers/processStateStore.js';
 import { TimerEngine } from '../../managers/timerEngine.js';
 import { PromptQueueManager } from '../../managers/promptQueueManager.js';
@@ -58,7 +58,6 @@ import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { decisionOptionLabels, installProcessMoveMarkers, takeDecisionOption } from '../../services/processActionService.js';
 import { checkProcessDraft } from '../process-write-tools.js';
-import { ProcessRepository } from '../../utils/processRepository.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -93,7 +92,7 @@ after(() => {
 
 const store = (): ProcessStateStore => ProcessStateStore.instance!;
 const chat = (): ChatVariablesStore => ChatVariablesStore.instance;
-const stateOf = () => new ProcessRepository(path.join(WS, '_ai', 'processes'), path.join(WS, '_ai', 'quests')).readState(QUEST, TEST_RUN);
+const stateOf = () => laneState(QUEST, TEST_RUN);
 const where = (): string => { const s = stateOf(); return `${s.phase}#${s.phaseIteration}/${s.step}#${s.stepIteration}${s.decision ? ' (decision)' : ''}${s.completed ? ' (finished)' : ''}`; };
 const ok = (r: { ok: boolean }): void => { assert.equal(r.ok, true, JSON.stringify(r)); };
 const EXT = (...p: string[]): string => fs.readFileSync(path.join(EXT_ROOT, ...p), 'utf8');

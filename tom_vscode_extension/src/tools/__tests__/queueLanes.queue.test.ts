@@ -85,8 +85,9 @@ import { PromptQueueManager, type QueuedPrompt } from '../../managers/promptQueu
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { confirmProcessAction, installProcessMoveMarkers } from '../../services/processActionService.js';
-import { ProcessRepository } from '../../utils/processRepository.js';
-import { DEFAULT_RUN } from '../../utils/processRuns.js';
+import { laneState, deleteLanes } from './_processTestRun.js';
+import { listTodoProcesses } from '../../managers/todoProcessPositions.js';
+import { DEFAULT_RUN, isStandardRun } from '../../utils/processRuns.js';
 import { getQueueFolder, readQueueSettings } from '../../storage/queueFileStorage.js';
 import { listQueueImpl, type PromptQueueAccess } from '../prompt-queue-tools.js';
 import { runQueueRemovalDialog, runQueueRemovalPlan, runQueueRemovalRefused } from '../../utils/runQueueRemoval.js';
@@ -128,7 +129,7 @@ type Json = any;
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
 const store = (): ProcessStateStore => ProcessStateStore.instance!;
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
-const stepIn = (run: string): string => new ProcessRepository(path.join(WS, '_ai', 'processes'), path.join(WS, '_ai', 'quests')).readState(QUEST, run).step;
+const stepIn = (run: string): string => laneState(QUEST, run).step;
 const statusOf = (item: QueuedPrompt): string | undefined => queue().getById(item.id)?.status;
 
 /** The items whose dispatch runs now, and the gate that finishes one. */
@@ -149,7 +150,7 @@ function clean(): void {
     for (const i of [...queue().items]) { queue().remove(i.id); }
     inFlight.clear();
     store().selectRun(DEFAULT_RUN);
-    for (const r of store().runs()) { if (r.run !== DEFAULT_RUN) { store().deleteRuns([r.run]); } }
+    for (const r of store().runs()) { if (!isStandardRun(r.run)) { deleteLanes(store(), [r.run]); } }
     for (const r of [...queue().heldRuns]) { queue().setRunHeld(r, false); }
     queue().setRunAutoSend('default', false);
 }
@@ -208,8 +209,10 @@ describe('lanes and settings per run', () => {
         assert.equal(statusOf(pa), 'sending');
         await finish(pa);
         assert.equal(stepIn('ra'), 'build');
-        assert.ok(fs.existsSync(path.join(WS, '_ai', 'quests', QUEST, 'config', `process-state.${QUEST}.ra.yaml`)), 'each run its own state file');
-        assert.ok(fs.existsSync(path.join(WS, '_ai', 'quests', QUEST, 'config', `process-state.${QUEST}.rb.yaml`)));
+        // Each run's process on a todo of its own: two todo processes in their lanes.
+        const todos = listTodoProcesses(QUEST);
+        const [ta, tb] = [todos.find((t) => t.run === 'ra'), todos.find((t) => t.run === 'rb')];
+        assert.ok(ta && tb && ta.todoId !== tb.todoId, 'each run its own todo');
         clean();
     });
 

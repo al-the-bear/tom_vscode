@@ -7,6 +7,9 @@
  * The prompt must still run as the step it belongs to: with that step's role
  * and that position in the system prompt's *Current process* section.
  *
+ * The position is a todo's process (release_cycles 02b_rcy1b): `todoId`, `process` and `owner` name the entry of the
+ * todo's `processes` list it belongs to, `run` the lane its items go to.
+ *
  * So a queue item carries the position (`processRun`), the queue sends it
  * inside {@link runInProcessPosition}, and ProcessStateStore answers the role,
  * the process variables and the context block for that position while it is
@@ -26,9 +29,15 @@ import { AsyncLocalStorage } from 'async_hooks';
 
 import type { ProcessState } from '../utils/processDefinition';
 
-/** The position a queued prompt belongs to: the quest and its process state then. */
+/** The position a queued prompt belongs to: the todo's process and its state then. */
 export interface ProcessRun {
     quest: string;
+    /** The todo whose `processes` entry the position is (a pointer entry's id: the write goes to its record). */
+    todoId?: string;
+    /** The entry's process (the bottom level's). */
+    process?: string;
+    /** The entry's owner, when it has one (entries are unique by process and owner). */
+    owner?: string;
     state: ProcessState;
     /**
      * The Proceed run it belongs to: every item of one Proceed carries the
@@ -43,9 +52,8 @@ export interface ProcessRun {
      */
     level?: number;
     /**
-     * The run of the quest it was queued for (src/utils/processRuns.ts);
-     * absent: `default`. Its marker moves that run, whichever run the window
-     * works on when the queue reaches it.
+     * The lane it was queued into (src/utils/processRuns.ts), the todo process's `run`; absent: `default`. Its
+     * marker moves the todo's entry, whichever lane or todo the window shows when the queue reaches it.
      */
     run?: string;
 }
@@ -81,6 +89,9 @@ export function parseProcessRun(raw: unknown): ProcessRun | undefined {
     const num = (k: string): number => (Number.isInteger(st[k]) && (st[k] as number) >= 1 ? st[k] as number : 1);
     return {
         quest: r.quest,
+        ...(typeof r.todoId === 'string' && r.todoId ? { todoId: r.todoId } : {}),
+        ...(typeof r.process === 'string' && r.process ? { process: r.process } : {}),
+        ...(typeof r.owner === 'string' && r.owner ? { owner: r.owner } : {}),
         ...(typeof r.proceedId === 'string' && r.proceedId ? { proceedId: r.proceedId } : {}),
         // The level and the run decide which marker moves what: they survive a reload too.
         ...(Number.isInteger(r.level) && (r.level as number) >= 0 ? { level: r.level as number } : {}),

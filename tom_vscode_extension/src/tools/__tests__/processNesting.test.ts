@@ -114,7 +114,7 @@ const vscodeStub = installVscodeStub({ workspaceFolders: [WS] });
 (vscodeStub.stub.workspace as Record<string, unknown>).workspaceFile = { fsPath: path.join(WS, `${QUEST}.code-workspace`), scheme: 'file' };
 
 import { ChatVariablesStore } from '../../managers/chatVariablesStore.js';
-import { TEST_RUN, useRun } from './_processTestRun.js';
+import { TEST_RUN, laneEntryYaml, useRun } from './_processTestRun.js';
 import { ProcessStateStore } from '../../managers/processStateStore.js';
 import { TimerEngine } from '../../managers/timerEngine.js';
 import { PromptQueueManager, type QueuedPrompt } from '../../managers/promptQueueManager.js';
@@ -178,7 +178,8 @@ const queue = (): PromptQueueManager => PromptQueueManager.instance;
 const drive = (): Promise<void> => queue().sendNext(new Set(['default', ...queue().items.map((i) => i.processRun?.run ?? i.run ?? 'default')]));
 const store = (): ProcessStateStore => ProcessStateStore.instance!;
 const set = (id: string, status: QueuedPrompt['status']): void => { (queue().getById(id) as QueuedPrompt).status = status; };
-const stateFile = (): string => fs.readFileSync(path.join(WS, '_ai', 'quests', QUEST, 'config', `process-state.${QUEST}.${TEST_RUN}.yaml`), 'utf8');
+/** The test lane's position as its todo's entry holds it. */
+const stateFile = (): string => laneEntryYaml(QUEST, TEST_RUN);
 function reset(): void {
     for (const i of [...queue().items]) { queue().remove(i.id); }
     useRun(store());
@@ -450,7 +451,8 @@ describe('nested processes', () => {
         assert.ok(queue().getById(marker.id), 'the running step\'s marker is kept');
         for (const i of [...queue().items]) { queue().remove(i.id); }
         assert.match(store().contextBlock(), /`result` \(document\), required — set: review\/consolidated\.md/);
-        assert.equal((await set({ completed: true })).ok, true);
+        const finished = await set({ completed: true });
+        assert.equal(finished.ok, true, JSON.stringify(finished));
         assert.equal(store().levels.length, 1);
         assert.deepEqual(store().state.subOutputs, { iosub: { result: 'review/consolidated.md', report: 'out/report.md' } }, 'handed back, the default filled');
         assert.equal(store().state.step, 'build', 'go-on');

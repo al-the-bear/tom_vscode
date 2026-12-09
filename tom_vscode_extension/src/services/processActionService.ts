@@ -238,12 +238,12 @@ function planProcessAction(
     if (move.kind !== 'proceed') {
         // A follow-up's call context is resolved by the placeholder engine as the decision sees it.
         const moved = store.move(kind, level, 'user', move.kind === 'follow-up' ? { key: move.followUp?.key, resolve: (text) => resolveVariables(text) } : move.key ? { key: move.key } : undefined);
-        if (moved.ok) { queue.dropProcessMoveMarkers(store.activeQuest, `${move.label} by hand`, store.currentRun); }
+        if (moved.ok) { queue.dropProcessMoveMarkers(store.activeQuest, `${move.label} by hand`, store.currentRun, store.markerScope); }
         return moved.ok ? { ok: true, queued: false, label: move.label } : moved;
     }
     // Only the running level's step counts: a step below a subprocess may still have items queued,
     // and this level's first prompt goes in behind them (one level feeds the queue at a time).
-    const running = queue.stepRunProgress(store.activeQuest, store.levelIndex, store.currentRun);
+    const running = queue.stepRunProgress(store.activeQuest, store.levelIndex, store.currentRun, store.markerScope);
     if (running) {
         return { ok: false, error: running.held
             ? 'an item of the running step failed: repeat the step or move on (Proceed in the PROCESS view)'
@@ -266,7 +266,13 @@ function planProcessAction(
         const error = ensureProcessSession(store.activeQuest, session.spec);
         if (error) { return { ok: false, error: `the session "${session.name}" could not be created: ${error}` }; }
     }
-    const processRun: ProcessRun = { quest: store.activeQuest, state: here, proceedId: newProceedId(), level: store.levelIndex, ...(store.currentRun !== DEFAULT_RUN ? { run: store.currentRun } : {}) };
+    // The prompt and its marker name the todo and the process: the marker moves that todo's entry.
+    const todo = store.currentTodoProcess;
+    const processRun: ProcessRun = {
+        quest: store.activeQuest,
+        ...(todo ? { todoId: todo.todoId, process: todo.process, ...(todo.owner ? { owner: todo.owner } : {}) } : {}),
+        state: here, proceedId: newProceedId(), level: store.levelIndex, ...(store.currentRun !== DEFAULT_RUN ? { run: store.currentRun } : {}),
+    };
     const spec: ProcessMoveSpec = { kind: move.kind, ...(move.level ? { level: move.level } : {}), label: move.label, to: positionText(def, move.target) };
     return { enqueue: { text, ...(session.name ? { session: session.name } : {}), processRun, spec, label: move.label } };
 }
@@ -282,9 +288,14 @@ export async function applyProcessMoveMarker(marker: QueuedPrompt): Promise<{ ok
     const spec = marker.processMove;
     if (!run || !spec) { return { ok: false, error: 'the marker names no move' }; }
     if (store.activeQuest !== run.quest) { return { ok: false, error: `the quest ${run.quest} is not this window's quest` }; }
-    // The run it was queued for, whichever run the window works on now.
+    // The todo's process it was queued for, whichever lane or todo the window shows now (a marker queued before
+    // processes ran on todos names none: the lane's).
+    if (run.todoId && run.process) {
+        return store.withTodoProcess({ quest: run.quest, todoId: run.todoId, process: run.process, ...(run.owner ? { owner: run.owner } : {}) }, () => applyMarkerToRun(store, run, spec));
+    }
     return store.withRun(run.run, () => applyMarkerToRun(store, run, spec));
 }
+
 
 function applyMarkerToRun(store: ProcessStateStore, run: ProcessRun, spec: ProcessMoveSpec): { ok: true } | { ok: false; error: string } {
     const now = store.state;
@@ -335,7 +346,8 @@ export async function resetProcessRun(mode: ProcessResetMode, run?: string, opts
     let queue: PromptQueueManager | undefined;
     try { queue = PromptQueueManager.instance; } catch { queue = undefined; }
     const runName = normalizeRun(run ?? store.currentRun);
-    const markers = queue ? openMarkerIds(queue.items, store.activeQuest, runName).length : 0;
+    const scope = inRun(store, runName, () => store.markerScope);
+    const markers = queue ? openMarkerIds(queue.items, store.activeQuest, runName, scope).length : 0;
     const plan = store.resetPlan(mode, runName, markers);
     if ('ok' in plan) { return plan; }
     if (opts.confirm) {
@@ -345,26 +357,26 @@ export async function resetProcessRun(mode: ProcessResetMode, run?: string, opts
     }
     const result = store.resetRun(plan, opts.source ?? 'user');
     if (!result.ok) { return result; }
-    const markersRemoved = queue ? queue.dropProcessMoveMarkers(store.activeQuest, `${mode === 'run' ? 'Reset Run' : 'Reset Process'}`, runName) : 0;
+    const markersRemoved = queue ? queue.dropProcessMoveMarkers(store.activeQuest, `${mode === 'run' ? 'Reset Run' : 'Reset Process'}`, runName, scope) : 0;
     return { ok: true, mode, run: runName, lines: processResetLines(plan), markersRemoved, plan };
 }
 
 /** A held step: repeat it — the marker goes, and the action page queues the step again. */
 export async function dropHeldStep(): Promise<void> {
     const store = await ProcessStateStore.ready;
-    PromptQueueManager.instance.dropProcessMoveMarkers(store.activeQuest, 'step repeated', store.currentRun);
+    PromptQueueManager.instance.dropProcessMoveMarkers(store.activeQuest, 'step repeated', store.currentRun, store.markerScope);
 }
 
 /** A held step: move on — the marker goes and its move is made now (in `run`, default the window's). */
 export async function moveOnFromHeldStep(run?: string): Promise<ProcessActionResult> {
     const store = await ProcessStateStore.ready;
     const queue = PromptQueueManager.instance;
-    const where = inRun(store, run, () => ({ quest: store.activeQuest, level: store.levelIndex, run: store.currentRun }));
+    const where = inRun(store, run, () => ({ quest: store.activeQuest, level: store.levelIndex, run: store.currentRun, todo: store.markerScope }));
     if (!where) { return { ok: false, error: `the quest has no run "${run}"` }; }
-    const running = queue.stepRunProgress(where.quest, where.level, where.run);
+    const running = queue.stepRunProgress(where.quest, where.level, where.run, where.todo);
     if (!running) { return { ok: false, error: 'no step of this quest is running' }; }
     const marker = queue.items.find((i) => i.id === running.markerId);
-    queue.dropProcessMoveMarkers(where.quest, 'moved on past a failed step', where.run);
+    queue.dropProcessMoveMarkers(where.quest, 'moved on past a failed step', where.run, where.todo);
     const result = marker ? await applyProcessMoveMarker(marker) : { ok: false as const, error: 'the marker is gone' };
     return result.ok ? { ok: true, queued: false, label: running.move.label } : result;
 }

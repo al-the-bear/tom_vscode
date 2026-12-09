@@ -18,6 +18,7 @@ import * as path from 'node:path';
 
 import { ProcessRepository } from '../processRepository.js';
 import { EMPTY_PROCESS_STATE, parseProcessYaml, selectProcess } from '../processDefinition.js';
+import { positionFromYaml, positionToYaml } from '../processStateYaml.js';
 
 let root: string;
 let repo: ProcessRepository;
@@ -93,12 +94,16 @@ describe('ProcessRepository', () => {
         assert.equal(entry.description, '# Flow\n\nNow described.');
     });
 
-    test('PR-5: quest state', () => {
+    test('PR-5: a position is a todo entry\'s, not a state file', () => {
         writeProcess('flow', VALID);
-        assert.deepEqual(repo.readState('q1'), EMPTY_PROCESS_STATE);
         const state = selectProcess(repo.definitions().get('flow')!);
-        repo.writeState('q1', state);
-        assert.equal(fs.existsSync(path.join(root, 'quests', 'q1', 'config', 'process-state.q1.yaml')), true);
-        assert.deepEqual(repo.readState('q1'), state);
+        // The position as a todo's `processes` entry keeps it (utils/processStateYaml.ts), and it reads back the same.
+        assert.deepEqual(positionFromYaml(positionToYaml([state])).levels, [state]);
+        assert.deepEqual(positionFromYaml(undefined).levels, [EMPTY_PROCESS_STATE]);
+        // The repository holds definitions only: no state file is written or read.
+        assert.equal(fs.existsSync(path.join(root, 'quests', 'q1', 'config')), false);
+        for (const old of ['readState', 'writeState', 'readStateStack', 'writeStateStack', 'stateFile', 'listRuns', 'hasRun', 'deleteRun']) {
+            assert.equal((repo as unknown as Record<string, unknown>)[old], undefined, old);
+        }
     });
 });

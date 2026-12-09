@@ -19,8 +19,7 @@ import { moveToProductImpl } from '../tools/quest-todo-tools';
 import { listQuestProjects } from '../tools/repository-tools';
 import { projectPickerChoices } from '../utils/todoScopeProjects';
 import { layoutWorkspaceFolder } from '../utils/workspaceLayout';
-import { runOfStateFile } from '../utils/processRuns';
-import { questConfigFolder } from '../utils/questConfigFiles';
+import { lanesOfTodoProcesses } from '../managers/todoProcessPositions';
 import { onDoneShapeError, onDoneTargetRefusal, type TodoOnDone } from '../utils/todoOnDone';
 import { DuplicateSubmitGuard } from '../utils/duplicateSubmitGuard';
 import { isTodoAlreadyQueued } from '../utils/todoQueueDuplicates';
@@ -3290,18 +3289,10 @@ function _saveTodo(questId: string, todoId: string, updates: any, post: (m: any)
     if (updated) _sendTodoList(questId, undefined, post);
 }
 
-/** The process runs of `questId` (`default` and every `config/process-state.<quest>.<run>.yaml`). */
+/** The lanes of `questId`: `default` and those its todos' processes name. */
 function _questRuns(questId: string): string[] {
-    const runs = new Set<string>(['default']);
-    const folder = questConfigFolder(WsPaths.ai('quests', questId) ?? '');
-    if (!questId || !folder) { return [...runs]; }
-    try {
-        for (const f of fs.readdirSync(folder)) {
-            const run = runOfStateFile(questId, f);
-            if (run) { runs.add(run); }
-        }
-    } catch { /* no folder: only default */ }
-    return [...runs];
+    if (!questId) { return ['default']; }
+    return [...new Set(['default', ...lanesOfTodoProcesses(questId)])];
 }
 
 /** Why an `on_done` from the form cannot be written (its shape, unblock / queue targets that exist), or undefined. */

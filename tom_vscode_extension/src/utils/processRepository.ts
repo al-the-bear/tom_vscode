@@ -7,35 +7,21 @@
  *   <processes>/<id>/<id>.flow.yaml      the flow facet (processFlowFacet.ts), optional; a folder
  *                                        with a facet and no `.process.yaml` is a state-only
  *                                        process (kind `flow`)
- *   <quests>/<quest>/config/process-state.<quest>.yaml   where that quest is: a stack
- *                                                 of levels, the top one its position
- *   <quests>/<quest>/config/process-state.<quest>.<run>.yaml   another run of the
- *                                                 quest (processRuns.ts): its own stack
  *
- * `<processes>` is `_ai/processes`, `<quests>` is `_ai/quests`; both live in
- * the one shared `_ai` clone, so a quest's process state is the same on every
- * machine.
+ * `<processes>` is `_ai/processes`, in the one shared `_ai` clone. Where a process is on a todo lives in that
+ * todo's `processes` entry (managers/processStateStore.ts, utils/processStateYaml.ts), not here.
  */
 
 import * as fs from 'fs';
 import * as path from 'path';
 import { parse } from 'yaml';
 
-import { DEFAULT_RUN, STANDARD_RUNS, isStandardRun, runOfStateFile } from './processRuns';
-import { processStateFile, questConfigFolder } from './questConfigFiles';
-
 import {
-    EMPTY_PROCESS_STATE,
-    parseProcessStateStack,
     parseProcessYaml,
     stringifyProcessDefinition,
-    stringifyProcessState,
-    stringifyProcessStateStack,
     validateProcessDefinition,
     type ProcessDefinition,
     type ProcessProblem,
-    type ProcessState,
-    type ProcessStateStack,
 } from './processDefinition';
 import { parseFlowYaml, type FlowFacet, type FlowProblem } from './processFlowFacet';
 
@@ -93,9 +79,10 @@ export function starterDefinition(id: string, name?: string, template: ProcessTe
 }
 
 export class ProcessRepository {
+    /** `_questsDir`: kept for the callers' shape; the process state is not read here (it lives in the todos). */
     constructor(
         private readonly processesDir: string,
-        private readonly questsDir: string,
+        _questsDir?: string,
     ) {}
 
     private paths(id: string): { dir: string; yamlPath: string; mdPath: string; flowPath: string } {
@@ -241,88 +228,4 @@ export class ProcessRepository {
             return { ok: false, error: (e as Error).message };
         }
     }
-
-    /** The state file of `run` of `quest` (the quest's own file for `default`). */
-    stateFile(quest: string, run: string = DEFAULT_RUN): string {
-        return processStateFile(path.join(this.questsDir, quest), quest, run);
-    }
-
-    /** Where `run` of `quest` is: the top level of its stack; the empty state when it has no state file. */
-    readState(quest: string, run: string = DEFAULT_RUN): ProcessState {
-        const { levels } = this.readStateStack(quest, run);
-        return levels[levels.length - 1];
-    }
-
-    /** The whole stack of `run` of `quest`, bottom first; one empty level when it has no state file. */
-    readStateStack(quest: string, run: string = DEFAULT_RUN): ProcessStateStack {
-        if (!quest) { return { levels: [{ ...EMPTY_PROCESS_STATE }] }; }
-        const text = readText(this.stateFile(quest, run));
-        return text ? parseProcessStateStack(text) : { levels: [{ ...EMPTY_PROCESS_STATE }] };
-    }
-
-    /** Write `state` as the top level of `run`; the levels below it stay as they are. */
-    writeState(quest: string, state: ProcessState, run: string = DEFAULT_RUN): void {
-        const below = this.readStateStack(quest, run).levels.slice(0, -1);
-        const file = this.stateFile(quest, run);
-        fs.mkdirSync(path.dirname(file), { recursive: true });
-        fs.writeFileSync(file, stringifyProcessState(state, new Date().toISOString(), below), 'utf-8');
-    }
-
-    /** Write the whole stack of `run` (a level pushed or removed). */
-    writeStateStack(quest: string, levels: readonly ProcessState[], run: string = DEFAULT_RUN): void {
-        const file = this.stateFile(quest, run);
-        fs.mkdirSync(path.dirname(file), { recursive: true });
-        fs.writeFileSync(file, stringifyProcessStateStack({ levels: [...levels] }, new Date().toISOString()), 'utf-8');
-    }
-
-    /**
-     * The runs of `quest`, the last changed first: `default` always (its file
-     * may not exist yet), every other run whose state file is there. `changed`
-     * is the file's modification time (every move writes it), null without a file.
-     */
-    listRuns(quest: string): ProcessRunEntry[] {
-        if (!quest) { return [{ run: DEFAULT_RUN, file: '', changed: null }]; }
-        const dir = questConfigFolder(path.join(this.questsDir, quest));
-        const names = fs.existsSync(dir) ? fs.readdirSync(dir) : [];
-        const runs: ProcessRunEntry[] = [];
-        let hasDefault = false;
-        for (const name of names) {
-            const run = runOfStateFile(quest, name);
-            if (run === null) { continue; }
-            if (run === DEFAULT_RUN) { hasDefault = true; }
-            const file = path.join(dir, name);
-            runs.push({ run, file, changed: fs.statSync(file).mtime.toISOString() });
-        }
-        if (!hasDefault) { runs.push({ run: DEFAULT_RUN, file: this.stateFile(quest), changed: null }); }
-        // The standard runs are lanes every quest has (02_cex1): listed with or without a state file.
-        for (const run of STANDARD_RUNS) {
-            if (!runs.some((r) => r.run === run)) { runs.push({ run, file: this.stateFile(quest, run), changed: null }); }
-        }
-        // The last changed first; never changed last, `default` before the others among those.
-        return runs.sort((a, b) => (b.changed ?? '').localeCompare(a.changed ?? '')
-            || Number(b.run === DEFAULT_RUN) - Number(a.run === DEFAULT_RUN) || a.run.localeCompare(b.run));
-    }
-
-    /** Whether `run` of `quest` is there: a state file, or a standard run (always there). */
-    hasRun(quest: string, run: string): boolean {
-        return isStandardRun(run) || fs.existsSync(this.stateFile(quest, run));
-    }
-
-    /** Delete `run` of `quest` (its state file). `default` is refused. */
-    deleteRun(quest: string, run: string): RepositoryResult {
-        if (run === DEFAULT_RUN) { return { ok: false, error: 'the run "default" cannot be deleted' }; }
-        const file = this.stateFile(quest, run);
-        if (!fs.existsSync(file)) { return { ok: false, error: `the quest ${quest} has no run "${run}"` }; }
-        fs.unlinkSync(file);
-        return { ok: true };
-    }
-}
-
-/** One run of a quest (ProcessRepository.listRuns). */
-export interface ProcessRunEntry {
-    run: string;
-    /** Its state file ('' without a quest). */
-    file: string;
-    /** When its state file was last written (ISO), null when it has none yet. */
-    changed: string | null;
 }

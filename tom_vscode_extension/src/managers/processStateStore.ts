@@ -1,25 +1,27 @@
 /**
- * ProcessStateStore — the process the active quest follows and where it is.
+ * ProcessStateStore — the processes of the active quest's todos and where each is.
  *
- * Definitions come from `_ai/processes/<id>/` and the state from
- * `_ai/quests/<quest>/config/process-state.<quest>.yaml` (src/utils/processRepository.ts):
- * the state belongs to the quest, so it is the same in every window and on
- * every machine, and switching the quest switches it. The store follows the
- * `quest` chat variable, watches both kinds of files (another window, an MCP
- * client or a hand edit may change them), and supplies the process chat
- * variables (`process`, `phase`, `step`, `substep`, their iterations and
- * descriptions) to ChatVariablesStore as read-only values.
+ * Definitions come from `_ai/processes/<id>/` (src/utils/processRepository.ts). Every position is kept in a todo
+ * (release_cycles 02b_rcy1b, managers/todoProcessPositions.ts): the `processes` entry of the todo, keyed by
+ * `(quest, todoId, process, owner)` — `position` its stack, `variables` the process's declared `runParameters`,
+ * `run` the lane its queue items go to — read and written through the todo writers, the todo re-read before every
+ * move. The state is the same in every window and on every machine (`_ai` is shared), and switching the quest
+ * switches it. The store follows the `quest` chat variable, watches the process folders and the quest's todo files
+ * (another window, an MCP client or a hand edit may change them), and supplies the process chat variables
+ * (`process`, `phase`, `step`, `substep`, their iterations and descriptions) to ChatVariablesStore as read-only
+ * values, and the process's declared variables from its entry.
  *
  * Moving to another step or sub-step also sets the `role` chat variable to the
  * role that step names, so the role description in the system prompt follows
  * the process.
  *
- * Runs (vscimpb29, src/utils/processRuns.ts): a quest may hold several process
- * positions, each a run with a state file of its own. The window works on one
- * run at a time — its current run, kept per window and quest (`default` until
- * another is selected) and offered as the `run` chat variable; every read and
- * move goes to that run's file. {@link withRun} works on another run for one
- * call (a tool naming a run, a queued Proceed of another run).
+ * Lanes (src/utils/processRuns.ts): a run is a lane — a queue, its settings, its sessions and its role — with no
+ * state of its own. The window works on one lane at a time (kept per window and quest, `default` until another is
+ * selected, offered as the `run` chat variable) and shows one todo process: the one picked last in the PROCESS view
+ * (the window's focus, kept per window and quest) when it is in that lane, else the lane's last moved one. Every read
+ * and move goes to that todo's entry. {@link withRun} works on a lane's todo process for one call (a tool naming a
+ * run), {@link withTodoProcess} on a named todo process (a queued Proceed's marker). A process started on a lane where
+ * no todo carries one gets a todo of its own (`proc<n>_<date code>-<lane>`).
  */
 
 import * as vscode from 'vscode';
@@ -28,12 +30,15 @@ import { ChatVariablesStore, type ChangeSource } from './chatVariablesStore';
 import { WsPaths } from '../utils/workspacePaths';
 import { ProcessRepository, type ProcessEntry, type ProcessTemplate, type RepositoryResult } from '../utils/processRepository';
 import { currentProcessRun } from '../services/processRunContext';
-import { movedToRunOf } from '../utils/defaultRunMigration';
-import { DEFAULT_RUN, DEFAULT_RUN_NO_PROCESS, defaultRunRefusesProcess, isStandardRun, normalizeRun, runNameError } from '../utils/processRuns';
+import { DEFAULT_RUN, DEFAULT_RUN_NO_PROCESS, STANDARD_RUNS, defaultRunRefusesProcess, isStandardRun, normalizeRun, runNameError } from '../utils/processRuns';
 import { sessionsOfRuns } from '../utils/runSessions';
-import type { ProcessRunEntry } from '../utils/processRepository';
-import * as fs from 'fs';
 import * as path from 'path';
+import {
+    createProcessTodo, lanesOfTodoProcesses, listTodoProcesses, readTodoProcess, sameTodoProcess, writeTodoProcess, writeTodoProcessVariables,
+    type TodoProcessKey, type TodoProcessRecord,
+} from './todoProcessPositions';
+import { localMomentSeconds } from '../utils/todoDue';
+import type { TodoProcessScope } from '../utils/processMoveMarker';
 import { appendProcessDecision } from '../services/qaJournal';
 import { processResetJournalEntry, processResetPlan, processResetRefused, type ProcessResetMode, type ProcessResetPlan } from '../utils/processReset';
 import { positionText } from '../utils/processActionPrompt';
@@ -123,8 +128,21 @@ export class ProcessStateStore {
 
     private entries: ProcessEntry[] = [];
     private quest = '';
-    /** The run this window works on (DEFAULT_RUN unless another was selected for the quest). */
+    /** The lane this window works on (DEFAULT_RUN unless another was selected for the quest). */
     private run = DEFAULT_RUN;
+    /** The todo process shown and moved: the lane's (the focus when it is in the lane); undefined when the lane has none. */
+    private slot: TodoProcessKey | undefined;
+    /** The shown todo process as read last (its declared variables answer the chat variables). */
+    private slotRecord: TodoProcessRecord | undefined;
+    /** Lanes created in this window that no todo process, session or queue setting names yet. */
+    private readonly createdLanes = new Set<string>();
+    /** The subject a todo created for a starting process is titled with (createRun's). */
+    private startSubject: string | undefined;
+    /**
+     * Where else lanes come from (extension.ts): the queue's run settings and the sessions (`<session>@<run>`) —
+     * machine-local, so not read here.
+     */
+    static laneSources: Array<(quest: string) => readonly string[]> = [];
     private readonly context: vscode.ExtensionContext;
     private rawState: ProcessState = { ...EMPTY_PROCESS_STATE };
     /** The quest's process stack, bottom first; its top is `rawState`. */
@@ -136,13 +154,16 @@ export class ProcessStateStore {
         this.reload();
         const chat = ChatVariablesStore.instance;
         context.subscriptions.push(chat.registerDerivedVariables({ values: () => this.variables() }));
+        // The declared variables of the active todo process live in its entry, not in the lane's set.
+        context.subscriptions.push(chat.setProcessVariablesPort({ of: (run) => this.processVariablesOf(run) }));
         context.subscriptions.push(chat.onDidChange((e) => {
             if (e.key === 'quest') { this.reload(); }
         }));
         const ws = WsPaths.wsRoot;
         if (ws) {
             const ai = WsPaths.aiFolder;
-            for (const glob of [`${ai}/processes/**`, `${ai}/quests/*/config/process-state.*.yaml`]) {
+            // The positions are in the quest's todo files.
+            for (const glob of [`${ai}/processes/**`, `${ai}/quests/*/*.todo.yaml`]) {
                 const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(ws, glob));
                 const onFile = (): void => this.reload();
                 watcher.onDidCreate(onFile);
@@ -159,37 +180,116 @@ export class ProcessStateStore {
         return processes && quests ? new ProcessRepository(processes, quests) : undefined;
     }
 
-    /** Re-read definitions and the active quest's state, then tell listeners. */
+    /** Re-read definitions and the shown todo process, then tell listeners. */
     reload(): void {
         const repo = this.repo();
         this.entries = repo ? repo.list() : [];
         try { this.quest = ChatVariablesStore.instance.quest; } catch { this.quest = ''; }
-        // The window's run of this quest; a run deleted meanwhile (another window) falls back to `default`.
+        // The window's lane of this quest; a lane gone meanwhile (another window) falls back to `default`.
         const chosen = normalizeRun(this.context.workspaceState?.get<string>(runStateKey(this.quest)));
-        this.run = repo && this.quest && repo.hasRun(this.quest, chosen) ? chosen : DEFAULT_RUN;
-        // The migration moved `default`'s process into a run (vscimpb122): a window on `default` follows it, once.
-        if (repo && this.quest && this.run === DEFAULT_RUN) {
-            const moved = this.movedToRun(repo);
-            if (moved) {
-                this.run = moved;
-                void this.context.workspaceState?.update(runStateKey(this.quest), moved);
-                void this.context.workspaceState?.update(movedSeenKey(this.quest), moved);
-            }
-        }
-        // The run's own custom chat variables (its run parameters) are the ones read and written now.
+        this.run = this.quest && this.hasLane(chosen) ? chosen : DEFAULT_RUN;
+        // The lane's own custom chat variables are the ones read and written now.
         try { ChatVariablesStore.instance.setWindowRun(this.run); } catch { /* not initialised */ }
-        this.rawLevels = repo ? repo.readStateStack(this.quest, this.run).levels : [{ ...EMPTY_PROCESS_STATE }];
-        this.rawState = topLevel(this.rawLevels);
+        this.slot = this.resolveSlot(this.run);
+        this.loadSlot();
         this.fire();
     }
 
-    /** The run `default`'s process was moved to, when this window has not followed it yet and it still exists. */
-    private movedToRun(repo: ProcessRepository): string | undefined {
-        let text = '';
-        try { text = fs.readFileSync(repo.stateFile(this.quest, DEFAULT_RUN), 'utf8'); } catch { return undefined; }
-        const moved = movedToRunOf(text);
-        if (!moved || !repo.hasRun(this.quest, moved)) { return undefined; }
-        return this.context.workspaceState?.get<string>(movedSeenKey(this.quest)) === moved ? undefined : moved;
+    /** Read the shown todo process's stack again (before every move): its entry as the todo has it now. */
+    private loadSlot(): void {
+        this.slotRecord = this.slot ? readTodoProcess(this.slot) : undefined;
+        if (!this.slotRecord) { this.slot = undefined; }
+        this.rawLevels = this.slotRecord ? this.slotRecord.levels : [{ ...EMPTY_PROCESS_STATE }];
+        this.rawState = topLevel(this.rawLevels);
+    }
+
+    /** The todo process lane `run` shows: the window's focus when it is in the lane, else the lane's last moved one (an open one first). */
+    private resolveSlot(run: string): TodoProcessKey | undefined {
+        if (!this.quest) { return undefined; }
+        const lane = normalizeRun(run);
+        const list = listTodoProcesses(this.quest).filter((r) => r.run === lane);
+        const focus = this.context.workspaceState?.get<TodoProcessKey>(focusStateKey(this.quest));
+        const picked = (focus && list.find((r) => sameTodoProcess(r, focus)))
+            ?? list.find((r) => r.levels[0]?.completed !== true)
+            ?? list[0];
+        return picked ? keyOf(picked) : undefined;
+    }
+
+    /** The todo process shown now (the window's, or the one a call works on); undefined when its lane has none. */
+    get currentTodoProcess(): TodoProcessKey | undefined {
+        return this.slot ? { ...this.slot } : undefined;
+    }
+
+    /** The shown todo process as the process-move markers are scoped by it (utils/processMoveMarker.ts). */
+    get markerScope(): TodoProcessScope | undefined {
+        const t = this.slot;
+        return t ? { todoId: t.todoId, process: t.process, ...(t.owner ? { owner: t.owner } : {}) } : undefined;
+    }
+
+    /** Every todo of the quest with a process with prompts (the PROCESS view's todo picker), the last moved first. */
+    todoProcesses(): Array<TodoProcessRecord & { position: string; current: boolean }> {
+        return listTodoProcesses(this.quest).map((r) => ({ ...r, position: this.positionOf(topLevel(r.levels)), current: sameTodoProcess(r, this.slot) }));
+    }
+
+    /**
+     * Show todo process `key` in this window from now on (the PROCESS view's todo picker): it becomes the window's
+     * focus, and its lane the window's lane.
+     */
+    selectTodoProcess(key: TodoProcessKey): ProcessChangeResult {
+        if (!this.quest) { return { ok: false, error: 'no quest is active; processes run on its todos' }; }
+        const record = readTodoProcess({ ...key, quest: this.quest });
+        if (!record) { return { ok: false, error: `the todo ${key.todoId} carries no process ${key.process}${key.owner ? ` of ${key.owner}` : ''}` }; }
+        void this.context.workspaceState?.update(focusStateKey(this.quest), keyOf(record));
+        void this.context.workspaceState?.update(runStateKey(this.quest), record.run);
+        this.createdLanes.add(record.run);
+        this.reload();
+        return { ok: true, state: this.state };
+    }
+
+    /** The declared variables of the todo process active for lane `run`: a sent item's, else the lane's shown one. */
+    private processVariablesOf(run: string): { names: readonly string[]; values: Readonly<Record<string, string>>; write(name: string, value: string | undefined): void } | undefined {
+        if (!this.quest) { return undefined; }
+        const lane = normalizeRun(run);
+        const sending = currentProcessRun();
+        let key: TodoProcessKey | undefined;
+        if (sending && sending.quest === this.quest && sending.todoId && sending.process && normalizeRun(sending.run) === lane) {
+            key = { quest: this.quest, todoId: sending.todoId, process: sending.process, ...(sending.owner ? { owner: sending.owner } : {}) };
+        } else {
+            key = lane === this.run ? this.slot : this.resolveSlot(lane);
+        }
+        if (!key) { return undefined; }
+        const names = this.entry(key.process)?.definition?.runParameters ?? [];
+        if (!names.length) { return undefined; }
+        const record = sameTodoProcess(key, this.slot) && this.slotRecord ? this.slotRecord : readTodoProcess(key);
+        if (!record) { return undefined; }
+        const target = key;
+        return {
+            names,
+            values: record.variables,
+            write: (name, value) => {
+                writeTodoProcessVariables(target, { [name]: value });
+                if (sameTodoProcess(target, this.slot) && this.slotRecord) {
+                    const variables = { ...this.slotRecord.variables };
+                    if (value === undefined || value === '') { delete variables[name]; } else { variables[name] = value; }
+                    this.slotRecord = { ...this.slotRecord, variables };
+                }
+            },
+        };
+    }
+
+    /** The lanes of the quest: the standard ones, those its todo processes name, those created here and those the queue and the sessions name. */
+    lanes(): string[] {
+        if (!this.quest) { return [DEFAULT_RUN]; }
+        const out = new Set<string>([...STANDARD_RUNS, ...lanesOfTodoProcesses(this.quest), ...this.createdLanes]);
+        for (const source of ProcessStateStore.laneSources) {
+            try { for (const r of source(this.quest)) { out.add(normalizeRun(r)); } } catch { /* a source that fails names none */ }
+        }
+        return [...out];
+    }
+
+    /** Whether lane `run` is there. */
+    private hasLane(run: string): boolean {
+        return isStandardRun(run) || this.lanes().includes(normalizeRun(run));
     }
 
     private fire(): void {
@@ -224,30 +324,38 @@ export class ProcessStateStore {
         return this.run;
     }
 
-    /** The quest's runs, the last changed first, each with its process and position. */
-    runs(): Array<ProcessRunEntry & { process: string; position: string; levels: number; current: boolean; subject?: string }> {
-        const repo = this.repo();
-        if (!repo || !this.quest) { return []; }
-        return repo.listRuns(this.quest).map((r) => {
-            const levels = repo.readStateStack(this.quest, r.run).levels;
-            const top = topLevel(levels);
-            const subject = this.subjectOf(r.run);
-            return { ...r, process: top.process, position: top.process ? this.positionOf(top) : '', levels: levels.length, current: r.run === this.run, ...(subject ? { subject } : {}) };
-        });
+    /**
+     * The quest's lanes, the last moved first, each with the todo process it shows (its process and position; the
+     * window's focus when it is in the lane, else the last moved one) and how many todo processes run in it.
+     */
+    runs(): ProcessLaneEntry[] {
+        if (!this.quest) { return []; }
+        const all = listTodoProcesses(this.quest);
+        return this.lanes().map((run): ProcessLaneEntry => {
+            const inLane = all.filter((r) => r.run === run);
+            const key = run === this.run ? this.slot : this.resolveSlot(run);
+            const shown = key ? inLane.find((r) => sameTodoProcess(r, key)) : undefined;
+            const top = shown ? topLevel(shown.levels) : undefined;
+            const subject = this.subjectOf(run);
+            const changed = inLane.map((r) => r.changed ?? '').sort().pop() || null;
+            return {
+                run, changed, process: top?.process ?? '', position: top?.process ? this.positionOf(top) : '', levels: shown?.levels.length ?? 1,
+                current: run === this.run, todos: inLane.length, ...(shown ? { todoId: shown.todoId } : {}), ...(subject ? { subject } : {}),
+            };
+        }).sort((a, b) => (b.changed ?? '').localeCompare(a.changed ?? '')
+            || Number(b.run === DEFAULT_RUN) - Number(a.run === DEFAULT_RUN) || a.run.localeCompare(b.run));
     }
 
     /**
-     * The runs of the quest whose process waits at a decision for the user
-     * (the top level's `decision`), each with its process and position
-     * (USER NOTIFICATIONS, vscimpb170).
+     * The todo processes of the quest that wait at a decision for the user (the top level's `decision`), each with
+     * its lane, process, position and todo (USER NOTIFICATIONS, vscimpb170).
      */
-    decisionWaitingRuns(): Array<{ run: string; process: string; position: string }> {
-        const repo = this.repo();
-        if (!repo || !this.quest) { return []; }
-        const out: Array<{ run: string; process: string; position: string }> = [];
-        for (const r of repo.listRuns(this.quest)) {
-            const top = topLevel(repo.readStateStack(this.quest, r.run).levels);
-            if (top.process && top.decision && !top.completed) { out.push({ run: r.run, process: top.process, position: this.positionOf(top) }); }
+    decisionWaitingRuns(): Array<{ run: string; process: string; position: string; todoId: string }> {
+        if (!this.quest) { return []; }
+        const out: Array<{ run: string; process: string; position: string; todoId: string }> = [];
+        for (const r of listTodoProcesses(this.quest)) {
+            const top = topLevel(r.levels);
+            if (top.process && top.decision && !top.completed) { out.push({ run: r.run, process: top.process, position: this.positionOf(top), todoId: r.todoId }); }
         }
         return out;
     }
@@ -257,42 +365,43 @@ export class ProcessStateStore {
         try { return ChatVariablesStore.instance.customOf(run, PROCESS_SUBJECT_VARIABLE)?.trim() || undefined; } catch { return undefined; }
     }
 
-    /** Work on `run` in this window from now on (it must exist; `default` always does). */
+    /** Work on lane `run` in this window from now on (it must exist; `default` always does). */
     selectRun(run: string): ProcessChangeResult {
-        const repo = this.repo();
-        if (!repo || !this.quest) { return { ok: false, error: 'no quest is active; runs belong to a quest' }; }
+        if (!this.quest) { return { ok: false, error: 'no quest is active; runs belong to a quest' }; }
         const name = normalizeRun(run);
-        if (!repo.hasRun(this.quest, name)) { return { ok: false, error: `the quest ${this.quest} has no run "${name}"`, ...this.knownRuns(repo) }; }
+        if (!this.hasLane(name)) { return { ok: false, error: `the quest ${this.quest} has no run "${name}"`, ...this.knownRuns() }; }
         void this.context.workspaceState?.update(runStateKey(this.quest), name);
         this.reload();
         return { ok: true, state: this.state };
     }
 
     /**
-     * A new run of the quest: its state file, at the first position of
-     * `process` when given (any process, also another than the other runs'),
-     * else with no process yet. Selected in this window unless `select` is false.
+     * A new lane of the quest; with `process`, that process started at its first position on a todo of its own in
+     * the lane (`proc<n>_<date code>-<lane>`, titled by `subject`). Selected in this window unless `select` is false.
      */
     createRun(run: string, process: string | undefined, source: ChangeSource, select = true, subject?: string, opts: { releaseStart?: boolean } = {}): ProcessChangeResult {
-        const repo = this.repo();
-        if (!repo || !this.quest) { return { ok: false, error: 'no quest is active; runs belong to a quest' }; }
+        if (!this.quest) { return { ok: false, error: 'no quest is active; runs belong to a quest' }; }
         // A release lane (`rel-…`) only by the release start's own call (opts.releaseStart).
         const error = runNameError(run, opts);
         if (error) { return { ok: false, error }; }
-        if (repo.hasRun(this.quest, run)) { return { ok: false, error: `the quest ${this.quest} has a run "${run}" already` }; }
+        if (this.lanes().includes(run)) { return { ok: false, error: `the quest ${this.quest} has a run "${run}" already` }; }
         // A subject is a run parameter: only for a process that declares it (vscimpb156).
         const subjectRefused = processSubjectRefusal(process ? this.entry(process)?.definition : undefined, process, subject);
         if (subjectRefused) { return { ok: false, error: subjectRefused }; }
-        repo.writeStateStack(this.quest, [{ ...EMPTY_PROCESS_STATE }], run);
+        this.createdLanes.add(run);
+        let state: ProcessState = { ...EMPTY_PROCESS_STATE };
         if (process) {
             // Setting the process presets `process-subject` with the run's name (apply); a subject given replaces it.
-            const set = this.withRun(run, () => this.apply({ process }, source));
-            if (!set.ok) { repo.deleteRun(this.quest, run); return set; }
+            this.startSubject = subject?.trim() || undefined;
+            let set: ProcessChangeResult | { ok: false; error: string };
+            try { set = this.withRun(run, () => this.apply({ process }, source)); } finally { this.startSubject = undefined; }
+            if (!set.ok) { this.createdLanes.delete(run); return set; }
             if (subject !== undefined && subject.trim()) { this.writeSubject(run, subject.trim(), source); }
+            state = (set as { state: ProcessState }).state;
         }
-        // A new run has its default session at once: default@<run>, based on default@default (vscimpb151).
-        try { ProcessStateStore.runCreatedHook?.(this.quest, run); } catch { /* the run stands; the session is made when first needed */ }
-        return select ? this.selectRun(run) : { ok: true, state: repo.readState(this.quest, run) };
+        // A new lane has its default session at once: default@<run>, based on default@default (vscimpb151).
+        try { ProcessStateStore.runCreatedHook?.(this.quest, run); } catch { /* the lane stands; the session is made when first needed */ }
+        return select ? this.selectRun(run) : { ok: true, state };
     }
 
     /** Called after a run is created (extension.ts: creates the run's default session). */
@@ -331,10 +440,22 @@ export class ProcessStateStore {
      * open markers are the caller's to drop.
      */
     resetRun(plan: ProcessResetPlan, source: ChangeSource): ProcessChangeResult {
-        const repo = this.repo();
-        if (!repo || !this.quest) { return { ok: false, error: 'no quest is active; runs belong to a quest' }; }
+        if (!this.quest) { return { ok: false, error: 'no quest is active; runs belong to a quest' }; }
         const result = this.withRun(plan.run, () => {
-            const cleared = this.writeLevels(repo, this.state, [{ ...EMPTY_PROCESS_STATE }], source);
+            this.loadSlot();
+            // Reset Process starts the process again on the same todo: the entry stays, at the first position.
+            if (plan.processAfter) {
+                try {
+                    ChatVariablesStore.instance.withRun(plan.run, () => {
+                        for (const v of plan.variables) { ChatVariablesStore.instance.set(v.name, '', source); }
+                    });
+                } catch { /* not initialised */ }
+                this.rawLevels = [{ ...EMPTY_PROCESS_STATE }];
+                this.rawState = this.rawLevels[0];
+                return this.applyLoaded({ process: plan.processAfter }, source);
+            }
+            // Reset Run: the todo carries the process no more (its entry goes); the todo stays.
+            const cleared = this.writeLevels(this.state, [{ ...EMPTY_PROCESS_STATE }], source);
             if (!cleared.ok) { return cleared; }
             // The plan's chat variables go first: setting the process again presets `process-subject` with the
             // run's name (vscimpb156), so a Reset Process starts like a new run; a Reset Run sets no process.
@@ -388,17 +509,23 @@ export class ProcessStateStore {
         return names;
     }
 
-    /** Delete runs of the quest (`default` is refused); a deleted current run leaves this window on `default`. */
+    /**
+     * Delete lanes of the quest (a standard one is refused, and so is a lane a todo's process names — reset or move
+     * that process first); a deleted current lane leaves this window on `default`.
+     */
     deleteRuns(runs: readonly string[]): { ok: true; deleted: string[] } | { ok: false; error: string } {
-        const repo = this.repo();
-        if (!repo || !this.quest) { return { ok: false, error: 'no quest is active; runs belong to a quest' }; }
+        if (!this.quest) { return { ok: false, error: 'no quest is active; runs belong to a quest' }; }
         const names = runs.map(normalizeRun);
         const standard = names.filter(isStandardRun);
         if (standard.length) { return { ok: false, error: `${standard.map((n) => `"${n}"`).join(', ')} ${standard.length === 1 ? 'is a standard run' : 'are standard runs'} and cannot be deleted; nothing was deleted` }; }
-        const missing = names.filter((n) => !repo.hasRun(this.quest, n));
+        const missing = names.filter((n) => !this.hasLane(n));
         if (missing.length) { return { ok: false, error: `the quest ${this.quest} has no run ${missing.map((m) => `"${m}"`).join(', ')}; nothing was deleted` }; }
+        const inUse = listTodoProcesses(this.quest).filter((r) => names.includes(r.run));
+        if (inUse.length) {
+            return { ok: false, error: `${[...new Set(inUse.map((r) => `"${r.run}"`))].join(', ')} ${inUse.length === 1 ? 'is' : 'are'} the lane of ${inUse.map((r) => `${r.todoId} (${r.process})`).join(', ')}: reset that process first; nothing was deleted` };
+        }
         for (const n of names) {
-            repo.deleteRun(this.quest, n);
+            this.createdLanes.delete(n);
             // Its chat-variable set goes with it.
             try { ChatVariablesStore.instance.deleteRunSet(n); } catch { /* not initialised */ }
         }
@@ -416,26 +543,44 @@ export class ProcessStateStore {
     withRun<T extends ProcessChangeResult | object>(run: string | undefined, fn: () => T): T | { ok: false; error: string } {
         const name = normalizeRun(run);
         if (name === this.run) { return fn(); }
-        const repo = this.repo();
-        if (!repo || !this.quest) { return { ok: false, error: 'no quest is active; runs belong to a quest' }; }
-        if (!repo.hasRun(this.quest, name)) { return { ok: false, error: `the quest ${this.quest} has no run "${name}"`, ...this.knownRuns(repo) }; }
-        const own = this.run;
-        this.run = name;
-        this.rawLevels = repo.readStateStack(this.quest, name).levels;
-        this.rawState = topLevel(this.rawLevels);
+        if (!this.quest) { return { ok: false, error: 'no quest is active; runs belong to a quest' }; }
+        if (!this.hasLane(name)) { return { ok: false, error: `the quest ${this.quest} has no run "${name}"`, ...this.knownRuns() }; }
+        return this.onSlot(name, this.resolveSlot(name), fn);
+    }
+
+    /**
+     * Do `fn` on todo process `key` (a marker moving its todo's entry, a Proceed of a todo shown nowhere): its reads
+     * and moves go to that entry, in its lane; the window's own is back afterwards. Refused when the todo carries no
+     * such process.
+     */
+    withTodoProcess<T extends ProcessChangeResult | object>(key: TodoProcessKey, fn: () => T): T | { ok: false; error: string } {
+        if (!this.quest) { return { ok: false, error: 'no quest is active; processes run on its todos' }; }
+        const record = readTodoProcess({ ...key, quest: key.quest || this.quest });
+        if (!record) { return { ok: false, error: `the todo ${key.todoId} carries no process ${key.process}${key.owner ? ` of ${key.owner}` : ''}` }; }
+        if (sameTodoProcess(record, this.slot)) { this.loadSlot(); return fn(); }
+        return this.onSlot(record.run, keyOf(record), fn);
+    }
+
+    /** `fn` with the store on lane `run` showing `slot`; synchronous, so nothing else sees the swap. */
+    private onSlot<T>(run: string, slot: TodoProcessKey | undefined, fn: () => T): T {
+        const own = { run: this.run, slot: this.slot };
+        this.run = normalizeRun(run);
+        this.slot = slot;
+        this.loadSlot();
         try {
-            // The run's chat variables too (its conditions read them).
+            // The lane's chat variables too (its conditions read them).
             let chat: ChatVariablesStore | undefined;
             try { chat = ChatVariablesStore.instance; } catch { chat = undefined; }
-            return chat ? chat.withRun(name, fn) : fn();
+            return chat ? chat.withRun(this.run, fn) : fn();
         } finally {
-            this.run = own;
+            this.run = own.run;
+            this.slot = own.slot;
             this.reload();
         }
     }
 
-    private knownRuns(repo: ProcessRepository): { runs: string[] } {
-        return { runs: repo.listRuns(this.quest).map((r) => r.run) };
+    private knownRuns(): { runs: string[] } {
+        return { runs: this.lanes() };
     }
 
     /** The current definition, when the quest has a process and it is valid. */
@@ -470,8 +615,7 @@ export class ProcessStateStore {
      */
     startNested(kind: NestedKind, processId: string, followUp: NestedFollowUp, source: ChangeSource, inputs: Record<string, string> = {}): ProcessChangeResult {
         if (!this.quest) { return { ok: false, error: 'no quest is active; the process state belongs to a quest' }; }
-        const repo = this.repo();
-        if (!repo) { return { ok: false, error: 'no workspace folder is open' }; }
+        this.loadSlot();
         const levels = this.levels;
         // Nothing nests on `default`: it runs no process (a quest that still holds one there from before is migrated).
         if (this.run === DEFAULT_RUN) { return { ok: false, error: DEFAULT_RUN_NO_PROCESS }; }
@@ -482,7 +626,7 @@ export class ProcessStateStore {
         // The new level starts at its first position — past what its conditions leave out.
         const start = pushed[pushed.length - 1];
         pushed[pushed.length - 1] = passExcluded(check.def, { ...EMPTY_PROCESS_STATE }, start, this.conditionOptions(start));
-        return this.writeLevels(repo, before, pushed, source);
+        return this.writeLevels(before, pushed, source);
     }
 
     /**
@@ -496,12 +640,11 @@ export class ProcessStateStore {
 
     private endTop(outcome: 'finished' | 'aborted', source: ChangeSource, levels: ProcessState[] = this.levels): ProcessChangeResult {
         if (!this.quest) { return { ok: false, error: 'no quest is active; the process state belongs to a quest' }; }
-        const repo = this.repo();
-        if (!repo) { return { ok: false, error: 'no workspace folder is open' }; }
+        this.loadSlot();
         const ended = endNestedLevel(levels, this.definitions(), outcome);
         if ('error' in ended) { return { ok: false, error: ended.error }; }
         if (outcome === 'aborted') { this.journalAbort(ended.ended, ended.parentBefore); }
-        return this.writeLevels(repo, ended.ended, ended.levels, source);
+        return this.writeLevels(ended.ended, ended.levels, source);
     }
 
     /** CC-42: the aborted level's position goes to the quest's Q&A journal (best effort). */
@@ -518,9 +661,40 @@ export class ProcessStateStore {
         } catch { /* the journal is a record, not a participant */ }
     }
 
+    /**
+     * Write `levels` as the shown todo process's position (its todo re-read first): no todo carries the process yet
+     * (one started on a lane by hand) — a todo of its own is created for it in the lane. Answers an error text.
+     */
+    private writeSlot(levels: ProcessState[], source: ChangeSource): string | undefined {
+        const at = localMomentSeconds(new Date());
+        const by = source === 'user' ? 'user' : source === 'agent' || source === 'anthropic' || source === 'localLlm' || source === 'mcp' ? 'agent' : 'tool';
+        try {
+            if (!this.slot) {
+                const process = levels[0]?.process ?? '';
+                if (!process) { return undefined; }
+                // The variables the process declares start with what the lane held for them (set before it started).
+                const variables: Record<string, string> = {};
+                try {
+                    for (const name of this.entry(process)?.definition?.runParameters ?? []) {
+                        const v = ChatVariablesStore.instance.laneCustomOf(this.run, name);
+                        if (v !== undefined) { variables[name] = v; }
+                    }
+                } catch { /* not initialised: none */ }
+                this.slot = createProcessTodo(this.quest, { process, lane: this.run, levels, subject: this.startSubject, variables, now: new Date(), at, by });
+            } else {
+                this.slot = writeTodoProcess(this.slot, levels, { at, by });
+            }
+        } catch (e) {
+            return (e as Error).message;
+        }
+        this.slotRecord = this.slot ? readTodoProcess(this.slot) : undefined;
+        return undefined;
+    }
+
     /** Write a stack whose top changed level (pushed or removed); the role follows the new top. */
-    private writeLevels(repo: ProcessRepository, before: ProcessState, levels: ProcessState[], source: ChangeSource): ProcessChangeResult {
-        repo.writeStateStack(this.quest, levels, this.run);
+    private writeLevels(before: ProcessState, levels: ProcessState[], source: ChangeSource): ProcessChangeResult {
+        const error = this.writeSlot(levels, source);
+        if (error) { return { ok: false, error }; }
         this.rawLevels = levels;
         this.rawState = topLevel(levels);
         // The new top's position names the role (a level started at its first step, or the step below going on).
@@ -627,20 +801,19 @@ export class ProcessStateStore {
      */
     suggest(input: readonly SuggestionInput[], source: ChangeSource): ProcessChangeResult {
         if (!this.quest) { return { ok: false, error: 'no quest is active; the process state belongs to a quest' }; }
-        const repo = this.repo();
-        if (!repo) { return { ok: false, error: 'no workspace folder is open' }; }
+        this.loadSlot();
         const before = this.state;
         const checked = checkSuggestions(this.currentDefinition(), before, input);
         if (!checked.ok) { return checked; }
-        return this.commit(repo, before, { ...before, suggestions: mergeSuggestions(before.suggestions, checked.suggestions) }, source);
+        return this.commit(before, { ...before, suggestions: mergeSuggestions(before.suggestions, checked.suggestions) }, source);
     }
 
     /** The step's queue run finished with suggestions: its move waits for the user's choice. */
     holdForSuggestions(move: { kind: ProcessMoveKind; level?: ProcessLevel; label: string }, source: ChangeSource): ProcessChangeResult {
-        const repo = this.repo();
-        if (!this.quest || !repo) { return { ok: false, error: 'no quest or workspace' }; }
+        if (!this.quest) { return { ok: false, error: 'no quest or workspace' }; }
+        this.loadSlot();
         const before = this.state;
-        return this.commit(repo, before, { ...before, suggestionsDue: { kind: move.kind, ...(move.level ? { level: move.level } : {}), label: move.label } }, source);
+        return this.commit(before, { ...before, suggestionsDue: { kind: move.kind, ...(move.level ? { level: move.level } : {}), label: move.label } }, source);
     }
 
     /**
@@ -648,13 +821,13 @@ export class ProcessStateStore {
      * them (the step's run had finished) is made now.
      */
     dismissSuggestions(source: ChangeSource): ProcessChangeResult {
-        const repo = this.repo();
-        if (!this.quest || !repo) { return { ok: false, error: 'no quest or workspace' }; }
+        if (!this.quest) { return { ok: false, error: 'no quest or workspace' }; }
+        this.loadSlot();
         const before = this.state;
         if (!before.suggestions?.length && !before.suggestionsDue) { return { ok: true, state: before }; }
         const due = before.suggestionsDue;
         const { suggestions: _s, suggestionsDue: _d, ...cleared } = before;
-        const result = this.commit(repo, before, cleared, source);
+        const result = this.commit(before, cleared, source);
         if (!result.ok || !due) { return result; }
         return this.move(due.kind, due.level, source);
     }
@@ -668,16 +841,17 @@ export class ProcessStateStore {
     }
 
     /**
-     * Where `run` of the active quest is, read from its state file — no swap,
-     * no reload, no change event (the queue editor reads every run's while it
-     * builds its state): the process, the position as text, the role its step
-     * names, its process chat variables and its state file. A run the quest
-     * does not have reads as the empty state.
+     * Where lane `run` of the active quest is, read from the todo process it shows — no swap, no reload, no change
+     * event (the queue editor reads every lane's while it builds its state): the process, the position as text, the
+     * role its step names, its process chat variables and its todo. A lane without a todo process reads as the empty
+     * state. With `todo`, that todo process's instead of the lane's.
      */
-    runOverview(run: string): { run: string; process: string; position: string; role: string; variables: Record<string, string>; stateFile: string } {
+    runOverview(run: string, todo?: TodoProcessKey): { run: string; process: string; position: string; role: string; variables: Record<string, string>; todoId: string } {
         const name = normalizeRun(run);
-        const repo = this.repo();
-        const levels = repo && this.quest ? repo.readStateStack(this.quest, name).levels : [{ ...EMPTY_PROCESS_STATE }];
+        // A named todo process (a queue item's): that one, else the one the lane shows.
+        const key = todo ?? (name === this.run ? this.slot : this.resolveSlot(name));
+        const record = key ? (sameTodoProcess(key, this.slot) && this.slotRecord ? this.slotRecord : readTodoProcess(key)) : undefined;
+        const levels = record ? record.levels : [{ ...EMPTY_PROCESS_STATE }];
         const raw = topLevel(levels);
         const e = this.entry(raw.process);
         const def = e?.definition ?? null;
@@ -688,7 +862,7 @@ export class ProcessStateStore {
             position: state.process ? (def ? positionText(def, state) : [state.phase, state.step].filter(Boolean).join(' › ')) : '',
             role: currentRole(def, state),
             variables: { ...processVariableValues(def, state, e?.description ?? '', name), ...ioVariables(state), ...originVariables(state), run: name },
-            stateFile: repo && this.quest ? repo.stateFile(this.quest, name) : '',
+            todoId: record?.todoId ?? '',
         };
     }
 
@@ -722,12 +896,11 @@ export class ProcessStateStore {
      */
     leaveOut(reason: string, running: boolean, source: ChangeSource): ProcessChangeResult {
         if (!this.quest) { return { ok: false, error: 'no quest is active; the process state belongs to a quest' }; }
-        const repo = this.repo();
-        if (!repo) { return { ok: false, error: 'no workspace folder is open' }; }
+        this.loadSlot();
         const judged = judgedLevelAt(this.currentDefinition(), this.state, this.conditionOptions().lookup);
         if (!judged) { return { ok: false, error: 'nothing at the current position has a condition for the agent to judge (a `when:` with `judge:`, or a variable that is not set)' }; }
         const why = reason.trim() || 'its condition does not hold';
-        const marked = this.commit(repo, this.state, { ...this.state, leaveOut: { level: judged.level, reason: why } }, source);
+        const marked = this.commit(this.state, { ...this.state, leaveOut: { level: judged.level, reason: why } }, source);
         if (!marked.ok || running) { return marked; }
         return this.move('leave-out', judged.level, source);
     }
@@ -745,19 +918,18 @@ export class ProcessStateStore {
      */
     move(kind: ProcessMoveKind, level: ProcessLevel | undefined, source: ChangeSource, followUp?: { key?: string; resolve?: (text: string) => string }): ProcessChangeResult {
         if (!this.quest) { return { ok: false, error: 'no quest is active; the process state belongs to a quest' }; }
-        const repo = this.repo();
-        if (!repo) { return { ok: false, error: 'no workspace folder is open' }; }
+        this.loadSlot();
         // The agent judged the step's condition not to hold: its Proceed run ends by leaving it out.
         if (kind === 'proceed' && this.state.leaveOut) { kind = 'leave-out'; level = this.state.leaveOut.level; }
         const move = this.findMove(kind, level, followUp?.key);
         if (!move) { return { ok: false, error: `"${kind}${level ? ` ${level}` : ''}" is not possible at the current position` }; }
         if (move.kind === 'back-phase' || move.kind === 'phase-start') {
             const from = this.state;
-            const moved = this.commit(repo, from, move.target, source);
+            const moved = this.commit(from, move.target, source);
             if (moved.ok) { this.journalMove(backPhaseJournalEntry, move.label, from, moved.state); }
             return moved;
         }
-        if (move.kind !== 'follow-up') { return this.commit(repo, this.state, move.target, source); }
+        if (move.kind !== 'follow-up') { return this.commit(this.state, move.target, source); }
         // A switch to a follow-up process: its call context resolved now, the carried variables' values recorded.
         // Not on `default`, which runs no process: there the follow-up is started in a run of its own.
         if (defaultRunRefusesProcess(this.run, move.target.process) && move.target.process !== this.state.process) {
@@ -766,7 +938,7 @@ export class ProcessStateStore {
         const before = this.state;
         const lookup = this.conditionOptions().lookup ?? (() => undefined);
         const target = completeFollowUpSwitch(move, followUp?.resolve ?? ((text) => text), lookup);
-        const result = this.commit(repo, before, target, source);
+        const result = this.commit(before, target, source);
         if (result.ok) { this.journalFollowUp(before, result.state); }
         return result;
     }
@@ -780,8 +952,7 @@ export class ProcessStateStore {
      */
     decide(choice: string, reason: string, running: boolean, source: ChangeSource): ProcessChangeResult {
         if (!this.quest) { return { ok: false, error: 'no quest is active; the process state belongs to a quest' }; }
-        const repo = this.repo();
-        if (!repo) { return { ok: false, error: 'no workspace folder is open' }; }
+        this.loadSlot();
         const def = this.currentDefinition();
         const at = decisionStepAt(def, this.state);
         if (!def || !at) { return { ok: false, error: 'the running step is no decision step: `decide` chooses the target of a decision step' }; }
@@ -791,7 +962,7 @@ export class ProcessStateStore {
         }
         const why = reason.trim();
         if (this.state.decision) { return this.move('jump', undefined, source, { key: `target:${index}` }); }
-        const marked = this.commit(repo, this.state, { ...this.state, decide: { target: index, reason: why } }, source);
+        const marked = this.commit(this.state, { ...this.state, decide: { target: index, reason: why } }, source);
         if (!marked.ok || running) { return marked; }
         return this.move('proceed', undefined, source);
     }
@@ -844,8 +1015,12 @@ export class ProcessStateStore {
      */
     apply(change: ProcessChange, source: ChangeSource): ProcessChangeResult {
         if (!this.quest) { return { ok: false, error: 'no quest is active; the process state belongs to a quest' }; }
-        const repo = this.repo();
-        if (!repo) { return { ok: false, error: 'no workspace folder is open' }; }
+        this.loadSlot();
+        return this.applyLoaded(change, source);
+    }
+
+    /** {@link apply} on the stack as it is loaded now (Reset Process starts from an empty one on the same todo). */
+    private applyLoaded(change: ProcessChange, source: ChangeSource): ProcessChangeResult {
         let before = this.state;
         // The `default` run runs no process: starting or switching to one there is refused (a follow-up process
         // too); a process runs in a run of its own (createRun). Clearing it (`process: ''`) stays possible.
@@ -858,7 +1033,7 @@ export class ProcessStateStore {
             before = set.state;
             const { outputs: _outputs, ...rest } = change;
             // Only outputs: they are written and nothing moves.
-            if (Object.keys(rest).length === 0) { return this.commit(repo, this.state, before, source); }
+            if (Object.keys(rest).length === 0) { return this.commit(this.state, before, source); }
             change = rest;
         }
         const result = applyProcessChange(before, this.definitions(), change);
@@ -874,10 +1049,10 @@ export class ProcessStateStore {
         let written: ProcessChangeResult;
         if (change.process !== undefined && change.process !== before.process && this.rawLevels.length > 1) {
             delete next.nested;
-            written = this.writeLevels(repo, before, [next], source);
+            written = this.writeLevels(before, [next], source);
         } else {
             if (before.nested && next.process === before.process) { next.nested = before.nested; }
-            written = this.commit(repo, before, next, source);
+            written = this.commit(before, next, source);
         }
         // A process set on the run that declares `process-subject`: the run's name, unless it has a subject (vscimpb156).
         if (written.ok && started) {
@@ -901,17 +1076,16 @@ export class ProcessStateStore {
     stepIteration(level: ProcessLevel, delta: number, source: ChangeSource): ProcessChangeResult {
         const def = this.currentDefinition();
         if (!this.quest || !def) { return { ok: false, error: 'no process is set for the active quest' }; }
-        const repo = this.repo();
-        if (!repo) { return { ok: false, error: 'no workspace folder is open' }; }
+        this.loadSlot();
         const before = this.state;
         try {
-            return this.commit(repo, before, changeIteration(before, def, level, delta), source);
+            return this.commit(before, changeIteration(before, def, level, delta), source);
         } catch (e) {
             return { ok: false, error: (e as Error).message };
         }
     }
 
-    private commit(repo: ProcessRepository, before: ProcessState, next: ProcessState, source: ChangeSource): ProcessChangeResult {
+    private commit(before: ProcessState, next: ProcessState, source: ChangeSource): ProcessChangeResult {
         // A move to another position leaves the step's suggestions behind (they belong to the step).
         if (!samePosition(before, next) && (next.suggestions || next.suggestionsDue || next.leaveOut || next.decide)) {
             const { suggestions: _s, suggestionsDue: _d, leaveOut: _l, decide: _c, ...rest } = next;
@@ -928,7 +1102,8 @@ export class ProcessStateStore {
             }
             return this.endTop('finished', source, [...this.levels.slice(0, -1), result.state]);
         }
-        repo.writeState(this.quest, result.state, this.run);
+        const error = this.writeSlot([...this.rawLevels.slice(0, -1), result.state], source);
+        if (error) { return { ok: false, error }; }
         // The jumps a decision step made with this change go to the Q&A journal.
         const newJumps = (result.state.jumps ?? []).filter((r) => !(before.jumps ?? []).includes(r));
         if (newJumps.length) { this.journalJumps(result.state.process, newJumps); }
@@ -964,8 +1139,29 @@ export class ProcessStateStore {
     saveFlow(id: string, flowText: string, description?: string): RepositoryResult { return this.edit((r) => r.saveFlow(id, flowText, description)); }
 }
 
-/** The run this window followed after `default`'s process moved there (once per quest and window). */
-function movedSeenKey(quest: string): string { return `tomAi.processRun.movedSeen.${quest}`; }
+/** The todo process this window shows in `quest`, the one picked last in the PROCESS view (workspace state). */
+function focusStateKey(quest: string): string { return `tomAi.processFocus.${quest}`; }
+
+/** A record's key. */
+function keyOf(r: TodoProcessKey): TodoProcessKey {
+    return { quest: r.quest, todoId: r.todoId, process: r.process, ...(r.owner ? { owner: r.owner } : {}) };
+}
+
+/** One lane of a quest as {@link ProcessStateStore.runs} lists it, with the todo process it shows. */
+export interface ProcessLaneEntry {
+    run: string;
+    /** When a todo process of the lane last moved (ISO); null when none did. */
+    changed: string | null;
+    process: string;
+    position: string;
+    levels: number;
+    current: boolean;
+    /** How many todo processes run in the lane. */
+    todos: number;
+    /** The todo whose process the lane shows. */
+    todoId?: string;
+    subject?: string;
+}
 
 /** The window's current run of `quest` (workspace state: per window, kept across a reload). */
 function runStateKey(quest: string): string {

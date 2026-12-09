@@ -207,3 +207,6 @@ details.level > summary { cursor: pointer; }
 .queued-processes .qp-row:first-of-type { border-top: none; }
 .queued-processes .qp-hold { color: var(--vscode-editorWarning-foreground); }
 .queued-processes .qp-actions { display: flex; gap: 4px; margin-top: 2px; }
+
+.todo-picker { margin: 2px 0 6px; display: flex; align-items: center; gap: 4px; }
+.todo-picker select { flex: 1; min-width: 0; }

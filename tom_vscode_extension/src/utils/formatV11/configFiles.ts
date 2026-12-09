@@ -14,7 +14,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
-import { isQuestConfigFileName, questConfigFolder } from '../questConfigFiles';
+import { questConfigFolder } from '../questConfigFiles';
+import { isQuestConfigFileName } from '../legacyProcessStateFiles';
 import type { V11Context } from './context';
 
 /** A temporary file of the config families (`<file>.tmp`, `.<file>.<pid>.<n>.tmp`). */

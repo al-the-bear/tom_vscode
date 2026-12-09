@@ -133,7 +133,7 @@ class ProcessViewProvider implements vscode.WebviewViewProvider {
         const queue = queueManager();
         // The queue may start after the view: subscribe once it is there.
         if (queue && !this.queueSubscription) { this.queueSubscription = queue.onDidChange(() => this.send()); }
-        const run = queue?.stepRunProgress(store.activeQuest, store.levelIndex, store.currentRun);
+        const run = queue?.stepRunProgress(store.activeQuest, store.levelIndex, store.currentRun, store.markerScope);
         const levels = store.levels;
         const lists = positionProcessLists(entry?.definition ?? null, state);
         void this.view.webview.postMessage({
@@ -143,6 +143,13 @@ class ProcessViewProvider implements vscode.WebviewViewProvider {
             queuedProcesses: this.queuedProcesses(queue),
             // The run this window works on, and how many the quest has (vscimpb29): the view names it when there are several.
             run: store.currentRun,
+            // The todo picker (02b_rcy1b): every todo of the quest with a process, the one shown marked. The view shows
+            // and moves that todo's process; Decide…, Skip, Back, Leave out and Reset act on its entry.
+            todo: store.currentTodoProcess ?? null,
+            todos: store.todoProcesses().map((t) => ({
+                todoId: t.todoId, process: t.process, owner: t.owner ?? '', title: t.title, run: t.run, position: t.position,
+                completed: t.levels[0]?.completed === true, current: t.current, queuedBy: t.queuedBy ?? '',
+            })),
             // The run list at the top: the last changed first, the current one marked (vscimpb42).
             runs: store.runs().map((r) => ({ run: r.run, process: r.process, position: r.position, changed: r.changed, current: r.current, subject: r.subject ?? '' })),
             // What this run works on (vscimpb118): its `process-subject` chat variable; whether the process declares it.
@@ -246,7 +253,8 @@ class ProcessViewProvider implements vscode.WebviewViewProvider {
 
     /** A state set by hand ends a running step: its process-move marker goes. */
     private byHand<T extends { ok: boolean }>(quest: string, run: string, result: T): T {
-        if (result.ok) { queueManager()?.dropProcessMoveMarkers(quest, 'state set in the PROCESS view', run); }
+        // Only the markers of the todo process the view shows: another todo's in the same lane runs on.
+        if (result.ok) { queueManager()?.dropProcessMoveMarkers(quest, 'state set in the PROCESS view', run, ProcessStateStore.instance?.markerScope); }
         return result;
     }
 
@@ -255,8 +263,13 @@ class ProcessViewProvider implements vscode.WebviewViewProvider {
         this.send();
     }
 
-    private async handle(msg: { type: string; change?: ProcessChange; level?: ProcessLevel; delta?: number; id?: string; kind?: ProcessMoveKind; run?: string; index?: number; mode?: string; itemId?: string }): Promise<void> {
+    private async handle(msg: { type: string; change?: ProcessChange; level?: ProcessLevel; delta?: number; id?: string; kind?: ProcessMoveKind; run?: string; index?: number; mode?: string; itemId?: string; todoId?: string; process?: string; owner?: string }): Promise<void> {
         const store = await ProcessStateStore.ready;
+        // The todo picker: show and move that todo's process (it becomes the window's focus, its lane the window's).
+        if (msg.type === 'selectTodo' && msg.todoId && msg.process) {
+            this.report(store.selectTodoProcess({ quest: store.activeQuest, todoId: msg.todoId, process: msg.process, ...(msg.owner ? { owner: msg.owner } : {}) }));
+            return;
+        }
         // The run list: select, create (+), delete (trash).
         const runs = await handleRunMessage(msg, liveRunStore(store), LIVE_RUN_UI);
         if (runs.handled) {
@@ -324,7 +337,7 @@ class ProcessViewProvider implements vscode.WebviewViewProvider {
                 if (msg.kind === 'proceed') {
                     // A step still running from the last Proceed: nothing to do yet,
                     // unless an item of it failed — then repeat it or move on.
-                    const run = queueManager()?.stepRunProgress(store.activeQuest, store.levelIndex, store.currentRun);
+                    const run = queueManager()?.stepRunProgress(store.activeQuest, store.levelIndex, store.currentRun, store.markerScope);
                     if (run && !run.held) {
                         void vscode.window.showInformationMessage(`The step is still running — ${run.left} item(s) left in the queue; the process moves to ${run.move.to} when they are done.`);
                         break;

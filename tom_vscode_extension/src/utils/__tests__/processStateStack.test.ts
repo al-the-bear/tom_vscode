@@ -19,7 +19,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { parse } from 'yaml';
+import { parse, stringify } from 'yaml';
 
 import { ProcessRepository } from '../processRepository.js';
 import {
@@ -33,6 +33,7 @@ import {
     type ProcessState,
 } from '../processDefinition.js';
 import { migrateAiFormats } from '../aiFormatMigration.js';
+import { positionFromYaml, positionToYaml } from '../processStateYaml.js';
 import { AI_FORMAT_VERSION, readAiFormatStamp } from '../aiFormatVersion.js';
 
 const FLAT = `process: demo
@@ -84,18 +85,17 @@ describe('process state stack', () => {
         assert.deepEqual(parseProcessState('levels: []\n'), parseProcessState(''), 'an empty stack is the empty state');
     });
 
-    test('PS-2: written as levels; the levels below the top stay', () => {
-        const { repo, file } = workspace();
+    test('PS-2: a state file\'s stack round-trips through a todo entry\'s position', () => {
         const below: ProcessState = { ...EXPECTED, process: 'outer', decision: undefined, stepIterations: undefined };
         delete below.decision; delete below.stepIterations;
-        fs.writeFileSync(file, stringifyProcessStateStack({ levels: [below, EXPECTED] }, '2026-11-05T00:00:00.000Z'));
-        assert.deepEqual(repo.readState('qa'), EXPECTED, 'the top level is the position');
-        repo.writeState('qa', { ...EXPECTED, step: 'gate', stepIteration: 1 });
-        const raw = parse(fs.readFileSync(file, 'utf8'));
-        assert.equal(raw.levels.length, 2);
-        assert.equal(raw.levels[0].process, 'outer', 'the level below is kept');
-        assert.equal(raw.levels[1].step, 'gate');
-        assert.equal(raw.process, undefined, 'nothing at the top of the file but levels and updated');
+        // The fixture state files (a flat one and a stack): what the old files held is what the entry keeps.
+        for (const text of [FLAT, stringifyProcessStateStack({ levels: [below, EXPECTED] }, '2026-11-05T00:00:00.000Z')]) {
+            const levels = parseProcessStateStack(text).levels;
+            const position = positionToYaml(levels, { queuedBy: 'item-1' });
+            const raw = parse(stringify({ processes: [{ process: 'demo', position }] })) as { processes: Array<{ position: unknown }> };
+            assert.deepEqual(positionFromYaml(raw.processes[0].position), { levels, queuedBy: 'item-1' });
+            assert.equal((position as { levels: unknown[] }).levels.length, levels.length, 'every level kept');
+        }
     });
 
     test('PS-3: the migration converts flat files', () => {
@@ -121,7 +121,9 @@ describe('process state stack', () => {
         fs.writeFileSync(file, FLAT);
         const read = () => {
             // Before the migration the position is the `default` run's; after it, the run it moved to (format version 9).
-            const state = repo.readState('qa', fs.existsSync(file.replace(/\.yaml$/, '.demo.yaml')) ? 'demo' : 'default');
+            const moved = file.replace(/\.yaml$/, '.demo.yaml');
+            const stack = parseProcessStateStack(fs.readFileSync(fs.existsSync(moved) ? moved : file, 'utf8')).levels;
+            const state = stack[stack.length - 1];
             const def = repo.list().find((e) => e.id === 'demo')!.definition!;
             return { state, vars: processVariableValues(def, state, 'Demo process'), context: processContextBlock(def, state, 'Demo process') };
         };

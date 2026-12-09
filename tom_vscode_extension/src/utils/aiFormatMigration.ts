@@ -159,7 +159,8 @@ import { aspectDefinitionText, DEFINITION_FILE, LEGACY_DEFINITION_FILE } from '.
 import { compactTrailMaxEntries, trimCompactTrailContent } from './compactTrailTrim';
 import type { V11Context, V11Step } from './formatV11/context';
 import { migrateV11ConfigFiles } from './formatV11/configFiles';
-import { processStateFile, sharedExtensionConfigFile } from './questConfigFiles';
+import { sharedExtensionConfigFile } from './questConfigFiles';
+import { processStateFile } from './legacyProcessStateFiles';
 import { migrateV11NotesMemoryQa } from './formatV11/notesMemoryQa';
 import { migrateV11HostSessions, untrackIgnoredV11 } from './formatV11/hostSessions';
 import { migrateV11CopilotLeftovers } from './formatV11/copilotLeftovers';

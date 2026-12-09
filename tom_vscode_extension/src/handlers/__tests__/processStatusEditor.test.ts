@@ -117,7 +117,7 @@ describe('Process status editor (host)', () => {
         assert.deepEqual([m.quest.id, m.run.name, m.process.id, m.process.name], [QUEST, 'r1', 'tom_specs', 'TomSpecs']);
         assert.match(m.quest.shortDescriptionHtml, /Meridian specification/);
         assert.match(m.position, /Draft/);
-        assert.equal(m.stateFile.display, `_ai/quests/${QUEST}/config/process-state.${QUEST}.r1.yaml`);
+        assert.equal(m.stateFile.display, `_ai/quests/${QUEST}/todos.${QUEST}.todo.yaml`, 'the todo whose entry holds the position');
         assert.equal(m.process.definition.display, '_ai/processes/tom_specs/tom_specs.process.yaml');
         assert.deepEqual([m.spec.found, m.spec.from, m.spec.specRoot.display], [true, 'repositories', 'app/specs']);
         assert.equal(m.spec.lastRun.ok, true, JSON.stringify(m.spec.lastRun));

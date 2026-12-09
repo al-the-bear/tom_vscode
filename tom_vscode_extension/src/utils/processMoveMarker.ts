@@ -15,6 +15,9 @@
  *   - otherwise (still pending, sending, waiting, staged, held for decisions):
  *     the marker waits, and so does the queue behind it.
  *
+ * A marker names the todo and the process it moves (`processRun.todoId`, `process`, `owner`): two todos' processes
+ * in one lane each have their own markers ({@link TodoProcessScope}).
+ *
  * These are the rules, over a minimal item shape; the queue manager applies
  * them and the PROCESS view reads {@link stepRunProgress}. vscode-free.
  */
@@ -109,15 +112,23 @@ export interface StepRunProgress {
     run: ProcessRun;
 }
 
+/** A todo's process a marker belongs to: the entry of `process` and `owner` on todo `todoId`. */
+export interface TodoProcessScope {
+    todoId: string;
+    process: string;
+    owner?: string;
+}
+
 /**
  * The open marker of `quest` (the first, if several) and how far its run is;
  * undefined when no step is running. With `level`, only a run queued for that
  * level of the process stack counts: a step below a running subprocess may
  * still have items queued, and the subprocess's first Proceed goes in behind
- * them.
+ * them. With `todo`, only a marker of that todo's process (a marker naming no todo, queued before processes ran on
+ * todos, counts for every one).
  */
-export function stepRunProgress(items: readonly MarkerQueueItem[], quest: string, level?: number, run?: string): StepRunProgress | undefined {
-    const marker = items.find((i) => isOpenMarker(i) && i.processRun?.quest === quest && ofRun(i.processRun, run)
+export function stepRunProgress(items: readonly MarkerQueueItem[], quest: string, level?: number, run?: string, todo?: TodoProcessScope): StepRunProgress | undefined {
+    const marker = items.find((i) => isOpenMarker(i) && i.processRun?.quest === quest && ofRun(i.processRun, run) && ofTodo(i.processRun, todo)
         && (level === undefined || (i.processRun.level ?? 0) === level));
     if (!marker?.processMove || !marker.processRun?.proceedId) { return undefined; }
     const runItems = items.filter((i) => !isMarker(i) && sameProceedRun(i.processRun, marker.processRun));
@@ -131,9 +142,16 @@ export function stepRunProgress(items: readonly MarkerQueueItem[], quest: string
     };
 }
 
-/** The open markers of `quest` — of its run `run` when given (what Skip, Back and a set state remove). */
-export function openMarkerIds(items: readonly MarkerQueueItem[], quest: string, run?: string): string[] {
-    return items.filter((i) => isOpenMarker(i) && i.processRun?.quest === quest && ofRun(i.processRun, run)).map((i) => i.id);
+/** The open markers of `quest` — of its run `run` and of todo process `todo` when given (what Skip, Back and a set state remove). */
+export function openMarkerIds(items: readonly MarkerQueueItem[], quest: string, run?: string, todo?: TodoProcessScope): string[] {
+    return items.filter((i) => isOpenMarker(i) && i.processRun?.quest === quest && ofRun(i.processRun, run) && ofTodo(i.processRun, todo)).map((i) => i.id);
+}
+
+/** Whether a queued position belongs to todo process `todo` (every one when `todo` is undefined or the position names none). */
+export function ofTodo(position: ProcessRun | undefined, todo: TodoProcessScope | undefined): boolean {
+    if (!todo || !position?.todoId) { return true; }
+    return position.todoId === todo.todoId && (!position.process || position.process === todo.process)
+        && (position.owner || undefined) === (todo.owner || undefined);
 }
 
 /** Whether a queued position belongs to run `run` (every run when `run` is undefined; an item without one is `default`'s). */

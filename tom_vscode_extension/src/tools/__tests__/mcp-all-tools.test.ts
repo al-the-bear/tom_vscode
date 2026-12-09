@@ -783,7 +783,8 @@ describe('every tool over MCP, in a sandbox', () => {
         assert.ok(!fs.existsSync(path.join(WS, 'created/moved.md')), 'tomAi_moveFile then tomAi_deleteFile');
         assert.match(git(WS, 'log', '--format=%s'), /^written by the MCP test\nfixture$/, "tomAi_gitWrite's commit, in the sandbox repository");
         assert.match(fs.readFileSync(path.join(WS, 'notes/doc.md'), 'utf8'), /delta, written by the MCP test/, 'tomAi_docspecsReplaceSection');
-        assert.match(fs.readFileSync(path.join(WS, `_ai/quests/${QUEST}/config/process-state.${QUEST}.mcpRun.yaml`), 'utf8'), /process: flow/, 'tomAi_setProcessState');
+        // tomAi_setProcessState started the process on a todo of its own in the lane mcpRun: the position is that todo's.
+        assert.match(fs.readFileSync(path.join(WS, `_ai/quests/${QUEST}/todos.${QUEST}.todo.yaml`), 'utf8'), /processes:[\s\S]*process: flow[\s\S]*run: mcpRun/, 'tomAi_setProcessState');
         assert.ok(fs.existsSync(path.join(WS, 'specs/generated-doc/codespecs_extracts/gate.verdicts.yaml')), 'tomAi_specCodeSpecsSetVerdict');
         const inbox = fs.readdirSync(path.join(WS, '_ai/queue')).filter((f) => f.endsWith('.inbox.queue.yaml'));
         assert.equal(inbox.length, 1, 'tomAi_sendItemToQuest wrote one inbox file');
@@ -1040,8 +1041,8 @@ describe('every tool over MCP, in a sandbox', () => {
         assert.equal((await set({ step: 'gate' })).state.step, 'gate');
         const back = await set({ step: 'review' });
         assert.equal(back.state.stepIteration, 4, 'entered again: the iteration after its last');
-        const file = fs.readFileSync(path.join(WS, `_ai/quests/${QUEST}/config/process-state.${QUEST}.mcpRun.yaml`), 'utf8');
-        assert.match(file, /stepIterations:[\s\S]*review: 3/, 'the record is in the state file');
+        const file = fs.readFileSync(path.join(WS, `_ai/quests/${QUEST}/todos.${QUEST}.todo.yaml`), 'utf8');
+        assert.match(file, /stepIterations:[\s\S]*review: 3/, 'the record is in the todo\'s entry');
     });
 
     test('MA-13: a merged plain Markdown team review read through the server', async () => {

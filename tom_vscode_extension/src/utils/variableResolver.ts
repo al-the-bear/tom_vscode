@@ -1302,7 +1302,7 @@ All three resolve to <code>0</code> / <code>1</code> when the item isn't part of
 <code>\${role-description}</code> – <code>_ai/roles/\${role}/role.md</code><br>
 <code>\${quest-description}</code> – <code>_ai/quests/\${quest}/overview.\${quest}.md</code><br>
 <code>\${process-context}</code> – the active quest's process: where it is (phase, step, sub-step, iterations, roles), the post-gate todos and the descriptions; empty without a process<br>
-<code>\${process}</code>, <code>\${phase}</code>, <code>\${step}</code>, <code>\${substep}</code>, <code>\${phase-iteration}</code>, <code>\${step-iteration}</code>, <code>\${substep-iteration}</code> – the quest's process state (<code>_ai/quests/\${quest}/config/process-state.\${quest}.yaml</code>)<br>
+<code>\${process}</code>, <code>\${phase}</code>, <code>\${step}</code>, <code>\${substep}</code>, <code>\${phase-iteration}</code>, <code>\${step-iteration}</code>, <code>\${substep-iteration}</code> – the position of the todo process the prompt runs for, else the one the PROCESS view shows (its todo's <code>processes</code> entry)<br>
 <code>\${process-description}</code> – <code>_ai/processes/\${process}/\${process}.md</code>; <code>\${phase-description}</code>, <code>\${step-description}</code>, <code>\${substep-description}</code> – from its <code>.process.yaml</code>; <code>\${phase-prompt}</code>, <code>\${step-prompt}</code>, <code>\${substep-prompt}</code> – their <code>prompt</code> fields; <code>\${session}</code> – the Agent SDK session the step runs in<br>
 <code>\${claude.md}</code> – Workspace-root <code>CLAUDE.md</code><br>
 <code>\${agents.md}</code> – <code>AGENTS.md</code><br>

@@ -7,7 +7,7 @@
  */
 
 import { canUpdateRunningPrompt, sendUpdateToRunningPrompt } from '../services/agentSdkLiveInputs';
-import { DEFAULT_RUN, normalizeRun, parseReleaseRunName } from '../utils/processRuns';
+import { DEFAULT_RUN, isStandardRun, normalizeRun, parseReleaseRunName } from '../utils/processRuns';
 import { todoChatVariablesPlan, todoProfilesRefusal, type TodoChatVariables } from '../utils/todoRunSettings';
 import { BUILTIN_RUN_QUEUE_SETTINGS, DEFAULT_RUN_ROLE, DEFAULT_SETTING_FIELDS, RUNS_BY_QUEST_KEY, defaultSettingsDiff, questRunsInFile, readQuestRunQueueSettings, runQueueSettingsToKeys, startWithDefaultsFrom, type RunQueueSettings } from '../utils/runQueueSettings';
 import { runQueueSession, runSessionName, sessionBaseName } from '../utils/runSessions';
@@ -21,7 +21,7 @@ import { renameInChoices, type AspectRename } from '../utils/aspectRename';
 import { inheritedProcessRun, parseProcessRun, runInProcessPosition, type ProcessRun } from '../services/processRunContext';
 import { livePromptRole, runWithQueueRole } from '../services/queueRoleContext';
 import { RoleOverrides, queueItemRoleView, rolesShownInChatVariable, type QueueItemRoleView, type QueueRoleSource } from '../utils/promptRole';
-import { markerInsertIndex, openMarkerIds, stepRunProgress, type ProcessMoveSpec, type StepRunProgress } from '../utils/processMoveMarker';
+import { markerInsertIndex, openMarkerIds, stepRunProgress, type ProcessMoveSpec, type StepRunProgress, type TodoProcessScope } from '../utils/processMoveMarker';
 import { positionKey } from '../utils/queuedProcessRunner';
 import {
     orderForSlot, withChildInHistory, withHistory, type ProcessHistoryEntry, parseProcessChild, parseAppliedProcessSettings, type AppliedProcessSettings, parseProcessHold, parseProcessProgress, parseQueuedProcess, processSlot, processTodoOf,
@@ -1422,7 +1422,9 @@ export class PromptQueueManager {
             try {
                 // eslint-disable-next-line @typescript-eslint/no-require-imports
                 const { ProcessStateStore } = require('./processStateStore') as typeof import('./processStateStore');
-                stepRole = ProcessStateStore.instance?.runOverview(item.processRun.run ?? 'default').role || undefined;
+                const r = item.processRun;
+                const todo = r.todoId && r.process ? { quest: r.quest, todoId: r.todoId, process: r.process, ...(r.owner ? { owner: r.owner } : {}) } : undefined;
+                stepRole = ProcessStateStore.instance?.runOverview(r.run ?? 'default', todo).role || undefined;
             } catch { /* no process store */ }
         }
         return queueItemRoleView({ todoRole, itemRole: item.role, stepRole, runDefaultRole: this._settingsOf(itemRun(item)).defaultRole, perTodo });
@@ -4683,15 +4685,14 @@ export class PromptQueueManager {
         this._processMoveHandler = handler;
     }
 
-    /** The running step of `quest`: its open marker and how many of its run's items are left. */
-    /** The open Proceed run of `quest` (its `level`, its run `run` when given). */
-    stepRunProgress(quest: string, level?: number, run?: string): StepRunProgress | undefined {
-        return stepRunProgress(this._items, quest, level, run);
+    /** The open Proceed run of `quest` (its `level`, its run `run` and its todo process `todo` when given). */
+    stepRunProgress(quest: string, level?: number, run?: string, todo?: TodoProcessScope): StepRunProgress | undefined {
+        return stepRunProgress(this._items, quest, level, run, todo);
     }
 
-    /** Remove the open process-move markers of `quest` (Skip, Back, a state set by hand). Answers how many. */
-    dropProcessMoveMarkers(quest: string, why: string, run?: string): number {
-        const ids = new Set(openMarkerIds(this._items, quest, run));
+    /** Remove the open process-move markers of `quest` (Skip, Back, a state set by hand; of one todo's process with `todo`). Answers how many. */
+    dropProcessMoveMarkers(quest: string, why: string, run?: string, todo?: TodoProcessScope): number {
+        const ids = new Set(openMarkerIds(this._items, quest, run, todo));
         if (ids.size === 0) { return 0; }
         emitNotifications(this._items.filter((i) => ids.has(i.id)).map((i) => queueItemDraft('itemDeleted', i, { kind: 'extension', label: why })));
         this._items = this._items.filter((i) => !ids.has(i.id));
@@ -10004,14 +10005,18 @@ export interface DoneNotificationPost {
 /** Delivers a done notification into another quest's inbox: the file's name and whether a window of that quest runs. */
 export type DoneNotificationPoster = (post: DoneNotificationPost) => { file: string; targetRunning: boolean };
 
-/** Whether `quest` has the process run `run` (`default` always; src/utils/processRepository.ts). */
+/**
+ * Whether `quest` has the lane `run`: a standard one, one its todos' processes name, or (for this window's quest) one
+ * the process store knows (created here, the queue's or the sessions').
+ */
 export function questRunExists(quest: string, run: string): boolean {
     const r = normalizeRun(run);
-    if (r === DEFAULT_RUN) { return true; }
-    const processes = WsPaths.ai('processes');
-    const quests = WsPaths.ai('quests');
-    if (!processes || !quests) { return false; }
+    if (isStandardRun(r)) { return true; }
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { ProcessRepository } = require('../utils/processRepository') as typeof import('../utils/processRepository');
-    return new ProcessRepository(processes, quests).hasRun(quest, r);
+    const { ProcessStateStore } = require('./processStateStore') as typeof import('./processStateStore');
+    const store = ProcessStateStore.instance;
+    if (store && store.activeQuest === quest && store.lanes().includes(r)) { return true; }
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { lanesOfTodoProcesses } = require('./todoProcessPositions') as typeof import('./todoProcessPositions');
+    return lanesOfTodoProcesses(quest).includes(r);
 }

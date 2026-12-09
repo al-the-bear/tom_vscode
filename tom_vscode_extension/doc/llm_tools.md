@@ -1207,9 +1207,12 @@ execution process (one of the execution or standard-run categories) with a
 user-action step, a gate or a decision marked for the user: queued, it stops
 there for the user.
 
-The active quest's position — process, phase, step, sub-step and their
-iterations — is kept in `_ai/quests/<quest>/config/process-state.<quest>.yaml`, the
-same in every window and on every machine. It reaches the model as the chat
+Every process runs on a todo: its position — process, phase, step, sub-step and
+their iterations, the whole stack — is kept in that todo's `processes` entry
+(`position`; `variables` the process's declared `runParameters`, `run` the lane
+its queue items go to), the same in every window and on every machine. A window
+shows one todo's process: the one picked in the PROCESS view's todo picker when
+it is in the window's lane, else the lane's last moved one. It reaches the model as the chat
 variables `process`, `phase`, `step`, `substep`, `phase-iteration`,
 `step-iteration`, `substep-iteration`, `process-description`,
 `phase-description`, `step-description`, `substep-description`,
@@ -1250,16 +1253,20 @@ judge, `leaveOut` is refused. The user leaves an optional or conditional phase
 or step out with **Leave out** in the PROCESS view. `tomAi_listProcesses`
 shows `optional` and `when` in each outline.
 
-A quest may hold several **runs**, each a process position of its own — another
-change worked on in parallel, another process in the same window. A run is the
-state file `config/process-state.<quest>.<run>.yaml` beside the quest's own, a stack of
-levels like it, of any process; the quest's own file is the run `default`,
-always there and never deleted. A window works on one run at a time (its
-current run, kept per window and quest, the chat variable `run`): the process
-chat variables, the `${process-context}` block, the PROCESS view and the
-process tools without `run` follow it. A Proceed prompt and its process-move
-marker carry their run, so the marker moves the run it was queued for whichever
-run the window works on when the queue reaches it. A run other than `default` has its own
+A quest has several **runs**, each a lane — a queue, its settings, its sessions
+and its role — with no state of its own; the todos' processes name the lane
+their items go to, several in one lane each with its own position. A lane is
+there while a todo's process, a session (`<session>@<run>`) or a queue setting
+names it; `default` is always there and never deleted, and runs no process. A
+process started on a lane where no todo carries one gets a todo of its own,
+`proc<n>_<date code>-<lane>`, titled by its subject. A window works on one lane
+at a time (kept per window and quest, the chat variable `run`): the process chat
+variables, the `${process-context}` block, the PROCESS view and the process
+tools without `run` follow the todo process it shows; a tool's `run` works on
+the one that lane shows. A Proceed prompt and its process-move marker name the
+todo and the process (`processRun.todoId`, `process`, `owner`), so the marker
+moves that todo's entry whichever lane or todo the window shows when the queue
+reaches it. A run other than `default` has its own
 custom chat variables (`<workspace>.<host>.<run>.chatvariable.yaml`) and its
 own sessions: a session the process names, and one an item of the run names,
 is `<session>@<run>` there (`default`, `chat` and temporary sessions stay

@@ -23,6 +23,7 @@ import { layoutWorkspaceFolder } from '../utils/workspaceLayout';
 import { SharedToolDefinition } from './shared-tool-registry';
 import type { ProcessStateStore } from '../managers/processStateStore';
 import type { ProcessEntry } from '../utils/processRepository';
+import type { TodoProcessScope } from '../utils/processMoveMarker';
 import {
     categoriesOf,
     deciderOf,
@@ -335,7 +336,7 @@ export const GET_PROCESS_STATE_TOOL: SharedToolDefinition<{ level?: number; run?
         'A position that declares `documents:` (a review step) adds `documents`: each `{label, path, exists, opensIn}` resolved from the run\'s chat variables (`unresolved` names a placeholder without a value; a file of a group — `paths`, or `fromVariable`, a chat variable holding comma-separated paths — carries the entry\'s label as `group`, an empty group one entry with `empty`); the PROCESS view links the same. ' +
         'With subprocesses or branches running, `level` reads another level of the quest\'s process stack ' +
         '(0 the quest\'s own process, -1 the running level and the default). ' +
-        'The state is kept per quest in `_ai/quests/<quest>/config/process-state.<quest>.yaml`; another run of the quest in `config/process-state.<quest>.<run>.yaml` — `run` reads that run (default: the window\'s current run, answered as `run`).' + TODO_MODE_NOTE,
+        'The state is kept in a todo\'s `processes` entry: the todo process the window shows in its lane (picked in the PROCESS view) — `run` reads the one lane `run` shows (default: the window\'s lane, answered as `run`).' + TODO_MODE_NOTE,
     tags: ['process', 'quest', 'tom-ai-chat'],
     readOnly: true,
     inputSchema: { type: 'object', properties: { level: { type: 'number', description: 'Level of the process stack: 0 the bottom, -1 the top (default), -2 the one below it.' }, ...RUN_PARAM, ...TODO_PROCESS_PARAMS } },
@@ -496,8 +497,11 @@ function liveDeps(source: ChangeSource = 'anthropic'): ProcessToolDeps {
     };
     function dropMarkers(run: string): number {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const queue = require('../managers/promptQueueManager.js').PromptQueueManager as { instance?: { dropProcessMoveMarkers(q: string, why: string, run?: string): number } };
-        try { return queue.instance?.dropProcessMoveMarkers(store().activeQuest, 'state set with tomAi_setProcessState', run) ?? 0; } catch { return 0; }
+        const queue = require('../managers/promptQueueManager.js').PromptQueueManager as { instance?: { dropProcessMoveMarkers(q: string, why: string, run?: string, todo?: TodoProcessScope): number } };
+        // The markers of the todo process the run shows, not another todo's in the same lane.
+        const s = store();
+        const scope = normalizeRun(run) === s.currentRun ? s.markerScope : (s.withRun(run, () => ({ scope: s.markerScope })) as { scope?: TodoProcessScope }).scope;
+        try { return queue.instance?.dropProcessMoveMarkers(s.activeQuest, 'state set with tomAi_setProcessState', run, scope) ?? 0; } catch { return 0; }
     }
 }
 

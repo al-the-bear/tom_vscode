@@ -59,13 +59,12 @@ import { PromptQueueManager } from '../../managers/promptQueueManager.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { confirmProcessAction, installProcessMoveMarkers, resetProcessRun } from '../../services/processActionService.js';
-import { ProcessRepository } from '../../utils/processRepository.js';
-import { EMPTY_PROCESS_STATE } from '../../utils/processDefinition.js';
 import { processResetConfirmation, processResetJournalEntry, processResetLines, processResetPlan, processResetRefused } from '../../utils/processReset.js';
 import { RESET_PROCESS_TOOL, QUEST_PROCESS_TOOLS, SET_PROCESS_STATE_TOOL, resetProcessImpl } from '../quest-process-tools.js';
 import { parseProcessYaml as parseProcessDefinition, stringifyProcessDefinition as serializeProcessDefinition } from '../../utils/processDefinition.js';
 import { AVAILABLE_LLM_TOOLS } from '../../utils/constants.js';
 import { CATEGORY_MAP } from '../../utils/toolCategories.js';
+import { laneState, seedLegacyDefault } from './_processTestRun.js';
 import { withTiming } from './_timing.js';
 import { decisionEntriesText } from './_qaJournal.js';
 
@@ -103,7 +102,7 @@ after(() => {
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
 const store = (): ProcessStateStore => ProcessStateStore.instance!;
 const chat = (): ChatVariablesStore => ChatVariablesStore.instance;
-const stateOf = (run: string) => new ProcessRepository(path.join(WS, '_ai', 'processes'), path.join(WS, '_ai', 'quests')).readState(QUEST, run);
+const stateOf = (run: string) => laneState(QUEST, run);
 const customOf = (run: string): Record<string, string> => ({ ...chat().withRun(run, () => chat().custom) });
 const setVars = (run: string, vars: Record<string, string>): void => chat().withRun(run, () => { for (const [k, v] of Object.entries(vars)) { chat().set(k, v, 'user'); } });
 // The process decisions of the quest's Q&A journal (decisions.<quest>.md is no file).
@@ -118,9 +117,7 @@ describe('Reset Run and Reset Process', () => {
         for (const r of ['default', 'r2']) { queue().setRunQueueSettings(r, { autoSend: false, defaultTransport: 'anthropic' }); }
         // `default` refuses a process; it may still hold one written before the migration (vscimpb122), as here.
         assert.match(String((store().apply({ process: 'des' }, 'user') as { error?: string }).error), /the run "default" runs no process/);
-        new ProcessRepository(path.join(WS, '_ai', 'processes'), path.join(WS, '_ai', 'quests'))
-            .writeStateStack(QUEST, [{ ...EMPTY_PROCESS_STATE, process: 'des', phase: 'p1', step: 'start' }], 'default');
-        store().reload();
+        seedLegacyDefault(store(), WS, QUEST, { process: 'des', phase: 'p1', step: 'start' });
         assert.equal(store().state.process, 'des');
         assert.equal(store().createRun('r2', 'des', 'user', false).ok, true);
         assert.equal(store().currentRun, 'default');

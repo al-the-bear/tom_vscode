@@ -51,6 +51,7 @@ const vscodeStub = installVscodeStub({ workspaceFolders: [WS] });
 (vscodeStub.stub.workspace as Record<string, unknown>).workspaceFile = { fsPath: path.join(WS, `${QUEST}.code-workspace`), scheme: 'file' };
 
 import { ChatVariablesStore } from '../../managers/chatVariablesStore.js';
+import { deleteLanes } from '../../tools/__tests__/_processTestRun.js';
 import { ProcessStateStore } from '../../managers/processStateStore.js';
 import { TimerEngine } from '../../managers/timerEngine.js';
 import { PromptQueueManager } from '../../managers/promptQueueManager.js';
@@ -125,7 +126,8 @@ describe('the chat panels\' run pickers', () => {
     test('CR-2: the picker', async () => {
         await ProcessStateStore.ready;
         queue().autoSendEnabled = false;
-        assert.equal(store().createRun('chg1', 'change', 'user', false).ok, true);
+        const made = store().createRun('chg1', 'change', 'user', false);
+        assert.equal(made.ok, true, JSON.stringify(made));
         assert.equal(store().createRun('chg2', 'change', 'user', false).ok, true);
         assert.equal(store().currentRun, DEFAULT_RUN, 'the window works on default');
         attachView();
@@ -197,7 +199,7 @@ describe('the chat panels\' run pickers', () => {
 
     test('CR-5: a deleted run falls back to default', async () => {
         assert.equal(provider()._chatRun('anthropic'), 'chg1');
-        assert.equal(store().deleteRuns(['chg1']).ok, true);
+        deleteLanes(store(), ['chg1']);
         await new Promise((r) => setTimeout(r, 20));
         assert.equal(provider()._chatRun('anthropic'), DEFAULT_RUN);
         assert.equal((context as Json).workspaceState.get(`tomAi.chatPanel.run.${QUEST}.anthropic`), undefined, 'the pick is forgotten');

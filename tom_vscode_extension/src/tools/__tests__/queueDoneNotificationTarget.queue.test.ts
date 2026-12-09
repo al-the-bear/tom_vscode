@@ -70,7 +70,8 @@ import { PromptQueueManager, type QueuedPrompt } from '../../managers/promptQueu
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { installProcessMoveMarkers } from '../../services/processActionService.js';
-import { DEFAULT_RUN } from '../../utils/processRuns.js';
+import { deleteLanes } from './_processTestRun.js';
+import { DEFAULT_RUN, isStandardRun } from '../../utils/processRuns.js';
 import { getQueueFolder } from '../../storage/queueFileStorage.js';
 import { inboxFileName, parseInboxItem, writeInboxFile } from '../../utils/questInbox.js';
 import { doneNotificationMetaFromYaml, doneNotificationMetaToYaml } from '../../utils/doneNotification.js';
@@ -138,7 +139,7 @@ function clean(): void {
     for (const i of [...queue().items]) { queue().remove(i.id); }
     inFlight.clear();
     store().selectRun(DEFAULT_RUN);
-    for (const r of store().runs()) { if (r.run !== DEFAULT_RUN) { store().deleteRuns([r.run]); } }
+    for (const r of store().runs()) { if (!isStandardRun(r.run)) { deleteLanes(store(), [r.run]); } }
     for (const r of [...queue().heldRuns]) { queue().setRunHeld(r, false); }
     queue().setRunAutoSend('default', false);
 }

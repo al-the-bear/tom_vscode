@@ -46,7 +46,7 @@ import { isLoopItem, runningLoopAbove } from '../utils/queueSendBetween';
 import { itemUsageSummaryLine } from '../utils/usageCost';
 import { repetitionAnswersFromTrail, walkPrefixOf } from '../utils/repetitionAnswers';
 import { questPicks, runPicks, ALL_QUESTS_PICK } from '../utils/doneNotificationTargets';
-import { ProcessRepository } from '../utils/processRepository';
+import { lanesOfTodoProcesses } from '../managers/todoProcessPositions';
 import { continueOptions, continuePrompt, waitingSinceLabel, type ContinueAction } from '../utils/pendingQuestion';
 import { backgroundWaitLine, formatLimit, listBackgroundWork } from '../utils/backgroundWait';
 import type { UserWaitKind } from '../services/userWaits';
@@ -352,7 +352,7 @@ async function handleMessageUnsafe(msg: any): Promise<void> {
             await vscode.commands.executeCommand('tomAi.editor.chatVariables', tabRunOf(msg));
             return;
         case 'openRunStateFile': {
-            // The tab's run's process position: its state file (`process-state.<quest>[.<run>].yaml`).
+            // The tab's lane's process position: the todo whose `processes` entry holds it (its todo file).
             const file = runContextOf(tabRunOf(msg) ?? 'default').stateFile;
             if (file && fs.existsSync(file)) {
                 await vscode.window.showTextDocument(vscode.Uri.file(file), { preview: true });
@@ -981,10 +981,8 @@ async function handleMessageUnsafe(msg: any): Promise<void> {
             if (quest?.value === ALL_QUESTS_PICK) { quest = await vscode.window.showQuickPick(questPicks(ownQuest, allQuests, live, undefined, describe), pickOptions); }
             if (!quest) { break; }
             const targetQuest = quest.value || ownQuest;
-            const processes = WsPaths.ai('processes');
-            const runs = processes && questsDir
-                ? new ProcessRepository(processes, questsDir).listRuns(targetQuest).map((r) => r.run)
-                : ['default'];
+            // The lanes of the target quest: the standard ones and those its todo processes name.
+            const runs = [...new Set([...STANDARD_RUNS, ...lanesOfTodoProcesses(targetQuest)])];
             const run = await vscode.window.showQuickPick(runPicks(runs, targetQuest === ownQuest, item.run ?? 'default'), {
                 title: `The run of ${targetQuest} it is queued in`, placeHolder: 'Its lane and its sessions (<session>@<run>)',
             });
@@ -1927,7 +1925,7 @@ export interface QueueRunContext {
     role: string;
     /** Its custom chat variables (its run parameters). */
     variables: Record<string, string>;
-    /** Its process state file, absolute; `''` without a quest. */
+    /** The file of the todo whose process the lane shows (its position is that todo's `processes` entry), absolute; `''` without one. */
     stateFile: string;
 }
 
@@ -1939,7 +1937,8 @@ export function runContextOf(run: string): QueueRunContext {
         const store = (require('../managers/processStateStore.js') as typeof import('../managers/processStateStore')).ProcessStateStore.instance;
         if (store) {
             const o = store.runOverview(run);
-            Object.assign(out, { process: o.process, position: o.position, role: o.role, stateFile: o.stateFile });
+            const todoFile = o.todoId ? questTodo.questTodoSourcePath(store.activeQuest, o.todoId) : undefined;
+            Object.assign(out, { process: o.process, position: o.position, role: o.role, stateFile: todoFile ?? '' });
         }
     } catch { /* the process store is not there */ }
     try {

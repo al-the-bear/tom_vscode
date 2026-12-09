@@ -659,7 +659,7 @@ These placeholders in `variableResolver.ts` (`buildVariableMap`) inject the **co
 | --- | --- | --- |
 | `${role-description}` | Full content of the active role definition | `_ai/roles/${role}/role.md` |
 | `${quest-description}` | Full content of the active quest overview | `_ai/quests/${quest}/overview.${quest}.md` |
-| `${process-context}` | The active quest's process: where it is (process, phase, step, sub-step, iterations, roles), the steps of the phase, the post-gate todos, the descriptions; `""` without a process | `_ai/processes/${process}/` + `_ai/quests/${quest}/config/process-state.${quest}.yaml` |
+| `${process-context}` | The active quest's process: where it is (process, phase, step, sub-step, iterations, roles), the steps of the phase, the post-gate todos, the descriptions; `""` without a process | `_ai/processes/${process}/` + the `processes` entry of the todo whose process the prompt runs for (else the one the PROCESS view shows) |
 
 Resolution rules:
 

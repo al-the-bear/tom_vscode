@@ -82,6 +82,7 @@ process.env.HOME = HOME;
 process.env.USERPROFILE = HOME;
 
 import { installVscodeStub } from './_vscode-stub.js';
+import { laneState, seedLegacyDefault } from './_processTestRun.js';
 import { withTiming } from './_timing.js';
 const vscodeStub = installVscodeStub({ workspaceFolders: [WS] });
 (vscodeStub.stub.workspace as Record<string, unknown>).workspaceFile = { fsPath: path.join(WS, `${QUEST}.code-workspace`), scheme: 'file' };
@@ -98,11 +99,11 @@ import { CHATVAR_READ_TOOL, CHATVAR_WRITE_TOOL } from '../tool-executors.js';
 import { ADD_TO_PROMPT_QUEUE_TOOL, QUEUE_LIST_TOOL } from '../chat-enhancement-tools.js';
 import { handleRunMessage, type RunUiPort } from '../../services/processRunActions.js';
 import { liveRunStore } from '../../handlers/processPanel-handler.js';
-import { ProcessRepository } from '../../utils/processRepository.js';
 import { ensureRunDefaultSession, readSession } from '../../services/agentSdkSessionStore.js';
 import { EMPTY_PROCESS_STATE } from '../../utils/processDefinition.js';
-import { DEFAULT_RUN, runNameError, runOfStateFile, runStateFileName } from '../../utils/processRuns.js';
-import { processStateFile } from '../../utils/questConfigFiles.js';
+import { DEFAULT_RUN, isStandardRun, runNameError } from '../../utils/processRuns.js';
+import { processStateFile, runOfStateFile, runStateFileName } from '../../utils/legacyProcessStateFiles.js';
+import { createProcessTodo, lanesOfTodoProcesses, listTodoProcesses } from '../../managers/todoProcessPositions.js';
 import {
     CREATE_PROCESS_RUN_TOOL, DELETE_PROCESS_RUNS_TOOL, GET_PROCESS_STATE_TOOL, LIST_PROCESS_RUNS_TOOL,
     SELECT_PROCESS_RUN_TOOL, SET_PROCESS_STATE_TOOL,
@@ -145,18 +146,23 @@ const queue = (): PromptQueueManager => PromptQueueManager.instance;
 const store = (): ProcessStateStore => ProcessStateStore.instance!;
 const call = async (tool: { execute: (input: never) => Promise<string> }, input: object = {}): Promise<Json> => JSON.parse(await tool.execute(input as never));
 const fileOf = (run: string): string => processStateFile(QDIR, QUEST, run);
-const stepIn = (run: string): string => new ProcessRepository(path.join(WS, '_ai', 'processes'), path.join(WS, '_ai', 'quests')).readState(QUEST, run).step;
+/** The todo processes of lane `run`. */
+const todosIn = (run: string) => listTodoProcesses(QUEST).filter((t) => t.run === run);
+/** Clear lane `run`'s shown process (its todo carries it no more): the lane may be deleted then. */
+const clearLane = (run: string): void => { assert.equal((store().withRun(run, () => store().apply({ process: '' }, 'user')) as { ok: boolean }).ok, true); };
+const stepIn = (run: string): string => laneState(QUEST, run).step;
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 function clean(): void {
     for (const i of [...queue().items]) { queue().remove(i.id); }
-    store().selectRun(DEFAULT_RUN);
-    for (const r of store().runs()) { if (r.run !== DEFAULT_RUN) { store().deleteRuns([r.run]); } }
-    // `default` refuses a process now (vscimpb122); these tests compare a run with a `default` that still holds
-    // one from before the migration, written as such a quest has it.
-    store().apply({ process: '' }, 'user');
-    new ProcessRepository(path.join(WS, '_ai', 'processes'), path.join(WS, '_ai', 'quests'))
-        .writeStateStack(QUEST, [{ ...EMPTY_PROCESS_STATE, process: 'main', phase: 'p1', step: 'plan' }], DEFAULT_RUN);
+    // The quest's todos go, and every process on them: the lanes are free to delete.
+    fs.mkdirSync(QDIR, { recursive: true });
+    fs.writeFileSync(path.join(QDIR, `todos.${QUEST}.todo.yaml`), 'todos: []\n');
     store().reload();
+    store().selectRun(DEFAULT_RUN);
+    for (const r of store().runs()) { if (!isStandardRun(r.run)) { assert.equal(store().deleteRuns([r.run]).ok, true, r.run); } }
+    // `default` refuses a process now (vscimpb122); these tests compare a run with a `default` that still shows
+    // one from before the migration: a todo carrying it with no lane of its own.
+    seedLegacyDefault(store(), WS, QUEST, { process: 'main', phase: 'p1', step: 'plan' });
     assert.equal(store().state.step, 'plan');
 }
 
@@ -168,7 +174,7 @@ describe('process runs', () => {
         assert.equal(store().currentRun, DEFAULT_RUN);
     });
 
-    test('RN-1: names and files', () => {
+    test('RN-1: names, and the old state files the migration reads', () => {
         assert.equal(runNameError('chg-12_a'), null);
         for (const bad of ['', 'default', 'a.b', '-x', 'a b', 'a/b', 'x'.repeat(65)]) { assert.ok(runNameError(bad), bad); }
         assert.equal(runStateFileName('q1'), 'process-state.q1.yaml');
@@ -180,25 +186,26 @@ describe('process runs', () => {
         }
     });
 
-    test('RN-2: the repository', () => {
-        const root = fs.mkdtempSync(path.join(SANDBOX, 'repo-'));
-        const repo = new ProcessRepository(path.join(root, 'processes'), path.join(root, 'quests'));
-        assert.deepEqual(repo.listRuns('qx').map((r) => [r.run, r.changed]), [[DEFAULT_RUN, null], ['planning', null], ['quest-keeper', null], ['quest-master', null]], 'default and the standard runs without a file (02_cex1)');
-        repo.writeState('qx', { ...repo.readState('qx'), process: 'main', phase: 'p1', step: 'plan' }, 'a1');
-        const later = new Date(Date.now() + 5000);
-        repo.writeState('qx', { ...repo.readState('qx'), process: 'main', phase: 'p1', step: 'build' }, 'b2');
-        fs.utimesSync(repo.stateFile('qx', 'b2'), later, later);
-        assert.deepEqual(repo.listRuns('qx').map((r) => r.run), ['b2', 'a1', DEFAULT_RUN, 'planning', 'quest-keeper', 'quest-master'], 'the last changed first');
-        assert.equal(repo.readState('qx', 'b2').step, 'build');
-        assert.equal(repo.readState('qx').step, '', 'default untouched');
-        assert.equal(repo.deleteRun('qx', DEFAULT_RUN).ok, false);
-        assert.equal(repo.deleteRun('qx', 'a1').ok, true);
-        assert.equal(repo.hasRun('qx', 'a1'), false);
+    test('RN-2: the lanes come from the todos', () => {
+        clean();
+        const level = (step: string) => [{ ...EMPTY_PROCESS_STATE, process: 'main', phase: 'p1', step }];
+        const a1 = createProcessTodo(QUEST, { process: 'main', lane: 'a1', levels: level('plan'), now: new Date(), at: '2026-12-09T10:00:00+01:00' });
+        createProcessTodo(QUEST, { process: 'main', lane: 'b2', levels: level('build'), now: new Date(), at: '2026-12-09T11:00:00+01:00' });
+        assert.match(a1.todoId, /^proc\d+_[a-zäñößü]{4}-a1$/, 'proc<n>_<date code>-<lane>');
+        assert.deepEqual(listTodoProcesses(QUEST).map((r) => r.run), ['b2', 'a1', DEFAULT_RUN], 'the last moved first');
+        assert.deepEqual(lanesOfTodoProcesses(QUEST).sort(), ['a1', 'b2', DEFAULT_RUN]);
+        store().reload();
+        assert.deepEqual(store().runs().map((r) => r.run), ['b2', 'a1', DEFAULT_RUN, 'planning', 'quest-keeper', 'quest-master'], 'the standard lanes too, never moved last');
+        assert.equal(laneState(QUEST, 'b2').step, 'build');
+        const refused = store().deleteRuns(['a1']);
+        assert.match(!refused.ok ? refused.error : '', /"a1" is the lane of proc\d+_\S+ \(main\): reset that process first; nothing was deleted/);
+        // No state file was written: the position is the todo's.
+        assert.equal(fs.existsSync(fileOf('a1')), false);
+        clean();
     });
 
     test('RN-3: two runs in the store', () => {
         clean();
-        const before = fs.readFileSync(fileOf(DEFAULT_RUN), 'utf8');
         const made = store().createRun('chg1', 'change', 'user', false);
         assert.equal(made.ok, true, JSON.stringify(made));
         assert.equal(store().currentRun, DEFAULT_RUN, 'not selected');
@@ -212,7 +219,8 @@ describe('process runs', () => {
         assert.equal(store().state.process, 'main', 'the window\'s run is back');
         assert.equal(store().apply({ step: 'plan' }, 'user').ok, true);
         assert.equal(stepIn('chg1'), 'build', 'still its own');
-        assert.notEqual(fs.readFileSync(fileOf(DEFAULT_RUN), 'utf8'), before, 'default wrote its own file');
+        assert.notEqual(todosIn('chg1')[0].todoId, todosIn(DEFAULT_RUN)[0].todoId, 'each lane\'s process on its own todo');
+        assert.equal(laneState(QUEST, DEFAULT_RUN).step, 'plan');
         // Selecting a run.
         assert.equal(store().selectRun('chg1').ok, true);
         assert.deepEqual([store().currentRun, store().state.process, store().state.step], ['chg1', 'change', 'build']);
@@ -229,10 +237,11 @@ describe('process runs', () => {
         assert.equal(standard.ok, false);
         assert.match(!standard.ok ? standard.error : '', /"quest-keeper" is a standard run and cannot be deleted/);
         assert.equal(store().deleteRuns(['chg1', 'nope']).ok, false, 'an unknown one refuses all');
-        assert.ok(fs.existsSync(fileOf('chg1')));
+        assert.equal(store().deleteRuns(['chg1']).ok, false, 'a lane a todo\'s process names');
+        clearLane('chg1');
         assert.equal(store().deleteRuns(['chg1']).ok, true);
         assert.equal(store().currentRun, DEFAULT_RUN, 'back on default');
-        assert.equal(fs.existsSync(fileOf('chg1')), false);
+        assert.equal(lanesOfTodoProcesses(QUEST).includes('chg1'), false);
         assert.equal(store().createRun('default', undefined, 'user').ok, false);
     });
 
@@ -242,7 +251,7 @@ describe('process runs', () => {
         assert.equal(made.ok, true, JSON.stringify(made));
         assert.equal((await call(CREATE_PROCESS_RUN_TOOL, { run: 'chg2' })).ok, false, 'a taken name');
         assert.equal((await call(CREATE_PROCESS_RUN_TOOL, { run: 'chg3', process: 'nope' })).ok, false, 'an unknown process');
-        assert.equal(fs.existsSync(fileOf('chg3')), false, 'nothing left behind');
+        assert.equal(store().runs().some((r) => r.run === 'chg3') || todosIn('chg3').length > 0, false, 'nothing left behind');
         const listed = await withTiming('tomAi_listProcessRuns:typical', () => call(LIST_PROCESS_RUNS_TOOL));
         assert.equal(listed.currentRun, DEFAULT_RUN);
         assert.deepEqual(listed.runs.map((r: Json) => r.run).sort(), ['chg2', DEFAULT_RUN, 'planning', 'quest-keeper', 'quest-master']);
@@ -260,6 +269,8 @@ describe('process runs', () => {
         assert.deepEqual([selected.ok, selected.run, selected.state.step], [true, 'chg2', 'build']);
         assert.equal((await call(DELETE_PROCESS_RUNS_TOOL, { runs: ['default'] })).ok, false);
         assert.equal((await call(DELETE_PROCESS_RUNS_TOOL, { runs: ['planning', 'chg2'] })).ok, false, 'a standard run refuses the whole call');
+        assert.equal((await call(DELETE_PROCESS_RUNS_TOOL, { runs: ['chg2'] })).ok, false, 'its todo\'s process names it');
+        assert.equal((await call(SET_PROCESS_STATE_TOOL, { run: 'chg2', process: '' })).ok, true);
         const deleted = await withTiming('tomAi_deleteProcessRuns:typical', () => call(DELETE_PROCESS_RUNS_TOOL, { runs: ['chg2'] }));
         assert.deepEqual([deleted.ok, deleted.deleted, deleted.currentRun], [true, ['chg2'], DEFAULT_RUN]);
     });
@@ -293,6 +304,8 @@ describe('process runs', () => {
         assert.deepEqual([run?.level, run?.run, run?.proceedId], [1, 'chg9', 'proceed-x']);
         const plain = parseProcessRun({ quest: QUEST, state: { process: 'main' }, run: 'default' });
         assert.deepEqual([plain?.level, plain?.run], [undefined, undefined], 'default is no run of its own');
+        const onTodo = parseProcessRun({ quest: QUEST, todoId: 't1', process: 'main', owner: 'tom_core', state: { process: 'main' }, run: 'chg9' });
+        assert.deepEqual([onTodo?.todoId, onTodo?.process, onTodo?.owner], ['t1', 'main', 'tom_core'], 'the todo process it belongs to');
     });
 
     test('RN-7: the PROCESS view\'s run messages', async () => {
@@ -340,6 +353,7 @@ describe('process runs', () => {
         assert.deepEqual(asked.shift(), { runs: ['chg7', 'chg8'] });
         assert.match(asked.shift().confirm, /Delete 2 runs: chg7, chg8\?/);
         assert.equal(store().runs().length, 6, 'not confirmed: nothing deleted');
+        clearLane('chg7');
         answer = { runs: ['chg7', 'chg8'], confirm: true };
         assert.deepEqual(await handleRunMessage({ type: 'deleteRuns' }, live, ui), { handled: true, result: { ok: true } });
         assert.deepEqual(store().runs().map((r) => r.run), ['default', 'planning', 'quest-keeper', 'quest-master']);
@@ -397,6 +411,8 @@ describe('process runs', () => {
         // Deleting a run removes its file.
         const file = chat.runFilePath('chv1');
         assert.ok(fs.existsSync(file));
+        clearLane('chv1');
+        clearLane('chv2');
         assert.equal(store().deleteRuns(['chv1', 'chv2']).ok, true);
         assert.equal(fs.existsSync(file), false, 'gone with the run');
         assert.equal(fs.existsSync(chat.runFilePath('chv2')), false);
@@ -416,9 +432,8 @@ describe('process runs', () => {
         };
         // The default run refuses the process; one it still holds from before keeps the plain name.
         assert.equal(store().apply({ process: 'sess' }, 'user').ok, false, '`default` runs no process');
-        new ProcessRepository(path.join(WS, '_ai', 'processes'), path.join(WS, '_ai', 'quests'))
-            .writeStateStack(QUEST, [{ ...EMPTY_PROCESS_STATE, process: 'sess', phase: 'p1', step: 'plan' }], DEFAULT_RUN);
-        store().reload();
+        store().apply({ process: '' }, 'user');
+        seedLegacyDefault(store(), WS, QUEST, { process: 'sess', phase: 'p1', step: 'plan' });
         assert.equal((await proceed()).session, 'work');
         for (const i of [...queue().items]) { queue().remove(i.id); }
         // Two runs of the same process: two sessions.
@@ -445,6 +460,8 @@ describe('process runs', () => {
         for (const i of [...queue().items]) { queue().remove(i.id); }
         // Deleting runs: their sessions kept (named), or deleted on ask.
         assert.deepEqual(store().runSessions(['ss1']), ['work@ss1']);
+        clearLane('ss1');
+        clearLane('ss2');
         const kept = await call(DELETE_PROCESS_RUNS_TOOL, { runs: ['ss1'] });
         assert.deepEqual(kept.sessionsKept, ['work@ss1']);
         assert.ok(sessionFile('work@ss1'), 'kept');
@@ -510,14 +527,18 @@ describe('process runs', () => {
         assert.deepEqual([stepIn('chgA'), stepIn('chgB')], ['build', 'build']);
         assert.equal(store().apply({ step: 'g1' }, 'user').ok, true);
         assert.deepEqual([stepIn('chgA'), stepIn('chgB')], ['build', 'g1']);
-        const files = fs.readdirSync(path.join(QDIR, 'config')).filter((f) => /^process-state\./.test(f)).sort();
-        assert.ok(files.includes(`process-state.${QUEST}.chgA.yaml`) && files.includes(`process-state.${QUEST}.chgB.yaml`), files.join(', '));
-        assert.match(fs.readFileSync(fileOf('chgA'), 'utf8'), /process: change[\s\S]*step: build/);
-        assert.match(fs.readFileSync(fileOf('chgB'), 'utf8'), /process: change[\s\S]*step: g1/);
+        // Each run's process on a todo of its own, the position in its `processes` entry; no state file.
+        const [a, b] = [todosIn('chgA')[0], todosIn('chgB')[0]];
+        assert.notEqual(a.todoId, b.todoId);
+        assert.deepEqual([a.process, a.levels[0].step, b.process, b.levels[0].step], ['change', 'build', 'change', 'g1']);
+        const todoText = fs.readFileSync(path.join(QDIR, `todos.${QUEST}.todo.yaml`), 'utf8');
+        assert.match(todoText, new RegExp(`id: ${a.todoId}[\\s\\S]*processes:[\\s\\S]*process: change[\\s\\S]*run: chgA[\\s\\S]*step: build`));
+        const config = path.join(QDIR, 'config');
+        assert.equal(fs.existsSync(config) && fs.readdirSync(config).some((f) => /^process-state\./.test(f)), false, 'no run state file');
         clean();
     });
 
-    test('RN-12: no process on default; a window follows a moved process once', async () => {
+    test('RN-12: no process on default; an old run state file is not read', async () => {
         clean();
         store().apply({ process: '' }, 'user');
         assert.equal(store().state.process, '', 'clearing is allowed');
@@ -527,17 +548,16 @@ describe('process runs', () => {
         assert.match(tool.error, /runs no process[\s\S]*tomAi_createProcessRun/);
         const nested = store().startNested('subprocess', 'change', 'go-on', 'user');
         assert.match(String((nested as { error?: string }).error), /runs no process/, 'nothing nests on default');
-        // The migration moved default's process into `moved`: a window on default follows it once.
-        assert.equal(store().createRun('moved', 'main', 'user', false).ok, true);
-        fs.writeFileSync(fileOf(DEFAULT_RUN), 'levels:\n  - process: ""\nupdated: 2026-11-16T12:00:00.000Z\nmovedTo: moved\n');
+        // A run state file from before processes ran on todos is not read (02b_rcy2's migration moves it into a todo).
+        fs.mkdirSync(path.dirname(fileOf('old')), { recursive: true });
+        fs.writeFileSync(fileOf('old'), 'levels:\n  - process: main\n    phase: p1\n    step: build\n');
+        fs.writeFileSync(fileOf(DEFAULT_RUN), 'levels:\n  - process: ""\nupdated: 2026-11-16T12:00:00.000Z\nmovedTo: old\n');
         store().reload();
-        assert.equal(store().currentRun, 'moved', 'the window works on the moved run');
-        assert.equal(store().state.process, 'main');
-        assert.equal(store().selectRun(DEFAULT_RUN).ok, true);
-        store().reload();
-        assert.equal(store().currentRun, DEFAULT_RUN, 'once: back on default, it stays');
-        store().deleteRuns(['moved']);
-        fs.writeFileSync(fileOf(DEFAULT_RUN), 'levels:\n  - process: ""\n');
+        assert.equal(store().currentRun, DEFAULT_RUN, 'no `movedTo` followed');
+        assert.equal(store().runs().some((r) => r.run === 'old'), false, 'a state file names no lane');
+        assert.equal(store().selectRun('old').ok, false);
+        fs.rmSync(fileOf('old'));
+        fs.rmSync(fileOf(DEFAULT_RUN));
         clean();
     });
 

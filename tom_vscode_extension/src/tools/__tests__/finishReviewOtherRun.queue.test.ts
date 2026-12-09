@@ -62,7 +62,7 @@ import {
     confirmProcessAction, decisionOptionLabels, finishReviewUnavailableNow, gateDecisionOptionLabels, gateDecisionUnavailableNow,
     installProcessMoveMarkers, runFinishReviewRound, runGateDecision, takeDecisionOption,
 } from '../../services/processActionService.js';
-import { ProcessRepository } from '../../utils/processRepository.js';
+import { laneState } from './_processTestRun.js';
 import { runAsQueueItem } from '../../services/userWaits.js';
 import { MdBrowserAskSlot, askInMdBrowserImpl, type AskInMdBrowserDeps, type AskMdBar } from '../ask-in-md-browser-tool.js';
 
@@ -99,7 +99,7 @@ after(() => {
 
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
 const store = (): ProcessStateStore => ProcessStateStore.instance!;
-const stateOf = (run: string) => new ProcessRepository(path.join(WS, '_ai', 'processes'), path.join(WS, '_ai', 'quests')).readState(QUEST, run);
+const stateOf = (run: string) => laneState(QUEST, run);
 const tick = () => new Promise((r) => setTimeout(r, 30));
 
 /** The MD Browser side of the ask, with the live Finish review round of processActionService. */

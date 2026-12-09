@@ -63,7 +63,7 @@ const vscodeStub = installVscodeStub({ workspaceFolders: [WS] });
 (vscodeStub.stub.workspace as Record<string, unknown>).workspaceFile = { fsPath: path.join(WS, `${QUEST}.code-workspace`), scheme: 'file' };
 
 import { ChatVariablesStore } from '../../managers/chatVariablesStore.js';
-import { TEST_RUN, useRun } from './_processTestRun.js';
+import { TEST_RUN, useRun, laneState } from './_processTestRun.js';
 import { ProcessStateStore } from '../../managers/processStateStore.js';
 import { TimerEngine } from '../../managers/timerEngine.js';
 import { PromptQueueManager } from '../../managers/promptQueueManager.js';
@@ -72,7 +72,6 @@ import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { confirmProcessAction, decisionOptionLabels, installProcessMoveMarkers, takeDecisionOption } from '../../services/processActionService.js';
 import { SET_PROCESS_STATE_TOOL } from '../quest-process-tools.js';
 import { checkProcessDraft } from '../process-write-tools.js';
-import { ProcessRepository } from '../../utils/processRepository.js';
 import { decisionEntriesText } from './_qaJournal.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
@@ -109,7 +108,7 @@ after(() => {
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
 const store = (): ProcessStateStore => ProcessStateStore.instance!;
 const chat = (): ChatVariablesStore => ChatVariablesStore.instance;
-const stateOf = () => new ProcessRepository(path.join(WS, '_ai', 'processes'), path.join(WS, '_ai', 'quests')).readState(QUEST, TEST_RUN);
+const stateOf = () => laneState(QUEST, TEST_RUN);
 // The process decisions of the quest's Q&A journal (decisions.<quest>.md is no file).
 const journal = (): string => { assert.equal(fs.existsSync(path.join(WS, '_ai', 'quests', QUEST, `decisions.${QUEST}.md`)), false); return decisionEntriesText(path.join(WS, '_ai', 'quests', QUEST), QUEST); };
 const where = (): string => { const s = stateOf(); return `${s.phase}#${s.phaseIteration}/${s.step}#${s.stepIteration}${s.decision ? ' (decision)' : ''}`; };

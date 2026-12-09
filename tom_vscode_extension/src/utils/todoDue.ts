@@ -41,6 +41,12 @@ export function localMoment(now: Date): string {
     return `${localDate(now)}T${pad(now.getHours())}:${pad(now.getMinutes())}${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`;
 }
 
+/** `now` as `YYYY-MM-DDTHH:MM:SS` with its local offset (a `processes` entry's history moves, to the second). */
+export function localMomentSeconds(now: Date): string {
+    const m = localMoment(now);
+    return `${m.slice(0, 16)}:${pad(now.getSeconds())}${m.slice(16)}`;
+}
+
 /** The `due` date of a todo when it is a valid `YYYY-MM-DD` (a timestamp gives its date part), else undefined. */
 export function dueDateOf(todo: DueTodo): string | undefined {
     const m = /^(\d{4}-\d{2}-\d{2})/.exec((todo.due ?? '').trim());

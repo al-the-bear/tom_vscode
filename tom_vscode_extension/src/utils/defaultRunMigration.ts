@@ -32,7 +32,7 @@ import * as path from 'path';
 import { parse as parseYaml, parseDocument, stringify } from 'yaml';
 
 import { EMPTY_PROCESS_STATE, PROCESS_SUBJECT_VARIABLE, parseProcessStateStack, parseProcessYaml, type ProcessDefinition, type ProcessSessionSpec } from './processDefinition';
-import { processStateFile } from './questConfigFiles';
+import { processStateFile } from './legacyProcessStateFiles';
 import { runSessionName } from './runSessions';
 import { appendQaBlocks, processDecisionBlock } from './qaJournal';
 import { hostSlugOf } from './hostSlug';

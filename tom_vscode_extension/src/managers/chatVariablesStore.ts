@@ -83,6 +83,16 @@ export interface DerivedVariableProvider {
     values(): Record<string, string>;
 }
 
+/**
+ * The declared variables of the todo process active for a lane (release_cycles 02b_rcy1b): the process's
+ * `runParameters`, kept in its todo's `processes` entry (`variables`) instead of the lane's set
+ * (managers/processStateStore.ts). The active todo process is the sent queue item's, else the one the lane shows.
+ */
+export interface ProcessVariablesPort {
+    /** The names the process declares, their values, and how one is written; undefined when no process declares any. */
+    of(run: string): { names: readonly string[]; values: Readonly<Record<string, string>>; write(name: string, value: string | undefined): void } | undefined;
+}
+
 // ============================================================================
 // Store
 // ============================================================================
@@ -127,6 +137,7 @@ export class ChatVariablesStore {
     private _runOverride: string | undefined;
     private _changeLog: ChangeLogEntry[] = [];
     private _derived: DerivedVariableProvider[] = [];
+    private _processVariables: ProcessVariablesPort | undefined;
 
     private readonly _onDidChange = new vscode.EventEmitter<{ key: string; value: unknown }>();
     /** Fires whenever any variable changes. */
@@ -166,7 +177,28 @@ export class ChatVariablesStore {
     get todoFile(): string { return this._todoFile; }
     set todoFile(v: string) { this.set('todoFile', v, 'user'); }
 
-    get custom(): Readonly<Record<string, string>> { return { ...this.customSet() }; }
+    get custom(): Readonly<Record<string, string>> { return this.mergedCustom(this.activeRun); }
+
+    /** Where the declared variables of the active todo process are read and written (ProcessStateStore); dispose to remove it. */
+    setProcessVariablesPort(port: ProcessVariablesPort): vscode.Disposable {
+        this._processVariables = port;
+        return { dispose: () => { if (this._processVariables === port) { this._processVariables = undefined; } } };
+    }
+
+    /** The active todo process's declared variables for `run`, when it declares any. */
+    private processVariables(run: string): ReturnType<ProcessVariablesPort['of']> {
+        try { return this._processVariables?.of(run); } catch { return undefined; }
+    }
+
+    /** The custom variables of `run`: the lane's, a declared one's value taken from the todo process's entry. */
+    private mergedCustom(run: string): Record<string, string> {
+        const lane = { ...this.customSet(run) };
+        const declared = this.processVariables(run);
+        if (!declared) { return lane; }
+        for (const name of declared.names) { delete lane[name]; }
+        for (const [k, v] of Object.entries(declared.values)) { if (declared.names.includes(k) && v !== '') { lane[k] = v; } }
+        return lane;
+    }
 
     // ----- runs ---------------------------------------------------------------
 
@@ -210,6 +242,15 @@ export class ChatVariablesStore {
 
     /** Custom variable `key` of run `run` (not the active run's): undefined when unset. */
     customOf(run: string, key: string): string | undefined {
+        const v = this.mergedCustom(normalizeRun(run))[key];
+        return v === undefined || v === '' ? undefined : v;
+    }
+
+    /**
+     * Custom variable `key` as lane `run`'s own set holds it, whatever a todo process declares (a process starting in
+     * the lane takes the values set before it there); undefined when unset.
+     */
+    laneCustomOf(run: string, key: string): string | undefined {
         const v = this.customSet(normalizeRun(run))[key];
         return v === undefined || v === '' ? undefined : v;
     }
@@ -249,14 +290,20 @@ export class ChatVariablesStore {
                 break;
             case 'todo':       this._todo = String(value ?? ''); break;
             case 'todoFile':   this._todoFile = String(value ?? 'all'); break;
-            default:
-                // Custom variable: the active run's.
+            default: {
+                // A variable the active todo process declares goes into its entry; another custom one is the lane's.
+                const declared = this.processVariables(this.activeRun);
+                if (declared?.names.includes(key)) {
+                    declared.write(key, value === undefined || value === null || value === '' ? undefined : String(value));
+                    break;
+                }
                 if (value === undefined || value === null || value === '') {
                     delete this.customSet()[key];
                 } else {
                     this.customSet()[key] = String(value);
                 }
                 break;
+            }
         }
 
         // Log
@@ -322,7 +369,7 @@ export class ChatVariablesStore {
             default: {
                 const derived = this.derivedValues();
                 if (key in derived) { return derived[key]; }
-                return this.customSet()[key] ?? '';
+                return this.mergedCustom(this.activeRun)[key] ?? '';
             }
         }
     }
@@ -337,7 +384,7 @@ export class ChatVariablesStore {
             todoFile: this._todoFile,
             ...this.derivedValues(),
         };
-        for (const [k, v] of Object.entries(this.customSet())) {
+        for (const [k, v] of Object.entries(this.mergedCustom(this.activeRun))) {
             out[`custom.${k}`] = v;
         }
         return out;

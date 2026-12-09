@@ -48,6 +48,7 @@ import { installVscodeStub } from './_vscode-stub.js';
 const vscodeStub = installVscodeStub({ workspaceFolders: [WS] });
 (vscodeStub.stub.workspace as Record<string, unknown>).workspaceFile = { fsPath: path.join(WS, `${QUEST}.code-workspace`), scheme: 'file' };
 
+import { laneState } from './_processTestRun.js';
 import { withTiming } from './_timing.js';
 import { ChatVariablesStore } from '../../managers/chatVariablesStore.js';
 import { ProcessStateStore } from '../../managers/processStateStore.js';
@@ -61,7 +62,6 @@ import { startQuestKeeper } from '../../services/questKeeperLive.js';
 import { liveDecideGateDeps, startGateJudge } from '../../services/gateJudgeLive.js';
 import { decideGateImpl } from '../../services/gateJudge.js';
 import { runAsQueueItem } from '../../services/userWaits.js';
-import { ProcessRepository } from '../../utils/processRepository.js';
 
 const HISTORY = path.join(WS, '_ai', 'quests', QUEST, 'history');
 const subscriptions: Array<{ dispose(): void }> = [];
@@ -104,7 +104,7 @@ type Json = any;
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
 const store = (): ProcessStateStore => ProcessStateStore.instance!;
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
-const stateOf = (run: string) => new ProcessRepository(path.join(WS, '_ai', 'processes'), path.join(WS, '_ai', 'quests')).readState(QUEST, run);
+const stateOf = (run: string) => laneState(QUEST, run);
 const ofRun = (run: string): QueuedPrompt[] => queue().items.filter((i) => i.processRun?.run === run);
 const markerOf = (run: string): QueuedPrompt | undefined => ofRun(run).find((i) => i.processMove && i.status !== 'sent');
 /** The queue finishes `item` as its send would: its status, then the finished hook. */

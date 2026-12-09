@@ -362,6 +362,27 @@
         return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()) + ' ' + two(d.getHours()) + ':' + two(d.getMinutes());
     }
 
+    /**
+     * The todo picker at the top: every todo of the quest with a process (its lane and position), the one the view
+     * shows and moves selected. Picking one shows its process; its lane becomes the window's.
+     */
+    function todoPicker(c) {
+        var todos = c.todos || [];
+        if (!todos.length) {
+            return '<div class="todo-picker muted">No todo of this quest carries a process yet: a process set below starts on a todo of its own.</div>';
+        }
+        var key = function (t) { return t.todoId + '|' + t.process + '|' + (t.owner || ''); };
+        var shown = c.todo ? c.todo.todoId + '|' + c.todo.process + '|' + (c.todo.owner || '') : '';
+        var options = todos.map(function (t) {
+            var where = t.completed ? 'completed' : (t.position || 'no position');
+            return { value: key(t), label: t.todoId + ' — ' + t.title + ' · ' + t.process + (t.owner ? ' (' + t.owner + ')' : '') + ' · ' + where + ' · lane ' + t.run + (t.queuedBy ? ' · driven by ' + t.queuedBy : '') };
+        });
+        if (!shown) { options.unshift({ value: '', label: '(the lane ' + (c.run || 'default') + ' shows no todo process)' }); }
+        return '<div class="todo-picker"><span class="codicon codicon-checklist"></span> '
+            + select('sel-todo', options, shown, 'The todo whose process this view shows and moves')
+            + '</div>';
+    }
+
     /** The run list at the top: every run with its process and position, the current one marked; + and trash. */
     function runList(c) {
         var runs = c.runs || [];
@@ -459,7 +480,7 @@
         html = top + (c.state.process && c.definition ? actionBar(c.moves) : '') + html;
         // Several runs of the quest (process positions of their own): which one this view shows and moves.
         // The quest's runs (process positions of their own), the last changed first: click one to work on it.
-        html = runList(c) + (onDefault
+        html = todoPicker(c) + runList(c) + (onDefault
             ? '<div class="warn">The run <b>default</b> runs no process. <b>Reset Run</b> clears the process it still holds; create a new run to run a process.</div>'
             : '') + html;
         html += nested
@@ -532,6 +553,11 @@
     root.addEventListener('change', function (e) {
         var t = /** @type {HTMLSelectElement} */ (e.target);
         if (!t || t.tagName !== 'SELECT') { return; }
+        if (t.id === 'sel-todo') {
+            var parts = t.value.split('|');
+            if (parts[0]) { post({ type: 'selectTodo', todoId: parts[0], process: parts[1], owner: parts[2] || undefined }); }
+            return;
+        }
         var key = { 'sel-process': 'process', 'sel-phase': 'phase', 'sel-step': 'step', 'sel-substep': 'substep' }[t.id];
         if (!key) { return; }
         var change = {};

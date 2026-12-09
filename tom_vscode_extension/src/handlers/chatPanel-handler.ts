@@ -933,9 +933,9 @@ class ChatPanelViewProvider implements vscode.WebviewViewProvider {
             // eslint-disable-next-line @typescript-eslint/no-require-imports
             const store = (require('../managers/processStateStore.js') as typeof import('../managers/processStateStore')).ProcessStateStore.instance;
             if (!store || !needsRunContext(run, store.currentRun)) { return undefined; }
-            const read = store.withRun(run, () => ({ state: store.state }));
+            const read = store.withRun(run, () => ({ state: store.state, todo: store.currentTodoProcess }));
             if (!('state' in read)) { return undefined; }
-            return { quest: store.activeQuest, state: read.state, ...(run !== DEFAULT_RUN ? { run } : {}) };
+            return { quest: store.activeQuest, ...(read.todo ? { todoId: read.todo.todoId, process: read.todo.process, ...(read.todo.owner ? { owner: read.todo.owner } : {}) } : {}), state: read.state, ...(run !== DEFAULT_RUN ? { run } : {}) };
         } catch {
             return undefined;
         }

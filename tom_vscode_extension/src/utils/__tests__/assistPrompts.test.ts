@@ -161,7 +161,7 @@ describe('Assist prompts', () => {
         }
         // The process prompts fill the run (processActionService).
         const service = src('src', 'services', 'processActionService.ts');
-        assert.equal((service.match(/run: store\.currentRun,/g) ?? []).length, 2);
+        assert.equal((service.match(/run: store\.currentRun,\s*step: positionText\(/g) ?? []).length, 2, 'the two Assist prompt fills: Finish review round and Gate decision');
     });
 
     test('AP-4: the out-of-budget prompt is the template\'s', () => {

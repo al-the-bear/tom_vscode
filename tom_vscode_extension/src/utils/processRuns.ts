@@ -1,14 +1,11 @@
 /**
- * Runs of a quest's processes — several positions in one quest (vscimpb29).
+ * Runs of a quest — its lanes (vscimpb29, release_cycles 02b_rcy1b).
  *
- * A run is a named process position of its own: a state file beside the
- * quest's own in its `config/` folder, `process-state.<quest>.<run>.yaml`, holding a stack of levels
- * like the quest's file (any process; two runs may follow different ones).
- * The `default` run is the quest's file as it always was,
- * `process-state.<quest>.yaml`: it is always there and cannot be deleted. It
- * runs no process: a process runs in a run of its own
- * ({@link DEFAULT_RUN_NO_PROCESS}); Reset Run clears a process an older
- * `default` still holds.
+ * A run is a lane with no state of its own: where a process is, is kept in its todo's `processes` entry
+ * (managers/todoProcessPositions.ts), whose `run` names the lane its items go to; several todos' processes may run in
+ * one lane. A lane is there while a todo's process, a session (`<session>@<run>`) or a queue setting names it, or it
+ * was created in the window (managers/processStateStore.ts). The `default` run is always there and cannot be deleted.
+ * It runs no process: a process runs in a lane of its own ({@link DEFAULT_RUN_NO_PROCESS}).
  *
  * Every run is its own queue lane (utils/queueLanes.ts): its queue, its queue
  * settings, its sessions (`<session>@<run>`) and its role. Every quest has the
@@ -19,11 +16,10 @@
  * release's lane, `rel-<product>-<major>_<minor>_<patch>`
  * ({@link releaseRunName}), which only the release start creates.
  *
- * Pure name rules and file names, no fs (questConfigFiles.ts places them in
- * the quest's `config/` folder, processRepository.ts reads and writes them).
+ * Pure name rules, no fs.
  */
 
-/** The run every quest has: its own state file. */
+/** The run every quest has. */
 export const DEFAULT_RUN = 'default';
 
 /** Why the `default` run refuses a process. */
@@ -35,7 +31,7 @@ export function defaultRunRefusesProcess(run: string, process: string | undefine
 }
 
 /** A run name: letters, digits, `_` and `-`, starting with a letter or digit; no dot (it is part of a file name). */
-const RUN_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+export const RUN_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
 /** The standard runs of every quest (release_cycles part-cex-rework § 1). */
 export const STANDARD_RUNS: readonly string[] = [DEFAULT_RUN, 'planning', 'quest-keeper', 'quest-master'];
@@ -125,18 +121,4 @@ export function runNameError(name: string, opts: { releaseStart?: boolean } = {}
 export function normalizeRun(run: string | undefined | null): string {
     const r = (run ?? '').trim();
     return r ? r : DEFAULT_RUN;
-}
-
-/** The state file name of `run` of `quest`. */
-export function runStateFileName(quest: string, run: string = DEFAULT_RUN): string {
-    return run === DEFAULT_RUN ? `process-state.${quest}.yaml` : `process-state.${quest}.${run}.yaml`;
-}
-
-/** The run a file of the quest's `config/` folder is the state of, or null when it is none. */
-export function runOfStateFile(quest: string, fileName: string): string | null {
-    if (fileName === runStateFileName(quest)) { return DEFAULT_RUN; }
-    const prefix = `process-state.${quest}.`;
-    if (!fileName.startsWith(prefix) || !fileName.endsWith('.yaml')) { return null; }
-    const run = fileName.slice(prefix.length, -'.yaml'.length);
-    return RUN_NAME.test(run) && run !== DEFAULT_RUN ? run : null;
 }

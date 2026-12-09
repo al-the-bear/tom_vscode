@@ -59,7 +59,8 @@ import { PromptQueueManager } from '../../managers/promptQueueManager.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { decisionOptionLabels, installProcessMoveMarkers, takeDecisionOption } from '../../services/processActionService.js';
-import { ProcessRepository } from '../../utils/processRepository.js';
+import { listTodoProcesses } from '../../managers/todoProcessPositions.js';
+import { laneEntryYaml, laneState } from './_processTestRun.js';
 import { DEFAULT_RUN } from '../../utils/processRuns.js';
 import { decisionEntriesText } from './_qaJournal.js';
 import { resolveVariables } from '../../utils/variableResolver.js';
@@ -97,7 +98,6 @@ after(() => {
 });
 
 const store = (): ProcessStateStore => ProcessStateStore.instance!;
-const repo = (): ProcessRepository => new ProcessRepository(path.join(WS, '_ai', 'processes'), path.join(WS, '_ai', 'quests'));
 
 describe('follow-up processes: the store', () => {
     test('FS-1: a follow-up taken in a run', async () => {
@@ -115,15 +115,17 @@ describe('follow-up processes: the store', () => {
         assert.deepEqual(labels, ['Gate passed — finish the process', 'Gate failed — run gate1 again', 'Gate failed — back to the start of the current phase (Intent)', 'Gate passed — Continue in Specs › Phase 2 › Draft']);
         const taken = await takeDecisionOption(labels[3]);
         assert.equal(taken.ok, true, JSON.stringify(taken));
-        // The run moved, into its own state file; the quest's own position did not.
-        const run = repo().readState(QUEST, 'chg7');
+        // The run's todo moved: its entry is the follow-up process's now; the other run's todo did not move.
+        const run = laneState(QUEST, 'chg7');
         assert.deepEqual([run.process, run.phase, run.step, run.decision], ['specs', 'p2', 'draft', undefined]);
-        assert.equal(repo().readState(QUEST, 'other').phase, 'p1');
-        assert.equal(repo().readState(QUEST, DEFAULT_RUN).process, '', '`default` still has none');
+        const todos = listTodoProcesses(QUEST);
+        assert.deepEqual(todos.filter((t) => t.run === 'chg7').map((t) => t.process), ['specs'], 'the entry switched to the follow-up process, on the same todo');
+        assert.equal(laneState(QUEST, 'other').phase, 'p1');
+        assert.equal(laneState(QUEST, DEFAULT_RUN).process, '', '`default` still has none');
         assert.deepEqual(run.origins?.map((o) => [o.process, o.phase, o.step, o.level, o.carried, o.context]), [
             ['change', 'intent', 'gate1', 'phase', { change: 'CHG-7' }, { scope: 'CHG-7 (intent)' }],
         ]);
-        assert.match(fs.readFileSync(path.join(QDIR, 'config', `process-state.${QUEST}.chg7.yaml`), 'utf8'), /origins:\n\s+- process: change/);
+        assert.match(laneEntryYaml(QUEST, 'chg7'), /origins:\n\s+- process: change/);
         // The run's chat variables stay; the follow-up's prompts read where it came from.
         assert.equal(chat.getRaw('change'), 'CHG-7');
         const vars = store().variables();

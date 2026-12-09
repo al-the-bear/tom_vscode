@@ -12,19 +12,14 @@ import { SharedToolDefinition } from './shared-tool-registry';
 import { ALL_TODO_FILES, readAllTodos, resolveTodoPointer, updateTodo } from '../managers/questTodoManager';
 import { ProcessRepository } from '../utils/processRepository';
 import { WsPaths } from '../utils/workspacePaths';
+import { localMomentSeconds } from '../utils/todoDue';
 import { getTodoProcesses, setFlowStatus, type GetTodoProcessesInput, type SetFlowStatusInput, type TodoFlowPorts } from '../services/todoFlowService';
 import type { FlowFacet } from '../utils/processFlowFacet';
 import { parseProcessEntry } from '../utils/processStateYaml';
 import type { TodoProcessEntry } from '../utils/todoReleaseModel';
 
 /** `YYYY-MM-DDTHH:MM:SS±HH:MM` of `now`, local time. */
-export function flowMoment(now: Date): string {
-    const pad = (n: number): string => String(n).padStart(2, '0');
-    const off = -now.getTimezoneOffset();
-    const abs = Math.abs(off);
-    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`
-        + `${off >= 0 ? '+' : '-'}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`;
-}
+export const flowMoment = localMomentSeconds;
 
 /** The quest a call names, else the window's. */
 function questOf(quest: string | undefined): string {

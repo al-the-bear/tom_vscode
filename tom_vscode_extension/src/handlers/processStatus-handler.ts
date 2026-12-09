@@ -32,7 +32,7 @@ import { getLayout, layoutWorkspaceFolder } from '../utils/workspaceLayout';
 import { WsPaths } from '../utils/workspacePaths';
 import { positionText } from '../utils/processActionPrompt';
 import { documentLinks, documentLookup, positionDocuments, type DocumentLink } from '../utils/processDocuments';
-import { processStateFile } from '../utils/questConfigFiles';
+import { questTodoSourcePath } from '../managers/questTodoManager';
 import { readQuestRepositories } from '../utils/aiWorkspace';
 import { renderQuestLogMarkdown } from '../utils/questLogMarkdown';
 import { hasSpecSection, matrixRefreshDue, type ProcessStatusPosition } from '../utils/processStatusModel';
@@ -131,7 +131,7 @@ class ProcessStatusPage {
         const store = ProcessStateStore.instance;
         if (!this.panel || !store) { return; }
         const state = store.state;
-        const progress = queueManager()?.stepRunProgress(store.activeQuest, store.levelIndex, store.currentRun);
+        const progress = queueManager()?.stepRunProgress(store.activeQuest, store.levelIndex, store.currentRun, store.markerScope);
         const position: ProcessStatusPosition = {
             quest: store.activeQuest, run: store.currentRun, process: state.process,
             phase: state.phase, phaseIteration: state.phaseIteration, step: state.step, stepIteration: state.stepIteration,
@@ -179,7 +179,8 @@ class ProcessStatusPage {
             role: store.currentRole(),
             levels: store.levels.length > 1 ? store.levels.map((l) => ({ process: l.process, position: [l.phase, l.step, l.substep].filter(Boolean).join(' › ') })) : [],
             stepRun: progress ? { left: progress.left, held: progress.held, to: progress.move.to } : null,
-            stateFile: questFolder ? file(processStateFile(questFolder, quest, store.currentRun)) : null,
+            // The position lives in the todo's `processes` entry: the todo's file.
+            stateFile: store.currentTodoProcess ? file(questTodoSourcePath(store.currentTodoProcess.quest, store.currentTodoProcess.todoId)) : null,
             documents: documents.map((d) => ({ label: d.label, display: d.path, path: d.absPath, exists: d.exists, unresolved: d.unresolved, opener: d.opener, processId: d.processId ?? '' })),
             spec: spec ? this.specModel(spec) : null,
         };

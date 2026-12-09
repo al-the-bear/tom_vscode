@@ -70,7 +70,7 @@
         var p = m.process;
         var html = section('files', 'Where its files are') + '<div class="grid">'
             + '<span class="key">Quest folder</span><span>' + fileLink(m.quest.folder) + '</span>'
-            + '<span class="key">Run state</span><span>' + fileLink(m.stateFile) + '</span>';
+            + '<span class="key">Todo</span><span>' + fileLink(m.stateFile) + '</span>';
         if (p) {
             html += '<span class="key">Definition</span><span>' + fileLink(p.definition) + '</span>'
                 + '<span class="key">Description</span><span>' + fileLink(p.description) + '</span>';

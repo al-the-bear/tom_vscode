@@ -281,7 +281,7 @@ function showFatalError(context, err) {
 }
 
 // The context bar's links act on the tab's run: Role and Session open VS Code pickers on the host, Position
-// opens the run's process state file, Variables the Chat Variables editor for the run (vscimpb60c).
+// opens the todo holding the run's process position, Variables the Chat Variables editor for the run (vscimpb60c).
 // Both context bars: the run's context and its defaults.
 ['contextSummary', 'runDefaultsSummary'].forEach(function(barId) {
   var __ctxSummary = document.getElementById(barId);
@@ -499,7 +499,7 @@ function updateContextSummary() {
   const settings = runQueueSettings[run] || {};
   el.dataset.run = run;
   field(el, 'Position', link('position', ctx.position || '(no process)',
-    'The process position of run ' + run + (ctx.process ? ' (' + ctx.process + ')' : '') + ' — click to open its state file'), 'position');
+    'The process position of run ' + run + (ctx.process ? ' (' + ctx.process + ')' : '') + ' — click to open its todo'), 'position');
   if (run === currentRun) {
     field(el, 'Role', link('role', currentContext.role || '(none)', 'The role of the prompts — click to choose another'), 'role');
   } else {

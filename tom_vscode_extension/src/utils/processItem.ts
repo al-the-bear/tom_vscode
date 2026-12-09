@@ -353,7 +353,8 @@ export interface EntryMove {
 export function entryWith(entry: TodoProcessEntry, levels: readonly ProcessState[], queuedBy?: string, move?: EntryMove): TodoProcessEntry {
     const position = positionToYaml(levels, queuedBy ? { queuedBy } : {});
     if (!move) { return { ...entry, position }; }
-    return { ...entry, position, history: withEntryHistory(entry.history, { position, at: move.at, ...(move.by ? { by: move.by } : {}) }, move.limit) };
+    // A copy in the history: the same object twice would be written as a YAML anchor and its alias.
+    return { ...entry, position, history: withEntryHistory(entry.history, { position: structuredClone(position), at: move.at, ...(move.by ? { by: move.by } : {}) }, move.limit) };
 }
 
 /** The entry with `status` (a state-only process's), the move recorded in its `history`. */
