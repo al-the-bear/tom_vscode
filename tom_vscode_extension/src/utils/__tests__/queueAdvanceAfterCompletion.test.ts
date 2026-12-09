@@ -103,19 +103,20 @@ describe('every completion path funnels through the one gate', () => {
      */
     const ADVANCES = /\b(?:sendNext|delaySendNext)\(/;
 
-    test('the manager has exactly the seven known item-completion sites', () => {
+    test('the manager has exactly the eight known item-completion sites', () => {
         // Four are the dispatch tails (a resumed item, a manual continue, a
         // sent item, a resend); the fifth is the process-move marker moving
         // the process (_runControlItem, kind process-move), the sixth another
         // control item done (_carryOutControlItem: run control, silence, notify, the waits, the acting kinds),
-        // the seventh an item marked sent by hand (changeItemStatus). An
-        // eighth would mean a new tail that
+        // the seventh an item marked sent by hand (changeItemStatus), the
+        // eighth a process item aborted (abortProcessItem, 04_cex4). A ninth
+        // would mean a new tail that
         // this test has not been thought about for — fail loudly rather than
         // silently stop covering it.
         assert.equal(
             completionLines.length,
-            7,
-            `expected 7 item-completion sites, found ${completionLines.length} `
+            8,
+            `expected 8 item-completion sites, found ${completionLines.length} `
             + `at lines ${completionLines.map(c => c.idx + 1).join(', ')}`,
         );
     });

@@ -15,7 +15,8 @@
  */
 
 import { liveQueueWarning } from '../services/manualQueueGuard';
-import { isStandardRun } from '../utils/processRuns';
+import { DEFAULT_RUN, isStandardRun, normalizeRun } from '../utils/processRuns';
+import { parseQueuedProcess, type QueuedProcess } from '../utils/processItem';
 import { controlText, validateQueueControl, type QueueControl } from '../utils/queueControlItems';
 import { CONTROL_SCHEMA } from './prompt-queue-tools';
 import { todoQueueItemSpec, type TodoForQueueItem } from '../utils/todoQueueItems';
@@ -59,6 +60,8 @@ export interface SendItemToQuestInput {
     group?: string;
     /** A control item instead of a prompt (vscimpb187): `{kind, quest?, run?, hard?, text?, title?, channel?, urgency?}`. */
     control?: Record<string, unknown>;
+    /** A process item (04_cex4): `{id, todo, input?}` — the process and the target quest's todo it runs on, in `run`. */
+    process?: Record<string, unknown>;
 }
 
 /** The fields of a prompt item a control item does not take. */
@@ -125,6 +128,19 @@ export async function sendItemToQuestImpl(access: QuestSendAccess, input: SendIt
             if (!checked.ok) { return err(checked.error, { code: 'invalidControl' }); }
             control = checked.control;
             input = { ...input, text: controlText(control) };
+        }
+        // A process item (04_cex4): its prompts come from the process; never in the target's default lane.
+        let process: QueuedProcess | undefined;
+        if (input.process !== undefined) {
+            process = parseQueuedProcess(input.process);
+            if (!process) { return err('`process` is `{id, todo, input?}`: the process id and the target quest\'s todo it runs on.', { code: 'invalidProcess' }); }
+            if (input.control !== undefined || input.todo || input.group || (input.repeatCount !== undefined && input.repeatCount !== '')) {
+                return err('A process item takes no `control`, `todo`, `group` or `repeatCount`: its prompts come from the process.', { code: 'invalidProcess' });
+            }
+            if (!input.run || normalizeRun(String(input.run)) === DEFAULT_RUN) {
+                return err('A process item needs a `run` of the target other than `default`: the lane "default" runs no process.', { code: 'invalidProcess' });
+            }
+            input = { ...input, text: `(process item: ${process.id} on ${process.todo})` };
         }
         if (!input.text || !String(input.text).trim()) { return err('`text` is required (or `control` for a control item).'); }
         if (!/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(quest) || !access.questExists(quest)) {
@@ -227,6 +243,7 @@ export async function sendItemToQuestImpl(access: QuestSendAccess, input: SendIt
             ...(dnRun ? { doneNotificationRun: dnRun } : {}),
             ...(queuedBy ? { queuedBy } : {}),
             ...(control ? { control } : {}),
+            ...(process ? { process } : {}),
             from: {
                 quest: access.currentQuest() || 'default', run: access.currentRun(),
                 windowId: me.windowId, host: me.host, sentAt: access.now().toISOString(),
@@ -293,7 +310,7 @@ export function postInboxItem(access: Pick<QuestSendAccess, 'liveWindows' | 'del
 }
 
 export const SEND_ITEM_TO_QUEST_DESCRIPTION =
-    'Put a prompt into the queue of ANOTHER quest\'s window on this machine (your own quest: tomAi_addQueueItem). The target queues it with ITS OWN defaults unless `anthropicProfileId`, `session` (an existing session of the target) or `newSession` (`{basedOn, name?, lifetime?, profile?, contributesToTrailAndMemory?}`; without a name temporary) override them. `run` queues it in that process run of the target (its lane; sessions `<session>@<run>`; a run the target lacks is refused, `unknownRun`, a standard run never). `repeatCount` / `todoIdPattern` make it a todo walk there, `todo` / `group` a TODO / GROUP item over the target quest\'s todo or group. `doneNotificationPrompt` is queued after the item when it is done or fails for good (`${itemOutcome}`, `${itemAnswer}` — what the item answered —, `${itemTitle}`, `${itemTodos}`, `${senderQuest}`, `${senderRun}`): in the target quest, or with `doneNotificationQuest` in another (this one, to hear back directly), in `doneNotificationRun`. `pauseAfter` pauses the target queue. `control`: a control item. Look the quest, sessions and profiles up first with tomAi_getQuestWindowStatus. Answers `{delivered, targetRunning}`.';
+    'Put a prompt into the queue of ANOTHER quest\'s window on this machine (your own quest: tomAi_addQueueItem). The target queues it with ITS OWN defaults unless `anthropicProfileId`, `session` (an existing session of the target) or `newSession` (`{basedOn, name?, lifetime?, profile?, contributesToTrailAndMemory?}`; without a name temporary) override them. `run` queues it in that process run of the target (its lane; sessions `<session>@<run>`; a run the target lacks is refused, `unknownRun`, a standard run never). `repeatCount` / `todoIdPattern` make it a todo walk there, `todo` / `group` a TODO / GROUP item over the target quest\'s todo or group. `doneNotificationPrompt` is queued after the item when it is done or fails for good (`${itemOutcome}`, `${itemAnswer}` — what the item answered —, `${itemTitle}`, `${itemTodos}`, `${senderQuest}`, `${senderRun}`): in the target quest, or with `doneNotificationQuest` in another (this one, to hear back directly), in `doneNotificationRun`. `pauseAfter` pauses the target queue. `control`: a control item. `process: {id, todo}` with a `run`: a process item there. Look the quest, sessions and profiles up first with tomAi_getQuestWindowStatus. Answers `{delivered, targetRunning}`.';
 
 export const SEND_ITEM_TO_QUEST_TOOL: SharedToolDefinition<SendItemToQuestInput> = {
     name: 'tomAi_sendItemToQuest',
@@ -335,6 +352,12 @@ export const SEND_ITEM_TO_QUEST_TOOL: SharedToolDefinition<SendItemToQuestInput>
                 additionalProperties: false,
             },
             control: CONTROL_SCHEMA,
+            process: {
+                type: 'object',
+                description: 'A process item: runs the process `id` on the target quest\'s todo `todo` (`<quest>/<id>` or an id of the target quest), prompt after prompt, in `run` (required, not `default`: that lane runs no process). No `text`, `control`, `todo`, `group` or `repeatCount` beside it. A process the target refuses (it does not fit the todo, or is unknown there) lands there as an error item.',
+                properties: { id: { type: 'string' }, todo: { type: 'string' }, input: { type: 'object' } },
+                required: ['id', 'todo'],
+            },
         },
     },
     execute: async () => '{"ok":false,"error":"execute() must be installed by chat-enhancement-tools.ts"}',

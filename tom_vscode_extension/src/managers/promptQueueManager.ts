@@ -23,6 +23,12 @@ import { livePromptRole, runWithQueueRole } from '../services/queueRoleContext';
 import { RoleOverrides, queueItemRoleView, rolesShownInChatVariable, type QueueItemRoleView, type QueueRoleSource } from '../utils/promptRole';
 import { markerInsertIndex, openMarkerIds, stepRunProgress, type ProcessMoveSpec, type StepRunProgress } from '../utils/processMoveMarker';
 import {
+    orderForSlot, parseProcessChild, parseProcessHold, parseProcessProgress, parseQueuedProcess, processSlot, processTodoOf,
+    type ProcessChild, type ProcessHold, type ProcessProgress, type QueuedProcess,
+} from '../utils/processItem';
+import type { QueuedProcessService } from '../services/queuedProcessService';
+import type { ProcessChange, ProcessState } from '../utils/processDefinition';
+import {
     ALL_RUNS, ALL_WINDOWS, HOLD_WAIT_ASK_MS, TODO_FINISHED_STATUSES, barrierText, barrierVerdict, controlOf, controlVerdict, isControlItem,
     controlText, itemBefore, notYetHeld, parseProcessMoveSpec, readStoredControl, renderNotifyText, storedControl, todoRef, waitTimeText, waitTimeUntil,
     type BarrierParticipant, type HoldTarget, type QueueControl,
@@ -823,6 +829,20 @@ export interface QueuedPrompt {
      * after it, in the order queued.
      */
     queuedByItem?: string;
+    /**
+     * A process item (04_cex4, utils/processItem.ts): it runs the process `process.id` on the todo `process.todo`,
+     * prompt after prompt (services/queuedProcessService.ts). Its main prompt text is empty; the todo's `processes`
+     * entry holds the position (`queuedBy: <this item>`). Persisted as `process`.
+     */
+    process?: QueuedProcess;
+    /** What a process item has done (prompts per level, the answer in flight, a loop's progress). Persisted as `process-progress`. */
+    processProgress?: ProcessProgress;
+    /** Why a process item is held (shown in its header). Persisted as `process-hold`. */
+    processHold?: ProcessHold;
+    /** A step's child: queued by a prompt of the process item named, without a position. Persisted as `process-child`. */
+    processChild?: ProcessChild;
+    /** A message (02_cex2): it runs in a process item's between-prompts slot. Persisted as `message`. */
+    message?: boolean;
     /**
      * An item of the informed session `default@quest-keeper` (02_cex4, services/questKeeper.ts): its read-in,
      * a compaction or its re-seed, a what-changed prompt or a heartbeat. The items based on that session wait
@@ -2102,10 +2122,14 @@ export class PromptQueueManager {
         const questId = this.activeQuestId();
         const released: QueuedPrompt[] = [];
         for (const item of held) {
-            if (questId && this._todoBlockOf(item, questId)) { continue; }
+            // A process item (04_cex4) is looked at again by its runner; an open ask waits for its decision.
+            if (item.processHold) {
+                if (item.processHold.kind === 'ask-user') { continue; }
+            } else if (questId && this._todoBlockOf(item, questId)) { continue; }
             item.status = 'pending';
             delete item.blockedOn;
             delete item.blockedTodo;
+            delete item.processHold;
             released.push(item);
         }
         if (!released.length) { return []; }
@@ -2405,6 +2429,8 @@ export class PromptQueueManager {
         queuedBy?: QueuedBy;
         /** A message (02_cex2): the queue-position rule puts it at the front of its lane. */
         message?: boolean;
+        /** A process item (04_cex4): the process and the todo it runs on; refused in the `default` lane and when it does not fit. */
+        process?: QueuedProcess;
         /** An item of the informed session (QueuedPrompt.keeperKind). */
         keeperKind?: KeeperItemKind;
         /** A judge item of the marker named (QueuedPrompt.gateJudge). */
@@ -2525,7 +2551,17 @@ export class PromptQueueManager {
             ...(opts.keeperKind ? { keeperKind: opts.keeperKind } : {}),
             ...(opts.gateJudge ? { gateJudge: { markerId: opts.gateJudge.markerId } } : {}),
             ...(opts.walkStage ? { walkStage: { ...opts.walkStage } } : {}),
+            ...(opts.process ? { process: { ...opts.process }, processProgress: { status: 'running' as const, prompts: 0, levels: [] } } : {}),
+            ...(opts.message ? { message: true } : {}),
         };
+        if (item.process) {
+            // A process item (04_cex4): its text comes from the process; the default lane runs none, and the process must fit its todo.
+            item.originalText = '';
+            item.expandedText = '';
+            const quest = this.activeQuestId() ?? '';
+            const refusal = this.processService.refusal(item, quest, this._knownRuns());
+            if (refusal) { throw new Error(`Process item refused: ${refusal}`); }
+        }
 
         const sessionRefusal = this.sessionRefusal(item);
         if (sessionRefusal) { throw new Error(sessionRefusal); }
@@ -2555,6 +2591,11 @@ export class PromptQueueManager {
         // before that run's process-move marker; anything else at the end. An explicit `position` wins.
         const queuing = currentQueueItemId();
         if (queuing && queuing !== item.id && this._items.some((i) => i.id === queuing && i.status === 'sending')) { item.queuedByItem = queuing; }
+        // A step's child (04_cex4): queued by a prompt of a process item into its own lane, without an explicit position.
+        const parentProcess = item.queuedByItem ? this._items.find((i) => i.id === item.queuedByItem && i.process) : undefined;
+        if (parentProcess && opts.position === undefined && !opts.message && laneOf(parentProcess) === laneOf(item) && parentProcess.processProgress?.sent) {
+            item.processChild = { item: parentProcess.id, position: parentProcess.processProgress.sent.position };
+        }
         const pos = opts.position ?? queueInsertIndex(this._items, item, {
             ...(opts.message ? { message: true } : {}),
             proceedMarkerIndex: item.processMove ? -1 : markerInsertIndex(this._items, item.processRun),
@@ -2663,6 +2704,13 @@ export class PromptQueueManager {
         }
         if (removing && (removing.status === 'sending' || removing.status === 'interrupted')) {
             this.releaseQuestTodoClaim(removing, `removed while ${removing.status}`);
+        }
+        // A process item that started its process: removing it aborts the process (its todo's entry set back).
+        if (removing?.process && removing.processProgress?.started && this._isLiveItem(id)) {
+            try {
+                const entry = this.processService.abort(removing, this.activeQuestId() ?? '');
+                logQueue(`Process item ${id} removed: its process on ${removing.process.todo} ${entry}`);
+            } catch (err) { logQueueError(`aborting the removed process item ${id}`, err); }
         }
         const removingAutoSend = removing ? this._autoSendFor(removing) : false;
         const effect = computeRemovalEffect(this._items, id, removingAutoSend);
@@ -4520,7 +4568,8 @@ export class PromptQueueManager {
         for (const run of runs) {
             const settings = this._settingsOf(run);
             const own = this._items.filter((i) => itemRun(i) === run);
-            if (own.some((i) => i.status === 'pending' || i.status === 'sending' || i.status === 'interrupted')) { continue; }
+            // A held process item (04_cex4) goes on by itself once its hold is over: its run is not idle.
+            if (own.some((i) => i.status === 'pending' || i.status === 'sending' || i.status === 'interrupted' || (i.status === 'todo-blocked' && !!i.processHold))) { continue; }
             if (shouldAutoPauseOnEmpty(settings.autoSend, 0, settings.autoPause)) {
                 const first = own[0];
                 this._pauseRunOf(first, 'its lane is empty (Auto-Pause)');
@@ -7042,7 +7091,11 @@ export class PromptQueueManager {
             // The item's profile cannot continue the session's conversation (sessionRefusal).
             error = (refused as Error).message;
             if (created && conversion.createSession?.temporary) { this._deleteTemporarySession(created); }
-            item = await this.enqueue({ ...withoutSession, initialStatus: 'staged', deferSend: true });
+            // A refused process item (the default lane, a process that does not fit its todo) is kept as a plain error item.
+            item = await this.enqueue({
+                ...withoutSession, initialStatus: 'staged', deferSend: true,
+                ...(withoutSession.process ? { process: undefined, originalText: `(process item: ${withoutSession.process.id} on ${withoutSession.process.todo})` } : {}),
+            });
         }
         if (error) {
             applyErrorTransition(item, `Sent by ${inbox.from.quest}: ${error}`);
@@ -7459,6 +7512,8 @@ export class PromptQueueManager {
             item.todoClaim = undefined;
             this._restoreTodoChatVariables(item);
         }
+        // A process item (04_cex4) sends what its process says, not stages of its own.
+        if (item.process) { return this._dispatchProcessItem(item, frame); }
         // The pause gate (auto-send off) is checked in each stage just before
         // a further prompt would go out (`_pauseBeforeNextDispatch`), not
         // here: an item with nothing left falls through to 'done' and becomes
@@ -7832,6 +7887,282 @@ export class PromptQueueManager {
         return 'done';
     }
 
+    // ----- process items (04_cex4, services/queuedProcessService.ts) ------------------------------------------
+
+    private _processService?: QueuedProcessService;
+    private _processJudgeHook?: (item: QueuedPrompt, position: string, choices: string[]) => Promise<string | undefined>;
+    private _processDecisionAsker?: (item: QueuedPrompt) => void;
+
+    /** The process item's service: over the live ports unless one was set (a test). */
+    get processService(): QueuedProcessService {
+        if (!this._processService) {
+            // eslint-disable-next-line @typescript-eslint/no-require-imports
+            const { liveQueuedProcessService } = require('../services/queuedProcessLive') as typeof import('../services/queuedProcessLive');
+            this._processService = liveQueuedProcessService();
+        }
+        return this._processService;
+    }
+
+    /** Use `service` for the process items (undefined: the live one again). */
+    setProcessService(service: QueuedProcessService | undefined): void { this._processService = service; }
+
+    /** Install the judge of a process item's gate or decision: it queues the judge item and answers its id (none: the user decides). */
+    setProcessJudgeHook(hook: ((item: QueuedPrompt, position: string, choices: string[]) => Promise<string | undefined>) | undefined): () => void {
+        this._processJudgeHook = hook;
+        return () => { if (this._processJudgeHook === hook) { this._processJudgeHook = undefined; } };
+    }
+
+    /** Install what shows a process item's open decision to the user (the decision dialog); it answers through decideProcessItem. */
+    setProcessDecisionAsker(asker: ((item: QueuedPrompt) => void) | undefined): () => void {
+        this._processDecisionAsker = asker;
+        // The decisions held over a reload are shown again.
+        for (const held of this._items.filter((i) => i.status === 'todo-blocked' && i.processHold?.kind === 'ask-user')) {
+            try { asker?.(held); } catch (err) { logQueueError(`the decision of process item ${held.id}`, err); }
+        }
+        return () => { if (this._processDecisionAsker === asker) { this._processDecisionAsker = undefined; } };
+    }
+
+    /** Whether queue item `id` is still open (not sent, not in error, not gone). */
+    private _isLiveItem(id: string): boolean {
+        const i = this._items.find((x) => x.id === id);
+        return !!i && i.status !== 'sent' && i.status !== 'error' && i.status !== CHAT_STATUS && i.status !== 'chat-sent';
+    }
+
+    /** The todo of a process item in this window's quest, as an id there (undefined when it lives elsewhere). */
+    private _processTodoIdHere(ref: string): string | undefined {
+        const quest = this.activeQuestId();
+        return quest && ref.startsWith(`${quest}/`) ? ref.slice(quest.length + 1) : undefined;
+    }
+
+    /** Hold a process item (its header shows why): held as `todo-blocked`, its lane waits; its run is not paused. */
+    private _holdProcess(item: QueuedPrompt, hold: { kind: ProcessHold['kind']; text: string }, busy?: QueuedPrompt): void {
+        item.processHold = { kind: hold.kind, text: hold.text, since: new Date().toISOString() };
+        item.status = 'todo-blocked';
+        item.blockedOn = `${hold.kind}: ${hold.text}`;
+        delete item.blockedTodo;
+        item.awaitingAnswer = false;
+        item.inFlightRepetition = undefined;
+        // Held behind the process item it waits for, so that one's lane is not held by this one.
+        if (busy) {
+            const rest = this._items.filter((i) => i !== item);
+            const at = rest.indexOf(busy);
+            if (at >= 0 && this._items.indexOf(item) < this._items.indexOf(busy)) { this._items = [...rest.slice(0, at + 1), item, ...rest.slice(at + 1)]; }
+        }
+        logQueue(`Process item ${item.id} held — ${hold.kind}: ${hold.text}`);
+        this.persist();
+        this._onDidChange.fire();
+        if (hold.kind === 'ask-user' && this._processDecisionAsker) {
+            try { this._processDecisionAsker(item); } catch (err) { logQueueError(`the decision of process item ${item.id}`, err); }
+        }
+    }
+
+    /** A process item finished or was aborted: the items it held (run-busy, a step's parent) are looked at again. */
+    private _afterProcessChange(): void {
+        if (this._items.some((i) => i.processHold && i.status === 'todo-blocked')) {
+            setTimeout(() => { void this.sendNext(); }, 0);
+        }
+    }
+
+    /** Run a process item: prompt after prompt, moving its todo's entry, until it holds, steps aside or ends. */
+    private async _dispatchProcessItem(item: QueuedPrompt, frame?: symbol): Promise<DispatchOutcome> {
+        const service = this.processService;
+        const quest = this.activeQuestId() ?? '';
+        // Back in the frame with a prompt marked in flight: its answer came (a resend after a restart ends here too).
+        if (item.processProgress?.sent?.answer === 'pending') { service.answered(item, true); }
+        const judge = item.processProgress?.judge;
+        if (judge?.status === 'queued' && !(judge.item && this._isLiveItem(judge.item))) { service.judgeFinished(item); }
+        delete item.processHold;
+        const stack = service.levels(item, quest);
+        if (!item.processProgress?.started || stack?.queuedBy !== item.id) {
+            const lane = this._items.filter((i) => laneOf(i) === laneOf(item));
+            const start = service.start(item, quest, lane, (id) => this._isLiveItem(id));
+            if (start.kind === 'refused') { throw new Error(`Process item: ${start.reason}`); }
+            if (start.kind === 'hold') {
+                const busy = lane.find((i) => i !== item && i.process && i.processProgress?.status === 'running' && (i.processProgress.prompts > 0 || !!i.processProgress.started) && this._isLiveItem(i.id));
+                this._holdProcess(item, start.hold, busy);
+                return 'paused';
+            }
+            logQueue(`Process item ${item.id}: ${start.created ? 'started' : 'continues'} ${item.process!.id} on ${item.process!.todo}`);
+            this.persist();
+            this._onDidChange.fire();
+        }
+        for (let step = 0; step < 500; step++) {
+            // The between-prompts slot: the step's children, the messages, an item placed next — they run first.
+            const slot = processSlot(this._items, item);
+            if (slot.length) {
+                this._items = orderForSlot(this._items, item, slot.map((e) => e.item));
+                item.status = 'pending';
+                item.awaitingAnswer = false;
+                logQueue(`Process item ${item.id} steps aside for ${slot.map((e) => `${e.item.id} (${e.why})`).join(', ')}`);
+                this.persist();
+                this._onDidChange.fire();
+                setTimeout(() => { void this.sendNext(); }, 0);
+                return 'paused';
+            }
+            const action = service.next(item, quest, this._items, this.anthropicSessionOf(item));
+            switch (action.kind) {
+                case 'send': {
+                    if (this._pauseBeforeNextDispatch(item)) { return 'paused'; }
+                    const levels = service.levels(item, quest)!.levels;
+                    const template = service.inputTemplate(item, levels);
+                    const todoId = this._processTodoIdHere(service.levelTodoRef(item, quest, levels));
+                    const text = await runInProcessPosition(item.processRun, () => runWithQueueRole(this.stageRoleSource(item, 'main', todoId), () => runWithTodoContext(this._todoContextOf(item, todoId), () => this._buildExpandedText(
+                        action.prompt, template, { repeatCount: 1, repeatIndex: 0 }, { templateRepeatCount: 1, templateRepeatIndex: 0 },
+                    ))));
+                    const resolved = {
+                        ...this.resolveStageTransport(item),
+                        ...(action.session.own !== 'item' ? { session: runSessionName(action.session.name, itemRun(item)) } : {}),
+                        iterationKey: `process:${action.position}`,
+                        item,
+                    };
+                    service.promptSent(item, levels, action.position);
+                    item.expandedText = text;
+                    item.sentAt = new Date().toISOString();
+                    item.awaitingAnswer = true;
+                    item.lastDispatched = {
+                        kind: 'main', expandedText: text, transport: resolved.transport,
+                        anthropicProfileId: resolved.anthropicProfileId, anthropicConfigId: resolved.anthropicConfigId,
+                        iterationKey: resolved.iterationKey, dispatchedAt: new Date().toISOString(),
+                    };
+                    // On disk before it is sent: a restart meanwhile resends it.
+                    this.persist();
+                    this._onDidChange.fire();
+                    const result = await this.dispatchStage(text, resolved, item);
+                    if (this._frameLostAfterDispatch(item, frame, result)) { return 'paused'; }
+                    this._onPromptSent.fire(item);
+                    item.awaitingAnswer = false;
+                    service.answered(item, true);
+                    logQueue(`Process item ${item.id}: prompt at ${action.position} answered`);
+                    this.persist();
+                    this._onDidChange.fire();
+                    continue;
+                }
+                case 'wait-answer':
+                    return 'paused';
+                case 'wait-children':
+                    this._holdProcess(item, { kind: 'wait', text: `waits for the step's items: ${action.ids.join(', ')}` });
+                    return 'paused';
+                case 'slot':
+                    continue;
+                case 'ask-user': {
+                    const options = service.decisionOptions(item, quest);
+                    const what = action.what === 'user-step' ? 'a user step to confirm' : action.what === 'gate' ? 'the gate to decide' : 'a decision';
+                    this._holdProcess(item, { kind: 'ask-user', text: `${what}${options ? ` — ${options.message}: ${options.options.map((o) => o.label).join(' | ')}` : ''}` });
+                    return 'paused';
+                }
+                case 'judge': {
+                    const choices = (service.decisionOptions(item, quest)?.options ?? []).map((o) => o.label);
+                    const judgeId = this._processJudgeHook ? await this._processJudgeHook(item, action.position, choices) : undefined;
+                    if (judgeId) {
+                        const child = this._items.find((i) => i.id === judgeId);
+                        if (child) { child.processChild = { item: item.id, position: action.position }; }
+                        service.judgeQueued(item, action.position, judgeId);
+                    } else {
+                        service.judgeQueued(item, action.position, '');
+                        service.judgeFinished(item);
+                    }
+                    this.persist();
+                    continue;
+                }
+                case 'move': {
+                    const applied = service.applyMove(item, quest, action);
+                    if (!applied.ok) { throw new Error(`Process item: ${applied.reason}`); }
+                    logQueue(`Process item ${item.id}: ${action.why}${action.notes?.length ? ` (${action.notes.join('; ')})` : ''}`);
+                    this.persist();
+                    this._onDidChange.fire();
+                    continue;
+                }
+                case 'hold':
+                    this._holdProcess(item, { kind: action.hold, text: action.text });
+                    return 'paused';
+                case 'finished':
+                    service.finish(item, quest);
+                    item.awaitingAnswer = false;
+                    item.inFlightRepetition = undefined;
+                    logQueue(`Process item ${item.id}: ${item.process!.id} on ${item.process!.todo} finished`);
+                    this.persist();
+                    this._afterProcessChange();
+                    return 'done';
+                case 'error':
+                    throw new Error(`Process item: ${action.reason}`);
+            }
+        }
+        throw new Error('Process item: no way on after 500 moves');
+    }
+
+    /** Clear the `queuedBy` marks of the window quest's todo processes that name no open queue item. */
+    private _clearStaleProcessMarks(): void {
+        const quest = this.activeQuestId();
+        if (!quest) { return; }
+        try {
+            const cleared = this.processService.clearStale(quest, (id) => this._isLiveItem(id));
+            if (cleared.length) { logQueue(`Stale process marks cleared on ${cleared.join(', ')} (their queue items are gone)`); }
+        } catch (err) { logQueueError('clearing stale process marks', err); }
+    }
+
+    /**
+     * Take a decision for process item `id` held at a gate, a decision or a user step (the decision dialog, the
+     * judge through tomAi_setProcessState): `choice` an option's label or kind (`confirm` for a user step). The
+     * item is released and goes on.
+     */
+    decideProcessItem(id: string, choice: string): { ok: true; position: string } | { ok: false; reason: string } {
+        const item = this._items.find((i) => i.id === id);
+        if (!item?.process) { return { ok: false, reason: `no process item ${id}` }; }
+        const result = this.processService.decide(item, this.activeQuestId() ?? '', choice);
+        if (!result.ok) { return result; }
+        if (item.status === 'todo-blocked') {
+            item.status = 'pending';
+            delete item.blockedOn;
+        }
+        delete item.processHold;
+        logQueue(`Process item ${id}: decided "${choice}" — now at ${result.position}`);
+        this.persist();
+        this._onDidChange.fire();
+        if (this._autoSendFor(item)) { setTimeout(() => { void this.sendNext(); }, 0); }
+        return result;
+    }
+
+    /**
+     * Abort process item `id` (the PROCESS view's Abort, tomAi_resetProcess on its todo): its turn is stopped, the
+     * todo's entry goes back to where the item found it (removed when the item created it), and the item ends as
+     * aborted. Answers what happened to the entry.
+     */
+    abortProcessItem(id: string): { ok: true; entry: 'removed' | 'restored' | 'untouched' } | { ok: false; reason: string } {
+        const item = this._items.find((i) => i.id === id);
+        if (!item?.process) { return { ok: false, reason: `no process item ${id}` }; }
+        if (item.status === 'sending') { this._cancelActiveDispatch(item); }
+        const entry = this.processService.abort(item, this.activeQuestId() ?? '');
+        item.status = 'sent';
+        item.awaitingAnswer = false;
+        item.inFlightRepetition = undefined;
+        delete item.blockedOn;
+        item.answerText = `Aborted: the process on ${item.process.todo} was ${entry === 'removed' ? 'removed from the todo' : entry === 'restored' ? 'set back to where the item started it' : 'left as it was'}.`;
+        logQueue(`Process item ${id} — ${item.answerText}`);
+        this.persist();
+        this._onDidChange.fire();
+        // A completion like any other: the queue goes on only through the one gate (the items it held are looked at then).
+        if (this._shouldAdvanceQueueAfter(item)) { void this.sendNext(); }
+        return { ok: true, entry };
+    }
+
+    /** Move process item `id`'s running level by hand (tomAi_setProcessState from its prompt or a child's); a held item is released. */
+    setProcessItemState(id: string, change: ProcessChange): { ok: true; state: ProcessState } | { ok: false; reason: string } {
+        const item = this._items.find((i) => i.id === id);
+        if (!item?.process) { return { ok: false, reason: `no process item ${id}` }; }
+        const result = this.processService.setState(item, this.activeQuestId() ?? '', change);
+        if (!result.ok) { return result; }
+        if (item.status === 'todo-blocked') { item.status = 'pending'; delete item.blockedOn; }
+        logQueue(`Process item ${id}: state set by hand`);
+        this.persist();
+        this._onDidChange.fire();
+        return result;
+    }
+
+    /** The process item driving the todo `quest/todo`'s process `process`, if any is in the queue. */
+    processItemOf(quest: string, todo: string, process: string): QueuedPrompt | undefined {
+        return this._items.find((i) => i.process?.id === process && this._isLiveItem(i.id) && processTodoOf(i.process, this.activeQuestId() ?? '').join('/') === `${quest}/${todo}`);
+    }
+
     /** Check if a timed request already has a pending item in the queue. */
     hasTimedPending(timedRequestId: string): boolean {
         // We encode the timed request ID in the item's id as a prefix convention
@@ -7892,6 +8223,9 @@ export class PromptQueueManager {
 
         // Restore queue-level settings
         this.restoreSettings();
+
+        // A todo's process marked by a queue item that is gone (04_cex4): the mark is cleared.
+        this._clearStaleProcessMarks();
 
         this._applyActivationRunSettings();
         // Runs whose soft-interrupted turn the reload lost stay paused, whatever Auto-Start says (vscimpb112).
@@ -8824,6 +9158,11 @@ export class PromptQueueManager {
                 ...(typeof main['todo-id-pattern'] === 'string' && main['todo-id-pattern'].trim() ? { todoIdPattern: main['todo-id-pattern'].trim() } : {}),
                 ...(queuedByFrom(main['queued-by']) ? { queuedBy: queuedByFrom(main['queued-by']) } : {}),
                 ...(typeof main['queued-by-item'] === 'string' && main['queued-by-item'] ? { queuedByItem: main['queued-by-item'] } : {}),
+                ...(parseQueuedProcess(main.process) ? { process: parseQueuedProcess(main.process) } : {}),
+                ...(parseProcessProgress(main['process-progress']) ? { processProgress: parseProcessProgress(main['process-progress']) } : {}),
+                ...(parseProcessHold(main['process-hold']) ? { processHold: parseProcessHold(main['process-hold']) } : {}),
+                ...(parseProcessChild(main['process-child']) ? { processChild: parseProcessChild(main['process-child']) } : {}),
+                ...(main.message === true ? { message: true } : {}),
                 ...(isKeeperItemKind(main['keeper-kind']) ? { keeperKind: main['keeper-kind'] } : {}),
                 ...(typeof main['gate-judge-marker'] === 'string' && main['gate-judge-marker'] ? { gateJudge: { markerId: main['gate-judge-marker'] } } : {}),
                 ...(parseWalkStage(main['walk-stage']) ? { walkStage: parseWalkStage(main['walk-stage']) } : {}),
@@ -8997,6 +9336,11 @@ export class PromptQueueManager {
             ...(item.todoIdPattern ? { 'todo-id-pattern': item.todoIdPattern } : {}),
             ...(item.queuedBy ? { 'queued-by': queuedByToYaml(item.queuedBy) } : {}),
             ...(item.queuedByItem ? { 'queued-by-item': item.queuedByItem } : {}),
+            ...(item.process ? { process: { ...item.process } } : {}),
+            ...(item.processProgress ? { 'process-progress': JSON.parse(JSON.stringify(item.processProgress)) as Record<string, unknown> } : {}),
+            ...(item.processHold ? { 'process-hold': { ...item.processHold } } : {}),
+            ...(item.processChild ? { 'process-child': { ...item.processChild } } : {}),
+            ...(item.message ? { message: true } : {}),
             ...(item.keeperKind ? { 'keeper-kind': item.keeperKind } : {}),
             ...(item.gateJudge ? { 'gate-judge-marker': item.gateJudge.markerId } : {}),
             ...(item.walkStage ? { 'walk-stage': { ...item.walkStage } } : {}),

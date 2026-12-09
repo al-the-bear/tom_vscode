@@ -23,6 +23,7 @@
  * vscode-free (fs and yaml only), so every rule here is tested directly.
  */
 
+import { parseQueuedProcess, type QueuedProcess } from './processItem';
 import { isKeeperItemKind, type KeeperItemKind } from './keeperItems';
 import { validateQueueControl, type QueueControl } from './queueControlItems';
 import * as fs from 'fs';
@@ -106,6 +107,8 @@ export interface InboxItem {
     queuedBy?: QueuedBy;
     /** A control item (vscimpb187; utils/queueControlItems.ts) instead of a prompt: `text` is its queue text. */
     control?: QueueControl;
+    /** A process item (04_cex4, utils/processItem.ts): the process and the target quest's todo it runs on. */
+    process?: QueuedProcess;
     from: InboxSender;
 }
 
@@ -172,6 +175,7 @@ export function serializeInboxItem(item: InboxItem): string {
     if (item.keeperKind) { doc['keeper-kind'] = item.keeperKind; }
     if (item.queuedBy) { doc['queued-by'] = queuedByToYaml(item.queuedBy); }
     if (item.control) { doc.control = { ...item.control }; }
+    if (item.process) { doc.process = { ...item.process }; }
     if (item.session) { doc.session = item.session; }
     if (item.role) { doc.role = item.role; }
     if (item.guidelines && Object.keys(item.guidelines).length) { doc.guidelines = { ...item.guidelines }; }
@@ -227,6 +231,11 @@ export function parseInboxItem(content: string): ParsedInboxItem {
         const checked = validateQueueControl(r.control);
         if (!checked.ok) { return { ok: false, error: `its control item: ${checked.error}` }; }
         item.control = checked.control;
+    }
+    if (r.process !== undefined) {
+        const process = parseQueuedProcess(r.process);
+        if (!process) { return { ok: false, error: 'its process is not `{id, todo, input?}`' }; }
+        item.process = process;
     }
     if (r.role !== undefined) {
         const role = str(r.role);
@@ -375,6 +384,7 @@ export interface InboxConversion {
         todoIdPattern?: string;
         notificationOf?: string;
         queuedBy?: QueuedBy;
+        process?: QueuedProcess;
         from: InboxSender;
         temporarySession?: boolean;
         /** Queued at the front of its run's queue (the item's `position: next`). */
@@ -423,6 +433,7 @@ export function planInboxConversion(item: InboxItem, ctx: InboxConversionContext
         ...(item.position === 'top' ? { queueTop: true as const } : {}),
         ...(item.transport ? { transport: item.transport } : {}),
         ...(item.queuedBy ? { queuedBy: item.queuedBy } : {}),
+        ...(item.process ? { process: { ...item.process } } : {}),
         ...(item.role ? { role: item.role } : {}),
         ...(item.guidelines ? { guidelines: item.guidelines } : {}),
         // The informed session's item: its kind, at the front of its lane (the queue-position rule's message).

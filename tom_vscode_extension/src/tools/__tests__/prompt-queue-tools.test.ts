@@ -994,3 +994,44 @@ describe('control items through tomAi_addQueueItem (vscimpb187)', () => {
         assert.ok(['wait-todo', 'wait-run', 'barrier', 'wait-time', 'wait-user', 'set-variable', 'set-aspect', 'night-mode', 'proceed', 'heartbeat', 'send-to-quest'].every((k) => kinds.includes(k)));
     });
 });
+
+// ===========================================================================
+// Process items (collab_execution 04_cex4): `process` on tomAi_addQueueItem and tomAi_sendItemToQuest
+// ===========================================================================
+
+describe('process items (04_cex4)', () => {
+    test('PQP-1: tomAi_addQueueItem {process}', async () => {
+        const access = makeAccess();
+        const seen: EnqueueInput[] = [];
+        const enqueue = access.enqueue.bind(access);
+        access.enqueue = async (input) => { seen.push(input); if (input.process?.todo === 'refused') { throw new Error('Process item refused: the lane "default" runs no process'); } return enqueue(input); };
+        const okAnswer = JSON.parse(await addQueueItemImpl(access, { process: { id: 'todo_main', todo: 't1' }, run: undefined } as never));
+        assert.equal(okAnswer.ok, true, JSON.stringify(okAnswer));
+        assert.deepEqual(seen[0].process, { id: 'todo_main', todo: 't1' });
+        assert.equal(seen[0].originalText, '', 'no text: the prompts come from the process');
+        assert.equal(seen[0].initialStatus, 'staged');
+        for (const [input, code] of [
+            [{ process: { id: 'todo_main' } }, 'invalidProcess'],
+            [{ process: { id: 'todo_main', todo: 't1' }, todo: 't1' }, 'invalidProcess'],
+            [{ process: { id: 'todo_main', todo: 't1' }, repeatCount: 3 }, 'invalidProcess'],
+            [{ process: { id: 'todo_main', todo: 't1' }, followUps: [{ text: 'x' }] }, 'invalidProcess'],
+            [{ process: { id: 'todo_main', todo: 'refused' } }, 'processRefused'],
+        ] as Array<[Record<string, unknown>, string]>) {
+            const r = JSON.parse(await addQueueItemImpl(access, input as never));
+            assert.equal(r.code, code, JSON.stringify(input));
+        }
+        const props = (ADD_QUEUE_ITEM_TOOL.inputSchema as { properties: Record<string, { required?: string[] }> }).properties;
+        assert.deepEqual(props.process?.required, ['id', 'todo']);
+    });
+
+    test('PQP-2: tomAi_sendItemToQuest {process} needs a run other than default', async () => {
+        const { sendItemToQuestImpl } = await import('../send-to-quest-tools.js');
+        for (const input of [{ quest: 'q2', process: { id: 'p', todo: 't' } }, { quest: 'q2', process: { id: 'p', todo: 't' }, run: 'default' }]) {
+            const r = JSON.parse(await sendItemToQuestImpl({} as never, input as never));
+            assert.equal(r.code, 'invalidProcess', JSON.stringify(input));
+            assert.match(r.error, /runs no process/);
+        }
+        const both = JSON.parse(await sendItemToQuestImpl({} as never, { quest: 'q2', process: { id: 'p', todo: 't' }, run: 'r1', group: 'g' } as never));
+        assert.equal(both.code, 'invalidProcess');
+    });
+});

@@ -1,0 +1,212 @@
+/* eslint-disable @typescript-eslint/naming-convention -- todo refs (`<quest>/<id>`) as keys */
+/**
+ * The process item's pure parts (collab_execution 04_cex4): the position serializer (utils/processStateYaml.ts), the
+ * item's fields and rules (utils/processItem.ts), the service over memory ports (services/queuedProcessService.ts)
+ * and the todo mode of the process-state tools (tools/todoProcessMode.ts).
+ *
+ *   PI-1 the serializer: a stack with its `queuedBy` written and read back unchanged; an older single level; nothing
+ *   PI-2 the queue file's forms read back; malformed ones are none
+ *   PI-3 the refusals: the default lane (naming the other lanes), an unknown process or todo, a process of no queued
+ *        category, an input that does not fit the todo (todo / group / release phase todo)
+ *   PI-4 the slot: open children, then the lane's messages, then an item placed next; other lanes are left alone
+ *   PI-5 the service: start writes the entry at the first position marked by the item (continuing an open one,
+ *        taking over a stale mark, held run-busy by a live one); a move is written and counted; finish unmarks;
+ *        abort removes a created entry and restores a continued one; stale marks are cleared
+ *   PI-6 decisions: a user step is confirmed, a gate's option taken by label or kind; an unknown option refused
+ *   PI-7 the todo mode: the caller's item by default; moving refused for another item and without a driving item;
+ *        reset aborts; several processes need `process`
+ */
+
+import test, { describe } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { positionFromYaml, positionToYaml } from '../processStateYaml.js';
+import { selectProcess, validateProcessDefinition, type ProcessDefinition, type ProcessState } from '../processDefinition.js';
+import {
+    orderForSlot, parseProcessChild, parseProcessHold, parseProcessProgress, parseQueuedProcess, processItemRefusal, processSlot,
+    type SlotItem,
+} from '../processItem.js';
+import { QueuedProcessService, type ProcessQueueItem, type ProcessTodoRecord } from '../../services/queuedProcessService.js';
+import type { TodoProcessEntry } from '../todoReleaseModel.js';
+import { getTodoProcessState, resetTodoProcess, resolveTodoProcess, setTodoProcessState, type TodoProcessModeDeps } from '../../tools/todoProcessMode.js';
+
+const def = (raw: Record<string, unknown>): ProcessDefinition => {
+    const v = validateProcessDefinition(raw);
+    assert.deepEqual(v.errors, [], String(raw.id));
+    return v.definition!;
+};
+const TODO_MAIN = def({ id: 'todo_main', categories: ['todo-execution'], input: { kind: 'todo' }, phases: [{ id: 'a', steps: [{ id: 's1', prompt: 'One.' }, { id: 's2', prompt: 'Two.' }] }] });
+const GATED = def({ id: 'gated', categories: ['todo-execution'], input: { kind: 'todo' }, phases: [
+    { id: 'a', steps: [{ id: 's1', prompt: 'Work.' }, { id: 'sign', userAction: true }], gate: { id: 'g', prompt: 'Check.', decidedBy: 'user' } },
+    { id: 'b', steps: [{ id: 't', prompt: 'Ship.' }] },
+] });
+const GROUP_MAIN = def({ id: 'group_main', categories: ['todo-execution'], input: { kind: 'group' }, phases: [{ id: 'a', steps: [{ id: 'todos', loop: { over: 'todos', process: 'todo_main' } }] }] });
+const PROMPTED = def({ id: 'prompted', categories: ['queued-prompt-execution'], input: { kind: 'prompt' }, phases: [{ id: 'a', steps: [{ id: 's', prompt: 'S.' }] }] });
+const OTHER = def({ id: 'other', categories: ['chat-prompt-execution'], phases: [{ id: 'a', steps: [{ id: 's', prompt: 'S.' }] }] });
+const DEFS = new Map([TODO_MAIN, GATED, GROUP_MAIN, PROMPTED, OTHER].map((d) => [d.id, d]));
+
+/** Memory todos of quest `q`. */
+function memoryPorts(todos: Record<string, Omit<ProcessTodoRecord, 'quest' | 'id'>>) {
+    const store = new Map(Object.entries(todos).map(([id, t]) => [id, { quest: 'q', id, ...t }]));
+    const writes: string[] = [];
+    const service = new QueuedProcessService({
+        definition: (id) => DEFS.get(id),
+        definitions: () => DEFS,
+        readTodo: (quest, id) => { const t = store.get(id); return t && quest === 'q' ? { ...t, entries: [...t.entries] } : undefined; },
+        writeEntries: (_q, id, entries) => { store.get(id)!.entries = entries; writes.push(id); },
+        walkOrder: () => undefined,
+        todosWithEntries: () => [...store.values()].filter((t) => t.entries.length).map((t) => ({ id: t.id, entries: t.entries })),
+        now: () => new Date('2026-12-09T10:00:00Z'),
+    });
+    return { store, writes, service };
+}
+const level = (d: ProcessDefinition, phase: string, step: string, extra: Partial<ProcessState> = {}): ProcessState => ({ ...selectProcess(d), phase, step, substep: '', ...extra });
+const stackOf = (entries: TodoProcessEntry[], process: string) => positionFromYaml(entries.find((e) => e.process === process)!.position);
+const item = (id: string, todo: string, process = 'todo_main', extra: Partial<ProcessQueueItem> = {}): ProcessQueueItem => ({ id, status: 'sending', run: 'r1', process: { id: process, todo }, ...extra });
+
+describe('the process item', () => {
+    test('PI-1: the serializer', () => {
+        const levels = [level(GROUP_MAIN, 'a', 'todos'), { ...level(TODO_MAIN, 'a', 's2'), inputs: { todo: 'q/m1' } }];
+        const yaml = positionToYaml(levels, { queuedBy: 'item-1' });
+        assert.deepEqual(positionFromYaml(JSON.parse(JSON.stringify(yaml))), { levels, queuedBy: 'item-1' });
+        assert.equal('queuedBy' in positionToYaml(levels), false);
+        assert.deepEqual(positionFromYaml({ process: 'todo_main', phase: 'a', step: 's1' }).levels[0].step, 's1', 'an older single level');
+        assert.equal(positionFromYaml(undefined).levels[0].process, '', 'nothing readable: one empty level');
+    });
+
+    test('PI-2: the queue file\'s forms', () => {
+        assert.deepEqual(parseQueuedProcess({ id: 'p', todo: 'q/t', input: { kind: 'prompt', text: 'x' } }), { id: 'p', todo: 'q/t', input: { kind: 'prompt', text: 'x' } });
+        assert.equal(parseQueuedProcess({ id: 'p' }), undefined);
+        assert.deepEqual(parseQueuedProcess({ id: 'p', todo: 't', input: { kind: 'nonsense' } }), { id: 'p', todo: 't' });
+        const progress = parseProcessProgress({ status: 'running', prompts: 2, levels: [{ process: 'p', status: 'running', prompts: 2 }, { status: 'x' }], sent: { position: 'k', answer: 'pending' }, loops: { k: { finished: { 'q/a': 'completed' }, iterations: 1 } } });
+        assert.deepEqual(progress, { status: 'running', prompts: 2, levels: [{ process: 'p', status: 'running', prompts: 2 }], sent: { position: 'k', answer: 'pending' }, loops: { k: { finished: { 'q/a': 'completed' }, iterations: 1 } } });
+        assert.equal(parseProcessHold({ kind: 'nope', text: 'x' }), undefined);
+        assert.deepEqual(parseProcessHold({ kind: 'run-busy', text: 'x', since: 's' }), { kind: 'run-busy', text: 'x', since: 's' });
+        assert.equal(parseProcessChild({ item: 'a' }), undefined);
+    });
+
+    test('PI-3: the refusals', () => {
+        const todo = { id: 't', status: 'not-started' };
+        const p = { id: 'todo_main', todo: 't' };
+        assert.match(processItemRefusal({ run: 'default', process: p, def: TODO_MAIN, todo, otherLanes: ['default', 'r1', 'r2'] })!, /the lane "default" runs no process: queue the process item into another lane \(r1, r2\)/);
+        assert.match(processItemRefusal({ run: undefined, process: p, def: TODO_MAIN, todo })!, /tomAi_createProcessRun/);
+        assert.match(processItemRefusal({ run: 'r1', process: p, def: undefined, todo })!, /no process "todo_main"/);
+        assert.match(processItemRefusal({ run: 'r1', process: p, def: TODO_MAIN, todo: undefined })!, /no todo "t"/);
+        assert.equal(processItemRefusal({ run: 'r1', process: p, def: TODO_MAIN, todo }), undefined);
+        assert.match(processItemRefusal({ run: 'r1', process: p, def: TODO_MAIN, todo: { id: 'g', status: 'group' } })!, /works on a todo, but g is a group/);
+        assert.equal(processItemRefusal({ run: 'r1', process: p, def: GROUP_MAIN, todo: { id: 'g', status: 'group' } }), undefined);
+        assert.match(processItemRefusal({ run: 'r1', process: p, def: GROUP_MAIN, todo: { id: 'rp', status: 'group', groupKind: 'release_phase' } })!, /is a release-todo/);
+        assert.equal(processItemRefusal({ run: 'r1', process: p, def: PROMPTED, todo }), undefined, 'a prompt process runs on any todo');
+        assert.match(processItemRefusal({ run: 'r1', process: p, def: OTHER, todo })!, /no process the queue runs/);
+    });
+
+    test('PI-4: the slot', () => {
+        const items: SlotItem[] = [
+            { id: 'p', status: 'sending', run: 'r1' },
+            { id: 'next', status: 'pending', run: 'r1', sendBetween: true },
+            { id: 'c1', status: 'pending', run: 'r1', processChild: { item: 'p', position: 'k' } },
+            { id: 'm1', status: 'pending', run: 'r1', message: true },
+            { id: 'other-lane', status: 'pending', run: 'r2', message: true },
+            { id: 'c2', status: 'pending', run: 'r1', processChild: { item: 'p', position: 'k' } },
+            { id: 'plain', status: 'pending', run: 'r1' },
+        ];
+        const slot = processSlot(items, items[0]);
+        assert.deepEqual(slot.map((e) => `${e.item.id}:${e.why}`), ['c1:child', 'c2:child', 'm1:message', 'next:next']);
+        assert.deepEqual(orderForSlot(items, items[0], slot.map((e) => e.item)).map((i) => i.id), ['c1', 'c2', 'm1', 'next', 'p', 'other-lane', 'plain']);
+    });
+
+    test('PI-5: start, move, finish, abort, stale marks', () => {
+        const { store, service } = memoryPorts({ t1: { status: 'not-started', entries: [] }, t2: { status: 'not-started', entries: [] } });
+        const a = item('a', 't1');
+        assert.deepEqual(service.start(a, 'q', [a], () => true), { kind: 'started', created: true });
+        assert.deepEqual(stackOf(store.get('t1')!.entries, 'todo_main'), { levels: [selectProcess(TODO_MAIN)], queuedBy: 'a' });
+        assert.equal(store.get('t1')!.entries[0].run, 'r1');
+        // A second item on the same todo while the first is live: run-busy; the first gone: taken over.
+        const b = item('b', 't1');
+        const held = service.start(b, 'q', [b], (id) => id === 'a');
+        assert.equal(held.kind === 'hold' && held.hold.kind, 'run-busy');
+        // The runner's first action is the first prompt; answered, it moves.
+        const send = service.next(a, 'q', [a], 'sess');
+        assert.equal(send.kind, 'send');
+        if (send.kind !== 'send') { return; }
+        service.promptSent(a, service.levels(a, 'q')!.levels, send.position);
+        service.answered(a, true);
+        const move = service.next(a, 'q', [a], 'sess');
+        assert.equal(move.kind, 'move');
+        if (move.kind !== 'move') { return; }
+        assert.deepEqual(service.applyMove(a, 'q', move), { ok: true });
+        assert.equal(stackOf(store.get('t1')!.entries, 'todo_main').levels[0].step, 's2');
+        assert.equal(a.processProgress?.prompts, 1);
+        assert.equal(a.processProgress?.sent, undefined, 'the move settled what was sent');
+        service.finish(a, 'q');
+        assert.equal(stackOf(store.get('t1')!.entries, 'todo_main').queuedBy, undefined);
+        assert.equal(a.processProgress?.status, 'finished');
+        // Abort: created → removed.
+        const c = item('c', 't2');
+        service.start(c, 'q', [c], () => true);
+        assert.equal(service.abort(c, 'q'), 'removed');
+        assert.deepEqual(store.get('t2')!.entries, []);
+        // Abort: continued → restored, unmarked.
+        store.get('t2')!.entries = [{ process: 'todo_main', run: 'r1', position: positionToYaml([level(TODO_MAIN, 'a', 's2')]) }];
+        const d = item('d', 't2');
+        assert.deepEqual(service.start(d, 'q', [d], () => true), { kind: 'started', created: false });
+        assert.equal(stackOf(store.get('t2')!.entries, 'todo_main').levels[0].step, 's2', 'an open entry is continued');
+        assert.equal(service.abort(d, 'q'), 'restored');
+        assert.deepEqual(stackOf(store.get('t2')!.entries, 'todo_main'), { levels: [level(TODO_MAIN, 'a', 's2')] });
+        // Run-busy in the lane: another process item of the lane started and not finished.
+        const e = item('e', 't2');
+        const running = item('r', 't1', 'todo_main', { status: 'pending', processProgress: { status: 'running', prompts: 1, levels: [] } });
+        const busy = service.start(e, 'q', [running, e], () => true);
+        assert.equal(busy.kind === 'hold' && busy.hold.text, 'blocked by: the process item r runs todo_main in lane r1');
+        // Stale marks.
+        store.get('t1')!.entries = [{ process: 'todo_main', position: positionToYaml([level(TODO_MAIN, 'a', 's1')], { queuedBy: 'gone' }) }];
+        assert.deepEqual(service.clearStale('q', () => false), ['t1']);
+        assert.equal(stackOf(store.get('t1')!.entries, 'todo_main').queuedBy, undefined);
+    });
+
+    test('PI-6: decisions', () => {
+        const { store, service } = memoryPorts({ t1: { status: 'not-started', entries: [{ process: 'gated', position: positionToYaml([level(GATED, 'a', 'sign')], { queuedBy: 'a' }) }] } });
+        const a = item('a', 't1', 'gated');
+        assert.deepEqual(service.decisionOptions(a, 'q')?.options, [{ label: 'Done', kind: 'confirm' }]);
+        assert.equal(service.decide(a, 'q', 'confirm').ok, true);
+        assert.equal(stackOf(store.get('t1')!.entries, 'gated').levels[0].step, 'g');
+        store.get('t1')!.entries = [{ process: 'gated', position: positionToYaml([level(GATED, 'a', 'g', { decision: true })], { queuedBy: 'a' }) }];
+        assert.ok(service.decisionOptions(a, 'q')!.options.some((o) => o.kind === 'gate-passed'));
+        assert.equal(service.decide(a, 'q', 'nope').ok, false);
+        assert.equal(service.decide(a, 'q', 'gate-passed').ok, true);
+        assert.deepEqual(stackOf(store.get('t1')!.entries, 'gated'), { levels: [level(GATED, 'b', 't')], queuedBy: 'a' }, 'the item keeps driving it');
+    });
+
+    test('PI-7: the todo mode', () => {
+        const entries: Record<string, TodoProcessEntry[]> = {
+            t1: [{ process: 'gated', position: positionToYaml([level(GATED, 'a', 'g', { decision: true })], { queuedBy: 'a' }) }],
+            t2: [{ process: 'gated', position: positionToYaml([level(GATED, 'a', 's1')]) }],
+            t3: [{ process: 'gated', position: {} }, { process: 'todo_main', position: {} }],
+        };
+        const calls: string[] = [];
+        let caller: ReturnType<TodoProcessModeDeps['caller']> = { itemId: 'a', processItem: { id: 'a', todo: 't1', process: 'gated' } };
+        const deps: TodoProcessModeDeps = {
+            caller: () => caller,
+            todo: (ref) => (entries[ref] ? { quest: 'q', id: ref, entries: entries[ref] } : undefined),
+            item: (id) => (id === 'a' ? { status: 'todo-blocked', hold: 'ask-user: the gate to decide' } : undefined),
+            definition: (id) => DEFS.get(id),
+            setState: (id, change) => { calls.push(`set ${id} ${JSON.stringify(change)}`); return { ok: true, state: level(GATED, 'a', 's1') }; },
+            decide: (id, choice) => { calls.push(`decide ${id} ${choice}`); return { ok: true, position: 'b › t' }; },
+            abort: (id) => { calls.push(`abort ${id}`); return { ok: true, entry: 'removed' }; },
+        };
+        const own = resolveTodoProcess(deps, {});
+        const read = getTodoProcessState(deps, own!, undefined);
+        assert.deepEqual([read.todo, read.queuedBy, (read.item as { hold: string }).hold], ['t1', 'a', 'ask-user: the gate to decide'], 'the caller\'s item by default');
+        assert.equal(resolveTodoProcess(deps, { run: 'r1' }), undefined, 'a run named: the run mode');
+        assert.equal((resolveTodoProcess(deps, { todoId: 't1', run: 'r1' }) as { code: string }).code, 'runAndTodo');
+        assert.equal((resolveTodoProcess(deps, { todoId: 't3' }) as { code: string }).code, 'processRequired');
+        assert.deepEqual(setTodoProcessState(deps, own!, { decide: 'gate-passed' }), { ok: true, todo: 'q/t1', process: 'gated', decided: 'gate-passed', position: 'b › t' });
+        caller = { itemId: 'child-1', processItem: { id: 'a', todo: 't1', process: 'gated' } };
+        assert.equal(setTodoProcessState(deps, resolveTodoProcess(deps, { todoId: 't1' })!, { step: 's1' }).ok, true, 'a step\'s child (the judge) may move it');
+        caller = { itemId: 'stranger' };
+        assert.equal(setTodoProcessState(deps, resolveTodoProcess(deps, { todoId: 't1' })!, { step: 's1' }).code, 'queuedByAnother');
+        assert.equal(setTodoProcessState(deps, resolveTodoProcess(deps, { todoId: 't2' })!, { step: 's1' }).code, 'noProcessItem');
+        assert.deepEqual(resetTodoProcess(deps, resolveTodoProcess(deps, { todoId: 't1' })!), { ok: true, aborted: 'a', todo: 'q/t1', process: 'gated', entry: 'removed' });
+        assert.deepEqual(calls, ['decide a gate-passed', 'set a {"step":"s1"}', 'abort a']);
+    });
+});

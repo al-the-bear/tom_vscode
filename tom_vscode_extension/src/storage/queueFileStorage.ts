@@ -197,6 +197,16 @@ export interface QueuePromptYaml {
     'queued-by'?: { quest: string; run: string; session?: string };
     /** The running item whose turn queued it (the queue-position rule). */
     'queued-by-item'?: string;
+    /** A process item (utils/processItem.ts): `{id, todo, input?}`. */
+    process?: unknown;
+    /** What a process item has done: status, prompts, levels, the answer in flight, loops, judge. */
+    'process-progress'?: unknown;
+    /** Why a process item is held: `{kind, text, since}`. */
+    'process-hold'?: unknown;
+    /** A step's child: `{item, position}`. */
+    'process-child'?: unknown;
+    /** A message (02_cex2): run in a process item's between-prompts slot. */
+    message?: boolean;
     /** An item of the informed session `default@quest-keeper` (utils/keeperItems.ts). */
     'keeper-kind'?: string;
     /** A judge item: the process-move marker whose gate it decides (QueuedPrompt.gateJudge). */

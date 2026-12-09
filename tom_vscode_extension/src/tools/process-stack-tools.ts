@@ -13,6 +13,8 @@
  * moves only the running one (quest-process-tools.ts).
  */
 
+import { getTodoProcessStack, liveTodoProcessModeDeps, resolveTodoProcess, type TodoModeInput, type TodoProcessModeDeps } from './todoProcessMode';
+import { TODO_PROCESS_PARAMS } from './quest-process-tools';
 import type { SharedToolDefinition } from './shared-tool-registry';
 import type { LevelPosition, ProcessDefinition, ProcessState, ProcessChangeResult, NestedFollowUp, NestedKind } from '../utils/processDefinition';
 import { positionText } from '../utils/processActionPrompt';
@@ -44,7 +46,10 @@ function where(deps: ProcessStackDeps, level: ProcessState): string {
 
 // ---- tomAi_getProcessStack ---------------------------------------------------
 
-export async function getProcessStackImpl(deps: ProcessStackDeps): Promise<string> {
+export async function getProcessStackImpl(deps: ProcessStackDeps, input: TodoModeInput = {}, todoDeps?: TodoProcessModeDeps): Promise<string> {
+    // A todo's process driven by a process item (04_cex4): `todoId`, or the calling process item's own.
+    const todoView = resolveTodoProcess(todoDeps, input);
+    if (todoView) { return json(getTodoProcessStack(todoView)); }
     const levels = deps.levels();
     return json({
         ok: true,
@@ -71,7 +76,7 @@ export async function getProcessStackImpl(deps: ProcessStackDeps): Promise<strin
     });
 }
 
-export const GET_PROCESS_STACK_TOOL: SharedToolDefinition<Record<string, never>> = {
+export const GET_PROCESS_STACK_TOOL: SharedToolDefinition<TodoModeInput> = {
     name: 'tomAi_getProcessStack',
     displayName: 'Get Process Stack',
     description:
@@ -79,11 +84,12 @@ export const GET_PROCESS_STACK_TOOL: SharedToolDefinition<Record<string, never>>
         'or branch started from the step of the level below, which waits for it; the last one runs. Per level: kind, process, ' +
         'phase / step / sub-step with iterations, the position as text, the step it was started from, its follow-up (what that ' +
         'step does when it ends) and start time, inputs, outputs, outputs handed back to it, open suggestions. Read-only; ' +
-        'tomAi_getProcessState {level} gives one level\'s context.',
+        'tomAi_getProcessState {level} gives one level\'s context. A todo\'s process driven by a process item: `todoId` (default ' +
+        'inside a prompt of the item) answers its levels, `queuedBy` and the `item`.',
     tags: ['process', 'quest', 'tom-ai-chat'],
     readOnly: true,
-    inputSchema: { type: 'object', properties: {} },
-    execute: async () => getProcessStackImpl(liveDeps()),
+    inputSchema: { type: 'object', properties: { ...TODO_PROCESS_PARAMS } },
+    execute: async (input) => getProcessStackImpl(liveDeps(), input ?? {}, liveTodoProcessModeDeps()),
 };
 
 // ---- tomAi_listSubprocessCandidates -----------------------------------------

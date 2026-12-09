@@ -3235,7 +3235,8 @@ export interface ProcessStateStack {
     levels: ProcessState[];
 }
 
-function parseLevel(raw: Record<string, unknown>): ProcessState {
+/** One level of a stored stack read back (a state file's or a todo entry's `position`). */
+export function parseLevel(raw: Record<string, unknown>): ProcessState {
     const str = (k: string): string => (typeof raw[k] === 'string' ? raw[k] as string : '');
     const num = (k: string): number => (Number.isInteger(raw[k]) && (raw[k] as number) >= 1 ? raw[k] as number : 1);
     return {
@@ -3340,7 +3341,8 @@ function parseNestedEnded(raw: unknown): { nestedEnded?: NestedLevelEnd } {
     return { nestedEnded: { process: raw.process, kind: raw.kind as NestedKind, outcome: raw.outcome === 'aborted' ? 'aborted' : 'finished' } };
 }
 
-function levelRecord(state: ProcessState): Record<string, unknown> {
+/** One level as a stored stack writes it. */
+export function levelRecord(state: ProcessState): Record<string, unknown> {
     return {
         process: state.process,
         phase: state.phase,

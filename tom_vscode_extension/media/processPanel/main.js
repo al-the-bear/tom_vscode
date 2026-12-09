@@ -261,6 +261,25 @@
         return '<div class="cond-note"><span class="codicon codicon-filter"></span> ' + esc(parts.join('; ')) + '</div>';
     }
 
+    /**
+     * The todo processes process items drive (04_cex4): read-only here — the todo, the process and where it stands,
+     * "process running in the prompt queue", a link to the item and Abort.
+     */
+    function queuedProcessesBox(rows) {
+        if (!rows || !rows.length) { return ''; }
+        return '<div class="queued-processes"><div class="qp-title"><span class="codicon codicon-run-all"></span> Processes in the prompt queue</div>'
+            + rows.map(function (r) {
+                return '<div class="qp-row">'
+                    + '<div><b>' + esc(r.todo) + '</b>: ' + esc(r.process) + (r.position ? ' — ' + esc(r.position) : '') + '</div>'
+                    + '<div class="muted">process running in the prompt queue (lane ' + esc(r.run) + ', ' + esc(r.status) + ', ' + r.prompts + ' prompt' + (r.prompts === 1 ? '' : 's') + ')</div>'
+                    + (r.hold ? '<div class="qp-hold"><span class="codicon codicon-debug-pause"></span> ' + esc(r.hold) + '</div>' : '')
+                    + '<div class="qp-actions">'
+                    + '<button data-process-item-open="' + esc(r.itemId) + '" data-process-item-run="' + esc(r.run) + '" title="Show the queue item ' + esc(r.itemId) + ' in the Prompt Queue"><span class="codicon codicon-list-unordered"></span> Item</button>'
+                    + '<button data-process-item-abort="' + esc(r.itemId) + '" title="Stop the item and set the todo\'s process back to where the item started it"><span class="codicon codicon-debug-stop"></span> Abort</button>'
+                    + '</div></div>';
+            }).join('') + '</div>';
+    }
+
     /** What was left out (newest first): which alternative ran is what is not listed. */
     function leftOutBox(items) {
         if (!items || !items.length) { return ''; }
@@ -404,7 +423,7 @@
         // The `default` run runs no process: a process runs in a run of its own.
         var onDefault = (c.runs || []).some(function (r) { return r.current && r.run === 'default'; });
         if (onDefault && !c.state.process) {
-            root.innerHTML = runList(c) + '<div class="default-run">'
+            root.innerHTML = runList(c) + queuedProcessesBox(c.queuedProcesses) + '<div class="default-run">'
                 + '<span class="codicon codicon-info"></span> <b>default</b> — create a new run to run a process. '
                 + '<button data-run-create="1" title="New run: a name, then the process it follows; it becomes this window\'s run"><span class="codicon codicon-add"></span> New run</button>'
                 + '</div>';
@@ -413,7 +432,7 @@
         var levels = c.levels || [];
         var nested = levels.length > 1;
         var running = levels[levels.length - 1];
-        var html = '';
+        var html = queuedProcessesBox(c.queuedProcesses);
         var action = userActionHere(c);
         var decision = decisionHere(c);
         if (c.stepRun) { html += stepRunBanner(c.stepRun); }
@@ -553,6 +572,10 @@
             post({ type: 'openDocument', index: Number(btn.dataset.doc) });
         } else if (btn.dataset.dismissSuggestions) {
             post({ type: 'dismissSuggestions' });
+        } else if (btn.dataset.processItemOpen) {
+            post({ type: 'openProcessItem', itemId: btn.dataset.processItemOpen, run: btn.dataset.processItemRun });
+        } else if (btn.dataset.processItemAbort) {
+            post({ type: 'abortProcessItem', itemId: btn.dataset.processItemAbort });
         }
     });
 

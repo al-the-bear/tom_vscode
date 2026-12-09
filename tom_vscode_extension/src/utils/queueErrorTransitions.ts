@@ -312,9 +312,12 @@ export interface InFlightProgressItem {
     followUpIndex?: number;
     prePrompts?: Array<{ repeatIndex?: number }>;
     followUps?: Array<{ repeatIndex?: number }>;
+    /** A process item's progress (04_cex4): a prompt sent is progress. */
+    processProgress?: { prompts?: number };
 }
 
 export function itemHasInFlightProgress(item: InFlightProgressItem): boolean {
+    if ((item.processProgress?.prompts ?? 0) > 0) { return true; }
     if ((item.repeatIndex ?? 0) > 0) { return true; }
     if ((item.followUpIndex ?? 0) > 0) { return true; }
     if (Array.isArray(item.prePrompts)) {

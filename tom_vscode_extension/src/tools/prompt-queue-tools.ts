@@ -52,6 +52,7 @@ import { DEFAULT_RUN } from '../utils/processRuns';
 import { liveQueueWarning } from '../services/manualQueueGuard';
 import { controlLabel, controlText, validateQueueControl, type QueueControl } from '../utils/queueControlItems';
 import { deriveQueueItemKind } from '../utils/queueItemKind';
+import { parseQueuedProcess, type ProcessHold, type ProcessProgress, type QueuedProcess } from '../utils/processItem';
 import type { QueuedBy } from '../utils/queuedBy';
 import { memberMarkerText, type GroupMemberView } from '../utils/groupItemSelection';
 import type { TodoQueueItemSpec } from '../utils/todoQueueItems';
@@ -108,6 +109,14 @@ export interface QueueItemSnapshot {
     todoIdPattern?: string;
     /** Who queued it (utils/queuedBy.ts): where a todo it completes sends its done notification. */
     queuedBy?: QueuedBy;
+    /** A process item (04_cex4, utils/processItem.ts): the process and the todo it runs on. */
+    process?: QueuedProcess;
+    /** What a process item has done: status, prompts per level, the answer in flight. */
+    processProgress?: ProcessProgress;
+    /** Why a process item is held. */
+    processHold?: ProcessHold;
+    /** A step's child: the process item whose prompt queued it. */
+    processChild?: { item: string; position: string };
     /** "Let the next item go first" armed: yields after its running iteration (vscimpb60e). */
     yieldAfterIteration?: boolean;
     /** A sending walk: the profile its running iteration uses because its todo names one (vscimpb174). */
@@ -184,7 +193,7 @@ export const QUEUE_ITEM_SNAPSHOT_FIELDS = [
     'followUps', 'prePrompts', 'transport', 'anthropicProfileId', 'anthropicConfigId', 'session', 'sessionCreate', 'role', 'guidelines', 'run',
     'answerText', 'lastDispatched', 'warning', 'error', 'outOfBudget', 'budgetFallback', 'doneNotificationPrompt', 'doneNotificationDisabled', 'doneNotificationQuest', 'doneNotificationRun', 'doneNotificationPosted', 'notificationOf', 'from', 'todoIdPattern',
     'queuedBy', 'yieldAfterIteration', 'waitingFor', 'processItem', 'itemKind', 'groupSelection', 'iterationProfile', 'control', 'processMove',
-    'keeperKind', 'sendGate',
+    'keeperKind', 'sendGate', 'process', 'processProgress', 'processHold', 'processChild',
 ] as const satisfies readonly (keyof QueueItemSnapshot)[];
 
 type UnprojectedSnapshotField = Exclude<keyof QueueItemSnapshot, (typeof QUEUE_ITEM_SNAPSHOT_FIELDS)[number]>;
@@ -206,6 +215,8 @@ export function projectQueueItem(item: object): QueueItemSnapshot {
 
 export interface EnqueueInput {
     originalText: string;
+    /** A process item (04_cex4): the process and its todo; refused in the `default` lane and when it does not fit. */
+    process?: QueuedProcess;
     /** A control item (vscimpb187): checked by validateQueueControl. */
     control?: QueueControl;
     todoIdPattern?: string;
@@ -460,6 +471,11 @@ function compactItem(i: QueueItemSnapshot): Record<string, unknown> {
         textPreview: String(i.originalText || '').slice(0, 160),
         ...(todoIdPatternOf(i) ? { todoIdPattern: todoIdPatternOf(i) } : {}),
         ...(i.queuedBy ? { queuedBy: i.queuedBy } : {}),
+        // A process item (04_cex4): its process and todo, what it has done, why it is held.
+        ...(i.process ? { process: i.process } : {}),
+        ...(i.processProgress ? { processProgress: { status: i.processProgress.status, prompts: i.processProgress.prompts, levels: i.processProgress.levels } } : {}),
+        ...(i.processHold ? { processHold: i.processHold } : {}),
+        ...(i.processChild ? { processChild: i.processChild } : {}),
         transport: 'anthropic',
         anthropicProfileId: i.anthropicProfileId || null,
         anthropicConfigId: i.anthropicConfigId || null,
@@ -497,6 +513,12 @@ export interface AddQueueItemInput {
     todo?: string;
     /** A GROUP item: walks this group todo's members in `comprised_of` order. */
     group?: string;
+    /**
+     * A process item (04_cex4): runs the process `id` on the todo `todo` (`<quest>/<id>` or an id of this quest),
+     * prompt after prompt; `input` for a prompt process. Not in the `default` lane; no text, `todo`, `group`,
+     * `repeatCount`, pre-prompts or follow-ups beside it.
+     */
+    process?: { id?: unknown; todo?: unknown; input?: unknown };
     /** The todos it runs (marked as queued in the todo panel); a `<prefix>*` repeatCount gives it when omitted. */
     todoIdPattern?: string;
     /** Queue it although an item with the same todo id pattern is staged, pending or sending. */
@@ -609,6 +631,43 @@ export async function addQueueItemImpl(access: PromptQueueAccess, input: AddQueu
                 ...(input.processItem === true ? { processItem: true } : {}),
             });
             return ok({ id: item.id, status: item.status, control: checked.control, label: controlLabel(checked.control), queueLength: access.items().length });
+        }
+        // A process item (04_cex4): runs a process on a todo; its prompts come from the process.
+        if (input.process !== undefined) {
+            const process = parseQueuedProcess(input.process);
+            if (!process) { return err('`process` is `{id, todo, input?}`: the process id and the todo it runs on.', { code: 'invalidProcess' }); }
+            if (input.todo?.trim() || input.group?.trim() || (input.repeatCount !== undefined && input.repeatCount !== '') || input.prePrompts?.length || input.followUps?.length) {
+                return err('A process item takes no `todo`, `group`, `repeatCount`, pre-prompts or follow-ups: its prompts come from the process.', { code: 'invalidProcess' });
+            }
+            const run = typeof input.run === 'string' && input.run.trim() ? input.run.trim() : undefined;
+            if (run && access.runs) {
+                const known = access.runs();
+                if (!known.includes(run)) { return err(`The quest has no run "${run}"; its runs: ${known.join(', ') || '(none)'}. tomAi_listProcessRuns lists them.`); }
+            }
+            const queuedBy = access.callerQueuedBy?.();
+            try {
+                const item = await access.enqueue({
+                    originalText: '',
+                    process,
+                    ...(queuedBy ? { queuedBy } : {}),
+                    ...(run ? { run } : {}),
+                    position: input.position,
+                    deferSend: input.deferSend ?? true,
+                    initialStatus: input.deferSend === false ? 'pending' : 'staged',
+                    transport: input.transport,
+                    anthropicProfileId: input.anthropicProfileId,
+                    anthropicConfigId: input.anthropicConfigId,
+                    ...(input.session ? { session: input.session } : {}),
+                    ...(input.role ? { role: input.role } : {}),
+                    ...(normalizeAspectChoices(input.guidelines) ? { guidelines: normalizeAspectChoices(input.guidelines) } : {}),
+                    ...(input.doneNotificationPrompt ? { doneNotificationPrompt: input.doneNotificationPrompt } : {}),
+                    prePrompts: [],
+                    followUps: [],
+                });
+                return ok({ id: item.id, status: item.status, process: item.process, run: item.run, queueLength: access.items().length });
+            } catch (e) {
+                return err((e as Error).message, { code: 'processRefused' });
+            }
         }
         // A TODO / GROUP item (vscimpb127): a walk over one todo, or over a group's members.
         type TodoItemResult = { spec: Extract<TodoQueueItemSpec, { ok: true }>; text: string } | { error: string; code: string };
@@ -751,7 +810,7 @@ export const CONTROL_SCHEMA = {
 } as const;
 
 export const ADD_QUEUE_ITEM_DESCRIPTION =
-    'Queue a prompt item: the main prompt `text` with optional `prePrompts` and `followUps`, run in that order, each waiting for its answer. By default the item is staged (`deferSend: true`), NOT sent: start it with tomAi_sendQueuedPrompt. It runs unattended with the Anthropic profile `anthropicProfileId` (default: the profile of its session, else the default profile of its run). `repeatCount` repeats the main prompt or walks `<prefix>*` todos; `todo` / `group` queue a TODO item (one todo) / GROUP item (a group todo\'s members), run like a walk; `session` names the session it runs in. `processItem: true` marks a process step\'s own work (what a step queues while it runs): the todos it completes reach the quest keeper as one what-changed prompt at its end. `control` queues a control item instead of a prompt, e.g. `control: {kind: "run-pause", run: "r2"}` (no `text`). Queued by hand into `planning` (or a busy release run) it answers `confirmNeeded`; `confirm: true` queues it.' + API_KEY_WARNING_DOC;
+    'Queue a prompt item: the main prompt `text` with optional `prePrompts` and `followUps`, run in that order, each waiting for its answer. By default the item is staged (`deferSend: true`), NOT sent: start it with tomAi_sendQueuedPrompt. It runs unattended with the Anthropic profile `anthropicProfileId` (default: the profile of its session, else the default profile of its run). `repeatCount` repeats the main prompt or walks `<prefix>*` todos; `todo` / `group` queue a TODO item (one todo) / GROUP item (a group todo\'s members), run like a walk; `session` names the session it runs in. `processItem: true` marks a process step\'s own work (what a step queues while it runs): the todos it completes reach the quest keeper as one what-changed prompt at its end. `control` queues a control item instead of a prompt, e.g. `control: {kind: "run-pause", run: "r2"}` (no `text`). `process: {id, todo}` queues a process item: it runs the whole process on the todo, prompt after prompt (no `text`; never in the `default` lane). Queued by hand into `planning` (or a busy release run) it answers `confirmNeeded`; `confirm: true` queues it.' + API_KEY_WARNING_DOC;
 
 export const ADD_QUEUE_ITEM_TOOL: SharedToolDefinition<AddQueueItemInput> = {
     name: 'tomAi_addQueueItem',
@@ -762,9 +821,19 @@ export const ADD_QUEUE_ITEM_TOOL: SharedToolDefinition<AddQueueItemInput> = {
     inputSchema: {
         type: 'object',
         properties: {
-            text: { type: 'string', description: 'Initial prompt text (main prompt). Required, except with `todo` / `group` (default: the quest\'s group prompt, a TODO item\'s without "of this group walk").' },
+            text: { type: 'string', description: 'Initial prompt text (main prompt). Required, except with `todo` / `group` (default: the quest\'s group prompt, a TODO item\'s without "of this group walk") and with `process` (none).' },
             todo: { type: 'string', description: 'A TODO item: one todo of the window\'s quest, run like a walk iteration — its record appended, claimed (in-progress) when sent, its completion checked with `walkContinuations`. Refused for an unknown todo; not with `repeatCount`.' },
             group: { type: 'string', description: 'A GROUP item: a group todo (status `group`, `comprised_of`) of the window\'s quest; it walks the members of this quest in `comprised_of` order, one per iteration, by the walk\'s rules (open, not blocked, not the user\'s, decisions answered). Refused for an unknown todo or one that is no group.' },
+            process: {
+                type: 'object',
+                description: 'A process item: runs the process `id` on the todo `todo` (`<quest>/<id>` or an id of this quest), prompt after prompt, moving the todo\'s `processes` entry (marked `queuedBy` with the item) until it ends, holds or asks. `input` `{kind, text?, issue?}` for a prompt process. Refused in the `default` lane (it runs no process), for a process whose input does not fit the todo (`processRefused`), and beside `todo`, `group`, `repeatCount`, pre-prompts or follow-ups (`invalidProcess`). No `text`.',
+                properties: {
+                    id: { type: 'string' },
+                    todo: { type: 'string' },
+                    input: { type: 'object', properties: { kind: { type: 'string', enum: ['prompt', 'todo', 'group', 'release-todo', 'issue'] }, text: { type: 'string' }, issue: { type: 'string' } } },
+                },
+                required: ['id', 'todo'],
+            },
             template: { type: 'string' },
             position: { type: 'number', description: 'Insert index (0: the front of the queue). -1 appends.' },
             deferSend: { type: 'boolean', description: 'Default true → staged. False → enqueue as pending.' },

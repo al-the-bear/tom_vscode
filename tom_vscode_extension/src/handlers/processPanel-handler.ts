@@ -35,6 +35,7 @@ import { positionProcessLists, NESTED_FOLLOW_UP_LABELS } from '../utils/processS
 import { ABORT_NESTED_COMMAND } from '../services/nestedProcessCommands';
 import { openProcessBranchingEditor } from './processBranching-handler';
 import { wireQuestHintMessages } from './questHint-handler';
+import { queuedProcessRows, type QueuedProcessRow } from '../utils/processItem';
 import * as vscode from 'vscode';
 import { registerGatedWebviewViewProvider } from './webviewViewGate';
 
@@ -106,6 +107,22 @@ class ProcessViewProvider implements vscode.WebviewViewProvider {
         });
     }
 
+    /** The todo processes process items drive, with their position from the todo's entry. */
+    private queuedProcesses(queue: PromptQueueManager | undefined): QueuedProcessRow[] {
+        if (!queue) { return []; }
+        const service = queue.processService;
+        const quest = ProcessStateStore.instance?.activeQuest ?? '';
+        return queuedProcessRows(queue.items, (item) => {
+            try {
+                const stack = service.levels(item as never, quest);
+                if (!stack) { return ''; }
+                const top = stack.levels[stack.levels.length - 1];
+                const def = ProcessStateStore.instance?.entry(top.process)?.definition;
+                return def ? positionText(def, top) : [top.phase, top.step].filter(Boolean).join(' › ');
+            } catch { return ''; }
+        });
+    }
+
     private send(): void {
         const store = ProcessStateStore.instance;
         if (!this.view || !store) { return; }
@@ -122,6 +139,8 @@ class ProcessViewProvider implements vscode.WebviewViewProvider {
         void this.view.webview.postMessage({
             type: 'state',
             quest: store.activeQuest,
+            // The todo processes process items drive (04_cex4): read-only here, with a link to the item and Abort.
+            queuedProcesses: this.queuedProcesses(queue),
             // The run this window works on, and how many the quest has (vscimpb29): the view names it when there are several.
             run: store.currentRun,
             // The run list at the top: the last changed first, the current one marked (vscimpb42).
@@ -235,7 +254,7 @@ class ProcessViewProvider implements vscode.WebviewViewProvider {
         this.send();
     }
 
-    private async handle(msg: { type: string; change?: ProcessChange; level?: ProcessLevel; delta?: number; id?: string; kind?: ProcessMoveKind; run?: string; index?: number; mode?: string }): Promise<void> {
+    private async handle(msg: { type: string; change?: ProcessChange; level?: ProcessLevel; delta?: number; id?: string; kind?: ProcessMoveKind; run?: string; index?: number; mode?: string; itemId?: string }): Promise<void> {
         const store = await ProcessStateStore.ready;
         // The run list: select, create (+), delete (trash).
         const runs = await handleRunMessage(msg, liveRunStore(store), LIVE_RUN_UI);
@@ -268,6 +287,25 @@ class ProcessViewProvider implements vscode.WebviewViewProvider {
                 }
                 this.report(this.byHand(store.activeQuest, store.currentRun, store.apply(msg.change, 'user')));
                 break;
+            case 'openProcessItem':
+                await vscode.commands.executeCommand('tomAi.editor.promptQueue', typeof msg.run === 'string' ? { run: msg.run } : undefined);
+                break;
+            case 'abortProcessItem': {
+                const queue = queueManager();
+                const row = queue ? this.queuedProcesses(queue).find((r) => r.itemId === msg.itemId) : undefined;
+                if (!queue || !row) { break; }
+                const abort = 'Abort';
+                const answer = await vscode.window.showWarningMessage(
+                    `Abort the process ${row.process} on ${row.todo}?`,
+                    { modal: true, detail: `The queue item ${row.itemId} is stopped, and the todo's ${row.process} entry goes back to where the item started it (removed when the item started the process).` },
+                    abort,
+                );
+                if (answer !== abort) { break; }
+                const result = queue.abortProcessItem(row.itemId);
+                if (!result.ok) { void vscode.window.showWarningMessage(`Abort: ${result.reason}`); }
+                this.send();
+                break;
+            }
             case 'abortNested':
                 await vscode.commands.executeCommand(ABORT_NESTED_COMMAND);
                 this.send();

@@ -1,0 +1,426 @@
+/**
+ * The process item's service (collab_execution part queued-processes, 04_cex4): it applies the queued-process
+ * runner (utils/queuedProcessRunner.ts) to a process item (utils/processItem.ts) and the todo the item belongs to.
+ *
+ * - **Start** ({@link QueuedProcessService.start}): checks the process's category and input against the todo again,
+ *   holds the item `run-busy` while another process item of its lane runs or another live item drives the todo's
+ *   process, then starts the process on the todo (its `processes` entry at the first position, `queuedBy: <item>`)
+ *   or continues the entry already there (taking over a stale `queuedBy`).
+ * - **The next action** ({@link QueuedProcessService.next}): the runner's, from the todo's entry as it is now, the
+ *   item's progress, its open children, the todo's holds, the loop's walk order re-read and the judge's state.
+ * - **A move** ({@link QueuedProcessService.applyMove}): written into the todo's entry (re-read first), with the
+ *   item's progress (levels started and ended, a loop's member started or finished).
+ * - **The end** ({@link QueuedProcessService.finish}): the entry keeps its completed position and loses its
+ *   `queuedBy`. **Abort** ({@link QueuedProcessService.abort}): the entry goes back to where the item found it — gone
+ *   when the item created it, its earlier position otherwise.
+ * - **Decisions** the user (or the judge, through tomAi_setProcessState) takes at a gate, a decision or a user
+ *   step ({@link QueuedProcessService.decisionOptions}, {@link QueuedProcessService.decide}).
+ * - **Stale marks** ({@link QueuedProcessService.clearStale}): a `queuedBy` naming no live item is cleared.
+ *
+ * Everything outside comes through {@link QueuedProcessPorts}; the queue manager wires them
+ * (managers/promptQueueManager.ts).
+ */
+
+import {
+    applyProcessChange, availableMoves, decisionAt, selectProcess, userActionAt,
+    type ConditionOptions, type ProcessChange, type ProcessDefinition, type ProcessState,
+} from '../utils/processDefinition';
+import { decisionDialog, positionText, userActionConfirmation } from '../utils/processActionPrompt';
+import { nextRunnerAction, positionKey, type RunnerAction, type RunnerChild } from '../utils/queuedProcessRunner';
+import { loopFinished, openMembers, type LoopProgress } from '../utils/processLoop';
+import type { GroupWalkOrder, WalkMember } from '../utils/todoWalkOrder';
+import type { TodoProcessEntry } from '../utils/todoReleaseModel';
+import {
+    entryOf, entryStack, entryWith, openChildren, failedChildren, processItemRefusal, processTodoOf, runBusyBy, withEntry, withoutEntry,
+    type ProcessChild, type ProcessHold, type ProcessItemTodo, type ProcessProgress, type QueuedProcess,
+} from '../utils/processItem';
+
+/** A todo as the service reads it (a pointer resolved to its record). */
+export interface ProcessTodoRecord extends ProcessItemTodo {
+    /** Where the record lives. */
+    quest: string;
+    entries: TodoProcessEntry[];
+    /** A review todo: its prompts run in the reviewer's fresh session. */
+    review?: boolean;
+    /** Why it may not run now (an unmet blocker); absent: not blocked. */
+    blockedReason?: string;
+}
+
+export interface QueuedProcessPorts {
+    definition(id: string): ProcessDefinition | undefined;
+    definitions(): ReadonlyMap<string, ProcessDefinition>;
+    readTodo(quest: string, id: string): ProcessTodoRecord | undefined;
+    writeEntries(quest: string, id: string, entries: TodoProcessEntry[]): void;
+    /** The walk order of the todo `ref` (`<quest>/<id>`) a loop runs over, re-read now. */
+    walkOrder(ref: string): GroupWalkOrder | undefined;
+    /** Whether a group member has no open member of its own. */
+    isEmptyGroup?(member: WalkMember): boolean;
+    /** Every todo of `quest` with a `processes` entry (for the stale marks). */
+    todosWithEntries?(quest: string): Array<{ id: string; entries: TodoProcessEntry[] }>;
+    now(): Date;
+}
+
+/** What the service reads of a queue item. */
+export interface ProcessQueueItem {
+    id: string;
+    status: string;
+    run?: string;
+    session?: string;
+    process?: QueuedProcess;
+    processProgress?: ProcessProgress;
+    processHold?: ProcessHold;
+    processChild?: ProcessChild;
+    queuedByItem?: string;
+    message?: boolean;
+    sendBetween?: boolean;
+}
+
+export type StartResult =
+    | { kind: 'started'; created: boolean }
+    | { kind: 'refused'; reason: string }
+    | { kind: 'hold'; hold: ProcessHold };
+
+/** One option of a decision the user takes for a process item. */
+export interface ProcessDecisionOption {
+    label: string;
+    /** The move's kind, or `confirm` for a user step. */
+    kind: string;
+}
+
+const emptyProgress = (): ProcessProgress => ({ status: 'running', prompts: 0, levels: [] });
+
+export class QueuedProcessService {
+    constructor(private readonly ports: QueuedProcessPorts) {}
+
+    /** The todo of `item` (its record) and the entry of its process; undefined when the todo is gone. */
+    private _todo(item: ProcessQueueItem, quest: string): { record: ProcessTodoRecord; entry: TodoProcessEntry | undefined } | undefined {
+        if (!item.process) { return undefined; }
+        const [q, id] = processTodoOf(item.process, quest);
+        const record = this.ports.readTodo(q, id);
+        return record ? { record, entry: entryOf(record.entries, item.process.id) } : undefined;
+    }
+
+    private _hold(kind: ProcessHold['kind'], text: string): ProcessHold {
+        return { kind, text, since: this.ports.now().toISOString() };
+    }
+
+    /** Why `item` may not be queued (or started); undefined when it may. */
+    refusal(item: ProcessQueueItem, quest: string, otherLanes: readonly string[] = []): string | undefined {
+        if (!item.process) { return undefined; }
+        const todo = this._todo(item, quest);
+        return processItemRefusal({ run: item.run, process: item.process, def: this.ports.definition(item.process.id), todo: todo?.record, otherLanes });
+    }
+
+    /**
+     * Start (or continue) the item's process on its todo. `lane`: the queue's items (the lane is read off them);
+     * `isLive(id)`: whether a queue item is still open (a `queuedBy` naming another live item holds the item).
+     */
+    start(item: ProcessQueueItem, quest: string, lane: readonly ProcessQueueItem[], isLive: (id: string) => boolean): StartResult {
+        const refusal = this.refusal(item, quest);
+        if (refusal) { return { kind: 'refused', reason: refusal }; }
+        const busy = runBusyBy(lane, item);
+        if (busy) { return { kind: 'hold', hold: this._hold('run-busy', `blocked by: the process item ${busy.id} runs ${busy.process!.id} in lane ${item.run}`) }; }
+        const { record, entry } = this._todo(item, quest)!;
+        const def = this.ports.definition(item.process!.id)!;
+        const stack = entryStack(entry);
+        if (stack?.queuedBy && stack.queuedBy !== item.id && isLive(stack.queuedBy)) {
+            return { kind: 'hold', hold: this._hold('run-busy', `blocked by: the process ${def.id} on ${record.quest}/${record.id} is driven by the item ${stack.queuedBy}`) };
+        }
+        const progress = item.processProgress?.started ? item.processProgress : undefined;
+        if (progress && stack?.queuedBy === item.id) { return { kind: 'started', created: progress.started!.created }; }
+        const now = this.ports.now().toISOString();
+        const continues = !!stack && !stack.levels[stack.levels.length - 1].completed && stack.levels[0].process === def.id;
+        const levels = continues ? stack!.levels : [selectProcess(def)];
+        const base: TodoProcessEntry = entry ?? { process: def.id };
+        this.ports.writeEntries(record.quest, record.id, withEntry(record.entries, { ...entryWith(base, levels, item.id), run: item.run }));
+        item.processProgress = {
+            ...emptyProgress(),
+            ...(item.processProgress ?? {}),
+            status: 'running',
+            started: { created: !entry, ...(entry?.position !== undefined ? { position: entry.position } : {}), at: now },
+            levels: levels.map((l) => ({ process: l.process, status: 'running' as const, prompts: 0 })),
+        };
+        return { kind: 'started', created: !entry };
+    }
+
+    /** The levels of the item's process as its todo holds them now; undefined when the entry is gone. */
+    levels(item: ProcessQueueItem, quest: string): { levels: ProcessState[]; queuedBy?: string } | undefined {
+        const todo = this._todo(item, quest);
+        return entryStack(todo?.entry);
+    }
+
+    /** The conditions of the item's process: its entry's variables. */
+    private _conditions(entry: TodoProcessEntry | undefined): ConditionOptions {
+        const vars = entry?.variables ?? {};
+        return { lookup: (name) => vars[name], processOf: (id) => this.ports.definition(id) };
+    }
+
+    /**
+     * The next action of `item`. `items`: the queue (children, lane); `session`: the item's session name.
+     */
+    next(item: ProcessQueueItem, quest: string, items: readonly ProcessQueueItem[], session: string): RunnerAction {
+        const todo = this._todo(item, quest);
+        if (!todo) { return { kind: 'error', reason: `the todo ${item.process?.todo ?? '?'} of the process item is gone` }; }
+        const stack = entryStack(todo.entry);
+        if (!stack) { return { kind: 'error', reason: `the todo ${todo.record.quest}/${todo.record.id} has no ${item.process!.id} entry: the process was not started or was removed` }; }
+        const progress = item.processProgress ?? emptyProgress();
+        const top = stack.levels[stack.levels.length - 1];
+        const key = positionKey(top);
+        const failed = failedChildren(items, item);
+        if (failed.length) {
+            return { kind: 'hold', hold: 'needs-attention', text: `an item of the step failed: ${failed.map((c) => c.id).join(', ')} — resend or remove it` };
+        }
+        const children: RunnerChild[] = openChildren(items, item).map((c) => ({ id: c.id, status: c.status }));
+        const todoStatus = todo.record.status;
+        const holds = todoStatus === 'decision-needed'
+            ? { todo: { kind: 'decision-needed' as const, text: `${todo.record.quest}/${todo.record.id} has open decisions` } }
+            : todoStatus === 'blocked' || todo.record.blockedReason
+                ? { todo: { kind: 'todo-blocked' as const, text: `${todo.record.quest}/${todo.record.id} ${todo.record.blockedReason ?? 'is blocked'}` } }
+                : undefined;
+        const loop = this._loopInput(item, quest, stack.levels, progress);
+        const judge = progress.judge?.position === key && progress.judge.status === 'finished' ? 'finished' as const : 'none' as const;
+        return nextRunnerAction({
+            itemId: item.id,
+            process: item.process!.id,
+            defs: this.ports.definitions(),
+            levels: stack.levels,
+            ...(stack.queuedBy ? { queuedBy: stack.queuedBy } : {}),
+            ...(progress.sent ? { sent: progress.sent } : {}),
+            children,
+            ...(holds ? { holds } : {}),
+            ...(loop ? { loop } : {}),
+            judge,
+            session,
+            ...(todo.record.review ? { reviewTodo: true } : {}),
+            ...(item.run ? { run: item.run } : {}),
+            conditions: this._conditions(todo.entry),
+            now: this.ports.now(),
+        });
+    }
+
+    /** The todo a level works on: its `todo` / `group` input, else (the bottom level) the item's todo. */
+    levelTodoRef(item: ProcessQueueItem, quest: string, levels: readonly ProcessState[], depth = levels.length - 1): string {
+        const inputs = levels[depth]?.inputs ?? {};
+        const ref = inputs.todo ?? inputs.group;
+        if (ref) { return ref; }
+        const [q, id] = processTodoOf(item.process!, quest);
+        return `${q}/${id}`;
+    }
+
+    private _loopInput(item: ProcessQueueItem, quest: string, levels: readonly ProcessState[], progress: ProcessProgress) {
+        const top = levels[levels.length - 1];
+        const def = this.ports.definition(top.process);
+        const step = def?.phases.find((p) => p.id === top.phase)?.steps.find((s) => s.id === top.step) as { loop?: unknown } | undefined;
+        if (!step?.loop || top.decision) { return undefined; }
+        const order = this.ports.walkOrder(this.levelTodoRef(item, quest, levels));
+        if (!order) { return undefined; }
+        const key = positionKey(top);
+        const loopProgress: LoopProgress = progress.loops?.[key] ?? { finished: {}, iterations: 0, startMembers: openMembers(order) };
+        return { order, progress: loopProgress, ...(this.ports.isEmptyGroup ? { isEmptyGroup: this.ports.isEmptyGroup } : {}) };
+    }
+
+    /** The input template the next prompt of `levels`' top level goes out with: once per level. */
+    inputTemplate(item: ProcessQueueItem, levels: readonly ProcessState[]): string | undefined {
+        const depth = levels.length - 1;
+        const top = levels[depth];
+        const levelKey = `${depth}:${top.process}`;
+        if (item.processProgress?.inputSent?.includes(levelKey)) { return undefined; }
+        return this.ports.definition(top.process)?.input?.template;
+    }
+
+    /** Record that the prompt at `position` went out (answer pending), with the input template of its level. */
+    promptSent(item: ProcessQueueItem, levels: readonly ProcessState[], position: string): void {
+        const progress = item.processProgress ?? emptyProgress();
+        const depth = levels.length - 1;
+        const levelKey = `${depth}:${levels[depth].process}`;
+        const lv = progress.levels[depth];
+        item.processProgress = {
+            ...progress,
+            prompts: progress.prompts + 1,
+            sent: { position, answer: 'pending' },
+            inputSent: [...new Set([...(progress.inputSent ?? []), levelKey])],
+            levels: progress.levels.map((l, i) => (i === depth && lv ? { ...l, prompts: l.prompts + 1 } : l)),
+        };
+    }
+
+    /** Record the answer of the prompt in flight. */
+    answered(item: ProcessQueueItem, ok: boolean): void {
+        const p = item.processProgress;
+        if (!p?.sent) { return; }
+        item.processProgress = { ...p, sent: { ...p.sent, answer: ok ? 'answered' : 'failed' } };
+    }
+
+    /** The judge of the position `position` was queued as the child `child`. */
+    judgeQueued(item: ProcessQueueItem, position: string, child: string): void {
+        item.processProgress = { ...(item.processProgress ?? emptyProgress()), judge: { position, status: 'queued', item: child } };
+    }
+
+    /** The judge's child has run: what follows is the user's when the state did not move. */
+    judgeFinished(item: ProcessQueueItem): void {
+        const p = item.processProgress;
+        if (p?.judge?.status === 'queued') { item.processProgress = { ...p, judge: { ...p.judge, status: 'finished' } }; }
+    }
+
+    /**
+     * Write a move into the todo's entry (re-read now) and the item's progress. Refused when the entry is gone or
+     * another item drives it now.
+     */
+    applyMove(item: ProcessQueueItem, quest: string, action: Extract<RunnerAction, { kind: 'move' }>): { ok: true } | { ok: false; reason: string } {
+        const todo = this._todo(item, quest);
+        const stack = entryStack(todo?.entry);
+        if (!todo || !todo.entry || !stack) { return { ok: false, reason: 'the todo\'s process entry is gone' }; }
+        if (stack.queuedBy !== item.id) { return { ok: false, reason: `the process is driven by ${stack.queuedBy ? `the item ${stack.queuedBy}` : 'nobody'} now` }; }
+        this.ports.writeEntries(todo.record.quest, todo.record.id, withEntry(todo.record.entries, entryWith(todo.entry, action.levels, item.id)));
+        const progress = item.processProgress ?? emptyProgress();
+        const before = stack.levels;
+        let levels = [...progress.levels];
+        if (action.levels.length > before.length) {
+            for (const l of action.levels.slice(before.length)) { levels.push({ process: l.process, status: 'running', prompts: 0 }); }
+        } else if (action.levels.length < before.length) {
+            // The levels that ended are the last ones still running.
+            let ended = before.length - action.levels.length;
+            for (let i = levels.length - 1; i >= 0 && ended > 0; i--) {
+                if (levels[i].status === 'running') { levels[i] = { ...levels[i], status: 'finished' }; ended--; }
+            }
+        }
+        let loops = progress.loops;
+        if (action.member) {
+            const parent = action.levels[action.levels.length - 2];
+            loops = { ...(loops ?? {}), [positionKey({ ...parent, decision: undefined, nestedEnded: undefined })]: action.member.progress };
+        }
+        if (action.ended) {
+            const parent = action.levels[action.levels.length - 1];
+            const parentKey = positionKey(parent);
+            const ref = action.ended.inputs?.todo ?? action.ended.inputs?.group;
+            const lp = loops?.[parentKey];
+            if (ref && lp) {
+                const slash = ref.indexOf('/');
+                const status = (slash > 0 ? this.ports.readTodo(ref.slice(0, slash), ref.slice(slash + 1))?.status : undefined) ?? 'completed';
+                loops = { ...loops, [parentKey]: loopFinished(lp, [{ ref, status }]) };
+            }
+        }
+        // A move leaves the position: what was sent there is settled.
+        const moved = positionKey(action.levels[action.levels.length - 1]) !== positionKey(before[before.length - 1]);
+        const { sent: _sent, judge: _judge, ...rest } = progress;
+        item.processProgress = {
+            ...rest,
+            levels,
+            ...(loops ? { loops } : {}),
+            ...(!moved && progress.sent ? { sent: progress.sent } : {}),
+            ...(!moved && progress.judge ? { judge: progress.judge } : {}),
+        };
+        return { ok: true };
+    }
+
+    /** The process ended: the entry keeps its completed position, without the item's mark. */
+    finish(item: ProcessQueueItem, quest: string): void {
+        const todo = this._todo(item, quest);
+        const stack = entryStack(todo?.entry);
+        if (todo?.entry && stack && stack.queuedBy === item.id) {
+            this.ports.writeEntries(todo.record.quest, todo.record.id, withEntry(todo.record.entries, entryWith(todo.entry, stack.levels)));
+        }
+        const p = item.processProgress ?? emptyProgress();
+        item.processProgress = { ...p, status: 'finished', levels: p.levels.map((l) => (l.status === 'running' ? { ...l, status: 'finished' as const } : l)) };
+        delete item.processHold;
+    }
+
+    /**
+     * Abort: the todo's entry goes back to where the item found it — removed when the item created it, its earlier
+     * position (unmarked) otherwise. Answers what it did.
+     */
+    abort(item: ProcessQueueItem, quest: string): 'removed' | 'restored' | 'untouched' {
+        const p = item.processProgress ?? emptyProgress();
+        item.processProgress = { ...p, status: 'aborted', levels: p.levels.map((l) => (l.status === 'running' ? { ...l, status: 'aborted' as const } : l)) };
+        delete item.processHold;
+        const todo = this._todo(item, quest);
+        const stack = entryStack(todo?.entry);
+        if (!todo?.entry || !stack || stack.queuedBy !== item.id || !p.started) { return 'untouched'; }
+        if (p.started.created) {
+            this.ports.writeEntries(todo.record.quest, todo.record.id, withoutEntry(todo.record.entries, todo.entry.process));
+            return 'removed';
+        }
+        const { queuedBy: _q, ...earlier } = (p.started.position ?? {}) as Record<string, unknown>;
+        this.ports.writeEntries(todo.record.quest, todo.record.id, withEntry(todo.record.entries, { ...todo.entry, position: earlier }));
+        return 'restored';
+    }
+
+    /** The choices of the decision the item waits at (a gate, a decision, a nested end), or the user step to confirm. */
+    decisionOptions(item: ProcessQueueItem, quest: string): { message: string; detail: string; options: ProcessDecisionOption[] } | undefined {
+        const todo = this._todo(item, quest);
+        const stack = entryStack(todo?.entry);
+        if (!stack) { return undefined; }
+        const top = stack.levels[stack.levels.length - 1];
+        const def = this.ports.definition(top.process);
+        if (!def) { return undefined; }
+        const user = userActionConfirmation(def, top);
+        if (user && !top.decision) { return { message: user.message, detail: user.detail, options: [{ label: 'Done', kind: 'confirm' }] }; }
+        const dialog = decisionDialog(def, top, this._conditions(todo?.entry));
+        if (!dialog) { return undefined; }
+        return { message: dialog.message, detail: dialog.detail, options: dialog.options.map((o) => ({ label: o.label, kind: o.kind })) };
+    }
+
+    /**
+     * Take a decision for the item's process: an option by its label or kind (`confirm` for a user step). The entry
+     * moves; the item's hold is lifted. Refused when nothing is to decide or the option is unknown.
+     */
+    decide(item: ProcessQueueItem, quest: string, choice: string): { ok: true; position: string } | { ok: false; reason: string } {
+        const todo = this._todo(item, quest);
+        const stack = entryStack(todo?.entry);
+        if (!todo?.entry || !stack) { return { ok: false, reason: 'the todo\'s process entry is gone' }; }
+        const top = stack.levels[stack.levels.length - 1];
+        const def = this.ports.definition(top.process);
+        if (!def) { return { ok: false, reason: `no process "${top.process}"` }; }
+        const conditions = this._conditions(todo.entry);
+        let target: ProcessState | undefined;
+        if (userActionAt(def, top) && !top.decision) {
+            if (choice !== 'confirm' && choice !== 'Done') { return { ok: false, reason: 'a user step is confirmed (choice "confirm")' }; }
+            target = availableMoves(def, top, conditions).find((m) => m.kind === 'proceed')?.target;
+        } else {
+            const options = decisionAt(def, top, conditions)?.options ?? [];
+            if (!options.length) { return { ok: false, reason: `nothing to decide at ${positionText(def, top)}` }; }
+            const picked = options.find((o) => o.label === choice) ?? options.find((o) => o.kind === choice) ?? options.find((o) => o.key === choice);
+            if (!picked) { return { ok: false, reason: `"${choice}" is none of: ${options.map((o) => o.label).join(' | ')}` }; }
+            target = picked.target;
+        }
+        if (!target) { return { ok: false, reason: `no way on from ${positionText(def, top)}` }; }
+        const levels = [...stack.levels.slice(0, -1), target];
+        this.ports.writeEntries(todo.record.quest, todo.record.id, withEntry(todo.record.entries, entryWith(todo.entry, levels, stack.queuedBy)));
+        delete item.processHold;
+        return { ok: true, position: positionText(def, target) };
+    }
+
+    /**
+     * Move the running level of the item's process by hand (tomAi_setProcessState from a prompt of the item or of
+     * its child): `change` as the PROCESS machinery applies it. The item keeps driving it.
+     */
+    setState(item: ProcessQueueItem, quest: string, change: ProcessChange): { ok: true; state: ProcessState } | { ok: false; reason: string } {
+        const todo = this._todo(item, quest);
+        const stack = entryStack(todo?.entry);
+        if (!todo?.entry || !stack) { return { ok: false, reason: 'the todo\'s process entry is gone' }; }
+        if (change.process !== undefined) { return { ok: false, reason: 'a process item\'s process is not switched: abort it and queue another' }; }
+        const top = stack.levels[stack.levels.length - 1];
+        const result = applyProcessChange(top, this.ports.definitions(), change);
+        if (!result.ok) { return { ok: false, reason: result.error }; }
+        this.ports.writeEntries(todo.record.quest, todo.record.id, withEntry(todo.record.entries, entryWith(todo.entry, [...stack.levels.slice(0, -1), result.state], stack.queuedBy)));
+        delete item.processHold;
+        return { ok: true, state: result.state };
+    }
+
+    /** Clear every `queuedBy` of `quest` naming no live item. Answers the todos cleared. */
+    clearStale(quest: string, isLive: (id: string) => boolean): string[] {
+        const cleared: string[] = [];
+        for (const t of this.ports.todosWithEntries?.(quest) ?? []) {
+            let entries = t.entries;
+            let changed = false;
+            for (const e of t.entries) {
+                const stack = entryStack(e);
+                if (stack?.queuedBy && !isLive(stack.queuedBy)) {
+                    entries = withEntry(entries, entryWith(e, stack.levels));
+                    changed = true;
+                }
+            }
+            if (changed) { this.ports.writeEntries(quest, t.id, entries); cleared.push(t.id); }
+        }
+        return cleared;
+    }
+}

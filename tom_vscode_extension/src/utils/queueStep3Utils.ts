@@ -390,7 +390,7 @@ export function collectWalkTodos(walk: TodoWalk, todos: readonly TodoIterationSo
 }
 
 /** A walk source as the walk order reads it. */
-function walkRecordOf(t: TodoIterationSource, quest: string): WalkRecord {
+export function walkRecordOf(t: TodoIterationSource, quest: string): WalkRecord {
     return {
         quest, id: t.id, status: t.status ?? '',
         ...(t.title ? { title: t.title } : {}),

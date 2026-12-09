@@ -1,0 +1,126 @@
+/**
+ * The live ports of the process item's service (services/queuedProcessService.ts, collab_execution 04_cex4): the
+ * process definitions under `_ai/processes/`, the todos through the todo manager (a pointer resolved to its record,
+ * every write through `updateTodo`, which re-reads the file), and the walk order of a loop's todo.
+ */
+
+import { ProcessRepository } from '../utils/processRepository';
+import { WsPaths } from '../utils/workspacePaths';
+import { findTodoById, readAllTodos, resolveTodoPointer, updateTodo, type QuestTodoItem } from '../managers/questTodoManager';
+import { groupWalkOrder, type WalkMember } from '../utils/todoWalkOrder';
+import { walkRecordOf, type TodoIterationSource } from '../utils/queueStep3Utils';
+import type { ProcessDefinition } from '../utils/processDefinition';
+import type { TodoProcessEntry } from '../utils/todoReleaseModel';
+import { QueuedProcessService, type ProcessTodoRecord, type QueuedProcessPorts } from './queuedProcessService';
+
+/** The valid definitions under `_ai/processes/`, by id. */
+export function liveProcessDefinitions(): Map<string, ProcessDefinition> {
+    const processes = WsPaths.ai('processes');
+    const quests = WsPaths.ai('quests');
+    const out = new Map<string, ProcessDefinition>();
+    if (!processes || !quests) { return out; }
+    for (const e of new ProcessRepository(processes, quests).list()) {
+        if (e.definition) { out.set(e.id, e.definition); }
+    }
+    return out;
+}
+
+/** A todo record (a pointer resolved) as the service reads it. */
+function recordOf(quest: string, id: string): ProcessTodoRecord | undefined {
+    const raw = findTodoById(quest, id);
+    if (!raw) { return undefined; }
+    let q = quest;
+    let t: QuestTodoItem = raw;
+    if (raw.ref) {
+        const r = resolveTodoPointer(quest, id);
+        if (!r) { return undefined; }
+        q = r.quest;
+        t = r.item;
+    }
+    return {
+        quest: q,
+        id: t.id,
+        status: t.status,
+        ...(t.group_kind ? { groupKind: t.group_kind } : {}),
+        ...(t.issue ? { issue: true } : {}),
+        entries: [...(t.processes ?? [])],
+        ...(/_review$|-review$/.test(t.id) || (t.tags ?? []).includes('review') ? { review: true } : {}),
+    };
+}
+
+/** A todo as a walk source (its members and phases). */
+function sourceOf(t: QuestTodoItem): TodoIterationSource {
+    return {
+        id: t.id, title: t.title || t.description, status: t.status,
+        ...(t.user_action === true ? { userAction: true } : {}),
+        ...(Array.isArray(t.comprised_of) ? { comprisedOf: t.comprised_of } : {}),
+        ...(Array.isArray(t.phases) ? { phases: t.phases as string[][] } : {}),
+    };
+}
+
+/** How long the definitions read are used before they are read again. */
+const DEFINITIONS_TTL_MS = 2000;
+
+const OPEN = (s: string | undefined): boolean => s !== 'completed' && s !== 'cancelled';
+
+export function liveQueuedProcessPorts(): QueuedProcessPorts {
+    // Read again after a short while: an edited definition counts from the next action on.
+    let defs: { at: number; map: Map<string, ProcessDefinition> } | undefined;
+    const definitions = (): Map<string, ProcessDefinition> => {
+        if (!defs || Date.now() - defs.at > DEFINITIONS_TTL_MS) { defs = { at: Date.now(), map: liveProcessDefinitions() }; }
+        return defs.map;
+    };
+    const lookup = (quest: string, id: string) => {
+        const t = findTodoById(quest, id);
+        if (!t) { return undefined; }
+        const r = t.ref ? resolveTodoPointer(quest, id) : undefined;
+        return walkRecordOf(sourceOf(r ? { ...r.item, id: t.id } : t), quest);
+    };
+    return {
+        definition: (id) => definitions().get(id),
+        definitions,
+        readTodo: recordOf,
+        writeEntries: (quest: string, id: string, entries: TodoProcessEntry[]) => { updateTodo(quest, id, { processes: entries }); },
+        walkOrder: (ref) => {
+            const slash = ref.indexOf('/');
+            if (slash <= 0) { return undefined; }
+            const record = lookup(ref.slice(0, slash), ref.slice(slash + 1));
+            return record ? groupWalkOrder(record, lookup) : undefined;
+        },
+        isEmptyGroup: (m: WalkMember) => {
+            const members = m.record?.comprisedOf ?? [];
+            return !members.some((ref) => {
+                const [q, id] = ref.includes('/') ? [ref.slice(0, ref.indexOf('/')), ref.slice(ref.indexOf('/') + 1)] : [m.quest, ref];
+                return OPEN(findTodoById(q, id)?.status);
+            });
+        },
+        todosWithEntries: (quest) => readAllTodos(quest).filter((t) => t.processes?.length).map((t) => ({ id: t.id, entries: [...t.processes!] })),
+        now: () => new Date(),
+    };
+}
+
+/** A service over the live ports. */
+export function liveQueuedProcessService(): QueuedProcessService {
+    return new QueuedProcessService(liveQueuedProcessPorts());
+}
+
+/**
+ * Show a held process item's open decision (a gate, a decision step, a user step to confirm): its options as buttons
+ * of a notification; the one picked is taken (PromptQueueManager.decideProcessItem). Dismissed, the item stays held —
+ * the decision is taken later through tomAi_setProcessState {todoId, decide} or the next time it is shown.
+ */
+export async function askProcessItemDecision(itemId: string): Promise<void> {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const vscode = require('vscode') as typeof import('vscode');
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const queue = (require('../managers/promptQueueManager') as typeof import('../managers/promptQueueManager')).PromptQueueManager.instance;
+    const item = queue.getById(itemId);
+    if (!item?.process) { return; }
+    const options = queue.processService.decisionOptions(item, WsPaths.getWorkspaceQuestId() || '');
+    if (!options) { return; }
+    const picked = await vscode.window.showInformationMessage(`${item.process.todo} (${item.process.id}): ${options.message}`, ...options.options.map((o) => o.label));
+    if (!picked) { return; }
+    const option = options.options.find((o) => o.label === picked);
+    const result = queue.decideProcessItem(itemId, option?.kind === 'confirm' ? 'confirm' : picked);
+    if (!result.ok) { void vscode.window.showWarningMessage(`The decision was not taken: ${result.reason}`); }
+}

@@ -1,0 +1,364 @@
+/* eslint-disable @typescript-eslint/naming-convention -- the todo schema's YAML keys (snake_case) */
+/**
+ * The process item (collab_execution 04_cex4: utils/processItem.ts, services/queuedProcessService.ts) through the real
+ * queue manager under the vscode stub; the transport is a stub that plays the agent.
+ *
+ *   QPI-1 start and end: the todo's `processes` entry is written at the first position marked `queuedBy: <item>`,
+ *         each step's prompt is sent with the todo's fields, the entry moves after every answer, and at the end it
+ *         keeps its completed position without the mark; the item is sent, its progress counts the prompts
+ *   QPI-2 the `default` lane runs no process: the item is refused, naming the other lanes; a process that does not
+ *         fit its todo (a todo process on a group) is refused
+ *   QPI-3 two process items in one lane run one after the other; run-busy: the todo's process driven by another open
+ *         item holds the item (`process-hold` run-busy) until that item is gone, then it takes the process over
+ *   QPI-4 a stale `queuedBy` (no queue item of that id) is cleared at window start
+ *   QPI-5 a child: an item a prompt queues without a position runs before the next prompt (the slot); with an explicit
+ *         position it is an ordinary item and runs after the process; a message runs in the slot too
+ *   QPI-6 a user-decided gate holds the item (ask-user) until the decision is taken (decideProcessItem)
+ *   QPI-7 Abort: the entry the item created is removed; one it continued goes back to where it was; removing a
+ *         started process item aborts it the same way
+ *   QPI-8 resuming from the todo's entry: an item whose own progress is lost continues at the entry's position
+ *   QPI-9 the run controls: paused after the running prompt (auto-send off), the item holds in `sending` at the next
+ *         position and goes on when the run resumes
+ *   QPI-10 a loop over a group's todos runs each member's process as a nested level of the group's entry
+ *   QPI-11 a manual GROUP item in the default lane walks as before
+ */
+
+import test, { after, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import * as fs from 'fs';
+import * as path from 'path';
+import * as YAML from 'yaml';
+
+const EXT_ROOT = path.resolve(__dirname, '..', '..', '..');
+const SANDBOX = fs.realpathSync(fs.mkdtempSync(path.join(EXT_ROOT, '..', '..', '..', 'ztmp', 'vscode_extension_261209_04_cex4_queue-')));
+const WS = path.join(SANDBOX, 'ws');
+const HOME = path.join(SANDBOX, 'home');
+const QUEST = 'q1';
+const QDIR = path.join(WS, '_ai', 'quests', QUEST);
+fs.mkdirSync(QDIR, { recursive: true });
+fs.mkdirSync(path.join(SANDBOX, '.tom'), { recursive: true });
+fs.writeFileSync(path.join(SANDBOX, '.tom', 'tom_root.yaml'), 'root: true\n');
+fs.writeFileSync(path.join(QDIR, `overview.${QUEST}.md`), '# Q1\n');
+fs.writeFileSync(path.join(SANDBOX, '.tom', 'tom_vscode_extension.json'), JSON.stringify({
+    anthropic: {
+        profiles: [{ id: 'sdk', name: 'SDK', systemPrompt: '', configurationId: 'c-sdk' }],
+        configurations: [{ id: 'c-sdk', name: 'Agent SDK', model: 'claude-test', transport: 'agentSdk' }],
+    },
+}, null, 2));
+fs.mkdirSync(HOME, { recursive: true });
+process.env.HOME = HOME;
+process.env.USERPROFILE = HOME;
+
+/** The processes of the sandbox. */
+const PROCESSES: Record<string, unknown> = {
+    todo_main: { id: 'todo_main', categories: ['todo-execution'], input: { kind: 'todo' }, phases: [{ id: 'a', steps: [{ id: 's1', prompt: 'One for ${todo-id}.' }, { id: 's2', prompt: 'Two for ${todo-id}.' }] }] },
+    gated: { id: 'gated', categories: ['todo-execution'], input: { kind: 'todo' }, phases: [
+        { id: 'a', steps: [{ id: 's1', prompt: 'Work.' }], gate: { id: 'g', prompt: 'Check.', decidedBy: 'user' } },
+        { id: 'b', steps: [{ id: 't', prompt: 'Ship.' }] },
+    ] },
+    group_main: { id: 'group_main', categories: ['todo-execution'], input: { kind: 'group' }, phases: [{ id: 'a', steps: [{ id: 'todos', loop: { over: 'todos', process: 'todo_main' } }] }] },
+};
+for (const [id, def] of Object.entries(PROCESSES)) {
+    fs.mkdirSync(path.join(WS, '_ai', 'processes', id), { recursive: true });
+    fs.writeFileSync(path.join(WS, '_ai', 'processes', id, `${id}.process.yaml`), YAML.stringify(def));
+}
+
+import { installVscodeStub } from './_vscode-stub.js';
+const vscodeStub = installVscodeStub({ workspaceFolders: [WS] });
+(vscodeStub.stub.workspace as Record<string, unknown>).workspaceFile = { fsPath: path.join(WS, `${QUEST}.code-workspace`), scheme: 'file' };
+
+import { ChatVariablesStore } from '../../managers/chatVariablesStore.js';
+import { TimerEngine } from '../../managers/timerEngine.js';
+import { PromptQueueManager, type QueuedPrompt } from '../../managers/promptQueueManager.js';
+import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
+import { findTodoById, updateTodo } from '../../managers/questTodoManager.js';
+import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
+import { setExtensionPath } from '../../handlers/handler_shared.js';
+import { positionFromYaml } from '../../utils/processStateYaml.js';
+
+const subscriptions: Array<{ dispose(): void }> = [];
+(function start(): void {
+    const storage = path.join(SANDBOX, 'storage');
+    fs.mkdirSync(storage, { recursive: true });
+    const memento = (): unknown => {
+        const values = new Map<string, unknown>();
+        return { get: (k: string, d?: unknown) => values.has(k) ? values.get(k) : d, update: async (k: string, v: unknown) => { values.set(k, v); }, keys: () => [...values.keys()], setKeysForSync: () => undefined };
+    };
+    const context = {
+        subscriptions, extensionPath: EXT_ROOT, extensionUri: { fsPath: EXT_ROOT, scheme: 'file' },
+        globalStorageUri: { fsPath: storage, scheme: 'file' }, storageUri: { fsPath: storage, scheme: 'file' }, logUri: { fsPath: storage, scheme: 'file' },
+        globalStoragePath: storage, storagePath: storage, logPath: storage, globalState: memento(), workspaceState: memento(),
+        asAbsolutePath: (rel: string) => path.join(EXT_ROOT, rel),
+    } as never;
+    setExtensionPath(EXT_ROOT);
+    TomAiConfiguration.init(context);
+    ChatVariablesStore.init(context);
+    TimerEngine.init(context);
+    PromptQueueManager.init(context);
+})();
+after(() => {
+    for (const stop of [() => PromptQueueManager.instance.dispose(), () => TimerEngine.instance.dispose()]) {
+        try { stop(); } catch { /* not started */ }
+    }
+    for (const s of subscriptions.splice(0)) { try { s.dispose(); } catch { /* already gone */ } }
+    vscodeStub.restore();
+    fs.rmSync(SANDBOX, { recursive: true, force: true });
+});
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Json = any;
+const queue = (): PromptQueueManager => PromptQueueManager.instance;
+const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+const handler = AnthropicHandler.instance as Json;
+const originalSend = handler.sendMessage;
+after(() => { handler.sendMessage = originalSend; });
+
+const turns: string[] = [];
+let script: (text: string, n: number) => Promise<string> | string = () => 'done';
+handler.sendMessage = async (opts: Json) => {
+    turns.push(String(opts.userText));
+    return { text: await script(String(opts.userText), turns.length), turnsUsed: 1, toolCallCount: 0 };
+};
+const live = (item: QueuedPrompt): QueuedPrompt => queue().getById(item.id) as QueuedPrompt;
+const entryOf = (todo: string, process: string): Json => (findTodoById(QUEST, todo)?.processes ?? []).find((e: Json) => e.process === process);
+const stackOf = (todo: string, process: string) => {
+    const e = entryOf(todo, process);
+    return e ? positionFromYaml(e.position) : undefined;
+};
+const where = (todo: string, process: string): string => {
+    const s = stackOf(todo, process);
+    if (!s) { return 'none'; }
+    return s.levels.map((l) => `${l.process}:${l.phase}/${l.step}${l.decision ? ' (decision)' : ''}${l.completed ? ' (completed)' : ''}`).join(' > ');
+};
+
+/** Write the quest's todo file. */
+function writeTodos(todos: Array<Record<string, unknown>>): void {
+    fs.writeFileSync(path.join(QDIR, `todos.${QUEST}.todo.yaml`), YAML.stringify({ todos: todos.map((t) => ({ description: `do ${String(t.id)}`, priority: 'medium', created: '2026-12-09', ...t })) }));
+}
+function reset(): void {
+    for (const run of ['r1', 'default']) { queue().setRunAutoSend(run, false); }
+    for (const i of [...queue().items]) { queue().remove(i.id); }
+    turns.length = 0;
+    script = () => 'done';
+}
+async function processItem(todo: string, process = 'todo_main', opts: Record<string, unknown> = {}): Promise<QueuedPrompt> {
+    return queue().enqueue({ originalText: '', process: { id: process, todo }, run: 'r1', runIsExplicit: true, transport: 'anthropic', anthropicProfileId: 'sdk', deferSend: true, initialStatus: 'pending', ...opts } as never);
+}
+async function runLane(ms = 600): Promise<void> {
+    queue().setRunAutoSend('r1', true);
+    await wait(ms);
+}
+
+describe('the process item', () => {
+    test('setup', () => {
+        queue().setDefaultTransport('anthropic', 'sdk');
+    });
+
+    test('QPI-1: start and end', async () => {
+        reset();
+        writeTodos([{ id: 't1', title: 'Todo one', status: 'not-started' }]);
+        const item = await processItem('t1');
+        assert.equal(live(item).originalText, '', 'the main prompt text stays empty');
+        const seen: string[] = [];
+        script = () => { seen.push(`${where('t1', 'todo_main')} by ${stackOf('t1', 'todo_main')?.queuedBy === item.id ? 'the item' : '?'}`); return 'ok'; };
+        await runLane();
+        assert.equal(turns.length, 2);
+        assert.match(turns[0], /One for t1\./, 'the step\'s prompt with the todo\'s field');
+        assert.match(turns[1], /Two for t1\./);
+        assert.deepEqual(seen, ['todo_main:a/s1 by the item', 'todo_main:a/s2 by the item'], 'the entry moves after every answer, marked by the item');
+        assert.equal(where('t1', 'todo_main'), 'todo_main:a/s2 (completed)');
+        assert.equal(stackOf('t1', 'todo_main')?.queuedBy, undefined, 'the mark is gone at the end');
+        assert.equal(entryOf('t1', 'todo_main').run, 'r1', 'the entry names its lane');
+        assert.equal(live(item).status, 'sent');
+        assert.deepEqual([live(item).processProgress?.status, live(item).processProgress?.prompts], ['finished', 2]);
+    });
+
+    test('QPI-2: refusals', async () => {
+        reset();
+        writeTodos([{ id: 't1', status: 'not-started' }, { id: 'g1', status: 'group', comprised_of: ['t1'] }]);
+        await assert.rejects(processItem('t1', 'todo_main', { run: 'default' }), /the lane "default" runs no process/);
+        await assert.rejects(processItem('g1'), /works on a todo, but g1 is a group/);
+        await assert.rejects(processItem('nope'), /no todo "nope"/);
+        await assert.rejects(processItem('t1', 'missing'), /no process "missing"/);
+        assert.equal(queue().items.length, 0);
+    });
+
+    test('QPI-3: two process items in one lane; run-busy', async () => {
+        reset();
+        writeTodos([{ id: 't1', status: 'not-started' }, { id: 't2', status: 'not-started' }]);
+        await processItem('t1');
+        await processItem('t2');
+        await runLane(900);
+        assert.deepEqual(turns.map((t) => /(One|Two) for (t\d)/.exec(t)!.slice(1).join(' ')), ['One t1', 'Two t1', 'One t2', 'Two t2'], 'one after the other');
+
+        reset();
+        writeTodos([{ id: 't1', status: 'not-started' }]);
+        const other = await queue().enqueue({ originalText: 'other', run: 'r1', runIsExplicit: true, deferSend: true, initialStatus: 'staged' } as never);
+        updateTodo(QUEST, 't1', { processes: [{ process: 'todo_main', run: 'r1', position: { levels: [{ process: 'todo_main', phase: 'a', phaseIteration: 1, step: 's2', stepIteration: 1, substep: '', substepIteration: 1 }], queuedBy: other.id } }] } as never);
+        const item = await processItem('t1');
+        await runLane();
+        assert.equal(turns.length, 0, 'nothing is sent');
+        assert.equal(live(item).status, 'todo-blocked');
+        assert.equal(live(item).processHold?.kind, 'run-busy');
+        assert.match(live(item).processHold!.text, new RegExp(`driven by the item ${other.id}`));
+        queue().remove(other.id);
+        await queue().sendNext();
+        await wait(500);
+        assert.deepEqual(turns.map((t) => /(One|Two) for/.exec(t)![1]), ['Two'], 'taken over where the process stood');
+        assert.equal(live(item).status, 'sent');
+        assert.equal(where('t1', 'todo_main'), 'todo_main:a/s2 (completed)');
+    });
+
+    test('QPI-4: a stale mark is cleared at window start', () => {
+        reset();
+        writeTodos([{ id: 't1', status: 'not-started', processes: [{ process: 'todo_main', run: 'r1', position: { levels: [{ process: 'todo_main', phase: 'a', phaseIteration: 1, step: 's1', stepIteration: 1, substep: '', substepIteration: 1 }], queuedBy: 'gone-item' } }] }]);
+        (queue() as Json)._clearStaleProcessMarks();
+        assert.equal(stackOf('t1', 'todo_main')?.queuedBy, undefined);
+        assert.equal(where('t1', 'todo_main'), 'todo_main:a/s1', 'the position stays');
+    });
+
+    test('QPI-5: a child, an explicit position and a message', async () => {
+        reset();
+        writeTodos([{ id: 't1', status: 'not-started' }]);
+        const item = await processItem('t1');
+        script = async (text) => {
+            if (/One for/.test(text)) {
+                await queue().enqueue({ originalText: 'child work', run: 'r1', runIsExplicit: true, initialStatus: 'pending', deferSend: true } as never);
+                await queue().enqueue({ originalText: 'ordinary work', run: 'r1', runIsExplicit: true, initialStatus: 'pending', deferSend: true, position: 9999 } as never);
+                await queue().enqueue({ originalText: 'a message', run: 'r1', runIsExplicit: true, initialStatus: 'pending', deferSend: true, message: true } as never);
+            }
+            return 'ok';
+        };
+        await runLane(1200);
+        const short = turns.map((t) => (/One for|Two for|child work|ordinary work|a message/.exec(t)?.[0] ?? t));
+        assert.deepEqual(short, ['One for', 'child work', 'a message', 'Two for', 'ordinary work']);
+        const child = queue().items.find((i) => i.originalText === 'child work')!;
+        assert.equal(child.processChild?.item, item.id, 'the child names its process item');
+        assert.equal(queue().items.find((i) => i.originalText === 'ordinary work')!.processChild, undefined);
+        assert.equal(live(item).status, 'sent');
+    });
+
+    test('QPI-6: a user-decided gate', async () => {
+        reset();
+        writeTodos([{ id: 't1', status: 'not-started' }]);
+        const item = await processItem('t1', 'gated');
+        await runLane();
+        assert.equal(turns.length, 2, 'the step and the gate\'s prompt');
+        assert.equal(live(item).status, 'todo-blocked');
+        assert.equal(live(item).processHold?.kind, 'ask-user');
+        assert.match(live(item).processHold!.text, /the gate to decide — .*Gate passed/);
+        await queue().sendNext();
+        await wait(200);
+        assert.equal(live(item).status, 'todo-blocked', 'an open ask is not released by a drain');
+        assert.deepEqual(queue().decideProcessItem(item.id, 'nonsense').ok, false);
+        const decided = queue().decideProcessItem(item.id, 'gate-passed');
+        assert.equal(decided.ok, true);
+        await wait(600);
+        assert.ok(turns[2], `no third prompt: ${JSON.stringify({ status: live(item).status, hold: live(item).processHold, error: live(item).error, where: where('t1', 'gated') })}`);
+        assert.match(turns[2], /Ship\./);
+        assert.equal(live(item).status, 'sent');
+        assert.equal(where('t1', 'gated'), 'gated:b/t (completed)');
+    });
+
+    test('QPI-7: Abort and removal', async () => {
+        reset();
+        writeTodos([{ id: 't1', status: 'not-started' }]);
+        const item = await processItem('t1', 'gated');
+        await runLane();
+        assert.equal(live(item).processHold?.kind, 'ask-user');
+        const aborted = queue().abortProcessItem(item.id);
+        assert.deepEqual(aborted, { ok: true, entry: 'removed' }, 'the entry it created goes');
+        assert.equal(entryOf('t1', 'gated'), undefined);
+        assert.equal(live(item).status, 'sent');
+        assert.equal(live(item).processProgress?.status, 'aborted');
+
+        reset();
+        const before = { levels: [{ process: 'todo_main', phase: 'a', phaseIteration: 1, step: 's1', stepIteration: 1, substep: '', substepIteration: 1 }] };
+        writeTodos([{ id: 't1', status: 'not-started', processes: [{ process: 'gated', run: 'r1', position: { levels: [{ process: 'gated', phase: 'a', phaseIteration: 1, step: 's1', stepIteration: 1, substep: '', substepIteration: 1 }] } }] }]);
+        const cont = await processItem('t1', 'gated');
+        await runLane();
+        assert.equal(live(cont).processHold?.kind, 'ask-user');
+        queue().remove(cont.id);
+        assert.equal(where('t1', 'gated'), 'gated:a/s1', 'removing it set the entry back to where it found it');
+        assert.equal(stackOf('t1', 'gated')?.queuedBy, undefined);
+        assert.ok(before);
+    });
+
+    test('QPI-8: resuming from the todo\'s entry', async () => {
+        reset();
+        writeTodos([{ id: 't1', status: 'not-started' }]);
+        const item = await processItem('t1');
+        script = (text) => {
+            if (/One for/.test(text)) { queue().setRunAutoSend('r1', false); }
+            return 'ok';
+        };
+        await runLane();
+        assert.equal(turns.length, 1);
+        // The item's own progress is lost (a reload of an older queue file): the todo's entry carries the position.
+        const l = live(item);
+        l.processProgress = { status: 'running', prompts: 0, levels: [] };
+        l.status = 'pending';
+        l.awaitingAnswer = false;
+        await runLane();
+        assert.equal(turns.length, 2);
+        assert.match(turns[1], /Two for t1/, 'it continues at the entry\'s position');
+        assert.equal(live(item).status, 'sent');
+    });
+
+    test('QPI-9: paused after the running prompt, resumed', async () => {
+        reset();
+        writeTodos([{ id: 't1', status: 'not-started' }]);
+        const item = await processItem('t1');
+        script = (text) => {
+            if (/One for/.test(text)) { queue().setRunAutoSend('r1', false); }
+            return 'ok';
+        };
+        await runLane();
+        assert.equal(turns.length, 1, 'the running prompt finished; nothing more went out');
+        assert.equal(live(item).status, 'sending', 'held in sending (paused)');
+        assert.equal(where('t1', 'todo_main'), 'todo_main:a/s2');
+        script = () => 'ok';
+        await runLane();
+        assert.equal(turns.length, 2);
+        assert.equal(live(item).status, 'sent');
+    });
+
+    test('QPI-10: a loop over a group\'s todos', async () => {
+        reset();
+        writeTodos([
+            { id: 'g1', status: 'group', comprised_of: ['m1', 'm2'] },
+            { id: 'm1', status: 'not-started' }, { id: 'm2', status: 'not-started' },
+        ]);
+        const nested: string[] = [];
+        script = (text) => {
+            nested.push(where('g1', 'group_main'));
+            const id = /Two for (m\d)/.exec(text)?.[1];
+            if (id) { updateTodo(QUEST, id, { status: 'completed' } as never); }
+            return 'ok';
+        };
+        const item = await processItem('g1', 'group_main');
+        await runLane(1500);
+        assert.deepEqual(turns.map((t) => /(One|Two) for (m\d)/.exec(t)!.slice(1).join(' ')), ['One m1', 'Two m1', 'One m2', 'Two m2']);
+        assert.equal(nested[0], 'group_main:a/todos > todo_main:a/s1', 'the member\'s process is a nested level of the group\'s entry');
+        assert.equal(live(item).status, 'sent');
+        assert.equal(where('g1', 'group_main'), 'group_main:a/todos (completed)');
+        assert.equal(entryOf('m1', 'todo_main'), undefined, 'the member todos carry no entry of their own');
+    });
+
+    test('QPI-11: a manual GROUP item in the default lane walks as before', async () => {
+        reset();
+        writeTodos([
+            { id: 'g1', status: 'group', comprised_of: ['wa1_x', 'wa2_x'] },
+            { id: 'wa1_x', status: 'not-started' }, { id: 'wa2_x', status: 'not-started' },
+        ]);
+        script = (text) => {
+            const id = /(wa\d_x)/.exec(text)?.[1];
+            if (id) { updateTodo(QUEST, id, { status: 'completed' } as never); }
+            return 'ok';
+        };
+        await queue().enqueue({ originalText: 'work on ${repeatTodoId}', repeatCount: `group:${QUEST}/g1`, run: 'default', transport: 'anthropic', anthropicProfileId: 'sdk', deferSend: true, initialStatus: 'pending' } as never);
+        queue().setRunAutoSend('default', true);
+        await wait(800);
+        assert.deepEqual(turns.map((t) => /(wa\d_x)/.exec(t)?.[1]).filter(Boolean), ['wa1_x', 'wa2_x'], JSON.stringify(queue().items.map((i) => [i.status, i.error, i.run, i.repeatCount])));
+    });
+});

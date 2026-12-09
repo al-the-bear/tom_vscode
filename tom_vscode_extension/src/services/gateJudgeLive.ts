@@ -77,18 +77,44 @@ export async function queueJudgeFor(marker: QueuedPrompt, historyFolder: string,
 }
 
 /**
+ * The judge of a process item's agent-decided gate or decision (04_cex4): an item in the process item's lane (role
+ * quality_assurance, the per-prompt session `judge@<run>`) that decides with tomAi_setProcessState {todoId, decide};
+ * the queue makes it the step's child, so it runs before the process item goes on. Answers its id.
+ */
+export async function queueProcessItemJudge(item: QueuedPrompt, position: string, choices: readonly string[], historyFolder: string, log: (line: string) => void): Promise<string | undefined> {
+    if (!item.process || !choices.length) { return undefined; }
+    const run = item.run || 'default';
+    const session = ensureJudgeSession(historyFolder, run);
+    const text = [
+        `**Judge** — the process item ${item.id} runs the process ${item.process.id} on the todo ${item.process.todo} and waits at ${position} for a decision.`,
+        '',
+        'Judge it as quality assurance, from what the process\'s prompts produced (the todo, its documents and result files). Decide with tomAi_setProcessState '
+            + `{todoId: "${item.process.todo}", decide: "<one of the choices>"} — the choice's label or kind. When you cannot decide, answer why: the user decides then.`,
+        '',
+        'The choices:',
+        ...choices.map((c) => `- ${c}`),
+    ].join('\n');
+    const judge = await PromptQueueManager.instance.enqueue({
+        originalText: text, run, runIsExplicit: true, session, role: JUDGE_ROLE, initialStatus: 'pending', deferSend: true, automatic: true,
+    });
+    log(`Judge: ${judge.id} queued for the process item ${item.id} at ${position}`);
+    return judge.id;
+}
+
+/**
  * Start the judge in this window: the queue's judge hook, and the marker acting at once when its judge has finished.
  * Answers the stop function.
  */
 export function startGateJudge(historyFolder: string, log: (line: string) => void): () => void {
     const queue = PromptQueueManager.instance;
     const unhook = queue.setGateJudgeHook((marker) => queueJudgeFor(marker, historyFolder, log));
+    const unhookProcess = queue.setProcessJudgeHook((item, position, choices) => queueProcessItemJudge(item, position, choices, historyFolder, log));
     const unlisten = queue.onItemFinished((item, outcome) => {
         if (!item.gateJudge) { return; }
         if (outcome.kind === 'error') { log(`Judge: ${item.id} failed (${outcome.message}); the decision is the user's`); }
         void queue.reachMarker(item.gateJudge.markerId).catch((err) => log(`Judge: the marker ${item.gateJudge?.markerId} could not act: ${String(err)}`));
     });
-    return () => { unhook(); unlisten(); };
+    return () => { unhook(); unhookProcess(); unlisten(); };
 }
 
 /** tomAi_decideGate's live parts: the calling queue item, the run's position, the click path, the files. */
