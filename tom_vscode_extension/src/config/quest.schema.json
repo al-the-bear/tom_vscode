@@ -57,6 +57,15 @@
                 },
                 "additionalProperties": false
             }
+        },
+        "issue_intake": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "The GitHub repositories whose reports the quest takes in (issuekit :incoming, :accept; build_tom issues_in_quests.md \u00a7 7.1). By default the repositories (the origin of their repos.yaml entries) that hold the projects of the quest's products; add and exclude change that. A repository is taken in by one quest at most (issuekit :validate).",
+            "properties": {
+                "add": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$" }, "description": "Repositories it takes in besides its products' repositories, <owner>/<repo>." },
+                "exclude": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$" }, "description": "Repositories it does not take in, <owner>/<repo>." }
+            }
         }
     },
     "allOf": [
