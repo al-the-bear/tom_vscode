@@ -19,6 +19,8 @@ import { configureNotificationLog } from './services/notificationLog';
 import { configureBranchStore } from './services/branchStore';
 import { setQueueBranchCreator } from './services/queueBranches';
 import { liveQueueBranchCreator } from './tools/branch-tools';
+import { startLeaseRenewal } from './tools/leasesLive';
+import { createHash } from 'crypto';
 import { getCurrentToolContext } from './services/tool-execution-context';
 import { registerNotificationsView } from './handlers/notifications-handler';
 import { refreshUserNotifications, registerUserNotificationsView } from './handlers/userNotifications-handler';
@@ -964,6 +966,21 @@ export async function activate(context: vscode.ExtensionContext) {
     configureBranchStore(path.join(context.globalStorageUri.fsPath, 'branches'));
     // The queue makes a unit's branches through the branch tools (06_cex3).
     setQueueBranchCreator(liveQueueBranchCreator);
+    // The leases this window holds are renewed every 15 minutes (06_cex4). The window's id follows its workspace,
+    // so a reload carries on renewing what it held.
+    {
+        const anchor = vscode.workspace.workspaceFile?.fsPath ?? vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? vscode.env.sessionId;
+        const leaseWindow = `w-${createHash('sha1').update(anchor).digest('hex').slice(0, 8)}`;
+        const stopRenewal = startLeaseRenewal(context.globalStorageUri.fsPath, leaseWindow, {
+            lost: (holder, repository) => {
+                void vscode.window.showWarningMessage(`A lease of ${holder.quest} (run ${holder.run}${holder.todo ? `, todo ${holder.todo}` : ''}) in ${repository} is gone: someone freed it. Claim again before the work goes on.`);
+            },
+            failed: (repository, failures, error) => {
+                void vscode.window.showWarningMessage(`Renewing this window's leases in ${repository} failed ${failures} times in a row; they turn stale after 30 minutes: ${error}`);
+            },
+        });
+        context.subscriptions.push({ dispose: stopRenewal });
+    }
     configureNotificationLog(path.join(context.globalStorageUri.fsPath, 'notifications', 'events.jsonl'), {
         windowId: `${vscode.env.sessionId.substring(0, 8)}_${vscode.env.machineId.substring(0, 8)}`,
         quest: () => WsPaths.getWorkspaceQuestId(),

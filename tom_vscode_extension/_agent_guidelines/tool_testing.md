@@ -214,7 +214,7 @@ idempotent — second call is a no-op.
 
 ## Git repositories and worktrees in a sandbox
 
-Tools that work on git — the branch tools above all (`src/tools/__tests__/branches.test.ts`) — are tested on real repositories, never on the workspace's:
+Tools that work on git — the branch tools (`src/tools/__tests__/branches.test.ts`) and the lease store — are tested on real repositories, never on the workspace's:
 
 - **The sandbox** is one `fs.mkdtempSync(path.join(os.tmpdir(), …))` folder holding a Tom root and, beside it (not inside it), a `remotes/` folder of **bare repositories** (`git init --bare -b main`) that the clones push to and fetch from. Remove it in `after()`.
 - **Git runs isolated** from the machine's configuration: every call gets `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1` and a fixed author and committer (`GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`, `GIT_COMMITTER_EMAIL`), in the test's own helpers and in the `git` port the service is given (`execFile` with that `env`, never a shell).
@@ -222,6 +222,14 @@ Tools that work on git — the branch tools above all (`src/tools/__tests__/bran
 - **Worktrees** are made by the code under test, beside the main clone (`<clone>@<branch>`); a test checks their HEAD, the remote's refs (`git ls-remote <bare>`), the parent's `git status --porcelain` and the files around them (`info/exclude`, the root's `.vscode/settings.json`). A worktree "deleted by hand" is `fs.rmSync` of its folder.
 - **Someone else's push** is a second clone of the bare remote in the sandbox that commits and pushes.
 - **The store** is a `FileBranchStore` in the sandbox, the listing invalidation and the queue's clean-up prompt are recording fakes, and `now()` is fixed.
+
+**Leases against a local bare remote** (`src/services/__tests__/leaseStore.test.ts`) follow the same rules, plus:
+
+- **Two machines** are two `LeaseStore`s with their own `stateDir` (their locks, lease-only clones and remembered refusals) over the same clones; claims run with `Promise.all` to make their writes race. A race lost at the remote (`cannot lock ref`) must come back as a compare-and-swap retry, so the test also checks that no remote is remembered as refusing.
+- **A repository's identity is not its fetch URL:** the `url` of a `LeaseRepository` is the remote that names it (`git://example.org/me/app`), the clone's `origin` the local bare path; a repository not cloned here gets `fetchUrl` for its lease-only bare clone.
+- **The fake clock** is a `now()` port the test moves forward (`minutes(31)`) for staleness and renewal; the `LeaseRenewer` runs with `renewAll()`, never its timer.
+- **A refusing remote** is a bare remote with a `hooks/pre-receive` (mode 0755) that rejects `refs/tom-leases/*`; an **unreadable table** is a commit pushed by hand to `refs/tom-leases/table` with a message that is no format-1 table.
+- **What the remote holds** is read in the bare repository itself (`git rev-parse refs/tom-leases/table`, `git log -1 --format=%B`, `git rev-list --parents -n 1`), and the main clone is checked for what must not change: its status, its branch, no `FETCH_HEAD`.
 
 ## Timing in a running window — the Tom Tool Log
 
