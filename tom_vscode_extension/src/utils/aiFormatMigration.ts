@@ -125,6 +125,10 @@
  *     heartbeat template `questKeeperHeartbeat.prompt` (when none is set) and
  *     `questRefresh` leaves that config and the user overlay
  *     (questKeeperMigration.ts);
+ *   - issues into quests (issuesIntoQuestsMigration.ts): while the workspace's
+ *     `buildkit_master.yaml` has `issuekit: issue_tracking:` without `migrated:`,
+ *     `issuekit :migrate-issues` (the caller's runner) moves the old issues into
+ *     their quests; a missing issuekit or token, or a failure, is a note;
  *   - last, when nothing is left as a problem: `_ai/format-version.yaml` gets
  *     the format version this build migrated to and the date
  *     (aiFormatVersion.ts). A stamp newer than this build is a problem and is
@@ -135,6 +139,7 @@
  */
 
 import { migrateQuestProducts } from './questProductsMigration';
+import { migrateIssuesIntoQuests, type IssuekitRunner } from './issuesIntoQuestsMigration';
 import { migrateQuestKeeperFiles, migrateRefreshSettings } from './questKeeperMigration';
 import { migrateProcessStateFiles, migratedLine } from './processStateMigration';
 import * as fs from 'fs';
@@ -214,12 +219,16 @@ export interface FormatMigrationOptions {
     untrack?: V11Context['untrack'];
     /** The tracked files the ignore rules cover (`git ls-files -ci --exclude-standard`); undefined: no git. */
     trackedIgnored?: V11Context['trackedIgnored'];
+    /** The workspace folder holding `buildkit_master.yaml` (step `issues-into-quests`); undefined: the step lists nothing. */
+    workspaceRoot?: string;
+    /** Runs issuekit in the workspace root (step `issues-into-quests`); undefined: the step only says it will run. */
+    runIssuekit?: IssuekitRunner;
 }
 
 export interface FormatChange {
     /** The quest, or `(workspace)`. */
     quest: string;
-    step: 'storage' | 'sessions' | 'legacy-config' | 'mcpServer' | 'blocking' | 'user_action' | 'process-state' | 'profiles' | 'templates' | 'copilot-templates' | 'local-llm-profiles' | 'removed-panels' | 'local-llm-keys' | 'telegram-settings' | 'expressions' | 'removed-ask-tools' | 'default-run' | 'aspect-files' | 'quest-products' | 'quest-keeper' | 'process-state-into-todos' | 'format-version' | V11Step;
+    step: 'storage' | 'sessions' | 'legacy-config' | 'mcpServer' | 'blocking' | 'user_action' | 'process-state' | 'profiles' | 'templates' | 'copilot-templates' | 'local-llm-profiles' | 'removed-panels' | 'local-llm-keys' | 'telegram-settings' | 'expressions' | 'removed-ask-tools' | 'default-run' | 'aspect-files' | 'quest-products' | 'quest-keeper' | 'process-state-into-todos' | 'issues-into-quests' | 'format-version' | V11Step;
     detail: string;
 }
 
@@ -971,6 +980,14 @@ export function migrateAiFormats(opts: FormatMigrationOptions): FormatMigrationR
             if (r.outcome === 'unparsable' || r.outcome === 'writeFailed') { run.note(quest, 'process-state-into-todos', migratedLine(r)); } else { run.change(quest, 'process-state-into-todos', migratedLine(r)); }
         }
     }
+    // The old layout's issues into the quests (issuekit :migrate-issues); a failure is a note, never a problem.
+    migrateIssuesIntoQuests({
+        workspaceRoot: opts.workspaceRoot,
+        apply: opts.apply,
+        runIssuekit: opts.runIssuekit,
+        change: (detail) => run.change('(workspace)', 'issues-into-quests', detail),
+        note: (detail) => run.note('(workspace)', 'issues-into-quests', detail),
+    });
     stampFormatVersion(opts, run);
     return run.result;
 }

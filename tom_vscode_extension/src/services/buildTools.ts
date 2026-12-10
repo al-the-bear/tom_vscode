@@ -2,8 +2,11 @@
  * The tom build tools the VSIX bundles as the last fallback (vscimpb83):
  * `buildkit` (builds, the versioner as `buildkit :versioner`, the project
  * listing `buildkit :projects`), `d4rtgen` (D4rt bridges), `reflectiongenerator`
- * (reflection code) and `testkit` (test runs and baselines, which the TomSpecs
- * process records). They are built by their own repositories into the
+ * (reflection code), `testkit` (test runs and baselines, which the TomSpecs
+ * process records) and `issuekit` (issues and tests; the `_ai` format migration
+ * runs its `:migrate-issues`). `issuekit` is looked up like the others but not
+ * bundled yet: a VSIX carries the first four (scripts/binaries-layer.cjs
+ * BUILD_TOOLS). They are built by their own repositories into the
  * binaries layer `tom_binaries/tom/<platform>/`; a VSIX copies them from there
  * into `bin/<platform>/` (scripts/binaries-layer.cjs `tools`), with a
  * `<name>.bundle.json` stamp.
@@ -34,7 +37,7 @@ import {
     type ExecutablesConfig,
 } from '../utils/executableResolver';
 
-export const BUILD_TOOLS = ['buildkit', 'd4rtgen', 'reflectiongenerator', 'testkit'] as const;
+export const BUILD_TOOLS = ['buildkit', 'd4rtgen', 'reflectiongenerator', 'testkit', 'issuekit'] as const;
 export type BuildToolName = typeof BUILD_TOOLS[number];
 
 /** What each tool is for, for the Status Page and the Missing Dart Binaries page. */
@@ -43,6 +46,7 @@ export const BUILD_TOOL_PURPOSE: Record<BuildToolName, string> = {
     d4rtgen: 'D4rt bridge generation',
     reflectiongenerator: 'reflection code generation',
     testkit: 'test runs and baselines (the TomSpecs process)',
+    issuekit: 'issues and tests; the _ai format migration of the old issues (:migrate-issues)',
 };
 
 /** Where a tool was found: configured, the binaries layer, PATH, the extension's copy, or nowhere. */

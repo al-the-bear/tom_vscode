@@ -271,7 +271,9 @@ export function startAiFormatCheck(context: vscode.ExtensionContext): void {
 /** Only this machine's files are behind: a dry run that finds nothing writes the local stamp. Answers whether it did. */
 function quietLocalOnly(aiRoot: string, host: string): boolean {
     try {
-        const dry = runAiFormatMigration({ aiRoot, hostSlug: host, apply: false, merge: () => undefined });
+        // The step issues-into-quests says it will run while buildkit_master.yaml has no `migrated:` (then the page
+        // opens, and its dry run asks issuekit): no issuekit run here, at window start it would wait on GitHub.
+        const dry = runAiFormatMigration({ aiRoot, hostSlug: host, apply: false, merge: () => undefined, ...(WsPaths.wsRoot ? { workspaceRoot: WsPaths.wsRoot } : {}) });
         if (dry.changes.length || dry.problems.length) { return false; }
         writeLocalStamp(aiRoot, host, { version: AI_FORMAT_VERSION, date: localDate() });
         return true;

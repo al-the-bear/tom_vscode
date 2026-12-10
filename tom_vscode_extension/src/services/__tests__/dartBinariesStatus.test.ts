@@ -199,7 +199,7 @@ describe('Dart-built binaries on this platform', () => {
             platform: HOST,
             binaries: Object.fromEntries([['tom_bs', 'missing'], ...CLI.map((n, i) => [n, i === 0 ? 'bundled' : 'missing']), ['md_export', 'missing']]),
             missing: ['tom_bs', ...CLI.slice(1)],
-            buildTools: { buildkit: 'bundled', d4rtgen: 'missing', reflectiongenerator: 'missing', testkit: 'missing' },
+            buildTools: { buildkit: 'bundled', d4rtgen: 'missing', reflectiongenerator: 'missing', testkit: 'missing', issuekit: 'missing' },
         }, 'a missing build tool is not in `missing` (it does not open the page); no Dart SDK entry (vscimpb147)');
         assert.equal(dartBinariesHelp(EXT_ROOT).help, HELP_HINT);
         assert.equal(HELP_HINT, 'Run command tomAi.showDartBinariesHelp');

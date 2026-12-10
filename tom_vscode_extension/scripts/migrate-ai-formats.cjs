@@ -72,6 +72,9 @@ const result = runAiFormatMigration({
     quests: args.quests.length ? args.quests : undefined,
     // Format version 11 takes the files its ignore rules now cover out of git's index (step untrack).
     ...makeGitUntrack(path.join(workspace, '_ai')),
+    // The step issues-into-quests: buildkit_master.yaml here, issuekit as the build-tool lookup finds it (PATH, the layer, ...).
+    workspaceRoot: workspace,
+    runIssuekit: require(path.join(__dirname, '..', 'out', 'services', 'issuekitRunner.js')).makeIssuekitRunner(workspace),
 });
 
 const counts = {};
@@ -79,7 +82,8 @@ for (const c of result.changes) { counts[c.step] = (counts[c.step] || 0) + 1; }
 console.log(`${args.apply ? 'applied' : 'dry run'}: ${result.changes.length} change(s) ${JSON.stringify(counts)}, ${result.problems.length} problem(s)`);
 for (const p of result.problems) { console.log(`  problem ${p.quest} (${p.step}): ${p.detail}`); }
 for (const n of result.notes || []) { console.log(`  note ${n.quest} (${n.step}): ${n.detail}`); }
-// The quest records (format version 12) one line each: the key per quest, the products.
+// The quest records (format version 12) one line each: the key per quest, the products; the issues migration's summary.
+for (const c of result.changes.filter((x) => x.step === 'issues-into-quests')) { console.log(`  ${c.detail}`); }
 for (const c of result.changes.filter((x) => x.step === 'quest-products')) { console.log(`  ${c.quest}: ${c.detail}`); }
 if (args.report) { fs.writeFileSync(args.report, migrationReportMarkdown(result, args.apply) + '\n', 'utf8'); console.log(`report: ${args.report}`); }
 process.exit(result.problems.length ? 1 : 0);

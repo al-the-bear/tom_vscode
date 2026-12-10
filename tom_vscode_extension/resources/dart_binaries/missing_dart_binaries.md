@@ -36,8 +36,10 @@ The VSIX also carries four tom build tools as the last fallback, so a tom
 repository works with the extension alone: `buildkit` (builds, the versioner as
 `buildkit :versioner`, the project list as `buildkit :projects`), `d4rtgen`
 (D4rt bridges), `reflectiongenerator` (reflection code) and `testkit` (test runs
-and baselines, which the TomSpecs process records). Each is looked for in turn,
-and the first place that has it wins: `bridge.executables.<tool>`, the folder
+and baselines, which the TomSpecs process records). A fifth, `issuekit` (issues
+and tests; the `_ai` format migration runs its `:migrate-issues`), is looked for
+the same way but is not bundled yet. Each is looked for in turn, and the first
+place that has it wins: `bridge.executables.<tool>`, the folder
 `bridge.binaryPath`, the workspace's binaries layer
 (`tom_binaries/tom/<platform>/`), `$TOM_BINARY_PATH/<platform>/`, PATH, and
 last the copy bundled with the extension (`{{binDir}}`).

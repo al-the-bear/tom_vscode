@@ -31,6 +31,8 @@ import {
     runAiFormatMigration,
     type MigrationNeed,
 } from '../utils/aiFormatMigrationRun';
+import { makeIssuekitRunner } from '../services/issuekitRunner';
+import type { IssuekitRunner } from '../utils/issuesIntoQuestsMigration';
 import type { FormatMigrationResult } from '../utils/aiFormatMigration';
 import { aiMergeDriverSummary, type AiMergeDriverReport } from '../utils/aiMergeDriverSetup';
 import { hostSlugOf } from '../utils/hostSlug';
@@ -132,10 +134,11 @@ export function migrationPageState(d: MigrationPageDeps, need: MigrationNeed, no
     };
 }
 
-function configPaths(d: MigrationPageDeps): { workspaceConfigPath?: string; userConfigPath?: string } {
+function configPaths(d: MigrationPageDeps): { workspaceConfigPath?: string; userConfigPath?: string; workspaceRoot?: string; runIssuekit?: IssuekitRunner } {
     const ws = d.workspaceRoot();
     return {
-        ...(ws ? { workspaceConfigPath: path.join(ws, '.tom', 'tom_vscode_extension.json') } : {}),
+        // The step issues-into-quests reads its buildkit_master.yaml and runs the issuekit the build-tool lookup finds there.
+        ...(ws ? { workspaceConfigPath: path.join(ws, '.tom', 'tom_vscode_extension.json'), workspaceRoot: ws, runIssuekit: makeIssuekitRunner(ws) } : {}),
         userConfigPath: userConfigFile(),
     };
 }

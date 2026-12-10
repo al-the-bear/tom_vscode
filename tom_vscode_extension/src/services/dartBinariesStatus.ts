@@ -17,9 +17,9 @@
  * Otherwise it is missing; a configured path that names no file is reported
  * as `configuredPath`.
  *
- * The status also lists the tom build tools the VSIX bundles as the last
- * fallback — buildkit, d4rtgen, reflectiongenerator, testkit
- * (services/buildTools.ts) — each with where the full lookup found it:
+ * The status also lists the tom build tools — buildkit, d4rtgen,
+ * reflectiongenerator and testkit, which the VSIX bundles as the last fallback,
+ * and issuekit, not bundled yet (services/buildTools.ts) — each with where the full lookup found it:
  * configured, the binaries layer, PATH, bundled or missing. A missing build
  * tool does not open the page at activation: the tools have places of their
  * own (the workspace's layer, PATH) and most windows do not need them.
@@ -106,7 +106,7 @@ export interface DartBinariesStatus {
     missing: DartBinaryName[];
     /** The optional binaries that are missing (no warning: OPTIONAL_DART_BINARIES). */
     optionalMissing: DartBinaryName[];
-    /** The tom build tools (buildkit, d4rtgen, reflectiongenerator, testkit) and where each was found. */
+    /** The tom build tools (buildkit, d4rtgen, reflectiongenerator, testkit, issuekit) and where each was found. */
     buildTools: BuildToolState[];
 }
 

@@ -581,7 +581,12 @@ parse stays and is reported. The dry run lists every todo it would create, and o
 an entry in each quest's Q&A journal list what moved. On every other machine, the first start of the
 build gives those todos the run variables and links the queue items that machine holds, and migrates
 a state file still in a quest's `config/` (one a todo names already, as a reconcile may bring back,
-moves without a todo). A change to an `_ai` format raises `AI_FORMAT_VERSION`
+moves without a todo). The step `issues-into-quests` runs `issuekit :migrate-issues` in the
+workspace folder while its `buildkit_master.yaml` has `issuekit: issue_tracking:` without `migrated:`.
+It moves the old layout's issues into their quests, and issuekit writes `migrated:` and its report. The
+step's issuekit is the one the build-tool lookup finds. A missing issuekit, a missing GitHub token or a
+failed run is a note, so the stamps are written all the same; issuekit then migrates before its own
+first issue command. A change to an `_ai` format raises `AI_FORMAT_VERSION`
 (`src/utils/aiFormatVersion.ts`) and adds its step to the migration. After a reconcile brings older files
 to another machine, that machine's window opens the page there too (its own
 stamp is behind).

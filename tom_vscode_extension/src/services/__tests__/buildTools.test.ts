@@ -2,7 +2,7 @@
 /**
  * The tom build tools bundled as the last fallback (src/services/buildTools.ts, vscimpb83).
  *
- *   BT-1 every tool (buildkit, d4rtgen, reflectiongenerator, testkit) is looked for in the same order:
+ *   BT-1 every tool (buildkit, d4rtgen, reflectiongenerator, testkit, issuekit) is looked for in the same order:
  *        bridge.executables.<tool>, bridge.binaryPath, the workspace's binaries layer, $TOM_BINARY_PATH/<platform>/,
  *        PATH, then the extension's bin/<platform>/; each hit says where (configured, layer, path, bundled), none is
  *        `missing` with every place looked at; on Windows the files end in .exe
@@ -34,7 +34,7 @@ function file(rel: string): string {
 
 describe('the tom build tools', () => {
     test('BT-1: one lookup order for every tool, the bundled copy last', () => {
-        assert.deepEqual([...BUILD_TOOLS], ['buildkit', 'd4rtgen', 'reflectiongenerator', 'testkit']);
+        assert.deepEqual([...BUILD_TOOLS], ['buildkit', 'd4rtgen', 'reflectiongenerator', 'testkit', 'issuekit']);
         for (const platform of ['linux-x64', 'win32-x64']) {
             for (const name of BUILD_TOOLS) {
                 const f = buildToolFileName(name, platform);
@@ -78,7 +78,7 @@ describe('the tom build tools', () => {
         file(`status-ext/bin/${platform}/testkit${exe}`);
         const status = dartBinariesStatus(ext, { workspaceRoot: path.join(tmp, 'status-ws') }, { PATH: '' });
         assert.deepEqual(status.buildTools.map((t) => [t.name, t.source]), [
-            ['buildkit', 'missing'], ['d4rtgen', 'missing'], ['reflectiongenerator', 'missing'], ['testkit', 'bundled'],
+            ['buildkit', 'missing'], ['d4rtgen', 'missing'], ['reflectiongenerator', 'missing'], ['testkit', 'bundled'], ['issuekit', 'missing'],
         ]);
         assert.ok(!status.missing.some((m) => (BUILD_TOOLS as readonly string[]).includes(m)), 'not in `missing`');
         const page = fillHelpPage(read('resources', 'dart_binaries', 'missing_dart_binaries.md'), status, ext);
