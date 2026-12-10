@@ -925,6 +925,22 @@ A process definition's `settings` (`_ai/processes/README.md`) switch the built-i
 | `whatChanged` | the what-changed prompts above: the per-trigger switches for the events of that run |
 | `review`, `leases`, `branches.autoMerge`, `releaseMaster.quietCheckMinutes`, `heartbeat` | accepted; they take effect once their mechanism is built (the review setting, leases, the release branch's merge, the release master's quiet check, the keeper's heartbeats) |
 
+### The revisioning mode (`revisioning_mode`)
+
+Where a unit's code is worked on: `main` (on the main branch; there is no parallel release development in the code), `releasebranch-strict` or `releasebranch-free` (on the release's branch `release/<version>`; strict and free differ in how leases are claimed). There are no unit branches inside a release.
+
+- **The quest's mode** is the top-level key `revisioning_mode` of `config/extension_config.<quest>.yaml` (the same on every host); unset, `main`. A value that is no mode (the old `featurebranch-*`) counts as unset.
+- **A unit's mode** — the first level that sets a mode wins: the release todo (the queued one, or the one up the queued unit's chain), the queued group, the queued todo (a todo's own `revisioning_mode` when it is queued alone), the quest's, `main`. A member's own value inside a queued unit is not applied.
+- **The release** of a unit: a release run (`rel-<product>-<major>_<minor>_<patch>`) queuing it, else the release todo up its chain. In a `releasebranch-*` mode the unit works on that release's branch; a unit outside every release stops before it starts, with an error naming the missing release.
+- **A process** declaring `revisioning_mode` runs only units of those modes: a queued unit whose mode it leaves out stops before its first prompt, with an error naming both modes; the work-type pickers offer only the processes that fit the quest's mode.
+- **Every prompt** gets the chat variables `revisioning-mode` and `revisioning-mode-source` (usable in `when:`).
+- **Read and set** with `tomAi_getRevisioningMode` and `tomAi_setRevisioningMode` (`llm_tools.md`), or **Change…** on the mode line of @TOM QUEST › DEFAULT RESOURCES; the mode is written only after you confirm, and the work types it leaves unfitting are listed and cleared once you confirm again.
+
+```yaml
+# _ai/quests/my_quest/config/extension_config.my_quest.yaml
+revisioning_mode: releasebranch-strict
+```
+
 ### The work type (`workType`)
 
 Which process runs a run's work: a queued todo (`todo`), a queued prompt (`queuedPrompt`) and a chat prompt (`chatPrompt`), each a process id or `none` (the item runs as a plain prompt).

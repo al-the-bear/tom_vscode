@@ -42,6 +42,8 @@ export const CATEGORY_MAP: Record<string, string[]> = {
         'tomAi_setFlowStatus',
         'tomAi_getWorkType',
         'tomAi_setWorkType',
+        'tomAi_getRevisioningMode',
+        'tomAi_setRevisioningMode',
     ],
     'Diagnostics': [
         'tomAi_getErrors',

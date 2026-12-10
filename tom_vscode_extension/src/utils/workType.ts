@@ -70,8 +70,10 @@ export function processCategoryFor(category: WorkTypeCategory, run?: string): st
 export interface WorkTypeContext {
     /** The processes there are (valid definitions). */
     processes: readonly WorkTypeProcess[];
-    /** The quest's revisioning mode (06_cex1); unset: every process fits. */
+    /** The revisioning mode the processes must fit (06_cex1): the quest's, or the queued unit's own; unset: every process fits. */
     questMode?: string;
+    /** How a message names that mode when it is not the quest's: `unit's mode (from the group g1)`. Default `quest's`. */
+    modeLabel?: string;
     /** The processes in progress in the run's lane (a user-led one locks it). */
     laneProcesses?: readonly string[];
     /** A queued group and the groups up its chain, nearest first (the todo category). */
@@ -92,7 +94,7 @@ export function workTypeInvalid(value: string, category: WorkTypeCategory, run: 
     }
     const modes = revisioningModesOf(def);
     if (ctx.questMode && modes.length && !modes.includes(ctx.questMode as never)) {
-        return `the process ${value} runs in the revisioning modes ${modes.join(', ')}, not in the quest's ${ctx.questMode}`;
+        return `the process ${value} runs in the revisioning modes ${modes.join(', ')}, not in the ${ctx.modeLabel ?? 'quest\'s'} ${ctx.questMode}`;
     }
     return undefined;
 }

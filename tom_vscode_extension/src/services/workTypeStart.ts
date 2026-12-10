@@ -18,6 +18,7 @@ import { itemWorkType, workTypeGroupChain, workTypeUnitOf, type ItemWorkType, ty
 import { WORK_TYPE_NONE, type WorkTypeContext, type WorkTypeProcess, type WorkTypeSettings } from '../utils/workType';
 import { normalizeRun } from '../utils/processRuns';
 import type { QueuedProcess } from '../utils/processItem';
+import { describeSource, type ResolvedRevisioningMode } from '../utils/revisioningMode';
 
 export interface WorkTypeStartPorts {
     processes(): readonly WorkTypeProcess[];
@@ -31,6 +32,11 @@ export interface WorkTypeStartPorts {
     createPromptTodo(itemId: string, prompt: string, session: string | undefined): string;
     /** A USER NOTIFICATIONS entry. */
     notify(title: string, message: string): void;
+    /**
+     * The revisioning mode of a queued todo or group in `run` (06_cex1, utils/revisioningMode.ts): its release todo's,
+     * its group's, its own, else the quest's. Unset: the quest's mode.
+     */
+    unitMode?(quest: string, unit: { kind: 'todo' | 'group'; id: string }, run: string): Pick<ResolvedRevisioningMode, 'mode' | 'source' | 'from'>;
 }
 
 /** An item's work type does not fit: the item stops with `error`, not retried (the same start would fail the same way). */
@@ -38,6 +44,17 @@ export class InvalidWorkTypeError extends Error {
     constructor(message: string) {
         super(message);
         this.name = 'InvalidWorkTypeError';
+    }
+}
+
+/**
+ * A unit's revisioning mode stops it before it starts (06_cex1): a release-branch mode outside every release, or a
+ * process that does not work in the unit's mode. Not retried, as an invalid work type.
+ */
+export class RevisioningModeError extends InvalidWorkTypeError {
+    constructor(message: string) {
+        super(message);
+        this.name = 'RevisioningModeError';
     }
 }
 
@@ -59,10 +76,13 @@ export interface WorkTypeStartItem extends WorkTypeItem {
 export function workTypeOfItem(ports: Omit<WorkTypeStartPorts, 'createPromptTodo' | 'notify'>, item: WorkTypeStartItem, quest: string): ItemWorkType {
     const run = normalizeRun(item.run);
     const unit = workTypeUnitOf(item);
-    const mode = ports.questMode(quest);
+    // The unit's own mode (06_cex1): its release todo's, its group's, its own, else the quest's.
+    const own = unit.kind !== 'prompt' && ports.unitMode ? ports.unitMode(unit.quest, { kind: unit.kind, id: unit.id }, run) : undefined;
+    const mode = own?.mode ?? ports.questMode(quest);
     const ctx: WorkTypeContext = {
         processes: ports.processes(),
         ...(mode ? { questMode: mode } : {}),
+        ...(own && own.source !== 'quest' && own.source !== 'default' ? { modeLabel: `unit's mode (${describeSource(own)})` } : {}),
         laneProcesses: ports.laneProcesses(run),
         ...(unit.kind !== 'prompt' ? { groupChain: workTypeGroupChain(unit, (q, id) => ports.todo(q, id)) } : {}),
     };

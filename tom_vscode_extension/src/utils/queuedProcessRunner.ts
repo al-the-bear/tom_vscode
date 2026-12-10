@@ -22,7 +22,7 @@
 
 import { positionPrompts, positionText } from './processActionPrompt';
 import {
-    availableMoves, deciderOf, decisionStepAt, effectiveSession, findPhase, findStep, findSubstep, selectProcess, userActionAt,
+    EMPTY_PROCESS_STATE, availableMoves, deciderOf, decisionStepAt, effectiveSession, findPhase, findStep, findSubstep, passExcluded, selectProcess, userActionAt,
     type ConditionOptions, type ProcessDefinition, type ProcessLoop, type ProcessMoveKind, type ProcessState,
 } from './processDefinition';
 import { endNestedLevel, pushNestedLevel } from './processStack';
@@ -129,7 +129,8 @@ export function nextRunnerAction(input: RunnerInput): RunnerAction {
     if (!bottom || !bottom.process) {
         const own = input.defs.get(input.process);
         if (!own) { return { kind: 'error', reason: `no process "${input.process}" under _ai/processes/` }; }
-        return { kind: 'move', why: 'start', levels: [selectProcess(own)] };
+        // Its first position as the PROCESS view starts it: phases and steps whose `when:` fails are passed.
+        return { kind: 'move', why: 'start', levels: [passExcluded(own, { ...EMPTY_PROCESS_STATE }, selectProcess(own), conditions)] };
     }
     if (input.queuedBy !== input.itemId) {
         const def = input.defs.get(bottom.process);

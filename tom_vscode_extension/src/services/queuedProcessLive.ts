@@ -20,6 +20,9 @@ import { findPromptTodo, isPromptTodoId, writePromptTodoEntries } from '../utils
 import { sessionTodoFile } from './sessionTodoFiles';
 import { sessionsWithStorage } from './sessionStorage';
 import { questHistoryRoot } from './trailService';
+import { processTodoOf } from '../utils/processItem';
+import { liveProcessTodoMode } from './revisioningModeLookup';
+import { REVISIONING_MODE_SOURCE_VARIABLE, REVISIONING_MODE_VARIABLE } from '../utils/revisioningMode';
 
 /** The session todo files of `quest` on this machine: where its prompt todos are (utils/promptTodos.ts). */
 export function questSessionTodoFiles(quest: string): string[] {
@@ -143,6 +146,12 @@ export function liveQueuedProcessPorts(): QueuedProcessPorts {
             if (file) { deleteTodos(file, [id], { anyStatus: true }); }
         },
         idPrefix: () => buildIdPrefix(new Date()),
+        builtInVariables: (item, quest): Record<string, string> => {
+            if (!item.process) { return {}; }
+            const [q, todo] = processTodoOf(item.process, quest);
+            const mode = liveProcessTodoMode(q, todo, item.run);
+            return { [REVISIONING_MODE_VARIABLE]: mode.mode, [REVISIONING_MODE_SOURCE_VARIABLE]: mode.source };
+        },
         now: () => new Date(),
     };
 }

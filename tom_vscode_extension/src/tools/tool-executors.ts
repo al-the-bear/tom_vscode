@@ -1212,6 +1212,7 @@ import { SPEC_CHECKS_TOOLS } from './spec-checks-tools';
 import { SPEC_SYNC_TOOLS } from './spec-sync-tools';
 import { SPEC_IMPACT_WALK_TOOL } from './spec-impact-tools';
 import { SPEC_RELEASE_TOOLS } from './spec-release-tools';
+import { REVISIONING_MODE_TOOLS } from './revisioning-mode-tools';
 import { CODESPECS_PLAN_TOOLS } from './codespecs-plan-tools';
 import { CODESPECS_WORKFLOW_TOOLS } from './codespecs-workflow-tools';
 import { SESSION_TOOLS } from './session-tools';
@@ -1313,6 +1314,7 @@ export const ALL_SHARED_TOOLS: SharedToolDefinition<any>[] = [
     CODESPECS_MAP_TOOL,           // CodeSpecs stage 5: map each generation unit from the IR (bundled tomspecs :ir-map; writer)
     ...SPEC_CHECKS_TOOLS,         // TomSpecs process checks (bundled tomspecs :spec-*): required fields, registers, coverage, authorization; import answers (approval)
     SPEC_IMPACT_WALK_TOOL,        // TomSpecs change mode: the impact walk of every root's sections and the project's level (in-process; read-only, `out` writes the table)
+    ...REVISIONING_MODE_TOOLS,    // The revisioning mode (06_cex1): the quest's mode and a unit's, set after the user's confirmation
     ...SPEC_RELEASE_TOOLS,        // TomSpecs releases (bundled tomspecs :spec-release-create …): release folder, round end, diff, impact set, change report; releases by <product>@<version>
     ...SPEC_SYNC_TOOLS,           // TomSpecs document set (bundled tomspecs :spec-sync-report …): the set's validation; backfill, prefill, derive fields, rename id (approval, staged)
     ...CODESPECS_PLAN_TOOLS,      // CodeSpecs Stage C: the csopen / csproj / csgen todo tree (approval)

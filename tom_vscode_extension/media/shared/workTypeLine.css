@@ -31,3 +31,6 @@
 .wt-source { opacity: 0.65; }
 .wt-invalid { border-color: var(--vscode-editorWarning-foreground, #cca700); }
 .wt-warning { color: var(--vscode-editorWarning-foreground, #cca700); margin-right: 3px; }
+
+/* The quest's revisioning mode (06_cex1). */
+.wt-mode { opacity: 0.8; font-size: 0.9em; white-space: nowrap; margin-left: 4px; }

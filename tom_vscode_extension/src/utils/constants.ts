@@ -82,6 +82,8 @@ export const AVAILABLE_LLM_TOOLS = [
     'tomAi_setFlowStatus',
     'tomAi_getWorkType',
     'tomAi_setWorkType',
+    'tomAi_getRevisioningMode',
+    'tomAi_setRevisioningMode',
     // Memory
     'tomAi_readMemory',
     'tomAi_listMemory',

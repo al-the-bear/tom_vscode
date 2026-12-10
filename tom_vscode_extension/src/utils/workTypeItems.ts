@@ -246,12 +246,14 @@ export interface WorkTypeLineView {
     locked?: string;
     /** The `default` lane runs no process: its line shows the quest's values, and its picker sets the quest level. */
     note?: string;
+    /** The quest's revisioning mode (06_cex1): what the todo processes must work in. */
+    mode?: string;
 }
 
 const CATEGORY_LABELS: Record<WorkTypeCategory, string> = { todo: 'Todo', queuedPrompt: 'Queued prompt', chatPrompt: 'Chat prompt' };
 
 /** The line of `run` from tomAi_getWorkType's answer for it (services/workTypeService.ts getWorkType). */
-export function workTypeLineView(run: string, answer: { effective?: Partial<Record<WorkTypeCategory, ResolvedWorkType>>; locked?: string }): WorkTypeLineView {
+export function workTypeLineView(run: string, answer: { effective?: Partial<Record<WorkTypeCategory, ResolvedWorkType>>; locked?: string; mode?: string | null }): WorkTypeLineView {
     const fields: WorkTypeLineField[] = (['todo', 'queuedPrompt', 'chatPrompt'] as const).flatMap((category) => {
         const r = answer.effective?.[category];
         if (!r) { return []; }
@@ -263,6 +265,7 @@ export function workTypeLineView(run: string, answer: { effective?: Partial<Reco
     });
     return {
         run, fields, ...(answer.locked ? { locked: answer.locked } : {}),
+        ...(answer.mode ? { mode: answer.mode } : {}),
         ...(normalizeRun(run) === DEFAULT_RUN ? { note: 'the default lane runs no process: the quest\'s work types (set at the quest level)' } : {}),
     };
 }

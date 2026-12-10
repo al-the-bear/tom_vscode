@@ -23,7 +23,7 @@
 
 import { planWrapper, pseudoVariables, wrapperEnd, type WrapperRecord } from '../utils/pseudoWrappers';
 import {
-    applyProcessChange, availableMoves, inputKindOf, decisionAt, selectProcess, userActionAt,
+    EMPTY_PROCESS_STATE, applyProcessChange, availableMoves, inputKindOf, decisionAt, passExcluded, selectProcess, userActionAt,
     type ConditionOptions, type ProcessChange, type ProcessDefinition, type ProcessState,
 } from '../utils/processDefinition';
 import { decisionDialog, positionText, userActionConfirmation } from '../utils/processActionPrompt';
@@ -71,6 +71,11 @@ export interface QueuedProcessPorts {
     deleteTodo?(quest: string, id: string): void;
     /** The date code of ids (tomAi_generateIdPrefix). */
     idPrefix?(): string;
+    /**
+     * Built-in variables the item's `when:` conditions read besides its entry's variables (the entry's win): the
+     * revisioning mode of the item's todo (`revisioning-mode`, `revisioning-mode-source`).
+     */
+    builtInVariables?(item: ProcessQueueItem, quest: string): Readonly<Record<string, string>>;
     now(): Date;
 }
 
@@ -151,10 +156,13 @@ export class QueuedProcessService {
         if (progress && stack?.queuedBy === item.id) { return { kind: 'started', created: progress.started!.created }; }
         const now = this.ports.now().toISOString();
         const continues = !!stack && !stack.levels[stack.levels.length - 1].completed && stack.levels[0].process === def.id;
-        const levels = continues ? stack!.levels : [selectProcess(def)];
         const base: TodoProcessEntry = entry ?? { process: def.id };
         // A group process: whether its group is a wrapper and how many todos it holds, for `when:` conditions.
         const variables = inputKindOf(def) === 'group' ? { ...(base.variables ?? {}), ...pseudoVariables(record) } : base.variables;
+        // A new start at its first position as the PROCESS view starts it: phases and steps whose `when:` fails passed.
+        const levels = continues
+            ? stack!.levels
+            : [passExcluded(def, { ...EMPTY_PROCESS_STATE }, selectProcess(def), this._conditions(item, quest, { ...base, ...(variables ? { variables } : {}) }))];
         this.ports.writeEntries(record.quest, record.id, withEntry(record.entries, { ...entryWith(base, levels, item.id), run: item.run, ...(variables ? { variables } : {}) }));
         item.processProgress = {
             ...emptyProgress(),
@@ -232,10 +240,12 @@ export class QueuedProcessService {
         return def ? positionText(def, top) : [top.phase, top.step].filter(Boolean).join(' › ');
     }
 
-    /** The conditions of the item's process: its entry's variables. */
-    private _conditions(entry: TodoProcessEntry | undefined): ConditionOptions {
+    /** The conditions of the item's process: its entry's variables, then the built-in ones. */
+    private _conditions(item: ProcessQueueItem, quest: string, entry: TodoProcessEntry | undefined): ConditionOptions {
         const vars = entry?.variables ?? {};
-        return { lookup: (name) => vars[name], processOf: (id) => this.ports.definition(id) };
+        let builtIn: Readonly<Record<string, string>> | undefined;
+        const builtInOf = (): Readonly<Record<string, string>> => (builtIn ??= this.ports.builtInVariables?.(item, quest) ?? {});
+        return { lookup: (name) => vars[name] ?? builtInOf()[name], processOf: (id) => this.ports.definition(id) };
     }
 
     /**
@@ -280,7 +290,7 @@ export class QueuedProcessService {
             session,
             ...(todo.record.review ? { reviewTodo: true } : {}),
             ...(item.run ? { run: item.run } : {}),
-            conditions: this._conditions(todo.entry),
+            conditions: this._conditions(item, quest, todo.entry),
             now: this.ports.now(),
         });
     }
@@ -465,7 +475,7 @@ export class QueuedProcessService {
         if (!def) { return undefined; }
         const user = userActionConfirmation(def, top);
         if (user && !top.decision) { return { message: user.message, detail: user.detail, options: [{ label: 'Done', kind: 'confirm' }] }; }
-        const dialog = decisionDialog(def, top, this._conditions(todo?.entry));
+        const dialog = decisionDialog(def, top, this._conditions(item, quest, todo?.entry));
         if (!dialog) { return undefined; }
         return { message: dialog.message, detail: dialog.detail, options: dialog.options.map((o) => ({ label: o.label, kind: o.kind })) };
     }
@@ -481,7 +491,7 @@ export class QueuedProcessService {
         const top = stack.levels[stack.levels.length - 1];
         const def = this.ports.definition(top.process);
         if (!def) { return { ok: false, reason: `no process "${top.process}"` }; }
-        const conditions = this._conditions(todo.entry);
+        const conditions = this._conditions(item, quest, todo.entry);
         let target: ProcessState | undefined;
         if (userActionAt(def, top) && !top.decision) {
             if (choice !== 'confirm' && choice !== 'Done') { return { ok: false, reason: 'a user step is confirmed (choice "confirm")' }; }

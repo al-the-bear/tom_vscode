@@ -10,6 +10,9 @@
  *   DRV-3 Add resource…: checked as it is typed; added; Remove asks first
  *   DRV-4 the rows: the projects of the listing at or below each folder
  *   DRV-5 the manifest: the side bar @TOM QUEST with DEFAULT RESOURCES, its icon, the command, the registration
+ *   DRV-6 the revisioning mode (06_cex1): the line with the quest's mode (default marked), Change… posts
+ *         revisioningMode; the flow: picked, set (the confirmations are the mode change's), dismissed or declined:
+ *         nothing; a refusal shown
  */
 
 import test, { after, describe } from 'node:test';
@@ -22,8 +25,8 @@ import { installVscodeStub } from '../../tools/__tests__/_vscode-stub.js';
 const stubbed = installVscodeStub({ workspaceFolders: [path.resolve(__dirname, '..', '..', '..')] });
 
 import {
-    addProjectsFlow, addResourceFlow, defaultResourceRows, removeResourceFlow,
-    type DefaultResourcesState, type ResourceDialog, type ResourcePickItem,
+    addProjectsFlow, addResourceFlow, defaultResourceRows, removeResourceFlow, revisioningModeFlow,
+    type DefaultResourcesState, type RevisioningModeView, type ResourceDialog, type ResourcePickItem,
 } from '../defaultResources-handler.js';
 import { normalizeDefaultResources } from '../../utils/defaultResources.js';
 import type { DefaultResourcesDeps } from '../../tools/default-resources-tools.js';
@@ -173,5 +176,35 @@ describe('DEFAULT RESOURCES', () => {
         assert.deepEqual(pkg.contributes.views['tomAi-quest-sidebar'].map((v: Json) => [v.id, v.name, v.type]), [['tomAi.defaultResources', 'DEFAULT RESOURCES', 'webview']]);
         assert.equal(pkg.contributes.commands.find((c: Json) => c.command === 'tomAi.showDefaultResources')?.title, '@T: Default Resources');
         assert.match(fs.readFileSync(path.join(EXT, 'src', 'extension.ts'), 'utf8'), /registerDefaultResourcesView\(context\)/);
+    });
+
+    test('DRV-6: the revisioning mode', async () => {
+        const shown = page({ quest: 'qa', resources: [], revisioningMode: { mode: 'main', written: false } });
+        assert.equal(shown.w.document.getElementById('mode').hidden, false);
+        assert.equal(shown.w.document.getElementById('modeValue').textContent, 'main (default)');
+        shown.w.document.querySelector('#mode button[data-action="revisioningMode"]').click();
+        assert.deepEqual(shown.posted.at(-1), { type: 'revisioningMode' });
+        shown.w.close();
+        const written = page({ quest: 'qa', resources: [], revisioningMode: { mode: 'releasebranch-free', written: true } });
+        assert.equal(written.w.document.getElementById('modeValue').textContent, 'releasebranch-free');
+        written.w.close();
+        const none = page({ resources: [] });
+        assert.equal(none.w.document.getElementById('mode').hidden, true, 'no quest: no mode');
+        none.w.close();
+
+        const calls: Json[] = [];
+        const view = (pick: string | undefined, answer: Json): RevisioningModeView => ({
+            read: () => ({ mode: 'main', written: false }),
+            pick: async (current) => { calls.push({ pick: current }); return pick; },
+            set: async (mode) => { calls.push({ set: mode }); return answer; },
+        });
+        assert.deepEqual(await revisioningModeFlow(view('releasebranch-strict', { ok: true, changed: true, cleared: [{}, {}] }), 'qa'), { message: 'Revisioning mode of qa: releasebranch-strict; 2 work type value(s) cleared.' });
+        assert.deepEqual(calls, [{ pick: 'main' }, { set: 'releasebranch-strict' }]);
+        assert.deepEqual(await revisioningModeFlow(view('main', { ok: true, changed: false }), 'qa'), { message: 'The revisioning mode stays main.' });
+        calls.length = 0;
+        assert.deepEqual(await revisioningModeFlow(view(undefined, { ok: true }), 'qa'), {}, 'dismissed');
+        assert.deepEqual(calls, [{ pick: 'main' }], 'nothing set');
+        assert.deepEqual(await revisioningModeFlow(view('releasebranch-free', { ok: false, code: 'declined', error: 'no' }), 'qa'), {}, 'declined');
+        assert.deepEqual(await revisioningModeFlow(view('releasebranch-free', { ok: false, code: 'noQuest', error: 'This window has no quest.' }), 'qa'), { error: 'This window has no quest.' });
     });
 });

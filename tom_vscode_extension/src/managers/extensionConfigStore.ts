@@ -33,6 +33,7 @@
  */
 
 import { layoutWorkspaceFolder } from '../utils/workspaceLayout';
+import { QUEST_REVISIONING_MODE_KEY } from '../utils/revisioningMode';
 import * as path from 'path';
 import { WsPaths } from '../utils/workspacePaths';
 import { FsUtils } from '../utils/fsUtils';
@@ -163,6 +164,17 @@ export function readQuestWorkType(questId?: string): WorkTypeSettings | undefine
 /** Write the quest's work type (the whole section; undefined or no value removes it). */
 export function writeQuestWorkType(value: WorkTypeSettings | undefined, questId?: string): void {
     writeQuestSection(WORK_TYPE_SECTION, normalizeWorkTypeSettings(value), questId);
+}
+
+/** The quest's revisioning mode (`revisioning_mode`, 06_cex1; utils/revisioningMode.ts): as written, undefined when unset. */
+export function readQuestRevisioningMode(questId?: string): string | undefined {
+    const raw = readQuestSection<unknown>(QUEST_REVISIONING_MODE_KEY, questId);
+    return typeof raw === 'string' && raw.trim() ? raw.trim() : undefined;
+}
+
+/** Write the quest's revisioning mode (undefined removes it: the default `main`). */
+export function writeQuestRevisioningMode(mode: string | undefined, questId?: string): void {
+    writeQuestSection(QUEST_REVISIONING_MODE_KEY, mode, questId);
 }
 
 /**

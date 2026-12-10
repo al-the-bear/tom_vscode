@@ -150,6 +150,7 @@ import { initQaPanel, refreshQaPage } from './handlers/qaPanel-handler';
 import { registerRecentPromptsPanel } from './handlers/recentPromptsPanel-handler';
 import { applyAspectChoiceRequest, applyAspectRenameRequest, registerAspectChoiceCommands } from './handlers/aspectChoiceCommands';
 import { initNightMode, setNightMode } from './services/nightMode';
+import { registerRevisioningModeVariables } from './tools/revisioning-mode-tools';
 import { registerAspectSectionEditorCommand } from './handlers/aspectSectionEditor-handler';
 
 // Global manager instance for Prompt Expander
@@ -926,6 +927,7 @@ export async function activate(context: vscode.ExtensionContext) {
     ProcessStateStore.init(context);
     // Night mode: the window-wide chat variable `night-mode` (the Prompt Queue's headline button).
     initNightMode(context);
+    registerRevisioningModeVariables(context);
     SessionTodoStore.init(context);
     timeStep('chatEnhancementStores', stepStart);
 

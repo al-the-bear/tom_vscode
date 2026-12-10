@@ -4,7 +4,8 @@
 // (DefaultResourcesState: quest, resources [{resource, folder, absoluteFolder,
 // projects [{name, path}]}], message, error) when the quest's configuration file
 // changes and after each action. The page sends: ready, refresh, addProjects,
-// addResource, and per resource {resource}: remove, openFolder. The host asks the
+// addResource, revisioningMode (the quest's mode, state.revisioningMode {mode,
+// written}), and per resource {resource}: remove, openFolder. The host asks the
 // rest in VS Code's dialogs.
 /* global acquireVsCodeApi */
 (function () {
@@ -19,6 +20,8 @@
     var listEl = document.getElementById('list');
     var messageEl = document.getElementById('message');
     var questEl = document.getElementById('quest');
+    var modeEl = document.getElementById('mode');
+    var modeValueEl = document.getElementById('modeValue');
     var addButtons = document.querySelectorAll('#head button[data-action^="add"]');
     var state = null;
 
@@ -49,6 +52,11 @@
     function render() {
         if (!state) { return; }
         questEl.textContent = state.quest ? state.quest : '';
+        // The quest's revisioning mode (06_cex1): as written, or the default main.
+        modeEl.hidden = !state.quest || !state.revisioningMode;
+        if (state.revisioningMode) {
+            modeValueEl.textContent = state.revisioningMode.mode + (state.revisioningMode.written ? '' : ' (default)');
+        }
         addButtons.forEach(function (b) { b.disabled = !state.quest; });
         if (state.message || state.error) {
             messageEl.hidden = false;

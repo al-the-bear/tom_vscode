@@ -30,6 +30,7 @@ import {
 import type { QueuedProcessService } from '../services/queuedProcessService';
 import { describeSettings, processSettingsRuntime } from '../services/processSettingsRuntime';
 import type { ProcessChange, ProcessState } from '../utils/processDefinition';
+import { revisioningModesOf } from '../utils/processDefinition';
 import {
     ALL_RUNS, ALL_WINDOWS, HOLD_WAIT_ASK_MS, TODO_FINISHED_STATUSES, barrierText, barrierVerdict, controlOf, controlVerdict, isControlItem,
     controlText, itemBefore, notYetHeld, parseProcessMoveSpec, readStoredControl, renderNotifyText, storedControl, todoRef, waitTimeText, waitTimeUntil,
@@ -253,7 +254,8 @@ import { ensureRunId, iterationKeyFor } from '../utils/queueIterations';
 import { emitNotifications } from '../services/notificationLog';
 import { queueItemDraft } from '../utils/notificationDrafts';
 import { DEFAULT_RUN_SESSION, canonicalSessionName, isRunDefaultSession } from '../utils/runSessions';
-import { InvalidWorkTypeError, checkWorkTypePin, startWithWorkType, workTypeOfItem, type WorkTypePinCheck, type WorkTypeStartItem } from '../services/workTypeStart';
+import { InvalidWorkTypeError, RevisioningModeError, checkWorkTypePin, startWithWorkType, workTypeOfItem, type WorkTypePinCheck, type WorkTypeStartItem } from '../services/workTypeStart';
+import { processModeMismatch } from '../utils/revisioningMode';
 import { erasePromptTodoOf, liveWorkTypePinPorts, liveWorkTypeStartPorts } from '../tools/workTypeStartLive';
 import { processAskChoice, processAskInput, type ProcessAskInput } from '../services/processAsk';
 import type { ProcessMover } from '../utils/processItem';
@@ -267,7 +269,7 @@ import { promptInputBlock } from '../utils/processItem';
 import { WORK_TYPE_NONE } from '../utils/workType';
 import { PROCESS_CHOICES, choiceOfPin, walkProcessLine, walkTodoProcess, type ProcessChoice } from '../utils/queueProcessChoice';
 import { resolveWorkType } from '../utils/workType';
-import { workTypeGroupChain } from '../utils/workTypeItems';
+import { workTypeGroupChain, workTypeUnitOf } from '../utils/workTypeItems';
 import { isKeeperItemKind, type KeeperItemKind } from '../utils/keeperItems';
 import { dismissQueueHoldNotices, emitRunPaused, emitRunResumed, type HoldingItem } from '../services/userNotificationEmitter';
 
@@ -1009,6 +1011,12 @@ export function resolveRepeatCount(value: number | string | undefined): number {
     }
     debugLog(`[PromptQueueManager] Could not resolve repeat count '${varName}', defaulting to 1`, 'DEBUG', 'queue');
     return 1;
+}
+
+/** The revisioning mode's live lookups (services/revisioningModeLookup.ts), loaded lazily: the todo manager reaches back into the queue. */
+function liveRevisioningModeTools(): typeof import('../services/revisioningModeLookup') {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    return require('../services/revisioningModeLookup.js') as typeof import('../services/revisioningModeLookup');
 }
 
 export class PromptQueueManager {
@@ -5976,7 +5984,7 @@ export class PromptQueueManager {
         }
         // An invalid work type (05_cex3): the same item would start the same way; it waits for a pin or a setting.
         if (err instanceof InvalidWorkTypeError) {
-            this._failUnretried(item, err, scope, { interruption: interruption ?? null }, 'its work type does not fit');
+            this._failUnretried(item, err, scope, { interruption: interruption ?? null }, err instanceof RevisioningModeError ? 'its revisioning mode does not fit' : 'its work type does not fit');
             return;
         }
 
@@ -8118,6 +8126,12 @@ export class PromptQueueManager {
     private _applyWorkTypeAtStart(item: QueuedPrompt): void {
         const quest = this.activeQuestId() ?? '';
         if (!quest) { return; }
+        // A queued todo or group in a release-branch mode outside every release stops before it starts (06_cex1).
+        const unit = workTypeUnitOf(item);
+        if (unit.kind !== 'prompt') {
+            const mode = liveRevisioningModeTools().liveUnitMode(unit.quest, { kind: unit.kind, id: unit.id }, itemRun(item));
+            if (mode.missingRelease) { this._stopForMode(item, `Item ${item.id} (${unit.kind} ${unit.id}): ${mode.missingRelease}`); }
+        }
         // A message run in the slot of its lane's running process item goes as it is: a process of its own would wait for that one.
         const inProcessSlot = this._items.some((i) => i !== item && laneOf(i) === laneOf(item) && i.process && i.processProgress?.status === 'running' && !!i.processProgress.started && processSlot(this._items, i).some((e) => e.item === item));
         const start = startWithWorkType(liveWorkTypeStartPorts(quest), { ...item, session: this.anthropicSessionOf(item), ...(inProcessSlot ? { inProcessSlot } : {}) }, quest);
@@ -8139,6 +8153,33 @@ export class PromptQueueManager {
         this._onDidChange.fire();
     }
 
+    /** Stop `item` for its revisioning mode: a USER NOTIFICATIONS entry, then the error that ends it unretried. */
+    private _stopForMode(item: QueuedPrompt, message: string): never {
+        try {
+            // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded lazily: the tools reach back into the queue
+            (require('../tools/work-type-tools.js') as typeof import('../tools/work-type-tools')).liveWorkTypePorts()
+                .notify('Queue item stopped: revisioning mode', `${message}.`);
+        } catch { /* no notifications yet: the item's error says it */ }
+        throw new RevisioningModeError(message);
+    }
+
+    /**
+     * A process item's process must work in the revisioning mode of the unit it runs (06_cex1): the todo or group of
+     * `item.process.todo` (its release todo's, group's or own mode, else the quest's); a release-branch mode needs a
+     * release. Throws to stop it before its first prompt.
+     */
+    private _checkProcessMode(item: QueuedPrompt, quest: string): void {
+        if (!item.process) { return; }
+        const [todoQuest, todoId] = processTodoOf(item.process, quest);
+        const tools = liveRevisioningModeTools();
+        const mode = tools.liveProcessTodoMode(todoQuest, todoId, itemRun(item));
+        if (mode.missingRelease) { this._stopForMode(item, `Process item ${item.id} (${item.process.id} on ${todoId}): ${mode.missingRelease}`); }
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded lazily: the tools reach back into the queue
+        const def = (require('../tools/work-type-tools.js') as typeof import('../tools/work-type-tools')).liveWorkTypePorts().processes().find((p) => p.id === item.process!.id);
+        const mismatch = processModeMismatch(item.process.id, revisioningModesOf(def), mode);
+        if (mismatch) { this._stopForMode(item, `Process item ${item.id} on ${todoId}: ${mismatch}`); }
+    }
+
     /** The process a walk queued with a process starts on todo `todoId` (utils/queueProcessChoice.ts); undefined: none. */
     private _walkTodoProcess(item: QueuedPrompt, todoId: string): string | undefined {
         if (!item.processChoice || item.processChoice === 'none') { return undefined; }
@@ -8148,7 +8189,8 @@ export class PromptQueueManager {
         return walkTodoProcess(item, () => {
             const ports = liveWorkTypeStartPorts(quest);
             const run = itemRun(item);
-            const mode = ports.questMode(quest);
+            // The walked todo's own mode (06_cex1): a walk queues each todo alone.
+            const mode = ports.unitMode?.(quest, { kind: 'todo', id: todoId }, run).mode ?? ports.questMode(quest);
             const runSettings = ports.runWorkType(run);
             return resolveWorkType({ run, ...(runSettings ? { runSettings } : {}), quest: ports.questWorkType(quest) ?? {} }, 'todo', {
                 processes: ports.processes(), ...(mode ? { questMode: mode } : {}), laneProcesses: ports.laneProcesses(run),
@@ -8206,6 +8248,8 @@ export class PromptQueueManager {
         if (judge?.status === 'queued' && !(judge.item && this._isLiveItem(judge.item))) { service.judgeFinished(item); }
         delete item.processHold;
         const stack = service.levels(item, quest);
+        // Before its first prompt: the process must work in its unit's revisioning mode (06_cex1, BP-8).
+        if (!item.processProgress?.started) { this._checkProcessMode(item, quest); }
         if (!item.processProgress?.started || stack?.queuedBy !== item.id) {
             const lane = this._items.filter((i) => laneOf(i) === laneOf(item));
             const start = service.start(item, quest, lane, (id) => this._isLiveItem(id));

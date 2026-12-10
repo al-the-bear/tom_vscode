@@ -16,6 +16,11 @@
   <button data-action="addResource" title="Add a resource in the resource notation: git://, git-release:// or named://"><span class="codicon codicon-add"></span> Add resource…</button>
   <button data-action="refresh" title="Refresh"><span class="codicon codicon-refresh"></span></button>
 </div>
+<div id="mode" class="mode" hidden>
+  <span class="mode-label" title="Where the quest's code is worked on: main, or a release's branch release/&lt;version&gt;">Revisioning mode</span>
+  <code id="modeValue" class="mode-value"></code>
+  <button data-action="revisioningMode" title="Change the quest's revisioning mode (asks before writing; work types that no longer fit are cleared after a confirmation)"><span class="codicon codicon-git-branch"></span> Change…</button>
+</div>
 <div id="message" class="message" hidden></div>
 <div id="list"><div class="muted">Loading…</div></div>
 <script src="{{baseUri}}/main.js"></script>

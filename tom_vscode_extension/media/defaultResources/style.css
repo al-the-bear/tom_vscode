@@ -16,3 +16,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 .resource-where { margin-top: 2px; font-size: 0.9em; }
 .projects { margin-top: 2px; font-size: 0.9em; }
 .projects ul { margin: 2px 0; padding-left: 16px; }
+
+/* The quest's revisioning mode (06_cex1). */
+.mode { display: flex; gap: 6px; align-items: center; margin: 0 0 6px; }
+.mode-label { opacity: 0.8; }
+.mode-value { flex: 1; }

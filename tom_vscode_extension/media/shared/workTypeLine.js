@@ -17,7 +17,7 @@
 
     /**
      * @typedef {{ category: string, label: string, value: string, source: string, invalid?: string }} WorkTypeField
-     * @typedef {{ run: string, fields: WorkTypeField[], locked?: string, note?: string }} WorkTypeLine
+     * @typedef {{ run: string, fields: WorkTypeField[], locked?: string, note?: string, mode?: string }} WorkTypeLine
      */
 
     /**
@@ -45,7 +45,11 @@
             + '<span class="wt-heading"' + (line.note ? ' title="' + esc(line.note) + '"' : '') + '>Work type'
             + (line.note ? ' <span class="codicon codicon-info wt-note" aria-label="' + esc(line.note) + '"></span>' : '')
             + (locked ? ' <span class="codicon codicon-lock wt-lock" title="' + esc(line.locked) + '" aria-label="locked"></span>' : '')
-            + '</span>' + parts.join('') + '</div>';
+            + '</span>' + parts.join('')
+            // The quest's revisioning mode (06_cex1): the todo processes offered work in it.
+            + (line.mode ? '<span class="wt-mode" title="The quest\'s revisioning mode: the todo processes offered work in it (change it in @TOM QUEST or with tomAi_setRevisioningMode)">'
+                + '<span class="codicon codicon-git-branch"></span> ' + esc(line.mode) + '</span>' : '')
+            + '</div>';
     }
 
     /**

@@ -14,7 +14,7 @@ import type { SharedToolDefinition } from './shared-tool-registry';
 import { ASK_USER_PICKER_TOOL } from './user-interaction-tools';
 import { ProcessStateStore } from '../managers/processStateStore';
 import { listTodoProcesses } from '../managers/todoProcessPositions';
-import { readQuestWorkType, writeQuestWorkType } from '../managers/extensionConfigStore';
+import { readQuestRevisioningMode, readQuestWorkType, writeQuestWorkType } from '../managers/extensionConfigStore';
 import { ProcessRepository } from '../utils/processRepository';
 import { WsPaths } from '../utils/workspacePaths';
 import { DEFAULT_RUN, normalizeRun } from '../utils/processRuns';
@@ -23,6 +23,7 @@ import { emitNotifications } from '../services/notificationLog';
 import { userNotifiedDraft } from '../services/userNotificationEmitter';
 import { getWorkType, onQuestModeChange, setWorkType, type SetWorkTypeInput, type WorkTypePorts } from '../services/workTypeService';
 import type { UnfittingWorkType, WorkTypeProcess } from '../utils/workType';
+import { effectiveQuestMode } from '../utils/revisioningMode';
 
 /** The prompt queue, once it is up. */
 function queue(): import('../managers/promptQueueManager').PromptQueueManager | undefined {
@@ -42,8 +43,8 @@ export function liveWorkTypePorts(): WorkTypePorts {
             const dir = WsPaths.ai('processes');
             return dir ? new ProcessRepository(dir, WsPaths.ai('quests') ?? '').list().flatMap((e) => (e.definition ? [e.definition as WorkTypeProcess] : [])) : [];
         },
-        // The quest's revisioning mode comes with 06_cex1: until then every process fits.
-        questMode: () => undefined,
+        // The quest's revisioning mode (06_cex1): its `revisioning_mode`, else main.
+        questMode: (quest) => effectiveQuestMode(readQuestRevisioningMode(quest)),
         laneProcesses: (run) => listTodoProcesses(windowQuest()).filter((r) => r.run === normalizeRun(run) && r.levels[0]?.completed !== true).map((r) => r.process),
         runs: () => queue()?.allRunQueueSettings().map((r) => ({ run: r.run, ...(r.settings.workType ? { workType: r.settings.workType } : {}) })) ?? [],
         runWorkType: (run) => {

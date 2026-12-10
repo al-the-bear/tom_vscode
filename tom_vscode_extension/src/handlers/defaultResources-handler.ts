@@ -9,6 +9,8 @@
  *   `git://…#<path>/` (services/projectLookups.ts resourceOfProject).
  * - **Add resource…** ({@link addResourceFlow}): a free resource, checked against the notation as it is typed.
  * - Per resource: **Open folder** (when cloned here), **Remove**.
+ * - **The quest's revisioning mode** (06_cex1): shown above the list; **Change…** picks a mode, written after the
+ *   user's confirmation (services/revisioningModeService.ts, {@link revisioningModeFlow}).
  * - Updates: a watcher on the quest's configuration file, debounced; Refresh reads it again.
  *
  * Assets: `media/defaultResources/`.
@@ -27,6 +29,10 @@ import {
     type DefaultResourceInfo, type DefaultResourcesDeps,
 } from '../tools/default-resources-tools';
 import { WsPaths } from '../utils/workspacePaths';
+import { readQuestRevisioningMode } from '../managers/extensionConfigStore';
+import { REVISIONING_MODE_VALUES, effectiveQuestMode } from '../utils/revisioningMode';
+import { setRevisioningMode } from '../services/revisioningModeService';
+import { liveRevisioningModePorts } from '../tools/revisioning-mode-tools';
 
 export const DEFAULT_RESOURCES_VIEW_ID = 'tomAi.defaultResources';
 export const DEFAULT_RESOURCES_COMMAND = 'tomAi.showDefaultResources';
@@ -39,6 +45,8 @@ export interface DefaultResourceRow extends DefaultResourceInfo {
 /** What the page shows. */
 export interface DefaultResourcesState {
     quest?: string;
+    /** The quest's revisioning mode: effective, and whether its configuration writes it. */
+    revisioningMode?: { mode: string; written: boolean };
     resources: DefaultResourceRow[];
     message?: string;
     error?: string;
@@ -113,6 +121,41 @@ export async function addResourceFlow(deps: DefaultResourcesDeps, dialog: Resour
     return r.ok ? { message: `Added ${value}.` } : { error: refusal(r) };
 }
 
+/** The quest's revisioning mode as the view reads and changes it (tools/revisioning-mode-tools.ts); the tests pass a fixture. */
+export interface RevisioningModeView {
+    read(quest: string): { mode: string; written: boolean };
+    /** The user picks a mode (undefined: dismissed). */
+    pick(current: string): Promise<string | undefined>;
+    /** Set it: confirmed by the user, the unfitting work types cleared after a second confirmation. */
+    set(mode: string): Promise<{ ok: boolean; code?: string; changed?: boolean; error?: string; cleared?: unknown[] }>;
+}
+
+/** Change…: the user picks a mode, then the mode change asks for its confirmations. */
+export async function revisioningModeFlow(modes: RevisioningModeView, quest: string): Promise<ResourceFlowResult> {
+    const current = modes.read(quest).mode;
+    const picked = await modes.pick(current);
+    if (!picked) { return {}; }
+    const r = await modes.set(picked);
+    if (!r.ok) { return r.code === 'declined' ? {} : { error: r.error ?? 'The mode was not set.' }; }
+    if (!r.changed) { return { message: `The revisioning mode stays ${picked}.` }; }
+    const cleared = r.cleared?.length ? `; ${r.cleared.length} work type value(s) cleared` : '';
+    return { message: `Revisioning mode of ${quest}: ${picked}${cleared}.` };
+}
+
+export const liveRevisioningModeView: RevisioningModeView = {
+    read: (quest) => {
+        const written = readQuestRevisioningMode(quest);
+        return { mode: effectiveQuestMode(written), written: written !== undefined };
+    },
+    pick: async (current) => (await vscode.window.showQuickPick(REVISIONING_MODE_VALUES.map((m) => ({
+        label: m, description: m === current ? 'now' : undefined,
+        detail: m === 'main' ? 'Work on the main branch: no parallel release development in the code.'
+            : m === 'releasebranch-strict' ? 'A release\'s code on its branch release/<version>; leases claimed strictly.'
+                : 'A release\'s code on its branch release/<version>; leases claimed freely.',
+    })), { title: 'The quest\'s revisioning mode', ignoreFocusOut: true }))?.label,
+    set: async (mode) => setRevisioningMode(liveRevisioningModePorts(), mode),
+};
+
 /** Remove: one resource, after a confirmation. */
 export async function removeResourceFlow(deps: DefaultResourcesDeps, dialog: ResourceDialog, quest: string, resource: string): Promise<ResourceFlowResult> {
     if (!(await dialog.confirm(`Remove ${resource}?`, `It is no longer one of ${quest}'s default resources.`, 'Remove'))) { return {}; }
@@ -129,6 +172,7 @@ class DefaultResourcesViewProvider implements vscode.WebviewViewProvider {
         private readonly extensionUri: vscode.Uri,
         private readonly deps: DefaultResourcesDeps,
         private readonly dialog: ResourceDialog,
+        private readonly modes: RevisioningModeView = liveRevisioningModeView,
     ) {}
 
     resolveWebviewView(view: vscode.WebviewView): void {
@@ -159,7 +203,7 @@ class DefaultResourcesViewProvider implements vscode.WebviewViewProvider {
         try {
             const quest = this.quest();
             const state: DefaultResourcesState = {
-                ...(quest ? { quest } : {}),
+                ...(quest ? { quest, revisioningMode: this.modes.read(quest) } : {}),
                 resources: quest ? await defaultResourceRows(this.deps, quest) : [],
                 ...(message ? { message } : {}),
                 ...(error ? { error } : {}),
@@ -200,6 +244,7 @@ class DefaultResourcesViewProvider implements vscode.WebviewViewProvider {
             switch (msg.type) {
                 case 'addProjects': r = await addProjectsFlow(this.deps, this.dialog, quest); break;
                 case 'addResource': r = await addResourceFlow(this.deps, this.dialog, quest); break;
+                case 'revisioningMode': r = await revisioningModeFlow(this.modes, quest); break;
                 case 'remove':
                     if (typeof msg.resource === 'string') { r = await removeResourceFlow(this.deps, this.dialog, quest, msg.resource); }
                     break;

@@ -44,6 +44,7 @@ export function liveWorkTypeStartPorts(quest: string): WorkTypeStartPorts {
             return id;
         },
         notify: (title, message) => wt.notify(title, message),
+        unitMode: (q, unit, run) => (require('../services/revisioningModeLookup.js') as typeof import('../services/revisioningModeLookup')).liveUnitMode(q, unit, run),
     };
 }
 
