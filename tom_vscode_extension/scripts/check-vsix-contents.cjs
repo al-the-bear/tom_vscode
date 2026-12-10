@@ -28,7 +28,7 @@
  * Reported, not checked: which Dart-built binaries (tom_bs, tomspecs and the
  * optional md_export) and which tools bundled from the binaries layer — the tom
  * build tools as the last fallback (buildkit, d4rtgen, reflectiongenerator,
- * testkit; src/services/buildTools.ts) and typst, md_export's PDF engine
+ * testkit, issuekit; src/services/buildTools.ts) and typst, md_export's PDF engine
  * the VSIX carries for which platform. A VSIX built without a Dart SDK has none
  * for its host and is still a valid package: the extension then runs without
  * DartScript and CodeSpecs validation on that platform.
@@ -46,7 +46,7 @@ const EXT_ROOT = path.resolve(__dirname, '..');
 /** The Dart-built binaries under bin/<platform>/, reported per platform. */
 const DART_BINARIES = ['tom_bs', 'tomspecs', 'md_export'];
 /** The tom build tools under bin/<platform>/ (scripts/binaries-layer.cjs tools), reported per platform. */
-const BUILD_TOOLS = ['buildkit', 'd4rtgen', 'reflectiongenerator', 'testkit'];
+const BUILD_TOOLS = ['buildkit', 'd4rtgen', 'reflectiongenerator', 'testkit', 'issuekit'];
 /** External tools bundled from the binaries layer (binaries-layer.cjs EXTERNAL_TOOLS): typst, md_export's PDF engine. */
 const EXTERNAL_TOOLS = ['typst'];
 const HOST_PLATFORM = `${process.platform}-${process.arch}`;

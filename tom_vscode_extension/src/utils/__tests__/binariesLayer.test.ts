@@ -217,11 +217,11 @@ describe('binaries layer', () => {
         assert.equal(stamp.size, 'bytes of buildkit.exe'.length);
         assert.equal(stamp.layerCommit, head, 'the layer commit that last changed it');
         assert.match(stamp.sha256, /^[0-9a-f]{64}$/);
-        assert.match(r.stdout, /win32-x64: buildkit\.exe, testkit\.exe, typst\.exe \(not in the layer: d4rtgen, reflectiongenerator\)/);
-        assert.match(r.stdout, /darwin-x64: none of the build tools \(buildkit, d4rtgen, reflectiongenerator, testkit, typst\) in the binaries layer/);
+        assert.match(r.stdout, /win32-x64: buildkit\.exe, testkit\.exe, typst\.exe \(not in the layer: d4rtgen, reflectiongenerator, issuekit\)/);
+        assert.match(r.stdout, /darwin-x64: none of the build tools \(buildkit, d4rtgen, reflectiongenerator, testkit, issuekit, typst\) in the binaries layer/);
         assert.match(r.stdout, /Bundled 3 build tools from the binaries layer/);
         assert.match(fs.readFileSync(path.join(EXT, '.vscodeignore'), 'utf8'), /^bin\/\*\/\*\.bundle\.json$/m, 'the stamps stay out of the VSIX');
-        assert.deepEqual(layer.BUILD_TOOLS, ['buildkit', 'd4rtgen', 'reflectiongenerator', 'testkit']);
+        assert.deepEqual(layer.BUILD_TOOLS, ['buildkit', 'd4rtgen', 'reflectiongenerator', 'testkit', 'issuekit']);
         assert.deepEqual(layer.EXTERNAL_TOOLS, ['typst']);
         // No layer at all: named, exit 0, nothing copied.
         const none = spawnSync('node', [LAYER_SCRIPT, 'tools'], { encoding: 'utf8', env: { ...process.env, TOM_BINARIES_LAYER: path.join(t.root, 'no-layer'), TOM_BINARIES_EXT_BIN: path.join(t.root, 'bin2') } });

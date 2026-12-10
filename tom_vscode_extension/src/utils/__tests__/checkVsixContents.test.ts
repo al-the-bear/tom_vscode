@@ -86,7 +86,7 @@ describe('check-vsix-contents', () => {
             'extension/bin/darwin-arm64/tom_bs', 'extension/bin/darwin-arm64/tomspecs',
             'extension/bin/win32-x64/tom_bs.exe', 'extension/bin/win32-x64/md_export.exe', 'extension/bin/linux-x64/tomspecs',
         ]);
-        const noTools = { buildkit: false, d4rtgen: false, reflectiongenerator: false, testkit: false, typst: false };
+        const noTools = { buildkit: false, d4rtgen: false, reflectiongenerator: false, testkit: false, issuekit: false, typst: false };
         assert.deepEqual(dartBinaryReport(names, 'linux-arm64'), [
             { platform: 'darwin-arm64', binaries: { tom_bs: true, tomspecs: true, md_export: false }, buildTools: noTools }, // eslint-disable-line @typescript-eslint/naming-convention
             { platform: 'linux-arm64', binaries: { tom_bs: false, tomspecs: false, md_export: false }, buildTools: noTools }, // eslint-disable-line @typescript-eslint/naming-convention
@@ -101,19 +101,19 @@ describe('check-vsix-contents', () => {
 
     test('CVX-5: the build tools, per platform', () => {
         const names = new Set([
-            'extension/bin/darwin-arm64/buildkit', 'extension/bin/darwin-arm64/d4rtgen', 'extension/bin/darwin-arm64/reflectiongenerator', 'extension/bin/darwin-arm64/testkit',
+            'extension/bin/darwin-arm64/buildkit', 'extension/bin/darwin-arm64/d4rtgen', 'extension/bin/darwin-arm64/reflectiongenerator', 'extension/bin/darwin-arm64/testkit', 'extension/bin/darwin-arm64/issuekit',
             'extension/bin/win32-x64/buildkit.exe', 'extension/bin/win32-x64/testkit.exe', 'extension/bin/win32-x64/typst.exe',
         ]);
         const report = dartBinaryReport(names, 'darwin-arm64');
         assert.deepEqual(report.map((r) => [r.platform, r.buildTools]), [
-            ['darwin-arm64', { buildkit: true, d4rtgen: true, reflectiongenerator: true, testkit: true, typst: false }],
-            ['win32-x64', { buildkit: true, d4rtgen: false, reflectiongenerator: false, testkit: true, typst: true }],
+            ['darwin-arm64', { buildkit: true, d4rtgen: true, reflectiongenerator: true, testkit: true, issuekit: true, typst: false }],
+            ['win32-x64', { buildkit: true, d4rtgen: false, reflectiongenerator: false, testkit: true, issuekit: false, typst: true }],
         ]);
         const exe = process.platform === 'win32' ? '.exe' : '';
         const r = check('tools.vsix', [...required(), { name: `extension/bin/${HOST}/buildkit${exe}` }]);
         assert.equal(r.status, 0, r.stderr);
         assert.match(r.stdout, /Build tools, the last fallback \(informational\):/);
-        assert.match(r.stdout, new RegExp(`${HOST} \\(this host\\): buildkit ✔, d4rtgen — missing, reflectiongenerator — missing, testkit — missing, typst — missing`));
+        assert.match(r.stdout, new RegExp(`${HOST} \\(this host\\): buildkit ✔, d4rtgen — missing, reflectiongenerator — missing, testkit — missing, issuekit — missing, typst — missing`));
     });
 
     test('CVX-3: a missing required entry fails', () => {

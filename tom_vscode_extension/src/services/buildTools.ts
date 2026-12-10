@@ -4,9 +4,7 @@
  * listing `buildkit :projects`), `d4rtgen` (D4rt bridges), `reflectiongenerator`
  * (reflection code), `testkit` (test runs and baselines, which the TomSpecs
  * process records) and `issuekit` (issues and tests; the `_ai` format migration
- * runs its `:migrate-issues`). `issuekit` is looked up like the others but not
- * bundled yet: a VSIX carries the first four (scripts/binaries-layer.cjs
- * BUILD_TOOLS). They are built by their own repositories into the
+ * runs its `:migrate-issues`). They are built by their own repositories into the
  * binaries layer `tom_binaries/tom/<platform>/`; a VSIX copies them from there
  * into `bin/<platform>/` (scripts/binaries-layer.cjs `tools`), with a
  * `<name>.bundle.json` stamp.

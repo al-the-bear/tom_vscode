@@ -42,12 +42,12 @@
  *   the CV-8 test). Default platforms: the ones the binaries are built for
  *   (DEFAULT_PLATFORMS: darwin-arm64, linux-x64, win32-x64) that the layer has.
  * tools — copy the tom build tools the VSIX bundles as the last fallback
- *   (BUILD_TOOLS: buildkit, d4rtgen, reflectiongenerator, testkit;
+ *   (BUILD_TOOLS: buildkit, d4rtgen, reflectiongenerator, testkit, issuekit;
  *   src/services/buildTools.ts) from the layer into bin/<platform>/, each with
  *   a `<name>.bundle.json` stamp: the file, its size and sha256, and the layer
  *   commit that last changed it (.vscodeignore keeps the stamps out of the
  *   VSIX). They are built by their own repositories (tom_build_kit,
- *   tom_d4rt_generator, tom_reflection_generator, tom_test_kit), not here, so
+ *   tom_d4rt_generator, tom_reflection_generator, tom_test_kit, tom_issue_kit), not here, so
  *   every VSIX — from source or from the layer — takes them from the layer.
  *   The same way it copies the external tools (EXTERNAL_TOOLS: typst, the PDF
  *   engine md_export runs), which nobody here builds: `typst` puts them into
@@ -118,7 +118,7 @@ const BINARIES = ['tom_bs', ...CLITOOL_BINARIES, ...OPTIONAL_BINARIES];
 const MD_EXPORT_STAMP = mdExport.MD_EXPORT_STAMP;
 const TOM_BS_STAMP = 'tom_bs.build.json';
 /** The tom build tools a VSIX bundles from the layer as the last fallback (src/services/buildTools.ts BUILD_TOOLS). */
-const BUILD_TOOLS = ['buildkit', 'd4rtgen', 'reflectiongenerator', 'testkit'];
+const BUILD_TOOLS = ['buildkit', 'd4rtgen', 'reflectiongenerator', 'testkit', 'issuekit'];
 /** Tools nobody here builds, put into the layer from their official releases (`typst <version>`) and bundled like the build tools. */
 const EXTERNAL_TOOLS = ['typst'];
 /** The release assets of an external tool per platform: Typst's archive names on github.com/typst/typst. */

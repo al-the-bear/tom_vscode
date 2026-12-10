@@ -66,7 +66,7 @@ export function migrationSummaryLines(output: string): string[] {
 /** Why a run did not migrate, for the note. */
 function failureNote(r: IssuekitRunResult, dryRun: boolean): string {
     const tail = ' issuekit runs the migration itself before its first command that works on issues.';
-    if (r.missing) { return `issuekit was not found (bridge.executables.issuekit, the binaries layer, $TOM_BINARY_PATH, PATH): the old issues are not migrated yet.${tail}`; }
+    if (r.missing) { return `issuekit was not found (bridge.executables.issuekit, the binaries layer, $TOM_BINARY_PATH, PATH, the bundled copy): the old issues are not migrated yet.${tail}`; }
     const last = migrationSummaryLines(r.output).join(' ').slice(0, 400) || 'no output';
     const token = /token/i.test(r.output) ? ' It needs a GitHub token (issuekit: github_auth: of buildkit_master.yaml).' : '';
     return `issuekit :migrate-issues${dryRun ? ' --dry-run' : ''} did not run: ${last}.${token}${tail}`;
