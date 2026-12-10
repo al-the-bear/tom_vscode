@@ -61,7 +61,7 @@ function edits(text: string, list: Edit[], loose = false): string {
 const data = (text: string): Json => model.prerequisitesEditState(text, SCHEMA).data;
 
 describe('the prerequisites.yaml editor', () => {
-    test('PE-1: a file built with the edits alone; comments and key order kept', () => {
+    test('PRED-1: a file built with the edits alone; comments and key order kept', () => {
         let text = format.prerequisitesSkeleton('app');
         text = text.replace('    secrets: []', '    # The keys the app reads.\n    secrets: []');
         const S = ['sections', 0];
@@ -113,7 +113,7 @@ describe('the prerequisites.yaml editor', () => {
         assert.deepEqual(comments(changed), comments(own));
     });
 
-    test('PE-2: the rules of the edits', () => {
+    test('PRED-2: the rules of the edits', () => {
         const base = edits(format.prerequisitesSkeleton('app'), [{ op: 'add', path: ['sections', 0, 'secrets'], kind: 'secret' }]);
         const S = ['sections', 0, 'secrets', 0];
         // An empty field is removed; required true is the default, false is written.
@@ -141,7 +141,7 @@ describe('the prerequisites.yaml editor', () => {
         assert.throws(() => model.applyPrerequisitesEdit('a: [', { op: 'add', path: ['sections'], kind: 'section' }), /not YAML/);
     });
 
-    test('PE-3: the page\'s state', () => {
+    test('PRED-3: the page\'s state', () => {
         const bad = model.prerequisitesEditState('formatVersion: 2\nsections:\n  - id: a\n    title: A\n    tools:\n      - id: t\n        title: T\n', SCHEMA);
         assert.equal(bad.readOnlyReason, undefined);
         assert.deepEqual(bad.problems.map((p) => [p.source, p.path]), [['format', 'formatVersion'], ['format', 'sections.0.tools.0'], ['schema', 'formatVersion'], ['schema', 'sections.0.tools.0']]);
@@ -156,7 +156,7 @@ describe('the prerequisites.yaml editor', () => {
         assert.match(help.tool.command, /PATH/);
     });
 
-    test('PE-4: the host', async () => {
+    test('PRED-4: the host', async () => {
         const text = format.prerequisitesSkeleton('app');
         fs.writeFileSync(FILE, text);
         const doc = fakeTextDocument(FILE, text);
@@ -183,7 +183,7 @@ describe('the prerequisites.yaml editor', () => {
         assert.deepEqual([(call[1] as { fsPath: string }).fsPath, call[2]], [FILE, 'tomAi.prerequisitesEditor']);
     });
 
-    test('PE-5: never a value', () => {
+    test('PRED-5: never a value', () => {
         // Every field the page can write is one of the schema's; none of them is a value.
         const schema = JSON.parse(fs.readFileSync(SCHEMA, 'utf8'));
         const fields = new Set(Object.values(schema.$defs as Record<string, { properties: Record<string, unknown> }>).flatMap((d) => Object.keys(d.properties)));

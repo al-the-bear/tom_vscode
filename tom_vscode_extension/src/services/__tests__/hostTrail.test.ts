@@ -58,7 +58,7 @@ function turn(n: number, over: Partial<HostTrailTurn> = {}): HostTrailTurn {
 }
 
 describe('the host trail', () => {
-    test('HT-1: the block format round-trips', () => {
+    test('HOTR-1: the block format round-trips', () => {
         const tricky: HostTrailTurn = turn(1, {
             session: 'walk@chg1',
             profile: 'p--x',
@@ -75,7 +75,7 @@ describe('the host trail', () => {
         assert.doesNotMatch(text.split('\n')[0], /p--x/, 'no "--" inside the header comment');
     });
 
-    test('HT-2: a damaged block is skipped', () => {
+    test('HOTR-2: a damaged block is skipped', () => {
         const a = formatHostTrailTurn(turn(1));
         const cut = formatHostTrailTurn(turn(2)).replace('<!--tom-trail-end-->\n', '');
         const badHead = formatHostTrailTurn(turn(3)).replace(/^<!--tom-trail-turn \{/, '<!--tom-trail-turn {broken');
@@ -84,7 +84,7 @@ describe('the host trail', () => {
         assert.deepEqual(parseHostTrail(''), []);
     });
 
-    test('HT-3: append, read, every host, a session\'s view', () => {
+    test('HOTR-3: append, read, every host, a session\'s view', () => {
         const { root, quest } = sandbox();
         appendHostTrailTurn(quest, turn(1), 2000);
         appendHostTrailTurn(quest, turn(2, { session: 'review' }), 2000);
@@ -103,7 +103,7 @@ describe('the host trail', () => {
         fs.rmSync(root, { recursive: true, force: true });
     });
 
-    test('HT-4: the limit trims covered turns only', () => {
+    test('HOTR-4: the limit trims covered turns only', () => {
         const { root, quest } = sandbox();
         for (let n = 1; n <= 6; n++) { appendHostTrailTurn(quest, turn(n), 4); }
         assert.equal(readHostTrail(quest, 'mbp').length, 6, 'no watermark: nothing goes');
@@ -121,7 +121,7 @@ describe('the host trail', () => {
         fs.rmSync(root, { recursive: true, force: true });
     });
 
-    test('HT-5: a turn in flight', () => {
+    test('HOTR-5: a turn in flight', () => {
         const { root, quest } = sandbox();
         const off = new Set(['quiet']);
         const opts = { maxEntries: 2000, contributes: (_q: string, s: string) => !off.has(s) };
@@ -141,7 +141,7 @@ describe('the host trail', () => {
         fs.rmSync(root, { recursive: true, force: true });
     });
 
-    test('HT-7: newest turns and a turn by its id (the scripting API\'s trail operations)', () => {
+    test('HOTR-7: newest turns and a turn by its id (the scripting API\'s trail operations)', () => {
         const { root, quest } = sandbox();
         for (let n = 1; n <= 4; n++) { appendHostTrailTurn(quest, turn(n), 2000); }
         appendHostTrailTurn(quest, turn(9, { id: 'other-9', host: 'bomber' }), 2000);

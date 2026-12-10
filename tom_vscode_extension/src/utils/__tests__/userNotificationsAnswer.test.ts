@@ -46,7 +46,7 @@ function ev(type: NotificationType, sec: number, extra: Partial<NotificationEven
 const todo = (id: string, status?: { old?: string; new?: string }, quest = 'webwork') => ({ id, quest, title: `Title ${id}`, fields: status ? [{ field: 'status', ...status }] : [] });
 
 describe('USER NOTIFICATIONS: decisions and answering', () => {
-    test('UA-1: decision rows from the todo events', () => {
+    test('UNA-1: decision rows from the todo events', () => {
         const events = [
             ev('todoCreated', 0, { todo: todo('a1', { new: 'decision-needed' }) }),
             ev('todoCreated', 10, { todo: todo('b1', { new: 'not-started' }) }),
@@ -77,7 +77,7 @@ describe('USER NOTIFICATIONS: decisions and answering', () => {
         assert.equal(hidden.length, 3, 'a dismissed decision row stays hidden');
     });
 
-    test('UA-2: continue the queue it held', () => {
+    test('UNA-2: continue the queue it held', () => {
         const events = [
             ev('todoChanged', 0, { todo: todo('w3', { old: 'not-started', new: 'decision-needed' }) }),
             ev('queueHolding', 5, { windowId: 'wq', quest: 'webwork', run: 'redesign', todo: todo('w3'), user: { kind: 'decision-needed', title: 'Queue item decision-needed: "walk"', queueItemId: 'item-9' } }),
@@ -91,7 +91,7 @@ describe('USER NOTIFICATIONS: decisions and answering', () => {
         assert.equal(rows.find((r) => r.todo!.id === 'x1')!.continueQueue, undefined, 'no queue waited for x1');
     });
 
-    test('UA-3: the hold event names the todo', () => {
+    test('UNA-3: the hold event names the todo', () => {
         const d = queueHoldingDraft({ id: 'i1', status: 'decision-needed', run: 'r', preview: 'walk', decisionTodo: { quest: 'webwork', id: 'w3' } }, 'decision-needed');
         assert.deepEqual(d.todo, { id: 'w3', quest: 'webwork', fields: [] });
         assert.equal(queueHoldingDraft({ id: 'i1', status: 'error', run: 'r', preview: 'x', error: 'boom' }, 'error').todo, undefined);
@@ -99,7 +99,7 @@ describe('USER NOTIFICATIONS: decisions and answering', () => {
         assert.match(mgr, /const decisionTodo = i\.status === 'decision-needed' \? this\._decisionTodoOf\(i\) : undefined;/);
     });
 
-    test('UA-4: the request channel', () => {
+    test('UNA-4: the request channel', () => {
         const root = path.join(SANDBOX, 'windows');
         configureWindowRequests(root, 'owner');
         publishInteractions([
@@ -124,7 +124,7 @@ describe('USER NOTIFICATIONS: decisions and answering', () => {
         assert.equal(takeWindowRequests(handlers), 0, 'taken once');
     });
 
-    test('UA-6: the page', (t) => {
+    test('UNA-6: the page', (t) => {
         const dom = new JSDOM(src('media', 'userNotifications', 'index.html').replace(/<script[\s\S]*?<\/script>/g, ''), { runScripts: 'outside-only' });
         const w = dom.window as Json;
         t.after(() => w.close());
@@ -153,7 +153,7 @@ describe('USER NOTIFICATIONS: decisions and answering', () => {
         assert.equal(row('open1').querySelector('[data-continue]'), null);
     });
 
-    test('UA-7: the host', () => {
+    test('UNA-7: the host', () => {
         const host = src('src', 'handlers', 'userNotifications-handler.ts');
         assert.match(host, /if \(row\.todo\) \{[\s\S]{0,200}executeCommand<boolean>\(TODO_REVEAL_COMMAND, \{ quest: row\.todo\.quest, id: row\.todo\.id \}\)/);
         assert.match(host, /if \(row\.windowId === me\) \{\s*return await openAskOfRow\(row, me\)/);
@@ -169,7 +169,7 @@ describe('USER NOTIFICATIONS: decisions and answering', () => {
         assert.match(ext, /\(\) => \{ refreshUserNotifications\(\); refreshQaPage\(\); \}/);
     });
 
-    test('UA-8: a checkpoint of the queue (vscimpb188): Continue on the open row', (t) => {
+    test('UNA-8: a checkpoint of the queue (vscimpb188): Continue on the open row', (t) => {
         const dom = new JSDOM(src('media', 'userNotifications', 'index.html').replace(/<script[\s\S]*?<\/script>/g, ''), { runScripts: 'outside-only' });
         const w = dom.window as Json;
         t.after(() => w.close());

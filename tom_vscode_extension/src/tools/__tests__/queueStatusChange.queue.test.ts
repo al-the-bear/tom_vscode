@@ -84,7 +84,7 @@ const find = (id: string) => queue().items.find((i) => i.id === id)!;
 const ids = (run: string): string[] => queue().items.filter((i) => (i.run || 'default') === run).map((i) => i.id);
 
 describe('a queue item\'s status and place set by hand', () => {
-    test('QS-1: the rules', () => {
+    test('QSCQ-1: the rules', () => {
         const of = (s: string): string[] => queueStatusChoices(s).map((c) => c.status);
         for (const s of ['error', 'waiting', 'retry', 'sending', 'interrupted', 'todo-blocked', 'decision-needed']) {
             assert.deepEqual(of(s), ['pending', 'staged', 'sent'], s);
@@ -110,7 +110,7 @@ describe('a queue item\'s status and place set by hand', () => {
         assert.equal(laneInsertIndex(lane, 'empty', 'top'), 4, 'a run without items: the end');
     });
 
-    test('QS-2: the status on a real queue', async () => {
+    test('QSCQ-2: the status on a real queue', async () => {
         clear();
         for (const r of ['s1']) { queue().setRunQueueSettings(r, { autoSend: false, defaultTransport: 'anthropic' }); }
         const make = async (text: string) => queue().enqueue({ originalText: text, transport: 'anthropic', deferSend: true, run: 's1' } as never);
@@ -144,7 +144,7 @@ describe('a queue item\'s status and place set by hand', () => {
         clear();
     });
 
-    test('QS-3: a move', async () => {
+    test('QSCQ-3: a move', async () => {
         clear();
         for (const r of ['m1', 'm2']) { queue().setRunQueueSettings(r, { autoSend: false, defaultTransport: 'anthropic' }); }
         const make = async (text: string, run: string, extra: Record<string, unknown> = {}) =>

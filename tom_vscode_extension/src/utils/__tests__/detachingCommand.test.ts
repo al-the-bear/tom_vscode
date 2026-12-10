@@ -19,7 +19,7 @@ import { DETACHING_REFUSAL, detachingCommandReason, detachingRefusalMessage } fr
 import { QUEUE_RUN_DISALLOWED_BUILT_INS, queueRunTools, refuseDetachingBash, withDetachGuard } from '../agentSdkQueueRun.js';
 
 describe('detaching Bash commands', () => {
-    test('DC-1: refused', () => {
+    test('DECO-1: refused', () => {
         const refused: Array<[string, RegExp]> = [
             ['npm run build &', /`&`/],
             ['./server.sh & sleep 1; echo up', /`&`/],
@@ -43,7 +43,7 @@ describe('detaching Bash commands', () => {
         }
     });
 
-    test('DC-2: passing', () => {
+    test('DECO-2: passing', () => {
         const passing = [
             'a && b',
             'cmd 2>&1',
@@ -67,12 +67,12 @@ describe('detaching Bash commands', () => {
         }
     });
 
-    test('DC-3: the refusal', () => {
+    test('DECO-3: the refusal', () => {
         assert.equal(DETACHING_REFUSAL, 'start it with run_in_background instead — the queue waits for it');
         assert.match(detachingRefusalMessage('`nohup`'), /keep running after its call ends \(`nohup`\).*start it with run_in_background instead — the queue waits for it\./);
     });
 
-    test('DC-4: the PreToolUse callback and the hook map', async () => {
+    test('DECO-4: the PreToolUse callback and the hook map', async () => {
         const signal = new AbortController().signal;
         const denied = await refuseDetachingBash({ tool_name: 'Bash', tool_input: { command: 'nohup ./x &' } }, 'tu1', { signal });
         const out = denied.hookSpecificOutput as { hookEventName: string; permissionDecision: string; permissionDecisionReason: string };
@@ -90,7 +90,7 @@ describe('detaching Bash commands', () => {
         assert.deepEqual(withDetachGuard({}).PreToolUse.map((e) => e.matcher), ['Bash']);
     });
 
-    test('DC-5: what a queue run offers', () => {
+    test('DECO-5: what a queue run offers', () => {
         const tools = [{ name: 'tomAi_runCommandStream' }, { name: 'tomAi_readCommandOutput' }, { name: 'tomAi_killCommand' }, { name: 'tomAi_readFile' }];
         assert.deepEqual(queueRunTools(tools).map((t) => t.name), ['tomAi_readCommandOutput', 'tomAi_killCommand', 'tomAi_readFile']);
         assert.deepEqual(QUEUE_RUN_DISALLOWED_BUILT_INS, ['Monitor']);

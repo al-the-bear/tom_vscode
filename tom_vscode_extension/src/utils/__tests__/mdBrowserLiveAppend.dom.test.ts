@@ -79,7 +79,7 @@ const TOOL = [
 const START = `<!-- tom-ai live-trail -->\n\n${PROMPT(1)}`;
 
 describe('MD Browser live mode: only the appended part is rendered', () => {
-    test('LA-1: the file grew — earlier nodes kept, the result equals a full render', () => {
+    test('MBLA-1: the file grew — earlier nodes kept, the result equals a full render', () => {
         const w = setup();
         show(w, START);
         const firstBefore = blocks(w)[0];
@@ -90,7 +90,7 @@ describe('MD Browser live mode: only the appended part is rendered', () => {
         assert.match(w.document.getElementById('contentArea').textContent, /b\.md/, 'the details group is rendered');
     });
 
-    test('LA-2: the last paragraph grew', () => {
+    test('MBLA-2: the last paragraph grew', () => {
         const w = setup();
         const streaming = `${START}### 💬 assistant\n\nPart one`;
         show(w, streaming);
@@ -102,7 +102,7 @@ describe('MD Browser live mode: only the appended part is rendered', () => {
         assert.deepEqual(shape(w), fullRender(grown));
     });
 
-    test('LA-3: the start cut, or a change further up — a full render', () => {
+    test('MBLA-3: the start cut, or a change further up — a full render', () => {
         const w = setup();
         const long = `${START}${TOOL}${PROMPT(2)}`;
         show(w, long);
@@ -118,7 +118,7 @@ describe('MD Browser live mode: only the appended part is rendered', () => {
         assert.deepEqual(shape(w), fullRender(changed));
     });
 
-    test('LA-4: not in live mode — a full render', () => {
+    test('MBLA-4: not in live mode — a full render', () => {
         const w = setup();
         show(w, START, false);
         const first = blocks(w)[0];
@@ -126,7 +126,7 @@ describe('MD Browser live mode: only the appended part is rendered', () => {
         assert.notEqual(blocks(w)[0], first);
     });
 
-    test('LA-5: a folded section stays folded', () => {
+    test('MBLA-5: a folded section stays folded', () => {
         const w = setup();
         show(w, `${START}${TOOL}`);
         const heading = [...w.document.querySelectorAll('#contentArea h2')].find((h: Win) => /PROMPT 20261111/.test(h.textContent));

@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { ownAccountRepoIds } from '../accountRepos.js';
 
 describe('the account\'s own repos', () => {
-    test('MR-1: owned and not forked', async () => {
+    test('ACRE-1: owned and not forked', async () => {
         const forks = new Set(['al-the-bear/tom_flutter_inappwebview']);
         const asked: string[] = [];
         const ids = await ownAccountRepoIds(
@@ -24,7 +24,7 @@ describe('the account\'s own repos', () => {
         assert.deepEqual(asked, ['al-the-bear/tom_vscode', 'Al-The-Bear/tom_d4rt', 'al-the-bear/tom_flutter_inappwebview'], 'only the account\'s repos are looked up');
     });
 
-    test('MR-2: unknown fork flag, no login', async () => {
+    test('ACRE-2: unknown fork flag, no login', async () => {
         assert.deepEqual(await ownAccountRepoIds(['me/a', 'me/b'], 'me', async (id) => { if (id === 'me/a') { throw new Error('403'); } return false; }), ['me/a', 'me/b']);
         assert.deepEqual(await ownAccountRepoIds(['me/a'], '  ', async () => false), []);
     });

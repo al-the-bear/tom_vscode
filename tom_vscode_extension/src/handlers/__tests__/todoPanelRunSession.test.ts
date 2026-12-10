@@ -204,7 +204,7 @@ describe('the todo panel\'s queue-target flow', () => {
         assert.equal(tryBeginAnthropicSend('chat'), true);
     });
 
-    test('QF-1: quest → run → free session; end / top / next is the switch', async () => {
+    test('TPRS-1: quest → run → free session; end / top / next is the switch', async () => {
         const { webview } = view();
         picks.length = 0;
         enqueued.length = 0;
@@ -224,7 +224,7 @@ describe('the todo panel\'s queue-target flow', () => {
         assert.match(infos().at(-1)!, /Queued todo a1 — quest q1, run r2, session work@r2, next in the queue\./);
     });
 
-    test('QF-2: "Last: …" first, the last choices preselected', async () => {
+    test('TPRS-2: "Last: …" first, the last choices preselected', async () => {
         const { webview } = view();
         picks.length = 0;
         enqueued.length = 0;
@@ -249,7 +249,7 @@ describe('the todo panel\'s queue-target flow', () => {
         assert.equal(enqueued.at(-1).deferSend, true, 'the end: staged, as before');
     });
 
-    test('QF-3: Escape at any step', async () => {
+    test('TPRS-3: Escape at any step', async () => {
         const { webview } = view();
         for (let step = 0; step < 3; step++) {
             enqueued.length = 0;
@@ -260,7 +260,7 @@ describe('the todo panel\'s queue-target flow', () => {
         }
     });
 
-    test('QF-4: another quest, through its window\'s inbox', async () => {
+    test('TPRS-4: another quest, through its window\'s inbox', async () => {
         const { webview } = view();
         picks.length = 0;
         enqueued.length = 0;
@@ -301,7 +301,7 @@ describe('the todo panel\'s queue-target flow', () => {
         assert.deepEqual(inbox().filter((i) => i.position === 'top').map((i) => [i['todo-id-pattern'], i.session]), [['a1', 'other']]);
     });
 
-    test('QF-5: TODO / GROUP items, the walk, the stack', async () => {
+    test('TPRS-5: TODO / GROUP items, the walk, the stack', async () => {
         const { webview } = view();
         enqueued.length = 0;
         processPicks.length = 0;
@@ -367,7 +367,7 @@ describe('the todo panel\'s queue-target flow', () => {
         assert.deepEqual([enqueued[0].todoIdPattern, enqueued[0].template, enqueued[0].transport, enqueued[0].run], ['a2', 'execute-todo', 'anthropic', 'r2']);
     });
 
-    test('QF-6: direct sends ask for a free session', async () => {
+    test('TPRS-6: direct sends ask for a free session', async () => {
         const { webview } = view();
         picks.length = 0;
         sends.length = 0;
@@ -396,7 +396,7 @@ describe('the todo panel\'s queue-target flow', () => {
         assert.equal(sends.length, 3);
     });
 
-    test('QF-7: no run and no session in the panel', async () => {
+    test('TPRS-7: no run and no session in the panel', async () => {
         const { webview, posted } = view();
         await send(webview, { type: 'qtGetDoneNotification' });
         assert.deepEqual(posted.filter((m) => m.type === 'qtDoneNotification'), [{ type: 'qtDoneNotification', on: false, available: false }],
@@ -434,7 +434,7 @@ describe('the todo panel\'s queue-target flow', () => {
         assert.doesNotMatch(host, /case 'qtPickSession'|case 'qtSetRun'|case 'qtGetRunSession'|todoPanelSelectionNow|todoPanelQueueTarget/);
     });
 
-    test('QF-9: the default queue buttons', async () => {
+    test('TPRS-9: the default queue buttons', async () => {
         const { webview } = view();
         picks.length = 0;
         enqueued.length = 0;
@@ -452,7 +452,7 @@ describe('the todo panel\'s queue-target flow', () => {
         assert.equal(picks.length, 1, 'the quest asked');
     });
 
-    test('QF-10: the queue-place switch and the Fresh toggle, the group buttons', async () => {
+    test('TPRS-10: the queue-place switch and the Fresh toggle, the group buttons', async () => {
         const { webview, posted } = view();
         const toggles = (): Json => posted.filter((m) => m.type === 'qtQueueToggles').at(-1);
         await send(webview, { type: 'qtGetDoneNotification' });
@@ -509,7 +509,7 @@ describe('the todo panel\'s queue-target flow', () => {
         assert.equal(sends[1].session, 'work', 'off: the session itself');
     });
 
-    test('QF-8: a Send as another run', () => {
+    test('TPRS-8: a Send as another run', () => {
         assert.equal(store().createRun('r3', 'design', 'user', false).ok, true);
         assert.equal((store().withRun('r3', () => store().apply({ process: 'design', phase: 'p1', step: 'build' }, 'user')) as Json).ok, true);
         const position = router.processRunFor('r3');

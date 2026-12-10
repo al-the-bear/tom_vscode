@@ -101,7 +101,7 @@ function params(opts: { resume?: string; retry?: boolean; stale: string[]; retri
 
 describe('a resumed session that no longer exists', () => {
     for (const retry of [false, true]) {
-        test(`SS-1: recovered on a fresh session (${retry ? 'with' : 'without'} retries configured)`, async () => {
+        test(`AGSDST-1: recovered on a fresh session (${retry ? 'with' : 'without'} retries configured)`, async () => {
             const { sdk, calls } = fakeSdk([notFound, answered]);
             __setAgentSdkForTests(sdk as never);
             const stale: string[] = [];
@@ -117,7 +117,7 @@ describe('a resumed session that no longer exists', () => {
         });
     }
 
-    test('SS-2: once only', async () => {
+    test('AGSDST-2: once only', async () => {
         const { sdk, calls } = fakeSdk([notFound, notFound]);
         __setAgentSdkForTests(sdk as never);
         const stale: string[] = [];
@@ -126,7 +126,7 @@ describe('a resumed session that no longer exists', () => {
         assert.deepEqual(stale, [STALE]);
     });
 
-    test('SS-3: nothing to recover without a resume', async () => {
+    test('AGSDST-3: nothing to recover without a resume', async () => {
         const { sdk, calls } = fakeSdk([notFound, answered]);
         __setAgentSdkForTests(sdk as never);
         const stale: string[] = [];
@@ -135,7 +135,7 @@ describe('a resumed session that no longer exists', () => {
         assert.deepEqual(stale, []);
     });
 
-    test('SS-4: the store forgets the id', () => {
+    test('AGSDST-4: the store forgets the id', () => {
         const folder = fs.mkdtempSync(path.join(tmpRoot, 'sessions-'));
         saveSessionId(folder, 'default', STALE, 'claude-test');
         saveSessionId(folder, 'walk', STALE, undefined, 'iteration-1');
@@ -147,12 +147,12 @@ describe('a resumed session that no longer exists', () => {
         assert.deepEqual(forgetSessionId(folder, 'unknown'), []);
     });
 
-    test('SS-5: the wording', () => {
+    test('AGSDST-5: the wording', () => {
         assert.equal(isUnknownSessionError(`Agent SDK failed: error_during_execution — ${NOT_FOUND} (Claude Code returned an error result: ${NOT_FOUND})`), true);
         assert.equal(isUnknownSessionError('overloaded'), false);
     });
 
-    test('SS-6: the handler forgets the id where it is stored', () => {
+    test('AGSDST-6: the handler forgets the id where it is stored', () => {
         const handler = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'src', 'handlers', 'anthropic-handler.ts'), 'utf8');
         assert.match(handler, /useSdkManagedContinuity \? \{\s*onStaleSession: \(sid: string\) => \{\s*const reset = forgetSessionId\(TwoTierMemoryService\.instance\.agentSdkSessionsFolder\(quest\), sid\);/);
     });

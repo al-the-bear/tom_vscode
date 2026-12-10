@@ -138,7 +138,7 @@ function queueFileText(id: string): string {
 }
 
 describe('a queue item and its background wait', () => {
-    test('QB-1: the item\'s limit reaches the send', async () => {
+    test('QBWQ-1: the item\'s limit reaches the send', async () => {
         queue().setDefaultTransport('anthropic', 'sdk');
         const plain = await queue().enqueue({ originalText: 'plain', transport: 'anthropic', anthropicProfileId: 'sdk', deferSend: true, initialStatus: 'staged' } as never);
         const limited = await queue().enqueue({ originalText: 'limited', transport: 'anthropic', anthropicProfileId: 'sdk', backgroundWaitLimitMinutes: 30, deferSend: true, initialStatus: 'staged' } as never);
@@ -161,7 +161,7 @@ describe('a queue item and its background wait', () => {
         assert.equal(queue().updateItemRepetition(plain.id, { backgroundWaitLimitMinutes: -1 }), false, 'a sent item is not editable');
     });
 
-    test('QB-2: the waiting state is kept, persisted and cleared', async () => {
+    test('QBWQ-2: the waiting state is kept, persisted and cleared', async () => {
         sends.length = 0;
         const item: QueuedPrompt = await queue().enqueue({ originalText: 'waits', transport: 'anthropic', anthropicProfileId: 'sdk', deferSend: true, initialStatus: 'staged' } as never);
         void queue().sendNow(item.id);
@@ -181,7 +181,7 @@ describe('a queue item and its background wait', () => {
         assert.equal(queue().backgroundWaitOf(item.id), undefined, 'cleared when the stage ended');
     });
 
-    test('QB-3: each button reaches the waiting turn', async () => {
+    test('QBWQ-3: each button reaches the waiting turn', async () => {
         sends.length = 0;
         const item: QueuedPrompt = await queue().enqueue({ originalText: 'buttons', transport: 'anthropic', anthropicProfileId: 'sdk', deferSend: true, initialStatus: 'staged' } as never);
         void queue().sendNow(item.id);
@@ -203,7 +203,7 @@ describe('a queue item and its background wait', () => {
         assert.equal(queue().stopBackgroundWait(item.id), false, 'after the stage: nothing to stop');
     });
 
-    test('QB-4: a turn that left background work running is flagged', async () => {
+    test('QBWQ-4: a turn that left background work running is flagged', async () => {
         sends.length = 0;
         const item: QueuedPrompt = await queue().enqueue({ originalText: 'repeated', repeatCount: 2, transport: 'anthropic', anthropicProfileId: 'sdk', deferSend: true, initialStatus: 'staged' } as never);
         // Auto-send on: the second repetition goes out after the first (off, it would hold at the pause gate).
@@ -227,7 +227,7 @@ describe('a queue item and its background wait', () => {
         queue().autoSendEnabled = false;
     });
 
-    test('QB-5: Continue on a waiting item', async () => {
+    test('QBWQ-5: Continue on a waiting item', async () => {
         sends.length = 0;
         const shown: unknown[][] = [];
         let pick: string | undefined;
@@ -254,7 +254,7 @@ describe('a queue item and its background wait', () => {
         }
     });
 
-    test('QB-6: a message from the item reaches the waiting turn (vscimpb173)', async () => {
+    test('QBWQ-6: a message from the item reaches the waiting turn (vscimpb173)', async () => {
         sends.length = 0;
         const item: QueuedPrompt = await queue().enqueue({ originalText: 'write to me', transport: 'anthropic', anthropicProfileId: 'sdk', deferSend: true, initialStatus: 'staged' } as never);
         void queue().sendNow(item.id);

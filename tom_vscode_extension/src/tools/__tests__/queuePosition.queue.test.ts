@@ -86,7 +86,7 @@ const order = (): string[] => queue().items.map((i) => i.originalText);
 const clear = (): void => { for (const i of [...queue().items]) { queue().remove(i.id); } };
 
 describe('the queue-position rule in the manager and confirmNeeded in the tools', () => {
-    test('QPM-1: a turn\'s own items go right after it', async () => {
+    test('QPQ-1: a turn\'s own items go right after it', async () => {
         clear();
         queue().autoSendEnabled = false;
         const a = await queue().enqueue({ originalText: 'a', run: 'default', deferSend: true });
@@ -107,7 +107,7 @@ describe('the queue-position rule in the manager and confirmNeeded in the tools'
         assert.equal(order()[0], 'p', 'an explicit position wins');
     });
 
-    test('QPM-2: tomAi_addQueueItem answers confirmNeeded', async () => {
+    test('QPQ-2: tomAi_addQueueItem answers confirmNeeded', async () => {
         clear();
         let caller = { quest: QUEST, run: 'default' };
         const access = {
@@ -129,7 +129,7 @@ describe('the queue-position rule in the manager and confirmNeeded in the tools'
         assert.equal(JSON.parse(await addQueueItemImpl(access, { text: 'plain', run: 'default' })).ok, true);
     });
 
-    test('QPM-3: tomAi_sendItemToQuest answers confirmNeeded', async () => {
+    test('QPQ-3: tomAi_sendItemToQuest answers confirmNeeded', async () => {
         const delivered: Json[] = [];
         const access: QuestSendAccess = {
             currentQuest: () => QUEST,

@@ -46,7 +46,7 @@ function sandbox(): { ai: string; folder: string } {
 const run = (ai: string, apply: boolean) => migrateAiFormats({ aiRoot: ai, hostSlug: 'host1', apply, merge: () => undefined, quests: [] });
 
 describe('aspect files (format version 10)', () => {
-    test('AF-1: the text', () => {
+    test('AFM-1: the text', () => {
         const { text, changed } = aspectDefinitionText(LEGACY);
         assert.equal(text, LEGACY
             .replace('aspect-guideline-section.schema.json', 'aspect-guideline.schema.json')
@@ -60,7 +60,7 @@ describe('aspect files (format version 10)', () => {
         assert.throws(() => aspectDefinitionText('name: [unclosed\n'));
     });
 
-    test('AF-2: on a sandbox _ai', () => {
+    test('AFM-2: on a sandbox _ai', () => {
         const { ai, folder } = sandbox();
         try {
             assert.ok(AI_FORMAT_VERSION >= 10);
@@ -85,7 +85,7 @@ describe('aspect files (format version 10)', () => {
         }
     });
 
-    test('AF-3: both files', () => {
+    test('AFM-3: both files', () => {
         const { ai, folder } = sandbox();
         try {
             fs.writeFileSync(path.join(folder, DEFINITION_FILE), 'name: Mine\n');

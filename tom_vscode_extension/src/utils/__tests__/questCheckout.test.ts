@@ -96,7 +96,7 @@ const filesOn = (bare: string, branch: string): string[] => gitSync(['ls-tree', 
 const config = (dir: string, key: string): string => gitSync(['config', '--get', key], dir).trim();
 
 describe('New quest and Add an existing quest', () => {
-    test('QC-1: the quest rules', () => {
+    test('QUCH-1: the quest rules', () => {
         assert.deepEqual(questRuleLines('# c\nquests/*/a.md merge=x\n  quests/*/history/**/live-trail.md\nqueue/\n'), ['a.md merge=x', 'history/**/live-trail.md']);
         const ai = fixtureAi('rules');
         const [attrs, ignore] = questRulesFiles(ai);
@@ -107,7 +107,7 @@ describe('New quest and Add an existing quest', () => {
         assert.match(ignore.content, /\nquest_keeper\.\*\.md\nhistory\/\*\/sessions\/\n$/);
     });
 
-    test('QC-2: new folder quest', async () => {
+    test('QUCH-2: new folder quest', async () => {
         const ai = fixtureAi('folder');
         const r = await newFolderQuest(ai, { id: 'fresh', name: 'Fresh', workspace: 'ws', date: new Date(2026, 10, 30) });
         assert.ok(fs.existsSync(path.join(ai, 'quests', 'fresh', 'overview.fresh.md')));
@@ -129,7 +129,7 @@ describe('New quest and Add an existing quest', () => {
         fs.rmSync(path.join(ai, 'quest_repos', 'bad.quest.yaml'));
     });
 
-    test('QC-3: new single-quest repo on an existing repository', async () => {
+    test('QUCH-3: new single-quest repo on an existing repository', async () => {
         const ai = fixtureAi('repo');
         const url = remote('quest_alpha');
         const r = await newRepoQuest(ai, { id: 'alpha', name: 'Alpha', url, workspace: 'ws', date: new Date(2026, 10, 30) }, runners);
@@ -153,7 +153,7 @@ describe('New quest and Add an existing quest', () => {
         assert.ok(!filesOn(url, 'beta').some((f) => f.includes('alpha')), 'nothing of main on the new branch');
     });
 
-    test('QC-4: new single-quest repo on a new GitHub repository', async () => {
+    test('QUCH-4: new single-quest repo on a new GitHub repository', async () => {
         const ai = fixtureAi('github');
         assert.equal(githubOwnerOfUrl('https://github.com/someone/x.git'), 'someone');
         assert.equal(await aiRemoteOwner(ai, runners), 'al-the-bear');
@@ -169,7 +169,7 @@ describe('New quest and Add an existing quest', () => {
         await assert.rejects(newRepoQuest(ai, { id: 'x', name: 'X', create: { owner: 'bad owner', name: 'y' } }, runners), /Not a GitHub repository name/);
     });
 
-    test('QC-5: refusals and failures leave nothing', async () => {
+    test('QUCH-5: refusals and failures leave nothing', async () => {
         const ai = fixtureAi('fail');
         const url = remote('quest_taken');
         await newRepoQuest(ai, { id: 'first', name: 'First', url }, runners);
@@ -187,7 +187,7 @@ describe('New quest and Add an existing quest', () => {
         assert.equal(fs.readFileSync(path.join(ai, '.gitignore'), 'utf8'), ignoreBefore, 'the ignore block untouched');
     });
 
-    test('QC-6: new multi-quest repo quests', async () => {
+    test('QUCH-6: new multi-quest repo quests', async () => {
         const ai = fixtureAi('multi');
         const url = remote('tom_quests');
         const r = await newMultiQuest(ai, { id: 'm1', name: 'M1', repo: 'quests', url, workspace: 'ws' }, runners);
@@ -229,7 +229,7 @@ describe('New quest and Add an existing quest', () => {
         assert.deepEqual(filesOn(path.join(GITHUB, 'al-the-bear', 'tom_quests_gh.git'), 'main'), ['README.md']);
     });
 
-    test('QC-7: add an existing single-quest repo', async () => {
+    test('QUCH-7: add an existing single-quest repo', async () => {
         // The repository: a quest made elsewhere, without the rules files.
         const url = remote('quest_delta');
         const seed = path.join(SANDBOX, 'seed-delta');
@@ -256,7 +256,7 @@ describe('New quest and Add an existing quest', () => {
         assert.ok(fs.readFileSync(path.join(ai, '.gitignore'), 'utf8').includes(`${IGNORE_BLOCK_BEGIN}\nquests/delta/\n`));
     });
 
-    test('QC-8: add from a multi-quest repository', async () => {
+    test('QUCH-8: add from a multi-quest repository', async () => {
         // A multi-quest repository made by another _ai.
         const other = fixtureAi('multi-origin');
         const url = remote('shared_quests');

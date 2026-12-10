@@ -31,7 +31,7 @@ const at = (y: number, mo: number, d: number, h = 0, mi = 0): string => formatRe
 const local = (y: number, mo: number, d: number, h = 0, mi = 0): Date => new Date(y, mo - 1, d, h, mi);
 
 describe('todo reminders: the remind schedule', () => {
-    test('RM-1: the first moment of each rule form', () => {
+    test('TORE-1: the first moment of each rule form', () => {
         const now = local(2026, 11, 19, 10, 30); // a Thursday
         const cases: Array<[TodoRepeat, string]> = [
             [{ rule: 'daily', time: '09:00' }, at(2026, 11, 20, 9)],
@@ -50,7 +50,7 @@ describe('todo reminders: the remind schedule', () => {
         for (const [rule, expected] of cases) { assert.equal(firstRemind(rule, now), expected, JSON.stringify(rule)); }
     });
 
-    test('RM-2: the next moment after a reminder', () => {
+    test('TORE-2: the next moment after a reminder', () => {
         // A calendar rule keeps its schedule: every 2 days from Nov 20, rung (late) on Nov 21 → Nov 22.
         const daily2 = { status: 'not-started', remind: { rule: 'daily', every: 2, time: '09:00' } as TodoRepeat, next_remind: at(2026, 11, 20, 9) };
         assert.deepEqual(advanceRemind(daily2, local(2026, 11, 21, 15)), { next_remind: at(2026, 11, 22, 9), remind_count: 1 });
@@ -69,7 +69,7 @@ describe('todo reminders: the remind schedule', () => {
         assert.equal(isRemindDue({ ...daily2, next_remind: at(2026, 11, 20, 9) }, local(2026, 11, 20, 9)), true);
     });
 
-    test('RM-3: count and until end the schedule', () => {
+    test('TORE-3: count and until end the schedule', () => {
         const counted = { status: 'not-started', remind: { rule: 'daily', count: 3 } as TodoRepeat, next_remind: at(2026, 11, 20), remind_count: 2 };
         assert.deepEqual(advanceRemind(counted, local(2026, 11, 20, 1)), { remind_count: 3 }, 'the third was the last');
         assert.equal(firstRemind({ rule: 'daily', count: 3 }, local(2026, 11, 20), 3), undefined, 'count already reached');
@@ -80,7 +80,7 @@ describe('todo reminders: the remind schedule', () => {
         assert.equal(isRemindDue({ status: 'not-started', remind: { rule: 'daily' } }, local(2030, 1, 1)), false);
     });
 
-    test('RM-4: only open todos ring', () => {
+    test('TORE-4: only open todos ring', () => {
         const base = { remind: { rule: 'daily' } as TodoRepeat, next_remind: at(2026, 11, 19) };
         const now = local(2026, 11, 20);
         for (const status of ['not-started', 'in-progress', 'blocked', 'decision-needed', 'group']) { assert.ok(isRemindDue({ ...base, status }, now), status); }
@@ -88,7 +88,7 @@ describe('todo reminders: the remind schedule', () => {
         assert.ok(ringsAtAll(undefined), 'no status reads as not-started');
     });
 
-    test('RM-5: the rule check', () => {
+    test('TORE-5: the rule check', () => {
         assert.match(remindRuleError({ rule: 'manual' }) ?? '', /cannot be `manual`/);
         assert.match(remindRuleError({ rule: 'weekly' }) ?? '', /weekdays/);
         assert.match(remindRuleError({ rule: 'hourly' }) ?? '', /unknown rule/);
@@ -98,7 +98,7 @@ describe('todo reminders: the remind schedule', () => {
 });
 
 describe('todo reminders: one-shot reminders', () => {
-    test('RM-6: the moment, snooze, acknowledged and the checks', () => {
+    test('TORE-6: the moment, snooze, acknowledged and the checks', () => {
         const due = '2026-11-25';
         assert.equal(reminderEntryMoment({ at: '2026-11-20T09:00+01:00' }, undefined)?.toISOString(), '2026-11-20T08:00:00.000Z');
         assert.equal(reminderEntryMoment({ before: 'PT1H', time: '17:00' }, due)?.getTime(), local(2026, 11, 25, 16).getTime());
@@ -134,7 +134,7 @@ describe('todo reminders: one-shot reminders', () => {
         assert.equal(acknowledgedStamp(new Date('2026-11-20T08:00:12.345Z')), '2026-11-20T08:00:12Z');
     });
 
-    test('RM-7: in words', () => {
+    test('TORE-7: in words', () => {
         assert.equal(describeRemind({ rule: 'weekly', weekdays: ['mon'], time: '09:00' }), 'every week on Monday at 09:00');
         assert.equal(describeRemind({ rule: 'after', every: 3, unit: 'days', count: 4 }), 'every 3 days after the reminder before, 4 times');
         assert.equal(describeRemind({ rule: 'after', unit: 'weeks', time: '08:00' }), 'every week after the reminder before at 08:00');
@@ -142,7 +142,7 @@ describe('todo reminders: one-shot reminders', () => {
         assert.equal(describeReminderEntry({ before: 'P1DT2H', time: '17:00' }), '1 day 2 hours before the due date at 17:00');
     });
 
-    test('RM-8: a weekly todo with a due and both kinds of reminders moves with its repetition', () => {
+    test('TORE-8: a weekly todo with a due and both kinds of reminders moves with its repetition', () => {
         const done = repeatOnDoneWithReminders({
             repeat: { rule: 'weekly', weekdays: ['mon'], time: '09:00' },
             next_repeat: at(2026, 11, 23, 9), repeat_count: 3,
@@ -162,7 +162,7 @@ describe('todo reminders: one-shot reminders', () => {
         assert.equal(reminderEntryMoment(done!.move!.reminders![0], done!.move!.due)?.getTime(), local(2026, 11, 29, 17).getTime());
     });
 
-    test('RM-9: without a due, `at` reminders move by the step from the last scheduled moment', () => {
+    test('TORE-9: without a due, `at` reminders move by the step from the last scheduled moment', () => {
         const done = repeatOnDoneWithReminders({
             repeat: { rule: 'weekly', weekdays: ['mon'], time: '09:00' },
             next_repeat: at(2026, 11, 23, 9),
@@ -181,7 +181,7 @@ describe('todo reminders: one-shot reminders', () => {
             { clearDueReminded: false, reminders: [{ at: at(2026, 11, 21, 8) }] });
     });
 
-    test('RM-10: a monthly rule on the last day moves the due to the last day of the next month', () => {
+    test('TORE-10: a monthly rule on the last day moves the due to the last day of the next month', () => {
         const rule: TodoRepeat = { rule: 'monthly', day: 'last', time: '09:00' };
         const dec = repeatOnDoneWithReminders({
             repeat: rule, next_repeat: at(2026, 11, 30, 9), due: '2026-11-30', reminders: [{ at: at(2026, 11, 28, 12) }],
@@ -192,7 +192,7 @@ describe('todo reminders: one-shot reminders', () => {
         assert.deepEqual(feb?.move, { due: '2027-02-28', clearDueReminded: true });
     });
 
-    test('RM-11: a rule that has ended (count, until) changes nothing; a manual rule moves when repeated by hand', () => {
+    test('TORE-11: a rule that has ended (count, until) changes nothing; a manual rule moves when repeated by hand', () => {
         const fields = { due: '2026-11-30', due_reminded: at(2026, 11, 30, 9), reminders: [{ at: at(2026, 11, 29, 9), acknowledged: 'x' }] };
         assert.equal(repeatOnDoneWithReminders({ repeat: { rule: 'daily', count: 2 }, repeat_count: 1, ...fields }, local(2026, 11, 30, 10)), null);
         assert.equal(repeatOnDoneWithReminders({ repeat: { rule: 'daily', time: '09:00', until: '2026-11-30' }, next_repeat: at(2026, 11, 30, 9), ...fields }, local(2026, 11, 30, 10)), null);

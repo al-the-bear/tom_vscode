@@ -35,7 +35,7 @@ function load(): { ex: Examples; resolver: TodoResolver } {
 }
 
 describe('the todo resolver against the shared examples', () => {
-    test('RV-1: every resolve case', { skip: missing }, () => {
+    test('TR2-1: every resolve case', { skip: missing }, () => {
         const { ex, resolver } = load();
         for (const c of ex.resolve) {
             const res = resolver.resolve(c.quest, c.id);
@@ -46,7 +46,7 @@ describe('the todo resolver against the shared examples', () => {
         }
     });
 
-    test('RV-2: every members case', { skip: missing }, () => {
+    test('TR2-2: every members case', { skip: missing }, () => {
         const { ex, resolver } = load();
         for (const c of ex.members) {
             const tree = resolver.members(c.quest, c.id);
@@ -56,14 +56,14 @@ describe('the todo resolver against the shared examples', () => {
         }
     });
 
-    test('RV-3: every releases case', { skip: missing }, () => {
+    test('TR2-3: every releases case', { skip: missing }, () => {
         const { ex, resolver } = load();
         for (const c of ex.releases) {
             assert.deepEqual(resolver.releasesOf(c.quest, c.id).map(todoRef), c.releases, `${c.quest}/${c.id}`);
         }
     });
 
-    test('RV-4: the rules across todos', { skip: missing }, () => {
+    test('TR2-4: the rules across todos', { skip: missing }, () => {
         const { ex, resolver } = load();
         assert.deepEqual([...new Set(resolver.check().map((f) => f.code))].sort(), ex.check);
     });

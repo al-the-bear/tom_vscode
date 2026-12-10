@@ -98,7 +98,7 @@ function zip(names: string[]): Buffer {
 }
 
 describe('one VSIX per platform', () => {
-    test('VS-1: platforms and names', () => {
+    test('VSSP-1: platforms and names', () => {
         const dir = fakeExt('p1', ['win32-x64', 'linux-x64', 'darwin-arm64']);
         fs.mkdirSync(path.join(dir, 'bin', 'not-a-platform'));
         assert.deepEqual(split.platformsInBin(path.join(dir, 'bin')), ['darwin-arm64', 'linux-x64', 'win32-x64']);
@@ -109,7 +109,7 @@ describe('one VSIX per platform', () => {
         assert.equal(split.platformOfVsix('tom-ai-extension-0.1.0.vsix'), null);
     });
 
-    test('VS-2: the ignore file', () => {
+    test('VSSP-2: the ignore file', () => {
         const text = split.ignoreText('src/**\n**/*.ts\n', 'linux-x64', ['darwin-arm64', 'linux-x64', 'win32-x64']);
         const lines = text.split('\n');
         assert.ok(lines.includes('src/**') && lines.includes('**/*.ts'), 'the package\'s own rules');
@@ -118,7 +118,7 @@ describe('one VSIX per platform', () => {
         assert.ok(lines.includes('.vsix-split/**') && lines.includes('*.vsix'));
     });
 
-    test('VS-3: packing (vsce stubbed)', () => {
+    test('VSSP-3: packing (vsce stubbed)', () => {
         const dir = fakeExt('p3', ['darwin-arm64', 'linux-x64', 'win32-x64']);
         const calls: string[][] = [];
         const ignores: string[] = [];
@@ -161,7 +161,7 @@ describe('one VSIX per platform', () => {
     });
 
     const vsce = cachedVsce();
-    test('VS-4: with the real vsce', { skip: vsce ? false : 'no vsce 4 cached by npx here' }, () => {
+    test('VSSP-4: with the real vsce', { skip: vsce ? false : 'no vsce 4 cached by npx here' }, () => {
         const dir = fakeExt('p4', ['darwin-arm64', 'linux-x64', 'win32-x64']);
         const results = split.packageAll({
             vsce: [process.execPath, vsce], extRoot: dir, log: () => undefined,
@@ -183,7 +183,7 @@ describe('one VSIX per platform', () => {
         }
     });
 
-    test('VS-5: check-vsix-contents --target', () => {
+    test('VSSP-5: check-vsix-contents --target', () => {
         const script = path.join(EXT, 'scripts', 'check-vsix-contents.cjs');
         const run = (name: string, names: string[], target: string) => {
             const file = path.join(SANDBOX, name);
@@ -202,7 +202,7 @@ describe('one VSIX per platform', () => {
         assert.deepEqual(contents.otherPlatformEntries(new Set(['extension/bin/a-b/x', 'extension/bin/c-d/y', 'extension/out/z']), 'a-b'), ['extension/bin/c-d/y']);
     });
 
-    test('VS-6: the scripts', () => {
+    test('VSSP-6: the scripts', () => {
         const all = read('create_all_vsix.sh');
         assert.ok(all.indexOf('export TOM_SPLIT_PLATFORMS=1') > 0 && all.indexOf('export TOM_SPLIT_PLATFORMS=1') < all.indexOf('"$SCRIPT_DIR/install_extension.sh"'), 'create_all_vsix.sh splits');
         assert.match(all, /tom_release_publish "\$SCRIPT_DIR" "\$\(tom_platform_vsixes "\$SCRIPT_DIR"\)"/, 'create_all_vsix.sh publishes every VSIX');
@@ -236,7 +236,7 @@ describe('one VSIX per platform', () => {
         assert.ok(ignore.includes('.vsix-split/**') && ignore.includes('out/vsix-release/**'));
     });
 
-    test('VS-7: an earlier run\'s VSIX of another platform is removed before packing', () => {
+    test('VSSP-7: an earlier run\'s VSIX of another platform is removed before packing', () => {
         const dir = path.join(SANDBOX, 'stale');
         fs.mkdirSync(dir, { recursive: true });
         for (const f of ['tom-ai-extension-darwin-arm64.vsix', 'tom-ai-extension-linux-x64.vsix', 'tom-ai-extension-win32-x64.vsix', 'tom-ai-extension.vsix', 'other.vsix']) {

@@ -35,7 +35,7 @@ function fakeWebview() {
 }
 
 describe('trackWebviewStartup', () => {
-    test('ST-1: resolve, first post and first message, once each', async () => {
+    test('WST-1: resolve, first post and first message, once each', async () => {
         let clock = 1500;
         const lines: string[] = [];
         const fake = fakeWebview();
@@ -55,7 +55,7 @@ describe('trackWebviewStartup', () => {
         assert.deepEqual(fake.delivered, [{ type: 'guidelinesGroups' }, { type: 'docsGroups' }]);
     });
 
-    test('ST-2: tracking twice logs nothing more', async () => {
+    test('WST-2: tracking twice logs nothing more', async () => {
         const lines: string[] = [];
         const fake = fakeWebview();
         trackWebviewStartup(fake.webview, 'v', undefined, (l) => lines.push(l), () => 0);
@@ -89,7 +89,7 @@ describe('monitorStartupStalls', () => {
         return { lines, stop, tick, cleared: () => cleared };
     }
 
-    test('ST-3: late probes are stalls; a summary after the duration', () => {
+    test('WST-3: late probes are stalls; a summary after the duration', () => {
         const h = harness(1000);
         h.tick(100);
         h.tick(200);
@@ -104,7 +104,7 @@ describe('monitorStartupStalls', () => {
         assert.equal(h.cleared(), 1);
     });
 
-    test('ST-4: stopped early, the summary is written once', () => {
+    test('WST-4: stopped early, the summary is written once', () => {
         const h = harness(60_000);
         h.tick(100);
         h.stop();

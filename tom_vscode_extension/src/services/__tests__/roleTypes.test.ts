@@ -49,7 +49,7 @@ function sandbox(): { ws: string; ai: string; store: RoleStore } {
 }
 
 describe('roles and role types', () => {
-    test('RL-1: the schemas, the seeded role types, the always-on tools', () => {
+    test('ROTY-1: the schemas, the seeded role types, the always-on tools', () => {
         for (const name of ['role-type.schema.json', 'role-config.schema.json']) {
             assert.equal(fs.readFileSync(rootTomPath('json-schema', 'roles', name), 'utf8'), read('src', 'config', name), `${name}: the root's copy is the extension's`);
         }
@@ -70,7 +70,7 @@ describe('roles and role types', () => {
         }
     });
 
-    test('RL-2: the store writes valid files and refuses invalid ones', () => {
+    test('ROTY-2: the store writes valid files and refuses invalid ones', () => {
         const { ws, ai, store } = sandbox();
         store.createRole('doc_writer');
         assert.match(fs.readFileSync(path.join(ai, 'roles', 'doc_writer', 'role.md'), 'utf8'), /^# Doc Writer\n/);
@@ -100,7 +100,7 @@ describe('roles and role types', () => {
         fs.rmSync(ws, { recursive: true, force: true });
     });
 
-    test('RL-3: the resolution', () => {
+    test('ROTY-3: the resolution', () => {
         const { ws, ai, store } = sandbox();
         store.saveRoleType('narrow', { tools: { mode: 'selected', enabled: ['tomAi_readFile'] } });
         store.saveRoleType('wide', { tools: { mode: 'profileDefault' } });
@@ -124,7 +124,7 @@ describe('roles and role types', () => {
         fs.rmSync(ws, { recursive: true, force: true });
     });
 
-    test('RL-4: profiles and the always-on tools', () => {
+    test('ROTY-4: profiles and the always-on tools', () => {
         const names = (tools: Array<{ name: string }>) => tools.map((t) => t.name).sort();
         assert.equal(resolveProfileTools(undefined).length, ALL_SHARED_TOOLS.length, 'all stays all');
         assert.deepEqual(resolveProfileTools({ toolsEnabled: false, enabledTools: [] }), [], 'none stays none');
@@ -143,7 +143,7 @@ describe('roles and role types', () => {
         assert.match(main, /if \(cb\.checked && cb\.getAttribute\('data-locked'\) !== 'true'\) \{ picked\.push\(cb\.value\); \}/, 'never saved');
     });
 
-    test('RL-5: the editors\' host', async () => {
+    test('ROTY-5: the editors\' host', async () => {
         const { ws, store } = sandbox();
         const shown: string[] = [];
         let answer: string | undefined = 'reviewer';
@@ -180,7 +180,7 @@ describe('roles and role types', () => {
         fs.rmSync(ws, { recursive: true, force: true });
     });
 
-    test('RL-6: the editors\' webview', (t) => {
+    test('ROTY-6: the editors\' webview', (t) => {
         const boot = (kind: 'roles' | 'roleTypes') => {
             const html = read('media', 'rolesEditor', 'index.html').replace(/<link[^>]*>/g, '');
             const dom = new JSDOM(html, { runScripts: 'outside-only' });

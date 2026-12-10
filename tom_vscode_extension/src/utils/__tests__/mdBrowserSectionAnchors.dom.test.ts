@@ -84,7 +84,7 @@ const SPEC = transformMarkdown([
 ].join('\n'));
 
 describe('MD Browser section-id anchors', () => {
-    test('SA-1: #TOKEN reaches the heading carrying it', () => {
+    test('MBSA-1: #TOKEN reaches the heading carrying it', () => {
         const w = setup();
         show(w, SPEC);
         scrollTo(w, 'TOENV');
@@ -99,7 +99,7 @@ describe('MD Browser section-id anchors', () => {
         assert.equal(target(w), undefined, 'an unknown full id reaches nothing');
     });
 
-    test('SA-2: the order: exact id, section id, slug', () => {
+    test('MBSA-2: the order: exact id, section id, slug', () => {
         const w = setup();
         show(w, SPEC);
         scrollTo(w, 'EXACT');
@@ -114,7 +114,7 @@ describe('MD Browser section-id anchors', () => {
         assert.equal(target(w), undefined);
     });
 
-    test('SA-3: a cross-document file.md#TOKEN', async () => {
+    test('MBSA-3: a cross-document file.md#TOKEN', async () => {
         const w = setup();
         show(w, '# Other document\n\nSee [the tooling](spec.md#TOENV).', undefined, '/ws/other.md');
         unflash(w);
@@ -124,7 +124,7 @@ describe('MD Browser section-id anchors', () => {
         assert.match(target(w) ?? '', /Tooling$/, 'scrolled once the target document rendered');
     });
 
-    test('SA-4: mdbSectionAnchorIndex', () => {
+    test('MBSA-4: mdbSectionAnchorIndex', () => {
         const w = setup();
         const ids = ['SBP', 'SBP.A', 'SBP.A.CRIT', 'SBP.STKG', 'SBP.STKG.CRIT', '', 'SBP.STKG.CRIT.TOENV'];
         assert.equal(w.mdbSectionAnchorIndex('CRIT', ids), 2);

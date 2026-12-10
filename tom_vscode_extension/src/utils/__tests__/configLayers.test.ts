@@ -19,7 +19,7 @@ const parseJson = (raw: string): Record<string, unknown> | undefined => {
 };
 
 describe('configLayers', () => {
-    test('CL-1: deep merge', () => {
+    test('COLA-1: deep merge', () => {
         const merged = deepMerge(
             { a: { x: 1, y: 1, deep: { k: 1 } }, arr: [1, 2], s: 'defaults', only: true },
             { a: { y: 2, deep: { j: 2 } }, arr: [3], s: 'root' },
@@ -30,7 +30,7 @@ describe('configLayers', () => {
         assert.deepEqual(deepMerge({ a: [1] }, { a: { x: 1 } }), { a: { x: 1 } }, 'an object replaces an array');
     });
 
-    test('CL-2: merge patch', () => {
+    test('COLA-2: merge patch', () => {
         assert.equal(mergePatch({ a: { x: 1 } }, { a: { x: 1 } }), undefined);
         assert.deepEqual(mergePatch({ a: { x: 1, y: 2 }, b: 1 }, { a: { x: 5, y: 2 }, b: 1 }), { a: { x: 5 } });
         assert.deepEqual(mergePatch({ a: { x: 1, y: 2 } }, { a: { x: 1 } }), { a: { y: null } });
@@ -38,13 +38,13 @@ describe('configLayers', () => {
         assert.deepEqual(mergePatch({}, { n: { m: 1 } }), { n: { m: 1 } });
     });
 
-    test('CL-3: applying a patch', () => {
+    test('COLA-3: applying a patch', () => {
         const target = { a: { x: 1, own: 'kept' }, other: 'kept', gone: 1 };
         assert.deepEqual(applyMergePatch(target, { a: { x: 5 }, gone: null, added: [1] }), { a: { x: 5, own: 'kept' }, other: 'kept', added: [1] });
         assert.deepEqual(target, { a: { x: 1, own: 'kept' }, other: 'kept', gone: 1 }, 'the target is not changed in place');
     });
 
-    test('CL-4: layer files read once; unreadable marked', () => {
+    test('COLA-4: layer files read once; unreadable marked', () => {
         const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cl-')));
         const root = path.join(dir, 'root.json');
         fs.writeFileSync(root, '{"a":1}');

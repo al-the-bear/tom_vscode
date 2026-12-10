@@ -37,7 +37,7 @@ const live = (over: Partial<QaLiveAsk> & Pick<QaLiveAsk, 'id'>): QaLiveAsk => ({
 });
 
 describe('the Q&A editor\'s model', () => {
-    test('QE-1: the tabs', () => {
+    test('QAED-1: the tabs', () => {
         assert.deepEqual(QA_TABS, ['questions', 'answers', 'decisions']);
         assert.equal(normaliseQaTab('answers'), 'answers');
         assert.equal(normaliseQaTab('x'), 'questions');
@@ -48,7 +48,7 @@ describe('the Q&A editor\'s model', () => {
         assert.deepEqual(normaliseQaMarker({ q1: { answers: 5, questions: 3, other: 1 } }), { q1: { questions: 3, answers: 5 } });
     });
 
-    test('QE-2: the entries', () => {
+    test('QAED-2: the entries', () => {
         const items = [
             item({ id: 'q-a1', kind: 'question', title: 'Asked, open', time: '2026-11-30T08:00:00Z' }),
             item({ id: 'g-1', kind: 'answerGiven', answerId: 'ans1', title: 'Given' }),
@@ -74,7 +74,7 @@ describe('the Q&A editor\'s model', () => {
         assert.ok(!entries.some((e) => e.item.quest === 'other' || e.live?.quest === 'other'), 'outside the filter');
     });
 
-    test('QE-3: the order and the search', () => {
+    test('QAED-3: the order and the search', () => {
         const entries = questionEntries([
             item({ id: 'q-old', kind: 'question', title: 'Old open', time: '2026-11-28T10:00:00Z' }),
             item({ id: 'q-new', kind: 'question', title: 'New answered', time: '2026-11-30T10:00:00Z', reply: { id: 'r', time: '2026-11-30T10:01:00Z', host: 'mbp', text: 'Left please' } }),
@@ -87,12 +87,12 @@ describe('the Q&A editor\'s model', () => {
         assert.deepEqual(tabEntries(entries, 'questions', 'nothing like it'), []);
     });
 
-    test('QE-4: the scopes', () => {
+    test('QAED-4: the scopes', () => {
         assert.deepEqual(normaliseQaFilter({ scope: 'all' }), { scope: 'all', selected: [] });
         assert.deepEqual(questsOfFilter({ scope: 'all', selected: [] }, 'q1', ['q1'], ['q1', 'q2', 'q3']), ['q1', 'q2', 'q3']);
     });
 
-    test('QE-5: the asks open in the windows', () => {
+    test('QAED-5: the asks open in the windows', () => {
         const view = (id: string, kind: string, extra: Record<string, unknown> = {}) => ({ id, kind, run: 'r1', createdAt: 1, title: id, data: {}, ...extra }) as never;
         const asks = collectLiveAsks({
             me: { windowId: 'me', quest: 'q1' },
@@ -109,7 +109,7 @@ describe('the Q&A editor\'s model', () => {
         assert.equal(asks[5].session, 's@r1');
     });
 
-    test('QE-6: a trail record as a journal item', () => {
+    test('QAED-6: a trail record as a journal item', () => {
         const base = { format: 'tom-qa-trail' as const, formatVersion: 1, quest: 'q1', host: 'mbp', run: 'r1', tool: 'tomAi_askUser', time: '2026-11-30T10:00:00Z', title: 'T', file: 'f.qa.yaml' };
         assert.deepEqual(trailItem({ ...base, id: 'q-1', kind: 'question', status: 'answered', questions: ['Q?'], choices: ['A'], answer: { text: 'A', by: 'telegram', at: '2026-11-30T10:01:00Z' }, queueItem: 'i1' }), {
             id: 'q-1', time: '2026-11-30T10:00:00Z', host: 'mbp', quest: 'q1', run: 'r1', queueItemId: 'i1', tool: 'tomAi_askUser', title: 'T', kind: 'question', questions: ['Q?'], choices: ['A'],

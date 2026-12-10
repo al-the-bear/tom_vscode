@@ -104,7 +104,7 @@ type Json = any;
 const todosOf = (posted: Array<Record<string, unknown>>): Json[] => (posted.filter((m) => m.type === 'qtTodos').pop()?.todos ?? []) as Json[];
 
 describe('the todo id pattern of queue items', () => {
-    test('TP-1: set on enqueue', async () => {
+    test('TIPQ-1: set on enqueue', async () => {
         clear();
         queue().autoSendEnabled = false;
         const one = await queue().enqueue({ originalText: 'one todo', todoIdPattern: 'solo1_akiw-alone', deferSend: true });
@@ -116,7 +116,7 @@ describe('the todo id pattern of queue items', () => {
         clear();
     });
 
-    test('TP-2: kept in the entry file', async () => {
+    test('TIPQ-2: kept in the entry file', async () => {
         clear();
         const item = await queue().enqueue({ originalText: 'one todo', todoIdPattern: 'solo1_akiw-alone,walk*', deferSend: true });
         const folder = path.join(WS, '_ai', 'queue');
@@ -129,7 +129,7 @@ describe('the todo id pattern of queue items', () => {
         clear();
     });
 
-    test('TP-3: the todo panel', async () => {
+    test('TIPQ-3: the todo panel', async () => {
         clear();
         queue().autoSendEnabled = false;
         const { webview, posted } = fakeWebview();
@@ -183,7 +183,7 @@ describe('the todo id pattern of queue items', () => {
         clear();
     });
 
-    test('TP-4: the queue tools', async () => {
+    test('TIPQ-4: the queue tools', async () => {
         clear();
         const added = JSON.parse(await ADD_TO_PROMPT_QUEUE_TOOL.execute({ text: 'from an agent', todoIdPattern: ' solo1_akiw-alone ' }));
         assert.equal(added.ok, true, JSON.stringify(added));
@@ -195,7 +195,7 @@ describe('the todo id pattern of queue items', () => {
         clear();
     });
 
-    test('TP-5: the answers of every repetition are kept', async () => {
+    test('TIPQ-5: the answers of every repetition are kept', async () => {
         clear();
         const item = await queue().enqueue({ originalText: 'the walk', repeatCount: 'walk*', deferSend: true });
         item.repetitionAnswers = [{ key: 'walk1_akiw-first', text: 'first answer', at: '2026-11-09T10:00:00.000Z' }, { key: 'walk3_x', text: 'third answer', at: '2026-11-09T11:00:00.000Z' }];

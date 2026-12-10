@@ -56,7 +56,7 @@ beforeEach(() => { resetPlanModeForTests(); ran.length = 0; });
 
 describe('plan mode in the extension\'s own tool loop', () => {
     for (const transport of ['direct', 'localLlm', 'vscodeLm']) {
-        test(`PT-1: ${transport} — writers refused, readers run`, async () => {
+        test(`PMTL-1: ${transport} — writers refused, readers run`, async () => {
             await enterPlanModeImpl({});
             const refused = await runTool(transport, 'tomAi_editFile');
             assert.equal(refused.is_error, true);
@@ -69,7 +69,7 @@ describe('plan mode in the extension\'s own tool loop', () => {
         });
     }
 
-    test('PT-2: plan mode off — the writer runs again', async () => {
+    test('PMTL-2: plan mode off — the writer runs again', async () => {
         await enterPlanModeImpl({});
         await runTool('direct', 'tomAi_editFile');
         leavePlanModeByUser();
@@ -78,7 +78,7 @@ describe('plan mode in the extension\'s own tool loop', () => {
         assert.deepEqual(ran, ['tomAi_editFile']);
     });
 
-    test('PT-3: every loop goes through runTool', () => {
+    test('PMTL-3: every loop goes through runTool', () => {
         const src = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'src', 'handlers', 'anthropic-handler.ts'), 'utf8');
         assert.ok((src.match(/await this\.runTool\(/g) ?? []).length >= 3, 'the direct, VS Code LM and Local LLM loops');
         const runToolBody = src.slice(src.indexOf('private async runTool('));

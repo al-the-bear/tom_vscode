@@ -21,7 +21,7 @@ const read = (...p: string[]): string => readFileSync(join(MEDIA, ...p), 'utf-8'
 type Win = any;
 
 describe('Prompt Queue editor — the scroll area under the run tabs', () => {
-    test('QS-1: what scrolls', () => {
+    test('QESA-1: what scrolls', () => {
         const doc = new JSDOM(read('queueEditor', 'index.html')).window.document as Win;
         const scroll = doc.getElementById('queueScroll');
         assert.ok(scroll && scroll.classList.contains('queue-scroll'));
@@ -38,13 +38,13 @@ describe('Prompt Queue editor — the scroll area under the run tabs', () => {
         assert.equal(doc.getElementById('runTabs').nextElementSibling, scroll, 'directly under the tabs');
     });
 
-    test('QS-2: the layout', () => {
+    test('QESA-2: the layout', () => {
         const css = read('shared', 'queueEntryStyles.css');
         assert.match(css, /body\.queue-editor-page \{ height: 100vh; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; \}/);
         assert.match(css, /body\.queue-editor-page > \.queue-scroll \{ flex: 1 1 auto; min-height: 0; overflow-y: auto;/);
     });
 
-    test('QS-3: the scroll position per run', (t) => {
+    test('QESA-3: the scroll position per run', (t) => {
         const html = read('queueEditor', 'index.html').replace(/<script[\s\S]*?<\/script>/g, '');
         const dom = new JSDOM(html, { runScripts: 'outside-only' });
         const w = dom.window as Win;

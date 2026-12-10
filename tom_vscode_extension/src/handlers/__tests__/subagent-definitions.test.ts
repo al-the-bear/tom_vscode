@@ -83,7 +83,7 @@ let script: Array<'tool' | 'text'> = ['text'];
 }];
 
 describe('subagent definitions', () => {
-    test('SA-1: the definition shapes the sub-agent', async () => {
+    test('SUDE-1: the definition shapes the sub-agent', async () => {
         requests.length = 0;
         script = ['text'];
         const result = await spawnAnthropicSubagent({ agent: 'reviewer', prompt: 'Review the change.' });
@@ -97,7 +97,7 @@ describe('subagent definitions', () => {
         assert.ok(result.notes?.some((n) => /"sonnet"/.test(n)), 'the model not found is named');
     });
 
-    test('SA-2: the caller\'s values win', async () => {
+    test('SUDE-2: the caller\'s values win', async () => {
         requests.length = 0;
         script = ['text'];
         await spawnAnthropicSubagent({ agent: 'reviewer', prompt: 'p', systemPrompt: 'Caller prompt.', enabledTools: ['tomAi_listDirectory'] });
@@ -106,7 +106,7 @@ describe('subagent definitions', () => {
         assert.deepEqual(requests[0].tools, ['tomAi_listDirectory']);
     });
 
-    test('SA-3: progress in the status line', async () => {
+    test('SUDE-3: progress in the status line', async () => {
         requests.length = 0;
         script = ['tool', 'text'];
         const lines: string[] = [];
@@ -125,7 +125,7 @@ describe('subagent definitions', () => {
         ]);
     });
 
-    test('SA-4: an unknown agent; the tool passes agent through', async () => {
+    test('SUDE-4: an unknown agent; the tool passes agent through', async () => {
         await assert.rejects(spawnAnthropicSubagent({ agent: 'nobody', prompt: 'p' }), /No agent "nobody".*Agents: reviewer\./);
         let seenAgent: string | undefined;
         const raw = await spawnSubagentImpl({ prompt: 'p', agent: 'reviewer' }, {
@@ -138,7 +138,7 @@ describe('subagent definitions', () => {
         assert.deepEqual(parsed.notes, ['n']);
     });
 
-    test('SA-5: the Agent SDK', async () => {
+    test('SUDE-5: the Agent SDK', async () => {
         const fake = fakeSuccessSdk({
             messages: [
                 { type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'tool_use', id: 'task-1', name: 'Task', input: { subagent_type: 'reviewer', description: 'Review the diff', prompt: 'x' } }] } },

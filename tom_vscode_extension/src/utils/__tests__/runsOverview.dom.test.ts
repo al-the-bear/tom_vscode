@@ -47,7 +47,7 @@ const WINDOWS = (needs: boolean): unknown[] => [
 const tile = (w: Win, id: string): Win => w.document.querySelector(`.window[data-window-id="${id}"]`);
 
 describe('@TOM › RUNS: the window tiles fold', () => {
-    test('RO-1: expanded when a run needs the user, collapsed with the badges otherwise', () => {
+    test('RUOV-1: expanded when a run needs the user, collapsed with the badges otherwise', () => {
         const { w } = setup();
         send(w, WINDOWS(true));
         assert.ok(tile(w, 'me').classList.contains('expanded'), 'a run waits for the user');
@@ -65,7 +65,7 @@ describe('@TOM › RUNS: the window tiles fold', () => {
         assert.deepEqual([...tile(w, 'me').querySelectorAll('.head-badges .badge')].map((b: Win) => b.title.split('\n')[0]), ['Run alpha: idle', 'Run mid: paused', 'Run zeta: running']);
     });
 
-    test('RO-2: folded by hand, kept until the need changes', () => {
+    test('RUOV-2: folded by hand, kept until the need changes', () => {
         const { w, posted, state } = setup();
         send(w, WINDOWS(false));
         tile(w, 'other').querySelector('.window-head').click();
@@ -93,7 +93,7 @@ describe('@TOM › RUNS: the window tiles fold', () => {
         assert.deepEqual(posted.filter((m) => m.type === 'selectRun').at(-1), { type: 'selectRun', windowId: 'me', run: 'mid' });
     });
 
-    test('RO-3: a run\'s state chip opens the run', () => {
+    test('RUOV-3: a run\'s state chip opens the run', () => {
         const { w, posted } = setup();
         send(w, WINDOWS(true));
         // In a run's line of this window: the question it waits on.
@@ -115,7 +115,7 @@ describe('@TOM › RUNS: the window tiles fold', () => {
         assert.ok(tile(w, 'other').classList.contains('collapsed'));
     });
 
-    test('RO-4: requests not taken', () => {
+    test('RUOV-4: requests not taken', () => {
         const { w } = setup();
         send(w, [
             { windowId: 'a', quest: 'quest-a', isThisWindow: false, alive: true, untaken: 2, runs: [run('main', 'paused')] },
@@ -128,7 +128,7 @@ describe('@TOM › RUNS: the window tiles fold', () => {
         assert.equal(tag('c'), '');
         w.close();
     });
-    test('RO-5: reload needed', () => {
+    test('RUOV-5: reload needed', () => {
         const { w, posted } = setup();
         const post = (reload: unknown, windows: unknown[] = WINDOWS(false)): void => {
             w.dispatchEvent(new w.MessageEvent('message', { data: { type: 'runs', windows, reload } }));

@@ -74,7 +74,7 @@ const menu = (w: Win): string[] => $(w, '.mdb-sel-menu .mdb-option').map((e) => 
 const lastEdit = (posted: Array<Record<string, unknown>>): Record<string, string> => [...posted].reverse().find((m) => m.type === 'applyEdit') as Record<string, string>;
 
 describe('MD Browser: writing marks', () => {
-    test('WM-1: locating a selection in the source', () => {
+    test('MBWM-1: locating a selection in the source', () => {
         const { w } = setup();
         const src = 'The cat sat on the mat, the cat slept.\nA **bold** move.';
         const loc = (...a: unknown[]) => plain(w.mdbLocateSelection(src, ...a));
@@ -89,7 +89,7 @@ describe('MD Browser: writing marks', () => {
         assert.match(loc('', '', '', 0, 0).error, /Click inside/);
     });
 
-    test('WM-2: writing a mark', () => {
+    test('MBWM-2: writing a mark', () => {
         const { w } = setup();
         const src = 'after 30 minutes of {++ new ++} rest';
         const mark = (...a: unknown[]) => plain(w.mdbSelectionMark(src, ...a));
@@ -109,7 +109,7 @@ describe('MD Browser: writing marks', () => {
         assert.equal(w.mdbOwnToken('', '2026-11-20T12:00+01:00'), '', 'no member id: unsigned');
     });
 
-    test('WM-3: a tracked edit', () => {
+    test('MBWM-3: a tracked edit', () => {
         const { w } = setup();
         const t = (a: string, b: string, token = '') => plain(w.mdbTrackedEdit(a, b, token));
         assert.equal(t('Sessions expire after 30 minutes of inactivity.', 'Sessions expire after 15 minutes of inactivity on shared devices.').text,
@@ -134,7 +134,7 @@ describe('MD Browser: writing marks', () => {
         assert.equal(accepted.replace(/\s+/g, ' ').trim(), 'Sessions end after 15 minutes of rest.');
     });
 
-    test('WM-4: the right-click menu', () => {
+    test('MBWM-4: the right-click menu', () => {
         const { w, posted } = setup();
         show(w);
         rightClick(w, 'cat');
@@ -176,7 +176,7 @@ describe('MD Browser: writing marks', () => {
         assert.equal($(w, '.mdb-sel-menu').length, 0, 'Escape closes it');
     });
 
-    test('WM-5: Track changes', () => {
+    test('MBWM-5: Track changes', () => {
         const { w, posted } = setup();
         show(w);
         w.document.getElementById('editModeBtn').click();

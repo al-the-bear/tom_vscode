@@ -87,7 +87,7 @@ const openFolderCalls = (): unknown[][] => stubbed.spies.byMethod('commands.exec
 const commandsRun = (): unknown[] => stubbed.spies.byMethod('commands.executeCommand').map((c) => c.args[0]);
 
 describe('Create New Quest', () => {
-    test('CQ-1: the scaffold', () => {
+    test('CQAH-1: the scaffold', () => {
         const ws = workspace();
         const date = new Date(2026, 10, 8, 14, 5);
         const r = createQuestScaffold(path.join(ws, '_ai', 'quests'), 'my_quest', 'My Quest', date);
@@ -150,7 +150,7 @@ describe('Create New Quest', () => {
         assert.equal(questScaffoldFiles('q', 'Q', date).length, 13);
     });
 
-    test('CQ-2: ids refused', () => {
+    test('CQAH-2: ids refused', () => {
         const ws = workspace();
         const dir = path.join(ws, '_ai', 'quests');
         assert.match(questIdProblem('taken', dir)!, /exists already/);
@@ -164,7 +164,7 @@ describe('Create New Quest', () => {
         assert.equal(fs.readFileSync(path.join(ws, ACTIVE_QUESTS_FILE), 'utf8'), TABLE);
     });
 
-    test('CQ-3: the command', async () => {
+    test('CQAH-3: the command', async () => {
         // Interactive: the id box refuses a taken id; the name box offers the id's name.
         inputAnswers = ['first_quest', 'First Quest', 'A first quest to try things.'];
         infoAnswer = OPEN_QUEST_WORKSPACE;

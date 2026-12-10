@@ -65,7 +65,7 @@ const sent = (sections: AspectSection[], choices: AspectLevelChoices, facts: Rec
     resolveAspects(sections, choices, { evaluate: conditionEvaluator(sections, choices, { facts: promptFacts(facts), lookup, log }) }).sections;
 
 describe('several choices per aspect, conditional choices (gsel20)', () => {
-    test('SC-1: the values', () => {
+    test('ASSECH-1: the values', () => {
         assert.deepEqual(parseAspectValue('a'), { kind: 'replace', choices: ['a'] });
         assert.deepEqual(parseAspectValue('+a'), { kind: 'add', choices: ['a'] });
         assert.deepEqual(parseAspectValue(['a', 'b', 'a']), { kind: 'replace', choices: ['a', 'b'] });
@@ -85,7 +85,7 @@ describe('several choices per aspect, conditional choices (gsel20)', () => {
         assert.deepEqual(combineAspectEntries({ kind: 'add', choices: ['a'] }, { kind: 'replace', choices: ['x'] }), { kind: 'replace', choices: ['x'] });
     });
 
-    test('SC-2: replace and add across every level', () => {
+    test('ASSECH-2: replace and add across every level', () => {
         const s = [aspect('m', ['a', 'b', 'c', 'd', 'e', 'f'], { defaultOption: 'a' })];
         const levels = ASPECT_LEVELS.filter((l) => l !== 'sectionDefault') as Array<keyof AspectLevelChoices>;
         for (const level of levels) {
@@ -109,7 +109,7 @@ describe('several choices per aspect, conditional choices (gsel20)', () => {
         assert.deepEqual(resolveAspects(s, { window: { m: 'b' } }).sections[0].option, 'b', 'a single value written before still reads');
     });
 
-    test('SC-3: when, per prompt fact and per level', () => {
+    test('ASSECH-3: when, per prompt fact and per level', () => {
         const facts: Array<[string, string, string]> = [
             ['transport', 'agentSdk', 'direct'], ['kind', 'todo', 'chat'], ['todo', 't1', ''], ['role', 'coder', 'writer'],
             ['roleType', 'dev', 'author'], ['run', 'r1', 'default'], ['process', 'tom_specs', ''], ['quest', 'q', 'other'],
@@ -142,7 +142,7 @@ describe('several choices per aspect, conditional choices (gsel20)', () => {
         assert.deepEqual(sent(vars, { window: { m: 'x' } }, {}, undefined, (n) => (n === 'my-var' ? '1' : undefined))[0].options, ['x'], 'the chat variables and placeholders');
     });
 
-    test('SC-4: remove_when; invalid expressions never break a send', () => {
+    test('ASSECH-4: remove_when; invalid expressions never break a send', () => {
         const s = [aspect('m', ['a', 'b'], { defaultOption: 'a', removeWhen: 'prompt.transport == "direct"' })];
         for (const level of ASPECT_LEVELS.filter((l) => l !== 'sectionDefault') as Array<keyof AspectLevelChoices>) {
             const r = sent(s, { [level]: { m: ['a', 'b'] } }, { 'prompt.transport': 'direct' })[0];
@@ -165,7 +165,7 @@ describe('several choices per aspect, conditional choices (gsel20)', () => {
         assert.match(buildAspectSection('m', { name: 'M' }, { '+x': 'X' }).problems.join('|'), /may not start with "\+"/);
     });
 
-    test('SC-5: a send end to end', () => {
+    test('ASSECH-5: a send end to end', () => {
         const dir = path.join(base, 'e2e', 'aspect_guidelines');
         put('e2e/aspect_guidelines/style/aspect.yaml', [
             'name: Style',
@@ -189,7 +189,7 @@ describe('several choices per aspect, conditional choices (gsel20)', () => {
         assert.equal(send('copilot', 'todo', { item: { style: 'long' } }), '', 'remove_when');
     });
 
-    test('SC-6: the editor', async (t) => {
+    test('ASSECH-6: the editor', async (t) => {
         const dir = path.join(base, 'editor', 'aspect_guidelines');
         fs.mkdirSync(path.join(dir, 'tone'), { recursive: true });
         const yaml = sectionYamlText({ id: 'tone', name: 'Tone', label: '', placement: 'system', defaultOption: '', removeWhen: 'prompt.transport == "direct"',
@@ -254,7 +254,7 @@ describe('several choices per aspect, conditional choices (gsel20)', () => {
         assert.deepEqual([saved.options.map((o) => o.when), saved.removeWhen], [['prompt.transport == "direct"', 'prompt.kind =='], 'prompt.transport == "direct" && prompt.transport == "agentSdk"']);
     });
 
-    test('SC-7: rename, the tools, the read tool, the picker', (t) => {
+    test('ASSECH-7: rename, the tools, the read tool, the picker', (t) => {
         assert.deepEqual(renameInChoices({ js: ['a', '+b'], x: 'b' }, { kind: 'options', section: 'js', options: { b: 'c' } }), { js: ['a', '+c'], x: 'b' });
         assert.deepEqual(renameInChoices({ js: '+b' }, { kind: 'options', section: 'js', options: { b: 'c' } }), { js: '+c' });
         assert.equal(renameInChoices({ js: ['a'] }, { kind: 'options', section: 'js', options: { b: 'c' } }), undefined);

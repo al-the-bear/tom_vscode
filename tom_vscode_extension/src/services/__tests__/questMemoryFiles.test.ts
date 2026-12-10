@@ -36,7 +36,7 @@ import {
 const file = (name: string, body: string, mtime = 0): MemoryFileBody => ({ file: name, body, bytes: Buffer.byteLength(body), mtime });
 
 describe('quest memory files', () => {
-    test('MF-1: the folder and the file kinds', () => {
+    test('QUMEFI-1: the folder and the file kinds', () => {
         assert.equal(questMemoryFolder(path.join('ws', '_ai', 'quests'), 'tom_uam'), path.join('ws', '_ai', 'quests', 'tom_uam', 'memory'));
         assert.equal(DEFAULT_MEMORY_FILE, 'facts.md');
         assert.equal(candidatesFileName('mbp.local'), 'candidates.mbp.local.md');
@@ -53,7 +53,7 @@ describe('quest memory files', () => {
             ['facts.md', 'zeta.md', 'candidates.a.md', 'candidates.b.md']);
     });
 
-    test('MF-2: the candidate text format', () => {
+    test('QUMEFI-2: the candidate text format', () => {
         const text = formatCandidateText({ session: 'default@default', targetFile: 'facts.md', text: '  The build runs on mbp.  ' });
         assert.equal(text, '{session=default@default file=facts.md} The build runs on mbp.');
         assert.deepEqual(parseCandidateText(text), { session: 'default@default', targetFile: 'facts.md', text: 'The build runs on mbp.' });
@@ -83,7 +83,7 @@ describe('quest memory files', () => {
         assert.equal(candidateTargetFile('User prefers terse commits.'), 'facts.md');
     });
 
-    test('MF-3: the injected block', () => {
+    test('QUMEFI-3: the injected block', () => {
         const curated = [file('decisions.md', 'newest curated\n', 30), file('facts.md', 'older curated\n', 20)];
         const candidates = { file: 'candidates.mbp.md', lines: ['- 2026-06-02T00:00:00Z [mbp] {session=chat file=facts.md} newer', '- 2026-06-01T00:00:00Z [mbp] {session=chat file=facts.md} older'], bytes: 120, mtime: 40 };
 
@@ -125,7 +125,7 @@ describe('quest memory files', () => {
         assert.deepEqual(buildMemoryBlock({ curated, candidates, charBudget: 0 }), { text: '', included: [] });
     });
 
-    test('MF-4: the Memory panel\'s rows', () => {
+    test('QUMEFI-4: the Memory panel\'s rows', () => {
         const rows = memoryPanelRows([
             { file: 'candidates.bomber.md', bytes: 7 },
             { file: 'zeta.md', bytes: 3 },

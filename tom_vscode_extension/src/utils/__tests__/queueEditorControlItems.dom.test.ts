@@ -48,7 +48,7 @@ function setup(t: { after(fn: () => void): void }, items: unknown[], silence = '
 const base = { type: 'normal', template: '(None)', createdAt: '2026-12-02T10:00:00.000Z' };
 
 describe('Prompt Queue editor — control items', () => {
-    test('QC-1: a control item is shown as one', (t) => {
+    test('QECI-1: a control item is shown as one', (t) => {
         const { window } = setup(t, [
             { ...base, id: 'c', status: 'sending', originalText: '⏸ interrupt run r2', expandedText: '', control: { kind: 'run-interrupt', run: 'r2' },
                 controlLabel: 'CONTROL · INTERRUPT RUN r2', controlKind: 'run-interrupt', controlWait: 'waiting for 1 run(s) to hold: r2' },
@@ -75,7 +75,7 @@ describe('Prompt Queue editor — control items', () => {
         assert.equal(p.querySelector('.control-badge'), null);
     });
 
-    test('QC-2: + Control item', (t) => {
+    test('QECI-2: + Control item', (t) => {
         const { window, posted } = setup(t, []);
         const btn = window.document.getElementById('addControlItemBtn');
         assert.ok(btn);
@@ -87,7 +87,7 @@ describe('Prompt Queue editor — control items', () => {
         assert.equal(typeof msg.run, 'string');
     });
 
-    test('QC-3: the silence banner', (t) => {
+    test('QECI-3: the silence banner', (t) => {
         const { window, posted } = setup(t, [], 'Silenced by q1/rec since 14:05');
         const banner = window.document.getElementById('silenceBanner');
         assert.equal(banner.style.display, 'flex');
@@ -102,7 +102,7 @@ describe('Prompt Queue editor — control items', () => {
         assert.match(src, /silenceText = typeof msg\.silence === 'string' \? msg\.silence : ''/, 'a state update sets or clears it');
     });
 
-    test('QC-4: the RUNS view shows the banner', () => {
+    test('QECI-4: the RUNS view shows the banner', () => {
         const js = readMedia('runsOverview', 'main.js');
         assert.match(js, /liftSilence/);
         assert.match(js, /msg\.silence/);
@@ -111,7 +111,7 @@ describe('Prompt Queue editor — control items', () => {
         assert.match(handler, /'liftSilence'/);
     });
 
-    test('QC-5: a checkpoint waiting for you has Continue (vscimpb188)', (t) => {
+    test('QECI-5: a checkpoint waiting for you has Continue (vscimpb188)', (t) => {
         const { window, posted } = setup(t, [
             { ...base, id: 'w', status: 'sending', originalText: '✋ checkpoint: look', expandedText: '', control: { kind: 'wait-user', text: 'look' },
                 controlLabel: 'CONTROL · CHECKPOINT', controlKind: 'wait-user', controlWait: 'WAITING FOR YOU: look — Continue here or in USER NOTIFICATIONS' },

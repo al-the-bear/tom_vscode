@@ -76,7 +76,7 @@ const text = (r: unknown): string => JSON.stringify(r);
 beforeEach(() => { resetPlanModeForTests(); ran.length = 0; });
 
 describe('Agent SDK: plan mode', () => {
-    test('SP-1: canUseTool refuses the writers', async () => {
+    test('ASPM-1: canUseTool refuses the writers', async () => {
         await enterPlanModeImpl({});
         const { canUseTool } = await send('always');
         for (const writer of ['Bash', 'Write', 'Edit', 'mcp__tom-ai__tomAi_editFile']) {
@@ -89,7 +89,7 @@ describe('Agent SDK: plan mode', () => {
         }
     });
 
-    test('SP-2: the MCP handlers refuse a writer while plan mode is on', async () => {
+    test('ASPM-2: the MCP handlers refuse a writer while plan mode is on', async () => {
         await enterPlanModeImpl({});
         const { handlers } = await send('never');
         const refused = await handlers.get('tomAi_editFile')!({});
@@ -103,7 +103,7 @@ describe('Agent SDK: plan mode', () => {
         assert.deepEqual(ran, ['tomAi_readFile', 'tomAi_editFile'], 'plan mode off: the writer runs again');
     });
 
-    test('SP-3: the SDK runs in its plan mode, and follows changes', async () => {
+    test('ASPM-3: the SDK runs in its plan mode, and follows changes', async () => {
         await enterPlanModeImpl({});
         const onNever = await send('never');
         assert.equal(onNever.options[0].permissionMode, 'plan', 'plan mode wins over a bypassing profile');
@@ -120,7 +120,7 @@ describe('Agent SDK: plan mode', () => {
         assert.deepEqual(following.modeChanges, ['plan', 'default']);
     });
 
-    test('SP-4: the SDK\'s ExitPlanMode asks the user', async () => {
+    test('ASPM-4: the SDK\'s ExitPlanMode asks the user', async () => {
         await enterPlanModeImpl({});
         const { canUseTool } = await send('always');
         registerPlanDecider(async () => ({ accepted: false, feedback: 'more detail on step 2' }));

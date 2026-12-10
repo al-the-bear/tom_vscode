@@ -27,7 +27,7 @@ function deps(outcomes: Array<'elapsed' | 'interrupted' | 'cancelled'>, item?: s
 }
 
 describe('tomAi_waitFor', () => {
-    test('WT-1: an input error waits for nothing', async () => {
+    test('WFT-1: an input error waits for nothing', async () => {
         const d = deps([]);
         const bad = JSON.parse(await withTiming('tomAi_waitFor:invalid', () => waitForImpl({ minutes: 5 }, d)));
         assert.equal(bad.ok, false);
@@ -36,7 +36,7 @@ describe('tomAi_waitFor', () => {
         assert.deepEqual(d.calls, []);
     });
 
-    test('WT-2: the outcomes', async () => {
+    test('WFT-2: the outcomes', async () => {
         const elapsed = JSON.parse(await withTiming('tomAi_waitFor:typical', () => waitForImpl({ reason: 'pub.dev', minutes: 61 }, deps(['elapsed']))));
         assert.deepEqual([elapsed.ok, elapsed.outcome, elapsed.waited], [true, 'elapsed', '1 h 1 min']);
         const queued = deps(['interrupted'], 'q1');
@@ -50,7 +50,7 @@ describe('tomAi_waitFor', () => {
         assert.deepEqual([cancelled.ok, cancelled.outcome], [false, 'cancelled']);
     });
 
-    test('WT-3: a message from the user ends the call with it; the agent waits on (vscimpb173)', async () => {
+    test('WFT-3: a message from the user ends the call with it; the agent waits on (vscimpb173)', async () => {
         // 61 of 90 minutes waited when the message comes.
         let t = NOW;
         const d: WaitForDeps = {

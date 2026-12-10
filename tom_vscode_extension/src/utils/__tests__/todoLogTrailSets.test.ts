@@ -37,7 +37,7 @@ function put(root: string, rel: string): void {
 }
 
 describe('TODO Log trail sets', () => {
-    test('TL-1: the folder\'s own pairs', () => {
+    test('TLTS-1: the folder\'s own pairs', () => {
         const h = fs.mkdtempSync(path.join(os.tmpdir(), 'todo-log-'));
         put(h, 'q.copilot.prompts.md');
         put(h, 'q.copilot.answers.md');
@@ -52,14 +52,14 @@ describe('TODO Log trail sets', () => {
         fs.rmSync(h, { recursive: true, force: true });
     });
 
-    test('TL-2: missing folders', () => {
+    test('TLTS-2: missing folders', () => {
         assert.equal(todoLogTrailSets(path.join(os.tmpdir(), 'no-such-history-folder'), discoverTrailSets).size, 0);
         const h = fs.mkdtempSync(path.join(os.tmpdir(), 'todo-log-'));
         put(h, 'q.copilot.answers.md');
         assert.deepEqual([...todoLogTrailSets(h, discoverTrailSets).keys()], ['q.copilot']);
         fs.rmSync(h, { recursive: true, force: true });
     });
-    test('TL-3: the host trail', () => {
+    test('TLTS-3: the host trail', () => {
         const turn = (id: string, time: string, answer: string): HostTrailTurn => ({ id, time, host: 'mbp', session: 'walk', profile: 'p', model: 'm', prompt: 'x', answer });
         const turns = [
             turn('a', '2026-11-25T10:00:00.000Z', 'Done.\n\nvariables:\n - TODO = _ai/quests/q/todos.q.todo.yaml/q1\n - TODO2 = _ai/quests/q/todos.q.todo.yaml/q2\n'),

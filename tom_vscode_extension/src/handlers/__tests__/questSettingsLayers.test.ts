@@ -42,7 +42,7 @@ const SCHEMA = JSON.parse(read('src', 'config', 'tom_vscode_extension.schema.jso
 const spec = (id: QuestSettingId) => QUEST_SETTINGS.find((s) => s.id === id)!;
 
 describe('the quest\'s own settings per layer', () => {
-    test('QL-1: the layers', () => {
+    test('QUSELA-1: the layers', () => {
         const tg = describeQuestSetting(spec('telegram'), { quest: { defaultChatId: 5, pollIntervalMs: 3000 }, host: { enabled: true, pollIntervalMs: 1000 } });
         const row = (name: string) => tg.find((v) => v.field.name === name)!;
         assert.deepEqual([row('defaultChatId').winner, row('defaultChatId').effective, row('defaultChatId').overridden], ['quest', 5, true]);
@@ -69,7 +69,7 @@ describe('the quest\'s own settings per layer', () => {
         assert.deepEqual(writes, [{ field: 'enabled', into: 'questHost', value: true }, { field: 'defaultChatId', into: 'quest', value: 9 }]);
     });
 
-    test('QL-2: the configuration editor', (t) => {
+    test('QUSELA-2: the configuration editor', (t) => {
         const sources: Partial<Record<QuestSettingId, QuestSettingSource>> = {
             telegram: { quest: { defaultChatId: 5 }, host: { enabled: true } },
             chatQuestions: { host: { maxWaitMinutes: 10 } },
@@ -174,7 +174,7 @@ describe('the quest\'s own settings per layer', () => {
         assert.equal(doc.querySelector('.ce-overlay'), null);
     });
 
-    test('QL-3: the files', () => {
+    test('QUSELA-3: the files', () => {
         const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tom-questsettings-'));
         stubbed.setWorkspaceFolders([root]);
         (stubbed.stub.workspace as Win).workspaceFile = (stubbed.stub.Uri as Win).file(path.join(root, 'ql_quest.code-workspace'));

@@ -86,7 +86,7 @@ function fakeUname(name: string, os_: string, arch: string): string {
 }
 
 describe('the VSIX create scripts', () => {
-    test('CS-1: create_all_vsix.sh', () => {
+    test('CVS-1: create_all_vsix.sh', () => {
         const sh = read('create_all_vsix.sh');
         const at = (s: string): number => { const i = sh.indexOf(s); assert.ok(i > 0, s); return i; };
         const precheck = at('RELEASE_PRECHECK="$(tom_release_precheck "$SCRIPT_DIR" "$NO_RELEASE")"');
@@ -114,7 +114,7 @@ describe('the VSIX create scripts', () => {
         assert.equal(spawnSync('bash', [path.join(EXT, 'create_all_vsix.sh'), '--layer'], { encoding: 'utf8' }).status, 1);
     });
 
-    test('CS-2: create_all_vsix.sh refuses a dirty or diverged layer and a missing binary', () => {
+    test('CVS-2: create_all_vsix.sh refuses a dirty or diverged layer and a missing binary', () => {
         const notBuilt = (out: string): void => assert.doesNotMatch(out, /Installing tom_vscode_extension/, 'nothing built');
         // Dirty: an uncommitted file in the layer.
         const dirty = layer('dirty');
@@ -151,7 +151,7 @@ describe('the VSIX create scripts', () => {
         notBuilt(r.stdout);
     });
 
-    test('CS-3: create_all_vsix.ps1', () => {
+    test('CVS-3: create_all_vsix.ps1', () => {
         const ps = read('create_all_vsix.ps1');
         const at = (s: string): number => { const i = ps.indexOf(s); assert.ok(i > 0, s); return i; };
         const precheck = at('$ReleasePrecheck = Get-TomReleasePrecheck $ScriptDir $NoRelease');
@@ -171,7 +171,7 @@ describe('the VSIX create scripts', () => {
         assert.ok(!ps.includes('TOM_BRIDGE_FROM_SOURCE') && !ps.includes('reset --hard'));
     });
 
-    test('CS-4: create_macos_vsix.sh and create_linux_vsix.sh', () => {
+    test('CVS-4: create_macos_vsix.sh and create_linux_vsix.sh', () => {
         for (const [file, platform] of [['create_macos_vsix.sh', 'darwin-arm64'], ['create_linux_vsix.sh', 'linux-x64']]) {
             const sh = read(file);
             assert.match(sh, new RegExp(`tom_create_platform_vsix ${platform} "\\$\\(basename "\\$0"\\)" "\\$@"`), file);
@@ -198,7 +198,7 @@ describe('the VSIX create scripts', () => {
         assert.ok(!body.includes('TOM_LAYER_BINARIES'), 'built from source, not from the layer');
     });
 
-    test('CS-5: the platform check with a faked uname', () => {
+    test('CVS-5: the platform check with a faked uname', () => {
         const runAs = (file: string, os_: string, arch: string) => spawnSync('bash', [path.join(EXT, file)], {
             encoding: 'utf8', env: { ...process.env, PATH: `${fakeUname(`${os_}-${arch}`, os_, arch)}:${process.env.PATH}` },
         });
@@ -225,7 +225,7 @@ describe('the VSIX create scripts', () => {
         }
     });
 
-    test('CS-6: create_windows_vsix.ps1', () => {
+    test('CVS-6: create_windows_vsix.ps1', () => {
         const ps = read('create_windows_vsix.ps1');
         const at = (s: string): number => { const i = ps.indexOf(s); assert.ok(i > 0, s); return i; };
         const check = at("if (-not $OnWindows -or $Arch -ne 'AMD64') {");
@@ -245,7 +245,7 @@ describe('the VSIX create scripts', () => {
         assert.match(ps, /\$Platform = 'win32-x64'/);
     });
 
-    test('CS-7: the old scripts are gone and nothing names them', () => {
+    test('CVS-7: the old scripts are gone and nothing names them', () => {
         const gone = ['create_vsix', 'create_vsix_nodart', 'create_currentbinaries_vsix', 'create_fleetcompiled_vsix', 'create_layerbinaries_vsix'];
         for (const name of gone) {
             for (const ext of ['.sh', '.ps1']) { assert.equal(fs.existsSync(path.join(EXT, `${name}${ext}`)), false, `${name}${ext}`); }
@@ -269,7 +269,7 @@ describe('the VSIX create scripts', () => {
         assert.deepEqual(offenders, [], 'no file names the old scripts, the fleet build or TOM_LAYER_FF');
     });
 
-    test('CS-8: package only', () => {
+    test('CVS-8: package only', () => {
         const sh = read('install_extension.sh');
         assert.match(sh, /--package-only\) export TOM_PACKAGE_ONLY=1 ;;/);
         assert.match(sh, /if \[ "\$PACKAGE_ONLY" = "1" \]; then\n\s+echo "📦 Package only: the VSIX is built and checked, not installed\."\nelif CODE_CLI="\$\(tom_find_code_cli\)"/, 'no code CLI looked up: no uninstall');
@@ -283,7 +283,7 @@ describe('the VSIX create scripts', () => {
         assert.match(ps1, /if \(\$PackageOnlyMode\) \{\s+Write-Host ""\s+Write-Host "Package only: not installed/);
     });
 
-    test('CS-9: the summary names the template', () => {
+    test('CVS-9: the summary names the template', () => {
         const dir = fs.mkdtempSync(path.join(SANDBOX, 'summary-'));
         fs.writeFileSync(path.join(dir, 'tom-ai-extension-0.1.0.vsix'), '');
         fs.writeFileSync(path.join(dir, 'workspace_template.zip'), '');
@@ -294,7 +294,7 @@ describe('the VSIX create scripts', () => {
         assert.match(read('scripts/install_summary.ps1'), /Write-Host "Workspace template: \$template \(also inside the VSIX\)"/);
     });
 
-    test('CS-10: install_extension binaries-only, layer-binaries and the layer', () => {
+    test('CVS-10: install_extension binaries-only, layer-binaries and the layer', () => {
         const sh = read('install_extension.sh');
         for (const opt of ['--binaries-only) export TOM_BINARIES_ONLY=1 ;;', '--layer-binaries) export TOM_LAYER_BINARIES=1 ;;', '--no-layer) export TOM_NO_LAYER=1 ;;']) {
             assert.ok(sh.includes(opt), opt);
@@ -331,7 +331,7 @@ describe('the VSIX create scripts', () => {
         assert.ok(psExit > 0 && psExit < ps1.indexOf('# ── The workspace template'));
     });
 
-    test('CS-11: compile_and_install passes the modes on', () => {
+    test('CVS-11: compile_and_install passes the modes on', () => {
         const sh = read('compile_and_install.sh');
         assert.ok(sh.includes('--binaries-only) export TOM_BINARIES_ONLY=1 ;;'));
         assert.ok(sh.includes('--no-layer) export TOM_NO_LAYER=1 ;;'));

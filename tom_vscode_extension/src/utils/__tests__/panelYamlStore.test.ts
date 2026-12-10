@@ -29,7 +29,7 @@ import {
 const setFolder = (value: string): void => { installVscodeStub({ configuration: { tomAi: { panelStoragePath: value } } }); };
 
 describe('the panels\' state files', () => {
-    test('PS-1: the folder', () => {
+    test('PYS-1: the folder', () => {
         setFolder('');
         assert.equal(getStorageFolder(), path.join(ws, '_ai', 'local'), 'the default');
         setFolder('state/panels');
@@ -48,7 +48,7 @@ describe('the panels\' state files', () => {
         stub.setWorkspaceFolders([ws]);
     });
 
-    test('PS-2: $schema relative to the folder the file is in', async () => {
+    test('PYS-2: $schema relative to the folder the file is in', async () => {
         for (const folder of ['', 'state/deep/panels']) {
             setFolder(folder);
             const chatvars = await writePanelYaml('chatvars', { quest: 'q1' }, 'json-schema/panels/chatvars.schema.json');
@@ -64,7 +64,7 @@ describe('the panels\' state files', () => {
         fs.rmSync(ws, { recursive: true, force: true });
     });
 
-    test('PS-3: contributed, and the writers\' schemas', () => {
+    test('PYS-3: contributed, and the writers\' schemas', () => {
         const pkg = JSON.parse(fs.readFileSync(path.join(EXT, 'package.json'), 'utf8'));
         const setting = pkg.contributes.configuration.properties['tomAi.panelStoragePath'];
         assert.equal(setting.type, 'string');

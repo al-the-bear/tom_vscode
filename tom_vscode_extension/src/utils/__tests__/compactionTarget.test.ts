@@ -47,7 +47,7 @@ const LOCAL = [
 ];
 
 describe('compaction and memory-extraction targets', () => {
-    test('CT-1: encoding', () => {
+    test('COTA-1: encoding', () => {
         assert.equal(encodeCompactionTarget({ kind: 'anthropic', configId: 'opus-sdk' }), 'anthropic:opus-sdk');
         assert.deepEqual(parseCompactionTarget('localLlm:gemma'), { kind: 'localLlm', configId: 'gemma' });
         assert.deepEqual(parseCompactionTarget('anthropic:a:b'), { kind: 'anthropic', configId: 'a:b' });
@@ -56,7 +56,7 @@ describe('compaction and memory-extraction targets', () => {
         }
     });
 
-    test('CT-2: each purpose its own key, then the legacy pair, then the first Local LLM', () => {
+    test('COTA-2: each purpose its own key, then the legacy pair, then the first Local LLM', () => {
         const both = { compactionModel: 'anthropic:opus-sdk', memoryExtractionModel: 'localLlm:qwen', llmProvider: 'localLlm', llmConfigId: 'gemma' };
         assert.deepEqual(resolveCompactionTarget(both, 'compaction'), { kind: 'anthropic', configId: 'opus-sdk' });
         assert.deepEqual(resolveCompactionTarget(both, 'memory'), { kind: 'localLlm', configId: 'qwen' });
@@ -69,7 +69,7 @@ describe('compaction and memory-extraction targets', () => {
         assert.deepEqual(resolveCompactionTarget(undefined, 'compaction'), { kind: 'localLlm', configId: '' });
     });
 
-    test('CT-3: the choices', () => {
+    test('COTA-3: the choices', () => {
         assert.deepEqual(compactionTargetChoices(ANTHROPIC, LOCAL).map((c) => [c.value, c.label]), [
             ['anthropic:haiku-direct', 'Haiku direct (direct API)'],
             ['anthropic:opus-sdk', 'Opus SDK (Agent SDK)'],
@@ -80,7 +80,7 @@ describe('compaction and memory-extraction targets', () => {
         ]);
     });
 
-    test('CT-4: routes', () => {
+    test('COTA-4: routes', () => {
         const route = (v: string) => routeCompactionTarget(parseCompactionTarget(v)!, ANTHROPIC, LOCAL);
         assert.equal((route('anthropic:haiku-direct') as { kind: string }).kind, 'direct');
         assert.equal((route('anthropic:plain') as { kind: string }).kind, 'direct');
@@ -94,7 +94,7 @@ describe('compaction and memory-extraction targets', () => {
         assert.match((routeCompactionTarget({ kind: 'localLlm', configId: '' }, ANTHROPIC, LOCAL) as { error: string }).error, /no model is chosen/);
     });
 
-    test('CT-5: exactly the route\'s runner is called', async () => {
+    test('COTA-5: exactly the route\'s runner is called', async () => {
         const calls: string[] = [];
         const runners: InternalCallRunners = {
             direct: async (c) => { calls.push(`direct ${c.id}`); return 'd'; },
@@ -111,13 +111,13 @@ describe('compaction and memory-extraction targets', () => {
         await assert.rejects(runTargetCall({ error: 'no such configuration: x' }, runners, prompts), /no such configuration: x/);
     });
 
-    test('CT-6: no per-quest model', () => {
+    test('COTA-6: no per-quest model', () => {
         // The quest layer (questConfigLayer.ts) leaves the models out; the rest of the quest's compaction section stays.
         const quest = { config: { compaction: { llmProvider: 'anthropic', llmConfigId: 'b', compactionModel: 'localLlm:x', memoryExtractionModel: 'localLlm:y', disabled: true } } };
         assert.deepEqual(questOverlayOf(quest), { compaction: { disabled: true } });
     });
 
-    test('CT-7: wired', () => {
+    test('COTA-7: wired', () => {
         const src = (...p: string[]) => readFileSync(join(__dirname, '..', '..', '..', ...p), 'utf-8');
         // The pickers are the Configuration editor's choice lists of the two keys (13d_wslayout-4).
         const extras = src('src', 'utils', 'configEditorExtras.ts');

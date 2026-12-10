@@ -82,7 +82,7 @@ const noScope = (posted: Posted): void => {
 };
 
 describe('saved prompts: the pages', () => {
-    test('RD-1: the editor lists the quest\'s files, without a scope', (t) => {
+    test('REPR-1: the editor lists the quest\'s files, without a scope', (t) => {
         const { w, posted, states, $, items } = editor(t);
         assert.equal($('scopeSelect'), null);
         assert.equal($('subScopeSelect'), null);
@@ -111,7 +111,7 @@ describe('saved prompts: the pages', () => {
         noScope(posted);
     });
 
-    test('RD-2: the editor\'s buttons', (t) => {
+    test('REPR-2: the editor\'s buttons', (t) => {
         const { w, posted, $, items } = editor(t);
         const files = [file('a.prompt.md'), file('b.prompt.md'), file('c.prompt.md')];
         send(w, { type: 'data', quest: 'q1', files, initialFileId: '' });
@@ -173,7 +173,7 @@ describe('saved prompts: the pages', () => {
         assert.ok(off('btnRename') && off('btnDelete') && off('btnMoveUp'), 'no selection again');
     });
 
-    test('RD-3: the editor without a quest', (t) => {
+    test('REPR-3: the editor without a quest', (t) => {
         const { w, posted, $, items } = editor(t);
         send(w, { type: 'data', quest: '', noQuestMessage: 'This window has no quest: saved prompts are a quest\'s.', files: [file('never.prompt.md')], initialFileId: 'never.prompt.md' });
         assert.equal($('panelHeadline').textContent, 'Reusable Prompt Editor');
@@ -189,7 +189,7 @@ describe('saved prompts: the pages', () => {
         assert.deepEqual(posted, []);
     });
 
-    test('RD-4: the @CHAT action bar has only the file dropdown', (t) => {
+    test('REPR-4: the @CHAT action bar has only the file dropdown', (t) => {
         const { w, posted, $ } = chat(t);
         assert.equal($('anthropic-reusable-type'), null, 'no type dropdown');
         assert.equal($('anthropic-reusable-scope'), null, 'no scope dropdown');
@@ -222,7 +222,7 @@ describe('saved prompts: the pages', () => {
         assert.equal(sel.disabled, true, 'nothing to choose');
     });
 
-    test('RD-5: the @CHAT buttons address the prompt by its file name', (t) => {
+    test('REPR-5: the @CHAT buttons address the prompt by its file name', (t) => {
         const { w, posted, $, click } = chat(t);
         posted.splice(0);
         for (const action of ['sendReusablePrompt', 'copyReusablePrompt', 'openReusablePrompt', 'previewReusablePrompt', 'openReusablePromptExternal']) { click(action); }

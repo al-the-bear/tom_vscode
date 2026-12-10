@@ -24,7 +24,7 @@ const at = (n: number): number => Date.parse('2026-10-27T12:00:00Z') + n * 60_00
 const many = (n: number): SwitchSession[] => Array.from({ length: n }, (_, i) => ({ name: `s${i}`, lastUse: at(i) }));
 
 describe('session switch plan', () => {
-    test('SW-1: 0, 1, 4, 5, 9 sessions', () => {
+    test('SESW-1: 0, 1, 4, 5, 9 sessions', () => {
         assert.equal(MAX_SESSION_BUTTONS, 4);
         assert.deepEqual(planSessionSwitch([], undefined, 'default'), { sessions: [], buttons: [], showDropdown: false, selected: 'default' });
         assert.deepEqual(planSessionSwitch([{ name: 'default' }], undefined, 'default'),
@@ -39,13 +39,13 @@ describe('session switch plan', () => {
             'a choice without a button is shown in the dropdown');
     });
 
-    test('SW-2: the order', () => {
+    test('SESW-2: the order', () => {
         assert.deepEqual(orderSessionsByUse([
             { name: 'old', lastUse: at(1) }, { name: 'never-b' }, { name: 'new', lastUse: at(5) }, { name: 'never-a' }, { name: 'new', lastUse: at(0) },
         ]), ['new', 'old', 'never-a', 'never-b']);
     });
 
-    test('SW-3: the choice', () => {
+    test('SESW-3: the choice', () => {
         const list = [{ name: 'default', lastUse: at(1) }, { name: 'chat', lastUse: at(2) }, { name: 'walk', lastUse: at(3) }];
         assert.equal(planSessionSwitch(list, 'chat', 'default').selected, 'chat');
         assert.equal(planSessionSwitch(list, 'deleted', 'default').selected, 'default', 'a deleted session falls back');
@@ -101,7 +101,7 @@ const send = (w: Win, data: Record<string, unknown>): void => { w.dispatchEvent(
 const plan = (sessions: string[], selected: string) => ({ sessions, buttons: sessions.slice(0, 4), showDropdown: sessions.length > 4, selected });
 
 describe('session switch in the webview', () => {
-    test('SW-4: drawing, switching, remembering', async (t) => {
+    test('SESW-4: drawing, switching, remembering', async (t) => {
         const { w, posted } = setup(t);
         await flush(w);
         const first = posted.find((m) => m.viewer === 'logs');
@@ -139,7 +139,7 @@ describe('session switch in the webview', () => {
         assert.equal(posted.pop()?.session, 'default');
     });
 
-    test('SW-4: the Documentation viewer', async (t) => {
+    test('SESW-5: the Documentation viewer', async (t) => {
         const { w, posted } = setup(t);
         await flush(w);
         assert.equal(w.document.getElementById('qdoc-documents-pane').hidden, false);
@@ -150,7 +150,7 @@ describe('session switch in the webview', () => {
         assert.deepEqual(posted.pop(), { type: 'qlogRequest', viewer: 'docs', tab: 'progress', session: '', force: true });
     });
 
-    test('SW-4: the single-viewer state is read', async (t) => {
+    test('SESW-6: the single-viewer state is read', async (t) => {
         const { w, posted } = setup(t, { qlogTab: 'trail' });
         await flush(w);
         assert.equal(posted.find((m) => m.viewer === 'logs')?.tab, 'trail', 'the tab chosen before this build');

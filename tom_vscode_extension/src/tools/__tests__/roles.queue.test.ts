@@ -164,7 +164,7 @@ describe('roles per todo, item and run default', () => {
         chat().role = 'chatter';
     });
 
-    test('QR-1: a Proceed prompt runs as its step\'s role, and what it queues inherits it', async () => {
+    test('ROQU-1: a Proceed prompt runs as its step\'s role, and what it queues inherits it', async () => {
         const before = new Set(queue().items.map((i) => i.id));
         const proceeded = await confirmProcessAction('proceed', undefined, '');
         assert.equal(proceeded.ok && proceeded.queued, true, JSON.stringify(proceeded));
@@ -181,7 +181,7 @@ describe('roles per todo, item and run default', () => {
         assert.deepEqual(await stageRole(named).then((x) => [x.role, x.from]), ['reviewer', 'item'], 'its own role beats the step\'s');
     });
 
-    test('QR-2: the todo\'s role beats the item\'s, at every stage of its iteration', async () => {
+    test('ROQU-2: the todo\'s role beats the item\'s, at every stage of its iteration', async () => {
         const walk = await add('walk ${repeatTodoId}', { role: 'reviewer', repeatCount: 't*' });
         assert.deepEqual(await stageRole(walk, 'prePrompt').then((x) => [x.role, x.from]), ['writer', 'todo'], 'a pre-prompt: the todo its iteration is about to run (t1)');
         assert.deepEqual(await stageRole(walk, 'main', 't1_aktl-roled').then((x) => [x.role, x.from]), ['writer', 'todo'], 'main: the claimed todo\'s role');
@@ -199,7 +199,7 @@ describe('roles per todo, item and run default', () => {
         assert.deepEqual(await stageRole(stepWalk, 'main', 't1_aktl-roled').then((x) => [x.role, x.from]), ['writer', 'todo']);
     });
 
-    test('QR-3: the run\'s default role', async () => {
+    test('ROQU-3: the run\'s default role', async () => {
         queue().setDefaultRole('planner', TEST_RUN);
         assert.equal(queue().runQueueSettings(TEST_RUN).defaultRole, 'planner');
         const plain = await add('plain');
@@ -212,7 +212,7 @@ describe('roles per todo, item and run default', () => {
         assert.equal(queue().runQueueSettings(TEST_RUN).defaultRole, 'default', '"" goes back to the role default');
     });
 
-    test('QR-4: every run has a default role, `default` unless chosen; the chat variable outside the queue', async () => {
+    test('ROQU-4: every run has a default role, `default` unless chosen; the chat variable outside the queue', async () => {
         const plain = await add('plain again');
         const r = await stageRole(plain);
         assert.deepEqual([r.role, r.from, r.tools, r.placeholder, r.text], ['default', 'runDefault', 'default', 'default', '# The default role'],
@@ -220,7 +220,7 @@ describe('roles per todo, item and run default', () => {
         assert.deepEqual(livePromptRole(), { role: 'chatter', from: 'chat' }, 'outside the queue');
     });
 
-    test('QR-5: the chat variable holds the queue\'s role while the item sends and is put back', async () => {
+    test('ROQU-5: the chat variable holds the queue\'s role while the item sends and is put back', async () => {
         const q = internals();
         chat().role = 'chatter';
         const one = await add('one', { role: 'reviewer' });
@@ -263,7 +263,7 @@ describe('roles per todo, item and run default', () => {
         chat().role = 'chatter';
     });
 
-    test('QR-6: kept in the entry file and the settings file', () => {
+    test('ROQU-6: kept in the entry file and the settings file', () => {
         const item = queue().items.find((i) => i.role === 'reviewer' && i.originalText === 'reviewed')!;
         internals().persist();
         const dir = path.join(WS, '_ai', 'queue');
@@ -277,7 +277,7 @@ describe('roles per todo, item and run default', () => {
         queue().setDefaultRole(undefined, TEST_RUN);
     });
 
-    test('QR-7: the tools', async () => {
+    test('ROQU-7: the tools', async () => {
         // tomAi_addQueueItem: an unknown or malformed role is refused.
         assert.match(JSON.parse(await ADD_QUEUE_ITEM_TOOL.execute({ text: 'x', role: 'nobody' } as never)).error, /role "nobody" is not a role of _ai\/roles\/ \(the roles: chatter, default, planner, reviewer, stepper, writer\)/);
         assert.match(JSON.parse(await ADD_QUEUE_ITEM_TOOL.execute({ text: 'x', role: 'two words' } as never)).error, /role must be a role folder name/);
@@ -315,7 +315,7 @@ describe('roles per todo, item and run default', () => {
         assert.equal(plan.enqueue.role, 'reviewer', 'the target enqueues it with its role');
     });
 
-    test('QR-8: the editors', () => {
+    test('ROQU-8: the editors', () => {
         const render = EXT('media', 'shared', 'queueEntryRenderFunctions.js');
         assert.match(render, /queue-role-chip[\s\S]*editItemRole\(/);
         assert.match(EXT('media', 'shared', 'queueEntryMessageHandlers.js'), /function editItemRole\(id\) \{\n[^\n]*\n\s*vscode\.postMessage\(\{ type: 'editItemRole', id: id \}\);/);
@@ -333,7 +333,7 @@ describe('roles per todo, item and run default', () => {
         assert.match(EXT('src', 'handlers', 'questTodoPanel-handler.ts'), /case 'qtGetRoles': \{[\s\S]*post\(\{ type: 'qtRoles', roles: listRoleNames\(WsPaths\.ai\('roles'\)\) \}\)/);
     });
 
-    test('QR-9: the wiring', () => {
+    test('ROQU-9: the wiring', () => {
         const src = EXT('src', 'managers', 'promptQueueManager.ts');
         const dispatch = src.slice(src.indexOf('    private async dispatchStage('), src.indexOf('\n    }\n', src.indexOf('    private async dispatchStage(')));
         const held = dispatch.indexOf('await this._holdStageRole(stageItem, resolved.processRun, roleSource);');
@@ -346,7 +346,7 @@ describe('roles per todo, item and run default', () => {
         assert.match(src, /m\._onDidChange\.event\(\(\) => m\._syncRoleHolds\(\)\)/, 'released on every change');
     });
 
-    test('QR-10: the role chip and the trail header name the role and where it comes from', async () => {
+    test('ROQU-10: the role chip and the trail header name the role and where it comes from', async () => {
         const roles = cachedTodoRoles();
         assert.equal(roles(QUEST, 't1_aktl-roled'), 'writer', 'read from the todo file');
         assert.equal(roles(QUEST, 't2_aktl-plain'), undefined);

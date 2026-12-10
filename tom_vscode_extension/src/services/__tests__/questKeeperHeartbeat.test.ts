@@ -65,7 +65,7 @@ function fake(): Fake {
 }
 
 describe('the quest keeper\'s heartbeat', () => {
-    test('HB-1: firing', async () => {
+    test('QKH-1: firing', async () => {
         const f = fake();
         const h = new QuestKeeperHeartbeat(f);
         assert.equal(await h.beat(), 'queued', 'no base yet: something to report');
@@ -78,7 +78,7 @@ describe('the quest keeper\'s heartbeat', () => {
         assert.deepEqual([f.state.openItem, f.state.lastOutcome?.outcome], ['h1', 'queued']);
     });
 
-    test('HB-2: the nothing-new skip', async () => {
+    test('QKH-2: the nothing-new skip', async () => {
         const f = fake();
         f.state = { lastSignature: heartbeatSignature(f.files), lastHeartbeatAt: '2026-12-08T09:00:00.000Z' };
         const h = new QuestKeeperHeartbeat(f);
@@ -93,7 +93,7 @@ describe('the quest keeper\'s heartbeat', () => {
         assert.equal(await new QuestKeeperHeartbeat(g).beat({ force: true }), 'queued', 'Heartbeat now: no skip');
     });
 
-    test('HB-3: one at a time', async () => {
+    test('QKH-3: one at a time', async () => {
         const f = fake();
         const h = new QuestKeeperHeartbeat(f);
         await h.beat();
@@ -104,7 +104,7 @@ describe('the quest keeper\'s heartbeat', () => {
         assert.equal(await h.beat(), 'queued', 'once it went, the next goes');
     });
 
-    test('HB-4: the end', async () => {
+    test('QKH-4: the end', async () => {
         const f = fake();
         const h = new QuestKeeperHeartbeat(f);
         await h.beat();
@@ -125,7 +125,7 @@ describe('the quest keeper\'s heartbeat', () => {
         assert.deepEqual([g.trims, g.state.lastSignature, g.state.openItem], [0, 'base', undefined], 'a failed heartbeat leaves the base');
     });
 
-    test('HB-5: the setup', () => {
+    test('QKH-5: the setup', () => {
         const groups: TimerGroup[] = [];
         const entries: TimedRequestSpec[] = [];
         let marked = false;
@@ -156,7 +156,7 @@ describe('the quest keeper\'s heartbeat', () => {
         assert.equal(heartbeatEntrySpecs('q1', ['07:00']).length, 1);
     });
 
-    test('HB-6: the prompt', () => {
+    test('QKH-6: the prompt', () => {
         const trails = '- trails';
         const status = formatStatusCheck({ openDecisions: [], blocked: [], cancelledSince: [], stuckItems: [] }, undefined);
         assert.match(status, /Open decisions \(0\):\n- none/);

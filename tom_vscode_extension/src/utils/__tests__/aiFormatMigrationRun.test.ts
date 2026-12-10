@@ -45,7 +45,7 @@ function aiRoot(): string {
 }
 
 describe('the _ai format migration from the extension', () => {
-    test('MR-1: what a window needs', () => {
+    test('AFMR-1: what a window needs', () => {
         const ai = aiRoot();
         let need = migrationNeed(ai, 'mbp');
         assert.deepEqual([need.kind, need.kind === 'migrate' && need.reason, need.kind === 'migrate' && need.from], ['migrate', 'shared', undefined], 'no stamp');
@@ -64,7 +64,7 @@ describe('the _ai format migration from the extension', () => {
         assert.equal(migrationNeed(ai, 'mbp').kind, 'newer');
     });
 
-    test('MR-2: the machine-local stamp', () => {
+    test('AFMR-2: the machine-local stamp', () => {
         const ai = aiRoot();
         assert.equal(localStampFile(ai, 'mbp'), path.join(ai, 'local', 'format-version.mbp.yaml'));
         assert.equal(readLocalStamp(ai, 'mbp'), undefined);
@@ -74,7 +74,7 @@ describe('the _ai format migration from the extension', () => {
         assert.equal(readLocalStamp(ai, 'mbp'), undefined);
     });
 
-    test('MR-3: a run', () => {
+    test('AFMR-3: a run', () => {
         const ai = aiRoot();
         const opts = { aiRoot: ai, hostSlug: 'mbp', merge: () => undefined, today: '2026-11-17' };
         const dry = runAiFormatMigration({ ...opts, apply: false });
@@ -89,7 +89,7 @@ describe('the _ai format migration from the extension', () => {
         assert.deepEqual(runAiFormatMigration({ ...opts, apply: false }).changes, [], 'a second run lists nothing');
     });
 
-    test('MR-4: the lock', () => {
+    test('AFMR-4: the lock', () => {
         const ai = aiRoot();
         const now = new Date('2026-11-17T10:00:00Z');
         const alive = new Set(['w1', 'w2']);
@@ -111,7 +111,7 @@ describe('the _ai format migration from the extension', () => {
         assert.equal(fs.existsSync(migrationLockFile(ai)), false);
     });
 
-    test('MR-5: the merger', () => {
+    test('AFMR-5: the merger', () => {
         const dir = path.join(SANDBOX, 'merge');
         fs.mkdirSync(dir, { recursive: true });
         const target = path.join(dir, 'live-trail.md');
@@ -125,7 +125,7 @@ describe('the _ai format migration from the extension', () => {
         assert.equal(merge('ai-block-history', broken, legacy), undefined, 'a problem, not a merge');
     });
 
-    test('MR-6: the report', () => {
+    test('AFMR-6: the report', () => {
         const when = new Date('2026-11-17T10:00:00Z');
         assert.match(migrationReportMarkdown({ changes: [], problems: [] }, false, when), /dry run, 2026-11-17T10:00:00.000Z[\s\S]*Nothing to migrate/);
         const text = migrationReportMarkdown({

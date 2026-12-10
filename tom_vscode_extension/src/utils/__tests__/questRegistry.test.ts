@@ -87,7 +87,7 @@ function registry(rqUrl: string, mqUrl: string): QuestRegistry {
 }
 
 describe('the quest registry', () => {
-    test('QR-1: read', () => {
+    test('QURE-1: read', () => {
         const ai = path.join(SANDBOX, 'read', '_ai');
         assert.deepEqual(readQuestRegistry(ai), { folder: path.join(ai, 'quest_repos'), registry: { quests: [], repos: {} }, problems: [] }, 'nothing at all');
         put(path.join(ai, 'quests', 'a', 'overview.a.md'), '# a\n');
@@ -122,7 +122,7 @@ describe('the quest registry', () => {
         assert.equal(questRepoUrl(r.registry.quests[2], r.registry), 'git@github.com:x/quests.git');
     });
 
-    test('QR-2: write and read back', () => {
+    test('QURE-2: write and read back', () => {
         const ai = path.join(SANDBOX, 'write', '_ai');
         put(path.join(ai, 'quests', 'fq', 'overview.fq.md'), '# fq\n');
         const reg = registry('git@github.com:al-the-bear/quest_rq.git', 'git@github.com:al-the-bear/tom_quests.git');
@@ -150,7 +150,7 @@ describe('the quest registry', () => {
         assert.equal(fs.existsSync(questDescriptorFile(ai, 'mq')), false);
     });
 
-    test('QR-3: the generated ignore block', () => {
+    test('QURE-3: the generated ignore block', () => {
         const reg = registry('u1', 'u2');
         assert.deepEqual(ignoreBlockLines(reg), ['.quest-repos/', 'quests/mq/', 'quests/rq/'], 'the bare clones\' folder with a multi-quest repository');
         assert.deepEqual(ignoreBlockLines({ quests: [reg.quests[0]], repos: {} }), ['quests/rq/'], 'without one, the quest folders only');
@@ -169,7 +169,7 @@ describe('the quest registry', () => {
         assert.equal(syncIgnoreBlock(ai, reg), false, 'up to date');
     });
 
-    test('QR-4: picks', () => {
+    test('QURE-4: picks', () => {
         const ai = path.join(SANDBOX, 'picks', '_ai');
         fs.mkdirSync(ai, { recursive: true });
         const all = ['a', 'b', 'c'];
@@ -181,7 +181,7 @@ describe('the quest registry', () => {
         assert.equal(readQuestPicks(ai, 'ws', all).listed, false, 'All quests: the list removed');
     });
 
-    test('QR-5: the state here', () => {
+    test('QURE-5: the state here', () => {
         const { ai, rqUrl, mqUrl } = fixture('state');
         const reg = registry(rqUrl, 'unused');
         const [rq, fq, mq] = reg.quests;
@@ -203,7 +203,7 @@ describe('the quest registry', () => {
         assert.deepEqual(questTopLevelEntries(ai, 'fq'), ['notes/', 'overview.fq.md']);
     });
 
-    test('QR-6: check and fix', () => {
+    test('QURE-6: check and fix', () => {
         const { ai, rqUrl, mqUrl } = fixture('check');
         put(path.join(ai, 'quests', 'plain', 'x.md'), 'x\n');
         // Two checkouts without a descriptor: untracked repo quests; the plain folders are quests, no finding.
@@ -243,7 +243,7 @@ describe('the quest registry', () => {
         assert.equal(fs.existsSync(questDescriptorFile(ai, 'y')), false);
     });
 
-    test('QR-7: a new folder quest', () => {
+    test('QURE-7: a new folder quest', () => {
         const ai = path.join(SANDBOX, 'newquest', '_ai');
         put(path.join(ai, 'quests', 'q1', 'overview.q1.md'), '# q1\n');
         assert.equal(registerNewFolderQuest(ai, 'q1', 'ws'), undefined, 'no pick list: nothing written');

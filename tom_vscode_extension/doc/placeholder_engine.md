@@ -41,7 +41,7 @@ with a logged error. The syntax for template authors is in
 `PLACEHOLDER_HELP`; `convertJsExpression` / `convertTemplateText` convert the
 JavaScript forms the saved templates used, for the `_ai` format migration
 (format version 7, step `expressions`). Tests: `templateExpression.test.ts`
-(TE-1..6), `templateExpressionResolver.test.ts` (TR-1..3),
+(TEEX-1..6), `templateExpressionResolver.test.ts` (TER-1..3),
 `expressionMigration.test.ts` (EM-1, EM-2).
 
 ### 1.2 A literal placeholder: `$${name}`

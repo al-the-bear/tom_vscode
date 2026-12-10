@@ -65,7 +65,7 @@ afterEach(() => configureQaTrail({}));
 const ASKED = Date.UTC(2026, 10, 30, 9, 15, 7);
 
 describe('the Q&A trail', () => {
-    test('QT-1: the file name', () => {
+    test('QATR-1: the file name', () => {
         const t = new Date(2026, 10, 30, 9, 5, 7);
         assert.equal(qaTrailTimestamp(t), '20261130_090507');
         assert.equal(qaTrailFileName(t, 'Which way? (a) left, (b) right', 'question'), '20261130_090507_Which-way-a-left-b-right.qa.yaml');
@@ -82,7 +82,7 @@ describe('the Q&A trail', () => {
         assert.deepEqual(files(folder), ['20261130_090507_Same-2.qa.yaml', '20261130_090507_Same.qa.yaml']);
     });
 
-    test('QT-2: an ask is written when it opens and completed when it is answered', () => {
+    test('QATR-2: an ask is written when it opens and completed when it is answered', () => {
         const folder = questFolder();
         configureQaTrail({ todo: () => 'abc1_akya-some-todo' });
         appendQuestionAsked({
@@ -124,7 +124,7 @@ describe('the Q&A trail', () => {
         assertValid(picker);
     });
 
-    test('QT-3: an MD Browser ask keeps its document', () => {
+    test('QATR-3: an MD Browser ask keeps its document', () => {
         const folder = questFolder();
         const doc = '# Review\n\n> **❓ R-1 — scope:** keep it?\n> **Answer:**\n';
         appendQuestionAsked({ tool: 'tomAi_askInMdBrowser', requestId: 'm1', title: 'Review round 1', questions: ['ideas/x/review.md'], choices: ['Finish review round'], askedAt: ASKED, document: { path: 'ideas/x/review.md', text: doc } }, target(folder));
@@ -138,7 +138,7 @@ describe('the Q&A trail', () => {
         assert.equal(r.answer!.outcome, 'Review confirmed; the next step\'s prompt is queued.');
     });
 
-    test('QT-4: a resolution without an open file is written whole', () => {
+    test('QATR-4: a resolution without an open file is written whole', () => {
         const folder = questFolder();
         appendQuestionLogEntry({ tool: 'message to a running prompt', title: 'Written from queue item qi-1 into session default', questions: [], answer: 'Stop after this step', source: 'queue item', askedAt: ASKED, answeredAt: ASKED }, target(folder));
         const [r] = readQaTrail(folder);
@@ -148,7 +148,7 @@ describe('the Q&A trail', () => {
         assertValid(r);
     });
 
-    test('QT-5: an answer of tomAi_answerUser', () => {
+    test('QATR-5: an answer of tomAi_answerUser', () => {
         const folder = questFolder();
         const a: UserAnswer = {
             id: 'ans1', at: new Date(ASKED).toISOString(), windowId: 'w', quest: 'q', run: 'default', session: 'default', queueItemId: 'qi-2',
@@ -172,7 +172,7 @@ describe('the Q&A trail', () => {
         assertValid(r);
     });
 
-    test('QT-6: a second machine\'s file is never touched', () => {
+    test('QATR-6: a second machine\'s file is never touched', () => {
         const folder = questFolder();
         // hostb asked r9 (its file came in through git); this host answers an ask of the same id.
         appendQuestionAsked({ tool: 'tomAi_askUser', requestId: 'r9', title: 'Theirs', questions: ['?'], askedAt: ASKED }, target(folder, 'hostb'));
@@ -188,7 +188,7 @@ describe('the Q&A trail', () => {
         assert.deepEqual(readQaTrail(folder).map((r) => `${r.host}:${r.id}`).sort(), ['hosta:q-z', 'hostb:q-r9']);
     });
 
-    test('QT-7: past the limit the host\'s oldest files go', () => {
+    test('QATR-7: past the limit the host\'s oldest files go', () => {
         const folder = questFolder();
         configureQaTrail({ maxFiles: () => 3 });
         for (let i = 0; i < 5; i++) {
@@ -197,7 +197,7 @@ describe('the Q&A trail', () => {
         assert.deepEqual(readQaTrail(folder).map((r) => r.id), ['q-p2', 'q-p3', 'q-p4']);
     });
 
-    test('QT-8: the reader lists every host\'s records oldest first', () => {
+    test('QATR-8: the reader lists every host\'s records oldest first', () => {
         const folder = questFolder();
         appendQuestionAsked({ tool: 'tomAi_askUser', requestId: 'b', title: 'Second', questions: ['?'], askedAt: ASKED + 2000 }, target(folder, 'hostb'));
         appendQuestionAsked({ tool: 'tomAi_askUser', requestId: 'a', title: 'First', questions: ['?'], askedAt: ASKED }, target(folder));
@@ -207,7 +207,7 @@ describe('the Q&A trail', () => {
         for (const r of all) { assert.ok(r.file.endsWith('.qa.yaml')); assertValid(r); }
     });
 
-    test('QT-9: the schema is generated into .tom and activation configures the trail', () => {
+    test('QATR-9: the schema is generated into .tom and activation configures the trail', () => {
         const ai = GENERATED_SCHEMA_SETS.find((s) => s.folder === 'json-schema/ai')!;
         assert.ok(ai.files.some((f) => f.name === 'qa-trail.schema.json' && f.source === 'out/config/qa-trail.schema.json'));
         const ext = fs.readFileSync(path.join(EXT, 'src', 'extension.ts'), 'utf8');

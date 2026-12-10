@@ -21,24 +21,24 @@ import { queueMoveTarget } from '../queueMove';
 const items = (...statuses: string[]) => statuses.map((status, i) => ({ id: `i${i}`, status }));
 
 describe('queue up / down', () => {
-    test('QM-1: up past the sent items between', () => {
+    test('QUMO-1: up past the sent items between', () => {
         const q = items('pending', 'sent', 'sent', 'pending', 'staged');
         assert.equal(queueMoveTarget(q, 3, 'up'), 0);
     });
 
-    test('QM-2: down past other groups', () => {
+    test('QUMO-2: down past other groups', () => {
         const q = items('pending', 'sent', 'staged', 'pending');
         assert.equal(queueMoveTarget(q, 0, 'down'), 3);
     });
 
-    test('QM-3: the ends of a group', () => {
+    test('QUMO-3: the ends of a group', () => {
         const q = items('sent', 'pending', 'sent', 'pending', 'staged');
         assert.equal(queueMoveTarget(q, 1, 'up'), -1);
         assert.equal(queueMoveTarget(q, 3, 'down'), -1);
         assert.equal(queueMoveTarget(q, 9, 'up'), -1);
     });
 
-    test('QM-5: past a held item', () => {
+    test('QUMO-5: past a held item', () => {
         for (const held of ['todo-blocked', 'decision-needed']) {
             const q = items(held, 'sent', 'pending', 'staged');
             assert.equal(queueMoveTarget(q, 2, 'up'), 0, `${held}: a pending item goes in front`);
@@ -97,7 +97,7 @@ after(() => {
 });
 
 describe('queue up / down in the manager', () => {
-    test('QM-4: up over a sent item', async () => {
+    test('QUMO-4: up over a sent item', async () => {
         const qm = PromptQueueManager.instance;
         qm.autoSendEnabled = false;
         const a = await qm.enqueue({ originalText: 'A', deferSend: true, initialStatus: 'pending' });

@@ -39,7 +39,7 @@ const send = (w: Win, process: Record<string, string>): void => {
 };
 
 describe('Chat Variables view', () => {
-    test('CV-1: process variables, read-only', () => {
+    test('CVE-1: process variables, read-only', () => {
         const w = setup();
         const long = 'Deepen the Blueprint along its structure. '.repeat(10);
         send(w, { process: 'tom_specs', phase: 'phase2', step: '02-deepening', substep: '', 'phase-iteration': '1', 'step-iteration': '1', 'substep-iteration': '', 'process-description': '# TomSpecs', 'phase-description': 'Write the SBP.', 'step-description': long, 'substep-description': '' });
@@ -55,7 +55,7 @@ describe('Chat Variables view', () => {
         assert.equal(row('substep').querySelector('.var-readonly').textContent, '—');
     });
 
-    test('CV-2: the popup of a long value', async () => {
+    test('CVE-2: the popup of a long value', async () => {
         const w = setup();
         const long = 'A long step description, line after line.\n'.repeat(40);
         send(w, { process: 'tom_specs', 'step-description': long });
@@ -80,7 +80,7 @@ describe('Chat Variables view', () => {
         await sleep(250);
         assert.ok(!popup().classList.contains('visible'), 'a value shown whole needs no popup');
     });
-    test('CV-3: the run shown', () => {
+    test('CVE-3: the run shown', () => {
         const w = setup();
         w.dispatchEvent(new w.MessageEvent('message', {
             data: { type: 'state', run: 'r2', windowRun: 'default', quest: 'q1', role: '', roles: [], activeProjects: [], todo: '', todoFile: 'all', custom: { mode: 'careful' }, changeLog: [], process: { step: 'build' } },

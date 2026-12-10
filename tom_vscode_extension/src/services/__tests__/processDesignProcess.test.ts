@@ -46,7 +46,7 @@ const at = (phase: string, step: string, substep = ''): ProcessState =>
     ({ ...EMPTY_PROCESS_STATE, process: 'process_design', phase, phaseIteration: 1, step, stepIteration: 1, substep, substepIteration: 1 });
 
 describe('the process_design process', { skip: present ? false : 'no _ai/processes/process_design around this checkout' }, () => {
-    test('PD-1: the definition', () => {
+    test('PDP-1: the definition', () => {
         const check = checkProcessDraft({ workspaceRoot: WS, processesDir: PROCESSES, rolesDir: path.join(WS, '_ai', 'roles'), write: () => ({ ok: true }) }, { yaml: yamlText });
         assert.deepEqual(check.findings.filter((f) => f.severity === 'error'), []);
         assert.equal(def!.name, 'Process Design');
@@ -69,7 +69,7 @@ describe('the process_design process', { skip: present ? false : 'no _ai/process
         assert.deepEqual([...roles].sort(), ['idea_author', 'idea_reviewer', 'todo_planner'], 'the roles of idea_to_todos');
     });
 
-    test('PD-2: shared with idea_to_todos', () => {
+    test('PDP-2: shared with idea_to_todos', () => {
         for (const file of ['question_round.md', 'review_round.md']) {
             const include = `\${file-_ai/processes/_prompts/${file}}`;
             assert.ok(read('process_design').includes(include), `process_design includes ${file}`);
@@ -81,7 +81,7 @@ describe('the process_design process', { skip: present ? false : 'no _ai/process
         assert.ok(!ids.includes('_prompts'), 'the shared prompts are no process');
     });
 
-    test('PD-3: the Proceed prompts', async () => {
+    test('PDP-3: the Proceed prompts', async () => {
         const { buildProcessActionPrompt } = await import('../processActionService.js');
         const prompt = (state: ProcessState): string => {
             const store = { currentDefinition: () => def!, state, processDescription: () => '' };
@@ -108,7 +108,7 @@ describe('the process_design process', { skip: present ? false : 'no _ai/process
         assert.match(generate, /tomAi_validateProcess \(`yaml`\)[\s\S]*tomAi_writeProcess[\s\S]*opens the process in the process editor/);
     });
 
-    test('PD-4: the description', () => {
+    test('PDP-4: the description', () => {
         const md = fs.readFileSync(path.join(PROCESSES, 'process_design', 'process_design.md'), 'utf8');
         assert.match(md, /`_ai\/quests\/<quest>\/designs\/<id>\/<id>\.md`/);
         for (const folder of ['01_Intent/<NN>_Questions Round/', '02_Design/03_Result/', '03_Generation/']) { assert.ok(md.includes(folder), folder); }

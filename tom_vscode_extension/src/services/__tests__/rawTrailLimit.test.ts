@@ -34,7 +34,7 @@ installVscodeStub({
 const SRC = path.join(__dirname, '..', '..', '..', 'src');
 
 describe('the raw trail file limit', () => {
-    test('RL-1: the key', () => {
+    test('RTL-1: the key', () => {
         assert.equal(RAW_TRAIL_DEFAULT_MAX_FILES, 1000);
         assert.equal(rawTrailMaxFiles(undefined), 1000);
         assert.equal(rawTrailMaxFiles({ raw: { maxRawFiles: 300 } }), 300);
@@ -47,7 +47,7 @@ describe('the raw trail file limit', () => {
         assert.deepEqual(setRawTrailMaxFiles({ maxRawFiles: 200 } as Record<string, unknown>, Number.NaN), { maxRawFiles: 200 }, 'an invalid value changes nothing');
     });
 
-    test('RL-2: the saved value is the limit the prune applies', async () => {
+    test('RTL-2: the saved value is the limit the prune applies', async () => {
         const { TrailService } = await import('../trailService.js');
         const { ANTHROPIC_SUBSYSTEM } = await import('../trailSubsystems.js');
         TrailService.init({} as never);
@@ -71,7 +71,7 @@ describe('the raw trail file limit', () => {
         assert.equal(filesAfterWrites('q3', 9), 9, 'the flat key of an older config is not read');
     });
 
-    test('RL-3: the Status Page and the defaults', () => {
+    test('RTL-3: the Status Page and the defaults', () => {
         const page = fs.readFileSync(path.join(SRC, 'handlers', 'statusPage-handler.ts'), 'utf8');
         assert.match(page, /setRawTrailMaxFiles\(stcConfig\.trail, message\.maxRawFiles\);/, 'the Trail section saves through the helper');
         assert.match(page, /maxRawFiles: rawTrailMaxFiles\(sendToChatConfig\?\.trail\),/, 'the page shows the value the prune uses');

@@ -80,7 +80,7 @@ describe('MD Browser: a refresh from disk only for a changed text', () => {
         fs.rmSync(ws, { recursive: true, force: true });
     });
 
-    test('RD-1: the file only touched', async () => {
+    test('MBRFD-1: the file only touched', async () => {
         const { file, panel } = await openOn(DOC);
         touch(file, 60);
         await advance(3000);
@@ -96,7 +96,7 @@ describe('MD Browser: a refresh from disk only for a changed text', () => {
         panel.dispose();
     });
 
-    test('RD-2: the panel\'s own save', async () => {
+    test('MBRFD-2: the panel\'s own save', async () => {
         const { file, panel } = await openOn(DOC);
         await panel.webview.__receive({ type: 'applyEdit', filePath: file, startLine: 4, endLine: 5, expected: '> **Answer:**', replacement: '> **Answer:** (a)', editId: 7 });
         await settle();
@@ -110,7 +110,7 @@ describe('MD Browser: a refresh from disk only for a changed text', () => {
         panel.dispose();
     });
 
-    test('RD-3: a real change on disk', async () => {
+    test('MBRFD-3: a real change on disk', async () => {
         const { file, panel } = await openOn(DOC);
         fs.writeFileSync(file, DOC.replace('> **Answer:**', '> **Answer:** (b) written elsewhere'));
         touch(file, 120);
@@ -123,7 +123,7 @@ describe('MD Browser: a refresh from disk only for a changed text', () => {
         panel.dispose();
     });
 
-    test('RD-4: ten minutes, nobody saving', async () => {
+    test('MBRFD-4: ten minutes, nobody saving', async () => {
         const { file, panel } = await openOn(DOC);
         const before = fs.statSync(file).mtimeMs;
         await advance(10 * 60 * 1000);

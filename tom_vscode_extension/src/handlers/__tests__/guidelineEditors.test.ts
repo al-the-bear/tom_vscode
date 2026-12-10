@@ -99,7 +99,7 @@ const input = (w: Win, el: Win, value: string): void => { el.value = value; el.d
 const change = (w: Win, el: Win, value: string): void => { el.value = value; el.dispatchEvent(new w.Event('change', { bubbles: true })); };
 
 describe('the Aspect Guidelines editor and the Role Editor (gsel7)', () => {
-    test('GE-1: the section store', (t) => {
+    test('GUED-1: the section store', (t) => {
         const { dir, topTom } = sandbox(t);
         createAspectSection(dir, 'answer', 'Answer mode', topTom);
         assert.deepEqual(readSectionsForEdit(dir).map((s) => [s.id, s.name, s.options.length, s.problems]), [['answer', 'Answer mode', 0, []]]);
@@ -159,7 +159,7 @@ describe('the Aspect Guidelines editor and the Role Editor (gsel7)', () => {
         assert.ok(fs.existsSync(dir), 'the store folder stays');
     });
 
-    test('GE-2: the section editor\'s host', async (t) => {
+    test('GUED-2: the section editor\'s host', async (t) => {
         const { dir, topTom } = sandbox(t);
         let changes = 0;
         const env = { dir, topTom, changed: () => { changes++; } };
@@ -203,7 +203,7 @@ describe('the Aspect Guidelines editor and the Role Editor (gsel7)', () => {
         assert.match(shown.at(-1)!, /^error: This workspace has no _ai folder/);
     });
 
-    test('GE-3: the section editor page', (t) => {
+    test('GUED-3: the section editor page', (t) => {
         const { w, posted, doc } = page(t, 'aspectSectionEditor', {});
         assert.deepEqual(posted, [{ type: 'ready' }]);
         const night = { id: 'night', name: 'Night mode', label: '', placement: 'system', defaultOption: '', options: [{ name: 'on', text: 'Quiet.\n' }], problems: ['option "x" has no x.md'] };
@@ -260,7 +260,7 @@ describe('the Aspect Guidelines editor and the Role Editor (gsel7)', () => {
         assert.equal($('btnDelete').disabled, true);
     });
 
-    test('GE-4: the Role Editor\'s host and the guideline choices', async (t) => {
+    test('GUED-4: the Role Editor\'s host and the guideline choices', async (t) => {
         const { ai } = sandbox(t);
         const store = new RoleStore(path.join(ai, '..', '.tom'), ai);
         let changes = 0;
@@ -288,7 +288,7 @@ describe('the Aspect Guidelines editor and the Role Editor (gsel7)', () => {
         assert.deepEqual(rolesEditorData('roles', undefined, env).aspects, aspects);
     });
 
-    test('GE-5: the Role Editor page: two tabs, the guideline picker', (t) => {
+    test('GUED-5: the Role Editor page: two tabs, the guideline picker', (t) => {
         const aspects = { sections: [
             { id: 'answer', name: 'Answer mode', label: 'Answer', options: ['brief', 'full'] },
             { id: 'night', name: 'Night mode', label: 'Night', defaultOption: 'off', options: ['on', 'off'] },
@@ -351,7 +351,7 @@ describe('the Aspect Guidelines editor and the Role Editor (gsel7)', () => {
         assert.deepEqual(posted, [{ type: 'refresh', kind: 'roles', selected: 'coder' }]);
     });
 
-    test('GE-6: the wiring', () => {
+    test('GUED-6: the wiring', () => {
         const pkg = JSON.parse(read('package.json')) as { contributes: { commands: Array<{ command: string; title: string }> } };
         assert.ok(pkg.contributes.commands.some((c) => c.command === ASPECT_SECTION_EDITOR_COMMAND && c.title === '@T: Open Aspect Guidelines Editor'));
         const entry = EXTENSION_TOOLS.find((e) => e.command === ASPECT_SECTION_EDITOR_COMMAND);

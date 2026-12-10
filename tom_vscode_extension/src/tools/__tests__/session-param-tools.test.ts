@@ -58,7 +58,7 @@ after(() => {
 const ids = (r: { pairs: Array<{ requestId: string }> }): string[] => r.pairs.map((p) => p.requestId).sort();
 
 describe('sessions — prompt history', () => {
-    test('SP-1: one, several, all, the caller, unknown', async () => {
+    test('SPT-1: one, several, all, the caller, unknown', async () => {
         setActiveToolTrail(new ToolTrail());
         const none = JSON.parse(await listPromptPairsImpl(tmp, { questId: QUEST }));
         assert.deepEqual(ids(none), ['req-C', 'req-K', 'req-W'], 'a call in no session: every session');
@@ -97,7 +97,7 @@ describe('sessions — past tool calls', () => {
         listStoredResults: (s) => stored[s] ?? [],
     };
 
-    test('SP-2: ring, stored per session, unknown', async () => {
+    test('SPT-2: ring, stored per session, unknown', async () => {
         const ring = JSON.parse(await listPastToolCallsImpl(access, {}));
         assert.deepEqual(ring.entries.map((e: { key: string }) => e.key), ['t9'], 'without sessions: the ring buffer');
         const both = JSON.parse(await listPastToolCallsImpl(access, { sessions: ['chat', 'walk'] }));

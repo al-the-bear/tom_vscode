@@ -58,7 +58,7 @@ const lastPanel = (): Win => { const panels = (stubbed.stub.window as Win).__web
 const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 20));
 
 describe('the specialised editors on a layer', () => {
-    test('LE-1: the layered edit', () => {
+    test('LAED-1: the layered edit', () => {
         const { access, layers, writes } = memoryLayers({
             defaults: { a: { list: [1] } },
             root: { a: { list: [2] }, keep: 1 },
@@ -80,7 +80,7 @@ describe('the specialised editors on a layer', () => {
         assert.equal(removeFromLayer(access, 'userGlobal', paths), false, 'nothing to remove');
     });
 
-    test('LE-2: the Prompt Template Editor', async () => {
+    test('LAED-2: the Prompt Template Editor', async () => {
         const tpl = (id: string): Record<string, unknown> => ({ id, name: id.toUpperCase(), template: `T ${id}` });
         const seeded: Record<string, unknown> = {
             anthropic: {
@@ -148,7 +148,7 @@ describe('the specialised editors on a layer', () => {
         panel.dispose();
     });
 
-    test('LE-3: the Process Template Editor', async () => {
+    test('LAED-3: the Process Template Editor', async () => {
         const { access, writes } = memoryLayers({ root: { processActionTemplates: { proceed: 'Root text' } } });
         setProcessTemplateLayerAccess(access);
         openProcessTemplateEditor(ctx, 'proceed', { layer: 'quest' });
@@ -178,7 +178,7 @@ describe('the specialised editors on a layer', () => {
         panel.dispose();
     });
 
-    test('LE-4: the Anthropic configurations', (t) => {
+    test('LAED-4: the Anthropic configurations', (t) => {
         // The component.
         const w = new JSDOM('<body><div id="root"></div></body>', { runScripts: 'outside-only' }).window as Win;
         t.after(() => w.close());

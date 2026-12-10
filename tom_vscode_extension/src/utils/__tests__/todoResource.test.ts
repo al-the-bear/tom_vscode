@@ -45,7 +45,7 @@ function refusedWith(code: unknown, what: string): (e: unknown) => boolean {
 }
 
 describe('the resource notation', () => {
-    test('RN-1: every parse example', { skip: missing }, () => {
+    test('TODORESO-1: every parse example', { skip: missing }, () => {
         for (const e of examples().parse) {
             const input = String(e.input ?? '');
             if (e.error !== undefined) {
@@ -59,7 +59,7 @@ describe('the resource notation', () => {
         }
     });
 
-    test('RN-2: every remote example', { skip: missing }, () => {
+    test('TODORESO-2: every remote example', { skip: missing }, () => {
         for (const e of examples().remotes) {
             const read = (): TodoResource => todoResourceFromRemote(String(e.remote), e.branch as string | undefined, e.path as string | undefined);
             if (e.error !== undefined) {
@@ -70,7 +70,7 @@ describe('the resource notation', () => {
         }
     });
 
-    test('RN-3: every overlap example, both ways round', { skip: missing }, () => {
+    test('TODORESO-3: every overlap example, both ways round', { skip: missing }, () => {
         for (const e of examples().overlap) {
             const a = parseTodoResource(String(e.a));
             const b = parseTodoResource(String(e.b));
@@ -79,7 +79,7 @@ describe('the resource notation', () => {
         }
     });
 
-    test('RN-4: the normal form reads back as itself', { skip: missing }, () => {
+    test('TODORESO-4: the normal form reads back as itself', { skip: missing }, () => {
         for (const e of examples().parse) {
             if (e.error !== undefined) { continue; }
             const normal = normaliseTodoResource(String(e.input));
@@ -90,7 +90,7 @@ describe('the resource notation', () => {
         assert.equal(tryParseTodoResource('tom_core'), undefined);
     });
 
-    test('RN-5: warnings for older and refused forms', () => {
+    test('TODORESO-5: warnings for older and refused forms', () => {
         const warnings = todoResourceWarnings(['git://github.com/o/r#lib/', 'al-the-bear/tom_modules#tom_todo_model/**', 'tom_core']);
         assert.equal(warnings.length, 2);
         assert.match(warnings[0], /write "git:\/\/github\.com\/al-the-bear\/tom_modules#tom_todo_model\/"/);

@@ -104,7 +104,7 @@ const assistant = (sessionId: string, id: string): Record<string, unknown> => ({
 });
 
 describe('Agent SDK: per-prompt usage of a resumed session', () => {
-    test('AU-1: the rule', () => {
+    test('ASU-1: the rule', () => {
         const first: LiveTrailUsage = {
             totals: { inputTokens: 10, outputTokens: 100 },
             models: [{ model: 'opus', outputTokens: 100, costUSD: 1 }, { model: 'haiku', outputTokens: 14, costUSD: 0.001 }],
@@ -128,7 +128,7 @@ describe('Agent SDK: per-prompt usage of a resumed session', () => {
         assert.equal(restarted.totalCostUsd, 1.001, 'below the snapshot: the counting started again');
     });
 
-    test('AU-2: two prompts of one session — the second reports its own share; the baseline survives a reload', async () => {
+    test('ASU-2: two prompts of one session — the second reports its own share; the baseline survives a reload', async () => {
         const store = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-sdk-usage-store-'));
         setAgentSdkUsageStoreDir(store);
         try {
@@ -152,7 +152,7 @@ describe('Agent SDK: per-prompt usage of a resumed session', () => {
         }
     });
 
-    test('AU-3: a resumed session without a baseline', async () => {
+    test('ASU-3: a resumed session without a baseline', async () => {
         setAgentSdkUsageStoreDir(undefined);
         const r = await send([[result('sess-b', 70, { cost: 85.25, api: 3_144_100, out: 310_138 })]], { resumeSessionId: 'sess-b' });
         const u = r.usage[0];
@@ -166,7 +166,7 @@ describe('Agent SDK: per-prompt usage of a resumed session', () => {
         assert.equal(ledger.today[0].outputTokens, 70, 'but the prompt\'s tokens');
     });
 
-    test('AU-4: no result message — the turns seen, not the configured maximum', async () => {
+    test('ASU-4: no result message — the turns seen, not the configured maximum', async () => {
         const r = await send([[assistant('sess-c', 'm1'), assistant('sess-c', 'm1'), assistant('sess-c', 'm2')]], {});
         assert.equal(r.turnsUsed, 2, 'two model turns (one message id repeats for a second content block)');
     });

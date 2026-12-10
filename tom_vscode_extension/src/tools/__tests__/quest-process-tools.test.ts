@@ -82,7 +82,7 @@ beforeEach(() => {
 });
 
 describe('process tools', () => {
-    test('QP-1: listProcesses', async () => {
+    test('QPT-1: listProcesses', async () => {
         const r = JSON.parse(await withTiming('tomAi_listProcesses:typical', () => listProcessesImpl(deps)));
         assert.equal(r.quest, 'q1');
         assert.deepEqual(r.processes.map((p: { id: string; valid: boolean }) => [p.id, p.valid]), [['broken', false], ['flow', true]]);
@@ -91,7 +91,7 @@ describe('process tools', () => {
         assert.match(r.processes[0].errors[0], /^phases: /);
     });
 
-    test('QP-2: getProcess', async () => {
+    test('QPT-2: getProcess', async () => {
         const r = JSON.parse(await withTiming('tomAi_getProcess:typical', () => getProcessImpl(deps, { id: 'flow' })));
         assert.equal(r.description, '# Flow\n\nBuild, then wrap up.');
         assert.equal(r.definition.phases[0].postGate.todos[0].title, 'Tag the release');
@@ -102,7 +102,7 @@ describe('process tools', () => {
         assert.match(JSON.parse(await getProcessImpl(deps, { id: 'nope' })).error, /no process "nope"/);
     });
 
-    test('QP-3: setProcessState', async () => {
+    test('QPT-3: setProcessState', async () => {
         const r = JSON.parse(await withTiming('tomAi_setProcessState:typical', () => setProcessStateImpl(deps, { process: 'flow' })));
         assert.deepEqual([r.ok, r.state.step, r.role, r.roleChanged], [true, 'code', 'senior_developer', true]);
         const review = JSON.parse(await setProcessStateImpl(deps, { step: 'review', stepIteration: 2 }));
@@ -126,7 +126,7 @@ describe('process tools', () => {
         assert.equal(openMarkers, 0);
     });
 
-    test('QP-4: getProcessState', async () => {
+    test('QPT-4: getProcessState', async () => {
         await setProcessStateImpl(deps, { process: 'flow', step: 'wrap' });
         const r = JSON.parse(await withTiming('tomAi_getProcessState:typical', () => getProcessStateImpl(deps)));
         assert.deepEqual([r.quest, r.state.process, r.state.step], ['q1', 'flow', 'wrap']);

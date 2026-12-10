@@ -103,7 +103,7 @@ function touchTodos(): void {
 }
 
 describe('the heartbeat in the timer and the queue', () => {
-    test('HT-1: the setup of an existing quest', () => {
+    test('HTQ-1: the setup of an existing quest', () => {
         const group = engine().getGroup(HEARTBEAT_GROUP);
         assert.deepEqual(group, { name: 'quest-keeper', system: true, enabled: true, owner: { kind: 'quest-keeper', id: QUEST } });
         assert.deepEqual(beats().map((e) => [e.run, e.session, e.scheduledTimes?.[0].time]), [
@@ -112,7 +112,7 @@ describe('the heartbeat in the timer and the queue', () => {
         assert.ok(readMachineSection<{ groupWritten?: string }>(HEARTBEAT_MARKER_SECTION, QUEST)?.groupWritten, 'the marker');
     });
 
-    test('HT-2: firing with the global switch off', async () => {
+    test('HTQ-2: firing with the global switch off', async () => {
         engine().timerActivated = false;
         touchTodos();
         assert.equal(await engine().runDueEntries(at(12, 30), false), 1, 'a system group: out of the global slots too');
@@ -124,7 +124,7 @@ describe('the heartbeat in the timer and the queue', () => {
         assert.equal(entry.sentCount, 1);
     });
 
-    test('HT-3: nothing new', async () => {
+    test('HTQ-3: nothing new', async () => {
         const [item] = heartbeatItems();
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const live = (queue() as any)._items.find((i: { id: string }) => i.id === item.id);
@@ -137,7 +137,7 @@ describe('the heartbeat in the timer and the queue', () => {
         assert.equal(evening.lastSkipReason, 'nothing new');
     });
 
-    test('HT-4: a paused run and a missed slot', async () => {
+    test('HTQ-4: a paused run and a missed slot', async () => {
         touchTodos();
         engine().setRunPausedCheck((run) => run === 'quest-keeper');
         assert.equal(await engine().runDueEntries(new Date(2026, 11, 9, 12, 30), true), 0);
@@ -147,7 +147,7 @@ describe('the heartbeat in the timer and the queue', () => {
         assert.equal(heartbeatItems().filter((i) => i.status === 'pending').length, 0);
     });
 
-    test('HT-5: a deleted group stays deleted', () => {
+    test('HTQ-5: a deleted group stays deleted', () => {
         engine().removeGroup(HEARTBEAT_GROUP);
         stop();
         stop = startHeartbeat(QUEST, HISTORY);
@@ -155,7 +155,7 @@ describe('the heartbeat in the timer and the queue', () => {
         assert.equal(beats().length, 0);
     });
 
-    test('HT-6: a new quest', () => {
+    test('HTQ-6: a new quest', () => {
         assert.equal(writeHeartbeatGroupForNewQuest('q2'), true);
         const file = path.join(getStorageFolder()!, buildHostPrefixedPanelFileName(os.hostname(), 'q2', 'timed'));
         const text = fs.readFileSync(file, 'utf8');

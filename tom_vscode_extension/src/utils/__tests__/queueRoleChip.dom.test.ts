@@ -55,7 +55,7 @@ const chipOf = (doc: Win, id: string): Win => {
 const ORDER = /The order: the todo's role > the item's role > the process step's > the run's default > the chat variable role\./;
 
 describe('Prompt Queue editor — the role chip', () => {
-    test('RC-1: its own role', (t) => {
+    test('QRC-1: its own role', (t) => {
         const { w, posted, doc } = setup(t, [item('a', 'pending', { role: 'reviewer', roleView: queueItemRoleView({ itemRole: 'reviewer', runDefaultRole: 'planner' }) })]);
         const chip = chipOf(doc, 'a');
         assert.equal(chip.querySelector('.queue-role-name').textContent, 'reviewer');
@@ -70,7 +70,7 @@ describe('Prompt Queue editor — the role chip', () => {
         assert.match(chip.getAttribute('onclick'), /editItemRole\('a'\)/);
     });
 
-    test('RC-2: its todo\'s role', (t) => {
+    test('QRC-2: its todo\'s role', (t) => {
         const { doc } = setup(t, [item('a', 'staged', { role: 'reviewer', roleView: queueItemRoleView({ todoRole: 'idea_author', itemRole: 'reviewer' }) })]);
         const chip = chipOf(doc, 'a');
         assert.equal(chip.querySelector('.queue-role-name').textContent, 'idea_author');
@@ -81,7 +81,7 @@ describe('Prompt Queue editor — the role chip', () => {
         assert.match(chip.getAttribute('title'), ORDER);
     });
 
-    test('RC-3: its run\'s default and its process step\'s', (t) => {
+    test('QRC-3: its run\'s default and its process step\'s', (t) => {
         const { doc } = setup(t, [
             item('a', 'pending', { roleView: queueItemRoleView({ runDefaultRole: 'planner' }) }),
             item('b', 'sent', { roleView: queueItemRoleView({ stepRole: 'stepper', runDefaultRole: 'planner' }) }),
@@ -97,7 +97,7 @@ describe('Prompt Queue editor — the role chip', () => {
         assert.match(b.getAttribute('title'), /from the process step it was queued for\./);
     });
 
-    test('RC-4: no role', (t) => {
+    test('QRC-4: no role', (t) => {
         const { doc } = setup(t, [
             item('a', 'pending', { roleView: queueItemRoleView({}) }),
             item('b', 'sent', { roleView: queueItemRoleView({}) }),
@@ -112,7 +112,7 @@ describe('Prompt Queue editor — the role chip', () => {
         assert.match(chipOf(doc, 'c').getAttribute('title'), /A walk: the todo it runs names its own role, which wins over this\./);
     });
 
-    test('RC-5: an entry without the host\'s view', (t) => {
+    test('QRC-5: an entry without the host\'s view', (t) => {
         const { doc } = setup(t, [item('a', 'sent', { role: 'reviewer' }), item('b', 'sent', {})]);
         assert.equal(chipOf(doc, 'a').querySelector('.queue-role-name').textContent, 'reviewer');
         assert.equal(chipOf(doc, 'b'), null);

@@ -101,7 +101,7 @@ function runningChat(session: string, opts?: { cancel?: () => void; timeoutMs?: 
 }
 
 describe('busy sessions', () => {
-    test('BS-1: the queue waits for a session a chat send runs in', async () => {
+    test('BSQ-1: the queue waits for a session a chat send runs in', async () => {
         clear();
         queue().autoSendEnabled = false;
         const chat = runningChat('walk');
@@ -128,7 +128,7 @@ describe('busy sessions', () => {
         clear();
     });
 
-    test('BS-2: a chat send into a busy session', async () => {
+    test('BSQ-2: a chat send into a busy session', async () => {
         clear();
         queue().autoSendEnabled = false;
         const send = { text: 'from the chat', profileId: 'p1' };
@@ -180,7 +180,7 @@ describe('busy sessions', () => {
         clear();
     });
 
-    test('BS-3: Remove on a chat item', async () => {
+    test('BSQ-3: Remove on a chat item', async () => {
         clear();
         // A stale running chat item: its send no longer runs (the hung case).
         const staleId = queue().addChatItem({ text: 'hung send', session: 'default', source: 'panel' });
@@ -201,7 +201,7 @@ describe('busy sessions', () => {
         assert.equal(queue().getById(id), undefined);
     });
 
-    test('BS-4: no result in time', async () => {
+    test('BSQ-4: no result in time', async () => {
         clear();
         let cancelled = 0;
         const chat = runningChat('default', { cancel: () => { cancelled++; }, timeoutMs: 60 });
@@ -215,7 +215,7 @@ describe('busy sessions', () => {
         assert.equal(chatTimeoutError(60), "no result within 60 minutes (a chat send's time limit): the send was stopped");
         clear();
     });
-    test('BS-5: chat sends one after another, with the queue reloaded from disk between them', async () => {
+    test('BSQ-5: chat sends one after another, with the queue reloaded from disk between them', async () => {
         clear();
         queue().autoSendEnabled = false;
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -243,7 +243,7 @@ describe('busy sessions', () => {
         clear();
     });
 
-    test('BS-6: an update to the running prompt', async () => {
+    test('BSQ-6: an update to the running prompt', async () => {
         clear();
         queue().autoSendEnabled = false;
         const chat = runningChat('walk');

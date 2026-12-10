@@ -226,7 +226,7 @@ describe('a process step ends with its queue', () => {
         assert.equal(queue().stepRunProgress(QUEST), undefined, 'no step running');
     });
 
-    test('PS-3: after a repeatable step the marker moves to the decision', async () => {
+    test('PSQ-3: after a repeatable step the marker moves to the decision', async () => {
         await at('review');
         const { prompt, marker } = await proceed();
         set(prompt.id, 'sent');
@@ -235,7 +235,7 @@ describe('a process step ends with its queue', () => {
         assert.deepEqual([store().state.step, store().state.decision], ['review', true], 'the decision opens');
     });
 
-    test('PS-4: a failed item holds the marker; repeat, then move on', async () => {
+    test('PSQ-4: a failed item holds the marker; repeat, then move on', async () => {
         await at('code');
         const first = await proceed();
         set(first.prompt.id, 'error');
@@ -267,7 +267,7 @@ describe('a process step ends with its queue', () => {
         assert.equal(queue().getById(third.marker.id), undefined, 'the marker is removed');
     });
 
-    test('PS-5: Skip and a set state remove the marker', async () => {
+    test('PSQ-5: Skip and a set state remove the marker', async () => {
         await at('code');
         const { marker } = await proceed();
         const skipped = await confirmProcessAction('skip', undefined, '');
@@ -284,7 +284,7 @@ describe('a process step ends with its queue', () => {
         assert.ok(queue().getById(second.prompt.id), 'the step\'s prompt stays in the queue');
     });
 
-    test('PS-6: a user action moves at once', async () => {
+    test('PSQ-6: a user action moves at once', async () => {
         await at('check');
         const r = await confirmProcessAction('proceed', undefined, '');
         assert.deepEqual([r.ok, r.ok && r.queued], [true, false]);
@@ -292,7 +292,7 @@ describe('a process step ends with its queue', () => {
         assert.equal(store().state.step, 'review', 'moved at once');
     });
 
-    test('PS-7: the marker survives the queue file', async () => {
+    test('PSQ-7: the marker survives the queue file', async () => {
         await at('code');
         const { marker } = await proceed();
         const files: string[] = [];
@@ -313,7 +313,7 @@ describe('a process step ends with its queue', () => {
         clearQueue();
     });
 
-    test('PS-8: conditions — the agent leaves a step out, the user an optional one', async () => {
+    test('PSQ-8: conditions — the agent leaves a step out, the user an optional one', async () => {
         clearQueue();
         ChatVariablesStore.instance.set('mode', 'short', 'user');
         // Started from its beginning: the first phase's condition fails, so it starts in `main`.
@@ -358,7 +358,7 @@ describe('a process step ends with its queue', () => {
         clearQueue();
     });
 
-    test('PS-9: custom chat variables survive a process run', async () => {
+    test('PSQ-9: custom chat variables survive a process run', async () => {
         clearQueue();
         const chat = ChatVariablesStore.instance;
         chat.set('design', 'process_design', 'anthropic');

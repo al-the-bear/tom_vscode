@@ -32,7 +32,7 @@ function touch(rel: string, text = ''): void {
 const dir = (rel: string): void => { fs.mkdirSync(path.join(ROOT, rel), { recursive: true }); };
 
 describe('productFolder', () => {
-    test('PF-1: the states', () => {
+    test('PRFO-1: the states', () => {
         dir('s/empty');
         touch('s/dotonly/.gitkeep');
         touch('s/old/documents/uam.sbp.tomspecs.yaml');
@@ -47,7 +47,7 @@ describe('productFolder', () => {
         assert.equal(productFolderState(path.join(ROOT, 's/other')), 'other');
     });
 
-    test('PF-2: the releases by version', () => {
+    test('PRFO-2: the releases by version', () => {
         for (const v of ['1.10.0', '1.2.0', '1.2.0-rc.1', '0.9.1', 'drafts']) { dir(`r/releases/${v}`); }
         touch('r/releases/2.0.0');
         assert.deepEqual(productReleases(path.join(ROOT, 'r')), ['0.9.1', '1.2.0-rc.1', '1.2.0', '1.10.0']);
@@ -55,7 +55,7 @@ describe('productFolder', () => {
         assert.ok(compareVersions('1.2.0', '1.10.0') < 0);
     });
 
-    test('PF-3: each finding', () => {
+    test('PRFO-3: each finding', () => {
         touch('repo/specs/documents/x.tomspecs.yaml');
         touch('repo/specs/pkg/pubspec.yaml');
         const ctx: ProductCheckContext = {
@@ -81,7 +81,7 @@ describe('productFolder', () => {
         assert.equal(repositoryOfFolder('top/x', ctx.repositories!)?.path, '.', 'else the root');
     });
 
-    test('PF-4: the removed product\'s record; the scaffold; the proposal', () => {
+    test('PRFO-4: the removed product\'s record; the scaffold; the proposal', () => {
         dir('del');
         const product = { id: 'uam', name: 'Tom UAM', description: 'User access.', folder: 'del', projects: ['a', 'b'] };
         const file = writeDeletedProductRecord(path.join(ROOT, 'del'), { quest: 'tom_uam', removedAt: '2026-12-08T10:00:00.000Z', product });

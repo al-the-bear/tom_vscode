@@ -70,7 +70,7 @@ const ready = (async () => {
 const findings = (kind: string, id?: string) => checkQuests(AI, 'ws', syncGit).filter((f) => f.kind === kind && (id === undefined || f.quest === id));
 
 describe('the git-side findings and their fixes', () => {
-    test('CF-1: a stray clone', async () => {
+    test('QCF-1: a stray clone', async () => {
         await ready;
         const url = remote('quest_stray');
         const seed = path.join(SANDBOX, 'seed-stray');
@@ -91,7 +91,7 @@ describe('the git-side findings and their fixes', () => {
         assert.deepEqual(findings('unregisteredCheckout', 'sc'), []);
     });
 
-    test('CF-2: a stray worktree of a bare clone', async () => {
+    test('QCF-2: a stray worktree of a bare clone', async () => {
         await ready;
         // Another machine pushed quest/sw; this one's bare clone fetched it, then someone added the worktree by hand.
         const seed = path.join(SANDBOX, 'seed-sw');
@@ -121,7 +121,7 @@ describe('the git-side findings and their fixes', () => {
         assert.ok(!git(['worktree', 'list'], bare).includes('/odd'), 'the worktree pruned from the bare clone');
     });
 
-    test('CF-3: deleting an untracked clone', async () => {
+    test('QCF-3: deleting an untracked clone', async () => {
         await ready;
         put(path.join(AI, 'quests', 'junk', 'a.md'), 'a\n');
         put(path.join(AI, 'quests', 'junk', 'sub', 'b.md'), 'b\n');
@@ -142,7 +142,7 @@ describe('the git-side findings and their fixes', () => {
         await assert.rejects(applyQuestGitFix(AI, { kind: 'unregisteredCheckout', quest: 'rq' }, 'deleteFolder', ctx), /rq is a quest: delete its descriptor or its checkout instead/);
     });
 
-    test('CF-4: a checkout missing here', async () => {
+    test('QCF-4: a checkout missing here', async () => {
         await ready;
         fs.rmSync(questFolder(AI, 'rq'), { recursive: true, force: true });
         const [f] = findings('missingCheckout', 'rq');
@@ -152,7 +152,7 @@ describe('the git-side findings and their fixes', () => {
         assert.deepEqual(findings('missingCheckout'), []);
     });
 
-    test('CF-5: a checkout on another branch or URL', async () => {
+    test('QCF-5: a checkout on another branch or URL', async () => {
         await ready;
         const rq = questFolder(AI, 'rq');
         git(['switch', '-q', '-c', 'other'], rq);
@@ -193,7 +193,7 @@ describe('the git-side findings and their fixes', () => {
         assert.deepEqual(findings('wrongCheckout'), []);
     });
 
-    test('CF-6: a quest folder not in format version 11', async () => {
+    test('QCF-6: a quest folder not in format version 11', async () => {
         await ready;
         const fq = path.join(AI, 'quests', 'old');
         put(path.join(fq, 'overview.old.md'), '# old\n');
@@ -225,7 +225,7 @@ describe('the git-side findings and their fixes', () => {
         assert.deepEqual(findings('oldFormat'), []);
     });
 
-    test('CF-7: the leftovers', async () => {
+    test('QCF-7: the leftovers', async () => {
         await ready;
         assert.deepEqual(questFormatLeftovers(AI, 'rq'), [], 'a quest made by New quest');
         put(path.join(AI, 'quests', 'rq', 'history', 'sessions', 's1', 'compacted_history.md'), 'c');

@@ -20,7 +20,7 @@ after(() => vscodeStub.restore());
 const FOCUS = { todoId: 'a1', title: 'Build the parser', process: 'flow', run: 'lane1', position: 'P1 › Work', light: 'running' as const, detail: 'P1 › Work prompt', pinned: true };
 
 describe('the process focus status bar item', () => {
-    test('SB-1: the focus', () => {
+    test('PSB-1: the focus', () => {
         const v = processStatusBarView(FOCUS, undefined)!;
         assert.equal(v.text, '$(play) a1: P1 › Work');
         assert.equal(v.color, 'charts.green');
@@ -29,7 +29,7 @@ describe('the process focus status bar item', () => {
             ['charts.orange', 'errorForeground', 'charts.yellow', undefined]);
     });
 
-    test('SB-2: the product and release', () => {
+    test('PSB-2: the product and release', () => {
         const product = { product: 'tom_uam', quest: 'tom_uam', name: 'Tom UAM' };
         assert.equal(processStatusBarView(FOCUS, { product, release: { version: '1.0.0' } })!.text, '$(play) a1: P1 › Work  $(package) tom_uam@1.0.0');
         const alone = processStatusBarView(undefined, { product })!;
@@ -39,7 +39,7 @@ describe('the process focus status bar item', () => {
         assert.equal(processStatusBarView(undefined, undefined), undefined);
     });
 
-    test('SB-3: the item', () => {
+    test('PSB-3: the item', () => {
         const bar = new ProcessStatusBar();
         const item = (bar as unknown as { item: { text: string; color?: { id: string }; show(): void; hide(): void } }).item;
         let shown = 0;

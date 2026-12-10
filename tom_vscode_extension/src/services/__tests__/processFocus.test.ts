@@ -26,7 +26,7 @@ const item = (id: string, status: string, todoId: string, run = 'lane1'): LightQ
 const PROCS = [P('a1'), P('b1'), P('c1', { completed: true }), P('d1', { run: 'lane2' })];
 
 describe('the window\'s process focus', () => {
-    test('PF-1: followed', () => {
+    test('PROCESSF-1: followed', () => {
         const follow = (items: LightQueueItem[], lastShown?: { todoId: string; process: string }) => followedFocus({ quest: 'q', lane: 'lane1', items, processes: PROCS, lastShown })?.todoId;
         assert.equal(follow([item('x', 'pending', 'a1'), item('y', 'sending', 'b1')]), 'b1', 'the one sending');
         assert.equal(follow([item('x', 'staged', 'a1'), item('y', 'pending', 'b1'), item('z', 'sending', 'd1', 'lane2')]), 'b1', 'next: pending before staged; another lane\'s sending not');
@@ -36,7 +36,7 @@ describe('the window\'s process focus', () => {
         assert.equal(followedFocus({ quest: 'q', lane: 'empty', items: [], processes: PROCS }), undefined, 'a lane without a todo process');
     });
 
-    test('PF-2: remembered per lane', () => {
+    test('PROCESSF-2: remembered per lane', () => {
         const state = memento();
         const focus = new ProcessFocus(state);
         assert.equal(focus.resolve({ quest: 'q', lane: 'lane1', items: [item('y', 'sending', 'b1')], processes: PROCS }).key?.todoId, 'b1');
@@ -45,7 +45,7 @@ describe('the window\'s process focus', () => {
         assert.equal(new ProcessFocus(state).lastShown('q', 'lane1')?.todoId, 'b1', 'window state, kept across a reload');
     });
 
-    test('PF-3: pin and unpin', () => {
+    test('PROCESSF-3: pin and unpin', () => {
         const state = memento();
         const focus = new ProcessFocus(state);
         focus.pin('q', { todoId: 'a1', process: 'flow' });
@@ -57,7 +57,7 @@ describe('the window\'s process focus', () => {
         assert.deepEqual(focus.resolve({ quest: 'q', lane: 'lane1', items: sending, processes: PROCS }), { key: { todoId: 'b1', process: 'flow' }, pinned: false }, 'follows again');
     });
 
-    test('PF-4: a pinned todo whose process ends', () => {
+    test('PROCESSF-4: a pinned todo whose process ends', () => {
         const focus = new ProcessFocus(memento());
         focus.pin('q', { todoId: 'c1', process: 'flow' });
         const r = focus.resolve({ quest: 'q', lane: 'lane1', items: [item('y', 'sending', 'b1')], processes: PROCS });
@@ -66,7 +66,7 @@ describe('the window\'s process focus', () => {
         assert.equal(focus.resolve({ quest: 'q', lane: 'lane1', items: [], processes: PROCS }).released, true, 'its entry gone');
     });
 
-    test('PF-5: another lane\'s focus does not take the pin', () => {
+    test('PROCESSF-5: another lane\'s focus does not take the pin', () => {
         const focus = new ProcessFocus(memento());
         focus.pin('q', { todoId: 'a1', process: 'flow' });
         const r = focus.resolve({ quest: 'q', lane: 'lane2', items: [], processes: PROCS, honourPin: false });

@@ -36,7 +36,7 @@ const copyStep = require(path.join(EXT, 'scripts', 'copy-merge-drivers.cjs')) as
 };
 
 describe('the _ai merge drivers from tom_binaries', () => {
-    test('MB-1: carried, loaded and used', () => {
+    test('AMDB-1: carried, loaded and used', () => {
         const file = aiMergeDriversBundlePath();
         assert.equal(file, path.join(EXT, 'out', 'merge_drivers', 'ai_merge_drivers.cjs'));
         assert.ok(fs.existsSync(file), 'npm run compile copied the bundle');
@@ -71,7 +71,7 @@ describe('the _ai merge drivers from tom_binaries', () => {
         assert.match(fs.readFileSync(a, 'utf8'), /id: b[\s\S]*id: c|id: c[\s\S]*id: b/);
     });
 
-    test('MB-2: missing or of another API: refused', () => {
+    test('AMDB-2: missing or of another API: refused', () => {
         assert.throws(() => aiMergeDrivers(path.join(SANDBOX, 'nope', 'ai_merge_drivers.cjs')), /are not in this build: .* is missing\. It comes from tom_binaries\/merge_drivers\/ai_merge_drivers\.cjs, which npm run compile copies into out\/merge_drivers\//);
         const other = path.join(SANDBOX, 'api2', 'ai_merge_drivers.cjs');
         fs.mkdirSync(path.dirname(other), { recursive: true });
@@ -79,7 +79,7 @@ describe('the _ai merge drivers from tom_binaries', () => {
         assert.throws(() => aiMergeDrivers(other), /have API 2; this extension reads API 1/);
     });
 
-    test('MB-3: the copy step of the build', () => {
+    test('AMDB-3: the copy step of the build', () => {
         assert.deepEqual(copyStep.candidates({ TOM_MERGE_DRIVERS_DIR: '/a/md', TOM_BINARIES_LAYER: '/b/tom_binaries/tom' }), [
             '/a/md', '/b/tom_binaries/merge_drivers', path.resolve(EXT, '..', '..', '..', 'tom_binaries', 'merge_drivers'), path.join(EXT, '.tom_binaries', 'merge_drivers'),
         ]);
@@ -109,7 +109,7 @@ describe('the _ai merge drivers from tom_binaries', () => {
         assert.match(fs.readFileSync(path.join(EXT, 'scripts', 'check-vsix-contents.cjs'), 'utf8'), /'extension\/out\/merge_drivers\/ai_merge_drivers\.cjs'/);
     });
 
-    test('MB-4: no driver source of its own', () => {
+    test('AMDB-4: no driver source of its own', () => {
         assert.equal(fs.existsSync(path.join(EXT, 'src', 'utils', 'aiMergeDrivers')), false);
         assert.equal(fs.existsSync(path.join(EXT, 'src', 'utils', 'aiMergeDriverCli.ts')), false);
     });

@@ -126,7 +126,7 @@ const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms)
 function clear(): void { for (const i of [...queue().items]) { queue().remove(i.id); } }
 
 describe('the queue writes what changed', () => {
-    test('QP-1: a dispatch on a queue of 50 items writes one file', async () => {
+    test('QPCQ-1: a dispatch on a queue of 50 items writes one file', async () => {
         clear();
         queue().autoSendEnabled = false;
         queue().setDefaultTransport('anthropic', 'sdk');
@@ -159,7 +159,7 @@ describe('the queue writes what changed', () => {
         assert.match(text, new RegExp(`repeat-index: ${queue().getById(loop.id)!.repeatIndex}\\b`));
     });
 
-    test('QP-2: removing, moving, nothing changed', async () => {
+    test('QPCQ-2: removing, moving, nothing changed', async () => {
         // The sending loop of QP-1 goes on changing (its send is asynchronous): write that first.
         persist();
         const items = queue().items.slice();
@@ -182,7 +182,7 @@ describe('the queue writes what changed', () => {
         assert.deepEqual(written, [], 'nothing changed: nothing written');
     });
 
-    test('QP-3: the sent history on disk', async () => {
+    test('QPCQ-3: the sent history on disk', async () => {
         reset();
         persist();
         assert.deepEqual(read, [], 'the queue\'s own files: none is read');
@@ -204,7 +204,7 @@ describe('the queue writes what changed', () => {
         clear();
     });
 
-    test('QP-4: a queue file that is no entry is never read', () => {
+    test('QPCQ-4: a queue file that is no entry is never read', () => {
         // Older files another machine may still hold (any `*.queue.yaml` without `.entry`), one of them broken.
         fs.writeFileSync(path.join(QUEUE_DIR, 'leftover.legacy.queue.yaml'), 'meta:\n  id: leftover\nprompt-queue:\n  - id: P1\n    type: main\n    prompt-text: old\n');
         fs.writeFileSync(path.join(QUEUE_DIR, 'broken.legacy.queue.yaml'), 'meta: [unclosed\n');

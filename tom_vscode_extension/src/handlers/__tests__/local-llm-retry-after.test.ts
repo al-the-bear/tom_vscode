@@ -77,7 +77,7 @@ async function call(apiStyle: 'openai' | 'ollama', answers: Answer[]) {
 const errorBody = (message: string) => JSON.stringify({ error: { message } });
 
 describe('Local LLM: retry-after', () => {
-    test('LA-1: OpenAI-compatible 429 with retry-after', async () => {
+    test('LLRA-1: OpenAI-compatible 429 with retry-after', async () => {
         const r = await call('openai', [{ status: 429, headers: { 'retry-after': '1' }, body: errorBody('slow down') }, OPENAI_OK]);
         assert.equal(r.result.text, 'the answer');
         assert.equal(r.requests, 2);
@@ -88,21 +88,21 @@ describe('Local LLM: retry-after', () => {
         assert.equal(r.waits[1], null, 'the wait is announced over');
     });
 
-    test('LA-2: Ollama 503 with retry-after-ms', async () => {
+    test('LLRA-2: Ollama 503 with retry-after-ms', async () => {
         const r = await call('ollama', [{ status: 503, headers: { 'retry-after-ms': '300' }, body: '{"error":"server busy"}' }, OLLAMA_OK]);
         assert.equal(r.result.text, 'the answer');
         assert.equal(r.waits[0]!.kind, 'rate_limit');
         assert.equal(r.waits[0]!.waitMs, 300 + PROVIDER_WAIT_MARGIN_MS);
     });
 
-    test('LA-3: without retry-after the backoff is unchanged', async () => {
+    test('LLRA-3: without retry-after the backoff is unchanged', async () => {
         const r = await call('openai', [{ status: 503, body: errorBody('Service Unavailable') }, OPENAI_OK]);
         assert.equal(r.result.text, 'the answer');
         assert.equal(r.waits[0]!.kind, 'backoff');
         assert.equal(r.waits[0]!.waitMs, 1000, 'the initial delay');
     });
 
-    test('LA-4: the rejection carries status and headers', async () => {
+    test('LLRA-4: the rejection carries status and headers', async () => {
         const loading = await call('openai', [{ status: 503, headers: { 'retry-after': '0' }, body: errorBody('Model is loading') }, OPENAI_OK]);
         assert.equal(loading.result.text, 'the answer', 'retried by its status, whatever the body says');
         script = [{ status: 400, headers: { 'retry-after': '1', 'content-type': 'application/json' }, body: errorBody('bad model') }];
@@ -117,7 +117,7 @@ describe('Local LLM: retry-after', () => {
         assert.equal(requests, 1, 'a 400 is not retried');
     });
 
-    test('LA-5: the queue sees Local LLM waits', () => {
+    test('LLRA-5: the queue sees Local LLM waits', () => {
         const src = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'src', 'handlers', 'anthropic-handler.ts'), 'utf8');
         const local = src.slice(src.indexOf('private async sendViaLocalLlm('));
         assert.match(local.slice(0, local.indexOf('callLocalLlmOnce({') + 2000), /onRetryWait: options\.onRetryWait,/);

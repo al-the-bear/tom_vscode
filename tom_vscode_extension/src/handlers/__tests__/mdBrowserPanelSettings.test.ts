@@ -82,7 +82,7 @@ describe('MD Browser panel settings', () => {
         panel.dispose();
     });
 
-    test('PS-1: kept in the record, back after a reload', async () => {
+    test('MBPS-1: kept in the record, back after a reload', async () => {
         const abs = file('kept.md');
         openMarkdownBrowser(context, abs);
         const panel = lastPanel();
@@ -109,7 +109,7 @@ describe('MD Browser panel settings', () => {
         tab.dispose();
     });
 
-    test('PS-2: Save as default, then a new panel', async () => {
+    test('MBPS-2: Save as default, then a new panel', async () => {
         openMarkdownBrowser(context, file('first.md'));
         const first = lastPanel();
         first.webview.__receive({ type: 'webviewReady' });
@@ -133,7 +133,7 @@ describe('MD Browser panel settings', () => {
         for (const p of [first, second, tab]) { p.dispose(); }
     });
 
-    test('PS-3: the settings are checked', () => {
+    test('MBPS-3: the settings are checked', () => {
         assert.equal(normalizePanelSettings(null), null);
         assert.equal(normalizePanelSettings('x'), null);
         assert.deepEqual(normalizePanelSettings({}), { indentOn: false, indentSize: 2, searchScope: 'all', readingModes: {} });

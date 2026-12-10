@@ -27,7 +27,7 @@ const at = (step: string, substep = ''): ProcessRun => ({
 const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 5));
 
 describe('process run context', () => {
-    test('PR-1: current inside, not outside', async () => {
+    test('PRC-1: current inside, not outside', async () => {
         assert.equal(currentProcessRun(), undefined);
         const run = at('03-iteration', '01-questions-round');
         const seen = await runInProcessPosition(run, async () => { await tick(); return currentProcessRun(); });
@@ -36,7 +36,7 @@ describe('process run context', () => {
         assert.equal(await runInProcessPosition(undefined, async () => currentProcessRun()), undefined);
     });
 
-    test('PR-2: concurrent sends keep their own positions', async () => {
+    test('PRC-2: concurrent sends keep their own positions', async () => {
         const a = at('03-iteration', '01-questions-round');
         const b = at('03-iteration', '02-structural-requirements-pass');
         const [sa, sb] = await Promise.all([
@@ -46,7 +46,7 @@ describe('process run context', () => {
         assert.deepEqual([sa, sb], ['01-questions-round', '02-structural-requirements-pass']);
     });
 
-    test('PR-3: what a queued item inherits', async () => {
+    test('PRC-3: what a queued item inherits', async () => {
         const run = at('03-iteration', '01-questions-round');
         const other = at('04-final-consistency');
         await runInProcessPosition(run, async () => {
@@ -56,7 +56,7 @@ describe('process run context', () => {
         assert.equal(inheritedProcessRun(undefined), undefined, 'outside a run: none');
     });
 
-    test('PR-4: the queue file shape', () => {
+    test('PRC-4: the queue file shape', () => {
         const run = at('03-iteration', '01-questions-round');
         assert.deepEqual(parseProcessRun(parse(stringify({ 'process-run': run }))['process-run']), run);
         assert.equal(parseProcessRun(undefined), undefined);

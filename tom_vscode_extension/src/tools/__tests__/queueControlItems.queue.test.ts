@@ -256,7 +256,7 @@ async function control(run: string, raw: Record<string, unknown>): Promise<Queue
 const done = (item: QueuedPrompt): Promise<void> => until(`${item.id} done`, () => byId(item.id).status === 'sent' || byId(item.id).status === 'error');
 
 describe('control items in the prompt queue', () => {
-    test('CQ-1: run control in this window', async () => {
+    test('QCIQ-1: run control in this window', async () => {
         clear();
         const work = await turnInFlight('r2');
         const interrupt = await control('r1', { kind: 'run-interrupt', run: 'r2' });
@@ -303,7 +303,7 @@ describe('control items in the prompt queue', () => {
         assert.equal(byId(missing.id).lastDispatched, undefined, 'never sent to a model');
     });
 
-    test('CQ-2: another window', async () => {
+    test('QCIQ-2: another window', async () => {
         clear();
         others = [{ windowId: 'w-b', quest: 'q2', runs: [{ run: 'main', busy: true }, { run: 'side' }] }];
         const pause = await control('r1', { kind: 'run-pause', quest: 'q2', run: 'main' });
@@ -327,7 +327,7 @@ describe('control items in the prompt queue', () => {
         assert.equal(byId(interrupt.id).answerText, 'interrupted run main of q2 (its window confirmed)');
     });
 
-    test('CQ-3: interrupt all spares the item\'s own run', async () => {
+    test('QCIQ-3: interrupt all spares the item\'s own run', async () => {
         clear();
         others = [{ windowId: 'w-b', quest: 'q2', runs: [{ run: 'main' }] }];
         await queue().enqueue({ originalText: 'staged in r3', run: 'r3', initialStatus: 'staged' });
@@ -343,7 +343,7 @@ describe('control items in the prompt queue', () => {
         assert.equal(byId(next.id).status, 'staged', 'the next item of its run is next in its lane');
     });
 
-    test('CQ-4: silence and unsilence', async () => {
+    test('QCIQ-4: silence and unsilence', async () => {
         clear();
         others = [{ windowId: 'w-b', quest: 'q2', runs: [{ run: 'main' }] }];
         for (const run of ['default', 'r3', 'r2']) { await queue().enqueue({ originalText: `idle in ${run}`, run, initialStatus: 'staged' }); }
@@ -399,7 +399,7 @@ describe('control items in the prompt queue', () => {
         assert.equal(queue().silence, undefined);
     });
 
-    test('CQ-5: notify', async () => {
+    test('QCIQ-5: notify', async () => {
         clear();
         const before = await queue().enqueue({ originalText: 'Build the binaries\nwith details', run: 'r1', initialStatus: 'staged' });
         const n = await queue().enqueue({
@@ -433,7 +433,7 @@ describe('control items in the prompt queue', () => {
         }
     });
 
-    test('CQ-6: the queue editor\'s + Control item', async () => {
+    test('QCIQ-6: the queue editor\'s + Control item', async () => {
         clear();
         const windows: ControlWindow[] = [{ windowId: 'w-b', quest: 'q2', runs: [{ run: 'main' }] }];
         const labels = (kind: Parameters<typeof controlTargetPicks>[0]): string[] => controlTargetPicks(kind, 'r1', 'q1', ['default', 'r1', 'r2'], windows).map((p) => `${p.run}|${p.quest ?? ''}`);
@@ -463,7 +463,7 @@ describe('control items in the prompt queue', () => {
 describe('the further control kinds (vscimpb188)', () => {
     const waitText = (id: string, re: RegExp): Promise<void> => until(`${id} waits ${re}`, () => re.test(byId(id).controlWait ?? ''));
 
-    test('CQ-7: wait-todo', async () => {
+    test('QCIQ-7: wait-todo', async () => {
         clear();
         writeTodos(QUEST, { t1: 'in-progress' });
         writeTodos('q9', { x1: 'not-started' });
@@ -485,7 +485,7 @@ describe('the further control kinds (vscimpb188)', () => {
         assert.equal(byId(unknown.id).error, 'no todo q1/nope');
     });
 
-    test('CQ-8: wait-run', async () => {
+    test('QCIQ-8: wait-run', async () => {
         clear();
         const work = await turnInFlight('r2');
         const w = await control('r1', { kind: 'wait-run', run: 'r2' });
@@ -523,7 +523,7 @@ describe('the further control kinds (vscimpb188)', () => {
         }
     });
 
-    test('CQ-9: barrier', async () => {
+    test('QCIQ-9: barrier', async () => {
         clear();
         // r2 has a staged item before its barrier: r1 reaches the barrier first and waits for r2.
         const before = await queue().enqueue({ originalText: 'r2 work', run: 'r2', initialStatus: 'staged' });
@@ -555,7 +555,7 @@ describe('the further control kinds (vscimpb188)', () => {
         assert.equal(byId(c1.id).answerText, 'passed barrier sync3 (3 lane(s))');
     });
 
-    test('CQ-10: wait-time', async () => {
+    test('QCIQ-10: wait-time', async () => {
         clear();
         const w = await control('r1', { kind: 'wait-time', minutes: 0.004 });
         await waitText(w.id, /^WAITING UNTIL \d\d:\d\d \(in \d+ s\)$/);
@@ -576,7 +576,7 @@ describe('the further control kinds (vscimpb188)', () => {
         assert.equal(byId(long.id).controlWait, undefined);
     });
 
-    test('CQ-11: wait-user', async () => {
+    test('QCIQ-11: wait-user', async () => {
         clear();
         const c = await control('r1', { kind: 'wait-user', text: 'Check the reconcile log', channel: 'telegram' });
         await waitText(c.id, /^WAITING FOR YOU: Check the reconcile log — Continue here or in USER NOTIFICATIONS$/);
@@ -590,7 +590,7 @@ describe('the further control kinds (vscimpb188)', () => {
         assert.equal(queue().continueCheckpoint(c.id), false, 'no longer waiting');
     });
 
-    test('CQ-12: the acting kinds', async () => {
+    test('QCIQ-12: the acting kinds', async () => {
         clear();
         others = [{ windowId: 'w-b', quest: 'q2', runs: [{ run: 'main' }, { run: 'default' }] }];
         const run = async (raw: Record<string, unknown>): Promise<QueuedPrompt> => { const i = await control('r1', raw); await done(i); return byId(i.id); };
@@ -623,7 +623,7 @@ describe('the further control kinds (vscimpb188)', () => {
         assert.deepEqual(readStoredControl({ kind: 'quest-refresh' }, undefined).control, { kind: 'heartbeat' }, 'the legacy kind of an entry file');
     });
 
-    test('CQ-13: the + Control item menu queues the new kinds', async () => {
+    test('QCIQ-13: the + Control item menu queues the new kinds', async () => {
         clear();
         const win = vscodeStub.stub.window as Record<string, unknown>;
         const [realPick, realInput] = [win.showQuickPick, win.showInputBox];
@@ -650,7 +650,7 @@ describe('the further control kinds (vscimpb188)', () => {
         }
     });
 
-    test('CQ-14: control items wait for the other window\'s reply', async () => {
+    test('QCIQ-14: control items wait for the other window\'s reply', async () => {
         clear();
         others = [{ windowId: 'w-b', quest: 'q2', runs: [{ run: 'main' }] }];
         const waitText = (id: string, re: RegExp): Promise<void> => until(`${id} waits ${re}`, () => re.test(byId(id).controlWait ?? ''));

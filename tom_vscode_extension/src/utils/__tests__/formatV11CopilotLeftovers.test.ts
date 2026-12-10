@@ -320,7 +320,7 @@ function snapshot(dir: string): Record<string, string> {
 }
 
 describe('format version 11: the Copilot and reminder leftovers', () => {
-    test('CL-1: a dry run lists, writes nothing', () => {
+    test('FVCL-1: a dry run lists, writes nothing', () => {
         const s = sandbox();
         fixture(s);
         const before = snapshot(s.root);
@@ -418,7 +418,7 @@ describe('format version 11: the Copilot and reminder leftovers', () => {
         assert.deepEqual(dry, { changes: [], problems: [] });
     });
 
-    test('CL-4: the layout is kept', () => {
+    test('FVCL-4: the layout is kept', () => {
         const s = sandbox();
         fixture(s);
         s.step(true);
@@ -435,7 +435,7 @@ describe('format version 11: the Copilot and reminder leftovers', () => {
         assert.equal(s.read('queue/mbp_ws_3_qa.normal.entry.queue.yaml'), CLEAN_ENTRY, 'a file without leftovers is not rewritten');
     });
 
-    test('CL-5: an unreadable entry', () => {
+    test('FVCL-5: an unreadable entry', () => {
         const s = sandbox();
         const bad = 'meta:\n  id: b1\nprompt-queue:\n  - id: P1\n    transport: copilot\n   bad: [\n';
         s.write('queue/bad.entry.queue.yaml', bad);
@@ -454,7 +454,7 @@ describe('format version 11: the Copilot and reminder leftovers', () => {
         assert.deepEqual(dropCopilotConfig([]), []);
     });
 
-    test('CL-6: through migrateAiFormats (format version 11)', () => {
+    test('FVCL-6: through migrateAiFormats (format version 11)', () => {
         const s = sandbox();
         fixture(s);
         s.write('quests/qa/overview.qa.md', '# qa\n');

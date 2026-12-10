@@ -51,7 +51,7 @@ const apply = (lines: string[], edit: Json): string => {
 };
 
 describe('Markdown Browser: team review helpers', () => {
-    test('TR-1: individual answers', () => {
+    test('MDBRTE-1: individual answers', () => {
         const team = lineOf(/^> \*\*Answer:\*\*$/);
         const answers = sandbox.mdbIndividualAnswers(LINES, team);
         assert.deepEqual(JSON.parse(JSON.stringify(answers.map((a: Json) => [a.members, a.answer, a.letter]))), [
@@ -64,18 +64,18 @@ describe('Markdown Browser: team review helpers', () => {
         assert.equal(sandbox.mdbIndividualAnswers(two, 5).length, 0, 'Q-1\'s lines belong to Q-1');
     });
 
-    test('TR-2: the option most chose', () => {
+    test('MDBRTE-2: the option most chose', () => {
         assert.equal(sandbox.mdbMostChosen([{ members: ['alice', 'bob'], letter: 'b' }, { members: ['carol'], letter: 'a' }]), 'b');
         assert.equal(sandbox.mdbMostChosen([{ members: ['alice'], letter: 'a' }, { members: ['bob'], letter: 'b' }]), '', 'a tie');
         assert.equal(sandbox.mdbMostChosen([{ members: ['alice'], letter: '' }]), '');
     });
 
-    test('TR-3: the open: summary', () => {
+    test('MDBRTE-3: the open: summary', () => {
         assert.equal(sandbox.mdbOpenSummary([{ members: ['alice'], answer: '(a)' }, { members: ['bob', 'erin'], answer: '(b) Swiss\ncustomers' }], { alice: 'Alice Owner', bob: 'Bob Dev' }),
             'open: Alice Owner (a); Bob Dev, erin (b) Swiss customers');
     });
 
-    test('TR-4: a conflict block', () => {
+    test('MDBRTE-4: a conflict block', () => {
         const at = lineOf(/⚖️/);
         const c = sandbox.mdbConflictAt(LINES, at);
         assert.equal(c.id, 'X-1');
@@ -99,7 +99,7 @@ describe('Markdown Browser: team review helpers', () => {
         assert.equal(m.decision, '(a)');
     });
 
-    test('TR-5: deciding a conflict writes the paragraph and removes the block', () => {
+    test('MDBRTE-5: deciding a conflict writes the paragraph and removes the block', () => {
         const c = sandbox.mdbConflictAt(LINES, lineOf(/⚖️/));
         const decided = apply(LINES, sandbox.mdbConflictEdit(LINES, c, { letter: 'b' }));
         assert.match(decided, /Intro\.\n\nThe limit is 300 EUR\.\n\nMore text here\./);
@@ -116,7 +116,7 @@ describe('Markdown Browser: team review helpers', () => {
         assert.equal(apply(whole, sandbox.mdbConflictEdit(whole, w, { letter: 'a' })), '## <!--[RSP]--> Requirements\n\nOne paragraph now.', 'the text ends where the block ended');
     });
 
-    test('TR-6: decisions the text cannot take, open:, an unknown letter', () => {
+    test('MDBRTE-6: decisions the text cannot take, open:, an unknown letter', () => {
         const field = ['> ⚖️ **X-1 — Conflicting changes:** RSP/header title', '> - (base) Old', '> - (a) **alice:** New', '>', '> **Decision:**'];
         const f = sandbox.mdbConflictAt(field, 0);
         const edit = sandbox.mdbConflictEdit(field, f, { letter: 'a' });
@@ -131,7 +131,7 @@ describe('Markdown Browser: team review helpers', () => {
         assert.equal(sandbox.mdbConflictEdit(LINES, c, { letter: 'z' }), null);
     });
 
-    test('TR-7: member colours', () => {
+    test('MDBRTE-7: member colours', () => {
         const team = ['alice', 'bob'];
         assert.equal(sandbox.mdbMemberColor('alice', team), sandbox.MDB_MEMBER_COLORS[0]);
         assert.equal(sandbox.mdbMemberColor('bob', team), sandbox.MDB_MEMBER_COLORS[1]);

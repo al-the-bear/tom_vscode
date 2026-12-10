@@ -101,7 +101,7 @@ function fakeDeps(over: Partial<PrerequisiteCheckDeps> & { runs?: Array<{ comman
 }
 
 describe('prerequisites.yaml', () => {
-    test('PR-1: parsing', () => {
+    test('PREREQUI-1: parsing', () => {
         const r = parsePrerequisites(SAMPLE);
         assert.ok(r.ok);
         if (!r.ok) { return; }
@@ -151,7 +151,7 @@ sections:
         assert.ok(skeleton.ok && skeleton.problems.length === 0 && skeleton.file.sections[0].title === 'my_app');
     });
 
-    test('PR-2: the schema', () => {
+    test('PREREQUI-2: the schema', () => {
         const schema = JSON.parse(fs.readFileSync(path.join(EXT, 'src', 'config', 'prerequisites.schema.json'), 'utf8'));
         const validate = new Ajv2020({ allErrors: true, strict: false }).compile(schema);
         const ok = (text: string, what: string): void => { assert.ok(validate(parseYaml(text)), `${what}: ${JSON.stringify(validate.errors)}`); };
@@ -174,7 +174,7 @@ sections:
         assert.ok(pkg.contributes.yamlValidation.some((v: { fileMatch: string; url: string }) => v.fileMatch === 'prerequisites.yaml' && v.url === './out/config/prerequisites.schema.json'));
     });
 
-    test('PR-3: the checks, presence only', async () => {
+    test('PREREQUI-3: the checks, presence only', async () => {
         const base = '/ws/proj';
         // env: VS Code and the login shell.
         const env = { via: 'env' as const, name: 'K' };
@@ -290,7 +290,7 @@ sections:
         assert.equal(checkProgram({ via: 'env', name: 'X' }, 'darwin'), null);
     });
 
-    test('PR-4: roll-up and the tree', () => {
+    test('PREREQUI-4: roll-up and the tree', () => {
         const res = (status: CheckStatus) => ({ status, detail: '', checkedAt: 'x' });
         assert.equal(secretStatus([res('missing'), res('set')]), 'set');
         assert.equal(secretStatus([res('missing'), res('missing')]), 'missing');
@@ -333,7 +333,7 @@ sections:
         assert.equal(optionLabel({ via: 'ssh_agent' }), 'ssh_agent a key loaded');
     });
 
-    test('PR-5: discovery and running', async () => {
+    test('PREREQUI-5: discovery and running', async () => {
         const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'prereq-'));
         try {
             const repo = path.join(sandbox, 'repo');
@@ -390,7 +390,7 @@ sections:
         assert.equal(script, '[ -n "${A_KEY:-}" ] && echo "env:A_KEY"; command -v dart >/dev/null 2>&1 && echo "cmd:dart"; true', 'presence only; shell syntax refused');
     });
 
-    test('PR-6: opening at an entry', () => {
+    test('PREREQUI-6: opening at an entry', () => {
         const text = SAMPLE;
         const lines = text.split('\n');
         const at = (n: number): string => lines[n].trim();

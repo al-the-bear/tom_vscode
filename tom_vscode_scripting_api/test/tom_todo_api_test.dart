@@ -349,7 +349,7 @@ void main() {
     );
   });
 
-  test('TODOAPI-10: every key of the release model is read', () {
+  test('TODOAPI-12: every key of the release model is read', () {
     final file = TomTodoFile.parse(
       File('test/fixtures/release_model.todo.yaml').readAsStringSync(),
     );

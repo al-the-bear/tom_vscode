@@ -59,7 +59,7 @@ const pushState = (w: Win, items: unknown[]): void => {
 };
 
 describe('collapsing queue items', () => {
-    test('QC-1: the triangle, and a state push', (t) => {
+    test('QUCO-1: the triangle, and a state push', (t) => {
         const { w, posted } = editor(t, [A, B]);
         assert.equal(collapsed(w, 'a'), false);
         click(w, triangle(w, 'a'));
@@ -75,7 +75,7 @@ describe('collapsing queue items', () => {
         assert.match(triangle(w, 'a').className, /codicon-chevron-down/);
     });
 
-    test('QC-2: Collapse all and Expand all, a walk included', (t) => {
+    test('QUCO-2: Collapse all and Expand all, a walk included', (t) => {
         const { w, posted } = editor(t, [A, B, WALK]);
         assert.ok(itemEl(w, 'g').querySelector('.gm-row'), 'the walk lists its members while expanded');
         w.eval('collapseAll()');
@@ -90,7 +90,7 @@ describe('collapsing queue items', () => {
         assert.equal(itemEl(w, 'g').querySelectorAll('.gm-row').length, 4, 'the member list is back');
     });
 
-    test('QC-3: the remembered collapsed ids', (t) => {
+    test('QUCO-3: the remembered collapsed ids', (t) => {
         const { w } = editor(t, [A, B], ['b']);
         assert.equal(collapsed(w, 'a'), false);
         assert.equal(collapsed(w, 'b'), true);

@@ -27,14 +27,14 @@ const never = <T>(): Promise<T> => new Promise<T>(() => undefined);
 const toolResult = async (): Promise<Json> => ({ content: [{ type: 'text', text: 'ran' }] });
 
 describe('the window goes away while a turn runs (pefix14)', () => {
-    test('WS-1: before the shutdown, as the handlers answer', async () => {
+    test('WSA-1: before the shutdown, as the handlers answer', async () => {
         assert.equal(isWindowShuttingDown(), false);
         assert.deepEqual(await answersRestart(toolResult)(), { content: [{ type: 'text', text: 'ran' }] });
         const allow = permissionAnswersRestart(async () => ({ behavior: 'allow' }));
         assert.deepEqual(await allow('mcp__tom-ai__x', {}, { signal: new AbortController().signal, toolUseID: 't1' }), { behavior: 'allow' });
     });
 
-    test('WS-2: in flight when the window goes away: the restart, not a refusal', async () => {
+    test('WSA-2: in flight when the window goes away: the restart, not a refusal', async () => {
         assert.match(WINDOW_RESTART_NOTE, /window is restarting/);
         assert.match(WINDOW_RESTART_NOTE, /not a refusal by the user/);
         const call = answersRestart(() => never<Json>())();
@@ -46,7 +46,7 @@ describe('the window goes away while a turn runs (pefix14)', () => {
         assert.deepEqual(await answersRestart(() => never<Json>())(), { content: [{ type: 'text', text: WINDOW_RESTART_NOTE }], isError: true }, 'after the signal: at once');
     });
 
-    test('WS-3: deactivate signals it, and the SDK handlers are wrapped', () => {
+    test('WSA-3: deactivate signals it, and the SDK handlers are wrapped', () => {
         const ext = readFileSync(join(__dirname, '..', '..', '..', 'src', 'extension.ts'), 'utf8');
         assert.match(ext, /export function deactivate\(\) \{[\s\S]{0,400}markShuttingDown\(\);[\s\S]{0,300}signalWindowShutdown\(\);/);
         const transport = readFileSync(join(__dirname, '..', '..', '..', 'src', 'handlers', 'agent-sdk-transport.ts'), 'utf8');

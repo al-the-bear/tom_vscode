@@ -145,7 +145,7 @@ async function itemLeftByReload(ask: OpenAskRecord | undefined): Promise<QueuedP
 }
 
 describe('an ask survives a window reload', () => {
-    test('RA-1: the rules', () => {
+    test('OARQ-1: the rules', () => {
         const rec: OpenAskRecord = { tool: 'tomAi_askUser', input: { questions: ['Ship it?', 'Which tag?'], title: 'Release' }, windowId: 'w-old', startedAt: '2026-11-18T10:00:00Z' };
         assert.equal(shouldRestoreOpenAsk(rec, 'w-old', new Set(['w-old'])), true, 'its own window');
         assert.equal(shouldRestoreOpenAsk(rec, 'w-new', new Set(['w-new'])), true, 'its window is gone (reloaded)');
@@ -163,7 +163,7 @@ describe('an ask survives a window reload', () => {
         assert.match(describeOpenAsk({ ...rec, tool: 'tomAi_askInMdBrowser', input: { filePath: 'x.md', buttons: [{ id: 'ok', label: 'OK' }], finishReviewRound: true } }), /Document: x\.md\nButtons: OK\nfinishReviewRound: true/);
     });
 
-    test('RA-2: recording while the ask is open', async () => {
+    test('OARQ-2: recording while the ask is open', async () => {
         reset();
         let during: Json;
         let duringFile = '';
@@ -195,7 +195,7 @@ describe('an ask survives a window reload', () => {
         await outside;
     });
 
-    test('RA-3: restored after a reload, the answer continues the item', async () => {
+    test('OARQ-3: restored after a reload, the answer continues the item', async () => {
         reset();
         const item = await itemLeftByReload({ tool: 'tomAi_askUser', input: { questions: ['Ship it?'], title: 'Release' }, windowId: 'window-before-reload', startedAt: '2026-11-18T10:00:00Z' });
         // The reload: crash recovery over what is on disk.
@@ -225,7 +225,7 @@ describe('an ask survives a window reload', () => {
         assert.equal(live(item).openAsk, undefined);
     });
 
-    test('RA-4: other states and other windows', async () => {
+    test('OARQ-4: other states and other windows', async () => {
         reset();
         const plain = await itemLeftByReload(undefined);
         q()._applyCrashRecoveryTo([live(plain)]);
@@ -248,7 +248,7 @@ describe('an ask survives a window reload', () => {
         }
     });
 
-    test('RA-5: a Resend closes the restored ask; its answer is not sent', async () => {
+    test('OARQ-5: a Resend closes the restored ask; its answer is not sent', async () => {
         reset();
         const item = await itemLeftByReload({ tool: 'tomAi_askUser', input: { questions: ['Wait?'] }, windowId: 'gone', startedAt: '' });
         q()._applyCrashRecoveryTo([live(item)]);
@@ -263,7 +263,7 @@ describe('an ask survives a window reload', () => {
         assert.doesNotMatch(promptOf(turns[0]), /window was reloaded/);
     });
 
-    test('RA-6: a panel send restored after a reload', async () => {
+    test('OARQ-6: a panel send restored after a reload', async () => {
         reset();
         const sent: Array<{ text: string; session?: string; run?: string }> = [];
         setOpenAskChatSender(async (p) => { sent.push(p); });
@@ -294,7 +294,7 @@ describe('an ask survives a window reload', () => {
         setOpenAskChatSender(undefined);
     });
 
-    test('RA-7: the window going down keeps the record', async () => {
+    test('OARQ-7: the window going down keeps the record', async () => {
         reset();
         let file = '';
         let goneOn = false;

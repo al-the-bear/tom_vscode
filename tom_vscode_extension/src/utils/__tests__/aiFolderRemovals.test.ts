@@ -43,7 +43,7 @@ function files(dir: string, ext: RegExp): string[] {
 }
 
 describe('the removed _ai folders', () => {
-    test('AR-1: no notes group, key or category', () => {
+    test('AFR-1: no notes group, key or category', () => {
         const ws = read('src', 'handlers', 'wsPanel-handler.ts');
         assert.doesNotMatch(ws, /'notes'|openNotesFolder/, '@WS Documentation: no Notes group, no open-notes-folder action');
         const mdb = read('src', 'handlers', 'markdownBrowser-handler.ts');
@@ -54,7 +54,7 @@ describe('the removed _ai folders', () => {
         assert.match(read('src', 'tools', 'quest-introspection-tools.ts'), /export type DocumentCategory = 'prompts' \| 'roles' \| 'guidelines';/);
     });
 
-    test('AR-2: the scripting bridge refuses notes and clarifications', () => {
+    test('AFR-2: the scripting bridge refuses notes and clarifications', () => {
         const bridge = read('src', 'handlers', 'tomScriptingBridge-handler.ts');
         assert.match(bridge, /case 'doc\.listNotesVce':\s*case 'doc\.readNoteVce':\s*case 'doc\.writeNoteVce':\s*throw new Error\(REMOVED_AI_FOLDER_MESSAGE\('notes'\)\);/);
         assert.match(bridge, /if \(folder === 'notes' \|\| folder\.startsWith\('clarifications'\)\) \{ throw new Error\(REMOVED_AI_FOLDER_MESSAGE\(folder\)\); \}/);
@@ -64,7 +64,7 @@ describe('the removed _ai folders', () => {
         assert.doesNotMatch(read('src', 'tools', 'spec-checks-tools.ts'), /clarifications/, 'the example index is no clarifications file');
     });
 
-    test('AR-3: no shared memory in the panels, templates and migration', () => {
+    test('AFR-3: no shared memory in the panels, templates and migration', () => {
         const panel = read('media', 'memoryPanel', 'index.html');
         assert.doesNotMatch(panel, /data-scope="shared"|Shared memory/);
         assert.doesNotMatch(read('media', 'memoryPanel', 'main.js'), /'shared'|snapshot\.shared/);
@@ -83,12 +83,12 @@ describe('the removed _ai folders', () => {
         assert.doesNotMatch(handler, /\('shared'/);
     });
 
-    test('AR-4: ${memory-shared} resolves to nothing', async () => {
+    test('AFR-4: ${memory-shared} resolves to nothing', async () => {
         const { resolveVariables } = await import('../variableResolver.js');
         assert.equal(resolveVariables('[${memory-shared}]', { includeEditor: false }), '[]');
     });
 
-    test('AR-5: no reader of the removed folders is left', () => {
+    test('AFR-5: no reader of the removed folders is left', () => {
         const sources = [...files(path.join(ROOT, 'src'), /\.ts$/), ...files(path.join(ROOT, 'media'), /\.(js|html|css)$/)];
         for (const file of sources) {
             const text = fs.readFileSync(file, 'utf8');
@@ -99,7 +99,7 @@ describe('the removed _ai folders', () => {
         }
     });
 
-    test('AR-6: no answer-file or reminder operation in the scripting bridge', () => {
+    test('AFR-6: no answer-file or reminder operation in the scripting bridge', () => {
         const handler = read('src', 'handlers', 'tomScriptingBridge-handler.ts');
         const router = read('src', 'vscode-bridge.ts');
         for (const op of ['queue.updateReminderVce', 'doc.listAnswersVce', 'doc.readAnswerVce']) {

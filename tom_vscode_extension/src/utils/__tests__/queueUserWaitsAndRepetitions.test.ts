@@ -247,7 +247,7 @@ describe('queue: waits for the user', () => {
 });
 
 describe('queue: the answers of every repetition', () => {
-    test('RP-1: the repetition key', () => {
+    test('QUWAR-1: the repetition key', () => {
         assert.equal(repetitionKeyOf({ repeatCount: 'chat*', repeatTodoId: 'chat7_x', repeatIndex: 7 }, count), 'chat7_x', 'a walk: the todo id');
         assert.equal(repetitionKeyOf({ repeatCount: 'group:q1/g1', repeatTodoId: 'm3_x', repeatIndex: 2 }, count), 'm3_x', 'a GROUP item: the member id');
         assert.equal(repetitionKeyOf({ repeatCount: 'todo:q1/t1_x', repeatTodoId: 't1_x', repeatIndex: 1 }, count), 't1_x', 'a TODO item: its id');
@@ -257,7 +257,7 @@ describe('queue: the answers of every repetition', () => {
         assert.equal(repetitionKeyOf({ repeatCount: 3, repeatIndex: 0 }, count), undefined, 'not sent yet');
     });
 
-    test('RP-2: recording', () => {
+    test('QUWAR-2: recording', () => {
         const item: Parameters<typeof recordRepetitionAnswer>[0] = { repeatCount: 3, repeatIndex: 1 };
         recordRepetitionAnswer(item, 'first', count, new Date('2026-11-09T10:00:00Z'));
         item.repeatIndex = 2;
@@ -273,7 +273,7 @@ describe('queue: the answers of every repetition', () => {
         assert.equal(repetitionAnswersFromYaml(undefined), undefined);
     });
 
-    test('RP-3: the chips', () => {
+    test('QUWAR-3: the chips', () => {
         const reps = [
             { key: 'chat7_x', text: 'answer of chat7', at: '2026-11-09T10:00:00Z' },
             { key: 'chat8_y', text: 'answer of chat8', at: '2026-11-09T11:00:00Z' },

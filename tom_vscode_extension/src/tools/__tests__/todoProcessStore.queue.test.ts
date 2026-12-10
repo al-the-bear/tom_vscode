@@ -123,7 +123,7 @@ describe('processes on todos', () => {
         assert.deepEqual(listTodoProcesses(QUEST).map((t) => [t.todoId, t.run]).sort(), [['ta', 'lane1'], ['tb', 'lane1'], ['tp', 'lane2']]);
     });
 
-    test('TPS-1: the store reads and writes the todo\'s entry, re-reading it before a move', () => {
+    test('TPSQ-1: the store reads and writes the todo\'s entry, re-reading it before a move', () => {
         assert.equal(store().selectTodoProcess(key('ta')).ok, true);
         assert.deepEqual([store().currentRun, store().currentTodoProcess?.todoId, store().state.step], ['lane1', 'ta', 'plan']);
         assert.equal(store().move('skip', undefined, 'user').ok, true);
@@ -141,7 +141,7 @@ describe('processes on todos', () => {
         assert.equal(fs.existsSync(path.join(QDIR, 'config')) && fs.readdirSync(path.join(QDIR, 'config')).some((f) => f.startsWith('process-state.')), false);
     });
 
-    test('TPS-2: two todos\' processes in one lane; Proceed and the marker move their own todo', async () => {
+    test('TPSQ-2: two todos\' processes in one lane; Proceed and the marker move their own todo', async () => {
         assert.equal(store().selectTodoProcess(key('tb')).ok, true);
         assert.deepEqual([store().currentRun, store().currentTodoProcess?.todoId, store().state.step], ['lane1', 'tb', 'plan']);
         const proceed = await confirmProcessAction('proceed', undefined, '');
@@ -174,7 +174,7 @@ describe('processes on todos', () => {
         for (const i of [...queue().items]) { queue().remove(i.id); }
     });
 
-    test('TPS-3: a write through a pointer', () => {
+    test('TPSQ-3: a write through a pointer', () => {
         const before = fs.readFileSync(TODOS, 'utf8');
         assert.equal(store().selectTodoProcess(key('tp')).ok, true);
         assert.deepEqual([store().currentRun, store().state.step], ['lane2', 'plan']);
@@ -185,7 +185,7 @@ describe('processes on todos', () => {
         assert.equal(fs.readFileSync(TODOS, 'utf8').length, before.length);
     });
 
-    test('TPS-4: the declared variables of the active todo process', async () => {
+    test('TPSQ-4: the declared variables of the active todo process', async () => {
         assert.equal(store().selectTodoProcess(key('ta')).ok, true);
         assert.equal(store().move('skip', undefined, 'user').ok, true, 'ta on to ship, tb stays at build');
         assert.equal(chat().getRaw('design'), 'A-design', 'the view\'s todo\'s entry');
@@ -205,7 +205,7 @@ describe('processes on todos', () => {
         assert.equal(chat().getRaw('design'), 'A-2', 'the view\'s again');
     });
 
-    test('TPS-5: no module but the migration names a run state file', () => {
+    test('TPSQ-5: no module but the migration names a run state file', () => {
         const allowed = new Set([
             'utils/legacyProcessStateFiles.ts', 'utils/aiFormatMigration.ts', 'utils/defaultRunMigration.ts', 'utils/questFormat.ts',
             // The migration of the state files into todos (02b_rcy2) and its fill-in at each start.
@@ -225,7 +225,7 @@ describe('processes on todos', () => {
         walk(path.join(EXT_ROOT, 'src'));
         assert.deepEqual(offenders, [], 'only the migration reads the old run state files');
     });
-    test('TPS-6: the focus follows the lane, a pick pins it', () => {
+    test('TPSQ-6: the focus follows the lane, a pick pins it', () => {
         const items: Array<{ id: string; status: string; run: string; processRun: object }> = [];
         const item = (id: string, status: string, todoId: string) => ({ id, status, run: 'lane1', processRun: { quest: QUEST, todoId, process: 'flow', run: 'lane1' } });
         ProcessStateStore.queueItems = () => items;

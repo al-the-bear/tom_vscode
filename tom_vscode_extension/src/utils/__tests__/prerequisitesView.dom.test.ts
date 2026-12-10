@@ -89,7 +89,7 @@ const CHECKED = {
 };
 
 describe('the PREREQUISITES webview', () => {
-    test('PD-1: before the first check', () => {
+    test('PRVI-1: before the first check', () => {
         const { w, posted } = setup();
         assert.deepEqual(posted, [{ type: 'ready' }]);
         send(w, base({ tree: tree({}) }));
@@ -113,7 +113,7 @@ describe('the PREREQUISITES webview', () => {
         assert.match(text(again.w), /Main part/, 'opened from the stored state');
     });
 
-    test('PD-2: after a check', () => {
+    test('PRVI-2: after a check', () => {
         const { w, posted } = setup();
         send(w, base({ tree: tree(CHECKED), checkedAt: '2026-11-17T12:00:00.000Z', durationMs: 2500 }));
         assert.equal($(w, 'button.primary[data-check]').length, 0);
@@ -134,7 +134,7 @@ describe('the PREREQUISITES webview', () => {
         assert.equal($(w, '.row.d4 .codicon-warning').length, 1, 'the warning');
     });
 
-    test('PD-3: details, open, filter, problems', () => {
+    test('PRVI-3: details, open, filter, problems', () => {
         const { w, posted } = setup();
         send(w, base({ tree: tree(CHECKED), checkedAt: '2026-11-17T12:00:00.000Z', durationMs: 10, expanded: { [FILE]: true, [`${FILE}#main/key`]: true } }));
         $(w, `[data-details="${FILE}#main/key"]`)[0].click();

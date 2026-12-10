@@ -17,7 +17,7 @@ import assert from 'node:assert/strict';
 import { BUILTIN_RUN_QUEUE_SETTINGS, DEFAULT_SETTING_FIELDS, defaultSettingsDiff, readRunQueueSettings, runQueueSettingsToFile, runQueueSettingsToKeys, startWithDefaultsFrom } from '../runQueueSettings.js';
 
 describe('queue settings per run', () => {
-    test('RS-1: nothing stored', () => {
+    test('RQS-1: nothing stored', () => {
         for (const file of [undefined, null, {}]) {
             const r = readRunQueueSettings(file);
             assert.deepEqual(r.start, { ...BUILTIN_RUN_QUEUE_SETTINGS });
@@ -26,7 +26,7 @@ describe('queue settings per run', () => {
         }
     });
 
-    test('RS-2: the old shape', () => {
+    test('RQS-2: the old shape', () => {
         const r = readRunQueueSettings({
             'auto-send-enabled': false, 'auto-pause-enabled': false, 'walk-continuations': -1,
             'default-anthropic-profile-id': 'p', 'default-message-template-id': '',
@@ -40,7 +40,7 @@ describe('queue settings per run', () => {
         assert.deepEqual(r.runs.get('default'), r.start);
     });
 
-    test('RS-3: runs over the start values', () => {
+    test('RQS-3: runs over the start values', () => {
         const r = readRunQueueSettings({
             'auto-pause-enabled': false,
             runs: { collab: { 'auto-send-enabled': false, 'default-agent-sdk-session': 'idea' }, ' Other ': { 'auto-pause-enabled': true }, '': { 'auto-send-enabled': false } },
@@ -53,7 +53,7 @@ describe('queue settings per run', () => {
         assert.equal(r.runs.get('default')!.autoSend, true);
     });
 
-    test('RS-4: written back', () => {
+    test('RQS-4: written back', () => {
         const r = readRunQueueSettings({ runs: { zeta: { 'auto-pause-enabled': false }, alpha: {} } });
         const file = runQueueSettingsToFile(r.runs);
         assert.deepEqual(Object.keys(file), ['default', 'alpha', 'zeta']);
@@ -66,7 +66,7 @@ describe('queue settings per run', () => {
         assert.equal(later.start.defaultAnthropicProfileId, 'pTop');
     });
 
-    test('RS-5: Make default', () => {
+    test('RQS-5: Make default', () => {
         assert.deepEqual([...DEFAULT_SETTING_FIELDS].sort(), [
             'autoContinue', 'autoPause', 'autoSend', 'autoStart', 'defaultAgentSdkSession', 'defaultAnthropicConfigId', 'defaultAnthropicProfileId',
             'defaultMessageTemplateId', 'defaultRole',

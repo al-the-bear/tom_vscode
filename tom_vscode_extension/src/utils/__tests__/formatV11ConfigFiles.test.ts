@@ -72,7 +72,7 @@ function v10Quest(s: ReturnType<typeof sandbox>): void {
 const MOVED = ['extension_config.big.qa.yaml', 'extension_config.mbp.qa.yaml', 'extension_config.qa.yaml', 'process-state.qa.r1.yaml', 'process-state.qa.yaml'];
 
 describe('format version 11: config/', () => {
-    test('CF-1: a dry run lists, writes nothing', () => {
+    test('FVCF-1: a dry run lists, writes nothing', () => {
         const s = sandbox();
         v10Quest(s);
         const { changes, problems } = s.step(false);
@@ -110,7 +110,7 @@ describe('format version 11: config/', () => {
         fs.rmSync(s.root, { recursive: true, force: true });
     });
 
-    test('CF-4: a target that exists', () => {
+    test('FVCF-4: a target that exists', () => {
         const s = sandbox();
         s.write('quests/qa/extension_config.qa.yaml', 'telegram: {}\n');
         s.write('quests/qa/config/extension_config.qa.yaml', 'telegram: {}\n');
@@ -131,7 +131,7 @@ describe('format version 11: config/', () => {
         fs.rmSync(s.root, { recursive: true, force: true });
     });
 
-    test('CF-5: a `config` that is a file', () => {
+    test('FVCF-5: a `config` that is a file', () => {
         const s = sandbox();
         s.write('quests/qa/config', 'not a folder\n');
         s.write('quests/qa/extension_config.qa.yaml', 'telegram: {}\n');
@@ -142,7 +142,7 @@ describe('format version 11: config/', () => {
         fs.rmSync(s.root, { recursive: true, force: true });
     });
 
-    test('CF-6: through migrateAiFormats, before the older steps', () => {
+    test('FVCF-6: through migrateAiFormats, before the older steps', () => {
         const s = sandbox();
         s.write('processes/des/des.process.yaml', 'id: des\nname: Design\nphases:\n  - id: p1\n    steps:\n      - id: work\n    gate:\n      id: g1\n');
         // A flat process state naming a process on `default` (format versions 2 and 9 still to do).

@@ -67,7 +67,7 @@ function fake(over: Partial<DecisionHelperDeps> = {}) {
 }
 
 describe('decision helpers', () => {
-    test('DH-1: the dialog\'s buttons', () => {
+    test('DEHE-1: the dialog\'s buttons', () => {
         assert.deepEqual(decisionDialogButtons(OPTIONS.map((o) => o.label)), [...OPTIONS.map((o) => o.label), 'Grill me', 'Explain a decision']);
         assert.deepEqual(interpretDecisionPick('Gate failed — back to Draft', OPTIONS), { kind: 'option', option: OPTIONS[1] });
         assert.deepEqual(interpretDecisionPick('Grill me', OPTIONS), { kind: 'helper', use: 'grillMeDecision' });
@@ -76,7 +76,7 @@ describe('decision helpers', () => {
         assert.deepEqual(interpretDecisionPick('something else', OPTIONS), { kind: 'none' });
     });
 
-    test('DH-2: a helper\'s run', async () => {
+    test('DEHE-2: a helper\'s run', async () => {
         const f = fake();
         const outcome = await runDecisionHelper(f.deps, 'explainDecision');
         assert.deepEqual(outcome, { ok: true, session: 'tmp-261108-101530-explain-decision', noteFile: '_ai/quests/q/process/decision-261108-101530-explain.md', reopened: 'turn-end' });
@@ -97,7 +97,7 @@ describe('decision helpers', () => {
         assert.match(g.sent[0].prompt, /^\*\*Grill me\*\* on a decision of process tom_specs/);
     });
 
-    test('DH-3: the reopened decision', async () => {
+    test('DEHE-3: the reopened decision', async () => {
         // The note's button during the turn: reopened once, not again at the turn's end.
         const f = fake({ send: async () => { assert.equal(decisionHelperRunning(), true); markDecisionReopened(); return { ok: true }; } });
         const viaButton = await runDecisionHelper(f.deps, 'explainDecision');
@@ -128,7 +128,7 @@ describe('decision helpers', () => {
         assert.equal((await first).ok, true);
     });
 
-    test('DH-4: the note\'s Back to the decision button', async () => {
+    test('DEHE-4: the note\'s Back to the decision button', async () => {
         const files = new Set(['/ws/_ai/quests/q/process/note.md']);
         const closed: string[] = [];
         const cleared: string[] = [];
@@ -156,7 +156,7 @@ describe('decision helpers', () => {
         assert.deepEqual(cleared, ['Answered: Back to the decision']);
     });
 
-    test('DH-5: wiring and the default prompts', () => {
+    test('DEHE-5: wiring and the default prompts', () => {
         const EXT = path.join(__dirname, '..', '..', '..');
         const src = (rel: string) => fs.readFileSync(path.join(EXT, 'src', rel), 'utf8');
         const service = src('services/processActionService.ts');
@@ -175,7 +175,7 @@ describe('decision helpers', () => {
         assert.match(ASSIST_PROMPT_INFO.grillMeDecision.defaultBody, /`choices`/);
     });
 
-    test('DH-6: the decision\'s own choices on the note', async () => {
+    test('DEHE-6: the decision\'s own choices on the note', async () => {
         const taken: string[] = [];
         let reopened = 0;
         const closed: string[] = [];

@@ -20,7 +20,7 @@ const at = (n: number): string => new Date(Date.UTC(2026, 10, 19, 12, n)).toISOS
 const m = (n: number, into: ItemWaitMessage['into'] = 'waitFor', extra: Partial<ItemWaitMessage> = {}): ItemWaitMessage => ({ at: at(n), into, text: `m${n}`, ...extra });
 
 describe('the messages written to a waiting turn', () => {
-    test('WM-1: kept in order, bounded', () => {
+    test('IWM-1: kept in order, bounded', () => {
         let list: ItemWaitMessage[] | undefined;
         for (let i = 0; i < MAX_ITEM_WAIT_MESSAGES + 5; i++) { list = withWaitMessage(list, m(i)); }
         assert.equal(list!.length, MAX_ITEM_WAIT_MESSAGES);
@@ -31,7 +31,7 @@ describe('the messages written to a waiting turn', () => {
         assert.ok(long.endsWith(' …'));
     });
 
-    test('WM-2: the message a wait resumes', () => {
+    test('IWM-2: the message a wait resumes', () => {
         const list = [m(1, 'waitFor', { resumed: true }), m(2, 'background'), m(3, 'waitFor')];
         assert.equal(lastOpenWaitMessage(list, 'waitFor')?.text, 'm3');
         assert.equal(lastOpenWaitMessage(list, 'background')?.text, 'm2');
@@ -40,7 +40,7 @@ describe('the messages written to a waiting turn', () => {
         assert.equal(lastOpenWaitMessage(undefined, 'waitFor'), undefined);
     });
 
-    test('WM-3: the queue file', () => {
+    test('IWM-3: the queue file', () => {
         const list = [m(1, 'waitFor', { answer: 'ok', resumed: true }), m(2, 'background')];
         const yaml = waitMessagesToYaml(list);
         assert.deepEqual(yaml, [{ at: at(1), into: 'waitFor', text: 'm1', answer: 'ok', resumed: true }, { at: at(2), into: 'background', text: 'm2' }]);
@@ -51,7 +51,7 @@ describe('the messages written to a waiting turn', () => {
         assert.deepEqual(waitMessagesFromYaml([{ at: at(1), text: 't', into: 'other' }]), [{ at: at(1), into: 'waitFor', text: 't' }]);
     });
 
-    test('WM-4: what the editor shows', () => {
+    test('IWM-4: what the editor shows', () => {
         const views = waitMessageViews([m(1), m(2, 'background', { answer: 'half way' }), m(3, 'waitFor', { resumed: true })]);
         assert.deepEqual(views.map((v) => [v.text, v.into, v.state, v.answer]), [
             ['m1', 'waitFor', 'the agent has it', undefined], ['m2', 'background', 'answered', 'half way'], ['m3', 'waitFor', 'the wait goes on', undefined],
@@ -59,7 +59,7 @@ describe('the messages written to a waiting turn', () => {
         assert.deepEqual(waitMessageViews(undefined), []);
     });
 
-    test('WM-5: an empty text', () => {
+    test('IWM-5: an empty text', () => {
         assert.equal(waitMessageProblem('  \n '), 'The message is empty.');
         assert.equal(waitMessageProblem(undefined), 'The message is empty.');
         assert.equal(waitMessageProblem(' x '), undefined);

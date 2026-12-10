@@ -36,7 +36,7 @@ const PAGE_COMMANDS = [
 type Win = any;
 
 describe('the overview of editors and pages', () => {
-    test('TC-1: package.json and the catalogue agree', () => {
+    test('ETC-1: package.json and the catalogue agree', () => {
         const catalogued = new Set(EXTENSION_TOOLS.map((t) => t.command).filter((c): c is string => !!c));
         const pages = [...contributed].filter((c) => /^tomAi\.(editor|panel)\./.test(c)).concat(PAGE_COMMANDS);
         for (const c of pages) {
@@ -51,7 +51,7 @@ describe('the overview of editors and pages', () => {
         }
     });
 
-    test('TC-2: the catalogue', () => {
+    test('ETC-2: the catalogue', () => {
         const ids = EXTENSION_TOOLS.map((t) => t.id);
         assert.equal(new Set(ids).size, ids.length, 'unique ids');
         assert.deepEqual(TOOL_GROUPS.map((g) => g.label), ['Prompts & templates', 'Queue & automation', 'Quest & process', 'Trails, logs & setup']);
@@ -74,7 +74,7 @@ describe('the overview of editors and pages', () => {
         }
     });
 
-    test('TC-3: the rendered section, at the top of the page', () => {
+    test('ETC-3: the rendered section, at the top of the page', () => {
         const html = extensionToolsOverviewHtml();
         for (const t of EXTENSION_TOOLS) {
             assert.ok(html.includes(`data-tool="${t.id}"`), t.id);
@@ -89,7 +89,7 @@ describe('the overview of editors and pages', () => {
         assert.match(read('src', 'extension.ts'), /'tomAi\.statusPage',[\s\S]{0,200}showStatusPageHandler\(typeof section === 'string' \? section : undefined\)/);
     });
 
-    test('TC-4: in the page', () => {
+    test('ETC-4: in the page', () => {
         const dom = new JSDOM(`<!DOCTYPE html><body><div class="sp-panel">${extensionToolsOverviewHtml()}
             <div class="sp-section"><div class="sp-section-header sp-collapsible" data-collapse="mcpConfig"><span class="sp-section-title"><span class="sp-collapse-icon">▶</span> MCP server</span></div>
             <div class="sp-collapse-content sp-collapsed" id="sp-mcpConfig-content">mcp</div></div>

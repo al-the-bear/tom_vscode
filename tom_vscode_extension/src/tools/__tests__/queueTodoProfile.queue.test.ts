@@ -205,7 +205,7 @@ async function run(repeatCount: string, opts: Record<string, unknown> = {}): Pro
 const live = (item: QueuedPrompt): QueuedPrompt => queue().getById(item.id) as QueuedPrompt;
 
 describe('a todo\'s profile and chat variables', () => {
-    test('TP-1: a prefix walk runs each todo with its own profile, the others with the item\'s', async () => {
+    test('QTPQ-1: a prefix walk runs each todo with its own profile, the others with the item\'s', async () => {
         reset();
         const item = await run('tp*', { prePrompts: [{ text: 'prepare walk ${repeatTodoId}', status: 'pending', repeatCount: 1 }] });
         const main = turns.filter((t) => !/prepare/.test(t.text));
@@ -219,7 +219,7 @@ describe('a todo\'s profile and chat variables', () => {
         assert.equal(live(item).status, 'sent');
     });
 
-    test('TP-2: a GROUP item and a TODO item, a continuation too', async () => {
+    test('QTPQ-2: a GROUP item and a TODO item, a continuation too', async () => {
         reset();
         await run(todoWalkValue('group', QUEST, 'grp1_x'));
         assert.deepEqual(turns.map((t) => [t.todo, t.profile]), [['gm1_x', 'sdk-strong'], ['gm2_x', 'sdk']]);
@@ -232,7 +232,7 @@ describe('a todo\'s profile and chat variables', () => {
         assert.deepEqual(turns.map((t) => t.profile), ['sdk-strong', 'sdk-strong']);
     });
 
-    test('TP-3: chat variables set while the todo runs, put back after', async () => {
+    test('QTPQ-3: chat variables set while the todo runs, put back after', async () => {
         reset();
         vars().set('reviewer', 'bob', 'user');
         vars().remove('depth');
@@ -251,7 +251,7 @@ describe('a todo\'s profile and chat variables', () => {
         vars().remove('mode');
     });
 
-    test('TP-4: a profile this window does not have', async () => {
+    test('QTPQ-4: a profile this window does not have', async () => {
         reset();
         await assert.rejects(run(todoWalkValue('todo', QUEST, 'bad1_x')), /Todo bad1_x names the profile "gone-profile", which this window's configuration does not have/);
         assert.equal(turns.length, 0);
@@ -269,7 +269,7 @@ describe('a todo\'s profile and chat variables', () => {
         updateTodo(QUEST, 'tp2_x', { profile: '' } as never);
     });
 
-    test('TP-5: one session holds one conversation family', async () => {
+    test('QTPQ-5: one session holds one conversation family', async () => {
         reset();
         // mix1_x runs with `direct` (our own history), mix2_x with the item's `sdk` (an Agent SDK session): one session.
         await assert.rejects(run('mix*'), /Todo mix1_x names the profile "direct".*profile "sdk".*cannot mix/);

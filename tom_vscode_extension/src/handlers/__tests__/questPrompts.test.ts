@@ -96,7 +96,7 @@ async function withoutQuest<T>(fn: () => T | Promise<T>): Promise<T> {
 }
 
 describe('saved prompts: only the active quest\'s', () => {
-    test('QP-1: the rules', async () => {
+    test('QUPR-1: the rules', async () => {
         assert.deepEqual(activeQuestPromptFolder(), { questId: QUEST, dir: at(PROMPT_DIR) });
         assert.ok(!has(PROMPT_DIR), 'asking for the folder does not create it');
         assert.equal(await withoutQuest(() => activeQuestPromptFolder()), null, 'no .code-workspace');
@@ -146,7 +146,7 @@ describe('saved prompts: only the active quest\'s', () => {
         assert.deepEqual(fs.readdirSync(dir).sort(), ['c.prompt.md', 'folder.prompt.md.d', 'notes.md']);
     });
 
-    test('QP-2: the editor host lists only the active quest\'s prompts', async () => {
+    test('QUPR-2: the editor host lists only the active quest\'s prompts', async () => {
         assert.deepEqual(await editor({ type: 'ready' }), [{ type: 'data', quest: QUEST, noQuestMessage: '', files: [], initialFileId: '' }]);
         put(`${PROMPT_DIR}/beta.prompt.md`, 'beta text\n');
         put(`${PROMPT_DIR}/alpha.prompt.md`, 'alpha text\n');
@@ -177,7 +177,7 @@ describe('saved prompts: only the active quest\'s', () => {
         }
     });
 
-    test('QP-3: creating, saving, renaming and deleting act in the quest\'s prompt folder', async () => {
+    test('QUPR-3: creating, saving, renaming and deleting act in the quest\'s prompt folder', async () => {
         fs.rmSync(at(PROMPT_DIR), { recursive: true, force: true });
         const changes: number[] = [];
         const listening = onQuestPromptsChanged(() => { changes.push(changes.length + 1); });
@@ -251,7 +251,7 @@ describe('saved prompts: only the active quest\'s', () => {
         listening.dispose();
     });
 
-    test('QP-4: Up / Down under one key; a renamed file keeps its place', async () => {
+    test('QUPR-4: Up / Down under one key; a renamed file keeps its place', async () => {
         fs.rmSync(at(PROMPT_DIR), { recursive: true, force: true });
         for (const name of ['a', 'b', 'c']) { put(`${PROMPT_DIR}/${name}.prompt.md`, name); }
         let changes = 0;
@@ -281,7 +281,7 @@ describe('saved prompts: only the active quest\'s', () => {
         assert.equal(changes, 3, 'a disposed listener is not told');
     });
 
-    test('QP-5: without a quest nothing is offered and nothing written', async () => {
+    test('QUPR-5: without a quest nothing is offered and nothing written', async () => {
         await withoutQuest(async () => {
             assert.deepEqual(await editor({ type: 'ready' }), [{ type: 'data', quest: '', noQuestMessage: NO_QUEST_PROMPTS_MESSAGE, files: [], initialFileId: '' }]);
             assert.deepEqual(await editor({ type: 'requestData', scope: 'global', subScopeId: 'global', fileId: 'global.prompt.md' }),
@@ -302,7 +302,7 @@ describe('saved prompts: only the active quest\'s', () => {
         });
     });
 
-    test('QP-6: tomAi_listDocuments `prompts` is the active quest\'s folder', async () => {
+    test('QUPR-6: tomAi_listDocuments `prompts` is the active quest\'s folder', async () => {
         fs.rmSync(at(PROMPT_DIR), { recursive: true, force: true });
         const LIST_DOCUMENTS_TOOL = ALL_SHARED_TOOLS.find((tool) => tool.name === 'tomAi_listDocuments')!;
         const list = async (input: Record<string, unknown>): Promise<Json> => JSON.parse(await LIST_DOCUMENTS_TOOL.execute(input as never));
@@ -328,7 +328,7 @@ describe('saved prompts: only the active quest\'s', () => {
         assert.doesNotMatch(JSON.stringify([LIST_DOCUMENTS_TOOL.description, LIST_DOCUMENTS_TOOL.inputSchema]), /_ai\/prompt\b/);
     });
 
-    test('QP-7: the scripting bridge\'s prompt documents', async () => {
+    test('QUPR-7: the scripting bridge\'s prompt documents', async () => {
         const bridge = new TomScriptingBridgeHandler() as unknown as { handleDocRequest(method: string, params: Json): Promise<Json> };
         const listed = await bridge.handleDocRequest('doc.listPromptsVce', {});
         assert.equal(listed.folder, at(PROMPT_DIR));

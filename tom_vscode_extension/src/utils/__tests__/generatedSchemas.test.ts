@@ -67,7 +67,7 @@ const shipped = (folder: string, name: string): string => {
 };
 
 describe('the generated schemas in the top .tom', () => {
-    test('GS-1: written into the top .tom with their stamps', () => {
+    test('GESC-1: written into the top .tom with their stamps', () => {
         window(CONTAINER);
         assert.equal(WsPaths.topTom, path.join(ROOT, '.tom'), 'a workspace folder below a root: the root\'s');
         window(ALONE);
@@ -89,7 +89,7 @@ describe('the generated schemas in the top .tom', () => {
         }
     });
 
-    test('GS-2: a hand-made schema is never overwritten', () => {
+    test('GESC-2: a hand-made schema is never overwritten', () => {
         const top = mk(SANDBOX, 'hand', '.tom');
         const roles = put(path.join(top, 'json-schema', 'roles', 'role-type.schema.json'), '{"title":"mine"}\n');
         const panels = mk(top, 'json-schema', 'panels');
@@ -106,7 +106,7 @@ describe('the generated schemas in the top .tom', () => {
         assert.ok(readGeneratedBy(panels));
     });
 
-    test('GS-3: a stamped folder kept current; an older build never writes over a newer one', () => {
+    test('GESC-3: a stamped folder kept current; an older build never writes over a newer one', () => {
         const top = mk(SANDBOX, 'upd', '.tom');
         syncGeneratedSchemas(top, EXT, STAMP);
         const dir = path.join(top, 'json-schema', 'roles');
@@ -124,7 +124,7 @@ describe('the generated schemas in the top .tom', () => {
         assert.equal(readGeneratedBy(dir)?.build?.commit, 'def');
     });
 
-    test('GS-4: stale copies below a root', () => {
+    test('GESC-4: stale copies below a root', () => {
         window(CONTAINER);
         const layout = getLayout()!;
         assert.deepEqual(findStaleGeneratedCopies(layout), [], 'none yet');
@@ -145,7 +145,7 @@ describe('the generated schemas in the top .tom', () => {
         assert.equal(fs.existsSync(path.join(CONTAINER, '.tom', 'json-schema', 'panels')), true);
     });
 
-    test('GS-5: $schema references from the real folder', () => {
+    test('GESC-5: $schema references from the real folder', () => {
         const top = path.join(ROOT, '.tom');
         const viaLink = path.join(CONTAINER, '_ai', 'local', 'q.queue.yaml');
         const viaRoot = path.join(ROOT, '_ai', 'local', 'q.queue.yaml');
@@ -165,7 +165,7 @@ describe('the generated schemas in the top .tom', () => {
         assert.doesNotMatch(src('managers/timerEngine.ts') + src('handlers/chatVariablesEditor-handler.ts'), /'\.tom\/json-schema/);
     });
 
-    test('GS-6: userConfigPath', () => {
+    test('GESC-6: userConfigPath', () => {
         const cfgFile = path.join(ROOT, '.tom', 'tom_vscode_extension.json');
         const wsFile = path.join(CONTAINER, '.tom', 'tom_vscode_extension.json');
         const read = (): TomAiConfiguration => {
@@ -204,7 +204,7 @@ describe('the generated schemas in the top .tom', () => {
         assert.doesNotMatch(fs.readFileSync(path.join(EXT, 'src', 'utils', 'tomAiConfiguration.ts'), 'utf8'), /USER_GLOBAL_CONFIG_REL/);
     });
 
-    test('GS-7: every source is shipped', () => {
+    test('GESC-7: every source is shipped', () => {
         for (const set of GENERATED_SCHEMA_SETS) {
             for (const f of set.files) { assert.ok(fs.existsSync(path.join(EXT, ...f.source.split('/'))), `${set.folder}/${f.name} from ${f.source}`); }
         }

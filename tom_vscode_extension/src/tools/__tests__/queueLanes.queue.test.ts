@@ -166,7 +166,7 @@ describe('lanes and settings per run', () => {
         assert.equal(queue().queuePerRun, true, 'one lane per run, always');
     });
 
-    test('QM-2: the lanes send in parallel', async () => {
+    test('QLQ-2: the lanes send in parallel', async () => {
         clean();
         const a1 = await add('a1', 'r1', 'sa');
         const b1 = await add('b1', 'r2', 'sb');
@@ -186,7 +186,7 @@ describe('lanes and settings per run', () => {
         clean();
     });
 
-    test('QM-3: two runs of different processes move independently', async () => {
+    test('QLQ-3: two runs of different processes move independently', async () => {
         clean();
         // Each run's own defaults.
         queue().setRunQueueSettings('ra', { defaultTransport: 'anthropic', autoSend: false });
@@ -216,7 +216,7 @@ describe('lanes and settings per run', () => {
         clean();
     });
 
-    test('QM-4: auto-send per run', async () => {
+    test('QLQ-4: auto-send per run', async () => {
         clean();
         queue().setRunQueueSettings('r1', { autoSend: true, autoPause: false });
         queue().setRunAutoSend('r2', false);
@@ -243,7 +243,7 @@ describe('lanes and settings per run', () => {
         clean();
     });
 
-    test('QM-6: an error stops only its run', async () => {
+    test('QLQ-6: an error stops only its run', async () => {
         clean();
         queue().setRunQueueSettings('r1', { autoSend: true, autoPause: false });
         queue().setRunQueueSettings('r2', { autoSend: true, autoPause: false });
@@ -264,7 +264,7 @@ describe('lanes and settings per run', () => {
         clean();
     });
 
-    test('QM-7: each run\'s defaults', async () => {
+    test('QLQ-7: each run\'s defaults', async () => {
         clean();
         queue().setRunQueueSettings('r1', {
             defaultTransport: 'anthropic', defaultAnthropicProfileId: 'p1', defaultAnthropicConfigId: 'c1', defaultAgentSdkSession: 'work',
@@ -288,7 +288,7 @@ describe('lanes and settings per run', () => {
         clean();
     });
 
-    test('QM-8: Auto-Pause per run', async () => {
+    test('QLQ-8: Auto-Pause per run', async () => {
         clean();
         queue().setRunQueueSettings('r1', { autoSend: true, autoPause: true });
         queue().setRunQueueSettings('r2', { autoSend: true, autoPause: false });
@@ -303,7 +303,7 @@ describe('lanes and settings per run', () => {
         clean();
     });
 
-    test('QM-9: Auto-Start and Auto-Continue per run at activation', async () => {
+    test('QLQ-9: Auto-Start and Auto-Continue per run at activation', async () => {
         clean();
         queue().setRunQueueSettings('r1', { autoStart: true, autoSend: false });
         queue().setRunQueueSettings('r2', { autoStart: false, autoSend: true });
@@ -324,7 +324,7 @@ describe('lanes and settings per run', () => {
         clean();
     });
 
-    test('QM-10: a settings file in the old shape', () => {
+    test('QLQ-10: a settings file in the old shape', () => {
         const file = path.join(getQueueFolder()!, 'queue-settings.yaml');
         const keep = fs.readFileSync(file, 'utf8');
         fs.writeFileSync(file, [
@@ -355,7 +355,7 @@ describe('lanes and settings per run', () => {
         (queue() as Json).restoreSettings();
     });
 
-    test('QM-13: Make default writes the top-level keys from a run', () => {
+    test('QLQ-13: Make default writes the top-level keys from a run', () => {
         const file = path.join(getQueueFolder()!, 'queue-settings.yaml');
         const keep = fs.readFileSync(file, 'utf8');
         fs.writeFileSync(file, [
@@ -402,7 +402,7 @@ describe('lanes and settings per run', () => {
         (queue() as Json).restoreSettings();
     });
 
-    test('QM-11: the tab actions act on their run', async () => {
+    test('QLQ-11: the tab actions act on their run', async () => {
         clean();
         queue().setRunQueueSettings('r1', { autoSend: false });
         queue().setRunQueueSettings('r2', { autoSend: false });
@@ -449,7 +449,7 @@ describe('lanes and settings per run', () => {
         clean();
     });
 
-    test('QM-12: a staged or pending item moves into another run\'s queue', async () => {
+    test('QLQ-12: a staged or pending item moves into another run\'s queue', async () => {
         clean();
         queue().setRunQueueSettings('r1', { autoSend: false });
         queue().setRunQueueSettings('r2', { autoSend: false, autoPause: false });
@@ -480,7 +480,7 @@ describe('lanes and settings per run', () => {
         clean();
     });
 
-    test('QM-14: a deleted run\'s queue removed', async () => {
+    test('QLQ-14: a deleted run\'s queue removed', async () => {
         clean();
         queue().setRunQueueSettings('r1', { autoSend: false });
         queue().setRunQueueSettings('r2', { autoSend: false, autoPause: false });
@@ -525,7 +525,7 @@ describe('lanes and settings per run', () => {
         clean();
     });
 
-    test('QM-5: the editor, the tool, Telegram, the Status Page, the window status', async () => {
+    test('QLQ-5: the editor, the tool, Telegram, the Status Page, the window status', async () => {
         clean();
         queue().setRunHeld('r2', true);
         assert.equal(queue().runQueueSettings('r2').autoSend, false, 'setRunHeld (Telegram, tools): the run\'s auto-send');

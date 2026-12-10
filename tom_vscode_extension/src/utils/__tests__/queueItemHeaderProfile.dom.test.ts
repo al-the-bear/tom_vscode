@@ -57,7 +57,7 @@ const DEFAULT = { own: false, transport: 'anthropic', id: 'sonnet-api', name: 'S
 const header = (doc: Win, id: string): Win => doc.querySelector(`.queue-item[data-id="${id}"] .item-header`) ?? [...doc.querySelectorAll('.queue-item')].find((e: Win) => e.innerHTML.includes(`'${id}'`))?.querySelector('.item-header');
 
 describe('Prompt Queue editor — the item header', () => {
-    test('QH-1: its own profile is a clickable name', (t) => {
+    test('QIHP-1: its own profile is a clickable name', (t) => {
         const { w, posted, doc } = setup(t, [item('a', 'pending', { transport: 'anthropic', anthropicProfileId: 'opus-sdk', profileView: OWN })]);
         const chip = header(doc, 'a').querySelector('.queue-profile-chip');
         assert.equal(chip.textContent, 'Opus SDK');
@@ -70,7 +70,7 @@ describe('Prompt Queue editor — the item header', () => {
         assert.deepEqual(posted.filter((m) => m.type === 'pickItemProfile'), [{ type: 'pickItemProfile', id: 'a' }]);
     });
 
-    test('QH-2: without one, an icon button — replaced by the name once a profile is chosen', (t) => {
+    test('QIHP-2: without one, an icon button — replaced by the name once a profile is chosen', (t) => {
         const { w, doc } = setup(t, [item('a', 'staged', { profileView: DEFAULT }), item('c', 'pending', { profileView: { own: false, transport: 'anthropic', canPick: true } })]);
         const btn = header(doc, 'a').querySelector('.queue-profile-btn');
         assert.ok(btn.classList.contains('codicon'), 'an icon');
@@ -84,7 +84,7 @@ describe('Prompt Queue editor — the item header', () => {
         assert.equal(header(doc, 'a').querySelector('.queue-profile-chip').textContent, 'Opus SDK');
     });
 
-    test('QH-3: a finished item, a chat send, a marker', (t) => {
+    test('QIHP-3: a finished item, a chat send, a marker', (t) => {
         const { doc } = setup(t, [
             item('s', 'sent', { profileView: { ...OWN, canPick: false } }),
             item('n', 'sent', { profileView: { ...DEFAULT, canPick: false } }),
@@ -104,14 +104,14 @@ describe('Prompt Queue editor — the item header', () => {
         }
     });
 
-    test('QH-4: the template is named, [AW] is not', (t) => {
+    test('QIHP-4: the template is named, [AW] is not', (t) => {
         const { doc } = setup(t, [item('a', 'staged', { template: 'review', profileView: DEFAULT, followUps: [{ id: 'f1', originalText: 'then', template: 'review' }] })]);
         assert.ok(header(doc, 'a').textContent.includes('[review]'));
         assert.ok(!doc.body.textContent.includes('[AW]'), 'no answer-wrapper hint anywhere in the item');
         assert.ok(!readMedia('shared', 'queueEntryRenderFunctions.js').includes('[AW]'));
     });
 
-    test('QH-5: the header font', () => {
+    test('QIHP-5: the header font', () => {
         const css = readMedia('shared', 'queueEntryStyles.css');
         const rule = /\n\s*\.status-bar \{([^}]*)\}/.exec(css)![1];
         assert.match(rule, /font-size: 11px;/);
@@ -120,7 +120,7 @@ describe('Prompt Queue editor — the item header', () => {
         assert.match(css, /\.status-bar span:not\(\.codicon\), \.status-bar button:not\(\.codicon\) \{ font-size: 11px !important; font-weight: normal; \}/);
     });
 
-    test('QH-6: the host', () => {
+    test('QIHP-6: the host', () => {
         const src = readFileSync(join(EXT, 'src', 'handlers', 'queueEditor-handler.ts'), 'utf-8');
         assert.match(src, /case 'pickItemProfile': \{[\s\S]{0,300}await pickItemProfile\(id\); sendState\(\);/);
         assert.match(src, /profilePickEntries\(catalogue\.profiles, catalogue\.configurations, view\)/);

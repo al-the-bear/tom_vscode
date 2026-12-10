@@ -89,7 +89,7 @@ describe('the migration keeps the overlay\'s own text', () => {
         assert.doesNotMatch(text, /askCopilot/, 'format 8: the removed tools\' settings are gone');
     });
 
-    test('OC-3: a second run lists nothing and writes nothing', () => {
+    test('OCM-3: a second run lists nothing and writes nothing', () => {
         const s = sandbox();
         s.run(true);
         const once = fs.readFileSync(s.overlay, 'utf8');

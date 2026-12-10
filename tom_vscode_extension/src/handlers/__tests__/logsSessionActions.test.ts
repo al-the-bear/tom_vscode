@@ -74,7 +74,7 @@ const commands = (): unknown[][] => stubbed.spies.byMethod('commands.executeComm
 const since = (n: number): unknown[][] => commands().slice(n);
 
 describe('the @CHAT Logs session actions', () => {
-    test('LA-1: the trail summary of the selected session', async () => {
+    test('LSA-1: the trail summary of the selected session', async () => {
         const questFolder = path.join(WS, '_ai', 'quests', QUEST);
         appendHostTrailTurn(questFolder, { id: 'r1', time: '2026-11-25T10:00:00.000Z', host: hostSlugOf(), session: SESSION, profile: 'p', model: 'm', prompt: 'the prompt', answer: 'the answer' }, 2000);
         appendHostTrailTurn(questFolder, { id: 'r2', time: '2026-11-25T11:00:00.000Z', host: hostSlugOf(), session: 'other', profile: 'p', model: 'm', prompt: 'other prompt', answer: 'other answer' }, 2000);
@@ -85,7 +85,7 @@ describe('the @CHAT Logs session actions', () => {
         assert.doesNotMatch(untitled[0], /other prompt/, 'only the selected session\'s turns');
     });
 
-    test('LA-2: the memory panel, without a session', async () => {
+    test('LSA-2: the memory panel, without a session', async () => {
         const before = commands().length;
         await runChatSessionAction('memory', SESSION);
         assert.deepEqual(since(before).find((a) => a[0] === 'tomAi.panel.memory'), ['tomAi.panel.memory']);
@@ -95,7 +95,7 @@ describe('the @CHAT Logs session actions', () => {
         assert.match(src, /export function openMemoryPanel\(context: vscode\.ExtensionContext\): void \{\n\s+_context = context;\n/);
     });
 
-    test('LA-3: history and live trail of the selected session', async () => {
+    test('LSA-3: history and live trail of the selected session', async () => {
         const historyDir = path.join(WS, '_ai', 'quests', QUEST, 'history');
         const sessionDir = path.join(historyDir, hostSlugOf(), 'sessions', SESSION);
         fs.mkdirSync(sessionDir, { recursive: true });
@@ -112,7 +112,7 @@ describe('the @CHAT Logs session actions', () => {
         assert.ok(touched.some((f) => f === path.join(historyDir, 'history.md')), `the quest's history.md opened: ${touched.join(', ')}`);
         assert.ok(touched.some((f) => f === path.join(sessionDir, 'live-trail.md')), `live-trail.md of ${SESSION} opened: ${touched.join(', ')}`);
     });
-    test('LA-4: the provider is disposed with the extension', () => {
+    test('LSA-4: the provider is disposed with the extension', () => {
         assert.ok(subscriptions.some((d) => d && (d as { constructor?: { name?: string } }).constructor?.name === 'ChatPanelViewProvider'), 'the provider itself is a subscription');
     });
 });

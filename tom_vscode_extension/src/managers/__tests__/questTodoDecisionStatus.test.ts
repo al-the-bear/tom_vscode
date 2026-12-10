@@ -37,7 +37,7 @@ function statusOf(id: string): string | undefined {
 describe('decision-needed is a stored status', () => {
     after(() => fs.rmSync(tmpRoot, { recursive: true, force: true }));
 
-    test('DS-1: filing with an open decision sets the status', () => {
+    test('QTDS-1: filing with an open decision sets the status', () => {
         createTodo(QUEST, todo('ds1_a', { decisions: OPEN }));
         createTodo(QUEST, todo('ds1_b', { status: 'not-started', decisions: OPEN }));
         createTodo(QUEST, todo('ds1_c', { status: 'blocked', decisions: OPEN }));
@@ -48,7 +48,7 @@ describe('decision-needed is a stored status', () => {
         assert.equal(statusOf('ds1_d'), 'not-started', 'every decision answered');
     });
 
-    test('DS-2: a new open decision sets the status', () => {
+    test('QTDS-2: a new open decision sets the status', () => {
         createTodo(QUEST, todo('ds2_a', { status: 'not-started' }));
         updateTodo(QUEST, 'ds2_a', { decisions: OPEN } as Partial<QuestTodoItem>);
         assert.equal(statusOf('ds2_a'), 'decision-needed');
@@ -57,14 +57,14 @@ describe('decision-needed is a stored status', () => {
         assert.equal(statusOf('ds2_b'), 'in-progress', 'a status passed with it wins');
     });
 
-    test('DS-3: answering keeps the status', () => {
+    test('QTDS-3: answering keeps the status', () => {
         createTodo(QUEST, todo('ds3_a', { decisions: OPEN }));
         const update = answerTodoDecisions(findTodoById(QUEST, 'ds3_a')?.decisions, { 0: '(b) the db' });
         updateTodo(QUEST, 'ds3_a', update as Partial<QuestTodoItem>);
         assert.equal(statusOf('ds3_a'), 'decision-needed', 'every decision answered, the status stays');
     });
 
-    test('DS-4: the explicit ways out', () => {
+    test('QTDS-4: the explicit ways out', () => {
         createTodo(QUEST, todo('ds4_a', { decisions: ANSWERED, status: 'decision-needed' }));
         assert.deepEqual(releaseDecisions(QUEST, 'ds4_a'), { ok: true, status: 'not-started', changed: true });
         assert.equal(statusOf('ds4_a'), 'not-started');

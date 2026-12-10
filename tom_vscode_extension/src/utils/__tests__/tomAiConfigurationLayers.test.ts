@@ -68,7 +68,7 @@ function layers(): void {
 }
 
 describe('TomAiConfiguration in layers', () => {
-    test('TL-1: the deep merge across every layer', () => {
+    test('TACL-1: the deep merge across every layer', () => {
         layers();
         const c = cfg();
         assert.deepEqual(c.getBridge(), { requestTimeout: 1000, restartDelay: 7, maxRestarts: 3, own: 'root' });
@@ -76,7 +76,7 @@ describe('TomAiConfiguration in layers', () => {
         assert.deepEqual(c.getSection('extra'), { mode: 'ws', x: 1 }, 'a scalar of the workspace layer wins');
     });
 
-    test('TL-2: the user-global file fills in only what the shared files leave out', () => {
+    test('TACL-2: the user-global file fills in only what the shared files leave out', () => {
         layers();
         const c = cfg();
         assert.equal(c.getBridge().requestTimeout, 1000, 'the root file wins over the user-global file');
@@ -84,14 +84,14 @@ describe('TomAiConfiguration in layers', () => {
         assert.deepEqual(c.getFavorites(), [{ name: 'mine' }]);
     });
 
-    test('TL-3: configPath is the root\'s file', () => {
+    test('TACL-3: configPath is the root\'s file', () => {
         layers();
         const c = cfg();
         assert.equal(fs.realpathSync(c.configPath), fs.realpathSync(rootFile));
         assert.deepEqual(c.layerPaths(), [rootFile, wsFile]);
     });
 
-    test('TL-4: updateSection writes only the changed key into the root file', async () => {
+    test('TACL-4: updateSection writes only the changed key into the root file', async () => {
         layers();
         const c = cfg();
         const wsBefore = fs.readFileSync(wsFile, 'utf8');
@@ -104,7 +104,7 @@ describe('TomAiConfiguration in layers', () => {
         assert.equal(fs.readFileSync(rootFile, 'utf8'), before, 'an unchanged section (here: the defaults) writes nothing');
     });
 
-    test('TL-5: saveSendToChatConfig writes only the change', () => {
+    test('TACL-5: saveSendToChatConfig writes only the change', () => {
         layers();
         cfg();
         const loaded = loadSendToChatConfig() as unknown as Record<string, Record<string, unknown>>;
@@ -116,7 +116,7 @@ describe('TomAiConfiguration in layers', () => {
         assert.deepEqual(read(rootFile), { bridge: { requestTimeout: 1000, own: 'root' }, todo: { defaultColumns: ['a', 'b'] }, extra: { mode: 'root', x: 2 }, rootOnly: 1, added: { k: true } });
     });
 
-    test('TL-6: a workspace file that is a symlink to the root\'s is read once', () => {
+    test('TACL-6: a workspace file that is a symlink to the root\'s is read once', () => {
         layers();
         fs.rmSync(wsFile);
         fs.symlinkSync(path.relative(path.dirname(wsFile), rootFile), wsFile);
@@ -133,7 +133,7 @@ describe('TomAiConfiguration in layers', () => {
         }
     });
 
-    test('TL-7: a root file that does not parse: saves refused', async () => {
+    test('TACL-7: a root file that does not parse: saves refused', async () => {
         layers();
         write(rootFile, '{ "bridge": ');
         const c = cfg();

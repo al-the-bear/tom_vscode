@@ -52,14 +52,14 @@ const onTrail = (session: string | undefined): void => { setActiveToolTrail({ se
 after(() => { try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch { /* best effort */ } });
 
 describe('session todos per session', () => {
-    test('ST-3: the former per-machine file is taken over', () => {
+    test('STSS-3: the former per-machine file is taken over', () => {
         assert.equal(fs.existsSync(former), false);
         assert.equal(fs.existsSync(formerArchived), false, 'its siblings go too');
         const defaults = store.list({ status: 'all' }, 'default');
         assert.deepEqual(defaults.map((t) => t.title), ['carried over'], 'the open one; the done one is dropped');
     });
 
-    test('ST-1: the session a todo goes to', () => {
+    test('STSS-1: the session a todo goes to', () => {
         onTrail('alpha');
         const a = store.add('in alpha', 'agent');
         assert.equal(a.id, 'wt-1', 'ids count per session');
@@ -79,7 +79,7 @@ describe('session todos per session', () => {
         onTrail(undefined);
     });
 
-    test('ST-2: counts and paths', () => {
+    test('STSS-2: counts and paths', () => {
         store.add('second in beta', 'agent', undefined, 'beta');
         const counts = sessionTodoCounts(historyRoot, statuses);
         const bySession = Object.fromEntries(counts.map((c) => [c.session, [c.open, c.total]]));
@@ -93,7 +93,7 @@ describe('session todos per session', () => {
         assert.equal(store.openCount('beta'), 2);
     });
 
-    test('ST-4: deleting a session takes its todos', () => {
+    test('STSS-4: deleting a session takes its todos', () => {
         removeSessionStorage(historyRoot, 'beta');
         assert.deepEqual(store.list({ status: 'all' }, 'beta'), []);
         assert.deepEqual(sessionTodoCounts(historyRoot, statuses).map((c) => c.session).sort(), ['alpha', 'default@default']);

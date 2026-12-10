@@ -138,7 +138,7 @@ describe('pause and resume during a running stage', () => {
         gateDispatch();
     });
 
-    test('PR-1: pause and resume while the stage runs', async () => {
+    test('QPRQ-1: pause and resume while the stage runs', async () => {
         reset();
         writeTodos('wa', 3);
         const item = await walk('wa');
@@ -161,7 +161,7 @@ describe('pause and resume during a running stage', () => {
         assert.equal(maxInFlight, 1, 'never two stages of the item at once');
     });
 
-    test('PR-2: paused for real, then resumed', async () => {
+    test('QPRQ-2: paused for real, then resumed', async () => {
         reset();
         writeTodos('wb', 3);
         const item = await walk('wb');
@@ -180,7 +180,7 @@ describe('pause and resume during a running stage', () => {
         assert.equal(maxInFlight, 1);
     });
 
-    test('PR-3: no stage for an item that is not sending', async () => {
+    test('QPRQ-3: no stage for an item that is not sending', async () => {
         reset();
         writeTodos('wc', 3);
         const item = await walk('wc');
@@ -201,7 +201,7 @@ describe('pause and resume during a running stage', () => {
         assert.equal(sent.length, 1, 'no iteration dispatched on a sent item (the ghost iteration 28)');
     });
 
-    test('PR-4: a frame taken over stops at its next stage', async () => {
+    test('QPRQ-4: a frame taken over stops at its next stage', async () => {
         reset();
         writeTodos('we', 3);
         const item = await walk('we');

@@ -25,7 +25,7 @@ function item(over: Partial<RecentPromptSourceItem> & { id: string }): RecentPro
 }
 
 describe('recent prompts — the collector', () => {
-    test('RP-1: counting prompts across stages and iterations', () => {
+    test('RECENTPR-1: counting prompts across stages and iterations', () => {
         const row = recentPromptRow(item({
             id: 'a', repeatCount: 3, repeatIndex: 3, iterationSeq: 3, itemKind: 'iteration',
             prePrompts: [{ text: 'pp', status: 'sent', repeatIndex: 2, answerText: 'pp answer' }],
@@ -51,7 +51,7 @@ describe('recent prompts — the collector', () => {
         assert.equal(countPrompts(walk.nodes), 4);
     });
 
-    test('RP-2: iterations, their answers and the text as sent', () => {
+    test('RECENTPR-2: iterations, their answers and the text as sent', () => {
         const walk = recentPromptRow(item({
             id: 'w', repeatCount: 'abc*', walkedTodos: ['abc1', 'abc2'], repeatTodoId: 'abc2',
             repetitionAnswers: [
@@ -87,7 +87,7 @@ describe('recent prompts — the collector', () => {
         assert.deepEqual(todo.todos, [{ id: 'abc7' }]);
     });
 
-    test('RP-3: newest first, at most 100 prompts', () => {
+    test('RECENTPR-3: newest first, at most 100 prompts', () => {
         const items: RecentPromptSourceItem[] = [];
         for (let i = 0; i < 30; i++) {
             const at = new Date(Date.UTC(2026, 10, 20, 10, i)).toISOString();
@@ -116,7 +116,7 @@ describe('recent prompts — the collector', () => {
         assert.equal(order.truncated, false);
     });
 
-    test('RP-4: chat sends; items that never went out', () => {
+    test('RECENTPR-4: chat sends; items that never went out', () => {
         const { rows } = collectRecentPrompts([
             item({ id: 'c1', status: 'chat-sent', chatSource: 'panel', originalText: 'hello there', expandedText: 'hello there (expanded)', answerText: 'hi', itemKind: 'chat' }),
             item({ id: 'c2', status: 'chat-sent', chatSource: 'editor', expandedText: 'boom', error: 'quota', sentAt: '2026-11-20T11:00:00.000Z' }),
@@ -132,7 +132,7 @@ describe('recent prompts — the collector', () => {
         assert.equal(err.lastAnswerStart, 'Error: quota');
     });
 
-    test('RP-5: a row\'s headline, settings and answer start', () => {
+    test('RECENTPR-5: a row\'s headline, settings and answer start', () => {
         const long = `${'word '.repeat(80)}\n\nend`;
         const row = recentPromptRow(item({
             id: 'r', originalText: '\n  First line here\nsecond', template: '(None)', run: 'rel1', session: 'work', anthropicProfileId: 'p1', role: 'coder',
@@ -151,7 +151,7 @@ describe('recent prompts — the collector', () => {
         assert.deepEqual(recentPromptRow(item({ id: 'g', repeatCount: 'group:q/rel', walkedTodos: ['m1'], answerText: 'a' }), { todoTitle: () => 'Release' })!.todos, [{ id: 'rel', title: 'Release' }]);
     });
 
-    test('RP-6: the sent records', () => {
+    test('RECENTPR-6: the sent records', () => {
         const sent = [
             { label: 'Pre-prompt 1', sentAt: '2026-11-20T10:00:00.000Z', promptRef: '0123456789abcdef0123', promptChars: 10 },
             { label: 'Main prompt', sentAt: '2026-11-20T10:01:00.000Z', promptRef: '1123456789abcdef0123', systemRef: 'abcdef0123456789abcd', promptChars: 12, systemChars: 500 },

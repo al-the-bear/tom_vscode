@@ -121,7 +121,7 @@ function scripted(answers: Answer[], infoAnswer?: string): QuestDialog & { asked
 const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 10));
 
 describe('New quest and Add quest flows', () => {
-    test('QF-1: New quest › folder', async () => {
+    test('QUMAFL-1: New quest › folder', async () => {
         const { ai, deps } = fixture();
         const dialog = scripted(['folder', 'fresh', '', 'For testing.'], OPEN_QUEST_WINDOW);
         const r = await newQuestFlow(deps, dialog);
@@ -135,7 +135,7 @@ describe('New quest and Add quest flows', () => {
         assert.deepEqual(dialog.opened, [path.join(ai, 'quests', 'fresh', 'fresh.code-workspace')]);
     });
 
-    test('QF-2: New quest › single-quest repo, an existing URL', async () => {
+    test('QUMAFL-2: New quest › single-quest repo, an existing URL', async () => {
         const { ai, deps } = fixture();
         const url = remote('quest_r');
         const dialog = scripted(['repo', 'rq', 'R Quest', '', 'url', url, 'work']);
@@ -146,7 +146,7 @@ describe('New quest and Add quest flows', () => {
         assert.ok(gitSync(['ls-tree', '-r', '--name-only', 'work'], url).includes('overview.rq.md'));
     });
 
-    test('QF-3: New quest › single-quest repo, a new GitHub repository', async () => {
+    test('QUMAFL-3: New quest › single-quest repo, a new GitHub repository', async () => {
         const { ai, deps } = fixture();
         ghCalls.length = 0;
         const declined = scripted(['repo', 'gq', DEFAULT, '', 'create', DEFAULT, DEFAULT, false]);
@@ -162,7 +162,7 @@ describe('New quest and Add quest flows', () => {
         assert.deepEqual(readQuestRegistry(ai).registry.quests.find((q) => q.id === 'gq'), { id: 'gq', type: 'repo', url: 'git@github.com:al-the-bear/quest_gq.git', branch: 'main' });
     });
 
-    test('QF-4: New quest › multi-quest repo', async () => {
+    test('QUMAFL-4: New quest › multi-quest repo', async () => {
         const { ai, deps } = fixture();
         const url = remote('team_quests');
         const first = scripted(['multi', 'm1', DEFAULT, '', 'url', url, DEFAULT]);
@@ -176,7 +176,7 @@ describe('New quest and Add quest flows', () => {
         assert.ok(fs.existsSync(path.join(questFolder(ai, 'm2'), 'overview.m2.md')));
     });
 
-    test('QF-5: Add quest › single-quest repo', async () => {
+    test('QUMAFL-5: Add quest › single-quest repo', async () => {
         const url = remote('quest_omega');
         const seed = path.join(SANDBOX, 'seed-omega');
         gitSync(['clone', '-q', url, seed], SANDBOX);
@@ -195,7 +195,7 @@ describe('New quest and Add quest flows', () => {
         assert.deepEqual(readQuestRegistry(ai).registry.quests.find((q) => q.id === 'omega'), { id: 'omega', type: 'repo', url, branch: 'main' });
     });
 
-    test('QF-6: Add quest › multi-quest repo', async () => {
+    test('QUMAFL-6: Add quest › multi-quest repo', async () => {
         const origin = fixture();
         const url = remote('shared_flow');
         for (const id of ['a1', 'a2', 'a3']) { await newMultiQuest(origin.ai, { id, name: id, repo: 'shared', url }, runners); }
@@ -212,7 +212,7 @@ describe('New quest and Add quest flows', () => {
         assert.equal((await addQuestFlow(deps, none)).message, 'shared has no quest/* branch that is not here already.');
     });
 
-    test('QF-7: the id checked, a cancel, a failure', async () => {
+    test('QUMAFL-7: the id checked, a cancel, a failure', async () => {
         const { ai, deps } = fixture();
         await assert.rejects(newQuestFlow(deps, scripted(['folder', 'existing'])), /refused by New quest: its id: The quest "existing" exists already/);
         registerQuest(ai, { id: 'listed', type: 'repo', url: 'git@github.com:x/listed.git' });
@@ -234,7 +234,7 @@ describe('New quest and Add quest flows', () => {
         assert.deepEqual(await newQuestFlow({ ...deps, aiRoot: () => undefined }, scripted([])), { error: 'This window has no _ai folder.' });
     });
 
-    test('QF-8: the page', () => {
+    test('QUMAFL-8: the page', () => {
         const read = (f: string): string => fs.readFileSync(path.join(EXT, 'media', 'questManagement', f), 'utf8');
         const html = read('index.html').replace(/<script[\s\S]*?<\/script>/g, '').replace(/<link[^>]*>/g, '').replace(/\{\{[a-zA-Z]+\}\}/g, '');
         const w = new JSDOM(html, { runScripts: 'outside-only' }).window as Json;

@@ -63,22 +63,22 @@ async function call(baseUrl: string, apiStyle: 'openai' | 'ollama'): Promise<str
 }
 
 describe('Local LLM: the base URL\'s path', () => {
-    test('LP-1: OpenAI-compatible on a path base', async () => {
+    test('LLBP-1: OpenAI-compatible on a path base', async () => {
         assert.equal(await call(`${root}/v2`, 'openai'), '/v2/chat/completions');
         assert.equal(await call(`${root}/v2/`, 'openai'), '/v2/chat/completions');
         assert.equal(await call(`${root}/v1beta/openai?key=k`, 'openai'), '/v1beta/openai/chat/completions?key=k');
     });
 
-    test('LP-2: Ollama behind a proxy path', async () => {
+    test('LLBP-2: Ollama behind a proxy path', async () => {
         assert.equal(await call(`${root}/proxy/ollama`, 'ollama'), '/proxy/ollama/api/chat');
     });
 
-    test('LP-3: a base without a path is unchanged', async () => {
+    test('LLBP-3: a base without a path is unchanged', async () => {
         assert.equal(await call(root, 'openai'), '/v1/chat/completions');
         assert.equal(await call(`${root}/`, 'ollama'), '/api/chat');
     });
 
-    test('LP-4: both requests use the helper and https for an https base', () => {
+    test('LLBP-4: both requests use the helper and https for an https base', () => {
         const src = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'src', 'handlers', 'localLlm-handler.ts'), 'utf8');
         assert.equal((src.match(/localLlmChatUrl\(baseUrl, '(ollama|openai)'\)/g) ?? []).length, 2);
         assert.equal((src.match(/\(url\.protocol === 'https:' \? https : http\)\.request\(/g) ?? []).length, 2);

@@ -51,7 +51,7 @@ const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 const previews = (): unknown[][] => stubbed.spies.byMethod('commands.executeCommand').map((c) => c.args).filter((a) => a[0] === 'markdown.showPreview');
 
 describe('the Agent SDK from the installed provider', () => {
-    test('AC-1: the lookup', () => {
+    test('ASC-1: the lookup', () => {
         assert.deepEqual(cli.agentSdkCliCandidates('darwin', 'arm64'), ['@anthropic-ai/claude-agent-sdk-darwin-arm64/claude']);
         assert.deepEqual(cli.agentSdkCliCandidates('win32', 'x64'), ['@anthropic-ai/claude-agent-sdk-win32-x64/claude.exe']);
         assert.deepEqual(cli.agentSdkCliCandidates('linux', 'x64'), ['@anthropic-ai/claude-agent-sdk-linux-x64/claude', '@anthropic-ai/claude-agent-sdk-linux-x64-musl/claude']);
@@ -87,7 +87,7 @@ describe('the Agent SDK from the installed provider', () => {
         }
     });
 
-    test('AC-2: the transport without the SDK or the CLI', async () => {
+    test('ASC-2: the transport without the SDK or the CLI', async () => {
         let queried = 0;
         transport.__setAgentSdkForTests({ query: () => { queried++; return (async function* () { /* nothing */ })(); } });
         // The provider is not installed.
@@ -149,7 +149,7 @@ describe('the Agent SDK from the installed provider', () => {
         assert.equal(transport.requireAgentSdkCli(), '/gs/providers/anthropic/node_modules/@anthropic-ai/claude-agent-sdk-darwin-arm64/claude', 'the provider\'s CLI: given to the SDK');
     });
 
-    test('AC-3: the Dart-side pass-through', async () => {
+    test('ASC-3: the Dart-side pass-through', async () => {
         const run = async (options: Record<string, unknown>, requireCli: () => string | undefined): Promise<{ queried: Array<Record<string, unknown>>; chunks: Array<Record<string, unknown>> }> => {
             const queried: Array<Record<string, unknown>> = [];
             const chunks: Array<Record<string, unknown>> = [];
@@ -173,7 +173,7 @@ describe('the Agent SDK from the installed provider', () => {
         assert.equal(own.queried[0].pathToClaudeCodeExecutable, '/opt/claude');
     });
 
-    test('AC-4: the page', () => {
+    test('ASC-4: the page', () => {
         const template = fs.readFileSync(path.join(EXT, cli.AGENT_SDK_CLI_HELP_PAGE), 'utf8');
         const page = cli.fillAgentSdkCliPage(template, 'win32-x64');
         assert.ok(!page.includes('{{'));
@@ -188,7 +188,7 @@ describe('the Agent SDK from the installed provider', () => {
         assert.ok(pkg.contributes.commands.some((c: { command: string }) => c.command === cli.AGENT_SDK_CLI_HELP_COMMAND));
     });
 
-    test('AC-5: no CLI bundling left', () => {
+    test('ASC-5: no CLI bundling left', () => {
         const read = (f: string): string => fs.readFileSync(path.join(EXT, f), 'utf8');
         for (const f of ['install_extension.sh', 'install_extension.ps1', 'compile_and_install.sh', 'compile_and_install.ps1', 'create_all_vsix.sh', 'create_all_vsix.ps1',
             'create_macos_vsix.sh', 'create_linux_vsix.sh', 'create_windows_vsix.ps1', 'scripts/create_platform_vsix.sh', 'reinstall_for_testing.sh', 'reinstall_for_testing.ps1']) {

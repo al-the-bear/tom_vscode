@@ -59,7 +59,7 @@ let dirs = 0;
 const freshDir = (): string => path.join(SANDBOX, `f${++dirs}`);
 
 describe('stored tool results: retention', () => {
-    test('TR-1: by count', () => {
+    test('TRR-1: by count', () => {
         const dir = freshDir();
         fill(dir, 1, 1200);
         const r = pruneToolResultFolder(dir, { maxAgeDays: 30, maxPerSession: 1000 }, NOW);
@@ -70,7 +70,7 @@ describe('stored tool results: retention', () => {
         assert.deepEqual(pruneToolResultFolder(dir, { maxAgeDays: 30, maxPerSession: 1000 }, NOW).pruned, 0, 'a second run: nothing');
     });
 
-    test('TR-2: by age', () => {
+    test('TRR-2: by age', () => {
         const dir = freshDir();
         fill(dir, 1, 10, (n) => (n <= 4 ? 40 : n === 5 ? 31 : 2));
         const r = pruneToolResultFolder(dir, { maxAgeDays: 30, maxPerSession: 1000 }, NOW);
@@ -84,7 +84,7 @@ describe('stored tool results: retention', () => {
         assert.deepEqual([marker.prunedThrough, marker.maxAgeDays, marker.maxPerSession, marker.prunedAt], [10, 1, 1000, new Date(NOW).toISOString()]);
     });
 
-    test('TR-3: nothing due, limits off', () => {
+    test('TRR-3: nothing due, limits off', () => {
         const dir = freshDir();
         fill(dir, 1, 20, () => 100);
         assert.equal(pruneToolResultFolder(dir, { maxAgeDays: 0, maxPerSession: 0 }, NOW).pruned, 0, 'both off');
@@ -93,7 +93,7 @@ describe('stored tool results: retention', () => {
         assert.equal(pruneToolResultFolder(path.join(SANDBOX, 'missing'), DEFAULT_TOOL_RESULT_RETENTION, NOW).pruned, 0, 'no folder');
     });
 
-    test('TR-4: a pruned key is never given out again', () => {
+    test('TRR-4: a pruned key is never given out again', () => {
         const dir = freshDir();
         fill(dir, 1, 30, () => 60);
         pruneToolResultFolder(dir, { maxAgeDays: 30, maxPerSession: 1000 }, NOW);
@@ -103,7 +103,7 @@ describe('stored tool results: retention', () => {
         assert.equal(nextFreeToolResultIndex(dir), 33);
     });
 
-    test('TR-5: a whole quest', () => {
+    test('TRR-5: a whole quest', () => {
         const a = toolResultFolder('anthropic', QUEST, 'work');
         const b = toolResultFolder('anthropic', QUEST, 'chat');
         assert.ok(a.includes(path.join('history', hostSlugOf(), 'sessions', 'work', 'trail', 'tool_results')), a);
@@ -119,7 +119,7 @@ describe('stored tool results: retention', () => {
         assert.equal(prunedToolResultInfo('t3', QUEST, 'chat'), undefined, 'another session: nothing pruned there');
     });
 
-    test('TR-6: tomAi_readPastToolResult', async () => {
+    test('TRR-6: tomAi_readPastToolResult', async () => {
         const info = { prunedAt: '2026-11-11T12:00:00.000Z', maxAgeDays: 30, maxPerSession: 1000 };
         const access: ToolHistoryAccess = {
             listRingBuffer: () => [],
@@ -141,7 +141,7 @@ describe('stored tool results: retention', () => {
         assert.equal(unknown.pruned, undefined);
     });
 
-    test('TR-7: the wiring', () => {
+    test('TRR-7: the wiring', () => {
         assert.deepEqual(DEFAULT_TOOL_RESULT_RETENTION, { maxAgeDays: 30, maxPerSession: 1000 });
         assert.deepEqual(configuredToolResultRetention(), DEFAULT_TOOL_RESULT_RETENTION, 'not configured: the defaults');
         const src = (...p: string[]): string => fs.readFileSync(path.join(EXT, ...p), 'utf8');

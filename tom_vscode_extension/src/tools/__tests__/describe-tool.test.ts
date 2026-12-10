@@ -32,7 +32,7 @@ const deps = { tools: () => ALL_SHARED_TOOLS, readDoc: () => DOC };
 const MAX_DESCRIPTION_CHARS = 1250;
 
 describe('tomAi_describeTool', () => {
-    test('TD-1: the tool', async () => {
+    test('DETO-1: the tool', async () => {
         const missing = JSON.parse(describeToolImpl(deps, { name: 'tomAi_createQuest' }));
         assert.equal(missing.ok, false);
         assert.ok(missing.similar.includes('tomAi_createQuestTodo'));
@@ -58,7 +58,7 @@ describe('tomAi_describeTool', () => {
         assert.equal(TOOL_DOC_PATH, path.join(ROOT, 'doc', 'llm_tools.md'));
     });
 
-    test('TD-2: the doc reading', () => {
+    test('DETO-2: the doc reading', () => {
         const md = ['# Doc', '| `a_x` | row |', '### `a_x`', 'body', '```', '### `a_y` in a fence', '```', 'more', '#### sub', 'deeper', '### `a_y`', 'other', '## next'].join('\n');
         const x = toolDocumentation(md, 'a_x');
         assert.equal(x.section, ['### `a_x`', 'body', '```', '### `a_y` in a fence', '```', 'more', '#### sub', 'deeper'].join('\n'));
@@ -74,7 +74,7 @@ describe('tomAi_describeTool', () => {
         ]);
     });
 
-    test('TD-3: short descriptions, long forms in §10', () => {
+    test('DETO-3: short descriptions, long forms in §10', () => {
         const long = ALL_SHARED_TOOLS.filter((t) => t.description.length > MAX_DESCRIPTION_CHARS).map((t) => `${t.name} (${t.description.length})`);
         assert.deepEqual(long, [], `descriptions over ${MAX_DESCRIPTION_CHARS} characters: move the rest to doc/llm_tools.md §10`);
         const details = DOC.slice(DOC.indexOf('## 10. Tool details'));
@@ -87,7 +87,7 @@ describe('tomAi_describeTool', () => {
         assert.ok(sections.length >= 20, 'the pass covered at least the 20 longest');
     });
 
-    test('TD-4: registered and packaged', () => {
+    test('DETO-4: registered and packaged', () => {
         assert.equal(DESCRIBE_TOOL_TOOL.readOnly, true);
         assert.ok(ALL_SHARED_TOOLS.includes(DESCRIBE_TOOL_TOOL));
         assert.ok(READ_ONLY_TOOLS.some((t) => t.name === 'tomAi_describeTool'), 'on the read-only floor');

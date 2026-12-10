@@ -30,7 +30,7 @@ const event = (id: string): NotificationEvent => ({
 });
 
 describe('the notification log', () => {
-    test('NL-1: append and read', () => {
+    test('NOLO-1: append and read', () => {
         const file = path.join(dir, 'nl1', 'events.jsonl');
         appendNotificationEvents(file, [event('a'), event('b')]);
         fs.appendFileSync(file, '{"cut by a cra');
@@ -40,7 +40,7 @@ describe('the notification log', () => {
         assert.deepEqual(readNotificationEvents(path.join(dir, 'missing.jsonl')), []);
     });
 
-    test('NL-2: the cap', () => {
+    test('NOLO-2: the cap', () => {
         const file = path.join(dir, 'nl2.jsonl');
         for (let i = 0; i < 12; i++) { appendNotificationEvents(file, [event(`e${i}`)], { cap: 10, slack: 2 }); }
         assert.equal(readNotificationEvents(file).length, 12, 'cap + slack: not cut yet');
@@ -49,7 +49,7 @@ describe('the notification log', () => {
         assert.equal(fs.existsSync(`${file}.lock`), false, 'the lock is released');
     });
 
-    test('NL-3: concurrent writers', async () => {
+    test('NOLO-3: concurrent writers', async () => {
         const file = path.join(dir, 'nl3.jsonl');
         const mod = path.join(EXT_ROOT, 'out', 'services', 'notificationLog.js');
         const script = (w: number): string => `
@@ -71,7 +71,7 @@ describe('the notification log', () => {
         }
     });
 
-    test('NL-4: a stale lock is taken over', () => {
+    test('NOLO-4: a stale lock is taken over', () => {
         const file = path.join(dir, 'nl4.jsonl');
         fs.mkdirSync(`${file}.lock`);
         const old = new Date(Date.now() - 60_000);
@@ -80,7 +80,7 @@ describe('the notification log', () => {
         assert.deepEqual(readNotificationEvents(file).map((e) => e.id), ['x']);
     });
 
-    test('NL-5: emit fills in the context', () => {
+    test('NOLO-5: emit fills in the context', () => {
         const file = path.join(dir, 'nl5.jsonl');
         emitNotifications([{ type: 'todoCreated', todo: { id: 't', quest: 'q', fields: [] } }]);
         assert.equal(fs.existsSync(file), false, 'no log configured: nothing written');

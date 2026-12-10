@@ -67,7 +67,7 @@ function headingLines(text: string): Array<{ level: number; id?: string }> {
 }
 
 describe('MD Browser: headings deeper than level 10', () => {
-    test('DH-1: levels 11 and 13 with ids', (t) => {
+    test('MBDH-1: levels 11 and 13 with ids', (t) => {
         const { w, posted } = setup(t);
         show(w, [
             '# <!--[DOC]--> Doc', '',
@@ -117,7 +117,7 @@ describe('MD Browser: headings deeper than level 10', () => {
         assert.ok(seen(w, h13), 'unfolded and reached');
     });
 
-    test('DH-2: the Meridian rendition', (t) => {
+    test('MBDH-2: the Meridian rendition', (t) => {
         if (!existsSync(MERIDIAN)) { t.skip('the Meridian sample is not in this checkout'); return; }
         const text = readFileSync(MERIDIAN, 'utf-8');
         const lines = headingLines(text);

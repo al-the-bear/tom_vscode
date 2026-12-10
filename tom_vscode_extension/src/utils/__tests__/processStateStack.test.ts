@@ -79,13 +79,13 @@ const EXPECTED: ProcessState = {
 };
 
 describe('process state stack', () => {
-    test('PS-1: a flat file is a stack of one level', () => {
+    test('PSS-1: a flat file is a stack of one level', () => {
         assert.deepEqual(parseProcessStateStack(FLAT), { levels: [EXPECTED] });
         assert.deepEqual(parseProcessState(FLAT), EXPECTED);
         assert.deepEqual(parseProcessState('levels: []\n'), parseProcessState(''), 'an empty stack is the empty state');
     });
 
-    test('PS-2: a state file\'s stack round-trips through a todo entry\'s position', () => {
+    test('PSS-2: a state file\'s stack round-trips through a todo entry\'s position', () => {
         const below: ProcessState = { ...EXPECTED, process: 'outer', decision: undefined, stepIterations: undefined };
         delete below.decision; delete below.stepIterations;
         // The fixture state files (a flat one and a stack): what the old files held is what the entry keeps.
@@ -98,7 +98,7 @@ describe('process state stack', () => {
         }
     });
 
-    test('PS-3: the migration converts flat files', () => {
+    test('PSS-3: the migration converts flat files', () => {
         const { ai, file, v10File } = workspace();
         fs.writeFileSync(v10File, FLAT);
         const dry = migrate(ai, false);
@@ -117,7 +117,7 @@ describe('process state stack', () => {
         assert.deepEqual(migrate(ai, false).changes, [], 'nothing left to migrate');
     });
 
-    test('PS-4: every reader sees the same position', () => {
+    test('PSS-4: every reader sees the same position', () => {
         const { ai, file, repo } = workspace();
         fs.writeFileSync(file, FLAT);
         const read = () => {

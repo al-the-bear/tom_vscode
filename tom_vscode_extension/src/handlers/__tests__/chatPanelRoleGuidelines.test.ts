@@ -119,7 +119,7 @@ const roleKey = chatRoleKey(QUEST);
 const setRole = (role: string | undefined): Promise<void> => (context as Json).workspaceState.update(roleKey, role);
 
 describe('@CHAT: role dropdown and guideline buttons', () => {
-    test('CG-1: the rules', () => {
+    test('CPRG-1: the rules', () => {
         assert.equal(chatRoleKey('q9'), 'tomAi.chatPanel.role.q9');
         assert.equal(effectiveChatRole('reviewer', ['reviewer', 'writer']), 'reviewer');
         assert.equal(effectiveChatRole('gone', ['reviewer']), '', 'a deleted role: Default role');
@@ -133,7 +133,7 @@ describe('@CHAT: role dropdown and guideline buttons', () => {
         assert.deepEqual(chatQueueItemFields('', { answer: 'brief' }), { guidelines: { answer: 'brief' } });
     });
 
-    test('CG-2: the host', async () => {
+    test('CPRG-2: the host', async () => {
         await ProcessStateStore.ready;
         queue().autoSendEnabled = false;
         attachView();
@@ -174,7 +174,7 @@ describe('@CHAT: role dropdown and guideline buttons', () => {
         assert.match(src, /case 'openRoleEditor': \{[\s\S]{0,200}executeCommand\('tomAi\.editor\.roles'/);
     });
 
-    test('CG-3: a send carries the panel\'s role and choices', async () => {
+    test('CPRG-3: a send carries the panel\'s role and choices', async () => {
         const chat = ChatVariablesStore.instance;
         chat.set('role', 'writer', 'user');
         const seen: Json[] = [];
@@ -199,7 +199,7 @@ describe('@CHAT: role dropdown and guideline buttons', () => {
         assert.match(src, /runWithQueueRole\(chatRoleSource\(this\._chatRole\(\), chatPanelChoices\('anthropic'\)\), \(\) => AnthropicHandler\.instance\.sendMessage\(/);
     });
 
-    test('CG-4: queued sends carry them', async () => {
+    test('CPRG-4: queued sends carry them', async () => {
         for (const i of [...queue().items]) { queue().remove(i.id); }
         await setRole('reviewer');
         await provider()._handleAddToQueue('anthropic with the panel', '', '1', { transport: 'anthropic', usePanelTarget: true, anthropicProfileId: 'p' }, { section: 'anthropic' });
@@ -224,7 +224,7 @@ describe('@CHAT: role dropdown and guideline buttons', () => {
         for (const i of [...queue().items]) { queue().remove(i.id); }
     });
 
-    test('CG-5: the webview', async () => {
+    test('CPRG-5: the webview', async () => {
         const html = fs.readFileSync(path.join(EXT, 'media', 'chatPanel', 'index.html'), 'utf8');
         assert.match(html, /\{\{sharedUri\}\}\/aspectPicker\.css/);
         assert.ok(html.indexOf('{{sharedUri}}/aspectPicker.js') >= 0 && html.indexOf('{{sharedUri}}/aspectPicker.js') < html.indexOf('{{baseUri}}/main.js'), 'the picker before main.js');

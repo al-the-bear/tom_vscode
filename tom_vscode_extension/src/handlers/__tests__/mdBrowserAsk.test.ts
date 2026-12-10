@@ -61,7 +61,7 @@ describe('tomAi_askInMdBrowser in the MD Browser', () => {
         await disposeMarkdownBrowser();
     });
 
-    test('MA-5: deactivation ends an open ask', async () => {
+    test('MDBRAS-5: deactivation ends an open ask', async () => {
         file('ask5.md');
         const call = ASK_IN_MD_BROWSER_TOOL.execute({ filePath: 'ask5.md', buttons: BUTTONS });
         await tick();
@@ -71,7 +71,7 @@ describe('tomAi_askInMdBrowser in the MD Browser', () => {
         assert.match(fs.readFileSync(path.join(EXT, 'src', 'extension.ts'), 'utf8'), /m\.disposeMarkdownBrowser\(\)/, 'called at deactivation');
     });
 
-    test('MA-1: open, bar, answer', async () => {
+    test('MDBRAS-1: open, bar, answer', async () => {
         const abs = file('ask1.md');
         const before = panels().length;
         let answered: string | undefined;
@@ -98,7 +98,7 @@ describe('tomAi_askInMdBrowser in the MD Browser', () => {
         assert.equal(panel.visible, true, 'the panel stays');
     });
 
-    test('MA-2: unchecked, then a click: the file is deleted', async () => {
+    test('MDBRAS-2: unchecked, then a click: the file is deleted', async () => {
         const abs = file('ask2.md');
         const call = ASK_IN_MD_BROWSER_TOOL.execute({ filePath: abs, buttons: BUTTONS });
         await tick();
@@ -115,7 +115,7 @@ describe('tomAi_askInMdBrowser in the MD Browser', () => {
         assert.equal(panel.visible, false, 'its panel closed');
     });
 
-    test('MA-3: a panel on the file is reused; closing it answers', async () => {
+    test('MDBRAS-3: a panel on the file is reused; closing it answers', async () => {
         const abs = file('ask3.md');
         openMarkdownBrowser(context, abs);
         const panel = lastPanel();
@@ -133,7 +133,7 @@ describe('tomAi_askInMdBrowser in the MD Browser', () => {
         assert.ok(fs.existsSync(abs));
     });
 
-    test('MA-4: one per process run', async () => {
+    test('MDBRAS-4: one per process run', async () => {
         file('ask4.md');
         const first = ASK_IN_MD_BROWSER_TOOL.execute({ filePath: 'ask4.md', buttons: BUTTONS });
         await tick();

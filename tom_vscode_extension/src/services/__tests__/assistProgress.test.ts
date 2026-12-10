@@ -55,7 +55,7 @@ function clockedProgress() {
 }
 
 describe('the Grill me thinking overlay', () => {
-    test('AP-1: a run', () => {
+    test('ASSISTPR-1: a run', () => {
         const { p, seen, tick } = clockedProgress();
         const id = p.start(INFO);
         assert.deepEqual(p.shown(), { ...INFO, id, phase: 'thinking', startedAt: 1000, phaseSince: 1000 });
@@ -80,7 +80,7 @@ describe('the Grill me thinking overlay', () => {
         assert.equal(p.shown()!.questionId, 'DP-20', 'ending an old run does not end the new one');
     });
 
-    test('AP-2: failed', () => {
+    test('ASSISTPR-2: failed', () => {
         const { p, timers } = clockedProgress();
         const id = p.start(INFO);
         p.fail(id, 'credit balance too low');
@@ -102,7 +102,7 @@ describe('the Grill me thinking overlay', () => {
         assert.equal(p.shown(), undefined, 'a cancelled run shows no failure');
     });
 
-    test('AP-3: Cancel', () => {
+    test('ASSISTPR-3: Cancel', () => {
         const { p } = clockedProgress();
         let hook = 0;
         const id = p.start(INFO, () => { hook++; });
@@ -114,7 +114,7 @@ describe('the Grill me thinking overlay', () => {
         assert.equal(p.cancel(id), false, 'once');
     });
 
-    test('AP-4: the live port', async () => {
+    test('ASSISTPR-4: the live port', async () => {
         let cancelled = 0;
         let otherCancels = 0;
         assert.equal(tryBeginAnthropicSend('assist-x', () => { cancelled++; }), true);
@@ -146,7 +146,7 @@ describe('the Grill me thinking overlay', () => {
         assistProgress.cancel(assistProgress.active()!.id);
     });
 
-    test('AP-5: the assist', async () => {
+    test('ASSISTPR-5: the assist', async () => {
         const events: string[] = [];
         const port = (cancelAfterSend = false): AssistProgressPort => ({
             begin: (info) => {
@@ -190,7 +190,7 @@ describe('the Grill me thinking overlay', () => {
         assert.deepEqual(notes.at(-1), 'Grill me: cancelled — CC-2 in specs/review.md is left as it is.');
     });
 
-    test('AP-6: the overlay in a webview', () => {
+    test('ASSISTPR-6: the overlay in a webview', () => {
         const dom = new JSDOM('<!DOCTYPE html><body></body>', { runScripts: 'outside-only', pretendToBeVisual: true });
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const w = dom.window as any;

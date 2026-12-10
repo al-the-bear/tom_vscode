@@ -57,7 +57,7 @@ function questsRoot(): string {
 }
 
 describe('quest products', () => {
-    test('QP-1: reading', () => {
+    test('QUESTPRO-1: reading', () => {
         const root = questsRoot();
         assert.deepEqual(readQuestProducts(root, 'gamma'), []);
         assert.deepEqual(readQuestProducts(root, 'delta'), [], 'no record');
@@ -68,7 +68,7 @@ describe('quest products', () => {
         assert.deepEqual([...takenQuestKeys(root, 'alpha')], []);
     });
 
-    test('QP-2: references', () => {
+    test('QUESTPRO-2: references', () => {
         const root = questsRoot();
         assert.deepEqual(parseProductRef('alpha_app@alpha'), { product: 'alpha_app', quest: 'alpha' });
         assert.deepEqual(parseProductRef('alpha_app'), { product: 'alpha_app' });
@@ -88,14 +88,14 @@ describe('quest products', () => {
         assert.match((resolveProductRef('x@gamma', { questsRoot: root }) as { error: string }).error, /it has no products/);
     });
 
-    test('QP-3: productsOfProject', () => {
+    test('QUESTPRO-3: productsOfProject', () => {
         const root = questsRoot();
         assert.deepEqual(productsOfProject(root, 'alpha_core'), ['alpha_app@alpha', 'beta_tool@beta']);
         assert.deepEqual(productsOfProject(root, 'alpha_ui'), ['alpha_app@alpha']);
         assert.deepEqual(productsOfProject(root, 'nothing'), []);
     });
 
-    test('QP-4: writing one product', () => {
+    test('QUESTPRO-4: writing one product', () => {
         const root = questsRoot();
         const file = path.join(root, 'alpha', 'quest.yaml');
         const before = fs.readFileSync(file, 'utf8');
@@ -128,7 +128,7 @@ describe('quest products', () => {
         assert.equal(fs.readFileSync(file, 'utf8'), now, 'refused: the file as it was');
     });
 
-    test('QP-5: the key', () => {
+    test('QUESTPRO-5: the key', () => {
         assert.equal(questKeyFor('tom_core'), 'TC');
         assert.equal(questKeyFor('tom_core', new Set(['TC'])), 'TCO');
         assert.equal(questKeyFor('tom_core', new Set(['TC', 'TCO'])), 'TCOR');
@@ -143,7 +143,7 @@ describe('quest products', () => {
         assert.equal(fs.readFileSync(path.join(root, 'gamma', 'quest.yaml'), 'utf8'), '# no products\ntype: folder\nkey: GA\nrepositories: []\n');
         assert.equal(writeQuestKey(root, 'delta', 'DE'), false, 'no record');
     });
-    test('QP-6: the scaffold writes the key', () => {
+    test('QUESTPRO-6: the scaffold writes the key', () => {
         const root = fs.mkdtempSync(path.join(os.tmpdir(), 'quest-scaffold-key-'));
         fs.mkdirSync(path.join(root, 'tom_core'));
         fs.writeFileSync(path.join(root, 'tom_core', 'quest.yaml'), 'type: folder\nkey: TC\nrepositories: []\n');

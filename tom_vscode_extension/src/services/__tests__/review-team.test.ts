@@ -39,7 +39,7 @@ type Json = any;
 const run = async (impl: (d: SpecToolDeps, i: any) => Promise<string>, input: object): Promise<Json> => JSON.parse(await impl(deps, input));
 
 describe('Review team and rounds', () => {
-    test('RT-1: decide all of one member\'s changes', () => {
+    test('RETE-1: decide all of one member\'s changes', () => {
         const text = 'A {++ one ++}{@alice} B {~~ two ~> 2 ~~}{@alice,bob} C {-- three --}{@bob} D {++ four ++}{@carol +alice} {>> note <<}{@alice}';
         const accepted = decideAuthorChanges(text, 'alice', 'accept');
         assert.equal(accepted.decided, 2, 'her own change and the shared one; a vote is no authorship');
@@ -50,7 +50,7 @@ describe('Review team and rounds', () => {
         assert.deepEqual(decideAuthorChanges(text, 'dave', 'accept'), { text, decided: 0 });
     });
 
-    test('RT-2: the round a file belongs to', () => {
+    test('RETE-2: the round a file belongs to', () => {
         const folder = path.join(ws, 'round');
         fs.mkdirSync(path.join(folder, 'merged'), { recursive: true });
         fs.writeFileSync(path.join(folder, ROUND_FILE), stringifyRound({
@@ -68,7 +68,7 @@ describe('Review team and rounds', () => {
         assert.equal(roundTeamFor(path.join(ws, 'elsewhere', 'doc.md')), null);
     });
 
-    test('RT-3: a merged SOM document\'s team and revision history', async () => {
+    test('RETE-3: a merged SOM document\'s team and revision history', async () => {
         fs.mkdirSync(path.join(ws, 'som'), { recursive: true });
         const file = 'som/req.tomspecs.yaml';
         assert.equal((await run(specCreateDocumentImpl, { file, root: 'RSP' })).ok, true);

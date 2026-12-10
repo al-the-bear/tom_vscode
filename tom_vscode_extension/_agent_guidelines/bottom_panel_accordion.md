@@ -30,7 +30,7 @@ One implementation for every bottom panel: `media/shared/accordion.js` (`tomAcco
 - Section state (`expanded`, `pinned`) is the page's object, changed in place; the page's `save` callback persists it (merged into `vscode.getState()`, see below).
 - Codicon-based section headers.
 - **Open sections share the width equally**: n open sections get 1/n of the row each (two 50 %, three 33 %, …), whatever their content — `.accordion-section.expanded { flex: 1 1 0; min-width: 120px; }` in `media/shared/accordion.css` (a zero basis: content claims no width; it scrolls or wraps inside its section). A drag on the handle between two open sections moves width between those two only, written inline as flex-grow ratios (the others keep their share, each stays at least 120 px). Whenever the set of open sections changes — open, close, pin or unpin that opens one, restore — every inline flex is cleared, so all open sections are back to equal shares; a re-render with the same open set keeps the drag.
-- Tests: `accordionBehaviour.dom.test.ts` (AB-1..3: the rules, the same clicks on both panels), `accordionWidths.dom.test.ts` (AW-1..4: the widths, one implementation).
+- Tests: `accordionBehaviour.dom.test.ts` (ACBE-1..3: the rules, the same clicks on both panels), `accordionWidths.dom.test.ts` (ACWI-1..4: the widths, one implementation).
 
 ## Guidance
 

@@ -53,7 +53,7 @@ const PROMPTS_KEY = 'reusablePrompts:quest:q1';
 const GROUP_KEY = 'groupPrompts:global:assist';
 
 describe('editor lists: Up / Down on the host', () => {
-    test('EO-1: a configuration list is reordered in its array', () => {
+    test('ELO-1: a configuration list is reordered in its array', () => {
         const config = {
             anthropic: { profiles: [{ id: 'p1' }, { id: 'p2' }, { id: 'p3' }], userMessageTemplates: [{ id: 'u1' }, { id: 'u2' }] },
         } as unknown as SendToChatConfig;
@@ -68,7 +68,7 @@ describe('editor lists: Up / Down on the host', () => {
         assert.equal(moveTemplateItemInConfig(config, 'copilotQueueWrapper' as never, 'x', 'down'), false, 'one fixed entry: nothing to order');
     });
 
-    test('EO-2: a file-based list gets a stored order', () => {
+    test('ELO-2: a file-based list gets a stored order', () => {
         const files = [item('alpha'), item('beta'), item('gamma')];
         assert.equal(storedListOrder(GROUP_KEY), undefined);
         assert.deepEqual(ids(inStoredOrder(GROUP_KEY, files, (i) => i.id)), ['alpha', 'beta', 'gamma']);
@@ -87,7 +87,7 @@ describe('editor lists: Up / Down on the host', () => {
         assert.deepEqual(onDisk().editorListOrder, { [GROUP_KEY]: ['alpha', 'gamma', 'beta'], [PROMPTS_KEY]: ['z', 'x'] });
     });
 
-    test('EO-3: the Role Editor and the Role Type Editor', async () => {
+    test('ELO-3: the Role Editor and the Role Type Editor', async () => {
         const ai = path.join(WS, '_ai');
         for (const role of ['architect', 'builder', 'critic']) {
             fs.mkdirSync(path.join(ai, 'roles', role), { recursive: true });

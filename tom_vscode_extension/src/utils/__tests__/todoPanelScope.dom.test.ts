@@ -55,7 +55,7 @@ const ROWS = {
 const rowsOf = (w: Win): string[] => [...w.document.querySelectorAll('#qt-list-pane .qt-todo-item .tid')].map((e: Win) => e.textContent);
 
 describe('the todo panel across quests (webview)', () => {
-    test('SD-1: its own quest, live files', (t) => {
+    test('TPS2-1: its own quest, live files', (t) => {
         const { w, posted } = setup(t);
         assert.ok(posted.some((m) => m.type === 'qtGetScope'), 'asks for its scope');
         posted.length = 0;
@@ -72,7 +72,7 @@ describe('the todo panel across quests (webview)', () => {
         assert.equal(w.document.getElementById('qt-scope-controls').style.display, 'none');
     });
 
-    test('SD-2: several quests', (t) => {
+    test('TPS2-2: several quests', (t) => {
         const { w, posted } = setup(t);
         posted.length = 0;
         w.qtHandleMessage(MULTI('combined'));
@@ -96,7 +96,7 @@ describe('the todo panel across quests (webview)', () => {
         assert.deepEqual(posted.pop(), { type: 'qtPickScope' });
     });
 
-    test('SD-3: the rows', (t) => {
+    test('TPS2-3: the rows', (t) => {
         const { w, posted } = setup(t);
         w.qtHandleMessage(MULTI('combined'));
         w.qtHandleMessage(ROWS);
@@ -118,7 +118,7 @@ describe('the todo panel across quests (webview)', () => {
         assert.deepEqual(rowsOf(w).sort(), ['xx1', 'xx2', 'xx3']);
     });
 
-    test('SD-4: the orderings', (t) => {
+    test('TPS2-4: the orderings', (t) => {
         const { w } = setup(t);
         w.qtHandleMessage(MULTI('combined'));
         w.qtHandleMessage(ROWS);
@@ -166,7 +166,7 @@ describe('the todo panel across quests (webview)', () => {
         assert.deepEqual(rowsOf(w), ['alpha/xx1', 'beta/xx2', 'beta/xx3']);
     });
 
-    test('SD-7: group todos in a list of several quests', (t) => {
+    test('TPS2-7: group todos in a list of several quests', (t) => {
         const { w } = setup(t);
         w.qtHandleMessage(MULTI('combined'));
         /* eslint-disable @typescript-eslint/naming-convention -- the todo schema's YAML key */
@@ -189,7 +189,7 @@ describe('the todo panel across quests (webview)', () => {
         assert.deepEqual(sent.at(-1), { type: 'qtQueueTodoGroup', questId: '__all_quests__', todoId: 'grp1', sourceFile: 'beta/todos.beta.todo.yaml' });
     });
 
-    test('SD-5: an archived todo\'s detail', (t) => {
+    test('TPS2-5: an archived todo\'s detail', (t) => {
         const { w, posted } = setup(t);
         w.qtHandleMessage(MULTI('combined'));
         w.qtHandleMessage(ROWS);
@@ -204,7 +204,7 @@ describe('the todo panel across quests (webview)', () => {
         assert.equal(posted.filter((m) => m.type === 'qtRestoreTodo')[0].todoId, 'xx3');
     });
 
-    test('SD-6: back to its own quest; a refresh', (t) => {
+    test('TPS2-6: back to its own quest; a refresh', (t) => {
         const { w, posted } = setup(t);
         w.qtHandleMessage(MULTI('combined'));
         posted.length = 0;

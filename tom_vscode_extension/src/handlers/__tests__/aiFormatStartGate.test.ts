@@ -87,7 +87,7 @@ const webviewViewIds = (): string[] => Object.values(PKG.contributes.views as Re
 const panels = (): Json[] => (stubWindow.__webviewPanels as Json[]).filter((p) => p.viewType === 'tomAi.aiFormatMigration');
 
 describe('emergency mode: the _ai files not in this build\'s format', () => {
-    test('AG-1: the workspace needs the migration', async () => {
+    test('AFSG-1: the workspace needs the migration', async () => {
         reset();
         writeAiFormatStamp(AI, { version: AI_FORMAT_VERSION - 1, date: '2026-11-01' });
         assert.equal(aiFormatStartGate(context()), true, 'Tom AI does not start');
@@ -108,7 +108,7 @@ describe('emergency mode: the _ai files not in this build\'s format', () => {
         assert.deepEqual(runs, ['tomAi.migrateAiFormats'], 'the button opens the page');
     });
 
-    test('AG-2: Migrate now in emergency mode, then a normal start', async () => {
+    test('AFSG-2: Migrate now in emergency mode, then a normal start', async () => {
         const page = panels()[0];
         const view = resolve('tomAi.chatPanel');
         page.webview.__receive({ type: 'apply' });
@@ -130,7 +130,7 @@ describe('emergency mode: the _ai files not in this build\'s format', () => {
         assert.equal(providers.size, 0);
     });
 
-    test('AG-3: files newer than the build', () => {
+    test('AFSG-3: files newer than the build', () => {
         reset();
         writeAiFormatStamp(AI, { version: AI_FORMAT_VERSION + 1, date: '2026-12-01' });
         const pagesBefore = panels().length;
@@ -143,7 +143,7 @@ describe('emergency mode: the _ai files not in this build\'s format', () => {
         assert.deepEqual(warnings[0].buttons, ['Reload window']);
     });
 
-    test('AG-4: only this machine\'s files behind, nothing to do; no _ai folder', () => {
+    test('AFSG-4: only this machine\'s files behind, nothing to do; no _ai folder', () => {
         reset();
         writeAiFormatStamp(AI, { version: AI_FORMAT_VERSION, date: '2026-11-17' });
         fs.rmSync(path.join(AI, 'local'), { recursive: true, force: true });
@@ -157,7 +157,7 @@ describe('emergency mode: the _ai files not in this build\'s format', () => {
         } finally { fs.renameSync(`${AI}.gone`, AI); }
     });
 
-    test('AG-5: the placeholder page', () => {
+    test('AFSG-5: the placeholder page', () => {
         const html = fs.readFileSync(path.join(EXT, 'media', 'minimalMode', 'index.html'), 'utf8').replace(/<script[^>]*><\/script>/g, '');
         const w = new JSDOM(html, { runScripts: 'outside-only' }).window as Json;
         const posted: Json[] = [];

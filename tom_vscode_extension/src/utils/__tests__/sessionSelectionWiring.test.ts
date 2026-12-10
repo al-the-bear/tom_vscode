@@ -28,7 +28,7 @@ function caseBody(src: string, name: string): string {
 }
 
 describe('session selection wiring', () => {
-    test('SW-1: the ANTHROPIC panel', () => {
+    test('SSW-1: the ANTHROPIC panel', () => {
         const panel = source('src', 'handlers', 'chatPanel-handler.ts');
         // The per-session actions run from the @CHAT Logs panel for its selected session (runSessionAction).
         const actions = panel.slice(panel.indexOf('async runSessionAction('), panel.indexOf('private async _pickPanelSessions('));
@@ -50,7 +50,7 @@ describe('session selection wiring', () => {
         assert.doesNotMatch(webview, /case 'clearAnthropicHistory':[^\n]*setAnthropicStatus/, 'no "cleared" before the choice');
     });
 
-    test('SW-2: the status page', () => {
+    test('SSW-2: the status page', () => {
         const page = source('src', 'handlers', 'statusPage-handler.ts');
         const dry = page.slice(page.indexOf('async function runCompactionDryRun('), page.indexOf('async function runCompactionDryRunFor('));
         assert.match(dry, /pickSessions\(quest, \{/);
@@ -60,7 +60,7 @@ describe('session selection wiring', () => {
         assert.match(viewer, /sessionTrailFolder\(historyRoot, n\)/);
     });
 
-    test('SW-4: the memory panel has no session choice', () => {
+    test('SSW-4: the memory panel has no session choice', () => {
         // The quest memory has no session level: the panel works on the quest's memory folder.
         const panel = source('src', 'handlers', 'memoryPanel-handler.ts');
         assert.doesNotMatch(panel, /pickSession|inPanelSession|_session\b/);
@@ -72,7 +72,7 @@ describe('session selection wiring', () => {
         assert.doesNotMatch(source('media', 'memoryPanel', 'index.html'), /btn-session/);
     });
 
-    test('SW-5: the SESSIONS view', () => {
+    test('SSW-5: the SESSIONS view', () => {
         const view = source('src', 'handlers', 'sessionsView-handler.ts');
         const del = view.slice(view.indexOf("case 'delete'"), view.indexOf("case 'delete'") + 1200);
         assert.match(del, /deleteSessionDetail\(quest, msg\.name, open\)/, 'the confirmation names what goes, the open session todos included');

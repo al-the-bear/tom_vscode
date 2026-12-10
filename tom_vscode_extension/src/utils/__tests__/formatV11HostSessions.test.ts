@@ -114,7 +114,7 @@ const turn = (id: string, time: string, session: string, host = HOST): HostTrail
 });
 
 describe('format version 11: sessions per host', () => {
-    test('HS-1: a dry run lists, writes nothing', () => {
+    test('FVHS-1: a dry run lists, writes nothing', () => {
         const s = sandbox();
         oldQuest(s);
         const before = execFileSync('find', ['.', '-type', 'f'], { cwd: s.ai, encoding: 'utf8' }).split('\n').sort();
@@ -183,7 +183,7 @@ describe('format version 11: sessions per host', () => {
         assert.deepEqual(s.step(false), { changes: [], problems: [] });
     });
 
-    test('HS-4: existing targets', () => {
+    test('FVHS-4: existing targets', () => {
         const s = sandbox();
         const h = 'quests/qa/history';
         s.write(`${h}/same.session.json`, JSON.stringify({ mode: 'continue' }));
@@ -222,7 +222,7 @@ describe('format version 11: sessions per host', () => {
         assert.equal(again.problems.length, 2);
     });
 
-    test('HS-5: a later host', () => {
+    test('FVHS-5: a later host', () => {
         const s = sandbox();
         const h = 'quests/qa/history';
         // mbp moved the definitions; bomber's own storage is still at the old place.
@@ -248,7 +248,7 @@ describe('format version 11: sessions per host', () => {
         assert.deepEqual(s.step(true, 'bomber'), { changes: [], problems: [] });
     });
 
-    test('HS-6: the trail limit and the quest folder\'s pair', () => {
+    test('FVHS-6: the trail limit and the quest folder\'s pair', () => {
         const s = sandbox();
         const q = path.join(s.ai, 'quests', 'qa');
         // An existing trail of three turns, the first two covered by the history.
@@ -265,7 +265,7 @@ describe('format version 11: sessions per host', () => {
         assert.equal(s.exists('quests/qa/history/qa.anthropic.prompts.md'), false);
     });
 
-    test('HS-7: the first build deletes the old session histories', () => {
+    test('FVHS-7: the first build deletes the old session histories', () => {
         const s = sandbox();
         const h = 'quests/qa/history';
         s.write(`${h}/sessions/chat/compacted_history.md`, 'x');
@@ -290,7 +290,7 @@ describe('format version 11: sessions per host', () => {
         assert.equal(s.exists(`${h}/sessions`), false, 'history/sessions/ goes once empty');
     });
 
-    test('HS-8: untrack', () => {
+    test('FVHS-8: untrack', () => {
         assert.deepEqual([
             'quests/q/history/sessions/chat/live-trail.md', 'quests/q/live-trail.md', 'quests/q/quest_refresh.q.md',
             'quests/q/history/mbp/sessions/chat/rawTurns.json', 'quests/q/history/compacted_history.md', 'quests/q/history/history.json',
@@ -337,7 +337,7 @@ describe('format version 11: sessions per host', () => {
         assert.deepEqual(none, { changes: [], problems: [] });
     });
 
-    test('HS-9: through migrateAiFormats', () => {
+    test('FVHS-9: through migrateAiFormats', () => {
         const s = sandbox();
         s.write('quests/qa/history/rawTurns.json', '[1]');
         s.write('quests/qa/history/compacted_history.md', 'per-quest blocks');
@@ -363,7 +363,7 @@ describe('format version 11: sessions per host', () => {
         assert.deepEqual(again, { changes: [], problems: [] });
     });
 
-    test('HS-10: a quest history already built stays where it is', () => {
+    test('FVHS-10: a quest history already built stays where it is', () => {
         const s = sandbox();
         s.write('quests/qa/history/compacted_history.md', 'the quest\'s own history');
         s.write('quests/qa/history/history.json', '{}');

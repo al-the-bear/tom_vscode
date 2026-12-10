@@ -188,7 +188,7 @@ after(() => new Promise<void>((r) => {
 // ---------------------------------------------------------------------------
 
 describe('provider SDKs', () => {
-    test('PS-1: the committed manifest', () => {
+    test('PRSD-1: the committed manifest', () => {
         const m = readProviderManifest(EXT);
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         const builder = require(path.join(EXT, 'scripts', 'build-provider-manifest.cjs')) as { buildManifest(): unknown; render(m: unknown): string; OUT: string };
@@ -215,7 +215,7 @@ describe('provider SDKs', () => {
         }
     });
 
-    test('PS-2: what a host takes', () => {
+    test('PRSD-2: what a host takes', () => {
         const a = readProviderManifest(EXT).providers[0];
         const clisFor = (host: Parameters<typeof packagesForHost>[1]): string[] =>
             packagesForHost(a.packages, host).filter((p) => /claude-agent-sdk-/.test(p.name)).map((p) => p.name);
@@ -239,7 +239,7 @@ describe('provider SDKs', () => {
         assert.equal(detectLinuxLibc(() => ({ header: { glibcVersionRuntime: '2.39' } }), libDir), 'glibc', 'the report wins over a stray loader');
     });
 
-    test('PS-3: unpacking and integrity', () => {
+    test('PRSD-3: unpacking and integrity', () => {
         const longName = `package/${'deep/'.repeat(25)}file.txt`;
         const t = tgz([
             { name: 'package/', type: '5' },
@@ -260,7 +260,7 @@ describe('provider SDKs', () => {
         assert.equal(integrityMatches(Buffer.concat([t, Buffer.from('x')]), sha512(t)), false);
     });
 
-    test('PS-4: semver', () => {
+    test('PRSD-4: semver', () => {
         assert.ok(compareSemver('1.10.0', '1.9.9') > 0);
         assert.ok(compareSemver('1.0.0', '1.0.0-rc.1') > 0);
         for (const [v, r, ok] of [
@@ -279,7 +279,7 @@ describe('provider SDKs', () => {
         assert.equal(isMajorChange('1.2.0', '1.9.0'), false);
     });
 
-    test('PS-5: install, update, remove from a registry', async () => {
+    test('PRSD-5: install, update, remove from a registry', async () => {
         // The provider: two roots, a dependency, a peer beside them, a CLI package per platform.
         publish('@t/sdk', '1.0.0', { files: [{ name: 'package.json', data: '{"name":"@t/sdk","version":"1.0.0","main":"index.js"}' }, { name: 'index.js', data: 'module.exports = { v: "1.0.0" };' }], dependencies: { dep: '^2.0.0' } });
         publish('dep', '2.0.0', { files: [{ name: 'package.json', data: '{"name":"dep","version":"2.0.0"}' }] });
@@ -360,7 +360,7 @@ describe('provider SDKs', () => {
         assert.deepEqual(readProviderState(root).providers, {});
     });
 
-    test('PS-7: a large download streams, a stuck one is given up', async () => {
+    test('PRSD-7: a large download streams, a stuck one is given up', async () => {
         // A tarball big enough to report progress: random (incompressible) bytes in a file.
         const big = tgz([{ name: 'package/package.json', data: '{"name":"@t/big","version":"1.0.0"}' }, { name: 'package/blob.bin', data: crypto.randomBytes(2 * 1024 * 1024).toString('base64') }]);
         slowTarballs.set('/@t/big/-/1.0.0.tgz', big);
@@ -380,7 +380,7 @@ describe('provider SDKs', () => {
         assert.ok(fs.existsSync(path.join(root, 'big', 'node_modules', '@t', 'big')), 'the installed provider as it was');
     });
 
-    test('PS-8: tarballs downloaded by a child process', async () => {
+    test('PRSD-8: tarballs downloaded by a child process', async () => {
         const worker = path.join(__dirname, '..', '..', 'services', 'providerDownloadWorker.js');
         assert.ok(fs.existsSync(worker), `compiled worker at ${worker}`);
         const downloadFile = childProcessDownloader(process.execPath, worker);
@@ -406,7 +406,7 @@ describe('provider SDKs', () => {
         assert.deepEqual(fs.readdirSync(path.join(root, '.downloads')), [], 'no download file left after failures');
     });
 
-    test('PS-6: loading from the installed provider', async () => {
+    test('PRSD-6: loading from the installed provider', async () => {
         const root = path.join(SANDBOX, 'runtime');
         const nm = path.join(root, 'anthropic', 'node_modules', '@anthropic-ai');
         fs.mkdirSync(path.join(nm, 'sdk'), { recursive: true });

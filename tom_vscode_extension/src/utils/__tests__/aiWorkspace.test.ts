@@ -26,7 +26,7 @@ const ALL = ['al_the_bear', 'tom_specs', 'vscode_extension', 'webwork'];
 for (const q of ALL) { fs.mkdirSync(path.join(AI, 'quests', q), { recursive: true }); }
 
 describe('AI workspaces', () => {
-    test('AW-1: the name', () => {
+    test('AIWO-1: the name', () => {
         assert.equal(aiWorkspaceName('/Users/x/al_the_bear/inhouse/tom_agent_container'), 'tom_agent_container');
         assert.equal(aiWorkspaceName('/Users/x/al_the_bear/inhouse/tom_agent_container/'), 'tom_agent_container');
         assert.equal(aiWorkspaceFile(AI, 'tom_agent_container'), path.join(AI, 'workspaces', 'tom_agent_container.yaml'));
@@ -37,7 +37,7 @@ describe('AI workspaces', () => {
         assert.equal(aiWorkspaceName(ws), 'tom_agent_container');
     });
 
-    test('AW-2: the quests', () => {
+    test('AIWO-2: the quests', () => {
         let r = resolveWorkspaceQuests(AI, 'nobody', ALL);
         assert.deepEqual([r.source, r.fileExists, r.quests, r.unknown], ['all', false, ALL, []], 'no file: every quest');
         fs.mkdirSync(path.join(AI, 'workspaces'), { recursive: true });
@@ -59,7 +59,7 @@ describe('AI workspaces', () => {
         assert.equal(resolveWorkspaceQuests(AI, 'wrong', ALL).error, '`quests` is not a list');
     });
 
-    test('AW-3: writing', () => {
+    test('AIWO-3: writing', () => {
         const file = writeAiWorkspaceQuests(AI, 'fresh', ['tom_specs', 'vscode_extension']);
         assert.equal(fs.readFileSync(file, 'utf8'), `${AI_WORKSPACE_SCHEMA_LINE}\nquests:\n  - tom_specs\n  - vscode_extension\n`);
         fs.writeFileSync(file, `${AI_WORKSPACE_SCHEMA_LINE}\n# my note\nquests:\n  - tom_specs\nlater: keep me\n`);
@@ -77,14 +77,14 @@ describe('AI workspaces', () => {
         assert.ok(fs.readFileSync(noSchema, 'utf8').startsWith(AI_WORKSPACE_SCHEMA_LINE), 'the schema line added');
     });
 
-    test('AW-4: the short description', () => {
+    test('AIWO-4: the short description', () => {
         const root = path.join(AI, 'quests');
         fs.writeFileSync(path.join(root, 'webwork', 'short_description.webwork.md'), '# Webwork (`webwork`)\n\nThe web runtime.\n\n**State:** going.\n');
         assert.equal(readQuestShortDescription(root, 'webwork'), 'The web runtime.\n\n**State:** going.');
         assert.equal(readQuestShortDescription(root, 'tom_specs'), undefined);
     });
 
-    test('AW-5: the repositories a quest\'s quest.yaml records (vscimpb154)', () => {
+    test('AIWO-5: the repositories a quest\'s quest.yaml records (vscimpb154)', () => {
         const root = path.join(AI, 'quests');
         fs.writeFileSync(path.join(root, 'webwork', 'quest.yaml'), '# a comment\ntype: folder\nrepositories:\n  - .\n  - inhouse/app_webwork\n');
         assert.deepEqual(readQuestRepositories(root, 'webwork'), ['.', 'inhouse/app_webwork']);

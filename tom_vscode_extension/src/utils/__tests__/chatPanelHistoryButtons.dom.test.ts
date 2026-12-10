@@ -46,7 +46,7 @@ function setup(t: { after(fn: () => void): void }, init: Record<string, unknown>
 }
 
 describe('the chat panel\'s history and memory buttons', () => {
-    test('HB-1: one Rebuild history and memory button', (t) => {
+    test('CPHB-1: one Rebuild history and memory button', (t) => {
         const s = setup(t);
         const buttons = s.w.document.querySelectorAll('[data-action="rebuildHistoryAndMemory"]');
         assert.equal(buttons.length, 1);
@@ -69,7 +69,7 @@ describe('the chat panel\'s history and memory buttons', () => {
         assert.match(status(), /History and memory rebuilt/, 'after it is done the status stays');
     });
 
-    test('HB-4: Rebuild from scratch, the secondary action', (t) => {
+    test('CPHB-4: Rebuild from scratch, the secondary action', (t) => {
         const s = setup(t);
         const btn = s.$('[data-action="rebuildHistoryAndMemory"]');
         assert.match(btn.title, /Shift\+click or right-click: Rebuild from scratch — asks first/);
@@ -83,7 +83,7 @@ describe('the chat panel\'s history and memory buttons', () => {
         assert.match(panel, /rebuildQuestHistoryAndMemory\(undefined, \{ fromScratch: true \}\)/);
     });
 
-    test('HB-2: Promote memory only with the setting', (t) => {
+    test('CPHB-2: Promote memory only with the setting', (t) => {
         const off = setup(t);
         const btnOff = off.$('#anthropic-promote-memory-btn');
         assert.ok(btnOff);
@@ -105,7 +105,7 @@ describe('the chat panel\'s history and memory buttons', () => {
         assert.ok('anthropicProfileId' in msg, 'the panel\'s profile');
     });
 
-    test('HB-3: the setting and the host', () => {
+    test('CPHB-3: the setting and the host', () => {
         const pkg = JSON.parse(read('package.json')) as { contributes: { configuration: { properties: Record<string, { type: string; default: unknown }> } } };
         const setting = pkg.contributes.configuration.properties['tomAi.memory.promoteMemoryButton'];
         assert.deepEqual([setting.type, setting.default], ['boolean', false]);

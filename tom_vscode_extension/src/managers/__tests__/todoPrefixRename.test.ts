@@ -90,7 +90,7 @@ beforeEach(() => {
 after(() => { try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch { /* best effort */ } });
 
 describe('renames the commit guard accepts', () => {
-    test('PR-1: one todo — a stub, and the other quest\'s references', () => {
+    test('TPR-1: one todo — a stub, and the other quest\'s references', () => {
         add(main, 'abc1_x-one');
         add(otherMain, 'far1_x-dep', { blocked_by: [`${Q}/abc1_x-one`] });
         const before = corpus();
@@ -104,7 +104,7 @@ describe('renames the commit guard accepts', () => {
         assert.deepEqual(erased(before, corpus()), [], 'no id vanished');
     });
 
-    test('PR-2: a group\'s prefix', () => {
+    test('TPR-2: a group\'s prefix', () => {
         add(main, 'ww1_x-a');
         add(main, 'ww2_x-b', { blocked_by: ['ww1_x-a'], dependencies: [`${Q}/ww1_x-a`] });
         add(main, 'keep1_x-c', { dependencies: ['ww2_x-b'] });
@@ -138,7 +138,7 @@ describe('renames the commit guard accepts', () => {
         assert.deepEqual(erased(before, corpus()), [], 'the guard\'s corpus rule holds');
     });
 
-    test('PR-3: a dry run writes nothing', () => {
+    test('TPR-3: a dry run writes nothing', () => {
         add(main, 'ww1_x-a');
         fs.writeFileSync(path.join(qDir, `overview.${Q}.md`), 'ww1\n');
         const text = fs.readFileSync(main, 'utf8');
@@ -152,7 +152,7 @@ describe('renames the commit guard accepts', () => {
         assert.equal(fs.existsSync(deleted), false);
     });
 
-    test('PR-5: a group named with a leading number', () => {
+    test('TPR-5: a group named with a leading number', () => {
         add(main, '001_cleanup1_x-a');
         add(main, '001_cleanup2_x-b', { blocked_by: ['001_cleanup1_x-a'] });
         add(main, '002_other1_x-c');
@@ -163,7 +163,7 @@ describe('renames the commit guard accepts', () => {
         assert.deepEqual(ids(deleted).sort(), ['001_cleanup1_x-a', '001_cleanup2_x-b']);
     });
 
-    test('PR-6: an id the todo schema refuses', { skip: hasSchema ? false : 'no todo schema in this checkout' }, async () => {
+    test('TPR-6: an id the todo schema refuses', { skip: hasSchema ? false : 'no todo schema in this checkout' }, async () => {
         add(main, 'cleanup1_x-a');
         add(main, 'cleanup2_x-b', { blocked_by: ['cleanup1_x-a'] });
         const text = fs.readFileSync(main, 'utf8');
@@ -196,7 +196,7 @@ describe('renames the commit guard accepts', () => {
         assert.equal(renameTodoPrefix(Q, 'cleanup', '_cleanup', { dryRun: true }).ok, true, 'the changed schema allows it');
     });
 
-    test('PR-8: a stub only for an id committed at HEAD', () => {
+    test('TPR-8: a stub only for an id committed at HEAD', () => {
         const git = (...args: string[]): void => {
             const r = spawnSync('git', ['-C', tmpRoot, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' });
             assert.equal(r.status, 0, r.stderr);
@@ -218,7 +218,7 @@ describe('renames the commit guard accepts', () => {
         assert.ok(one.ok && !one.stubFile, 'one todo: no stub for an uncommitted id either');
     });
 
-    test('PR-4: refusals', () => {
+    test('TPR-4: refusals', () => {
         add(main, 'ww1_x-a');
         add(main, 'ww2_x-b');
         add(archived, 'xx2_x-b', { status: 'completed' });

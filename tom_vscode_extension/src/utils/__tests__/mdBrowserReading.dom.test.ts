@@ -123,7 +123,7 @@ const KINDS_DOC = [
 ].join('\n');
 
 describe('the reading notation in the Markdown Browser', () => {
-    test('MR-1: each mode of each kind', () => {
+    test('MDBRRE-1: each mode of each kind', () => {
         const { w } = setup();
         show(w, KINDS_DOC);
         // Blocks: collapsed by default (the toggle line), shown on choice.
@@ -169,7 +169,7 @@ describe('the reading notation in the Markdown Browser', () => {
         assert.ok(area.classList.contains('mdb-read-refs-compact') && area.classList.contains('mdb-read-records-compact'));
     });
 
-    test('MR-2: opening one element, across a re-render', () => {
+    test('MDBRRE-2: opening one element, across a re-render', () => {
         const { w } = setup();
         show(w, KINDS_DOC);
         const toggle = (): Win => div(w, 'aside').querySelector('.mdb-rd-toggle');
@@ -208,7 +208,7 @@ describe('the reading notation in the Markdown Browser', () => {
         assert.ok(!div(w, 'aside').classList.contains('mdb-open'), 'another file resets');
     });
 
-    test('MR-3: the all-kinds switch', () => {
+    test('MDBRRE-3: the all-kinds switch', () => {
         const { w } = setup();
         show(w, KINDS_DOC);
         const btn = w.document.getElementById('readAllBtn');
@@ -223,7 +223,7 @@ describe('the reading notation in the Markdown Browser', () => {
         assert.ok(btn.querySelector('.codicon-eye'));
     });
 
-    test('MR-4: unknown kinds and the kinds popup', () => {
+    test('MDBRRE-4: unknown kinds and the kinds popup', () => {
         const { w } = setup();
         show(w, [KINDS_DOC, '', '::: {.weird .x}', 'weird content', ':::', '', '::: {#only-an-id}', 'no kind', ':::', '', 'and [odd text]{.oddity} here'].join('\n'));
         const weird = div(w, 'weird');
@@ -256,7 +256,7 @@ describe('the reading notation in the Markdown Browser', () => {
         assert.ok(pop.querySelector('select[data-read-kind="provenance"]'), 'set before it appears');
     });
 
-    test('MR-5: unclosed and stray fences, literal fences', () => {
+    test('MDBRRE-5: unclosed and stray fences, literal fences', () => {
         const { w } = setup();
         show(w, ['# A', '', '::: provenance', 'an unclosed note', '', '## B', '', 'after it', '', ':::', '', '\\::: not a fence', '', '```', '::: aside', 'in code', ':::', '```', '', 'and `[x]{.aside}` in a code span'].join('\n'));
         const unclosed = div(w, 'provenance');
@@ -275,7 +275,7 @@ describe('the reading notation in the Markdown Browser', () => {
         assert.equal($(w, '.mdb-rs').length, 0, 'a span in a code span is literal');
     });
 
-    test('MR-6: label and source', () => {
+    test('MDBRRE-6: label and source', () => {
         const { w } = setup();
         show(w, ['::: {.provenance label="Where it came from" source="notes/origin.md#SEC-ONE"}', 'A note.', ':::', '', 'Text [with a remark]{.aside label="A remark"} (<- notes/b.md#X) (-> C2.1).'].join('\n'));
         assert.equal(div(w, 'provenance').querySelector('.mdb-rd-toggle').title, 'Where it came from');
@@ -288,7 +288,7 @@ describe('the reading notation in the Markdown Browser', () => {
         assert.equal($(w, '.mdb-citation[data-kind="provenance"] .mdb-rs-marker')[0].title, 'taken from notes/b.md#X');
     });
 
-    test('MR-7: a div is one block — comment, insert and the full render', () => {
+    test('MDBRRE-7: a div is one block — comment, insert and the full render', () => {
         const { w, posted } = setup();
         const DOC = ['Before.', '', '::: aside', 'A remark.', ':::', '', 'After.'].join('\n');
         show(w, DOC);
@@ -335,7 +335,7 @@ describe('the reading notation in the Markdown Browser', () => {
         assert.ok(w.document.getElementById('contentArea').textContent.includes('Before, changed.'), 'patched');
     });
 
-    test('MR-8: marks inside spans and citations', () => {
+    test('MDBRRE-8: marks inside spans and citations', () => {
         const { w } = setup();
         show(w, 'A [remark with {++an addition++}]{.aside} and a citation (-> {++C2.1++}, TR-07).');
         const inSpan = span(w, 'aside').querySelector('.mdb-rm[data-kind="change"]');
@@ -349,7 +349,7 @@ describe('the reading notation in the Markdown Browser', () => {
         assert.ok(w.document.querySelector('.mdb-rm .mdb-rs[data-kind="aside"]'));
     });
 
-    test('MR-9: search and navigation reveal collapsed elements', async () => {
+    test('MDBRRE-9: search and navigation reveal collapsed elements', async () => {
         const { w } = setup();
         show(w, ['# Doc', '', '::: provenance', 'Outer note with ::: nothing special.', '', '::: {.aside}', 'inner zebra word', ':::', ':::', '',
             'Text (-> FINDME-1).', '', '::: editorial', '> **❓ Q-1 — scope:** Is this right?', '>', '> **Answer:**', ':::'].join('\n'));
@@ -376,7 +376,7 @@ describe('the reading notation in the Markdown Browser', () => {
         assert.ok(editor && seen(w, editor), 'the answer editor is reachable');
     });
 
-    test('MR-10: form and section tables', () => {
+    test('MDBRRE-10: form and section tables', () => {
         const { w, posted } = setup();
         const DOC = [
             '# Form', '',
@@ -411,7 +411,7 @@ describe('the reading notation in the Markdown Browser', () => {
         assert.equal(edit.startLine, 1);
     });
 
-    test('MR-11: record rows, references to them, ids inside links', () => {
+    test('MDBRRE-11: record rows, references to them, ids inside links', () => {
         const { w } = setup();
         show(w, [
             '# Constraints', '',
@@ -433,7 +433,7 @@ describe('the reading notation in the Markdown Browser', () => {
         assert.match(rows[0].style.backgroundColor || '', /findMatchHighlight/, 'the reference reaches the row');
     });
 
-    test('MR-12: links by id reveal rows and headings', () => {
+    test('MDBRRE-12: links by id reveal rows and headings', () => {
         const { w, posted } = setup();
         const raw = [
             '# <!--[DOC]--> Doc', '',
@@ -460,7 +460,7 @@ describe('the reading notation in the Markdown Browser', () => {
         assert.match(band.style.backgroundColor || '', /findMatchHighlight/, 'a plain anchor takes the slug');
     });
 
-    test('MR-13: heading divs and headings deeper than 10', () => {
+    test('MDBRRE-13: heading divs and headings deeper than 10', () => {
         const { w } = setup();
         const raw = [
             '###### <!--[DAENT-ENTI-GRANT]--> Grant', '',
@@ -484,7 +484,7 @@ describe('the reading notation in the Markdown Browser', () => {
         assert.ok(ref, 'a section reference reaches the heading div');
     });
 
-    test('MR-14: rejected blocks — marker, buttons, navigation, search, hint', async () => {
+    test('MDBRRE-14: rejected blocks — marker, buttons, navigation, search, hint', async () => {
         const { w, posted } = setup();
         const lines = ['# Doc', '', 'Owner: Alice', '', 'Platform outside the errors.', '',
             '::: {.rejected reason="malformedBlock" line="412" field="Owner" kept="SBP" label="field Owner given twice"}', 'Owner: Platform team', ':::', '',
@@ -568,7 +568,7 @@ describe('the reading notation in the Markdown Browser', () => {
         assert.ok(hint.hidden, 'no errors, no hint');
     });
 
-    test('MR-15: the panel settings', () => {
+    test('MDBRRE-15: the panel settings', () => {
         const { w, posted } = setup();
         const doc = ['# Doc', '', '::: {.aside}', 'secondary words', ':::', '', '## Sub', '', 'Body.'].join('\n');
         send(w, { type: 'mdContent', content: doc, filePath: '/ws/doc.md', relativePath: 'doc.md', crlf: false,

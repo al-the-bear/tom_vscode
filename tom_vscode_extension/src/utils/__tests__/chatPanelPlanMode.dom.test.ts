@@ -40,7 +40,7 @@ function setup(t: { after(fn: () => void): void }) {
 }
 
 describe('chat panel: plan mode', () => {
-    test('CP-1: the badge', (t) => {
+    test('CPPM-1: the badge', (t) => {
         const s = setup(t);
         assert.equal(s.$('anthropic-plan-badge').style.display, 'none');
         s.send({ type: 'planMode', active: true });
@@ -52,7 +52,7 @@ describe('chat panel: plan mode', () => {
         assert.equal(s.$('anthropic-plan-badge').style.display, 'none');
     });
 
-    test('CP-2: a proposed plan', (t) => {
+    test('CPPM-2: a proposed plan', (t) => {
         const s = setup(t);
         const section = s.w.document.querySelector('[data-section="anthropic"]');
         assert.ok(section.classList.contains('collapsed'));

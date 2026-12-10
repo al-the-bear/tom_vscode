@@ -90,7 +90,7 @@ function layers(): void {
 }
 
 describe('the quest layer of the configuration', () => {
-    test('QL-1: the full read order', () => {
+    test('QCL-1: the full read order', () => {
         layers();
         const c = cfg();
         assert.deepEqual(c.questLayerPaths(), [questFile, hostFile]);
@@ -104,7 +104,7 @@ describe('the quest layer of the configuration', () => {
         assert.equal(shared.probe.host, 'host', 'loadSendToChatConfig sees the quest layer too');
     });
 
-    test('QL-2: quest over workspace, host over quest, arrays replaced, models the workspace\'s', () => {
+    test('QCL-2: quest over workspace, host over quest, arrays replaced, models the workspace\'s', () => {
         layers();
         write(wsFile, { todo: { defaultColumns: ['ws-a', 'ws-b'] }, extra: { mode: 'ws', x: 1 }, compaction: { compactionModel: 'anthropic:ws', disabled: true } });
         const quest = readYaml(questFile);
@@ -116,7 +116,7 @@ describe('the quest layer of the configuration', () => {
         assert.deepEqual(c.getSection('compaction'), { compactionModel: 'anthropic:ws', disabled: false }, 'the quest switches compaction on; the model stays the workspace\'s');
     });
 
-    test('QL-3: the older compaction override, migrated', () => {
+    test('QCL-3: the older compaction override, migrated', () => {
         layers();
         write(questFile, {
             compaction: { disabled: false, runEveryNRounds: 9, rawTurnsKept: 2, compactionModel: 'localLlm:x' },
@@ -141,7 +141,7 @@ describe('the quest layer of the configuration', () => {
         assert.equal(fs.readFileSync(questFile, 'utf8'), again, 'a second run changes nothing');
     });
 
-    test('QL-4: writes into the quest layer', async () => {
+    test('QCL-4: writes into the quest layer', async () => {
         layers();
         write(questFile, { telegram: { chatId: 7 }, futureSection: { keep: 1 } });
         const c = cfg();
@@ -169,7 +169,7 @@ describe('the quest layer of the configuration', () => {
         assert.equal((JSON.parse(fs.readFileSync(rootFile, 'utf8')) as Record<string, Record<string, unknown>>).bridge.requestTimeout, 2222);
     });
 
-    test('QL-5: the safety of the quest files', () => {
+    test('QCL-5: the safety of the quest files', () => {
         layers();
         write(questFile, 'config: [unclosed\n');
         const c = cfg();

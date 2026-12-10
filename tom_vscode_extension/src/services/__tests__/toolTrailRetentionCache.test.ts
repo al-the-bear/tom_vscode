@@ -67,7 +67,7 @@ const results = (messages: RetentionMessage[]): string[] => messages
 const isStub = (s: string): boolean => s.startsWith('[Past tool call ');
 
 describe('tool-trail retention with the conversation cache', () => {
-    test('TC-1: caching on — the prefix changes only at the collapses', () => {
+    test('TTRC-1: caching on — the prefix changes only at the collapses', () => {
         const { messages, rewrites } = runLoop(100, { keepRounds: 2, inlineMaxChars: 1000, cachingEnabled: true, collapseRounds: 30, collapseChars: 10_000_000 });
         assert.deepEqual(rewrites, [31, 60, 89]);
         const r = results(messages);
@@ -76,18 +76,18 @@ describe('tool-trail retention with the conversation cache', () => {
         assert.ok(r.slice(87).every((s) => !isStub(s)), 'the newest keepRounds rounds of the collapse and every later one are inline');
     });
 
-    test('TC-2: caching on — the character threshold collapses first', () => {
+    test('TTRC-2: caching on — the character threshold collapses first', () => {
         const { rewrites } = runLoop(20, { keepRounds: 2, inlineMaxChars: 20_000, cachingEnabled: true, collapseRounds: 30, collapseChars: 50_000 }, 10_000);
         // 10 000 chars a round: past 50 000 at round 6 → stub down to 2 rounds; past again at round 10, 14, 18.
         assert.deepEqual(rewrites, [6, 10, 14, 18]);
     });
 
-    test('TC-3: caching off — every round past keepRounds is stubbed', () => {
+    test('TTRC-3: caching off — every round past keepRounds is stubbed', () => {
         const { rewrites } = runLoop(10, { keepRounds: 2, inlineMaxChars: 1000, cachingEnabled: false, collapseRounds: 30, collapseChars: 10_000_000 });
         assert.deepEqual(rewrites, [3, 4, 5, 6, 7, 8, 9, 10]);
     });
 
-    test('TC-4: a cut result is cut once', () => {
+    test('TTRC-4: a cut result is cut once', () => {
         const { messages } = runLoop(3, { keepRounds: 2, inlineMaxChars: 100, cachingEnabled: true, collapseRounds: 30, collapseChars: 10_000_000 }, 400);
         const before = JSON.stringify(messages);
         const trail = new ToolTrail({ keepRounds: 2, inlineMaxChars: 100 });
@@ -97,12 +97,12 @@ describe('tool-trail retention with the conversation cache', () => {
         assert.equal(results(messages).filter((s) => s.startsWith('[Truncated inline view: ')).length, 3);
     });
 
-    test('TC-5: collapseRounds below keepRounds', () => {
+    test('TTRC-5: collapseRounds below keepRounds', () => {
         const { rewrites } = runLoop(8, { keepRounds: 4, inlineMaxChars: 1000, cachingEnabled: true, collapseRounds: 1, collapseChars: 10_000_000 });
         assert.deepEqual(rewrites, [5, 6, 7, 8]);
     });
 
-    test('TC-6: defaults, overrides and the handler', () => {
+    test('TTRC-6: defaults, overrides and the handler', () => {
         const defaults = resolveRetentionCaps({}, undefined);
         assert.deepEqual(defaults, { toolTrailMaxResultChars: 30_000, toolTrailKeepRounds: 2, toolTrailCollapseRounds: 30, toolTrailCollapseChars: 300_000 });
         const section = { toolTrailMaxResultChars: 1000, toolTrailKeepRounds: 3, toolTrailCollapseRounds: 40, toolTrailCollapseChars: 200_000 };
@@ -113,7 +113,7 @@ describe('tool-trail retention with the conversation cache', () => {
         assert.match(handler, /resolveRetentionCaps\(/);
     });
 
-    test('TC-7: the Anthropic configurations editor edits and keeps a configuration\'s own values', () => {
+    test('TTRC-7: the Anthropic configurations editor edits and keeps a configuration\'s own values', () => {
         const editor = readFileSync(join(__dirname, '..', '..', '..', 'media', 'shared', 'configSubEditors.js'), 'utf-8');
         assert.match(editor, /var RETENTION = \[\['toolTrailMaxResultChars', [^\]]*\], \['toolTrailKeepRounds', [^\]]*\], \['toolTrailCollapseRounds', [^\]]*\], \['toolTrailCollapseChars', [^\]]*\]\];/, 'the four retention values, per configuration');
         assert.match(editor, /function readAnthropicCard\(card, original\) \{[\s\S]{0,300}var out = clone\(original \|\| \{\}\);/, 'a value the editor does not show (rawTurnsKept, historyMaxChars, …) is kept');

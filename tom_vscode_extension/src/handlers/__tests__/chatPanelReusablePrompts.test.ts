@@ -112,7 +112,7 @@ function dialogs(value: string | undefined, button?: string): { warnings: string
 }
 
 describe('chat panel: the active quest\'s reusable prompts', () => {
-    test('CQ-1: only the active quest\'s prompt files', () => {
+    test('CPRP-1: only the active quest\'s prompt files', () => {
         provider()._sendReusablePrompts();
         assert.deepEqual(posted.splice(0), [{ type: 'reusablePrompts', quest: QUEST, files: [] }], 'the quest has no prompt folder yet');
         for (const name of ['a', 'b', 'c']) { put(`${PROMPT_DIR}/${name}.prompt.md`, `text of ${name}\n`); }
@@ -131,7 +131,7 @@ describe('chat panel: the active quest\'s reusable prompts', () => {
         }
     });
 
-    test('CQ-2: a prompt is its file name in the active quest\'s folder', () => {
+    test('CPRP-2: a prompt is its file name in the active quest\'s folder', () => {
         assert.deepEqual(provider()._parseReusablePromptId('a.prompt.md'), { filePath: at(`${PROMPT_DIR}/a.prompt.md`), fileName: 'a.prompt.md' });
         provider()._loadReusablePromptContent('a.prompt.md');
         assert.deepEqual(posted.splice(0), [{ type: 'reusablePromptContent', reusableId: 'a.prompt.md', content: 'text of a\n' }]);
@@ -146,7 +146,7 @@ describe('chat panel: the active quest\'s reusable prompts', () => {
         }
     });
 
-    test('CQ-3: saving the tab\'s text as a prompt of the quest', async () => {
+    test('CPRP-3: saving the tab\'s text as a prompt of the quest', async () => {
         fs.rmSync(at(PROMPT_DIR), { recursive: true, force: true });
         dialogs('review');
         await provider()._saveReusablePrompt('the text', { type: 'global', scopeId: '' });
@@ -176,7 +176,7 @@ describe('chat panel: the active quest\'s reusable prompts', () => {
         assert.deepEqual(posted, []);
     });
 
-    test('CQ-4: the list follows the editor and a refresh request', () => {
+    test('CPRP-4: the list follows the editor and a refresh request', () => {
         posted.length = 0;
         put(`${PROMPT_DIR}/later.prompt.md`, 'later\n');
         notifyQuestPromptsChanged();
@@ -186,7 +186,7 @@ describe('chat panel: the active quest\'s reusable prompts', () => {
         assert.doesNotMatch(src, /promptScopes|_ai', 'prompt'|ai\('prompt'\)|preferredProjectId|preferredScanId|preferredQuestId/);
     });
 
-    test('CQ-5: without a quest', async () => {
+    test('CPRP-5: without a quest', async () => {
         workspace.workspaceFile = undefined;
         try {
             posted.length = 0;

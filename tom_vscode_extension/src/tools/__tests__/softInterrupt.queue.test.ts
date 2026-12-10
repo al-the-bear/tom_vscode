@@ -173,7 +173,7 @@ describe('interrupt for continuation — soft first', () => {
         queue().setDefaultTransport('anthropic', 'sdk');
     });
 
-    test('SQ-1: the next tool result is held until release', async () => {
+    test('SIQ-1: the next tool result is held until release', async () => {
         const item = await startItem('task one');
         assert.equal(queue().interruptActiveItemForContinuation(item.id), true);
         assert.equal(queue().autoSendEnabled, false, 'the run paused');
@@ -197,7 +197,7 @@ describe('interrupt for continuation — soft first', () => {
         assert.equal(live(item).status, 'sent');
     });
 
-    test('SQ-2: no hold point within the wait — the hard interrupt, resent with the note in the same conversation', async () => {
+    test('SIQ-2: no hold point within the wait — the hard interrupt, resent with the note in the same conversation', async () => {
         const item = await startItem('task two');
         soft.timeoutMs = 120;
         queue().interruptActiveItemForContinuation(item.id);
@@ -218,7 +218,7 @@ describe('interrupt for continuation — soft first', () => {
         assert.equal(live(item).status, 'sent');
     });
 
-    test('SQ-3: a second click — the hard interrupt now, the held result with the resend', async () => {
+    test('SIQ-3: a second click — the hard interrupt now, the held result with the resend', async () => {
         const item = await startItem('task three');
         queue().interruptActiveItemForContinuation(item.id);
         void turns[0].tool('Read', 'line 1');
@@ -233,7 +233,7 @@ describe('interrupt for continuation — soft first', () => {
         await wait(150);
     });
 
-    test('SQ-4: the turn ends within the wait — the stage is done, the run stays paused', async () => {
+    test('SIQ-4: the turn ends within the wait — the stage is done, the run stays paused', async () => {
         const item = await startItem('task four');
         queue().interruptActiveItemForContinuation(item.id);
         turns[0].end('finished by itself');
@@ -245,7 +245,7 @@ describe('interrupt for continuation — soft first', () => {
         assert.equal(turns.length, 1, 'nothing resent');
     });
 
-    test('SQ-5: a held Agent SDK turn lost — resent with the note, the held result and its conversation', async () => {
+    test('SIQ-5: a held Agent SDK turn lost — resent with the note, the held result and its conversation', async () => {
         const item = await startItem('task five');
         queue().interruptActiveItemForContinuation(item.id);
         void turns[0].tool('Bash', 'compiled');
@@ -265,7 +265,7 @@ describe('interrupt for continuation — soft first', () => {
         await wait(150);
     });
 
-    test('SQ-6: a held direct-API turn lost — its saved conversation continues, no resend', async () => {
+    test('SIQ-6: a held direct-API turn lost — its saved conversation continues, no resend', async () => {
         const item = await startItem('task six');
         queue().interruptActiveItemForContinuation(item.id);
         const messages = [{ role: 'user', content: 'task six' }, { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'tomAi_echo', input: {} }] }, { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: 'echo' }] }];
@@ -288,7 +288,7 @@ describe('interrupt for continuation — soft first', () => {
         assert.equal(live(item).heldConversationFile, undefined);
     });
 
-    test('SQ-8: a question counts as held; its answer is kept until Resume', async () => {
+    test('SIQ-8: a question counts as held; its answer is kept until Resume', async () => {
         const item = await startItem('task ASK');
         await wait(30);
         assert.ok(AskUserRegistry.instance.pendingForQueueItem(item.id), 'the turn waits in a question');
@@ -306,7 +306,7 @@ describe('interrupt for continuation — soft first', () => {
         assert.equal(live(item).status, 'sent');
     });
 
-    test('SQ-9: a turn in tomAi_waitFor counts as held', async () => {
+    test('SIQ-9: a turn in tomAi_waitFor counts as held', async () => {
         const item = await startItem('task nine');
         live(item).waitingFor = { reason: 'pub.dev limit', until: new Date(Date.now() + 600_000).toISOString(), since: new Date().toISOString() } as never;
         queue().interruptActiveItemForContinuation(item.id);
@@ -335,7 +335,7 @@ describe('interrupt for continuation — soft first', () => {
         await wait(150);
     });
 
-    test('SQ-10: between two stages the button only pauses the run', async () => {
+    test('SIQ-10: between two stages the button only pauses the run', async () => {
         const item = await startItem('first stage', { followUps: [{ originalText: 'second stage' }] });
         queue().autoSendEnabled = false;
         turns[0].end('stage one done');
@@ -354,7 +354,7 @@ describe('interrupt for continuation — soft first', () => {
         await wait(150);
     });
 
-    test('SQ-11: Continue on a held item — Resume and Hard interrupt', async () => {
+    test('SIQ-11: Continue on a held item — Resume and Hard interrupt', async () => {
         const item = await startItem('task eleven');
         queue().interruptActiveItemForContinuation(item.id);
         void turns[0].tool('Bash', 'x');
@@ -377,7 +377,7 @@ describe('interrupt for continuation — soft first', () => {
         await wait(60);
     });
 
-    test('SQ-13: Move back to Staged drops what the interrupt recorded', async () => {
+    test('SIQ-13: Move back to Staged drops what the interrupt recorded', async () => {
         const item = await startItem('task thirteen');
         queue().interruptActiveItemForContinuation(item.id, undefined, { hard: true });
         assert.equal(live(item).interruptNote, true);
@@ -387,7 +387,7 @@ describe('interrupt for continuation — soft first', () => {
         await wait(60);
     });
 
-    test('SQ-14: the second press waits without a limit, the third is the hard interrupt', async () => {
+    test('SIQ-14: the second press waits without a limit, the third is the hard interrupt', async () => {
         const item = await startItem('long task');
         soft.timeoutMs = 120;
         queue().interruptActiveItemForContinuation(item.id);
@@ -423,7 +423,7 @@ describe('interrupt for continuation — soft first', () => {
         await wait(150);
     });
 
-    test('SQ-15: cancel the interruption', async () => {
+    test('SIQ-15: cancel the interruption', async () => {
         const item = await startItem('cancel me');
         queue().interruptActiveItemForContinuation(item.id);
         assert.equal(queue().autoSendEnabled, false);
@@ -463,7 +463,7 @@ describe('interrupt for continuation — soft first', () => {
         await wait(150);
     });
 
-    test('SQ-12: a reload while soft-interrupted', () => {
+    test('SIQ-12: a reload while soft-interrupted', () => {
         reset();
         queue().autoSendEnabled = true;
         const leftover: Json = { id: 'x1', status: 'sending', softInterrupt: { requestedAt: Date.now(), heldAt: Date.now(), kind: 'tool', tool: 'Bash', heldResult: 'r' }, lastDispatched: { kind: 'main', expandedText: 't', transport: 'anthropic' } };

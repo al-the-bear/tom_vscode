@@ -37,7 +37,7 @@ after(() => {
 });
 
 describe('a todo\'s profile and chat variables', () => {
-    test('TR-1: the chat variables\' shape', () => {
+    test('TRS-1: the chat variables\' shape', () => {
         assert.equal(todoChatVariablesError({ values: { reviewer: 'alice', n: 3, on: true }, restore: false }), undefined);
         assert.equal(todoChatVariablesError(null), undefined, 'null removes them');
         for (const bad of [
@@ -55,7 +55,7 @@ describe('a todo\'s profile and chat variables', () => {
         assert.ok(todoProfileShapeError('a\nb'));
     });
 
-    test('TR-2: the plan', () => {
+    test('TRS-2: the plan', () => {
         const now: Record<string, string> = { reviewer: 'bob', todo: 'q1/other' };
         const plan = todoChatVariablesPlan('q1', 'x1_a', { values: { reviewer: 'alice', depth: 'full', todo: 'hijack' } }, (n) => now[n]);
         assert.deepEqual(plan.set, { reviewer: 'alice', depth: 'full', todo: 'q1/x1_a' });
@@ -65,7 +65,7 @@ describe('a todo\'s profile and chat variables', () => {
         assert.deepEqual(todoChatVariablesPlan('q1', 'x2_a', undefined, () => undefined), { set: { todo: 'q1/x2_a' }, restore: { todo: '' } });
     });
 
-    test('TR-3: the profiles\' refusal', () => {
+    test('TRS-3: the profiles\' refusal', () => {
         const known: Record<string, { continuity: 'sdk' | 'history' }> = { sdk: { continuity: 'sdk' }, strong: { continuity: 'sdk' }, direct: { continuity: 'history' } };
         const lookup = (id: string) => known[id];
         const base = { name: 's1', base: { id: 'sdk', continuity: 'sdk' as const } };
@@ -76,7 +76,7 @@ describe('a todo\'s profile and chat variables', () => {
         assert.equal(todoProfilesRefusal([{ id: 'a3', profile: 'direct' }], lookup, {}), undefined, 'no base to hold it to');
     });
 
-    test('TR-4: the todo file', () => {
+    test('TRS-4: the todo file', () => {
         const file = path.join(SANDBOX, 'todos.q1.todo.yaml');
         questTodo.createTodoInFile(file, { id: 'p1_a', title: 'P', description: 'd', status: 'not-started', guidelines: { night: 'on' }, profile: 'strong', chat_variables: { values: { reviewer: 'alice' }, restore: false } } as never);
         const text = fs.readFileSync(file, 'utf8');
@@ -94,7 +94,7 @@ describe('a todo\'s profile and chat variables', () => {
         assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /profile:|chat_variables:/);
     });
 
-    test('TR-5: the tools', async () => {
+    test('TRS-5: the tools', async () => {
         const stored = new Map<string, QuestTodoFull>();
         const deps: QuestTodoToolsDeps = {
             store: {

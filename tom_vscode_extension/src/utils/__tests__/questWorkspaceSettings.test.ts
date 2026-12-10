@@ -23,7 +23,7 @@ import {
 import { questCodeWorkspaceText } from '../workspaceSetup.js';
 
 describe('quest workspace exclusions', () => {
-    test('QW-1: the watcher', () => {
+    test('QUWOSE-1: the watcher', () => {
         const generated = ['build', '.dart_tool', 'Pods', '.gradle', 'node_modules', 'out', 'dist', '.next', '.vscode-test', 'target', 'CMakeFiles', '__pycache__', '.venv', '.pytest_cache', 'testlog', 'coverage', 'ztmp'];
         for (const folder of generated) { assert.equal(QUEST_WATCHER_EXCLUDE[`**/${folder}/**`], true, folder); }
         for (const p of ['**/cmake-build-*/**', '**/.git/objects/**', '**/.git/logs/**', '**/_ai/quests/*/history/**', '**/_ai/local/**', '**/*.vsix', '**/.tom/analyzer-cache/**']) {
@@ -34,7 +34,7 @@ describe('quest workspace exclusions', () => {
         }
     });
 
-    test('QW-2: search and the Explorer', () => {
+    test('QUWOSE-2: search and the Explorer', () => {
         for (const p of ['**/out', '**/dist', '**/target', '**/node_modules', '**/__pycache__', '**/_ai/quests/*/history', '**/.tom/analyzer-cache', '**/*.g.dart']) {
             assert.equal(QUEST_SEARCH_EXCLUDE[p], true, p);
         }
@@ -42,7 +42,7 @@ describe('quest workspace exclusions', () => {
             ['**/.dart_tool', '**/.idea', '**/.mypy_cache', '**/.pytest_cache', '**/.ruff_cache', '**/__pycache__', '**/build'].sort());
     });
 
-    test('QW-3: a new quest', () => {
+    test('QUWOSE-3: a new quest', () => {
         const s = questWorkspaceSettings();
         assert.equal(s['chat.useAgentsMdFile'], true);
         assert.deepEqual(s['files.watcherExclude'], QUEST_WATCHER_EXCLUDE);
@@ -52,7 +52,7 @@ describe('quest workspace exclusions', () => {
         assert.equal(questWorkspaceTextWithExcludes(questCodeWorkspaceText()), null, 'a new quest has them all');
     });
 
-    test('QW-4: an existing file', () => {
+    test('QUWOSE-4: an existing file', () => {
         const existing = {
             folders: [{ path: '../../..' }],
             settings: {

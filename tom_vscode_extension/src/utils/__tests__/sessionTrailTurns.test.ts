@@ -26,7 +26,7 @@ const turn = (id: string, time: string, session: string, answer = `answer ${id}`
 });
 
 describe('the Trail tab\'s turns', () => {
-    test('ST-1: the session view, newest first', () => {
+    test('STT-1: the session view, newest first', () => {
         const trail = [
             turn('a', '2026-11-25T10:00:00.000Z', 'default@default'),
             turn('b', '2026-11-25T11:00:00.000Z', 'chat'),
@@ -42,13 +42,13 @@ describe('the Trail tab\'s turns', () => {
         assert.deepEqual(sessionTrailTurns(trail, 'walk'), []);
     });
 
-    test('ST-3: the todo references of an answer', () => {
+    test('STT-3: the todo references of an answer', () => {
         const answer = 'Done.\n\nvariables:\n - TODO = _ai/quests/q/todos.q.todo.yaml/q1\n - TODO2 = _ai/quests/q/todos.q.todo.yaml/q2\n - TODO3 = _ai/quests/q/todos.q.todo.yaml/q1\n';
         const [t] = sessionTrailTurns([turn('a', '2026-11-25T10:00:00.000Z', 'chat', answer)], 'chat');
         assert.deepEqual(t.todoRefs, ['_ai/quests/q/todos.q.todo.yaml/q1', '_ai/quests/q/todos.q.todo.yaml/q2']);
     });
 
-    test('ST-4: the HTML of the pairs', () => {
+    test('STT-4: the HTML of the pairs', () => {
         const trail = [
             turn('a', '2026-11-25T10:00:00.000Z', 'chat', 'answer a\n\nvariables:\n - TODO = _ai/quests/q/todos.q.todo.yaml/q1\n'),
             { ...turn('b', '2026-11-25T11:00:00.000Z', 'chat'), prompt: '<script>alert(1)</script>\n## heading' },
@@ -76,7 +76,7 @@ describe('the Trail tab\'s turns', () => {
         assert.match(renderSessionTrailHtml('walk', []), /Session "walk" has no turns on this machine yet/);
     });
 
-    test('ST-4: the Markdown overlay\'s text and title', () => {
+    test('STT-5: the Markdown overlay\'s text and title', () => {
         const [t] = sessionTrailTurns([turn('a', '2026-11-25T10:00:00.000Z', 'chat')], 'chat');
         assert.equal(sessionTrailTurnMarkdown(t), '## Prompt\n\nprompt a\n\n## Answer\n\nanswer a');
         assert.equal(sessionTrailTurnTitle(t), '2026-11-25T10:00:00.000Z · p1 · m1');

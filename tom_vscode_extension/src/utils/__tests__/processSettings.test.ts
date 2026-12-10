@@ -45,7 +45,7 @@ const section = (id: string, options: string[]): AspectSection => ({ id, name: i
 const SECTIONS = [section('commit', ['per-todo', 'per-group', 'none']), section('language', ['dart', 'typescript', 'react'])];
 
 describe('process settings and guidelines', () => {
-    test('PS-1: every switch and value', () => {
+    test('PRSE-1: every switch and value', () => {
         const full = {
             review: 'no_review', leases: 'off', branches: { autoMerge: false }, releaseMaster: { quietCheckMinutes: 0 },
             whatChanged: { enabled: true, finishedTodo: false, finishedGroup: true, releasePhaseFinished: true, releaseTagged: false, merge: true },
@@ -69,7 +69,7 @@ describe('process settings and guidelines', () => {
         assert.equal(schemaValid(proc({ settings: { review: 'maybe' } })), false);
     });
 
-    test('PS-2: unknown switches and what has none', () => {
+    test('PRSE-2: unknown switches and what has none', () => {
         assert.deepEqual(settings({ colour: 'blue' }), ['settings.colour: no switch "colour" (known: review, leases, branches, releaseMaster, whatChanged, heartbeat)']);
         assert.deepEqual(settings({ whatChanged: { pushed: true } }), ['settings.whatChanged.pushed: no switch "pushed" (known: enabled, finishedTodo, finishedGroup, releasePhaseFinished, releaseTagged, merge)']);
         assert.match(settings({ revisioning_mode: 'main' })[0], /^settings\.revisioning_mode: the revisioning mode is no setting/);
@@ -78,12 +78,12 @@ describe('process settings and guidelines', () => {
         assert.equal(schemaValid(proc({ settings: { colour: 'blue' } })), false);
     });
 
-    test('PS-3: the what-changed switches are the triggers', () => {
+    test('PRSE-3: the what-changed switches are the triggers', () => {
         assert.deepEqual([...WHAT_CHANGED_SWITCHES].sort(), Object.keys(WHAT_CHANGED_DEFAULTS).sort());
         assert.deepEqual(Object.keys((PROCESS_SETTINGS.whatChanged as { keys: object }).keys), [...WHAT_CHANGED_SWITCHES]);
     });
 
-    test('PS-4: guidelines per process type', () => {
+    test('PRSE-4: guidelines per process type', () => {
         const forms = { release: { commit: 'per-group' }, group: { language: ['dart', 'typescript'] }, todo: { language: ['+react'] }, prompt: { commit: 'remove' } };
         assert.deepEqual(errors(proc({ guidelines: forms }), SECTIONS), []);
         assert.deepEqual(errors(proc({ guidelines: forms })), [], 'without the store: the form only');
@@ -101,7 +101,7 @@ describe('process settings and guidelines', () => {
             ['guidelines.todo.commit: the aspect "commit" is set by the extension, not by a process']);
     });
 
-    test('PS-5: written back and read back', () => {
+    test('PRSE-5: written back and read back', () => {
         const top = { settings: { review: 'no_review', heartbeat: { '12:30': false } }, guidelines: { todo: { commit: 'per-todo' } } };
         const def = validateProcessDefinition(proc(top)).definition!;
         const text = stringifyProcessDefinition(def);

@@ -102,7 +102,7 @@ after(() => {
 const settle = async (): Promise<void> => { await Promise.all(pending.splice(0)); };
 
 describe('on_done at completion', () => {
-    test('OC-1: completing runs it once', async () => {
+    test('TODC-1: completing runs it once', async () => {
         const otherMain = path.join(oDir, `todos.${OTHER}.todo.yaml`);
         add(main, 't1', { status: 'blocked', blocked_by: ['other1'] });
         add(main, 'other1');
@@ -129,7 +129,7 @@ describe('on_done at completion', () => {
         assert.equal(local.length, 2, 'saving the completed todo again runs nothing');
     });
 
-    test('OC-2: a repeated todo runs it on every completion', async () => {
+    test('TODC-2: a repeated todo runs it on every completion', async () => {
         add(main, 'rep1', { repeat: { rule: 'manual' }, on_done: { notify_prompt: 'rep1 done' } });
         updateTodo(Q, 'rep1', { status: 'completed' });
         await settle();
@@ -140,7 +140,7 @@ describe('on_done at completion', () => {
         assert.deepEqual(local.map((s) => s.text), ['rep1 done', 'rep1 done']);
     });
 
-    test('OC-3: a walk\'s claim takes the completion', async () => {
+    test('TODC-3: a walk\'s claim takes the completion', async () => {
         add(main, 'w1', { on_done: { notify_prompt: 'w1 done' } });
         claimed.add(`${Q}/w1`);
         updateTodo(Q, 'w1', { status: 'completed' });
@@ -150,7 +150,7 @@ describe('on_done at completion', () => {
         assert.equal(takeDeferredTodoOnDone(Q, 'w1'), false, 'taken once');
     });
 
-    test('OC-4: skips, notes, a failing send', async () => {
+    test('TODC-4: skips, notes, a failing send', async () => {
         add(main, 'c1', { status: 'completed' });
         add(deleted, 'd1');
         add(main, 'q1', { status: 'blocked' });
@@ -165,7 +165,7 @@ describe('on_done at completion', () => {
         assert.equal(todo('q1')!.status, 'not-started', 'the unblock ran though the sends failed');
     });
 
-    test('OC-5: cancelling runs nothing', async () => {
+    test('TODC-5: cancelling runs nothing', async () => {
         add(main, 't1', { status: 'blocked' });
         add(main, 'n1', { on_done: { todos: ['t1'], action: ['unblock'], notify_prompt: 'x', instructions: 'y' } });
         updateTodo(Q, 'n1', { status: 'cancelled' });
@@ -174,7 +174,7 @@ describe('on_done at completion', () => {
         assert.equal(todo('t1')!.status, 'blocked');
     });
 
-    test('OC-7: the done notification: the queuing run, or notify filed-by', async () => {
+    test('TODC-7: the done notification: the queuing run, or notify filed-by', async () => {
         add(main, 'n1', { status: 'completed', on_done: { notify_prompt: 'n1 for ${senderRun}' } });
         const t = { ...findTodoById(Q, 'n1')!, sourceFile: 'todos.cq.todo.yaml' };
         await runTodoOnDone(Q, t, 'r1', { queuedBy: { quest: Q, run: 'chg3', session: 'work' } });
@@ -197,7 +197,7 @@ describe('on_done at completion', () => {
         assert.deepEqual(local.map((x) => x.text), ['T n1'], 'bell on: the template, also without After done');
     });
 
-    test('OC-8: a group\'s After done follows its last member', async () => {
+    test('TODC-8: a group\'s After done follows its last member', async () => {
         add(main, 'm1');
         add(main, 'm2');
         add(main, 'grp1', { status: 'group', comprised_of: ['m1', 'm2'], on_done: { instructions: 'The group is done.' } });
@@ -211,7 +211,7 @@ describe('on_done at completion', () => {
         assert.match(local[0].text, /`cq\/grp1`[\s\S]*The group is done\./);
     });
 
-    test('OC-6: the walk line is gone', () => {
+    test('TODC-6: the walk line is gone', () => {
         assert.doesNotMatch(BUILTIN_GROUP_PROMPT, /on_done/, 'the extension sends the instructions; the agent is not told to');
     });
 });

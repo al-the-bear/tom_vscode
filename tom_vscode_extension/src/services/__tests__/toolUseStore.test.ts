@@ -33,7 +33,7 @@ const rec = (i: number, ageDays = 0): ToolUseRecord => ({
 });
 
 describe('the tool-use store', () => {
-    test('TS-1: a logged call is recorded', () => {
+    test('TUS-1: a logged call is recorded', () => {
         const f = file();
         let quest = 'vscode_extension';
         configureToolUseStore(f, { windowId: 'w-1', quest: () => quest });
@@ -58,7 +58,7 @@ describe('the tool-use store', () => {
         assert.equal(toolUseRecordOf({ at: new Date(NOW), transport: 'direct', tool: 't', durationMs: -3, resultChars: 0 }, { windowId: 'w', quest: () => { throw new Error('x'); } }).ms, 0);
     });
 
-    test('TS-2: the bound', () => {
+    test('TUS-2: the bound', () => {
         assert.deepEqual(boundToolUse([rec(1, 31), rec(2, 29), rec(3, 1), rec(4, 0)], NOW, 2).map((r) => r.tool), ['t3', 't4'], 'too old dropped, then the newest 2');
         const f = file();
         // Every 3 appends a trim to the newest 4.
@@ -79,7 +79,7 @@ describe('the tool-use store', () => {
         assert.equal(trimToolUseStore(path.join(SANDBOX, 'none.jsonl')), 0);
     });
 
-    test('TS-3: the shared append', async () => {
+    test('TUS-3: the shared append', async () => {
         const f = file();
         const script = path.join(SANDBOX, 'append-child.cjs');
         fs.writeFileSync(script, [

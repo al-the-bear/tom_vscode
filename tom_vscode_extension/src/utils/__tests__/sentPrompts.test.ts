@@ -22,7 +22,7 @@ const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'sent-prompts-'));
 after(() => fs.rmSync(DIR, { recursive: true, force: true }));
 
 describe('the prompts as sent', () => {
-    test('SP-1: one file per text', () => {
+    test('SEPR-1: one file per text', () => {
         const a = storeSentText(DIR, 'system prompt');
         assert.equal(storeSentText(DIR, 'system prompt'), a);
         assert.match(a, /^[0-9a-f]{20}$/);
@@ -33,7 +33,7 @@ describe('the prompts as sent', () => {
         assert.equal(readSentText(DIR, '0'.repeat(20)), undefined, 'an unknown one answers nothing');
     });
 
-    test('SP-2: records', () => {
+    test('SEPR-2: records', () => {
         let records = appendSentRecord(undefined, { label: 'x', sentAt: 't' });
         for (let i = 0; i < MAX_SENT_RECORDS + 5; i++) { records = appendSentRecord(records, { label: `r${i}`, sentAt: 't' }); }
         assert.equal(records.length, MAX_SENT_RECORDS);
@@ -48,7 +48,7 @@ describe('the prompts as sent', () => {
         assert.deepEqual(sentRecordsFromYaml([{ label: 'ok', 'sent-at': 't' }, { label: 1 }]), [{ label: 'ok', sentAt: 't' }], 'unreadable entries dropped');
     });
 
-    test('SP-3: pruning', () => {
+    test('SEPR-3: pruning', () => {
         const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sent-prune-'));
         try {
             const kept = storeSentText(dir, 'kept');
@@ -62,7 +62,7 @@ describe('the prompts as sent', () => {
         }
     });
 
-    test('SP-4: labels', () => {
+    test('SEPR-4: labels', () => {
         assert.equal(sentStageLabel({ lastDispatched: { kind: 'prePrompt', prePromptIndex: 1 } }), 'Pre-prompt 2');
         assert.equal(sentStageLabel({ lastDispatched: { kind: 'followUp', followUpIndex: 0 } }), 'Follow-up 1');
         assert.equal(sentStageLabel({ lastDispatched: { kind: 'main' }, repeatTodoId: 'abc3' }), 'Main prompt — todo abc3');

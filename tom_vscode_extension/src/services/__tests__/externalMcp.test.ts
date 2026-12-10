@@ -58,7 +58,7 @@ describe('external MCP servers', () => {
     const managers: ExternalMcpManager[] = [];
     after(async () => { for (const m of managers) { await m.dispose(); } });
 
-    test('MC-1: configuration', () => {
+    test('EXMC-1: configuration', () => {
         writeJson(path.join(ws, '.mcp.json'), {
             mcpServers: {
                 fixture: stdio({ env: { GREETING: '${MC_GREETING:-hello }' } }),
@@ -89,7 +89,7 @@ describe('external MCP servers', () => {
         assert.ok(!loadMcpServerConfigs(ws, home, {}).servers.some((s) => s.name === 'disabled'), 'disabled stays off');
     });
 
-    test('MC-2: the tools of a stdio server', async () => {
+    test('EXMC-2: the tools of a stdio server', async () => {
         const config: McpServerConfig = { name: 'fixture', scope: 'project', type: 'stdio', command: 'node', args: [FIXTURE_SERVER], env: { GREETING: 'hi ' } };
         const manager = new ExternalMcpManager(() => ({ servers: [config], notApproved: [] }));
         managers.push(manager);
@@ -105,7 +105,7 @@ describe('external MCP servers', () => {
         assert.equal(await manager.tools().then((t) => t.length), 3, 'connected once, served again');
     });
 
-    test('MC-3: a broken server, a changed configuration, dispose', async () => {
+    test('EXMC-3: a broken server, a changed configuration, dispose', async () => {
         let configs: McpServerConfig[] = [
             { name: 'broken', scope: 'user', type: 'stdio', command: path.join(base, 'no-such-binary') },
             { name: 'fixture', scope: 'project', type: 'stdio', command: 'node', args: [FIXTURE_SERVER] },
@@ -123,7 +123,7 @@ describe('external MCP servers', () => {
         assert.equal(manager.connectedServers().length, 0);
     });
 
-    test('MC-4: names', () => {
+    test('EXMC-4: names', () => {
         assert.equal(mcpToolName('my server.x', 'a/b'), 'mcp__my_server_x__a_b');
         const long = mcpToolName('s'.repeat(40), 't'.repeat(40));
         assert.equal(long.length, 64);

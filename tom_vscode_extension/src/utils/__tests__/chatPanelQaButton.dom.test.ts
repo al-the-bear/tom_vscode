@@ -21,7 +21,7 @@ const read = (...parts: string[]): string => readFileSync(join(ROOT, ...parts), 
 type Win = any;
 
 describe('the chat panel\'s Q and A button', () => {
-    test('QB-1: after the Prompt Queue button, posting openQaEditor', (t) => {
+    test('CPQB-1: after the Prompt Queue button, posting openQaEditor', (t) => {
         const html = read('media', 'chatPanel', 'index.html').replace(/<script[\s\S]*?<\/script>/g, '');
         const dom = new JSDOM(html, { runScripts: 'outside-only' });
         const w = dom.window as Win;
@@ -46,7 +46,7 @@ describe('the chat panel\'s Q and A button', () => {
         assert.deepEqual(posted, [{ type: 'openQaEditor' }]);
     });
 
-    test('QB-2: the host opens the Q and A editor', () => {
+    test('CPQB-2: the host opens the Q and A editor', () => {
         const host = read('src', 'handlers', 'chatPanel-handler.ts');
         assert.match(host, /case 'openQaEditor':[\s\S]{0,200}executeCommand\('tomAi\.showQuestionsAndAnswers'\)/);
         assert.match(read('src', 'handlers', 'qaPanel-handler.ts'), /export const SHOW_QA_COMMAND = 'tomAi\.showQuestionsAndAnswers';/, 'the command the Q and A editor registers');

@@ -64,7 +64,7 @@ async function options(extra: Partial<AgentSdkSendParams>, configSources?: strin
 }
 
 describe('Agent SDK: system prompt mode and setting sources', () => {
-    test('PS-1: the mapping', () => {
+    test('ASSPM-1: the mapping', () => {
         assert.deepEqual([undefined, 'replace', 'append', 'APPEND', 3].map(parseSystemPromptMode), ['replace', 'replace', 'append', 'replace', 'replace']);
         assert.equal(sdkSystemPromptOption('replace', 'P'), 'P');
         assert.equal(sdkSystemPromptOption('replace', ''), undefined);
@@ -77,7 +77,7 @@ describe('Agent SDK: system prompt mode and setting sources', () => {
         assert.deepEqual(effectiveSettingSources(undefined, undefined), []);
     });
 
-    test('PS-2: the SDK options', async () => {
+    test('ASSPM-2: the SDK options', async () => {
         const unchanged = await options({});
         assert.equal(unchanged.systemPrompt, 'You are the profile prompt.', 'no mode: replace, as before');
         const appended = await options({ systemPromptMode: 'append' });
@@ -88,7 +88,7 @@ describe('Agent SDK: system prompt mode and setting sources', () => {
         assert.deepEqual(autoLoaded.settingSources, ['user', 'project'], 'CLAUDE.md still brings project');
     });
 
-    test('PS-3: schema, config type, profile editor, handler', () => {
+    test('ASSPM-3: schema, config type, profile editor, handler', () => {
         const src = (rel: string) => fs.readFileSync(path.join(__dirname, '..', '..', '..', 'src', rel), 'utf8');
         const schema = src('config/tom_vscode_extension.schema.json');
         const parsed = JSON.parse(schema) as Record<string, unknown>;

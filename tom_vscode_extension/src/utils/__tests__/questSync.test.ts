@@ -78,7 +78,7 @@ const ready = (async () => {
 })();
 
 describe('Status, Pull, Push, Set up, Remove', () => {
-    test('QS-1: Set up this machine', async () => {
+    test('QUSY-1: Set up this machine', async () => {
         await ready;
         setQuestsPicked(B, 'ws', readQuestRegistry(B).registry.quests.map((q) => q.id), ['m3'], false);
         assert.deepEqual(questsToSetUp(B, 'ws').map((q) => q.id), ['m1', 'm2', 'rq'], 'picked, repo-based, missing (by id); m3 not picked');
@@ -103,7 +103,7 @@ describe('Status, Pull, Push, Set up, Remove', () => {
         assert.deepEqual((await setUpThisMachine(B, undefined, runners)).map((o) => [o.id, o.ok]), [['m3', true]]);
     });
 
-    test('QS-2: Status', async () => {
+    test('QUSY-2: Status', async () => {
         await ready;
         change(A, 'rq', 'a.md', 'from A\n');
         git(['push', '-q'], questFolder(A, 'rq'));
@@ -122,7 +122,7 @@ describe('Status, Pull, Push, Set up, Remove', () => {
         assert.deepEqual(fetches, [questFolder(B, 'rq'), questRepoBareClone(B, 'team')], 'the multi-quest repository fetched once for m1 and m2');
     });
 
-    test('QS-3: Pull', async () => {
+    test('QUSY-3: Pull', async () => {
         await ready;
         const outcomes = await questPull(B, ['rq', 'm1', 'm2'], runners);
         assert.deepEqual(outcomes.map((o) => [o.id, o.ok, o.message]), [
@@ -143,7 +143,7 @@ describe('Status, Pull, Push, Set up, Remove', () => {
         git(['merge', '--abort'], questFolder(B, 'm1'));
     });
 
-    test('QS-4: Push', async () => {
+    test('QUSY-4: Push', async () => {
         await ready;
         change(B, 'm2', 'b.md', 'from B\n');
         change(B, 'm2', 'c.md', 'from B\n');
@@ -161,7 +161,7 @@ describe('Status, Pull, Push, Set up, Remove', () => {
         assert.equal(git(['rev-parse', 'quest/m1'], MQ_URL).trim(), before, 'the remote is untouched');
     });
 
-    test('QS-5: Remove from this machine', async () => {
+    test('QUSY-5: Remove from this machine', async () => {
         await ready;
         // m1 on B holds a commit on no remote (QS-3/4).
         let [r] = await removeFromMachine(B, ['m1'], runners);

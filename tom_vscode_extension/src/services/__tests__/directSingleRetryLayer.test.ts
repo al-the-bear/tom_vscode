@@ -63,13 +63,13 @@ function fakeDeps(): RetryBudgetLoopDeps & { slept: number[] } {
 const send = (client: Anthropic) => () => client.messages.create({ model: 'claude-test', max_tokens: 10, messages: [{ role: 'user', content: 'hi' }] });
 
 describe('direct transport: one retry layer', () => {
-    test('RL-1: the direct client does not retry', () => {
+    test('DSRL-1: the direct client does not retry', () => {
         assert.equal(DIRECT_CLIENT_MAX_RETRIES, 0);
         assert.equal(createDirectAnthropicClient('k').maxRetries, 0);
         assert.equal(new Anthropic({ apiKey: 'k' }).maxRetries, 2, 'the SDK default it replaces');
     });
 
-    test('RL-2: what the SDK retried is retried by the budget loop', () => {
+    test('DSRL-2: what the SDK retried is retried by the budget loop', () => {
         const yes: unknown[] = [
             { status: 408 },
             new APIConnectionError({ message: undefined, cause: new Error('x') }),
@@ -85,7 +85,7 @@ describe('direct transport: one retry layer', () => {
         assert.equal(new APIConnectionTimeoutError().message, 'Request timed out.');
     });
 
-    test('RL-3: what the budget loop leaves alone', () => {
+    test('DSRL-3: what the budget loop leaves alone', () => {
         const terminated = Object.assign(new TypeError('terminated'), { cause: Object.assign(new Error('other side closed'), { code: 'UND_ERR_SOCKET' }) });
         assert.equal(isRetryableBusyError(terminated), false, 'a cut stream is continued (CC-8), not resent');
         assert.equal(isDroppedConnectionError(terminated), true);
@@ -127,7 +127,7 @@ describe('direct transport: one retry layer', () => {
         assert.ok(deps.slept.reduce((a, b) => a + b, 0) <= 10_000, 'within the budget');
     });
 
-    test('RL-5: the handler and the Local LLM path', () => {
+    test('DSRL-5: the handler and the Local LLM path', () => {
         const src = (rel: string) => readFileSync(join(__dirname, '..', '..', '..', 'src', rel), 'utf-8');
         const handler = src('handlers/anthropic-handler.ts');
         assert.match(handler, /new KeyedClientCache<Anthropic>\(\(apiKey\) => createDirectAnthropicClient\(apiKey\)\)/);

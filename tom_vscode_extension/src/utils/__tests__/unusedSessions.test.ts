@@ -38,7 +38,7 @@ function plan(records: SessionRecord[], opts: { items?: SessionUsingItem[]; defa
 const reasonOf = (p: ReturnType<typeof plan>, name: string) => p.kept.find((k) => k.name === name)?.reason;
 
 describe('remove unused sessions: the plan', () => {
-    test('US-1: offered, and ticked when without a conversation', () => {
+    test('UNSE-1: offered, and ticked when without a conversation', () => {
         const p = plan([
             rec('p2s3-todo', { mode: 'per-prompt' }),
             rec('old-work', { sessionId: 'sdk-1', updatedAt: '2026-10-02T08:00:00Z' }),
@@ -48,7 +48,7 @@ describe('remove unused sessions: the plan', () => {
         assert.equal(p.offered.find((o) => o.name === 'p2s3-todo')!.detail, 'per prompt · no conversation · last used 2026-11-01');
     });
 
-    test('US-2: kept for the queue, bases and temporary sessions', () => {
+    test('UNSE-2: kept for the queue, bases and temporary sessions', () => {
         const p = plan([
             rec('running'), rec('staged-in'), rec('base-of-new'), rec('done-with'), rec('queue-default'),
             rec('base'), rec('child', { basedOn: 'base' }), rec('tmp-261107-101500-abc'),
@@ -72,7 +72,7 @@ describe('remove unused sessions: the plan', () => {
         assert.deepEqual(p.offered.map((o) => o.name).sort(), ['child', 'done-with'], 'a sent item no longer keeps its session');
     });
 
-    test('US-3: kept for the process definitions', () => {
+    test('UNSE-3: kept for the process definitions', () => {
         const def = {
             id: 'flow',
             session: 'flow-main',
@@ -98,7 +98,7 @@ describe('remove unused sessions: the plan', () => {
             'a placeholder stands for at least one character');
     });
 
-    test('US-5: a process run\'s sessions', () => {
+    test('UNSE-5: a process run\'s sessions', () => {
         const def = {
             id: 'p',
             session: 'work',
@@ -121,7 +121,7 @@ describe('remove unused sessions: the plan', () => {
         assert.match(handler, /^\s+runs,$/m, 'the handler passes the quest\'s runs');
     });
 
-    test('US-4: a title-bar command of the SESSIONS view', () => {
+    test('UNSE-4: a title-bar command of the SESSIONS view', () => {
         const root = join(__dirname, '..', '..', '..');
         const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
         assert.ok(pkg.contributes.commands.some((c: { command: string }) => c.command === 'tomAi.sessions.removeUnused'));

@@ -42,7 +42,7 @@ const SANDBOX = fs.realpathSync(fs.mkdtempSync(path.join(EXT, '..', '..', '..', 
 after(() => fs.rmSync(SANDBOX, { recursive: true, force: true }));
 
 describe('test sandboxes stay inside', () => {
-    test('SI-1: a sandbox under ztmp/ is a root of its own', { skip: ROOT ? false : 'no Tom root around this checkout' }, async () => {
+    test('SAIS-1: a sandbox under ztmp/ is a root of its own', { skip: ROOT ? false : 'no Tom root around this checkout' }, async () => {
         const ws = path.join(SANDBOX, 'plain');
         fs.mkdirSync(path.join(ws, '_ai'), { recursive: true });
         installVscodeStub({ workspaceFolders: [ws] });
@@ -67,7 +67,7 @@ describe('test sandboxes stay inside', () => {
         assert.equal(fs.existsSync(path.join(EXT, '.tom', 'tom_root.yaml')), false);
     });
 
-    test('SI-2: a sandbox test leaves the real configuration as it was', { skip: ROOT ? false : 'no Tom root around this checkout', timeout: 300_000 }, () => {
+    test('SAIS-2: a sandbox test leaves the real configuration as it was', { skip: ROOT ? false : 'no Tom root around this checkout', timeout: 300_000 }, () => {
         const guarded = [
             path.join(ROOT!, '.tom', 'tom_vscode_extension.json'),
             path.join(os.homedir(), '.tom', 'vscode', 'tom_vscode_extension.json'),
@@ -84,7 +84,7 @@ describe('test sandboxes stay inside', () => {
         });
     });
 
-    test('SI-3: a configuration save from a marker-less sandbox stays in the sandbox', { skip: ROOT ? false : 'no Tom root around this checkout' }, async () => {
+    test('SAIS-3: a configuration save from a marker-less sandbox stays in the sandbox', { skip: ROOT ? false : 'no Tom root around this checkout' }, async () => {
         const guarded = [
             path.join(ROOT!, '.tom', 'tom_vscode_extension.json'),
             path.join(os.homedir(), '.tom', 'vscode', 'tom_vscode_extension.json'),

@@ -53,7 +53,7 @@ async function until(done: () => boolean): Promise<void> {
 }
 
 describe('the MD Browser page behind the host object', () => {
-    test('MH-1: the page renders a document and reports ready in a plain HTML host', async (t) => {
+    test('MBTH-1: the page renders a document and reports ready in a plain HTML host', async (t) => {
         const file = writeMdBrowserTestHost(path.join(SANDBOX, 'host.html'), { extensionRoot: EXT });
         const html = fs.readFileSync(file, 'utf8');
         assert.doesNotMatch(html, /\{\{\w+\}\}/, 'every token is filled');
@@ -86,7 +86,7 @@ describe('the MD Browser page behind the host object', () => {
         assert.ok([...w.document.querySelectorAll('link[rel="stylesheet"]')].every((l: Win) => String(l.href).startsWith('file://')));
     });
 
-    test('MH-2: first-paint data', async (t) => {
+    test('MBTH-2: first-paint data', async (t) => {
         const doc = '# From the first paint\n\nNo round trip.\n';
         // A host that never answers: the document can only come from window.__INIT__.
         const html = buildMdBrowserTestHostHtml({ extensionRoot: EXT, document: doc, documentPath: 'notes/first.md', firstPaint: true })
@@ -103,7 +103,7 @@ describe('the MD Browser page behind the host object', () => {
         assert.match(buildMdBrowserTestHostHtml({ extensionRoot: EXT }), /window\.__INIT__ = \{"protocolVersion":1,"capabilities":\["editing","reviewMarks","teamReview","assists","askBar","navigation","readableExchange"\]\};/);
     });
 
-    test('MH-3: VS Code is named in one place', () => {
+    test('MBTH-3: VS Code is named in one place', () => {
         const main = media('markdownBrowser', 'main.js');
         const code = main.split('\n').filter((l) => !l.trim().startsWith('//'));
         assert.deepEqual(code.filter((l) => l.includes('acquireVsCodeApi')).map((l) => l.trim()), ['var vscode = window.__tomVscodeApi || acquireVsCodeApi();']);
@@ -127,7 +127,7 @@ describe('the MD Browser page behind the host object', () => {
         assert.doesNotMatch(picker.replace(/function _mdBrowser_host\(\).*\n/, ''), /\bvscode\.postMessage/);
     });
 
-    test('MH-4: the composer', () => {
+    test('MBTH-4: the composer', () => {
         const raw = media('markdownBrowser', 'index.html');
         const tokens = [...new Set((raw.replace(/<!--[\s\S]*?-->/g, '').match(/\{\{\w+\}\}/g) ?? []))].sort();
         assert.deepEqual(tokens, ['{{baseUri}}', '{{codiconsUri}}', '{{cspSource}}', '{{markedUri}}', '{{mermaidUri}}', '{{pickerCss}}', '{{pickerHtml}}', '{{pickerScript}}', '{{sharedUri}}'], 'what a host supplies');
@@ -147,7 +147,7 @@ describe('the MD Browser page behind the host object', () => {
         assert.ok(at > 0 && at < withInit.indexOf('b/main.js'), 'the first-paint data comes before main.js, safely serialised');
     });
 
-    test('MH-5: VS Code\'s host', () => {
+    test('MBTH-5: VS Code\'s host', () => {
         const handler = fs.readFileSync(path.join(EXT, 'src', 'handlers', 'markdownBrowser-handler.ts'), 'utf8');
         const build = handler.slice(handler.indexOf('function buildHtml('));
         assert.match(build, /return renderMdBrowserPage\(readMediaText\('markdownBrowser', 'index\.html'\), \{\s*cspSource: webview\.cspSource,\s*nonce: generateNonce\(\),\s*baseUri: mediaUrl\('markdownBrowser'\),\s*sharedUri: mediaUrl\('shared'\),/);
@@ -156,7 +156,7 @@ describe('the MD Browser page behind the host object', () => {
         assert.equal(MD_BROWSER_TEST_FIXTURE.startsWith('# The MD Browser outside VS Code'), true);
     });
 
-    test('MH-6: the script writes the host file', () => {
+    test('MBTH-6: the script writes the host file', () => {
         const out = path.join(SANDBOX, 'cli', 'host.html');
         const doc = path.join(SANDBOX, 'doc.md');
         fs.writeFileSync(doc, '# A document of mine\n');

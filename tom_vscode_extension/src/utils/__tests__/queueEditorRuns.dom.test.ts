@@ -103,7 +103,7 @@ const SETTINGS = {
 };
 
 describe('Prompt Queue editor — one tab per run', () => {
-    test('QR-1: the tabs', (t) => {
+    test('QER-1: the tabs', (t) => {
         const items = [...ITEMS, { ...base, id: 'h', status: 'sending', originalText: 'h', expandedText: 'h', run: 'default' }];
         const { w } = setup(t, items, {}, { runQueueSettings: SETTINGS });
         const row = w.document.getElementById('runTabs');
@@ -125,7 +125,7 @@ describe('Prompt Queue editor — one tab per run', () => {
         assert.deepEqual(runChips(w), ['chg2', 'chg2', 'chg2'], 'with the chat send g');
     });
 
-    test('QR-2: a tab switch', (t) => {
+    test('QER-2: a tab switch', (t) => {
         const { w, posted, state } = setup(t, ITEMS, {}, { runQueueSettings: SETTINGS });
         assert.deepEqual(posted.filter((m) => m.type === 'setSettingsRun').at(-1), { type: 'setSettingsRun', run: 'chg1' });
         assert.match(w.document.getElementById('autoSendBtn').title, /ON/);
@@ -146,7 +146,7 @@ describe('Prompt Queue editor — one tab per run', () => {
         assert.equal(gone.w.document.querySelector('#runTabs .run-tab.active').dataset.run, 'chg1');
     });
 
-    test('QR-3: the tab\'s toolbar posts its run', (t) => {
+    test('QER-3: the tab\'s toolbar posts its run', (t) => {
         const { w, posted } = setup(t, ITEMS, {}, { runQueueSettings: SETTINGS });
         clickTab(w, 'chg2');
         posted.length = 0;
@@ -173,7 +173,7 @@ describe('Prompt Queue editor — one tab per run', () => {
         assert.deepEqual(posted.at(-1), { type: 'pickQueueDefaultSession', run: 'chg2' });
     });
 
-    test('QR-4: what is gone, and the add form', (t) => {
+    test('QER-4: what is gone, and the add form', (t) => {
         const { w } = setup(t, ITEMS, {}, { runQueueSettings: SETTINGS });
         for (const id of ['runFilter', 'groupByRun', 'queuePerRun', 'laneStrip', 'addRun', 'settingsRunLabel', 'copilotDefaultsRow', 'addTransportRow']) {
             assert.equal(w.document.getElementById(id), null, `no #${id}`);
@@ -185,7 +185,7 @@ describe('Prompt Queue editor — one tab per run', () => {
         assert.equal(w.document.getElementById('addRunLabel').textContent, 'Run: chg2');
     });
 
-    test('QR-5: the host passes the run of every toolbar action', () => {
+    test('QER-5: the host passes the run of every toolbar action', () => {
         const host = readFileSync(join(__dirname, '..', '..', '..', 'src', 'handlers', 'queueEditor-handler.ts'), 'utf-8');
         for (const call of [
             /qm\.clearByStatus\('sent', tabRunOf\(msg\)\)/, /qm\.clearByStatus\('error', tabRunOf\(msg\)\)/, /qm\.clearAll\(tabRunOf\(msg\)\)/,
@@ -196,7 +196,7 @@ describe('Prompt Queue editor — one tab per run', () => {
             /\.\.\.\(typeof msg\.run === 'string' && msg\.run \? \{ run: addFormRun\(msg\.run\) \} : \{\}\)/,
         ]) { assert.match(host, call); }
     });
-    test('QR-6: the context bar shows the tab\'s run', (t) => {
+    test('QER-6: the context bar shows the tab\'s run', (t) => {
         const runContexts = {
             default: { run: 'default', process: 'design', position: 'Phase One › Plan', role: 'planner', variables: { mode: 'fast' }, stateFile: '/ws/ps.yaml' },
             chg1: { run: 'chg1', process: 'design', position: 'Phase One › Build', role: 'builder', variables: { mode: 'careful', limit: '7' }, stateFile: '/ws/ps.chg1.yaml' },
@@ -228,7 +228,7 @@ describe('Prompt Queue editor — one tab per run', () => {
     });
 
 
-    test('QR-8: the run chip', (t) => {
+    test('QER-8: the run chip', (t) => {
         const items = [
             { ...base, id: 'p', originalText: 'p', expandedText: 'p', run: 'chg1' },
             { ...base, id: 's', status: 'staged', originalText: 's', expandedText: 's', run: 'chg1' },
@@ -256,7 +256,7 @@ describe('Prompt Queue editor — one tab per run', () => {
         assert.match(flow, /qm\.relocateItem\(id, \{ run, session, place: placePick\.place \}\)/);
     });
 
-    test('QR-9: Make default', (t) => {
+    test('QER-9: Make default', (t) => {
         const start = { ...SETTINGS.default, defaultMessageTemplateId: '' };
         const { w, posted } = setup(t, ITEMS, { queueTab: 'default' }, { runQueueSettings: SETTINGS, startQueueSettings: start });
         const btn = w.document.getElementById('makeDefaultBtn');
@@ -285,7 +285,7 @@ describe('Prompt Queue editor — one tab per run', () => {
         assert.match(host, /setStatusBarMessage\(/);
         assert.match(host, /startQueueSettings: \{ \.\.\.qm\.startQueueSettings\(\) \}/);
     });
-    test('QR-10: a deleted run\'s tab', (t) => {
+    test('QER-10: a deleted run\'s tab', (t) => {
         // chg2 was deleted: the quest's runs are default and chg1, chg2 still has items a, d, g.
         const { w, posted } = setup(t, ITEMS, { queueTab: 'chg2' }, { runQueueSettings: SETTINGS, processRuns: ['default', 'chg1'] });
         const row = w.document.getElementById('runTabs');
@@ -329,7 +329,7 @@ describe('Prompt Queue editor — one tab per run', () => {
         assert.match(host, /case 'removeRunQueue': \{[\s\S]*runQueueRemovalRefused\(run, queueRunState\(\)\.processRuns\)[\s\S]*showWarningMessage\(dialog\.message, \{ modal: true, detail: dialog\.detail \}[\s\S]*qm\.removeRunQueue\(run, choice\.mode\)/);
     });
 
-    test('QR-16: from the chat panel only', (t) => {
+    test('QER-16: from the chat panel only', (t) => {
         const items = [
             { ...base, id: 'q1', originalText: 'queued here', expandedText: 'queued here', run: 'chg1' },
             { ...base, id: 'q2', originalText: 'from chat', expandedText: 'from chat', run: 'chg1', fromChatPanel: 'anthropic' },
@@ -355,7 +355,7 @@ describe('Prompt Queue editor — one tab per run', () => {
         assert.match(again.w.document.getElementById('queueList').textContent, /No item of run chg1 comes from the chat panel/);
     });
 
-    test('QR-17: the status label', (t) => {
+    test('QER-17: the status label', (t) => {
         const make = (id: string, status: string, extra: Record<string, unknown> = {}) => ({ ...base, id, status, originalText: id, expandedText: id, run: 'chg1', ...extra });
         const items = [make('e', 'error', { error: 'overloaded' }), make('w', 'waiting'), make('r', 'retry'), make('x', 'sending'), make('s', 'staged'), make('c', 'chat-sent', { chatSource: 'panel' })];
         const { w, posted } = setup(t, items, { queueTab: 'chg1' });
@@ -375,7 +375,7 @@ describe('Prompt Queue editor — one tab per run', () => {
         assert.match(block, /qm\.changeItemStatus\(id, picked\.status\)/);
     });
 
-    test('QR-18: night mode', (t) => {
+    test('QER-18: night mode', (t) => {
         const { w, posted } = setup(t, [], { queueTab: 'chg1' }, { nightMode: true });
         const btn = w.document.getElementById('nightModeBtn');
         assert.ok(btn, 'the button');

@@ -104,7 +104,7 @@ function record(dir: string, count?: number): void {
 describe('CodeSpecs workflow', () => {
     before(() => { void service.model; });
 
-    test('WS-1: a fresh document', async () => {
+    test('CWT-1: a fresh document', async () => {
         const file = meridian('w1');
         const r = JSON.parse(await withTiming('tomAi_specCodeSpecsStatus:typical', () =>
             codeSpecsStatusImpl(deps, status, { file })));
@@ -117,7 +117,7 @@ describe('CodeSpecs workflow', () => {
         assert.match(r.next.action, /codespecs-extraction/);
     });
 
-    test('WS-2: stuck at Stage A', async () => {
+    test('CWT-2: stuck at Stage A', async () => {
         const loaded = store.load(path.join(ws, meridian('w2')));
         loaded.document.setFormField(`${FR}/FRE-REQU-LST-2/FRED`, 'description', '');
         const file = put('w2/meridian.tomspecs.yaml', store.render(loaded, { stamp: loaded.stamp }));
@@ -131,7 +131,7 @@ describe('CodeSpecs workflow', () => {
         assert.equal(r.next.stage, 'gate');
     });
 
-    test('WS-3: extraction done, then outdated', async () => {
+    test('CWT-3: extraction done, then outdated', async () => {
         const file = meridian('w3');
         const written = JSON.parse(await codeSpecsWriteExtractsImpl(deps, { file }));
         assert.equal(written.ok, true, JSON.stringify(written));
@@ -150,7 +150,7 @@ describe('CodeSpecs workflow', () => {
         assert.equal(r.next.stage, 'gate');
     });
 
-    test('WS-4: Stage B', async () => {
+    test('CWT-4: Stage B', async () => {
         const file = meridian('w4');
         await codeSpecsWriteExtractsImpl(deps, { file });
         assert.equal(stage(await statusOf({ file }), 'verdicts').state, 'notStarted');
@@ -165,7 +165,7 @@ describe('CodeSpecs workflow', () => {
         assert.match(r.next.action, /questId/);
     });
 
-    test('WS-5: the tree and authoring', async () => {
+    test('CWT-5: the tree and authoring', async () => {
         const file = meridian('w5');
         await codeSpecsWriteExtractsImpl(deps, { file });
         record('w5');
@@ -199,7 +199,7 @@ describe('CodeSpecs workflow', () => {
         activeQuest = '';
     });
 
-    test('WS-6: validation', async () => {
+    test('CWT-6: validation', async () => {
         const file = meridian('w6');
         assert.equal(stage(await statusOf({ file }), 'validation').state, 'notChecked');
         fs.cpSync(path.join(FIXTURE, 'codespec'), path.join(ws, 'w6', 'codespec'), { recursive: true });
@@ -214,7 +214,7 @@ describe('CodeSpecs workflow', () => {
         assert.ok(v.details.violations > 0 && !v.details.notRun.includes(19), 'with the extracts, Meridian\'s tokens are checked');
     });
 
-    test('WS-9: validation of an IR folder', async () => {
+    test('CWT-9: validation of an IR folder', async () => {
         const file = meridian('w9');
         fs.cpSync(path.join(FIXTURE, 'codespec'), path.join(ws, 'w9', 'codespec'), { recursive: true });
         const v = stage(await statusOf({ file, ir: 'w9/codespec/irspecs' }), 'validation');
@@ -231,7 +231,7 @@ describe('CodeSpecs workflow', () => {
         assert.match(both.summary, /usageError.*--ir is the trio as data/);
     });
 
-    test('WS-10: validation of the run\'s own IR by default', async () => {
+    test('CWT-10: validation of the run\'s own IR by default', async () => {
         const file = meridian('w10');
         const none = stage(await statusOf({ file }), 'validation');
         assert.equal(none.state, 'notChecked');
@@ -246,7 +246,7 @@ describe('CodeSpecs workflow', () => {
         assert.match(NEXT_ACTION.authoring, /writes IR/);
     });
 
-    test('WS-11: coverage gaps', async () => {
+    test('CWT-11: coverage gaps', async () => {
         const file = meridian('w11');
         const gapsFile = path.join('w11', EXTRACTS, 'coverage_gaps.yaml');
         let r = await statusOf({ file });
@@ -286,7 +286,7 @@ describe('CodeSpecs workflow', () => {
         assert.match(stage(await statusOf({ file }), 'coverageGaps').summary, /cannot be read/);
     });
 
-    test('WS-7: the guide tool', async () => {
+    test('CWT-7: the guide tool', async () => {
         const all = JSON.parse(await withTiming('tomAi_specCodeSpecsGuide:typical', () => codeSpecsGuideImpl({})));
         assert.deepEqual(all.guides.map((g: Json) => g.id), ['prompt', 'mapping']);
         assert.ok(all.guides[0].sections.some((s: string) => /^6 Stage B/.test(s)), JSON.stringify(all.guides[0].sections));
@@ -305,7 +305,7 @@ describe('CodeSpecs workflow', () => {
         assert.equal(JSON.parse(await codeSpecsGuideImpl({ runbook: 'nope' })).code, 'unknownRunbook');
     });
 
-    test('WS-8: registration', () => {
+    test('CWT-8: registration', () => {
         assert.deepEqual(CODESPECS_WORKFLOW_TOOLS.map((t) => [t.name, t.readOnly, t.requiresApproval ?? false]), [
             ['tomAi_specCodeSpecsStatus', true, false],
             ['tomAi_specCodeSpecsGuide', true, false],

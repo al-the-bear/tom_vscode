@@ -77,7 +77,7 @@ const queue = (): PromptQueueManager => PromptQueueManager.instance;
 function clear(): void { for (const i of [...queue().items]) { queue().remove(i.id); } }
 
 describe('one todo, one waiting queue item', () => {
-    test('QD-1: the rule', () => {
+    test('TQDQ-1: the rule', () => {
         assert.deepEqual([...WAITING_OR_RUNNING].sort(), ['pending', 'sending', 'staged']);
         assert.equal(normalizedTodoPattern(' a1 , b* '), 'a1,b*');
         assert.equal(normalizedTodoPattern('  '), undefined);
@@ -102,7 +102,7 @@ describe('one todo, one waiting queue item', () => {
         assert.ok(!isTodoAlreadyQueued(new Error('x')));
     });
 
-    test('QD-2: the queue', async () => {
+    test('TQDQ-2: the queue', async () => {
         clear();
         queue().autoSendEnabled = false;
         const first = await queue().enqueue({ originalText: 'do t1', todoIdPattern: 't1', deferSend: true });
@@ -127,7 +127,7 @@ describe('one todo, one waiting queue item', () => {
         clear();
     });
 
-    test('QD-3: the tool and the inbox', async () => {
+    test('TQDQ-3: the tool and the inbox', async () => {
         clear();
         queue().autoSendEnabled = false;
         const one = JSON.parse(await ADD_TO_PROMPT_QUEUE_TOOL.execute({ text: 'by an agent', todoIdPattern: 't1' }));

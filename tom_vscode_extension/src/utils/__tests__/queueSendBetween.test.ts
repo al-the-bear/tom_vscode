@@ -28,7 +28,7 @@ const items = (): BetweenQueueItem[] => [
 ];
 
 describe('send between iterations', () => {
-    test('SB-1: loop items', () => {
+    test('QUSEBE-1: loop items', () => {
         assert.equal(isLoopItem({ id: 'x', status: 'sending', repeatCount: 'qr*' }), true);
         assert.equal(isLoopItem({ id: 'x', status: 'sending', repeatCount: 3 }), true);
         assert.equal(isLoopItem({ id: 'x', status: 'sending', repeatCount: 'count', resolvedRepeatCount: 2 }), true);
@@ -36,7 +36,7 @@ describe('send between iterations', () => {
         assert.equal(isLoopItem({ id: 'x', status: 'sending' }), false);
     });
 
-    test('SB-2: only directly under a sending loop', () => {
+    test('QUSEBE-2: only directly under a sending loop', () => {
         const q = items();
         assert.equal(runningLoopAbove(q, 'a')?.id, 'loop');
         assert.equal(runningLoopAbove(q, 'b'), undefined, 'not directly under');
@@ -45,7 +45,7 @@ describe('send between iterations', () => {
         assert.equal(runningLoopAbove([{ id: 'loop', status: 'sending', repeatCount: 3 }, { id: 'a', status: 'staged' }], 'a'), undefined, 'not pending');
     });
 
-    test('SB-3: one mark at a time, toggled', () => {
+    test('QUSEBE-3: one mark at a time, toggled', () => {
         const q = items();
         assert.deepEqual(toggleSendBetween(q, 'a'), ['a']);
         assert.equal(q[2].sendBetween, true);
@@ -59,7 +59,7 @@ describe('send between iterations', () => {
         assert.equal(moved.find((i) => i.id === 'a')!.sendBetween, undefined);
     });
 
-    test('SB-4: the boundary', () => {
+    test('QUSEBE-4: the boundary', () => {
         const q = items();
         q[2].sendBetween = true;
         const loop = q[1];
@@ -70,12 +70,12 @@ describe('send between iterations', () => {
         assert.equal(itemToSendBetween(q, loop, 1, true), undefined, 'a marked item no longer pending');
     });
 
-    test('SB-5: the order', () => {
+    test('QUSEBE-5: the order', () => {
         const q = items();
         assert.deepEqual(orderForBetween(q, q[1], q[2]).map((i) => i.id), ['done', 'a', 'loop', 'b']);
     });
 
-    test('SB-6: where Queue next goes', () => {
+    test('QUSEBE-6: where Queue next goes', () => {
         assert.equal(nextQueuePosition(items()), 2, 'under the sending loop');
         assert.equal(nextQueuePosition([{ id: 's', status: 'staged' }, { id: 'p', status: 'pending' }, { id: 'x', status: 'sending' }]), 1, 'a pending item before the sending one goes first');
         assert.equal(nextQueuePosition([{ id: 's', status: 'staged' }, { id: 'p', status: 'pending' }]), 1, 'nothing sending: in front of the first pending');
@@ -85,7 +85,7 @@ describe('send between iterations', () => {
         assert.equal(nextQueuePosition([{ id: 'x', status: 'sending' }, { id: 'h', status: 'todo-blocked' }]), 1, 'under the sending item, in front of the held one');
     });
 
-    test('SB-7: GROUP walks, and the loop of the item\'s own run', () => {
+    test('QUSEBE-7: GROUP walks, and the loop of the item\'s own run', () => {
         assert.equal(isLoopItem({ id: 'g', status: 'sending', repeatCount: 'group:q1/grp7' }), true, 'a GROUP walk');
         assert.equal(isLoopItem({ id: 't', status: 'sending', repeatCount: 'todo:q1/t7' }), false, 'a TODO item runs one todo');
         const q: BetweenQueueItem[] = [

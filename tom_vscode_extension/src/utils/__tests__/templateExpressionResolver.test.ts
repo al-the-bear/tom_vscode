@@ -23,7 +23,7 @@ const resolve = (text: string, values: Record<string, string> = {}): string =>
     resolveVariables(text, { values, includeEditor: false, unresolvedBehavior: 'empty' });
 
 describe('${{ … }} in the resolvers', () => {
-    test('TR-1: both resolvers, the same variables as ${name}', () => {
+    test('TER-1: both resolvers, the same variables as ${name}', () => {
         process.env.TOM_TR1_VAR = 'from-env';
         const values = { 'role-description': 'R', Count: '3' };
         const cases: Array<[string, string]> = [
@@ -43,7 +43,7 @@ describe('${{ … }} in the resolvers', () => {
         );
     });
 
-    test('TR-2: the default Proceed template', () => {
+    test('TER-2: the default Proceed template', () => {
         const proceed = DEFAULT_PROCESS_ACTION_TEMPLATES.proceed;
         const base = {
             'action-position': 'P1', process: 'proc', phase: 'one', 'phase-iteration': '1', step: 'a', 'step-iteration': '2',
@@ -62,7 +62,7 @@ describe('${{ … }} in the resolvers', () => {
         );
     });
 
-    test('TR-3: JavaScript is not run', (t) => {
+    test('TER-3: JavaScript is not run', (t) => {
         const errors: string[] = [];
         t.mock.method(console, 'error', (m: unknown) => { errors.push(String(m)); });
         let ran = false;

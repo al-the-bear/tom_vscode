@@ -36,7 +36,7 @@ const results = { role: 'user', content: [{ type: 'tool_result' }] };
 const MESSAGES = [{ role: 'user', content: 'go' }, use(3), results, use(1), results, use(2), results];
 
 describe('server-side tool-result clearing', () => {
-    test('SC-1: conversions', () => {
+    test('STC-1: conversions', () => {
         assert.equal(CHARS_PER_TOKEN, 4);
         assert.equal(charsToTokens(300_000), 75_000);
         assert.equal(charsToTokens(5), 2);
@@ -44,7 +44,7 @@ describe('server-side tool-result clearing', () => {
         assert.equal(promptTokensOf(undefined), 0);
     });
 
-    test('SC-2: the four settings mapped', () => {
+    test('STC-2: the four settings mapped', () => {
         assert.equal(toolUsesOfNewestRounds(MESSAGES, 2), 3, 'the newest two rounds: 2 + 1');
         assert.equal(toolUsesOfNewestRounds(MESSAGES, 0), 0);
         assert.equal(toolUsesOfNewestRounds(MESSAGES, 10), 6);
@@ -64,7 +64,7 @@ describe('server-side tool-result clearing', () => {
         assert.equal(tight.clear_at_least?.value, 1, 'never zero or negative');
     });
 
-    test('SC-3: when, and the request shape', () => {
+    test('STC-3: when, and the request shape', () => {
         assert.equal(serverToolClearing(MESSAGES, { ...RETENTION_DEFAULTS }, 42_000, false), undefined, 'no thinking: the client-side collapse');
         assert.equal(serverToolClearing(MESSAGES, { ...RETENTION_DEFAULTS }, undefined, true), undefined, 'round one: nothing to clear yet');
         const fields = serverToolClearing(MESSAGES, { ...RETENTION_DEFAULTS }, 42_000, true);
@@ -76,7 +76,7 @@ describe('server-side tool-result clearing', () => {
         assert.ok(typed);
     });
 
-    test('SC-4: the beta path of the streamed call', async () => {
+    test('STC-4: the beta path of the streamed call', async () => {
         const seen: Array<[string, Record<string, unknown>]> = [];
         const message = { id: 'm', content: [], stop_reason: 'end_turn', context_management: { applied_edits: [] } };
         const client: MessageStreamingClient = {
@@ -97,7 +97,7 @@ describe('server-side tool-result clearing', () => {
         await assert.rejects(createMessageStreamed(plain, { ...base, ...fields }), /no beta surface/);
     });
 
-    test('SC-5: the notice', () => {
+    test('STC-5: the notice', () => {
         assert.equal(
             appliedClearingNotice({ applied_edits: [{ type: CLEAR_TOOL_USES_EDIT, cleared_tool_uses: 7, cleared_input_tokens: 61234 }] }),
             'The API cleared 7 tool uses (61,234 tokens) of old tool results before this round (server-side context editing).',
@@ -107,7 +107,7 @@ describe('server-side tool-result clearing', () => {
         assert.equal(appliedClearingNotice(null), undefined);
     });
 
-    test('SC-6: the direct loop', () => {
+    test('STC-6: the direct loop', () => {
         const src = readFileSync(join(__dirname, '..', '..', '..', 'src', 'handlers', 'anthropic-handler.ts'), 'utf8');
         const loop = src.slice(src.indexOf('const sendUsage = new DirectSendUsage('), src.indexOf('private async sendViaVsCodeLm'));
         assert.match(loop, /serverToolClearing\(\s*messages,\s*this\.resolveEffectiveCaps\(configuration\),\s*firstPromptTokens,\s*conversationHasThinking\(messages as unknown as RetentionMessage\[\]\),\s*\)/);

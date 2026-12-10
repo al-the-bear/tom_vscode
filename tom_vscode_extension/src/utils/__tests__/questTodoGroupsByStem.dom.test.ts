@@ -37,7 +37,7 @@ const ids = ['vscimpb3_x', '02b_rdv1_x', '01b_flutterm1_x', 'qr1_x', '02_wslayou
 const todo = (id: string) => ({ id, title: id, status: 'not-started' });
 
 describe('sort groups by stem', () => {
-    test('GS-1: the stem', () => {
+    test('QTGBS-1: the stem', () => {
         const g = grouping();
         assert.equal(g.qtPrefixStem('01b_flutterm'), 'flutterm');
         assert.equal(g.qtPrefixStem('02_wslayout-'), 'wslayout', 'a trailing - dropped');
@@ -46,7 +46,7 @@ describe('sort groups by stem', () => {
         assert.equal(g.qtPrefixStem(''), '');
     });
 
-    test('GS-2: the order', () => {
+    test('QTGBS-2: the order', () => {
         const g = grouping();
         const groups = g.qtGroupTodosByPrefix(ids.map(todo));
         assert.deepEqual(Array.from(groups.map((x: Win) => x.prefix)), ['01b_flutterm', '01b_rdv', '02_wslayout-', '02b_rdv', '10_Alpha', 'aaa_cleanup', 'Checks', 'qr', 'vscimpb', ''], 'off: the natural order of the prefixes, as before');
@@ -59,7 +59,7 @@ describe('sort groups by stem', () => {
         assert.deepEqual(Array.from(quests.map((x: Win) => `${x.quest}:${x.prefix}`)), ['qa:01_rdv', 'qb:01_rdv', 'qa:x', 'qa:'], 'the same prefix of two quests: by quest');
     });
 
-    test('GS-3: the sort picker', (t) => {
+    test('QTGBS-3: the sort picker', (t) => {
         const dom = new JSDOM(`<body>${media('questTodoPanel', 'fragment.html')}</body>`, { runScripts: 'outside-only' });
         const w = dom.window as Win;
         t.after(() => w.close());
@@ -117,7 +117,7 @@ describe('sort groups by stem', () => {
         assert.deepEqual(order(), before, 'a state without it: off');
     });
 
-    test('GS-4: the host keeps it', () => {
+    test('QTGBS-4: the host keeps it', () => {
         const host = readFileSync(join(ROOT, 'src', 'handlers', 'questTodoPanel-handler.ts'), 'utf-8');
         assert.match(host, /interface QtPanelState \{[\s\S]*?groupsByStem\?: boolean;[\s\S]*?\}/);
     });

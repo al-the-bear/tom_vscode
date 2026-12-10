@@ -41,7 +41,7 @@ function tab(group: number, label: string, kind: TabSnapshot['kind'] = 'webview'
 }
 
 describe('MD Browser tools', () => {
-    test('MB-1: the panel list', async () => {
+    test('MBT-1: the panel list', async () => {
         const r = new MdBrowserRegistry();
         r.register({ filePath: '/w/spec/a.md', liveMode: false, viewColumn: 2, active: true, visible: true, unsavedEdits: false });
         const answer = JSON.parse(await withTiming('tomAi_listMdBrowserPanels:typical', () =>
@@ -54,7 +54,7 @@ describe('MD Browser tools', () => {
         assert.equal(LIST_MD_BROWSER_PANELS_TOOL.readOnly, true);
     });
 
-    test('MB-2: open editors name the MD Browser tab\'s file', () => {
+    test('MBT-2: open editors name the MD Browser tab\'s file', () => {
         const r = new MdBrowserRegistry();
         const id = r.register({ filePath: '/w/spec/a.md', liveMode: false, viewColumn: 1 });
         const tabs = [tab(1, 'MD: a.md'), tab(1, 'Settings'), tab(1, 'MD: gone.md'), tab(1, 'a.md', 'text')];
@@ -69,7 +69,7 @@ describe('MD Browser tools', () => {
         assert.equal(out[3].kind, 'text');
     });
 
-    test('MB-3: registered', () => {
+    test('MBT-3: registered', () => {
         const src = (rel: string) => readFileSync(join(__dirname, '..', '..', '..', 'src', rel), 'utf-8');
         assert.match(src('tools/tool-executors.ts'), /MD_BROWSER_TOOLS/);
         assert.match(src('tools/tool-executors.ts'), /markMdBrowserTabs\(/);
@@ -96,7 +96,7 @@ describe('MD Browser tools', () => {
         return { c, calls, registry };
     }
 
-    test('MB-4: open, reuse, reuse false', async () => {
+    test('MBT-4: open, reuse, reuse false', async () => {
         const { c, calls } = controller(['/w/spec/a.md']);
         const first = JSON.parse(await withTiming('tomAi_openInMdBrowser:typical', () => openInMdBrowserImpl(c, { filePath: 'spec/a.md' })));
         assert.deepEqual(first, { ok: true, panelId: 'mdb-1', reused: false, file: 'spec/a.md' });
@@ -110,7 +110,7 @@ describe('MD Browser tools', () => {
         assert.deepEqual(calls, ['open /w/spec/a.md', 'reveal mdb-1', 'open /w/spec/a.md', 'open /w/spec/a.md live']);
     });
 
-    test('MB-5: open refusals', async () => {
+    test('MBT-5: open refusals', async () => {
         const { c } = controller(['/w/a.txt']);
         assert.match(JSON.parse(await openInMdBrowserImpl(c, { filePath: '' })).error, /filePath/);
         assert.match(JSON.parse(await openInMdBrowserImpl(c, { filePath: 'a.txt' })).error, /\.md/);
@@ -118,7 +118,7 @@ describe('MD Browser tools', () => {
         assert.match(JSON.parse(await openInMdBrowserImpl(c, { filePath: 'gone.md' })).error, /not found/);
     });
 
-    test('MB-6: close by panelId, by file, by folder except one file', async () => {
+    test('MBT-6: close by panelId, by file, by folder except one file', async () => {
         const { c, registry } = controller();
         const a1 = registry.register({ filePath: '/w/spec/02_Deepening/b.md', liveMode: false });
         const a2 = registry.register({ filePath: '/w/spec/03_Review/b.md', liveMode: false });
@@ -134,7 +134,7 @@ describe('MD Browser tools', () => {
         assert.deepEqual(out, { ok: true, closed: [{ panelId: cur, file: 'spec/b.md' }], kept: [] });
     });
 
-    test('MB-7: unsaved in-place edits are kept unless forced', async () => {
+    test('MBT-7: unsaved in-place edits are kept unless forced', async () => {
         const { c, registry } = controller();
         const dirty = registry.register({ filePath: '/w/spec/b.md', liveMode: false, unsavedEdits: true });
         let out = JSON.parse(await closeMdBrowserImpl(c, { filePath: 'spec/b.md' }));
@@ -144,7 +144,7 @@ describe('MD Browser tools', () => {
         assert.equal(out.closed.length, 1);
     });
 
-    test('MB-8: close refusals', async () => {
+    test('MBT-8: close refusals', async () => {
         const { c } = controller();
         assert.match(JSON.parse(await closeMdBrowserImpl(c, {})).error, /exactly one/);
         assert.match(JSON.parse(await closeMdBrowserImpl(c, { panelId: 'mdb-1', filePath: 'a.md' })).error, /exactly one/);
@@ -152,7 +152,7 @@ describe('MD Browser tools', () => {
         assert.match(JSON.parse(await closeMdBrowserImpl(c, { panelId: 'mdb-99' })).error, /no MD Browser panel/i);
     });
 
-    test('MB-10: dormant tabs after a reload', async () => {
+    test('MBT-10: dormant tabs after a reload', async () => {
         const { c, calls, registry } = controller(['/w/spec/b.md', '/w/spec/02_Deepening/b.md']);
         const old = registry.registerDormant({ label: 'MD: b.md (02_Deepening)', viewColumn: 1, filePath: '/w/spec/02_Deepening/b.md', liveMode: false });
         const cur = registry.registerDormant({ label: 'MD: b.md (spec)', viewColumn: 1, filePath: '/w/spec/b.md', liveMode: false });
@@ -177,7 +177,7 @@ describe('MD Browser tools', () => {
         assert.deepEqual(out.closed, [{ panelId: anon, file: null }]);
     });
 
-    test('MB-9: approval and wiring', () => {
+    test('MBT-9: approval and wiring', () => {
         for (const t of [OPEN_IN_MD_BROWSER_TOOL, CLOSE_MD_BROWSER_TOOL]) {
             assert.equal(t.readOnly, false);
             assert.equal(t.requiresApproval, true);

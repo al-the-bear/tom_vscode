@@ -45,7 +45,7 @@ const change = (w: Win, el: Win): void => { el.dispatchEvent(new w.Event('change
 const set = (el: Win, value: string): void => { el.value = value; };
 
 describe('the configuration sub-editors', () => {
-    test('SE-1: each component alone', (t) => {
+    test('CSE-1: each component alone', (t) => {
         const w = windowWith();
         t.after(() => w.close());
         const root = (): Win => { const d = w.document.createElement('div'); w.document.body.appendChild(d); return d; };
@@ -176,7 +176,7 @@ describe('the configuration sub-editors', () => {
         assert.throws(() => map.getValue(), /there twice/);
     });
 
-    test('SE-2: the components are the configuration editor\'s', () => {
+    test('CSE-2: the components are the configuration editor\'s', () => {
         // The Status Page's configuration sections are gone (the editor holds them): it neither mounts nor loads them.
         const handler = read('src', 'handlers', 'statusPage-handler.ts');
         for (const m of ['schedule', 'executables', 'binarypath', 'commandlines', 'favorites', 'llmconfigs', 'telegram', 'chatQuestions']) {
@@ -189,7 +189,7 @@ describe('the configuration sub-editors', () => {
         assert.match(read('media', 'configEditor', 'index.html'), /configSubEditors\.css[\s\S]*configSubEditors\.js[\s\S]*main\.js/);
     });
 
-    test('SE-3: the configuration editor\'s overlays', (t) => {
+    test('CSE-3: the configuration editor\'s overlays', (t) => {
         let rootContent: Record<string, unknown> = {
             bridge: { executables: { tom_bs: { 'darwin-arm64': '/a' } } },
             anthropic: { modelPrices: [{ model: 'claude-x', inputPerMTok: 3, outputPerMTok: 15 }] },

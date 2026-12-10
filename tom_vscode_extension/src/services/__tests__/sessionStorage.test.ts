@@ -57,7 +57,7 @@ function pathsOf(root: string, session: string): string[] {
 }
 
 describe('per-session storage', () => {
-    test('SS-1: one root per session', () => {
+    test('SEST-1: one root per session', () => {
         const root = path.join('ai', 'quests', 'q', 'history');
         const at = path.join(root, HOST, 'sessions', 'walk');
         assert.deepEqual(pathsOf(root, 'walk'), [
@@ -84,7 +84,7 @@ describe('per-session storage', () => {
         assert.deepEqual(sessionsWithStorage(path.join(real, 'none')), []);
     });
 
-    test('SS-7: only this host\'s place', () => {
+    test('SEST-7: only this host\'s place', () => {
         const root = tmp();
         // The old session history the format migration leaves for the quest history's first build.
         const old = path.join(root, 'sessions', 'walk');
@@ -100,7 +100,7 @@ describe('per-session storage', () => {
         fs.rmSync(root, { recursive: true, force: true });
     });
 
-    test('SS-2: tool-result keys are never reused', () => {
+    test('SEST-2: tool-result keys are never reused', () => {
         const root = tmp();
         const folderOf = (session: string): string => sessionToolResultsFolder(root, session);
         const trailFor = (session: string): ToolTrail => {
@@ -123,7 +123,7 @@ describe('per-session storage', () => {
         assert.equal(other.session, 'chat');
     });
 
-    test('SS-3: removing a session', () => {
+    test('SEST-3: removing a session', () => {
         const root = tmp();
         for (const s of ['tmp-261027-120000-a1', 'walk']) {
             put(sessionLiveTrailFile(root, s));
@@ -134,7 +134,7 @@ describe('per-session storage', () => {
         assert.equal(fs.existsSync(sessionLiveTrailFile(root, 'walk')), true, 'another session keeps everything');
     });
 
-    test('SS-5: what git tracks', () => {
+    test('SEST-5: what git tracks', () => {
         const repo = tmp();
         execFileSync('git', ['init', '-q'], { cwd: repo });
         fs.writeFileSync(path.join(repo, '.gitignore'), SESSION_STORAGE_GITIGNORE_RULES.join('\n') + '\n');

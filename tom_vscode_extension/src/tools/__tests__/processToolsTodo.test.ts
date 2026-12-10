@@ -76,7 +76,7 @@ function fixture(open: TodoProcessCandidate[] = [
 const parse = async (p: Promise<string>): Promise<Json> => JSON.parse(await p) as Json;
 
 describe('the process tools take a todo', () => {
-    test('PT-1: todoId names the todo', async () => {
+    test('PTT-1: todoId names the todo', async () => {
         const f = fixture();
         const read = await parse(getProcessStateImpl(f.deps, { todoId: 'tb' }, f.todoDeps));
         assert.deepEqual([read.todo, read.process, read.run, read.state.step, read.context], ['tb', 'flow', 'chg2', 'build', 'context of tb']);
@@ -98,14 +98,14 @@ describe('the process tools take a todo', () => {
         assert.deepEqual(f.keys, ['tb', 'ta', 'ta', 'tb', 'tb', 'ta'], 'each through the store on that todo');
     });
 
-    test('PT-2: the calling queue item\'s todo', async () => {
+    test('PTT-2: the calling queue item\'s todo', async () => {
         const f = fixture();
         f.setCaller({ itemId: 'i1', processRun: { quest: 'q1', todoId: 'tb', process: 'flow' } });
         assert.equal((await parse(getProcessStateImpl(f.deps, {}, f.todoDeps))).todo, 'tb', 'a Proceed\'s prompt: the todo it runs for');
         assert.equal((await parse(getProcessStackImpl(f.stack, {}, f.todoDeps))).todo, 'tb');
     });
 
-    test('PT-3: outside a queue item: the only one, else todoRequired', async () => {
+    test('PTT-3: outside a queue item: the only one, else todoRequired', async () => {
         const two = fixture();
         for (const answer of [
             await parse(getProcessStateImpl(two.deps, {}, two.todoDeps)),
@@ -123,7 +123,7 @@ describe('the process tools take a todo', () => {
         assert.equal((await parse(getProcessStateImpl(one.deps, {}, one.todoDeps))).todo, 'ta', 'the quest\'s only one');
     });
 
-    test('PT-4: a run is a lane', async () => {
+    test('PTT-4: a run is a lane', async () => {
         const f = fixture();
         for (const answer of [
             await parse(getProcessStateImpl(f.deps, { run: 'chg1' }, f.todoDeps)),
@@ -140,7 +140,7 @@ describe('the process tools take a todo', () => {
         assert.deepEqual(f.keys, [], 'nothing was read or moved');
     });
 
-    test('PT-5: the registrations', async () => {
+    test('PTT-5: the registrations', async () => {
         const names = QUEST_PROCESS_TOOLS.map((t) => t.name);
         assert.equal(names.includes('tomAi_selectProcessRun'), false);
         assert.equal((AVAILABLE_LLM_TOOLS as readonly string[]).includes('tomAi_selectProcessRun'), false);

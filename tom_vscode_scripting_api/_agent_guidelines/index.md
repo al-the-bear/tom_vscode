@@ -6,14 +6,16 @@
 ## Applicable Guidelines
 
 ### Global Guidelines
+
 | Document | Purpose |
-|----------|---------|
+| ---------- | --------- |
 | [Documentation Guidelines](../../../../../../../../_agent_guidelines/documentation_guidelines.md) | Where to place user docs vs development docs |
 | [Specification Workflow](../../../../../../../../_agent_guidelines/spec_workflow.md) | How to implement from specifications |
 
 ### Dart Guidelines
+
 | Document | Purpose |
-|----------|---------|
+| ---------- | --------- |
 | [Coding Guidelines](../../../../_agent_guidelines/dart/coding_guidelines.md) | Naming conventions, error handling, patterns |
 | [Unit Tests](../../../../_agent_guidelines/dart/unit_tests.md) | Test structure, matchers, mocking patterns |
 | [Examples](../../../../_agent_guidelines/dart/examples.md) | Example file creation guidelines |
@@ -37,3 +39,9 @@ None - this project follows standard guidelines.
 ## Quick Reference
 
 See project README.md for usage documentation.
+
+## Test Ids
+
+A test name starts with its id, `<PREFIX>-<n>: <description>`. Each test file has a prefix of its own: `TODOAPI` for `tom_todo_api_test.dart`, `DOCAPI` for `tom_document_api_test.dart`, `SQ` for `agent_sdk_query_test.dart`, and so on.
+
+Every id is unique in the package (the workspace rule: `dart/test_tracking.md` § ID Conventions): `issuekit :validate` reports a second use as `Duplicate <id>`. A new test continues after the highest number of its prefix (`grep -rhoE "TODOAPI-[0-9]+" test | sort -t- -k2 -n | tail -1`); a new file gets a prefix of its own; a group that carries an id takes `<PREFIX>-G<n>`.

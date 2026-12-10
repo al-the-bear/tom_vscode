@@ -98,7 +98,7 @@ const entryFile = (itemId: string): string => {
 };
 
 describe('a timed request\'s template', () => {
-    test('TT-1: applied when the entry fires', async () => {
+    test('TRTQ-1: applied when the entry fires', async () => {
         clear();
         queue().autoSendEnabled = false;
         const wrapped = entry('check the build', 'wrapT');
@@ -116,7 +116,7 @@ describe('a timed request\'s template', () => {
         clear();
     });
 
-    test('TT-2: one in flight per entry', async () => {
+    test('TRTQ-2: one in flight per entry', async () => {
         clear();
         queue().autoSendEnabled = false;
         const a = entry('first', 'wrapT');
@@ -134,7 +134,7 @@ describe('a timed request\'s template', () => {
         clear();
     });
 
-    test('TT-3: kept in the entry file across a reload', async () => {
+    test('TRTQ-3: kept in the entry file across a reload', async () => {
         clear();
         queue().autoSendEnabled = false;
         const e = entry('after a reload', 'wrapT');
@@ -154,7 +154,7 @@ describe('a timed request\'s template', () => {
         clear();
     });
 
-    test('TT-4: an entry file of an earlier build', async () => {
+    test('TRTQ-4: an entry file of an earlier build', async () => {
         clear();
         queue().autoSendEnabled = false;
         const e = entry('old item', 'wrapT');
@@ -171,7 +171,7 @@ describe('a timed request\'s template', () => {
         clear();
     });
 
-    test('TT-5: the helpers', () => {
+    test('TRTQ-5: the helpers', () => {
         assert.deepEqual(queueItemKindFromYaml({}, 'wrapT'), { type: 'normal', template: 'wrapT' });
         assert.deepEqual(queueItemKindFromYaml({}, undefined), { type: 'normal', template: '(None)' });
         assert.deepEqual(queueItemKindFromYaml({ type: 'timed', 'timed-entry-id': 'e1' }, 'wrapT'), { type: 'timed', template: 'wrapT', timedEntryId: 'e1' });

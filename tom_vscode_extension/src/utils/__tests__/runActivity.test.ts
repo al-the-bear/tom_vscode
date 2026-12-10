@@ -30,7 +30,7 @@ const WAIT = { reason: 'pub.dev limit', until: '14:20' };
 const TASKS = { items: [{ id: 't1', description: 'npm test' }] };
 
 describe('the run state', () => {
-    test('RA-1: each state alone', () => {
+    test('RUAC-1: each state alone', () => {
         assert.deepEqual(runActivity('r1', [], [ask], false), { state: 'waiting for user', detail: 'Which option?', pending: 0 });
         assert.equal(runActivity('r1', [item('a', 'decision-needed')], [], false).state, 'waiting for user');
         assert.match(runActivity('r1', [item('a', 'decision-needed')], [], false).detail!, /^todo decisions: prompt a/);
@@ -42,7 +42,7 @@ describe('the run state', () => {
         assert.deepEqual(runActivity('r1', [item('d', 'sent'), item('e', 'staged')], [], false), { state: 'idle', pending: 0 });
     });
 
-    test('RA-2: the most specific wins', () => {
+    test('RUAC-2: the most specific wins', () => {
         assert.deepEqual([...RUN_STATE_PRECEDENCE], ['waiting for user', 'interrupted', 'waiting for event', 'waiting on task', 'running', 'paused', 'idle']);
         const all = [item('a', 'sending', { waitingFor: WAIT, backgroundWait: TASKS }), item('b', 'pending')];
         assert.equal(runActivity('r1', all, [ask], true).state, 'waiting for user');
@@ -53,13 +53,13 @@ describe('the run state', () => {
         assert.equal(many.detail, 'Which option?; Approve? (+1 more)');
     });
 
-    test('RA-3: only the run\'s own items count', () => {
+    test('RUAC-3: only the run\'s own items count', () => {
         const items = [item('a', 'sending', { run: 'r2' }), item('b', 'pending', { run: undefined, processRun: { run: 'r1' } }), item('m', 'pending', { processMove: { to: 'x' } })];
         assert.deepEqual(runActivity('r1', items, [{ run: 'r2', title: 'not mine' }], false), { state: 'running', detail: '1 pending, about to be sent', pending: 1 });
         assert.equal(runActivity('default', [item('x', 'sending', { run: undefined })], [], false).state, 'running', 'an item without a run is default\'s');
     });
 
-    test('RA-4: the heartbeat entry', () => {
+    test('RUAC-4: the heartbeat entry', () => {
         const entries = runActivityEntries([
             { run: 'default', process: '', position: '', current: false },
             { run: 'r1', process: 'tom_specs', position: 'phase2 › step3', subject: 'the SBP', current: true },
@@ -70,7 +70,7 @@ describe('the run state', () => {
         ]);
     });
 
-    test('RA-5: tomAi_getQuestWindowStatus answers the runs', () => {
+    test('RUAC-5: tomAi_getQuestWindowStatus answers the runs', () => {
         const runs = runActivityEntries([{ run: 'r1', process: 'p', position: 's', current: true }], [], [ask], []);
         const state: WindowStateInput = { windowId: 'w1_m1', workspace: 'q', activeQuest: 'q', host: 'h', heartbeat: new Date(1000).toISOString(), runs };
         const answer = buildQuestWindowStatus({ states: [state], sessionsOf: () => [], config: undefined, noApiKey: new Set(), thisHost: 'h', thisMachine: 'm1', thisWindowId: 'w1_m1', nowMs: 2000 });
@@ -80,7 +80,7 @@ describe('the run state', () => {
 });
 
 describe('interrupted and paused between iterations', () => {
-    test('RA-7: what does not go on by itself', () => {
+    test('RUAC-7: what does not go on by itself', () => {
         const pending = item('p', 'pending');
         const held = runActivity('r1', [item('a', 'interrupted'), pending], [], false);
         assert.deepEqual([held.state, held.pending], ['interrupted', 1], 'held for continuation, with items pending and auto-send on: not running');
@@ -98,7 +98,7 @@ describe('interrupted and paused between iterations', () => {
 });
 
 describe('the RUNS view', () => {
-    test('RA-6: windows grouped, gone ones shown then dropped', () => {
+    test('RUAC-6: windows grouped, gone ones shown then dropped', () => {
         const now = 100 * 60_000;
         const beat = (agoMs: number) => new Date(now - agoMs).toISOString();
         const runs = [{ run: 'default', state: 'idle' as const, pending: 0 }];

@@ -50,7 +50,7 @@ const source = memoryTodoSource(FILES);
 const resolver = (): TodoResolver => new TodoResolver(source);
 
 describe('the field placeholders', () => {
-    test('FP-1: the prefixes and the fields', () => {
+    test('TFP-1: the prefixes and the fields', () => {
         const ctx = buildTodoContext(resolver(), source.quests(), { quest: 'q', todoId: 't1', groupId: 'grp' });
         assert.equal(expand('${todo-id} ${todo-quest} ${todo-title}', ctx), 't1 q Deep todo');
         assert.equal(expand('${todo-scope.projects}', ctx), '- tom_a\n- tom_b', 'a dotted field; a list as YAML');
@@ -64,7 +64,7 @@ describe('the field placeholders', () => {
         assert.equal(expand('${todo}', ctx), '', 'the chat variable `todo` is not a field placeholder');
     });
 
-    test('FP-2: the release todo in the chain', () => {
+    test('TFP-2: the release todo in the chain', () => {
         const r = resolver();
         assert.equal(releaseInChain(r, source.quests(), 'q', 't1')?.entry.id, 'rel', 'todo → inner group → group → release phase → release');
         assert.equal(releaseInChain(r, source.quests(), 'q', 'ptr')?.entry.id, 'rel', 'a pointer: its record\'s chain, through the pointer member');
@@ -73,7 +73,7 @@ describe('the field placeholders', () => {
         assert.equal(releaseInChain(r, source.quests(), 'q', 'nope'), undefined);
     });
 
-    test('FP-3: the context', () => {
+    test('TFP-3: the context', () => {
         const ptr = buildTodoContext(resolver(), source.quests(), { quest: 'q', todoId: 'ptr' });
         assert.equal(expand('${todo-id} ${todo-quest} ${todo-title}', ptr), 'rec o The record in o', 'a pointer\'s record is the current one');
         assert.equal(expand('${release-id}', ptr), 'rel');
@@ -89,7 +89,7 @@ describe('the field placeholders', () => {
         assert.equal(calls, 1, 'a lazy context is computed once per expansion');
     });
 
-    test('FP-4: the input templates are seeded', () => {
+    test('TFP-4: the input templates are seeded', () => {
         const config: SeedableConfig = {};
         ensureSeededUserMessageTemplates(config, 'execute body');
         const seeded = config.anthropic!.userMessageTemplates!;

@@ -27,7 +27,7 @@ const free = (taken: string[] = []) => (id: string): boolean => !taken.includes(
 const rename = (todos: DoNextSource[], from: string, to: string): DoNextSource[] => todos.map((t) => (t.id === from ? { ...t, id: to } : t));
 
 describe('Do next', () => {
-    test('DN-1: a prefix group, after the todo in progress', () => {
+    test('TDN-1: a prefix group, after the todo in progress', () => {
         const todos: DoNextSource[] = [
             { id: 'vscimpb10_aa-done', status: 'completed' },
             { id: 'vscimpb11_ab-running', status: 'in-progress' },
@@ -57,7 +57,7 @@ describe('Do next', () => {
         assert.deepEqual(p4 && p4.ok ? [p4.newId, p4.stillBefore] : p4, ['vscimpb11a_ad-later', ['vscimpb11a_aa-open']]);
     });
 
-    test('DN-2: a prefix group, to the front', () => {
+    test('TDN-2: a prefix group, to the front', () => {
         const todos: DoNextSource[] = [
             { id: 'vscimpb5_aa-done', status: 'completed' },
             { id: 'vscimpb7_ab-first', status: 'not-started' },
@@ -77,7 +77,7 @@ describe('Do next', () => {
         assert.match((prefixDoNextPlan('z', 'z1_b', zero, free()) as { reason: string }).reason, /number 0/);
     });
 
-    test('DN-3: not offered', () => {
+    test('TDN-3: not offered', () => {
         const todos: DoNextSource[] = [
             { id: 'p1_a', status: 'completed' },
             { id: 'p2_b', status: 'in-progress' },
@@ -93,7 +93,7 @@ describe('Do next', () => {
         assert.equal(prefixDoNextPlan('p', 'p3_c', todos, free()), undefined);
     });
 
-    test('DN-4: a group todo', () => {
+    test('TDN-4: a group todo', () => {
         const members = [
             { ref: 'a', status: 'completed' },
             { ref: 'b', status: 'in-progress' },
@@ -112,7 +112,7 @@ describe('Do next', () => {
         assert.deepEqual(groupDoNextOrder(idle, 'e'), ['a', 'b', 'e', 'c', 'other/d', 'gone'], 'none in progress: before the first open member');
     });
 
-    test('DN-5: a running GROUP item takes the moved member next', () => {
+    test('TDN-5: a running GROUP item takes the moved member next', () => {
         const todos = (order: string[]): TodoIterationSource[] => [
             { id: 'g', status: 'group', comprisedOf: order },
             { id: 'a', status: 'completed' }, { id: 'b', status: 'in-progress' }, { id: 'c', status: 'not-started' }, { id: 'e', status: 'not-started' },
@@ -126,7 +126,7 @@ describe('Do next', () => {
         assert.deepEqual(selection, { checked: ['c', 'e'], unchecked: [] }, 'the selection is untouched');
     });
 
-    test('DN-6: the list rows\' flags', () => {
+    test('TDN-6: the list rows\' flags', () => {
         const live: DoNextSource[] = [{ id: 'p1_a', status: 'in-progress' }, { id: 'p2_b', status: 'not-started' }, { id: 'p3_c', status: 'not-started' }];
         const rows = [
             { id: 'p1_a', status: 'in-progress', sourceFile: 'todos.q.todo.yaml' },

@@ -21,7 +21,7 @@ const platform = getCurrentPlatform();
 const dirOf = (p: string): string => p + path.sep;
 
 describe('resolveBinaryPath', () => {
-    test('BP-1: layer, then $TOM_BINARY_PATH, never ~/.tom/bin; configured first', () => {
+    test('BIPA-1: layer, then $TOM_BINARY_PATH, never ~/.tom/bin; configured first', () => {
         const ws = path.join(tmp, 'ws');
         const layer = path.join(ws, 'tom_binaries', 'tom', platform);
         const tbp = path.join(tmp, 'tbp');

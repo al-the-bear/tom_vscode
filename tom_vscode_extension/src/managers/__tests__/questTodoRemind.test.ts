@@ -73,7 +73,7 @@ beforeEach(() => {
 after(() => { try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch { /* best effort */ } });
 
 describe('todo reminders on todo files', () => {
-    test('RR-1: the tools set remind and reminders', async () => {
+    test('QTR-1: the tools set remind and reminders', async () => {
         const created = await call(createQuestTodoImpl(deps, { questId: QUEST, todo: {
             id: 'a', title: 'Weekly', description: 'x', remind: { rule: 'weekly', weekdays: ['mon'], time: '09:00' },
             reminders: [{ at: '2026-12-01T09:00+01:00' }, { before: 'PT1H', time: '17:00' }],
@@ -116,7 +116,7 @@ describe('todo reminders on todo files', () => {
         assert.match(byHand.error, /kept by the extension/);
     });
 
-    test('RR-2: a schedule rings at its moments, once per moment', async () => {
+    test('QTR-2: a schedule rings at its moments, once per moment', async () => {
         createTodo(QUEST, { id: 's', title: 'Chase', description: 'x', status: 'in-progress',
             remind: { rule: 'daily', time: '09:00', count: 2 }, next_remind: at(2026, 11, 20, 9) } as never);
         const sent: Array<{ message: string; title: string }> = [];
@@ -142,7 +142,7 @@ describe('todo reminders on todo files', () => {
         assert.equal(sent.length, 2);
     });
 
-    test('RR-3: closed and waiting todos ring nothing; repeat brings the schedule back from then', async () => {
+    test('QTR-3: closed and waiting todos ring nothing; repeat brings the schedule back from then', async () => {
         for (const [id, status] of [['c', 'completed'], ['x', 'cancelled'], ['w', 'waiting-for-repeat']]) {
             createTodo(QUEST, { id, description: 'x', status, remind: { rule: 'daily' }, next_remind: at(2026, 11, 1),
                 reminders: [{ at: '2026-11-01T09:00+01:00' }], due: '2026-11-01', due_reminded: '2026-11-01T09:00+01:00' } as never);
@@ -157,7 +157,7 @@ describe('todo reminders on todo files', () => {
         assert.ok(next > before && next <= before + 24 * 3600_000 + 60_000, 'the next midnight');
     });
 
-    test('RR-4: a one-shot reminder rings once; a changed due lets a before one ring again', async () => {
+    test('QTR-4: a one-shot reminder rings once; a changed due lets a before one ring again', async () => {
         createTodo(QUEST, { id: 'o', title: 'Ship', description: 'x', status: 'not-started', due: '2026-11-25',
             due_reminded: '2026-11-25T09:00+01:00', reminders: [{ before: 'PT1H', time: '17:00' }, { at: formatRepeatMoment(local(2026, 11, 30, 12)) }] } as never);
         const sent: Array<{ message: string; title: string }> = [];
@@ -180,7 +180,7 @@ describe('todo reminders on todo files', () => {
             + formatRepeatMoment(local(2026, 11, 30, 12)).replace('T', ' ') + '.');
     });
 
-    test('RR-5: what one todo has due goes out as one notification; a due date alone keeps its own text', async () => {
+    test('QTR-5: what one todo has due goes out as one notification; a due date alone keeps its own text', async () => {
         createTodo(QUEST, { id: 'm', title: 'Many', description: 'x', status: 'not-started', due: '2026-11-20',
             remind: { rule: 'daily', time: '09:00' }, next_remind: at(2026, 11, 20, 9) } as never);
         createTodo(QUEST, { id: 'd', title: 'Date', description: 'x', status: 'not-started', due: '2026-11-20' } as never);
@@ -193,7 +193,7 @@ describe('todo reminders on todo files', () => {
         ]);
     });
 
-    test('RR-6: Snooze, for all three kinds, once', async () => {
+    test('QTR-6: Snooze, for all three kinds, once', async () => {
         createTodo(QUEST, { id: 's', title: 'Snooze me', description: 'x', status: 'not-started', due: '2026-11-20',
             remind: { rule: 'daily', time: '09:00' }, next_remind: at(2026, 11, 20, 9),
             reminders: [{ at: at(2026, 11, 20, 8) }, { at: at(2026, 11, 25, 8) }] } as never);

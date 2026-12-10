@@ -51,7 +51,7 @@ import { resolveDocSpecsSchema } from '../../services/docspecs-markdown.js';
 const layout = computeLayout({ workspaceFolders: [CONTAINER], workspaceFile: path.join(CONTAINER, '_ai', 'quests', 'q', 'q.code-workspace') })!;
 
 describe('a container window without the container\'s own .tom', () => {
-    test('CW-1: the layout', () => {
+    test('CWWT-1: the layout', () => {
         assert.ok(!fs.existsSync(path.join(CONTAINER, '.tom')), 'the fixture has no container .tom');
         assert.equal(layout.root, ROOT);
         assert.equal(layout.workspaceFolder, CONTAINER);
@@ -62,7 +62,7 @@ describe('a container window without the container\'s own .tom', () => {
         assert.equal(describeAiMissing(layout), undefined);
     });
 
-    test('CW-2: the configuration is the root\'s', () => {
+    test('CWWT-2: the configuration is the root\'s', () => {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         TomAiConfiguration.init({} as any);
         const c = TomAiConfiguration.instance;
@@ -76,7 +76,7 @@ describe('a container window without the container\'s own .tom', () => {
         assert.ok(!fs.existsSync(path.join(CONTAINER, '.tom')), 'nothing written into the container');
     });
 
-    test('CW-3: the DocSpecs lookup finds the root\'s schema', () => {
+    test('CWWT-3: the DocSpecs lookup finds the root\'s schema', () => {
         const doc = path.join(CONTAINER, 'tom_ai', 'pkg', 'doc', 'a.md');
         put(doc, '<!-- docspec: shared/1.0 -->\n\n# <!--[t]--> T\n');
         const service = { schemaIds: [] as string[], schema: () => { throw new Error('not a SOM schema'); } } as never;
@@ -84,7 +84,7 @@ describe('a container window without the container\'s own .tom', () => {
         assert.equal(found.resolved?.file, path.join(ROOT, '.tom', 'docspecs-schema', 'shared', 'shared.1.0.docspecs-schema.yaml'));
     });
 
-    test('CW-4: the guidelines of both levels', () => {
+    test('CWWT-4: the guidelines of both levels', () => {
         assert.deepEqual(guidelineLevels(layout.guidelineDirs).map((l) => [l.level, l.dirs]), [
             ['root', [path.join(ROOT, '_agent_guidelines')]],
             ['workspace', [path.join(CONTAINER, '_copilot_guidelines')]],

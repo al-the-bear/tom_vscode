@@ -39,7 +39,7 @@ describe('MD Browser tabs across a reload', () => {
         ]);
     });
 
-    test('MRS-1: a shutdown that disposed every panel keeps the records of the tabs still open', () => {
+    test('MRS-4: a shutdown that disposed every panel keeps the records of the tabs still open', () => {
         const previous = [rec('MD: a.md', 1, '/w/a.md'), rec('MD (live): live-trail.md', 2, '/w/t/live-trail.md', true)];
         const openTabs = [{ label: 'MD: a.md', viewColumn: 1 }, { label: 'MD (live): live-trail.md', viewColumn: 2 }];
         assert.deepEqual(rememberedRecords([], previous, openTabs), previous);
@@ -68,14 +68,14 @@ describe('MD Browser tabs across a reload', () => {
         assert.deepEqual(plan.unknown.map((u) => u.label), ['MD: mystery.md']);
     });
 
-    test('MRS-2: two tabs with one label in two columns each get their own record', () => {
+    test('MRS-5: two tabs with one label in two columns each get their own record', () => {
         const records = [rec('MD: doc.md', 1, '/w/x/doc.md'), rec('MD: doc.md', 2, '/w/y/doc.md')];
         const openTabs = [{ label: 'MD: doc.md', viewColumn: 2 }, { label: 'MD: doc.md', viewColumn: 1 }];
         const plan = planDormantTabs(openTabs, [], records, () => true);
         assert.deepEqual(plan.dormant.map((d) => [d.tab.viewColumn, d.record.filePath]), [[2, '/w/y/doc.md'], [1, '/w/x/doc.md']]);
     });
 
-    test('MRS-2: a moved tab whose label is not unique among the records is unknown, not guessed', () => {
+    test('MRS-6: a moved tab whose label is not unique among the records is unknown, not guessed', () => {
         const records = [rec('MD: doc.md', 1, '/w/x/doc.md'), rec('MD: doc.md', 2, '/w/y/doc.md')];
         const plan = planDormantTabs([{ label: 'MD: doc.md', viewColumn: 3 }], [], records, () => true);
         assert.equal(plan.dormant.length, 0);

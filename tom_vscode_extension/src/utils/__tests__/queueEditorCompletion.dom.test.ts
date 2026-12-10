@@ -47,7 +47,7 @@ function setup(t: { after(fn: () => void): void }) {
 }
 
 describe('queue editor: completion in the add form', () => {
-    test('QC-1: /command in the prompt', (t) => {
+    test('QEC-1: /command in the prompt', (t) => {
         const s = setup(t);
         const el = s.$('addText');
         el.value = 'Please /rev';
@@ -61,7 +61,7 @@ describe('queue editor: completion in the add form', () => {
         assert.equal(el.selectionStart, el.value.length);
     });
 
-    test('QC-2: the repeat fields; no trigger, no request', (t) => {
+    test('QEC-2: the repeat fields; no trigger, no request', (t) => {
         const s = setup(t);
         for (const id of ['addRepeatPrefix', 'addRepeatSuffix']) {
             const el = s.$(id);

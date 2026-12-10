@@ -55,7 +55,7 @@ function collect(root: string | undefined, apply: boolean, runner?: (args: strin
 }
 
 describe('the step issues-into-quests', () => {
-    test('IQ-1: skipped', () => {
+    test('IIQM-1: skipped', () => {
         const ok = (): IssuekitRunResult => ({ ok: true, output: SUMMARY });
         for (const master of [undefined, 'name: ws\n', 'issuekit:\n  github_auth:\n    env_variable: GITHUB_TOKEN\n', `${PENDING.replace('tests_repo: o/tests', 'tests_repo: o/tests\n    migrated: 2026-12-09')}`]) {
             const { root } = workspace(master);
@@ -67,7 +67,7 @@ describe('the step issues-into-quests', () => {
         assert.equal(issuesMigrationPending(workspace(PENDING).root), true);
     });
 
-    test('IQ-2: dry run', () => {
+    test('IIQM-2: dry run', () => {
         const { root } = workspace(PENDING);
         const dry = collect(root, false, () => ({ ok: true, output: `[DRY RUN] ${SUMMARY.split('\n').slice(1, 3).join('\n')}` }));
         assert.deepEqual(dry.calls, [[':migrate-issues', '--dry-run']]);
@@ -83,7 +83,7 @@ describe('the step issues-into-quests', () => {
         assert.match(failed.notes[0], /--dry-run did not run: .*needs a GitHub token.*github_auth/);
     });
 
-    test('IQ-3: apply, through the migration, with the stamp', () => {
+    test('IIQM-3: apply, through the migration, with the stamp', () => {
         const { root, ai } = workspace(PENDING);
         const calls: string[][] = [];
         const result = migrateAiFormats({
@@ -101,7 +101,7 @@ describe('the step issues-into-quests', () => {
         assert.deepEqual(migrationSummaryLines('a\n\nb\n'), ['a', 'b'], 'no Issues migration line: the last lines');
     });
 
-    test('IQ-4: a missing issuekit, a missing token, a failure: notes, the stamp written', () => {
+    test('IIQM-4: a missing issuekit, a missing token, a failure: notes, the stamp written', () => {
         const cases: Array<[((args: string[]) => IssuekitRunResult) | undefined, RegExp]> = [
             [() => ({ ok: false, missing: true, output: '' }), /issuekit was not found/],
             [() => ({ ok: false, output: ':migrate-issues reaches GitHub: it needs a GitHub token' }), /needs a GitHub token/],
@@ -120,7 +120,7 @@ describe('the step issues-into-quests', () => {
         }
     });
 
-    test('IQ-5: the runner', () => {
+    test('IIQM-5: the runner', () => {
         const { root } = workspace(PENDING);
         const seen: Array<{ file: string; args: string[]; cwd: string; token?: string }> = [];
         const env = { GITHUB_TOKEN: 't0k', PATH: '' };
@@ -138,7 +138,7 @@ describe('the step issues-into-quests', () => {
         assert.deepEqual(failing, { ok: false, output: 'partial\nneeds a GitHub token' });
     });
 
-    test('IQ-6: issuekit is a build tool', () => {
+    test('IIQM-6: issuekit is a build tool', () => {
         assert.ok((BUILD_TOOLS as readonly string[]).includes('issuekit'));
         const { root } = workspace(PENDING);
         const platform = 'linux-x64';

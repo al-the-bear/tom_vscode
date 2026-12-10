@@ -44,7 +44,7 @@ const NIGHT = [
 const SOURCE: AnswerPromptSource = { id: 'ans-1', title: 'Night decision: cache', answer: NIGHT, quest: 'q1', run: 'chg1', todo: 'abc1_akya-cache' };
 
 describe('answer prompts', () => {
-    test('AP-1: the question blocks of an answer', () => {
+    test('ANPR-1: the question blocks of an answer', () => {
         const blocks = answerQuestionBlocks(NIGHT);
         assert.deepEqual(blocks.map((b) => [b.id, b.topic, b.letter, b.answeredBy, b.recommended]), [
             ['ND-akya-1', 'cache key', 'b', 'night mode, agent', 'b'],
@@ -61,7 +61,7 @@ describe('answer prompts', () => {
         assert.equal(answerLetter('Because of x'), null);
     });
 
-    test('AP-2: the choices text', () => {
+    test('ANPR-2: the choices text', () => {
         const blocks = answerQuestionBlocks(NIGHT);
         assert.equal(
             choicesText(blocks, { 'ND-akya-1': { letter: 'a', text: 'renames\nare rare here' }, 'Q-3': { letter: 'B' }, 'ND-akßx-2': { letter: 'a' } }),
@@ -79,7 +79,7 @@ describe('answer prompts', () => {
         assert.equal(choicesText([], {}), '(the answer has no question blocks)');
     });
 
-    test('AP-3: the templates filled', () => {
+    test('ANPR-3: the templates filled', () => {
         const send = answerPromptText('send', SOURCE, { 'ND-akya-1': { letter: 'a' } }, '  Also check ${quest} paths.  ');
         assert.match(send, /^My response to your answer "Night decision: cache" \(run chg1, todo abc1_akya-cache\)\./);
         assert.match(send, /## My choices\n\n- ND-akya-1 \(cache key\): \(a\) — changed from your \(b\)\n- ND-akßx-2/);
@@ -97,13 +97,13 @@ describe('answer prompts', () => {
         assert.equal(answerPromptText('send', SOURCE, {}, '', '  '), answerPromptText('send', SOURCE, {}, '', ANSWER_TOOL_TEMPLATE_BODY), 'an empty body: the built-in one');
     });
 
-    test('AP-4: the posted picks are checked', () => {
+    test('ANPR-4: the posted picks are checked', () => {
         assert.deepEqual(normalisePicks({ A: { letter: 'B', text: 'x' }, B: { letter: 'bb' }, C: { text: '  ' }, D: 'x', E: { letter: 'c' } }), { A: { letter: 'b', text: 'x' }, E: { letter: 'c' } });
         assert.deepEqual(normalisePicks(null), {});
         assert.deepEqual(normalisePicks([1]), {});
     });
 
-    test('AP-5: the seeding adds both templates once', () => {
+    test('ANPR-5: the seeding adds both templates once', () => {
         const config: SeedableConfig = { anthropic: { userMessageTemplates: [] } };
         const changes = ensureSeededUserMessageTemplates(config, 'body');
         assert.ok(changes.includes('added "Answer: send my choices"'));

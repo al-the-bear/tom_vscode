@@ -70,12 +70,12 @@ const validate = async (input: object): Promise<Json> => JSON.parse(await valida
 const sources = (r: Json) => r.findings.map((f: Json) => `${f.source} ${f.path}`);
 
 describe('process creation tools', () => {
-    test('PW-1: a valid draft', async () => {
+    test('PWT-1: a valid draft', async () => {
         const r = JSON.parse(await withTiming('tomAi_validateProcess:typical', () => validateProcessImpl(deps, { yaml: VALID })));
         assert.deepEqual(r, { valid: true, id: 'idea_flow', kind: 'process', exists: false, findings: [] });
     });
 
-    test('PW-2: findings', async () => {
+    test('PWT-2: findings', async () => {
         assert.deepEqual(sources(await validate({ yaml: 'id: [unclosed' })), ['yaml ']);
         const noGate = await validate({ yaml: VALID.replace(/    gate:\n[\s\S]*$/, '') });
         assert.deepEqual([noGate.valid, noGate.findings], [true, []], 'a gate is optional');
@@ -112,7 +112,7 @@ describe('process creation tools', () => {
         assert.match((await validate({ file: '/elsewhere/x.process.yaml' })).findings[0].message, /outside the workspace/);
     });
 
-    test('PW-3: write', async () => {
+    test('PWT-3: write', async () => {
         const out = JSON.parse(await withTiming('tomAi_writeProcess:typical', () => writeProcessImpl(deps, { yaml: VALID, description: '# Idea to todos\n\nFrom an idea to a todo list.' })));
         assert.deepEqual(out, { ok: true, id: 'idea_flow', kind: 'process', replaced: false, files: ['_ai/processes/idea_flow/idea_flow.process.yaml', '_ai/processes/idea_flow/idea_flow.md'], openedInEditor: true });
         assert.deepEqual(opened, ['idea_flow']);
@@ -143,7 +143,7 @@ describe('process creation tools', () => {
         assert.match(JSON.parse(await writeProcessImpl(deps, { yaml: VALID, description: ' ' })).error, /`description` is required/);
     });
 
-    test('PW-4: registration and docs', () => {
+    test('PWT-4: registration and docs', () => {
         assert.equal(VALIDATE_PROCESS_TOOL.readOnly, true);
         assert.equal(WRITE_PROCESS_TOOL.readOnly, false);
         assert.equal(WRITE_PROCESS_TOOL.requiresApproval, true);

@@ -25,7 +25,7 @@ import { BUILTIN_RUN_QUEUE_SETTINGS, applyRunQueueKeys, runQueueSettingsToKeys }
 import { runsForDisplay, type RunActivityState } from '../runActivity.js';
 
 describe('standard runs and release lanes', () => {
-    test('SR-1: the reserved names', () => {
+    test('STRU-1: the reserved names', () => {
         assert.deepEqual([...STANDARD_RUNS], ['default', 'planning', 'quest-keeper', 'quest-master']);
         for (const name of STANDARD_RUNS) {
             assert.match(runNameError(name) ?? '', /is a standard run/, name);
@@ -41,7 +41,7 @@ describe('standard runs and release lanes', () => {
         assert.equal(runNameError('relay', {}), null, 'only the prefix rel- with its dash');
     });
 
-    test('SR-2: releaseRunName and its inverse', () => {
+    test('STRU-2: releaseRunName and its inverse', () => {
         assert.equal(releaseRunName('tom_uam', '1.1.0'), 'rel-tom_uam-1_1_0');
         assert.deepEqual(parseReleaseRunName('rel-tom_uam-1_1_0'), { product: 'tom_uam', version: '1.1.0' });
         assert.deepEqual(parseReleaseRunName(releaseRunName('web', '10.0.12')), { product: 'web', version: '10.0.12' });
@@ -53,7 +53,7 @@ describe('standard runs and release lanes', () => {
         assert.equal(isReleaseRun('planning'), false);
     });
 
-    test('SR-3: the lanes at start', () => {
+    test('STRU-3: the lanes at start', () => {
         const settings = new Map<string, { defaultRole?: string; workType?: Record<string, string> }>();
         const sessions = new Map<string, { mode: string; basedOn?: string }>();
         const roles = new Set(['todo_planner']);
@@ -101,7 +101,7 @@ describe('standard runs and release lanes', () => {
         assert.deepEqual(ensureStandardRunLanes(deps), { lanes: [], roles: [], sessions: [], workTypes: [], errors: [] }, 'nothing left to do');
     });
 
-    test('SR-4: hidden', () => {
+    test('STRU-4: hidden', () => {
         assert.deepEqual(STANDARD_RUNS.map(hiddenByDefault), [false, true, true, true]);
         assert.equal(isRunHidden('planning', undefined), true);
         assert.equal(isRunHidden('planning', false), false, 'the setting wins');
@@ -115,7 +115,7 @@ describe('standard runs and release lanes', () => {
         assert.equal(applyRunQueueKeys(s, { hidden: '' }).hidden, undefined, '"" back to the default');
     });
 
-    test('SR-5: the Runs list', () => {
+    test('STRU-5: the Runs list', () => {
         const run = (name: string, hidden = false, state: RunActivityState = 'idle'): { run: string; hidden?: true; state: RunActivityState } => ({ run: name, state, ...(hidden ? { hidden: true as const } : {}) });
         const runs = [
             run('default'), run('planning', true), run('quest-keeper', true, 'waiting for user'), run('quest-master', true),

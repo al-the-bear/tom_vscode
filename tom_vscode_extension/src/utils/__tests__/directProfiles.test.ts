@@ -44,7 +44,7 @@ const SDK_NOTES = '${file-CLAUDE-agent-sdk.md}';
 const TODO_PROFILES = ['sonnet-5-5-direct', 'opus-5-5-direct', 'fable-5-2-direct', 'haiku-5-5-direct'];
 
 describe('the direct and Local LLM profiles', () => {
-    test('DP-1: the hints file and the effort', () => {
+    test('DIPR-1: the hints file and the effort', () => {
         const withPrompt = PROFILES.filter((p) => ['direct', 'localLlm'].includes(transportOf(p) ?? '') && (p.systemPrompt ?? '').trim());
         assert.deepEqual(withPrompt.map((p) => p.id).sort(), [...TODO_PROFILES, 'local-direct', 'local-expand'].sort(), 'the direct and Local LLM profiles of the workspace config');
         for (const p of withPrompt) {
@@ -62,7 +62,7 @@ describe('the direct and Local LLM profiles', () => {
         }
     });
 
-    test('DP-2: the payload dump of a direct request', () => {
+    test('DIPR-2: the payload dump of a direct request', () => {
         const profile = PROFILES.find((p) => p.id === 'opus-5-5-direct')!;
         const configuration = { id: profile.configurationId, name: 'c', maxTokens: 64000, maxRounds: 10, ...CONFIGS.get(profile.configurationId!) };
         const systemPrompt = unescapePlaceholders(resolveVariables(profile.systemPrompt!, { values: { toolHistory: '' } }));

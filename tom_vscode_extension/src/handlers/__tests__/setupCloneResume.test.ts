@@ -171,7 +171,7 @@ const reposYaml = (o: { lib?: string } = {}): string => [
 const ROOT = seed('root', { 'repos.yaml': reposYaml(), 'AGENTS.md': '# My root\n', '.gitignore': '_ai\napps/\nthird/\n' });
 
 describe('Setup New Workspace Folder: Agent State, clone, resume', () => {
-    test('SC-1: the Agent State of a new root', async () => {
+    test('SCR-1: the Agent State of a new root', async () => {
         const ext = fakeExtension();
         // A clone of the Agent State repository: the template's _ai files left out.
         const root = dir('aiclone');
@@ -227,7 +227,7 @@ describe('Setup New Workspace Folder: Agent State, clone, resume', () => {
         assert.ok(fs.existsSync(path.join(root5, '_ai', 'roles', 'default', 'role.md')));
     });
 
-    test('SC-2: clone a workspace from its root repository', async () => {
+    test('SCR-2: clone a workspace from its root repository', async () => {
         const ext = fakeExtension();
         // Not into a folder that holds something.
         const busy = dir('busy');
@@ -268,7 +268,7 @@ describe('Setup New Workspace Folder: Agent State, clone, resume', () => {
         assert.equal(git(['status', '--porcelain'], root), '', 'the root clone is clean');
     });
 
-    test('SC-3: clone a workspace from a repos.yaml with the template', async () => {
+    test('SCR-3: clone a workspace from a repos.yaml with the template', async () => {
         const ext = fakeExtension();
         const list = path.join(dir('list'), 'repos.yaml');
         put(list, reposYaml());
@@ -283,7 +283,7 @@ describe('Setup New Workspace Folder: Agent State, clone, resume', () => {
         assert.deepEqual(out.quests, []);
     });
 
-    test('SC-4: continuing an interrupted setup', async () => {
+    test('SCR-4: continuing an interrupted setup', async () => {
         const ext = fakeExtension();
         // The list names a repository that is not there yet: the clone fails at it.
         const missing = path.join(SANDBOX, 'remotes', 'lib-later.git');
@@ -352,7 +352,7 @@ describe('Setup New Workspace Folder: Agent State, clone, resume', () => {
         assert.equal(realpath(path.join(half, 'apps', '_ai')), realpath(path.join(half, '_ai')));
     });
 
-    test('SC-5: the pieces and the VS Code dialogs', async () => {
+    test('SCR-5: the pieces and the VS Code dialogs', async () => {
         const m = parseReposYaml([
             'version: 1', 'repos:',
             '  - {path: a, url: u, kind: code, branch: main}',

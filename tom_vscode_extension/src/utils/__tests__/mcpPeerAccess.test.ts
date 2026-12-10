@@ -39,7 +39,7 @@ import { getMcpServerSettings } from '../sendToChatConfig.js';
 const VPN = ['10.77.0.0/16'];
 
 describe('MCP keyless access', () => {
-    test('PA-1: trusted peers', () => {
+    test('MPA-1: trusted peers', () => {
         for (const a of ['127.0.0.1', '127.8.9.10', '::1', '::ffff:127.0.0.1']) {
             assert.equal(isTrustedMcpPeer(a), true, a);
             assert.equal(isTrustedMcpPeer(a, VPN), true, `${a} with networks`);
@@ -58,7 +58,7 @@ describe('MCP keyless access', () => {
         assert.equal(isTrustedMcpPeer('10.77.0.7', ['10.77.0.0/40', 'nonsense']), false, 'invalid entries match nothing');
     });
 
-    test('PA-2: admission', () => {
+    test('MPA-2: admission', () => {
         assert.deepEqual(mcpRequestAdmission({ authenticated: true, remoteAddress: '192.168.1.20' }), { admitted: true });
         assert.deepEqual(mcpRequestAdmission({ authenticated: false, remoteAddress: '127.0.0.1' }), { admitted: true });
         assert.deepEqual(mcpRequestAdmission({ authenticated: false, remoteAddress: '10.77.0.9', keylessNetworks: VPN }), { admitted: true });
@@ -72,7 +72,7 @@ describe('MCP keyless access', () => {
         assert.match(noKey.admitted ? '' : noKey.reason, /mcpServer\.apiKeyEnv/, 'without a configured key, says to configure one');
     });
 
-    test('PA-3: over HTTP', async () => {
+    test('MPA-3: over HTTP', async () => {
         let built = 0;
         const deps = {
             resolveTools: () => { built++; return []; },
@@ -97,7 +97,7 @@ describe('MCP keyless access', () => {
         } finally { await open.close(); }
     });
 
-    test('PA-4: the starter wires it', () => {
+    test('MPA-4: the starter wires it', () => {
         const src = readFileSync(join(__dirname, '..', '..', '..', 'src', 'handlers', 'mcpServer-handler.ts'), 'utf-8');
         assert.match(src, /admit: \(bearer, remoteAddress\) => admitMcpRequest\(settings, bearer, remoteAddress, log\)/);
         const log: string[] = [];
@@ -109,7 +109,7 @@ describe('MCP keyless access', () => {
         assert.deepEqual(admitMcpRequest(settings, 'k1', '10.78.3.4', () => undefined, { TOM_MCP_KEY: 'k1' }), { admitted: true }, 'with the key from anywhere');
     });
 
-    test('PA-5: the settings and the parser', () => {
+    test('MPA-5: the settings and the parser', () => {
         assert.deepEqual(getMcpServerSettings(undefined).keylessNetworks, [], 'none by default: this machine only');
         assert.deepEqual(getMcpServerSettings({}, { keylessNetworks: [' 10.77.0.0/16 ', 7 as never, ''] }).keylessNetworks, ['10.77.0.0/16'], 'the configuration\'s');
         assert.deepEqual(getMcpServerSettings({ keylessNetworks: ['192.168.5.0/24'] }, { keylessNetworks: VPN }).keylessNetworks, ['192.168.5.0/24'], 'a quest\'s own replaces it');

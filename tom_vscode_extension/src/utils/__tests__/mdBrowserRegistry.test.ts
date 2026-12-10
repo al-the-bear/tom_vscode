@@ -25,7 +25,7 @@ import { join } from 'node:path';
 import { MdBrowserRegistry } from '../mdBrowserRegistry';
 
 describe('MD Browser registry', () => {
-    test('MR-1: register, update, unregister', () => {
+    test('MBR-1: register, update, unregister', () => {
         const r = new MdBrowserRegistry();
         const id = r.register({ filePath: '/w/doc/a.md', liveMode: false, viewColumn: 1, active: true, visible: true });
         assert.match(id, /^mdb-\d+$/);
@@ -41,7 +41,7 @@ describe('MD Browser registry', () => {
         assert.equal(r.entries().length, 0);
     });
 
-    test('MR-2: titles name their file', () => {
+    test('MBR-2: titles name their file', () => {
         const r = new MdBrowserRegistry();
         const a = r.register({ filePath: '/w/spec/02_Deepening/blueprint.md', liveMode: false });
         assert.equal(r.titleOf(a), 'MD: blueprint.md');
@@ -56,7 +56,7 @@ describe('MD Browser registry', () => {
         assert.equal(r.titleOf(d), 'MD: blueprint.md', 'the same file twice needs no folder');
     });
 
-    test('MR-3: tabs match by column and label', () => {
+    test('MBR-3: tabs match by column and label', () => {
         const r = new MdBrowserRegistry();
         const a = r.register({ filePath: '/w/x/a.md', liveMode: false, viewColumn: 1 });
         const b = r.register({ filePath: '/w/y/a.md', liveMode: false, viewColumn: 2 });
@@ -70,7 +70,7 @@ describe('MD Browser registry', () => {
         assert.deepEqual(matched.map((m) => m?.panelId), [b, a, a2, undefined]);
     });
 
-    test('MR-4: workspace-relative and absolute paths', () => {
+    test('MBR-4: workspace-relative and absolute paths', () => {
         const r = new MdBrowserRegistry();
         r.register({ filePath: '/w/doc/a.md', liveMode: true, viewColumn: 1 });
         const [p] = r.list('/w');
@@ -80,7 +80,7 @@ describe('MD Browser registry', () => {
         assert.equal(r.list('/elsewhere')[0].file, '/w/doc/a.md', 'outside the workspace: the absolute path');
     });
 
-    test('MR-6: a tab restored after a reload and not shown yet is a dormant panel with its file', () => {
+    test('MBR-6: a tab restored after a reload and not shown yet is a dormant panel with its file', () => {
         const r = new MdBrowserRegistry();
         const live = r.register({ filePath: '/w/x/doc.md', liveMode: false, viewColumn: 1 });
         const d = r.registerDormant({ label: 'MD: doc.md (y)', viewColumn: 2, filePath: '/w/y/doc.md', liveMode: false });
@@ -98,7 +98,7 @@ describe('MD Browser registry', () => {
         assert.deepEqual(r.entries().map((e) => e.panelId), [live, u]);
     });
 
-    test('MR-5: the handler and the webview are wired', () => {
+    test('MBR-5: the handler and the webview are wired', () => {
         const src = (...p: string[]) => readFileSync(join(__dirname, '..', '..', '..', ...p), 'utf-8');
         const handler = src('src', 'handlers', 'markdownBrowser-handler.ts');
         assert.match(handler, /mdBrowserRegistry\.register\(/);
@@ -110,7 +110,7 @@ describe('MD Browser registry', () => {
         assert.match(webview, /type: 'editState'/);
     });
 
-    test('MR-7: tabs restored after a reload are registered, revived, closed and remembered', () => {
+    test('MBR-7: tabs restored after a reload are registered, revived, closed and remembered', () => {
         const src = (...p: string[]) => readFileSync(join(__dirname, '..', '..', '..', ...p), 'utf-8');
         const handler = src('src', 'handlers', 'markdownBrowser-handler.ts');
         assert.match(handler, /MD_BROWSER_RECORDS_KEY/, 'the open tabs are remembered in the workspace state');

@@ -136,7 +136,7 @@ const keyOf = (title: string): string => [...(lastState().answers ?? []), ...las
 const TODO = { id: 'x1_akss-follow-up', title: 'Follow up', description: 'Do the follow-up.\n\nDONE WHEN: done.', status: 'decision-needed', priority: 'high', tags: ['a', 'b'], decisions: [{ summary: 'Which way', decision_needed: 'Which way? (a) left (b) right' }] };
 
 describe('the Q&A page', () => {
-    test('QA-1: the live tool stores, journals, notifies and opens the page', async () => {
+    test('QAPA-1: the live tool stores, journals, notifies and opens the page', async () => {
         const dir = answersDir()!;
         assert.ok(dir.startsWith(path.join(GS, 'answers')), 'the store is in global storage');
         const r = await answer({ title: 'Why is it slow?', answer: 'Because of **x**.\n\n## Detail\n\n```\ncode\n```', question: 'Why is the build slow?', suggestedPrompts: [{ label: 'Next', text: 'Do the next step' }], suggestedTodos: [{ todo: { ...TODO } }] });
@@ -178,7 +178,7 @@ describe('the Q&A page', () => {
         assert.equal(blocks().length, 1);
     });
 
-    test('QA-2: the stored answer in the Answers tab and the store\'s actions', async () => {
+    test('QAPA-2: the stored answer in the Answers tab and the store\'s actions', async () => {
         const dir = answersDir()!;
         const first = readAnswers(dir)[0];
         await send({ type: 'ready' });
@@ -220,7 +220,7 @@ describe('the Q&A page', () => {
         assert.equal(readAnswers(dir).length, 2, 'cancelled: nothing deleted');
     });
 
-    test('QA-3: Add todo and Copy', async () => {
+    test('QAPA-3: Add todo and Copy', async () => {
         const dir = answersDir()!;
         const first = readAnswers(dir).find((a) => a.title === 'Why is it slow?')!;
         await send({ type: 'copyPrompt', id: first.id, index: 0 });
@@ -248,7 +248,7 @@ describe('the Q&A page', () => {
         warningAnswer = undefined;
     });
 
-    test('QA-4: past the limit', async () => {
+    test('QAPA-4: past the limit', async () => {
         const dir = answersDir()!;
         const now = Date.parse('2026-11-19T10:00:00Z');
         for (let i = 0; i < 503; i++) {
@@ -267,7 +267,7 @@ describe('the Q&A page', () => {
         warningAnswer = undefined;
     });
 
-    test('QA-5: the writers', async () => {
+    test('QAPA-5: the writers', async () => {
         const before = blocks().length;
         // An ask, as the live tools journal it: the question when asked, the answer naming it.
         let clock = Date.parse('2026-11-25T10:00:00Z');
@@ -312,7 +312,7 @@ describe('the Q&A page', () => {
         assert.equal(fs.existsSync(path.join(QDIR, `decisions.${QUEST}.md`)), false);
     });
 
-    test('QA-6: the Questions tab, the filter, the counters', async () => {
+    test('QAPA-6: the Questions tab, the filter, the counters', async () => {
         // Another host's journal and a `questions.<quest>.md` (not read) of this quest; a journal of q2.
         appendQaBlocks(QDIR, QUEST, 'otherhost', [{ id: 'q-o1', kind: 'question', time: '2026-11-25T10:30:00.000Z', host: 'otherhost', title: 'From the other host', questions: ['There?'] }]);
         fs.writeFileSync(path.join(QDIR, `questions.${QUEST}.md`), '# Questions — q1\n\n## 2026-11-01T08:00:00.000Z — Old one\n\n- **Tool:** `tomAi_askUser`\n- **Run:** default\n- **Answered:** 2026-11-01T08:01:00.000Z via vscode, after 1m 0s\n\n### Answer\n\n> yes\n');
@@ -367,7 +367,7 @@ describe('the Q&A page', () => {
         assert.deepEqual(lastState().quests, [QUEST]);
     });
 
-    test('QA-7: the Decisions tab and answering in place', async () => {
+    test('QAPA-7: the Decisions tab and answering in place', async () => {
         const file = path.join(QDIR, `todos.${QUEST}.todo.yaml`);
         fs.writeFileSync(file, [
             `quest: ${QUEST}`,
@@ -449,7 +449,7 @@ describe('the Q&A page', () => {
         await send({ type: 'tab', tab: 'questions' });
     });
 
-    test('QA-8: the command and where the page opens from', () => {
+    test('QAPA-8: the command and where the page opens from', () => {
         assert.equal(SHOW_QA_COMMAND, 'tomAi.showQuestionsAndAnswers');
         assert.equal(SHOW_ANSWERS_COMMAND, 'tomAi.showAnswers', 'the earlier id, kept as an alias');
         const pkg = JSON.parse(fs.readFileSync(path.join(EXT, 'package.json'), 'utf8'));
@@ -470,7 +470,7 @@ describe('the Q&A page', () => {
         assert.equal(panels().length, 1, 'one Q&A page: shown again, not opened twice');
         assert.equal(lastState().tab, 'decisions');
     });
-    test('QA-9: an answer\'s question blocks, Send prompt and Give me more details', async () => {
+    test('QAPA-9: an answer\'s question blocks, Send prompt and Give me more details', async () => {
         const NIGHT = '> **❓ ND-akya-1 — cache key:** Which key?\n> - (a) the path\n> - **(b)** the hash\n> **Answer (night mode, agent):** (b) — took the hash';
         const r = await answer({ title: 'Night decision: cache', answer: `Done.\n\n${NIGHT}` });
         assert.equal(r.ok, true, JSON.stringify(r));
@@ -517,7 +517,7 @@ describe('the Q&A page', () => {
             await send({ type: 'filter', filter: { scope: 'current', selected: [] } });
         }
     });
-    test('QA-10: an ask open in another window, answered from the editor', async () => {
+    test('QAPA-10: an ask open in another window, answered from the editor', async () => {
         const dir = path.join(SANDBOX, 'windows');
         // The asking window publishes its open asks (as a running window does).
         configureWindowRequests(dir, 'w2');
@@ -561,7 +561,7 @@ describe('the Q&A page', () => {
             configureWindowRequests(undefined, undefined);
         }
     });
-    test('QA-12: an ask and a decision of another quest', async () => {
+    test('QAPA-12: an ask and a decision of another quest', async () => {
         const dir = path.join(SANDBOX, 'windows-12');
         configureWindowRequests(dir, 'w9');
         publishInteractions([{ id: 'ask-q2', kind: 'question', run: 'r9', createdAt: Date.now() - 500, title: 'Other quest asks', data: { requestId: 'ask-q2', questions: ['Go?'] } }] as Json);
@@ -607,7 +607,7 @@ describe('the Q&A page', () => {
         }
     });
 
-    test('QA-11: the old editors\' commands open the matching tab', async () => {
+    test('QAPA-11: the old editors\' commands open the matching tab', async () => {
         const { userInteractions } = await import('../../services/userInteractions.js');
         const { showUserInteractions, showInteractionOfItem, userInteractionPanelOpen } = await import('../userInteractionPanel.js');
         const got: Json[] = [];
@@ -639,7 +639,7 @@ describe('the Q&A page', () => {
         }
     });
 
-    test('QA-13: an answer always brings the page forward on it', async () => {
+    test('QAPA-13: an answer always brings the page forward on it', async () => {
         const { disposeToolLogChannel } = await import('../../utils/toolLog.js');
         const { showStoredAnswer } = await import('../qaPanel-handler.js');
         const lines: string[] = [];
@@ -693,7 +693,7 @@ describe('the Q&A page', () => {
         }
     });
 
-    test('QA-14: Delete read and Delete all of the Questions tab', async () => {
+    test('QAPA-14: Delete read and Delete all of the Questions tab', async () => {
         const Q2 = path.join(WS, '_ai', 'quests', 'q2');
         appendQaBlocks(Q2, 'q2', HOST, [
             { id: 'q-a1', kind: 'question', time: '2026-11-20T09:00:00.000Z', host: HOST, title: 'Answered one', questions: ['Left?'] },
@@ -741,7 +741,7 @@ describe('the Q&A page', () => {
         }
     });
 
-    test('QA-15: Skip, a queue held on a skipped todo, and Delete todo in the Decisions tab', async () => {
+    test('QAPA-15: Skip, a queue held on a skipped todo, and Delete todo in the Decisions tab', async () => {
         const file = path.join(WS, '_ai', 'quests', 'q2', 'todos.q2.todo.yaml');
         fs.writeFileSync(file, [
             'quest: q2', 'todos:',

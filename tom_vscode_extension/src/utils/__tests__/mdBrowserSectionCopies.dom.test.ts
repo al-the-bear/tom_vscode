@@ -109,7 +109,7 @@ const AFTER = LINE('<a id="AFTER">');
 const SUMMARY = LINE('<a id="CSUM">');
 
 describe('MD Browser: section copies (@SameAs)', () => {
-    test('SC-1: the recognition', () => {
+    test('MBSC-1: the recognition', () => {
         const { w } = setup();
         const lines = TEXT.split('\n');
         assert.deepEqual(JSON.parse(JSON.stringify(w.mdbSectionCopies(lines))), [
@@ -131,7 +131,7 @@ describe('MD Browser: section copies (@SameAs)', () => {
         ]);
     });
 
-    test('SC-2: the copy is read-only, with its banner', async () => {
+    test('MBSC-2: the copy is read-only, with its banner', async () => {
         const { w, posted } = setup();
         w.document.getElementById('editModeBtn').click();
         show(w, TEXT);
@@ -160,7 +160,7 @@ describe('MD Browser: section copies (@SameAs)', () => {
         assert.equal(posted.filter((m) => m.type === 'reviewMark').length, 1, 'the holder\'s mark is');
     });
 
-    test('SC-3: the holder links to its copy', async () => {
+    test('MBSC-3: the holder links to its copy', async () => {
         const { w } = setup();
         show(w, TEXT);
         await sleep(20);
@@ -177,7 +177,7 @@ describe('MD Browser: section copies (@SameAs)', () => {
         assert.ok(w.document.getElementById('CSUM/CRIT'), 'the copy carries its qualified anchor');
     });
 
-    test('SC-4: Go to the holder, here and in another document', async () => {
+    test('MBSC-4: Go to the holder, here and in another document', async () => {
         const { w, posted } = setup();
         show(w, TEXT);
         await sleep(20);
@@ -193,7 +193,7 @@ describe('MD Browser: section copies (@SameAs)', () => {
         assert.deepEqual(nav.map((m) => m.href), ['links.qap.tomspecs.md#CRIT']);
     });
 
-    test('SC-5: Edit with the holder', async () => {
+    test('MBSC-5: Edit with the holder', async () => {
         const { w, posted } = setup();
         show(w, TEXT);
         await sleep(20);
@@ -225,7 +225,7 @@ describe('MD Browser: section copies (@SameAs)', () => {
         assert.equal(opened.value, holderBody);
     });
 
-    test('SC-6: the Unanswered navigation skips a copy\'s questions', async () => {
+    test('MBSC-6: the Unanswered navigation skips a copy\'s questions', async () => {
         const { w } = setup();
         show(w, TEXT);
         await sleep(20);

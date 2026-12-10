@@ -52,7 +52,7 @@ function fakeDeps(o: FakeOptions = {}): RunOpenDeps & { log: string[] } {
 }
 
 describe('the RUNS chip opens its run', () => {
-    test('OR-1: the plan', () => {
+    test('RUOP-1: the plan', () => {
         assert.equal(runOpenShowOf('waiting for user'), 'question');
         for (const s of ['waiting for event', 'waiting on task', 'running', 'paused', 'idle', 'interrupted']) { assert.equal(runOpenShowOf(s), 'queue', s); }
         const alive = (id: string): boolean => id === 'live';
@@ -63,7 +63,7 @@ describe('the RUNS chip opens its run', () => {
         assert.deepEqual(planRunOpen({ windowId: 'dead', run: 'r', state: 'idle' }, 'me', (w) => w, alive), { here: false, target: 'dead', show: 'queue', send: false });
     });
 
-    test('OR-2: a run of this window', async () => {
+    test('RUOP-2: a run of this window', async () => {
         const deps = fakeDeps();
         await openRunFromView({ windowId: 'me', run: 'chg1', state: 'waiting for user', quest: 'q' }, deps);
         assert.deepEqual(deps.log, ['select chg1', 'question chg1'], 'no window switch, no request');
@@ -75,7 +75,7 @@ describe('the RUNS chip opens its run', () => {
         assert.deepEqual(deps.log, ['notice RUNS: the quest has no run "nope"']);
     });
 
-    test('OR-3: another window, and the fallback without a live window', async () => {
+    test('RUOP-3: another window, and the fallback without a live window', async () => {
         const live = fakeDeps({ alive: ['w2'] });
         await openRunFromView({ windowId: 'w2', run: 'chg2', state: 'running', quest: 'q2' }, live);
         assert.deepEqual(live.log, ['send w2 chg2 queue', 'bring w2']);
@@ -97,7 +97,7 @@ describe('the RUNS chip opens its run', () => {
         assert.deepEqual(stuck.log, ['send w6 chg2 queue', 'bring w6', 'notice Run chg2 is selected in its window (q6); switch to that window.']);
     });
 
-    test('OR-4: the openRun request through the channel', () => {
+    test('RUOP-4: the openRun request through the channel', () => {
         configureWindowRequests(SANDBOX, 'runs-view');
         assert.equal(sendWindowRequest('target', { type: 'openRun', run: 'chg1', show: 'question' }), true);
         assert.equal(sendWindowRequest('target', { type: 'openRun', run: 'chg2', show: 'queue' }), true);

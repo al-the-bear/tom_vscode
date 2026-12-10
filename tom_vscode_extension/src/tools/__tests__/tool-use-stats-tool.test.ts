@@ -29,7 +29,7 @@ const deps = (records: ToolUseRecord[] | null = RECORDS): ToolUseStatsDeps => ({
 const call = async (input: any, d = deps()): Promise<any> => JSON.parse(await withTiming('tomAi_getToolUseStats:typical', async () => getToolUseStatsImpl(d, input)));
 
 describe('tomAi_getToolUseStats', () => {
-    test('TT-1: the arguments', async () => {
+    test('TUST-1: the arguments', async () => {
         const all = await call({});
         assert.equal(all.ok, true);
         assert.deepEqual(all.tools.map((t: { tool: string }) => t.tool), ['tomAi_runCommand', 'tomAi_readFile', 'tomAi_listQueue'], 'total time first');
@@ -48,7 +48,7 @@ describe('tomAi_getToolUseStats', () => {
         assert.deepEqual(await call({}, deps(null)), { ok: false, error: 'The tool-use store is not available in this window.' });
     });
 
-    test('TT-2: the tool', () => {
+    test('TUST-2: the tool', () => {
         assert.equal(TOOL_USE_STATS_TOOL.name, 'tomAi_getToolUseStats');
         assert.equal(TOOL_USE_STATS_TOOL.readOnly, true);
         assert.ok(TOOL_USE_STATS_DESCRIPTION.length <= 1250);

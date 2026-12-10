@@ -66,7 +66,7 @@ beforeEach(() => {
 });
 
 describe('quest memory in the quest folder', () => {
-    test('QM-1: the folder', () => {
+    test('QUMESE-1: the folder', () => {
         assert.equal(svc.scopeFolder('quest', QUEST), memoryDir());
         assert.equal(svc.filePath('quest', 'facts.md', QUEST), path.join(memoryDir(), 'facts.md'));
         assert.equal(fs.existsSync(memoryDir()), false, 'naming the folder does not create it');
@@ -90,7 +90,7 @@ describe('quest memory in the quest folder', () => {
         assert.throws(() => svc.filePath('quest', '../outside.md', QUEST), /Invalid memory file path/);
     });
 
-    test('QM-2: the extraction writes candidates', () => {
+    test('QUMESE-2: the extraction writes candidates', () => {
         svc.write('quest', 'facts.md', 'Curated before.\n', QUEST);
         const written = svc.addCandidates('- The build runs on mbp.\n- Tests use node:test.', { session: 'walk@aifmt-3', targetFile: 'facts.md' }, QUEST);
         assert.equal(written, OWN);
@@ -130,7 +130,7 @@ describe('quest memory in the quest folder', () => {
         assert.deepEqual(svc.candidatesFor('facts-gemma4.md', QUEST).map((e) => parseCandidateText(e.text).text), ['A gemma fact.']);
     });
 
-    test('QM-3: ${existingMemory} is the curated file, then the candidates meant for it', () => {
+    test('QUMESE-3: ${existingMemory} is the curated file, then the candidates meant for it', () => {
         assert.equal(svc.existingMemoryForExtraction('facts.md', QUEST), '', 'nothing known yet');
         svc.write('quest', 'facts.md', '- 2026-05-01T00:00:00Z [mbp] Curated fact.\n', QUEST);
         put(path.join(memoryDir(), OWN), [
@@ -151,7 +151,7 @@ describe('quest memory in the quest folder', () => {
             'no curated file yet: the candidates alone');
     });
 
-    test('QM-4: the injection', () => {
+    test('QUMESE-4: the injection', () => {
         put(path.join(memoryDir(), 'facts.md'), 'older curated\n', 1000);
         put(path.join(memoryDir(), 'decisions.md'), 'newer curated\n', 2000);
         put(path.join(memoryDir(), 'facts-gemma4.md'), 'gemma curated\n', 500);
@@ -197,7 +197,7 @@ describe('quest memory in the quest folder', () => {
         assert.deepEqual(svc.injectForSystemPrompt(3000, 'quest_without_memory'), { text: '', tokens: 0, included: [] });
     });
 
-    test('QM-5: `_ai/memory/` is not read', () => {
+    test('QUMESE-5: `_ai/memory/` is not read', () => {
         put(path.join(memoryDir(), 'facts.md'), 'new place fact\n', 1000);
         put(path.join(oldDir('chat'), 'facts.md'), 'old chat fact\n', 100);
         put(path.join(oldDir('default@default'), 'facts.md'), 'old default fact\n', 300);
@@ -211,7 +211,7 @@ describe('quest memory in the quest folder', () => {
         assert.deepEqual(tree(path.join(root, '_ai', 'memory')), before, 'writes go to the quest folder');
     });
 
-    test('QM-6: remember and forget write the quest folder\'s curated files', () => {
+    test('QUMESE-6: remember and forget write the quest folder\'s curated files', () => {
         const handler = AnthropicHandler.instance as unknown as {
             applyKeywordTriggers(userText: string, questId?: string): { cleaned: string; applied: string[] };
         };
@@ -233,7 +233,7 @@ describe('quest memory in the quest folder', () => {
         assert.equal(fs.readFileSync(path.join(memoryDir(), OTHER), 'utf-8'), otherBody, 'another host\'s candidates file is that host\'s to write');
     });
 
-    test('QM-7: the memory placeholder', () => {
+    test('QUMESE-7: the memory placeholder', () => {
         put(path.join(memoryDir(), 'facts.md'), 'new place fact\n', 1000);
         put(path.join(oldDir('default@default'), 'facts.md'), 'old default fact\n', 300);
         const block = resolveVariables('${memory}', { values: { quest: QUEST }, includeEditor: false });
@@ -241,7 +241,7 @@ describe('quest memory in the quest folder', () => {
         assert.equal(resolveVariables('${memory-quest}', { values: { quest: QUEST }, includeEditor: false }), block);
     });
 
-    test('QM-8: the candidates file under the host slug', () => {
+    test('QUMESE-8: the candidates file under the host slug', () => {
         assert.equal(svc.candidatesFile(), `candidates.${hostSlugOf()}.md`);
         const old = 'candidates.Old-Host.example.org.md';
         const oldBody = '- 2026-01-01T00:00:00.000Z [Old-Host] {session=chat file=facts.md} An old candidate.\n';

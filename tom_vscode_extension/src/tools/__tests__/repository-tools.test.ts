@@ -97,7 +97,7 @@ fs.writeFileSync(path.join(ROOT, 'repos.yaml'), REPOS_YAML);
 for (const dir of ['ws/agent/tom_ai/core', 'ws/agent/tom_ai/xternal/dcli', '_ai']) { fs.mkdirSync(path.join(ROOT, dir), { recursive: true }); }
 
 describe('tomAi_listRepositories', () => {
-    test('LR-1: every repository with its fields', async () => {
+    test('RETO-1: every repository with its fields', async () => {
         const r = await run({});
         assert.equal(r.ok, true);
         assert.equal(r.root, ROOT);
@@ -120,7 +120,7 @@ describe('tomAi_listRepositories', () => {
         assert.equal('projects' in r.repositories[0], false, 'no projects unless asked');
     });
 
-    test('LR-2: the kind and under filters', async () => {
+    test('RETO-2: the kind and under filters', async () => {
         assert.deepEqual((await run({ kind: 'code' }, undefined, 'kind')).repositories.map((e: { name: string }) => e.name), ['agent', 'core', 'corelib']);
         assert.equal((await run({ kind: 'upstream' })).count, 1);
         assert.equal((await run({ kind: 'binaries' })).count, 0);
@@ -140,7 +140,7 @@ describe('tomAi_listRepositories', () => {
         assert.equal(deepestContaining('top', ['ws']), undefined);
     });
 
-    test('LR-3: the projects inside each repository', async () => {
+    test('RETO-3: the projects inside each repository', async () => {
         const r = await run({ includeProjects: true }, undefined, 'projects');
         const byPath = Object.fromEntries(r.repositories.map((e: { path: string; projects: string[] }) => [e.path, e.projects]));
         assert.deepEqual(byPath, {
@@ -160,7 +160,7 @@ describe('tomAi_listRepositories', () => {
         assert.equal(failed.count, 6);
     });
 
-    test('LR-4: no repos.yaml, no root, a broken file, a broken entry', async () => {
+    test('RETO-4: no repos.yaml, no root, a broken file, a broken entry', async () => {
         const missing = await run({}, source({ root: () => path.join(ROOT, 'nowhere') }), 'missing');
         assert.equal(missing.ok, false);
         assert.equal(missing.file, path.join(ROOT, 'nowhere', 'repos.yaml'));
@@ -178,7 +178,7 @@ describe('tomAi_listRepositories', () => {
         assert.deepEqual(partial.skipped, ['repos[1]: needs path, url and kind']);
     });
 
-    test('LR-5: the tool is registered, read-only, selectable, categorised and documented', async () => {
+    test('RETO-5: the tool is registered, read-only, selectable, categorised and documented', async () => {
         const { ALL_SHARED_TOOLS, READ_ONLY_TOOLS } = await import('../tool-executors.js');
         const { AVAILABLE_LLM_TOOLS } = await import('../../utils/constants.js');
         const { CATEGORY_MAP } = await import('../../utils/toolCategories.js');
@@ -192,14 +192,14 @@ describe('tomAi_listRepositories', () => {
         assert.match(doc, /### `tomAi_listRepositories`/, 'its own section');
     });
 
-    test('LR-6: the description', async () => {
+    test('RETO-6: the description', async () => {
         const r = await run({ kind: 'fork' });
         assert.equal(r.repositories[0].description, 'Our fork of dcli: the shell library.');
         assert.equal('description' in (await run({ kind: 'ai' })).repositories[0], false, 'absent when the entry has none');
         assert.match(LIST_REPOSITORIES_TOOL_DEF.description, /description\?/);
     });
 
-    test('LR-7: tomAi_getWorkspaceInfo include repos', async () => {
+    test('RETO-7: tomAi_getWorkspaceInfo include repos', async () => {
         const snapshot = async () => ({ workspaceName: 'w', workspaceFile: null, workspaceFolders: [], questId: 'q', projects: [], projectsSource: null, git: null }) as never;
         const extras = (src: RepositorySource) => ({ layout: () => null, workspaceFolders: () => null, quests: () => [], repos: () => workspaceRepos(src) });
         const info = async (src: RepositorySource, include = ['repos']) => JSON.parse(await getWorkspaceInfoImpl({ source: { snapshot }, extras: extras(src) }, { include, includeGit: false }));
@@ -286,7 +286,7 @@ function treeSource(failing: Record<string, ProjectListing> = {}, listed: string
 }
 
 describe('tomAi_listRepositories: nested buildkit workspaces', () => {
-    test('LR-8: a nested workspace\'s projects land in their repositories', async () => {
+    test('RETO-8: a nested workspace\'s projects land in their repositories', async () => {
         assert.deepEqual(findNestedWorkspaceRoots(TREE).map(relOf), ['loose', 'ws/agent', 'ws/agent/tom_ai/deep', 'ws/agent_testclone'],
             'every buildkit_master.yaml below the root, inside a nested one too; none in node_modules or a dot-folder');
         const listed: string[] = [];
@@ -302,7 +302,7 @@ describe('tomAi_listRepositories: nested buildkit workspaces', () => {
         assert.equal('projectsErrors' in r, false);
     });
 
-    test('LR-9: a failing listing is reported, the others still assign', async () => {
+    test('RETO-9: a failing listing is reported, the others still assign', async () => {
         const failed = await run({ includeProjects: true }, treeSource({ 'ws/agent/tom_ai/deep': { ok: false, error: 'buildkit failed in deep' } }), 'nested-failing');
         assert.equal(failed.ok, true);
         assert.deepEqual(failed.projectsErrors, [{ root: 'ws/agent/tom_ai/deep', error: 'buildkit failed in deep' }]);
@@ -322,7 +322,7 @@ describe('tomAi_listRepositories: nested buildkit workspaces', () => {
         assert.deepEqual(js.repositories.find((e: { path: string }) => e.path === 'ws/agent').projects, ['agent_tool']);
     });
 
-    test('LR-10: tomAi_listProjects and tomAi_getWorkspaceInfo list the nested workspaces too', async () => {
+    test('RETO-10: tomAi_listProjects and tomAi_getWorkspaceInfo list the nested workspaces too', async () => {
         const binary = path.join(TREE, 'bin', 'buildkit');
         fs.mkdirSync(path.dirname(binary), { recursive: true });
         fs.writeFileSync(binary, '');

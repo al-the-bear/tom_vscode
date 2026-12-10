@@ -33,7 +33,7 @@ function files(dir: string, ext: RegExp): string[] {
 }
 
 describe('activity-bar containers', () => {
-    test('SB-1: the nine containers and their views', () => {
+    test('SICO-1: the nine containers and their views', () => {
         const containers = pkg.contributes.viewsContainers.activitybar as Array<{ id: string; title: string; icon: string }>;
         assert.deepEqual(containers.map((c) => [c.id, c.title]), [
             ['tomAi-sidebar', '@TOM'], ['tomAi-ws-sidebar', '@TOM WS'], ['tomAi-vsc-sidebar', '@TOM VSC'], ['tomAi-info-sidebar', '@TOM INFO'],
@@ -63,7 +63,7 @@ describe('activity-bar containers', () => {
         }
     });
 
-    test('SB-2: moved views by their own ids, removed views gone', () => {
+    test('SICO-2: moved views by their own ids, removed views gone', () => {
         const src = files(join(ROOT, 'src'), /\.ts$/).map((f) => readFileSync(f, 'utf-8')).join('\n');
         const media = files(join(ROOT, 'media'), /\.(js|html|css)$/).map((f) => readFileSync(f, 'utf-8')).join('\n');
         for (const id of MOVED) { assert.ok(src.includes(`'${id}'`), `${id} is still registered by its id`); }
@@ -88,7 +88,7 @@ describe('activity-bar containers', () => {
         for (const id of REMOVED) { assert.ok(!minimal.includes(`'${id}'`), `minimal mode: ${id}`); }
     });
 
-    test('SB-3: a focus command per container with views', () => {
+    test('SICO-3: a focus command per container with views', () => {
         const declared = (pkg.contributes.commands as Array<{ command: string }>).map((c) => c.command);
         const ext = readFileSync(join(ROOT, 'src', 'extension.ts'), 'utf-8');
         for (const [cmd, container] of [['tomAi.tomSidebar.focus', 'tomAi-sidebar'], ['tomAi.tomWsSidebar.focus', 'tomAi-ws-sidebar'], ['tomAi.tomVscSidebar.focus', 'tomAi-vsc-sidebar'],
@@ -100,7 +100,7 @@ describe('activity-bar containers', () => {
         assert.equal((pkg.contributes.commands as Array<{ command: string; title: string }>).find((c) => c.command === 'tomAi.tomTodoSidebar.focus')!.title, '@T: Focus @TOM TODO');
     });
 
-    test('SB-4: the two QUEST TODOS instances', () => {
+    test('SICO-4: the two QUEST TODOS instances', () => {
         const sidebar = readFileSync(join(ROOT, 'src', 'handlers', 'sidebarNotes-handler.ts'), 'utf-8');
         assert.match(sidebar, /questTodosTodo: 'tomAi\.questTodosTodo'/);
         assert.match(sidebar, /registerGatedWebviewViewProvider\(VIEW_IDS\.questTodos, questTodosProvider/);

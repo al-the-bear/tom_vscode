@@ -25,14 +25,14 @@ const FILE = path.join(SANDBOX, 'history', 'host', 'sessions', 'default@chg1', '
 const OTHER = path.join(SANDBOX, 'history', 'host', 'sessions', 'other', 'session-todos.todo.yaml');
 
 describe('prompt todos', () => {
-    test('PT-1: the id', () => {
+    test('PROMPTTO-1: the id', () => {
         const id = promptTodoId('Q_1765/AbC', NOW);
         assert.match(id, /^prompt_[a-zäñößü]{4}-q-1765-abc$/);
         assert.equal(isPromptTodoId(id), true);
         assert.equal(isPromptTodoId('x1_abcd-thing'), false);
     });
 
-    test('PT-2: created in the session todo list and found again', () => {
+    test('PROMPTTO-2: created in the session todo list and found again', () => {
         fs.mkdirSync(path.dirname(OTHER), { recursive: true });
         fs.writeFileSync(OTHER, 'todos:\n  - id: wt-1\n    title: a step\n    status: pending\n');
         const id = promptTodoId('item-1', NOW);
@@ -50,14 +50,14 @@ describe('prompt todos', () => {
         assert.equal(findPromptTodo([OTHER, FILE], 'prompt_none'), undefined);
     });
 
-    test('PT-3: the process position written', () => {
+    test('PROMPTTO-3: the process position written', () => {
         const id = promptTodoId('item-1', NOW);
         writePromptTodoEntries(FILE, id, [{ process: 'prompt_qa', run: 'chg1', position: { phase: 'check' }, status: 'running' }]);
         assert.deepEqual(findPromptTodo([FILE], id)?.todo.processes, [{ process: 'prompt_qa', run: 'chg1', position: { phase: 'check' }, status: 'running' }]);
         assert.throws(() => writePromptTodoEntries(FILE, 'prompt_none', []), /no prompt todo/);
     });
 
-    test('PT-4: erased', () => {
+    test('PROMPTTO-4: erased', () => {
         const id = promptTodoId('item-1', NOW);
         assert.equal(erasePromptTodo(FILE, id), true);
         assert.equal(findPromptTodo([FILE], id), undefined);

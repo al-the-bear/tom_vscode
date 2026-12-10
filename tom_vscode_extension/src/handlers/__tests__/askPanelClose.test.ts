@@ -57,7 +57,7 @@ const pendingId = (): string => AskUserRegistry.instance.getPending()!.requestId
 const tick = () => new Promise((r) => setTimeout(r, 5));
 
 describe('questions leave the user-input panel when they are resolved', () => {
-    test('PC-1: answered in the panel', async () => {
+    test('ASPACL-1: answered in the panel', async () => {
         const call = ASK_USER_LIVE_TOOL.execute({ questions: ['Which?'] });
         await tick();
         assert.deepEqual(openQuestionIds(), [pendingId()]);
@@ -68,7 +68,7 @@ describe('questions leave the user-input panel when they are resolved', () => {
         assert.deepEqual(openQuestionIds(), []);
     });
 
-    test('PC-2: the prompt that asked ends first', async () => {
+    test('ASPACL-2: the prompt that asked ends first', async () => {
         let answer: string | undefined;
         const send = runAsAskOwner(async () => {
             assert.equal(hasAskOwner(), true);
@@ -96,7 +96,7 @@ describe('questions leave the user-input panel when they are resolved', () => {
         assert.equal(AskUserRegistry.instance.hasPending(), false);
     });
 
-    test('PC-3: the Agent SDK route with choices', async () => {
+    test('ASPACL-3: the Agent SDK route with choices', async () => {
         const call = askUserWithChoices({ questions: ['[Flow] Next?'], choices: [{ id: 'ok', label: 'OK', kind: 'answer' }] });
         await tick();
         uiPanel().webview.__receive({ type: 'choice', requestId: pendingId(), choiceId: 'gone' });
@@ -113,7 +113,7 @@ describe('questions leave the user-input panel when they are resolved', () => {
         assert.deepEqual(openQuestionIds(), []);
     });
 
-    test('PC-4: an answer to a question no longer open', async () => {
+    test('ASPACL-4: an answer to a question no longer open', async () => {
         const call = ASK_USER_LIVE_TOOL.execute({ questions: ['Which?'] });
         await tick();
         const id = pendingId();
@@ -125,7 +125,7 @@ describe('questions leave the user-input panel when they are resolved', () => {
         assert.ok(stubbed.spies.byMethod('window.showInformationMessage').some((c) => /already closed/.test(String(c.args[0]))));
     });
 
-    test('PC-5: the MD Browser ask', async () => {
+    test('ASPACL-5: the MD Browser ask', async () => {
         const cleared: string[] = [];
         const closed: string[] = [];
         const deps: AskInMdBrowserDeps = {
@@ -163,7 +163,7 @@ describe('questions leave the user-input panel when they are resolved', () => {
         await outside;
     });
 
-    test('PC-6: the wiring', () => {
+    test('ASPACL-6: the wiring', () => {
         const src = (...p: string[]): string => fs.readFileSync(path.join(EXT, 'src', ...p), 'utf8');
         // The send owns its asks — run in its session's tool trail (qr5), an isolated send in its caller's.
         assert.match(src('handlers', 'anthropic-handler.ts'), /async sendMessage\(options: AnthropicSendOptions\): Promise<AnthropicSendResult> \{\s*const owned = \(\): Promise<AnthropicSendResult> =>\s*runAsAskOwner\(\(\) => runAsCommandOwner\(randomUUID\(\), \(\) => this\.sendMessageOwned\(options\)\), options\.cancellationToken\);\s*try \{\s*(\/\/[^\n]*\n\s*)?return await \(options\.isolated \? owned\(\) : runWithToolTrail\([^;]*, owned\)\);/);
@@ -174,7 +174,7 @@ describe('questions leave the user-input panel when they are resolved', () => {
         assert.match(md, /ask\.unregisterOwner = registerAskCancel\(\(\) => \{ if \(this\.asks\.get\(ask\.run \?\? 'default'\) === ask\) \{ this\.finish\('cancel', undefined, ask\); \} \}\);/);
     });
 
-    test('PC-7: one open question per process run', async () => {
+    test('ASPACL-7: one open question per process run', async () => {
         const inRun = (run: string, questions: string[]): Promise<string> => runAsQueueItem(`item-${run}`, () => ASK_USER_LIVE_TOOL.execute({ questions }), run);
         const a = inRun('alpha', ['A?']);
         const b = inRun('beta', ['B?']);

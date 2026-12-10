@@ -59,7 +59,7 @@ before(async () => { mod = await import('../../managers/chatVariablesStore.js');
 after(() => { reload(); stub.restore(); fs.rmSync(SANDBOX, { recursive: true, force: true }); });
 
 describe('custom chat variables survive a reload', () => {
-    it('CV-1: reload', () => {
+    it('CVP-1: reload', () => {
         const first = open('session-a');
         first.set('design', 'process_design', 'anthropic');
         first.set('design-mode', 'revise', 'anthropic');
@@ -72,7 +72,7 @@ describe('custom chat variables survive a reload', () => {
         assert.deepEqual(fs.readdirSync(dir()), [OWN], 'one file, the workspace\'s on this host, kept on close');
     });
 
-    it('CV-2: deleted only when deleted; a bulk write keeps the rest', () => {
+    it('CVP-2: deleted only when deleted; a bulk write keeps the rest', () => {
         const store = mod.ChatVariablesStore.instance;
         store.setCustomBulk({ TODO: '_ai/quests/q1/todos.q1.todo.yaml/a1_x' }, 'anthropic');
         assert.equal(store.getRaw('design'), 'process_design', 'the response values add, they do not replace');
@@ -82,7 +82,7 @@ describe('custom chat variables survive a reload', () => {
         assert.deepEqual(again.custom, { 'design': 'process_design', 'TODO': '_ai/quests/q1/todos.q1.todo.yaml/a1_x' });
     });
 
-    it('CV-3: starting from an older build\'s files', () => {
+    it('CVP-3: starting from an older build\'s files', () => {
         reload();
         fs.rmSync(dir(), { recursive: true, force: true });
         fs.mkdirSync(dir(), { recursive: true });
@@ -108,7 +108,7 @@ describe('custom chat variables survive a reload', () => {
         assert.deepEqual(open('session-e').custom, { 'design-mode': 'revise', 'fresh': '1' }, 'its own file from now on');
     });
 
-    it('CV-4: the file names', () => {
+    it('CVP-4: the file names', () => {
         assert.equal(mod.chatVariablesFileName('my ws.v2', 'mac.book'), 'my_ws_v2.mac_book.chatvariable.yaml');
         const uuid = 'f1ccbb4f-e37a-4965-8daf-dbfbbfc7c6931794337981249';
         assert.deepEqual(mod.legacyChatVariableFiles([
@@ -117,7 +117,7 @@ describe('custom chat variables survive a reload', () => {
         ], 'q1'), [`q1.${uuid}.chatvariable.yaml`, 'q1.window-1794337981249.chatvariable.yaml']);
     });
 
-    it('CV-5: a run\'s own variables survive a reload', () => {
+    it('CVP-5: a run\'s own variables survive a reload', () => {
         reload();
         const store = open('session-r1');
         store.set('design', 'default-value', 'user');

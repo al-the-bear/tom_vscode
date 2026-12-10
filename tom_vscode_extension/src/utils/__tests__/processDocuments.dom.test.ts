@@ -87,7 +87,7 @@ const EXISTING = new Set(['/ws/_ai/quests/q1/ideas/collab/collab.md']);
 const exists = (abs: string): boolean => EXISTING.has(abs);
 
 describe('the documents of a review step', () => {
-    test('PD-1: the definition', () => {
+    test('PRDO-1: the definition', () => {
         assert.deepEqual(validateProcessDefinition(IDEA).errors, [], 'on a step, a sub-step, a gate and a post-gate step');
         const bad = JSON.parse(JSON.stringify(IDEA));
         bad.phases[0].steps[1].documents = [{ label: 'no path' }, { path: 'a.md', label: 3 }, { path: 'b.md', where: 'x' }, 'c.md'];
@@ -110,7 +110,7 @@ describe('the documents of a review step', () => {
         assert.match(schema, /"documents": \{\n\s+"type": "array",[\s\S]*?"oneOf": \[[\s\S]*?"path"[\s\S]*?"paths"[\s\S]*?"fromVariable"/);
     });
 
-    test('PD-2: which documents', () => {
+    test('PRDO-2: which documents', () => {
         assert.deepEqual(positionDocuments(IDEA, at('review-initial')), [{ path: '${idea-document}', label: 'Working document' }]);
         assert.equal(positionDocuments(IDEA, at('iteration', 'review')).length, 2, 'the sub-step\'s own');
         assert.deepEqual(positionDocuments(IDEA, at('iteration', 'revise')), [{ path: '${idea-document}' }], 'else its step\'s');
@@ -120,7 +120,7 @@ describe('the documents of a review step', () => {
         assert.deepEqual(positionDocuments(IDEA, { ...at('review-initial'), completed: true }), []);
     });
 
-    test('PD-3: the paths', () => {
+    test('PRDO-3: the paths', () => {
         const state: ProcessState = { ...at('review-initial'), inputs: { folder: 'specs/change-7' }, outputs: { report: 'specs/change-7/report.txt' } };
         const lookup = documentLookup(VALUES, state);
         assert.deepEqual(resolveDocumentPath('${idea-document}', lookup), { path: '_ai/quests/q1/ideas/collab/collab.md', unresolved: [] });
@@ -152,7 +152,7 @@ describe('the documents of a review step', () => {
         assert.equal(links[0].absPath, '/ws/_ai/quests/q1/ideas/collab/collab.md');
     });
 
-    test('PD-4: the PROCESS view', () => {
+    test('PRDO-4: the PROCESS view', () => {
         const { w, posted } = setup('processPanel');
         try {
             const documents = documentLinks(positionDocuments(IDEA, at('iteration', 'review')), documentLookup(VALUES), WS, exists);
@@ -194,7 +194,7 @@ describe('the documents of a review step', () => {
         assert.match(host, /does not exist yet/);
     });
 
-    test('PD-5: the process editor', () => {
+    test('PRDO-5: the process editor', () => {
         const { w, posted } = setup('processEditor');
         try {
             send(w, { type: 'list', processes: [{ id: 'idea', name: 'Idea', valid: true, inputs: [], phases: [] }], roles: [], currentProcess: '' });
@@ -225,7 +225,7 @@ describe('the documents of a review step', () => {
         } finally { w.close(); }
     });
 
-    test('PD-6: tomAi_getProcessState names them', async () => {
+    test('PRDO-6: tomAi_getProcessState names them', async () => {
         const state = at('review-initial');
         const deps: ProcessToolDeps = {
             list: () => [], activeQuest: () => 'q1', state: () => state, currentRole: () => '', contextBlock: () => '',
@@ -240,7 +240,7 @@ describe('the documents of a review step', () => {
         assert.deepEqual(unresolved.documents[0].unresolved, ['${design}']);
     });
 
-    test('PD-7: groups — paths and fromVariable', async () => {
+    test('PRDO-7: groups — paths and fromVariable', async () => {
         // The definition: one source per entry.
         const GROUPS = JSON.parse(JSON.stringify(IDEA));
         GROUPS.phases[0].steps[1].documents = [
@@ -348,7 +348,7 @@ describe('the documents of a review step', () => {
         ]);
     });
 
-    test('PD-8: process_design lists design-files beside the design document', (t) => {
+    test('PRDO-8: process_design lists design-files beside the design document', (t) => {
         const file = join(ROOT, '..', '..', '..', '_ai', 'processes', 'process_design', 'process_design.process.yaml');
         if (!existsSync(file)) { t.skip('_ai is not mounted in this checkout'); return; }
         const parsed = parseProcessYaml(readFileSync(file, 'utf-8'));

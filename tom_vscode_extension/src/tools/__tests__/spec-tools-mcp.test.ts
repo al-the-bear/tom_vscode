@@ -86,7 +86,7 @@ describe('spec tools over MCP', () => {
         await anon?.client.close();
     });
 
-    test('SM-1: the editing workflow, authenticated', async () => {
+    test('STM-1: the editing workflow, authenticated', async () => {
         const { client } = authed;
         const listed = await call(client, 'tomAi_specListDocuments', { dir: 'specs' });
         assert.ok(listed.documents.some((d: Json) => d.file === FILE), JSON.stringify(listed).slice(0, 300));
@@ -127,7 +127,7 @@ describe('spec tools over MCP', () => {
         assert.match(rendered.markdown, /FR-07 — Archive closed orders/);
     });
 
-    test('SM-2: the CodeSpecs path, authenticated', async () => {
+    test('STM-2: the CodeSpecs path, authenticated', async () => {
         const { client } = authed;
         const gate = await call(client, 'tomAi_specCodeSpecsGate', { file: FILE });
         assert.equal(gate.ok, true);
@@ -139,7 +139,7 @@ describe('spec tools over MCP', () => {
         assert.deepEqual(context.extracts.map((e: Json) => e.area), ['CE-DB']);
     });
 
-    test('SM-3: unauthenticated, the readers only', async () => {
+    test('STM-3: unauthenticated, the readers only', async () => {
         const served = new Set(anon.served);
         assert.ok(served.has('tomAi_specAnnotations'), 'the annotation reader is served');
         for (const name of authed.served.filter((n) => SPEC.test(n))) {
@@ -155,7 +155,7 @@ describe('spec tools over MCP', () => {
         const read = await call(anon.client, 'tomAi_specGetSection', { file: FILE, path: `${FR}/FRE-REQU-LST-1` });
         assert.equal(read.ok, true);
     });
-    test('SM-4: the CodeSpecs guides, runbooks and status for an external client', async () => {
+    test('STM-4: the CodeSpecs guides, runbooks and status for an external client', async () => {
         const { client } = anon;
         const resources = (await client.listResources()).resources.map((r) => r.uri);
         assert.deepEqual(resources, ['codespecs-guide://prompt', 'codespecs-guide://mapping']);

@@ -47,7 +47,7 @@ function fakeUi(answers: { name?: string; runs?: string[]; confirm?: boolean }):
 }
 
 describe('the PROCESS view\'s run messages', () => {
-    test('RA-1: a new run\'s name', () => {
+    test('PRA-1: a new run\'s name', () => {
         assert.match(runNameInputError('  ', []) ?? '', /Enter the name/);
         assert.match(runNameInputError('a b', []) ?? '', /no run name/);
         assert.match(runNameInputError('x.y', []) ?? '', /no run name/, 'no dot: it is part of a file name');
@@ -56,7 +56,7 @@ describe('the PROCESS view\'s run messages', () => {
         assert.equal(runNameInputError(' chg2 ', ['default', 'chg1']), undefined);
     });
 
-    test('RA-2: select', () => {
+    test('PRA-2: select', () => {
         const store = fakeStore([entry('default', true), entry('chg1')]);
         assert.deepEqual(selectRunAction(store, 'chg1'), { ok: true });
         assert.deepEqual(selectRunAction(store, 'default'), { ok: true });
@@ -64,7 +64,7 @@ describe('the PROCESS view\'s run messages', () => {
         assert.deepEqual(selectRunAction(store, ''), { ok: false, error: 'no run named' });
     });
 
-    test('RA-3: create a lane', async () => {
+    test('PRA-3: create a lane', async () => {
         const store = fakeStore([entry('default', true)]);
         const ui = fakeUi({ name: ' chg1 ' });
         assert.deepEqual(await createRunAction(store, ui), { ok: true });
@@ -78,7 +78,7 @@ describe('the PROCESS view\'s run messages', () => {
         assert.deepEqual(await createRunAction(dismissed, fakeUi({ name: 'default' })), { ok: false, error: '"default" is a standard run: every quest has it already' });
     });
 
-    test('RA-4: delete', async () => {
+    test('PRA-4: delete', async () => {
         const store = fakeStore([entry('chg1', true), entry('default'), entry('chg2', false, '')]);
         const ui = fakeUi({ runs: ['chg1', 'chg2'], confirm: true });
         assert.deepEqual(await deleteRunsAction(store, ui), { ok: true });
@@ -100,7 +100,7 @@ describe('the PROCESS view\'s run messages', () => {
         assert.deepEqual(await deleteRunsAction(fakeStore([entry('default', true)]), fakeUi({})), { ok: false, error: 'the quest has no run besides its standard runs, which are never deleted' });
     });
 
-    test('RA-5: the routing', async () => {
+    test('PRA-5: the routing', async () => {
         const store = fakeStore([entry('default', true), entry('chg1')]);
         assert.deepEqual(await handleRunMessage({ type: 'selectRun', run: 'chg1' }, store, fakeUi({})), { handled: true, result: { ok: true } });
         assert.deepEqual(await handleRunMessage({ type: 'createRun' }, store, fakeUi({})), { handled: true, result: undefined });
@@ -108,7 +108,7 @@ describe('the PROCESS view\'s run messages', () => {
         assert.deepEqual(await handleRunMessage({ type: 'action' }, store, fakeUi({})), { handled: false });
     });
 
-    test('RA-6: the runs\' sessions are offered for deletion', async () => {
+    test('PRA-6: the runs\' sessions are offered for deletion', async () => {
         const store = fakeStore([entry('default', true), entry('chg1'), entry('chg2')], ['design@chg1', 'review@chg1', 'design@chg2', 'design']);
         const ui = fakeUi({ runs: ['chg1'], confirm: true });
         assert.deepEqual(await deleteRunsAction(store, ui), { ok: true });
@@ -125,7 +125,7 @@ describe('the PROCESS view\'s run messages', () => {
         await deleteRunsAction(none, ui3);
         assert.equal(ui3.seen.length, 2, 'no session: no second question');
     });
-    test('RA-7: the new-run dialog\'s settings', async () => {
+    test('PRA-7: the new-run dialog\'s settings', async () => {
         const store = fakeStore([entry('default', true)]);
         const settings = { settings: { defaultRole: 'coder', workType: { todo: 'group_flow' } }, hidden: true };
         const ui: RunUiPort = { ...fakeUi({ name: 'chg3' }), laneSettings: async (run) => (run === 'chg3' ? settings : undefined) };

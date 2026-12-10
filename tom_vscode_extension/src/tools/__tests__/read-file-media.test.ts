@@ -34,7 +34,7 @@ const PDF = Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.alloc(40, 0x20)]);
 type Block = { type: string; text?: string; title?: string; source?: { type: string; media_type: string; data: string } };
 
 describe('tomAi_readFile: images and PDFs as content blocks', () => {
-    test('RM-1: images', async () => {
+    test('RFM-1: images', async () => {
         for (const [name, bytes, mediaType] of [
             ['shot.png', PNG, 'image/png'], ['photo.jpg', JPEG, 'image/jpeg'], ['photo.jpeg', JPEG, 'image/jpeg'],
             ['anim.gif', GIF, 'image/gif'], ['pic.webp', WEBP, 'image/webp'],
@@ -55,7 +55,7 @@ describe('tomAi_readFile: images and PDFs as content blocks', () => {
         assert.equal((misnamed!.blocks[1] as Block).source!.media_type, 'image/jpeg', 'the bytes decide the type');
     });
 
-    test('RM-2: a PDF', async () => {
+    test('RFM-2: a PDF', async () => {
         write('spec.pdf', PDF);
         const rich = await readFileMediaImpl(root, { filePath: path.join(root, 'spec.pdf') });
         const doc = rich!.blocks[1] as Block;
@@ -65,7 +65,7 @@ describe('tomAi_readFile: images and PDFs as content blocks', () => {
         assert.match(rich!.text, /spec\.pdf.*application\/pdf/);
     });
 
-    test('RM-3: no rich answer', async () => {
+    test('RFM-3: no rich answer', async () => {
         write('notes.ts', 'export const x = 1;\n');
         write('fake.png', 'not an image at all');
         fs.mkdirSync(path.join(root, 'folder.png'), { recursive: true });
@@ -74,7 +74,7 @@ describe('tomAi_readFile: images and PDFs as content blocks', () => {
         }
     });
 
-    test('RM-4: over the limit', async () => {
+    test('RFM-4: over the limit', async () => {
         write('huge.png', Buffer.concat([PNG, Buffer.alloc(IMAGE_MAX_BYTES, 0)]));
         const rich = await readFileMediaImpl(root, { filePath: 'huge.png' });
         assert.equal(rich!.blocks.length, 1);
@@ -83,7 +83,7 @@ describe('tomAi_readFile: images and PDFs as content blocks', () => {
         assert.ok(PDF_MAX_BYTES > IMAGE_MAX_BYTES);
     });
 
-    test('RM-5: the tool', () => {
+    test('RFM-5: the tool', () => {
         const executors = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'src', 'tools', 'tool-executors.ts'), 'utf8');
         assert.match(executors, /executeRich: \(input\) => readFileMediaImpl\(workspaceFolder\(\), input\),/);
         assert.match(READ_FILE_DESCRIPTION, /direct API.*image \(png, jpg, gif, webp\).*PDF/s);

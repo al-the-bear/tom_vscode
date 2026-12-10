@@ -95,7 +95,7 @@ const migrate = (ai: string, q: string, extra: Partial<Parameters<typeof migrate
     migrateProcessStateFiles({ aiRoot: ai, quest: q, hostSlug: HOST, apply: true, now: NOW, ...extra });
 
 describe('the run state files moved into todos', () => {
-    test('PM-1: the real state files', () => {
+    test('PSM-1: the real state files', () => {
         const ai = tempAi();
         copyDir(FIXTURE, ai);
         const quests = fs.readdirSync(path.join(ai, 'quests')).sort();
@@ -138,7 +138,7 @@ describe('the run state files moved into todos', () => {
         assert.equal(withProcess, 7, 'the fixture holds seven runs with a process');
     });
 
-    test('PM-2: the variables and the title', () => {
+    test('PSM-2: the variables and the title', () => {
         const ai = tempAi();
         definition(ai, 'flow', ['spec-root', 'mode']);
         quest(ai, 'q1', { 'process-state.q1.r1.yaml': STATE('flow') });
@@ -150,7 +150,7 @@ describe('the run state files moved into todos', () => {
         assert.deepEqual(todo.processes[0].variables, { 'spec-root': 'tom_uam/tom_specs' }, 'declared only, this machine\'s only');
     });
 
-    test('PM-3: the default file', () => {
+    test('PSM-3: the default file', () => {
         const ai = tempAi();
         write(path.join(ai, 'schemas', 'yaml', 'todo.schema.json'), JSON.stringify({ $defs: { todo: { properties: { id: { pattern: '^(?=.*[a-z])[a-z0-9][a-z0-9_-]*$', description: 'An id (lower case).' } } } } }));
         quest(ai, 'q1', { 'process-state.q1.yaml': STATE('idea_to_todos'), 'process-state.q1.My_Run.yaml': STATE('flow') });
@@ -161,7 +161,7 @@ describe('the run state files moved into todos', () => {
         assert.deepEqual([byRun.My_Run.todoId, byRun.My_Run.lane], [`proc1_${CODE}-my-run`, 'My_Run'], 'lower case, `-` kept');
     });
 
-    test('PM-4: queue items linked', () => {
+    test('PSM-4: queue items linked', () => {
         const ai = tempAi();
         quest(ai, 'q1', { 'process-state.q1.r1.yaml': STATE('flow'), 'process-state.q1.yaml': STATE('other') });
         const pr = (process: string, run?: string, extra: Json = {}) => ({ quest: 'q1', ...(run ? { run } : {}), state: { process, phase: 'p1', step: 'plan' }, ...extra });
@@ -185,7 +185,7 @@ describe('the run state files moved into todos', () => {
         assert.deepEqual([main(def).run, main(def)['process-run'].run, main(def)['process-run'].todoId], ['other', 'other', d.todoId], 'to the process\'s lane');
     });
 
-    test('PM-5: once', () => {
+    test('PSM-5: once', () => {
         const ai = tempAi();
         quest(ai, 'q1', { 'process-state.q1.r1.yaml': STATE('flow') });
         const [first] = migrate(ai, 'q1');
@@ -202,7 +202,7 @@ describe('the run state files moved into todos', () => {
         assert.deepEqual(fs.readdirSync(path.join(ai, 'quests', 'q1', 'config', 'migrated')), ['process-state.q1.r1.yaml'], 'the same text kept once');
     });
 
-    test('PM-6: the fill-in on a second machine', () => {
+    test('PSM-6: the fill-in on a second machine', () => {
         const ai = tempAi();
         definition(ai, 'flow', ['spec-root', 'mode']);
         quest(ai, 'q1', { 'process-state.q1.r1.yaml': STATE('flow') });
@@ -220,7 +220,7 @@ describe('the run state files moved into todos', () => {
         assert.equal(fs.readFileSync(path.join(ai, 'quests', 'q1', 'todos.q1.todo.yaml'), 'utf8'), text, 'nothing written');
     });
 
-    test('PM-7: the dry run', () => {
+    test('PSM-7: the dry run', () => {
         const ai = tempAi();
         quest(ai, 'q1', { 'process-state.q1.r1.yaml': STATE('flow'), 'process-state.q1.r2.yaml': STATE('flow'), 'process-state.q1.r3.yaml': STATE('') });
         const snapshot = (): string => JSON.stringify(walk(ai));
@@ -235,7 +235,7 @@ describe('the run state files moved into todos', () => {
         assert.equal(snapshot(), before, 'the format migration\'s dry run writes nothing either');
     });
 
-    test('PM-8: an unparsable file, a failed write', () => {
+    test('PSM-8: an unparsable file, a failed write', () => {
         const ai = tempAi();
         quest(ai, 'q1', { 'process-state.q1.bad.yaml': 'levels: [\n  - : :\n', 'process-state.q1.r1.yaml': STATE('flow') });
         const results = migrate(ai, 'q1');

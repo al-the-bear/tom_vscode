@@ -94,7 +94,7 @@ const deps: ProductToolsDeps = {
 const parse = (s: string): any => JSON.parse(s);
 
 describe('the product tools', () => {
-    test('PT-1: tomAi_listProducts', async () => {
+    test('PRTO-1: tomAi_listProducts', async () => {
         const r = parse(await withTiming('tomAi_listProducts:typical', () => listProductsImpl(deps, {})));
         assert.equal(r.ok, true);
         assert.deepEqual(r.products.map((p: { ref: string }) => p.ref), ['uam@qa', 'free@qa', 'busy@qa']);
@@ -119,7 +119,7 @@ describe('the product tools', () => {
         assert.equal(parse(await listProductsImpl(deps, { questId: 'nope' })).code, 'unknownQuest');
     });
 
-    test('PT-2: tomAi_createProduct', async () => {
+    test('PRTO-2: tomAi_createProduct', async () => {
         const r = parse(await withTiming('tomAi_createProduct:typical', () => createProductImpl(deps, { id: 'core_spec', name: 'Core spec', folder: 'repo/core_spec', projects: ['core', 'ghost'], createFolder: true })));
         assert.equal(r.ok, true, r.error);
         assert.equal(r.product, 'core_spec@qa');
@@ -140,7 +140,7 @@ describe('the product tools', () => {
         assert.equal(parse(await createProductImpl(deps, { questId: 'qb', id: 'twin', name: 'Twin', folder: 'repo/uam_specs' })).code, 'folderInUse');
     });
 
-    test('PT-3: tomAi_updateProduct', async () => {
+    test('PRTO-3: tomAi_updateProduct', async () => {
         const rev = parse(await listProductsImpl(deps, {})).revision;
         const r = parse(await withTiming('tomAi_updateProduct:typical', () => updateProductImpl(deps, { product: 'core_spec@qa', name: 'Core specification', description: 'The core.', projects: ['core'], expectedRevision: rev })));
         assert.equal(r.ok, true, r.error);
@@ -153,7 +153,7 @@ describe('the product tools', () => {
         assert.equal(parse(await updateProductImpl(deps, { product: 'nope@qa', name: 'X' })).code, 'unknownProduct');
     });
 
-    test('PT-4: tomAi_moveProduct', async () => {
+    test('PRTO-4: tomAi_moveProduct', async () => {
         const busy = parse(await moveProductImpl(deps, { product: 'busy@qa', toQuest: 'qb' }));
         assert.equal(busy.code, 'releaseInWork');
         assert.match(busy.error, /rel2/);
@@ -174,7 +174,7 @@ describe('the product tools', () => {
         assert.ok(questTodo.findTodoById('qb', 't1'));
     });
 
-    test('PT-5: remove and restore', async () => {
+    test('PRTO-5: remove and restore', async () => {
         const refused = parse(await removeProductImpl(deps, { product: 'uam@qb' }));
         assert.equal(refused.code, 'notRemovable');
         assert.match(refused.error, /release todos name it/);

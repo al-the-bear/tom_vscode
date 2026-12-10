@@ -53,7 +53,7 @@ const optionLabels = (window: Win, id: string): string[] =>
     [...window.document.getElementById(id).options].map((o: Win) => o.textContent);
 
 describe('Prompt Queue editor — a missing API key', () => {
-    test('QK-1: the pickers keep the (no API key) marks after a state update', (t) => {
+    test('QEAK-1: the pickers keep the (no API key) marks after a state update', (t) => {
         const window = setup(t, { anthropicProfiles: PROFILES, defaultProfileNoApiKey: false });
         window.dispatchEvent(new window.MessageEvent('message', {
             data: { type: 'state', items: [], anthropicProfiles: PROFILES, defaultProfileNoApiKey: true },
@@ -67,13 +67,13 @@ describe('Prompt Queue editor — a missing API key', () => {
         }
     });
 
-    test('QK-1: the host puts noApiKey into the state', () => {
+    test('QEAK-4: the host puts noApiKey into the state', () => {
         const src = readFileSync(join(__dirname, '..', '..', '..', 'src', 'handlers', 'queueEditor-handler.ts'), 'utf-8');
         assert.match(src, /profileKeyStates\(/);
         assert.match(src, /defaultProfileNoApiKey/);
     });
 
-    test('QK-2: a staged item on a key-less profile shows its No API key chip', (t) => {
+    test('QEAK-2: a staged item on a key-less profile shows its No API key chip', (t) => {
         const item = {
             id: 'probe1', status: 'staged', type: 'normal', transport: 'anthropic', anthropicProfileId: 'sonnet-5-5-direct',
             originalText: 'probe', expandedText: 'probe', template: '(none)', createdAt: new Date().toISOString(),
@@ -85,7 +85,7 @@ describe('Prompt Queue editor — a missing API key', () => {
         assert.match(chips[0], /^No API key: the main prompt: .*K2 is not set$/);
     });
 
-    test('QK-3: the chips are the first thing in the item body', (t) => {
+    test('QEAK-3: the chips are the first thing in the item body', (t) => {
         const item = {
             id: 'probe1', status: 'staged', type: 'normal', transport: 'anthropic', anthropicProfileId: 'sonnet-5-5-direct',
             originalText: 'probe text', expandedText: 'probe text', template: '(none)', createdAt: new Date().toISOString(),

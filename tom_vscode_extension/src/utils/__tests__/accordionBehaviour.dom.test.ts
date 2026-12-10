@@ -78,7 +78,7 @@ function chat(t: { after(fn: () => void): void }): Panel {
 }
 
 describe('the bottom-panel accordion behaves the same in every panel', () => {
-    test('AB-1: the rules (generic panel)', (t) => {
+    test('ACBE-1: the rules (generic panel)', (t) => {
         const p = generic(t);
         assert.deepEqual(p.open(), ['a']);
         p.header('b');
@@ -103,7 +103,7 @@ describe('the bottom-panel accordion behaves the same in every panel', () => {
         assert.deepEqual((p.saved().expanded as string[]).slice().sort(), ['a', 'd']);
     });
 
-    test('AB-2: the @CHAT panel answers the same clicks the same way', (t) => {
+    test('ACBE-2: the @CHAT panel answers the same clicks the same way', (t) => {
         const p = chat(t);
         assert.deepEqual(p.open(), ['anthropic']);
         p.header('logs');
@@ -122,7 +122,7 @@ describe('the bottom-panel accordion behaves the same in every panel', () => {
         assert.equal(p.saved().qlog_tab, 'trail', 'saved merged');
     });
 
-    test('AB-3: the consumers\' calls go through the accordion', (t) => {
+    test('ACBE-3: the consumers\' calls go through the accordion', (t) => {
         const p = generic(t);
         assert.equal(p.w.eval('isExpanded("a")'), true);
         p.w.eval('toggleSection("c")');

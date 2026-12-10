@@ -58,7 +58,7 @@ const one = (extra: object = {}, gate: object | undefined = { id: 'g', decidedBy
     ({ id: 'p', ...extra, phases: [{ id: 'a', steps: [{ id: 's' }], ...(gate ? { gate } : {}) }] });
 
 describe('process categories, optional gates and decidedBy', () => {
-    test('PC-1: categories and group', () => {
+    test('PRCA-1: categories and group', () => {
         assert.deepEqual(errors(one({ categories: ['chat-prompt-execution', 'release-master', 'x-try-it'] })), []);
         assert.equal(schemaValid(one({ categories: ['todo-execution', 'x-try-it'], group: 'Specs' })), true, JSON.stringify(schemaValid.errors));
         assert.deepEqual(errors(one({ categories: [] })), ['categories: a list of at least one category: todo-execution, queued-prompt-execution, chat-prompt-execution, issue-acceptance, release-master, quest-master, quest-keeper, planning, user-process, other (or x-… for experiments)']);
@@ -81,7 +81,7 @@ describe('process categories, optional gates and decidedBy', () => {
         assert.match(stringifyProcessDefinition(def), /^id: p\ncategories:\n  - planning\ngroup: Weekly\n/, 'written back after id and name');
     });
 
-    test('PC-2: optional gates', () => {
+    test('PRCA-2: optional gates', () => {
         const single = { id: 'single', phases: [{ id: 'only', steps: [{ id: 'do', prompt: 'Do it.' }] }] };
         assert.deepEqual(errors(single), [], 'a single-prompt process');
         assert.equal(schemaValid(single), true, JSON.stringify(schemaValid.errors));
@@ -98,7 +98,7 @@ describe('process categories, optional gates and decidedBy', () => {
             ['phases[0].postGate: a post-gate step follows a passed gate: give the phase a gate, or make the step one of its steps']);
     });
 
-    test('PC-3: decidedBy, userFirst and deputy', () => {
+    test('PRCA-3: decidedBy, userFirst and deputy', () => {
         assert.deepEqual(errors(one({}, { id: 'g', decidedBy: 'agent', userFirst: 15, deputy: 'coordinator' })), []);
         assert.equal(schemaValid(one({}, { id: 'g', decidedBy: 'agent', userFirst: 15, deputy: 'questKeeper' })), true, JSON.stringify(schemaValid.errors));
         assert.deepEqual(errors(one({}, { id: 'g', decidedBy: 'judge' })), ['phases[0].gate.decidedBy: "user" (the user only) or "agent" (an agent may decide it; the default)']);
@@ -124,7 +124,7 @@ describe('process categories, optional gates and decidedBy', () => {
         assert.equal(parseProcessYaml(stringifyProcessDefinition(withDecision)).definition!.phases[0].steps[1].decision!.decidedBy, 'user', 'read back');
     });
 
-    test('PC-4: warnings and infos', () => {
+    test('PRCA-4: warnings and infos', () => {
         assert.deepEqual(notes(one({}, { id: 'g' })), ['info phases[0].gate'], 'a gate without decidedBy');
         assert.deepEqual(notes(one()), [], 'decidedBy given');
         assert.deepEqual(validateProcessDefinition(one({}, { id: 'g' })).errors, [], 'a note is no error');
@@ -151,7 +151,7 @@ describe('process categories, optional gates and decidedBy', () => {
         assert.deepEqual(notes(one({ categories: ['todo-execution'], input: { kind: 'todo' } }, { id: 'g', decidedBy: 'agent' })), [], 'an agent gate');
     });
 
-    test('PC-5: the processes under _ai/processes/ still load', { skip: fs.existsSync(path.join(WS, '_ai', 'processes')) ? false : 'no _ai/processes around this checkout' }, () => {
+    test('PRCA-5: the processes under _ai/processes/ still load', { skip: fs.existsSync(path.join(WS, '_ai', 'processes')) ? false : 'no _ai/processes around this checkout' }, () => {
         const dir = path.join(WS, '_ai', 'processes');
         const ids = fs.readdirSync(dir).filter((id) => fs.existsSync(path.join(dir, id, `${id}.process.yaml`)));
         assert.ok(ids.includes('idea_to_todos') && ids.includes('tom_specs'), ids.join(', '));
@@ -169,7 +169,7 @@ describe('process categories, optional gates and decidedBy', () => {
         }
     });
 
-    test('PC-6: tomAi_listProcesses and tomAi_getProcess', async () => {
+    test('PRCA-6: tomAi_listProcesses and tomAi_getProcess', async () => {
         const processes = path.join(ROOT, 'processes');
         const write = (id: string, yaml: string): void => {
             fs.mkdirSync(path.join(processes, id), { recursive: true });

@@ -64,7 +64,7 @@ const plan = (tab: string, sessions: string[], selected: string) => ({
 });
 
 describe('@CHAT Logs: one session for every tab', () => {
-    test('QS-1: chosen on one tab, used on all', () => {
+    test('QLS-1: chosen on one tab, used on all', () => {
         const { win, posted, state } = mount();
         const viewer = logs(win);
         assert.equal(viewer.state.tab, 'turns');
@@ -83,7 +83,7 @@ describe('@CHAT Logs: one session for every tab', () => {
         assert.equal(state().qlog_logs.sessions, undefined, 'no per-tab map is saved any more');
     });
 
-    test('QS-2: the host settles the choice for every tab', () => {
+    test('QLS-2: the host settles the choice for every tab', () => {
         const { win, posted } = mount({ qlog_logs: { tab: 'trail', session: 'gone' } });
         const viewer = logs(win);
         viewer.start();
@@ -93,7 +93,7 @@ describe('@CHAT Logs: one session for every tab', () => {
         assert.deepEqual([lastRequest(posted)?.tab, lastRequest(posted)?.session], ['mdTrail', 'default']);
     });
 
-    test('QS-3: per-tab state of older builds', () => {
+    test('QLS-3: per-tab state of older builds', () => {
         const active = mount({ qlog_logs: { tab: 'trail', sessions: { mdTrail: 'chat', trail: 'op5_5-direct-default' } } });
         assert.equal(logs(active.win).state.session, 'op5_5-direct-default', 'the active tab\'s choice');
         logs(active.win).select.tab('mdTrail');
@@ -103,7 +103,7 @@ describe('@CHAT Logs: one session for every tab', () => {
         const none = mount({ qlog_logs: { tab: 'trail' } });
         assert.equal(logs(none.win).state.session, '');
     });
-    test('QS-4: the session actions act on the selected session', () => {
+    test('QLS-4: the session actions act on the selected session', () => {
         const { win, posted } = mount();
         const viewer = logs(win);
         viewer.onMessage(plan('turns', ['default', 'chat', 'op5'], 'default'));
@@ -123,7 +123,7 @@ describe('@CHAT Logs: one session for every tab', () => {
         }
     });
 
-    test('QS-5: the tabs', () => {
+    test('QLS-5: the tabs', () => {
         const { win } = mount({ qlog_logs: { tab: 'currentPrompt', variant: 'chatLiteral' } });
         const tabs = [...win.document.querySelectorAll('#qlog-tabs [data-qlog-tab]')] as Array<{ getAttribute(n: string): string; textContent: string }>;
         assert.deepEqual(tabs.map((t) => [t.getAttribute('data-qlog-tab'), t.textContent.trim()]),
@@ -132,7 +132,7 @@ describe('@CHAT Logs: one session for every tab', () => {
         assert.equal(logs(win).state.tab, 'turns', 'a removed tab saved by an older build shows the Trail tab');
     });
 
-    test('QS-6: the Trail tab\'s pairs and their actions', () => {
+    test('QLS-6: the Trail tab\'s pairs and their actions', () => {
         const { win, posted } = mount();
         const viewer = logs(win);
         viewer.onMessage(plan('turns', ['default', 'chat'], 'chat'));

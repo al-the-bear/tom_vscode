@@ -1038,7 +1038,7 @@ phases:
     const at = (d: ProcessDefinition, phase: string, step: string): ReturnType<typeof selectProcess> =>
         normalizeState({ ...selectProcess(d), phase, step }, d);
 
-    test('DS-1: validated — the targets exist, the step is no gate, no sub-steps; the schema agrees; written back', () => {
+    test('PRDE-1: validated — the targets exist, the step is no gate, no sub-steps; the schema agrees; written back', () => {
         const d = def();
         assert.deepEqual(parseProcessYaml(stringifyProcessDefinition(d)).definition, d, 'written and read back');
         const bad = (edit: (raw: any) => void): string[] => {
@@ -1062,7 +1062,7 @@ phases:
         assert.equal(validate(wrong), false, 'the schema refuses an unknown key too');
     });
 
-    test('DS-2: automatic — the first target whose condition holds, across phases; the user when none holds', () => {
+    test('PRDE-2: automatic — the first target whose condition holds, across phases; the user when none holds', () => {
         const d = def();
         const draft = selectProcess(d);
         const fast = go(d, draft, 'proceed', { fast: 'yes' });
@@ -1087,7 +1087,7 @@ phases:
         assert.equal(pos(go(d, onRoute, 'skip', { fast: 'yes' })), 'p1#1/g1#1');
     });
 
-    test('DS-3: the user decides — jumping back counts the target and every level after it on', () => {
+    test('PRDE-3: the user decides — jumping back counts the target and every level after it on', () => {
         const d = def();
         let s = go(d, selectProcess(d), 'proceed', { fast: 'no' });
         s = go(d, s, 'finish', { fast: 'no' });
@@ -1104,7 +1104,7 @@ phases:
         assert.equal(s.jumps!.length, 3, 'route, choose, route again');
     });
 
-    test('DS-4: the agent judges — its choice is taken at Proceed; without one the user decides', () => {
+    test('PRDE-4: the agent judges — its choice is taken at Proceed; without one the user decides', () => {
         const d = def();
         let s = go(d, at(d, 'p3', 'prep'), 'proceed');
         s = go(d, s, 'finish');
@@ -1124,7 +1124,7 @@ phases:
         assert.match(processContextBlock(d, at(d, 'p2', 'choose'), '', false, opts()), /\*\*Decision step\*\* — this step chooses where the process goes next \(the user decides in the PROCESS view\)[\s\S]*An agent does not decide it\./);
     });
 
-    test('DS-5: the state file keeps the jumps and the agent\'s choice; Back is a correction', () => {
+    test('PRDE-5: the state file keeps the jumps and the agent\'s choice; Back is a correction', () => {
         const d = def();
         let s = go(d, selectProcess(d), 'proceed', { fast: 'yes' });
         s = go(d, s, 'finish', { fast: 'yes' });

@@ -43,7 +43,7 @@ function chatPanel(): { w: Win; posted: Array<Record<string, unknown>> } {
 }
 
 describe('duplicate guard: Queue and Send', () => {
-    test('DG-1: the host check', () => {
+    test('DSG-1: the host check', () => {
         assert.equal(DUPLICATE_WINDOW_MS, 3000);
         const g = new DuplicateSubmitGuard();
         const a = { text: 'Do it', transport: 'anthropic', profile: 'p1', template: 't1' };
@@ -61,7 +61,7 @@ describe('duplicate guard: Queue and Send', () => {
         assert.equal(sends.isDuplicate(a, 10), false, 'a send after queuing the same text is not a duplicate');
     });
 
-    test('DG-2: the chat panel host', () => {
+    test('DSG-2: the chat panel host', () => {
         const host = src('handlers', 'chatPanel-handler.ts');
         const after = (from: string, to: string): string => { const i = host.indexOf(from); return host.slice(i, host.indexOf(to, i)); };
         const add = after("case 'addToQueue':", 'await this._handleAddToQueue(');
@@ -75,7 +75,7 @@ describe('duplicate guard: Queue and Send', () => {
         assert.match(host, /private _isDuplicateSend\(fields: SubmissionFields\): boolean \{\s*if \(!this\._sendGuard\.isDuplicate\(fields\)\) \{ return false; \}\s*vscode\.window\.setStatusBarMessage\('\$\(info\) Already sent/);
     });
 
-    test('DG-3: the panel pauses the buttons', async () => {
+    test('DSG-3: the panel pauses the buttons', async () => {
         const { w, posted } = chatPanel();
         const doc = w.document;
         doc.getElementById('anthropic-text').value = 'Do it';
@@ -108,7 +108,7 @@ describe('duplicate guard: Queue and Send', () => {
         assert.equal(doc.getElementById('anthropic-send-btn').disabled, false);
     });
 
-    test('DG-4: the todo detail buttons', () => {
+    test('DSG-4: the todo detail buttons', () => {
         const js = media('questTodoPanel', 'main.js');
         assert.match(js, /function qtPauseButton\(btn\) \{\s*btn\.disabled = true;\s*setTimeout\(function\(\) \{ btn\.disabled = false; \}, 2000\);/);
         assert.match(js, /closest\('\.qt-todo-btn'\)[\s\S]{0,120}btn\.disabled\) \{ return; \}\s*e\.preventDefault\(\);\s*qtPauseButton\(btn\);/);

@@ -139,7 +139,7 @@ function panelWindow(t: { after(fn: () => void): void }): { w: Json; posted: Jso
 }
 
 describe('the todo views: one action, one item', () => {
-    test('PD-1: the webview', async (t) => {
+    test('TPDS-1: the webview', async (t) => {
         const { w, posted } = panelWindow(t);
         w.eval(`qtSelectedTodoId = 'a1'; qtDetailTodo = { id: 'a1' }; qtTodos = [{ id: 'a1', status: 'not-started' }, { id: 'grp1_x', status: 'not-started' }, { id: 'grp2_x', status: 'not-started' }];`);
         const count = (type: string) => posted.filter((m) => m.type === type).length;
@@ -167,7 +167,7 @@ describe('the todo views: one action, one item', () => {
         assert.equal((host.match(/onDidReceiveMessage\(async \(message\) => \{\s*await handleQuestTodoMessage\(message, webviewView\.webview\);/g) ?? []).length, 1, 'one listener per resolved view');
     });
 
-    test('PD-2: a burst of three messages within 110 ms', async () => {
+    test('TPDS-2: a burst of three messages within 110 ms', async () => {
         const before = () => ({ q: enqueued.length, s: sends.length });
         let b = before();
         await burst({ type: 'qtAddCurrentTodoToQueue', todoId: 'a1', template: '__none__' });
@@ -213,7 +213,7 @@ describe('the todo views: one action, one item', () => {
         assert.ok(statusNotes().some((m) => /Already sent: todo b1 within 3 s/.test(m)));
     });
 
-    test('PD-3: a different todo, template or action is not swallowed', async () => {
+    test('TPDS-3: a different todo, template or action is not swallowed', async () => {
         const q = enqueued.length;
         const s = sends.length;
         await send({ type: 'qtAddCurrentTodoToQueue', todoId: 'd3', template: '__none__' });
@@ -223,7 +223,7 @@ describe('the todo views: one action, one item', () => {
         assert.equal(sends.length - s, 2, 'Send after Queue, and another template');
     });
 
-    test('PD-4: a todo already queued', async () => {
+    test('TPDS-4: a todo already queued', async () => {
         const win = vscodeStub.stub.window as Json;
         const original = win.showWarningMessage;
         const offered: Json[] = [];

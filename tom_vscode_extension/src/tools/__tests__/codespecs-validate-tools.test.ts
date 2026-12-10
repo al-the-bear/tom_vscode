@@ -341,7 +341,7 @@ describe('CodeSpecs step context', () => {
     before(() => { copyRun('ctx'); });
     const extracts = { extractsDir: 'ctx/codespecs_extracts' };
 
-    test('SC-1: step 10 — its area\'s extracts exactly, its entries, its project', async () => {
+    test('CVT-1: step 10 — its area\'s extracts exactly, its entries, its project', async () => {
         const r = JSON.parse(await withTiming('tomAi_specCodeSpecsStepContext:typical', () =>
             codeSpecsStepContextImpl(deps, { ...extracts, step: 10 })));
         assert.equal(r.ok, true, JSON.stringify(r).slice(0, 400));
@@ -367,7 +367,7 @@ describe('CodeSpecs step context', () => {
         assert.ok(r.contract.universalRules.some((s: Json) => s.number === '2.9'));
     });
 
-    test('SC-2: every step — its areas\' extracts, entries for each area', async () => {
+    test('CVT-2: every step — its areas\' extracts, entries for each area', async () => {
         const catalog = service.codeSpecsCatalog;
         for (const step of catalog.steps) {
             const r = await call(codeSpecsStepContextImpl, { ...extracts, step: step.number });
@@ -386,7 +386,7 @@ describe('CodeSpecs step context', () => {
         assert.ok(followsHost.contract.entries.some((s: Json) => s.number === '3.3.7'));
     });
 
-    test('SC-3: input errors, a missing extract, §2 in full', async () => {
+    test('CVT-3: input errors, a missing extract, §2 in full', async () => {
         const unknown = await call(codeSpecsStepContextImpl, { ...extracts, step: 32 });
         assert.equal(unknown.code, 'unknownStep');
         assert.match(unknown.error, /1–31/);
@@ -436,7 +436,7 @@ describe('CodeSpecs step context', () => {
         assert.equal(own.checksRun, 44);
     });
 
-    test('SC-4: the packaged contract equals its source in ai_build', (t) => {
+    test('CVT-4: the packaged contract equals its source in ai_build', (t) => {
         assert.ok(fs.existsSync(CONTRACT_FILE), `missing ${CONTRACT_FILE}: run npm run som:pack`);
         if (!fs.existsSync(CONTRACT_SOURCE)) {
             t.skip(`no ai_build checkout at ${CONTRACT_SOURCE}`);
@@ -446,7 +446,7 @@ describe('CodeSpecs step context', () => {
             'resources/codespecs/codespecs_derivation_contract.md is stale: run npm run som:pack -- --catalog-only');
     });
 
-    test('SC-6: a step\'s units and IR documents', async () => {
+    test('CVT-6: a step\'s units and IR documents', async () => {
         fs.mkdirSync(path.join(ws, 'unitrun'), { recursive: true });
         fs.writeFileSync(path.join(ws, 'unitrun', 'meridian.tomspecs.yaml'), MERIDIAN_YAML);
         const file = 'unitrun/meridian.tomspecs.yaml';
@@ -490,7 +490,7 @@ describe('CodeSpecs step context', () => {
         assert.equal(trioRun.ir.dir, null);
     });
 
-    test('SC-5: registration', () => {
+    test('CVT-5: registration', () => {
         assert.deepEqual(CODESPECS_VALIDATE_TOOLS.map((tool) => [tool.name, tool.readOnly]), [
             ['tomAi_specCodeSpecsValidate', true],
             ['tomAi_specCodeSpecsStepContext', true],

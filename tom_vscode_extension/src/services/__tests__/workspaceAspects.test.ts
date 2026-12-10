@@ -64,7 +64,7 @@ const isWs = (d: string): boolean => fs.existsSync(path.join(d, '.tom'));
 const folders = workspaceAspectFolders(root, ws, isWs);
 
 describe('the workspace aspect level (gsel19)', () => {
-    test('WA-1: one folder', () => {
+    test('WOAS-1: one folder', () => {
         put('root/workspace_aspects.md', [
             '# Workspace aspects',
             'Free text, also with @_ai/aspect_guidelines/mode/fancy.md inside a sentence.',
@@ -98,7 +98,7 @@ describe('the workspace aspect level (gsel19)', () => {
         assert.deepEqual(readWorkspaceAspectsFolder(path.join(base, 'empty'), 'empty'), { folder: path.join(base, 'empty'), rel: 'empty', choices: {}, sources: {}, problems: [] });
     });
 
-    test('WA-2: the order, per level', () => {
+    test('WOAS-2: the order, per level', () => {
         assert.deepEqual([...ASPECT_LEVELS], ['sectionDefault', 'workspace', 'questDefault', 'window', 'run', 'roleType', 'role', 'item', 'todo']);
         assert.deepEqual(folders.map((f) => f.rel), ['.', 'ws'], 'the root, then the window\'s workspace folder');
         // The root: mode fancy, tone dry, night removed. The workspace folder: night back on, mode removed.
@@ -123,7 +123,7 @@ describe('the workspace aspect level (gsel19)', () => {
         assert.deepEqual(pick({}).mode, ['plain', 'sectionDefault']);
     });
 
-    test('WA-3: writing and clearing', () => {
+    test('WOAS-3: writing and clearing', () => {
         const { sections } = readAspectSections(path.join(root, '_ai', 'aspect_guidelines'), aspectFileLayers(root, ws, isWs));
         const { entries, skipped } = workspaceEntriesOf({ mode: 'fancy', tone: 'dry', night: 'remove', ghost: 'x' }, sections);
         assert.deepEqual(skipped, ['ghost: x']);
@@ -152,7 +152,7 @@ describe('the workspace aspect level (gsel19)', () => {
         assert.match(fs.readFileSync(path.join(fresh, 'workspace_aspects.md'), 'utf8'), /^# Workspace aspects\n/, 'a new file gets a head');
     });
 
-    test('WA-4: a send, the read tool, the picker, the editor', (t) => {
+    test('WOAS-4: a send, the read tool, the picker, the editor', (t) => {
         __setAspectChoiceDepsForTests({ workspaceChoices: () => ({ mode: 'fancy' }), aiRoot: () => undefined, runChoices: () => undefined });
         t.after(() => __setAspectChoiceDepsForTests(undefined));
         assert.deepEqual(gatherAspectChoices({ queued: { runGuidelines: undefined } as never, role: '' }).workspace, { mode: 'fancy' });

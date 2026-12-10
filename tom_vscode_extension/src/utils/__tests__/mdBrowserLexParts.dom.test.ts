@@ -97,7 +97,7 @@ const CRAFTED = [
 ].join('\n');
 
 describe('MD Browser: lexing in small parts', () => {
-    test('LP-1: the split', (t) => {
+    test('MBLP-1: the split', (t) => {
         const w = setup();
         t.after(() => w.close());
         const parts = JSON.parse(JSON.stringify(w.mdbSplitForLexing(CRAFTED, 200))) as Array<{ startLine: number; text: string }>;
@@ -131,7 +131,7 @@ describe('MD Browser: lexing in small parts', () => {
     ];
     for (const [name, load, partChars] of cases) {
         const missing = name === 'the Meridian rendition' && !existsSync(MERIDIAN) ? `no ${MERIDIAN}` : false;
-        test(`LP-2: ${name} renders the same in parts`, { skip: missing }, async (t) => {
+        test(`MBLP-2: ${name} renders the same in parts`, { skip: missing }, async (t) => {
             const text = load();
             const whole = setup(1e12);
             const parted = setup(partChars);
@@ -154,7 +154,7 @@ describe('MD Browser: lexing in small parts', () => {
         });
     }
 
-    test('LP-3: every document above the part size is lexed in parts', () => {
+    test('MBLP-3: every document above the part size is lexed in parts', () => {
         const main = asset('main.js');
         assert.match(main, /var LEX_PART_CHARS = (\d+);/);
         const size = Number(/var LEX_PART_CHARS = (\d+);/.exec(main)![1]);

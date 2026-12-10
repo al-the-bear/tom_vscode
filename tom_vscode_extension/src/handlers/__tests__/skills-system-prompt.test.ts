@@ -68,7 +68,7 @@ async function send(tools: SharedToolDefinition[], aspectGuidelineChoices?: Reco
 }
 
 describe('skills in the system prompt', () => {
-    test('SS-1: listed when the send carries tomAi_loadSkill', async () => {
+    test('SSP-1: listed when the send carries tomAi_loadSkill', async () => {
         assert.equal(path.resolve(WsPaths.wsRoot ?? ''), path.resolve(tmpRoot));
         const text = await send([tool('tomAi_readFile'), tool('tomAi_loadSkill')]);
         assert.match(text, /Base prompt\./);
@@ -77,13 +77,13 @@ describe('skills in the system prompt', () => {
         assert.match(text, /call `tomAi_loadSkill` with its name/);
     });
 
-    test('SS-2: not without the tool', async () => {
+    test('SSP-2: not without the tool', async () => {
         const text = await send([tool('tomAi_readFile')]);
         assert.match(text, /Base prompt\./);
         assert.doesNotMatch(text, /## Skills/);
     });
 
-    test('SS-3: the aspect skills decides: removed on a level, no list', async () => {
+    test('SSP-3: the aspect skills decides: removed on a level, no list', async () => {
         const kept = await send([tool('tomAi_loadSkill')], { item: { skills: 'all' } });
         assert.match(kept, /### Skills: all\n\n## Skills/, 'chosen: the list under the aspect');
         const removed = await send([tool('tomAi_loadSkill')], { item: { skills: 'remove' } });

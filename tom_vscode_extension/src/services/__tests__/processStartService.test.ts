@@ -58,7 +58,7 @@ function ports(o: { callerLane?: string; windowLane?: string } = {}) {
 }
 
 describe('starting a process on a todo', () => {
-    test('SP-1: a process with prompts', () => {
+    test('PRSTSE-1: a process with prompts', () => {
         const { p, writes } = ports();
         const r = startProcess(p, { todoId: 't1', process: 'design', run: 'chg1', variables: { idea: 'An idea' } }, 'agent');
         assert.equal(r.ok, true, JSON.stringify(r));
@@ -70,21 +70,21 @@ describe('starting a process on a todo', () => {
         assert.equal(given.ok && given.variables?.['process-subject'], 'Named', 'a subject given is kept');
     });
 
-    test('SP-2: a state-only process at its facet\'s start', () => {
+    test('PRSTSE-2: a state-only process at its facet\'s start', () => {
         const { p, writes } = ports();
         const r = startProcess(p, { todoId: 't1', process: 'tracking', run: 'chg1' }, 'user');
         assert.deepEqual(r.ok && [r.kind, r.status, r.position], ['flow', 'filed', undefined]);
         assert.deepEqual(writes[0].entries[0], { process: 'tracking', status: 'filed', history: [{ status: 'filed', at: '2026-12-09T10:00:00+01:00', by: 'user' }], run: 'chg1' });
     });
 
-    test('SP-3: the lane\'s default', () => {
+    test('PRSTSE-3: the lane\'s default', () => {
         const caller = startProcess(ports({ callerLane: 'from-item', windowLane: 'win' }).p, { todoId: 't1', process: 'design' }, 'agent');
         assert.equal(caller.ok && caller.run, 'from-item', 'the calling queue item\'s lane');
         const window = startProcess(ports({ windowLane: 'win' }).p, { todoId: 't1', process: 'design' }, 'agent');
         assert.equal(window.ok && window.run, 'win', 'else the window\'s');
     });
 
-    test('SP-4: every refusal', () => {
+    test('PRSTSE-4: every refusal', () => {
         const { p, writes } = ports({ windowLane: 'chg1' });
         const code = (input: Parameters<typeof startProcess>[1], opts = {}) => {
             const r = startProcess(p, input, 'agent', opts);
@@ -103,7 +103,7 @@ describe('starting a process on a todo', () => {
         assert.equal(code({ todoId: 't1', process: 'design', run: 'rel-shop-1_2_0' }, { releaseStart: true }), 'ok');
     });
 
-    test('SP-5: a pointer entry: its record is written', () => {
+    test('PRSTSE-5: a pointer entry: its record is written', () => {
         const { p, writes } = ports({ windowLane: 'chg1' });
         const r = startProcess(p, { todoId: 'p1', process: 'design' }, 'agent');
         assert.deepEqual(r.ok && [r.quest, r.todo, r.record], ['q1', 'p1', 'q2/r1']);
@@ -112,7 +112,7 @@ describe('starting a process on a todo', () => {
         assert.equal((startProcess(p, { todoId: 'p1', process: 'tracking' }, 'agent') as { code: string }).code, 'processAlreadyStarted', 'the record\'s entries count');
     });
 
-    test('SP-6: the flow of Start process…', async () => {
+    test('PRSTSE-6: the flow of Start process…', async () => {
         const asked: string[] = [];
         const ui = (lane: string | undefined, values: Record<string, string | undefined>): StartProcessUi => ({
             pickLane: async (lanes, suggested) => { asked.push(`lanes ${lanes.join(',')} suggested ${suggested}`); return lane; },

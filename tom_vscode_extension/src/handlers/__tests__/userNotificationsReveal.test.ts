@@ -41,7 +41,7 @@ function decisionRow(quest: string, id: string): UserNotificationRow {
 }
 
 describe('USER NOTIFICATIONS: opening a decision\'s todo', () => {
-    test('UR-1: a todo of another quest', async () => {
+    test('UNR-1: a todo of another quest', async () => {
         vscodeStub.spies.clear();
         const result = await answerRow(decisionRow('tom_forge', 'tf3_x'), 'w1');
         assert.deepEqual(result, { ok: true });
@@ -50,7 +50,7 @@ describe('USER NOTIFICATIONS: opening a decision\'s todo', () => {
         assert.ok(!commands.some((c) => c[0] === 'tomAi.wsPanel.focus'), 'not the bottom panel\'s section');
     });
 
-    test('UR-2: the panel could not be shown', async () => {
+    test('UNR-2: the panel could not be shown', async () => {
         const failing = installVscodeStub({ commandResults: { 'tomAi.todo.reveal': false } });
         try {
             const result = await answerRow(decisionRow('tom_forge', 'tf3_x'), 'w1');

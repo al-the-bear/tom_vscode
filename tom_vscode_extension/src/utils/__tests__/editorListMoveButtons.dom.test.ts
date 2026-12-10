@@ -44,7 +44,7 @@ const off = (w: Win, id: string): boolean => w.document.getElementById(id).disab
 const texts = (w: Win, selector: string): string[] => Array.from(w.document.querySelectorAll(selector) as Win[]).map((e: Win) => String(e.textContent));
 
 describe('editors: the Up / Down buttons', () => {
-    test('EM-1: template editor', (t) => {
+    test('ELMB-1: template editor', (t) => {
         const { w, posted } = editor(t, 'globalTemplateEditor');
         const items = [{ id: 'p1', label: 'One' }, { id: 'p2', label: 'Two' }, { id: 'p3', label: 'Three' }];
         send(w, { type: 'allData', categories: [{ id: 'anthropicProfiles', label: 'Profiles', items }], initialCategory: 'anthropicProfiles' });
@@ -62,7 +62,7 @@ describe('editors: the Up / Down buttons', () => {
         assert.ok(!off(w, 'btnMoveUp') && !off(w, 'btnMoveDown'), 'now in the middle');
     });
 
-    test('EM-2: Role Editor', (t) => {
+    test('ELMB-2: Role Editor', (t) => {
         const { w, posted } = editor(t, 'rolesEditor', { kind: 'roles' });
         const role = (id: string) => ({ id, roleType: '', text: `# ${id}\n` });
         send(w, { type: 'data', kind: 'roles', items: [role('architect'), role('builder'), role('critic')], roleTypes: [] });
@@ -81,7 +81,7 @@ describe('editors: the Up / Down buttons', () => {
         assert.equal((Array.from(w.document.querySelectorAll('textarea') as Win[])[0] as Win).value, 'unsaved text', 'the form is not drawn again');
     });
 
-    test('EM-3: group prompt editor', (t) => {
+    test('ELMB-3: group prompt editor', (t) => {
         const { w, posted } = editor(t, 'groupPromptEditor');
         const entry = (scope: string, kind: string, name: string, text: string) => ({ scope, kind, name, text, exists: true, key: `${scope}:${kind}:${name}` });
         send(w, {
@@ -101,7 +101,7 @@ describe('editors: the Up / Down buttons', () => {
         assert.equal(w.document.getElementById('text').value, 'B edited', 'the unsaved text stays');
     });
 
-    test('EM-4: process editor', (t) => {
+    test('ELMB-4: process editor', (t) => {
         const { w, posted } = editor(t, 'processEditor');
         const proc = (id: string) => ({ id, name: id.toUpperCase(), valid: true, errorCount: 0, inputs: [], phases: [] });
         send(w, { type: 'list', processes: [proc('one'), proc('two'), proc('three')], roles: [], currentProcess: '', selected: 'one' });
@@ -116,7 +116,7 @@ describe('editors: the Up / Down buttons', () => {
 });
 
 describe('todo panel: the search field', () => {
-    test('EM-5: the clear button', (t) => {
+    test('ELMB-5: the clear button', (t) => {
         const dom = new JSDOM(`<body>${asset('questTodoPanel', 'fragment.html')}</body>`, { runScripts: 'outside-only' });
         const w = dom.window as Win;
         t.after(() => w.close());

@@ -58,7 +58,7 @@ import type { SessionProfile } from '../../utils/sessionSpecs.js';
 const folder = (): string => fs.mkdtempSync(path.join(os.tmpdir(), 'sessions-'));
 
 describe('session files', () => {
-    test('SS-1: list', () => {
+    test('ASSS-1: list', () => {
         const dir = folder();
         const host = path.join(dir, hostSlugOf());
         fs.mkdirSync(host, { recursive: true });
@@ -71,7 +71,7 @@ describe('session files', () => {
         assert.deepEqual(listSessions(path.join(dir, 'missing')), []);
     });
 
-    test('SS-2: create', () => {
+    test('ASSS-2: create', () => {
         const dir = folder();
         const prep = createSession(dir, 'prep', {});
         assert.equal(prep.ok, true);
@@ -89,7 +89,7 @@ describe('session files', () => {
         assert.equal(createSession(dir, 'iter', { mode: 'per-iteration' }).ok, true);
     });
 
-    test('SS-3: saving an id keeps the other fields', () => {
+    test('ASSS-3: saving an id keeps the other fields', () => {
         const dir = folder();
         createSession(dir, 'prep', {});
         createSession(dir, 'child', { basedOn: 'prep' });
@@ -101,7 +101,7 @@ describe('session files', () => {
         assert.equal(readSession(dir, 'fresh')?.sessionId, 'S-new', 'a session saved for the first time gets a file');
     });
 
-    test('SS-4: planning from the files', () => {
+    test('ASSS-4: planning from the files', () => {
         const dir = folder();
         createSession(dir, 'prep', {});
         saveSessionId(dir, 'prep', 'S-prep');
@@ -112,7 +112,7 @@ describe('session files', () => {
         assert.deepEqual(planSessionStartIn(dir, 'prep'), { resume: 'S-prep', fork: false, persist: true });
         assert.deepEqual(planSessionStartIn(dir, 'new-one'), { fork: false, persist: true });
     });
-    test('SS-5: clearing a session', () => {
+    test('ASSS-5: clearing a session', () => {
         const dir = folder();
         saveSessionId(dir, 'chat', 'S-chat');
         clearSessionId(dir, 'chat');
@@ -131,7 +131,7 @@ describe('session files', () => {
         clearSessionId(dir, 'never-existed');
     });
 
-    test('SS-6: profile and model', () => {
+    test('ASSS-6: profile and model', () => {
         const dir = folder();
         const made = createSession(dir, 'opus', { profile: { id: 'opus-5-5-direct', model: 'claude-opus-5-5' } });
         assert.ok(made.ok);
@@ -147,7 +147,7 @@ describe('session files', () => {
             [undefined, 'opus-5-5-direct', 'claude-opus-5-5'], 'a reset keeps the profile and its model');
     });
 
-    test('SS-7: per-iteration conversations', () => {
+    test('ASSS-7: per-iteration conversations', () => {
         const dir = folder();
         createSession(dir, 'walk', { mode: 'per-iteration' });
         saveSessionId(dir, 'walk', 'S-1', 'm', 'item/run/1');
@@ -160,7 +160,7 @@ describe('session files', () => {
         assert.equal(readSession(dir, 'walk')?.iteration, undefined);
     });
 
-    test('SS-8: ensureSession', () => {
+    test('ASSS-8: ensureSession', () => {
         const dir = folder();
         const profiles: Record<string, SessionProfile> = {
             opus: { id: 'opus', model: 'claude-opus-5-5', continuity: 'history' },
@@ -184,7 +184,7 @@ describe('session files', () => {
         assert.deepEqual([readSession(dir, 'ghost'), readSession(dir, 'ghost-base')], [undefined, undefined], 'nothing created');
     });
 
-    test('SS-11: a run\'s default session', () => {
+    test('ASSS-11: a run\'s default session', () => {
         const dir = folder();
         assert.deepEqual(ensureRunDefaultSession(dir, 'collab'), ['default@default', 'default@collab'], 'the base first');
         assert.deepEqual([readSession(dir, 'default@collab')?.basedOn, readSession(dir, 'default@collab')?.mode], ['default@default', 'continue']);
@@ -194,7 +194,7 @@ describe('session files', () => {
         assert.deepEqual(ensureRunDefaultSession(dir, 'another'), ['default@another'], 'the base exists');
     });
 
-    test('SS-9: the transport check on files', () => {
+    test('ASSS-9: the transport check on files', () => {
         const dir = folder();
         const direct: SessionProfile = { id: 'd', continuity: 'history' };
         const sdk: SessionProfile = { id: 's', continuity: 'sdk' };
@@ -214,7 +214,7 @@ describe('session files', () => {
         assert.equal(sessionTransportMismatch(dir, 'default', direct), undefined, 'the shared sessions hold both');
     });
 
-    test('SS-10: delete', () => {
+    test('ASSS-10: delete', () => {
         const dir = folder();
         const seen: string[] = [];
         const off = onSessionsChanged((f) => seen.push(f));
@@ -240,7 +240,7 @@ describe('session files', () => {
         createSession(dir, 'quiet2', {});
         assert.equal(seen.length, before, 'unsubscribed');
     });
-    test('SS-12: sessions per host', () => {
+    test('ASSS-12: sessions per host', () => {
         const dir = folder();
         const host = path.join(dir, hostSlugOf());
         const made = createSession(dir, 'fresh', {});
@@ -260,7 +260,7 @@ describe('session files', () => {
         fs.rmSync(dir, { recursive: true, force: true });
     });
 
-    test('SS-13: the trail and memory setting', () => {
+    test('ASSS-13: the trail and memory setting', () => {
         const dir = folder();
         // Absent (an existing session) reads as on; no file at all too.
         fs.mkdirSync(path.join(dir, hostSlugOf()), { recursive: true });

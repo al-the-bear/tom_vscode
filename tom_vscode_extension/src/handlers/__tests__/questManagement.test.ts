@@ -105,7 +105,7 @@ const register = (): void => { writeQuestRegistry(AI, {
 }); };
 
 describe('QUEST MANAGEMENT', () => {
-    test('QM-1: the state', () => {
+    test('QUMA-1: the state', () => {
         const before = questManagementState(deps);
         assert.deepEqual(before.quests.map((q) => [q.id, q.type, q.registered, q.url ?? '']), [['fq', 'folder', true, ''], ['mq', 'multi', false, MQ_URL], ['rq', 'repo', false, RQ_URL]],
             'the folder is a quest; the checkouts without a descriptor are untracked repo quests');
@@ -134,7 +134,7 @@ describe('QUEST MANAGEMENT', () => {
         assert.deepEqual([row.registered, row.picked, row.state.kind], [false, true, 'missing']);
     });
 
-    test('QM-2: the details', () => {
+    test('QUMA-2: the details', () => {
         register();
         const d = questDetails(deps, 'rq')!;
         assert.deepEqual([d.id, d.folder, d.registered, d.url, d.branch, d.state.kind, d.state.branch, d.descriptor], ['rq', '_ai/quests/rq', true, RQ_URL, 'main', 'clean', 'main', '_ai/quest_repos/rq.quest.yaml']);
@@ -152,7 +152,7 @@ describe('QUEST MANAGEMENT', () => {
         assert.equal(questDetails(deps, 'nope'), undefined);
     });
 
-    test('QM-3: the actions', () => {
+    test('QUMA-3: the actions', () => {
         register();
         assert.deepEqual(questManagementAction(deps, { type: 'unpick', ids: ['rq'] }), { message: 'Unpicked rq: tom_agent_container picks 2 quests.' });
         assert.deepEqual(readQuestPicks(AI, 'tom_agent_container', []).picked, ['fq', 'mq']);
@@ -169,7 +169,7 @@ describe('QUEST MANAGEMENT', () => {
         assert.equal(readQuestRegistry(AI).problems.length, 0);
     });
 
-    test('QM-4: the page', () => {
+    test('QUMA-4: the page', () => {
         register();
         const read = (f: string): string => fs.readFileSync(path.join(EXT, 'media', 'questManagement', f), 'utf8');
         const raw = read('index.html');
@@ -252,7 +252,7 @@ describe('QUEST MANAGEMENT', () => {
         w.close();
     });
 
-    test('QM-5: the wiring', () => {
+    test('QUMA-5: the wiring', () => {
         const pkg = JSON.parse(fs.readFileSync(path.join(EXT, 'package.json'), 'utf8'));
         assert.ok(pkg.contributes.views['tomAi-management-sidebar'].some((v: Json) => v.id === 'tomAi.questManagement' && v.name === 'QUEST MANAGEMENT' && v.type === 'webview'));
         assert.ok(pkg.contributes.commands.some((c: Json) => c.command === 'tomAi.showQuestManagement' && c.title === '@T: Quest Management'));
@@ -264,7 +264,7 @@ describe('QUEST MANAGEMENT', () => {
         assert.equal(fs.existsSync(path.join(EXT, 'media', 'aiWorkspaceQuests')), false);
     });
 
-    test('QM-6: the chips', async () => {
+    test('QUMA-6: the chips', async () => {
         register();
         const asked: string[] = [];
         const script = (answers: Array<string | boolean>): QuestDialog => ({
@@ -300,7 +300,7 @@ describe('QUEST MANAGEMENT', () => {
         fs.rmSync(questDescriptorFile(AI, 'away'));
     });
 
-    test('QM-7: a quest\'s name goes to its window', async () => {
+    test('QUMA-7: a quest\'s name goes to its window', async () => {
         // The view as VS Code would resolve it, its dialog and window lookup stubbed.
         const win = stubbed.stub.window as Record<string, unknown>;
         let provider: Json;

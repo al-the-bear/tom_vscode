@@ -37,13 +37,13 @@ import {
 const store = (records: SessionRecord[]) => (name: string): SessionRecord | undefined => records.find((r) => r.name === name);
 
 describe('Agent SDK sessions', () => {
-    test('SN-1: names', () => {
+    test('ASS-1: names', () => {
         for (const ok of ['chat', 'default', 'prep-1', 'p2s2_ss3', '7up']) { assert.ok(isValidSessionName(ok), ok); }
         for (const bad of ['', '-x', 'a b', 'a/b', '../x', 'x.session']) { assert.ok(!isValidSessionName(bad), bad); }
         assert.ok(SESSION_NAME_PATTERN.test('abc'));
     });
 
-    test('SN-2: reading a session file', () => {
+    test('ASS-2: reading a session file', () => {
         assert.deepEqual(parseSessionRecord('chat', { sessionId: 'abc', updatedAt: 't', model: 'm' }),
             { name: 'chat', sessionId: 'abc', mode: 'continue', updatedAt: 't', model: 'm' });
         assert.deepEqual(parseSessionRecord('step', { basedOn: 'prep', mode: 'fork-from-base', createdAt: 'c' }),
@@ -53,7 +53,7 @@ describe('Agent SDK sessions', () => {
         assert.equal(parseSessionRecord('x', { mode: 'weird' })?.mode, 'continue', 'an unknown mode reads as continue');
     });
 
-    test('SN-3: a continue session', () => {
+    test('ASS-3: a continue session', () => {
         const read = store([
             { name: 'own', mode: 'continue', sessionId: 'S-own' },
             { name: 'prep', mode: 'continue', sessionId: 'S-prep' },
@@ -67,7 +67,7 @@ describe('Agent SDK sessions', () => {
         assert.deepEqual(planSessionStart('missing', read), { fork: false, persist: true }, 'no file: a new session, as before');
     });
 
-    test('SN-4: a per-prompt session', () => {
+    test('ASS-4: a per-prompt session', () => {
         const read = store([
             { name: 'prep', mode: 'continue', sessionId: 'S-prep' },
             { name: 'per-prompt', mode: 'per-prompt', basedOn: 'prep', sessionId: 'S-stale' },
@@ -88,14 +88,14 @@ describe('Agent SDK sessions', () => {
         assert.deepEqual(planSessionStart('orphan', read), { fork: false, persist: false }, 'no base: every prompt starts fresh, unsaved');
     });
 
-    test('SN-5: a retry forks only from the original base', () => {
+    test('ASS-5: a retry forks only from the original base', () => {
         assert.equal(shouldForkAttempt(true, 'S-base', 'S-base'), true);
         assert.equal(shouldForkAttempt(true, 'S-base', 'S-fork'), false, 'resuming the fork it produced');
         assert.equal(shouldForkAttempt(true, 'S-base', undefined), false, 'a fresh retry');
         assert.equal(shouldForkAttempt(false, 'S-base', 'S-base'), false);
     });
 
-    test('SN-6: the picker list', () => {
+    test('ASS-6: the picker list', () => {
         const list = sortSessions([
             { name: 'zeta', mode: 'continue' },
             { name: 'chat', mode: 'continue', sessionId: 'x' },
@@ -113,7 +113,7 @@ describe('Agent SDK sessions', () => {
         assert.equal(describeSession({ name: 'x', mode: 'per-prompt', profileId: 'haiku-5-5-direct' }), 'fresh for every prompt · haiku-5-5-direct');
     });
 
-    test('SN-7: a per-iteration session', () => {
+    test('ASS-7: a per-iteration session', () => {
         const records: SessionRecord[] = [
             { name: 'prep', mode: 'continue', sessionId: 'S-prep' },
             { name: 'walk', mode: 'per-iteration', basedOn: 'prep', iteration: { key: 'item/run/1', sessionId: 'S-it1' } },
@@ -131,7 +131,7 @@ describe('Agent SDK sessions', () => {
             'as a base it has no lasting conversation: its own base is used');
     });
 
-    test('SN-8: profile, iteration and modes from the file', () => {
+    test('ASS-8: profile, iteration and modes from the file', () => {
         assert.deepEqual(parseSessionRecord('s', { mode: 'per-iteration', profileId: 'opus-5-5-agent-sdk-mm', model: 'claude-opus-5-5', iteration: { key: 'k', sessionId: 'S' } }),
             { name: 's', mode: 'per-iteration', profileId: 'opus-5-5-agent-sdk-mm', model: 'claude-opus-5-5', iteration: { key: 'k', sessionId: 'S' } });
         assert.equal(parseSessionRecord('s', { iteration: { sessionId: 'S' } })?.iteration, undefined, 'an iteration without a key is dropped');

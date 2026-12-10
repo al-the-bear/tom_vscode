@@ -62,7 +62,7 @@ const sending = (extra: Record<string, unknown>) => ({ ...base, id: `s${Math.ran
 const tab = (w: Win): Win => w.document.querySelector('#runTabs .run-tab[data-run="default"]');
 
 describe('Prompt Queue editor — interrupt for continuation', () => {
-    test('SE-1: every tab state, its icon and tooltip', (t) => {
+    test('QESI-1: every tab state, its icon and tooltip', (t) => {
         const cases: Array<[unknown[], Record<string, unknown>, string, string, RegExp]> = [
             [[sending({ softInterruptView: HELD })], {}, 'held', 'codicon-debug-disconnect', /held for continuation.*; held since 14:05 at the result of Bash/],
             [[sending({ waitingForUser: ['question'], questionView: { firstLine: 'Which order?', since: '14:02' } })], {}, 'question', '\u2753', /answer needed.*; Answer needed: Which order\? \(since 14:02\)/],
@@ -88,7 +88,7 @@ describe('Prompt Queue editor — interrupt for continuation', () => {
         assert.match(tab(red).querySelector('.run-tab-emoji').getAttribute('style'), /color:#e51400/, 'the ❓ is red');
     });
 
-    test('SE-2: the precedence', (t) => {
+    test('QESI-2: the precedence', (t) => {
         const order: Array<[string, Record<string, unknown>]> = [
             ['held', { softInterruptView: HELD }],
             ['question', { waitingForUser: ['question'] }],
@@ -105,7 +105,7 @@ describe('Prompt Queue editor — interrupt for continuation', () => {
         assert.equal(setup(t, [{ ...base, id: 'p', status: 'pending' }], { default: { autoSend: false } }).runTabState('default'), 'paused', 'paused > waiting');
     });
 
-    test('SE-3: the row', (t) => {
+    test('QESI-3: the row', (t) => {
         const w = setup(t, [
             sending({ id: 'r', softInterruptView: REQUESTED }),
             sending({ id: 'h', softInterruptView: HELD }),
@@ -128,7 +128,7 @@ describe('Prompt Queue editor — interrupt for continuation', () => {
         assert.match(label('i').textContent, /INTERRUPTED/);
     });
 
-    test('SE-4: the button', (t) => {
+    test('QESI-4: the button', (t) => {
         const requested = setup(t, [sending({ id: 'a', softInterruptView: REQUESTED })]);
         const btn = requested.document.getElementById('interruptForContinuationBtn');
         assert.equal(btn.title, 'Soft interrupt requested (waits up to 15 s) — click again to wait for the hold point without a limit; a third click is the hard interrupt');
@@ -150,7 +150,7 @@ describe('Prompt Queue editor — interrupt for continuation', () => {
         assert.equal(stored.document.getElementById('interruptForContinuationBtn').title, freshBtn.title);
     });
 
-    test('SE-6: the soft interrupt panel', (t) => {
+    test('QESI-6: the soft interrupt panel', (t) => {
         const panelOf = (w: Win): Win => w.document.querySelector('.soft-interrupt-panel');
         const req = setup(t, [sending({ id: 'a', softInterruptView: REQUESTED })]);
         assert.match(panelOf(req).querySelector('.soft-interrupt-line').textContent, /^Waiting for a moment to interrupt softly — up to 15 s, then the hard interrupt/);
@@ -165,7 +165,7 @@ describe('Prompt Queue editor — interrupt for continuation', () => {
         assert.equal(panelOf(setup(t, [sending({ id: 'd' })])), null, 'none without a soft interrupt');
     });
 
-    test('SE-5: the host builds the views', async (t) => {
+    test('QESI-5: the host builds the views', async (t) => {
         const stub = installVscodeStub();
         t.after(() => stub.restore());
         const { softInterruptViewOf } = await import('../../handlers/queueEditor-handler.js');

@@ -79,7 +79,7 @@ async function allPaths(input: object): Promise<string[]> {
 describe('TomSpecs search tools', () => {
     before(() => { void service.model; });
 
-    test('SS-1: text search, with and without case', async () => {
+    test('SST-1: text search, with and without case', async () => {
         const r = JSON.parse(await withTiming('tomAi_specSearch:typical', () =>
             specSearchImpl(deps, { file: FILE, text: 'Order', pageSize: 10 })));
         assert.equal(r.ok, true);
@@ -93,14 +93,14 @@ describe('TomSpecs search tools', () => {
         assert.equal(insensitive.total, runtimeMatches({ text: 'order', caseInsensitive: true }).length);
     });
 
-    test('SS-2: kinds', async () => {
+    test('SST-2: kinds', async () => {
         const paths = await allPaths({ kinds: ['listItemComplex'] });
         assert.deepEqual(paths, runtimeMatches({ kinds: new Set(['listItemComplex']) }));
         assert.ok(paths.length > 100);
         assert.ok(paths.every((p) => service.reflection.resolve(p)?.kind === 'listItemComplex'));
     });
 
-    test('SS-3: className, and an unknown class', async () => {
+    test('SST-3: className, and an unknown class', async () => {
         const r = await search({ className: 'FunctionalRequirementEntry', pageSize: 100 });
         assert.ok(r.total > 0);
         assert.ok(r.matches.every((m: Json) => m.classId === 'FunctionalRequirementEntry'));
@@ -109,7 +109,7 @@ describe('TomSpecs search tools', () => {
         assert.match(bad.error, /Similar: .*FunctionalRequirementEntry/);
     });
 
-    test('SS-4: sectionIdExact and sectionIdPrefix', async () => {
+    test('SST-4: sectionIdExact and sectionIdPrefix', async () => {
         const exact = await allPaths({ sectionIdExact: 'FRED' });
         assert.ok(exact.length > 0);
         assert.ok(exact.every((p) => p.endsWith('/FRED')));
@@ -119,7 +119,7 @@ describe('TomSpecs search tools', () => {
         assert.deepEqual(prefix, runtimeMatches({ sectionIdPrefix: 'FRE' }));
     });
 
-    test('SS-5: pathGlob', async () => {
+    test('SST-5: pathGlob', async () => {
         const deep = await allPaths({ pathGlob: 'SBP/introductionAndScope/**' });
         assert.ok(deep.length > 0 && deep.every((p) => p.startsWith('SBP/introductionAndScope/')));
         const shallow = await allPaths({ pathGlob: 'SBP/introductionAndScope/*' });
@@ -127,7 +127,7 @@ describe('TomSpecs search tools', () => {
         assert.ok(shallow.length < deep.length);
     });
 
-    test('SS-6: mapsTo and detailedIn', async () => {
+    test('SST-6: mapsTo and detailedIn', async () => {
         const doc = store.load(path.join(ws, FILE)).document;
         const projections = [...new SpecQueryEngine(service.model, doc).projectNodes()];
         const mapsTo = projections.find((p) => p.mapsTo)?.mapsTo as string;
@@ -139,7 +139,7 @@ describe('TomSpecs search tools', () => {
         assert.deepEqual(d, projections.filter((p) => p.detailedIn === detailedIn).map((p) => p.path));
     });
 
-    test('SS-7: state', async () => {
+    test('SST-7: state', async () => {
         const nonEmpty = await search({ state: 'nonEmpty' });
         const empty = await search({ state: 'empty' });
         // The worst case: no filter, every node of the document is a candidate.
@@ -148,7 +148,7 @@ describe('TomSpecs search tools', () => {
         assert.ok(nonEmpty.total > 0 && empty.total > 0);
     });
 
-    test('SS-8: filters AND-combine', async () => {
+    test('SST-8: filters AND-combine', async () => {
         const both = await allPaths({ className: 'FunctionalRequirementEntry', text: 'order', caseInsensitive: true });
         const byClass = await allPaths({ className: 'FunctionalRequirementEntry' });
         const byText = await allPaths({ text: 'order', caseInsensitive: true });
@@ -156,7 +156,7 @@ describe('TomSpecs search tools', () => {
         assert.deepEqual(both, byClass.filter((p) => byText.includes(p)));
     });
 
-    test('SS-9: a 200+ match result is walked page by page, each match exactly once', async () => {
+    test('SST-9: a 200+ match result is walked page by page, each match exactly once', async () => {
         const expected = runtimeMatches({ text: 'e', caseInsensitive: true });
         assert.ok(expected.length >= 200, `the walk needs 200+ matches, got ${expected.length}`);
         const first = await search({ text: 'e', caseInsensitive: true, pageSize: 37 });
@@ -185,7 +185,7 @@ describe('TomSpecs search tools', () => {
         assert.equal(small.cursorId, undefined, 'a result that fits one page opens no cursor');
     });
 
-    test('SS-10: unknown, expired and evicted cursors', async () => {
+    test('SST-10: unknown, expired and evicted cursors', async () => {
         assert.equal((await iterate('sc-000000000000')).code, 'unknownCursor');
 
         let t = 0;
@@ -202,7 +202,7 @@ describe('TomSpecs search tools', () => {
         assert.equal(evicted.code, 'evictedCursor');
     });
 
-    test('SS-11: iterating after the file changed re-runs the query', async () => {
+    test('SST-11: iterating after the file changed re-runs the query', async () => {
         const file = 'changing.tomspecs.yaml';
         fs.writeFileSync(path.join(ws, file), MERIDIAN_YAML);
         const first = JSON.parse(await specSearchImpl(deps, { file, text: 'order', pageSize: 2 }));
@@ -223,7 +223,7 @@ describe('TomSpecs search tools', () => {
         assert.deepEqual(next.matches.map((m: Json) => m.path), expected.slice(0, 2), 'and starts over from the first match');
     });
 
-    test('SS-12: patterns', async () => {
+    test('SST-12: patterns', async () => {
         const anchored = await search({ text: '^The system must accept', regex: true });
         assert.equal(anchored.total, 1);
         const classes = await search({ text: 'FR-0[1-3] ', regex: true, pageSize: 100 });
@@ -237,7 +237,7 @@ describe('TomSpecs search tools', () => {
         assert.equal((await search({ text: 'FR-\\d+' })).total, 0);
     });
 
-    test('SS-13: long snippets are windowed; invalid input is refused', async () => {
+    test('SST-13: long snippets are windowed; invalid input is refused', async () => {
         const r = await search({ text: 'are derived', pathGlob: 'SBP/content' });
         assert.equal(r.total, 1);
         const m = r.matches[0];
@@ -254,11 +254,11 @@ describe('TomSpecs search tools', () => {
         assert.equal((await search({ file: 'missing.tomspecs.yaml' })).code, 'notFound');
     });
 
-    test('SS-14: both tools are read-only', () => {
+    test('SST-14: both tools are read-only', () => {
         assert.deepEqual(SPEC_SEARCH_TOOLS.map((t) => t.name), ['tomAi_specSearch', 'tomAi_specSearchIterate']);
         assert.ok(SPEC_SEARCH_TOOLS.every((t) => t.readOnly && !t.requiresApproval));
     });
-    test('SS-15: a list item by its own section id', async () => {
+    test('SST-15: a list item by its own section id', async () => {
         const item = await allPaths({ sectionIdExact: 'FRE-REQU-ORDER-CAPTURE' });
         assert.equal(item.length, 1, 'the item whose heading shows that id');
         assert.match(item[0], /\/FRE-REQU-LST-\d+$/);

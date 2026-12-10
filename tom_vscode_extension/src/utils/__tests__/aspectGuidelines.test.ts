@@ -63,7 +63,7 @@ const core = (r: { section: string; option?: string; removed: boolean; from?: st
 });
 
 describe('aspect guidelines', () => {
-    test('AG-1: the store', () => {
+    test('ASGU-1: the store', () => {
         const store = path.join(base, 'store1');
         put('store1/answer_mode/aspect.yaml', 'name: Answer mode\nlabel: Answer\nplacement: user\ndefault: trail only\nchoices: [trail only, answer tool, missing]\n');
         put('store1/answer_mode/answer tool.md', 'Use the answer tool.\n');
@@ -105,7 +105,7 @@ describe('aspect guidelines', () => {
         assert.deepEqual(buildAspectSection('a/b', { name: 'x' }, {}).section, undefined, 'a folder name that is no name');
     });
 
-    test('AG-2: precedence over the eight levels', () => {
+    test('ASGU-2: precedence over the eight levels', () => {
         assert.deepEqual([...ASPECT_LEVELS], ['sectionDefault', 'workspace', 'questDefault', 'window', 'run', 'roleType', 'role', 'item', 'todo']);
         const sections = [section('s', { defaultOption: 'a', options: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map((n) => ({ name: n, text: n })) })];
         const lower: Array<[keyof AspectLevelChoices, string]> = [
@@ -124,7 +124,7 @@ describe('aspect guidelines', () => {
         assert.deepEqual(r.map((e) => [e.section, e.option, e.from]), [['x', 'a', 'window'], ['y', 'b', 'todo']]);
     });
 
-    test('AG-3: Remove vs Don\'t add', () => {
+    test('ASGU-3: Remove vs Don\'t add', () => {
         const sections = [section('s', { defaultOption: 'a' })];
         // Don't add on the item (no entry): the run's choice is inherited.
         assert.deepEqual(core(resolveAspects(sections, { run: { s: 'b' }, item: {} }).sections[0]), { section: 's', option: 'b', removed: false, from: 'run' });
@@ -137,7 +137,7 @@ describe('aspect guidelines', () => {
         assert.deepEqual(assembled, { system: '', user: '', sections: [] }, 'a removed section sends nothing');
     });
 
-    test('AG-4: defaults and entries that name no option', () => {
+    test('ASGU-4: defaults and entries that name no option', () => {
         const sections = [section('with', { defaultOption: 'b' }), section('without')];
         const r = resolveAspects(sections, { role: { with: 'zzz', ghost: 'a' } });
         assert.deepEqual(r.sections.map(core), [
@@ -149,7 +149,7 @@ describe('aspect guidelines', () => {
         assert.deepEqual(skipped, { section: 'with', option: 'a', removed: false, from: 'run' }, 'the level above the skipped entry decides');
     });
 
-    test('AG-5: the text and its placement', () => {
+    test('ASGU-5: the text and its placement', () => {
         const sections = [
             section('first', { name: 'First', defaultOption: 'a', options: [{ name: 'a', text: 'System text one.\n' }] }),
             section('second', { name: 'Second', placement: 'user', defaultOption: 'a', options: [{ name: 'a', text: 'User text.' }] }),
@@ -173,7 +173,7 @@ describe('aspect guidelines', () => {
         assert.deepEqual(placeAspects('direct', prompt, { system: 'S', user: '' }), { systemSegments: ['Base.', 'S'], userContent: 'Do it.' }, 'a system part alone leaves the user content as it is');
     });
 
-    test('AG-6: placeholders resolve recursively', () => {
+    test('ASGU-6: placeholders resolve recursively', () => {
         const inner = put('docs/inner.md', 'Inner text.');
         const outer = put('docs/outer.md', `Outer before. \${file-${inner}} Outer after.`);
         put('_agent_guidelines/aspect_rule.md', '# The guideline\n');
@@ -188,7 +188,7 @@ describe('aspect guidelines', () => {
         assert.equal(result.userContent, 'Go.');
     });
 
-    test('AG-7: the schema', () => {
+    test('ASGU-7: the schema', () => {
         const schemaPath = path.join(__dirname, '..', '..', '..', 'src', 'config', 'aspect-guideline.schema.json');
         const validate = new Ajv2020({ strict: false }).compile(JSON.parse(fs.readFileSync(schemaPath, 'utf8')));
         for (const ok of [
@@ -215,7 +215,7 @@ describe('aspect guidelines', () => {
         }
     });
 
-    test('AG-8: the send order', () => {
+    test('ASGU-8: the send order', () => {
         const store = path.join(base, 'store8');
         put('store8/a_last/aspect.yaml', 'name: A\ndefault: x\n');
         put('store8/a_last/x.md', 'TEXT A\n');

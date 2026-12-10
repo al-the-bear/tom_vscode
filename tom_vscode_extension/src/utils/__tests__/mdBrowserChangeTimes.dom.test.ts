@@ -57,7 +57,7 @@ const MIN = 60000;
 const timeAgo = (ago: number): string => new Date(Date.now() - ago).toISOString().slice(0, 16) + 'Z';
 
 describe('Markdown Browser: change times', () => {
-    test('CT-1: the label', () => {
+    test('MBCT-1: the label', () => {
         const { window } = setup();
         const now = Date.parse('2026-11-10T12:00Z');
         const label = (t: string) => JSON.parse(JSON.stringify(window.mdbChangeTimeLabel(t, now)));
@@ -74,7 +74,7 @@ describe('Markdown Browser: change times', () => {
         assert.equal(window.mdbLatestChangeTime('no time'), '');
     });
 
-    test('CT-2: labels, not notation', () => {
+    test('MBCT-2: labels, not notation', () => {
         const { window } = setup();
         const t1 = timeAgo(2 * 24 * 60 * MIN);
         const t2 = timeAgo(5 * MIN);
@@ -113,7 +113,7 @@ describe('Markdown Browser: change times', () => {
         assert.equal(question.dataset.unanswered, undefined);
     });
 
-    test('CT-3: changed since', () => {
+    test('MBCT-3: changed since', () => {
         const { window } = setup();
         const old = timeAgo(3 * 24 * 60 * MIN);
         const fresh = timeAgo(10 * MIN);
@@ -159,7 +159,7 @@ describe('Markdown Browser: change times', () => {
         assert.match(count(window), /\/8$/);
     });
 
-    test('CT-4: the browser\'s writes record the time', () => {
+    test('MBCT-4: the browser\'s writes record the time', () => {
         const { window, posted } = setup();
         const TIME = '\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}[+-]\\d{2}:\\d{2}';
         const lastEdit = (): Record<string, string> => [...posted].reverse().find((m) => m.type === 'applyEdit') as Record<string, string>;
@@ -194,7 +194,7 @@ describe('Markdown Browser: change times', () => {
         assert.doesNotMatch(edited, /2026-11-01T08:00Z/);
     });
 
-    test('CT-5: the shared writers', () => {
+    test('MBCT-5: the shared writers', () => {
         const { window } = setup();
         const T = '2026-11-10T09:15+01:00';
         assert.match(window.mdbReviewTime(), /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}[+-]\d{2}:\d{2}$/);

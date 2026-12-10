@@ -45,7 +45,7 @@ write('parent/.claude/commands/plain.md', '---\ndescription: The ancestor one, m
 write('parent/.claude/commands/fleet-sync.md', '---\ndescription: Sync the fleet.\n---\nRun the fleet sync.\n');
 
 describe('slash commands', () => {
-    test('SC-1: discovery', () => {
+    test('SLCO-1: discovery', () => {
         const all = listSlashCommands(ws, '');
         assert.deepEqual(all.map((c) => c.name), ['frontend:component', 'plain', 'review-pr', 'fleet-sync']);
         const byName = new Map(all.map((c) => [c.name, c]));
@@ -58,7 +58,7 @@ describe('slash commands', () => {
         assert.deepEqual(listSlashCommands(ws, 'frontend:').map((c) => c.name), ['frontend:component']);
     });
 
-    test('SC-2: expansion', () => {
+    test('SLCO-2: expansion', () => {
         const review = listSlashCommands(ws, 'review-pr')[0];
         assert.equal(expandSlashCommand(review, '42 "error handling"'),
             'Review PR #42 with a focus on error handling.\n\nEverything: 42 "error handling"');
@@ -73,14 +73,14 @@ describe('slash commands', () => {
         assert.equal(expandSlashCommand(component, '$1 literal'), 'Create the component $1 literal.', 'argument text is not expanded again');
     });
 
-    test('SC-3: which commands take arguments', () => {
+    test('SLCO-3: which commands take arguments', () => {
         const byName = new Map(listSlashCommands(ws, '').map((c) => [c.name, c]));
         assert.equal(commandTakesArguments(byName.get('review-pr')!), true);
         assert.equal(commandTakesArguments(byName.get('frontend:component')!), true);
         assert.equal(commandTakesArguments(byName.get('plain')!), false);
     });
 
-    test('SC-4: the wiring', () => {
+    test('SLCO-4: the wiring', () => {
         const src = (rel: string) => fs.readFileSync(path.join(__dirname, '..', '..', '..', rel), 'utf8');
         const picker = src('src/handlers/completion-picker.ts');
         assert.match(picker, /listSlashCommands\(/);

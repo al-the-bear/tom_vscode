@@ -22,7 +22,7 @@ const CHOICES: AskChoice[] = [
 ];
 
 describe('answers sent together', () => {
-    test('CA-1: the composed reply', () => {
+    test('ACA-1: the composed reply', () => {
         assert.deepEqual([...choiceQuestionIndex(QUESTIONS, CHOICES)], [['yes', 0], ['no', 0], ['w', 2], ['go', 2]]);
         const reply = composeChoiceAnswers(QUESTIONS, CHOICES, [
             { choiceId: 'no' },
@@ -46,7 +46,7 @@ describe('answers sent together', () => {
         ].join('\n'));
     });
 
-    test('CA-2: one question read back', () => {
+    test('ACA-2: one question read back', () => {
         const one = ['What now?'];
         const choices: AskChoice[] = [{ id: 'complete', label: 'Mark it completed', kind: 'answer' }, { id: 'leave', label: 'Leave it', kind: 'answer' }];
         assert.deepEqual(readSingleAnswer(composeChoiceAnswers(one, choices, [{ choiceId: 'complete' }], '')), { choiceId: 'complete', text: '' });

@@ -40,7 +40,7 @@ function activeEditorInSecond(): void {
 }
 
 describe('multi-root window: the workspace folder is the first folder', () => {
-    test('MR-1: an active editor in the second folder changes nothing', () => {
+    test('MRWF-1: an active editor in the second folder changes nothing', () => {
         installVscodeStub({ workspaceFolders: [first, second] });
         layout.resetLayoutForTests();
         activeEditorInSecond();
@@ -49,7 +49,7 @@ describe('multi-root window: the workspace folder is the first folder', () => {
         assert.deepEqual(layout.layoutExtraRootFolders(), [second]);
     });
 
-    test('MR-2: file tools resolve relative paths against the first folder, accept absolute ones in the second', async () => {
+    test('MRWF-2: file tools resolve relative paths against the first folder, accept absolute ones in the second', async () => {
         installVscodeStub({ workspaceFolders: [first, second] });
         layout.resetLayoutForTests();
         activeEditorInSecond();
@@ -64,14 +64,14 @@ describe('multi-root window: the workspace folder is the first folder', () => {
         assert.equal(fs.existsSync(path.join(second, 'new.txt')), true);
     });
 
-    test('MR-3: an absolute path outside every root folder is refused', async () => {
+    test('MRWF-3: an absolute path outside every root folder is refused', async () => {
         installVscodeStub({ workspaceFolders: [first, second] });
         layout.resetLayoutForTests();
         const res = await tools.READ_FILE_TOOL.execute({ filePath: path.join(outside, 'c.txt') });
         assert.match(String(res), /outside the workspace/);
     });
 
-    test('MR-4: tool-executors.ts has no workspace-root copy of its own', () => {
+    test('MRWF-4: tool-executors.ts has no workspace-root copy of its own', () => {
         const src = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'src', 'tools', 'tool-executors.ts'), 'utf8');
         assert.doesNotMatch(src, /function getWorkspaceRoot\(/);
         assert.doesNotMatch(src, /workspaceFolders\?\.\[0\]/);

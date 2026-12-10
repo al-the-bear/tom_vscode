@@ -73,7 +73,7 @@ const runTool = (transport: string, tool: SharedToolDefinition, token: Json, mod
     );
 
 describe('a cancelled send ends the tool call it is blocked in', () => {
-    test('CE-1: the owner with the send\'s token', async () => {
+    test('CEBT-1: the owner with the send\'s token', async () => {
         const cts = new CTS();
         const ran: string[] = [];
         let afterCancel: Promise<void> | undefined;
@@ -102,7 +102,7 @@ describe('a cancelled send ends the tool call it is blocked in', () => {
         assert.deepEqual(plain, ['end']);
     });
 
-    test('CE-2: the race', async () => {
+    test('CEBT-2: the race', async () => {
         const cts = new CTS();
         const pending = raceCancellation(new Promise<string>(() => undefined), cts.token);
         await tick();
@@ -121,7 +121,7 @@ describe('a cancelled send ends the tool call it is blocked in', () => {
     });
 
     for (const transport of ['direct', 'localLlm', 'vscodeLm']) {
-        test(`CE-3: runTool on ${transport}`, async () => {
+        test(`CEBT-3: runTool on ${transport}`, async () => {
             const cts = new CTS();
             const started = Date.now();
             const call = runTool(transport, never('tomAi_slowTool'), cts.token);
@@ -139,7 +139,7 @@ describe('a cancelled send ends the tool call it is blocked in', () => {
         });
     }
 
-    test('CE-4: the tool approval', async () => {
+    test('CEBT-4: the tool approval', async () => {
         const cts = new CTS();
         const writer = { ...never('tomAi_writeSomething', false), execute: async () => 'written' } as unknown as SharedToolDefinition;
         const result = await runAsAskOwner(async () => {
@@ -163,7 +163,7 @@ describe('a cancelled send ends the tool call it is blocked in', () => {
         assert.match(src('handlers', 'anthropic-handler.ts'), /const unregisterOwner = registerAskCancel\(\(\) => \{\s*if \(!this\.pendingApprovals\.has\(req\.toolUseId\)\) \{ return; \}/);
     });
 
-    test('CE-5: tomAi_exitPlanMode', async () => {
+    test('CEBT-5: tomAi_exitPlanMode', async () => {
         resetPlanModeForTests();
         await enterPlanModeImpl({ reason: 'test' });
         registerPlanDecider(async () => ({ accepted: false, promptEnded: true }));
@@ -178,7 +178,7 @@ describe('a cancelled send ends the tool call it is blocked in', () => {
         assert.match(chat, /settled = true;\s*this\._planProposals\.delete\(id\);\s*unregisterOwner\(\);\s*remove\(decision\.accepted \? 'accepted' : decision\.promptEnded \? 'closed: the prompt ended'/);
     });
 
-    test('CE-7: the direct transport through the real handler', async () => {
+    test('CEBT-7: the direct transport through the real handler', async () => {
         const requests: Json[] = [];
         const savedClient = handler.getClient;
         handler.getClient = () => ({

@@ -111,7 +111,7 @@ function recorder(answer: (args: string[]) => BinaryRun | Promise<BinaryRun>): {
 const ok = (report: unknown = REPORT, exitCode = 1): BinaryRun => ({ exitCode, stdout: `${JSON.stringify(report)}\n`, stderr: '' });
 
 describe('TomSpecs document-set tools', () => {
-    test('SY-1: the JSON reader', () => {
+    test('SPECSYNC-1: the JSON reader', () => {
         const read = (exitCode: number, stdout: string, stderr = '') => readSpecJsonRun('sync-report', { exitCode, stdout, stderr });
         assert.deepEqual([read(0, '{"clean":true}\n').outcome, read(0, '{"clean":true}\n').json], ['clean', { clean: true }]);
         assert.equal(read(1, 'noise\n{"clean":false}\n').outcome, 'findings', 'the last JSON line');
@@ -138,7 +138,7 @@ describe('TomSpecs document-set tools', () => {
         ]);
     });
 
-    test('SY-2: the set', async () => {
+    test('SPECSYNC-2: the set', async () => {
         const root = specRoot();
         const r = recorder(() => ok());
         const answer = await parse(specSyncReportImpl(deps(r.runner), { specRoot: root }));
@@ -164,7 +164,7 @@ describe('TomSpecs document-set tools', () => {
         assert.equal((await parse(specSyncReportImpl(deps(r.runner), { files: ['../outside.tomspecs.yaml'] }))).ok, false, 'outside the workspace');
     });
 
-    test('SY-3: the run and the answer', async () => {
+    test('SPECSYNC-3: the run and the answer', async () => {
         const root = specRoot();
         const sbp = path.join(ws, root, 'phase2_solution_blueprint/tom_uam.sbp.tomspecs.yaml');
         dirty.add(sbp);
@@ -198,7 +198,7 @@ describe('TomSpecs document-set tools', () => {
         } finally { dirty.delete(sbp); }
     });
 
-    test('SY-4: filters and paging', async () => {
+    test('SPECSYNC-4: filters and paging', async () => {
         const root = specRoot();
         const run = (input: Json) => parse(specSyncReportImpl(deps(recorder(() => ok()).runner), { specRoot: root, ...input }));
         const codes = await run({ codes: ['valueDiffers'] });
@@ -214,7 +214,7 @@ describe('TomSpecs document-set tools', () => {
         assert.deepEqual([next.findings.map((f: Json) => f.code), next.truncated, next.nextOffset], [['valueDiffers'], false, null]);
     });
 
-    test('SY-5: refusals', async () => {
+    test('SPECSYNC-5: refusals', async () => {
         const root = specRoot();
         const answer = (run: SpecSyncRunner) => parse(specSyncReportImpl(deps(run), { specRoot: root }));
         const missing = await answer(async () => { throw new DartBinaryMissing('tomspecs', '/ext/bin/x/tomspecs'); });
@@ -238,7 +238,7 @@ describe('TomSpecs document-set tools', () => {
         assert.deepEqual(fs.readdirSync(path.join(ws, 'ztmp')), [], 'the scratch folder removed after a failure too');
     });
 
-    test('SY-6: output', async () => {
+    test('SPECSYNC-6: output', async () => {
         const root = specRoot();
         const answer = await parse(specSyncReportImpl(deps(recorder(() => ok()).runner), { specRoot: root, output: 'evidence/G3/sync.json', codes: ['elementMissing'], limit: 1 }));
         assert.equal(answer.output, 'evidence/G3/sync.json');
@@ -258,7 +258,7 @@ describe('TomSpecs document-set tools', () => {
         } finally { dirty.delete(out); }
     });
 
-    test('SY-7: registration and documentation', () => {
+    test('SPECSYNC-7: registration and documentation', () => {
         assert.equal(SPEC_SYNC_TOOLS[0].name, 'tomAi_specSyncReport');
         const tool = ALL_SHARED_TOOLS.find((t) => t.name === 'tomAi_specSyncReport');
         assert.ok(tool, 'registered');
@@ -274,7 +274,7 @@ describe('TomSpecs document-set tools', () => {
         assert.match(doc, /### `tomAi_specSyncReport`/, 'a section of its own for tomAi_describeTool');
     });
 
-    test('SY-8: the real binary on one shipped document', { skip: !fs.existsSync(BINARY) ? `no tomspecs at ${BINARY}` : !fs.existsSync(SAMPLE) ? `no ${SAMPLE}` : false }, async () => {
+    test('SPECSYNC-8: the real binary on one shipped document', { skip: !fs.existsSync(BINARY) ? `no tomspecs at ${BINARY}` : !fs.existsSync(SAMPLE) ? `no ${SAMPLE}` : false }, async () => {
         put('real/uam_access_hub.tomspecs.yaml', fs.readFileSync(SAMPLE, 'utf8'));
         const real: SpecSyncRunner = (command, args) => runDartBinary('tomspecs', [SPEC_COMMANDS[command], ...args], { timeoutMs: SPEC_CHECKS_TIMEOUT_MS });
         const answer = await parse(specSyncReportImpl(deps(real), { files: ['real/uam_access_hub.tomspecs.yaml'] }));
@@ -386,7 +386,7 @@ const BACKFILLED = {
 };
 
 describe('TomSpecs document-set writes', () => {
-    test('SW-1: backfill, staged before the record, no copy in a step folder', async () => {
+    test('SPSYTO-1: backfill, staged before the record, no copy in a step folder', async () => {
         const root = writeRoot('sw1');
         const w = writer((copies) => rewrite(copies.find((c) => c.includes('sbp'))!, NEW_SBP), BACKFILLED, 1);
         const { deps: d, writes } = recordingDeps(w.runner);
@@ -410,7 +410,7 @@ describe('TomSpecs document-set writes', () => {
         assert.deepEqual(fs.readdirSync(path.join(ws, 'ztmp')), [], 'the scratch folder removed');
     });
 
-    test('SW-2: dryRun writes nothing and answers the diff, cut at 2,000 lines', async () => {
+    test('SPSYTO-2: dryRun writes nothing and answers the diff, cut at 2,000 lines', async () => {
         const root = writeRoot('sw2');
         const sbp = path.join(ws, root, 'phase2_solution_blueprint/tom_uam.sbp.tomspecs.yaml');
         const before = fs.readFileSync(sbp, 'utf8');
@@ -430,7 +430,7 @@ describe('TomSpecs document-set writes', () => {
         assert.deepEqual([none.ok, none.written, none.changeCount, 'diff' in none], [true, false, 0, false]);
     });
 
-    test('SW-3: the refusals write nothing', async () => {
+    test('SPSYTO-3: the refusals write nothing', async () => {
         const root = writeRoot('sw3');
         const sbpRel = `${root}/phase2_solution_blueprint/tom_uam.sbp.tomspecs.yaml`;
         const sbp = path.join(ws, sbpRel);
@@ -471,7 +471,7 @@ describe('TomSpecs document-set writes', () => {
         assert.deepEqual(fs.readdirSync(path.join(ws, root, 'phase2_solution_blueprint/03_01_01_Questions Round')), [], 'no stage either');
     });
 
-    test('SW-4: prefill — the default target, rootMismatch, exists', async () => {
+    test('SPSYTO-4: prefill — the default target, rootMismatch, exists', async () => {
         const root = writeRoot('sw4');
         const target = `${root}/phase3_detailed_specifications/tom_uam.ats.tomspecs.yaml`;
         assert.equal(prefillTargetName('x/tom_uam.sbp.tomspecs.yaml', 'ATS'), 'tom_uam.ats.tomspecs.yaml');
@@ -498,7 +498,7 @@ describe('TomSpecs document-set writes', () => {
         assert.equal(fs.readFileSync(path.join(ws, qap), 'utf8'), 'someone else\n');
     });
 
-    test('SW-5: deriveFields — marked, signed agent_<role>', async () => {
+    test('SPSYTO-5: deriveFields — marked, signed agent_<role>', async () => {
         const root = writeRoot('sw5');
         const rsp = `${root}/phase3_detailed_specifications/tom_uam.rsp.tomspecs.yaml`;
         const derive = writer((c) => rewrite(c[0], RSP.replace('requirements.', 'requirements, derived.')), { changes: [{ step: 1, kind: 'count', path: 'RSP/x', old: '1', new: '2' }], unresolved: [], document: {} });
@@ -515,7 +515,7 @@ describe('TomSpecs document-set writes', () => {
         assert.ok(plain.calls[0].includes('--unmarked') && !plain.calls[0].includes('--author'));
     });
 
-    test('SW-10: the rendition of record links the record\'s set; the step folder\'s copy is relinked to it', async () => {
+    test('SPSYTO-10: the rendition of record links the record\'s set; the step folder\'s copy is relinked to it', async () => {
         const root = 'sw10/tom_specs';
         put(`${root}/documents/tom_uam.sbp.tomspecs.yaml`, SBP);
         put(`${root}/documents/tom_uam.sbp.tomspecs.md`, '# SBP\n');
@@ -546,7 +546,7 @@ describe('TomSpecs document-set writes', () => {
         assert.equal(relinkStepCopy('[a](tom_uam.rsp.tomspecs.md#R)', path.join(ws, step), path.join(ws, root, 'documents')), '[a](tom_uam.rsp.tomspecs.md#R)');
     });
 
-    test('SW-6: renameId — every changed document', async () => {
+    test('SPSYTO-6: renameId — every changed document', async () => {
         const root = writeRoot('sw6');
         const rename = writer((c) => { for (const copy of c) { rewrite(copy, fs.readFileSync(copy, 'utf8').replace('The ', 'Renamed: The ')); } }, { changes: [{ document: 'tom_uam.sbp.tomspecs.yaml', kind: 'id' }, { document: 'tom_uam.rsp.tomspecs.yaml', kind: 'link' }] });
         const answer = await withTiming('tomAi_specRenameId:typical', () => parse(specRenameIdImpl(recordingDeps(rename.runner).deps, { specRoot: root, from: 'FR-1', to: 'FR-2' })));
@@ -560,7 +560,7 @@ describe('TomSpecs document-set writes', () => {
         assert.deepEqual([taken.code, taken.documents], ['exists', ['tom_uam.rsp.tomspecs.yaml']]);
     });
 
-    test('SW-7: registration and documentation', () => {
+    test('SPSYTO-7: registration and documentation', () => {
         const writers = ['tomAi_specBackfill', 'tomAi_specPrefill', 'tomAi_specDeriveFields', 'tomAi_specRenameId'];
         assert.deepEqual(SPEC_SYNC_TOOLS.map((t) => t.name), ['tomAi_specSyncReport', ...writers]);
         const doc = fs.readFileSync(path.join(EXT, 'doc', 'llm_tools.md'), 'utf8');
@@ -576,7 +576,7 @@ describe('TomSpecs document-set writes', () => {
         }
     });
 
-    test('SW-8: the real binary — a deriveFields dry run', { skip: !fs.existsSync(BINARY) ? `no tomspecs at ${BINARY}` : !fs.existsSync(SAMPLE) ? `no ${SAMPLE}` : false }, async () => {
+    test('SPSYTO-8: the real binary — a deriveFields dry run', { skip: !fs.existsSync(BINARY) ? `no tomspecs at ${BINARY}` : !fs.existsSync(SAMPLE) ? `no ${SAMPLE}` : false }, async () => {
         const file = put('real-write/uam_access_hub.tomspecs.yaml', fs.readFileSync(SAMPLE, 'utf8'));
         const before = fs.readFileSync(file, 'utf8');
         const real: SpecSyncRunner = (command, args) => runDartBinary('tomspecs', [SPEC_COMMANDS[command], ...args], { timeoutMs: SPEC_CHECKS_TIMEOUT_MS });
@@ -589,7 +589,7 @@ describe('TomSpecs document-set writes', () => {
         assert.equal(fs.readFileSync(file, 'utf8'), before, 'a dry run writes nothing');
     });
 
-    test('SW-9: edit with the holder — imported, derived, written once', async () => {
+    test('SPSYTO-9: edit with the holder — imported, derived, written once', async () => {
         const root = writeRoot('sw9');
         const rsp = `${root}/phase3_detailed_specifications/tom_uam.rsp.tomspecs.yaml`;
         const edited = '# RSP\n\nThe requirements, edited at the holder.\n';

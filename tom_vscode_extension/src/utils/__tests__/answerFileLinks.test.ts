@@ -28,7 +28,7 @@ type Json = any;
 const names = (text: string): string[] => findFileNameTokens(text).map((t) => t.name);
 
 describe('file names in answers', () => {
-    test('AF-1: the token finder', () => {
+    test('AFL-1: the token finder', () => {
         assert.deepEqual(names('See overview.vscode_extension.md and src/utils/a.ts.'), ['overview.vscode_extension.md', 'src/utils/a.ts'], 'a trailing full stop is not part of the name');
         assert.deepEqual(names('Files: a.json, b.yaml; c.dart! (d.java) "e.csv"? f.txt:'), ['a.json', 'b.yaml', 'c.dart', 'd.java', 'e.csv', 'f.txt']);
         assert.deepEqual(names('```ts\nimport x from "./x.ts";\n```\nafter g.md'), ['g.md'], 'not in a fenced code block');
@@ -42,7 +42,7 @@ describe('file names in answers', () => {
         assert.ok(ANSWER_FILE_EXTENSIONS.includes('md') && ANSWER_FILE_EXTENSIONS.includes('dart') && ANSWER_FILE_EXTENSIONS.includes('lock'), 'one list');
     });
 
-    test('AF-2: the resolver\'s order', () => {
+    test('AFL-2: the resolver\'s order', () => {
         const existing = new Set(['/q/x.md', '/w/x.md', '/w/y.md', '/r/y.md', '/r/z.md', '/abs/a.ts']);
         const searched: string[] = [];
         const ctx: FileLinkContext = {
@@ -60,7 +60,7 @@ describe('file names in answers', () => {
         assert.deepEqual(searched, ['deep.dart', 'none.md'], 'the search only when the folders have nothing');
     });
 
-    test('AF-3: the Markdown', () => {
+    test('AFL-3: the Markdown', () => {
         const calls: string[] = [];
         const resolve = (n: string): string | undefined => { calls.push(n); return n === 'missing.md' ? undefined : `/ws/${n}`; };
         const out = linkFileNames('Read a.md, then `b.ts` and a.md again; missing.md stays.', resolve);
@@ -74,7 +74,7 @@ describe('file names in answers', () => {
         assert.match(html, /<a href="tomai-file:%2Fws%2Fc%20d\.md"><code>c d\.md<\/code><\/a>/, 'the renderer keeps the link');
     });
 
-    test('AF-4: opening a link', async (t) => {
+    test('AFL-4: opening a link', async (t) => {
         const { installVscodeStub } = await import('../../tools/__tests__/_vscode-stub.js');
         const vs = installVscodeStub({});
         t.after(() => vs.restore());
@@ -88,7 +88,7 @@ describe('file names in answers', () => {
         assert.deepEqual(opened, ['md /ws/notes/a.md', 'editor /ws/lib/b.dart']);
     });
 
-    test('AF-5: the Q and A page', (t) => {
+    test('AFL-5: the Q and A page', (t) => {
         const src = (...p: string[]): string => fs.readFileSync(path.join(EXT, ...p), 'utf8');
         const dom = new JSDOM(src('media', 'qaPanel', 'index.html').replace(/<script[\s\S]*?<\/script>/g, ''), { runScripts: 'outside-only' });
         const w = dom.window as Json;

@@ -68,7 +68,7 @@ function recordIn(prompt: string): Record<string, unknown> {
 }
 
 describe('the todo record in iteration prompts', () => {
-    test('TI-1: the record', () => {
+    test('TOITRE-1: the record', () => {
         const r = todoRecordForPrompt(TODO);
         assert.equal('blocking' in r, false, 'blocking is derived');
         assert.equal('_sourceFile' in r, false);
@@ -80,7 +80,7 @@ describe('the todo record in iteration prompts', () => {
         assert.equal('dependencies' in r || 'completed_by' in r, false, 'empty values are left out');
     });
 
-    test('TI-2: the block', () => {
+    test('TOITRE-2: the block', () => {
         const block = todoYamlBlock(TODO, '_ai/quests/q/todos.q.todo.yaml');
         assert.ok(block.startsWith(`${TODO_YAML_INTRO}\n\n\`\`\`yaml\n# _ai/quests/q/todos.q.todo.yaml\n`));
         assert.ok(!/(^|[^$])\$\{/.test(block), 'every placeholder in it is escaped');
@@ -90,14 +90,14 @@ describe('the todo record in iteration prompts', () => {
         assert.equal(escapePlaceholders('a ${b} $${c} ${{d}}'), 'a $${b} $$${c} $${{d}}');
     });
 
-    test('TI-3: which todo', () => {
+    test('TOITRE-3: which todo', () => {
         const ctx = { isTodoIteration: true, claimedId: 'dsa7', nextId: 'dsa8', lastId: 'dsa6' };
         assert.deepEqual(['prePrompt', 'main', 'followUp'].map((s) => todoForStage(s as 'main', ctx)), ['dsa8', 'dsa7', 'dsa6']);
         assert.equal(todoForStage('main', { ...ctx, isTodoIteration: false }), undefined);
         assert.equal(todoForStage('prePrompt', { isTodoIteration: true }), undefined, 'no todo to pick yet');
     });
 
-    test('TI-4: all three stages, with and without a template', () => {
+    test('TOITRE-4: all three stages, with and without a template', () => {
         const block = todoYamlBlock(TODO, '_ai/quests/q/todos.q.todo.yaml');
         const template = 'Context first.\n\n${userMessage}\n\nAnswer briefly.';
         const stages = {
@@ -116,7 +116,7 @@ describe('the todo record in iteration prompts', () => {
         assert.equal(expandStage('Plain item.', undefined), 'Plain item.', 'no iteration: nothing appended');
     });
 
-    test('TI-5: the queue manager', () => {
+    test('TOITRE-5: the queue manager', () => {
         const src = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'managers', 'promptQueueManager.ts'), 'utf8');
         assert.match(src, /this\.iterationTodoBlock\(item, 'prePrompt'\),\n\s+\)+;/);
         assert.match(src, /this\.iterationTodoBlock\(item, 'main', iterationTodo\?\.id\),\n\s+\)+;/);

@@ -115,7 +115,7 @@ describe('the reload prompt', () => {
         q.dispatchStage = async (_text: unknown, _resolved: unknown, container: unknown) => { dispatched.push((container as { id?: string } | undefined)?.id ?? ''); return { mode: 'direct', answerText: 'ok' }; };
     });
 
-    test('RP-1: at the front of the window\'s run, sent although the run is paused', async () => {
+    test('RPQ-1: at the front of the window\'s run, sent although the run is paused', async () => {
         const earlier = await queue().enqueue({ originalText: 'an older item', run: 'r2', runIsExplicit: true, deferSend: true });
         assert.equal(earlier.status, 'pending');
         const item = (await queue().queueReloadPrompt('  After the reload: go on.  ', { windowId: 'win-a' }))!;
@@ -132,7 +132,7 @@ describe('the reload prompt', () => {
         assert.equal(commandsRun.includes('workbench.action.chat.open'), false, 'nothing opens Copilot Chat');
     });
 
-    test('RP-2: a busy run, and a second reload', async () => {
+    test('RPQ-2: a busy run, and a second reload', async () => {
         // An item of r2 running a stage (sending, no progress yet, so not held at the pause gate).
         const busy = await queue().enqueue({ originalText: 'a running item', run: 'r2', runIsExplicit: true, deferSend: true });
         busy.status = 'sending';
@@ -156,7 +156,7 @@ describe('the reload prompt', () => {
         assert.equal(commandsRun.includes('workbench.action.chat.open'), false);
     });
 
-    test('RP-3: kept in the entry file and read back', () => {
+    test('RPQ-3: kept in the entry file and read back', () => {
         (queue() as unknown as { persist(): void }).persist();
         const dir = path.join(WS, '_ai', 'queue');
         const marked = queue().items.find((i) => i.reloadPrompt?.windowId === 'win-b')!;
@@ -168,7 +168,7 @@ describe('the reload prompt', () => {
         assert.deepEqual(back.reloadPrompt, { windowId: 'win-b' }, 'read back after a reload');
     });
 
-    test('RP-4: activation, the queue editor and the Status Page', () => {
+    test('RPQ-4: activation, the queue editor and the Status Page', () => {
         const ext = EXT('src', 'extension.ts');
         const fn = ext.slice(ext.indexOf('function scheduleConfiguredReloadPromptSend'), ext.indexOf('\n}\n', ext.indexOf('function scheduleConfiguredReloadPromptSend')));
         assert.match(fn, /Promise\.all\(\[PromptQueueManager\.whenReady\(\), ProcessStateStore\.ready\]\)\s*\.then\(\(\[manager\]\) => manager\.queueReloadPrompt\(prompt\)\)/);

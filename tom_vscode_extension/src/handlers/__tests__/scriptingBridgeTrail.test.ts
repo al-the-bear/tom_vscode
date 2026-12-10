@@ -57,7 +57,7 @@ appendHostTrailTurn(q2, turn('q2-only', 1), 2000);
 const bridge = new TomScriptingBridgeHandler() as unknown as { handleDocRequest(method: string, params: Json): Promise<Json> };
 
 describe('the scripting bridge\'s trail', () => {
-    test('BT-1: the list', async () => {
+    test('SCBRTR-1: the list', async () => {
         const all = await bridge.handleDocRequest('doc.listTrailVce', {});
         assert.equal(all.questId, 'q1');
         assert.equal(all.host, HOST);
@@ -81,7 +81,7 @@ describe('the scripting bridge\'s trail', () => {
         }
     });
 
-    test('BT-2: a turn by its request id', async () => {
+    test('SCBRTR-2: a turn by its request id', async () => {
         const own = await bridge.handleDocRequest('doc.getTrailEntryVce', { entryId: 'r3' });
         assert.deepEqual([own.id, own.prompt, own.answer, own.host], ['r3', 'prompt r3', 'answer r3', HOST]);
         const other = await bridge.handleDocRequest('doc.findTrailByRequestIdVce', { requestId: 'elsewhere' });
@@ -91,7 +91,7 @@ describe('the scripting bridge\'s trail', () => {
         assert.equal((await bridge.handleDocRequest('doc.getTrailEntryVce', { entryId: 'q2-only', questId: 'q2' })).id, 'q2-only');
     });
 
-    test('BT-3: the removed folders', async () => {
+    test('SCBRTR-3: the removed folders', async () => {
         await assert.rejects(bridge.handleDocRequest('doc.listVce', { folder: 'bot_conversations' }), /_ai\/bot_conversations is no longer part of the workspace/);
         await assert.rejects(bridge.handleDocRequest('doc.listVce', { folder: 'send_to_chat' }), /_ai\/send_to_chat is no longer part of the workspace: nothing writes it; send a prompt with TomChatApi\.sendToChat/);
         const src = fs.readFileSync(path.join(EXT, 'src', 'handlers', 'tomScriptingBridge-handler.ts'), 'utf8');

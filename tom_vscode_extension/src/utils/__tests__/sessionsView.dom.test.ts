@@ -43,7 +43,7 @@ function source(...parts: string[]): string {
 }
 
 describe('SESSIONS view', () => {
-    test('SV-1: the rows', () => {
+    test('SEVI-1: the rows', () => {
         const rows = sessionRows(RECORDS);
         assert.deepEqual(rows.map((r) => [r.name, r.usedBy ?? '', r.hasFile]), [
             ['default@default', 'the prompt queue (the default run\'s default session)', true], ['chat', 'the ANTHROPIC/LLM panel', false],
@@ -60,7 +60,7 @@ describe('SESSIONS view', () => {
         assert.deepEqual([by.chat.hasConversation, by.chat.dependents], [false, []]);
     });
 
-    test('SV-4: temporary sessions', (t) => {
+    test('SEVI-4: temporary sessions', (t) => {
         const records: SessionRecord[] = [
             { name: 'tmp-261027-123456-a1b2c3d4', mode: 'continue', basedOn: 'prep' },
             { name: 'prep', mode: 'continue' },
@@ -82,7 +82,7 @@ describe('SESSIONS view', () => {
         assert.deepEqual(tags('tmpl'), []);
     });
 
-    test('SV-2: the view', (t) => {
+    test('SEVI-2: the view', (t) => {
         const dom = new JSDOM(source('media', 'sessionsView', 'index.html').replace(/<script[\s\S]*?<\/script>/g, ''), { runScripts: 'outside-only' });
         const w = dom.window as Win;
         t.after(() => w.close());
@@ -111,7 +111,7 @@ describe('SESSIONS view', () => {
         assert.match(w.document.getElementById('root').textContent, /No active quest/);
     });
 
-    test('SV-6: the trail and memory setting', (t) => {
+    test('SEVI-6: the trail and memory setting', (t) => {
         const dom = new JSDOM(source('media', 'sessionsView', 'index.html').replace(/<script[\s\S]*?<\/script>/g, ''), { runScripts: 'outside-only' });
         const w = dom.window as Win;
         t.after(() => w.close());
@@ -136,7 +136,7 @@ describe('SESSIONS view', () => {
         assert.match(handler, /case 'trail':[\s\S]*?setContributesToTrailAndMemory\(folder, msg\.name, msg\.value\);\s*this\.send\(\);/);
     });
 
-    test('SV-3: the host', () => {
+    test('SEVI-3: the host', () => {
         const handler = source('src', 'handlers', 'sessionsView-handler.ts');
         assert.match(handler, /case 'reset':[\s\S]*?clearSessionId\(folder, msg\.name\)/);
         const del = handler.slice(handler.indexOf("case 'delete':"));
@@ -150,7 +150,7 @@ describe('SESSIONS view', () => {
         assert.match(source('src', 'extension.ts'), /registerSessionsView\(context\);/);
     });
 
-    test('SV-5: a run\'s sessions', (t) => {
+    test('SEVI-5: a run\'s sessions', (t) => {
         const dom = new JSDOM(source('media', 'sessionsView', 'index.html').replace(/<script[\s\S]*?<\/script>/g, ''), { runScripts: 'outside-only' });
         const w = dom.window as Win;
         t.after(() => w.close());

@@ -176,7 +176,7 @@ describe('a queue item whose todo is blocked', () => {
         return `done ${id}`;
     };
 
-    test('TB-1: a walk held at a blocked todo, released when the blocker is completed', async () => {
+    test('QTBQ-1: a walk held at a blocked todo, released when the blocker is completed', async () => {
         reset();
         writeTodoFile('gates', [['gate1', 'in-progress']]);
         writeTodoFile('ta', [['ta1_x', 'not-started', ['gate1']], ['ta2_x', 'not-started']]);
@@ -212,7 +212,7 @@ describe('a queue item whose todo is blocked', () => {
         assert.doesNotMatch(queueFileText(item.id), /blocked-on:/);
     });
 
-    test('TB-2: blockers completed in the meantime never hold', async () => {
+    test('QTBQ-2: blockers completed in the meantime never hold', async () => {
         reset();
         // Written as they are found after an edit outside the extension: the blockers are done, the entries still there.
         writeTodoFile('gates', [['gate2', 'completed'], ['gate3', 'cancelled']]);
@@ -222,7 +222,7 @@ describe('a queue item whose todo is blocked', () => {
         assert.equal(live(item).status, 'sent');
     });
 
-    test('TB-3: a blocked todo further down holds only when the walk reaches it', async () => {
+    test('QTBQ-3: a blocked todo further down holds only when the walk reaches it', async () => {
         reset();
         writeTodoFile('gates', [['gate4', 'not-started']]);
         writeTodoFile('tc', [['tc1_x', 'not-started'], ['tc2_x', 'not-started', ['gate4']], ['tc3_x', 'not-started']]);
@@ -238,7 +238,7 @@ describe('a queue item whose todo is blocked', () => {
         assert.equal(turns.length, 0);
     });
 
-    test('TB-4: a plain item that names its todo', async () => {
+    test('QTBQ-4: a plain item that names its todo', async () => {
         reset();
         writeTodoFile('gates', [['gate5', 'in-progress'], ['gate6', 'completed']]);
         writeTodoFile('te', [['te1_x', 'not-started', ['gate5']], ['te2_x', 'not-started'], ['te3_x', 'blocked', ['gate6']]]);
@@ -268,7 +268,7 @@ describe('a queue item whose todo is blocked', () => {
         for (const i of [blocked, free, releasable]) { assert.equal(live(i).status, 'sent'); }
     });
 
-    test('TB-5: blocked without a blocker named', async () => {
+    test('QTBQ-5: blocked without a blocker named', async () => {
         reset();
         writeTodoFile('tf', [['tf1_x', 'blocked']]);
         const item = await runWalk('tf');
@@ -278,7 +278,7 @@ describe('a queue item whose todo is blocked', () => {
         reset();
     });
 
-    test('TB-6: a stale in-progress todo of the series runs first and holds nothing', async () => {
+    test('QTBQ-6: a stale in-progress todo of the series runs first and holds nothing', async () => {
         reset();
         writeTodoFile('tg', [['tg1_x', 'in-progress'], ['tg2_x', 'not-started', ['tg1_x']]]);
         const item = await runWalk('tg');
@@ -286,7 +286,7 @@ describe('a queue item whose todo is blocked', () => {
         assert.equal(live(item).status, 'sent');
     });
 
-    test('TB-7: a blocker an item ahead runs does not hold', async () => {
+    test('QTBQ-7: a blocker an item ahead runs does not hold', async () => {
         reset();
         writeTodoFile('tz', [['tz1_x', 'not-started']]);
         writeTodoFile('ti', [['ti1_x', 'not-started', ['tz1_x']]]);
@@ -297,7 +297,7 @@ describe('a queue item whose todo is blocked', () => {
         assert.equal(live(item).status, 'sent');
     });
 
-    test('TB-8: Continue, Run anyway, Stop and Interrupt on a held item', async () => {
+    test('QTBQ-8: Continue, Run anyway, Stop and Interrupt on a held item', async () => {
         reset();
         writeTodoFile('gates', [['gate8', 'in-progress']]);
         writeTodoFile('tj', [['tj1_x', 'not-started', ['gate8']], ['tj2_x', 'not-started']]);
@@ -343,7 +343,7 @@ describe('a queue item whose todo is blocked', () => {
         reset();
     });
 
-    test('TB-9: released by a completed blocker, the run goes on by itself', async () => {
+    test('QTBQ-9: released by a completed blocker, the run goes on by itself', async () => {
         reset();
         writeTodoFile('gates', [['gate9', 'in-progress']]);
         writeTodoFile('tm', [['tm1_x', 'not-started', ['gate9']], ['tm2_x', 'not-started']]);
@@ -368,7 +368,7 @@ describe('a queue item whose todo is blocked', () => {
         reset();
     });
 
-    test('TB-10: a run the user paused himself stays paused', async () => {
+    test('QTBQ-10: a run the user paused himself stays paused', async () => {
         reset();
         writeTodoFile('gates', [['gate10', 'in-progress']]);
         writeTodoFile('tn', [['tn1_x', 'not-started', ['gate10']]]);
@@ -385,7 +385,7 @@ describe('a queue item whose todo is blocked', () => {
         reset();
     });
 
-    test('TB-11: auto-resume after a hold switched off', async () => {
+    test('QTBQ-11: auto-resume after a hold switched off', async () => {
         reset();
         queue().setRunQueueSettings(undefined, { autoResumeHeld: false });
         try {
@@ -405,7 +405,7 @@ describe('a queue item whose todo is blocked', () => {
         }
     });
 
-    test('TB-12: a walk held at a decision goes on once the todo leaves decision-needed', async () => {
+    test('QTBQ-12: a walk held at a decision goes on once the todo leaves decision-needed', async () => {
         reset();
         const file = path.join(QDIR, `todos.tp.${QUEST}.todo.yaml`);
         fs.writeFileSync(file, [
@@ -441,7 +441,7 @@ describe('a queue item whose todo is blocked', () => {
         reset();
     });
 
-    test('TB-14: Stop on a walk held at a decision', async () => {
+    test('QTBQ-14: Stop on a walk held at a decision', async () => {
         reset();
         const log = path.join(SANDBOX, 'notifications', 'events.jsonl');
         configureNotificationLog(log, { windowId: 'w-1', quest: () => QUEST, run: () => 'default', who: () => ({ kind: 'extension' }) as never });
@@ -500,7 +500,7 @@ describe('a queue item whose todo is blocked', () => {
         }
     });
 
-    test('TB-13: send between iterations on a GROUP walk', async () => {
+    test('QTBQ-13: send between iterations on a GROUP walk', async () => {
         reset();
         fs.writeFileSync(path.join(QDIR, `todos.tq.${QUEST}.todo.yaml`), [
             'todos:',

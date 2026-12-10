@@ -82,7 +82,7 @@ const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms)
 const registry = SoftInterruptRegistry.instance;
 
 describe('soft interrupt: the transports\' hold points', () => {
-    test('SD-1: the direct loop holds the round\'s results until release', async () => {
+    test('SID-1: the direct loop holds the round\'s results until release', async () => {
         requests.length = 0;
         replies = [{ kind: 'tool', text: 'one' }, { kind: 'text', text: 'All done.' }];
         registry.request('item-d1');
@@ -106,7 +106,7 @@ describe('soft interrupt: the transports\' hold points', () => {
         assert.match(JSON.stringify(requests[1][requests[1].length - 1]), /echo: one/);
     });
 
-    test('SD-2: a saved conversation continues exactly', async () => {
+    test('SID-2: a saved conversation continues exactly', async () => {
         requests.length = 0;
         replies = [{ kind: 'text', text: 'Continued.' }];
         const saved = [
@@ -119,7 +119,7 @@ describe('soft interrupt: the transports\' hold points', () => {
         assert.deepEqual(requests[0], saved, 'the first request is the saved conversation');
     });
 
-    test('SD-3: an Agent SDK MCP tool handler holds its result', async () => {
+    test('SID-3: an Agent SDK MCP tool handler holds its result', async () => {
         const inner = async () => ({ content: [{ type: 'text', text: 'file contents' }] });
         const wrapped = heldAtResult('tomAi_readFile', inner);
         assert.deepEqual(await runAsQueueItem('item-s3', () => wrapped()), { content: [{ type: 'text', text: 'file contents' }] }, 'nothing requested: passes');

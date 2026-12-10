@@ -86,7 +86,7 @@ after(() => {
 const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 20));
 
 describe('chat sends: one busy slot per session', () => {
-    test('CS-1: sessions side by side, the same session refused', async () => {
+    test('CSS-1: sessions side by side, the same session refused', async () => {
         const first = runAnthropicSend(context, 'in chat', { source: 'editor' });
         await tick();
         assert.ok(running.has('chat'), 'the first send runs in chat');
@@ -119,7 +119,7 @@ describe('chat sends: one busy slot per session', () => {
         running.clear();
     });
 
-    test('CS-2: Telegram /cancel_chat stops every running chat send', async () => {
+    test('CSS-2: Telegram /cancel_chat stops every running chat send', async () => {
         assert.equal(cancelChatText(cancelAnthropicSend()), 'ℹ️ No direct chat prompt is currently running.');
         const a = runAnthropicSend(context, 'a', { source: 'editor' });
         const b = runAnthropicSend(context, 'b', { source: 'editor', session: 'work@r2' });
@@ -135,7 +135,7 @@ describe('chat sends: one busy slot per session', () => {
         running.clear();
     });
 
-    test('CS-3: the callers', () => {
+    test('CSS-3: the callers', () => {
         const src = (rel: string): string => fs.readFileSync(path.join(EXT_ROOT, 'src', rel), 'utf-8');
         const panel = src('handlers/chatPanel-handler.ts');
         assert.match(panel, /tryBeginAnthropicSend\(slotKey\)/, 'the panel claims its session\'s slot');

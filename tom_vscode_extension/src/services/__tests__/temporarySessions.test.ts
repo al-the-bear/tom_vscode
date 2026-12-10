@@ -25,7 +25,7 @@ after(() => fs.rmSync(folder, { recursive: true, force: true }));
 const NOW = new Date(2026, 10, 10, 18, 30, 5);
 
 describe('one-prompt sessions', () => {
-    test('TS-1: created, based on the panel\'s session', () => {
+    test('TESE-1: created, based on the panel\'s session', () => {
         const made: Array<{ name: string; basedOn?: string }> = [];
         const deps = (has: boolean, ok = true): TemporarySessionDeps => ({
             sessionsFolder: () => '/q/history',
@@ -39,7 +39,7 @@ describe('one-prompt sessions', () => {
         assert.deepEqual(createTemporarySession(deps(true, false), 'chat', 'fresh', NOW), { ok: false, error: 'the temporary session could not be created: disk full' });
     });
 
-    test('TS-2: discarded completely', () => {
+    test('TESE-2: discarded completely', () => {
         assert.equal(createSession(folder, 'chat', {}).ok, true);
         const made = createTemporarySession({ sessionsFolder: () => folder, hasSession: (f, n) => readSession(f, n) !== undefined, createSession }, 'chat', 'fresh', NOW);
         assert.ok(made.ok);

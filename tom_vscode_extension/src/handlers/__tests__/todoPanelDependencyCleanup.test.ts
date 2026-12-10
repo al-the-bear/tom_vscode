@@ -61,7 +61,7 @@ const posted: Json[] = [];
 const webview = { postMessage: async (m: Json) => { posted.push(JSON.parse(JSON.stringify(m))); return true; } } as never;
 
 describe('the todo panel: dependency cleanup', () => {
-    test('DB-3: dismissed', async () => {
+    test('TPDC-3: dismissed', async () => {
         pickAnswer = () => undefined;
         await handleQuestTodoMessage({ type: 'qtDependencyCleanup', questId: 'qa', visible: [{ id: 'w1', sourceFile: 'todos.qa.todo.yaml' }] }, webview);
         assert.equal(pickItems.length, 3);
@@ -90,14 +90,14 @@ describe('the todo panel: dependency cleanup', () => {
         assert.ok(posted.some((m) => m.type === 'qtDependencyCleanupDone'));
     });
 
-    test('DB-1: all quests', async () => {
+    test('TPDC-1: all quests', async () => {
         pickAnswer = (items) => items[2];
         await handleQuestTodoMessage({ type: 'qtDependencyCleanup', questId: 'qa', visible: [] }, webview);
         assert.equal(findTodoById('qa', 'w2')!.status, 'not-started', 'done and vanished blockers both gone');
         assert.equal(findTodoById('qa', 'w2')!.blocked_by, undefined);
     });
 
-    test('DB-4: the page', (t) => {
+    test('TPDC-4: the page', (t) => {
         const media = (...p: string[]): string => fs.readFileSync(path.join(EXT, 'media', ...p), 'utf8');
         const dom = new JSDOM(`<body>${media('questTodoPanel', 'fragment.html')}</body>`, { runScripts: 'outside-only' });
         const w = dom.window as Json;

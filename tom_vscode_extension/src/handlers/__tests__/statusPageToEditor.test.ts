@@ -107,7 +107,7 @@ const CHECKLIST: Record<string, Counterpart[]> = {
 describe('the Status Page\'s configuration in the Configuration editor', () => {
     after(() => { fs.rmSync(ws, { recursive: true, force: true }); });
 
-    test('SP-1: the checklist', () => {
+    test('SPTE-1: the checklist', () => {
         // Every action the Status Page has: a status action or one the editor runs.
         for (const action of statusActions()) {
             assert.ok(STATUS_ACTIONS.has(action) || CONFIG_EDITOR_STATUS_ACTIONS.includes(action), `${action}: a status action or the editor's`);
@@ -142,7 +142,7 @@ describe('the Status Page\'s configuration in the Configuration editor', () => {
         for (const a of CONFIG_EDITOR_STATUS_ACTIONS) { assert.ok(statusActions().includes(a), `${a}: still a host action of the Status Page, run by the editor`); }
     });
 
-    test('SP-2: the Status Page', async (t) => {
+    test('SPTE-2: the Status Page', async (t) => {
         const html = getEmbeddedStatusHtml(await gatherStatusData());
         const dom = new JSDOM(`<body>${html}</body>`, { runScripts: 'outside-only' });
         const w = dom.window as Json;
@@ -175,7 +175,7 @@ describe('the Status Page\'s configuration in the Configuration editor', () => {
         }
     });
 
-    test('SP-3: the entry points', async () => {
+    test('SPTE-3: the entry points', async () => {
         stubbed.spies.clear();
         for (const m of MOVED_STATUS_SECTIONS) { await showStatusPageHandler(m.id); }
         assert.deepEqual(commands(), MOVED_STATUS_SECTIONS.map((m) => ['tomAi.configurationEditor', m.editorSection]), 'tomAi.statusPage <former section>');
@@ -204,7 +204,7 @@ describe('the Status Page\'s configuration in the Configuration editor', () => {
         assert.deepEqual(offenders, []);
     });
 
-    test('SP-4: the editor', (t) => {
+    test('SPTE-4: the editor', (t) => {
         // The choices and section buttons.
         const extras = configEditorExtras({
             config: { compaction: { templates: [{ id: 'c1', name: 'C one' }], compactionTemplateId: 'c1' } },

@@ -49,7 +49,7 @@ function setup(t: { after(fn: () => void): void }, config: Record<string, unknow
 
 for (const [name, config] of VIEWS) {
     describe(`todo panel without run and session — ${name}`, () => {
-        test('TD-1: the top bar', (t) => {
+        test('TOPARU-1: the top bar', (t) => {
             const { w, posted } = setup(t, config);
             const bar = w.document.querySelector('.qt-top-chat-group');
             assert.ok(bar, 'the bar\'s send group');
@@ -60,7 +60,7 @@ for (const [name, config] of VIEWS) {
             assert.equal(posted.some((m) => m.type === 'qtGetRunSession'), false);
         });
 
-        test('TD-2: the detail\'s Run row', (t) => {
+        test('TOPARU-2: the detail\'s Run row', (t) => {
             const { w } = setup(t, config);
             w.qtRenderDetail({ id: 'a1', title: 'A', status: 'not-started', _sourceFile: 'todos.q1.todo.yaml' });
             const row = w.document.querySelector('#qt-detail-pane .qt-todo-buttons');
@@ -74,7 +74,7 @@ for (const [name, config] of VIEWS) {
             assert.doesNotMatch(row.innerHTML, /panel(&#39;|')s session and run/);
         });
 
-        test('TD-3: the toggle\'s state and the buttons\' messages', (t) => {
+        test('TOPARU-3: the toggle\'s state and the buttons\' messages', (t) => {
             const { w, posted } = setup(t, config);
             w.qtHandleMessage({ type: 'qtDoneNotification', on: false });
             assert.equal(w.document.getElementById('qt-done-notification').getAttribute('aria-pressed'), 'false');
@@ -89,7 +89,7 @@ for (const [name, config] of VIEWS) {
             assert.equal('run' in msg || 'session' in msg, false, 'no run or session: the host asks');
         });
 
-        test('TD-4: the default queue buttons', (t) => {
+        test('TOPARU-4: the default queue buttons', (t) => {
             const { w, posted } = setup(t, config);
             const bar = w.document.querySelector('.qt-top-chat-group');
             const ids = [...bar.querySelectorAll('button')].map((b: Win) => b.id).filter(Boolean);
@@ -111,7 +111,7 @@ for (const [name, config] of VIEWS) {
             assert.deepEqual([bm.todoId, bm.defaultTarget], ['a1', true]);
         });
 
-        test('TD-5: the queue-place switch and the Fresh toggle', (t) => {
+        test('TOPARU-5: the queue-place switch and the Fresh toggle', (t) => {
             const { w, posted } = setup(t, config);
             const bar = w.document.querySelector('.qt-top-chat-group');
             const order = [...bar.querySelectorAll('button')].map((b: Win) => b.getAttribute('data-qt-queue-toggle') || b.id);
@@ -163,7 +163,7 @@ for (const [name, config] of VIEWS) {
             for (const b of freshs()) { assert.equal(b.classList.contains('pressed'), false); }
         });
 
-        test('TD-6: a group todo\'s GROUP item buttons', (t) => {
+        test('TOPARU-6: a group todo\'s GROUP item buttons', (t) => {
             const { w, posted } = setup(t, config);
             w.qtRenderDetail({ id: 'a1', title: 'A', status: 'not-started', _sourceFile: 'todos.q1.todo.yaml' });
             assert.equal(w.document.querySelectorAll('#qt-detail-pane .qt-group-item-btn').length, 0, 'a plain todo has none');

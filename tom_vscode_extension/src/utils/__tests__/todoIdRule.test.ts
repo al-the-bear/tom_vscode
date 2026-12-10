@@ -24,7 +24,7 @@ const WS_AI = path.join(WS, '_ai');
 after(() => fs.rmSync(SANDBOX, { recursive: true, force: true }));
 
 describe('the todo id rule, from the schema', () => {
-    test('IR-1: read from the schema; none, no check', () => {
+    test('TIR-1: read from the schema; none, no check', () => {
         assert.equal(todoIdRule(SANDBOX), undefined);
         assert.equal(todoIdRuleError('_x', SANDBOX), undefined);
         const file = path.join(SANDBOX, TODO_SCHEMA_AI_PATH);
@@ -36,7 +36,7 @@ describe('the todo id rule, from the schema', () => {
         assert.equal(todoIdRuleError('12ab', SANDBOX), '"12ab" is no todo id: the todo schema (_ai/schemas/yaml/todo.schema.json) requires letters, then digits — pattern ^[a-z]+[0-9]*$.');
     });
 
-    test('IR-2: the workspace\'s schema', { skip: fs.existsSync(path.join(WS_AI, TODO_SCHEMA_AI_PATH)) ? false : 'no schema' }, () => {
+    test('TIR-2: the workspace\'s schema', { skip: fs.existsSync(path.join(WS_AI, TODO_SCHEMA_AI_PATH)) ? false : 'no schema' }, () => {
         for (const bad of ['_cleanup1', '-x', '1234', 'Bad1', 'a b']) {
             assert.match(todoIdRuleError(bad, WS_AI) ?? '', /is no todo id: the todo schema .* requires lowercase letters.* — pattern \^/, bad);
         }
@@ -45,7 +45,7 @@ describe('the todo id rule, from the schema', () => {
         assert.equal(todoIdsRuleError(['ok1', 'ok2'], WS_AI), undefined);
     });
 
-    test('IR-3: the panel checks it in place', () => {
+    test('TIR-3: the panel checks it in place', () => {
         const handler = fs.readFileSync(path.join(EXT_ROOT, 'src', 'handlers', 'questTodoPanel-handler.ts'), 'utf8');
         assert.match(handler, /validateInput: \(value\) => todoIdInputError\(value, oldId, taken\) \?\? \(value\.trim\(\) !== oldId \? questTodo\.todoIdRefusal\(value\.trim\(\)\)/);
         assert.match(handler, /const plan = questTodo\.renameTodoPrefix\(questId, from, value, \{ dryRun: true \}\);\s*if \(!plan\.ok\) \{ return plan\.reason; \}/);
@@ -53,7 +53,7 @@ describe('the todo id rule, from the schema', () => {
         assert.equal((handler.match(/const refused = questTodo\.todoIdsRefusal\(renames\.values\(\)\);/g) ?? []).length, 2, 'both moves, a picked group too');
     });
 
-    test('IR-4: the tail after the id\'s own number', () => {
+    test('TIR-4: the tail after the id\'s own number', () => {
         assert.deepEqual([...todoRenames(['001_cleanup3_akkj-x', 'ab2-y', 'plain'], ['qq1'], 'qq').values()], ['qq2_akkj-x', 'qq3-y', 'qq4-plain']);
     });
 });

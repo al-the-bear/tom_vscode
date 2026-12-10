@@ -23,7 +23,7 @@ const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf
 const COMMANDS = ['tomAi.sendToLlm', 'tomAi.sendToLlm.standard', 'tomAi.sendToLlm.template'];
 
 describe('Send to Anthropic/LLM', () => {
-    test('SL-1: the text a variant takes', () => {
+    test('STL-1: the text a variant takes', () => {
         assert.deepEqual(llmSendText('sel', 'doc', 'selection'), { text: 'sel' });
         assert.deepEqual(llmSendText('', 'doc', 'selection'), { error: 'No text selected.' });
         assert.deepEqual(llmSendText('  \n', 'doc', 'selection'), { error: 'No text selected.' });
@@ -32,7 +32,7 @@ describe('Send to Anthropic/LLM', () => {
         assert.deepEqual(llmSendText('', ' \n', 'selectionOrDocument'), { error: 'The file is empty.' });
     });
 
-    test('SL-2: the templates to pick from', () => {
+    test('STL-2: the templates to pick from', () => {
         assert.deepEqual(llmTemplateChoices(undefined), []);
         assert.deepEqual(llmTemplateChoices([
             { id: 'a', name: 'Review', template: 'Review: ${userMessage}' },
@@ -46,7 +46,7 @@ describe('Send to Anthropic/LLM', () => {
         ]);
     });
 
-    test('SL-3: package.json', () => {
+    test('STL-3: package.json', () => {
         const declared = new Map<string, { title: string }>(pkg.contributes.commands.map((c: { command: string; title: string }) => [c.command, c]));
         assert.equal(declared.get('tomAi.sendToLlm')?.title, '@T: Send to Anthropic/LLM');
         assert.equal(declared.get('tomAi.sendToLlm.standard')?.title, '@T: Send to Anthropic/LLM (Default Template)');
@@ -63,7 +63,7 @@ describe('Send to Anthropic/LLM', () => {
         assert.doesNotMatch(JSON.stringify(pkg.contributes), /sendToLocalLlm|Send to Local LLM|chordMenu\.localLlm/);
     });
 
-    test('SL-4: the chord menu and the handler', () => {
+    test('STL-4: the chord menu and the handler', () => {
         const chord = read('src/handlers/chordMenu-handler.ts');
         assert.match(chord, /registerCommand\('tomAi\.chordMenu\.llm', chordMenuLlmHandler\)/);
         const group = chord.slice(chord.indexOf('    llm: {'), chord.indexOf('    execute: {'));

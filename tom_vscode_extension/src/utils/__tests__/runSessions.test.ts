@@ -32,7 +32,7 @@ const DEF = parseProcessYaml([
 ].join('\n')).definition!;
 
 describe('run sessions', () => {
-    test('RS-1: names', () => {
+    test('RUSE-1: names', () => {
         assert.equal(runSessionName('work', 'chg1'), 'work@chg1');
         assert.equal(runSessionName('work', 'default'), 'work');
         assert.equal(runSessionName('work', undefined), 'work');
@@ -47,7 +47,7 @@ describe('run sessions', () => {
         assert.deepEqual(sessionsOfRuns(['work', 'work@chg1', 'review@chg1', 'work@chg2', 'work@chg10'], ['chg1', 'default']), ['work@chg1', 'review@chg1']);
     });
 
-    test('RS-2: the name rules', () => {
+    test('RUSE-2: the name rules', () => {
         assert.equal(isValidSessionName('work@chg1'), true);
         assert.equal(isValidSessionName('work@'), false);
         assert.equal(isValidSessionName('@chg1'), false);
@@ -56,7 +56,7 @@ describe('run sessions', () => {
             'a definition names plain sessions; the run is added when it runs');
     });
 
-    test('RS-3: a process\'s sessions in a run', () => {
+    test('RUSE-3: a process\'s sessions in a run', () => {
         const at = (step: string) => ({ ...selectProcess(DEF), step, stepIteration: 2 });
         assert.equal(effectiveSession(DEF, at('s1'), 'chg1')?.name, 'work@chg1');
         assert.equal(effectiveSession(DEF, at('s1'))?.name, 'work', 'the default run');
@@ -66,7 +66,7 @@ describe('run sessions', () => {
         assert.equal(actionSession(DEF, at('s1'), 'picked', null, 'chg1').name, 'picked', 'an override as given');
     });
 
-    test('RS-4: the queue session of a run\'s item without its own (qrun1)', () => {
+    test('RUSE-4: the queue session of a run\'s item without its own (qrun1)', () => {
         assert.equal(runQueueSession(undefined, 'collab'), 'default@collab', 'the queue\'s default session in the run');
         assert.equal(runQueueSession('work', 'collab'), 'work@collab', 'a named queue default too');
         assert.equal(runQueueSession(undefined, 'default'), 'default@default', 'the default run\'s default session');
@@ -81,7 +81,7 @@ describe('run sessions', () => {
         assert.equal(runQueueSession('work@other', 'collab'), 'work@other', 'a name that names its run is kept');
     });
 
-    test('RS-5: every run\'s default session (vscimpb151)', () => {
+    test('RUSE-5: every run\'s default session (vscimpb151)', () => {
         assert.equal(DEFAULT_RUN_SESSION, 'default@default');
         assert.equal(runDefaultSession('default'), 'default@default');
         assert.equal(runDefaultSession(undefined), 'default@default');

@@ -90,7 +90,7 @@ const QUESTION_DOC = [
 ].join('\n');
 
 describe('the MD Browser page protocol', () => {
-    test('MP-1: the contract lists every message of the code', () => {
+    test('MBP-1: the contract lists every message of the code', () => {
         // Page → host, as the page's scripts post them (the picker's included).
         const posted = new Set<string>();
         for (const f of PAGE_FILES) {
@@ -136,7 +136,7 @@ describe('the MD Browser page protocol', () => {
         }
     });
 
-    test('MP-2: one version, one set of capabilities', () => {
+    test('MBP-2: one version, one set of capabilities', () => {
         assert.equal(Number(/The protocol version is \*\*(\d+)\*\*\./.exec(DOC)?.[1]), MD_BROWSER_PROTOCOL_VERSION);
         const main = read('media', 'markdownBrowser', 'main.js');
         assert.equal(Number(/var MDB_PROTOCOL_VERSION = (\d+);/.exec(main)?.[1]), MD_BROWSER_PROTOCOL_VERSION);
@@ -152,7 +152,7 @@ describe('the MD Browser page protocol', () => {
         for (const c of MD_BROWSER_CAPABILITIES) { assert.ok(css.includes(`body.mdb-no-${c} `), `style.css hides the controls of ${c}`); }
     });
 
-    test('MP-3: a capability not declared has no controls and no messages', async (t) => {
+    test('MBP-3: a capability not declared has no controls and no messages', async (t) => {
         // Every capability: the question has its assist buttons.
         const full = await open(buildMdBrowserTestHostHtml({ extensionRoot: EXT, document: QUESTION_DOC }));
         t.after(() => full.close());
@@ -202,7 +202,7 @@ describe('the MD Browser page protocol', () => {
         assert.equal(types(none.w).includes('navigateLink'), false);
     });
 
-    test('MP-4: another version is refused, visibly', async (t) => {
+    test('MBP-4: another version is refused, visibly', async (t) => {
         // The page: a host of version 99.
         const html = buildMdBrowserTestHostHtml({ extensionRoot: EXT }).replace(`"protocolVersion":${MD_BROWSER_PROTOCOL_VERSION}`, '"protocolVersion":99');
         assert.match(html, /"protocolVersion":99/);
@@ -234,7 +234,7 @@ describe('the MD Browser page protocol', () => {
         assert.match(shown.w.document.getElementById('contentArea').textContent, /The MD Browser page speaks protocol version 2, this host version 1/);
     });
 
-    test('MP-5: the editor\'s host, and a page without protocol data', async (t) => {
+    test('MBP-5: the editor\'s host, and a page without protocol data', async (t) => {
         assert.deepEqual(mdBrowserInit(), { protocolVersion: MD_BROWSER_PROTOCOL_VERSION, capabilities: [...MD_BROWSER_CAPABILITIES] });
         assert.deepEqual(mdBrowserInit(['navigation', 'editing']).capabilities, ['editing', 'navigation'], 'in the protocol\'s order');
         assert.deepEqual(mdBrowserInit([], { type: 'mdContent' }), { protocolVersion: MD_BROWSER_PROTOCOL_VERSION, capabilities: [], content: { type: 'mdContent' } });

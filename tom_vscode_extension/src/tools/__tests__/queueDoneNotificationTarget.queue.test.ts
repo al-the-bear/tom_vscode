@@ -158,7 +158,7 @@ describe('the done notification\'s quest and run', () => {
         assert.equal(store().createRun('r2', 'review', 'user', false).ok, true);
     });
 
-    test('DT-1: defaults unchanged', async () => {
+    test('QDNTQ-1: defaults unchanged', async () => {
         clean();
         const item = await add({ originalText: 'work', run: 'r1', session: 'sa', doneNotificationPrompt: 'told: ${itemOutcome}' });
         const waiting = await add({ originalText: 'next', run: 'r1', session: 'sa' });
@@ -175,7 +175,7 @@ describe('the done notification\'s quest and run', () => {
         clean();
     });
 
-    test('DT-2: the same quest, another run', async () => {
+    test('QDNTQ-2: the same quest, another run', async () => {
         clean();
         const item = await add({
             originalText: 'work', run: 'r1', session: 'sa', pauseAfter: true,
@@ -196,7 +196,7 @@ describe('the done notification\'s quest and run', () => {
         clean();
     });
 
-    test('DT-3: another quest, through the poster', async () => {
+    test('QDNTQ-3: another quest, through the poster', async () => {
         clean();
         const posts: Json[] = [];
         queue().setDoneNotificationPoster((p) => { posts.push(p); return { file: 'h_q2_261113_120000-abc.inbox.queue.yaml', targetRunning: false }; });
@@ -235,7 +235,7 @@ describe('the done notification\'s quest and run', () => {
         }
     });
 
-    test('DT-4: the inbox side', async () => {
+    test('QDNTQ-4: the inbox side', async () => {
         clean();
         assert.equal(store().createRun('r2', 'review', 'user', false).ok, true, 'clean() removed the runs');
         queue().setRunQueueSettings('r2', { autoSend: false });
@@ -261,7 +261,7 @@ describe('the done notification\'s quest and run', () => {
         clean();
     });
 
-    test('DT-6: a todo walk sent into a run (ww_a_collab-4)', async () => {
+    test('QDNTQ-6: a todo walk sent into a run (ww_a_collab-4)', async () => {
         clean();
         put(`_ai/quests/${QUEST}/todos.${QUEST}.todo.yaml`, [
             `quest: ${QUEST}`, 'todos:',
@@ -293,7 +293,7 @@ describe('the done notification\'s quest and run', () => {
         clean();
     });
 
-    test('DT-7: a walk\'s claim and its on_done (ww_a_collab-5)', async () => {
+    test('QDNTQ-7: a walk\'s claim and its on_done (ww_a_collab-5)', async () => {
         clean();
         put(`_ai/quests/${QUEST}/todos.${QUEST}.todo.yaml`, [
             `quest: ${QUEST}`, 'todos:',
@@ -335,7 +335,7 @@ describe('the done notification\'s quest and run', () => {
         }
     });
 
-    test('DT-8: who queued an item (vscimpb146)', async () => {
+    test('QDNTQ-8: who queued an item (vscimpb146)', async () => {
         clean();
         const by = { quest: QUEST, run: 'r2', session: 'lead' };
         // A queue item records it; queuedByOf answers a copy.
@@ -365,7 +365,7 @@ describe('the done notification\'s quest and run', () => {
         clean();
     });
 
-    test('DT-9: stage 0 end to end, through the live wiring (ww_a_collab-999)', async () => {
+    test('QDNTQ-9: stage 0 end to end, through the live wiring (ww_a_collab-999)', async () => {
         clean();
         assert.equal(store().createRun('r2', 'review', 'user', false).ok, true);
         queue().setRunQueueSettings('r2', { autoSend: false });
@@ -425,7 +425,7 @@ describe('the done notification\'s quest and run', () => {
         }
     });
 
-    test('DT-5: the answer reaches the notification', async () => {
+    test('QDNTQ-5: the answer reaches the notification', async () => {
         clean();
         const item = await add({
             originalText: 'File the todos\nof idea tsm', run: 'r1', todoIdPattern: 'tsm1_a',

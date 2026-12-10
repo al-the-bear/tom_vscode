@@ -47,7 +47,7 @@ const links = (el: Win): Array<[string, string]> => [...el.querySelectorAll('.to
 const itemEl = (w: Win, id: string): Win => w.document.querySelector(`.queue-item[data-qid="${id}"]`);
 
 describe('todo id links', () => {
-    test('TL-1: a GROUP item', (t) => {
+    test('TOLI-1: a GROUP item', (t) => {
         const { w, posted } = editor(t, [GROUP]);
         const el = itemEl(w, 'g');
         assert.deepEqual(links(el.querySelector('.walk-info')), [['q1', 'grp1']], 'the group todo in the header');
@@ -60,7 +60,7 @@ describe('todo id links', () => {
         assert.deepEqual(posted, [{ type: 'revealTodo', quest: 'q1', id: 'm1' }], 'only the reveal is posted');
     });
 
-    test('TL-2: the blocked hint and the todos chip', (t) => {
+    test('TOLI-2: the blocked hint and the todos chip', (t) => {
         const HELD = { ...base, id: 'h', status: 'todo-blocked', originalText: 'x', expandedText: 'x', todoIdPattern: 'tb1_x', blockedOn: 'todo tb1_x waits for beta/gate1 (in-progress), q1/gate2 (not found)', blockedActions: { canSkip: false, canRunAnyway: true } };
         const PLAIN = { ...base, id: 'p', status: 'pending', originalText: 'y', expandedText: 'y', todoIdPattern: 'ab1_x, cd*' };
         const { w } = editor(t, [HELD, PLAIN]);
@@ -72,7 +72,7 @@ describe('todo id links', () => {
         assert.deepEqual(links(chip), [['', 'ab1_x']], 'an id links (the window\'s quest), a prefix* does not');
     });
 
-    test('TL-3: the todo panel takes the reveal by quest and id', (t) => {
+    test('TOLI-3: the todo panel takes the reveal by quest and id', (t) => {
         const dom = new JSDOM(`<body>${media('questTodoPanel', 'fragment.html')}</body>`, { runScripts: 'outside-only' });
         const w = dom.window as Win;
         t.after(() => w.close());

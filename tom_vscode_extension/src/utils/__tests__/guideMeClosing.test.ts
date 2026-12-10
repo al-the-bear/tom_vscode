@@ -18,7 +18,7 @@ import { appendTodoNote, guideMeClosingAsk, interpretGuideMeReply } from '../gui
 import { choiceAnswer, composeChoiceAnswers } from '../askChoices.js';
 
 describe('Guide me: what now with the todo', () => {
-    test('GM-1: the panel', () => {
+    test('GMC-1: the panel', () => {
         const ask = guideMeClosingAsk({ id: 'vsc3_x', title: 'Rotate the key', status: 'not-started' }, 'Execute TODO');
         assert.equal(ask.title, 'Guide me: vsc3_x');
         assert.match(ask.questions[0], /^What now with todo vsc3_x — Rotate the key\?/);
@@ -29,7 +29,7 @@ describe('Guide me: what now with the todo', () => {
         assert.deepEqual(going.choices.map((c) => c.id), ['complete', 'queue', 'leave'], 'in progress already');
     });
 
-    test('GM-2: the reply', () => {
+    test('GMC-2: the reply', () => {
         const ask = guideMeClosingAsk({ id: 't1', status: 'not-started' }, 'T');
         const click = (id: string) => choiceAnswer(ask.choices.find((c) => c.id === id)!);
         assert.deepEqual(interpretGuideMeReply(click('complete')), { kind: 'complete' });
@@ -50,7 +50,7 @@ describe('Guide me: what now with the todo', () => {
         assert.equal(appendTodoNote('Earlier.\n', 'more', '2026-11-10'), 'Earlier.\n2026-11-10 (Guide me): more');
     });
 
-    test('GM-3: wiring', () => {
+    test('GMC-3: wiring', () => {
         const src = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'src', 'handlers', 'questTodoPanel-handler.ts'), 'utf8');
         assert.match(src, /\} else if \(outcome\.ok && use === 'userAction' && questId\) \{\s*await _guideMeClosing\(todo\.id, questId, sourceFile, instance\);/);
         assert.match(src, /const queueTpl = resolveTodoButtonTemplate\(anthropic\?\.todoButtonTemplates, anthropic\?\.userMessageTemplates, 'other'\);/);

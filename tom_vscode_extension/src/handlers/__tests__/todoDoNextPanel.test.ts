@@ -102,7 +102,7 @@ describe('todo panel: Do next', () => {
         assert.deepEqual(posted, [{ type: 'qtDoNext', kind: 'group', questId: QUEST, groupId: 'grp1_g', ref: 'other/ox1_x' }]);
     });
 
-    test('DP-3: a prefix group', async () => {
+    test('TDNP-3: a prefix group', async () => {
         const asked: Json[] = [];
         let answer: string | undefined;
         stubWindow.showInformationMessage = async (text: string, ...rest: Json[]) => { asked.push([text, ...rest]); return rest[0]?.modal ? answer : undefined; };
@@ -122,7 +122,7 @@ describe('todo panel: Do next', () => {
         assert.equal(pickNextTodoForIteration('dn*', walkSources())?.id, 'dn2a_ad-later', 'the walk takes it next');
     });
 
-    test('DP-4: a group todo', async () => {
+    test('TDNP-4: a group todo', async () => {
         stubWindow.showInformationMessage = async () => undefined;
         const { webview } = fakeWebview();
         await handleQuestTodoMessage({ type: 'qtDoNext', kind: 'group', questId: QUEST, groupId: 'grp1_g', ref: 'mb3_c' }, webview);

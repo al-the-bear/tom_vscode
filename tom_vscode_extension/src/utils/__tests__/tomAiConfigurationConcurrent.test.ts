@@ -95,7 +95,7 @@ async function pollWhile<T>(file: string, ws: string, done: Promise<T>): Promise
 
 describe('the shared configuration, several writers', () => {
     for (const [offset, count] of [[1, 200], [50, 200], [1000, 5]] as const) {
-        test(`CW-1: two writers ${offset} ms apart (${count} saves each), a reader polling`, { timeout: 120_000 }, async () => {
+        test(`TACC-1: two writers ${offset} ms apart (${count} saves each), a reader polling`, { timeout: 120_000 }, async () => {
             const { ws, file } = workspace();
             const start = Date.now() + 800;
             const period = Math.max(offset * 2, 20);
@@ -120,7 +120,7 @@ describe('the shared configuration, several writers', () => {
         });
     }
 
-    test('CW-2: a hand edit of another key is kept', async () => {
+    test('TACC-2: a hand edit of another key is kept', async () => {
         const { ws, file } = workspace({ bridge: { requestTimeout: 4242 } });
         const tc = config(ws);
         assert.equal(tc.getBridge().requestTimeout, 4242);
@@ -134,7 +134,7 @@ describe('the shared configuration, several writers', () => {
         assert.deepEqual(Object.keys(final.trail), ['raw'], 'only the change written');
     });
 
-    test('CW-3: a symlinked target stays a link', async () => {
+    test('TACC-3: a symlinked target stays a link', async () => {
         const real = path.join(SANDBOX, 'rootcfg', '.tom', 'tom_vscode_extension.json');
         fs.mkdirSync(path.dirname(real), { recursive: true });
         fs.writeFileSync(real, JSON.stringify({ marker: { here: true } }));
@@ -151,7 +151,7 @@ describe('the shared configuration, several writers', () => {
         assert.deepEqual(fs.readdirSync(path.dirname(link)).sort(), ['tom_root.yaml', 'tom_vscode_extension.json'], 'nothing written beside the link');
     });
 
-    test('CW-4: a stale lock is taken over, a fresh one waited for', async () => {
+    test('TACC-4: a stale lock is taken over, a fresh one waited for', async () => {
         const { ws, file } = workspace();
         const lock = configLockPath(file);
         fs.writeFileSync(lock, JSON.stringify({ pid: 1, host: 'gone', at: 'long ago', token: 'old' }));
@@ -176,7 +176,7 @@ describe('the shared configuration, several writers', () => {
         assert.equal(readFile(file).stale, 1);
     });
 
-    test('CW-5: two writers on the same section: the last one wins', { timeout: 60_000 }, async () => {
+    test('TACC-5: two writers on the same section: the last one wins', { timeout: 60_000 }, async () => {
         const { ws, file } = workspace();
         const start = Date.now() + 800;
         const [a, b] = await Promise.all([
@@ -191,7 +191,7 @@ describe('the shared configuration, several writers', () => {
         assert.deepEqual(final.marker, { here: true });
     });
 
-    test('CW-6: a failed save is reported; a file that does not parse is read once more', async () => {
+    test('TACC-6: a failed save is reported; a file that does not parse is read once more', async () => {
         const { ws, file } = workspace();
         const tc = config(ws);
         fs.writeFileSync(file, '{ "half": ');

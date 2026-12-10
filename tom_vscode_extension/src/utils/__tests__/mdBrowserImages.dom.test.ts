@@ -57,7 +57,7 @@ function page(): Win {
 const flush = () => new Promise((r) => setTimeout(r, 20));
 
 describe('MD Browser: local images', () => {
-    test('IM-1: the sources a document names', () => {
+    test('MBI-1: the sources a document names', () => {
         const md = [
             '![a](images/a.svg)', '![b](images/b.png "title")', '![c](<images/c d.svg>)', '![r][ref]', '',
             '[ref]: images/ref.png', '',
@@ -70,7 +70,7 @@ describe('MD Browser: local images', () => {
         assert.equal(isRelativeImageSource('vscode-resource:/x'), false);
     });
 
-    test('IM-2: resolved against the document\'s folder, symlinks followed', () => {
+    test('MBI-2: resolved against the document\'s folder, symlinks followed', () => {
         // A document in the workspace folder.
         const inWs = resolveImages(path.join(WS, 'docs', 'doc.md'), DOC, deps);
         assert.deepEqual(inWs, {
@@ -90,7 +90,7 @@ describe('MD Browser: local images', () => {
         assert.deepEqual(odd['images/with%20space.svg'], { uri: `https://webview.test${path.join(WS, 'docs', 'images', 'with space.svg')}` });
     });
 
-    test('IM-3: the page swaps the sources, shows a placeholder for a missing one', async () => {
+    test('MBI-3: the page swaps the sources, shows a placeholder for a missing one', async () => {
         const window = page();
         const text = [
             '# Doc', '', '![X](images/x.svg)', '', '<p><img src="../images/y.png" alt="Y"></p>', '',

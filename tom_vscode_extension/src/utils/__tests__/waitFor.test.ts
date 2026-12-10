@@ -37,7 +37,7 @@ import { continueOptions, continuePrompt } from '../pendingQuestion';
 const NOW = new Date(2026, 10, 13, 12, 0, 0).getTime(); // Fri 2026-11-13 12:00 local
 
 describe('tomAi_waitFor rules', () => {
-    test('WF-1: the end of a wait', () => {
+    test('WAFO-1: the end of a wait', () => {
         assert.deepEqual(waitEnd({ minutes: 30 }, NOW), { at: NOW + 30 * 60_000 });
         assert.deepEqual(waitEnd({ minutes: '5' }, NOW), { at: NOW + 5 * 60_000 });
         const iso = new Date(NOW + 2 * 3600_000).toISOString();
@@ -54,7 +54,7 @@ describe('tomAi_waitFor rules', () => {
         assert.deepEqual(ok.state, { reason: 'pub.dev limit', details: 'the 12th', since: new Date(NOW).toISOString(), until: new Date(NOW + 65 * 60_000).toISOString() });
     });
 
-    test('WF-2: the labels', () => {
+    test('WAFO-2: the labels', () => {
         const state: WaitForState = { reason: 'pub.dev limit', since: new Date(NOW).toISOString(), until: new Date(NOW + 65 * 60_000).toISOString() };
         assert.equal(waitForUntilLabel(state, NOW), 'until 13:05 (1 h 5 min left)');
         assert.equal(waitForLine(state, NOW), 'pub.dev limit — until 13:05 (1 h 5 min left)');
@@ -62,7 +62,7 @@ describe('tomAi_waitFor rules', () => {
         assert.deepEqual([durationLabel(30_000), durationLabel(12 * 60_000), durationLabel(120 * 60_000)], ['under a minute', '12 min', '2 h']);
     });
 
-    test('WF-3: the queue file', () => {
+    test('WAFO-3: the queue file', () => {
         const state: WaitForState = { reason: 'r', details: 'd', since: '2026-11-13T11:00:00.000Z', until: '2026-11-13T12:00:00.000Z' };
         assert.deepEqual(waitForFromYaml(waitForToYaml(state)), state);
         const plain: WaitForState = { reason: 'r', since: 's', until: 'u' };
@@ -92,7 +92,7 @@ function fakeTimers(): WaitForTimers & { advance(ms: number): void } {
 const STATE = (minutes: number, from = NOW): WaitForState => ({ reason: 'pub.dev limit', since: new Date(from).toISOString(), until: new Date(from + minutes * 60_000).toISOString() });
 
 describe('the waits', () => {
-    test('WF-4: the registry', async () => {
+    test('WAFO-4: the registry', async () => {
         const timers = fakeTimers();
         const reg = new WaitForRegistry(timers);
         const events: string[] = [];
@@ -125,7 +125,7 @@ describe('the waits', () => {
         assert.deepEqual(reg.waitsOutsideQueue(), []);
     });
 
-    test('WF-7: a message ends the wait with its text (vscimpb173)', async () => {
+    test('WAFO-7: a message ends the wait with its text (vscimpb173)', async () => {
         const timers = fakeTimers();
         const reg = new WaitForRegistry(timers);
         const events: string[] = [];
@@ -156,7 +156,7 @@ describe('the waits', () => {
         assert.equal(JSON.parse(waitMessageAnswer(state, 0, 'm', NOW + 91 * 60_000)).remaining, 'none');
     });
 
-    test('WF-6: Continue on a waiting item', () => {
+    test('WAFO-6: Continue on a waiting item', () => {
         const options = continueOptions({ waitingForAnswer: false, canResend: true, walk: false, waitingFor: true });
         assert.deepEqual(options.map((o) => o.label), ['Keep waiting', 'Interrupt the wait and move on', 'Resend this stage', 'Skip to the next stage']);
         assert.deepEqual(options.slice(0, 2).map((o) => o.action), ['keepWaitingFor', 'interruptWaitFor']);

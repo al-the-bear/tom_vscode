@@ -137,7 +137,7 @@ const schema = (): (data: unknown) => boolean => {
 };
 
 describe('optional and conditional phases and steps', () => {
-    test('PC-1: the definitions validate and are written back', () => {
+    test('PRCO-1: the definitions validate and are written back', () => {
         const validate = schema();
         for (const yaml of [PHASES, ALTERNATIVES]) {
             const d = def(yaml);
@@ -151,7 +151,7 @@ describe('optional and conditional phases and steps', () => {
         assert.deepEqual(d.phases[3].steps[1].when, { judge: 'the release changes the public API' });
     });
 
-    test('PC-2: validation', () => {
+    test('PRCO-2: validation', () => {
         const validate = schema();
         const base = (over: Record<string, unknown>, where: 'phase' | 'step' | 'gate' = 'step'): unknown => ({
             id: 'x',
@@ -185,7 +185,7 @@ describe('optional and conditional phases and steps', () => {
         }
     });
 
-    test('PC-3: deciding a condition', () => {
+    test('PRCO-3: deciding a condition', () => {
         const look = conditionLookup({ 'custom.spec-mode': 'change', role: 'architect', empty: '' }, { ...EMPTY_PROCESS_STATE, inputs: { folder: 'docs' } });
         assert.equal(look('spec-mode'), 'change', 'a custom variable by its name');
         assert.equal(look('custom.spec-mode'), 'change');
@@ -210,7 +210,7 @@ describe('optional and conditional phases and steps', () => {
         assert.equal(conditionText({ judge: ' the API changes ' }), 'the API changes');
     });
 
-    test('PC-4: alternative first steps chosen by a run parameter', () => {
+    test('PRCO-4: alternative first steps chosen by a run parameter', () => {
         const d = def(ALTERNATIVES);
         // The decision step comes first: nothing to pass at the start.
         const start = passExcluded(d, EMPTY_PROCESS_STATE, selectProcess(d), vars({ 'custom.spec-mode': 'change' }));
@@ -237,7 +237,7 @@ describe('optional and conditional phases and steps', () => {
         assert.equal(at(move(availableMoves(d, start, vars({ 'spec-mode': 'change' })), 'skip').target), 'intent/change-intent');
     });
 
-    test('PC-5: a conditional phase', () => {
+    test('PRCO-5: a conditional phase', () => {
         const d = def(PHASES);
         const researchDone: ProcessState = { ...selectProcess(d), phase: 'research', step: 'gate', decision: true };
         const no = vars({ 'needs-migration': 'no' });
@@ -260,7 +260,7 @@ describe('optional and conditional phases and steps', () => {
         assert.equal(at(repeat.target), 'ship/release');
     });
 
-    test('PC-6: optional — Leave out', () => {
+    test('PRCO-6: optional — Leave out', () => {
         const d = def(PHASES);
         const research: ProcessState = { ...selectProcess(d), phase: 'research', step: 'read' };
         const o = vars({ 'needs-migration': 'no' });
@@ -285,7 +285,7 @@ describe('optional and conditional phases and steps', () => {
         assert.match(announce.target.skipped![0].reason, /left out by the user \(runs only when the release changes the public API\)/);
     });
 
-    test('PC-7: the agent judges', () => {
+    test('PRCO-7: the agent judges', () => {
         const d = def(PHASES);
         const ship: ProcessState = { ...selectProcess(d), phase: 'ship', step: 'announce' };
         const judged = judgedLevelAt(d, ship);
@@ -309,7 +309,7 @@ describe('optional and conditional phases and steps', () => {
         assert.equal(at(out.target), 'ship/gate');
     });
 
-    test('PC-8: the state file and the context block', () => {
+    test('PRCO-8: the state file and the context block', () => {
         const d = def(ALTERNATIVES);
         const o = vars({ 'spec-mode': 'change' });
         const start = selectProcess(d);
@@ -326,7 +326,7 @@ describe('optional and conditional phases and steps', () => {
         assert.match(processContextBlock(phased, { ...selectProcess(phased), phase: 'research', step: 'read' }, ''), /This phase is optional\./);
     });
 
-    test('PC-9: the PROCESS view\'s notes', () => {
+    test('PRCO-9: the PROCESS view\'s notes', () => {
         // The handler needs `vscode`: loaded under the stub.
         /* eslint-disable @typescript-eslint/no-require-imports */
         const { installVscodeStub } = require('../../tools/__tests__/_vscode-stub.js') as typeof import('../../tools/__tests__/_vscode-stub');

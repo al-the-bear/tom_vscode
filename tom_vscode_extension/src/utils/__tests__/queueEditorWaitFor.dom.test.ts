@@ -54,7 +54,7 @@ const UNTIL = new Date(Date.now() + 65 * 60_000 + 20_000).toISOString();
 const VIEW = { reason: 'pub.dev limit: 12 versions in 24 h', details: 'the oldest is a day old then', until: UNTIL, untilLabel: '14:20', left: 'until 14:20 (1 h 5 min left)', since: '2026-11-13T12:00:00.000Z' };
 
 describe('Prompt Queue editor — a turn waiting in tomAi_waitFor', () => {
-    test('QE-1: the line and its button', (t) => {
+    test('QEWF-1: the line and its button', (t) => {
         const { w, posted } = setup(t, [
             { ...base, id: 'a', status: 'sending', originalText: 'a', expandedText: 'a', waitForView: VIEW },
             { ...base, id: 'b', status: 'pending', originalText: 'b', expandedText: 'b', waitForView: VIEW },
@@ -72,7 +72,7 @@ describe('Prompt Queue editor — a turn waiting in tomAi_waitFor', () => {
         assert.deepEqual(posted.filter((m) => m.type === 'interruptWaitFor'), [{ type: 'interruptWaitFor', id: 'a' }]);
     });
 
-    test('QE-2: the time left moves on', (t) => {
+    test('QEWF-2: the time left moves on', (t) => {
         const { w } = setup(t, [{ ...base, id: 'a', status: 'sending', originalText: 'a', expandedText: 'a', waitForView: VIEW }]);
         const span = w.document.querySelector('.wait-for-left');
         w.tickWaitForLines(w.document, Date.parse(UNTIL) - 10 * 60_000 - 5_000);
@@ -81,7 +81,7 @@ describe('Prompt Queue editor — a turn waiting in tomAi_waitFor', () => {
         assert.match(span.textContent, /\(under a minute left\)$/);
     });
 
-    test('QE-3: the run tab names the wait', (t) => {
+    test('QEWF-3: the run tab names the wait', (t) => {
         const { w } = setup(t, [{ ...base, id: 'a', status: 'sending', originalText: 'a', expandedText: 'a', waitForView: VIEW }]);
         // A state of its own since vscimpb112: ⏳, with the reason, until, the time left and since when.
         const tab = w.document.querySelector('#runTabs .run-tab[data-run="default"]');
@@ -90,7 +90,7 @@ describe('Prompt Queue editor — a turn waiting in tomAi_waitFor', () => {
         assert.match(tab.title, /: waiting \(tomAi_waitFor\), 1 open item; waiting: pub\.dev limit: 12 versions in 24 h, until 14:20 \(1 h 5 min left\), since \d\d:\d\d$/);
     });
 
-    test('QE-4: the host', (t) => {
+    test('QEWF-4: the host', (t) => {
         const stub = installVscodeStub();
         t.after(() => stub.restore());
         // eslint-disable-next-line @typescript-eslint/no-require-imports

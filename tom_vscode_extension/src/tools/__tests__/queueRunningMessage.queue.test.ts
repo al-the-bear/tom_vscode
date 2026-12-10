@@ -117,7 +117,7 @@ handler.sendMessage = (opts: Json) => new Promise((resolve) => {
 });
 
 describe('queue item: a message into its running prompt', () => {
-    test('RM-1: nothing to write into', async () => {
+    test('QRMQ-1: nothing to write into', async () => {
         queue().autoSendEnabled = false;
         liveQuery = false;
         const item = await queue().enqueue({ originalText: 'work', transport: 'anthropic', anthropicProfileId: 'sdk', deferSend: true } as never);
@@ -137,7 +137,7 @@ describe('queue item: a message into its running prompt', () => {
         queue().remove(item.id);
     });
 
-    test('RM-2: into the running query, with its answer', async () => {
+    test('QRMQ-2: into the running query, with its answer', async () => {
         liveQuery = true;
         pushed = [];
         const item = await queue().enqueue({ originalText: 'work', transport: 'anthropic', anthropicProfileId: 'sdk', deferSend: true } as never);
@@ -162,7 +162,7 @@ describe('queue item: a message into its running prompt', () => {
         assert.equal(live(item.id).waitMessages.length, 1, 'kept after the item ended');
     });
 
-    test('RM-3: the queue file keeps it', () => {
+    test('QRMQ-3: the queue file keeps it', () => {
         const yaml = waitMessagesToYaml([{ at: '2026-11-19T12:00:00.000Z', into: 'running', text: 'x', answer: 'y' }]);
         assert.deepEqual(yaml, [{ at: '2026-11-19T12:00:00.000Z', into: 'running', text: 'x', answer: 'y' }]);
         assert.deepEqual(waitMessagesFromYaml(yaml), [{ at: '2026-11-19T12:00:00.000Z', into: 'running', text: 'x', answer: 'y' }]);

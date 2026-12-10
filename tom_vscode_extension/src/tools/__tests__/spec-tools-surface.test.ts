@@ -80,7 +80,7 @@ const COUNTERPARTS: Array<[string, string[]]> = [
 ];
 
 describe('the spec tools as a set', () => {
-    test('SS-1: registered, selectable, grouped in the pickers', () => {
+    test('STS-1: registered, selectable, grouped in the pickers', () => {
         assert.equal(specTools.length, 73);
         const categories = ['TomSpecs', 'TomSpecs (edit)', 'DocSpecs', 'CodeSpecs'];
         for (const t of specTools) {
@@ -92,7 +92,7 @@ describe('the spec tools as a set', () => {
         assert.deepEqual(listed.filter((n) => !SPEC.test(n)), [], 'the spec categories hold spec tools only');
     });
 
-    test('SS-2: the read-only floor holds every reader and no writer', () => {
+    test('STS-2: the read-only floor holds every reader and no writer', () => {
         const floor = new Set(READ_ONLY_TOOLS.map((t) => t.name));
         for (const t of specTools) {
             if (t.readOnly) {
@@ -105,11 +105,11 @@ describe('the spec tools as a set', () => {
         }
     });
 
-    test('SS-3: the writers are exactly the known set', () => {
+    test('STS-3: the writers are exactly the known set', () => {
         assert.deepEqual(specTools.filter((t) => !t.readOnly).map((t) => t.name).sort(), WRITERS);
     });
 
-    test('SS-4: the SOM descriptions teach', () => {
+    test('STS-4: the SOM descriptions teach', () => {
         for (const t of somTools) {
             const all = text(t);
             if (/"(path|parentPath|itemPath|edits)"/.test(JSON.stringify(t.inputSchema))) {

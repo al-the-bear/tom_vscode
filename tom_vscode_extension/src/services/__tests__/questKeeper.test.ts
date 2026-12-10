@@ -85,7 +85,7 @@ async function finish(k: QuestKeeper, f: Fake, id: string, answer = '', outcome:
 }
 
 describe('the informed session', () => {
-    test('QK-1: creation on first need', async () => {
+    test('QUKE-1: creation on first need', async () => {
         const f = fake();
         const k = new QuestKeeper(f);
         assert.equal(k.waitReason(KEEPER_SESSION), undefined, 'the informed session itself does not wait');
@@ -101,7 +101,7 @@ describe('the informed session', () => {
         assert.equal(ofKind(f, 'read-in').length, 1, 'once');
     });
 
-    test('QK-2: the read-in queued once', async () => {
+    test('QUKE-2: the read-in queued once', async () => {
         const f = fake();
         const k = new QuestKeeper(f);
         const first = await k.ensureInformed('planning');
@@ -129,7 +129,7 @@ describe('the informed session', () => {
         assert.equal(g.state.readIn?.error, undefined);
     });
 
-    test('QK-3: the waits', async () => {
+    test('QUKE-3: the waits', async () => {
         const f = fake();
         const k = new QuestKeeper(f);
         const r = await k.ensureInformed('planning');
@@ -155,7 +155,7 @@ describe('the informed session', () => {
         assert.match(kg.waitReason('default@planning')!, /it failed \(no API key\); retry it in the quest-keeper lane/);
     });
 
-    test('QK-4: Inform now', async () => {
+    test('QUKE-4: Inform now', async () => {
         const f = fake();
         f.sessions.delete(KEEPER_SESSION);
         const k = new QuestKeeper(f);
@@ -174,7 +174,7 @@ describe('the informed session', () => {
         assert.equal(f.state.readInSummary?.text, 'second');
     });
 
-    test('QK-5: compaction', async () => {
+    test('QUKE-5: compaction', async () => {
         const f = fake();
         const k = new QuestKeeper(f);
         await finish(k, f, (await k.ensureInformed('planning')).readInId!, '## Summary\nread in');
@@ -204,7 +204,7 @@ describe('the informed session', () => {
         assert.equal(f.state.compaction, undefined, 'a failed heartbeat starts none');
     });
 
-    test('QK-6: prompts, summary, base chain, view', () => {
+    test('QUKE-6: prompts, summary, base chain, view', () => {
         const text = readInPrompt(SOURCES);
         for (const part of ['trail.mbp.md', 'overview.q1.md', 'progress.q1.md', 'quest-notes.md', '`a1_x-one` (not-started) — One',
             '`a0_x-zero` (archived 2026-12-01) — Zero', 'tom_core_kernel/README.md', '## Summary']) {

@@ -67,7 +67,7 @@ after(() => {
 });
 
 describe('opening a todo in @TOM TODO', () => {
-    test('TR-1: the argument', () => {
+    test('TODOREVE-1: the argument', () => {
         assert.deepEqual(parseTodoRevealArg({ quest: 'beta', id: 'be1' }), { quest: 'beta', id: 'be1' });
         assert.deepEqual(parseTodoRevealArg({ questId: 'beta', todoId: 'be1' }), { quest: 'beta', id: 'be1' });
         assert.deepEqual(parseTodoRevealArg('beta/be1'), { quest: 'beta', id: 'be1' });
@@ -78,7 +78,7 @@ describe('opening a todo in @TOM TODO', () => {
         assert.equal(parseTodoRevealArg(undefined), undefined);
     });
 
-    test('TR-2: the command', async () => {
+    test('TODOREVE-2: the command', async () => {
         const steps: string[] = [];
         let resolvedAfter = 2;
         const shown: Array<[string, string]> = [];
@@ -102,7 +102,7 @@ describe('opening a todo in @TOM TODO', () => {
         assert.equal(await revealTodo('beta/be1', never), false, 'the view never resolved');
     });
 
-    test('TR-3: a link\'s message', () => {
+    test('TODOREVE-3: a link\'s message', () => {
         vscodeStub.spies.clear();
         assert.equal(handleRevealTodoMessage({ type: 'revealTodo', quest: 'beta', id: 'be1' }), true);
         const run = vscodeStub.spies.byMethod('commands.executeCommand').map((c) => c.args);
@@ -111,7 +111,7 @@ describe('opening a todo in @TOM TODO', () => {
         assert.equal(handleRevealTodoMessage(undefined), false);
     });
 
-    test('TR-4: the @TOM TODO view', async () => {
+    test('TODOREVE-4: the @TOM TODO view', async () => {
         const provider = new QuestTodoEmbeddedViewProvider(context.extensionUri, context, { scopeInstance: 'tom-todo-test', defaultScopeKind: 'workspace', questPrefixByDefault: true, hideQuestSelect: true });
         const posted: Json[] = [];
         (provider as Json)._view = { webview: { postMessage: async (m: Json) => { posted.push(JSON.parse(JSON.stringify(m))); return true; } }, show: () => undefined };

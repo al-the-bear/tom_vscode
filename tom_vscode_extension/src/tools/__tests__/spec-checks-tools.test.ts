@@ -83,7 +83,7 @@ const read = (rel: string): string => fs.readFileSync(path.join(ws, rel), 'utf8'
 const run = (check: SpecCheck, out: string, err = '', exitCode = 0) => readSpecCheckRun(check, { exitCode, stdout: out, stderr: err });
 
 describe('TomSpecs process checks', () => {
-    test('SK-1: the lines read back', () => {
+    test('SCT-1: the lines read back', () => {
         const req = run('required-fields', 'MISSING   SBP/A/form: owner\nTYPE      SBP/B/form: priority is not an int\nISO25010  SBP/Q/iso25010Coverage/characteristics: reliability has no entry\nforms checked 12 missing 1 bad types 1 iso25010 1\n', '', 1);
         assert.equal(req.outcome, 'findings');
         assert.deepEqual(req.findings, [
@@ -169,7 +169,7 @@ describe('TomSpecs process checks', () => {
         assert.equal(usage.stderr.length, 2);
     });
 
-    test('SK-2: the read-only checks on the Meridian Blueprint', async (t) => {
+    test('SCT-2: the read-only checks on the Meridian Blueprint', async (t) => {
         const why = cannotRun(MERIDIAN);
         if (why) { t.skip(why); return; }
         fs.mkdirSync(path.join(ws, 'mer', 'phase2'), { recursive: true });
@@ -209,7 +209,7 @@ describe('TomSpecs process checks', () => {
         assert.match((await parse(specRequiredFieldsImpl(deps(), { file: '../outside.tomspecs.yaml' }))).error, /outside the workspace/);
     });
 
-    test('SK-3: the answer import', async (t) => {
+    test('SCT-3: the answer import', async (t) => {
         const why = cannotRun(ANSWER_FIXTURE);
         if (why) { t.skip(why); return; }
         const yamlText = /const String fixtureYaml = '''([\s\S]*?)''';/.exec(fs.readFileSync(ANSWER_FIXTURE, 'utf8'))![1];
@@ -258,7 +258,7 @@ describe('TomSpecs process checks', () => {
         assert.deepEqual(refused.files, []);
     });
 
-    test('SK-4: the question register\'s write', async () => {
+    test('SCT-4: the question register\'s write', async () => {
         fs.mkdirSync(path.join(ws, 'reg'), { recursive: true });
         fs.writeFileSync(path.join(ws, 'reg', 'doc.tomspecs.yaml'), 'document:\n');
         fs.writeFileSync(path.join(ws, 'reg', 'index.md'), '# Questions\n\nopen 1\n');
@@ -282,7 +282,7 @@ describe('TomSpecs process checks', () => {
         assert.equal(read('reg/index.md'), '# Questions\n\nopen 0\n');
     });
 
-    test('SK-5: no binary for the platform', async () => {
+    test('SCT-5: no binary for the platform', async () => {
         const missing: SpecChecksDeps['runChecks'] = async () => { throw new DartBinaryMissing('tomspecs', '/ext/bin/x/tomspecs', 'x'); };
         const r = await parse(specFeatureRegisterImpl(deps({ runChecks: missing }), { file: 'reg/doc.tomspecs.yaml' }));
         assert.deepEqual([r.ok, r.outcome, r.expected], [false, 'binaryMissing', '/ext/bin/x/tomspecs']);
@@ -291,7 +291,7 @@ describe('TomSpecs process checks', () => {
         assert.ok(r.page);
     });
 
-    test('SK-6: Tom UAM gives what the binary gives', async (t) => {
+    test('SCT-6: Tom UAM gives what the binary gives', async (t) => {
         const why = cannotRun(path.join(UAM, 'checks'));
         if (why) { t.skip(why); return; }
         const B = 'tom_uam/tom_specs/documents';
@@ -344,7 +344,7 @@ describe('TomSpecs process checks', () => {
         assert.equal(fs.statSync(yaml).mtimeMs, before, 'a dry run writes nothing');
     });
 
-    test('SK-8: FREM from git, the checks and the arguments', async () => {
+    test('SCT-8: FREM from git, the checks and the arguments', async () => {
         fs.mkdirSync(path.join(ws, 'frem'), { recursive: true });
         const yaml = 'frem/doc.tomspecs.yaml';
         const md = 'frem/doc.tomspecs.md';
@@ -395,7 +395,7 @@ describe('TomSpecs process checks', () => {
         assert.deepEqual(alone.files.map((f: Json) => f.file), [yaml]);
     });
 
-    test('SK-9: FREM from git with the real binary', async (t) => {
+    test('SCT-9: FREM from git with the real binary', async (t) => {
         const why = cannotRun(MERIDIAN);
         if (why) { t.skip(why); return; }
         const repo = path.join(ws, 'fremgit');
@@ -435,7 +435,7 @@ describe('TomSpecs process checks', () => {
         assert.notEqual(read('fremgit/sbp.tomspecs.md'), before[1]);
     });
 
-    test('SK-10: the status matrix, the arguments and the answer', async () => {
+    test('SCT-10: the status matrix, the arguments and the answer', async () => {
         const root = path.join(ws, 'stat');
         fs.mkdirSync(path.join(root, 'documents'), { recursive: true });
         fs.mkdirSync(path.join(root, 'quality'), { recursive: true });
@@ -469,7 +469,7 @@ describe('TomSpecs process checks', () => {
         assert.equal(calls.length, 1, 'refused inputs run nothing');
     });
 
-    test('SK-11: the status matrix with the real binary', async (t) => {
+    test('SCT-11: the status matrix with the real binary', async (t) => {
         const why = cannotRun(MERIDIAN);
         if (why) { t.skip(why); return; }
         const root = path.join(ws, 'merstat');
@@ -485,7 +485,7 @@ describe('TomSpecs process checks', () => {
         assert.equal(fs.existsSync(path.join(root, 'quality', 'status.md')), false, 'the tool writes nothing');
     });
 
-    test('SK-7: registration and documentation', () => {
+    test('SCT-7: registration and documentation', () => {
         const names = SPEC_CHECKS_TOOLS.map((t) => t.name);
         assert.deepEqual(names, ['tomAi_specImportAnswers', 'tomAi_specRequiredFields', 'tomAi_specQuestionRegister', 'tomAi_specFeatureRegister',
             'tomAi_specBlueprintCoverage', 'tomAi_specProjectIdeaCoverage', 'tomAi_specAuthorizationCheck', 'tomAi_specCoverage', 'tomAi_specFillFrem', 'tomAi_specStatus']);

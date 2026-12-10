@@ -50,13 +50,13 @@ function jsOnly(projects: WorkspaceProject[] | Error) {
 }
 
 describe('the listing for the extension\'s callers', () => {
-    test('LP-1: sorted by name; no listing gives none', async () => {
+    test('LIPR-1: sorted by name; no listing gives none', async () => {
         const got = await listedProjects('/ws-lp1', jsOnly([project('b/zeta'), project('a/alpha'), project('c/mid')]));
         assert.deepEqual(got.map((p) => p.name), ['alpha', 'mid', 'zeta']);
         assert.deepEqual(await listedProjects('/ws-lp1b', jsOnly(new Error('unreadable'))), []);
     });
 
-    test('LP-2: the innermost project holding a folder', () => {
+    test('LIPR-2: the innermost project holding a folder', () => {
         const projects = [project('pkg'), project('pkg/example'), project('pkg2')];
         assert.equal(nearestListedProject(projects, '/ws/pkg/lib/src')?.path, 'pkg');
         assert.equal(nearestListedProject(projects, '/ws/pkg/example/lib')?.path, 'pkg/example');
@@ -64,7 +64,7 @@ describe('the listing for the extension\'s callers', () => {
         assert.equal(nearestListedProject(projects, '/ws/other'), undefined);
     });
 
-    test('LP-3: the coarse kind and the scripting type', () => {
+    test('LIPR-3: the coarse kind and the scripting type', () => {
         const flutter = project('app', { type: 'flutter_app', natures: ['dart', 'flutter'] });
         const ts = project('ext', { language: 'typescript', type: 'typescript', natures: ['typescript'] });
         const py = project('tool', { language: 'python', type: 'python', natures: ['python'] });
@@ -73,7 +73,7 @@ describe('the listing for the extension\'s callers', () => {
         assert.deepEqual([project('lib'), flutter, ts, py, go].map(scriptingProjectType), ['dart', 'flutter', 'node', 'python', 'other']);
     });
 
-    test('LP-4: the scripting API\'s ProjectInfo', () => {
+    test('LIPR-4: the scripting API\'s ProjectInfo', () => {
         const p = project('sub/ws', { id: 'SUB', description: 'A sub-workspace', version: '1.2.0', natures: ['dart', 'buildkit'] });
         const exists = (file: string) => file === '/ws/sub/ws/buildkit_master.yaml' || file === '/ws/buildkit_master.yaml';
         assert.deepEqual(scriptingProjectInfo(p, '/ws', exists), {
@@ -88,7 +88,7 @@ describe('the listing for the extension\'s callers', () => {
         assert.ok(!('description' in plain) && !('version' in plain));
     });
 
-    test('LP-5: no caller reads the retired detector', () => {
+    test('LIPR-5: no caller reads the retired detector', () => {
         assert.ok(!fs.existsSync(path.join(EXT, 'src', 'utils', 'projectDetector.ts')));
         assert.ok(!fs.existsSync(path.join(EXT, 'src', 'config', 'project_types.json')));
         assert.doesNotMatch(read('package.json'), /tomAi\.projectDetection/);

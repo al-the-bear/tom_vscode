@@ -46,7 +46,7 @@ async function send<T>(session: string, itemId: string, run: string, build: () =
 }
 
 describe('a tool call reads its own send\'s context (qr5)', () => {
-    test('TC-1: two sessions at once each file a todo under their own name', async () => {
+    test('TCC-1: two sessions at once each file a todo under their own name', async () => {
         const walkTool = await send('idea@collab', 'walk', 'collab', () => bindToCallContext(fileTodo));
         const plainTool = await send('default@another', 'plain', 'another', () => bindToCallContext(fileTodo));
         // The SDK calls each handler from the other send's context, at the same time.
@@ -63,7 +63,7 @@ describe('a tool call reads its own send\'s context (qr5)', () => {
         assert.equal(currentQueueItemId(), undefined, 'nothing leaks out of a send');
     });
 
-    test('TC-2: the tool execution context of overlapping calls', async () => {
+    test('TCC-2: the tool execution context of overlapping calls', async () => {
         const read = async (requestId: string, wait: number): Promise<string | undefined> =>
             runWithToolContext({ source: 'anthropic', requestId }, async () => {
                 await new Promise((r) => setTimeout(r, wait));
@@ -76,7 +76,7 @@ describe('a tool call reads its own send\'s context (qr5)', () => {
         assert.equal(nested, 'inner', 'the innermost wins');
     });
 
-    test('TC-3: the active tool trail', async () => {
+    test('TCC-3: the active tool trail', async () => {
         const windowWide = new ToolTrail({ session: 'chat' });
         setActiveToolTrail(windowWide);
         assert.equal(getActiveToolTrail()?.session, 'chat', 'outside a send: the window-wide pointer');
@@ -88,7 +88,7 @@ describe('a tool call reads its own send\'s context (qr5)', () => {
         assert.equal(inSend, 'idea@collab', 'inside a send: its own, whatever was selected meanwhile');
     });
 
-    test('TC-4: hook callbacks and canUseTool are bound too', async () => {
+    test('TCC-4: hook callbacks and canUseTool are bound too', async () => {
         const seen: Array<string | undefined> = [];
         const hook = async (): Promise<unknown> => { seen.push(currentQueueItemId()); return {}; };
         /* eslint-disable @typescript-eslint/naming-convention -- the SDK's hook event names */

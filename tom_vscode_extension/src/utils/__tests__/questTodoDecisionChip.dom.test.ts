@@ -46,7 +46,7 @@ const todos = [
 ];
 
 describe('todo panel: decision-needed todos', () => {
-    test('QD-1: the row chip', (t) => {
+    test('QTDC-1: the row chip', (t) => {
         const w = setup(t);
         const row = w.qtRenderTodoRow(todos[2]);
         assert.match(row, /<span class="qt-decision-chip" title="Decision needed \(2 open\): Which store; Which region — a prefix\* walk holds when it reaches this todo">decision-needed<\/span>/);
@@ -54,7 +54,7 @@ describe('todo panel: decision-needed todos', () => {
         assert.match(w.qtRenderTodoRow({ id: 'x1', status: 'decision-needed' }), /title="Decision needed: answer its decisions in the todo/);
     });
 
-    test('QD-2: the group header', (t) => {
+    test('QTDC-2: the group header', (t) => {
         const w = setup(t);
         w.eval(`qtTodos = ${JSON.stringify(todos)};`);
         w.qtRenderList();
@@ -69,7 +69,7 @@ describe('todo panel: decision-needed todos', () => {
         assert.match(two, /2 todos with open decisions: vbs3 \(Pick a backend\) — Which store; Which region; vbs5 — answer its decisions in the todo/);
     });
 
-    test('QD-3: the detail form and the colour', (t) => {
+    test('QTDC-3: the detail form and the colour', (t) => {
         const w = setup(t);
         w.qtRenderDetail({ id: 'vbs3', title: 'Pick a backend', status: 'decision-needed', decisions: [{ summary: 'Which store', decision_needed: '(a) or (b)' }, { summary: 'Done one', decision: '(a)' }] });
         const chip = w.document.querySelector('#qt-detail-pane .qt-decision-chip');
@@ -80,13 +80,13 @@ describe('todo panel: decision-needed todos', () => {
         assert.match(media('questTodoPanel', 'style.css'), /\.qt-decision-chip \{[^}]*color: var\(--vscode-editorWarning-foreground/);
     });
 
-    test('QD-4: the row data', () => {
+    test('QTDC-4: the row data', () => {
         const row = todoListItem({ id: 'vbs3', status: 'decision-needed', decisions: [{ summary: 'Which store' }, { summary: 'Settled', decision: '(b)' }, {}] }, 'todos.q.todo.yaml');
         assert.deepEqual(row.open_decisions, ['Which store', '(a decision)']);
         assert.equal(todoListItem({ id: 'vbs1', status: 'not-started', decisions: [{ summary: 'x' }] }, 'f').open_decisions, undefined);
     });
 
-    test('QD-5: the summary in two lines, the full text in the tooltip', (t) => {
+    test('QTDC-5: the summary in two lines, the full text in the tooltip', (t) => {
         const w = setup(t);
         const long = 'Which store backs the queue: the YAML files beside the quest, a SQLite database per host, or the shared Postgres the runtime will bring';
         w.qtRenderDetail({ id: 'vbs3', title: 'Pick a backend', status: 'decision-needed', decisions: [{ summary: long, decision_needed: '(a) or (b)' }] });

@@ -39,7 +39,7 @@ const lookup = (vars: Record<string, string>) => (n: string): string | undefined
 const ev = (src: string, vars: Record<string, string> = VARS) => evaluateExpression(src, lookup(vars));
 
 describe('template expressions', () => {
-    test('TE-1: the syntax table', () => {
+    test('TEEX-1: the syntax table', () => {
         const cases: Array<[string, string]> = [
             ['process-context', 'P'],
             ['missing', ''],
@@ -71,7 +71,7 @@ describe('template expressions', () => {
         for (const [src, want] of cases) { assert.equal(ev(src), want, src); }
     });
 
-    test('TE-2: the helpers', () => {
+    test('TEEX-2: the helpers', () => {
         assert.equal(ev('empty(empty)'), 'true');
         assert.equal(ev('empty(Name)'), 'false');
         assert.equal(ev('notEmpty(Name)'), 'true');
@@ -82,7 +82,7 @@ describe('template expressions', () => {
         assert.equal(ev('notEmpty(file.name) ? "File: " + file.name : ""'), 'File: a.ts');
     });
 
-    test('TE-3: errors', () => {
+    test('TEEX-3: errors', () => {
         const err = (src: string): ExpressionError => {
             try { parseExpression(src); } catch (e) { assert.ok(e instanceof ExpressionError, src); return e; }
             assert.fail(`${src} parsed`);
@@ -98,7 +98,7 @@ describe('template expressions', () => {
         assert.match(err('a * 2').message, /unexpected "\*"/);
     });
 
-    test('TE-4: the JavaScript in use converts to the same text', () => {
+    test('TEEX-4: the JavaScript in use converts to the same text', () => {
         // Every form found in the workspace config, the user overlay, the process definitions and the code.
         const forms = [
             'vars["process-context"] ? "## Current process\\n" + vars["process-context"] + "\\n" : ""',
@@ -136,7 +136,7 @@ describe('template expressions', () => {
         assert.deepEqual(c, { ok: true, expression: 'process-context ? "## P\\n" : ""' });
     });
 
-    test('TE-5: what cannot be converted is refused', () => {
+    test('TEEX-5: what cannot be converted is refused', () => {
         for (const js of [
             'path.basename(vars.workspaceFolder)',
             'os.homedir()',
@@ -153,7 +153,7 @@ describe('template expressions', () => {
         }
     });
 
-    test('TE-6: convertTemplateText', () => {
+    test('TEEX-6: convertTemplateText', () => {
         const text = 'A ${{ vars["x"] ? "X:" + vars["x"] : "" }} B ${{ y ? "Y" : "" }} C $${{ vars["z"] }} D ${plain}';
         const r = convertTemplateText(text);
         assert.deepEqual(r.problems, []);

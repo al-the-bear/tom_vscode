@@ -64,7 +64,7 @@ const tag: WhatChangedEvent = { kind: 'releaseTagged', quest: 'q1', release: 'to
 const merge: WhatChangedEvent = { kind: 'merge', quest: 'q1', repository: 'tom_ai/core', branch: 'main', commits: ['abc123 Fix'] };
 
 describe('what-changed prompts', () => {
-    test('WC-1: each trigger with its default', async () => {
+    test('WHCH-1: each trigger with its default', async () => {
         assert.deepEqual(WHAT_CHANGED_DEFAULTS, { enabled: true, finishedTodo: true, finishedGroup: false, releasePhaseFinished: true, releaseTagged: true, merge: false });
         const f = fake();
         const w = new WhatChanged(f);
@@ -89,7 +89,7 @@ describe('what-changed prompts', () => {
             { ...WHAT_CHANGED_DEFAULTS, merge: true, finishedTodo: true }, 'the quest layer wins per key; a non-boolean is ignored');
     });
 
-    test('WC-2: the combining', async () => {
+    test('WHCH-2: the combining', async () => {
         const f = fake({ finishedGroup: true });
         const w = new WhatChanged(f);
         const first = await w.notify(todo('a1'));
@@ -107,7 +107,7 @@ describe('what-changed prompts', () => {
         assert.deepEqual(combineEvents([todo('x'), todo('x')]).length, 1, 'the same todo once');
     });
 
-    test('WC-3: the hand-completed todo and the commits', async () => {
+    test('WHCH-3: the hand-completed todo and the commits', async () => {
         assert.match(whatChangedEntry(todo('a1', { byHand: true })), /no commits recorded \(completed by hand\)/);
         const entry = whatChangedEntry(todo('a2', {
             groups: ['g1'], release: 'tom_uam@1.1.0', phase: 'build',
@@ -123,7 +123,7 @@ describe('what-changed prompts', () => {
         assert.equal(w.lastPromptAt(), '2026-12-08T12:00:00.000Z', 'the range of a todo without an item starts there');
     });
 
-    test('WC-4: the walk\'s one prompt', async () => {
+    test('WHCH-4: the walk\'s one prompt', async () => {
         const f = fake();
         const w = new WhatChanged(f);
         for (const id of ['p1', 'p2', 'p3']) {
@@ -141,7 +141,7 @@ describe('what-changed prompts', () => {
         assert.equal((await w.walkEnded('walk-2')).sent, false, 'a walk that completed nothing');
     });
 
-    test('WC-5: a flow-status change does not reach the quest keeper', async () => {
+    test('WHCH-5: a flow-status change does not reach the quest keeper', async () => {
         const f = fake();
         const w = new WhatChanged(f);
         const r = await w.notify({ kind: 'flowStatus', quest: 'q1', release: 'tom_uam@1.1.0', detail: 'the release flow is blocked' });
@@ -151,7 +151,7 @@ describe('what-changed prompts', () => {
         assert.deepEqual([f.items.size, f.posted.length], [0, 0]);
     });
 
-    test('WC-6: which quests', async () => {
+    test('WHCH-6: which quests', async () => {
         const f = fake({ merge: true });
         const w = new WhatChanged(f);
         const r = await w.notify(tag);

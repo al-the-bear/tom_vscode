@@ -82,7 +82,7 @@ function input(extra: Partial<QuestWindowStatusInput> = {}): QuestWindowStatusIn
 }
 
 describe('quest window status', () => {
-    test('QS-1: windows of this host', () => {
+    test('QWS-1: windows of this host', () => {
         const s = buildQuestWindowStatus(input());
         assert.deepEqual(s.windows.map((w) => [w.windowId, w.alive, w.isThisWindow]), [
             ['aaaa1111_mach0001', true, false],
@@ -99,7 +99,7 @@ describe('quest window status', () => {
         assert.ok(asked.length >= 2);
     });
 
-    test('QS-2: what a window says about itself', () => {
+    test('QWS-2: what a window says about itself', () => {
         const w = buildQuestWindowStatus(input()).windows[0];
         assert.deepEqual(w.activeSubsystems, ['queue']);
         assert.deepEqual([w.pid, w.cliServer, w.mcpServer], [101, { running: true, port: 19901 }, { running: false }]);
@@ -123,14 +123,14 @@ describe('quest window status', () => {
         assert.deepEqual([me.role, me.panel, me.queue], [undefined, undefined, undefined], 'an older build writes none of it');
     });
 
-    test('QS-3: profiles', () => {
+    test('QWS-3: profiles', () => {
         assert.deepEqual(resolveProfile(CONFIG, 'haiku-direct'), { id: 'haiku-direct', name: 'Haiku direct', model: 'claude-haiku-5-5', transport: 'direct' });
         assert.deepEqual(resolveProfile(CONFIG, 'nope'), { id: 'nope', unknownProfile: true });
         assert.equal(resolveProfile(CONFIG, undefined), undefined);
         assert.deepEqual(resolveProfile({ profiles: [{ id: 'x' }] }, 'x'), { id: 'x', name: 'x', transport: 'direct' }, 'no configuration: the direct default');
     });
 
-    test('QS-4: a quest\'s sessions', () => {
+    test('QWS-4: a quest\'s sessions', () => {
         const q = buildQuestWindowStatus(input()).quests.find((x) => x.quest === 'vscode_extension')!;
         assert.deepEqual(q.windows, ['aaaa1111_mach0001']);
         assert.equal(q.queueDefaultSession, 'default');
@@ -151,7 +151,7 @@ describe('quest window status', () => {
         assert.deepEqual([tmp.temporary, tmp.profile], [true, { id: 'renamed-away', unknownProfile: true }]);
     });
 
-    test('QS-5: profiles list, and a quest without a window', () => {
+    test('QWS-5: profiles list, and a quest without a window', () => {
         const s = buildQuestWindowStatus(input({ quest: 'cli_tools' }));
         assert.deepEqual(s.profiles.map((p) => [p.id, p.isDefault, p.noApiKey]), [
             ['opus-direct', false, false], ['opus-sdk', true, false], ['haiku-direct', false, true],

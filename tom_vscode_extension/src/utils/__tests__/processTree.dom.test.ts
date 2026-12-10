@@ -153,7 +153,7 @@ describe('the nested display of a process item', () => {
         assert.equal(nodeOf(w, 'g1_review').querySelector('.pt-note').textContent, 'review', 'the review todo at the end of its group');
     });
 
-    test('PT-4: a hold member of another quest', (t) => {
+    test('PRTR-4: a hold member of another quest', (t) => {
         const { w } = setup(t, [processItem(buildProcessTree(treeInput()))]);
         const og = w.document.querySelector('.process-tree .pt-k-hold-member');
         assert.match(og.textContent, /^hold member og/);
@@ -163,7 +163,7 @@ describe('the nested display of a process item', () => {
         assert.equal(og.querySelector('.pt-status').textContent, 'in-progress');
     });
 
-    test('PT-5: a child, what ran between prompts, a decision', (t) => {
+    test('PRTR-5: a child, what ran between prompts, a decision', (t) => {
         const history = [...HISTORY, { kind: 'decision' as const, at: T, position: 'todo_main:a#1/s1#1/#1', todo: 'q/t2', depth: 2, text: 'confirm — now at Verify' }];
         const input = treeInput();
         input.item.processProgress = { ...input.item.processProgress!, history };
@@ -178,14 +178,14 @@ describe('the nested display of a process item', () => {
         assert.ok(nodeOf(w, 'decided: confirm — now at Verify'));
     });
 
-    test('PT-6: the hold', (t) => {
+    test('PRTR-6: the hold', (t) => {
         const { w } = setup(t, [processItem(buildProcessTree(treeInput()))]);
         assert.match(w.document.querySelector('.process-tree .pt-hold-line').textContent, /decision-needed: q\/t2 has open decisions/);
         const hold = w.document.querySelector('.process-tree .pt-k-hold');
         assert.ok(hold.closest('.pt-k-step').textContent.includes('Verify'), 'at the running step');
     });
 
-    test('PT-7: the prompt / answer button', (t) => {
+    test('PRTR-7: the prompt / answer button', (t) => {
         const { w, posted } = setup(t, [processItem(buildProcessTree(treeInput()))]);
         const button = [...w.document.querySelectorAll('.pt-prompt')].find((b: Win) => b.closest('.pt-k-prompt').textContent.includes('Implemented t2.'));
         // The button's handler (inline handlers do not run in the test's DOM).
@@ -195,7 +195,7 @@ describe('the nested display of a process item', () => {
         assert.match(msg.markdown, /## Prompt\n\nImplement t2\.\n\n## Answer\n\nImplemented t2\./);
     });
 
-    test('PT-8: folded', (t) => {
+    test('PRTR-8: folded', (t) => {
         const { w } = setup(t, [processItem(buildProcessTree(treeInput()))], { p1: false });
         const tree = w.document.querySelector('.process-tree');
         assert.ok(tree.classList.contains('pt-collapsed'));
@@ -203,7 +203,7 @@ describe('the nested display of a process item', () => {
         assert.equal(tree.querySelector('.pt-path').textContent, 'rel — Release 1.0 › rp1 — Build › Groups › g1 — The group › Todos › t2 — Running one › Verify › held — decision-needed: q/t2 has open decisions');
     });
 
-    test('PT-9: the header; a prompt process lists what it filed', (t) => {
+    test('PRTR-9: the header; a prompt process lists what it filed', (t) => {
         const tree = buildProcessTree(treeInput({
             item: { id: 'p1', status: 'sending', process: { id: 'filer', todo: 't2', input: { kind: 'prompt', text: 'Plan the release' } }, processProgress: { status: 'running', prompts: 1, levels: [] } },
             levels: [at(DEFS.get('filer')!, 'plan')],
@@ -220,7 +220,7 @@ describe('the nested display of a process item', () => {
         assert.equal(w.document.querySelector('.queue-item[data-qid="p1"] textarea[onchange^="updateText"]'), null);
     });
 
-    test('PT-10: + Process and the warning', async (t) => {
+    test('PRTR-10: + Process and the warning', async (t) => {
         const { w, posted } = setup(t, []);
         assert.equal(w.document.getElementById('addProcessItemBtn').getAttribute('onclick'), 'addProcessItem()');
         w.eval('addProcessItem()');
@@ -264,7 +264,7 @@ describe('the nested display of a process item', () => {
         assert.equal(asked.length, 2, 'r2 follows no process: no warning');
     });
 
-    test('PT-11: the settings line', (t) => {
+    test('PRTR-11: the settings line', (t) => {
         const input = treeInput();
         input.item = { ...input.item, processSettings: { settings: { review: 'no_review', leases: 'off' } } };
         const { w } = setup(t, [processItem(buildProcessTree(input))]);

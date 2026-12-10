@@ -77,7 +77,7 @@ const stackOf = (entries: TodoProcessEntry[], process: string) => positionFromYa
 const item = (id: string, todo: string, process = 'todo_main', extra: Partial<ProcessQueueItem> = {}): ProcessQueueItem => ({ id, status: 'sending', run: 'r1', process: { id: process, todo }, ...extra });
 
 describe('the process item', () => {
-    test('PI-1: the serializer', () => {
+    test('PRIT-1: the serializer', () => {
         const levels = [level(GROUP_MAIN, 'a', 'todos'), { ...level(TODO_MAIN, 'a', 's2'), inputs: { todo: 'q/m1' } }];
         const yaml = positionToYaml(levels, { queuedBy: 'item-1' });
         assert.deepEqual(positionFromYaml(JSON.parse(JSON.stringify(yaml))), { levels, queuedBy: 'item-1' });
@@ -86,7 +86,7 @@ describe('the process item', () => {
         assert.equal(positionFromYaml(undefined).levels[0].process, '', 'nothing readable: one empty level');
     });
 
-    test('PI-2: the queue file\'s forms', () => {
+    test('PRIT-2: the queue file\'s forms', () => {
         assert.deepEqual(parseQueuedProcess({ id: 'p', todo: 'q/t', input: { kind: 'prompt', text: 'x' } }), { id: 'p', todo: 'q/t', input: { kind: 'prompt', text: 'x' } });
         assert.equal(parseQueuedProcess({ id: 'p' }), undefined);
         assert.deepEqual(parseQueuedProcess({ id: 'p', todo: 't', input: { kind: 'nonsense' } }), { id: 'p', todo: 't' });
@@ -97,7 +97,7 @@ describe('the process item', () => {
         assert.equal(parseProcessChild({ item: 'a' }), undefined);
     });
 
-    test('PI-3: the refusals', () => {
+    test('PRIT-3: the refusals', () => {
         const todo = { id: 't', status: 'not-started' };
         const p = { id: 'todo_main', todo: 't' };
         assert.match(processItemRefusal({ run: 'default', process: p, def: TODO_MAIN, todo, otherLanes: ['default', 'r1', 'r2'] })!, /the lane "default" runs no process: queue the process item into another lane \(r1, r2\)/);
@@ -112,7 +112,7 @@ describe('the process item', () => {
         assert.match(processItemRefusal({ run: 'r1', process: p, def: OTHER, todo })!, /no process the queue runs/);
     });
 
-    test('PI-4: the slot', () => {
+    test('PRIT-4: the slot', () => {
         const items: SlotItem[] = [
             { id: 'p', status: 'sending', run: 'r1' },
             { id: 'next', status: 'pending', run: 'r1', sendBetween: true },
@@ -127,7 +127,7 @@ describe('the process item', () => {
         assert.deepEqual(orderForSlot(items, items[0], slot.map((e) => e.item)).map((i) => i.id), ['c1', 'c2', 'm1', 'next', 'p', 'other-lane', 'plain']);
     });
 
-    test('PI-5: start, move, finish, abort, stale marks', () => {
+    test('PRIT-5: start, move, finish, abort, stale marks', () => {
         const { store, service } = memoryPorts({ t1: { status: 'not-started', entries: [] }, t2: { status: 'not-started', entries: [] } });
         const a = item('a', 't1');
         assert.deepEqual(service.start(a, 'q', [a], () => true), { kind: 'started', created: true });
@@ -176,7 +176,7 @@ describe('the process item', () => {
         assert.equal(stackOf(store.get('t1')!.entries, 'todo_main').queuedBy, undefined);
     });
 
-    test('PI-6: decisions', () => {
+    test('PRIT-6: decisions', () => {
         const { store, service } = memoryPorts({ t1: { status: 'not-started', entries: [{ process: 'gated', position: positionToYaml([level(GATED, 'a', 'sign')], { queuedBy: 'a' }) }] } });
         const a = item('a', 't1', 'gated');
         assert.deepEqual(service.decisionOptions(a, 'q')?.options, [{ label: 'Done', kind: 'confirm' }]);
@@ -189,7 +189,7 @@ describe('the process item', () => {
         assert.deepEqual(stackOf(store.get('t1')!.entries, 'gated'), { levels: [level(GATED, 'b', 't')], queuedBy: 'a' }, 'the item keeps driving it');
     });
 
-    test('PI-7: the todo mode', () => {
+    test('PRIT-7: the todo mode', () => {
         const entries: Record<string, TodoProcessEntry[]> = {
             t1: [{ process: 'gated', position: positionToYaml([level(GATED, 'a', 'g', { decision: true })], { queuedBy: 'a' }) }],
             t2: [{ process: 'gated', position: positionToYaml([level(GATED, 'a', 's1')]) }],
@@ -240,7 +240,7 @@ describe('the process item', () => {
         assert.deepEqual(calls, ['decide a gate-passed', 'set a {"step":"s1"}', 'abort a']);
     });
 
-    test('PI-8: the run rows', () => {
+    test('PRIT-8: the run rows', () => {
         const items = [
             { id: 'p1', status: 'todo-blocked', run: 'r1', process: { id: 'gated', todo: 't1' }, processHold: { kind: 'ask-user', text: 'the gate to decide' }, blockedOn: 'ask-user: the gate to decide' },
             { id: 'p2', status: 'todo-blocked', run: 'r2', process: { id: 'todo_main', todo: 't2' }, processHold: { kind: 'run-busy', text: 'blocked by: the process item p3 runs todo_main in lane r2' } },
@@ -257,7 +257,7 @@ describe('the process item', () => {
         assert.equal(rows[2].processItem, undefined, 'a sent one is none');
     });
 
-    test('PI-9: the wrapper plan', () => {
+    test('PRIT-9: the wrapper plan', () => {
         const t = { quest: 'q', id: 't1', status: 'not-started', title: 'One' };
         const plan = planWrapper(GROUP_MAIN, t, 'akbc');
         assert.equal(plan.kind, 'wrap');

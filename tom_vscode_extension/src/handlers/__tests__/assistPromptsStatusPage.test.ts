@@ -67,7 +67,7 @@ function editorExtras() {
 describe('Assist prompts: Status Page and template editor', () => {
     after(() => { fs.rmSync(ws, { recursive: true, force: true }); });
 
-    test('SA-1: the Configuration editor section', () => {
+    test('APSP-1: the Configuration editor section', () => {
         writeConfig(seeded({ selected: { explainDecision: 'mine' }, templates: [{ id: 'mine', name: 'My decision prompt', template: 'x' }] }));
         const extras = editorExtras();
         for (const use of ASSIST_PROMPT_USES) {
@@ -79,7 +79,7 @@ describe('Assist prompts: Status Page and template editor', () => {
         assert.match(extras.actions.assistPrompts[0].title ?? '', /default: /);
     });
 
-    test('SA-2: the buttons carry the use and its template', () => {
+    test('APSP-2: the buttons carry the use and its template', () => {
         writeConfig(seeded({ selected: { grillMe: 'mine' }, templates: [{ id: 'mine', name: 'Mine', template: 'x' }] }));
         const actions = editorExtras().actions.assistPrompts;
         const of = (action: string, use: string) => actions.find((a) => a.action === action && a.params?.use === use)?.params;
@@ -90,7 +90,7 @@ describe('Assist prompts: Status Page and template editor', () => {
         assert.deepEqual(of('addAssistPrompt', 'finishReviewRound'), { use: 'finishReviewRound' });
     });
 
-    test('SA-3: the host writes and each use resolves its choice', async () => {
+    test('APSP-3: the host writes and each use resolves its choice', async () => {
         writeConfig(seeded({ selected: { grillMe: 'old' }, templates: [{ id: 'a', name: 'A', template: 'A body' }, { id: 'b', name: 'B', template: 'B body' }] }));
         // The editor's writes into the root layer: a choice set per use, one removed (back to the default).
         const tc = TomAiConfiguration.instance;
@@ -122,7 +122,7 @@ describe('Assist prompts: Status Page and template editor', () => {
         assert.equal(readSection().templates!.length, after.templates!.length, 'nothing chosen: nothing deleted');
     });
 
-    test('SA-4: the Global Template Editor category', async () => {
+    test('APSP-4: the Global Template Editor category', async () => {
         assert.equal(CATEGORY_LABELS.assistPrompts, 'Assist Prompts');
         writeConfig(seeded({ selected: { explainDecision: 'grill-me' } }));
         openGlobalTemplateEditor({ extensionUri: (stubbed.stub.Uri as Json).file(EXT), subscriptions: [] } as never, { category: 'assistPrompts', itemId: 'grill-me' });
@@ -155,7 +155,7 @@ describe('Assist prompts: Status Page and template editor', () => {
         panel.dispose();
     });
 
-    test('SA-5: schema and config type', () => {
+    test('APSP-5: schema and config type', () => {
         const schema = JSON.parse(fs.readFileSync(path.join(EXT, 'src', 'config', 'tom_vscode_extension.schema.json'), 'utf8'));
         const assist = schema.properties.assistPrompts;
         assert.deepEqual(Object.keys(assist.properties.selected.properties), [...ASSIST_PROMPT_USES]);

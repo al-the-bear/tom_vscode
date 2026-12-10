@@ -79,7 +79,7 @@ beforeEach(() => {
 after(() => { try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch { /* best effort */ } });
 
 describe('quest-todo writers: schema dates and orchestration fields', () => {
-    test('QD-1: a timestamp is written as the date it names', async () => {
+    test('QTDAO-1: a timestamp is written as the date it names', async () => {
         const created = await call(createQuestTodoImpl(deps, { questId: QUEST, todo: {
             id: 'd1', description: 'dated', status: 'completed', completed_date: '2026-10-20T12:37:25+0200',
         } }));
@@ -92,7 +92,7 @@ describe('quest-todo writers: schema dates and orchestration fields', () => {
         assert.equal(fieldLine('completed_date'), 'completed_date: 2026-10-21');
     });
 
-    test('QD-2: not a date is refused and nothing is written', async () => {
+    test('QTDAO-2: not a date is refused and nothing is written', async () => {
         await call(createQuestTodoImpl(deps, { questId: QUEST, todo: { id: 'd2', description: 'x', notes: 'keep me' } }));
         const before = raw();
         const r = await call(updateQuestTodoImpl(deps, { questId: QUEST, todoId: 'd2', updates: { notes: 'changed', completed_date: 'last tuesday' } }));
@@ -104,7 +104,7 @@ describe('quest-todo writers: schema dates and orchestration fields', () => {
         assert.equal(findTodoById(QUEST, 'd3'), undefined);
     });
 
-    test('QD-3: the six orchestration fields', async () => {
+    test('QTDAO-3: the six orchestration fields', async () => {
         const six = {
             execution_role: 'software_engineer', qa_role: 'reviewer', orchestration_role: 'lead',
             bundle_id: 'bundle-7', derived_from: 'd0', feedback_source: 'user review 2026-10-21',
@@ -128,7 +128,7 @@ describe('quest-todo writers: schema dates and orchestration fields', () => {
         assert.equal(fieldLine('derived_from'), undefined, "'' removes the field");
     });
 
-    test('QD-4: an old timestamp is repaired on update, and clearing writes no null', async () => {
+    test('QTDAO-4: an old timestamp is repaired on update, and clearing writes no null', async () => {
         fs.writeFileSync(todoFile, [
             `quest: ${QUEST}`, 'created: "2026-01-01"', 'todos:',
             '  - id: old', '    description: written by an older build', '    status: completed',
@@ -145,14 +145,14 @@ describe('quest-todo writers: schema dates and orchestration fields', () => {
         assert.equal(fix.todo.completed_date, '2026-10-04');
     });
 
-    test('QD-5: the writer stamps the local date', async () => {
+    test('QTDAO-5: the writer stamps the local date', async () => {
         await call(createQuestTodoImpl(deps, { questId: QUEST, todo: { id: 's1', description: 'stamped' } }));
         assert.equal(fieldLine('created'), `created: ${todayLocalDate()}`);
         await call(updateQuestTodoImpl(deps, { questId: QUEST, todoId: 's1', updates: { notes: 'n' } }));
         assert.equal(fieldLine('updated'), `updated: ${todayLocalDate()}`);
     });
 
-    test('QD-6: user_action', async () => {
+    test('QTDAO-6: user_action', async () => {
         const created = await call(createQuestTodoImpl(deps, { questId: QUEST, todo: {
             id: 'u1', description: 'look at the screen', status: 'not-started', user_action: true,
         } }));
@@ -171,7 +171,7 @@ describe('quest-todo writers: schema dates and orchestration fields', () => {
         assert.doesNotMatch(raw(), /user_action: false/);
     });
 
-    test('QD-7: blocked_until', async () => {
+    test('QTDAO-7: blocked_until', async () => {
         const created = await call(createQuestTodoImpl(deps, { questId: QUEST, todo: {
             id: 'b1', description: 'waits for a release', status: 'blocked', blocked_until: ['tom_d4rt >= 1.225.0'],
         } }));
@@ -208,7 +208,7 @@ describe('quest-todo writers: schema dates and orchestration fields', () => {
         assert.equal(findTodoById(QUEST, 'b1')?.blocked_until, undefined);
     });
 
-    test('QD-8: completed fills completed_date when the todo has none', async () => {
+    test('QTDAO-8: completed fills completed_date when the todo has none', async () => {
         await call(createQuestTodoImpl(deps, { questId: QUEST, todo: { id: 'c1', description: 'no date given' } }));
         const done = await call(updateQuestTodoImpl(deps, { questId: QUEST, todoId: 'c1', updates: { status: 'completed' } }));
         assert.equal(done.ok, true, done.error);

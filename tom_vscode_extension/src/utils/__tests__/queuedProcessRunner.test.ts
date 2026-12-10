@@ -67,7 +67,7 @@ const where = (s: ProcessState): string => `${s.process}:${s.phase}/${s.step}${s
 const answered = (s: ProcessState): RunnerInput['sent'] => ({ position: positionKey(s), answer: 'answered' });
 
 describe('the queued-process runner', () => {
-    test('QP-1: the start', () => {
+    test('QUPRRU-1: the start', () => {
         assert.equal(where(moved(next([], { process: 'work' }))), 'work:p1/s1', 'a run without a process gets the item\'s');
         assert.deepEqual(next([], { process: 'nope' }), { kind: 'error', reason: 'no process "nope" under _ai/processes/' });
         const busy = next([at(WORK, 'p1', 's1')], { queuedBy: 'other', run: 'r1' });
@@ -76,7 +76,7 @@ describe('the queued-process runner', () => {
         assert.equal(next([at(WORK, 'p1', 's1')], { queuedBy: undefined }).kind, 'hold', 'a user-led process holds it too');
     });
 
-    test('QP-2: the steps', () => {
+    test('QUPRRU-2: the steps', () => {
         const s1 = at(WORK, 'p1', 's1');
         const send = next([s1]);
         assert.equal(send.kind, 'send');
@@ -89,14 +89,14 @@ describe('the queued-process runner', () => {
         assert.equal(next([s1], { sent: { position: 'other', answer: 'answered' } }).kind, 'send', 'an answer at another position does not count here');
     });
 
-    test('QP-3: the session', () => {
+    test('QUPRRU-3: the session', () => {
         const session = (a: RunnerAction) => (a.kind === 'send' ? a.session : undefined);
         assert.deepEqual(session(next([at(WORK, 'p1', 's1')])), { name: 'item-session', own: 'item' });
         assert.deepEqual(session(next([at(WORK, 'p1', 's2')])), { name: 'own-two', own: 'position' });
         assert.deepEqual(session(next([at(WORK, 'p1', 's2')], { reviewTodo: true })), { name: 'review', own: 'review' });
     });
 
-    test('QP-4: the gate and the end', () => {
+    test('QUPRRU-4: the gate and the end', () => {
         const gate = at(WORK, 'p1', 'g');
         assert.equal(next([gate]).kind, 'send', 'the gate\'s own prompt first');
         const verdict = moved(next([gate], { sent: answered(gate) }));
@@ -118,7 +118,7 @@ describe('the queued-process runner', () => {
         assert.equal(where(moved(nextRunnerAction(base([atEnd], { defs, sent: answered(s) })))), 'lone:a/s (completed)');
     });
 
-    test('QP-5: decision steps and user steps', () => {
+    test('QUPRRU-5: decision steps and user steps', () => {
         const route = at(BRANCHY, 'p1', 'route');
         const lookup = (v: string) => (name: string) => (name === 'fast' ? v : undefined);
         assert.equal(where(moved(next([route], { conditions: { lookup: lookup('yes') } }))), 'br:p2/y', 'auto: the target whose condition holds');
@@ -135,7 +135,7 @@ describe('the queued-process runner', () => {
         assert.deepEqual(next([sign]), { kind: 'ask-user', what: 'user-step', position: positionKey(sign) });
     });
 
-    test('QP-6: children and the slot', () => {
+    test('QUPRRU-6: children and the slot', () => {
         const s1 = at(WORK, 'p1', 's1');
         const after = { sent: answered(s1) };
         assert.deepEqual(next([s1], { ...after, children: [{ id: 'c1', status: 'pending' }, { id: 'c2', status: 'sent' }] }), { kind: 'wait-children', ids: ['c1'] });
@@ -145,14 +145,14 @@ describe('the queued-process runner', () => {
         assert.equal(where(moved(next([s1], { ...after, children: [{ id: 'c1', status: 'sent' }] }))), 'work:p1/s2', 'children done: on');
     });
 
-    test('QP-7: holds', () => {
+    test('QUPRRU-7: holds', () => {
         const s1 = at(WORK, 'p1', 's1');
         assert.deepEqual(next([s1], { holds: { todo: { kind: 'decision-needed', text: 'q/t1 has open decisions' } } }), { kind: 'hold', hold: 'decision-needed', text: 'q/t1 has open decisions' });
         assert.deepEqual(next([s1], { holds: { lease: 'tom_ai/vscode' } }), { kind: 'hold', hold: 'lease-wait', text: 'waiting for leases: tom_ai/vscode' });
         assert.deepEqual(next([s1], { holds: { phase: 'phase 2 waits' } }), { kind: 'hold', hold: 'phase-hold', text: 'phase 2 waits' });
     });
 
-    test('QP-8: the loop', () => {
+    test('QUPRRU-8: the loop', () => {
         const recs: WalkRecord[] = [
             { quest: 'q', id: 'a', status: 'not-started' }, { quest: 'q', id: 'b', status: 'not-started', partnerQuest: 'p' },
             { quest: 'q', id: 'c', status: 'not-started' },
@@ -197,7 +197,7 @@ describe('the queued-process runner', () => {
         assert.equal(nextRunnerAction(base([at(GROUP_MAIN, 'a', 'todos')])).kind, 'error', 'a loop without its walk order');
     });
 
-    test('QP-9: an invalid position', () => {
+    test('QUPRRU-9: an invalid position', () => {
         const gone = at(WORK, 'p1', 'removed');
         const a = next([gone]);
         assert.equal(a.kind, 'error');

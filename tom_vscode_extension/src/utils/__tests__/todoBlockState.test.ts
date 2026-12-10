@@ -29,7 +29,7 @@ const statusOf: StatusLookup = (quest, id) => table[`${quest}/${id}`];
 const state = (todo: { status?: string; blocked_by?: string[]; blocked_until?: string[] }) => todoBlockState({ id: 't1', ...todo }, 'qa', statusOf, QUESTS);
 
 describe('whether a todo is blocked', () => {
-    test('BS-1: the block state', () => {
+    test('TBS-1: the block state', () => {
         assert.deepEqual(state({ status: 'not-started' }), { blocked: false, open: [], met: [], releasable: false, reason: '' });
         // An open blocker, in the quest and in another.
         const open = state({ status: 'not-started', blocked_by: ['open1', 'done1', 'qb/far1'] });
@@ -49,7 +49,7 @@ describe('whether a todo is blocked', () => {
         assert.equal(state({ status: 'Blocked', blocked_by: ['open1'] }).blocked, true, 'the status is read as written by hand');
     });
 
-    test('BS-2: a group\'s blockers outside the group', () => {
+    test('TBS-2: a group\'s blockers outside the group', () => {
         const members = [
             { id: 'm1', status: 'not-started', blocked_by: ['open1', 'm2', 'done1'] },
             { id: 'm2', status: 'blocked', blocked_by: ['qb/far1', 'nothing9'] },
@@ -72,7 +72,7 @@ describe('whether a todo is blocked', () => {
         assert.deepEqual(outsideBlockers([], 'qa', statusOf, QUESTS), []);
     });
 
-    test('BS-3: the question before queueing', () => {
+    test('TBS-3: the question before queueing', () => {
         const blockers = outsideBlockers([{ id: 'm1', status: 'not-started', blocked_by: ['open1', 'nothing9'] }, { id: 'm2', status: 'not-started', blocked_by: ['qb/far1'] }], 'qa', statusOf, QUESTS,
             (_q, id) => id === 'far1');
         const q = outsideBlockersQuestion('The walk over m*', blockersNotAhead(blockers));
@@ -89,7 +89,7 @@ describe('whether a todo is blocked', () => {
         assert.match(later.detail, /A blocker later in the same group is only reached after it: complete it first, or change the order\.$/);
     });
 
-    test('BS-4: the walk holds at a blocked todo', () => {
+    test('TBS-4: the walk holds at a blocked todo', () => {
         const t = (id: string, status: string, extra: Partial<TodoIterationSource> = {}): TodoIterationSource => ({ id, status, ...extra });
         const why = 'waits for gate1 (in-progress)';
         // Next in the series: held.

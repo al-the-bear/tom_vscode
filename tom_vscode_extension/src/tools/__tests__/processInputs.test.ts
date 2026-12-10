@@ -60,7 +60,7 @@ const errors = (raw: unknown, processOf?: (id: string) => ProcessDefinition | un
     validateProcessDefinition(raw, processOf ? { processOf } : {}).errors.map((e) => `${e.path}: ${e.message}`);
 
 describe('process input, loop and revisioning mode', () => {
-    test('PI-1: input', () => {
+    test('PRIN-1: input', () => {
         assert.deepEqual(errors(proc('p', { input: { kind: 'issue', template: 'process-input-issue' } })), []);
         assert.equal(schemaValid(proc('p', { input: { kind: 'issue', template: 'process-input-issue' } })), true, JSON.stringify(schemaValid.errors));
         assert.deepEqual(errors(proc('p', { input: { kind: 'feature' } })), ['input.kind: one of prompt, todo, group, release-todo, issue'], 'feature became release-todo');
@@ -73,7 +73,7 @@ describe('process input, loop and revisioning mode', () => {
         assert.match(stringifyProcessDefinition(def), /^id: p\ncategories:\n  - todo-execution\ninput:\n  kind: todo\n  template: t\nrevisioning_mode:\n  - main\nphases:/);
     });
 
-    test('PI-2: the input a category takes', () => {
+    test('PRIN-2: the input a category takes', () => {
         for (const kind of ['release-todo', 'group', 'todo']) { assert.deepEqual(errors(proc('p', { ...TODO_EXEC, input: { kind } })), [], kind); }
         assert.deepEqual(errors(proc('p', TODO_EXEC)), ['input: a todo-execution process takes input release-todo | group | todo; this one has none (prompt) (categories[0])']);
         assert.deepEqual(errors(proc('p', { ...TODO_EXEC, input: { kind: 'issue' } })), ['input.kind: a todo-execution process takes input release-todo | group | todo; this one has issue (categories[0])']);
@@ -87,7 +87,7 @@ describe('process input, loop and revisioning mode', () => {
         assert.deepEqual(errors(proc('p', { input: { kind: 'group' } })), [], 'so does other');
     });
 
-    test('PI-3: revisioning_mode', () => {
+    test('PRIN-3: revisioning_mode', () => {
         const todo = (m: unknown): Json => proc('p', { ...TODO_EXEC, input: { kind: 'todo' }, revisioning_mode: m });
         assert.deepEqual(errors(todo('main')), []);
         assert.deepEqual(errors(todo(['releasebranch-strict', 'releasebranch-free'])), []);
@@ -99,7 +99,7 @@ describe('process input, loop and revisioning mode', () => {
         assert.deepEqual(errors(proc('p', { categories: ['user-process'], revisioning_mode: 'main' })), ['revisioning_mode: only a todo-execution process works in a revisioning mode']);
     });
 
-    test('PI-4: the loop step', () => {
+    test('PRIN-4: the loop step', () => {
         const group = groupProc({ over: 'todos', process: 'todo_main' });
         const todo = todoProc();
         const of = known(group, todo);
@@ -138,7 +138,7 @@ describe('process input, loop and revisioning mode', () => {
         assert.deepEqual(parseProcessYaml(stringifyProcessDefinition(def)).definition!.phases[0].steps[1].loop, { over: 'groups', process: 'group_main', maxIterations: 50 }, 'read back');
     });
 
-    test('PI-5: subprocesses and branches fit the level', () => {
+    test('PRIN-5: subprocesses and branches fit the level', () => {
         const helper = proc('todo_helper', { ...TODO_EXEC, input: { kind: 'todo' } });
         const review = proc('review', { categories: ['user-process'] });
         const of = known(helper, review, groupProc({ over: 'todos', process: 'todo_main' }));
@@ -149,7 +149,7 @@ describe('process input, loop and revisioning mode', () => {
         assert.deepEqual(errors(proc('free', { categories: ['user-process'] }, [{ id: 's', subprocesses: ['group_main'] }]), of), [], 'the rule holds only inside execution processes');
     });
 
-    test('PI-6: the todo work type', () => {
+    test('PRIN-6: the todo work type', () => {
         const rt = releaseTodo({ over: 'groups', process: 'g' });
         assert.equal(isReleaseTodoProcess(rt), true);
         assert.equal(isReleaseTodoProcess(groupProc({ over: 'todos', process: 't' })), false);
@@ -159,7 +159,7 @@ describe('process input, loop and revisioning mode', () => {
         assert.equal(isTodoWorkTypeProcess(proc('p', { input: { kind: 'todo' } })), false, 'a todo input outside todo-execution');
     });
 
-    test('PI-7: tomAi_validateProcess with a family of drafts', async () => {
+    test('PRIN-7: tomAi_validateProcess with a family of drafts', async () => {
         fs.mkdirSync(path.join(ROOT, '_ai', 'processes'), { recursive: true });
         fs.mkdirSync(path.join(ROOT, '_ai', 'roles'), { recursive: true });
         const deps: ProcessWriteDeps = {

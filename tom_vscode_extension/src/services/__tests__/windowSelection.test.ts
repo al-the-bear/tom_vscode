@@ -42,7 +42,7 @@ function selection(root: string, quest: string, state = new Memento()): { s: Win
 }
 
 describe('the window\'s selection', () => {
-    test('WS-1: the default', () => {
+    test('WISE-1: the default', () => {
         const root = questsRoot();
         assert.deepEqual(selection(root, 'tom_uam').s.getSelection(), { product: { ref: 'tom_uam@tom_uam', product: 'tom_uam', quest: 'tom_uam', name: 'TOM_UAM', isDefault: true } });
         assert.deepEqual(selection(root, 'tom_sqm').s.getSelection(), {}, 'two products: none');
@@ -50,7 +50,7 @@ describe('the window\'s selection', () => {
         assert.deepEqual(selection(root, '').s.getSelection(), {}, 'no window quest: none');
     });
 
-    test('WS-2: select and clear a product', async () => {
+    test('WISE-2: select and clear a product', async () => {
         const root = questsRoot();
         const { s } = selection(root, 'tom_sqm');
         const heard: string[] = [];
@@ -76,7 +76,7 @@ describe('the window\'s selection', () => {
         assert.deepEqual(one.getSelection(), {}, 'the default does not come back');
     });
 
-    test('WS-3: releases', async () => {
+    test('WISE-3: releases', async () => {
         const root = questsRoot();
         const { s } = selection(root, 'plain');
         assert.deepEqual(parseReleaseRef('tom_uam@1.2.0'), { product: 'tom_uam', version: '1.2.0' });
@@ -99,7 +99,7 @@ describe('the window\'s selection', () => {
         assert.equal((await s.selectRelease('none@1.0.0', 'tom_sqm')).ok, false, 'an unknown product');
     });
 
-    test('WS-4: a stale product reads as none', async () => {
+    test('WISE-4: a stale product reads as none', async () => {
         const root = questsRoot();
         const { s, state } = selection(root, 'plain');
         await s.selectRelease('sqm_lib@1.0.0', 'tom_sqm');
@@ -110,7 +110,7 @@ describe('the window\'s selection', () => {
         assert.ok(state.get(WINDOW_SELECTION_KEY), 'what is stored stays (it reads again if the product comes back)');
     });
 
-    test('WS-5: kept across a reload', async () => {
+    test('WISE-5: kept across a reload', async () => {
         const root = questsRoot();
         const { s, state } = selection(root, 'tom_sqm');
         await s.selectRelease('sqm_app@3.1.0');

@@ -125,7 +125,7 @@ const todoStatus = (id: string): string => (new RegExp(`id: ${id}\\n(?:.*\\n)*?\
 describe('a restart resumes the turn it cut short (pefix14)', () => {
     let walkId = '';
 
-    test('RR-1: a prompt in flight is on disk with the stage being sent', async () => {
+    test('QRRQ-1: a prompt in flight is on disk with the stage being sent', async () => {
         const item = await queue().enqueue({ originalText: 'Do the todo ${repeatTodoId}.', repeatCount: 'rr*', session: 'walk', initialStatus: 'pending', deferSend: true });
         walkId = item.id;
         queue().setRunAutoSend('default', true);
@@ -139,7 +139,7 @@ describe('a restart resumes the turn it cut short (pefix14)', () => {
         assert.match(onDisk, /last-dispatched:[\s\S]*kind: main[\s\S]*rr1_albm-first/, 'the stage in flight, before it was sent');
     });
 
-    test('RR-2: after the restart the same stage is resent first, then the walk goes on', async () => {
+    test('QRRQ-2: after the restart the same stage is resent first, then the walk goes on', async () => {
         // The window restarts: the manager reads its items from disk again (crash recovery), the old turn is gone.
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const q = queue() as any;
@@ -168,7 +168,7 @@ describe('a restart resumes the turn it cut short (pefix14)', () => {
         assert.equal(byId(walkId).restartResume, undefined, 'the note is used once');
     });
 
-    test('RR-3: idle between iterations, and control items, start afresh', () => {
+    test('QRRQ-3: idle between iterations, and control items, start afresh', () => {
         const idle: Json = { id: 'i1', status: 'sending', awaitingAnswer: false, lastDispatched: { kind: 'main', expandedText: 't', transport: 'anthropic' } };
         const inFlight: Json = { id: 'i2', status: 'sending', awaitingAnswer: true, lastDispatched: { kind: 'main', expandedText: 't', transport: 'anthropic' } };
         const control: Json = { id: 'i3', status: 'sending', awaitingAnswer: true, control: { kind: 'wait-time', minutes: 5 }, lastDispatched: { kind: 'main', expandedText: 't', transport: 'anthropic' } };

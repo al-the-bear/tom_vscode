@@ -30,7 +30,7 @@ const write = (quest: string, file: string, yamlText: string): string => {
 const port = questTodoUnblockPort((q, id, status) => questTodo.updateTodo(q, id, { status } as never) !== undefined);
 
 describe('questTodoUnblockPort', () => {
-    test('UP-1: block conditions and live scope', () => {
+    test('QTUP-1: block conditions and live scope', () => {
         write('q1', 'todos.q1.todo.yaml', [
             'todos:',
             '  - id: dsa2',
@@ -48,7 +48,7 @@ describe('questTodoUnblockPort', () => {
         assert.deepEqual(releaseUnblockedTodos('dsa*', 'q1', port).released, [], 'blocked_until keeps it blocked');
     });
 
-    test('UP-2: released once the earlier todo is completed, then picked', () => {
+    test('QTUP-2: released once the earlier todo is completed, then picked', () => {
         write('q2', 'todos.q2.todo.yaml', [
             'todos:',
             '  - id: dsa1',

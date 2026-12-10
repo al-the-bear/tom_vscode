@@ -62,7 +62,7 @@ type Json = any;
 const call = async (input: object): Promise<Json> => JSON.parse(await codeSpecsMapImpl(deps, input as never));
 
 describe('tomAi_specCodeSpecsMap', () => {
-    test('CM-1: the plan (dryRun)', async () => {
+    test('CMT-1: the plan (dryRun)', async () => {
         const plan = await withTiming('tomAi_specCodeSpecsMap:typical', () => call({ file: FILE, out: 'run/mapped', dryRun: true }));
         assert.equal(plan.ok, true, JSON.stringify(plan));
         assert.equal(plan.dryRun, true);
@@ -84,7 +84,7 @@ describe('tomAi_specCodeSpecsMap', () => {
         assert.equal((await call({ file: FILE })).ok, false, '`out` is required');
     });
 
-    test('CM-2: the runs', async () => {
+    test('CMT-2: the runs', async () => {
         const seen: string[][] = [];
         setIrRunnerForTest(async (...a: unknown[]) => {
             const args = a[0] as string[];
@@ -103,7 +103,7 @@ describe('tomAi_specCodeSpecsMap', () => {
         assert.equal((await call({ file: FILE, out: 'run/mapped' })).ok, true);
     });
 
-    test('CM-3: a failing run; a missing binary', async () => {
+    test('CMT-3: a failing run; a missing binary', async () => {
         setIrRunnerForTest(async () => ({ exitCode: 1, stdout: '', stderr: 'the server mapper failed' }));
         const r = await call({ file: FILE, out: 'run/mapped', unit: 'meridian_codespec_server' });
         assert.equal(r.ok, false);
@@ -118,7 +118,7 @@ describe('tomAi_specCodeSpecsMap', () => {
         setIrRunnerForTest(undefined);
     });
 
-    test('CM-4: the bundled tomspecs maps a ts-shared unit without a Dart SDK', { skip: currentDartBinary(MAPPER_BIN, EXT_ROOT).path ? false : `no ${MAPPER_BIN} for this platform` }, async () => {
+    test('CMT-4: the bundled tomspecs maps a ts-shared unit without a Dart SDK', { skip: currentDartBinary(MAPPER_BIN, EXT_ROOT).path ? false : `no ${MAPPER_BIN} for this platform` }, async () => {
         // The shared unit on the TypeScript mapper (no `dart format`); the run's PATH holds no Dart SDK.
         fs.writeFileSync(path.join(ws, 'run', 'ts.tomspecs.yaml'), MERIDIAN_YAML.replace(/(unitId: \|2-\n\s+meridian_codespec_shared[\s\S]*?mapping: \|2-\n\s+)dart-tom/, '$1ts-shared'));
         const pathBefore = process.env.PATH;
@@ -137,7 +137,7 @@ describe('tomAi_specCodeSpecsMap', () => {
         }
     });
 
-    test('CM-5: registered, named and built', () => {
+    test('CMT-5: registered, named and built', () => {
         assert.equal(CODESPECS_MAP_TOOL.name, 'tomAi_specCodeSpecsMap');
         assert.equal(CODESPECS_MAP_TOOL.readOnly, false);
         assert.equal(CODESPECS_MAP_TOOL.requiresApproval, true);
@@ -160,7 +160,7 @@ describe('tomAi_specCodeSpecsMap', () => {
         assert.equal(fs.existsSync(path.join(EXT_ROOT, 'src', 'services', 'dartSdk.ts')), false);
     });
 
-    test('CM-7: the bundled tomspecs maps a dart-tom unit formatted, without a Dart SDK', { skip: currentDartBinary(MAPPER_BIN, EXT_ROOT).path ? false : `no ${MAPPER_BIN} for this platform` }, async () => {
+    test('CMT-7: the bundled tomspecs maps a dart-tom unit formatted, without a Dart SDK', { skip: currentDartBinary(MAPPER_BIN, EXT_ROOT).path ? false : `no ${MAPPER_BIN} for this platform` }, async () => {
         const pathBefore = process.env.PATH;
         const tomDartBefore = process.env.TOM_DART;
         process.env.PATH = '/usr/bin:/bin';
@@ -184,7 +184,7 @@ describe('tomAi_specCodeSpecsMap', () => {
         }
     });
 
-    test('CM-9: `markdown` is a standard emitter', async () => {
+    test('CMT-9: `markdown` is a standard emitter', async () => {
         const withEmitter = (emitter: string): string => MERIDIAN_YAML.replace(/(emitter: \|2-\n\s+)openapi/, `$1${emitter}`);
         const codes = async (name: string, emitter: string): Promise<string[]> => {
             const text = withEmitter(emitter);

@@ -50,7 +50,7 @@ const SINGLE = { ...base, id: 's1', status: 'todo-blocked', originalText: 'one',
 const click = (w: Win, el: Win): void => { w.eval(el.getAttribute('onclick')); };
 
 describe('a held queue item', () => {
-    test('QB-1: its buttons and its hint', (t) => {
+    test('QBI-1: its buttons and its hint', (t) => {
         const { w, posted } = editor(t, [WALK, SINGLE]);
         const header = (id: string): Win => w.document.querySelector(`.queue-item[data-id="${id}"] .status-bar`) ?? [...w.document.querySelectorAll('.queue-item')].find((e: Win) => e.innerHTML.includes(`'${id}'`)).querySelector('.status-bar');
         const walk = header('w1');
@@ -70,7 +70,7 @@ describe('a held queue item', () => {
         assert.match(media('shared', 'queueEntryStyles.css'), /\.todo-blocked-badge \{ color: #000;/, 'black on the amber header');
     });
 
-    test('QB-2: Stop and Interrupt in the toolbar', (t) => {
+    test('QBI-2: Stop and Interrupt in the toolbar', (t) => {
         const { w } = editor(t, [WALK]);
         assert.equal(w.document.getElementById('stopActiveBtn').disabled, false);
         assert.match(w.document.getElementById('stopActiveBtn').title, /held at a blocked todo/);
@@ -79,7 +79,7 @@ describe('a held queue item', () => {
 });
 
 describe('an item held at open decisions', () => {
-    test('QB-4: its Stop', (t) => {
+    test('QBI-4: its Stop', (t) => {
         const DECISION = { ...base, id: 'd1', status: 'decision-needed', originalText: 'walk', expandedText: 'walk', repeatCount: 'tk*' };
         const PENDING = { ...base, id: 'p1', status: 'pending', originalText: 'p', expandedText: 'p' };
         const { w, posted } = editor(t, [DECISION, PENDING]);
@@ -94,7 +94,7 @@ describe('an item held at open decisions', () => {
         assert.deepEqual(posted.filter((m) => m.type === 'setItemStatus').map((m) => [m.id, m.status]), [['d1', 'staged']]);
     });
 
-    test('QB-6: the blocked hint', (t) => {
+    test('QBI-6: the blocked hint', (t) => {
         const held = (id: string, blockedOn: string) => ({ ...base, id, status: 'todo-blocked', originalText: id, expandedText: id, todoIdPattern: `${id}_x`, blockedOn, blockedActions: { canSkip: false, canRunAnyway: true } });
         const { w } = editor(t, [
             held('one', 'todo 01_aifmt-2_aktn-allowlist-guard waits for vscode_extension/01_aifmt-5_aktn-format-version-11 (not-started)'),
@@ -110,7 +110,7 @@ describe('an item held at open decisions', () => {
         assert.match(badge('one').getAttribute('title'), /^Held: todo 01_aifmt-2_aktn-allowlist-guard waits for vscode_extension\/01_aifmt-5_aktn-format-version-11 \(not-started\)\./, 'the tooltip keeps the long form');
     });
 
-    test('QB-5: the move-in-front controls on a held head item', (t) => {
+    test('QBI-5: the move-in-front controls on a held head item', (t) => {
         const HELD = { ...base, id: 'h1', status: 'decision-needed', originalText: 'walk', expandedText: 'walk', repeatCount: 'tk*' };
         const P1 = { ...base, id: 'p1', status: 'pending', originalText: 'p1', expandedText: 'p1' };
         const P2 = { ...base, id: 'p2', status: 'pending', originalText: 'p2', expandedText: 'p2' };
@@ -134,7 +134,7 @@ describe('an item held at open decisions', () => {
 });
 
 describe('the todo panel\'s queue marks', () => {
-    test('QB-3: a long run name', (t) => {
+    test('QBI-3: a long run name', (t) => {
         const dom = new JSDOM(`<body>${media('questTodoPanel', 'fragment.html')}</body>`, { runScripts: 'outside-only' });
         const w = dom.window as Win;
         t.after(() => w.close());

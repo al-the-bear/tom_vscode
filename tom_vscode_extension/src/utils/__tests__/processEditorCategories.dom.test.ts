@@ -72,7 +72,7 @@ const saved = (w: Win, posted: Win[]): Win => {
 };
 
 describe('the process editor and the two-level process picker', () => {
-    test('PE-1: the picker', () => {
+    test('PEC-1: the picker', () => {
         const { w } = setup();
         const pick = w.TomProcessPicker;
         const plain = (x: Win): Win => JSON.parse(JSON.stringify(x));
@@ -92,7 +92,7 @@ describe('the process editor and the two-level process picker', () => {
         assert.match(pick.html({ kind: 'flat', sections: [], loose: [] }, () => '', { empty: 'Nothing.' }), /Nothing\./);
     });
 
-    test('PE-2: the list', () => {
+    test('PEC-2: the list', () => {
         const { w, posted, stored } = setup();
         list(w);
         assert.deepEqual(ids(w), ['zeta', 'alpha', 'mid', 'todo_main'], 'manual: the host\'s stored order');
@@ -129,7 +129,7 @@ describe('the process editor and the two-level process picker', () => {
         assert.equal(posted.filter((m) => m.type === 'select').pop().id, 'zeta', 'a row in a section still selects');
     });
 
-    test('PE-3: purpose fields', () => {
+    test('PEC-3: purpose fields', () => {
         const { w, posted } = setup();
         list(w);
         load(w);
@@ -157,7 +157,7 @@ describe('the process editor and the two-level process picker', () => {
         assert.equal('input' in def, false, 'prompt: no key');
     });
 
-    test('PE-4: settings', () => {
+    test('PEC-4: settings', () => {
         const { w, posted } = setup();
         list(w);
         load(w);
@@ -188,7 +188,7 @@ describe('the process editor and the two-level process picker', () => {
         assert.equal('branches' in def.settings, false, 'unset: the empty map goes');
     });
 
-    test('PE-5: decidedBy, the loop step, the gate', () => {
+    test('PEC-5: decidedBy, the loop step, the gate', () => {
         const { w, posted } = setup();
         list(w);
         load(w, { ...DEF, input: { kind: 'group' }, categories: ['todo-execution'] });
@@ -226,7 +226,7 @@ describe('the process editor and the two-level process picker', () => {
         assert.equal(saved(w, posted).phases[0].gate.id, 'gate');
     });
 
-    test('PE-6: guidelines and notes', () => {
+    test('PEC-6: guidelines and notes', () => {
         const { w, posted } = setup();
         list(w);
         load(w, { ...DEF, input: { kind: 'release-todo' }, phases: [{ id: 'a', steps: [{ id: 'l', loop: { over: 'groups', process: 'zeta' } }] }] },

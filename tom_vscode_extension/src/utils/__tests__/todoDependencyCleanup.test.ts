@@ -33,7 +33,7 @@ const all = (): boolean => true;
 const byId = (changes: ReturnType<typeof planDependencyCleanup>, id: string) => changes.find((c) => c.id === id);
 
 describe('todo dependency cleanup: the rules', () => {
-    test('DC-1: which blocked_by entries go', () => {
+    test('TDC-1: which blocked_by entries go', () => {
         const todos = [
             todo('qa', 'done1', { status: 'completed' }),
             todo('qa', 'cancel1', { status: 'cancelled' }),
@@ -49,7 +49,7 @@ describe('todo dependency cleanup: the rules', () => {
         assert.equal(c.status, undefined, 'not blocked: no status change');
     });
 
-    test('DC-2: unblocked todos', () => {
+    test('TDC-2: unblocked todos', () => {
         const todos = [
             todo('qa', 'done1', { status: 'completed' }),
             todo('qa', 'open1', { status: 'not-started' }),
@@ -71,7 +71,7 @@ describe('todo dependency cleanup: the rules', () => {
         assert.equal(unblockedStatus({ group: true, openDecisions: true }), 'group');
     });
 
-    test('DC-3: blocking from the others\' blocked_by', () => {
+    test('TDC-3: blocking from the others\' blocked_by', () => {
         const todos = [
             todo('qa', 'a', { blocking: ['wrong'] }),
             todo('qa', 'b', { blockedBy: ['a', 'c'] }),
@@ -87,7 +87,7 @@ describe('todo dependency cleanup: the rules', () => {
         assert.deepEqual(byId(onlyA, 'a')!.blocking!.to, ['b', 'qb/x'], 'judged against every todo');
     });
 
-    test('DC-4: the note and the summary', () => {
+    test('TDC-4: the note and the summary', () => {
         assert.equal(cleanupNote({ quest: 'qa', id: 'w', removed: [{ entry: 'd', reason: 'done' }, { entry: 'g', reason: 'gone' }], status: { from: 'blocked', to: 'not-started' } }),
             'dependency cleanup: no longer blocked by d (done); no longer blocked by g (no longer a live todo, taken as completed); blocked → not-started: nothing blocks it any more');
         assert.equal(cleanupNote({ quest: 'qa', id: 'w', removed: [], blocking: { from: [], to: ['x'] } }), undefined, 'blocking alone: no note');
@@ -101,7 +101,7 @@ const SANDBOX = fs.realpathSync(fs.mkdtempSync(path.join(EXT, '..', '..', '..', 
 after(() => fs.rmSync(SANDBOX, { recursive: true, force: true }));
 
 describe('todo dependency cleanup: the pass on files', () => {
-    test('DC-5: scope, writes, progress', async () => {
+    test('TDC-5: scope, writes, progress', async () => {
         const root = path.join(SANDBOX, 'quests');
         const put = (quest: string, text: string): string => {
             const f = path.join(root, quest, `todos.${quest}.todo.yaml`);

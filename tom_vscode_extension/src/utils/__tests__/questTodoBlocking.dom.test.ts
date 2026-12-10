@@ -35,7 +35,7 @@ function setup(t: { after(fn: () => void): void }): Win {
 }
 
 describe('todo panel: blocking', () => {
-    test('QB-1: the list row', (t) => {
+    test('QTB-1: the list row', (t) => {
         const w = setup(t);
         w.eval(`qtTodos = ${JSON.stringify([
             { id: 'open1', status: 'not-started' },
@@ -52,7 +52,7 @@ describe('todo panel: blocking', () => {
         assert.match(far, /title="Blocks: qb\/x"/);
     });
 
-    test('QB-2: the detail form row is read-only and navigates', (t) => {
+    test('QTB-2: the detail form row is read-only and navigates', (t) => {
         const w = setup(t);
         const badges = w.qtRenderTodoBadges(['a1', 'qb/x'], 'blocking');
         assert.match(badges, /data-qt-badge-id="a1"/);
@@ -64,7 +64,7 @@ describe('todo panel: blocking', () => {
         assert.doesNotMatch(js, /id="qt-d-blocking-add"/);
     });
 
-    test('QB-3: the host row carries blocking', () => {
+    test('QTB-3: the host row carries blocking', () => {
         assert.deepEqual(todoListItem({ id: 'b', status: 'not-started', blocking: ['a'] }, 'f').blocking, ['a']);
         assert.equal('blocking' in todoListItem({ id: 'b', status: 'not-started', blocking: [] }, 'f'), false);
         assert.equal('blocking' in todoListItem({ id: 'b', status: 'not-started' }, 'f'), false);

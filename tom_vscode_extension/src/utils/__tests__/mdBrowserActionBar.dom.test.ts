@@ -16,7 +16,7 @@ import { JSDOM } from 'jsdom';
 const media = (f: string): string => readFileSync(join(__dirname, '..', '..', '..', 'media', 'markdownBrowser', f), 'utf-8');
 
 describe('MD Browser: the action bar', () => {
-    test('AB-1: one bar with every action, the file and the search', () => {
+    test('MBAB-1: one bar with every action, the file and the search', () => {
         const d = new JSDOM(media('index.html')).window.document;
         const bars = d.querySelectorAll('.action-bar');
         assert.equal(bars.length, 1, 'one action bar');
@@ -32,7 +32,7 @@ describe('MD Browser: the action bar', () => {
         assert.ok(body.indexOf('id="askBar"') < body.indexOf('class="action-bar"'), 'the ask bar above it');
     });
 
-    test('AB-2: the bar and its groups wrap', () => {
+    test('MBAB-2: the bar and its groups wrap', () => {
         const css = media('style.css');
         const rule = (selector: string): string => {
             const at = css.indexOf(`${selector} {`);

@@ -39,12 +39,12 @@ import { restoreTodos } from '../todoArchive.js';
 const SOURCES = { all: ['alpha', 'beta', 'gamma', 'vx'], open: ['gamma', 'vx', 'gone'], windowQuest: 'vx' };
 
 describe('todo panel quest scope', () => {
-    test('PS-1: the default', () => {
+    test('TOPASC-1: the default', () => {
         assert.deepEqual(defaultTodoPanelScope('vx'), { kind: 'one', quest: 'vx', files: { live: true, archived: false, deleted: false }, order: 'combined' });
         assert.equal(todoPanelScopeKey('ws'), 'tomAi.todoPanel.scope.ws');
     });
 
-    test('PS-2: normalising', () => {
+    test('TOPASC-2: normalising', () => {
         assert.deepEqual(normalizeTodoPanelScope(undefined, 'vx'), defaultTodoPanelScope('vx'));
         assert.deepEqual(normalizeTodoPanelScope({ kind: 'nope', order: 'odd', files: { archived: true } }, 'vx'),
             { kind: 'one', quest: 'vx', files: { live: true, archived: true, deleted: false }, order: 'combined' });
@@ -53,7 +53,7 @@ describe('todo panel quest scope', () => {
         assert.equal(normalizeTodoPanelScope({ kind: 'open', quest: 'alpha' }, 'vx').quest, undefined, 'only `one` names a quest');
     });
 
-    test('PS-3: resolving the quests', () => {
+    test('TOPASC-3: resolving the quests', () => {
         const one = (quest: string) => normalizeTodoPanelScope({ kind: 'one', quest }, 'vx');
         assert.deepEqual(resolveScopeQuests(one('beta'), SOURCES), ['beta']);
         assert.deepEqual(resolveScopeQuests(one('removed'), SOURCES), ['vx'], 'a quest that no longer exists: the window\'s');
@@ -63,7 +63,7 @@ describe('todo panel quest scope', () => {
         assert.deepEqual(resolveScopeQuests(normalizeTodoPanelScope({ kind: 'all', picked: ['vx', 'alpha', 'gone'] }, 'vx'), SOURCES), ['alpha', 'vx'], 'the ticked ones');
     });
 
-    test('PS-4: the file toggles; the plain scope', () => {
+    test('TOPASC-4: the file toggles; the plain scope', () => {
         assert.deepEqual(scopeFileScope({ live: true, archived: false, deleted: true }), { showNormalFiles: true, showArchiveFiles: false, showDeletedFiles: true });
         const base = defaultTodoPanelScope('vx');
         assert.equal(isPlainScope(base, ['vx'], 'vx'), true);
@@ -72,7 +72,7 @@ describe('todo panel quest scope', () => {
         assert.equal(isPlainScope(base, ['vx', 'beta'], 'vx'), false);
     });
 
-    test('PS-5: the quest prefix', () => {
+    test('TOPASC-5: the quest prefix', () => {
         const base = defaultTodoPanelScope('vx');
         assert.equal(questPrefixShown(base, 1), false, 'off with one quest');
         assert.equal(questPrefixShown(base, 2), true, 'on with several');
@@ -81,7 +81,7 @@ describe('todo panel quest scope', () => {
         assert.equal(questPrefixShown({ ...base, prefix: true }, 1), true);
     });
 
-    test('PS-6: the button text; the retired kind', () => {
+    test('TOPASC-6: the button text; the retired kind', () => {
         assert.equal(scopeButtonText(defaultTodoPanelScope('vx'), ['vx'], 4), 'vx');
         assert.equal(scopeButtonText({ ...defaultTodoPanelScope('vx'), kind: 'open' }, ['vx', 'gamma'], 4), 'Open windows (2)');
         assert.equal(scopeButtonText({ ...defaultTodoPanelScope('vx'), kind: 'all' }, ['a', 'b', 'c', 'd'], 4), 'All quests (4)');
@@ -91,13 +91,13 @@ describe('todo panel quest scope', () => {
         assert.equal(retiredKindOf('vx/todos.vx.todo.yaml'), undefined);
     });
 
-    test('PS-7: liveTodoFileName', () => {
+    test('TOPASC-7: liveTodoFileName', () => {
         assert.equal(liveTodoFileName('todos-archived.vx.todo.yaml'), 'todos.vx.todo.yaml');
         assert.equal(liveTodoFileName('/a/b/notes-deleted.vx.todo.yaml'), '/a/b/notes.vx.todo.yaml');
         assert.equal(liveTodoFileName('todos.vx.todo.yaml'), 'todos.vx.todo.yaml');
     });
 
-    test('PS-8: Restore', () => {
+    test('TOPASC-8: Restore', () => {
         const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'todo-restore-'));
         try {
             const live = path.join(dir, 'todos.vx.todo.yaml');
@@ -135,7 +135,7 @@ describe('todo panel quest scope', () => {
             fs.rmSync(dir, { recursive: true, force: true });
         }
     });
-    test('PS-9: the workspace\'s quests', () => {
+    test('TOPASC-9: the workspace\'s quests', () => {
         const scope = normalizeTodoPanelScope({ kind: 'workspace' }, 'q1');
         assert.equal(scope.kind, 'workspace');
         assert.deepEqual(resolveScopeQuests(scope, { all: ['q1', 'q2', 'q3'], open: [], windowQuest: 'q1', workspace: ['q3', 'gone', 'q1'] }), ['q3', 'q1']);

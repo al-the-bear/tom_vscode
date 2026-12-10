@@ -81,7 +81,7 @@ const TREE: Record<string, string[]> = {
 };
 
 describe('spec status', () => {
-    test('ST-1: the matrix reads back', () => {
+    test('SPST-1: the matrix reads back', () => {
         const r = parseSpecStatusMarkdown(MATRIX);
         assert.equal(r.specRoot, 'tom_uam/tom_specs');
         assert.deepEqual(r.phases.map((p) => [p.phase, p.sentence]), [
@@ -98,20 +98,20 @@ describe('spec status', () => {
         assert.deepEqual(parseSpecStatusMarkdown(''), { specRoot: '', phases: [], summary: [] });
     });
 
-    test('ST-2: a run\'s output', () => {
+    test('SPST-2: a run\'s output', () => {
         assert.deepEqual(readSpecStatusOutput('written   /r/quality/status.md\nPhase 2: 0/1 accepted; gates: none run\n'),
             { written: '/r/quality/status.md', summary: ['Phase 2: 0/1 accepted; gates: none run'] });
         assert.deepEqual(readSpecStatusOutput(''), { summary: [] });
     });
 
-    test('ST-3: what a spec root is', () => {
+    test('SPST-3: what a spec root is', () => {
         const p = probe(TREE);
         assert.equal(isSpecRoot(UAM, p), true);
         assert.equal(isSpecRoot(SAMPLE, p), false, 'documents only: a sample, no spec root');
         assert.equal(isSpecRoot(`${R}/tom_uam`, p), false);
     });
 
-    test('ST-4: the run\'s spec root', () => {
+    test('SPST-4: the run\'s spec root', () => {
         const p = probe(TREE);
         assert.deepEqual(findSpecRoot({ variable: 'tom_uam/tom_specs', root: R }, p), { kind: 'found', specRoot: UAM, from: 'variable' });
         assert.deepEqual(findSpecRoot({ variable: UAM, root: R }, p), { kind: 'found', specRoot: UAM, from: 'variable' }, 'absolute');

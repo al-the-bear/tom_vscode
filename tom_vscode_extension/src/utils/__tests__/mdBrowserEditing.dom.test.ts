@@ -124,7 +124,7 @@ const lastEdit = (posted: Array<Record<string, unknown>>): Record<string, unknow
     [...posted].reverse().find((m) => m.type === 'applyEdit')!;
 
 describe('Markdown Browser editing', () => {
-    test('MD-1: answer buttons', () => {
+    test('MBE-1: answer buttons', () => {
         const { window } = setup();
         send(window, content(DOC));
         const buttons = $(window, '.mdb-answer-btn');
@@ -190,7 +190,7 @@ describe('Markdown Browser editing', () => {
         assert.equal(e.replacement, '- item one\n- item two\n\nA new paragraph.', 'appended directly at the end');
     });
 
-    test('MD-6: a refresh is held while an editor holds typed text', () => {
+    test('MBE-6: a refresh is held while an editor holds typed text', () => {
         const { window } = setup();
         send(window, content(DOC));
         $(window, '.mdb-answer-btn')[0].click();
@@ -203,7 +203,7 @@ describe('Markdown Browser editing', () => {
         assert.ok(window.document.getElementById('contentArea').textContent.includes('Added elsewhere'), 'applied once closed');
     });
 
-    test('MD-7: CR/LF on, nothing converted', () => {
+    test('MBE-7: CR/LF on, nothing converted', () => {
         const { window } = setup();
         window.document.getElementById('editModeBtn').click();
         send(window, content(DOC, { crlf: true, lineMap: null }));
@@ -211,7 +211,7 @@ describe('Markdown Browser editing', () => {
         assert.ok($(window, '.mdb-block-actions').length > 0);
     });
 
-    test('MD-8: GFM tables', () => {
+    test('MBE-8: GFM tables', () => {
         const { window } = setup();
         send(window, content('Intro\n\n| Field | Meaning |\n|---|---|\n| a | first |\n| b | ~~second~~ |'));
         assert.equal($(window, 'table').length, 1);
@@ -219,7 +219,7 @@ describe('Markdown Browser editing', () => {
         assert.equal($(window, 'del').length, 1, 'strikethrough');
     });
 
-    test('MD-9: a save patches in place', () => {
+    test('MBE-9: a save patches in place', () => {
         const { window, posted } = setup();
         const doc = '# T\n\nfirst\n\nsecond\n\nthird';
         send(window, content(doc));
@@ -249,7 +249,7 @@ describe('Markdown Browser editing', () => {
         assert.deepEqual([lastEdit(posted).startLine, lastEdit(posted).endLine], [4, 6]);
     });
 
-    test('MD-10: unchanged text keeps the nodes', () => {
+    test('MBE-10: unchanged text keeps the nodes', () => {
         const { window } = setup();
         send(window, content(DOC));
         const p = $(window, '#contentArea p')[0];
@@ -259,7 +259,7 @@ describe('Markdown Browser editing', () => {
         assert.notEqual($(window, '#contentArea p')[0], p, 'changed text renders again');
     });
 
-    test('MD-11: editing an existing answer', () => {
+    test('MBE-11: editing an existing answer', () => {
         const { window, posted } = setup();
         const doc = ['> **BQ-1:** Which?', '>', '> **Answer:** (c) ', '>', '> *Next:* x', '', 'after'].join('\n');
         send(window, content(doc));
@@ -281,7 +281,7 @@ describe('Markdown Browser editing', () => {
         assert.equal(lastEdit(posted).editId, edit.editId, 'unchanged: nothing is sent');
     });
 
-    test('MD-12: comment blocks', () => {
+    test('MBE-12: comment blocks', () => {
         const { window, posted } = setup();
         const doc = ['# T', '', 'First para.', '', '> ⬆️ **C-4** (Bob): old remark', '> more', '', 'Last para.'].join('\n');
         send(window, content(doc, { author: 'Alexis' }));
@@ -361,7 +361,7 @@ describe('Markdown Browser editing', () => {
         assert.equal(visible(block('Description:')), true, 'new content: the old ranges are gone');
     });
 
-    test('MD-14: reviewing changes, comments and questions', () => {
+    test('MBE-14: reviewing changes, comments and questions', () => {
         const { window, posted } = setup();
         const doc = [
             '# Review',                                                              // 0
@@ -458,7 +458,7 @@ describe('Markdown Browser editing', () => {
         assert.equal($(window, '.mdb-editor textarea')[0].value, '(a)', 'an answered question opens with its answer');
     });
 
-    test('MD-15: editing with CR/LF on', () => {
+    test('MBE-15: editing with CR/LF on', () => {
         const { window, posted } = setup();
         // File: 0 '# T', 1 '', 2 'json: "a\\nb"', 3 '', 4 'Plain para.', 5 '', 6 '**Answer:**'
         // Shown (converted): the escaped break splits line 2 into two shown lines.
@@ -478,7 +478,7 @@ describe('Markdown Browser editing', () => {
         assert.match(String(edit.replacement), /^Plain para\. ?More\.$/);
     });
 
-    test('MD-13: inline review marks', () => {
+    test('MBE-13: inline review marks', () => {
         const { window } = setup();
         const text = [
             'The system {++ must ++}{-- should --} keep {~~ two ~> three ~~} copies.',
@@ -531,7 +531,7 @@ describe('Markdown Browser editing', () => {
     const current = (window: Win): Win => window.document.querySelector('.mdb-nav-current');
     const answerIndex = (window: Win, el: Win): number => $(window, '.mdb-answer-btn').indexOf(el);
 
-    test('MD-16: navigation goes on after a save or a decision', () => {
+    test('MBE-16: navigation goes on after a save or a decision', () => {
         const { window, posted } = setup();
         send(window, content(QUESTIONS));
         pickMode(window, 'unanswered');
@@ -566,7 +566,7 @@ describe('Markdown Browser editing', () => {
         assert.equal(current(window).dataset.raw, '{++ three ++}');
     });
 
-    test('MD-17: Save and next', () => {
+    test('MBE-17: Save and next', () => {
         const { window, posted } = setup();
         send(window, content(QUESTIONS));
         $(window, '.mdb-answer-btn')[0].click();
@@ -591,7 +591,7 @@ describe('Markdown Browser editing', () => {
         assert.equal($(window, '.mdb-editor').length, 1, 'only the next one is open');
     });
 
-    test('MD-18: going to a question shows the question', () => {
+    test('MBE-18: going to a question shows the question', () => {
         const { window } = setup();
         send(window, content(QUESTIONS));
         const area = window.document.getElementById('contentArea');
@@ -609,7 +609,7 @@ describe('Markdown Browser editing', () => {
         assert.equal(area.scrollTop, 1492, 'the question at the top (8px pad), not its answer button');
     });
 
-    test('MD-19: several kinds at once', () => {
+    test('MBE-19: several kinds at once', () => {
         const { window } = setup();
         const doc = [
             '# R',                                          // 0
@@ -662,7 +662,7 @@ describe('Markdown Browser editing', () => {
         assert.equal(current(window), before, 'nothing ticked: the arrows do nothing');
     });
 
-    test('MD-20: reload', () => {
+    test('MBE-20: reload', () => {
         const { window, posted } = setup();
         send(window, content(DOC));
         const first = $(window, '.mdb-block')[0];
@@ -683,7 +683,7 @@ describe('Markdown Browser editing', () => {
         assert.equal($(window, '.mdb-block')[0], kept, 'without Reload an unchanged refresh still renders nothing');
     });
 
-    test('MD-21: busy while saving', () => {
+    test('MBE-21: busy while saving', () => {
         const { window, posted } = setup();
         send(window, content(QUESTIONS));
         const body = window.document.body;
@@ -719,7 +719,7 @@ describe('Markdown Browser editing', () => {
         assert.equal(busy(), false, 'the new content ends it');
     });
 
-    test('MD-22: no search or navigation while a text area is open', () => {
+    test('MBE-22: no search or navigation while a text area is open', () => {
         const { window } = setup();
         send(window, content(QUESTIONS));
         const ids = ['searchInput', 'searchClearBtn', 'navPrevBtn', 'navNextBtn', 'navKindBtn'];
@@ -731,7 +731,7 @@ describe('Markdown Browser editing', () => {
         assert.deepEqual(disabled(), ids.map(() => false), 'closed again');
     });
 
-    test('MD-23: the navigation count', async () => {
+    test('MBE-23: the navigation count', async () => {
         const { window } = setup();
         const doc = [
             '# R', '',
@@ -764,7 +764,7 @@ describe('Markdown Browser editing', () => {
         assert.equal(count(), '0/0', 'the document changed: nothing unanswered is left');
     });
 
-    test('MD-24: editing an inline comment', () => {
+    test('MBE-24: editing an inline comment', () => {
         const { window, posted } = setup();
         send(window, content(['# Notes', '', 'Orders {== are archived ==}{>> how long? <<} nightly{>> check <<}.'].join('\n')));
         window.document.getElementById('editModeBtn').click();
@@ -809,7 +809,7 @@ describe('Markdown Browser editing', () => {
         assert.match(window.document.querySelector('.mdb-editor-status').textContent, /cannot contain/);
     });
 
-    test('MD-25: comments on changes', () => {
+    test('MBE-25: comments on changes', () => {
         const { window, posted } = setup();
         send(window, content(['# Notes', '',
             'Expire after {~~ 30 ~> 15 ~~}{>> [~~ 30 ~> 15 ~~] why shorter? <<} minutes{++ on shared devices ++}.', '',
@@ -861,7 +861,7 @@ describe('Markdown Browser editing', () => {
         assert.equal(notes.length, 2, 'both change comments count as inline comments for the navigation');
     });
 
-    test('MD-26: a form table edited and saved', () => {
+    test('MBE-26: a form table edited and saved', () => {
         const { window, posted } = setup();
         const doc = ['# T', '', '| TomSpecField | Value |', '| --- | --- |', '| DataType | uuid |', '',
             '| Section | TomSpecField | Value |', '| --- | --- | --- |', '| KEATT-REFE-REF | Ref | role |', '', 'after'].join('\n');

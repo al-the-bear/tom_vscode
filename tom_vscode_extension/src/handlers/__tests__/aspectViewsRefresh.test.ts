@@ -139,7 +139,7 @@ describe('the guideline picker views follow each other (gsel5b)', () => {
     registerAspectChoiceCommands(context);
     const queuePanel: Json = (stubWindow.createWebviewPanel as (v: string, t: string) => Json)('tomAi.queueEditor', 'Prompt Queue');
 
-    test('AR-1: every level write of the picker refreshes both pages', async () => {
+    test('AVR-1: every level write of the picker refreshes both pages', async () => {
         const choose = (level: string, section: string, value: string, extra: Record<string, string> = {}) => () =>
             handleAspectPickerMessage({ type: 'aspectChoose', level, section, value, ...extra });
         for (const [what, run] of [
@@ -163,7 +163,7 @@ describe('the guideline picker views follow each other (gsel5b)', () => {
         setWindowChoices(undefined);
     });
 
-    test('AR-2: another window\'s change and the quest-default commands refresh both', async () => {
+    test('AVR-2: another window\'s change and the quest-default commands refresh both', async () => {
         assert.deepEqual(await refreshCalls(() => applyAspectChoiceRequest('night', 'on')), { queueEditor: 1, todoViews: 1, chatPanel: 1 });
         assert.deepEqual(windowChoices(), { night: 'on' }, 'set in this window');
         assert.deepEqual(await refreshCalls(() => commands.get(SET_QUEST_DEFAULT_GUIDELINES_COMMAND)!()), { queueEditor: 1, todoViews: 1, chatPanel: 1 });
@@ -176,7 +176,7 @@ describe('the guideline picker views follow each other (gsel5b)', () => {
     const viewA = todoView();
     const viewB = todoView();
 
-    test('AR-3: a window choice in the queue editor reaches the todo views', async () => {
+    test('AVR-3: a window choice in the queue editor reaches the todo views', async () => {
         await serializers.get('tomAi.queueEditor')!.deserializeWebviewPanel(queuePanel);
         await wait(300);
         await handleQuestTodoMessage({ type: 'qtGetAspects' }, viewA.webview);
@@ -192,7 +192,7 @@ describe('the guideline picker views follow each other (gsel5b)', () => {
         assert.deepEqual(lastQueueState(queuePanel).aspects.window, { answer: 'brief' });
     });
 
-    test('AR-4: a change in a todo view or from another window reaches the queue editor and the other views', async () => {
+    test('AVR-4: a change in a todo view or from another window reaches the queue editor and the other views', async () => {
         const bBefore = viewB.posted.length;
         await handleQuestTodoMessage({ type: 'aspectChoose', level: 'window', section: 'night', value: 'on' }, viewA.webview);
         await wait(50);
@@ -213,7 +213,7 @@ describe('the guideline picker views follow each other (gsel5b)', () => {
         assert.deepEqual(lastAspects(viewB).aspects.window, { night: 'on' });
     });
 
-    test('AR-5: a disposed todo view is dropped, the others still get it', async () => {
+    test('AVR-5: a disposed todo view is dropped, the others still get it', async () => {
         viewB.broken = true;
         assert.equal(postTodoAspectsToAllViews(), 1, 'B threw and was dropped');
         viewB.broken = false;
@@ -225,7 +225,7 @@ describe('the guideline picker views follow each other (gsel5b)', () => {
         assert.equal(postTodoAspectsToAllViews(), 2);
     });
 
-    test('AR-6: the wiring', () => {
+    test('AVR-6: the wiring', () => {
         const src = (...p: string[]): string => fs.readFileSync(path.join(EXT_ROOT, 'src', ...p), 'utf8');
         assert.match(src('handlers', 'queueEditor-handler.ts'), /const aspect = await handleAspectPickerMessage\(msg\);\s*if \(aspect\.handled\) \{ return; \}/);
         const todo = src('handlers', 'questTodoPanel-handler.ts');

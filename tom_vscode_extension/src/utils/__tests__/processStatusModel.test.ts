@@ -19,13 +19,13 @@ const at: ProcessStatusPosition = {
 };
 
 describe('process status refresh', () => {
-    test('PS-1: the position moves', () => {
+    test('PRSTMO-1: the position moves', () => {
         for (const change of [{ step: '04-final-consistency' }, { phase: 'phase4' }, { stepIteration: 3 }, { phaseIteration: 2 }, { substep: '01-a' }, { substepIteration: 2 }, { completed: true }]) {
             assert.equal(matrixRefreshDue(at, { ...at, ...change }), true, JSON.stringify(change));
         }
     });
 
-    test('PS-2: a step starts', () => {
+    test('PRSTMO-2: a step starts', () => {
         assert.equal(matrixRefreshDue(at, { ...at, running: true }), true, 'Proceed: the step runs');
         assert.equal(matrixRefreshDue({ ...at, running: true }, { ...at, running: false }), false, 'stopped where it was');
         assert.equal(matrixRefreshDue({ ...at, running: true }, { ...at, running: true }), false);
@@ -33,14 +33,14 @@ describe('process status refresh', () => {
         assert.equal(matrixRefreshDue({ ...at, running: true }, { ...at, step: '04-final-consistency', running: false }), true, 'the step ended and the position moved');
     });
 
-    test('PS-3: first look, another run', () => {
+    test('PRSTMO-3: first look, another run', () => {
         assert.equal(matrixRefreshDue(undefined, at), false);
         assert.equal(matrixRefreshDue(at, { ...at, run: 'another', step: 'x' }), false);
         assert.equal(matrixRefreshDue(at, { ...at, quest: 'q2', step: 'x' }), false);
         assert.notEqual(processStatusKey(at), processStatusKey({ ...at, running: true }));
     });
 
-    test('PS-4: which runs have a spec section', () => {
+    test('PRSTMO-4: which runs have a spec section', () => {
         assert.equal(hasSpecSection('tom_specs', undefined), true);
         assert.equal(hasSpecSection('tom_specs_small_change', ''), true);
         assert.equal(hasSpecSection('idea_to_todos', undefined), false);

@@ -59,18 +59,18 @@ const fileOf = (filePath: string, id: string, layers: DocSpecsLayers | 'none' = 
     resolveDocSpecsSchema(service, filePath, `${id}/1.0`, WS, undefined, layers === 'none' ? undefined : layers).resolved?.file;
 
 describe('the DocSpecs lookup from the workspace folder and the root', () => {
-    test('DL-1: a package-local schema wins', () => {
+    test('DLL-1: a package-local schema wins', () => {
         assert.equal(fileOf(doc(path.join(WS, 'repo', 'pkg', 'doc', 'a.md'), 'shared'), 'shared'), pkgShared);
     });
 
-    test('DL-2: without one, the workspace layer, then the root', () => {
+    test('DLL-2: without one, the workspace layer, then the root', () => {
         const d = doc(path.join(WS, 'repo', 'other', 'b.md'), 'shared');
         assert.equal(fileOf(d, 'shared'), rootShared, 'only the root has it');
         assert.equal(fileOf(d, 'ws'), wsOwn, 'the workspace layer');
         assert.equal(fileOf(d, 'both'), wsBoth, 'the workspace layer before the root');
     });
 
-    test('DL-3: a document in the root\'s _ai, through the link and through the root', () => {
+    test('DLL-3: a document in the root\'s _ai, through the link and through the root', () => {
         const viaRoot = doc(path.join(ROOT, '_ai', 'quests', 'q', 'idea.md'), 'shared');
         const viaLink = path.join(WS, '_ai', 'quests', 'q', 'idea.md');
         assert.ok(fs.existsSync(viaLink));
@@ -81,7 +81,7 @@ describe('the DocSpecs lookup from the workspace folder and the root', () => {
         assert.equal(fileOf(viaRoot, 'both'), wsBoth);
     });
 
-    test('DL-4: a standalone layout', () => {
+    test('DLL-4: a standalone layout', () => {
         const standalone: DocSpecsLayers = { workspaceFolder: WS, configLayers: [path.join(WS, '.tom')] };
         const d = path.join(WS, 'repo', 'other', 'b.md');
         assert.equal(fileOf(d, 'ws', standalone), wsOwn);
@@ -89,7 +89,7 @@ describe('the DocSpecs lookup from the workspace folder and the root', () => {
         assert.equal(fileOf(d, 'shared', standalone), undefined, 'no root layer');
     });
 
-    test('DL-5: an unknown id, and the lookup without layers', () => {
+    test('DLL-5: an unknown id, and the lookup without layers', () => {
         const d = path.join(WS, 'repo', 'other', 'b.md');
         const lookup = resolveDocSpecsSchema(service, d, 'nothing/1.0', WS, undefined, LAYERS);
         assert.equal(lookup.resolved, null);
@@ -101,7 +101,7 @@ describe('the DocSpecs lookup from the workspace folder and the root', () => {
         assert.equal(fileOf(d, 'shared', 'none'), undefined);
     });
 
-    test('DL-6: the order of the folders', () => {
+    test('DLL-6: the order of the folders', () => {
         const d = path.join(WS, 'repo', 'pkg', 'doc', 'a.md');
         const rel = (dirs: string[]): string[] => dirs.map((x) => path.relative(ROOT, x));
         assert.deepEqual(rel(docSpecsSchemaDirs(d, WS, LAYERS)), [

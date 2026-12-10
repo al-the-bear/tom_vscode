@@ -68,7 +68,7 @@ const lastOf = (posted: Posted[], type: string) => [...posted].reverse().find((m
 const click = (win: Win, id: string) => win.document.getElementById(id).click();
 
 describe('@WS Documentation', () => {
-    test('QD-1: the tabs and the toolbar', async () => {
+    test('QDV-1: the tabs and the toolbar', async () => {
         const { win } = await mount();
         const tabs = [...win.document.querySelectorAll('#qdoc-tabs [data-qlog-tab]')].map((t: Win) => t.getAttribute('data-qlog-tab'));
         assert.deepEqual(tabs, ['documents', ...questLogTabsOf('docs').map((t) => t.id)]);
@@ -80,7 +80,7 @@ describe('@WS Documentation', () => {
             ['qdoc-refresh', 'qdoc-mdbrowser', 'qdoc-external', 'qdoc-source', 'qdoc-open'].map((id) => win.document.getElementById(id).title));
     });
 
-    test('QD-2: rendered first, Show source per tab', async () => {
+    test('QDV-2: rendered first, Show source per tab', async () => {
         const { win, posted } = await mount();
         const viewer = win.qlogViewerList[0];
         viewer.select.tab('overview');
@@ -104,7 +104,7 @@ describe('@WS Documentation', () => {
         assert.equal(JSON.stringify(win.vscode.getState()).includes('source'), false, 'not saved');
     });
 
-    test('QD-3: the file buttons of a quest-document tab', async () => {
+    test('QDV-3: the file buttons of a quest-document tab', async () => {
         const { win, posted } = await mount();
         win.qlogViewerList[0].select.tab('shortDescription');
         for (const [id, type] of [['qdoc-mdbrowser', 'qlogOpenInMdBrowser'], ['qdoc-external', 'qlogOpenExternal'], ['qdoc-open', 'qlogOpenInEditor']]) {
@@ -113,7 +113,7 @@ describe('@WS Documentation', () => {
         }
     });
 
-    test('QD-4: links of the rendered text', async () => {
+    test('QDV-4: links of the rendered text', async () => {
         const { win, posted } = await mount();
         const viewer = win.qlogViewerList[0];
         viewer.select.tab('overview');
@@ -128,7 +128,7 @@ describe('@WS Documentation', () => {
         assert.equal(win.__scrolledTo, 'Scope and limits');
     });
 
-    test('QD-5: the Documents pane', async () => {
+    test('QDV-5: the Documents pane', async () => {
         const stand = await mount();
         click(stand.win, 'qdoc-mdbrowser');
         click(stand.win, 'qdoc-source');

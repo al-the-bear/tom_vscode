@@ -63,7 +63,7 @@ const BG = { line: '1 task, 5 min of 6 h', limit: '6 h', unlimited: false, items
 const ofType = (posted: Win[], type: string): Win[] => posted.filter((m) => m.type === type);
 
 describe('Prompt Queue editor — writing to a waiting turn, answering in the item', () => {
-    test('QM-1: the message box of the tomAi_waitFor panel', (t) => {
+    test('QEWM-1: the message box of the tomAi_waitFor panel', (t) => {
         const { w, posted, doc } = setup(t, [
             sending('a', { waitForView: WAIT, canMessageWait: true }),
             sending('b', { waitForView: WAIT }),
@@ -104,7 +104,7 @@ describe('Prompt Queue editor — writing to a waiting turn, answering in the it
         assert.equal(panel('a').querySelector('.wait-for-btn').textContent, 'Interrupt the wait and move on');
     });
 
-    test('QM-2: the message box of the background-wait panel', (t) => {
+    test('QEWM-2: the message box of the background-wait panel', (t) => {
         const { w, posted, doc } = setup(t, [sending('a', { backgroundWaitView: BG, canMessageWait: true }), sending('b', { backgroundWaitView: BG })]);
         const panel = doc.querySelector('.bg-wait[data-qid="a"]');
         assert.deepEqual([...panel.querySelectorAll('button')].map((b: Win) => b.textContent), ['?', 'Wait without limit', 'Keep waiting up to 6 h', 'Stop waiting', 'Message']);
@@ -116,7 +116,7 @@ describe('Prompt Queue editor — writing to a waiting turn, answering in the it
         assert.deepEqual(ofType(posted, 'messageWaitingItem'), [{ type: 'messageWaitingItem', id: 'a', text: 'status?' }]);
     });
 
-    test('QM-3: the messages written, with what became of them', (t) => {
+    test('QEWM-3: the messages written, with what became of them', (t) => {
         const msgs = [
             { at: '2026-11-19T12:05:00.000Z', into: 'waitFor', text: 'How <far> are you?', state: 'the wait goes on', answer: 'Half way.' },
             { at: '2026-11-19T12:09:00.000Z', into: 'waitFor', text: 'ok', state: 'the agent has it' },
@@ -140,7 +140,7 @@ describe('Prompt Queue editor — writing to a waiting turn, answering in the it
         assert.equal(doc.querySelectorAll('.wait-msgs-alone').length, 1, 'only where no wait panel shows them');
     });
 
-    test('QM-4: the ask panel of a question', (t) => {
+    test('QEWM-4: the ask panel of a question', (t) => {
         const withChoices = {
             id: 'ask_1', kind: 'question', title: 'Release', createdAt: 1,
             data: {
@@ -218,7 +218,7 @@ describe('Prompt Queue editor — writing to a waiting turn, answering in the it
         assert.deepEqual(ofType(posted, 'answerItemAsk').pop(), { type: 'answerItemAsk', id: 'a', askId: 'ask_7', response: { type: 'submit', requestId: 'ask_7', text: 'Yes.', promptIndex: 0 } });
     });
 
-    test('QM-5: the ask panel of a picker', (t) => {
+    test('QEWM-5: the ask panel of a picker', (t) => {
         const one = { id: 'qp_1', kind: 'picker', title: 'Which branch?', createdAt: 1, live: true, data: { prompt: 'Pick one', items: [{ label: 'main' }, { label: 'dev', description: 'the next release' }], canPickMany: false } };
         const many = { id: 'pick_2', kind: 'picker', title: 'Which hosts?', createdAt: 2, data: { items: [{ label: 'mbp' }, { label: 'bomber' }, { label: 'bigbeast' }], canPickMany: true } };
         const { w, posted, doc } = setup(t, [sending('a', { askViews: [one] }), sending('b', { askViews: [many] })]);
@@ -247,7 +247,7 @@ describe('Prompt Queue editor — writing to a waiting turn, answering in the it
         assert.equal(ofType(posted, 'answerItemAsk').pop().response.dismissed, true);
     });
 
-    test('QM-6: the ask panel of an MD Browser ask, and of an approval', (t) => {
+    test('QEWM-6: the ask panel of an MD Browser ask, and of an approval', (t) => {
         const md = { id: 'mdask_1', kind: 'mdBrowser', title: 'Review round', createdAt: 1, data: { file: '_ai/quests/q1/review.md', requestId: 'mdask_1', buttons: [{ id: 'continue', label: 'Continue' }, { id: 'cancel', label: 'Cancel' }], keepFile: true } };
         const approval = { id: 'tu_1', kind: 'approval', title: 'Tool approval: Bash', createdAt: 2, data: { toolName: 'Bash' } };
         const { w, posted, doc } = setup(t, [sending('a', { askViews: [md, approval] })]);
@@ -268,7 +268,7 @@ describe('Prompt Queue editor — writing to a waiting turn, answering in the it
         assert.equal(ap.querySelector('[data-ask-action="send"]'), null);
     });
 
-    test('QM-7: the host', () => {
+    test('QEWM-7: the host', () => {
         const host = readFileSync(join(__dirname, '..', '..', '..', 'src', 'handlers', 'queueEditor-handler.ts'), 'utf-8');
         const message = host.slice(host.indexOf("case 'messageWaitingItem':"), host.indexOf("case 'answerItemAsk':"));
         assert.match(message, /qm\.messageWaitingItem\(String\(msg\.id \?\? ''\), String\(msg\.text \?\? ''\)\)/);

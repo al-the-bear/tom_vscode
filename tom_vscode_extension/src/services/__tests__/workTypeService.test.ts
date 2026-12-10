@@ -56,7 +56,7 @@ function ports(o: { pick?: string; confirm?: boolean; mode?: string } = {}) {
 }
 
 describe('the work type tools', () => {
-    test('WS-1: get', () => {
+    test('WOTYSE-1: get', () => {
         const { p, runs } = ports();
         runs.set('chg1', { todo: 'todo_flow' });
         const r = getWorkType(p, {});
@@ -74,7 +74,7 @@ describe('the work type tools', () => {
         assert.equal(getWorkType(p, { quest: 'q2', run: 'x' }).code, 'otherQuestRun');
     });
 
-    test('WS-2: the refusals', async () => {
+    test('WOTYSE-2: the refusals', async () => {
         const { p, runs } = ports();
         const set = (input: Json) => setWorkType(p, input as never, 'agent');
         assert.equal((await set({ level: 'workspace', category: 'todo', value: 'none' })).code, 'invalidLevel');
@@ -90,7 +90,7 @@ describe('the work type tools', () => {
         assert.equal(runs.get('chg1'), undefined, 'nothing written');
     });
 
-    test('WS-3: an agent\'s todo work type is a proposal', async () => {
+    test('WOTYSE-3: an agent\'s todo work type is a proposal', async () => {
         const { p, runs, picks, notes } = ports({ pick: 'group_flow' });
         const taken = await setWorkType(p, { level: 'run', category: 'todo', value: 'todo_flow' }, 'agent');
         assert.deepEqual([taken.ok, taken.value, taken.previous, taken.changed, taken.askedUser], [true, 'todo_flow', null, true, undefined], 'nothing chosen yet: taken');
@@ -110,7 +110,7 @@ describe('the work type tools', () => {
         assert.deepEqual([byUser.ok, byUser.askedUser, runs2.get('chg1')], [true, undefined, { todo: 'group_flow' }], 'the user sets it directly');
     });
 
-    test('WS-4: an agent\'s prompt work type', async () => {
+    test('WOTYSE-4: an agent\'s prompt work type', async () => {
         const { p, runs, quests, notes, picks } = ports();
         runs.set('chg1', { queuedPrompt: 'queued' });
         const r = await setWorkType(p, { level: 'run', category: 'queuedPrompt', value: 'queued2' }, 'agent');
@@ -124,7 +124,7 @@ describe('the work type tools', () => {
         assert.match(notes[1], /The chatPrompt work type of the quest q1: chat → none/);
     });
 
-    test('WS-5: the mode change', async () => {
+    test('WOTYSE-5: the mode change', async () => {
         const { p, runs, quests, confirms } = ports({ confirm: true });
         runs.set('chg1', { todo: 'todo_flow', queuedPrompt: 'queued' });
         quests.set('q1', { todo: 'todo_flow' });

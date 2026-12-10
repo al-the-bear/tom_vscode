@@ -92,7 +92,7 @@ function failedRound(): MessageLike[] {
 }
 
 describe('direct transport: server tool uses without their result', () => {
-    test('ST-1: tool search — an error result after the unmatched use, thinking kept', () => {
+    test('STU-1: tool search — an error result after the unmatched use, thinking kept', () => {
         const matched = { type: 'server_tool_use', id: 'srvtoolu_0', name: 'tool_search_tool_bm25', input: { query: 'read' } };
         const matchedResult = { type: 'tool_search_tool_result', tool_use_id: 'srvtoolu_0', content: { type: 'tool_search_tool_search_result', tool_references: [] } };
         const content = [THINKING, matched, matchedResult, SEARCH, CREATE];
@@ -109,7 +109,7 @@ describe('direct transport: server tool uses without their result', () => {
         assert.deepEqual(repairServerToolUses(fixed).repaired, [], 'nothing left to repair');
     });
 
-    test('ST-2: web search, web fetch, code execution — their own result types', () => {
+    test('STU-2: web search, web fetch, code execution — their own result types', () => {
         const uses = [
             { type: 'server_tool_use', id: 'a', name: 'web_search', input: { query: 'q' } },
             { type: 'server_tool_use', id: 'b', name: 'web_fetch', input: { url: 'https://x' } },
@@ -126,7 +126,7 @@ describe('direct transport: server tool uses without their result', () => {
         ]);
     });
 
-    test('ST-3: repairConversation — a later result counts, repaired in place', () => {
+    test('STU-3: repairConversation — a later result counts, repaired in place', () => {
         const answeredLater: MessageLike[] = [
             { role: 'user', content: 'q' },
             { role: 'assistant', content: [THINKING, SEARCH, CREATE] },
@@ -140,7 +140,7 @@ describe('direct transport: server tool uses without their result', () => {
         assert.equal((messages[1].content as Block[])[0], THINKING);
     });
 
-    test('ST-4: pause_turn — sent again with the assistant content last, the answer goes on in it', async () => {
+    test('STU-4: pause_turn — sent again with the assistant content last, the answer goes on in it', async () => {
         const webSearch = { type: 'server_tool_use', id: 'srvtoolu_w', name: 'web_search', input: { query: 'tom framework' } };
         const webResult = { type: 'web_search_tool_result', tool_use_id: 'srvtoolu_w', content: [{ type: 'web_search_result', title: 'Tom', url: 'https://tom', encrypted_content: 'e', page_age: null }] };
         const { anthropic, bodies } = client([() => streamOf([{ type: 'text', text: 'Searching.' }, webSearch], 'pause_turn'), () => streamOf([webResult, { type: 'text', text: 'Found it.' }], 'end_turn')]);
@@ -165,7 +165,7 @@ describe('direct transport: server tool uses without their result', () => {
         assert.equal(messages.length, 4, 'after a user message it is a new assistant message');
     });
 
-    test('ST-5: the refusal is recognised', () => {
+    test('STU-5: the refusal is recognised', () => {
         assert.equal(isUnmatchedServerToolUseError(Object.assign(new Error(`400 {"type":"error","error":{"type":"invalid_request_error","message":"${REFUSAL}"}}`), { status: 400 })), true);
         assert.equal(isUnmatchedServerToolUseError(new Error('messages.3: `web_search` tool use with id `srvtoolu_x` was found without a corresponding `web_search_tool_result` block')), true);
         assert.equal(isUnmatchedServerToolUseError(Object.assign(new Error('messages.1: tool_use ids were found without tool_result blocks'), { status: 400 })), false);
@@ -173,7 +173,7 @@ describe('direct transport: server tool uses without their result', () => {
         assert.equal(isUnmatchedServerToolUseError(new Error('overloaded')), false);
     });
 
-    test('ST-6: a refused round is repaired and sent once more (real SDK)', async () => {
+    test('STU-6: a refused round is repaired and sent once more (real SDK)', async () => {
         const { anthropic, bodies } = client([() => refused(REFUSAL), () => streamOf([{ type: 'text', text: 'The plan is written.' }], 'end_turn')]);
         const messages = failedRound();
         const repairs: Array<[string[], string]> = [];
@@ -192,7 +192,7 @@ describe('direct transport: server tool uses without their result', () => {
         assert.deepEqual(bodies[0].messages[1].content, [THINKING, SEARCH, CREATE], 'the first request had no repair');
     });
 
-    test('ST-7: not retried — another error, nothing to repair; a second refusal is thrown', async () => {
+    test('STU-7: not retried — another error, nothing to repair; a second refusal is thrown', async () => {
         let sends = 0;
         await assert.rejects(sendWithServerToolRepair({ messages: failedRound(), send: async () => { sends++; throw Object.assign(new Error('overloaded'), { status: 529 }); } }), /overloaded/);
         assert.equal(sends, 1);
@@ -206,14 +206,14 @@ describe('direct transport: server tool uses without their result', () => {
         assert.equal(bodies.length, 2, 'once more, then it fails as before');
     });
 
-    test('ST-8: the live-trail lines', () => {
+    test('STU-8: the live-trail lines', () => {
         assert.equal(describeServerToolResult({ type: 'tool_search_tool_result', tool_use_id: 'x', content: { type: 'tool_search_tool_search_result', tool_references: [{ type: 'tool_reference', tool_name: 'tomAi_specOutline' }, { type: 'tool_reference', tool_name: 'tomAi_specSetContent' }] } }), 'tools found: tomAi_specOutline, tomAi_specSetContent');
         assert.equal(describeServerToolResult({ type: 'tool_search_tool_result', tool_use_id: 'x', content: { type: 'tool_search_tool_search_result', tool_references: [] } }), 'no tools found');
         assert.equal(describeServerToolResult({ type: 'tool_search_tool_result', tool_use_id: 'x', content: { type: 'tool_search_tool_result_error', error_code: 'too_many_requests', error_message: 'slow down' } }), 'error: too_many_requests — slow down');
         assert.equal(describeServerToolResult({ type: 'web_search_tool_result', tool_use_id: 'x', content: [{ title: 'A' }, { url: 'https://b' }] }), '2 result(s): A; https://b');
     });
 
-    test('ST-9: the direct loop wires it', () => {
+    test('STU-9: the direct loop wires it', () => {
         const src = readFileSync(join(__dirname, '..', '..', '..', 'src', 'handlers', 'anthropic-handler.ts'), 'utf8');
         assert.match(src, /const response = await sendWithServerToolRepair\(\{[\s\S]{0,700}send: \(\) => sendWithContinuation\(\{/, 'the repair wraps the continuation');
         assert.match(src, /if \(response\.stop_reason === 'pause_turn'\) \{\s*appendAssistantContent\(messages as unknown as MessageLike\[\], response\.content\);[\s\S]{0,200}continue;/, 'a paused turn goes on without a user message');

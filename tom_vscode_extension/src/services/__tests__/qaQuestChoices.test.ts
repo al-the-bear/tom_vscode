@@ -30,7 +30,7 @@ import { qaQuestChoiceList } from '../qaPageData.js';
 after(() => fs.rmSync(SANDBOX, { recursive: true, force: true }));
 
 describe('the Selected quests pick list', () => {
-    test('QC-1: from the quest folders and their short descriptions only', () => {
+    test('QQC-1: from the quest folders and their short descriptions only', () => {
         const read: string[] = [];
         // The module object itself: the namespace import only has getters onto it.
         // eslint-disable-next-line @typescript-eslint/no-require-imports

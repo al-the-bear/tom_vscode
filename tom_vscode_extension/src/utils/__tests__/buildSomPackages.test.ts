@@ -36,11 +36,11 @@ const versions = (runtime: string, facade: string): Record<string, string> =>
 /* eslint-enable @typescript-eslint/naming-convention */
 
 describe('build-som-packages', () => {
-    test('SP-1: equal', () => {
+    test('BSP-1: equal', () => {
         assert.equal(versionMismatchMessage(versions('1.7.2', '1.7.2'), [' M tom_som_typescript_v0/package.json']), null);
     });
 
-    test('SP-2: a release in progress', () => {
+    test('BSP-2: a release in progress', () => {
         const message = versionMismatchMessage(versions('1.7.2', '1.7.1'), [
             ' M tom_som_typescript_runtime/CHANGELOG.md',
             ' M tom_som_typescript_runtime/package.json',
@@ -52,11 +52,11 @@ describe('build-som-packages', () => {
         assert.match(message, /npm run som:pack -- --from-head/);
     });
 
-    test('SP-3: nothing uncommitted', () => {
+    test('BSP-3: nothing uncommitted', () => {
         assert.match(versionMismatchMessage(versions('1.7.2', '1.7.1'), []) ?? '', /Raise the other one in ai_build\.$/);
     });
 
-    test('SP-4: compared before anything is built', () => {
+    test('BSP-4: compared before anything is built', () => {
         const source = readFileSync(SCRIPT, 'utf8');
         const main = source.slice(source.indexOf('function main('));
         assert.ok(main.indexOf('versionMismatchMessage(versions, dirty)') > 0);
@@ -64,7 +64,7 @@ describe('build-som-packages', () => {
         assert.ok(main.indexOf('versionMismatchMessage(versions, dirty)') < main.indexOf('fs.rmSync'), 'before node_modules is touched');
     });
 
-    test('SP-5: installed at once', () => {
+    test('BSP-5: installed at once', () => {
         const main = readFileSync(SCRIPT, 'utf8');
         const body = main.slice(main.indexOf('function main('));
         const removed = body.indexOf("fs.rmSync(path.join(EXT_ROOT, 'node_modules', pkg)");
@@ -72,7 +72,7 @@ describe('build-som-packages', () => {
         assert.ok(removed > 0 && reinstalled > removed, 'npm install in the extension after the copies are removed');
     });
 
-    test('SP-6: the commit packed', () => {
+    test('BSP-6: the commit packed', () => {
         const ztmp = path.join(__dirname, '..', '..', '..', '..', '..', '..', 'ztmp');
         mkdirSync(ztmp, { recursive: true });
         const repo = mkdtempSync(path.join(ztmp, 'tom_vscode_extension_sp6_'));

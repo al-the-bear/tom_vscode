@@ -32,6 +32,7 @@ Type: TypeScript extension
 - [media_webview_migration.md](media_webview_migration.md)
 - [reinstall_extension.md](reinstall_extension.md)
 - [restart_debugging_flow.backup.md](restart_debugging_flow.backup.md)
+- [test_ids.md](test_ids.md) — how a test id is formed: one prefix per test file, unique in the project, group ids
 - [tool_testing.md](tool_testing.md) — testing the tools: the vscode stub, timing report, coverage audit, and the all-tools MCP suite (every tool over the MCP server, in a sandbox)
 - [todo_files_and_panel.md](todo_files_and_panel.md) — TRA todo mechanics: -archived/-deleted sibling rule, panel move buttons, per-host session todo file, archive/delete LLM tools
 

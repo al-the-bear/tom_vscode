@@ -118,7 +118,7 @@ describe('the run\'s subject (process-subject)', () => {
         assert.equal(store().currentRun, 'r1');
     });
 
-    test('PS-1: the context line', () => {
+    test('PRSUQU-1: the context line', () => {
         assert.equal(PROCESS_SUBJECT_VARIABLE, 'process-subject');
         const declared = parseProcessYaml(fs.readFileSync(path.join(WS, '_ai/processes/des/des.process.yaml'), 'utf8')).definition!;
         const plain = { ...declared, runParameters: ['design'] };
@@ -130,7 +130,7 @@ describe('the run\'s subject (process-subject)', () => {
         assert.deepEqual(subjectContextLines(plain, undefined), [], 'a process that does not declare it: no line');
     });
 
-    test('PS-2: the store, the system prompt, the run list tool, Reset Process', async () => {
+    test('PRSUQU-2: the store, the system prompt, the run list tool, Reset Process', async () => {
         // A new run is preset with its name (PS-5); cleared, the context says it is not named yet.
         assert.equal(store().subjectOf(), 'r1', 'preset with the run\'s name');
         setVars('r1', { [PROCESS_SUBJECT_VARIABLE]: '' });
@@ -153,7 +153,7 @@ describe('the run\'s subject (process-subject)', () => {
         assert.equal(store().subjectOf(), 'Revision of tom_specs', 'the other run keeps its own');
     });
 
-    test('PS-3: the Run selects', () => {
+    test('PRSUQU-3: the Run selects', () => {
         assert.deepEqual(chatRunOptions(['r2', 'r3'], 'r2', { r2: 'Change chg3 on tom_uam', default: '' }), [
             { run: 'default', label: 'default' },
             { run: 'r2', label: 'r2 — Change chg3 on tom_uam (PROCESS view)' },
@@ -165,7 +165,7 @@ describe('the run\'s subject (process-subject)', () => {
         assert.match(panel, /e\.key === PROCESS_SUBJECT_VARIABLE\) \{ this\._sendChatRuns\(\); \}/, 'a new subject updates the selects');
     });
 
-    test('PS-5: the preset with the run\'s name', async () => {
+    test('PRSUQU-5: the preset with the run\'s name', async () => {
         // A lane runs no process; a process is started on a todo: declaring process-subject, it gets the lane's name,
         // or the value given.
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -212,7 +212,7 @@ describe('the run\'s subject (process-subject)', () => {
         assert.equal(store().subjectOf('r5'), undefined, 'Reset Run: no process, no preset');
     });
 
-    test('PS-4: the PROCESS view and the Proceed page', () => {
+    test('PRSUQU-4: the PROCESS view and the Proceed page', () => {
         const handler = EXT('src', 'handlers', 'processPanel-handler.ts');
         assert.match(handler, /subject: r\.subject \?\? ''/);
         assert.match(handler, /subject: store\.subjectOf\(\) \?\? '',\s*subjectDeclared: declaresProcessSubject\(entry\?\.definition\)/);

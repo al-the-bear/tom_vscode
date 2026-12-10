@@ -71,7 +71,7 @@ function fixture(start: ProcessState[] = [selectProcess(MAIN)]) {
 const parse = (s: string): Json => JSON.parse(s);
 
 describe('nested-process tools', () => {
-    test('PT-1: tomAi_getProcessStack', async () => {
+    test('PST-1: tomAi_getProcessStack', async () => {
         const f = fixture();
         f.levels = pushNestedLevel(f.levels, TEAM, 'subprocess', 'go-on', new Date('2026-11-10T02:00:00Z'), { documents: 'docs' });
         const r = parse(await withTiming('tomAi_getProcessStack:typical', () => getProcessStackImpl(f.deps)));
@@ -84,7 +84,7 @@ describe('nested-process tools', () => {
         assert.equal(r.levels[0].startedFrom, undefined);
     });
 
-    test('PT-2: tomAi_getProcessState {level}', async () => {
+    test('PST-2: tomAi_getProcessState {level}', async () => {
         const f = fixture();
         f.levels = pushNestedLevel(f.levels, SIDE, 'branch', 'ask');
         const deps: ProcessToolDeps = {
@@ -102,7 +102,7 @@ describe('nested-process tools', () => {
         assert.deepEqual([resolveLevelIndex(3, undefined), resolveLevelIndex(3, -3), resolveLevelIndex(3, 1.5)], [2, 0, { error: '`level` is a whole number: 0 the bottom, -1 the top' }]);
     });
 
-    test('PT-3: tomAi_listSubprocessCandidates', async () => {
+    test('PST-3: tomAi_listSubprocessCandidates', async () => {
         const f = fixture();
         const r = parse(await withTiming('tomAi_listSubprocessCandidates:typical', () => listSubprocessCandidatesImpl(f.deps)));
         assert.deepEqual(r.candidates.map((c: Json) => [c.kind, c.process]), [['subprocess', 'team'], ['subprocess', 'both'], ['branch', 'side'], ['branch', 'both']]);
@@ -117,7 +117,7 @@ describe('nested-process tools', () => {
         assert.equal(parse(await listSubprocessCandidatesImpl(f.deps)).candidates.length, 0);
     });
 
-    test('PT-4: tomAi_suggestSubprocess', async () => {
+    test('PST-4: tomAi_suggestSubprocess', async () => {
         const f = fixture();
         f.setRunning(true);
         const r = parse(await withTiming('tomAi_suggestSubprocess:typical', () => suggestSubprocessImpl(f.deps, { suggestions: [{ process: 'team', reason: 'three reviewers', followUp: 'go-on' }] })));
@@ -146,7 +146,7 @@ describe('nested-process tools', () => {
         assert.match(parse(await suggestSubprocessImpl(f.deps, { suggestions: [{ process: 'team', reason: 'x' }] })).error, /at a decision/);
     });
 
-    test('PT-5: tomAi_getSubprocessRuns', async () => {
+    test('PST-5: tomAi_getSubprocessRuns', async () => {
         const f = fixture();
         f.levels = pushNestedLevel(f.levels, TEAM, 'subprocess', 'run-again', new Date('2026-11-10T01:00:00Z'), { documents: 'docs' });
         f.levels = [...f.levels.slice(0, -1), { ...f.levels[1], outputs: { merged: 'm.md' }, completed: true }];
@@ -166,7 +166,7 @@ describe('nested-process tools', () => {
         assert.match(parse(await getSubprocessRunsImpl(f.deps, { level: 3 })).error, /no level 3/);
     });
 
-    test('PT-6: registration', () => {
+    test('PST-6: registration', () => {
         assert.deepEqual(PROCESS_STACK_TOOLS.map((t) => [t.name, t.readOnly]), [
             ['tomAi_getProcessStack', true], ['tomAi_listSubprocessCandidates', true], ['tomAi_suggestSubprocess', false], ['tomAi_getSubprocessRuns', true],
         ]);

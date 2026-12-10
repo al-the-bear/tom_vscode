@@ -55,7 +55,7 @@ const box = (doc: Win, id: string): Win => doc.querySelector(`.queue-item[data-q
 const redraw = (w: Win, items: unknown[]): void => { w.dispatchEvent(new w.MessageEvent('message', { data: { type: 'state', items, autoSend: false, processRuns: ['default'], currentRun: 'default' } })); };
 
 describe('Prompt Queue editor — the speech bubble writes into the running prompt', () => {
-    test('RB-1: the message box', (t) => {
+    test('QRM-1: the message box', (t) => {
         const items = [item('a', 'sending', { canMessageRunning: true })];
         const { w, posted, doc } = setup(t, items);
         assert.ok(bubble(doc, 'a').classList.contains('queue-message-btn'));
@@ -96,7 +96,7 @@ describe('Prompt Queue editor — the speech bubble writes into the running prom
         assert.deepEqual(posted.filter((m) => m.type === 'openItemLiveTrail'), [{ type: 'openItemLiveTrail', id: 'a' }]);
     });
 
-    test('RB-2: the live trail otherwise', (t) => {
+    test('QRM-2: the live trail otherwise', (t) => {
         const { w, posted, doc } = setup(t, [
             item('p', 'pending'),
             item('c', 'sending', { runningMessageUnavailable: 'only an Agent SDK prompt takes a message while it runs, and none runs in its session now (another transport, or between two stages)' }),
@@ -112,7 +112,7 @@ describe('Prompt Queue editor — the speech bubble writes into the running prom
         void w;
     });
 
-    test('RB-3: the messages with their answers, also after the item ended', (t) => {
+    test('QRM-3: the messages with their answers, also after the item ended', (t) => {
         const view = { at: '2026-11-19T12:00:00.000Z', into: 'running', text: 'Also <this>', answer: 'Done.', state: 'answered' };
         const { doc } = setup(t, [item('s', 'sent', { waitMessagesView: [view] })]);
         const alone = doc.querySelector('.wait-msgs-alone[data-qid="s"]');
@@ -121,7 +121,7 @@ describe('Prompt Queue editor — the speech bubble writes into the running prom
         assert.equal(alone.querySelector('.wait-msg-answer').textContent, 'Answer: Done.');
     });
 
-    test('RB-4: the host', () => {
+    test('QRM-4: the host', () => {
         const host = readFileSync(join(EXT, 'src', 'handlers', 'queueEditor-handler.ts'), 'utf-8');
         assert.match(host, /case 'messageRunningItem': \{[\s\S]{0,700}if \(qm\.canMessageWaitingItem\(id\)\) \{[\s\S]{0,200}qm\.messageWaitingItem\(id, text\)[\s\S]{0,200}qm\.messageRunningItem\(id, text\)[\s\S]{0,400}trackChatSend\(\{ text: text\.trim\(\), session: r\.session, source: 'update' \}/);
         assert.match(host, /\.\.\.\(item\.waitMessages\?\.length \? \{ waitMessagesView: waitMessageViews\(item\.waitMessages\) \} : \{\}\)/);

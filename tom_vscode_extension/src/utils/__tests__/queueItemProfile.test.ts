@@ -32,7 +32,7 @@ const configurations = [
 const view = (over: Record<string, unknown>) => itemProfileView({ status: 'pending', resolved: { transport: 'anthropic', anthropicProfileId: 'api' }, profiles, configurations, ...over } as never);
 
 describe('queue item header: the profile', () => {
-    test('QP-1: its own profile', () => {
+    test('QIP-1: its own profile', () => {
         assert.deepEqual(view({ ownTransport: 'anthropic', ownProfileId: 'sdk', resolved: { transport: 'anthropic', anthropicProfileId: 'sdk' } }),
             { own: true, transport: 'anthropic', id: 'sdk', name: 'Opus SDK', detail: 'claude-opus · Agent SDK', canPick: true });
         assert.deepEqual(view({ ownTransport: 'anthropic', ownProfileId: 'gone', resolved: { transport: 'anthropic', anthropicProfileId: 'gone' } }),
@@ -42,7 +42,7 @@ describe('queue item header: the profile', () => {
         assert.equal(transportKindLabel(undefined), 'direct API');
     });
 
-    test('QP-2: no profile of its own', () => {
+    test('QIP-2: no profile of its own', () => {
         assert.deepEqual(view({ resolved: { transport: 'anthropic', anthropicProfileId: 'sdk' } }),
             { own: false, transport: 'anthropic', id: 'sdk', name: 'Opus SDK', detail: 'claude-opus · Agent SDK', canPick: true });
         assert.deepEqual(view({ resolved: { transport: 'anthropic' } }),
@@ -53,14 +53,14 @@ describe('queue item header: the profile', () => {
         assert.equal(view({ ownProfileId: 'sdk', resolved: { transport: 'anthropic' } }).own, false);
     });
 
-    test('QP-3: canPick', () => {
+    test('QIP-3: canPick', () => {
         for (const status of ['staged', 'pending', 'sending', 'error', 'waiting', 'retry', 'interrupted', 'decision-needed', 'todo-blocked']) {
             assert.equal(view({ status }).canPick, true, status);
         }
         for (const status of ['sent', 'chat', 'chat-sent']) { assert.equal(view({ status }).canPick, false, status); }
     });
 
-    test('QP-4: the picker', () => {
+    test('QIP-4: the picker', () => {
         const own = view({ ownTransport: 'anthropic', ownProfileId: 'sdk', resolved: { transport: 'anthropic', anthropicProfileId: 'sdk' } });
         const entries = profilePickEntries(profiles, configurations, own);
         assert.deepEqual(entries.map((e) => e.value), ['sdk', 'api', 'lm', 'local', 'bare', QUEUE_DEFAULT_PICK]);

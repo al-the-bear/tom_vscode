@@ -47,7 +47,7 @@ const FILES = memoryPanelRows([
 ], 'mbp.local');
 
 describe('memory panel page', () => {
-    test('MP-1: curated files first, candidates files marked with their host', (t) => {
+    test('MEPA-1: curated files first, candidates files marked with their host', (t) => {
         const { window, posted, send } = page(t);
         assert.deepEqual(posted, [{ type: 'ready' }]);
         send({ type: 'snapshot', quest: 'tom_uam', folder: '_ai/quests/tom_uam/memory', questFiles: FILES });
@@ -77,7 +77,7 @@ describe('memory panel page', () => {
         assert.equal(item('facts.md').classList.contains('candidates'), false);
     });
 
-    test('MP-2: reading and saving a file by its name', (t) => {
+    test('MEPA-2: reading and saving a file by its name', (t) => {
         const { window, posted, send } = page(t);
         send({ type: 'snapshot', quest: 'q', folder: '_ai/quests/q/memory', questFiles: FILES });
         const doc = window.document;
@@ -98,7 +98,7 @@ describe('memory panel page', () => {
         assert.deepEqual(posted.at(-1), { type: 'saveFile', scope: 'quest', file: 'facts.md', content: 'a fact\na promoted candidate\n' });
     });
 
-    test('MP-3: no session choice', (t) => {
+    test('MEPA-3: no session choice', (t) => {
         const { window, posted, send } = page(t);
         send({ type: 'snapshot', quest: 'q', folder: '_ai/quests/q/memory', questFiles: FILES });
         assert.equal(window.document.getElementById('btn-session'), null);
@@ -108,7 +108,7 @@ describe('memory panel page', () => {
         assert.doesNotMatch(read('media', 'memoryPanel', 'index.html'), /per session/);
     });
 
-    test('MP-4: no quest, no files', (t) => {
+    test('MEPA-4: no quest, no files', (t) => {
         const { window, send } = page(t);
         send({ type: 'snapshot', quest: '', folder: '', questFiles: [] });
         const list = window.document.getElementById('file-list')!;

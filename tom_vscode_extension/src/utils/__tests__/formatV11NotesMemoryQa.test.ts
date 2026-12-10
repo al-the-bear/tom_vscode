@@ -172,7 +172,7 @@ function oldQuest(s: ReturnType<typeof sandbox>): void {
 const OWN_CANDIDATES = `quests/qa/memory/candidates.${HOST}.md`;
 
 describe('format version 11: notes, memory, Q&A journal', () => {
-    test('NM-1: a dry run lists everything and writes nothing', () => {
+    test('FVNMQ-1: a dry run lists everything and writes nothing', () => {
         const s = sandbox();
         oldQuest(s);
         const before = s.tree();
@@ -261,7 +261,7 @@ describe('format version 11: notes, memory, Q&A journal', () => {
         assert.deepEqual(s.tree(), after);
     });
 
-    test('NM-4: merging into existing targets', () => {
+    test('FVNMQ-4: merging into existing targets', () => {
         const s = sandbox();
         // Notes: a target with other content; another quest whose target holds the old text already.
         s.write('quests/qa/quest-notes.qa.md', 'old notes\n');
@@ -364,7 +364,7 @@ describe('format version 11: notes, memory, Q&A journal', () => {
         assert.deepEqual(mergeCuratedMemory(target, target), { text: target, added: 0 });
     });
 
-    test('NM-5: the old journals with odd content', () => {
+    test('FVNMQ-5: the old journals with odd content', () => {
         const [plan, picker] = parseOldQuestionsJournal(OLD_QUESTIONS);
         assert.equal(plan.questions.length, 2, 'a numbered line inside fenced code is no new question');
         assert.equal(plan.questions[1], 'A question with code:\n```text\n## 2026-01-01T00:00:00.000Z — not an entry\n3. not a question\n### Answer\n```');
@@ -389,7 +389,7 @@ describe('format version 11: notes, memory, Q&A journal', () => {
         assert.equal(s.exists('quests/qb/qa.mbp.qb.md'), false);
     });
 
-    test('NM-6: the problems', () => {
+    test('FVNMQ-6: the problems', () => {
         const s = sandbox();
         s.write('memory/qa/chat/data.json', '{}');
         s.write('memory/qa/chat/facts.md', '- a fact\n');
@@ -416,7 +416,7 @@ describe('format version 11: notes, memory, Q&A journal', () => {
         assert.ok(s.exists('memory'), '_ai/memory/ stays while it holds files');
     });
 
-    test('NM-7: through migrateAiFormats', () => {
+    test('FVNMQ-7: through migrateAiFormats', () => {
         const s = sandbox();
         oldQuest(s);
         const merge = (): string | undefined => undefined;

@@ -169,7 +169,7 @@ describe('guideline choices carried over a rename (gsel7b)', () => {
         assert.deepEqual(SECTIONS().map((s) => s.id), ['language', 'night']);
     });
 
-    test('CR-1: the rename of one choice map', () => {
+    test('ARQ-1: the rename of one choice map', () => {
         const section = { kind: 'section', from: 'night', to: 'mode' } as const;
         assert.deepEqual(Object.entries(renameInChoices({ language: 'de', night: 'on', x: 'y' }, section)!), [['language', 'de'], ['mode', 'on'], ['x', 'y']], 'the key keeps its place');
         assert.deepEqual(renameInChoices({ mode: 'stale', night: 'remove' }, section), { mode: 'remove' }, 'a stale choice under the new id gives way; remove carried');
@@ -197,7 +197,7 @@ describe('guideline choices carried over a rename (gsel7b)', () => {
         assert.deepEqual(parseYaml(String(map)), { night: 'true' }, 'a name YAML would read as another type stays a string');
     });
 
-    test('CR-2: a section renamed keeps every level in effect', async () => {
+    test('ARQ-2: a section renamed keeps every level in effect', async () => {
         // Every level chooses night: quest default, window, @CHAT panel, run, item, todo, role, role type.
         setQuestDefaultChoices({ night: 'on', language: 'de' });
         setWindowChoices({ night: 'on' });
@@ -255,7 +255,7 @@ describe('guideline choices carried over a rename (gsel7b)', () => {
         assert.equal(queue().items.filter((i) => i.guidelines && 'night' in i.guidelines).length, 0);
     });
 
-    test('CR-3: an option renamed keeps every level in effect', () => {
+    test('ARQ-3: an option renamed keeps every level in effect', () => {
         setWindowChoices({ mode: 'on' });
         queue().setRunGuidelines({ mode: 'on' }, TEST_RUN);
         saveAspectSection(SECTIONS_DIR, { id: 'mode', name: 'Night', label: '', placement: 'user', defaultOption: 'off', options: [{ name: 'yes', text: 'NIGHT-ON.\n' }, { name: 'off', text: 'NIGHT-OFF.\n' }] });
@@ -274,7 +274,7 @@ describe('guideline choices carried over a rename (gsel7b)', () => {
         assert.match(said, /^Renamed choice of mode: on → yes\. Choices carried over: /);
     });
 
-    test('CR-4: another window\'s rename carries this window\'s memory over', () => {
+    test('ARQ-4: another window\'s rename carries this window\'s memory over', () => {
         // Choices this window holds in memory only (not yet in a file): an item's and a run's.
         chosen.guidelines = { mode: 'yes', language: 'de' };
         (queue() as unknown as { _runSettings: Map<string, { guidelines?: Record<string, string> }> })._runSettings.get(TEST_RUN)!.guidelines = { mode: 'yes' };
@@ -295,7 +295,7 @@ describe('guideline choices carried over a rename (gsel7b)', () => {
         configureWindowRequests(undefined, undefined);
     });
 
-    test('CR-5: the file sweep', () => {
+    test('ARQ-5: the file sweep', () => {
         const ai = path.join(SANDBOX, 'sweep', '_ai');
         const at = (rel: string, text: string): string => {
             const abs = path.join(ai, rel);
@@ -332,7 +332,7 @@ describe('guideline choices carried over a rename (gsel7b)', () => {
         assert.equal(aspectRenameSummary({ changes: [], failed: [] }, { item: 2 }), 'Choices carried over: queue items 2.');
     });
 
-    test('CR-6: the section editor carries the choices over', async () => {
+    test('ARQ-6: the section editor carries the choices over', async () => {
         const dir = path.join(SANDBOX, 'editor', 'aspect_guidelines');
         fs.mkdirSync(path.join(dir, 'answer'), { recursive: true });
         fs.writeFileSync(path.join(dir, 'answer', 'aspect.yaml'), 'name: Answer\ndefault: brief\nchoices: [brief, full]\n');
@@ -396,7 +396,7 @@ describe('guideline choices carried over a rename (gsel7b)', () => {
         w.close();
     });
 
-    test('CR-7: the wiring', () => {
+    test('ARQ-7: the wiring', () => {
         const handler = EXT('src', 'handlers', 'aspectSectionEditor-handler.ts');
         assert.match(handler, /renamed: \(rename\) => \(require\('\.\/aspectChoiceCommands'\) as typeof import\('\.\/aspectChoiceCommands'\)\)\.carryAspectChoicesOver\(rename\)/, 'the live editor carries over');
         assert.match(handler, /notice: \(message\) => \{ void vscode\.window\.showInformationMessage/);

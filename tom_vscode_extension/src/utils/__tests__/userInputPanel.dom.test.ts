@@ -45,7 +45,7 @@ function cards(t: { after(fn: () => void): void }) {
 }
 
 describe('the cards of an open ask', () => {
-    test('UP-1: a card per kind', (t) => {
+    test('UIP-1: a card per kind', (t) => {
         const c = cards(t);
         assert.deepEqual(INTERACTIONS.map((i) => `${c.card(i.id).getAttribute('data-kind')}:${c.card(i.id).getAttribute('data-id')}`),
             ['question:q1', 'mdBrowser:md1', 'approval:tu1', 'plan:plan-1', 'picker:pick1']);
@@ -54,7 +54,7 @@ describe('the cards of an open ask', () => {
         assert.equal(c.w.TomInteractionCards.build({ id: 'x', kind: 'nope', run: 'default', data: {} }, () => undefined), null);
     });
 
-    test('UP-2: the cards post their answers', (t) => {
+    test('UIP-2: the cards post their answers', (t) => {
         const c = cards(t);
         const buttons = (id: string): Win[] => [...c.card(id).querySelectorAll('button')];
         buttons('tu1').find((b) => b.textContent === 'Approve all (this tool, this session)').click();
@@ -73,7 +73,7 @@ describe('the cards of an open ask', () => {
         assert.ok(buttons('q1').some((b) => b.id === 'btnSubmit'), 'the question card is the question form');
     });
 
-    test('UP-3: the Q&A editor keeps an open ask\'s card', (t) => {
+    test('UIP-3: the Q&A editor keeps an open ask\'s card', (t) => {
         const dom = new JSDOM(media('qaPanel', 'index.html').replace(/<script[\s\S]*?<\/script>/g, ''), { runScripts: 'outside-only' });
         const w = dom.window as Win;
         t.after(() => w.close());

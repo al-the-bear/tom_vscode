@@ -155,8 +155,8 @@ At run time `src/services/providerRuntime.ts` loads `@anthropic-ai/sdk` with a
 URL; the CLI is handed to the SDK as `pathToClaudeCodeExecutable`. In a
 development checkout, when no provider is installed, the devDependencies
 stand in (`TOM_PROVIDER_SDKS_NO_DEV_FALLBACK=1` turns that off, as a VSIX
-runs). Tests: `providerSdks.test.ts` (PS-1 – PS-6, a local registry),
-`providerSdksPage.test.ts` (PP-1 – PP-4), `agentSdkCli.test.ts` (AC-1 – AC-5).
+runs). Tests: `providerSdks.test.ts` (PRSD-1 – PRSD-6, a local registry),
+`providerSdksPage.test.ts` (PSP-1 – PSP-4), `agentSdkCli.test.ts` (ASC-1 – ASC-5).
 
 Before packaging, both installers build the workspace template
 (`scripts/build-workspace-template.cjs`, `npm run template:build`) in two
@@ -278,7 +278,7 @@ the other platforms' `bin/<p>/**`; nothing is moved; it lives outside `out/`, wh
 fails it). The summary (`tom_print_layer_vsix_summary` / `Write-TomLayerVsixSummary`)
 lists every VSIX (`tom_platform_vsixes` / `Get-TomPlatformVsixes`, `vsix-split.cjs
 list`). `compile_and_install.*` keeps one VSIX without a target. Tests:
-`vsixSplit.test.ts` (VS-1 – VS-7).
+`vsixSplit.test.ts` (VSSP-1 – VSSP-7).
 
 **Typst in the layer.** `md_export`'s PDF engine is not built here: `node scripts/binaries-layer.cjs typst
 <version>` downloads Typst's official release for each of `DEFAULT_PLATFORMS`, checks each archive against the

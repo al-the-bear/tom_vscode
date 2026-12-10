@@ -55,7 +55,7 @@ const send = (w: Win, data: Win): void => { w.dispatchEvent(new w.MessageEvent('
 const fronts = (posted: Win[]): Win[] => posted.filter((m) => m.type === 'bringToFront');
 
 describe('an entry\'s icon brings its window to the front', () => {
-    test('WF-1: the windows that can be brought to the front', () => {
+    test('WFI-1: the windows that can be brought to the front', () => {
         const now = Date.parse('2026-12-02T10:00:00Z');
         const at = (s: number): string => new Date(now - s * 1000).toISOString();
         const states = [
@@ -66,7 +66,7 @@ describe('an entry\'s icon brings its window to the front', () => {
         assert.deepEqual(frontableWindowIds(states, now), ['w1'], 'alive with its workspace; not the one without, not the gone one');
     });
 
-    test('WF-2: the host\'s message', async (t) => {
+    test('WFI-2: the host\'s message', async (t) => {
         const { installVscodeStub } = await import('../../tools/__tests__/_vscode-stub.js');
         const vs = installVscodeStub({});
         t.after(() => vs.restore());
@@ -80,7 +80,7 @@ describe('an entry\'s icon brings its window to the front', () => {
         assert.equal(await handleBringToFrontMessage({ type: 'dismiss', id: 'x' }, async () => true), false);
     });
 
-    test('WF-3: USER NOTIFICATIONS', (t) => {
+    test('WFI-3: USER NOTIFICATIONS', (t) => {
         const { w, posted } = page(t, 'userNotifications', ['queueEntryUtils.js', 'queueEntryRenderFunctions.js']);
         const row = (id: string, windowId: string, quest: string): Win => ({ id, state: 'answered', at: '2026-12-02T10:00:00Z', windowId, quest, run: 'default', icon: 'question', type: 'ask', title: `ask ${id}`, details: [`details of ${id}`] });
         send(w, { type: 'state', thisWindow: 'me', frontable: ['other'], open: 0, rows: [row('r1', 'other', 'q-other'), row('r2', 'gone', 'q-gone'), row('r3', 'me', 'q-me')] });
@@ -104,7 +104,7 @@ describe('an entry\'s icon brings its window to the front', () => {
         assert.equal(fronts(posted).length, 1, 'and brings nothing to the front');
     });
 
-    test('WF-4: NOTIFICATIONS', (t) => {
+    test('WFI-4: NOTIFICATIONS', (t) => {
         const { w, posted } = page(t, 'notifications');
         const group = (id: string, windowId: string, quest: string): Win => ({ id, type: 'queue', icon: 'list-ordered', count: 1, last: '2026-12-02T10:00:00Z', line: `line ${id}`, details: [`details of ${id}`], windowId, windowQuest: quest });
         send(w, {
@@ -126,7 +126,7 @@ describe('an entry\'s icon brings its window to the front', () => {
         assert.equal(fronts(posted).length, 1);
     });
 
-    test('WF-5: RUNS', (t) => {
+    test('WFI-5: RUNS', (t) => {
         const { w, posted } = page(t, 'runsOverview');
         const run = { run: 'r', state: 'idle', process: 'p', position: 'a', pending: 0 };
         send(w, { type: 'runs', windows: [
@@ -150,7 +150,7 @@ describe('an entry\'s icon brings its window to the front', () => {
         assert.equal(fronts(posted).length, 1);
     });
 
-    test('WF-6: the hosts', () => {
+    test('WFI-6: the hosts', () => {
         const un = read('src', 'handlers', 'userNotifications-handler.ts');
         assert.match(un, /thisWindow: thisWindowId\(\), frontable: frontableWindows\(\),/);
         const nt = read('src', 'handlers', 'notifications-handler.ts');
@@ -170,7 +170,7 @@ describe('an entry\'s icon brings its window to the front', () => {
         }
     });
 
-    test('WF-7: an entry of a window that was reloaded', (t) => {
+    test('WFI-7: an entry of a window that was reloaded', (t) => {
         const now = Date.parse('2026-12-03T12:00:00Z');
         const at = (sec: number): string => new Date(now - sec * 1000).toISOString();
         const states = [
@@ -207,7 +207,7 @@ describe('an entry\'s icon brings its window to the front', () => {
         assert.deepEqual(fronts(nt.posted), [{ type: 'bringToFront', windowId: 'other-new' }]);
     });
 
-    test('WF-8: bringing a window forward', async (t) => {
+    test('WFI-8: bringing a window forward', async (t) => {
         const { installVscodeStub } = await import('../../tools/__tests__/_vscode-stub.js');
         const vs = installVscodeStub({});
         t.after(() => vs.restore());

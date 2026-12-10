@@ -77,13 +77,13 @@ const pin = (w: Win, id: string): void => { section(w, id).querySelector('[data-
 const toggle = (w: Win, id: string): void => { section(w, id).querySelector('.accordion-section.expanded > .header-expanded, .accordion-section.collapsed > .header-collapsed').click(); };
 
 describe('the accordion\'s open sections share the width equally', () => {
-    test('AW-1: the CSS', () => {
+    test('ACWI-1: the CSS', () => {
         const css = read('media', 'shared', 'accordion.css');
         assert.match(css, /\.accordion-section\.expanded \{ flex: 1 1 0; min-width: 120px; \}/);
         assert.doesNotMatch(css, /\.accordion-section\.expanded \{[^}]*1 1 auto/);
     });
 
-    test('AW-2: two, three, four open; closing one', (t) => {
+    test('ACWI-2: two, three, four open; closing one', (t) => {
         const w = panel(t);
         assert.deepEqual(Object.keys(widths(w)), ['a'], 'one open at first');
         pin(w, 'a');
@@ -105,7 +105,7 @@ describe('the accordion\'s open sections share the width equally', () => {
         assert.ok(allEqual(widths(w)), `three after closing one: ${JSON.stringify(widths(w))}`);
     });
 
-    test('AW-3: a drag, kept until the open set changes', (t) => {
+    test('ACWI-3: a drag, kept until the open set changes', (t) => {
         const w = panel(t);
         pin(w, 'a');
         toggle(w, 'b');
@@ -139,7 +139,7 @@ describe('the accordion\'s open sections share the width equally', () => {
         for (const id of ['a', 'b', 'c', 'd']) { assert.equal(section(w, id).style.flex, '', `${id}: no inline flex`); }
     });
 
-    test('AW-4: one implementation for both accordions', () => {
+    test('ACWI-4: one implementation for both accordions', () => {
         const generic = getAccordionScript(SECTIONS as never, 'a');
         assert.ok(generic.indexOf('function tomAccordion') >= 0 && generic.indexOf('function tomAccordion') < generic.indexOf('var accordion = tomAccordion('), 'the generic panel inlines the shared accordion first');
         const html = read('media', 'chatPanel', 'index.html');

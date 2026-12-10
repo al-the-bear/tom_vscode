@@ -28,7 +28,7 @@ function readMedia(...parts: string[]): string {
 const STATUSES = ['staged', 'pending', 'sending', 'sent', 'error', 'waiting', 'retry', 'decision-needed', 'interrupted', 'chat', 'chat-sent', 'paused', 'retrying'];
 
 describe('the status and kind label', () => {
-    test('QL-1: the label', () => {
+    test('QSL-1: the label', () => {
         assert.deepEqual(queueStatusKindLabel('pending', 'todo'), { text: 'PENDING TODO', cls: 'status-kind kind-todo' });
         assert.equal(queueStatusKindLabel('sending', 'group').text, 'SENDING GROUP');
         assert.equal(queueStatusKindLabel('staged', 'prompt').text, 'STAGED PROMPT');
@@ -39,7 +39,7 @@ describe('the status and kind label', () => {
         assert.equal(queueStatusKindLabel('pending', undefined).text, 'PENDING PROMPT', 'no kind: a plain prompt');
     });
 
-    test('QL-2: the webview twin', () => {
+    test('QSL-2: the webview twin', () => {
         const context: Record<string, any> = {};
         vm.createContext(context);
         vm.runInContext(readMedia('shared', 'queueEntryUtils.js'), context);
@@ -50,7 +50,7 @@ describe('the status and kind label', () => {
         }
     });
 
-    test('QL-3: the webview\'s kind', () => {
+    test('QSL-3: the webview\'s kind', () => {
         const context: Record<string, any> = {};
         vm.createContext(context);
         vm.runInContext(readMedia('shared', 'queueEntryUtils.js'), context);
@@ -65,7 +65,7 @@ describe('the status and kind label', () => {
 });
 
 describe('the rendered queue editor', () => {
-    test('QL-4: each header shows status and kind', (t) => {
+    test('QSL-4: each header shows status and kind', (t) => {
         const items = [
             { id: 'i1', status: 'pending', originalText: 'a', itemKind: 'todo', repeatCount: 'todo:q/x1', createdAt: '2026-11-16T10:00:00Z' },
             { id: 'i2', status: 'staged', originalText: 'b', createdAt: '2026-11-16T10:01:00Z' },

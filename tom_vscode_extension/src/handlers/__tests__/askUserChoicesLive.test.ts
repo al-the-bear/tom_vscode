@@ -41,7 +41,7 @@ function uiPanel(): Json {
 const tick = () => new Promise((r) => setTimeout(r, 5));
 
 describe('choices in the live question panel', () => {
-    test('AL-1: an answer choice', async () => {
+    test('AUCL-1: an answer choice', async () => {
         const call = ASK_USER_LIVE_TOOL.execute({ questions: ['Which way? {{choice:left}}'], choices: [{ id: 'left', label: 'Left', kind: 'answer' }, { id: 'right', label: 'Right', kind: 'answer', target: 'go right' }] });
         await tick();
         const q = openQuestion();
@@ -54,13 +54,13 @@ describe('choices in the live question panel', () => {
         assert.equal(openQuestion(), undefined, 'the question leaves the panel');
     });
 
-    test('AL-2: a move without a process is refused', async () => {
+    test('AUCL-2: a move without a process is refused', async () => {
         const answer = await ASK_USER_LIVE_TOOL.execute({ questions: ['Move?'], choices: [{ id: 'm', label: 'M', kind: 'move', target: 'review' }] });
         assert.match(answer, /^askUser error: choice "m": a move needs a process, and the quest has none set\. Nothing was asked\.$/);
         assert.equal(openQuestion(), undefined, 'nothing shown');
     });
 
-    test('AL-3: the Agent SDK route', async () => {
+    test('AUCL-3: the Agent SDK route', async () => {
         const call = askUserWithChoices({ questions: ['[Flow] Next?'], choices: [{ id: 'ok', label: 'OK', kind: 'answer' }] });
         await tick();
         const q = openQuestion();

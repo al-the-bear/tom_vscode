@@ -38,7 +38,7 @@ const STORE = {
 };
 
 describe('User-message templates', () => {
-    test('CT-2: the one store', () => {
+    test('UMTL-2: the one store', () => {
         assert.equal(userMessageTemplateBody(STORE, 'execute-todo'), 'Do: ${userMessage}');
         assert.equal(userMessageTemplateBody(STORE, 'Execute TODO'), 'Do: ${userMessage}', 'by name');
         for (const none of [undefined, '', '(None)', '__none__', ANSWER_WRAPPER_ID, 'unknown']) {
@@ -51,12 +51,12 @@ describe('User-message templates', () => {
         assert.deepEqual(userMessageTemplateOptions(null), []);
     });
 
-    test('CT-3: filling', () => {
+    test('UMTL-3: filling', () => {
         assert.equal(fillTemplate('a ${userMessage} b ${originalPrompt}', 'X'), 'a X b X');
         assert.equal(fillTemplate('${userMessage}', 'cost $& more'), 'cost $& more');
     });
 
-    test('CT-4: dropCopilotTemplates', () => {
+    test('UMTL-4: dropCopilotTemplates', () => {
         const own = { copilot: { templates: { [ANSWER_WRAPPER_ID]: { template: 'MINE ${originalPrompt}' }, Review: { template: 'r' } }, defaultTemplate: 'Review', answerFolder: 'f' } };
         const done = dropCopilotTemplates(own);
         assert.deepEqual(own, { copilot: { answerFolder: 'f' } }, 'the own Answer Wrapper is not copied');
@@ -73,7 +73,7 @@ describe('User-message templates', () => {
         assert.deepEqual(dropCopilotTemplates({}), []);
     });
 
-    test('CT-5: the migration', () => {
+    test('UMTL-5: the migration', () => {
         const root = fs.mkdtempSync(path.join(os.tmpdir(), 'copilot-templates-'));
         const ai = path.join(root, '_ai');
         fs.mkdirSync(path.join(ai, 'quests', 'qa'), { recursive: true });

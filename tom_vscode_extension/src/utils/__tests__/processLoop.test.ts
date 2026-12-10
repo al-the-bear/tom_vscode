@@ -46,7 +46,7 @@ function walk(group: () => WalkRecord, records: () => WalkRecord[], change: (run
 }
 
 describe('the loop', () => {
-    test('PL-1: the members in walk order', () => {
+    test('PRLO-1: the members in walk order', () => {
         const g = rec('g', 'group', { comprisedOf: ['a', 'b', 'c'] });
         const recs = [rec('a', 'completed'), rec('b', 'not-started'), rec('c', 'not-started')];
         const first = nextLoopMember(TODOS, order(g, recs), fresh());
@@ -60,7 +60,7 @@ describe('the loop', () => {
         assert.equal(openMembers(order(g, recs)), 2);
     });
 
-    test('PL-2: the table of changes', () => {
+    test('PRLO-2: the table of changes', () => {
         // A todo added after the current one, and one at the group's end.
         let members = ['a', 'b'];
         let recs = [rec('a', 'not-started'), rec('b', 'not-started')];
@@ -112,7 +112,7 @@ describe('the loop', () => {
         assert.equal(ref(step()), 'done');
     });
 
-    test('PL-3: members that are not plain', () => {
+    test('PRLO-3: members that are not plain', () => {
         const rp = rec('rp', 'group', { groupKind: 'release_phase', comprisedOf: ['empty', 'o/og', 'part', 'lone', 'full'] });
         const recs = [
             rec('empty', 'group', { comprisedOf: [] }), rec('og', 'group', { comprisedOf: [] }, 'o'),
@@ -137,7 +137,7 @@ describe('the loop', () => {
         assert.deepEqual(overTodos.notes, ['full is a group: a loop over todos does not walk it']);
     });
 
-    test('PL-4: holds', () => {
+    test('PRLO-4: holds', () => {
         const g = (ids: string[], phases?: string[][]): WalkRecord => rec('g', 'group', { comprisedOf: ids, ...(phases ? { phases } : {}) });
         const blocked = nextLoopMember(TODOS, order(g(['a', 'b']), [rec('a', 'not-started', { blockedReason: 'waits for x' }), rec('b', 'not-started')]), fresh());
         assert.deepEqual([blocked.kind, blocked.kind === 'hold' && blocked.reason, blocked.kind === 'hold' && blocked.text], ['hold', 'todo-blocked', 'q/a (not-started: waits for x)']);
@@ -152,7 +152,7 @@ describe('the loop', () => {
         assert.equal(waits.kind === 'hold' && waits.reason, 'phase', 'a later phase waits for the open user todo');
     });
 
-    test('PL-5: the cap', () => {
+    test('PRLO-5: the cap', () => {
         assert.equal(loopCap({}, { ...fresh(), startMembers: 4 }), 12);
         assert.equal(loopCap({ maxIterations: 5 }, { ...fresh(), startMembers: 4 }), 5);
         assert.equal(loopCap({}, fresh()), 3);
@@ -162,7 +162,7 @@ describe('the loop', () => {
         assert.match(capped.kind === 'needs-attention' ? capped.text : '', /cap of 2 iterations at q\/a/);
     });
 
-    test('PL-6: a todo iteration', () => {
+    test('PRLO-6: a todo iteration', () => {
         assert.equal(todoIterationOutcome(false, 'completed', 0), 'running');
         assert.equal(todoIterationOutcome(true, 'completed', 0), 'done');
         assert.equal(todoIterationOutcome(true, 'cancelled', 0), 'done');

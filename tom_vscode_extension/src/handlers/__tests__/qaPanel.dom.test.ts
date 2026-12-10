@@ -72,7 +72,7 @@ const BASE = {
 };
 
 describe('the Q&A page', () => {
-    test('QD-1: the tabs and their counters', (t) => {
+    test('QAPANEL-1: the tabs and their counters', (t) => {
         const { doc, posted, send } = page(t);
         assert.deepEqual(posted.shift(), { type: 'ready' });
         send(BASE);
@@ -89,7 +89,7 @@ describe('the Q&A page', () => {
         assert.equal(doc.getElementById('page-decisions').classList.contains('hidden'), false);
     });
 
-    test('QD-2: the filter', (t) => {
+    test('QAPANEL-2: the filter', (t) => {
         const { doc, posted, send, w } = page(t);
         const CHOICES = [
             { id: 'q2', description: 'Second <quest>', workspace: true },
@@ -153,7 +153,7 @@ describe('the Q&A page', () => {
         assert.equal(doc.getElementById('scope').value, 'current');
     });
 
-    test('QD-12: other window links, and the pick list opening at once', (t) => {
+    test('QAPANEL-12: other window links, and the pick list opening at once', (t) => {
         const { doc, posted, send, w } = page(t);
         const OPEN = { key: 'q2|q-a7', kind: 'question', title: 'Release', time: '2026-12-01T09:00:00Z', host: '', quest: 'q2', open: true, liveKind: 'question', liveId: 'a7', otherWindow: true, frontWindow: 'win-live', isNew: false };
         send({ ...BASE, questions: [OPEN], selected: { key: OPEN.key, kind: 'question', title: 'Release', quest: 'q2', live: { kind: 'question', windowId: 'win-old', mine: false, where: 'the window of q2', frontWindow: 'win-live', quest: 'q2' } } });
@@ -182,7 +182,7 @@ describe('the Q&A page', () => {
         console.log(`# QD-12: the pick list of 400 quests opened in ${took} ms`);
     });
 
-    test('QD-3: the Questions list and a question', (t) => {
+    test('QAPANEL-3: the Questions list and a question', (t) => {
         const { doc, posted, send } = page(t);
         send({ ...BASE, questions: [], selected: null });
         assert.match(doc.querySelector('#list').textContent, /No questions or process decisions yet for q1/);
@@ -209,7 +209,7 @@ describe('the Q&A page', () => {
         assert.equal(doc.querySelector('#detail .answer strong').textContent, 'Was:');
     });
 
-    test('QD-4: a stored answer given', (t) => {
+    test('QAPANEL-4: a stored answer given', (t) => {
         const { doc, posted, send } = page(t);
         send(BASE);
         assert.match(doc.querySelector('#bar').textContent, /3 entries · 1 open · 1 unread stored/);
@@ -256,7 +256,7 @@ describe('the Q&A page', () => {
         assert.match(d2.textContent, /x5 — Five/);
     });
 
-    test('QD-7: an answer\'s question blocks and its prompts', (t) => {
+    test('QAPANEL-7: an answer\'s question blocks and its prompts', (t) => {
         const { doc, posted, send, w } = page(t);
         const blocks = [
             { id: 'ND-1', topic: 'cache key', text: 'Which key?', options: [{ letter: 'a', text: 'the path', bold: false }, { letter: 'b', text: 'the hash', bold: true }], recommended: 'b', answer: '(b) — took the hash', answeredBy: 'night mode, agent', letter: 'b' },
@@ -308,7 +308,7 @@ describe('the Q&A page', () => {
         assert.deepEqual(posted.pop(), { type: 'answerPrompt', kind: 'details', key: 'q1|g-8', picks: {}, userText: '' });
     });
 
-    test('QD-8: the Q&A editor', async (t) => {
+    test('QAPANEL-8: the Q&A editor', async (t) => {
         const dom = new JSDOM(src('media', 'qaPanel', 'index.html').replace(/<script[\s\S]*?<\/script>/g, ''), { runScripts: 'outside-only' });
         const w = dom.window as Json;
         t.after(() => w.close());
@@ -367,7 +367,7 @@ describe('the Q&A page', () => {
         assert.deepEqual(posted.pop(), { type: 'search', query: 'cache' });
     });
 
-    test('QD-5: the Decisions tab', async (t) => {
+    test('QAPANEL-5: the Decisions tab', async (t) => {
         const { doc, posted, send, w } = page(t);
         send({ ...BASE, tab: 'decisions', decisions: [] });
         assert.match(doc.getElementById('page-decisions').textContent, /No todo of q1 waits for your decisions/);
@@ -446,7 +446,7 @@ describe('the Q&A page', () => {
         assert.match(doc.getElementById('page-decisions').textContent, /waits for your decisions/);
     });
 
-    test('QD-6: USER NOTIFICATIONS links the Q&A page\'s new entries', (t) => {
+    test('QAPANEL-6: USER NOTIFICATIONS links the Q&A page\'s new entries', (t) => {
         const { doc, posted, send } = page(t, 'userNotifications');
         posted.length = 0;
         send({ rows: [], open: 0, thisWindow: 'w1', qa: { questions: 2, decisions: 1 } });

@@ -76,7 +76,7 @@ function window(folder: string): void {
 }
 
 describe('_ai paths by their real paths', () => {
-    test('AP-1: the helper', () => {
+    test('APC-1: the helper', () => {
         assert.equal(pc.samePath(VIA_LINK, VIA_ROOT), true);
         assert.equal(pc.isInside(VIA_LINK, ROOT_AI), true);
         assert.equal(pc.isInside(VIA_ROOT, path.join(CONTAINER, '_ai')), true);
@@ -89,14 +89,14 @@ describe('_ai paths by their real paths', () => {
         assert.equal(pc.samePath('', VIA_ROOT), false);
     });
 
-    test('AP-2: Windows path casing', () => {
+    test('APC-2: Windows path casing', () => {
         assert.equal(pc.samePath('C:\\Code\\_ai\\Quests\\QA\\f.md', 'c:\\code\\_AI\\quests\\qa\\F.MD', 'win32'), true);
         assert.equal(pc.samePath('C:\\Code\\_ai\\Quests\\QA\\f.md', 'c:\\code\\_AI\\quests\\qa\\F.MD', 'linux'), false);
         assert.deepEqual(pc.relativeInside('C:\\Code\\_ai\\quests\\QaQuest\\f.md', 'c:\\code\\_AI', 'win32'), ['quests', 'QaQuest', 'f.md'], 'names kept');
         assert.equal(pc.relativeInside('C:\\Code\\_ai\\quests\\q\\f.md', 'c:\\code\\_AI', 'darwin'), undefined);
     });
 
-    test('AP-3: quest detection agrees through the link and through the root', () => {
+    test('APC-3: quest detection agrees through the link and through the root', () => {
         const viaLink = path.join(CONTAINER, '_ai', 'quests', 'qa', 'todos.qa.todo.yaml');
         const viaRoot = path.join(ROOT_AI, 'quests', 'qa', 'todos.qa.todo.yaml');
         const linkQuests = path.join(CONTAINER, '_ai', 'quests');
@@ -106,7 +106,7 @@ describe('_ai paths by their real paths', () => {
         }
     });
 
-    test('AP-4: the MD Browser recognises the same quest file', async () => {
+    test('APC-4: the MD Browser recognises the same quest file', async () => {
         window(CONTAINER);
         const registry = new MdBrowserRegistry();
         const calls: string[] = [];
@@ -126,7 +126,7 @@ describe('_ai paths by their real paths', () => {
         assert.deepEqual(calls, [`open ${VIA_ROOT}`, `reveal ${first.panelId}`, `close ${first.panelId}`]);
     });
 
-    test('AP-5: one quest todo watcher at the real _ai root', () => {
+    test('APC-5: one quest todo watcher at the real _ai root', () => {
         for (const folder of [CONTAINER, BARE]) {
             window(folder);
             let refreshed = 0;
@@ -144,7 +144,7 @@ describe('_ai paths by their real paths', () => {
         }
     });
 
-    test('AP-6: _ai only at the root', () => {
+    test('APC-6: _ai only at the root', () => {
         window(BARE);
         assert.equal(fs.existsSync(path.join(BARE, '_ai')), false);
         assert.equal(WsPaths.aiRoot, ROOT_AI);
@@ -161,7 +161,7 @@ describe('_ai paths by their real paths', () => {
         assert.equal(prims.isInsideWorkspace(VIA_ROOT, CONTAINER), true, 'through the root while the container links to it');
     });
 
-    test('AP-7: no getWorkspaceRoot left in the sources', () => {
+    test('APC-7: no getWorkspaceRoot left in the sources', () => {
         const hits: string[] = [];
         const walk = (dir: string): void => {
             for (const e of fs.readdirSync(dir, { withFileTypes: true })) {

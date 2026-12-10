@@ -96,7 +96,7 @@ handler.sendMessage = (opts: Json) => new Promise((resolve) => {
 });
 
 describe('the queue session of a run', () => {
-    test('RQ-1: two runs, no named sessions: they send at once, each in its own session', async () => {
+    test('QRSQ-1: two runs, no named sessions: they send at once, each in its own session', async () => {
         queue().setDefaultTransport('anthropic', 'sdk');
         await queue().enqueue({ originalText: 'default-run work', transport: 'anthropic', anthropicProfileId: 'sdk', run: 'default', deferSend: true, initialStatus: 'pending' } as never);
         await queue().enqueue({ originalText: 'collab-run work', transport: 'anthropic', anthropicProfileId: 'sdk', run: 'collab', deferSend: true, initialStatus: 'pending' } as never);
@@ -111,7 +111,7 @@ describe('the queue session of a run', () => {
         await wait(200);
     });
 
-    test('RQ-2: a named session is kept', async () => {
+    test('QRSQ-2: a named session is kept', async () => {
         turns.length = 0;
         await queue().enqueue({ originalText: 'named work', transport: 'anthropic', anthropicProfileId: 'sdk', run: 'collab', session: 'idea@collab', deferSend: true, initialStatus: 'pending' } as never);
         queue().setRunAutoSend('collab', true); // Auto-Pause stopped the run when RQ-1 emptied its lane

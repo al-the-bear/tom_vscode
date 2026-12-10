@@ -90,7 +90,7 @@ function state(target?: string, fileLayers?: Array<'root' | 'workspace'>, standa
 const keyOf = (s: ConfigEditorState, key: string) => s.sections.flatMap((x) => x.keys).find((k) => k.key === key)!;
 
 describe('the configuration editor', () => {
-    test('CE-1: the state', () => {
+    test('COED-1: the state', () => {
         const s = state();
         assert.deepEqual(s.sections.map((x) => [x.id, x.keys.map((k) => k.key)]), [
             ['compaction', ['compaction.disabled', 'compaction.runEveryNRounds', 'compaction.compactionModel']],
@@ -123,7 +123,7 @@ describe('the configuration editor', () => {
         assert.match(state(undefined, ['root'], true).layoutNote ?? '', /standalone/);
     });
 
-    test('CE-2: the messages, the model mocked', () => {
+    test('COED-2: the messages, the model mocked', () => {
         let ls = layers();
         const writes: Array<[WritableConfigLayer, ConfigLayerEdit]> = [];
         let fail: string | undefined;
@@ -172,7 +172,7 @@ describe('the configuration editor', () => {
         assert.equal(configEditorState(model, 'quest').target, 'quest');
     });
 
-    test('CE-3: the page', (t) => {
+    test('COED-3: the page', (t) => {
         const html = media('index.html');
         const body = html.slice(html.indexOf('<body>') + 6, html.indexOf('<script'));
         const dom = new JSDOM(`<body>${body}</body>`, { runScripts: 'outside-only' });
@@ -253,7 +253,7 @@ describe('the configuration editor', () => {
         assert.deepEqual(posted.pop(), { type: 'runCommand', command: 'tomAi.editor.timedRequests' });
     });
 
-    test('CE-4: the wiring', () => {
+    test('COED-4: the wiring', () => {
         const pkg = JSON.parse(src('package.json'));
         assert.ok(pkg.contributes.commands.some((c: Win) => c.command === 'tomAi.configurationEditor' && /Configuration Editor/.test(c.title)));
         assert.match(src('src/extension.ts'), /registerConfigurationEditor\(context\)/);
@@ -267,7 +267,7 @@ describe('the configuration editor', () => {
         assert.match(src('src/handlers/chatPanel-handler.ts'), /case 'openConfigurationEditor':\s*await vscode\.commands\.executeCommand\('tomAi\.configurationEditor'\)/);
     });
 
-    test('CE-5: labels and text areas', (t) => {
+    test('COED-5: labels and text areas', (t) => {
         // The real schema: every leaf titled, none in Unknown keys.
         const real = JSON.parse(src('src/config/tom_vscode_extension.schema.json'));
         const leaves = configKeyPaths(real, []);
@@ -318,7 +318,7 @@ describe('the configuration editor', () => {
         assert.deepEqual([prompt.tagName, prompt.value], ['TEXTAREA', 'Line 1\nLine 2']);
     });
 
-    test('CE-6: the structure guard', (t) => {
+    test('COED-6: the structure guard', (t) => {
         const real = JSON.parse(src('src/config/tom_vscode_extension.schema.json'));
         // The registry: every owner's prefixes are keys of the schema (or older places), and the right editors.
         for (const o of CONFIG_KEY_OWNERS) {
@@ -435,7 +435,7 @@ describe('the configuration editor', () => {
         }
     });
 
-    test('CE-7: the header, the columns, the cells', (t) => {
+    test('COED-7: the header, the columns, the cells', (t) => {
         // The header (title, bar, layers) is outside the scrolling body.
         const index = media('index.html');
         assert.match(index, /<header class="top">\s*<h1>[\s\S]*id="bar"[\s\S]*id="notes"[\s\S]*<\/header>\s*<div id="body">/);
@@ -470,7 +470,7 @@ describe('the configuration editor', () => {
         // `timedRequests` of the configuration is an older place nothing runs: no editor owns it.
         assert.equal(ownerOf(['timedRequests']), undefined);
     });
-    test('CE-7: help on every section and key; the keys nothing reads are gone', (t) => {
+    test('COED-8: help on every section and key; the keys nothing reads are gone', (t) => {
         const real = JSON.parse(src('src/config/tom_vscode_extension.schema.json'));
         // Every section and every schema leaf has its explanation.
         assert.deepEqual(CONFIG_EDITOR_SECTIONS.filter((x) => !(CONFIG_SECTION_HELP[x.id] ?? '').trim()).map((x) => x.id), [], 'every section has its help');

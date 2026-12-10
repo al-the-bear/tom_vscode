@@ -127,7 +127,7 @@ describe('Reset Run and Reset Process', () => {
         assert.equal(store().currentRun, 'default');
     });
 
-    test('PR-1: the plan, the words, the journal entry', () => {
+    test('PRQ-1: the plan, the words, the journal entry', () => {
         const custom = { design: 'd1', 'design-mode': 'new', other: 'x' };
         const base = { process: 'des', position: 'p1 › work', custom, runParameters: ['design', 'design-mode', 'design-input'], nestedLevels: 1, markers: 2 };
         const run = processResetPlan({ ...base, mode: 'run', run: 'r2' });
@@ -155,7 +155,7 @@ describe('Reset Run and Reset Process', () => {
         assert.match(processResetRefused('process', 'des', [], 'default')!, /runs no process: create a new run/);
     });
 
-    test('PR-2: Reset Run of r2', async () => {
+    test('PRQ-2: Reset Run of r2', async () => {
         setVars('default', { keep: 'yes' });
         setVars('r2', { design: 'd1', 'design-mode': 'new', note: 'n' });
         assert.equal((await confirmProcessAction('proceed', undefined, '', undefined, undefined, 'r2')).ok, true);
@@ -173,7 +173,7 @@ describe('Reset Run and Reset Process', () => {
         for (const i of [...queue().items]) { queue().remove(i.id); }
     });
 
-    test('PR-3: Reset Run of default clears the process it still holds', async () => {
+    test('PRQ-3: Reset Run of default clears the process it still holds', async () => {
         assert.equal(store().apply({ step: 'work' }, 'user').ok, true);
         setVars('default', { design: 'x', keep: 'yes' });
         assert.match(JSON.stringify(await resetProcessRun('process')), /runs no process: create a new run/, 'Reset Process of default is refused');
@@ -192,7 +192,7 @@ describe('Reset Run and Reset Process', () => {
         assert.equal(JSON.parse(await START_PROCESS_TOOL.execute({ todoId: R2_TODO, process: 'des', run: 'r2' }) as string).ok, true, 'a todo in another lane takes it');
     });
 
-    test('PR-4: Reset Process of r2 clears only the declared run parameters', async () => {
+    test('PRQ-4: Reset Process of r2 clears only the declared run parameters', async () => {
         assert.equal(store().withRun('r2', () => store().apply({ process: 'des', step: 'work' }, 'user')).ok, true);
         setVars('r2', { design: 'd2', 'design-mode': 'revise', note: 'stays' });
         const outcome = await resetProcessRun('process', 'r2');
@@ -202,7 +202,7 @@ describe('Reset Run and Reset Process', () => {
         assert.match(journal(), /— Reset Process: run r2\n\n- \*\*Was:\*\* des › p1 › Work[^\n]*\n- \*\*Now:\*\* des at its first position\n- \*\*Cleared:\*\* `design` = d2, `design-mode` = revise/);
     });
 
-    test('PR-5: tomAi_resetProcess', async () => {
+    test('PRQ-5: tomAi_resetProcess', async () => {
         const calls: Array<[string, string | undefined]> = [];
         const fake = async (mode: 'run' | 'process', run: string | undefined) => { calls.push([mode, run]); return { ok: true as const, mode, run: run ?? 'default', lines: ['x'], markersRemoved: 0 }; };
         const r = JSON.parse(await resetProcessImpl(fake, {}));
@@ -225,7 +225,7 @@ describe('Reset Run and Reset Process', () => {
         assert.ok(CATEGORY_MAP.Processes.includes('tomAi_resetProcess'));
     });
 
-    test('PR-6: runParameters in a definition; the view and the editor', () => {
+    test('PRQ-6: runParameters in a definition; the view and the editor', () => {
         const yaml = 'id: x\nrunParameters: [design, design-mode]\nphases:\n  - id: p\n    steps:\n      - id: s\n    gate:\n      id: g\n';
         const parsed = parseProcessDefinition(yaml);
         assert.deepEqual(parsed.errors, []);

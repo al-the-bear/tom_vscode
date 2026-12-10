@@ -41,7 +41,7 @@ const PROCESSES: WorkTypeProcess[] = [
 const CTX: WorkTypeContext = { processes: PROCESSES };
 
 describe('the work type', () => {
-    test('WT-1: run over quest, the built-in none', () => {
+    test('WOTY-1: run over quest, the built-in none', () => {
         const levels = { run: 'chg1', runSettings: { todo: 'todo_flow' }, quest: { todo: 'group_flow', queuedPrompt: 'queued' } };
         assert.deepEqual(resolveWorkType(levels, 'todo', CTX), { value: 'todo_flow', source: 'run' });
         assert.deepEqual(resolveWorkType(levels, 'queuedPrompt', CTX), { value: 'queued', source: 'quest' });
@@ -49,7 +49,7 @@ describe('the work type', () => {
         assert.deepEqual(resolveWorkType({ run: 'chg1', runSettings: { chatPrompt: 'none' }, quest: { chatPrompt: 'chat' } }, 'chatPrompt', CTX), { value: 'none', source: 'run' }, 'none set on the run wins');
     });
 
-    test('WT-2: a queued group up its chain', () => {
+    test('WOTY-2: a queued group up its chain', () => {
         const levels = { run: 'chg1', runSettings: { todo: 'todo_flow' } };
         const chain = [{ id: 'g2' }, { id: 'g1', work_type: 'group_flow' }, { id: 'g0', work_type: 'release_flow' }];
         assert.deepEqual(resolveWorkType(levels, 'todo', { ...CTX, groupChain: chain }), { value: 'group_flow', source: 'group', group: 'g1' }, 'the nearest group that sets one');
@@ -58,7 +58,7 @@ describe('the work type', () => {
         assert.equal(resolveWorkType(levels, 'queuedPrompt', { ...CTX, groupChain: chain }).source, 'built-in', 'only the todo category');
     });
 
-    test('WT-3: invalid', () => {
+    test('WOTY-3: invalid', () => {
         assert.match(workTypeInvalid('gone', 'todo', 'chg1', CTX)!, /no process "gone"/);
         assert.match(workTypeInvalid('queued', 'todo', 'chg1', CTX)!, /is no todo-execution process \(its categories: queued-prompt-execution\)/);
         assert.match(workTypeInvalid('todo_prompt', 'todo', 'chg1', CTX)!, /is no release-todo, group or todo process \(its input: prompt\)/);
@@ -70,7 +70,7 @@ describe('the work type', () => {
         assert.deepEqual([r.value, r.source, /no release-todo, group or todo process/.test(r.invalid ?? '')], ['todo_prompt', 'run', true], 'answered, marked invalid');
     });
 
-    test('WT-4: locked', () => {
+    test('WOTY-4: locked', () => {
         assert.match(workTypeLock('rel-tom_uam-1_0_0', CTX)!, /set by its release start and kept for the release's life/);
         assert.match(workTypeLock('chg1', { ...CTX, laneProcesses: ['todo_flow', 'design'] })!, /follows the user-led process design/);
         assert.equal(workTypeLock('chg1', { ...CTX, laneProcesses: ['todo_flow'] }), undefined);
@@ -78,7 +78,7 @@ describe('the work type', () => {
         assert.deepEqual([r.value, !!r.locked], ['release_flow', true], 'a release run: its release-todo process, locked');
     });
 
-    test('WT-5: the runs\' categories', () => {
+    test('WOTY-5: the runs\' categories', () => {
         assert.deepEqual(['planning', 'quest-keeper', 'quest-master', 'rel-web-1_0_0', 'default', 'chg1'].map(runPromptCategory),
             ['planning', 'quest-keeper', 'quest-master', 'release-master', undefined, undefined]);
         assert.deepEqual([processCategoryFor('todo', 'planning'), processCategoryFor('queuedPrompt', 'planning'), processCategoryFor('queuedPrompt', 'chg1'), processCategoryFor('chatPrompt', 'planning')],
@@ -91,20 +91,20 @@ describe('the work type', () => {
         assert.deepEqual(standardRunWorkType('quest-keeper', () => undefined), { todo: 'none', queuedPrompt: 'none', chatPrompt: 'none' });
     });
 
-    test('WT-6: the fitting processes', () => {
+    test('WOTY-6: the fitting processes', () => {
         assert.deepEqual(fittingWorkTypes('todo', 'chg1', CTX), ['group_flow', 'release_flow', 'todo_flow']);
         assert.deepEqual(fittingTodoProcesses(CTX), { releaseTodo: ['release_flow'], group: ['group_flow'], todo: ['todo_flow'] });
         assert.deepEqual(fittingTodoProcesses({ ...CTX, questMode: 'releasebranch-free' }).todo, [], 'the mode leaves it out');
         assert.deepEqual(fittingWorkTypes('chatPrompt', undefined, CTX), ['chat']);
     });
 
-    test('WT-7: the mode change', () => {
+    test('WOTY-7: the mode change', () => {
         const unfitting = workTypesUnfittingMode([{ run: 'chg1', workType: { todo: 'todo_flow', queuedPrompt: 'queued' } }, { run: 'chg2' }], { todo: 'todo_flow' }, 'releasebranch-strict', PROCESSES);
         assert.deepEqual(unfitting.map((u) => [u.level, u.run ?? null, u.category, u.value]), [['run', 'chg1', 'todo', 'todo_flow'], ['quest', null, 'todo', 'todo_flow']]);
         assert.deepEqual(workTypesUnfittingMode([], { todo: 'todo_flow' }, 'main', PROCESSES), []);
     });
 
-    test('WT-8: the run setting', () => {
+    test('WOTY-8: the run setting', () => {
         assert.deepEqual(normalizeWorkTypeSettings({ todo: ' todo_flow ', queuedPrompt: '', other: 'x', chatPrompt: 3 }), { todo: 'todo_flow' });
         assert.equal(normalizeWorkTypeSettings({}), undefined);
         const s = applyRunQueueKeys(BUILTIN_RUN_QUEUE_SETTINGS, { 'work-type': { todo: 'group_flow', chatPrompt: 'none' } });

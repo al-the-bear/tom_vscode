@@ -80,7 +80,7 @@ function fake(over: Partial<QuestionAssistDeps> = {}, text = FIXTURE) {
 }
 
 describe('Grill me / Explain in detail', () => {
-    test('QA-1: the prompt\'s values', () => {
+    test('QUAS-1: the prompt\'s values', () => {
         const q = findQuestion(readMdQuestions(FIXTURE), 'CC-2')!;
         const v = questionAssistValues(FIXTURE, 'specs/review.md', q);
         assert.equal(v.documentKind, 'plain Markdown');
@@ -96,7 +96,7 @@ describe('Grill me / Explain in detail', () => {
         assert.deepEqual(findQuestion(readMdQuestions(FIXTURE), 'DUP-1', dups[1].answerLine! - 1), dups[1], 'a duplicate picked by its Answer line');
     });
 
-    test('QA-2: the run', async () => {
+    test('QUAS-2: the run', async () => {
         const f = fake();
         const outcome = await runQuestionAssist(f.deps, { use: 'grillMe', filePath: FILE, questionId: 'CC-2' });
         assert.equal(outcome.ok, true);
@@ -127,7 +127,7 @@ describe('Grill me / Explain in detail', () => {
         assert.deepEqual(none.created, [], 'nothing made for a refused run');
     });
 
-    test('QA-3: the proposal\'s Accept, Edit, Discard', () => {
+    test('QUAS-3: the proposal\'s Accept, Edit, Discard', () => {
         const accepted = settleProposedAnswer(FIXTURE, 'PR-1', 'accept');
         assert.equal(accepted.question.answer, '(a) keep it,\nbecause it works.');
         assert.equal(accepted.question.proposed, undefined);
@@ -145,7 +145,7 @@ describe('Grill me / Explain in detail', () => {
         assert.throws(() => settleProposedAnswer(FIXTURE, 'CC-1', 'accept'), /has no proposed answer/);
     });
 
-    test('QA-4: wiring and the default prompts', () => {
+    test('QUAS-4: wiring and the default prompts', () => {
         const src = (rel: string) => fs.readFileSync(path.join(EXT, 'src', rel), 'utf8');
         assert.match(src('handlers/markdownBrowser-handler.ts'), /case 'assistQuestion': \{[\s\S]*?void runQuestionAssist\(liveQuestionAssistDeps\(this\._context\)/);
         assert.match(src('handlers/sendToChatRouter.ts'), /let targetSession = opts\?\.session \|\| ANTHROPIC_CHAT_SESSION_KEY;/);
@@ -170,7 +170,7 @@ describe('Grill me / Explain in detail', () => {
         assert.equal(config.assistPrompts!.templates![0].template, ASSIST_PROMPT_INFO.grillMe.defaultBody, 'the unedited i-3 default is upgraded');
     });
 
-    test('QA-5: the closing answer', async () => {
+    test('QUAS-5: the closing answer', async () => {
         const questions = readMdQuestions(FIXTURE);
         const cc2 = findQuestion(questions, 'CC-2')!;
         const ask = closingAnswerAsk(cc2, 'specs/review.md');
@@ -227,7 +227,7 @@ describe('Grill me / Explain in detail', () => {
         assert.match(src, /option: pick\.letter, \.\.\.\(pick\.text \? \{ answer: pick\.text \} : \{\}\)/, 'an option with the user\'s words: (b) words');
     });
 
-    test('QA-6: the user is told how the question ended', async () => {
+    test('QUAS-6: the user is told how the question ended', async () => {
         const choiceOf = (label: string, q = 'PR-1') => choiceAnswer(closingAnswerAsk(findQuestion(readMdQuestions(FIXTURE), q)!, 'specs/review.md').choices.find((c) => c.label === label)!);
         const run = async (reply: string, over: Partial<QuestionAssistDeps> = {}, questionId = 'PR-1') => {
             let text = FIXTURE;
@@ -287,7 +287,7 @@ describe('Grill me / Explain in detail', () => {
         assert.match(ports, /chatItemId: outcome\.chatItemId/);
     });
 
-    test('QA-7: the proposal in the panel; TomSpecs documents', async () => {
+    test('QUAS-7: the proposal in the panel; TomSpecs documents', async () => {
         const questions = readMdQuestions(FIXTURE);
         const pr1 = findQuestion(questions, 'PR-1')!;
         const cc2 = findQuestion(questions, 'CC-2')!;

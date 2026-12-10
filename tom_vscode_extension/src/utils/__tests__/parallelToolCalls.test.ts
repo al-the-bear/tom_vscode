@@ -34,7 +34,7 @@ const ROOT = join(__dirname, '..', '..', '..');
 const src = (...p: string[]): string => readFileSync(join(ROOT, ...p), 'utf8');
 
 describe('parallel tool calls', () => {
-    test('PT-1: the reminder', () => {
+    test('PTC-1: the reminder', () => {
         assert.equal(parallelCallsReminder(undefined), DEFAULT_PARALLEL_CALLS_REMINDER);
         assert.equal(parallelCallsReminder(null), DEFAULT_PARALLEL_CALLS_REMINDER);
         assert.equal(parallelCallsReminder(''), '');
@@ -43,7 +43,7 @@ describe('parallel tool calls', () => {
         assert.match(DEFAULT_PARALLEL_CALLS_REMINDER, /same turn/);
     });
 
-    test('PT-2: the appended block, earlier copies left as sent', () => {
+    test('PTC-2: the appended block, earlier copies left as sent', () => {
         const results = [{ type: 'tool_result', tool_use_id: 'a', content: 'x' }];
         const content = roundResultContent(results, 'R');
         assert.deepEqual(content, [results[0], { type: 'text', text: 'R' }]);
@@ -75,7 +75,7 @@ describe('parallel tool calls', () => {
         assert.equal(reminders.length, 5, 'every round keeps its own copy');
     });
 
-    test('PT-3: the share', () => {
+    test('PTC-3: the share', () => {
         let t = emptyToolTurns();
         for (const calls of [1, 3, 0, 2, 1]) { t = addAssistantTurn(t, calls); }
         assert.deepEqual(t, { assistantTurns: 5, toolTurns: 4, multiCallTurns: 2 });
@@ -90,7 +90,7 @@ describe('parallel tool calls', () => {
         ]), { assistantTurns: 3, toolTurns: 2, multiCallTurns: 1 });
     });
 
-    test('PT-4: the usage block', () => {
+    test('PTC-4: the usage block', () => {
         const send = new DirectSendUsage('claude-opus-5-5', undefined, () => undefined);
         send.addRound({ inputTokens: 10, outputTokens: 2 });
         for (const calls of [2, 1, 0]) { send.addTurn(calls); }
@@ -100,7 +100,7 @@ describe('parallel tool calls', () => {
         assert.doesNotMatch(formatLiveTrailUsage({ totals: { inputTokens: 1 } }, new Date()), /parallel calls/, 'other transports: no line');
     });
 
-    test('PT-5: the direct loop and the setting', () => {
+    test('PTC-5: the direct loop and the setting', () => {
         const handler = src('src', 'handlers', 'anthropic-handler.ts');
         const loop = handler.slice(handler.indexOf('const sendUsage = new DirectSendUsage('), handler.indexOf('private async sendViaVsCodeLm'));
         assert.match(loop, /const parallelReminder = parallelCallsReminder\(loadSendToChatConfig\(\)\?\.anthropic\?\.parallelToolCallsReminder\)/);

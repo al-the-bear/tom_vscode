@@ -38,7 +38,7 @@ const state: BackgroundWaitState = {
 };
 
 describe('the background-work reminder', () => {
-    test('BW-1: the default reminder', () => {
+    test('BWR-1: the default reminder', () => {
         const text = backgroundWorkReminder(undefined, state)!;
         assert.match(text, /^\*\*Your turn is not finished: work you started in the background is still running\.\*\*/);
         assert.ok(text.includes(`waited for since ${localMinute(SINCE)}; the queue waits at most 360 minutes`));
@@ -48,7 +48,7 @@ describe('the background-work reminder', () => {
         assert.match(localMinute(SINCE), /^2026-11-17 \d\d:05$/);
     });
 
-    test('BW-2: the template from the config', () => {
+    test('BWR-2: the template from the config', () => {
         const section: AssistPromptsSection = {
             selected: { backgroundWork: 'short' },
             templates: [{ id: 'short', name: 'Short', template: 'Wait for ${backgroundWork} (since ${waitingSince}, max ${limitMinutes} min) — ${other}' }],
@@ -60,7 +60,7 @@ describe('the background-work reminder', () => {
         assert.deepEqual(Object.keys(ASSIST_PROMPT_INFO.backgroundWork.placeholders), ['backgroundWork', 'waitingSince', 'limitMinutes']);
     });
 
-    test('BW-3: once per wait', () => {
+    test('BWR-3: once per wait', () => {
         const reminded = new Set<string>();
         assert.equal(takeReminderFor(state.items, reminded), true);
         assert.equal(takeReminderFor(state.items, reminded), false, 'the same wait');
@@ -68,7 +68,7 @@ describe('the background-work reminder', () => {
         assert.equal(takeReminderFor([...state.items, { id: 'new', kind: 'command', description: 'later' }], reminded), true, 'new work: again');
     });
 
-    test('BW-4: the direct API\'s command streams', () => {
+    test('BWR-4: the direct API\'s command streams', () => {
         const cmds = [
             { handle: 'cmd-1', command: 'npm test', running: true },
             { handle: 'cmd-0', command: 'old', running: false },
@@ -86,7 +86,7 @@ describe('the background-work reminder', () => {
         assert.equal(notRecorded.size, 0, 'no reminder sent: nothing recorded');
     });
 
-    test('BW-5: the Agent SDK input channel takes it into the same query', async () => {
+    test('BWR-5: the Agent SDK input channel takes it into the same query', async () => {
         const events: string[] = [];
         let channel!: QueryInputChannel;
         channel = new QueryInputChannel('do the work', {
@@ -116,7 +116,7 @@ describe('the background-work reminder', () => {
         assert.deepEqual(events, ['waiting', 'done'], 'one wait, one reminder');
     });
 
-    test('BW-6: the wiring', () => {
+    test('BWR-6: the wiring', () => {
         const src = (rel: string): string => fs.readFileSync(path.join(EXT, rel), 'utf8');
         const transport = src('src/handlers/agent-sdk-transport.ts');
         assert.match(transport, /if \(event\.kind === 'waiting' && params\.backgroundReminder\) \{[\s\S]{0,400}input\.push\(text\)/);

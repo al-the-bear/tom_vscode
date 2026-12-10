@@ -62,7 +62,7 @@ function writeLock(dir: string, record: LockRecord): void {
 const read = (rel: string): string => fs.readFileSync(path.join(EXT, rel), 'utf8');
 
 describe('the checkout\'s build lock', () => {
-    test('BL-1: taken, and refused while a live pid holds it', () => {
+    test('BULO-1: taken, and refused while a live pid holds it', () => {
         const dir = tmpDir('bl1');
         try {
             const at = new Date(2026, 10, 15, 14, 5, 30);
@@ -82,7 +82,7 @@ describe('the checkout\'s build lock', () => {
         }
     });
 
-    test('BL-2: nested steps pass', () => {
+    test('BULO-2: nested steps pass', () => {
         const dir = tmpDir('bl2');
         try {
             lock.acquire({ root: dir, pid: 4242, command: 'compile_and_install.sh', env: {} });
@@ -96,7 +96,7 @@ describe('the checkout\'s build lock', () => {
         }
     });
 
-    test('BL-3: a stale lock is taken over', () => {
+    test('BULO-3: a stale lock is taken over', () => {
         const dir = tmpDir('bl3');
         try {
             const dead = deadPid();
@@ -117,7 +117,7 @@ describe('the checkout\'s build lock', () => {
         }
     });
 
-    test('BL-4: only the holder releases', () => {
+    test('BULO-4: only the holder releases', () => {
         const dir = tmpDir('bl4');
         try {
             lock.acquire({ root: dir, pid: 4242, command: 'npm test', env: {} });
@@ -131,7 +131,7 @@ describe('the checkout\'s build lock', () => {
         }
     });
 
-    test('BL-5: the command line', () => {
+    test('BULO-5: the command line', () => {
         const dir = tmpDir('bl5');
         try {
             const env = freeEnv(dir);
@@ -170,7 +170,7 @@ describe('the checkout\'s build lock', () => {
         }
     });
 
-    test('BL-6: npm test refuses while another build holds the lock', () => {
+    test('BULO-6: npm test refuses while another build holds the lock', () => {
         const dir = tmpDir('bl6');
         try {
             writeLock(dir, { pid: process.pid, command: 'compile_and_install.sh', startedAt: new Date().toISOString() });
@@ -184,7 +184,7 @@ describe('the checkout\'s build lock', () => {
         }
     });
 
-    test('BL-7: the wiring', () => {
+    test('BULO-7: the wiring', () => {
         const pkg = JSON.parse(read('package.json')) as { scripts: Record<string, string> };
         assert.match(pkg.scripts.compile, /^node scripts\/build-lock\.cjs run --command "npm run compile" -- npm run compile:steps$/);
         assert.match(pkg.scripts['codespecs:build'], /^node scripts\/build-lock\.cjs run --command "npm run codespecs:build" -- node scripts\/build-validate-codespecs\.cjs$/);

@@ -67,7 +67,7 @@ const ITEMS = [
 ];
 
 describe('queue editor: move items to another run', () => {
-    test('QM-1: the overlay lists the tab\'s items', (t) => {
+    test('QEMI-1: the overlay lists the tab\'s items', (t) => {
         const { w } = setup(t, ITEMS);
         const btn = w.document.getElementById('moveItemsBtn');
         assert.ok(btn, 'the toolbar button');
@@ -84,7 +84,7 @@ describe('queue editor: move items to another run', () => {
         assert.deepEqual([...w.document.getElementById('moveItemsTarget').options].map((o: Win) => o.value), ['default', 'chg2']);
     });
 
-    test('QM-2: Select all, Move, Cancel', (t) => {
+    test('QEMI-2: Select all, Move, Cancel', (t) => {
         const { w, posted } = setup(t, ITEMS);
         w.openMoveItemsOverlay();
         const go = w.document.getElementById('moveItemsGo');
@@ -112,7 +112,7 @@ describe('queue editor: move items to another run', () => {
         assert.equal(posted.filter((m) => m.type === 'moveItemsToRun').length, 1);
     });
 
-    test('QM-3: the peek opens; the host calls the manager', (t) => {
+    test('QEMI-3: the peek opens; the host calls the manager', (t) => {
         const { w } = setup(t, ITEMS);
         w.openMoveItemsOverlay();
         const peek = w.document.querySelector('.move-item-peek');
@@ -122,7 +122,7 @@ describe('queue editor: move items to another run', () => {
         assert.match(host, /case 'moveItemsToRun':[\s\S]*?qm\.moveItemsToRun\(ids, msg\.run\)/);
     });
 
-    test('QM-4: Run default in the template select', (t) => {
+    test('QEMI-4: Run default in the template select', (t) => {
         const { w } = setup(t, ITEMS);
                 const options = [...w.document.querySelectorAll('option[value="__run_default__"]')] as Win[];
         assert.ok(options.length >= 1, 'the template select offers Run default');

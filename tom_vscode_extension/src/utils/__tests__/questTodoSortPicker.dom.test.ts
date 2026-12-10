@@ -49,14 +49,14 @@ const rows = (w: Win): string[] => [...w.document.querySelectorAll('#qt-list-pan
 const headers = (w: Win): number => w.document.querySelectorAll('#qt-list-pane .qt-group-header').length;
 
 describe('todo panel: the sort picker', () => {
-    test('QS-1: default order', (t) => {
+    test('QTSP-1: default order', (t) => {
         const { w } = setup(t);
         load(w);
         assert.equal(headers(w), 3);
         assert.deepEqual(rows(w), ['qr1', 'qr2', 'qr10', 'vex1', 'cleanup']);
     });
 
-    test('QS-2: a sort field orders the todos inside the groups', (t) => {
+    test('QTSP-2: a sort field orders the todos inside the groups', (t) => {
         const { w } = setup(t);
         w.eval("qtSortFields = [{ field: 'title', asc: true }];");
         load(w);
@@ -66,7 +66,7 @@ describe('todo panel: the sort picker', () => {
         assert.deepEqual(rows(w), ['qr10', 'qr2', 'qr1', 'vex1', 'cleanup'], 'id descending: by number');
     });
 
-    test('QS-3: grouping off and on', (t) => {
+    test('QTSP-3: grouping off and on', (t) => {
         const { w, posted } = setup(t);
         load(w);
         w.qtRenderSortPicker();

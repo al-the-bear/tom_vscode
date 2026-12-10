@@ -67,7 +67,7 @@ const previews = (): unknown[][] => stubbed.spies.byMethod('commands.executeComm
 const filled = (root: string): string => path.join(root, 'storage', 'dart_binaries', 'missing_dart_binaries.md');
 
 describe('the missing Dart binaries page in a window', () => {
-    test('DH-1: opened once per build and platform', () => {
+    test('DBH-1: opened once per build and platform', () => {
         const root = fakeExtension(['tom_bs']);
         const state = new Map<string, unknown>();
         const before = previews().length;
@@ -84,7 +84,7 @@ describe('the missing Dart binaries page in a window', () => {
         assert.equal(previews().length, before + 1, 'not again for the same build and platform');
     });
 
-    test('DH-2: nothing missing', () => {
+    test('DBH-2: nothing missing', () => {
         const root = fakeExtension(ALL);
         const state = new Map<string, unknown>();
         const before = previews().length;
@@ -94,7 +94,7 @@ describe('the missing Dart binaries page in a window', () => {
         assert.match(fs.readFileSync(filled(root), 'utf8'), /Missing: none/);
     });
 
-    test('DH-3: the help button', async () => {
+    test('DBH-3: the help button', async () => {
         assert.equal(handler.dartBinariesHelpAction().label, 'What does this mean?');
         const before = previews().length;
         clicked = undefined;
@@ -110,7 +110,7 @@ describe('the missing Dart binaries page in a window', () => {
         clicked = undefined;
     });
 
-    test('DH-4: command and Status Page section', () => {
+    test('DBH-4: command and Status Page section', () => {
         const pkg = JSON.parse(fs.readFileSync(path.join(EXT, 'package.json'), 'utf8'));
         const cmd = pkg.contributes.commands.find((c: { command: string }) => c.command === 'tomAi.showDartBinariesHelp');
         assert.equal(cmd?.title, '@T: Missing Dart Binaries (DartScript / CodeSpecs validation)');
@@ -128,7 +128,7 @@ describe('the missing Dart binaries page in a window', () => {
         assert.equal(statusPage.dartBinariesSectionHtml(undefined), '');
     });
 
-    test('DH-6: md_export is optional', () => {
+    test('DBH-6: md_export is optional', () => {
         const without = status.dartBinariesStatus(fakeExtension(ALL));
         assert.deepEqual([without.missing, without.optionalMissing], [[], ['md_export']]);
         const html = statusPage.dartBinariesSectionHtml(without);
@@ -141,7 +141,7 @@ describe('the missing Dart binaries page in a window', () => {
         assert.deepEqual([all.missing, all.optionalMissing], [[], []]);
     });
 
-    test('DH-5: reported by the window', async () => {
+    test('DBH-5: reported by the window', async () => {
         const summary = status.summarizeDartBinaries(status.dartBinariesStatus(fakeExtension(['tom_bs'])));
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         const { withHeartbeat } = require('../../utils/windowHeartbeat') as typeof import('../../utils/windowHeartbeat');

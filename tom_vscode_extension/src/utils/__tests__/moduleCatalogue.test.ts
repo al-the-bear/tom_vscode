@@ -46,14 +46,14 @@ function tree(files: Record<string, string>): string {
 const table = (rows: string[]): string => ['# Architecture', '', '## Module catalogue (`src/`)', '', '| Folder | Modules |', '| --- | --- |', ...rows, '', '## Next', ''].join('\n');
 
 describe('the module catalogue', () => {
-    test('MC-1: every module of src/ is named, nothing removed or misplaced', () => {
+    test('MOCA-1: every module of src/ is named, nothing removed or misplaced', () => {
         const r = catalogue.check();
         assert.deepEqual(r.missing, [], `missing from the catalogue: ${r.missing.map((m) => `${m.folder}${m.module ?? '(row)'}`).join(', ')}`);
         assert.deepEqual(r.removed, [], 'names of removed modules');
         assert.deepEqual(r.misplaced, [], 'modules claimed by the wrong row (write a cross-reference with its folder: `services/x`)');
     });
 
-    test('MC-2: the check on a small tree', () => {
+    test('MOCA-2: the check on a small tree', () => {
         const root = tree({
             'src/extension.ts': '',
             'src/handlers/a-handler.ts': '', 'src/handlers/chat/b.ts': '', 'src/handlers/__tests__/a.test.ts': '',
@@ -77,12 +77,12 @@ describe('the module catalogue', () => {
         }
     });
 
-    test('MC-3: services/ imports no handlers/ or tools/, tools/ no handlers/', () => {
+    test('MOCA-3: services/ imports no handlers/ or tools/, tools/ no handlers/', () => {
         const found = catalogue.layering();
         assert.deepEqual(found, [], `imports across layers:\n${found.map((f) => `  ${f.file}:${f.line} ${f.spec} (${f.layer}/ → ${f.imports}/)`).join('\n')}`);
     });
 
-    test('MC-4: the layering check on a small tree', () => {
+    test('MOCA-4: the layering check on a small tree', () => {
         const root = tree({
             'src/services/a.ts': [
                 "import { x } from '../handlers/x';",

@@ -48,7 +48,7 @@ function render(w: Win, todo: Record<string, unknown>): Win {
 }
 
 describe('todo panel reminders', () => {
-    test('PR-1: the Remind rule editor', (t) => {
+    test('TOPARE-1: the Remind rule editor', (t) => {
         const w = todoPanel(t);
         const pane = render(w, TODO);
         const rule = pane.querySelector('#qt-rm-rule');
@@ -74,7 +74,7 @@ describe('todo panel reminders', () => {
         assert.equal(collect(w).remind, null, '"no reminders" removes it');
     });
 
-    test('PR-2: the Reminders list', (t) => {
+    test('TOPARE-2: the Reminders list', (t) => {
         const w = todoPanel(t);
         const pane = render(w, TODO);
         const rows = pane.querySelectorAll('#qt-rmd-list .qt-rmd-row');
@@ -105,7 +105,7 @@ describe('todo panel reminders', () => {
         assert.equal(collect(w).reminders, null);
     });
 
-    test('PR-3: the row mark', (t) => {
+    test('TOPARE-3: the row mark', (t) => {
         const w = todoPanel(t);
         const mark = w.qtRemindMark({ id: 'a', reminders: ['every week on Monday at 09:00 — next 2026-11-23 09:00+01:00', '1 hour before the due date'] });
         assert.match(mark, /🔔/);

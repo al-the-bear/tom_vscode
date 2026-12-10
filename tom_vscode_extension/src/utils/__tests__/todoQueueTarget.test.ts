@@ -39,13 +39,13 @@ import { nextQueuePlace, storedQueuePlace, storedQueueTarget, storedSendTarget, 
 const active = (items: Array<{ label: string; active?: boolean }>): string | undefined => items.find((i) => i.active)?.label;
 
 describe('the queue-target flow\'s picks', () => {
-    test('QT-1: the default quest', () => {
+    test('TQT-1: the default quest', () => {
         assert.equal(defaultTargetQuest('q2', 'q1', ['q1', 'q2']), 'q2');
         assert.equal(defaultTargetQuest('q3', 'q1', ['q1', 'q2']), 'q1', 'no window: the window\'s quest');
         assert.equal(defaultTargetQuest(undefined, '', ['q2']), 'q2');
     });
 
-    test('QT-2: the quest pick', () => {
+    test('TQT-2: the quest pick', () => {
         const items = questPickItems(['q2', 'q1', 'q3'], 'q1', 'q1');
         assert.deepEqual(items.map((i) => i.label), ['q1', 'q2', 'q3']);
         assert.equal(active(items), 'q1');
@@ -59,7 +59,7 @@ describe('the queue-target flow\'s picks', () => {
         assert.equal(questPickItems(['q1'], 'q1', 'q1', last)[0].label, 'q1', 'its quest has no window: no Last');
     });
 
-    test('QT-3: the run pick', () => {
+    test('TQT-3: the run pick', () => {
         const runs = [{ run: 'r2', state: 'running', detail: 'item x', pending: 2 }, { run: 'default', state: 'idle', current: true }, { run: 'r1', state: 'paused' }];
         const items = runPickItems(runs);
         assert.deepEqual(items.map((i) => i.label), ['default', 'r1', 'r2']);
@@ -72,7 +72,7 @@ describe('the queue-target flow\'s picks', () => {
         assert.equal(runStateText({ run: 'x' }), '');
     });
 
-    test('QT-4: the sessions', () => {
+    test('TQT-4: the sessions', () => {
         const names = ['default', 'default@default', 'work', 'work@r2', 'other@r2', 'default@r2', 'x@r3'];
         assert.deepEqual(runSessionCandidates(names, 'default', true), ['chat', 'work']);
         assert.deepEqual(runSessionCandidates(names, 'r2', false), ['work@r2', 'other@r2'], 'never the run\'s default session');
@@ -90,7 +90,7 @@ describe('the queue-target flow\'s picks', () => {
         assert.equal(active(sessionPickItems(['a'], 'r', { session: 'gone' })), 'a', 'a last session no longer free: the first');
     });
 
-    test('QT-5: the position pick', () => {
+    test('TQT-5: the position pick', () => {
         assert.equal(active(positionPickItems()), '$(list-ordered) End of the queue');
         assert.equal(active(positionPickItems('top')), '$(arrow-up) Top of the queue');
         assert.equal(active(positionPickItems('next')), '$(debug-step-out) Next');
@@ -101,7 +101,7 @@ describe('the queue-target flow\'s picks', () => {
         assert.deepEqual(['end', 'top', 'next'].map((p) => storedQueuePlace(p as 'end')), [undefined, 'top', 'next'], 'the end stores nothing');
     });
 
-    test('QT-6: the direct send\'s pick', () => {
+    test('TQT-6: the direct send\'s pick', () => {
         const free = [{ run: 'default', session: 'work' }, { run: 'r2', session: 'work@r2' }];
         const items = sendSessionPickItems(free);
         assert.deepEqual(items.map((i) => [i.label, i.description]), [['work', 'run default · free'], ['work@r2', 'run r2 · free']]);
@@ -112,7 +112,7 @@ describe('the queue-target flow\'s picks', () => {
         assert.equal(sendSessionPickItems(free, { run: 'r2', session: 'busy@r2' })[0].label, 'work', 'a busy last session: no Last');
     });
 
-    test('QT-7: busy sessions from queue entries', () => {
+    test('TQT-7: busy sessions from queue entries', () => {
         const busy = busySessionsOfEntries([
             { status: 'sending', session: 'a', run: 'default' },
             { status: 'chat', session: 'chat' },
@@ -125,7 +125,7 @@ describe('the queue-target flow\'s picks', () => {
         assert.deepEqual([...busy].sort(), ['a', 'chat', 'default@default', 'default@r2']);
     });
 
-    test('QT-8: texts and stored targets', () => {
+    test('TQT-8: texts and stored targets', () => {
         const t = { quest: 'q', run: 'r', position: 'end' as const };
         assert.equal(queueTargetText(t), 'q / r / queue default / end');
         assert.equal(queueTargetSentence(t), 'quest q, run r, session the queue default, at the end of the queue');

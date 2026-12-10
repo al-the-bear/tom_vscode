@@ -90,7 +90,7 @@ const asked: string[] = [];
 handler.awaitApproval = async (req: { toolName: string }) => { asked.push(req.toolName); return true; };
 
 describe('external MCP tools in the tool loop', () => {
-    test('EM-1: Local LLM calls the server\'s tools', async () => {
+    test('EMT-1: Local LLM calls the server\'s tools', async () => {
         const result = await AnthropicHandler.instance.sendMessage({
             userText: 'use the fixture',
             profile: { id: 'p', name: 'p', systemPrompt: 'Base.', toolApprovalMode: 'always' },
@@ -109,7 +109,7 @@ describe('external MCP tools in the tool loop', () => {
         assert.deepEqual(asked, ['mcp__fixture__write_note'], 'only the writer asked for approval');
     });
 
-    test('EM-2: which sends get them', () => {
+    test('EMT-2: which sends get them', () => {
         const src = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'src', 'handlers', 'anthropic-handler.ts'), 'utf8');
         const send = src.slice(src.indexOf('    async sendMessage(options: AnthropicSendOptions)'));
         assert.ok(send.indexOf('await this.withExternalMcpTools(options)') < send.indexOf('options = withToolPlan(options)'), 'before the tool plan');

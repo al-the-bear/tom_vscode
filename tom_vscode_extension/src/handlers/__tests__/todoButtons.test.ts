@@ -70,7 +70,7 @@ function editorExtras() {
 describe('todo detail: Send and Queue buttons', () => {
     after(() => { fs.rmSync(ws, { recursive: true, force: true }); });
 
-    test('TB-1: the template a todo gets', () => {
+    test('TOBU-1: the template a todo gets', () => {
         assert.equal(todoButtonTemplateUse({ user_action: true }), 'userAction');
         assert.equal(todoButtonTemplateUse({}), 'other');
         assert.equal(todoButtonTemplateId(undefined, 'userAction'), 'guide-user-action');
@@ -82,7 +82,7 @@ describe('todo detail: Send and Queue buttons', () => {
         assert.deepEqual([...TODO_BUTTON_TEMPLATE_USES], ['userAction', 'other']);
     });
 
-    test('TB-2: the buttons in the detail', (t) => {
+    test('TOBU-2: the buttons in the detail', (t) => {
         const dom = new JSDOM(`<body>${media('questTodoPanel', 'fragment.html')}</body>`, { runScripts: 'outside-only' });
         const w = dom.window as Json;
         t.after(() => w.close());
@@ -107,7 +107,7 @@ describe('todo detail: Send and Queue buttons', () => {
         assert.equal(w.document.querySelectorAll('#qt-detail-pane .qt-todo-btn').length, 0, 'not on the new-todo form');
     });
 
-    test('TB-3: the host', () => {
+    test('TOBU-3: the host', () => {
         const host = fs.readFileSync(path.join(EXT, 'src', 'handlers', 'questTodoPanel-handler.ts'), 'utf-8');
         const cases = host.slice(host.indexOf("case 'qtGuideUserAction':"), host.indexOf("case 'qtOpenMarkdownPreview':"));
         assert.match(cases, /case 'qtGuideUserAction':\s*case 'qtTodoButton':/);
@@ -121,7 +121,7 @@ describe('todo detail: Send and Queue buttons', () => {
         assert.doesNotMatch(run, /_queueSendTarget/, 'never the queue\'s transport');
     });
 
-    test('TB-4: the Configuration editor section', () => {
+    test('TOBU-4: the Configuration editor section', () => {
         writeConfig({ other: 'mine' });
         const extras = editorExtras();
         for (const use of TODO_BUTTON_TEMPLATE_USES) {
@@ -135,7 +135,7 @@ describe('todo detail: Send and Queue buttons', () => {
         assert.match(extras.actions.todoButtons[1].title ?? '', /default: Execute TODO/);
     });
 
-    test('TB-5: the host writes and opens the editor', async () => {
+    test('TOBU-5: the host writes and opens the editor', async () => {
         writeConfig({ userAction: 'mine' });
         const tc = TomAiConfiguration.instance;
         tc.reload();
@@ -153,7 +153,7 @@ describe('todo detail: Send and Queue buttons', () => {
         ]);
     });
 
-    test('TB-6: schema and config type', () => {
+    test('TOBU-6: schema and config type', () => {
         const schema = JSON.parse(fs.readFileSync(path.join(EXT, 'src', 'config', 'tom_vscode_extension.schema.json'), 'utf8'));
         const props = schema.properties.anthropic.properties.todoButtonTemplates;
         assert.deepEqual(Object.keys(props.properties), ['userAction', 'other']);

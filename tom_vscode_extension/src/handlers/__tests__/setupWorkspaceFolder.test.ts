@@ -123,7 +123,7 @@ function scriptedUi(folder: string | undefined, o: { proceed?: boolean; existing
 }
 
 describe('Setup New Workspace Folder', () => {
-    test('SW-1: an empty folder', async () => {
+    test('SWF-1: an empty folder', async () => {
         const ext = fakeExtension({ ...TEMPLATE, [INTRO]: '{}' });
         const target = dir('empty');
         const ui = scriptedUi(target, { open: 'intro' });
@@ -141,7 +141,7 @@ describe('Setup New Workspace Folder', () => {
         assert.deepEqual(opened[0][2], { forceNewWindow: true });
     });
 
-    test('SW-2: a non-empty folder', async () => {
+    test('SWF-2: a non-empty folder', async () => {
         const ext = fakeExtension(TEMPLATE);
         const seed = (): string => {
             const t = dir('full');
@@ -189,7 +189,7 @@ describe('Setup New Workspace Folder', () => {
         assert.deepEqual(ui.log.slice(-1), ['report']);
     });
 
-    test('SW-3: the template missing or unreadable', async () => {
+    test('SWF-3: the template missing or unreadable', async () => {
         let ui = scriptedUi(dir('x'));
         const missing = await runSetupWorkspaceFolder(fakeExtension(undefined), ui);
         assert.equal(missing.status, 'missingTemplate');
@@ -201,7 +201,7 @@ describe('Setup New Workspace Folder', () => {
         assert.equal(ui.log.length, 1);
     });
 
-    test('SW-4: what to open', async () => {
+    test('SWF-4: what to open', async () => {
         const withIntro = fakeExtension({ ...TEMPLATE, [INTRO]: '{}' });
         let before = openFolderCalls().length;
         const folderTarget = dir('open');
@@ -220,7 +220,7 @@ describe('Setup New Workspace Folder', () => {
         assert.equal(openFolderCalls().length, before);
     });
 
-    test('SW-5: VS Code\'s dialogs', async (t) => {
+    test('SWF-5: VS Code\'s dialogs', async (t) => {
         const ext = fakeExtension({ ...TEMPLATE, [INTRO]: '{}' });
         const target = dir('vscode');
         fs.writeFileSync(path.join(target, 'CLAUDE.md'), 'mine');
@@ -299,7 +299,7 @@ describe('Setup New Workspace Folder', () => {
         assert.equal(dialogs[0]?.kind, 'open', 'the command runs the setup');
     });
 
-    test('SW-6: the buttons', async (t) => {
+    test('SWF-6: the buttons', async (t) => {
         // The placeholder page.
         const html = fs.readFileSync(path.join(EXT, 'media', 'minimalMode', 'index.html'), 'utf8');
         const dom = new JSDOM(html.replace(/<script[^>]*><\/script>/g, ''), { runScripts: 'outside-only' });
@@ -356,7 +356,7 @@ describe('Setup New Workspace Folder', () => {
         assert.equal(createRuns(), createBefore + 1, 'the Status Page runs Create New Quest');
     });
 
-    test('SW-7: entries that are no file or would land outside', async () => {
+    test('SWF-7: entries that are no file or would land outside', async () => {
         const target = dir('safe');
         assert.equal(entryTarget(target, 'a/'), undefined);
         assert.equal(entryTarget(target, '../evil.md'), undefined);
@@ -373,7 +373,7 @@ describe('Setup New Workspace Folder', () => {
         assert.deepEqual(r.written, ['ok.md']);
         assert.equal(fs.existsSync(path.join(path.dirname(target), 'evil.md')), false);
     });
-    test('SW-8: the _ai merge drivers', async (t) => {
+    test('SWF-8: the _ai merge drivers', async (t) => {
         const before = process.env.GIT_CONFIG_GLOBAL;
         const cfg = path.join(SANDBOX, 'sw8.gitconfig');
         fs.writeFileSync(cfg, '');

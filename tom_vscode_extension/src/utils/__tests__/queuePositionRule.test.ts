@@ -23,7 +23,7 @@ import { confirmManualQueue, liveQueueWarning, resetQueueWarningHooks, setManual
 const it = (id: string, status: string, run?: string, extra: Partial<PositionItem> = {}): PositionItem => ({ id, status, ...(run ? { run } : {}), ...extra });
 
 describe('the queue-position rule', () => {
-    test('QP-1: queued by a running item of the same lane', () => {
+    test('QPR-1: queued by a running item of the same lane', () => {
         const items = [
             it('a', 'sending', 'r1'),
             it('a1', 'pending', 'r1', { queuedByItem: 'a' }),
@@ -38,19 +38,19 @@ describe('the queue-position rule', () => {
         assert.equal(queueInsertIndex([it('a', 'sent', 'r1'), it('x', 'pending', 'r1')], it('new', 'staged', 'r1', { queuedByItem: 'a' })), -1, 'not running: the end');
     });
 
-    test('QP-2: a message at the front of its lane', () => {
+    test('QPR-2: a message at the front of its lane', () => {
         const items = [it('s', 'sent', 'r1'), it('o', 'pending', 'r2'), it('a', 'sending', 'r1'), it('p', 'pending', 'r1'), it('q', 'staged', 'r1')];
         assert.equal(queueInsertIndex(items, it('msg', 'pending', 'r1'), { message: true }), 3, 'before the first item not yet sent');
         assert.equal(queueInsertIndex([it('s', 'sent', 'r1')], it('msg', 'pending', 'r1'), { message: true }), -1);
     });
 
-    test('QP-3: a done notification after its item', () => {
+    test('QPR-3: a done notification after its item', () => {
         const items = [it('a', 'sent'), it('n1', 'pending', undefined, { notificationOf: 'a' }), it('b', 'pending')];
         assert.equal(queueInsertIndex(items, it('n2', 'pending', undefined, { notificationOf: 'a' })), 2);
         assert.equal(queueInsertIndex(items, it('n3', 'pending', undefined, { notificationOf: 'gone' })), -1);
     });
 
-    test('QP-4: the end; a Proceed before its marker', () => {
+    test('QPR-4: the end; a Proceed before its marker', () => {
         const items = [it('a', 'sending', 'r1'), it('b', 'pending', 'r1')];
         assert.equal(queueInsertIndex(items, it('m', 'pending', 'r1', { processMove: { to: 'next' }, queuedByItem: 'a' })), -1, 'a marker goes to the end');
         assert.equal(queueInsertIndex(items, it('c', 'pending', 'r1')), -1);

@@ -95,7 +95,7 @@ function page(state: ProductManagementState): { w: Json; posted: Json[] } {
 }
 
 describe('PRODUCT MANAGEMENT', () => {
-    test('PM-1: the page', async () => {
+    test('PRMA-1: the page', async () => {
         const products = await questProductInfos(deps, 'qa');
         const blocked = { ...products[0], ref: 'busy@qa', name: 'Busy', removable: false, notRemovable: 'It cannot be removed: it has releases (1.0.0).' };
         const state: ProductManagementState = { quest: 'qa', quests: ['qa', 'qb'], products: [{ ...products[0], removable: true }, blocked], selected: 'uam@qa', commands: { todos: false, releasePlanning: false, startRelease: true } };
@@ -134,7 +134,7 @@ describe('PRODUCT MANAGEMENT', () => {
         empty.w.close();
     });
 
-    test('PM-2: New product…', async () => {
+    test('PRMA-2: New product…', async () => {
         const dialog = scripted(['web_app', 'Web app', 'The web front end.', ['web', 'core'], 'new', 'repo/pkgs/web_app_specs']);
         const r = await newProductFlow(deps, dialog, 'qa');
         assert.equal(r.error, undefined);
@@ -153,7 +153,7 @@ describe('PRODUCT MANAGEMENT', () => {
         assert.match(again.asked[0].problem, /has a product "uam" already/);
     });
 
-    test('PM-3: Edit and Projects…', async () => {
+    test('PRMA-3: Edit and Projects…', async () => {
         const [, info] = (await questProductInfos(deps, 'qa'));
         assert.equal(info.ref, 'web_app@qa');
         const edit = await editProductFlow(deps, scripted(['Web application', '', 'repo/pkgs/web_app_specs']), info);
@@ -167,7 +167,7 @@ describe('PRODUCT MANAGEMENT', () => {
             { id: 'web_app', name: 'Web application', folder: 'repo/pkgs/web_app_specs', projects: ['core'] });
     });
 
-    test('PM-4: Move, Remove and Restore', async () => {
+    test('PRMA-4: Move, Remove and Restore', async () => {
         const infos = await questProductInfos(deps, 'qa');
         const uam = infos.find((p) => p.id === 'uam')!;
         const refused = await removeFlow(deps, scripted([]), uam);
@@ -191,7 +191,7 @@ describe('PRODUCT MANAGEMENT', () => {
         assert.ok(readQuestProducts(QUESTS, 'qb').some((p) => p.id === 'uam'));
     });
 
-    test('PM-5: the manifest and the registration', () => {
+    test('PRMA-5: the manifest and the registration', () => {
         const pkg = JSON.parse(fs.readFileSync(path.join(EXT, 'package.json'), 'utf8'));
         assert.deepEqual(pkg.contributes.views['tomAi-management-sidebar'].map((v: Json) => [v.id, v.name, v.type]),
             [['tomAi.questManagement', 'QUEST MANAGEMENT', 'webview'], ['tomAi.productManagement', 'PRODUCT MANAGEMENT', 'webview']]);

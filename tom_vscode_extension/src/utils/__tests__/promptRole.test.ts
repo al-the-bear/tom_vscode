@@ -14,7 +14,7 @@ import assert from 'node:assert/strict';
 import { effectivePromptRole, RoleOverrides, rolesShownInChatVariable } from '../promptRole.js';
 
 describe('prompt role', () => {
-    test('PR-1: the order', () => {
+    test('PRRO-1: the order', () => {
         const all = { queued: { todoRole: 'a', itemRole: 'b', runDefaultRole: 'd' }, stepRole: 'c', chatRole: 'e' };
         assert.deepEqual(effectivePromptRole(all), { role: 'a', from: 'todo' });
         assert.deepEqual(effectivePromptRole({ ...all, queued: { itemRole: 'b', runDefaultRole: 'd' } }), { role: 'b', from: 'item' });
@@ -25,11 +25,11 @@ describe('prompt role', () => {
         assert.deepEqual(effectivePromptRole({ queued: { todoRole: '  ' }, stepRole: 'c' }), { role: 'c', from: 'step' });
     });
 
-    test('PR-2: what the chat variable shows', () => {
+    test('PRRO-2: what the chat variable shows', () => {
         assert.deepEqual(['todo', 'item', 'step', 'runDefault', 'chat', 'none'].map((f) => rolesShownInChatVariable(f as never)), [true, true, false, true, false, false]);
     });
 
-    test('PR-3: holds and releases', () => {
+    test('PRRO-3: holds and releases', () => {
         let value = 'base';
         const writes: string[] = [];
         const r = new RoleOverrides(() => value, (v) => { value = v; writes.push(v); });
@@ -54,7 +54,7 @@ describe('prompt role', () => {
         assert.deepEqual(writes, [], 'nothing written when the held role is the value already');
     });
 
-    test('PR-4: a value changed by someone else is kept', () => {
+    test('PRRO-4: a value changed by someone else is kept', () => {
         let value = 'base';
         const r = new RoleOverrides(() => value, (v) => { value = v; });
         r.hold('i1', 'a');

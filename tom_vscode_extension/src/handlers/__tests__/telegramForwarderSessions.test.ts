@@ -39,7 +39,7 @@ function turn(w: LiveTrailWriter, prompt: string, answer: string): void {
 }
 
 describe('Telegram forwarder: every session', () => {
-    test('TF-1: this quest, any session', async () => {
+    test('TEFOSE-1: this quest, any session', async () => {
         const quest = newQuest();
         const { sent, forwarder } = setup(quest);
         try {
@@ -51,7 +51,7 @@ describe('Telegram forwarder: every session', () => {
         } finally { forwarder.stop(); }
     });
 
-    test('TF-2: the prefix from the second session on', async () => {
+    test('TEFOSE-2: the prefix from the second session on', async () => {
         const quest = newQuest();
         const { sent, forwarder } = setup(quest);
         try {
@@ -71,7 +71,7 @@ describe('Telegram forwarder: every session', () => {
         } finally { forwarder.stop(); }
     });
 
-    test('TF-3: interleaved sessions keep their own final answer', async () => {
+    test('TEFOSE-3: interleaved sessions keep their own final answer', async () => {
         const quest = newQuest();
         const { sent, forwarder } = setup(quest);
         forwarder.setListening(false);
@@ -90,7 +90,7 @@ describe('Telegram forwarder: every session', () => {
         } finally { forwarder.stop(); }
     });
 
-    test('TF-4: the status names the session', () => {
+    test('TEFOSE-4: the status names the session', () => {
         const quest = newQuest();
         const { forwarder } = setup(quest);
         try {

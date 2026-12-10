@@ -66,7 +66,7 @@ async function sdkOptionsFor(model: string, profile: Record<string, unknown>): P
 }
 
 describe('Agent SDK: the profile thinking reaches the SDK', () => {
-    test('ST-1: a budget model gets the budget', async () => {
+    test('AST-1: a budget model gets the budget', async () => {
         assert.deepEqual((await sdkOptionsFor('claude-haiku-4-5', { thinking: 'adaptive' })).thinking,
             { type: 'enabled', budgetTokens: 8192 }, 'the default budget, as on direct');
         assert.deepEqual((await sdkOptionsFor('claude-haiku-4-5', { thinking: 'adaptive', legacyThinkingBudgetTokens: 16000 })).thinking,
@@ -75,20 +75,20 @@ describe('Agent SDK: the profile thinking reaches the SDK', () => {
             { type: 'enabled', budgetTokens: 4096 }, 'the older key is read too');
     });
 
-    test('ST-2: an adaptive model thinks adaptively, with the effort', async () => {
+    test('AST-2: an adaptive model thinks adaptively, with the effort', async () => {
         const opts = await sdkOptionsFor('claude-opus-4-8', { thinking: 'adaptive', effort: 'high' });
         assert.deepEqual(opts.thinking, { type: 'adaptive' });
         assert.equal(opts.effort, 'high');
     });
 
-    test('ST-3: off, and the default', async () => {
+    test('AST-3: off, and the default', async () => {
         assert.deepEqual((await sdkOptionsFor('claude-opus-4-8', { thinking: 'off' })).thinking, { type: 'disabled' });
         const none = await sdkOptionsFor('claude-opus-4-8', {});
         assert.equal('thinking' in none, false, 'no thinking key on the profile: no option, the model decides');
         assert.equal('effort' in none, false);
     });
 
-    test('ST-4: the handler wires the profile and the model in', () => {
+    test('AST-4: the handler wires the profile and the model in', () => {
         const src = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'src', 'handlers', 'anthropic-handler.ts'), 'utf8');
         assert.match(src, /thinkingOptions: agentSdkThinkingOptions\(configuration\.model, profileThinkingSettings\(profile/);
     });

@@ -28,7 +28,7 @@ const ENTRIES = [
 ];
 
 describe('a walk\'s answers from the trail', () => {
-    test('RT-1: the walk prefix', () => {
+    test('RAFT-1: the walk prefix', () => {
         assert.equal(walkPrefixOf({ repeatCount: 'ccparity_g_workbench-*' }), 'ccparity_g_workbench-');
         assert.equal(walkPrefixOf({ repeatCount: ' vscimpb* ' }), 'vscimpb');
         assert.equal(walkPrefixOf({ repeatCount: 3 }), undefined);
@@ -36,7 +36,7 @@ describe('a walk\'s answers from the trail', () => {
         assert.equal(walkPrefixOf({ repeatCount: '*' }), undefined);
     });
 
-    test('RT-2: the answers of the walk', () => {
+    test('RAFT-2: the answers of the walk', () => {
         const got = repetitionAnswersFromTrail(ENTRIES, 'q1', 'wb-', extractTodoRefsFromVariables, parseTodoRef);
         assert.deepEqual(got.map((a) => [a.key, a.text]), [
             ['wb-1_akds-one', 'wb-1'], ['wb-2_akds-two', 'again wb-2'], ['wb-10_akds-ten', 'wb-10'],
@@ -44,7 +44,7 @@ describe('a walk\'s answers from the trail', () => {
         assert.equal(got[1].at, '2026-11-10T07:30:00.000Z');
     });
 
-    test('RT-3: until', () => {
+    test('RAFT-3: until', () => {
         const got = repetitionAnswersFromTrail(ENTRIES, 'q1', 'wb-', extractTodoRefsFromVariables, parseTodoRef, '2026-11-10T07:15:00.000Z');
         assert.deepEqual(got.map((a) => [a.key, a.text]), [['wb-1_akds-one', 'wb-1'], ['wb-2_akds-two', 'first of wb-2']]);
     });

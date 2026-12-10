@@ -99,7 +99,7 @@ function builder(quest: string, over: Partial<QuestHistoryBuildOptions> = {}): {
 }
 
 describe('the quest history', () => {
-    test('QH-1: the consolidated trail', () => {
+    test('QUHI-1: the consolidated trail', () => {
         const quest = sandbox();
         appendHostTrailTurn(quest, turn('a1', 'mbp', at(25, 1)), 2000);
         appendHostTrailTurn(quest, turn('a2', 'mbp', at(25, 5)), 2000);
@@ -113,7 +113,7 @@ describe('the quest history', () => {
         assert.deepEqual(tie.map((t) => t.id), ['x1', 'y1']);
     });
 
-    test('QH-2: archived todos — the fields, their order, and the order with the turns', () => {
+    test('QUHI-2: archived todos — the fields, their order, and the order with the turns', () => {
         const quest = sandbox();
         const longNotes = Array.from({ length: 400 }, (_, i) => `line ${i} of the notes`).join(' ');
         writeArchive(quest, [
@@ -171,7 +171,7 @@ describe('the quest history', () => {
         assert.deepEqual(inputs.map((x) => (x.kind === 'turn' ? x.turn.id : x.todo.id)), ['a', 't1', 'b', 't2', 'c']);
     });
 
-    test('QH-3: the watermark, and the next build takes only what is new', async () => {
+    test('QUHI-3: the watermark, and the next build takes only what is new', async () => {
         const quest = sandbox();
         appendHostTrailTurn(quest, turn('a1', 'mbp', at(25, 1)), 2000);
         appendHostTrailTurn(quest, turn('b1', 'bomber', at(25, 2)), 2000);
@@ -215,7 +215,7 @@ describe('the quest history', () => {
         assert.equal(readHistoryWatermark(quest2)?.hosts.mbp, at(25, 5));
     });
 
-    test('QH-4: a failing compaction call stops the build', async () => {
+    test('QUHI-4: a failing compaction call stops the build', async () => {
         const quest = sandbox();
         for (let i = 1; i <= 4; i++) { appendHostTrailTurn(quest, turn(`x${i}`, 'mbp', at(25, i)), 2000); }
         let n = 0;
@@ -230,7 +230,7 @@ describe('the quest history', () => {
         assert.equal(b.extractions.length, 1, 'only the folded chunk was extracted');
     });
 
-    test('QH-5: the old per-session history is read until the quest history exists', () => {
+    test('QUHI-5: the old per-session history is read until the quest history exists', () => {
         const quest = sandbox();
         const old = path.join(quest, 'history', 'sessions', 'chat');
         fs.mkdirSync(old, { recursive: true });
@@ -241,7 +241,7 @@ describe('the quest history', () => {
         assert.deepEqual(loadQuestHistoryBlocks(quest, old).map((b) => b.body), ['quest history']);
     });
 
-    test('QH-6: the first build deletes the old compacted_history.md files once', async () => {
+    test('QUHI-6: the first build deletes the old compacted_history.md files once', async () => {
         const quest = sandbox();
         const oldFiles = ['history/sessions/chat', 'history/sessions/default@default', 'history/mbp/sessions/work'].map((rel) => {
             const dir = path.join(quest, rel);
@@ -270,7 +270,7 @@ describe('the quest history', () => {
         assert.ok(fs.existsSync(oldFiles[0]));
     });
 
-    test('QH-7: extraction reads the consolidated turns, per session', async () => {
+    test('QUHI-7: extraction reads the consolidated turns, per session', async () => {
         const quest = sandbox();
         appendHostTrailTurn(quest, turn('a1', 'mbp', at(25, 1), 'chat'), 2000);
         appendHostTrailTurn(quest, turn('b1', 'bomber', at(25, 2), 'work@run1'), 2000);
@@ -290,7 +290,7 @@ describe('the quest history', () => {
         assert.equal((await buildQuestHistory(none.opts)).extractions, 0);
     });
 
-    test('QH-8: the notice after a reconcile', async () => {
+    test('QUHI-8: the notice after a reconcile', async () => {
         const quest = sandbox();
         const shown: string[][] = [];
         const notifier = createHistoryRebuildNotifier({ questFolder: quest, ownHost: 'mbp', show: (hosts) => shown.push(hosts) });
@@ -323,7 +323,7 @@ describe('the quest history', () => {
         assert.match(src('extension.ts'), /registerHistoryRebuildNotice\(context\);/);
     });
 
-    test('QH-9: applyCompactionOutput and the quest history.md', async () => {
+    test('QUHI-9: applyCompactionOutput and the quest history.md', async () => {
         const prior = [{ created: '2026-01-01T00:00:00.000Z', modified: '2026-01-01T00:00:00.000Z', body: 'one' }];
         assert.equal(applyCompactionOutput(prior, '  '), prior, 'empty output: unchanged');
         const prose = applyCompactionOutput(prior, 'a prose summary', '2026-02-01T00:00:00.000Z');
@@ -344,7 +344,7 @@ describe('the quest history', () => {
         assert.ok(fs.readdirSync(path.join(quest, 'history')).some((f) => /^\d{8}_\d{6}\.history\.json$/.test(f)), 'the archive copy');
     });
 
-    test('QH-10: one build per host at a time', async () => {
+    test('QUHI-10: one build per host at a time', async () => {
         const quest = sandbox();
         appendHostTrailTurn(quest, turn('a1', 'mbp', at(25, 1)), 2000);
         const lockFile = historyBuildLockFile(quest, 'mbp');
@@ -400,7 +400,7 @@ describe('the quest history', () => {
         assert.equal(HISTORY_BUILD_LOCK_STALE_MS, 10 * 60 * 1000);
     });
 
-    test('QH-11: a build from scratch', async () => {
+    test('QUHI-11: a build from scratch', async () => {
         const quest = sandbox();
         for (let i = 1; i <= 3; i++) { appendHostTrailTurn(quest, turn(`x${i}`, 'mbp', at(25, i)), 2000); }
         appendHostTrailTurn(quest, turn('y1', 'bomber', at(25, 4)), 2000);

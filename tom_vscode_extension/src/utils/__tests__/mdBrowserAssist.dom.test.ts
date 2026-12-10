@@ -71,7 +71,7 @@ const edits = (posted: Array<Record<string, unknown>>) => posted.filter((m) => m
     .map((m) => ({ startLine: m.startLine, endLine: m.endLine, expected: m.expected, replacement: m.replacement }));
 
 describe('MD Browser: Grill me, Explain in detail, proposed answers', () => {
-    test('GE-1: the buttons on open questions', (t) => {
+    test('MBA-1: the buttons on open questions', (t) => {
         const { window } = setup(t);
         const answerButtons = $(window, '.mdb-answer-btn');
         assert.equal(answerButtons.length, 4, 'every Answer marker has its answer button');
@@ -82,7 +82,7 @@ describe('MD Browser: Grill me, Explain in detail, proposed answers', () => {
         assert.equal(first.nextElementSibling.nextElementSibling.dataset.assist, 'explainInDetail');
     });
 
-    test('GE-2: a click asks the host', (t) => {
+    test('MBA-2: a click asks the host', (t) => {
         const { window, posted } = setup(t);
         $(window, '.mdb-assist-grillMe')[0].click();
         $(window, '.mdb-assist-explainInDetail')[1].click();
@@ -93,7 +93,7 @@ describe('MD Browser: Grill me, Explain in detail, proposed answers', () => {
         assert.ok($(window, '.mdb-assist-grillMe')[0].classList.contains('mdb-assist-started'));
     });
 
-    test('GE-3: Accept, Edit, Discard', (t) => {
+    test('MBA-3: Accept, Edit, Discard', (t) => {
         const { window, posted } = setup(t);
         const strong = $(window, 'strong').find((s) => s.textContent.trim() === 'Proposed answer');
         const buttons = [strong.nextElementSibling, strong.nextElementSibling.nextElementSibling, strong.nextElementSibling.nextElementSibling.nextElementSibling];

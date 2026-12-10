@@ -91,7 +91,7 @@ function vsixFile(platform = 'darwin-arm64'): string {
 const PLATFORMS = (_file: string, platform: string) => [{ platform, carried: ['tom_bs', 'tomspecs'], stamps: { tom_bs: '2026-11-11T17:23:07Z from 4113c17' }, tools: ['buildkit'] }];
 
 describe('the VSIX as a release', () => {
-    test('VR-1: precheck', () => {
+    test('VSRE-1: precheck', () => {
         const { clone } = repoPair();
         const ok = release.precheck({ repoDir: clone, run: realRun });
         assert.deepEqual(ok, { ok: true, commit: git(clone, 'rev-parse', 'HEAD') });
@@ -111,7 +111,7 @@ describe('the VSIX as a release', () => {
         assert.equal(release.parsePrecheck('').ok, false);
     });
 
-    test('VR-2: create, then upload; the README', () => {
+    test('VSRE-2: create, then upload; the README', () => {
         const tom = repoPair();
         const bins = repoPair();
         const commit = git(tom.clone, 'rev-parse', 'HEAD');
@@ -145,7 +145,7 @@ describe('the VSIX as a release', () => {
         assert.match(Buffer.from(content, 'base64').toString('utf8'), /# Tom AI VS Code extension — the latest VSIX/);
     });
 
-    test('VR-3: skipped, the VSIX left local', () => {
+    test('VSRE-3: skipped, the VSIX left local', () => {
         const tom = repoPair();
         const commit = git(tom.clone, 'rev-parse', 'HEAD');
         const attempt = (opts: Record<string, unknown>, stubOpts: Record<string, boolean> = {}) => {
@@ -169,7 +169,7 @@ describe('the VSIX as a release', () => {
         assert.match(attempt({}, { canPush: false }), /gh has no login that may push to al-the-bear\/tom_binaries[\s\S]*Run `gh auth login`/);
     });
 
-    test('VR-4: a single-platform run', () => {
+    test('VSRE-4: a single-platform run', () => {
         const tom = repoPair();
         const bins = repoPair();
         const commit = git(tom.clone, 'rev-parse', 'HEAD');
@@ -190,7 +190,7 @@ describe('the VSIX as a release', () => {
         assert.doesNotMatch(r.text, /Also in the release[\s\S]*tom-ai-extension-linux-x64\.vsix\]/, 'the replaced asset is not listed twice');
     });
 
-    test('VR-5: the scripts', () => {
+    test('VSRE-5: the scripts', () => {
         const read = (f: string): string => fs.readFileSync(path.join(EXT, f), 'utf8');
         const all = read('create_all_vsix.sh');
         assert.match(all, /--no-release\) NO_RELEASE=1/);
@@ -214,7 +214,7 @@ describe('the VSIX as a release', () => {
         assert.match(read('scripts/install_summary.sh'), /tom_release_publish\(\) \{[\s\S]*node scripts\/vsix-release\.cjs "\$\{args\[@\]\}" \) \|\| true/, 'the step never fails the script');
     });
 
-    test('VR-6: one VSIX per platform', () => {
+    test('VSRE-6: one VSIX per platform', () => {
         const tom = repoPair();
         const bins = repoPair();
         const commit = git(tom.clone, 'rev-parse', 'HEAD');

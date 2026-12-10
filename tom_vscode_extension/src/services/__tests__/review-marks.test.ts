@@ -31,7 +31,7 @@ const TEXT = 'The system {++ must ++}{-- should --} keep {~~ two ~> three ~~} co
     + '{== Orders ==}{>> how long? <<} are kept{>> check with OPS <<}.';
 
 describe('review marks', () => {
-    test('RM-1: one change mark', () => {
+    test('REMA-1: one change mark', () => {
         const accepted = decideMark(TEXT, { markup: '{~~ two ~> three ~~}', occurrence: 0, decision: 'accept' });
         assert.deepEqual(accepted, { ok: true, text: TEXT.replace('{~~ two ~> three ~~}', 'three') });
         const rejected = decideMark(TEXT, { markup: '{++ must ++}', occurrence: 0, decision: 'reject' });
@@ -41,20 +41,20 @@ describe('review marks', () => {
         assert.match(deletion.ok ? deletion.text : '', /^The system {\+\+ must \+\+} keep/);
     });
 
-    test('RM-2: the occurrence', () => {
+    test('REMA-2: the occurrence', () => {
         const text = 'A {++ x ++} and B {++ x ++} end.';
         const second = decideMark(text, { markup: '{++ x ++}', occurrence: 1, decision: 'reject' });
         assert.deepEqual(second, { ok: true, text: 'A {++ x ++} and B end.' });
     });
 
-    test('RM-3: removing inline comments', () => {
+    test('REMA-3: removing inline comments', () => {
         const highlight = decideMark(TEXT, { markup: '{== Orders ==}{>> how long? <<}', occurrence: 0, decision: 'accept' });
         assert.match(highlight.ok ? highlight.text : '', /copies\. Orders are kept/, 'the commented text stays');
         const lone = decideMark(TEXT, { markup: '{>> check with OPS <<}', occurrence: 0, decision: 'accept' });
         assert.match(lone.ok ? lone.text : '', /are kept\.$/, 'a lone comment goes, no space before the full stop');
     });
 
-    test('RM-4: all changes at once', () => {
+    test('REMA-4: all changes at once', () => {
         const text = `${TEXT}\n\n\`\`\`\n{++ code ++}\n\`\`\`\n\nLast {-- old --} line.`;
         const accepted = decideAllChanges(text, 'accept');
         assert.equal(accepted.decided, 4);
@@ -67,14 +67,14 @@ describe('review marks', () => {
         assert.deepEqual(decideAllChanges('no marks', 'accept'), { text: 'no marks', decided: 0 });
     });
 
-    test('RM-5: an unknown mark', () => {
+    test('REMA-5: an unknown mark', () => {
         const r = decideMark(TEXT, { markup: '{++ nope ++}', occurrence: 0, decision: 'accept' });
         assert.equal(r.ok, false);
         assert.match(r.ok ? '' : r.reason, /not in the text/);
         assert.equal(decideMark(TEXT, { markup: '{++ must ++}', occurrence: 1, decision: 'accept' }).ok, false, 'only one such mark');
     });
 
-    test('RM-6: in a file', () => {
+    test('REMA-6: in a file', () => {
         const file = ['# T', '', 'Keep {++ two ++} copies{>> why? <<}.', '', 'End.'].join('\n');
         const edit = { startLine: 2, endLine: 3, expected: 'Keep {++ two ++} copies{>> why? <<}.' };
         assert.deepEqual(reviewMarkEdit(file, { ...edit, markup: '{++ two ++}', occurrence: 0, decision: 'accept' }),
@@ -86,7 +86,7 @@ describe('review marks', () => {
         assert.match(stale.ok ? '' : stale.reason, /changed since/);
     });
 
-    test('RM-7: comment a change', () => {
+    test('REMA-7: comment a change', () => {
         const text = 'Expire after {~~ 30 ~> 15 ~~} minutes{++ on shared devices ++}.';
         const since = new Date();
         const done = commentMark(text, { markup: '{~~ 30 ~> 15 ~~}', occurrence: 0, op: 'comment', comment: '  why shorter?  ' });
@@ -104,7 +104,7 @@ describe('review marks', () => {
         assert.equal(notChange.ok, false);
     });
 
-    test('RM-8: edit an inline comment', () => {
+    test('REMA-8: edit an inline comment', () => {
         const since = new Date();
         const lone = commentMark('A {>> note <<} b.', { markup: '{>> note <<}', occurrence: 0, op: 'edit', comment: 'better note' });
         assert.equal(lone.ok, true);
@@ -117,7 +117,7 @@ describe('review marks', () => {
         assert.equal(commentMark('{++ x ++} y', { markup: '{++ x ++}', occurrence: 0, op: 'edit', comment: 'z' }).ok, false, 'no comment to edit');
     });
 
-    test('RM-9: deciding a commented change, and in a file', () => {
+    test('REMA-9: deciding a commented change, and in a file', () => {
         const withComment = 'after {~~ 30 ~> 15 ~~}{>> [~~ 30 ~> 15 ~~] why shorter? <<} minutes';
         const accepted = decideMark(withComment, { markup: '{~~ 30 ~> 15 ~~}', occurrence: 0, decision: 'accept' });
         assert.match(accepted.ok ? accepted.text : '', /^after 15\{>> \[~~ 30 ~> 15 ~~ \| accepted\] why shorter\? <<\} minutes$/);

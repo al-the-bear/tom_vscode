@@ -21,7 +21,7 @@ import { doneNotificationMetaFromYaml, doneNotificationMetaToYaml } from '../don
 import { fillTodoPlaceholders } from '../todoOnDoneRun';
 
 describe('the todo done notification', () => {
-    test('TN-1: the template', () => {
+    test('TODONO-1: the template', () => {
         assert.equal(todoDoneNotificationTemplate(undefined), undefined);
         assert.equal(todoDoneNotificationTemplate({ todoPanel: { doneNotificationTemplate: '  ' } }), undefined, 'empty: none');
         assert.equal(todoDoneNotificationTemplate({ todoPanel: { doneNotificationTemplate: 'Mine ${todoId}' } }), 'Mine ${todoId}');
@@ -30,14 +30,14 @@ describe('the todo done notification', () => {
         assert.doesNotMatch(filled, /\$\{/, 'every listed placeholder is filled');
     });
 
-    test('TN-2: the panel box', () => {
+    test('TODONO-2: the panel box', () => {
         assert.equal(todoPanelDoneNotificationOn(undefined), false, 'unset: off');
         assert.equal(todoPanelDoneNotificationOn(false), false);
         assert.equal(todoPanelDoneNotificationOn(true), true);
         assert.equal(todoPanelDoneNotificationOn(true, false), false, 'no template: disabled');
     });
 
-    test('TN-3: queuedBy', () => {
+    test('TODONO-3: queuedBy', () => {
         assert.deepEqual(queuedByFrom({ quest: 'q', run: 'chg1', session: 'work' }), { quest: 'q', run: 'chg1', session: 'work' });
         assert.deepEqual(queuedByFrom({ quest: 'q' }), { quest: 'q', run: 'default' });
         assert.equal(queuedByFrom({ run: 'x' }), undefined);
@@ -51,7 +51,7 @@ describe('the todo done notification', () => {
         assert.equal(queuedByLine({ quest: 'q', run: 'r' }), 'q / r / queue default');
     });
 
-    test('TN-4: the migration', () => {
+    test('TODONO-4: the migration', () => {
         const legacy = doneNotificationMetaFromYaml({ 'done-notification': { prompt: 'Todo ${todoId} (${todoTitle}) is ${itemOutcome}.', todo: true, quest: 'r' } });
         assert.equal(legacy.doneNotificationPrompt, undefined, 'the old default prompt is gone');
         assert.equal(legacy.doneNotificationQuest, undefined);

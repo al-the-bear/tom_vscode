@@ -66,7 +66,7 @@ describe('TomAiConfiguration follows hand edits', () => {
         handEdit(wsConfig, JSON.stringify({ bridge: { requestTimeout: 1001 } }));
     });
 
-    test('TC-1: a hand edit of a section is seen without a reload', () => {
+    test('TACF-1: a hand edit of a section is seen without a reload', () => {
         const c = cfg();
         assert.equal(c.getBridge().requestTimeout, 1001);
         handEdit(wsConfig, JSON.stringify({ bridge: { requestTimeout: 1002 }, todo: { defaultColumns: ['x'] } }));
@@ -74,7 +74,7 @@ describe('TomAiConfiguration follows hand edits', () => {
         assert.deepEqual(c.getSection<Record<string, unknown>>('todo')?.defaultColumns, ['x']);
     });
 
-    test('TC-2: an unchanged file is not read again', (t) => {
+    test('TACF-2: an unchanged file is not read again', (t) => {
         const c = cfg();
         c.getBridge();
         const read = t.mock.method(FsUtils, 'safeReadFile');
@@ -85,7 +85,7 @@ describe('TomAiConfiguration follows hand edits', () => {
         assert.equal(read.mock.callCount(), 1, 'one read for the one change');
     });
 
-    test('TC-3: a file that disappears or appears', () => {
+    test('TACF-3: a file that disappears or appears', () => {
         const c = cfg();
         assert.equal(c.getBridge().requestTimeout, 1001);
         fs.rmSync(wsConfig);
@@ -94,7 +94,7 @@ describe('TomAiConfiguration follows hand edits', () => {
         assert.equal(c.getBridge().requestTimeout, 1004);
     });
 
-    test('TC-4: a save, then a hand edit', async () => {
+    test('TACF-4: a save, then a hand edit', async () => {
         const c = cfg();
         await c.saveBridge({ requestTimeout: 1005 });
         assert.equal(c.getBridge().requestTimeout, 1005);
@@ -103,7 +103,7 @@ describe('TomAiConfiguration follows hand edits', () => {
         assert.equal(c.getBridge().requestTimeout, 1006);
     });
 
-    test('TC-5: a hand edit of the user-global overlay', () => {
+    test('TACF-5: a hand edit of the user-global overlay', () => {
         const c = cfg();
         assert.equal(c.getSection('bridge') !== undefined, true);
         handEdit(userConfig, 'todo:\n  defaultColumns: [a, b]\n');
@@ -112,7 +112,7 @@ describe('TomAiConfiguration follows hand edits', () => {
         assert.equal(c.getSection('todo'), undefined, 'gone with the file');
     });
 
-    test('TC-6: an unparsable hand edit', () => {
+    test('TACF-6: an unparsable hand edit', () => {
         const c = cfg();
         handEdit(wsConfig, '{ "bridge": ');
         assert.equal(c.getBridge().requestTimeout, undefined, 'the unparsable file adds nothing; the defaults set no bridge keys');
@@ -120,7 +120,7 @@ describe('TomAiConfiguration follows hand edits', () => {
         assert.equal(c.getBridge().requestTimeout, 1007);
     });
 
-    test('TC-7: a save writes only the saved section', async () => {
+    test('TACF-7: a save writes only the saved section', async () => {
         handEdit(userConfig, 'todo:\n  defaultColumns: [mine]\n');
         handEdit(wsConfig, JSON.stringify({ bridge: { requestTimeout: 1001 }, custom: { keep: 1 } }));
         const c = cfg();
@@ -135,7 +135,7 @@ describe('TomAiConfiguration follows hand edits', () => {
         assert.deepEqual(c.getSection<{ defaultColumns?: string[] }>('todo')?.defaultColumns, ['mine'], 'the overlay still serves its section');
     });
 
-    test('TC-8: after a save, an overlay edit is still seen', async () => {
+    test('TACF-8: after a save, an overlay edit is still seen', async () => {
         handEdit(userConfig, 'todo:\n  defaultColumns: [first]\n');
         const c = cfg();
         await c.saveBridge({ requestTimeout: 1005 });
@@ -144,7 +144,7 @@ describe('TomAiConfiguration follows hand edits', () => {
         assert.equal(JSON.parse(fs.readFileSync(wsConfig, 'utf-8')).todo, undefined);
     });
 
-    test('TC-9: a save while the file does not parse is refused', async () => {
+    test('TACF-9: a save while the file does not parse is refused', async () => {
         const c = cfg();
         handEdit(wsConfig, '{ "bridge": { "requestTimeout": 1008');
         await assert.rejects(() => c.saveTrail({ raw: { enabled: false } }), /does not parse/);

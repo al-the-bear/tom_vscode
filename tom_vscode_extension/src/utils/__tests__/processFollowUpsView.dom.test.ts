@@ -54,7 +54,7 @@ function viewState(over: Record<string, unknown> = {}): Record<string, unknown> 
 }
 
 describe('follow-up processes: view and editor', () => {
-    test('FV-1: the PROCESS view', () => {
+    test('PFUV-1: the PROCESS view', () => {
         const { w } = setup('processPanel');
         try {
             send(w, viewState());
@@ -86,7 +86,7 @@ describe('follow-up processes: view and editor', () => {
         } finally { w.close(); }
     });
 
-    test('FV-2: the process editor', () => {
+    test('PFUV-2: the process editor', () => {
         const { w, posted } = setup('processEditor');
         try {
             send(w, { type: 'list', processes: [

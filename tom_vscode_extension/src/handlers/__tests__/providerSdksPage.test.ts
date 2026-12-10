@@ -69,7 +69,7 @@ function page(init: Record<string, unknown>): { w: Win; posted: Array<Record<str
 }
 
 describe('the Provider SDKs page', () => {
-    test('PP-1: the rows', () => {
+    test('PSP-1: the rows', () => {
         const host = { os: 'darwin', cpu: 'arm64' };
         const none = providerRows(MANIFEST, { formatVersion: 1, providers: {} }, [], host);
         assert.deepEqual(none.map((r) => [r.id, r.installed, r.installedLabel, r.pinnedLabel, r.packageCount, r.updateLabel]), [
@@ -91,7 +91,7 @@ describe('the Provider SDKs page', () => {
         assert.equal(updated[0].updated, true);
     });
 
-    test('PP-2: the page', (t) => {
+    test('PSP-2: the page', (t) => {
         const rows = [
             { id: 'anthropic', name: 'Anthropic', description: 'd', installed: true, installedLabel: 'sdk 1.6.0, claude-agent-sdk 0.3.319', pinnedLabel: 'sdk 0.124.0, claude-agent-sdk 0.3.282', updateLabel: 'sdk 1.7.0, claude-agent-sdk 0.4.0', updateMajor: true, packageCount: 10, updated: true },
             { id: 'other', name: 'Other', description: 'd2', installed: false, installedLabel: '', pinnedLabel: 'other-sdk 2.0.0', packageCount: 1, updated: false },
@@ -145,7 +145,7 @@ describe('the Provider SDKs page', () => {
         assert.equal(posted[0]?.type, 'ready', 'the page asked for the state');
     });
 
-    test('PP-3: the host', async () => {
+    test('PSP-3: the host', async () => {
         __setProviderSdksExtensionRootForTests(EXT);
         const panels = (): Win[] => ((stubbed.stub.window as Record<string, unknown>).__webviewPanels as Win[]).filter((p) => p.viewType === 'tomAi.providerSdks');
         const ctx = (dir: string): Win => ({ extensionPath: EXT, globalStorageUri: { fsPath: dir }, subscriptions: [] as unknown[] });
@@ -173,7 +173,7 @@ describe('the Provider SDKs page', () => {
         assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, 'providers-state.json'), 'utf8')).providers, {});
     });
 
-    test('PP-4: the Status Page and the command', async () => {
+    test('PSP-4: the Status Page and the command', async () => {
         const html = setupWorkspaceSectionHtml(['anthropic']);
         assert.match(html, /Provider SDKs — installed: anthropic/);
         assert.match(html, /data-status-action="openProviderSdks"/);

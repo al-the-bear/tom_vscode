@@ -59,7 +59,7 @@ function component(t: { after(fn: () => void): void }): Win {
 const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 5));
 
 describe('guideline picker: the component', () => {
-    test('AP-1: the resolver agrees with resolveAspects', (t) => {
+    test('ASPI-1: the resolver agrees with resolveAspects', (t) => {
         const w = component(t);
         const cases: AspectLevelChoices[] = [
             {},
@@ -84,7 +84,7 @@ describe('guideline picker: the component', () => {
         assert.equal(w.TomAspectPicker.resolveSection(CATALOGUE.sections[0], levels, 'item').from, 'item');
     });
 
-    test('AP-2: the view', (t) => {
+    test('ASPI-2: the view', (t) => {
         const w = component(t);
         const v = w.TomAspectPicker.view(CATALOGUE, { questDefault: { night: 'on' }, window: { answer: 'full' }, run: { night: 'remove' } }, 'run');
         assert.equal(v.level, 'run');
@@ -99,7 +99,7 @@ describe('guideline picker: the component', () => {
         assert.deepEqual(JSON.parse(JSON.stringify(w.TomAspectPicker.view(null, {}, 'window'))), { level: 'window', sections: [], own: false });
     });
 
-    test('AP-3: summary, hover text, button and indicator', (t) => {
+    test('ASPI-3: summary, hover text, button and indicator', (t) => {
         const w = component(t);
         const P = w.TomAspectPicker;
         const base = P.view(CATALOGUE, { questDefault: { night: 'on' } }, 'window');
@@ -125,7 +125,7 @@ describe('guideline picker: the component', () => {
         assert.match(host.firstElementChild.title, /Guidelines of this item: Answer: brief · Night: off\nChosen here: Night: off/);
     });
 
-    test('AP-4: the popup', (t) => {
+    test('ASPI-4: the popup', (t) => {
         const w = component(t);
         const P = w.TomAspectPicker;
         const anchor = w.document.getElementById('anchor');
@@ -160,7 +160,7 @@ describe('guideline picker: the component', () => {
         assert.equal(w.document.querySelectorAll('.tom-aspect-popup').length, 1, 'opening one closes the other');
     });
 
-    test('AP-5: the popup\'s choices', async (t) => {
+    test('ASPI-5: the popup\'s choices', async (t) => {
         const w = component(t);
         const P = w.TomAspectPicker;
         const anchor = w.document.getElementById('anchor');
@@ -234,7 +234,7 @@ const ASPECTS = (extra: Record<string, unknown> = {}): Record<string, unknown> =
 const chosen = (posted: Array<Record<string, unknown>>): Array<Record<string, unknown>> => posted.filter((m) => m.type === 'aspectChoose' || m.type === 'aspectQuestDefault' || m.type === 'aspectWorkspaceDefault' || m.type === 'aspectEditSections');
 
 describe('guideline picker: the Prompt Queue editor', () => {
-    test('AP-6: the toolbar', (t) => {
+    test('ASPI-6: the toolbar', (t) => {
         const { window, posted } = editor(t, { aspects: ASPECTS({ window: { answer: 'full' } }) });
         const doc = window.document;
         const slot = doc.getElementById('aspectToolbar');
@@ -297,7 +297,7 @@ describe('guideline picker: the Prompt Queue editor', () => {
         assert.equal(doc.getElementById('aspectWindowBtn').querySelector('.tom-aspect-dot'), null, 'a new state moves the dot');
     });
 
-    test('AP-7: the run info line', (t) => {
+    test('ASPI-7: the run info line', (t) => {
         const { window, posted } = editor(t, { aspects: ASPECTS(), runQueueSettings: { default: { guidelines: { answer: 'full' } } } });
         const doc = window.document;
         const link = doc.getElementById('runAspectLink');
@@ -319,7 +319,7 @@ describe('guideline picker: the Prompt Queue editor', () => {
         assert.equal(window.document.getElementById('runAspectLink').textContent, 'Click to select');
     });
 
-    test('AP-8: queue items', (t) => {
+    test('ASPI-8: queue items', (t) => {
         const items = [
             { id: 'i1', status: 'staged', originalText: 'one', role: 'reviewer', guidelines: { night: 'off' }, createdAt: '2026-11-21T10:00:00Z' },
             { id: 'i2', status: 'pending', originalText: 'two', createdAt: '2026-11-21T10:01:00Z' },
@@ -362,7 +362,7 @@ function panel(t: { after(fn: () => void): void }): { w: Win; posted: Array<Reco
 }
 
 describe('guideline picker: the todo panel', () => {
-    test('AP-9: rows and the todo editor', (t) => {
+    test('ASPI-9: rows and the todo editor', (t) => {
         const { w, posted } = panel(t);
         assert.equal(posted.some((m) => m.type === 'qtGetAspects'), true, 'the panel asks for the sections');
         const mine = w.qtRenderTodoRow({ id: 'a1', title: 'A', status: 'not-started', guidelines: { night: 'off' } });
@@ -404,7 +404,7 @@ describe('guideline picker: the todo panel', () => {
         assert.equal(w.qtTodoAspectIndicator({ id: 's1', guidelines: { night: 'on' } }), '');
     });
 
-    test('AP-10: the hosts', () => {
+    test('ASPI-10: the hosts', () => {
         const queue = read('src', 'handlers', 'queueEditor-handler.ts');
         assert.match(queue, /const aspect = await handleAspectPickerMessage\(msg\);\s*if \(aspect\.handled\) \{ return; \}/);
         assert.match(queue, /aspects: \(\(\) => \{\s*try \{ return aspectPickerState\(\); \}/);

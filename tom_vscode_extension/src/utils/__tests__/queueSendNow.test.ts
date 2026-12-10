@@ -43,14 +43,14 @@ function finishedItem(): RunStateItem & { originalText: string; repeatCount: str
 }
 
 describe('queueSendNow', () => {
-    test('SN-1: which statuses Send Now acts on', () => {
+    test('QSN-1: which statuses Send Now acts on', () => {
         for (const s of ['pending', 'staged', 'sent']) { assert.equal(canSendNow(s), true, s); }
         for (const s of ['sending', 'error', 'waiting', 'retry', 'decision-needed', 'interrupted']) {
             assert.equal(canSendNow(s), false, s);
         }
     });
 
-    test('SN-2: the pause gate', () => {
+    test('QSN-2: the pause gate', () => {
         const fresh: RunStateItem = { repeatIndex: 0, followUpIndex: 0 };
         const started: RunStateItem = { repeatIndex: 1 };
         assert.equal(pausesBeforeNextDispatch(false, fresh), false, 'the first prompt always goes out');
@@ -58,7 +58,7 @@ describe('queueSendNow', () => {
         assert.equal(pausesBeforeNextDispatch(true, started), false);
     });
 
-    test('SN-3: a finished item is reset to its first prompt', () => {
+    test('QSN-3: a finished item is reset to its first prompt', () => {
         const item = finishedItem();
         assert.equal(itemHasInFlightProgress(item), true);
         resetItemRunState(item);
@@ -75,7 +75,7 @@ describe('queueSendNow', () => {
         assert.equal(item.repeatCount, 'dsa*', 'the repeat setting is kept');
     });
 
-    test('SN-4: the pause gate sits before each further prompt, not on entry', () => {
+    test('QSN-4: the pause gate sits before each further prompt, not on entry', () => {
         const src = source('src', 'managers', 'promptQueueManager.ts');
         const start = src.indexOf('private async dispatchNextStageForSendingItem(');
         const body = src.slice(start, src.indexOf('\n    }\n', start));
@@ -89,7 +89,7 @@ describe('queueSendNow', () => {
             < body.indexOf('this.claimQuestTodo(item'), 'the main gate comes before a todo is claimed');
     });
 
-    test('SN-5: Send Now restarts a sent item; the editor offers it', () => {
+    test('QSN-5: Send Now restarts a sent item; the editor offers it', () => {
         const src = source('src', 'managers', 'promptQueueManager.ts');
         const start = src.indexOf('async sendNow(id: string)');
         const body = src.slice(start, src.indexOf('\n    }\n', start));

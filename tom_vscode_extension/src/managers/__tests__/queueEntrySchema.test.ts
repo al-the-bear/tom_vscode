@@ -140,7 +140,7 @@ function validator(t: { skip(msg: string): void }): ((doc: unknown) => string[])
 }
 
 describe('the queue entry schema knows every key the queue writes', () => {
-    test('QS-1: an entry with every field set validates', (t) => {
+    test('QES-1: an entry with every field set validates', (t) => {
         const check = validator(t);
         if (!check) { return; }
         const doc = written(ITEM);
@@ -171,7 +171,7 @@ describe('the queue entry schema knows every key the queue writes', () => {
         }
     });
 
-    test('QS-2: a key the schema does not know fails', (t) => {
+    test('QES-2: a key the schema does not know fails', (t) => {
         const check = validator(t);
         if (!check) { return; }
         const withKey = (mutate: (doc: Record<string, unknown>) => void): string[] => {
@@ -186,7 +186,7 @@ describe('the queue entry schema knows every key the queue writes', () => {
         assert.match(withKey((d) => { (d['prompt-queue'] as Array<Record<string, unknown>>)[1]['pre-new'] = 1; }).join('\n'), /\/prompt-queue\/1 must NOT have additional properties \(pre-new\)/);
     });
 
-    test('QS-3: every status', (t) => {
+    test('QES-3: every status', (t) => {
         const check = validator(t);
         if (!check) { return; }
         // A status added to the type and not to this record does not compile (the record must name each one).

@@ -28,7 +28,7 @@ const pendingAsk = (over: Partial<PendingAsk> = {}): PendingAsk => ({
 });
 
 describe('ask prompts', () => {
-    test('AK-1: prompts checked and handed to the ask', async () => {
+    test('ASPR-1: prompts checked and handed to the ask', async () => {
         assert.deepEqual(checkAskPrompts(undefined), { ok: true, prompts: [] });
         assert.deepEqual(checkAskPrompts([{ text: 'Do it\nnow' }, { label: ' L ', text: 't' }]), { ok: true, prompts: [{ label: 'Do it', text: 'Do it\nnow' }, { label: 'L', text: 't' }] });
         assert.deepEqual(checkAskPrompts([{ label: 'x' }]), { ok: false, error: 'prompts[0]: `text` is required (the prompt to queue)' });
@@ -54,7 +54,7 @@ describe('ask prompts', () => {
         assert.equal(await answer, 'ok');
     });
 
-    test('AK-2: a prompt button answers and queues', async () => {
+    test('ASPR-2: a prompt button answers and queues', async () => {
         const queued: Array<[string, AskPrompt]> = [];
         const deps = { queuePrompt: async (p: PendingAsk, prompt: AskPrompt) => { queued.push([p.requestId, prompt]); return { ok: true as const }; } };
         const plain = await panelAnswer(deps, pendingAsk(), { type: 'submit', requestId: 'r1', text: 'Yes, v2.', promptIndex: 0 });
@@ -76,7 +76,7 @@ describe('ask prompts', () => {
         assert.match((await panelAnswer({}, pendingAsk(), { type: 'submit', text: 'x', promptIndex: 0 }))!, /could not be queued: this view cannot queue prompts/);
     });
 
-    test('AK-3: Give me more details', async () => {
+    test('ASPR-3: Give me more details', async () => {
         const built = await panelAnswer({}, pendingAsk(), { type: 'moreDetails', requestId: 'r1', text: 'What does ${quest} mean?' });
         assert.equal(built, askMoreDetailsAnswer(pendingAsk(), 'What does ${quest} mean?', ASK_MORE_DETAILS_TEMPLATE_BODY));
         assert.match(built!, /^I need more details before I can answer "Release"\./);

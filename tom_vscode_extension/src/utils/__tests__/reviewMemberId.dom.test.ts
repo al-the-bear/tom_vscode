@@ -68,7 +68,7 @@ const DOC = [
 ].join('\n');
 
 describe('team review: the user\'s member id', () => {
-    test('RM-1: the setting', () => {
+    test('RMI-1: the setting', () => {
         assert.equal(reviewMemberId({ review: { memberId: ' alexis ' } }), 'alexis');
         for (const bad of ['Alexis', 'a-b', 'a b', '', 7]) {
             assert.equal(reviewMemberId({ review: { memberId: bad } }), '', String(bad));
@@ -77,7 +77,7 @@ describe('team review: the user\'s member id', () => {
         assert.equal(REVIEW_MEMBER_ID_PATTERN.test('agent_spec_author'), true);
     });
 
-    test('RM-2: the MD Browser marks the user\'s own lines', () => {
+    test('RMI-2: the MD Browser marks the user\'s own lines', () => {
         const w = browser();
         try {
             show(w, DOC, 'alexis');
@@ -99,12 +99,12 @@ describe('team review: the user\'s member id', () => {
         } finally { w.close(); }
     });
 
-    test('RM-3: the MD Browser host', () => {
+    test('RMI-3: the MD Browser host', () => {
         const host = src('handlers', 'markdownBrowser-handler.ts');
         assert.match(host, /author: reviewMemberId\(loadSendToChatConfig\(\)\) \|\| currentCommentAuthor\(COMMENT_AUTHOR_FORM\),\s*memberId: reviewMemberId\(loadSendToChatConfig\(\)\),/);
     });
 
-    test('RM-4: the Configuration editor', () => {
+    test('RMI-4: the Configuration editor', () => {
         // The Team review section moved from the Status Page to the Configuration editor (13d_wslayout-4).
         const schema = JSON.parse(src('config', 'tom_vscode_extension.schema.json'));
         assert.equal(schema.properties.review.properties.memberId.pattern, '^[a-z0-9_]*$');
@@ -115,7 +115,7 @@ describe('team review: the user\'s member id', () => {
         assert.equal(checkConfigWrite(schema, ['review', 'memberId'], ''), undefined, 'empty: no member id');
     });
 
-    test('RM-5: the spec tools', () => {
+    test('RMI-5: the spec tools', () => {
         const annotations = src('tools', 'spec-annotation-tools.ts');
         assert.match(annotations, /const author = memberAuthorFor\(deps, input\.author\);\s*notes\.setAnswer\(id, input\.answer, \{ \.\.\.\(author \? \{ author \} : \{\}\), \.\.\.atOf\(input\) \}\);/);
         const edits = src('tools', 'spec-edit-tools.ts');

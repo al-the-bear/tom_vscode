@@ -45,7 +45,7 @@ const RUN = { quest: 'q', proceedId: 'proceed-1', state: { process: 'flow', phas
 const base = { type: 'normal', template: '(None)', createdAt: '2026-11-05T10:00:00.000Z' };
 
 describe('Prompt Queue editor — process positions', () => {
-    test('QP-1: positions and the marker', (t) => {
+    test('QEPM-1: positions and the marker', (t) => {
         const window = setup(t, [
             { ...base, id: 'p', status: 'sending', originalText: 'step prompt', expandedText: 'step prompt', processRun: RUN, processPosition: 'q: Build #1 › Code #1' },
             { ...base, id: 'm', status: 'pending', originalText: '⏭ move the process to Build #1 › Gate #1', expandedText: '', processRun: RUN,
@@ -64,7 +64,7 @@ describe('Prompt Queue editor — process positions', () => {
         assert.doesNotMatch(headers[2], /\[⚙|process move/, 'an item without a position');
     });
 
-    test('QP-2: the host puts processPosition into the state', () => {
+    test('QEPM-2: the host puts processPosition into the state', () => {
         const src = readFileSync(join(__dirname, '..', '..', '..', 'src', 'handlers', 'queueEditor-handler.ts'), 'utf-8');
         assert.match(src, /processPosition/);
     });

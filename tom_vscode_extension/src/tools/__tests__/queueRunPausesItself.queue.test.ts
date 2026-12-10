@@ -114,7 +114,7 @@ handler.sendMessage = async () => ({ text: 'done', turnsUsed: 1, toolCallCount: 
 const settingsFile = (): Json => YAML.parse(fs.readFileSync(path.join(getQueueFolder()!, 'queue-settings.yaml'), 'utf8'));
 
 describe('a run does not pause itself', () => {
-    test('QP-1: a delivered item goes into default, not the run the window works on', async () => {
+    test('QRPIQ-1: a delivered item goes into default, not the run the window works on', async () => {
         assert.equal(store().createRun('collab', 'design', 'user', false).ok, true);
         assert.equal(store().selectRun('collab').ok, true, 'the window works on collab');
         queue().setRunAutoSend('collab', true);
@@ -139,7 +139,7 @@ describe('a run does not pause itself', () => {
         store().selectRun('default');
     });
 
-    test('QP-2: only the runs this window changed are written, of its own quest', () => {
+    test('QRPIQ-2: only the runs this window changed are written, of its own quest', () => {
         // `elsewhere` (Auto-Start off) is held off in this window's memory since it started — never written so.
         assert.equal(queue().runQueueSettings('elsewhere').autoSend, false, 'held off in this window');
         // Another window switches q1's collab off meanwhile; this window then changes default only.
@@ -155,7 +155,7 @@ describe('a run does not pause itself', () => {
         assert.equal(file.runs.collab['auto-send-enabled'], true, 'the old shared runs stay');
     });
 
-    test('QP-3: the rules', () => {
+    test('QRPIQ-3: the rules', () => {
         const legacy = { runs: { default: { 'auto-send-enabled': true }, x: { 'auto-send-enabled': false } } };
         const read = readQuestRunQueueSettings(legacy, 'qn');
         assert.equal(read.runs.get('x')?.autoSend, false, 'no entry: the shared runs');

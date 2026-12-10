@@ -90,7 +90,7 @@ const send = (webview: Json, msg: Json): Promise<boolean> => handleQuestTodoMess
 const SIDEBAR = { mode: 'fixed-file', fixedQuestId: 'alpha', hideQuestSelect: true };
 
 describe('the todo panel across quests', () => {
-    test('SC-1: its own quest, live files', async () => {
+    test('TODOPANE-1: its own quest, live files', async () => {
         const { webview, posted } = view(SIDEBAR);
         await send(webview, { type: 'qtGetScope' });
         const s = last(posted, 'qtScope');
@@ -101,7 +101,7 @@ describe('the todo panel across quests', () => {
         assert.equal(s.buttonText, 'alpha');
     });
 
-    test('SC-2: all quests with the archived files', async () => {
+    test('TODOPANE-2: all quests with the archived files', async () => {
         const { webview, posted } = view(SIDEBAR);
         await send(webview, { type: 'qtSetScope', scope: { kind: 'all', files: { live: true, archived: true, deleted: false }, order: 'quest-groups' } });
         const s = last(posted, 'qtScope');
@@ -138,7 +138,7 @@ describe('the todo panel across quests', () => {
         await send(webview, { type: 'qtSetScope', scope: s.scope });
     });
 
-    test('SC-3: the picker', async () => {
+    test('TODOPANE-3: the picker', async () => {
         const win = vscodeStub.stub.window as Json;
         const original = win.showQuickPick;
         const answers: Array<(items: Json[]) => Json> = [
@@ -165,7 +165,7 @@ describe('the todo panel across quests', () => {
         }
     });
 
-    test('SC-4: Restore', async () => {
+    test('TODOPANE-4: Restore', async () => {
         const { webview, posted } = view(SIDEBAR);
         await send(webview, { type: 'qtRestoreTodo', questId: '__all_quests__', todoId: 'be2', sourceFile: 'beta/todos-archived.beta.todo.yaml' });
         const live = fs.readFileSync(path.join(WS, '_ai/quests/beta/todos.beta.todo.yaml'), 'utf8');
@@ -179,13 +179,13 @@ describe('the todo panel across quests', () => {
         assert.match(err[0] ?? '', /Restore of be3 refused: .*already holds a todo be3/);
     });
 
-    test('SC-5: a changed todo file', () => {
+    test('TODOPANE-5: a changed todo file', () => {
         const { webview, posted } = view(SIDEBAR);
         sendQuestTodoRefresh(webview as Json);
         assert.deepEqual(posted, [{ type: 'qtRefreshRequest' }]);
     });
 
-    test('SC-6: views without a scope', async () => {
+    test('TODOPANE-6: views without a scope', async () => {
         for (const config of [{ mode: 'session' }, { mode: 'workspace-file' }, { mode: 'fixed-file', fixedQuestId: 'alpha', fixedFile: 'todos.alpha.todo.yaml' }]) {
             const { webview, posted } = view(config);
             await send(webview, { type: 'qtGetScope' });
@@ -193,7 +193,7 @@ describe('the todo panel across quests', () => {
         }
     });
 
-    test('SC-8: a group of another quest in the list', async () => {
+    test('TODOPANE-8: a group of another quest in the list', async () => {
         const win = vscodeStub.stub.window as Json;
         const original = win.showInputBox;
         const titles: string[] = [];
@@ -210,7 +210,7 @@ describe('the todo panel across quests', () => {
         } finally { win.showInputBox = original; }
     });
 
-    test('SC-7: @TOM TODO', async () => {
+    test('TODOPANE-7: @TOM TODO', async () => {
         const TOM_TODO = { scopeInstance: 'tom-todo', defaultScopeKind: 'workspace', questPrefixByDefault: true, hideQuestSelect: true };
         const { webview, posted } = view(TOM_TODO);
         await send(webview, { type: 'qtGetScope' });

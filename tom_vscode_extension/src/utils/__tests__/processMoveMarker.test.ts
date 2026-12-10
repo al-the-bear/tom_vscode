@@ -24,7 +24,7 @@ const item = (id: string, status: string, r?: ProcessRun): MarkerQueueItem => ({
 const marker = (id: string, status: string, r: ProcessRun): MarkerQueueItem => ({ id, status, processRun: r, processMove: MOVE });
 
 describe('process-move marker', () => {
-    test('PM-1: where an item goes', () => {
+    test('PMM-1: where an item goes', () => {
         const items = [item('a', 'sent'), item('p', 'sending', run('r1')), marker('m', 'pending', run('r1')), item('x', 'pending')];
         assert.equal(markerInsertIndex(items, run('r1')), 2, 'before the marker of its run');
         assert.equal(markerInsertIndex(items, run('r2')), -1, 'another run');
@@ -34,7 +34,7 @@ describe('process-move marker', () => {
         assert.equal(markerInsertIndex([marker('m', 'error', run('r1'))], run('r1')), 0, 'a held marker still does');
     });
 
-    test('PM-2: the verdict', () => {
+    test('PMM-2: the verdict', () => {
         const r = run('r1');
         const m = marker('m', 'pending', r);
         assert.equal(markerVerdict([item('p', 'sent', r), item('t', 'sent', r), m], m), 'move');
@@ -47,7 +47,7 @@ describe('process-move marker', () => {
         assert.equal(markerVerdict([item('p', 'sent', r), m, item('late', 'pending', r)], m), 'move', 'only items before the marker hold it');
     });
 
-    test('PM-3: the running step', () => {
+    test('PMM-3: the running step', () => {
         const r = run('r1');
         const items = [item('p', 'sent', r), item('t1', 'sending', r), item('t2', 'pending', r), marker('m', 'pending', r), item('x', 'pending')];
         const p = stepRunProgress(items, 'q')!;
@@ -59,7 +59,7 @@ describe('process-move marker', () => {
         assert.equal(stepRunProgress([item('p', 'sent', r), marker('m', 'sent', r)], 'q'), undefined, 'moved: no step running');
     });
 
-    test('PM-4: open markers, text, ids', () => {
+    test('PMM-4: open markers, text, ids', () => {
         const items = [marker('a', 'pending', run('r1')), marker('b', 'sent', run('r0')), marker('c', 'error', run('r2')), marker('d', 'pending', run('r3', 'other'))];
         assert.deepEqual(openMarkerIds(items, 'q'), ['a', 'c']);
         assert.equal(markerText(MOVE), '⏭ move the process to Build #1 › Gate #1');

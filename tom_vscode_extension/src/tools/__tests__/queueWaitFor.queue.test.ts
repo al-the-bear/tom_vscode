@@ -141,7 +141,7 @@ function clean(): void {
 }
 
 describe('a queue turn waiting in tomAi_waitFor', () => {
-    test('QF-1: shown on the item, ends by itself', async () => {
+    test('QWFQ-1: shown on the item, ends by itself', async () => {
         clean();
         queue().setDefaultTransport('anthropic', 'sdk');
         waitMinutes = 0.01; // 600 ms
@@ -165,7 +165,7 @@ describe('a queue turn waiting in tomAi_waitFor', () => {
         assert.equal(statusOf(item), 'sent');
     });
 
-    test('QF-2: interrupt and move on', async () => {
+    test('QWFQ-2: interrupt and move on', async () => {
         clean();
         waitMinutes = 60;
         queue().autoSendEnabled = true;
@@ -205,7 +205,7 @@ describe('a queue turn waiting in tomAi_waitFor', () => {
         queue().autoSendEnabled = false;
     });
 
-    test('QF-3: nothing follows — held as staged, then resumed', async () => {
+    test('QWFQ-3: nothing follows — held as staged, then resumed', async () => {
         clean();
         waitMinutes = 60;
         const item = await add('alone, please wait');
@@ -227,7 +227,7 @@ describe('a queue turn waiting in tomAi_waitFor', () => {
         assert.equal(statusOf(item), 'sent');
     });
 
-    test('QF-4: Continue on a waiting item', async () => {
+    test('QWFQ-4: Continue on a waiting item', async () => {
         clean();
         waitMinutes = 60;
         const shown: unknown[][] = [];
@@ -255,7 +255,7 @@ describe('a queue turn waiting in tomAi_waitFor', () => {
         }
     });
 
-    test('QF-5: Stop cancels the wait', async () => {
+    test('QWFQ-5: Stop cancels the wait', async () => {
         clean();
         waitMinutes = 60;
         const item = await add('stop me, please wait');
@@ -270,7 +270,7 @@ describe('a queue turn waiting in tomAi_waitFor', () => {
         await wait(150);
     });
 
-    test('QF-6: a message from the item, and the wait goes on', async () => {
+    test('QWFQ-6: a message from the item, and the wait goes on', async () => {
         clean();
         waitMinutes = 60;
         const log = path.join(SANDBOX, 'notifications.jsonl');

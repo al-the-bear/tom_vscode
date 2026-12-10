@@ -29,13 +29,13 @@ const item = (id: string, status: string, todoId: string | undefined, extra: Par
 const light = (items: LightQueueItem[], extra: Partial<Parameters<typeof processLight>[0]> = {}) => processLight({ ref: A, items, userStep: false, ...extra });
 
 describe('the light of a todo process', () => {
-    test('PL-1: idle', () => {
+    test('PRLI-1: idle', () => {
         const r = light([item('s', 'sent', 'a1'), item('x', 'pending', 'b1')]);
         assert.deepEqual([r.light, r.queued], ['idle', 0]);
         assert.equal(processLightText('Build #1 › Code #2', r.light), 'Build #1 › Code #2 · idle');
     });
 
-    test('PL-2: running', () => {
+    test('PRLI-2: running', () => {
         const r = light([item('x', 'pending', 'b1'), item('p', 'sending', 'a1')]);
         assert.deepEqual([r.light, r.sending?.id, r.ahead, r.detail], ['running', 'p', 0, 'prompt p']);
         const parent = { id: 'pi', status: 'todo-blocked', run: 'lane1', process: { id: 'flow', todo: 'q/a1' } };
@@ -43,7 +43,7 @@ describe('the light of a todo process', () => {
         assert.equal(light([parent, child]).light, 'running', 'a process item\'s child sends for it');
     });
 
-    test('PL-3: waiting, with items ahead', () => {
+    test('PRLI-3: waiting, with items ahead', () => {
         const r = light([item('x', 'sending', 'b1'), item('y', 'pending', 'b2'), item('z', 'pending', undefined, { run: 'other' }), item('p', 'pending', 'a1'), item('q', 'pending', 'b3')]);
         assert.deepEqual([r.light, r.ahead, r.queued], ['waiting', 2, 1]);
         assert.equal(r.detail, 'waiting in lane lane1, 2 items ahead');
@@ -51,13 +51,13 @@ describe('the light of a todo process', () => {
         assert.deepEqual([front.light, front.ahead, front.detail], ['waiting', 0, '1 item queued']);
     });
 
-    test('PL-4: error', () => {
+    test('PRLI-4: error', () => {
         assert.equal(light([item('p', 'error', 'a1'), item('q', 'pending', 'a1')]).light, 'error');
         assert.equal(light([], { markerHeld: true }).light, 'error', 'the marker held after a failed item');
         assert.equal(light([item('p', 'error', 'a1')], { askItemIds: ['p'] }).light, 'needs-you', 'an ask before an error');
     });
 
-    test('PL-5: needs you', () => {
+    test('PRLI-5: needs you', () => {
         assert.equal(light([item('p', 'sending', 'a1')], { askItemIds: ['p'] }).light, 'needs-you', 'an open ask');
         assert.equal(light([item('p', 'decision-needed', 'a1')]).light, 'needs-you', 'its todo\'s decisions');
         const held = { id: 'pi', status: 'todo-blocked', run: 'lane1', process: { id: 'flow', todo: 'a1' }, processHold: { kind: 'child-failed', text: 'a child failed' } };
@@ -67,7 +67,7 @@ describe('the light of a todo process', () => {
         assert.equal(light([item('x', 'pending', 'b1')], { askItemIds: ['x'] }).light, 'idle', 'another todo\'s ask is not its');
     });
 
-    test('PL-6: its items, stages, the lane part', () => {
+    test('PRLI-6: its items, stages, the lane part', () => {
         const items: LightQueueItem[] = [
             item('x', 'sending', 'b1'),
             item('p1', 'sent', 'a1', { lastDispatched: { kind: 'followUp' } }),
@@ -82,7 +82,7 @@ describe('the light of a todo process', () => {
             'the marker left out; p2 waits behind x, o and y');
     });
 
-    test('PL-7: a user position', () => {
+    test('PRLI-7: a user position', () => {
         const def: ProcessDefinition = {
             id: 'flow', name: 'Flow', summary: '',
             phases: [{ id: 'p1', name: 'P1', steps: [

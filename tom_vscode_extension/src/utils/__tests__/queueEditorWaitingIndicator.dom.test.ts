@@ -44,7 +44,7 @@ function setup(t: { after(fn: () => void): void }, items: unknown[]): { w: Win; 
 const base = { type: 'normal', template: '(None)', createdAt: '2026-11-13T10:00:00.000Z' };
 
 describe('Prompt Queue editor — waiting for the user', () => {
-    test('QI-1: the badge on a sending item', (t) => {
+    test('QEWI-1: the badge on a sending item', (t) => {
         const { w, posted } = setup(t, [
             { ...base, id: 'a', status: 'sending', originalText: 'a', expandedText: 'a', waitingForUser: ['approval'] },
             { ...base, id: 'b', status: 'sending', originalText: 'b', expandedText: 'b', waitingForUser: ['plan'] },
@@ -62,7 +62,7 @@ describe('Prompt Queue editor — waiting for the user', () => {
         assert.match(host, /case 'openPendingQuestion':[\s\S]{0,200}executeCommand\('tomAi\.showUserInteraction', \{ itemId: String\(msg\.id \?\? ''\) \}\)/);
     });
 
-    test('QI-2: chat items', (t) => {
+    test('QEWI-2: chat items', (t) => {
         const { w } = setup(t, [
             { ...base, id: 'c1', status: 'chat', originalText: 'chat', expandedText: 'chat', session: 'chat', waitingForUser: ['question'] },
             { ...base, id: 'c2', status: 'chat-sent', originalText: 'old', expandedText: 'old', session: 'chat', waitingForUser: ['question'] },

@@ -115,7 +115,7 @@ const PROPOSED = proposeMdAnswer(DOC, 'DP-19', '(b) a server, git as the fallbac
 const ACCEPTED = settleProposedAnswer(PROPOSED, 'DP-19', 'accept').text;
 
 describe('the MD Browser follows what Grill me writes', () => {
-    test('AU-1: what changed', () => {
+    test('MBAU-1: what changed', () => {
         const dp19 = DOC.split('\n').findIndex((l) => l.includes('DP-19'));
         assert.deepEqual(changedMdQuestions(DOC, PROPOSED), [{ id: 'DP-19', line: dp19 }], 'a proposal written');
         assert.deepEqual(changedMdQuestions(PROPOSED, ACCEPTED), [{ id: 'DP-19', line: dp19 }], 'accepted: the Answer line, the proposal gone');
@@ -126,7 +126,7 @@ describe('the MD Browser follows what Grill me writes', () => {
         assert.deepEqual(changedMdQuestions(twice, twice.replace(/again\n>\n> \*\*Answer:\*\*$/, 'again\n>\n> **Answer:** yes')).map((q) => q.id), ['DP-19'], 'the second DP-19 only');
     });
 
-    test('AU-2: nothing typed — the editor goes, the new version shows, the question is marked', () => {
+    test('MBAU-2: nothing typed — the editor goes, the new version shows, the question is marked', () => {
         const { window, posted } = setup();
         send(window, content(DOC));
         answerButton(window, 1).click();
@@ -143,7 +143,7 @@ describe('the MD Browser follows what Grill me writes', () => {
         assert.equal(marked[0].__scrolled, true, 'scrolled to');
     });
 
-    test('AU-3: typed text — asked first; Show / Keep; no stale write', () => {
+    test('MBAU-3: typed text — asked first; Show / Keep; no stale write', () => {
         const { window, posted } = setup();
         send(window, content(DOC));
         answerButton(window, 1).click();
@@ -180,7 +180,7 @@ describe('the MD Browser follows what Grill me writes', () => {
         assert.match(shownText(second.window), /Proposed answer/, 'closed: the held version shows');
     });
 
-    test('AU-4: Grill me end to end', () => {
+    test('MBAU-4: Grill me end to end', () => {
         const { window, posted } = setup();
         send(window, content(DOC));
         answerButton(window, 1).click();
@@ -193,7 +193,7 @@ describe('the MD Browser follows what Grill me writes', () => {
         assert.equal(lastEditState(posted), 0);
     });
 
-    test('AU-5: the host', () => {
+    test('MBAU-5: the host', () => {
         const seen: string[] = [];
         const stop = onDocumentWritten((p) => seen.push(p));
         const stopBad = onDocumentWritten(() => { throw new Error('a broken listener'); });
@@ -211,7 +211,7 @@ describe('the MD Browser follows what Grill me writes', () => {
         assert.match(md, /this\._fileWatcher\.onDidCreate\(onChanged\);/);
     });
 
-    test('AU-6: the same text again asks nothing', () => {
+    test('MBAU-6: the same text again asks nothing', () => {
         const { window, posted } = setup();
         send(window, content(DOC));
         answerButton(window, 1).click();
@@ -235,7 +235,7 @@ describe('the MD Browser follows what Grill me writes', () => {
         assert.match(bar.textContent, /DP-19 was changed on disk while you are typing in an editor\./);
     });
 
-    test('AU-7: no write without a save, ten minutes typing', () => {
+    test('MBAU-7: no write without a save, ten minutes typing', () => {
         const { window, posted, clock } = setup({ clock: true });
         clock!.advance(1000);
         send(window, content(DOC));

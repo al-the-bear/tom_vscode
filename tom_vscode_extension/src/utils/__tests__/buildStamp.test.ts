@@ -43,7 +43,7 @@ function ext(name: string, info?: Record<string, unknown>, mtime?: Date): string
 const stamp = (builtAt: string, commit?: string): BuildStamp => ({ builtAt, ...(commit ? { commit } : {}), source: 'build-info' });
 
 describe('build stamps', () => {
-    test('BS-1: reading a stamp', () => {
+    test('BUST-1: reading a stamp', () => {
         const withInfo = ext('a', { commit: 'abc1234', dirty: true, builtAt: '2026-10-27T10:00:00.000Z' });
         assert.deepEqual(readBuildStamp(withInfo), { commit: 'abc1234', dirty: true, builtAt: '2026-10-27T10:00:00.000Z', source: 'build-info' });
         const old = ext('b', undefined, new Date('2026-10-23T11:11:00Z'));
@@ -51,7 +51,7 @@ describe('build stamps', () => {
         assert.equal(readBuildStamp(path.join(tmp, 'nothing')), undefined);
     });
 
-    test('BS-2: comparing', () => {
+    test('BUST-2: comparing', () => {
         const oct23 = stamp('2026-10-23T11:11:00.000Z', 'aaa');
         const oct27 = stamp('2026-10-27T10:00:00.000Z', 'bbb');
         assert.equal(compareBuilds(oct23, oct27).reloadNeeded, true, 'the running window is older');
@@ -62,7 +62,7 @@ describe('build stamps', () => {
         assert.deepEqual(compareBuilds(oct23, oct27), { running: oct23, installed: oct27, reloadNeeded: true });
     });
 
-    test('BS-3: the installed copy', () => {
+    test('BUST-3: the installed copy', () => {
         const extensions = path.join(tmp, 'extensions');
         const mk = (dir: string, builtAt: string) => {
             fs.mkdirSync(path.join(extensions, dir, 'out'), { recursive: true });
@@ -79,14 +79,14 @@ describe('build stamps', () => {
         assert.equal(findInstalledExtensionRoot(path.join(tmp, 'none'), 'pub.x', running), running);
     });
 
-    test('BS-4: the label', () => {
+    test('BUST-4: the label', () => {
         assert.equal(buildLabel({ commit: 'abc1234', builtAt: '2026-10-27T10:05:00.000Z', source: 'build-info' }), 'abc1234 (2026-10-27 10:05 UTC)');
         assert.equal(buildLabel({ commit: 'abc1234', dirty: true, builtAt: '2026-10-27T10:05:00.000Z', source: 'build-info' }), 'abc1234 (dirty) (2026-10-27 10:05 UTC)');
         assert.equal(buildLabel({ builtAt: '2026-10-23T11:11:00.000Z', source: 'mtime' }), 'built 2026-10-23 11:11 UTC');
         assert.equal(buildLabel(undefined), 'unknown');
     });
 
-    test('BS-5: the status travels', async () => {
+    test('BUST-5: the status travels', async () => {
         const status = compareBuilds(stamp('2026-10-23T11:11:00.000Z', 'aaa'), stamp('2026-10-27T10:00:00.000Z', 'bbb'));
         const now = new Date('2026-10-27T12:00:00Z');
         const state = withHeartbeat({ windowId: 'w1_machine1', activeQuest: 'q', workspace: 'q' }, { pid: 1, build: status }, now);
@@ -107,7 +107,7 @@ describe('build stamps', () => {
         assert.equal('build' in outside, false);
     });
 
-    test('BS-6: the compile writes the stamp', () => {
+    test('BUST-6: the compile writes the stamp', () => {
         const root = path.join(__dirname, '..', '..', '..');
         const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf-8'));
         // `compile` holds the build lock (qrfix5) and runs `compile:steps`, whose last step writes the stamp.

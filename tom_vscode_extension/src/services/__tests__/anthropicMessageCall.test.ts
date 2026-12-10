@@ -26,7 +26,7 @@ const PARAMS = {
 };
 
 describe('anthropicMessageCall', () => {
-    test('MC-1: streamed, final message returned, signal passed', async () => {
+    test('AMC-1: streamed, final message returned, signal passed', async () => {
         const seen: { params?: unknown; options?: unknown } = {};
         const message = { id: 'msg_1', content: [{ type: 'text', text: 'ok' }], stop_reason: 'end_turn' };
         const client: MessageStreamingClient = {
@@ -47,7 +47,7 @@ describe('anthropicMessageCall', () => {
         assert.equal(seen.options, undefined, 'no options without a signal');
     });
 
-    test('MC-2: errors reach the caller', async () => {
+    test('AMC-2: errors reach the caller', async () => {
         const failure = Object.assign(new Error('overloaded'), { status: 529 });
         const client: MessageStreamingClient = {
             messages: { stream: () => ({ finalMessage: async () => { throw failure; } }) },
@@ -55,7 +55,7 @@ describe('anthropicMessageCall', () => {
         await assert.rejects(createMessageStreamed(client, PARAMS), (e) => e === failure);
     });
 
-    test('MC-3: the handler makes no non-streaming messages.create call', () => {
+    test('AMC-3: the handler makes no non-streaming messages.create call', () => {
         // out/services/__tests__ -> project root is three levels up.
         const source = readFileSync(join(__dirname, '..', '..', '..', 'src', 'handlers', 'anthropic-handler.ts'), 'utf-8');
         assert.equal(/client\.messages\.create\(/.test(source), false);
@@ -64,7 +64,7 @@ describe('anthropicMessageCall', () => {
 });
 
 describe('abortSignalFor', () => {
-    test('MC-4: a cancelled token aborts the signal; none without a token', () => {
+    test('AMC-4: a cancelled token aborts the signal; none without a token', () => {
         assert.equal(abortSignalFor(undefined), undefined);
         let fire: (() => void) | undefined;
         const signal = abortSignalFor({ isCancellationRequested: false, onCancellationRequested: (l) => { fire = l; } });

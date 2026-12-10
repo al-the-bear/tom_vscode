@@ -51,7 +51,7 @@ function flowPorts(entries: TodoProcessEntry[], facets: Record<string, FlowFacet
 }
 
 describe('the edge cases of todo processes', () => {
-    test('TE-1: the problems of an entry', () => {
+    test('TPE-1: the problems of an entry', () => {
         assert.equal(entryProblem({ process: 'tracking', status: 'filed' }, TRACKING, undefined), undefined);
         assert.equal(entryProblem({ process: 'tracking', status: 'archived-later' }, TRACKING, undefined)?.code, 'flowStatusUnknown');
         assert.equal(entryProblem({ process: 'tracking', status: 'filed' }, undefined, undefined)?.code, 'flowDefinitionMissing');
@@ -62,7 +62,7 @@ describe('the edge cases of todo processes', () => {
         assert.equal(entryProblem({ process: 'flow', position: at('plan') }, undefined, undefined)?.code, 'flowDefinitionMissing');
     });
 
-    test('TE-2: flowStatusUnknown kept, then moved on', () => {
+    test('TPE-2: flowStatusUnknown kept, then moved on', () => {
         const { ports, writes } = flowPorts([{ process: 'tracking', status: 'shipped', history: [{ status: 'shipped', at: '2026-12-01', by: 'tool' }] }], { tracking: TRACKING });
         const read = getTodoProcesses(ports, { quest: 'q1', todo: 't1' });
         const entry = (read.processes as Json[])[0];
@@ -77,7 +77,7 @@ describe('the edge cases of todo processes', () => {
         assert.equal((getTodoProcesses(ports, { quest: 'q1', todo: 't1' }).processes as Json[])[0].problem, undefined, 'sound again');
     });
 
-    test('TE-3: flowDefinitionMissing is read-only', () => {
+    test('TPE-3: flowDefinitionMissing is read-only', () => {
         const { ports, writes } = flowPorts([{ process: 'gone', status: 'filed' }, { process: 'flow', position: at('plan') }], { tracking: TRACKING });
         const read = getTodoProcesses(ports, { quest: 'q1', todo: 't1' });
         assert.deepEqual((read.processes as Json[]).map((e) => [e.process, e.status ?? null, e.problem ?? null]), [['gone', 'filed', 'flowDefinitionMissing'], ['flow', null, null]], 'read and reported');
@@ -86,7 +86,7 @@ describe('the edge cases of todo processes', () => {
         assert.equal(writes.length, 0, 'nothing written');
     });
 
-    test('TE-4: the retire service', () => {
+    test('TPE-4: the retire service', () => {
         const facetOf = (id: string): FlowFacet | undefined => (id === 'tracking' ? TRACKING : undefined);
         assert.equal(processInProgress({ process: 'flow', position: at('plan') }, facetOf), true);
         assert.equal(processInProgress({ process: 'flow', position: at('plan', true) }, facetOf), false);

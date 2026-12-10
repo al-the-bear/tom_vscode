@@ -184,7 +184,7 @@ describe('a queue item waiting for an answer', () => {
         queue().setDefaultTransport('anthropic', 'sdk');
     });
 
-    test('QW-0: the command and the status-bar entry', async () => {
+    test('QPQQ-0: the command and the status-bar entry', async () => {
         const registered: string[] = [];
         const items: Json[] = [];
         const createItem = win.createStatusBarItem;
@@ -217,7 +217,7 @@ describe('a queue item waiting for an answer', () => {
         reset();
     });
 
-    test('QW-1: found again after its tab was closed, and answered there', async () => {
+    test('QPQQ-1: found again after its tab was closed, and answered there', async () => {
         const item = await startWalk('qa', ['qa1_x']);
         const question = queue().pendingQuestionOf(item.id);
         assert.ok(question, 'the item knows the question its turn waits in');
@@ -251,7 +251,7 @@ describe('a queue item waiting for an answer', () => {
         assert.equal(maxInFlight, 1);
     });
 
-    test('QW-2: Skip closes the question with a note and sends exactly the next todo', async () => {
+    test('QPQQ-2: Skip closes the question with a note and sends exactly the next todo', async () => {
         const item = await startWalk('qb', ['qb1_x']);
         assert.ok(queue().pendingQuestionOf(item.id));
         const continued = queue().continueSending(item.id);
@@ -267,7 +267,7 @@ describe('a queue item waiting for an answer', () => {
         assert.equal(maxInFlight, 1);
     });
 
-    test('QW-3: Resend of a stage waiting in a question', async () => {
+    test('QPQQ-3: Resend of a stage waiting in a question', async () => {
         const item = await startWalk('qc', ['qc1_x']);
         assert.ok(queue().pendingQuestionOf(item.id));
         const resent = queue().resendSendingStage(item.id);
@@ -288,7 +288,7 @@ describe('a queue item waiting for an answer', () => {
         assert.equal(maxInFlight, 1);
     });
 
-    test('QW-4: Resend of a running stage without a question', async () => {
+    test('QPQQ-4: Resend of a running stage without a question', async () => {
         const item = await startWalk('qd', []);
         running.shift(); // that turn only ends by the cancel now
         const resent = queue().resendSendingStage(item.id);
@@ -305,7 +305,7 @@ describe('a queue item waiting for an answer', () => {
         await assert.rejects(queue().resendSendingStage(item.id), /not sending/);
     });
 
-    test('QW-5: Stop closes the question', async () => {
+    test('QPQQ-5: Stop closes the question', async () => {
         const item = await startWalk('qe', ['qe1_x']);
         assert.equal(queue().stopActiveItem(item.id), true);
         await wait(200);
@@ -314,7 +314,7 @@ describe('a queue item waiting for an answer', () => {
         assert.equal(sent.length, 1);
     });
 
-    test('QW-6: the Continue dialog', async () => {
+    test('QPQQ-6: the Continue dialog', async () => {
         const shown: unknown[][] = [];
         const commands: string[] = [];
         let pick: string | undefined;

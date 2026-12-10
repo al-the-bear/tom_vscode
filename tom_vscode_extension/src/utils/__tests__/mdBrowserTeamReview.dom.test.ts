@@ -75,7 +75,7 @@ function showMerged(window: Win, memberId = ''): void {
 }
 
 describe('Markdown Browser: consolidating a team review', () => {
-    test('TD-1: author chips', () => {
+    test('MBTR-1: author chips', () => {
         const { window } = setup();
         showMerged(window, 'alice');
         const vote = $(window, '.mdb-rm[data-votes]')[0];
@@ -94,7 +94,7 @@ describe('Markdown Browser: consolidating a team review', () => {
         assert.equal($(window, '.mdb-chip-row-answer')[0].querySelectorAll('.mdb-chip').length, 2);
     });
 
-    test('TD-2: the legend and "only Alice\'s"', () => {
+    test('MBTR-2: the legend and "only Alice\'s"', () => {
         const { window } = setup();
         showMerged(window);
         assert.equal(window.document.getElementById('teamReview').hidden, false);
@@ -119,7 +119,7 @@ describe('Markdown Browser: consolidating a team review', () => {
         assert.equal(window.document.getElementById('teamBtn').textContent, 'Team');
     });
 
-    test('TD-3: all of one member\'s changes', () => {
+    test('MBTR-3: all of one member\'s changes', () => {
         const { window, posted } = setup();
         showMerged(window);
         window.document.getElementById('teamBtn').click();
@@ -130,7 +130,7 @@ describe('Markdown Browser: consolidating a team review', () => {
         assert.deepEqual(posted.filter((m) => m.type === 'reviewAuthorChanges').map((m) => [m.author, m.decision, m.name]), [['erin', 'accept', 'Erin Ops']]);
     });
 
-    test('TD-4: a conflict block', () => {
+    test('MBTR-4: a conflict block', () => {
         const { window, posted } = setup();
         showMerged(window);
         const conflict = $(window, '.mdb-conflict')[0];
@@ -160,7 +160,7 @@ describe('Markdown Browser: consolidating a team review', () => {
         assert.equal(open.replacement, '> **Decision:** open: Alice Owner (a) The limit is 200 EUR.; Bob Dev (b) The limit is 300 EUR.');
     });
 
-    test('TD-5: the team answer', () => {
+    test('MBTR-5: the team answer', () => {
         const { window } = setup();
         showMerged(window);
         const answer = $(window, '.mdb-answer-btn')[0];
@@ -172,7 +172,7 @@ describe('Markdown Browser: consolidating a team review', () => {
         assert.equal(window.document.querySelector('.mdb-editor textarea').value, 'open: Alice Owner, Bob Dev (b); Erin Ops (a) Swiss');
     });
 
-    test('TD-6: what is left, and Next unresolved', () => {
+    test('MBTR-6: what is left, and Next unresolved', () => {
         const { window } = setup();
         showMerged(window);
         const counter = window.document.getElementById('unresolvedCount');
@@ -187,7 +187,7 @@ describe('Markdown Browser: consolidating a team review', () => {
         assert.notEqual(window.document.querySelector('.mdb-nav-current'), first);
     });
 
-    test('TD-7: the revision history', () => {
+    test('MBTR-7: the revision history', () => {
         const { window } = setup();
         show(window, MERGED);
         send(window, {
@@ -205,7 +205,7 @@ describe('Markdown Browser: consolidating a team review', () => {
         assert.deepEqual(lines, ['Team: Alice OwnerBob Dev', 'Reviewers: Alice OwnerErin Ops (guest)']);
         assert.ok(entry.querySelector('.mdb-chip-guest'));
     });
-    test('TD-8: a change several members made', () => {
+    test('MBTR-8: a change several members made', () => {
         const { window } = setup();
         show(window, '# A\n\nSessions expire after {~~ 30 ~> 15 ~~}{@alice,bob} minutes.\n');
         send(window, { type: 'reviewTeam', filePath: FILE, members: TEAM });

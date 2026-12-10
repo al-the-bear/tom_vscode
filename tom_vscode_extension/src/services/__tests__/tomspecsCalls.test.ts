@@ -31,7 +31,7 @@ const CHECKS: Array<[string, string]> = [
 const SUBS: Array<[string, string]> = [['from-codespecs', ':ir-from-codespecs'], ['map', ':ir-map'], ['emit', ':ir-emit'], ['export', ':ir-export']];
 
 describe('the tomspecs calls', () => {
-    test('TS-1: the call table', () => {
+    test('TOCA-1: the call table', () => {
         assert.equal(clitoolCommandLine({ tool: 'codespecs', args: ['--json', '--ir', 'x'] }), 'tomspecs :codespecs-validate --json --ir x');
         assert.deepEqual(Object.entries(SPEC_COMMANDS), CHECKS);
         for (const [check, command] of CHECKS) {
@@ -47,7 +47,7 @@ describe('the tomspecs calls', () => {
         assert.throws(() => clitoolInvocation({ tool: 'spec', args: ['nothing'] }), /no tomspecs command/);
     });
 
-    test('TS-2: every call runs tomspecs', () => {
+    test('TOCA-2: every call runs tomspecs', () => {
         const calls: ClitoolCall[] = [
             { tool: 'codespecs', args: ['--json'] },
             ...CHECKS.map(([check]): ClitoolCall => ({ tool: 'spec', args: [check, 'a.yaml'], specRoot: '/r' })),
@@ -62,7 +62,7 @@ describe('the tomspecs calls', () => {
         }
     });
 
-    test('TS-3: the extension calls tomspecs only', () => {
+    test('TOCA-3: the extension calls tomspecs only', () => {
         const retired = new RegExp(`\\b(${RETIRED.join('|')})\\b`);
         const offenders: string[] = [];
         const walk = (dir: string) => {
@@ -82,7 +82,7 @@ describe('the tomspecs calls', () => {
         for (const b of RETIRED) { assert.ok(!(DART_BINARIES as readonly string[]).includes(b), `${b} is no Dart binary of the extension`); }
     });
 
-    test('TS-4: what the window reports', () => {
+    test('TOCA-4: what the window reports', () => {
         assert.deepEqual(reportedDartBinaries(), ['tom_bs', 'tomspecs', 'md_export']);
         assert.deepEqual([...OPTIONAL_DART_BINARIES], ['md_export']);
     });

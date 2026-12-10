@@ -54,14 +54,14 @@ function send(transport: AspectTransport, tools: string[], choices: AspectLevelC
 }
 
 describe('the skills list as an aspect (gsel21)', () => {
-    test('SA-1: ${skills-list}', () => {
+    test('SKAS-1: ${skills-list}', () => {
         assert.match(BLOCK, /^## Skills\n\nSkills are task guides kept in `\.claude\/skills\/`\. When a task matches/);
         assert.match(BLOCK, /^- review-pr: Review a pull request\.$/m);
         assert.equal(resolveVariables('${skills-list}', { values: { workspaceFolder: ws } }), BLOCK, 'the placeholder alone: the block');
         assert.equal(resolveVariables('${skills-list}', { values: { workspaceFolder: path.join(base, 'none') } }), '', 'no skills: nothing');
     });
 
-    test('SA-2: skills: all carries the block where it went before', () => {
+    test('SKAS-2: skills: all carries the block where it went before', () => {
         const direct = send('direct', ['tomAi_loadSkill', 'tomAi_readFile']);
         assert.ok(direct.includes(BLOCK), 'the same block');
         assert.equal(direct, `Profile.\n\n## Aspect guidelines\n\n### Skills: all\n\n${BLOCK}`);
@@ -73,7 +73,7 @@ describe('the skills list as an aspect (gsel21)', () => {
         assert.equal(send('direct', ['tomAi_loadSkill'], { window: { skills: 'all' } }).includes(BLOCK), true, 'chosen explicitly: the same');
     });
 
-    test('SA-3: skills removed carries none; tomAi_loadSkill still works', async () => {
+    test('SKAS-3: skills removed carries none; tomAi_loadSkill still works', async () => {
         for (const level of ['workspace', 'questDefault', 'window', 'run', 'roleType', 'role', 'item', 'todo'] as const) {
             assert.equal(send('direct', ['tomAi_loadSkill'], { [level]: { skills: 'remove' } }), 'Profile.', `direct, removed on ${level}`);
             assert.equal(send('agentSdk', ['tomAi_loadSkill'], { [level]: { skills: 'remove' } }), 'Profile.', `Agent SDK, removed on ${level}`);
@@ -81,7 +81,7 @@ describe('the skills list as an aspect (gsel21)', () => {
         assert.match(await loadSkillImpl(ws, { name: 'release' }), /Cut a release/, 'the tool loads a skill either way');
     });
 
-    test('SA-4: the aspect in _ai', () => {
+    test('SKAS-4: the aspect in _ai', () => {
         const live = liveAspect();
         const dir = live ? path.dirname(live) : store;
         const s = readAspectSections(dir).sections.find((x) => x.id === 'skills');

@@ -247,7 +247,7 @@ describe('done-notification', () => {
 });
 
 describe('window heartbeat', () => {
-    test('HB-1: the stale rule', () => {
+    test('DONO-1: the stale rule', () => {
         const now = Date.parse('2026-10-27T12:00:00.000Z');
         assert.equal(isWindowAlive({ heartbeat: '2026-10-27T11:59:00.000Z' }, now), true);
         assert.equal(isWindowAlive({ heartbeat: new Date(now - HEARTBEAT_STALE_MS).toISOString() }, now), true, 'exactly 90 s');
@@ -256,7 +256,7 @@ describe('window heartbeat', () => {
         assert.equal(isWindowAlive({ heartbeat: 'garbage' }, now), false);
     });
 
-    test('HB-2: live windows, servers, merging', () => {
+    test('DONO-2: live windows, servers, merging', () => {
         const now = Date.parse('2026-10-27T12:00:00.000Z');
         const fresh = '2026-10-27T11:59:45.000Z';
         const states = [

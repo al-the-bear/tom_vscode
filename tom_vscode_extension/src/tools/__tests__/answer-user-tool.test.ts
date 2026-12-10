@@ -84,7 +84,7 @@ function setup(ctx: Partial<ReturnType<AnswerUserDeps['context']>> = {}): { deps
 const TODO = { id: 'x1_akss-follow-up', title: 'Follow up', description: 'Do the follow-up.\n\nDONE WHEN: done.', status: 'not-started', priority: 'medium', tags: ['a'], references: [{ path: 'doc/x.md' }] };
 
 describe('tomAi_answerUser', () => {
-    test('AU-1: the call stores the answer and returns at once', async () => {
+    test('AUT-1: the call stores the answer and returns at once', async () => {
         const { deps, dir, told, journalled } = setup({ run: 'r2', session: 'default@r2', queueItemId: 'item-7', filedBy: { tool: 'agent', session: 'default@r2' } });
         const raw = await withTiming('tomAi_answerUser:typical', () => answerUserImpl(deps, { title: '  Why is it slow?  ', answer: 'Because of **x**.', question: 'Why is the build slow?' }));
         const r = JSON.parse(raw);
@@ -118,7 +118,7 @@ describe('tomAi_answerUser', () => {
         assert.match(bad.error, /not stored: no answer store/);
     });
 
-    test('AU-2: title, answer and prompt texts', async () => {
+    test('AUT-2: title, answer and prompt texts', async () => {
         const { deps, dir } = setup();
         assert.match(JSON.parse(await answerUserImpl(deps, { title: ' ', answer: 'a' })).error, /`title` is required/);
         assert.match(JSON.parse(await answerUserImpl(deps, { title: 't', answer: '  ' })).error, /`answer` is required/);
@@ -131,7 +131,7 @@ describe('tomAi_answerUser', () => {
         assert.deepEqual(readAnswer(dir, ok.id)!.suggestedPrompts, [{ label: 'Do the next step', text: 'Do the next step\nwith care' }, { label: 'Second', text: 'two' }]);
     });
 
-    test('AU-3: an incomplete suggested todo refuses the whole call', async () => {
+    test('AUT-3: an incomplete suggested todo refuses the whole call', async () => {
         const { deps, dir, todos } = setup();
         todos.store.create('q1', { id: 'taken1', description: 'there' } as never);
         const r = JSON.parse(await answerUserImpl(deps, {
@@ -170,7 +170,7 @@ describe('tomAi_answerUser', () => {
         assert.equal(todos.store.findById('q1', TODO.id), undefined, 'the call creates no todo');
     });
 
-    test('AU-4: Add todo creates exactly the record, once', async () => {
+    test('AUT-4: Add todo creates exactly the record, once', async () => {
         const { deps, dir } = setup({ filedBy: { tool: 'agent', session: 'chat', run: 'default' } });
         const r = JSON.parse(await answerUserImpl(deps, { title: 't', answer: 'a', suggestedTodos: [{ todo: { ...TODO } }, { quest: 'q2', file: 'side.q2.todo.yaml', todo: { ...TODO, id: 'x2_akss-other' } }] }));
         const calls: Json[] = [];
@@ -209,7 +209,7 @@ describe('tomAi_answerUser', () => {
         assert.equal((await addSuggestedTodo(dir, r.id, 5, create)).ok, false);
     });
 
-    test('AU-5: the store', () => {
+    test('AUT-5: the store', () => {
         const ai = path.join(SANDBOX, 'ai-real');
         const link = path.join(SANDBOX, 'ai-link');
         fs.mkdirSync(ai);
@@ -255,7 +255,7 @@ describe('tomAi_answerUser', () => {
         assert.deepEqual(readAnswers(dir).map((a) => a.title), ['d0', 'd10', 'd40']);
     });
 
-    test('AU-8: replaces', async () => {
+    test('AUT-8: replaces', async () => {
         const { deps, dir, journalled } = setup();
         deps.remove = (id) => deleteAnswers(dir, [id]) === 1;
         const first = JSON.parse(await answerUserImpl(deps, { title: 'Cache', answer: 'Short.' }));
@@ -270,7 +270,7 @@ describe('tomAi_answerUser', () => {
         assert.match(JSON.parse(await answerUserImpl(deps, { title: 't', answer: 'a', replaces: 7 as unknown as string })).error, /`replaces` must be/);
     });
 
-    test('AU-7: the tool', () => {
+    test('AUT-7: the tool', () => {
         assert.equal(ANSWER_USER_TOOL.name, 'tomAi_answerUser');
         assert.equal(ANSWER_USER_TOOL.readOnly, false);
         assert.ok(ANSWER_USER_DESCRIPTION.length <= 1250, `description ${ANSWER_USER_DESCRIPTION.length} chars`);

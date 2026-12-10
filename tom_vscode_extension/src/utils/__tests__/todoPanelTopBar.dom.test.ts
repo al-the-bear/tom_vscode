@@ -50,7 +50,7 @@ const TEMPLATES = {
 };
 
 describe('todo panel top bar', () => {
-    test('TB-1: the Done notification toggle (vscimpb146: off by default, disabled without a template)', (t) => {
+    test('TPTB-1: the Done notification toggle (vscimpb146: off by default, disabled without a template)', (t) => {
         const { w, posted } = setup(t);
         const btn = w.document.getElementById('qt-done-notification');
         assert.equal(btn.tagName, 'BUTTON', 'a button, not a checkbox');
@@ -75,7 +75,7 @@ describe('todo panel top bar', () => {
         assert.equal(w.document.querySelector('#qt-done-notification + label, label.qt-done-notification'), null, 'no checkbox label');
     });
 
-    test('TB-2: the template button', (t) => {
+    test('TPTB-2: the template button', (t) => {
         const { w } = setup(t);
         const bar = w.document.querySelector('.qt-top-chat-group');
         assert.ok(!/Template:/.test(bar.textContent), 'no "Template:" label');
@@ -92,7 +92,7 @@ describe('todo panel top bar', () => {
         assert.equal(btn.querySelector('.qt-template-name').textContent, 'Short', 'a short name in full');
     });
 
-    test('TB-3: the picker', (t) => {
+    test('TPTB-3: the picker', (t) => {
         const { w, posted } = setup(t);
         w.qtHandleMessage(TEMPLATES);
         w.document.getElementById('qt-template-btn').click();
@@ -112,7 +112,7 @@ describe('todo panel top bar', () => {
         assert.equal(w.qtSelectedTemplateId(), 'short', 'an id not offered changes nothing');
     });
 
-    test('TB-4: Open Trail is gone', (t) => {
+    test('TPTB-4: Open Trail is gone', (t) => {
         const { w } = setup(t);
         assert.equal(w.document.getElementById('qt-btn-open-trail'), null);
         assert.ok(!media('questTodoPanel', 'main.js').includes('qtOpenTrailFiles'));
@@ -121,7 +121,7 @@ describe('todo panel top bar', () => {
         assert.match(host, /case 'qtPickTemplate':[\s\S]{0,700}showQuickPick[\s\S]{0,200}qtTemplatePicked/);
     });
 
-    test('TB-5: one row; the scope picker replaces the quest label', (t) => {
+    test('TPTB-5: one row; the scope picker replaces the quest label', (t) => {
         const css = media('questTodoPanel', 'style.css');
         assert.match(css, /\.qt-top-chat-group \{ display: contents; \}/);
         assert.match(css, /\.qt-spacer \{ display: none; \}/);

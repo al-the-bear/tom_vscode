@@ -47,7 +47,7 @@ function writers(): AspectChoiceWriters & { log: unknown[]; run: AspectChoices |
 }
 
 describe('guideline picker: a choice and the catalogue', () => {
-    test('PC-1: the catalogue', () => {
+    test('ASPICH-1: the catalogue', () => {
         assert.deepEqual(aspectCatalogueOf(SECTIONS), {
             sections: [
                 { id: 'answer', name: 'Answer mode', label: 'Answer', defaultOption: 'brief', options: ['brief', 'full'] },
@@ -56,7 +56,7 @@ describe('guideline picker: a choice and the catalogue', () => {
         });
     });
 
-    test('PC-2: checked first', () => {
+    test('ASPICH-2: checked first', () => {
         const w = writers();
         assert.match(applyAspectChoice({ level: 'nope' as never, section: 'answer', value: 'full' }, w).error ?? '', /Unknown level/);
         assert.match(applyAspectChoice({ level: 'window', section: 'tone', value: 'x' }, w).error ?? '', /no guideline aspect "tone"/);
@@ -66,7 +66,7 @@ describe('guideline picker: a choice and the catalogue', () => {
         assert.equal(aspectValueRefusal(SECTIONS, 'night', ''), undefined);
     });
 
-    test('PC-3: window and all windows', () => {
+    test('ASPICH-3: window and all windows', () => {
         const w = writers();
         assert.deepEqual(applyAspectChoice({ level: 'window', section: 'answer', value: 'full' }, w), { ok: true });
         assert.deepEqual(applyAspectChoice({ level: 'window', section: 'answer', value: '' }, w), { ok: true });
@@ -74,7 +74,7 @@ describe('guideline picker: a choice and the catalogue', () => {
         assert.deepEqual(w.log, [['window', 'answer', 'full'], ['window', 'answer', undefined], ['all', 'night', 'remove']]);
     });
 
-    test('PC-4: run', () => {
+    test('ASPICH-4: run', () => {
         const w = writers();
         applyAspectChoice({ level: 'run', section: 'answer', value: 'full', run: 'r1' }, w);
         applyAspectChoice({ level: 'run', section: 'night', value: '' }, w);
@@ -86,7 +86,7 @@ describe('guideline picker: a choice and the catalogue', () => {
         ]);
     });
 
-    test('PC-5: item', () => {
+    test('ASPICH-5: item', () => {
         const w = writers();
         w.item = null;
         assert.match(applyAspectChoice({ level: 'item', section: 'answer', value: 'full', itemId: 'i1' }, w).error ?? '', /item is gone/);
@@ -98,7 +98,7 @@ describe('guideline picker: a choice and the catalogue', () => {
         assert.deepEqual(w.log[0], ['item', 'i1', { answer: 'full' }]);
     });
 
-    test('PC-6: todo', () => {
+    test('ASPICH-6: todo', () => {
         const w = writers();
         assert.deepEqual(applyAspectChoice({ level: 'todo', section: 'answer', value: '', questId: 'q', todoId: 't1' }, w), { ok: true });
         assert.deepEqual(w.log, [['todo', 'q', 't1', undefined]]);
@@ -106,7 +106,7 @@ describe('guideline picker: a choice and the catalogue', () => {
         assert.match(applyAspectChoice({ level: 'todo', section: 'answer', value: 'brief', todoId: 't9' }, w).error ?? '', /todo t9 was not found/);
     });
 
-    test('PC-7: chat', () => {
+    test('ASPICH-7: chat', () => {
         const w = writers();
         assert.match(applyAspectChoice({ level: 'chat', section: 'answer', value: 'brief' }, w).error ?? '', /Unknown chat panel/);
         assert.match(applyAspectChoice({ level: 'chat', section: 'answer', value: 'brief', panel: 'logs' as never }, w).error ?? '', /Unknown chat panel/);
@@ -121,7 +121,7 @@ describe('guideline picker: a choice and the catalogue', () => {
         ]);
     });
 
-    test('PC-8: the quest default and the workspace level (gsel22)', () => {
+    test('ASPICH-8: the quest default and the workspace level (gsel22)', () => {
         const w = writers();
         let quest: AspectChoices | undefined = { night: 'on' };
         let workspace: AspectChoices | undefined | null = {};
