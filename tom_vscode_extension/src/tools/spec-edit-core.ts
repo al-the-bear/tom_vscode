@@ -22,7 +22,7 @@ import { SharedToolDefinition } from './shared-tool-registry';
 import { BATCH_HINT, FILE_PARAM, SpecToolDeps, UNRESOLVED_NOTE, failure, json, liveDeps, loadDocument } from './spec-tool-common';
 import { SomSpecInspector } from '../services/som-spec-inspector';
 import type { LoadedSomDocument } from '../services/som-document-store';
-import { ReleaseWriteRefusal, releaseChangeWriter, releaseMarksAnswer, type ReleaseMarking } from './spec-release-marks';
+import { ReleaseWriteRefusal, isReleaseInWork, releaseChangeWriter, releaseMarksAnswer, type ReleaseMarking } from './spec-release-marks';
 import type { SpecChangeWriter } from 'tom_som_typescript_runtime';
 
 /** What every edit takes besides its own arguments. */
@@ -50,6 +50,12 @@ export class SpecEditRefusal extends Error {
     }
 }
 
+/** What an edit writes, for a release in work (spec-release-marks.ts): see {@link runEdit}. */
+export interface EditWrites {
+    textWrite?: boolean;
+    marked?: boolean;
+}
+
 /** An operation's arguments without the per-call file options (a batch entry has no `file`). */
 export type OpInput<T> = Omit<T, keyof SpecEditOptions>;
 
@@ -68,6 +74,8 @@ export interface EditContext {
     changes: SpecChangeWriter | null;
     /** A plain editor over the same document: for the values of a node the write just added (written plain). */
     plainEditor: SpecEditor;
+    /** Whether the document belongs to a release in work (its release change marks must stay), with a writer or not. */
+    inReleaseInWork: boolean;
 }
 
 const errorKey = (e: SpecValidationError): string => `${e.code}\u0000${e.path}\u0000${e.message}`;
@@ -91,7 +99,7 @@ export async function runEdit(
      * a reviewer's proposal) changes specification text and needs change items; `marked` (default `options.marked`)
      * false asks for a plain write and is refused there.
      */
-    writes: { textWrite?: boolean; marked?: boolean } = {},
+    writes: EditWrites | ((loaded: LoadedSomDocument) => EditWrites) = {},
 ): Promise<string> {
     try {
         const loaded = loadDocument(deps, options.file);
@@ -109,10 +117,11 @@ export async function runEdit(
         const model = deps.service.model;
         // A document of a release in work is written as release change marks (SOM §11.9.3), never plain.
         const markOptions = options as SpecEditOptions & { marked?: boolean; author?: string; at?: string };
+        const what = typeof writes === 'function' ? writes(loaded) : writes;
         const release = releaseChangeWriter(deps, loaded.filePath, loaded.document, {
             changeItems: options.changeItems,
-            marked: writes.marked ?? markOptions.marked,
-            textWrite: writes.textWrite ?? markOptions.marked !== true,
+            marked: what.marked ?? markOptions.marked,
+            textWrite: what.textWrite ?? markOptions.marked !== true,
             author: markOptions.author, at: markOptions.at,
         });
         const marking: ReleaseMarking | null = release?.marking ?? null;
@@ -123,6 +132,7 @@ export async function runEdit(
             inspector: new SomSpecInspector(deps.service, loaded.document),
             changes: release?.writer ?? null,
             plainEditor: SpecEditor.forModel(loaded.document, model),
+            inReleaseInWork: !!release || isReleaseInWork(deps, loaded.filePath),
         };
         const outcome = mutate(ctx);
         const touched = Array.isArray(outcome.touched) ? outcome.touched : [outcome.touched];

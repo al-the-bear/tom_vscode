@@ -51,6 +51,8 @@ import {
     type SpecEditOptions,
 } from './spec-edit-core';
 import { SomSpecInspector } from '../services/som-spec-inspector';
+import { decideMarksInRelease, removeAllAnnotationsInRelease } from '../services/review-marks';
+import { CHANGE_ITEMS_PARAM } from './spec-release-marks';
 import { findSpecDocuments } from './spec-tools';
 import type { LoadedSomDocument } from '../services/som-document-store';
 
@@ -549,6 +551,12 @@ const DECISIONS: readonly string[] = [SpecMarkDecision.ACCEPT, SpecMarkDecision.
 function opDecideMarks(_deps: SpecToolDeps, ctx: EditContext, input: OpInput<SpecDecideMarksInput>): OpOutcome {
     const notes = notesOf(ctx);
     if (input.path) { ctx.inspector.resolve(input.path); }
+    // In a release in work an accepted proposal is a change of the release: written as a release change mark.
+    if (ctx.changes) { return decideMarksOfRelease(ctx, notes, input); }
+    if (ctx.inReleaseInWork) {
+        if (acceptsProposal(notes, input)) { throw noChangeItemsForProposal(); }
+        return decideMarksOfRelease(ctx, notes, input);
+    }
     let report;
     if (input.all !== undefined) {
         if (input.all !== 'accept' && input.all !== 'reject') { invalid('`all` is "accept" or "reject".'); }
@@ -565,6 +573,57 @@ function opDecideMarks(_deps: SpecToolDeps, ctx: EditContext, input: OpInput<Spe
     }
     const touched = [...new Set(report.applied.map((a) => a.path))];
     return { touched: touched.length ? touched : (input.path || ''), result: { ...report.toJson(), marksRevision: notes.revision(), counts: countsOf(notes) } };
+}
+
+/**
+ * tomAi_specDecideMarks in a release in work (release_cycles 05a_rcy3b, services/review-marks.ts): an accepted
+ * proposal becomes a release change mark naming the change items, the section's heading change ids updated; a
+ * rejection, a comment removed and a highlight's comment taken are written as before.
+ */
+function decideMarksOfRelease(ctx: EditContext, notes: SpecReviewAnnotations, input: OpInput<SpecDecideMarksInput>): OpOutcome {
+    const decisions = new Map<string, 'accept' | 'reject'>();
+    if (input.all !== undefined) {
+        if (input.all !== 'accept' && input.all !== 'reject') { invalid('`all` is "accept" or "reject".'); }
+        if (input.decisions) { invalid('Give `decisions` or `all`, not both.'); }
+        const under = input.path || null;
+        for (const m of notes.listMarks()) {
+            // As accept all / reject all: change comments and release change marks stay.
+            if (m.releaseChange || m.quotedChange !== null) { continue; }
+            if (under && m.path !== under && !m.path.startsWith(`${under}/`)) { continue; }
+            decisions.set(m.id, input.all);
+        }
+    } else {
+        const entries = input.decisions && typeof input.decisions === 'object' ? Object.entries(input.decisions) : [];
+        if (entries.length === 0) { invalid('Give `decisions` ({"M-2": "accept", …}) or `all` ("accept" / "reject").'); }
+        if (input.marksRevision && input.marksRevision !== notes.revision()) {
+            throw new SpecEditRefusal('annotationRefused', `the document changed since revision ${input.marksRevision} (now ${notes.revision()}); list the marks again`);
+        }
+        for (const [id, decision] of entries) {
+            if (!DECISIONS.includes(decision)) { invalid(`Mark ${id}: "${decision}" is not accept, reject or leave.`); }
+            if (decision !== 'leave') { decisions.set(id, decision as 'accept' | 'reject'); }
+        }
+    }
+    const paths = new Map(notes.listMarks().map((m) => [m.id, m.path]));
+    const touched = [...new Set([...decisions.keys()].map((id) => paths.get(id) ?? ''))].filter(Boolean);
+    const decided = decisions.size ? decideMarksInRelease(ctx.loaded.document, ctx.changes!, decisions) : 0;
+    const after = notesOf(ctx);
+    return { touched: touched.length ? touched : (input.path || ''), result: { decided, marksRevision: after.revision(), counts: countsOf(after) } };
+}
+
+/** An accepted proposal in a release in work without a change writer (a batch that named no change item for it). */
+function noChangeItemsForProposal(): SpecEditRefusal {
+    return new SpecEditRefusal('noActiveChangeItem', 'Accepting a reviewer\'s proposal in a release in work is a change of the release: give `changeItems`, or set the run\'s chat variable `active-change-items`.');
+}
+
+/** Whether a decide-marks call accepts a reviewer's change proposal (in a release in work: a change of the release). */
+export function acceptsProposal(notes: SpecReviewAnnotations, input: Pick<SpecDecideMarksInput, 'all' | 'decisions' | 'path'>): boolean {
+    const proposals = notes.listMarks().filter((m) => !m.releaseChange && m.quotedChange === null && ['insertion', 'deletion', 'substitution'].includes(m.markKind));
+    if (input.all !== undefined) {
+        const under = input.path || null;
+        return input.all === 'accept' && proposals.some((m) => !under || m.path === under || m.path.startsWith(`${under}/`));
+    }
+    const accepted = new Set(Object.entries(input.decisions ?? {}).filter(([, d]) => d === 'accept').map(([id]) => id));
+    return proposals.some((m) => accepted.has(m.id));
 }
 
 /** The path of an inline mark by id, for the edit's `touched`; '' when the id is unknown (the runtime refuses it). */
@@ -611,6 +670,18 @@ function opEditMarkComment(_deps: SpecToolDeps, ctx: EditContext, input: OpInput
 function opRemoveAllAnnotations(_deps: SpecToolDeps, ctx: EditContext, _input: OpInput<SpecRemoveAllAnnotationsInput>): OpOutcome {
     const notes = notesOf(ctx);
     const before = notes.list();
+    if (ctx.changes || ctx.inReleaseInWork) {
+        // In a release in work the release change marks stay (the round end removes them, after its report), the
+        // reviewers' accepted proposals become release change marks, and a conflict is not applied here.
+        const conflicts = before.filter((a) => a.kind === 'conflict');
+        if (conflicts.length) {
+            throw new SpecEditRefusal('conflictInRelease',
+                `The document holds conflict blocks (${conflicts.map((c) => c.id).join(', ')}): in a release in work a decided conflict is not applied by removing the annotations. Write the decided text with tomAi_specSetContent and remove the block. Nothing was removed.`);
+        }
+        if (!ctx.changes && acceptsProposal(notes, { all: 'accept' })) { throw noChangeItemsForProposal(); }
+        const removed = removeAllAnnotationsInRelease(ctx.loaded.document, ctx.changes);
+        return { touched: [...new Set(before.map((a) => a.path))], result: { removed, counts: countsOf(notesOf(ctx)) } };
+    }
     const questions = before.filter((a) => a.kind === 'question');
     const removed = {
         comments: before.filter((a) => a.kind === 'comment').length,
@@ -682,7 +753,15 @@ export async function specResolveAnnotationImpl(deps: SpecToolDeps, input: SpecR
     return runEdit(deps, input, (ctx) => opResolveAnnotation(deps, ctx, input), ANNOTATES);
 }
 export async function specDecideMarksImpl(deps: SpecToolDeps, input: SpecDecideMarksInput): Promise<string> {
-    return runEdit(deps, input, (ctx) => opDecideMarks(deps, ctx, input), ANNOTATES);
+    // Accepting a proposal changes the text: in a release in work it needs change items.
+    return runEdit(deps, input, (ctx) => opDecideMarks(deps, ctx, input), (loaded) => ({ textWrite: acceptsProposal(annotationsOf(loaded.document, loaded), input) }));
+}
+
+/** Whether a batch entry accepts a reviewer's proposal (decideMarks accepting one, removeAllAnnotations): a text write in a release. */
+export function batchEntryAcceptsProposal(loaded: LoadedSomDocument, op: string, args: Record<string, unknown>): boolean {
+    const notes = annotationsOf(loaded.document, loaded);
+    if (op === 'removeAllAnnotations') { return acceptsProposal(notes, { all: 'accept' }); }
+    return op === 'decideMarks' && acceptsProposal(notes, args as Pick<SpecDecideMarksInput, 'all' | 'decisions' | 'path'>);
 }
 export async function specCommentChangeImpl(deps: SpecToolDeps, input: SpecCommentChangeInput): Promise<string> {
     return runEdit(deps, input, (ctx) => opCommentChange(deps, ctx, input), ANNOTATES);
@@ -691,7 +770,9 @@ export async function specEditMarkCommentImpl(deps: SpecToolDeps, input: SpecEdi
     return runEdit(deps, input, (ctx) => opEditMarkComment(deps, ctx, input), ANNOTATES);
 }
 export async function specRemoveAllAnnotationsImpl(deps: SpecToolDeps, input: SpecRemoveAllAnnotationsInput): Promise<string> {
-    return runEdit(deps, input, (ctx) => opRemoveAllAnnotations(deps, ctx, input), ANNOTATES);
+    // Removing every annotation accepts every proposal: in a release in work that needs change items.
+    return runEdit(deps, input, (ctx) => opRemoveAllAnnotations(deps, ctx, input),
+        (loaded) => ({ textWrite: acceptsProposal(annotationsOf(loaded.document, loaded), { all: 'accept' }) }));
 }
 
 // ---------------------------------------------------------------------------
@@ -846,9 +927,10 @@ export const SPEC_RESOLVE_ANNOTATION_TOOL = editTool<SpecResolveAnnotationInput>
 
 export const SPEC_DECIDE_MARKS_TOOL = editTool<SpecDecideMarksInput>(
     { name: 'tomAi_specDecideMarks', displayName: 'Spec: Decide Marks' },
-    'Accept or reject inline marks (SOM §11.9.3): `decisions` maps `M-<n>` ids from tomAi_specAnnotations to "accept" / "reject" / "leave", checked against `marksRevision` (a stale one is refused, nothing changes); or `all` with an optional `path`. Accepting takes the change and removes a comment mark; rejecting undoes it. Answers `applied` and the `malformed` marks left as written.' + FIRST_LOOK + RESULT_NOTE,
+    'Accept or reject inline marks (SOM §11.9.3): `decisions` maps `M-<n>` ids from tomAi_specAnnotations to "accept" / "reject" / "leave", checked against `marksRevision` (a stale one is refused, nothing changes); or `all` with an optional `path`. Accepting takes the change and removes a comment mark; rejecting undoes it. Answers `applied` and the `malformed` marks left as written. In a release in work an accepted proposal becomes a release change mark naming `changeItems` (llm_tools.md § 4.23d).' + FIRST_LOOK + RESULT_NOTE,
     {
         ...EDIT_PARAMS,
+        changeItems: CHANGE_ITEMS_PARAM,
         decisions: { type: 'object', additionalProperties: { type: 'string', enum: ['accept', 'reject', 'leave'] }, description: 'Mark id → decision, e.g. {"M-2": "accept"}.' },
         marksRevision: { type: 'string', description: 'The `marksRevision` the ids were read at (tomAi_specAnnotations).' },
         all: { type: 'string', enum: ['accept', 'reject'], description: 'Decide every mark under `path` the same way.' },
@@ -893,8 +975,8 @@ export const SPEC_EDIT_MARK_COMMENT_TOOL = editTool<SpecEditMarkCommentInput>(
 
 export const SPEC_REMOVE_ALL_ANNOTATIONS_TOOL = editTool<SpecRemoveAllAnnotationsInput>(
     { name: 'tomAi_specRemoveAllAnnotations', displayName: 'Spec: Remove All Annotations' },
-    'Remove every review annotation of the whole document: every inline mark accepted, every conflict\'s decision applied, every comment, question and conflict block removed, answered or not (a review round\'s step 05). Refused (`conflictUndecided`, nothing removed) while a conflict has no decision or an `open:` one (tomAi_specDecideConflicts). Collect the answers first (tomAi_specWriteAnswers): what is removed is gone. Part of a document: tomAi_specDecideMarks with `all`, tomAi_specResolveAnnotation. Answers `removed`, `applied` and `malformed`.' + FIRST_LOOK + RESULT_NOTE,
-    { ...EDIT_PARAMS },
+    'Remove every review annotation of the whole document: every inline mark accepted, every conflict\'s decision applied, every comment, question and conflict block removed, answered or not (a review round\'s step 05). Refused (`conflictUndecided`, nothing removed) while a conflict has no decision or an `open:` one (tomAi_specDecideConflicts). Collect the answers first (tomAi_specWriteAnswers). Part of a document: tomAi_specDecideMarks `all`, tomAi_specResolveAnnotation. Answers `removed`, `applied`, `malformed`. In a release in work: release change marks stay, proposals become ones (llm_tools.md § 4.23d).' + FIRST_LOOK + RESULT_NOTE,
+    { ...EDIT_PARAMS, changeItems: CHANGE_ITEMS_PARAM },
     ['file'],
     specRemoveAllAnnotationsImpl,
 );

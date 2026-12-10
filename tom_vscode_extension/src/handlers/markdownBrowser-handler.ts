@@ -24,7 +24,8 @@ import { guidelineLevelGroups, projectGuidelineDirs } from '../utils/guidelineFo
 import * as vscode from 'vscode';
 import type { SomCommentContext } from '../services/som-review-comments';
 import { SomCommentsWorkerClient } from '../services/som-review-comments-client';
-import { decideAllChanges, decideAuthorChanges, reviewMarkEdit } from '../services/review-marks';
+import { decideAllChanges, decideAuthorChanges, decideChangesInRelease, releaseTextEdit, reviewMarkEdit, type ReleaseWriterFor } from '../services/review-marks';
+import { releaseTextWriterFor } from '../tools/spec-release-marks.js';
 import { roundTeamFor } from '../services/review-team';
 
 import * as fs from 'fs';
@@ -568,6 +569,18 @@ class MdBrowserPanel {
         void this._panel.webview.postMessage({ type: 'embeddedSections', filePath: absPath, contentLength, sections });
     }
 
+    /**
+     * The release's writer for a file of a release in work (release_cycles 05a_rcy3b): null when its writes are plain;
+     * a string when the write is refused (a released release; the store or the release document unreadable).
+     */
+    private _releaseWriterFor(target: string): ReleaseWriterFor | null | string {
+        try {
+            return releaseTextWriterFor(liveSpecDeps(), target);
+        } catch (e) {
+            return e instanceof Error ? e.message : String(e);
+        }
+    }
+
     private _sendFileContent(absPath: string, anchor?: string, position?: ReadingPosition): void {
         try {
             const raw = fs.readFileSync(absPath, 'utf-8');
@@ -1011,9 +1024,18 @@ class MdBrowserPanel {
                         reply(false, target.error);
                         break;
                     }
+                    // In a release in work a change of the text is a release change mark (release_cycles 05a_rcy3b).
+                    const release = this._releaseWriterFor(target);
+                    if (typeof release === 'string') { reply(false, release); break; }
+                    let replacement = String(msg.replacement ?? '');
+                    if (release) {
+                        const marked = releaseTextEdit(String(msg.expected ?? ''), replacement, release);
+                        if (!marked.ok) { reply(false, marked.reason); break; }
+                        replacement = marked.text;
+                    }
                     const result = applyMdLineEdit(fs.readFileSync(target, 'utf-8'), {
                         startLine: Number(msg.startLine), endLine: Number(msg.endLine),
-                        expected: String(msg.expected ?? ''), replacement: String(msg.replacement ?? ''),
+                        expected: String(msg.expected ?? ''), replacement,
                     });
                     if (!result.ok) {
                         reply(false, result.reason);
@@ -1150,12 +1172,18 @@ class MdBrowserPanel {
                     }
                     const decisions = ['accept', 'reject', 'remove', 'comment', 'edit'] as const;
                     const decision = decisions.find((d) => d === msg.decision) ?? 'accept';
+                    const markRelease = this._releaseWriterFor(target);
+                    if (typeof markRelease === 'string') {
+                        void vscode.window.showWarningMessage(`Markdown Browser: ${markRelease}`);
+                        done();
+                        break;
+                    }
                     const result = reviewMarkEdit(fs.readFileSync(target, 'utf-8'), {
                         startLine: Number(msg.startLine), endLine: Number(msg.endLine), expected: String(msg.expected ?? ''),
                         markup: String(msg.markup ?? ''), occurrence: Number(msg.occurrence) || 0, decision,
                         // comment / edit: the comment's text (SOM §11.9.3 change comments, inline comments).
                         ...(typeof msg.text === 'string' ? { text: msg.text } : {}),
-                    });
+                    }, markRelease ?? undefined);
                     if (!result.ok) {
                         void vscode.window.showWarningMessage(`Markdown Browser: ${result.reason}`);
                         done();
@@ -1179,7 +1207,20 @@ class MdBrowserPanel {
                     }
                     const decision = msg.decision === 'reject' ? 'reject' : 'accept';
                     const before = fs.readFileSync(target, 'utf-8');
-                    const result = decideAuthorChanges(before, author, decision);
+                    const authorRelease = this._releaseWriterFor(target);
+                    if (typeof authorRelease === 'string') {
+                        void vscode.window.showWarningMessage(`Markdown Browser: ${authorRelease}`);
+                        done();
+                        break;
+                    }
+                    let result: { text: string; decided: number };
+                    try {
+                        result = authorRelease ? decideChangesInRelease(before, decision, authorRelease, author) : decideAuthorChanges(before, author, decision);
+                    } catch (e) {
+                        void vscode.window.showWarningMessage(`Markdown Browser: ${e instanceof Error ? e.message : String(e)}`);
+                        done();
+                        break;
+                    }
                     const name = path.basename(target);
                     const who = typeof msg.name === 'string' && msg.name ? msg.name : author;
                     if (result.decided === 0) {
@@ -1213,7 +1254,20 @@ class MdBrowserPanel {
                     }
                     const decision = msg.decision === 'reject' ? 'reject' : 'accept';
                     const before = fs.readFileSync(target, 'utf-8');
-                    const result = decideAllChanges(before, decision);
+                    const allRelease = this._releaseWriterFor(target);
+                    if (typeof allRelease === 'string') {
+                        void vscode.window.showWarningMessage(`Markdown Browser: ${allRelease}`);
+                        done();
+                        break;
+                    }
+                    let result: { text: string; decided: number };
+                    try {
+                        result = allRelease ? decideChangesInRelease(before, decision, allRelease) : decideAllChanges(before, decision);
+                    } catch (e) {
+                        void vscode.window.showWarningMessage(`Markdown Browser: ${e instanceof Error ? e.message : String(e)}`);
+                        done();
+                        break;
+                    }
                     const name = path.basename(target);
                     if (result.decided === 0) {
                         void vscode.window.showInformationMessage(`Markdown Browser: ${name} has no changes to ${decision}.`);

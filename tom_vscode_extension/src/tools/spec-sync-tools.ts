@@ -44,7 +44,7 @@ import { importWentThrough, readSpecCheckRun, readSpecJsonRun, runSpecChecks, ru
 import { SPEC_COMMANDS } from '../services/tomspecsCalls';
 import { unifiedDiff } from '../utils/unifiedDiff';
 import { SomEditability, validateDocument } from 'tom_som_typescript_runtime';
-import { CHANGE_ITEMS_PARAM, ReleaseWriteRefusal, releaseCommandArgs, releaseFolderOf, releaseMarking, releaseMarksAnswer } from './spec-release-marks';
+import { CHANGE_ITEMS_PARAM, ReleaseWriteRefusal, releaseCommandArgs, releaseFolderOf, releaseMarking, releaseMarksAnswer, type ReleaseMarking } from './spec-release-marks';
 
 /** How a document-set command runs: `tomspecs :spec-<command> <args>`; replaceable in a test. */
 export type SpecSyncRunner = (command: SpecSyncCommand, args: string[]) => Promise<BinaryRun>;
@@ -432,14 +432,9 @@ interface SyncWritePlan {
     /** The set's files (absolute). */
     files: string[];
     /** The command's own arguments, given the copies and the scratch folder. */
-    args: (copies: Array<Staged & { name: string }>, scratch: string) => string[];
+    args: (copies: Array<Staged & { name: string }>, scratch: string, marking: ReleaseMarking | null) => string[];
     /** The command stages itself (`--stage-folder`): backfill, prefill, deriveFields. */
     stages: boolean;
-    /**
-     * In a release in work the command writes release change marks (`--prm`, `--change-items`, spec-release-marks.ts);
-     * false for a write that follows another one's change plainly (the holder edit's derived copies). Default true.
-     */
-    releaseMarks?: boolean;
     /** A read document dirty in an editor refuses the write (backfill). */
     refuseDirtyReads: boolean;
     /** The file `expectedRevision` is checked against (the document written). */
@@ -453,7 +448,7 @@ interface SyncWritePlan {
      * copy): it changes the copies only, so its result reaches the documents of record with the command's, in the
      * one write. A thrown SyncWriteRefusal stops the write before anything is written.
      */
-    prepare?: (copies: Array<Staged & { name: string }>, scratch: string) => Promise<void>;
+    prepare?: (copies: Array<Staged & { name: string }>, scratch: string, marking: ReleaseMarking | null) => Promise<void>;
 }
 
 /** The validation counts of a YAML text before and after (the TypeScript runtime's validateDocument). */
@@ -509,12 +504,12 @@ async function runSyncWrite(deps: SpecSyncDeps, input: SyncWriteInput, plan: Syn
             }
         }
         // 4. In a release in work the command marks its changes with the change items (the set lies in one documents/).
-        const inRelease = plan.releaseMarks === false ? undefined : [plan.create?.abs, ...plan.files].find((f): f is string => !!f && !!releaseFolderOf(f));
+        const inRelease = [plan.create?.abs, ...plan.files].find((f): f is string => !!f && !!releaseFolderOf(f));
         const marking = inRelease ? releaseMarking(deps, inRelease, { changeItems: input.changeItems, marked: input.marked }) : null;
         // 5. Run on the copies (a document prefill creates is written into the scratch folder's `new/`).
-        if (plan.prepare) { await plan.prepare(staged, dir); }
+        if (plan.prepare) { await plan.prepare(staged, dir, marking); }
         if (plan.create) { fs.mkdirSync(path.join(dir, 'new'), { recursive: true }); }
-        const args = [...plan.args(staged, dir), ...releaseCommandArgs(marking), ...(plan.stages ? ['--stage-folder', path.join(dir, 'stage')] : []), '--json'];
+        const args = [...plan.args(staged, dir, marking), ...releaseCommandArgs(marking), ...(plan.stages ? ['--stage-folder', path.join(dir, 'stage')] : []), '--json'];
         const run = readSpecJsonRun(plan.command, await runnerOf(deps)(plan.command, args));
         if (run.outcome === 'refused') { return writeRefusal(deps, run, staged, limit); }
         if (run.outcome !== 'clean' && run.outcome !== 'findings') { return runFailure(deps, run, staged); }
@@ -810,12 +805,13 @@ export function specEditWithHolderImpl(deps: SpecSyncDeps, input: SpecEditWithHo
                 stages: true,
                 refuseDirtyReads: false,
                 expectedFor: file,
-                prepare: async (copies) => {
+                prepare: async (copies, _scratch, marking) => {
                     const yaml = copies[0].copy;
                     const edited = renditionOf(yaml);
                     fs.writeFileSync(edited, input.editedRendition);
                     const scope = input.section?.trim() ? ['--section', input.section.trim()] : ['--allow-other-edits'];
-                    const report = readSpecCheckRun('import-answers', await importRunnerOf(deps)([...scope, yaml, edited]));
+                    // In a release in work the holder's edit is a release change mark (release_cycles 05a_rcy3b).
+                    const report = readSpecCheckRun('import-answers', await importRunnerOf(deps)([...scope, ...releaseCommandArgs(marking), yaml, edited]));
                     if (!importWentThrough(report)) {
                         const lines = [...report.findings.map((f) => `${f.kind} ${f.text}`.trim()), ...report.stderr.filter((l) => l.trim())];
                         throw new SyncWriteRefusal('importRefused',
@@ -823,8 +819,8 @@ export function specEditWithHolderImpl(deps: SpecSyncDeps, input: SpecEditWithHo
                             { findings: report.findings });
                     }
                 },
-                args: (copies) => [copies[0].copy, '--unmarked'],
-                releaseMarks: false,
+                // The copies follow the holder: plain outside a release; in a release in work release change marks.
+                args: (copies, _scratch, marking) => [copies[0].copy, ...(marking ? [] : ['--unmarked'])],
                 answer: (r, written, limit) => {
                     const changes = asList(r.changes);
                     return {

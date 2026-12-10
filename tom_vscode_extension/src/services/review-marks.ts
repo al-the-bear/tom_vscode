@@ -12,7 +12,10 @@
  * vscode-free.
  */
 
-import { SpecDocument, SpecMarkDecision, SpecReviewAnnotations, type SpecMarkDecisionValue } from 'tom_som_typescript_runtime';
+import {
+    K_SPEC_HEADLINE_FIELD, SpecDocument, SpecMarkDecision, SpecReviewAnnotations, releaseCleanText, removeAnnotationBlocksText,
+    replaceAnnotationBlocksText, type SpecChangeWriter, type SpecMarkDecisionValue,
+} from 'tom_som_typescript_runtime';
 
 import { applyMdLineEdit, type MdLineEditResult } from '../utils/markdownBrowserEdits';
 
@@ -133,13 +136,173 @@ export function reviewMarkEdit(
         /** For `comment` and `edit`: the comment's text. */
         text?: string;
     },
+    /** In a release in work: the release's writer, for an accepted proposal (release_cycles 05a_rcy3b). */
+    writerFor?: ReleaseWriterFor,
 ): MdLineEditResult {
     const check = applyMdLineEdit(fileText, { startLine: edit.startLine, endLine: edit.endLine, expected: edit.expected, replacement: edit.expected });
     if (!check.ok) { return check; }
     const block = edit.expected.replace(/\r\n/g, '\n');
     const decided = edit.decision === 'comment' || edit.decision === 'edit'
         ? commentMark(block, { markup: edit.markup, occurrence: edit.occurrence, op: edit.decision, comment: edit.text ?? '' })
-        : decideMark(block, { markup: edit.markup, occurrence: edit.occurrence, decision: edit.decision === 'reject' ? 'reject' : 'accept' });
+        : writerFor
+            ? decideMarkInRelease(block, { markup: edit.markup, occurrence: edit.occurrence, decision: edit.decision === 'reject' ? 'reject' : 'accept' }, writerFor)
+            : decideMark(block, { markup: edit.markup, occurrence: edit.occurrence, decision: edit.decision === 'reject' ? 'reject' : 'accept' });
     if (!decided.ok) { return decided; }
     return applyMdLineEdit(fileText, { startLine: edit.startLine, endLine: edit.endLine, expected: edit.expected, replacement: decided.text });
+}
+
+// ---------------------------------------------------------------------------
+// In a release in work (release_cycles 05a_rcy3b): accepted proposals and text edits as release change marks
+// ---------------------------------------------------------------------------
+
+/** Makes the release's write path for a document (spec-release-marks.ts); refuses as that module does. */
+export type ReleaseWriterFor = (document: SpecDocument) => SpecChangeWriter;
+
+/** The text of a value: content (`field` null), a form field, or the headline (`@headline`). */
+export function valueOf(doc: SpecDocument, path: string, field: string | null): string {
+    if (field === null) { return doc.content(path) ?? ''; }
+    if (field === K_SPEC_HEADLINE_FIELD) { return doc.headline(path) ?? ''; }
+    return doc.formField(path, field) ?? '';
+}
+export function setValueOf(doc: SpecDocument, path: string, field: string | null, text: string): void {
+    if (field === null) { doc.setContent(path, text); } else if (field === K_SPEC_HEADLINE_FIELD) { doc.setHeadline(path, text); } else { doc.setFormField(path, field, text); }
+}
+
+/**
+ * Decide inline marks of `doc` in a release in work (SOM §11.9.3): a reviewer's change proposal accepted becomes a
+ * release change mark through `writer` — the proposal rejected, then the value as it reads with it accepted (every
+ * other proposal rejected, the release's own marks accepted) written through the writer, which keeps the other
+ * proposals and marks it against the round original and records the section's heading change ids. Every other
+ * decision (a rejection, a comment or highlight removed) is written as the runtime writes it. Release change marks
+ * are refused, as `decideMarks` refuses them. Answers the marks decided.
+ */
+export function decideMarksInRelease(doc: SpecDocument, writer: SpecChangeWriter | null, decisions: ReadonlyMap<string, 'accept' | 'reject'>): number {
+    const notes = new SpecReviewAnnotations(doc);
+    const marks = notes.listMarks();
+    const byId = new Map(marks.map((m) => [m.id, m]));
+    const plain = new Map<string, SpecMarkDecisionValue>();
+    const accepted = new Map<string, { path: string; field: string | null; ids: Set<string> }>();
+    for (const [id, decision] of decisions) {
+        const m = byId.get(id);
+        if (!m) { throw new Error(`no inline mark ${id} in the document`); }
+        if (m.releaseChange) { throw new Error(RELEASE_CHANGE_REFUSAL); }
+        if (decision === 'accept' && CHANGE_KINDS.has(m.markKind)) {
+            const key = `${m.path}\u0000${m.field ?? ''}`;
+            const at = accepted.get(key) ?? { path: m.path, field: m.field, ids: new Set<string>() };
+            at.ids.add(id);
+            accepted.set(key, at);
+            plain.set(id, SpecMarkDecision.REJECT);
+        } else {
+            plain.set(id, decision === 'accept' ? SpecMarkDecision.ACCEPT : SpecMarkDecision.REJECT);
+        }
+    }
+    // What each value reads with its accepted proposals taken: on a scratch copy of the value, before anything changes.
+    const targets: Array<{ path: string; field: string | null; text: string }> = [];
+    for (const v of accepted.values()) {
+        const scratch = new SpecDocument();
+        setValueOf(scratch, v.path, v.field, valueOf(doc, v.path, v.field));
+        const own = marks.filter((m) => m.path === v.path && m.field === v.field);
+        const local = new SpecReviewAnnotations(scratch);
+        const localMarks = local.listMarks();
+        const take = Object.fromEntries(own.map((m, k) => [localMarks[k].id, v.ids.has(m.id) ? SpecMarkDecision.ACCEPT : SpecMarkDecision.LEAVE] as const));
+        local.decideMarks(take, { revision: local.revision() });
+        targets.push({ path: v.path, field: v.field, text: releaseCleanText(valueOf(scratch, v.path, v.field)) });
+    }
+    if (targets.length > 0 && !writer) { throw new Error('An accepted proposal is a change of the release: it needs the release\'s change items.'); }
+    if (plain.size > 0) { notes.decideMarks(Object.fromEntries(plain), { revision: notes.revision() }); }
+    for (const t of targets) { writer!.setValue(t.path, t.field, t.text); }
+    return decisions.size;
+}
+
+/** The marks of `doc` a decide-all takes: the reviewers' change proposals (never a release change), optionally of one author. */
+function proposalIds(doc: SpecDocument, author?: string): string[] {
+    return new SpecReviewAnnotations(doc).listMarks()
+        .filter((m) => isReviewChange(m) && (author === undefined || m.authors.includes(author)))
+        .map((m) => m.id);
+}
+
+const SCRATCH_RELEASE = 'text';
+function scratchOf(text: string): SpecDocument {
+    const doc = new SpecDocument();
+    doc.setContent(SCRATCH_RELEASE, text);
+    return doc;
+}
+
+/**
+ * {@link decideMark} in a release in work: an accepted change proposal becomes a release change mark through the
+ * writer `writerFor` makes (asked for only then: a rejection needs no change item).
+ */
+export function decideMarkInRelease(text: string, mark: { markup: string; occurrence: number; decision: 'accept' | 'reject' }, writerFor: ReleaseWriterFor): MarkDecisionResult {
+    const doc = scratchOf(text);
+    const entry = new SpecReviewAnnotations(doc).listMarks().filter((m) => m.markup === mark.markup)[mark.occurrence];
+    if (!entry) { return { ok: false, reason: `The mark ${mark.markup} is not in the text (any more). Reload the document.` }; }
+    if (entry.releaseChange) { return { ok: false, reason: RELEASE_CHANGE_REFUSAL }; }
+    if (mark.decision === 'reject' || !CHANGE_KINDS.has(entry.markKind)) { return decideMark(text, mark); }
+    try {
+        decideMarksInRelease(doc, writerFor(doc), new Map([[entry.id, 'accept']]));
+    } catch (e) {
+        return { ok: false, reason: e instanceof Error ? e.message : String(e) };
+    }
+    return { ok: true, text: doc.content(SCRATCH_RELEASE) ?? '' };
+}
+
+/**
+ * {@link decideAllChanges} / {@link decideAuthorChanges} in a release in work: accepting writes every proposal (of
+ * `author`, when given) as a release change mark; rejecting is plain. Release change marks stay.
+ */
+export function decideChangesInRelease(text: string, decision: 'accept' | 'reject', writerFor: ReleaseWriterFor, author?: string): { text: string; decided: number } {
+    if (decision === 'reject') { return author === undefined ? decideAllChanges(text, 'reject') : decideAuthorChanges(text, author, 'reject'); }
+    const doc = scratchOf(text);
+    const ids = proposalIds(doc, author);
+    if (ids.length === 0) { return { text, decided: 0 }; }
+    decideMarksInRelease(doc, writerFor(doc), new Map(ids.map((id) => [id, 'accept'])));
+    return { text: doc.content(SCRATCH_RELEASE) ?? '', decided: ids.length };
+}
+
+/** Whether `before` → `after` changes specification text: not only blocks (an answer, a comment) or proposals. */
+export function editsSpecificationText(before: string, after: string): boolean {
+    const clean = (t: string): string => releaseCleanText(removeAnnotationBlocksText(t.replace(/\r\n/g, '\n')));
+    return clean(before) !== clean(after);
+}
+
+/**
+ * A block edit `before` → `after` in a release in work: an edit of annotations only (an answer, a comment, a
+ * proposal) is written as it is; an edit of the text is written as release change marks through the writer — the
+ * block's annotations as `after` has them (an answer written with it is kept), its text marked against the round
+ * original, the reviewers' proposals it does not touch kept. A text edit that also adds or removes a comment or
+ * question block is refused (`mixedEdit`: do them one after the other).
+ */
+export function releaseTextEdit(before: string, after: string, writerFor: ReleaseWriterFor): MarkDecisionResult {
+    if (!editsSpecificationText(before, after)) { return { ok: true, text: after }; }
+    const base = replaceAnnotationBlocksText(before.replace(/\r\n/g, '\n'), after.replace(/\r\n/g, '\n'));
+    if (base === null) {
+        return { ok: false, reason: 'mixedEdit: this edit changes the text and adds or removes a comment or question block at once; in a release in work write the comment and the text change one after the other.' };
+    }
+    const doc = scratchOf(base);
+    try {
+        writerFor(doc).setValue(SCRATCH_RELEASE, null, releaseCleanText(after.replace(/\r\n/g, '\n')));
+    } catch (e) {
+        return { ok: false, reason: e instanceof Error ? e.message : String(e) };
+    }
+    return { ok: true, text: doc.content(SCRATCH_RELEASE) ?? '' };
+}
+
+/**
+ * Every annotation of `doc` removed in a release in work, its release change marks kept (the round end removes them,
+ * after its report): every reviewer's mark accepted — a change proposal as a release change mark through `writer`
+ * ({@link decideMarksInRelease}), a comment or highlight removed — then every comment and question block removed.
+ * The caller refuses conflict blocks first (applying one is a text change the runtime writes plain). Answers what
+ * was removed.
+ */
+export function removeAllAnnotationsInRelease(doc: SpecDocument, writer: SpecChangeWriter | null): { marks: number; blocks: number } {
+    const marks = new SpecReviewAnnotations(doc).listMarks().filter((m) => !m.releaseChange);
+    if (marks.length > 0) { decideMarksInRelease(doc, writer, new Map(marks.map((m) => [m.id, 'accept']))); }
+    const blocks = new SpecReviewAnnotations(doc).list().filter((a) => a.kind === 'comment' || a.kind === 'question');
+    const values = new Map(blocks.map((a) => [`${a.path}\u0000${a.field ?? ''}`, { path: a.path, field: a.field ?? null }]));
+    for (const v of values.values()) {
+        const text = valueOf(doc, v.path, v.field);
+        const without = removeAnnotationBlocksText(text);
+        if (without !== text) { setValueOf(doc, v.path, v.field, without); }
+    }
+    return { marks: marks.length, blocks: blocks.length };
 }

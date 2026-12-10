@@ -69,7 +69,7 @@ import {
     type SpecEditOptions,
 } from './spec-edit-core';
 
-import { ANNOTATION_BATCH_OPS, writeMarked } from './spec-annotation-tools';
+import { ANNOTATION_BATCH_OPS, batchEntryAcceptsProposal, writeMarked } from './spec-annotation-tools';
 import { CHANGE_ITEMS_PARAM, RELEASE_MARKS_NOTE } from './spec-release-marks';
 
 export { SpecEditRefusal, type SpecEditOptions, type OpInput } from './spec-edit-core';
@@ -721,7 +721,7 @@ export async function specApplyEditsImpl(deps: SpecToolDeps, input: SpecApplyEdi
         return json({ ok: false, code: 'invalidBatch', error: invalid });
     }
     // In a release in work: the batch changes text when any entry of a text op is not a reviewer's proposal.
-    const textWrite = input.edits.some((e) => !(e.op in ANNOTATION_BATCH_OPS) && (e as { marked?: unknown }).marked !== true);
+    const textOps = input.edits.some((e) => !(e.op in ANNOTATION_BATCH_OPS) && (e as { marked?: unknown }).marked !== true);
     const markedFalse = input.edits.some((e) => (e as { marked?: unknown }).marked === false);
     return runEdit(deps, input, (ctx) => {
         const bindings = new Map<string, string>();
@@ -773,7 +773,11 @@ export async function specApplyEditsImpl(deps: SpecToolDeps, input: SpecApplyEdi
                 ...(bindings.size > 0 ? { bindings: Object.fromEntries(bindings) } : {}),
             },
         };
-    }, { textWrite, ...(markedFalse ? { marked: false } : {}) });
+    }, (loaded) => ({
+        // Accepting a reviewer's proposal changes the text too (decideMarks, removeAllAnnotations).
+        textWrite: textOps || input.edits.some((e) => batchEntryAcceptsProposal(loaded, e.op, e as Record<string, unknown>)),
+        ...(markedFalse ? { marked: false } : {}),
+    }));
 }
 
 /** The approval prompt for a batch: how many of each op, on which file, touching which paths. */

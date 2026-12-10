@@ -77,6 +77,14 @@ export function releaseOfDocument(deps: Pick<SpecToolDeps, 'store' | 'service'>,
     return release ? { folder, version: path.basename(folder), prm, release } : null;
 }
 
+/** Whether the document `fileAbs` belongs to a release in work (its writes are marked); false outside one or when unreadable. */
+export function isReleaseInWork(deps: Pick<SpecToolDeps, 'store' | 'service'>, fileAbs: string): boolean {
+    try {
+        const release = releaseOfDocument(deps, fileAbs);
+        return !!release && specChangeMode(release.release) === SpecChangeMode.MARKED;
+    } catch { return false; }
+}
+
 /** The change items of a call: its `changeItems` (a list or comma-separated), else the run's `active-change-items`. */
 export function changeItemsFor(deps: Pick<SpecToolDeps, 'activeChangeItems'>, given: string[] | string | null | undefined): string[] {
     const split = (v: string): string[] => v.split(',').map((s) => s.trim()).filter(Boolean);
@@ -164,3 +172,20 @@ export const CHANGE_ITEMS_PARAM = {
 /** The sentence every write tool's description carries. */
 export const RELEASE_MARKS_NOTE =
     ' In a release in work: release change marks naming `changeItems` (default: chat variable `active-change-items`); `marked: false` refused (llm_tools.md § 4.23d).';
+
+/**
+ * For a file written as text (the MD Browser's edits of a release's document): null when its writes are plain, else
+ * the factory of the release's writer over a scratch document holding the edited text. The change items are asked
+ * for only when a write needs them (`noActiveChangeItem` then, from the run's `active-change-items`); a released or
+ * withdrawn release refuses at once (`releasedFolder`).
+ */
+export function releaseTextWriterFor(deps: SpecToolDeps, fileAbs: string): ((document: SpecDocument) => SpecChangeWriter) | null {
+    // A released or withdrawn release refuses here (`releasedFolder`); a write needing no change item asks for none.
+    releaseMarking(deps, fileAbs, { textWrite: false });
+    if (!isReleaseInWork(deps, fileAbs)) { return null; }
+    return (document) => {
+        const marking = releaseMarking(deps, fileAbs, {})!;
+        const context = new SpecChangeContext(marking.changeItems, { author: memberAuthorFor(deps, undefined) });
+        return new SpecChangeWriter(document, context, { model: deps.service.model });
+    };
+}
