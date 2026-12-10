@@ -52,6 +52,14 @@ export const SPEC_COMMANDS: Readonly<Record<string, string>> = {
     'prefill': ':spec-prefill',
     'derive-fields': ':spec-derive-fields',
     'rename-id': ':spec-rename-id',
+    // The release commands (spec_release_cli.dart): `--json` prints one JSON object (a refusal `{"refused": …}`).
+    'release-create': ':spec-release-create',
+    'round-end': ':spec-round-end',
+    'diff': ':spec-diff',
+    'impact-set': ':spec-impact-set',
+    'release-report': ':spec-release-report',
+    // The impact walk of a release's documents as JSON (`--documents <folder> --json --out <file>`).
+    'impact-walk': ':spec-impact-walk',
 };
 
 /** The IR subcommands → tomspecs commands. */

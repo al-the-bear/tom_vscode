@@ -270,12 +270,21 @@ export const CATEGORY_MAP: Record<string, string[]> = {
         'tomAi_specCoverage',
         'tomAi_specSyncReport',
         'tomAi_specImpactWalk',
+        'tomAi_specDiff',
+    ],
+    // The release tools whose names are not spec tools' (tomAi_specDiff and tomAi_specRoundEnd sit with the spec tools).
+    // eslint-disable-next-line @typescript-eslint/naming-convention -- a category's display name
+    'TomSpecs releases': [
+        'tomAi_createReleaseFolder',
+        'tomAi_releaseImpact',
+        'tomAi_releaseReport',
     ],
     'TomSpecs (edit)': [
         'tomAi_specBackfill',
         'tomAi_specPrefill',
         'tomAi_specDeriveFields',
         'tomAi_specRenameId',
+        'tomAi_specRoundEnd',
         'tomAi_specAddNode',
         'tomAi_specApplyEdits',
         'tomAi_specAssignCommentIds',

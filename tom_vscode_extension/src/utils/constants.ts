@@ -242,6 +242,12 @@ export const AVAILABLE_LLM_TOOLS = [
     'tomAi_specRenameId',
     // TomSpecs change mode: the impact walk
     'tomAi_specImpactWalk',
+    // TomSpecs releases (the bundled tomspecs release commands)
+    'tomAi_createReleaseFolder',
+    'tomAi_specRoundEnd',
+    'tomAi_specDiff',
+    'tomAi_releaseImpact',
+    'tomAi_releaseReport',
     // CodeSpecs (Phase 4: spec → code-generation inputs)
     'tomAi_specCodeSpecsAreas',
     'tomAi_specCodeSpecsRouting',

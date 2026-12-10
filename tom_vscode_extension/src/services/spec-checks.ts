@@ -274,9 +274,20 @@ export function runSpecSync(command: SpecSyncCommand, args: string[], options: {
     return runClitool({ tool: 'spec', args: [command, ...args] }, { timeoutMs: SPEC_CHECKS_TIMEOUT_MS, extensionRoot: options.extensionRoot });
 }
 
+/** A release command (spec_release_cli.dart): `tomspecs :spec-<command>`. */
+export type SpecReleaseCommand = 'release-create' | 'round-end' | 'diff' | 'impact-set' | 'release-report' | 'impact-walk';
+
+/**
+ * Run a release command: `tomspecs :spec-<command> <args>` (the caller adds `--json`), in `cwd` — the product
+ * folder, so the commands that read git (`--from-commit`, `--from-ref`, `--base-ref`) find its repository.
+ */
+export function runSpecRelease(command: SpecReleaseCommand, args: string[], options: { cwd?: string; extensionRoot?: string } = {}): Promise<BinaryRun> {
+    return runClitool({ tool: 'spec', args: [command, ...args] }, { timeoutMs: SPEC_CHECKS_TIMEOUT_MS, cwd: options.cwd, extensionRoot: options.extensionRoot });
+}
+
 /** What a `--json` run says, read back. */
 export interface SpecJsonRun {
-    command: SpecSyncCommand;
+    command: SpecSyncCommand | SpecReleaseCommand;
     exitCode: number;
     /**
      * `clean` (exit 0) / `findings` (exit 1) with `json` the operation's result; `refused` (exit 2, `{"refused": …}`
@@ -305,7 +316,7 @@ function lastJsonObject(stdout: string): Record<string, unknown> | undefined {
 }
 
 /** The answer of a document-set command run with `--json`, by its exit code and its one JSON object. */
-export function readSpecJsonRun(command: SpecSyncCommand, run: BinaryRun): SpecJsonRun {
+export function readSpecJsonRun(command: SpecSyncCommand | SpecReleaseCommand, run: BinaryRun): SpecJsonRun {
     const stderr = linesOf(run.stderr);
     const json = lastJsonObject(run.stdout);
     const base = { command, exitCode: run.exitCode, stderr };

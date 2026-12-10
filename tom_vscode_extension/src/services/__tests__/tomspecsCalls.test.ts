@@ -27,6 +27,8 @@ const CHECKS: Array<[string, string]> = [
     ['authorization', ':spec-authorization'], ['coverage', ':spec-coverage'], ['fill-frem', ':spec-fill-frem'], ['status', ':spec-status'],
     ['sync-report', ':spec-sync-report'], ['backfill', ':spec-backfill'], ['prefill', ':spec-prefill'],
     ['derive-fields', ':spec-derive-fields'], ['rename-id', ':spec-rename-id'],
+    ['release-create', ':spec-release-create'], ['round-end', ':spec-round-end'], ['diff', ':spec-diff'], ['impact-set', ':spec-impact-set'],
+    ['release-report', ':spec-release-report'], ['impact-walk', ':spec-impact-walk'],
 ];
 const SUBS: Array<[string, string]> = [['from-codespecs', ':ir-from-codespecs'], ['map', ':ir-map'], ['emit', ':ir-emit'], ['export', ':ir-export']];
 

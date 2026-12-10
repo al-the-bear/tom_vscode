@@ -471,6 +471,12 @@ function inputs(): Record<string, Input> {
         tomAi_specPrefill: { files: [SPEC], root: 'RSP', target: 'specs/meridian.rsp.tomspecs.yaml', dryRun: true },
         tomAi_specDeriveFields: { file: SPEC, dryRun: true },
         tomAi_specRenameId: { files: [SPEC], from: 'NO-SUCH-ID', to: 'NO-SUCH-ID-2', dryRun: true },
+        // The release tools: the sandbox quest records no product, so each answers its refusal before running.
+        tomAi_createReleaseFolder: { version: '1.0.0', kind: 'initial', dryRun: true },
+        tomAi_specRoundEnd: { release: '1.1.0', fromCommit: 'HEAD', dryRun: true },
+        tomAi_specDiff: { from: { release: '1.0.0' }, to: { release: '1.1.0' } },
+        tomAi_releaseImpact: { release: '1.1.0' },
+        tomAi_releaseReport: { release: '1.1.0', dryRun: true },
         tomAi_specCreateDocument: { file: 'specs/new.tomspecs.yaml', root: 'SBP' },
         tomAi_createSession: { name: 'mcp-test' },
     };

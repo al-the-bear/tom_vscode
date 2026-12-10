@@ -943,10 +943,30 @@ did not decode back to the document: nothing is written).
 | ---- | ----------- | --------- | ------ | ---------- | --------- |
 | `tomAi_specBackfill` | The Phase 3 documents' values into the Blueprint as plain values (`:spec-backfill`): no marks, no author; writes the Blueprint only, staged. `path` narrows it to a Blueprint path. A set holding marks is refused (`setHasMarks`). `changes` (value, element added / removed, derived, revision), `left` (the findings it does not resolve, with their reason), `leftCountsByCode`, `validation`, `rendition`; `dryRun` the diff. Approval. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_specDeriveFields` | The derived places of one document (`:spec-derive-fields`): inverses, extracted links, derived values, summaries, counts; as review marks signed `agent_<role>` (default; `author`, `at`) or plain (`marked: false`). `dryRun` with `changeCount: 0` is the check "nothing left to derive". Approval. | ✅ | ✅ | ⚪ | ✅ |
-| `tomAi_specImpactWalk` | The impact walk of a change (tom_specs change mode, Phase 0 › impact), in-process on tom_som_typescript_runtime (`specImpactWalk`; the command line's `:spec-impact-walk`): every section of every document root of the model, filled or not, the roots the project never created included (`present: false`), with path, section-id chain, kind, class, values, items and CodeSpecs routing; and the project's level (documents, extracts, gate record, IR, gates, tests, code, the phases reached). `files` or `specRoot` (its `documents/`, in the older layout its phase folders); `roots`, `filled`, `routing`, `path` narrow the rows, `limit` (200) / `offset` page them; `out` writes the whole Markdown table of the selected roots and § Level. Read-only. | ✅ | ✅ | ⚪ | ✅ |
+| `tomAi_specImpactWalk` | The impact walk of a change (tom_specs change mode, Phase 0 › impact), in-process on tom_som_typescript_runtime (`specImpactWalk`; the command line's `:spec-impact-walk`): every section of every document root of the model, filled or not, the roots the project never created included (`present: false`), with path, section-id chain, kind, class, values, items and CodeSpecs routing; and the project's level (documents, extracts, gate record, IR, gates, tests, code, the phases reached). `files` or `specRoot` (its `documents/`, in the older layout its phase folders); `roots`, `filled`, `routing`, `path` narrow the rows, `limit` (200) / `offset` page them; `out` writes the whole Markdown table of the selected roots and § Level. Read-only. A `release` (`<product>@<version>`, § 4.23c) walks the release's own `documents/`. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_specPrefill` | A Phase 3 document started from the Blueprint (`:spec-prefill`): every pair it holds nothing of filled once, then its derived places; `root`, `target` (default under `specRoot`: `<project>.<abbreviation>.tomspecs.yaml`). Filled, never overwritten (`rootMismatch`, `exists`); `findings` are the agent's work list. Approval. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_specRenameId` | A section id renamed in every document of the set at once (`:spec-rename-id`): the item's id and every link naming it; refused when `to` exists. Every changed document staged and written. Approval. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_specSyncReport` | The document-set validation (`:spec-sync-report`): pair by pair, the Blueprint against the Phase 3 documents, and each document's own findings (`validateDocument`, `validateLinks`). Read-only. `documents` with name, file, root, revision, model version and `dirty` (open with unsaved changes: reported, not refused); `countsByCode` / `countsByResolution` / `findingCount` cover the whole set; `codes`, `resolutions`, `includeInfo` filter the listed findings, `limit` (200) / `offset` page them; `output` writes the full report JSON (a gate's evidence). One document in `files`: its link check, every pair not started. | ✅ | ✅ | ⚪ | ✅ |
+
+### 4.23c TomSpecs releases (`tomspecs :spec-release-create` …)
+
+A product's specification lives in **release folders**: `<product folder>/releases/<version>/`, each with its release document `<product>.prm.tomspecs.yaml` (the `PRM`), its own copy of the documents in `documents/`, its step folders, `impact/` and `change_report/`. The release tools each run one bundled `tomspecs` release command (`spec_release_cli.dart` in tom_specs_clitool) with `--json`, in the product folder (so the commands that read git find its repository), and answer its JSON as `result`, every path in it a workspace path an agent can open (`tomAi_openInMdBrowser`).
+
+**Releases by name, never by path.** Every tool takes a release as `<product>@<version>` (e.g. `tom_uam@1.2.0`): the product by its id in the window quest's record (`products:` of `quest.yaml`), its folder from there, the release folder `<product folder>/releases/<version>/`, the `PRM` that folder's `<product>.prm.tomspecs.yaml` (else its one `*.prm.tomspecs.yaml`). A version alone names the quest's only product. An agent never passes a release folder. Refused before anything runs: `malformedRelease`, `noQuest` (the window has no quest), `unknownProduct` (with `products`), `productAmbiguous` (a version alone in a quest with several products, with `products`), `noProduct`, `productWithoutFolder`, `unknownRelease` (with `releases`, the releases there are), `prmMissing`, `prmInvalid`.
+
+**What the folder record forbids** is refused before the command runs: a writing tool on a released or withdrawn release (`releaseClosed`: the folder is the record); `tomAi_specRoundEnd` in an initial development (`initialDevelopment`: there are no change marks); `tomAi_releaseReport` before the base is released (`baseNotReleased`); a document the command writes or reads dirty in an editor (`dirtyInEditor`). The commands write through their own stage (a folder appears complete or not at all) and check revisions themselves; `dryRun` passes `--dry-run`, which answers what would be written.
+
+**The command's own answers:** its refusal `{ok: false, code, refusal, error}` (the command's code, e.g. `baseNotReleased`, `outNotEmpty`, `walkMismatch`); `binaryMissing` (no `tomspecs` for this platform, with `expected`, `help` and `page`); `binaryOutdated` (rebuild the extension's binaries with `./compile_and_install.sh`, reload the window); `usageError`; `timedOut` (past 5 minutes); `failed`. Findings (exit 1: the diff's sides differ, the impact set's `missingVerdict`) answer `ok: true` with `outcome: "findings"`.
+
+| Tool | Description | Agent SDK | Direct | VS Code LM | Local LLM |
+| ---- | ----------- | --------- | ------ | ---------- | --------- |
+| `tomAi_createReleaseFolder` | A release folder created from its base release's folder (`:spec-release-create --to --from --releases --product --version --kind --line`): `product` (default the quest's only one), `version`, `kind` (initial, emergency, patch, minor, major), `line`, `base` (a released version; absent for the initial development). `releaseExists` before it runs. Approval. | ✅ | ✅ | ⚪ | ✅ |
+| `tomAi_specRoundEnd` | The end of a review round (`:spec-round-end --release --from-commit --out --prm`): the round change report into the step folder (`stepFolder`, default the release's current one), then the release change marks removed (`reportOnly`: the report only); the documents' revisions as `--expected-revision`. `releaseClosed`, `initialDevelopment`, `noStepFolder`, `dirtyInEditor`, `revisionConflict`. Approval. | ✅ | ✅ | ⚪ | ✅ |
+| `tomAi_specDiff` | Two versions of a release's documents compared (`:spec-diff`), read-only: each side `{release, round?, ref?}` — the working tree, the end commit of a round report, a git ref; `path`, `marks`. Answers `equal`. `unknownRound`. | ✅ | ✅ | ✅ | ✅ |
+| `tomAi_releaseImpact` | The release's impact set: `impact/impact_set.yaml` read; with `write`, `:spec-impact-set` writes it from `impact/walk.json` (written by `:spec-impact-walk` when missing, or with `rewalk`) and `impact/verdicts.yaml`, with `impact/evaluation.md`, the extracts, back-links and test map when they exist. `releaseClosed`, `verdictsMissing`. Approval. | ✅ | ✅ | ⚪ | ✅ |
+| `tomAi_releaseReport` | The release's change report into its `change_report/` (`:spec-release-report --release --base --base-ref --out --prm`): the base release's folder and tag, `--from-empty` for the initial development; the extracts and `irspecs/` when they exist (`ir`), `code` / `tests` folders, `overwrite`. `releaseClosed`, `baseNotReleased`. Approval. | ✅ | ✅ | ⚪ | ✅ |
+
+`tomAi_specImpactWalk` (§ 4.23b) takes a `release` too: the release's own `documents/` are walked and its folder gives the level, as `:spec-impact-walk --documents` does.
 
 ### 4.24 Plain DocSpecs Markdown
 
@@ -1656,6 +1676,16 @@ Status `group` makes the todo a **todo group**: `todo.comprised_of` lists its me
 - `todo.user_action`: true: the todo is the user's to do (a review, an answer, a look at a screen). A `<prefix>*` queue walk passes it instead of sending it to an agent, and the todo panel marks it 👤. false removes the mark.
 - `todo.blocked_until`: Publish conditions that block the todo, each `<package> >= <x.y.z>` (or `>`): met when pub.dev's latest release satisfies it. Keep the prose in `notes`. [] removes the field.
 
+### `tomAi_createReleaseFolder`
+
+A release folder created from its base release's folder: `tomspecs :spec-release-create --to <product folder>/releases/<version> [--from <product folder>/releases/<base>] --releases <product folder>/releases --product <product> --version <version> --kind <kind> [--line <line>] [--dry-run] --json`, run in the product folder (§ 4.23c). The command copies the base's documents with heading change ids stripped and the open state carried over, and writes the new `PRM`; the folder appears complete or not at all. The initial development (`kind: initial`) has no base; every other kind needs one, a released release.
+
+**Refused before the run:** the convention's refusals (§ 4.23c); `releaseExists`; a base that does not exist (`unknownRelease` with `releases`); an unknown `kind`, a missing base for a kind other than `initial` (`usageError`). **The command refuses** a base not released, a version taken or not above the base, a release in work on the line (other than an emergency).
+
+**Answer:** `{ok, outcome, release, folder, dryRun, result}` — `result` the command's JSON with workspace paths.
+
+**Arguments:** `product` (default the quest's only product), `version` and `kind` (required), `line` (default `<major>.x`), `base`, `dryRun`.
+
 ### `tomAi_docspecsGetSection`
 
 One section of a DocSpecs Markdown document by its id: title, level, heading line, its own body (the lines up to its first subsection) and its subsections. An unknown or repeated id is refused with the ids there are. The runtime reads the current DocSpecs form: `<!-- docspec: <id>/<version> -->` on the first line and `<!--[ID]-->` heading ids. A document in the legacy form (`# [id] Title`, `<!-- schema=… -->`) or with its declaration below the title is answered with a `migrationHint` naming `_bin/migrate_docspecs.py doc <file> --assign-ids --write`. For SOM specs (`*.tomspecs.yaml`, SOM Markdown) prefer the tomAi_spec* tools.
@@ -1830,6 +1860,26 @@ Read this VS Code window's output channels (the Output panel), from the files VS
 
 Return the full result body for a past tool call by its replay key. **Key format**: `t<n>` (e.g. `t14`). **Bare numerics are normalised**: passing `key: "14"` resolves the same as `key: "t14"` — the response echoes both `rawKey` (input) and `key` (normalised). **Lookup order**: (1) in-memory ring buffer (fast, session-scoped, ~40 most recent); (2) disk store at `${ai}/trail/<subsystem>/<quest>/tool_results/<key>.json` (tried for `anthropic` then `localLlm` subsystems, survives ring eviction + window reload). Response reports `source: "memory" | "disk"` so the caller knows which layer answered. Stub blocks in the conversation like `[Past tool call tX — …]` remain resolvable here even after eviction. **`sessions`** (a name, a list, or `"all"`): read the key from those sessions' stored results instead (keys are per session); the answer names the `session` it came from, and `alsoIn` the other chosen sessions holding the same key. **Paging**: `offset` (default 0) and `length` (characters, default 30000, at most 200000) pick a page of the result; the answer says `resultSize` (the whole length), `offset`, `length`, `nextOffset` (where the next page starts; null at the end) and `complete` (the whole result in this answer). Read on with `offset: nextOffset` until it is null. This tool's answers are never cut by the inline tool-trail retention.
 
+### `tomAi_releaseImpact`
+
+A release's impact set (RC-T4). Without `write`: `impact/impact_set.yaml` read and answered as data with its `revision` (`exists: false` before it is written; nothing runs). With `write`: `tomspecs :spec-impact-set --walk impact/walk.json --verdicts impact/verdicts.yaml --documents documents --out impact/impact_set.yaml --evaluation impact/evaluation.md --prm <PRM> [--extracts generated-doc/codespecs_extracts] [--backlinks impact/backlinks.json] [--tests-map impact/tests_map.yaml] [--dry-run] --json`, every path in the release folder. The verdicts are the change analyst's, per subtree (TD-21); the evaluation is generated from them; the `PRM`'s impact set reference is set to the file. The walk is the release's own: when `impact/walk.json` is missing (or with `rewalk`) the tool writes it first with `tomspecs :spec-impact-walk --documents <release>/documents --json --out impact/walk.json`. The extracts, back-links and test map are passed when the release has them (from Phase 4 and 5).
+
+**Refused before the run (write):** the convention's refusals (§ 4.23c); `releaseClosed`; `verdictsMissing`; `dirtyInEditor` (a document, the `PRM`, the verdicts or the impact set). The command's `missingVerdict` / `walkMismatch` findings write nothing.
+
+**Answer:** reading `{ok, release, exists, file, revision?, impactSet?}`; writing `{ok, outcome, release, file, walkWritten, dryRun, result}`.
+
+**Arguments:** `release` (required), `write`, `rewalk`, `dryRun`.
+
+### `tomAi_releaseReport`
+
+A release's change report: `tomspecs :spec-release-report --release <release folder> (--base <base release folder> [--base-ref <base tag>] | --from-empty) --out <release folder>/change_report --prm <PRM> [--extracts generated-doc/codespecs_extracts] [--ir irspecs] [--code <folder>…] [--tests <folder>…] [--overwrite] [--dry-run] --json`: its round reports in order, the base-to-release report, the completeness check and what changed in the generated artefacts (part two compares from the base's tag). The base is the release's base release (its `PRM`'s `base`), its tag from its `PRM`; the initial development is compared against nothing. The release's extracts and `irspecs/` are passed when they exist (`ir: false` leaves the IR out); `code` and `tests` are workspace paths.
+
+**Refused before the run:** the convention's refusals (§ 4.23c); `releaseClosed`; `baseNotReleased` (with `base`, `status`); `dirtyInEditor` (the `PRM`). The command refuses an existing `change_report/` that is not empty without `overwrite` (`outNotEmpty`).
+
+**Answer:** `{ok, outcome, release, folder, dryRun, result}`.
+
+**Arguments:** `release` (required), `code`, `tests`, `ir`, `overwrite`, `dryRun`.
+
 ### `tomAi_searchPastToolResults`
 
 Regex-search across the bodies of past tool results in the ring buffer for this session. **Regex syntax**: JavaScript regex with the `g` flag (always) and `i` flag when `caseSensitive: false` (default). Invalid regex returns `{ok: false, error}`. Each match becomes one snippet with up to `contextChars` (default 120, capped 1000) of surrounding text; whitespace inside the snippet is collapsed to single spaces for readability; `…` markers indicate truncation at either end. Zero-width matches are guarded against. Filters: `toolName` (exact match), `limit` (default 20, capped 200). Response: `{ok, pattern, caseSensitive, entriesScanned, hitCount, hits: [{key, toolName, round, matchIndex, snippet}]}`. Pass any `key` to `tomAi_readPastToolResult` for the full body. **`sessions`** (a name, a list, or `"all"`): instead of this session's ring buffer, every result the chosen sessions stored on disk (evicted ones included), each with its `session`; an unknown session is refused (code `unknownSession`) naming the sessions there are.
@@ -1934,6 +1984,16 @@ The derived places of one document: `tomspecs :spec-derive-fields <the copy> [--
 
 **Arguments:** `file` (one document, no set); `marked`; `author`; `at`; `expectedRevision`; `stageFolder`; `dryRun`; `limit`.
 
+### `tomAi_specDiff`
+
+Two versions of a release's documents compared, read-only: `tomspecs :spec-diff (--from <documents> | --from-ref <ref>:releases/<version>/documents) (--to … | --to-ref …) [--repo <product folder>] [--path <path>] [--marks accept|reject|keep] --json`. Each side is `{release, round?, ref?}`: the release's documents in the working tree; at the end commit of one of its round reports (`round`: `round-<n>` or the number, found among the `*.change-report.md` of kind round below the release folder by their `Round` and `ToCommit`); or at a git ref (`ref`: a commit or a tag, read through `git ls-tree` and `git show`). A side at a git version is read relative to the product folder, in its repository, so two such sides must be releases of one product.
+
+**Refused before the run:** the convention's refusals (§ 4.23c); `unknownRound` (with `rounds`); a side with both `round` and `ref`, an unknown `marks`, two git sides of different products (`usageError`).
+
+**Answer:** `{ok, outcome, equal, result}` — `equal` from the exit code (0 equal, 1 different), `result` the command's changes.
+
+**Arguments:** `from` and `to` (required), `path`, `marks` (default accept: every mark accepted, the clean state).
+
 ### `tomAi_specEditComment`
 
 Replace the text of a comment block; its marker, id and author stay as written, its change time becomes the edit's (SpecReviewAnnotations.editComment). A qualified id (`SBP C-12`) is accepted; an unknown one is refused (`annotationRefused`). Look first with tomAi_specOutline (paths, editability, revision) or tomAi_specReflect (what the model allows at a path). Answers `{ok, written, revision, …, validation: {introduced, resolved, underPath, total}}` — validation found by the runtime's validateDocument, compared before and after the edit across the whole document (a stated count that no longer matches is `countMismatch`) — plus `staleReviewPaths` for YAML review entries left without a node, and `diff` on a dry run. A refused edit writes nothing and returns `{ok:false, code, error}`; the document must be editable (see readOnlyReason in tomAi_specOutline). A path that does not resolve returns `{ok:false, code:"unresolvedPath", nearest:{path, kind, children}}`: the nearest node that does, with its child paths. For more than one change use tomAi_specApplyEdits: one approval, one write, all or nothing.
@@ -1964,7 +2024,9 @@ The starting table of a change's impact evaluation (the `tom_specs` process in c
 
 Rows: one per class node (the root, each `complex` and `section` field, each list item) and one per list with its item count; an empty list of class elements gets one `template` row `<list>/*` with what a new item holds below it. Each row: `path`, `chain` (the section-id chain, outer first, joined by ` > `), `kind` (root, complex, section, list, item, template), `className`, `depth`, `filled`, `values`, `items`, `routing` (feedsCode, feedsProcess, feedsNothing, documentRoot, unrouted), `routingValues`, `routingDeclaredAt`. The level: `documents` (every root, present or not), `projectIdea`, `extracts`, `gateRecord`, `ir`, `gates`, `tests`, `code`, `phasesReached`, `phasesLeftOut` (Phases 7–8 are not visible on disk).
 
-**Answer:** `{ok, documents: {<rootType>: <file>}, level, roots: [{type, sectionId, present, rows, filled}], rows: [...the page...], total, nextOffset, out?}`; `total` counts the rows the filters keep, `nextOffset` is null on the last page. Refused: neither `specRoot` nor `files`, a missing file or folder (`usageError`), two documents of one root (`duplicateRoot`), an unknown root (`unknownRoot`, the model's roots named), an `out` dirty in an editor (`dirtyInEditor`).
+**Answer:** `{ok, documents: {<rootType>: <file>}, level, roots: [{type, sectionId, present, rows, filled}], rows: [...the page...], total, nextOffset, out?}`; `total` counts the rows the filters keep, `nextOffset` is null on the last page. Refused: neither `release` nor `specRoot` / `files`, or `release` with either, a missing file or folder (`usageError`), two documents of one root (`duplicateRoot`), an unknown root (`unknownRoot`, the model's roots named), an `out` dirty in an editor (`dirtyInEditor`), and a release that does not resolve (the release convention's refusals, § 4.23c).
+
+**A release.** `release` (`<product>@<version>`, § 4.23c) walks the release's own copy of the documents, `releases/<version>/documents/`, its folder giving the level — what `tomspecs :spec-impact-walk --documents` does.
 
 **Arguments:**
 
@@ -2075,6 +2137,18 @@ With a switch the whole document is stripped and the answer adds `readableHeader
 ### `tomAi_specResolveAnnotation`
 
 Remove one comment or question by id once it has been applied to the document (SpecReviewAnnotations.resolve); a qualified comment id (`SBP C-12`) is accepted. A question of a combined block takes only its own lines. The surrounding text stays. Inline marks are decided with tomAi_specDecideMarks instead. Look first with tomAi_specOutline (paths, editability, revision) or tomAi_specReflect (what the model allows at a path). Answers `{ok, written, revision, …, validation: {introduced, resolved, underPath, total}}` — validation found by the runtime's validateDocument, compared before and after the edit across the whole document (a stated count that no longer matches is `countMismatch`) — plus `staleReviewPaths` for YAML review entries left without a node, and `diff` on a dry run. A refused edit writes nothing and returns `{ok:false, code, error}`; the document must be editable (see readOnlyReason in tomAi_specOutline). A path that does not resolve returns `{ok:false, code:"unresolvedPath", nearest:{path, kind, children}}`: the nearest node that does, with its child paths. For more than one change use tomAi_specApplyEdits: one approval, one write, all or nothing.
+
+### `tomAi_specRoundEnd`
+
+The end of a review round of a release: `tomspecs :spec-round-end --release <release folder> --from-commit <commit> --out <step folder> --prm <PRM> --expected-revision <document>=<revision>… [--report-only] [--dry-run] --json`. It writes the round change report `<round>.change-report.md` into the step folder — every section the round changed, as it stood at the round start (read through `git show`, never a checkout) and as it stands now — and then removes the release change marks from the release's documents.
+
+The step folder is `stepFolder` (relative to the release folder), by default the release's current step folder: the last step folder (`currentStepFolder`) of the last phase folder (by name, the process order) that has one. Each document's revision, as the document store reads it, is passed as `--expected-revision`; `expectedRevisions` (`{file: revision}`, a workspace path or a file name) refuses a document that moved since you read it.
+
+**Refused before the run:** the convention's refusals (§ 4.23c); `releaseClosed`; `initialDevelopment`; `noStepFolder`; a step folder outside the release (`usageError`); `dirtyInEditor` (a document or the `PRM`); `revisionConflict` (with `revision`).
+
+**Answer:** `{ok, outcome, release, stepFolder, dryRun, result}`.
+
+**Arguments:** `release` and `fromCommit` (required), `reportOnly`, `stepFolder`, `expectedRevisions`, `dryRun`.
 
 ### `tomAi_specSearch`
 

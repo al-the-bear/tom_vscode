@@ -20,11 +20,14 @@ import * as path from 'path';
 import { specImpactLevel, specImpactWalk, specImpactWalkMarkdown } from 'tom_som_typescript_runtime';
 import type { SpecDocument, SpecImpactFolder, SpecImpactRootWalk } from 'tom_som_typescript_runtime';
 import type { SharedToolDefinition } from './shared-tool-registry';
-import { FIRST_LOOK, PATH_PARAM_HINT, failure, json, liveDeps, resolveInput, toWorkspacePath, type SpecToolDeps } from './spec-tool-common';
+import { FIRST_LOOK, PATH_PARAM_HINT, failure, json, resolveInput, toWorkspacePath, type SpecToolDeps } from './spec-tool-common';
 import { specSetFolders } from './spec-sync-tools';
+import { liveReleaseDeps, releaseDocuments, resolveRelease, ReleaseInputError, type SpecReleaseDeps } from './spec-release-tools';
 
 export interface SpecImpactWalkInput {
     specRoot?: string;
+    /** A release `<product>@<version>`: its own documents (`releases/<version>/documents/`), its folder giving the level. */
+    release?: string;
     files?: string[];
     tests?: string[] | string;
     code?: string[] | string;
@@ -84,20 +87,28 @@ export function specRootListing(dir: string): string[] {
 
 const atOrBelow = (rowPath: string, prefix: string): boolean => rowPath === prefix || rowPath.startsWith(`${prefix}/`);
 
-export async function specImpactWalkImpl(deps: SpecToolDeps, input: SpecImpactWalkInput): Promise<string> {
+export async function specImpactWalkImpl(deps: SpecToolDeps & Partial<Pick<SpecReleaseDeps, 'release'>>, input: SpecImpactWalkInput): Promise<string> {
     try {
         const given = list(input.files);
-        if (!input.specRoot && given.length === 0) {
-            throw new ImpactInputError('usageError', 'Give `specRoot` (the spec root of the tom_specs process) or `files` (the documents).');
+        const byRelease = !!input.release?.trim();
+        if (byRelease ? !!input.specRoot || given.length > 0 : !input.specRoot && given.length === 0) {
+            throw new ImpactInputError('usageError', 'Give `release` (`<product>@<version>`: its own documents), or `specRoot` (the spec root of the tom_specs process) and / or `files` (the documents), not both kinds.');
         }
+        // A release: its own copy of the documents, its folder giving the level (as `:spec-impact-walk --documents`).
+        const release = input.release?.trim()
+            ? resolveRelease({ ...deps, release: deps.release ?? { root: '', questsRoot: '' } } as SpecReleaseDeps, input.release.trim())
+            : undefined;
         if (input.routing !== undefined && !(IMPACT_ROUTINGS as readonly string[]).includes(input.routing)) {
             throw new ImpactInputError('usageError', `Unknown routing '${input.routing}'. Routings: ${IMPACT_ROUTINGS.join(', ')}.`);
         }
-        const rootAbs = input.specRoot ? resolveInput(deps, input.specRoot) : undefined;
+        const rootAbs = release ? release.folder : input.specRoot ? resolveInput(deps, input.specRoot) : undefined;
         if (rootAbs && !(fs.existsSync(rootAbs) && fs.statSync(rootAbs).isDirectory())) {
             throw new ImpactInputError('usageError', `No folder ${input.specRoot}.`);
         }
-        const files = given.length > 0 ? given.map((f) => resolveInput(deps, f)) : impactDocumentFiles(rootAbs!);
+        const files = release ? releaseDocuments(release) : given.length > 0 ? given.map((f) => resolveInput(deps, f)) : impactDocumentFiles(rootAbs!);
+        if (release && files.length === 0) {
+            throw new ImpactInputError('usageError', `${release.product}@${release.version} has no *.tomspecs.yaml in its documents/.`);
+        }
         const outAbs = input.out ? resolveInput(deps, input.out) : undefined;
         if (outAbs && fs.existsSync(outAbs) && deps.store.isDirty(outAbs)) {
             throw new ImpactInputError('dirtyInEditor', `${path.basename(outAbs)} has unsaved changes in an editor. Save or revert it there first.`);
@@ -179,7 +190,7 @@ export async function specImpactWalkImpl(deps: SpecToolDeps, input: SpecImpactWa
             ...(written ? { out: written } : {}),
         });
     } catch (e) {
-        if (e instanceof ImpactInputError) { return json({ ok: false, code: e.code, error: e.message, ...e.extra }); }
+        if (e instanceof ImpactInputError || e instanceof ReleaseInputError) { return json({ ok: false, code: e.code, error: e.message, ...e.extra }); }
         return failure(e);
     }
 }
@@ -192,7 +203,7 @@ export const SPEC_IMPACT_WALK_TOOL: SharedToolDefinition<SpecImpactWalkInput> = 
         + 'the model, filled or not, the roots the project never created included (`present: false`), each row with its '
         + 'path, section-id chain, kind (an empty list\'s `<list>/*` a template), class, values, items and CodeSpecs '
         + 'routing; and the project\'s level (documents, extracts, IR, gates, tests, code, the phases reached). Documents: '
-        + '`files`, or those of `specRoot` (`*.tomspecs.yaml` in its `documents/`, in the older layout its phase folders); '
+        + 'a `release` (`<product>@<version>`: its own `documents/`), `files`, or those of `specRoot` (`*.tomspecs.yaml` in its `documents/`, in the older layout its phase folders); '
         + 'two of one root are refused (`duplicateRoot`). `roots` keeps those roots\' rows (walk and level still cover '
         + 'all; an unknown one `unknownRoot`); `filled`, `routing`, `path` narrow the rows; `limit` (200) / `offset` page '
         + 'them. `out` writes the whole Markdown table of the selected roots and § Level to a workspace file. Answers '
@@ -203,7 +214,8 @@ export const SPEC_IMPACT_WALK_TOOL: SharedToolDefinition<SpecImpactWalkInput> = 
     inputSchema: {
         type: 'object',
         properties: {
-            specRoot: { type: 'string', description: 'The spec root of the tom_specs process (e.g. `tom_uam/tom_specs`): its documents are walked and its files give the level. Required unless `files`.' },
+            release: { type: 'string', description: 'A release, `<product>@<version>` (a version alone: the quest\'s only product): its own documents (`releases/<version>/documents/`) are walked, its folder gives the level.' },
+            specRoot: { type: 'string', description: 'The spec root of the tom_specs process (e.g. `tom_uam/tom_specs`): its documents are walked and its files give the level. Required unless `files` or `release`.' },
             files: { type: 'array', items: { type: 'string' }, description: 'The documents to walk instead of the spec root\'s (`*.tomspecs.yaml` or SOM Markdown), one per root.' },
             tests: { type: 'array', items: { type: 'string' }, description: 'Folders of the project\'s tests, each reported present or absent (Phase 5). Omitted: not given.' },
             code: { type: 'array', items: { type: 'string' }, description: 'Folders of the project\'s code, each reported present or absent (Phase 6). Omitted: not given.' },
@@ -216,5 +228,5 @@ export const SPEC_IMPACT_WALK_TOOL: SharedToolDefinition<SpecImpactWalkInput> = 
             out: { type: 'string', description: 'A workspace file the whole Markdown table of the selected roots and § Level is written to, e.g. a round folder\'s `walk/impact_walk.md`.' },
         },
     },
-    execute: async (input) => specImpactWalkImpl(liveDeps(), input),
+    execute: async (input) => specImpactWalkImpl(liveReleaseDeps(), input),
 };
