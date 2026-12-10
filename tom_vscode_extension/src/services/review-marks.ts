@@ -21,6 +21,15 @@ const SCRATCH = 'text';
 /** The kinds that are changes; highlights and comments are not. */
 const CHANGE_KINDS = new Set<string>(['insertion', 'deletion', 'substitution']);
 
+/**
+ * A change a reviewer decides: a change mark that is not a release change mark. A release change mark (its
+ * change-item token `{#…}`, SOM §11.9.3) records what a release changed and is never accepted or rejected here.
+ */
+const isReviewChange = (m: { markKind: string; releaseChange: boolean }): boolean => CHANGE_KINDS.has(m.markKind) && !m.releaseChange;
+
+/** The refusal of a release change mark. */
+const RELEASE_CHANGE_REFUSAL = 'This is a release change mark (it names the change items it belongs to): it records what the release changed and is not accepted or rejected.';
+
 function scratch(text: string): { doc: SpecDocument; notes: SpecReviewAnnotations } {
     const doc = new SpecDocument();
     doc.setContent(SCRATCH, text);
@@ -32,7 +41,7 @@ export type MarkDecisionResult = { ok: true; text: string } | { ok: false; reaso
 /**
  * `text` with one mark decided: the `occurrence`-th (0-based) mark whose markup
  * is `markup`. `accept` takes a change (and removes a highlight or a comment,
- * keeping the text it was on); `reject` undoes a change.
+ * keeping the text it was on); `reject` undoes a change. A release change mark is refused.
  */
 export function decideMark(
     text: string,
@@ -44,6 +53,7 @@ export function decideMark(
     if (!entry) {
         return { ok: false, reason: `The mark ${mark.markup} is not in the text (any more). Reload the document.` };
     }
+    if (entry.releaseChange) { return { ok: false, reason: RELEASE_CHANGE_REFUSAL }; }
     const decision: SpecMarkDecisionValue = mark.decision === 'accept' ? SpecMarkDecision.ACCEPT : SpecMarkDecision.REJECT;
     notes.decideMarks({ [entry.id]: decision }, { revision: notes.revision() });
     return { ok: true, text: doc.content(SCRATCH) ?? '' };
@@ -68,6 +78,7 @@ export function commentMark(
     if (!entry) {
         return { ok: false, reason: `The mark ${mark.markup} is not in the text (any more). Reload the document.` };
     }
+    if (entry.releaseChange) { return { ok: false, reason: RELEASE_CHANGE_REFUSAL }; }
     try {
         if (mark.op === 'comment') {
             notes.commentChange(entry.id, mark.comment.trim(), { revision: notes.revision() });
@@ -82,11 +93,11 @@ export function commentMark(
 
 /**
  * `text` with every change mark accepted or rejected; highlights and comments
- * stay for their own decision, and a change's comment records the outcome.
+ * stay for their own decision, and a change's comment records the outcome. Release change marks stay.
  */
 export function decideAllChanges(text: string, decision: 'accept' | 'reject'): { text: string; decided: number } {
     const { doc, notes } = scratch(text);
-    const changes = notes.listMarks().filter((m) => CHANGE_KINDS.has(m.markKind));
+    const changes = notes.listMarks().filter(isReviewChange);
     if (changes.length === 0) { return { text, decided: 0 }; }
     const value: SpecMarkDecisionValue = decision === 'accept' ? SpecMarkDecision.ACCEPT : SpecMarkDecision.REJECT;
     notes.decideMarks(Object.fromEntries(changes.map((m) => [m.id, value])), { revision: notes.revision() });
@@ -96,11 +107,11 @@ export function decideAllChanges(text: string, decision: 'accept' | 'reject'): {
 /**
  * `text` with every change mark `author` made (its attribution token names
  * them, alone or with others, SOM §11.9.8) accepted or rejected — "accept all
- * of Bob's". Votes do not count as authorship; other marks stay.
+ * of Bob's". Votes do not count as authorship; other marks and release change marks stay.
  */
 export function decideAuthorChanges(text: string, author: string, decision: 'accept' | 'reject'): { text: string; decided: number } {
     const { doc, notes } = scratch(text);
-    const changes = notes.listMarks().filter((m) => CHANGE_KINDS.has(m.markKind) && m.authors.includes(author));
+    const changes = notes.listMarks().filter((m) => isReviewChange(m) && m.authors.includes(author));
     if (changes.length === 0) { return { text, decided: 0 }; }
     const value: SpecMarkDecisionValue = decision === 'accept' ? SpecMarkDecision.ACCEPT : SpecMarkDecision.REJECT;
     notes.decideMarks(Object.fromEntries(changes.map((m) => [m.id, value])), { revision: notes.revision() });

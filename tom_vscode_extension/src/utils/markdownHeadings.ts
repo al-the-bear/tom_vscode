@@ -16,7 +16,8 @@
  *     N and rewritten the same way, one line for one line.
  *
  *  2. **Per-heading IDs.** An id may be declared in a leading HTML comment:
- *     `###### <!--[FR-3]--> Functional Requirement 3`. The id is always shown as
+ *     `###### <!--[FR-3]--> Functional Requirement 3`, with an optional key-value region after it
+ *     (`<!--[FR-3] units="a" changes="CI-3,CI-7"-->`); its `changes` reach the webview as `data-changes`. The id is always shown as
  *     a badge inside the heading, and every heading also carries a dotted
  *     "full id" — its own id chained after the ids of every ancestor heading it
  *     is nested inside (idless ancestors contribute nothing but still nest).
@@ -35,6 +36,11 @@ export interface ParsedHeading {
     id: string;
     /** The heading text after the id, still markdown (inline rendered later). */
     text: string;
+    /**
+     * The change items of a TomSpecs rendition's heading (release_cycles 05a_rcy1): `changes="CI-3,CI-7"` in the id
+     * comment's key-value region (`<!--[ID] units="…" changes="…"-->`); absent when it names none.
+     */
+    changes?: string[];
 }
 
 /** Options for {@link transformMarkdown}. */
@@ -51,8 +57,22 @@ const HEADING_DIV_RE = /^ {0,3}<div\s+class="heading(\d+)"[^>]*>(.*)<\/div>[ \t]
 export const HEADING_DIV_MIN_LEVEL = 7;
 // An empty HTML anchor in a heading div's title (`<a id="X"></a>`), kept as HTML.
 const EMPTY_ANCHOR_RE = /<a\s+(?:id|name)="[^"]*"\s*><\/a>/g;
-// A leading `<!--[id]-->` comment (spaces around the brackets are tolerated).
-const ID_COMMENT_RE = /^<!--\s*\[([^\]]+)\]\s*-->\s*/;
+// A leading `<!--[id]-->` comment (spaces around the brackets are tolerated), with an optional key-value region after
+// the id (`<!--[ID] units="a,b" changes="CI-3"-->`).
+const ID_COMMENT_RE = /^<!--\s*\[([^\]]+)\]((?:\s+[A-Za-z][\w-]*="[^"]*")*)\s*-->\s*/;
+// One `key="value"` of the key-value region.
+const KEY_VALUE_RE = /([A-Za-z][\w-]*)="([^"]*)"/g;
+
+/** The change items a key-value region names (`changes="CI-3,CI-7"`); undefined when it names none. */
+function changesOf(region: string | undefined): string[] | undefined {
+    for (const m of (region ?? '').matchAll(KEY_VALUE_RE)) {
+        if (m[1] === 'changes') {
+            const items = m[2].split(',').map((x) => x.trim()).filter(Boolean);
+            return items.length ? items : undefined;
+        }
+    }
+    return undefined;
+}
 // An ATX closing hash sequence (` ##` at end of line).
 const CLOSING_HASHES_RE = /\s+#+\s*$/;
 // A fenced code-block delimiter (``` or ~~~, 3+ of a kind).
@@ -73,12 +93,14 @@ export function parseHeadingLine(line: string): ParsedHeading | null {
     let rest = (m[2] ?? '').trim();
     rest = rest.replace(CLOSING_HASHES_RE, '').trim();
     let id = '';
+    let changes: string[] | undefined;
     const idm = ID_COMMENT_RE.exec(rest);
     if (idm) {
         id = idm[1].trim();
+        changes = changesOf(idm[2]);
         rest = rest.slice(idm[0].length);
     }
-    return { level, id, text: rest.trim() };
+    return { level, id, text: rest.trim(), ...(changes ? { changes } : {}) };
 }
 
 /**
@@ -95,14 +117,16 @@ function parseHeadingDiv(line: string): ParsedHeading | null {
     if (!(level >= HEADING_DIV_MIN_LEVEL)) { return null; }
     let rest = m[2].trim();
     let id = '';
+    let changes: string[] | undefined;
     const idm = ID_COMMENT_RE.exec(rest);
     if (idm) {
         id = idm[1].trim();
+        changes = changesOf(idm[2]);
         rest = rest.slice(idm[0].length);
     }
     const anchors = rest.match(EMPTY_ANCHOR_RE) ?? [];
     const title = escapeMarkdown(unescapeHtml(rest.replace(EMPTY_ANCHOR_RE, '').trim()));
-    return { level, id, text: [...anchors, title].filter(Boolean).join(' ') };
+    return { level, id, text: [...anchors, title].filter(Boolean).join(' '), ...(changes ? { changes } : {}) };
 }
 
 const HTML_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0' };
@@ -178,7 +202,9 @@ function renderHeadingLine(h: ParsedHeading, fullId: string): string {
         ? `<span class="md-heading-id">${escapeHtml(h.id)}</span> `
         : '';
     const meta = `<span class="md-heading-meta" data-level="${h.level}"`
-        + ` data-fullid="${escapeAttr(fullId)}"></span>`;
+        + ` data-fullid="${escapeAttr(fullId)}"`
+        + (h.changes?.length ? ` data-changes="${escapeAttr(h.changes.join(','))}"` : '')
+        + '></span>';
     const body = h.text ? `${badge}${h.text} ${meta}` : `${badge}${meta}`;
     return `${hashes} ${body}`.replace(/[ \t]+$/, '');
 }

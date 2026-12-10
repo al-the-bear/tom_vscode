@@ -86,6 +86,7 @@ import { applyReadableImport, exportReadable, previewReadableImport, READABLE_KI
 import { runDartBinary } from '../services/dartBinariesStatus.js';
 import { getCurrentPlatform } from '../utils/executableResolver.js';
 import { liveDeps as liveSpecDeps } from '../tools/spec-tool-common.js';
+import { liveEmbeddedSections, type MdbEmbeddedSection } from '../services/mdbEmbeddedSections.js';
 import { mdBrowserRegistry } from '../utils/mdBrowserRegistry.js';
 import {
     MD_BROWSER_DEFAULTS_KEY, MD_BROWSER_RECORDS_KEY, normalizePanelSettings, planDormantTabs, recordForTab, rememberedRecords,
@@ -548,6 +549,25 @@ class MdBrowserPanel {
         });
     }
 
+    /**
+     * The embedded YAML sections of a TomSpecs rendition or a DocSpecs document (services/mdbEmbeddedSections.ts),
+     * posted after the content and matched by `contentLength`; an empty list for any other document clears the
+     * page's. A lookup that fails leaves the blocks as code.
+     */
+    private _sendEmbeddedSections(absPath: string, raw: string, contentLength: number): void {
+        let sections: MdbEmbeddedSection[] = [];
+        try {
+            const deps = liveSpecDeps();
+            sections = liveEmbeddedSections(absPath, raw, {
+                service: deps.service, wsRoot: deps.wsRoot,
+                ...(deps.configLayers?.length ? { layers: { workspaceFolder: deps.wsRoot, configLayers: deps.configLayers } } : {}),
+            });
+        } catch (err) {
+            debugLog(`[MdBrowser] embedded sections of ${absPath}: ${err}`, 'WARN', 'mdBrowser');
+        }
+        void this._panel.webview.postMessage({ type: 'embeddedSections', filePath: absPath, contentLength, sections });
+    }
+
     private _sendFileContent(absPath: string, anchor?: string, position?: ReadingPosition): void {
         try {
             const raw = fs.readFileSync(absPath, 'utf-8');
@@ -599,6 +619,7 @@ class MdBrowserPanel {
             const round = roundTeamFor(absPath);
             this._panel.webview.postMessage({ type: 'reviewTeam', filePath: absPath, members: round ? round.members : [] });
             this._sendSomComments(absPath, raw, content.length);
+            this._sendEmbeddedSections(absPath, raw, content.length);
         } catch (err) {
             debugLog(`[MdBrowser] sendFileContent error: ${err}`, 'ERROR', 'mdBrowser');
             this._sentRaw = undefined;

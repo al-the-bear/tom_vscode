@@ -504,9 +504,72 @@ body.mdb-busy, body.mdb-busy * { cursor: wait !important; }
 .markdown-body .mdb-cm-change-comment { margin-left: 2px; }
 .markdown-body .mdb-rm-token { font-size: 0.85em; opacity: 0.7; margin: 0 2px; }
 
+/* ---- Release change marks: a change a release made (its change-item token), never decided ---- */
+.markdown-body .mdb-change-mark ins.mdb-cm-add,
+.markdown-body .mdb-change-mark del.mdb-cm-del,
+.markdown-body .mdb-change-mark .mdb-cm-sub ins,
+.markdown-body .mdb-change-mark .mdb-cm-sub del {
+    background: color-mix(in srgb, var(--vscode-charts-purple, #b180d7) 18%, transparent);
+}
+.markdown-body .mdb-change-mark .mdb-cm-icon,
+.markdown-body .mdb-change-mark .mdb-cm-sub > .mdb-cm-icon { color: var(--vscode-charts-purple, #b180d7); }
+.markdown-body .mdb-change-mark .mdb-cm-sub { outline-color: var(--vscode-charts-purple, #b180d7); }
+.markdown-body .mdb-change-items,
+.markdown-body .mdb-heading-changes {
+    font-family: var(--vscode-editor-font-family);
+    font-size: 0.75em;
+    font-weight: normal;
+    color: var(--vscode-charts-purple, #b180d7);
+    border: 1px solid color-mix(in srgb, var(--vscode-charts-purple, #b180d7) 50%, transparent);
+    border-radius: 3px;
+    padding: 0 3px;
+    margin: 0 2px;
+    vertical-align: middle;
+    cursor: default;
+    user-select: none;
+}
+.markdown-body .mdb-heading-changes { margin-left: 8px; opacity: 0.8; }
+
+/* ---- Embedded YAML sections: todo cards, a header naming the media type and schema, Show YAML ---- */
+.markdown-body .mdb-embedded { margin: 8px 0 12px; }
+.markdown-body .mdb-embedded-head {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    font-size: 0.85em; color: var(--vscode-descriptionForeground);
+    margin-bottom: 4px;
+}
+.markdown-body .mdb-embedded-type { font-family: var(--vscode-editor-font-family); }
+.markdown-body .mdb-embedded-schema { font-family: var(--vscode-editor-font-family); opacity: 0.8; word-break: break-all; }
+.markdown-body .mdb-embedded-toggle {
+    margin-left: auto; background: transparent; color: var(--vscode-textLink-foreground);
+    border: 1px solid var(--vscode-panel-border); border-radius: 3px; padding: 0 6px; cursor: pointer; font-size: 0.95em;
+}
+.markdown-body .mdb-embedded-yaml { display: none; }
+.markdown-body .mdb-embedded.mdb-embedded-show-yaml .mdb-embedded-yaml { display: block; }
+.markdown-body .mdb-embedded.mdb-embedded-show-yaml .mdb-embedded-cards { display: none; }
+.markdown-body .mdb-embedded-parse {
+    color: var(--vscode-editorWarning-foreground, #cca700); font-size: 0.85em; margin: 2px 0 4px;
+}
+.markdown-body .mdb-embedded-cards { display: flex; flex-direction: column; gap: 8px; }
+.markdown-body .mdb-todo-card {
+    border: 1px solid var(--vscode-panel-border); border-left: 3px solid var(--vscode-charts-blue, #3794ff);
+    border-radius: 4px; padding: 6px 10px; background: var(--vscode-textCodeBlock-background);
+}
+.markdown-body .mdb-todo-card-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.markdown-body .mdb-todo-card-id { font-family: var(--vscode-editor-font-family); color: var(--vscode-descriptionForeground); }
+.markdown-body .mdb-todo-card-title { font-weight: 600; }
+.markdown-body .mdb-todo-card-facts { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0; font-size: 0.85em; }
+.markdown-body .mdb-todo-card-fact {
+    border: 1px solid var(--vscode-panel-border); border-radius: 3px; padding: 0 4px; color: var(--vscode-descriptionForeground);
+}
+.markdown-body .mdb-todo-card-fact b { color: var(--vscode-foreground); font-weight: 600; }
+.markdown-body .mdb-todo-card-prose > :first-child { margin-top: 2px; }
+.markdown-body .mdb-todo-card-prose > :last-child { margin-bottom: 2px; }
+.markdown-body .mdb-todo-card-generated { margin: 4px 0 0; padding-left: 18px; font-size: 0.9em; }
+
 /* The navigation popup's Whose section: the authors whose comments and changes the arrows find. */
 .nav-kind-pop .nav-kind-head { margin: 4px 8px 2px; padding-top: 4px; border-top: 1px solid var(--vscode-menu-separatorBackground, var(--vscode-panel-border)); font-size: 11px; opacity: 0.8; text-transform: uppercase; }
-.nav-kind-pop .nav-authors { max-height: 220px; overflow-y: auto; }
+.nav-kind-pop .nav-authors,
+.nav-kind-pop .nav-change-items { max-height: 220px; overflow-y: auto; }
 .nav-kind-pop .nav-since { display: flex; flex-direction: column; gap: 4px; padding: 2px 8px 4px; }
 .nav-kind-pop .nav-since select,
 .nav-kind-pop .nav-since input { font-size: 12px; background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground); border: 1px solid var(--vscode-dropdown-border, transparent); }
@@ -514,7 +577,8 @@ body.mdb-busy, body.mdb-busy * { cursor: wait !important; }
 /* A change time (SOM §11.9.10): a small label, the full time in its tooltip. */
 .markdown-body .mdb-time { font-size: 0.8em; opacity: 0.7; margin: 0 2px; white-space: nowrap; cursor: default; }
 .nav-kind-pop .nav-authors:empty::before,
-.nav-kind-pop .nav-authors:not(:has(label)) { display: block; padding: 2px 8px; font-size: 12px; opacity: 0.7; }
+.nav-kind-pop .nav-authors:not(:has(label)),
+.nav-kind-pop .nav-change-items:not(:has(label)) { display: block; padding: 2px 8px; font-size: 12px; opacity: 0.7; }
 
 /* `___check here___`: what especially needs the reviewer's eye. */
 .markdown-body .mdb-check-here {

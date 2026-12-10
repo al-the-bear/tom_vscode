@@ -1,5 +1,5 @@
 // @ts-nocheck
-/* global marked, mermaid, Highlight, mdbRejectedOpens, mdbRejectedChoices, mdbResolveRejected, mdbSplitForLexing, mdbCriticMark, mdbEditInlineComment, mdbChangeWithComment, mdbQuestionAt, mdbOptionAnswer, mdbCountLabel, mdbIsCommentLine, mdbCommentAt, mdbNextCommentId, mdbInRanges, mdbWriteComment, MDB_ANSWER_MARKER, mdbFindAnswerMarker, mdbSectionRefs, mdbResolveSectionRef, mdbSectionAnchorIndex, mdbMdPaths, mdbIsMdLink, mdbBlocks, mdbAnswerMarkers, mdbAnswerAt, mdbWriteAnswer, mdbProposedAnswerAt, mdbProposalEdit, mdbFoldHidden, mdbFoldAncestors, mdbFoldLevelGroups, mdbIndentDepths, mdbGroups, mdbNavPick, mdbRevealDelta, mdbAttribution, mdbIsAgentAuthor, mdbCommentAuthor, mdbCommentBody, MDB_CHECK_HERE, MDB_LONG_COMMENT, tomMdOverlayShow, MDB_CHANGE_TIME, mdbIndividualAnswers, mdbMostChosen, mdbOpenSummary, mdbConflictAt, mdbConflictEdit, mdbConflictChosenText, mdbMemberColor, MDB_CONFLICT_HEAD, MDB_CHANGE_TIMES, mdbChangeTimeLabel, mdbLatestChangeTime, mdbCommentHeader, mdbReviewTime, mdbChangedQuestions, MDB_READING_KINDS, mdbReadingDivToken, mdbReadingBlockStart, mdbReadingSpan, mdbCitation, mdbReadingKey, mdbReadingMode, mdbOwnToken, mdbLocateSelection, mdbSelectionMark, mdbTrackedEdit, mdbRowAnchorId, mdbSectionCopies, mdbCopyAt, mdbSectionEnd, mdbHeadingWithAnchor */
+/* global marked, mermaid, Highlight, mdbRejectedOpens, mdbRejectedChoices, mdbResolveRejected, mdbSplitForLexing, mdbCriticMark, mdbEditInlineComment, mdbChangeWithComment, mdbQuestionAt, mdbOptionAnswer, mdbCountLabel, mdbIsCommentLine, mdbCommentAt, mdbNextCommentId, mdbInRanges, mdbWriteComment, MDB_ANSWER_MARKER, mdbFindAnswerMarker, mdbSectionRefs, mdbResolveSectionRef, mdbSectionAnchorIndex, mdbMdPaths, mdbIsMdLink, mdbBlocks, mdbAnswerMarkers, mdbAnswerAt, mdbWriteAnswer, mdbProposedAnswerAt, mdbProposalEdit, mdbFoldHidden, mdbFoldAncestors, mdbFoldLevelGroups, mdbIndentDepths, mdbGroups, mdbNavPick, mdbRevealDelta, mdbAttribution, mdbChangeItems, mdbIsAgentAuthor, mdbCommentAuthor, mdbCommentBody, MDB_CHECK_HERE, MDB_LONG_COMMENT, tomMdOverlayShow, MDB_CHANGE_TIME, mdbIndividualAnswers, mdbMostChosen, mdbOpenSummary, mdbConflictAt, mdbConflictEdit, mdbConflictChosenText, mdbMemberColor, MDB_CONFLICT_HEAD, MDB_CHANGE_TIMES, mdbChangeTimeLabel, mdbLatestChangeTime, mdbCommentHeader, mdbReviewTime, mdbChangedQuestions, MDB_READING_KINDS, mdbReadingDivToken, mdbReadingBlockStart, mdbReadingSpan, mdbCitation, mdbReadingKey, mdbReadingMode, mdbOwnToken, mdbLocateSelection, mdbSelectionMark, mdbTrackedEdit, mdbRowAnchorId, mdbSectionCopies, mdbCopyAt, mdbSectionEnd, mdbHeadingWithAnchor */
 // Markdown Browser client — extracted verbatim from the inline <script> of
 // buildHtml() in src/handlers/markdownBrowser-handler.ts (Phase B.21 webview
 // restructuring). Predates strict checkJs (large verbatim extraction).
@@ -539,6 +539,17 @@
                         sub.textContent = fullId;
                         heading.insertAdjacentElement('afterend', sub);
                     }
+                    // A TomSpecs rendition's heading names the change items of a release that changed its section
+                    // (`changes="…"` in its id comment): a quiet label, not a link.
+                    var changes = meta.getAttribute('data-changes') || '';
+                    if (changes) {
+                        heading.dataset.changes = changes;
+                        var label = document.createElement('span');
+                        label.className = 'mdb-heading-changes';
+                        label.title = 'Changed by the change items ' + changes.split(',').join(', ');
+                        label.textContent = changes.split(',').join(', ');
+                        heading.appendChild(label);
+                    }
                 }
                 if (meta.parentNode) meta.parentNode.removeChild(meta);
             }
@@ -769,11 +780,41 @@
                 var a = raw ? mdbAttribution(raw) : null;
                 return a && a.changedAt ? ' data-changed-at="' + esc(a.changedAt) + '"' : '';
             }
+            /**
+             * A release change mark: the change in the change-mark colour, its change items as a small label, its
+             * authors and time as any mark's; no accept / reject (the release records it, nobody decides it).
+             */
+            function releaseMarkHtml(token) {
+                var items = token.changeItems || [];
+                return '<span class="mdb-rm mdb-change-mark" data-kind="release-change" data-raw="' + esc(token.raw) + '" data-changes="' + esc(items.join(','))
+                    + '"' + authorAttrs(token.authors) + voteAttrs(token.votes) + timeAttr(token.token) + ' title="Release change: ' + esc(items.join(', ')) + '">'
+                    + renderMark.call(this, token)
+                    + '<span class="mdb-change-items" title="The change items this change belongs to">' + esc(items.join(', ')) + '</span>'
+                    + tokenHtml(token.token) + '</span>';
+            }
             marked.use({ extensions: [{
                 name: 'reviewMark',
                 level: 'inline',
                 start: function(src) { var i = src.search(/\{(\+\+|--|~~|==|>>)/); return i < 0 ? undefined : i; },
                 tokenizer: function(src) {
+                    // A release change mark (SOM §11.9.3): a change, its attribution token, then the change-item
+                    // token `{#…}`. It records what a release changed: drawn as a change mark, never decided.
+                    var plain = mdbCriticMark(src);
+                    if (plain && (plain.kind === 'addition' || plain.kind === 'deletion' || plain.kind === 'substitution')) {
+                        var attribution = mdbAttribution(src.slice(plain.raw.length));
+                        var itemsAt = plain.raw.length + (attribution ? attribution.raw.length : 0);
+                        var items = mdbChangeItems(src.slice(itemsAt));
+                        if (items) {
+                            var release = {
+                                type: 'reviewMark', raw: src.slice(0, itemsAt) + items.raw, markRaw: plain.raw, kind: plain.kind, comment: '',
+                                release: true, changeItems: items.items, token: attribution ? attribution.raw : '',
+                                authors: attribution ? attribution.authors : [], votes: attribution ? attribution.votes : [],
+                            };
+                            release.textTokens = this.lexer.inlineTokens(plain.text);
+                            if (plain.kind === 'substitution') { release.oldTokens = this.lexer.inlineTokens(plain.oldText); }
+                            return release;
+                        }
+                    }
                     // A change takes its attribution token and its own comment (SOM
                     // §11.9.3) with it: they are drawn as one, each keeping its buttons.
                     var withComment = mdbChangeWithComment(src);
@@ -802,6 +843,7 @@
                     return token;
                 },
                 renderer: function(token) {
+                    if (token.release) { return releaseMarkHtml.call(this, token); }
                     // Every mark is wrapped with its markup and the buttons that decide it
                     // (shown in edit mode): accept / reject (and comment) for a change,
                     // edit / remove for a comment. A change's own comment is a mark of
@@ -2437,6 +2479,134 @@
             wrapper.classList.toggle('mdb-no-comment', inFields);
         }
 
+        // ---- Embedded YAML sections (release_cycles 05a_rcy1) ----
+        // The host names the sections whose fenced `yaml` block is embedded content (the `embeddedSections`
+        // message: a TomSpecs rendition's embedded members, a DocSpecs document's section types with a
+        // `content:` block) with the value it read. The page shows a list of todos as cards, any other value
+        // under a header naming its media type and schema, each with Show YAML; a block that does not read
+        // stays raw under an `embeddedParse` line. Editing stays the raw edit mode of the block.
+        var embeddedShown = null;
+        var DEPENDENCY_CHANGES_TYPE = 'application/vnd.tom.tomspecs.dependency-changes+yaml';
+
+        /** Whether `v` is a plain object (a YAML mapping). */
+        function isMapping(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
+        /** A value as one line of text: a string as it is, anything else as JSON. */
+        function factText(v) { return typeof v === 'string' ? v : JSON.stringify(v); }
+
+        /** The todo of a list entry: its `todo:` map, else the entry itself (a dependency change is a todo). */
+        function entryTodo(entry) { return isMapping(entry.todo) ? entry.todo : entry; }
+
+        /** Whether a section's value is shown as todo cards. */
+        function embeddedAsCards(section) {
+            if (!Array.isArray(section.value) || section.value.length === 0) { return false; }
+            if (section.mediaType === DEPENDENCY_CHANGES_TYPE) { return section.value.every(isMapping); }
+            return section.value.every(function(e) { return isMapping(e) && isMapping(e.todo); });
+        }
+
+        /** Markdown prose (a description, notes) as HTML: change marks and review marks render as anywhere. */
+        function proseHtml(text) {
+            if (typeof marked === 'undefined' || typeof marked.parse !== 'function') { return '<p>' + escapeHtml(text) + '</p>'; }
+            return marked.parse(String(text), markedOptions());
+        }
+
+        /** One todo card: id, title, priority, due, status, the dependency's provider and interface, the prose, the generated todos. */
+        function todoCardHtml(entry) {
+            var todo = entryTodo(entry);
+            var dep = isMapping(entry.dependency) ? entry.dependency : isMapping(todo.dependency) ? todo.dependency
+                : isMapping(todo.spec) ? todo.spec : isMapping(entry.spec) ? entry.spec : {};
+            var fact = function(label, v) {
+                return v === undefined || v === null || v === '' ? '' : '<span class="mdb-todo-card-fact">' + escapeHtml(label) + ' <b>' + escapeHtml(factText(v)) + '</b></span>';
+            };
+            var facts = fact('priority', todo.priority) + fact('due', todo.due) + fact('status', todo.status)
+                + fact('provider', dep.provider) + fact('interface', dep.interface);
+            var prose = ['description', 'notes'].map(function(k) {
+                return typeof todo[k] === 'string' && todo[k].trim() ? '<div class="mdb-todo-card-prose" data-field="' + k + '">' + proseHtml(todo[k]) + '</div>' : '';
+            }).join('');
+            var generated = Array.isArray(dep.generated) ? dep.generated : Array.isArray(todo.generated) ? todo.generated : [];
+            var gen = generated.filter(isMapping).map(function(g) {
+                var flow = g.flow ? ' \u2014 ' + escapeHtml(factText(g.flow)) : '';
+                var status = g.flowStatus || g.status ? ': <b>' + escapeHtml(factText(g.flowStatus || g.status)) + '</b>' : '';
+                return '<li><code>' + escapeHtml(factText(g.todo)) + '</code>' + flow + status + '</li>';
+            }).join('');
+            return '<div class="mdb-todo-card" data-todo-id="' + escapeHtml(factText(todo.id === undefined ? '' : todo.id)) + '">'
+                + '<div class="mdb-todo-card-head"><span class="mdb-todo-card-id">' + escapeHtml(factText(todo.id === undefined ? '' : todo.id)) + '</span>'
+                + '<span class="mdb-todo-card-title">' + escapeHtml(factText(todo.title === undefined ? '' : todo.title)) + '</span></div>'
+                + (facts ? '<div class="mdb-todo-card-facts">' + facts + '</div>' : '')
+                + prose
+                + (gen ? '<div class="mdb-todo-card-gen-head">Generated todos</div><ul class="mdb-todo-card-generated">' + gen + '</ul>' : '')
+                + '</div>';
+        }
+
+        /** Put the embedded view around the `pre` of `section`'s yaml block. */
+        function decorateEmbedded(pre, section) {
+            pre.setAttribute('data-embedded', '1');
+            var box = document.createElement('div');
+            box.className = 'mdb-embedded';
+            box.dataset.section = section.fullId;
+            if (section.mediaType) { box.dataset.mediaType = section.mediaType; }
+            var head = '<div class="mdb-embedded-head">'
+                + '<span class="codicon codicon-symbol-structure"></span>'
+                + '<span class="mdb-embedded-type" title="Media type">' + escapeHtml(section.mediaType || 'embedded YAML') + '</span>'
+                + (section.schema ? '<span class="mdb-embedded-schema" title="Schema">' + escapeHtml(section.schema) + '</span>' : '')
+                + '</div>';
+            if (section.parseError) {
+                box.classList.add('mdb-embedded-unparsed');
+                box.innerHTML = head + '<div class="mdb-embedded-parse" title="embeddedParse">embeddedParse: ' + escapeHtml(section.parseError.message)
+                    + (section.parseError.line ? ' (line ' + section.parseError.line + ')' : '') + '</div>';
+                pre.parentNode.insertBefore(box, pre);
+                box.appendChild(pre);
+                return;
+            }
+            var cards = embeddedAsCards(section);
+            box.innerHTML = head;
+            if (cards) {
+                box.classList.add('mdb-embedded-has-cards');
+                var toggle = document.createElement('button');
+                toggle.type = 'button';
+                toggle.className = 'mdb-embedded-toggle';
+                toggle.textContent = 'Show YAML';
+                toggle.title = 'Show the YAML of this section; editing stays the edit mode of the block';
+                box.firstChild.appendChild(toggle);
+                var list = document.createElement('div');
+                list.className = 'mdb-embedded-cards';
+                list.innerHTML = section.value.map(todoCardHtml).join('');
+                box.appendChild(list);
+                pre.classList.add('mdb-embedded-yaml');
+            }
+            pre.parentNode.insertBefore(box, pre);
+            box.appendChild(pre);
+        }
+
+        /** Decorate the embedded sections of the document shown (idempotent: a decorated block is left). */
+        function applyEmbedded() {
+            if (!docRoot || !embeddedShown || embeddedShown.filePath !== currentFilePath || embeddedShown.contentLength !== (shownText || '').length) { return; }
+            var byFullId = {};
+            embeddedShown.sections.forEach(function(sec) { byFullId[sec.fullId] = sec; });
+            var current = null;
+            var used = {};
+            Array.prototype.forEach.call(docRoot.querySelectorAll('.md-heading[data-fullid], pre > code'), function(el) {
+                if (el.classList.contains('md-heading')) { current = el.dataset.fullid; return; }
+                var section = current && byFullId[current];
+                if (!section || used[current]) { return; }
+                if (!/\blanguage-yaml\b/.test(el.className || '')) { return; }
+                used[current] = true;
+                var pre = el.parentNode;
+                if (pre.getAttribute('data-embedded') === '1') { return; }
+                decorateEmbedded(pre, section);
+            });
+        }
+        if (contentArea) {
+            contentArea.addEventListener('click', function(e) {
+                var btn = e.target && e.target.closest ? e.target.closest('.mdb-embedded-toggle') : null;
+                if (!btn) { return; }
+                e.preventDefault();
+                e.stopPropagation();
+                var box = btn.closest('.mdb-embedded');
+                var show = box.classList.toggle('mdb-embedded-show-yaml');
+                btn.textContent = show ? 'Show cards' : 'Show YAML';
+            });
+        }
+
         function applySomComments() {
             Array.prototype.forEach.call(docRoot.querySelectorAll('.mdb-block'), function(w) {
                 if (w.__mdbBlock) { markFormField(w, w.__mdbBlock); }
@@ -3350,6 +3520,8 @@
             agent: '.mdb-comment-block[data-agent="1"], .mdb-rm[data-kind="note"][data-agent="1"]',
             conflicts: '.mdb-conflict',
             errors: '.mdb-rd[data-kind="rejected"]',
+            // A release's changes: its change marks and the headings of the sections it changed (never decided).
+            releaseChanges: '.mdb-rm[data-kind="release-change"], .md-heading[data-changes]',
             // Next unresolved: a conflict without a decision, a question without a team answer, an undecided change.
             unresolved: '.mdb-conflict[data-open="1"], .mdb-answer-btn[data-unanswered="1"], .mdb-rm[data-kind="change"]',
         };
@@ -3403,9 +3575,59 @@
                 if (navSinceAtEl) { navSinceAtEl.hidden = navSinceEl.value !== 'custom'; }
             });
         }
-        /** Whether the author and the "changed since" filters let `el` through. */
+        // ---- Change item: the release changes of one change item (release_cycles 05a_rcy1) ----
+        // Every change item the document's release change marks and headings name; with one chosen, the
+        // release-change targets are only its own. Other kinds are not filtered.
+        var navChangeItem = '';
+        var navChangeItemsEl = document.getElementById('navChangeItems');
+        function changeItemsOf(el) {
+            return el.dataset && el.dataset.changes ? el.dataset.changes.split(',') : [];
+        }
+        /** Whether the change-item filter lets `el` through. */
+        function navChangeItemAllows(el) {
+            if (!navChangeItem || !el.dataset || el.dataset.changes === undefined) { return true; }
+            return changeItemsOf(el).indexOf(navChangeItem) >= 0;
+        }
+        /** Rebuild the Change item list from the document shown: All, then each item it names, in order. */
+        function renderNavChangeItems() {
+            if (!navChangeItemsEl) { return; }
+            var items = [];
+            Array.prototype.forEach.call(docRoot ? docRoot.querySelectorAll('[data-changes]') : [], function(el) {
+                changeItemsOf(el).forEach(function(item) { if (items.indexOf(item) < 0) { items.push(item); } });
+            });
+            items.sort(function(a, b) { return a.localeCompare(b, undefined, { numeric: true }); });
+            if (navChangeItem && items.indexOf(navChangeItem) < 0) { navChangeItem = ''; }
+            navChangeItemsEl.innerHTML = '';
+            if (items.length === 0) {
+                navChangeItemsEl.textContent = 'No release changes';
+                return;
+            }
+            [''].concat(items).forEach(function(item) {
+                var label = document.createElement('label');
+                var radio = document.createElement('input');
+                radio.type = 'radio';
+                radio.name = 'navChangeItem';
+                radio.dataset.navChangeItem = item;
+                radio.checked = item === navChangeItem;
+                label.appendChild(radio);
+                label.appendChild(document.createTextNode(' ' + (item || 'Every change item')));
+                navChangeItemsEl.appendChild(label);
+            });
+        }
+        if (navChangeItemsEl) {
+            navChangeItemsEl.addEventListener('change', function(e) {
+                var radio = e.target;
+                if (!radio || radio.dataset.navChangeItem === undefined) { return; }
+                navChangeItem = radio.dataset.navChangeItem;
+                // Choosing an item steps through its changes: the release changes are what the arrows find.
+                if (navChangeItem) {
+                    navKindBoxes.forEach(function(b) { b.checked = b.dataset.navKind === 'releaseChanges'; });
+                }
+            });
+        }
+        /** Whether the author, the "changed since" and the change-item filters let `el` through. */
         function navAllows(el) {
-            return navAuthorAllows(el) && navSinceAllows(el);
+            return navAuthorAllows(el) && navSinceAllows(el) && navChangeItemAllows(el);
         }
         /** The targets of `selector` in document order that the filters let through. */
         function navTargetsOf(selector) {
@@ -3561,7 +3783,7 @@
         if (typeof MutationObserver !== 'undefined') {
             new MutationObserver(function() {
                 if (navCountTimer) { clearTimeout(navCountTimer); }
-                navCountTimer = setTimeout(function() { navCountTimer = null; showNavCount(); updateErrorHint(); }, 100);
+                navCountTimer = setTimeout(function() { navCountTimer = null; showNavCount(); updateErrorHint(); applyEmbedded(); }, 100);
             }).observe(contentArea, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-unanswered'] }); // docRoot is replaced on a full render
         }
         var navPrevBtn = document.getElementById('navPrevBtn');
@@ -3587,7 +3809,7 @@
         if (navKindBtn && navKindPop) {
             navKindBtn.addEventListener('click', function(e) {
                 e.stopPropagation();
-                if (navKindPop.hidden) { renderNavAuthors(); }
+                if (navKindPop.hidden) { renderNavAuthors(); renderNavChangeItems(); }
                 navKindPop.hidden = !navKindPop.hidden;
             });
             document.addEventListener('click', function() { navKindPop.hidden = true; });
@@ -3640,7 +3862,7 @@
                     var headingId = h.id || '';
                     var words = h.cloneNode(true);
                     Array.prototype.forEach.call(
-                        words.querySelectorAll('.md-heading-id, .md-heading-fullid, .mdb-fold-btn, .mdb-fold-level, button'),
+                        words.querySelectorAll('.md-heading-id, .md-heading-fullid, .mdb-heading-changes, .mdb-fold-btn, .mdb-fold-level, button'),
                         function(el) { el.remove(); });
                     var headingText = (words.textContent || '').trim().toLowerCase().replace(/[^\w\s-]/g, '').replace(/\s+/g, '-');
                     if (headingId === anchor || headingText === anchor || headingText === anchor.toLowerCase()) {
@@ -3715,7 +3937,7 @@
                 var nodes = [];
                 for (var n = walker.nextNode(); n; n = walker.nextNode()) {
                     var host = n.parentNode;
-                    if (host && host.closest && host.closest('a, pre, button, textarea, .md-heading-fullid, .md-heading-id')) { continue; }
+                    if (host && host.closest && host.closest('a, pre, button, textarea, .md-heading-fullid, .md-heading-id, .mdb-heading-changes')) { continue; }
                     nodes.push(n);
                 }
                 nodes.forEach(linkifyTextNode);
@@ -4571,7 +4793,7 @@
                 docTodoIds = msg.todoIds && typeof msg.todoIds === 'object' ? msg.todoIds : null;
                 resolveImagesIn(contentArea);
                 // What the host read for an earlier text no longer fits this one.
-                if (!sameFile || text !== shownText) { somComments = null; }
+                if (!sameFile || text !== shownText) { somComments = null; embeddedShown = null; }
                 if (!sameFile) {
                     roundMembers = [];
                     docMembers = [];
@@ -4676,6 +4898,12 @@
                     docMembers = Array.isArray(msg.team) ? msg.team : [];
                     teamRevisions = Array.isArray(msg.revisions) ? msg.revisions : [];
                     setTeam();
+                }
+            } else if (msg.type === 'embeddedSections') {
+                // Only for the text shown: the host read exactly that text.
+                if (msg.filePath === currentFilePath && msg.contentLength === (shownText || '').length) {
+                    embeddedShown = { filePath: msg.filePath, contentLength: msg.contentLength, sections: Array.isArray(msg.sections) ? msg.sections : [] };
+                    applyEmbedded();
                 }
             } else if (msg.type === 'reviewTeam') {
                 // The round the file belongs to (round.yaml): its team and guests.

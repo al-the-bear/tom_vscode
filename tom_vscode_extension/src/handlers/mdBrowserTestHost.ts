@@ -12,7 +12,8 @@
  *   - logs every message the page posts: in `window.__tomHostMessages`, on the
  *     console, and in a small list at the bottom of the page;
  *   - answers `webviewReady` with the fixture document as an `mdContent`
- *     message, the way a host answers;
+ *     message, the way a host answers, and with the embedded sections it is
+ *     given as an `embeddedSections` message after it;
  *   - declares the protocol version and its capabilities in `window.__INIT__`
  *     (utils/mdBrowserProtocol.ts).
  *
@@ -97,10 +98,15 @@ export interface MdBrowserTestHostOptions {
      * the page without them.
      */
     capabilities?: readonly string[];
+    /**
+     * The embedded YAML sections of the document (services/mdbEmbeddedSections.ts), sent as an `embeddedSections`
+     * message after the content, as the extension's host does. Default: none sent.
+     */
+    embeddedSections?: readonly Record<string, unknown>[];
 }
 
 /** The host script: the host object, the message log, the answer to `webviewReady`. Runs before the page's scripts. */
-export function mdBrowserTestHostScript(content: Record<string, unknown>): string {
+export function mdBrowserTestHostScript(content: Record<string, unknown>, after: readonly Record<string, unknown>[] = []): string {
     return `(function () {
     var messages = [];
     var state = {};
@@ -119,6 +125,7 @@ export function mdBrowserTestHostScript(content: Record<string, unknown>): strin
         list.appendChild(item);
     }
     var content = ${JSON.stringify(content).replace(/</g, '\\u003c')};
+    var after = ${JSON.stringify(after).replace(/</g, '\\u003c')};
     window.__tomVscodeApi = {
         postMessage: function (msg) {
             messages.push(msg);
@@ -126,7 +133,10 @@ export function mdBrowserTestHostScript(content: Record<string, unknown>): strin
             show(msg);
             // The one thing this host answers: the page is ready, here is the document.
             if (msg && msg.type === 'webviewReady') {
-                setTimeout(function () { window.postMessage(content, '*'); }, 0);
+                setTimeout(function () {
+                    window.postMessage(content, '*');
+                    after.forEach(function (m) { window.postMessage(m, '*'); });
+                }, 0);
             }
         },
         getState: function () { return state; },
@@ -153,6 +163,9 @@ export function buildMdBrowserTestHostHtml(options: MdBrowserTestHostOptions): s
         crlf: false,
         lineMap: null,
     };
+    const after = options.embeddedSections
+        ? [{ type: 'embeddedSections', filePath: documentPath, contentLength: String(content.content).length, sections: options.embeddedSections }]
+        : [];
     const picker = { idPrefix: MD_BROWSER_PICKER_PREFIX, allowOtherFile: true, showGroupSelector: true };
     const page = renderMdBrowserPage(fs.readFileSync(path.join(root, 'media', 'markdownBrowser', 'index.html'), 'utf8'), {
         cspSource: 'file:',
@@ -169,7 +182,7 @@ export function buildMdBrowserTestHostHtml(options: MdBrowserTestHostOptions): s
         init: { ...mdBrowserInit(options.capabilities ?? MD_BROWSER_CAPABILITIES, options.firstPaint ? content : undefined) },
     });
     // The host script goes first in <head>: the host object exists before any page script runs.
-    const host = `<style id="tomHostTheme">\n${MD_BROWSER_TEST_HOST_THEME}\n</style>\n    <script nonce="md-browser-test-host">\n${mdBrowserTestHostScript(content)}\n</script>`;
+    const host = `<style id="tomHostTheme">\n${MD_BROWSER_TEST_HOST_THEME}\n</style>\n    <script nonce="md-browser-test-host">\n${mdBrowserTestHostScript(content, after)}\n</script>`;
     return page.replace(/<head[^>]*>/i, (head) => `${head}\n    ${host}`);
 }
 

@@ -74,6 +74,7 @@ export const MD_BROWSER_HOST_MESSAGES: Readonly<Record<string, MdBrowserCapabili
     reconnected: 'core',
     editResult: 'editing',
     actionDone: 'reviewMarks',
+    embeddedSections: 'reviewMarks',
     reviewTeam: 'teamReview',
     assistOverlay: 'assists',
     askBar: 'askBar',

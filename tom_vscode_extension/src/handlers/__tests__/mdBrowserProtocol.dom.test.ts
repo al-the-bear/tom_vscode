@@ -123,7 +123,7 @@ describe('the MD Browser page protocol', () => {
         assert.deepEqual(sorted(sent), sorted(heard), 'the handler posts exactly what the page listens to');
         assert.deepEqual(sorted(hostRows.keys()), sorted(sent), 'the document lists every host → page message, and no other');
         assert.deepEqual(sorted(Object.keys(MD_BROWSER_HOST_MESSAGES)), sorted(sent));
-        assert.equal(sent.size, 16);
+        assert.equal(sent.size, 17);
         for (const [name, capability] of hostRows) { assert.equal(capability, MD_BROWSER_HOST_MESSAGES[name], name); }
 
         // The capability table of § 3 names each message under its capability.

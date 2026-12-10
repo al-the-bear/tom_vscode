@@ -6,7 +6,7 @@
 // before main.js; the declarations below are globals main.js calls. The question
 // and answer parser is media/shared/mdQuestions.js, loaded before this file and
 // shared with the extension host (src/utils/mdQuestions.ts).
-/* exported mdbCriticMark, mdbEditInlineComment, mdbChangeQuote, mdbChangeWithComment, mdbQuoteMatches, mdbCountLabel, mdbIsCommentLine, mdbCommentAt, mdbNextCommentId, mdbInRanges, mdbWriteComment, mdbSplitForLexing, mdbSectionRefs, mdbResolveSectionRef, mdbSectionAnchorIndex, mdbMdPaths, mdbIsMdLink, mdbBlocks, mdbFoldHidden, mdbFoldAncestors, mdbFoldLevelGroups, mdbIndentDepths, mdbGroups, mdbNavPick, mdbRevealDelta, MDB_LONG_COMMENT, MDB_CHECK_HERE, mdbIsAgentAuthor, mdbCommentAuthor, mdbCommentHeader, mdbCommentBody, mdbAttribution, MDB_CHANGE_TIME, MDB_CHANGE_TIMES, mdbLatestChangeTime, mdbChangeTimeLabel, MDB_READING_KINDS, mdbReadingFence, mdbReadingDivEnd, mdbReadingDivToken, mdbReadingBlockStart, mdbReadingSpan, mdbCitation, mdbReadingKey, mdbReadingMode, mdbHeadingLevel, mdbLinkedEntries, mdbSectionEnd, mdbSectionCopies, mdbCopyAt, mdbHeadingWithAnchor */
+/* exported mdbCriticMark, mdbEditInlineComment, mdbChangeQuote, mdbChangeWithComment, mdbQuoteMatches, mdbCountLabel, mdbIsCommentLine, mdbCommentAt, mdbNextCommentId, mdbInRanges, mdbWriteComment, mdbSplitForLexing, mdbSectionRefs, mdbResolveSectionRef, mdbSectionAnchorIndex, mdbMdPaths, mdbIsMdLink, mdbBlocks, mdbFoldHidden, mdbFoldAncestors, mdbFoldLevelGroups, mdbIndentDepths, mdbGroups, mdbNavPick, mdbRevealDelta, MDB_LONG_COMMENT, MDB_CHECK_HERE, mdbIsAgentAuthor, mdbCommentAuthor, mdbCommentHeader, mdbCommentBody, mdbAttribution, mdbChangeItems, MDB_CHANGE_TIME, MDB_CHANGE_TIMES, mdbLatestChangeTime, mdbChangeTimeLabel, MDB_READING_KINDS, mdbReadingFence, mdbReadingDivEnd, mdbReadingDivToken, mdbReadingBlockStart, mdbReadingSpan, mdbCitation, mdbReadingKey, mdbReadingMode, mdbHeadingLevel, mdbLinkedEntries, mdbSectionEnd, mdbSectionCopies, mdbCopyAt, mdbHeadingWithAnchor */
 //
 // The browser renders the backend's transformed text. Without the CR/LF
 // conversion that transform keeps every line where it is (it only rewrites
@@ -933,6 +933,19 @@ function mdbAttribution(src) {
         }
     });
     return { raw: m[0], authors: authors, voters: voters, votes: votes, changedAt: changedAt };
+}
+
+/**
+ * The change-item token `{#CHI-ITEM-3,CHI-ITEM-7}` at the start of `src` (SOM §11.9.3): it follows a change
+ * mark (after its attribution token) and makes it a release change mark, which records what a release changed.
+ * Its items as written, comma-separated; null when `src` does not start with one.
+ * @param {string} src
+ * @returns {{raw: string, items: string[]}|null}
+ */
+function mdbChangeItems(src) {
+    var m = /^\{#([^{}\s]*)\}/.exec(String(src || ''));
+    if (!m) { return null; }
+    return { raw: m[0], items: m[1].split(',').map(function(x) { return x.trim(); }).filter(function(x) { return x; }) };
 }
 
 // ---- The reading notation (DocSpecs specification § Reading Notation) ----

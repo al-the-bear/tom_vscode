@@ -233,3 +233,19 @@ describe('crlfLineMap', () => {
         assert.equal(shown[5], 'after', 'the line after a split one is still its file line');
     });
 });
+
+describe('the change items of a heading (release_cycles 05a_rcy1)', () => {
+    it('reads `changes` from the id comment\'s key-value region, beside other keys', () => {
+        assert.deepEqual(parseHeadingLine('## <!--[FR-3] units="a,b" changes="CHI-ITEM-3,CHI-ITEM-7"--> Title'),
+            { level: 2, id: 'FR-3', text: 'Title', changes: ['CHI-ITEM-3', 'CHI-ITEM-7'] });
+        assert.deepEqual(parseHeadingLine('## <!--[FR-3] units="a"--> Title'), { level: 2, id: 'FR-3', text: 'Title' }, 'no changes: none');
+        assert.deepEqual(parseHeadingLine('<div class="heading8"><!--[X-1] changes="CHI-ITEM-1"--> Deep</div>'),
+            { level: 8, id: 'X-1', text: 'Deep', changes: ['CHI-ITEM-1'] });
+    });
+
+    it('carries them to the webview as data-changes', () => {
+        const out = transformMarkdown('# <!--[PRM]--> Root\n\n## <!--[DEPCH] changes="CHI-ITEM-3"--> Deps');
+        assert.match(out, /data-fullid="PRM\.DEPCH" data-changes="CHI-ITEM-3"/);
+        assert.doesNotMatch(out.split('\n')[0], /data-changes/);
+    });
+});
