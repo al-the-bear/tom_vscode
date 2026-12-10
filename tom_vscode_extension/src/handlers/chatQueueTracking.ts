@@ -7,9 +7,12 @@
  *
  * A send ends one of three ways, and its item becomes `chat-sent` each time:
  * - its result (or its error) comes back;
- * - no result within 60 minutes ({@link CHAT_SEND_TIMEOUT_MINUTES}): the
- *   send is cancelled and ends with
- *   {@link chatTimeoutError};
+ * - no result within its time limit: the send is cancelled and ends with
+ *   {@link chatTimeoutError}. The limit is `anthropic.chatSendTimeoutMinutes`
+ *   (default {@link CHAT_SEND_TIMEOUT_MINUTES}; 0: none), and it counts
+ *   working time only — while the send waits for the user (a question, an
+ *   approval, a plan, an MD Browser ask: userWaits.ts) the clock stands, so a
+ *   guide-me session or a long ask never runs into it;
  * - the user removes its item from the queue (abandonChatSend): the send is
  *   cancelled and ends with {@link CHAT_REMOVED_ERROR}.
  * In each case trackChatSend returns (or throws), so the caller's `finally`
@@ -20,7 +23,7 @@
  */
 
 import type { LiveTrailTokenCounts } from '../services/live-trail';
-import { runAsQueueItem } from '../services/userWaits';
+import { onUserWaitsChanged, queueItemsWaitingForUser, runAsQueueItem } from '../services/userWaits';
 
 export interface TrackedChatSend {
     text: string;
@@ -61,8 +64,49 @@ export function abandonChatSend(id: string): boolean {
     return true;
 }
 
-/** A chat send without a result is stopped after this long. */
-export const CHAT_SEND_TIMEOUT_MINUTES = 60;
+/** A chat send without a result is stopped after this long of working time, unless configured otherwise. */
+export const CHAT_SEND_TIMEOUT_MINUTES = 240;
+
+/**
+ * The time limit of a chat send in minutes: `anthropic.chatSendTimeoutMinutes` when set (a whole number ≥ 0; 0: no
+ * limit), else {@link CHAT_SEND_TIMEOUT_MINUTES}.
+ */
+export function chatSendTimeoutMinutes(configured: unknown): number {
+    return typeof configured === 'number' && Number.isFinite(configured) && configured >= 0 ? Math.floor(configured) : CHAT_SEND_TIMEOUT_MINUTES;
+}
+
+/** The configured limit, read from the configuration (the default when it cannot be read). */
+function configuredTimeoutMinutes(): number {
+    try {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const { loadSendToChatConfig } = require('../utils/sendToChatConfig') as typeof import('../utils/sendToChatConfig');
+        return chatSendTimeoutMinutes(loadSendToChatConfig()?.anthropic?.chatSendTimeoutMinutes);
+    } catch { return CHAT_SEND_TIMEOUT_MINUTES; }
+}
+
+/**
+ * A timer of `ms` working time that stands while `paused()` holds: started now, it fires `fire` once the time ran
+ * outside the pauses. `onChange` subscribes to the changes of `paused()` and answers the unsubscribe. Answers the stop.
+ */
+export function pausableTimer(ms: number, fire: () => void, paused: () => boolean, onChange: (listener: () => void) => () => void): () => void {
+    let left = ms;
+    let startedAt = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const run = (): void => {
+        startedAt = Date.now();
+        timer = setTimeout(() => { timer = undefined; stop(); fire(); }, left);
+    };
+    const hold = (): void => {
+        if (!timer) { return; }
+        clearTimeout(timer);
+        timer = undefined;
+        left = Math.max(0, left - (Date.now() - startedAt));
+    };
+    const unsubscribe = onChange(() => { if (paused()) { hold(); } else if (!timer && left > 0) { run(); } });
+    const stop = (): void => { if (timer) { clearTimeout(timer); timer = undefined; } left = 0; unsubscribe(); };
+    if (!paused()) { run(); }
+    return stop;
+}
 
 interface ChatQueue {
     addChatItem(o: TrackedChatSend): string;
@@ -75,7 +119,7 @@ export async function trackChatSend<T extends { text?: string; usage?: LiveTrail
     opts?: {
         /** Cancel the send (the panel's Stop): called when it is ended by timeout or removal, with its chat item id. */
         cancel?: (chatItemId?: string) => void;
-        /** Instead of the time limit of {@link CHAT_SEND_TIMEOUT_MINUTES} (tests). */
+        /** Instead of the configured time limit (tests); 0: none. */
         timeoutMs?: number;
         /** The chat item the send is shown as, once made (an assist notes its closing answer on it). */
         onChatItem?: (id: string) => void;
@@ -90,16 +134,20 @@ export async function trackChatSend<T extends { text?: string; usage?: LiveTrail
     } catch {
         queue = undefined;
     }
-    const minutes = CHAT_SEND_TIMEOUT_MINUTES;
+    const minutes = opts?.timeoutMs !== undefined ? Math.max(1, Math.round(opts.timeoutMs / 60_000)) : configuredTimeoutMinutes();
     const timeoutMs = opts?.timeoutMs ?? minutes * 60_000;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let stopTimer: (() => void) | undefined;
     // Ended from outside: by the timeout or by removing the entry.
     const ended = new Promise<never>((_, reject) => {
         const end = (error: string): void => {
             try { opts?.cancel?.(id); } catch { /* the send is abandoned either way */ }
             reject(new Error(error));
         };
-        timer = setTimeout(() => end(chatTimeoutError(opts?.timeoutMs !== undefined ? Math.max(1, Math.round(timeoutMs / 60_000)) : minutes)), timeoutMs);
+        // Working time only: the clock stands while the send's item waits for the user.
+        if (timeoutMs > 0) {
+            stopTimer = pausableTimer(timeoutMs, () => end(chatTimeoutError(minutes)),
+                () => !!id && queueItemsWaitingForUser().has(id), onUserWaitsChanged);
+        }
         if (id) { running.set(id, end); }
     });
     ended.catch(() => undefined);
@@ -113,7 +161,7 @@ export async function trackChatSend<T extends { text?: string; usage?: LiveTrail
         if (queue && id) { queue.completeChatItem(id, { error: e instanceof Error ? e.message : String(e) }); }
         throw e;
     } finally {
-        if (timer) { clearTimeout(timer); }
+        stopTimer?.();
         if (id) { running.delete(id); }
     }
 }

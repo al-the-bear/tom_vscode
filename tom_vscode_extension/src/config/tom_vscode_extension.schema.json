@@ -250,6 +250,14 @@
                     "default": "ANTHROPIC_API_KEY",
                     "description": "Environment variable name from which the Anthropic API key is read at runtime. No key material is stored in this file."
                 },
+                "chatSendTimeoutMinutes": {
+                    "x-help": "How long a chat send (the ANTHROPIC/LLM panel's Send, Send to Anthropic/LLM, a todo's Send and Guide me, Telegram) may work without a result before it is stopped. Only working time counts: while it waits for you — a question, an approval, a plan, an MD Browser ask — the clock stands. 0: no limit.",
+                    "title": "Chat send time limit (minutes)",
+                    "type": "integer",
+                    "minimum": 0,
+                    "default": 240,
+                    "description": "Minutes of working time a chat send may run without a result; the time it waits for the user does not count. 0: no limit."
+                },
                 "modelPrices": {
                     "title": "Model prices",
                     "type": "array",

@@ -14,7 +14,8 @@
  *   BS-3 Remove on a chat item: a stale `chat` item (its send no longer runs) is removed; a running one is
  *        removed and its send stopped — trackChatSend ends with the removal error and runs the send's cancel
  *   BS-4 the timeout: a chat send without a result in time is stopped (cancel runs) and its item is `chat-sent`
- *        with the timeout error
+ *        with the timeout error; the time it waits for the user (a question it asks) does not count, so a send
+ *        that asks longer than the limit still ends with its answer
  *   BS-5 chat sends one after another, with the queue reloaded from disk between them: each is listed while it
  *        runs and ends `chat-sent` with its answer
  *   BS-6 an update to the running prompt: offered first when the prompt in the session takes updates (an Agent
@@ -54,6 +55,7 @@ import { PromptQueueManager } from '../../managers/promptQueueManager.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { chatTimeoutError, CHAT_REMOVED_ERROR, isChatSendActive, trackChatSend } from '../../handlers/chatQueueTracking.js';
+import { beginUserWait } from '../../services/userWaits.js';
 import { resolveBusySession, __setBusySessionPickForTests } from '../../handlers/busySessionChoice.js';
 import { registerLiveQuery } from '../../services/agentSdkLiveInputs.js';
 import { tryBeginAnthropicSend, endAnthropicSend } from '../../handlers/sendToChatState.js';
@@ -213,6 +215,20 @@ describe('busy sessions', () => {
         assert.equal(item.status, 'chat-sent');
         assert.match(String(item.error), /no result within/);
         assert.equal(chatTimeoutError(60), "no result within 60 minutes (a chat send's time limit): the send was stopped");
+
+        // A send that waits for the user longer than its limit: only its working time counts.
+        let asked = 0;
+        const answer = await trackChatSend({ text: 'asks the user', session: 'default', source: 'panel' }, async () => {
+            await wait(20);
+            const answered = beginUserWait('question');
+            asked++;
+            await wait(200);
+            answered();
+            await wait(20);
+            return { text: 'answered after the ask' };
+        }, { timeoutMs: 100 });
+        assert.equal(asked, 1);
+        assert.equal(answer.text, 'answered after the ask', 'the 200 ms ask did not count against the 100 ms limit');
         clear();
     });
     test('BSQ-5: chat sends one after another, with the queue reloaded from disk between them', async () => {

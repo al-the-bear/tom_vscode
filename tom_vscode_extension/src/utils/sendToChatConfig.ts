@@ -160,6 +160,12 @@ export interface SendToChatConfig {
     anthropic?: {
         apiKeyEnvVar?: string;
         /**
+         * The time limit of a chat send (the ANTHROPIC/LLM panel's Send, Send to Anthropic/LLM, a todo's Send and
+         * Guide me, Telegram), in minutes of working time: the time it waits for the user (a question, an approval)
+         * does not count. 0: no limit. Default 240 (src/handlers/chatQueueTracking.ts).
+         */
+        chatSendTimeoutMinutes?: number;
+        /**
          * Prices of the direct-API models, USD per million tokens, for the cost
          * in the live trail's usage block and the Status Page's totals. A model
          * matches its exact entry, else the longest entry its id starts with;

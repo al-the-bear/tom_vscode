@@ -542,6 +542,8 @@ trail bucket, since the wire endpoint is the local model.
 
 ## 6. Anthropic configuration (`anthropic` section)
 
+**`anthropic.chatSendTimeoutMinutes`** (default 240; 0: no limit): how long a chat send — the ANTHROPIC/LLM panel's Send, *Send to Anthropic/LLM*, a todo's Send and Guide me, Telegram — may work without a result before it is stopped. Only working time counts: the clock stands while the send waits for the user (a question, an approval, a plan, an MD Browser ask).
+
 | Field | Effect |
 | --- | --- |
 | `historyMode` on a configuration | Same enum as Local LLM. `'sdk-managed'` is unique to the Agent SDK transport and lets the SDK own continuity. |
