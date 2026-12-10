@@ -104,6 +104,10 @@ export const CATEGORY_MAP: Record<string, string[]> = {
         'tomAi_gitRead',
         'tomAi_gitShow',
         'tomAi_gitWrite',
+        'tomAi_createBranch',
+        'tomAi_listBranches',
+        'tomAi_mergeBranch',
+        'tomAi_removeBranch',
     ],
     'Guidelines (global)': [
         'tomAi_getAspectGuidelines',

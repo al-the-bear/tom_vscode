@@ -33,11 +33,14 @@ registry, `ALL_SHARED_TOOLS`, and fails for a tool without a timing entry, and
    `XxxImpl` directly — no `vscode` runtime needed. If your impl pulls
    transitively from a module that imports `vscode`, install the shared
    stub at the very top of the file:
+
    ```ts
    import { installVscodeStub } from './_vscode-stub.js';
    installVscodeStub({ /* moduleOverrides, methodOverrides */ });
    ```
+
 3. **Wrap the typical-call assertion** in `withTiming`:
+
    ```ts
    import { withTiming } from './_timing.js';
 
@@ -47,6 +50,7 @@ registry, `ALL_SHARED_TOOLS`, and fails for a tool without a timing entry, and
        assert.equal(out.kind, 'ok');
    });
    ```
+
 4. **Run** `npm test`. The test phase generates the report; the audit phase
    verifies coverage and the 5-second ceiling.
 
@@ -207,6 +211,17 @@ Always pair with `after(() => fixture.cleanup())`. `cleanup()` is
 idempotent — second call is a no-op.
 
 ---
+
+## Git repositories and worktrees in a sandbox
+
+Tools that work on git — the branch tools above all (`src/tools/__tests__/branches.test.ts`) — are tested on real repositories, never on the workspace's:
+
+- **The sandbox** is one `fs.mkdtempSync(path.join(os.tmpdir(), …))` folder holding a Tom root and, beside it (not inside it), a `remotes/` folder of **bare repositories** (`git init --bare -b main`) that the clones push to and fetch from. Remove it in `after()`.
+- **Git runs isolated** from the machine's configuration: every call gets `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1` and a fixed author and committer (`GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`, `GIT_COMMITTER_EMAIL`), in the test's own helpers and in the `git` port the service is given (`execFile` with that `env`, never a shell).
+- **The layout** mirrors the workspace's: the root is itself a repository whose `.gitignore` names the clones; a parent repository ignores its nested clone (`inner/`); `repos.yaml` is replaced by the `repositories()` port, with an upstream repository and one not cloned for the refusals. A tag `1.0.0` on the first commit and a commit after it let a test tell "cut from the tag" from "cut from the branch".
+- **Worktrees** are made by the code under test, beside the main clone (`<clone>@<branch>`); a test checks their HEAD, the remote's refs (`git ls-remote <bare>`), the parent's `git status --porcelain` and the files around them (`info/exclude`, the root's `.vscode/settings.json`). A worktree "deleted by hand" is `fs.rmSync` of its folder.
+- **Someone else's push** is a second clone of the bare remote in the sandbox that commits and pushes.
+- **The store** is a `FileBranchStore` in the sandbox, the listing invalidation and the queue's clean-up prompt are recording fakes, and `now()` is fixed.
 
 ## Timing in a running window — the Tom Tool Log
 

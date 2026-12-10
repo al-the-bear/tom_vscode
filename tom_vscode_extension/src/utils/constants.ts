@@ -137,6 +137,10 @@ export const AVAILABLE_LLM_TOOLS = [
     // Git (write + show)
     'tomAi_gitWrite',
     'tomAi_gitShow',
+    'tomAi_createBranch',
+    'tomAi_listBranches',
+    'tomAi_mergeBranch',
+    'tomAi_removeBranch',
     // Planning + delegation
     'tomAi_enterPlanMode',
     'tomAi_exitPlanMode',

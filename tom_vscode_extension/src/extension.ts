@@ -16,6 +16,7 @@ import { liveTodoFiledByContext } from './handlers/todoFiledByLive';
 import { signalWindowShutdown } from './services/windowShutdown';
 import { currentInteractionRun, currentQueueItemId } from './services/userWaits';
 import { configureNotificationLog } from './services/notificationLog';
+import { configureBranchStore } from './services/branchStore';
 import { getCurrentToolContext } from './services/tool-execution-context';
 import { registerNotificationsView } from './handlers/notifications-handler';
 import { refreshUserNotifications, registerUserNotificationsView } from './handlers/userNotifications-handler';
@@ -957,6 +958,8 @@ export async function activate(context: vscode.ExtensionContext) {
     // Initialize Queue & Automation (§3.2–§3.4)
     stepStart = performance.now();
     // @TOM INFO › NOTIFICATIONS: the machine's event log, and who a change is from (vscimpb124).
+    // The branch registry and the BRANCH LOG (06_cex2), beside the notification log.
+    configureBranchStore(path.join(context.globalStorageUri.fsPath, 'branches'));
     configureNotificationLog(path.join(context.globalStorageUri.fsPath, 'notifications', 'events.jsonl'), {
         windowId: `${vscode.env.sessionId.substring(0, 8)}_${vscode.env.machineId.substring(0, 8)}`,
         quest: () => WsPaths.getWorkspaceQuestId(),
