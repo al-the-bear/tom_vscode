@@ -172,6 +172,16 @@ export function readQuestRevisioningMode(questId?: string): string | undefined {
     return typeof raw === 'string' && raw.trim() ? raw.trim() : undefined;
 }
 
+/**
+ * The quest's lease switch `leases.enabled` (06_cex5): the configuration key in the quest's layer (its `config:`
+ * section); undefined when the quest says nothing (the workspace default applies).
+ */
+export function readQuestLeasesEnabled(questId?: string): boolean | undefined {
+    const raw = readQuestConfigOverlay('quest', questId).leases;
+    const enabled = raw && typeof raw === 'object' ? (raw as { enabled?: unknown }).enabled : undefined;
+    return typeof enabled === 'boolean' ? enabled : undefined;
+}
+
 /** Write the quest's revisioning mode (undefined removes it: the default `main`). */
 export function writeQuestRevisioningMode(mode: string | undefined, questId?: string): void {
     writeQuestSection(QUEST_REVISIONING_MODE_KEY, mode, questId);

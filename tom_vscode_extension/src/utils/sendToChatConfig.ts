@@ -105,6 +105,12 @@ export interface SendToChatConfig {
      * Unset: the built-in template.
      */
     questKeeperHeartbeat?: { prompt?: string };
+    /**
+     * The workspace default of the lease switch (06_cex5, utils/leasePolicy.ts): applies to a quest whose
+     * extension_config.<quest>.yaml says nothing; a run's `leases` queue setting and a running process's setting win.
+     * Unset: off (the queue checks and waits, claims nothing).
+     */
+    leases?: { enabled?: boolean };
     questKeeperNotifications?: {
         /** All of them. Default on. */
         enabled?: boolean;

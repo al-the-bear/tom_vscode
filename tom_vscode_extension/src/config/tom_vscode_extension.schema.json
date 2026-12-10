@@ -203,6 +203,15 @@
             },
             "additionalProperties": false
         },
+        "leases": {
+            "title": "Resource leases",
+            "type": "object",
+            "description": "The lease switch of the queue: with it on, a todo's resources are claimed before its work is sent (in the revisioning mode main); off, they are only checked and the item waits while another run holds one. The workspace default; a quest's extension_config.<quest>.yaml `leases.enabled`, a run's `leases` queue setting and a running process's `settings.leases` win, innermost first. releasebranch-strict claims whatever the switch says; releasebranch-free claims only the merge.",
+            "properties": {
+                "enabled": { "title": "Enabled", "type": "boolean", "default": false, "description": "Claim the todo's resources before its work is sent; off, only check and wait." }
+            },
+            "additionalProperties": false
+        },
         "questKeeperNotifications": {
             "title": "Quest keeper notifications",
             "type": "object",

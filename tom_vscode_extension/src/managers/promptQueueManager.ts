@@ -261,6 +261,9 @@ import {
     needsMergeStep, parseBranchWork, planBranch, planBranchName, unitKey, type BranchWork, type PlannedUnit,
 } from '../utils/branchPlan';
 import { BranchesError, queueBranchCreator } from '../services/queueBranches';
+import { acquireLeases, leaseSummary, parseLeaseWork, queueLeasePorts, releaseLeases, type LeaseWork, type QueueLeasePorts } from '../services/queueLeases';
+import { addedResources, leaseAction, type LeaseAction } from '../utils/leasePolicy';
+import { leaseRetryDelayMs, resourcesOverlap, type LeaseHolder } from '../utils/leaseTable';
 import { switchValue } from '../utils/processSettings';
 import { erasePromptTodoOf, liveWorkTypePinPorts, liveWorkTypeStartPorts } from '../tools/workTypeStartLive';
 import { processAskChoice, processAskInput, type ProcessAskInput } from '../services/processAsk';
@@ -879,6 +882,12 @@ export interface QueuedPrompt {
      */
     branchWork?: BranchWork;
     /**
+     * Its leases (06_cex5, services/queueLeases.ts): what it holds per scope, what it waits for, what runs without a
+     * lease (Proceed anyway) or uncoordinated, the packages the listing does not know, the action its unit's mode and
+     * switch decide and a group unit's id. Persisted as `lease-work`.
+     */
+    leaseWork?: ItemLeaseWork;
+    /**
      * How the process of a queued todo, group or `<prefix>*` walk was chosen (02b_rcy4, utils/queueProcessChoice.ts):
      * `none`, `workType` (looked up when it runs) or `explicit` (the process in `workType`). A walk with a choice starts
      * the process on each walked todo in turn. Persisted as `process-choice`.
@@ -1024,6 +1033,9 @@ export function resolveRepeatCount(value: number | string | undefined): number {
     debugLog(`[PromptQueueManager] Could not resolve repeat count '${varName}', defaulting to 1`, 'DEBUG', 'queue');
     return 1;
 }
+
+/** An item's leases with the action its unit decides and a group unit's id (06_cex5). */
+type ItemLeaseWork = LeaseWork & { action?: LeaseAction; group?: string };
 
 /** A process item's todo as the branch plan needs it: whether it exists and is a group; undefined for a prompt todo. */
 function findProcessTodo(quest: string, id: string): { isGroup: boolean } | undefined {
@@ -1695,6 +1707,9 @@ export class PromptQueueManager {
         // `branches.autoMerge` (06_cex3) is read where a merge step would be appended: the override needs no action.
         const unregisterAutoMerge = processSettingsRuntime.register(AUTO_MERGE_SWITCH, { apply: () => undefined, restore: () => undefined });
         ctx.subscriptions?.push({ dispose: unregisterAutoMerge });
+        // `leases` (06_cex5) too: the lease switch reads the run's override where a claim is decided.
+        const unregisterLeases = processSettingsRuntime.register('leases', { apply: () => undefined, restore: () => undefined });
+        ctx.subscriptions?.push({ dispose: unregisterLeases });
         // What the walk view reads of the queue: the todos items ahead run, the todos running items claim.
         walkQueueFacts = (item, questId) => m._walkQueueFacts(item, questId);
         PromptQueueManager._readyResolve?.(m);
@@ -2795,6 +2810,8 @@ export class PromptQueueManager {
             } catch (err) { logQueueError(`aborting the removed process item ${id}`, err); }
         }
         if (removing?.process) { this._erasePromptTodo(removing); this._closeProcessAsk(removing, 'The process item was removed.'); }
+        // A removed item gives its leases back (also a failed one, which kept them).
+        if (removing?.leaseWork?.held.length) { void this._releaseItemLeases(removing); }
         const removingAutoSend = removing ? this._autoSendFor(removing) : false;
         const effect = computeRemovalEffect(this._items, id, removingAutoSend);
         this._items = effect.items;
@@ -7277,6 +7294,8 @@ export class PromptQueueManager {
     }
 
     private async _itemFinished(item: QueuedPrompt, outcome: ItemOutcome): Promise<void> {
+        // Its leases go back when its work ended; a failed item keeps them (renewed) until it is retried or removed.
+        if (outcome.kind !== 'error' && item.leaseWork?.held.length) { await this._releaseItemLeases(item); }
         // A process item that ended (done, or an error that will not recover): its settings go back (04_cex7).
         if (item.processSettings) { this._restoreProcessSettings(item, outcome.kind === 'error' ? 'failed' : 'ended'); this.persist(); }
         for (const listener of [...this._finishedListeners]) {
@@ -7603,6 +7622,8 @@ export class PromptQueueManager {
         if (!item.process) {
             const unit = this._branchUnitOf(item);
             if (unit) { await this._prepareBranches(item, unit); }
+            // Its leases (06_cex5): a queued todo's or group's, before its work is sent; a prompt claims nothing.
+            if (unit && unit.kind !== 'prompt' && !(await this._leasesAtStart(item, unit.kind, unit.quest, unit.id!))) { return 'paused'; }
         }
         // A process item (04_cex4) sends what its process says, not stages of its own.
         if (item.process) { return this._dispatchProcessItem(item, frame); }
@@ -7827,6 +7848,12 @@ export class PromptQueueManager {
         // Only a `<prefix>*` walk: the members of a queued group work on the group's branches (DP-502).
         if (iterationTodo && typeof item.repeatCount === 'string' && item.repeatCount.trim().endsWith('*') && !item.processRun && !item.processChild && !item.processItem) {
             await this._prepareBranches(item, { kind: 'todo', quest: this.activeQuestId() ?? '', id: iterationTodo.id });
+        }
+        // The leases of the todo a walk or a GROUP item reached (06_cex5): what it adds to its group's or the walk's
+        // hold. A TODO item took its todo's at its start.
+        if (iterationTodo && workTypeUnitOf(item).kind !== 'todo' && !item.processRun && !item.processChild && !item.processItem
+            && !(await this._leasesForTodo(item, this.activeQuestId() ?? '', iterationTodo.id))) {
+            return 'paused';
         }
         const hasMainToSend = plan.mode === 'counter' || iterationTodo !== undefined;
         if (isTodoIteration && !hasMainToSend && mainSentCount === 0) {
@@ -8266,6 +8293,164 @@ export class PromptQueueManager {
         this._onDidChange.fire();
     }
 
+    // ------------------------------------------------------------------
+    // Leases (06_cex5, services/queueLeases.ts)
+    // ------------------------------------------------------------------
+
+    /** The holder of `item`'s leases: this machine and window, its quest, run and item, the todo and group given. */
+    private _leaseHolder(item: QueuedPrompt, p: QueueLeasePorts, quest: string, extra: { todo?: string; group?: string }): LeaseHolder {
+        const base = p.holderBase();
+        return { machine: base.machine, window: base.window, quest, run: itemRun(item), item: item.id, todo: extra.todo ?? null, group: extra.group ?? null, feature: null };
+    }
+
+    /** The lease action of `item`'s unit (its mode and the switch), kept on the item: a group's members follow it (DP-502). */
+    private _leaseActionOf(item: QueuedPrompt, quest: string, unit: { kind: 'todo' | 'group'; id: string }): LeaseAction {
+        const p = queueLeasePorts();
+        if (!p) { return 'none'; }
+        const run = itemRun(item);
+        const action = leaseAction(p.mode(quest, unit, run), this._leaseSwitchOn(item, p, quest, run));
+        item.leaseWork = { ...(item.leaseWork ?? { held: [] }), action, ...(unit.kind === 'group' ? { group: unit.id } : {}) };
+        return action;
+    }
+
+    /**
+     * Whether the lease switch is on for `item`: a process item's own `settings.leases` (its overrides are applied
+     * only once it started), else the switch at its levels (a running process's override, the run, the quest, the
+     * workspace).
+     */
+    private _leaseSwitchOn(item: QueuedPrompt, p: QueueLeasePorts, quest: string, run: string): boolean {
+        if (item.process) {
+            let own: unknown;
+            try { own = switchValue(this.processService.settingsOf(item), 'leases'); } catch { own = undefined; }
+            if (own === 'on' || own === 'off') { return own === 'on'; }
+        }
+        return p.leaseSwitch(quest, run).on;
+    }
+
+    /** A queued todo's (`item` scope) or group's (`group` scope) leases before the item's work is sent; false: it waits. */
+    private async _leasesAtStart(item: QueuedPrompt, kind: 'todo' | 'group', quest: string, id: string): Promise<boolean> {
+        const p = queueLeasePorts();
+        if (!p) { return true; }
+        const action = item.leaseWork?.action ?? this._leaseActionOf(item, quest, { kind, id });
+        const needs = await p.needs(quest, id);
+        return this._takeLeases(item, p, {
+            scope: kind === 'group' ? 'group' : 'item', key: kind === 'group' ? `group:${id}` : 'item', action,
+            resources: needs.resources, unknownPackages: needs.unknownPackages,
+            holder: this._leaseHolder(item, p, quest, kind === 'group' ? { group: id } : { todo: id }),
+        });
+    }
+
+    /**
+     * The leases of the todo a walk, a GROUP item or a process loop reached: the todo before it gives back what it
+     * added (and, after a `claim_free` todo, the group's or the walk's hold goes too); this todo claims what it adds
+     * to the group's or hold's leases (a prefix walk's `claim_hold` todo starts a hold). False: it waits.
+     */
+    private async _leasesForTodo(item: QueuedPrompt, quest: string, todoId: string): Promise<boolean> {
+        const p = queueLeasePorts();
+        if (!p) { return true; }
+        const work: ItemLeaseWork = item.leaseWork ?? { held: [] };
+        item.leaseWork = work;
+        if (work.currentTodo === todoId) { return true; }
+        if (work.currentTodo) {
+            await releaseLeases(p, work, ['todo']);
+            if (work.freeAfter === work.currentTodo) {
+                await releaseLeases(p, work, ['group', 'hold']);
+                delete work.freeAfter;
+            }
+            delete work.currentTodo;
+        }
+        const run = itemRun(item);
+        // Inside a group the group's action holds for every member; a walk's todo is its own unit.
+        const action = work.group ? (work.action ?? 'none') : leaseAction(p.mode(quest, { kind: 'todo', id: todoId }, run), this._leaseSwitchOn(item, p, quest, run));
+        const flags = p.flags(quest, todoId);
+        const needs = await p.needs(quest, todoId);
+        if (flags.claimHold && !work.group && !work.held.some((h) => h.scope === 'hold')) {
+            const held = await this._takeLeases(item, p, { scope: 'hold', key: 'hold', action, resources: needs.resources, unknownPackages: needs.unknownPackages, holder: this._leaseHolder(item, p, quest, {}) });
+            if (!held) { return false; }
+        }
+        const already = work.held.filter((h) => h.scope === 'group' || h.scope === 'hold').flatMap((h) => h.resources);
+        const go = await this._takeLeases(item, p, {
+            scope: 'todo', key: `todo:${todoId}`, action, resources: addedResources(needs.resources, already, resourcesOverlap), unknownPackages: needs.unknownPackages,
+            holder: this._leaseHolder(item, p, quest, { todo: todoId, ...(work.group ? { group: work.group } : {}) }),
+        });
+        if (!go) { return false; }
+        work.currentTodo = todoId;
+        if (flags.claimFree) { work.freeAfter = todoId; }
+        this.persist();
+        return true;
+    }
+
+    /** Claim or check through the ports; a wait holds the item (a process item with its `lease-wait` hold) and retries. */
+    private async _takeLeases(item: QueuedPrompt, p: QueueLeasePorts, req: Parameters<typeof acquireLeases>[2]): Promise<boolean> {
+        const work: ItemLeaseWork = item.leaseWork ?? { held: [] };
+        item.leaseWork = work;
+        const outcome = await acquireLeases(p, work, req);
+        if (outcome.go) {
+            this.persist();
+            return true;
+        }
+        if (item.process) {
+            this._holdProcess(item, { kind: 'lease-wait', text: outcome.wait });
+        } else {
+            logQueue(`Item ${item.id}: ⏳ ${outcome.wait}`);
+            item.status = 'todo-blocked';
+            item.blockedOn = `⏳ ${outcome.wait}`;
+            delete item.blockedTodo;
+            item.awaitingAnswer = false;
+            item.inFlightRepetition = undefined;
+            this.persist();
+            this._onDidChange.fire();
+        }
+        const attempt = work.wait?.attempt ?? 1;
+        const timer = setTimeout(() => { this._retryLeaseWait(item.id); }, p.retryDelayMs?.(attempt) ?? leaseRetryDelayMs(attempt - 1));
+        (timer as { unref?: () => void }).unref?.();
+        return false;
+    }
+
+    /** A lease wait's next attempt: the held item back to pending, the queue looks at it again. */
+    private _retryLeaseWait(id: string): void {
+        const item = this._items.find((i) => i.id === id);
+        if (!item || item.status !== 'todo-blocked' || !item.leaseWork?.wait) { return; }
+        item.status = 'pending';
+        delete item.blockedOn;
+        delete item.processHold;
+        this.persist();
+        this._onDidChange.fire();
+        void this.sendNext();
+    }
+
+    /** Give back every lease `item` holds. */
+    private async _releaseItemLeases(item: QueuedPrompt): Promise<void> {
+        const p = queueLeasePorts();
+        const work = item.leaseWork;
+        if (!p || !work?.held.length) { return; }
+        try {
+            const released = await releaseLeases(p, work);
+            logQueue(`Item ${item.id}: leases released — ${released.flatMap((h) => h.resources).join(', ')}`);
+        } catch (err) { logQueueError(`releasing the leases of ${item.id}`, err); }
+        delete work.currentTodo;
+        delete work.freeAfter;
+        this.persist();
+    }
+
+    /**
+     * The user's **Proceed anyway** for an item waiting for leases: it claims what is free, takes nothing another run
+     * holds and goes on, the rest shown as not protected. Agents cannot choose it. Answers whether the item waited.
+     */
+    proceedAnywayLeases(id: string): boolean {
+        const item = this._items.find((i) => i.id === id);
+        if (!item?.leaseWork?.wait) { return false; }
+        logQueue(`Item ${id}: Proceed anyway (by the user) past ${item.leaseWork.wait.text}`);
+        item.leaseWork.proceedAnyway = true;
+        this._retryLeaseWait(id);
+        return true;
+    }
+
+    /** The header text of `item`'s leases (held, waiting, not protected, not coordinated, unknown packages). */
+    leaseSummaryOf(item: QueuedPrompt): string | undefined {
+        return leaseSummary(item.leaseWork);
+    }
+
     /** Stop `item` before its first prompt: its branches could not be made. */
     private _stopForBranches(item: QueuedPrompt, message: string): never {
         try {
@@ -8420,6 +8605,9 @@ export class PromptQueueManager {
             const record = findProcessTodo(todoQuest, todoId);
             const unit: PlannedUnit = !record ? { kind: 'prompt', quest: todoQuest } : { kind: record.isGroup ? 'group' : 'todo', quest: todoQuest, id: todoId };
             await this._prepareBranches(item, unit);
+            // A group process holds its group's leases from its first member to its last (06_cex5).
+            if (unit.kind === 'group' && !(await this._leasesAtStart(item, 'group', todoQuest, todoId))) { return 'paused'; }
+            if (unit.kind === 'todo' && !item.leaseWork?.action) { this._leaseActionOf(item, todoQuest, { kind: 'todo', id: todoId }); }
         }
         if (!item.processProgress?.started || stack?.queuedBy !== item.id) {
             const lane = this._items.filter((i) => laneOf(i) === laneOf(item));
@@ -8466,6 +8654,8 @@ export class PromptQueueManager {
                     const levels = service.levels(item, quest)!.levels;
                     const template = service.inputTemplate(item, levels);
                     const todoId = this._processTodoIdHere(service.levelTodoRef(item, quest, levels));
+                    // The leases of the loop's todo, before its first prompt (06_cex5); the todo before it gives back what it added.
+                    if (todoId && todoId !== item.leaseWork?.group && !(await this._leasesForTodo(item, quest, todoId))) { return 'paused'; }
                     // A prompt process's input (05_cex3): the queued prompt before its first prompt, never placeholder-expanded.
                     const promptInput = service.promptInput(item, levels);
                     const expanded = await runInProcessPosition(item.processRun, () => runWithQueueRole(this.stageRoleSource(item, 'main', todoId), () => runWithTodoContext(this._todoContextOf(item, todoId), () => this._buildExpandedText(
@@ -8651,6 +8841,8 @@ export class PromptQueueManager {
         this._erasePromptTodo(item);
         this._closeProcessAsk(item, 'The process item was aborted.');
         this._restoreProcessSettings(item, 'aborted');
+        // An aborted process item gives back everything it holds (06_cex5).
+        if (item.leaseWork?.held.length) { void this._releaseItemLeases(item); }
         item.status = 'sent';
         item.awaitingAnswer = false;
         item.inFlightRepetition = undefined;
@@ -9745,6 +9937,7 @@ export class PromptQueueManager {
                 ...(main['work-type-category'] === 'chatPrompt' ? { workTypeCategory: 'chatPrompt' as const } : {}),
                 ...(typeof main['work-type-applied'] === 'string' && main['work-type-applied'] ? { workTypeApplied: main['work-type-applied'] } : {}),
                 ...(parseBranchWork(main['branch-work']) ? { branchWork: parseBranchWork(main['branch-work']) } : {}),
+                ...(parseLeaseWork(main['lease-work']) ? { leaseWork: parseLeaseWork(main['lease-work']) as ItemLeaseWork } : {}),
                 ...(PROCESS_CHOICES.includes(main['process-choice'] as ProcessChoice) ? { processChoice: main['process-choice'] as ProcessChoice } : {}),
                 ...(parseProcessProgress(main['process-progress']) ? { processProgress: parseProcessProgress(main['process-progress']) } : {}),
                 ...(parseProcessHold(main['process-hold']) ? { processHold: parseProcessHold(main['process-hold']) } : {}),
@@ -9929,6 +10122,8 @@ export class PromptQueueManager {
             ...(item.workType ? { 'work-type': item.workType } : {}), ...(item.workTypeCategory ? { 'work-type-category': item.workTypeCategory } : {}), ...(item.workTypeApplied ? { 'work-type-applied': item.workTypeApplied } : {}),
             // eslint-disable-next-line @typescript-eslint/naming-convention -- the entry file's YAML key
             ...(item.branchWork ? { 'branch-work': JSON.parse(JSON.stringify(item.branchWork)) as Record<string, unknown> } : {}),
+            // eslint-disable-next-line @typescript-eslint/naming-convention -- the entry file's YAML key
+            ...(item.leaseWork ? { 'lease-work': JSON.parse(JSON.stringify(item.leaseWork)) as Record<string, unknown> } : {}),
             // eslint-disable-next-line @typescript-eslint/naming-convention -- the entry file's YAML key
             ...(item.processChoice ? { 'process-choice': item.processChoice } : {}),
             ...(item.processProgress ? { 'process-progress': JSON.parse(JSON.stringify(item.processProgress)) as Record<string, unknown> } : {}),

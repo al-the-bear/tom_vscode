@@ -924,7 +924,8 @@ A process definition's `settings` (`_ai/processes/README.md`) switch the built-i
 | --- | --- |
 | `whatChanged` | the what-changed prompts above: the per-trigger switches for the events of that run |
 | `branches.autoMerge` | the automatic merge todo or item below (`branches-auto-merge`); a process item's own setting counts from its first dispatch |
-| `review`, `leases`, `releaseMaster.quietCheckMinutes`, `heartbeat` | accepted; they take effect once their mechanism is built (the review setting, leases, the release master's quiet check, the keeper's heartbeats) |
+| `leases` | the lease switch below (`on` / `off`), above the run's, quest's and workspace's; a process item's own setting counts from its first dispatch |
+| `review`, `releaseMaster.quietCheckMinutes`, `heartbeat` | accepted; they take effect once their mechanism is built (the review setting, the release master's quiet check, the keeper's heartbeats) |
 
 ### The revisioning mode (`revisioning_mode`)
 
@@ -940,6 +941,32 @@ Where a unit's code is worked on: `main` (on the main branch; there is no parall
 ```yaml
 # _ai/quests/my_quest/config/extension_config.my_quest.yaml
 revisioning_mode: releasebranch-strict
+```
+
+### Resource leases (`leases`)
+
+Whether the queue claims a todo's resources before its work is sent, so two runs, also on two machines, do not work on the same ones (the lease tables: each repository's `refs/tom-leases/table`; the prompt queue's design, § 4.25).
+
+- **The switch, innermost first:**
+  1. a running process's `settings: {leases: on | off}` while one of its items runs (its own item decides with it from its first dispatch);
+  2. the run's `leases` queue setting (`runs-by-quest.<quest>.<run>.leases` in `queue-settings.yaml`: `on`, `off`, or `inherit` / `""` / absent to pass);
+  3. the quest's `leases.enabled` (its configuration layer, the `config:` section of `config/extension_config.<quest>.yaml`);
+  4. the workspace default `leases.enabled` (this file's key);
+  5. off.
+- **What the switch changes** depends on the item's effective revisioning mode:
+
+  | Mode | Switch on | Switch off |
+  | --- | --- | --- |
+  | `main` | claimed before the work is sent | only checked: the item waits while another run holds one |
+  | `releasebranch-strict` | claimed | claimed |
+  | `releasebranch-free` | nothing for the work (the merge claims its own) | nothing |
+
+- **What a todo needs:** the folders of the packages in its `scope.projects` and its `resources`; a todo naming neither takes its group's, else its release's (the repositories of its product's projects), else the quest's `defaultResources`. `resources: []` on a todo without packages claims nothing. A package the project listing does not know is shown on the item and not claimed.
+- An item without a todo (a queued prompt, a chat prompt) claims and checks nothing.
+
+```jsonc
+// .tom/tom_vscode_extension.json (the workspace default)
+{ "leases": { "enabled": true } }
 ```
 
 ### The automatic merge (`branches-auto-merge`)

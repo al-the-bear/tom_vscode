@@ -1095,6 +1095,8 @@ function interruptWaitFor(id) { vscode.postMessage({ type: 'interruptWaitFor', i
 setInterval(function() { if (typeof tickWaitForLines === 'function') { tickWaitForLines(document); } }, 30000);
 // eslint-disable-next-line no-unused-vars -- called by the Open question button of an item waiting for an answer
 function openPendingQuestion(id) { vscode.postMessage({ type: 'openPendingQuestion', id }); }
+// eslint-disable-next-line no-unused-vars -- called from the item header's inline onclick
+function proceedAnywayLeases(id) { vscode.postMessage({ type: 'proceedAnywayLeases', id }); }
 function continueOnProfile(id, profileId) { vscode.postMessage({ type: 'continueOnProfile', id, profileId }); }
 // The out-of-budget panel's buttons (renderOutOfBudget): one delegated listener.
 document.addEventListener('click', function(ev) {

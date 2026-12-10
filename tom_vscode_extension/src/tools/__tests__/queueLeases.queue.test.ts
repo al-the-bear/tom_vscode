@@ -1,0 +1,392 @@
+/* eslint-disable @typescript-eslint/naming-convention -- the todo schema's YAML keys (snake_case) */
+/**
+ * Leases in the queue and the runner (collab_execution 06_cex5; services/queueLeases.ts, utils/leasePolicy.ts)
+ * through the real queue manager under the vscode stub; the lease table is an in-memory one behind fake ports (the
+ * store itself: leaseStore.test.ts), the transport a stub that plays the agent.
+ *
+ *   QLS-1 the mode and switch table case by case: main with the switch on claims (held while the prompt runs,
+ *         released after), off only checks, releasebranch-strict claims with the switch off, releasebranch-free neither
+ *   QLS-2 a GROUP item holds its group's lease from its first member to its last; a member carrying another mode
+ *         follows its group's; a member claims only what it adds
+ *   QLS-3 a conflict makes the item wait (the waiting display names the holder) and retries; Proceed anyway claims
+ *         what is free and notes the rest as not protected
+ *   QLS-4 a package unknown to the listing is reported on the item
+ *   QLS-5 a process item over a group of two todos, a todo added between: each todo claimed before its first prompt
+ *         and released after its last, the group's lease for the whole walk
+ *   QLS-6 abort and error: an aborted process item gives everything back; a failed item keeps its leases until it is
+ *         removed
+ *   QLS-7 the run-level switch set by a process and restored after it
+ *   QLS-8 a prompt item claims and checks nothing
+ */
+
+import test, { after, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import * as fs from 'fs';
+import * as path from 'path';
+import * as YAML from 'yaml';
+
+const EXT_ROOT = path.resolve(__dirname, '..', '..', '..');
+const SANDBOX = fs.realpathSync(fs.mkdtempSync(path.join(EXT_ROOT, '..', '..', '..', 'ztmp', 'vscode_extension_261210_06_cex5_queue-')));
+const WS = path.join(SANDBOX, 'ws');
+const HOME = path.join(SANDBOX, 'home');
+const QUEST = 'q1';
+const QDIR = path.join(WS, '_ai', 'quests', QUEST);
+fs.mkdirSync(QDIR, { recursive: true });
+fs.mkdirSync(path.join(SANDBOX, '.tom'), { recursive: true });
+fs.writeFileSync(path.join(SANDBOX, '.tom', 'tom_root.yaml'), 'root: true\n');
+fs.writeFileSync(path.join(QDIR, `overview.${QUEST}.md`), '# Q1\n');
+fs.writeFileSync(path.join(SANDBOX, '.tom', 'tom_vscode_extension.json'), JSON.stringify({
+    anthropic: {
+        profiles: [{ id: 'sdk', name: 'SDK', systemPrompt: '', configurationId: 'c-sdk' }],
+        configurations: [{ id: 'c-sdk', name: 'Agent SDK', model: 'claude-test', transport: 'agentSdk' }],
+    },
+}, null, 2));
+fs.mkdirSync(HOME, { recursive: true });
+process.env.HOME = HOME;
+process.env.USERPROFILE = HOME;
+
+/** The processes of the sandbox: a todo process, a group process walking its todos, a todo process switching leases off. */
+const PROCESSES: Record<string, unknown> = {
+    todo_any: { id: 'todo_any', categories: ['todo-execution'], input: { kind: 'todo' }, phases: [{ id: 'a', steps: [{ id: 's1', prompt: 'Any for ${todo-id}.' }] }] },
+    group_any: { id: 'group_any', categories: ['todo-execution'], input: { kind: 'group' }, phases: [{ id: 'a', steps: [{ id: 'todos', loop: { over: 'todos', process: 'todo_any' } }] }] },
+    todo_no_leases: { id: 'todo_no_leases', categories: ['todo-execution'], input: { kind: 'todo' }, settings: { leases: 'off' }, phases: [{ id: 'a', steps: [{ id: 's1', prompt: 'Unleased ${todo-id}.' }] }] },
+};
+for (const [id, def] of Object.entries(PROCESSES)) {
+    fs.mkdirSync(path.join(WS, '_ai', 'processes', id), { recursive: true });
+    fs.writeFileSync(path.join(WS, '_ai', 'processes', id, `${id}.process.yaml`), YAML.stringify(def));
+}
+
+import { installVscodeStub } from './_vscode-stub.js';
+const vscodeStub = installVscodeStub({ workspaceFolders: [WS] });
+(vscodeStub.stub.workspace as Record<string, unknown>).workspaceFile = { fsPath: path.join(WS, `${QUEST}.code-workspace`), scheme: 'file' };
+
+import { ChatVariablesStore } from '../../managers/chatVariablesStore.js';
+import { TimerEngine } from '../../managers/timerEngine.js';
+import { PromptQueueManager, type QueuedPrompt } from '../../managers/promptQueueManager.js';
+import { writeQuestRevisioningMode } from '../../managers/extensionConfigStore.js';
+import { registerRevisioningModeVariables } from '../revisioning-mode-tools.js';
+import { updateTodo } from '../../managers/questTodoManager.js';
+import { setQueueBranchCreator } from '../../services/queueBranches.js';
+import { processSettingsRuntime } from '../../services/processSettingsRuntime.js';
+import { setQueueLeasePorts } from '../../services/queueLeases.js';
+import { liveUnitMode } from '../../services/revisioningModeLookup.js';
+import { claimInTable, emptyLeaseTable, leaseConflicts, releaseInTable, type LeaseHolder, type LeaseTable } from '../../utils/leaseTable.js';
+import { resolveLeaseSwitch, type LeaseNeeds } from '../../utils/leasePolicy.js';
+import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
+import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
+import { setExtensionPath } from '../../handlers/handler_shared.js';
+
+const subscriptions: Array<{ dispose(): void }> = [];
+(function start(): void {
+    const storage = path.join(SANDBOX, 'storage');
+    fs.mkdirSync(storage, { recursive: true });
+    const memento = (): unknown => {
+        const values = new Map<string, unknown>();
+        return { get: (k: string, d?: unknown) => values.has(k) ? values.get(k) : d, update: async (k: string, v: unknown) => { values.set(k, v); }, keys: () => [...values.keys()], setKeysForSync: () => undefined };
+    };
+    const context = {
+        subscriptions, extensionPath: EXT_ROOT, extensionUri: { fsPath: EXT_ROOT, scheme: 'file' },
+        globalStorageUri: { fsPath: storage, scheme: 'file' }, storageUri: { fsPath: storage, scheme: 'file' }, logUri: { fsPath: storage, scheme: 'file' },
+        globalStoragePath: storage, storagePath: storage, logPath: storage, globalState: memento(), workspaceState: memento(),
+        asAbsolutePath: (rel: string) => path.join(EXT_ROOT, rel),
+    } as never;
+    setExtensionPath(EXT_ROOT);
+    TomAiConfiguration.init(context);
+    ChatVariablesStore.init(context);
+    TimerEngine.init(context);
+    PromptQueueManager.init(context);
+    registerRevisioningModeVariables(context);
+})();
+after(() => {
+    for (const stop of [() => PromptQueueManager.instance.dispose(), () => TimerEngine.instance.dispose()]) {
+        try { stop(); } catch { /* not started */ }
+    }
+    for (const s of subscriptions.splice(0)) { try { s.dispose(); } catch { /* already gone */ } }
+    vscodeStub.restore();
+    fs.rmSync(SANDBOX, { recursive: true, force: true });
+});
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Json = any;
+const queue = (): PromptQueueManager => PromptQueueManager.instance;
+const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+const handler = AnthropicHandler.instance as Json;
+const originalSend = handler.sendMessage;
+after(() => { handler.sendMessage = originalSend; });
+
+const turns: string[] = [];
+let script: (text: string, n: number) => Promise<string> | string = () => 'done';
+handler.sendMessage = async (opts: Json) => {
+    turns.push(String(opts.userText));
+    return { text: await script(String(opts.userText), turns.length), turnsUsed: 1, toolCallCount: 0 };
+};
+const live = (item: QueuedPrompt): QueuedPrompt => queue().getById(item.id) as QueuedPrompt;
+
+/** Write the quest's todo file. */
+function writeTodos(todos: Array<Record<string, unknown>>): void {
+    fs.writeFileSync(path.join(QDIR, `todos.${QUEST}.todo.yaml`), YAML.stringify({ todos: todos.map((t) => ({ description: `do ${String(t.id)}`, priority: 'medium', created: '2026-12-09', ...t })) }));
+}
+function reset(): void {
+    for (const f of fs.readdirSync(QDIR)) { if (/^todos-(archived|deleted)\./.test(f)) { fs.rmSync(path.join(QDIR, f)); } }
+    for (const run of ['r1', 'default']) { queue().setRunAutoSend(run, false); }
+    for (const i of [...queue().items]) { queue().remove(i.id); }
+    turns.length = 0;
+    script = () => 'done';
+}
+async function runLane(ms = 600, run = 'r1'): Promise<void> {
+    queue().setRunAutoSend(run, true);
+    await wait(ms);
+}
+const enqueue = (opts: Record<string, unknown>): Promise<QueuedPrompt> =>
+    queue().enqueue({ run: 'r1', runIsExplicit: true, transport: 'anthropic', anthropicProfileId: 'sdk', deferSend: true, initialStatus: 'pending', ...opts } as never);
+
+const R = 'git://github.com/o/app';
+const OTHER: LeaseHolder = { machine: 'bomber', window: 'w-2', quest: 'q2', run: 'r9', item: 'x9', todo: 't9' };
+let table: LeaseTable = emptyLeaseTable();
+let leaseN = 0;
+const calls: string[] = [];
+const needs: Record<string, LeaseNeeds> = {};
+const need = (id: string, resources: string[], unknownPackages: string[] = []): void => { needs[id] = { resources, source: 'todo', unknownPackages }; };
+const who = (h: LeaseHolder): string => h.todo ?? (h.group ? `group ${h.group}` : h.item ? `item ${h.item}` : '-');
+setQueueLeasePorts({
+    claim: async (resources, holder) => {
+        calls.push(`claim ${who(holder)} ${resources.join(',')}`);
+        const r = claimInTable(table, holder, resources, 'work', new Date(), `l-${++leaseN}`);
+        if (!r.ok) { return { ok: false, claimed: [], conflicts: r.conflicts, failures: [], notCoordinated: [] }; }
+        table = r.table;
+        return { ok: true, claimed: [{ repository: R, lease: r.lease }], conflicts: [], failures: [], notCoordinated: [] };
+    },
+    check: async (resources, holder) => {
+        calls.push(`check ${who(holder)} ${resources.join(',')}`);
+        return { conflicts: leaseConflicts(table, holder, resources, new Date()), failures: [], notCoordinated: [] };
+    },
+    release: async (holder) => {
+        calls.push(`release ${who(holder)}`);
+        table = releaseInTable(table, holder).table;
+        return { failures: [] };
+    },
+    needs: (_quest, id) => needs[id] ?? { resources: [], source: 'none', unknownPackages: [] },
+    flags: () => ({}),
+    leaseSwitch: (quest, run) => resolveLeaseSwitch({ process: processSettingsRuntime.value(run, 'leases'), run: queue().runQueueSettings(run).leases }),
+    mode: (quest, unit, run) => liveUnitMode(quest, unit, run).mode,
+    holderBase: () => ({ machine: 'mbp', window: 'w-test' }),
+    now: () => new Date(),
+    retryDelayMs: () => 150,
+});
+after(() => { setQueueLeasePorts(undefined); });
+setQueueBranchCreator(async (plan) => ({ worktrees: { app: `/w/app@${plan.kind}-${plan.id}` }, refused: [] }));
+after(() => { setQueueBranchCreator(undefined); });
+
+/** `t` with the other run holding `busy/`. */
+function occupied(t: LeaseTable, at: Date): LeaseTable {
+    const r = claimInTable(t, OTHER, [`${R}#busy/`], 'work', at, `l-other-${++leaseN}`);
+    assert.ok(r.ok);
+    return r.table;
+}
+/** The resources held now, by holder. */
+const held = (): string[] => table.leases.map((l) => `${who(l.holder)}: ${l.resources.join(',')}`);
+/** The agent completes the todo a prompt names, recording what is held while it works. */
+const seen: string[][] = [];
+function completeNamed(text: string): void {
+    seen.push(held());
+    const id = /^id: (\S+)$/m.exec(text)?.[1] ?? /^(?:Any for|Unleased) (\S+?)[ .]/.exec(text)?.[1];
+    if (id) { try { updateTodo(QUEST, id, { status: 'completed' }); } catch { /* not a todo of the quest */ } }
+}
+const agent = (text: string): string => { completeNamed(text); return 'done'; };
+function fresh(): void {
+    reset();
+    script = agent;
+    table = emptyLeaseTable();
+    calls.length = 0;
+    seen.length = 0;
+    for (const k of Object.keys(needs)) { delete needs[k]; }
+}
+
+describe('leases in the queue', () => {
+    test('setup', () => {
+        queue().setDefaultTransport('anthropic', 'sdk');
+    });
+
+    test('QLS-1: the mode and switch table', async () => {
+        fresh();
+        writeQuestRevisioningMode(undefined, QUEST);
+        writeTodos([{ id: 't1', status: 'not-started' }, { id: 't2', status: 'not-started' }]);
+        need('t1', [`${R}#a/`]);
+        need('t2', [`${R}#b/`]);
+        queue().setRunQueueSettings('r1', { leases: 'on' });
+        await enqueue({ originalText: 'Do t1', repeatCount: 'todo:q1/t1', processChoice: 'none', workType: 'none' });
+        await runLane(2000);
+        assert.deepEqual(seen[0], [`t1: ${R}#a/`], 'held while its prompt runs');
+        assert.deepEqual(held(), [], 'released after');
+        assert.deepEqual(calls, [`claim t1 ${R}#a/`, 'release t1']);
+        // main, the switch off: only checked.
+        fresh();
+        need('t2', [`${R}#b/`]);
+        queue().setRunQueueSettings('r1', { leases: 'off' });
+        await enqueue({ originalText: 'Do t2', repeatCount: 'todo:q1/t2', processChoice: 'none', workType: 'none' });
+        await runLane(2000);
+        assert.deepEqual(calls, [`check t2 ${R}#b/`]);
+        assert.deepEqual(seen[0], [], 'nothing held');
+        // releasebranch-strict claims whatever the switch; releasebranch-free claims nothing.
+        for (const [mode, expected] of [['releasebranch-strict', [`claim t3 ${R}#c/`, 'release t3']], ['releasebranch-free', []]] as Array<[string, string[]]>) {
+            fresh();
+            writeQuestRevisioningMode(mode, QUEST);
+            writeTodos([{ id: 'rel', title: 'Release', status: 'group', group_kind: 'release', release: 'app@1.2.0', comprised_of: ['t3'] }, { id: 't3', status: 'not-started' }]);
+            need('t3', [`${R}#c/`]);
+            await enqueue({ originalText: 'Do t3', repeatCount: 'todo:q1/t3', processChoice: 'none', workType: 'none' });
+            await runLane(2000);
+            assert.deepEqual(calls, expected, mode);
+        }
+        writeQuestRevisioningMode(undefined, QUEST);
+        queue().setRunQueueSettings('r1', { leases: 'inherit' as never });
+    });
+
+    test('QLS-2: a group\'s lease; a member with another mode follows it', async () => {
+        fresh();
+        queue().setRunQueueSettings('r1', { leases: 'on' });
+        writeTodos([
+            { id: 'g1', title: 'G1', status: 'group', comprised_of: ['m1', 'm2'] },
+            { id: 'm1', status: 'not-started', revisioning_mode: 'releasebranch-free' }, { id: 'm2', status: 'not-started' },
+        ]);
+        need('g1', [`${R}#g/`]);
+        need('m1', [`${R}#g/inner/`, `${R}#m1/`]);
+        need('m2', [`${R}#g/x.dart`]);
+        await enqueue({ originalText: 'Do ${repeatTodoId}', repeatCount: 'group:q1/g1', processChoice: 'none', workType: 'none' });
+        await runLane(3000);
+        assert.deepEqual(calls.filter((c) => c.startsWith('claim')), [`claim group g1 ${R}#g/`, `claim m1 ${R}#m1/`], 'm1 claims (its own mode not applied) only what it adds; m2 adds nothing');
+        const duringM1 = seen.find((s) => s.some((x) => x.startsWith('m1:')));
+        assert.deepEqual(duringM1, [`group g1: ${R}#g/`, `m1: ${R}#m1/`]);
+        assert.deepEqual(held(), [], 'all released at the end');
+        assert.equal(calls.at(-1), 'release group g1', 'the group\'s lease last');
+        queue().setRunQueueSettings('r1', { leases: 'inherit' as never });
+    });
+
+    test('QLS-3: waiting, and Proceed anyway', async () => {
+        fresh();
+        queue().setRunQueueSettings('r1', { leases: 'on' });
+        writeTodos([{ id: 't4', status: 'not-started' }, { id: 't5', status: 'not-started' }]);
+        need('t4', [`${R}#busy/x`]);
+        need('t5', [`${R}#busy/y`, `${R}#free/`]);
+        const since = new Date();
+        table = occupied(table, since);
+        const waiting = await enqueue({ originalText: 'Do t4', repeatCount: 'todo:q1/t4', processChoice: 'none', workType: 'none' });
+        await runLane(600);
+        // It waits (held between its attempts, pending for a moment at each retry).
+        assert.equal(live(waiting).leaseWork?.wait?.text, `waiting for leases: ${R}#busy/x held by q2/r9/t9 on bomber since ${since.toISOString()}`);
+        assert.ok(['todo-blocked', 'pending', 'sending'].includes(live(waiting).status));
+        assert.equal(turns.length, 0, 'nothing sent while it waits');
+        assert.ok(calls.filter((c) => c.startsWith('claim t4')).length >= 2, 'it retried');
+        table = releaseInTable(table, OTHER).table;
+        await wait(1500);
+        assert.notEqual(live(waiting).status, 'todo-blocked');
+        assert.ok(turns.some((t) => t.startsWith('Do t4')), 'sent once the lease was free');
+        // Proceed anyway.
+        table = occupied(table, new Date());
+        const proceed = await enqueue({ originalText: 'Do t5', repeatCount: 'todo:q1/t5', processChoice: 'none', workType: 'none' });
+        await runLane(600);
+        assert.ok(live(proceed).leaseWork?.wait, 'it waits');
+        assert.equal(turns.some((t) => t.startsWith('Do t5')), false);
+        assert.equal(queue().proceedAnywayLeases(proceed.id), true);
+        await wait(1500);
+        assert.ok(turns.some((t) => t.startsWith('Do t5')), JSON.stringify(turns));
+        assert.deepEqual(live(proceed).leaseWork?.notProtected, [`${R}#busy/y`]);
+        assert.deepEqual(seen.at(-1), [`t9: ${R}#busy/`, `t5: ${R}#free/`], 'the free part claimed, the other holder untouched');
+        assert.match(queue().leaseSummaryOf(live(proceed)) ?? '', /not protected: git:\/\/github\.com\/o\/app#busy\/y/);
+        assert.equal(queue().proceedAnywayLeases(proceed.id), false, 'no longer waiting');
+        queue().setRunQueueSettings('r1', { leases: 'inherit' as never });
+    });
+
+    test('QLS-4: a package unknown to the listing', async () => {
+        fresh();
+        writeTodos([{ id: 't6', status: 'not-started' }]);
+        need('t6', [`${R}#a/`], ['ghost_pkg']);
+        const item = await enqueue({ originalText: 'Do t6', repeatCount: 'todo:q1/t6', processChoice: 'none', workType: 'none' });
+        await runLane(1500);
+        assert.deepEqual(live(item).leaseWork?.unknownPackages, ['ghost_pkg']);
+        assert.match(queue().leaseSummaryOf(live(item)) ?? '', /package `ghost_pkg` not found: not claimed/);
+    });
+
+    test('QLS-5: a process item over a group, a todo added between', async () => {
+        fresh();
+        queue().setRunQueueSettings('r1', { leases: 'on' });
+        writeTodos([{ id: 'pg', title: 'PG', status: 'group', comprised_of: ['p1', 'p2'] }, { id: 'p1', status: 'not-started' }, { id: 'p2', status: 'not-started' }, { id: 'p3', status: 'not-started' }]);
+        need('pg', [`${R}#pg/`]);
+        need('p1', [`${R}#p1/`]);
+        need('p2', [`${R}#p2/`]);
+        need('p3', [`${R}#p3/`]);
+        script = (text) => {
+            // While p1 runs, the agent adds p3 to the group.
+            if (text.startsWith('Any for p1')) { updateTodo(QUEST, 'pg', { comprised_of: ['p1', 'p2', 'p3'] } as never); }
+            return agent(text);
+        };
+        await enqueue({ originalText: 'Group', repeatCount: 'group:q1/pg', processChoice: 'explicit', workType: 'group_any' });
+        await runLane(5000);
+        assert.deepEqual(calls, [
+            `claim group pg ${R}#pg/`, `claim p1 ${R}#p1/`, 'release p1', `claim p2 ${R}#p2/`, 'release p2', `claim p3 ${R}#p3/`, 'release p3', 'release group pg',
+        ], JSON.stringify(turns));
+        const duringP2 = seen.find((s) => s.some((x) => x.startsWith('p2:')));
+        assert.deepEqual(duringP2, [`group pg: ${R}#pg/`, `p2: ${R}#p2/`], 'p1\'s released before p2 runs');
+        queue().setRunQueueSettings('r1', { leases: 'inherit' as never });
+    });
+
+    test('QLS-6: abort and error', async () => {
+        fresh();
+        queue().setRunQueueSettings('r1', { leases: 'on' });
+        writeTodos([{ id: 'a1', status: 'not-started' }, { id: 'e1', status: 'not-started' }]);
+        need('a1', [`${R}#a1/`]);
+        need('e1', [`${R}#e1/`]);
+        let abortedHeld: string[] = [];
+        script = (text) => {
+            if (text.startsWith('Any for a1')) {
+                abortedHeld = held();
+                const item = queue().items.find((i) => i.process?.todo.endsWith('a1'));
+                queue().abortProcessItem(item!.id);
+            }
+            return 'done';
+        };
+        await enqueue({ originalText: 'Todo', repeatCount: 'todo:q1/a1', processChoice: 'explicit', workType: 'todo_any' });
+        await runLane(2000);
+        assert.deepEqual(abortedHeld, [`a1: ${R}#a1/`]);
+        assert.deepEqual(held(), [], 'released on abort');
+        // A failed item keeps its leases until it is removed.
+        script = () => { throw new Error('the API failed'); };
+        const failing = await enqueue({ originalText: 'Do e1', repeatCount: 'todo:q1/e1', processChoice: 'none', workType: 'none' });
+        await runLane(1500);
+        assert.ok(['retry', 'error'].includes(String(live(failing).status)), String(live(failing).status));
+        assert.deepEqual(held(), [`e1: ${R}#e1/`], 'kept while it is in error');
+        queue().remove(failing.id);
+        await wait(200);
+        assert.deepEqual(held(), [], 'released when removed');
+        queue().setRunQueueSettings('r1', { leases: 'inherit' as never });
+    });
+
+    test('QLS-7: the run-level switch set by a process and restored', async () => {
+        fresh();
+        queue().setRunQueueSettings('r1', { leases: 'on' });
+        writeTodos([{ id: 'u1', status: 'not-started' }, { id: 'u2', status: 'not-started' }]);
+        need('u1', [`${R}#u1/`]);
+        need('u2', [`${R}#u2/`]);
+        let during: unknown;
+        script = (text) => { if (text.startsWith('Unleased')) { during = processSettingsRuntime.value('r1', 'leases'); } return agent(text); };
+        await enqueue({ originalText: 'Todo', repeatCount: 'todo:q1/u1', processChoice: 'explicit', workType: 'todo_no_leases' });
+        await runLane(2500);
+        assert.equal(during, 'off', 'set for the run while the process runs');
+        assert.deepEqual(calls, [`check u1 ${R}#u1/`], 'checked, not claimed');
+        assert.equal(processSettingsRuntime.value('r1', 'leases'), undefined, 'restored after it');
+        calls.length = 0;
+        await enqueue({ originalText: 'Do u2', repeatCount: 'todo:q1/u2', processChoice: 'none', workType: 'none' });
+        await runLane(1500);
+        assert.deepEqual(calls, [`claim u2 ${R}#u2/`, 'release u2'], 'the run\'s own switch again');
+        queue().setRunQueueSettings('r1', { leases: 'inherit' as never });
+    });
+
+    test('QLS-8: a prompt item claims nothing', async () => {
+        fresh();
+        queue().setRunQueueSettings('r1', { leases: 'on' });
+        await enqueue({ originalText: 'Just a prompt' });
+        await runLane(1500);
+        assert.ok(turns.some((t) => t.startsWith('Just a prompt')));
+        assert.deepEqual(calls, []);
+        queue().setRunQueueSettings('r1', { leases: 'inherit' as never });
+    });
+});

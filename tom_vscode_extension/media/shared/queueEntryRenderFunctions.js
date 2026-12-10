@@ -317,10 +317,20 @@ function renderEntry(item, idx) {
   var blockedBadge = item.status === 'todo-blocked'
     ? '  <span class="todo-blocked-badge" title="' + escapeHtml('Held: ' + String(item.blockedOn || 'its todo is blocked') + '. It goes back to pending once the blocker is completed; resume the run then.') + '">[\u26d4 ' + blockedHeaderHtml(item) + ']</span>'
     : '';
+  // Leases (06_cex5): waiting for them (with the user's Proceed anyway), or what runs without one.
+  var leaseWork = item.leaseWork || null;
+  var leaseNotes = [];
+  if (leaseWork && leaseWork.notProtected && leaseWork.notProtected.length) { leaseNotes.push('not protected: ' + leaseWork.notProtected.join(', ')); }
+  if (leaseWork && leaseWork.notCoordinated && leaseWork.notCoordinated.length) { leaseNotes.push('not coordinated: ' + leaseWork.notCoordinated.join(', ')); }
+  if (leaseWork && leaseWork.unknownPackages && leaseWork.unknownPackages.length) { leaseNotes.push('package(s) ' + leaseWork.unknownPackages.join(', ') + ' not found: not claimed'); }
+  var leaseBadge = (leaseWork && leaseWork.wait && item.status === 'todo-blocked'
+    ? ' <button class="lease-proceed-btn" onclick="event.stopPropagation();proceedAnywayLeases(\'' + safeId + '\')" title="' + escapeHtml('Send it without the leases another run holds: it claims what is free and works on the rest unprotected (logged). ' + String(leaseWork.wait.text)) + '">Proceed anyway</button>'
+    : '')
+    + (leaseNotes.length ? '  <span class="lease-note-badge" title="' + escapeHtml(leaseNotes.join('\n')) + '">[\u26a0 ' + escapeHtml(leaseNotes[0]) + (leaseNotes.length > 1 ? ' …' : '') + ']</span>' : '');
   var attentionBadge = item.needsAttention
     ? '  <span class="needs-attention-badge" title="' + escapeHtml(String(item.needsAttention)) + '">[\u26a0 needs attention]</span>'
     : '';
-  var processBadge = userWaitBadge + blockedBadge + attentionBadge + (item.sendBetween
+  var processBadge = userWaitBadge + blockedBadge + leaseBadge + attentionBadge + (item.sendBetween
     ? '  <span class="send-between-badge" style="background:#b5179e;color:#fff;padding:1px 5px;border-radius:3px;font-size:10px;" title="Sent after the running loop\'s current iteration, before its next one"><span class="codicon codicon-debug-step-out" style="font-size:10px;"></span> between iterations</span>'
     : '')
     // "Let the next item go first" armed (vscimpb60e): shown until it yields.

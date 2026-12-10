@@ -30,8 +30,9 @@
  *   QPW-4 removed before its first prompt: the wrapper goes to the -deleted sibling, its member taken out; removed
  *         after it: the member stays, the wrapper is cancelled
  *   QPS-1 the settings of its process apply at run level while the item runs — a fixture switch's mechanism (review)
- *         and the what-changed triggers (whatChanged.finishedTodo off in that run only); leases, without a mechanism
- *         yet, accepted; the header line; each apply and restore in the notification log; restored at the end
+ *         and the what-changed triggers (whatChanged.finishedTodo off in that run only); the lease switch (its
+ *         mechanism the queue's, 06_cex5); the header line; each apply and restore in the notification log; restored at
+ *         the end
  *   QPS-2 restored when the item is aborted and when it is removed; re-applied on reload from the items still open,
  *         dropped from an item that ended
  *   QPW-5 a todo already in a group is wrapped for the run only, its group unchanged; a todo completed before the
@@ -514,10 +515,10 @@ describe('the process item', () => {
         await runLane(900);
         assert.equal(turns.length, 2);
         assert.equal(during[0].review, 'no_review', 'the fixture switch at run level');
-        assert.equal(during[0].leases, 'off', 'a switch without a mechanism is accepted');
+        assert.equal(during[0].leases, 'off', 'the lease switch at run level (06_cex5)');
         assert.equal(during[0].finishedTodo, false, 'the what-changed trigger off in that run');
         assert.equal(during[0].otherRun, true, 'another run keeps its own');
-        assert.deepEqual(during[0].header.applied, ['review', 'whatChanged']);
+        assert.deepEqual(during[0].header.applied, ['review', 'leases', 'whatChanged']);
         assert.deepEqual(fixtureReview, ['apply r1 no_review', 'restore r1 undefined']);
         assert.equal(processSettingsRuntime.value('r1', 'review'), undefined, 'restored at the end');
         assert.equal(whatChangedSettings(QUEST, 'r1').finishedTodo, true);

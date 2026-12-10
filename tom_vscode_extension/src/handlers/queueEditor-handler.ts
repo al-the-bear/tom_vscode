@@ -886,6 +886,12 @@ async function handleMessageUnsafe(msg: any): Promise<void> {
         case 'sendNow':
             await qm.sendNow(msg.id);
             break;
+        case 'proceedAnywayLeases': {
+            // The user's Proceed anyway past a lease wait (06_cex5): asked once more, it is logged.
+            const choice = await vscode.window.showWarningMessage('Proceed without the leases another run holds? The item claims what is free and works on the rest unprotected; the holders keep their leases.', { modal: true }, 'Proceed anyway');
+            if (choice === 'Proceed anyway' && !qm.proceedAnywayLeases(String(msg.id ?? ''))) { vscode.window.showInformationMessage('The item no longer waits for leases.'); }
+            break;
+        }
         case 'interruptWaitFor':
           // The waiting line's button: interrupt the turn's wait and move on (vscimpb82).
           if (!qm.interruptWaitFor(String(msg.id ?? ''))) { vscode.window.showInformationMessage('The item no longer waits.'); }

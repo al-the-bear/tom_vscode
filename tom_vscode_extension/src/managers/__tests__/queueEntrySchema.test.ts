@@ -97,6 +97,7 @@ const ITEM: Required<QueuedPrompt> = {
     walkStage: { kind: 'group-start', quest: 'q', todo: 'g1' },
     process: { id: 'todo_main', todo: 'q1/auto_x-x1_a', wraps: 'q1/x1_a', input: { kind: 'prompt', text: 'the text' } },
     workType: 'prompt_qa', workTypeCategory: 'chatPrompt', workTypeApplied: 'prompt_qa', processChoice: 'explicit',
+    leaseWork: { held: [{ scope: 'item', holder: { machine: 'mbp', window: 'w-1', quest: 'q1', run: 'r1', item: 'i1', todo: 't1', group: null, feature: null }, resources: ['git://github.com/o/r#a/'], repositories: ['git://github.com/o/r'] }], notProtected: ['git://github.com/o/r#b/'], notCoordinated: [], unknownPackages: ['x'], proceedAnyway: true, wait: { since: '2026-12-10T12:00:00Z', attempt: 1, text: 'waiting for leases: …' }, taken: ['item'], currentTodo: 't1', freeAfter: 't1' },
     branchWork: { preparedFor: 'todo:t1', plan: { kind: 'release', id: '1.2.0', release: 'app@1.2.0', endsWithUnit: false }, worktrees: { app: '/root/app@release-1.2.0' }, mergeItem: 'm1', mergeTodo: 'merge_x' },
     processProgress: {
         status: 'running', prompts: 2, levels: [{ process: 'todo_main', status: 'running', prompts: 2 }],

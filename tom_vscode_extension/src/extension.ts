@@ -19,7 +19,8 @@ import { configureNotificationLog } from './services/notificationLog';
 import { configureBranchStore } from './services/branchStore';
 import { setQueueBranchCreator } from './services/queueBranches';
 import { liveQueueBranchCreator } from './tools/branch-tools';
-import { startLeaseRenewal } from './tools/leasesLive';
+import { liveQueueLeasePorts, startLeaseRenewal } from './tools/leasesLive';
+import { setQueueLeasePorts } from './services/queueLeases';
 import { createHash } from 'crypto';
 import { getCurrentToolContext } from './services/tool-execution-context';
 import { registerNotificationsView } from './handlers/notifications-handler';
@@ -980,6 +981,9 @@ export async function activate(context: vscode.ExtensionContext) {
             },
         });
         context.subscriptions.push({ dispose: stopRenewal });
+        // The queue claims and checks a todo's leases through these ports (06_cex5).
+        setQueueLeasePorts(liveQueueLeasePorts());
+        context.subscriptions.push({ dispose: () => setQueueLeasePorts(undefined) });
     }
     configureNotificationLog(path.join(context.globalStorageUri.fsPath, 'notifications', 'events.jsonl'), {
         windowId: `${vscode.env.sessionId.substring(0, 8)}_${vscode.env.machineId.substring(0, 8)}`,

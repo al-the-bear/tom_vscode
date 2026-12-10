@@ -205,6 +205,9 @@ export interface QueuePromptYaml {
     /** The branches the item's unit works on (06_cex3, utils/branchPlan.ts `BranchWork`). */
     // eslint-disable-next-line @typescript-eslint/naming-convention -- the entry file's YAML key
     'branch-work'?: unknown;
+    /** The item's leases (06_cex5, services/queueLeases.ts `LeaseWork`). */
+    // eslint-disable-next-line @typescript-eslint/naming-convention -- the entry file's YAML key
+    'lease-work'?: unknown;
     /** How a queued todo, group or walk's process was chosen (02b_rcy4). */
     // eslint-disable-next-line @typescript-eslint/naming-convention -- the entry file's YAML key
     'process-choice'?: string;
