@@ -5,7 +5,7 @@
  *   PS-2 a step starting (its Proceed's items run) regenerates it; a step stopping without moving (failed, dropped)
  *        does not; nothing changing does not
  *   PS-3 the first look (the editor just opened), another run or another quest does not
- *   PS-4 a spec section: the TomSpecs processes, and any run naming its spec-root
+ *   PS-4 a spec section: the TomSpecs process, and any run naming its spec-root
  */
 
 import test, { describe } from 'node:test';
@@ -42,7 +42,6 @@ describe('process status refresh', () => {
 
     test('PRSTMO-4: which runs have a spec section', () => {
         assert.equal(hasSpecSection('tom_specs', undefined), true);
-        assert.equal(hasSpecSection('tom_specs_small_change', ''), true);
         assert.equal(hasSpecSection('idea_to_todos', undefined), false);
         assert.equal(hasSpecSection('idea_to_todos', 'tom_uam/tom_specs'), true);
         assert.equal(hasSpecSection('idea_to_todos', '  '), false);

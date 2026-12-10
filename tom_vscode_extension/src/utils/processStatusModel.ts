@@ -46,8 +46,8 @@ export function matrixRefreshDue(before: ProcessStatusPosition | undefined, afte
     return moved || started;
 }
 
-/** The processes whose runs work on a spec root without naming it: the TomSpecs processes. */
-export const SPEC_PROCESSES: readonly string[] = ['tom_specs', 'tom_specs_small_change'];
+/** The processes whose runs work on a spec root without naming it: the TomSpecs process. */
+export const SPEC_PROCESSES: readonly string[] = ['tom_specs'];
 
 /** Whether the editor shows a spec section for a run: a TomSpecs process, or any run that names its `spec-root`. */
 export function hasSpecSection(process: string, specRootVariable: string | undefined): boolean {
