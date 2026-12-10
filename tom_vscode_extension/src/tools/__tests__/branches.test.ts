@@ -15,7 +15,7 @@
  *   BRAN-5  a parent repository's worktree: its nested repository a symlink to the main clone, the worktree clean
  *   BRAN-6  a worktree's projects are not listed
  *   BRAN-7  the merge: the line branch moved, merged in (step tests), then pushed as a fast-forward; the main clone
- *           fast-forwarded; registry and log
+ *           fast-forwarded; registry and log; the merge event (the what-changed trigger) with the commits brought in
  *   BRAN-8  a conflict answered with its files; resolved and committed, the merge goes on
  *   BRAN-9  the merge refused: the review not passed (the registered check), uncommitted changes
  *   BRAN-10 the main clone dirty: left behind, its clean-up prompt queued
@@ -40,8 +40,8 @@ const stubbed = installVscodeStub({ workspaceFolders: [] });
 after(() => { stubbed.restore(); });
 
 import {
-    createBranch, listBranches, mergeBranch, parseJsonc, removeBranch, setMergeReviewCheck, BranchRefusal,
-    type BranchPorts, type BranchRepository, type GitResult,
+    createBranch, listBranches, mergeBranch, onBranchMerged, parseJsonc, removeBranch, setMergeReviewCheck, BranchRefusal,
+    type BranchMerged, type BranchPorts, type BranchRepository, type GitResult,
 } from '../../services/branches.js';
 import { FileBranchStore } from '../../services/branchStore.js';
 import { listProjectsJs } from '../../services/projectListingJs.js';
@@ -230,7 +230,12 @@ describe('release branches and worktrees', () => {
         assert.deepEqual([first.step, first.merged], ['tests', false]);
         assert.match(first.needs!, /run the analysis and the tests in the worktree app@release-1\.1\.0/);
         assert.equal(fs.existsSync(path.join(wt, 'elsewhere.txt')), true);
+        const merged: BranchMerged[] = [];
+        const unlisten = onBranchMerged((e) => merged.push(e));
         const second = await mergeBranch(ports, { repository: 'app', branch: 'release/1.1.0' });
+        unlisten();
+        assert.deepEqual(merged.map((e) => [e.record.branch, e.into, e.sha]), [['release/1.1.0', 'main', second.pushedSha]]);
+        assert.ok(merged[0].commits.some((c) => c.endsWith('the release\'s work')), JSON.stringify(merged[0].commits));
         assert.deepEqual([second.step, second.merged, second.mainClone], ['merged', true, 'fastForwarded']);
         assert.equal(sh(other, 'ls-remote', 'origin', 'refs/heads/main').split(/\s/)[0], second.pushedSha);
         assert.equal(sh(path.join(ROOT, 'app'), 'rev-parse', 'HEAD'), second.pushedSha, 'the main clone followed');

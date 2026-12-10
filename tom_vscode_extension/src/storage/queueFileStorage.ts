@@ -202,6 +202,9 @@ export interface QueuePromptYaml {
     // The work type pin, a chat Send's category, what the start did (05_cex3).
     // eslint-disable-next-line @typescript-eslint/naming-convention -- the entry file's YAML keys
     'work-type'?: string; 'work-type-category'?: string; 'work-type-applied'?: string;
+    /** The branches the item's unit works on (06_cex3, utils/branchPlan.ts `BranchWork`). */
+    // eslint-disable-next-line @typescript-eslint/naming-convention -- the entry file's YAML key
+    'branch-work'?: unknown;
     /** How a queued todo, group or walk's process was chosen (02b_rcy4). */
     // eslint-disable-next-line @typescript-eslint/naming-convention -- the entry file's YAML key
     'process-choice'?: string;

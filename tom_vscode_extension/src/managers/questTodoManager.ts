@@ -1719,6 +1719,8 @@ function todoCompleted(questId: string, todo: QuestTodoItem): void {
  * `<quest>/<id>`. Derived on every read, never stored (vscimpb125).
  */
 export function todoPartOf(questId: string, todoId: string): string[] {
+    // The quests folder is configured by the first write: a read before any write (a fresh window) configures it too.
+    configureBlockingSync();
     const root = todoQuestsRoot();
     return root ? todoPartOfIn(root, questId, todoId) : [];
 }
@@ -1740,6 +1742,7 @@ setGroupCompletedHook((questId, todoId) => {
  * before. Answers nothing; the groups' `on_done` follows as on any completion.
  */
 export function settleGroupsOf(questId: string, todoIds: readonly string[]): void {
+    configureBlockingSync();
     const root = todoQuestsRoot();
     if (!root || !todoIds.length) { return; }
     const crossings = todoIds.flatMap((id) => {

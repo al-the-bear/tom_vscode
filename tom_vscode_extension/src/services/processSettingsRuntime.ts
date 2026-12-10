@@ -6,8 +6,9 @@
  *   reload (from the items that carry them). The overrides belong to the item: two items' overrides never mix, and
  *   the one applied last wins for a switch both set.
  * - **The mechanisms:** each switch has an apply function registered by the part that builds its mechanism
- *   ({@link ProcessSettingsRuntime.register}): the what-changed triggers (handlers/whatChangedLive.ts) here; review,
- *   leases, `branches.autoMerge`, the quiet check and the heartbeats by the todos that build them. A switch without a
+ *   ({@link ProcessSettingsRuntime.register}): the what-changed triggers (handlers/whatChangedLive.ts) and
+ *   `branches.autoMerge` (managers/promptQueueManager.ts, read where a merge step would be appended); review, leases,
+ *   the quiet check and the heartbeats by the todos that build them. A switch without a
  *   registered mechanism is accepted and has no effect (it is reported as `inert`).
  * - **What a mechanism reads:** {@link ProcessSettingsRuntime.value} — the run's override, undefined when none.
  *

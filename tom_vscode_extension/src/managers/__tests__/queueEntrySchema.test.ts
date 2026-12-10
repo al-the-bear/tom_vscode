@@ -97,6 +97,7 @@ const ITEM: Required<QueuedPrompt> = {
     walkStage: { kind: 'group-start', quest: 'q', todo: 'g1' },
     process: { id: 'todo_main', todo: 'q1/auto_x-x1_a', wraps: 'q1/x1_a', input: { kind: 'prompt', text: 'the text' } },
     workType: 'prompt_qa', workTypeCategory: 'chatPrompt', workTypeApplied: 'prompt_qa', processChoice: 'explicit',
+    branchWork: { preparedFor: 'todo:t1', plan: { kind: 'release', id: '1.2.0', release: 'app@1.2.0', endsWithUnit: false }, worktrees: { app: '/root/app@release-1.2.0' }, mergeItem: 'm1', mergeTodo: 'merge_x' },
     processProgress: {
         status: 'running', prompts: 2, levels: [{ process: 'todo_main', status: 'running', prompts: 2 }],
         started: { created: true, at: AT }, sent: { position: 'todo_main:a#1/s#1/#1', answer: 'answered' },

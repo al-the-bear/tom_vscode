@@ -69,6 +69,7 @@ import { PromptQueueManager, type QueuedPrompt } from '../../managers/promptQueu
 import { writeQuestRevisioningMode } from '../../managers/extensionConfigStore.js';
 import { getRevisioningModeImpl, liveRevisioningModePorts, registerRevisioningModeVariables, setRevisioningModeImpl } from '../revisioning-mode-tools.js';
 import { withTiming } from './_timing.js';
+import { setQueueBranchCreator } from '../../services/queueBranches.js';
 import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
@@ -118,6 +119,9 @@ handler.sendMessage = async (opts: Json) => {
     return { text: await script(String(opts.userText), turns.length), turnsUsed: 1, toolCallCount: 0 };
 };
 const live = (item: QueuedPrompt): QueuedPrompt => queue().getById(item.id) as QueuedPrompt;
+// A release unit's branches (06_cex3) come from a recording creator: the branches themselves are not this test's.
+setQueueBranchCreator(async (plan) => ({ worktrees: { app: `/w/app@${plan.kind}-${plan.id}` }, refused: [] }));
+after(() => { setQueueBranchCreator(undefined); });
 
 /** Write the quest's todo file. */
 function writeTodos(todos: Array<Record<string, unknown>>): void {

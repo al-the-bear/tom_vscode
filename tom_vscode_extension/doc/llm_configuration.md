@@ -923,7 +923,8 @@ A process definition's `settings` (`_ai/processes/README.md`) switch the built-i
 | Switch | Its mechanism |
 | --- | --- |
 | `whatChanged` | the what-changed prompts above: the per-trigger switches for the events of that run |
-| `review`, `leases`, `branches.autoMerge`, `releaseMaster.quietCheckMinutes`, `heartbeat` | accepted; they take effect once their mechanism is built (the review setting, leases, the release branch's merge, the release master's quiet check, the keeper's heartbeats) |
+| `branches.autoMerge` | the automatic merge todo or item below (`branches-auto-merge`); a process item's own setting counts from its first dispatch |
+| `review`, `leases`, `releaseMaster.quietCheckMinutes`, `heartbeat` | accepted; they take effect once their mechanism is built (the review setting, leases, the release master's quiet check, the keeper's heartbeats) |
 
 ### The revisioning mode (`revisioning_mode`)
 
@@ -939,6 +940,22 @@ Where a unit's code is worked on: `main` (on the main branch; there is no parall
 ```yaml
 # _ai/quests/my_quest/config/extension_config.my_quest.yaml
 revisioning_mode: releasebranch-strict
+```
+
+### The automatic merge (`branches-auto-merge`)
+
+Whether a unit on a branch that ends with it gets its merge step: the **merge todo** appended to a group as its last member, the **merge item** queued after a single todo (the prompt queue's design, § 4.24). A release branch never gets one: the release run merges it at the release step.
+
+- **Where:** the run's queue settings, `runs-by-quest.<quest>.<run>.branches-auto-merge` in the queue folder's `queue-settings.yaml`; `""` or absent means on. There is no quest or workspace level, and Make default does not copy it.
+- **A process** switches it for its run while one of its items runs: `settings: {branches: {autoMerge: false}}` in its definition (the process merges in its own way, calling `tomAi_mergeBranch` in its steps); the run's own value is back when the item ends.
+- **Branch creation has no switch:** a process that wants no branches declares `revisioning_mode: main`.
+
+```yaml
+# queue-settings.yaml in the queue folder (one run's entry)
+runs-by-quest:
+  my_quest:
+    r1:
+      branches-auto-merge: false
 ```
 
 ### The work type (`workType`)

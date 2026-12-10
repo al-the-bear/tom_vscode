@@ -25,6 +25,7 @@ import { processTodoOf } from '../utils/processItem';
 import { workTypeUnitOf } from '../utils/workTypeItems';
 import { normalizeRun } from '../utils/processRuns';
 import { workTypesUnfittingMode } from '../utils/workType';
+import { BRANCH_WORKTREES_VARIABLE } from '../utils/branchPlan';
 
 /**
  * The mode of the prompt being sent: the queue item it runs as (a process item's todo, a queued todo or group, a
@@ -49,7 +50,31 @@ export function liveCurrentPromptMode(): ResolvedRevisioningMode | undefined {
     return unit.kind === 'prompt' ? liveQuestUnitMode(quest, run) : liveUnitMode(unit.quest, { kind: unit.kind, id: unit.id }, run);
 }
 
-/** Activation: the built-in chat variables `revisioning-mode` and `revisioning-mode-source`, given to every prompt. */
+/**
+ * The worktrees of the prompt being sent (06_cex3): its queue item's branches, else those of the process item that
+ * queued it; undefined when it runs on the main clones.
+ */
+export function liveCurrentBranchWorktrees(): Record<string, string> | undefined {
+    const id = currentQueueItemId();
+    if (!id) { return undefined; }
+    try {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded lazily: the queue imports the tools' neighbours
+        const queue = (require('../managers/promptQueueManager') as typeof import('../managers/promptQueueManager')).PromptQueueManager.instance;
+        let item = queue.getById(id);
+        for (let hops = 0; item && hops < 4; hops++) {
+            const worktrees = item.branchWork?.worktrees;
+            if (worktrees && Object.keys(worktrees).length) { return worktrees; }
+            const parent = item.processChild?.item ?? item.queuedByItem;
+            item = parent ? queue.getById(parent) : undefined;
+        }
+    } catch { /* no queue: no branches */ }
+    return undefined;
+}
+
+/**
+ * Activation: the built-in chat variables `revisioning-mode` and `revisioning-mode-source`, given to every prompt, and
+ * `branchWorktrees` (JSON, repository → worktree) for a prompt that runs on branches.
+ */
 export function registerRevisioningModeVariables(context: vscode.ExtensionContext): void {
     try {
         // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded lazily: the store is up at activation
@@ -57,7 +82,11 @@ export function registerRevisioningModeVariables(context: vscode.ExtensionContex
         context.subscriptions.push(store.registerDerivedVariables({
             values: (): Record<string, string> => {
                 const mode = liveCurrentPromptMode();
-                return mode ? { [REVISIONING_MODE_VARIABLE]: mode.mode, [REVISIONING_MODE_SOURCE_VARIABLE]: mode.source } : {};
+                const worktrees = liveCurrentBranchWorktrees();
+                return {
+                    ...(mode ? { [REVISIONING_MODE_VARIABLE]: mode.mode, [REVISIONING_MODE_SOURCE_VARIABLE]: mode.source } : {}),
+                    ...(worktrees ? { [BRANCH_WORKTREES_VARIABLE]: JSON.stringify(worktrees) } : {}),
+                };
             },
         }));
     } catch { /* no chat variables store: the variables are not given */ }

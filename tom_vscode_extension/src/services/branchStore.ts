@@ -25,7 +25,8 @@ export interface BranchRecord {
     /** The repository: its repos.yaml path, root-relative with `/` (`.` the root). */
     repository: string;
     branch: string;
-    kind: BranchKind;
+    /** `release`, or a registered kind (services/branches.ts `registerBranchKind`). */
+    kind: BranchKind | string;
     /** The release it belongs to, `<product>@<version>`. */
     release?: string;
     /** The worktree folder, root-relative with `/`. */

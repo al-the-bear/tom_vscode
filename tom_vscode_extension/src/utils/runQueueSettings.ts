@@ -67,6 +67,12 @@ export interface RunQueueSettings {
      * chat prompt of the run — a process id or `none` each; unset: the quest's. Not copied by Make default.
      */
     workType?: WorkTypeSettings;
+    /**
+     * The automatic merge (06_cex3, utils/branchPlan.ts): the merge todo or item appended to a unit whose branch ends
+     * with it. Unset: on. A running process's `settings.branches.autoMerge` overrides it while its item runs. Branch
+     * creation has no switch. Not copied by Make default.
+     */
+    branchesAutoMerge?: boolean;
 }
 
 /** The default role of every run (the role `_ai/roles/default/`) unless another is chosen. */
@@ -103,6 +109,7 @@ export const RUN_QUEUE_SETTING_KEYS: Readonly<Record<StoredRunQueueSetting, stri
     guidelines: 'guidelines',
     hidden: 'hidden',
     workType: 'work-type',
+    branchesAutoMerge: 'branches-auto-merge',
 });
 
 /** Every stored setting, in the file's key order. */
@@ -124,6 +131,8 @@ export function applyRunQueueKeys(base: Readonly<RunQueueSettings>, raw: unknown
     }
     // Hidden: a boolean, '' unset (the run's default).
     if (typeof r[k.hidden] === 'boolean') { out.hidden = r[k.hidden] as boolean; } else if (r[k.hidden] === '') { delete out.hidden; }
+    // The automatic merge: a boolean, '' unset (on).
+    if (typeof r[k.branchesAutoMerge] === 'boolean') { out.branchesAutoMerge = r[k.branchesAutoMerge] as boolean; } else if (r[k.branchesAutoMerge] === '') { delete out.branchesAutoMerge; }
     const continuations = validContinuations(r[k.walkContinuations]);
     if (continuations !== undefined) { out.walkContinuations = continuations; }
     for (const key of OPTIONAL_TEXT) {
@@ -168,7 +177,7 @@ export function runQueueSettingsToKeys(s: Readonly<RunQueueSettings>, fields: Re
  * level, gsel4), and so does its work type (its quest level is the quest's `workType` section).
  */
 export const DEFAULT_SETTING_FIELDS: ReadonlyArray<StoredRunQueueSetting> = Object.freeze(
-    ALL_FIELDS.filter((f) => f !== 'walkContinuations' && f !== 'guidelines' && f !== 'autoResumeHeld' && f !== 'hidden' && f !== 'workType'),
+    ALL_FIELDS.filter((f) => f !== 'walkContinuations' && f !== 'guidelines' && f !== 'autoResumeHeld' && f !== 'hidden' && f !== 'workType' && f !== 'branchesAutoMerge'),
 );
 
 /** The start values once "Make default" took `from`'s shown settings: `start` with {@link DEFAULT_SETTING_FIELDS} of `from`. */
@@ -198,6 +207,7 @@ export function readRunQueueSettings(file: unknown): StoredRunQueueSettings {
     const start = applyRunQueueKeys(BUILTIN_RUN_QUEUE_SETTINGS, file);
     // The work type has no workspace level: a top-level `work-type` is no start value (05_cex1).
     delete start.workType;
+    delete start.branchesAutoMerge;
     const runs = new Map<string, RunQueueSettings>();
     const stored = typeof file === 'object' && file !== null ? (file as { runs?: unknown }).runs : undefined;
     if (typeof stored === 'object' && stored !== null && !Array.isArray(stored)) {

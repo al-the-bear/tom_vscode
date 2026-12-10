@@ -88,13 +88,53 @@ export class BranchRefusal extends Error {
 // ---------------------------------------------------------------------------
 
 /** The branch of `kind` for `id`: `release/<version>`. */
-export function branchName(kind: BranchKind, id: string): string {
+export function branchName(kind: BranchKind | string, id: string): string {
     return `${kind}/${id}`;
 }
 
 /** The worktree folder of `mainClone` (root-relative) on `branch`: `<mainClone>@<branch with / replaced by ->`. */
 export function worktreeFolderOf(mainClone: string, branch: string): string {
     return `${mainClone}@${branch.replace(/\//g, '-')}`;
+}
+
+// ---------------------------------------------------------------------------
+// Kinds and the merge event
+// ---------------------------------------------------------------------------
+
+const extraKinds = new Set<string>();
+
+/** Register a further branch kind (a later mode's unit branches, a test's fixture kind); answers the unregister function. */
+export function registerBranchKind(kind: string): () => void {
+    extraKinds.add(kind);
+    return () => { extraKinds.delete(kind); };
+}
+
+/** Whether `kind` is a branch kind: `release`, or a registered one. */
+export function isBranchKind(kind: string): boolean {
+    return (BRANCH_KINDS as readonly string[]).includes(kind) || extraKinds.has(kind);
+}
+
+/** A branch merged into its line's branch (pushed): its record, the target, the commits brought in. */
+export interface BranchMerged {
+    record: BranchRecord;
+    into: string;
+    sha: string;
+    /** `<short sha> <subject>`, newest first. */
+    commits: string[];
+}
+
+const mergeListeners = new Set<(e: BranchMerged) => void>();
+
+/** Listen to merges (the what-changed merge trigger); answers the unlisten function. */
+export function onBranchMerged(listener: (e: BranchMerged) => void): () => void {
+    mergeListeners.add(listener);
+    return () => { mergeListeners.delete(listener); };
+}
+
+function emitMerged(e: BranchMerged): void {
+    for (const l of mergeListeners) {
+        try { l(e); } catch { /* a listener's failure is its own */ }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -366,7 +406,8 @@ async function logged<T>(ports: BranchPorts, e: { repository: string; branch?: s
 export interface CreateBranchInput {
     /** A repos.yaml path or the repository's remote. */
     repository: string;
-    kind: BranchKind;
+    /** `release`, or a registered kind ({@link registerBranchKind}). */
+    kind: BranchKind | string;
     /** The release's version (`release/<version>`). */
     id: string;
     /** The release, `<product>@<version>`. */
@@ -396,8 +437,8 @@ export interface CreateBranchResult {
 
 /** Create the branch and its worktree, or reuse them when they exist for the same release. */
 export async function createBranch(ports: BranchPorts, input: CreateBranchInput): Promise<CreateBranchResult> {
-    if (!(BRANCH_KINDS as readonly string[]).includes(input.kind)) {
-        throw new BranchRefusal('unknownKind', `"${input.kind}" is no branch kind: ${BRANCH_KINDS.join(', ')}.`);
+    if (!isBranchKind(input.kind)) {
+        throw new BranchRefusal('unknownKind', `"${input.kind}" is no branch kind: ${[...BRANCH_KINDS, ...extraKinds].join(', ')}.`);
     }
     const repositories = ports.repositories();
     const repo = findRepository(repositories, input.repository);
@@ -645,6 +686,7 @@ export async function mergeBranch(ports: BranchPorts, input: MergeBranchInput): 
                 log(ports, 'publish', { repository: repo.path, branch: record.branch, release: record.release, detail: publishOrder(wt).map((p) => p.name).join(', ') });
             }
             const sha = (await revParse(ports, wt, 'HEAD'))!;
+            const brought = await ports.git(wt, ['log', '--format=%h %s', `${target}..HEAD`]);
             const push = await ports.git(wt, ['push', 'origin', `HEAD:refs/heads/${into}`]);
             if (push.code !== 0) {
                 // The line branch moved meanwhile: fetch and merge it in again.
@@ -655,6 +697,7 @@ export async function mergeBranch(ports: BranchPorts, input: MergeBranchInput): 
             log(ports, 'push', { repository: repo.path, branch: record.branch, release: record.release, sha, detail: `into ${into}` });
             ports.store.put({ ...record, state: 'merged', mergedSha: sha, into, updated: ports.now().toISOString() });
             log(ports, 'merge', { repository: repo.path, branch: record.branch, release: record.release, sha, detail: `merged into ${into}` });
+            emitMerged({ record, into, sha, commits: brought.code === 0 ? brought.stdout.split('\n').map((l) => l.trim()).filter(Boolean) : [] });
             // The main clone follows its followed branch only: a merge into another line's branch leaves it.
             const mainState = into === followed ? await followMainClone(ports, repo, main, into, sha) : {};
             ports.invalidateListing?.(root);

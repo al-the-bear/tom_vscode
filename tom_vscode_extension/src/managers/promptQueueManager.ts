@@ -256,6 +256,12 @@ import { queueItemDraft } from '../utils/notificationDrafts';
 import { DEFAULT_RUN_SESSION, canonicalSessionName, isRunDefaultSession } from '../utils/runSessions';
 import { InvalidWorkTypeError, RevisioningModeError, checkWorkTypePin, startWithWorkType, workTypeOfItem, type WorkTypePinCheck, type WorkTypeStartItem } from '../services/workTypeStart';
 import { processModeMismatch } from '../utils/revisioningMode';
+import {
+    AUTO_MERGE_SWITCH, BRANCHES_ASPECT, BRANCHES_ASPECT_CHOICE, MERGE_ROLE, effectiveAutoMerge, isMergeTodoOf, mergeItemText, mergeTodoRecord,
+    needsMergeStep, parseBranchWork, planBranch, planBranchName, unitKey, type BranchWork, type PlannedUnit,
+} from '../utils/branchPlan';
+import { BranchesError, queueBranchCreator } from '../services/queueBranches';
+import { switchValue } from '../utils/processSettings';
 import { erasePromptTodoOf, liveWorkTypePinPorts, liveWorkTypeStartPorts } from '../tools/workTypeStartLive';
 import { processAskChoice, processAskInput, type ProcessAskInput } from '../services/processAsk';
 import type { ProcessMover } from '../utils/processItem';
@@ -867,6 +873,12 @@ export interface QueuedPrompt {
      */
     workTypeApplied?: string;
     /**
+     * The branches its unit works on (06_cex3, utils/branchPlan.ts): made or reused before its first prompt (a walk:
+     * before each todo's), the worktrees named by the chat variable `branchWorktrees`, the merge item or todo
+     * appended. Persisted as `branch-work`.
+     */
+    branchWork?: BranchWork;
+    /**
      * How the process of a queued todo, group or `<prefix>*` walk was chosen (02b_rcy4, utils/queueProcessChoice.ts):
      * `none`, `workType` (looked up when it runs) or `explicit` (the process in `workType`). A walk with a choice starts
      * the process on each walked todo in turn. Persisted as `process-choice`.
@@ -1011,6 +1023,14 @@ export function resolveRepeatCount(value: number | string | undefined): number {
     }
     debugLog(`[PromptQueueManager] Could not resolve repeat count '${varName}', defaulting to 1`, 'DEBUG', 'queue');
     return 1;
+}
+
+/** A process item's todo as the branch plan needs it: whether it exists and is a group; undefined for a prompt todo. */
+function findProcessTodo(quest: string, id: string): { isGroup: boolean } | undefined {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/naming-convention -- loaded lazily; the todo schema's key
+    const t = (require('../managers/questTodoManager') as typeof import('../managers/questTodoManager')).findTodoById(quest, id) as { status?: string; comprised_of?: unknown } | undefined;
+    if (!t) { return undefined; }
+    return { isGroup: t.status === 'group' || (Array.isArray(t.comprised_of) && t.comprised_of.length > 0) };
 }
 
 /** The revisioning mode's live lookups (services/revisioningModeLookup.ts), loaded lazily: the todo manager reaches back into the queue. */
@@ -1672,6 +1692,9 @@ export class PromptQueueManager {
             m._reloadFromDisk();
         });
         PromptQueueManager._inst = m;
+        // `branches.autoMerge` (06_cex3) is read where a merge step would be appended: the override needs no action.
+        const unregisterAutoMerge = processSettingsRuntime.register(AUTO_MERGE_SWITCH, { apply: () => undefined, restore: () => undefined });
+        ctx.subscriptions?.push({ dispose: unregisterAutoMerge });
         // What the walk view reads of the queue: the todos items ahead run, the todos running items claim.
         walkQueueFacts = (item, questId) => m._walkQueueFacts(item, questId);
         PromptQueueManager._readyResolve?.(m);
@@ -5984,7 +6007,7 @@ export class PromptQueueManager {
         }
         // An invalid work type (05_cex3): the same item would start the same way; it waits for a pin or a setting.
         if (err instanceof InvalidWorkTypeError) {
-            this._failUnretried(item, err, scope, { interruption: interruption ?? null }, err instanceof RevisioningModeError ? 'its revisioning mode does not fit' : 'its work type does not fit');
+            this._failUnretried(item, err, scope, { interruption: interruption ?? null }, err instanceof RevisioningModeError ? 'its revisioning mode does not fit' : err instanceof BranchesError ? 'its branches could not be made' : 'its work type does not fit');
             return;
         }
 
@@ -7539,6 +7562,9 @@ export class PromptQueueManager {
     }
 
     private async dispatchNextStageForSendingItem(item: QueuedPrompt, frame?: symbol): Promise<DispatchOutcome> {
+        // The stage is dispatched as the item: its prompts are expanded in its context, so the built-in chat variables
+        // of the prompt being sent (the revisioning mode, `branchWorktrees`) are the item's.
+        if (currentQueueItemId() !== item.id) { return runAsQueueItem(item.id, () => this.dispatchNextStageForSendingItem(item, frame), itemRun(item)); }
         // A frame dispatches only for an item that is still sending and still its own (vscimpb53):
         // a stage that ended after the item was sent, removed or failed, or after another
         // frame took the item over, must not send the next one.
@@ -7573,6 +7599,11 @@ export class PromptQueueManager {
         }
         // Its work type, looked up once as it starts (05_cex3): it may become a process item.
         if (!item.process && !item.workTypeApplied) { this._applyWorkTypeAtStart(item); }
+        // Its branches (06_cex3), before its first prompt: a process item makes them as its process starts.
+        if (!item.process) {
+            const unit = this._branchUnitOf(item);
+            if (unit) { await this._prepareBranches(item, unit); }
+        }
         // A process item (04_cex4) sends what its process says, not stages of its own.
         if (item.process) { return this._dispatchProcessItem(item, frame); }
         // The pause gate (auto-send off) is checked in each stage just before
@@ -7792,6 +7823,11 @@ export class PromptQueueManager {
         // before the walk goes on; the todo is not sent as the walk's prompt.
         const walkProcess = iterationTodo ? this._walkTodoProcess(item, iterationTodo.id) : undefined;
         if (iterationTodo && walkProcess) { return this._startWalkTodoProcess(item, iterationTodo, walkProcess); }
+        // A walk queues each todo alone: its branches, before its prompt (06_cex3).
+        // Only a `<prefix>*` walk: the members of a queued group work on the group's branches (DP-502).
+        if (iterationTodo && typeof item.repeatCount === 'string' && item.repeatCount.trim().endsWith('*') && !item.processRun && !item.processChild && !item.processItem) {
+            await this._prepareBranches(item, { kind: 'todo', quest: this.activeQuestId() ?? '', id: iterationTodo.id });
+        }
         const hasMainToSend = plan.mode === 'counter' || iterationTodo !== undefined;
         if (isTodoIteration && !hasMainToSend && mainSentCount === 0) {
             // Nothing ever went out. Silence here looks like a dropped prompt,
@@ -8153,6 +8189,134 @@ export class PromptQueueManager {
         this._onDidChange.fire();
     }
 
+    /**
+     * The unit `item` works on as it starts, for its branches (06_cex3): a queued todo or group, a queued prompt (a
+     * release run's prompt works on the release branch); none for a walk (each todo is its own unit, prepared as the
+     * walk reaches it) and for the items a running process or the extension queued.
+     */
+    private _branchUnitOf(item: QueuedPrompt): PlannedUnit | undefined {
+        if (item.process || item.processRun || item.processChild || item.processItem) { return undefined; }
+        if (item.processMove !== undefined || item.control !== undefined || item.keeperKind || item.notificationOf) { return undefined; }
+        if (item.chatSource) { return undefined; }
+        if (typeof item.repeatCount === 'string' && item.repeatCount.trim().endsWith('*')) { return undefined; }
+        const unit = workTypeUnitOf(item);
+        return unit.kind === 'prompt' ? { kind: 'prompt', quest: this.activeQuestId() ?? '' } : { kind: unit.kind, quest: unit.quest, id: unit.id };
+    }
+
+    /**
+     * Whether the automatic merge is on for `item` in `run`: a process item's own process setting (its overrides are
+     * applied only once it started), else a running process's override of the run, else the run's setting, else on.
+     */
+    private _autoMerge(item: QueuedPrompt, run: string): boolean {
+        let own: unknown;
+        if (item.process) {
+            try { own = switchValue(this.processService.settingsOf(item), AUTO_MERGE_SWITCH); } catch { own = undefined; }
+        }
+        return effectiveAutoMerge(typeof own === 'boolean' ? own : processSettingsRuntime.value(run, AUTO_MERGE_SWITCH), this.runQueueSettings(run).branchesAutoMerge);
+    }
+
+    /**
+     * The branches `unit` works on, made or reused before its first prompt (06_cex3): the plan of its revisioning mode
+     * (utils/branchPlan.ts), the worktrees from the registered creator, the `branches` aspect at item level, and for a
+     * branch that ends with its unit the merge todo (a group) or merge item (a single todo) unless `branches.autoMerge`
+     * is off. Once per unit: a resend and a running item keep what their start made, whatever the mode is now.
+     */
+    private async _prepareBranches(item: QueuedPrompt, unit: PlannedUnit): Promise<void> {
+        const key = unitKey(unit);
+        if (item.branchWork?.preparedFor === key) { return; }
+        const run = itemRun(item);
+        const tools = liveRevisioningModeTools();
+        const mode = unit.kind === 'prompt' ? tools.liveQuestUnitMode(unit.quest, run) : tools.liveUnitMode(unit.quest, { kind: unit.kind, id: unit.id! }, run);
+        const plan = planBranch(unit, mode);
+        const hadBranches = !!item.branchWork?.worktrees;
+        if (!plan) {
+            item.branchWork = { preparedFor: key };
+            if (hadBranches && item.guidelines?.[BRANCHES_ASPECT]) {
+                const { [BRANCHES_ASPECT]: _b, ...rest } = item.guidelines;
+                item.guidelines = Object.keys(rest).length ? rest : undefined;
+            }
+            this.persist();
+            return;
+        }
+        const create = queueBranchCreator();
+        if (!create) { this._stopForBranches(item, `${planBranchName(plan)}: no branch creator is registered (the extension has not activated the branch tools)`); }
+        const made = await create!(plan, unit, run);
+        const repositories = Object.keys(made.worktrees);
+        if (made.refused.length) {
+            const why = made.refused.map((r) => `${r.repository}: ${r.code} — ${r.error}`).join('; ');
+            if (!repositories.length) { this._stopForBranches(item, `${planBranchName(plan)} could not be made in any repository: ${why}`); }
+            logQueue(`Item ${item.id}: ${planBranchName(plan)} not made in every repository — ${why}`);
+        }
+        const work: BranchWork = {
+            preparedFor: key,
+            plan: { kind: plan.kind, id: plan.id, endsWithUnit: plan.endsWithUnit, ...(plan.release ? { release: plan.release } : {}) },
+            worktrees: made.worktrees,
+        };
+        item.branchWork = work;
+        if (repositories.length) { item.guidelines = { ...(item.guidelines ?? {}), [BRANCHES_ASPECT]: BRANCHES_ASPECT_CHOICE }; }
+        logQueue(`Item ${item.id} (${key}): works on ${planBranchName(plan)} in ${repositories.join(', ') || 'no repository'}`);
+        if (needsMergeStep(plan, this._autoMerge(item, run))) {
+            if (unit.kind === 'group') {
+                work.mergeTodo = this._appendMergeTodo(unit.quest, unit.id!, plan, made.worktrees);
+            } else if (unit.kind === 'todo') {
+                work.mergeItem = await this._queueMergeItem(item, plan, unit.id!, made.worktrees);
+            }
+        }
+        this.persist();
+        this._onDidChange.fire();
+    }
+
+    /** Stop `item` before its first prompt: its branches could not be made. */
+    private _stopForBranches(item: QueuedPrompt, message: string): never {
+        try {
+            // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded lazily: the tools reach back into the queue
+            (require('../tools/work-type-tools.js') as typeof import('../tools/work-type-tools')).liveWorkTypePorts()
+                .notify('Queue item stopped: branches', `${message}.`);
+        } catch { /* no notifications yet: the item's error says it */ }
+        throw new BranchesError(`Item ${item.id}: ${message}`);
+    }
+
+    /**
+     * The merge todo of a group on a branch that ends with it: its last member (after its review todo, which comes
+     * before), role release_engineer; answers its id. A group that has one for the branch keeps it.
+     */
+    private _appendMergeTodo(quest: string, groupId: string, plan: Parameters<typeof mergeTodoRecord>[0], worktrees: Record<string, string>): string | undefined {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded lazily, as the other todo writers here
+        const qt = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
+        // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's key
+        const group = qt.findTodoById(quest, groupId) as (Record<string, unknown> & { comprised_of?: string[]; _sourceFile?: string }) | undefined;
+        if (!group) { return undefined; }
+        const members = Array.isArray(group.comprised_of) ? group.comprised_of.map(String) : [];
+        const branch = planBranchName(plan);
+        const existing = members.find((m) => !m.includes('/') && isMergeTodoOf(qt.findTodoById(quest, m) as { tags?: unknown } | undefined, branch));
+        if (existing) { return existing; }
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded lazily
+        const { buildIdPrefix } = require('../utils/idPrefix') as typeof import('../utils/idPrefix');
+        const slug = groupId.replace(/[^A-Za-z0-9-]+/g, '-').slice(0, 40);
+        const id = `merge_${buildIdPrefix(new Date())}-${slug}`;
+        qt.createTodo(quest, mergeTodoRecord(plan, groupId, worktrees, id) as never, group._sourceFile);
+        // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML key
+        qt.updateTodo(quest, groupId, { comprised_of: [...members, id] } as never);
+        logQueue(`Group ${quest}/${groupId}: merge todo ${id} appended for ${branch}`);
+        return id;
+    }
+
+    /** The merge item of a single todo on a branch that ends with it: queued right after its item. */
+    private async _queueMergeItem(item: QueuedPrompt, plan: Parameters<typeof mergeItemText>[0], todoId: string, worktrees: Record<string, string>): Promise<string> {
+        const merge = await this.enqueue({
+            originalText: mergeItemText(plan, todoId, worktrees), run: itemRun(item), runIsExplicit: true, role: MERGE_ROLE,
+            deferSend: true, initialStatus: 'pending', transport: item.transport, anthropicProfileId: item.anthropicProfileId, anthropicConfigId: item.anthropicConfigId,
+        });
+        // Right after the item (a walk's: after the merge items of the todos before), its review, when the review
+        // mechanism queues one, between them.
+        this._items = this._items.filter((i) => i !== merge);
+        let at = this._items.indexOf(item) + 1;
+        while (at > 0 && at < this._items.length && this._items[at].role === MERGE_ROLE && /has ended on its branch/.test(this._items[at].originalText ?? '')) { at++; }
+        this._items.splice(at > 0 ? at : this._items.length, 0, merge);
+        logQueue(`Item ${item.id}: merge item ${merge.id} queued after it for ${planBranchName(plan)}`);
+        return merge.id;
+    }
+
     /** Stop `item` for its revisioning mode: a USER NOTIFICATIONS entry, then the error that ends it unretried. */
     private _stopForMode(item: QueuedPrompt, message: string): never {
         try {
@@ -8249,7 +8413,14 @@ export class PromptQueueManager {
         delete item.processHold;
         const stack = service.levels(item, quest);
         // Before its first prompt: the process must work in its unit's revisioning mode (06_cex1, BP-8).
-        if (!item.processProgress?.started) { this._checkProcessMode(item, quest); }
+        if (!item.processProgress?.started) {
+            this._checkProcessMode(item, quest);
+            // Its branches, before its first prompt (06_cex3): the unit its process runs on.
+            const [todoQuest, todoId] = processTodoOf(item.process!, quest);
+            const record = findProcessTodo(todoQuest, todoId);
+            const unit: PlannedUnit = !record ? { kind: 'prompt', quest: todoQuest } : { kind: record.isGroup ? 'group' : 'todo', quest: todoQuest, id: todoId };
+            await this._prepareBranches(item, unit);
+        }
         if (!item.processProgress?.started || stack?.queuedBy !== item.id) {
             const lane = this._items.filter((i) => laneOf(i) === laneOf(item));
             const start = service.start(item, quest, lane, (id) => this._isLiveItem(id));
@@ -9573,6 +9744,7 @@ export class PromptQueueManager {
                 ...(typeof main['work-type'] === 'string' && main['work-type'].trim() ? { workType: main['work-type'].trim() } : {}),
                 ...(main['work-type-category'] === 'chatPrompt' ? { workTypeCategory: 'chatPrompt' as const } : {}),
                 ...(typeof main['work-type-applied'] === 'string' && main['work-type-applied'] ? { workTypeApplied: main['work-type-applied'] } : {}),
+                ...(parseBranchWork(main['branch-work']) ? { branchWork: parseBranchWork(main['branch-work']) } : {}),
                 ...(PROCESS_CHOICES.includes(main['process-choice'] as ProcessChoice) ? { processChoice: main['process-choice'] as ProcessChoice } : {}),
                 ...(parseProcessProgress(main['process-progress']) ? { processProgress: parseProcessProgress(main['process-progress']) } : {}),
                 ...(parseProcessHold(main['process-hold']) ? { processHold: parseProcessHold(main['process-hold']) } : {}),
@@ -9755,6 +9927,8 @@ export class PromptQueueManager {
             ...(item.process ? { process: { ...item.process } } : {}),
             // eslint-disable-next-line @typescript-eslint/naming-convention -- the entry file's YAML keys
             ...(item.workType ? { 'work-type': item.workType } : {}), ...(item.workTypeCategory ? { 'work-type-category': item.workTypeCategory } : {}), ...(item.workTypeApplied ? { 'work-type-applied': item.workTypeApplied } : {}),
+            // eslint-disable-next-line @typescript-eslint/naming-convention -- the entry file's YAML key
+            ...(item.branchWork ? { 'branch-work': JSON.parse(JSON.stringify(item.branchWork)) as Record<string, unknown> } : {}),
             // eslint-disable-next-line @typescript-eslint/naming-convention -- the entry file's YAML key
             ...(item.processChoice ? { 'process-choice': item.processChoice } : {}),
             ...(item.processProgress ? { 'process-progress': JSON.parse(JSON.stringify(item.processProgress)) as Record<string, unknown> } : {}),

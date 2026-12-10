@@ -23,6 +23,8 @@ import {
     type BranchPorts, type BranchRepository, type CreateBranchResult, type GitResult,
 } from '../services/branches';
 import { machineBranchStore } from '../services/branchStore';
+import type { CreatedBranches } from '../services/queueBranches';
+import type { BranchPlan, PlannedUnit } from '../utils/branchPlan';
 import { invalidateProjectListing } from '../services/workspaceProjects';
 import { readDefaultResources } from '../managers/extensionConfigStore';
 import { readQuestProducts } from '../utils/questProducts';
@@ -369,6 +371,36 @@ function deepestRepository(repos: readonly BranchRepository[], rel: string): str
         if (holds && (best === undefined || best === '.' || (r.path !== '.' && r.path.length > best.length))) { best = r.path; }
     }
     return best;
+}
+
+/**
+ * The queue's branch creator (services/queueBranches.ts): the branches of a unit's plan (utils/branchPlan.ts) made or
+ * reused in each repository — the release's repositories with its base tag for a release branch, the plan's own for a
+ * unit branch —, answered as repository → worktree with the repositories refused.
+ */
+export async function liveQueueBranchCreator(plan: BranchPlan, _unit: PlannedUnit, _run: string): Promise<CreatedBranches> {
+    const ports = liveBranchPorts();
+    let repositories = plan.repositories ?? [];
+    let baseTag: string | undefined;
+    if (plan.release) {
+        const release = await liveBranchRelease(plan.release);
+        baseTag = release.baseTag;
+        if (!plan.repositories) { repositories = release.repositories; }
+    }
+    const out: CreatedBranches = { worktrees: {}, refused: [] };
+    for (const repository of repositories) {
+        try {
+            const r = await createBranch(ports, {
+                repository, kind: plan.kind, id: plan.id, ...(plan.release ? { release: plan.release } : {}),
+                ...(baseTag ? { baseTag } : {}), ...(plan.into ? { into: plan.into } : {}),
+            });
+            out.worktrees[r.repository] = r.absoluteWorktree;
+        } catch (e) {
+            const r = refusal(e);
+            out.refused.push({ repository, code: String(r.code), error: String(r.error) });
+        }
+    }
+    return out;
 }
 
 export const liveBranchToolDeps: BranchToolDeps = {

@@ -31,6 +31,7 @@ import { loadSendToChatConfig } from '../utils/sendToChatConfig';
 import { WsPaths } from '../utils/workspacePaths';
 import { normalizeRun } from '../utils/processRuns';
 import { processSettingsRuntime, type ProcessSettingApplier } from '../services/processSettingsRuntime';
+import { onBranchMerged } from '../services/branches';
 
 const SETTINGS_KEY = 'questKeeperNotifications';
 
@@ -182,7 +183,14 @@ export function startWhatChanged(quest: string, historyFolder: string): () => vo
         if (!item.processItem) { return; }
         void whatChanged.walkEnded(item.id).catch((err) => logQueue(`What changed: the walk of ${item.id} not sent: ${String(err)}`));
     });
-    return () => { unlistenTodos(); unlistenQueue(); unregister(); if (active?.whatChanged === whatChanged) { active = undefined; } };
+    // A branch merged into its line's branch (06_cex3): the merge trigger, in the run the merge ran in.
+    const unlistenMerges = onBranchMerged((e) => {
+        const run = normalizeRun(e.record.run);
+        void whatChanged.notify({ kind: 'merge', quest, repository: e.record.repository, branch: e.into, commits: e.commits }, { run })
+            .then((r) => logQueue(`What changed: merge of ${e.record.branch} into ${e.into} in ${e.record.repository} — ${r.sent ? `in ${r.itemId}` : r.reason}`))
+            .catch((err) => logQueue(`What changed: the merge of ${e.record.branch} not sent: ${String(err)}`));
+    });
+    return () => { unlistenTodos(); unlistenQueue(); unlistenMerges(); unregister(); if (active?.whatChanged === whatChanged) { active = undefined; } };
 }
 
 /**
