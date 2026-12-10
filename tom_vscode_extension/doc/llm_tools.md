@@ -968,6 +968,22 @@ A product's specification lives in **release folders**: `<product folder>/releas
 
 `tomAi_specImpactWalk` (§ 4.23b) takes a `release` too: the release's own `documents/` are walked and its folder gives the level, as `:spec-impact-walk --documents` does.
 
+### 4.23d Writing in a release in work (release change marks)
+
+A document in a release folder's `documents/` (`<product folder>/releases/<version>/documents/`, § 4.23c) belongs to that release; its release document (`*.prm.tomspecs.yaml` beside `documents/`) says whether its writes are marked (the runtime's `specChangeMode`). In a **release in work** — status `inWork`, not the initial development, with a change set holding an item — every specification write tool writes **release change marks**, never plain text: each change is an inline change mark followed by the attribution token and the change-item token (`{++ new ++}{@alice 2026-12-10T10:00+01:00}{#CHI-ITEM-3}`, SOM §11.9.3), and the changed section's heading change ids (`changes:`, SOM §11.2) gain the items. They go through the runtime's write path (`SpecChangeWriter`): a value is marked against its round original; a new node gets the items in its own heading and its values plain; a removed item puts them on its list's heading; a moved or renamed item, a `codeSpec` or `units` change, put them on the item's or the section's heading; a cleared section's values are marked deleted.
+
+| Tools | In a release in work |
+| --- | --- |
+| `tomAi_specSetContent`, `tomAi_specSetFormField`, `tomAi_specSetHeadline`, `tomAi_specSetCodeSpec`, `tomAi_specSetUnits`, `tomAi_specAddNode`, `tomAi_specSetItemSectionId`, `tomAi_specMoveListItem`, `tomAi_specRemoveListItem`, `tomAi_specClearSection`, `tomAi_specApplyEdits` | Written through `SpecChangeWriter` (`src/tools/spec-release-marks.ts`, the edit cycle `runEdit`); a batch's one `changeItems` marks every edit |
+| `tomAi_specBackfill`, `tomAi_specPrefill`, `tomAi_specDeriveFields`, `tomAi_specRenameId` | The bundled tomspecs runs with `--prm <release document> --change-items <items>` |
+| `tomAi_specImportAnswers` | With `allowOtherEdits` or `section` (an import that edits the text): `--prm` and `--change-items`; answers alone are annotations |
+
+**The change items** a write serves come from the tool's `changeItems` argument (a list, or comma-separated: `["CHI-ITEM-3"]`, `"CHI-ITEM-3,CHI-ITEM-7"`), else from the run's chat variable **`active-change-items`** (comma-separated; the release run's steps set it, or `tomAi_writeChatVariable`). The answer names them: `changeMarks: {release, changeItems}`.
+
+**Refusals**, nothing written: `noActiveChangeItem` (a text write in a release in work with neither `changeItems` nor `active-change-items`; the message names both ways); `changeMarksRequired` (`marked: false`, or a batch entry with it, in a release in work: no change may escape the round report); `releasedFolder` (a write into a released or withdrawn release: its folder is the record); `changeItemInvalid` and `reviewMarkInTheWay` (the runtime's: an item that is neither `CHI-ITEM-<n>` nor `<version>:CHI-ITEM-<n>`, or named twice; a change through a reviewer's proposal).
+
+**What stays as it is:** `marked: true` is still a reviewer's proposal — a review mark without a change-item token, decided in a review; it and the annotation tools (comments, questions, answers, decisions on marks and conflicts) need no change item. A release change mark is never decided in a review (the MD Browser shows it without buttons). Outside a release folder, in the initial development, in a planned release and in a release without a change set the tools write plain, as before.
+
 ### 4.24 Plain DocSpecs Markdown
 
 Markdown that declares a DocSpecs schema (`<!-- docspec: <id>/<version> -->`)

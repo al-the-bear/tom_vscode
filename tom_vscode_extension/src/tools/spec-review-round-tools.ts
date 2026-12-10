@@ -508,7 +508,7 @@ export async function specDecideConflictsImpl(deps: SpecToolDeps, input: SpecDec
                     openConflicts: after.filter((c) => c.open || c.unresolved).map((c) => c.id),
                 },
             };
-        });
+        }, { textWrite: false });
     }
     try {
         if (!/\.md$/i.test(absolute)) { throw new SpecEditRefusal('invalidInput', `Not a TomSpecs document or a Markdown file: ${input.file}`); }

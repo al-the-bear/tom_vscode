@@ -646,6 +646,9 @@ export function writeMarked(ctx: EditContext, path: string, field: string | null
     return { exact: change.exact };
 }
 
+/** The annotation tools write no specification text through the editor: no change item needed in a release (spec-release-marks.ts). */
+const ANNOTATES = { textWrite: false } as const;
+
 /** The annotation operations tomAi_specApplyEdits runs, with the single tools' arguments. */
 export const ANNOTATION_BATCH_OPS: Record<string, (deps: SpecToolDeps, ctx: EditContext, input: never) => OpOutcome> = {
     insertComment: opInsertComment,
@@ -661,34 +664,34 @@ export const ANNOTATION_BATCH_OPS: Record<string, (deps: SpecToolDeps, ctx: Edit
 };
 
 export async function specInsertCommentImpl(deps: SpecToolDeps, input: SpecInsertCommentInput): Promise<string> {
-    return runEdit(deps, input, (ctx) => opInsertComment(deps, ctx, input));
+    return runEdit(deps, input, (ctx) => opInsertComment(deps, ctx, input), ANNOTATES);
 }
 export async function specInsertQuestionImpl(deps: SpecToolDeps, input: SpecInsertQuestionInput): Promise<string> {
-    return runEdit(deps, input, (ctx) => opInsertQuestion(deps, ctx, input));
+    return runEdit(deps, input, (ctx) => opInsertQuestion(deps, ctx, input), ANNOTATES);
 }
 export async function specSetAnswerImpl(deps: SpecToolDeps, input: SpecSetAnswerInput): Promise<string> {
-    return runEdit(deps, input, (ctx) => opSetAnswer(deps, ctx, input));
+    return runEdit(deps, input, (ctx) => opSetAnswer(deps, ctx, input), ANNOTATES);
 }
 export async function specEditCommentImpl(deps: SpecToolDeps, input: SpecEditCommentInput): Promise<string> {
-    return runEdit(deps, input, (ctx) => opEditComment(deps, ctx, input));
+    return runEdit(deps, input, (ctx) => opEditComment(deps, ctx, input), ANNOTATES);
 }
 export async function specAssignCommentIdsImpl(deps: SpecToolDeps, input: SpecAssignCommentIdsInput): Promise<string> {
-    return runEdit(deps, input, (ctx) => opAssignCommentIds(deps, ctx, input));
+    return runEdit(deps, input, (ctx) => opAssignCommentIds(deps, ctx, input), ANNOTATES);
 }
 export async function specResolveAnnotationImpl(deps: SpecToolDeps, input: SpecResolveAnnotationInput): Promise<string> {
-    return runEdit(deps, input, (ctx) => opResolveAnnotation(deps, ctx, input));
+    return runEdit(deps, input, (ctx) => opResolveAnnotation(deps, ctx, input), ANNOTATES);
 }
 export async function specDecideMarksImpl(deps: SpecToolDeps, input: SpecDecideMarksInput): Promise<string> {
-    return runEdit(deps, input, (ctx) => opDecideMarks(deps, ctx, input));
+    return runEdit(deps, input, (ctx) => opDecideMarks(deps, ctx, input), ANNOTATES);
 }
 export async function specCommentChangeImpl(deps: SpecToolDeps, input: SpecCommentChangeInput): Promise<string> {
-    return runEdit(deps, input, (ctx) => opCommentChange(deps, ctx, input));
+    return runEdit(deps, input, (ctx) => opCommentChange(deps, ctx, input), ANNOTATES);
 }
 export async function specEditMarkCommentImpl(deps: SpecToolDeps, input: SpecEditMarkCommentInput): Promise<string> {
-    return runEdit(deps, input, (ctx) => opEditMarkComment(deps, ctx, input));
+    return runEdit(deps, input, (ctx) => opEditMarkComment(deps, ctx, input), ANNOTATES);
 }
 export async function specRemoveAllAnnotationsImpl(deps: SpecToolDeps, input: SpecRemoveAllAnnotationsInput): Promise<string> {
-    return runEdit(deps, input, (ctx) => opRemoveAllAnnotations(deps, ctx, input));
+    return runEdit(deps, input, (ctx) => opRemoveAllAnnotations(deps, ctx, input), ANNOTATES);
 }
 
 // ---------------------------------------------------------------------------

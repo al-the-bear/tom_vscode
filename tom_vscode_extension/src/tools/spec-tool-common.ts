@@ -49,6 +49,11 @@ export interface SpecToolDeps {
      * when unset.
      */
     memberAuthor?: () => string;
+    /**
+     * The run's chat variable `active-change-items` (a comma-separated list the release run's steps set): the change
+     * items a write in a release in work serves when the call names none (spec-release-marks.ts). Unset: none.
+     */
+    activeChangeItems?: () => string | undefined;
 }
 
 /**
@@ -160,6 +165,13 @@ export function liveDeps(): SpecToolDeps {
                 const { loadSendToChatConfig } = require('../utils/sendToChatConfig') as typeof import('../utils/sendToChatConfig');
                 return reviewMemberId(loadSendToChatConfig());
             } catch { return ''; }
+        },
+        activeChangeItems: () => {
+            try {
+                // eslint-disable-next-line @typescript-eslint/no-require-imports
+                const store = (require('../managers/chatVariablesStore') as typeof import('../managers/chatVariablesStore')).ChatVariablesStore.instance;
+                return store.custom['active-change-items'];
+            } catch { return undefined; }
         },
     };
 }

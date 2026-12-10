@@ -70,6 +70,7 @@ import {
 } from './spec-edit-core';
 
 import { ANNOTATION_BATCH_OPS, writeMarked } from './spec-annotation-tools';
+import { CHANGE_ITEMS_PARAM, RELEASE_MARKS_NOTE } from './spec-release-marks';
 
 export { SpecEditRefusal, type SpecEditOptions, type OpInput } from './spec-edit-core';
 
@@ -154,7 +155,7 @@ export interface SpecClearSectionInput extends SpecEditOptions {
  * cannot read (setFormValue throws); the old value is put back and the
  * refusal is `wrongValue` in the runtime's words, with the field's type.
  */
-function setFormField(ctx: EditContext, formPath: string, field: string, value: SomValue): void {
+function setFormField(ctx: EditContext, formPath: string, field: string, value: SomValue, editor = ctx.editor): void {
     const spec = ctx.editor.formFields(formPath).find((f) => f.name === field);
     if (!spec) {
         throw new SpecEditRefusal('unknownField', `'${field}' is not a field of the form at ${formPath}.`, {
@@ -164,7 +165,7 @@ function setFormField(ctx: EditContext, formPath: string, field: string, value: 
     const declared = { type: spec.type, ...(spec.enumValues.length > 0 ? { enumValues: spec.enumValues } : {}) };
     const previous = ctx.loaded.document.formField(formPath, field);
     try {
-        ctx.editor.setFormValue(formPath, field, value);
+        editor.setFormValue(formPath, field, value);
     } catch (e) {
         ctx.loaded.document.setFormField(formPath, field, previous ?? '');
         throw new SpecEditRefusal('wrongValue', (e as Error).message, { field: { name: field, ...declared } });
@@ -300,7 +301,10 @@ export async function specSetHeadlineImpl(deps: SpecToolDeps, input: SpecSetHead
 
 function opSetCodeSpec(deps: SpecToolDeps, ctx: EditContext, input: OpInput<SpecSetCodeSpecInput>): OpOutcome {
     ctx.inspector.resolve(input.path);
+    const codeSpecBefore = ctx.loaded.document.codeSpec(input.path);
     ctx.loaded.document.setCodeSpec(input.path, input.codeSpec ?? '');
+    // In a release in work the section's heading change ids record the change.
+    if (ctx.changes && ctx.loaded.document.codeSpec(input.path) !== codeSpecBefore) { ctx.changes.recordChange(input.path); }
     return { touched: input.path, result: { path: input.path, codeSpec: ctx.loaded.document.codeSpec(input.path) } };
 }
 
@@ -325,7 +329,9 @@ function unitsValue(units: unknown): string {
 
 function opSetUnits(deps: SpecToolDeps, ctx: EditContext, input: OpInput<SpecSetUnitsInput>): OpOutcome {
     ctx.inspector.resolve(input.path);
+    const unitsBefore = ctx.loaded.document.units(input.path);
     ctx.loaded.document.setUnits(input.path, unitsValue(input.units));
+    if (ctx.changes && ctx.loaded.document.units(input.path) !== unitsBefore) { ctx.changes.recordChange(input.path); }
     const stored = ctx.loaded.document.units(input.path);
     return { touched: input.path, result: { path: input.path, units: stored === null ? null : stored.split(',') } };
 }
@@ -350,20 +356,24 @@ function opAddNode(deps: SpecToolDeps, ctx: EditContext, input: OpInput<SpecAddN
         throw e;
     }
     const res = ctx.inspector.resolve(added);
+    // In a release in work a new node's values are written plain and the node's heading gets the change items
+    // (the runtime's rule for a new list item, SpecChangeWriter.addListItem).
+    const valueEditor = ctx.changes ? ctx.plainEditor : ctx.editor;
     if (input.content !== undefined && input.content !== null) {
         const target = VALUE_LEAVES.includes(res.kind) ? added : specPathJoin(added, 'content');
         const targetRes = ctx.inspector.resolve(target);
         requireKind(targetRes, target, VALUE_LEAVES, 'a value leaf `content` can be written to');
-        setLeafValue(ctx.editor, target, input.content);
+        setLeafValue(valueEditor, target, input.content);
     }
     for (const [relative, values] of Object.entries(input.fields ?? {})) {
         const formPath = relative === '' ? added : specPathJoin(added, relative);
         requireKind(ctx.inspector.resolve(formPath), formPath, [SpecNodeKind.FORM], 'a form');
         for (const [field, value] of Object.entries(values)) {
-            setFormField(ctx, formPath, field, value);
+            setFormField(ctx, formPath, field, value, valueEditor);
         }
     }
-    if (headline !== null) { ctx.editor.setHeadline(added, headline); }
+    if (headline !== null) { valueEditor.setHeadline(added, headline); }
+    if (ctx.changes) { ctx.changes.recordChange(added); }
     const isItem = LIST_ITEMS.includes(res.kind);
     return {
         touched: isItem ? specParentPath(added) : added,
@@ -400,7 +410,7 @@ function opSetItemSectionId(deps: SpecToolDeps, ctx: EditContext, input: OpInput
         if (error) {
             throw new SpecEditRefusal(error.code, error.message, { pattern: res.field?.sectionIdPattern ?? null });
         }
-        doc.setItemSectionId(input.itemPath, input.sectionId);
+        if (ctx.changes) { ctx.changes.setItemSectionId(input.itemPath, input.sectionId); } else { doc.setItemSectionId(input.itemPath, input.sectionId); }
     }
     return { touched: input.itemPath, result: { path: input.itemPath, sectionId: input.sectionId, previous } };
 }
@@ -413,7 +423,9 @@ function opMoveListItem(deps: SpecToolDeps, ctx: EditContext, input: OpInput<Spe
     const res = ctx.inspector.resolve(input.itemPath);
     requireKind(res, input.itemPath, LIST_ITEMS, 'a list item');
     if (input.toList) { ctx.inspector.resolve(input.toList); }
-    const moved = ctx.loaded.document.moveListItem(deps.service.model, input.itemPath, input.toIndex, input.toList ?? null);
+    const moved = ctx.changes
+        ? ctx.changes.moveListItem(deps.service.model, input.itemPath, input.toIndex, { toList: input.toList ?? null })
+        : ctx.loaded.document.moveListItem(deps.service.model, input.itemPath, input.toIndex, input.toList ?? null);
     const renamed = Object.fromEntries(moved.renamed);
     if (ctx.loaded.format === 'yaml' && ctx.loaded.review) {
         ctx.loaded.review = rekeyReview(ctx.loaded.review, moved.renamed);
@@ -434,7 +446,7 @@ function opRemoveListItem(deps: SpecToolDeps, ctx: EditContext, input: OpInput<S
     const res = ctx.inspector.resolve(input.itemPath);
     requireKind(res, input.itemPath, LIST_ITEMS, 'a list item');
     const sectionId = ctx.loaded.document.itemSectionId(input.itemPath);
-    ctx.loaded.document.removeListItem(input.itemPath);
+    if (ctx.changes) { ctx.changes.removeListItem(input.itemPath); } else { ctx.loaded.document.removeListItem(input.itemPath); }
     return { touched: listOf(input.itemPath).list, result: { removed: input.itemPath, ...(sectionId ? { sectionId } : {}) } };
 }
 
@@ -462,6 +474,10 @@ const MARKED_PARAM = { type: 'boolean', description: 'Write the new text as a ma
 const MARK_AT_PARAM = { type: 'string', description: 'With `marked`: the change time to record in the attribution token, `2026-11-07T14:05+01:00` (§11.9.10). Default now.' };
 const MARK_AUTHOR_PARAM = { type: 'string', description: 'With `marked`: the review member id the change is attributed to, written as `{@author}` (§11.9.8). Default: the user\'s member id when set (Configuration editor, Team review); "" attributes it to nobody.' };
 
+/** The text write tools' parameters and note: in a release in work they write release change marks (spec-release-marks.ts). */
+const TEXT_PARAMS = { ...EDIT_PARAMS, changeItems: CHANGE_ITEMS_PARAM };
+const TEXT_NOTE = RESULT_NOTE + RELEASE_MARKS_NOTE;
+
 export const SPEC_CREATE_DOCUMENT_TOOL = editTool<SpecCreateDocumentInput>(
     { name: 'tomAi_specCreateDocument', displayName: 'Spec: Create Document' },
     'Create a new, empty TomSpecs document for one model root, stamped with the current model version. The format follows '
@@ -477,9 +493,9 @@ export const SPEC_CREATE_DOCUMENT_TOOL = editTool<SpecCreateDocumentInput>(
 
 export const SPEC_SET_CONTENT_TOOL = editTool<SpecSetContentInput>(
     { name: 'tomAi_specSetContent', displayName: 'Spec: Set Content' },
-    'Set the value of a content or scalar leaf (a `…/content` path, or a scalar list item); null or "" clears it. A typed leaf takes a value its type can read, else `wrongValue` with the leaf\'s `field`. Form fields: tomAi_specSetFormField. Editor counterpart: doc_set_content.' + MARKED_NOTE + RESULT_NOTE,
+    'Set the value of a content or scalar leaf (a `…/content` path, or a scalar list item); null or "" clears it. A typed leaf takes a value its type can read, else `wrongValue` with the leaf\'s `field`. Form fields: tomAi_specSetFormField. Editor counterpart: doc_set_content.' + MARKED_NOTE + TEXT_NOTE,
     {
-        ...EDIT_PARAMS,
+        ...TEXT_PARAMS,
         path: { type: 'string', description: PATH_PARAM_HINT },
         text: { ...VALUE_SCHEMA, description: 'The new value; null or "" clears it (with `marked`: marks the whole value deleted).' },
         marked: MARKED_PARAM,
@@ -492,9 +508,9 @@ export const SPEC_SET_CONTENT_TOOL = editTool<SpecSetContentInput>(
 
 export const SPEC_SET_FORM_FIELD_TOOL = editTool<SpecSetFormFieldInput>(
     { name: 'tomAi_specSetFormField', displayName: 'Spec: Set Form Field' },
-    'Set one field of a form, typed by its declaration (`int` a whole number, `double` a number, `bool`, an enum one of its names; a string must read back as the type). A wrong value answers `wrongValue` with the field\'s type and domain; an unknown field the form\'s fields. null or "" clears it. Editor counterpart: doc_set_form_field.' + MARKED_NOTE + RESULT_NOTE,
+    'Set one field of a form, typed by its declaration (`int`, `double`, `bool`, an enum one of its names; a string must read back as the type). A wrong value answers `wrongValue` with the field\'s type and domain; an unknown field the form\'s fields. null or "" clears it. Editor counterpart: doc_set_form_field.' + MARKED_NOTE + TEXT_NOTE,
     {
-        ...EDIT_PARAMS,
+        ...TEXT_PARAMS,
         path: { type: 'string', description: `The form's path. ${PATH_PARAM_HINT}` },
         field: { type: 'string', description: 'The field name, e.g. `priority`.' },
         value: { ...VALUE_SCHEMA, description: 'The value, typed per the field (number, boolean, enum name or string).' },
@@ -511,9 +527,9 @@ export const SPEC_SET_HEADLINE_TOOL = editTool<SpecSetHeadlineInput>(
     'Set the stored headline of a section, list item or the root; null or "" returns it to its default title. A headline '
     + 'is one line (a line break is refused as `invalidHeadline`: it would end the Markdown heading). A new item can get '
     + 'its headline in tomAi_specAddNode already. `marked: true` writes the new headline as a change the reviewer accepts '
-    + 'or rejects (inline marks, SOM §11.9.3).' + RESULT_NOTE,
+    + 'or rejects (inline marks, SOM §11.9.3).' + TEXT_NOTE,
     {
-        ...EDIT_PARAMS,
+        ...TEXT_PARAMS,
         path: { type: 'string', description: PATH_PARAM_HINT },
         headline: { type: ['string', 'null'], description: 'The headline text (with `marked`: null or "" marks the whole headline deleted).' },
         marked: { type: 'boolean', description: 'Write the new headline as a marked change against the headline there now. Default false.' },
@@ -527,8 +543,8 @@ export const SPEC_SET_HEADLINE_TOOL = editTool<SpecSetHeadlineInput>(
 export const SPEC_SET_CODE_SPEC_TOOL = editTool<SpecSetCodeSpecInput>(
     { name: 'tomAi_specSetCodeSpec', displayName: 'Spec: Set CodeSpec' },
     'Set the heading-level `codeSpec=` routing marker of a section (the CodeSpecs mapping reads it, e.g. '
-    + '`CsOrder,CsOrder.captureFromEdi`); null or "" removes it.' + RESULT_NOTE,
-    { ...EDIT_PARAMS, path: { type: 'string', description: PATH_PARAM_HINT }, codeSpec: { type: ['string', 'null'], description: 'The marker value.' } },
+    + '`CsOrder,CsOrder.captureFromEdi`); null or "" removes it.' + TEXT_NOTE,
+    { ...TEXT_PARAMS, path: { type: 'string', description: PATH_PARAM_HINT }, codeSpec: { type: ['string', 'null'], description: 'The marker value.' } },
     ['file', 'path', 'codeSpec'],
     specSetCodeSpecImpl,
 );
@@ -539,9 +555,9 @@ export const SPEC_SET_UNITS_TOOL = editTool<SpecSetUnitsInput>(
     + 'generation-unit entries (`GENUN-UNIT-LST` under the architecture style) the section\'s artefacts are generated into, '
     + 'stored beside `codeSpec` (Markdown heading `units="a,b"`, YAML `units:`). A list or a comma-joined string; null, "" '
     + 'or [] clears it, back to the default (every unit mapping the area). Answers the stored ids. Validation reports an id '
-    + 'no unit declares (`unknownUnit`) and units on a section that routes nothing to CodeSpecs (`unitsUnrouted`).' + RESULT_NOTE,
+    + 'no unit declares (`unknownUnit`) and units on a section that routes nothing to CodeSpecs (`unitsUnrouted`).' + TEXT_NOTE,
     {
-        ...EDIT_PARAMS,
+        ...TEXT_PARAMS,
         path: { type: 'string', description: PATH_PARAM_HINT },
         units: { type: ['array', 'string', 'null'], items: { type: 'string' }, description: 'The generation-unit ids, e.g. ["server", "web"] or "server,web".' },
     },
@@ -551,9 +567,9 @@ export const SPEC_SET_UNITS_TOOL = editTool<SpecSetUnitsInput>(
 
 export const SPEC_ADD_NODE_TOOL = editTool<SpecAddNodeInput>(
     { name: 'tomAi_specAddNode', displayName: 'Spec: Add Node' },
-    'Add a child under `parentPath`: under a list segment (e.g. `FRE-REQU-LST`) a new item whose section id is generated from the list\'s pattern (dated `month`/`day`) or is `itemId`; else the single child. `content`, `fields` (`{"<form segment relative to the new node>": {field: value}}`) and `headline` fill it in the same call. A refused add answers the runtime\'s code and the parent\'s `addable` children. Editor counterparts: doc_add_node, doc_add_list_item.' + RESULT_NOTE,
+    'Add a child under `parentPath`: under a list segment (e.g. `FRE-REQU-LST`) a new item whose section id is generated from the list\'s pattern (dated `month`/`day`) or is `itemId`; else the single child. `content`, `fields` (`{"<form segment relative to the new node>": {field: value}}`) and `headline` fill it in the same call. A refused add answers the runtime\'s code and the parent\'s `addable` children. Editor counterparts: doc_add_node, doc_add_list_item.' + TEXT_NOTE,
     {
-        ...EDIT_PARAMS,
+        ...TEXT_PARAMS,
         parentPath: { type: 'string', description: PATH_PARAM_HINT },
         childSegment: { type: 'string', description: 'The child: a field\'s @SectionId or name — a list\'s segment for a new item.' },
         itemId: { type: 'string', description: 'Section id for a new list item, instead of a generated one.' },
@@ -570,17 +586,17 @@ export const SPEC_ADD_NODE_TOOL = editTool<SpecAddNodeInput>(
 export const SPEC_SET_ITEM_SECTION_ID_TOOL = editTool<SpecSetItemSectionIdInput>(
     { name: 'tomAi_specSetItemSectionId', displayName: 'Spec: Set Item Section Id' },
     'Rename a list item\'s section id. The id must keep the list\'s @SectionIdPattern prefix and be unique in the list; a '
-    + 'refusal names the pattern. Paths do not change (the path is the position).' + RESULT_NOTE,
-    { ...EDIT_PARAMS, itemPath: { type: 'string', description: PATH_PARAM_HINT }, sectionId: { type: 'string', description: 'The new id.' } },
+    + 'refusal names the pattern. Paths do not change (the path is the position).' + TEXT_NOTE,
+    { ...TEXT_PARAMS, itemPath: { type: 'string', description: PATH_PARAM_HINT }, sectionId: { type: 'string', description: 'The new id.' } },
     ['file', 'itemPath', 'sectionId'],
     specSetItemSectionIdImpl,
 );
 
 export const SPEC_MOVE_LIST_ITEM_TOOL = editTool<SpecMoveListItemInput>(
     { name: 'tomAi_specMoveListItem', displayName: 'Spec: Move List Item' },
-    'Move a list item to `toIndex` (0-based) in its list, or into `toList` (same element class; its id must fit the destination\'s pattern). The list is renumbered: the answer\'s `renamed` maps every old item path to its new one — any path you hold below the list may have changed.' + RESULT_NOTE,
+    'Move a list item to `toIndex` (0-based) in its list, or into `toList` (same element class; its id must fit the destination\'s pattern). The list is renumbered: the answer\'s `renamed` maps every old item path to its new one — any path you hold below the list may have changed.' + TEXT_NOTE,
     {
-        ...EDIT_PARAMS,
+        ...TEXT_PARAMS,
         itemPath: { type: 'string', description: PATH_PARAM_HINT },
         toIndex: { type: 'number', description: 'The 0-based position in the destination list.' },
         toList: { type: 'string', description: 'The destination list path; default the item\'s own list.' },
@@ -592,8 +608,8 @@ export const SPEC_MOVE_LIST_ITEM_TOOL = editTool<SpecMoveListItemInput>(
 export const SPEC_REMOVE_LIST_ITEM_TOOL = editTool<SpecRemoveListItemInput>(
     { name: 'tomAi_specRemoveListItem', displayName: 'Spec: Remove List Item' },
     'Remove a list item and every value under it. The other items keep their paths. Editor counterpart: '
-    + 'doc_remove_list_item.' + RESULT_NOTE,
-    { ...EDIT_PARAMS, itemPath: { type: 'string', description: PATH_PARAM_HINT } },
+    + 'doc_remove_list_item.' + TEXT_NOTE,
+    { ...TEXT_PARAMS, itemPath: { type: 'string', description: PATH_PARAM_HINT } },
     ['file', 'itemPath'],
     specRemoveListItemImpl,
 );
@@ -601,8 +617,8 @@ export const SPEC_REMOVE_LIST_ITEM_TOOL = editTool<SpecRemoveListItemInput>(
 export const SPEC_CLEAR_SECTION_TOOL = editTool<SpecClearSectionInput>(
     { name: 'tomAi_specClearSection', displayName: 'Spec: Clear Section' },
     'Remove every value under a path (content, form fields, headlines, codeSpecs, list items). The node itself stays '
-    + 'part of the model.' + RESULT_NOTE,
-    { ...EDIT_PARAMS, path: { type: 'string', description: PATH_PARAM_HINT } },
+    + 'part of the model.' + TEXT_NOTE,
+    { ...TEXT_PARAMS, path: { type: 'string', description: PATH_PARAM_HINT } },
     ['file', 'path'],
     specClearSectionImpl,
 );
@@ -704,6 +720,9 @@ export async function specApplyEditsImpl(deps: SpecToolDeps, input: SpecApplyEdi
     if (invalid) {
         return json({ ok: false, code: 'invalidBatch', error: invalid });
     }
+    // In a release in work: the batch changes text when any entry of a text op is not a reviewer's proposal.
+    const textWrite = input.edits.some((e) => !(e.op in ANNOTATION_BATCH_OPS) && (e as { marked?: unknown }).marked !== true);
+    const markedFalse = input.edits.some((e) => (e as { marked?: unknown }).marked === false);
     return runEdit(deps, input, (ctx) => {
         const bindings = new Map<string, string>();
         /** Every item path a move in this batch gave to another item: old → new. */
@@ -754,7 +773,7 @@ export async function specApplyEditsImpl(deps: SpecToolDeps, input: SpecApplyEdi
                 ...(bindings.size > 0 ? { bindings: Object.fromEntries(bindings) } : {}),
             },
         };
-    });
+    }, { textWrite, ...(markedFalse ? { marked: false } : {}) });
 }
 
 /** The approval prompt for a batch: how many of each op, on which file, touching which paths. */
@@ -779,14 +798,14 @@ export const SPEC_APPLY_EDITS_TOOL: SharedToolDefinition<SpecApplyEditsInput> = 
     name: 'tomAi_specApplyEdits',
     displayName: 'Spec: Apply Edits',
     description:
-        'Apply several edits to one TomSpecs document as ONE change: one approval, one write, all or nothing — the way to make more than one change. `edits` (at most ' + MAX_BATCH_EDITS + ') are `{op, …}` with the single tool\'s arguments minus `file`: setContent, setFormField, setHeadline, setCodeSpec, setUnits, addNode, setItemSectionId, moveListItem, removeListItem, clearSection, insertComment, insertQuestion, setAnswer, editComment, assignCommentIds, resolveAnnotation, decideMarks, commentChange, editMarkComment, removeAllAnnotations. addNode can bind its new path (`as: "req"`) for later entries (`$req/FRED`); an entry naming a path a move changed is refused (`stalePath`). A failing entry writes nothing (`failedOp`). Paths as in the single tools, e.g. `SBP/introductionAndScope/requirements/functionalRequirements/FRE-REQU-LST-1`.' + FIRST_LOOK,
+        'Apply several edits to one TomSpecs document as ONE change: one approval, one write, all or nothing — the way to make more than one change. `edits` (at most ' + MAX_BATCH_EDITS + ') are `{op, …}` with the single tool\'s arguments minus `file`: setContent, setFormField, setHeadline, setCodeSpec, setUnits, addNode, setItemSectionId, moveListItem, removeListItem, clearSection, insertComment, insertQuestion, setAnswer, editComment, assignCommentIds, resolveAnnotation, decideMarks, commentChange, editMarkComment, removeAllAnnotations. addNode can bind its new path (`as: "req"`) for later entries (`$req/FRED`); an entry naming a path a move changed is refused (`stalePath`). A failing entry writes nothing (`failedOp`). Paths as in the single tools, e.g. `SBP/introductionAndScope/requirements/functionalRequirements/FRE-REQU-LST-1`.' + RELEASE_MARKS_NOTE + FIRST_LOOK,
     tags: ['tomspecs', 'som', 'docspecs', 'edit', 'tom-ai-chat'],
     readOnly: false,
     requiresApproval: true,
     inputSchema: {
         type: 'object',
         properties: {
-            ...EDIT_PARAMS,
+            ...TEXT_PARAMS,
             edits: {
                 type: 'array',
                 maxItems: MAX_BATCH_EDITS,

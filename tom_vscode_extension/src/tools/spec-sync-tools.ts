@@ -44,6 +44,7 @@ import { importWentThrough, readSpecCheckRun, readSpecJsonRun, runSpecChecks, ru
 import { SPEC_COMMANDS } from '../services/tomspecsCalls';
 import { unifiedDiff } from '../utils/unifiedDiff';
 import { SomEditability, validateDocument } from 'tom_som_typescript_runtime';
+import { CHANGE_ITEMS_PARAM, ReleaseWriteRefusal, releaseCommandArgs, releaseFolderOf, releaseMarking, releaseMarksAnswer } from './spec-release-marks';
 
 /** How a document-set command runs: `tomspecs :spec-<command> <args>`; replaceable in a test. */
 export type SpecSyncRunner = (command: SpecSyncCommand, args: string[]) => Promise<BinaryRun>;
@@ -419,6 +420,10 @@ interface SyncWriteInput {
     stageFolder?: string;
     dryRun?: boolean;
     limit?: number;
+    /** In a release in work: the change items the write serves (default the run's `active-change-items`). */
+    changeItems?: string[] | string;
+    /** deriveFields: `false` asks for plain values, refused in a release in work. */
+    marked?: boolean;
 }
 
 /** What one operation adds to the shared write. */
@@ -430,6 +435,11 @@ interface SyncWritePlan {
     args: (copies: Array<Staged & { name: string }>, scratch: string) => string[];
     /** The command stages itself (`--stage-folder`): backfill, prefill, deriveFields. */
     stages: boolean;
+    /**
+     * In a release in work the command writes release change marks (`--prm`, `--change-items`, spec-release-marks.ts);
+     * false for a write that follows another one's change plainly (the holder edit's derived copies). Default true.
+     */
+    releaseMarks?: boolean;
     /** A read document dirty in an editor refuses the write (backfill). */
     refuseDirtyReads: boolean;
     /** The file `expectedRevision` is checked against (the document written). */
@@ -498,15 +508,18 @@ async function runSyncWrite(deps: SpecSyncDeps, input: SyncWriteInput, plan: Syn
                 throw new SyncWriteRefusal('modelTooNew', `${toWorkspacePath(deps, s.abs)} is stamped ${peek.stamp}, which this model (${deps.service.modelVersion}) cannot read: ${peek.versionReason ?? ''}`.trim(), { file: toWorkspacePath(deps, s.abs), stamp: peek.stamp });
             }
         }
-        // 4. Run on the copies (a document prefill creates is written into the scratch folder's `new/`).
+        // 4. In a release in work the command marks its changes with the change items (the set lies in one documents/).
+        const inRelease = plan.releaseMarks === false ? undefined : [plan.create?.abs, ...plan.files].find((f): f is string => !!f && !!releaseFolderOf(f));
+        const marking = inRelease ? releaseMarking(deps, inRelease, { changeItems: input.changeItems, marked: input.marked }) : null;
+        // 5. Run on the copies (a document prefill creates is written into the scratch folder's `new/`).
         if (plan.prepare) { await plan.prepare(staged, dir); }
         if (plan.create) { fs.mkdirSync(path.join(dir, 'new'), { recursive: true }); }
-        const args = [...plan.args(staged, dir), ...(plan.stages ? ['--stage-folder', path.join(dir, 'stage')] : []), '--json'];
+        const args = [...plan.args(staged, dir), ...releaseCommandArgs(marking), ...(plan.stages ? ['--stage-folder', path.join(dir, 'stage')] : []), '--json'];
         const run = readSpecJsonRun(plan.command, await runnerOf(deps)(plan.command, args));
         if (run.outcome === 'refused') { return writeRefusal(deps, run, staged, limit); }
         if (run.outcome !== 'clean' && run.outcome !== 'findings') { return runFailure(deps, run, staged); }
         const result = run.json ?? {};
-        // 5. What changed: each copy against the text it was made from, and a document the write created.
+        // 6. What changed: each copy against the text it was made from, and a document the write created.
         const changed: ChangedDocument[] = [];
         for (const s of staged) {
             const now = fs.readFileSync(s.copy, 'utf8');
@@ -530,21 +543,22 @@ async function runSyncWrite(deps: SpecSyncDeps, input: SyncWriteInput, plan: Syn
             const dirty = changed.filter((c) => deps.store.isDirty(c.abs)).map((c) => toWorkspacePath(deps, c.abs));
             return json({
                 ok: true, written: false, dryRun,
+                ...releaseMarksAnswer(marking),
                 ...answer,
                 ...(validation ? { validation } : {}),
                 ...(changed.length ? cutDiff(changed.map((c) => unifiedDiff(c.before?.text ?? '', c.yaml, toWorkspacePath(deps, c.abs)))) : {}),
                 ...(dirty.length ? { dirty } : {}),
             });
         }
-        // 6. A written document dirty in an editor refuses the write; nothing is written then.
+        // 7. A written document dirty in an editor refuses the write; nothing is written then.
         const dirty = changed.filter((c) => deps.store.isDirty(c.abs)).map((c) => toWorkspacePath(deps, c.abs));
         if (dirty.length) { throw new SyncWriteRefusal('dirtyInEditor', `Open with unsaved changes: ${dirty.join(', ')}. Save or revert them first.`, { files: dirty }); }
-        // 7. The stage folders, settled before anything is written: the caller's `stageFolder` (kept), else one per
+        // 8. The stage folders, settled before anything is written: the caller's `stageFolder` (kept), else one per
         //    document in the scratch folder (removed with it) — never a step folder by default.
         const kept = input.stageFolder ? resolveInput(deps, input.stageFolder) : undefined;
         const stageOf = new Map<string, string>();
         changed.forEach((c, i) => { stageOf.set(c.abs, kept ?? path.join(dir, 'record-stage', String(i))); });
-        // 8. The stage: the new document and its rendition, complete before the record moves.
+        // 9. The stage: the new document and its rendition, complete before the record moves.
         for (const c of changed) {
             const folder = stageOf.get(c.abs)!;
             writeAtomic(path.join(folder, path.basename(c.abs)), c.yaml);
@@ -557,7 +571,7 @@ async function runSyncWrite(deps: SpecSyncDeps, input: SyncWriteInput, plan: Syn
             const staging = new Set(changed.filter((x) => x.rendition !== null && stageOf.get(x.abs) === folder).map((x) => path.basename(renditionOf(x.abs))));
             writeAtomic(path.join(folder, path.basename(renditionOf(c.abs))), kept ? relinkStepCopy(c.rendition, folder, path.dirname(c.abs), staging) : c.rendition);
         }
-        // 9. The documents of record and their renditions, through the store's checks.
+        // 10. The documents of record and their renditions, through the store's checks.
         const written: Array<{ file?: string; revision?: string; rendition?: string }> = [];
         for (const c of changed) {
             let revision: string;
@@ -584,6 +598,7 @@ async function runSyncWrite(deps: SpecSyncDeps, input: SyncWriteInput, plan: Syn
         return json({
             ok: true, written: true, dryRun: false,
             ...plan.answer(result, written, limit),
+            ...releaseMarksAnswer(marking),
             ...(validation ? { validation } : {}),
             // The folder the stage was kept in, only when the caller named one.
             ...(kept ? { stageFolders: [toWorkspacePath(deps, kept)] } : {}),
@@ -611,6 +626,7 @@ function blueprintOf(deps: SpecToolDeps, files: string[]): string | undefined {
 /** A write's thrown refusal or failure as its answer. */
 function syncWriteFailure(e: unknown): string {
     if (e instanceof SyncWriteRefusal) { return json({ ok: false, code: e.code, error: e.message, ...e.extra }); }
+    if (e instanceof ReleaseWriteRefusal) { return json({ ok: false, code: e.code, error: e.message, ...e.details }); }
     return thrownFailure(e);
 }
 
@@ -720,7 +736,7 @@ export function specPrefillImpl(deps: SpecSyncDeps, input: SpecPrefillInput): Pr
 
 // ----- tomAi_specDeriveFields -------------------------------------------------
 
-export interface SpecDeriveFieldsInput { file: string; marked?: boolean; author?: string; at?: string; expectedRevision?: string; stageFolder?: string; dryRun?: boolean; limit?: number }
+export interface SpecDeriveFieldsInput { file: string; marked?: boolean; author?: string; at?: string; expectedRevision?: string; stageFolder?: string; dryRun?: boolean; limit?: number; changeItems?: string[] | string }
 
 export function specDeriveFieldsImpl(deps: SpecSyncDeps, input: SpecDeriveFieldsInput): Promise<string> {
     return (async () => {
@@ -729,7 +745,7 @@ export function specDeriveFieldsImpl(deps: SpecSyncDeps, input: SpecDeriveFields
             const marked = input.marked !== false;
             // An operation's marks are the agent's work: signed agent_<role> unless the call names an author.
             const author = typeof input.author === 'string' ? input.author.trim() : (deps.agentAuthor?.() ?? '');
-            return await runSyncWrite(deps, { files: [file], expectedRevision: input.expectedRevision, stageFolder: input.stageFolder, dryRun: input.dryRun, limit: input.limit }, {
+            return await runSyncWrite(deps, { files: [file], expectedRevision: input.expectedRevision, stageFolder: input.stageFolder, dryRun: input.dryRun, limit: input.limit, changeItems: input.changeItems, marked: input.marked }, {
                 command: 'derive-fields',
                 files: [file],
                 stages: true,
@@ -808,6 +824,7 @@ export function specEditWithHolderImpl(deps: SpecSyncDeps, input: SpecEditWithHo
                     }
                 },
                 args: (copies) => [copies[0].copy, '--unmarked'],
+                releaseMarks: false,
                 answer: (r, written, limit) => {
                     const changes = asList(r.changes);
                     return {
@@ -898,6 +915,7 @@ export const SPEC_SYNC_REPORT_TOOL: SharedToolDefinition<SpecSyncReportInput> = 
 };
 
 const WRITE_PARAMS = {
+    changeItems: CHANGE_ITEMS_PARAM,
     expectedRevision: { type: 'string', description: 'The written document\'s `revision` (tomAi_specSyncReport\'s `documents[].revision`); refused when it moved since.' },
     stageFolder: { type: 'string', description: 'A folder to keep a copy of the new stage in (YAML and its rendition, relinked to the documents of record), written before the document of record. Default: none — the stage is made in a scratch folder and removed; a step folder holds no copy of the documents.' },
     dryRun: { type: 'boolean', description: 'Answer the changes and the diff (cut at 2,000 lines), write nothing. Default false.' },
@@ -905,8 +923,9 @@ const WRITE_PARAMS = {
 };
 const EXPECTED_REVISIONS = { type: 'object', additionalProperties: { type: 'string' }, description: '`{file: revision}` of the documents it reads; one that moved since is refused (`revisionConflict`).' };
 const STAGED =
-    ' Staged in a scratch folder (removed; a copy kept only in `stageFolder`), then over the record through the store; `dryRun` answers the diff, writes nothing.'
-    + ' Also refused: `dirtyInEditor`, `revisionConflict`, `readOnly`, `modelTooNew`, `verification`.';
+    ' Staged in `ztmp/` (a copy kept only in `stageFolder`), written through the store; `dryRun` answers the diff.'
+    + ' Refused: `dirtyInEditor`, `revisionConflict`, `readOnly`, `modelTooNew`, `verification`.'
+    + ' In a release in work: change marks naming `changeItems` (llm_tools.md § 4.23d).';
 
 export const SPEC_BACKFILL_TOOL: SharedToolDefinition<SpecBackfillInput> = {
     name: 'tomAi_specBackfill',
@@ -933,7 +952,7 @@ export const SPEC_PREFILL_TOOL: SharedToolDefinition<SpecPrefillInput> = {
     name: 'tomAi_specPrefill',
     displayName: 'TomSpecs: Prefill',
     description:
-        'Start a Phase 3 document from the Blueprint (tomspecs :spec-prefill): every pair it holds nothing of yet filled once, then its derived places; a filled pair is skipped, so a second run writes nothing. `root` (`RSP`, or the type); `target` — default under `specRoot`: `documents/<project>.<abbreviation>.tomspecs.yaml`, the project from the Blueprint\'s file name (older layout: `phase3_detailed_specifications/…`); required with `files`. An existing target of another root: `rootMismatch`; a new one appearing meanwhile: `exists`. Answers `{ok, created, written, file, revision, filledPairs, skippedPairs, findingCount, findings}`: the work left.'
+        'Start a Phase 3 document from the Blueprint (tomspecs :spec-prefill): every pair it holds nothing of yet filled once, then its derived places; a filled pair is skipped, so a second run writes nothing. `root` (`RSP`, or the type); `target` — default under `specRoot`: `documents/<project>.<abbreviation>.tomspecs.yaml` (the project from the Blueprint\'s file name); required with `files`. An existing target of another root: `rootMismatch`; a new one appearing meanwhile: `exists`. Answers `{ok, created, written, file, revision, filledPairs, skippedPairs, findingCount, findings}`: the work left.'
         + STAGED + SET_REFUSALS + FIRST_LOOK,
     tags: TAGS,
     readOnly: false,

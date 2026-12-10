@@ -8,6 +8,7 @@
  */
 
 import {
+    SpecChangeRefusal,
     SpecCreationError,
     SpecEditor,
     SpecNodeKind,
@@ -21,6 +22,8 @@ import { SharedToolDefinition } from './shared-tool-registry';
 import { BATCH_HINT, FILE_PARAM, SpecToolDeps, UNRESOLVED_NOTE, failure, json, liveDeps, loadDocument } from './spec-tool-common';
 import { SomSpecInspector } from '../services/som-spec-inspector';
 import type { LoadedSomDocument } from '../services/som-document-store';
+import { ReleaseWriteRefusal, releaseChangeWriter, releaseMarksAnswer, type ReleaseMarking } from './spec-release-marks';
+import type { SpecChangeWriter } from 'tom_som_typescript_runtime';
 
 /** What every edit takes besides its own arguments. */
 export interface SpecEditOptions {
@@ -31,6 +34,8 @@ export interface SpecEditOptions {
     dryRun?: boolean;
     /** Restamp an older-stamped document with the model's version; by default it keeps its own (SOM §4.2, vscimpb206). */
     upgradeModelVersion?: boolean;
+    /** In a release in work: the change items the write serves (default the run's `active-change-items`, spec-release-marks.ts). */
+    changeItems?: string[] | string;
 }
 
 // ---------------------------------------------------------------------------
@@ -56,8 +61,13 @@ export interface OpOutcome {
 
 export interface EditContext {
     loaded: LoadedSomDocument;
+    /** The editor: in a release in work it writes release change marks ({@link changes}). */
     editor: SpecEditor;
     inspector: SomSpecInspector;
+    /** The release's write path in a release in work (spec-release-marks.ts); null writes plain. */
+    changes: SpecChangeWriter | null;
+    /** A plain editor over the same document: for the values of a node the write just added (written plain). */
+    plainEditor: SpecEditor;
 }
 
 const errorKey = (e: SpecValidationError): string => `${e.code}\u0000${e.path}\u0000${e.message}`;
@@ -76,6 +86,12 @@ export async function runEdit(
     deps: SpecToolDeps,
     options: SpecEditOptions,
     mutate: (ctx: EditContext) => OpOutcome,
+    /**
+     * What the edit writes, for a release in work (spec-release-marks.ts): `textWrite` (default: unless `marked: true`,
+     * a reviewer's proposal) changes specification text and needs change items; `marked` (default `options.marked`)
+     * false asks for a plain write and is refused there.
+     */
+    writes: { textWrite?: boolean; marked?: boolean } = {},
 ): Promise<string> {
     try {
         const loaded = loadDocument(deps, options.file);
@@ -91,11 +107,22 @@ export async function runEdit(
             });
         }
         const model = deps.service.model;
+        // A document of a release in work is written as release change marks (SOM §11.9.3), never plain.
+        const markOptions = options as SpecEditOptions & { marked?: boolean; author?: string; at?: string };
+        const release = releaseChangeWriter(deps, loaded.filePath, loaded.document, {
+            changeItems: options.changeItems,
+            marked: writes.marked ?? markOptions.marked,
+            textWrite: writes.textWrite ?? markOptions.marked !== true,
+            author: markOptions.author, at: markOptions.at,
+        });
+        const marking: ReleaseMarking | null = release?.marking ?? null;
         const before = validateDocument(model, loaded.document);
         const ctx: EditContext = {
             loaded,
-            editor: SpecEditor.forModel(loaded.document, model),
+            editor: SpecEditor.forModel(loaded.document, model, { changes: release?.writer ?? null }),
             inspector: new SomSpecInspector(deps.service, loaded.document),
+            changes: release?.writer ?? null,
+            plainEditor: SpecEditor.forModel(loaded.document, model),
         };
         const outcome = mutate(ctx);
         const touched = Array.isArray(outcome.touched) ? outcome.touched : [outcome.touched];
@@ -109,6 +136,7 @@ export async function runEdit(
             written: saved.written,
             revision: saved.revision,
             ...(result ?? {}),
+            ...releaseMarksAnswer(marking),
             validation: {
                 introduced: after.filter((e) => !beforeKeys.has(errorKey(e))).map(errorView),
                 resolved: before.filter((e) => !afterKeys.has(errorKey(e))).map(errorView),
@@ -128,8 +156,11 @@ export function editFailure(e: unknown): string {
         const inner = JSON.parse(editFailure(e.cause)) as Record<string, unknown>;
         return json({ ...inner, failedOp: { index: e.index, op: e.op }, completed: e.completed });
     }
-    if (e instanceof SpecEditRefusal) {
+    if (e instanceof SpecEditRefusal || e instanceof ReleaseWriteRefusal) {
         return json({ ok: false, code: e.code, error: e.message, ...e.details });
+    }
+    if (e instanceof SpecChangeRefusal) {
+        return json({ ok: false, code: e.code, error: e.message, ...(e.path ? { path: e.path } : {}), ...(e.field ? { field: e.field } : {}) });
     }
     if (e instanceof SpecCreationError) {
         return json({ ok: false, code: e.code, error: e.message });

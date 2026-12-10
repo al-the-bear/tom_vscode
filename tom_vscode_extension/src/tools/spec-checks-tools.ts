@@ -38,6 +38,7 @@ import { DartBinaryMissing, dartBinariesHelp, type BinaryRun } from '../services
 import { readSpecCheckRun, runSpecChecks, type SpecCheck, type SpecCheckReport } from '../services/spec-checks';
 import { SPEC_COMMANDS } from '../services/tomspecsCalls';
 import { isSpecRoot, parseSpecStatusMarkdown } from '../services/specStatus';
+import { CHANGE_ITEMS_PARAM, ReleaseWriteRefusal, releaseCommandArgs, releaseMarking, releaseMarksAnswer } from './spec-release-marks';
 
 /** How a check is run: `tomspecs :spec-<check>` with the arguments; replaceable in a test. */
 export type SpecChecksRunner = (check: SpecCheck, args: string[], options: { specRoot?: string }) => Promise<BinaryRun>;
@@ -64,6 +65,7 @@ function missingOrFailure(e: unknown): string {
     if (e instanceof DartBinaryMissing) {
         return json({ ok: false, outcome: 'binaryMissing', error: e.message, expected: e.expected, ...dartBinariesHelp() });
     }
+    if (e instanceof ReleaseWriteRefusal) { return json({ ok: false, code: e.code, error: e.message, ...e.details }); }
     return failure(e);
 }
 
@@ -162,6 +164,8 @@ export interface SpecImportAnswersInput {
     /** Import one section's edits (a document path or a heading's anchor); an edit anywhere else is refused. */
     section?: string;
     expectedRevision?: string;
+    /** In a release in work, with `allowOtherEdits` or `section`: the change items the edits serve (default the run's `active-change-items`). */
+    changeItems?: string[] | string;
 }
 
 export function specImportAnswersImpl(deps: SpecChecksDeps, input: SpecImportAnswersInput): Promise<string> {
@@ -169,13 +173,17 @@ export function specImportAnswersImpl(deps: SpecChecksDeps, input: SpecImportAns
         const yaml = { ...stage(deps, dir, input.file, path.basename(input.file)), expectedRevision: input.expectedRevision };
         const md = stage(deps, dir, input.rendition, path.basename(input.rendition));
         copySetSiblings(yaml.abs, dir);
+        // In a release in work an import that edits the text (other edits, a section) writes release change marks;
+        // answers alone are annotations and need no change item (spec-release-marks.ts).
+        const editsText = input.allowOtherEdits === true || !!input.section?.trim();
+        const marking = editsText ? releaseMarking(deps, yaml.abs, { changeItems: input.changeItems }) : null;
         // The check writes the copies (the YAML in place, the rendition regenerated); the store writes the files.
-        const run = await runnerOf(deps)('import-answers', [...(input.allowOtherEdits ? ['--allow-other-edits'] : []), ...(input.section?.trim() ? ['--section', input.section.trim()] : []), yaml.copy, md.copy], {});
+        const run = await runnerOf(deps)('import-answers', [...(input.allowOtherEdits ? ['--allow-other-edits'] : []), ...(input.section?.trim() ? ['--section', input.section.trim()] : []), ...releaseCommandArgs(marking), yaml.copy, md.copy], {});
         const report = readSpecCheckRun('import-answers', run);
         renamePaths(report, [[yaml.copy, toWorkspacePath(deps, yaml.abs)], [md.copy, toWorkspacePath(deps, md.abs)]]);
         if (report.outcome === 'usageError' || report.outcome === 'refused') { return answerFor(report, { files: [] }); }
         const files = await writeBack(deps, [yaml, md], input.dryRun === true);
-        return answerFor(report, { dryRun: input.dryRun === true, files });
+        return answerFor(report, { dryRun: input.dryRun === true, files, ...releaseMarksAnswer(marking) });
     }));
 }
 
@@ -340,6 +348,7 @@ export const SPEC_IMPORT_ANSWERS_TOOL: SharedToolDefinition<SpecImportAnswersInp
             allowOtherEdits: { type: 'boolean', description: 'Also take other narrative values changed in the rendition. Default false.' },
             section: { type: 'string', description: 'Import this section\'s edits only: a document path or the anchor of its heading in the rendition.' },
             expectedRevision: { type: 'string', description: 'The YAML\'s `revision` from the last read; refused when it changed since.' },
+            changeItems: CHANGE_ITEMS_PARAM,
         },
         required: ['file', 'rendition'],
     },
