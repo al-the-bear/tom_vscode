@@ -1054,12 +1054,12 @@ export async function activate(context: vscode.ExtensionContext) {
     } catch (err) {
         bridgeLog(`Process items: the lane warning is not installed: ${String(err)}`, 'ERROR');
     }
-    // A process item's open decision (04_cex4): shown as a notification with its options.
+    // A process item's open decision (05_cex4): the extension asks you itself (tomAi_askUser's panel, every window).
     try {
-        const { askProcessItemDecision } = await import('./services/queuedProcessLive.js');
-        context.subscriptions.push({ dispose: PromptQueueManager.instance.setProcessDecisionAsker((item) => { void askProcessItemDecision(item.id); }) });
+        const { liveProcessAskRunner } = await import('./services/queuedProcessLive.js');
+        context.subscriptions.push({ dispose: PromptQueueManager.instance.setProcessAskRunner(liveProcessAskRunner) });
     } catch (err) {
-        bridgeLog(`Process items: the decision dialog is not installed: ${String(err)}`, 'ERROR');
+        bridgeLog(`Process items: the automatic ask is not installed: ${String(err)}`, 'ERROR');
     }
     // A held item goes on by itself: a todo file changed (a blocker completed, a todo out of decision-needed — here, in another
     // window or quest), so the queue looks at its todo-blocked and decision-needed items again and resumes the runs

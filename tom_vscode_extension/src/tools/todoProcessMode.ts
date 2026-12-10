@@ -18,6 +18,7 @@
 import { processContextBlock, type ProcessChange, type ProcessDefinition, type ProcessState } from '../utils/processDefinition';
 import { entryStack } from '../utils/processItem';
 import { normalizeRun } from '../utils/processRuns';
+import type { ProcessMover } from '../utils/processItem';
 import type { TodoProcessEntry } from '../utils/todoReleaseModel';
 
 /** A todo's process as the tools see it. */
@@ -228,6 +229,11 @@ export function liveTodoProcessModeDeps(): TodoProcessModeDeps | undefined {
         try { queue = queueModule.PromptQueueManager.instance; } catch { queue = undefined; }
         const windowQuest = (): string => wsPaths.getWorkspaceQuestId() || '';
         const definitions = (): Map<string, ProcessDefinition> => liveProcessDefinitions();
+        // Who moves a queued process from a tool call (05_cex4): the judge item of its gate or decision, else an agent's turn.
+        const moverOf = (itemId: string): ProcessMover => {
+            const caller = currentQueueItemId();
+            return caller && queue?.getById(itemId)?.processProgress?.judge?.item === caller ? 'judge' : 'agent';
+        };
         return {
             caller: () => {
                 const id = currentQueueItemId();
@@ -261,8 +267,8 @@ export function liveTodoProcessModeDeps(): TodoProcessModeDeps | undefined {
                 return i ? { status: i.status, ...(i.processHold ? { hold: `${i.processHold.kind}: ${i.processHold.text}` } : {}) } : undefined;
             },
             definition: (id) => liveProcessDefinitions().get(id),
-            setState: (itemId, change) => queue ? queue.setProcessItemState(itemId, change) : { ok: false, reason: 'the queue is not running' },
-            decide: (itemId, choice) => queue ? queue.decideProcessItem(itemId, choice) : { ok: false, reason: 'the queue is not running' },
+            setState: (itemId, change) => queue ? queue.setProcessItemState(itemId, change, moverOf(itemId)) : { ok: false, reason: 'the queue is not running' },
+            decide: (itemId, choice) => queue ? queue.decideProcessItem(itemId, choice, moverOf(itemId)) : { ok: false, reason: 'the queue is not running' },
             abort: (itemId) => queue ? queue.abortProcessItem(itemId) : { ok: false, reason: 'the queue is not running' },
         };
     } catch {

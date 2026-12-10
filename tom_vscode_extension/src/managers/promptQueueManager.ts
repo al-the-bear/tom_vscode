@@ -197,7 +197,7 @@ import { isWindowAlive } from '../utils/windowHeartbeat';
 import { currentQueueItemId, onUserWaitsChanged, queueItemsWaitingForUser, runAsQueueItem, type UserWaitKind } from '../services/userWaits';
 import { queueInsertIndex } from '../utils/queuePositionRule';
 import { isAskLiveHere, openAskContinuationPrompt, sendOpenAskChatContinuation, openAskRecordToYaml, parseOpenAskRecord, runOpenAskTool, setOpenAskStore, shouldRestoreOpenAsk, type OpenAskRecord, type OpenAskTool } from '../services/openAskRecord';
-import { AskUserRegistry } from '../services/askUserRegistry';
+import { ASK_OWNER_ENDED_NOTE, AskUserRegistry } from '../services/askUserRegistry';
 import { QUESTION_CLOSED_BY_RESEND, QUESTION_CLOSED_BY_SKIP, QUESTION_CLOSED_BY_STOP, RESEND_AFTER_RESTART_NOTE, RESEND_INTERRUPTED_NOTE } from '../utils/pendingQuestion';
 import { backgroundWaitFromYaml, backgroundWaitToYaml, validLimit, type BackgroundWaitControl, type BackgroundWaitState } from '../utils/backgroundWait';
 import { WAIT_RESUME_NOTE, waitForFromYaml, waitForToYaml, type WaitForState } from '../utils/waitFor';
@@ -255,6 +255,13 @@ import { queueItemDraft } from '../utils/notificationDrafts';
 import { DEFAULT_RUN_SESSION, canonicalSessionName, isRunDefaultSession } from '../utils/runSessions';
 import { InvalidWorkTypeError, checkWorkTypePin, startWithWorkType, workTypeOfItem, type WorkTypePinCheck, type WorkTypeStartItem } from '../services/workTypeStart';
 import { erasePromptTodoOf, liveWorkTypePinPorts, liveWorkTypeStartPorts } from '../tools/workTypeStartLive';
+import { processAskChoice, processAskInput, type ProcessAskInput } from '../services/processAsk';
+import type { ProcessMover } from '../utils/processItem';
+
+/** How a process item's automatic ask runs: the item and the tomAi_askUser input; answers the ask's answer text. */
+export type ProcessAskRunner = (item: QueuedPrompt, input: ProcessAskInput) => Promise<string>;
+/** How long an automatic ask that could not open waits before it is opened again. */
+const PROCESS_ASK_RETRY_MS = 30_000;
 import { itemWorkTypeLine, type ItemWorkType } from '../utils/workTypeItems';
 import { promptInputBlock } from '../utils/processItem';
 import { WORK_TYPE_NONE } from '../utils/workType';
@@ -2756,7 +2763,7 @@ export class PromptQueueManager {
                 logQueue(`Process item ${id} removed: its process on ${removing.process.todo} ${entry}`);
             } catch (err) { logQueueError(`aborting the removed process item ${id}`, err); }
         }
-        if (removing?.process) { this._erasePromptTodo(removing); }
+        if (removing?.process) { this._erasePromptTodo(removing); this._closeProcessAsk(removing, 'The process item was removed.'); }
         const removingAutoSend = removing ? this._autoSendFor(removing) : false;
         const effect = computeRemovalEffect(this._items, id, removingAutoSend);
         this._items = effect.items;
@@ -7941,7 +7948,9 @@ export class PromptQueueManager {
 
     private _processService?: QueuedProcessService;
     private _processJudgeHook?: (item: QueuedPrompt, position: string, choices: string[]) => Promise<string | undefined>;
-    private _processDecisionAsker?: (item: QueuedPrompt) => void;
+    private _processAskRunner?: ProcessAskRunner;
+    /** The process items whose automatic ask is open in this window. */
+    private readonly _processAsksOpen = new Set<string>();
 
     /** The process item's service: over the live ports unless one was set (a test). */
     get processService(): QueuedProcessService {
@@ -7962,14 +7971,73 @@ export class PromptQueueManager {
         return () => { if (this._processJudgeHook === hook) { this._processJudgeHook = undefined; } };
     }
 
-    /** Install what shows a process item's open decision to the user (the decision dialog); it answers through decideProcessItem. */
-    setProcessDecisionAsker(asker: ((item: QueuedPrompt) => void) | undefined): () => void {
-        this._processDecisionAsker = asker;
-        // The decisions held over a reload are shown again.
+    /**
+     * Install how a held process item's automatic ask runs (05_cex4, services/processAsk.ts): a tomAi_askUser ask for
+     * the item, its answer the decision. The asks held over a reload are opened again (a live other window keeps its
+     * own).
+     */
+    setProcessAskRunner(runner: ProcessAskRunner | undefined): () => void {
+        this._processAskRunner = runner;
         for (const held of this._items.filter((i) => i.status === 'todo-blocked' && i.processHold?.kind === 'ask-user')) {
-            try { asker?.(held); } catch (err) { logQueueError(`the decision of process item ${held.id}`, err); }
+            this._openProcessAsk(held, true);
         }
-        return () => { if (this._processDecisionAsker === asker) { this._processDecisionAsker = undefined; } };
+        return () => { if (this._processAskRunner === runner) { this._processAskRunner = undefined; } };
+    }
+
+    /**
+     * Open the automatic ask of process item `item` held for the user (05_cex4): its decision's options as choices,
+     * recorded on the item (`openAsk`, kind `process-ask`) until it is answered. A click on an option takes it, moved
+     * by `user`; an answer without an option asks again; an ask that could not open (another ask open in the run, the
+     * window going down) is tried again later, its record kept for a reload.
+     */
+    private _openProcessAsk(item: QueuedPrompt, restore = false): void {
+        const runner = this._processAskRunner;
+        if (!runner || !item.process || this._processAsksOpen.has(item.id)) { return; }
+        const own = getWindowStatusWindowId();
+        if (restore && item.openAsk?.tool === 'process-ask' && !shouldRestoreOpenAsk(item.openAsk, own, liveWindowIdSet())) { return; }
+        const decision = this.processService.decisionOptions(item, this.activeQuestId() ?? '');
+        if (!decision) { return; }
+        const input = processAskInput({ id: item.id, process: item.process }, decision);
+        item.openAsk = { tool: 'process-ask', input: JSON.parse(JSON.stringify(input)) as Record<string, unknown>, windowId: own, startedAt: new Date().toISOString() };
+        this._processAsksOpen.add(item.id);
+        this.persist();
+        this._onDidChange.fire();
+        logQueue(`Process item ${item.id}: asks you — ${decision.message} (${decision.options.map((o) => o.label).join(' | ')})`);
+        const stillHeld = (): QueuedPrompt | undefined => {
+            const live = this._items.find((i) => i.id === item.id);
+            return live && live.status === 'todo-blocked' && live.processHold?.kind === 'ask-user' ? live : undefined;
+        };
+        void runAsQueueItem(item.id, () => runner(item, input), itemRun(item)).then((answer) => {
+            this._processAsksOpen.delete(item.id);
+            const live = stillHeld();
+            if (!live) { return; }
+            const choice = processAskChoice(input, decision, answer);
+            if (choice) {
+                delete live.openAsk;
+                const result = this.decideProcessItem(live.id, choice, 'user');
+                if (!result.ok) { logQueue(`Process item ${live.id}: the answer "${choice}" was not taken — ${result.reason}`); setTimeout(() => this._openProcessAsk(live), 0); }
+                return;
+            }
+            // Not opened (another ask of the run, an error) or closed by the window going down: later, or after the reload.
+            if (/^askUser error/.test(answer) || answer === ASK_OWNER_ENDED_NOTE || /cancelled before the user answered/.test(answer)) {
+                logQueue(`Process item ${live.id}: its ask did not get an answer (${answer.slice(0, 120)}) — asked again later`);
+                setTimeout(() => { if (stillHeld()) { this._openProcessAsk(live); } }, PROCESS_ASK_RETRY_MS);
+                return;
+            }
+            logQueue(`Process item ${live.id}: the answer named no option — asked again`);
+            this._openProcessAsk(live);
+        }, (err: unknown) => {
+            this._processAsksOpen.delete(item.id);
+            logQueueError(`the ask of process item ${item.id}`, err);
+        });
+    }
+
+    /** Close the automatic ask of `item` (decided elsewhere, aborted, removed). */
+    private _closeProcessAsk(item: QueuedPrompt, why: string): void {
+        if (item.openAsk?.tool === 'process-ask') { delete item.openAsk; }
+        if (this._processAsksOpen.delete(item.id)) {
+            try { AskUserRegistry.instance.cancelForQueueItem(item.id, why); } catch { /* nothing open */ }
+        }
     }
 
     /** Whether queue item `id` is still open (not sent, not in error, not gone). */
@@ -8019,9 +8087,7 @@ export class PromptQueueManager {
         logQueue(`Process item ${item.id} held — ${hold.kind}: ${hold.text}`);
         this.persist();
         this._onDidChange.fire();
-        if (hold.kind === 'ask-user' && this._processDecisionAsker) {
-            try { this._processDecisionAsker(item); } catch (err) { logQueueError(`the decision of process item ${item.id}`, err); }
-        }
+        if (hold.kind === 'ask-user') { this._openProcessAsk(item); }
     }
 
     /** A process item finished or was aborted: the items it held (run-busy, a step's parent) are looked at again. */
@@ -8337,18 +8403,20 @@ export class PromptQueueManager {
      * judge through tomAi_setProcessState): `choice` an option's label or kind (`confirm` for a user step). The
      * item is released and goes on.
      */
-    decideProcessItem(id: string, choice: string): { ok: true; position: string } | { ok: false; reason: string } {
+    decideProcessItem(id: string, choice: string, by: ProcessMover = 'user'): { ok: true; position: string } | { ok: false; reason: string } {
         const item = this._items.find((i) => i.id === id);
         if (!item?.process) { return { ok: false, reason: `no process item ${id}` }; }
-        const result = this.processService.decide(item, this.activeQuestId() ?? '', choice);
+        const result = this.processService.decide(item, this.activeQuestId() ?? '', choice, by);
         if (!result.ok) { return result; }
+        // Decided elsewhere (the judge, an agent, another ask): the open ask closes.
+        this._closeProcessAsk(item, `The decision was taken (${choice}, by ${by}).`);
         if (item.status === 'todo-blocked') {
             item.status = 'pending';
             delete item.blockedOn;
         }
         delete item.processHold;
-        this._recordProcess(item, { kind: 'decision', text: `${choice} — now at ${result.position}` });
-        logQueue(`Process item ${id}: decided "${choice}" — now at ${result.position}`);
+        this._recordProcess(item, { kind: 'decision', text: `${choice} — now at ${result.position} (by ${by})` });
+        logQueue(`Process item ${id}: decided "${choice}" by ${by} — now at ${result.position}`);
         this.persist();
         this._onDidChange.fire();
         if (this._autoSendFor(item)) { setTimeout(() => { void this.sendNext(); }, 0); }
@@ -8366,6 +8434,7 @@ export class PromptQueueManager {
         if (item.status === 'sending') { this._cancelActiveDispatch(item); }
         const entry = this.processService.abort(item, this.activeQuestId() ?? '');
         this._erasePromptTodo(item);
+        this._closeProcessAsk(item, 'The process item was aborted.');
         this._restoreProcessSettings(item, 'aborted');
         item.status = 'sent';
         item.awaitingAnswer = false;
@@ -8381,11 +8450,12 @@ export class PromptQueueManager {
     }
 
     /** Move process item `id`'s running level by hand (tomAi_setProcessState from its prompt or a child's); a held item is released. */
-    setProcessItemState(id: string, change: ProcessChange): { ok: true; state: ProcessState } | { ok: false; reason: string } {
+    setProcessItemState(id: string, change: ProcessChange, by: ProcessMover = 'agent'): { ok: true; state: ProcessState } | { ok: false; reason: string } {
         const item = this._items.find((i) => i.id === id);
         if (!item?.process) { return { ok: false, reason: `no process item ${id}` }; }
-        const result = this.processService.setState(item, this.activeQuestId() ?? '', change);
+        const result = this.processService.setState(item, this.activeQuestId() ?? '', change, by);
         if (!result.ok) { return result; }
+        this._closeProcessAsk(item, `The process was moved (by ${by}).`);
         if (item.status === 'todo-blocked') { item.status = 'pending'; delete item.blockedOn; }
         logQueue(`Process item ${id}: state set by hand`);
         this.persist();
@@ -9173,7 +9243,8 @@ export class PromptQueueManager {
     /** The ask returned: its record goes. */
     _clearOpenAsk(itemId: string): void {
         const item = this._items.find((i) => i.id === itemId);
-        if (!item?.openAsk) { return; }
+        // A process item's automatic ask keeps its record until its decision is taken (05_cex4).
+        if (!item?.openAsk || item.openAsk.tool === 'process-ask') { return; }
         delete item.openAsk;
         this.persist();
     }
@@ -9226,12 +9297,13 @@ export class PromptQueueManager {
     private async _restoreOpenAsk(id: string): Promise<void> {
         const item = this._items.find((i) => i.id === id);
         const record = item?.openAsk;
-        if (!item || !record || (item.status !== 'sending' && item.status !== CHAT_STATUS) || this._restoringAsks.has(id)) { return; }
+        if (!item || !record || record.tool === 'process-ask' || (item.status !== 'sending' && item.status !== CHAT_STATUS) || this._restoringAsks.has(id)) { return; }
         const chat = item.status === CHAT_STATUS;
+        const tool: OpenAskTool = record.tool;
         this._restoringAsks.add(id);
         const epoch = this._epochOf(item);
         try {
-            const run = runAsQueueItem(item.id, () => runOpenAskTool(record.tool, record.input) ?? Promise.reject(new Error('the ask tools are not installed')), itemRun(item));
+            const run = runAsQueueItem(item.id, () => runOpenAskTool(tool, record.input) ?? Promise.reject(new Error('the ask tools are not installed')), itemRun(item));
             const answer = await run;
             const live = this._items.find((i) => i.id === id);
             if (!live || live.status !== (chat ? CHAT_STATUS : 'sending') || dispatchWasSuperseded(epoch, this._epochOf(live))) {

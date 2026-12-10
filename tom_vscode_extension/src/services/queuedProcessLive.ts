@@ -14,7 +14,8 @@ import type { ProcessDefinition } from '../utils/processDefinition';
 import type { TodoProcessEntry } from '../utils/todoReleaseModel';
 import { QueuedProcessService, type ProcessTodoRecord, type QueuedProcessPorts } from './queuedProcessService';
 import { buildProcessTree, type ProcessTreeView, type TreeTodo } from '../utils/processTreeView';
-import type { QueuedPrompt } from '../managers/promptQueueManager';
+import type { ProcessAskRunner, QueuedPrompt } from '../managers/promptQueueManager';
+import { runOpenAskTool } from './openAskRecord';
 import { findPromptTodo, isPromptTodoId, writePromptTodoEntries } from '../utils/promptTodos';
 import { sessionTodoFile } from './sessionTodoFiles';
 import { sessionsWithStorage } from './sessionStorage';
@@ -152,25 +153,12 @@ export function liveQueuedProcessService(): QueuedProcessService {
 }
 
 /**
- * Show a held process item's open decision (a gate, a decision step, a user step to confirm): its options as buttons
- * of a notification; the one picked is taken (PromptQueueManager.decideProcessItem). Dismissed, the item stays held —
- * the decision is taken later through tomAi_setProcessState {todoId, decide} or the next time it is shown.
+ * How a held process item's automatic ask runs (05_cex4, services/processAsk.ts): the live tomAi_askUser call with
+ * the ask's input, run for the item (the queue manager sets the item and its run around it). Answers its answer text;
+ * an error text when the ask tools are not installed (the queue tries again later).
  */
-export async function askProcessItemDecision(itemId: string): Promise<void> {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const vscode = require('vscode') as typeof import('vscode');
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const queue = (require('../managers/promptQueueManager') as typeof import('../managers/promptQueueManager')).PromptQueueManager.instance;
-    const item = queue.getById(itemId);
-    if (!item?.process) { return; }
-    const options = queue.processService.decisionOptions(item, WsPaths.getWorkspaceQuestId() || '');
-    if (!options) { return; }
-    const picked = await vscode.window.showInformationMessage(`${item.process.todo} (${item.process.id}): ${options.message}`, ...options.options.map((o) => o.label));
-    if (!picked) { return; }
-    const option = options.options.find((o) => o.label === picked);
-    const result = queue.decideProcessItem(itemId, option?.kind === 'confirm' ? 'confirm' : picked);
-    if (!result.ok) { void vscode.window.showWarningMessage(`The decision was not taken: ${result.reason}`); }
-}
+export const liveProcessAskRunner: ProcessAskRunner = (_item, input) =>
+    runOpenAskTool('tomAi_askUser', input as unknown as Record<string, unknown>) ?? Promise.resolve('askUser error: the ask tools are not installed');
 
 /** The todo whose members (`comprised_of`, `phases`) name `<quest>/<id>`, in any quest that is read; `<quest>/<id>`. */
 function liveParentOf(ref: string): string | undefined {

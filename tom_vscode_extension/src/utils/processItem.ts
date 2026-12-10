@@ -344,6 +344,9 @@ export function entryStack(entry: TodoProcessEntry | undefined): StoredPosition 
 }
 
 /** One move recorded in an entry's `history`: when, by whom, and how many moves the history keeps. */
+/** Who moved a queued process (05_cex4): the agent's turn, the judge, the user (the deputies come with 07_cex4). */
+export type ProcessMover = 'agent' | 'judge' | 'user';
+
 export interface EntryMove {
     at: string;
     by?: string;

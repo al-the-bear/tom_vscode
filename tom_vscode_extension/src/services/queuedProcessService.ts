@@ -33,7 +33,7 @@ import type { GroupWalkOrder, WalkMember } from '../utils/todoWalkOrder';
 import type { TodoProcessEntry } from '../utils/todoReleaseModel';
 import {
     entryOf, entryStack, entryWith, openChildren, failedChildren, processItemRefusal, processTodoOf, runBusyBy, withEntry, withoutEntry,
-    type ProcessChild, type ProcessHold, type ProcessItemTodo, type ProcessProgress, type QueuedProcess,
+    type EntryMove, type ProcessChild, type ProcessHold, type ProcessItemTodo, type ProcessMover, type ProcessProgress, type QueuedProcess,
 } from '../utils/processItem';
 
 /** A todo as the service reads it (a pointer resolved to its record). */
@@ -367,7 +367,8 @@ export class QueuedProcessService {
         const stack = entryStack(todo?.entry);
         if (!todo || !todo.entry || !stack) { return { ok: false, reason: 'the todo\'s process entry is gone' }; }
         if (stack.queuedBy !== item.id) { return { ok: false, reason: `the process is driven by ${stack.queuedBy ? `the item ${stack.queuedBy}` : 'nobody'} now` }; }
-        this.ports.writeEntries(todo.record.quest, todo.record.id, withEntry(todo.record.entries, entryWith(todo.entry, action.levels, item.id)));
+        // The runner's move after an answer: the agent's turn made it.
+        this.ports.writeEntries(todo.record.quest, todo.record.id, withEntry(todo.record.entries, entryWith(todo.entry, action.levels, item.id, this._move('agent'))));
         const progress = item.processProgress ?? emptyProgress();
         const before = stack.levels;
         let levels = [...progress.levels];
@@ -450,6 +451,11 @@ export class QueuedProcessService {
     }
 
     /** The choices of the decision the item waits at (a gate, a decision, a nested end), or the user step to confirm. */
+    /** A move of the process now, made by `by` (recorded in the entry's history, 05_cex4). */
+    private _move(by: ProcessMover): EntryMove {
+        return { at: this.ports.now().toISOString(), by };
+    }
+
     decisionOptions(item: ProcessQueueItem, quest: string): { message: string; detail: string; options: ProcessDecisionOption[] } | undefined {
         const todo = this._todo(item, quest);
         const stack = entryStack(todo?.entry);
@@ -468,7 +474,7 @@ export class QueuedProcessService {
      * Take a decision for the item's process: an option by its label or kind (`confirm` for a user step). The entry
      * moves; the item's hold is lifted. Refused when nothing is to decide or the option is unknown.
      */
-    decide(item: ProcessQueueItem, quest: string, choice: string): { ok: true; position: string } | { ok: false; reason: string } {
+    decide(item: ProcessQueueItem, quest: string, choice: string, by: ProcessMover = 'user'): { ok: true; position: string } | { ok: false; reason: string } {
         const todo = this._todo(item, quest);
         const stack = entryStack(todo?.entry);
         if (!todo?.entry || !stack) { return { ok: false, reason: 'the todo\'s process entry is gone' }; }
@@ -489,7 +495,7 @@ export class QueuedProcessService {
         }
         if (!target) { return { ok: false, reason: `no way on from ${positionText(def, top)}` }; }
         const levels = [...stack.levels.slice(0, -1), target];
-        this.ports.writeEntries(todo.record.quest, todo.record.id, withEntry(todo.record.entries, entryWith(todo.entry, levels, stack.queuedBy)));
+        this.ports.writeEntries(todo.record.quest, todo.record.id, withEntry(todo.record.entries, entryWith(todo.entry, levels, stack.queuedBy, this._move(by))));
         delete item.processHold;
         return { ok: true, position: positionText(def, target) };
     }
@@ -498,7 +504,7 @@ export class QueuedProcessService {
      * Move the running level of the item's process by hand (tomAi_setProcessState from a prompt of the item or of
      * its child): `change` as the PROCESS machinery applies it. The item keeps driving it.
      */
-    setState(item: ProcessQueueItem, quest: string, change: ProcessChange): { ok: true; state: ProcessState } | { ok: false; reason: string } {
+    setState(item: ProcessQueueItem, quest: string, change: ProcessChange, by: ProcessMover = 'agent'): { ok: true; state: ProcessState } | { ok: false; reason: string } {
         const todo = this._todo(item, quest);
         const stack = entryStack(todo?.entry);
         if (!todo?.entry || !stack) { return { ok: false, reason: 'the todo\'s process entry is gone' }; }
@@ -506,7 +512,7 @@ export class QueuedProcessService {
         const top = stack.levels[stack.levels.length - 1];
         const result = applyProcessChange(top, this.ports.definitions(), change);
         if (!result.ok) { return { ok: false, reason: result.error }; }
-        this.ports.writeEntries(todo.record.quest, todo.record.id, withEntry(todo.record.entries, entryWith(todo.entry, [...stack.levels.slice(0, -1), result.state], stack.queuedBy)));
+        this.ports.writeEntries(todo.record.quest, todo.record.id, withEntry(todo.record.entries, entryWith(todo.entry, [...stack.levels.slice(0, -1), result.state], stack.queuedBy, this._move(by))));
         delete item.processHold;
         return { ok: true, state: result.state };
     }

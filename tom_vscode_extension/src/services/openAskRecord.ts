@@ -29,9 +29,15 @@ import { currentQueueItemId } from './userWaits';
 export const OPEN_ASK_TOOLS = ['tomAi_askUser', 'tomAi_askUserPicker', 'tomAi_askInMdBrowser'] as const;
 export type OpenAskTool = (typeof OPEN_ASK_TOOLS)[number];
 
+/**
+ * The record kinds: an ask tool's call, or a queued process's automatic ask (`process-ask`, services/processAsk.ts),
+ * whose input is a tomAi_askUser input and whose answer is the process item's decision.
+ */
+export type OpenAskKind = OpenAskTool | 'process-ask';
+
 /** An open ask as the queue item keeps it. */
 export interface OpenAskRecord {
-    tool: OpenAskTool;
+    tool: OpenAskKind;
     /** The tool's input, as the turn called it. */
     input: Record<string, unknown>;
     /** The window that shows it (the window-status id); a reload or another window takes it over. */
@@ -134,7 +140,7 @@ function toRecordInput(input: unknown): Record<string, unknown> {
 export function parseOpenAskRecord(raw: unknown): OpenAskRecord | undefined {
     if (!raw || typeof raw !== 'object') { return undefined; }
     const r = raw as Record<string, unknown>;
-    if (!isOpenAskTool(r.tool) || !r.input || typeof r.input !== 'object') { return undefined; }
+    if (!(isOpenAskTool(r.tool) || r.tool === 'process-ask') || !r.input || typeof r.input !== 'object') { return undefined; }
     return {
         tool: r.tool,
         input: r.input as Record<string, unknown>,
@@ -163,7 +169,7 @@ export function describeOpenAsk(record: OpenAskRecord): string {
     const str = (v: unknown): string => (typeof v === 'string' ? v : '');
     const lines: string[] = [];
     if (str(i.title)) { lines.push(`Title: ${str(i.title)}`); }
-    if (record.tool === 'tomAi_askUser') {
+    if (record.tool === 'tomAi_askUser' || record.tool === 'process-ask') {
         const questions = Array.isArray(i.questions) ? i.questions.map(String) : [];
         questions.forEach((q, n) => lines.push(`${n + 1}. ${q}`));
     } else if (record.tool === 'tomAi_askUserPicker') {

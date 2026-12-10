@@ -1403,6 +1403,16 @@ The item shows no prompt text of its own. Under its header it draws the process:
 - **A prompt process** (one step on a todo) lists the groups and candidates it filed.
 - **Folded** (the item's triangle, or Collapse all), only the header and the current path remain.
 
+**It runs on its own.**
+- A process item moves on after each answer, with no Proceed. A process started in the PROCESS view stays manual: Proceed moves it.
+- When it reaches what only you can do, the extension asks you itself, without an agent turn: a gate or decision marked `decidedBy: user`, a decision at its loop cap or without a rule, a user step to confirm.
+- The ask is the same **Waiting for you** ask an agent's `tomAi_askUser` opens. It shows in the Prompt Queue editor on the item, in the user-input panel, the Q&A editor and USER NOTIFICATIONS of every window, and on Telegram, and any of them answers it.
+- Its buttons are the decision's options. Nothing is preselected or written for you, and it offers no hand-over buttons. An answer that picks no option is asked again.
+- The item's lane waits meanwhile, as for any open ask.
+- The ask survives a reload: it is recorded on the item (`open-ask` with the kind `process-ask`), and the window that showed it opens it again. A window that is gone leaves it to another one.
+- A decision taken another way closes the ask: the judge, an agent's `tomAi_setProcessState {todoId, decide}`, or abort.
+- **Who moved it:** every move of a queued process is recorded in the todo's `processes` entry history with who made it: `agent` (the process going on after an answer, or an agent's own move), `judge` (the judge item of an agent-decided gate or decision) or `user` (your answer to the ask).
+
 The PROCESS view lists the processes the queue runs read-only, with **Abort**; RUNS shows each lane's process item, where it stands and its hold.
 
 **Generated wrappers.** A single todo queued with a process that works on a group gets a group around it, filed by the item before its first prompt: `auto_<date code>-<todo id>`, holding just that todo, not reviewed, and the item runs the process on it (`todogroup-pseudo` is `true` and `todogroup-todo-count` `1` for the process's conditions and prompts). A todo that already is in a group is wrapped for that run only; its own group stays as it is. A group queued directly runs as it is, and a process that works on a release phase todo is refused for a plain group or todo: release todos come only from the release tools. The wrapper is completed with its todo and archived with it; removing the item before its first prompt moves the wrapper to the deleted todos, removing it later cancels the wrapper and keeps the todo. A todo that is already done when the item starts ends the item at once, without prompts.
