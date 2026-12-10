@@ -14,6 +14,7 @@
  * vscode-free: the live access is wired in chat-enhancement-tools.ts.
  */
 
+import { choiceOfArgument, choicePin, queuedUnitOf, type ProcessChoice, type ProcessChoiceRefusal, type QueuedUnit } from '../utils/queueProcessChoice';
 import { liveQueueWarning } from '../services/manualQueueGuard';
 import { DEFAULT_RUN, isStandardRun, normalizeRun } from '../utils/processRuns';
 import { parseQueuedProcess, type QueuedProcess } from '../utils/processItem';
@@ -60,8 +61,11 @@ export interface SendItemToQuestInput {
     group?: string;
     /** A control item instead of a prompt (vscimpb187): `{kind, quest?, run?, hard?, text?, title?, channel?, urgency?}`. */
     control?: Record<string, unknown>;
-    /** A process item (04_cex4): `{id, todo, input?}` — the process and the target quest's todo it runs on, in `run`. */
-    process?: Record<string, unknown>;
+    /**
+     * A process item (04_cex4): `{id, todo, input?}` — the process and the target quest's todo it runs on, in `run`. Or a
+     * process id / `none` with `todo`, `group` or a `<prefix>*` repeatCount: the process that runs it (02b_rcy4).
+     */
+    process?: Record<string, unknown> | string;
 }
 
 /** The fields of a prompt item a control item does not take. */
@@ -104,6 +108,8 @@ export interface QuestSendAccess {
     now(): Date;
     /** A todo of `quest` for a TODO / GROUP item; undefined when there is none. Unset: `todo` / `group` are refused. */
     findTodo?(quest: string, id: string): TodoForQueueItem | undefined;
+    /** Why `process` may not run `unit` of `quest` in lane `run` (02b_rcy4); undefined: it may. */
+    processChoiceRefusal?(quest: string, unit: QueuedUnit, run: string, process: string): ProcessChoiceRefusal | undefined;
 }
 
 function err(message: string, extra: Record<string, unknown> = {}): string {
@@ -131,7 +137,7 @@ export async function sendItemToQuestImpl(access: QuestSendAccess, input: SendIt
         }
         // A process item (04_cex4): its prompts come from the process; never in the target's default lane.
         let process: QueuedProcess | undefined;
-        if (input.process !== undefined) {
+        if (input.process !== undefined && typeof input.process !== 'string') {
             process = parseQueuedProcess(input.process);
             if (!process) { return err('`process` is `{id, todo, input?}`: the process id and the target quest\'s todo it runs on.', { code: 'invalidProcess' }); }
             if (input.control !== undefined || input.todo || input.group || (input.repeatCount !== undefined && input.repeatCount !== '')) {
@@ -216,6 +222,22 @@ export async function sendItemToQuestImpl(access: QuestSendAccess, input: SendIt
             if (!spec.ok) { return err(spec.error, { code: kind === 'group' && /no todo group/.test(spec.error) ? 'notAGroup' : 'unknownTodo' }); }
             walk = { repeatCount: spec.repeatCount, todoIdPattern: walk.todoIdPattern ?? spec.todoIdPattern };
         }
+        // The process that runs a todo, a group or a walk there (02b_rcy4): a process id, `none`, unset its work type.
+        const unit = queuedUnitOf(walk.repeatCount);
+        let processChoice: ProcessChoice | undefined;
+        let workType: string | undefined;
+        if (typeof input.process === 'string') {
+            if (!unit) { return err('`process` as a process id (or `none`) goes with `todo`, `group` or a `<prefix>*` repeatCount; a process item is `process: {id, todo}`.', { code: 'invalidProcess' }); }
+            const chosen = choiceOfArgument(input.process);
+            processChoice = chosen.choice;
+            workType = choicePin(chosen.choice, chosen.process);
+            if (chosen.process) {
+                const refusal = access.processChoiceRefusal?.(quest, unit, run ?? DEFAULT_RUN, chosen.process);
+                if (refusal) { return err(`${refusal.error}.`, { code: refusal.code }); }
+            }
+        } else if (unit) {
+            processChoice = 'workType';
+        }
         const dnQuest = input.doneNotificationQuest?.trim() || undefined;
         if (dnQuest && (!/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(dnQuest) || !access.questExists(dnQuest))) {
             return err(`There is no quest "${dnQuest}" for the done notification.`, { code: 'unknownQuest' });
@@ -239,6 +261,8 @@ export async function sendItemToQuestImpl(access: QuestSendAccess, input: SendIt
             ...(run ? { run } : {}),
             ...(walk.repeatCount !== undefined ? { repeatCount: walk.repeatCount } : {}),
             ...(walk.todoIdPattern ? { todoIdPattern: walk.todoIdPattern } : {}),
+            ...(processChoice ? { processChoice } : {}),
+            ...(workType ? { workType } : {}),
             ...(dnQuest ? { doneNotificationQuest: dnQuest } : {}),
             ...(dnRun ? { doneNotificationRun: dnRun } : {}),
             ...(queuedBy ? { queuedBy } : {}),
@@ -353,8 +377,8 @@ export const SEND_ITEM_TO_QUEST_TOOL: SharedToolDefinition<SendItemToQuestInput>
             },
             control: CONTROL_SCHEMA,
             process: {
-                type: 'object',
-                description: 'A process item: runs the process `id` on the target quest\'s todo `todo` (`<quest>/<id>` or an id of the target quest), prompt after prompt, in `run` (required, not `default`: that lane runs no process). No `text`, `control`, `todo`, `group` or `repeatCount` beside it. A process the target refuses (it does not fit the todo, or is unknown there) lands there as an error item.',
+                type: ['object', 'string'],
+                description: 'A process id or `none` with `todo`, `group` or a `<prefix>*` repeatCount: the process that runs it there (unset: its work type; refused as on tomAi_addQueueItem). Or an object, a process item: runs the process `id` on the target quest\'s todo `todo` (`<quest>/<id>` or an id of the target quest), prompt after prompt, in `run` (required, not `default`: that lane runs no process). No `text`, `control`, `todo`, `group` or `repeatCount` beside it. A process the target refuses (it does not fit the todo, or is unknown there) lands there as an error item.',
                 properties: { id: { type: 'string' }, todo: { type: 'string' }, input: { type: 'object' } },
                 required: ['id', 'todo'],
             },

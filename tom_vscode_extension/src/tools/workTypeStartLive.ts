@@ -16,6 +16,10 @@ import { questSessionTodoFiles } from '../services/queuedProcessLive';
 import { sessionTodoFile } from '../services/sessionTodoFiles';
 import { questHistoryRoot } from '../services/trailService';
 import type { WorkTypePinPorts, WorkTypeStartPorts } from '../services/workTypeStart';
+import { processChoiceRefusal, processPickerModel, type ProcessChoiceRefusal, type ProcessPickerModel, type QueuedUnit } from '../utils/queueProcessChoice';
+import { workTypeGroupChain } from '../utils/workTypeItems';
+import { normalizeRun } from '../utils/processRuns';
+import type { TodoProcessEntry } from '../utils/todoReleaseModel';
 
 /** The live ports; `quest` is the window's. */
 export function liveWorkTypeStartPorts(quest: string): WorkTypeStartPorts {
@@ -57,4 +61,40 @@ export function erasePromptTodoOf(process: QueuedProcess | undefined, itemQuest:
     if (!isPromptTodoId(id)) { return false; }
     const found = findPromptTodo(questSessionTodoFiles(quest), id);
     return found ? erasePromptTodo(found.file, id) : false;
+}
+
+/** The picker of `unit` queued into lane `run` of `quest`, built from the live settings, processes and todos. */
+export function liveProcessPickerModel(quest: string, unit: QueuedUnit, run: string): ProcessPickerModel {
+    const ports = liveWorkTypeStartPorts(quest);
+    const lane = normalizeRun(run);
+    const mode = ports.questMode(quest);
+    const runSettings = ports.runWorkType(lane);
+    const raw = unit.kind === 'walk' ? undefined : findTodoById(unit.quest, unit.id);
+    const todo = raw ? {
+        id: raw.id, status: raw.status,
+        ...(raw.group_kind ? { groupKind: raw.group_kind } : {}),
+        processes: (raw.processes ?? []) as TodoProcessEntry[],
+    } : undefined;
+    return processPickerModel({
+        unit,
+        ...(todo ? { todo } : {}),
+        levels: { run: lane, ...(runSettings ? { runSettings } : {}), quest: ports.questWorkType(quest) ?? {} },
+        ctx: {
+            processes: ports.processes(), ...(mode ? { questMode: mode } : {}), laneProcesses: ports.laneProcesses(lane),
+            ...(unit.kind !== 'walk' ? { groupChain: workTypeGroupChain(unit, (q, id) => ports.todo(q, id)) } : {}),
+        },
+    });
+}
+
+/** Why `process` may not run `unit` in lane `run` of `quest`, read from the live todos and settings (utils/queueProcessChoice.ts). */
+export function processChoiceRefusalFor(quest: string, unit: QueuedUnit, run: string, process: string, ownQuest = true): ProcessChoiceRefusal | undefined {
+    // The lane's work type is this window's to read: another quest's release lane refuses every process but none.
+    const model = ownQuest ? liveProcessPickerModel(quest, unit, run) : undefined;
+    const raw = unit.kind === 'walk' ? undefined : findTodoById(unit.quest, unit.id);
+    return processChoiceRefusal({
+        unit, process, run,
+        ...(raw ? { todo: { id: raw.id, status: raw.status, ...(raw.group_kind ? { groupKind: raw.group_kind } : {}), processes: (raw.processes ?? []) as TodoProcessEntry[] } } : {}),
+        ...(model ? { effective: model.workType.value } : {}),
+        processes: liveWorkTypeStartPorts(quest).processes(),
+    });
 }

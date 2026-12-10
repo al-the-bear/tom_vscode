@@ -23,6 +23,7 @@
  * vscode-free (fs and yaml only), so every rule here is tested directly.
  */
 
+import { PROCESS_CHOICES, type ProcessChoice } from './queueProcessChoice';
 import { parseQueuedProcess, type QueuedProcess } from './processItem';
 import { isKeeperItemKind, type KeeperItemKind } from './keeperItems';
 import { validateQueueControl, type QueueControl } from './queueControlItems';
@@ -94,6 +95,9 @@ export interface InboxItem {
     repeatCount?: number | string;
     /** The target quest's todos the item runs (QueuedPrompt.todoIdPattern). */
     todoIdPattern?: string;
+    /** How the process of a queued todo, group or walk was chosen, and its pin (QueuedPrompt.processChoice, workType; 02b_rcy4). */
+    processChoice?: ProcessChoice;
+    workType?: string;
     /** The item is a done notification of an item in the sender's quest (its id there). */
     notificationOf?: string;
     /**
@@ -163,6 +167,8 @@ export function serializeInboxItem(item: InboxItem): string {
     if (item.run) { doc.run = item.run; }
     if (item.repeatCount !== undefined) { doc['repeat-count'] = item.repeatCount; }
     if (item.todoIdPattern) { doc['todo-id-pattern'] = item.todoIdPattern; }
+    if (item.processChoice) { doc['process-choice'] = item.processChoice; }
+    if (item.workType) { doc['work-type'] = item.workType; }
     if (item.notificationOf) { doc['notification-of'] = item.notificationOf; }
     if (item.doneNotificationQuest) { doc['done-notification-quest'] = item.doneNotificationQuest; }
     if (item.doneNotificationRun) { doc['done-notification-run'] = item.doneNotificationRun; }
@@ -215,6 +221,8 @@ export function parseInboxItem(content: string): ParsedInboxItem {
     const repeatCount = r['repeat-count'];
     if (typeof repeatCount === 'number' && Number.isInteger(repeatCount) && repeatCount > 0) { item.repeatCount = repeatCount; } else if (str(repeatCount)) { item.repeatCount = str(repeatCount); }
     if (str(r['todo-id-pattern'])) { item.todoIdPattern = str(r['todo-id-pattern']); }
+    if (PROCESS_CHOICES.includes(str(r['process-choice']) as ProcessChoice)) { item.processChoice = str(r['process-choice']) as ProcessChoice; }
+    if (str(r['work-type'])) { item.workType = str(r['work-type']); }
     if (str(r['notification-of'])) { item.notificationOf = str(r['notification-of']); }
     if (str(r['done-notification-quest'])) { item.doneNotificationQuest = str(r['done-notification-quest']); }
     if (str(r['done-notification-run'])) { item.doneNotificationRun = str(r['done-notification-run']); }
@@ -382,6 +390,8 @@ export interface InboxConversion {
         /** A todo walk (`<prefix>*`) or a plain repeat count. */
         repeatCount?: number | string;
         todoIdPattern?: string;
+        processChoice?: ProcessChoice;
+        workType?: string;
         notificationOf?: string;
         queuedBy?: QueuedBy;
         process?: QueuedProcess;
@@ -428,6 +438,8 @@ export function planInboxConversion(item: InboxItem, ctx: InboxConversionContext
         ...(item.run ? { run: item.run } : {}),
         ...(item.repeatCount !== undefined ? { repeatCount: item.repeatCount } : {}),
         ...(item.todoIdPattern ? { todoIdPattern: item.todoIdPattern } : {}),
+        ...(item.processChoice ? { processChoice: item.processChoice } : {}),
+        ...(item.workType ? { workType: item.workType } : {}),
         ...(item.notificationOf ? { notificationOf: item.notificationOf } : {}),
         ...(item.position === 'next' ? { queueNext: true as const } : {}),
         ...(item.position === 'top' ? { queueTop: true as const } : {}),

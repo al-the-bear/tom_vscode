@@ -258,6 +258,9 @@ import { erasePromptTodoOf, liveWorkTypePinPorts, liveWorkTypeStartPorts } from 
 import { itemWorkTypeLine, type ItemWorkType } from '../utils/workTypeItems';
 import { promptInputBlock } from '../utils/processItem';
 import { WORK_TYPE_NONE } from '../utils/workType';
+import { PROCESS_CHOICES, choiceOfPin, walkProcessLine, walkTodoProcess, type ProcessChoice } from '../utils/queueProcessChoice';
+import { resolveWorkType } from '../utils/workType';
+import { workTypeGroupChain } from '../utils/workTypeItems';
 import { isKeeperItemKind, type KeeperItemKind } from '../utils/keeperItems';
 import { dismissQueueHoldNotices, emitRunPaused, emitRunResumed, type HoldingItem } from '../services/userNotificationEmitter';
 
@@ -854,6 +857,12 @@ export interface QueuedPrompt {
      * (the run follows a user-led process). Set once: a resend does not look it up again. Persisted as `work-type-applied`.
      */
     workTypeApplied?: string;
+    /**
+     * How the process of a queued todo, group or `<prefix>*` walk was chosen (02b_rcy4, utils/queueProcessChoice.ts):
+     * `none`, `workType` (looked up when it runs) or `explicit` (the process in `workType`). A walk with a choice starts
+     * the process on each walked todo in turn. Persisted as `process-choice`.
+     */
+    processChoice?: ProcessChoice;
     /** What a process item has done (prompts per level, the answer in flight, a loop's progress). Persisted as `process-progress`. */
     processProgress?: ProcessProgress;
     /** Why a process item is held (shown in its header). Persisted as `process-hold`. */
@@ -2458,6 +2467,8 @@ export class PromptQueueManager {
         workType?: string;
         /** A chat panel Send routed through the queue (QueuedPrompt.workTypeCategory). */
         workTypeCategory?: 'chatPrompt';
+        /** How the process of a queued todo, group or walk was chosen (QueuedPrompt.processChoice). */
+        processChoice?: ProcessChoice;
         /** An item of the informed session (QueuedPrompt.keeperKind). */
         keeperKind?: KeeperItemKind;
         /** A judge item of the marker named (QueuedPrompt.gateJudge). */
@@ -2582,6 +2593,7 @@ export class PromptQueueManager {
             ...(opts.message ? { message: true } : {}),
             ...(opts.workType && opts.workType.trim() ? { workType: opts.workType.trim() } : {}),
             ...(opts.workTypeCategory === 'chatPrompt' ? { workTypeCategory: 'chatPrompt' as const } : {}),
+            ...(opts.processChoice && PROCESS_CHOICES.includes(opts.processChoice) ? { processChoice: opts.processChoice } : {}),
         };
         if (item.process) {
             // A process item (04_cex4): its text comes from the process; the default lane runs none, and the process must fit its todo.
@@ -7761,6 +7773,10 @@ export class PromptQueueManager {
         const iterationTodo = plan.mode === 'todo' && this.claimQuestTodo(item, plan.todo)
             ? plan.todo
             : undefined;
+        // A walk queued with a process (02b_rcy4): the process starts on the todo it reached, as a process item run
+        // before the walk goes on; the todo is not sent as the walk's prompt.
+        const walkProcess = iterationTodo ? this._walkTodoProcess(item, iterationTodo.id) : undefined;
+        if (iterationTodo && walkProcess) { return this._startWalkTodoProcess(item, iterationTodo, walkProcess); }
         const hasMainToSend = plan.mode === 'counter' || iterationTodo !== undefined;
         if (isTodoIteration && !hasMainToSend && mainSentCount === 0) {
             // Nothing ever went out. Silence here looks like a dropped prompt,
@@ -8055,6 +8071,57 @@ export class PromptQueueManager {
         }
         this.persist();
         this._onDidChange.fire();
+    }
+
+    /** The process a walk queued with a process starts on todo `todoId` (utils/queueProcessChoice.ts); undefined: none. */
+    private _walkTodoProcess(item: QueuedPrompt, todoId: string): string | undefined {
+        if (!item.processChoice || item.processChoice === 'none') { return undefined; }
+        // A running process's own walks run as they are (05_cex3: their process is already running).
+        if (item.processRun || item.processChild || item.processItem) { return undefined; }
+        const quest = this.activeQuestId() ?? '';
+        return walkTodoProcess(item, () => {
+            const ports = liveWorkTypeStartPorts(quest);
+            const run = itemRun(item);
+            const mode = ports.questMode(quest);
+            const runSettings = ports.runWorkType(run);
+            return resolveWorkType({ run, ...(runSettings ? { runSettings } : {}), quest: ports.questWorkType(quest) ?? {} }, 'todo', {
+                processes: ports.processes(), ...(mode ? { questMode: mode } : {}), laneProcesses: ports.laneProcesses(run),
+                groupChain: workTypeGroupChain({ quest, id: todoId }, (q, id) => ports.todo(q, id)),
+            });
+        });
+    }
+
+    /**
+     * Start `process` on the todo a walk reached (02b_rcy4): a process item on it is queued directly in front of the
+     * walk, which steps back to pending with the todo counted and goes on after it. The todo stays in-progress (the
+     * walk's claim is handed to the process); a process that cannot start on it stops the walk with an error.
+     */
+    private async _startWalkTodoProcess(item: QueuedPrompt, todo: { id: string; index: number }, process: string): Promise<DispatchOutcome> {
+        const quest = this.activeQuestId() ?? '';
+        item.repeatIndex = todo.index;
+        item.repeatTodoId = todo.id;
+        // The claim goes to the process: its settle (answer, on_done, chat variables) is not the walk's.
+        item.todoClaim = undefined;
+        this._restoreTodoChatVariables(item);
+        let child: QueuedPrompt;
+        try {
+            child = await this.enqueue({
+                originalText: '', process: { id: process, todo: `${quest}/${todo.id}` }, run: itemRun(item), runIsExplicit: true,
+                deferSend: true, initialStatus: 'pending', transport: item.transport, anthropicProfileId: item.anthropicProfileId, anthropicConfigId: item.anthropicConfigId,
+                ...(item.role ? { role: item.role } : {}),
+            });
+        } catch (err) {
+            throw new InvalidWorkTypeError(`The walk ${String(item.repeatCount)} cannot start ${process} on ${todo.id}: ${(err as Error).message}`);
+        }
+        this._items = orderForBetween(this._items, item, child);
+        item.status = 'pending';
+        item.awaitingAnswer = false;
+        item.inFlightRepetition = undefined;
+        logQueue(`MP dispatch: walk ${item.id} starts ${process} on ${todo.id} (process item ${child.id}); it goes on after it`);
+        this.persist();
+        this._onDidChange.fire();
+        setTimeout(() => { void this.sendNext(); }, 0);
+        return 'paused';
     }
 
     /** Erase the prompt todo of a process item that finished or was removed (utils/promptTodos.ts). */
@@ -8703,12 +8770,16 @@ export class PromptQueueManager {
      * clears it. False when the item cannot change it (missing, or past
      * pending); the caller checks the name (utils/roleNames.ts roleRefusal).
      */
-    /** Set or clear ('') the work type pin of a staged or pending item that has not started (05_cex3); the value is checked by the caller. */
-    updateItemWorkType(id: string, pin: string | undefined): boolean {
+    /**
+     * Set or clear ('') the work type pin of a staged or pending item that has not started (05_cex3); the value is
+     * checked by the caller. A todo, group or walk keeps the choice it stands for (02b_rcy4): `choice`, else the pin's.
+     */
+    updateItemWorkType(id: string, pin: string | undefined, choice?: ProcessChoice): boolean {
         const item = this._items.find(i => i.id === id);
         if (!item || !this.canChangeSession(item.status) || item.process || item.workTypeApplied) { return false; }
         const next = pin && pin.trim() ? pin.trim() : undefined;
         if (next) { item.workType = next; } else { delete item.workType; }
+        if (choice || item.processChoice) { item.processChoice = choice ?? choiceOfPin(next); }
         this.persist();
         this._onDidChange.fire();
         return true;
@@ -8737,6 +8808,9 @@ export class PromptQueueManager {
 
     /** `work type: X (source)` for an item that has not started; '' when none applies. */
     workTypeLineOf(item: QueuedPrompt): string {
+        // A walk queued with a process (02b_rcy4): the process each walked todo starts.
+        const walkLine = walkProcessLine(item);
+        if (walkLine !== undefined) { return item.workTypeApplied || item.process ? '' : walkLine; }
         const w = this.itemWorkTypeOf(item);
         return w ? itemWorkTypeLine(w) : '';
     }
@@ -9383,6 +9457,7 @@ export class PromptQueueManager {
                 ...(typeof main['work-type'] === 'string' && main['work-type'].trim() ? { workType: main['work-type'].trim() } : {}),
                 ...(main['work-type-category'] === 'chatPrompt' ? { workTypeCategory: 'chatPrompt' as const } : {}),
                 ...(typeof main['work-type-applied'] === 'string' && main['work-type-applied'] ? { workTypeApplied: main['work-type-applied'] } : {}),
+                ...(PROCESS_CHOICES.includes(main['process-choice'] as ProcessChoice) ? { processChoice: main['process-choice'] as ProcessChoice } : {}),
                 ...(parseProcessProgress(main['process-progress']) ? { processProgress: parseProcessProgress(main['process-progress']) } : {}),
                 ...(parseProcessHold(main['process-hold']) ? { processHold: parseProcessHold(main['process-hold']) } : {}),
                 ...(parseProcessChild(main['process-child']) ? { processChild: parseProcessChild(main['process-child']) } : {}),
@@ -9564,6 +9639,8 @@ export class PromptQueueManager {
             ...(item.process ? { process: { ...item.process } } : {}),
             // eslint-disable-next-line @typescript-eslint/naming-convention -- the entry file's YAML keys
             ...(item.workType ? { 'work-type': item.workType } : {}), ...(item.workTypeCategory ? { 'work-type-category': item.workTypeCategory } : {}), ...(item.workTypeApplied ? { 'work-type-applied': item.workTypeApplied } : {}),
+            // eslint-disable-next-line @typescript-eslint/naming-convention -- the entry file's YAML key
+            ...(item.processChoice ? { 'process-choice': item.processChoice } : {}),
             ...(item.processProgress ? { 'process-progress': JSON.parse(JSON.stringify(item.processProgress)) as Record<string, unknown> } : {}),
             ...(item.processHold ? { 'process-hold': { ...item.processHold } } : {}),
             ...(item.processChild ? { 'process-child': { ...item.processChild } } : {}),

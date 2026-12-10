@@ -23,6 +23,8 @@ import { WsPaths } from '../utils/workspacePaths';
 import { listRoleNames } from '../utils/roleNames';
 import * as vscode from 'vscode';
 import { handleWorkTypeMessage, pickItemWorkTypePin, workTypeLinesFor } from './workTypeLineHost';
+import { liveProcessPickerModel, processChoiceRefusalFor, rememberWorkType, showProcessPicker } from './queueProcessPicker';
+import { queuedUnitOf } from '../utils/queueProcessChoice';
 import { questShortDescription, windowWorkspaceQuests } from '../services/aiWorkspaceLive';
 import { PromptQueueManager, QueuedPrompt, applyTemplateWrapping } from '../managers/promptQueueManager';
 import * as questTodo from '../managers/questTodoManager';
@@ -546,6 +548,23 @@ async function handleMessageUnsafe(msg: any): Promise<void> {
           const qm = PromptQueueManager.instance;
           const item = qm.getById(String(msg.id ?? ''));
           if (!item) { return; }
+          // A todo, group or walk (02b_rcy4): the process picker of the queue flow — none, the work type, a process.
+          const unit = queuedUnitOf(item.repeatCount);
+          const quest = WsPaths.getWorkspaceQuestId() || '';
+          if (unit && quest) {
+            const run = item.run || 'default';
+            const what = unit.kind === 'walk' ? `the walk over ${unit.prefix}*` : `${unit.kind} ${unit.id}`;
+            const pick = await showProcessPicker(liveProcessPickerModel(quest, unit, run), `Item ${item.id}: which process runs ${what}?`);
+            if (!pick) { return; }
+            if (pick.process) {
+              const refusal = processChoiceRefusalFor(quest, unit, run, pick.process);
+              if (refusal) { void vscode.window.showWarningMessage(`Not changed: ${refusal.error}`); return; }
+            }
+            rememberWorkType(unit, pick);
+            if (!qm.updateItemWorkType(item.id, pick.pin ?? '', pick.choice)) { void vscode.window.showInformationMessage('The process of an item that has started stays as it is.'); }
+            sendState();
+            return;
+          }
           const pin = await pickItemWorkTypePin(item);
           if (pin === undefined) { return; }
           if (pin) {

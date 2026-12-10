@@ -886,10 +886,11 @@ function buildDefaultStub(record: (method: string, args: unknown[]) => void, opt
             createQuickPick: (): Record<string, unknown> => {
                 const accept = new EventEmitter<void>();
                 const hide = new EventEmitter<void>();
+                const button = new EventEmitter<{ item: unknown; button: unknown }>();
                 const qp: Record<string, unknown> = {
                     items: [], selectedItems: [], activeItems: [], value: '', title: undefined, placeholder: undefined,
                     canSelectMany: false, matchOnDescription: false, ignoreFocusOut: false, visible: false,
-                    onDidAccept: accept.event, onDidHide: hide.event,
+                    onDidAccept: accept.event, onDidHide: hide.event, onDidTriggerItemButton: button.event,
                     onDidChangeValue: new EventEmitter<string>().event,
                     onDidChangeSelection: new EventEmitter<unknown>().event,
                     onDidChangeActive: new EventEmitter<unknown>().event,
@@ -898,6 +899,8 @@ function buildDefaultStub(record: (method: string, args: unknown[]) => void, opt
                     dispose: (): void => { if (qp.visible) { qp.visible = false; hide.fire(); } },
                     /** Test helper: select these items (default the first) and press Enter. */
                     __accept: (picked?: unknown[]): void => { qp.selectedItems = picked ?? (qp.items as unknown[]).slice(0, 1); accept.fire(); },
+                    /** Test helper: press the first button of `item`. */
+                    __button: (item: { buttons?: unknown[] }): void => { button.fire({ item, button: item.buttons?.[0] }); },
                 };
                 return qp;
             },
@@ -1002,6 +1005,9 @@ function buildDefaultStub(record: (method: string, args: unknown[]) => void, opt
         StatusBarAlignment: { Left: 1, Right: 2 },
         // vscode.ThemeColor: a theme colour by id (a status-bar item's background).
         ThemeColor: class { constructor(public readonly id: string) {} },
+        // vscode.ThemeIcon and QuickPickItemKind: a QuickPick's icons and its separators.
+        ThemeIcon: class { constructor(public readonly id: string) {} },
+        QuickPickItemKind: { Separator: -1, Default: 0 },
         InputBoxValidationSeverity: { Info: 1, Warning: 2, Error: 3 },
         TaskScope: { Global: 1, Workspace: 2 },
         // vscode.SymbolKind, a numeric enum with its reverse mapping (SymbolKind[11] === 'Function').

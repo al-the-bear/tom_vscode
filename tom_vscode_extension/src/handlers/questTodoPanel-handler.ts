@@ -65,7 +65,7 @@ import type { InboxItem } from '../utils/questInbox';
 import { todoDoneNotificationTemplate } from '../utils/todoDoneNotification';
 import { queuedByOfItem, type QueuedBy } from '../utils/queuedBy';
 import { runDefaultSession } from '../utils/runSessions';
-import { DEFAULT_RUN } from '../utils/processRuns';
+import { DEFAULT_RUN, normalizeRun } from '../utils/processRuns';
 import { questTrailFolder } from '../utils/questPaths.js';
 import { busySessionWarning } from './sendToChatState.js';
 import { planSessionSwitch, type SessionSwitchPlan } from '../utils/sessionSwitch';
@@ -87,6 +87,8 @@ import { groupPromptDirs } from '../services/groupPromptDirs';
 import { readGroupPrompts } from '../services/groupPromptStore';
 import { composeGroupPrompt, effectiveGroupDefault, groupPromptChoices, type GroupPromptChoice } from '../utils/groupPrompts';
 import { TODO_ITEM_TEXT, isGroupTodo, todoQueueItemSpec } from '../utils/todoQueueItems';
+import { queuedUnitOf, type ProcessChoice, type QueuedUnit } from '../utils/queueProcessChoice';
+import { liveProcessPickerModel, processChoiceRefusalFor, rememberWorkType, showProcessPicker, type QueueProcessPick } from './queueProcessPicker';
 import { showMultilineInput } from './textInput-handler';
 
 // Module-level state
@@ -572,6 +574,9 @@ interface TodoQueueEntry {
     todoIdPattern: string;
     /** The todo's own profile (vscimpb174): the item runs with it. */
     anthropicProfileId?: string;
+    /** The process picked for a todo, group or walk (02b_rcy4): how it was chosen, and its pin. */
+    processChoice?: ProcessChoice;
+    workType?: string;
 }
 
 /**
@@ -641,6 +646,8 @@ async function deliverTodoQueueEntries(target: TodoQueueTarget, entries: TodoQue
             ...(e.repeatCount !== undefined ? { repeatCount: e.repeatCount } : {}),
             ...(e.todoIdPattern ? { todoIdPattern: e.todoIdPattern } : {}),
             ...(e.anthropicProfileId ? { anthropicProfileId: e.anthropicProfileId } : {}),
+            ...(e.processChoice ? { processChoice: e.processChoice } : {}),
+            ...(e.workType ? { workType: e.workType } : {}),
             run: target.run,
             ...(freshSession ? { session: freshSession, temporarySession: true } : target.session ? { session: target.session } : {}),
             ...(again ? { allowDuplicateTodo: true } : {}),
@@ -668,6 +675,46 @@ async function deliverTodoQueueEntries(target: TodoQueueTarget, entries: TodoQue
     return { added, ...(held ? { held } : {}) };
 }
 
+/** The process step's picker and check (02b_rcy4); tests answer them with {@link __setProcessPickForTests}. */
+let _processPick = (quest: string, unit: QueuedUnit, run: string, title: string): Promise<QueueProcessPick | undefined> =>
+    showProcessPicker(liveProcessPickerModel(quest, unit, run), title);
+let _processRefusal = (quest: string, unit: QueuedUnit, run: string, process: string) => processChoiceRefusalFor(quest, unit, run, process);
+
+/** Tests: answer the process step of the queue flow (the picker, and the refusal check, none by default). */
+// eslint-disable-next-line @typescript-eslint/naming-convention -- a test seam, named like __setTodoTargetPickForTests
+export function __setProcessPickForTests(
+    pick: (quest: string, unit: QueuedUnit, run: string, title: string) => Promise<QueueProcessPick | undefined>,
+    refusal: typeof _processRefusal = () => undefined,
+): void {
+    _processPick = pick;
+    _processRefusal = refusal;
+}
+
+/**
+ * The process picker for each todo, group or walk entry queued into a lane of this window's quest (02b_rcy4,
+ * handlers/queueProcessPicker.ts): its choice and pin on the entry; *Remember* writes the todo's `work_type`. Not
+ * asked for another quest (its window looks the work type up when the item starts), the `default` lane (it runs no
+ * process) or a plain prompt. Undefined when a picker was dismissed: nothing is queued.
+ */
+async function pickEntryProcesses(target: TodoQueueTarget, entries: TodoQueueEntry[]): Promise<TodoQueueEntry[] | undefined> {
+    const run = normalizeRun(target.run || DEFAULT_RUN);
+    if (target.quest !== _windowQuest() || run === DEFAULT_RUN) { return entries; }
+    const out: TodoQueueEntry[] = [];
+    for (const e of entries) {
+        const unit = queuedUnitOf(e.repeatCount);
+        if (!unit) { out.push(e); continue; }
+        const what = unit.kind === 'walk' ? `the walk over ${unit.prefix}*` : `${unit.kind} ${unit.id}`;
+        const pick = await _processPick(target.quest, unit, run, `Queue ${what} into lane ${run} — which process runs it?`);
+        if (!pick) { return undefined; }
+        const refusal = pick.process ? _processRefusal(target.quest, unit, run, pick.process) : undefined;
+        if (refusal) { void vscode.window.showWarningMessage(`Not queued: ${refusal.error}.`); return undefined; }
+        const remembered = rememberWorkType(unit, pick);
+        if (remembered) { void vscode.window.setStatusBarMessage(`$(save) ${what}: work_type ${remembered} remembered`, 5000); }
+        out.push({ ...e, processChoice: pick.choice, ...(pick.pin ? { workType: pick.pin } : {}) });
+    }
+    return out;
+}
+
 /** Queue entries with the flow and confirm where they went; answers the target, none when cancelled. */
 async function queueTodoEntriesWithFlow(instance: string, todoQuest: string | undefined, what: string, entries: TodoQueueEntry[], mustBeQuest?: string): Promise<TodoQueueTarget | undefined> {
     const target = await pickTodoQueueTarget(instance, todoQuest, what);
@@ -676,7 +723,10 @@ async function queueTodoEntriesWithFlow(instance: string, todoQuest: string | un
         void vscode.window.showWarningMessage(`${what} walks the todos of quest ${mustBeQuest}: queue it into ${mustBeQuest}, not ${target.quest}.`);
         return undefined;
     }
-    const result = await deliverTodoQueueEntries(target, entries);
+    // The process that runs a todo, a group or a walk queued into this window's lane (02b_rcy4).
+    const picked = await pickEntryProcesses(target, entries);
+    if (!picked) { return undefined; }
+    const result = await deliverTodoQueueEntries(target, picked);
     if (result.error) {
         void vscode.window.showWarningMessage(`Prompt queue: ${result.error}`);
     } else if (result.held) {

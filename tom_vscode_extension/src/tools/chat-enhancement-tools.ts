@@ -731,7 +731,7 @@ const projectItem = (item: object): QueueItemSnapshot => {
     return line ? { ...projected, workTypeLine: line } : projected;
 };
 
-const livePromptQueueAccess: PromptQueueAccess = {
+export const livePromptQueueAccess: PromptQueueAccess = {
     items(): QueueItemSnapshot[] {
         // Synchronous getter — read the manager once at module load and
         // proxy. Using a `Promise.resolve` here would break the interface;
@@ -829,9 +829,18 @@ const livePromptQueueAccess: PromptQueueAccess = {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         return (require('../managers/promptQueueManager.js') as typeof import('../managers/promptQueueManager')).PromptQueueManager.instance.checkWorkTypePin(item, pin, 'agent');
     },
-    updateItemWorkType(id, pin) {
+    updateItemWorkType(id, pin, choice) {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
-        return (require('../managers/promptQueueManager.js') as typeof import('../managers/promptQueueManager')).PromptQueueManager.instance.updateItemWorkType(id, pin);
+        return (require('../managers/promptQueueManager.js') as typeof import('../managers/promptQueueManager')).PromptQueueManager.instance.updateItemWorkType(id, pin, choice);
+    },
+    processChoiceRefusal(unit, run, process) {
+        const quest = WsPaths.getWorkspaceQuestId() || '';
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        return (require('./workTypeStartLive.js') as typeof import('./workTypeStartLive')).processChoiceRefusalFor(quest, unit, run, process);
+    },
+    windowRun() {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        return (require('../managers/processStateStore.js') as typeof import('../managers/processStateStore')).ProcessStateStore.instance?.currentRun ?? 'default';
     },
     updateItemRole(id, role) {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -973,6 +982,10 @@ export const liveQuestSendAccess: QuestSendAccess = {
     callerQueuedBy: liveCallerQueuedBy,
     currentQuest: () => WsPaths.getWorkspaceQuestId() || undefined,
     findTodo: (quest, id) => questTodo.findTodoById(quest, id),
+    processChoiceRefusal: (quest, unit, run, process) => {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        return (require('./workTypeStartLive.js') as typeof import('./workTypeStartLive')).processChoiceRefusalFor(quest, unit, run, process, false);
+    },
     currentRun: () => {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         const { ProcessStateStore } = require('../managers/processStateStore') as typeof import('../managers/processStateStore');

@@ -97,7 +97,7 @@ import { ProcessStateStore } from '../../managers/processStateStore.js';
 import { PromptQueueManager } from '../../managers/promptQueueManager.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../handler_shared.js';
-import { __setTodoTargetPickForTests, handleQuestTodoMessage, setQuestTodoContext } from '../questTodoPanel-handler.js';
+import { __setProcessPickForTests, __setTodoTargetPickForTests, handleQuestTodoMessage, setQuestTodoContext } from '../questTodoPanel-handler.js';
 import * as router from '../sendToChatRouter.js';
 import { createSession, readSession } from '../../services/agentSdkSessionStore.js';
 import { sessionsFolder } from '../sessionPicker.js';
@@ -150,6 +150,13 @@ const originalSend = router.runAnthropicSend;
 // The picks: each call recorded, answered by the next scripted answer (an item's value, by label start or index).
 const picks: Array<{ title: string; items: Array<TodoPickItem<unknown>> }> = [];
 let answers: Array<string | number | undefined> = [];
+// The process step of the queue flow (02b_rcy4): each call recorded, answered with the next scripted pick, else the work type.
+const processPicks: Array<{ unit: Json; run: string }> = [];
+let processAnswers: Json[] = [];
+__setProcessPickForTests(async (_quest, unit, run) => {
+    processPicks.push({ unit, run });
+    return processAnswers.length ? processAnswers.shift() : { choice: 'workType', remember: false };
+});
 __setTodoTargetPickForTests(async (items, title) => {
     picks.push({ title, items: items as Array<TodoPickItem<unknown>> });
     const a = answers.shift();
@@ -297,8 +304,10 @@ describe('the todo panel\'s queue-target flow', () => {
     test('QF-5: TODO / GROUP items, the walk, the stack', async () => {
         const { webview } = view();
         enqueued.length = 0;
+        processPicks.length = 0;
         answers = ['q1', 'default', '$(list-ordered) Run default (default@default)'];
         await send(webview, { type: 'qtQueueAsTodoItem', todoId: 'a1' });
+        assert.equal(processPicks.length, 0, 'the default lane runs no process: the process is not asked');
         assert.deepEqual([enqueued[0].todoIdPattern, enqueued[0].transport, enqueued[0].run, enqueued[0].session, enqueued[0].template], ['a1', 'anthropic', 'default', undefined, 'execute-todo'], 'Run default: no session of its own, the run\'s default when it is sent');
         // A TODO item walks its own quest's todos: into another quest it is refused.
         enqueued.length = 0;
@@ -334,9 +343,14 @@ describe('the todo panel\'s queue-target flow', () => {
         };
         try {
             enqueued.length = 0;
+            processPicks.length = 0;
             answers = ['q1', 'r2', 'work@r2'];
+            // The process step (02b_rcy4): asked after the lane, its pick on the walk's item.
+            processAnswers = [{ choice: 'explicit', process: 'todo_x', pin: 'todo_x', remember: false }];
             await send(webview, { type: 'qtQueueGroupPrompt', prefix: 'a' });
             assert.deepEqual([enqueued[0].repeatCount, enqueued[0].run, enqueued[0].session], ['a*', 'r2', 'work@r2']);
+            assert.deepEqual(processPicks, [{ unit: { kind: 'walk', prefix: 'a' }, run: 'r2' }], 'the process asked for the walk in its lane');
+            assert.deepEqual([enqueued[0].processChoice, enqueued[0].workType], ['explicit', 'todo_x']);
             assert.match(infos().at(-1)!, /Queued a walk over a\* with "Default" — quest q1, run r2, session work@r2, at the end of the queue\./);
         } finally { win.createQuickPick = original; }
         // The stack: one target for all.

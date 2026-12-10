@@ -53,6 +53,8 @@ import { liveQueueWarning } from '../services/manualQueueGuard';
 import { controlLabel, controlText, validateQueueControl, type QueueControl } from '../utils/queueControlItems';
 import { deriveQueueItemKind } from '../utils/queueItemKind';
 import type { WorkTypePinCheck } from '../services/workTypeStart';
+import { WORK_TYPE_NONE } from '../utils/workType';
+import { choiceOfArgument, choiceOfPin, queuedUnitOf, type ProcessChoice, type ProcessChoiceRefusal, type QueuedUnit } from '../utils/queueProcessChoice';
 import { parseQueuedProcess, type ProcessHold, type ProcessProgress, type QueuedProcess } from '../utils/processItem';
 import type { QueuedBy } from '../utils/queuedBy';
 import { memberMarkerText, type GroupMemberView } from '../utils/groupItemSelection';
@@ -122,6 +124,8 @@ export interface QueueItemSnapshot {
     processPosition?: string;
     /** The work type pin (05_cex3): a process id or `none`. */
     workType?: string;
+    /** How the process of a queued todo, group or walk was chosen (02b_rcy4). */
+    processChoice?: string;
     /** What the item's start did with its work type: a process, `none` or `skipped`. */
     workTypeApplied?: string;
     /** Until the item starts: `work type: X (source)` (utils/workTypeItems.ts itemWorkTypeLine). */
@@ -203,7 +207,7 @@ export const QUEUE_ITEM_SNAPSHOT_FIELDS = [
     'answerText', 'lastDispatched', 'warning', 'error', 'outOfBudget', 'budgetFallback', 'doneNotificationPrompt', 'doneNotificationDisabled', 'doneNotificationQuest', 'doneNotificationRun', 'doneNotificationPosted', 'notificationOf', 'from', 'todoIdPattern',
     'queuedBy', 'yieldAfterIteration', 'waitingFor', 'processItem', 'itemKind', 'groupSelection', 'iterationProfile', 'control', 'processMove',
     'keeperKind', 'sendGate', 'process', 'processProgress', 'processHold', 'processChild', 'processPosition',
-    'workType', 'workTypeApplied', 'workTypeLine',
+    'workType', 'workTypeApplied', 'workTypeLine', 'processChoice',
 ] as const satisfies readonly (keyof QueueItemSnapshot)[];
 
 type UnprojectedSnapshotField = Exclude<keyof QueueItemSnapshot, (typeof QUEUE_ITEM_SNAPSHOT_FIELDS)[number]>;
@@ -227,6 +231,8 @@ export interface EnqueueInput {
     originalText: string;
     /** The work type pin (05_cex3): a process id or `none`, checked by the caller. */
     workType?: string;
+    /** How the process of a queued todo, group or walk was chosen (02b_rcy4). */
+    processChoice?: ProcessChoice;
     /** A process item (04_cex4): the process and its todo; refused in the `default` lane and when it does not fit. */
     process?: QueuedProcess;
     /** A control item (vscimpb187): checked by validateQueueControl. */
@@ -316,8 +322,12 @@ export interface PromptQueueAccess {
      * user's picker. Unset: `workType` is refused.
      */
     checkWorkTypePin?(item: { repeatCount?: number | string; run?: string; prePrompts?: readonly unknown[]; followUps?: readonly unknown[] }, pin: string): Promise<WorkTypePinCheck>;
-    /** Set or clear ('') a staged or pending item's pin; false when the item cannot change. */
-    updateItemWorkType?(id: string, pin: string): boolean;
+    /** Set or clear ('') a staged or pending item's pin (and its process choice); false when the item cannot change. */
+    updateItemWorkType?(id: string, pin: string, choice?: ProcessChoice): boolean;
+    /** Why `process` may not run `unit` in lane `run` (02b_rcy4: input, a release lane's lock, another lane); undefined: it may. */
+    processChoiceRefusal?(unit: QueuedUnit, run: string, process: string): ProcessChoiceRefusal | undefined;
+    /** This window's run (the lane an item without `run` goes to). */
+    windowRun?(): string;
     remove(id: string): void;
     setStatus(id: string, status: 'staged' | 'pending'): boolean;
 
@@ -545,7 +555,7 @@ export interface AddQueueItemInput {
      * prompt after prompt; `input` for a prompt process. Not in the `default` lane; no text, `todo`, `group`,
      * `repeatCount`, pre-prompts or follow-ups beside it.
      */
-    process?: { id?: unknown; todo?: unknown; input?: unknown };
+    process?: { id?: unknown; todo?: unknown; input?: unknown } | string;
     /** The todos it runs (marked as queued in the todo panel); a `<prefix>*` repeatCount gives it when omitted. */
     todoIdPattern?: string;
     /** Queue it although an item with the same todo id pattern is staged, pending or sending. */
@@ -659,8 +669,9 @@ export async function addQueueItemImpl(access: PromptQueueAccess, input: AddQueu
             });
             return ok({ id: item.id, status: item.status, control: checked.control, label: controlLabel(checked.control), queueLength: access.items().length });
         }
-        // A process item (04_cex4): runs a process on a todo; its prompts come from the process.
-        if (input.process !== undefined) {
+        // A process item (04_cex4): runs a process on a todo; its prompts come from the process. (A process id string
+        // goes with `todo`, `group` or a `<prefix>*` walk: the process that runs it, 02b_rcy4, below.)
+        if (input.process !== undefined && typeof input.process !== 'string') {
             const process = parseQueuedProcess(input.process);
             if (!process) { return err('`process` is `{id, todo, input?}`: the process id and the todo it runs on.', { code: 'invalidProcess' }); }
             if (input.todo?.trim() || input.group?.trim() || (input.repeatCount !== undefined && input.repeatCount !== '') || input.prePrompts?.length || input.followUps?.length) {
@@ -745,6 +756,33 @@ export async function addQueueItemImpl(access: PromptQueueAccess, input: AddQueu
             }
         }
         let workType: { value: string; proposal?: string } | undefined;
+        // The process that runs a todo, a group or a walk (02b_rcy4): a process id, `none`, unset the work type.
+        const unit = queuedUnitOf(input.repeatCount);
+        let processChoice: ProcessChoice | undefined;
+        if (typeof input.process === 'string') {
+            if (!unit) { return err('`process` as a process id (or `none`) goes with `todo`, `group` or a `<prefix>*` repeatCount; a process item is `process: {id, todo}`.', { code: 'invalidProcess' }); }
+            if (input.workType !== undefined && input.workType.trim()) { return err('Give `process` or `workType`, not both: `process` is the process of the todo, group or walk.', { code: 'invalidProcess' }); }
+            const chosen = choiceOfArgument(input.process);
+            processChoice = chosen.choice;
+            if (chosen.process) {
+                const refusal = access.processChoiceRefusal?.(unit, run ?? queuedBy?.run ?? access.windowRun?.() ?? DEFAULT_RUN, chosen.process);
+                if (refusal) { return err(`${refusal.error}.`, { code: refusal.code }); }
+                // An agent's process for a todo or a group that differs from its work type is a proposal (05_cex3): the user picks.
+                if (unit.kind !== 'walk' && access.checkWorkTypePin) {
+                    const pin = await access.checkWorkTypePin({ repeatCount: input.repeatCount, run: run ?? queuedBy?.run }, chosen.process);
+                    if (!pin.ok) { return err(pin.error, { code: pin.code, ...(pin.fitting ? { fitting: pin.fitting } : {}) }); }
+                    workType = { value: pin.value, ...(pin.asked ? { proposal: pin.proposal } : {}) };
+                    processChoice = choiceOfPin(pin.value);
+                } else {
+                    workType = { value: chosen.process };
+                }
+            } else if (chosen.choice === 'none') {
+                workType = { value: WORK_TYPE_NONE };
+            }
+        } else if (unit && input.processItem !== true && !(input.workType !== undefined && input.workType.trim())) {
+            // Unset: the work type, looked up when it runs (a walk: each walked todo's, when it reaches it).
+            processChoice = 'workType';
+        }
         if (input.workType !== undefined && input.workType.trim()) {
             if (!access.checkWorkTypePin) { return err('`workType` is not available here.', { code: 'invalidWorkType' }); }
             const pin = await access.checkWorkTypePin({ repeatCount: input.repeatCount, run: run ?? queuedBy?.run, prePrompts: input.prePrompts, followUps: input.followUps }, input.workType);
@@ -753,6 +791,7 @@ export async function addQueueItemImpl(access: PromptQueueAccess, input: AddQueu
         }
         const item = await access.enqueue({
             ...(workType ? { workType: workType.value } : {}),
+            ...(processChoice ? { processChoice } : {}),
             ...(queuedBy ? { queuedBy } : {}),
             ...(run ? { run } : {}),
             ...(input.doneNotificationQuest?.trim() ? { doneNotificationQuest: input.doneNotificationQuest.trim() } : {}),
@@ -795,6 +834,7 @@ export async function addQueueItemImpl(access: PromptQueueAccess, input: AddQueu
             prePromptCount: item.prePrompts?.length ?? 0,
             followUpCount: item.followUps?.length ?? 0,
             ...(workType ? { workType: workType.value, ...(workType.proposal !== undefined ? { workTypeProposal: workType.proposal, workTypeDecidedBy: 'user' } : {}) } : {}),
+            ...(processChoice ? { processChoice } : {}),
             ...queuedItemWarning(access, item),
         });
     } catch (e) {
@@ -863,8 +903,8 @@ export const ADD_QUEUE_ITEM_TOOL: SharedToolDefinition<AddQueueItemInput> = {
             todo: { type: 'string', description: 'A TODO item: one todo of the window\'s quest, run like a walk iteration — its record appended, claimed (in-progress) when sent, its completion checked with `walkContinuations`. Refused for an unknown todo; not with `repeatCount`.' },
             group: { type: 'string', description: 'A GROUP item: a group todo (status `group`, `comprised_of`) of the window\'s quest; it walks the members of this quest in `comprised_of` order, one per iteration, by the walk\'s rules (open, not blocked, not the user\'s, decisions answered). Refused for an unknown todo or one that is no group.' },
             process: {
-                type: 'object',
-                description: 'A process item: runs the process `id` on the todo `todo` (`<quest>/<id>` or an id of this quest), prompt after prompt, moving the todo\'s `processes` entry (marked `queuedBy` with the item) until it ends, holds or asks. `input` `{kind, text?, issue?}` for a prompt process. Refused in the `default` lane (it runs no process), for a process whose input does not fit the todo (`processRefused`), and beside `todo`, `group`, `repeatCount`, pre-prompts or follow-ups (`invalidProcess`). No `text`.',
+                type: ['object', 'string'],
+                description: 'A process id or `none` with `todo`, `group` or a `<prefix>*` repeatCount: the process that runs it (unset: the work type, looked up when it runs; a walk starts it on each walked todo when it reaches it); refused: `processInputMismatch`, `workTypeLocked` (a release lane), `processInOtherLane`, `defaultLaneNoProcess`. Or an object, a process item: runs the process `id` on the todo `todo` (`<quest>/<id>` or an id of this quest), prompt after prompt, moving the todo\'s `processes` entry (marked `queuedBy` with the item) until it ends, holds or asks. `input` `{kind, text?, issue?}` for a prompt process. Refused in the `default` lane (it runs no process), for a process whose input does not fit the todo (`processRefused`), and beside `todo`, `group`, `repeatCount`, pre-prompts or follow-ups (`invalidProcess`). No `text`.',
                 properties: {
                     id: { type: 'string' },
                     todo: { type: 'string' },
@@ -1184,6 +1224,8 @@ export interface UpdateQueueItemInput {
     groupSelection?: string[];
     /** The work type pin (05_cex3): a process id or `none`; '' removes it. */
     workType?: string;
+    /** The process of a todo, group or walk item (02b_rcy4): a process id, `none`, '' the work type. */
+    process?: string;
 }
 
 export async function updateQueueItemImpl(access: PromptQueueAccess, input: UpdateQueueItemInput): Promise<string> {
@@ -1272,6 +1314,32 @@ export async function updateQueueItemImpl(access: PromptQueueAccess, input: Upda
             }
         }
         let workTypeProposal: string | undefined;
+        // The process of a todo, group or walk item (02b_rcy4): a process id, `none`, '' back to the work type.
+        if (input.process !== undefined) {
+            const current = access.getById(input.queueItemId)!;
+            const unit = queuedUnitOf(current.repeatCount);
+            if (!unit) { return err(`Queue item "${input.queueItemId}" queues no todo, group or <prefix>* walk: \`process\` names the process of one.`, { code: 'invalidProcess' }); }
+            if (input.workType !== undefined) { return err('Give `process` or `workType`, not both.', { code: 'invalidProcess' }); }
+            if (!access.updateItemWorkType) { return err('`process` is not available here.', { code: 'invalidProcess' }); }
+            const chosen = choiceOfArgument(input.process);
+            let pin = chosen.choice === 'none' ? WORK_TYPE_NONE : '';
+            let choice = chosen.choice;
+            if (chosen.process) {
+                const refusal = access.processChoiceRefusal?.(unit, current.run ?? access.windowRun?.() ?? DEFAULT_RUN, chosen.process);
+                if (refusal) { return err(`${refusal.error}.`, { code: refusal.code }); }
+                pin = chosen.process;
+                if (unit.kind !== 'walk' && access.checkWorkTypePin) {
+                    const checked = await access.checkWorkTypePin(current, chosen.process);
+                    if (!checked.ok) { return err(checked.error, { code: checked.code, ...(checked.fitting ? { fitting: checked.fitting } : {}) }); }
+                    if (checked.asked) { workTypeProposal = checked.proposal; }
+                    pin = checked.value;
+                    choice = choiceOfPin(checked.value);
+                }
+            }
+            if (!access.updateItemWorkType(input.queueItemId, pin, choice)) {
+                return err(`The process of queue item "${input.queueItemId}" cannot be changed (only staged or pending items that have not started).`);
+            }
+        }
         if (input.workType !== undefined) {
             if (!access.updateItemWorkType) { return err('`workType` is not available here.', { code: 'invalidWorkType' }); }
             let value = input.workType.trim();
@@ -1301,6 +1369,7 @@ export async function updateQueueItemImpl(access: PromptQueueAccess, input: Upda
         const updated = access.getById(input.queueItemId);
         return ok({
             ...(letNextGoFirst ? { letNextGoFirst } : {}),
+            ...(input.process !== undefined ? { process: updated?.workType ?? null, processChoice: updated?.processChoice ?? null, ...(workTypeProposal !== undefined && input.workType === undefined ? { processProposal: workTypeProposal, processDecidedBy: 'user' } : {}) } : {}),
             ...(input.workType !== undefined ? { workType: updated?.workType ?? null, ...(workTypeProposal !== undefined ? { workTypeProposal, workTypeDecidedBy: 'user' } : {}) } : {}),
             ...(input.groupSelection !== undefined ? { members: (access.groupMembers?.(input.queueItemId) ?? []).map((m) => ({ id: m.id, marker: memberMarkerText(m) })) } : {}),
             id: input.queueItemId,
@@ -1366,6 +1435,7 @@ export const UPDATE_QUEUE_ITEM_TOOL: SharedToolDefinition<UpdateQueueItemInput> 
             letNextGoFirst: { type: 'boolean', description: 'An iteration item lets the next pending item of its lane go first (a sending one after its running iteration); false cancels it.' },
             groupSelection: { type: 'array', items: { type: 'string' }, description: 'A GROUP item (or a `<prefix>*` walk): the member (todo) ids its walk sends, in the walk\'s order; the others still to come are not sent.' },
             workType: { type: 'string', description: `${WORK_TYPE_PIN_DOC} '' removes it.` },
+            process: { type: 'string', description: 'The process of a todo, group or <prefix>* walk item: a process id, `none`, \'\' for the work type (looked up when it runs); checked as on tomAi_addQueueItem; only staged or pending items that have not started.' },
         },
     },
     execute: async () => '{"ok":false,"error":"execute() must be installed by tool-executors.ts"}',

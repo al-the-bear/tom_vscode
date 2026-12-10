@@ -202,6 +202,9 @@ export interface QueuePromptYaml {
     // The work type pin, a chat Send's category, what the start did (05_cex3).
     // eslint-disable-next-line @typescript-eslint/naming-convention -- the entry file's YAML keys
     'work-type'?: string; 'work-type-category'?: string; 'work-type-applied'?: string;
+    /** How a queued todo, group or walk's process was chosen (02b_rcy4). */
+    // eslint-disable-next-line @typescript-eslint/naming-convention -- the entry file's YAML key
+    'process-choice'?: string;
     /** What a process item has done: status, prompts, levels, the answer in flight, loops, judge. */
     'process-progress'?: unknown;
     /** Why a process item is held: `{kind, text, since}`. */

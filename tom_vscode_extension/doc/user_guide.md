@@ -1269,6 +1269,28 @@ Each queued prompt tracks:
 - **Follow-ups**: Sent after receiving the main answer
 - **Repeat settings**: `repeatCount`, `repeatIndex`, `repeatPrefix`, `repeatSuffix`
 - **Work type pin** (`work-type`): a process id or `none` the item runs with instead of the work type it would look up
+- **Process choice** (`process-choice`): for a queued todo, group or `<prefix>*` walk, how its process was chosen — `none`, `workType` or `explicit` (the process in the pin)
+
+### The process picker when queuing a todo, a group or a walk
+
+Queuing a todo, a group or a `<prefix>*` walk into a lane of the window's quest asks which process runs it, after the lane is picked. This covers the todo panel's and the todo editor's Queue buttons, a group's queue button and *Queue Group Prompt*.
+
+- **The choices:**
+  - *none*: a plain prompt item, as before;
+  - **the work type**: preselected, with its value and where it comes from: the todo's own `work_type`, else the nearest group up its chain that sets one, else the lane's work type, else the quest's;
+  - *continue* a process already in progress on the todo in that lane: preselected over the work type;
+  - any process whose input fits, listed under its category: todo processes and group processes for a todo (a group process runs on a generated wrapper), group processes for a group, release-todo processes for a release phase todo.
+- **The save button** beside an entry picks it and **remembers it as the todo's work type**: it writes `work_type` on the todo or group. A walk has no such button.
+- **What the choice does:**
+  - a single todo: the process starts on the todo in the item's lane, or continues when it already runs there. The item then drives it step after step, until a review, a decision or a user step stops it.
+  - a group: the process runs on the group todo; its members run as the group's process runs them.
+  - a walk: when the walk reaches a todo, it starts the process on that todo, as a process item run before the walk goes on, instead of sending the walk's prompt. With the work type, each walked todo's own work type decides, and a todo without one is sent as the walk's prompt.
+- **On the item:** the header chip shows the choice (`[⚒ work type: X (pin)]`, for a walk `process: X on each walked todo (explicit)`). Clicking the chip of a staged or pending item opens the same picker to change it.
+- **Not asked:** for the `default` lane (it runs no process) and for another quest. There the target window looks the work type up when the item starts.
+- **Refused:**
+  - a process whose input does not fit;
+  - a process other than the lane's work type in a release lane;
+  - a process already in progress on the todo in another lane: queue it there.
 
 ### Work type applied at an item's start
 
@@ -1281,7 +1303,7 @@ When an item starts, the queue looks up its **work type** (the process that runs
   - items a running process queues (its prompts, its children, its walks);
   - the extension's own items (control items, process-move markers, the quest keeper's items, done notifications);
   - timers that name their process;
-  - walks (`<prefix>*`, repeat counts above one) and prompts with pre-prompts or follow-ups of their own;
+  - repeat counts above one, walks (`<prefix>*`) — a walk queued with a process starts it on each walked todo instead (see the process picker above) — and prompts with pre-prompts or follow-ups of their own;
   - chat sends shown in the queue;
   - a message run in the between-prompts slot of its lane's running process item;
   - process items;
