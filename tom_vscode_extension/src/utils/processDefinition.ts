@@ -2314,7 +2314,24 @@ function leavable(node: ProcessConditional): boolean {
 }
 
 /**
- * The Leave out moves at `pos`: the phase at its first position, the step
+ * Whether `pos` is its phase's first reachable position: no sub-step entered
+ * beyond the first, and every step before it is a plain step whose `when:`
+ * the extension decides does not hold (with `lookup`) — the position a move
+ * into the phase lands on once {@link passExcluded} passed those steps.
+ * Without a lookup only the phase's first step is.
+ */
+function atPhaseEntry(pos: Position, lookup?: ConditionLookup): boolean {
+    if (pos.substepIndex > 0) { return false; }
+    for (let i = 0; i < pos.stepIndex; i++) {
+        const entry = pos.entries[i];
+        const when = entry.kind === 'step' ? (entry.step as ProcessStep).when : undefined;
+        if (!when || evaluateCondition(when, lookup) !== 'fails') { return false; }
+    }
+    return true;
+}
+
+/**
+ * The Leave out moves at `pos`: the phase at its first reachable position, the step
  * (not a gate) anywhere in it, when they are optional or conditional. The
  * record says who left it out: the agent when it judged the condition
  * (`state.leaveOut`), else the user.
@@ -2328,7 +2345,7 @@ function leaveOutMoves(def: ProcessDefinition, state: ProcessState, here: Proces
         return { reason: node.when ? `left out by the user (runs only when ${conditionText(node.when)})` : 'left out by the user (optional)', by: 'user' };
     };
     const lead = (skipped: ProcessState, next: ProcessState | null): ProcessState => (next ? passExcluded(def, skipped, next, options) : { ...skipped, completed: true });
-    if (pos.stepIndex === 0 && pos.substepIndex <= 0 && leavable(pos.phase)) {
+    if (atPhaseEntry(pos, options.lookup) && leavable(pos.phase)) {
         const skipped = addSkip(base, { phase: pos.phase.id, phaseIteration: here.phaseIteration, ...record('phase', pos.phase), at: now });
         moves.push({ kind: 'leave-out', level: 'phase', label: `Leave out the phase ${nameOf(pos.phase)}`, target: lead(skipped, afterPhase(def, skipped, pos.phase, options.lookup)) });
     }
@@ -2343,14 +2360,14 @@ function leaveOutMoves(def: ProcessDefinition, state: ProcessState, here: Proces
 
 /**
  * What the agent can leave out at `state` (tomAi_setProcessState
- * `leaveOut`): the phase at its first position when its `when:` is for the
+ * `leaveOut`): the phase at its first reachable position when its `when:` is for the
  * agent to judge, else the step when its `when:` is; null when neither.
  */
 export function judgedLevelAt(def: ProcessDefinition | null, state: ProcessState, lookup?: ConditionLookup): { level: 'phase' | 'step'; condition: ProcessCondition; node: ProcessPhase | ProcessStep } | null {
     if (!def || !state.process || state.completed || state.decision) { return null; }
     const pos = positionOf(def, state);
     if (!pos) { return null; }
-    if (pos.stepIndex === 0 && pos.substepIndex <= 0 && pos.phase.when && evaluateCondition(pos.phase.when, lookup) === 'judge') {
+    if (atPhaseEntry(pos, lookup) && pos.phase.when && evaluateCondition(pos.phase.when, lookup) === 'judge') {
         return { level: 'phase', condition: pos.phase.when, node: pos.phase };
     }
     const entry = pos.entries[pos.stepIndex];
@@ -2599,8 +2616,11 @@ function decisionOptions(def: ProcessDefinition, here: ProcessState, pos: Positi
     if (isGate && stepEnds) {
         const gate = pos.phase.gate!;
         const back = gate.onFail && gate.onFail !== gate.id ? findStep(pos.phase, gate.onFail) : undefined;
-        moves.push(back
-            ? { kind: 'gate-failed', label: `Gate failed — back to ${nameOf(back)}`, target: withStep(here, back, reentryIteration(here, pos.phase, back)) }
+        // Back to the `onFail` step, or past it and the steps after it whose `when:` does not hold, as every move.
+        const failed = back ? passExcluded(def, here, withStep(here, back, reentryIteration(here, pos.phase, back)), options) : undefined;
+        const landed = failed && !failed.completed ? findStep(pos.phase, failed.step) : undefined;
+        moves.push(failed
+            ? { kind: 'gate-failed', label: `Gate failed — back to ${nameOf(landed ?? back!)}`, target: failed }
             : { kind: 'gate-failed', label: `Gate failed — run ${nameOf(gate)} again`, target: changeIteration(here, def, 'step', 1) });
     }
     const sub = subs[pos.substepIndex];

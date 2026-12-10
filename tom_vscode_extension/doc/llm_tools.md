@@ -1230,7 +1230,7 @@ Proceed template) and a process-move marker after it; when the queue reaches
 the marker with that prompt and everything it queued done, the state moves on
 (a `tomAi_setProcessState` call removes the marker) — after a gate, a phase's end or a
 repeatable level to the decision after it, where the user decides (Repeat,
-Go on, Gate passed / failed; a failed gate goes to the gate's `onFail` step) —
+Go on, Gate passed / failed; a failed gate goes to the gate's `onFail` step, past it when its `when:` fails) —
 while its other buttons only move the state. `tomAi_getProcessState` reports a
 decision in its context block, and an agent leaves it to the user. A prompt queued by Proceed — and every
 prompt queued while it runs — carries its position, so its role and *Current

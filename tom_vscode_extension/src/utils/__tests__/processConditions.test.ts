@@ -24,6 +24,10 @@
  *         out and marks optional / conditional / left-out steps
  *   PC-9  the PROCESS view's notes (processPanel-handler conditionNotes): the phase's and each step's optional
  *         flag, condition as plain text and how it stands now; none for a gate or a plain step
+ *   PRCO-10 a failed gate whose `onFail` step's condition fails goes on to the next step that runs, recorded
+ *           (tom_specs' G1 on the full path: back to `pi-update`, not to the initial-only `questions`)
+ *   PRCO-11 a phase whose first steps are excluded by their conditions: Leave out the phase and the agent's judge
+ *           are offered at its first reachable step, not at a later one, and at the first step without variables
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- the keys are chat-variable names (`spec-mode`, `custom.spec-mode`) */
@@ -114,6 +118,30 @@ phases:
       - id: draft
     gate:
       id: gate
+`;
+
+
+/** A phase whose first step runs only in the initial development (tom_specs' Phase 1 and its gate G1). */
+const ENTRY = `id: paths
+phases:
+  - id: phase1
+    when:
+      judge: one of its sections is in the impact set
+    steps:
+      - id: questions
+        when:
+          var: release-path
+          equals: initial
+      - id: pi-update
+      - id: review
+    gate:
+      id: g1
+      onFail: questions
+  - id: phase2
+    steps:
+      - id: draft
+    gate:
+      id: g2
 `;
 
 const NOW = '2026-11-10T12:00:00.000Z';
@@ -347,5 +375,38 @@ describe('optional and conditional phases and steps', () => {
             stub.restore();
         }
         /* eslint-enable @typescript-eslint/no-require-imports */
+    });
+
+    test('PRCO-10: a failed gate passes an excluded onFail step', () => {
+        const d = def(ENTRY);
+        const atGate: ProcessState = { ...selectProcess(d), phase: 'phase1', step: 'g1', decision: true };
+        const full = move(decisionAt(d, atGate, vars({ 'release-path': 'full' }))!.options, 'gate-failed');
+        assert.equal(at(full.target), 'phase1/pi-update', 'past questions, which runs only in the initial development');
+        assert.equal(full.label, 'Gate failed — back to pi-update');
+        assert.deepEqual(full.target.skipped?.map((r) => [r.step, r.by]), [['questions', 'condition']]);
+        const initial = move(decisionAt(d, atGate, vars({ 'release-path': 'initial' }))!.options, 'gate-failed');
+        assert.equal(at(initial.target), 'phase1/questions', 'its condition holds: back to it');
+        assert.equal(at(move(decisionAt(d, atGate)!.options, 'gate-failed').target), 'phase1/questions', 'no variables: as written');
+    });
+
+    test('PRCO-11: Leave out the phase at its first reachable step', () => {
+        const d = def(ENTRY);
+        const full = vars({ 'release-path': 'full' });
+        const piUpdate: ProcessState = { ...selectProcess(d), phase: 'phase1', step: 'pi-update' };
+        const out = move(availableMoves(d, piUpdate, full), 'leave-out', 'phase');
+        assert.equal(at(out.target), 'phase2/draft');
+        assert.deepEqual(out.target.skipped?.map((r) => [r.phase, r.step ?? '', r.by]), [['phase1', '', 'user']]);
+        assert.equal(judgedLevelAt(d, piUpdate, full.lookup)?.level, 'phase', 'the agent judges the phase there');
+        // A later step is not the phase's entry; the first step is not reached on the full path.
+        const review: ProcessState = { ...piUpdate, step: 'review' };
+        assert.equal(availableMoves(d, review, full).some((m) => m.kind === 'leave-out' && m.level === 'phase'), false);
+        assert.equal(judgedLevelAt(d, review, full.lookup), null);
+        // In the initial development the phase is entered at questions: pi-update is no longer its entry.
+        const initial = vars({ 'release-path': 'initial' });
+        assert.equal(availableMoves(d, piUpdate, initial).some((m) => m.kind === 'leave-out' && m.level === 'phase'), false);
+        assert.equal(move(availableMoves(d, { ...piUpdate, step: 'questions' }, initial), 'leave-out', 'phase').label, 'Leave out the phase phase1');
+        // Without variables only the first step is the phase's entry.
+        assert.equal(judgedLevelAt(d, piUpdate), null);
+        assert.equal(judgedLevelAt(d, { ...piUpdate, step: 'questions' })?.level, 'phase');
     });
 });
