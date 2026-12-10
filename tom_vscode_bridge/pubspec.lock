@@ -709,10 +709,10 @@ packages:
     dependency: "direct dev"
     description:
       name: tom_d4rt_generator
-      sha256: f4bb2017067a1f492fd581ef41672d6e7249474fc6734b47c149c04a7442b75b
+      sha256: "844cdc99d8ff7c2813e761a2c53f4afb4a1f61445ea296e5eae1065fa7eb308b"
       url: "https://pub.dev"
     source: hosted
-    version: "1.72.1"
+    version: "1.77.0"
   tom_dcli:
     dependency: "direct main"
     description:
