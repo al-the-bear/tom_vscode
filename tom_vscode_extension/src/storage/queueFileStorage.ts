@@ -221,6 +221,9 @@ export interface QueuePromptYaml {
     'process-settings'?: unknown;
     /** A message (02_cex2): run in a process item's between-prompts slot. */
     message?: boolean;
+    /** A message item's payload (07_cex2, utils/agentMessages.ts): kind, from, exchange, group, data, release, body. */
+    // eslint-disable-next-line @typescript-eslint/naming-convention -- the entry file's YAML key
+    'agent-message'?: unknown;
     /** An item of the informed session `default@quest-keeper` (utils/keeperItems.ts). */
     'keeper-kind'?: string;
     /** A judge item: the process-move marker whose gate it decides (QueuedPrompt.gateJudge). */

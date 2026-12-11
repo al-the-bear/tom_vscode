@@ -197,6 +197,7 @@ import { setWindowSubsystemActive, loadAllWindowStates } from '../services/windo
 import { isWindowAlive } from '../utils/windowHeartbeat';
 import { currentQueueItemId, onUserWaitsChanged, queueItemsWaitingForUser, runAsQueueItem, type UserWaitKind } from '../services/userWaits';
 import { queueInsertIndex } from '../utils/queuePositionRule';
+import { agentMessageMetaToYaml, combineEvents, eventItemToJoin, messageChatVariables, messageInLongItemSlot, messagesBetweenIterations, messageText, parseAgentMessageMeta, type AgentMessageMeta } from '../utils/agentMessages';
 import { isAskLiveHere, openAskContinuationPrompt, sendOpenAskChatContinuation, openAskRecordToYaml, parseOpenAskRecord, runOpenAskTool, setOpenAskStore, shouldRestoreOpenAsk, type OpenAskRecord, type OpenAskTool } from '../services/openAskRecord';
 import { ASK_OWNER_ENDED_NOTE, AskUserRegistry } from '../services/askUserRegistry';
 import { QUESTION_CLOSED_BY_RESEND, QUESTION_CLOSED_BY_SKIP, QUESTION_CLOSED_BY_STOP, RESEND_AFTER_RESTART_NOTE, RESEND_INTERRUPTED_NOTE } from '../utils/pendingQuestion';
@@ -904,6 +905,11 @@ export interface QueuedPrompt {
     processSettings?: AppliedProcessSettings;
     /** A message (02_cex2): it runs in a process item's between-prompts slot. Persisted as `message`. */
     message?: boolean;
+    /**
+     * A message item's payload (07_cex2, utils/agentMessages.ts): an exchange's ask / tell / wait, an event or a
+     * reminder; always with `message`. Persisted as `agent-message`.
+     */
+    agentMessage?: AgentMessageMeta;
     /**
      * An item of the informed session `default@quest-keeper` (02_cex4, services/questKeeper.ts): its read-in,
      * a compaction or its re-seed, a what-changed prompt or a heartbeat. The items based on that session wait
@@ -2519,6 +2525,11 @@ export class PromptQueueManager {
         queuedBy?: QueuedBy;
         /** A message (02_cex2): the queue-position rule puts it at the front of its lane. */
         message?: boolean;
+        /**
+         * A message item (07_cex2): `originalText` is the message as written; the item's text adds who sends it and
+         * how to answer. An event joins the event item of its release still waiting in the run.
+         */
+        agentMessage?: AgentMessageMeta;
         /** A process item (04_cex4): the process and the todo it runs on; refused in the `default` lane and when it does not fit. */
         process?: QueuedProcess;
         /** The work type pin (QueuedPrompt.workType). */
@@ -2565,6 +2576,13 @@ export class PromptQueueManager {
         const inherited = opts.runIsExplicit ? opts.processRun : inheritedProcessRun(opts.processRun);
         const itemRun = normalizeRun(inherited?.run ?? opts.run ?? windowProcessRun());
         const sessionSpec = parsedSession ? { ...parsedSession, name: runSessionName(parsedSession.name, itemRun) } : parsedSession;
+        // A message item (07_cex2): its text says who sends it and how to answer; an event joins the waiting event of its release.
+        if (opts.agentMessage) {
+            const body = opts.originalText;
+            const joined = opts.agentMessage.kind === 'event' ? this._joinEvent(itemRun, { ...opts.agentMessage, body }) : undefined;
+            if (joined) { return joined; }
+            opts = { ...opts, message: true, agentMessage: { ...opts.agentMessage, body }, originalText: messageText(opts.agentMessage, body) };
+        }
         const resolvedRepeatCount = resolveRepeatCount(opts.repeatCount);
         const expanded = await this._buildExpandedText(
             opts.originalText,
@@ -2649,6 +2667,7 @@ export class PromptQueueManager {
             ...(opts.walkStage ? { walkStage: { ...opts.walkStage } } : {}),
             ...(opts.process ? { process: { ...opts.process }, processProgress: { status: 'running' as const, prompts: 0, levels: [] } } : {}),
             ...(opts.message ? { message: true } : {}),
+            ...(opts.agentMessage ? { agentMessage: { ...opts.agentMessage } } : {}),
             ...(opts.workType && opts.workType.trim() ? { workType: opts.workType.trim() } : {}),
             ...(opts.workTypeCategory === 'chatPrompt' ? { workTypeCategory: 'chatPrompt' as const } : {}),
             ...(opts.processChoice && PROCESS_CHOICES.includes(opts.processChoice) ? { processChoice: opts.processChoice } : {}),
@@ -5622,6 +5641,8 @@ export class PromptQueueManager {
         }
         // Its turn has come: a "send between iterations" mark has done its job.
         if (item.sendBetween) { item.sendBetween = undefined; }
+        // A message item's data as chat variables of its run (07_cex2).
+        if (item.agentMessage) { this._setMessageVariables(item); }
         if (isControlItem(item)) {
             await this._runControlItem(item);
             return;
@@ -6840,6 +6861,62 @@ export class PromptQueueManager {
         return !!session && canUpdateRunningPrompt(session);
     }
 
+    // ----- Messages as queue items (07_cex2; utils/agentMessages.ts, services/agentMessageDelivery.ts) -----
+
+    /** An event joined to the event item of its release still waiting in `run` (the texts and data together); undefined: none waits. */
+    private _joinEvent(run: string, meta: AgentMessageMeta): QueuedPrompt | undefined {
+        const target = eventItemToJoin(this._items.map((i) => ({ id: i.id, run: itemRun(i), status: i.status, agentMessage: i.agentMessage, item: i })), run, meta.release)?.item;
+        if (!target?.agentMessage) { return undefined; }
+        const joined = combineEvents({ meta: target.agentMessage, body: target.agentMessage.body ?? '' }, { meta, body: meta.body ?? '' });
+        target.agentMessage = { ...joined.meta, body: joined.body };
+        target.originalText = messageText(target.agentMessage, joined.body);
+        target.expandedText = target.originalText;
+        logQueue(`Item ${target.id}: an event of ${meta.release} joins it (${target.agentMessage.events} events)`);
+        this.persist();
+        this._onDidChange.fire();
+        return target;
+    }
+
+    /** The sending item of `run` whose turn waits in tomAi_waitFor (delivery rule 1). */
+    waitingItemOfRun(run: string): QueuedPrompt | undefined {
+        const lane = normalizeRun(run);
+        return this._items.find((i) => i.status === 'sending' && i.waitingFor !== undefined && itemRun(i) === lane);
+    }
+
+    /** The sending item of `run` whose running turn takes a message (delivery rule 2: the Agent SDK). */
+    runningMessageTakerOfRun(run: string): QueuedPrompt | undefined {
+        const lane = normalizeRun(run);
+        return this._items.find((i) => i.status === 'sending' && itemRun(i) === lane && this.canMessageRunningItem(i.id));
+    }
+
+    /** The message items of `run` not yet sent (oldest first). */
+    waitingMessagesOfRun(run: string): QueuedPrompt[] {
+        const lane = normalizeRun(run);
+        return this._items.filter((i) => i.agentMessage && itemRun(i) === lane && (i.status === 'pending' || i.status === 'staged'));
+    }
+
+    /** Replace the text of a waiting reminder item (a reminder is replaced, never stacked). */
+    replaceReminder(id: string, body: string, exchanges: readonly string[]): boolean {
+        const item = this._items.find((i) => i.id === id && i.agentMessage?.kind === 'reminder' && i.status === 'pending');
+        if (!item?.agentMessage) { return false; }
+        item.agentMessage = { ...item.agentMessage, exchanges: [...exchanges], body };
+        item.originalText = messageText(item.agentMessage, body);
+        item.expandedText = item.originalText;
+        this.persist();
+        this._onDidChange.fire();
+        return true;
+    }
+
+    /** A message item's chat variables in its run, as it is sent. */
+    private _setMessageVariables(item: QueuedPrompt): void {
+        if (!item.agentMessage) { return; }
+        const store = chatVariables();
+        if (!store) { return; }
+        try { store.withRun(itemRun(item), () => store.setCustomBulk(messageChatVariables(item.agentMessage!), 'agent')); } catch (err) {
+            logQueue(`Item ${item.id}: the message variables were not set: ${err instanceof Error ? err.message : String(err)}`);
+        }
+    }
+
     /**
      * The user writes `text` into the running prompt of the sending item `id`, from the speech bubble of its
      * header: another user message of the running Agent SDK conversation (services/agentSdkLiveInputs.ts), which
@@ -7817,6 +7894,20 @@ export class PromptQueueManager {
             logQueue(`MP dispatch: item ${item.id} was to let the next item go first, but ${plan.mode === 'exhausted' ? 'its walk is done' : 'no pending item follows it in its lane'} — it goes on`);
             this.persist();
         }
+        // The messages that came in during the iteration that ran (07_cex2, DP-401): all of them now, oldest first,
+        // each as a plain prompt; the loop steps back behind them and goes on with its next iteration.
+        const messages = messagesBetweenIterations(this._laneItemsOf(item), item, mainSentCount, plan.mode !== 'exhausted');
+        if (messages.length) {
+            this._items = orderForSlot(this._items, item, messages);
+            item.status = 'pending';
+            item.awaitingAnswer = false;
+            item.inFlightRepetition = undefined;
+            logQueue(`MP dispatch: item ${item.id} steps aside after iteration ${mainSentCount} for ${messages.length} message(s): ${messages.map((m) => m.id).join(', ')}`);
+            this.persist();
+            this._onDidChange.fire();
+            setTimeout(() => { void this.sendNext(); }, 0);
+            return 'paused';
+        }
         const between = itemToSendBetween(this._items.filter(i => i === item || laneOf(i) === laneOf(item)), item, mainSentCount, plan.mode !== 'exhausted');
         if (between) {
             this._items = orderForBetween(this._items, item, between);
@@ -8201,7 +8292,9 @@ export class PromptQueueManager {
             if (mode.missingRelease) { this._stopForMode(item, `Item ${item.id} (${unit.kind} ${unit.id}): ${mode.missingRelease}`); }
         }
         // A message run in the slot of its lane's running process item goes as it is: a process of its own would wait for that one.
-        const inProcessSlot = this._items.some((i) => i !== item && laneOf(i) === laneOf(item) && i.process && i.processProgress?.status === 'running' && !!i.processProgress.started && processSlot(this._items, i).some((e) => e.item === item));
+        const inProcessSlot = this._items.some((i) => i !== item && laneOf(i) === laneOf(item) && i.process && i.processProgress?.status === 'running' && !!i.processProgress.started && processSlot(this._items, i).some((e) => e.item === item))
+            // ... or between the iterations of a walk that stepped aside for it (07_cex2, DP-401).
+            || messageInLongItemSlot(this._laneItemsOf(item), item, (i) => isLoopItem(i));
         const start = startWithWorkType(liveWorkTypeStartPorts(quest), { ...item, session: this.anthropicSessionOf(item), ...(inProcessSlot ? { inProcessSlot } : {}) }, quest);
         if (start.kind === 'error') { throw new InvalidWorkTypeError(start.message); }
         if (!start.applied) { return; }
@@ -10013,6 +10106,7 @@ export class PromptQueueManager {
                 ...(parseProcessChild(main['process-child']) ? { processChild: parseProcessChild(main['process-child']) } : {}),
                 ...(parseAppliedProcessSettings(main['process-settings']) ? { processSettings: parseAppliedProcessSettings(main['process-settings']) } : {}),
                 ...(main.message === true ? { message: true } : {}),
+                ...(parseAgentMessageMeta(main['agent-message']) ? { agentMessage: parseAgentMessageMeta(main['agent-message']) } : {}),
                 ...(isKeeperItemKind(main['keeper-kind']) ? { keeperKind: main['keeper-kind'] } : {}),
                 ...(typeof main['gate-judge-marker'] === 'string' && main['gate-judge-marker'] ? { gateJudge: { markerId: main['gate-judge-marker'] } } : {}),
                 ...(parseWalkStage(main['walk-stage']) ? { walkStage: parseWalkStage(main['walk-stage']) } : {}),
@@ -10200,6 +10294,8 @@ export class PromptQueueManager {
             ...(item.processChild ? { 'process-child': { ...item.processChild } } : {}),
             ...(item.processSettings ? { 'process-settings': JSON.parse(JSON.stringify(item.processSettings)) as Record<string, unknown> } : {}),
             ...(item.message ? { message: true } : {}),
+            // eslint-disable-next-line @typescript-eslint/naming-convention -- the entry file's YAML key
+            ...(item.agentMessage ? { 'agent-message': agentMessageMetaToYaml(item.agentMessage) } : {}),
             ...(item.keeperKind ? { 'keeper-kind': item.keeperKind } : {}),
             ...(item.gateJudge ? { 'gate-judge-marker': item.gateJudge.markerId } : {}),
             ...(item.walkStage ? { 'walk-stage': { ...item.walkStage } } : {}),

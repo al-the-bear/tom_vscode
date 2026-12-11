@@ -212,6 +212,15 @@
             },
             "additionalProperties": false
         },
+        "collab": {
+            "title": "Agent collaboration",
+            "type": "object",
+            "description": "Agent collaboration on this machine: runs talk in agent groups through a supervisor, every message an exchange delivered as a queue item (or into a waiting turn). The supervisor's reminder lists the exchanges to it still unanswered after their delivery was handled.",
+            "properties": {
+                "reminderMinutes": { "title": "Reminder interval (minutes)", "type": "number", "minimum": 0, "default": 2, "description": "Minutes after the last reminder was handled before a supervisor is reminded again of the exchanges still unanswered; 0: no reminders." }
+            },
+            "additionalProperties": false
+        },
         "questKeeperNotifications": {
             "title": "Quest keeper notifications",
             "type": "object",

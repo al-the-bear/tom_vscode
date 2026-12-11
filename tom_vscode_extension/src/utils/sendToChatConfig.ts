@@ -111,6 +111,12 @@ export interface SendToChatConfig {
      * Unset: off (the queue checks and waits, claims nothing).
      */
     leases?: { enabled?: boolean };
+    /**
+     * Agent collaboration (07_cex2, services/agentMessageDelivery.ts): the supervisor's reminder of the exchanges
+     * still unanswered after their delivery was handled, every `reminderMinutes` after the last reminder was handled.
+     * Unset: 2; 0: no reminders.
+     */
+    collab?: { reminderMinutes?: number };
     questKeeperNotifications?: {
         /** All of them. Default on. */
         enabled?: boolean;

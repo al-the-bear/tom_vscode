@@ -5,7 +5,8 @@
  * - **A process-move marker** goes to the end.
  * - **A done notification** (`notificationOf`) goes directly after the item it reports, and after the notifications
  *   of that item already there.
- * - **A message** goes to the front of its lane: before the lane's first item not yet sent.
+ * - **A message** goes to the front of its lane: before the lane's first item not yet sent, behind the messages already
+ *   waiting there (arrival order, 07_cex2).
  * - **An item queued by a running item of the same lane** (`queuedByItem`) goes directly after it and after the items
  *   that turn already queued, before the lane's open process-move marker.
  * - **An item of a running Proceed** goes before that Proceed's marker (utils/processMoveMarker.ts markerInsertIndex).
@@ -22,6 +23,8 @@ export interface PositionItem extends LaneItem {
     queuedByItem?: string;
     /** A done notification: the item it reports. */
     notificationOf?: string;
+    /** A message (02_cex2, 07_cex2). */
+    message?: boolean;
 }
 
 /** Statuses of an item not yet sent: a message goes before the first of these in its lane. */
@@ -50,7 +53,7 @@ export function queueInsertIndex<T extends PositionItem>(
         return last + 1;
     }
     if (opts.message) {
-        return items.findIndex((i) => laneOf(i) === lane && NOT_YET_SENT.includes(i.status) && !i.processMove);
+        return items.findIndex((i) => laneOf(i) === lane && NOT_YET_SENT.includes(i.status) && !i.processMove && !i.message);
     }
     if (item.queuedByItem) {
         const at = items.findIndex((i) => i.id === item.queuedByItem);

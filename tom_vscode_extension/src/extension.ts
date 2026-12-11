@@ -20,6 +20,7 @@ import { configureBranchStore } from './services/branchStore';
 import { setQueueBranchCreator } from './services/queueBranches';
 import { liveQueueBranchCreator } from './tools/branch-tools';
 import { liveQueueLeasePorts, reconcileLiveReleaseLeases, startLeaseRenewal } from './tools/leasesLive';
+import { startAgentMessages } from './tools/agentMessagesLive';
 import { setQueueLeasePorts } from './services/queueLeases';
 import { configureResourceLog } from './services/resourceLog';
 import { createHash } from 'crypto';
@@ -1021,6 +1022,12 @@ export async function activate(context: vscode.ExtensionContext) {
         if (!outcome.ok) { bridgeLog(`Reload: the answer to a chat send's question was not sent: ${outcome.error ?? 'unknown'}`, 'ERROR'); }
     });
     PromptQueueManager.init(context);
+    // Agent messages (07_cex2): the machine's exchange store, delivered to this window's runs as message items or into
+    // their waiting turns; the supervisors' reminders.
+    try {
+        const stopMessages = startAgentMessages(context.globalStorageUri.fsPath, `${vscode.env.sessionId.substring(0, 8)}_${vscode.env.machineId.substring(0, 8)}`, (text) => bridgeLog(text));
+        context.subscriptions.push({ dispose: stopMessages });
+    } catch (err) { bridgeLog(`Agent messages did not start: ${String(err)}`, 'ERROR'); }
     // The window's process focus (02b_rcy3): Open process, the pin, the focus following the queue, the status bar.
     registerProcessFocus(context);
     // The warnings on manual queuing (02_cex2): the panels ask Queue anyway / Cancel through this modal.

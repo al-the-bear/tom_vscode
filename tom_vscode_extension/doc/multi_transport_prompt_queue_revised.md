@@ -1075,6 +1075,27 @@ Before an item's work is sent the queue claims, or only checks, the leases of wh
 - **Release:** when the item's work ends (it is sent, a process item finished or was aborted), or it is removed. A failed item keeps its leases, renewed by the window, until it is retried and finishes, or is removed.
 - **Renewal** of what the window holds every 15 minutes (the holdings file, carried over a reload) is the lease store's (`LeaseRenewer`).
 
+### 4.26 Messages as queue items
+
+Runs on one machine talk through their groups' supervisors (utils/agentGroups.ts); every message is an exchange in the machine's store `<globalStorage>/collab/` (services/agentExchanges.ts). Each window delivers what the store holds for its quest's runs (services/agentMessageDelivery.ts, started by `tools/agentMessagesLive.ts`, which watches the store); the rules are pure (utils/agentMessages.ts).
+
+- **The delivery rules**, the first that applies:
+  1. **The addressee's turn waits** in `tomAi_waitFor`: the wait returns with it (`messageWaitingItem`), `delivered: waiting`.
+  2. **`urgent`** and the addressee's running turn takes a message while it runs (the Agent SDK, `messageRunningItem`): pushed into it, `delivered: urgent`. Where the turn takes none (the direct API) it is delivered as an item, and `delivered` says `queued`.
+  3. **A window of the addressee's quest is open:** a **message item** at the front of the lane, `delivered: queued`. In a turn, it runs once that turn ends; a paused run gets it when it resumes.
+  4. **No window of the quest is open:** the quest's inbox (an inbox file with `agent-message`), `delivered: inbox`; the window takes it as a message item when it starts.
+- **The message item** (`agentMessage`, entry file `agent-message`: kind, from, exchange id, group, data, release, body; always with `message`):
+  - its text names the sender, the kind, the group and the exchange, and how to answer (`tomAi_answerAgent`);
+  - it stands at the front of its lane, behind the messages already waiting there (arrival order; the queue-position rule);
+  - while it is sent, its run's chat variables are `message-exchange-id`, `message-kind`, `message-from`, `message-group` and `message-data` (JSON).
+  - Under a queued-prompt process it goes through the lane's work type like any queued prompt.
+  - A `tell` is closed as handled when its item was sent, or at once when delivered into a wait or a turn. An `ask` or `wait` stays open until it is answered.
+- **Inside a long item** (DP-401): the running prompt always finishes. A process item steps aside in its between-prompts slot (§ 4.23); a walk or a repeated prompt does the same at its iteration boundary (`messagesBetweenIterations`). Every message that came in during that prompt then runs, oldest first, as a plain prompt without its lane's work type (`messageInLongItemSlot`). After them the long item goes on with its next prompt; a message arriving meanwhile joins the round.
+- **Events** (`kind: event`, `from: extension`, with `data`): they open no exchange. An event joins the event item of its release still waiting in that run (`combineEvents`: the texts one after another, the data as a list, the count), so a run gets one item per release however many events came in.
+- **The supervisor's reminder** (`kind: reminder`): every run of this window that supervises a group is reminded, the configured interval (`collab.reminderMinutes`, default 2, 0 off) after its last reminder was handled.
+  - It lists the asks and waits to it that are still unanswered after their delivery was handled. An exchange whose message item still waits is not listed: the item is its own reminder.
+  - It goes into the supervisor's wait, else as one reminder item, whose text is replaced while it waits: reminders are never stacked and never pushed into a running turn.
+
 ## 5. Edge cases and non-obvious bits
 
 - **Template expansion placeholders** (`${repeatNumber}`, `${repeatIndex}`, chat variables): handled at expand-time inside `_buildExpandedText` at [promptQueueManager.ts:1135](../src/managers/promptQueueManager.ts#L1135). A chat-variable-driven `repeatCount` is resolved the same way.

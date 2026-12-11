@@ -972,6 +972,18 @@ Whether the queue claims a todo's resources before its work is sent, so two runs
 { "leases": { "enabled": true } }
 ```
 
+### Agent collaboration (`collab`)
+
+Runs on this machine talk in agent groups through a supervisor; every message is an exchange, delivered into a waiting turn, pushed into a running Agent SDK turn when it is urgent, else as a message item at the front of the addressee's lane, or into its quest's inbox when no window of the quest is open (the prompt queue's design, § 4.26).
+
+- **`reminderMinutes`** (default `2`; `0`: no reminders): the interval after which a supervisor is reminded again of the exchanges to it still unanswered, counted from the end of the turn that handled the last reminder. One reminder item at a time; it is replaced while it waits.
+- Only the workspace level (this file's key); the machine's exchange store is `<globalStorage>/collab/`.
+
+```jsonc
+// .tom/tom_vscode_extension.json
+{ "collab": { "reminderMinutes": 5 } }
+```
+
 ### The automatic merge (`branches-auto-merge`)
 
 Whether a unit on a branch that ends with it gets its merge step: the **merge todo** appended to a group as its last member, the **merge item** queued after a single todo (the prompt queue's design, § 4.24). A release branch never gets one: the release run merges it at the release step.

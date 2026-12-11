@@ -113,6 +113,7 @@ const ITEM: Required<QueuedPrompt> = {
     processChild: { item: 'p-0', position: 'todo_main:a#1/s#1/#1' },
     processSettings: { run: 'r1', settings: { review: 'no_review', whatChanged: { finishedTodo: false } }, applied: ['whatChanged'], at: AT },
     message: true,
+    agentMessage: { kind: 'event', from: 'extension', release: 'app@1.2.0', events: 2, data: [{ a: 1 }, { a: 2 }], body: 'two events' },
     walkStagesDone: { start: true, end: true, finished: ['t1'] },
     startedAt: '2026-12-08T10:00:00.000Z',
     itemKind: 'prefix',

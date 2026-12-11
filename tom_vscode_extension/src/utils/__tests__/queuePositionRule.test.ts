@@ -42,6 +42,8 @@ describe('the queue-position rule', () => {
         const items = [it('s', 'sent', 'r1'), it('o', 'pending', 'r2'), it('a', 'sending', 'r1'), it('p', 'pending', 'r1'), it('q', 'staged', 'r1')];
         assert.equal(queueInsertIndex(items, it('msg', 'pending', 'r1'), { message: true }), 3, 'before the first item not yet sent');
         assert.equal(queueInsertIndex([it('s', 'sent', 'r1')], it('msg', 'pending', 'r1'), { message: true }), -1);
+        const waiting = [it('a', 'sending', 'r1'), it('m1', 'pending', 'r1', { message: true }), it('m2', 'pending', 'r1', { message: true }), it('p', 'pending', 'r1')];
+        assert.equal(queueInsertIndex(waiting, it('m3', 'pending', 'r1'), { message: true }), 3, 'behind the messages already waiting: arrival order (07_cex2)');
     });
 
     test('QPR-3: a done notification after its item', () => {

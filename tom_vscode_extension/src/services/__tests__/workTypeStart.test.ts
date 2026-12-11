@@ -8,6 +8,8 @@
  *   WTS-3 none, a run following a user-led process (prompts skipped), an excluded item: the item runs as it is
  *   WTS-4 an invalid work type stops it with an error and a USER NOTIFICATIONS entry
  *   WTS-5 looked up once: an item that has started keeps what it got
+ *   WTS-7 a message item (07_cex2): work type none — as it is; a queued-prompt process — through it; between a long
+ *         item's prompts — as it is (DP-401)
  *   WTS-6 the pin check: refused where nothing is looked up and where it does not fit; an agent's TODO pin that
  *         differs is a proposal the user picks (dismissed: not pinned); a user's pin and a prompt's are taken as given
  */
@@ -78,6 +80,17 @@ describe('the work type at an item\'s start', () => {
         assert.equal(made.length, 0, 'no prompt todo');
         const excluded = startWithWorkType(ports({ run: { queuedPrompt: 'prompt_qa' } }).p, item({ run: 'default' }), 'q');
         assert.deepEqual([excluded.kind, excluded.kind === 'plain' && excluded.applied], ['plain', undefined]);
+    });
+
+    test('WTS-7: a message item (07_cex2)', () => {
+        const message = { message: true } as Partial<WorkTypeStartItem>;
+        const none = startWithWorkType(ports().p, item({ ...message }), 'q');
+        assert.deepEqual([none.kind, none.kind === 'plain' && none.applied], ['plain', 'none'], 'work type none: a plain prompt');
+        const { p } = ports({ run: { queuedPrompt: 'prompt_qa' } });
+        const processed = startWithWorkType(p, item({ ...message, id: 'm1' }), 'q');
+        assert.equal(processed.kind === 'process' && processed.process.id, 'prompt_qa', 'under a queued-prompt process: through the lane\'s work type like any prompt');
+        const inSlot = startWithWorkType(ports({ run: { queuedPrompt: 'prompt_qa' } }).p, item({ ...message, id: 'm2', inProcessSlot: true }), 'q');
+        assert.deepEqual([inSlot.kind, inSlot.kind === 'plain' && inSlot.applied], ['plain', undefined], 'between a long item\'s prompts: a plain prompt (DP-401)');
     });
 
     test('WTS-4: an invalid work type', () => {
