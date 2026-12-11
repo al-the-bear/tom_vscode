@@ -758,9 +758,11 @@ their own:
   read through the project listing (a package's language and its natures,
   standard and custom; `git` and `buildkit` say nothing about its kind). A todo
   on several packages gets the union of their types' choices, each choice
-  once. A package the listing does not know adds nothing. A group's or a
-  release's own prompt has no package level. The choices per type come from
-  the package-type store (`_ai/aspect_guidelines/package_types/`).
+  once. A package the listing does not know adds nothing and is noted once
+  per todo on the queue item (`todo t1: package x not found`), as are package
+  types that meet on an aspect without one of them choosing every choice sent.
+  A group's or a release's own prompt has no package level. The choices per
+  type come from the package-type store (§ Package-type guidelines below).
 - **Release** and **group**: the `guidelines` maps of the release todo in the
   todo's chain (the nearest group with `group_kind: release` up the chain,
   found through the derived membership and pointers, in any quest) and of the
@@ -781,6 +783,39 @@ sent and a warning names them (`aspect commit: per-group (group) meets none
 (processType); both texts are sent`): in the send's log, in
 `tomAi_getAspectGuidelines` (`warnings`) and in the setting tools' answers
 (`guidelineWarnings`).
+
+**Package-type guidelines** (`src/utils/packageTypes.ts`,
+`src/services/packageTypesStore.ts`). The folder
+`_ai/aspect_guidelines/package_types/` is no aspect; it holds one
+`<type>.md` per package type — the type's own guideline text, sent once under
+`## Package guidelines` (a `### <label>` heading each) after the system
+aspects when a todo names a package of that type — and `package_types.yaml`
+(schema `.tom/json-schema/aspect-guidelines/package-types.schema.json`):
+
+```yaml
+flutter:
+  language: dart            # the Package guidelines tab groups by it
+  label: Flutter            # the heading of its text; default the type
+  aspects:                  # the package-types level, in the level format
+    dart: [packages, flutter]
+```
+
+A type is a package's language (`dart`, `typescript`, …), a standard nature
+buildkit detects (`dart_package`, `dart_console`, `flutter`,
+`vscode_extension`, …) or a custom nature: a name a package declares under
+`natures:` in its `buildkit.yaml` (a list or one name, e.g. `tom-framework`,
+`tom-flutter`), which the listing answers in `natures` and `customNatures`. A
+type with neither file nor entry sends nothing.
+
+**Package-bound aspects**: `package_bound: true` in an `aspect.yaml` marks a
+language aspect. For a prompt whose todo names packages such an aspect is
+sent only when the package-types level chooses it; its default and the
+choices of the levels below that level (quest default, window, run, role,
+process type) are ignored, and the levels above (item, release, group, todo)
+still refine it. A prompt without packages — a chat prompt, a todo that names
+none, a group's own prompt — gets it as any other aspect. In this workspace
+`dart` and `js_ts` are package-bound and `package_types.yaml` carries their
+choices to the types they belong to (`dart`, `flutter`, `vscode_extension`).
 
 **`guidelines_text`** of the release todo, the group and the todo is sent after
 the aspect guidelines, joined in that order by an empty line, for the levels

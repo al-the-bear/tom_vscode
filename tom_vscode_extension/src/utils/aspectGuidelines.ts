@@ -79,6 +79,12 @@ export interface AspectSection {
     removeWhen?: string;
     /** Where the aspect's text goes among the aspects, lowest first (gsel26); unset: after those with one, by id. */
     order?: number;
+    /**
+     * A language aspect (07_cex6, `package_bound: true`): for a prompt whose todo names packages it is sent only when
+     * one of the packages' types chooses it (the package-types level); the levels below that level, its default
+     * included, are ignored then. A prompt without packages resolves it as any other aspect.
+     */
+    packageBound?: boolean;
 }
 
 /**
@@ -168,6 +174,9 @@ export interface AspectSectionYaml {
     order?: unknown;
     /** The key before format version 10: refused, the migration renames it to `choices`. */
     options?: unknown;
+    /** A language aspect sent only through a package type (07_cex6). */
+    // eslint-disable-next-line @typescript-eslint/naming-convention -- the aspect.yaml key
+    package_bound?: unknown;
 }
 
 /** Why `expression` is no valid condition (the parser's message with its position); undefined when it is. */
@@ -257,6 +266,10 @@ export function buildAspectSection(
     if (yaml.order !== undefined && yaml.order !== null) {
         if (typeof yaml.order === 'number' && Number.isFinite(yaml.order)) { order_ = yaml.order; } else { problems.push(`${id}: order must be a number`); }
     }
+    let packageBound = false;
+    if (yaml.package_bound !== undefined && yaml.package_bound !== null) {
+        if (typeof yaml.package_bound === 'boolean') { packageBound = yaml.package_bound; } else { problems.push(`${id}: package_bound must be true or false`); }
+    }
     let defaultOption: string | undefined;
     if (yaml.default !== undefined && yaml.default !== null) {
         if (typeof yaml.default === 'string' && order.includes(yaml.default)) {
@@ -271,6 +284,7 @@ export function buildAspectSection(
             options: order.map((name) => ({ name, text: files[name], ...(sources?.[name] ? { source: sources[name] } : {}), ...(conditions[name] !== undefined ? { when: conditions[name] } : {}) })),
             ...(removeWhen !== undefined ? { removeWhen } : {}),
             ...(order_ !== undefined ? { order: order_ } : {}),
+            ...(packageBound ? { packageBound: true } : {}),
         },
         problems,
     };
@@ -327,6 +341,8 @@ export interface AspectResolution {
 /** How conditions are decided while resolving: `evaluate` answers whether an expression holds (throws when it is invalid). */
 export interface AspectResolveOptions {
     evaluate?: (expression: string) => boolean;
+    /** The prompt's todo names packages (07_cex6): a package-bound aspect is sent only through the package-types level. */
+    packagesNamed?: boolean;
 }
 
 /**
@@ -360,9 +376,13 @@ export function resolveAspects(sections: readonly AspectSection[], choices: Aspe
         let met = false;
         let removed = false;
         let from: AspectLevel | undefined;
-        if (s.defaultOption) { set.set(s.defaultOption, 'sectionDefault'); from = 'sectionDefault'; }
-        for (const level of ASPECT_LEVELS) {
-            if (level === 'sectionDefault') { continue; }
+        // A package-bound aspect of a prompt with packages starts at the package-types level, and only if it names it.
+        const bound = !!(s.packageBound && opts.packagesNamed);
+        const start = bound ? ASPECT_LEVELS.indexOf('packageTypes') : 0;
+        const boundOut = bound && choices.packageTypes?.[s.id] === undefined;
+        if (s.defaultOption && !bound) { set.set(s.defaultOption, 'sectionDefault'); from = 'sectionDefault'; }
+        for (const level of ASPECT_LEVELS.slice(start)) {
+            if (level === 'sectionDefault' || boundOut) { continue; }
             const raw = choices[level]?.[s.id];
             if (raw === undefined) { continue; }
             const entry = parseAspectValue(raw);

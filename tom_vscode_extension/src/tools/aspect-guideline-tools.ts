@@ -127,6 +127,8 @@ export interface AspectLevelsContext {
     groupId?: string;
     releaseId?: string;
     processType?: string;
+    /** The package types of the todo's packages (07_cex6). */
+    packageTypes?: string[];
     itemId?: string;
 }
 
@@ -135,7 +137,7 @@ export interface AspectGuidelineToolsDeps {
     /** The aspect store's folder (shown). */
     folder(): string | undefined;
     /** Every level's choices for the context, and what the context resolved to. */
-    levels(input: GetAspectGuidelinesInput): { levels: AspectLevelChoices; context: AspectLevelsContext; notes: string[] } | { error: string };
+    levels(input: GetAspectGuidelinesInput): { levels: AspectLevelChoices; context: AspectLevelsContext; notes: string[]; packagesNamed?: boolean } | { error: string };
     /** The workspace level's files (gsel19): per folder, root first, the files that exist and its problems. */
     workspace?(): { files: Array<{ folder: string; md?: string; yaml?: string }>; sources: Record<string, string>; problems: string[] };
     /** What the conditions read for the context (gsel20); unset: the conditions are not evaluated. */
@@ -157,7 +159,10 @@ export function getAspectGuidelinesImpl(deps: AspectGuidelineToolsDeps, input: G
         if ('error' in read) { return JSON.stringify({ ok: false, error: read.error }); }
         const cut = choicesUpTo(read.levels, level);
         const cond = deps.conditions?.(input, read.context);
-        const resolved = resolveAspects(store.sections, cut, cond ? { evaluate: conditionEvaluator(store.sections, cut, cond) } : {});
+        const resolved = resolveAspects(store.sections, cut, {
+            ...(cond ? { evaluate: conditionEvaluator(store.sections, cut, cond) } : {}),
+            ...(read.packagesNamed ? { packagesNamed: true } : {}),
+        });
         return JSON.stringify({
             ok: true,
             folder: deps.folder(),
@@ -167,6 +172,7 @@ export function getAspectGuidelinesImpl(deps: AspectGuidelineToolsDeps, input: G
                 placement: s.placement,
                 ...(s.defaultOption ? { default: s.defaultOption } : {}),
                 choices: s.options.map((o) => o.name),
+                ...(s.packageBound ? { packageBound: true } : {}),
                 ...(s.options.some((o) => o.when !== undefined) ? { when: Object.fromEntries(s.options.filter((o) => o.when !== undefined).map((o) => [o.name, o.when])) } : {}),
                 ...(s.removeWhen !== undefined ? { removeWhen: s.removeWhen } : {}),
             })),
@@ -268,6 +274,7 @@ function liveDeps(): AspectGuidelineToolsDeps {
                 'prompt.run': context.run ?? '',
                 'prompt.quest': context.questId ?? '',
                 'prompt.processType': context.processType ?? '',
+                'prompt.packages': context.packageTypes?.join(',') ?? '',
             });
             /* eslint-enable @typescript-eslint/naming-convention */
             return { facts, lookup: variableLookup(), log: (m) => { console.warn(`[aspect guidelines] ${m}`); } };
@@ -328,8 +335,11 @@ function liveDeps(): AspectGuidelineToolsDeps {
             const levels = levelsMod.gatherAspectChoices({ questId: quest, run, role: role.role, queued });
             const roles = levelsMod.roleLevelChoices(role.role);
             notes.push(...roles.notes);
+            const packages = levelsMod.packageTypeLevel(queued?.todoProjects);
+            notes.push(...packages.notes);
             return {
                 levels,
+                ...(levelsMod.promptNamesPackages(queued) ? { packagesNamed: true } : {}),
                 context: {
                     ...(quest ? { questId: quest } : {}),
                     ...(run ? { run } : {}),
@@ -338,6 +348,7 @@ function liveDeps(): AspectGuidelineToolsDeps {
                     ...(input.todoId ? { todoId: input.todoId } : {}),
                     ...chainContext,
                     ...(queued?.processType ? { processType: queued.processType } : {}),
+                    ...(packages.types.length ? { packageTypes: packages.types } : {}),
                     ...(input.itemId ? { itemId: input.itemId } : {}),
                 },
                 notes,

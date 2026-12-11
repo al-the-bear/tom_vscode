@@ -172,7 +172,9 @@ describe('the Aspect Guidelines editor and the Role Editor (gsel7)', () => {
             error: (m: string) => { shown.push(`error: ${m}`); },
             info: (m: string) => { shown.push(m); },
         };
-        assert.deepEqual(await handleAspectSectionEditorMessage({ type: 'ready' }, env, ui), { type: 'data', sections: [], layers: [] });
+        const { packageTypes, ...ready } = (await handleAspectSectionEditorMessage({ type: 'ready' }, env, ui))!;
+        assert.deepEqual(ready, { type: 'data', sections: [], layers: [] });
+        assert.ok(packageTypes, 'the Package guidelines tab\'s data (07_cex6; services/__tests__/packageTypesStore.test.ts PTS-5)');
         const added = await handleAspectSectionEditorMessage({ type: 'addSection' }, env, ui);
         assert.equal(added?.selected, 'answer');
         assert.deepEqual((added?.sections as AspectSectionEdit[]).map((s) => s.id), ['answer']);

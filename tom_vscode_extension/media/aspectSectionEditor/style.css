@@ -44,3 +44,18 @@ button.secondary { background: var(--vscode-button-secondaryBackground); color: 
 .cond-boxes { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 0.9em; margin-top: 2px; }
 .cond-box { white-space: nowrap; }
 .cond-roles { display: inline-flex; flex-wrap: wrap; gap: 4px 8px; }
+/* 07_cex6: the tabs and the Package guidelines tab */
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--vscode-panel-border); margin: 0 0 10px; }
+.tab { background: transparent; color: var(--vscode-foreground); border: none; border-bottom: 2px solid transparent; padding: 4px 10px; cursor: pointer; }
+.tab.active { border-bottom-color: var(--vscode-focusBorder); font-weight: 600; }
+.pkg-toolbar { display: flex; gap: 12px; align-items: center; margin-bottom: 8px; }
+.pkg-group h3 { font-size: 1em; margin: 12px 0 4px; }
+.pkg-row { border: 1px solid var(--vscode-panel-border); border-radius: 3px; margin: 6px 0; padding: 6px 8px; }
+.pkg-row.known { opacity: 0.8; }
+.pkg-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 4px; }
+.pkg-type { font-weight: 600; }
+.pkg-badge { font-size: 0.8em; border: 1px solid var(--vscode-panel-border); border-radius: 3px; padding: 0 4px; opacity: 0.85; }
+.pkg-count { background: none; border: none; color: var(--vscode-textLink-foreground); cursor: pointer; padding: 0; }
+.pkg-count:disabled { color: var(--vscode-foreground); opacity: 0.6; cursor: default; }
+.pkg-aspects { font-size: 0.9em; opacity: 0.85; }
+.pkg-text { min-height: 70px; }

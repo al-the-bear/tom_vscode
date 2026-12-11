@@ -71,6 +71,8 @@ export interface WorkspaceProject {
     type: string;
     /** Every nature, e.g. `["dart_package", "git", "buildkit"]`. */
     natures: string[];
+    /** The custom natures its `buildkit.yaml` declares (`natures:`), also in `natures`; absent when none. */
+    customNatures?: string[];
     version?: string;
     description?: string;
 }
@@ -220,6 +222,7 @@ export function parseProjectsJson(stdout: string): { root: string; projects: Wor
         language: String(p.language),
         type: String(p.type),
         natures: Array.isArray(p.natures) ? p.natures.map(String) : [],
+        ...(Array.isArray(p.customNatures) && p.customNatures.length ? { customNatures: p.customNatures.map(String) } : {}),
         ...(p.version !== undefined ? { version: String(p.version) } : {}),
         ...(p.description !== undefined ? { description: String(p.description) } : {}),
     }));

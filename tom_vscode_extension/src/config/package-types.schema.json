@@ -1,0 +1,49 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://tom.ai/schemas/aspect-guidelines/package-types.schema.json",
+    "title": "Package types (package_types.yaml)",
+    "description": "The package types of `_ai/aspect_guidelines/package_types/package_types.yaml`: per type (a language such as `dart`, a standard nature buildkit detects such as `flutter` or `dart_console`, or a custom nature a package declares under `natures:` in its `buildkit.yaml`) its language, its label and the aspect choices it makes for a todo that names a package of the type (the package-types level). The type's own guideline text is `<type>.md` beside this file.",
+    "type": "object",
+    "propertyNames": {
+        "pattern": "^[^/\\s](?:[^/\\n\\r]*[^/\\s])?$"
+    },
+    "additionalProperties": {
+        "type": [
+            "object",
+            "null"
+        ],
+        "additionalProperties": false,
+        "properties": {
+            "language": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The language the type belongs to (the Package guidelines tab groups by it), e.g. `dart`."
+            },
+            "label": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The type's label, the heading of its text in the prompt. Default: the type."
+            },
+            "aspects": {
+                "type": "object",
+                "description": "Aspect → a choice, a list of choices (all with `+` to add) or `remove`, in the level format. Several types of one todo give their union.",
+                "additionalProperties": {
+                    "anyOf": [
+                        {
+                            "type": "string",
+                            "minLength": 1
+                        },
+                        {
+                            "type": "array",
+                            "items": {
+                                "type": "string",
+                                "minLength": 1
+                            },
+                            "minItems": 1
+                        }
+                    ]
+                }
+            }
+        }
+    }
+}

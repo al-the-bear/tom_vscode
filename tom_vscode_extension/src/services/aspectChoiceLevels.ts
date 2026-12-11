@@ -90,8 +90,11 @@ const liveDeps: AspectChoiceDeps = {
         const root = paths.WsPaths.wsRoot;
         return root ? peekWorkspaceProjects(root) : undefined;
     },
-    // The package-type store comes with 07_cex6; until then no type chooses anything.
-    packageTypeChoices: () => undefined,
+    packageTypeChoices: (type) => {
+        /* eslint-disable-next-line @typescript-eslint/no-require-imports */
+        const store = require('./packageTypesStore') as typeof import('./packageTypesStore');
+        return store.liveReadPackageTypes().types.find((t) => t.type === type)?.aspects;
+    },
 };
 let deps: AspectChoiceDeps = liveDeps;
 
@@ -209,6 +212,14 @@ export function packageTypesOfProjects(projects: readonly string[] | undefined):
         for (const t of projectPackageTypes(p)) { if (!types.includes(t)) { types.push(t); } }
     }
     return { types, missing };
+}
+
+/**
+ * Whether a send works a todo that names packages (07_cex6): a todo's prompt (not a group's or a release's own) whose
+ * todo has `scope.projects`. Its package-bound aspects are then sent only through the package-types level.
+ */
+export function promptNamesPackages(queued: QueueRoleSource | undefined): boolean {
+    return !!queued?.todoProjects?.length && chainScopeOf(queued.processType, queued.stage) === 'todo';
 }
 
 /** The package-types level of `projects` (07_cex5): the union of their types' choices, and the notes (unknown packages, alternatives). */

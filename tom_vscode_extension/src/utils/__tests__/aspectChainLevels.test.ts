@@ -6,6 +6,7 @@
  *   ACL-2 the chain's maps: prefixed keys applied at the lower level before its own entry; what each scope gets
  *   ACL-3 the process-type level: the bottom process's entry first, a nested one only for aspects not named
  *   ACL-4 the package-types level: the union, a choice once, a remove only when no type names a choice, the warning
+ *         only when no single type chose every choice sent
  *   ACL-5 the forms top-down and the alternatives warning: +choice adds (warned), a plain choice replaces, remove
  *   ACL-6 the chain found without a process: a GROUP walk inside a release todo through a pointer; the group holding a
  *         todo; a release walked as a group is the release
@@ -89,8 +90,10 @@ describe('the guideline levels along the chain', () => {
         };
         const r = packageTypesLevel(['dart', 'flutter', 'tom-flutter', 'go', 'unknown'], (t) => of[t]);
         assert.deepEqual(r.choices, { dart: ['+packages', '+flutter'], docs: 'remove' }, 'a choice once; a remove when no type names a choice');
-        assert.equal(r.warnings.length, 1);
-        assert.equal(r.warnings[0].aspect, 'dart');
+        assert.equal(r.warnings.length, 0, 'tom-flutter chose every choice sent: nothing meets');
+        const meet = packageTypesLevel(['dart', 'flutter'], (t) => of[t]);
+        assert.equal(meet.warnings.length, 1, 'packages and flutter from two types, neither choosing both');
+        assert.equal(meet.warnings[0].aspect, 'dart');
         assert.deepEqual(packageTypesLevel(['dart'], (t) => of[t]), { choices: { dart: ['+packages'] }, warnings: [] });
         assert.deepEqual(packageTypesLevel([], () => undefined), { warnings: [] });
     });

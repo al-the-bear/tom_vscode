@@ -387,6 +387,10 @@ function renderEntry(item, idx) {
       + (wtEditable ? ' onclick="event.stopPropagation();editItemWorkType(\'' + safeId + '\')"' : '')
       + ' title="' + escapeHtml('The process it runs through when it starts' + (wtEditable ? ' — click to pin another (a process, none, or no pin)' : '')) + '">[\u2692 ' + escapeHtml(item.workTypeLine) + ']</span>';
   }
+  // What the guideline levels noted for its todos (07_cex6): a package the listing does not know, package types that meet.
+  if (Array.isArray(item.guidelineNotes) && item.guidelineNotes.length) {
+    processBadge += '  <span class="process-badge guideline-notes" style="border:1px dotted #c09000;padding:0 4px;border-radius:3px;font-size:10px;" title="' + escapeHtml(item.guidelineNotes.join('\n')) + '">[\u26a0 guidelines: ' + item.guidelineNotes.length + ']</span>';
+  }
   // A process item (vscimpb97): the work of a process step; its walk's todos send one what-changed prompt at its end.
   if (item.processItem && !item.processMove) {
     processBadge += '  <span class="process-badge process-item" style="border:1px dashed #8a63d2;padding:0 4px;border-radius:3px;font-size:10px;" title="A process item: the work of a process step. The todos its walk completes reach the quest keeper as one what-changed prompt at its end.">[process item]</span>';

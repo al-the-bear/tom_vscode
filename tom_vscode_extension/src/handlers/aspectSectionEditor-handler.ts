@@ -23,6 +23,11 @@
  *   guideline file in place (the layer it names) or the window workspace
  *   folder's own copy; the data carries the layers (`layers`).
  *
+ * - **The Package guidelines tab** (07_cex6, utils/packageTypes.ts): the package types grouped by language, the
+ *   workspace's first (custom natures among them), the others buildkit knows on *Show all known types*; per type its
+ *   project count (a link listing them), its text (`<type>.md`, edited in place) and its aspect choices
+ *   (`package_types.yaml`, the shared picker at the package-types level).
+ *
  * Opened from *Edit aspects…* in every guideline picker and from Extension
  * Tools (utils/extensionToolsCatalog.ts). After every write the pickers are
  * redrawn (aspectViewsRefresh.ts) and the Role Editor reads the sections
@@ -43,7 +48,10 @@ import {
     saveAspectSection,
     type AspectSectionEdit,
 } from '../services/aspectSectionsEdit';
-import { conditionProblem, isAspectName } from '../utils/aspectGuidelines';
+import { conditionProblem, isAspectName, type AspectChoiceValue } from '../utils/aspectGuidelines';
+import { packageTypeGroups, type TypedProject } from '../utils/packageTypes';
+import { readPackageTypes, writePackageType, PACKAGE_TYPES_SCHEMA_REL } from '../services/packageTypesStore';
+import { schemaRefFromFile } from '../utils/generatedSchemas';
 import type { AspectFileLayer } from '../utils/aspectChoiceFiles';
 import { parseAspectRename, type AspectRename } from '../utils/aspectRename';
 import { loadWebviewHtml } from '../utils/webviewLoader';
@@ -72,6 +80,10 @@ export interface AspectSectionEditorEnv {
     changed?: () => void;
     /** A section or options renamed: carry the stored choices over; answers what was rewritten. */
     renamed?: (rename: AspectRename) => string | undefined;
+    /** The workspace's listed projects (the Package guidelines tab's counts); undefined while not listed yet. */
+    projects?: () => TypedProject[] | undefined;
+    /** The aspects for the tab's pickers (`{id, name, label, defaultOption?, options}`). */
+    aspectCatalogue?: () => unknown;
 }
 
 /** What the page asks the user and shows. */
@@ -83,6 +95,8 @@ export interface AspectSectionEditorUi {
     /** A message the user should read (what a rename rewrote). */
     notice?(message: string): void;
     reveal?(file: string): void;
+    /** Let the user pick one of `projects` (a type's projects); its folder is revealed. */
+    pickProject?(title: string, projects: Array<{ name: string; path?: string }>): void;
 }
 
 /** What the page shows: every section as it is on disk. */
@@ -93,6 +107,21 @@ export function aspectSectionEditorData(env: AspectSectionEditorEnv, selected?: 
     return {
         type: 'data', sections: readSectionsForEdit(env.dir, env.layers ?? []), layers: layersForEdit(env.layers ?? []),
         ...(workspaceProblems.length ? { workspaceProblems } : {}), ...(roleTypes.length ? { roleTypes } : {}), ...(selected ? { selected } : {}),
+        packageTypes: packageTypesData(env),
+    };
+}
+
+/** The Package guidelines tab's data: every type (the known ones flagged), grouped by language, and the aspects for its pickers. */
+function packageTypesData(env: AspectSectionEditorEnv): Record<string, unknown> {
+    const store = readPackageTypes(env.dir);
+    const projects = env.projects?.();
+    const groups = packageTypeGroups({ types: store.types, projects: projects ?? [], showAll: true });
+    const stored = new Set(store.types.map((t) => t.type));
+    return {
+        groups: groups.map((g) => ({ language: g.language, rows: g.rows.map((r) => ({ ...r, known: !r.inWorkspace && !stored.has(r.type) })) })),
+        listed: !!projects,
+        ...(store.problems.length ? { problems: store.problems } : {}),
+        ...((c) => (c ? { catalogue: c } : {}))(env.aspectCatalogue?.()),
     };
 }
 
@@ -110,6 +139,7 @@ function sectionOf(value: unknown): Omit<AspectSectionEdit, 'problems'> | undefi
         defaultOption: typeof v.defaultOption === 'string' ? v.defaultOption : '',
         ...(typeof v.removeWhen === 'string' && v.removeWhen.trim() ? { removeWhen: v.removeWhen.trim() } : {}),
         ...(typeof v.order === 'number' && Number.isFinite(v.order) ? { order: v.order } : {}),
+        ...(v.packageBound === true ? { packageBound: true } : {}),
         options: options.map((o) => {
             const r = (typeof o === 'object' && o !== null ? o : {}) as Record<string, unknown>;
             return {
@@ -193,6 +223,36 @@ export async function handleAspectSectionEditorMessage(
                 env.changed?.();
                 return data(undefined, { deleted: id });
             }
+            // The Package guidelines tab (07_cex6).
+            case 'packageTypeText': {
+                const type = typeof msg.packageType === 'string' ? msg.packageType : '';
+                if (!type) { return undefined; }
+                writePackageType(dir, { type, text: typeof msg.text === 'string' ? msg.text : '' });
+                env.changed?.();
+                ui.info(`Package type ${type} saved.`);
+                return data(undefined, { tab: 'packages', savedType: type });
+            }
+            case 'packageTypeAspect': {
+                const type = typeof msg.packageType === 'string' ? msg.packageType : '';
+                const aspect = typeof msg.section === 'string' ? msg.section : '';
+                if (!type || !aspect) { return undefined; }
+                const current = { ...(readPackageTypes(dir).types.find((t) => t.type === type)?.aspects ?? {}) };
+                const value = msg.value as AspectChoiceValue | '' | undefined;
+                if (value === undefined || value === '' || (Array.isArray(value) && !value.length)) { delete current[aspect]; } else { current[aspect] = value; }
+                const language = typeof msg.language === 'string' && msg.language && msg.language !== 'other' ? msg.language : undefined;
+                writePackageType(dir, { type, aspects: current, ...(language ? { language } : {}) },
+                    env.topTom ? schemaRefFromFile(path.join(dir, 'package_types', 'package_types.yaml'), env.topTom, PACKAGE_TYPES_SCHEMA_REL) : undefined);
+                env.changed?.();
+                return data(undefined, { tab: 'packages' });
+            }
+            case 'packageTypeProjects': {
+                const type = typeof msg.packageType === 'string' ? msg.packageType : '';
+                const row = packageTypeGroups({ types: [], projects: env.projects?.() ?? [] }).flatMap((g) => g.rows).find((r) => r.type === type);
+                if (!row?.projects.length) { return undefined; }
+                const byName = new Map((env.projects?.() ?? []).map((p) => [p.name, p]));
+                ui.pickProject?.(`The projects of type ${type}`, row.projects.map((name) => ({ name, ...(byName.get(name)?.path ? { path: byName.get(name)!.path } : {}) })));
+                return undefined;
+            }
             case 'openFolder':
                 ui.reveal?.(id ? path.join(dir, id) : dir);
                 return undefined;
@@ -225,6 +285,15 @@ function liveEnv(): AspectSectionEditorEnv {
             } catch { return []; }
         },
         topTom: WsPaths.topTom,
+        projects: () => {
+            const root = WsPaths.wsRoot;
+            // eslint-disable-next-line @typescript-eslint/no-require-imports
+            return root ? (require('../services/workspaceProjects') as typeof import('../services/workspaceProjects')).peekWorkspaceProjects(root) : undefined;
+        },
+        aspectCatalogue: () => {
+            // eslint-disable-next-line @typescript-eslint/no-require-imports
+            try { return { sections: (require('../services/aspectPickerState') as typeof import('../services/aspectPickerState')).aspectPickerState().sections }; } catch { return undefined; }
+        },
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         renamed: (rename) => (require('./aspectChoiceCommands') as typeof import('./aspectChoiceCommands')).carryAspectChoicesOver(rename),
         changed: () => {
@@ -266,6 +335,12 @@ function bindPanel(context: vscode.ExtensionContext, bound: vscode.WebviewPanel,
         reveal: (file) => {
             if (!fs.existsSync(file)) { fs.mkdirSync(file, { recursive: true }); }
             void vscode.commands.executeCommand('revealInExplorer', vscode.Uri.file(file));
+        },
+        pickProject: (title, projects) => {
+            void vscode.window.showQuickPick(projects.map((p) => ({ label: p.name, description: p.path ?? '' })), { title }).then((picked) => {
+                const root = WsPaths.wsRoot;
+                if (picked?.description && root) { void vscode.commands.executeCommand('revealInExplorer', vscode.Uri.file(path.join(root, picked.description))); }
+            });
         },
     };
     bound.webview.onDidReceiveMessage(async (msg: Record<string, unknown>) => {

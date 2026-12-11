@@ -46,7 +46,7 @@ function escapeHtml(s) {
 function onDisk(id) { return (data.sections || []).find(function(s) { return s.id === id; }); }
 
 function copyOf(s) {
-  return { id: s.id, name: s.name, label: s.label, placement: s.placement, defaultOption: s.defaultOption, removeWhen: s.removeWhen || '', order: typeof s.order === 'number' ? String(s.order) : '', options: s.options.map(function(o) {
+  return { id: s.id, name: s.name, label: s.label, placement: s.placement, defaultOption: s.defaultOption, removeWhen: s.removeWhen || '', order: typeof s.order === 'number' ? String(s.order) : '', packageBound: !!s.packageBound, options: s.options.map(function(o) {
     const mode = o.mode === 'file' ? 'file' : 'own';
     const files = o.files || [];
     const base = o.fileBase || '';
@@ -198,7 +198,7 @@ function isDirty(id) {
 function select(id) {
   if (id !== selected) { carried = ''; }
   selected = id;
-  vscode.setState({ selected: id });
+  keepState();
   render();
 }
 
@@ -263,6 +263,99 @@ function optionHtml(o, i, count, d) {
     + '</div>';
 }
 
+/*
+ * The tabs (07_cex6): Aspects and Package guidelines. The Package guidelines tab lists the package types grouped by
+ * language (the host's `packageTypes`): the workspace's types first, the others buildkit knows with *Show all known
+ * types*; per type its project count (a link: the host lists them), its text (<type>.md, saved with its button) and
+ * its aspect choices (package_types.yaml, the shared picker at the package-types level).
+ */
+let tab = INIT.tab || (vscode.getState() || {}).tab || 'aspects';
+let showAllTypes = !!(vscode.getState() || {}).showAllTypes;
+/** Unsaved type texts by type. */
+let typeDrafts = {};
+
+function keepState() { vscode.setState({ selected: selected, tab: tab, showAllTypes: showAllTypes }); }
+
+function renderTabs() {
+  document.querySelectorAll('.tab').forEach(function(b) {
+    const on = b.dataset.tab === tab;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  const aspects = document.getElementById('aspectsPane');
+  const packages = document.getElementById('packagesPane');
+  if (aspects) { aspects.hidden = tab !== 'aspects'; }
+  if (packages) { packages.hidden = tab !== 'packages'; }
+}
+
+function aspectsText(aspects) {
+  const keys = Object.keys(aspects || {});
+  return keys.length ? keys.map(function(a) { const v = aspects[a]; return a + ': ' + (Array.isArray(v) ? v.join(', ') : v); }).join(' · ') : 'no aspect choices';
+}
+
+function typeView(row) {
+  const P = window.TomAspectPicker;
+  const pt = data.packageTypes || {};
+  return P && pt.catalogue ? P.view(pt.catalogue, { packageTypes: row.aspects || {} }, 'packageTypes') : null;
+}
+
+function packageRowHtml(row) {
+  const text = typeDrafts[row.type] !== undefined ? typeDrafts[row.type] : row.text;
+  const v = typeView(row);
+  const count = row.projects.length;
+  return '<div class="pkg-row' + (row.known ? ' known' : '') + '" data-type="' + escapeHtml(row.type) + '" data-language="' + escapeHtml(row.language) + '">'
+    + '<div class="pkg-head"><span class="pkg-type">' + escapeHtml(row.type) + '</span>'
+    + (row.label && row.label !== row.type ? '<span class="muted">' + escapeHtml(row.label) + '</span>' : '')
+    + (row.custom ? '<span class="pkg-badge" title="A custom nature: declared under natures: in a package\'s buildkit.yaml">custom</span>' : '')
+    + '<button class="pkg-count" data-projects="' + escapeHtml(row.type) + '"' + (count ? '' : ' disabled') + ' title="' + escapeHtml(count ? 'List the projects of this type' : 'No project of the workspace has this type') + '">' + count + ' project' + (count === 1 ? '' : 's') + '</button>'
+    + (v ? window.TomAspectPicker.buttonHtml(v, { title: 'Aspect choices of the package type ' + row.type, attrs: { 'data-type-aspects': row.type } }) : '')
+    + '<span class="pkg-aspects">' + escapeHtml(aspectsText(row.aspects)) + '</span></div>'
+    + '<textarea class="pkg-text" spellcheck="false" aria-label="Guideline text of ' + escapeHtml(row.type) + '" placeholder="The type\'s guidelines, sent once when a todo names a package of this type (empty: none)">' + escapeHtml(text) + '</textarea>'
+    + '<div class="save-row"><button class="secondary pkg-save"' + (text === row.text ? ' disabled' : '') + '>Save text</button></div>'
+    + '</div>';
+}
+
+function renderPackages() {
+  const pane = document.getElementById('packagesPane');
+  if (!pane) { return; }
+  const pt = data.packageTypes || { groups: [] };
+  const groups = (pt.groups || []).map(function(g) {
+    return { language: g.language, rows: g.rows.filter(function(r) { return showAllTypes || !r.known; }) };
+  }).filter(function(g) { return g.rows.length; });
+  pane.innerHTML = '<p class="muted">The guidelines of package types: a package\'s language, its natures as buildkit detects them and the custom natures its buildkit.yaml declares (natures:). A todo naming packages (scope.projects) gets each of their types\' text once and their aspect choices as the package-types level. Stored in _ai/aspect_guidelines/package_types/.</p>'
+    + (pt.problems && pt.problems.length ? '<ul class="problems">' + pt.problems.map(function(p) { return '<li>' + escapeHtml(p) + '</li>'; }).join('') + '</ul>' : '')
+    + '<div class="pkg-toolbar"><label class="cond-box"><input type="checkbox" id="pkgShowAll"' + (showAllTypes ? ' checked' : '') + '> Show all known types</label>'
+    + (pt.listed === false ? '<span class="muted">The project listing is not read yet: the counts follow once it is.</span>' : '') + '</div>'
+    + (groups.length ? groups.map(function(g) {
+      return '<div class="pkg-group" data-language="' + escapeHtml(g.language) + '"><h3>' + escapeHtml(g.language) + '</h3>' + g.rows.map(packageRowHtml).join('') + '</div>';
+    }).join('') : '<p class="muted">No package types yet.</p>');
+  const all = document.getElementById('pkgShowAll');
+  if (all) { all.addEventListener('change', function(e) { showAllTypes = e.target.checked; keepState(); renderPackages(); }); }
+  pane.querySelectorAll('.pkg-row').forEach(function(block) {
+    const type = block.dataset.type;
+    const row = (pt.groups || []).flatMap(function(g) { return g.rows; }).find(function(r) { return r.type === type; });
+    const area = block.querySelector('.pkg-text');
+    const saveBtn = block.querySelector('.pkg-save');
+    area.addEventListener('input', function(e) { typeDrafts[type] = e.target.value; saveBtn.disabled = e.target.value === row.text; });
+    saveBtn.addEventListener('click', function() { vscode.postMessage({ type: 'packageTypeText', packageType: type, text: area.value }); });
+    const count = block.querySelector('.pkg-count');
+    if (count) { count.addEventListener('click', function() { vscode.postMessage({ type: 'packageTypeProjects', packageType: type }); }); }
+    const btn = block.querySelector('[data-type-aspects]');
+    if (btn) {
+      btn.addEventListener('click', function() {
+        window.TomAspectPicker.open(btn, typeView(row), {
+          title: 'Aspect choices — package type ' + type,
+          onChoose: function(section, value) { vscode.postMessage({ type: 'packageTypeAspect', packageType: type, language: block.dataset.language, section: section, value: value }); },
+        });
+      });
+    }
+  });
+}
+
+document.querySelectorAll('.tab').forEach(function(b) {
+  b.addEventListener('click', function() { tab = b.dataset.tab; keepState(); render(); });
+});
+
 /** The workspace level's problems (gsel19): broken @<path> lines of workspace_aspects.md / .yaml. */
 function workspaceProblemsHtml() {
   const list = data.workspaceProblems || [];
@@ -272,6 +365,8 @@ function workspaceProblemsHtml() {
 }
 
 function render() {
+  renderTabs();
+  renderPackages();
   renderList();
   const form = document.getElementById('form');
   if (data.error) { form.innerHTML = '<p class="error">' + escapeHtml(data.error) + '</p>'; return; }
@@ -298,6 +393,8 @@ function render() {
     + '<div class="field"><label class="title" for="secOrder">Order</label><input type="number" id="secOrder" value="' + escapeHtml(d.order || '') + '" placeholder="by id">'
     + '<div class="hint">Its place among the aspects in the prompt, lowest first; empty: after those with one, by id.</div></div>'
     + '</div>'
+    + '<div class="field"><label class="cond-box"><input type="checkbox" id="secPackageBound"' + (d.packageBound ? ' checked' : '') + '> Package-bound (a language aspect)</label>'
+    + '<div class="hint">For a prompt whose todo names packages it is sent only when one of the packages\' types chooses it (the Package guidelines tab); its default and the quest\'s or run\'s choice are ignored then. A prompt without packages gets it as any other aspect.</div></div>'
     + '<div class="field"><label class="title">Remove when</label>' + conditionHtml('remove', 'Remove when', d.removeWhen || '', 'never; e.g. prompt.transport == "direct"')
     + '<div class="hint">While this expression holds the aspect sends nothing, whatever a level chose. Conditions are template expressions (as in ${{ … }}) over the chat variables, the placeholders and prompt.transport, prompt.kind, prompt.todo, prompt.role, prompt.roleType, prompt.run, prompt.process, prompt.quest, prompt.workspace, prompt.night.</div></div>'
     + '<div class="field"><label class="title">Choices</label>'
@@ -316,6 +413,7 @@ function wireForm(d) {
   document.getElementById('secLabel').addEventListener('input', function(e) { d.label = e.target.value; changed(); });
   document.getElementById('secPlacement').addEventListener('change', function(e) { d.placement = e.target.value; changed(); });
   document.getElementById('secOrder').addEventListener('input', function(e) { d.order = e.target.value; changed(); });
+  document.getElementById('secPackageBound').addEventListener('change', function(e) { d.packageBound = e.target.checked; changed(); });
   document.getElementById('secDefault').addEventListener('change', function(e) { d.defaultOption = e.target.value; render(); });
   form.querySelectorAll('.option').forEach(function(block) {
     const i = Number(block.dataset.index);
@@ -416,6 +514,7 @@ function save() {
   }) } };
   if (d.removeWhen && d.removeWhen.trim()) { message.section.removeWhen = d.removeWhen.trim(); }
   if (d.order !== undefined && String(d.order).trim() !== '' && Number.isFinite(Number(d.order))) { message.section.order = Number(d.order); }
+  if (d.packageBound) { message.section.packageBound = true; }
   if (Object.keys(renames).length) { message.renames = renames; }
   vscode.postMessage(message);
 }
@@ -442,6 +541,8 @@ window.addEventListener('message', function(event) {
   data = msg;
   carried = msg.carried || (msg.saved || msg.renamed ? '' : carried);
   if (msg.saved) { delete drafts[msg.saved]; }
+  if (msg.savedType) { delete typeDrafts[msg.savedType]; }
+  if (msg.tab) { tab = msg.tab; }
   if (msg.deleted) { delete drafts[msg.deleted]; }
   if (msg.renamed && drafts[msg.renamed.from]) {
     // The draft goes with its section to the new folder name.
@@ -452,7 +553,7 @@ window.addEventListener('message', function(event) {
   Object.keys(drafts).forEach(function(id) { if (!onDisk(id)) { delete drafts[id]; } });
   if (msg.selected) { selected = msg.selected; }
   if (!onDisk(selected) && (data.sections || []).length) { selected = data.sections[0].id; }
-  vscode.setState({ selected: selected });
+  keepState();
   render();
 });
 

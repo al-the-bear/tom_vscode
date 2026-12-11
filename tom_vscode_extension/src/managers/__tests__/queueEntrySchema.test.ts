@@ -95,6 +95,7 @@ const ITEM: Required<QueuedPrompt> = {
     keeperKind: 'read-in',
     gateJudge: { markerId: 'marker-1' },
     walkStage: { kind: 'group-start', quest: 'q', todo: 'g1' },
+    guidelineNotes: ['todo t1: package tom_gone not found'],
     process: { id: 'todo_main', todo: 'q1/auto_x-x1_a', wraps: 'q1/x1_a', input: { kind: 'prompt', text: 'the text' } },
     workType: 'prompt_qa', workTypeCategory: 'chatPrompt', workTypeApplied: 'prompt_qa', processChoice: 'explicit',
     leaseWork: { held: [{ scope: 'item', holder: { machine: 'mbp', window: 'w-1', quest: 'q1', run: 'r1', item: 'i1', todo: 't1', group: null, feature: null }, resources: ['git://github.com/o/r#a/'], repositories: ['git://github.com/o/r'] }], notProtected: ['git://github.com/o/r#b/'], notCoordinated: [], unknownPackages: ['x'], proceedAnyway: true, wait: { since: '2026-12-10T12:00:00Z', attempt: 1, text: 'waiting for leases: …' }, taken: ['item'], currentTodo: 't1', freeAfter: 't1' },

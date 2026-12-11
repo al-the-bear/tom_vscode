@@ -303,7 +303,7 @@ interface Nature {
     name: string;
     /** Set on a project nature (Dart or another language). */
     project?: { language: string; name?: string; version?: string; rank: number };
-    buildkit?: { projectId?: string; projectName?: string; description?: string };
+    buildkit?: { projectId?: string; projectName?: string; description?: string; customNatures?: string[] };
 }
 
 /** The rank of each primary nature (primaryProjectNature): lower wins. */
@@ -385,7 +385,10 @@ export function detectNatures(dir: string): Nature[] {
     }
     if (isFile(path.join(dir, 'buildkit.yaml'))) {
         const cfg = readYamlMap(path.join(dir, 'buildkit.yaml')) ?? {};
-        natures.push({ name: 'buildkit', buildkit: { projectId: nonEmpty(cfg.project_id), projectName: nonEmpty(cfg.name), description: nonEmpty(cfg.description) } });
+        // `natures:` — the custom natures, a list of names or one name (BuildkitFolder.customNatures).
+        const declared = typeof cfg.natures === 'string' ? [cfg.natures] : Array.isArray(cfg.natures) ? cfg.natures : [];
+        const customNatures = declared.filter((n): n is string => typeof n === 'string' && n.trim() !== '').map((n) => n.trim());
+        natures.push({ name: 'buildkit', buildkit: { projectId: nonEmpty(cfg.project_id), projectName: nonEmpty(cfg.name), description: nonEmpty(cfg.description), ...(customNatures.length ? { customNatures } : {}) } });
     }
     if (isFile(path.join(dir, 'build.yaml'))) { natures.push({ name: 'build_runner' }); }
     if (isFile(path.join(dir, 'buildkit_master.yaml'))) { natures.push({ name: 'workspace_root' }); }
@@ -410,7 +413,8 @@ export function listedProject(dir: string, root: string, natures: readonly Natur
         absolutePath: path.normalize(path.resolve(dir)),
         language: primary.project.language,
         type: primary.name,
-        natures: natures.map((n) => n.name),
+        natures: [...natures.map((n) => n.name), ...(buildkit?.customNatures ?? [])],
+        ...(buildkit?.customNatures?.length ? { customNatures: [...buildkit.customNatures] } : {}),
         ...(version !== undefined ? { version } : {}),
         ...(buildkit?.description !== undefined ? { description: buildkit.description } : {}),
     };

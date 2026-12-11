@@ -11,12 +11,18 @@
   addEventListener (the loader's nonce-only CSP). Data arrives by postMessage
   after 'ready'.
 -->
+<link rel="stylesheet" href="{{sharedUri}}/aspectPicker.css">
 <link rel="stylesheet" href="{{baseUri}}/style.css">
 </head>
 <body>
 <h2>Aspect Guidelines</h2>
 <p class="muted">Each aspect is a folder of _ai/aspect_guidelines/: an aspect.yaml and one &lt;choice&gt;.md per choice. A prompt gets the text of each aspect's effective choice, chosen with the guideline buttons (quest default, window, run, role type, role, item, todo) or the aspect's default.</p>
-<div class="layout">
+<div class="tabs" role="tablist">
+    <button class="tab active" role="tab" id="tabAspects" data-tab="aspects" aria-selected="true">Aspects</button>
+    <button class="tab" role="tab" id="tabPackages" data-tab="packages" aria-selected="false">Package guidelines</button>
+</div>
+<div id="packagesPane" class="packages-pane" hidden></div>
+<div class="layout" id="aspectsPane">
     <div class="list-pane">
         <div class="action-bar">
             <button class="icon-btn" id="btnAdd" title="Add an aspect"><span class="codicon codicon-add"></span></button>
@@ -29,6 +35,7 @@
     </div>
     <div class="form-pane" id="form"></div>
 </div>
+<script src="{{sharedUri}}/aspectPicker.js"></script>
 <script src="{{baseUri}}/main.js"></script>
 </body>
 </html>

@@ -32,6 +32,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
+import { PACKAGE_TYPES_FOLDER } from '../utils/packageTypes';
 import { schemaRefFromFile } from '../utils/generatedSchemas';
 import { layerLabel, type AspectFileLayer } from '../utils/aspectChoiceFiles';
 import { orphanGuidelineAspects, readAspectChoiceTexts } from './aspectGuidelinesStore';
@@ -97,6 +98,8 @@ export interface AspectSectionEdit {
     removeWhen?: string;
     /** Its place among the aspects, lowest first (gsel26); unset: after those with one. */
     order?: number;
+    /** Sent only through a package type for a prompt whose todo names packages (07_cex6). */
+    packageBound?: boolean;
     /** What is wrong with the folder as it is on disk. */
     problems: string[];
 }
@@ -141,7 +144,7 @@ export function readSectionsForEdit(dir: string | undefined, layers: readonly As
     let entries: fs.Dirent[];
     try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { entries = []; }
     const out: AspectSectionEdit[] = [];
-    for (const e of entries.filter((x) => x.isDirectory() && !x.name.startsWith('.')).sort((a, b) => a.name.localeCompare(b.name))) {
+    for (const e of entries.filter((x) => x.isDirectory() && !x.name.startsWith('.') && x.name !== PACKAGE_TYPES_FOLDER).sort((a, b) => a.name.localeCompare(b.name))) {
         const folder = path.join(dir, e.name);
         const problems: string[] = [];
         let yaml: AspectSectionYaml | undefined;
@@ -198,6 +201,7 @@ function unusableForEdit(id: string, raw: AspectSectionYaml, read: ReturnType<ty
         options: order.map((name) => optionForEdit(name, read, when[name])),
         ...(typeof raw.remove_when === 'string' ? { removeWhen: raw.remove_when } : {}),
         ...(typeof raw.order === 'number' ? { order: raw.order } : {}),
+        ...(raw.package_bound === true ? { packageBound: true } : {}),
         problems: [...new Set(problems)],
     };
 }
@@ -233,6 +237,7 @@ export function sectionYamlText(section: Omit<AspectSectionEdit, 'problems'>, sc
     if (section.options.length) { doc.choices = section.options.map((o) => (o.when?.trim() ? { name: o.name, when: o.when.trim() } : o.name)); }
     if (section.removeWhen?.trim()) { doc.remove_when = section.removeWhen.trim(); }
     if (typeof section.order === 'number' && Number.isFinite(section.order)) { doc.order = section.order; }
+    if (section.packageBound) { doc.package_bound = true; }
     return (schemaRef ? `# yaml-language-server: $schema=${schemaRef}\n` : '') + stringifyYaml(doc);
 }
 

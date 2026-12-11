@@ -230,6 +230,8 @@ export interface QueuePromptYaml {
     'gate-judge-marker'?: string;
     /** A walk's stage item: its kind and the todo (QueuedPrompt.walkStage). */
     'walk-stage'?: { kind: string; quest: string; todo: string };
+    // eslint-disable-next-line @typescript-eslint/naming-convention -- the entry file's YAML key
+    'guideline-notes'?: string[];
     /** What a walk did of its stages (QueuedPrompt.walkStagesDone). */
     'walk-stages-done'?: { start?: boolean; end?: boolean; finished?: string[] };
     /** When the item first went out (ISO). */

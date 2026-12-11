@@ -24,6 +24,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { parse as parseYaml } from 'yaml';
+import { PACKAGE_TYPES_FOLDER } from '../utils/packageTypes';
 import {
     ASPECT_FILE,
     aspectMeetingText,
@@ -116,7 +117,8 @@ export function readAspectSections(dir: string | undefined, layers: readonly Asp
     if (!dir) { return { sections, problems }; }
     let entries: fs.Dirent[];
     try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { entries = []; }
-    for (const e of entries.filter((x) => x.isDirectory() && !x.name.startsWith('.')).sort((a, b) => a.name.localeCompare(b.name))) {
+    // The package types' folder (07_cex6, utils/packageTypes.ts) is no aspect.
+    for (const e of entries.filter((x) => x.isDirectory() && !x.name.startsWith('.') && x.name !== PACKAGE_TYPES_FOLDER).sort((a, b) => a.name.localeCompare(b.name))) {
         const folder = path.join(dir, e.name);
         let yaml: AspectSectionYaml | undefined;
         try {
@@ -223,10 +225,14 @@ export function aspectsForSend(
     resolve: (text: string) => string,
     layers: readonly AspectFileLayer[] = [],
     conditions?: AspectConditionContext,
+    packages: { named?: boolean; text?: string } = {},
 ): AspectsForSend {
     const read = readAspectSections(dir, layers);
     const problems = read.problems;
-    const resolution = resolveAspects(read.sections, choices ?? {}, conditions ? { evaluate: conditionEvaluator(read.sections, choices ?? {}, conditions) } : {});
+    const resolution = resolveAspects(read.sections, choices ?? {}, {
+        ...(conditions ? { evaluate: conditionEvaluator(read.sections, choices ?? {}, conditions) } : {}),
+        ...(packages.named ? { packagesNamed: true } : {}),
+    });
     const sections = withSentImports(read.sections, resolution);
     if (conditions) {
         for (const r of resolution.sections) {
@@ -237,6 +243,9 @@ export function aspectsForSend(
     for (const i of resolution.ignored) { problems.push(`${i.level}: "${i.section}" → "${i.option}" names no choice of an aspect; skipped`); }
     for (const m of resolution.meetings ?? []) { problems.push(`warning: ${aspectMeetingText(m)}`); }
     const assembled = assembleAspects(sections, resolution, resolve);
+    // The package types' own texts (07_cex6) follow the system aspects.
+    const packageText = packages.text?.trim() ? resolve(packages.text).trim() : '';
+    if (packageText) { assembled.system = [assembled.system, packageText].filter((t) => t).join('\n\n'); }
     return { ...placeAspects(transport, prompt, assembled), assembled, problems };
 }
 
@@ -295,7 +304,25 @@ export function liveAspectsForSend(
             lookup: variableLookup(),
             log: (message) => { console.warn(`[aspect guidelines] ${message}`); },
         },
+        livePackageContext(),
     );
+}
+
+/** Whether the send the code runs in works a todo naming packages, and its package types' texts (07_cex6). */
+function livePackageContext(): { named?: boolean; text?: string } {
+    try {
+        /* eslint-disable @typescript-eslint/no-require-imports */
+        const { currentQueueRole } = require('./queueRoleContext') as typeof import('./queueRoleContext');
+        const levels = require('./aspectChoiceLevels') as typeof import('./aspectChoiceLevels');
+        const { liveReadPackageTypes } = require('./packageTypesStore') as typeof import('./packageTypesStore');
+        const { packageTypesText } = require('../utils/packageTypes') as typeof import('../utils/packageTypes');
+        /* eslint-enable @typescript-eslint/no-require-imports */
+        const queued = currentQueueRole();
+        if (!levels.promptNamesPackages(queued)) { return {}; }
+        const types = levels.packageTypesOfProjects(queued?.todoProjects).types;
+        const text = packageTypesText(types, liveReadPackageTypes().types);
+        return { named: true, ...(text ? { text } : {}) };
+    } catch { return {}; }
 }
 
 /** The live aspect store's sections (what a process definition's `guidelines` is checked against); undefined without a store folder. */

@@ -157,8 +157,8 @@ export function alternativeWarningText(w: AlternativeWarning): string {
 
 /**
  * The package-types level: per type its choices (`choicesOf`, undefined when the type has none), their union — every
- * choice a type names, once; an aspect only `remove`d by every type that names it is removed. Two types naming
- * different choices of one aspect meet.
+ * choice a type names, once; an aspect only `remove`d by every type that names it is removed. Types meet on an aspect
+ * when no single one of them chose every choice sent.
  */
 export function packageTypesLevel(types: readonly string[], choicesOf: (type: string) => ChainChoices | undefined): { choices?: ChainChoices; warnings: AlternativeWarning[] } {
     const byAspect = new Map<string, Array<{ type: string; choices: string[] | 'remove' }>>();
@@ -180,7 +180,8 @@ export function packageTypesLevel(types: readonly string[], choicesOf: (type: st
         choices[aspect] = union.map((c) => `+${c}`);
         const distinct = new Map<string, string>();
         for (const l of named) { for (const c of l.choices) { if (!distinct.has(c)) { distinct.set(c, `package type ${l.type}`); } } }
-        if (distinct.size > 1 && new Set(named.map((l) => l.choices.join(','))).size > 1) {
+        // They meet when no single type chose everything that is sent (`dart: packages` beside `flutter: [packages, flutter]` does not).
+        if (distinct.size > 1 && !named.some((l) => union.every((c) => l.choices.includes(c)))) {
             warnings.push({ aspect, choices: [...distinct].map(([choice, from]) => ({ choice, from })) });
         }
     }

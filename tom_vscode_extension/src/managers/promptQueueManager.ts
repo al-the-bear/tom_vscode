@@ -930,6 +930,11 @@ export interface QueuedPrompt {
      * todo's finished prompt; `prompt.stage` follows it, and a group start's answer becomes the group's `last_answer`.
      */
     walkStage?: WalkStage;
+    /**
+     * What the guideline levels noted for the todos it sent (07_cex5/07_cex6), once per todo: a package the listing
+     * does not know (`todo t1: package x not found`), two package types choosing different choices of one aspect.
+     */
+    guidelineNotes?: string[];
     /** What a walk item has done of its stages: the group start, the group end, the todos whose finished prompt it queued. */
     walkStagesDone?: WalkStagesDone;
     /** When the item first went out (its work began): a todo it completes counts the commits since then. */
@@ -1479,6 +1484,28 @@ export class PromptQueueManager {
             run: itemRun(item),
             ...(promptStageOf(item, id) ? { stage: promptStageOf(item, id) as Exclude<PromptStage, ''> } : {}),
         };
+    }
+
+    /**
+     * Note on `item` what the package-types level found for the todo a stage runs (07_cex6), once per todo: the
+     * packages the listing does not know and the package types whose choices of one aspect meet.
+     */
+    private _noteGuidelines(item: QueuedPrompt, source: QueueRoleSource | undefined): void {
+        if (!source?.todoId || !source.todoProjects?.length) { return; }
+        try {
+            // eslint-disable-next-line @typescript-eslint/no-require-imports
+            const levels = require('../services/aspectChoiceLevels') as typeof import('../services/aspectChoiceLevels');
+            if (!levels.promptNamesPackages(source)) { return; }
+            const found = levels.packageTypeLevel(source.todoProjects);
+            const notes = [
+                ...found.notes,
+                ...found.warnings.map((w) => `package types meet on aspect ${w.aspect}: ${w.choices.map((c) => `${c.choice} (${c.from})`).join(', ')}; both texts are sent`),
+            ].map((n) => `todo ${source.todoId}: ${n}`);
+            const next = [...new Set([...(item.guidelineNotes ?? []), ...notes])];
+            if (next.length !== (item.guidelineNotes?.length ?? 0)) { item.guidelineNotes = next; }
+        } catch (err) {
+            logQueueError(`the guideline notes of ${item.id}`, err);
+        }
     }
 
     /**
@@ -8032,6 +8059,7 @@ export class PromptQueueManager {
         }
         if (hasMainToSend) {
             // The main prompt starts the next iteration.
+            this._noteGuidelines(item, this.stageRoleSource(item, 'main', iterationTodo?.id));
             const resolved = { ...this.resolveStageTransport(item), iterationKey: iterationKeyFor(item, 'main'), item };
             item.expandedText = await runInProcessPosition(item.processRun, () => runWithQueueRole(this.stageRoleSource(item, 'main', iterationTodo?.id), () => runWithTodoContext(this._todoContextOf(item, iterationTodo?.id ?? this._stageTodoId(item, 'main')), () => this._buildExpandedText(
                 item.originalText,
@@ -10307,6 +10335,7 @@ export class PromptQueueManager {
                 ...(isKeeperItemKind(main['keeper-kind']) ? { keeperKind: main['keeper-kind'] } : {}),
                 ...(typeof main['gate-judge-marker'] === 'string' && main['gate-judge-marker'] ? { gateJudge: { markerId: main['gate-judge-marker'] } } : {}),
                 ...(parseWalkStage(main['walk-stage']) ? { walkStage: parseWalkStage(main['walk-stage']) } : {}),
+                ...(Array.isArray(main['guideline-notes']) && main['guideline-notes'].length ? { guidelineNotes: (main['guideline-notes'] as unknown[]).map(String) } : {}),
                 ...(parseWalkStagesDone(main['walk-stages-done']) ? { walkStagesDone: parseWalkStagesDone(main['walk-stages-done']) } : {}),
                 ...(typeof main['started-at'] === 'string' && main['started-at'] ? { startedAt: main['started-at'] } : {}),
                 ...(parseGroupSelection(main['group-selection']) ? { groupSelection: parseGroupSelection(main['group-selection']) } : {}),
@@ -10496,6 +10525,8 @@ export class PromptQueueManager {
             ...(item.keeperKind ? { 'keeper-kind': item.keeperKind } : {}),
             ...(item.gateJudge ? { 'gate-judge-marker': item.gateJudge.markerId } : {}),
             ...(item.walkStage ? { 'walk-stage': { ...item.walkStage } } : {}),
+            // eslint-disable-next-line @typescript-eslint/naming-convention -- the entry file's YAML key
+            ...(item.guidelineNotes?.length ? { 'guideline-notes': [...item.guidelineNotes] } : {}),
             ...(item.walkStagesDone && Object.keys(item.walkStagesDone).length ? { 'walk-stages-done': { ...item.walkStagesDone, ...(item.walkStagesDone.finished ? { finished: [...item.walkStagesDone.finished] } : {}) } } : {}),
             ...(item.startedAt ? { 'started-at': item.startedAt } : {}),
             'item-kind': (item.itemKind = deriveQueueItemKind(item)),

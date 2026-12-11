@@ -40,15 +40,25 @@
             "uniqueItems": true,
             "items": {
                 "oneOf": [
-                    { "$ref": "#/$defs/choiceName" },
+                    {
+                        "$ref": "#/$defs/choiceName"
+                    },
                     {
                         "type": "object",
                         "description": "A choice with its condition.",
                         "properties": {
-                            "name": { "$ref": "#/$defs/choiceName" },
-                            "when": { "type": "string", "minLength": 1, "description": "A template expression (as in ${{ … }}) over the chat variables, the placeholders and the prompt facts prompt.transport, prompt.kind, prompt.todo, prompt.role, prompt.roleType, prompt.run, prompt.process, prompt.quest, prompt.workspace, prompt.night, prompt.stage (todo, group-member, group-start, group-end): the choice is sent only while it holds, whichever level chose it; nothing steps in for it otherwise." }
+                            "name": {
+                                "$ref": "#/$defs/choiceName"
+                            },
+                            "when": {
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "A template expression (as in ${{ … }}) over the chat variables, the placeholders and the prompt facts prompt.transport, prompt.kind, prompt.todo, prompt.role, prompt.roleType, prompt.run, prompt.process, prompt.quest, prompt.workspace, prompt.night, prompt.stage (todo, group-member, group-start, group-end): the choice is sent only while it holds, whichever level chose it; nothing steps in for it otherwise."
+                            }
                         },
-                        "required": ["name"],
+                        "required": [
+                            "name"
+                        ],
                         "additionalProperties": false
                     }
                 ]
@@ -63,13 +73,20 @@
             "type": "string",
             "minLength": 1,
             "description": "While this expression holds the aspect sends nothing, whatever a level chose (e.g. prompt.transport == \"direct\")."
+        },
+        "package_bound": {
+            "type": "boolean",
+            "default": false,
+            "description": "A language aspect (`dart`, `js_ts`, `d4rt`): for a prompt whose todo names packages (`scope.projects`) it is sent only when one of the packages' types chooses it (`_ai/aspect_guidelines/package_types/package_types.yaml`, `aspects:`); its default and the quest's, window's or run's choice are ignored then. A prompt without packages resolves it as any other aspect."
         }
     },
     "$defs": {
         "choiceName": {
             "type": "string",
             "pattern": "^[^/\\s+](?:[^/\\n\\r]*[^/\\s])?$",
-            "not": { "const": "remove" }
+            "not": {
+                "const": "remove"
+            }
         }
     }
 }
