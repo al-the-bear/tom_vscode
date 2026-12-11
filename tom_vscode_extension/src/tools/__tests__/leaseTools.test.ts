@@ -1,0 +1,174 @@
+/**
+ * The lease tools (collab_execution 06_cex6, tools/lease-tools.ts) over fake ports, an in-memory lease table and a
+ * fake clock.
+ *
+ *   LTOOL-1 tomAi_claimLeases claims at once for the calling item, recorded with the item's leases (scope tool)
+ *   LTOOL-2 its refusals: outside the queue, no resources, no reason, a wait out of range, a resource the notation refuses
+ *   LTOOL-3 the wait: tried again until the other run's lease is gone; after 15 minutes `timeout` naming the holder,
+ *           nothing claimed; wait start and end in the resource log
+ *   LTOOL-4 tomAi_releaseLeases: all, some, one not held; outside the queue
+ *   LTOOL-5 tomAi_listLeases: the item's leases; a repository's table with the stale ones marked; an unknown or
+ *           unreadable repository
+ */
+
+import test, { after, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+
+import { installVscodeStub } from './_vscode-stub.js';
+const stubbed = installVscodeStub({ workspaceFolders: [] });
+after(() => { stubbed.restore(); });
+
+import { claimLeasesImpl, listLeasesImpl, releaseLeasesImpl, type LeaseToolDeps } from '../lease-tools.js';
+import type { HeldLeases, LeaseWork, QueueLeasePorts } from '../../services/queueLeases.js';
+import { configureResourceLog, resourceLog } from '../../services/resourceLog.js';
+import { claimInTable, emptyLeaseTable, releaseInTable, type LeaseHolder, type LeaseTable } from '../../utils/leaseTable.js';
+import { withTiming } from './_timing.js';
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Json = any;
+
+const SANDBOX = fs.mkdtempSync(path.join(os.tmpdir(), 'tom-lease-tools-'));
+after(() => { configureResourceLog(undefined); fs.rmSync(SANDBOX, { recursive: true, force: true }); });
+configureResourceLog(path.join(SANDBOX, 'resource-log.jsonl'));
+
+const R = 'git://github.com/o/app';
+const OTHER: LeaseHolder = { machine: 'bomber', window: 'w-2', quest: 'q2', run: 'r9', item: 'x9', todo: 't9' };
+let clock = new Date('2026-12-11T09:00:00Z');
+let table: LeaseTable = emptyLeaseTable();
+let n = 0;
+const sleeps: number[] = [];
+const work: LeaseWork = { held: [] };
+/** What happens at each sleep: the other run may give its lease back. */
+let onSleep: (totalMs: number) => void = () => undefined;
+
+const ports: QueueLeasePorts = {
+    claim: async (resources, holder) => {
+        const r = claimInTable(table, holder, resources, 'work', clock, `l-${++n}`);
+        if (!r.ok) { return { ok: false, claimed: [], conflicts: r.conflicts, failures: [], notCoordinated: [] }; }
+        table = r.table;
+        return { ok: true, claimed: [{ repository: R, lease: r.lease }], conflicts: [], failures: [], notCoordinated: [] };
+    },
+    check: async () => ({ conflicts: [], failures: [], notCoordinated: [] }),
+    release: async (holder, _repos, resources) => { table = releaseInTable(table, holder, resources).table; return { failures: [] }; },
+    needs: () => ({ resources: [], source: 'none', unknownPackages: [] }),
+    flags: () => ({}),
+    leaseSwitch: () => ({ on: true, source: 'run' }),
+    mode: () => 'main',
+    holderBase: () => ({ machine: 'mbp', window: 'w-1' }),
+    now: () => clock,
+};
+let inQueue = true;
+const deps: LeaseToolDeps = {
+    ports: () => ports,
+    item: () => (inQueue ? { id: 'i1', quest: 'q1', run: 'r1' } : undefined),
+    record: (_id, held: HeldLeases) => { work.held.push(held); },
+    release: async (_id, resources) => {
+        const out: string[] = [];
+        for (const h of work.held.filter((x) => x.scope === 'tool')) {
+            const going = resources ? h.resources.filter((r) => resources.includes(r)) : h.resources;
+            await ports.release(h.holder, h.repositories, resources ? going : undefined);
+            out.push(...going);
+            h.resources = h.resources.filter((r) => !going.includes(r));
+        }
+        work.held = work.held.filter((h) => h.resources.length);
+        return out;
+    },
+    leaseWork: () => work,
+    readTable: async (key) => (key === R ? { ok: true, repository: key, table } : { ok: false, repository: key, code: 'gitError', error: 'fatal: could not read from remote repository' }),
+    repositoryKey: (ref) => (ref === 'app' || ref.startsWith(R) ? R : ref.startsWith('git://') ? ref.replace(/#.*$/, '') : undefined),
+    now: () => clock,
+    sleep: async (ms) => { sleeps.push(ms); clock = new Date(clock.getTime() + ms); onSleep(sleeps.reduce((a, b) => a + b, 0)); },
+};
+const call = async (fn: Promise<string>): Promise<Json> => JSON.parse(await fn);
+const fresh = (): void => { table = emptyLeaseTable(); work.held = []; sleeps.length = 0; onSleep = () => undefined; inQueue = true; };
+
+describe('the lease tools', () => {
+    test('LTOOL-1: a claim at once', async () => {
+        fresh();
+        const r = await call(withTiming('tomAi_claimLeases:typical', () => claimLeasesImpl(deps, { resources: [`${R}#tools/`, 'git://GitHub.com/o/app.git#docs/x.md'], reason: 'the build script needs a fix' })));
+        assert.deepEqual([r.ok, r.claimed, r.waitedMinutes], [true, [`${R}#tools/`, `${R}#docs/x.md`], 0]);
+        assert.deepEqual(work.held.map((h) => [h.scope, h.holder.item, h.holder.todo, h.resources]), [['tool', 'i1', null, [`${R}#tools/`, `${R}#docs/x.md`]]]);
+        assert.deepEqual(sleeps, []);
+    });
+
+    test('LTOOL-2: the refusals', async () => {
+        fresh();
+        const code = async (input: Json): Promise<string> => (await call(claimLeasesImpl(deps, input))).code;
+        assert.equal(await code({ resources: [], reason: 'x' }), 'noResources');
+        assert.equal(await code({ resources: [`${R}#a/`], reason: '  ' }), 'noReason');
+        assert.equal(await code({ resources: [`${R}#a/`], reason: 'x', waitMinutes: 16 }), 'invalidWait');
+        assert.equal(await code({ resources: [`${R}#a/`], reason: 'x', waitMinutes: -1 }), 'invalidWait');
+        const bad = await call(claimLeasesImpl(deps, { resources: ['owner/repo/**/*.dart'], reason: 'x' }));
+        assert.deepEqual([bad.code, bad.resource], ['invalidResource', 'owner/repo/**/*.dart']);
+        inQueue = false;
+        assert.equal(await code({ resources: [`${R}#a/`], reason: 'x' }), 'noItem');
+        assert.deepEqual(table.leases, [], 'nothing claimed by a refusal');
+    });
+
+    test('LTOOL-3: the 15-minute wait', async () => {
+        fresh();
+        const otherClaim = claimInTable(table, OTHER, [`${R}#busy/`], 'work', clock, 'l-other');
+        assert.ok(otherClaim.ok);
+        table = otherClaim.table;
+        // The other run gives it back after ten minutes.
+        onSleep = (total) => { if (total >= 10 * 60_000) { table = releaseInTable(table, OTHER).table; } };
+        const got = await call(claimLeasesImpl(deps, { resources: [`${R}#busy/x.dart`], reason: 'a fix in busy/' }));
+        assert.equal(got.ok, true, JSON.stringify(got));
+        assert.ok(got.waitedMinutes >= 10 && got.waitedMinutes < 13, String(got.waitedMinutes));
+        for (const [i, base] of [30, 60, 120].entries()) {
+            assert.ok(sleeps[i] >= base * 1000 && sleeps[i] < (base + 5) * 1000, `tried again after ${base} s plus jitter below 5 s: ${sleeps[i]}`);
+        }
+        // Never given back: after 15 minutes the claim fails, naming the holder.
+        fresh();
+        const held = claimInTable(table, OTHER, [`${R}#busy/`], 'work', clock, 'l-other2');
+        assert.ok(held.ok);
+        table = held.table;
+        const before = clock.getTime();
+        const r = await call(claimLeasesImpl(deps, { resources: [`${R}#busy/y`], reason: 'more work' }));
+        assert.deepEqual([r.ok, r.code], [false, 'timeout']);
+        assert.equal(clock.getTime() - before, 15 * 60_000, 'gave up at exactly the limit');
+        assert.match(r.error, /Not claimed within 15 minutes: .*held by q2\/r9\/t9 on bomber.*record a follow-up/);
+        assert.deepEqual(r.heldBy.map((h: Json) => [h.resource, h.held, h.stale]), [[`${R}#busy/y`, `${R}#busy/`, false]]);
+        assert.deepEqual(work.held, [], 'nothing claimed');
+        const short = await call(claimLeasesImpl(deps, { resources: [`${R}#busy/z`], reason: 'quick', waitMinutes: 0 }));
+        assert.equal(short.code, 'timeout', 'waitMinutes 0: one try');
+        const kinds = resourceLog()!.entries({}).map((e) => e.kind);
+        assert.ok(kinds.filter((k) => k === 'wait-start').length >= 2 && kinds.includes('wait-end'), JSON.stringify(kinds));
+    });
+
+    test('LTOOL-4: release', async () => {
+        fresh();
+        await claimLeasesImpl(deps, { resources: [`${R}#a/`, `${R}#b/`], reason: 'x' });
+        const some = await call(withTiming('tomAi_releaseLeases:typical', () => releaseLeasesImpl(deps, { resources: [`${R}#a/`, `${R}#c/`] })));
+        assert.deepEqual([some.ok, some.released, some.notHeld], [true, [`${R}#a/`], [`${R}#c/`]]);
+        assert.deepEqual(table.leases.flatMap((l) => l.resources), [`${R}#b/`]);
+        const all = await call(releaseLeasesImpl(deps, {}));
+        assert.deepEqual([all.released, table.leases], [[`${R}#b/`], []]);
+        assert.equal((await call(releaseLeasesImpl(deps, { resources: ['no resource'] }))).code, 'invalidResource');
+        inQueue = false;
+        assert.equal((await call(releaseLeasesImpl(deps, {}))).code, 'noItem');
+    });
+
+    test('LTOOL-5: list', async () => {
+        fresh();
+        await claimLeasesImpl(deps, { resources: [`${R}#a/`], reason: 'x' });
+        work.notProtected = [`${R}#z/`];
+        const mine = await call(withTiming('tomAi_listLeases:typical', () => listLeasesImpl(deps, {})));
+        assert.deepEqual([mine.ok, mine.item, mine.held.map((h: Json) => [h.scope, h.resources]), mine.notProtected], [true, 'i1', [['tool', [`${R}#a/`]]], [`${R}#z/`]]);
+        delete work.notProtected;
+        const otherClaim = claimInTable(table, OTHER, [`${R}#busy/`], 'work', new Date(clock.getTime() - 45 * 60_000), 'l-old');
+        assert.ok(otherClaim.ok);
+        table = otherClaim.table;
+        const repo = await call(listLeasesImpl(deps, { repository: 'app' }));
+        assert.deepEqual([repo.repository, repo.count], [R, 2]);
+        assert.deepEqual(repo.leases.map((l: Json) => [l.holder.item, l.stale]), [['i1', false], ['x9', true]]);
+        assert.match(repo.leases[1].holderText, /^q2\/r9\/t9 on bomber since /);
+        assert.equal((await call(listLeasesImpl(deps, { repository: 'nowhere' }))).code, 'unknownRepository');
+        assert.deepEqual(await call(listLeasesImpl(deps, { repository: 'git://github.com/o/other' })), { ok: false, code: 'gitError', error: 'fatal: could not read from remote repository', repository: 'git://github.com/o/other' });
+        inQueue = false;
+        assert.equal((await call(listLeasesImpl(deps, {}))).code, 'noItem');
+    });
+});

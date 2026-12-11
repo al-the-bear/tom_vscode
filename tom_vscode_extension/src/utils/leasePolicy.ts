@@ -15,6 +15,13 @@
 
 import type { Lease, LeaseConflict, LeaseHolder } from './leaseTable';
 
+/** The system aspect set at item level on an item that claims leases, with its one choice. */
+export const LEASES_ASPECT = 'leases';
+export const LEASES_ASPECT_CHOICE = 'on';
+
+/** The longest tomAi_claimLeases waits for a resource another run holds. */
+export const CLAIM_TOOL_MAX_WAIT_MINUTES = 15;
+
 /** The process setting switch and the run setting's values. */
 export const LEASES_SWITCH = 'leases';
 export type RunLeasesSetting = 'inherit' | 'on' | 'off';

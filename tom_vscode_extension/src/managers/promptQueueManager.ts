@@ -261,8 +261,9 @@ import {
     needsMergeStep, parseBranchWork, planBranch, planBranchName, unitKey, type BranchWork, type PlannedUnit,
 } from '../utils/branchPlan';
 import { BranchesError, queueBranchCreator } from '../services/queueBranches';
-import { acquireLeases, leaseSummary, parseLeaseWork, queueLeasePorts, releaseLeases, type LeaseWork, type QueueLeasePorts } from '../services/queueLeases';
-import { addedResources, leaseAction, type LeaseAction } from '../utils/leasePolicy';
+import { logResource } from '../services/resourceLog';
+import { acquireLeases, leaseSummary, parseLeaseWork, queueLeasePorts, releaseLeases, type HeldLeases, type LeaseWork, type QueueLeasePorts } from '../services/queueLeases';
+import { LEASES_ASPECT, LEASES_ASPECT_CHOICE, addedResources, leaseAction, type LeaseAction } from '../utils/leasePolicy';
 import { leaseRetryDelayMs, resourcesOverlap, type LeaseHolder } from '../utils/leaseTable';
 import { switchValue } from '../utils/processSettings';
 import { erasePromptTodoOf, liveWorkTypePinPorts, liveWorkTypeStartPorts } from '../tools/workTypeStartLive';
@@ -1708,7 +1709,11 @@ export class PromptQueueManager {
         const unregisterAutoMerge = processSettingsRuntime.register(AUTO_MERGE_SWITCH, { apply: () => undefined, restore: () => undefined });
         ctx.subscriptions?.push({ dispose: unregisterAutoMerge });
         // `leases` (06_cex5) too: the lease switch reads the run's override where a claim is decided.
-        const unregisterLeases = processSettingsRuntime.register('leases', { apply: () => undefined, restore: () => undefined });
+        const unregisterLeases = processSettingsRuntime.register('leases', {
+            // A process switching its run's leases is a resource log entry (06_cex6).
+            apply: (run, value) => { logResource({ kind: 'process-switch', run, detail: `leases ${String(value)}, set by a process` }); },
+            restore: (run, remaining) => { logResource({ kind: 'process-switch', run, detail: `leases back to ${remaining === undefined ? 'the run\'s own' : String(remaining)}` }); },
+        });
         ctx.subscriptions?.push({ dispose: unregisterLeases });
         // What the walk view reads of the queue: the todos items ahead run, the todos running items claim.
         walkQueueFacts = (item, questId) => m._walkQueueFacts(item, questId);
@@ -8310,7 +8315,68 @@ export class PromptQueueManager {
         const run = itemRun(item);
         const action = leaseAction(p.mode(quest, unit, run), this._leaseSwitchOn(item, p, quest, run));
         item.leaseWork = { ...(item.leaseWork ?? { held: [] }), action, ...(unit.kind === 'group' ? { group: unit.id } : {}) };
+        this._setLeasesAspect(item, action);
         return action;
+    }
+
+    /** The system aspect `leases` (06_cex6) goes with the item's prompts when it claims; with the switch off it is not sent. */
+    private _setLeasesAspect(item: QueuedPrompt, action: LeaseAction): void {
+        if (action === 'claim') {
+            item.guidelines = { ...(item.guidelines ?? {}), [LEASES_ASPECT]: LEASES_ASPECT_CHOICE };
+        } else if (item.guidelines?.[LEASES_ASPECT]) {
+            const { [LEASES_ASPECT]: _l, ...rest } = item.guidelines;
+            item.guidelines = Object.keys(rest).length ? rest : undefined;
+        }
+    }
+
+    /** The queue item tomAi_claimLeases and its siblings work for: the item, its quest and run (06_cex6). */
+    leaseToolItem(id: string): { id: string; quest: string; run: string; todo?: string } | undefined {
+        const item = this._items.find((i) => i.id === id);
+        const quest = this.activeQuestId();
+        if (!item || !quest) { return undefined; }
+        return { id: item.id, quest, run: itemRun(item), ...(item.leaseWork?.currentTodo ? { todo: item.leaseWork.currentTodo } : {}) };
+    }
+
+    /** An item's leases (what it holds, waits for, works on unprotected). */
+    leaseWorkOf(id: string): LeaseWork | undefined {
+        return this._items.find((i) => i.id === id)?.leaseWork;
+    }
+
+    /** Record what an agent claimed for item `id` with tomAi_claimLeases: released with the item's others. */
+    recordToolLeases(id: string, held: HeldLeases): void {
+        const item = this._items.find((i) => i.id === id);
+        if (!item) { return; }
+        const work: ItemLeaseWork = item.leaseWork ?? { held: [] };
+        item.leaseWork = work;
+        const own = work.held.find((h) => h.scope === 'tool' && JSON.stringify(h.holder) === JSON.stringify(held.holder));
+        if (own) {
+            own.resources = [...new Set([...own.resources, ...held.resources])];
+            own.repositories = [...new Set([...own.repositories, ...held.repositories])];
+        } else {
+            work.held.push({ ...held, scope: 'tool' });
+        }
+        this.persist();
+        this._onDidChange.fire();
+    }
+
+    /** Release what an agent claimed for item `id` (all, or `resources`); answers what was released. */
+    async releaseToolLeases(id: string, resources?: readonly string[]): Promise<string[]> {
+        const p = queueLeasePorts();
+        const work = this._items.find((i) => i.id === id)?.leaseWork;
+        if (!p || !work) { return []; }
+        const released: string[] = [];
+        for (const h of work.held.filter((x) => x.scope === 'tool')) {
+            const going = resources ? h.resources.filter((r) => resources.includes(r)) : h.resources;
+            if (!going.length) { continue; }
+            await p.release(h.holder, h.repositories, resources ? going : undefined);
+            released.push(...going);
+            h.resources = h.resources.filter((r) => !going.includes(r));
+            if (!h.resources.length) { p.holdingsRemove?.(h.holder); }
+        }
+        work.held = work.held.filter((h) => h.scope !== 'tool' || h.resources.length);
+        this.persist();
+        this._onDidChange.fire();
+        return released;
     }
 
     /**
@@ -8352,7 +8418,8 @@ export class PromptQueueManager {
         item.leaseWork = work;
         if (work.currentTodo === todoId) { return true; }
         if (work.currentTodo) {
-            await releaseLeases(p, work, ['todo']);
+            // Inside a process item what an agent claimed for the todo goes with the todo's own (06_cex6).
+            await releaseLeases(p, work, item.process ? ['todo', 'tool'] : ['todo']);
             if (work.freeAfter === work.currentTodo) {
                 await releaseLeases(p, work, ['group', 'hold']);
                 delete work.freeAfter;
@@ -8362,6 +8429,8 @@ export class PromptQueueManager {
         const run = itemRun(item);
         // Inside a group the group's action holds for every member; a walk's todo is its own unit.
         const action = work.group ? (work.action ?? 'none') : leaseAction(p.mode(quest, { kind: 'todo', id: todoId }, run), this._leaseSwitchOn(item, p, quest, run));
+        // A walk's todo is its own unit: the aspect follows its action.
+        if (!work.group) { this._setLeasesAspect(item, action); }
         const flags = p.flags(quest, todoId);
         const needs = await p.needs(quest, todoId);
         if (flags.claimHold && !work.group && !work.held.some((h) => h.scope === 'hold')) {

@@ -38,6 +38,10 @@ import {
     type Lease, type LeaseClaimOutcome, type LeaseConflict, type LeaseHolder, type LeasePurpose, type LeaseTable,
 } from '../utils/leaseTable';
 import { todoResourceFromRemote } from '../utils/todoResource';
+import { logResource } from './resourceLog';
+
+/** A holder as the resource log names it: `<quest>/<run>[/<todo or group>]`. */
+const holderName = (h: LeaseHolder): string => `${h.quest}/${h.run}${h.todo ? `/${h.todo}` : h.group ? `/${h.group}` : ''}`;
 
 /** The kinds of repository whose tables are used. */
 export const LEASE_REPOSITORY_KINDS: readonly string[] = ['code', 'fork', 'ai', 'binaries'];
@@ -159,6 +163,7 @@ export class LeaseStore {
     }
 
     private rememberRefusing(key: string): void {
+        logResource({ kind: 'refusing-remote', machine: this.ports.machine(), repository: key, detail: `the remote refuses ${LEASE_REF}: its resources are not coordinated` });
         const list = [...new Set([...this.refusing(), key])].sort();
         fs.mkdirSync(path.dirname(this.refusingFile()), { recursive: true });
         fs.writeFileSync(this.refusingFile(), `${JSON.stringify(list, null, 2)}\n`);
@@ -201,6 +206,15 @@ export class LeaseStore {
      * with compare-and-swap, under the machine's lock. Answers what `change` answered with the table written.
      */
     async update<T>(key: string, change: (table: LeaseTable) => { table?: LeaseTable; result: T }): Promise<{ ok: true; result: T; table: LeaseTable } | ({ ok: false } & LeaseFailure)> {
+        const r = await this.updateIn(key, change);
+        // Git errors (and a write contended past its attempts) go to the resource log; nothing is retried silently.
+        if (!r.ok && (r.code === 'gitError' || r.code === 'contended' || r.code === 'unreadable')) {
+            logResource({ kind: 'git-error', machine: this.ports.machine(), repository: key, detail: `${r.code}: ${r.error}` });
+        }
+        return r;
+    }
+
+    private async updateIn<T>(key: string, change: (table: LeaseTable) => { table?: LeaseTable; result: T }): Promise<{ ok: true; result: T; table: LeaseTable } | ({ ok: false } & LeaseFailure)> {
         const c = this.coordinated(key);
         if ('reason' in c) { return { ok: false, repository: key, code: 'notCoordinated', error: c.reason }; }
         return this.locked(key, async () => {
@@ -281,17 +295,25 @@ export class LeaseStore {
                 out.failures.push({ repository: r.repository, code: r.code, error: r.error });
                 break;
             }
-            if (!r.result.outcome.ok) { out.conflicts.push(...r.result.outcome.conflicts); break; }
+            if (!r.result.outcome.ok) {
+                out.conflicts.push(...r.result.outcome.conflicts);
+                for (const c of r.result.outcome.conflicts.filter((x) => x.stale)) {
+                    logResource({ kind: 'stale-seen', machine: this.ports.machine(), repository: g.repository, resources: [c.held], holder: holderName(c.lease.holder), item: c.lease.holder.item ?? undefined, detail: `stale since ${c.lease.renewedAt}, on ${c.lease.holder.machine}; only the user frees it` });
+                }
+                break;
+            }
+            logResource({ kind: 'claim', machine: this.ports.machine(), repository: g.repository, resources: g.resources, holder: holderName(holder), item: holder.item ?? undefined, quest: holder.quest, run: holder.run, detail: purpose });
             taken.push({ repository: g.repository, ...(r.result.before ? { before: r.result.before } : {}), resources: g.resources });
             out.claimed.push({ repository: g.repository, lease: r.result.outcome.lease });
         }
         if (out.conflicts.length || out.failures.length) {
             // All or nothing: what this attempt took goes back (an entry the holder had before keeps its old resources).
             for (const t of taken.reverse()) {
-                await this.update(t.repository, (table) => {
-                    const added = t.before ? t.resources.filter((r) => !t.before!.resources.includes(r)) : t.resources;
-                    return added.length ? { table: releaseInTable(table, holder, added).table, result: undefined } : { result: undefined };
-                });
+                const added = t.before ? t.resources.filter((r) => !t.before!.resources.includes(r)) : t.resources;
+                const back = await this.update(t.repository, (table) => (added.length ? { table: releaseInTable(table, holder, added).table, result: undefined } : { result: undefined }));
+                if (back.ok && added.length) {
+                    logResource({ kind: 'release', machine: this.ports.machine(), repository: t.repository, resources: added, holder: holderName(holder), item: holder.item ?? undefined, quest: holder.quest, run: holder.run, detail: 'given back: the claim met a conflict in another repository' });
+                }
             }
             out.claimed = [];
             return out;
@@ -323,7 +345,10 @@ export class LeaseStore {
                 const res = releaseInTable(table, holder, resources);
                 return res.released.length ? { table: res.table, result: res.released } : { result: [] as string[] };
             });
-            if (r.ok) { out.released.push(...r.result); } else if (r.code !== 'notCoordinated') { out.failures.push(r); }
+            if (r.ok) {
+                out.released.push(...r.result);
+                if (r.result.length) { logResource({ kind: 'release', machine: this.ports.machine(), repository: key, resources: r.result, holder: holderName(holder), item: holder.item ?? undefined, quest: holder.quest, run: holder.run }); }
+            } else if (r.code !== 'notCoordinated') { out.failures.push(r); }
         }
         return out;
     }
@@ -344,6 +369,9 @@ export class LeaseStore {
             const res = freeInTable(table, id);
             return res.freed ? { table: res.table, result: res.freed } : { result: undefined };
         });
+        if (r.ok && r.result) {
+            logResource({ kind: 'freed', machine: this.ports.machine(), repository: key, resources: r.result.resources, holder: holderName(r.result.holder), item: r.result.holder.item ?? undefined, quest: r.result.holder.quest, run: r.result.holder.run, detail: `lease ${id} of ${r.result.holder.machine} freed by the user` });
+        }
         return r.ok ? { ok: true, ...(r.result ? { freed: r.result } : {}) } : r;
     }
 }
@@ -442,6 +470,7 @@ export class LeaseRenewer {
                 const n = (this.failures.get(repo) ?? 0) + 1;
                 this.failures.set(repo, n);
                 out.failed.push(r);
+                logResource({ kind: 'missed-renewal', repository: repo, detail: `failure ${n} in a row: ${r.error}` });
                 if (n >= 2) { this.events.failed?.(repo, n, r.error); }
                 continue;
             }
@@ -449,6 +478,7 @@ export class LeaseRenewer {
             out.renewed.push(repo);
             for (const holder of r.lost) {
                 out.lost.push({ holder, repository: repo });
+                logResource({ kind: 'lost', repository: repo, holder: holderName(holder), item: holder.item ?? undefined, quest: holder.quest, run: holder.run, detail: 'the lease is gone from the table: someone freed it' });
                 this.events.lost?.(holder, repo);
                 this.holdings.dropRepository(holder, repo);
             }

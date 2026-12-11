@@ -17,9 +17,11 @@
 
 import type { ClaimResult, LeaseFailure } from './leaseStore';
 import type { LeaseConflict, LeaseHolder } from '../utils/leaseTable';
-import { waitingText, type LeaseAction, type LeaseNeeds, type LeaseSwitch } from '../utils/leasePolicy';
+import { holderText, waitingText, type LeaseAction, type LeaseNeeds, type LeaseSwitch } from '../utils/leasePolicy';
+import { logResource } from './resourceLog';
 
-export type LeaseScope = 'item' | 'group' | 'todo' | 'hold';
+/** `tool`: what an agent claimed with tomAi_claimLeases for the item it runs in. */
+export type LeaseScope = 'item' | 'group' | 'todo' | 'hold' | 'tool';
 
 /** One scope's leases held by an item. */
 export interface HeldLeases {
@@ -107,12 +109,16 @@ export async function acquireLeases(p: QueueLeasePorts, work: LeaseWork, req: Ac
     if (req.unknownPackages?.length) { work.unknownPackages = unique([...(work.unknownPackages ?? []), ...req.unknownPackages]); }
     const done = (): AcquireOutcome => {
         work.taken = unique([...(work.taken ?? []), req.key]);
+        if (work.wait) {
+            logResource({ kind: 'wait-end', resources: req.resources, item: req.holder.item ?? undefined, quest: req.holder.quest, run: req.holder.run, detail: `waited since ${work.wait.since} (${work.wait.attempt} attempt(s))` });
+        }
         delete work.wait;
         return { go: true };
     };
     if (req.action === 'none' || !req.resources.length) { return done(); }
     const waitFor = (text: string): AcquireOutcome => {
         const attempt = (work.wait?.attempt ?? 0) + 1;
+        if (!work.wait) { logResource({ kind: 'wait-start', resources: req.resources, item: req.holder.item ?? undefined, quest: req.holder.quest, run: req.holder.run, detail: text }); }
         work.wait = { since: work.wait?.since ?? p.now().toISOString(), attempt, text };
         return { go: false, wait: text };
     };
@@ -128,6 +134,7 @@ export async function acquireLeases(p: QueueLeasePorts, work: LeaseWork, req: Ac
         if (c.failures.length && !work.proceedAnyway) { return waitFor(failureText(c.failures)); }
         if (c.conflicts.length) {
             if (!work.proceedAnyway) { return waitFor(conflictText(c.conflicts)); }
+            logProceedAnyway(req, c.conflicts);
             work.notProtected = unique([...(work.notProtected ?? []), ...c.conflicts.map((x) => x.resource)]);
         }
         return done();
@@ -153,6 +160,7 @@ export async function acquireLeases(p: QueueLeasePorts, work: LeaseWork, req: Ac
         return waitFor(r.conflicts.length ? conflictText(r.conflicts) : failureText(r.failures));
     }
     // Proceed anyway: what another run holds is not taken; the rest is claimed.
+    logProceedAnyway(req, r.conflicts);
     const taken = new Set(r.conflicts.map((c) => c.resource));
     const free = req.resources.filter((x) => !taken.has(x));
     work.notProtected = unique([...(work.notProtected ?? []), ...req.resources.filter((x) => taken.has(x))]);
@@ -161,6 +169,14 @@ export async function acquireLeases(p: QueueLeasePorts, work: LeaseWork, req: Ac
         if (again.ok) { record(again); } else { work.notProtected = unique([...work.notProtected, ...free]); }
     }
     return done();
+}
+
+/** The resource log's entry of the user's Proceed anyway: the leases it overrode, with their holders. */
+function logProceedAnyway(req: AcquireRequest, conflicts: readonly LeaseConflict[]): void {
+    logResource({
+        kind: 'proceed-anyway', resources: unique(conflicts.map((c) => c.resource)), item: req.holder.item ?? undefined, quest: req.holder.quest, run: req.holder.run,
+        detail: `by the user, overriding ${unique(conflicts.map((c) => `${c.held} (${holderText(c.lease)})`)).join('; ')}`,
+    });
 }
 
 /** Release the item's leases of `scopes` (all when none given). Answers what was released. */

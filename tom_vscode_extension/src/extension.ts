@@ -21,6 +21,7 @@ import { setQueueBranchCreator } from './services/queueBranches';
 import { liveQueueBranchCreator } from './tools/branch-tools';
 import { liveQueueLeasePorts, startLeaseRenewal } from './tools/leasesLive';
 import { setQueueLeasePorts } from './services/queueLeases';
+import { configureResourceLog } from './services/resourceLog';
 import { createHash } from 'crypto';
 import { getCurrentToolContext } from './services/tool-execution-context';
 import { registerNotificationsView } from './handlers/notifications-handler';
@@ -981,6 +982,8 @@ export async function activate(context: vscode.ExtensionContext) {
             },
         });
         context.subscriptions.push({ dispose: stopRenewal });
+        // The machine's resource log: claims, releases, waits, Proceed anyway, renewals, git errors (06_cex6).
+        configureResourceLog(path.join(context.globalStorageUri.fsPath, 'leases', 'resource-log.jsonl'));
         // The queue claims and checks a todo's leases through these ports (06_cex5).
         setQueueLeasePorts(liveQueueLeasePorts());
         context.subscriptions.push({ dispose: () => setQueueLeasePorts(undefined) });

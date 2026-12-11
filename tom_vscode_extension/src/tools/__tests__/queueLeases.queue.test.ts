@@ -17,6 +17,8 @@
  *         removed
  *   QLS-7 the run-level switch set by a process and restored after it
  *   QLS-8 a prompt item claims and checks nothing
+ *   QLS-9 the system aspect `leases` (06_cex6) set at item level only when the item claims; the process switch in the
+ *         resource log
  */
 
 import test, { after, describe } from 'node:test';
@@ -72,6 +74,7 @@ import { setQueueLeasePorts } from '../../services/queueLeases.js';
 import { liveUnitMode } from '../../services/revisioningModeLookup.js';
 import { claimInTable, emptyLeaseTable, leaseConflicts, releaseInTable, type LeaseHolder, type LeaseTable } from '../../utils/leaseTable.js';
 import { resolveLeaseSwitch, type LeaseNeeds } from '../../utils/leasePolicy.js';
+import { configureResourceLog, resourceLog } from '../../services/resourceLog.js';
 import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
@@ -389,4 +392,32 @@ describe('leases in the queue', () => {
         assert.deepEqual(calls, []);
         queue().setRunQueueSettings('r1', { leases: 'inherit' as never });
     });
+
+    test('QLS-9: the leases aspect only when the item claims; the process switch logged', async () => {
+        fresh();
+        configureResourceLog(path.join(SANDBOX, 'resource-log.jsonl'));
+        try {
+            writeTodos([{ id: 'k1', status: 'not-started' }, { id: 'k2', status: 'not-started' }, { id: 'k3', status: 'not-started' }]);
+            need('k1', [`${R}#k1/`]);
+            need('k2', [`${R}#k2/`]);
+            need('k3', [`${R}#k3/`]);
+            queue().setRunQueueSettings('r1', { leases: 'on' });
+            const on = await enqueue({ originalText: 'Do k1', repeatCount: 'todo:q1/k1', processChoice: 'none', workType: 'none' });
+            await runLane(1500);
+            assert.equal(live(on).guidelines?.leases, 'on', 'claims: the aspect goes with its prompts');
+            queue().setRunQueueSettings('r1', { leases: 'off' });
+            const off = await enqueue({ originalText: 'Do k2', repeatCount: 'todo:q1/k2', processChoice: 'none', workType: 'none' });
+            await runLane(1500);
+            assert.equal(live(off).guidelines?.leases, undefined, 'only checks: not sent');
+            queue().setRunQueueSettings('r1', { leases: 'on' });
+            await enqueue({ originalText: 'Todo', repeatCount: 'todo:q1/k3', processChoice: 'explicit', workType: 'todo_no_leases' });
+            await runLane(2000);
+            const switches = resourceLog()!.entries({ kind: 'process-switch' }).map((e) => e.detail);
+            assert.deepEqual(switches, ['leases off, set by a process', 'leases back to the run\'s own']);
+        } finally {
+            configureResourceLog(undefined);
+            queue().setRunQueueSettings('r1', { leases: 'inherit' as never });
+        }
+    });
 });
+

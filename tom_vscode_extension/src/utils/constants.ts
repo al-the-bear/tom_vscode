@@ -141,6 +141,9 @@ export const AVAILABLE_LLM_TOOLS = [
     'tomAi_listBranches',
     'tomAi_mergeBranch',
     'tomAi_removeBranch',
+    'tomAi_claimLeases',
+    'tomAi_releaseLeases',
+    'tomAi_listLeases',
     // Planning + delegation
     'tomAi_enterPlanMode',
     'tomAi_exitPlanMode',

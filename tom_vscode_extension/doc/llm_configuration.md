@@ -963,6 +963,8 @@ Whether the queue claims a todo's resources before its work is sent, so two runs
 
 - **What a todo needs:** the folders of the packages in its `scope.projects` and its `resources`; a todo naming neither takes its group's, else its release's (the repositories of its product's projects), else the quest's `defaultResources`. `resources: []` on a todo without packages claims nothing. A package the project listing does not know is shown on the item and not claimed.
 - An item without a todo (a queued prompt, a chat prompt) claims and checks nothing.
+- **The `leases` aspect:** an item that claims gets the system aspect `leases` (choice `on`, `_ai/aspect_guidelines/leases/`) at item level: the extension claims; a turn that needs more claims it with `tomAi_claimLeases` (at most 15 minutes of waiting) and never edits a resource it holds no lease on. With the switch off (only checking) the aspect is not sent.
+- **The resource log** of the machine, `<globalStorage>/leases/resource-log.jsonl` (the last 5000 entries), records claims, releases, waits, Proceed anyway with the leases it overrode, missed renewals, stale, freed and lost leases, git errors, refusing remotes and a process switching its run's leases. It is not configurable.
 
 ```jsonc
 // .tom/tom_vscode_extension.json (the workspace default)

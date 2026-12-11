@@ -13,6 +13,8 @@
  *   LSTO-6 named resources in the chosen repository's table; not coordinated: upstream, unlisted
  *   LSTO-7 errors: an unreadable table is never written over; a remote refusing the ref is remembered as not
  *          coordinated; a git error is answered with its text
+ *   LSTO-8 the resource log (06_cex6): what the tests above did, entry by entry — claims, releases, a stale lease
+ *          seen, a freed and a lost lease, missed renewals, git errors, the refusing remote
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- git's environment variables */
@@ -27,9 +29,11 @@ import * as path from 'path';
 import { HoldingsFile, LeaseRenewer, LeaseStore, leaseKeyOfRemote, pushLostTheRace, type LeaseRepository, type LeaseStorePorts } from '../leaseStore';
 import type { GitResult } from '../branches';
 import { LEASE_REF, parseLeaseTable, type LeaseHolder } from '../../utils/leaseTable';
+import { configureResourceLog, resourceLog } from '../resourceLog';
 
 const SANDBOX = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tom-leases-')));
-after(() => { fs.rmSync(SANDBOX, { recursive: true, force: true }); });
+after(() => { configureResourceLog(undefined); fs.rmSync(SANDBOX, { recursive: true, force: true }); });
+configureResourceLog(path.join(SANDBOX, 'resource-log.jsonl'));
 const ROOT = path.join(SANDBOX, 'root');
 const REMOTES = path.join(SANDBOX, 'remotes');
 const ENV = {
@@ -228,5 +232,19 @@ describe('the lease store', () => {
         assert.equal(g.ok, false);
         assert.equal(!g.ok && g.code, 'gitError');
         assert.ok(!g.ok && g.error.length > 20, !g.ok ? g.error : '');
+    });
+
+    test('LSTO-8: the resource log', () => {
+        const entries = resourceLog()!.entries();
+        const kinds = new Set(entries.map((e) => e.kind));
+        for (const kind of ['claim', 'release', 'stale-seen', 'freed', 'lost', 'missed-renewal', 'git-error', 'refusing-remote'] as const) {
+            assert.ok(kinds.has(kind), `${kind} in ${[...kinds].join(', ')}`);
+        }
+        const claim = entries.find((e) => e.kind === 'claim' && e.item === 'i1')!;
+        assert.deepEqual([claim.repository, claim.resources, claim.holder, claim.machine, claim.detail], [KEY('app'), [`${KEY('app')}#src/`], 'q1/r1', 'mbp', 'work']);
+        assert.match(entries.find((e) => e.kind === 'freed')!.detail ?? '', /freed by the user/);
+        assert.equal(entries.find((e) => e.kind === 'stale-seen')!.holder, 'q1/r1');
+        assert.deepEqual(entries.filter((e) => e.kind === 'refusing-remote').map((e) => e.repository), [KEY('strict')]);
+        assert.ok(entries.some((e) => e.kind === 'git-error' && /unreadable: .*unknown format 9/.test(e.detail ?? '')));
     });
 });
