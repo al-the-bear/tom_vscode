@@ -752,7 +752,7 @@ When several apply, the first of this list wins. Click a run of this window to w
 - **an answer** an agent gave you (`tomAi_answerUser`): click the row to open it in the Q&A page;
 - **suggested processes** (`tomAi_suggestSubprocess`: the process branching editor waits for you);
 - **a process decision** waiting: a run arrived where the PROCESS view offers **Decide…**;
-- **a todo waiting for your decisions**: filed as `decision-needed` or changed to it, by any window (whatever build it runs: the row comes from the todo's own events) — **open** until the todo leaves `decision-needed`, then **decided** with its new status;
+- **a todo waiting for your decisions**: filed as `decision-needed` or changed to it, by any window (whatever build it runs: the row comes from the todo's own events) — **open** until the todo leaves `decision-needed`, then **decided** with its new status. Its details list every decision as the Q and A editor's Decisions tab does — the question, its option letters, a field holding its answer so far — with that tab's buttons: **Reset todo / Answer done** writes the fields and takes the todo out of `decision-needed` (not-started, a group: group), **Save** writes them only, **Skip** leaves the todo as it is and dismisses the row, **Delete todo** moves it to the `-deleted` file (asks first);
 - **a todo for you to do**: filed as your action (`user_action`), or changed to one;
 - **the queue holding for you**: an item in `decision-needed`, in `error` or needing attention, and a run paused because of one.
 

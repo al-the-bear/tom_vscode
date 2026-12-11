@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/naming-convention -- the todo schema's YAML keys and the decisions' indexes as message keys */
 /**
  * USER NOTIFICATIONS: answering right in the row (vscimpb182; src/services/inlineAnswers.ts,
  * src/handlers/userNotifications-handler.ts, src/handlers/windowFront.ts, media/userNotifications/).
@@ -7,16 +8,20 @@
  *   UI-2 the answer: this window's ask answered here (a QuickPick through its picker, else the interaction), under the
  *        real id; another window's sent as an `answerAsk` request and answered there — through the real channel, by
  *        the handler that window runs; a closed ask, a window that no longer holds it (gone) or a failed send is said
- *   UI-3 a todo's decisions: the open ones with their option letters; Send writes the whole list (answered ones
- *        kept), a partial answer leaves the todo decision-needed, the last open one sets not-started; nothing to
- *        write is refused; the host keeps only non-empty answers by index
+ *   UI-3 a todo's decisions: every decision, as the Q and A editor's Decisions tab lists them, with its option letters
+ *        and its answer so far; Save writes the whole list (answered ones kept), the todo stays decision-needed;
+ *        nothing to write is refused; the host keeps only non-empty answers by index
  *   UI-4 an MD Browser ask of another window: a `revealAsk` request, carried out there by bringing the ask forward;
  *        its window is brought to the front through the workspace it recorded (alive windows only)
  *   UI-5 the page: an open question of any window shows the shared ask panel in its details — choices select, the
  *        text, Send posts `answerInline` with the panel's message, Give me more details too; a picker's pick and
- *        Choose; a decision row shows its decisions with option buttons and a field, Send posts `answerDecisions`;
+ *        Choose; a decision row shows every decision with option buttons and a field holding its answer, and the Q and
+ *        A editor's buttons: Save posts `answerDecisions`, Reset todo / Answer done `decisionsDone` (with the answers),
+ *        Skip `skipDecisions`, Delete todo `deleteDecisionTodo`;
  *        a click in the form does not close the details; this window's ask answered here does not also open the panel
- *   UI-6 the host: the rows carry `ask` / `decisions`, the messages are handled, the MD Browser Answer path, the
+ *   UI-6 the host: the rows carry `ask` / `decisions`, the messages are handled (Answer done writes the answers, then
+ *        takes the todo out of decision-needed as the Q and A editor does; Skip and Delete todo as there, the row
+ *        dismissed), the MD Browser Answer path, the
  *        refresh on another window's asks, the extension's answerAsk / revealAsk handlers, the heartbeat field
  */
 
@@ -145,20 +150,21 @@ describe('USER NOTIFICATIONS: answering in the row', () => {
         const todos: TodoAccess = { find: (q, id) => store[`${q}/${id}`], update: (q, id, f) => { writes.push(f); Object.assign(store[`${q}/${id}`], f); return store[`${q}/${id}`]; } };
         const r = row({ type: 'userTodo', kind: 'decision-needed', todo: { quest: 'q', id: 't1' } });
         assert.deepEqual(rowDecisions(r, todos), [
-            { index: 0, summary: 'Which store', question: 'Where? (a) file (b) db', options: ['a', 'b'] },
-            { index: 2, summary: 'Limit', question: 'How many? (a) 10 **(b)** 100', options: ['a', 'b'] },
-        ]);
+            { index: 0, summary: 'Which store', question: 'Where? (a) file (b) db', options: ['a', 'b'], answer: '' },
+            { index: 1, summary: 'Name', question: 'What name?', options: [], answer: 'kept' },
+            { index: 2, summary: 'Limit', question: 'How many? (a) 10 **(b)** 100', options: ['a', 'b'], answer: '' },
+        ], 'every decision, the answered one with its answer');
         assert.deepEqual(answerRowDecisions(r, { 0: '(b) the db' }, todos), { ok: true, message: 'Decisions of q/t1 saved; some are still open.' });
         assert.deepEqual(writes.pop(), { decisions: [
             { summary: 'Which store', decision_needed: 'Where? (a) file (b) db', decision: '(b) the db' },
             { summary: 'Name', decision_needed: 'What name?', decision: 'kept' },
             { summary: 'Limit', decision_needed: 'How many? (a) 10 **(b)** 100' },
         ] }, 'the whole list, no status yet');
-        assert.deepEqual(rowDecisions(r, todos).map((d) => d.index), [2]);
-        assert.deepEqual(answerRowDecisions(r, { 2: '(a)' }, todos), { ok: true, message: 'Decisions of q/t1 saved; the todo stays decision-needed until you set its status (Answer done in the Q and A editor).' });
+        assert.deepEqual(rowDecisions(r, todos).map((d) => d.answer), ['(b) the db', 'kept', '']);
+        assert.deepEqual(answerRowDecisions(r, { 2: '(a)' }, todos), { ok: true, message: 'Decisions of q/t1 saved; the todo stays decision-needed until you press Reset todo / Answer done (or set its status).' });
         assert.deepEqual(Object.keys(writes.pop()), ['decisions'], 'answering the last decision writes no status (pefix1)');
         assert.equal(store['q/t1'].status, 'decision-needed', 'the todo stays decision-needed');
-        assert.deepEqual(rowDecisions(r, todos), [], 'every decision answered');
+        assert.deepEqual(rowDecisions(r, todos).map((d) => d.index), [0, 1, 2], 'every decision stays listed once answered');
         assert.equal(answerRowDecisions(r, {}, todos).ok, false);
         assert.equal(answerRowDecisions(row({ todo: { quest: 'q', id: 'nope' } }), { 0: 'x' }, todos).ok, false);
         assert.equal(answerRowDecisions(row({}), { 0: 'x' }, todos).ok, false);
@@ -201,8 +207,9 @@ describe('USER NOTIFICATIONS: answering in the row', () => {
             row({ id: 'r-mine', title: 'Mine', key: 'q1', windowId: 'w1', kind: 'question', ask: { id: 'q1', kind: 'question', title: 'Release', data: QUESTION_DATA } } as Json),
             row({ id: 'r-pick', title: 'Pick', key: 'p9', windowId: 'w2', quest: 'other', kind: 'picker', ask: { id: 'p9', kind: 'picker', title: 'Pick one', data: { items: [{ label: 'A' }, { label: 'B' }], canPickMany: false } } } as Json),
             row({ id: 'r-dec', title: 'Decision needed in todo t1', type: 'userTodo', kind: 'decision-needed', todo: { quest: 'q', id: 't1' }, decisions: [
-                { index: 0, summary: 'Which store', question: 'Where? (a) file (b) db', options: ['a', 'b'] },
-                { index: 2, summary: 'Limit', question: 'How many?', options: [] },
+                { index: 0, summary: 'Which store', question: 'Where? (a) file (b) db', options: ['a', 'b'], answer: '' },
+                { index: 1, summary: 'Name', question: 'What name?', options: [], answer: 'kept' },
+                { index: 2, summary: 'Limit', question: 'How many?', options: [], answer: '' },
             ] } as Json),
         ];
         const send = (): void => { w.dispatchEvent(new w.MessageEvent('message', { data: { type: 'state', rows, open: 3, thisWindow: 'w1' } })); };
@@ -240,7 +247,9 @@ describe('USER NOTIFICATIONS: answering in the row', () => {
         // The decision row.
         r('r-dec').querySelector('.title').click();
         const dec = (): Json => r('r-dec').querySelector('.inline-decisions');
-        assert.deepEqual([...dec().querySelectorAll('.dec-summary')].map((d: Json) => d.textContent), ['Which store', 'Limit']);
+        assert.deepEqual([...dec().querySelectorAll('.dec-summary')].map((d: Json) => d.textContent), ['Which store', 'Name', 'Limit'], 'every decision');
+        assert.deepEqual([...dec().querySelectorAll('textarea.dec-text')].map((a: Json) => a.value), ['', 'kept', ''], 'each with its answer so far');
+        assert.deepEqual([...dec().querySelectorAll('.dec-bar button')].map((b: Json) => b.textContent), ['Reset todo / Answer done', 'Save', 'Skip', 'Delete todo'], 'the Q and A editor\'s buttons');
         assert.deepEqual([...dec().querySelectorAll('[data-dec-option]')].map((b: Json) => b.textContent), ['(a)', '(b)'], 'only the first lists options');
         dec().querySelector('[data-dec-option="b"]').click();
         const field = dec().querySelector('textarea[data-dec-index="0"]');
@@ -249,7 +258,19 @@ describe('USER NOTIFICATIONS: answering in the row', () => {
         field.dispatchEvent(new w.Event('input', { bubbles: true }));
         assert.ok(dec(), 'the details stay open');
         dec().querySelector('[data-dec-send]').click();
-        assert.deepEqual(posted.pop(), { type: 'answerDecisions', id: 'r-dec', answers: { 0: '(b) the db' } });
+        assert.deepEqual(posted.pop(), { type: 'answerDecisions', id: 'r-dec', answers: { 0: '(b) the db', 1: 'kept' } });
+        // Answer done: the answers in the fields, then the todo leaves decision-needed (the host does both).
+        const limit = dec().querySelector('textarea[data-dec-index="2"]');
+        limit.value = '50';
+        limit.dispatchEvent(new w.Event('input', { bubbles: true }));
+        send();
+        assert.equal(dec().querySelector('textarea[data-dec-index="2"]').value, '50', 'a draft survives a refresh');
+        dec().querySelector('[data-dec-done]').click();
+        assert.deepEqual(posted.pop(), { type: 'decisionsDone', id: 'r-dec', answers: { 0: '(b) the db', 1: 'kept', 2: '50' } });
+        dec().querySelector('[data-dec-skip]').click();
+        assert.deepEqual(posted.pop(), { type: 'skipDecisions', id: 'r-dec' });
+        dec().querySelector('[data-dec-delete]').click();
+        assert.deepEqual(posted.pop(), { type: 'deleteDecisionTodo', id: 'r-dec' });
     });
 
     test('UI-6: the host', () => {
@@ -257,6 +278,9 @@ describe('USER NOTIFICATIONS: answering in the row', () => {
         assert.match(host, /rows: rowsWithAnswers\(rows, thisWindowId\(\)\)/);
         assert.match(host, /msg\.type === 'answerInline'[\s\S]{0,400}answerRowAsk\(row, response, thisWindowId\(\)\)/);
         assert.match(host, /msg\.type === 'answerDecisions'[\s\S]{0,300}answerRowDecisions\(row, decisionAnswers\(msg\.answers\), liveTodos\)/);
+        assert.match(host, /msg\.type === 'decisionsDone'[\s\S]{0,800}answerRowDecisions\(row, answers, liveTodos\)[\s\S]{0,400}releaseTodoDecisions\(row\.todo\.quest, row\.todo\.id\)/);
+        assert.match(host, /msg\.type === 'skipDecisions'[\s\S]{0,400}skipTodoDecisions\(row\.todo\.quest, row\.todo\.id\)[\s\S]{0,300}this\.dismiss\(\[row\.id\]\)/);
+        assert.match(host, /msg\.type === 'deleteDecisionTodo'[\s\S]{0,700}deleteDecisionTodo\(row\.todo\.quest, row\.todo\.id\)[\s\S]{0,300}this\.dismiss\(\[row\.id\]\)/);
         assert.match(host, /if \(row\.kind === 'mdBrowser'\) \{[\s\S]{0,300}revealRowMdAsk\(row\);\s*const front = await bringWindowToFront\(row\.windowId\);/);
         const ext = src('src', 'extension.ts');
         assert.match(ext, /answerAsk: \(id, response\) => answerAskHere\(id, response\)/);

@@ -20,9 +20,11 @@
  * question or picker of any window shows its questions with their choices and
  * an answer field in its details (the queue editor's ask panel, media/shared),
  * and Send answers it — here directly, in another window through the request
- * channel under the real id; a todo waiting for decisions shows each open
- * decision with a field and its option letters, and Send writes them into the
- * todo's decisions; its status stays (it leaves decision-needed only by hand).
+ * channel under the real id; a todo waiting for decisions shows every
+ * decision with a field (its answer so far) and its option letters, and the Q
+ * and A editor's buttons: Save writes them into the todo's decisions (its status
+ * stays), Reset todo / Answer done writes them and takes the todo out of
+ * decision-needed, Skip and Delete todo act as there and dismiss the row.
  *
  * **Answer** (an open ask or a todo waiting for decisions, from any window):
  * an ask of this window opens where it is answered (the Q&A editor; its MD
@@ -56,6 +58,7 @@ import { otherControlWindows, requestTargetOf } from './queueControlHost';
 import { qaNewCounts } from '../services/qaPageData';
 import { answerRowAsk, answerRowDecisions, revealRowMdAsk, rowAskView, rowDecisions, type RowAskView, type RowDecision, type TodoAccess } from '../services/inlineAnswers';
 import { findTodoById, updateTodo } from '../managers/questTodoManager';
+import { deleteDecisionTodo, releaseTodoDecisions, skipTodoDecisions } from './qaPanel-handler';
 import { WsPaths } from '../utils/workspacePaths';
 import { bringWindowToFront, entryFrontWindowResolver, frontableWindows, handleBringToFrontMessage } from './windowFront';
 
@@ -312,6 +315,48 @@ class UserNotificationsViewProvider implements vscode.WebviewViewProvider {
                 const result = answerRowDecisions(row, decisionAnswers(msg.answers), liveTodos);
                 void (result.ok ? vscode.window.showInformationMessage(result.message) : vscode.window.showWarningMessage(result.message));
                 this.soon();
+                return;
+            }
+            if (msg.type === 'decisionsDone' && typeof msg.id === 'string') {
+                // Reset todo / Answer done, as in the Q and A editor: the fields written first, then the todo leaves
+                // decision-needed (its row is answered by that status change).
+                const row = currentUserRows().find((r) => r.id === msg.id);
+                if (!row?.todo) { return; }
+                const answers = decisionAnswers(msg.answers);
+                if (Object.keys(answers).length) {
+                    const written = answerRowDecisions(row, answers, liveTodos);
+                    if (!written.ok) { void vscode.window.showWarningMessage(written.message); this.soon(); return; }
+                }
+                const released = releaseTodoDecisions(row.todo.quest, row.todo.id);
+                if (released.ok) {
+                    void vscode.window.setStatusBarMessage(released.changed ? `Tom AI: ${row.todo.id} is ${released.status} now.` : `Tom AI: ${row.todo.id} was not waiting for decisions.`, 4000);
+                } else {
+                    void vscode.window.showErrorMessage(released.error);
+                }
+                this.soon();
+                return;
+            }
+            if (msg.type === 'skipDecisions' && typeof msg.id === 'string') {
+                // Skip, as in the Q and A editor: the todo stays as it is; the row is dismissed (it stays in NOTIFICATIONS).
+                const row = currentUserRows().find((r) => r.id === msg.id);
+                if (!row?.todo) { return; }
+                const result = skipTodoDecisions(row.todo.quest, row.todo.id);
+                if (!result.ok) { void vscode.window.showErrorMessage(result.error); return; }
+                void vscode.window.setStatusBarMessage(`Tom AI: ${row.todo.id} skipped; it is back when the queue stops at it.`, 4000);
+                this.dismiss([row.id]);
+                return;
+            }
+            if (msg.type === 'deleteDecisionTodo' && typeof msg.id === 'string') {
+                // Delete todo, as in the Q and A editor: asks first; the todo moves to the -deleted file.
+                const row = currentUserRows().find((r) => r.id === msg.id);
+                if (!row?.todo) { return; }
+                const { quest, id } = row.todo;
+                const ok = await vscode.window.showWarningMessage(`Delete todo ${id}?`, { modal: true, detail: `It moves to the -deleted file of quest ${quest}, from where it can be restored.` }, 'Delete todo');
+                if (ok !== 'Delete todo') { return; }
+                const result = deleteDecisionTodo(row.todo.quest, row.todo.id);
+                if (!result.ok) { void vscode.window.showErrorMessage(`The todo was not deleted: ${result.error}`); return; }
+                void vscode.window.setStatusBarMessage(`Tom AI: ${id} deleted (moved to ${result.file}).`, 4000);
+                this.dismiss([row.id]);
                 return;
             }
             if (msg.type === 'continueCheckpoint' && typeof msg.id === 'string') {

@@ -11,8 +11,10 @@
 // an answer (tomAi_answerUser) posts openAnswer.
 // Answered in the row (vscimpb182): an open question or picker (`row.ask`) shows the queue editor's ask panel
 // (media/shared/queueEntryRenderFunctions.js renderItemAsks) in its details, and its Send / choices / Give me more
-// details / prompts post answerInline {id, response} — the message the user-input panel posts. A todo's open
-// decisions (`row.decisions`) show a field each (option letters as buttons); Send posts answerDecisions {id, answers}.
+// details / prompts post answerInline {id, response} — the message the user-input panel posts. A todo's decisions
+// (`row.decisions`, every one with its answer so far) show a field each (option letters as buttons) and the Q and A
+// editor's buttons: Reset todo / Answer done posts decisionsDone {id, answers}, Save answerDecisions {id, answers},
+// Skip skipDecisions {id}, Delete todo deleteDecisionTodo {id}.
 // The shared renderers' onclick attributes do not run under the view's CSP: their buttons are handled here.
 /* global acquireVsCodeApi, windowFrontIconHtml, todoLinkApi, todoLinkHtml, renderItemAsks, escapeJsSingleQuoted, waitUiState, askToggleChoice, askChoiceAct, askSend, askPickSend, askDraft, askPickToggle -- media/shared/queueEntryUtils.js, queueEntryRenderFunctions.js */
 (function () {
@@ -130,17 +132,40 @@
         return '<div class="inline-ask">' + renderItemAsks({ id: r.id, status: 'sending', askViews: [r.ask] }, escapeJsSingleQuoted(String(r.id))) + '</div>';
     }
 
-    /** A todo's open decisions, answered here: each question, its option letters, a field; Send writes them all. */
+    /**
+     * A todo's decisions, answered here as in the Q and A editor's Decisions tab: every decision with its question, its
+     * option letters and a field holding the user's draft, else its answer so far; then that tab's buttons — Reset todo
+     * / Answer done (the fields written, then the todo leaves decision-needed), Save (the fields written only), Skip,
+     * Delete todo.
+     */
     function renderDecisions(r) {
         var drafts = decDrafts[r.id] || {};
+        // A draft the todo holds now is written: the field shows the todo's answer again.
+        r.decisions.forEach(function (d) {
+            if (drafts[d.index] !== undefined && String(drafts[d.index]).trim() === String(d.answer || '').trim()) { delete drafts[d.index]; }
+        });
         return '<div class="inline-decisions" data-row="' + esc(r.id) + '">' + r.decisions.map(function (d) {
             return '<div class="decision" data-dec="' + d.index + '"><div class="dec-summary"><b>' + esc(d.summary) + '</b></div>'
                 + (d.question && d.question !== d.summary ? '<div class="dec-question">' + esc(d.question) + '</div>' : '')
                 + (d.options.length ? '<div class="dec-options">' + d.options.map(function (o) {
                     return '<button class="row-action" data-dec-option="' + esc(o) + '" data-dec-index="' + d.index + '">(' + esc(o) + ')</button>';
                 }).join(' ') + '</div>' : '')
-                + '<textarea class="dec-text" data-dec-index="' + d.index + '" rows="2" placeholder="Your decision">' + esc(drafts[d.index] || '') + '</textarea></div>';
-        }).join('') + '<div class="dec-bar"><button class="row-action primary" data-dec-send="' + esc(r.id) + '" title="Write the answers into the todo; it stays decision-needed until you set its status or press Answer done in the Q and A editor">Send</button></div></div>';
+                + '<textarea class="dec-text" data-dec-index="' + d.index + '" rows="2" placeholder="Your decision">' + esc(drafts[d.index] !== undefined ? drafts[d.index] : (d.answer || '')) + '</textarea></div>';
+        }).join('') + '<div class="dec-bar">'
+            + '<button class="row-action primary" data-dec-done="' + esc(r.id) + '" title="Write the answers into the todo and take it out of decision-needed (not-started, a group: group), as the Q and A editor does">Reset todo / Answer done</button>'
+            + '<button class="row-action" data-dec-send="' + esc(r.id) + '" title="Write the answers into the todo; it stays decision-needed">Save</button>'
+            + '<button class="row-action" data-dec-skip="' + esc(r.id) + '" title="Leave the todo as it is and dismiss this row; the Q and A editor skips it too until the queue stops at it">Skip</button>'
+            + '<button class="row-action" data-dec-delete="' + esc(r.id) + '" title="Delete the todo (asks first; it moves to the -deleted file, from where it can be restored)">Delete todo</button>'
+            + '</div></div>';
+    }
+
+    /** The answers in a decision row's fields: index → text, the empty ones left out. */
+    function fieldAnswers(rowEl) {
+        var answers = {};
+        Array.prototype.forEach.call(rowEl.querySelectorAll('.inline-decisions textarea.dec-text'), function (a) {
+            if (String(a.value).trim()) { answers[a.getAttribute('data-dec-index')] = a.value; }
+        });
+        return answers;
     }
 
     /** A click inside a row's inline form (the shared ask panel's buttons, the decision buttons). Answers whether it was one. */
@@ -180,15 +205,19 @@
             area.focus();
             return true;
         }
-        var send = ev.target.closest('[data-dec-send]');
+        var send = ev.target.closest('[data-dec-send], [data-dec-done]');
         if (send) {
-            var answers = {};
-            Object.keys(decDrafts[rowId] || {}).forEach(function (k) { if (String(decDrafts[rowId][k]).trim()) { answers[k] = decDrafts[rowId][k]; } });
-            if (!Object.keys(answers).length) { return true; }
-            vscode.postMessage({ type: 'answerDecisions', id: rowId, answers: answers });
-            delete decDrafts[rowId];
+            var answers = fieldAnswers(rowEl);
+            var done = send.hasAttribute('data-dec-done');
+            if (!done && !Object.keys(answers).length) { return true; }
+            // The drafts stay until the todo holds them (a refresh before the write keeps what was typed).
+            vscode.postMessage({ type: done ? 'decisionsDone' : 'answerDecisions', id: rowId, answers: answers });
             return true;
         }
+        var skip = ev.target.closest('[data-dec-skip]');
+        if (skip) { vscode.postMessage({ type: 'skipDecisions', id: rowId }); return true; }
+        var del = ev.target.closest('[data-dec-delete]');
+        if (del) { vscode.postMessage({ type: 'deleteDecisionTodo', id: rowId }); return true; }
         return !!ev.target.closest('.inline-decisions');
     }
 

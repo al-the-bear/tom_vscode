@@ -11,8 +11,8 @@
  *   the real id, which that window carries out the same way. A kind the row
  *   cannot show (an approval, a plan, a QuickPick of another window) has no
  *   view: the row's Answer opens the stand-in as before;
- * - **a todo's decisions**: {@link rowDecisions} lists the todo's open
- *   decisions (question, option letters) and {@link answerRowDecisions} writes
+ * - **a todo's decisions**: {@link rowDecisions} lists every decision of the
+ *   todo (question, option letters, its answer so far) and {@link answerRowDecisions} writes
  *   the answers (the whole list; the status stays: a todo leaves
  *   `decision-needed` only by hand, pefix1), for a todo of any quest of this `_ai`;
  * - **an MD Browser ask of another window**: {@link revealRowMdAsk} sends the
@@ -135,6 +135,8 @@ export interface RowDecision {
     question: string;
     /** The option letters its question offers, `(a)`, `(b)` … */
     options: string[];
+    /** Its answer so far ('' while open). */
+    answer: string;
 }
 
 /** A todo store: read a todo, write fields. */
@@ -143,15 +145,16 @@ export interface TodoAccess {
     update(quest: string, id: string, fields: Record<string, unknown>): unknown;
 }
 
-/** The open decisions of decision row `row`'s todo; [] when it has none (or is gone). */
+/** Every decision of decision row `row`'s todo, with its answer so far; [] when it has none (or is gone). */
 export function rowDecisions(row: Pick<UserNotificationRow, 'todo'>, todos: TodoAccess): RowDecision[] {
     if (!row.todo) { return []; }
     const todo = todos.find(row.todo.quest, row.todo.id);
     const decisions = normaliseTodoDecisions(todo?.decisions) ?? [];
-    return decisions
-        .map((d, index) => ({ d, index }))
-        .filter(({ d }) => !isDecisionResolved(d))
-        .map(({ d, index }) => ({ index, summary: d.summary, question: d.decision_needed ?? d.summary, options: decisionOptionLetters(d.decision_needed) }));
+    // Every decision, as the Q and A editor's Decisions tab lists them: an answered one can be changed here too.
+    return decisions.map((d, index) => ({
+        index, summary: d.summary, question: d.decision_needed ?? d.summary, options: decisionOptionLetters(d.decision_needed),
+        answer: typeof d.decision === 'string' ? d.decision : '',
+    }));
 }
 
 /**
@@ -180,7 +183,7 @@ export function answerRowDecisions(
         message: open
             ? `Decisions of ${quest}/${id} saved; some are still open.`
             : todo.status === 'decision-needed'
-                ? `Decisions of ${quest}/${id} saved; the todo stays decision-needed until you set its status (Answer done in the Q and A editor).`
+                ? `Decisions of ${quest}/${id} saved; the todo stays decision-needed until you press Reset todo / Answer done (or set its status).`
                 : `Decisions of ${quest}/${id} saved.`,
     };
 }
