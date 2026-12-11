@@ -11,7 +11,7 @@
  *   FP-5 the merge drivers (vscimpb142c): the page's section from the window's check, Register for this
  *        repository / globally (the window's set-up, its note, a failure said), the buttons as the state asks
  *   FP-4 the start-up check: the command registered, the page opened by itself, the reload overlay after another
- *        window's migration (reloadOverlay.test.ts), the package.json command
+ *        window's migration (reloadOverlay.test.ts) pausing only the runs that send, the package.json command
  */
 
 import test, { after, describe } from 'node:test';
@@ -131,6 +131,8 @@ describe('the _ai format migration page', () => {
         const service = fs.readFileSync(path.join(EXT, 'src', 'handlers', 'aiFormatCheck-handler.ts'), 'utf8');
         assert.match(service, /registerAiFormatMigrationCommand\(context\);/);
         assert.match(service, /pauseAllRuns\(\);[\s\S]{0,200}showReloadOverlay\(/, 'another window\'s migration pauses this one and shows the reload overlay');
+        assert.match(service, /if \(qm\.runQueueSettings\(run\)\.autoSend\) \{ qm\.setRunAutoSend\(run, false\); \}/,
+            'only the sending runs are paused: an already paused run is not written back (it may be a run the migration removed)');
         assert.match(service, /Migration is already running in another window/);
         const pkg = JSON.parse(fs.readFileSync(path.join(EXT, 'package.json'), 'utf8'));
         assert.ok(pkg.contributes.commands.some((c: Json) => c.command === 'tomAi.migrateAiFormats' && c.title === '@T: Migrate _ai Formats'));

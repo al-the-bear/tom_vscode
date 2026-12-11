@@ -86,7 +86,9 @@ function pauseAllRuns(): void {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         const store = (require('../managers/processStateStore.js') as typeof import('../managers/processStateStore')).ProcessStateStore.instance;
         const runs = store ? store.runs().map((r) => r.run) : ['default'];
-        for (const run of new Set(['default', ...runs])) { qm.setRunAutoSend(run, false); }
+        // Only the runs that send: switching off an already paused run would write its settings, so a window open
+        // during another window's migration would put back runs the migration removed from its quest (format 15).
+        for (const run of new Set(['default', ...runs])) { if (qm.runQueueSettings(run).autoSend) { qm.setRunAutoSend(run, false); } }
     } catch { /* no queue */ }
 }
 
