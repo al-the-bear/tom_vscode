@@ -47,7 +47,7 @@ import { conditionText, declaresProcessSubject, evaluateCondition, findPhase, fi
 import { decisionDialog, positionText, userActionConfirmation } from '../utils/processActionPrompt';
 import { openProcessAction } from './processAction-handler';
 import { confirmProcessAction, dropHeldStep, moveOnFromHeldStep, decideInDialog, resetProcessRun } from '../services/processActionService';
-import { DEFAULT_RUN_NO_PROCESS, defaultRunRefusesProcess } from '../utils/processRuns';
+import { DEFAULT_RUN_NO_PROCESS, defaultRunRefusesProcess, isRunHidden } from '../utils/processRuns';
 import { PromptQueueManager } from '../managers/promptQueueManager';
 import { openProcessTemplateEditor } from './processTemplateEditor-handler';
 import { openMarkdownBrowser } from './markdownBrowser-handler';
@@ -68,6 +68,11 @@ import { WsPaths } from '../utils/workspacePaths';
 export const PROCESS_VIEW_ID = 'tomAi.process';
 
 /** The prompt queue, once it is initialised. */
+/** Which of `runs` are hidden: each run's queue settings' `hidden`, else hidden by default (the standard runs). */
+function hiddenRunsOf(runs: readonly string[], queue: PromptQueueManager | undefined): string[] {
+    return [...new Set(runs)].filter((run) => isRunHidden(run, queue?.runQueueSettings(run).hidden));
+}
+
 function queueManager(): PromptQueueManager | undefined {
     try { return PromptQueueManager.instance; } catch { return undefined; }
 }
@@ -181,6 +186,9 @@ class ProcessViewProvider implements vscode.WebviewViewProvider {
             lane: focusLight ? lanePart(focusLight, (queue?.items ?? []) as unknown as readonly LightQueueItem[]) : null,
             // The run list at the top: the last changed first, the current one marked (vscimpb42).
             runs: store.runs().map((r) => ({ run: r.run, process: r.process, position: r.position, changed: r.changed, current: r.current, subject: r.subject ?? '' })),
+            // The hidden runs (02_cex1, as the Prompt Queue reads them): the view leaves them out of the run list and the
+            // todo picker until its Hidden runs button is pressed; release lanes are left out by the view itself.
+            hiddenRuns: hiddenRunsOf([...store.runs().map((r) => r.run), ...lights.map((l) => l.ref.run)], queue),
             // What this run works on (vscimpb118): its `process-subject` chat variable; whether the process declares it.
             subject: store.subjectOf() ?? '',
             subjectDeclared: declaresProcessSubject(entry?.definition),

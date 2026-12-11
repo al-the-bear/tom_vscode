@@ -9,6 +9,10 @@
  *        `n` items ahead; running with the item's title; none queued, no lane part
  *   FV-5 the picker's product filter (the quest/product picker for the view's quest): one product's todos, the focus
  *        kept; the choice kept in the view's state
+ *   FV-6 hidden runs and release lanes (as in the Prompt Queue): the run list and the todo picker leave out the hidden
+ *        runs (`hiddenRuns` from the host) and the release lanes until the header's Hidden runs / Release lanes icon
+ *        buttons are pressed; the window's run, the shown todo and a todo that needs you stay; the choices are kept in
+ *        the view's state
  *   FV-4 a queue item of a todo process shows the todo, the position text and the light, with Open process; an item
  *        of no todo process keeps its plain position
  */
@@ -109,6 +113,43 @@ describe('the PROCESS view on todo processes', () => {
         const shown = [...window.document.querySelectorAll('#sel-todo option')].map((o: Win) => o.value);
         assert.deepEqual(shown, ['a1|flow|', 'b1|flow|'], 'the product\'s todo, and the focus kept');
         assert.equal(window.document.getElementById('sel-todo-product').value, 'tom_uam');
+    });
+
+    test('PFV-6: hidden runs and release lanes', (t) => {
+        const { window, show } = processView(t);
+        const run = (name: string, current = false): Win => ({ run: name, process: '', position: '', changed: null, current, subject: '' });
+        const todo = (id: string, lane: string, light = 'waiting'): Win => ({ ...TODOS[1], todoId: id, run: lane, light, current: false });
+        const state = {
+            runs: [run('lane1', true), run('planning'), run('quest-keeper'), run('mine'), run('rel-web-2_0_0')],
+            hiddenRuns: ['planning', 'quest-keeper', 'mine'],
+            todos: [TODOS[0], todo('h1', 'mine'), todo('h2', 'quest-keeper', 'needs-you'), todo('r1', 'rel-web-2_0_0')],
+            focus: FOCUS, lane: LANE,
+        };
+        show(state);
+        const d = window.document;
+        const runs = (): string[] => [...d.querySelectorAll('.run-item .run-name')].map((x: Win) => x.textContent);
+        const picked = (): string[] => [...d.querySelectorAll('#sel-todo option')].map((o: Win) => o.value.split('|')[0]);
+        assert.deepEqual(runs(), ['lane1'], 'hidden runs and release lanes left out');
+        assert.deepEqual(picked(), ['a1', 'h2'], 'the shown todo and one that needs you stay');
+        const hiddenBtn = d.querySelector('.runs-head button[data-run-view="hidden"]');
+        const relBtn = d.querySelector('.runs-head button[data-run-view="releases"]');
+        assert.ok(hiddenBtn.querySelector('.codicon-eye-closed') && relBtn.querySelector('.codicon-rocket'), 'the Prompt Queue\'s icons');
+        assert.match(hiddenBtn.title, /Hidden runs left out \(3/);
+        assert.match(relBtn.title, /Release lanes left out \(1/);
+        hiddenBtn.click();
+        assert.deepEqual(runs(), ['lane1', 'planning', 'quest-keeper', 'mine']);
+        assert.deepEqual(picked(), ['a1', 'h1', 'h2']);
+        assert.equal(d.querySelector('.runs-head button[data-run-view="hidden"]').getAttribute('aria-pressed'), 'true');
+        d.querySelector('.runs-head button[data-run-view="releases"]').click();
+        assert.deepEqual(runs(), ['lane1', 'planning', 'quest-keeper', 'mine', 'rel-web-2_0_0']);
+        assert.deepEqual(picked(), ['a1', 'h1', 'h2', 'r1']);
+        // The choices survive a refresh.
+        show(state);
+        assert.equal(runs().length, 5);
+        // The window's run is listed even when hidden.
+        d.querySelector('.runs-head button[data-run-view="hidden"]').click();
+        show({ ...state, runs: [run('lane1'), run('mine', true)] });
+        assert.deepEqual(runs(), ['lane1', 'mine'], 'mine: hidden, but the window\'s run');
     });
 
     test('PFV-3: the lane part', (t) => {

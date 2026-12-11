@@ -377,7 +377,7 @@ Browser). The toolbar, the same on every tab:
 
 ## Prompt Queue
 
-**Runs and lanes:** every run is its own lane. Every quest has the standard runs `default`, `planning`, `quest-keeper` and `quest-master` (the last three hidden, created by the quest's window); a release's lane is `rel-<product>-<x>_<y>_<z>`, made only by the release start. The editor's second header ends with two buttons: **Hidden runs** (eye: the tabs of hidden runs) and **Release lanes** (rocket: the release lanes' tabs, grouped by product). A hidden run that needs you keeps its tab. In @TOM › RUNS the eye on a run hides or shows it, hidden runs are behind *Show n hidden runs*, release lanes are grouped by product and never hidden.
+**Runs and lanes:** every run is its own lane. Every quest has the standard runs `default`, `planning`, `quest-keeper` and `quest-master` (the last three hidden, created by the quest's window); a release's lane is `rel-<product>-<x>_<y>_<z>`, made only by the release start. The editor's second header ends with two buttons: **Hidden runs** (eye: the tabs of hidden runs) and **Release lanes** (rocket: the release lanes' tabs, grouped by product). A hidden run that needs you keeps its tab. The PROCESS view's Runs header has the same two buttons: hidden runs and release lanes are left out of its run list and todo picker until they are pressed (the window's run, the shown todo and a todo that needs you stay). In @TOM › RUNS the eye on a run hides or shows it, hidden runs are behind *Show n hidden runs*, release lanes are grouped by product and never hidden.
 
 Open: `Ctrl+Shift+6` or `@T: Open Prompt Queue`
 

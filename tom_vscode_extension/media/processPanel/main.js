@@ -31,6 +31,9 @@
     var root = /** @type {HTMLElement} */ (document.getElementById('root'));
     /** The todo picker's product filter (a product id; '' the whole quest), kept in the view's state. */
     var productFilter = ((vscode.getState && vscode.getState()) || {}).productFilter || '';
+    /** The header's Hidden runs and Release lanes buttons (as in the Prompt Queue), kept in the view's state: both off. */
+    var showHiddenRuns = ((vscode.getState && vscode.getState()) || {}).showHiddenRuns === true;
+    var showReleaseLanes = ((vscode.getState && vscode.getState()) || {}).showReleaseLanes === true;
     var current = null;
     /** Which descriptions are open, by level ('process', 'phase', 'step', 'substep'). */
     var open = {};
@@ -409,6 +412,8 @@
                 productFilter, 'Narrow the todos to one product of the quest');
             todos = todos.filter(function (t) { return !productFilter || t.product === productFilter || key(t) === shown; });
         }
+        // Hidden runs and release lanes left out (their buttons in the Runs header); the shown todo and one needing you stay.
+        todos = todos.filter(function (t) { return !runLeftOut(c, t.run) || key(t) === shown || t.light === 'needs-you' || t.light === 'error'; });
         // Grouped by lane, the lanes in the order they first appear.
         var lanes = [];
         todos.forEach(function (t) { if (lanes.indexOf(t.run) < 0) { lanes.push(t.run); } });
@@ -434,6 +439,38 @@
         if (s < 60) { return s + ' s'; }
         var m = Math.round(s / 60);
         return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + (m % 60) + ' min';
+    }
+
+    /** Whether `run` is a release lane (`rel-<product>-<x>_<y>_<z>`). */
+    function isReleaseLane(run) {
+        return /^rel-[a-z][a-z0-9_]*-\d+_\d+_\d+$/.test(String(run));
+    }
+
+    /** Whether `run` is left out of the run list and the todo picker: a hidden run or a release lane, while its button is off. */
+    function runLeftOut(c, run) {
+        if (isReleaseLane(run)) { return !showReleaseLanes; }
+        return !showHiddenRuns && (c.hiddenRuns || []).indexOf(run) >= 0;
+    }
+
+    /** Keep a header button's choice in the view's state, then show the view again. */
+    function toggleRunView(which) {
+        if (which === 'hidden') { showHiddenRuns = !showHiddenRuns; } else { showReleaseLanes = !showReleaseLanes; }
+        if (vscode.setState) {
+            vscode.setState(Object.assign({}, (vscode.getState && vscode.getState()) || {}, { showHiddenRuns: showHiddenRuns, showReleaseLanes: showReleaseLanes }));
+        }
+        render();
+    }
+
+    /** The two icon buttons of the Runs header, with how many runs each brings. */
+    function runViewButtons(c, names) {
+        var hiddenCount = names.filter(function (r) { return !isReleaseLane(r) && (c.hiddenRuns || []).indexOf(r) >= 0; }).length;
+        var relCount = names.filter(isReleaseLane).length;
+        var button = function (which, on, icon, title) {
+            return '<button class="icon' + (on ? ' pressed' : '') + '" data-run-view="' + which + '" aria-pressed="' + (on ? 'true' : 'false') + '" title="' + esc(title) + '"><span class="codicon codicon-' + icon + '"></span></button>';
+        };
+        return button('hidden', showHiddenRuns, 'eye-closed', (showHiddenRuns ? 'Hidden runs shown' : 'Hidden runs left out') + ' (' + hiddenCount
+                + ': the standard runs planning, quest-keeper, quest-master and the runs hidden in the Runs list). Click to ' + (showHiddenRuns ? 'leave them out' : 'show them') + '.')
+            + button('releases', showReleaseLanes, 'rocket', (showReleaseLanes ? 'Release lanes shown' : 'Release lanes left out') + ' (' + relCount + '). Click to ' + (showReleaseLanes ? 'leave them out' : 'show them') + '.');
     }
 
     var STAGE_LABEL = { 'pre-prompt': 'pre-prompt', main: 'main', 'follow-up': 'follow-up' };
@@ -489,8 +526,11 @@
     }
 
     function runList(c) {
-        var runs = c.runs || [];
-        var deletable = runs.some(function (r) { return r.run !== 'default'; });
+        var all = c.runs || [];
+        var names = all.map(function (r) { return r.run; });
+        // Hidden runs and release lanes left out while their buttons are off; the window's run always listed.
+        var runs = all.filter(function (r) { return r.current || !runLeftOut(c, r.run); });
+        var deletable = all.some(function (r) { return r.run !== 'default'; });
         var onDefault = runs.some(function (r) { return r.current && r.run === 'default'; });
         var rows = runs.map(function (r) {
             var where = r.process ? r.process + (r.position ? ' — ' + r.position : '') : 'no process yet';
@@ -509,6 +549,7 @@
         return '<div class="runs">'
             + '<div class="runs-head"><span class="codicon codicon-run-all"></span> Runs'
             + '<span class="spacer"></span>'
+            + runViewButtons(c, names)
             + '<button class="icon" data-run-create="1" title="New lane: a name; it becomes this window\'s run (start a process on a todo with Start process…)"><span class="codicon codicon-add"></span></button>'
             + '<button class="icon" data-run-delete="1" title="Delete runs (default is never deleted)"' + (deletable ? '' : ' disabled') + '><span class="codicon codicon-trash"></span></button>'
             + '<button class="icon" data-run-reset="process" title="Reset Process: this run back to the first position of its process; the run parameters the process declares are cleared (asks first)"' + (current && current.state && current.state.process && !onDefault ? '' : ' disabled') + '><span class="codicon codicon-debug-restart"></span></button>'
@@ -684,6 +725,8 @@
             post({ type: 'pickWorkType', run: btn.dataset.wtRun, category: btn.dataset.wtCategory });
         } else if (btn.dataset.runSelect !== undefined) {
             if (!btn.classList.contains('current')) { post({ type: 'selectRun', run: btn.dataset.runSelect }); }
+        } else if (btn.dataset.runView) {
+            toggleRunView(btn.dataset.runView);
         } else if (btn.dataset.runCreate) {
             post({ type: 'createRun' });
         } else if (btn.dataset.runDelete) {

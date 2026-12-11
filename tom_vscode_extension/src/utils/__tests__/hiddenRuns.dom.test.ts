@@ -9,7 +9,8 @@
  *   HR-2 RUNS: hidden runs left out behind "Show <n> hidden runs", a hidden run waiting for the user shown; release
  *        lanes grouped by product, never hidden and without an eye; the eye of a run of this window posts
  *        toggleRunHidden
- *   HR-3 the hosts: the editor's lane state names the hidden runs, the window state carries `hidden`, RUNS writes the
+ *   HR-3 the hosts: the editor's lane state and the PROCESS view's state (its run list and todo picker leave them out
+ *        behind the same two buttons, processFocusViews PFV-6) name the hidden runs, the window state carries `hidden`, RUNS writes the
  *        run's queue settings and never hides a release lane
  */
 
@@ -105,5 +106,8 @@ describe('hidden runs and release lanes', () => {
         const runsHost = src('handlers', 'runsOverview-handler.ts');
         assert.match(runsHost, /if \(isReleaseRun\(msg\.run\)\) \{ return; \}\s*[\s\S]*?setRunQueueSettings\(msg\.run, \{ hidden: msg\.hidden === true \}\)/);
         assert.match(src('extension.ts'), /ensureStandardRunLanes\(\{/);
+        const processHost = src('handlers', 'processPanel-handler.ts');
+        assert.match(processHost, /hiddenRuns: hiddenRunsOf\(\[\.\.\.store\.runs\(\)\.map\(\(r\) => r\.run\), \.\.\.lights\.map\(\(l\) => l\.ref\.run\)\], queue\)/);
+        assert.match(processHost, /filter\(\(run\) => isRunHidden\(run, queue\?\.runQueueSettings\(run\)\.hidden\)\)/);
     });
 });
