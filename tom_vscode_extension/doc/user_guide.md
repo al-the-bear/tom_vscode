@@ -1326,6 +1326,26 @@ When an item starts, the queue looks up its **work type** (the process that runs
 - A click opens two pickers: first the level (the run or the quest), then the value: the fitting processes, `none`, or *inherit* (removes the level's own value).
 - The `default` lane's line shows the quest's values and sets the quest level.
 
+### Branches and leases
+
+Before a queued todo, group or prompt sends its first prompt, the queue sets up its branches and its leases. It does this with and without a process; the design is in `multi_transport_prompt_queue_revised.md` § 4.24 and § 4.25.
+
+- **Branches** follow the unit's revisioning mode: the quest's `revisioning_mode`, or the queued group's or todo's own. A todo inside a queued group follows the group.
+  - In `main` nothing is branched.
+  - In `releasebranch-strict` and `releasebranch-free`, a unit of a release works on the release branch `release/<version>` of each of the release's repositories, each in its own worktree. The release run merges that branch once, at the release step.
+  - A branch that ends with its unit gets a merge step unless the run's automatic merge is off (`branches-auto-merge`; the configuration reference): a group gets a **merge todo** as its last member, and a single todo gets a **merge item** right after it.
+  - Every prompt of the item gets its worktrees in the chat variable `branchWorktrees`.
+  - A unit whose branches cannot be made in any repository stops before its first prompt with an error naming the refusals.
+  - By hand: tomAi_createBranch, tomAi_listBranches, tomAi_mergeBranch, tomAi_removeBranch.
+- **Leases** keep two runs, also on two machines, off the same resources. The *Resource leases* section of the configuration reference covers the switch, what a todo needs, the release lease and the resource log.
+  - With the switch on (or in `releasebranch-strict`), the item claims what its todo needs: its packages' folders and its `resources`, a group's for a GROUP item, or for a todo of a release its product's projects' repositories. With the switch off in `main` it only checks.
+  - **Waiting:** while another run holds one of them, the item waits as `⏳ waiting for leases: <resource> held by <quest>/<run>/<todo> on <machine> since <time>`. It tries again after 30 seconds, growing to 2 minutes, and the run goes on with its other items.
+  - **Proceed anyway** (the item's header button, confirmed): the item claims what is free and goes on; what it could not claim is listed on the item as *not protected*.
+  - The leases are given back when the item's work ends or the item is removed. A failed item keeps them until it is retried and finishes, or is removed.
+  - The window renews what it holds every 15 minutes. A lease without renewal for 30 minutes is stale, but it still holds until you free it.
+  - An agent claims more with tomAi_claimLeases (waiting at most 15 minutes) and lists them with tomAi_listLeases.
+  - **The release lease** `named://release/<product>@<line>` lets one release of a product line be in work at a time. It is claimed at the release start or with tomAi_claimReleaseLease, and given back when the release completes, is withdrawn, its process is reset or its release todo is deleted. An emergency release claims none.
+
 ### Repeat and Affix Support
 
 Prompts can repeat multiple times with customizable prefix and suffix text:
