@@ -449,8 +449,9 @@ export function collectPrefixTodos(
     const entries: TodoIterationEntry[] = [];
     for (const todo of todos) {
         const id = todo?.id;
-        // A todo of another quest (a hold member read for its phase) is never part of a prefix series.
-        if (typeof id !== 'string' || !id.startsWith(prefix) || todo.quest !== undefined) {
+        // A todo of another quest (a hold member read for its phase), and a member a todo-based partner quest runs
+        // (02b_rcy7), is never part of a prefix series.
+        if (typeof id !== 'string' || !id.startsWith(prefix) || todo.quest !== undefined || todo.partnerQuest !== undefined) {
             continue;
         }
         const match = /(\d+)/.exec(id.slice(prefix.length));

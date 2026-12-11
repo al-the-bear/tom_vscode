@@ -63,6 +63,19 @@ export interface RetiredTodo {
     /** Its `processes` entries as the file held them. */
     processes: unknown[];
     kind: 'archived' | 'deleted' | 'erased';
+    /** A reference entry's record (`<quest>/<id>`): a pointer left the live files. */
+    ref?: string;
+}
+
+const retiredListeners = new Set<(todos: RetiredTodo[]) => void>();
+
+/**
+ * Listen to every todo leaving the live files, with or without processes (a partner pointer deleted: services/
+ * partnerMembers.ts). Answers the function that stops listening.
+ */
+export function addTodoRetiredListener(listener: (todos: RetiredTodo[]) => void): () => void {
+    retiredListeners.add(listener);
+    return () => { retiredListeners.delete(listener); };
 }
 
 let todoRetiredHook: ((todos: RetiredTodo[]) => void) | undefined;
@@ -79,6 +92,9 @@ export function setTodoRetiredHook(hook: ((todos: RetiredTodo[]) => void) | unde
 
 /** Tell the hook about the retired todos that carry processes (a failing hook never fails the move). */
 export function notifyTodosRetired(todos: RetiredTodo[]): void {
+    for (const listener of retiredListeners) {
+        try { listener(todos); } catch { /* the move stands; a listener reports its own trouble */ }
+    }
     const withProcesses = todos.filter((t) => t.processes.length > 0);
     if (!withProcesses.length || !todoRetiredHook) { return; }
     try { todoRetiredHook(withProcesses); } catch { /* the move stands; the hook reports its own trouble */ }
@@ -362,6 +378,7 @@ function moveTodosOrThrow(sourceFilePath: string, spec: MoveSpec): TodoMoveResul
     notifyTodosRetired(movedPlain.map((t) => ({
         quest, id: String(t.id), processes: Array.isArray(t.processes) ? t.processes : [],
         kind: spec.stamp === 'archived' ? 'archived' as const : 'deleted' as const,
+        ...(typeof t.ref === 'string' ? { ref: t.ref } : {}),
     })));
 
     return { moved, replaced, skipped, targetFile };

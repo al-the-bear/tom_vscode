@@ -1919,7 +1919,7 @@ export function deleteTodo(
         saveDocument(filePath, doc);
         assertTodoPersisted(filePath, todoId, 'absent', 'deleteTodo');
         // A process in progress on it is ended (02b_rcy1d): its queue items go, the journal says so.
-        notifyTodosRetired([{ quest: questOfTodoFile(filePath) ?? questFolderNameOf(filePath), id: todoId, processes: Array.isArray(erased.processes) ? erased.processes : [], kind: 'erased' }]);
+        notifyTodosRetired([{ quest: questOfTodoFile(filePath) ?? questFolderNameOf(filePath), id: todoId, processes: Array.isArray(erased.processes) ? erased.processes : [], kind: 'erased', ...(typeof erased.ref === 'string' ? { ref: erased.ref } : {}) }]);
         return true;
     };
 

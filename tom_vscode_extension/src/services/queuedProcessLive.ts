@@ -4,6 +4,7 @@
  * every write through `updateTodo`, which re-reads the file), and the walk order of a loop's todo.
  */
 
+import { livePartnerOf } from './partnerPlacementsLive';
 import { ProcessRepository } from '../utils/processRepository';
 import * as fs from 'fs';
 import { WsPaths } from '../utils/workspacePaths';
@@ -127,7 +128,9 @@ export function liveQueuedProcessPorts(): QueuedProcessPorts {
         const t = findTodoById(quest, id);
         if (!t) { return undefined; }
         const r = t.ref ? resolveTodoPointer(quest, id) : undefined;
-        return walkRecordOf(sourceOf(r ? { ...r.item, id: t.id } : t), quest);
+        // A member placed in a todo-based partner quest is run there: a hold member here (02b_rcy7).
+        const partner = livePartnerOf(quest, id);
+        return walkRecordOf({ ...sourceOf(r ? { ...r.item, id: t.id } : t), ...(partner ? { partnerQuest: partner } : {}) }, quest);
     };
     return {
         definition: (id) => definitions().get(id),

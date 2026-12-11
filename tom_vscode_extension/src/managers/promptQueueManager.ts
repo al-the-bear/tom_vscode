@@ -6,6 +6,7 @@
  * and integration with the Timer system.
  */
 
+import { partnerOfMember } from '../utils/releaseTodoMembers';
 import { canUpdateRunningPrompt, sendUpdateToRunningPrompt } from '../services/agentSdkLiveInputs';
 import { DEFAULT_RUN, isStandardRun, normalizeRun, parseReleaseRunName } from '../utils/processRuns';
 import { todoChatVariablesPlan, todoProfilesRefusal, type TodoChatVariables } from '../utils/todoRunSettings';
@@ -10833,8 +10834,13 @@ function readQuestTodoEntries(questId: string, ran?: ReadonlySet<string>): TodoI
             const members = record.item.comprised_of?.map((m) => (m.includes('/') ? m : `${record.quest}/${m}`));
             return [{ ...record.item, id: t.id, ...(members ? { comprised_of: members } : {}) }];
         });
+        // A member placed in a todo-based partner quest is run there: a hold member of this walk (02b_rcy7).
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const { readPartnerPlacements } = require('../services/partnerPlacementsLive') as typeof import('../services/partnerPlacementsLive');
+        const placements = readPartnerPlacements(questId);
         const own: TodoIterationSource[] = todos.map(t => ({
             id: t.id, title: t.title || t.description, status: t.status,
+            ...(partnerOfMember(placements, t.id) ? { partnerQuest: partnerOfMember(placements, t.id) } : {}),
             ...(t.user_action === true ? { userAction: true } : {}),
             // A GROUP item walks these (vscimpb127), phase by phase when the group has phases (04_cex1).
             ...(Array.isArray(t.comprised_of) ? { comprisedOf: t.comprised_of } : {}),

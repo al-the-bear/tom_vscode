@@ -52,6 +52,8 @@ export const CATEGORY_MAP: Record<string, string[]> = {
         'tomAi_getReviewContext',
         'tomAi_recordReview',
         'tomAi_resolveReviewLimit',
+        'tomAi_placePartnerMember',
+        'tomAi_acceptPartnerMember',
         'tomAi_getTodoProcesses',
         'tomAi_startProcess',
         'tomAi_setFlowStatus',
