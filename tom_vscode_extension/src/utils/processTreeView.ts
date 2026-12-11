@@ -30,6 +30,11 @@ export interface TreeTodo {
     status: string;
     /** `release`, `release_phase`, `candidates`, or none. */
     groupKind?: string;
+    /**
+     * A review or rework todo (07_cex10): its state — `in review`, `passed`, `failed`, `inconclusive` (a review todo, the
+     * verdict its round recorded), `rework (round n)` — and the review file of its round.
+     */
+    review?: { state: string; file?: string };
 }
 
 /** A queue item as the tree reads it (a child, a slot item, the judge). */
@@ -146,7 +151,7 @@ export function buildProcessTree(input: ProcessTreeInput): ProcessTreeView {
             state,
             ref,
             ...(t ? { status: t.status } : {}),
-            ...(isReview(id) ? { note: 'review' } : {}),
+            ...(t?.review ? { note: `review: ${t.review.state}${t.review.file ? ` · ${t.review.file}` : ''}` } : isReview(id) ? { note: 'review' } : {}),
             ...(children?.length ? { children } : {}),
         };
     };

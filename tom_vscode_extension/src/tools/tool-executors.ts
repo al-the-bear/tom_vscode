@@ -395,6 +395,7 @@ import { LIST_REPOSITORIES_TOOL, listWindowTreeProjects, liveRepositorySource, w
 import { PRODUCT_TOOLS } from './product-tools';
 import { DEFAULT_RESOURCES_TOOLS } from './default-resources-tools';
 import { CHOOSE_SUBPROCESS_TOOL, DECIDE_GATE_TOOL } from './gate-judge-tools';
+import { REVIEW_TOOLS } from './review-tools';
 import { GET_TODO_PROCESSES_TOOL, SET_FLOW_STATUS_TOOL } from './todo-flow-tools';
 import { GET_WORK_TYPE_TOOL, SET_WORK_TYPE_TOOL } from './work-type-tools';
 import { START_PROCESS_TOOL } from './process-start-tools';
@@ -1270,6 +1271,7 @@ export const ALL_SHARED_TOOLS: SharedToolDefinition<any>[] = [
     ...DEFAULT_RESOURCES_TOOLS, // getDefaultResources, setDefaultResources (02_cex7)
     DECIDE_GATE_TOOL,           // the judge's decision of an agent-decided gate (03_cex6); a queued process's deputy (07_cex4)
     CHOOSE_SUBPROCESS_TOOL,     // a deputy's choice among a step's suggested subprocesses (07_cex4)
+    ...REVIEW_TOOLS,            // getReviewContext, recordReview, resolveReviewLimit (07_cex10)
     GET_TODO_PROCESSES_TOOL,    // a todo's processes with their positions / flow statuses (02b_rcy1a)
     SET_FLOW_STATUS_TOOL,       // one transition of a state-only process on a todo (02b_rcy1a)
     GET_WORK_TYPE_TOOL,         // the work type of a run and the quest (05_cex1)

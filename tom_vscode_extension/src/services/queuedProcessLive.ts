@@ -5,8 +5,9 @@
  */
 
 import { ProcessRepository } from '../utils/processRepository';
+import * as fs from 'fs';
 import { WsPaths } from '../utils/workspacePaths';
-import { createTodo, deleteTodos, findTodoById, questTodoSourcePath, readAllTodos, resolveTodoPointer, updateTodo, type QuestTodoItem } from '../managers/questTodoManager';
+import { createTodo, deleteTodos, findTodoById, questTodoSourcePath, readAllTodos, resolveTodoPointer, todoPartOf, updateTodo, type QuestTodoItem } from '../managers/questTodoManager';
 import { buildIdPrefix } from '../utils/idPrefix';
 import { groupWalkOrder, type WalkMember } from '../utils/todoWalkOrder';
 import { walkRecordOf, type TodoIterationSource } from '../utils/queueStep3Utils';
@@ -23,6 +24,29 @@ import { questHistoryRoot } from './trailService';
 import { processTodoOf } from '../utils/processItem';
 import { liveProcessTodoMode } from './revisioningModeLookup';
 import { REVISIONING_MODE_SOURCE_VARIABLE, REVISIONING_MODE_VARIABLE } from '../utils/revisioningMode';
+
+/**
+ * The review state of a review or rework todo for the process tree (07_cex10): a review todo `in review` until its
+ * round has a verdict, then the verdict with the review file (read from its group's review state); a rework todo
+ * `rework (round n)`.
+ */
+function reviewStateOfTodo(quest: string, id: string, raw: Record<string, unknown> | undefined): { state: string; file?: string } | undefined {
+    if (!raw) { return undefined; }
+    if (typeof raw.rework_round === 'number') { return { state: `rework (round ${raw.rework_round})` }; }
+    if (typeof raw.review_round !== 'number') { return undefined; }
+    if (raw.status !== 'completed') { return { state: 'in review' }; }
+    try {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const { parseReviewState } = require('../utils/reviewRecords') as typeof import('../utils/reviewRecords');
+        for (const group of todoPartOf(quest, id)) {
+            const file = WsPaths.ai('quests', quest, 'reviews', group, 'state.yaml');
+            if (!file || !fs.existsSync(file)) { continue; }
+            const round = parseReviewState(fs.readFileSync(file, 'utf8')).rounds.find((x) => x.round === raw.review_round);
+            if (round) { return { state: round.verdict, ...(round.file ? { file: round.file } : {}) }; }
+        }
+    } catch { /* no state */ }
+    return { state: 'reviewed' };
+}
 
 /** The session todo files of `quest` on this machine: where its prompt todos are (utils/promptTodos.ts). */
 export function questSessionTodoFiles(quest: string): string[] {
@@ -149,7 +173,11 @@ export function liveQueuedProcessPorts(): QueuedProcessPorts {
         ensureReviewTodo: (quest, ref, run) => {
             /* eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded lazily */
             const reviews = require('./reviewTodos') as typeof import('./reviewTodos');
-            try { reviews.ensureReviewTodo(reviews.liveReviewPorts(), quest, ref, run); } catch { /* the loop goes on without it */ }
+            try {
+                const result = reviews.ensureReviewTodo(reviews.liveReviewPorts(), quest, ref, run);
+                // The group's work starts: the base of its review ranges (07_cex10).
+                if (result.setting?.review) { (require('./reviewTools') as typeof import('./reviewTools')).noteReviewStart(quest, ref, run); } // eslint-disable-line @typescript-eslint/no-require-imports
+            } catch { /* the loop goes on without it */ }
         },
         builtInVariables: (item, quest): Record<string, string> => {
             if (!item.process) { return {}; }
@@ -203,7 +231,8 @@ export function liveProcessTree(item: QueuedPrompt, items: readonly QueuedPrompt
         const r = recordOf(ref.slice(0, slash), ref.slice(slash + 1));
         if (!r) { return undefined; }
         const raw = findTodoById(r.quest, r.id);
-        return { quest: r.quest, id: r.id, status: r.status, ...(raw?.title ? { title: raw.title } : {}), ...(r.groupKind ? { groupKind: r.groupKind } : {}) };
+        const review = reviewStateOfTodo(r.quest, r.id, raw as unknown as Record<string, unknown> | undefined);
+        return { quest: r.quest, id: r.id, status: r.status, ...(raw?.title ? { title: raw.title } : {}), ...(r.groupKind ? { groupKind: r.groupKind } : {}), ...(review ? { review } : {}) };
     };
     const started = item.processProgress?.started?.at ?? '';
     return buildProcessTree({

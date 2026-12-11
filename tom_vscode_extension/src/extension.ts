@@ -19,6 +19,7 @@ import { configureNotificationLog } from './services/notificationLog';
 import { configureBranchStore } from './services/branchStore';
 import { setQueueBranchCreator } from './services/queueBranches';
 import { liveQueueBranchCreator } from './tools/branch-tools';
+import { installReviewMergeCheck } from './tools/review-tools';
 import { liveQueueLeasePorts, reconcileLiveReleaseLeases, startLeaseRenewal } from './tools/leasesLive';
 import { startAgentMessages } from './tools/agentMessagesLive';
 import { publishedInteraction, registerAgentCollab } from './tools/agentCollabLive';
@@ -970,6 +971,8 @@ export async function activate(context: vscode.ExtensionContext) {
     configureBranchStore(path.join(context.globalStorageUri.fsPath, 'branches'));
     // The queue makes a unit's branches through the branch tools (06_cex3).
     setQueueBranchCreator(liveQueueBranchCreator);
+    // A merge waits for a passed review of the units its branch carries (07_cex10).
+    context.subscriptions.push({ dispose: installReviewMergeCheck() });
     // The leases this window holds are renewed every 15 minutes (06_cex4). The window's id follows its workspace,
     // so a reload carries on renewing what it held.
     {

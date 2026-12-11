@@ -132,6 +132,7 @@ export function groupStem(groupId: string): string {
  */
 export function planReviewTodo(group: ReviewTodoRecord, members: readonly ReviewTodoRecord[], ctx: ReviewPlanContext): ReviewTodoPlan {
     if (!ctx.setting.review) { return { action: 'none', why: `no review (${reviewLine(ctx.setting)})` }; }
+    if (group.status === 'cancelled' || group.status === 'failed' || group.status === 'completed') { return { action: 'none', why: `the group ${group.id} is ${group.status}` }; }
     if (ctx.groupQuest !== ctx.quest) { return { action: 'none', why: `the group ${group.id} is held by the quest ${ctx.groupQuest}, which reviews it when it runs it` }; }
     if (group.group_kind === 'release' || group.group_kind === 'release_phase') { return { action: 'none', why: `${group.id} is a ${String(group.group_kind)}: its groups are reviewed` }; }
     const reviews = members.filter(isReviewTodo);

@@ -47,7 +47,7 @@ export interface BranchRecord {
 }
 
 /** What happened to a branch. */
-export type BranchLogAction = 'create' | 'reuse' | 'push' | 'merge' | 'conflicts' | 'fast-forward' | 'fast-forward-failed' | 'publish' | 'remove' | 'refuse';
+export type BranchLogAction = 'create' | 'reuse' | 'push' | 'merge' | 'conflicts' | 'fast-forward' | 'fast-forward-failed' | 'publish' | 'remove' | 'refuse' | 'review';
 
 export interface BranchLogEntry {
     at: string;

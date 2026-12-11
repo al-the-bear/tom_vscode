@@ -1508,6 +1508,9 @@ export class PromptQueueManager {
             // eslint-disable-next-line @typescript-eslint/no-require-imports
             const reviews = require('../services/reviewTodos') as typeof import('../services/reviewTodos');
             const result = reviews.ensureReviewTodo(reviews.liveReviewPorts(), quest, groupRef, run);
+            // The group's work starts: the base of its review ranges (07_cex10).
+            // eslint-disable-next-line @typescript-eslint/no-require-imports
+            if (result.setting?.review) { (require('../services/reviewTools') as typeof import('../services/reviewTools')).noteReviewStart(quest, groupRef, run); }
             logQueue(result.action === 'add'
                 ? `review: ${String(result.todo.id)} added to ${result.group} (${result.setting ? reviewLine(result.setting) : ''})`
                 : `review: none for ${groupRef}: ${result.why}`);
@@ -1527,6 +1530,8 @@ export class PromptQueueManager {
             const setting = reviews.resolveReviewFor(ports, quest, todoId, itemRun(item));
             if (!setting.review) { return undefined; }
             logQueue(`review: an item after ${todoId} (${reviewLine(setting)})`);
+            // eslint-disable-next-line @typescript-eslint/no-require-imports
+            (require('../services/reviewTools') as typeof import('../services/reviewTools')).noteReviewStart(quest, todoId, itemRun(item));
             return await this.enqueue({
                 originalText: singleTodoReviewText(found.record, quest, setting),
                 run: itemRun(item),
