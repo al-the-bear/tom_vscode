@@ -26,7 +26,7 @@ export const TODO_RELEASE_MODEL_KEYS = [
     'ref', 'item_types', 'work_analysis', 'product', 'release', 'release_phase', 'change_item', 'phases', 'group_kind',
     'work_type', 'remind_target', 'remind_prompt', 'spec', 'origin_correlation_id', 'internal_correlation_id',
     'guidelines_text', 'revisioning_mode', 'review', 'resources', 'on_event', 'processes', 'issue', 'source', 'body_type', 'body',
-    'generated',
+    'generated', 'review_round', 'rework_round',
 ] as const;
 
 export type TodoReleaseModelKey = (typeof TODO_RELEASE_MODEL_KEYS)[number];

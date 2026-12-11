@@ -94,9 +94,9 @@
             "additionalProperties": false
         },
         "review": {
-            "title": "Team review",
+            "title": "Review",
             "type": "object",
-            "description": "Team review (SOM review teams): the current user's member id. tomAi_specSetAnswer and marked edits (tomAi_specSetContent / tomAi_specSetFormField with marked) default their author to it; the MD Browser signs the comments written in it with it and marks the user's own comments, changes and answers. Configuration editor: Team review.",
+            "description": "Reviews. `setting`: whether work is reviewed (07_cex9). Team review (SOM review teams): the current user's member id. tomAi_specSetAnswer and marked edits (tomAi_specSetContent / tomAi_specSetFormField with marked) default their author to it; the MD Browser signs the comments written in it with it and marks the user's own comments, changes and answers. Configuration editor: Team review.",
             "properties": {
                 "memberId": {
                     "x-help": "Your member id in the review teams of TomSpecs documents. The spec tools sign your answers and marked changes with it (`**Answer (<id>):**`, `{@<id>}`), and a team review round names your copy by it. Empty: answers and marks are unattributed.",
@@ -104,6 +104,12 @@
                     "type": "string",
                     "pattern": "^[a-z0-9_]*$",
                     "description": "The member id (letters a-z, digits, _), as the documents' review teams name members. Empty: unset."
+                },
+                "setting": {
+                    "x-help": "Whether finished work is reviewed: a review todo is appended to a group when its work starts, a review item after a single todo. The most specific value that is not `default` wins: the todo, the group, the release todo, a running process, the run, the quest (this key in the quest's layer), the workspace (here); none: the groups of a release todo are reviewed, other work not.",
+                    "title": "Review setting",
+                    "enum": ["review", "no_review", "default"],
+                    "description": "`review`, `no_review`, or `default` (the next level decides)."
                 }
             },
             "additionalProperties": false

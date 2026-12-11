@@ -146,6 +146,11 @@ export function liveQueuedProcessPorts(): QueuedProcessPorts {
             if (file) { deleteTodos(file, [id], { anyStatus: true }); }
         },
         idPrefix: () => buildIdPrefix(new Date()),
+        ensureReviewTodo: (quest, ref, run) => {
+            /* eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded lazily */
+            const reviews = require('./reviewTodos') as typeof import('./reviewTodos');
+            try { reviews.ensureReviewTodo(reviews.liveReviewPorts(), quest, ref, run); } catch { /* the loop goes on without it */ }
+        },
         builtInVariables: (item, quest): Record<string, string> => {
             if (!item.process) { return {}; }
             const [q, todo] = processTodoOf(item.process, quest);

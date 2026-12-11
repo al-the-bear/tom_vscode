@@ -387,6 +387,10 @@ function renderEntry(item, idx) {
       + (wtEditable ? ' onclick="event.stopPropagation();editItemWorkType(\'' + safeId + '\')"' : '')
       + ' title="' + escapeHtml('The process it runs through when it starts' + (wtEditable ? ' — click to pin another (a process, none, or no pin)' : '')) + '">[\u2692 ' + escapeHtml(item.workTypeLine) + ']</span>';
   }
+  // A GROUP or TODO item's review setting and where it comes from (07_cex9): `review: on, from the release todo`.
+  if (item.reviewLine) {
+    processBadge += '  <span class="process-badge review-line" style="border:1px dotted #8a63d2;padding:0 4px;border-radius:3px;font-size:10px;" title="' + escapeHtml('Whether its work is reviewed (a review todo at the group\'s end, a review item after a single todo), and the level that decides') + '">[' + escapeHtml(item.reviewLine) + ']</span>';
+  }
   // What the guideline levels noted for its todos (07_cex6): a package the listing does not know, package types that meet.
   if (Array.isArray(item.guidelineNotes) && item.guidelineNotes.length) {
     processBadge += '  <span class="process-badge guideline-notes" style="border:1px dotted #c09000;padding:0 4px;border-radius:3px;font-size:10px;" title="' + escapeHtml(item.guidelineNotes.join('\n')) + '">[\u26a0 guidelines: ' + item.guidelineNotes.length + ']</span>';

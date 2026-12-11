@@ -163,7 +163,8 @@ const mergeItems = (): QueuedPrompt[] => queue().items.filter((i) => /has ended 
 
 /** A release (release todo `rel`, app@1.2.0) holding the group `g1` (t1, t2) and the todo `t3`. */
 const RELEASE = [
-    { id: 'rel', title: 'Release 1.2.0', status: 'group', group_kind: 'release', release: 'app@1.2.0', comprised_of: ['g1', 't3'] },
+    // No review todo here (07_cex9: a release todo's groups are reviewed by default): these tests are about branches.
+    { id: 'rel', title: 'Release 1.2.0', status: 'group', group_kind: 'release', release: 'app@1.2.0', review: 'no_review', comprised_of: ['g1', 't3'] },
     { id: 'g1', title: 'G1', status: 'group', comprised_of: ['t1', 't2'] },
     { id: 't1', status: 'not-started' }, { id: 't2', status: 'not-started' }, { id: 't3', status: 'not-started' },
 ];

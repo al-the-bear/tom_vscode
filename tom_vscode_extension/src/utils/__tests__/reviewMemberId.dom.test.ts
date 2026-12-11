@@ -108,7 +108,7 @@ describe('team review: the user\'s member id', () => {
         // The Team review section moved from the Status Page to the Configuration editor (13d_wslayout-4).
         const schema = JSON.parse(src('config', 'tom_vscode_extension.schema.json'));
         assert.equal(schema.properties.review.properties.memberId.pattern, '^[a-z0-9_]*$');
-        assert.match(src('utils', 'sendToChatConfig.ts'), /review\?: \{ memberId\?: string \};/);
+        assert.match(src('utils', 'sendToChatConfig.ts'), /review\?: \{\s*memberId\?: string;/);
         assert.equal(sectionOf(['review', 'memberId']), 'review', 'in the Team review section');
         assert.equal(checkConfigWrite(schema, ['review', 'memberId'], 'alexis'), undefined);
         assert.match(checkConfigWrite(schema, ['review', 'memberId'], 'Alexis B') ?? '', /must match/, 'a bad id is refused');

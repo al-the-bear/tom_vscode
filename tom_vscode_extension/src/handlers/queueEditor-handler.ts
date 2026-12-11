@@ -1926,6 +1926,8 @@ function buildState(): Record<string, unknown> {
                 ...(item.process ? { processTree: processTreeOf(item) } : {}),
                 // The role it runs as and where it comes from: its todo's, its own, its step's, its run's default (gsel11).
                 ...(isControlItem(item) ? {} : { roleView: PromptQueueManager.instance.roleViewOf(item, todoRoleOf) }),
+                // A GROUP or TODO item's review setting and where it comes from (07_cex9).
+                ...((line) => (line ? { reviewLine: line } : {}))(PromptQueueManager.instance.reviewLineOf(item)),
                 // Until it starts: the work type it gets, live (05_cex3): `work type: X (source)`, its pin when it has one.
                 ...((line) => (line ? { workTypeLine: line } : {}))(PromptQueueManager.instance.workTypeLineOf(item)),
                 // The files its answers name (vscimpb207): linked in the inline answer preview.

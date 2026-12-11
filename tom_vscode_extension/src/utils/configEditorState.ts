@@ -45,7 +45,7 @@ export const CONFIG_EDITOR_SECTIONS: readonly ConfigEditorSectionDef[] = [
     { id: 'transportRetry', title: 'Anthropic/LLM Transport Retry', prefixes: ['anthropic.transportRetry'], statusPage: true },
     { id: 'assistPrompts', title: 'Assist prompts', prefixes: ['assistPrompts'], statusPage: true },
     { id: 'todoButtons', title: 'Todo buttons', prefixes: ['anthropic.todoButtonTemplates'], statusPage: true },
-    { id: 'review', title: 'Team review', prefixes: ['review'], statusPage: true },
+    { id: 'review', title: 'Review', prefixes: ['review'], statusPage: true },
     { id: 'processNesting', title: 'Process nesting', prefixes: ['processNesting'], statusPage: true },
     { id: 'anthropic', title: 'Anthropic/LLM — Configurations', prefixes: ['anthropic'], statusPage: true },
     // The keys the Status Page never showed, by top-level key.
@@ -82,7 +82,7 @@ export const CONFIG_SECTION_HELP: Readonly<Record<string, string>> = {
     transportRetry: 'When an Agent SDK or direct-API send fails mid-stream: how often it is tried again and which continuation prompt the retry sends (its templates are edited in the Global Template Editor, Anthropic Transport Retry).',
     assistPrompts: 'The prompts the extension runs to help you (Grill me, Explain in detail, Explain a decision, Finish review round, Gate decision, Out of budget, the background-work reminder, Promote memory). The templates are edited in the Global Template Editor (Assist Prompts); `assistPrompts.selected.<use>` picks the one each use runs.',
     todoButtons: 'Which prompt template (of `anthropic.userMessageTemplates`) the todo panel\'s Send and Queue buttons wrap a todo in: one for user-action todos, one for the others.',
-    review: 'Team review of TomSpecs documents: your member id, which signs your answers and marked changes and names your copy of a review round.',
+    review: 'Reviews: the review setting (whether finished work is reviewed, the workspace level) and team review of TomSpecs documents (your member id, which signs your answers and marked changes and names your copy of a review round).',
     processNesting: 'Processes started from a process step (subprocesses, branches) nest on the process stack; above this depth a start asks first.',
     anthropic: 'The ANTHROPIC/LLM panel\'s setup: the configurations (transport, model), the profiles that bind a system prompt and tools to a configuration, the prompt templates of every send, the model prices for the cost lines, the API key variable and the Agent SDK\'s question templates. Profiles name configurations; queue items, sessions and todos name profiles and templates.',
     general: 'Who you are (your name in prompts and todo records) and where your user-global file is, the layer between the defaults and the shared files.',

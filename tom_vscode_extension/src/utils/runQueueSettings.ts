@@ -85,6 +85,12 @@ export interface RunQueueSettings {
      * when the user does not; unset: the quest's, the workspace's, else wait for the user. Not copied by Make default.
      */
     deputy?: DeputySettingValue;
+    /**
+     * The review setting of the run (07_cex9, utils/reviewSetting.ts): `review`, `no_review`, or unset (`default`: the
+     * quest's, the workspace's, else the built-in). A running process's `settings.review` overrides it. Not copied by
+     * Make default.
+     */
+    review?: 'review' | 'no_review';
 }
 
 /** The default role of every run (the role `_ai/roles/default/`) unless another is chosen. */
@@ -124,6 +130,7 @@ export const RUN_QUEUE_SETTING_KEYS: Readonly<Record<StoredRunQueueSetting, stri
     branchesAutoMerge: 'branches-auto-merge',
     leases: 'leases',
     deputy: 'deputy',
+    review: 'review',
 });
 
 /** Every stored setting, in the file's key order. */
@@ -147,6 +154,8 @@ export function applyRunQueueKeys(base: Readonly<RunQueueSettings>, raw: unknown
     if (typeof r[k.hidden] === 'boolean') { out.hidden = r[k.hidden] as boolean; } else if (r[k.hidden] === '') { delete out.hidden; }
     // The lease switch: on / off; inherit or '' unset.
     if (r[k.leases] === 'on' || r[k.leases] === 'off') { out.leases = r[k.leases] as 'on' | 'off'; } else if (r[k.leases] === 'inherit' || r[k.leases] === '') { delete out.leases; }
+    // The review setting (07_cex9): `default` or '' clears it.
+    if (r[k.review] === 'review' || r[k.review] === 'no_review') { out.review = r[k.review] as 'review' | 'no_review'; } else if (r[k.review] === 'default' || r[k.review] === '') { delete out.review; }
     // The automatic merge: a boolean, '' unset (on).
     if (typeof r[k.branchesAutoMerge] === 'boolean') { out.branchesAutoMerge = r[k.branchesAutoMerge] as boolean; } else if (r[k.branchesAutoMerge] === '') { delete out.branchesAutoMerge; }
     const continuations = validContinuations(r[k.walkContinuations]);
@@ -199,7 +208,7 @@ export function runQueueSettingsToKeys(s: Readonly<RunQueueSettings>, fields: Re
  * level, gsel4), and so does its work type (its quest level is the quest's `workType` section).
  */
 export const DEFAULT_SETTING_FIELDS: ReadonlyArray<StoredRunQueueSetting> = Object.freeze(
-    ALL_FIELDS.filter((f) => f !== 'walkContinuations' && f !== 'guidelines' && f !== 'autoResumeHeld' && f !== 'hidden' && f !== 'workType' && f !== 'branchesAutoMerge' && f !== 'leases' && f !== 'deputy'),
+    ALL_FIELDS.filter((f) => f !== 'walkContinuations' && f !== 'guidelines' && f !== 'autoResumeHeld' && f !== 'hidden' && f !== 'workType' && f !== 'branchesAutoMerge' && f !== 'leases' && f !== 'deputy' && f !== 'review'),
 );
 
 /** The start values once "Make default" took `from`'s shown settings: `start` with {@link DEFAULT_SETTING_FIELDS} of `from`. */
@@ -231,6 +240,7 @@ export function readRunQueueSettings(file: unknown): StoredRunQueueSettings {
     delete start.workType;
     delete start.branchesAutoMerge;
     delete start.leases;
+    delete start.review;
     delete start.deputy;
     const runs = new Map<string, RunQueueSettings>();
     const stored = typeof file === 'object' && file !== null ? (file as { runs?: unknown }).runs : undefined;

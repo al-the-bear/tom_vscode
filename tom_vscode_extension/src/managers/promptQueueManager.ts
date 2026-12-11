@@ -29,6 +29,7 @@ import {
 } from '../utils/processItem';
 import type { QueuedProcessService } from '../services/queuedProcessService';
 import { describeSettings, processSettingsRuntime } from '../services/processSettingsRuntime';
+import { isReviewTodo, isReviewerSession, REVIEW_SWITCH, REVIEWER_ROLE, REVIEWER_SESSION, reviewerSessionName, reviewLine, singleTodoReviewText } from '../utils/reviewSetting';
 import type { ProcessChange, ProcessState } from '../utils/processDefinition';
 import { revisioningModesOf } from '../utils/processDefinition';
 import {
@@ -1487,6 +1488,76 @@ export class PromptQueueManager {
     }
 
     /**
+     * The review line of a GROUP or TODO item that has not ended (07_cex9): *review: on, from the release todo* — the
+     * setting as it would be resolved when its work starts; undefined for other items or when the todos cannot be read.
+     */
+    reviewLineOf(item: QueuedPrompt): string | undefined {
+        const walk = parseTodoWalk(item.repeatCount);
+        if (!walk || (walk.kind !== 'group' && walk.kind !== 'todo') || !['staged', 'pending', 'sending'].includes(item.status)) { return undefined; }
+        try {
+            // eslint-disable-next-line @typescript-eslint/no-require-imports
+            const reviews = require('../services/reviewTodos') as typeof import('../services/reviewTodos');
+            const quest = item.todoClaim?.questId ?? this.activeQuestId() ?? walk.quest;
+            return reviewLine(reviews.resolveReviewFor(reviews.liveReviewPorts(), quest, `${walk.quest}/${walk.id}`, itemRun(item)));
+        } catch { return undefined; }
+    }
+
+    /** Add the review todo of a group whose work starts in run `run` (07_cex9, services/reviewTodos.ts); logged, never fatal. */
+    private _ensureGroupReview(quest: string, groupRef: string, run: string): void {
+        try {
+            // eslint-disable-next-line @typescript-eslint/no-require-imports
+            const reviews = require('../services/reviewTodos') as typeof import('../services/reviewTodos');
+            const result = reviews.ensureReviewTodo(reviews.liveReviewPorts(), quest, groupRef, run);
+            logQueue(result.action === 'add'
+                ? `review: ${String(result.todo.id)} added to ${result.group} (${result.setting ? reviewLine(result.setting) : ''})`
+                : `review: none for ${groupRef}: ${result.why}`);
+        } catch (err) {
+            logQueueError(`the review todo of ${groupRef}`, err);
+        }
+    }
+
+    /** The review item queued after a single todo's item when its review is on (07_cex9); undefined when it is off. */
+    private async _singleTodoReviewItem(item: QueuedPrompt, quest: string, todoId: string): Promise<QueuedPrompt | undefined> {
+        try {
+            // eslint-disable-next-line @typescript-eslint/no-require-imports
+            const reviews = require('../services/reviewTodos') as typeof import('../services/reviewTodos');
+            const ports = reviews.liveReviewPorts();
+            const found = ports.find(quest, todoId);
+            if (!found || isReviewTodo(found.record)) { return undefined; }
+            const setting = reviews.resolveReviewFor(ports, quest, todoId, itemRun(item));
+            if (!setting.review) { return undefined; }
+            logQueue(`review: an item after ${todoId} (${reviewLine(setting)})`);
+            return await this.enqueue({
+                originalText: singleTodoReviewText(found.record, quest, setting),
+                run: itemRun(item),
+                runIsExplicit: true,
+                role: REVIEWER_ROLE,
+                session: { name: reviewerSessionName(item.run), basedOn: REVIEWER_SESSION.basedOn, mode: REVIEWER_SESSION.mode },
+                initialStatus: 'pending',
+            });
+        } catch (err) {
+            logQueueError(`the review item after ${todoId}`, err);
+            return undefined;
+        }
+    }
+
+    /** Whether a stage of `item` works on a review todo: a walk's todo, or the todo a process item's loop is at. */
+    private _stageWorksOnReviewTodo(item: QueuedPrompt, todoId?: string): boolean {
+        try {
+            const questId = item.todoClaim?.questId ?? this.activeQuestId();
+            if (!questId) { return false; }
+            let ref = parseTodoWalk(item.repeatCount) !== undefined ? (todoId ?? item.todoClaim?.todoId ?? item.repeatTodoId) : undefined;
+            if (!ref && item.process) { ref = this.processService.guidelineContext(item, questId)?.todoRef; }
+            if (!ref) { return false; }
+            // eslint-disable-next-line @typescript-eslint/no-require-imports
+            const { findTodoById } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
+            const slash = ref.indexOf('/');
+            const todo = slash > 0 ? findTodoById(ref.slice(0, slash), ref.slice(slash + 1)) : findTodoById(questId, ref);
+            return isReviewTodo(todo as never);
+        } catch { return false; }
+    }
+
+    /**
      * Note on `item` what the package-types level found for the todo a stage runs (07_cex6), once per todo: the
      * packages the listing does not know and the package types whose choices of one aspect meet.
      */
@@ -1804,6 +1875,12 @@ export class PromptQueueManager {
             restore: (run, remaining) => { logResource({ kind: 'process-switch', run, detail: `leases back to ${remaining === undefined ? 'the run\'s own' : String(remaining)}` }); },
         });
         ctx.subscriptions?.push({ dispose: unregisterLeases });
+        // `review` (07_cex9) is read where a group's work starts (services/reviewTodos.ts): the override needs no action.
+        const unregisterReview = processSettingsRuntime.register(REVIEW_SWITCH, {
+            apply: (run, value) => { logQueue(`review ${String(value)} in run ${run}, set by a process`); },
+            restore: (run, remaining) => { logQueue(`review back to ${remaining === undefined ? 'the run\'s own' : String(remaining)} in run ${run}`); },
+        });
+        ctx.subscriptions?.push({ dispose: unregisterReview });
         // What the walk view reads of the queue: the todos items ahead run, the todos running items claim.
         walkQueueFacts = (item, questId) => m._walkQueueFacts(item, questId);
         PromptQueueManager._readyResolve?.(m);
@@ -6590,9 +6667,11 @@ export class PromptQueueManager {
         // The profile the walk's todo names wins over the stage's, the item's and the run's (vscimpb174, decision 1
         // (a)): every prompt of its iteration runs with it, on Anthropic, its configuration the profile's own.
         const todoProfile = this._walkTodoProfile(item, todoId);
-        const resolved = todoProfile && asQueued.transport === 'anthropic'
+        const withProfile = todoProfile && asQueued.transport === 'anthropic'
             ? { ...asQueued, anthropicProfileId: todoProfile, anthropicConfigId: undefined }
             : asQueued;
+        // A review todo runs in the reviewer's fresh session, whatever session the group's other members run in (07_cex9).
+        const resolved = this._stageWorksOnReviewTodo(item, todoId) ? { ...withProfile, session: reviewerSessionName(item.run) } : withProfile;
         // After running out of credit the item continues on another profile.
         return applyBudgetFallback(resolved, item.budgetFallback);
     }
@@ -7445,6 +7524,8 @@ export class PromptQueueManager {
             const group = record(walk.id);
             if (!done.start && mode === 'todo' && mainSentCount === 0) {
                 done.start = true;
+                // The group's work starts: its review todo, when the review setting says so (07_cex9).
+                this._ensureGroupReview(questId, walk.quest ? `${walk.quest}/${walk.id}` : walk.id, itemRun(item));
                 const text = group ? groupStartText(group, questId, walkStageAspect('group_start')) : undefined;
                 if (text) { before = await make('group-start', walk.id, text); }
             } else if (!done.end && mode === 'exhausted' && (mainSentCount > 0 || done.start)) {
@@ -7452,6 +7533,12 @@ export class PromptQueueManager {
                 const text = group ? groupEndText(group, questId, walkStageAspect('group_end')) : undefined;
                 if (text) { after.push(await make('group-end', walk.id, text)); }
             }
+        }
+        // A single todo whose review is on gets a review item after it (07_cex9), once, as its item starts.
+        if (walk.kind === 'todo' && !done.start && mainSentCount === 0) {
+            done.start = true;
+            const review = await this._singleTodoReviewItem(item, walk.quest ?? questId, walk.id);
+            if (review) { after.push(review); }
         }
         if (!before && !after.length && JSON.stringify(done) === JSON.stringify(item.walkStagesDone ?? {})) { return false; }
         item.walkStagesDone = done;
@@ -9866,7 +9953,10 @@ export class PromptQueueManager {
     private ensureItemSession(item: QueuedPrompt, sessionName: string | undefined): void {
         if (!sessionName || isRunDefaultSession(sessionName) || sessionName === 'chat') { return; }
         const section = loadSendToChatConfig()?.anthropic as ProfileSection | undefined;
-        const spec: SessionSpec = sessionName === item.session ? { name: sessionName, ...(item.sessionCreate ?? {}) } : { name: sessionName };
+        const spec: SessionSpec = sessionName === item.session ? { name: sessionName, ...(item.sessionCreate ?? {}) }
+            // The reviewer's session (07_cex9): fresh per prompt, based on the quest's informed session.
+            : isReviewerSession(sessionName) ? { name: sessionName, basedOn: REVIEWER_SESSION.basedOn, mode: REVIEWER_SESSION.mode }
+                : { name: sessionName };
         const result = ensureSession(this.sessionsFolder(), spec, (id) => lookupProfile(section, id), item.anthropicProfileId);
         if (!result.ok) { throw new Error(result.error); }
         if (result.created.length > 0) {

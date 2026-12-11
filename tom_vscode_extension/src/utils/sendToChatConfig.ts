@@ -571,7 +571,14 @@ export interface SendToChatConfig {
      * tools that write an answer or a marked change default their author to
      * it, the MD Browser signs comments with it and marks the user's lines.
      */
-    review?: { memberId?: string };
+    review?: {
+        memberId?: string;
+        /**
+         * The review setting at workspace level (07_cex9, utils/reviewSetting.ts): `review`, `no_review` or
+         * `default`; in the quest layer (`config:` of the quest's extension_config) the quest's level.
+         */
+        setting?: 'review' | 'no_review' | 'default';
+    };
 
     /**
      * The Assist prompts (src/utils/assistPrompts.ts): Grill me, Explain in

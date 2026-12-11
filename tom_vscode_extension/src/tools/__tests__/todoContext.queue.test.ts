@@ -42,6 +42,7 @@ fs.writeFileSync(path.join(QDIR, `todos.${QUEST}.todo.yaml`), `todos:
     status: group
     group_kind: release
     release: p@1.2.0
+    review: no_review
     comprised_of:
       - rp1_x
   - id: rp1_x

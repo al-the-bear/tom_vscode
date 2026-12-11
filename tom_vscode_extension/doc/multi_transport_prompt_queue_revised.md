@@ -1075,6 +1075,16 @@ Before an item's work is sent the queue claims, or only checks, the leases of wh
 - **Release:** when the item's work ends (it is sent, a process item finished or was aborted), or it is removed. A failed item keeps its leases, renewed by the window, until it is retried and finishes, or is removed.
 - **Renewal** of what the window holds every 15 minutes (the holdings file, carried over a reload) is the lease store's (`LeaseRenewer`).
 
+### 4.27 Reviews: the review setting and the review todo
+
+Whether a unit's work is reviewed is resolved when its work starts, never copied (utils/reviewSetting.ts, services/reviewTodos.ts; the levels: the configuration reference, *The review setting*): the todo's or group's `review`, the release todo's in the chain, a running process's override of its run, the run, the quest, the workspace, else the built-in (a release todo's groups reviewed, other work not, a generated wrapper never).
+
+- **The review todo** (`ensureReviewTodo`): added when a group's work starts — by the GROUP walk as it starts (before its group-start item), by the manual way's group items, and by a process loop the first time it enters the group, before it reads the group's walk order — so it is the same in every way of working. It is the group's last member, before a merge todo; numbered after the last member (`<prefix><n>_<date code>-review<round>-<group stem>`), marked `review_round: <n>` and tagged `review`, role `code_reviewer`, its description generated (the group, the round, `tomAi_getReviewContext`, `tomAi_recordReview`, the checklist). It is added only when the setting says review and the group has no open review todo, so a walk started again adds none. A release todo or a release phase gets none (its groups are reviewed), and a group held by another quest (a hold member of a release todo) is reviewed by the quest that runs it, never by the owner.
+- **A single todo** (a TODO item without a process) whose review is on gets a **review item** queued right after its item, as `code_reviewer`, in the reviewer's session. Inside a run with a todo process a single todo runs in its generated wrapper, which is not reviewed by default.
+- **The reviewer's session** `reviewer@<run>`: fresh for every prompt (`per-prompt`), based on the quest's informed session `default@quest-keeper`, created on its first use. A walk or a process loop sends a review todo in it, whatever session the group's other members run in; a process definition's `session` does not apply to it.
+- **The item's line:** a GROUP or TODO item that has not ended shows *review: on, from the release todo* (`reviewLine`), as the setting would resolve now.
+- **A process's `settings.review`** is the run-level override while its item runs (`processSettingsRuntime`, the switch `review`), restored when the item ends.
+
 ### 4.26 Messages as queue items
 
 Runs on one machine talk through their groups' supervisors (utils/agentGroups.ts); every message is an exchange in the machine's store `<globalStorage>/collab/` (services/agentExchanges.ts). Each window delivers what the store holds for its quest's runs (services/agentMessageDelivery.ts, started by `tools/agentMessagesLive.ts`, which watches the store); the rules are pure (utils/agentMessages.ts).

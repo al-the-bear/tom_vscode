@@ -91,6 +91,11 @@ export interface QueuedProcessPorts {
     todosWithEntries?(quest: string): Array<{ id: string; entries: TodoProcessEntry[] }>;
     /** File a wrapper (04_cex6) in `quest`, beside the todo `nearId` (its file), through the todo writers. */
     createTodo?(quest: string, record: WrapperRecord, nearId: string): void;
+    /**
+     * A loop of quest `quest` enters the group `ref` (`<quest>/<id>`) in run `run`: its review todo when the setting
+     * says so (07_cex9, services/reviewTodos.ts); a group held by another quest is reviewed by that quest.
+     */
+    ensureReviewTodo?(quest: string, ref: string, run: string): void;
     /** Set a todo's status (a wrapper's end). */
     setTodoStatus?(quest: string, id: string, status: 'completed' | 'cancelled'): void;
     /** Take a wrapper's members out and move it to the `-deleted` sibling of its file. */
@@ -378,9 +383,12 @@ export class QueuedProcessService {
         const def = this.ports.definition(top.process);
         const step = def?.phases.find((p) => p.id === top.phase)?.steps.find((s) => s.id === top.step) as { loop?: unknown } | undefined;
         if (!step?.loop || top.decision) { return undefined; }
-        const order = this.ports.walkOrder(this.levelTodoRef(item, quest, levels));
-        if (!order) { return undefined; }
+        const ref = this.levelTodoRef(item, quest, levels);
         const key = positionKey(top);
+        // The group's work starts when the loop enters it: its review todo first, so the loop walks it last (07_cex9).
+        if (!progress.loops?.[key]) { this.ports.ensureReviewTodo?.(quest, ref, item.run ?? 'default'); }
+        const order = this.ports.walkOrder(ref);
+        if (!order) { return undefined; }
         const loopProgress: LoopProgress = progress.loops?.[key] ?? { finished: {}, iterations: 0, startMembers: openMembers(order) };
         return { order, progress: loopProgress, ...(this.ports.isEmptyGroup ? { isEmptyGroup: this.ports.isEmptyGroup } : {}) };
     }

@@ -1113,6 +1113,20 @@ Who answers an agent's ask (`tomAi_askUser`, `tomAi_askUserPicker`, `tomAi_askIn
 { "deputy": { "who": "judge", "afterMinutes": 15 }, "collab": { "deputyPatienceMinutes": 30 } }
 ```
 
+### The review setting (`review.setting`)
+
+Whether finished work is reviewed (the prompt queue's design, § 4.27): a group whose review is on gets a **review todo** as its last member when its work starts; a single todo whose review is on gets a **review item** right after its item.
+
+- **The values** at each level: `review`, `no_review`, or `default` (the next level decides).
+- **The levels, the most specific winning:** the todo's or the group's `review` field, the release todo's in the chain, a running process (its `settings: {review: …}`, at its run's level while its item runs), the run (`runs-by-quest.<quest>.<run>.review` in the queue folder's `queue-settings.yaml`; Make default does not copy it), the quest (`review.setting` in the `config:` section of `config/extension_config.<quest>.yaml`), the workspace (this file's `review.setting`).
+- **The built-in default** when no level decides: the groups of a release todo are reviewed, other work not; a wrapper the extension generated around a queued todo or group never (DP-1102). A process that reviews in its own steps sets `no_review`; a group or release todo that demands a review explicitly still gets the review todo.
+- **Where it shows:** a GROUP or TODO item in the Prompt Queue editor carries the line *review: on, from the release todo*; the queue log names each review todo added or why none was.
+
+```jsonc
+// .tom/tom_vscode_extension.json
+{ "review": { "setting": "review" } }
+```
+
 ### The automatic merge (`branches-auto-merge`)
 
 Whether a unit on a branch that ends with it gets its merge step: the **merge todo** appended to a group as its last member, the **merge item** queued after a single todo (the prompt queue's design, § 4.24). A release branch never gets one: the release run merges it at the release step.

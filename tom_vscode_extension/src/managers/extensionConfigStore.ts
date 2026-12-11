@@ -186,6 +186,16 @@ export function readQuestLeasesEnabled(questId?: string): boolean | undefined {
     return typeof enabled === 'boolean' ? enabled : undefined;
 }
 
+/**
+ * The quest's review setting `review.setting` (07_cex9, utils/reviewSetting.ts): the configuration key in the quest's
+ * layer (its `config:` section); undefined when the quest says nothing or `default`.
+ */
+export function readQuestReviewSetting(questId?: string): 'review' | 'no_review' | undefined {
+    const raw = readQuestConfigOverlay('quest', questId).review;
+    const v = raw && typeof raw === 'object' ? (raw as { setting?: unknown }).setting : undefined;
+    return v === 'review' || v === 'no_review' ? v : undefined;
+}
+
 /** The quest's deputy setting (`deputy`, 07_cex4; utils/deputySetting.ts): undefined when it sets none. */
 export function readQuestDeputy(questId?: string): DeputySettingValue | undefined {
     return normalizeDeputySetting(readQuestSection<unknown>(QUEST_DEPUTY_KEY, questId));
