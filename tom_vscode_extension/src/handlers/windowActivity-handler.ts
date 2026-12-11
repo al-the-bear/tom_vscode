@@ -88,6 +88,16 @@ export function collectWindowActivity(context: vscode.ExtensionContext): WindowA
                 notes: queue.controlNotes, ...(silence ? { silenced: silenceBanner(silence) } : {}),
                 // A lane's process item: where its process stands (04_cex5).
                 processPosition: (item) => queue.processPositionOf(item as never),
+                // The run card's collaboration part (07_cex3): its groups, role, open exchanges, current todo, leases.
+                agentCard: (run) => {
+                    // eslint-disable-next-line @typescript-eslint/no-require-imports
+                    const card = (require('../tools/agentCollabLive') as typeof import('../tools/agentCollabLive')).runAgentCard(run);
+                    if (!card) { return undefined; }
+                    const lane = queue.items.filter((i) => (i.run ?? 'default') === run && i.status === 'sending');
+                    const todo = lane.map((i) => i.leaseWork?.currentTodo ?? i.repeatTodoId ?? i.process?.todo).find((t) => !!t);
+                    const leases = lane.reduce((n, i) => n + (i.leaseWork?.held ?? []).reduce((m, h) => m + h.resources.length, 0), 0);
+                    return { ...card, ...(todo ? { currentTodo: todo } : {}), ...(leases ? { leasesHeld: leases } : {}) };
+                },
             };
         } catch { /* the queue is not initialised: every run idle */ }
         // Hidden runs (02_cex1): the run's queue settings, else the standard runs' default; a release lane never.

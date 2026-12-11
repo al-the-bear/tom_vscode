@@ -197,6 +197,7 @@ import { setWindowSubsystemActive, loadAllWindowStates } from '../services/windo
 import { isWindowAlive } from '../utils/windowHeartbeat';
 import { currentQueueItemId, onUserWaitsChanged, queueItemsWaitingForUser, runAsQueueItem, type UserWaitKind } from '../services/userWaits';
 import { queueInsertIndex } from '../utils/queuePositionRule';
+import { AGENT_ROLE_ASPECT } from '../utils/agentGroups';
 import { agentMessageMetaToYaml, combineEvents, eventItemToJoin, messageChatVariables, messageInLongItemSlot, messagesBetweenIterations, messageText, parseAgentMessageMeta, type AgentMessageMeta } from '../utils/agentMessages';
 import { isAskLiveHere, openAskContinuationPrompt, sendOpenAskChatContinuation, openAskRecordToYaml, parseOpenAskRecord, runOpenAskTool, setOpenAskStore, shouldRestoreOpenAsk, type OpenAskRecord, type OpenAskTool } from '../services/openAskRecord';
 import { ASK_OWNER_ENDED_NOTE, AskUserRegistry } from '../services/askUserRegistry';
@@ -1057,6 +1058,10 @@ function liveRevisioningModeTools(): typeof import('../services/revisioningModeL
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     return require('../services/revisioningModeLookup.js') as typeof import('../services/revisioningModeLookup');
 }
+
+/** The run's `agent_role` choice (07_cex3, tools/agentCollabLive.ts), registered at activation. */
+let agentRoleSource: ((run: string) => string | undefined) | undefined;
+export function setAgentRoleSource(source: ((run: string) => string | undefined) | undefined): void { agentRoleSource = source; }
 
 export class PromptQueueManager {
     private static _inst: PromptQueueManager | undefined;
@@ -5643,6 +5648,8 @@ export class PromptQueueManager {
         if (item.sendBetween) { item.sendBetween = undefined; }
         // A message item's data as chat variables of its run (07_cex2).
         if (item.agentMessage) { this._setMessageVariables(item); }
+        // The run's place among the agents as the system aspect `agent_role` (07_cex3).
+        this._setAgentRoleAspect(item);
         if (isControlItem(item)) {
             await this._runControlItem(item);
             return;
@@ -6905,6 +6912,21 @@ export class PromptQueueManager {
         this.persist();
         this._onDidChange.fire();
         return true;
+    }
+
+    /**
+     * The system aspect `agent_role` (07_cex3) at item level: the run's role in its groups (collaborator, supervisor,
+     * supervisor-with-parent); removed when the run talks to nobody.
+     */
+    private _setAgentRoleAspect(item: QueuedPrompt): void {
+        let choice: string | undefined;
+        try { choice = agentRoleSource?.(itemRun(item)); } catch { choice = undefined; }
+        if (choice) {
+            item.guidelines = { ...(item.guidelines ?? {}), [AGENT_ROLE_ASPECT]: choice };
+        } else if (item.guidelines?.[AGENT_ROLE_ASPECT]) {
+            const { [AGENT_ROLE_ASPECT]: _r, ...rest } = item.guidelines;
+            item.guidelines = Object.keys(rest).length ? rest : undefined;
+        }
     }
 
     /** A message item's chat variables in its run, as it is sent. */

@@ -120,6 +120,22 @@ export interface RunActivityEntry extends RunActivity {
     hidden?: true;
     /** The lane's open process item (04_cex5): the item, its process and todo, where it stands, its hold. */
     processItem?: { item: string; process: string; todo: string; position?: string; hold?: string };
+    /**
+     * The run card's collaboration part (07_cex3): its home group, its role, the groups it supervises with their
+     * parents, its open exchanges, its current todo and the leases it holds. Other windows read the members of a
+     * group from it.
+     */
+    agent?: RunAgentCard;
+}
+
+/** A run's place among the agents (07_cex3). */
+export interface RunAgentCard {
+    group: string;
+    role: string;
+    supervises: Array<{ group: string; parent?: string }>;
+    openExchanges: number;
+    currentTodo?: string;
+    leasesHeld?: number;
 }
 
 /** Statuses of an item whose turn is out (the run is running). */
@@ -207,6 +223,8 @@ export interface RunActivityExtras {
     silenced?: string;
     /** Where a process item's process stands (04_cex5). */
     processPosition?: (item: RunActivityItem) => string | undefined;
+    /** A run's collaboration card (07_cex3). */
+    agentCard?: (run: string) => RunAgentCard | undefined;
 }
 
 /** The entries of every run of the window's quest, in the order given. */
@@ -238,6 +256,7 @@ export function runActivityEntries(
             ...(addition ? { detail: activity.detail ? `${activity.detail} — ${addition}` : addition } : {}),
             ...(runBusy(name, items) ? { busy: true as const } : {}),
             ...(pi?.process ? { processItem: { item: pi.id, process: pi.process.id, todo: pi.process.todo, ...(position ? { position } : {}), ...(pi.processHold ? { hold: `${pi.processHold.kind}: ${pi.processHold.text}` } : {}) } } : {}),
+            ...(extras.agentCard?.(name) ? { agent: extras.agentCard(name) } : {}),
         };
     });
 }

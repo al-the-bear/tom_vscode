@@ -28,13 +28,13 @@
 export type NotificationType =
     | 'itemQueued' | 'itemDeleted' | 'todoCreated' | 'todoUpdated' | 'todoChanged'
     | 'askOpened' | 'askClosed' | 'userNotified' | 'answer' | 'subprocessSuggested' | 'decisionWaiting' | 'userTodo' | 'queueHolding'
-    | 'processSettings' | 'message';
+    | 'processSettings' | 'message' | 'agentCollab';
 
 /** Every type, in the order the view's toggles show them. */
 export const NOTIFICATION_TYPES: readonly NotificationType[] = [
     'itemQueued', 'itemDeleted', 'todoCreated', 'todoUpdated', 'todoChanged',
     'askOpened', 'askClosed', 'userNotified', 'answer', 'subprocessSuggested', 'decisionWaiting', 'userTodo', 'queueHolding',
-    'processSettings', 'message',
+    'processSettings', 'message', 'agentCollab',
 ];
 
 /** The types directed at the user (USER NOTIFICATIONS shows them; `askClosed` marks its ask answered there). */
@@ -58,6 +58,8 @@ export const NOTIFICATION_TYPE_INFO: Readonly<Record<NotificationType, { label: 
     // A process item's settings applied to its run, or restored (04_cex7).
     processSettings: { label: 'Process settings', icon: 'settings-gear' },
     message: { label: 'You wrote', icon: 'mail' },
+    // Agent groups, supervisor roles and exchanges (07_cex3): `user.kind` group | role | exchange.
+    agentCollab: { label: 'Agents', icon: 'organization' },
 };
 
 /** What kind of thing waits for the user (an `askOpened` / `askClosed` event). */
@@ -248,6 +250,7 @@ const NOUN: Record<NotificationType, [string, string, string]> = {
     queueHolding: ['queue hold', 'queue holds', 'reported'],
     processSettings: ['setting change', 'setting changes', 'made to runs'],
     message: ['message', 'messages', 'written to waiting turns'],
+    agentCollab: ['agent event', 'agent events', 'between runs'],
 };
 
 /** The verb of a user-directed event's line. */

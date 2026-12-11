@@ -1,0 +1,217 @@
+/**
+ * The live side of agent collaboration in this window (collab_execution 07_cex3): what the collaboration tools
+ * (tools/agent-collab-tools.ts) read and write, the run cards written with the heartbeat, the `agent_role` aspect of
+ * each item, and the check that takes a group's supervisor away when its window is gone. The store and the delivery
+ * are tools/agentMessagesLive.ts's.
+ *
+ * - **Membership:** a run's home group is its chat variable `agent-group`, else the group of the release its lane
+ *   works for (`rel-<product>-<x>_<y>_<z>`: `<product>@<x.y.z>`), else `default` (utils/agentGroups.ts
+ *   `homeGroupOf`). This window's runs are read live, the other windows' from their run cards.
+ * - **Open asks:** this window's own (userInteractions), the others' as they publish them, each with its quest and
+ *   whether a queued process raised it.
+ */
+
+import { liveAgentMessages } from './agentMessagesLive';
+import { hasToolPort, toolPort } from './toolPorts';
+import { loseSupervisor, setAgentCollabDeps, type AgentCollabDeps } from './agent-collab-tools';
+import { currentInteractionRun, currentQueueItemId } from '../services/userWaits';
+import { registerAskCancel } from '../services/askOwners';
+import { userInteractions, type OpenInteraction } from '../services/userInteractions';
+import { emitNotifications } from '../services/notificationLog';
+import { listWindowInteractions, sendWindowRequest } from '../services/windowRequests';
+import type { Exchange } from '../services/agentExchanges';
+import {
+    agentRoleChoice, emptyAgentGroups, groupsSupervisedBy, groupsWithGoneSupervisor, homeGroupOf, releaseGroupName, runText,
+    type AgentGroupsFile, type AgentMember, type AgentRoleChoice, type AgentRunRef,
+} from '../utils/agentGroups';
+import type { SupervisedAsk } from '../utils/agentAsks';
+import { parseReleaseRunName } from '../utils/processRuns';
+import { isWindowAlive } from '../utils/windowHeartbeat';
+import { WsPaths } from '../utils/workspacePaths';
+
+const windowQuest = (): string => WsPaths.getWorkspaceQuestId() || 'default';
+
+/* eslint-disable @typescript-eslint/no-require-imports -- the queue, the process store and the chat variables load lazily: they import the tools' neighbours */
+function queue(): import('../managers/promptQueueManager').PromptQueueManager | undefined {
+    try { return (require('../managers/promptQueueManager') as typeof import('../managers/promptQueueManager')).PromptQueueManager.instance; } catch { return undefined; }
+}
+function runsHere(): string[] {
+    try {
+        const store = (require('../managers/processStateStore') as typeof import('../managers/processStateStore')).ProcessStateStore.instance;
+        return (store?.runs() ?? []).map((r) => r.run);
+    } catch { return []; }
+}
+function groupVariable(run: string): string | undefined {
+    try {
+        return (require('../managers/chatVariablesStore') as typeof import('../managers/chatVariablesStore')).ChatVariablesStore.instance.customOf(run, 'agent-group');
+    } catch { return undefined; }
+}
+function setRoleSource(source: ((run: string) => string | undefined) | undefined): void {
+    try { (require('../managers/promptQueueManager') as typeof import('../managers/promptQueueManager')).setAgentRoleSource(source); } catch { /* no queue */ }
+}
+/* eslint-enable @typescript-eslint/no-require-imports */
+
+/** The home group of `run` of this window's quest. */
+export function homeGroupHere(run: string): string {
+    const rel = parseReleaseRunName(run);
+    return homeGroupOf({ quest: windowQuest(), variable: groupVariable(run), ...(rel ? { release: { release: releaseGroupName(`${rel.product}@${rel.version}`), quest: windowQuest() } } : {}) });
+}
+
+interface CardEntry { run: string; state?: string; detail?: string; position?: string; agent?: { group?: string } & Record<string, unknown> }
+function otherWindows(): Array<{ windowId: string; quest: string; runs: CardEntry[]; alive: boolean }> {
+    if (!hasToolPort('windowStates')) { return []; }
+    const now = Date.now();
+    return toolPort('windowStates')().map((s) => ({
+        windowId: s.windowId, quest: s.activeQuest || s.workspace, alive: isWindowAlive(s, now),
+        runs: Array.isArray((s as { runs?: unknown }).runs) ? (s as { runs: CardEntry[] }).runs : [],
+    }));
+}
+
+function groups(): AgentGroupsFile { return liveAgentMessages()?.store.groups() ?? emptyAgentGroups(); }
+
+/** Every run on this machine with its home group: this window's live, the other windows' from their cards. */
+export function liveMembers(): AgentMember[] {
+    const quest = windowQuest();
+    const out: AgentMember[] = runsHere().map((run) => ({ quest, run, group: homeGroupHere(run) }));
+    for (const w of otherWindows()) {
+        if (!w.alive || w.quest === quest) { continue; }
+        for (const r of w.runs) { if (r.agent?.group) { out.push({ quest: w.quest, run: r.run, group: r.agent.group }); } }
+    }
+    return out;
+}
+
+/** The run card of `run` of this window: home group, role, supervised groups with parents, open exchanges. */
+export function runAgentCard(run: string): { group: string; role: string; supervises: Array<{ group: string; parent?: string }>; openExchanges: number } | undefined {
+    const live = liveAgentMessages();
+    if (!live) { return undefined; }
+    const me: AgentMember = { quest: windowQuest(), run, group: homeGroupHere(run) };
+    const file = live.store.groups();
+    const supervises = groupsSupervisedBy(file, me).map((g) => ({ group: g.name, ...(g.parent ? { parent: g.parent } : {}) }));
+    const open = live.store.exchanges().filter((x) => x.state === 'open' && (runText(x.to) === runText(me) || runText(x.from) === runText(me))).length;
+    return { group: me.group, role: supervises.length ? 'supervisor' : 'collaborator', supervises, openExchanges: open };
+}
+
+/** The `agent_role` choice of `run` of this window, or undefined (the aspect is not sent). */
+export function agentRoleOfRunHere(run: string): AgentRoleChoice | undefined {
+    if (!liveAgentMessages()) { return undefined; }
+    return agentRoleChoice(groups(), { quest: windowQuest(), run, group: homeGroupHere(run) });
+}
+
+/** Whether a queue item of this window belongs to a queued process (a process item or one its steps queued). */
+function queuedProcessItem(id: string | undefined): boolean {
+    if (!id) { return false; }
+    const item = queue()?.getById(id);
+    return !!item && (!!item.process || !!item.processChild || !!item.processItem);
+}
+
+/** The window's interactions as it publishes them: with its quest and whether a queued process raised each. */
+export function publishedInteraction<T extends Pick<OpenInteraction, 'queueItemId'>>(view: T): T & { quest: string; queuedProcess?: true } {
+    return { ...view, quest: windowQuest(), ...(queuedProcessItem(view.queueItemId) ? { queuedProcess: true as const } : {}) };
+}
+
+function asks(): SupervisedAsk[] {
+    const own = userInteractions.list().filter((i) => !i.proxyOf).map((i) => ({
+        id: i.id, kind: i.kind, run: i.run, quest: windowQuest(), title: i.title, data: i.data, ...(queuedProcessItem(i.queueItemId) ? { queuedProcess: true } : {}),
+    }));
+    const others = listWindowInteractions().flatMap((w) => w.interactions.map((i) => ({
+        id: i.id, kind: i.kind, run: i.run, quest: i.quest ?? '', title: i.title, data: i.data, windowId: w.windowId, ...(i.queuedProcess ? { queuedProcess: true } : {}),
+    })));
+    return [...own, ...others.filter((a) => a.quest)];
+}
+
+function answerAsk(ask: SupervisedAsk, response: Record<string, unknown>): boolean {
+    if (!ask.windowId) {
+        const own = userInteractions.get(ask.id);
+        if (!own?.respond) { return false; }
+        own.respond(response);
+        return true;
+    }
+    return sendWindowRequest(ask.windowId, { type: 'answerAsk', id: ask.id, response, from: 'supervisor' });
+}
+
+function event(kind: 'group' | 'role' | 'exchange', title: string, details?: string[]): void {
+    try {
+        emitNotifications([{ type: 'agentCollab', who: { kind: 'agent' }, user: { kind, title, ...(details?.length ? { details } : {}) } }]);
+    } catch { /* the log is not configured */ }
+}
+
+async function confirm(question: string): Promise<boolean> {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded lazily: the module runs in tests without vscode
+    const vscode = require('vscode') as typeof import('vscode');
+    return (await vscode.window.showWarningMessage(question, { modal: true }, 'Allow')) === 'Allow';
+}
+
+/** Wait for exchange `id` to be answered or closed: polled every second, ended when the turn is cancelled. */
+function waitForExchange(id: string): Promise<Exchange | undefined> {
+    return new Promise((resolve) => {
+        let done = false;
+        const finish = (x: Exchange | undefined): void => { if (done) { return; } done = true; clearInterval(timer); unregister(); resolve(x); };
+        const timer = setInterval(() => {
+            const x = liveAgentMessages()?.store.exchange(id);
+            if (!x || x.state !== 'open') { finish(x); }
+        }, 1_000);
+        const unregister = registerAskCancel(() => finish(undefined));
+    });
+}
+
+/** The live dependencies of the collaboration tools, or undefined before the store runs. */
+export function liveAgentCollabDeps(): AgentCollabDeps | undefined {
+    const live = liveAgentMessages();
+    if (!live) { return undefined; }
+    return {
+        caller: () => ({ quest: windowQuest(), run: currentInteractionRun() }),
+        windowId: () => live.windowId,
+        session: (run) => {
+            const item = queue()?.getById(currentQueueItemId() ?? '');
+            return item?.session ?? `default@${run.run}`;
+        },
+        groups: () => live.store.groups(),
+        updateGroups: (change) => live.store.updateGroups(change),
+        members: liveMembers,
+        card: (r) => {
+            if (r.quest === windowQuest()) { return runAgentCard(r.run) as Record<string, unknown> | undefined; }
+            const entry = otherWindows().find((w) => w.quest === r.quest)?.runs.find((x) => x.run === r.run);
+            return entry ? { state: entry.state, ...(entry.detail ? { detail: entry.detail } : {}), ...(entry.position ? { position: entry.position } : {}), ...(entry.agent ?? {}) } : undefined;
+        },
+        store: live.store,
+        send: (draft) => live.delivery.send(draft),
+        waitForExchange,
+        confirm,
+        asks,
+        answerAsk,
+        event,
+        now: () => new Date(),
+    };
+}
+
+/**
+ * The groups whose supervisor's window is gone for 90 seconds lose their supervisor (their open exchanges end with
+ * "no supervisor any more"). Answers the groups.
+ */
+export function checkLostSupervisors(): string[] {
+    const deps = liveAgentCollabDeps();
+    if (!deps || !hasToolPort('windowStates')) { return []; }
+    const states = toolPort('windowStates')();
+    const now = Date.now();
+    const alive = (windowId: string): boolean => windowId === deps.windowId() || states.some((s) => s.windowId === windowId && isWindowAlive(s, now));
+    const gone = groupsWithGoneSupervisor(deps.groups(), alive);
+    for (const g of gone) { loseSupervisor(deps, g, 'its window is gone (no heartbeat for 90 seconds)'); }
+    return gone.map((g) => g.name);
+}
+
+/** How often the supervisors' windows are looked at. */
+const LOST_SUPERVISOR_CHECK_MS = 30_000;
+
+/** Activation: the tools get their live dependencies; a lost supervisor's groups are looked at every 30 seconds. */
+export function registerAgentCollab(log: (text: string) => void = () => undefined): () => void {
+    setAgentCollabDeps(liveAgentCollabDeps);
+    setRoleSource(agentRoleOfRunHere);
+    const timer = setInterval(() => {
+        try { const lost = checkLostSupervisors(); if (lost.length) { log(`Agent groups: ${lost.join(', ')} lost their supervisor (window gone)`); } } catch (err) {
+            log(`Agent groups: the supervisor check failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
+    }, LOST_SUPERVISOR_CHECK_MS);
+    return () => { clearInterval(timer); setAgentCollabDeps(undefined); setRoleSource(undefined); };
+}
+
+export type { AgentRunRef };

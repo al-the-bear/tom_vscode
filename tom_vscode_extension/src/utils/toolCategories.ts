@@ -17,6 +17,17 @@
  * surface it in the profile editor.
  */
 export const CATEGORY_MAP: Record<string, string[]> = {
+    // eslint-disable-next-line @typescript-eslint/naming-convention -- a display name
+    'Agent Collaboration': [
+        'tomAi_getCollaborators',
+        'tomAi_sendToAgent',
+        'tomAi_answerAgent',
+        'tomAi_closeExchange',
+        'tomAi_getInbox',
+        'tomAi_answerForUser',
+        'tomAi_claimSupervisorRole',
+        'tomAi_releaseSupervisorRole',
+    ],
     'Chat Variables': [
         'tomAi_readChatVariable',
         'tomAi_writeChatVariable',

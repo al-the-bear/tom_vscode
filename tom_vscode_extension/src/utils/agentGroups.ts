@@ -311,3 +311,29 @@ export function parseAgentGroups(text: string): AgentGroupsFile {
     }
     return { format: 1, groups };
 }
+
+// ---------------------------------------------------------------------------
+// Supervisors lost, the agent_role aspect (07_cex3)
+// ---------------------------------------------------------------------------
+
+/** The groups whose supervisor's window is gone (no heartbeat for 90 seconds): they lose their supervisor. */
+export function groupsWithGoneSupervisor(file: AgentGroupsFile, windowAlive: (windowId: string) => boolean): AgentGroup[] {
+    return file.groups.filter((g) => !!g.supervisor?.window && !windowAlive(g.supervisor.window));
+}
+
+/** The system aspect that carries a run's place in its groups to its prompts. */
+export const AGENT_ROLE_ASPECT = 'agent_role';
+export type AgentRoleChoice = 'collaborator' | 'supervisor' | 'supervisor-with-parent';
+
+/**
+ * The `agent_role` choice of `run`: `supervisor-with-parent` while it supervises a group that has a parent,
+ * `supervisor` while it supervises one, `collaborator` when its home group has a supervisor; undefined otherwise (the
+ * run talks to nobody, the aspect is not sent).
+ */
+export function agentRoleChoice(file: AgentGroupsFile, run: AgentMember): AgentRoleChoice | undefined {
+    const supervised = groupsSupervisedBy(file, run);
+    if (supervised.some((g) => !!g.parent)) { return 'supervisor-with-parent'; }
+    if (supervised.length) { return 'supervisor'; }
+    const home = findGroup(file, run.quest, run.group);
+    return home?.supervisor ? 'collaborator' : undefined;
+}

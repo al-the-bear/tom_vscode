@@ -21,6 +21,7 @@ import { setQueueBranchCreator } from './services/queueBranches';
 import { liveQueueBranchCreator } from './tools/branch-tools';
 import { liveQueueLeasePorts, reconcileLiveReleaseLeases, startLeaseRenewal } from './tools/leasesLive';
 import { startAgentMessages } from './tools/agentMessagesLive';
+import { publishedInteraction, registerAgentCollab } from './tools/agentCollabLive';
 import { setQueueLeasePorts } from './services/queueLeases';
 import { configureResourceLog } from './services/resourceLog';
 import { createHash } from 'crypto';
@@ -1027,6 +1028,8 @@ export async function activate(context: vscode.ExtensionContext) {
     try {
         const stopMessages = startAgentMessages(context.globalStorageUri.fsPath, `${vscode.env.sessionId.substring(0, 8)}_${vscode.env.machineId.substring(0, 8)}`, (text) => bridgeLog(text));
         context.subscriptions.push({ dispose: stopMessages });
+        // The collaboration tools (07_cex3): their live dependencies; a supervisor whose window is gone loses its groups.
+        context.subscriptions.push({ dispose: registerAgentCollab((text) => bridgeLog(text)) });
     } catch (err) { bridgeLog(`Agent messages did not start: ${String(err)}`, 'ERROR'); }
     // The window's process focus (02b_rcy3): Open process, the pin, the focus following the queue, the status bar.
     registerProcessFocus(context);
@@ -1142,8 +1145,10 @@ export async function activate(context: vscode.ExtensionContext) {
         // The barriers of the queue's control items (vscimpb188), beside it.
         configureQueueBarriers(path.join(context.globalStorageUri.fsPath, 'windows'));
         registerQueueControl(context, `${vscode.env.sessionId.substring(0, 8)}_${vscode.env.machineId.substring(0, 8)}`);
-        publishInteractions(userInteractions.views());
-        const unpublish = userInteractions.onChange(() => publishInteractions(userInteractions.views()));
+        // Each ask published with its quest and whether a queued process raised it (07_cex3: a supervisor answers for the user).
+        const publishAsks = (): void => publishInteractions(userInteractions.views().map(publishedInteraction));
+        publishAsks();
+        const unpublish = userInteractions.onChange(publishAsks);
         const stopRequests = startWindowRequests({
             // An ask of this window answered from another (a stand-in, a USER NOTIFICATIONS row): a QuickPick or an interaction.
             answerAsk: (id, response) => answerAskHere(id, response),

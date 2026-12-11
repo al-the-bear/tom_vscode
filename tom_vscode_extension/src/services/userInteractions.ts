@@ -42,6 +42,10 @@ export interface OpenInteraction {
      * there. Its answer is sent to that window (services/windowRequests.ts); it is not this window's ask.
      */
     proxyOf?: { windowId: string; id: string };
+    /** Raised inside a queued process (its item a process item or one its steps queued); written when published (07_cex3). */
+    queuedProcess?: boolean;
+    /** The window's quest, written when published (07_cex3): a supervisor in another window finds its group's asks. */
+    quest?: string;
 }
 
 /** An interaction that was settled, and how (the answer, the choice, or why it closed), when its source said. */

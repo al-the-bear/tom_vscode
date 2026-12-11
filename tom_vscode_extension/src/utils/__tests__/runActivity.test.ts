@@ -77,6 +77,13 @@ describe('the run state', () => {
         assert.deepEqual(answer.windows[0].runs, runs);
         assert.equal(answer.windows[0].runs![0].state, 'waiting for user');
     });
+
+    test('RUAC-6: the run card\'s collaboration part (07_cex3)', () => {
+        const card = { group: 'default', role: 'supervisor', supervises: [{ group: 'default' }, { group: 'app@1.2.0/q', parent: 'app@1.2.0' }], openExchanges: 2, currentTodo: 't1', leasesHeld: 3 };
+        const [r1, r2] = runActivityEntries([{ run: 'r1' }, { run: 'r2' }], [], [], [], { agentCard: (run) => (run === 'r1' ? card : undefined) });
+        assert.deepEqual(r1.agent, card, 'home group, role, supervised groups with parents, open exchanges, current todo, leases');
+        assert.equal(r2.agent, undefined, 'a run outside every group carries none');
+    });
 });
 
 describe('interrupted and paused between iterations', () => {

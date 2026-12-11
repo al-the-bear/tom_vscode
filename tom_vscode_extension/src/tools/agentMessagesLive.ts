@@ -24,10 +24,10 @@ import { WsPaths } from '../utils/workspacePaths';
 /** How often the reminders are looked at. */
 const REMINDER_TICK_MS = 30_000;
 
-let live: { store: AgentExchangeStore; delivery: AgentMessageDelivery } | undefined;
+let live: { store: AgentExchangeStore; delivery: AgentMessageDelivery; windowId: string } | undefined;
 
 /** This window's store and delivery; undefined before activation started them. */
-export function liveAgentMessages(): { store: AgentExchangeStore; delivery: AgentMessageDelivery } | undefined {
+export function liveAgentMessages(): { store: AgentExchangeStore; delivery: AgentMessageDelivery; windowId: string } | undefined {
     return live;
 }
 
@@ -86,7 +86,7 @@ function livePorts(store: AgentExchangeStore, windowId: string): AgentMessageDel
 export function startAgentMessages(globalStorage: string, windowId: string, log: (text: string) => void = () => undefined): () => void {
     const store = new AgentExchangeStore(path.join(globalStorage, 'collab'));
     const delivery = new AgentMessageDelivery(livePorts(store, windowId));
-    live = { store, delivery };
+    live = { store, delivery, windowId };
     const deliver = (): void => {
         void delivery.deliverPending().then((ids) => { if (ids.length) { log(`Agent messages: delivered ${ids.join(', ')}`); } })
             .catch((err) => log(`Agent messages: delivery failed: ${err instanceof Error ? err.message : String(err)}`));

@@ -145,6 +145,15 @@ export const AVAILABLE_LLM_TOOLS = [
     'tomAi_releaseLeases',
     'tomAi_listLeases',
     'tomAi_claimReleaseLease',
+    // Agent collaboration (07_cex3)
+    'tomAi_getCollaborators',
+    'tomAi_sendToAgent',
+    'tomAi_answerAgent',
+    'tomAi_closeExchange',
+    'tomAi_getInbox',
+    'tomAi_answerForUser',
+    'tomAi_claimSupervisorRole',
+    'tomAi_releaseSupervisorRole',
     // Planning + delegation
     'tomAi_enterPlanMode',
     'tomAi_exitPlanMode',

@@ -1215,6 +1215,7 @@ import { SPEC_RELEASE_TOOLS } from './spec-release-tools';
 import { REVISIONING_MODE_TOOLS } from './revisioning-mode-tools';
 import { BRANCH_TOOLS } from './branch-tools';
 import { LEASE_TOOLS } from './lease-tools';
+import { AGENT_COLLAB_TOOLS } from './agent-collab-tools';
 import { CODESPECS_PLAN_TOOLS } from './codespecs-plan-tools';
 import { CODESPECS_WORKFLOW_TOOLS } from './codespecs-workflow-tools';
 import { SESSION_TOOLS } from './session-tools';
@@ -1317,6 +1318,7 @@ export const ALL_SHARED_TOOLS: SharedToolDefinition<any>[] = [
     ...SPEC_CHECKS_TOOLS,         // TomSpecs process checks (bundled tomspecs :spec-*): required fields, registers, coverage, authorization; import answers (approval)
     SPEC_IMPACT_WALK_TOOL,        // TomSpecs change mode: the impact walk of every root's sections and the project's level (in-process; read-only, `out` writes the table)
     ...LEASE_TOOLS,               // The lease tools (06_cex6): claim, release and list for the calling queue item
+    ...AGENT_COLLAB_TOOLS,        // Agent collaboration (07_cex3): groups, exchanges, supervisors, answering for the user
     ...BRANCH_TOOLS,              // Release branches and their worktrees (06_cex2): create, list, merge, remove
     ...REVISIONING_MODE_TOOLS,    // The revisioning mode (06_cex1): the quest's mode and a unit's, set after the user's confirmation
     ...SPEC_RELEASE_TOOLS,        // TomSpecs releases (bundled tomspecs :spec-release-create …): release folder, round end, diff, impact set, change report; releases by <product>@<version>

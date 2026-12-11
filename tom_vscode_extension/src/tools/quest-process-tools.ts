@@ -612,7 +612,10 @@ export const LIST_PROCESS_RUNS_TOOL: SharedToolDefinition<Record<string, never>>
     execute: async () => listProcessRunsImpl(liveDeps()),
 };
 
-export const CREATE_PROCESS_RUN_TOOL: SharedToolDefinition<CreateLaneInput> = {
+/** The lane's place among the agents (07_cex3): its home group and, confirmed by the user, its supervisor role there. */
+type CreateLaneWithAgentInput = CreateLaneInput & { agentGroup?: string; agentRole?: 'collaborator' | 'supervisor'; agentRoleReason?: string };
+
+export const CREATE_PROCESS_RUN_TOOL: SharedToolDefinition<CreateLaneWithAgentInput> = {
     name: 'tomAi_createProcessRun',
     displayName: 'Create Process Run',
     description: 'Create a lane: `run` its name (letters, digits, `_`, `-`), in this window\'s quest or `quest` (through its open window, else its inbox, created when its window starts: `delivered` window | inbox | local). A lane has no process, product or release (`laneOnly`: start a process on a todo with tomAi_startProcess; a release with tomAi_startRelease). `settings`: `workType` ({todo, queuedPrompt, chatPrompt}), `defaultRole`, `guidelines`, `defaultProfile`, `autoSend`; `session` for `default@<run>` ({basedOn — default `default@default` —, mode, profile}); `hidden`; `variables` (its custom chat variables). Checked in one go: refused a taken, standard or `rel-…` name, an unknown role, guideline choice or profile, a work-type process of the wrong category or mode. A `workType.todo` is a proposal: taken when it is the one fitting process, the quest\'s todo work type or a recorded choice, else the user picks (`declined`: nothing created). Selected here unless `select: false`. Answers `{ok, quest, run, created, delivered, settings, session, workTypeChosenBy}`.',
@@ -647,12 +650,29 @@ export const CREATE_PROCESS_RUN_TOOL: SharedToolDefinition<CreateLaneInput> = {
             },
             hidden: { type: 'boolean', description: 'Hidden in the Prompt Queue editor and the Runs list.' },
             variables: { type: 'object', description: 'Custom chat variables of the lane: name → text.' },
+            agentGroup: { type: 'string', description: 'Its home agent group (the chat variable `agent-group`). Default: its release\'s group for a release lane, else `default`.' },
+            agentRole: { type: 'string', enum: ['collaborator', 'supervisor'], description: '`supervisor`: it supervises its group (this window\'s quest only; the user confirms). Default collaborator.' },
+            agentRoleReason: { type: 'string', description: 'With agentRole supervisor: why, for the user.' },
         },
         required: ['run'],
     },
     execute: async (input) => {
         const { liveLaneCreationPorts } = await import('./laneCreationLive.js');
-        return createProcessRunImpl(liveLaneCreationPorts('agent'), input);
+        const { agentGroup, agentRole, agentRoleReason, ...lane } = input ?? ({} as CreateLaneWithAgentInput);
+        const group = agentGroup?.trim();
+        // eslint-disable-next-line @typescript-eslint/naming-convention -- the chat variable's name
+        const created = await createProcessRunImpl(liveLaneCreationPorts('agent'), group ? { ...lane, variables: { ...(lane.variables ?? {}), 'agent-group': group } } : lane);
+        if (agentRole !== 'supervisor') { return created; }
+        const parsed = JSON.parse(created) as { ok?: boolean; quest?: string; run?: string };
+        if (!parsed.ok || !parsed.run) { return created; }
+        const { liveAgentCollabDeps, homeGroupHere } = await import('./agentCollabLive.js');
+        const { claimSupervisorFor } = await import('./agent-collab-tools.js');
+        const deps = liveAgentCollabDeps();
+        const own = (await import('../utils/workspacePaths.js')).WsPaths.getWorkspaceQuestId();
+        const role = !deps ? { ok: false, code: 'notAvailable', error: 'Agent collaboration is not running in this window.' }
+            : parsed.quest && parsed.quest !== own ? { ok: false, code: 'otherQuest', error: 'A supervisor role is claimed in the lane\'s own quest window.' }
+                : JSON.parse(await claimSupervisorFor(deps, { quest: own, run: parsed.run }, group || homeGroupHere(parsed.run), { reason: agentRoleReason?.trim() || `the lane ${parsed.run} was created to supervise it` })) as Record<string, unknown>;
+        return JSON.stringify({ ...parsed, agentRole: role }, null, 2);
     },
 };
 
