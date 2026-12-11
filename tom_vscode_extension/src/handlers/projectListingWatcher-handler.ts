@@ -3,9 +3,9 @@
  * watcher that marks it stale when a project file appears, goes or (for `buildkit.yaml` and the walk's markers)
  * changes, the worktree notice, and **@T: Refresh Project Listing**.
  *
- * The watcher is a `RelativePattern` on the Tom root and on the window's workspace folder (when it lies outside the
- * root), so folders outside the opened workspace folders count; VS Code leaves out `files.watcherExclude`, the event
- * filter and the debounce are services/projectListingWatch.ts.
+ * The watcher is a `RelativePattern` on the window's workspace folder only, where VS Code applies
+ * `files.watcherExclude` (a watch on the Tom root would not, and floods every window); the event filter and the
+ * debounce are services/projectListingWatch.ts.
  */
 
 import * as path from 'path';
@@ -17,7 +17,7 @@ import {
     invalidateProjectListingsContaining,
     setWorktreeListingNotifier,
 } from '../services/workspaceProjects';
-import { getLayout, layoutWorkspaceFolder, onDidChangeLayout } from '../utils/workspaceLayout';
+import { layoutWorkspaceFolder, onDidChangeLayout } from '../utils/workspaceLayout';
 
 /** The command that marks the listing stale for every window. */
 export const REFRESH_PROJECT_LISTING_COMMAND = 'tomAi.refreshProjectListing';
@@ -41,7 +41,7 @@ export function initProjectListing(context: vscode.ExtensionContext): void {
     let watchers: vscode.FileSystemWatcher[] = [];
     const watch = (): void => {
         watchers.forEach((w) => w.dispose());
-        watchers = listingWatchRoots(getLayout()?.root, layoutWorkspaceFolder()).map((root) => {
+        watchers = listingWatchRoots(layoutWorkspaceFolder()).map((root) => {
             const w = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(root), markerFilesGlob()));
             const on = (kind: MarkerEventKind) => (uri: vscode.Uri): void => { debouncer.event(uri.fsPath, kind); };
             w.onDidCreate(on('create'));

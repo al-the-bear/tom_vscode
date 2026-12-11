@@ -36,10 +36,13 @@ export function markerEventInvalidates(file: string, kind: MarkerEventKind): boo
     return kind !== 'change' || CONTENT_MARKER_FILES.includes(name);
 }
 
-/** The roots to watch: the Tom root and the workspace folder, the second only when the first does not hold it. */
-export function listingWatchRoots(tomRoot: string | undefined, workspaceFolder: string | undefined): string[] {
-    const roots = [...new Set([tomRoot, workspaceFolder].filter((r): r is string => !!r).map((r) => path.resolve(r)))];
-    return roots.filter((r) => !roots.some((o) => o !== r && r.startsWith(`${o}${path.sep}`)));
+/**
+ * The roots to watch: the window's workspace folder only. Why not the Tom root: a recursive watch outside the
+ * workspace folder ignores `files.watcherExclude`, so every build under the root floods every window with events.
+ * Projects of the other workspace folders are kept current by their own windows and by @T: Refresh Project Listing.
+ */
+export function listingWatchRoots(workspaceFolder: string | undefined): string[] {
+    return workspaceFolder ? [path.resolve(workspaceFolder)] : [];
 }
 
 /** The timer the debounce uses; a seam for tests. */

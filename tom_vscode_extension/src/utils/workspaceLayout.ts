@@ -417,14 +417,31 @@ export function recomputeLayout(): TomLayout | undefined {
     return after;
 }
 
+/** A folder to watch and the file pattern inside it. */
+export interface MarkerWatchTarget {
+    base: string;
+    pattern: string;
+}
+
+/**
+ * Where the layout's marker files are watched: each `.tom` folder of the workspace folder and the root, with a plain
+ * file pattern. Why not `.tom/…` on the folder itself: VS Code watches a pattern holding a path separator or `**`
+ * recursively from its base, and outside the workspace folder without `files.watcherExclude` — on the root that is
+ * every file of every repository, in every window.
+ */
+export function layoutMarkerWatchTargets(layout: Pick<TomLayout, 'workspaceFolder' | 'root'> | undefined): MarkerWatchTarget[] {
+    if (!layout) { return []; }
+    return dedupePaths([layout.workspaceFolder, layout.root])
+        .map((dir) => ({ base: path.join(dir, '.tom'), pattern: '{tom_root,tom_workspace}.yaml' }));
+}
+
 function watchMarkers(layout: TomLayout | undefined): void {
     for (const w of markerWatchers) { w.dispose(); }
     markerWatchers = [];
     if (!layout) { return; }
     const vscode = vscodeApi();
-    const dirs = dedupePaths([layout.workspaceFolder, layout.root]);
-    for (const dir of dirs) {
-        const pattern = new vscode.RelativePattern(vscode.Uri.file(dir), '.tom/{tom_root,tom_workspace}.yaml');
+    for (const target of layoutMarkerWatchTargets(layout)) {
+        const pattern = new vscode.RelativePattern(vscode.Uri.file(target.base), target.pattern);
         const watcher = vscode.workspace.createFileSystemWatcher(pattern);
         const onChange = () => { recomputeLayout(); };
         watcher.onDidCreate?.(onChange);

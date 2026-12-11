@@ -124,11 +124,11 @@ describe('projectListingWatch', () => {
         assert.equal(flushed.length, 1, 'nothing left');
     });
 
-    test('PLW-3: the watched roots', () => {
-        assert.deepEqual(listingWatchRoots('/r', '/r/ws'), [path.resolve('/r')]);
-        assert.deepEqual(listingWatchRoots('/r', '/other'), [path.resolve('/r'), path.resolve('/other')]);
-        assert.deepEqual(listingWatchRoots(undefined, '/ws'), [path.resolve('/ws')]);
-        assert.deepEqual(listingWatchRoots('/r', '/r'), [path.resolve('/r')]);
+    test('PLW-3: the watched roots: the workspace folder only, never the Tom root', () => {
+        // A recursive watch on the root ignores files.watcherExclude and floods every window with the events of
+        // every build under the root; inside the workspace folder VS Code applies the excludes.
+        assert.deepEqual(listingWatchRoots('/ws'), [path.resolve('/ws')]);
+        assert.deepEqual(listingWatchRoots(undefined), []);
     });
 
     test('PLW-4: @T: Refresh Project Listing', () => {
