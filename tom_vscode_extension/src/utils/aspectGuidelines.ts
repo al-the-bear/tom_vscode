@@ -11,7 +11,8 @@
  *   is the format before version 10: the `_ai` format migration renames it.
  * - **The levels**, lowest winning per aspect: aspect default < workspace
  *   (`workspace_aspects.md` / `.yaml` of the Tom root and the workspace
- *   folders, services/workspaceAspects.ts) < quest default < window < run < role type < role < item < todo. On each level an
+ *   folders, services/workspaceAspects.ts) < quest default < window < run < role type < role < process type < package
+ *   types < item < release < group < todo (the automatic and chain levels: utils/aspectChainLevels.ts). On each level an
  *   aspect is absent (*Don't add*: inherit), `remove` (nothing for the
  *   aspect, whatever is above, the default included) or a choice.
  * - **The text**: each effective choice's text (placeholders resolved by the
@@ -34,7 +35,9 @@ import type { AspectChoiceSource } from './aspectChoiceFiles';
 import { parseExpression } from './templateExpression';
 
 /** The levels, the highest (overridden by every other) first. */
-export const ASPECT_LEVELS = ['sectionDefault', 'workspace', 'questDefault', 'window', 'run', 'roleType', 'role', 'item', 'todo'] as const;
+export const ASPECT_LEVELS = [
+    'sectionDefault', 'workspace', 'questDefault', 'window', 'run', 'roleType', 'role', 'processType', 'packageTypes', 'item', 'release', 'group', 'todo',
+] as const;
 export type AspectLevel = typeof ASPECT_LEVELS[number];
 
 /** The value of a level's entry that sends nothing for its aspect. */
@@ -303,9 +306,20 @@ export interface ResolvedAspect {
     conditional: boolean;
 }
 
+/** The levels whose adding entries meeting another level's choice make an alternatives warning (07_cex5). */
+export const WARNING_LEVELS: ReadonlySet<AspectLevel> = new Set<AspectLevel>(['processType', 'packageTypes', 'release', 'group', 'todo']);
+
+/** Two choices of one aspect from different levels that meet, an automatic or chain level adding one: both are sent. */
+export interface AspectMeeting {
+    section: string;
+    choices: Array<{ option: string; from: AspectLevel }>;
+}
+
 /** The resolution of every section: per section its choice, and the entries no option matched. */
 export interface AspectResolution {
     sections: ResolvedAspect[];
+    /** Alternatives that meet (07_cex5): a choice added at an automatic or chain level beside another level's. */
+    meetings?: AspectMeeting[];
     /** Level entries naming a choice the aspect does not have (or an aspect there is not), or no valid value: skipped. */
     ignored: Array<{ level: AspectLevel; section: string; option: string }>;
 }
@@ -340,8 +354,10 @@ export function resolveAspects(sections: readonly AspectSection[], choices: Aspe
     const check = (expression: string): { holds: boolean; error?: string } => {
         try { return { holds: opts.evaluate!(expression) }; } catch (err) { return { holds: false, error: (err as Error).message }; }
     };
+    const meetings: AspectMeeting[] = [];
     const resolved = sections.map((s): ResolvedAspect => {
         let set = new Map<string, AspectLevel>();
+        let met = false;
         let removed = false;
         let from: AspectLevel | undefined;
         if (s.defaultOption) { set.set(s.defaultOption, 'sectionDefault'); from = 'sectionDefault'; }
@@ -351,11 +367,15 @@ export function resolveAspects(sections: readonly AspectSection[], choices: Aspe
             if (raw === undefined) { continue; }
             const entry = parseAspectValue(raw);
             if (!entry) { ignored.push({ level, section: s.id, option: aspectValueText(raw as AspectChoiceValue) }); continue; }
-            if (entry.kind === 'remove') { set = new Map(); removed = true; from = level; continue; }
+            if (entry.kind === 'remove') { set = new Map(); removed = true; from = level; met = false; continue; }
             const usable = entry.choices.filter((c) => s.options.some((o) => o.name === c));
             for (const c of entry.choices) { if (!usable.includes(c)) { ignored.push({ level, section: s.id, option: c }); } }
             if (!usable.length && entry.choices.length) { continue; }
-            if (entry.kind === 'replace') { set = new Map(usable.map((c) => [c, level])); } else { for (const c of usable) { if (!set.has(c)) { set.set(c, level); } } }
+            if (entry.kind === 'replace') { set = new Map(usable.map((c) => [c, level])); met = false; } else {
+                const before = [...set.values()];
+                for (const c of usable) { if (!set.has(c)) { set.set(c, level); } }
+                if (WARNING_LEVELS.has(level) && before.some((l) => l !== level) && [...set.values()].includes(level)) { met = true; }
+            }
             removed = false;
             from = level;
         }
@@ -374,12 +394,23 @@ export function resolveAspects(sections: readonly AspectSection[], choices: Aspe
             }
         }
         const options = removeWhen?.holds ? [] : chosen.filter((c) => c.holds !== false).map((c) => c.option);
+        if (met && !removed && set.size > 1 && new Set(set.values()).size > 1) {
+            // The latest level's choice first: it is the one that met the others.
+            const rank = (l: AspectLevel): number => ASPECT_LEVELS.indexOf(l);
+            meetings.push({ section: s.id, choices: [...set].map(([option, from]) => ({ option, from })).sort((a, b) => rank(b.from) - rank(a.from)) });
+        }
         return {
             section: s.id, options, ...(options.length ? { option: options[0] } : {}), chosen, removed,
             ...(from ? { from } : {}), ...(removeWhen ? { removeWhen } : {}), conditional,
         };
     });
-    return { sections: resolved, ignored };
+    return { sections: resolved, ignored, ...(meetings.length ? { meetings } : {}) };
+}
+
+/** A meeting as one line: *aspect commit: per-group (group) meets per-todo (sectionDefault); both texts are sent*. */
+export function aspectMeetingText(m: AspectMeeting): string {
+    const [first, ...rest] = m.choices;
+    return `aspect ${m.section}: ${first.option} (${first.from}) meets ${rest.map((c) => `${c.option} (${c.from})`).join(', ')}; both texts are sent`;
 }
 
 /** One aspect's text as it is sent: its choices' texts, in the aspect's choice order. */

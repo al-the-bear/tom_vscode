@@ -26,6 +26,19 @@ export interface QueueRoleSource {
     todoGuidelines?: Record<string, string | string[]>;
     itemGuidelines?: Record<string, string | string[]>;
     runGuidelines?: Record<string, string | string[]>;
+    /**
+     * The chain (07_cex5, utils/aspectChainLevels.ts): the `guidelines` maps of the release todo in the todo's chain
+     * and of the group whose walk or loop sends the member, as stored (prefixed keys included), filled by the group
+     * walk and the loop runner alike; and the `guidelines_text` of release, group and todo.
+     */
+    releaseGuidelines?: Record<string, string | string[]>;
+    groupGuidelines?: Record<string, string | string[]>;
+    guidelinesTexts?: { release?: string; group?: string; todo?: string };
+    /** The process running the prompt (07_cex5): its type (`prompt.processType`) and the process-type level's choices. */
+    processType?: 'release' | 'group' | 'todo' | 'prompt';
+    processGuidelines?: Record<string, string | string[]>;
+    /** The todo's `scope.projects` (07_cex5): their package types are the package-types level (`prompt.packages`). */
+    todoProjects?: string[];
     /** What the stage is (gsel20, the `prompt.kind` of aspect conditions): a chat send, a todo it runs, a timed request's, a Proceed prompt, else a queue prompt. */
     kind?: 'chat' | 'queue' | 'todo' | 'proceed' | 'timed';
     /** The todo the stage runs, when it runs one. */

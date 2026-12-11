@@ -22,13 +22,16 @@ import type { SharedToolDefinition } from './shared-tool-registry';
 import { ASPECT_LEVELS, resolveAspects, type AspectLevel, type AspectLevelChoices, type AspectSection } from '../utils/aspectGuidelines';
 import { conditionEvaluator, type AspectConditionContext } from '../services/aspectGuidelinesStore';
 import { aspectChoicesRefusal, choicesUpTo, normalizeAspectChoices } from '../utils/aspectChoices';
+import { aspectMeetingText } from '../utils/aspectGuidelines';
+import { chainKeyProblem, parseChainKey, type ChainHolder } from '../utils/aspectChainLevels';
+import { isExtensionSetAspect } from '../utils/processSettings';
 
 /** The `guidelines` argument: a map of aspect → choice or `remove`. */
 export const GUIDELINES_SCHEMA = {
     guidelines: {
         type: ['object', 'null'],
         additionalProperties: { anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }] },
-        description: 'Guideline choices: an aspect (a folder of `_ai/aspect_guidelines/`) mapped to a choice\'s short name, a list of choices (replacing the levels below\'s; every entry with a leading "+": added to them, e.g. ["+react"]), or to "remove" (nothing is sent for that aspect). An aspect not named inherits from the levels above (quest default, window, run, role type, role; the todo\'s win over the item\'s). Replaces the stored map as a whole; {} or null removes it. Aspects and choices: tomAi_getAspectGuidelines.',
+        description: 'Guideline choices: an aspect (a folder of `_ai/aspect_guidelines/`) mapped to a choice\'s short name, a list of choices (replacing the levels below\'s; every entry with a leading "+": added to them, e.g. ["+react"]), or to "remove" (nothing is sent for that aspect). An aspect not named inherits from the levels above (quest default, window, run, role type, role, process type, package types; release, group and todo win over the item\'s). On a todo prefer "+choice" (added); a plain choice is a deliberate override. A release todo sets the levels below it with "group:<aspect>" and "todo:<aspect>" keys, a group with "todo:<aspect>" (a queue item takes none). Replaces the stored map as a whole; {} or null removes it. Aspects and choices: tomAi_getAspectGuidelines (`settable`).',
     },
 } as const;
 
@@ -43,23 +46,55 @@ const toolLevel = (l: string | undefined): string | undefined => (l === 'section
 /** The sections of the store (undefined: none found or no `_ai` folder). */
 export type AspectSectionsReader = () => { sections: AspectSection[]; problems: string[] } | undefined;
 
+/** Who holds a `guidelines` map: a release todo, a group, a todo, or a queue item. */
+export type GuidelinesHolder = ChainHolder | 'item';
+
+/** The holder of a todo's `guidelines` (07_cex5): a release todo (`group_kind: release`), a group, else a todo. */
+export function guidelinesHolderOf(todo: { group_kind?: unknown; status?: unknown; comprised_of?: unknown } | undefined): ChainHolder {
+    if (todo?.group_kind === 'release') { return 'release'; }
+    if (todo?.status === 'group' || (Array.isArray(todo?.comprised_of) && todo.comprised_of.length > 0)) { return 'group'; }
+    return 'todo';
+}
+
 /**
- * Why `value` cannot be stored as guideline choices: not a map of names, or
- * naming a section or option the store does not have. Undefined when it can;
- * without a store only the form is checked.
+ * Why `value` cannot be stored as guideline choices of `holder` (default a queue item): not a map of names, a
+ * prefixed key its holder may not set (`group:<aspect>` and `todo:<aspect>` on a release todo, `todo:<aspect>` on a
+ * group; 07_cex5), an aspect only the extension sets, or naming an aspect or choice the store does not have.
+ * Undefined when it can; without a store only the form is checked.
  */
-export function guidelinesRefusal(value: unknown, readSections: AspectSectionsReader | undefined): string | undefined {
+export function guidelinesRefusal(value: unknown, readSections: AspectSectionsReader | undefined, holder: GuidelinesHolder = 'item'): string | undefined {
     if (value === undefined || value === null) { return undefined; }
     if (typeof value !== 'object' || Array.isArray(value)) {
         return '`guidelines` must be an object mapping an aspect to a choice name, a list of choice names (replacing the levels below; all with a leading "+": added to them) or "remove".';
     }
-    const store = readSections?.();
-    if (!store) {
-        const clean = normalizeAspectChoices(value) ?? {};
-        const bad = Object.keys(value as Record<string, unknown>).filter((k) => !(k in clean));
-        return bad.length ? `Malformed guideline choices: ${bad.map((k) => `"${k}"`).join(', ')} (aspect and choice names, no "/").` : undefined;
+    const map = value as Record<string, unknown>;
+    const keyProblems = Object.keys(map).map((k) => (holder === 'item'
+        ? (parseChainKey(k).level ? `"${k}": a queue item's guidelines name aspects only (prefixed keys belong to a release todo or a group)` : undefined)
+        : chainKeyProblem(k, holder))).filter((p): p is string => !!p);
+    if (keyProblems.length) { return `Guideline keys refused: ${keyProblems.join('; ')}.`; }
+    const extensionSet = Object.keys(map).map((k) => parseChainKey(k).aspect).filter(isExtensionSetAspect);
+    if (extensionSet.length) { return `The aspects ${extensionSet.map((a) => `"${a}"`).join(', ')} are set by the extension; no level may choose them.`; }
+    // Each level's entries checked as one map (an own key and a prefixed key of one aspect are two entries).
+    const byLevel = new Map<string, Record<string, unknown>>();
+    for (const [k, v] of Object.entries(map)) {
+        const { level, aspect } = parseChainKey(k);
+        const m = byLevel.get(level ?? '') ?? {};
+        m[aspect] = v;
+        byLevel.set(level ?? '', m);
     }
-    return aspectChoicesRefusal(value, store.sections);
+    const store = readSections?.();
+    for (const [level, m] of byLevel) {
+        const prefix = level ? `${level}: ` : '';
+        if (!store) {
+            const clean = normalizeAspectChoices(m) ?? {};
+            const bad = Object.keys(m).filter((k) => !(k in clean));
+            if (bad.length) { return `Malformed guideline choices: ${bad.map((k) => `"${prefix}${k}"`).join(', ')} (aspect and choice names, no "/").`; }
+            continue;
+        }
+        const refusal = aspectChoicesRefusal(m, store.sections);
+        if (refusal) { return level ? `${refusal} (the "${level}:" entries)` : refusal; }
+    }
+    return undefined;
 }
 
 // ---------------------------------------------------------------- tomAi_getAspectGuidelines
@@ -71,8 +106,15 @@ export interface GetAspectGuidelinesInput {
     run?: string;
     role?: string;
     todoId?: string;
+    /** The group whose walk sends the todo (07_cex5): its and its release's guidelines; default the todo's group in the chain. */
+    groupId?: string;
     itemId?: string;
+    /** Answer the aspects a caller may set at this level (07_cex5): never an extension-set one. */
+    settable?: string;
 }
+
+/** The levels `settable` takes. */
+export const SETTABLE_LEVELS = ['release', 'group', 'todo', 'item', 'processType', 'packageType'] as const;
 
 /** The context the levels were read for. */
 export interface AspectLevelsContext {
@@ -82,6 +124,9 @@ export interface AspectLevelsContext {
     roleFrom?: string;
     roleType?: string;
     todoId?: string;
+    groupId?: string;
+    releaseId?: string;
+    processType?: string;
     itemId?: string;
 }
 
@@ -103,6 +148,9 @@ export function getAspectGuidelinesImpl(deps: AspectGuidelineToolsDeps, input: G
         const level = asked as AspectLevel;
         if (!ASPECT_LEVELS.includes(level)) {
             return JSON.stringify({ ok: false, error: `Unknown level "${input.level}" (levels: ${TOOL_ASPECT_LEVELS.join(', ')}).` });
+        }
+        if (input.settable !== undefined && !(SETTABLE_LEVELS as readonly string[]).includes(input.settable)) {
+            return JSON.stringify({ ok: false, error: `Unknown settable level "${input.settable}" (${SETTABLE_LEVELS.join(', ')}).` });
         }
         const store = deps.readSections() ?? { sections: [], problems: [] };
         const read = deps.levels(input);
@@ -147,6 +195,18 @@ export function getAspectGuidelinesImpl(deps: AspectGuidelineToolsDeps, input: G
                 };
             }),
             ...(resolved.ignored.length ? { ignored: resolved.ignored.map((i) => ({ level: toolLevel(i.level), aspect: i.section, choice: i.option })) } : {}),
+            ...(resolved.meetings?.length ? { warnings: resolved.meetings.map(aspectMeetingText) } : {}),
+            ...(input.settable ? {
+                settable: {
+                    level: input.settable,
+                    ...(['release', 'group'].includes(input.settable) ? { prefixedKeys: input.settable === 'release' ? ['group:<aspect>', 'todo:<aspect>'] : ['todo:<aspect>'] } : {}),
+                    ...(['release', 'group', 'todo'].includes(input.settable) ? { defaultForm: '+choice (added to the levels below); a plain choice replaces them' } : {}),
+                    aspects: store.sections.filter((a) => !isExtensionSetAspect(a.id)).map((a) => ({
+                        id: a.id, label: a.label, placement: a.placement, ...(a.defaultOption ? { default: a.defaultOption } : {}),
+                        choices: a.options.map((o) => ({ name: o.name, ...((o as { description?: string }).description ? { description: (o as { description?: string }).description } : {}) })),
+                    })),
+                },
+            } : {}),
             ...(read.notes.length ? { notes: read.notes } : {}),
         });
     } catch (err) {
@@ -155,14 +215,15 @@ export function getAspectGuidelinesImpl(deps: AspectGuidelineToolsDeps, input: G
 }
 
 export const GET_ASPECT_GUIDELINES_DESCRIPTION =
-    'The guideline aspects (`_ai/aspect_guidelines/<aspect>/`, e.g. language or night mode) with their choices, ' +
-    'every level\'s stored choices and the effective selection. Levels, lowest winning: aspectDefault, workspace (workspace_aspects.md / .yaml of the root and workspace folders), questDefault (the quest\'s shared ' +
-    '`extension_config`), window (this host), run (its queue settings), roleType, role, item (a queue item), todo. ' +
-    'Context: `questId` (default this window\'s), `run` (default the window\'s), `role` (default the live role), `todoId` (its role and ' +
-    'choices), `itemId` (a queue item: its run, role, todo and choices). `level` cuts the selection at that level (default `todo`: all). ' +
-    'Response: `{ok, folder, aspects: [{id, label, placement, default?, choices}], context, levels, level, selection: [{aspect, choice ' +
-    '(the first sent, "remove" or null), choices (several), from, file, conditional (a when / remove_when decided), conditions, removeWhen}], workspace? ({files, sources, problems}), ignored?, problems?, notes?}`. Agents set the item and todo levels with the ' +
-    '`guidelines` argument of tomAi_addQueueItem / tomAi_updateQueueItem / tomAi_sendItemToQuest / tomAi_createQuestTodo / tomAi_updateQuestTodo.';
+    'The guideline aspects (`_ai/aspect_guidelines/<aspect>/`) with their choices, every level\'s stored choices and the effective selection. ' +
+    'Levels, lowest winning: aspectDefault, workspace, questDefault, window, run, roleType, role, processType (the top-level process\'s `guidelines` ' +
+    'for the type running the prompt), packageTypes (of the todo\'s `scope.projects`), item, release (the release todo in the chain), group, todo. ' +
+    'A release todo sets lower levels with `group:<aspect>` / `todo:<aspect>`, a group with `todo:<aspect>`. Context: `questId`, `run`, `role`, ' +
+    '`todoId` (with its group — `groupId`, default the group holding it — and release), `itemId`. `level` cuts the selection (default `todo`). ' +
+    '`settable` (release, group, todo, item, processType, packageType): the aspects a caller may set there. Response: `{ok, folder, aspects, context, ' +
+    'levels, level, selection: [{aspect, choice, choices, from, file, conditional, conditions, removeWhen}], warnings? (alternatives that meet; both ' +
+    'are sent), settable?, workspace?, ignored?, problems?, notes?}`. Agents set item and todo levels with `guidelines` on tomAi_addQueueItem / ' +
+    'tomAi_updateQueueItem / tomAi_sendItemToQuest / tomAi_createQuestTodo / tomAi_updateQuestTodo.';
 
 export function makeGetAspectGuidelinesTool(deps: () => AspectGuidelineToolsDeps): SharedToolDefinition<GetAspectGuidelinesInput> {
     return {
@@ -178,7 +239,9 @@ export function makeGetAspectGuidelinesTool(deps: () => AspectGuidelineToolsDeps
                 questId: { type: 'string', description: 'The quest. Default: this window\'s.' },
                 run: { type: 'string', description: 'The run whose choices are read. Default: the window\'s (an item\'s own run with `itemId`).' },
                 role: { type: 'string', description: 'The role (a folder of `_ai/roles/`) whose and whose type\'s choices are read. Default: the todo\'s / item\'s, else the live role.' },
-                todoId: { type: 'string', description: 'A todo of the quest: its choices and role.' },
+                todoId: { type: 'string', description: 'A todo of the quest: its choices and role, with its group\'s and release todo\'s.' },
+                groupId: { type: 'string', description: 'The group whose walk sends the todo (default: the group holding it); alone, the group\'s own prompt (release + group).' },
+                settable: { type: 'string', enum: [...SETTABLE_LEVELS], description: 'Answer the aspects a caller may set at this level, with their choices (never an extension-set aspect).' },
                 itemId: { type: 'string', description: 'A queue item: its choices, run, role and todo.' },
             },
         },
@@ -196,6 +259,7 @@ function liveDeps(): AspectGuidelineToolsDeps {
         conditions: (input, context) => {
             const { promptFacts } = require('../services/aspectPromptFacts') as typeof import('../services/aspectPromptFacts');
             const { variableLookup } = require('../utils/variableResolver') as typeof import('../utils/variableResolver');
+            /* eslint-disable @typescript-eslint/naming-convention -- dotted prompt-fact names */
             const facts = promptFacts({
                 'prompt.kind': context.todoId ? 'todo' : context.itemId ? 'queue' : 'chat',
                 'prompt.todo': context.todoId ?? '',
@@ -203,7 +267,9 @@ function liveDeps(): AspectGuidelineToolsDeps {
                 'prompt.roleType': context.roleType ?? '',
                 'prompt.run': context.run ?? '',
                 'prompt.quest': context.questId ?? '',
+                'prompt.processType': context.processType ?? '',
             });
+            /* eslint-enable @typescript-eslint/naming-convention */
             return { facts, lookup: variableLookup(), log: (m) => { console.warn(`[aspect guidelines] ${m}`); } };
         },
         workspace: () => {
@@ -228,6 +294,7 @@ function liveDeps(): AspectGuidelineToolsDeps {
             const notes: string[] = [];
             const manager = PromptQueueManager.instance;
             let queued: import('../utils/promptRole').QueueRoleSource | undefined;
+            let chainContext: { groupId?: string; releaseId?: string } = {};
             let run = input.run;
             if (input.itemId) {
                 const item = manager.getById(input.itemId);
@@ -235,12 +302,23 @@ function liveDeps(): AspectGuidelineToolsDeps {
                 queued = manager.stageRoleSource(item, 'main');
                 run = run ?? item.run;
                 if (input.run && input.run !== item.run) { queued = { ...queued, runGuidelines: normalizeAspectChoices(manager.runQueueSettings(input.run).guidelines) }; }
-            } else if (input.todoId) {
-                const todo = quest ? findTodoById(quest, input.todoId) : undefined;
-                if (!todo) { return { error: `No todo "${input.todoId}" in quest "${quest}" (tomAi_listQuestTodos).` }; }
+            } else if (input.todoId || input.groupId) {
+                const todo = quest && input.todoId ? findTodoById(quest, input.todoId) : undefined;
+                if (input.todoId && !todo) { return { error: `No todo "${input.todoId}" in quest "${quest}" (tomAi_listQuestTodos).` }; }
+                // The chain (07_cex5): the group (given, else the one holding the todo) and the release todo above it.
+                const { liveTodoSource } = require('../services/todoResolverLive') as typeof import('../services/todoResolverLive');
+                const resolverModule = require('../utils/todoResolver') as typeof import('../utils/todoResolver');
+                const { chainSourceOf, groupHolding } = require('../utils/aspectChainLevels') as typeof import('../utils/aspectChainLevels');
+                const source = liveTodoSource();
+                const resolver = new resolverModule.TodoResolver(source);
+                const groupId = input.groupId ?? (input.todoId && quest ? groupHolding(resolver, source.quests(), quest, input.todoId) : undefined);
+                const chain = chainSourceOf(resolver, source.quests(), { quest: quest ?? '', ...(input.todoId ? { todoId: input.todoId } : {}), ...(groupId ? { groupId } : {}) });
+                const { release, group, todo: _t, ...fields } = chain;
+                chainContext = { ...(group ? { groupId: group } : {}), ...(release ? { releaseId: release } : {}) };
                 queued = {
-                    ...(todo.role ? { todoRole: todo.role } : {}),
-                    ...(todo.guidelines ? { todoGuidelines: todo.guidelines } : {}),
+                    ...(todo?.role ? { todoRole: todo.role } : {}),
+                    ...fields,
+                    ...(input.todoId ? {} : { stage: 'group-start' as const }),
                     ...(normalizeAspectChoices(manager.runQueueSettings(run).guidelines) ? { runGuidelines: normalizeAspectChoices(manager.runQueueSettings(run).guidelines) } : {}),
                 };
             }
@@ -258,6 +336,8 @@ function liveDeps(): AspectGuidelineToolsDeps {
                     ...(role.role ? { role: role.role, roleFrom: role.from } : {}),
                     ...(roles.roleTypeName ? { roleType: roles.roleTypeName } : {}),
                     ...(input.todoId ? { todoId: input.todoId } : {}),
+                    ...chainContext,
+                    ...(queued?.processType ? { processType: queued.processType } : {}),
                     ...(input.itemId ? { itemId: input.itemId } : {}),
                 },
                 notes,
@@ -270,6 +350,15 @@ function liveDeps(): AspectGuidelineToolsDeps {
 /** The live `guidelines` check: against `_ai/aspect_guidelines/`. */
 export function liveGuidelinesRefusal(value: unknown): string | undefined {
     return guidelinesRefusal(value, liveSectionsReader);
+}
+
+/**
+ * The alternatives that meet in the effective choices of a todo or queue item (07_cex5): what the setting tools
+ * answer after a write (both texts are sent).
+ */
+export function liveGuidelineWarnings(input: Pick<GetAspectGuidelinesInput, 'questId' | 'todoId' | 'itemId'>): string[] {
+    const answer = JSON.parse(getAspectGuidelinesImpl(liveDeps(), input)) as { ok: boolean; warnings?: string[] };
+    return answer.ok ? answer.warnings ?? [] : [];
 }
 
 /** The live sections reader (`_ai/aspect_guidelines/`). */

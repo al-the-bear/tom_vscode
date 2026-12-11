@@ -52,7 +52,8 @@ import { nextFreeToolResultIndex } from '../services/sessionStorage';
 import { ANTHROPIC_SUBSYSTEM } from '../services/trailSubsystems';
 import { ToolTrail, runWithToolTrail, setActiveToolTrail, type ToolTrailEntry } from '../services/tool-trail';
 import { LiveTrailWriter, type PromptSource } from '../services/live-trail';
-import { livePromptRole } from '../services/queueRoleContext';
+import { currentQueueRole, livePromptRole } from '../services/queueRoleContext';
+import { chainGuidelinesText, chainScopeOf } from '../utils/aspectChainLevels';
 import { classifyAnthropicError, Interruption } from '../utils/anthropicErrorClassifier';
 import { withRetryBudget, RetryWait } from '../utils/retryWithBudget';
 import { isRetryableVsCodeLmError } from '../utils/retryableError';
@@ -1793,8 +1794,15 @@ export class AnthropicHandler {
         // summary trail (written from finalize) uses `effectiveUserText`
         // directly so it reflects only what the user typed — no
         // injections, templates, or prefixes.
-        let userContent = aspects
-            ? placeAspects(transport as AspectTransport, { systemSegments: [], userContent: expandedUser }, { system: '', user: aspects.assembled.user }).userContent
+        // The chain's `guidelines_text` (07_cex5): release, group and todo, after the aspect guidelines (a group's start
+        // prompt carries its group's text already).
+        const queuedStage = options.isolated ? undefined : currentQueueRole();
+        const chainText = queuedStage?.guidelinesTexts
+            ? chainGuidelinesText(queuedStage.guidelinesTexts, chainScopeOf(queuedStage.processType, queuedStage.stage), { groupTextInPrompt: queuedStage.stage === 'group-start' })
+            : '';
+        const userAspects = [aspects?.assembled.user ?? '', chainText].filter((t) => t).join('\n\n');
+        let userContent = userAspects
+            ? placeAspects(transport as AspectTransport, { systemSegments: [], userContent: expandedUser }, { system: '', user: userAspects }).userContent
             : expandedUser;
 
         // Claude Code's SessionStart and UserPromptSubmit hooks (CC-12), on the

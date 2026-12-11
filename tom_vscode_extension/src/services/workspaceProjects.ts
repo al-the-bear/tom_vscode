@@ -422,6 +422,12 @@ export class ProjectListingCache {
         this.inflight.clear();
     }
 
+    /** The fresh listing of [root] this window or the shared file holds, without listing (undefined: none yet). */
+    peek(root: string, now: number = Date.now()): ProjectListing | undefined {
+        const key = projectPathKey(path.resolve(root));
+        return this.cached(root, key, now) ?? this.memory.get(key)?.listing;
+    }
+
     /** The fresh listing this window or the shared file holds, if any. */
     private cached(root: string, key: string, now: number): ProjectListing | undefined {
         const dir = this.dir();
@@ -649,6 +655,17 @@ export async function listedProjects(workspaceRoot: string, options: ListingOpti
     const listing = await listWorkspaceProjects(workspaceRoot, options);
     if (!listing.ok) { return []; }
     return [...listing.projects].sort((a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path));
+}
+
+/**
+ * The listed projects of [workspaceRoot] the cache holds now, for a reader that cannot wait (the package-type
+ * guidelines of a send, 07_cex5). Without a cached listing it starts one in the background and answers undefined.
+ */
+export function peekWorkspaceProjects(workspaceRoot: string): WorkspaceProject[] | undefined {
+    const listing = defaultCache.peek(workspaceRoot);
+    if (listing?.ok) { return listing.projects; }
+    if (!listing) { void listWorkspaceProjects(workspaceRoot).catch(() => undefined); }
+    return undefined;
 }
 
 function isFileOnDisk(file: string): boolean {

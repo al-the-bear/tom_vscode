@@ -1464,11 +1464,13 @@ export class PromptQueueManager {
         }
         const settings = this._settingsOf(itemRun(item));
         const runDefaultRole = settings.defaultRole;
+        const chain = questId ? this._guidelineChainOf(item, questId, id) : undefined;
         return {
             ...(todoRole ? { todoRole } : {}),
             ...(item.role ? { itemRole: item.role } : {}),
             ...(runDefaultRole ? { runDefaultRole } : {}),
             ...(todoGuidelines ? { todoGuidelines } : {}),
+            ...(chain ?? {}),
             ...(item.guidelines && Object.keys(item.guidelines).length ? { itemGuidelines: { ...item.guidelines } } : {}),
             ...(settings.guidelines && Object.keys(settings.guidelines).length ? { runGuidelines: { ...settings.guidelines } } : {}),
             // The prompt facts aspect conditions read (gsel20).
@@ -1477,6 +1479,52 @@ export class PromptQueueManager {
             run: itemRun(item),
             ...(promptStageOf(item, id) ? { stage: promptStageOf(item, id) as Exclude<PromptStage, ''> } : {}),
         };
+    }
+
+    /**
+     * The guideline chain and process-type level of a stage of `item` (07_cex5, utils/aspectChainLevels.ts): the
+     * process running it (a process item, a child its step queued, a Proceed prompt of a todo's process) with its
+     * type and level, and from the todos — the same with and without a process — the group whose walk or loop sends
+     * the todo (a GROUP walk, a group's start or end item, a loop's group level), the release todo in the chain and
+     * their `guidelines` and `guidelines_text`. Undefined when nothing of it applies or the todos cannot be read.
+     */
+    private _guidelineChainOf(item: QueuedPrompt, quest: string, todoId: string | undefined): Partial<QueueRoleSource> | undefined {
+        try {
+            let proc: import('../services/queuedProcessService').ProcessGuidelineContext | undefined;
+            const owner = item.process ? item : item.processChild ? this.getById(item.processChild.item) : undefined;
+            if (owner?.process) {
+                proc = this.processService.guidelineContext(owner, owner.todoClaim?.questId ?? quest);
+            } else if (item.processRun?.todoId && item.processRun.process) {
+                proc = this.processService.guidelineContextOfTodo(item.processRun.quest, item.processRun.todoId, item.processRun.process);
+            }
+            const walk = parseTodoWalk(item.repeatCount);
+            const stage = item.walkStage;
+            const groupId = walk?.kind === 'group' ? `${walk.quest}/${walk.id}`
+                : stage && stage.kind !== 'todo-finished' ? `${stage.quest}/${stage.todo}`
+                    : proc?.groupRef;
+            // A group's own prompt (its start, its end, a group process's step) works on no todo of its own.
+            const groupLevel = (stage && stage.kind !== 'todo-finished') || proc?.processType === 'group' || proc?.processType === 'release';
+            const ownTodo = groupLevel ? undefined : todoId ?? (stage?.kind === 'todo-finished' ? stage.todo : undefined) ?? proc?.todoRef;
+            const processGroup = proc?.processType === 'group' && !proc.groupRef && item.process ? item.process.todo : undefined;
+            const releaseOwn = proc?.processType === 'release' && item.process ? item.process.todo : undefined;
+            const groupRef = groupId ?? processGroup;
+            // eslint-disable-next-line @typescript-eslint/no-require-imports
+            const { liveTodoSource } = require('../services/todoResolverLive') as typeof import('../services/todoResolverLive');
+            const source = liveTodoSource();
+            const { chainSourceOf } = require('../utils/aspectChainLevels') as typeof import('../utils/aspectChainLevels'); // eslint-disable-line @typescript-eslint/no-require-imports
+            const chain = chainSourceOf(new TodoResolver(source), source.quests(), {
+                quest, ...(ownTodo ? { todoId: ownTodo } : {}), ...(releaseOwn ? { groupId: releaseOwn } : groupRef ? { groupId: groupRef } : {}),
+            });
+            const { release: _r, group: _g, todo: _t, ...fields } = chain;
+            const out: Partial<QueueRoleSource> = {
+                ...fields,
+                ...(proc ? { processType: proc.processType, ...(proc.guidelines ? { processGuidelines: { ...proc.guidelines } } : {}) } : {}),
+            };
+            return Object.keys(out).length ? out : undefined;
+        } catch (err) {
+            logQueueError(`the guideline chain of ${item.id}`, err);
+            return undefined;
+        }
     }
 
     /**

@@ -18,8 +18,15 @@
  * - **run** — the run's queue settings (`queue-settings.yaml` `runs.<run>.guidelines`).
  * - **role type / role** — `guidelines:` in `role-type.yaml` / `role-config.yaml`
  *   (utils/roleTypes.ts resolveRoleGuidelines).
- * - **item / todo** — the queue item's and the todo's `guidelines`, handed to
- *   the send through the queue stage's role source (utils/promptRole.ts).
+ * - **process type** — the top-level process's `guidelines` entry for the type of
+ *   the process running the prompt (07_cex5; the stage's role source carries it).
+ * - **package types** — the choices of the package types of the todo's
+ *   `scope.projects`, read through the project listing ({@link packageTypesOfProjects});
+ *   the store of the types' choices is 07_cex6's ({@link AspectChoiceDeps.packageTypeChoices}).
+ * - **item / release / group / todo** — the queue item's `guidelines` and the
+ *   chain's maps (release todo, group, todo; prefixed keys applied,
+ *   utils/aspectChainLevels.ts chainLevels), handed to the send through the
+ *   queue stage's role source (utils/promptRole.ts).
  *
  * {@link liveAspectChoices} gathers them for a send; a level that cannot be
  * read adds nothing (a send never fails over a choice).
@@ -28,6 +35,7 @@
 import type { AspectLevelChoices } from '../utils/aspectGuidelines';
 import { normalizeAspectChoices, overrideLevels, withSectionChoice, type AspectChoiceLevel, type AspectChoices } from '../utils/aspectChoices';
 import type { QueueRoleSource } from '../utils/promptRole';
+import { chainLevels, chainScopeOf, packageTypesLevel, projectPackageTypes, type AlternativeWarning } from '../utils/aspectChainLevels';
 import { resolveRoleGuidelines } from '../utils/roleTypes';
 import { readMachineSection, readQuestSection, writeMachineSection, writeQuestSection } from '../managers/extensionConfigStore';
 import { currentQueueRole, livePromptRole } from './queueRoleContext';
@@ -52,6 +60,10 @@ export interface AspectChoiceDeps {
     runChoices(run?: string): AspectChoices | undefined;
     /** The workspace level's entries (aspect → choice or `remove`). */
     workspaceChoices(): AspectChoices | undefined;
+    /** The listed projects by name (the project listing, cached; undefined while it is not read yet). */
+    listedProjects(): ReadonlyArray<{ name: string; language?: string; type?: string; natures?: readonly string[] }> | undefined;
+    /** A package type's choices (the package-type store, 07_cex6); undefined: the type sends nothing. */
+    packageTypeChoices(type: string): AspectChoices | undefined;
 }
 
 const liveDeps: AspectChoiceDeps = {
@@ -70,6 +82,16 @@ const liveDeps: AspectChoiceDeps = {
         const { liveWorkspaceAspects } = require('./workspaceAspects') as typeof import('./workspaceAspects');
         return liveWorkspaceAspects().choices;
     },
+    listedProjects: () => {
+        /* eslint-disable @typescript-eslint/no-require-imports */
+        const paths = require('../utils/workspacePaths') as typeof import('../utils/workspacePaths');
+        const { peekWorkspaceProjects } = require('./workspaceProjects') as typeof import('./workspaceProjects');
+        /* eslint-enable @typescript-eslint/no-require-imports */
+        const root = paths.WsPaths.wsRoot;
+        return root ? peekWorkspaceProjects(root) : undefined;
+    },
+    // The package-type store comes with 07_cex6; until then no type chooses anything.
+    packageTypeChoices: () => undefined,
 };
 let deps: AspectChoiceDeps = liveDeps;
 
@@ -174,10 +196,37 @@ export interface AspectChoiceContext {
     queued?: QueueRoleSource;
 }
 
+/** The package types of `projects` (full project names) and the names the listing does not know. */
+export function packageTypesOfProjects(projects: readonly string[] | undefined): { types: string[]; missing: string[] } {
+    if (!projects?.length) { return { types: [], missing: [] }; }
+    const listed = attempt(() => deps.listedProjects());
+    if (!listed) { return { types: [], missing: [] }; }
+    const types: string[] = [];
+    const missing: string[] = [];
+    for (const name of projects) {
+        const p = listed.find((x) => x.name === name);
+        if (!p) { missing.push(name); continue; }
+        for (const t of projectPackageTypes(p)) { if (!types.includes(t)) { types.push(t); } }
+    }
+    return { types, missing };
+}
+
+/** The package-types level of `projects` (07_cex5): the union of their types' choices, and the notes (unknown packages, alternatives). */
+export function packageTypeLevel(projects: readonly string[] | undefined): { types: string[]; choices?: AspectChoices; notes: string[]; warnings: AlternativeWarning[] } {
+    const { types, missing } = packageTypesOfProjects(projects);
+    const level = packageTypesLevel(types, (t) => attempt(() => deps.packageTypeChoices(t)));
+    return {
+        types,
+        ...(level.choices ? { choices: level.choices } : {}),
+        notes: missing.map((m) => `package ${m} not found`),
+        warnings: level.warnings,
+    };
+}
+
 /**
- * The levels of a send: workspace, quest default, window, run, role type, role, item and
- * todo. Inside a queue stage the run, item and todo come from its role source;
- * outside, the run is the window's.
+ * The levels of a send: workspace, quest default, window, run, role type, role, process type, package types, item,
+ * release, group and todo. Inside a queue stage the run, the process type, the item and the chain come from its role
+ * source, the package types from its todo's `scope.projects`; outside, the run is the window's.
  */
 export function gatherAspectChoices(ctx: AspectChoiceContext = {}): AspectLevelChoices {
     const levels: AspectLevelChoices = {};
@@ -193,8 +242,16 @@ export function gatherAspectChoices(ctx: AspectChoiceContext = {}): AspectLevelC
     const roles = attempt(() => roleLevelChoices(role));
     put('roleType', roles?.roleType);
     put('role', roles?.role);
-    put('item', ctx.queued?.itemGuidelines);
-    put('todo', ctx.queued?.todoGuidelines);
+    const q = ctx.queued;
+    put('processType', q?.processGuidelines);
+    const scope = chainScopeOf(q?.processType, q?.stage);
+    // A group's or a release's own prompt names no packages: its members do.
+    if (scope === 'todo') { put('packageTypes', attempt(() => packageTypeLevel(q?.todoProjects).choices)); }
+    put('item', q?.itemGuidelines);
+    const chain = chainLevels({ release: q?.releaseGuidelines, group: q?.groupGuidelines, todo: q?.todoGuidelines }, scope);
+    put('release', chain.release);
+    put('group', chain.group);
+    put('todo', chain.todo);
     return levels;
 }
 

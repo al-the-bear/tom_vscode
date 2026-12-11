@@ -365,6 +365,8 @@ export interface PromptQueueAccess {
     updateItemGuidelines?(id: string, guidelines: Record<string, string | string[]> | undefined): boolean;
     /** The guideline aspects `guidelines` are checked against; undefined: only their form is checked. */
     aspectSections?: AspectSectionsReader;
+    /** Alternatives of one aspect that meet in an item's effective choices (07_cex5; both texts are sent); unset: not checked. */
+    guidelineWarnings?(itemId: string): string[];
     /** Set an item's done-notification prompt and / or switch it off ('' removes it); false when the item is finished. */
     updateItemDoneNotification?(id: string, patch: { prompt?: string; disabled?: boolean; quest?: string; run?: string }): boolean;
 
@@ -836,10 +838,20 @@ export async function addQueueItemImpl(access: PromptQueueAccess, input: AddQueu
             ...(workType ? { workType: workType.value, ...(workType.proposal !== undefined ? { workTypeProposal: workType.proposal, workTypeDecidedBy: 'user' } : {}) } : {}),
             ...(processChoice ? { processChoice } : {}),
             ...queuedItemWarning(access, item),
+            ...itemGuidelineWarnings(access, input.guidelines ? item.id : undefined),
         });
     } catch (e) {
         return err((e as Error).message);
     }
+}
+
+/** `{guidelineWarnings}` when the item's guidelines meet another level's choice (07_cex5), else `{}`. */
+function itemGuidelineWarnings(access: { guidelineWarnings?(itemId: string): string[] }, itemId: string | undefined): { guidelineWarnings?: string[] } {
+    if (!itemId || !access.guidelineWarnings) { return {}; }
+    try {
+        const w = access.guidelineWarnings(itemId);
+        return w.length ? { guidelineWarnings: w } : {};
+    } catch { return {}; }
 }
 
 const WORK_TYPE_PIN_DOC = 'The work type pin: a process id or `none`, run instead of the work type the item would look up when it starts (`tomAi_getWorkType`). A TODO / GROUP item takes a todo process, a prompt a queued-prompt process. Refused where no work type is looked up (a walk, the `default` lane, a process item). Your pin of a TODO / GROUP item that differs from its effective work type is a proposal: the user picks.';
@@ -1382,6 +1394,7 @@ export async function updateQueueItemImpl(access: PromptQueueAccess, input: Upda
             ...(updated?.doneNotificationQuest ? { doneNotificationQuest: updated.doneNotificationQuest } : {}),
             ...(updated?.doneNotificationRun ? { doneNotificationRun: updated.doneNotificationRun } : {}),
             ...apiKeyWarning(access, input.queueItemId),
+            ...itemGuidelineWarnings(access, input.guidelines ? input.queueItemId : undefined),
         });
     } catch (e) {
         return err((e as Error).message);

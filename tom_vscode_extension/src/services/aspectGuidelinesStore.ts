@@ -26,6 +26,7 @@ import * as path from 'path';
 import { parse as parseYaml } from 'yaml';
 import {
     ASPECT_FILE,
+    aspectMeetingText,
     assembleAspects,
     buildAspectSection,
     LEGACY_ASPECT_FILE,
@@ -234,6 +235,7 @@ export function aspectsForSend(
         }
     }
     for (const i of resolution.ignored) { problems.push(`${i.level}: "${i.section}" → "${i.option}" names no choice of an aspect; skipped`); }
+    for (const m of resolution.meetings ?? []) { problems.push(`warning: ${aspectMeetingText(m)}`); }
     const assembled = assembleAspects(sections, resolution, resolve);
     return { ...placeAspects(transport, prompt, assembled), assembled, problems };
 }

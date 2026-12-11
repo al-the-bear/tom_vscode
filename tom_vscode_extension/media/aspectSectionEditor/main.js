@@ -69,6 +69,9 @@ function layers() { return data.layers || []; }
  */
 const CONDITION_TERMS = [
   { id: 'todo', label: 'only in todo prompts', term: 'prompt.kind == "todo"' },
+  { id: 'chat', label: 'only in chat panel prompts', term: 'prompt.kind == "chat"' },
+  { id: 'groupStart', label: 'only at a group\'s start', term: 'prompt.stage == "group-start"' },
+  { id: 'groupEnd', label: 'only at a group\'s end', term: 'prompt.stage == "group-end"' },
   { id: 'process', label: 'only while a process runs', term: 'prompt.process != ""' },
   { id: 'direct', label: 'only on the direct API', term: 'prompt.transport == "direct"' },
   { id: 'agentSdk', label: 'only on the Agent SDK', term: 'prompt.transport == "agentSdk"' },
@@ -85,22 +88,38 @@ function withTerm(expr, term, on) {
   if (on) { terms.push(term); }
   return joinTerms(terms);
 }
-/** The role types the expression's role-type term names. */
-function roleTypesIn(expr) {
-  const m = ROLE_TERM.exec(String(expr || ''));
+/** A term naming values of one prompt fact: `prompt.<fact> == "a"` or `(prompt.<fact> == "a" || ...)`. */
+function factTermRe(fact) {
+  return new RegExp('\\(?prompt\\.' + fact + ' == "[^"]*"(?: \\|\\| prompt\\.' + fact + ' == "[^"]*")*\\)?');
+}
+/** The values the expression's term of `fact` names. */
+function factValuesIn(fact, expr) {
+  const m = factTermRe(fact).exec(String(expr || ''));
   if (!m) { return []; }
   const out = [];
-  m[0].replace(/prompt\.roleType == "([^"]*)"/g, function(_, name) { out.push(name); return ''; });
+  m[0].replace(new RegExp('prompt\\.' + fact + ' == "([^"]*)"', 'g'), function(_, name) { out.push(name); return ''; });
   return out;
 }
-/** The expression with its role-type term naming `types` (none: the term goes). */
-function withRoleTypes(expr, types) {
-  const terms = splitTerms(expr).filter(function(t) { return !ROLE_TERM.test(t) || ROLE_TERM.exec(t)[0] !== t; });
-  if (types.length === 1) { terms.push('prompt.roleType == "' + types[0] + '"'); }
-  if (types.length > 1) { terms.push('(' + types.map(function(t) { return 'prompt.roleType == "' + t + '"'; }).join(' || ') + ')'); }
+/** The expression with its term of `fact` naming `values` (none: the term goes). */
+function withFactValues(fact, expr, values) {
+  const re = factTermRe(fact);
+  const terms = splitTerms(expr).filter(function(t) { const m = re.exec(t); return !m || m[0] !== t; });
+  const one = function(v) { return 'prompt.' + fact + ' == "' + v + '"'; };
+  if (values.length === 1) { terms.push(one(values[0])); }
+  if (values.length > 1) { terms.push('(' + values.map(one).join(' || ') + ')'); }
   return joinTerms(terms);
 }
-window.TomConditionTerms = { CONDITION_TERMS: CONDITION_TERMS, withTerm: withTerm, hasTerm: hasTerm, roleTypesIn: roleTypesIn, withRoleTypes: withRoleTypes };
+/** The role types the expression's role-type term names. */
+function roleTypesIn(expr) { return factValuesIn('roleType', expr); }
+/** The expression with its role-type term naming `types` (none: the term goes). */
+function withRoleTypes(expr, types) { return withFactValues('roleType', expr, types); }
+/** The process types a condition can name (`prompt.processType`, 07_cex5). */
+const PROCESS_TYPES = ['release', 'group', 'todo', 'prompt'];
+/** The process types the expression's process-type term names. */
+function processTypesIn(expr) { return factValuesIn('processType', expr); }
+/** The expression with its process-type term naming `types` (none: the term goes). */
+function withProcessTypes(expr, types) { return withFactValues('processType', expr, types); }
+window.TomConditionTerms = { CONDITION_TERMS: CONDITION_TERMS, PROCESS_TYPES: PROCESS_TYPES, withTerm: withTerm, hasTerm: hasTerm, roleTypesIn: roleTypesIn, withRoleTypes: withRoleTypes, processTypesIn: processTypesIn, withProcessTypes: withProcessTypes };
 
 /** Errors of the conditions as the host checked them, by field key. */
 let conditionErrors = {};
@@ -109,6 +128,7 @@ let conditionErrors = {};
 function conditionHtml(key, label, expr, hint) {
   const roleTypes = data.roleTypes || [];
   const picked = roleTypesIn(expr);
+  const pickedProcess = processTypesIn(expr);
   return '<div class="cond" data-cond="' + escapeHtml(key) + '">'
     + '<label class="cond-label">' + escapeHtml(label) + '</label>'
     + '<input type="text" class="cond-input" spellcheck="false" value="' + escapeHtml(expr) + '" placeholder="' + escapeHtml(hint) + '" aria-label="' + escapeHtml(label) + '">'
@@ -120,6 +140,9 @@ function conditionHtml(key, label, expr, hint) {
     + (roleTypes.length ? '<span class="cond-roles">only for role types: ' + roleTypes.map(function(rt) {
       return '<label class="cond-box"><input type="checkbox" data-role-type="' + escapeHtml(rt) + '"' + (picked.indexOf(rt) >= 0 ? ' checked' : '') + '> ' + escapeHtml(rt) + '</label>';
     }).join('') + '</span>' : '')
+    + '<span class="cond-roles">only for process types: ' + PROCESS_TYPES.map(function(pt) {
+      return '<label class="cond-box"><input type="checkbox" data-process-type="' + escapeHtml(pt) + '"' + (pickedProcess.indexOf(pt) >= 0 ? ' checked' : '') + '> ' + escapeHtml(pt) + '</label>';
+    }).join('') + '</span>'
     + '</div></div>';
 }
 function layerOf(base) { return layers().find(function(l) { return l.base === base; }); }
@@ -349,6 +372,14 @@ function wireForm(d) {
       box.addEventListener('change', function() {
         const types = Array.from(block.querySelectorAll('input[data-role-type]')).filter(function(b) { return b.checked; }).map(function(b) { return b.dataset.roleType; });
         set(withRoleTypes(get(), types));
+        vscode.postMessage({ type: 'checkCondition', key: key, expression: get() });
+        render();
+      });
+    });
+    block.querySelectorAll('input[data-process-type]').forEach(function(box) {
+      box.addEventListener('change', function() {
+        const types = Array.from(block.querySelectorAll('input[data-process-type]')).filter(function(b) { return b.checked; }).map(function(b) { return b.dataset.processType; });
+        set(withProcessTypes(get(), types));
         vscode.postMessage({ type: 'checkCondition', key: key, expression: get() });
         render();
       });

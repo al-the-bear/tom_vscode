@@ -37,7 +37,7 @@ import { readGroupPrompts } from '../services/groupPromptStore';
 import { loadSendToChatConfig, saveSendToChatConfig } from '../utils/sendToChatConfig';
 import { WsPaths } from '../utils/workspacePaths';
 import { activeQuestPromptFolder } from '../utils/questPrompts';
-import { liveSectionsReader } from './aspect-guideline-tools';
+import { liveGuidelineWarnings, liveSectionsReader } from './aspect-guideline-tools';
 // The panels, Telegram and the window states are the handlers': tool ports (tools/toolPorts.ts).
 import { toolPort } from './toolPorts';
 import { RENAME_QUEST_TODO_TOOL, RENAME_TODO_PREFIX_TOOL, renameQuestTodoImpl, renameTodoPrefixImpl, TRANSFER_TODOS_TOOL, transferTodosImpl, type RenameQuestTodoInput, type RenameTodoPrefixInput, type TransferTodosInput } from './todo-transfer-tools';
@@ -357,6 +357,7 @@ export const liveQuestTodoDeps: QuestTodoToolsDeps = {
     idRefusal: (id) => questTodo.todoIdRefusal(id),
     rolesDir: () => WsPaths.ai('roles'),
     aspectSections: liveSectionsReader,
+    guidelineWarnings: (questId, todoId) => liveGuidelineWarnings({ questId, todoId }),
     resolvePointer: (questId, todoId) => {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         const { liveTodoResolver } = require('../services/todoResolverLive') as typeof import('../services/todoResolverLive');
@@ -852,6 +853,7 @@ export const livePromptQueueAccess: PromptQueueAccess = {
     },
     rolesDir: () => WsPaths.ai('roles'),
     aspectSections: liveSectionsReader,
+    guidelineWarnings: (itemId) => liveGuidelineWarnings({ itemId }),
     questExists(quest) {
         const folder = WsPaths.ai('quests', quest);
         return !!folder && fs.existsSync(folder) && fs.statSync(folder).isDirectory();

@@ -99,7 +99,7 @@ describe('the workspace aspect level (gsel19)', () => {
     });
 
     test('WOAS-2: the order, per level', () => {
-        assert.deepEqual([...ASPECT_LEVELS], ['sectionDefault', 'workspace', 'questDefault', 'window', 'run', 'roleType', 'role', 'item', 'todo']);
+        assert.deepEqual([...ASPECT_LEVELS], ['sectionDefault', 'workspace', 'questDefault', 'window', 'run', 'roleType', 'role', 'processType', 'packageTypes', 'item', 'release', 'group', 'todo']);
         assert.deepEqual(folders.map((f) => f.rel), ['.', 'ws'], 'the root, then the window\'s workspace folder');
         // The root: mode fancy, tone dry, night removed. The workspace folder: night back on, mode removed.
         put('root/ws/workspace_aspects.md', '@_ai/aspect_guidelines/night/on.md\n');

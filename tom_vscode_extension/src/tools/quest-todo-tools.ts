@@ -60,7 +60,7 @@ import type { QuestTodoStatus } from '../managers/questTodoManager';
 import type { TodoDecision } from '../utils/todoDecisions';
 import { repeatRuleError, type TodoRepeat } from '../utils/todoRepeat';
 import { roleRefusal } from '../utils/roleNames';
-import { GUIDELINES_SCHEMA, guidelinesRefusal, type AspectSectionsReader } from './aspect-guideline-tools';
+import { GUIDELINES_SCHEMA, guidelinesHolderOf, guidelinesRefusal, type AspectSectionsReader } from './aspect-guideline-tools';
 import { normalizeTodoChatVariables, todoChatVariablesError, todoProfileShapeError, type TodoChatVariables } from '../utils/todoRunSettings';
 import { normalizeAspectChoices } from '../utils/aspectChoices';
 import { remindersError, remindRuleError, type TodoReminderEntry } from '../utils/todoRemind';
@@ -205,6 +205,8 @@ export interface QuestTodoToolsDeps {
     rolesDir?(): string | undefined;
     /** The guideline aspects a todo's `guidelines` are checked against (gsel4); undefined: only their form is checked. */
     aspectSections?: AspectSectionsReader;
+    /** Alternatives of one aspect that meet in the todo's effective choices (07_cex5; both texts are sent); unset: not checked. */
+    guidelineWarnings?(questId: string, todoId: string): string[];
     /** Whether this window's configuration has the Anthropic profile `id` (a todo's `profile`: a warning, not a refusal); unset: not checked. */
     profileExists?(id: string): boolean;
     /**
@@ -870,7 +872,7 @@ export function createQuestTodoProblem(deps: QuestTodoToolsDeps, input: CreateQu
     if (!input.todo?.description) { return '`todo.description` is required.'; }
     const releaseModel = releaseModelWriteRefusal(input.todo) ?? releaseModelShapeError(input.todo) ?? normaliseTodoResources(input.todo.resources).error;
     if (releaseModel) { return releaseModel; }
-    const shapeError = validateNoBlocking(input.todo) ?? validateNoLastAnswer(input.todo) ?? validateNoFiledBy(input.todo) ?? validateTodoReferences(input.todo.references) ?? validateBlockedUntil(input.todo.blocked_until) ?? validateRepeat(input.todo.repeat) ?? validateRemind(input.todo as never) ?? roleRefusal(input.todo.role, deps.rolesDir?.()) ?? guidelinesRefusal(input.todo.guidelines, deps.aspectSections) ?? todoProfileShapeError(input.todo.profile) ?? todoChatVariablesError(input.todo.chat_variables) ?? validateOnDone(deps, input.questId, input.todo.on_done);
+    const shapeError = validateNoBlocking(input.todo) ?? validateNoLastAnswer(input.todo) ?? validateNoFiledBy(input.todo) ?? validateTodoReferences(input.todo.references) ?? validateBlockedUntil(input.todo.blocked_until) ?? validateRepeat(input.todo.repeat) ?? validateRemind(input.todo as never) ?? roleRefusal(input.todo.role, deps.rolesDir?.()) ?? guidelinesRefusal(input.todo.guidelines, deps.aspectSections, guidelinesHolderOf(input.todo as never)) ?? todoProfileShapeError(input.todo.profile) ?? todoChatVariablesError(input.todo.chat_variables) ?? validateOnDone(deps, input.questId, input.todo.on_done);
     if (shapeError) { return shapeError; }
     const idRefused = deps.idRefusal?.(String(input.todo.id));
     if (idRefused) { return idRefused; }
@@ -896,6 +898,11 @@ function pointerCreateProblem(deps: QuestTodoToolsDeps, input: CreateQuestTodoIn
         return `Todo "${input.todo.id}" already exists in quest "${input.questId}".`;
     }
     return undefined;
+}
+
+/** The guideline warnings of a todo just written; a failure to compute them is no failure of the write. */
+function safeGuidelineWarnings(deps: QuestTodoToolsDeps, questId: string, todoId: string): string[] {
+    try { return deps.guidelineWarnings?.(questId, todoId) ?? []; } catch { return []; }
 }
 
 export async function createQuestTodoImpl(deps: QuestTodoToolsDeps, input: CreateQuestTodoInput): Promise<string> {
@@ -925,7 +932,8 @@ export async function createQuestTodoImpl(deps: QuestTodoToolsDeps, input: Creat
             status: input.todo.status ?? 'not-started',
         }, input.file);
         deps.onMutate?.();
-        return JSON.stringify({ ok: true, todo: created, ...(warning ? { warning } : {}) });
+        const guidelineWarnings = choices ? safeGuidelineWarnings(deps, input.questId, input.todo.id) : [];
+        return JSON.stringify({ ok: true, todo: created, ...(warning ? { warning } : {}), ...(guidelineWarnings.length ? { guidelineWarnings } : {}) });
     } catch (err) {
         return JSON.stringify({ ok: false, error: (err as Error).message });
     }
@@ -1080,7 +1088,7 @@ export async function updateQuestTodoImpl(deps: QuestTodoToolsDeps, input: Updat
         }
         // Checked before anything is written: a rejected update applies none
         // of its fields.
-        const referencesError = validateNoBlocking(input.updates) ?? validateNoLastAnswer(input.updates) ?? validateNoFiledBy(input.updates) ?? validateTodoReferences(input.updates?.references) ?? validateBlockedUntil(input.updates?.blocked_until) ?? validateRepeat(input.updates?.repeat) ?? validateRemind(input.updates as never) ?? roleRefusal(input.updates?.role, deps.rolesDir?.()) ?? guidelinesRefusal(input.updates?.guidelines, deps.aspectSections) ?? todoProfileShapeError(input.updates?.profile) ?? todoChatVariablesError(input.updates?.chat_variables) ?? validateOnDone(deps, input.questId, input.updates?.on_done);
+        const referencesError = validateNoBlocking(input.updates) ?? validateNoLastAnswer(input.updates) ?? validateNoFiledBy(input.updates) ?? validateTodoReferences(input.updates?.references) ?? validateBlockedUntil(input.updates?.blocked_until) ?? validateRepeat(input.updates?.repeat) ?? validateRemind(input.updates as never) ?? roleRefusal(input.updates?.role, deps.rolesDir?.()) ?? guidelinesRefusal(input.updates?.guidelines, deps.aspectSections, guidelinesHolderOf({ ...(deps.store.findById(input.questId, input.todoId) ?? {}), ...(input.updates ?? {}) } as never)) ?? todoProfileShapeError(input.updates?.profile) ?? todoChatVariablesError(input.updates?.chat_variables) ?? validateOnDone(deps, input.questId, input.updates?.on_done);
         if (referencesError) {
             return JSON.stringify({ ok: false, error: referencesError });
         }
@@ -1113,7 +1121,8 @@ export async function updateQuestTodoImpl(deps: QuestTodoToolsDeps, input: Updat
             joinWarnings(joinWarnings(replacementWarning(before, input.updates ?? {}), unknownProfileWarning(deps, input.updates?.profile)), mappedResourcesWarning(resources.mapped)),
             input.updates?.scope ? await scopeProjectsCheckWarning(deps, input.questId, input.updates.scope) : undefined,
         );
-        return JSON.stringify({ ok: true, todo: updated, ...(warning ? { warning } : {}) });
+        const guidelineWarnings = input.updates?.guidelines ? safeGuidelineWarnings(deps, input.questId, input.todoId) : [];
+        return JSON.stringify({ ok: true, todo: updated, ...(warning ? { warning } : {}), ...(guidelineWarnings.length ? { guidelineWarnings } : {}) });
     } catch (err) {
         return JSON.stringify({ ok: false, error: (err as Error).message });
     }

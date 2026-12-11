@@ -9,7 +9,7 @@
  * The data, as the host sends it (src/services/aspectPickerState.ts):
  *
  *   catalogue = { sections: [{ id, name, label, defaultOption?, options: [name…] }], problems?: [] }
- *   levels    = { questDefault?, window?, run?, roleType?, role?, item?, todo? }
+ *   levels    = { questDefault?, window?, run?, roleType?, role?, processType?, packageTypes?, item?, release?, group?, todo? }
  *               each a map section id → option name or `remove`
  *
  * {@link view} resolves every section over the levels up to the one edited
@@ -22,13 +22,16 @@
 
 (function () {
     /** The levels, the highest (overridden by every other) first. */
-    var LEVELS = ['sectionDefault', 'workspace', 'questDefault', 'window', 'run', 'roleType', 'role', 'item', 'todo'];
+    var LEVELS = ['sectionDefault', 'workspace', 'questDefault', 'window', 'run', 'roleType', 'role', 'processType', 'packageTypes', 'item', 'release', 'group', 'todo'];
     var REMOVE = 'remove';
     /** Where a choice comes from, as the popup says it (grey). */
     var ORIGIN = {
         sectionDefault: 'default', workspace: 'from workspace', questDefault: 'from quest', window: 'from window', run: 'from run',
-        roleType: 'from role type', role: 'from role', item: 'from item', todo: 'from todo',
+        roleType: 'from role type', role: 'from role', processType: 'from process type', packageTypes: 'from package types',
+        item: 'from item', release: 'from release', group: 'from group', todo: 'from todo',
     };
+    /** The levels where a new choice is added to the levels below by default (07_cex5): the release, the group, the todo. */
+    var ADD_BY_DEFAULT = ['release', 'group', 'todo'];
     var POPUP_ID = 'tomAspectPopup';
 
     /**
@@ -377,7 +380,9 @@
         /** @param {AspectViewSection} s */
         function modeOf(s) {
             var e = hereEntry(s);
-            return modes[s.id] || (e && e.kind === 'add' ? 'add' : 'replace');
+            if (modes[s.id]) { return modes[s.id]; }
+            if (e && e.kind !== 'remove') { return e.kind === 'add' ? 'add' : 'replace'; }
+            return ADD_BY_DEFAULT.indexOf(v.level) >= 0 ? 'add' : 'replace';
         }
         var popup = document.createElement('div');
         popup.id = POPUP_ID;

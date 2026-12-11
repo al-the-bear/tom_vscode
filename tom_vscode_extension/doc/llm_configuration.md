@@ -704,7 +704,10 @@ what they hold in memory; the editor says what was rewritten.
 
 **The levels**, each over the ones before it: the aspect's default
 (`aspectDefault` in tomAi_getAspectGuidelines) < workspace < quest default <
-window < run < role type < role < queue item < todo. On each level an aspect is one of
+window < run < role type < role < process type < package types < queue item <
+release < group < todo. Process type and package types are filled
+automatically, release and group from the todo's chain (§ The levels along the
+chain below). On each level an aspect is one of
 these:
 
 - *Don't add*: no entry. A higher level's choice is inherited.
@@ -734,10 +737,55 @@ queue / todo / proceed / timed, from the queue stage's context), `prompt.todo`,
 `prompt.role`, `prompt.roleType`, `prompt.run`, `prompt.process`,
 `prompt.quest`, `prompt.workspace`, `prompt.night` (the effective choices of
 the `night_mode` or `night` aspect), `prompt.stage` (todo / group-member /
-group-start / group-end) — then the chat variables and every
+group-start / group-end), `prompt.processType` (the type of the process
+running the prompt: release / group / todo / prompt, else empty),
+`prompt.packages` (the package types of the todo's packages, comma-joined) —
+then the chat variables and every
 placeholder `${name}` resolves. An expression that cannot be evaluated is
 logged and counts as not holding: the choice is not sent, an invalid
 `remove_when` removes nothing.
+
+**The levels along the chain** (`src/utils/aspectChainLevels.ts`,
+`src/services/aspectChoiceLevels.ts`). Four levels are not set in a picker of
+their own:
+
+- **Process type**: the `guidelines` entry of the top-level process (the
+  bottom of the todo's process stack) for the type of the process running the
+  prompt (`release`, `group`, `todo`, `prompt`). A nested process's own entry
+  applies only for the aspects the processes below it do not name. Without a
+  process the level is empty.
+- **Package types**: the types of the packages in the todo's `scope.projects`,
+  read through the project listing (a package's language and its natures,
+  standard and custom; `git` and `buildkit` say nothing about its kind). A todo
+  on several packages gets the union of their types' choices, each choice
+  once. A package the listing does not know adds nothing. A group's or a
+  release's own prompt has no package level. The choices per type come from
+  the package-type store (`_ai/aspect_guidelines/package_types/`).
+- **Release** and **group**: the `guidelines` maps of the release todo in the
+  todo's chain (the nearest group with `group_kind: release` up the chain,
+  found through the derived membership and pointers, in any quest) and of the
+  group whose walk or loop sends the todo — a GROUP item, a group's start or
+  end item, a group process's loop. A release todo sets the levels below it
+  with the keys `group:<aspect>` and `todo:<aspect>`, a group with
+  `todo:<aspect>`; such an entry applies at that level before the level's own
+  entry (`docs: +long` on the group adds to the release's `group:docs: brief`).
+  A todo's prompt gets release, group and todo; a group-level prompt (its
+  start, its end, a group process's own step) release and group; a
+  release-level prompt the release's only.
+
+The todo panel's picker and the tools write `+choice` by default at the
+release, group and todo levels, so the sum of the levels is the normal case
+and a plain choice is a deliberate override. When an automatic or chain level
+adds a choice beside another level's choice of the same aspect, both texts are
+sent and a warning names them (`aspect commit: per-group (group) meets none
+(processType); both texts are sent`): in the send's log, in
+`tomAi_getAspectGuidelines` (`warnings`) and in the setting tools' answers
+(`guidelineWarnings`).
+
+**`guidelines_text`** of the release todo, the group and the todo is sent after
+the aspect guidelines, joined in that order by an empty line, for the levels
+the prompt's scope gets; a group's start prompt carries its group's text in
+its own prompt already.
 
 An entry with no choice the aspect has is skipped (a partly unknown one keeps
 the known choices), and the level

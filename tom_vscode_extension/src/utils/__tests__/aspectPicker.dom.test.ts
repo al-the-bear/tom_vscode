@@ -381,7 +381,7 @@ describe('guideline picker: the todo panel', () => {
         assert.equal(popup.getAttribute('data-level'), 'todo');
         assert.deepEqual([...popup.querySelectorAll('.tom-aspect-section > .tom-aspect-origin')].map((e: Win) => e.textContent), ['from run', '\u2713 here']);
         popup.querySelector('.tom-aspect-option[data-section="answer"][data-choice="brief"]').click();
-        assert.deepEqual(posted.filter((m) => m.type === 'aspectChoose'), [{ type: 'aspectChoose', level: 'todo', questId: 'q2', todoId: 'a1', section: 'answer', value: 'brief' }]);
+        assert.deepEqual(JSON.parse(JSON.stringify(posted.filter((m) => m.type === 'aspectChoose'))), [{ type: 'aspectChoose', level: 'todo', questId: 'q2', todoId: 'a1', section: 'answer', value: ['+brief'] }], 'the todo level adds by default (07_cex5)');
 
         // The host's answer redraws the row; a role change does too (the role's choices count).
         w.qtHandleMessage({ type: 'qtAspectChanged', todoId: 'a1', guidelines: { answer: 'brief' } });

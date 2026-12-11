@@ -32,10 +32,22 @@ import { loopFinished, openMembers, type LoopProgress } from '../utils/processLo
 import { pushNestedLevel } from '../utils/processStack';
 import type { GroupWalkOrder, WalkMember } from '../utils/todoWalkOrder';
 import type { TodoProcessEntry } from '../utils/todoReleaseModel';
+import { guidelineProcessTypeOf, processTypeLevel } from '../utils/aspectChainLevels';
+import type { AspectChoiceValue } from '../utils/aspectGuidelines';
+import type { GuidelineProcessType } from '../utils/processSettings';
 import {
     entryOf, entryStack, entryWith, openChildren, failedChildren, processItemRefusal, processTodoOf, runBusyBy, withEntry, withoutEntry,
     type EntryMove, type ProcessChild, type ProcessHold, type ProcessItemTodo, type ProcessMover, type ProcessProgress, type QueuedProcess,
 } from '../utils/processItem';
+
+/** The process-type level and the chain of a process prompt (07_cex5, {@link QueuedProcessService.guidelineContext}). */
+export interface ProcessGuidelineContext {
+    processType: GuidelineProcessType;
+    guidelines?: Record<string, AspectChoiceValue>;
+    /** The group and the todo the running level works on, `<quest>/<id>`. */
+    groupRef?: string;
+    todoRef?: string;
+}
 
 /** What a deputy reads at a decision (07_cex4, utils/processDeputy.ts). */
 export interface DeputyContext {
@@ -135,6 +147,41 @@ export class QueuedProcessService {
         const [q, id] = processTodoOf(item.process, quest);
         const record = this.ports.readTodo(q, id);
         return record ? { record, entry: entryOf(record.entries, item.process.id) } : undefined;
+    }
+
+    /**
+     * The process-type level of the prompts `item` sends (07_cex5, utils/aspectChainLevels.ts processTypeLevel): the
+     * type of the process running at the top of its stack, the stack's `guidelines` entries for that type (the bottom,
+     * top-level process's first), and the group and the todo the running level works on (`<quest>/<id>`: a loop
+     * member's from its level's inputs, the item's own todo for the bottom level). Undefined when it runs no process.
+     */
+    guidelineContext(item: ProcessQueueItem, quest: string): ProcessGuidelineContext | undefined {
+        const todo = this._todo(item, quest);
+        return todo ? this._guidelineContextOf(todo.entry, `${todo.record.quest}/${todo.record.id}`) : undefined;
+    }
+
+    /** The same for the process `process` on the todo `quest`/`todoId` (a Proceed prompt of that todo's process). */
+    guidelineContextOfTodo(quest: string, todoId: string, process: string): ProcessGuidelineContext | undefined {
+        const record = this.ports.readTodo(quest, todoId);
+        return record ? this._guidelineContextOf(entryOf(record.entries, process), `${record.quest}/${record.id}`) : undefined;
+    }
+
+    private _guidelineContextOf(entry: TodoProcessEntry | undefined, ownRef: string): ProcessGuidelineContext | undefined {
+        const stack = entryStack(entry);
+        if (!stack?.levels.length) { return undefined; }
+        const defs = stack.levels.map((l) => this.ports.definition(l.process));
+        const types = defs.map((d) => guidelineProcessTypeOf(inputKindOf(d)));
+        const processType = types[types.length - 1];
+        const guidelines = processTypeLevel(defs.map((d) => ({ guidelines: d?.guidelines })), processType);
+        let groupRef: string | undefined;
+        let todoRef: string | undefined;
+        for (let i = stack.levels.length - 1; i >= 0; i--) {
+            const type = types[i];
+            if (type !== 'group' && type !== 'todo') { continue; }
+            const ref = stack.levels[i].inputs?.[type] ?? (i === 0 ? ownRef : undefined);
+            if (type === 'group') { groupRef ??= ref; } else { todoRef ??= ref; }
+        }
+        return { processType, ...(guidelines ? { guidelines } : {}), ...(groupRef ? { groupRef } : {}), ...(todoRef ? { todoRef } : {}) };
     }
 
     /** The runner's key of the position the item's process is at now (07_cex4: a deputy's question still current). */
