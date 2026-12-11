@@ -317,13 +317,6 @@ export function followUpTodo(input: { groupId: string; findings: readonly Review
     };
 }
 
-/** Where the round-limit event goes: the release's lane as its release master, else the quest's quest master. */
-export function limitEventTarget(quest: string, release: { product: string; version: string } | undefined, releaseRun: (product: string, version: string) => string): { quest: string; run: string; role: string } {
-    return release
-        ? { quest, run: releaseRun(release.product, release.version), role: 'release_master' }
-        : { quest, run: 'quest-master', role: 'quest_master' };
-}
-
 /** The round-limit event's text. */
 export function limitEventText(groupId: string, quest: string, reason: string, deputyDelayMinutes: number): string {
     return [

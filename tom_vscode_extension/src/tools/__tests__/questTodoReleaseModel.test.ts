@@ -229,13 +229,20 @@ describe('the todo tools with the release model', () => {
     test('TRM-6: a write raises the todo\'s events', async () => {
         const sent: string[] = [];
         const routed: string[] = [];
-        setTodoEventPorts({ currentRun: () => 'default', unblock: () => undefined, send: (q, r, t) => { sent.push(`${q}/${r}: ${t.split('\n')[0]}`); }, routeFailed: (q, t) => { routed.push(`${q}/${t.id}`); }, log: () => undefined });
+        setTodoEventPorts({
+            currentRun: () => 'default', unblock: () => undefined, send: (q, r, t) => { sent.push(`${q}/${r}: ${t.split('\n')[0]}`); },
+            route: (q, id) => { routed.push(`${q}/${id}`); return [{ quest: q, run: 'quest-master', role: 'quest_master', category: 'quest-master' }]; },
+            sendEvent: (t, text) => { sent.push(`${t.quest}/${t.run}: ${text.split('\n')[2]}`); }, log: () => undefined,
+        });
         questTodo.setTodoEventHook((q, before, after) => { raiseTodoEvents(q, before, after); });
         try {
             assert.equal((await create('tom_uam', { id: 'ev1', description: 'x', on_event: [{ when: 'status', to: 'failed', instructions: 'Replan ev1.' }] })).ok, true);
             assert.equal((await update('tom_uam', 'ev1', { status: 'failed' })).ok, true);
-            assert.deepEqual(routed, ['tom_uam/ev1']);
-            assert.deepEqual(sent, ['tom_uam/default: An event of the todo `tom_uam/ev1` was raised (status not-started → failed).']);
+            assert.deepEqual(routed, ['tom_uam/ev1', 'tom_uam/ev1'], 'the failure and the event naming no target');
+            assert.deepEqual(sent, [
+                'tom_uam/quest-master: An event of the todo `tom_uam/ev1` was raised (status not-started → failed).',
+                'tom_uam/quest-master: An event of the todo `tom_uam/ev1` was raised (status not-started → failed).',
+            ], 'both routed: no release, the quest master');
         } finally {
             questTodo.setTodoEventHook(undefined);
             setTodoEventPorts(undefined);

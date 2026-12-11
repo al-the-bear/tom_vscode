@@ -1,9 +1,13 @@
 /**
- * Carries out a todo's raised events (utils/todoEvents.ts) and routes the failure event: the writes and sends go
- * through ports the activation installs (handlers/todoOnDoneLive.ts), so this module runs without VS Code in tests.
+ * Carries out a todo's raised events (utils/todoEvents.ts) and routes them: an event that names its own quest and run
+ * is queued there; one that names no target, and the failure event, go where the release routing sends them
+ * (utils/releaseEventRouting.ts) — an event item for the `release_master` of the todo's release, else the quest
+ * master. The writes and sends go through ports the activation installs (handlers/todoOnDoneLive.ts), so this module
+ * runs without VS Code in tests.
  */
 
-import { failedTransition, planTodoEvents, raisedEvents, type EventPlan, type EventTodo } from '../utils/todoEvents';
+import { failedEventText, failedTransition, planTodoEvents, raisedEvents, type EventPlan, type EventTodo } from '../utils/todoEvents';
+import { routedEventText, type RouteTarget } from '../utils/releaseEventRouting';
 
 export interface TodoEventPorts {
     /** The run a write happens in (the walk's item, else the window's). */
@@ -12,11 +16,13 @@ export interface TodoEventPorts {
     unblock(quest: string, id: string): void;
     /** Queue `text` next in `quest` / `run` (this window's queue, or the quest's inbox). */
     send(quest: string, run: string, text: string): void | Promise<void>;
+    /** Where an event about `quest`/`id` goes (utils/releaseEventRouting.ts `routeEvent`). */
+    route(quest: string, id: string): RouteTarget[];
     /**
-     * Route the failure event of `quest`/`todo`: to the release's `release_master` once the release routing exists
-     * (release_cycles 02b_rcy6), to the quest's user until then.
+     * An event item for `target` (at the front of its lane; through the quest's inbox when no window of its quest is
+     * open); events of one release waiting for one run are joined into one item.
      */
-    routeFailed(quest: string, todo: EventTodo): void;
+    sendEvent(target: RouteTarget, text: string, data: Record<string, unknown>): void | Promise<void>;
     log(line: string): void;
 }
 
@@ -24,12 +30,26 @@ let ports: TodoEventPorts | undefined;
 
 export function setTodoEventPorts(p: TodoEventPorts | undefined): void { ports = p; }
 
+/** Route the event `text` about `quest`/`todo` and send it to each target; answers the targets. */
+function sendRouted(p: TodoEventPorts, quest: string, todo: EventTodo, text: string, what: string): RouteTarget[] {
+    const targets = p.route(quest, todo.id);
+    for (const t of targets) {
+        const data = { todo: `${quest}/${todo.id}`, event: what, category: t.category, ...(t.release ? { release: t.release } : {}) };
+        void Promise.resolve(p.sendEvent(t, routedEventText(t, text), data))
+            .catch((e) => p.log(`[events] the event of ${quest}/${todo.id} to ${t.quest}/${t.run} failed: ${(e as Error).message}`));
+    }
+    p.log(`[events] ${quest}/${todo.id} ${what}: to ${targets.map((t) => `${t.quest}/${t.run}`).join(', ')}`);
+    return targets;
+}
+
 /** Raise the events a write from `before` to `after` raises, and route a failure; answers the plan (for tests). */
 export function raiseTodoEvents(quest: string, before: EventTodo, after: EventTodo): EventPlan | undefined {
     if (!ports) { return undefined; }
     const p = ports;
     if (failedTransition(before, after)) {
-        try { p.routeFailed(quest, after); } catch (e) { p.log(`[events] routing the failure of ${quest}/${after.id} failed: ${(e as Error).message}`); }
+        try { sendRouted(p, quest, after, failedEventText(quest, after, before.status), 'failed'); } catch (e) {
+            p.log(`[events] routing the failure of ${quest}/${after.id} failed: ${(e as Error).message}`);
+        }
     }
     const raised = raisedEvents(before, after);
     if (!raised.length) { return undefined; }
@@ -38,7 +58,12 @@ export function raiseTodoEvents(quest: string, before: EventTodo, after: EventTo
         try { p.unblock(q, id); } catch (e) { p.log(`[events] unblock ${q}/${id} failed: ${(e as Error).message}`); }
     }
     for (const s of plan.sends) {
-        void Promise.resolve(p.send(s.quest, s.run, s.text)).catch((e) => p.log(`[events] send to ${s.quest}/${s.run} failed: ${(e as Error).message}`));
+        if (s.run === undefined) {
+            try { sendRouted(p, s.quest, after, s.text, 'event'); } catch (e) { p.log(`[events] routing an event of ${quest}/${after.id} failed: ${(e as Error).message}`); }
+            continue;
+        }
+        const run = s.run;
+        void Promise.resolve(p.send(s.quest, run, s.text)).catch((e) => p.log(`[events] send to ${s.quest}/${run} failed: ${(e as Error).message}`));
     }
     for (const n of plan.notes) { p.log(`[events] ${n}`); }
     p.log(`[events] ${quest}/${after.id}: ${raised.length} event(s) raised`);

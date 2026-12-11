@@ -79,18 +79,20 @@ function world(todos: Record<string, Rec[]>, opts: { branches?: Array<{ reposito
         commits: async (repo, from, to, paths) => { void from; void to; void paths; return commits[repo] ?? []; },
         branches: () => opts.branches ?? [],
         resourcesByRepository: async () => ({ 'tom_ai/vscode': ['git://h/o/vscode#tom_vscode_extension/'] }),
-        sendEvent: (quest, run, role, text) => { w.events.push([quest, run, role, text]); },
+        sendEvent: (t, text) => { w.events.push([t.quest, t.run, t.role, text]); },
+        // As the release routing (utils/releaseEventRouting.ts) answers for these fixtures: the release run, else the quest master.
+        route: (quest, id) => {
+            const r = releaseOf(quest, id)?.record as { release?: string } | undefined;
+            const m = r?.release ? /^(.+)@(\d+)\.(\d+)\.(\d+)$/.exec(r.release) : null;
+            return m
+                ? [{ quest, run: `rel-${m[1]}-${m[2]}_${m[3]}_${m[4]}`, role: 'release_master', category: 'release-master', release: r!.release }]
+                : [{ quest, run: 'quest-master', role: 'quest_master', category: 'quest-master' }];
+        },
         branchLog: (_q, id, _run, detail) => { w.branchLog.push(`${id}: ${detail}`); },
         notify: () => undefined, log: () => undefined,
         now: () => w.now.at,
         deputyDelayMinutes: () => opts.delay ?? 15,
         queueAfter: (_q, _run, items) => { w.queued.push(...items); },
-        releaseKeyOf: (quest, id) => {
-            const r = releaseOf(quest, id)?.record as { release?: string } | undefined;
-            const m = r?.release ? /^(.+)@(.+)$/.exec(r.release) : null;
-            return m ? { product: m[1], version: m[2] } : undefined;
-        },
-        releaseRun: (p, v) => `rel-${p}-${v.replace(/\./g, '_')}`,
     };
     return w;
 }

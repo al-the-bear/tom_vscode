@@ -17,8 +17,9 @@
  * - {@link mergeReviewCheck}: the merge's predicate (services/branches.ts `setMergeReviewCheck`).
  */
 
+import type { RouteTarget } from '../utils/releaseEventRouting';
 import {
-    REVIEW_CHECKS, followUpTodo, lastVerdict, limitChoiceRefusal, limitDecision, limitEventTarget, limitEventText, limitReached, numberFindings,
+    REVIEW_CHECKS, followUpTodo, lastVerdict, limitChoiceRefusal, limitDecision, limitEventText, limitReached, numberFindings,
     openFindings, planRework, reviewFileText, verdictProblem,
     type LimitChoice, type ReviewCheckResult, type ReviewFinding, type ReviewRange, type ReviewRound, type ReviewState, type ReviewVerdict,
 } from '../utils/reviewRecords';
@@ -47,7 +48,10 @@ export interface ReviewToolPorts extends ReviewPorts {
     resourcesByRepository?(quest: string, id: string): Promise<Record<string, string[]>>;
     /** How the run runs now: its process and the commit aspect in effect. */
     howRan?(run: string): { process?: string; commit?: string };
-    sendEvent(quest: string, run: string, role: string, text: string): void;
+    /** Where an event about the unit goes (utils/releaseEventRouting.ts `routeEvent`): its release master, else the quest master. */
+    route(quest: string, id: string): RouteTarget[];
+    /** An event item for `target` (joined to a waiting event of the same release in that run). */
+    sendEvent(target: RouteTarget, text: string): void;
     /** Record a verdict in the branch registry's log for the unit's branches (the review state a merge checks). */
     branchLog?(quest: string, id: string, run: string, detail: string): void;
     notify(text: string): void;
@@ -57,9 +61,6 @@ export interface ReviewToolPorts extends ReviewPorts {
     deputyDelayMinutes(quest: string, run: string): number;
     /** Queue items after a single todo's item (its rework and next review). */
     queueAfter?(quest: string, run: string, items: Array<{ text: string; role?: string; review?: boolean }>): void;
-    /** The release (`product`, `version`) a todo belongs to, from its release todo's `release` key. */
-    releaseKeyOf?(quest: string, id: string): { product: string; version: string } | undefined;
-    releaseRun?(product: string, version: string): string;
 }
 
 /** A unit: a group or a single todo, found. */
@@ -280,9 +281,8 @@ export async function recordReview(ports: ReviewToolPorts, input: RecordReviewIn
 /** File the limit decision on the group and send the event item to the release master (else the quest master). */
 function raiseLimit(ports: ReviewToolPorts, quest: string, unitId: string, run: string, reason: string): void {
     ports.update(quest, unitId, { status: 'decision-needed', decisions: [limitDecision(unitId, reason)] });
-    const release = ports.releaseKeyOf?.(quest, unitId);
-    const target = limitEventTarget(quest, release, ports.releaseRun ?? ((p, v) => `rel-${p}-${v.replace(/\./g, '_')}`));
-    ports.sendEvent(target.quest, target.run, target.role, limitEventText(unitId, quest, reason, ports.deputyDelayMinutes(quest, run)));
+    const text = limitEventText(unitId, quest, reason, ports.deputyDelayMinutes(quest, run));
+    for (const target of ports.route(quest, unitId)) { ports.sendEvent(target, text); }
 }
 
 /** What `tomAi_resolveReviewLimit` takes: the group, and a deputy's choice (the user's is read from the group's decision). */

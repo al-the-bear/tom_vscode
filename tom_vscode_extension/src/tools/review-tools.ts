@@ -123,15 +123,14 @@ export function liveReviewToolPorts(): ReviewToolPorts {
             const process = processSettingsRuntime.active(run)[0]?.process;
             return process ? { process } : {};
         },
-        sendEvent: (quest, run, role, text) => {
-            const { PromptQueueManager } = require('../managers/promptQueueManager') as typeof import('../managers/promptQueueManager');
-            const own = WsPaths.getWorkspaceQuestId();
-            if (quest === own) {
-                void PromptQueueManager.instance.enqueue({ originalText: text, run, runIsExplicit: true, role, initialStatus: 'pending', automatic: true } as never);
-            } else {
-                const { postInboxItem } = require('./send-to-quest-tools') as typeof import('./send-to-quest-tools');
-                void Promise.resolve((postInboxItem as unknown as (q: string, item: Record<string, unknown>) => unknown)(quest, { text, run, role }));
-            }
+        // The release routing (release_cycles 02b_rcy6): the release's release master, else the quest master, as an
+        // event item (an inbox item when no window of its quest is open here).
+        route: (quest, id) => (require('../services/todoResolverLive') as typeof import('../services/todoResolverLive')).liveRouteEvent(quest, id),
+        sendEvent: (target, text) => {
+            const messages = (require('./agentMessagesLive') as typeof import('./agentMessagesLive')).liveAgentMessages();
+            if (!messages) { throw new Error('the agent messages are not running in this window'); }
+            const data = { event: 'review-limit', category: target.category, ...(target.release ? { release: target.release } : {}) };
+            void messages.delivery.sendEvent({ quest: target.quest, run: target.run }, text, { data, ...(target.release ? { release: target.release } : {}) });
         },
         notify: (text) => {
             try { void (require('./chat-enhancement-tools') as typeof import('./chat-enhancement-tools')).notifyUserLive({ message: text, channel: 'vscode' } as never); } catch { /* no window */ }
@@ -162,12 +161,6 @@ export function liveReviewToolPorts(): ReviewToolPorts {
                 } as never);
             }
         },
-        releaseKeyOf: (quest, id) => {
-            const rel = base.releaseOf(quest, id)?.record as { release?: unknown } | undefined;
-            const m = typeof rel?.release === 'string' ? /^(.+)@(\d+\.\d+\.\d+.*)$/.exec(rel.release) : null;
-            return m ? { product: m[1], version: m[2] } : undefined;
-        },
-        releaseRun: (product, version) => (require('../utils/processRuns') as typeof import('../utils/processRuns')).releaseRunName(product, version),
         resourcesByRepository: async (quest, id) => {
             const out: Record<string, string[]> = {};
             for (const resource of await resourcesOf(quest, id)) {

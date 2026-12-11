@@ -123,7 +123,7 @@ export function subprocessSuggestedDraft(suggestions: ReadonlyArray<{ process: s
 /** Why a todo is the user's: `decision-needed`, a user action, or neither. */
 export function userTodoReason(todo: { status?: unknown; user_action?: unknown }): 'decision-needed' | 'failed' | 'user action' | undefined {
     if (todo.status === 'decision-needed') { return 'decision-needed'; }
-    // The failure event's routing until the release's release_master gets it (release_cycles 02b_rcy6): the user.
+    // A failed todo is the user's too; the failure event itself goes to the release's release_master (release_cycles 02b_rcy6).
     if (todo.status === 'failed') { return 'failed'; }
     if (todo.user_action === true) { return 'user action'; }
     return undefined;

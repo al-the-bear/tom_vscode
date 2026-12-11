@@ -5,9 +5,10 @@
  *   EV-1 the triggers of a write: a status change, a flow status change per process, each added member
  *   EV-2 which events a write raises: `when`, narrowed by `from` / `to` and `flow`
  *   EV-3 the plan: unblock (the on_done targets), notify (the filed-by quest and run), dependency_update and
- *        instructions sent (to the event's quest / run, else the todo's quest and the write's run)
- *   EV-4 the runner: a write to `failed` routes the failure; the raised events' writes and sends go through the ports;
- *        nothing without ports
+ *        instructions sent (to the event's quest / run; naming only a quest, that quest and the write's run; naming
+ *        neither, left to the release routing)
+ *   EV-4 the runner: a write to `failed` routes the failure, an event naming no target is routed too (an event item for
+ *        each target), one naming its run is sent there; nothing without ports
  */
 
 import test, { describe } from 'node:test';
@@ -69,19 +70,28 @@ describe('todo events', () => {
         const log: string[] = [];
         const sent: string[] = [];
         const unblocked: string[] = [];
-        const routed: string[] = [];
+        const events: Array<[string, string]> = [];
         setTodoEventPorts({
             currentRun: () => 'walk', unblock: (q, id) => { unblocked.push(`${q}/${id}`); },
-            send: (q, r) => { sent.push(`${q}/${r}`); }, routeFailed: (q, t) => { routed.push(`${q}/${t.id}`); }, log: (l) => { log.push(l); },
+            send: (q, r) => { sent.push(`${q}/${r}`); },
+            route: (q) => [{ quest: q, run: 'rel-tom_uam-1_2_0', role: 'release_master', category: 'release-master', release: 'tom_uam@1.2.0' }],
+            sendEvent: (t, text, data) => { events.push([`${t.quest}/${t.run}`, `${String(data.event)}: ${text.split('\n')[0]}`]); },
+            log: (l) => { log.push(l); },
         });
         try {
-            const on_event = [{ when: 'status' as const, to: 'failed', action: ['unblock' as const], instructions: 'Replan it.' }];
+            const on_event = [
+                { when: 'status' as const, to: 'failed', action: ['unblock' as const], instructions: 'Replan it.' },
+                { when: 'status' as const, to: 'failed', instructions: 'Tell the run.', run: 'walk2' },
+            ];
             const plan = raiseTodoEvents('tom_uam', { ...base, on_event }, { ...base, on_event, status: 'failed' });
-            assert.deepEqual(routed, ['tom_uam/w1'], 'the failure is routed');
+            assert.deepEqual(events, [
+                ['tom_uam/rel-tom_uam-1_2_0', 'failed: **Event for the release master of tom_uam@1.2.0** (run `rel-tom_uam-1_2_0`).'],
+                ['tom_uam/rel-tom_uam-1_2_0', 'event: **Event for the release master of tom_uam@1.2.0** (run `rel-tom_uam-1_2_0`).'],
+            ], 'the failure and the event naming no target: routed');
             assert.deepEqual(unblocked, ['tom_uam/b', 'tom_core/c']);
-            assert.deepEqual(sent, ['tom_uam/walk'], 'instructions to the todo\'s quest and the write\'s run');
-            assert.equal(plan?.sends.length, 1);
-            assert.ok(log.some((l) => /1 event\(s\) raised/.test(l)));
+            assert.deepEqual(sent, ['tom_uam/walk2'], 'an event naming its run goes there');
+            assert.equal(plan?.sends.length, 2);
+            assert.ok(log.some((l) => /2 event\(s\) raised/.test(l)));
         } finally { setTodoEventPorts(undefined); }
     });
 });

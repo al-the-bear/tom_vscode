@@ -8,14 +8,14 @@
  *         after them and before a merge todo; a process step standing in gets the rework only
  *   RVR-4 the limit's choices: the user any; a deputy after the delay, Another round once, never Accept, not with
  *         "wait for me"
- *   RVR-5 the review file, the follow-up todo, the limit event's target and text
+ *   RVR-5 the review file, the follow-up todo, the limit event's text
  */
 
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-    failedRounds, followUpTodo, lastVerdict, limitChoiceRefusal, limitEventTarget, limitEventText, limitReached, numberFindings, openFindings,
+    failedRounds, followUpTodo, lastVerdict, limitChoiceRefusal, limitEventText, limitReached, numberFindings, openFindings,
     parseReviewState, planRework, reviewFileText, reviewStateText, verdictProblem, type ReviewFinding, type ReviewState,
 } from '../reviewRecords.js';
 
@@ -104,9 +104,6 @@ describe('the review records', () => {
         const fu = followUpTodo({ groupId: 'g_alas-group', findings: [A], dateCode: 'alkk', kind: 'advisory' });
         assert.deepEqual([fu.id, fu.priority, fu.tags], ['fu_alkk-review-group', 'low', ['review-follow-up']]);
         assert.equal(followUpTodo({ groupId: 'g', findings: [B], dateCode: 'alkk', kind: 'accepted' }).priority, 'medium');
-        const run = (p: string, v: string) => `rel-${p}-${v.replace(/\./g, '_')}`;
-        assert.deepEqual(limitEventTarget('q', { product: 'app', version: '1.2.0' }, run), { quest: 'q', run: 'rel-app-1_2_0', role: 'release_master' });
-        assert.deepEqual(limitEventTarget('q', undefined, run), { quest: 'q', run: 'quest-master', role: 'quest_master' });
         assert.match(limitEventText('g', 'q', '3 review rounds failed', 15), /within 15 minutes[\s\S]*tomAi_resolveReviewLimit[\s\S]*never Accept as it is/);
     });
 });

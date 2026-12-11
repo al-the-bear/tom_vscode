@@ -15,6 +15,8 @@ import { PromptQueueManager } from '../managers/promptQueueManager';
 import { ProcessStateStore } from '../managers/processStateStore';
 import { liveQuestSendAccess } from '../tools/chat-enhancement-tools';
 import { postInboxItem } from '../tools/send-to-quest-tools';
+import { liveAgentMessages } from '../tools/agentMessagesLive';
+import { liveRouteEvent } from '../services/todoResolverLive';
 import { logQueue } from '../utils/queueLogger';
 import { todayLocalDate } from '../utils/todoDates';
 import { loadSendToChatConfig } from '../utils/sendToChatConfig';
@@ -124,9 +126,14 @@ function installTodoEvents(): void {
                 from: { quest: windowQuest() ?? 'default', run: 'default', windowId: me.windowId, host: me.host || os.hostname(), sentAt: new Date().toISOString() },
             });
         },
-        // The user notification is emitted by the todo writer itself (userTodoDraft: `failed`); the release's
-        // release_master takes it over with the release routing (release_cycles 02b_rcy6).
-        routeFailed: (quest, todo) => logQueue(`[events] ${quest}/${todo.id} failed: the user is notified (no release routing yet)`),
+        // The release routing (release_cycles 02b_rcy6): the release's release_master, else the quest master. The
+        // user notification of a failure is emitted by the todo writer itself (userTodoDraft: `failed`).
+        route: (quest, id) => liveRouteEvent(quest, id),
+        sendEvent: async (target, text, data) => {
+            const messages = liveAgentMessages();
+            if (!messages) { throw new Error('the agent messages are not running in this window'); }
+            await messages.delivery.sendEvent({ quest: target.quest, run: target.run }, text, { data, ...(target.release ? { release: target.release } : {}) });
+        },
         log: (line) => logQueue(line),
     });
     questTodo.setTodoEventHook((quest, before, after) => { raiseTodoEvents(quest, before, after); });

@@ -11,11 +11,12 @@
  * An event's actions: `unblock` sets the todo's `on_done.todos` free (as `on_done` does); `notify` sends the event
  * to the quest and run in `filed_by`; `dependency_update` asks for the dependency update of the `PRM` the todo's
  * `source` names (its runner comes with the dependency sync; until then it is sent as a prompt);
- * `instructions` are sent to `quest` / `run` (default the todo's quest and the run of the write).
+ * `instructions` are sent to `quest` / `run`. An event that names neither goes where the release routing sends it
+ * (utils/releaseEventRouting.ts, release_cycles 02b_rcy6): the `release_master` of the todo's release, else the quest
+ * master; one that names only its quest, to that quest and the run of the write.
  *
- * Separately, a todo that **becomes `failed`** raises the failure event ({@link failedTransition}), which the
- * routing sends to the release's `release_master` once that exists (release_cycles 02b_rcy6) and to the quest's
- * user until then.
+ * Separately, a todo that **becomes `failed`** raises the failure event ({@link failedTransition}), routed the same
+ * way ({@link failedEventText}); the user is notified by the todo writer itself.
  *
  * Pure; the runner is services/todoEventRunner.ts. Tested in `__tests__/todoEvents.test.ts`.
  */
@@ -105,11 +106,23 @@ export function eventPrompt(quest: string, todo: EventTodo, raised: RaisedEvent,
     ].join('\n');
 }
 
-/** A prompt queued at a quest and run, next in its queue. */
+/** A prompt queued at a quest and run, next in its queue; without `run` the release routing picks the target. */
 export interface EventSend {
     quest: string;
-    run: string;
+    run?: string;
     text: string;
+}
+
+/** Where an event without a target of its own goes: `undefined` — the release routing decides. */
+function eventTarget(event: { quest?: string; run?: string }, quest: string, run: string): { quest: string; run?: string } {
+    if (!event.quest && !event.run) { return { quest }; }
+    return { quest: event.quest || quest, run: event.run || run };
+}
+
+/** The failure event's text: the todo failed. */
+export function failedEventText(quest: string, todo: EventTodo, from?: string): string {
+    return eventPrompt(quest, todo, { event: { when: 'status' }, trigger: { kind: 'status', from, to: 'failed' } },
+        'The todo failed. Look at why, and decide how its release (or the quest) goes on: replan it, file what it needs, or stop what waits for it.');
 }
 
 /** What carrying out the raised events writes and sends. */
@@ -141,12 +154,12 @@ export function planTodoEvents(quest: string, run: string, todo: EventTodo, rais
         }
         if (actions.includes('dependency_update')) {
             plan.sends.push({
-                quest: r.event.quest || quest, run: r.event.run || run,
+                ...eventTarget(r.event, quest, run),
                 text: eventPrompt(quest, todo, r, `Run the dependency update for the PRM this todo's \`source\` names${todo.source ? ` (\`${todo.source}\`)` : ' (the todo names no `source`: report that)'}.`),
             });
         }
         if (r.event.instructions?.trim()) {
-            plan.sends.push({ quest: r.event.quest || quest, run: r.event.run || run, text: eventPrompt(quest, todo, r, r.event.instructions) });
+            plan.sends.push({ ...eventTarget(r.event, quest, run), text: eventPrompt(quest, todo, r, r.event.instructions) });
         }
     }
     return plan;
