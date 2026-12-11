@@ -18,7 +18,9 @@
  *   FM-6 a legacy `quest-refresh.yaml` / `quest-refresh.<host>.<quest>.yaml` is removed, and the `questRefresh`
  *        section leaves the host's `config/extension_config.<host>.<quest>.yaml` (format version 13)
  *   FM-7 the legacy `mcpServer` block of the workspace config is folded (without `autoStart`) into every
- *        quest's `config/extension_config.<quest>.yaml` that exists and has no `mcpServer` section, and removed
+ *        quest's `config/extension_config.<quest>.yaml` that exists and has no `mcpServer` section, and removed;
+ *        `keylessNetworks` (a key of the layered configuration) stays in the workspace config and reaches no
+ *        quest; a block of only `keylessNetworks` is left as it is
  *        (FM-6, FM-7: the config files start where a format version 10 `_ai` has them, the quest folder's top)
  *   FM-8 `blocking` is filled on every live todo that live todos name in `blocked_by`
  *   FM-9 a todo tagged `user-action` without the field gets `user_action: true`
@@ -218,6 +220,24 @@ describe('ai format migration', () => {
         const after = JSON.parse(fs.readFileSync(cfg, 'utf8'));
         assert.deepEqual(after, { a: 1 });
         assert.match(fs.readFileSync(cfg, 'utf8'), /^\{\n {4}"a"/, 'indentation kept');
+
+        // keylessNetworks stays in the workspace config, the legacy fields go to the quests.
+        const t = sandbox();
+        t.write('quests/qa/extension_config.qa.yaml', 'telegram:\n  enabled: false\n');
+        const cfg2 = path.join(t.root, 'tom_vscode_extension.json');
+        fs.writeFileSync(cfg2, JSON.stringify({ a: 1, mcpServer: { enabled: true, keylessNetworks: ['10.77.0.0/16'] } }, null, 4) + '\n');
+        run(t, true, { workspaceConfigPath: cfg2 });
+        assert.deepEqual(parse(t.read('quests/qa/config/extension_config.qa.yaml')).mcpServer, { enabled: true }, 'no keylessNetworks in the quest');
+        assert.deepEqual(JSON.parse(fs.readFileSync(cfg2, 'utf8')), { a: 1, mcpServer: { keylessNetworks: ['10.77.0.0/16'] } });
+        // A block of only keylessNetworks: nothing to fold, the file untouched.
+        const u = sandbox();
+        u.write('quests/qa/extension_config.qa.yaml', 'telegram:\n  enabled: false\n');
+        const cfg3 = path.join(u.root, 'tom_vscode_extension.json');
+        const body = JSON.stringify({ a: 1, mcpServer: { keylessNetworks: ['10.77.0.0/16'] } }, null, 2);
+        fs.writeFileSync(cfg3, body);
+        run(u, true, { workspaceConfigPath: cfg3 });
+        assert.equal(fs.readFileSync(cfg3, 'utf8'), body);
+        assert.equal('mcpServer' in (parse(u.read('quests/qa/config/extension_config.qa.yaml')) ?? {}), false);
     });
 
     test('FM-8 and FM-9: blocking filled, user_action from the tag', () => {

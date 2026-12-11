@@ -50,11 +50,18 @@
  *     `config/migrated/`; a file without a process moves without a todo; a
  *     file that does not parse, or whose todo could not be written, stays
  *     and is a note (the next start tries again). Format version 14.
+ *   - queue runs per quest (queueRunsMigration.ts, machine-local): each
+ *     quest's `runs-by-quest` entry of `queue/queue-settings.yaml` keeps only
+ *     the runs the quest uses (standard runs, its todo process lanes, its
+ *     sessions, its run state files, its queue items); the old shared `runs:`
+ *     is split into the quests that use each run and removed. Format version
+ *     15.
  * And once for the workspace:
  *   - the legacy `mcpServer` block of `.tom/tom_vscode_extension.json` folds
  *     into each quest's existing `extension_config.<quest>.yaml` that has no
  *     `mcpServer` section (as the extension does when a window opens), and is
- *     removed;
+ *     removed — all but `keylessNetworks`, a key of the layered configuration,
+ *     which stays there and is never folded into a quest;
  *   - `blocking` (the reverse of `blocked_by`) is filled on every live todo;
  *   - the Anthropic profiles of that config: `thinkingEnabled` /
  *     `thinkingBudgetTokens` become `thinking` / `legacyThinkingBudgetTokens`
@@ -138,6 +145,7 @@
  * passed in (scripts/migrate-ai-formats.cjs runs the ones git has registered).
  */
 
+import { migrateQueueRunsByQuest } from './queueRunsMigration';
 import { migrateQuestProducts } from './questProductsMigration';
 import { migrateIssuesIntoQuests, type IssuekitRunner } from './issuesIntoQuestsMigration';
 import { migrateQuestKeeperFiles, migrateRefreshSettings } from './questKeeperMigration';
@@ -228,7 +236,7 @@ export interface FormatMigrationOptions {
 export interface FormatChange {
     /** The quest, or `(workspace)`. */
     quest: string;
-    step: 'storage' | 'sessions' | 'legacy-config' | 'mcpServer' | 'blocking' | 'user_action' | 'process-state' | 'profiles' | 'templates' | 'copilot-templates' | 'local-llm-profiles' | 'removed-panels' | 'local-llm-keys' | 'telegram-settings' | 'expressions' | 'removed-ask-tools' | 'default-run' | 'aspect-files' | 'quest-products' | 'quest-keeper' | 'process-state-into-todos' | 'issues-into-quests' | 'format-version' | V11Step;
+    step: 'storage' | 'sessions' | 'legacy-config' | 'mcpServer' | 'blocking' | 'user_action' | 'process-state' | 'profiles' | 'templates' | 'copilot-templates' | 'local-llm-profiles' | 'removed-panels' | 'local-llm-keys' | 'telegram-settings' | 'expressions' | 'removed-ask-tools' | 'default-run' | 'aspect-files' | 'quest-products' | 'quest-keeper' | 'process-state-into-todos' | 'queue-runs-by-quest' | 'issues-into-quests' | 'format-version' | V11Step;
     detail: string;
 }
 
@@ -853,16 +861,23 @@ class Run {
         const settings = { ...(legacy as Record<string, unknown>) };
         delete settings.autoStart;
         delete settings.autostart;
+        // `keylessNetworks` is a key of the layered configuration (it holds for every quest, vscimpb215): it stays in
+        // the workspace config and is never folded into a quest, where it would replace the configuration's list.
+        const kept = 'keylessNetworks' in settings ? { keylessNetworks: settings.keylessNetworks } : undefined;
+        delete settings.keylessNetworks;
+        if (!Object.keys(settings).length && kept && Object.keys(legacy as Record<string, unknown>).length === 1) { return; }
         for (const quest of quests) {
             const file = sharedExtensionConfigFile(this.questFolder(quest), quest);
             if (!fs.existsSync(this.configInput(file))) { continue; }
-            if (this.foldSection(file, 'mcpServer', settings)) {
+            if (Object.keys(settings).length && this.foldSection(file, 'mcpServer', settings)) {
                 this.change(quest, 'mcpServer', `fold the legacy mcpServer block into ${this.rel(file)}`);
             }
         }
-        this.change('(workspace)', 'mcpServer', `remove the legacy mcpServer block from ${cfgPath}`);
+        this.change('(workspace)', 'mcpServer', kept
+            ? `remove the legacy mcpServer settings from ${cfgPath} (keylessNetworks stays)`
+            : `remove the legacy mcpServer block from ${cfgPath}`);
         if (this.opts.apply) {
-            delete cfg.mcpServer;
+            if (kept) { cfg.mcpServer = kept; } else { delete cfg.mcpServer; }
             const indent = /^\{\r?\n(\s+)"/.exec(raw)?.[1] ?? '    ';
             fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, indent) + (raw.endsWith('\n') ? '\n' : ''), 'utf8');
         }
@@ -980,6 +995,14 @@ export function migrateAiFormats(opts: FormatMigrationOptions): FormatMigrationR
             if (r.outcome === 'unparsable' || r.outcome === 'writeFailed') { run.note(quest, 'process-state-into-todos', migratedLine(r)); } else { run.change(quest, 'process-state-into-todos', migratedLine(r)); }
         }
     }
+    // Format version 15: each quest's queue settings keep only its own runs (queueRunsMigration.ts; machine-local).
+    migrateQueueRunsByQuest({
+        aiRoot: opts.aiRoot,
+        quests,
+        apply: opts.apply,
+        change: (quest, detail) => run.change(quest, 'queue-runs-by-quest', detail),
+        problem: (quest, detail) => run.problem(quest, 'queue-runs-by-quest', detail),
+    });
     // The old layout's issues into the quests (issuekit :migrate-issues); a failure is a note, never a problem.
     migrateIssuesIntoQuests({
         workspaceRoot: opts.workspaceRoot,

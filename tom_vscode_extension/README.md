@@ -581,7 +581,14 @@ parse stays and is reported. The dry run lists every todo it would create, and o
 an entry in each quest's Q&A journal list what moved. On every other machine, the first start of the
 build gives those todos the run variables and links the queue items that machine holds, and migrates
 a state file still in a quest's `config/` (one a todo names already, as a reconcile may bring back,
-moves without a todo). The step `issues-into-quests` runs `issuekit :migrate-issues` in the
+moves without a todo). Format version 15 cleans each machine's queue settings
+(`_ai/queue/queue-settings.yaml`, machine-local): the file once kept one `runs:` list for every quest,
+and each quest's own entry (`runs-by-quest.<quest>`) started as a copy of it, so every quest held every
+quest's runs — since format version 14 those copies show as runs of every window (PROCESS, RUNS, the
+run pickers). Each quest's entry now keeps only the runs it uses (the standard runs, its todos' process
+lanes, its sessions `<session>@<run>`, its run state files, its queue items on this machine), and the
+old shared `runs:` is split among the quests that use its runs and removed. An open window keeps the
+removed runs in memory until it is reloaded. The step `issues-into-quests` runs `issuekit :migrate-issues` in the
 workspace folder while its `buildkit_master.yaml` has `issuekit: issue_tracking:` without `migrated:`.
 It moves the old layout's issues into their quests, and issuekit writes `migrated:` and its report. The
 step's issuekit is the one the build-tool lookup finds. A missing issuekit, a missing GitHub token or a
