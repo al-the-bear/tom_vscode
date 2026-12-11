@@ -16,7 +16,7 @@
     }
 
     /**
-     * @typedef {{ category: string, label: string, value: string, source: string, invalid?: string }} WorkTypeField
+     * @typedef {{ category: string, label: string, value: string, source: string, invalid?: string, free?: boolean }} WorkTypeField
      * @typedef {{ run: string, fields: WorkTypeField[], locked?: string, note?: string, mode?: string }} WorkTypeLine
      */
 
@@ -28,12 +28,15 @@
         if (!line || !line.fields || !line.fields.length) { return ''; }
         var locked = !!line.locked;
         var parts = line.fields.map(function (f) {
-            var title = f.label + ' work type of run ' + line.run + ': ' + f.value + ' (from the ' + f.source + ')'
+            // The deputy (07_cex4) stays settable on a locked line (`free`).
+            var fieldLocked = locked && !f.free;
+            var title = (f.category === 'deputy' ? 'Deputy of run ' + line.run + ' (who answers the asks of its queued processes when you do not)' : f.label + ' work type of run ' + line.run)
+                + ': ' + f.value + ' (from the ' + f.source + ')'
                 + (f.invalid ? ' — does not fit: ' + f.invalid : '')
-                + (locked ? ' — locked: ' + line.locked : ' — click to change it (the run or the quest, then the value)');
+                + (fieldLocked ? ' — locked: ' + line.locked : ' — click to change it (the run or the quest, then the value)');
             return '<button type="button" class="wt-field' + (f.invalid ? ' wt-invalid' : '') + '"'
                 + ' data-wt-run="' + esc(line.run) + '" data-wt-category="' + esc(f.category) + '"'
-                + (locked ? ' disabled aria-disabled="true"' : '')
+                + (fieldLocked ? ' disabled aria-disabled="true"' : '')
                 + ' title="' + esc(title) + '">'
                 + '<span class="wt-label">' + esc(f.label) + '</span>'
                 + '<span class="wt-value">'

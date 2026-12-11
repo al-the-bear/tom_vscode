@@ -77,6 +77,7 @@ export const AVAILABLE_LLM_TOOLS = [
     'tomAi_validateProcess',
     'tomAi_writeProcess',
     'tomAi_decideGate',
+    'tomAi_chooseSubprocess',
     'tomAi_getTodoProcesses',
     'tomAi_startProcess',
     'tomAi_setFlowStatus',

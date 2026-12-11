@@ -231,7 +231,10 @@ export function workTypeGroupChain(
 
 /** One field of a run's work-type line. */
 export interface WorkTypeLineField {
-    category: WorkTypeCategory;
+    /** A work-type category, or `deputy` (07_cex4: the deputy setting beside them). */
+    category: WorkTypeCategory | 'deputy';
+    /** Settable while the line is locked (the deputy setting of a release lane). */
+    free?: true;
     label: string;
     value: string;
     /** `run`, `quest`, `default`, `group <id>`, `predefined`. */

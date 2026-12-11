@@ -22,6 +22,8 @@ export interface SupervisedAsk {
     queuedProcess?: boolean;
     /** The window it is open in (another window's ask is answered through it). */
     windowId?: string;
+    /** The deputy the deputy setting handed it to (07_cex4): that run answers it for the user, whatever its groups. */
+    handedTo?: { quest: string; run: string; deputy: 'judge' | 'coordinator' | 'questKeeper' };
 }
 
 /** Ask kinds only the user answers. */

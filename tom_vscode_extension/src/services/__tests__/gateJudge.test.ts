@@ -6,13 +6,19 @@
  *        gate marked for the user, no open decision, a choice not offered — nothing taken
  *   GJ-3 the decision: taken as the click, the section appended, the journal entry, the notification
  *   GJ-4 a failed judge does not hold its marker; any other failed item still does
+ *   GJ-5 a queued process's deputy (07_cex4): tomAi_decideGate takes its gate, repeat or decision through the process
+ *        item, the move by that deputy, the reason in the journal; refused when already decided, a choice not offered,
+ *        a subprocess choice (wrongTool)
+ *   GJ-6 tomAi_chooseSubprocess: starts a suggestion with its follow-up, or none; refused for a caller that is no
+ *        deputy, another kind of decision, already decided, an unknown process, a bad follow-up, no reason
  */
 
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { decideGateImpl, decisionSection, gateDecisionUse, judgedGate, judgeSessionName, type DecideGateDeps } from '../gateJudge.js';
+import { chooseSubprocessImpl, decideGateImpl, decisionSection, type ProcessDeputyQuestion, gateDecisionUse, judgedGate, judgeSessionName, type DecideGateDeps } from '../gateJudge.js';
 import { markerVerdict } from '../../utils/processMoveMarker.js';
+import { withTiming } from '../../tools/__tests__/_timing.js';
 import { EMPTY_PROCESS_STATE, type ProcessDefinition, type ProcessState } from '../../utils/processDefinition.js';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -100,5 +106,45 @@ describe('the judge', () => {
         assert.equal(markerVerdict([prompt, { id: 'j', status: 'pending', processRun: run, gateJudge: { markerId: 'm1' } }, marker], marker), 'wait', 'waits for its judge');
         assert.equal(markerVerdict([prompt, { id: 'j', status: 'error', processRun: run, gateJudge: { markerId: 'm1' } }, marker], marker), 'move', 'a failed judge: the decision is the user\'s');
         assert.equal(markerVerdict([{ ...prompt, status: 'error' }, marker], marker), 'held', 'a failed prompt still holds it');
+    });
+
+    test('GJ-5: a queued process\'s deputy decides through the process item', async () => {
+        const question = (o: Partial<ProcessDeputyQuestion> = {}): ProcessDeputyQuestion => ({
+            item: 'p1', deputy: 'coordinator', decision: 'repeat', position: 'k', current: true, choices: ['Repeat the step s2', 'Go on to s3'],
+            where: 'A › s2', process: 'proc', todo: 't1', ...o,
+        });
+        const taken: Json[] = [];
+        const deps = fake({
+            caller: () => ({ id: 'msg-1', run: 'quest-master' }),
+            processDeputyOf: (id) => (id === 'msg-1' ? question() : undefined),
+            decideProcessItem: (item, choice, by) => { taken.push([item, choice, by]); return { ok: true, position: 'A › s3' }; },
+        });
+        const r = await decide(deps, { choice: 'Go on to s3', reason: 'Enough iterations.' });
+        assert.deepEqual(r, { ok: true, decided: 'Go on to s3', item: 'p1', now: 'A › s3', by: 'coordinator' });
+        assert.deepEqual(taken, [['p1', 'Go on to s3', 'coordinator']], 'moved by the deputy');
+        const journal = deps.calls.find((c) => c[0] === 'journal');
+        assert.match(journal[1], /repeat decided by the coordinator: Go on to s3[\s\S]*- \*\*Reason:\*\* Enough iterations\./);
+        assert.ok(deps.calls.some((c) => c[0] === 'notify' && /Decided for you by the coordinator/.test(c[1])));
+        const code = async (q: Partial<ProcessDeputyQuestion>, input: Json = { choice: 'Go on to s3', reason: 'x' }): Promise<string> =>
+            (await decide(fake({ caller: () => ({ id: 'msg-1' }), processDeputyOf: () => question(q), decideProcessItem: () => ({ ok: true, position: 'x' }) }), input)).code;
+        assert.equal(await code({ current: false }), 'alreadyDecided', 'you answered first, or it moved on');
+        assert.equal(await code({}, { choice: 'Stop', reason: 'x' }), 'unknownChoice');
+        assert.equal(await code({ decision: 'subprocess' }), 'wrongTool');
+    });
+
+    test('GJ-6: tomAi_chooseSubprocess', async () => {
+        const q: ProcessDeputyQuestion = { item: 'p1', deputy: 'judge', decision: 'subprocess', position: 'k', current: true, choices: ['Start deep', 'Start wide', 'None'], where: 'A › s1', process: 'proc', todo: 't1' };
+        const taken: Json[] = [];
+        const deps = fake({ caller: () => ({ id: 'j-1' }), processDeputyOf: (id) => (id === 'j-1' ? q : undefined), decideProcessItem: (item, choice, by) => { taken.push([item, choice, by]); return { ok: true, position: 'deep started' }; } });
+        const choose = async (d: DecideGateDeps, input: Json): Promise<Json> => JSON.parse(await chooseSubprocessImpl(d, input));
+        assert.deepEqual(await withTiming('tomAi_chooseSubprocess:typical', () => choose(deps, { process: 'deep', followUp: 'run-again', reason: 'needs depth' })), { ok: true, chosen: 'deep', item: 'p1', now: 'deep started', by: 'judge' });
+        assert.deepEqual(await choose(deps, { process: 'none', reason: 'nothing needed' }), { ok: true, chosen: 'none', item: 'p1', now: 'deep started', by: 'judge' });
+        assert.deepEqual(taken, [['p1', 'subprocess:deep|run-again', 'judge'], ['p1', 'none', 'judge']]);
+        assert.equal((await choose(fake({ caller: () => ({ id: 'other' }), processDeputyOf: () => undefined }), { process: 'deep', reason: 'x' })).code, 'notTheDeputy');
+        assert.equal((await choose(fake({ caller: () => ({ id: 'j-1' }), processDeputyOf: () => ({ ...q, decision: 'gate' }) }), { process: 'deep', reason: 'x' })).code, 'wrongTool');
+        assert.equal((await choose(fake({ caller: () => ({ id: 'j-1' }), processDeputyOf: () => ({ ...q, current: false }) }), { process: 'deep', reason: 'x' })).code, 'alreadyDecided');
+        assert.equal((await choose(deps, { process: 'tall', reason: 'x' })).code, 'unknownProcess');
+        assert.equal((await choose(deps, { process: 'deep', followUp: 'later', reason: 'x' })).code, 'invalidFollowUp');
+        assert.equal((await choose(deps, { process: 'deep' })).code, 'noReason');
     });
 });

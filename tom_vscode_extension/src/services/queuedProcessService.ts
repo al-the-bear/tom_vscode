@@ -23,18 +23,32 @@
 
 import { planWrapper, pseudoVariables, wrapperEnd, type WrapperRecord } from '../utils/pseudoWrappers';
 import {
-    EMPTY_PROCESS_STATE, applyProcessChange, availableMoves, inputKindOf, decisionAt, passExcluded, selectProcess, userActionAt,
-    type ConditionOptions, type ProcessChange, type ProcessDefinition, type ProcessState,
+    EMPTY_PROCESS_STATE, applyProcessChange, availableMoves, inputKindOf, decisionAt, decisionStepAt, findPhase, findStep, passExcluded, selectProcess, userActionAt,
+    type ConditionOptions, type ProcessChange, type ProcessDecidedBy, type ProcessDefinition, type ProcessState,
 } from '../utils/processDefinition';
 import { decisionDialog, positionText, userActionConfirmation } from '../utils/processActionPrompt';
 import { nextRunnerAction, positionKey, type RunnerAction, type RunnerChild } from '../utils/queuedProcessRunner';
 import { loopFinished, openMembers, type LoopProgress } from '../utils/processLoop';
+import { pushNestedLevel } from '../utils/processStack';
 import type { GroupWalkOrder, WalkMember } from '../utils/todoWalkOrder';
 import type { TodoProcessEntry } from '../utils/todoReleaseModel';
 import {
     entryOf, entryStack, entryWith, openChildren, failedChildren, processItemRefusal, processTodoOf, runBusyBy, withEntry, withoutEntry,
     type EntryMove, type ProcessChild, type ProcessHold, type ProcessItemTodo, type ProcessMover, type ProcessProgress, type QueuedProcess,
 } from '../utils/processItem';
+
+/** What a deputy reads at a decision (07_cex4, utils/processDeputy.ts). */
+export interface DeputyContext {
+    position: string;
+    process: string;
+    todo: string;
+    spec: ProcessDecidedBy | undefined;
+    choices: string[];
+    lastAnswer?: string;
+    iteration?: number;
+    cap?: number;
+    suggestions?: Array<{ process: string; reason?: string; followUp?: string }>;
+}
 
 /** A todo as the service reads it (a pointer resolved to its record). */
 export interface ProcessTodoRecord extends ProcessItemTodo {
@@ -121,6 +135,12 @@ export class QueuedProcessService {
         const [q, id] = processTodoOf(item.process, quest);
         const record = this.ports.readTodo(q, id);
         return record ? { record, entry: entryOf(record.entries, item.process.id) } : undefined;
+    }
+
+    /** The runner's key of the position the item's process is at now (07_cex4: a deputy's question still current). */
+    currentPositionKey(item: ProcessQueueItem, quest: string): string | undefined {
+        const stack = entryStack(this._todo(item, quest)?.entry);
+        return stack ? positionKey(stack.levels[stack.levels.length - 1]) : undefined;
     }
 
     private _hold(kind: ProcessHold['kind'], text: string): ProcessHold {
@@ -287,6 +307,8 @@ export class QueuedProcessService {
             ...(holds ? { holds } : {}),
             ...(loop ? { loop } : {}),
             judge,
+            // Subprocesses the step's prompt suggested (07_cex4): the deputy chooses among them.
+            ...(top.suggestions?.length && !top.decision ? { suggestions: top.suggestions.map((s) => ({ process: s.process, reason: s.reason, ...(s.followUp ? { followUp: s.followUp } : {}) })) } : {}),
             session,
             ...(todo.record.review ? { reviewTodo: true } : {}),
             ...(item.run ? { run: item.run } : {}),
@@ -475,6 +497,14 @@ export class QueuedProcessService {
         if (!def) { return undefined; }
         const user = userActionConfirmation(def, top);
         if (user && !top.decision) { return { message: user.message, detail: user.detail, options: [{ label: 'Done', kind: 'confirm' }] }; }
+        // Subprocesses the step suggested (07_cex4): start one, or none.
+        if (top.suggestions?.length && !top.decision) {
+            return {
+                message: `${positionText(def, top)} suggests subprocesses: start one, or none`,
+                detail: top.suggestions.map((s) => `- ${s.process}${s.followUp ? ` (follow-up ${s.followUp})` : ''}: ${s.reason}`).join('\n'),
+                options: [...top.suggestions.map((s) => ({ label: `Start ${s.process}`, kind: `subprocess:${s.process}` })), { label: 'None', kind: 'subprocess:none' }],
+            };
+        }
         const dialog = decisionDialog(def, top, this._conditions(item, quest, todo?.entry));
         if (!dialog) { return undefined; }
         return { message: dialog.message, detail: dialog.detail, options: dialog.options.map((o) => ({ label: o.label, kind: o.kind })) };
@@ -492,6 +522,8 @@ export class QueuedProcessService {
         const def = this.ports.definition(top.process);
         if (!def) { return { ok: false, reason: `no process "${top.process}"` }; }
         const conditions = this._conditions(item, quest, todo.entry);
+        // A choice among the step's suggested subprocesses (07_cex4): start one as a nested level, or none.
+        if (top.suggestions?.length && !top.decision) { return this._chooseSuggestion(item, todo, stack, top, choice, by); }
         let target: ProcessState | undefined;
         if (userActionAt(def, top) && !top.decision) {
             if (choice !== 'confirm' && choice !== 'Done') { return { ok: false, reason: 'a user step is confirmed (choice "confirm")' }; }
@@ -508,6 +540,61 @@ export class QueuedProcessService {
         this.ports.writeEntries(todo.record.quest, todo.record.id, withEntry(todo.record.entries, entryWith(todo.entry, levels, stack.queuedBy, this._move(by))));
         delete item.processHold;
         return { ok: true, position: positionText(def, target) };
+    }
+
+    /** Start the suggested subprocess `choice` (its process id, `Start <id>`, `subprocess:<id>`), or none. */
+    private _chooseSuggestion(
+        item: ProcessQueueItem, todo: { record: ProcessTodoRecord; entry: TodoProcessEntry | undefined }, stack: { levels: ProcessState[]; queuedBy?: string },
+        top: ProcessState, choice: string, by: ProcessMover,
+    ): { ok: true; position: string } | { ok: false; reason: string } {
+        // `subprocess:<id>|<followUp>` (tomAi_chooseSubprocess) names the follow-up; otherwise the suggestion's own.
+        const [named, followUpGiven] = choice.split('|');
+        const wanted = named.replace(/^subprocess:/, '').replace(/^Start /, '').trim();
+        const def = this.ports.definition(top.process)!;
+        if (wanted === 'none' || wanted === 'None') {
+            const { suggestions: _s, suggestionsDue: _d, ...without } = top;
+            this.ports.writeEntries(todo.record.quest, todo.record.id, withEntry(todo.record.entries, entryWith(todo.entry!, [...stack.levels.slice(0, -1), without], stack.queuedBy, this._move(by))));
+            delete item.processHold;
+            return { ok: true, position: `${positionText(def, top)} (no subprocess)` };
+        }
+        const suggestion = (top.suggestions ?? []).find((s) => s.process === wanted);
+        if (!suggestion) { return { ok: false, reason: `"${choice}" is none of the suggestions: ${(top.suggestions ?? []).map((s) => s.process).join(', ')}, or none` }; }
+        const inner = this.ports.definition(suggestion.process);
+        if (!inner) { return { ok: false, reason: `no process "${suggestion.process}"` }; }
+        const followUp = (['go-on', 'run-again', 'ask'].includes(followUpGiven ?? '') ? followUpGiven : suggestion.followUp ?? 'go-on') as 'go-on' | 'run-again' | 'ask';
+        const levels = pushNestedLevel(stack.levels, inner, suggestion.kind, followUp, this.ports.now());
+        this.ports.writeEntries(todo.record.quest, todo.record.id, withEntry(todo.record.entries, entryWith(todo.entry!, levels, stack.queuedBy, this._move(by))));
+        delete item.processHold;
+        return { ok: true, position: `${suggestion.process} started from ${positionText(def, top)}` };
+    }
+
+    /**
+     * What a deputy needs to decide at the item's position (07_cex4): the definition's keys (`decidedBy`, `userFirst`,
+     * `deputy`), the choices, the step's last answer, a repeat's iteration and cap, the suggestions.
+     */
+    deputyContext(item: ProcessQueueItem, quest: string, decision: 'gate' | 'repeat' | 'decision' | 'subprocess'): DeputyContext | undefined {
+        const todo = this._todo(item, quest);
+        const stack = entryStack(todo?.entry);
+        if (!stack) { return undefined; }
+        const top = stack.levels[stack.levels.length - 1];
+        const def = this.ports.definition(top.process);
+        if (!def) { return undefined; }
+        const phase = findPhase(def, top.phase);
+        const step = phase ? findStep(phase, top.step) : undefined;
+        const spec: ProcessDecidedBy | undefined = decision === 'gate' ? phase?.gate
+            : decision === 'decision' ? decisionStepAt(def, { ...top, decision: undefined })?.spec
+                : (step as ProcessDecidedBy | undefined);
+        const options = this.decisionOptions(item, quest)?.options ?? [];
+        const history = item.processProgress?.history ?? [];
+        const lastAnswer = [...history].reverse().find((h) => h.kind === 'prompt' && typeof h.answer === 'string')?.answer;
+        const repeatable = (step as { maxIterations?: number } | undefined)?.maxIterations ?? (phase as { maxIterations?: number } | undefined)?.maxIterations;
+        return {
+            position: positionText(def, top), process: def.id, todo: item.process?.todo ?? '', spec,
+            choices: options.map((o) => o.label),
+            ...(lastAnswer ? { lastAnswer } : {}),
+            ...(decision === 'repeat' ? { iteration: top.stepIteration, ...(repeatable ? { cap: repeatable } : {}) } : {}),
+            ...(decision === 'subprocess' ? { suggestions: (top.suggestions ?? []).map((s) => ({ process: s.process, reason: s.reason, ...(s.followUp ? { followUp: s.followUp } : {}) })) } : {}),
+        };
     }
 
     /**

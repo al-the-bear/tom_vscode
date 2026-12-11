@@ -21,6 +21,7 @@ import type { SharedToolDefinition } from './shared-tool-registry';
 import type { Exchange, ExchangeKind, ExchangeRefusal } from '../services/agentExchanges';
 import type { DeliveryHow } from '../utils/agentMessages';
 import { answerForUserRefusal, answerResponseFor, type SupervisedAsk } from '../utils/agentAsks';
+import { answeredMark } from '../utils/deputySetting';
 import {
     checkSend, claimSupervision, collaboratorsOf, findGroup, groupOfCall, groupsSupervisedBy, isCollaborator, parseRunText,
     releaseSupervision, runText, sameRun, setGroupParent,
@@ -232,20 +233,22 @@ export async function getInboxImpl(deps: AgentCollabDeps, input: { mode?: 'summa
 export async function answerForUserImpl(deps: AgentCollabDeps, input: { askId: string; answer: string; choice?: string }): Promise<string> {
     const me = callerMember(deps);
     if (!me) { return refuse('noCaller', NO_CALLER); }
+    const ask = deps.asks().find((a) => a.id === String(input?.askId ?? ''));
+    // An ask the deputy setting handed to this run (07_cex4): it answers as the user's deputy, whatever its groups.
+    const handed = ask?.handedTo && sameRun(ask.handedTo, me) ? ask.handedTo : undefined;
     const file = deps.groups();
     const supervised = groupsSupervisedBy(file, me);
-    if (!supervised.length) { return refuse('notASupervisor', `${runText(me)} supervises no group: only a supervisor answers for the user.`); }
-    const ask = deps.asks().find((a) => a.id === String(input?.askId ?? ''));
+    if (!handed && !supervised.length) { return refuse('notASupervisor', `${runText(me)} supervises no group: only a supervisor, or the deputy an ask was handed to, answers for the user.`); }
     if (!ask) { return refuse('unknownAsk', `No open ask ${String(input?.askId ?? '')} (tomAi_getInbox lists those you may answer).`); }
     const members = deps.members();
-    const mine = supervised.some((g) => isCollaborator(file, members, g, { quest: ask.quest, run: ask.run }));
-    const refused = answerForUserRefusal(ask, mine);
+    const mine = !!handed || supervised.some((g) => isCollaborator(file, members, g, { quest: ask.quest, run: ask.run }));
+    const refused = answerForUserRefusal(handed ? { ...ask, queuedProcess: false } : ask, mine);
     if (refused) { return refuse(refused.code, refused.error); }
-    const response = answerResponseFor(ask, String(input?.answer ?? ''), input?.choice);
+    const response = answerResponseFor(ask, handed && ask.kind === 'question' ? `(${answeredMark(handed.deputy)}) ${String(input?.answer ?? '')}` : String(input?.answer ?? ''), input?.choice);
     if (!response.ok) { return refuse(response.code, response.error); }
-    if (!deps.answerAsk(ask, response.response)) { return refuse('askGone', `${ask.title}: the ask was settled meanwhile.`); }
-    deps.event('exchange', `${runText(me)} answered for the user: ${ask.title} (${ask.quest}/${ask.run})`, [response.summary]);
-    return answer({ ok: true, askId: ask.id, run: `${ask.quest}/${ask.run}`, answered: response.summary });
+    if (!deps.answerAsk(ask, response.response)) { return refuse('askGone', `${ask.title}: the ask was settled meanwhile (the user answered first).`); }
+    deps.event('exchange', `${runText(me)} answered for the user${handed ? ` as ${handed.deputy}` : ''}: ${ask.title} (${ask.quest}/${ask.run})`, [response.summary]);
+    return answer({ ok: true, askId: ask.id, run: `${ask.quest}/${ask.run}`, answered: response.summary, ...(handed ? { as: handed.deputy, mark: answeredMark(handed.deputy) } : {}) });
 }
 
 // ---------------------------------------------------------------------------

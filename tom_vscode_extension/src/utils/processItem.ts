@@ -111,8 +111,15 @@ export interface ProcessProgress {
     inputSent?: string[];
     /** A loop step's progress, by its position key. */
     loops?: Record<string, LoopProgress>;
-    /** The judge of a gate or decision: queued (as a child) at a position, or finished there. */
-    judge?: { position: string; status: 'queued' | 'finished'; item?: string };
+    /**
+     * The deputy of a gate or decision (the judge, 03_cex6; any deputy, 07_cex4): queued (its item the step's child)
+     * at a position, or finished there; `user-first` while the user has the first chance until `until`. `deputy`: who
+     * it is (default the judge); `kind`: the decision; `since`: when the question went out (its patience).
+     */
+    judge?: {
+        position: string; status: 'queued' | 'finished' | 'user-first'; item?: string;
+        deputy?: 'judge' | 'coordinator' | 'questKeeper'; kind?: string; since?: string; until?: string;
+    };
     /** What it did, in order (its nested display). */
     history?: ProcessHistoryEntry[];
 }
@@ -206,8 +213,15 @@ export function parseProcessProgress(raw: unknown): ProcessProgress | undefined 
             };
         }
     }
-    const judge = isObject(raw.judge) && str(raw.judge.position) && (raw.judge.status === 'queued' || raw.judge.status === 'finished')
-        ? { position: str(raw.judge.position)!, status: raw.judge.status as 'queued' | 'finished', ...(str(raw.judge.item) ? { item: str(raw.judge.item) } : {}) }
+    const DEPUTIES = ['judge', 'coordinator', 'questKeeper'];
+    const judge = isObject(raw.judge) && str(raw.judge.position) && (raw.judge.status === 'queued' || raw.judge.status === 'finished' || raw.judge.status === 'user-first')
+        ? {
+            position: str(raw.judge.position)!, status: raw.judge.status as 'queued' | 'finished' | 'user-first', ...(str(raw.judge.item) ? { item: str(raw.judge.item) } : {}),
+            ...(DEPUTIES.includes(str(raw.judge.deputy) ?? '') ? { deputy: str(raw.judge.deputy) as 'judge' | 'coordinator' | 'questKeeper' } : {}),
+            ...(str(raw.judge.kind) ? { kind: str(raw.judge.kind) } : {}),
+            ...(str(raw.judge.since) ? { since: str(raw.judge.since) } : {}),
+            ...(str(raw.judge.until) ? { until: str(raw.judge.until) } : {}),
+        }
         : undefined;
     const KINDS = ['prompt', 'slot', 'judge', 'decision'];
     const WHY = ['child', 'message', 'next', 'judge'];
@@ -344,8 +358,8 @@ export function entryStack(entry: TodoProcessEntry | undefined): StoredPosition 
 }
 
 /** One move recorded in an entry's `history`: when, by whom, and how many moves the history keeps. */
-/** Who moved a queued process (05_cex4): the agent's turn, the judge, the user (the deputies come with 07_cex4). */
-export type ProcessMover = 'agent' | 'judge' | 'user';
+/** Who moved a queued process (05_cex4, 07_cex4): the agent's turn, a deputy (the judge, the coordinator, the quest keeper), the user. */
+export type ProcessMover = 'agent' | 'judge' | 'coordinator' | 'questKeeper' | 'user';
 
 export interface EntryMove {
     at: string;

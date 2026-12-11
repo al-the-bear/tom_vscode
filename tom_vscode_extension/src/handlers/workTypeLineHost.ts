@@ -13,6 +13,10 @@ import { fittingWorkTypes, WORK_TYPE_NONE, workTypeLock, type WorkTypeCategory }
 import { itemWorkTypeCategory, workTypeLineView, type WorkTypeItem, type WorkTypeLineView } from '../utils/workTypeItems';
 import { DEFAULT_RUN, normalizeRun } from '../utils/processRuns';
 import { liveWorkTypePorts } from '../tools/work-type-tools';
+import { readQuestDeputy, writeQuestDeputy } from '../managers/extensionConfigStore';
+import { deputySettingText, resolveDeputySetting, type DeputySettingValue, type ResolvedDeputySetting } from '../utils/deputySetting';
+import { PROCESS_USER_FIRST_MINUTES } from '../utils/processDefinition';
+import { loadSendToChatConfig } from '../utils/sendToChatConfig';
 
 const INHERIT = '__inherit__';
 
@@ -20,8 +24,68 @@ const INHERIT = '__inherit__';
 export function workTypeLineFor(run: string): WorkTypeLineView | undefined {
     try {
         const answer = getWorkType(liveWorkTypePorts(), { run }) as Parameters<typeof workTypeLineView>[1] & { ok?: boolean };
-        return answer.ok ? workTypeLineView(normalizeRun(run), answer) : undefined;
+        if (!answer.ok) { return undefined; }
+        const line = workTypeLineView(normalizeRun(run), answer);
+        // The deputy setting beside the work types (07_cex4): who answers the asks of the run's queued processes.
+        const deputy = deputyOf(normalizeRun(run));
+        return { ...line, fields: [...line.fields, { category: 'deputy', label: 'Deputy', value: deputySettingText(deputy), source: deputy.source, free: true }] };
     } catch { return undefined; }
+}
+
+/** The deputy setting of `run` at its levels (07_cex4). */
+function deputyOf(run: string): ResolvedDeputySetting {
+    const queue = liveQueue();
+    const quest = liveWorkTypePorts().windowQuest();
+    return resolveDeputySetting({
+        run: queue && run !== DEFAULT_RUN && queue.hasOwnRunSettings(run) ? queue.runQueueSettings(run).deputy : undefined,
+        quest: quest ? readQuestDeputy(quest) : undefined,
+        workspace: loadSendToChatConfig()?.deputy,
+    });
+}
+
+function liveQueue(): import('../managers/promptQueueManager').PromptQueueManager | undefined {
+    try {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded lazily: the queue imports the handlers' neighbours
+        return (require('../managers/promptQueueManager') as typeof import('../managers/promptQueueManager')).PromptQueueManager.instance;
+    } catch { return undefined; }
+}
+
+const DEPUTY_INHERIT = '__inherit__';
+
+/**
+ * The deputy picker (07_cex4): the level (the run, the quest; the workspace's is in the Configuration editor), then
+ * who — wait for me, the judge, the coordinator, the quest keeper — and after how many minutes. Answers whether
+ * something changed. It is the user's: agents read it, never set it.
+ */
+export async function pickDeputy(runInput: string): Promise<boolean> {
+    const run = normalizeRun(runInput);
+    const quest = liveWorkTypePorts().windowQuest();
+    const queue = liveQueue();
+    if (!quest || !queue) { return false; }
+    const runValue = run !== DEFAULT_RUN && queue.hasOwnRunSettings(run) ? queue.runQueueSettings(run).deputy : undefined;
+    const questValue = readQuestDeputy(quest);
+    const level = await vscode.window.showQuickPick([
+        ...(run === DEFAULT_RUN ? [] : [{ label: `$(list-ordered) Run ${run}`, description: runValue ? deputySettingText({ who: runValue.who, afterMinutes: runValue.afterMinutes ?? 0 }) : '(inherits)', level: 'run' as const }]),
+        { label: `$(folder) Quest ${quest}`, description: questValue ? deputySettingText({ who: questValue.who, afterMinutes: questValue.afterMinutes ?? 0 }) : '(inherits the workspace\'s)', level: 'quest' as const },
+    ], { title: 'Deputy — who answers the asks of queued processes when you do not: where to set it', placeHolder: 'The run wins over the quest, the quest over the workspace (Configuration editor › Deputy)' });
+    if (!level) { return false; }
+    const current = level.level === 'run' ? runValue : questValue;
+    const who = await vscode.window.showQuickPick([
+        { label: 'Wait for me', description: 'an ask you forget stays open (the default)', value: 'user' as const },
+        { label: 'The judge', description: 'quality_assurance, in the quest keeper\'s lane', value: 'judge' as const },
+        { label: 'The coordinator', description: 'the release master in a release lane, else the quest master', value: 'coordinator' as const },
+        { label: 'The quest keeper', description: 'the quest-keeper run', value: 'questKeeper' as const },
+        ...(current ? [{ label: '$(arrow-up) inherit', description: level.level === 'run' ? 'the quest\'s value' : 'the workspace\'s value', value: DEPUTY_INHERIT }] : []),
+    ], { title: `Deputy of the ${level.level === 'run' ? `run ${run}` : `quest ${quest}`}` });
+    if (!who) { return false; }
+    let value: DeputySettingValue | undefined;
+    if (who.value === DEPUTY_INHERIT) { value = undefined; } else if (who.value === 'user') { value = { who: 'user' }; } else {
+        const after = await vscode.window.showQuickPick(PROCESS_USER_FIRST_MINUTES.map((m) => ({ label: m ? `${m} min` : 'at once', value: m })), { title: 'You have first: how many minutes before the deputy answers' });
+        if (!after) { return false; }
+        value = { who: who.value as DeputySettingValue['who'], afterMinutes: after.value };
+    }
+    if (level.level === 'run') { queue.setRunQueueSettings(run, { deputy: value }); } else { writeQuestDeputy(value, quest); }
+    return true;
 }
 
 /** The lines of `runs`, by run. */
@@ -78,6 +142,10 @@ export async function pickWorkType(runInput: string, category: WorkTypeCategory)
 /** A webview's `pickWorkType` message ({run, category}); true when it was one. */
 export async function handleWorkTypeMessage(msg: { type?: string; run?: unknown; category?: unknown }, after?: () => void): Promise<boolean> {
     if (msg.type !== 'pickWorkType') { return false; }
+    if (typeof msg.run === 'string' && msg.category === 'deputy') {
+        if (await pickDeputy(msg.run)) { after?.(); }
+        return true;
+    }
     if (typeof msg.run === 'string' && isCategory(msg.category) && await pickWorkType(msg.run, msg.category)) { after?.(); }
     return true;
 }

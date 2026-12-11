@@ -232,7 +232,9 @@ export function liveTodoProcessModeDeps(): TodoProcessModeDeps | undefined {
         // Who moves a queued process from a tool call (05_cex4): the judge item of its gate or decision, else an agent's turn.
         const moverOf = (itemId: string): ProcessMover => {
             const caller = currentQueueItemId();
-            return caller && queue?.getById(itemId)?.processProgress?.judge?.item === caller ? 'judge' : 'agent';
+            const judge = queue?.getById(itemId)?.processProgress?.judge;
+            // The decision's deputy (07_cex4): the judge, the coordinator or the quest keeper, as recorded.
+            return caller && judge?.item === caller ? (judge.deputy ?? 'judge') : 'agent';
         };
         return {
             caller: () => {

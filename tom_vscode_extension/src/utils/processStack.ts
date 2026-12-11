@@ -271,7 +271,8 @@ export function endNestedLevel(
     if (outcome === 'finished' && ended.nested?.kind === 'subprocess') {
         const { values } = levelOutputs(defs.get(ended.process) ?? null, ended);
         handedBack = values;
-        parentAfter = { ...parentAfter, subOutputs: { ...(parentAfter.subOutputs ?? {}), [ended.process]: values } };
+        // Copies: one object in two places is written as a YAML anchor and alias, which the todo file does not read back.
+        parentAfter = { ...parentAfter, subOutputs: { ...(parentAfter.subOutputs ?? {}), [ended.process]: { ...values } } };
     }
     // The level below keeps a record of what was started from it (tomAi_getSubprocessRuns).
     const run: NestedRunRecord = {
@@ -283,7 +284,7 @@ export function endNestedLevel(
         outcome,
         followUp: ended.nested?.followUp ?? 'ask',
         left: positionOf(ended),
-        ...(handedBack && Object.keys(handedBack).length ? { outputs: handedBack } : {}),
+        ...(handedBack && Object.keys(handedBack).length ? { outputs: { ...handedBack } } : {}),
     };
     parentAfter = { ...parentAfter, nestedRuns: [...(parentAfter.nestedRuns ?? []), run].slice(-MAX_NESTED_RUNS) };
     return { levels: [...levels.slice(0, -2), parentAfter], ended, parentBefore, parentAfter };

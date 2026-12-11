@@ -19,6 +19,7 @@
  */
 
 import { deciderOf, findPhase, type ProcessDefinition, type ProcessGate, type ProcessState } from '../utils/processDefinition';
+import { deputyName } from '../utils/processDeputy';
 
 /** The judge's role (`_ai/roles/quality_assurance/`). */
 export const JUDGE_ROLE = 'quality_assurance';
@@ -111,6 +112,90 @@ export interface DecideGateDeps {
     /** An info entry in USER NOTIFICATIONS. */
     notify(title: string, message: string): void;
     now(): Date;
+    /**
+     * The process item whose decision the calling queue item was asked to take as its deputy (07_cex4): the
+     * deputy, the decision, whether it still waits there, its choices. Undefined: the caller is no deputy.
+     */
+    processDeputyOf?(callerId: string): ProcessDeputyQuestion | undefined;
+    /** Take `choice` for process item `item`, moved by `by` (PromptQueueManager.decideProcessItem). */
+    decideProcessItem?(item: string, choice: string, by: 'judge' | 'coordinator' | 'questKeeper'): { ok: true; position: string } | { ok: false; reason: string };
+}
+
+/** A process item's decision put to a deputy, as the decide tools check it (07_cex4). */
+export interface ProcessDeputyQuestion {
+    item: string;
+    deputy: 'judge' | 'coordinator' | 'questKeeper';
+    decision: string;
+    position: string;
+    current: boolean;
+    choices: string[];
+    where: string;
+    process: string;
+    todo: string;
+}
+
+/** The Q and A journal entry of a deputy's decision of a process item (07_cex4). */
+export function deputyJournalEntry(o: { deputy: string; decision: string; where: string; process: string; todo: string; choice: string; reason: string; item: string; at: Date }): string {
+    return [
+        `## ${o.at.toISOString()} — ${o.decision} decided by ${deputyName(o.deputy as 'judge')}: ${o.choice}`,
+        '',
+        `- **Where:** ${o.process} › ${o.where} on ${o.todo} (process item ${o.item})`,
+        `- **By:** ${deputyName(o.deputy as 'judge')} (for the user)`,
+        `- **Reason:** ${o.reason.trim()}`,
+        '',
+    ].join('\n');
+}
+
+/**
+ * A process item's decision taken by its deputy (07_cex4): only while the item still waits at that position (the
+ * user's answer first wins: `alreadyDecided`), only a choice it offers; the reason goes to the Q and A journal and
+ * USER NOTIFICATIONS.
+ */
+function decideForProcessItem(deps: DecideGateDeps, asked: ProcessDeputyQuestion, choice: string, reason: string, resultFile?: string): string {
+    const refuse = (error: string, code: string): string => JSON.stringify({ ok: false, code, error });
+    if (asked.decision === 'subprocess') { return refuse(`this question is a choice among suggested subprocesses: answer it with tomAi_chooseSubprocess`, 'wrongTool'); }
+    if (!asked.current) { return refuse(`the decision at ${asked.where} was already decided (the process item ${asked.item} has moved on)`, 'alreadyDecided'); }
+    if (!asked.choices.includes(choice)) { return refuse(`the decision does not offer "${choice}"; its choices: ${asked.choices.map((o) => `"${o}"`).join(', ')}`, 'unknownChoice'); }
+    const r = deps.decideProcessItem?.(asked.item, choice, asked.deputy);
+    if (!r) { return refuse('process decisions cannot be taken in this window', 'notAvailable'); }
+    if (!r.ok) { return refuse(`the decision could not be taken: ${r.reason}`, 'refused'); }
+    const now = deps.now();
+    const appended = resultFile ? deps.append(resultFile, decisionSection(choice, reason, now)) : undefined;
+    deps.journal(deputyJournalEntry({ ...asked, choice, reason, at: now }), 'default');
+    deps.notify(`Decided for you by ${deputyName(asked.deputy)}: ${asked.where}`, `${choice} — ${reason}`);
+    return JSON.stringify({ ok: true, decided: choice, item: asked.item, now: r.position, by: asked.deputy, ...(appended ? (appended.ok ? { appendedTo: resultFile } : { appendError: appended.error }) : {}) });
+}
+
+/** tomAi_chooseSubprocess (07_cex4): the deputy starts one of a step's suggested subprocesses, or none. */
+export interface ChooseSubprocessInput {
+    process?: string;
+    followUp?: string;
+    reason?: string;
+}
+
+export async function chooseSubprocessImpl(deps: DecideGateDeps, input: ChooseSubprocessInput): Promise<string> {
+    const refuse = (error: string, code: string): string => JSON.stringify({ ok: false, code, error });
+    const process = typeof input.process === 'string' ? input.process.trim() : '';
+    const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
+    if (!process) { return refuse('`process` is required: one of the suggested processes, or `none`.', 'noProcess'); }
+    if (!reason) { return refuse('`reason` is required: why, in a few sentences.', 'noReason'); }
+    if (input.followUp !== undefined && !['go-on', 'run-again', 'ask'].includes(input.followUp)) { return refuse('`followUp` is go-on, run-again or ask.', 'invalidFollowUp'); }
+    const caller = deps.caller();
+    const asked = caller ? deps.processDeputyOf?.(caller.id) : undefined;
+    if (!asked) { return refuse('only the deputy a queued process asked to choose a subprocess decides it (its judge item or deputy question)', 'notTheDeputy'); }
+    if (asked.decision !== 'subprocess') { return refuse(`this question is the ${asked.decision} at ${asked.where}: answer it with tomAi_decideGate`, 'wrongTool'); }
+    if (!asked.current) { return refuse(`the choice at ${asked.where} was already made (the process item ${asked.item} has moved on)`, 'alreadyDecided'); }
+    const wanted = process === 'none' ? 'none' : `subprocess:${process}${input.followUp ? `|${input.followUp}` : ''}`;
+    if (process !== 'none' && !asked.choices.includes(`Start ${process}`)) {
+        return refuse(`"${process}" is none of the suggestions: ${asked.choices.filter((c) => c.startsWith('Start ')).map((c) => c.slice(6)).join(', ')}, or none`, 'unknownProcess');
+    }
+    const r = deps.decideProcessItem?.(asked.item, wanted, asked.deputy);
+    if (!r) { return refuse('process decisions cannot be taken in this window', 'notAvailable'); }
+    if (!r.ok) { return refuse(`the choice could not be taken: ${r.reason}`, 'refused'); }
+    const now = deps.now();
+    deps.journal(deputyJournalEntry({ ...asked, decision: 'subprocess choice', choice: process, reason, at: now }), 'default');
+    deps.notify(`Chosen for you by ${deputyName(asked.deputy)}: ${asked.where}`, `${process === 'none' ? 'no subprocess' : process} — ${reason}`);
+    return JSON.stringify({ ok: true, chosen: process, item: asked.item, now: r.position, by: asked.deputy });
 }
 
 /** tomAi_decideGate: the judge's decision. Answers JSON. */
@@ -120,9 +205,12 @@ export async function decideGateImpl(deps: DecideGateDeps, input: DecideGateInpu
     const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
     if (!choice) { return refuse('`choice` is required: one of the choices of the decision after the gate.'); }
     if (!reason) { return refuse('`reason` is required: why, in a few sentences.'); }
-    // Only the decision's deputy decides it: the judge item queued for the gate (the coordinator's and the quest
-    // keeper's runs come with the deputies of 07_cex4). caf's supervisor and any other turn are refused.
+    // Only the decision's deputy decides it: the judge item queued for a Proceed run's gate, or the deputy a queued
+    // process asked (the judge, the coordinator, the quest keeper: 07_cex4) — gates, repeats and decision steps alike.
+    // caf's supervisor and any other turn are refused.
     const caller = deps.caller();
+    const asked = caller ? deps.processDeputyOf?.(caller.id) : undefined;
+    if (asked) { return decideForProcessItem(deps, asked, choice, reason, input.resultFile); }
     if (!caller?.gateJudge) { return refuse('only the decision\'s deputy decides a gate: the judge item queued for it (role quality_assurance)'); }
     const run = caller.run || 'default';
     const at = deps.position(run);

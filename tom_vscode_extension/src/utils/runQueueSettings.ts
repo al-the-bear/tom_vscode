@@ -18,6 +18,7 @@
  * Pure.
  */
 
+import { deputySettingToYaml, normalizeDeputySetting, type DeputySettingValue } from './deputySetting';
 import { DEFAULT_RUN, normalizeRun } from './processRuns';
 import { DEFAULT_WALK_CONTINUATIONS, validContinuations } from './walkCompletionCheck';
 import { normalizeAspectChoices } from './aspectChoices';
@@ -79,6 +80,11 @@ export interface RunQueueSettings {
      * by Make default.
      */
     leases?: 'on' | 'off';
+    /**
+     * The deputy setting of the run (07_cex4, utils/deputySetting.ts): who answers an agent's ask of a queued process
+     * when the user does not; unset: the quest's, the workspace's, else wait for the user. Not copied by Make default.
+     */
+    deputy?: DeputySettingValue;
 }
 
 /** The default role of every run (the role `_ai/roles/default/`) unless another is chosen. */
@@ -117,6 +123,7 @@ export const RUN_QUEUE_SETTING_KEYS: Readonly<Record<StoredRunQueueSetting, stri
     workType: 'work-type',
     branchesAutoMerge: 'branches-auto-merge',
     leases: 'leases',
+    deputy: 'deputy',
 });
 
 /** Every stored setting, in the file's key order. */
@@ -150,6 +157,11 @@ export function applyRunQueueKeys(base: Readonly<RunQueueSettings>, raw: unknown
             if (v) { (out as unknown as Record<string, unknown>)[key] = v; } else if (key === 'defaultRole') { out.defaultRole = DEFAULT_RUN_ROLE; } else { delete out[key]; }
         }
     }
+    // The deputy setting: {who, afterMinutes}; '' clears it.
+    if (r[k.deputy] !== undefined) {
+        const deputy = normalizeDeputySetting(r[k.deputy]);
+        if (deputy) { out.deputy = deputy; } else { delete out.deputy; }
+    }
     // The work type: a map of category → process id or `none`; '' or an empty map clears it.
     if (r[k.workType] !== undefined) {
         const workType = normalizeWorkTypeSettings(r[k.workType]);
@@ -171,6 +183,7 @@ export function runQueueSettingsToKeys(s: Readonly<RunQueueSettings>, fields: Re
         // The guideline choices are a map: unset is written as an empty one.
         if (field === 'guidelines') { out[RUN_QUEUE_SETTING_KEYS[field]] = { ...(s.guidelines ?? {}) }; continue; }
         if (field === 'workType') { out[RUN_QUEUE_SETTING_KEYS[field]] = { ...(s.workType ?? {}) }; continue; }
+        if (field === 'deputy') { out[RUN_QUEUE_SETTING_KEYS[field]] = deputySettingToYaml(s.deputy) ?? ''; continue; }
         out[RUN_QUEUE_SETTING_KEYS[field]] = v === undefined ? '' : v;
     }
     return out;
@@ -186,7 +199,7 @@ export function runQueueSettingsToKeys(s: Readonly<RunQueueSettings>, fields: Re
  * level, gsel4), and so does its work type (its quest level is the quest's `workType` section).
  */
 export const DEFAULT_SETTING_FIELDS: ReadonlyArray<StoredRunQueueSetting> = Object.freeze(
-    ALL_FIELDS.filter((f) => f !== 'walkContinuations' && f !== 'guidelines' && f !== 'autoResumeHeld' && f !== 'hidden' && f !== 'workType' && f !== 'branchesAutoMerge' && f !== 'leases'),
+    ALL_FIELDS.filter((f) => f !== 'walkContinuations' && f !== 'guidelines' && f !== 'autoResumeHeld' && f !== 'hidden' && f !== 'workType' && f !== 'branchesAutoMerge' && f !== 'leases' && f !== 'deputy'),
 );
 
 /** The start values once "Make default" took `from`'s shown settings: `start` with {@link DEFAULT_SETTING_FIELDS} of `from`. */
@@ -218,6 +231,7 @@ export function readRunQueueSettings(file: unknown): StoredRunQueueSettings {
     delete start.workType;
     delete start.branchesAutoMerge;
     delete start.leases;
+    delete start.deputy;
     const runs = new Map<string, RunQueueSettings>();
     const stored = typeof file === 'object' && file !== null ? (file as { runs?: unknown }).runs : undefined;
     if (typeof stored === 'object' && stored !== null && !Array.isArray(stored)) {

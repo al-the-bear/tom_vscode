@@ -65,12 +65,12 @@ describe('process settings and guidelines', () => {
         assert.deepEqual(settings({ releaseMaster: { quietCheckMinutes: 2.5 } }), ['settings.releaseMaster.quietCheckMinutes: a whole number of minutes, 0 off']);
         assert.deepEqual(settings({ whatChanged: { merge: 1 } }), ['settings.whatChanged.merge: true or false']);
         assert.deepEqual(settings({ heartbeat: { '25:00': true, '09:15': 'on' } }), ['settings.heartbeat.25:00: the key is an entry\'s time, HH:MM', 'settings.heartbeat.09:15: true or false']);
-        assert.deepEqual(errors(proc({ settings: 'all' })), ['settings: a map of the switches review, leases, branches, releaseMaster, whatChanged, heartbeat']);
+        assert.deepEqual(errors(proc({ settings: 'all' })), ['settings: a map of the switches review, leases, deputy, branches, releaseMaster, whatChanged, heartbeat']);
         assert.equal(schemaValid(proc({ settings: { review: 'maybe' } })), false);
     });
 
     test('PRSE-2: unknown switches and what has none', () => {
-        assert.deepEqual(settings({ colour: 'blue' }), ['settings.colour: no switch "colour" (known: review, leases, branches, releaseMaster, whatChanged, heartbeat)']);
+        assert.deepEqual(settings({ colour: 'blue' }), ['settings.colour: no switch "colour" (known: review, leases, deputy, branches, releaseMaster, whatChanged, heartbeat)']);
         assert.deepEqual(settings({ whatChanged: { pushed: true } }), ['settings.whatChanged.pushed: no switch "pushed" (known: enabled, finishedTodo, finishedGroup, releasePhaseFinished, releaseTagged, merge)']);
         assert.match(settings({ revisioning_mode: 'main' })[0], /^settings\.revisioning_mode: the revisioning mode is no setting/);
         assert.match(settings({ branches: { create: false } })[0], /^settings\.branches\.create: branch and worktree creation has no switch/);

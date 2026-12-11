@@ -32,6 +32,10 @@
  * handler/manager can import it without an import cycle.
  */
 
+import { deputySettingToYaml, normalizeDeputySetting, type DeputySettingValue } from '../utils/deputySetting';
+
+/** The quest file's section of the deputy setting (07_cex4). */
+const QUEST_DEPUTY_KEY = 'deputy';
 import { layoutWorkspaceFolder } from '../utils/workspaceLayout';
 import { QUEST_REVISIONING_MODE_KEY } from '../utils/revisioningMode';
 import * as path from 'path';
@@ -180,6 +184,16 @@ export function readQuestLeasesEnabled(questId?: string): boolean | undefined {
     const raw = readQuestConfigOverlay('quest', questId).leases;
     const enabled = raw && typeof raw === 'object' ? (raw as { enabled?: unknown }).enabled : undefined;
     return typeof enabled === 'boolean' ? enabled : undefined;
+}
+
+/** The quest's deputy setting (`deputy`, 07_cex4; utils/deputySetting.ts): undefined when it sets none. */
+export function readQuestDeputy(questId?: string): DeputySettingValue | undefined {
+    return normalizeDeputySetting(readQuestSection<unknown>(QUEST_DEPUTY_KEY, questId));
+}
+
+/** Write the quest's deputy setting (undefined removes it). */
+export function writeQuestDeputy(value: DeputySettingValue | undefined, questId?: string): void {
+    writeQuestSection(QUEST_DEPUTY_KEY, deputySettingToYaml(value), questId);
 }
 
 /** Write the quest's revisioning mode (undefined removes it: the default `main`). */

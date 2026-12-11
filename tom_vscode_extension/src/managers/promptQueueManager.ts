@@ -198,7 +198,10 @@ import { isWindowAlive } from '../utils/windowHeartbeat';
 import { currentQueueItemId, onUserWaitsChanged, queueItemsWaitingForUser, runAsQueueItem, type UserWaitKind } from '../services/userWaits';
 import { queueInsertIndex } from '../utils/queuePositionRule';
 import { AGENT_ROLE_ASPECT } from '../utils/agentGroups';
-import { agentMessageMetaToYaml, combineEvents, eventItemToJoin, messageChatVariables, messageInLongItemSlot, messagesBetweenIterations, messageText, parseAgentMessageMeta, type AgentMessageMeta } from '../utils/agentMessages';
+import { deputyName, deputyTarget, patienceOver, processDeputy, userFirstOver, type DeputyQuestion } from '../utils/processDeputy';
+import { handOverNote } from '../utils/deputySetting';
+import { deputyQuestionPrompt } from '../utils/deputyPrompts';
+import { EXTENSION_SENDER, agentMessageMetaToYaml, combineEvents, eventItemToJoin, messageChatVariables, messageInLongItemSlot, messagesBetweenIterations, messageText, parseAgentMessageMeta, type AgentMessageMeta } from '../utils/agentMessages';
 import { isAskLiveHere, openAskContinuationPrompt, sendOpenAskChatContinuation, openAskRecordToYaml, parseOpenAskRecord, runOpenAskTool, setOpenAskStore, shouldRestoreOpenAsk, type OpenAskRecord, type OpenAskTool } from '../services/openAskRecord';
 import { ASK_OWNER_ENDED_NOTE, AskUserRegistry } from '../services/askUserRegistry';
 import { QUESTION_CLOSED_BY_RESEND, QUESTION_CLOSED_BY_SKIP, QUESTION_CLOSED_BY_STOP, RESEND_AFTER_RESTART_NOTE, RESEND_INTERRUPTED_NOTE } from '../utils/pendingQuestion';
@@ -8136,7 +8139,7 @@ export class PromptQueueManager {
     // ----- process items (04_cex4, services/queuedProcessService.ts) ------------------------------------------
 
     private _processService?: QueuedProcessService;
-    private _processJudgeHook?: (item: QueuedPrompt, position: string, choices: string[]) => Promise<string | undefined>;
+    private _processJudgeHook?: (item: QueuedPrompt, position: string, choices: string[], text?: string) => Promise<string | undefined>;
     private _processAskRunner?: ProcessAskRunner;
     /** The process items whose automatic ask is open in this window. */
     private readonly _processAsksOpen = new Set<string>();
@@ -8154,8 +8157,132 @@ export class PromptQueueManager {
     /** Use `service` for the process items (undefined: the live one again). */
     setProcessService(service: QueuedProcessService | undefined): void { this._processService = service; }
 
+    /**
+     * Hand the decision `decision` at `position` of process item `item` to its deputy (07_cex4, utils/processDeputy.ts):
+     * the user when the definition says so (the runner then asks); with `userFirst` the automatic ask first, the
+     * deputy once its minutes are over; the judge as a judge item, the coordinator and the quest keeper as a message
+     * item (kind `deputy-question`) in their lane — each the step's child, so the item waits for it, and the caller the
+     * decide tools accept. Answers `held` when the item waits now.
+     */
+    private async _dispatchDeputy(item: QueuedPrompt, quest: string, position: string, decision: 'gate' | 'repeat' | 'decision' | 'subprocess'): Promise<'held' | 'continue'> {
+        const service = this.processService;
+        const ctx = service.deputyContext(item, quest, decision);
+        const verdict = processDeputy(decision, ctx?.spec);
+        const progress = item.processProgress ?? { status: 'running' as const, prompts: 0, levels: [] };
+        const record = progress.judge?.position === position ? progress.judge : undefined;
+        if (verdict.who === 'user') {
+            service.judgeQueued(item, position, '');
+            service.judgeFinished(item);
+            return 'continue';
+        }
+        const now = Date.now();
+        // The user's first chance: the automatic ask until `until`, then the deputy.
+        if (verdict.userFirst > 0) {
+            const until = record?.status === 'user-first' && record.until ? Date.parse(record.until) : now + verdict.userFirst * 60_000;
+            if (!userFirstOver(until, now)) {
+                item.processProgress = { ...progress, judge: { position, status: 'user-first', deputy: verdict.who, kind: decision, until: new Date(until).toISOString() } };
+                this._holdProcess(item, { kind: 'ask-user', text: `${decision === 'subprocess' ? 'a subprocess to choose' : decision === 'gate' ? 'the gate to decide' : 'a decision'} — ${handOverNote(verdict.who, verdict.userFirst)}` });
+                this._scheduleUserFirst(item, until);
+                return 'held';
+            }
+            this._closeProcessAsk(item, `The user's first chance is over: ${deputyName(verdict.who)} decides.`);
+        }
+        const target = deputyTarget(verdict.who, { quest, run: itemRun(item) });
+        const question: DeputyQuestion = {
+            kind: decision, deputy: verdict.who, item: item.id, process: ctx?.process, todo: ctx?.todo, position: ctx?.position ?? position,
+            choices: ctx?.choices ?? [], ...(ctx?.lastAnswer ? { lastAnswer: ctx.lastAnswer } : {}),
+            ...(ctx?.iteration ? { iteration: ctx.iteration } : {}), ...(ctx?.cap ? { cap: ctx.cap } : {}),
+            ...(ctx?.suggestions ? { suggestions: ctx.suggestions } : {}),
+        };
+        const text = deputyQuestionPrompt(question);
+        let deputyItem: string | undefined;
+        if (target.via === 'judge-item') {
+            deputyItem = this._processJudgeHook ? await this._processJudgeHook(item, position, [...(question.choices ?? [])], text) : undefined;
+        } else {
+            const asked = await this.enqueue({
+                originalText: text, run: target.run, runIsExplicit: true, role: target.role, initialStatus: 'pending', automatic: true, deferSend: true,
+                agentMessage: { kind: 'deputy-question', from: EXTENSION_SENDER, data: { item: item.id, position, decision, deputy: verdict.who } },
+            });
+            deputyItem = asked.id;
+        }
+        if (!deputyItem) {
+            service.judgeQueued(item, position, '');
+            service.judgeFinished(item);
+            return 'continue';
+        }
+        const child = this._items.find((i) => i.id === deputyItem);
+        if (child) { child.processChild = { item: item.id, position }; }
+        item.processProgress = { ...(item.processProgress ?? progress), judge: { position, status: 'queued', item: deputyItem, deputy: verdict.who, kind: decision, since: new Date(now).toISOString() } };
+        this._recordProcess(item, { kind: 'judge', items: [{ id: deputyItem, why: 'judge' }], position, text: `${deputyName(verdict.who)} decides ${decision === 'repeat' ? 'repeat or go on' : decision}` });
+        logQueue(`Process item ${item.id}: ${deputyName(verdict.who)} decides the ${decision} at ${position} (item ${deputyItem}${target.run !== itemRun(item) ? ` in lane ${target.run}` : ''})`);
+        if (target.run !== itemRun(item)) { setTimeout(() => { void this.sendNext(); }, 0); }
+        return 'continue';
+    }
+
+    /** When the user's first chance at a process item's decision ends, the item goes on to its deputy (07_cex4). */
+    private _scheduleUserFirst(item: QueuedPrompt, untilMs: number): void {
+        const existing = this._userFirstTimers.get(item.id);
+        if (existing) { clearTimeout(existing); }
+        const timer = setTimeout(() => {
+            this._userFirstTimers.delete(item.id);
+            const live = this._items.find((i) => i.id === item.id);
+            if (!live || live.status !== 'todo-blocked' || live.processHold?.kind !== 'ask-user' || live.processProgress?.judge?.status !== 'user-first') { return; }
+            this._closeProcessAsk(live, 'The user\'s first chance is over: the deputy decides.');
+            live.status = 'pending';
+            delete live.blockedOn;
+            delete live.processHold;
+            logQueue(`Process item ${live.id}: the user's first chance is over — its deputy decides`);
+            this.persist();
+            this._onDidChange.fire();
+            void this.sendNext();
+        }, Math.max(0, untilMs - Date.now()));
+        this._userFirstTimers.set(item.id, timer);
+    }
+    private readonly _userFirstTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+    /**
+     * The deputy's patience (07_cex4): a question to the coordinator or the quest keeper unanswered for `minutes`
+     * goes back to the user — its message item is withdrawn when it has not started, the process item asks the user.
+     * Answers the process items it gave back.
+     */
+    checkDeputyPatience(minutes: number, nowMs = Date.now()): string[] {
+        const back: string[] = [];
+        for (const item of this._items.filter((i) => i.process && i.processProgress?.judge?.status === 'queued')) {
+            const judge = item.processProgress!.judge!;
+            if (!judge.deputy || judge.deputy === 'judge' || !judge.since || !patienceOver(Date.parse(judge.since), nowMs, minutes)) { continue; }
+            const child = judge.item ? this._items.find((i) => i.id === judge.item) : undefined;
+            if (child && child.status === 'sending') { continue; }
+            if (child && this._isLiveItem(child.id)) { this.remove(child.id); }
+            this.processService.judgeFinished(item);
+            if (item.status === 'todo-blocked') { item.status = 'pending'; delete item.blockedOn; delete item.processHold; }
+            this._recordProcess(item, { kind: 'decision', text: `${deputyName(judge.deputy)} did not answer within ${minutes} min: the decision goes back to you` });
+            logQueue(`Process item ${item.id}: ${judge.deputy} did not answer within ${minutes} min — the decision goes back to the user`);
+            back.push(item.id);
+        }
+        if (back.length) { this.persist(); this._onDidChange.fire(); setTimeout(() => { void this.sendNext(); }, 0); }
+        return back;
+    }
+
+    /**
+     * The process item whose decision queue item `callerId` was asked to take (07_cex4): the deputy, the decision,
+     * whether the item still waits at that position, its choices. Undefined: the caller is no deputy.
+     */
+    deputyQuestionOf(callerId: string): { item: string; deputy: 'judge' | 'coordinator' | 'questKeeper'; decision: string; position: string; current: boolean; choices: string[]; where: string; process: string; todo: string } | undefined {
+        const item = this._items.find((i) => i.process && i.processProgress?.judge?.item === callerId);
+        const judge = item?.processProgress?.judge;
+        if (!item || !judge) { return undefined; }
+        const quest = this.activeQuestId() ?? '';
+        const current = judge.status === 'queued' && this.processService.currentPositionKey(item, quest) === judge.position;
+        const decision = (judge.kind ?? 'gate') as 'gate' | 'repeat' | 'decision' | 'subprocess';
+        const ctx = current ? this.processService.deputyContext(item, quest, decision) : undefined;
+        return {
+            item: item.id, deputy: judge.deputy ?? 'judge', decision, position: judge.position, current,
+            choices: ctx?.choices ?? [], where: ctx?.position ?? judge.position, process: item.process!.id, todo: item.process!.todo,
+        };
+    }
+
     /** Install the judge of a process item's gate or decision: it queues the judge item and answers its id (none: the user decides). */
-    setProcessJudgeHook(hook: ((item: QueuedPrompt, position: string, choices: string[]) => Promise<string | undefined>) | undefined): () => void {
+    setProcessJudgeHook(hook: ((item: QueuedPrompt, position: string, choices: string[], text?: string) => Promise<string | undefined>) | undefined): () => void {
         this._processJudgeHook = hook;
         return () => { if (this._processJudgeHook === hook) { this._processJudgeHook = undefined; } };
     }
@@ -8169,6 +8296,9 @@ export class PromptQueueManager {
         this._processAskRunner = runner;
         for (const held of this._items.filter((i) => i.status === 'todo-blocked' && i.processHold?.kind === 'ask-user')) {
             this._openProcessAsk(held, true);
+            // A user's first chance held over a reload (07_cex4): the record's time decides; one already over hands over now.
+            const first = held.processProgress?.judge;
+            if (first?.status === 'user-first' && first.until) { this._scheduleUserFirst(held, Date.parse(first.until)); }
         }
         return () => { if (this._processAskRunner === runner) { this._processAskRunner = undefined; } };
     }
@@ -8184,8 +8314,13 @@ export class PromptQueueManager {
         if (!runner || !item.process || this._processAsksOpen.has(item.id)) { return; }
         const own = getWindowStatusWindowId();
         if (restore && item.openAsk?.tool === 'process-ask' && !shouldRestoreOpenAsk(item.openAsk, own, liveWindowIdSet())) { return; }
-        const decision = this.processService.decisionOptions(item, this.activeQuestId() ?? '');
-        if (!decision) { return; }
+        const options = this.processService.decisionOptions(item, this.activeQuestId() ?? '');
+        if (!options) { return; }
+        // The user's first chance (07_cex4): the ask says who decides when it is over.
+        const first = item.processProgress?.judge?.status === 'user-first' ? item.processProgress.judge : undefined;
+        const decision = first?.deputy && first.until
+            ? { ...options, detail: `${options.detail ? `${options.detail}\n\n` : ''}(${handOverNote(first.deputy, Math.max(0, Math.ceil((Date.parse(first.until) - Date.now()) / 60_000)))})` }
+            : options;
         const input = processAskInput({ id: item.id, process: item.process }, decision);
         item.openAsk = { tool: 'process-ask', input: JSON.parse(JSON.stringify(input)) as Record<string, unknown>, windowId: own, startedAt: new Date().toISOString() };
         this._processAsksOpen.add(item.id);
@@ -8889,17 +9024,9 @@ export class PromptQueueManager {
                     return 'paused';
                 }
                 case 'judge': {
-                    const choices = (service.decisionOptions(item, quest)?.options ?? []).map((o) => o.label);
-                    const judgeId = this._processJudgeHook ? await this._processJudgeHook(item, action.position, choices) : undefined;
-                    if (judgeId) {
-                        const child = this._items.find((i) => i.id === judgeId);
-                        if (child) { child.processChild = { item: item.id, position: action.position }; }
-                        service.judgeQueued(item, action.position, judgeId);
-                        this._recordProcess(item, { kind: 'judge', items: [{ id: judgeId, why: 'judge' }], position: action.position });
-                    } else {
-                        service.judgeQueued(item, action.position, '');
-                        service.judgeFinished(item);
-                    }
+                    // The deputy of the decision (07_cex4): the user first for `userFirst` minutes, then the judge, the
+                    // coordinator or the quest keeper; the user when the definition says so.
+                    if (await this._dispatchDeputy(item, quest, action.position, action.decision) === 'held') { return 'paused'; }
                     this.persist();
                     continue;
                 }

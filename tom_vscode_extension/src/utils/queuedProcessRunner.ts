@@ -60,6 +60,8 @@ export interface RunnerInput {
     loop?: { order: GroupWalkOrder; progress: LoopProgress; isEmptyGroup?: (member: WalkMember) => boolean };
     /** The judge of the gate at the position: not queued yet, or queued and finished without deciding. */
     judge?: 'none' | 'finished';
+    /** Subprocesses the step's prompt suggested at the position, not yet chosen among (07_cex4). */
+    suggestions?: ReadonlyArray<{ process: string; reason?: string; followUp?: string }>;
     /** The item's session. */
     session: string;
     /** The todo the top level runs on, when it is a review todo (the reviewer's fresh session). */
@@ -77,8 +79,9 @@ export type RunnerAction =
     | { kind: 'wait-answer'; position: string }
     | { kind: 'wait-children'; ids: string[] }
     | { kind: 'slot'; entries: Array<{ id: string; why: 'message' | 'next' }> }
-    | { kind: 'ask-user'; what: 'user-step' | 'gate' | 'decision'; position: string }
-    | { kind: 'judge'; position: string }
+    | { kind: 'ask-user'; what: 'user-step' | 'gate' | 'decision' | 'subprocess'; position: string }
+    /** A decision a deputy takes (07_cex4): the judge by default, or the deputy the definition names. */
+    | { kind: 'judge'; position: string; decision: 'gate' | 'repeat' | 'decision' | 'subprocess' }
     | {
         kind: 'move'; why: string; levels: ProcessState[]; move?: ProcessMoveKind;
         /** A loop's member started (a nested level): the member, whether it runs as a one-member group, the progress after. */
@@ -203,20 +206,27 @@ export function nextRunnerAction(input: RunnerInput): RunnerAction {
         const decisionStep = decisionStepAt(def, { ...top, decision: undefined });
         if (atGate) {
             if (deciderOf(phase!.gate) === 'user') { return { kind: 'ask-user', what: 'gate', position: key }; }
-            return input.judge === 'finished' ? { kind: 'ask-user', what: 'gate', position: key } : { kind: 'judge', position: key };
+            return input.judge === 'finished' ? { kind: 'ask-user', what: 'gate', position: key } : { kind: 'judge', position: key, decision: 'gate' };
         }
         if (decisionStep) {
-            if (decisionStep.mode === 'user' && deciderOf(decisionStep.spec) === 'agent' && input.judge !== 'finished') { return { kind: 'judge', position: key }; }
+            if (decisionStep.mode === 'user' && deciderOf(decisionStep.spec) === 'agent' && input.judge !== 'finished') { return { kind: 'judge', position: key, decision: 'decision' }; }
             return { kind: 'ask-user', what: 'decision', position: key };
         }
         // The end of a level (a repeatable step or phase, a finished subprocess): the item goes on.
         // `proceed` at a decision point opens the decision itself: the ways on are finishing the process or the step.
         const moves = availableMoves(def, top, conditions);
+        // A repeat still possible (below its cap, 07_cex4): repeat or go on is the deputy's, the user's when it did not decide.
+        if (moves.some((m) => m.kind === 'repeat')) {
+            return input.judge === 'finished' ? { kind: 'ask-user', what: 'decision', position: key } : { kind: 'judge', position: key, decision: 'repeat' };
+        }
         const on = moves.find((m) => m.kind === 'finish-process') ?? moves.find((m) => m.kind === 'finish');
         if (!on) { return { kind: 'ask-user', what: 'decision', position: key }; }
         return { kind: 'move', why: `${on.label} at ${where}`, levels: replaceTop(input.levels, on.target), move: on.kind };
     }
-    // The step has run: its prompt answered and its children done.
+    // The step has run: its prompt answered and its children done. Subprocesses it suggested: the deputy chooses (07_cex4).
+    if (sentHere?.answer === 'answered' && input.suggestions?.length) {
+        return input.judge === 'finished' ? { kind: 'ask-user', what: 'subprocess', position: key } : { kind: 'judge', position: key, decision: 'subprocess' };
+    }
     if (sentHere?.answer === 'answered') {
         const next = proceedFrom(def, top, conditions);
         if (!next) { return { kind: 'error', reason: `no way on from ${where}` }; }

@@ -976,12 +976,28 @@ Whether the queue claims a todo's resources before its work is sent, so two runs
 
 Runs on this machine talk in agent groups through a supervisor; every message is an exchange, delivered into a waiting turn, pushed into a running Agent SDK turn when it is urgent, else as a message item at the front of the addressee's lane, or into its quest's inbox when no window of the quest is open (the prompt queue's design, § 4.26).
 
+- **`deputyPatienceMinutes`** (default `30`): how long a deputy (the coordinator, the quest keeper) has to answer a question handed to it — a queued process's decision or an agent's ask — before the question goes back to you: its message item is withdrawn when it has not started, and the decision or ask waits for you.
 - **`reminderMinutes`** (default `2`; `0`: no reminders): the interval after which a supervisor is reminded again of the exchanges to it still unanswered, counted from the end of the turn that handled the last reminder. One reminder item at a time; it is replaced while it waits.
 - Only the workspace level (this file's key); the machine's exchange store is `<globalStorage>/collab/`.
 
 ```jsonc
 // .tom/tom_vscode_extension.json
 { "collab": { "reminderMinutes": 5 } }
+```
+
+### The deputy setting (`deputy`)
+
+Who answers an agent's ask (`tomAi_askUser`, `tomAi_askUserPicker`, `tomAi_askInMdBrowser`) raised while a process runs in the queue — by a process item or an item its steps queued — when you do not (the prompt queue's design and the user guide's *Deputies*). Every other ask (the chat panel, a plain queued prompt, a walk without a process, a step started with Proceed) waits for you as before; tool approvals, plan proposals and process decisions are never covered.
+
+- **The value** `{who, afterMinutes}`: `who` is `user` (wait for me — the default: an ask you forget stays open), `judge` (quality_assurance, as a judge item in the quest keeper's lane), `coordinator` (the release's release master in a release lane, else the quest master) or `questKeeper`; `afterMinutes` (0, 1, 3, 5, 15, 30, 60, 120; 0 at once) is how long you have first.
+- **The levels, innermost winning:** the run (`runs.<run>.deputy` in the queue settings), the quest (`deputy` in `config/extension_config.<quest>.yaml`), the workspace (this file's `deputy`). A process forces every ask of its items to wait for you with `settings: {deputy: user}`.
+- **Where it is set:** the **Deputy** button of the work-type line (the Prompt Queue editor's run tabs, RUNS, the PROCESS view: the run or the quest level), and the Configuration editor's *Deputy* section (the workspace level). It is your setting: agents read it, never set it.
+- **While an ask waits** its panel says *answered by the judge in 15 min unless you answer*; once handed over, *handed to the judge (quest-keeper) — you may still answer*. The deputy answers with `tomAi_answerForUser`; a question's answer reaches the asking turn marked *answered for the user by the judge*. A deputy that does not answer within `collab.deputyPatienceMinutes` gives the ask back to you.
+- An ask an agent opened with its own `timeoutMinutes` keeps it: whichever comes first applies, the agent's fallback or the deputy.
+
+```jsonc
+// .tom/tom_vscode_extension.json
+{ "deputy": { "who": "judge", "afterMinutes": 15 }, "collab": { "deputyPatienceMinutes": 30 } }
 ```
 
 ### The automatic merge (`branches-auto-merge`)

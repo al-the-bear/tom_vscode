@@ -20,8 +20,8 @@
 /* eslint-disable @typescript-eslint/naming-convention -- the entry file's YAML keys and the chat variables' names */
 import type { AgentRunRef } from './agentGroups';
 
-export type AgentMessageKind = 'ask' | 'tell' | 'wait' | 'event' | 'reminder';
-export const AGENT_MESSAGE_KINDS: readonly AgentMessageKind[] = ['ask', 'tell', 'wait', 'event', 'reminder'];
+export type AgentMessageKind = 'ask' | 'tell' | 'wait' | 'event' | 'reminder' | 'deputy-question';
+export const AGENT_MESSAGE_KINDS: readonly AgentMessageKind[] = ['ask', 'tell', 'wait', 'event', 'reminder', 'deputy-question'];
 
 /** What a message item carries. */
 export interface AgentMessageMeta {
@@ -109,8 +109,10 @@ export const ANSWER_TOOL = 'tomAi_answerAgent';
 /** The text of a message item (and of a delivery into a wait or a running turn). */
 export function messageText(meta: AgentMessageMeta, body: string): string {
     const kindText: Record<AgentMessageKind, string> = {
-        ask: 'asks', tell: 'tells you', wait: 'waits for you', event: 'reports an event', reminder: 'reminds you',
+        ask: 'asks', tell: 'tells you', wait: 'waits for you', event: 'reports an event', reminder: 'reminds you', 'deputy-question': 'asks you to decide for the user',
     };
+    // A deputy question (07_cex4) carries its own instructions: what to decide and with which tool.
+    if (meta.kind === 'deputy-question') { return `**Deputy question** (from the extension: you decide for the user)\n\n${body.trim()}`; }
     const head = meta.kind === 'event' || meta.kind === 'reminder'
         ? `**${meta.kind === 'event' ? `Event${meta.release ? ` of ${meta.release}` : ''}` : 'Reminder'}** (from the extension${meta.events && meta.events > 1 ? `, ${meta.events} events` : ''})`
         : `**Message** from ${meta.from} — ${kindText[meta.kind]}${meta.group ? ` (group ${meta.group})` : ''}, exchange ${meta.exchangeId ?? '?'}`;

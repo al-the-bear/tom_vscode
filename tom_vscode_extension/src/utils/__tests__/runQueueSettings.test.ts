@@ -84,4 +84,17 @@ describe('queue settings per run', () => {
         assert.equal(keys['default-message-template-id'], '');
         assert.deepEqual(readRunQueueSettings(keys).start, { ...next, walkContinuations: BUILTIN_RUN_QUEUE_SETTINGS.walkContinuations }, 'read back as the start values');
     });
+
+    test('RQS-6: the deputy setting of a run (07_cex4)', () => {
+        const file = { runs: { r1: { deputy: { who: 'judge', afterMinutes: 15 } }, r2: { deputy: 'coordinator' }, r3: { deputy: { who: 'boss' } }, r4: { deputy: '' } }, deputy: { who: 'judge' } };
+        const read = readRunQueueSettings(file);
+        assert.deepEqual(read.runs.get('r1')?.deputy, { who: 'judge', afterMinutes: 15 });
+        assert.deepEqual(read.runs.get('r2')?.deputy, { who: 'coordinator' });
+        assert.equal(read.runs.get('r3')?.deputy, undefined, 'an unknown deputy is unset');
+        assert.equal(read.runs.get('r4')?.deputy, undefined, "'' unset");
+        assert.equal(read.start.deputy, undefined, 'no workspace level in the queue settings (it is the configuration\'s)');
+        assert.deepEqual(runQueueSettingsToKeys(read.runs.get('r1')!).deputy, { who: 'judge', afterMinutes: 15 });
+        assert.equal(runQueueSettingsToKeys(read.runs.get('r3')!).deputy, '');
+        assert.equal(DEFAULT_SETTING_FIELDS.includes('deputy'), false, 'not copied by Make default');
+    });
 });

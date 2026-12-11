@@ -33,6 +33,7 @@ export const PROCESS_SETTINGS: Readonly<Record<string, ProcessSettingSpec>> = {
         description: 'the review todo of a group: review, no_review (the process has its own review step) or default (the run\'s setting)',
     },
     leases: { kind: 'enum', values: ['on', 'off'], description: 'claiming leases automatically; off still checks and waits' },
+    deputy: { kind: 'enum', values: ['user'], description: 'the deputy setting (07_cex4): `user` — every ask an agent of its items raises waits for the user; no deputy answers it' },
     branches: {
         kind: 'group', description: 'the release branch\'s mechanisms',
         keys: { autoMerge: { kind: 'boolean', description: 'the automatically appended merge todo or item' } },
@@ -116,6 +117,8 @@ export function processSettingsProblems(value: unknown): SettingProblem[] {
 export interface ProcessSettings {
     review?: 'review' | 'no_review' | 'default';
     leases?: 'on' | 'off';
+    /** The asks of its items' agents wait for the user, whatever the deputy setting says (07_cex4). */
+    deputy?: 'user';
     branches?: { autoMerge?: boolean };
     releaseMaster?: { quietCheckMinutes?: number };
     whatChanged?: Partial<Record<string, boolean>>;
@@ -178,7 +181,7 @@ export function processGuidelinesProblems(value: unknown, opts: GuidelinesCheckO
 // ---- the switches while a process item runs (04_cex7, services/processSettingsRuntime.ts) -------------------------
 
 /** The switches, as paths into `settings`; a group with one mechanism (`whatChanged`) or a map (`heartbeat`) is one switch. */
-export const PROCESS_SETTING_SWITCHES: readonly string[] = ['review', 'leases', 'branches.autoMerge', 'releaseMaster.quietCheckMinutes', 'whatChanged', 'heartbeat'];
+export const PROCESS_SETTING_SWITCHES: readonly string[] = ['review', 'leases', 'deputy', 'branches.autoMerge', 'releaseMaster.quietCheckMinutes', 'whatChanged', 'heartbeat'];
 
 
 /** The value at switch `path` of `settings`, undefined when unset. */

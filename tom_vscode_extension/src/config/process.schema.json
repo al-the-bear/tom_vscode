@@ -111,6 +111,12 @@
           ],
           "description": "Claiming leases automatically; off still checks and waits."
         },
+        "deputy": {
+          "enum": [
+            "user"
+          ],
+          "description": "The deputy setting (07_cex4): user — every ask an agent of the process's items raises waits for the user; no deputy answers it, whatever the run's, quest's or workspace's setting says."
+        },
         "branches": {
           "type": "object",
           "additionalProperties": false,

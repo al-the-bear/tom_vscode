@@ -116,7 +116,12 @@ export interface SendToChatConfig {
      * still unanswered after their delivery was handled, every `reminderMinutes` after the last reminder was handled.
      * Unset: 2; 0: no reminders.
      */
-    collab?: { reminderMinutes?: number };
+    collab?: { reminderMinutes?: number; deputyPatienceMinutes?: number };
+    /**
+     * The workspace level of the deputy setting (07_cex4, utils/deputySetting.ts): who answers an agent's ask of a
+     * queued process when the user does not. Unset: wait for the user.
+     */
+    deputy?: { who?: string; afterMinutes?: number };
     questKeeperNotifications?: {
         /** All of them. Default on. */
         enabled?: boolean;

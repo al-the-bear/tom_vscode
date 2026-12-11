@@ -11,6 +11,8 @@
  *   ACT-4 tomAi_answerAgent and tomAi_closeExchange with their refusals; tomAi_getInbox of a supervisor across its groups
  *   ACT-5 tomAi_answerForUser: answered through the ask; refused for approvals, an ask of a queued process before its
  *         hand-over, an ask of a run outside the groups, a caller that supervises nothing, an unknown ask
+ *   ACT-7 an ask the deputy setting handed to a deputy (07_cex4): that run answers it whatever its groups, the answer
+ *         marked "answered for the user by …"; another run is still refused; the user first: askGone
  *   ACT-6 losing a supervisor, per group: released, its window gone — the group's open exchanges end with "no
  *         supervisor any more", its other group keeps its supervisor; tomAi_releaseSupervisorRole's refusals
  */
@@ -227,5 +229,20 @@ describe('the agent collaboration tools', () => {
         assert.deepEqual(loseSupervisor(w.deps, gone[0], 'its window is gone'), [inDefault.exchangeId]);
         assert.equal(w.store.exchange(inDefault.exchangeId)?.closed?.reason, NO_SUPERVISOR_REASON);
         assert.ok(w.events.some((e) => e.includes('no longer supervises default: its window is gone')));
+    });
+
+    test('ACT-7: answering an ask handed to the deputy', async () => {
+        const w = world();
+        w.members = [{ quest: 'uam', run: 'quest-keeper', group: 'default' }, { quest: 'uam', run: 'r1', group: 'default' }];
+        w.asks = [{ id: 'q1', kind: 'question', run: 'r1', quest: 'uam', title: 'Which one?', data: {}, queuedProcess: true, handedTo: { quest: 'uam', run: 'quest-keeper', deputy: 'questKeeper' } }];
+        as(w, 'uam', 'quest-keeper');
+        const ok = await call(answerForUserImpl(w.deps, { askId: 'q1', answer: 'the second' }));
+        assert.deepEqual([ok.ok, ok.as, ok.mark], [true, 'questKeeper', 'answered for the user by the quest keeper']);
+        assert.deepEqual(w.answered[0].response, { type: 'submit', text: '(answered for the user by the quest keeper) the second' }, 'the asking turn knows whom it heard');
+        as(w, 'uam', 'r1');
+        assert.equal((await call(answerForUserImpl(w.deps, { askId: 'q1', answer: 'x' }))).code, 'notASupervisor', 'another run is still refused');
+        as(w, 'uam', 'quest-keeper');
+        w.deps = { ...w.deps, answerAsk: () => false };
+        assert.equal((await call(answerForUserImpl(w.deps, { askId: 'q1', answer: 'x' }))).code, 'askGone', 'you answered first');
     });
 });

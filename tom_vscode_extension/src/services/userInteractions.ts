@@ -42,6 +42,11 @@ export interface OpenInteraction {
      * there. Its answer is sent to that window (services/windowRequests.ts); it is not this window's ask.
      */
     proxyOf?: { windowId: string; id: string };
+    /**
+     * A line the panel shows under the title (07_cex4): who answers it for the user when it waits, *answered by the
+     * judge in 15 min unless you answer*; set with {@link UserInteractions.annotate}.
+     */
+    note?: string;
     /** Raised inside a queued process (its item a process item or one its steps queued); written when published (07_cex3). */
     queuedProcess?: boolean;
     /** The window's quest, written when published (07_cex3): a supervisor in another window finds its group's asks. */
@@ -77,6 +82,15 @@ export class UserInteractions {
     remove(id: string, outcome?: string): void {
         const interaction = this.open.get(id);
         if (interaction && this.open.delete(id)) { this.changed(undefined, { interaction, ...(outcome ? { outcome } : {}) }); }
+    }
+
+    /** Set (or clear) interaction `id`'s note line; listeners are told as for a change. Answers whether it is open. */
+    annotate(id: string, note: string | undefined): boolean {
+        const interaction = this.open.get(id);
+        if (!interaction) { return false; }
+        if (note) { interaction.note = note; } else { delete interaction.note; }
+        this.changed();
+        return true;
     }
 
     /** Interaction `id`, while open. */

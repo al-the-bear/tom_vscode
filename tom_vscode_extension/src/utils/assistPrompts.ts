@@ -19,7 +19,7 @@
  * vscode-free.
  */
 
-export const ASSIST_PROMPT_USES = ['grillMe', 'explainInDetail', 'explainDecision', 'grillMeDecision', 'finishReviewRound', 'gateDecision', 'gateDecisionAgent', 'gateJudge', 'outOfBudget', 'backgroundWork', 'promoteMemory'] as const;
+export const ASSIST_PROMPT_USES = ['grillMe', 'explainInDetail', 'explainDecision', 'grillMeDecision', 'finishReviewRound', 'gateDecision', 'gateDecisionAgent', 'gateJudge', 'decisionJudge', 'subprocessJudge', 'askDeputy', 'outOfBudget', 'backgroundWork', 'promoteMemory'] as const;
 export type AssistPromptUse = typeof ASSIST_PROMPT_USES[number];
 
 export interface AssistPromptTemplate {
@@ -296,6 +296,44 @@ const GATE_JUDGE_BODY = [
     '4. Report the tool\'s answer in one line and end your answer.',
 ].join('\n');
 
+const DECISION_JUDGE_BODY = [
+    '**${deputy} decides for the user** — ${what} of the process ${process} on ${todo} (item ${item}) at ${position}. ${iteration}',
+    '',
+    'The choices:',
+    '',
+    '${choices}',
+    '',
+    'The step\'s last answer: ${lastAnswer}',
+    '',
+    '1. Read what the process produced (the todo, its documents, the result document ${resultFile}). Do not run the checks yourself and do not change any document.',
+    '2. Decide as the user would: call ${tool} with `choice` (one of the choices above, exactly as written) and `reason` (why, in a few sentences).',
+    '3. If only the user can decide it, do not call the tool: end your answer saying why. The decision then goes back to the user.',
+].join('\n');
+
+const SUBPROCESS_JUDGE_BODY = [
+    '**${deputy} decides for the user** — ${what} at ${position} of the process ${process} on ${todo} (item ${item}).',
+    '',
+    'The step suggested:',
+    '',
+    '${suggestions}',
+    '',
+    'The step\'s last answer: ${lastAnswer}',
+    '',
+    '1. Weigh the reasons against what the step produced.',
+    '2. Call ${tool} with `process` (one of the suggested processes, or `none`), optionally `followUp`, and `reason`.',
+    '3. If only the user can decide it, do not call the tool: end your answer saying why. The choice then goes back to the user.',
+].join('\n');
+
+const ASK_DEPUTY_BODY = [
+    '**${deputy} answers for the user** — the ${askKind} ${askId} of queue item ${item}: ${askTitle}',
+    '',
+    '${askText}',
+    '',
+    '1. Answer it as the user would, from the quest\'s documents and what the asking item works on.',
+    '2. Call ${tool} with `askId` "${askId}", `answer` and, for a picker or an MD Browser ask, `choice` (an item\'s label or a button).',
+    '3. If only the user can answer it, do not call the tool: end your answer saying why. The ask then waits for the user.',
+].join('\n');
+
 /**
  * Earlier built-in defaults, by use: a default template on disk whose text is
  * still exactly one of them was never edited, so seeding replaces it with the
@@ -448,6 +486,51 @@ export const ASSIST_PROMPT_INFO: Record<AssistPromptUse, AssistPromptUseInfo> = 
             checklist: 'the gate\'s prompt and description from the definition',
             choices: 'the choices of the decision after the gate, one per line',
             resultsFile: 'the gate\'s result document, as the gate\'s prompt names it',
+        },
+    },
+    decisionJudge: {
+        label: 'Deputy: decide a process decision',
+        purpose: 'The question a deputy gets (the judge, the coordinator, the quest keeper) for a queued process\'s gate, repeat or decision step it decides for the user (07_cex4): it decides with tomAi_decideGate.',
+        defaultId: 'decision-judge', defaultName: 'Deputy: decide a process decision', defaultBody: DECISION_JUDGE_BODY,
+        placeholders: {
+            deputy: 'the deputy in words (the judge, the coordinator, the quest keeper)',
+            what: 'what is to be decided, in words',
+            item: 'the queue item the question is about (the process item, or the asking item)',
+            process: 'the process id', todo: 'the todo the process runs on', position: 'where the process is (`phase › step`)',
+            choices: 'the decision\'s choices, one per line', lastAnswer: 'the step\'s last answer', resultFile: 'a gate\'s result document, when named',
+            iteration: 'a repeat\'s iteration and cap (`iteration 1 of at most 2`)', suggestions: 'the suggested subprocesses with their reasons, one per line',
+            askId: 'the ask\'s id', askKind: 'question, picker or mdBrowser', askTitle: 'the ask\'s title', askText: 'the ask\'s questions, items or buttons',
+            tool: 'the tool that answers it',
+        },
+    },
+    subprocessJudge: {
+        label: 'Deputy: choose a suggested subprocess',
+        purpose: 'The question a deputy gets for the subprocesses a queued process\'s step suggested (07_cex4): it starts one or none with tomAi_chooseSubprocess.',
+        defaultId: 'subprocess-judge', defaultName: 'Deputy: choose a suggested subprocess', defaultBody: SUBPROCESS_JUDGE_BODY,
+        placeholders: {
+            deputy: 'the deputy in words (the judge, the coordinator, the quest keeper)',
+            what: 'what is to be decided, in words',
+            item: 'the queue item the question is about (the process item, or the asking item)',
+            process: 'the process id', todo: 'the todo the process runs on', position: 'where the process is (`phase › step`)',
+            choices: 'the decision\'s choices, one per line', lastAnswer: 'the step\'s last answer', resultFile: 'a gate\'s result document, when named',
+            iteration: 'a repeat\'s iteration and cap (`iteration 1 of at most 2`)', suggestions: 'the suggested subprocesses with their reasons, one per line',
+            askId: 'the ask\'s id', askKind: 'question, picker or mdBrowser', askTitle: 'the ask\'s title', askText: 'the ask\'s questions, items or buttons',
+            tool: 'the tool that answers it',
+        },
+    },
+    askDeputy: {
+        label: 'Deputy: answer an agent\'s ask',
+        purpose: 'The question a deputy gets for an agent\'s ask of a queued process the deputy setting hands to it (07_cex4): it answers with tomAi_answerForUser.',
+        defaultId: 'ask-deputy', defaultName: 'Deputy: answer an agent\'s ask', defaultBody: ASK_DEPUTY_BODY,
+        placeholders: {
+            deputy: 'the deputy in words (the judge, the coordinator, the quest keeper)',
+            what: 'what is to be decided, in words',
+            item: 'the queue item the question is about (the process item, or the asking item)',
+            process: 'the process id', todo: 'the todo the process runs on', position: 'where the process is (`phase › step`)',
+            choices: 'the decision\'s choices, one per line', lastAnswer: 'the step\'s last answer', resultFile: 'a gate\'s result document, when named',
+            iteration: 'a repeat\'s iteration and cap (`iteration 1 of at most 2`)', suggestions: 'the suggested subprocesses with their reasons, one per line',
+            askId: 'the ask\'s id', askKind: 'question, picker or mdBrowser', askTitle: 'the ask\'s title', askText: 'the ask\'s questions, items or buttons',
+            tool: 'the tool that answers it',
         },
     },
     outOfBudget: {

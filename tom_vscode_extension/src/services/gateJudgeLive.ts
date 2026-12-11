@@ -81,11 +81,12 @@ export async function queueJudgeFor(marker: QueuedPrompt, historyFolder: string,
  * quality_assurance, the per-prompt session `judge@<run>`) that decides with tomAi_setProcessState {todoId, decide};
  * the queue makes it the step's child, so it runs before the process item goes on. Answers its id.
  */
-export async function queueProcessItemJudge(item: QueuedPrompt, position: string, choices: readonly string[], historyFolder: string, log: (line: string) => void): Promise<string | undefined> {
+export async function queueProcessItemJudge(item: QueuedPrompt, position: string, choices: readonly string[], historyFolder: string, log: (line: string) => void, question?: string): Promise<string | undefined> {
     if (!item.process || !choices.length) { return undefined; }
     const run = item.run || 'default';
     const session = ensureJudgeSession(historyFolder, run);
-    const text = [
+    // The deputy's question (07_cex4: the Assist prompt of its kind), else the judge's own text.
+    const text = question ?? [
         `**Judge** — the process item ${item.id} runs the process ${item.process.id} on the todo ${item.process.todo} and waits at ${position} for a decision.`,
         '',
         'Judge it as quality assurance, from what the process\'s prompts produced (the todo, its documents and result files). Decide with tomAi_setProcessState '
@@ -108,7 +109,7 @@ export async function queueProcessItemJudge(item: QueuedPrompt, position: string
 export function startGateJudge(historyFolder: string, log: (line: string) => void): () => void {
     const queue = PromptQueueManager.instance;
     const unhook = queue.setGateJudgeHook((marker) => queueJudgeFor(marker, historyFolder, log));
-    const unhookProcess = queue.setProcessJudgeHook((item, position, choices) => queueProcessItemJudge(item, position, choices, historyFolder, log));
+    const unhookProcess = queue.setProcessJudgeHook((item, position, choices, question) => queueProcessItemJudge(item, position, choices, historyFolder, log, question));
     const unlisten = queue.onItemFinished((item, outcome) => {
         if (!item.gateJudge) { return; }
         if (outcome.kind === 'error') { log(`Judge: ${item.id} failed (${outcome.message}); the decision is the user's`); }
@@ -152,5 +153,7 @@ export function liveDecideGateDeps(): DecideGateDeps {
         },
         notify: (title, message) => emitNotifications([userNotifiedDraft({ title, message, urgency: 'info', channel: 'vscode' })]),
         now: () => new Date(),
+        processDeputyOf: (callerId) => queue()?.deputyQuestionOf(callerId),
+        decideProcessItem: (item, choice, by) => queue()?.decideProcessItem(item, choice, by) ?? { ok: false, reason: 'the queue is not running' },
     };
 }

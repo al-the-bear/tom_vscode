@@ -12,6 +12,14 @@
  */
 
 import { liveAgentMessages } from './agentMessagesLive';
+import { DeputyAsks, type DeputyAskPorts, type HandableAsk } from '../services/deputyAsks';
+import { liveProcessDefinitions } from '../services/queuedProcessLive';
+import { readQuestDeputy } from '../managers/extensionConfigStore';
+import { askCoveredByDeputy, resolveDeputySetting } from '../utils/deputySetting';
+import { deputyPatienceOf } from '../utils/processDeputy';
+import { deputyQuestionPrompt } from '../utils/deputyPrompts';
+import { EXTENSION_SENDER } from '../utils/agentMessages';
+import { loadSendToChatConfig } from '../utils/sendToChatConfig';
 import { hasToolPort, toolPort } from './toolPorts';
 import { loseSupervisor, setAgentCollabDeps, type AgentCollabDeps } from './agent-collab-tools';
 import { currentInteractionRun, currentQueueItemId } from '../services/userWaits';
@@ -110,9 +118,14 @@ export function publishedInteraction<T extends Pick<OpenInteraction, 'queueItemI
 }
 
 function asks(): SupervisedAsk[] {
-    const own = userInteractions.list().filter((i) => !i.proxyOf).map((i) => ({
-        id: i.id, kind: i.kind, run: i.run, quest: windowQuest(), title: i.title, data: i.data, ...(queuedProcessItem(i.queueItemId) ? { queuedProcess: true } : {}),
-    }));
+    const own = userInteractions.list().filter((i) => !i.proxyOf).map((i) => {
+        // An ask the deputy setting handed to a deputy (07_cex4): that run answers it.
+        const handed = deputyAsks?.handedTo(i.id);
+        return {
+            id: i.id, kind: i.kind, run: i.run, quest: windowQuest(), title: i.title, data: i.data, ...(queuedProcessItem(i.queueItemId) ? { queuedProcess: true } : {}),
+            ...(handed ? { handedTo: { quest: handed.quest, run: handed.run, deputy: handed.deputy } } : {}),
+        };
+    });
     const others = listWindowInteractions().flatMap((w) => w.interactions.map((i) => ({
         id: i.id, kind: i.kind, run: i.run, quest: i.quest ?? '', title: i.title, data: i.data, windowId: w.windowId, ...(i.queuedProcess ? { queuedProcess: true } : {}),
     })));
@@ -206,12 +219,82 @@ const LOST_SUPERVISOR_CHECK_MS = 30_000;
 export function registerAgentCollab(log: (text: string) => void = () => undefined): () => void {
     setAgentCollabDeps(liveAgentCollabDeps);
     setRoleSource(agentRoleOfRunHere);
+    // Asks of agents in queued processes, handed to the deputy the setting names (07_cex4).
+    deputyAsks = new DeputyAsks(liveDeputyAskPorts(log));
+    const asksHere = deputyAsks;
+    const unlisten = userInteractions.onChange((added, closed) => {
+        if (added && !added.proxyOf) { try { asksHere.opened({ id: added.id, kind: added.kind, run: added.run, quest: windowQuest(), title: added.title, data: added.data, ...(added.queueItemId ? { queueItemId: added.queueItemId } : {}) }); } catch (err) { log(`Deputy: the ask ${added.id} was not looked at: ${String(err)}`); } }
+        if (closed) { asksHere.closed(closed.interaction.id); }
+    });
     const timer = setInterval(() => {
         try { const lost = checkLostSupervisors(); if (lost.length) { log(`Agent groups: ${lost.join(', ')} lost their supervisor (window gone)`); } } catch (err) {
             log(`Agent groups: the supervisor check failed: ${err instanceof Error ? err.message : String(err)}`);
         }
+        // The deputies' patience (07_cex4): asks and process decisions unanswered too long go back to the user.
+        try {
+            const minutes = deputyPatienceOf(loadSendToChatConfig()?.collab?.deputyPatienceMinutes);
+            const asksBack = asksHere.tick();
+            const itemsBack = queue()?.checkDeputyPatience(minutes) ?? [];
+            if (asksBack.length || itemsBack.length) { log(`Deputy: back to the user after ${minutes} min — ${[...asksBack, ...itemsBack].join(', ')}`); }
+        } catch (err) { log(`Deputy: the patience check failed: ${err instanceof Error ? err.message : String(err)}`); }
     }, LOST_SUPERVISOR_CHECK_MS);
-    return () => { clearInterval(timer); setAgentCollabDeps(undefined); setRoleSource(undefined); };
+    return () => { clearInterval(timer); unlisten(); deputyAsks = undefined; setAgentCollabDeps(undefined); setRoleSource(undefined); };
+}
+
+let deputyAsks: DeputyAsks | undefined;
+
+/** The deputy hand-over of this window (tests, diagnostics). */
+export function liveDeputyAsks(): DeputyAsks | undefined { return deputyAsks; }
+
+/** The text of an ask for its deputy: its questions, a picker's items, an MD Browser ask's file and buttons. */
+function askText(ask: HandableAsk): string {
+    const d = ask.data;
+    if (Array.isArray(d.questions)) { return (d.questions as unknown[]).map((q, i) => `${i + 1}. ${String(q)}`).join('\n'); }
+    if (Array.isArray(d.items)) { return `${String(d.prompt ?? '')}\n${(d.items as Array<{ label?: string }>).map((i) => `- ${i.label ?? ''}`).join('\n')}`; }
+    if (Array.isArray(d.buttons)) { return `The document ${String(d.file ?? '')}; its buttons: ${(d.buttons as Array<{ id?: string; label?: string }>).map((b) => `${b.label ?? b.id} (${b.id})`).join(', ')}`; }
+    return ask.title;
+}
+
+/** The live ports of the deputy hand-over: the queue, the levels of the setting, the panel. */
+function liveDeputyAskPorts(log: (text: string) => void): DeputyAskPorts {
+    return {
+        setting: (ask) => {
+            const q = queue();
+            const item = ask.queueItemId ? q?.getById(ask.queueItemId) : undefined;
+            const parent = item?.processChild ? q?.getById(item.processChild.item) : undefined;
+            if (!askCoveredByDeputy(item)) { return undefined; }
+            const processId = item?.process?.id ?? parent?.process?.id;
+            const def = processId ? liveProcessDefinitions().get(processId) : undefined;
+            const run = item?.run ?? 'default';
+            return resolveDeputySetting({
+                process: (def as { settings?: { deputy?: unknown } } | undefined)?.settings?.deputy,
+                run: q && q.hasOwnRunSettings(run) ? q.runQueueSettings(run).deputy : undefined,
+                quest: readQuestDeputy(windowQuest()),
+                workspace: loadSendToChatConfig()?.deputy,
+            });
+        },
+        handOver: async (ask, target) => {
+            const q = queue();
+            if (!q) { return undefined; }
+            const text = deputyQuestionPrompt({ kind: 'ask', deputy: target.deputy, item: ask.queueItemId ?? '', ask: { id: ask.id, kind: ask.kind, title: ask.title, text: askText(ask) } });
+            const queued = await q.enqueue({
+                originalText: text, run: target.run, runIsExplicit: true, role: target.role, initialStatus: 'pending', automatic: true,
+                agentMessage: { kind: 'deputy-question', from: EXTENSION_SENDER, data: { ask: ask.id, deputy: target.deputy } },
+            });
+            log(`Deputy: the ask ${ask.id} of ${ask.run} handed to ${target.deputy} (item ${queued.id} in ${target.run})`);
+            return queued.id;
+        },
+        withdraw: (itemId) => {
+            const item = queue()?.getById(itemId);
+            if (!item || item.status === 'sending' || item.status === 'sent') { return false; }
+            queue()?.remove(itemId);
+            return true;
+        },
+        note: (askId, text) => { userInteractions.annotate(askId, text); },
+        patienceMinutes: () => deputyPatienceOf(loadSendToChatConfig()?.collab?.deputyPatienceMinutes),
+        now: () => new Date(),
+        setTimer: (ms, fn) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); },
+    };
 }
 
 export type { AgentRunRef };

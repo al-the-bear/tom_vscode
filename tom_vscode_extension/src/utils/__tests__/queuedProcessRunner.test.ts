@@ -101,7 +101,7 @@ describe('the queued-process runner', () => {
         assert.equal(next([gate]).kind, 'send', 'the gate\'s own prompt first');
         const verdict = moved(next([gate], { sent: answered(gate) }));
         assert.equal(where(verdict), 'work:p1/g (decision)');
-        assert.deepEqual(next([verdict], { sent: answered(gate) }), { kind: 'judge', position: positionKey(gate) }, 'an agent-decided gate: the judge');
+        assert.deepEqual(next([verdict], { sent: answered(gate) }), { kind: 'judge', position: positionKey(gate), decision: 'gate' }, 'an agent-decided gate: the judge');
         assert.deepEqual(next([verdict], { sent: answered(gate), judge: 'finished' }), { kind: 'ask-user', what: 'gate', position: positionKey(gate) }, 'the judge did not decide');
         const g2 = at(WORK, 'p2', 'g2', { decision: true });
         assert.equal(next([g2]).kind === 'ask-user' && (next([g2]) as { what: string }).what, 'gate', 'a user-decided gate asks the user');
@@ -129,7 +129,7 @@ describe('the queued-process runner', () => {
         assert.equal(where(asking), 'br:p1/ask (decision)');
         assert.deepEqual(next([asking]), { kind: 'ask-user', what: 'decision', position: positionKey(ask) }, 'a user decision');
         const jdg = at(BRANCHY, 'p1', 'jdg', { decision: true });
-        assert.deepEqual(next([jdg]), { kind: 'judge', position: positionKey(jdg) }, 'an agent-decided user decision: the judge');
+        assert.deepEqual(next([jdg]), { kind: 'judge', position: positionKey(jdg), decision: 'decision' }, 'an agent-decided user decision: the judge');
         assert.deepEqual(next([jdg], { judge: 'finished' }), { kind: 'ask-user', what: 'decision', position: positionKey(jdg) });
         const sign = at(BRANCHY, 'p1', 'sign');
         assert.deepEqual(next([sign]), { kind: 'ask-user', what: 'user-step', position: positionKey(sign) });
