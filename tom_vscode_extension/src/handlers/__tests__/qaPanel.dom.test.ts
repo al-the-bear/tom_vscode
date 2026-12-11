@@ -16,6 +16,8 @@
  *        `writeDecision` after a pause (an option at once), drafts survive refreshes; Reset todo / Answer done posts
  *        `releaseDecisions` (pending writes first) and Skip `skipDecisions`, and either takes the todo off the list at
  *        once (back when the host refuses it); Delete todo posts `deleteTodo` and the list follows the host's state
+ *   QD-13 a refresh of the Decisions tab: the same markup leaves the page alone; a changed one keeps each field's dragged
+ *        size, the focused field's caret and selection, and the open description folds
  *   QD-6 USER NOTIFICATIONS: the bar links the Q&A page's new entries; a click posts `openQa` with the tab
  *   QD-12 (vscimpb208) `open · other window` and the detail's window are links posting `bringToFront` with the window
  *        the host resolved (the row is not selected); the pick list of 400 quests opens in well under a second
@@ -444,6 +446,36 @@ describe('the Q&A page', () => {
         assert.deepEqual(keys(), ['q2|t3']);
         state([]);
         assert.match(doc.getElementById('page-decisions').textContent, /waits for your decisions/);
+    });
+
+    test('QAPANEL-13: a refresh leaves the Decisions fields as the user has them', (t) => {
+        const { doc, send } = page(t);
+        const todo = (decision?: string): Json => ({
+            key: 'q1|d1', quest: 'q1', todoId: 'd1', title: 'One', status: 'decision-needed', isGroup: false, descriptionSummary: '',
+            descriptionHtml: '<p>Text.</p>', workAnalysisHtml: '', waiting: true, editable: true, time: '2026-11-20', isNew: false,
+            decisions: [{ index: 0, summary: 'First', neededHtml: '', options: [], decision }, { index: 1, summary: 'Second', neededHtml: '', options: [] }],
+        });
+        const state = (decision?: string): void => send({ ...BASE, tab: 'decisions', decisions: [todo(decision)] });
+        state();
+        const field = (i: number): Json => doc.querySelectorAll('textarea.dec-field')[i];
+        const before = field(0);
+        // The user resizes both fields, opens the description, types and puts the caret in the middle.
+        field(0).style.height = '240px';
+        field(1).style.height = '90px';
+        doc.querySelector('.dec-description').open = true;
+        field(0).value = 'abcdef';
+        field(0).focus();
+        field(0).setSelectionRange(2, 4);
+        // A refresh without a change keeps the very same field.
+        state();
+        assert.equal(field(0), before, 'nothing rebuilt');
+        // A refresh that changes the page (the answer written back) keeps the sizes, the caret and the open fold.
+        state('abcdef');
+        assert.notEqual(field(0), before, 'rebuilt');
+        assert.deepEqual([field(0).style.height, field(1).style.height], ['240px', '90px']);
+        assert.equal(doc.activeElement, field(0));
+        assert.deepEqual([field(0).selectionStart, field(0).selectionEnd], [2, 4], 'the caret stays where it was');
+        assert.equal(doc.querySelector('.dec-description').open, true);
     });
 
     test('QAPANEL-6: USER NOTIFICATIONS links the Q&A page\'s new entries', (t) => {

@@ -20,7 +20,8 @@
 // writeDecision {quest, todoId, index, text} as the user types (never the
 // status), releaseDecisions {quest, todoId} for Reset todo / Answer done and
 // skipDecisions {quest, todoId} for Skip (both take the todo off the list at
-// once), deleteTodo {quest, todoId} for Delete todo. Every answer given shows its question blocks
+// once), deleteTodo {quest, todoId} for Delete todo; a refresh keeps the fields' dragged size,
+// the caret and the open folds. Every answer given shows its question blocks
 // (options as buttons, the agent's answer marked, a text field each) and the
 // user's words; Send prompt and Give me more details post answerPrompt
 // {kind: 'send' | 'details', key, picks: {<block id>: {letter, text}}, userText}.
@@ -377,11 +378,10 @@
     function renderDecisions() {
         var rows = (state.decisions || []).filter(function (t) { return !gone[t.key]; });
         if (!rows.length) {
-            pageDecisions.innerHTML = '<div class="empty">No todo of ' + esc((state.quests || []).join(', ') || 'this filter') + ' waits for your decisions.</div>';
+            replaceDecisions('<div class="empty">No todo of ' + esc((state.quests || []).join(', ') || 'this filter') + ' waits for your decisions.</div>');
             return;
         }
-        var focusKey = document.activeElement && document.activeElement.getAttribute ? document.activeElement.getAttribute('data-dec-field') : null;
-        pageDecisions.innerHTML = '<div class="dec-head">' + rows.length + ' waiting for your decisions</div>' + rows.map(function (t) {
+        replaceDecisions('<div class="dec-head">' + rows.length + ' waiting for your decisions</div>' + rows.map(function (t) {
             var open = sectionOpen(t);
             var ref = ' data-quest="' + esc(t.quest) + '" data-todo="' + esc(t.todoId) + '"';
             var html = '<section class="dec-todo waiting' + (t.isNew ? ' new' : '') + '" data-key="' + esc(t.key) + '">'
@@ -416,10 +416,52 @@
                     + '</div></div>';
             }
             return html + '</section>';
-        }).join('');
-        if (focusKey) {
-            var again = pageDecisions.querySelector('textarea[data-dec-field="' + focusKey.replace(/"/g, '\\"') + '"]');
-            if (again) { again.focus(); again.setSelectionRange(again.value.length, again.value.length); }
+        }).join(''));
+    }
+
+    /** The Decisions page's last markup: a refresh that would write the same leaves the page alone. */
+    var decisionsHtml = null;
+
+    /**
+     * Put `html` into the Decisions page. The host refreshes the page every few seconds and after every write, so a
+     * rebuild must not undo what the user did on it: each field keeps the size it was dragged to and its scroll, the
+     * focused field its caret and selection, and each open description or work analysis stays open.
+     */
+    function replaceDecisions(html) {
+        if (html === decisionsHtml) { return; }
+        var fields = {};
+        Array.prototype.forEach.call(pageDecisions.querySelectorAll('textarea.dec-field'), function (a) {
+            fields[a.getAttribute('data-dec-field')] = { height: a.style.height, width: a.style.width, scrollTop: a.scrollTop };
+        });
+        var active = document.activeElement;
+        var focused = active && active.classList && active.classList.contains('dec-field') && pageDecisions.contains(active)
+            ? { key: active.getAttribute('data-dec-field'), start: active.selectionStart, end: active.selectionEnd, direction: active.selectionDirection }
+            : null;
+        var folds = {};
+        Array.prototype.forEach.call(pageDecisions.querySelectorAll('section.dec-todo details[open]'), function (d) {
+            folds[d.closest('section.dec-todo').getAttribute('data-key') + '|' + d.className] = true;
+        });
+        pageDecisions.innerHTML = html;
+        decisionsHtml = html;
+        Array.prototype.forEach.call(pageDecisions.querySelectorAll('textarea.dec-field'), function (a) {
+            var was = fields[a.getAttribute('data-dec-field')];
+            if (!was) { return; }
+            if (was.height) { a.style.height = was.height; }
+            if (was.width) { a.style.width = was.width; }
+            a.scrollTop = was.scrollTop;
+        });
+        Array.prototype.forEach.call(pageDecisions.querySelectorAll('section.dec-todo details'), function (d) {
+            if (folds[d.closest('section.dec-todo').getAttribute('data-key') + '|' + d.className]) { d.open = true; }
+        });
+        if (focused) {
+            var again = pageDecisions.querySelector('textarea[data-dec-field="' + focused.key.replace(/"/g, '\\"') + '"]');
+            if (again) {
+                var top = again.scrollTop;
+                again.focus();
+                var end = again.value.length;
+                again.setSelectionRange(Math.min(focused.start, end), Math.min(focused.end, end), focused.direction || 'none');
+                again.scrollTop = top;
+            }
         }
     }
 
