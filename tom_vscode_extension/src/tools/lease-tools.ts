@@ -6,10 +6,15 @@
  *     run's lease; after that it fails, naming who holds what (the agent records a follow-up)
  *   - tomAi_releaseLeases — give back what the tool claimed (all, or some); the rest goes with the item's others
  *   - tomAi_listLeases — the item's leases, or a repository's lease table
+ *   - tomAi_claimReleaseLease — the release lease `named://release/<product>@<line>` for the item's release todo (02b_rcy5)
  */
 
 import type { SharedToolDefinition } from './shared-tool-registry';
-import { liveLeaseRepositories, liveLeaseStore } from './leasesLive';
+import { liveLeaseRepositories, liveLeaseStore, liveReleaseLeasePorts } from './leasesLive';
+import { claimReleaseLease, lineOfVersion, parseReleaseLeaseResource, releaseLeaseResource, releaseReleaseLease, type ReleaseLeasePorts } from '../services/releaseLease';
+import { findTodoById } from '../managers/questTodoManager';
+import { readTodoProcess } from '../managers/todoProcessPositions';
+import { processTodoOf } from '../utils/processItem';
 import { queueLeasePorts, type HeldLeases, type LeaseWork, type QueueLeasePorts } from '../services/queueLeases';
 import { leaseKeyOfRemote, type ReadTable } from '../services/leaseStore';
 import { currentQueueItemId } from '../services/userWaits';
@@ -178,6 +183,103 @@ export const RELEASE_LEASES_TOOL: SharedToolDefinition<ReleaseLeasesInput> = {
 };
 
 // ---------------------------------------------------------------------------
+// tomAi_claimReleaseLease (02b_rcy5)
+// ---------------------------------------------------------------------------
+
+/** The release todo as the tool reads it: its `release`, its kind and its `tom_specs` entry. */
+export interface ReleaseLeaseTodo {
+    release?: string;
+    groupKind?: string;
+    /** Its `tom_specs` entry: the lane and the variables; undefined when it has none. */
+    specs?: { run?: string; variables: Record<string, string> };
+}
+
+export interface ReleaseLeaseToolDeps {
+    ports(): ReleaseLeasePorts | undefined;
+    item(): LeaseToolItem | undefined;
+    /** The release todo of a queue item: the todo its process runs on, else its current todo. */
+    releaseTodoOf(itemId: string): { quest: string; todoId: string } | undefined;
+    releaseTodo(quest: string, todoId: string): ReleaseLeaseTodo | undefined;
+}
+
+export interface ClaimReleaseLeaseInput {
+    product: string;
+    line: string;
+    release?: boolean;
+}
+
+/** A line as written (`1`, `1.x`, `1.2.0`) in the lease's form `<major>.x`. */
+function lineOf(text: string | undefined): string | undefined {
+    const t = (text ?? '').trim();
+    if (/^\d+$/.test(t)) { return `${t}.x`; }
+    if (/^\d+\.x$/.test(t)) { return t; }
+    return t ? lineOfVersion(t) : undefined;
+}
+
+export async function claimReleaseLeaseImpl(deps: ReleaseLeaseToolDeps, input: ClaimReleaseLeaseInput): Promise<string> {
+    const item = deps.item();
+    if (!item) { return refuse('noItem', 'tomAi_claimReleaseLease works for the queue item the turn runs in, on its release todo: this turn runs in none (a chat prompt).'); }
+    const product = String(input?.product ?? '').trim();
+    const line = lineOf(String(input?.line ?? ''));
+    if (!product) { return refuse('noProduct', '`product` names the product (as the `release` key writes it, e.g. `tom_uam`).'); }
+    if (!line) { return refuse('invalidLine', `"${String(input?.line ?? '')}" is no line: write <major>.x (e.g. 1.x).`); }
+    const ref = deps.releaseTodoOf(item.id);
+    const todo = ref ? deps.releaseTodo(ref.quest, ref.todoId) : undefined;
+    if (!ref || !todo || !todo.release || !todo.specs) {
+        return refuse('noReleaseTodo', `The item ${item.id} runs on no release todo with a tom_specs process${ref ? ` (${ref.quest}/${ref.todoId} is none)` : ''}: the release lease is claimed for a release todo only.`);
+    }
+    const at = todo.release.lastIndexOf('@');
+    const todoProduct = at > 0 ? todo.release.slice(0, at) : todo.release;
+    const vars = todo.specs.variables;
+    const version = vars['release-version'];
+    const todoLine = lineOf(vars['release-line']) ?? lineOf(version) ?? lineOf(at > 0 ? todo.release.slice(at + 1) : undefined);
+    if (product !== todoProduct || line !== todoLine) {
+        return refuse('releaseMismatch', `The release todo ${ref.todoId} is ${todoProduct}'s line ${todoLine ?? '?'} (its tom_specs variables release-version ${version ?? '-'}, release-line ${vars['release-line'] ?? '-'}): it claims no lease for ${product}'s line ${line}.`, { releaseTodo: ref.todoId, product: todoProduct, line: todoLine ?? null });
+    }
+    const p = deps.ports();
+    if (!p) { return refuse('noLeases', 'The leases are not available in this window (the extension has not activated them).'); }
+    const versionText = version ?? (at > 0 ? todo.release.slice(at + 1) : '');
+    const lane = todo.specs.run?.startsWith('rel-') ? todo.specs.run : `rel-${product}-${versionText.replace(/\./g, '_')}`;
+    const owner = { quest: ref.quest, releaseTodoId: ref.todoId, lane };
+    if (input.release === true) {
+        const released = await releaseReleaseLease(p, product, line, owner, `tomAi_claimReleaseLease release from ${item.id}`);
+        return answer({ ok: true, released, resource: releaseLeaseResource(product, line), releaseTodo: ref.todoId, lane });
+    }
+    if (vars['release-kind'] === 'emergency') {
+        return answer({ ok: true, emergency: true, claimed: false, note: 'An emergency release claims no release lease: it runs beside the line\'s release.' });
+    }
+    const r = await claimReleaseLease(p, product, line, owner);
+    if (!r.ok) { return refuse(r.code, r.error, { resource: r.resource, ...(r.code === 'held' ? { holder: r.holder } : {}) }); }
+    return answer({ ok: true, claimed: r.resource, repository: r.repository, releaseTodo: ref.todoId, lane });
+}
+
+export const CLAIM_RELEASE_LEASE_TOOL: SharedToolDefinition<ClaimReleaseLeaseInput> = {
+    name: 'tomAi_claimReleaseLease',
+    displayName: 'Claim Release Lease',
+    description:
+        'Claim the release lease `named://release/<product>@<line>` (one release of a product line in work at a time) for the release ' +
+        'todo of the queue item the turn runs in, or give it back with `release: true`. `product` as the `release` key writes it ' +
+        '(`tom_uam`), `line` `<major>.x` (`1.x`; `1` and a version are read as their line). The todo\'s `tom_specs` variables ' +
+        '`release-version` / `release-line` must name the same product and line. Never waits: a held lease is refused with `holder` ' +
+        '(quest, release todo, lane, machine, claimed, renewed, stale; a stale lease still refuses until the user frees it). An ' +
+        'emergency release (`release-kind` emergency) claims none. The holder is the lane `rel-<product>-<major>_<minor>_<patch>` and ' +
+        'the release todo; it is renewed with the window\'s leases and released when the release completes, is withdrawn, reset or ' +
+        'deleted. Refused: `noItem`, `noReleaseTodo`, `releaseMismatch`, `invalidLine`, `held`, `notCoordinated`, `failed`.',
+    tags: ['leases', 'release', 'tom-ai-chat'],
+    readOnly: false,
+    inputSchema: {
+        type: 'object',
+        required: ['product', 'line'],
+        properties: {
+            product: { type: 'string', description: 'The product, e.g. `tom_uam`.' },
+            line: { type: 'string', description: 'The line, `<major>.x`, e.g. `1.x`.' },
+            release: { type: 'boolean', description: 'Give the lease back instead. Default false.' },
+        },
+    },
+    execute: async (input) => claimReleaseLeaseImpl(liveReleaseLeaseToolDeps, input),
+};
+
+// ---------------------------------------------------------------------------
 // tomAi_listLeases
 // ---------------------------------------------------------------------------
 
@@ -194,7 +296,13 @@ export async function listLeasesImpl(deps: LeaseToolDeps, input: ListLeasesInput
         const now = deps.now();
         return answer({
             ok: true, repository: key, count: read.table.leases.length,
-            leases: read.table.leases.map((l) => ({ id: l.id, resources: l.resources, purpose: l.purpose, holder: l.holder, holderText: holderText(l), claimedAt: l.claimedAt, renewedAt: l.renewedAt, stale: isStale(l, now) })),
+            leases: read.table.leases.map((l) => {
+                const release = l.resources.map(parseReleaseLeaseResource).find((x) => !!x);
+                return {
+                    id: l.id, resources: l.resources, purpose: l.purpose, holder: l.holder, holderText: holderText(l), claimedAt: l.claimedAt, renewedAt: l.renewedAt, stale: isStale(l, now),
+                    ...(release ? { release: { product: release.product, line: release.line, releaseTodo: l.holder.todo ?? null, lane: l.holder.run } } : {}),
+                };
+            }),
         });
     }
     const item = deps.item();
@@ -218,7 +326,8 @@ export const LIST_LEASES_TOOL: SharedToolDefinition<ListLeasesInput> = {
         'or process loop; hold; tool: claimed with tomAi_claimLeases), what it waits for, what it works on unprotected (Proceed anyway), ' +
         'not coordinated, unknown packages — or, with `repository` (a repos.yaml path, its remote, or a resource of it), that repository\'s ' +
         'lease table: each lease with its resources, purpose, holder (machine, window, quest, run, item, todo, group), claimed, renewed and ' +
-        'stale (30 minutes without renewal; it still holds). Read-only.',
+        'stale (30 minutes without renewal; it still holds); a release lease (`named://release/<product>@<line>`, in the table of the ' +
+        'root\'s repository) with `release` {product, line, releaseTodo, lane}. Read-only.',
     tags: ['leases', 'queue', 'tom-ai-chat'],
     readOnly: true,
     inputSchema: {
@@ -231,7 +340,7 @@ export const LIST_LEASES_TOOL: SharedToolDefinition<ListLeasesInput> = {
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const LEASE_TOOLS: SharedToolDefinition<any>[] = [CLAIM_LEASES_TOOL, RELEASE_LEASES_TOOL, LIST_LEASES_TOOL];
+export const LEASE_TOOLS: SharedToolDefinition<any>[] = [CLAIM_LEASES_TOOL, RELEASE_LEASES_TOOL, LIST_LEASES_TOOL, CLAIM_RELEASE_LEASE_TOOL];
 
 // ---------------------------------------------------------------------------
 // Live
@@ -261,4 +370,24 @@ export const liveLeaseToolDeps: LeaseToolDeps = {
     },
     now: () => new Date(),
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+};
+
+export const liveReleaseLeaseToolDeps: ReleaseLeaseToolDeps = {
+    ports: liveReleaseLeasePorts,
+    item: liveLeaseToolDeps.item,
+    releaseTodoOf: (itemId) => {
+        const q = liveQueue();
+        const item = q?.leaseToolItem(itemId);
+        if (!item) { return undefined; }
+        const process = q?.getById(itemId)?.process;
+        if (process) { const [quest, todoId] = processTodoOf(process, item.quest); return { quest, todoId }; }
+        return item.todo ? { quest: item.quest, todoId: item.todo } : undefined;
+    },
+    releaseTodo: (quest, todoId) => {
+        // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML key
+        const t = findTodoById(quest, todoId) as unknown as { release?: string; group_kind?: string } | undefined;
+        if (!t) { return undefined; }
+        const rec = readTodoProcess({ quest, todoId, process: 'tom_specs' });
+        return { release: t.release, groupKind: t.group_kind, ...(rec ? { specs: { run: rec.run, variables: rec.variables } } : {}) };
+    },
 };

@@ -144,6 +144,7 @@ export const AVAILABLE_LLM_TOOLS = [
     'tomAi_claimLeases',
     'tomAi_releaseLeases',
     'tomAi_listLeases',
+    'tomAi_claimReleaseLease',
     // Planning + delegation
     'tomAi_enterPlanMode',
     'tomAi_exitPlanMode',

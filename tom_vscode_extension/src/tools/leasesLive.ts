@@ -11,7 +11,7 @@ import * as path from 'path';
 
 import { runGit, liveBranchRepositories } from './branch-tools';
 import { listQuestProjects, liveRepositorySource } from './repository-tools';
-import { liveReleaseContext } from './spec-release-tools';
+import { liveReleaseContext, liveReleaseDeps, resolveRelease } from './spec-release-tools';
 import { HoldingsFile, LeaseRenewer, LeaseStore, leaseKeyOfRemote, type ClaimResult, type LeaseRepository, type RenewalEvents } from '../services/leaseStore';
 import type { QueueLeasePorts } from '../services/queueLeases';
 import { processSettingsRuntime } from '../services/processSettingsRuntime';
@@ -25,6 +25,10 @@ import { LEASES_SWITCH, resolveLeaseSwitch, todoLeaseNeeds, type LeaseNeeds } fr
 import { modeChainOf } from '../utils/revisioningMode';
 import { readQuestProducts } from '../utils/questProducts';
 import { loadSendToChatConfig } from '../utils/sendToChatConfig';
+import { logResource } from '../services/resourceLog';
+import { reconcileReleaseLeases, type ReleaseLeasePorts, type ReleaseTodoState } from '../services/releaseLease';
+import { readTodoProcess } from '../managers/todoProcessPositions';
+import { LEASE_RENEW_MS } from '../utils/leaseTable';
 
 let stateDir: string | undefined;
 let windowId: string | undefined;
@@ -72,7 +76,60 @@ export function startLeaseRenewal(globalStorage: string, window: string, events:
     if (!s || !holdings) { return () => undefined; }
     const renewer = new LeaseRenewer(s, holdings, events);
     renewer.start();
-    return () => renewer.stop();
+    // The release leases whose release ended go with each renewal and at activation (02b_rcy5).
+    void reconcileLiveReleaseLeases();
+    const reconcile = setInterval(() => { void reconcileLiveReleaseLeases(); }, LEASE_RENEW_MS);
+    return () => { renewer.stop(); clearInterval(reconcile); };
+}
+
+// ---------------------------------------------------------------------------
+// The release lease (02b_rcy5, services/releaseLease.ts)
+// ---------------------------------------------------------------------------
+
+/** The repository holding the named resources: the root's repository. */
+function liveNamedRepository(): string | undefined {
+    const root = liveBranchRepositories().find((r) => r.path === '.');
+    return root ? leaseKeyOfRemote(root.url) : undefined;
+}
+
+/** The release lease's live ports; undefined before activation or without a Tom root. */
+export function liveReleaseLeasePorts(): ReleaseLeasePorts | undefined {
+    const s = liveLeaseStore();
+    if (!s) { return undefined; }
+    return {
+        store: s,
+        namedRepository: liveNamedRepository,
+        holderBase: () => ({ machine: hostSlugOf(), window: windowId ?? 'w-unknown' }),
+        holdings: liveLeaseHoldings(),
+        now: () => new Date(),
+    };
+}
+
+/**
+ * Where a release todo stands for its lease: `gone` (deleted, or no longer there), `completed` (its `tom_specs`
+ * process completed, or the todo archived), `reset` (no `tom_specs` position on it), `withdrawn` (its release's PRM
+ * says so), else `active`.
+ */
+export function liveReleaseTodoState(quest: string, todoId: string): ReleaseTodoState {
+    const t = findTodoById(quest, todoId) as unknown as ({ release?: string; _sourceFile?: string } | undefined);
+    if (!t || /-deleted\./.test(t._sourceFile ?? '')) { return 'gone'; }
+    if (/-archived\./.test(t._sourceFile ?? '')) { return 'completed'; }
+    if (t.release) {
+        try { if (resolveRelease(liveReleaseDeps(), t.release).facts.status === 'withdrawn') { return 'withdrawn'; } } catch { /* no release folder yet: not withdrawn */ }
+    }
+    const rec = readTodoProcess({ quest, todoId, process: 'tom_specs' });
+    if (!rec) { return 'reset'; }
+    return rec.levels[0]?.completed ? 'completed' : 'active';
+}
+
+let reconciling: Promise<unknown> | undefined;
+
+/** Release this window's release leases whose release ended (a todo file changed, a renewal, activation). */
+export async function reconcileLiveReleaseLeases(): Promise<void> {
+    const ports = liveReleaseLeasePorts();
+    if (!ports || reconciling) { return; }
+    reconciling = reconcileReleaseLeases(ports, liveReleaseTodoState).catch(() => undefined);
+    try { await reconciling; } finally { reconciling = undefined; }
 }
 
 // ---------------------------------------------------------------------------
@@ -123,20 +180,46 @@ export async function liveTodoLeaseNeeds(quest: string, todoId: string): Promise
             return group ? own(group) : undefined;
         },
         releaseRepositories: () => {
-            const { chain } = modeChainOf({ quest, id: todoId }, liveModeTodo);
-            const release = chain.find((t) => t.group_kind === 'release' || t.group_kind === 'release_phase')?.release;
-            const product = release?.includes('@') ? release.slice(0, release.lastIndexOf('@')) : undefined;
-            const ids = product ? readQuestProducts(liveReleaseContext().questsRoot, quest).find((p) => p.id === product)?.projects ?? [] : [];
-            if (!ids.length) { return undefined; }
+            const release = releaseOfLeaseTodo(quest, todoId);
+            if (!release) { return undefined; }
+            const ids = readQuestProducts(liveReleaseContext().questsRoot, quest).find((p) => p.id === release.product)?.projects ?? [];
             const out = new Set<string>();
             for (const id of ids) {
                 const r = packageResourcesIn(projects, repositories, id);
                 if ('resources' in r) { for (const x of r.resources) { out.add(repositoryResourceOf(x)); } }
             }
+            if (!out.size) { sayProductWithoutProjects(quest, release.release, release.product); }
             return [...out];
         },
         defaultResources: () => readDefaultResources(quest),
     });
+}
+
+/**
+ * The release a todo belongs to (02b_rcy5): the release todo itself, or the release todo up its chain (its release phase
+ * todos and their members by derived membership); undefined for a todo of no release.
+ */
+export function releaseOfLeaseTodo(quest: string, todoId: string): { release: string; product: string } | undefined {
+    const { todo, chain } = modeChainOf({ quest, id: todoId }, liveModeTodo);
+    // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML key
+    const isRelease = (t: { group_kind?: string } | undefined): boolean => t?.group_kind === 'release' || t?.group_kind === 'release_phase';
+    const release = (isRelease(todo) ? todo?.release : undefined) ?? chain.find(isRelease)?.release;
+    if (!release?.includes('@')) { return undefined; }
+    return { release, product: release.slice(0, release.lastIndexOf('@')) };
+}
+
+const saidWithoutProjects = new Set<string>();
+
+/** Once per release: its product names no projects, so its work claims the quest's default resources. */
+function sayProductWithoutProjects(quest: string, release: string, product: string): void {
+    if (saidWithoutProjects.has(`${quest}/${release}`)) { return; }
+    saidWithoutProjects.add(`${quest}/${release}`);
+    const text = `The product ${product} of quest ${quest} names no projects: the work of release ${release} claims the quest's default resources instead of its product's repositories. Give the product its projects (tomAi_updateProduct) to block only them.`;
+    logResource({ kind: 'claim', quest, detail: text });
+    try {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded lazily: the module runs in tests without vscode
+        void (require('vscode') as typeof import('vscode')).window.showInformationMessage(text);
+    } catch { /* no window: the resource log has it */ }
 }
 
 /** The live ports of the queue's leases: this window's store and holdings, the lookups, the switch at its levels. */

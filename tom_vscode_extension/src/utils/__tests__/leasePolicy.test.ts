@@ -4,7 +4,8 @@
  *   LPOL-1 the switch at its levels: a process's setting, the run's (inherit passes), the quest's, the workspace's, off
  *   LPOL-2 the action, mode by mode and switch by switch
  *   LPOL-3 a todo's needs: packages and resources together; an unknown package reported; `resources: []` claims
- *          nothing; else the group's, the release's repositories, the quest's defaults
+ *          nothing; else the group's, the quest's defaults; a todo of a release (02b_rcy5): its product's repositories
+ *          plus its own, a product without projects the quest's defaults, noted
  *   LPOL-4 what a member adds to its group's leases; the waiting text
  */
 
@@ -48,7 +49,10 @@ describe('the lease policy', () => {
         assert.deepEqual(todoLeaseNeeds({ packages: [], resources: [] }, lookup()), { resources: [], source: 'none', unknownPackages: [] }, '[] claims nothing on purpose');
         assert.deepEqual(todoLeaseNeeds({ packages: [] }, lookup({ groupOf: () => ({ packages: ['ui'] }) })), { resources: [`${R}#pkgs/ui/`], source: 'group', unknownPackages: [] });
         assert.deepEqual(todoLeaseNeeds({ packages: [] }, lookup({ groupOf: () => ({ packages: [] }), releaseRepositories: () => [R, R] })), { resources: [R], source: 'release', unknownPackages: [] }, 'a group naming nothing passes to the release');
-        assert.deepEqual(todoLeaseNeeds({ packages: [] }, lookup({ releaseRepositories: () => [] })), { resources: [`${R}#docs/`], source: 'quest', unknownPackages: [] });
+        assert.deepEqual(todoLeaseNeeds({ packages: [] }, lookup({ releaseRepositories: () => [] })), { resources: [`${R}#docs/`], source: 'quest', unknownPackages: [], productWithoutProjects: true }, 'a product without projects: the quest\'s defaults, noted');
+        assert.deepEqual(todoLeaseNeeds({ packages: ['core'], resources: ['named://pub.dev/core'] }, lookup({ releaseRepositories: () => ['git://github.com/o/lib'] })),
+            { resources: ['git://github.com/o/lib', `${R}#pkgs/core/`, 'named://pub.dev/core'], source: 'release', unknownPackages: [] }, 'a release todo: its product\'s repositories plus its own');
+        assert.deepEqual(todoLeaseNeeds({ packages: [], resources: [] }, lookup({ releaseRepositories: () => ['git://github.com/o/lib'], defaultResources: () => [R] })).resources, ['git://github.com/o/lib'], 'in a release the quest\'s defaults are not taken');
         assert.deepEqual(todoLeaseNeeds({ packages: [] }, lookup({ defaultResources: () => [] })).source, 'none');
     });
 

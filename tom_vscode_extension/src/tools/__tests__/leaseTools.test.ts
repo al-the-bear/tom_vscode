@@ -9,6 +9,10 @@
  *   LTOOL-4 tomAi_releaseLeases: all, some, one not held; outside the queue
  *   LTOOL-5 tomAi_listLeases: the item's leases; a repository's table with the stale ones marked; an unknown or
  *           unreadable repository
+ *   LTOOL-6 tomAi_claimReleaseLease (02b_rcy5): claims for the item's release todo, its lane and todo the holder; a second
+ *           release of the line refused naming the holder; an item whose todo's variables name another line or product
+ *           refused; an emergency claims none; `release: true` gives it back; no item, no release todo; the release
+ *           lease in a repository's table with its release todo and lane
  */
 
 import test, { after, describe } from 'node:test';
@@ -21,7 +25,8 @@ import { installVscodeStub } from './_vscode-stub.js';
 const stubbed = installVscodeStub({ workspaceFolders: [] });
 after(() => { stubbed.restore(); });
 
-import { claimLeasesImpl, listLeasesImpl, releaseLeasesImpl, type LeaseToolDeps } from '../lease-tools.js';
+import { claimLeasesImpl, claimReleaseLeaseImpl, listLeasesImpl, releaseLeasesImpl, type LeaseToolDeps, type ReleaseLeaseTodo, type ReleaseLeaseToolDeps } from '../lease-tools.js';
+import type { ReleaseLeasePorts } from '../../services/releaseLease.js';
 import type { HeldLeases, LeaseWork, QueueLeasePorts } from '../../services/queueLeases.js';
 import { configureResourceLog, resourceLog } from '../../services/resourceLog.js';
 import { claimInTable, emptyLeaseTable, releaseInTable, type LeaseHolder, type LeaseTable } from '../../utils/leaseTable.js';
@@ -170,5 +175,73 @@ describe('the lease tools', () => {
         assert.deepEqual(await call(listLeasesImpl(deps, { repository: 'git://github.com/o/other' })), { ok: false, code: 'gitError', error: 'fatal: could not read from remote repository', repository: 'git://github.com/o/other' });
         inQueue = false;
         assert.equal((await call(listLeasesImpl(deps, {}))).code, 'noItem');
+    });
+
+    test('LTOOL-6: tomAi_claimReleaseLease', async () => {
+        fresh();
+        const NAMED = 'git://github.com/o/root';
+        let named = emptyLeaseTable();
+        let window = 'w-1';
+        const rports: ReleaseLeasePorts = {
+            store: {
+                claim: async (resources, holder) => {
+                    const r = claimInTable(named, holder, resources, 'work', clock, `r-${++n}`);
+                    if (!r.ok) { return { ok: false, claimed: [], conflicts: r.conflicts, failures: [], notCoordinated: [] }; }
+                    named = r.table;
+                    return { ok: true, claimed: [{ repository: NAMED, lease: r.lease }], conflicts: [], failures: [], notCoordinated: [] };
+                },
+                release: async (holder, _repos, resources) => { const r = releaseInTable(named, holder, resources); named = r.table; return { released: r.released, failures: [] }; },
+                read: async (key) => ({ ok: true, repository: key, table: named }),
+            },
+            namedRepository: () => NAMED,
+            holderBase: () => ({ machine: 'mbp', window }),
+            now: () => clock,
+        };
+        /* eslint-disable @typescript-eslint/naming-convention -- the tom_specs entry's variable names */
+        const todos: Record<string, ReleaseLeaseTodo> = {
+            rel1: { release: 'tom_uam@1.2.0', groupKind: 'release', specs: { run: 'rel-tom_uam-1_2_0', variables: { 'release-version': '1.2.0', 'release-line': '1.x' } } },
+            rel2: { release: 'tom_uam@1.3.0', groupKind: 'release', specs: { run: 'rel-tom_uam-1_3_0', variables: { 'release-version': '1.3.0' } } },
+            emg: { release: 'tom_uam@1.1.1', groupKind: 'release', specs: { run: 'rel-tom_uam-1_1_1', variables: { 'release-version': '1.1.1', 'release-kind': 'emergency' } } },
+            plain: {},
+        };
+        /* eslint-enable @typescript-eslint/naming-convention */
+        let itemTodo = 'rel1';
+        const rdeps: ReleaseLeaseToolDeps = {
+            ports: () => rports,
+            item: () => (inQueue ? { id: 'i1', quest: 'q1', run: 'r1' } : undefined),
+            releaseTodoOf: () => ({ quest: 'q1', todoId: itemTodo }),
+            releaseTodo: (_q, id) => todos[id],
+        };
+        const claimed = await call(withTiming('tomAi_claimReleaseLease:typical', () => claimReleaseLeaseImpl(rdeps, { product: 'tom_uam', line: '1.x' })));
+        assert.deepEqual([claimed.ok, claimed.claimed, claimed.releaseTodo, claimed.lane], [true, 'named://release/tom_uam@1.x', 'rel1', 'rel-tom_uam-1_2_0']);
+        assert.deepEqual([named.leases[0].holder.run, named.leases[0].holder.todo, named.leases[0].holder.item], ['rel-tom_uam-1_2_0', 'rel1', null]);
+
+        itemTodo = 'rel2';
+        window = 'w-2';
+        const held = await call(claimReleaseLeaseImpl(rdeps, { product: 'tom_uam', line: '1' }));
+        assert.deepEqual([held.ok, held.code, held.holder.releaseTodo, held.holder.lane], [false, 'held', 'rel1', 'rel-tom_uam-1_2_0'], 'a second release of the line, refused naming the holder');
+
+        itemTodo = 'rel1';
+        const otherLine = await call(claimReleaseLeaseImpl(rdeps, { product: 'tom_uam', line: '2.x' }));
+        assert.deepEqual([otherLine.code, otherLine.line], ['releaseMismatch', '1.x'], 'the todo\'s variables name another line');
+        assert.equal((await call(claimReleaseLeaseImpl(rdeps, { product: 'tom_sqm', line: '1.x' }))).code, 'releaseMismatch', 'another product');
+        assert.equal((await call(claimReleaseLeaseImpl(rdeps, { product: 'tom_uam', line: 'next' }))).code, 'invalidLine');
+
+        itemTodo = 'emg';
+        const emergency = await call(claimReleaseLeaseImpl(rdeps, { product: 'tom_uam', line: '1.x' }));
+        assert.deepEqual([emergency.ok, emergency.emergency, emergency.claimed], [true, true, false], 'an emergency claims none, beside the line\'s release');
+
+        const listed = await call(listLeasesImpl({ ...deps, readTable: async (key) => ({ ok: true, repository: key, table: named }), repositoryKey: () => NAMED }, { repository: '.' }));
+        assert.deepEqual(listed.leases[0].release, { product: 'tom_uam', line: '1.x', releaseTodo: 'rel1', lane: 'rel-tom_uam-1_2_0' });
+
+        itemTodo = 'rel1';
+        window = 'w-1';
+        const back = await call(claimReleaseLeaseImpl(rdeps, { product: 'tom_uam', line: '1.x', release: true }));
+        assert.deepEqual([back.ok, back.released, named.leases], [true, true, []]);
+
+        itemTodo = 'plain';
+        assert.equal((await call(claimReleaseLeaseImpl(rdeps, { product: 'tom_uam', line: '1.x' }))).code, 'noReleaseTodo');
+        inQueue = false;
+        assert.equal((await call(claimReleaseLeaseImpl(rdeps, { product: 'tom_uam', line: '1.x' }))).code, 'noItem');
     });
 });

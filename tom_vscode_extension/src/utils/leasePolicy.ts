@@ -8,9 +8,11 @@
  * - **The action** by the item's effective revisioning mode ({@link leaseAction}): `releasebranch-strict` claims
  *   always, `releasebranch-free` claims nothing for the work (only the merge claims), `main` claims with the switch on
  *   and only checks with it off. An item without a todo claims and checks nothing.
- * - **What a todo needs** ({@link todoLeaseNeeds}): the folders of the packages in its `scope.projects` plus its
- *   `resources`; a todo that names neither takes its group's, else its release's (the repositories of its product's
- *   projects), else the quest's default resources. `resources: []` without packages claims nothing on purpose.
+ * - **What a todo needs** ({@link todoLeaseNeeds}): a todo of a release blocks only its product's projects: the
+ *   repositories holding them, plus its own packages' folders and `resources` (a product without projects: the
+ *   quest's default resources instead, noted). Any other todo: the folders of the packages in its `scope.projects`
+ *   plus its `resources`; a todo that names neither takes its group's, else the quest's default resources.
+ *   `resources: []` without packages claims nothing on purpose.
  */
 
 import type { Lease, LeaseConflict, LeaseHolder } from './leaseTable';
@@ -60,7 +62,11 @@ export interface LeaseNeedsLookup {
     packageResources(name: string): { resources: string[] } | { unknown: true };
     /** The todo's group's own needs (its packages and resources), nearest first; undefined: in no group. */
     groupOf?(): { packages: string[]; resources?: string[] } | undefined;
-    /** The repositories of the todo's release's product projects, as `git://` resources; undefined: in no release. */
+    /**
+     * A todo of a release (the release todo, its release phase todos and their members): the repositories of the
+     * release's product's projects, as `git://` resources (`[]`: the product names no projects); undefined: in no
+     * release.
+     */
     releaseRepositories?(): string[] | undefined;
     /** The quest's default resources. */
     defaultResources(): string[];
@@ -72,6 +78,8 @@ export interface LeaseNeeds {
     source: 'todo' | 'group' | 'release' | 'quest' | 'none';
     /** Package names the listing does not know (not claimed; shown on the item). */
     unknownPackages: string[];
+    /** A todo of a release whose product names no projects: the quest's default resources were taken instead. */
+    productWithoutProjects?: true;
 }
 
 function ownNeeds(packages: readonly string[], resources: readonly string[] | undefined, lookup: LeaseNeedsLookup): { resources: string[]; unknown: string[]; named: boolean } {
@@ -88,14 +96,19 @@ function ownNeeds(packages: readonly string[], resources: readonly string[] | un
 /** What a todo (its `scope.projects` and `resources`) needs; see the module comment. */
 export function todoLeaseNeeds(todo: { packages: string[]; resources?: string[] }, lookup: LeaseNeedsLookup): LeaseNeeds {
     const own = ownNeeds(todo.packages, todo.resources, lookup);
+    // A todo of a release blocks only its product's projects; its own packages and resources add to them.
+    const release = lookup.releaseRepositories?.();
+    if (release !== undefined) {
+        if (release.length) { return { resources: [...new Set([...release, ...own.resources])], source: 'release', unknownPackages: own.unknown }; }
+        const defaults = lookup.defaultResources();
+        return { resources: [...new Set([...defaults, ...own.resources])], source: defaults.length ? 'quest' : own.resources.length ? 'todo' : 'none', unknownPackages: own.unknown, productWithoutProjects: true };
+    }
     if (own.named) { return { resources: own.resources, source: own.resources.length ? 'todo' : 'none', unknownPackages: own.unknown }; }
     const group = lookup.groupOf?.();
     if (group) {
         const g = ownNeeds(group.packages, group.resources, lookup);
         if (g.named) { return { resources: g.resources, source: g.resources.length ? 'group' : 'none', unknownPackages: g.unknown }; }
     }
-    const release = lookup.releaseRepositories?.();
-    if (release?.length) { return { resources: [...new Set(release)], source: 'release', unknownPackages: [] }; }
     const defaults = lookup.defaultResources();
     return { resources: [...new Set(defaults)], source: defaults.length ? 'quest' : 'none', unknownPackages: [] };
 }

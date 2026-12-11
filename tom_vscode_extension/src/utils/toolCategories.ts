@@ -111,6 +111,7 @@ export const CATEGORY_MAP: Record<string, string[]> = {
         'tomAi_claimLeases',
         'tomAi_releaseLeases',
         'tomAi_listLeases',
+        'tomAi_claimReleaseLease',
     ],
     'Guidelines (global)': [
         'tomAi_getAspectGuidelines',

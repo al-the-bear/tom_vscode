@@ -19,7 +19,7 @@ import { configureNotificationLog } from './services/notificationLog';
 import { configureBranchStore } from './services/branchStore';
 import { setQueueBranchCreator } from './services/queueBranches';
 import { liveQueueBranchCreator } from './tools/branch-tools';
-import { liveQueueLeasePorts, startLeaseRenewal } from './tools/leasesLive';
+import { liveQueueLeasePorts, reconcileLiveReleaseLeases, startLeaseRenewal } from './tools/leasesLive';
 import { setQueueLeasePorts } from './services/queueLeases';
 import { configureResourceLog } from './services/resourceLog';
 import { createHash } from 'crypto';
@@ -1104,6 +1104,8 @@ export async function activate(context: vscode.ExtensionContext) {
             timer = setTimeout(() => {
                 timer = undefined;
                 try { PromptQueueManager.instance.recheckHeldItems(); } catch (err) { bridgeLog(`Held items: recheck failed: ${String(err)}`, 'ERROR'); }
+                // A release todo deleted, completed or reset gives its release lease back (02b_rcy5).
+                void reconcileLiveReleaseLeases();
             }, 1500);
         });
         if (watcher) { context.subscriptions.push(watcher, { dispose: () => { if (timer) { clearTimeout(timer); } } }); }
