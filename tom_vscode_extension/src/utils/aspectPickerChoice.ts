@@ -9,7 +9,7 @@
  */
 
 import { withSectionChoice, type AspectChoices } from './aspectChoices';
-import { ASPECT_REMOVE, aspectValueText, parseAspectValue, type AspectChoiceValue, type AspectSection } from './aspectGuidelines';
+import { ASPECT_REMOVE, aspectValueText, isExtensionSetAspect, parseAspectValue, type AspectChoiceValue, type AspectSection } from './aspectGuidelines';
 
 /**
  * The levels a picker sets. `allWindows` is the window level of every open
@@ -83,6 +83,8 @@ export function aspectValueRefusal(sections: readonly AspectSection[], section: 
 export function applyAspectChoice(req: AspectChoiceRequest, w: AspectChoiceWriters): AspectChoiceResult {
     if (!ASPECT_PICKER_LEVELS.includes(req.level)) { return { ok: false, error: `Unknown level "${String(req.level)}".` }; }
     const value: AspectChoiceValue = typeof req.value === 'string' || Array.isArray(req.value) ? req.value : '';
+    // The aspects the extension sets (07_cex7) are chosen by no level.
+    if (isExtensionSetAspect(req.section)) { return { ok: false, error: `The aspect "${req.section}" is set by the extension from the state of the run; no level may choose it.` }; }
     const refusal = aspectValueRefusal(w.sections(), req.section, value);
     if (refusal) { return { ok: false, error: refusal }; }
     // '' and [] are Don't add (no entry on this level).

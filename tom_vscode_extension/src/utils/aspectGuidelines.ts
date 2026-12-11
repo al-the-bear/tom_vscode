@@ -60,6 +60,8 @@ export interface AspectOption {
     source?: AspectChoiceSource;
     /** Its condition (gsel20): an expression of the template expression language; the choice is sent only while it holds. */
     when?: string;
+    /** A short description (07_cex7): the pickers' hover help and tomAi_getAspectGuidelines `settable`. */
+    description?: string;
 }
 
 /** One section as the store holds it. */
@@ -85,6 +87,30 @@ export interface AspectSection {
      * included, are ignored then. A prompt without packages resolves it as any other aspect.
      */
     packageBound?: boolean;
+    /** Set by the extension from the state of the run (07_cex7, `extension_set: true` or {@link EXTENSION_SET_ASPECTS}): no level may choose it. */
+    extensionSet?: boolean;
+}
+
+/**
+ * The aspects only the extension sets (07_cex7, part guidelines § 6): their choice comes from the state of the run, at
+ * the item level of every item the queue sends — `branches` (the item runs on a branch), `agent_role` (the run's
+ * role in its agent groups), `leases` (leases are on for the item). No level may choose them; their choices are a
+ * fixed set and only their texts are edited, at workspace level. Their `aspect.yaml` says so too (`extension_set: true`).
+ */
+export const EXTENSION_SET_ASPECTS: ReadonlySet<string> = new Set<string>(['branches', 'agent_role', 'leases']);
+
+/** The standard options (07_cex7): aspects every level may choose whose choices the extension's own steps rely on. */
+export const STANDARD_OPTION_ASPECTS: ReadonlySet<string> = new Set<string>(['commit', 'group_start', 'group_end']);
+
+/** Whether only the extension sets `aspect` (its id, or the section with its `extension_set` marker). */
+export function isExtensionSetAspect(aspect: string | Pick<AspectSection, 'id' | 'extensionSet'>): boolean {
+    return typeof aspect === 'string' ? EXTENSION_SET_ASPECTS.has(aspect) : !!aspect.extensionSet || EXTENSION_SET_ASPECTS.has(aspect.id);
+}
+
+/** The System aspects tab's group of an aspect (07_cex7, DP-1401): set by the extension, a standard option, or none (the ordinary tab). */
+export function systemAspectGroup(section: Pick<AspectSection, 'id' | 'extensionSet'>): 'extension' | 'standard' | undefined {
+    if (isExtensionSetAspect(section)) { return 'extension'; }
+    return STANDARD_OPTION_ASPECTS.has(section.id) ? 'standard' : undefined;
 }
 
 /**
@@ -174,6 +200,9 @@ export interface AspectSectionYaml {
     order?: unknown;
     /** The key before format version 10: refused, the migration renames it to `choices`. */
     options?: unknown;
+    /** Set by the extension only (07_cex7). */
+    // eslint-disable-next-line @typescript-eslint/naming-convention -- the aspect.yaml key
+    extension_set?: unknown;
     /** A language aspect sent only through a package type (07_cex6). */
     // eslint-disable-next-line @typescript-eslint/naming-convention -- the aspect.yaml key
     package_bound?: unknown;
@@ -228,6 +257,7 @@ export function buildAspectSection(
     });
     const order: string[] = [];
     const conditions: Record<string, string> = {};
+    const descriptions: Record<string, string> = {};
     if (yaml.options !== undefined) {
         problems.push(`${id}: \`options\` is the key before format version 10; it is \`choices\` now (Upgrade the workspace renames it)`);
     }
@@ -240,6 +270,10 @@ export function buildAspectSection(
                 if (typeof o !== 'string' || !usable.includes(o)) { problems.push(`${id}: choice "${String(o)}" has no ${String(o)}.md (own text or guideline file)`); continue; }
                 if (!order.includes(o)) { order.push(o); }
                 if (entry !== o) {
+                    const description = (entry as { description?: unknown }).description;
+                    if (description !== undefined && description !== null) {
+                        if (typeof description === 'string' && description.trim()) { descriptions[o] = description.trim(); } else { problems.push(`${id}: choice "${o}": description must be text`); }
+                    }
                     const when = (entry as { when?: unknown }).when;
                     if (when !== undefined && when !== null) {
                         if (typeof when !== 'string') { problems.push(`${id}: choice "${o}": when must be an expression (text)`); continue; }
@@ -266,6 +300,10 @@ export function buildAspectSection(
     if (yaml.order !== undefined && yaml.order !== null) {
         if (typeof yaml.order === 'number' && Number.isFinite(yaml.order)) { order_ = yaml.order; } else { problems.push(`${id}: order must be a number`); }
     }
+    let extensionSet = false;
+    if (yaml.extension_set !== undefined && yaml.extension_set !== null) {
+        if (typeof yaml.extension_set === 'boolean') { extensionSet = yaml.extension_set; } else { problems.push(`${id}: extension_set must be true or false`); }
+    }
     let packageBound = false;
     if (yaml.package_bound !== undefined && yaml.package_bound !== null) {
         if (typeof yaml.package_bound === 'boolean') { packageBound = yaml.package_bound; } else { problems.push(`${id}: package_bound must be true or false`); }
@@ -281,10 +319,15 @@ export function buildAspectSection(
     return {
         section: {
             id, name: yaml.name.trim(), label, placement, defaultOption,
-            options: order.map((name) => ({ name, text: files[name], ...(sources?.[name] ? { source: sources[name] } : {}), ...(conditions[name] !== undefined ? { when: conditions[name] } : {}) })),
+            options: order.map((name) => ({
+                name, text: files[name], ...(sources?.[name] ? { source: sources[name] } : {}),
+                ...(conditions[name] !== undefined ? { when: conditions[name] } : {}),
+                ...(descriptions[name] ? { description: descriptions[name] } : {}),
+            })),
             ...(removeWhen !== undefined ? { removeWhen } : {}),
             ...(order_ !== undefined ? { order: order_ } : {}),
             ...(packageBound ? { packageBound: true } : {}),
+            ...(extensionSet || EXTENSION_SET_ASPECTS.has(id) ? { extensionSet: true } : {}),
         },
         problems,
     };

@@ -6,7 +6,7 @@
  * validator runs over both keys. Pure.
  */
 
-import { isAspectName, parseAspectValue, ASPECT_REMOVE, type AspectChoiceValue, type AspectSection } from './aspectGuidelines';
+import { isAspectName, isExtensionSetAspect, parseAspectValue, ASPECT_REMOVE, type AspectChoiceValue, type AspectSection } from './aspectGuidelines';
 import { aspectChoiceProblems } from './aspectChoices';
 
 /** One switch's values. */
@@ -135,16 +135,8 @@ export type GuidelineProcessType = typeof GUIDELINE_PROCESS_TYPES[number];
 /** Per process type, an aspect map in the level format (a choice, a list, a `+` list, `remove`). */
 export type ProcessGuidelines = Partial<Record<GuidelineProcessType, Record<string, AspectChoiceValue>>>;
 
-/**
- * The aspects only the extension sets (a commit group's aspects and the like); a process may not choose them. The
- * list is filled when those aspects come; until then none is.
- */
-export const EXTENSION_SET_ASPECTS: ReadonlySet<string> = new Set<string>();
-
-/** Whether only the extension sets `aspect`. */
-export function isExtensionSetAspect(aspect: string): boolean {
-    return EXTENSION_SET_ASPECTS.has(aspect);
-}
+// The aspects only the extension sets (07_cex7): utils/aspectGuidelines.ts, re-exported for the process validator.
+export { EXTENSION_SET_ASPECTS, isExtensionSetAspect } from './aspectGuidelines';
 
 export interface GuidelinesCheckOptions {
     /** The aspect store's sections: aspect and choice names are checked against them. Unset: only the form. */

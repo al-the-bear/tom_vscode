@@ -59,3 +59,8 @@ button.secondary { background: var(--vscode-button-secondaryBackground); color: 
 .pkg-count:disabled { color: var(--vscode-foreground); opacity: 0.6; cursor: default; }
 .pkg-aspects { font-size: 0.9em; opacity: 0.85; }
 .pkg-text { min-height: 70px; }
+/* 07_cex7: the System aspects tab's groups, a choice's description */
+.item-list li.group-head { cursor: default; font-weight: 600; opacity: 0.85; border-top: 1px solid var(--vscode-panel-border); }
+.item-list li.group-head:first-child { border-top: none; }
+.item-list li.group-empty { cursor: default; font-size: 0.85em; }
+.opt-desc { margin-bottom: 4px; }

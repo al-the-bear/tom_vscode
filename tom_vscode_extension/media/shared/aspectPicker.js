@@ -35,10 +35,10 @@
     var POPUP_ID = 'tomAspectPopup';
 
     /**
-     * @typedef {{ id: string, name: string, label: string, defaultOption?: string, options: string[], files?: Record<string, string>, when?: Record<string, string>, removeWhen?: string, holds?: Record<string, Record<string, boolean | 'error'>> }} AspectCatalogueSection
+     * @typedef {{ id: string, name: string, label: string, defaultOption?: string, options: string[], files?: Record<string, string>, when?: Record<string, string>, removeWhen?: string, holds?: Record<string, Record<string, boolean | 'error'>>, descriptions?: Record<string, string> }} AspectCatalogueSection
      * @typedef {{ sections: AspectCatalogueSection[], problems?: string[] }} AspectCatalogue
      * @typedef {Record<string, Record<string, string | string[]> | undefined>} AspectLevels
-     * @typedef {{ id: string, name: string, label: string, options: string[], chosen?: string[], fromBy?: Record<string, string>, option?: string, removed: boolean, from?: string, here?: string | string[], files?: Record<string, string>, when?: Record<string, string>, removeWhen?: string, holds?: Record<string, Record<string, boolean | 'error'>>, kind?: string }} AspectViewSection
+     * @typedef {{ id: string, name: string, label: string, options: string[], chosen?: string[], fromBy?: Record<string, string>, option?: string, removed: boolean, from?: string, here?: string | string[], files?: Record<string, string>, when?: Record<string, string>, removeWhen?: string, holds?: Record<string, Record<string, boolean | 'error'>>, kind?: string, descriptions?: Record<string, string> }} AspectViewSection
      * @typedef {{ level: string, sections: AspectViewSection[], own: boolean }} AspectView
      */
 
@@ -138,6 +138,7 @@
             if (s.when) { out.when = s.when; }
             if (s.removeWhen !== undefined) { out.removeWhen = s.removeWhen; }
             if (s.holds) { out.holds = s.holds; }
+            if (s.descriptions) { out.descriptions = s.descriptions; }
             return out;
         });
         return { level: level, sections: sections, own: sections.some(function (s) { return s.here !== undefined; }) };
@@ -318,7 +319,7 @@
         var checked = !!e && e.kind !== 'remove' && e.choices.indexOf(choice) >= 0;
         var effective = !s.removed && (s.chosen || []).indexOf(choice) >= 0;
         var when = s.when && s.when[choice];
-        var tip = [s.files && s.files[choice] ? s.files[choice] : '', when !== undefined ? 'when ' + when + ' (' + holdsWord(holdsFor(s, choice), s.kind) + ')' : ''].filter(Boolean).join('\n');
+        var tip = [s.descriptions && s.descriptions[choice] ? s.descriptions[choice] : '', s.files && s.files[choice] ? s.files[choice] : '', when !== undefined ? 'when ' + when + ' (' + holdsWord(holdsFor(s, choice), s.kind) + ')' : ''].filter(Boolean).join('\n');
         return '<div class="tom-aspect-option tom-aspect-choice' + (checked ? ' mine' : '') + (effective ? ' effective' : '') + '" role="menuitemcheckbox"'
             + ' aria-checked="' + (checked ? 'true' : 'false') + '" tabindex="-1"'
             + ' data-section="' + esc(s.id) + '" data-choice="' + esc(choice) + '"'

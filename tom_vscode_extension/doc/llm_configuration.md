@@ -784,6 +784,36 @@ sent and a warning names them (`aspect commit: per-group (group) meets none
 `tomAi_getAspectGuidelines` (`warnings`) and in the setting tools' answers
 (`guidelineWarnings`).
 
+**The standard options** (`_ai/aspect_guidelines/commit/`, `group_start/`,
+`group_end/`): aspects every level may choose whose choices the extension's own
+steps rely on, all `placement: system`:
+
+| Aspect | Choices (default first) | Sent |
+| --- | --- | --- |
+| `commit` | `per-todo`: commit by path and push at the end of every todo or plain prompt (on a branch, the branch); `per-group`: a single todo commits at its end, a group's members do not, the group's closing step commits once; `none`: never, the process commits in a step of its own | every prompt |
+| `group_start` | `note-start`: note the starting commit of each repository of the group in the group todo's notes; `none` | only at a group's start (`remove_when: prompt.stage != "group-start"`) |
+| `group_end` | `closing-check`: the touched packages' full tests, the documentation check, then the commit the `commit` aspect asks for; `none` | only at a group's end (`remove_when: prompt.stage != "group-end"`) |
+
+A process chooses them per process type in its `guidelines`, a group in its own
+`guidelines` (`commit: per-group`), so a process or a group decides when work is
+committed. The workspace template packs the three.
+
+**The extension-set aspects** `branches`, `agent_role` and `leases`
+(`extension_set: true` in their `aspect.yaml`; `EXTENSION_SET_ASPECTS` in
+`src/utils/aspectGuidelines.ts`): the queue sets their choice from the state of
+the run at the item level of every item it sends — `branches: on` when the item
+runs on a branch, `agent_role` from the run's role in its agent groups,
+`leases: on` when leases are on for the item. No level may choose them: the
+tools' `guidelines` arguments, the pickers (they offer them nowhere) and the
+process validator refuse them. Their choices are fixed; their texts and
+descriptions are edited in the Aspect Guidelines editor (System aspects tab),
+which keeps their names, choices and marker.
+
+**Descriptions**: each choice in `aspect.yaml` may carry a short
+`description` (`choices: [{name, description}]`), shown in the pickers' hover
+help and in `tomAi_getAspectGuidelines` `settable`. A package type's
+description is the first line of its text.
+
 **Package-type guidelines** (`src/utils/packageTypes.ts`,
 `src/services/packageTypesStore.ts`). The folder
 `_ai/aspect_guidelines/package_types/` is no aspect; it holds one

@@ -65,6 +65,8 @@ export interface AspectOptionEdit {
     files?: Array<{ base: string; text: string }>;
     /** Its condition (gsel20): sent only while it holds; '' or unset: always. */
     when?: string;
+    /** Its short description (07_cex7); '' or unset: none. */
+    description?: string;
 }
 
 /** A guideline layer as the page shows it. */
@@ -100,6 +102,8 @@ export interface AspectSectionEdit {
     order?: number;
     /** Sent only through a package type for a prompt whose todo names packages (07_cex6). */
     packageBound?: boolean;
+    /** Set by the extension only (07_cex7): its choices are fixed; only their texts are edited. */
+    extensionSet?: boolean;
     /** What is wrong with the folder as it is on disk. */
     problems: string[];
 }
@@ -110,7 +114,7 @@ function sectionFolder(dir: string, id: string): string {
 }
 
 /** A choice as the page edits it, from the texts read (own text and guideline files). */
-function optionForEdit(name: string, read: ReturnType<typeof readAspectChoiceTexts>, when?: string): AspectOptionEdit {
+function optionForEdit(name: string, read: ReturnType<typeof readAspectChoiceTexts>, when?: string, description?: string): AspectOptionEdit {
     const files = [...read.layerFiles].reverse().filter((l) => name in l.files).map((l) => ({ base: l.layer.base, text: l.files[name] }));
     const own = name in read.own;
     return {
@@ -120,6 +124,7 @@ function optionForEdit(name: string, read: ReturnType<typeof readAspectChoiceTex
         ...(files.length ? { fileBase: files[0].base, files } : {}),
         ...(own ? { ownText: read.own[name] } : {}),
         ...(when !== undefined ? { when } : {}),
+        ...(description ? { description } : {}),
     };
 }
 
@@ -170,9 +175,11 @@ export function readSectionsForEdit(dir: string | undefined, layers: readonly As
                 label: typeof raw.label === 'string' ? raw.label : '',
                 placement: s.placement,
                 defaultOption: s.defaultOption ?? '',
-                options: s.options.map((o) => optionForEdit(o.name, read, o.when)),
+                options: s.options.map((o) => optionForEdit(o.name, read, o.when, o.description)),
                 ...(s.removeWhen !== undefined ? { removeWhen: s.removeWhen } : {}),
                 ...(s.order !== undefined ? { order: s.order } : {}),
+                ...(s.packageBound ? { packageBound: true } : {}),
+                ...(s.extensionSet ? { extensionSet: true } : {}),
                 problems: [...new Set(problems)],
             });
         } else {
@@ -233,11 +240,16 @@ export function sectionYamlText(section: Omit<AspectSectionEdit, 'problems'>, sc
     const doc: Record<string, unknown> = { name: section.name.trim() };
     if (section.label && section.label.trim()) { doc.label = section.label.trim(); }
     doc.placement = section.placement;
+    if (section.extensionSet) { doc.extension_set = true; }
+    if (section.packageBound) { doc.package_bound = true; }
     if (section.defaultOption) { doc.default = section.defaultOption; }
-    if (section.options.length) { doc.choices = section.options.map((o) => (o.when?.trim() ? { name: o.name, when: o.when.trim() } : o.name)); }
+    if (section.options.length) {
+        doc.choices = section.options.map((o) => (o.when?.trim() || o.description?.trim()
+            ? { name: o.name, ...(o.when?.trim() ? { when: o.when.trim() } : {}), ...(o.description?.trim() ? { description: o.description.trim() } : {}) }
+            : o.name));
+    }
     if (section.removeWhen?.trim()) { doc.remove_when = section.removeWhen.trim(); }
     if (typeof section.order === 'number' && Number.isFinite(section.order)) { doc.order = section.order; }
-    if (section.packageBound) { doc.package_bound = true; }
     return (schemaRef ? `# yaml-language-server: $schema=${schemaRef}\n` : '') + stringifyYaml(doc);
 }
 

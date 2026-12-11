@@ -17,7 +17,7 @@
  * Pure: tested in `__tests__/aspectChoices.test.ts`.
  */
 
-import { ASPECT_LEVELS, ASPECT_REMOVE, aspectValueText, formatAspectValue, isAspectName, parseAspectValue, type AspectChoiceValue, type AspectLevel, type AspectLevelChoices, type AspectSection } from './aspectGuidelines';
+import { ASPECT_LEVELS, ASPECT_REMOVE, isExtensionSetAspect, aspectValueText, formatAspectValue, isAspectName, parseAspectValue, type AspectChoiceValue, type AspectLevel, type AspectLevelChoices, type AspectSection } from './aspectGuidelines';
 
 /** One level's choices: aspect id → a choice, `remove`, or a list of choices (replacing; `+` on every entry: adding). */
 export type AspectChoices = Record<string, AspectChoiceValue>;
@@ -104,6 +104,8 @@ export interface AspectCatalogueSection {
     when?: Record<string, string>;
     /** The aspect's `remove_when`. */
     removeWhen?: string;
+    /** Per choice, its short description (07_cex7): the hover help. */
+    descriptions?: Record<string, string>;
     /**
      * Whether each condition holds for a prompt of a kind (`chat` / `queue` /
      * `todo`), evaluated by the host (aspectPickerState); `error` when it cannot
@@ -121,7 +123,8 @@ export interface AspectCatalogue {
 /** The picker's catalogue of `sections`: names, labels, option names and defaults, in their order. */
 export function aspectCatalogueOf(sections: readonly AspectSection[]): AspectCatalogue {
     return {
-        sections: sections.map((s) => ({
+        // The aspects the extension sets (07_cex7) are offered by no picker.
+        sections: sections.filter((s) => !isExtensionSetAspect(s)).map((s) => ({
             id: s.id,
             name: s.name,
             label: s.label,
@@ -130,6 +133,7 @@ export function aspectCatalogueOf(sections: readonly AspectSection[]): AspectCat
             ...(s.options.some((o) => o.source) ? { files: Object.fromEntries(s.options.filter((o) => o.source).map((o) => [o.name, o.source!.display])) } : {}),
             ...(s.options.some((o) => o.when !== undefined) ? { when: Object.fromEntries(s.options.filter((o) => o.when !== undefined).map((o) => [o.name, o.when!])) } : {}),
             ...(s.removeWhen !== undefined ? { removeWhen: s.removeWhen } : {}),
+            ...(s.options.some((o) => o.description) ? { descriptions: Object.fromEntries(s.options.filter((o) => o.description).map((o) => [o.name, o.description!])) } : {}),
         })),
     };
 }

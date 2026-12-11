@@ -48,7 +48,7 @@ import {
     saveAspectSection,
     type AspectSectionEdit,
 } from '../services/aspectSectionsEdit';
-import { conditionProblem, isAspectName, type AspectChoiceValue } from '../utils/aspectGuidelines';
+import { conditionProblem, isAspectName, isExtensionSetAspect, systemAspectGroup, type AspectChoiceValue } from '../utils/aspectGuidelines';
 import { packageTypeGroups, type TypedProject } from '../utils/packageTypes';
 import { readPackageTypes, writePackageType, PACKAGE_TYPES_SCHEMA_REL } from '../services/packageTypesStore';
 import { schemaRefFromFile } from '../utils/generatedSchemas';
@@ -105,7 +105,8 @@ export function aspectSectionEditorData(env: AspectSectionEditorEnv, selected?: 
     const workspaceProblems = env.workspaceProblems?.() ?? [];
     const roleTypes = env.roleTypes?.() ?? [];
     return {
-        type: 'data', sections: readSectionsForEdit(env.dir, env.layers ?? []), layers: layersForEdit(env.layers ?? []),
+        // Each aspect's System aspects group (07_cex7, DP-1401): set by the extension, a standard option, none.
+        type: 'data', sections: readSectionsForEdit(env.dir, env.layers ?? []).map((x) => ((g) => (g ? { ...x, systemGroup: g } : x))(systemAspectGroup(x))), layers: layersForEdit(env.layers ?? []),
         ...(workspaceProblems.length ? { workspaceProblems } : {}), ...(roleTypes.length ? { roleTypes } : {}), ...(selected ? { selected } : {}),
         packageTypes: packageTypesData(env),
     };
@@ -147,6 +148,7 @@ function sectionOf(value: unknown): Omit<AspectSectionEdit, 'problems'> | undefi
                 text: typeof r.text === 'string' ? r.text : '',
                 ...(r.mode === 'file' ? { mode: 'file' as const, ...(typeof r.fileBase === 'string' && r.fileBase ? { fileBase: r.fileBase } : {}) } : {}),
                 ...(typeof r.when === 'string' && r.when.trim() ? { when: r.when.trim() } : {}),
+                ...(typeof r.description === 'string' && r.description.trim() ? { description: r.description.trim() } : {}),
             };
         }),
     };
@@ -182,8 +184,19 @@ export async function handleAspectSectionEditorMessage(
     try {
         switch (msg.type) {
             case 'save': {
-                const section = sectionOf(msg.section);
-                if (!section) { return undefined; }
+                const given = sectionOf(msg.section);
+                if (!given) { return undefined; }
+                // An aspect the extension sets (07_cex7): its choices are fixed, only their texts and descriptions change.
+                const onDisk = readSectionsForEdit(dir, env.layers ?? []).find((x) => x.id === given.id);
+                const fixed = onDisk?.extensionSet || isExtensionSetAspect(given.id);
+                if (fixed && onDisk) {
+                    const names = (list: ReadonlyArray<{ name: string }>) => list.map((o) => o.name).sort().join('\n');
+                    if (names(onDisk.options) !== names(given.options)) {
+                        ui.error(`The aspect ${given.id} is set by the extension: its choices (${onDisk.options.map((o) => o.name).join(', ')}) are fixed; only their texts change.`);
+                        return undefined;
+                    }
+                }
+                const section = fixed ? { ...given, extensionSet: true } : given;
                 const renames = optionRenamesOf(msg.renames, section);
                 saveAspectSection(dir, section, env.topTom, env.layers ?? []);
                 const carried = renames ? env.renamed?.(renames) : undefined;
@@ -203,6 +216,7 @@ export async function handleAspectSectionEditorMessage(
             }
             case 'renameSection': {
                 if (!id) { return undefined; }
+                if (isExtensionSetAspect(id)) { ui.error(`The aspect ${id} is set by the extension: it keeps its name.`); return undefined; }
                 const to = (await ui.ask(`New short name of the aspect ${id} (its folder). The choices saved under "${id}" on every level are carried over to the new name.`, id))?.trim();
                 if (!to || to === id) { return undefined; }
                 if (!isAspectName(to) || to.includes('\\') || to === '.' || to === '..') { ui.error(`"${to}" is not an aspect name: ${NAME_RULE}.`); return undefined; }
@@ -214,6 +228,7 @@ export async function handleAspectSectionEditorMessage(
             }
             case 'deleteSection': {
                 if (!id) { return undefined; }
+                if (isExtensionSetAspect(id)) { ui.error(`The aspect ${id} is set by the extension: it cannot be deleted.`); return undefined; }
                 const options = readSectionsForEdit(dir, env.layers ?? []).find((s) => s.id === id)?.options ?? [];
                 const count = options.filter((o) => o.mode !== 'file').length;
                 const files = options.filter((o) => o.files?.length).length;

@@ -41,7 +41,8 @@ export async function handleAspectPickerMessage(msg: { type?: unknown; [key: str
             const req: AspectChoiceRequest = {
                 level: msg.level as AspectChoiceRequest['level'],
                 section: typeof msg.section === 'string' ? msg.section : '',
-                value: typeof msg.value === 'string' ? msg.value : '',
+                // A choice, `remove`, '' (Don't add) or a list of choices (`+` on each: added; gsel20).
+                value: typeof msg.value === 'string' || Array.isArray(msg.value) ? msg.value as AspectChoiceRequest['value'] : '',
                 run: str(msg.run),
                 itemId: str(msg.itemId),
                 questId: str(msg.questId),

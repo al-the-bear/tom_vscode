@@ -155,6 +155,11 @@ describe('the guideline picker views follow each other (gsel5b)', () => {
         assert.deepEqual(await refreshCalls(choose('window', 'tone', 'dry')), { queueEditor: 0, todoViews: 0, chatPanel: 0 }, 'an unknown section is refused');
         assert.deepEqual(await refreshCalls(choose('window', 'night', 'never')), { queueEditor: 0, todoViews: 0, chatPanel: 0 }, 'an unknown option is refused');
         assert.deepEqual(await refreshCalls(() => handleAspectPickerMessage({ type: 'aspectEditSections' })), { queueEditor: 0, todoViews: 0, chatPanel: 0 }, 'Edit sections');
+        // A list of choices (`+` on each: added; gsel20, 07_cex5's default at the todo level) is stored as a list (07_cex7).
+        setWindowChoices(undefined);
+        await handleAspectPickerMessage({ type: 'aspectChoose', level: 'window', section: 'answer', value: ['+brief'] });
+        assert.deepEqual(windowChoices(), { answer: ['+brief'] }, 'a list value is kept, not read as Don\'t add');
+        setWindowChoices(undefined);
         // A refresher that throws does not keep the other from running.
         let todo = 0;
         __setAspectViewRefreshersForTests({ queueEditor: () => { throw new Error('gone'); }, todoViews: () => { todo++; }, chatPanel: () => undefined });

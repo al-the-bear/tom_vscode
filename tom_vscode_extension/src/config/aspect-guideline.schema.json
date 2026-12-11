@@ -45,7 +45,7 @@
                     },
                     {
                         "type": "object",
-                        "description": "A choice with its condition.",
+                        "description": "A choice with its condition and / or its short description.",
                         "properties": {
                             "name": {
                                 "$ref": "#/$defs/choiceName"
@@ -54,6 +54,11 @@
                                 "type": "string",
                                 "minLength": 1,
                                 "description": "A template expression (as in ${{ … }}) over the chat variables, the placeholders and the prompt facts prompt.transport, prompt.kind, prompt.todo, prompt.role, prompt.roleType, prompt.run, prompt.process, prompt.quest, prompt.workspace, prompt.night, prompt.stage (todo, group-member, group-start, group-end): the choice is sent only while it holds, whichever level chose it; nothing steps in for it otherwise."
+                            },
+                            "description": {
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "A short description of the choice, shown in the pickers' hover help and in tomAi_getAspectGuidelines `settable`."
                             }
                         },
                         "required": [
@@ -78,6 +83,11 @@
             "type": "boolean",
             "default": false,
             "description": "A language aspect (`dart`, `js_ts`, `d4rt`): for a prompt whose todo names packages (`scope.projects`) it is sent only when one of the packages' types chooses it (`_ai/aspect_guidelines/package_types/package_types.yaml`, `aspects:`); its default and the quest's, window's or run's choice are ignored then. A prompt without packages resolves it as any other aspect."
+        },
+        "extension_set": {
+            "type": "boolean",
+            "default": false,
+            "description": "An aspect the extension sets from the state of the run (`branches`, `agent_role`, `leases`): no level may choose it (the tools, the pickers and the process validator refuse it), its choices are fixed and only their texts are edited. Shown on the Aspect Guidelines editor's System aspects tab."
         }
     },
     "$defs": {

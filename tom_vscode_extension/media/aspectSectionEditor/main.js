@@ -46,13 +46,13 @@ function escapeHtml(s) {
 function onDisk(id) { return (data.sections || []).find(function(s) { return s.id === id; }); }
 
 function copyOf(s) {
-  return { id: s.id, name: s.name, label: s.label, placement: s.placement, defaultOption: s.defaultOption, removeWhen: s.removeWhen || '', order: typeof s.order === 'number' ? String(s.order) : '', packageBound: !!s.packageBound, options: s.options.map(function(o) {
+  return { id: s.id, name: s.name, label: s.label, placement: s.placement, defaultOption: s.defaultOption, removeWhen: s.removeWhen || '', order: typeof s.order === 'number' ? String(s.order) : '', packageBound: !!s.packageBound, extensionSet: !!s.extensionSet, options: s.options.map(function(o) {
     const mode = o.mode === 'file' ? 'file' : 'own';
     const files = o.files || [];
     const base = o.fileBase || '';
     const file = files.find(function(f) { return f.base === base; });
     return {
-      name: o.name, origin: o.name, mode: mode, fileBase: base, when: o.when || '',
+      name: o.name, origin: o.name, mode: mode, fileBase: base, when: o.when || '', description: o.description || '',
       ownText: o.ownText !== undefined ? o.ownText : (mode === 'own' ? o.text : ''),
       fileText: file ? file.text : (mode === 'file' ? o.text : ''),
       files: files,
@@ -202,21 +202,42 @@ function select(id) {
   render();
 }
 
+/** The aspects the list shows on the current tab (07_cex7): the ordinary ones, or the System aspects' two groups. */
+function listedSections() {
+  return (data.sections || []).filter(function(s) { return tab === 'system' ? !!s.systemGroup : !s.systemGroup; });
+}
+
+const SYSTEM_GROUPS = [
+  { id: 'extension', title: 'Set by the extension', hint: 'Chosen by the extension from the state of the run; no level may choose them. Their choices are fixed; their texts are edited here.' },
+  { id: 'standard', title: 'Standard options', hint: "Chosen at every level with the ordinary pickers; the extension's own steps rely on their choices." },
+];
+
+function sectionItemHtml(s) {
+  const d = drafts[s.id] || s;
+  return '<li role="option" data-id="' + escapeHtml(s.id) + '" class="' + (s.id === selected ? 'active' : '') + '" title="' + escapeHtml(s.id + (d.name ? ' — ' + d.name : '')) + '">'
+    + '<span>' + escapeHtml(s.id) + '</span>'
+    + (d.name && d.name !== s.id ? '<span class="sub">' + escapeHtml(d.name) + '</span>' : '')
+    + (isDirty(s.id) ? '<span class="dirty" title="Unsaved changes">\u25cf</span>' : '')
+    + (s.problems && s.problems.length ? '<span class="codicon codicon-warning warn" title="' + escapeHtml(s.problems.join('\n')) + '"></span>' : '')
+    + '</li>';
+}
+
 function renderList() {
   const list = document.getElementById('sectionList');
-  list.innerHTML = (data.sections || []).map(function(s) {
-    const d = drafts[s.id] || s;
-    return '<li role="option" data-id="' + escapeHtml(s.id) + '" class="' + (s.id === selected ? 'active' : '') + '" title="' + escapeHtml(s.id + (d.name ? ' — ' + d.name : '')) + '">'
-      + '<span>' + escapeHtml(s.id) + '</span>'
-      + (d.name && d.name !== s.id ? '<span class="sub">' + escapeHtml(d.name) + '</span>' : '')
-      + (isDirty(s.id) ? '<span class="dirty" title="Unsaved changes">\u25cf</span>' : '')
-      + (s.problems && s.problems.length ? '<span class="codicon codicon-warning warn" title="' + escapeHtml(s.problems.join('\n')) + '"></span>' : '')
-      + '</li>';
-  }).join('');
-  list.querySelectorAll('li').forEach(function(li) { li.addEventListener('click', function() { select(li.dataset.id); }); });
-  const has = !!onDisk(selected);
-  document.getElementById('btnRename').disabled = !has;
-  document.getElementById('btnDelete').disabled = !has;
+  const shown = listedSections();
+  list.innerHTML = tab === 'system'
+    ? SYSTEM_GROUPS.map(function(g) {
+      const items = shown.filter(function(s) { return s.systemGroup === g.id; });
+      return '<li class="group-head" role="presentation" data-group="' + g.id + '" title="' + escapeHtml(g.hint) + '">' + escapeHtml(g.title) + '</li>'
+        + (items.length ? items.map(sectionItemHtml).join('') : '<li class="group-empty muted" role="presentation">none</li>');
+    }).join('')
+    : shown.map(sectionItemHtml).join('');
+  list.querySelectorAll('li[data-id]').forEach(function(li) { li.addEventListener('click', function() { select(li.dataset.id); }); });
+  const s = onDisk(selected);
+  const has = !!s;
+  document.getElementById('btnRename').disabled = !has || !!s.extensionSet;
+  document.getElementById('btnDelete').disabled = !has || !!s.extensionSet;
+  document.getElementById('btnAdd').disabled = tab === 'system';
 }
 
 function defaultOptionsHtml(d) {
@@ -245,9 +266,11 @@ function fileLineHtml(o, d) {
 
 function optionHtml(o, i, count, d) {
   const text = o.mode === 'file' ? o.fileText : o.ownText;
+  // An aspect the extension sets (07_cex7): its choices are fixed; their texts and descriptions are edited.
+  const fixed = d.extensionSet;
   return '<div class="option" data-index="' + i + '">'
     + '<div class="option-head">'
-    + '<input type="text" class="opt-name" placeholder="short name (the file name, e.g. brief)" value="' + escapeHtml(o.name) + '" aria-label="Choice short name">'
+    + '<input type="text" class="opt-name" placeholder="short name (the file name, e.g. brief)" value="' + escapeHtml(o.name) + '" aria-label="Choice short name"' + (fixed ? ' readonly title="Set by the extension: the choices are fixed"' : '') + '>'
     + '<select class="opt-mode" aria-label="Where the choice\'s text is" title="Own text: in this aspect\'s folder. Guideline file: _agent_guidelines/aspects/, which Claude Code can import outside the extension.">'
     + '<option value="own"' + (o.mode !== 'file' ? ' selected' : '') + '>Own text</option>'
     + '<option value="file"' + (o.mode === 'file' ? ' selected' : '') + (layers().length ? '' : ' disabled') + '>Guideline file</option>'
@@ -255,8 +278,9 @@ function optionHtml(o, i, count, d) {
     + (o.name && o.name === d.defaultOption ? '<span class="is-default">default</span>' : '')
     + '<button class="icon-btn opt-up" title="Move up"' + (i === 0 ? ' disabled' : '') + '><span class="codicon codicon-arrow-up"></span></button>'
     + '<button class="icon-btn opt-down" title="Move down"' + (i === count - 1 ? ' disabled' : '') + '><span class="codicon codicon-arrow-down"></span></button>'
-    + '<button class="icon-btn opt-delete" title="Delete the choice (its file goes with Save: the own text, or the guideline file it edits)"><span class="codicon codicon-trash"></span></button>'
+    + '<button class="icon-btn opt-delete" title="Delete the choice (its file goes with Save: the own text, or the guideline file it edits)"' + (fixed ? ' disabled' : '') + '><span class="codicon codicon-trash"></span></button>'
     + '</div>'
+    + '<input type="text" class="opt-desc" placeholder="short description (the pickers\' hover help)" value="' + escapeHtml(o.description || '') + '" aria-label="Choice description">'
     + fileLineHtml(o, d)
     + '<textarea class="opt-text" spellcheck="false" aria-label="Choice text">' + escapeHtml(text) + '</textarea>'
     + conditionHtml('opt-' + i, 'Condition', o.when || '', 'always sent when chosen; e.g. prompt.transport != "direct"')
@@ -284,7 +308,7 @@ function renderTabs() {
   });
   const aspects = document.getElementById('aspectsPane');
   const packages = document.getElementById('packagesPane');
-  if (aspects) { aspects.hidden = tab !== 'aspects'; }
+  if (aspects) { aspects.hidden = tab === 'packages'; }
   if (packages) { packages.hidden = tab !== 'packages'; }
 }
 
@@ -306,6 +330,7 @@ function packageRowHtml(row) {
   return '<div class="pkg-row' + (row.known ? ' known' : '') + '" data-type="' + escapeHtml(row.type) + '" data-language="' + escapeHtml(row.language) + '">'
     + '<div class="pkg-head"><span class="pkg-type">' + escapeHtml(row.type) + '</span>'
     + (row.label && row.label !== row.type ? '<span class="muted">' + escapeHtml(row.label) + '</span>' : '')
+    + (row.description ? '<span class="muted pkg-desc">' + escapeHtml(row.description) + '</span>' : '')
     + (row.custom ? '<span class="pkg-badge" title="A custom nature: declared under natures: in a package\'s buildkit.yaml">custom</span>' : '')
     + '<button class="pkg-count" data-projects="' + escapeHtml(row.type) + '"' + (count ? '' : ' disabled') + ' title="' + escapeHtml(count ? 'List the projects of this type' : 'No project of the workspace has this type') + '">' + count + ' project' + (count === 1 ? '' : 's') + '</button>'
     + (v ? window.TomAspectPicker.buttonHtml(v, { title: 'Aspect choices of the package type ' + row.type, attrs: { 'data-type-aspects': row.type } }) : '')
@@ -367,6 +392,9 @@ function workspaceProblemsHtml() {
 function render() {
   renderTabs();
   renderPackages();
+  // The form shows an aspect of the tab's list (07_cex7).
+  const listed = listedSections();
+  if (tab !== 'packages' && listed.length && !listed.some(function(x) { return x.id === selected; })) { selected = listed[0].id; keepState(); }
   renderList();
   const form = document.getElementById('form');
   if (data.error) { form.innerHTML = '<p class="error">' + escapeHtml(data.error) + '</p>'; return; }
@@ -400,7 +428,7 @@ function render() {
     + '<div class="field"><label class="title">Choices</label>'
     + '<div class="hint">Each choice is &lt;short name&gt;.md, Markdown: <b>Own text</b> in this aspect\'s folder, or a <b>Guideline file</b> _agent_guidelines/aspects/' + escapeHtml(s.id) + '/&lt;short name&gt;.md of the root or a workspace folder (the nearest wins; Claude Code can import it). Placeholders (${guidelines-…}, ${file-…} …) are resolved when the text is sent. "remove" is no choice name: it is the levels\' Remove.</div>'
     + '<div id="options">' + d.options.map(function(o, i) { return optionHtml(o, i, d.options.length, d); }).join('') + '</div>'
-    + '<button class="secondary" id="btnAddOption"><span class="codicon codicon-add"></span> Add choice</button></div>'
+    + '<button class="secondary" id="btnAddOption"' + (d.extensionSet ? ' disabled title="Set by the extension: the choices are fixed"' : '') + '><span class="codicon codicon-add"></span> Add choice</button></div>'
     + '<div class="save-row"><button class="primary" id="btnSave">Save</button><button class="secondary" id="btnRevert">Revert</button><span class="muted">Ctrl/Cmd+S</span></div>';
   wireForm(d);
 }
@@ -417,6 +445,7 @@ function wireForm(d) {
   document.getElementById('secDefault').addEventListener('change', function(e) { d.defaultOption = e.target.value; render(); });
   form.querySelectorAll('.option').forEach(function(block) {
     const i = Number(block.dataset.index);
+    block.querySelector('.opt-desc').addEventListener('input', function(e) { d.options[i].description = e.target.value; changed(); });
     block.querySelector('.opt-name').addEventListener('input', function(e) {
       const before = d.options[i].name;
       d.options[i].name = e.target.value;
@@ -510,6 +539,7 @@ function save() {
       ? { name: o.name.trim(), text: o.fileText, mode: 'file', fileBase: o.fileBase }
       : { name: o.name.trim(), text: o.ownText };
     if (o.when && o.when.trim()) { out.when = o.when.trim(); }
+    if (o.description && o.description.trim()) { out.description = o.description.trim(); }
     return out;
   }) } };
   if (d.removeWhen && d.removeWhen.trim()) { message.section.removeWhen = d.removeWhen.trim(); }

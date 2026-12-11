@@ -2393,7 +2393,7 @@ async function _handleQuestTodoMessage(msg: any, webview: vscode.Webview): Promi
                 const todoId = String(msg.todoId || '');
                 let result;
                 try {
-                    result = applyAspectChoice({ level: 'todo', section: String(msg.section || ''), value: typeof msg.value === 'string' ? msg.value : '', questId, todoId }, liveAspectChoiceWriters());
+                    result = applyAspectChoice({ level: 'todo', section: String(msg.section || ''), value: typeof msg.value === 'string' || Array.isArray(msg.value) ? msg.value as string | string[] : '', questId, todoId }, liveAspectChoiceWriters());
                 } catch (err) {
                     result = { ok: false, error: (err as Error).message };
                 }

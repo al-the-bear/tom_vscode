@@ -361,6 +361,11 @@ describe('the workspace template in two parts', () => {
         put('_ai/aspect_guidelines/documentation/aspect.yaml', 'name: documentation\ndefault: rules\n');
         put('ws/_agent_guidelines/aspects/js_ts/vscode_extension.md', '## Extension\n');
         put('_ai/aspect_guidelines/js_ts/aspect.yaml', 'name: js_ts\n');
+        // The standard options (07_cex7): packed, so a new workspace has them.
+        for (const [aspect, choice] of [['commit', 'per-todo'], ['group_start', 'note-start'], ['group_end', 'closing-check']]) {
+            put(`_ai/aspect_guidelines/${aspect}/aspect.yaml`, `name: ${aspect}\ndefault: ${choice}\n`);
+            put(`_ai/aspect_guidelines/${aspect}/${choice}.md`, `## ${aspect}\n`);
+        }
         fs.rmSync(path.join(ws, '_copilot_guidelines'), { recursive: true, force: true });
         const r = tpl.buildTemplate(root, ws);
         assert.ok(r.ok, r.ok ? '' : r.errors.join('\n'));
@@ -369,7 +374,9 @@ describe('the workspace template in two parts', () => {
             'workspace/_agent_guidelines/aspects/documentation/rules.md', 'workspace/_agent_guidelines/aspects/js_ts/vscode_extension.md', 'root/_ai/aspect_guidelines/js_ts/aspect.yaml']) {
             assert.ok(!names(r).includes(gone), gone);
         }
-        for (const kept of ['root/_agent_guidelines/aspects/documentation/rules.md', 'root/_ai/aspect_guidelines/documentation/aspect.yaml']) {
+        for (const kept of ['root/_agent_guidelines/aspects/documentation/rules.md', 'root/_ai/aspect_guidelines/documentation/aspect.yaml',
+            'root/_ai/aspect_guidelines/commit/aspect.yaml', 'root/_ai/aspect_guidelines/commit/per-todo.md', 'root/_ai/aspect_guidelines/group_start/aspect.yaml',
+            'root/_ai/aspect_guidelines/group_start/note-start.md', 'root/_ai/aspect_guidelines/group_end/aspect.yaml', 'root/_ai/aspect_guidelines/group_end/closing-check.md']) {
             assert.ok(names(r).includes(kept), kept);
         }
         fs.rmSync(root, { recursive: true, force: true });

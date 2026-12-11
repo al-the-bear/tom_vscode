@@ -414,6 +414,7 @@ describe('guideline picker: the todo panel', () => {
         const todo = read('src', 'handlers', 'questTodoPanel-handler.ts');
         assert.match(todo, /case 'qtGetAspects': \{[\s\S]*?_aspectViews\.add\(webview\);\s*post\(_todoAspectMessage\(\)\);/);
         assert.match(todo, /msg\.level === 'todo'[\s\S]*?applyAspectChoice\(\{ level: 'todo'[\s\S]*?post\(\{ type: 'qtAspectChanged'/);
+        assert.match(todo, /applyAspectChoice\(\{ level: 'todo', section: String\(msg\.section \|\| ''\), value: typeof msg\.value === 'string' \|\| Array\.isArray\(msg\.value\)/, 'a list of choices reaches the todo (07_cex7)');
         assert.match(todo, /readMediaText\('shared', 'aspectPicker\.js'\)/);
         assert.match(read('src', 'handlers', 'questTodo', 'questTodoAssets.ts'), /readMediaText\('shared', 'aspectPicker\.css'\)/);
     });

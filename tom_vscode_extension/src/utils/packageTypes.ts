@@ -79,6 +79,12 @@ export function buildPackageTypes(yaml: unknown, texts: Readonly<Record<string, 
     return { types: [...byType.values()].sort((a, b) => a.type.localeCompare(b.type)), problems };
 }
 
+/** A package type's short description (07_cex7): the first line of its text with text, its heading marks taken off; '' without text. */
+export function packageTypeDescription(text: string | undefined): string {
+    const line = (text ?? '').split(/\r?\n/).map((l) => l.trim()).find((l) => l !== '') ?? '';
+    return line.replace(/^#+\s*/, '');
+}
+
 /** The aspect choices of `type` in the store (the package-types level's input); undefined when it has none. */
 export function packageTypeChoicesOf(types: readonly PackageType[], type: string): Record<string, AspectChoiceValue> | undefined {
     return types.find((t) => t.type === type)?.aspects;
@@ -115,6 +121,8 @@ export interface PackageTypeRow {
     /** The projects of this type, by name. */
     projects: string[];
     text: string;
+    /** The first line of its text (07_cex7). */
+    description: string;
     aspects: Record<string, AspectChoiceValue>;
 }
 
@@ -146,6 +154,7 @@ export function packageTypeGroups(input: { types: readonly PackageType[]; projec
             custom: custom.has(type),
             projects: [...(projectsOf.get(type) ?? [])].sort(),
             text: stored?.text ?? '',
+            description: packageTypeDescription(stored?.text),
             aspects: { ...(stored?.aspects ?? {}) },
         };
     });
