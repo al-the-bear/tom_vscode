@@ -11,6 +11,9 @@
  *   GM-2b "Move to a group todo…": offered when the quest has group todos (not on a group todo itself); the second
  *        picker lists every group todo of the quest; the todos become members of the picked one and leave the
  *        group todos they were in; the todos themselves stay
+ *   GM-2d a group todo moved to another quest takes its members along (a nested group's too) and says so; a member's
+ *        blocker that stayed is named by its quest, and the staying todo's blocker names the moved todo in the new
+ *        quest
  *   GM-3 the webview: the ID field has the edit button for a quest todo (not for session todos); a click posts
  *        qtRenameTodo with the id and file; qtRenamed selects the new id and loads the list again
  *   GM-4 "Rename group…": the input box previews the renames (the dry run) and refuses a prefix with a digit; the
@@ -171,6 +174,36 @@ describe('todo panel: another group, and the id edit', () => {
             await handleQuestTodoMessage({ type: 'qtMoveTodosToDestination', questId: QUEST, file: 'all', todos: [{ todoId: 'ng1_be-a', sourceFile: `todos.${QUEST}.todo.yaml` }] }, webview);
             assert.ok(!pickers[0].items.some((i: Json) => i.choice?.kind === 'newGroupTodo'), 'a prefix group\'s button only');
         } finally { stubWindow.showInputBox = originalInput; }
+    });
+
+    test('GM-2d: a group todo moved to another quest takes its members', async () => {
+        seed(['gx_be-stay']);
+        /* eslint-disable @typescript-eslint/naming-convention -- the todo schema's YAML keys */
+        questTodo.createTodoInFile(main, { id: 'gx_be-group', title: 'G', description: 'd', status: 'group', comprised_of: ['gx_be-m1', 'gx_be-sub'] } as never);
+        questTodo.createTodoInFile(main, { id: 'gx_be-m1', title: 'M1', description: 'd', status: 'not-started', blocked_by: ['gx_be-stay'] } as never);
+        questTodo.createTodoInFile(main, { id: 'gx_be-sub', title: 'Sub', description: 'd', status: 'group', comprised_of: ['gx_be-m2'] } as never);
+        questTodo.createTodoInFile(main, { id: 'gx_be-m2', title: 'M2', description: 'd', status: 'not-started' } as never);
+        /* eslint-enable @typescript-eslint/naming-convention */
+        questTodo.updateTodoInFile(main, 'gx_be-stay', { blocked_by: ['gx_be-m2'] } as never);
+        fs.mkdirSync(path.join(WS, '_ai', 'quests', 'qz'), { recursive: true });
+        const pickers: Json[] = [];
+        stubWindow.showQuickPick = async (items: Json[], opts: Json) => {
+            pickers.push({ items, opts });
+            if (pickers.length === 1) { return items.find((i) => i.choice?.kind === 'pickQuest'); }
+            if (pickers.length === 2) { return items.find((i) => i.quest === 'qz') ?? { label: 'qz', quest: 'qz' }; }
+            return items.find((i) => i.option?.kind === 'keep');
+        };
+        const shown: string[] = [];
+        stubWindow.showInformationMessage = async (m: string) => { shown.push(m); return undefined; };
+        const { webview } = fakeWebview();
+        await handleQuestTodoMessage({ type: 'qtMoveTodosToDestination', questId: QUEST, file: 'all', todos: [{ todoId: 'gx_be-group', sourceFile: `todos.${QUEST}.todo.yaml` }] }, webview);
+        const qz = path.join(WS, '_ai', 'quests', 'qz', 'todos.qz.todo.yaml');
+        assert.deepEqual(questTodo.readTodoFile(qz).map((t) => t.id), ['gx_be-group', 'gx_be-m1', 'gx_be-sub', 'gx_be-m2'], 'the group with its members, nested ones too');
+        assert.match(String(pickers[2].opts.title), /4 moved todos/, 'one id decision for all of them');
+        assert.equal(questTodo.findTodoByIdInFile(main, 'gx_be-m1'), undefined, 'gone from the old quest');
+        assert.deepEqual(questTodo.findTodoByIdInFile(qz, 'gx_be-m1')!.blocked_by, [`${QUEST}/gx_be-stay`]);
+        assert.deepEqual(questTodo.findTodoByIdInFile(main, 'gx_be-stay')!.blocked_by, ['qz/gx_be-m2']);
+        assert.match(shown.join('\n'), /Moved 4 todos to quest qz \(3 of them group members moved with their group\)\. 2 links between quests updated\./);
     });
 
     test('GM-3: the webview', () => {

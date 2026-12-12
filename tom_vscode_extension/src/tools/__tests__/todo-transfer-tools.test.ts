@@ -6,6 +6,10 @@
  *   TT-3  per-id refusals are reported, the rest still move
  *   TT-4  input errors: no ids, no or two sources, no or two targets, unknown quest
  *   TT-5  registration: a writer, selectable, in the quest-todo category
+ *   TT-6  a group todo leaving its quest takes its live members along, a nested group's members too (`withMembers`);
+ *         an archived member and one of a third quest stay, named by their quests; links follow (`relinked`): a moved
+ *         todo's blocker that stayed gets its quest, a staying todo's blocker that moved names the new quest, a third
+ *         quest's `<old quest>/<id>` names the new one
  *
  * tomAi_renameTodoPrefix (the same module):
  *   RP-1  a dry run answers the renames and writes nothing; applied, the group is renamed with a stub per old id
@@ -46,6 +50,8 @@ const deps: TransferTodosDeps = {
     questTodoSourcePath: (q, id, f) => questTodo.questTodoSourcePath(q, id, f),
     workspaceTodoPath: () => questTodo.todoDestinationPath({ kind: 'workspace' }),
     move: (s, id, d, o) => questTodo.moveTodoToDestination(s, id, d, o),
+    groupMembers: (q, ids) => questTodo.groupMembersToMove(q, ids),
+    fixReferences: (from, to, moves) => questTodo.fixCrossQuestReferences(from, to, moves),
     onMutate: () => { mutations++; },
 };
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -77,6 +83,32 @@ describe('tomAi_transferTodos', () => {
         const moved = questTodo.findTodoByIdInFile(file('q3', 'todos.q3.todo.yaml'), 'a1')!;
         assert.match(moved.notes ?? '', /\[moved from quest: q2\]/);
         assert.match(moved.notes ?? '', /\[moved from workspace\]/);
+    });
+
+    test('TT-6: a group todo takes its members along; links follow', async () => {
+        const put = (q: string, f: string, todo: Record<string, unknown>): void => { questTodo.createTodoInFile(file(q, f), { description: `do ${todo.id}`, status: 'not-started', ...todo } as never); };
+        put('ga', 'todos.ga.todo.yaml', { id: 'stay1', blocked_by: ['m2'] });
+        put('ga', 'todos.ga.todo.yaml', { id: 'grp', status: 'group', comprised_of: ['m1', 'sub', 'done1', 'gc/far1'] });
+        put('ga', 'todos.ga.todo.yaml', { id: 'm1' });
+        put('ga', 'todos.ga.todo.yaml', { id: 'sub', status: 'group', comprised_of: ['m2'] });
+        put('ga', 'todos.ga.todo.yaml', { id: 'm2', blocked_by: ['stay1', 'm1'] });
+        put('ga', 'todos-archived.ga.todo.yaml', { id: 'done1', status: 'completed' });
+        put('gc', 'todos.gc.todo.yaml', { id: 'far1', dependencies: ['ga/m1'] });
+        fs.mkdirSync(path.join(ws, '_ai', 'quests', 'gb'), { recursive: true });
+        const r = await call({ sourceQuestId: 'ga', todoIds: ['grp'], targetQuestId: 'gb' });
+        assert.deepEqual(r.moved, ['grp', 'm1', 'sub', 'm2']);
+        assert.deepEqual(r.withMembers, ['m1', 'sub', 'm2']);
+        const gb = (id: string): Json => questTodo.findTodoByIdInFile(file('gb', 'todos.gb.todo.yaml'), id);
+        assert.deepEqual(gb('grp').comprised_of, ['m1', 'sub', 'ga/done1', 'gc/far1'], 'the archived member named by its quest');
+        assert.deepEqual(gb('m2').blocked_by, ['ga/stay1', 'm1'], 'a blocker that stayed gets its quest; a moved one stays bare');
+        assert.deepEqual(questTodo.findTodoByIdInFile(file('ga', 'todos.ga.todo.yaml'), 'stay1')!.blocked_by, ['gb/m2']);
+        assert.deepEqual(questTodo.findTodoByIdInFile(file('gc', 'todos.gc.todo.yaml'), 'far1')!.dependencies, ['gb/m1']);
+        assert.equal(r.relinked, 4);
+        assert.equal(questTodo.findTodoByIdInFile(file('ga', 'todos.ga.todo.yaml'), 'm1'), undefined, 'gone from its old quest');
+        // Within one quest (its own file) nothing more moves.
+        put('gd', 'topic.gd.todo.yaml', { id: 'g2', status: 'group', comprised_of: ['x2'] });
+        put('gd', 'topic.gd.todo.yaml', { id: 'x2' });
+        assert.deepEqual((await call({ sourceQuestId: 'gd', todoIds: ['g2'], targetQuestId: 'gd' })).moved, ['g2']);
     });
 
     test('TT-3: refusals are per id', async () => {

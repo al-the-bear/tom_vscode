@@ -533,6 +533,8 @@ export const TRANSFER_TODOS_LIVE_TOOL: SharedToolDefinition<TransferTodosInput> 
         questTodoSourcePath: (q, id, file) => questTodo.questTodoSourcePath(q, id, file),
         workspaceTodoPath: () => questTodo.todoDestinationPath({ kind: 'workspace' }),
         move: (src, id, dest, origin) => questTodo.moveTodoToDestination(src, id, dest, origin),
+        groupMembers: (q, ids) => questTodo.groupMembersToMove(q, ids),
+        fixReferences: (from, to, moves) => questTodo.fixCrossQuestReferences(from, to, moves),
         onMutate: () => toolPort('refreshSessionTodoPanel')(),
     }, input),
 };

@@ -2407,6 +2407,107 @@ export function retargetPointers(fromQuest: string, toQuest: string, todoId: str
 }
 
 /**
+ * The members of the group todos among `ids` that move with them when they leave quest `questId`: every live todo
+ * of the quest a group names in `comprised_of` (plain, or `<questId>/<id>`), its members' members too, in that order;
+ * the ids already in `ids` left out. A member in another quest (`<quest>/<id>`), or one no longer live (archived,
+ * deleted), stays where it is: the group then names it by its quest ({@link fixCrossQuestReferences}).
+ */
+export function groupMembersToMove(questId: string, ids: readonly string[]): string[] {
+    const live = new Map(readAllTodos(questId).map((t) => [t.id, t] as const));
+    const seen = new Set(ids);
+    const out: string[] = [];
+    const visit = (id: string): void => {
+        for (const entry of live.get(id)?.comprised_of ?? []) {
+            const member = entry.includes('/') ? (entry.startsWith(`${questId}/`) ? entry.slice(questId.length + 1) : undefined) : entry;
+            if (!member || seen.has(member) || !live.has(member)) { continue; }
+            seen.add(member);
+            out.push(member);
+            visit(member);
+        }
+    };
+    for (const id of ids) { visit(id); }
+    return out;
+}
+
+/** The todo keys whose entries name other todos (`<id>` in the todo's quest, `<quest>/<id>` in another). */
+const TODO_LINK_KEYS = ['blocked_by', 'dependencies', 'comprised_of'] as const;
+
+/** Rewrite the link entries of every todo of `file` that `pick` selects with `map` (undefined: unchanged); answers the count. */
+function rewriteLinkEntries(file: string, pick: (id: string) => boolean, map: (entry: string) => string | undefined): number {
+    const doc = loadDocument(file);
+    const seq = doc.get('todos', true);
+    if (!isSeq(seq)) { return 0; }
+    let changed = 0;
+    // What each changed todo's link lists are now, to read them back after the write.
+    const written = new Map<string, Record<string, string[]>>();
+    for (const item of seq.items) {
+        const id = isMap(item) ? String((item as YAMLMap).get('id') ?? '') : '';
+        if (!isMap(item) || !pick(id)) { continue; }
+        for (const key of TODO_LINK_KEYS) {
+            const entries = (item as YAMLMap).get(key, true);
+            if (!isSeq(entries)) { continue; }
+            let here = 0;
+            entries.items.forEach((entry, k) => {
+                const value = entry instanceof Scalar ? entry.value : entry;
+                if (typeof value !== 'string') { return; }
+                const next = map(value);
+                if (next === undefined || next === value) { return; }
+                if (entry instanceof Scalar) { entry.value = next; } else { entries.items[k] = next; }
+                here++;
+            });
+            if (!here) { continue; }
+            changed += here;
+            const fields = written.get(id) ?? {};
+            fields[key] = entries.items.map((e) => String(e instanceof Scalar ? e.value : e));
+            written.set(id, fields);
+        }
+    }
+    if (!changed) { return 0; }
+    saveDocument(file, doc);
+    for (const [id, fields] of written) { assertTodoFieldsPersisted(file, id, fields, 'fixCrossQuestReferences'); }
+    return changed;
+}
+
+/**
+ * After todos moved from quest `fromQuest` to quest `toQuest` (`moves`: old id → new id, the same id when kept), the
+ * links between todos still name the right ones:
+ *   - a moved todo's entry naming a todo that stayed in `fromQuest` gets its quest (`<fromQuest>/<id>`), one naming
+ *     a todo of `toQuest` by its quest loses it, one naming a moved todo takes its new id;
+ *   - a todo of `fromQuest` (live, archived or deleted) naming a moved todo names it in `toQuest`;
+ *   - a todo of any other quest naming `<fromQuest>/<moved>` names `<toQuest>/<new id>` (or the bare id in `toQuest`).
+ * Answers how many entries were rewritten.
+ */
+export function fixCrossQuestReferences(fromQuest: string, toQuest: string, moves: ReadonlyMap<string, string>): number {
+    if (fromQuest === toQuest || !moves.size) { return 0; }
+    const movedNew = new Set(moves.values());
+    let count = 0;
+    for (const f of listTodoFiles(toQuest)) {
+        count += rewriteLinkEntries(path.join(questFolder(toQuest), f), (id) => movedNew.has(id), (entry) => {
+            if (entry.startsWith(`${toQuest}/`)) { return entry.slice(toQuest.length + 1); }
+            if (entry.includes('/')) { return undefined; }
+            return moves.get(entry) ?? (movedNew.has(entry) ? undefined : `${fromQuest}/${entry}`);
+        });
+    }
+    for (const f of listTodoFiles(fromQuest, ALL_TODO_FILES)) {
+        count += rewriteLinkEntries(path.join(questFolder(fromQuest), f), () => true, (entry) => {
+            const id = entry.startsWith(`${fromQuest}/`) ? entry.slice(fromQuest.length + 1) : entry.includes('/') ? undefined : entry;
+            return id !== undefined && moves.has(id) ? `${toQuest}/${moves.get(id)}` : undefined;
+        });
+    }
+    for (const quest of listQuestIds()) {
+        if (quest === fromQuest || quest === toQuest) { continue; }
+        for (const f of listTodoFiles(quest, ALL_TODO_FILES)) {
+            count += rewriteLinkEntries(path.join(questFolder(quest), f), () => true, (entry) => {
+                if (!entry.startsWith(`${fromQuest}/`)) { return undefined; }
+                const id = entry.slice(fromQuest.length + 1);
+                return moves.has(id) ? `${toQuest}/${moves.get(id)}` : undefined;
+            });
+        }
+    }
+    return count;
+}
+
+/**
  * Rewrite the `on_done.todos` entries and the `filed_by.todo` of `item` (a
  * todo of `fileQuest`) that name the renamed todo; answers how many changed.
  */

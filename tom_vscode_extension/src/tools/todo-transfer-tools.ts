@@ -36,6 +36,10 @@ export interface TransferTodosDeps {
     questTodoSourcePath(questId: string, todoId: string, sourceFile?: string): string | undefined;
     workspaceTodoPath(): string | undefined;
     move(sourcePath: string, todoId: string, dest: TodoMoveDestination, origin?: string): TodoTransferResult;
+    /** The members that move with the group todos among `ids` when they leave `questId` (questTodoManager.groupMembersToMove). */
+    groupMembers?(questId: string, ids: readonly string[]): string[];
+    /** The links between the moved todos and those that stayed, by quest (questTodoManager.fixCrossQuestReferences). */
+    fixReferences?(fromQuest: string, toQuest: string, moves: ReadonlyMap<string, string>): number;
     onMutate?(): void;
 }
 
@@ -59,9 +63,12 @@ export async function transferTodosImpl(deps: TransferTodosDeps, input: Transfer
     const dest: TodoMoveDestination = input.targetQuestId ? { kind: 'quest', questId: input.targetQuestId } : { kind: 'workspace' };
     const origin = input.sourceQuestId ? `quest: ${input.sourceQuestId}` : 'workspace';
 
+    // A group todo leaving its quest takes its members (and theirs) along: the group stays whole.
+    const leaves = !!input.sourceQuestId && input.targetQuestId !== input.sourceQuestId;
+    const withMembers = leaves && deps.groupMembers ? deps.groupMembers(input.sourceQuestId!, ids).filter((id) => !ids.includes(id)) : [];
     const moved: Array<{ id: string; to: string }> = [];
     const skipped: Array<{ id: string; reason: string }> = [];
-    for (const id of ids) {
+    for (const id of [...ids, ...withMembers]) {
         const source = input.sourceQuestId
             ? deps.questTodoSourcePath(input.sourceQuestId, id, input.sourceFile)
             : deps.workspaceTodoPath();
@@ -76,11 +83,16 @@ export async function transferTodosImpl(deps: TransferTodosDeps, input: Transfer
             skipped.push({ id, reason: (e as Error).message });
         }
     }
+    const relinked = leaves && dest.kind === 'quest' && moved.length && deps.fixReferences
+        ? deps.fixReferences(input.sourceQuestId!, dest.questId, new Map(moved.map((m) => [m.id, m.id])))
+        : 0;
     if (moved.length) { deps.onMutate?.(); }
     return JSON.stringify({
         ok: moved.length > 0,
         target: dest.kind === 'quest' ? `todos.${dest.questId}.todo.yaml` : 'workspace.todo.yaml',
         moved: moved.map((m) => m.id),
+        ...(withMembers.length ? { withMembers: withMembers.filter((id) => moved.some((m) => m.id === id)) } : {}),
+        ...(relinked ? { relinked } : {}),
         ...(skipped.length ? { skipped } : {}),
     });
 }
@@ -91,9 +103,11 @@ export const TRANSFER_TODOS_DESCRIPTION =
     + 'todo file `todos.<quest>.todo.yaml` (the same quest or ANOTHER one) or into `workspace.todo.yaml`. Give exactly one '
     + 'source (`sourceQuestId`, optionally `sourceFile`; or `fromWorkspace: true`) and exactly one target (`targetQuestId` '
     + 'or `toWorkspace: true`). Every field travels; a todo that leaves its quest gets `[moved from quest: <id>]` in its '
-    + 'notes. Per id, refused with a reason and nothing written: an id not in the source, a target that is the source '
-    + 'file, a target already holding that id. Answers `{ok, target, moved, skipped?}`. To move between two files of '
-    + 'ONE quest use tomAi_moveQuestTodo.';
+    + 'notes. A group todo that leaves its quest takes its live members along (and theirs; `withMembers`), and the links '
+    + 'between the moved todos and those that stayed get their quests (`relinked`). Per id, refused with a reason and '
+    + 'nothing written: an id not in the source, a target that is the source file, a target already holding that id. '
+    + 'Answers `{ok, target, moved, withMembers?, relinked?, skipped?}`. To move between two files of ONE quest use '
+    + 'tomAi_moveQuestTodo.';
 
 export const TRANSFER_TODOS_TOOL: SharedToolDefinition<TransferTodosInput> = {
     name: 'tomAi_transferTodos',

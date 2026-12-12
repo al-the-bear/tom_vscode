@@ -2033,6 +2033,17 @@ async function _handleQuestTodoMessage(msg: any, webview: vscode.Webview): Promi
             } else {
                 dest = picked.choice;
             }
+            // A group todo that leaves its quest takes its members along (and theirs): the group stays whole.
+            const leaving = (q: string | undefined): boolean => !!q && (dest.kind === 'workspace' || dest.questId !== q);
+            const withMembers: string[] = [];
+            for (const quest of new Set(found.filter(s => leaving(s.origin.questId)).map(s => s.origin.questId!))) {
+                for (const id of questTodo.groupMembersToMove(quest, found.filter(s => s.origin.questId === quest).map(s => s.todoId))) {
+                    const member = _resolveMoveSource(
+                        { isSessionMode: false, isWorkspaceFileMode: false, workspaceFilePath, questId: quest }, id, undefined,
+                    );
+                    if (member.path) { found.push(member as MoveSource); withMembers.push(id); }
+                }
+            }
             // Into another quest: one id decision for every moved todo —
             // number them into one of the quest's groups, under a prefix of
             // your own, or keep the ids.
@@ -2071,18 +2082,35 @@ async function _handleQuestTodoMessage(msg: any, webview: vscode.Webview): Promi
             }
             const moved: string[] = [];
             const failed: string[] = [];
+            const movesByQuest = new Map<string, Map<string, string>>();
             for (const s of found) {
                 try {
                     const r = questTodo.moveTodoToDestination(s.path, s.todoId, dest, s.originLabel, renames);
-                    if (r.ok) { moved.push(renames?.get(s.todoId) ?? s.todoId); } else { failed.push(`${s.todoId}: ${r.reason}`); }
+                    if (r.ok) {
+                        moved.push(renames?.get(s.todoId) ?? s.todoId);
+                        if (s.origin.questId) {
+                            const m = movesByQuest.get(s.origin.questId) ?? new Map<string, string>();
+                            m.set(s.todoId, renames?.get(s.todoId) ?? s.todoId);
+                            movesByQuest.set(s.origin.questId, m);
+                        }
+                    } else { failed.push(`${s.todoId}: ${r.reason}`); }
                 } catch (e) {
                     failed.push(`${s.todoId}: ${(e as Error).message}`);
+                }
+            }
+            // The links between the moved todos and those that stayed name each other by their quests now.
+            let relinked = 0;
+            if (dest.kind === 'quest') {
+                for (const [quest, moves] of movesByQuest) {
+                    try { relinked += questTodo.fixCrossQuestReferences(quest, dest.questId, moves); } catch (e) { failed.push(`links: ${(e as Error).message}`); }
                 }
             }
             const target = dest.kind === 'quest' ? `quest ${dest.questId}` : 'workspace todos';
             if (moved.length) {
                 const renamed = renames && renames.size ? ` as ${moved.join(', ')}` : '';
-                vscode.window.showInformationMessage(`Moved ${moved.length} todo${moved.length === 1 ? '' : 's'} to ${target}${renamed}.`);
+                const members = withMembers.length ? ` (${withMembers.length} of them group member${withMembers.length === 1 ? '' : 's'} moved with their group)` : '';
+                const links = relinked ? ` ${relinked} link${relinked === 1 ? '' : 's'} between quests updated.` : '';
+                vscode.window.showInformationMessage(`Moved ${moved.length} todo${moved.length === 1 ? '' : 's'} to ${target}${renamed}${members}.${links}`);
             }
             if (failed.length || lost.length) {
                 vscode.window.showWarningMessage(`Could not move: ${[...failed, ...lost.map(id => `${id}: not found`)].join('; ')}`);
