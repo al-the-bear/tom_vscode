@@ -89,7 +89,7 @@ describe('the process_design process', { skip: present ? false : 'no _ai/process
             return unescapePlaceholders(buildProcessActionPrompt(store as never, move, ''));
         };
         const questions = prompt(at('intent', 'questions'));
-        assert.match(questions, /The design and its documents \(shared by the steps of process_design[\s\S]*`design-input-mode`/, 'the design context, included');
+        assert.match(questions, /The design and its documents \(shared by the steps of every design process — `process_design` and[\s\S]*`design-input-mode`/, 'the design context, included');
         assert.match(questions, /First take in what the user answered in the document[\s\S]*\*\*repeats this step\*\*/, 'answers in the document first; repeat while questions are open');
         assert.match(questions, /How a question round goes \(shared by idea_to_todos and process_design[\s\S]*tomAi_askUser/);
         const initial = prompt(at('design', 'initial'));

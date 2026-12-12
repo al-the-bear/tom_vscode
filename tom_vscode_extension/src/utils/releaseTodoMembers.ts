@@ -13,8 +13,9 @@
  *   owning quest's, no placement: its own members classified below it), *partner* (a placement in force: its state
  *   and the record's core status), *foreign* (a `<quest>/<id>` of another quest). The walk order
  *   (utils/todoWalkOrder.ts) takes partner members as hold members ({@link partnerOfMember}).
- * - **The phase hold** ({@link phaseHoldVerdict}): whether a phase waits for members run elsewhere, with its display
- *   text (`waiting for partner webwork: 1 of 2 placed members done`). A deleted record counts as cancelled.
+ * - **What a phase waits for** ({@link waitingSummary}): whether members run elsewhere are not done yet, with the
+ *   display text (`waiting for partner webwork: 1 of 2 placed members done`); the phase hold's verdict
+ *   (utils/releaseTodoPlan.ts `phaseHoldVerdict`) is built on it. A deleted record counts as cancelled.
  */
 
 import * as YAML from 'yaml';
@@ -176,8 +177,8 @@ export function isBelow(members: readonly ReleaseMember[], ref: string, ancestor
     return false;
 }
 
-/** What the phase hold decides for a phase's members. */
-export interface PhaseHoldVerdict {
+/** What a phase's members still wait for. */
+export interface WaitingSummary {
     /** A member run elsewhere is not done: the phase waits. */
     holds: boolean;
     /** The display text (empty when it does not hold). */
@@ -185,14 +186,14 @@ export interface PhaseHoldVerdict {
 }
 
 /**
- * The phase hold's verdict for `members` (one phase's): it holds while a partner or foreign member is not done. The
- * text names each partner (`waiting for partner webwork: 1 of 2 placed members done`) and each other quest
+ * What `members` (one phase's) still wait for: it holds while a partner or foreign member is not done (with
+ * `includeWalked`, an own walked member too, named by its quest). The text names each partner (`waiting for partner webwork: 1 of 2 placed members done`) and each other quest
  * (`waiting for quest tom_core: 0 of 1 members done`), joined by `; `.
  */
-export function phaseHoldVerdict(members: readonly ReleaseMember[]): PhaseHoldVerdict {
+export function waitingSummary(members: readonly ReleaseMember[], includeWalked = false): WaitingSummary {
     const groups = new Map<string, { label: string; total: number; done: number }>();
     for (const m of members) {
-        if (m.kind === 'walked') { continue; }
+        if (m.kind === 'walked' && !includeWalked) { continue; }
         const key = m.kind === 'partner' ? `partner ${m.partner}` : `quest ${m.quest}`;
         const g = groups.get(key) ?? { label: key, total: 0, done: 0 };
         g.total++;

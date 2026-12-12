@@ -25,7 +25,7 @@ import { acceptPartnerMember, partnerPointerRemoved, placePartnerMember, type Pa
 import { AgentMessageDelivery, type AgentMessageDeliveryPorts } from '../agentMessageDelivery';
 import type { AgentMessageMeta } from '../../utils/agentMessages';
 import {
-    classifyReleaseMembers, parsePartnerPlacements, partnerOfMember, partnerPlacementsText, phaseHoldVerdict, type MemberLookup, type PartnerPlacement,
+    classifyReleaseMembers, parsePartnerPlacements, partnerOfMember, partnerPlacementsText, waitingSummary, type MemberLookup, type PartnerPlacement,
 } from '../../utils/releaseTodoMembers';
 import { groupWalkOrder, type WalkRecord } from '../../utils/todoWalkOrder';
 import { collectPrefixTodos } from '../../utils/queueStep3Utils';
@@ -215,13 +215,13 @@ describe('partner members', () => {
             ['uam/t9', 'walked', 'not-started', ''],
         ]);
         const phase1 = members.filter((m) => m.ref !== 'uam/ph2' && m.ref !== 'uam/t9' && m.ref !== 'uam/ph1');
-        assert.deepEqual(phaseHoldVerdict(phase1), { holds: true, text: 'waiting for partner webwork: 0 of 1 placed members done; waiting for quest core: 0 of 1 members done' });
+        assert.deepEqual(waitingSummary(phase1), { holds: true, text: 'waiting for partner webwork: 0 of 1 placed members done; waiting for quest core: 0 of 1 members done' });
         await place(w, 'own1');
         w.todos.get('uam')!.get('wv1')!.status = 'completed';
         const again = classifyReleaseMembers('uam', 'rel120', lookupOf(w), w.placements.get('uam')!).filter((m) => m.parent === 'uam/g1');
-        assert.deepEqual(phaseHoldVerdict(again), { holds: true, text: 'waiting for partner webwork: 1 of 2 placed members done' });
+        assert.deepEqual(waitingSummary(again), { holds: true, text: 'waiting for partner webwork: 1 of 2 placed members done' });
         w.todos.get('uam')!.get('own1')!.status = 'cancelled';
-        assert.deepEqual(phaseHoldVerdict(classifyReleaseMembers('uam', 'rel120', lookupOf(w), w.placements.get('uam')!).filter((m) => m.parent === 'uam/g1')), { holds: false, text: '' });
+        assert.deepEqual(waitingSummary(classifyReleaseMembers('uam', 'rel120', lookupOf(w), w.placements.get('uam')!).filter((m) => m.parent === 'uam/g1')), { holds: false, text: '' });
         // The walk order: a partner member is a hold member; a prefix walk passes it.
         const placements = w.placements.get('uam')!;
         const lookup = (quest: string, id: string): WalkRecord | undefined => {
