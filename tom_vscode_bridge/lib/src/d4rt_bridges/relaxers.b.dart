@@ -1,4 +1,4 @@
-// Generated: 2026-12-13T01:08:43.130531 by tom_d4rt_generator 1.79.0
+// Generated: 2026-12-13T01:03:07.831347 by tom_d4rt_generator 1.79.0
 /// D4rt GEN-079 Relaxer Wrappers for tom_vscode_bridge
 ///
 /// Auto-generated wrapper classes and factory functions for generic
