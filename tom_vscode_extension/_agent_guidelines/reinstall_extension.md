@@ -83,7 +83,9 @@ hand in `tom_ai/ai_build/tom_specs_clitool`), which compares each copy with
 ai_build's HEAD and names its repack command; `som:pack` records the commit it
 packed in `vendor/tom_som/versions.json` (`aiBuild`) for it. The install
 scripts also compile `tomspecs` (tom_specs_clitool's binary, which the tools call) into
-`bin/<platform>/` (`npm run codespecs:build`) with the Dart SDK, and beside it `md_export`
+`bin/<platform>/` (`npm run codespecs:build`; with `TOM_SOM_FROM_HEAD=1`, or by hand
+`npm run codespecs:build -- --from-head`, from an export of ai_build's committed HEAD, stamped
+with that commit and `dirty: false`) with the Dart SDK, and beside it `md_export`
 (tom_md_export's binary, the MD Browser's HTML / PDF export; `npm run mdexport:build`,
 `scripts/build-md-export.cjs`) — optional: a failed `md_export` build only warns, and without it
 the Export writes the `.readable.md` alone. Both install

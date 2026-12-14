@@ -19,7 +19,8 @@
  * pubspec.yaml, pubspec.lock and pubspec_overrides.yaml, plus lib/**\/*.dart
  * and pubspec.yaml of every sibling that pubspec_overrides.yaml resolves by
  * path — the binary imports the whole package barrel, and the overrides
- * compile those siblings in. Their content is hashed, not a commit, because
+ * compile those siblings in. Files git ignores (generated locally, never
+ * committed) are left out: a build from HEAD never has them. Their content is hashed, not a commit, because
  * the build compiles the working tree, uncommitted edits included.
  *
  * Like bin/, the stamp is gitignored and not packaged: it describes this
@@ -134,7 +135,26 @@ function feedFiles(aiBuild = aiBuildCheckout(), name = DEFAULT_NAME) {
         for (const f of dartFiles(path.join(sibling, 'lib'), aiBuild)) { files.add(f); }
         add(path.join(sibling, 'pubspec.yaml'));
     }
-    return Array.from(files).map((f) => f.split(path.sep).join('/')).sort();
+    const rel = Array.from(files).map((f) => f.split(path.sep).join('/'));
+    const ignored = ignoredFiles(aiBuild, rel);
+    return rel.filter((f) => !ignored.has(f)).sort();
+}
+
+/**
+ * The files among `rel` (relative to ai_build) that git ignores: generated
+ * locally and never committed (a versioner's `version.versioner.dart`, say), so
+ * not part of the source a build from HEAD (`--from-head`) has. Empty outside
+ * ai_build's own git checkout (an export holds only committed files).
+ */
+function ignoredFiles(aiBuild, rel) {
+    if (rel.length === 0 || !isOwnGitRepo(aiBuild)) { return new Set(); }
+    try {
+        const out = execFileSync('git', ['check-ignore', '--no-index', '--stdin'], { cwd: aiBuild, input: rel.join('\n'), encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'] });
+        return new Set(out.split('\n').map((l) => l.trim()).filter(Boolean));
+    } catch {
+        // Exit 1: none of them is ignored.
+        return new Set();
+    }
 }
 
 /** sha256 over each feed file's path and content: what the binary is built from, now. */
@@ -210,8 +230,12 @@ function uncommittedFeedFiles(aiBuild = aiBuildCheckout(), name = DEFAULT_NAME) 
     }
 }
 
-/** Write the stamp for the binary just built (into `dir` when given, else bin/<platform>/ of extRoot). */
-function writeStamp({ extRoot = EXT_ROOT, aiBuild = aiBuildCheckout(), platform = hostPlatform(), now = new Date(), name = DEFAULT_NAME, dir } = {}) {
+/**
+ * Write the stamp for the binary just built (into `dir` when given, else bin/<platform>/ of extRoot).
+ * `clitool` replaces the commit read from `aiBuild`: a build from an export of HEAD (`--from-head`)
+ * names the checkout's HEAD with `dirty: false`, since the export holds only what was committed.
+ */
+function writeStamp({ extRoot = EXT_ROOT, aiBuild = aiBuildCheckout(), platform = hostPlatform(), now = new Date(), name = DEFAULT_NAME, dir, clitool } = {}) {
     const { hash, files } = sourceHash(aiBuild, name);
     const stamp = {
         format: STAMP_FORMAT,
@@ -220,7 +244,7 @@ function writeStamp({ extRoot = EXT_ROOT, aiBuild = aiBuildCheckout(), platform 
         builtAt: now.toISOString(),
         sourceHash: hash,
         sourceFiles: files,
-        clitool: gitInfo(aiBuild),
+        clitool: clitool ?? gitInfo(aiBuild),
     };
     fs.writeFileSync(dir ? path.join(dir, stampName(name)) : stampPath(extRoot, platform, name), `${JSON.stringify(stamp, null, 2)}\n`);
     return stamp;
@@ -265,9 +289,9 @@ function checkFreshness({ extRoot = EXT_ROOT, aiBuild = aiBuildCheckout(), platf
 
 module.exports = {
     // eslint-disable-next-line @typescript-eslint/naming-convention -- exported constants keep their names
-    STAMP_FORMAT, STAMP_FORMAT_VERSION, CLITOOL_BINARIES, RETIRED_CLITOOL_BINARIES,
+    STAMP_FORMAT, STAMP_FORMAT_VERSION, CLITOOL_BINARIES, RETIRED_CLITOOL_BINARIES, NOT_A_CHECKOUT_NOTE,
     aiBuildCheckout, retiredFiles, removeRetired, hostPlatform, binaryName, binaryPath, stampName, stampPath,
-    feedFiles, sourceHash, gitInfo, isOwnGitRepo, NOT_A_CHECKOUT_NOTE, uncommittedFeedFiles, writeStamp, checkFreshness,
+    feedFiles, overridePaths, sourceHash, gitInfo, isOwnGitRepo, uncommittedFeedFiles, writeStamp, checkFreshness,
 };
 
 if (require.main === module) {

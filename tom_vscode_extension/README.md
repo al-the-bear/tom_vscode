@@ -94,8 +94,12 @@ install stops with `bin/` unchanged (it puts the binaries together in
 `TOM_SOM_AI_BUILD` points the script at another ai_build location. ai_build is
 shared with other sessions, so the script lists any uncommitted changes in the
 paths it packs, and `npm run som:pack -- --from-head` packs ai_build's committed
-HEAD instead of its working tree; `TOM_SOM_FROM_HEAD=1` before an install script
-(`TOM_SOM_FROM_HEAD=1 ./compile_and_install.sh`) makes the install do the same.
+HEAD instead of its working tree; `npm run codespecs:build -- --from-head`
+likewise compiles `tomspecs` from an export of HEAD (the clitool and the
+siblings its overrides resolve, in the workspace's `ztmp/`) and stamps that
+commit with `dirty: false`, the form a release uses. `TOM_SOM_FROM_HEAD=1`
+before an install script (`TOM_SOM_FROM_HEAD=1 ./compile_and_install.sh`)
+makes the install do both.
 
 All other Dart dependencies (`tom_d4rt`, `tom_vscode_scripting_api`,
 `tom_build_base`, `analyzer`, …) are resolved from pub.dev by `dart pub get`.

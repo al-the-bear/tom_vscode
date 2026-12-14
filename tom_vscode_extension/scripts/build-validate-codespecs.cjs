@@ -11,7 +11,8 @@
  *   - `:ir-map` (Phase 4's mapping of each generation unit from the IR) —
  *     tomAi_specCodeSpecsMap.
  *
- *   node scripts/build-validate-codespecs.cjs     (npm run codespecs:build)
+ *   node scripts/build-validate-codespecs.cjs               (npm run codespecs:build)
+ *   node scripts/build-validate-codespecs.cjs --from-head   (npm run codespecs:build -- --from-head)
  *
  * `dart compile exe` produces a standalone binary (the model is embedded):
  * the installed extension never runs `dart run` and never needs a Dart SDK. The SDK is needed here, at build time, exactly as it is for
@@ -22,6 +23,18 @@
  * `npm run som:pack`. ai_build is shared with other sessions, so uncommitted
  * edits in tom_specs_clitool are listed before the build: the binary is built
  * from the working tree.
+ *
+ * `--from-head` builds from ai_build's committed HEAD instead, as `npm run
+ * som:pack -- --from-head` packs it: the clitool and every sibling its
+ * pubspec_overrides.yaml resolves by path are exported with `git archive HEAD`
+ * into <workspace>/ztmp/codespecs-build-head/ (the overrides resolve there as
+ * in the checkout), compiled there, and the export is removed afterwards. Its
+ * stamp names the checkout's HEAD with `dirty: false`: another session's
+ * uncommitted clitool edit never reaches a released binary. This is the form a
+ * release uses (`tomspecs :gate-extension-bundles` names it in its repack
+ * command). `TOM_SOM_FROM_HEAD=1` in the environment does the same, so an
+ * install that packs the committed SOM packages (`TOM_SOM_FROM_HEAD=1
+ * ./compile_and_install.sh`) builds the binary from the same commit.
  *
  * Beside the binary it writes <name>.build.json, a hash of the source it was
  * built from; `npm run codespecs:check` and the CV-8 guard test
@@ -45,14 +58,17 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { CLITOOL_BINARIES, binaryName, removeRetired, stampName, writeStamp } = require('./codespecs-binary-stamp.cjs');
+const { CLITOOL_BINARIES, binaryName, overridePaths, removeRetired, stampName, writeStamp } = require('./codespecs-binary-stamp.cjs');
 const { findDart, notFoundMessage } = require('./find-dart.cjs');
 
 const EXT_ROOT = path.resolve(__dirname, '..');
 const AI_BUILD_CHECKOUT = process.env.TOM_SOM_AI_BUILD
     ? path.resolve(process.env.TOM_SOM_AI_BUILD)
     : path.resolve(EXT_ROOT, '..', '..', 'ai_build');
-const CLITOOL_DIR = path.join(AI_BUILD_CHECKOUT, 'tom_specs_clitool');
+const CLITOOL = 'tom_specs_clitool';
+const CLITOOL_DIR = path.join(AI_BUILD_CHECKOUT, CLITOOL);
+/** Where `--from-head` exports ai_build's HEAD: the workspace's ztmp/ (gitignored). */
+const HEAD_EXPORT_DIR = path.resolve(EXT_ROOT, '..', '..', '..', 'ztmp', 'codespecs-build-head');
 const entry = (name) => path.join('bin', `${name}.dart`);
 
 /** VS Code's platform naming for this host — getCurrentPlatform() in executableResolver.ts. */
@@ -79,6 +95,40 @@ function listDirtyEdits() {
     }
 }
 
+/**
+ * Export the clitool and the siblings its pubspec_overrides.yaml resolves by
+ * path, as committed at ai_build's HEAD, into `target` (emptied first), with
+ * ai_build's layout kept so the overrides resolve. Answers the commit exported.
+ * Throws when ai_build is no git checkout of its own, or an override points
+ * outside it (it could not be exported with it).
+ */
+function exportHead({ aiBuild = AI_BUILD_CHECKOUT, target = HEAD_EXPORT_DIR } = {}) {
+    const git = (...args) => execFileSync('git', ['-C', aiBuild, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+    let top;
+    try { top = git('rev-parse', '--show-toplevel'); } catch { top = null; }
+    if (!top || fs.realpathSync(top) !== fs.realpathSync(aiBuild)) {
+        throw new Error(`${aiBuild} is not a git checkout of its own: --from-head needs ai_build's repository`);
+    }
+    const head = git('rev-parse', 'HEAD');
+    const extract = (paths) => {
+        const archive = execFileSync('git', ['-C', aiBuild, 'archive', head, '--', ...paths], { maxBuffer: 1 << 30 });
+        execFileSync('tar', ['-x', '-C', target], { input: archive });
+    };
+    fs.rmSync(target, { recursive: true, force: true });
+    fs.mkdirSync(target, { recursive: true });
+    // The clitool first: its committed pubspec_overrides.yaml names the siblings.
+    extract([CLITOOL]);
+    const siblings = overridePaths(path.join(target, CLITOOL)).map((rel) => {
+        const sibling = path.relative(target, path.resolve(target, CLITOOL, rel));
+        if (sibling.startsWith('..') || path.isAbsolute(sibling)) {
+            throw new Error(`${CLITOOL}/pubspec_overrides.yaml resolves ${rel} outside ai_build: --from-head cannot export it`);
+        }
+        return sibling.split(path.sep).join('/');
+    });
+    if (siblings.length) { extract(siblings); }
+    return { head, dir: target };
+}
+
 function main() {
     for (const name of CLITOOL_BINARIES) {
         if (!fs.existsSync(path.join(CLITOOL_DIR, entry(name)))) {
@@ -94,8 +144,34 @@ function main() {
     }
     const dart = found.dart;
     if (found.via !== 'PATH') { console.log(`ℹ️  Dart SDK: ${dart} (${found.via})`); }
-    listDirtyEdits();
-    return buildAll({ dart });
+    const fromHead = process.argv.includes('--from-head') || process.env.TOM_SOM_FROM_HEAD === '1';
+    if (!fromHead) {
+        listDirtyEdits();
+        return buildAll({ dart });
+    }
+    return buildFromHead({ dart });
+}
+
+/**
+ * Build from ai_build's committed HEAD (`--from-head`): export it, build there,
+ * stamp the checkout's HEAD with `dirty: false`, and remove the export.
+ * `buildAll` options pass through (the tests stub resolve and compile).
+ */
+function buildFromHead({ aiBuild = AI_BUILD_CHECKOUT, target = HEAD_EXPORT_DIR, ...options } = {}) {
+    let exported;
+    try {
+        exported = exportHead({ aiBuild, target });
+    } catch (e) {
+        console.error(`❌ Exporting ai_build's HEAD failed: ${e.message}`);
+        fs.rmSync(target, { recursive: true, force: true });
+        return 1;
+    }
+    console.log(`📦 Building tomspecs from ai_build's committed HEAD ${exported.head.slice(0, 12)} (exported to ${exported.dir}); uncommitted edits are left out`);
+    try {
+        return buildAll({ ...options, aiBuild: exported.dir, clitool: { head: exported.head, dirty: false, fromHead: true } });
+    } finally {
+        fs.rmSync(target, { recursive: true, force: true });
+    }
 }
 
 /** What a failed build leaves: the binaries in bin/<platform>/ as they were. */
@@ -108,17 +184,21 @@ function keptMessage(outDir) {
 
 /**
  * Compile every CLI into a scratch folder, then copy the binaries and their
- * stamps into `outDir` — all of them, or none. `compile(name, outFile)` and
+ * stamps into `outDir` — all of them, or none. `aiBuild` is the source (the
+ * checkout, or the export `--from-head` made), `clitool` the commit the stamp
+ * names instead of the one read there. `compile(name, outFile)` and
  * `stampFor(name, dir)` are replaceable for the tests.
  */
 function buildAll({
     dart,
+    aiBuild = AI_BUILD_CHECKOUT,
+    clitool,
     platform = hostPlatform(),
     outDir = path.join(process.env.TOM_BINARIES_EXT_BIN ? path.resolve(process.env.TOM_BINARIES_EXT_BIN) : path.join(EXT_ROOT, 'bin'), platform),
     scratch = path.join(EXT_ROOT, 'out', 'codespecs-build', platform),
-    resolve = () => run(dart, ['pub', 'get'], CLITOOL_DIR),
-    compile = (name, outFile) => run(dart, ['compile', 'exe', entry(name), '-o', outFile], CLITOOL_DIR),
-    stampFor = (name, dir) => writeStamp({ extRoot: EXT_ROOT, aiBuild: AI_BUILD_CHECKOUT, platform, name, dir }),
+    resolve = () => run(dart, ['pub', 'get'], path.join(aiBuild, CLITOOL)),
+    compile = (name, outFile) => run(dart, ['compile', 'exe', entry(name), '-o', outFile], path.join(aiBuild, CLITOOL)),
+    stampFor = (name, dir) => writeStamp({ extRoot: EXT_ROOT, aiBuild, platform, name, dir, clitool }),
 } = {}) {
     try {
         console.log('📦 Resolving tom_specs_clitool dependencies...');
@@ -168,7 +248,7 @@ function buildAll({
     return 0;
 }
 
-module.exports = { buildAll, keptMessage };
+module.exports = { buildAll, buildFromHead, exportHead, keptMessage };
 
 if (require.main === module) {
     process.exitCode = main();

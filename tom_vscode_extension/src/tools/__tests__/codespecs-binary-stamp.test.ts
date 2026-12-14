@@ -20,6 +20,14 @@
  *        bin/<platform>/ (binaries and stamps, the retired ones too) as it was and says so; a build that goes
  *        through deletes the retired clitool binaries and their stamps, nothing else
  *   BS-7 tomspecs is the one clitool binary; the retired ones are named only for their removal
+ *   BS-8 `--from-head` (buildFromHead, compile stubbed): while the clitool and a path-resolved sibling hold
+ *        uncommitted edits (a modified file, a new one), the build compiles an export of ai_build's HEAD — the
+ *        committed content, the sibling beside the clitool, not the new file — and stamps the HEAD commit with
+ *        `dirty: false`; the export is removed and the working tree is left as it was; the binary then reads as
+ *        stale against the working tree, naming the uncommitted files; once they are committed, a build from HEAD
+ *        is fresh, also beside a gitignored generated file in a sibling's lib (never committed, so never fed).
+ *        Refused, nothing built: ai_build that is no git checkout of its own, an override that resolves outside
+ *        ai_build
  */
 
 import test, { describe } from 'node:test';
@@ -34,6 +42,7 @@ const EXT_ROOT = path.resolve(__dirname, '..', '..', '..');
 const stamp = require(path.join(EXT_ROOT, 'scripts', 'codespecs-binary-stamp.cjs')) as {
     feedFiles(aiBuild: string): string[];
     writeStamp(o: { extRoot: string; aiBuild: string; platform: string; dir?: string; name?: string }): { sourceHash: string; sourceFiles: number; clitool: { head: string | null; dirty?: boolean | null; note?: string } };
+    sourceHash(aiBuild: string): { hash: string; files: number };
     gitInfo(aiBuild: string): { head: string | null; dirty: boolean | null; note?: string };
     isOwnGitRepo(aiBuild: string): boolean;
     uncommittedFeedFiles(aiBuild: string): string[];
@@ -242,6 +251,100 @@ describe('the tomspecs build stamp', () => {
             console.error = origError;
             console.log = origLog;
         }
+    });
+
+    test('BS-8: --from-head builds the committed HEAD', () => {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const build = require(path.join(EXT_ROOT, 'scripts', 'build-validate-codespecs.cjs')) as {
+            buildFromHead(o: Record<string, unknown>): number;
+        };
+        // eslint-disable-next-line @typescript-eslint/naming-convention -- environment variables
+        const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@x.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@x.invalid' };
+        const git = (cwd: string, ...args: string[]): string => execFileSync('git', args, { cwd, encoding: 'utf8', env }).trim();
+        const { aiBuild, extRoot, put } = fixture();
+        git(aiBuild, 'init', '-q');
+        git(aiBuild, 'add', '-A');
+        git(aiBuild, 'commit', '-q', '-m', 'seed');
+        const head = git(aiBuild, 'rev-parse', 'HEAD');
+        const committedHash = stamp.sourceHash(aiBuild).hash;
+        // Another session's work in progress: a modified clitool file, a new one, a modified sibling.
+        put('tom_specs_clitool/lib/src/a.dart', 'void a() { /* uncommitted */ }');
+        put('tom_specs_clitool/lib/src/new.dart', 'void n() {}');
+        put('sib/lib/sib.dart', 'void s() { /* uncommitted */ }');
+        const outDir = path.join(extRoot, 'bin', PLATFORM);
+        const target = path.join(extRoot, 'ztmp', 'codespecs-build-head');
+        const seen: Record<string, string | boolean> = {};
+        const quiet = { log: console.log, error: console.error };
+        const errors: string[] = [];
+        console.log = () => undefined;
+        console.error = (m: string) => { errors.push(String(m)); };
+        try {
+            const code = build.buildFromHead({
+                aiBuild, target, platform: PLATFORM, outDir, scratch: path.join(extRoot, 'scratch'),
+                resolve: () => undefined,
+                compile: (name: string, outFile: string) => {
+                    // What the compiler would read: the export, not the working tree.
+                    seen.a = fs.readFileSync(path.join(target, 'tom_specs_clitool', 'lib', 'src', 'a.dart'), 'utf8');
+                    seen.sib = fs.readFileSync(path.join(target, 'sib', 'lib', 'sib.dart'), 'utf8');
+                    seen.newFile = fs.existsSync(path.join(target, 'tom_specs_clitool', 'lib', 'src', 'new.dart'));
+                    fs.writeFileSync(outFile, `built ${name}`);
+                },
+            });
+            assert.equal(code, 0, errors.join('\n'));
+        } finally {
+            console.log = quiet.log;
+            console.error = quiet.error;
+        }
+        assert.deepEqual(seen, { a: 'void a() {}', sib: 'void s() {}', newFile: false }, 'the committed content, the sibling beside the clitool');
+        const written = JSON.parse(fs.readFileSync(path.join(outDir, 'tomspecs.build.json'), 'utf8')) as { sourceHash: string; clitool: Record<string, unknown> };
+        assert.deepEqual(written.clitool, { head, dirty: false, fromHead: true });
+        assert.equal(written.sourceHash, committedHash, 'the hash of the committed source');
+        assert.ok(!fs.existsSync(target), 'the export is removed');
+        assert.equal(fs.readFileSync(path.join(aiBuild, 'tom_specs_clitool', 'lib', 'src', 'a.dart'), 'utf8'), 'void a() { /* uncommitted */ }', 'the working tree is left as it was');
+        const fresh = stamp.checkFreshness({ extRoot, aiBuild, platform: PLATFORM });
+        assert.equal(fresh.state, 'stale');
+        assert.deepEqual(fresh.uncommitted, ['sib/lib/sib.dart', 'tom_specs_clitool/lib/src/a.dart', 'tom_specs_clitool/lib/src/new.dart']);
+        // Committed, with a gitignored generated file beside it: a build from HEAD is fresh.
+        put('sib/.gitignore', 'lib/src/version.versioner.dart\n');
+        git(aiBuild, 'add', '-A');
+        git(aiBuild, 'commit', '-q', '-m', 'the edits');
+        put('sib/lib/src/version.versioner.dart', 'const v = 1;');
+        assert.ok(!stamp.feedFiles(aiBuild).includes('sib/lib/src/version.versioner.dart'), 'an ignored file does not feed the binary');
+        console.log = () => undefined;
+        try {
+            assert.equal(build.buildFromHead({ aiBuild, target, platform: PLATFORM, outDir, scratch: path.join(extRoot, 'scratch'), resolve: () => undefined, compile: (n: string, f: string) => { fs.writeFileSync(f, n); } }), 0);
+        } finally {
+            console.log = quiet.log;
+        }
+        assert.equal(stamp.checkFreshness({ extRoot, aiBuild, platform: PLATFORM }).state, 'fresh');
+
+        // Refused: no git checkout of its own; an override outside ai_build.
+        const refused = (aiBuildDir: string): { code: number; text: string } => {
+            const msgs: string[] = [];
+            console.log = () => undefined;
+            console.error = (m: string) => { msgs.push(String(m)); };
+            try {
+                const code = build.buildFromHead({ aiBuild: aiBuildDir, target, platform: PLATFORM, outDir: path.join(extRoot, 'other'), resolve: () => undefined, compile: () => { throw new Error('not reached'); } });
+                return { code, text: msgs.join('\n') };
+            } finally {
+                console.log = quiet.log;
+                console.error = quiet.error;
+            }
+        };
+        const plain = fixture();
+        const noRepo = refused(plain.aiBuild);
+        assert.equal(noRepo.code, 1);
+        assert.match(noRepo.text, /is not a git checkout of its own: --from-head needs ai_build's repository/);
+        const outside = fixture();
+        outside.put('tom_specs_clitool/pubspec_overrides.yaml', 'dependency_overrides:\n  far:\n    path: ../../far\n');
+        git(outside.aiBuild, 'init', '-q');
+        git(outside.aiBuild, 'add', '-A');
+        git(outside.aiBuild, 'commit', '-q', '-m', 'seed');
+        const far = refused(outside.aiBuild);
+        assert.equal(far.code, 1);
+        assert.match(far.text, /resolves \.\.\/\.\.\/far outside ai_build/);
+        assert.ok(!fs.existsSync(path.join(extRoot, 'other')), 'nothing built');
+        assert.ok(!fs.existsSync(target));
     });
 
     test('BS-7: tomspecs is the one clitool binary', () => {
