@@ -15,11 +15,11 @@
  *         only / no, tdrguest2); an unnamed guest refused (`guestUnnamed`), a dry run writes nothing, the
  *         merge writes merged/ and merge-report.json exactly as the runtime pins them, keeps the guest in
  *         round.yaml; an invalid copy refuses the merge (`structureMismatch`); an unchanged copy is left out
- *   RR-3b round.yaml's `nextRound` (team_document_review PD-11: the guests accepted for the next round only,
+ *   RR-3-B round.yaml's `nextRound` (team_document_review PD-11: the guests accepted for the next round only,
  *         written by 03 Hand Back) is kept through a merge; a `nextRound` that is no list is not read
  *   RR-4  conflicts in plain Markdown: two members change one sentence differently → X-1; tomAi_specDecideConflicts
  *         writes the decision (a letter, `base`, text; "" reopens), refuses an unknown conflict or letter
- *   RR-4b (qrfix10) reading a merged plain Markdown file: tomAi_specAnnotations lists its conflicts (base, the
+ *   RR-4-B (qrfix10) reading a merged plain Markdown file: tomAi_specAnnotations lists its conflicts (base, the
  *         alternatives with their members, the decision — open, then decided), its questions with the members'
  *         individual answers, its marks with their authors and its comments, each with its file line (1-based), no
  *         `path` (refused when given) and no `marksRevision`; a block in fenced code is not an annotation.
@@ -30,7 +30,7 @@
  *         answers on its question, counts with conflicts; tomAi_specRemoveAllAnnotations refuses while the conflict
  *         is undecided (`conflictUndecided`), applies it once decided; tomAi_specExtractAnswers lists the
  *         individual answers beside the team answer
- *   RR-5c a SOM document round with a guest copy: the merged document's guest question offers the three answers
+ *   RR-5-C a SOM document round with a guest copy: the merged document's guest question offers the three answers
  *         ((a) yes, from now on — recommended; (b) yes, the next round only; (c) no)
  *   RR-6  a SOM document without a team takes the blueprint's: its entry for the document type, else its
  *         default team
@@ -208,7 +208,7 @@ describe('Team review rounds', () => {
         assert.equal(mismatch.copies[0].memberId, 'bob');
     });
 
-    test('RR-3b: nextRound is kept through a merge', async () => {
+    test('RR-3-B: nextRound is kept through a merge', async () => {
         put('md3b/payment.md', MD_CASE.base);
         await run(specReviewRoundCreateImpl, { file: 'md3b/payment.md', round: 'md3b/round', members: TEAM, date: '2026-11-05', author: 'Alice Owner' });
         // 03 Hand Back of a round before: the guests accepted for the next round only.
@@ -267,7 +267,7 @@ describe('Team review rounds', () => {
         assert.match(read(merged), /^> \*\*Decision:\*\*$/m);
     });
 
-    test('RR-4b: reading a merged plain Markdown file', async () => {
+    test('RR-4-B: reading a merged plain Markdown file', async () => {
         // A merged conflict (as RR-4 merges it), read before and after its decision.
         put('md4b/limits.md', '# Limits\n\nThe limit is 100 EUR.\n');
         await run(specReviewRoundCreateImpl, { file: 'md4b/limits.md', round: 'md4b/round', members: TEAM, date: '2026-11-05', author: 'Alice Owner' });
@@ -332,7 +332,7 @@ describe('Team review rounds', () => {
         assert.deepEqual(t2.answers, [{ members: ['alice', 'bob'], answer: '(b) small\nbecause it fits', letter: 'b', line: 7 }]);
     });
 
-    test('RR-5c: a SOM document round with a guest copy', async () => {
+    test('RR-5-C: a SOM document round with a guest copy', async () => {
         const file = 'som5c/req.tomspecs.yaml';
         fs.mkdirSync(path.join(ws, 'som5c'), { recursive: true });
         assert.equal((await run(specCreateDocumentImpl, { file, root: 'RSP' })).ok, true);

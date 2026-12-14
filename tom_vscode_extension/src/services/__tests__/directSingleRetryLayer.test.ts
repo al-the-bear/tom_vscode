@@ -100,7 +100,7 @@ describe('direct transport: one retry layer', () => {
         }
     });
 
-    test('RL-4a: a 429 costs one request per attempt', async () => {
+    test('RL-4-A: a 429 costs one request per attempt', async () => {
         const s = scripted([rateLimited, ok]);
         const deps = fakeDeps();
         const r = await runRetryBudgetLoop({ call: send(s.client), totalWaitMs: 60_000, waitFromError: providerRetryDelayMs }, deps);
@@ -110,7 +110,7 @@ describe('direct transport: one retry layer', () => {
         assert.ok(deps.slept[0] >= 3000, 'the retry-after the loop read');
     });
 
-    test('RL-4b: a network error is retried within the budget', async () => {
+    test('RL-4-B: a network error is retried within the budget', async () => {
         const s = scripted([reset, reset, ok]);
         const deps = fakeDeps();
         const r = await runRetryBudgetLoop({ call: send(s.client), totalWaitMs: 60_000 }, deps);
@@ -119,7 +119,7 @@ describe('direct transport: one retry layer', () => {
         assert.equal(deps.slept.length, 2);
     });
 
-    test('RL-4c: a network error that stays stops when the budget is spent', async () => {
+    test('RL-4-C: a network error that stays stops when the budget is spent', async () => {
         const s = scripted([reset]);
         const deps = fakeDeps();
         await assert.rejects(runRetryBudgetLoop({ call: send(s.client), totalWaitMs: 10_000, initialDelayMs: 1000 }, deps), /Connection error/);

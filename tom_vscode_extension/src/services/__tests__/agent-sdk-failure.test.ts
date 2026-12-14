@@ -73,13 +73,13 @@ describe('FailureCauseCollector', () => {
         });
     });
 
-    test('AF-2b: a success-subtype result with is_error uses its result text', () => {
+    test('AF-2-B: a success-subtype result with is_error uses its result text', () => {
         const c = new FailureCauseCollector();
         c.observe({ type: 'result', subtype: 'success', is_error: true, result: 'API Error: 400 bad request' });
         assert.deepEqual(c.cause, { kind: 'error_result', detail: 'API Error: 400 bad request' });
     });
 
-    test('AF-2c: an assistant error wins over a later generic error result', () => {
+    test('AF-2-C: an assistant error wins over a later generic error result', () => {
         const c = new FailureCauseCollector();
         c.observe(authAssistant());
         c.observe({ type: 'result', subtype: 'success', is_error: true, result: OAUTH });
@@ -137,12 +137,12 @@ describe('withFailureCause', () => {
         assert.equal((wrapped as AgentSdkFailureError).nonRetryable, false);
     });
 
-    test('AF-6b: no cause and no stderr → the original error unchanged', () => {
+    test('AF-6-B: no cause and no stderr → the original error unchanged', () => {
         const original = new Error(EXIT);
         assert.equal(withFailureCause(original, new FailureCauseCollector()), original);
     });
 
-    test('AF-6c: a cancelled attempt is never rewrapped', () => {
+    test('AF-6-C: a cancelled attempt is never rewrapped', () => {
         const c = new FailureCauseCollector();
         c.observe(authAssistant());
         const original = new Error('Cancelled');
@@ -167,14 +167,14 @@ describe('classification', () => {
         }
     });
 
-    test('AF-7b: rate_limit, overloaded and server_error are busy, not non-retryable', () => {
+    test('AF-7-B: rate_limit, overloaded and server_error are busy, not non-retryable', () => {
         for (const kind of ['rate_limit', 'overloaded', 'server_error']) {
             assert.equal(isBusyFailure({ kind, detail: '' }), true, kind);
             assert.equal(isNonRetryableFailure({ kind, detail: '' }), false, kind);
         }
     });
 
-    test('AF-7c: unknown and execution errors are neither', () => {
+    test('AF-7-C: unknown and execution errors are neither', () => {
         for (const kind of ['unknown', 'error_during_execution', 'error_result', 'stderr']) {
             assert.equal(isNonRetryableFailure({ kind, detail: '' }), false, kind);
             assert.equal(isBusyFailure({ kind, detail: '' }), false, kind);

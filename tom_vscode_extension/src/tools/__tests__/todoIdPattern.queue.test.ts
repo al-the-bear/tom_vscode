@@ -4,7 +4,7 @@
  *
  *   TP-1 enqueue keeps a given pattern, takes `<prefix>*` from a walk's repeat count, none otherwise
  *   TP-2 the entry file carries it (`todo-id-pattern`) and a reload reads it back
- *   TP-3b a view that does not take a queue change (hidden) is told on the next queue change or its next message
+ *   TP-3-B a view that does not take a queue change (hidden) is told on the next queue change or its next message
  *   TP-3 the todo panel: Add to queue sets the todo's id; a posted list marks the queued todos with the queue
  *        editor's numbers and the tooltip (a walk its open todos only); when the queue changes the webview is
  *        told (qtQueueChanged) and the list it loads again has no stale marks
@@ -154,7 +154,7 @@ describe('the todo id pattern of queue items', () => {
         clear();
     });
 
-    test('TP-3b: a view that misses a queue change gets it later', async () => {
+    test('TP-3-B: a view that misses a queue change gets it later', async () => {
         clear();
         queue().autoSendEnabled = false;
         const posted: Array<Record<string, unknown>> = [];

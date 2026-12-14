@@ -4,7 +4,7 @@
  *
  *   CS-1  the catalogue: areas, slices and steps; one area and one slice in detail
  *   CS-2  the packaged catalogue equals the one in tom_specs_model, byte for byte
- *   CS-2b the packaged model's modelHash equals ai_build's committed HEAD (what `som:pack --from-head` packs);
+ *   CS-2-B the packaged model's modelHash equals ai_build's committed HEAD (what `som:pack --from-head` packs);
  *         same-version drift is named as a missing bump
  *   CS-3  routing of the sample: every class node routed, filters work
  *   CS-4  a crafted unrouted class is listed with its fix; extraction refuses it, writing nothing
@@ -100,7 +100,7 @@ describe('CodeSpecs tools', () => {
             'resources/codespecs/codespecs_areas.json is stale: run npm run som:pack');
     });
 
-    test('CS-2b: the packaged model equals the source (modelHash)', () => {
+    test('CS-2-B: the packaged model equals the source (modelHash)', () => {
         // The catalogue names model carriers, so a fresh catalogue over a stale
         // model reports carriers missing that are there. The version cannot
         // tell: a model changes under an unchanged version until somebody bumps

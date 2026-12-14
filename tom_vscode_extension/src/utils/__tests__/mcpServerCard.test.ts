@@ -258,7 +258,7 @@ describe('the read-only mode is stored as a mode (vbs1)', () => {
         assert.equal(deriveToolsMode({ toolsEnabled: false, enabledTools: [...readOnly] }, readOnly), 'readonly');
     });
 
-    test('MR-2b: saving keeps the quest\'s own keylessNetworks (the card does not edit them)', () => {
+    test('MR-2-B: saving keeps the quest\'s own keylessNetworks (the card does not edit them)', () => {
         const saved = buildMcpServerConfigFromMessage({ toolsMode: 'all', host: '0.0.0.0' });
         assert.deepEqual(withKeptKeylessNetworks(saved, { keylessNetworks: ['10.77.0.0/16'] }).keylessNetworks, ['10.77.0.0/16']);
         assert.equal('keylessNetworks' in withKeptKeylessNetworks(saved, {}), false, 'none: none');

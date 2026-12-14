@@ -71,7 +71,7 @@ describe('MD Browser panel settings', () => {
         await disposeMarkdownBrowser();
     });
 
-    test('PS-2a: without defaults a new panel gets none', async () => {
+    test('PS-2-A: without defaults a new panel gets none', async () => {
         openMarkdownBrowser(context, file('plain.md'));
         const panel = lastPanel();
         panel.webview.__receive({ type: 'webviewReady' });

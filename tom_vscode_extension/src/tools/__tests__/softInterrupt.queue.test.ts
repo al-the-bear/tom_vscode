@@ -319,7 +319,7 @@ describe('interrupt for continuation — soft first', () => {
         await wait(150);
     });
 
-    test('SQ-9b: a turn waiting for its background work counts as held', async () => {
+    test('SQ-9-B: a turn waiting for its background work counts as held', async () => {
         const item = await startItem('task nine b');
         soft.timeoutMs = 120;
         live(item).backgroundWait = { since: new Date().toISOString(), limitMinutes: 360, items: [{ id: 'b1', kind: 'task', description: 'npm test' }] } as never;

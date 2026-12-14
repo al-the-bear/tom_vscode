@@ -8,10 +8,10 @@
  *        last todo below 999 and placed before its finalizer (`<prefix>999`); their own group is not offered,
  *        nor a group only archived todos hold (it is numbered past, though: `fin5` is taken in the archive);
  *        the groups come alphabetically, with "Enter a prefix…" after them
- *   GM-2b "Move to a group todo…": offered when the quest has group todos (not on a group todo itself); the second
+ *   GM-2-B "Move to a group todo…": offered when the quest has group todos (not on a group todo itself); the second
  *        picker lists every group todo of the quest; the todos become members of the picked one and leave the
  *        group todos they were in; the todos themselves stay
- *   GM-2d a group todo moved to another quest takes its members along (a nested group's too) and says so; a member's
+ *   GM-2-D a group todo moved to another quest takes its members along (a nested group's too) and says so; a member's
  *        blocker that stayed is named by its quest, and the staying todo's blocker names the moved todo in the new
  *        quest
  *   GM-3 the webview: the ID field has the edit button for a quest todo (not for session todos); a click posts
@@ -101,7 +101,7 @@ describe('todo panel: another group, and the id edit', () => {
         assert.deepEqual(ids, ['fin1_bb-a', 'fin2_bb-b', 'fin6_bb-x', 'fin7_bb-y', 'fin999_bb-final'], 'at the end of the group, before its finalizer, numbered past the archived fin5');
     });
 
-    test('GM-2b: Move to a group todo', async () => {
+    test('GM-2-B: Move to a group todo', async () => {
         seed(['gt1_bc-a', 'gt2_bc-b']);
         /* eslint-disable @typescript-eslint/naming-convention -- the todo schema's YAML key */
         questTodo.createTodoInFile(main, { id: 'grpa1_bc-alpha', title: 'Alpha', description: 'd', status: 'group', comprised_of: ['gt1_bc-a', `${QUEST}/gt2_bc-b`] } as never);
@@ -136,7 +136,7 @@ describe('todo panel: another group, and the id edit', () => {
         assert.ok(!pickers[0].items.some((i: Json) => i.choice?.kind === 'pickGroupTodo'), 'not for a group todo');
     });
 
-    test('GM-2c: Move to a new group todo', async () => {
+    test('GM-2-C: Move to a new group todo', async () => {
         seed(['ng1_be-a', 'ng2_be-b']);
         const pickers: Json[] = [];
         stubWindow.showQuickPick = async (items: Json[]) => { pickers.push({ items }); return items.find((i) => i.choice?.kind === 'newGroupTodo'); };
@@ -176,7 +176,7 @@ describe('todo panel: another group, and the id edit', () => {
         } finally { stubWindow.showInputBox = originalInput; }
     });
 
-    test('GM-2d: a group todo moved to another quest takes its members', async () => {
+    test('GM-2-D: a group todo moved to another quest takes its members', async () => {
         seed(['gx_be-stay']);
         /* eslint-disable @typescript-eslint/naming-convention -- the todo schema's YAML keys */
         questTodo.createTodoInFile(main, { id: 'gx_be-group', title: 'G', description: 'd', status: 'group', comprised_of: ['gx_be-m1', 'gx_be-sub'] } as never);

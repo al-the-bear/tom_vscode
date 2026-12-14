@@ -12,7 +12,7 @@
  *         writing one back keeps the quote prefix on every line
  *   MB-7  folding: a folded heading hides its section, deeper headings included; its own state is kept
  *   MB-8  folding: the folded headings an element sits under, for revealing it
- *   MB-8b the +/- groups (vscimpb100): a heading's level within its parent section, other levels and other parents apart
+ *   MB-8-B the +/- groups (vscimpb100): a heading's level within its parent section, other levels and other parents apart
  *   MB-9  indent depths: a heading at its level - 1, its content one step deeper
  *   MB-10 html blocks that open an element (e.g. <details>) are grouped with everything up to its close
  *   MB-11 section references `OUTER > INNER`: found in text, uppercase ids only
@@ -227,7 +227,7 @@ describe('Markdown Browser source mapping', () => {
         assert.deepEqual(Array.from(api.mdbFoldAncestors(outline([2]), 4)), [2], 'a heading under a folded one');
     });
 
-    test('MB-8b: the sections a heading\'s +/- act on', () => {
+    test('MB-8-B: the sections a heading\'s +/- act on', () => {
         // # A (0), ## B (2), ### C (4), ## D (6), # E (8), each followed by text; then # F's own ## G.
         const entries = [...outline([]), { level: 2, folded: false }, { level: 1, folded: false }, { level: 2, folded: false }];
         const groups = api.mdbFoldLevelGroups(entries);
@@ -276,7 +276,7 @@ describe('Markdown Browser source mapping', () => {
         assert.deepEqual(plain(api.mdbSectionRefs('RFDOC-DOCU-LST > RFDOC-DOCU-PROJECT-IDEA')).map((r) => r.ids), [['RFDOC-DOCU-LST', 'RFDOC-DOCU-PROJECT-IDEA']]);
     });
 
-    test('MB-11b: a single id of more than four letters', () => {
+    test('MB-11-B: a single id of more than four letters', () => {
         const refs = (s: string): string[][] => plain(api.mdbSectionRefs(s)).map((r) => r.ids);
         assert.deepEqual(refs('see PLTPLN and ASMRE-ASMP-PERSONA-ARCHETYPES.'), [['PLTPLN'], ['ASMRE-ASMP-PERSONA-ARCHETYPES']]);
         assert.deepEqual(plain(api.mdbSectionRefs('see PLTPLN.')), [{ start: 4, end: 10, ids: ['PLTPLN'] }]);
@@ -381,7 +381,7 @@ describe('Markdown Browser source mapping', () => {
         assert.equal(mark('{-- --}'), null, 'an empty mark is no mark');
         assert.equal(mark('{plain}'), null);
     });
-    test('MB-17b: editing an inline comment', () => {
+    test('MB-17-B: editing an inline comment', () => {
         const edit = (source: string, raw: string, occurrence: number, comment: string): unknown =>
             JSON.parse(JSON.stringify(api.mdbEditInlineComment(source, raw, occurrence, comment)));
         const src = 'One {>> first <<} and {>> first <<} and {==marked==}{>>why<<} and {== bare ==} end.';
@@ -399,7 +399,7 @@ describe('Markdown Browser source mapping', () => {
         assert.match((edit(src, '{>> first <<}', 2, 'x') as { error: string }).error, /no longer where it was/);
         assert.match((edit(src, '{++ add ++}', 0, 'x') as { error: string }).error, /Not an inline comment/);
     });
-    test('MB-17c: change comments (SOM §11.9.3)', () => {
+    test('MB-17-C: change comments (SOM §11.9.3)', () => {
         const json = (v: unknown): unknown => JSON.parse(JSON.stringify(v));
         assert.deepEqual(json(api.mdbCriticMark('{>> [~~ 30 ~> 15 ~~] why shorter? <<} rest')), {
             raw: '{>> [~~ 30 ~> 15 ~~] why shorter? <<}', kind: 'comment', text: 'why shorter?',

@@ -48,7 +48,7 @@
  *         review decision, accept / reject all) the document is busy: a wait indicator, no interaction;
  *         the host's answer (the save's result, the new content, or a failed review) ends it
  *   MD-22 while a text area is open, the text search and the review navigation are disabled
- *   MD-12c a SOM document: the host's next comment number is used when higher; blocks in a form's
+ *   MD-12-C a SOM document: the host's next comment number is used when higher; blocks in a form's
  *         fields offer no comment (comments go into the preamble); stale ranges (another text) are ignored
  *   MD-23 the navigation shows how many targets the ticked kinds have and which one is current (`2/4`,
  *         `–/4` before the first step), following each step, each change of the kinds and a change of the
@@ -328,7 +328,7 @@ describe('Markdown Browser editing', () => {
         assert.deepEqual(edit(), { startLine: 3, endLine: 7, expected: '\n> ⬆️ **C-4** (Bob): old remark\n> more\n', replacement: '' });
     });
 
-    test('MD-12b: a comment keeps a blank line before the block after it', () => {
+    test('MD-12-B: a comment keeps a blank line before the block after it', () => {
         const { window, posted } = setup();
         send(window, content('Para\n- item'));
         window.document.getElementById('editModeBtn').click();
@@ -339,7 +339,7 @@ describe('Markdown Browser editing', () => {
         $(window, '.mdb-editor-btn')[0].click();
         assert.equal(lastEdit(posted).replacement, 'Para\n\n> ⬆️ **C-1** x\n', 'else `- item` would continue the quote');
     });
-    test('MD-12c: comments in a SOM document', () => {
+    test('MD-12-C: comments in a SOM document', () => {
         const { window } = setup();
         const doc = ['#### <!--[FRED]--> Details', '', 'Why these fields?', '', 'Description: The system must do it.', '', 'Category: Pricing', '', '#### <!--[FREP]--> Priority', '', 'Priority: must'].join('\n');
         send(window, content(doc));

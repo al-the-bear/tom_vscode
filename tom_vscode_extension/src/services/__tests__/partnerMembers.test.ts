@@ -3,19 +3,19 @@
  * Partner members (release_cycles 02b_rcy7; services/partnerMembers.ts, utils/releaseTodoMembers.ts,
  * tools/partner-member-tools.ts), with memory ports.
  *
- *   PM-1 placing: the pointer written into the partner's file, the placement recorded, the request for the partner's
+ *   PMEM-1 placing: the pointer written into the partner's file, the placement recorded, the request for the partner's
  *        quest master with the release, the release todo, the member, its phase and the needed-by dates; a partner
  *        without a window here gets it in its inbox (its quest-master run named) and the member shows `placed`
- *   PM-2 the refusals: no release todo, a member outside the release todo, a TomSpecs partner (naming its candidates
+ *   PMEM-2 the refusals: no release todo, a member outside the release todo, a TomSpecs partner (naming its candidates
  *        group), a pointer already there for that release, an id the partner uses itself, an unknown quest
- *   PM-3 the answer: queue puts a TODO or GROUP item of the pointer into the run, hold asks the user; either is a dated
+ *   PMEM-3 the answer: queue puts a TODO or GROUP item of the pointer into the run, hold asks the user; either is a dated
  *        note on the record, the placement's state, and an event back to the owner's release
- *   PM-4 counting it: every member of a release todo classified walked / partner / foreign, the phase hold's verdict
+ *   PMEM-4 counting it: every member of a release todo classified walked / partner / foreign, the phase hold's verdict
  *        and text, the walk order taking a partner member as a hold member, a prefix walk passing it
- *   PM-5 the edge cases: two releases needing one partner todo (one pointer, two placements, both see the record's
+ *   PMEM-5 the edge cases: two releases needing one partner todo (one pointer, two placements, both see the record's
  *        state); the partner deleting the pointer (pointer-removed, an event to the owner, still not walked); the
  *        record deleted (counted as cancelled); the owner removing the placement (the pointer goes with the last one)
- *   PM-6 the tools' answers and timings; a retired pointer reaches the listeners with its record
+ *   PMEM-6 the tools' answers and timings; a retired pointer reaches the listeners with its record
  */
 
 import test, { describe } from 'node:test';
@@ -132,7 +132,7 @@ const lookupOf = (w: World): MemberLookup => (quest, id) => {
 };
 
 describe('partner members', () => {
-    test('PM-1: placing', async () => {
+    test('PMEM-1: placing', async () => {
         const w = world();
         const r = await place(w, 'wv1', 'webwork', 'rel120', { note: 'the views first' });
         assert.ok(r.ok && r.action === 'placed', JSON.stringify(r));
@@ -157,7 +157,7 @@ describe('partner members', () => {
         assert.match(g.inbox[0].text, /needs the group `g1` \(Views\)/);
     });
 
-    test('PM-2: the refusals', async () => {
+    test('PMEM-2: the refusals', async () => {
         const w = world();
         const code = async (r: Promise<unknown>): Promise<string> => (await r as { code?: string }).code ?? 'ok';
         assert.equal(await code(place(w, 'wv1', 'webwork', 'g1')), 'notReleaseTodo');
@@ -175,7 +175,7 @@ describe('partner members', () => {
         assert.equal(w.placements.get('uam')!.length, 1, 'nothing written by a refusal');
     });
 
-    test('PM-3: the answer', async () => {
+    test('PMEM-3: the answer', async () => {
         const w = world();
         await place(w, 'wv1');
         await place(w, 'g1', 'webwork');
@@ -200,7 +200,7 @@ describe('partner members', () => {
         assert.equal((await acceptPartnerMember(w2.p, { partner: 'webwork', pointer: 'mine', action: 'queue' }) as { code: string }).code, 'notAPointer');
     });
 
-    test('PM-4: counting it', async () => {
+    test('PMEM-4: counting it', async () => {
         const w = world();
         await place(w, 'wv1');
         const members = classifyReleaseMembers('uam', 'rel120', lookupOf(w), w.placements.get('uam')!);
@@ -236,7 +236,7 @@ describe('partner members', () => {
         assert.deepEqual(prefix.map((e) => e.id), ['wv2'], 'a prefix walk passes the partner member');
     });
 
-    test('PM-5: the edge cases', async () => {
+    test('PMEM-5: the edge cases', async () => {
         const w = world();
         // Two releases need one partner todo: one pointer, two placements; both see the record's state.
         const first = await place(w, 'wv1');
@@ -283,7 +283,7 @@ describe('partner members', () => {
         assert.equal(partnerOfMember(r.placements.get('uam')!, 'wv1'), undefined, 'the owner walks it again');
     });
 
-    test('PM-6: the tools and the retire listener', async () => {
+    test('PMEM-6: the tools and the retire listener', async () => {
         const w = world();
         const placed = JSON.parse(await withTiming('tomAi_placePartnerMember:typical', () => placePartnerMemberImpl(w.p, { releaseTodo: 'rel120', member: 'wv1', partnerQuest: 'webwork' }, 'uam')));
         assert.equal(placed.ok, true);

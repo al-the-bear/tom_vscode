@@ -8,7 +8,7 @@
  *   SD-1   a YAML file loads: format, root, stamp, editability, revision
  *   SD-2   rendering with the file's own stamp and review is byte-identical
  *   SD-3   the review pass: absent stays absent, `review: {}` stays, entries stay
- *   SD-3b  the pass's presence is the runtime's decode, not a text match: a quoted `"review": {}` key survives a save,
+ *   SD-3-B  the pass's presence is the runtime's decode, not a text match: a quoted `"review": {}` key survives a save,
  *          written as the file wrote it (a save keeps the file's layout where nothing changed)
  *   SD-4   save writes the file, keeps an older document's stamp (vscimpb206; `upgradeModelVersion` restamps it),
  *          returns the revision
@@ -139,7 +139,7 @@ describe('SomDocumentStore', () => {
         assert.equal(s.render(full, { stamp: full.stamp }), fullText);
     });
 
-    test('SD-3b: an explicit empty pass survives a save, however its key is written', async () => {
+    test('SD-3-B: an explicit empty pass survives a save, however its key is written', async () => {
         const s = store();
         for (const [name, key] of [['sd3d.tomspecs.yaml', 'review'], ['sd3e.tomspecs.yaml', '"review"']]) {
             const p = write(name, `${MERIDIAN_YAML}${key}: {}\n`);

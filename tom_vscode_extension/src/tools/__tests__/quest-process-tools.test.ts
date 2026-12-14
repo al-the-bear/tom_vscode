@@ -115,7 +115,7 @@ describe('process tools', () => {
         assert.equal('processMoveMarkersRemoved' in gate, false, 'no marker, nothing named');
     });
 
-    test('QP-3b: setProcessState removes a running step\'s process-move marker', async () => {
+    test('QP-3-B: setProcessState removes a running step\'s process-move marker', async () => {
         await setProcessStateImpl(deps, { process: 'flow' });
         openMarkers = 1;
         const refused = JSON.parse(await setProcessStateImpl(deps, { step: 'nope' }));

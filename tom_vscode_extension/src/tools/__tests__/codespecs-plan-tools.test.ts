@@ -7,7 +7,7 @@
  *   PT-2  create: 32 todos, statuses, dependencies, references; csgen* walks 1..31 and csproj* first
  *   PT-3  creating twice duplicates nothing, archived todos included
  *   PT-4  an unresolved insufficient area gets a decision-needed csopen; a descoped one does not; numbering continues
- *   PT-4b an insufficient area with gap lines gets one csopen per gap line, titled with the line
+ *   PT-4-B an insufficient area with gap lines gets one csopen per gap line, titled with the line
  *   PT-5  refusals: no record, an incomplete record, no quest; no appName makes csproj1 decision-needed
  *   PT-6  Stage A with the document: Meridian and the corpus record pass, a broken copy is refused
  *   PT-7  registration
@@ -184,7 +184,7 @@ describe('CodeSpecs plan todos', () => {
         assert.match(r.next, /Answer the 1 csopen/);
     });
 
-    test('PT-4b: one csopen per gap line, two sections missing one field are two', async () => {
+    test('PT-4-B: one csopen per gap line, two sections missing one field are two', async () => {
         const gap = (section: string) => new CodeSpecsGateGap({
             sectionId: section, required: 'whether the entity is an aggregate root', carrier: `${section}.aggregateRoot`,
         });

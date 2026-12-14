@@ -4,20 +4,20 @@
  * through the real queue manager under the vscode stub; the lease table is an in-memory one behind fake ports (the
  * store itself: leaseStore.test.ts), the transport a stub that plays the agent.
  *
- *   QLS-1 the mode and switch table case by case: main with the switch on claims (held while the prompt runs,
+ *   QLEA-1 the mode and switch table case by case: main with the switch on claims (held while the prompt runs,
  *         released after), off only checks, releasebranch-strict claims with the switch off, releasebranch-free neither
- *   QLS-2 a GROUP item holds its group's lease from its first member to its last; a member carrying another mode
+ *   QLEA-2 a GROUP item holds its group's lease from its first member to its last; a member carrying another mode
  *         follows its group's; a member claims only what it adds
- *   QLS-3 a conflict makes the item wait (the waiting display names the holder) and retries; Proceed anyway claims
+ *   QLEA-3 a conflict makes the item wait (the waiting display names the holder) and retries; Proceed anyway claims
  *         what is free and notes the rest as not protected
- *   QLS-4 a package unknown to the listing is reported on the item
- *   QLS-5 a process item over a group of two todos, a todo added between: each todo claimed before its first prompt
+ *   QLEA-4 a package unknown to the listing is reported on the item
+ *   QLEA-5 a process item over a group of two todos, a todo added between: each todo claimed before its first prompt
  *         and released after its last, the group's lease for the whole walk
- *   QLS-6 abort and error: an aborted process item gives everything back; a failed item keeps its leases until it is
+ *   QLEA-6 abort and error: an aborted process item gives everything back; a failed item keeps its leases until it is
  *         removed
- *   QLS-7 the run-level switch set by a process and restored after it
- *   QLS-8 a prompt item claims and checks nothing
- *   QLS-9 the system aspect `leases` (06_cex6) set at item level only when the item claims; the process switch in the
+ *   QLEA-7 the run-level switch set by a process and restored after it
+ *   QLEA-8 a prompt item claims and checks nothing
+ *   QLEA-9 the system aspect `leases` (06_cex6) set at item level only when the item claims; the process switch in the
  *         resource log
  */
 
@@ -210,7 +210,7 @@ describe('leases in the queue', () => {
         queue().setDefaultTransport('anthropic', 'sdk');
     });
 
-    test('QLS-1: the mode and switch table', async () => {
+    test('QLEA-1: the mode and switch table', async () => {
         fresh();
         writeQuestRevisioningMode(undefined, QUEST);
         writeTodos([{ id: 't1', status: 'not-started' }, { id: 't2', status: 'not-started' }]);
@@ -244,7 +244,7 @@ describe('leases in the queue', () => {
         queue().setRunQueueSettings('r1', { leases: 'inherit' as never });
     });
 
-    test('QLS-2: a group\'s lease; a member with another mode follows it', async () => {
+    test('QLEA-2: a group\'s lease; a member with another mode follows it', async () => {
         fresh();
         queue().setRunQueueSettings('r1', { leases: 'on' });
         writeTodos([
@@ -264,7 +264,7 @@ describe('leases in the queue', () => {
         queue().setRunQueueSettings('r1', { leases: 'inherit' as never });
     });
 
-    test('QLS-3: waiting, and Proceed anyway', async () => {
+    test('QLEA-3: waiting, and Proceed anyway', async () => {
         fresh();
         queue().setRunQueueSettings('r1', { leases: 'on' });
         writeTodos([{ id: 't4', status: 'not-started' }, { id: 't5', status: 'not-started' }]);
@@ -299,7 +299,7 @@ describe('leases in the queue', () => {
         queue().setRunQueueSettings('r1', { leases: 'inherit' as never });
     });
 
-    test('QLS-4: a package unknown to the listing', async () => {
+    test('QLEA-4: a package unknown to the listing', async () => {
         fresh();
         writeTodos([{ id: 't6', status: 'not-started' }]);
         need('t6', [`${R}#a/`], ['ghost_pkg']);
@@ -309,7 +309,7 @@ describe('leases in the queue', () => {
         assert.match(queue().leaseSummaryOf(live(item)) ?? '', /package `ghost_pkg` not found: not claimed/);
     });
 
-    test('QLS-5: a process item over a group, a todo added between', async () => {
+    test('QLEA-5: a process item over a group, a todo added between', async () => {
         fresh();
         queue().setRunQueueSettings('r1', { leases: 'on' });
         writeTodos([{ id: 'pg', title: 'PG', status: 'group', comprised_of: ['p1', 'p2'] }, { id: 'p1', status: 'not-started' }, { id: 'p2', status: 'not-started' }, { id: 'p3', status: 'not-started' }]);
@@ -332,7 +332,7 @@ describe('leases in the queue', () => {
         queue().setRunQueueSettings('r1', { leases: 'inherit' as never });
     });
 
-    test('QLS-6: abort and error', async () => {
+    test('QLEA-6: abort and error', async () => {
         fresh();
         queue().setRunQueueSettings('r1', { leases: 'on' });
         writeTodos([{ id: 'a1', status: 'not-started' }, { id: 'e1', status: 'not-started' }]);
@@ -363,7 +363,7 @@ describe('leases in the queue', () => {
         queue().setRunQueueSettings('r1', { leases: 'inherit' as never });
     });
 
-    test('QLS-7: the run-level switch set by a process and restored', async () => {
+    test('QLEA-7: the run-level switch set by a process and restored', async () => {
         fresh();
         queue().setRunQueueSettings('r1', { leases: 'on' });
         writeTodos([{ id: 'u1', status: 'not-started' }, { id: 'u2', status: 'not-started' }]);
@@ -383,7 +383,7 @@ describe('leases in the queue', () => {
         queue().setRunQueueSettings('r1', { leases: 'inherit' as never });
     });
 
-    test('QLS-8: a prompt item claims nothing', async () => {
+    test('QLEA-8: a prompt item claims nothing', async () => {
         fresh();
         queue().setRunQueueSettings('r1', { leases: 'on' });
         await enqueue({ originalText: 'Just a prompt' });
@@ -393,7 +393,7 @@ describe('leases in the queue', () => {
         queue().setRunQueueSettings('r1', { leases: 'inherit' as never });
     });
 
-    test('QLS-9: the leases aspect only when the item claims; the process switch logged', async () => {
+    test('QLEA-9: the leases aspect only when the item claims; the process switch logged', async () => {
         fresh();
         configureResourceLog(path.join(SANDBOX, 'resource-log.jsonl'));
         try {

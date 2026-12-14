@@ -2,19 +2,19 @@
 /**
  * The review tools with memory ports (07_cex10; services/reviewTools.ts, tools/review-tools.ts).
  *
- *   RTL-1 the ranges: on main from the commit recorded at the start, limited to the unit's paths, others' commits
+ *   RVTL-1 the ranges: on main from the commit recorded at the start, limited to the unit's paths, others' commits
  *         marked; on a branch from its base; the context's setting, open review todo and next round
- *   RTL-2 a verdict: the review file, the review todo completed; a second verdict for the round refused
- *   RTL-3 a failed round: one rework todo per repository and the next review todo, before the merge todo
- *   RTL-4 the limit: three failed rounds file the decision on the group and the event item reaches the release's
+ *   RVTL-2 a verdict: the review file, the review todo completed; a second verdict for the round refused
+ *   RVTL-3 a failed round: one rework todo per repository and the next review todo, before the merge todo
+ *   RVTL-4 the limit: three failed rounds file the decision on the group and the event item reaches the release's
  *         release master (the quest master without a release); the user's three outcomes
- *   RTL-5 the deputy: after the delay Another round once and Stop the group, never Accept as it is; a stopped group
+ *   RVTL-5 the deputy: after the delay Another round once and Stop the group, never Accept as it is; a stopped group
  *         is failed and a cancelled group gets no review todo
- *   RTL-6 the merge: refused before a passed review, allowed after it, and allowed with the review off (named with
+ *   RVTL-6 the merge: refused before a passed review, allowed after it, and allowed with the review off (named with
  *         its level); a release branch carries its release todo's groups
- *   RTL-7 a process step standing in for the review: its verdict files the rework but no review todo, and its repeated
+ *   RVTL-7 a process step standing in for the review: its verdict files the rework but no review todo, and its repeated
  *         step records the next round; a group demanding a review under a no_review process is reviewed once
- *   RTL-8 the tools' answers and their timings
+ *   RVTL-8 the tools' answers and their timings
  */
 
 import test, { describe } from 'node:test';
@@ -119,7 +119,7 @@ async function failRounds(w: World, n: number): Promise<void> {
 }
 
 describe('the review tools', () => {
-    test('RTL-1: the ranges and the context', async () => {
+    test('RVTL-1: the ranges and the context', async () => {
         const w = world(GROUP());
         assert.equal(await recordReviewStart(w.p, 'q', 'g', 'r1'), true);
         assert.equal(await recordReviewStart(w.p, 'q', 'g', 'r1'), false, 'a later start keeps the first');
@@ -138,7 +138,7 @@ describe('the review tools', () => {
         assert.deepEqual(bctx.ranges.map((r) => [r.on, r.from, r.to, r.branch]), [['branch', 'b0', 'b9', 'fixture/g']], 'on a branch: from its base; no main range recorded');
     });
 
-    test('RTL-2: a verdict, and a second one refused', async () => {
+    test('RVTL-2: a verdict, and a second one refused', async () => {
         const w = world(GROUP());
         ensureReviewTodo(w.p, 'q', 'g', 'r1');
         const review = reviewTodoOf(w);
@@ -152,7 +152,7 @@ describe('the review tools', () => {
         assert.equal((await recordReview(w.p, { quest: 'q', ref: 'g', run: 'r1', round: 2, verdict: 'passed', findings: [B] }) as { code: string }).code, 'invalidVerdict');
     });
 
-    test('RTL-3: a failed round files the rework and the next review', async () => {
+    test('RVTL-3: a failed round files the rework and the next review', async () => {
         const w = world(GROUP());
         ensureReviewTodo(w.p, 'q', 'g', 'r1');
         const res = await recordReview(w.p, { quest: 'q', ref: 'g', run: 'r1', round: 1, verdict: 'failed', findings: [B, A] }) as { rework: string[]; nextReview: string };
@@ -168,7 +168,7 @@ describe('the review tools', () => {
         assert.match(w.files.get('_ai/quests/q/reviews/g/review-2.md')!, /\*\*R1-1\*\* fixed: a bug/);
     });
 
-    test('RTL-4: the limit and the user\'s outcomes', async () => {
+    test('RVTL-4: the limit and the user\'s outcomes', async () => {
         const inRelease = (): Record<string, Rec[]> => ({ q: [...GROUP().q, { id: 'rel', status: 'group', group_kind: 'release', release: 'app@1.2.0', comprised_of: ['g'] }] });
         const w = world(inRelease());
         await failRounds(w, 3);
@@ -198,7 +198,7 @@ describe('the review tools', () => {
         assert.ok(!members(accept).includes('fu_alkk-review-g'), 'the follow-up is outside the group');
     });
 
-    test('RTL-5: the deputy, a stopped and a cancelled group', async () => {
+    test('RVTL-5: the deputy, a stopped and a cancelled group', async () => {
         const w = world(GROUP());
         await failRounds(w, 3);
         const deputy = (choice: string) => resolveReviewLimit(w.p, { quest: 'q', ref: 'g', run: 'r1', choice, reason: 'unattended' }) as { ok: boolean; error?: string; choice?: string };
@@ -223,7 +223,7 @@ describe('the review tools', () => {
         assert.match((resolveReviewLimit(wait.p, { quest: 'q', ref: 'g', run: 'r1', choice: 'Stop the group', reason: 'x' }) as { error: string }).error, /wait for me/);
     });
 
-    test('RTL-6: the merge', async () => {
+    test('RVTL-6: the merge', async () => {
         const w = world(GROUP());
         ensureReviewTodo(w.p, 'q', 'g', 'r1');
         assert.deepEqual(mergeReviewCheck(w.p, [{ quest: 'q', id: 'g' }], 'r1'), { passed: false, reason: 'the review of g has no verdict yet' });
@@ -239,7 +239,7 @@ describe('the review tools', () => {
         assert.deepEqual(reviewUnitsOfBranch({ find: rel.p.find }, 'q', { kind: 'fixture', branch: 'fixture/g' }), [{ quest: 'q', id: 'g' }]);
     });
 
-    test('RTL-7: a process step standing in, and a group reviewed once', async () => {
+    test('RVTL-7: a process step standing in, and a group reviewed once', async () => {
         const w = world(GROUP({ review: undefined }));
         w.processReview = 'no_review';
         assert.equal(ensureReviewTodo(w.p, 'q', 'g', 'r1').action, 'none', 'the process reviews in its own step');
@@ -258,7 +258,7 @@ describe('the review tools', () => {
         assert.equal(ensureReviewTodo(demand.p, 'q', 'g', 'r1').action, 'none', 'reviewed once');
     });
 
-    test('RTL-8: the tools', async () => {
+    test('RVTL-8: the tools', async () => {
         const w = world(GROUP());
         ensureReviewTodo(w.p, 'q', 'g', 'r1');
         const ctx = JSON.parse(await withTiming('tomAi_getReviewContext:typical', () => getReviewContextImpl(w.p, { groupId: 'g' }, { quest: 'q', run: 'r1' })));

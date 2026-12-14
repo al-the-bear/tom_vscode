@@ -4,12 +4,12 @@
  * utils/processRepository.ts, tools/workTypeStartLive.ts memoizedWorkTypeStartPorts), with the real queue manager
  * under the vscode stub and a sandbox `_ai`.
  *
- *   QES-1 a refresh of a queue with N items whose work type is looked up parses each process file at most once, not
+ *   QEDS-1 a refresh of a queue with N items whose work type is looked up parses each process file at most once, not
  *         once per item; a second refresh with no file changed parses none; a changed file is parsed again, alone;
  *         a new process folder is read, a removed one dropped
- *   QES-2 the repository's cache hands out copies: a caller changing what it got does not change what the next
+ *   QEDS-2 the repository's cache hands out copies: a caller changing what it got does not change what the next
  *         caller reads; its own writes are read back at once
- *   QES-3 the remembered lookups of one pass answer each process list, run setting and todo once
+ *   QEDS-3 the remembered lookups of one pass answer each process list, run setting and todo once
  */
 
 import test, { after, describe } from 'node:test';
@@ -104,7 +104,7 @@ const parsedBy = (fn: () => unknown): number => { const before = processFilesPar
 const workTypeLines = (state: Record<string, unknown>): number => (state.items as Array<{ workTypeLine?: string }>).filter((i) => i.workTypeLine).length;
 
 describe('a Queue editor refresh', () => {
-    test('QES-1: the processes are parsed once per change, not per item', async () => {
+    test('QEDS-1: the processes are parsed once per change, not per item', async () => {
         queue().setRunQueueSettings('r1', { workType: { todo: 'todo_main' }, autoSend: false } as never);
         for (let i = 1; i <= N; i++) {
             await queue().enqueue({ originalText: 'Do ${repeatTodoId}', repeatCount: `todo:${QUEST}/t${i}`, run: 'r1', runIsExplicit: true, processChoice: 'workType', deferSend: true, initialStatus: 'staged' } as never);
@@ -126,7 +126,7 @@ describe('a Queue editor refresh', () => {
         assert.deepEqual(repo.list().map((e) => e.id), ['group_main', 'todo_alt', 'todo_main']);
     });
 
-    test('QES-2: copies out of the cache; the repository\'s own writes read back', () => {
+    test('QEDS-2: copies out of the cache; the repository\'s own writes read back', () => {
         clearProcessCache();
         const repo = new ProcessRepository(PROCESSES_DIR);
         const a = repo.list().find((e) => e.id === 'todo_main')!;
@@ -153,7 +153,7 @@ describe('a Queue editor refresh', () => {
         writeProcess('todo_alt', PROCESSES.todo_alt);
     });
 
-    test('QES-3: one pass\'s lookups are read once', () => {
+    test('QEDS-3: one pass\'s lookups are read once', () => {
         const lookups = memoizedWorkTypeStartPorts(QUEST);
         clearProcessCache();
         const parsed = parsedBy(() => { for (let i = 0; i < 20; i++) { lookups.processes(); } });

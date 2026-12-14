@@ -314,7 +314,7 @@ describe('guideline picker: the Prompt Queue editor', () => {
         assert.equal(posted.some((m) => m.type === 'pickQueueDefaultSession'), false, 'the info line\'s other pick handler leaves it');
     });
 
-    test('AP-7b: a run without choices of its own', (t) => {
+    test('AP-7-B: a run without choices of its own', (t) => {
         const { window } = editor(t, { aspects: ASPECTS() });
         assert.equal(window.document.getElementById('runAspectLink').textContent, 'Click to select');
     });
@@ -396,7 +396,7 @@ describe('guideline picker: the todo panel', () => {
         assert.match(w.document.getElementById('qt-d-aspect-btn').title, /Answer: full/);
     });
 
-    test('AP-9b: session and workspace-file views have no picker', (t) => {
+    test('AP-9-B: session and workspace-file views have no picker', (t) => {
         const { w } = panel(t);
         w.eval("qtViewConfig.mode = 'session';");
         w.qtRenderDetail({ id: 's1', title: 'S', status: 'not-started' });

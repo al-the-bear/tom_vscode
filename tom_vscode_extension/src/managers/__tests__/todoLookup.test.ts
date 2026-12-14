@@ -3,12 +3,12 @@
  * `findTodoByIdInFile`, `readAllTodosShared`). A quest's archive can be 15 MB (tom_core's): a lookup parsed and
  * cloned every file of the quest, archives included, each time, and froze the windows.
  *
- *   TL-1 lookups of live ids parse the live file once and never touch the archive; only the item returned is cloned
- *   TL-2 an archived id: the archive parsed once, later lookups parse nothing; one item cloned per lookup
- *   TL-3 the item returned is the caller's own; a pointer entry still answers its record
- *   TL-4 a changed live file is parsed again alone; a removed todo is not found
- *   TL-5 the shared read-only list: the todos without a clone
- *   TL-6 timing guard on a synthetic 15 MB archive: after its one parse, 500 lookups take well under a second
+ *   TLKP-1 lookups of live ids parse the live file once and never touch the archive; only the item returned is cloned
+ *   TLKP-2 an archived id: the archive parsed once, later lookups parse nothing; one item cloned per lookup
+ *   TLKP-3 the item returned is the caller's own; a pointer entry still answers its record
+ *   TLKP-4 a changed live file is parsed again alone; a removed todo is not found
+ *   TLKP-5 the shared read-only list: the todos without a clone
+ *   TLKP-6 timing guard on a synthetic 15 MB archive: after its one parse, 500 lookups take well under a second
  */
 
 import { describe, test } from 'node:test';
@@ -54,7 +54,7 @@ function costOf<T>(fn: () => T): { result: T; parses: number; cloned: number } {
 }
 
 describe('finding one todo', () => {
-    test('TL-1: live ids never touch the archive', () => {
+    test('TLKP-1: live ids never touch the archive', () => {
         clearTodoFileCache();
         const first = costOf(() => findTodoById(Q, 'l1'));
         assert.equal(first.result?.title, 'Todo l1');
@@ -65,7 +65,7 @@ describe('finding one todo', () => {
         assert.equal(many.cloned, 50);
     });
 
-    test('TL-2: an archived id parses the archive once', () => {
+    test('TLKP-2: an archived id parses the archive once', () => {
         clearTodoFileCache();
         const first = costOf(() => findTodoById(Q, 'a1234'));
         assert.equal(first.result?.status, 'completed');
@@ -79,7 +79,7 @@ describe('finding one todo', () => {
         assert.equal(findTodoById(Q, 'nope'), undefined);
     });
 
-    test('TL-3: the caller\'s own item; a pointer answers its record', () => {
+    test('TLKP-3: the caller\'s own item; a pointer answers its record', () => {
         clearTodoFileCache();
         const a = findTodoById(Q, 'l1')!;
         a.title = 'changed by a caller';
@@ -91,7 +91,7 @@ describe('finding one todo', () => {
         assert.deepEqual([p.id, p.ref, p.recordQuest, p.title], ['p1', `${OTHER}/r1`, OTHER, 'Todo r1']);
     });
 
-    test('TL-4: a changed live file is parsed again alone', () => {
+    test('TLKP-4: a changed live file is parsed again alone', () => {
         clearTodoFileCache();
         findTodoById(Q, 'a1');
         writeLive('Renamed');
@@ -104,7 +104,7 @@ describe('finding one todo', () => {
         writeLive();
     });
 
-    test('TL-5: the shared list', () => {
+    test('TLKP-5: the shared list', () => {
         clearTodoFileCache();
         readAllTodos(Q);
         const shared = costOf(() => readAllTodosShared(Q, ALL_TODO_FILES));
@@ -115,7 +115,7 @@ describe('finding one todo', () => {
         assert.equal(cloned.cloned, 3, 'readAllTodos still hands out copies (of the live files only)');
     });
 
-    test('TL-6: timing guard on a 15 MB archive', () => {
+    test('TLKP-6: timing guard on a 15 MB archive', () => {
         assert.ok(fs.statSync(archive).size > 15_000_000, 'a 15 MB archive');
         clearTodoFileCache();
         findTodoById(Q, 'a0');

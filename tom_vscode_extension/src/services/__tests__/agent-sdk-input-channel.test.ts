@@ -229,7 +229,7 @@ describe('QueryInputChannel', () => {
         assert.equal(ch.closeReason, 'idle-unanswered-timeout');
     });
 
-    test('IC-5b: running after an unanswered idle cancels the grace timer', async () => {
+    test('IC-5-B: running after an unanswered idle cancels the grace timer', async () => {
         const ch = new QueryInputChannel('p', { uuid: UUID, graceMs: 20 });
         ch.observe(running);
         ch.observe(idle);

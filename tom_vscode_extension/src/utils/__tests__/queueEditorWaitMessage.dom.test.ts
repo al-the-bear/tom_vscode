@@ -202,7 +202,7 @@ describe('Prompt Queue editor — writing to a waiting turn, answering in the it
         assert.deepEqual(ofType(posted, 'openPendingQuestion'), [{ type: 'openPendingQuestion', id: 'b' }]);
     });
 
-    test('QM-4b: an ask\'s prompts in its ask panel', (t) => {
+    test('QM-4-B: an ask\'s prompts in its ask panel', (t) => {
         const ask = {
             id: 'ask_7', kind: 'question', title: 'Release', createdAt: 1,
             data: { requestId: 'ask_7', questions: ['Ship it?'], choices: [], layout: [], prompts: [{ label: 'Then publish', text: 'Publish <it>.' }] },

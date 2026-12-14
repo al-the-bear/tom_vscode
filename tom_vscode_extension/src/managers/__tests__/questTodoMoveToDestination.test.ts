@@ -119,7 +119,7 @@ describe('moveTodoToDestination', () => {
         assert.deepEqual([two.blocked_by, two.dependencies], [['g5_aa-one', 'other'], ['g5_aa-one']], 'references to moved todos follow');
     });
 
-    test('MD-5b: numbered into a group before its finalizer', () => {
+    test('MD-5-B: numbered into a group before its finalizer', () => {
         const src = seed('qm', 'todos.qm.todo.yaml', ['m1_ab-move']);
         seed('qn', 'todos.qn.todo.yaml', ['grp1_ab-a', 'grp2_ab-b', 'grp999_ab-final']);
         const r = questTodo.moveTodoToDestination(src, 'm1_ab-move', { kind: 'quest', questId: 'qn' }, 'quest: qm', new Map([['m1_ab-move', 'grp3_ab-move']]));

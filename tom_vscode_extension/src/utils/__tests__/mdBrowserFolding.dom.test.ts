@@ -16,11 +16,11 @@
  *         this process's CPU time, not wall-clock time (qrfix7: a full npm test after two installs measured
  *         3.40x on the wall clock): the sizes interleaved for three rounds, the least time of each size
  *         compared, and a ratio at the bound measured once more (the lower counts)
- *   MF-9b the rule tells linear from quadratic: on counted work, and measured — the real renderer made
+ *   MF-9-B the rule tells linear from quadratic: on counted work, and measured — the real renderer made
  *         quadratic (work per marked.parser call in proportion to the calls before it) fails the check
- *   MF-9c the check holds on a busy machine: a CPU burner on every core for the whole measurement
+ *   MF-9-C the check holds on a busy machine: a CPU burner on every core for the whole measurement
  *   MF-10 blocks are grouped into sections of 150; only a large document lays sections out lazily
- *   MF-9b also: a reading-div `start` that searches the whole remaining source (not only the paragraph) makes the
+ *   MF-9-B also: a reading-div `start` that searches the whole remaining source (not only the paragraph) makes the
  *         render of a document lexed whole quadratic and fails the check — the bound blocks.js mdbReadingBlockStart
  *         keeps (the page's small parts would also bound it)
  *   MF-12 a large document with the reading notation (a provenance div, two trace citations, a span and a records
@@ -336,7 +336,7 @@ describe('Markdown Browser folding', () => {
         assert.ok(m.ratio < LINEAR_RATIO, m.message);
     });
 
-    test('MF-9b: the ratio rule tells linear from quadratic', TIMING_TEST_LIMIT, async (t) => {
+    test('MF-9-B: the ratio rule tells linear from quadratic', TIMING_TEST_LIMIT, async (t) => {
         // Counted work: a linear render does twice the work for twice the document, a quadratic one four times.
         const work = { linear: (n: number): number => 3 * n + 40, quadratic: (n: number): number => n * n / 2 + 3 * n };
         for (const n of [2000, 4000, 12000]) {
@@ -424,7 +424,7 @@ describe('Markdown Browser folding', () => {
         w.close();
     });
 
-    test('MF-9c: the check holds on a busy machine', TIMING_TEST_LIMIT, async (t) => {
+    test('MF-9-C: the check holds on a busy machine', TIMING_TEST_LIMIT, async (t) => {
         // Other processes keep every core busy (a CPU burner per core) for the whole measurement. The render's
         // batches then wait for their turns, which wall-clock time counts (on mbp it measured anywhere from 1.7x
         // to 4.9x like this) and this process's own CPU time does not.

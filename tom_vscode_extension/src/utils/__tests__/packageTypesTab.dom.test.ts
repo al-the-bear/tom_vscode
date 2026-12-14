@@ -1,11 +1,11 @@
 /**
  * The Package guidelines tab of the Aspect Guidelines editor (07_cex6; media/aspectSectionEditor/). DOM.
  *
- *   PTT-1 the tabs switch the panes; the types grouped by language, the workspace's first, a custom nature marked;
+ *   PTYT-1 the tabs switch the panes; the types grouped by language, the workspace's first, a custom nature marked;
  *         *Show all known types* adds the types only buildkit knows
- *   PTT-2 a type's text saved with its button, its project count listing its projects, its aspect picker writing the
+ *   PTYT-2 a type's text saved with its button, its project count listing its projects, its aspect picker writing the
  *         package-types level
- *   PTT-3 the aspect form's Package-bound checkbox goes with Save
+ *   PTYT-3 the aspect form's Package-bound checkbox goes with Save
  */
 
 import test, { describe } from 'node:test';
@@ -53,7 +53,7 @@ function page(t: { after(fn: () => void): void }): { w: Win; posted: Array<Recor
 }
 
 describe('the Package guidelines tab', () => {
-    test('PTT-1: tabs, groups, all known types', (t) => {
+    test('PTYT-1: tabs, groups, all known types', (t) => {
         const { w } = page(t);
         const doc = w.document;
         assert.equal(doc.getElementById('packagesPane').hidden, true);
@@ -72,7 +72,7 @@ describe('the Package guidelines tab', () => {
         assert.equal(doc.querySelector('.pkg-row[data-type="rust"] .pkg-count').disabled, true);
     });
 
-    test('PTT-2: text, projects, aspect choices', (t) => {
+    test('PTYT-2: text, projects, aspect choices', (t) => {
         const { w, posted } = page(t);
         const doc = w.document;
         doc.getElementById('tabPackages').click();
@@ -96,7 +96,7 @@ describe('the Package guidelines tab', () => {
         assert.match(doc.querySelector('.pkg-row[data-type="dart"] .pkg-aspects').textContent, /dart: packages/);
     });
 
-    test('PTT-3: the Package-bound checkbox', (t) => {
+    test('PTYT-3: the Package-bound checkbox', (t) => {
         const { w, posted } = page(t);
         const box = w.document.getElementById('secPackageBound');
         assert.equal(box.checked, true);

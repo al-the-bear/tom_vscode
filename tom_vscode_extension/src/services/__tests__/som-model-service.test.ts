@@ -15,7 +15,7 @@
  *   SM-6  GUARD: runtime and facade versions agree, and the meta's model
  *         version is the facade's — a half-rebuilt pair is red here
  *   SM-7  the Meridian sample round-trips byte for byte through the YAML codec
- *         with its own stamp; SM-7b the same with a review pass
+ *         with its own stamp; SM-7-B the same with a review pass
  *   SM-8  the packages resolve inside this extension, not into ai_build
  *   SM-9  the SOM editing classes construct (SpecDocument, SpecEditor)
  */
@@ -89,12 +89,12 @@ describe('SomModelService', () => {
         assert.equal(roundTrip(text), text);
     });
 
-    test('SM-7c: an explicit empty review pass survives the round trip', () => {
+    test('SM-7-C: an explicit empty review pass survives the round trip', () => {
         const text = `${fs.readFileSync(MERIDIAN, 'utf8')}review: {}\n`;
         assert.equal(roundTrip(text), text);
     });
 
-    test('SM-7b: a review pass survives the round trip', () => {
+    test('SM-7-B: a review pass survives the round trip', () => {
         const text = `${fs.readFileSync(MERIDIAN, 'utf8')}review:\n  "SBP/content":\n    comment: |2-\n      Checked against the programme charter.\n    reviewed: true\n`;
         assert.equal(roundTrip(text), text);
     });

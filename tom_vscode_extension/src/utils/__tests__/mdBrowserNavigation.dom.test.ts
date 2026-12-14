@@ -91,7 +91,7 @@ describe('Markdown Browser links, navigation and search', () => {
         assert.notEqual(heading.style.backgroundColor, '', 'the CRIT under A, not the one under STKG, is flashed');
     });
 
-    test('MN-1b: a single section id of more than four letters', () => {
+    test('MN-1-B: a single section id of more than four letters', () => {
         const { w } = setup();
         show(w, transformMarkdown([
             '# <!--[SBP]--> Blueprint',

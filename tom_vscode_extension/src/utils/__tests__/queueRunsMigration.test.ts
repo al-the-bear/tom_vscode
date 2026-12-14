@@ -2,10 +2,10 @@
  * The format version 15 step (src/utils/queueRunsMigration.ts): each quest's queue settings keep only its own runs,
  * in a sandbox `_ai`.
  *
- *   QR-1 what a quest's own runs are: the standard runs, the lanes of its todos' processes (not an archived file's, not
+ *   QRMI-1 what a quest's own runs are: the standard runs, the lanes of its todos' processes (not an archived file's, not
  *        a `filed_by` run), its sessions of any host (`<session>@<run>`), its run state files (live and migrated), its
  *        queue items on this machine (not another quest's)
- *   QR-2 the step: the runs another quest copied into an entry leave it, the quest's own stay with their settings; the
+ *   QRMI-2 the step: the runs another quest copied into an entry leave it, the quest's own stay with their settings; the
  *        old shared `runs:` goes to the quests that use each run (a quest with an entry keeps it) and is removed; the
  *        start values stay; a dry run writes nothing; a second run changes nothing; no file, nothing
  */
@@ -46,13 +46,13 @@ function fixture(settings: Record<string, unknown>): string {
 const run = (s: string): Record<string, unknown> => ({ 'auto-send-enabled': false, 'default-role': s });
 
 describe('format version 15: each quest\'s own queue runs', () => {
-    test('QR-1: a quest\'s own runs', () => {
+    test('QRMI-1: a quest\'s own runs', () => {
         const root = fixture({});
         assert.deepEqual([...questOwnRuns(root, 'alpha')].sort(), ['build', 'default', 'old', 'planning', 'quest-keeper', 'quest-master', 'review']);
         assert.deepEqual([...questOwnRuns(root, 'beta')].sort(), ['default', 'night', 'planning', 'quest-keeper', 'quest-master']);
     });
 
-    test('QR-2: the copies leave, the own runs stay, the shared list is split', () => {
+    test('QRMI-2: the copies leave, the own runs stay, the shared list is split', () => {
         const copied = { default: run('d'), build: run('b'), review: run('r'), night: run('n'), stranger: run('s') };
         const root = fixture({
             'auto-start-enabled': true,

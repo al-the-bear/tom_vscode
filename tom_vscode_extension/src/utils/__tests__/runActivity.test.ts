@@ -105,7 +105,7 @@ describe('interrupted and paused between iterations', () => {
 });
 
 describe('the RUNS view', () => {
-    test('RUAC-6: windows grouped, gone ones shown then dropped', () => {
+    test('RUAC-8: windows grouped, gone ones shown then dropped', () => {
         const now = 100 * 60_000;
         const beat = (agoMs: number) => new Date(now - agoMs).toISOString();
         const runs = [{ run: 'default', state: 'idle' as const, pending: 0 }];

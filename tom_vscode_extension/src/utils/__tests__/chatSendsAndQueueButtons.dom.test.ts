@@ -215,7 +215,7 @@ describe('chat sends and the queue buttons', () => {
         assert.equal(m.slot, 1);
     });
 
-    test('CB-6b: Queue on top', () => {
+    test('CB-6-B: Queue on top', () => {
         const { w, posted } = chatPanel();
         const doc = w.document;
         const top = doc.querySelector('[data-action="addToQueueTop"][data-id="anthropic"]');
