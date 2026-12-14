@@ -17,11 +17,29 @@
 
 import * as YAML from 'yaml';
 
+/** A todo file's entries, parsed (the `todos` list), or why it does not parse. */
+export type TodoFileEntries = { entries: ReadonlyArray<Record<string, unknown>> } | { error: string };
+
 /** Where the resolver reads the todo files. */
 export interface TodoSource {
     quests(): string[];
     todoFileNames(quest: string): string[];
     readTodoFile(quest: string, fileName: string): string | undefined;
+    /**
+     * The file's entries already parsed (todolookup2): a source that keeps them — the live one, per unchanged file —
+     * spares every resolver the parse. Undefined when the file cannot be read. The entries are shared: read-only.
+     */
+    todoEntries?(quest: string, fileName: string): TodoFileEntries | undefined;
+}
+
+/** A todo file's text parsed into its entries (the `todos` list's mappings with an `id`), or why it does not parse. */
+export function parseTodoFileEntries(text: string): TodoFileEntries {
+    let data: unknown;
+    try { data = YAML.parse(text); } catch (e) { return { error: (e as Error).message }; }
+    const todos = data && typeof data === 'object' ? (data as { todos?: unknown }).todos : undefined;
+    const entries = (Array.isArray(todos) ? todos : [])
+        .filter((raw): raw is Record<string, unknown> => !!raw && typeof raw === 'object' && (raw as { id?: unknown }).id !== undefined);
+    return { entries };
 }
 
 /** A source over texts in memory: quest → file name → text. */
@@ -108,6 +126,13 @@ export class TodoResolver {
 
     constructor(private readonly source: TodoSource) {}
 
+    /** A file's entries: the source's pre-parsed ones when it keeps them, else its text parsed. */
+    private entriesOf(quest: string, name: string): TodoFileEntries | undefined {
+        if (this.source.todoEntries) { return this.source.todoEntries(quest, name); }
+        const text = this.source.readTodoFile(quest, name);
+        return text === undefined ? undefined : parseTodoFileEntries(text);
+    }
+
     private questIndex(quest: string): { byId: Map<string, LocatedTodo>; errors: TodoFinding[] } {
         let idx = this.index.get(quest);
         if (idx) { return idx; }
@@ -116,20 +141,17 @@ export class TodoResolver {
         for (const name of this.source.todoFileNames(quest)) {
             const sibling = todoFileSibling(name);
             if (!sibling) { continue; }
-            const text = this.source.readTodoFile(quest, name);
-            if (text === undefined) {
+            const read = this.entriesOf(quest, name);
+            if (!read) {
                 idx.errors.push({ code: 'invalidEntry', todo: `${quest}/${name}`, message: 'cannot be read' });
                 continue;
             }
-            let data: unknown;
-            try { data = YAML.parse(text); } catch (e) {
-                idx.errors.push({ code: 'invalidEntry', todo: `${quest}/${name}`, message: (e as Error).message });
+            if ('error' in read) {
+                idx.errors.push({ code: 'invalidEntry', todo: `${quest}/${name}`, message: read.error });
                 continue;
             }
-            const todos = data && typeof data === 'object' ? (data as { todos?: unknown }).todos : undefined;
-            for (const raw of Array.isArray(todos) ? todos : []) {
-                if (!raw || typeof raw !== 'object' || (raw as { id?: unknown }).id === undefined) { continue; }
-                const located: LocatedTodo = { quest, fileName: name, sibling, entry: raw as Record<string, unknown> };
+            for (const raw of read.entries) {
+                const located: LocatedTodo = { quest, fileName: name, sibling, entry: raw };
                 const id = String(located.entry.id);
                 const current = idx.byId.get(id);
                 if (!current || SIBLING_ORDER.indexOf(sibling) < SIBLING_ORDER.indexOf(current.sibling)) {
