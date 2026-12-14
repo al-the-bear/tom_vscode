@@ -69,6 +69,8 @@ export interface ProcessTodoRecord extends ProcessItemTodo {
     entries: TodoProcessEntry[];
     /** A review todo: its prompts run in the reviewer's fresh session. */
     review?: boolean;
+    /** The todo's own `review` setting as written (`review`, `no_review`, `default`): a wrapper takes it over (08_cex14). */
+    reviewFlag?: string;
     /** Why it may not run now (an unmet blocker); absent: not blocked. */
     blockedReason?: string;
     title?: string;

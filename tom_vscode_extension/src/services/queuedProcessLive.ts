@@ -96,6 +96,7 @@ function recordOf(quest: string, id: string): ProcessTodoRecord | undefined {
         ...(t.issue ? { issue: true } : {}),
         entries: [...(t.processes ?? [])],
         ...(/_review$|-review$/.test(t.id) || (t.tags ?? []).includes('review') ? { review: true } : {}),
+        ...(typeof (t as { review?: unknown }).review === 'string' ? { reviewFlag: (t as { review?: string }).review } : {}),
         ...(t.title ? { title: t.title } : {}),
         ...(Array.isArray(t.comprised_of) ? { comprisedOf: [...t.comprised_of] } : {}),
         ...(t.generated === true ? { generated: true } : {}),

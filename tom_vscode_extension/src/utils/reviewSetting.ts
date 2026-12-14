@@ -7,7 +7,9 @@
  *   group, the release todo in the chain, a running process (its `settings.review`, applied at its run's level while
  *   its item runs), the run (`runs.<run>.review`), the quest (`review.setting` in its configuration layer), the
  *   workspace (`review.setting`). The most specific value that is not `default` wins; none: the built-in — the groups
- *   of a release todo are reviewed, other work not, and a generated wrapper never (DP-1102). It is resolved when the
+ *   of a release todo are reviewed, other work not, and a generated wrapper not (DP-1102) — only by default: a wrapper
+ *   takes over its todo's own `review` / `no_review` (08_cex14, utils/pseudoWrappers.ts), and a process, run, quest or
+ *   workspace value applies to it like to any group. It is resolved when the
  *   group's work starts, never copied.
  * - **The review todo** ({@link planReviewTodo}): one per round, the group's last member (before a merge todo),
  *   numbered after the group's last member so a prefix walk reaches it last, marked `review_round: <n>` and tagged

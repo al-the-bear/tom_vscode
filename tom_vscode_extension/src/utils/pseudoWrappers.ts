@@ -4,9 +4,13 @@
  *
  * - **The only wrapper.** When a single todo is queued and the process item's process works on a group (input
  *   `group`), the item files, before its first prompt, a group todo around the todo — in the todo's quest and file,
- *   with the id `auto_<date code>-<todo id>` (`-2`, `-3`, … when taken), `generated: true`, not reviewed by default
- *   (`review: no_review`) — and runs the process on it. A todo already in a group is wrapped for this run only; its
- *   real group stays as it is.
+ *   with the id `auto_<date code>-<todo id>` (`-2`, `-3`, … when taken), `generated: true` — and runs the process on
+ *   it. A todo already in a group is wrapped for this run only; its real group stays as it is.
+ * - **Its review setting** (08_cex14, design CD-6 (a)): the wrapper takes over the wrapped todo's own `review` when it
+ *   is `review` or `no_review`; otherwise it has none (`default`), so the process, run, quest and workspace levels
+ *   decide (utils/reviewSetting.ts). With none of them set the built-in default keeps a generated wrapper unreviewed.
+ *   When the setting resolves to on, the loop's `ensureReviewTodo` adds the built-in review todo to the wrapper as its
+ *   last member, as for any group.
  * - **No release todo is ever generated**: a release todo and its release phase todos are filed only by the
  *   release-todo tools (tomAi_createReleaseTodo). A group or a todo queued with a release-todo process is refused.
  * - **A group queued directly** runs by its own work type, without a wrapper.
@@ -29,6 +33,8 @@ export { releaseTodoRefusal };
 export interface WrapperTodo extends ProcessItemTodo {
     quest: string;
     title?: string;
+    /** The todo's own `review` setting as written (`review`, `no_review`, `default`), if any. */
+    reviewFlag?: string;
 }
 
 /** The wrapper's record, as the todo writers file it. */
@@ -39,7 +45,8 @@ export interface WrapperRecord {
     status: 'group';
     comprised_of: string[];
     generated: true;
-    review: 'no_review';
+    /** The wrapped todo's own `review` / `no_review`; absent: `default`, the levels above decide. */
+    review?: 'review' | 'no_review';
 }
 
 export type WrapperPlan =
@@ -82,7 +89,7 @@ export function planWrapper(def: ProcessDefinition, todo: WrapperTodo, prefix: s
             status: 'group',
             comprised_of: [todo.id],
             generated: true,
-            review: 'no_review',
+            ...(todo.reviewFlag === 'review' || todo.reviewFlag === 'no_review' ? { review: todo.reviewFlag } : {}),
         },
     };
 }

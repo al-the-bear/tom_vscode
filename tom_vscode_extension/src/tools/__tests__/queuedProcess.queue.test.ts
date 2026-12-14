@@ -37,6 +37,8 @@
  *         dropped from an item that ended
  *   QPW-5 a todo already in a group is wrapped for the run only, its group unchanged; a todo completed before the
  *         start ends the item without prompts and without a wrapper
+ *   QPW-6 the wrapper takes over the todo's review flag (08_cex14): `review: review` gets the built-in review todo as
+ *         the wrapper's last member, walked last; a todo without a flag (no run or quest setting) gets none
  */
 
 import test, { after, describe } from 'node:test';
@@ -403,7 +405,7 @@ describe('the process item', () => {
         assert.deepEqual(turns.map((t) => /(One|Two) for (t\d)/.exec(t)!.slice(1).join(' ')), ['One t1', 'Two t1']);
         assert.match(wrapperAtFirst.id, /^auto_[a-zäñößü]{4}-t1$/, 'filed before the first prompt');
         assert.deepEqual([wrapperAtFirst.status, wrapperAtFirst.comprised_of, wrapperAtFirst.generated, wrapperAtFirst.review, wrapperAtFirst._sourceFile],
-            ['group', ['t1'], true, 'no_review', `todos.${QUEST}.todo.yaml`]);
+            ['group', ['t1'], true, undefined, `todos.${QUEST}.todo.yaml`], 'no review flag: the levels above decide (08_cex14)');
         assert.deepEqual(live(item).process, { id: 'group_main', todo: `${QUEST}/${wrapperAtFirst.id}`, wraps: `${QUEST}/t1` });
         const entry = entryOf(wrapperAtFirst.id, 'group_main');
         assert.deepEqual(entry.variables, { 'todogroup-pseudo': 'true', 'todogroup-todo-count': '1' });
@@ -466,6 +468,30 @@ describe('the process item', () => {
         queue().remove(later.id);
         assert.equal(findTodoById(QUEST, w2.id)!.status, 'cancelled', 'the wrapper is cancelled');
         assert.ok(findTodoById(QUEST, 't2'), 'the member stays');
+    });
+
+    test('QPW-6: the wrapper takes over the todo\'s review flag', async () => {
+        // `review: review` on the todo: the wrapper is reviewed, its loop gets the built-in review todo as its last member.
+        reset();
+        writeTodos([{ id: 't1', title: 'Todo one', status: 'not-started', review: 'review' }]);
+        script = (text) => { const id = /Two for (\S+)\./.exec(text)?.[1]; if (id) { updateTodo(QUEST, id, { status: 'completed' } as never); } return 'ok'; };
+        await processItem('t1', 'group_main');
+        await runLane(1500);
+        const reviewed = wrapperOf('t1');
+        assert.equal(reviewed.review, 'review', 'the todo\'s flag taken over');
+        assert.equal(reviewed.comprised_of.length, 2, JSON.stringify(reviewed.comprised_of));
+        assert.equal(reviewed.comprised_of[0], 't1');
+        const reviewTodo = findTodoById(QUEST, reviewed.comprised_of[1]);
+        assert.ok(reviewTodo && /review/.test(String(reviewTodo.id)), 'the built-in review todo, last');
+        assert.ok(turns.some((t) => t.includes(String(reviewTodo!.id))), 'the loop walked it');
+        // No flag, nothing set in the run or the quest: no review todo.
+        reset();
+        writeTodos([{ id: 't2', title: 'Todo two', status: 'not-started' }]);
+        await processItem('t2', 'group_main');
+        await runLane(900);
+        const plain = wrapperOf('t2');
+        assert.equal(plain.review, undefined);
+        assert.deepEqual(plain.comprised_of, ['t2'], 'no review todo added');
     });
 
     test('QPW-5: a todo already in a group; a todo completed before the start', async () => {

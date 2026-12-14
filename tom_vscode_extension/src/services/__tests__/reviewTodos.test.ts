@@ -9,6 +9,9 @@
  *   RVT-3 ensureReviewTodo: added once, last before a merge todo; a generated wrapper not reviewed; a hold member (a
  *         group of another quest in the release) not reviewed by the owner, reviewed by its own quest
  *   RVT-4 the loop asks for the review todo when it enters a group, before it reads the group's walk order, once
+ *   RVT-5 a generated wrapper takes over its todo's review flag (08_cex14, utils/pseudoWrappers.ts): on with the todo's
+ *         `review` (the built-in review todo added as the wrapper's last member), on with the run's `review`, off with
+ *         nothing set and with the todo's `no_review`
  */
 
 import test, { describe } from 'node:test';
@@ -20,6 +23,7 @@ import { QueuedProcessService, type ProcessTodoRecord } from '../queuedProcessSe
 import { selectProcess, validateProcessDefinition, type ProcessDefinition, type ProcessState } from '../../utils/processDefinition';
 import { positionToYaml } from '../../utils/processStateYaml';
 import { positionKey } from '../../utils/queuedProcessRunner';
+import { planWrapper } from '../../utils/pseudoWrappers';
 
 type Rec = Record<string, unknown> & { id: string };
 
@@ -140,5 +144,38 @@ describe('the review todo', () => {
         events.length = 0;
         loopInput(item, 'q', [level], { status: 'running', prompts: 0, levels: [], loops: { [positionKey(level)]: { finished: {}, iterations: 1 } } });
         assert.deepEqual(events, ['order q/g'], 'a loop already under way does not ask again');
+    });
+
+    test('RVT-5: a generated wrapper takes over its todo\'s review flag', () => {
+        const groupMain = { id: 'group_main', categories: ['todo-execution'], input: { kind: 'group' }, phases: [{ id: 'a', steps: [{ id: 'todos', loop: { over: 'todos', process: 'todo_main' } }] }] } as unknown as ProcessDefinition;
+        /** The quest with `solo` (its own `review` flag, if any) wrapped as planWrapper files it. */
+        const wrapped = (flag?: string): { todos: Record<string, Rec[]>; wrapper: string } => {
+            const solo: Rec = { id: 'solo', status: 'not-started', ...(flag ? { review: flag } : {}) };
+            const plan = planWrapper(groupMain, { quest: 'q', id: 'solo', status: 'not-started', ...(flag ? { reviewFlag: flag } : {}) }, 'alll');
+            assert.equal(plan.kind, 'wrap');
+            const wrapper = (plan as Extract<typeof plan, { kind: 'wrap' }>).wrapper;
+            return { todos: { q: [{ ...wrapper } as unknown as Rec, solo] }, wrapper: wrapper.id };
+        };
+        // The todo's own `review`: on, and the review todo becomes the wrapper's last member.
+        const own = wrapped('review');
+        const r = ports(own.todos);
+        assert.deepEqual(resolveReviewFor(r.p, 'q', own.wrapper, 'r1'), { review: true, source: 'group' });
+        const added = ensureReviewTodo(r.p, 'q', own.wrapper, 'r1');
+        assert.equal(added.action, 'add');
+        const members = r.store.get('q')!.get(own.wrapper)!.comprised_of as string[];
+        assert.equal(members.length, 2);
+        assert.equal(members[0], 'solo');
+        assert.match(members[1], /review/, 'the built-in review todo, last');
+        // The run's `review` applies to a wrapper without a flag.
+        const plain = wrapped();
+        assert.deepEqual(resolveReviewFor(ports(plain.todos, { run: 'review' }).p, 'q', plain.wrapper, 'r1'), { review: true, source: 'run' });
+        // Nothing set: the built-in default keeps a generated wrapper unreviewed; no review todo.
+        const none = ports(plain.todos);
+        assert.deepEqual(resolveReviewFor(none.p, 'q', plain.wrapper, 'r1'), { review: false, source: 'built-in' });
+        assert.equal(ensureReviewTodo(none.p, 'q', plain.wrapper, 'r1').action, 'none');
+        assert.equal(none.created.length, 0);
+        // The todo's own `no_review` wins over a run that reviews.
+        const off = wrapped('no_review');
+        assert.deepEqual(resolveReviewFor(ports(off.todos, { run: 'review' }).p, 'q', off.wrapper, 'r1'), { review: false, source: 'group' });
     });
 });

@@ -17,8 +17,9 @@
  *        reset aborts; several processes need `process`
  *   PI-9 the wrapper plan (04_cex6): a single todo with a group process is wrapped (`auto_<code>-<id>`, `-2` when
  *        taken), a done todo finishes, a group or a todo process needs none, a release-todo process on a group or a
- *        todo is refused; its end; `todogroup-pseudo` / `todogroup-todo-count` for conditions and placeholders; a
- *        completed wrapper is archived with its member
+ *        todo is refused; the wrapper takes over the todo's `review` / `no_review` and has none otherwise (08_cex14);
+ *        its end; `todogroup-pseudo` / `todogroup-todo-count` for conditions and placeholders; a completed wrapper is
+ *        archived with its member
  *   PI-8 the run rows (RUNS, tomAi_getQuestWindowStatus): a lane's process item with its process, todo, position and
  *        hold; a hold for the user is waiting for user, run-busy waiting for event
  */
@@ -262,7 +263,11 @@ describe('the process item', () => {
         const plan = planWrapper(GROUP_MAIN, t, 'akbc');
         assert.equal(plan.kind, 'wrap');
         if (plan.kind !== 'wrap') { return; }
-        assert.deepEqual({ ...plan.wrapper, description: '' }, { id: 'auto_akbc-t1', title: 'One (group around t1)', description: '', status: 'group', comprised_of: ['t1'], generated: true, review: 'no_review' });
+        assert.deepEqual({ ...plan.wrapper, description: '' }, { id: 'auto_akbc-t1', title: 'One (group around t1)', description: '', status: 'group', comprised_of: ['t1'], generated: true },
+            'no review flag on the todo: the wrapper has none either (default)');
+        // The todo's own review flag is taken over (08_cex14); `default` or anything else is left out.
+        const reviewOf = (flag: string): unknown => { const p = planWrapper(GROUP_MAIN, { ...t, reviewFlag: flag }, 'akbc'); return p.kind === 'wrap' ? p.wrapper.review : 'no wrap'; };
+        assert.deepEqual([reviewOf('review'), reviewOf('no_review'), reviewOf('default'), reviewOf('yes')], ['review', 'no_review', undefined, undefined]);
         assert.equal(wrapperId('akbc', 't1', (id) => id === 'auto_akbc-t1' || id === 'auto_akbc-t1-2'), 'auto_akbc-t1-3', 'a taken id is numbered on');
         assert.deepEqual(planWrapper(GROUP_MAIN, { ...t, status: 'completed' }, 'akbc'), { kind: 'finished', reason: 'q/t1 is completed already: nothing to run' });
         assert.deepEqual(planWrapper(GROUP_MAIN, { quest: 'q', id: 'g', status: 'group' }, 'akbc'), { kind: 'none' }, 'a group runs directly');
