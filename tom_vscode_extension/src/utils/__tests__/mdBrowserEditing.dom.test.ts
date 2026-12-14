@@ -62,6 +62,10 @@
  *         change shows the change and its outcome as a label; both count as inline comments
  *   MD-26 form tables (05b_rdv1): a form table edited and saved is patched in place and stays a form table
  *         (compact, no comment button); a section table's rows keep their anchors after the patch
+ *   MD-27 attributed marks (mdbmark1): a mark with an attribution token (`{@alice}`, `{@bob <time>}`, the change
+ *         time a runtime change comment carries) is accepted, rejected, removed, commented and its comment edited —
+ *         the page posts the mark without its token, the host (review-marks.ts reviewMarkEdit) finds it and writes
+ *         the decision; among two identical marks the occurrence picks the one meant
  */
 
 import test, { describe } from 'node:test';
@@ -69,6 +73,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { JSDOM } from 'jsdom';
+import { reviewMarkEdit } from '../../services/review-marks.js';
 
 const ROOT = join(__dirname, '..', '..', '..');
 const asset = (file: string): string => readFileSync(join(ROOT, 'media', 'markdownBrowser', file), 'utf-8');
@@ -887,5 +892,65 @@ describe('Markdown Browser editing', () => {
         send(window, { type: 'editResult', editId: lastEdit(posted).editId, ok: true });
         const row = window.document.getElementById('KEATT-REFE-REF');
         assert.ok(row && row.textContent.includes('user') && row.classList.contains('mdb-id-row'), 'the patched row is anchored');
+    });
+    test('MBE-27: attributed marks, decided through the page and the host', () => {
+        const T = '2026-11-05T10:00+01:00';
+        const doc = ['# Notes', '',
+            `Users {++ must ++}{@alice} log in {-- twice --}{@bob ${T}} with {~~ a password ~> a key ~~}{@carol} {++ must ++}{@dave}.`, '',
+            `Orders {== are archived ==}{>> how long? <<}{@bob ${T}} nightly{>> check <<}{@erin}.`, '',
+            `Expire after {~~ 30 ~> 15 ~~}{@alice}{>> [~~ 30 ~> 15 ~~] why shorter? <<}{@${T}} minutes.`].join('\n');
+        const { window, posted } = setup();
+        send(window, content(doc));
+        window.document.getElementById('editModeBtn').click();
+        const last = (): Win => [...posted].reverse().find((m) => m.type === 'reviewMark');
+        /** What the host writes for the page's last reviewMark: the block decided by the runtime. */
+        const host = (): string => {
+            const m = last();
+            const r = reviewMarkEdit(doc, { startLine: m.startLine, endLine: m.endLine, expected: m.expected, markup: m.markup, occurrence: m.occurrence, decision: m.decision, text: m.text });
+            assert.equal(r.ok, true, `${m.decision} ${m.markup}: ${JSON.stringify(r)}`);
+            return r.ok ? r.text.split('\n')[m.startLine] : '';
+        };
+        const changes = $(window, '.mdb-rm[data-kind="change"]');
+        assert.deepEqual(changes.map((c) => [c.dataset.raw, c.dataset.authors]), [
+            ['{++ must ++}', 'alice'], ['{-- twice --}', 'bob'], ['{~~ a password ~> a key ~~}', 'carol'], ['{++ must ++}', 'dave'], ['{~~ 30 ~> 15 ~~}', 'alice'],
+        ]);
+        // Accept and reject, each kind of change; the second `{++ must ++}` is the one its occurrence names.
+        changes[0].querySelector('.mdb-rm-accept').click();
+        assert.equal(host(), `Users must log in {-- twice --}{@bob ${T}} with {~~ a password ~> a key ~~}{@carol} {++ must ++}{@dave}.`);
+        changes[1].querySelector('.mdb-rm-reject').click();
+        assert.match(host(), /^Users \{\+\+ must \+\+\}\{@alice\} log in twice with/);
+        changes[2].querySelector('.mdb-rm-accept').click();
+        assert.match(host(), / with a key \{\+\+ must \+\+\}\{@dave\}\.$/);
+        changes[3].querySelector('.mdb-rm-reject').click();
+        assert.equal(last().occurrence, 1);
+        assert.equal(host(), `Users {++ must ++}{@alice} log in {-- twice --}{@bob ${T}} with {~~ a password ~> a key ~~}{@carol}.`);
+        // Remove: a commented highlight and a lone comment, both attributed.
+        const notes = $(window, '.mdb-rm[data-kind="note"]');
+        notes[0].querySelector('.mdb-rm-remove').click();
+        assert.equal(host(), 'Orders are archived nightly{>> check <<}{@erin}.');
+        notes[1].querySelector('.mdb-rm-remove').click();
+        assert.equal(host(), `Orders {== are archived ==}{>> how long? <<}{@bob ${T}} nightly.`);
+        // Comment an attributed change: the runtime writes the change comment after its token.
+        changes[0].querySelector('.mdb-rm-comment').click();
+        $(window, '.mdb-editor textarea')[0].value = 'why must?';
+        $(window, '.mdb-editor-btn')[0].click();
+        assert.deepEqual([last().markup, last().decision, last().text], ['{++ must ++}', 'comment', 'why must?']);
+        assert.match(host(), /^Users \{\+\+ must \+\+\}\{@alice\}\{>> \[\+\+ must \+\+\] why must\? <<\}\{@[0-9T:+-]+\} log in/);
+        send(window, { type: 'actionDone' });
+        // Edit the comments: a change comment with its change time, and a highlight's attributed one.
+        const changeComment = changes[4].querySelector('.mdb-rm[data-kind="note"]');
+        changeComment.querySelector('.mdb-rm-edit').click();
+        $(window, '.mdb-editor textarea')[0].value = 'because of the audit';
+        $(window, '.mdb-editor-btn')[0].click();
+        assert.match(host(), /^Expire after \{~~ 30 ~> 15 ~~\}\{@alice\}\{>> \[~~ 30 ~> 15 ~~\] because of the audit <<\}\{@[0-9T:+-]+\} minutes\.$/);
+        send(window, { type: 'actionDone' });
+        notes[0].querySelector('.mdb-rm-edit').click();
+        $(window, '.mdb-editor textarea')[0].value = 'seven years';
+        $(window, '.mdb-editor-btn')[0].click();
+        assert.equal(last().decision, 'edit');
+        assert.match(host(), /^Orders \{== are archived ==\}\{>> seven years <<\}\{@bob [0-9T:+-]+\} nightly/);
+        // Changes taken back by their changes' own comment: accepting the commented change keeps its comment.
+        changes[4].querySelector('.mdb-rm-accept').click();
+        assert.match(host(), /^Expire after 15\{>> \[~~ 30 ~> 15 ~~ \| accepted\] why shorter\? <<\}/);
     });
 });

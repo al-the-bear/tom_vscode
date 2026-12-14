@@ -30,6 +30,22 @@ const CHANGE_KINDS = new Set<string>(['insertion', 'deletion', 'substitution']);
  */
 const isReviewChange = (m: { markKind: string; releaseChange: boolean }): boolean => CHANGE_KINDS.has(m.markKind) && !m.releaseChange;
 
+/**
+ * A mark's identity as the Markdown Browser names it: its markup without the tokens after it — the attribution token
+ * `{@…}` (SOM §11.9.8, written by every member, agent and runtime change comment) and the change-item token `{#…}`.
+ * The runtime's `markup` carries them; the page posts the mark alone (its `data-raw`), and counts its `occurrence` among
+ * the marks of the block with the same identity — the runtime's list order, so both count alike.
+ */
+export function markIdentity(markup: string): string {
+    return markup.replace(/(?:\{[@#][^{}]*\})+$/, '');
+}
+
+/** The marks of `notes` whose identity is `markup`'s, in document order. */
+function marksNamed(notes: SpecReviewAnnotations, markup: string): ReturnType<SpecReviewAnnotations['listMarks']> {
+    const id = markIdentity(markup);
+    return notes.listMarks().filter((m) => markIdentity(m.markup) === id);
+}
+
 /** The refusal of a release change mark. */
 const RELEASE_CHANGE_REFUSAL = 'This is a release change mark (it names the change items it belongs to): it records what the release changed and is not accepted or rejected.';
 
@@ -43,7 +59,7 @@ export type MarkDecisionResult = { ok: true; text: string } | { ok: false; reaso
 
 /**
  * `text` with one mark decided: the `occurrence`-th (0-based) mark whose markup
- * is `markup`. `accept` takes a change (and removes a highlight or a comment,
+ * is `markup`, its tokens aside ({@link markIdentity}). `accept` takes a change (and removes a highlight or a comment,
  * keeping the text it was on); `reject` undoes a change. A release change mark is refused.
  */
 export function decideMark(
@@ -51,7 +67,7 @@ export function decideMark(
     mark: { markup: string; occurrence: number; decision: 'accept' | 'reject' },
 ): MarkDecisionResult {
     const { doc, notes } = scratch(text);
-    const same = notes.listMarks().filter((m) => m.markup === mark.markup);
+    const same = marksNamed(notes, mark.markup);
     const entry = same[mark.occurrence];
     if (!entry) {
         return { ok: false, reason: `The mark ${mark.markup} is not in the text (any more). Reload the document.` };
@@ -65,7 +81,7 @@ export function decideMark(
 /**
  * `text` with a comment written through the runtime (SOM §11.9.3): `comment`
  * puts a change comment, quoting the change, right after the
- * `occurrence`-th change mark whose markup is `markup` (`commentChange`);
+ * `occurrence`-th change mark whose markup is `markup`, its tokens aside (`commentChange`);
  * `edit` replaces the comment of a comment mark, a change comment (its quote
  * kept) or a commented highlight (`editMarkComment`). The runtime refuses an
  * empty text, one holding a mark delimiter or a blank line, a change that has
@@ -77,7 +93,7 @@ export function commentMark(
     mark: { markup: string; occurrence: number; op: 'comment' | 'edit'; comment: string },
 ): MarkDecisionResult {
     const { doc, notes } = scratch(text);
-    const entry = notes.listMarks().filter((m) => m.markup === mark.markup)[mark.occurrence];
+    const entry = marksNamed(notes, mark.markup)[mark.occurrence];
     if (!entry) {
         return { ok: false, reason: `The mark ${mark.markup} is not in the text (any more). Reload the document.` };
     }
@@ -234,7 +250,7 @@ function scratchOf(text: string): SpecDocument {
  */
 export function decideMarkInRelease(text: string, mark: { markup: string; occurrence: number; decision: 'accept' | 'reject' }, writerFor: ReleaseWriterFor): MarkDecisionResult {
     const doc = scratchOf(text);
-    const entry = new SpecReviewAnnotations(doc).listMarks().filter((m) => m.markup === mark.markup)[mark.occurrence];
+    const entry = marksNamed(new SpecReviewAnnotations(doc), mark.markup)[mark.occurrence];
     if (!entry) { return { ok: false, reason: `The mark ${mark.markup} is not in the text (any more). Reload the document.` }; }
     if (entry.releaseChange) { return { ok: false, reason: RELEASE_CHANGE_REFUSAL }; }
     if (mark.decision === 'reject' || !CHANGE_KINDS.has(entry.markKind)) { return decideMark(text, mark); }

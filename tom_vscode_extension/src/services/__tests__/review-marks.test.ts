@@ -19,12 +19,15 @@
  *        the time of the edit; a mark without a comment is refused
  *   RM-9 deciding a commented change keeps its comment and records the outcome in the quote; accept all
  *        leaves change comments; `comment` / `edit` in a file go through the same line check
+ *   RM-10 attributed marks (mdbmark1): a mark is named by its markup without its attribution and change-item
+ *        tokens (markIdentity), as the MD Browser posts it — accepted, rejected, removed, commented and its comment
+ *        edited; the occurrence counts the marks of that identity; the runtime's full markup names it too
  */
 
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { commentMark, decideAllChanges, decideMark, reviewMarkEdit } from '../review-marks.js';
+import { commentMark, decideAllChanges, decideMark, markIdentity, reviewMarkEdit } from '../review-marks.js';
 import { withoutChangeTimes } from '../../tools/__tests__/_reviewTimes.js';
 
 const TEXT = 'The system {++ must ++}{-- should --} keep {~~ two ~> three ~~} copies. '
@@ -131,5 +134,37 @@ describe('review marks', () => {
         assert.equal(withoutChangeTimes(edited.ok ? edited.text : '', since), '# T\n\nExpire after {~~ 30 ~> 15 ~~}{>> [~~ 30 ~> 15 ~~] why? <<}{@<time>} minutes.\n');
         const stale = reviewMarkEdit(file, { startLine: 2, endLine: 3, expected: 'something else', markup: '{~~ 30 ~> 15 ~~}', occurrence: 0, decision: 'comment', text: 'why?' });
         assert.equal(stale.ok, false);
+    });
+    test('REMA-10: attributed marks', () => {
+        const T = '2026-11-05T10:00+01:00';
+        assert.equal(markIdentity('{++ x ++}{@alice}'), '{++ x ++}');
+        assert.equal(markIdentity(`{== y ==}{>> z <<}{@bob ${T}}`), '{== y ==}{>> z <<}');
+        assert.equal(markIdentity('{-- d --}{@alice}{#CHI-ITEM-3}'), '{-- d --}');
+        assert.equal(markIdentity('{>> no token <<}'), '{>> no token <<}');
+        const line = (text: string, markup: string, decision: 'accept' | 'reject' | 'remove' | 'comment' | 'edit', extra: { occurrence?: number; text?: string } = {}): string => {
+            const r = reviewMarkEdit(text, { startLine: 0, endLine: 1, expected: text, markup, occurrence: extra.occurrence ?? 0, decision, ...(extra.text ? { text: extra.text } : {}) });
+            assert.equal(r.ok, true, `${decision} ${markup}: ${JSON.stringify(r)}`);
+            return r.ok ? r.text : '';
+        };
+        // The filed repro: accepted, where it was refused.
+        assert.equal(line('A {++ x ++}{@alice} b', '{++ x ++}', 'accept'), 'A x b');
+        assert.equal(line('A {++ x ++}{@alice} b', '{++ x ++}', 'reject'), 'A b');
+        assert.equal(line(`A {-- d --}{@alice ${T}} b`, '{-- d --}', 'reject'), 'A d b');
+        assert.equal(line('A {~~ a ~> b ~~}{@carol} c', '{~~ a ~> b ~~}', 'accept'), 'A b c');
+        assert.equal(line(`A {== y ==}{>> z <<}{@bob ${T}} c`, '{== y ==}{>> z <<}', 'remove'), 'A y c');
+        assert.equal(line('A {>> note <<}{@bob} c', '{>> note <<}', 'remove'), 'A c');
+        assert.match(line('A {++ x ++}{@alice} b', '{++ x ++}', 'comment', { text: 'why?' }), /^A \{\+\+ x \+\+\}\{@alice\}\{>> \[\+\+ x \+\+\] why\? <<\}\{@[0-9T:+-]+\} b$/);
+        assert.match(line(`A {~~ a ~> b ~~}{@carol}{>> [~~ a ~> b ~~] why <<}{@${T}} c`, '{>> [~~ a ~> b ~~] why <<}', 'edit', { text: 'because' }),
+            /^A \{~~ a ~> b ~~\}\{@carol\}\{>> \[~~ a ~> b ~~\] because <<\}\{@[0-9T:+-]+\} c$/);
+        assert.match(line('A {== y ==}{>> z <<}{@bob} c', '{== y ==}{>> z <<}', 'edit', { text: 'zz' }), /^A \{== y ==\}\{>> zz <<\}\{@bob [0-9T:+-]+\} c$/);
+        // The occurrence counts the marks of that identity, whoever wrote them; the full markup names the mark too.
+        assert.equal(line('A {++ x ++}{@a} {++ x ++}{@b} c', '{++ x ++}', 'accept', { occurrence: 1 }), 'A {++ x ++}{@a} x c');
+        assert.equal(line('A {++ x ++}{@a} {++ x ++} c', '{++ x ++}', 'reject', { occurrence: 1 }), 'A {++ x ++}{@a} c');
+        assert.equal(line('A {++ x ++}{@alice} b', '{++ x ++}{@alice}', 'accept'), 'A x b');
+        // Still refused: no such mark, and a release change mark.
+        assert.equal(decideMark('A {++ x ++}{@alice} b', { markup: '{++ y ++}', occurrence: 0, decision: 'accept' }).ok, false);
+        const release = decideMark('A {++ x ++}{@alice}{#CHI-ITEM-3} b', { markup: '{++ x ++}', occurrence: 0, decision: 'accept' });
+        assert.equal(release.ok, false);
+        assert.match(release.ok ? '' : release.reason, /release change mark/);
     });
 });
