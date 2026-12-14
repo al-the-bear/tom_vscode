@@ -12,7 +12,7 @@
  * Vscode-free.
  */
 
-import { stringify as stringifyYaml } from 'yaml';
+import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 
 import type { PlanPhaseTodo } from './releaseTodoPlan';
 import type { PartnerPlacement } from './releaseTodoMembers';
@@ -181,6 +181,8 @@ export interface ReleaseTodoRunRecord {
     chosenBy: 'user' | 'token';
     askedBy?: string;
     placements: Array<{ member: string; partner: string; delivered?: string; error?: string }>;
+    /** The manual way's lane: each entry's key and queue item (08_cex11). */
+    lane?: Array<{ key: string; item: string }>;
     queuedAt: string;
 }
 
@@ -200,8 +202,27 @@ export function releaseTodoRunText(r: ReleaseTodoRunRecord): string {
         chosen_by: r.chosenBy,
         ...(r.askedBy ? { asked_by: r.askedBy } : {}),
         placements: r.placements,
+        ...(r.lane ? { lane: r.lane } : {}),
         queued_at: r.queuedAt,
     };
     /* eslint-enable @typescript-eslint/naming-convention */
     return `# The queuing of release phase todo ${r.releasePhaseTodo} (tomAi_queueReleaseTodo).\n${stringifyYaml(doc)}`;
+}
+
+/** What a re-plan reads from a record: the way, the run, the release todo and the manual lane; undefined for no record. */
+export function parseReleaseTodoRunRecord(text: string): { way: string; run: string; releaseTodo: string; lane: Array<{ key: string; item: string }> } | undefined {
+    let doc: Record<string, unknown>;
+    try { doc = (parseYaml(text) ?? {}) as Record<string, unknown>; } catch { return undefined; }
+    if (typeof doc.way !== 'string' || typeof doc.run !== 'string' || typeof doc.release_todo !== 'string') { return undefined; }
+    const lane = Array.isArray(doc.lane)
+        ? (doc.lane as Array<Record<string, unknown>>).filter((s) => typeof s?.key === 'string' && typeof s?.item === 'string').map((s) => ({ key: String(s.key), item: String(s.item) }))
+        : [];
+    return { way: doc.way, run: doc.run, releaseTodo: doc.release_todo, lane };
+}
+
+/** The record with its manual lane replaced (a re-plan). */
+export function withLane(text: string, lane: ReadonlyArray<{ key: string; item: string }>): string {
+    const head = text.match(/^(#[^\n]*\n)*/)?.[0] ?? '';
+    const doc = (parseYaml(text) ?? {}) as Record<string, unknown>;
+    return `${head}${stringifyYaml({ ...doc, lane })}`;
 }

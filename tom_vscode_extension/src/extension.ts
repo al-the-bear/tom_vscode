@@ -23,7 +23,7 @@ import { installReviewMergeCheck } from './tools/review-tools';
 import { installPartnerPointerListener } from './tools/partner-member-tools';
 import { configureNotificationStore } from './services/notificationStore';
 import { pruneNotificationsLive } from './tools/notification-tools';
-import { QUEUE_RELEASE_TODO_COMMAND, queueReleaseTodoAsUser, setReleaseTodoQueueDialog } from './tools/release-todo-queue-tools';
+import { livePhaseHoldLook, QUEUE_RELEASE_TODO_COMMAND, queueReleaseTodoAsUser, setReleaseTodoQueueDialog } from './tools/release-todo-queue-tools';
 import { showReleaseTodoQueueDialog } from './handlers/releaseTodoQueueDialog';
 import { liveQueueLeasePorts, reconcileLiveReleaseLeases, startLeaseRenewal } from './tools/leasesLive';
 import { startAgentMessages } from './tools/agentMessagesLive';
@@ -1043,6 +1043,8 @@ export async function activate(context: vscode.ExtensionContext) {
         if (!outcome.ok) { bridgeLog(`Reload: the answer to a chat send's question was not sent: ${outcome.error ?? 'unknown'}`, 'ERROR'); }
     });
     PromptQueueManager.init(context);
+    // The manual way's phase holds (08_cex11): released from the plan read from the todo files on disk.
+    PromptQueueManager.instance.setPhaseHoldLook(livePhaseHoldLook);
     // Agent messages (07_cex2): the machine's exchange store, delivered to this window's runs as message items or into
     // their waiting turns; the supervisors' reminders.
     try {

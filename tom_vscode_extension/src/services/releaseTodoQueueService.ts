@@ -14,8 +14,8 @@
  *    you and waits (no deputy);
  * 4. the way: the process way when a process was chosen, else the manual way;
  * 5. the members for partners: each placed with the request to the partner's quest master (services/partnerMembers.ts);
- * 6. the queuing itself: a process item of the release phase todo (process way) or a GROUP item walking it (manual way)
- *    in the lane — the ports 08_cex11 and 08_cex12 fill;
+ * 6. the queuing itself: a process item of the release phase todo (process way; 08_cex12 fills it) or its manual lane
+ *    (services/releaseManualLane.ts: group walks, Notifies, Waits, phase holds) in the lane;
  * 7. the release phase todo to `in-progress`, and the record `config/release-todo-run.<id>.yaml`.
  *
  * {@link pickProcess} is the process ask (DP-2401): the fitting processes of a level and `none`, answered at once when
@@ -60,8 +60,8 @@ export interface ReleaseTodoQueuePorts {
     placePartner(input: PlaceInput): Promise<PlaceResult>;
     /** Step 6, the process way: a process item of `todo` in `run`. */
     queueProcessItem(quest: string, run: string, process: string, todo: string): Promise<{ ok: true; itemId: string } | { ok: false; error: string }>;
-    /** Step 6, the manual way: the release phase todo's lane in `run` (until 08_cex11: one GROUP item). */
-    queueManual(quest: string, run: string, todo: string): Promise<{ ok: true; itemId: string } | { ok: false; error: string }>;
+    /** Step 6, the manual way: the release phase todo's lane in `run` (services/releaseManualLane.ts); the first item and the lane. */
+    queueManual(plan: ReleaseTodoPlan, run: string, todo: string): Promise<{ ok: true; itemId: string; lane: Array<{ key: string; item: string }> } | { ok: false; error: string }>;
     setInProgress(quest: string, todo: string): void;
     readRunRecord(quest: string, todo: string): string | undefined;
     writeRunRecord(quest: string, todo: string, text: string): void;
@@ -212,7 +212,7 @@ export async function queueReleaseTodo(ports: ReleaseTodoQueuePorts, input: Queu
     // 6. The queuing itself.
     const queued = way === 'process'
         ? await ports.queueProcessItem(quest, run, choice.workType, phaseId)
-        : await ports.queueManual(quest, run, phaseId);
+        : await ports.queueManual(plan, run, phaseId);
     if (!queued.ok) {
         return refuse('queueFailed', `${phaseId} was not queued in ${run}: ${queued.error}`, placements.length ? { placements } : {});
     }
@@ -221,7 +221,7 @@ export async function queueReleaseTodo(ports: ReleaseTodoQueuePorts, input: Queu
     ports.writeRunRecord(quest, phaseId, releaseTodoRunText({
         releasePhaseTodo: phaseId, releaseTodo, ...(plan.release ? { release: plan.release } : {}), run, way,
         ...(way === 'process' ? { process: choice.workType } : {}), item: queued.itemId, mode: model.mode, review: model.review,
-        chosenBy, ...(caller.agent ? { askedBy: caller.agent } : {}), placements, queuedAt: ports.now().toISOString(),
+        chosenBy, ...(caller.agent ? { askedBy: caller.agent } : {}), placements, ...('lane' in queued ? { lane: queued.lane as Array<{ key: string; item: string }> } : {}), queuedAt: ports.now().toISOString(),
     }));
     // The dialog's token: the same choices once more (e.g. after a failed queuing elsewhere).
     const token = chosenBy === 'user'

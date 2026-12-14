@@ -32,7 +32,10 @@
  *     lane holding a barrier item of that name, in any window, has reached
  *     it), `wait-time` (until a time, or for some minutes), `wait-user` (until
  *     you press Continue), `wait-notifications` (08_cex8: until every name
- *     is in the notification store; `timeoutMinutes` turns it to error);
+ *     is in the notification store; `timeoutMinutes` turns it to error),
+ *     `phase-hold` (08_cex11: the manual way's hold before a phase of a release
+ *     phase todo, until `phaseHoldVerdict` releases it; queued by the
+ *     extension only);
  *   - the acting kinds (vscimpb188): `set-variable` (a chat variable of a run),
  *     `set-aspect` (a guideline choice of the window), `night-mode` (on / off),
  *     `proceed` (a Proceed of a run's process), `heartbeat` (the quest
@@ -59,7 +62,7 @@ import { notificationNamesRefusal } from './notificationNames';
 export const QUEUE_CONTROL_KINDS = [
     'process-move', 'run-start', 'run-pause', 'run-interrupt', 'run-resume', 'silence', 'unsilence', 'notify',
     'wait-todo', 'wait-run', 'barrier', 'wait-time', 'wait-user', 'notify-names', 'wait-notifications',
-    'set-variable', 'set-aspect', 'night-mode', 'proceed', 'heartbeat', 'send-to-quest',
+    'set-variable', 'set-aspect', 'night-mode', 'proceed', 'heartbeat', 'send-to-quest', 'phase-hold',
 ] as const;
 export type QueueControlKind = typeof QUEUE_CONTROL_KINDS[number];
 
@@ -67,7 +70,10 @@ export type QueueControlKind = typeof QUEUE_CONTROL_KINDS[number];
 export const RUN_CONTROL_KINDS: readonly QueueControlKind[] = ['run-start', 'run-pause', 'run-interrupt', 'run-resume'];
 
 /** The kinds that wait (vscimpb188): their lane waits until what they name happens, holding no model turn. */
-export const WAITING_CONTROL_KINDS: readonly QueueControlKind[] = ['wait-todo', 'wait-run', 'barrier', 'wait-time', 'wait-user', 'wait-notifications'];
+export const WAITING_CONTROL_KINDS: readonly QueueControlKind[] = ['wait-todo', 'wait-run', 'barrier', 'wait-time', 'wait-user', 'wait-notifications', 'phase-hold'];
+
+/** The kinds only the extension queues (never a tool or the + Control item menu). */
+export const INTERNAL_CONTROL_KINDS: readonly QueueControlKind[] = ['process-move', 'phase-hold'];
 
 /** `run` naming every run of every open window of this machine (pause and interrupt only). */
 export const ALL_RUNS = '*';
@@ -133,6 +139,10 @@ export interface QueueControl {
     data?: unknown;
     /** `wait-notifications`: minutes after which the wait turns to error (needs attention); unset: no timeout. */
     timeoutMinutes?: number;
+    /** `phase-hold`: the release todo, the release phase todo and the phase (0 the first) it stands before. */
+    releaseTodo?: string;
+    phaseTodo?: string;
+    phase?: number;
 }
 
 /** The fields each kind takes besides `kind`. */
@@ -159,6 +169,7 @@ const FIELDS: Record<QueueControlKind, ReadonlyArray<keyof QueueControl>> = {
     'send-to-quest': ['quest', 'send'],
     'notify-names': ['names', 'release', 'data'],
     'wait-notifications': ['names', 'release', 'timeoutMinutes'],
+    'phase-hold': ['releaseTodo', 'phaseTodo', 'phase'],
 };
 /* eslint-enable @typescript-eslint/naming-convention */
 
@@ -186,6 +197,7 @@ export function validateQueueControl(raw: unknown): { ok: true; control: QueueCo
     }
     const kind = r.kind;
     if (kind === 'process-move') { return { ok: false, error: 'A process-move item is queued by Proceed only (the PROCESS view).' }; }
+    if (kind === 'phase-hold') { return { ok: false, error: 'A phase-hold item is queued by the manual way of a release phase todo only (tomAi_queueReleaseTodo).' }; }
     const allowed = new Set<string>(['kind', ...FIELDS[kind]]);
     const extra = Object.keys(r).filter((k) => !allowed.has(k) && r[k] !== undefined && r[k] !== '');
     if (extra.length) {
@@ -395,11 +407,24 @@ export function readStoredControl(control: unknown, legacyProcessMove: unknown):
             const move = parseProcessMoveSpec(c.move);
             return move ? { processMove: move } : {};
         }
+        if (c.kind === 'phase-hold') {
+            const hold = parsePhaseHold(c);
+            return hold ? { control: hold } : {};
+        }
         const checked = validateQueueControl(c);
         return checked.ok ? { control: checked.control } : {};
     }
     const legacy = parseProcessMoveSpec(legacyProcessMove);
     return legacy ? { processMove: legacy } : {};
+}
+
+/** A phase-hold control as the manual way builds it and the queue file holds it; undefined when it is none. */
+export function parsePhaseHold(raw: Record<string, unknown>): QueueControl | undefined {
+    const text = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
+    const releaseTodo = text(raw.releaseTodo);
+    const phaseTodo = text(raw.phaseTodo);
+    const phase = typeof raw.phase === 'number' && Number.isInteger(raw.phase) && raw.phase >= 0 ? raw.phase : undefined;
+    return releaseTodo && phaseTodo && phase !== undefined ? { kind: 'phase-hold', releaseTodo, phaseTodo, phase } : undefined;
 }
 
 /** What the queue file holds for an item's control (`control: {kind, …}`), or undefined. */
@@ -455,6 +480,7 @@ export function controlLabel(control: QueueControl): string {
             case 'send-to-quest': return `SEND TO ${control.quest ?? ''}`;
             case 'notify-names': return `NOTIFY ${(control.names ?? []).join(', ')}`;
             case 'wait-notifications': return `WAIT FOR ${(control.names ?? []).join(', ')}${control.timeoutMinutes ? ` (${control.timeoutMinutes} MIN)` : ''}`;
+            case 'phase-hold': return `PHASE HOLD ${control.phaseTodo ?? ''} #${(control.phase ?? 0) + 1}`;
         }
     })();
     return `CONTROL · ${what}`.trim();
@@ -489,6 +515,7 @@ export function controlText(control: QueueControl): string {
         case 'heartbeat': return '♥ the quest keeper\'s heartbeat now';
         case 'send-to-quest': return `➜ send to ${control.quest ?? ''}: ${String(control.send?.text ?? (control.send?.todo ? `todo ${String(control.send.todo)}` : control.send?.group ? `group ${String(control.send.group)}` : 'a control item')).split('\n')[0]}`;
         case 'notify-names': return `🔔 notify ${(control.names ?? []).join(', ')}`;
+        case 'phase-hold': return `⏸ phase hold before phase ${(control.phase ?? 0) + 1} of ${control.phaseTodo ?? '?'}`;
         case 'wait-notifications': return `⏸ wait for ${(control.names ?? []).join(', ')} (0 of ${(control.names ?? []).length})${control.timeoutMinutes ? `, at most ${control.timeoutMinutes} minute(s)` : ''}`;
     }
 }

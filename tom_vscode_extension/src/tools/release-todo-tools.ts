@@ -158,8 +158,29 @@ export const UPDATE_RELEASE_TODO_TOOL: SharedToolDefinition<UpdateReleaseTodoToo
             reason: { type: 'string', description: 'Why, for the notes.' },
         },
     },
-    execute: async (input) => updateReleaseTodoImpl(liveReleaseTodoWriterPorts(), input ?? {}, callerOf()),
+    execute: async (input) => {
+        const ports = liveReleaseTodoWriterPorts();
+        const text = await updateReleaseTodoImpl(ports, input ?? {}, callerOf());
+        return withManualLanesRebuilt(ports, input?.release, text);
+    },
 };
+
+/** After a re-plan: the release's manual lanes rebuilt from their current phase on (08_cex11), named in the answer. */
+async function withManualLanesRebuilt(ports: ReleaseTodoWriterPorts, release: string | undefined, text: string): Promise<string> {
+    let answer: Record<string, unknown>;
+    try { answer = JSON.parse(text) as Record<string, unknown>; } catch { return text; }
+    if (answer.ok !== true || !release) { return text; }
+    const { findReleaseTodo } = require('../services/releaseTodoWriter') as typeof import('../services/releaseTodoWriter');
+    const rel = findReleaseTodo(ports.lookup, release);
+    if (!rel) { return text; }
+    try {
+        const { rebuildManualLanesLive } = require('./release-todo-queue-tools') as typeof import('./release-todo-queue-tools');
+        const rebuilt = await rebuildManualLanesLive(rel.quest, rel.id);
+        return rebuilt.length ? JSON.stringify({ ...answer, manualLanesRebuilt: rebuilt }) : text;
+    } catch (e) {
+        return JSON.stringify({ ...answer, manualLanesRebuildError: (e as Error).message });
+    }
+}
 
 export const GET_RELEASE_STATE_TOOL: SharedToolDefinition<Partial<ReleaseStateInput>> = {
     name: 'tomAi_getReleaseState',

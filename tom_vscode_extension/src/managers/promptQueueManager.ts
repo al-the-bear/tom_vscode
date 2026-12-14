@@ -5229,6 +5229,8 @@ export class PromptQueueManager {
             // Notify and Wait for notifications (08_cex8): the machine's notification store.
             case 'notify-names': return this._notifyNames(item, control);
             case 'wait-notifications': return this._waitForNotifications(item, control, token);
+            // The manual way's phase hold (08_cex11): released by phaseHoldVerdict, read from the todo files.
+            case 'phase-hold': return this._waitPhaseHold(item, control, token);
             // The acting kinds (vscimpb188).
             case 'heartbeat': return this._heartbeatNow();
             case 'set-variable':
@@ -5566,6 +5568,28 @@ export class PromptQueueManager {
             const now = Date.now();
             if (now >= until) { return { done: `waited until ${new Date(until).toISOString()}` }; }
             return { wait: waitTimeText(until, now), sleepMs: until - now };
+        });
+    }
+
+    /**
+     * How a phase hold stands (08_cex11; set at activation from the live plan, utils/releaseTodoPlan.ts
+     * `phaseHoldVerdict`): `release`, `wait` with its text, or `inconsistent` with the reason.
+     */
+    private _phaseHoldLook?: (quest: string, control: QueueControl) =>
+        { verdict: 'release' } | { verdict: 'wait'; text: string } | { verdict: 'inconsistent'; reason: string };
+
+    /** Set how a phase hold is looked at (the extension: the live plan; tests their own). */
+    setPhaseHoldLook(look: typeof this._phaseHoldLook): void { this._phaseHoldLook = look; }
+
+    /** `phase-hold`: waits until every member of the earlier phases is completed or cancelled, in every quest. */
+    private _waitPhaseHold(item: QueuedPrompt, control: QueueControl, token: number): Promise<string> {
+        const quest = this.activeQuestId() || 'default';
+        return this._controlWaitLoop(item, token, () => {
+            if (!this._phaseHoldLook) { throw new Error('the phase hold cannot be looked at in this window'); }
+            const v = this._phaseHoldLook(quest, control);
+            if (v.verdict === 'inconsistent') { throw new Error(`the phase hold is inconsistent: ${v.reason}`); }
+            if (v.verdict === 'release') { return { done: `phase ${(control.phase ?? 0) + 1} of ${control.phaseTodo} may start` }; }
+            return { wait: `⏸ ${v.text}` };
         });
     }
 

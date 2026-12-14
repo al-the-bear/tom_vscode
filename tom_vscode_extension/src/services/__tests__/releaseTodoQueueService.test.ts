@@ -110,7 +110,7 @@ function world(): World {
             return { ok: true, action: 'placed', pointer: `${input.partnerQuest}/${input.member}`, pointerCreated: true, placement: w.placements[w.placements.length - 1], delivered: 'queued' };
         },
         queueProcessItem: async (quest, run, process, todo) => { w.queued.push(`process ${process} ${quest}/${todo} in ${run}`); return { ok: true, itemId: `i${w.queued.length}` }; },
-        queueManual: async (quest, run, todo) => { w.queued.push(`manual ${quest}/${todo} in ${run}`); return { ok: true, itemId: `i${w.queued.length}` }; },
+        queueManual: async (plan, run, todo) => { w.queued.push(`manual ${plan.quest}/${todo} in ${run}`); return { ok: true, itemId: `i${w.queued.length}`, lane: [{ key: 'group:uam/g1', item: `i${w.queued.length}` }] }; },
         setInProgress: (quest, todo) => { find(quest, todo).status = 'in-progress'; },
         readRunRecord: (quest, todo) => w.records[`${quest}/${todo}`],
         writeRunRecord: (quest, todo, text) => { w.records[`${quest}/${todo}`] = text; },
@@ -155,6 +155,7 @@ describe('queuing a release phase todo', () => {
         assert.deepEqual([r.way, r.process], ['manual', undefined]);
         assert.deepEqual(w.queued, [`manual uam/ph4 in ${LANE}`]);
         assert.match(w.records['uam/ph4'], /way: manual\n/);
+        assert.match(w.records['uam/ph4'], /lane:\n {2}- key: group:uam\/g1\n {4}item: i1\n/, 'the manual lane recorded');
         const again = await queue(w, {});
         assert.equal(again.code, 'alreadyQueued');
         assert.equal(w.queued.length, 1);

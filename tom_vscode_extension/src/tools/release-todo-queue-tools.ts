@@ -12,7 +12,10 @@ import type { SharedToolDefinition } from './shared-tool-registry';
 import {
     pickProcess, queueReleaseTodo, type PickProcessInput, type QueueCaller, type QueueReleaseTodoInput, type ReleaseTodoQueuePorts,
 } from '../services/releaseTodoQueueService';
-import { ChoiceTokens, releaseTodoRunFile, type PickProcessLevel } from '../utils/releaseTodoQueue';
+import { ChoiceTokens, parseReleaseTodoRunRecord, releaseTodoRunFile, withLane, type PickProcessLevel } from '../utils/releaseTodoQueue';
+import type { ManualLanePorts } from '../services/releaseManualLane';
+import type { QueueControl } from '../utils/queueControlItems';
+import type { PlanLookup } from '../utils/releaseTodoPlan';
 
 /** The command the Queue action on a release phase todo runs: `{todoId}` (the window's quest). */
 export const QUEUE_RELEASE_TODO_COMMAND = 'tomAi.queueReleaseTodo';
@@ -102,7 +105,13 @@ export function liveReleaseTodoQueuePorts(): ReleaseTodoQueuePorts {
             return placePartnerMember(livePartnerMemberPorts(), input);
         },
         queueProcessItem: (_quest, run, process, todo) => addQueueItem({ process: { id: process, todo }, run, deferSend: false }),
-        queueManual: (_quest, run, todo) => addQueueItem({ group: todo, run, process: 'none', deferSend: false, confirm: true }),
+        queueManual: async (plan, run, todo) => {
+            try {
+                const { queueManualLane } = require('../services/releaseManualLane') as typeof import('../services/releaseManualLane');
+                const lane = await queueManualLane(liveManualLanePorts(lookup), plan, todo, run);
+                return { ok: true, itemId: lane[0].item, lane };
+            } catch (e) { return { ok: false, error: (e as Error).message }; }
+        },
         setInProgress: (quest, todo) => {
             (require('../managers/questTodoManager') as typeof import('../managers/questTodoManager')).updateTodo(quest, todo, { status: 'in-progress' } as never);
         },
@@ -115,6 +124,81 @@ export function liveReleaseTodoQueuePorts(): ReleaseTodoQueuePorts {
         tokens,
         now: () => new Date(),
     };
+}
+
+/** The live ports of the manual lane (services/releaseManualLane.ts): this window's queue. */
+export function liveManualLanePorts(lookup: PlanLookup): ManualLanePorts {
+    const queue = () => (require('../managers/promptQueueManager') as typeof import('../managers/promptQueueManager')).PromptQueueManager.instance;
+    return {
+        lookup,
+        enqueueControl: async (run, control) => {
+            const { controlText } = require('../utils/queueControlItems') as typeof import('../utils/queueControlItems');
+            return (await queue().enqueue({ originalText: controlText(control), control, run, runIsExplicit: true, initialStatus: 'pending', deferSend: true })).id;
+        },
+        enqueueWalk: async (quest, run, kind, id, session) => {
+            const { todoQueueItemSpec, todoItemPromptText } = require('../utils/todoQueueItems') as typeof import('../utils/todoQueueItems');
+            const { effectiveGroupDefault } = require('../utils/groupPrompts') as typeof import('../utils/groupPrompts');
+            const { groupPromptDirs } = require('../services/groupPromptDirs') as typeof import('../services/groupPromptDirs');
+            const { readGroupPrompts } = require('../services/groupPromptStore') as typeof import('../services/groupPromptStore');
+            const { findTodoById } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
+            const spec = todoQueueItemSpec(kind, quest, id, findTodoById(quest, id) as never);
+            if (!spec.ok) { throw new Error(spec.error); }
+            const dirs = groupPromptDirs(quest);
+            const walkPrompt = effectiveGroupDefault(dirs ? readGroupPrompts(dirs) : []).text;
+            const item = await queue().enqueue({
+                originalText: kind === 'todo' ? todoItemPromptText(walkPrompt) : walkPrompt, repeatCount: spec.repeatCount, todoIdPattern: spec.todoIdPattern,
+                run, runIsExplicit: true, workType: 'none', processChoice: 'none', session: { ...session }, initialStatus: 'pending', deferSend: true,
+            });
+            return item.id;
+        },
+        setRunVariables: (run, variables) => {
+            const vars = (require('../managers/chatVariablesStore') as typeof import('../managers/chatVariablesStore')).ChatVariablesStore.instance;
+            vars.withRun(run, () => vars.setCustomBulk(variables, 'agent'));
+        },
+        itemStatus: (id) => queue().getById(id)?.status,
+        removeItem: (id) => { queue().remove(id); },
+        runAutoSend: (run) => queue().runQueueSettings(run).autoSend !== false,
+        setRunAutoSend: (run, on) => { queue().setRunAutoSend(run, on); },
+    };
+}
+
+/**
+ * The re-plan of a release's manual lanes (tomAi_updateReleaseTodo changed release todo `releaseTodo` of `quest`): each
+ * release phase todo queued the manual way is rebuilt from its current phase on; its record keeps the new lane.
+ */
+export async function rebuildManualLanesLive(quest: string, releaseTodo: string): Promise<Array<{ phaseTodo: string; removed: number; added: number }>> {
+    const { livePlanLookup } = require('./release-todo-tools') as typeof import('./release-todo-tools');
+    const { readReleaseTodoPlan } = require('../utils/releaseTodoPlan') as typeof import('../utils/releaseTodoPlan');
+    const { rebuildManualLane } = require('../services/releaseManualLane') as typeof import('../services/releaseManualLane');
+    const lookup = livePlanLookup();
+    const plan = readReleaseTodoPlan(quest, releaseTodo, lookup);
+    const done: Array<{ phaseTodo: string; removed: number; added: number }> = [];
+    for (const pt of plan.phaseTodos) {
+        let text: string;
+        try { text = fs.readFileSync(runRecordPath(quest, pt.id), 'utf-8'); } catch { continue; }
+        const rec = parseReleaseTodoRunRecord(text);
+        if (!rec || rec.way !== 'manual' || rec.releaseTodo !== releaseTodo) { continue; }
+        const r = await rebuildManualLane(liveManualLanePorts(lookup), plan, pt.id, rec.run, rec.lane);
+        fs.writeFileSync(runRecordPath(quest, pt.id), withLane(text, r.lane), 'utf-8');
+        done.push({ phaseTodo: pt.id, removed: r.removed.length, added: r.added.length });
+    }
+    return done;
+}
+
+/** How long the live phase hold keeps a verdict before it reads the todo files of every quest again. */
+const PHASE_HOLD_LOOK_MS = 10_000;
+const phaseHoldSeen = new Map<string, { at: number; verdict: ReturnType<typeof import('../utils/releaseTodoPlan').phaseHoldVerdict> }>();
+
+/** The live phase hold (the prompt queue's `phase-hold` items, 08_cex11): the plan read from the todo files on disk. */
+export function livePhaseHoldLook(quest: string, control: QueueControl): ReturnType<typeof import('../utils/releaseTodoPlan').phaseHoldVerdict> {
+    const key = `${quest}/${control.releaseTodo}/${control.phaseTodo}#${control.phase}`;
+    const seen = phaseHoldSeen.get(key);
+    if (seen && Date.now() - seen.at < PHASE_HOLD_LOOK_MS) { return seen.verdict; }
+    const { livePlanLookup } = require('./release-todo-tools') as typeof import('./release-todo-tools');
+    const { readReleaseTodoPlan, phaseHoldVerdict } = require('../utils/releaseTodoPlan') as typeof import('../utils/releaseTodoPlan');
+    const verdict = phaseHoldVerdict(readReleaseTodoPlan(quest, control.releaseTodo ?? '', livePlanLookup()), { phaseTodo: control.phaseTodo ?? '', phase: control.phase ?? 0 });
+    if (verdict.verdict === 'release') { phaseHoldSeen.delete(key); } else { phaseHoldSeen.set(key, { at: Date.now(), verdict }); }
+    return verdict;
 }
 
 /** The caller of a tool: an agent of the window's quest, in the lane its queue item runs in. */
