@@ -27,7 +27,7 @@ import { liveTodoSource } from '../services/todoResolverLive';
 import { TODO_ORCHESTRATION_FIELDS, toTodoDate, todayLocalDate, withTodoDates, type TodoOrchestrationField } from '../utils/todoDates';
 import { coarseProjectType, listedProjects } from '../services/workspaceProjects';
 import { forceBlockStyle, notifyTodosRetired, questOfTodoFile as questFolderNameOf, archiveTodos as archiveTodosInFile, deleteTodos as deleteTodosInFile, type TodoMoveResult as TodoFileMoveResult } from '../utils/todoArchive';
-import { ALL_TODO_FILES, deletedTodoFileName, isArchivedOrDeletedTodoFile, matchesTodoFileScope, type TodoFileScope } from '../utils/todoArchiveNames';
+import { ALL_TODO_FILES, deletedTodoFileName, isArchivedOrDeletedTodoFile, isSuggestedTodoFile, matchesTodoFileScope, type TodoFileScope } from '../utils/todoArchiveNames';
 import { filedStatus, normaliseTodoDecisions, releasedStatus, statusForNewOpenDecision, type TodoDecision } from '../utils/todoDecisions';
 import { loadTodoYaml } from '../utils/todoYamlDocument';
 import { formatRepeatMoment, parseRepeatMoment, repeatRuleError, type TodoRepeat } from '../utils/todoRepeat';
@@ -70,6 +70,8 @@ export {
     isArchivedOrDeletedTodoFile,
     isArchivedTodoFile,
     isDeletedTodoFile,
+    isSuggestedTodoFile,
+    suggestedTodoFileName,
     matchesTodoFileScope,
     type TodoFileScope,
 } from '../utils/todoArchiveNames';
@@ -1600,7 +1602,7 @@ export function readWorkspaceTodos(): QuestTodoItem[] {
             if (e.name.startsWith('.') || e.name === 'node_modules') continue;
             const fp = path.join(dir, e.name);
             if (e.isDirectory()) { walk(fp); }
-            else if (e.name.endsWith('.todo.yaml')) {
+            else if (e.name.endsWith('.todo.yaml') && !isSuggestedTodoFile(e.name)) {
                 try {
                     const items = readTodoFile(fp);
                     const rel = path.relative(wsRoot, fp);
@@ -1628,7 +1630,7 @@ export function listWorkspaceTodoFiles(): string[] {
             if (e.name.startsWith('.') || e.name === 'node_modules') continue;
             const fp = path.join(dir, e.name);
             if (e.isDirectory()) { walk(fp); }
-            else if (e.name.endsWith('.todo.yaml')) {
+            else if (e.name.endsWith('.todo.yaml') && !isSuggestedTodoFile(e.name)) {
                 files.push(path.relative(wsRoot, fp));
             }
         }

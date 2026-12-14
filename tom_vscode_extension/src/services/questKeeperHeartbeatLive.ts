@@ -5,6 +5,8 @@
  * new quest into its store file; the state file `history/<host>/quest-keeper.heartbeat.json`.
  */
 
+import { listSuggestedTodos } from '../managers/suggestedTodoStore';
+import { originLabel } from '../utils/suggestedTodoView';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -46,6 +48,16 @@ function relToRoot(file: string): string {
     return r.startsWith('..') ? file : r.split(path.sep).join('/');
 }
 
+/** The quest's open suggested todos (sugtodos1), for the status check; none when they cannot be read. */
+function openSuggestionsOf(quest: string): NonNullable<StatusCheck['openSuggestions']> {
+    try {
+        return listSuggestedTodos([quest], 'open').map((e) => {
+            const from = originLabel(e.filedBy);
+            return { id: String(e.todo.id), title: typeof e.todo.title === 'string' ? e.todo.title : '', ...(from ? { from } : {}) };
+        });
+    } catch { return []; }
+}
+
 /** The status check from the quest's todos and the queue. */
 export function liveStatusCheck(quest: string, since: Date | undefined, now: Date): StatusCheck {
     const all = questTodo.readAllTodosShared(quest, questTodo.ALL_TODO_FILES);
@@ -68,6 +80,7 @@ export function liveStatusCheck(quest: string, since: Date | undefined, now: Dat
             ? all.filter((t) => t.status === 'cancelled' && (t.updated ?? '') >= sinceDay).map((t) => ({ id: t.id, title: t.title ?? '' }))
             : [],
         stuckItems: stuck,
+        openSuggestions: openSuggestionsOf(quest),
     };
 }
 

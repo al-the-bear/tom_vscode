@@ -25,6 +25,10 @@
 // (options as buttons, the agent's answer marked, a text field each) and the
 // user's words; Send prompt and Give me more details post answerPrompt
 // {kind: 'send' | 'details', key, picks: {<block id>: {letter, text}}, userText}.
+// The Suggested todos tab (sugtodos1) lists the todos agents suggested (tomAi_suggestTodo) and the answers'
+// suggested todos not added yet: title, target quest, origin (a todo link), suggested id, when, the description
+// folded after a few lines; Add todo posts addSuggested {key}, Dismiss dismissSuggested {key}, Open origin the
+// todo link's revealTodo.
 /* global acquireVsCodeApi, todoLinkApi, todoLinkHtml */
 (function () {
     var vscode = acquireVsCodeApi();
@@ -41,6 +45,9 @@
     var filterBox = document.getElementById('filter');
     var pageQuestions = document.getElementById('page-questions');
     var pageDecisions = document.getElementById('page-decisions');
+    var pageSuggested = document.getElementById('page-suggested');
+    /** The suggested todos whose description is unfolded, by key, kept across refreshes. */
+    var unfolded = {};
     var bar = document.getElementById('bar');
     var list = document.getElementById('list');
     var detail = document.getElementById('detail');
@@ -101,7 +108,9 @@
             return '<button class="tab' + (state.tab === id ? ' active' : '') + '" data-tab="' + id + '">' + label
                 + (n ? ' <span class="count" data-count="' + id + '">' + n + ' new</span>' : '') + '</button>';
         };
-        tabs.innerHTML = tab('questions', 'Questions', c.questions) + tab('answers', 'Answers', c.answers) + tab('decisions', 'Decisions', c.decisions);
+        tabs.innerHTML = tab('questions', 'Questions', c.questions) + tab('answers', 'Answers', c.answers) + tab('decisions', 'Decisions', c.decisions)
+            + '<button class="tab' + (state.tab === 'suggested' ? ' active' : '') + '" data-tab="suggested">Suggested todos'
+            + (c.suggested ? ' <span class="count" data-count="suggested" title="Open suggestions: each waits for Add todo or Dismiss">' + c.suggested + ' open</span>' : '') + '</button>';
     }
 
     function renderFilter() {
@@ -419,6 +428,44 @@
         }).join(''));
     }
 
+    /**
+     * The Suggested todos tab: one section per suggested todo — its title, the quest it is suggested for, where it
+     * came from (the origin todo as a link), the suggested id and when; the description (rendered by the host) folded
+     * after a few lines; Add todo, Dismiss (a suggestion; an answer's is added or left), Open origin.
+     */
+    function renderSuggested() {
+        var rows = state.suggested || [];
+        if (!rows.length) {
+            pageSuggested.innerHTML = '<div class="empty">' + (state.search ? 'No suggested todo matches the search' : 'No todo is suggested') + ' for ' + esc((state.quests || []).join(', ') || 'this filter') + '.</div>';
+            return;
+        }
+        pageSuggested.innerHTML = '<div class="dec-head">' + rows.length + ' suggested todo' + (rows.length === 1 ? '' : 's') + ' waiting for your review</div>' + rows.map(function (r) {
+            var o = r.origin || {};
+            var origin = o.quest ? (o.todo ? todoLink(o.todo, o.quest, o.quest + '/' + o.todo) : esc(o.quest) + (o.run ? ' (run ' + esc(o.run) + ')' : '')) : '<span class="muted">unknown</span>';
+            var open = !!unfolded[r.key];
+            return '<section class="dec-todo sug-todo" data-key="' + esc(r.key) + '">'
+                + '<div class="sug-head">'
+                + '<span class="codicon codicon-lightbulb"></span>'
+                + '<b class="dec-todo-title">' + esc(r.title || r.id) + '</b>'
+                + '<span class="sug-quest" title="The quest it is suggested for">' + esc(r.quest) + '</span>'
+                + (r.source === 'answer' ? '<span class="badge" title="From an answer: ' + esc(r.answerTitle || '') + '">from an answer</span>' : '')
+                + '</div>'
+                + '<div class="sug-meta">'
+                + '<span>id <span class="id">' + esc(r.id) + '</span></span>'
+                + '<span>from ' + origin + '</span>'
+                + (r.at ? '<span>' + esc(time(r.at)) + '</span>' : '')
+                + '</div>'
+                + (r.reason ? '<div class="sug-reason"><span class="muted">Why:</span> ' + esc(r.reason) + '</div>' : '')
+                + (r.descriptionHtml ? '<div class="sug-desc answer' + (open ? '' : ' folded') + '">' + r.descriptionHtml + '</div>'
+                    + '<button class="link" data-sug-fold="' + esc(r.key) + '">' + (open ? 'Fold' : 'Show all') + '</button>' : '')
+                + '<div class="dec-bar">'
+                + '<button class="btn" data-sug-add="' + esc(r.key) + '" title="Pick its id and where it goes (as it is, an id group, a group todo, a new group todo, a new prefix), then file it">Add todo</button>'
+                + (r.source === 'suggestion' ? '<button class="btn secondary" data-sug-dismiss="' + esc(r.key) + '" title="Decline it (asks an optional reason); it moves to the quest\'s todos-suggested-deleted file">Dismiss</button>' : '')
+                + (o.todo ? '<button class="btn secondary" data-sug-origin="' + esc(r.key) + '" data-quest="' + esc(o.quest) + '" data-todo="' + esc(o.todo) + '" title="The todo it was suggested from, in the TODO panel">Open origin</button>' : '')
+                + '</div></section>';
+        }).join('');
+    }
+
     /** The Decisions page's last markup: a refresh that would write the same leaves the page alone. */
     var decisionsHtml = null;
 
@@ -470,13 +517,16 @@
         if (document.activeElement !== searchEl && searchEl.value !== (state.search || '')) { searchEl.value = state.search || ''; }
         renderTabs();
         renderFilter();
-        var questions = state.tab !== 'decisions';
+        var questions = state.tab === 'questions' || state.tab === 'answers';
         pageQuestions.classList.toggle('hidden', !questions);
-        pageDecisions.classList.toggle('hidden', questions);
+        pageDecisions.classList.toggle('hidden', state.tab !== 'decisions');
+        pageSuggested.classList.toggle('hidden', state.tab !== 'suggested');
         if (questions) {
             renderBar();
             renderList();
             renderDetail();
+        } else if (state.tab === 'suggested') {
+            renderSuggested();
         } else {
             renderDecisions();
         }
@@ -649,6 +699,17 @@
             var t = (state.decisions || []).filter(function (x) { return x.key === fold.getAttribute('data-fold'); })[0];
             if (t) { openSections[t.key] = !sectionOpen(t); renderDecisions(); }
         }
+    });
+
+    pageSuggested.addEventListener('click', function (ev) {
+        var add = ev.target.closest('button[data-sug-add]');
+        if (add) { vscode.postMessage({ type: 'addSuggested', key: add.getAttribute('data-sug-add') }); return; }
+        var dismiss = ev.target.closest('button[data-sug-dismiss]');
+        if (dismiss) { vscode.postMessage({ type: 'dismissSuggested', key: dismiss.getAttribute('data-sug-dismiss') }); return; }
+        var origin = ev.target.closest('button[data-sug-origin]');
+        if (origin) { vscode.postMessage({ type: 'revealTodo', quest: origin.getAttribute('data-quest'), id: origin.getAttribute('data-todo') }); return; }
+        var fold = ev.target.closest('button[data-sug-fold]');
+        if (fold) { var k = fold.getAttribute('data-sug-fold'); unfolded[k] = !unfolded[k]; renderSuggested(); }
     });
 
     window.addEventListener('message', function (ev) {

@@ -15,7 +15,7 @@ export function liveTodoSource(questsRoot: string | undefined = WsPaths.ai('ques
     const list = (dir: string, dirs: boolean): string[] => {
         try {
             return fs.readdirSync(dir, { withFileTypes: true })
-                .filter((e) => (dirs ? e.isDirectory() && !e.name.startsWith('.') : e.isFile() && e.name.endsWith('.todo.yaml')))
+                .filter((e) => (dirs ? e.isDirectory() && !e.name.startsWith('.') : e.isFile() && e.name.endsWith('.todo.yaml') && !e.name.startsWith('todos-suggested')))
                 .map((e) => e.name).sort();
         } catch { return []; }
     };

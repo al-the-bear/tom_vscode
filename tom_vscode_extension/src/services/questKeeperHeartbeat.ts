@@ -87,6 +87,8 @@ export interface StatusCheck {
     blocked: Array<{ id: string; title: string; why?: string }>;
     cancelledSince: Array<{ id: string; title: string }>;
     stuckItems: Array<{ id: string; run: string; status: string; why: string }>;
+    /** The quest's open suggested todos (sugtodos1), waiting for the user's Add todo or Dismiss. */
+    openSuggestions?: Array<{ id: string; title: string; from?: string }>;
 }
 
 /** The status check as Markdown. */
@@ -106,6 +108,11 @@ export function formatStatusCheck(c: StatusCheck, since: Date | undefined): stri
         '',
         `Stuck queue items (${c.stuckItems.length}):`,
         list(c.stuckItems, (i) => `${i.id} in run ${i.run}: ${i.status} — ${i.why}`),
+        ...(c.openSuggestions ? [
+            '',
+            `Open suggested todos (${c.openSuggestions.length}; the user adds or dismisses them in the Q&A editor's Suggested todos tab):`,
+            list(c.openSuggestions, (t) => `\`${t.id}\` — ${t.title}${t.from ? ` (from ${t.from})` : ''}`),
+        ] : []),
     ].join('\n');
 }
 

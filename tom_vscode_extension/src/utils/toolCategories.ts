@@ -239,6 +239,9 @@ export const CATEGORY_MAP: Record<string, string[]> = {
     'Quests': [
         'tomAi_archiveQuestTodos',
         'tomAi_createQuestTodo',
+        'tomAi_suggestTodo',
+        'tomAi_listSuggestedTodos',
+        'tomAi_dismissSuggestedTodo',
         'tomAi_deleteQuestTodo',
         'tomAi_deleteQuestTodos',
         'tomAi_getActiveQuest',

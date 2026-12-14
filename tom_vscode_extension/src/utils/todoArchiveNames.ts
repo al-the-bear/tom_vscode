@@ -23,6 +23,8 @@ import * as path from 'path';
 
 const ARCHIVED_SUFFIX = '-archived';
 const DELETED_SUFFIX = '-deleted';
+/** The suggested todos of a quest (sugtodos1): `todos-suggested.<quest>.todo.yaml` and its own siblings. */
+const SUGGESTED_STEM = 'todos-suggested';
 
 /** First dot-separated segment of the basename. */
 function firstSegment(fileName: string): string {
@@ -31,14 +33,43 @@ function firstSegment(fileName: string): string {
     return dot === -1 ? base : base.slice(0, dot);
 }
 
-/** True when the file is a terminal ARCHIVE file (`-archived` first segment). */
-export function isArchivedTodoFile(fileName: string): boolean {
-    return firstSegment(fileName).endsWith(ARCHIVED_SUFFIX);
+/**
+ * True when the file holds suggested todos (sugtodos1): `todos-suggested.<quest>.todo.yaml` (open suggestions), or its
+ * `-archived` (added) or `-deleted` (dismissed) sibling. Such a file is none of a quest's todo files: no listing scope
+ * but `showSuggestedFiles` admits it, so a suggestion is in no todo list, no walk and no id group, and reserves no id.
+ */
+export function isSuggestedTodoFile(fileName: string): boolean {
+    const first = firstSegment(fileName);
+    return first === SUGGESTED_STEM || first === SUGGESTED_STEM + ARCHIVED_SUFFIX || first === SUGGESTED_STEM + DELETED_SUFFIX;
 }
 
-/** True when the file is a terminal DELETE file (`-deleted` first segment). */
+/** The file of a quest's open suggested todos: `todos-suggested.<quest>.todo.yaml`. */
+export function suggestedTodoFileName(questId: string): string {
+    return `${SUGGESTED_STEM}.${questId}.todo.yaml`;
+}
+
+/** True when the file is a terminal ARCHIVE file (`-archived` first segment) of a quest's todos (never a suggestion file). */
+export function isArchivedTodoFile(fileName: string): boolean {
+    return firstSegment(fileName).endsWith(ARCHIVED_SUFFIX) && !isSuggestedTodoFile(fileName);
+}
+
+/** True when the file is a terminal DELETE file (`-deleted` first segment) of a quest's todos (never a suggestion file). */
 export function isDeletedTodoFile(fileName: string): boolean {
-    return firstSegment(fileName).endsWith(DELETED_SUFFIX);
+    return firstSegment(fileName).endsWith(DELETED_SUFFIX) && !isSuggestedTodoFile(fileName);
+}
+
+/**
+ * True when no todo may be moved OUT of the file: an `-archived` / `-deleted` sibling, of a quest's todos or of its
+ * suggestions.
+ */
+export function isTerminalTodoFile(fileName: string): boolean {
+    const first = firstSegment(fileName);
+    return first.endsWith(ARCHIVED_SUFFIX) || first.endsWith(DELETED_SUFFIX);
+}
+
+/** True when the file is one of a quest's live todo files: no terminal sibling, no suggestion file. */
+export function isLiveQuestTodoFile(fileName: string): boolean {
+    return fileName.endsWith('.todo.yaml') && !isArchivedOrDeletedTodoFile(fileName) && !isSuggestedTodoFile(fileName);
 }
 
 /**
@@ -72,6 +103,8 @@ export interface TodoFileScope {
     showArchiveFiles?: boolean;
     /** Include `-deleted` siblings. Default `false`. */
     showDeletedFiles?: boolean;
+    /** Include the suggested-todo files (sugtodos1). Default `false`; {@link ALL_TODO_FILES} leaves them out too. */
+    showSuggestedFiles?: boolean;
 }
 
 /** Scope that admits every todo file, for callers that must see retired ones. */
@@ -83,13 +116,15 @@ export const ALL_TODO_FILES: TodoFileScope = Object.freeze({
 
 /** True when `fileName` belongs to the classes admitted by `scope`. */
 export function matchesTodoFileScope(fileName: string, scope?: TodoFileScope): boolean {
+    if (isSuggestedTodoFile(fileName)) { return scope?.showSuggestedFiles === true; }
     if (isArchivedTodoFile(fileName)) { return scope?.showArchiveFiles === true; }
     if (isDeletedTodoFile(fileName)) { return scope?.showDeletedFiles === true; }
     return scope?.showNormalFiles !== false;
 }
 
 function derivedName(fileName: string, suffix: string): string {
-    if (isArchivedOrDeletedTodoFile(fileName)) {
+    const first = firstSegment(fileName);
+    if (first.endsWith(ARCHIVED_SUFFIX) || first.endsWith(DELETED_SUFFIX)) {
         throw new Error(
             `Cannot derive an archive/delete sibling for terminal todo file: ${path.basename(fileName)}`,
         );

@@ -196,6 +196,7 @@ export function retiredKindOf(fileName: string): 'archived' | 'deleted' | undefi
     const base = fileName.slice(fileName.lastIndexOf('/') + 1);
     const dot = base.indexOf('.');
     const first = dot === -1 ? base : base.slice(0, dot);
+    if (first.startsWith('todos-suggested')) { return undefined; }
     if (first.endsWith('-archived')) { return 'archived'; }
     if (first.endsWith('-deleted')) { return 'deleted'; }
     return undefined;

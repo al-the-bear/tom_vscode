@@ -72,10 +72,9 @@ import { planSessionSwitch, type SessionSwitchPlan } from '../utils/sessionSwitc
 import { sessionTodoSourceFile } from '../services/sessionTodoFiles';
 import { questHistoryRoot } from '../services/trailService';
 import { computeMoveTargetFiles } from '../utils/questTodoMoveTargets';
-import { isArchivedOrDeletedTodoFile } from '../utils/todoArchiveNames';
 import { restoreTodos } from '../utils/todoArchive';
 import { defaultTodoPanelScope, isPlainScope, normalizeTodoPanelScope, productChoiceLabel, questPrefixShown, resolveScopeQuests, retiredKindOf, scopeButtonText, scopeFileScope, scopeProductChoice, todoInProductChoice, todoPanelScopeKey, withProductChoice, type TodoPanelScope, type TodoPanelScopeKind } from '../utils/todoPanelScope';
-import { FINALIZER_INDEX, newGroupTodoId, todoIdInputError, numberIn, renamesReachFinalizer, todoIdPrefix, todoMoveNeedsIdChoice, todoMoveOptions, todoMovePickerTitle, todoOriginOfRelativePath, todoPrefixChoices, todoPrefixPreview, todoRenames, validateTodoPrefix, type TodoMoveOrigin } from '../utils/todoDestinationPicker';
+import { todoIdInputError, todoIdPrefix, todoMoveNeedsIdChoice, todoMoveOptions, todoMovePickerTitle, todoOriginOfRelativePath, todoPrefixChoices, todoPrefixPreview, todoRenames, validateTodoPrefix, type TodoMoveOrigin } from '../utils/todoDestinationPicker';
 import { getExternalApplicationForFile, openInExternalApplication, resolvePathVariables } from './handler_shared';
 import { loadSendToChatConfig } from '../utils/sendToChatConfig';
 import { isRunDefaultChoice, itemTemplateOfChoice } from '../utils/runDefaultChoice';
@@ -954,7 +953,8 @@ import { hostSlugOf } from '../utils/hostSlug';
 import { latestTodoAnswer } from '../utils/todoAgentAnswer';
 import { todayLocalDate } from '../utils/todoDates';
 import { appendTodoNote, guideMeClosingAsk, interpretGuideMeReply } from '../utils/guideMeClosing';
-import { GROUP_STATUS, moveIntoGroupTodo } from '../utils/todoGroups';
+import { GROUP_STATUS } from '../utils/todoGroups';
+import { askNewGroupTodo, createGroupTodoWith, joinGroupTodo, pickGroupTodo, pickIdGroup, placeInIdGroup } from './todoPlacement';
 export { getQuestTodoCss, getQuestTodoHtmlFragment };
 
 
@@ -3578,124 +3578,43 @@ function renamePreview(renames: ReadonlyArray<{ from: string; to: string }>): st
  * as its members — as adding a todo and then the members by hand. Answers the new id; none when cancelled.
  */
 async function _moveTodosToNewGroupTodo(questId: string, ids: readonly string[]): Promise<string | undefined> {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { buildIdPrefix } = require('../tools/id-prefix-tools.js') as typeof import('../tools/id-prefix-tools');
-    const code = buildIdPrefix(new Date());
-    const taken = new Set(questTodo.readAllTodosShared(questId, questTodo.ALL_TODO_FILES).map((t) => t.id));
-    const typed = await vscode.window.showInputBox({
-        title: `New group todo of ${questId} with ${ids.length === 1 ? `todo ${ids[0]}` : `the ${ids.length} todos`} as its members`,
-        prompt: `Its id; the date code is appended: <id>_${code}`,
-        placeHolder: 'e.g. grp1',
-        validateInput: (value) => {
-            if (!value.trim()) { return 'Enter the id of the new group todo.'; }
-            const id = newGroupTodoId(value, code);
-            return todoIdInputError(id, '', taken) ?? questTodo.todoIdRefusal(id);
-        },
-    });
-    if (!typed || !typed.trim()) { return undefined; }
-    const id = newGroupTodoId(typed, code);
-    const refused = todoIdInputError(id, '', taken) ?? questTodo.todoIdRefusal(id);
-    if (refused) { vscode.window.showWarningMessage(refused); return undefined; }
-    try {
-        // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML key
-        questTodo.createTodo(questId, { id, title: typed.trim(), description: '', status: GROUP_STATUS, priority: 'medium', comprised_of: [...ids] } as never);
-    } catch (e) {
-        vscode.window.showWarningMessage(`Could not create the group todo ${id}: ${(e as Error).message}`);
+    const asked = await askNewGroupTodo(questId, ids);
+    if (!asked) { return undefined; }
+    const error = createGroupTodoWith(questId, asked.id, asked.title, ids);
+    if (error) {
+        vscode.window.showWarningMessage(`Could not create the group todo ${asked.id}: ${error}`);
         return undefined;
     }
-    vscode.window.showInformationMessage(`Created the group todo ${id} with ${ids.length} member${ids.length === 1 ? '' : 's'}.`);
-    return id;
+    vscode.window.showInformationMessage(`Created the group todo ${asked.id} with ${ids.length} member${ids.length === 1 ? '' : 's'}.`);
+    return asked.id;
 }
 
 async function _moveTodosToGroupTodo(questId: string, ids: readonly string[]): Promise<void> {
-    const groups = questTodo.readAllTodos(questId).filter((t) => t.status === GROUP_STATUS && !ids.includes(t.id));
     const count = ids.length === 1 ? `todo ${ids[0]}` : `the ${ids.length} todos`;
-    const pick = await vscode.window.showQuickPick(
-        groups.sort((a, b) => String(a.title || a.id).localeCompare(String(b.title || b.id))).map((g) => ({
-            label: `$(folder-library) ${g.title || g.id}`,
-            description: `${g.id} · ${(g.comprised_of ?? []).length} member${(g.comprised_of ?? []).length === 1 ? '' : 's'}`,
-            groupId: g.id,
-        })),
-        { title: `Move ${count} to a group todo of ${questId}`, placeHolder: 'The group todo it becomes a member of' },
-    );
-    if (!pick) { return; }
-    const changes = moveIntoGroupTodo(groups.map((g) => ({ id: g.id, comprisedOf: g.comprised_of ?? [] })), pick.groupId, ids, questId);
-    const failed: string[] = [];
-    for (const c of changes) {
-        // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML key
-        try { if (!questTodo.updateTodo(questId, c.id, { comprised_of: c.comprisedOf } as never)) { failed.push(c.id); } } catch (e) { failed.push(`${c.id}: ${(e as Error).message}`); }
-    }
-    if (failed.length) { vscode.window.showWarningMessage(`Could not update the group todo${failed.length === 1 ? '' : 's'} ${failed.join(', ')}.`); return; }
-    const left = changes.filter((c) => c.id !== pick.groupId).map((c) => c.id);
-    vscode.window.showInformationMessage(changes.length
-        ? `Moved ${count} to the group todo ${pick.groupId}${left.length ? ` (out of ${left.join(', ')})` : ''}.`
-        : `${ids.length === 1 ? `Todo ${ids[0]} is` : 'The todos are'} already in the group todo ${pick.groupId}.`);
+    const groupId = await pickGroupTodo(questId, ids);
+    if (!groupId) { return; }
+    const joined = joinGroupTodo(questId, groupId, ids);
+    if (joined.failed.length) { vscode.window.showWarningMessage(`Could not update the group todo${joined.failed.length === 1 ? '' : 's'} ${joined.failed.join(', ')}.`); return; }
+    const left = joined.changed.filter((id) => id !== groupId);
+    vscode.window.showInformationMessage(joined.changed.length
+        ? `Moved ${count} to the group todo ${groupId}${left.length ? ` (out of ${left.join(', ')})` : ''}.`
+        : `${ids.length === 1 ? `Todo ${ids[0]} is` : 'The todos are'} already in the group todo ${groupId}.`);
 }
 
 async function _moveTodosToGroup(questId: string, found: readonly MoveSource[], lost: readonly string[]): Promise<void> {
     const movingIds = found.map((s) => s.todoId);
-    const all = questTodo.readAllTodosShared(questId, questTodo.ALL_TODO_FILES);
-    const otherIds = all.map((t) => t.id).filter((id) => !movingIds.includes(id));
-    const liveOtherIds = all.filter((t) => !t._sourceFile || !isArchivedOrDeletedTodoFile(path.basename(t._sourceFile))).map((t) => t.id).filter((id) => !movingIds.includes(id));
-    const ownGroups = new Set(movingIds.map(todoIdPrefix));
-    const groups = todoPrefixChoices(otherIds, liveOtherIds)
-        .filter((o) => o.kind !== 'keep' && !(o.kind === 'group' && ownGroups.size === 1 && ownGroups.has(o.prefix ?? '')));
-    const count = found.length === 1 ? 'the todo' : `the ${found.length} todos`;
-    const icon = { group: '$(symbol-number)', custom: '$(edit)', keep: '' };
-    const pick = await vscode.window.showQuickPick(
-        groups.map((o) => ({ label: `${icon[o.kind]} ${o.label}`, description: o.description, option: o })),
-        { title: `Move ${count} to another group of ${questId}`, placeHolder: 'The group they are numbered into, at its end (before its finalizers, 999)' },
-    );
-    if (!pick) { return; }
-    let prefix = pick.option.prefix;
-    if (pick.option.kind === 'custom') {
-        const typed = await vscode.window.showInputBox({
-            title: `Group prefix for ${count} in quest ${questId}`,
-            prompt: 'Each todo gets the prefix and the next free number below 999, keeping the rest of its id.',
-            placeHolder: 'e.g. qrm',
-            validateInput: (value) => {
-                const error = validateTodoPrefix(value) ?? questTodo.todoIdsRefusal(todoRenames(movingIds, otherIds, value.trim()).values());
-                if (error) { return error; }
-                return { message: todoPrefixPreview(movingIds, otherIds, value.trim()), severity: vscode.InputBoxValidationSeverity.Info };
-            },
-        });
-        if (typed === undefined) { return; }
-        prefix = typed.trim();
-    }
+    const prefix = await pickIdGroup(questId, movingIds);
     if (!prefix) { return; }
-    const renames = todoRenames(movingIds, otherIds, prefix);
-    const refused = questTodo.todoIdsRefusal(renames.values());
-    if (refused) {
-        vscode.window.showErrorMessage(`Could not move to group ${prefix}: ${refused}`);
+    const placed = placeInIdGroup(questId, movingIds, prefix);
+    if (placed.error) {
+        vscode.window.showErrorMessage(/no free number/.test(placed.error) ? placed.error : `Could not move to group ${prefix}: ${placed.error}`);
         return;
     }
-    if (renamesReachFinalizer(renames, prefix)) {
-        vscode.window.showErrorMessage(`Group ${prefix} has no free number below its finalizers (999) for ${count}.`);
-        return;
+    if (placed.moved.length) {
+        vscode.window.showInformationMessage(`Moved to group ${prefix}: ${placed.moved.map((m) => `${m.from} → ${m.to}`).join(', ')}${placed.references ? ` (${placed.references} reference${placed.references === 1 ? '' : 's'} updated)` : ''}.`);
     }
-    // The group's file: the one holding its last todo below the finalizers, else a finalizer, else the quest's own.
-    const live = all.filter((t) => !movingIds.includes(t.id) && t._sourceFile && !/-(archived|deleted)\./.test(t._sourceFile));
-    const inGroup = live.filter((t) => todoIdPrefix(t.id) === prefix);
-    const below = inGroup.filter((t) => (numberIn(t.id, prefix!) ?? 0) < FINALIZER_INDEX);
-    const holder = (below.length ? below : inGroup).sort((a, b) => (numberIn(b.id, prefix!) ?? 0) - (numberIn(a.id, prefix!) ?? 0))[0];
-    const targetFile = holder?._sourceFile ? questTodo.questTodoFilePath(questId, holder._sourceFile) : questTodo.persistentTodoPath(questId);
-    const moved: string[] = [];
-    const failed: string[] = [];
-    let references = 0;
-    for (const s of found) {
-        const to = renames.get(s.todoId)!;
-        try {
-            const r = questTodo.renameQuestTodo(questId, s.todoId, to, { group: prefix, targetFile });
-            if (r.ok) { moved.push(`${s.todoId} → ${to}`); references += r.references; } else { failed.push(`${s.todoId}: ${r.reason}`); }
-        } catch (e) {
-            failed.push(`${s.todoId}: ${(e as Error).message}`);
-        }
-    }
-    if (moved.length) {
-        vscode.window.showInformationMessage(`Moved to group ${prefix}: ${moved.join(', ')}${references ? ` (${references} reference${references === 1 ? '' : 's'} updated)` : ''}.`);
-    }
-    if (failed.length || lost.length) {
-        vscode.window.showWarningMessage(`Could not move: ${[...failed, ...lost.map((id) => `${id}: not found`)].join('; ')}`);
+    if (placed.failed.length || lost.length) {
+        vscode.window.showWarningMessage(`Could not move: ${[...placed.failed, ...lost.map((id) => `${id}: not found`)].join('; ')}`);
     }
 }
 

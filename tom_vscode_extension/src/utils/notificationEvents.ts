@@ -10,7 +10,8 @@
  * tool approval) and its close, a tomAi_notifyUser message, an answer given
  * with tomAi_answerUser (vscimpb171, opened in the Q&A page), suggested
  * subprocesses, a process decision waiting, a todo filed for the user
- * (decision-needed or a user action), the queue holding for the user. `message`
+ * (decision-needed or a user action), the queue holding for the user, a todo
+ * an agent suggested for a quest (sugtodos1, opened in the Q&A page). `message`
  * (vscimpb173) is the other direction: the user wrote to a queue item's waiting
  * turn. Each
  * event records when, the window (quest), the run, who (an agent — transport,
@@ -28,17 +29,17 @@
 export type NotificationType =
     | 'itemQueued' | 'itemDeleted' | 'todoCreated' | 'todoUpdated' | 'todoChanged'
     | 'askOpened' | 'askClosed' | 'userNotified' | 'answer' | 'subprocessSuggested' | 'decisionWaiting' | 'userTodo' | 'queueHolding'
-    | 'processSettings' | 'message' | 'agentCollab';
+    | 'todoSuggested' | 'processSettings' | 'message' | 'agentCollab';
 
 /** Every type, in the order the view's toggles show them. */
 export const NOTIFICATION_TYPES: readonly NotificationType[] = [
     'itemQueued', 'itemDeleted', 'todoCreated', 'todoUpdated', 'todoChanged',
     'askOpened', 'askClosed', 'userNotified', 'answer', 'subprocessSuggested', 'decisionWaiting', 'userTodo', 'queueHolding',
-    'processSettings', 'message', 'agentCollab',
+    'todoSuggested', 'processSettings', 'message', 'agentCollab',
 ];
 
 /** The types directed at the user (USER NOTIFICATIONS shows them; `askClosed` marks its ask answered there). */
-export const USER_NOTIFICATION_TYPES: readonly NotificationType[] = ['askOpened', 'askClosed', 'userNotified', 'answer', 'subprocessSuggested', 'decisionWaiting', 'userTodo', 'queueHolding'];
+export const USER_NOTIFICATION_TYPES: readonly NotificationType[] = ['askOpened', 'askClosed', 'userNotified', 'answer', 'subprocessSuggested', 'decisionWaiting', 'userTodo', 'queueHolding', 'todoSuggested'];
 
 /** A type's toggle label and codicon. */
 export const NOTIFICATION_TYPE_INFO: Readonly<Record<NotificationType, { label: string; icon: string }>> = {
@@ -55,6 +56,8 @@ export const NOTIFICATION_TYPE_INFO: Readonly<Record<NotificationType, { label: 
     decisionWaiting: { label: 'Decision', icon: 'git-compare' },
     userTodo: { label: 'Todo for you', icon: 'person' },
     queueHolding: { label: 'Queue holds', icon: 'debug-pause' },
+    // A todo an agent suggested for a quest (sugtodos1): opens the Q&A editor's Suggested todos tab.
+    todoSuggested: { label: 'Suggests a todo', icon: 'lightbulb' },
     // A process item's settings applied to its run, or restored (04_cex7).
     processSettings: { label: 'Process settings', icon: 'settings-gear' },
     message: { label: 'You wrote', icon: 'mail' },
@@ -248,6 +251,7 @@ const NOUN: Record<NotificationType, [string, string, string]> = {
     decisionWaiting: ['decision', 'decisions', 'waiting'],
     userTodo: ['todo for you', 'todos for you', 'filed'],
     queueHolding: ['queue hold', 'queue holds', 'reported'],
+    todoSuggested: ['suggested todo', 'suggested todos', 'filed for review'],
     processSettings: ['setting change', 'setting changes', 'made to runs'],
     message: ['message', 'messages', 'written to waiting turns'],
     agentCollab: ['agent event', 'agent events', 'between runs'],
@@ -263,6 +267,7 @@ const USER_VERB: Partial<Record<NotificationType, string>> = {
     decisionWaiting: 'decision waits',
     userTodo: 'todo for you',
     queueHolding: 'queue holds',
+    todoSuggested: 'suggests a todo',
     message: 'you wrote to a waiting turn',
 };
 

@@ -904,6 +904,28 @@ function buildDefaultStub(record: (method: string, args: unknown[]) => void, opt
                 };
                 return qp;
             },
+            // An InputBox nobody sees (sugtodos1's id box). The ones shown are listed in `window.__inputBoxes`, so a
+            // test answers one as a person would: type a value and press Enter, press its button, or hide it.
+            __inputBoxes: [] as unknown[],
+            createInputBox: (): Record<string, unknown> => {
+                const accept = new EventEmitter<void>();
+                const hide = new EventEmitter<void>();
+                const button = new EventEmitter<unknown>();
+                const change = new EventEmitter<string>();
+                const box: Record<string, unknown> = {
+                    value: '', title: undefined, prompt: undefined, placeholder: undefined, validationMessage: undefined,
+                    buttons: [], ignoreFocusOut: false, visible: false,
+                    onDidAccept: accept.event, onDidHide: hide.event, onDidTriggerButton: button.event, onDidChangeValue: change.event,
+                    show: (): void => { box.visible = true; ((stub.window as Record<string, unknown>).__inputBoxes as unknown[]).push(box); },
+                    hide: (): void => { if (box.visible) { box.visible = false; hide.fire(); } },
+                    dispose: (): void => { if (box.visible) { box.visible = false; hide.fire(); } },
+                    /** Test helper: type `value` (when given) and press Enter. */
+                    __accept: (value?: string): void => { if (value !== undefined) { box.value = value; change.fire(value); } accept.fire(); },
+                    /** Test helper: press its first button. */
+                    __button: (): void => { button.fire((box.buttons as unknown[])[0]); },
+                };
+                return box;
+            },
             registerWebviewViewProvider: (): { dispose: () => void } => ({ dispose: () => undefined }),
             // An editor nobody sees, over the document it was asked to show.
             showNotebookDocument: async (doc: unknown): Promise<Record<string, unknown>> => {

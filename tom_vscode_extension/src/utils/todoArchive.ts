@@ -43,6 +43,8 @@ import {
     archivedTodoFileName,
     deletedTodoFileName,
     isArchivedOrDeletedTodoFile,
+    isSuggestedTodoFile,
+    isTerminalTodoFile,
     liveTodoFileName,
 } from './todoArchiveNames';
 import { TodoYamlError, loadTodoYaml, parseTodoYaml } from './todoYamlDocument';
@@ -278,7 +280,7 @@ function moveTodosToSibling(sourceFilePath: string, spec: MoveSpec): TodoMoveRes
 }
 
 function moveTodosOrThrow(sourceFilePath: string, spec: MoveSpec): TodoMoveResult {
-    if (isArchivedOrDeletedTodoFile(sourceFilePath)) {
+    if (isTerminalTodoFile(sourceFilePath)) {
         const reason = 'Source file is already an archived/deleted todo file';
         return {
             moved: [],
@@ -373,13 +375,16 @@ function moveTodosOrThrow(sourceFilePath: string, spec: MoveSpec): TodoMoveResul
 
     assertMovePersisted(sourceFilePath, targetFile, moved);
 
-    // A process in progress on a todo that leaves the live files is ended (02b_rcy1d): the hook's business.
+    // A process in progress on a todo that leaves the live files is ended (02b_rcy1d): the hook's business. A
+    // suggestion (sugtodos1) was never a todo of the quest: its leaving retires nothing.
     const quest = questOfTodoFile(sourceFilePath);
-    notifyTodosRetired(movedPlain.map((t) => ({
-        quest, id: String(t.id), processes: Array.isArray(t.processes) ? t.processes : [],
-        kind: spec.stamp === 'archived' ? 'archived' as const : 'deleted' as const,
-        ...(typeof t.ref === 'string' ? { ref: t.ref } : {}),
-    })));
+    if (!isSuggestedTodoFile(sourceFilePath)) {
+        notifyTodosRetired(movedPlain.map((t) => ({
+            quest, id: String(t.id), processes: Array.isArray(t.processes) ? t.processes : [],
+            kind: spec.stamp === 'archived' ? 'archived' as const : 'deleted' as const,
+            ...(typeof t.ref === 'string' ? { ref: t.ref } : {}),
+        })));
+    }
 
     return { moved, replaced, skipped, targetFile };
 }

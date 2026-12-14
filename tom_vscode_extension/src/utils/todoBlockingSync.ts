@@ -19,7 +19,7 @@ import * as path from 'path';
 import { Document, isMap, isScalar, isSeq, parse, YAMLMap } from 'yaml';
 import { writeFileAtomic } from './atomicWrite';
 
-import { isArchivedOrDeletedTodoFile } from './todoArchiveNames';
+import { isArchivedOrDeletedTodoFile, isSuggestedTodoFile } from './todoArchiveNames';
 import {
     TodoAddress,
     TodoRelationRecord,
@@ -89,7 +89,7 @@ export function liveQuestTodoFiles(questsRoot: string): string[] {
         let names: string[];
         try { names = fs.readdirSync(dir); } catch { continue; }
         for (const n of names) {
-            if (n.endsWith('.todo.yaml') && !isArchivedOrDeletedTodoFile(n)) { files.push(path.join(dir, n)); }
+            if (n.endsWith('.todo.yaml') && !isArchivedOrDeletedTodoFile(n) && !isSuggestedTodoFile(n)) { files.push(path.join(dir, n)); }
         }
     }
     return files.sort();

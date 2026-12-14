@@ -181,6 +181,10 @@ export const AVAILABLE_LLM_TOOLS = [
     'tomAi_listQuestTodos',
     'tomAi_getQuestTodo',
     'tomAi_createQuestTodo',
+    // Suggested todos for another quest, reviewed by the user (sugtodos1)
+    'tomAi_suggestTodo',
+    'tomAi_listSuggestedTodos',
+    'tomAi_dismissSuggestedTodo',
     'tomAi_updateQuestTodo',
     'tomAi_moveQuestTodo',
     'tomAi_transferTodos',

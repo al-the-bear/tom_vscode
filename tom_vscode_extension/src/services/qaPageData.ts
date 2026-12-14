@@ -19,6 +19,7 @@
  *   them; this machine no longer lists them) and the decisions skipped.
  */
 
+import { listSuggestedTodos } from '../managers/suggestedTodoStore';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -224,12 +225,18 @@ export function markTabShown(tab: QaTab, entries: ReadonlyArray<QaQuestionEntry 
     } catch { /* the marker is a convenience */ }
 }
 
-/** The "new" counters of the tabs for the quests (the entry points show them for the window's quest). */
-export function qaNewCounts(quests: readonly string[], marker: QaReadMarker = readQaMarker()): { questions: number; answers: number; decisions: number } {
+/**
+ * The "new" counters of the tabs for the quests (the entry points show them for the window's quest), and the open
+ * suggested todos (sugtodos1: each waits for the user, read or not).
+ */
+export function qaNewCounts(quests: readonly string[], marker: QaReadMarker = readQaMarker()): { questions: number; answers: number; decisions: number; suggested: number } {
     const entries = readQuestionEntries(quests);
+    let suggested = 0;
+    try { suggested = listSuggestedTodos(quests, 'open').length; } catch { suggested = 0; }
     return {
         questions: newCount(entries.filter((e) => tabOfEntry(e) === 'questions'), 'questions', marker),
         answers: newCount(entries.filter((e) => tabOfEntry(e) === 'answers'), 'answers', marker),
         decisions: newCount(readDecisionTodos(quests), 'decisions', marker),
+        suggested,
     };
 }

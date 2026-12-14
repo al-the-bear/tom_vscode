@@ -158,3 +158,12 @@ a.other-window { color: var(--vscode-textLink-foreground); text-decoration: unde
 .qp-foot { display: flex; gap: 6px; align-items: center; padding: 8px 10px; border-top: 1px solid var(--vscode-panel-border, #555); }
 .qp-spacer { flex: 1; }
 .qp-empty { padding: 8px 10px; }
+
+/* The Suggested todos tab (sugtodos1). */
+.sug-todo { border-left: 3px solid var(--vscode-charts-blue, #388bfd); padding: 6px 10px; display: flex; flex-direction: column; gap: 6px; }
+.sug-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sug-quest { border: 1px solid var(--vscode-panel-border, #555); border-radius: 8px; padding: 0 6px; font-size: 0.85em; }
+.sug-meta { display: flex; gap: 14px; flex-wrap: wrap; color: var(--vscode-descriptionForeground); font-size: 0.9em; }
+.sug-meta .id { font-family: var(--vscode-editor-font-family); }
+.sug-desc.folded { max-height: 6.5em; overflow: hidden; -webkit-mask-image: linear-gradient(to bottom, black 70%, transparent); mask-image: linear-gradient(to bottom, black 70%, transparent); }
+button.link { background: none; border: none; padding: 0; color: var(--vscode-textLink-foreground); cursor: pointer; align-self: flex-start; }

@@ -30,15 +30,15 @@ import type { QaItem } from './qaJournal';
 import type { UserAnswer } from './userAnswers';
 import type { QaTrailEntry } from './qaTrail';
 
-export type QaTab = 'questions' | 'answers' | 'decisions';
+export type QaTab = 'questions' | 'answers' | 'decisions' | 'suggested';
 export type QaScope = 'current' | 'workspace' | 'selected' | 'all';
 
 /** The tabs, in the page's order. */
-export const QA_TABS: readonly QaTab[] = ['questions', 'answers', 'decisions'];
+export const QA_TABS: readonly QaTab[] = ['questions', 'answers', 'decisions', 'suggested'];
 
 /** A tab as it arrives from the page or a command; anything unknown is Questions. */
 export function normaliseQaTab(raw: unknown): QaTab {
-    return raw === 'answers' || raw === 'decisions' ? raw : 'questions';
+    return raw === 'answers' || raw === 'decisions' || raw === 'suggested' ? raw : 'questions';
 }
 
 export interface QaFilter {

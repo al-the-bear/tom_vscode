@@ -46,7 +46,8 @@ describe('the todo id rule, from the schema', () => {
     });
 
     test('TIR-3: the panel checks it in place', () => {
-        const handler = fs.readFileSync(path.join(EXT_ROOT, 'src', 'handlers', 'questTodoPanel-handler.ts'), 'utf8');
+        // The panel and the placement module its move button shares with Add todo (sugtodos1).
+        const handler = ['questTodoPanel-handler.ts', 'todoPlacement.ts'].map((f) => fs.readFileSync(path.join(EXT_ROOT, 'src', 'handlers', f), 'utf8')).join('\n');
         assert.match(handler, /validateInput: \(value\) => todoIdInputError\(value, oldId, taken\) \?\? \(value\.trim\(\) !== oldId \? questTodo\.todoIdRefusal\(value\.trim\(\)\)/);
         assert.match(handler, /const plan = questTodo\.renameTodoPrefix\(questId, from, value, \{ dryRun: true \}\);\s*if \(!plan\.ok\) \{ return plan\.reason; \}/);
         assert.equal((handler.match(/validateTodoPrefix\(value\) \?\? questTodo\.todoIdsRefusal\(todoRenames\(/g) ?? []).length, 2, 'both custom-prefix boxes');

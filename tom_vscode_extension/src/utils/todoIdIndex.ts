@@ -23,9 +23,9 @@ const ID_LINE = new RegExp(`^\\s*(?:-\\s+)?id:\\s*['"]?([${ID_CHARS}]+)['"]?\\s*
  */
 const CANDIDATE = new RegExp(`(?<![${ID_CHARS}/])(?:([A-Za-z0-9_]+)/)?([${ID_CHARS}]*_[${ID_CHARS}]*[A-Za-z0-9äñößü])(?![A-Za-z0-9_äñößüÄÑÖ\\-]|\\.[A-Za-z0-9äñößü])`, 'g');
 
-/** Whether a todo file is a live one (not a terminal `-archived` / `-deleted` sibling). */
+/** Whether a todo file is a live one (not a terminal `-archived` / `-deleted` sibling, not a suggestion file). */
 export function isLiveTodoFile(name: string): boolean {
-    return name.endsWith('.todo.yaml') && !/^[^.]*-(archived|deleted)\./.test(name);
+    return name.endsWith('.todo.yaml') && !/^[^.]*-(archived|deleted)\./.test(name) && !/^todos-suggested[.-]/.test(name);
 }
 
 /** The todo ids of one todo file's text. */

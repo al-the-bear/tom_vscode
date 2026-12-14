@@ -83,7 +83,7 @@ export function liveReadInSources(quest: string, historyFolder: string, now: Dat
     const folder = questFolder(quest);
     const existing = (name: string): string | undefined => (fs.existsSync(path.join(folder, name)) ? rel(root, path.join(folder, name)) : undefined);
     const todoFiles = fs.existsSync(folder) ? fs.readdirSync(folder).filter((f) => f.endsWith('.todo.yaml')).sort() : [];
-    const live = todoFiles.filter((f) => !/-(archived|deleted)\./.test(f));
+    const live = todoFiles.filter((f) => !/-(archived|deleted)\./.test(f) && !f.startsWith('todos-suggested'));
     const archived = todoFiles.filter((f) => /-archived\./.test(f));
     const since = new Date(now.getTime() - READ_IN_ARCHIVED_DAYS * 86_400_000).toISOString().slice(0, 10);
     const openTodos = live.flatMap((f) => readTodoFile(path.join(folder, f)))

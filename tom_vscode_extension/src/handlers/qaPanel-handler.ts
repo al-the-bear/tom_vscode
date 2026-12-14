@@ -67,14 +67,14 @@ import { instrumentWebviewMessages } from '../utils/webviewMessageInstrumentatio
 import { debugLog } from '../utils/debugLogger';
 import { renderQuestLogMarkdown } from '../utils/questLogMarkdown';
 import {
-    ANSWERS_WARN_LIMIT, ANSWER_CLEANUP_LABELS, cleanupIds, countAnswers, deleteAnswers, markAnswerRead, readAnswer, readAnswers,
+    ANSWERS_WARN_LIMIT, ANSWER_CLEANUP_LABELS, cleanupIds, countAnswers, deleteAnswers, markAnswerRead, markTodoAdded, readAnswer, readAnswers,
     type AnswerCleanup, type UserAnswer,
 } from '../utils/userAnswers';
 import { answersDir, onAnswerStored, qaDismissalsFile } from '../services/userAnswersStore';
 import { emitNotifications, type NotificationDraft } from '../services/notificationLog';
-import { addSuggestedTodo } from '../tools/answer-user-tool';
-import { createQuestTodoImpl, type CreateQuestTodoInput } from '../tools/quest-todo-tools';
-import { liveQuestSendAccess, questTodoDepsFiledBy } from '../tools/chat-enhancement-tools';
+import { dismissSuggestedTodo, listSuggestedTodos, markSuggestionAdded, type SuggestedTodoEntry } from '../managers/suggestedTodoStore';
+import { addTodoWithPickers, type AddTodoResult } from './todoAddFlow';
+import { liveQuestSendAccess } from '../tools/chat-enhancement-tools';
 import { sendItemToQuestImpl } from '../tools/send-to-quest-tools';
 import { PromptQueueManager, resolveTemplateString } from '../managers/promptQueueManager';
 import {
@@ -263,6 +263,42 @@ function decisionTodoView(t: QaDecisionTodo, isNew: boolean): Record<string, unk
     };
 }
 
+/**
+ * The Suggested todos tab (sugtodos1): every open suggestion of `quests` (managers/suggestedTodoStore.ts) and every
+ * suggested todo of a stored answer for them not added yet, newest first; `query` narrows them (title, description,
+ * id, quest, origin). Keys: `s|<quest>|<id>` for a suggestion, `a|<answer id>|<index>` for an answer's.
+ */
+export function suggestedRows(quests: readonly string[], query = ''): Array<Record<string, unknown>> {
+    const rows: Array<Record<string, unknown> & { at: string }> = [];
+    const descriptionHtml = (todo: Record<string, unknown>): string => (typeof todo.description === 'string' && todo.description ? renderQuestLogMarkdown(todo.description) : '');
+    const originOf = (filedBy?: Record<string, string>): Record<string, string> | undefined => (filedBy?.quest
+        ? { quest: filedBy.quest, ...(filedBy.todo ? { todo: filedBy.todo } : {}), ...(filedBy.run ? { run: filedBy.run } : {}) } : undefined);
+    for (const e of listSuggestedTodos(quests, 'open')) {
+        const origin = originOf(e.filedBy);
+        rows.push({
+            key: `s|${e.quest}|${String(e.todo.id)}`, source: 'suggestion', quest: e.quest, id: String(e.todo.id),
+            title: typeof e.todo.title === 'string' ? e.todo.title : '', descriptionHtml: descriptionHtml(e.todo), at: e.at ?? '',
+            ...(origin ? { origin } : {}), ...(e.reason ? { reason: e.reason } : {}),
+        });
+    }
+    const dir = answersDir();
+    for (const a of dir ? readAnswers(dir) : []) {
+        a.suggestedTodos.forEach((t, index) => {
+            if (t.addedId || !quests.includes(t.quest)) { return; }
+            const origin = originOf(a.filedBy) ?? { quest: a.quest, run: a.run };
+            rows.push({
+                key: `a|${a.id}|${index}`, source: 'answer', quest: t.quest, id: String(t.todo.id),
+                title: typeof t.todo.title === 'string' ? t.todo.title : '', descriptionHtml: descriptionHtml(t.todo), at: a.at,
+                origin, answerId: a.id, answerTitle: a.title,
+            });
+        });
+    }
+    const q = query.trim().toLowerCase();
+    const hit = (r: Record<string, unknown>): boolean => !q || [r.title, r.id, r.quest, r.descriptionHtml, JSON.stringify(r.origin ?? {}), r.reason, r.answerTitle]
+        .some((v) => typeof v === 'string' && v.toLowerCase().includes(q));
+    return rows.filter(hit).sort((x, y) => String(y.at).localeCompare(String(x.at)));
+}
+
 /** Every quest's entries (an open ask of any window, answered from the page whatever the filter shows). */
 function allQuestionEntries(): QaQuestionEntry[] {
     return readQuestionEntries(filterQuests({ scope: 'all', selected: [] }));
@@ -301,7 +337,11 @@ export function qaState(opts: { markRead?: boolean } = {}): Record<string, unkno
         questions: newCount(tabEntries(entries, 'questions'), 'questions', marker),
         answers: newCount(tabEntries(entries, 'answers'), 'answers', marker),
         decisions: newCount(decisions, 'decisions', marker),
+        suggested: 0,
     };
+    const suggested = suggestedRows(quests, search);
+    // The tab counts its open suggestions (not the new ones): each waits for Add todo or Dismiss.
+    counts.suggested = search.trim() ? suggestedRows(quests).length : suggested.length;
     // The selection: an open ask asked for by its id, the entry named (a key, or a stored answer's id), else the shown tab's first.
     if (selectedAskId) {
         const asked = entries.find((e) => e.live?.id === selectedAskId);
@@ -331,22 +371,25 @@ export function qaState(opts: { markRead?: boolean } = {}): Record<string, unkno
         search,
         questions: questions.map((e) => questionRow(e, isNewEntry(e, 'questions', marker), front)),
         answers: answers.map((e) => questionRow(e, isNewEntry(e, 'answers', marker), front)),
-        selected: tab !== 'decisions' && chosen ? questionDetail(chosen) : null,
+        selected: (tab === 'questions' || tab === 'answers') && chosen ? questionDetail(chosen) : null,
         decisions: decisions.map((e) => decisionTodoView(e, isNewEntry(e, 'decisions', marker))),
+        suggested,
         total: stored.length,
         unread: stored.filter((a) => !a.read).length,
         limit: ANSWERS_WARN_LIMIT,
     };
-    if (opts.markRead !== false) { markTabShown(tab, tab === 'questions' ? questions : tab === 'answers' ? answers : decisions); }
+    if (opts.markRead !== false && tab !== 'suggested') { markTabShown(tab, tab === 'questions' ? questions : tab === 'answers' ? answers : decisions); }
     return state;
 }
 
 function updateTitle(state: Record<string, unknown>): void {
     if (!panel) { return; }
-    const counts = state.counts as Record<'questions' | 'answers' | 'decisions', number>;
-    // The shown tab is read now; the other tabs' new entries remain.
+    const counts = state.counts as Record<'questions' | 'answers' | 'decisions' | 'suggested', number>;
+    // The shown tab is read now; the other tabs' new entries remain. The open suggestions are named apart.
     const left = (['questions', 'answers', 'decisions'] as const).filter((t) => t !== tab).reduce((n, t) => n + (counts[t] ?? 0), 0);
-    panel.title = left ? `${PAGE_TITLE} (${left} new)` : PAGE_TITLE;
+    const open = counts.suggested ?? 0;
+    const parts = [...(left ? [`${left} new`] : []), ...(open ? [`${open} suggested todo${open === 1 ? '' : 's'}`] : [])];
+    panel.title = parts.length ? `${PAGE_TITLE} (${parts.join(', ')})` : PAGE_TITLE;
 }
 
 function post(): void {
@@ -515,20 +558,61 @@ export function showStoredAnswer(answer: UserAnswer): StoredAnswerShown {
     return shown;
 }
 
-/** Add suggested todo `index` of stored answer `id`, as the answering agent filed it. */
-export async function addTodoOfAnswer(id: string, index: number): Promise<void> {
-    const dir = answersDir();
-    if (!dir) { return; }
-    const result = await addSuggestedTodo(dir, id, index, (quest, todo, file, filedBy) =>
-        createQuestTodoImpl(questTodoDepsFiledBy(filedBy), { questId: quest, todo, ...(file ? { file } : {}) } as CreateQuestTodoInput));
+/** Tell the user what Add todo did. */
+function reportAdded(result: AddTodoResult): void {
     if (result.ok) {
-        void vscode.window.showInformationMessage(`Todo ${result.todoId} added to quest ${result.quest}.${result.warning ? ` ${result.warning}` : ''}`);
-    } else if (result.alreadyAdded) {
-        void vscode.window.showInformationMessage(result.error);
-    } else {
+        void vscode.window.showInformationMessage(`Todo ${result.todoId} added to quest ${result.quest} (${result.where}).${result.warning ? ` ${result.warning}` : ''}`);
+    } else if (!result.cancelled) {
         void vscode.window.showErrorMessage(`The todo was not added: ${result.error}`);
     }
+}
+
+/**
+ * Add suggested todo `index` of stored answer `id` (the Answers tab's and the Suggested todos tab's Add todo): the id
+ * and placement pickers (handlers/todoAddFlow.ts), filed as the answering agent filed it, marked added in the answer.
+ */
+export async function addTodoOfAnswer(id: string, index: number): Promise<AddTodoResult | undefined> {
+    const dir = answersDir();
+    if (!dir) { return undefined; }
+    const answer = readAnswer(dir, id);
+    const suggestion = answer?.suggestedTodos[index];
+    if (!answer || !suggestion) { void vscode.window.showErrorMessage('This answer or its suggested todo is no longer stored.'); return undefined; }
+    if (suggestion.addedId) { void vscode.window.showInformationMessage(`Already added as ${suggestion.addedId}.`); return undefined; }
+    const result = await addTodoWithPickers({ quest: suggestion.quest, todo: suggestion.todo, ...(suggestion.file ? { file: suggestion.file } : {}), ...(answer.filedBy ? { filedBy: answer.filedBy } : {}) });
+    if (result.ok) { markTodoAdded(dir, id, index, result.todoId); }
+    reportAdded(result);
     post();
+    return result;
+}
+
+/** Add todo of open suggestion `id` of `quest`: the id and placement pickers, then the suggestion marked added. */
+export async function addSuggestedTodoOfQuest(quest: string, id: string): Promise<AddTodoResult | undefined> {
+    const entry: SuggestedTodoEntry | undefined = listSuggestedTodos([quest], 'open').find((e) => e.todo.id === id);
+    if (!entry) { void vscode.window.showErrorMessage(`Quest ${quest} has no open suggestion ${id} any more.`); post(); return undefined; }
+    const result = await addTodoWithPickers({ quest, todo: entry.todo, ...(entry.filedBy ? { filedBy: entry.filedBy } : {}) });
+    if (result.ok) {
+        const marked = markSuggestionAdded(quest, id, result.todoId);
+        if (!marked.ok) { void vscode.window.showWarningMessage(`Todo ${result.todoId} was added, but the suggestion was not marked: ${marked.error}`); }
+    }
+    reportAdded(result);
+    post();
+    return result;
+}
+
+/** Dismiss suggestion `key` of the Suggested todos tab, asking an optional reason first. */
+export async function dismissSuggestion(key: string): Promise<boolean> {
+    const [kind, a, b] = key.split('|');
+    if (kind !== 's' || !a || !b) { return false; }
+    const reason = await vscode.window.showInputBox({
+        title: `Dismiss the suggested todo ${b} of ${a}`,
+        prompt: 'Why (optional; the suggesting agent can read it). It moves to the quest\'s todos-suggested-deleted file, recoverable.',
+        placeHolder: 'e.g. already covered by another todo',
+    });
+    if (reason === undefined) { return false; }
+    const r = dismissSuggestedTodo(a, b, reason);
+    if (!r.ok) { void vscode.window.showErrorMessage(`Not dismissed: ${r.error}`); } else { void vscode.window.setStatusBarMessage(`Tom AI: suggestion ${b} dismissed.`, 4000); }
+    post();
+    return r.ok;
 }
 
 /** What saving an answer to a todo decision did. */
@@ -869,6 +953,13 @@ async function onMessage(msg: Record<string, unknown>): Promise<void> {
                 return;
             }
             case 'addTodo': await addTodoOfAnswer(id, index); return;
+            case 'addSuggested': {
+                // The Suggested todos tab: a suggestion (`s|<quest>|<id>`) or an answer's suggested todo (`a|<answer>|<index>`).
+                const [kind, a, b] = String(msg.key ?? '').split('|');
+                if (kind === 's') { await addSuggestedTodoOfQuest(a, b); } else if (kind === 'a') { await addTodoOfAnswer(a, Number(b)); }
+                return;
+            }
+            case 'dismissSuggested': await dismissSuggestion(String(msg.key ?? '')); return;
             case 'answerPrompt': {
                 const kind: AnswerPromptKind = msg.kind === 'details' ? 'details' : 'send';
                 const result = await queueAnswerPrompt(kind, typeof msg.key === 'string' ? msg.key : '', normalisePicks(msg.picks), typeof msg.userText === 'string' ? msg.userText : '');

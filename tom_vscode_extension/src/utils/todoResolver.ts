@@ -80,7 +80,10 @@ export function allMembers(node: TodoMemberNode): TodoMemberNode[] {
     return node.members.flatMap((m) => [m, ...allMembers(m)]);
 }
 
-/** A todo file's quest family and sibling from its name; undefined for no todo file or a session todo file. */
+/**
+ * A todo file's quest family and sibling from its name; undefined for no todo file, a session todo file or a file of
+ * suggested todos (sugtodos1: a suggestion is no todo of the quest until it is added).
+ */
 export function todoFileSibling(name: string): TodoSibling | undefined {
     if (!name.endsWith('.todo.yaml')) { return undefined; }
     let first = name.slice(0, -'.todo.yaml'.length).split('.')[0];
@@ -88,7 +91,7 @@ export function todoFileSibling(name: string): TodoSibling | undefined {
     for (const state of ['archived', 'deleted'] as const) {
         if (first.endsWith(`-${state}`)) { first = first.slice(0, -state.length - 1); sibling = state; }
     }
-    return first === 'session-todo' ? undefined : sibling;
+    return first === 'session-todo' || first === 'todos-suggested' ? undefined : sibling;
 }
 
 /** `member` as `[quest, id]`: a bare id is in `quest`. */

@@ -37,7 +37,7 @@ import * as https from 'https';
 import * as path from 'path';
 import { relativeInside } from './pathCompare';
 import { isMap, isSeq, parse, type YAMLMap } from 'yaml';
-import { isArchivedOrDeletedTodoFile } from './todoArchiveNames';
+import { isArchivedOrDeletedTodoFile, isSuggestedTodoFile } from './todoArchiveNames';
 import { liveQuestTodoFiles, setAfterTodoWriteHook, writeTodoFileText } from './todoBlockingSync';
 import { loadTodoYaml } from './todoYamlDocument';
 import { emitNotifications } from '../services/notificationLog';
@@ -295,7 +295,7 @@ export function questStatusIndex(questsRoot: string): { statusOf: StatusLookup; 
         if (!d.isDirectory()) { continue; }
         const map = new Map<string, string>();
         let names: string[] = [];
-        try { names = fs.readdirSync(path.join(questsRoot, d.name)).filter((n) => n.endsWith('.todo.yaml')); } catch { /* none */ }
+        try { names = fs.readdirSync(path.join(questsRoot, d.name)).filter((n) => n.endsWith('.todo.yaml') && !isSuggestedTodoFile(n)); } catch { /* none */ }
         const ordered = [...names.filter((n) => !isArchivedOrDeletedTodoFile(n)), ...names.filter((n) => isArchivedOrDeletedTodoFile(n))];
         for (const n of ordered) {
             for (const t of readTodos(path.join(questsRoot, d.name, n))) {
@@ -403,7 +403,7 @@ export function groupListInfo(questsRoot: string): {
     let resolver: TodoResolver | undefined;
     const source: TodoSource = {
         quests: () => { try { return fs.readdirSync(questsRoot).filter((q) => !q.startsWith('.')); } catch { return []; } },
-        todoFileNames: (quest) => { try { return fs.readdirSync(path.join(questsRoot, quest)).filter((n) => n.endsWith('.todo.yaml')); } catch { return []; } },
+        todoFileNames: (quest) => { try { return fs.readdirSync(path.join(questsRoot, quest)).filter((n) => n.endsWith('.todo.yaml') && !isSuggestedTodoFile(n)); } catch { return []; } },
         readTodoFile: (quest, name) => { try { return fs.readFileSync(path.join(questsRoot, quest, name), 'utf8'); } catch { return undefined; } },
     };
     const questTodos = (quest: string): Map<string, { title?: string; status?: string; ref?: string }> => {
@@ -411,7 +411,7 @@ export function groupListInfo(questsRoot: string): {
         if (map) { return map; }
         map = new Map();
         let names: string[] = [];
-        try { names = fs.readdirSync(path.join(questsRoot, quest)).filter((n) => n.endsWith('.todo.yaml')); } catch { /* no such quest */ }
+        try { names = fs.readdirSync(path.join(questsRoot, quest)).filter((n) => n.endsWith('.todo.yaml') && !isSuggestedTodoFile(n)); } catch { /* no such quest */ }
         const ordered = [...names.filter((n) => !isArchivedOrDeletedTodoFile(n)), ...names.filter((n) => isArchivedOrDeletedTodoFile(n))];
         for (const n of ordered) {
             for (const t of readTodos(path.join(questsRoot, quest, n))) {

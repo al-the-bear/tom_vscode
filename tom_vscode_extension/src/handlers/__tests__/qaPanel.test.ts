@@ -18,7 +18,8 @@
  *        first) every one; an open ask always stays; the journals keep the blocks, the dismissals are beside the marker
  *   QA-15 the Decisions tab's Skip (off the list, the todo as it is; back once a queue is held on it, and it stays) and
  *        Delete todo (asked first; to the -deleted file, recoverable)
- *   QA-3 Add todo writes exactly the suggested record, filed by the answering agent; Copy queues nothing
+ *   QA-3 Add todo (the id box and the placement picker, sugtodos1) writes exactly the suggested record, filed by the
+ *        answering agent; Copy queues nothing
  *   QA-4 past the limit the window offers the four cleanups, and the one picked is applied; at most once an hour
  *   QA-5 the writers: an ask's question written when asked and its answer block naming it (answered, timed out),
  *        a resolution without an asked block writes both; a process decision; nothing goes to `questions.<quest>.md`
@@ -225,7 +226,15 @@ describe('the Q&A page', () => {
         const first = readAnswers(dir).find((a) => a.title === 'Why is it slow?')!;
         await send({ type: 'copyPrompt', id: first.id, index: 0 });
         assert.deepEqual(clipboard, ['Do the next step']);
+        // Add todo runs the id box (the suggested id, Enter) and the placement picker (As it is; sugtodos1).
+        const pickBefore = stub.window.showQuickPick;
+        stub.window.showQuickPick = async (items: Json[]) => items.find((i: Json) => i.placement === 'asIs');
         await send({ type: 'addTodo', id: first.id, index: 0 });
+        const box = stub.window.__inputBoxes[stub.window.__inputBoxes.length - 1];
+        assert.equal(box.value, TODO.id, 'the id box offers the suggested id');
+        box.__accept();
+        await tick();
+        stub.window.showQuickPick = pickBefore;
         const file = path.join(QDIR, `todos.${QUEST}.todo.yaml`);
         const todos = readTodoFile(file) as Json[];
         assert.equal(todos.length, 1);
