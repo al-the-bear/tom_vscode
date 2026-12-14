@@ -1,6 +1,6 @@
 // D4rt Bridge - Generated file, do not edit
 // Sources: 34 files
-// Generated: 2026-12-13T01:03:07.587024 by tom_d4rt_generator 1.79.0
+// Generated: 2026-12-14T21:16:16.637731 by tom_d4rt_generator 1.80.0
 
 // ignore_for_file: unused_import, deprecated_member_use, prefer_function_declarations_over_variables, implementation_imports, sort_child_properties_last, non_constant_identifier_names, avoid_function_literals_in_foreach_calls, invalid_use_of_protected_member, unnecessary_non_null_assertion, invalid_use_of_visible_for_testing_member, unnecessary_cast, unused_local_variable, no_leading_underscores_for_local_identifiers, prefer_is_empty, unnecessary_question_mark, unreachable_switch_case, unintended_html_in_doc_comment, empty_constructor_bodies, prefer_const_constructors_in_immutables, prefer_final_fields, unused_field, must_call_super, no_logic_in_create_state, use_key_in_widget_constructors, annotate_overrides, non_const_argument_for_const_parameter, unnecessary_import
 
@@ -44,6 +44,7 @@ import 'package:tom_vscode_scripting_api/script_globals.dart' as $tom_vscode_scr
 import 'package:tom_vscode_scripting_api/script_globals.dart' as $tom_vscode_scripting_api_27;
 import 'package:tom_vscode_scripting_api/script_globals.dart' as $tom_vscode_scripting_api_28;
 import 'package:tom_vscode_scripting_api/script_globals.dart' as $tom_vscode_scripting_api_29;
+import 'package:tom_d4rt/d4rt.dart' as $aux_tom_d4rt;
 
 /// Bridge class for all module.
 class AllBridge {
@@ -770,6 +771,13 @@ class AllBridge {
       'ChatRequestHandler',
       'CanUseTool',
       'ToolHandler',
+      'BridgedConstructorCallable',
+      'BridgedMethodAdapter',
+      'BridgedStaticMethodAdapter',
+      'BridgedStaticGetterAdapter',
+      'BridgedStaticSetterAdapter',
+      'BridgedInstanceGetterAdapter',
+      'BridgedInstanceSetterAdapter',
     ];
   }
 
@@ -784,6 +792,13 @@ class AllBridge {
       'ChatRequestHandler': (required: 3, max: 3),
       'CanUseTool': (required: 3, max: 3),
       'ToolHandler': (required: 1, max: 1),
+      'BridgedConstructorCallable': (required: 3, max: 3),
+      'BridgedMethodAdapter': (required: 5, max: 5),
+      'BridgedStaticMethodAdapter': (required: 4, max: 4),
+      'BridgedStaticGetterAdapter': (required: 1, max: 1),
+      'BridgedStaticSetterAdapter': (required: 2, max: 2),
+      'BridgedInstanceGetterAdapter': (required: 2, max: 2),
+      'BridgedInstanceSetterAdapter': (required: 3, max: 3),
     };
   }
 
@@ -1044,7 +1059,7 @@ class AllBridge {
   bridgeReExports() {
     return [
       (source: 'package:tom_vscode_bridge/tom_vscode_bridge.dart', target: 'package:tom_vscode_bridge/bridge_server.dart', show: null, hide: null),
-      (source: 'package:tom_vscode_bridge/tom_vscode_bridge.dart', target: 'package:tom_vscode_bridge/script_api.dart', show: null, hide: {'vsCodeBridgeDefinition'}),
+      (source: 'package:tom_vscode_bridge/tom_vscode_bridge.dart', target: 'package:tom_vscode_bridge/script_api.dart', show: null, hide: null),
       (source: 'package:tom_vscode_bridge/tom_vscode_bridge.dart', target: 'package:tom_vscode_scripting_api/tom_vscode_scripting_api.dart', show: null, hide: null),
       (source: 'package:tom_todo_model/tom_todo_model.dart', target: 'package:tom_todo_model/src/decisions_journal.dart', show: null, hide: null),
       (source: 'package:tom_todo_model/tom_todo_model.dart', target: 'package:tom_todo_model/src/item.dart', show: null, hide: null),
@@ -1193,6 +1208,13 @@ class AllBridge {
       interpreter.registerGlobalVariable('defaultCliServerPort', $tom_vscode_bridge_1.defaultCliServerPort, importPath, sourceUri: 'package:tom_vscode_bridge/bridge_server.dart');
     } catch (e) {
       errors.add('Failed to register variable "defaultCliServerPort": $e');
+    }
+    }
+    if (include == null || include('package:tom_vscode_bridge/script_api.dart')) {
+    try {
+      interpreter.registerGlobalVariable('vsCodeBridgeDefinition', $tom_vscode_bridge_2.vsCodeBridgeDefinition, importPath, sourceUri: 'package:tom_vscode_bridge/script_api.dart');
+    } catch (e) {
+      errors.add('Failed to register variable "vsCodeBridgeDefinition": $e');
     }
     }
     if (include == null || include('package:tom_vscode_scripting_api/src/vscode_bridge_client.dart')) {
