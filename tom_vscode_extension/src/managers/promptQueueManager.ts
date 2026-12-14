@@ -554,6 +554,11 @@ export interface QueuedPrompt {
      * cleared when the item sends its next main prompt.
      */
     needsAttention?: string;
+    /**
+     * A failed item of a queued release phase todo (08_cex13; services/releaseTodoControl.ts): what it ran, for the
+     * item's Retry / Cancel group / Abort release todo. Not persisted: set when it fails and again at window start.
+     */
+    releaseFailure?: { phaseTodo: string; releaseTodo: string; way: string; member?: string };
     /** While the item is `todo-blocked`: the todo it is held at and what that waits for. Persisted as `blocked-on`. */
     blockedOn?: string;
     /** While the item is `todo-blocked`: the id of the todo it is held at. Persisted as `blocked-todo`. */
@@ -1073,8 +1078,11 @@ function liveRevisioningModeTools(): typeof import('../services/revisioningModeL
 let agentRoleSource: ((run: string) => string | undefined) | undefined;
 export function setAgentRoleSource(source: ((run: string) => string | undefined) | undefined): void { agentRoleSource = source; }
 
-/** An inconsistent phase hold stopped a process item (08_cex12): failed without a retry. */
-export class PhaseHoldInconsistentError extends Error {}
+/**
+ * A process item stopped for a reason no retry can change (08_cex12/13): an inconsistent phase hold, a refusal at its
+ * start (its process gone, a lane that runs none). Failed at once, without a retry.
+ */
+export class ProcessItemUnretryableError extends Error {}
 
 /** How a phase hold stands (08_cex11/12): `release`, `wait` with its text, `inconsistent` with the reason. */
 export type PhaseHoldLook = (quest: string, at: Pick<QueueControl, 'releaseTodo' | 'phaseTodo' | 'phase'>) =>
@@ -5644,6 +5652,63 @@ export class PromptQueueManager {
         return true;
     }
 
+    /** Mark (or clear) item `id` as a failed item of a release phase todo (08_cex13): the editor shows its actions. */
+    setReleaseFailure(id: string, failure: QueuedPrompt['releaseFailure']): void {
+        const item = this._items.find((i) => i.id === id);
+        if (!item) { return; }
+        if (failure) { item.releaseFailure = failure; } else { delete item.releaseFailure; }
+        this._onDidChange.fire();
+    }
+
+    /**
+     * **Cancel group** for a failed process item of a release phase todo (08_cex13): the member its loop runs is ended
+     * (services/queuedProcessService.ts cancelRunningMember) and the item is pending again, the loop going on with the
+     * next member. The caller sets the member cancelled.
+     */
+    cancelProcessMember(id: string): { ok: true; member: string } | { ok: false; reason: string } {
+        const item = this._items.find((i) => i.id === id);
+        if (!item?.process) { return { ok: false, reason: `no process item ${id}` }; }
+        if (item.status === 'sending') { return { ok: false, reason: `${id} is running: stop it first` }; }
+        const r = this.processService.cancelRunningMember(item, this.activeQuestId() || 'default');
+        if (!r.ok) { return r; }
+        clearRetryBookkeeping(item);
+        item.error = undefined;
+        item.warning = undefined;
+        delete item.blockedOn;
+        delete item.processHold;
+        delete item.releaseFailure;
+        item.status = 'pending';
+        logQueue(`Process item ${id}: Cancel group — ${r.member} ended, the loop goes on`);
+        this.persist();
+        this._onDidChange.fire();
+        if (this._mayDrain()) { void this.sendNext(); }
+        return r;
+    }
+
+    /** Set the data a Notify item (`notify-names`) writes with its names (a cancelled member's outcome, 08_cex13). */
+    setNotifyData(id: string, data: Record<string, unknown>): boolean {
+        const item = this._items.find((i) => i.id === id);
+        if (item?.control?.kind !== 'notify-names' || item.status === 'sent') { return false; }
+        item.control = { ...item.control, data: { ...((item.control.data as Record<string, unknown> | undefined) ?? {}), ...data } };
+        this.persist();
+        this._onDidChange.fire();
+        return true;
+    }
+
+    /** Mark item `id` done by hand with `answer` (a cancelled member's walk, 08_cex13). */
+    markItemDone(id: string, answer: string): boolean {
+        const item = this._items.find((i) => i.id === id);
+        if (!item || item.status === 'sent') { return false; }
+        if (item.status === 'sending') { return false; }
+        const r = this.changeItemStatus(id, 'sent');
+        if (!r.ok) { return false; }
+        item.answerText = answer;
+        delete item.releaseFailure;
+        this.persist();
+        this._onDidChange.fire();
+        return true;
+    }
+
     /** The phase-hold look and its event, for the process items' ports (services/queuedProcessLive.ts). */
     phaseHoldPorts(): { look?: PhaseHoldLook; inconsistent?: PhaseHoldInconsistent } {
         return { look: this._phaseHoldLook, inconsistent: this._phaseHoldInconsistent };
@@ -6360,9 +6425,9 @@ export class PromptQueueManager {
             this._failUnretried(item, err, scope, { interruption: interruption ?? null }, 'the API refused the request (400 invalid_request_error)');
             return;
         }
-        // An inconsistent phase hold (08_cex12): the release todo's phases have to be fixed; a retry would fail the same way.
-        if (err instanceof PhaseHoldInconsistentError) {
-            this._failUnretried(item, err, scope, { interruption: interruption ?? null }, 'its release phase todo\'s phases are inconsistent');
+        // An inconsistent phase hold, a refused start (08_cex12/13): a retry would fail the same way.
+        if (err instanceof ProcessItemUnretryableError) {
+            this._failUnretried(item, err, scope, { interruption: interruption ?? null }, 'nothing a retry could change');
             return;
         }
         // An invalid work type (05_cex3): the same item would start the same way; it waits for a pin or a setting.
@@ -9251,7 +9316,8 @@ export class PromptQueueManager {
         if (!item.processProgress?.started || stack?.queuedBy !== item.id) {
             const lane = this._items.filter((i) => laneOf(i) === laneOf(item));
             const start = service.start(item, quest, lane, (id) => this._isLiveItem(id));
-            if (start.kind === 'refused') { throw new Error(`Process item: ${start.reason}`); }
+            // A refusal at its start does not change by itself (08_cex13): failed without a retry.
+            if (start.kind === 'refused') { throw new ProcessItemUnretryableError(`Process item: ${start.reason}`); }
             // The todo it was queued for is done already (04_cex6): it ends without prompts.
             if (start.kind === 'finished') {
                 item.answerText = `Nothing to run: ${start.reason}.`;
@@ -9373,7 +9439,7 @@ export class PromptQueueManager {
                     return 'done';
                 case 'error':
                     // An inconsistent phase hold (08_cex12) fails without a retry: the plan has to be fixed first.
-                    if (action.reason.startsWith(PHASE_HOLD_INCONSISTENT)) { throw new PhaseHoldInconsistentError(`Process item: ${action.reason}`); }
+                    if (action.reason.startsWith(PHASE_HOLD_INCONSISTENT)) { throw new ProcessItemUnretryableError(`Process item: ${action.reason}`); }
                     throw new Error(`Process item: ${action.reason}`);
             }
         }

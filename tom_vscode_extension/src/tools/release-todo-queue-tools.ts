@@ -41,8 +41,9 @@ const runRecordPath = (quest: string, todo: string): string => path.join(questsR
 
 /** The answer of tomAi_addQueueItem's own path (its checks apply): the item id, or the error. */
 async function addQueueItem(input: Record<string, unknown>): Promise<{ ok: true; itemId: string } | { ok: false; error: string }> {
-    const { ADD_QUEUE_ITEM_TOOL } = require('./prompt-queue-tools') as typeof import('./prompt-queue-tools');
-    const text = await ADD_QUEUE_ITEM_TOOL.execute(input as never);
+    const { addQueueItemImpl } = require('./prompt-queue-tools') as typeof import('./prompt-queue-tools');
+    const { livePromptQueueAccess } = require('./chat-enhancement-tools') as typeof import('./chat-enhancement-tools');
+    const text = await addQueueItemImpl(livePromptQueueAccess, input as never);
     try {
         const r = JSON.parse(String(text)) as { id?: string; error?: string; ok?: boolean };
         return r.id ? { ok: true, itemId: r.id } : { ok: false, error: r.error ?? String(text) };
@@ -111,6 +112,9 @@ export function liveReleaseTodoQueuePorts(): ReleaseTodoQueuePorts {
                 const lane = await queueManualLane(liveManualLanePorts(lookup), plan, todo, run);
                 return { ok: true, itemId: lane[0].item, lane };
             } catch (e) { return { ok: false, error: (e as Error).message }; }
+        },
+        setTodoStatus: (quest, todo, status) => {
+            (require('../managers/questTodoManager') as typeof import('../managers/questTodoManager')).updateTodo(quest, todo, { status } as never);
         },
         setInProgress: (quest, todo) => {
             (require('../managers/questTodoManager') as typeof import('../managers/questTodoManager')).updateTodo(quest, todo, { status: 'in-progress' } as never);
@@ -223,15 +227,8 @@ export function releaseTodoHolding(lookup: PlanLookup, quest: string, phaseTodo:
 
 /** An inconsistent phase hold stopped a process item: an event to the release's coordinator (its release master). */
 export function livePhaseHoldInconsistent(quest: string, phaseTodo: string, reason: string): void {
-    try {
-        const messages = (require('./agentMessagesLive') as typeof import('./agentMessagesLive')).liveAgentMessages();
-        if (!messages) { return; }
-        const targets = (require('../services/todoResolverLive') as typeof import('../services/todoResolverLive')).liveRouteEvent(quest, phaseTodo);
-        for (const t of targets) {
-            void messages.delivery.sendEvent({ quest: t.quest, run: t.run }, `**Phase hold inconsistent** — the process item of ${quest}/${phaseTodo} stopped: ${reason}`,
-                { data: { kind: 'phase-hold-inconsistent', quest, phaseTodo, reason, category: t.category }, ...(t.release ? { release: t.release } : {}) });
-        }
-    } catch { /* no messages here: the item's error says it */ }
+    const { liveReleaseEvent } = require('./release-todo-control-tools') as typeof import('./release-todo-control-tools');
+    liveReleaseEvent(quest, phaseTodo, `**Phase hold inconsistent** — the process item of ${quest}/${phaseTodo} stopped: ${reason}`, { kind: 'phase-hold-inconsistent', quest, phaseTodo, reason });
 }
 
 /** The caller of a tool: an agent of the window's quest, in the lane its queue item runs in. */
@@ -242,10 +239,10 @@ function agentCaller(): QueueCaller {
     return { quest, agent: `${quest}/${run}` };
 }
 
-/** The Queue action: you queue release phase todo `todoId` of the window's quest; the answer is shown. */
-export async function queueReleaseTodoAsUser(todoId: string): Promise<Record<string, unknown>> {
+/** The Queue action: you queue release phase todo `todoId` of the window's quest (in `run`, default its release's lane); the answer is shown. */
+export async function queueReleaseTodoAsUser(todoId: string, run?: string): Promise<Record<string, unknown>> {
     const quest = (require('../utils/workspacePaths') as typeof import('../utils/workspacePaths')).WsPaths.getWorkspaceQuestId() || 'default';
-    const r = await queueReleaseTodo(liveReleaseTodoQueuePorts(), { releasePhaseTodo: todoId }, { quest });
+    const r = await queueReleaseTodo(liveReleaseTodoQueuePorts(), { releasePhaseTodo: todoId, ...(run ? { run } : {}) }, { quest });
     const vscode = require('vscode') as typeof import('vscode');
     if (r.ok) {
         void vscode.window.showInformationMessage(`${todoId} queued in ${String(r.run)} (${String(r.way)} way${r.process ? `: ${String(r.process)}` : ''}).`);

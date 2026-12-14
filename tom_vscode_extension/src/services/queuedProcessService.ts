@@ -29,7 +29,7 @@ import {
 import { decisionDialog, positionText, userActionConfirmation } from '../utils/processActionPrompt';
 import { nextRunnerAction, positionKey, type RunnerAction, type RunnerChild } from '../utils/queuedProcessRunner';
 import { loopFinished, openMembers, type LoopProgress } from '../utils/processLoop';
-import { pushNestedLevel } from '../utils/processStack';
+import { endNestedLevel, pushNestedLevel } from '../utils/processStack';
 import { passPhasesUpTo, type GroupWalkOrder, type WalkMember } from '../utils/todoWalkOrder';
 import type { TodoProcessEntry } from '../utils/todoReleaseModel';
 import { guidelineProcessTypeOf, processTypeLevel } from '../utils/aspectChainLevels';
@@ -381,6 +381,36 @@ export class QueuedProcessService {
             conditions: this._conditions(item, quest, todo.entry),
             now: this.ports.now(),
         });
+    }
+
+    /**
+     * **Cancel group** of a failed release phase todo's process item (08_cex13): the member its loop runs (the level
+     * above the bottom) is ended as aborted with every level above it, marked finished as cancelled in the loop's
+     * progress, and the failed prompt dropped; the bottom loop goes on with the next member. The caller sets the
+     * member and its open todos cancelled. Answers the member's ref.
+     */
+    cancelRunningMember(item: ProcessQueueItem, quest: string): { ok: true; member: string } | { ok: false; reason: string } {
+        const todo = this._todo(item, quest);
+        const stack = entryStack(todo?.entry);
+        if (!todo || !stack) { return { ok: false, reason: 'the process item has no process on its todo' }; }
+        if (stack.levels.length < 2) { return { ok: false, reason: 'no member is running: the item stands at its own level' }; }
+        const member = this.levelTodoRef(item, quest, stack.levels, 1);
+        let levels: ProcessState[] = [...stack.levels];
+        while (levels.length > 1) {
+            const ended = endNestedLevel(levels, this.ports.definitions(), 'aborted', this.ports.now());
+            if ('error' in ended) { return { ok: false, reason: ended.error }; }
+            levels = ended.levels;
+        }
+        this.ports.writeEntries(todo.record.quest, todo.record.id, withEntry(todo.record.entries, entryWith(todo.entry!, levels, item.id, this._move('user'))));
+        const progress = item.processProgress ?? emptyProgress();
+        const key = positionKey(levels[0]);
+        const loop = progress.loops?.[key];
+        const { sent: _sent, ...rest } = progress;
+        item.processProgress = {
+            ...rest,
+            ...(loop ? { loops: { ...progress.loops, [key]: { ...loop, finished: { ...loop.finished, [member]: 'cancelled' } } } } : {}),
+        };
+        return { ok: true, member };
     }
 
     /** Where the item's phase hold stands (its release phase todo and the phase), for Proceed anyway; undefined: none. */

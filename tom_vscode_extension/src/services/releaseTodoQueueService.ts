@@ -63,6 +63,8 @@ export interface ReleaseTodoQueuePorts {
     /** Step 6, the manual way: the release phase todo's lane in `run` (services/releaseManualLane.ts); the first item and the lane. */
     queueManual(plan: ReleaseTodoPlan, run: string, todo: string): Promise<{ ok: true; itemId: string; lane: Array<{ key: string; item: string }> } | { ok: false; error: string }>;
     setInProgress(quest: string, todo: string): void;
+    /** Set a todo's status (a release phase todo with nothing to run: completed). */
+    setTodoStatus(quest: string, todo: string, status: string): void;
     readRunRecord(quest: string, todo: string): string | undefined;
     writeRunRecord(quest: string, todo: string, text: string): void;
     tokens: ChoiceTokens;
@@ -169,6 +171,11 @@ export async function queueReleaseTodo(ports: ReleaseTodoQueuePorts, input: Queu
     // 2. The lease.
     const lease = await leaseRefusal(ports, plan, run);
     if (lease) { return lease; }
+    // Nothing to walk or wait for (only empty groups of this quest, or every member done): no item, completed now.
+    if (nothingToRun(phase)) {
+        ports.setTodoStatus(quest, phaseId, 'completed');
+        return { ok: true, releasePhaseTodo: phaseId, releaseTodo, run, nothingToRun: true, completed: true };
+    }
     // 3. The choices: from a token, else the dialog.
     let choice: QueueDialogAnswer;
     let chosenBy: 'user' | 'token';
@@ -270,4 +277,9 @@ export async function pickProcess(ports: ReleaseTodoQueuePorts, input: PickProce
     });
     if (picked === undefined) { return refuse('dismissed', 'You closed the picker: no process was chosen.'); }
     return answer(picked, true);
+}
+
+/** Whether release phase todo `phase` has nothing to run: every member done, or an empty group of this quest. */
+function nothingToRun(phase: PlanPhaseTodo): boolean {
+    return phase.members.length > 0 && phase.members.every((m) => m.status === 'completed' || m.status === 'cancelled' || m.status === 'missing' || (m.where === 'walked' && m.empty === true));
 }

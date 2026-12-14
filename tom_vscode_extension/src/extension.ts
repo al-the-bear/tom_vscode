@@ -23,6 +23,7 @@ import { installReviewMergeCheck } from './tools/review-tools';
 import { installPartnerPointerListener } from './tools/partner-member-tools';
 import { configureNotificationStore } from './services/notificationStore';
 import { pruneNotificationsLive } from './tools/notification-tools';
+import { RELEASE_ITEM_ACTION_COMMAND, releaseItemActionCommand, releaseTodoChecks, startReleaseControlWatch } from './tools/release-todo-control-tools';
 import { livePhaseHoldInconsistent, livePhaseHoldLook, QUEUE_RELEASE_TODO_COMMAND, queueReleaseTodoAsUser, setReleaseTodoQueueDialog } from './tools/release-todo-queue-tools';
 import { showReleaseTodoQueueDialog } from './handlers/releaseTodoQueueDialog';
 import { liveQueueLeasePorts, reconcileLiveReleaseLeases, startLeaseRenewal } from './tools/leasesLive';
@@ -1045,6 +1046,9 @@ export async function activate(context: vscode.ExtensionContext) {
     PromptQueueManager.init(context);
     // The manual way's phase holds (08_cex11): released from the plan read from the todo files on disk.
     PromptQueueManager.instance.setPhaseHoldLook(livePhaseHoldLook, livePhaseHoldInconsistent);
+    // Failures, stops and changes of a release todo (08_cex13): a failed release item marked and offered its actions.
+    context.subscriptions.push({ dispose: startReleaseControlWatch() });
+    context.subscriptions.push(vscode.commands.registerCommand(RELEASE_ITEM_ACTION_COMMAND, (args?: { itemId?: string; action?: string }) => releaseItemActionCommand(args)));
     // Agent messages (07_cex2): the machine's exchange store, delivered to this window's runs as message items or into
     // their waiting turns; the supervisors' reminders.
     try {
@@ -1137,6 +1141,8 @@ export async function activate(context: vscode.ExtensionContext) {
                 timer = undefined;
                 // The held items and the phase holds look again (08_cex12): any quest's todo file may have released one.
                 try { PromptQueueManager.instance.recheckPhaseHolds(); } catch (err) { bridgeLog(`Held items: recheck failed: ${String(err)}`, 'ERROR'); }
+                // Release todos whose members are all done completed; hand changes reported to the release master (08_cex13).
+                try { releaseTodoChecks(); } catch (err) { bridgeLog(`Release todos: check failed: ${String(err)}`, 'ERROR'); }
                 // A release todo deleted, completed or reset gives its release lease back (02b_rcy5).
                 void reconcileLiveReleaseLeases();
             }, 1500);

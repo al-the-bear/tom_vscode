@@ -400,6 +400,7 @@ import { PARTNER_MEMBER_TOOLS } from './partner-member-tools';
 import { RELEASE_TODO_TOOLS_LIST } from './release-todo-tools';
 import { NOTIFICATION_TOOLS } from './notification-tools';
 import { RELEASE_TODO_QUEUE_TOOLS } from './release-todo-queue-tools';
+import { RELEASE_TODO_CONTROL_TOOLS } from './release-todo-control-tools';
 import { GET_TODO_PROCESSES_TOOL, SET_FLOW_STATUS_TOOL } from './todo-flow-tools';
 import { GET_WORK_TYPE_TOOL, SET_WORK_TYPE_TOOL } from './work-type-tools';
 import { START_PROCESS_TOOL } from './process-start-tools';
@@ -1280,6 +1281,7 @@ export const ALL_SHARED_TOOLS: SharedToolDefinition<any>[] = [
     ...RELEASE_TODO_TOOLS_LIST, // createReleaseTodo, updateReleaseTodo, getReleaseState (08_cex7)
     ...NOTIFICATION_TOOLS,      // notify, listNotifications (08_cex8)
     ...RELEASE_TODO_QUEUE_TOOLS, // queueReleaseTodo, pickProcess (08_cex10)
+    ...RELEASE_TODO_CONTROL_TOOLS, // releaseTodoAction (08_cex13)
     GET_TODO_PROCESSES_TOOL,    // a todo's processes with their positions / flow statuses (02b_rcy1a)
     SET_FLOW_STATUS_TOOL,       // one transition of a state-only process on a todo (02b_rcy1a)
     GET_WORK_TYPE_TOOL,         // the work type of a run and the quest (05_cex1)

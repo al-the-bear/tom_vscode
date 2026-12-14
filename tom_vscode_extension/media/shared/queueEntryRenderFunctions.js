@@ -326,6 +326,16 @@ function renderEntry(item, idx) {
   var leaseBadge = (leaseWork && leaseWork.wait && item.status === 'todo-blocked'
     ? ' <button class="lease-proceed-btn" onclick="event.stopPropagation();proceedAnywayLeases(\'' + safeId + '\')" title="' + escapeHtml('Send it without the leases another run holds: it claims what is free and works on the rest unprotected (logged). ' + String(leaseWork.wait.text)) + '">Proceed anyway</button>'
     : '')
+    // A failed item of a release phase todo (08_cex13): Retry, Cancel group, Abort release todo.
+    + (item.status === 'error' && item.releaseFailure
+      ? ['retry', 'cancel-group', 'abort'].map(function (a) {
+        var label = a === 'retry' ? 'Retry' : a === 'cancel-group' ? 'Cancel group' : 'Abort release todo';
+        var tip = a === 'retry' ? 'Send the failed item again.'
+          : a === 'cancel-group' ? 'Count ' + (item.releaseFailure.member || 'the running member') + ' as finished (cancelled) and go on.'
+            : 'Stop every queued release phase todo of ' + item.releaseFailure.releaseTodo + ': unsent items removed, set back to group; completed work stays.';
+        return ' <button class="lease-proceed-btn" onclick="event.stopPropagation();releaseItemAction(\'' + safeId + '\',\'' + a + '\')" title="' + escapeHtml(tip) + '">' + label + '</button>';
+      }).join('')
+      : '')
     // A process item at its release phase todo's phase hold (08_cex12): Proceed anyway passes it (a hand change).
     + (item.status === 'todo-blocked' && /^phase-hold: /.test(String(item.blockedOn || ''))
       ? ' <button class="lease-proceed-btn" onclick="event.stopPropagation();proceedAnywayPhaseHold(\'' + safeId + '\')" title="' + escapeHtml('Start the next phase without waiting for the earlier members (recorded as a hand change in the release phase todo\'s notes). ' + String(item.blockedOn)) + '">Proceed anyway</button>'

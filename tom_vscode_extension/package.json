@@ -490,6 +490,11 @@
         "category": "@Tom"
       },
       {
+        "command": "tomAi.releaseItemAction",
+        "title": "@T: Release Item Action",
+        "category": "@Tom"
+      },
+      {
         "command": "tomAi.tomTodoSidebar.focus",
         "title": "@T: Focus @TOM TODO",
         "category": "@Tom"

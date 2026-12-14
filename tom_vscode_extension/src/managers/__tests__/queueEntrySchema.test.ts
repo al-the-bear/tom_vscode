@@ -127,6 +127,8 @@ const ITEM: Required<QueuedPrompt> = {
     notificationOf: 'item-0',
     from: { quest: 'q0', run: 'r0', windowId: 'w-0', host: 'mbp', sentAt: AT },
     temporarySession: true,
+    // Not written (runtime only, 08_cex13).
+    releaseFailure: { phaseTodo: 'ph4', releaseTodo: 'rel1', way: 'manual', member: 'q1/g1' },
 };
 
 /** The entry file's document as the queue writes it, through the YAML round trip of `writeEntry`. */

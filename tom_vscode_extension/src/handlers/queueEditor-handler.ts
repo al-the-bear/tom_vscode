@@ -886,6 +886,16 @@ async function handleMessageUnsafe(msg: any): Promise<void> {
         case 'sendNow':
             await qm.sendNow(msg.id);
             break;
+        case 'releaseItemAction': {
+            // A failed release item's buttons (08_cex13): Abort is confirmed first.
+            const action = String(msg.action ?? '');
+            if (action === 'abort') {
+                const choice = await vscode.window.showWarningMessage('Abort the release todo? Its unsent items are removed and its release phase todos set back to group; completed work, branches and the release lease stay.', { modal: true }, 'Abort release todo');
+                if (choice !== 'Abort release todo') { break; }
+            }
+            await vscode.commands.executeCommand('tomAi.releaseItemAction', { itemId: String(msg.id ?? ''), action });
+            break;
+        }
         case 'proceedAnywayPhaseHold': {
             // The user's Proceed anyway past a phase hold (08_cex12): asked once more, recorded as a hand change.
             const choice = await vscode.window.showWarningMessage('Start the next phase without waiting for the earlier members? It is recorded as a hand change in the release phase todo\'s notes.', { modal: true }, 'Proceed anyway');

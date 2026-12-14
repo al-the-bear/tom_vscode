@@ -61,6 +61,7 @@ export const CATEGORY_MAP: Record<string, string[]> = {
         'tomAi_listNotifications',
         'tomAi_queueReleaseTodo',
         'tomAi_pickProcess',
+        'tomAi_releaseTodoAction',
         'tomAi_getTodoProcesses',
         'tomAi_startProcess',
         'tomAi_setFlowStatus',

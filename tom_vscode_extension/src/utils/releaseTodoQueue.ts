@@ -210,19 +210,45 @@ export function releaseTodoRunText(r: ReleaseTodoRunRecord): string {
 }
 
 /** What a re-plan reads from a record: the way, the run, the release todo and the manual lane; undefined for no record. */
-export function parseReleaseTodoRunRecord(text: string): { way: string; run: string; releaseTodo: string; lane: Array<{ key: string; item: string }> } | undefined {
+export function parseReleaseTodoRunRecord(text: string): ParsedRunRecord | undefined {
     let doc: Record<string, unknown>;
     try { doc = (parseYaml(text) ?? {}) as Record<string, unknown>; } catch { return undefined; }
     if (typeof doc.way !== 'string' || typeof doc.run !== 'string' || typeof doc.release_todo !== 'string') { return undefined; }
     const lane = Array.isArray(doc.lane)
         ? (doc.lane as Array<Record<string, unknown>>).filter((s) => typeof s?.key === 'string' && typeof s?.item === 'string').map((s) => ({ key: String(s.key), item: String(s.item) }))
         : [];
-    return { way: doc.way, run: doc.run, releaseTodo: doc.release_todo, lane };
+    const reported = Array.isArray(doc.hand_changes_reported) ? (doc.hand_changes_reported as unknown[]).map(String) : [];
+    return {
+        way: doc.way, run: doc.run, releaseTodo: doc.release_todo, lane,
+        ...(typeof doc.item === 'string' ? { item: doc.item } : {}),
+        ...(typeof doc.release === 'string' ? { release: doc.release } : {}),
+        ...(typeof doc.process === 'string' ? { process: doc.process } : {}),
+        handChangesReported: reported,
+    };
+}
+
+/** What the control actions read from a record (08_cex11/13). */
+export interface ParsedRunRecord {
+    way: string;
+    run: string;
+    releaseTodo: string;
+    lane: Array<{ key: string; item: string }>;
+    /** The process item (process way) or the lane's first item (manual way). */
+    item?: string;
+    release?: string;
+    process?: string;
+    /** The hand changes already reported to the release master (`<kind>:<key>`). */
+    handChangesReported: string[];
+}
+
+/** The record with `fields` (its YAML keys) replaced, its heading comment kept. */
+export function withRecordFields(text: string, fields: Record<string, unknown>): string {
+    const head = text.match(/^(#[^\n]*\n)*/)?.[0] ?? '';
+    const doc = (parseYaml(text) ?? {}) as Record<string, unknown>;
+    return `${head}${stringifyYaml({ ...doc, ...fields })}`;
 }
 
 /** The record with its manual lane replaced (a re-plan). */
 export function withLane(text: string, lane: ReadonlyArray<{ key: string; item: string }>): string {
-    const head = text.match(/^(#[^\n]*\n)*/)?.[0] ?? '';
-    const doc = (parseYaml(text) ?? {}) as Record<string, unknown>;
-    return `${head}${stringifyYaml({ ...doc, lane })}`;
+    return withRecordFields(text, { lane });
 }

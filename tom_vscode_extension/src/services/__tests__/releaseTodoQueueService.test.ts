@@ -112,6 +112,7 @@ function world(): World {
         queueProcessItem: async (quest, run, process, todo) => { w.queued.push(`process ${process} ${quest}/${todo} in ${run}`); return { ok: true, itemId: `i${w.queued.length}` }; },
         queueManual: async (plan, run, todo) => { w.queued.push(`manual ${plan.quest}/${todo} in ${run}`); return { ok: true, itemId: `i${w.queued.length}`, lane: [{ key: 'group:uam/g1', item: `i${w.queued.length}` }] }; },
         setInProgress: (quest, todo) => { find(quest, todo).status = 'in-progress'; },
+        setTodoStatus: (quest, todo, status) => { find(quest, todo).status = status; },
         readRunRecord: (quest, todo) => w.records[`${quest}/${todo}`],
         writeRunRecord: (quest, todo, text) => { w.records[`${quest}/${todo}`] = text; },
         tokens: new ChoiceTokens(),

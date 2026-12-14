@@ -36,7 +36,7 @@ describe('the manual lane', () => {
 
     test('RMLU-3: the record', () => {
         const text = releaseTodoRunText({ releasePhaseTodo: 'ph4', releaseTodo: 'rel1', run: 'rel-x-1_0_0', way: 'manual', mode: 'main', review: 'off', chosenBy: 'user', placements: [], lane: [{ key: 'a', item: 'i1' }], queuedAt: 'now' });
-        assert.deepEqual(parseReleaseTodoRunRecord(text), { way: 'manual', run: 'rel-x-1_0_0', releaseTodo: 'rel1', lane: [{ key: 'a', item: 'i1' }] });
+        assert.deepEqual(parseReleaseTodoRunRecord(text), { way: 'manual', run: 'rel-x-1_0_0', releaseTodo: 'rel1', lane: [{ key: 'a', item: 'i1' }], handChangesReported: [] });
         const replanned = withLane(text, [{ key: 'a', item: 'i1' }, { key: 'b', item: 'i9' }]);
         assert.match(replanned, /^# The queuing of release phase todo ph4/);
         assert.deepEqual(parseReleaseTodoRunRecord(replanned)?.lane, [{ key: 'a', item: 'i1' }, { key: 'b', item: 'i9' }]);
