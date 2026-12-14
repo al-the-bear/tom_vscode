@@ -48,7 +48,7 @@ function relToRoot(file: string): string {
 
 /** The status check from the quest's todos and the queue. */
 export function liveStatusCheck(quest: string, since: Date | undefined, now: Date): StatusCheck {
-    const all = questTodo.readAllTodos(quest, questTodo.ALL_TODO_FILES);
+    const all = questTodo.readAllTodosShared(quest, questTodo.ALL_TODO_FILES);
     const live = all.filter((t) => !/-(archived|deleted)\./.test(t._sourceFile ?? ''));
     const sinceDay = since ? since.toISOString().slice(0, 10) : undefined;
     let stuck: StatusCheck['stuckItems'] = [];

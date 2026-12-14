@@ -9,7 +9,7 @@
  */
 
 import { SharedToolDefinition } from './shared-tool-registry';
-import { ALL_TODO_FILES, readAllTodos, resolveTodoPointer, updateTodo } from '../managers/questTodoManager';
+import { findTodoByIdRaw, resolveTodoPointer, updateTodo } from '../managers/questTodoManager';
 import { ProcessRepository } from '../utils/processRepository';
 import { WsPaths } from '../utils/workspacePaths';
 import { localMomentSeconds } from '../utils/todoDue';
@@ -36,7 +36,7 @@ export function liveTodoFlowPorts(): TodoFlowPorts {
         kindOf: (id) => entries.find((e) => e.id === id)?.kind,
         definitionOf: (id) => entries.find((e) => e.id === id)?.definition,
         readTodo: (quest, id) => {
-            const raw = readAllTodos(quest, ALL_TODO_FILES).find((t) => t.id === id);
+            const raw = findTodoByIdRaw(quest, id);
             if (!raw) { return undefined; }
             let q = quest;
             let item = raw;

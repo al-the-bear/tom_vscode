@@ -43,11 +43,12 @@ export function installTodoOnDone(): void {
         findTodo: (quest, id) => {
             if (!questTodo.questExists(quest)) { return undefined; }
             // A live todo wins over a stub of the same id in a sibling.
-            const all = questTodo.readAllTodos(quest, questTodo.ALL_TODO_FILES).filter((t) => t.id === id);
+            // Read only: the shared list, no clone of the archives (todolookup1); the decisions handed on are copied.
+            const all = questTodo.readAllTodosShared(quest, questTodo.ALL_TODO_FILES).filter((t) => t.id === id);
             const t = all.find((x) => where(x._sourceFile) === 'live') ?? all[0];
             if (!t) { return undefined; }
             return {
-                status: t.status, decisions: t.decisions, title: t.title, where: where(t._sourceFile),
+                status: t.status, decisions: t.decisions ? structuredClone(t.decisions) : t.decisions, title: t.title, where: where(t._sourceFile),
                 group: t.status === 'group' || (t.comprised_of ?? []).length > 0,
             };
         },

@@ -1901,7 +1901,7 @@ async function _handleQuestTodoMessage(msg: any, webview: vscode.Webview): Promi
             const questId = effectiveQuestId(msg.questId);
             const oldId = String(msg.todoId || '');
             if (!oldId || isSessionMode || isWorkspaceFileMode) { return true; }
-            const taken = new Set(questTodo.readAllTodos(questId, questTodo.ALL_TODO_FILES).map((t) => t.id));
+            const taken = new Set(questTodo.readAllTodosShared(questId, questTodo.ALL_TODO_FILES).map((t) => t.id));
             if (!taken.has(oldId)) {
                 vscode.window.showErrorMessage(`Todo not found: ${oldId}`);
                 return true;
@@ -2049,7 +2049,7 @@ async function _handleQuestTodoMessage(msg: any, webview: vscode.Webview): Promi
             // your own, or keep the ids.
             let renames: Map<string, string> | undefined;
             if (dest.kind === 'quest' && todoMoveNeedsIdChoice(found.map(s => s.origin), dest)) {
-                const targetIds = questTodo.readAllTodos(dest.questId, questTodo.ALL_TODO_FILES).map(t => t.id);
+                const targetIds = questTodo.readAllTodosShared(dest.questId, questTodo.ALL_TODO_FILES).map(t => t.id);
                 const liveTargetIds = questTodo.readAllTodos(dest.questId).map(t => t.id);
                 const movingIds = found.map(s => s.todoId);
                 const icon = { group: '$(symbol-number)', custom: '$(edit)', keep: '$(circle-slash)' };
@@ -3581,7 +3581,7 @@ async function _moveTodosToNewGroupTodo(questId: string, ids: readonly string[])
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { buildIdPrefix } = require('../tools/id-prefix-tools.js') as typeof import('../tools/id-prefix-tools');
     const code = buildIdPrefix(new Date());
-    const taken = new Set(questTodo.readAllTodos(questId, questTodo.ALL_TODO_FILES).map((t) => t.id));
+    const taken = new Set(questTodo.readAllTodosShared(questId, questTodo.ALL_TODO_FILES).map((t) => t.id));
     const typed = await vscode.window.showInputBox({
         title: `New group todo of ${questId} with ${ids.length === 1 ? `todo ${ids[0]}` : `the ${ids.length} todos`} as its members`,
         prompt: `Its id; the date code is appended: <id>_${code}`,
@@ -3634,7 +3634,7 @@ async function _moveTodosToGroupTodo(questId: string, ids: readonly string[]): P
 
 async function _moveTodosToGroup(questId: string, found: readonly MoveSource[], lost: readonly string[]): Promise<void> {
     const movingIds = found.map((s) => s.todoId);
-    const all = questTodo.readAllTodos(questId, questTodo.ALL_TODO_FILES);
+    const all = questTodo.readAllTodosShared(questId, questTodo.ALL_TODO_FILES);
     const otherIds = all.map((t) => t.id).filter((id) => !movingIds.includes(id));
     const liveOtherIds = all.filter((t) => !t._sourceFile || !isArchivedOrDeletedTodoFile(path.basename(t._sourceFile))).map((t) => t.id).filter((id) => !movingIds.includes(id));
     const ownGroups = new Set(movingIds.map(todoIdPrefix));
@@ -3861,7 +3861,7 @@ async function _doNext(questId: string, msg: { kind?: unknown; todoId?: unknown;
     }
     const todoId = String(msg.todoId || '');
     const prefix = todoIdPrefix(todoId);
-    const all = questTodo.readAllTodos(questId, questTodo.ALL_TODO_FILES);
+    const all = questTodo.readAllTodosShared(questId, questTodo.ALL_TODO_FILES);
     const taken = new Set(all.map((t) => t.id));
     const live = questTodo.readAllTodos(questId).map((t) => ({ id: t.id, status: t.status }));
     const plan = prefix ? prefixDoNextPlan(prefix, todoId, live, (id) => !taken.has(id) && !questTodo.todoIdRefusal(id)) : undefined;

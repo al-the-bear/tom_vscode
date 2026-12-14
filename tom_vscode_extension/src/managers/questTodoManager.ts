@@ -27,7 +27,7 @@ import { liveTodoSource } from '../services/todoResolverLive';
 import { TODO_ORCHESTRATION_FIELDS, toTodoDate, todayLocalDate, withTodoDates, type TodoOrchestrationField } from '../utils/todoDates';
 import { coarseProjectType, listedProjects } from '../services/workspaceProjects';
 import { forceBlockStyle, notifyTodosRetired, questOfTodoFile as questFolderNameOf, archiveTodos as archiveTodosInFile, deleteTodos as deleteTodosInFile, type TodoMoveResult as TodoFileMoveResult } from '../utils/todoArchive';
-import { ALL_TODO_FILES, deletedTodoFileName, matchesTodoFileScope, type TodoFileScope } from '../utils/todoArchiveNames';
+import { ALL_TODO_FILES, deletedTodoFileName, isArchivedOrDeletedTodoFile, matchesTodoFileScope, type TodoFileScope } from '../utils/todoArchiveNames';
 import { filedStatus, normaliseTodoDecisions, releasedStatus, statusForNewOpenDecision, type TodoDecision } from '../utils/todoDecisions';
 import { loadTodoYaml } from '../utils/todoYamlDocument';
 import { formatRepeatMoment, parseRepeatMoment, repeatRuleError, type TodoRepeat } from '../utils/todoRepeat';
@@ -855,8 +855,21 @@ function nodeToTodo(node: YAMLMap, sourceFile?: string): QuestTodoItem {
  * takes hundreds of ms to parse, and the queue editor's state asks for the
  * same files many times per build (one `findTodoById` per item and stage).
  */
-const todoFileCache = new Map<string, { stamp: string; items: QuestTodoItem[] }>();
+const todoFileCache = new Map<string, CachedTodoFile>();
 const TODO_FILE_CACHE_MAX = 200;
+
+/** One parsed version of a todo file: its items, and an index id → item (the first of an id) for single lookups. */
+interface CachedTodoFile {
+    stamp: string;
+    items: QuestTodoItem[];
+    index: Map<string, QuestTodoItem>;
+}
+
+/** What the lookups cost so far (tests): files parsed, items cloned for callers. */
+const lookupStats = { parses: 0, clonedItems: 0 };
+
+/** The files parsed and the items cloned since the process started (todolookup1: tests count them). */
+export function todoLookupStats(): { parses: number; clonedItems: number } { return { ...lookupStats }; }
 
 function todoFileStamp(st: fs.Stats): string {
     return `${st.mtimeMs}:${st.ctimeMs}:${st.size}:${st.ino}`;
@@ -870,20 +883,48 @@ export function clearTodoFileCache(): void { todoFileCache.clear(); }
  * call gets its own copies, so a caller changing them changes nothing else.
  */
 export function readTodoFile(filePath: string): QuestTodoItem[] {
+    const cached = cachedTodoFile(filePath);
+    if (!cached) { return []; }
+    lookupStats.clonedItems += cached.items.length;
+    return structuredClone(cached.items);
+}
+
+/**
+ * The todos of a file as cached, **shared and not to be changed** (todolookup1): for callers that only read — a
+ * 15 MB archive cloned on every read froze the windows. A caller that changes items uses {@link readTodoFile}.
+ */
+export function readTodoFileShared(filePath: string): readonly QuestTodoItem[] {
+    return cachedTodoFile(filePath)?.items ?? [];
+}
+
+/** The file's current version: parsed once per version (its stat), with its id index; undefined when it is no file. */
+function cachedTodoFile(filePath: string): CachedTodoFile | undefined {
     let st: fs.Stats;
-    try { st = fs.statSync(filePath); } catch { todoFileCache.delete(filePath); return []; }
-    if (!st.isFile()) { return []; }
+    try { st = fs.statSync(filePath); } catch { todoFileCache.delete(filePath); return undefined; }
+    if (!st.isFile()) { return undefined; }
     const stamp = todoFileStamp(st);
     const cached = todoFileCache.get(filePath);
-    if (cached && cached.stamp === stamp) { return structuredClone(cached.items); }
+    if (cached && cached.stamp === stamp) { return cached; }
+    lookupStats.parses++;
     const doc = loadDocument(filePath);
     const todosNode = doc.get('todos', true);
     const basename = path.basename(filePath);
     const items = isSeq(todosNode) ? todosNode.items.filter(isMap).map((n: YAMLMap) => nodeToTodo(n, basename)) : [];
+    const index = new Map<string, QuestTodoItem>();
+    for (const t of items) { if (typeof t.id === 'string' && !index.has(t.id)) { index.set(t.id, t); } }
+    const entry: CachedTodoFile = { stamp, items, index };
     todoFileCache.delete(filePath);
     if (todoFileCache.size >= TODO_FILE_CACHE_MAX) { todoFileCache.delete(todoFileCache.keys().next().value as string); }
-    todoFileCache.set(filePath, { stamp, items });
-    return structuredClone(items);
+    todoFileCache.set(filePath, entry);
+    return entry;
+}
+
+/** Todo `todoId` of the file, the caller's own copy; nothing else of the file is cloned. */
+function lookupInFile(filePath: string, todoId: string): QuestTodoItem | undefined {
+    const hit = cachedTodoFile(filePath)?.index.get(todoId);
+    if (!hit) { return undefined; }
+    lookupStats.clonedItems++;
+    return structuredClone(hit);
 }
 
 /**
@@ -919,7 +960,7 @@ export function ensureTodoFile(
  * Find a single todo by ID in one specific file.
  */
 export function findTodoByIdInFile(filePath: string, todoId: string): QuestTodoItem | undefined {
-    return readTodoFile(filePath).find(t => t.id === todoId);
+    return lookupInFile(filePath, todoId);
 }
 
 /**
@@ -1474,6 +1515,41 @@ export function readAllTodos(questId: string, scope?: TodoFileScope): QuestTodoI
 }
 
 /**
+ * The quest's todos as cached, **shared and not to be changed** (todolookup1): {@link readAllTodos} for a caller that
+ * only reads, without a clone of each file (an archive can be 15 MB).
+ */
+export function readAllTodosShared(questId: string, scope?: TodoFileScope): readonly QuestTodoItem[] {
+    const folder = questFolder(questId);
+    const all: QuestTodoItem[] = [];
+    for (const f of listTodoFiles(questId, scope)) { all.push(...readTodoFileShared(path.join(folder, f))); }
+    return all;
+}
+
+/**
+ * Todo `todoId` of the quest's files, the caller's own copy: the live files first, the archived and deleted ones only
+ * when it is not there; each file looked up through its id index (parsed once per version), nothing but the item
+ * returned cloned (todolookup1).
+ */
+function lookupInQuest(questId: string, todoId: string): QuestTodoItem | undefined {
+    const folder = questFolder(questId);
+    const files = listTodoFiles(questId, ALL_TODO_FILES);
+    const ordered = [...files.filter((f) => !isArchivedOrDeletedTodoFile(f)), ...files.filter((f) => isArchivedOrDeletedTodoFile(f))];
+    for (const f of ordered) {
+        const hit = lookupInFile(path.join(folder, f), todoId);
+        if (hit) { return hit; }
+    }
+    return undefined;
+}
+
+/**
+ * Todo `todoId` of the quest as written (a pointer entry not resolved), the caller's own copy: the live files first,
+ * then the archived and deleted ones, through the files' id index (todolookup1). {@link findTodoById} resolves pointers.
+ */
+export function findTodoByIdRaw(questId: string, todoId: string): QuestTodoItem | undefined {
+    return lookupInQuest(questId, todoId);
+}
+
+/**
  * Read todos from ALL quest folders.
  * Each item's _sourceFile is prefixed with `questId/filename`.
  */
@@ -1568,7 +1644,7 @@ export function listWorkspaceTodoFiles(): string[] {
 export function findTodoById(questId: string, todoId: string): QuestTodoItem | undefined {
     // Resolving an id must still reach a todo that was archived or deleted —
     // otherwise the caller cannot tell "no such todo" from "retired todo".
-    const todo = readAllTodos(questId, ALL_TODO_FILES).find(t => t.id === todoId);
+    const todo = lookupInQuest(questId, todoId);
     // A reference entry answers its record (marked with `ref` and the record's quest): what a walk reads.
     if (todo?.ref) {
         const record = resolveTodoPointer(questId, todoId);
@@ -1827,7 +1903,7 @@ export function updateTodo(
 ): QuestTodoItem | undefined {
     // A reference entry holds only `id` and `ref`: the update is written into its record, in the record's quest
     // (a walk that reached the pointer; the todo tools refuse such a write before it gets here).
-    const raw = readAllTodos(questId, ALL_TODO_FILES).find((t) => t.id === todoId);
+    const raw = lookupInQuest(questId, todoId);
     if (raw?.ref) {
         const record = resolveTodoPointer(questId, todoId);
         if (!record) { throw new Error(`"${todoId}" in quest "${questId}" is a reference entry to ${raw.ref}, which does not resolve: nothing written.`); }
@@ -2215,7 +2291,7 @@ export function renameQuestTodo(
     const files = listTodoFiles(questId).map((f) => path.join(questFolder(questId), f));
     const source = files.find((f) => !!findTodoByIdInFile(f, oldId));
     if (!source) { return { ok: false, reason: `${oldId} is in no live todo file of quest ${questId}.` }; }
-    if (id !== oldId && readAllTodos(questId, ALL_TODO_FILES).some((t) => t.id === id)) {
+    if (id !== oldId && lookupInQuest(questId, id)) {
         return { ok: false, reason: `Quest ${questId} already has a todo ${id} (archived and deleted todos count).` };
     }
     const target = opts.targetFile && path.resolve(opts.targetFile) !== path.resolve(source) ? opts.targetFile : source;
@@ -2625,7 +2701,8 @@ export function renameTodoPrefix(questId: string, from: string, to: string, opts
     const renames = live.map((t) => ({ from: t.id, to: `${target}${t.id.slice(from.length)}` }));
     const invalid = todoIdsRefusal(renames.map((r) => r.to));
     if (invalid) { return { ok: false, reason: invalid }; }
-    const all = readAllTodos(questId, ALL_TODO_FILES);
+    // Only the ids are read: the shared list, no clone of the archives (todolookup1).
+    const all = readAllTodosShared(questId, ALL_TODO_FILES);
     const existing = new Set(all.map((t) => t.id));
     const collisions = renames.map((r) => r.to).filter((id) => existing.has(id));
     if (collisions.length) {

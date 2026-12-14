@@ -378,7 +378,8 @@ export const liveQuestTodoDeps: QuestTodoToolsDeps = {
 
 /** Every todo of a quest, the `-archived` / `-deleted` siblings included. */
 export function readQuestTodosIncludingTerminal(questId: string): Array<{ id: string; status?: string; tags?: string[] }> {
-    return questTodo.readAllTodos(questId, questTodo.ALL_TODO_FILES);
+    // Read only: the shared list, no clone of the archives (todolookup1).
+    return [...questTodo.readAllTodosShared(questId, questTodo.ALL_TODO_FILES)];
 }
 
 export const LIST_TODOS_TOOL: SharedToolDefinition<ListQuestTodosInput> = {

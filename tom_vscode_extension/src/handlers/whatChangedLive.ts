@@ -144,7 +144,7 @@ let active: { quest: string; whatChanged: WhatChanged } | undefined;
 export function completionEvent(quest: string, todo: questTodo.QuestTodoItem, item: { startedAt?: string } | undefined, lastPromptAt: string | undefined): WhatChangedEvent {
     const members = todo.comprised_of ?? [];
     if (todo.status === 'completed' && members.length) {
-        const all = questTodo.readAllTodos(quest, questTodo.ALL_TODO_FILES);
+        const all = questTodo.readAllTodosShared(quest, questTodo.ALL_TODO_FILES);
         return {
             kind: 'finishedGroup', quest, groupId: todo.id, title: todo.title ?? '',
             members: members.map((id) => ({ id, status: all.find((t) => t.id === id)?.status ?? 'unknown' })),

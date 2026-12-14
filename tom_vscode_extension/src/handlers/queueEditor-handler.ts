@@ -1702,7 +1702,7 @@ export function cachedTodoRoles(): (quest: string, id: string) => string | undef
         if (!roles) {
             roles = new Map();
             try {
-                for (const t of questTodo.readAllTodos(quest, questTodo.ALL_TODO_FILES)) { if (t.role) { roles.set(t.id, t.role); } }
+                for (const t of questTodo.readAllTodosShared(quest, questTodo.ALL_TODO_FILES)) { if (t.role) { roles.set(t.id, t.role); } }
             } catch { /* no todos */ }
             byQuest.set(quest, roles);
         }

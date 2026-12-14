@@ -7828,7 +7828,7 @@ export class PromptQueueManager {
                 try {
                     // eslint-disable-next-line @typescript-eslint/no-require-imports
                     const qt = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
-                    return qt.readAllTodos(ownQuest, qt.ALL_TODO_FILES).find((t) => t.id === id)?.status;
+                    return qt.findTodoByIdRaw(ownQuest, id)?.status;
                 } catch { return undefined; }
             },
         };

@@ -15,7 +15,7 @@
  * No `vscode`.
  */
 
-import { createTodo, findTodoById, readAllTodos, updateTodo, type QuestTodoItem } from './questTodoManager';
+import { createTodo, findTodoById, readAllTodosShared, updateTodo, type QuestTodoItem } from './questTodoManager';
 import { ALL_TODO_FILES } from '../utils/todoArchiveNames';
 import { nextProcessTodoId } from '../utils/processStateMigration';
 import { DEFAULT_RUN, normalizeRun } from '../utils/processRuns';
@@ -105,7 +105,8 @@ function readTodo(quest: string, todoId: string): QuestTodoItem | undefined {
 export function listTodoProcesses(quest: string): TodoProcessRecord[] {
     if (!quest) { return []; }
     const out: TodoProcessRecord[] = [];
-    for (const raw of readAllTodos(quest)) {
+    // Read only (recordOf copies what it keeps): the shared list, no clone of the files (todolookup1).
+    for (const raw of readAllTodosShared(quest)) {
         const t = raw.ref ? readTodo(quest, raw.id) : raw;
         if (!t) { continue; }
         for (const e of entriesOf(t)) {
@@ -120,7 +121,8 @@ export function listTodoProcesses(quest: string): TodoProcessRecord[] {
 export function listTodoProcessEntries(quest: string): Array<{ todoId: string; entry: TodoProcessEntry }> {
     if (!quest) { return []; }
     const out: Array<{ todoId: string; entry: TodoProcessEntry }> = [];
-    for (const raw of readAllTodos(quest)) {
+    // Read only (recordOf copies what it keeps): the shared list, no clone of the files (todolookup1).
+    for (const raw of readAllTodosShared(quest)) {
         const t = raw.ref ? readTodo(quest, raw.id) : raw;
         if (!t) { continue; }
         for (const entry of entriesOf(t)) { out.push({ todoId: t.id, entry }); }
@@ -204,7 +206,7 @@ export function lanesOfTodoProcesses(quest: string): string[] {
 
 /** The id of a todo created for a process: `proc<n>_<date code>-<lane>`, `<n>` the next free number of `proc`. */
 export function processTodoId(quest: string, lane: string, now: Date): string {
-    return nextProcessTodoId(readAllTodos(quest, ALL_TODO_FILES).map((t) => t.id), normalizeRun(lane), now);
+    return nextProcessTodoId(readAllTodosShared(quest, ALL_TODO_FILES).map((t) => t.id), normalizeRun(lane), now);
 }
 
 /**

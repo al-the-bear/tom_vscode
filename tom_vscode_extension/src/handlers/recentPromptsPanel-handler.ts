@@ -25,7 +25,7 @@ import { collectRecentPrompts, RECENT_PROMPTS_LIMIT, type RecentPromptLookups, t
 import { WsPaths } from '../utils/workspacePaths';
 import { ALL_TODO_FILES } from '../utils/todoArchiveNames';
 import { PromptQueueManager } from '../managers/promptQueueManager';
-import { readAllTodos } from '../managers/questTodoManager';
+import { readAllTodosShared } from '../managers/questTodoManager';
 
 export const RECENT_PROMPTS_COMMAND = 'tomAi.editor.recentPrompts';
 export const RECENT_PROMPTS_VIEW_TYPE = 'tomAi.recentPrompts';
@@ -40,7 +40,7 @@ function lookups(): RecentPromptLookups {
     try {
         const quest = WsPaths.getWorkspaceQuestId();
         if (quest && quest !== 'default') {
-            for (const t of readAllTodos(quest, ALL_TODO_FILES)) {
+            for (const t of readAllTodosShared(quest, ALL_TODO_FILES)) {
                 if (t.id && t.title && !titles.has(t.id)) { titles.set(t.id, t.title); }
             }
         }
