@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/naming-convention -- the todo schema's YAML keys (snake_case) and todo ids as keys */
 /**
  * Tool-impl tests for `quest-todo-tools.ts` — the six
  * `tomAi_*QuestTodo*` tools.
@@ -494,6 +495,17 @@ describe('createQuestTodoImpl', () => {
 // ===========================================================================
 
 describe('updateQuestTodoImpl', () => {
+
+    test('RELEASE_PHASES: a release todo\'s phases and members are the release-todo tools\' (08_cex7)', async () => {
+        deps.store.create('q1', { id: 'rel-x', title: 'Release', status: 'group', group_kind: 'release', release: 'tom_x@1.0.0', product: 'tom_x', comprised_of: [] } as never);
+        const phases = JSON.parse(await updateQuestTodoImpl(deps, { questId: 'q1', todoId: 'rel-x', updates: { phases: [['a']] } as never }));
+        assert.equal(phases.ok, false);
+        assert.match(phases.error, /A release todo's phases — its release phase todos — are written by the release-todo tools \(tomAi_createReleaseTodo \/ tomAi_updateReleaseTodo\)/);
+        const members = JSON.parse(await updateQuestTodoImpl(deps, { questId: 'q1', todoId: 'rel-x', updates: { comprised_of: ['a'] } as never }));
+        assert.match(members.error, /comprised_of/);
+        const title = JSON.parse(await updateQuestTodoImpl(deps, { questId: 'q1', todoId: 'rel-x', updates: { title: 'Release 1.0.0' } }));
+        assert.equal(title.ok, true, 'its other fields stay the general tools\'');
+    });
 
     test('LAST_ANSWER: an agent cannot set last_answer (the queue writes it)', async () => {
         await seedTwo();

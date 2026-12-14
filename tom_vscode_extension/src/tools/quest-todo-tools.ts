@@ -67,7 +67,7 @@ import { remindersError, remindRuleError, type TodoReminderEntry } from '../util
 import { isTodoOverdue, localDate } from '../utils/todoDue';
 import { onDoneShapeError, onDoneTargetRefusal, TODO_ON_DONE_ACTIONS, type TodoFiledBy, type TodoOnDone } from '../utils/todoOnDone';
 import {
-    normaliseTodoResources, parsePointerRef, pointerRefusal, pointerWriteRefusal, releaseModelShapeError, releaseModelWriteRefusal,
+    normaliseTodoResources, parsePointerRef, pointerRefusal, pointerWriteRefusal, releaseModelShapeError, RELEASE_TODO_TOOLS, releaseModelWriteRefusal,
     TODO_EVENT_ACTIONS, TODO_EVENT_WHEN, TODO_REVIEW_SETTINGS, TODO_REVISIONING_MODES, TODO_SPEC_FORMS, type TodoReleaseModelFields,
 } from '../utils/todoReleaseModel';
 
@@ -1098,6 +1098,13 @@ export async function updateQuestTodoImpl(deps: QuestTodoToolsDeps, input: Updat
         const before = deps.store.findById(input.questId, input.todoId);
         // A reference entry holds only `id` and `ref`: its fields are written into its record.
         if (before?.ref) { return JSON.stringify({ ok: false, error: pointerWriteRefusal(input.questId, input.todoId, before.ref) }); }
+        // A release todo's members and phases are its release phase todos: only the release-todo tools write them.
+        if ((before as { group_kind?: unknown } | undefined)?.group_kind === 'release') {
+            const owned = (['phases', 'comprised_of'] as const).filter((k) => input.updates && Object.prototype.hasOwnProperty.call(input.updates, k));
+            if (owned.length) {
+                return JSON.stringify({ ok: false, error: `A release todo's ${owned.join(' and ')} — its release phase todos — are written by the release-todo tools (${RELEASE_TODO_TOOLS}), not by the general todo tools.` });
+            }
+        }
         const resources = input.updates?.resources === undefined ? {} : normaliseTodoResources(input.updates.resources);
         // `guidelines` null or {} removes them (an empty map is what the writer deletes).
         const { guidelines, chat_variables: chatVariables, resources: _given, ...rest } = input.updates ?? {};
