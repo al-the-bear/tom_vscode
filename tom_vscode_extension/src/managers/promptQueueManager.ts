@@ -2409,18 +2409,33 @@ export class PromptQueueManager {
         if (!held.length) { return []; }
         const questId = this.activeQuestId();
         const released: QueuedPrompt[] = [];
+        let textChanged = false;
         for (const item of held) {
             // A process item (04_cex4) is looked at again by its runner; an open ask waits for its decision.
             if (item.processHold) {
                 if (item.processHold.kind === 'ask-user') { continue; }
-            } else if (questId && this._todoBlockOf(item, questId)) { continue; }
+            } else if (questId) {
+                const block = this._todoBlockOf(item, questId);
+                if (block) {
+                    // Still held: its text names the blockers open now, not those of when it was first held (heldtext1).
+                    if (item.blockedOn !== block.why || item.blockedTodo !== block.id) {
+                        item.blockedOn = block.why;
+                        item.blockedTodo = block.id;
+                        textChanged = true;
+                    }
+                    continue;
+                }
+            }
             item.status = 'pending';
             delete item.blockedOn;
             delete item.blockedTodo;
             delete item.processHold;
             released.push(item);
         }
-        if (!released.length) { return []; }
+        if (!released.length) {
+            if (textChanged) { this.persist(); this._onDidChange.fire(); }
+            return [];
+        }
         logQueue(`Blockers completed — releasing ${released.map((i) => i.id).join(', ')} back to pending`);
         this.persist();
         this._onDidChange.fire();

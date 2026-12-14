@@ -33,6 +33,9 @@
  *         staged, its hold notices are dismissed in USER NOTIFICATIONS (the todo's own decision row stays), the
  *         run the hold paused goes on (the next item of the run is sent); once the decisions are answered, Pending
  *         restarts the walk at the same todo; a run the user paused himself stays paused
+ *   TB-15 the hold text follows the recheck (heldtext1): an item held by two blockers, one of which is then
+ *         completed, names only the other afterwards (`blockedOn`, the queue file's `blocked-on`); an unchanged
+ *         recheck writes nothing
  *   TB-13 send between iterations on a GROUP walk: the pending item after the running GROUP item is flagged
  *         `canSendBetween`-able (runningLoopAbove) and, marked during the first member's turn, is sent after it,
  *         before the second member
@@ -365,6 +368,33 @@ describe('a queue item whose todo is blocked', () => {
         assert.deepEqual(turns.map((t) => todoIdIn(String(t.userText))), ['tm1_x', 'tm2_x']);
         assert.equal(live(item).status, 'sent');
         assert.equal(live(item).holdPausedRun, undefined);
+        reset();
+    });
+
+    test('QTBQ-15: the hold text names only the blockers still open', async () => {
+        reset();
+        writeTodoFile('gates', [['gate15a', 'in-progress'], ['gate15b', 'in-progress']]);
+        writeTodoFile('hx', [['hx1_x', 'not-started', ['gate15a', 'gate15b']]]);
+        const item = await runWalk('hx');
+        assert.equal(live(item).status, 'todo-blocked');
+        assert.match(String(live(item).blockedOn), /gate15a/);
+        assert.match(String(live(item).blockedOn), /gate15b/);
+        // One blocker is completed: the item stays held, and its text names only the other.
+        setStatus('gate15a', 'completed');
+        queue().recheckHeldItems();
+        await wait(200);
+        assert.equal(live(item).status, 'todo-blocked');
+        assert.doesNotMatch(String(live(item).blockedOn), /gate15a/, 'the completed blocker is gone from the text');
+        assert.match(String(live(item).blockedOn), /gate15b/);
+        assert.equal(live(item).blockedTodo, 'hx1_x');
+        assert.doesNotMatch(queueFileText(item.id), /gate15a/, 'and from the queue file');
+        // A recheck that finds the same block writes nothing.
+        let changes = 0;
+        const sub = queue().onDidChange(() => { changes++; });
+        queue().recheckHeldItems();
+        await wait(100);
+        sub.dispose();
+        assert.equal(changes, 0, 'nothing changed: no change fired');
         reset();
     });
 
