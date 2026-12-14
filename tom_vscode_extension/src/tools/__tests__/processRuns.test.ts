@@ -38,6 +38,8 @@
  *   RN-12 `default` runs no process (vscimpb122): starting one there is refused (the store, tomAi_setProcessState,
  *        a subprocess or branch start), clearing it is not; a window on `default` whose process the migration moved
  *        (`movedTo`) works on that run after a reload — once
+ *   RN-14 deleting a release lane (`rel-<product>-<major>_<minor>_<patch>`, 08_cex8) removes that release's names from
+ *        the notification store; another release's names and names of no release stay
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- YAML keys */
@@ -84,6 +86,7 @@ process.env.USERPROFILE = HOME;
 import { installVscodeStub } from './_vscode-stub.js';
 import { laneState, seedLegacyDefault } from './_processTestRun.js';
 import { withTiming } from './_timing.js';
+import { NotificationStore, setNotificationStore } from '../../services/notificationStore.js';
 const vscodeStub = installVscodeStub({ workspaceFolders: [WS] });
 (vscodeStub.stub.workspace as Record<string, unknown>).workspaceFile = { fsPath: path.join(WS, `${QUEST}.code-workspace`), scheme: 'file' };
 
@@ -606,6 +609,20 @@ describe('process runs', () => {
             ProcessStateStore.runCreatedHook = undefined;
             fs.rmSync(folder, { recursive: true, force: true });
             clean();
+        }
+    });
+    test('RN-14: deleting a release lane removes its notification names', () => {
+        const notes = new NotificationStore(path.join(SANDBOX, 'notifications', 'notifications.jsonl'));
+        setNotificationStore(notes);
+        try {
+            notes.notify(['docs'], 'q/r', { release: 'tom_uam@1.2.0' });
+            notes.notify(['docs'], 'q/r', { release: 'tom_uam@1.3.0' });
+            notes.notify(['general'], 'q/r');
+            assert.equal(store().createRun('rel-tom_uam-1_2_0', undefined, 'user', false, undefined, { releaseStart: true }).ok, true);
+            assert.equal(store().deleteRuns(['rel-tom_uam-1_2_0']).ok, true);
+            assert.deepEqual(notes.entries().map((e) => `${e.name}${e.release ? ` ${e.release}` : ''}`), ['docs tom_uam@1.3.0', 'general']);
+        } finally {
+            setNotificationStore(undefined);
         }
     });
 });

@@ -24,12 +24,15 @@
  *   - `unsilence` — lifts it, putting back exactly what the silence switched off;
  *   - `notify` — a message to the user (VS Code, the status bar or Telegram),
  *     with placeholders for the item before it;
+ *   - `notify-names` (08_cex8) — Notify: writes its names to the machine's
+ *     notification store (services/notificationStore.ts), `sent` at once;
  *   - the waiting kinds (vscimpb188) — the lane waits, holding no model turn:
  *     `wait-todo` (a todo of any quest completed or cancelled), `wait-run`
  *     (another run idle, or an item of this window sent), `barrier` (every
  *     lane holding a barrier item of that name, in any window, has reached
  *     it), `wait-time` (until a time, or for some minutes), `wait-user` (until
- *     you press Continue);
+ *     you press Continue), `wait-notifications` (08_cex8: until every name
+ *     is in the notification store; `timeoutMinutes` turns it to error);
  *   - the acting kinds (vscimpb188): `set-variable` (a chat variable of a run),
  *     `set-aspect` (a guideline choice of the window), `night-mode` (on / off),
  *     `proceed` (a Proceed of a run's process), `heartbeat` (the quest
@@ -50,11 +53,12 @@
 import { markerVerdict, type MarkerQueueItem, type ProcessMoveSpec } from './processMoveMarker';
 import { itemRun } from './queueLanes';
 import { normalizeRun } from './processRuns';
+import { notificationNamesRefusal } from './notificationNames';
 
 /** The kinds of control item. */
 export const QUEUE_CONTROL_KINDS = [
     'process-move', 'run-start', 'run-pause', 'run-interrupt', 'run-resume', 'silence', 'unsilence', 'notify',
-    'wait-todo', 'wait-run', 'barrier', 'wait-time', 'wait-user',
+    'wait-todo', 'wait-run', 'barrier', 'wait-time', 'wait-user', 'notify-names', 'wait-notifications',
     'set-variable', 'set-aspect', 'night-mode', 'proceed', 'heartbeat', 'send-to-quest',
 ] as const;
 export type QueueControlKind = typeof QUEUE_CONTROL_KINDS[number];
@@ -63,7 +67,7 @@ export type QueueControlKind = typeof QUEUE_CONTROL_KINDS[number];
 export const RUN_CONTROL_KINDS: readonly QueueControlKind[] = ['run-start', 'run-pause', 'run-interrupt', 'run-resume'];
 
 /** The kinds that wait (vscimpb188): their lane waits until what they name happens, holding no model turn. */
-export const WAITING_CONTROL_KINDS: readonly QueueControlKind[] = ['wait-todo', 'wait-run', 'barrier', 'wait-time', 'wait-user'];
+export const WAITING_CONTROL_KINDS: readonly QueueControlKind[] = ['wait-todo', 'wait-run', 'barrier', 'wait-time', 'wait-user', 'wait-notifications'];
 
 /** `run` naming every run of every open window of this machine (pause and interrupt only). */
 export const ALL_RUNS = '*';
@@ -121,6 +125,14 @@ export interface QueueControl {
     on?: boolean;
     /** `send-to-quest`: what tomAi_sendItemToQuest takes besides `quest` (`text`, `run`, `session`, `control`, …). */
     send?: Record<string, unknown>;
+    /** `notify-names` / `wait-notifications`: the notification names. */
+    names?: string[];
+    /** `notify-names` / `wait-notifications`: the release (`<product>@<version>`) the names belong to. */
+    release?: string;
+    /** `notify-names`: data written with each name. */
+    data?: unknown;
+    /** `wait-notifications`: minutes after which the wait turns to error (needs attention); unset: no timeout. */
+    timeoutMinutes?: number;
 }
 
 /** The fields each kind takes besides `kind`. */
@@ -145,6 +157,8 @@ const FIELDS: Record<QueueControlKind, ReadonlyArray<keyof QueueControl>> = {
     proceed: ['quest', 'run'],
     heartbeat: [],
     'send-to-quest': ['quest', 'send'],
+    'notify-names': ['names', 'release', 'data'],
+    'wait-notifications': ['names', 'release', 'timeoutMinutes'],
 };
 /* eslint-enable @typescript-eslint/naming-convention */
 
@@ -329,6 +343,23 @@ function validateFurtherKind(kind: QueueControlKind, r: Record<string, unknown>,
             control.send = { ...s };
             return undefined;
         }
+        case 'notify-names':
+        case 'wait-notifications': {
+            const names = notificationNamesRefusal(r.names);
+            if (names) { return `A \`${kind}\` item: ${names}`; }
+            control.names = (r.names as string[]).map((n) => n.trim());
+            const release = str('release');
+            if (release) {
+                if (!/^[a-z][a-z0-9_]*@\d+\.\d+\.\d+$/.test(release)) { return `"${release}" is no release: \`<product>@<major>.<minor>.<patch>\`.`; }
+                control.release = release;
+            }
+            if (kind === 'notify-names' && r.data !== undefined) { control.data = r.data; }
+            if (kind === 'wait-notifications' && r.timeoutMinutes !== undefined && r.timeoutMinutes !== '') {
+                if (typeof r.timeoutMinutes !== 'number' || !Number.isFinite(r.timeoutMinutes) || r.timeoutMinutes <= 0) { return '`timeoutMinutes` is a number of minutes above 0.'; }
+                control.timeoutMinutes = r.timeoutMinutes;
+            }
+            return undefined;
+        }
         default:
             return undefined;
     }
@@ -422,6 +453,8 @@ export function controlLabel(control: QueueControl): string {
             case 'proceed': return `PROCEED RUN ${target(control)}`;
             case 'heartbeat': return 'HEARTBEAT';
             case 'send-to-quest': return `SEND TO ${control.quest ?? ''}`;
+            case 'notify-names': return `NOTIFY ${(control.names ?? []).join(', ')}`;
+            case 'wait-notifications': return `WAIT FOR ${(control.names ?? []).join(', ')}${control.timeoutMinutes ? ` (${control.timeoutMinutes} MIN)` : ''}`;
         }
     })();
     return `CONTROL · ${what}`.trim();
@@ -455,6 +488,8 @@ export function controlText(control: QueueControl): string {
         case 'proceed': return `▶ proceed: the process of ${run} moves on`;
         case 'heartbeat': return '♥ the quest keeper\'s heartbeat now';
         case 'send-to-quest': return `➜ send to ${control.quest ?? ''}: ${String(control.send?.text ?? (control.send?.todo ? `todo ${String(control.send.todo)}` : control.send?.group ? `group ${String(control.send.group)}` : 'a control item')).split('\n')[0]}`;
+        case 'notify-names': return `🔔 notify ${(control.names ?? []).join(', ')}`;
+        case 'wait-notifications': return `⏸ wait for ${(control.names ?? []).join(', ')} (0 of ${(control.names ?? []).length})${control.timeoutMinutes ? `, at most ${control.timeoutMinutes} minute(s)` : ''}`;
     }
 }
 

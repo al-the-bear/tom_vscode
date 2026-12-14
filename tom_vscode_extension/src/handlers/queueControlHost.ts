@@ -275,6 +275,8 @@ export const CONTROL_MENU: ReadonlyArray<{ kind: Exclude<QueueControlKind, 'proc
     { kind: 'wait-run', label: '$(watch) Wait for a run or an item', detail: 'The lane waits until another run (this or another window) is idle, or until an item of this window is sent.' },
     { kind: 'barrier', label: '$(git-merge) Barrier', detail: 'A named rendezvous: every lane holding a barrier of that name, in any window, waits until all have reached it.' },
     { kind: 'wait-time', label: '$(clock) Wait for a time', detail: 'The lane waits until a time (HH:MM, a date-time) or for some minutes — no model turn is held.' },
+    { kind: 'notify-names', label: '$(megaphone) Notify', detail: 'Writes notification names to the machine\'s store at once; a Wait for them in any window goes on.' },
+    { kind: 'wait-notifications', label: '$(bell-dot) Wait for notifications', detail: 'The lane waits until every named notification is in the store (a Notify of any window, before or after); optionally with a timeout.' },
     { kind: 'wait-user', label: '$(person) Checkpoint', detail: 'The lane stops until you press Continue (here, or in USER NOTIFICATIONS; optionally a message to you).' },
     { kind: 'set-variable', label: '$(symbol-variable) Set a chat variable', detail: 'A chat variable of a run, in this or another window (an empty value deletes it).' },
     { kind: 'set-aspect', label: '$(book) Set a guideline choice', detail: 'The window\'s choice of an aspect guideline, in this, another or every open window.' },
@@ -438,6 +440,20 @@ async function askFurtherKind(kind: QueueControlKind, run: string, ownWindowId: 
             const when = await askText('Wait for a time', 'HH:MM (the next such time), a date-time (2026-12-03T03:00), or minutes (30m)', '03:00', (v) => fits(waitTimeInput(v)));
             if (!when) { return false; }
             Object.assign(raw, waitTimeInput(when));
+            return true;
+        }
+        case 'notify-names':
+        case 'wait-notifications': {
+            const namesOf = (v: string): string[] => v.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean);
+            const title = kind === 'notify-names' ? 'Notify' : 'Wait for notifications';
+            const names = await askText(title, 'The notification names, separated by commas or spaces (letters, digits, _ . -)', '', (v) => fits({ names: namesOf(v) }));
+            if (!names) { return false; }
+            raw.names = namesOf(names);
+            if (kind === 'wait-notifications') {
+                const timeout = await askText(title, 'A timeout in minutes (it then turns to error and needs attention); leave empty for none', '', (v) => (v.trim() ? fits({ names: raw.names, timeoutMinutes: Number(v) }) : undefined));
+                if (timeout === undefined) { return false; }
+                if (timeout.trim()) { raw.timeoutMinutes = Number(timeout); }
+            }
             return true;
         }
         case 'wait-user': {

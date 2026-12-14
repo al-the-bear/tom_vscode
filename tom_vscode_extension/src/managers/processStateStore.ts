@@ -30,7 +30,7 @@ import { ChatVariablesStore, type ChangeSource } from './chatVariablesStore';
 import { WsPaths } from '../utils/workspacePaths';
 import { ProcessRepository, type ProcessEntry, type ProcessTemplate, type RepositoryResult } from '../utils/processRepository';
 import { currentProcessRun } from '../services/processRunContext';
-import { DEFAULT_RUN, DEFAULT_RUN_NO_PROCESS, STANDARD_RUNS, defaultRunRefusesProcess, isStandardRun, normalizeRun, runNameError } from '../utils/processRuns';
+import { DEFAULT_RUN, DEFAULT_RUN_NO_PROCESS, STANDARD_RUNS, defaultRunRefusesProcess, isStandardRun, normalizeRun, parseReleaseRunName, runNameError } from '../utils/processRuns';
 import { sessionsOfRuns } from '../utils/runSessions';
 import * as path from 'path';
 import {
@@ -596,6 +596,14 @@ export class ProcessStateStore {
             this.createdLanes.delete(n);
             // Its chat-variable set goes with it.
             try { ChatVariablesStore.instance.deleteRunSet(n); } catch { /* not initialised */ }
+            // A release lane's notification names go with it (08_cex8).
+            const release = parseReleaseRunName(n);
+            if (release) {
+                try {
+                    // eslint-disable-next-line @typescript-eslint/no-require-imports
+                    (require('../services/notificationStore') as typeof import('../services/notificationStore')).notificationStore()?.removeRelease(`${release.product}@${release.version}`);
+                } catch { /* the store is not set up: the next clean-up removes them */ }
+            }
         }
         if (names.includes(this.run)) { void this.context.workspaceState?.update(runStateKey(this.quest), DEFAULT_RUN); }
         this.reload();

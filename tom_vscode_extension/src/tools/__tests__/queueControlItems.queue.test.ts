@@ -51,6 +51,12 @@
  *         the requests it sent already when one was taken (no second Proceed), else withdraws and sends them afresh;
  *         the live host addresses a request to the window's quest
  *         when it is that quest's only window here (or the window is gone and the caller names its quest)
+ *   CQ-15 Notify and Wait for notifications (08_cex8; the store a sandbox file): a Wait (`⏸ wait for built, tested
+ *         (0 of 2)`, RUNS `waiting for event`) released by Notifies of another window's store on the same file; a Notify
+ *         item writes its names by `<quest>/<run>` and is sent at once, a Wait reached after it is done at once, a Wait
+ *         of another release does not see them; `timeoutMinutes` turns it to error with needs attention; run again
+ *         after a reload it keeps the time its lane first reached it and finds a Notify made meanwhile; a Wait as a
+ *         step's child holds the step's process-move marker until its name is in the store
  */
 
 import test, { after, describe } from 'node:test';
@@ -101,6 +107,8 @@ import { runActivityEntries } from '../../utils/runActivity.js';
 import { controlText, readStoredControl, validateQueueControl } from '../../utils/queueControlItems.js';
 import { controlTargetPicks, liveQueueControlHost, pickAndQueueControlItem, requestTargetOf } from '../../handlers/queueControlHost.js';
 import { registerToolPorts } from '../toolPorts.js';
+import { NotificationStore, setNotificationStore } from '../../services/notificationStore.js';
+import { markerVerdict } from '../../utils/processMoveMarker.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -729,5 +737,85 @@ describe('the further control kinds (vscimpb188)', () => {
         assert.equal(requestTargetOf('w-e', wins), 'w-e', 'no quest');
         assert.deepEqual(requestTargetOf('w-gone', wins, 'q2'), { quest: 'q2' }, 'a reloaded window: by the quest its row names');
         assert.equal(requestTargetOf('w-gone', wins), 'w-gone');
+    });
+});
+
+describe('Notify and Wait for notifications (08_cex8)', () => {
+    const waitText = (id: string, re: RegExp): Promise<void> => until(`${id} waits ${re}`, () => re.test(byId(id).controlWait ?? ''));
+    const storeFile = path.join(SANDBOX, 'storage', 'collab', 'notifications.jsonl');
+    // This window's store and another window's, on the one file of the machine.
+    const here = new NotificationStore(storeFile);
+    const otherWindow = new NotificationStore(storeFile);
+    setNotificationStore(here);
+    after(() => setNotificationStore(undefined));
+
+    test('QCIQ-15: Notify, Wait, the timeout, a reload and a Wait holding its step', async () => {
+        clear();
+        // A Wait released by a Notify in another window.
+        const w = await control('r1', { kind: 'wait-notifications', names: ['built', 'tested'] });
+        await waitText(w.id, /^⏸ wait for built, tested \(0 of 2\)$/);
+        assert.equal(byId(w.id).status, 'sending');
+        assert.deepEqual(runsEntry('r1'), { run: 'r1', state: 'waiting for event', detail: '⏸ wait for built, tested (0 of 2)', pending: 0 } as never);
+        otherWindow.notify(['built'], 'q2/main');
+        queue().wakeControlWaits();
+        await waitText(w.id, /\(1 of 2\)$/);
+        otherWindow.notify(['tested'], 'q2/main');
+        queue().wakeControlWaits();
+        await done(w);
+        assert.deepEqual([byId(w.id).status, byId(w.id).answerText], ['sent', 'notified: built, tested']);
+
+        // A Notify item: written by this quest and run, sent at once; a Wait reached after it is done at once.
+        const n = await control('r2', { kind: 'notify-names', names: ['docs'], release: 'tom_uam@1.2.0', data: { pages: 3 } });
+        await done(n);
+        assert.deepEqual([byId(n.id).status, byId(n.id).answerText], ['sent', 'notified docs (tom_uam@1.2.0)']);
+        assert.deepEqual(otherWindow.list({ names: ['docs'] }).map((e) => [e.by, e.release, e.data]), [['q1/r2', 'tom_uam@1.2.0', { pages: 3 }]]);
+        const after1 = await control('r1', { kind: 'wait-notifications', names: ['docs'], release: 'tom_uam@1.2.0' });
+        await done(after1);
+        assert.equal(byId(after1.id).answerText, 'notified: docs');
+        // Another release's Wait does not see it.
+        const otherRelease = await control('r3', { kind: 'wait-notifications', names: ['docs'], release: 'tom_uam@1.3.0' });
+        await waitText(otherRelease.id, /\(0 of 1\)$/);
+        queue().remove(otherRelease.id);
+
+        // The timeout: an error that needs attention.
+        const t = await control('r1', { kind: 'wait-notifications', names: ['never'], timeoutMinutes: 0.003 });
+        await done(t);
+        assert.equal(byId(t.id).status, 'error');
+        assert.equal(byId(t.id).error, 'timed out after 0.003 minute(s): still missing never (needs attention)');
+        assert.equal(byId(t.id).needsAttention, 'waited 0.003 minute(s) for never');
+        queue().remove(t.id);
+
+        // A reload: run again, it keeps the time its lane first reached it (the timeout counts from then) and looks at
+        // the store at once (a Notify while the window was away is found).
+        const reload = async (raw: Record<string, unknown>, openedMsAgo: number): Promise<QueuedPrompt> => {
+            const checked = validateQueueControl(raw);
+            assert.ok(checked.ok);
+            const i = await queue().enqueue({ originalText: controlText(checked.control), control: checked.control, run: 'r4', initialStatus: 'staged', deferSend: true });
+            byId(i.id).controlOpenedAt = new Date(Date.now() - openedMsAgo).toISOString();
+            queue().setRunQueueSettings('r4', { autoSend: true, autoPause: false });
+            assert.deepEqual(queue().changeItemStatus(i.id, 'pending'), { ok: true });
+            return byId(i.id);
+        };
+        const late = await reload({ kind: 'wait-notifications', names: ['away'], timeoutMinutes: 0.5 }, 60_000);
+        await done(late);
+        assert.match(String(byId(late.id).error), /^timed out after 0\.5 minute\(s\)/, 'the minute before the reload counts');
+        queue().remove(late.id);
+        otherWindow.notify(['away'], 'q2/main');
+        const found = await reload({ kind: 'wait-notifications', names: ['away'], timeoutMinutes: 60 }, 60_000);
+        await done(found);
+        assert.deepEqual([byId(found.id).status, byId(found.id).answerText], ['sent', 'notified: away']);
+
+        // A Wait as a child of a step holds it: the step's process-move marker waits while the Wait waits, and moves
+        // once the name is in the store.
+        const child = await control('r5', { kind: 'wait-notifications', names: ['ready'] });
+        await waitText(child.id, /\(0 of 1\)$/);
+        const step = { proceedId: 'p-1' } as never;
+        const marker = { id: 'm-1', status: 'pending', processRun: step, processMove: { kind: 'proceed', label: 'Proceed', to: 'build/test' } } as never;
+        const verdict = (): string => markerVerdict([{ ...byId(child.id), processRun: step }, marker], marker);
+        assert.equal(verdict(), 'wait');
+        otherWindow.notify(['ready'], 'q2/main');
+        queue().wakeControlWaits();
+        await done(child);
+        assert.equal(verdict(), 'move');
     });
 });

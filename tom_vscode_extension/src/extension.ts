@@ -21,6 +21,8 @@ import { setQueueBranchCreator } from './services/queueBranches';
 import { liveQueueBranchCreator } from './tools/branch-tools';
 import { installReviewMergeCheck } from './tools/review-tools';
 import { installPartnerPointerListener } from './tools/partner-member-tools';
+import { configureNotificationStore } from './services/notificationStore';
+import { pruneNotificationsLive } from './tools/notification-tools';
 import { liveQueueLeasePorts, reconcileLiveReleaseLeases, startLeaseRenewal } from './tools/leasesLive';
 import { startAgentMessages } from './tools/agentMessagesLive';
 import { publishedInteraction, registerAgentCollab } from './tools/agentCollabLive';
@@ -976,6 +978,9 @@ export async function activate(context: vscode.ExtensionContext) {
     context.subscriptions.push({ dispose: installReviewMergeCheck() });
     // A partner deleting its pointer to a placed member: the owner's placement shows it, its release master is told (02b_rcy7).
     context.subscriptions.push({ dispose: installPartnerPointerListener((line) => getToolLogChannel().appendLine(line)) });
+    // The notification store of Notify and Wait (08_cex8), beside the exchanges; what it no longer keeps goes when a window starts.
+    configureNotificationStore(context.globalStorageUri.fsPath);
+    pruneNotificationsLive();
     // The leases this window holds are renewed every 15 minutes (06_cex4). The window's id follows its workspace,
     // so a reload carries on renewing what it held.
     {

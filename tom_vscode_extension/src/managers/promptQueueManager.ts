@@ -5226,6 +5226,9 @@ export class PromptQueueManager {
             case 'barrier': return this._passBarrier(item, control, token);
             case 'wait-time': return this._waitForTime(item, control, token);
             case 'wait-user': return this._waitForUser(item, control, token);
+            // Notify and Wait for notifications (08_cex8): the machine's notification store.
+            case 'notify-names': return this._notifyNames(item, control);
+            case 'wait-notifications': return this._waitForNotifications(item, control, token);
             // The acting kinds (vscimpb188).
             case 'heartbeat': return this._heartbeatNow();
             case 'set-variable':
@@ -5563,6 +5566,52 @@ export class PromptQueueManager {
             const now = Date.now();
             if (now >= until) { return { done: `waited until ${new Date(until).toISOString()}` }; }
             return { wait: waitTimeText(until, now), sleepMs: until - now };
+        });
+    }
+
+    /** The machine's notification store (services/notificationStore.ts), loaded on use. */
+    private _notificationStore(): import('../services/notificationStore').NotificationStore {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const store = (require('../services/notificationStore') as typeof import('../services/notificationStore')).notificationStore();
+        if (!store) { throw new Error('the notification store is not set up in this window'); }
+        return store;
+    }
+
+    /** `notify-names`: its names written to the notification store, by this quest and run; sent at once. */
+    private _notifyNames(item: QueuedPrompt, control: QueueControl): string {
+        const names = control.names ?? [];
+        this._notificationStore().notify(names, `${this.activeQuestId() || 'default'}/${itemRun(item)}`, {
+            ...(control.release ? { release: control.release } : {}), ...(control.data !== undefined ? { data: control.data } : {}),
+        });
+        return `notified ${names.join(', ')}${control.release ? ` (${control.release})` : ''}`;
+    }
+
+    /**
+     * `wait-notifications`: until every name is in the notification store (a Notify of any window, before or after it
+     * was reached); with `timeoutMinutes`, an error that needs attention once that long has passed since its lane
+     * reached it (kept over a reload).
+     */
+    private _waitForNotifications(item: QueuedPrompt, control: QueueControl, token: number): Promise<string> {
+        const names = control.names ?? [];
+        if (!item.controlOpenedAt) {
+            item.controlOpenedAt = new Date().toISOString();
+            this.persist();
+        }
+        const opened = Date.parse(item.controlOpenedAt);
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const { waitState } = require('../utils/notificationNames') as typeof import('../utils/notificationNames');
+        return this._controlWaitLoop(item, token, (live) => {
+            const state = waitState(this._notificationStore().entries(), names, control.release);
+            if (state.done) { return { done: `notified: ${names.join(', ')}` }; }
+            if (control.timeoutMinutes !== undefined) {
+                const limit = opened + control.timeoutMinutes * 60_000;
+                if (Date.now() >= limit) {
+                    live.needsAttention = `waited ${control.timeoutMinutes} minute(s) for ${state.missing.join(', ')}`;
+                    throw new Error(`timed out after ${control.timeoutMinutes} minute(s): still missing ${state.missing.join(', ')} (needs attention)`);
+                }
+                return { wait: state.text, sleepMs: limit - Date.now() };
+            }
+            return { wait: state.text };
         });
     }
 
