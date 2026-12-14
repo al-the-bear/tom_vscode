@@ -1802,6 +1802,11 @@ function backfillSentWalkAnswers(qm: PromptQueueManager): void {
     }
 }
 
+/** The editor's state as one refresh builds it (tests and measurements: what a refresh costs). */
+export function buildQueueEditorState(): Record<string, unknown> {
+    return buildState();
+}
+
 function buildState(): Record<string, unknown> {
     let items: readonly QueuedPrompt[] = [];
     let autoSend = true;
@@ -1883,6 +1888,15 @@ function buildState(): Record<string, unknown> {
     const todoRoleOf = cachedTodoRoles();
     // The todo process each item belongs to, with its light (02b_rcy3).
     const processStates = itemProcessStates(items);
+    // The work-type lookups read once for this state, not once per item (queuestate1: the processes parsed per item made every refresh slow).
+    // So are the review lookups (each item's review line): one todo resolver and one configuration read per refresh.
+    // An editor restored before the queue starts has no manager yet (`instance` throws): no lookups, and no items.
+    let workTypeLookups: ReturnType<PromptQueueManager['workTypeLookups']>;
+    let reviewLookups: ReturnType<PromptQueueManager['reviewLookups']>;
+    try {
+        workTypeLookups = PromptQueueManager.instance.workTypeLookups();
+        reviewLookups = PromptQueueManager.instance.reviewLookups();
+    } catch { /* the queue has not started */ }
     return {
         type: 'state',
         // A plain array for serialisation; an item a missing API key would make fail carries the reason.
@@ -1943,9 +1957,9 @@ function buildState(): Record<string, unknown> {
                 // The role it runs as and where it comes from: its todo's, its own, its step's, its run's default (gsel11).
                 ...(isControlItem(item) ? {} : { roleView: PromptQueueManager.instance.roleViewOf(item, todoRoleOf) }),
                 // A GROUP or TODO item's review setting and where it comes from (07_cex9).
-                ...((line) => (line ? { reviewLine: line } : {}))(PromptQueueManager.instance.reviewLineOf(item)),
+                ...((line) => (line ? { reviewLine: line } : {}))(PromptQueueManager.instance.reviewLineOf(item, reviewLookups)),
                 // Until it starts: the work type it gets, live (05_cex3): `work type: X (source)`, its pin when it has one.
-                ...((line) => (line ? { workTypeLine: line } : {}))(PromptQueueManager.instance.workTypeLineOf(item)),
+                ...((line) => (line ? { workTypeLine: line } : {}))(PromptQueueManager.instance.workTypeLineOf(item, workTypeLookups)),
                 // The files its answers name (vscimpb207): linked in the inline answer preview.
                 ...answerFilesViewOf(item),
                 // A control item (vscimpb187): its kind label (CONTROL · PAUSE RUN r2 …) and what it waits for.

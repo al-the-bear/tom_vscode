@@ -118,3 +118,28 @@ export function liveReviewPorts(): ReviewPorts {
     };
 }
 /* eslint-enable @typescript-eslint/no-require-imports */
+
+/**
+ * `base`'s lookups answered once and then remembered, for one pass over many items (queuestate1: the Queue editor's
+ * refresh resolves every item's review line with one set, instead of building a todo resolver and reading the
+ * configuration again per item). The writers are passed through. Take a fresh set for every pass.
+ */
+export function memoizedReviewPorts(base: ReviewPorts): ReviewPorts {
+    const byKey = <T>(fn: (key: string) => T): ((key: string) => T) => {
+        const seen = new Map<string, T>();
+        return (key) => { if (!seen.has(key)) { seen.set(key, fn(key)); } return seen.get(key)!; };
+    };
+    const split = (key: string): [string, string] => { const at = key.indexOf('\u0000'); return [key.slice(0, at), key.slice(at + 1)]; };
+    const find = byKey((key) => base.find(...split(key)));
+    const releaseOf = byKey((key) => base.releaseOf(...split(key)));
+    let workspace: { value: ReturnType<ReviewPorts['workspaceValue']> } | undefined;
+    return {
+        ...base,
+        find: (quest, ref) => find(`${quest}\u0000${ref}`),
+        releaseOf: (quest, id) => releaseOf(`${quest}\u0000${id}`),
+        runValue: byKey((run) => base.runValue(run)),
+        processValue: byKey((run) => base.processValue(run)),
+        questValue: byKey((quest) => base.questValue(quest)),
+        workspaceValue: () => (workspace ??= { value: base.workspaceValue() }).value,
+    };
+}

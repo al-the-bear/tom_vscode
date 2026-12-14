@@ -261,7 +261,7 @@ import { ensureRunId, iterationKeyFor } from '../utils/queueIterations';
 import { emitNotifications } from '../services/notificationLog';
 import { queueItemDraft } from '../utils/notificationDrafts';
 import { DEFAULT_RUN_SESSION, canonicalSessionName, isRunDefaultSession } from '../utils/runSessions';
-import { InvalidWorkTypeError, RevisioningModeError, checkWorkTypePin, startWithWorkType, workTypeOfItem, type WorkTypePinCheck, type WorkTypeStartItem } from '../services/workTypeStart';
+import { InvalidWorkTypeError, RevisioningModeError, checkWorkTypePin, startWithWorkType, workTypeOfItem, type WorkTypePinCheck, type WorkTypeStartItem, type WorkTypeStartPorts } from '../services/workTypeStart';
 import { processModeMismatch } from '../utils/revisioningMode';
 import {
     AUTO_MERGE_SWITCH, BRANCHES_ASPECT, BRANCHES_ASPECT_CHOICE, MERGE_ROLE, effectiveAutoMerge, isMergeTodoOf, mergeItemText, mergeTodoRecord,
@@ -273,7 +273,7 @@ import { acquireLeases, leaseSummary, parseLeaseWork, queueLeasePorts, releaseLe
 import { LEASES_ASPECT, LEASES_ASPECT_CHOICE, addedResources, leaseAction, type LeaseAction } from '../utils/leasePolicy';
 import { leaseRetryDelayMs, resourcesOverlap, type LeaseHolder } from '../utils/leaseTable';
 import { switchValue } from '../utils/processSettings';
-import { erasePromptTodoOf, liveWorkTypePinPorts, liveWorkTypeStartPorts } from '../tools/workTypeStartLive';
+import { erasePromptTodoOf, liveWorkTypePinPorts, liveWorkTypeStartPorts, memoizedWorkTypeStartPorts } from '../tools/workTypeStartLive';
 import { processAskChoice, processAskInput, type ProcessAskInput } from '../services/processAsk';
 import type { ProcessMover } from '../utils/processItem';
 
@@ -1509,14 +1509,23 @@ export class PromptQueueManager {
      * The review line of a GROUP or TODO item that has not ended (07_cex9): *review: on, from the release todo* — the
      * setting as it would be resolved when its work starts; undefined for other items or when the todos cannot be read.
      */
-    reviewLineOf(item: QueuedPrompt): string | undefined {
+    reviewLineOf(item: QueuedPrompt, lookups?: import('../services/reviewTodos').ReviewPorts): string | undefined {
         const walk = parseTodoWalk(item.repeatCount);
         if (!walk || (walk.kind !== 'group' && walk.kind !== 'todo') || !['staged', 'pending', 'sending'].includes(item.status)) { return undefined; }
         try {
             // eslint-disable-next-line @typescript-eslint/no-require-imports
             const reviews = require('../services/reviewTodos') as typeof import('../services/reviewTodos');
             const quest = item.todoClaim?.questId ?? this.activeQuestId() ?? walk.quest;
-            return reviewLine(reviews.resolveReviewFor(reviews.liveReviewPorts(), quest, `${walk.quest}/${walk.id}`, itemRun(item)));
+            return reviewLine(reviews.resolveReviewFor(lookups ?? reviews.liveReviewPorts(), quest, `${walk.quest}/${walk.id}`, itemRun(item)));
+        } catch { return undefined; }
+    }
+
+    /** The review lookups for one pass over many items (queuestate1): read once, remembered for the pass. Pass it to {@link reviewLineOf}. */
+    reviewLookups(): import('../services/reviewTodos').ReviewPorts | undefined {
+        try {
+            // eslint-disable-next-line @typescript-eslint/no-require-imports
+            const reviews = require('../services/reviewTodos') as typeof import('../services/reviewTodos');
+            return reviews.memoizedReviewPorts(reviews.liveReviewPorts());
         } catch { return undefined; }
     }
 
@@ -9961,13 +9970,25 @@ export class PromptQueueManager {
         return true;
     }
 
-    /** The work type an item that has not started would get (05_cex3); undefined when none is looked up or it started. */
-    itemWorkTypeOf(item: QueuedPrompt): ItemWorkType | undefined {
+    /**
+     * The work-type lookups for one pass over many items (queuestate1): the processes, the run and quest settings and
+     * the todos read once and remembered for the pass. Undefined without a quest. Pass it to {@link workTypeLineOf}.
+     */
+    workTypeLookups(): WorkTypeStartPorts | undefined {
+        const quest = this.activeQuestId() ?? '';
+        return quest ? memoizedWorkTypeStartPorts(quest) : undefined;
+    }
+
+    /**
+     * The work type an item that has not started would get (05_cex3); undefined when none is looked up or it started.
+     * `lookups`: a pass's remembered lookups ({@link workTypeLookups}); default fresh ones.
+     */
+    itemWorkTypeOf(item: QueuedPrompt, lookups?: WorkTypeStartPorts): ItemWorkType | undefined {
         if (item.workTypeApplied || item.process) { return undefined; }
         const quest = this.activeQuestId() ?? '';
         if (!quest) { return undefined; }
         try {
-            const w = workTypeOfItem(liveWorkTypeStartPorts(quest), { ...item, run: itemRun(item) }, quest);
+            const w = workTypeOfItem(lookups ?? liveWorkTypeStartPorts(quest), { ...item, run: itemRun(item) }, quest);
             return w.applies ? w : undefined;
         } catch (err) { logQueueError(`work type of ${item.id}`, err); return undefined; }
     }
@@ -9982,12 +10003,12 @@ export class PromptQueueManager {
         return { process: w.value, source: String(w.source) };
     }
 
-    /** `work type: X (source)` for an item that has not started; '' when none applies. */
-    workTypeLineOf(item: QueuedPrompt): string {
+    /** `work type: X (source)` for an item that has not started; '' when none applies. `lookups`: a pass's ({@link workTypeLookups}). */
+    workTypeLineOf(item: QueuedPrompt, lookups?: WorkTypeStartPorts): string {
         // A walk queued with a process (02b_rcy4): the process each walked todo starts.
         const walkLine = walkProcessLine(item);
         if (walkLine !== undefined) { return item.workTypeApplied || item.process ? '' : walkLine; }
-        const w = this.itemWorkTypeOf(item);
+        const w = this.itemWorkTypeOf(item, lookups);
         return w ? itemWorkTypeLine(w) : '';
     }
 

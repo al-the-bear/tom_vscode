@@ -52,6 +52,30 @@ export interface ProcessEntry {
 
 export type RepositoryResult = { ok: true } | { ok: false; error: string };
 
+/**
+ * The entries read so far, per processes folder and id, with the state of their files when read
+ * (queuestate1): `list()` reads a folder's files again only when one of them changed (its mtime, size or inode,
+ * or whether it exists). Shared by every repository of the same folder — the callers make a new one per call.
+ */
+const ENTRY_CACHE = new Map<string, Map<string, { signature: string; entry: ProcessEntry }>>();
+
+/** How many `.process.yaml` files were parsed (tests count it: a refresh with no change parses none). */
+let parsedFiles = 0;
+
+/** The number of `.process.yaml` files `list()` has parsed in this process so far. */
+export function processFilesParsed(): number { return parsedFiles; }
+
+/** Forget the cached entries (tests). */
+export function clearProcessCache(): void { ENTRY_CACHE.clear(); }
+
+/** The state of `file`: mtime, size and inode, or `-` when it does not exist. */
+function fileState(file: string): string {
+    try {
+        const st = fs.statSync(file);
+        return `${st.mtimeMs}:${st.size}:${st.ino}`;
+    } catch { return '-'; }
+}
+
 function readText(file: string): string {
     try { return fs.readFileSync(file, 'utf-8'); } catch { return ''; }
 }
@@ -106,6 +130,8 @@ export class ProcessRepository {
      * `process`, its facet when it has one) or a state-only process (kind `flow`).
      */
     list(): ProcessEntry[] {
+        let cache = ENTRY_CACHE.get(this.processesDir);
+        if (!cache) { cache = new Map(); ENTRY_CACHE.set(this.processesDir, cache); }
         let names: string[];
         try {
             names = fs.readdirSync(this.processesDir, { withFileTypes: true })
@@ -116,34 +142,50 @@ export class ProcessRepository {
             return [];
         }
         const out: ProcessEntry[] = [];
+        for (const id of [...cache.keys()]) { if (!names.includes(id)) { cache.delete(id); } }
         for (const id of names) {
             const { yamlPath, mdPath, flowPath } = this.paths(id);
-            const flow = this.readFacet(id, flowPath);
-            if (!fs.existsSync(yamlPath)) {
-                if (!fs.existsSync(flowPath)) { continue; }
-                out.push({ id, yamlPath, mdPath, errors: [], description: readText(mdPath), kind: 'flow', flowPath, ...flow });
+            const signature = `${fileState(yamlPath)}|${fileState(mdPath)}|${fileState(flowPath)}`;
+            const hit = cache.get(id);
+            if (hit && hit.signature === signature) {
+                // A copy: a caller that changes what it got does not change what the next caller reads.
+                out.push(structuredClone(hit.entry));
                 continue;
             }
-            const text = readText(yamlPath);
-            const parsed = parseProcessYaml(text);
-            let raw: unknown;
-            try { raw = parse(text); } catch { raw = undefined; }
-            const errors = [...parsed.errors];
-            if (parsed.definition && parsed.definition.id !== id) {
-                errors.push({ path: 'id', message: `"${parsed.definition.id}" differs from its folder "${id}"` });
-            }
-            out.push({
-                id, yamlPath, mdPath,
-                definition: errors.length ? undefined : parsed.definition,
-                raw,
-                errors,
-                description: readText(mdPath),
-                kind: 'process',
-                flowPath,
-                ...flow,
-            });
+            const entry = this.readEntry(id, yamlPath, mdPath, flowPath);
+            if (entry) { cache.set(id, { signature, entry }); out.push(structuredClone(entry)); } else { cache.delete(id); }
         }
         return out;
+    }
+
+    /** One folder's entry read from its files (each parsed once); undefined when it holds no process. */
+    private readEntry(id: string, yamlPath: string, mdPath: string, flowPath: string): ProcessEntry | undefined {
+        const flow = this.readFacet(id, flowPath);
+        if (!fs.existsSync(yamlPath)) {
+            if (!fs.existsSync(flowPath)) { return undefined; }
+            return { id, yamlPath, mdPath, errors: [], description: readText(mdPath), kind: 'flow', flowPath, ...flow };
+        }
+        const text = readText(yamlPath);
+        parsedFiles++;
+        // Parsed once: the document kept as `raw`, a copy of it validated (the validation must not change `raw`).
+        let raw: unknown;
+        let parseError: string | undefined;
+        try { raw = parse(text); } catch (e) { raw = undefined; parseError = (e as Error).message.split('\n')[0]; }
+        const parsed = parseError !== undefined ? { errors: [{ path: '(yaml)', message: parseError }] } as ReturnType<typeof parseProcessYaml> : validateProcessDefinition(structuredClone(raw));
+        const errors = [...parsed.errors];
+        if (parsed.definition && parsed.definition.id !== id) {
+            errors.push({ path: 'id', message: `"${parsed.definition.id}" differs from its folder "${id}"` });
+        }
+        return {
+            id, yamlPath, mdPath,
+            definition: errors.length ? undefined : parsed.definition,
+            raw,
+            errors,
+            description: readText(mdPath),
+            kind: 'process',
+            flowPath,
+            ...flow,
+        };
     }
 
     /** The valid flow facets, by process id. */
@@ -166,6 +208,7 @@ export class ProcessRepository {
         try {
             const { dir, mdPath, flowPath } = this.paths(id);
             fs.mkdirSync(dir, { recursive: true });
+            ENTRY_CACHE.get(this.processesDir)?.delete(id);
             fs.writeFileSync(flowPath, flowText.endsWith('\n') ? flowText : `${flowText}\n`, 'utf-8');
             if (description !== undefined) { fs.writeFileSync(mdPath, description, 'utf-8'); }
             return { ok: true };
@@ -221,6 +264,7 @@ export class ProcessRepository {
         try {
             const { dir, yamlPath, mdPath } = this.paths(def.id);
             fs.mkdirSync(dir, { recursive: true });
+            ENTRY_CACHE.get(this.processesDir)?.delete(def.id);
             fs.writeFileSync(yamlPath, stringifyProcessDefinition(def, readText(yamlPath)), 'utf-8');
             fs.writeFileSync(mdPath, description, 'utf-8');
             return { ok: true };

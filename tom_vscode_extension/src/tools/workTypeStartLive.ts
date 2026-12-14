@@ -48,6 +48,32 @@ export function liveWorkTypeStartPorts(quest: string): WorkTypeStartPorts {
     };
 }
 
+/**
+ * The live lookups of the work type, each answered once and then remembered (queuestate1): for one pass over many
+ * items — a Queue editor refresh computes every item's work-type line with them, instead of reading the processes,
+ * the run settings and the todos again for each item. Take a fresh set for every pass.
+ */
+export function memoizedWorkTypeStartPorts(quest: string): WorkTypeStartPorts {
+    const live = liveWorkTypeStartPorts(quest);
+    const once = <T>(fn: () => T): (() => T) => { let done = false; let v: T; return () => { if (!done) { v = fn(); done = true; } return v; }; };
+    const byKey = <T>(fn: (key: string) => T): ((key: string) => T) => {
+        const seen = new Map<string, T>();
+        return (key) => { if (!seen.has(key)) { seen.set(key, fn(key)); } return seen.get(key)!; };
+    };
+    const todo = byKey((key) => { const at = key.indexOf('\u0000'); return live.todo(key.slice(0, at), key.slice(at + 1)); });
+    const unitMode = live.unitMode ? byKey((key) => { const [q, kind, id, run] = key.split('\u0000'); return live.unitMode!(q, { kind: kind as 'todo' | 'group', id }, run); }) : undefined;
+    return {
+        ...live,
+        processes: once(() => live.processes()),
+        questMode: byKey((q) => live.questMode(q)),
+        laneProcesses: byKey((run) => live.laneProcesses(run)),
+        runWorkType: byKey((run) => live.runWorkType(run)),
+        questWorkType: byKey((q) => live.questWorkType(q)),
+        todo: (q, id) => todo(`${q}\u0000${id}`),
+        ...(unitMode ? { unitMode: (q: string, unit: { kind: 'todo' | 'group'; id: string }, run: string) => unitMode(`${q}\u0000${unit.kind}\u0000${unit.id}\u0000${run}`) } : {}),
+    };
+}
+
 /** The live ports of a pin check: the start's lookups and the user's picker (tomAi_askUserPicker). */
 export function liveWorkTypePinPorts(quest: string): WorkTypePinPorts {
     const wt = (require('./work-type-tools.js') as typeof import('./work-type-tools')).liveWorkTypePorts();
