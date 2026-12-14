@@ -218,9 +218,9 @@ describe('the todo panel: the release model', () => {
         rel.click();
         assert.deepEqual(posted.map((m) => [m.type, m.questId, m.todoId]), [['qtOpenReleaseTodos', 'q1', 'rel']]);
         // Its fields of the release-todo and planning tools: read-only.
-        w.qtRenderDetail({ id: 'c1', title: 'C', status: 'not-started', group_kind: 'candidates', release_phase: 'gate2', change_item: 'tom_uam@1.1.0#CI-3' });
+        w.qtRenderDetail({ id: 'c1', title: 'C', status: 'not-started', group_kind: 'candidates', release_phase: 'gate2', change_item: 'tom_uam@1.1.0#CHI-ITEM-3' });
         const ro = [...w.document.querySelectorAll('.qt-release-readonly')].map((i: Win) => [i.value, i.readOnly]);
-        assert.deepEqual(ro, [['candidates', true], ['gate2', true], ['tom_uam@1.1.0#CI-3', true]]);
+        assert.deepEqual(ro, [['candidates', true], ['gate2', true], ['tom_uam@1.1.0#CHI-ITEM-3', true]]);
     });
 
     test('TRF-9: the host side', () => {

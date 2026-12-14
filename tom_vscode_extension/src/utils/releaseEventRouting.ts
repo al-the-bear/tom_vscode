@@ -4,7 +4,7 @@
  * belongs to. vscode-free; the live index is built over the todo resolver ({@link resolverRoutingIndex}).
  *
  * - **The releases of a todo** ({@link releasesOfTodo}), in this order, each once: its `change_item`
- *   (`<product>@<version>#CI-<n>`); its own `release` when it is a release todo (`group_kind: release`); the releases
+ *   (`<product>@<version>#<change item id>`, the PRM's item id, e.g. `#CHI-ITEM-3`); its own `release` when it is a release todo (`group_kind: release`); the releases
  *   up its groups — every group that names it (directly or through a pointer), and theirs, to a release todo; for a
  *   generated dependency todo, the release its `source` names
  *   (`tomspecs:<spec-root>/releases/<version>/<product>.prm.tomspecs.yaml#DEP-<n>`). A record two release todos hold
@@ -56,12 +56,12 @@ export interface RouteTarget {
 export const QUEST_MASTER_RUN = 'quest-master';
 
 const RELEASE_KEY = /^([a-z][a-z0-9_]*)@(\d+\.\d+\.\d+)$/;
-const CHANGE_ITEM = /^([a-z][a-z0-9_]*@\d+\.\d+\.\d+)#CI-\d+$/;
+const CHANGE_ITEM = /^([a-z][a-z0-9_]*@\d+\.\d+\.\d+)#[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*-[1-9]\d*$/;
 const DEPENDENCY_SOURCE = /^tomspecs:.*\/releases\/(\d+\.\d+\.\d+)\/([a-z][a-z0-9_]*)\.prm\.tomspecs\.yaml#DEP-\d+$/;
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
 
-/** The release a change item names: `tom_uam@1.2.0#CI-4` → `tom_uam@1.2.0`. */
+/** The release a change item names: `tom_uam@1.2.0#CHI-ITEM-4` → `tom_uam@1.2.0`. */
 export function releaseOfChangeItem(changeItem: unknown): string | undefined {
     return CHANGE_ITEM.exec(str(changeItem) ?? '')?.[1];
 }

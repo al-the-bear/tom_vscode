@@ -39,7 +39,7 @@ function files(): Record<string, Rec[]> {
             { id: 'g2', status: 'group', comprised_of: ['p1'] },
             { id: 'p1', ref: 'core/deep' },
             { id: 'pa', ref: 'core/shared' },
-            { id: 'ci', status: 'not-started', change_item: 'tom_uam@1.2.0#CI-4' },
+            { id: 'ci', status: 'not-started', change_item: 'tom_uam@1.2.0#CHI-ITEM-4' },
             { id: 'dep', status: 'not-started', source: 'tomspecs:tom_uam/tom_specs/releases/1.2.0/tom_uam.prm.tomspecs.yaml#DEP-2' },
             { id: 'loose', status: 'not-started' },
         ],
@@ -63,8 +63,10 @@ function index(todos: Record<string, Rec[]> = files()): ReturnType<typeof resolv
 
 describe('routing events to the release master', () => {
     test('RER-1: the releases of a todo', () => {
-        assert.equal(releaseOfChangeItem('tom_uam@1.2.0#CI-4'), 'tom_uam@1.2.0');
-        assert.equal(releaseOfChangeItem('tom_uam@1.2#CI-4'), undefined, 'a version is x.y.z');
+        assert.equal(releaseOfChangeItem('tom_uam@1.2.0#CHI-ITEM-4'), 'tom_uam@1.2.0');
+        assert.equal(releaseOfChangeItem('tom_uam@1.2#CHI-ITEM-4'), undefined, 'a version is x.y.z');
+        assert.equal(releaseOfChangeItem('tom_uam@1.1.0#CHI-ITEM-12'), 'tom_uam@1.1.0', 'the PRM item id (todo schema 1.1)');
+        assert.equal(releaseOfChangeItem('tom_uam@1.1.0#3'), undefined, 'a bare number names no item');
         assert.equal(releaseOfDependencySource('tomspecs:a/b/releases/1.2.0/tom_uam.prm.tomspecs.yaml#DEP-2'), 'tom_uam@1.2.0');
         assert.equal(releaseOfDependencySource('tomspecs:a/b/tom_uam.prm.tomspecs.yaml#DEP-2'), undefined);
         const idx = index();

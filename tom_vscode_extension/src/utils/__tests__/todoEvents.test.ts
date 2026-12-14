@@ -20,7 +20,7 @@ import { raiseTodoEvents, setTodoEventPorts } from '../../services/todoEventRunn
 const base: EventTodo = {
     id: 'w1', title: 'Export', status: 'in-progress', comprised_of: ['a'],
     processes: [{ process: 'negotiation', owner: 'tom_core', status: 'sent' }],
-    on_done: { todos: ['b', 'tom_core/c'] }, filed_by: { quest: 'tom_core', run: 'neg' }, source: 'prm:tom_uam@1.1#CI-2',
+    on_done: { todos: ['b', 'tom_core/c'] }, filed_by: { quest: 'tom_core', run: 'neg' }, source: 'prm:tom_uam@1.1#CHI-ITEM-2',
 };
 
 describe('todo events', () => {
@@ -58,7 +58,7 @@ describe('todo events', () => {
         assert.deepEqual(plan.unblock, [['tom_uam', 'b'], ['tom_core', 'c']]);
         assert.deepEqual(plan.sends.map((s) => [s.quest, s.run]), [['tom_core', 'neg'], ['tom_specs', 'rel'], ['tom_specs', 'rel']]);
         assert.match(plan.sends[0].text, /An event of the todo `tom_uam\/w1` — Export was raised \(status in-progress → completed\)/);
-        assert.match(plan.sends[1].text, /dependency update for the PRM .*`prm:tom_uam@1\.1#CI-2`/);
+        assert.match(plan.sends[1].text, /dependency update for the PRM .*`prm:tom_uam@1\.1#CHI-ITEM-2`/);
         assert.match(plan.sends[2].text, /Look\./);
         const noFiler = planTodoEvents('tom_uam', 'r', { ...after, filed_by: undefined, on_event: [{ when: 'status', action: ['notify'] }] },
             raisedEvents({ ...base, on_event: [{ when: 'status', action: ['notify'] }] }, { ...after, filed_by: undefined, on_event: [{ when: 'status', action: ['notify'] }] }));

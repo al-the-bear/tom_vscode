@@ -10,7 +10,8 @@
  *   TRM-2 the keys other tools own are refused, naming those tools: group_kind release / release_phase / candidates,
  *         release, release_phase, change_item, processes, ref on update; nothing written
  *   TRM-3 shapes refused: review, revisioning_mode (the old featurebranch values), a short or globbed resource, empty
- *         phases, body without body_type, a malformed on_event, spec.form
+ *         phases, body without body_type, a malformed on_event, spec.form, a change item not naming a PRM item id
+ *         (todo schema 1.1: `tom_uam@1.1.0#CHI-ITEM-12` taken, `tom_uam@1.1.0#3` refused)
  *   TRM-4 get returns what the release-todo and process tools wrote: processes, release_phase, release, change_item
  *   TRM-5 a reference entry: created with id and ref only (refused with other fields, to a missing record, to a
  *         pointer, an id other than the record's); get and list answer the record's fields marked with its quest;
@@ -91,7 +92,7 @@ describe('the todo tools with the release model', () => {
             guidelines_text: 'Keep the API stable.', origin_correlation_id: 'UAM-alghAb', internal_correlation_id: 'corr-1',
             remind_target: 'tom_uam/default', remind_prompt: 'Look at it.', product: 'tom_uam', work_type: 'none',
             on_event: [{ when: 'status', to: 'failed', action: ['notify'] }],
-            spec: { provider: 'tom_core', form: 'negotiation', changeItems: ['tom_core@2.0.0#CI-1'], later: 'kept' },
+            spec: { provider: 'tom_core', form: 'negotiation', changeItems: ['tom_core@2.0.0#CHI-ITEM-1'], later: 'kept' },
             body_type: 'text/markdown', body: '# Body\n\nText.',
             on_done: { instructions: 'Report.', finished_prompt: 'Finished.' },
         };
@@ -128,7 +129,7 @@ describe('the todo tools with the release model', () => {
             [{ group_kind: 'candidates' }, /candidates tools/],
             [{ release: 'tom_uam@1.1.0' }, /release-todo tools/],
             [{ release_phase: 'gate2' }, /release-todo tools/],
-            [{ change_item: 'tom_uam@1.1.0#CI-1' }, /planning tools/],
+            [{ change_item: 'tom_uam@1.1.0#CHI-ITEM-1' }, /planning tools/],
             [{ processes: [{ process: 'negotiation', status: 'sent' }] }, /tomAi_startProcess.*tomAi_setProcessState.*tomAi_setFlowStatus/],
         ];
         for (const [fields, named] of cases) {
@@ -154,6 +155,8 @@ describe('the todo tools with the release model', () => {
             [{ on_event: [{ when: 'later', action: ['notify'] }] }, /`when` must be one of status, flow, member_added/],
             [{ on_event: [{ when: 'status' }] }, /needs an `action` or `instructions`/],
             [{ spec: { form: 'wish' } }, /spec\.form/],
+            [{ spec: { changeItems: ['tom_uam@1.1.0#3'] } }, /spec\.changeItems.*<product>@<version>#<change item id>/],
+            [{ spec: { changeItems: ['tom_uam@1.1.0#chi-item-3'] } }, /spec\.changeItems/],
             [{ product: 'Tom UAM' }, /product id/],
         ];
         for (const [fields, why] of cases) {
@@ -161,6 +164,11 @@ describe('the todo tools with the release model', () => {
             assert.equal(u.ok, false, JSON.stringify(fields));
             assert.match(String(u.error), why);
         }
+        // A change item names the PRM's item id (todo schema 1.1).
+        const taken = await update('tom_uam', 'w1', { spec: { changeItems: ['tom_uam@1.1.0#CHI-ITEM-12'] } });
+        assert.equal(taken.ok, true, String(taken.error));
+        assert.deepEqual((onDisk('tom_uam', 'w1')!.spec as Record<string, unknown>).changeItems, ['tom_uam@1.1.0#CHI-ITEM-12']);
+        assert.equal((await update('tom_uam', 'w1', { spec: null })).ok, true);
     });
 
     test('TRM-4: get returns what the release-todo and process tools wrote', async () => {
@@ -170,7 +178,7 @@ describe('the todo tools with the release model', () => {
             { id: 'rel', title: 'rel', description: 'x', status: 'group', group_kind: 'release', release: 'tom_uam@1.1.0', product: 'tom_uam', comprised_of: ['ph'],
                 processes: [{ process: 'release_cycle', run: 'rel', position: { levels: [{ process: 'release_cycle', phase: 'plan' }] }, history: [{ position: 'plan', at: '2026-12-08' }] }] },
             { id: 'ph', title: 'ph', description: 'x', status: 'group', group_kind: 'release_phase', release_phase: 'gate2', comprised_of: ['c1'] },
-            { id: 'c1', title: 'c1', description: 'x', status: 'not-started', change_item: 'tom_uam@1.1.0#CI-3' },
+            { id: 'c1', title: 'c1', description: 'x', status: 'not-started', change_item: 'tom_uam@1.1.0#CHI-ITEM-3' },
         );
         fs.writeFileSync(file, yaml.stringify(doc));
         questTodo.clearTodoFileCache();
@@ -179,10 +187,10 @@ describe('the todo tools with the release model', () => {
         assert.equal(rel.group_kind, 'release');
         assert.equal((rel.processes as Array<Record<string, unknown>>)[0].process, 'release_cycle');
         assert.equal(((await get('tom_uam', 'ph')).todo as Record<string, unknown>).release_phase, 'gate2');
-        assert.equal(((await get('tom_uam', 'c1')).todo as Record<string, unknown>).change_item, 'tom_uam@1.1.0#CI-3');
+        assert.equal(((await get('tom_uam', 'c1')).todo as Record<string, unknown>).change_item, 'tom_uam@1.1.0#CHI-ITEM-3');
         // A write of other fields keeps them.
         assert.equal((await update('tom_uam', 'c1', { notes: 'n' })).ok, true);
-        assert.equal(onDisk('tom_uam', 'c1')!.change_item, 'tom_uam@1.1.0#CI-3');
+        assert.equal(onDisk('tom_uam', 'c1')!.change_item, 'tom_uam@1.1.0#CHI-ITEM-3');
     });
 
     test('TRM-5: reference entries', async () => {

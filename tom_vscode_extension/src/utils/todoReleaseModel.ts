@@ -40,7 +40,7 @@ export const TODO_SPEC_FORMS = ['change', 'candidate', 'negotiation', 'fork', 'p
 
 export const PRODUCT_ID_PATTERN = /^[a-z][a-z0-9_]*$/;
 export const RELEASE_PATTERN = /^[a-z][a-z0-9_]*@v?\d[A-Za-z0-9._+-]*$/;
-export const CHANGE_ITEM_PATTERN = /^[a-z][a-z0-9_]*@v?\d[A-Za-z0-9._+-]*#CI-[1-9]\d*$/;
+export const CHANGE_ITEM_PATTERN = /^[a-z][a-z0-9_]*@v?\d[A-Za-z0-9._+-]*#[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*-[1-9]\d*$/;
 export const QUALIFIED_TODO_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]*\/[^/\s]+$/;
 const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 
@@ -70,6 +70,7 @@ export interface TodoProcessEntry {
 /** The release model's fields of a todo, as the manager reads and writes them. */
 export interface TodoReleaseModelFields {
     ref?: string;
+    /** The stored item types (todo schema 1.1): `todo`, `reminder`, `issue`, `dependency-change` (a `PRM` entry, id `DEP-<n>`, never a todo file's); a later type is kept as written. */
     item_types?: string[];
     work_analysis?: string;
     product?: string;
@@ -198,7 +199,7 @@ export function releaseModelShapeError(fields: Record<string, unknown> | undefin
         }
         const items = (spec as Record<string, unknown>).changeItems;
         if (items !== undefined && (!Array.isArray(items) || items.some((c) => !CHANGE_ITEM_PATTERN.test(String(c))))) {
-            return '`spec.changeItems` must be a list of `<product>@<version>#CI-<n>`.';
+            return '`spec.changeItems` must be a list of `<product>@<version>#<change item id>` (e.g. `tom_uam@1.1.0#CHI-ITEM-3`).';
         }
     }
     return undefined;
