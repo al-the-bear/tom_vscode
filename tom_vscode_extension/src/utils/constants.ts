@@ -88,6 +88,8 @@ export const AVAILABLE_LLM_TOOLS = [
     'tomAi_getReleaseState',
     'tomAi_notify',
     'tomAi_listNotifications',
+    'tomAi_queueReleaseTodo',
+    'tomAi_pickProcess',
     'tomAi_getTodoProcesses',
     'tomAi_startProcess',
     'tomAi_setFlowStatus',

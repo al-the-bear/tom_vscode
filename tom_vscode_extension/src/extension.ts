@@ -23,6 +23,8 @@ import { installReviewMergeCheck } from './tools/review-tools';
 import { installPartnerPointerListener } from './tools/partner-member-tools';
 import { configureNotificationStore } from './services/notificationStore';
 import { pruneNotificationsLive } from './tools/notification-tools';
+import { QUEUE_RELEASE_TODO_COMMAND, queueReleaseTodoAsUser, setReleaseTodoQueueDialog } from './tools/release-todo-queue-tools';
+import { showReleaseTodoQueueDialog } from './handlers/releaseTodoQueueDialog';
 import { liveQueueLeasePorts, reconcileLiveReleaseLeases, startLeaseRenewal } from './tools/leasesLive';
 import { startAgentMessages } from './tools/agentMessagesLive';
 import { publishedInteraction, registerAgentCollab } from './tools/agentCollabLive';
@@ -897,6 +899,13 @@ export async function activate(context: vscode.ExtensionContext) {
             context.subscriptions.push({ dispose: () => reconcileFromConfig.cancel() });
         }
     }
+
+    // Queuing a release phase todo (08_cex10): its dialog, and the RELEASE TODOS editor's Queue action, `{todoId}` of the window's quest.
+    setReleaseTodoQueueDialog(showReleaseTodoQueueDialog);
+    context.subscriptions.push(vscode.commands.registerCommand(QUEUE_RELEASE_TODO_COMMAND, async (args?: { todoId?: string }) => {
+        const todoId = args?.todoId ?? await vscode.window.showInputBox({ title: 'Queue a release phase todo', prompt: 'The release phase todo\'s id (this window\'s quest)', ignoreFocusOut: true });
+        if (todoId?.trim()) { await queueReleaseTodoAsUser(todoId.trim()); }
+    }));
 
     // The chat answer values (`${chat.<key>}`, the responseValues of answers): show and clear.
     context.subscriptions.push(

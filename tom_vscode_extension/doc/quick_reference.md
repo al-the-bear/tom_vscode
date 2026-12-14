@@ -398,6 +398,20 @@ Open: `Ctrl+Shift+6` or `@T: Open Prompt Queue`
 | Stop | `codicon-debug-stop` | Cancel the running prompt, revert it to Staged |
 | Interrupt for continuation | `codicon-debug-disconnect` | Soft first: hold the next tool result (the turn goes on when auto-send is re-enabled); a hard interrupt after 15 s without one. A second click (`codicon-watch`) waits for the hold point without a limit; a third click or one once held (`codicon-debug-stop`), or the item panel's **Hard interrupt now**: the hard interrupt; **Cancel interruption** lets the turn go on — the repetition is resent with a note |
 
+### Queuing a release phase todo
+
+The **Queue** action on a release phase todo in the RELEASE TODOS editor (command `@T: Queue Release Phase Todo`, `tomAi.queueReleaseTodo`; agents: `tomAi_queueReleaseTodo`) queues it in its release's lane `rel-<product>-<x>_<y>_<z>`. It checks the release todo first and refuses a release lane whose release does not hold its release lease; then the **queuing dialog** opens:
+
+| Row | What it shows or sets |
+| --- | --- |
+| Release, Lane | The release, its release todo and the lane it is queued in |
+| Revisioning mode | The effective mode of the release phase todo, where it comes from, its branch |
+| Review | The review setting and the level it comes from |
+| Work type | The fitting release-todo processes and *none (manual)*, preselected with the todo's own work type, else the run's when it fits, else the only fitting process; a process: one process item (the process way), none: a group walk (the manual way) |
+| Members for partners | Each group or todo of this quest in it: *run here*, or *send to* a todo-based partner quest (placed there as a pointer, its quest master asked to run it); members placed already are shown |
+
+**Queue** places the members sent to partners, queues the item, sets the todo in progress and writes `config/release-todo-run.<id>.yaml` in the quest folder; **Cancel** (or Escape, or closing the panel) queues nothing. When an agent asks, the dialog opens for you with the agent's name and its proposals preselected, and the agent waits; with a token of the process ask (`tomAi_pickProcess`, your picker when there is a choice) it queues without the dialog.
+
 ### Queue Entry Statuses
 
 | Status | Color | Description |

@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<!--
+  The queuing dialog of a release phase todo (src/handlers/releaseTodoQueueDialog.ts): the revisioning mode, the work
+  type, the review setting and the members for partners. The model arrives in window.__INIT__; Queue posts
+  { type: 'queue', workType, partners }, Cancel (or Escape) posts { type: 'cancel' }. No inline handlers: main.js
+  attaches every listener (nonce-only CSP).
+-->
+<link rel="stylesheet" href="{{baseUri}}/style.css">
+</head>
+<body>
+<div class="rq-wrap">
+    <h2 id="rqTitle" class="rq-title"></h2>
+    <p id="rqAsked" class="rq-asked" hidden></p>
+    <table class="rq-facts">
+        <tbody>
+            <tr><th>Release</th><td id="rqRelease"></td></tr>
+            <tr><th>Lane</th><td id="rqRun"></td></tr>
+            <tr><th>Revisioning mode</th><td id="rqMode"></td></tr>
+            <tr><th>Review</th><td id="rqReview"></td></tr>
+            <tr><th><label for="rqWorkType">Work type</label></th><td><select id="rqWorkType"></select> <span id="rqWay" class="rq-hint"></span></td></tr>
+        </tbody>
+    </table>
+    <h3 class="rq-sub">Members for partners</h3>
+    <p class="rq-hint">A member sent to a todo-based partner quest is placed there as a pointer, and the partner's quest master is asked to run it. Leave a member on <em>run here</em> to walk it in this lane.</p>
+    <div id="rqPartners" class="rq-partners"></div>
+    <ul id="rqWarnings" class="rq-warnings" hidden></ul>
+    <div class="rq-bar">
+        <span class="rq-keys">Escape: Cancel</span>
+        <div class="spacer"></div>
+        <button class="secondary" id="rqCancel">Cancel</button>
+        <button class="primary" id="rqQueue">Queue</button>
+    </div>
+</div>
+<script src="{{baseUri}}/main.js"></script>
+</body>
+</html>

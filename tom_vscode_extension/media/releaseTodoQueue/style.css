@@ -1,0 +1,36 @@
+/* The queuing dialog of a release phase todo — see main.js. */
+body {
+    font-family: var(--vscode-font-family);
+    font-size: var(--vscode-font-size);
+    color: var(--vscode-foreground);
+    background: var(--vscode-editor-background);
+    margin: 0;
+}
+.rq-wrap { max-width: 900px; margin: 0 auto; padding: 16px 20px; display: flex; flex-direction: column; gap: 10px; }
+.rq-title { margin: 0; font-size: 1.2em; }
+.rq-sub { margin: 8px 0 0; font-size: 1em; }
+.rq-asked { margin: 0; padding: 6px 10px; background: var(--vscode-inputValidation-infoBackground); border-left: 3px solid var(--vscode-focusBorder); }
+.rq-hint { color: var(--vscode-descriptionForeground); font-size: 0.9em; margin: 0; }
+.rq-facts { border-collapse: collapse; }
+.rq-facts th { text-align: left; font-weight: normal; color: var(--vscode-descriptionForeground); padding: 3px 12px 3px 0; vertical-align: top; }
+.rq-facts td { padding: 3px 0; }
+.rq-partners { display: flex; flex-direction: column; gap: 6px; }
+.rq-partner { display: flex; align-items: center; gap: 10px; }
+.rq-member { min-width: 280px; }
+.rq-warnings { margin: 0; color: var(--vscode-editorWarning-foreground); }
+select {
+    color: var(--vscode-dropdown-foreground);
+    background: var(--vscode-dropdown-background);
+    border: 1px solid var(--vscode-dropdown-border, var(--vscode-panel-border));
+    padding: 2px 4px;
+    font-family: inherit;
+    font-size: inherit;
+}
+.rq-bar { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.rq-keys { color: var(--vscode-descriptionForeground); font-size: 0.85em; }
+.spacer { flex: 1; }
+button { border: none; padding: 4px 14px; cursor: pointer; font-family: inherit; font-size: inherit; }
+button.primary { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+button.primary:hover { background: var(--vscode-button-hoverBackground); }
+button.secondary { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); }
+button:disabled { opacity: 0.5; cursor: default; }

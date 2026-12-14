@@ -485,6 +485,11 @@
         "category": "@Tom"
       },
       {
+        "command": "tomAi.queueReleaseTodo",
+        "title": "@T: Queue Release Phase Todo",
+        "category": "@Tom"
+      },
+      {
         "command": "tomAi.tomTodoSidebar.focus",
         "title": "@T: Focus @TOM TODO",
         "category": "@Tom"
