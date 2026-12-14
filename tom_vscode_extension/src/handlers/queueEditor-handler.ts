@@ -886,6 +886,12 @@ async function handleMessageUnsafe(msg: any): Promise<void> {
         case 'sendNow':
             await qm.sendNow(msg.id);
             break;
+        case 'proceedAnywayPhaseHold': {
+            // The user's Proceed anyway past a phase hold (08_cex12): asked once more, recorded as a hand change.
+            const choice = await vscode.window.showWarningMessage('Start the next phase without waiting for the earlier members? It is recorded as a hand change in the release phase todo\'s notes.', { modal: true }, 'Proceed anyway');
+            if (choice === 'Proceed anyway' && !qm.proceedAnywayPhaseHold(String(msg.id ?? ''))) { vscode.window.showInformationMessage('The item no longer waits at a phase hold.'); }
+            break;
+        }
         case 'proceedAnywayLeases': {
             // The user's Proceed anyway past a lease wait (06_cex5): asked once more, it is logged.
             const choice = await vscode.window.showWarningMessage('Proceed without the leases another run holds? The item claims what is free and works on the rest unprotected; the holders keep their leases.', { modal: true }, 'Proceed anyway');

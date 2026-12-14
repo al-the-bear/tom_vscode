@@ -139,7 +139,8 @@ export function startHeartbeat(quest: string, historyFolder: string): () => void
     // The changes before this host's first heartbeat are no news: the base is what the files are now.
     const state = port.readState();
     if (state.lastSignature === undefined) { port.writeState({ ...state, lastSignature: heartbeatSignature(port.watchedFiles()) }); }
-    const unhandle = engine.setKindHandler('heartbeat', () => heartbeat.beat());
+    // Every heartbeat also looks at the phase holds again (08_cex12).
+    const unhandle = engine.setKindHandler('heartbeat', () => { PromptQueueManager.instance.recheckPhaseHolds(); return heartbeat.beat(); });
     const unlisten = PromptQueueManager.instance.onItemFinished((item, outcome) => {
         if (item.keeperKind === 'heartbeat') { heartbeat.finished(item.id, outcome.kind === 'done' ? 'done' : 'error'); }
     });

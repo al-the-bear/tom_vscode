@@ -15,12 +15,14 @@
  *   WO-6 the same members for a GROUP item (collectWalkTodos) and for a loop (groupWalkOrder); a later phase waits
  *        as a blocked todo does
  *   WO-7 the stage texts: sent when there is text or an aspect, else nothing; prompt.stage; the entry file forms
+ *   WO-8 a phase passed by hand (Proceed anyway, 08_cex12): its waiting own members take their walk state again, the
+ *        hold members and later phases stay as they are
  */
 
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { groupPhases, groupWalkOrder, phaseWaitReason, releaseWalkOrder, type WalkLookup, type WalkRecord } from '../todoWalkOrder.js';
+import { groupPhases, groupWalkOrder, passPhasesUpTo, phaseWaitReason, releaseWalkOrder, type WalkLookup, type WalkRecord } from '../todoWalkOrder.js';
 import { collectWalkTodos, type TodoIterationSource } from '../queueStep3Utils.js';
 import { groupEndText, groupStartText, parseWalkStage, parseWalkStagesDone, promptStageOf, todoFinishedText } from '../groupWalkStages.js';
 
@@ -134,5 +136,16 @@ describe('the walk order', () => {
         assert.equal(parseWalkStage({ kind: 'other', quest: 'q', todo: 'g' }), undefined);
         assert.deepEqual(parseWalkStagesDone({ start: true, finished: ['t', 3] }), { start: true, finished: ['t'] });
         assert.equal(parseWalkStagesDone({}), undefined);
+    });
+
+    test('WO-8: a phase passed by hand', () => {
+        const pt = rec('pt', 'group', { comprisedOf: ['g1', 'o/dep', 'g2', 'g3'], phases: [['g1', 'o/dep'], ['g2'], ['g3']] });
+        const order = groupWalkOrder(pt, lookupOf([
+            rec('g1', 'completed'), rec('dep', 'group', { comprisedOf: ['x'] }, 'o'),
+            rec('g2', 'group', { comprisedOf: ['a'] }), rec('g3', 'not-started'),
+        ]));
+        assert.deepEqual(states(order), ['g1:done', 'dep:hold', 'g2:waits', 'g3:waits']);
+        assert.deepEqual(states(passPhasesUpTo(order, 1)), ['g1:done', 'dep:hold', 'g2:group', 'g3:waits']);
+        assert.deepEqual(states(passPhasesUpTo(order, 2)), ['g1:done', 'dep:hold', 'g2:group', 'g3:run']);
     });
 });

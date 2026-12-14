@@ -122,6 +122,8 @@ export interface ProcessProgress {
     };
     /** What it did, in order (its nested display). */
     history?: ProcessHistoryEntry[];
+    /** The phase holds the user passed with Proceed anyway (08_cex11/12): `<release phase todo>#<phase>`. */
+    phaseHoldPassed?: string[];
 }
 
 /** Why a process item is held. */
@@ -223,6 +225,7 @@ export function parseProcessProgress(raw: unknown): ProcessProgress | undefined 
             ...(str(raw.judge.until) ? { until: str(raw.judge.until) } : {}),
         }
         : undefined;
+    const phaseHoldPassed = Array.isArray(raw.phaseHoldPassed) ? raw.phaseHoldPassed.filter((x): x is string => typeof x === 'string') : [];
     const KINDS = ['prompt', 'slot', 'judge', 'decision'];
     const WHY = ['child', 'message', 'next', 'judge'];
     const history: ProcessHistoryEntry[] = Array.isArray(raw.history)
@@ -248,6 +251,7 @@ export function parseProcessProgress(raw: unknown): ProcessProgress | undefined 
         ...(inputSent.length ? { inputSent } : {}),
         ...(Object.keys(loops).length ? { loops } : {}),
         ...(judge ? { judge } : {}),
+        ...(phaseHoldPassed.length ? { phaseHoldPassed } : {}),
     };
 }
 

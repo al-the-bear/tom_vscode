@@ -30,7 +30,7 @@ import { decisionDialog, positionText, userActionConfirmation } from '../utils/p
 import { nextRunnerAction, positionKey, type RunnerAction, type RunnerChild } from '../utils/queuedProcessRunner';
 import { loopFinished, openMembers, type LoopProgress } from '../utils/processLoop';
 import { pushNestedLevel } from '../utils/processStack';
-import type { GroupWalkOrder, WalkMember } from '../utils/todoWalkOrder';
+import { passPhasesUpTo, type GroupWalkOrder, type WalkMember } from '../utils/todoWalkOrder';
 import type { TodoProcessEntry } from '../utils/todoReleaseModel';
 import { guidelineProcessTypeOf, processTypeLevel } from '../utils/aspectChainLevels';
 import type { AspectChoiceValue } from '../utils/aspectGuidelines';
@@ -107,6 +107,13 @@ export interface QueuedProcessPorts {
      * revisioning mode of the item's todo (`revisioning-mode`, `revisioning-mode-source`).
      */
     builtInVariables?(item: ProcessQueueItem, quest: string): Readonly<Record<string, string>>;
+    /**
+     * The phase hold of a release phase todo (08_cex12; utils/releaseTodoPlan.ts `phaseHoldVerdict`, read from the todo
+     * files of every quest): before phase `phase` (0 the first) of `phaseTodo` of quest `quest`.
+     */
+    phaseHold?(quest: string, phaseTodo: string, phase: number): { verdict: 'release' } | { verdict: 'wait'; text: string } | { verdict: 'inconsistent'; reason: string };
+    /** An inconsistent phase hold stopped the item: an event to the release's `release_master`. */
+    phaseHoldInconsistent?(quest: string, phaseTodo: string, reason: string): void;
     now(): Date;
 }
 
@@ -341,12 +348,19 @@ export class QueuedProcessService {
         }
         const children: RunnerChild[] = openChildren(items, item).map((c) => ({ id: c.id, status: c.status }));
         const todoStatus = todo.record.status;
-        const holds = todoStatus === 'decision-needed'
+        let holds: { todo?: { kind: 'decision-needed' | 'todo-blocked'; text: string }; phase?: string } | undefined = todoStatus === 'decision-needed'
             ? { todo: { kind: 'decision-needed' as const, text: `${todo.record.quest}/${todo.record.id} has open decisions` } }
             : todoStatus === 'blocked' || todo.record.blockedReason
                 ? { todo: { kind: 'todo-blocked' as const, text: `${todo.record.quest}/${todo.record.id} ${todo.record.blockedReason ?? 'is blocked'}` } }
                 : undefined;
         const loop = this._loopInput(item, quest, stack.levels, progress);
+        // The phase hold of a release phase todo (08_cex12): between its members, at its own level only.
+        const phase = this._phaseHold(item, todo.record, stack.levels.length, loop?.order, progress);
+        if (phase && 'inconsistent' in phase) {
+            this.ports.phaseHoldInconsistent?.(todo.record.quest, todo.record.id, phase.inconsistent);
+            return { kind: 'error', reason: `${PHASE_HOLD_INCONSISTENT}: ${phase.inconsistent}` };
+        }
+        if (phase && !holds?.todo) { holds = { ...(holds ?? {}), phase: phase.wait }; }
         const judge = progress.judge?.position === key && progress.judge.status === 'finished' ? 'finished' as const : 'none' as const;
         return nextRunnerAction({
             itemId: item.id,
@@ -369,6 +383,30 @@ export class QueuedProcessService {
         });
     }
 
+    /** Where the item's phase hold stands (its release phase todo and the phase), for Proceed anyway; undefined: none. */
+    phaseHoldPoint(item: ProcessQueueItem, quest: string): { phaseTodo: string; phase: number; key: string } | undefined {
+        const todo = this._todo(item, quest);
+        const stack = entryStack(todo?.entry);
+        if (!todo || !stack || todo.record.groupKind !== 'release_phase' || stack.levels.length !== 1) { return undefined; }
+        const order = this._loopInput(item, quest, stack.levels, item.processProgress ?? emptyProgress())?.order;
+        const phase = nextOwnPhase(order);
+        return { phaseTodo: todo.record.id, phase, key: phaseHoldKey(todo.record.id, phase) };
+    }
+
+    /**
+     * The phase hold of the item's release phase todo, at its own level (no member's level running): before the phase
+     * of the next own member the walk order starts (its first phase before anything started), unless the user passed
+     * it with Proceed anyway. Undefined: no hold (not a release phase todo, released, or passed).
+     */
+    private _phaseHold(item: ProcessQueueItem, record: ProcessTodoRecord, depth: number, order: GroupWalkOrder | undefined, progress: ProcessProgress): { wait: string } | { inconsistent: string } | undefined {
+        if (record.groupKind !== 'release_phase' || depth !== 1 || !this.ports.phaseHold) { return undefined; }
+        const phase = nextOwnPhase(order);
+        if (progress.phaseHoldPassed?.includes(phaseHoldKey(record.id, phase))) { return undefined; }
+        const v = this.ports.phaseHold(record.quest, record.id, phase);
+        if (v.verdict === 'inconsistent') { return { inconsistent: v.reason }; }
+        return v.verdict === 'wait' ? { wait: `⏸ ${v.text}` } : undefined;
+    }
+
     /** The todo a level works on: its `todo` / `group` input, else (the bottom level) the item's todo. */
     levelTodoRef(item: ProcessQueueItem, quest: string, levels: readonly ProcessState[], depth = levels.length - 1): string {
         const inputs = levels[depth]?.inputs ?? {};
@@ -387,8 +425,11 @@ export class QueuedProcessService {
         const key = positionKey(top);
         // The group's work starts when the loop enters it: its review todo first, so the loop walks it last (07_cex9).
         if (!progress.loops?.[key]) { this.ports.ensureReviewTodo?.(quest, ref, item.run ?? 'default'); }
-        const order = this.ports.walkOrder(ref);
-        if (!order) { return undefined; }
+        const read = this.ports.walkOrder(ref);
+        if (!read) { return undefined; }
+        // A release phase todo's phase hold passed by hand (08_cex12): the walk goes on past that phase's open holds.
+        const passed = levels.length === 1 ? passedPhase(progress, ref) : undefined;
+        const order = passed === undefined ? read : passPhasesUpTo(read, passed);
         const loopProgress: LoopProgress = progress.loops?.[key] ?? { finished: {}, iterations: 0, startMembers: openMembers(order) };
         return { order, progress: loopProgress, ...(this.ports.isEmptyGroup ? { isEmptyGroup: this.ports.isEmptyGroup } : {}) };
     }
@@ -686,4 +727,24 @@ export class QueuedProcessService {
         }
         return cleared;
     }
+}
+
+/** The key of a phase hold the user passed (`ProcessProgress.phaseHoldPassed`). */
+export function phaseHoldKey(phaseTodo: string, phase: number): string {
+    return `${phaseTodo}#${phase}`;
+}
+
+/** The phase of the next own member a release phase todo's walk starts (its first phase before anything started). */
+function nextOwnPhase(order: GroupWalkOrder | undefined): number {
+    return order?.members.find((m) => m.where === 'walked' && m.state !== 'done' && m.state !== 'missing' && m.state !== 'excluded')?.phase ?? 0;
+}
+
+/** How a runner error from an inconsistent phase hold begins: no retry can help, the plan has to be fixed. */
+export const PHASE_HOLD_INCONSISTENT = 'the phase hold is inconsistent';
+
+/** The highest phase of the release phase todo `ref` (`<quest>/<id>`) whose hold the user passed; undefined: none. */
+function passedPhase(progress: ProcessProgress, ref: string): number | undefined {
+    const id = ref.slice(ref.indexOf('/') + 1);
+    const phases = (progress.phaseHoldPassed ?? []).filter((k) => k.startsWith(`${id}#`)).map((k) => Number(k.slice(id.length + 1))).filter(Number.isInteger);
+    return phases.length ? Math.max(...phases) : undefined;
 }

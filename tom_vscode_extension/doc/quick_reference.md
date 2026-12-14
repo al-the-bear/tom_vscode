@@ -410,6 +410,8 @@ The **Queue** action on a release phase todo in the RELEASE TODOS editor (comman
 | Work type | The fitting release-todo processes and *none (manual)*, preselected with the todo's own work type, else the run's when it fits, else the only fitting process; a process: one process item (the process way), none: the manual way — group walks with a Notify each, and between the phases a Wait and a phase hold for the members in other quests and partner members |
 | Members for partners | Each group or todo of this quest in it: *run here*, or *send to* a todo-based partner quest (placed there as a pointer, its quest master asked to run it); members placed already are shown |
 
+A release phase todo queued with a process runs as one process item in the lane: before each phase after the first (and before its first, while an earlier release phase todo is open) it waits at the **phase hold** until the earlier members are done in every quest — `⏸ phase 2 of <release phase todo>: waiting for …` on the item and in RUNS. Its **Proceed anyway** button passes the hold (confirmed; written as a hand change into the release phase todo's notes).
+
 **Queue** places the members sent to partners, queues the item, sets the todo in progress and writes `config/release-todo-run.<id>.yaml` in the quest folder; **Cancel** (or Escape, or closing the panel) queues nothing. When an agent asks, the dialog opens for you with the agent's name and its proposals preselected, and the agent waits; with a token of the process ask (`tomAi_pickProcess`, your picker when there is a choice) it queues without the dialog.
 
 ### Queue Entry Statuses

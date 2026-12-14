@@ -1097,6 +1097,8 @@ setInterval(function() { if (typeof tickWaitForLines === 'function') { tickWaitF
 function openPendingQuestion(id) { vscode.postMessage({ type: 'openPendingQuestion', id }); }
 // eslint-disable-next-line no-unused-vars -- called from the item header's inline onclick
 function proceedAnywayLeases(id) { vscode.postMessage({ type: 'proceedAnywayLeases', id }); }
+// eslint-disable-next-line no-unused-vars -- called from the item header's inline onclick (a phase hold, 08_cex12)
+function proceedAnywayPhaseHold(id) { vscode.postMessage({ type: 'proceedAnywayPhaseHold', id }); }
 function continueOnProfile(id, profileId) { vscode.postMessage({ type: 'continueOnProfile', id, profileId }); }
 // The out-of-budget panel's buttons (renderOutOfBudget): one delegated listener.
 document.addEventListener('click', function(ev) {

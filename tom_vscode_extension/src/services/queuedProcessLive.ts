@@ -117,6 +117,14 @@ const DEFINITIONS_TTL_MS = 2000;
 
 const OPEN = (s: string | undefined): boolean => s !== 'completed' && s !== 'cancelled';
 
+/** The queue's phase-hold look (set by the extension, managers/promptQueueManager.ts setPhaseHoldLook). */
+function queuePhaseHold(): ReturnType<import('../managers/promptQueueManager').PromptQueueManager['phaseHoldPorts']> {
+    try {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        return (require('../managers/promptQueueManager') as typeof import('../managers/promptQueueManager')).PromptQueueManager.instance.phaseHoldPorts();
+    } catch { return {}; }
+}
+
 export function liveQueuedProcessPorts(): QueuedProcessPorts {
     // Read again after a short while: an edited definition counts from the next action on.
     let defs: { at: number; map: Map<string, ProcessDefinition> } | undefined;
@@ -130,7 +138,9 @@ export function liveQueuedProcessPorts(): QueuedProcessPorts {
         const r = t.ref ? resolveTodoPointer(quest, id) : undefined;
         // A member placed in a todo-based partner quest is run there: a hold member here (02b_rcy7).
         const partner = livePartnerOf(quest, id);
-        return walkRecordOf({ ...sourceOf(r ? { ...r.item, id: t.id } : t), ...(partner ? { partnerQuest: partner } : {}) }, quest);
+        // A record in a `-deleted` file counts as cancelled, as the release todo's plan counts it (08_cex12).
+        const deleted = /-deleted\./.test(String((t as { _sourceFile?: string })._sourceFile ?? ''));
+        return walkRecordOf({ ...sourceOf(r ? { ...r.item, id: t.id } : t), ...(deleted ? { status: 'cancelled' } : {}), ...(partner ? { partnerQuest: partner } : {}) }, quest);
     };
     return {
         definition: (id) => definitions().get(id),
@@ -188,6 +198,12 @@ export function liveQueuedProcessPorts(): QueuedProcessPorts {
             const mode = liveProcessTodoMode(q, todo, item.run);
             return { [REVISIONING_MODE_VARIABLE]: mode.mode, [REVISIONING_MODE_SOURCE_VARIABLE]: mode.source };
         },
+        // The phase hold of a release phase todo (08_cex12): the look the extension set on the queue.
+        phaseHold: (quest, phaseTodo, phase) => {
+            const look = queuePhaseHold().look;
+            return look ? look(quest, { phaseTodo, phase }) : { verdict: 'release' };
+        },
+        phaseHoldInconsistent: (quest, phaseTodo, reason) => { queuePhaseHold().inconsistent?.(quest, phaseTodo, reason); },
         now: () => new Date(),
     };
 }

@@ -28,7 +28,7 @@ import {
     orderForSlot, withChildInHistory, withHistory, type ProcessHistoryEntry, parseProcessChild, parseAppliedProcessSettings, type AppliedProcessSettings, parseProcessHold, parseProcessProgress, parseQueuedProcess, processSlot, processTodoOf,
     type ProcessChild, type ProcessHold, type ProcessProgress, type QueuedProcess,
 } from '../utils/processItem';
-import type { QueuedProcessService } from '../services/queuedProcessService';
+import { PHASE_HOLD_INCONSISTENT, type QueuedProcessService } from '../services/queuedProcessService';
 import { describeSettings, processSettingsRuntime } from '../services/processSettingsRuntime';
 import { isReviewTodo, isReviewerSession, REVIEW_SWITCH, REVIEWER_ROLE, REVIEWER_SESSION, reviewerSessionName, reviewLine, singleTodoReviewText } from '../utils/reviewSetting';
 import type { ProcessChange, ProcessState } from '../utils/processDefinition';
@@ -1072,6 +1072,15 @@ function liveRevisioningModeTools(): typeof import('../services/revisioningModeL
 /** The run's `agent_role` choice (07_cex3, tools/agentCollabLive.ts), registered at activation. */
 let agentRoleSource: ((run: string) => string | undefined) | undefined;
 export function setAgentRoleSource(source: ((run: string) => string | undefined) | undefined): void { agentRoleSource = source; }
+
+/** An inconsistent phase hold stopped a process item (08_cex12): failed without a retry. */
+export class PhaseHoldInconsistentError extends Error {}
+
+/** How a phase hold stands (08_cex11/12): `release`, `wait` with its text, `inconsistent` with the reason. */
+export type PhaseHoldLook = (quest: string, at: Pick<QueueControl, 'releaseTodo' | 'phaseTodo' | 'phase'>) =>
+    { verdict: 'release' } | { verdict: 'wait'; text: string } | { verdict: 'inconsistent'; reason: string };
+/** Told when an inconsistent phase hold stops a process item. */
+export type PhaseHoldInconsistent = (quest: string, phaseTodo: string, reason: string) => void;
 
 export class PromptQueueManager {
     private static _inst: PromptQueueManager | undefined;
@@ -5575,11 +5584,71 @@ export class PromptQueueManager {
      * How a phase hold stands (08_cex11; set at activation from the live plan, utils/releaseTodoPlan.ts
      * `phaseHoldVerdict`): `release`, `wait` with its text, or `inconsistent` with the reason.
      */
-    private _phaseHoldLook?: (quest: string, control: QueueControl) =>
-        { verdict: 'release' } | { verdict: 'wait'; text: string } | { verdict: 'inconsistent'; reason: string };
+    private _phaseHoldLook?: PhaseHoldLook;
+    /** An inconsistent phase hold stopped a process item (08_cex12): the release's coordinator is told. */
+    private _phaseHoldInconsistent?: PhaseHoldInconsistent;
 
-    /** Set how a phase hold is looked at (the extension: the live plan; tests their own). */
-    setPhaseHoldLook(look: typeof this._phaseHoldLook): void { this._phaseHoldLook = look; }
+    /** Set how a phase hold is looked at (the extension: the live plan; tests their own), and who hears of an inconsistent one. */
+    setPhaseHoldLook(look: PhaseHoldLook | undefined, onInconsistent?: PhaseHoldInconsistent): void {
+        this._phaseHoldLook = look;
+        this._phaseHoldInconsistent = onInconsistent;
+    }
+
+    /** Bumped whenever the phase holds must read the plan again (a todo file changed, a heartbeat, a resend, the timer). */
+    private _phaseHoldGeneration = 0;
+
+    /** The generation the phase holds' plan reads are valid for (the live look keys its cache by it). */
+    get phaseHoldGeneration(): number { return this._phaseHoldGeneration; }
+
+    /**
+     * Look at the phase holds again now (08_cex12): a todo file changed in any quest, the quest keeper's heartbeat, the
+     * timer kind `phase-hold-recheck`. The plan is read anew; held process items and waiting phase-hold items go on
+     * when it releases them.
+     */
+    recheckPhaseHolds(): void {
+        this._phaseHoldGeneration++;
+        this.wakeControlWaits();
+        this.recheckHeldItems();
+        if (this._items.some((i) => i.status === 'pending') && this._mayDrain()) { void this.sendNext(); }
+    }
+
+    /**
+     * The user's **Proceed anyway** past a process item's phase hold (08_cex12): the hold before that phase of its
+     * release phase todo is passed for this item, recorded as a hand change in the release phase todo's notes, and the
+     * item goes on. Agents cannot choose it. Answers whether the item was held at a phase hold.
+     */
+    proceedAnywayPhaseHold(id: string): boolean {
+        const item = this._items.find((i) => i.id === id);
+        if (!item || item.status !== 'todo-blocked' || item.processHold?.kind !== 'phase-hold') { return false; }
+        const quest = this.activeQuestId() || 'default';
+        const point = this.processService.phaseHoldPoint(item, quest);
+        if (!point) { return false; }
+        const text = item.processHold.text;
+        const progress = item.processProgress ?? { status: 'running' as const, prompts: 0, levels: [] };
+        item.processProgress = { ...progress, phaseHoldPassed: [...new Set([...(progress.phaseHoldPassed ?? []), point.key])] };
+        this._recordProcess(item, { kind: 'decision', text: `Proceed anyway past the phase hold before phase ${point.phase + 1} (${text})` });
+        try {
+            const todos = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager'); // eslint-disable-line @typescript-eslint/no-require-imports
+            const old = String(todos.findTodoById(quest, point.phaseTodo)?.notes ?? '').replace(/\s+$/, '');
+            const line = `${new Date().toISOString().slice(0, 10)}: hand change — Proceed anyway (by the user) past the phase hold before phase ${point.phase + 1} of ${point.phaseTodo} (item ${item.id}; ${text}).`;
+            todos.updateTodo(quest, point.phaseTodo, { notes: old ? `${old}\n${line}` : line } as never);
+        } catch (err) { logQueueError(`recording Proceed anyway on ${point.phaseTodo}`, err); }
+        logQueue(`Item ${id}: Proceed anyway (by the user) past ${text}`);
+        item.status = 'pending';
+        delete item.blockedOn;
+        delete item.processHold;
+        this.persist();
+        this._onDidChange.fire();
+        this._resumeRunsAfterHolds([item], 'Proceed anyway past its phase hold');
+        if (this._mayDrain()) { void this.sendNext(); }
+        return true;
+    }
+
+    /** The phase-hold look and its event, for the process items' ports (services/queuedProcessLive.ts). */
+    phaseHoldPorts(): { look?: PhaseHoldLook; inconsistent?: PhaseHoldInconsistent } {
+        return { look: this._phaseHoldLook, inconsistent: this._phaseHoldInconsistent };
+    }
+
 
     /** `phase-hold`: waits until every member of the earlier phases is completed or cancelled, in every quest. */
     private _waitPhaseHold(item: QueuedPrompt, control: QueueControl, token: number): Promise<string> {
@@ -6017,6 +6086,8 @@ export class PromptQueueManager {
         if (!item) {
             throw new Error(`Queue item ${id} not found`);
         }
+        // A resend looks at the phase holds anew (08_cex12).
+        this._phaseHoldGeneration++;
         const last = item.lastDispatched;
         if (!last) {
             throw new Error(`Queue item ${id} has no previously-dispatched prompt to resend`);
@@ -6287,6 +6358,11 @@ export class PromptQueueManager {
         // Fails like an exhausted retry schedule: error, auto-send off.
         if (isUnretryableRequestError(searchText)) {
             this._failUnretried(item, err, scope, { interruption: interruption ?? null }, 'the API refused the request (400 invalid_request_error)');
+            return;
+        }
+        // An inconsistent phase hold (08_cex12): the release todo's phases have to be fixed; a retry would fail the same way.
+        if (err instanceof PhaseHoldInconsistentError) {
+            this._failUnretried(item, err, scope, { interruption: interruption ?? null }, 'its release phase todo\'s phases are inconsistent');
             return;
         }
         // An invalid work type (05_cex3): the same item would start the same way; it waits for a pin or a setting.
@@ -8651,6 +8727,8 @@ export class PromptQueueManager {
             if (at >= 0 && this._items.indexOf(item) < this._items.indexOf(busy)) { this._items = [...rest.slice(0, at + 1), item, ...rest.slice(at + 1)]; }
         }
         logQueue(`Process item ${item.id} held — ${hold.kind}: ${hold.text}`);
+        // No work lease is kept while a phase hold waits (08_cex12); the release lease is the lane's and stays.
+        if (hold.kind === 'phase-hold' && item.leaseWork?.held.length) { void this._releaseItemLeases(item); }
         this.persist();
         this._onDidChange.fire();
         if (hold.kind === 'ask-user') { this._openProcessAsk(item); }
@@ -9294,6 +9372,8 @@ export class PromptQueueManager {
                     this._afterProcessChange();
                     return 'done';
                 case 'error':
+                    // An inconsistent phase hold (08_cex12) fails without a retry: the plan has to be fixed first.
+                    if (action.reason.startsWith(PHASE_HOLD_INCONSISTENT)) { throw new PhaseHoldInconsistentError(`Process item: ${action.reason}`); }
                     throw new Error(`Process item: ${action.reason}`);
             }
         }

@@ -187,18 +187,51 @@ export async function rebuildManualLanesLive(quest: string, releaseTodo: string)
 
 /** How long the live phase hold keeps a verdict before it reads the todo files of every quest again. */
 const PHASE_HOLD_LOOK_MS = 10_000;
-const phaseHoldSeen = new Map<string, { at: number; verdict: ReturnType<typeof import('../utils/releaseTodoPlan').phaseHoldVerdict> }>();
+const phaseHoldSeen = new Map<string, { at: number; generation: number; verdict: ReturnType<typeof import('../utils/releaseTodoPlan').phaseHoldVerdict> }>();
 
-/** The live phase hold (the prompt queue's `phase-hold` items, 08_cex11): the plan read from the todo files on disk. */
-export function livePhaseHoldLook(quest: string, control: QueueControl): ReturnType<typeof import('../utils/releaseTodoPlan').phaseHoldVerdict> {
-    const key = `${quest}/${control.releaseTodo}/${control.phaseTodo}#${control.phase}`;
+/** The queue's phase-hold generation (PromptQueueManager.recheckPhaseHolds bumps it: a todo file changed, a heartbeat, a resend, the timer). */
+function phaseHoldGeneration(): number {
+    try { return (require('../managers/promptQueueManager') as typeof import('../managers/promptQueueManager')).PromptQueueManager.instance.phaseHoldGeneration; } catch { return 0; }
+}
+
+/**
+ * The live phase hold (the manual way's `phase-hold` items, 08_cex11; a process item's hold, 08_cex12): the plan read
+ * from the todo files on disk. `control.releaseTodo` unset: the release todo holding `phaseTodo` (a process item knows
+ * its release phase todo only). A verdict is kept for 10 s, unless the queue's phase-hold generation moved on.
+ */
+export function livePhaseHoldLook(quest: string, control: Pick<QueueControl, 'releaseTodo' | 'phaseTodo' | 'phase'>): ReturnType<typeof import('../utils/releaseTodoPlan').phaseHoldVerdict> {
+    const key = `${quest}/${control.releaseTodo ?? ''}/${control.phaseTodo}#${control.phase}`;
     const seen = phaseHoldSeen.get(key);
-    if (seen && Date.now() - seen.at < PHASE_HOLD_LOOK_MS) { return seen.verdict; }
+    const generation = phaseHoldGeneration();
+    if (seen && seen.generation === generation && Date.now() - seen.at < PHASE_HOLD_LOOK_MS) { return seen.verdict; }
     const { livePlanLookup } = require('./release-todo-tools') as typeof import('./release-todo-tools');
     const { readReleaseTodoPlan, phaseHoldVerdict } = require('../utils/releaseTodoPlan') as typeof import('../utils/releaseTodoPlan');
-    const verdict = phaseHoldVerdict(readReleaseTodoPlan(quest, control.releaseTodo ?? '', livePlanLookup()), { phaseTodo: control.phaseTodo ?? '', phase: control.phase ?? 0 });
-    if (verdict.verdict === 'release') { phaseHoldSeen.delete(key); } else { phaseHoldSeen.set(key, { at: Date.now(), verdict }); }
+    const lookup = livePlanLookup();
+    const releaseTodo = control.releaseTodo ?? releaseTodoHolding(lookup, quest, control.phaseTodo ?? '');
+    const verdict = releaseTodo
+        ? phaseHoldVerdict(readReleaseTodoPlan(quest, releaseTodo, lookup), { phaseTodo: control.phaseTodo ?? '', phase: control.phase ?? 0 })
+        : { verdict: 'inconsistent' as const, reason: `${quest}/${control.phaseTodo} is a member of no release todo of quest ${quest}` };
+    if (verdict.verdict === 'release') { phaseHoldSeen.delete(key); } else { phaseHoldSeen.set(key, { at: Date.now(), generation, verdict }); }
     return verdict;
+}
+
+/** The release todo of `quest` whose `comprised_of` holds `phaseTodo`. */
+export function releaseTodoHolding(lookup: PlanLookup, quest: string, phaseTodo: string): string | undefined {
+    return lookup.liveRecords(quest).find((r) => r.entry.group_kind === 'release' && Array.isArray(r.entry.comprised_of)
+        && (r.entry.comprised_of as unknown[]).map(String).some((m) => m === phaseTodo || m === `${quest}/${phaseTodo}`))?.id;
+}
+
+/** An inconsistent phase hold stopped a process item: an event to the release's coordinator (its release master). */
+export function livePhaseHoldInconsistent(quest: string, phaseTodo: string, reason: string): void {
+    try {
+        const messages = (require('./agentMessagesLive') as typeof import('./agentMessagesLive')).liveAgentMessages();
+        if (!messages) { return; }
+        const targets = (require('../services/todoResolverLive') as typeof import('../services/todoResolverLive')).liveRouteEvent(quest, phaseTodo);
+        for (const t of targets) {
+            void messages.delivery.sendEvent({ quest: t.quest, run: t.run }, `**Phase hold inconsistent** — the process item of ${quest}/${phaseTodo} stopped: ${reason}`,
+                { data: { kind: 'phase-hold-inconsistent', quest, phaseTodo, reason, category: t.category }, ...(t.release ? { release: t.release } : {}) });
+        }
+    } catch { /* no messages here: the item's error says it */ }
 }
 
 /** The caller of a tool: an agent of the window's quest, in the lane its queue item runs in. */

@@ -23,7 +23,7 @@ import { installReviewMergeCheck } from './tools/review-tools';
 import { installPartnerPointerListener } from './tools/partner-member-tools';
 import { configureNotificationStore } from './services/notificationStore';
 import { pruneNotificationsLive } from './tools/notification-tools';
-import { livePhaseHoldLook, QUEUE_RELEASE_TODO_COMMAND, queueReleaseTodoAsUser, setReleaseTodoQueueDialog } from './tools/release-todo-queue-tools';
+import { livePhaseHoldInconsistent, livePhaseHoldLook, QUEUE_RELEASE_TODO_COMMAND, queueReleaseTodoAsUser, setReleaseTodoQueueDialog } from './tools/release-todo-queue-tools';
 import { showReleaseTodoQueueDialog } from './handlers/releaseTodoQueueDialog';
 import { liveQueueLeasePorts, reconcileLiveReleaseLeases, startLeaseRenewal } from './tools/leasesLive';
 import { startAgentMessages } from './tools/agentMessagesLive';
@@ -1044,7 +1044,7 @@ export async function activate(context: vscode.ExtensionContext) {
     });
     PromptQueueManager.init(context);
     // The manual way's phase holds (08_cex11): released from the plan read from the todo files on disk.
-    PromptQueueManager.instance.setPhaseHoldLook(livePhaseHoldLook);
+    PromptQueueManager.instance.setPhaseHoldLook(livePhaseHoldLook, livePhaseHoldInconsistent);
     // Agent messages (07_cex2): the machine's exchange store, delivered to this window's runs as message items or into
     // their waiting turns; the supervisors' reminders.
     try {
@@ -1135,7 +1135,8 @@ export async function activate(context: vscode.ExtensionContext) {
             if (timer) { clearTimeout(timer); }
             timer = setTimeout(() => {
                 timer = undefined;
-                try { PromptQueueManager.instance.recheckHeldItems(); } catch (err) { bridgeLog(`Held items: recheck failed: ${String(err)}`, 'ERROR'); }
+                // The held items and the phase holds look again (08_cex12): any quest's todo file may have released one.
+                try { PromptQueueManager.instance.recheckPhaseHolds(); } catch (err) { bridgeLog(`Held items: recheck failed: ${String(err)}`, 'ERROR'); }
                 // A release todo deleted, completed or reset gives its release lease back (02b_rcy5).
                 void reconcileLiveReleaseLeases();
             }, 1500);
@@ -1228,6 +1229,8 @@ export async function activate(context: vscode.ExtensionContext) {
     // The window state file follows the role, the process position and the queue as they change.
     watchWindowActivity(context);
     TimerEngine.init(context);
+    // The timer kind `phase-hold-recheck` (its entries in a release's timer group, 09_cex2): the holds looked at again, nothing queued.
+    context.subscriptions.push({ dispose: TimerEngine.instance.setKindHandler('phase-hold-recheck', async () => { PromptQueueManager.instance.recheckPhaseHolds(); return 'nothing new'; }) });
     // The quest keeper's heartbeat (02_cex6): the system timer group quest-keeper written once, its entries' kind handled.
     try {
         const questForHeartbeat = WsPaths.getWorkspaceQuestId();

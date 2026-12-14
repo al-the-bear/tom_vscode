@@ -326,6 +326,10 @@ function renderEntry(item, idx) {
   var leaseBadge = (leaseWork && leaseWork.wait && item.status === 'todo-blocked'
     ? ' <button class="lease-proceed-btn" onclick="event.stopPropagation();proceedAnywayLeases(\'' + safeId + '\')" title="' + escapeHtml('Send it without the leases another run holds: it claims what is free and works on the rest unprotected (logged). ' + String(leaseWork.wait.text)) + '">Proceed anyway</button>'
     : '')
+    // A process item at its release phase todo's phase hold (08_cex12): Proceed anyway passes it (a hand change).
+    + (item.status === 'todo-blocked' && /^phase-hold: /.test(String(item.blockedOn || ''))
+      ? ' <button class="lease-proceed-btn" onclick="event.stopPropagation();proceedAnywayPhaseHold(\'' + safeId + '\')" title="' + escapeHtml('Start the next phase without waiting for the earlier members (recorded as a hand change in the release phase todo\'s notes). ' + String(item.blockedOn)) + '">Proceed anyway</button>'
+      : '')
     + (leaseNotes.length ? '  <span class="lease-note-badge" title="' + escapeHtml(leaseNotes.join('\n')) + '">[\u26a0 ' + escapeHtml(leaseNotes[0]) + (leaseNotes.length > 1 ? ' …' : '') + ']</span>' : '');
   var attentionBadge = item.needsAttention
     ? '  <span class="needs-attention-badge" title="' + escapeHtml(String(item.needsAttention)) + '">[\u26a0 needs attention]</span>'

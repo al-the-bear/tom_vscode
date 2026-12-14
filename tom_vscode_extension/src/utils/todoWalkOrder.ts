@@ -131,7 +131,7 @@ export function groupPhases(group: Pick<WalkRecord, 'quest' | 'comprisedOf' | 'p
 }
 
 /** The state of a walked member, apart from its phase. */
-function walkedState(r: WalkRecord): WalkMemberState {
+export function walkedState(r: WalkRecord): WalkMemberState {
     const status = statusOf(r.status);
     if (DONE.has(status)) { return 'done'; }
     if (r.excluded) { return 'excluded'; }
@@ -240,4 +240,15 @@ export function releaseWalkOrder(release: WalkRecord, lookup: WalkLookup, laneWo
         allBefore = allBefore && out.filter((p) => p.phase === phase).every((p) => p.done);
     });
     return { release: `${release.quest}/${release.id}`, phases: out, ...(out.find((p) => !p.done) ? { current: out.find((p) => !p.done) } : {}) };
+}
+
+/**
+ * The walk order with the phases up to `phase` passed by hand (Proceed anyway past a phase hold, 08_cex12): their
+ * waiting own members take their walk state again, so the walk goes on while earlier members of other quests are open.
+ */
+export function passPhasesUpTo(order: GroupWalkOrder, phase: number): GroupWalkOrder {
+    return {
+        ...order,
+        members: order.members.map((m) => (m.state === 'waits' && m.phase <= phase && m.record ? { ...m, state: walkedState(m.record) } : m)),
+    };
 }
