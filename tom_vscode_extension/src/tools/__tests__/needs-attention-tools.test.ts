@@ -11,7 +11,8 @@
  *   NAT-4 list (open; `includeClosed`), get (text, actions, answer), close (`alreadyClosed` the second time); an
  *         unknown or missing id is refused
  *   NAT-5 the definition: registered among the tools, in the User Interaction category and the always-listed names,
- *         allowed in plan mode; the live source names this host and the tool
+ *         allowed in plan mode, always on whatever the role type and never deferred (the shared rules name it,
+ *         reporting_to_the_user.md); the live source names this host and the tool
  */
 
 import test, { after, describe } from 'node:test';
@@ -30,6 +31,8 @@ import { ALL_SHARED_TOOLS } from '../tool-executors.js';
 import { CATEGORY_MAP } from '../../utils/toolCategories.js';
 import { AVAILABLE_LLM_TOOLS } from '../../utils/constants.js';
 import { PLAN_MODE_ALLOWED_TOOLS } from '../planning-tools.js';
+import { ALWAYS_ON_TOOLS } from '../../utils/roleTypes.js';
+import { DEFAULT_CORE_TOOLS } from '../../utils/toolSelection.js';
 
 const ROOT = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'needs-attention-tool-')));
 store.setAttentionRoot(ROOT);
@@ -137,6 +140,8 @@ describe('tomAi_needsAttention', () => {
         assert.ok(CATEGORY_MAP['User Interaction'].includes('tomAi_needsAttention'));
         assert.ok(AVAILABLE_LLM_TOOLS.includes('tomAi_needsAttention'));
         assert.ok(PLAN_MODE_ALLOWED_TOOLS.has('tomAi_needsAttention'), 'talking to the user is allowed in plan mode');
+        assert.ok(ALWAYS_ON_TOOLS.includes('tomAi_needsAttention'), 'always on, whatever the role type (the shared rules name it)');
+        assert.ok(DEFAULT_CORE_TOOLS.includes('tomAi_needsAttention'), 'never deferred');
         const src = liveNeedsAttentionPorts().source();
         assert.deepEqual([src.host, src.script, src.pid], [os.hostname(), 'tomAi_needsAttention', process.pid]);
         const r = JSON.parse(await NEEDS_ATTENTION_TOOL.execute({ op: 'list' }) as string);

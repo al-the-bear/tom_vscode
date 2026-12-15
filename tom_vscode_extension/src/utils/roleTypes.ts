@@ -42,6 +42,8 @@ export const ALWAYS_ON_TOOLS: readonly string[] = [
     'tomAi_askInMdBrowser',
     'tomAi_notifyUser',
     'tomAi_answerUser',
+    // What the user must act on goes to Needs attention (reporting_to_the_user.md): every prompt may post there.
+    'tomAi_needsAttention',
     'tomAi_getProcessState',
     'tomAi_setProcessState',
     'tomAi_listQuestTodos',

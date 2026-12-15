@@ -27,6 +27,8 @@ export const DEFAULT_CORE_TOOLS: readonly string[] = [
     'tomAi_findFiles', 'tomAi_findTextInFiles', 'tomAi_runCommand', 'tomAi_runCommandStream', 'tomAi_readCommandOutput',
     'tomAi_gitRead', 'tomAi_gitWrite', 'tomAi_getQuestTodo', 'tomAi_updateQuestTodo', 'tomAi_createQuestTodo',
     'tomAi_generateIdPrefix', 'tomAi_askUser', 'tomAi_readPastToolResult', 'tomAi_notifyUser', 'tomAi_answerUser', 'tomAi_describeTool',
+    // What the user must act on goes to Needs attention (reporting_to_the_user.md): never deferred.
+    'tomAi_needsAttention',
     // The system prompt lists the skills (CC-10): the tool that loads one is never deferred.
     'tomAi_loadSkill',
 ];
