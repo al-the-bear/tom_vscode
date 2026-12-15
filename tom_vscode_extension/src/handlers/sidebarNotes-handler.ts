@@ -32,6 +32,7 @@ import { wireCompletionMessages } from '../utils/completionWiring';
 import { handleNotesFileMessage } from './notepad/notesFileActions';
 import { ensureWorkspaceNotesFile, workspaceNotesFile } from '../utils/notesFiles';
 import { aiWorkspaceName } from '../utils/aiWorkspace';
+import { registerIncomingRequestsView } from './incomingRequests-handler';
 
 /** The command that selects a product and shows its todos in PRODUCT TODOS (01b_rcy4). */
 export const SHOW_PRODUCT_TODOS_COMMAND = 'tomAi.showProductTodos';
@@ -401,6 +402,8 @@ export function registerDsNotesViews(context: vscode.ExtensionContext): void {
         registerGatedWebviewViewProvider(VIEW_IDS.productTodosProduct, productTodosProductProvider, {
             webviewOptions: { retainContextWhenHidden: true },
         }),
+        // INCOMING REQUESTS (08a_rcy4): after PRODUCT TODOS in @TOM PRODUCT.
+        registerIncomingRequestsView(context),
         // Select a product and show its todos (PRODUCT MANAGEMENT's Todos): `{product}` or the ref itself; none: the
         // window's product picker.
         vscode.commands.registerCommand(SHOW_PRODUCT_TODOS_COMMAND, async (arg?: unknown) => {

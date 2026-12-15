@@ -26,3 +26,4 @@ select, input { background: var(--vscode-input-background); color: var(--vscode-
 .chip.level-bad, .chip.blocked { background: var(--vscode-inputValidation-errorBackground, #be1100); color: #fff; }
 .card .meta { font-size: 11px; color: var(--vscode-descriptionForeground); }
 .card .refused { margin-top: 4px; font-size: 11px; color: var(--vscode-errorForeground); }
+.card.selected { outline: 2px solid var(--vscode-focusBorder); }

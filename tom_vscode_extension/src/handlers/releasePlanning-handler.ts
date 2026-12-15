@@ -104,11 +104,14 @@ class ReleasePlanningPage {
     private timer?: ReturnType<typeof setTimeout>;
     private product?: string;
     private board?: PlanningBoard;
+    /** The card to select on the next board (INCOMING REQUESTS' Open in release planning). */
+    private selected?: string;
 
     constructor(private readonly context: vscode.ExtensionContext) {}
 
-    open(product?: string): void {
+    open(product?: string, candidate?: string): void {
         if (product) { this.product = product; }
+        if (candidate) { this.selected = candidate; }
         if (this.panel) { this.panel.reveal(); this.schedule(0); return; }
         const extPath = getExtensionPath() ?? this.context.extensionPath;
         const panel = vscode.window.createWebviewPanel(RELEASE_PLANNING_VIEW_TYPE, 'Release Planning',
@@ -171,7 +174,9 @@ class ReleasePlanningPage {
             void this.panel.webview.postMessage({ type: 'empty', quest, text: `The board could not be read: ${(e as Error).message}` });
             return;
         }
-        void this.panel.webview.postMessage({ type: 'board', board: this.board, ...(refused ? { refused } : {}) });
+        const selected = this.selected;
+        this.selected = undefined;
+        void this.panel.webview.postMessage({ type: 'board', board: this.board, ...(refused ? { refused } : {}), ...(selected ? { selected } : {}) });
     }
 
     private columnRelease(id: string | undefined): string | undefined {
@@ -292,17 +297,21 @@ class ReleasePlanningPage {
 
 let page: ReleasePlanningPage | undefined;
 
-/** Open (or bring forward) RELEASE PLANNING, on `product` when given. */
-export function openReleasePlanning(context: vscode.ExtensionContext, product?: string): void {
+/** Open (or bring forward) RELEASE PLANNING, on `product` when given, with `candidate` (`<quest>/<id>`) selected. */
+export function openReleasePlanning(context: vscode.ExtensionContext, product?: string, candidate?: string): void {
     page = page ?? new ReleasePlanningPage(context);
-    page.open(product);
+    page.open(product, candidate);
 }
 
-/** Register `tomAi.showReleasePlanning` (an argument `{product}` or a product id selects the product). */
+/**
+ * Register `tomAi.showReleasePlanning`: an argument `{product, candidate?}` or a product (`<product>@<quest>` or its id)
+ * selects the product, `candidate` the card shown selected.
+ */
 export function registerReleasePlanning(context: vscode.ExtensionContext): void {
     context.subscriptions.push(vscode.commands.registerCommand(RELEASE_PLANNING_COMMAND, (arg?: unknown) => {
-        const product = typeof arg === 'string' ? arg : arg && typeof arg === 'object' && typeof (arg as { product?: unknown }).product === 'string' ? (arg as { product: string }).product : undefined;
-        openReleasePlanning(context, product?.split('@')[0]);
+        const o = arg && typeof arg === 'object' ? arg as { product?: unknown; candidate?: unknown } : undefined;
+        const product = typeof arg === 'string' ? arg : typeof o?.product === 'string' ? o.product : undefined;
+        openReleasePlanning(context, product?.split('@')[0], typeof o?.candidate === 'string' ? o.candidate : undefined);
     }));
 }
 

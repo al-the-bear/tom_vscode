@@ -1,6 +1,7 @@
 // @ts-nocheck
 // RELEASE PLANNING — host: src/handlers/releasePlanning-handler.ts; the board: src/utils/releasePlanningBoard.ts.
-// The host posts { type: 'board', board, refused? } (refused: { key, reason } — shown on that card) or
+// The host posts { type: 'board', board, refused?, selected? } (refused: { key, reason } — shown on that card;
+// selected: a card's key or todo, shown selected — INCOMING REQUESTS' Open in release planning) or
 // { type: 'empty', text }. This script draws the kanban board and posts:
 //   { type: 'ready' } on load, { type: 'refresh' }, { type: 'selectProduct', product };
 //   { type: 'move', key, todo, from, to, asks } — a card dropped on another column whose move the board allows
@@ -21,6 +22,7 @@
     var refused = {};
     var filters = { category: '', source: '', blocked: '', due: '', minAge: '' };
     var drag = null;
+    var selected = null;
 
     function esc(text) {
         return String(text === null || text === undefined ? '' : text).replace(/[&<>"']/g, function (c) {
@@ -65,7 +67,8 @@
         if (card.age !== undefined) { meta.push(esc(card.age) + ' day(s) old'); }
         if (card.problems && card.problems.length) { meta.push('<span class="chip level-bad">' + esc(card.problems.join(', ')) + '</span>'); }
         var why = refused[card.key];
-        return '<div class="card' + (card.proposal ? ' proposal' : '') + '" draggable="true" data-key="' + esc(card.key) + '" data-col="' + esc(column) + '">'
+        var isSelected = selected && (card.key === selected || card.todo === selected);
+        return '<div class="card' + (card.proposal ? ' proposal' : '') + (isSelected ? ' selected' : '') + '" draggable="true" data-key="' + esc(card.key) + '" data-col="' + esc(column) + '">'
             + '<div class="title">' + esc(card.title) + '</div>'
             + '<div class="chips">' + chips + '</div>'
             + (meta.length ? '<div class="meta">' + meta.join(' · ') + '</div>' : '')
@@ -133,6 +136,8 @@
     function render() {
         if (!board) { return; }
         root.innerHTML = toolbarHtml() + '<div class="board">' + candidatesHtml() + board.columns.map(columnHtml).join('') + '</div>';
+        var chosen = root.querySelector('.card.selected');
+        if (chosen && chosen.scrollIntoView) { chosen.scrollIntoView({ block: 'nearest' }); }
     }
 
     function findCard(key, col) {
@@ -214,6 +219,7 @@
             board = msg.board;
             refused = {};
             if (msg.refused) { refused[msg.refused.key] = 'Not moved: ' + msg.refused.reason; }
+            if (msg.selected) { selected = msg.selected; }
             render();
         } else if (msg.type === 'empty') {
             board = null;

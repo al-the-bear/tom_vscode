@@ -7,7 +7,7 @@
  *         product picker only for several products
  *   RPD-2 a move the board allows is posted (a take; a drop from specified on with `asks`); a refused one shows its
  *         reason on the card and posts nothing
- *   RPD-3 the host's refusal shown on its card; the next board clears it
+ *   RPD-3 the host's refusal shown on its card; the next board clears it; a selected card (Open in release planning)
  *   RPD-4 the buttons and the filters
  */
 
@@ -109,6 +109,8 @@ describe('RELEASE PLANNING page', () => {
         assert.equal(cardEl(w, 'uam/own1').querySelector('.refused').textContent, 'Not moved: the PRM moved since it was read');
         send(w, { type: 'board', board: board() });
         assert.equal(cardEl(w, 'uam/own1').querySelector('.refused'), null);
+        send(w, { type: 'board', board: board(), selected: 'uam/own1' });
+        assert.deepEqual([...w.document.querySelectorAll('.card.selected')].map((c: Win) => c.dataset.key), ['uam/own1'], 'the candidate INCOMING REQUESTS opened is selected');
         send(w, { type: 'empty', text: 'Quest uam has no product.' });
         assert.match(w.document.getElementById('root').textContent, /no product/);
     });

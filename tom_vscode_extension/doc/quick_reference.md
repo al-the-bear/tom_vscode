@@ -256,6 +256,14 @@
   (only without releases and candidates; the entry kept in the folder as
   `product-deleted.yaml`), Restore product…; Todos, Release planning and Start
   release… once their commands exist. Every action selects the product for the window.
+- **INCOMING REQUESTS** (@TOM PRODUCT, after PRODUCT TODOS; `tomAi.incomingRequests`):
+  the selected product (a pick of the quest's products without one; *no products*).
+  Incoming tab (count badge): proposed requests oldest first — requesting quest and
+  release, needed-by dates, category, an agent's recommendation, the body — with
+  Accept, Refuse (reason to the notes), Open in release planning (accepts, opens the
+  board with it selected), Show. Sent tab: this quest's requests elsewhere with
+  provider, status and change item; Whole quest; Withdraw (the flow while not taken,
+  else a message to the provider's release master).
 - **RELEASE PLANNING** (`tomAi.showReleasePlanning`, @T: Release Planning; PRODUCT
   MANAGEMENT's Release planning): a kanban board per product (picker with several).
   Candidates column (stage groups, deferred, issues, requests, own; filters by

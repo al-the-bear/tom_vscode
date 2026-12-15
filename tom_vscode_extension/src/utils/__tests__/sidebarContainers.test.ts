@@ -55,7 +55,7 @@ describe('activity-bar containers', () => {
         assert.deepEqual(views('tomAi-management-sidebar'), [['tomAi.questManagement', 'QUEST MANAGEMENT'], ['tomAi.productManagement', 'PRODUCT MANAGEMENT']]);
         assert.deepEqual(views('tomAi-quest-sidebar'), [['tomAi.defaultResources', 'DEFAULT RESOURCES']]);
         assert.deepEqual(views('tomAi-todo-sidebar'), [['tomAi.tomTodo', 'TODO'], ['tomAi.questTodosTodo', 'QUEST TODOS'], ['tomAi.productTodos', 'PRODUCT TODOS']]);
-        assert.deepEqual(views('tomAi-product-sidebar'), [['tomAi.productTodosProduct', 'PRODUCT TODOS']], '@TOM PRODUCT: PRODUCT TODOS first');
+        assert.deepEqual(views('tomAi-product-sidebar'), [['tomAi.productTodosProduct', 'PRODUCT TODOS'], ['tomAi.incomingRequests', 'INCOMING REQUESTS']], '@TOM PRODUCT: PRODUCT TODOS first, then INCOMING REQUESTS');
         assert.deepEqual(views('tomAi-release-sidebar'), []);
         assert.equal(pkg.contributes.views.explorer, undefined, 'nothing in the Explorer');
         for (const list of Object.values(pkg.contributes.views) as Array<Array<{ type?: string }>>) {

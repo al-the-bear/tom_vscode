@@ -448,6 +448,13 @@ A quest without products shows *no products*.
 
 The view follows changes of the quests' `quest.yaml` by itself; **Refresh** checks the folders again.
 
+### INCOMING REQUESTS
+
+**INCOMING REQUESTS** is the second view of the **@TOM PRODUCT** side bar, after PRODUCT TODOS. It shows the window's selected product (`@T: Select Product`); without one it lists the quest's products to pick one (the pick selects it for the window), and a quest without products shows *no products*. It follows the selection and every todo file of the workspace, and carries a badge with the number of incoming requests.
+
+- **Incoming:** what other quests propose to the product and is not decided yet (the candidate flow `proposed`), oldest first. A row shows the requesting quest and its release (`<product>@<version>`), the needed-by release and dates (by contract, by implementation), the category, an agent's recommendation when one is recorded, and the body (an interface extract through its readable rendition). **Accept** (the candidate waits in the candidates group), **Refuse** (asks the reason, written to the notes; a refusal is always yours), **Open in release planning** (accepts, then opens RELEASE PLANNING on the product with the candidate selected, ready to drag into a release), **Show** (the todo in @TOM TODO).
+- **Sent:** the requests this quest made elsewhere — its own todos another quest's candidates group points to, and its pointers to candidates filed in other quests — with the provider (`<product>@<quest>`), the candidate status (proposed, accepted, refused, withdrawn) and, once taken, the change item. By default the requests of the selected product (a todo carrying it, or a request naming its release); **Whole quest** lists them all. **Withdraw** withdraws a request that is not taken yet; once it is taken (it carries a change item) it sends a message to the provider's release master instead, where the drop is decided.
+
 ### RELEASE PLANNING
 
 **RELEASE PLANNING** (`@T: Release Planning`, `tomAi.showReleasePlanning`; PRODUCT MANAGEMENT's *Release planning*) is an editor page per quest window: a kanban board of one product's releases. A product picker shows only when the quest holds several products. The board reads the todo files and the releases' `PRM`s, and reads them again whenever a todo file or a `PRM` changes.

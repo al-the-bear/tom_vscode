@@ -126,7 +126,7 @@ describe('the quest/product picker and PRODUCT TODOS', () => {
         assert.match(src('handlers', 'productManagement-handler.ts'), /todos: 'tomAi\.showProductTodos'/);
         const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf-8'));
         assert.deepEqual(pkg.contributes.views['tomAi-todo-sidebar'].map((v: Win) => v.id), ['tomAi.tomTodo', 'tomAi.questTodosTodo', 'tomAi.productTodos']);
-        assert.deepEqual(pkg.contributes.views['tomAi-product-sidebar'].map((v: Win) => [v.id, v.name]), [['tomAi.productTodosProduct', 'PRODUCT TODOS']]);
+        assert.deepEqual(pkg.contributes.views['tomAi-product-sidebar'].map((v: Win) => [v.id, v.name])[0], ['tomAi.productTodosProduct', 'PRODUCT TODOS'], 'the first view of @TOM PRODUCT (the whole list: sidebarContainers.test.ts)');
         assert.ok(pkg.contributes.commands.some((c: Win) => c.command === 'tomAi.showProductTodos'));
     });
 });

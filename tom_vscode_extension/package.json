@@ -789,6 +789,12 @@
           "id": "tomAi.productTodosProduct",
           "name": "PRODUCT TODOS",
           "icon": "$(package)"
+        },
+        {
+          "type": "webview",
+          "id": "tomAi.incomingRequests",
+          "name": "INCOMING REQUESTS",
+          "icon": "$(inbox)"
         }
       ]
     },

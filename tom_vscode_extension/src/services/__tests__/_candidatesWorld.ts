@@ -27,6 +27,7 @@ transitions:
   - {from: proposed, to: refused, by: [user]}
   - {from: proposed, to: withdrawn, by: [agent, user, tool]}
   - {from: accepted, to: proposed, by: [user], reopen: true}
+  - {from: accepted, to: withdrawn, by: [agent, user, tool], reopen: true}
   - {from: refused, to: proposed, by: [user], reopen: true}
   - {from: withdrawn, to: proposed, by: [agent, user, tool], reopen: true}
 endMapping:
