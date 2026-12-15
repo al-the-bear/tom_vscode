@@ -1655,6 +1655,8 @@ Answers: post `{ok, id, mode}`; a wait `{ok, id, answered: {action, label, kind,
 
 The item's source is the caller's host, quest and run, with `script: tomAi_needsAttention`. The store belongs to one machine: the item is listed in the windows of the host the call runs on.
 
+The tool is always on, whatever the role type, and in the core set that is never deferred: the shared rules (`reporting_to_the_user.md`) tell every prompt to put what the user must act on here. It is allowed in plan mode.
+
 ### `tomAi_answerUser`
 
 Give the user an answer without waiting. A prompt often asks for work and also asks questions; an answer written into the reply ends up in the trail, where the items that run afterwards bury it. With `tomAi_answerUser` the agent hands the answer over as soon as it has it and goes on with its turn: the call returns at once. Call it once per question. To ask the user something, use `tomAi_askUser`.

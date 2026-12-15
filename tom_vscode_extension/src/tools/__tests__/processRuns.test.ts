@@ -40,6 +40,10 @@
  *        (`movedTo`) works on that run after a reload — once
  *   RN-14 deleting a release lane (`rel-<product>-<major>_<minor>_<patch>`, 08_cex8) removes that release's names from
  *        the notification store; another release's names and names of no release stay
+ *   RN-15 deleting a lane the queue keeps alive (its queue settings, its sent items): with unfinished items it is
+ *        refused (`laneHasItems`, nothing deleted); once they are finished, the lane, its finished items and its queue
+ *        settings go, and it is no lane any more (it does not come back from the queue); a lane with only settings goes
+ *        too
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- YAML keys */
@@ -623,6 +627,36 @@ describe('process runs', () => {
             assert.deepEqual(notes.entries().map((e) => `${e.name}${e.release ? ` ${e.release}` : ''}`), ['docs tom_uam@1.3.0', 'general']);
         } finally {
             setNotificationStore(undefined);
+        }
+    });
+
+    test('RN-15: deleting a lane the queue keeps alive', async () => {
+        clean();
+        // As the extension wires it (extension.ts).
+        ProcessStateStore.laneQueue = { openItems: (run) => queue().unfinishedRunItems(run), removeRun: (run) => { queue().removeRunQueue(run, 'finished'); } };
+        const settingsSource = (): readonly string[] => queue().allRunQueueSettings().map((r) => r.run);
+        ProcessStateStore.laneSources.push(settingsSource);
+        try {
+            queue().setRunQueueSettings('old_chain', { autoSend: false });
+            queue().setRunQueueSettings('settings_only', { autoSend: false });
+            const sent = await queue().enqueue({ originalText: 'done work', run: 'old_chain', runIsExplicit: true, initialStatus: 'staged', deferSend: true });
+            const open = await queue().enqueue({ originalText: 'open work', run: 'old_chain', runIsExplicit: true, initialStatus: 'staged', deferSend: true });
+            (queue().getById(sent.id) as QueuedPrompt).status = 'sent';
+            assert.ok(store().runs().some((r) => r.run === 'old_chain') && store().runs().some((r) => r.run === 'settings_only'), 'lanes because of the queue');
+            const refused = store().deleteRuns(['old_chain', 'settings_only']);
+            assert.deepEqual([refused.ok, (refused as { code?: string }).code], [false, 'laneHasItems']);
+            assert.match((refused as { error: string }).error, /"old_chain" has 1 unfinished queue item/);
+            assert.ok(store().runs().some((r) => r.run === 'settings_only'), 'nothing deleted');
+            (queue().getById(open.id) as QueuedPrompt).status = 'sent';
+            const deleted = store().deleteRuns(['old_chain', 'settings_only']);
+            assert.equal(deleted.ok, true, JSON.stringify(deleted));
+            assert.equal(queue().items.filter((i) => i.run === 'old_chain').length, 0, 'its finished items gone');
+            assert.ok(!queue().allRunQueueSettings().some((r) => r.run === 'old_chain' || r.run === 'settings_only'), 'its settings gone');
+            store().reload();
+            assert.ok(!store().runs().some((r) => r.run === 'old_chain' || r.run === 'settings_only'), 'no lane any more');
+        } finally {
+            ProcessStateStore.laneQueue = undefined;
+            ProcessStateStore.laneSources.splice(ProcessStateStore.laneSources.indexOf(settingsSource), 1);
         }
     });
 });

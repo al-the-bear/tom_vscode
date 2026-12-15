@@ -147,6 +147,12 @@ export class ProcessStateStore {
      */
     static laneSources: Array<(quest: string) => readonly string[]> = [];
     /**
+     * The queue's side of a lane (extension.ts): its unfinished items, and removing what keeps a deleted lane alive —
+     * its finished items and its queue settings, both of which make it a lane again (the queue gives every item's run
+     * settings at start). Unset (tests without a queue): deleting checks and removes nothing of the queue.
+     */
+    static laneQueue?: { openItems(run: string): number; removeRun(run: string): void };
+    /**
      * The window's queue items, in queue order (extension.ts sets it once the queue is up): the followed focus is the
      * process whose item is sending or next in the lane (services/processFocus.ts).
      */
@@ -592,8 +598,18 @@ export class ProcessStateStore {
                 error: `${[...new Set(inUse.map((r) => `"${r.run}"`))].join(', ')} ${inUse.length === 1 ? 'is' : 'are'} the lane of ${inUse.map((r) => `${r.todoId} (${r.process})`).join(', ')}, in progress: reset or finish that process first; nothing was deleted`,
             };
         }
+        // A lane with unfinished queue items stays: they would bring it back, and they may still be wanted.
+        const open = names.map((n) => [n, ProcessStateStore.laneQueue?.openItems(n) ?? 0] as const).filter(([, count]) => count > 0);
+        if (open.length) {
+            return {
+                ok: false, code: 'laneHasItems',
+                error: `${open.map(([n, count]) => `"${n}" has ${count} unfinished queue item${count === 1 ? '' : 's'}`).join(', ')}: send, move or remove them first; nothing was deleted`,
+            };
+        }
         for (const n of names) {
             this.createdLanes.delete(n);
+            // Its finished queue items and its queue settings go with it: either would make it a lane again.
+            try { ProcessStateStore.laneQueue?.removeRun(n); } catch { /* no queue */ }
             // Its chat-variable set goes with it.
             try { ChatVariablesStore.instance.deleteRunSet(n); } catch { /* not initialised */ }
             // A release lane's notification names go with it (08_cex8).

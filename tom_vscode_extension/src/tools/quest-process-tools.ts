@@ -679,7 +679,7 @@ export const CREATE_PROCESS_RUN_TOOL: SharedToolDefinition<CreateLaneWithAgentIn
 export const DELETE_PROCESS_RUNS_TOOL: SharedToolDefinition<{ runs: string[]; deleteSessions?: boolean }> = {
     name: 'tomAi_deleteProcessRuns',
     displayName: 'Delete Process Runs',
-    description: 'Delete lanes of the active quest (with their chat-variable sets); a standard lane, an unknown one and a lane a todo\'s process in progress runs in (`laneInUse`, naming the todos: reset or finish it first) are refused, and then nothing is deleted. A deleted current lane leaves this window on `default`. The runs\' own sessions (`<session>@<run>`) are deleted with `deleteSessions: true`, else kept and named in `sessionsKept`.' + RUNS_NOTE,
+    description: 'Delete lanes of the active quest (with their chat-variable sets); a standard lane, an unknown one and a lane a todo\'s process in progress runs in (`laneInUse`, naming the todos: reset or finish it first) and a lane with unfinished queue items (`laneHasItems`) are refused, and then nothing is deleted. A deleted lane\'s finished queue items and queue settings go with it. A deleted current lane leaves this window on `default`. The runs\' own sessions (`<session>@<run>`) are deleted with `deleteSessions: true`, else kept and named in `sessionsKept`.' + RUNS_NOTE,
     tags: ['process', 'quest', 'tom-ai-chat'],
     readOnly: false,
     inputSchema: { type: 'object', properties: {

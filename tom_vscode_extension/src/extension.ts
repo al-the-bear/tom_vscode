@@ -972,6 +972,12 @@ export async function activate(context: vscode.ExtensionContext) {
         (quest) => listSessions(TwoTierMemoryService.instance.agentSdkSessionsFolder(quest)).map((r) => sessionRun(r.name)),
         () => { try { return PromptQueueManager.instance.allRunQueueSettings().map((r) => r.run); } catch { return []; } },
     );
+    // Deleting a lane removes what would bring it back: its finished queue items and its queue settings; a lane with
+    // unfinished items is refused.
+    ProcessStateStore.laneQueue = {
+        openItems: (run) => { try { return PromptQueueManager.instance.unfinishedRunItems(run); } catch { return 0; } },
+        removeRun: (run) => { try { PromptQueueManager.instance.removeRunQueue(run, 'finished'); } catch { /* no queue yet */ } },
+    };
     registerMemoryPanelCommand(context);
     // The notice after a reconcile brought another host's turns the quest history does not cover.
     registerHistoryRebuildNotice(context);

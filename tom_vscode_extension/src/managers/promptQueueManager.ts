@@ -3087,7 +3087,12 @@ export class PromptQueueManager {
      * items, and the settings too when nothing is left. `default` and the
      * quest's live runs are the caller's to refuse (utils/runQueueRemoval.ts).
      */
-    removeRunQueue(run: string, mode: RunQueueRemovalMode = 'all'): { removed: number; kept: number; settingsRemoved: boolean } {
+    /** How many items of `run` are not finished (not sent or failed): a lane with some is not deleted. */
+    unfinishedRunItems(run: string): number {
+        return runQueueRemovalPlan(this._items, normalizeRun(run)).open.length;
+    }
+
+        removeRunQueue(run: string, mode: RunQueueRemovalMode = 'all'): { removed: number; kept: number; settingsRemoved: boolean } {
         const plan = runQueueRemovalPlan(this._items, run);
         const ids = mode === 'all' ? [...plan.finished, ...plan.open] : plan.finished;
         for (const id of ids) { this.remove(id); }

@@ -156,7 +156,7 @@ export async function deleteRunsAction(store: RunStorePort, ui: RunUiPort): Prom
     const button = picked.length === 1 ? 'Delete the run' : `Delete ${picked.length} runs`;
     const ok = await ui.confirm(
         `Delete ${picked.length === 1 ? `the run "${picked[0]}"` : `${picked.length} runs: ${picked.join(', ')}`}?`,
-        `The lanes go with their custom chat variables; a lane a todo's process in progress runs in is not deleted. Nothing else of the quest changes.${current ? ` "${current}" is this window's run: the window goes back to "default".` : ''}`,
+        `The lanes go with their custom chat variables, their finished queue items and their queue settings (their turns stay in the quest's trail); a lane a todo's process in progress runs in, or one with unfinished queue items, is not deleted. Nothing else of the quest changes.${current ? ` "${current}" is this window's run: the window goes back to "default".` : ''}`,
         button,
     );
     if (!ok) { return undefined; }
