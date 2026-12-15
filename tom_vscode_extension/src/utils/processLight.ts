@@ -99,12 +99,13 @@ export function itemsOfTodoProcess<T extends LightQueueItem>(items: readonly T[]
     return items.filter((i) => own.has(i.id) || (!!i.processChild && own.has(i.processChild.item)));
 }
 
-/** The stage an item is at: `pre-prompt`, `main`, `follow-up`; '' when none was sent yet. */
-export function itemStage(item: Pick<LightQueueItem, 'lastDispatched'>): '' | 'pre-prompt' | 'main' | 'follow-up' {
+/** The stage an item is at: `pre-prompt`, `main`, `follow-up`, a walk's `stage` (walkstages1); '' when none was sent yet. */
+export function itemStage(item: Pick<LightQueueItem, 'lastDispatched'>): '' | 'pre-prompt' | 'main' | 'follow-up' | 'stage' {
     switch (item.lastDispatched?.kind) {
         case 'prePrompt': return 'pre-prompt';
         case 'main': return 'main';
         case 'followUp': return 'follow-up';
+        case 'walkStage': return 'stage';
         default: return '';
     }
 }
@@ -197,7 +198,7 @@ export function processLightText(positionText: string, light: ProcessLight): str
 /** One item of a todo process in its lane, as the PROCESS view's lane part lists it. */
 export interface LaneItemOfProcess<T extends LightQueueItem = LightQueueItem> {
     item: T;
-    stage: '' | 'pre-prompt' | 'main' | 'follow-up';
+    stage: '' | 'pre-prompt' | 'main' | 'follow-up' | 'stage';
     /** Items of other todos before it in the lane, sending or pending (0 for a sending or sent item). */
     ahead: number;
 }

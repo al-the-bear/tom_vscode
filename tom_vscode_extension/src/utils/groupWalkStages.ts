@@ -10,8 +10,14 @@
  * - **Group end**: the group-finished prompt — `on_done.finished_prompt` with the aspects of the *group end* stage —
  *   sent even when the field is empty, unless the group-end aspect is empty too.
  *
- * A todo's own `on_done.finished_prompt` is queued in the same quest and run directly after the todo. Inside a process
- * the start and the end are the group process's own steps, so a process item sends no stages.
+ * A todo's own `on_done.finished_prompt` is sent in the same item directly after the todo. Inside a process the start
+ * and the end are the group process's own steps, so a process item sends no stages.
+ *
+ * The walk item sends its stages itself (walkstages1), as it sends its pre-prompts and follow-ups: each is a
+ * {@link WalkStageRun} of the item — the text sent, its answer (a chip in the queue editor) — and the item stays
+ * `sending` through them, so nothing of its lane comes between. A single todo's review (07_cex9) is its item's last
+ * stage, sent with the reviewer's role in the reviewer's session. Stage items (`walkStage`) of an older build still run
+ * as they are.
  *
  * Pure.
  */
@@ -29,11 +35,84 @@ export interface WalkStage {
     todo: string;
 }
 
-/** What a GROUP item has done of its stages: the start, the end, the todos whose finished prompt it queued. */
+/** What a GROUP item has done of its stages: the start, the end, the todos whose finished prompt it sent, the review. */
 export interface WalkStagesDone {
     start?: true;
     end?: true;
     finished?: string[];
+    /** A single todo's review stage was sent (07_cex9). */
+    review?: true;
+}
+
+/** A stage the walk item sends itself (walkstages1): its start, a todo's finished prompt, its end, a single todo's review. */
+export type WalkStageRunKind = WalkStageKind | 'review';
+
+/** One stage the walk item sent: what, for which todo, the text, its answer; a review stage's role and session. */
+export interface WalkStageRun {
+    kind: WalkStageRunKind;
+    quest: string;
+    /** The group (start, end) or the todo (finished prompt, review) it belongs to. */
+    todo: string;
+    /** The text as sent. */
+    text: string;
+    /** When it was sent (ISO). */
+    at: string;
+    answerText?: string;
+    answeredAt?: string;
+    /** A review stage: the role it runs as. */
+    role?: string;
+    /** A review stage: the session it runs in. */
+    session?: string;
+}
+
+/** A stage's chip label: `group start`, `finished: <todo>`, `group end`, `review: <todo>`. */
+export function walkStageLabel(run: Pick<WalkStageRun, 'kind' | 'todo'>): string {
+    switch (run.kind) {
+        case 'group-start': return 'group start';
+        case 'group-end': return 'group end';
+        case 'todo-finished': return `finished: ${run.todo}`;
+        case 'review': return `review: ${run.todo}`;
+    }
+}
+
+/**
+ * The stage mark a stage run stands for (the todo context, the aspect chain, `prompt.stage`): its start and end as they
+ * are; a finished prompt and a review as a prompt about their todo (`todo-finished`).
+ */
+export function stageMarkOf(run: Pick<WalkStageRun, 'kind' | 'quest' | 'todo'>): WalkStage {
+    return { kind: run.kind === 'review' ? 'todo-finished' : run.kind, quest: run.quest, todo: run.todo };
+}
+
+const RUN_KINDS: readonly WalkStageRunKind[] = ['group-start', 'group-end', 'todo-finished', 'review'];
+
+/** The walk item's stage runs as its entry file holds them (`walk-stage-runs`); undefined when none or malformed. */
+export function parseWalkStageRuns(raw: unknown): WalkStageRun[] | undefined {
+    if (!Array.isArray(raw)) { return undefined; }
+    const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
+    const runs = raw.flatMap((r): WalkStageRun[] => {
+        if (!r || typeof r !== 'object') { return []; }
+        const o = r as Record<string, unknown>;
+        if (!RUN_KINDS.includes(o.kind as WalkStageRunKind) || !str(o.quest) || !str(o.todo) || typeof o.text !== 'string' || !str(o.at)) { return []; }
+        return [{
+            kind: o.kind as WalkStageRunKind, quest: o.quest as string, todo: o.todo as string, text: o.text, at: o.at as string,
+            ...(typeof o.answer === 'string' ? { answerText: o.answer } : {}),
+            ...(str(o['answered-at']) ? { answeredAt: o['answered-at'] as string } : {}),
+            ...(str(o.role) ? { role: o.role as string } : {}),
+            ...(str(o.session) ? { session: o.session as string } : {}),
+        }];
+    });
+    return runs.length ? runs : undefined;
+}
+
+/** The stage runs as the entry file writes them. */
+export function walkStageRunsToYaml(runs: readonly WalkStageRun[]): Array<Record<string, unknown>> {
+    return runs.map((r) => ({
+        kind: r.kind, quest: r.quest, todo: r.todo, text: r.text, at: r.at,
+        ...(r.answerText !== undefined ? { answer: r.answerText } : {}),
+        ...(r.answeredAt ? { 'answered-at': r.answeredAt } : {}),
+        ...(r.role ? { role: r.role } : {}),
+        ...(r.session ? { session: r.session } : {}),
+    }));
 }
 
 /** The todo fields the stages read. */
@@ -103,6 +182,7 @@ export function parseWalkStagesDone(raw: unknown): WalkStagesDone | undefined {
         ...(r.start === true ? { start: true as const } : {}),
         ...(r.end === true ? { end: true as const } : {}),
         ...(finished.length ? { finished } : {}),
+        ...(r.review === true ? { review: true as const } : {}),
     };
     return Object.keys(out).length ? out : undefined;
 }

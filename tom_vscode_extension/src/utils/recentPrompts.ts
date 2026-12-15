@@ -60,7 +60,7 @@ export interface RecentPromptSourceItem {
     prePrompts?: Array<{ text: string; status?: string; repeatIndex?: number; answerText?: string }>;
     followUps?: Array<{ originalText: string; repeatIndex?: number; answerText?: string }>;
     answerText?: string;
-    lastDispatched?: { kind: 'prePrompt' | 'main' | 'followUp'; prePromptIndex?: number; followUpIndex?: number; expandedText: string; dispatchedAt: string };
+    lastDispatched?: { kind: 'prePrompt' | 'main' | 'followUp' | 'walkStage'; prePromptIndex?: number; followUpIndex?: number; expandedText: string; dispatchedAt: string };
     run?: string;
     session?: string;
     anthropicProfileId?: string;

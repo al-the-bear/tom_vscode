@@ -218,6 +218,8 @@
   .rep-answer-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
   .rep-answer-chip { font-size: 10px; padding: 1px 6px; border-radius: 9px; border: 1px solid #4a9eff; background: transparent; color: var(--vscode-foreground); cursor: pointer; }
   .rep-answer-chip.active { background: #4a9eff; color: #fff; }
+  /* A walk's stage (walkstages1): group start, finished: <todo>, group end, review. */
+  .rep-answer-chip.stage-chip { border-style: dashed; font-style: italic; }
 
 /* The process run an item belongs to (vscimpb45): another run marked, `default` muted. */
 /* The run chip (the todo chip's look); a staged or pending item's opens the run picker. */

@@ -47,6 +47,7 @@
 
 import type { InboxSender } from './questInbox';
 import { escapePlaceholders, fillPlaceholder } from './placeholderEscape';
+import { walkStageLabel, type WalkStageRun } from './groupWalkStages';
 
 export { fillPlaceholder };
 
@@ -67,9 +68,23 @@ const DEFAULT_RUN_NAME = 'default';
 
 export type ItemOutcome = { kind: 'done' } | { kind: 'error'; message: string };
 
-/** What the item produced, for `${itemAnswer}`: the answers of a walk or repetitions, else the main answer. */
-export function itemAnswerText(item: Pick<DoneNotificationItem, 'answerText' | 'repetitionAnswers'>): string {
+/**
+ * What the item produced, for `${itemAnswer}`: the answers of a walk or repetitions, else the main answer. A walk's
+ * stages (walkstages1) are blocks of their own (`### group start`, `### finished: <todo>`, `### group end`,
+ * `### review: <todo>`), in the order they were answered among the todos'.
+ */
+export function itemAnswerText(item: Pick<DoneNotificationItem, 'answerText' | 'repetitionAnswers' | 'walkStageRuns'>): string {
     const answers = item.repetitionAnswers ?? [];
+    const stages = (item.walkStageRuns ?? []).filter((s) => s.answerText?.trim());
+    if (stages.length) {
+        const blocks = [
+            ...answers.map((a) => ({ at: a.at ?? '', head: /^\d+$/.test(a.key) ? `Repetition ${a.key}` : a.key, text: a.text })),
+            ...stages.map((s) => ({ at: s.answeredAt ?? s.at, head: walkStageLabel(s), text: s.answerText ?? '' })),
+        ];
+        // Stable: blocks without a time keep their place.
+        return blocks.map((b, i) => ({ ...b, i })).sort((a, b) => (a.at && b.at ? a.at.localeCompare(b.at) : 0) || a.i - b.i)
+            .map((b) => `### ${b.head}\n\n${b.text.trim()}`).join('\n\n');
+    }
     if (answers.length > 1 || (answers.length === 1 && !/^\d+$/.test(answers[0].key))) {
         return answers.map((a) => `### ${/^\d+$/.test(a.key) ? `Repetition ${a.key}` : a.key}\n\n${a.text.trim()}`).join('\n\n');
     }
@@ -115,7 +130,9 @@ export interface DoneNotificationItem {
     /** The main prompt's latest answer. */
     answerText?: string;
     /** A walk's or repeated item's answer per todo / repetition (utils/repetitionAnswers.ts). */
-    repetitionAnswers?: ReadonlyArray<{ key: string; text: string }>;
+    repetitionAnswers?: ReadonlyArray<{ key: string; text: string; at?: string }>;
+    /** The stages a walk sent itself, with their answers (walkstages1). */
+    walkStageRuns?: ReadonlyArray<Pick<WalkStageRun, 'kind' | 'todo' | 'at' | 'answerText' | 'answeredAt'>>;
     /** The todos the item runs (a todo id, `<prefix>*`, or several). */
     todoIdPattern?: string;
     pauseAfter?: boolean;

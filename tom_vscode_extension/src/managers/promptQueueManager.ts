@@ -165,7 +165,7 @@ import { logQueue, logQueueError, promptPreview } from '../utils/queueLogger';
 import { describeQueueSendTarget } from '../utils/queueSendTarget';
 import { buildTodoContext, runWithTodoContext, type TodoContext } from '../utils/todoFieldPlaceholders';
 import { TodoResolver } from '../utils/todoResolver';
-import { groupEndText, groupStartText, parseWalkStage, parseWalkStagesDone, promptStageOf, todoFinishedText, type PromptStage, type StageTodo, type WalkStage, type WalkStageKind, type WalkStagesDone } from '../utils/groupWalkStages';
+import { groupEndText, groupStartText, parseWalkStage, parseWalkStageRuns, parseWalkStagesDone, promptStageOf, todoFinishedText, walkStageLabel, walkStageRunsToYaml, type PromptStage, type StageTodo, type WalkStage, type WalkStageRun, type WalkStageRunKind, type WalkStagesDone } from '../utils/groupWalkStages';
 import { applyQueueDefaultTransportToItem, collectWalkTodos, applyRepeatEditToItem, applyRepetitionAffixes, buildNextTemplateIterationParams, computeRemovalEffect, computeRepeatEditability, convertStagedToPending, decideAdvanceAfterCompletion, emptyTodoIterationReason, isEmptyTodoIterationError, parseTodoWalk, pickNextTodoForIteration, planMainStageDispatch, todoPrefixPatternError, walkableRepeatIds, releaseResolvedDecisionItems, releaseUnblockedTodos, needsAttentionStatus, blockHoldingWalk, resolveResendText, resolveTodoPrefixRepeatCount, shouldAutoPauseOnEmpty, type TodoIterationSource, type TodoUnblockPort } from '../utils/queueStep3Utils';
 import { todoForStage, todoYamlBlock, withTodoYaml, type IterationStage } from '../utils/todoIterationRecord';
 import { applyCrashRecovery } from '../utils/queueCrashRecoveryUtils';
@@ -366,11 +366,13 @@ export const CONTINUE_ANSWER_MARK = '\n\n_(Ended by Continue: the turn was still
  * touching repetition counters. See multi_transport_prompt_queue_revised.md.
  */
 export interface LastDispatchedInfo {
-    kind: 'prePrompt' | 'main' | 'followUp';
+    kind: 'prePrompt' | 'main' | 'followUp' | 'walkStage';
     /** Index into `item.prePrompts` when kind === 'prePrompt'. */
     prePromptIndex?: number;
     /** Index into `item.followUps` when kind === 'followUp'. */
     followUpIndex?: number;
+    /** Index into `item.walkStageRuns` when kind === 'walkStage' (walkstages1). */
+    walkStageIndex?: number;
     /** Byte-identical expanded text — what `dispatchStage` was called with. */
     expandedText: string;
     transport: QueuedTransport;
@@ -935,6 +937,8 @@ export interface QueuedPrompt {
     /**
      * A stage item of a walk (04_cex1, utils/groupWalkStages.ts): a GROUP walk's group start or group end, or a
      * todo's finished prompt; `prompt.stage` follows it, and a group start's answer becomes the group's `last_answer`.
+     * No longer created (walkstages1: the walk item sends its stages itself, `walkStageRuns`); items queued before
+     * run out as they are.
      */
     walkStage?: WalkStage;
     /**
@@ -942,8 +946,15 @@ export interface QueuedPrompt {
      * does not know (`todo t1: package x not found`), two package types choosing different choices of one aspect.
      */
     guidelineNotes?: string[];
-    /** What a walk item has done of its stages: the group start, the group end, the todos whose finished prompt it queued. */
+    /** What a walk item has done of its stages: the group start, the group end, the todos whose finished prompt it sent. */
     walkStagesDone?: WalkStagesDone;
+    /**
+     * The stages the walk item sent itself (walkstages1, utils/groupWalkStages.ts), in order: the group start, each
+     * todo's finished prompt, the group end, a single todo's review; each with its text and answer (the item's chips).
+     */
+    walkStageRuns?: WalkStageRun[];
+    /** The index into `walkStageRuns` of the stage in flight (or answered and not yet settled); unset between them. */
+    walkStageActive?: number;
     /** When the item first went out (its work began): a todo it completes counts the commits since then. */
     startedAt?: string;
     /** The send-run the done-notification was queued for (not again for the same send-run). */
@@ -1418,7 +1429,7 @@ export class PromptQueueManager {
             const quest = item.todoClaim?.questId ?? this.activeQuestId();
             if (!quest) { return undefined; }
             const walk = parseTodoWalk(item.repeatCount);
-            const stage = item.walkStage;
+            const stage = walkStageOf(item);
             const groupId = walk?.kind === 'group' ? walk.id : stage && stage.kind !== 'todo-finished' ? stage.todo : undefined;
             const ownTodo = todoId ?? (stage?.kind === 'todo-finished' ? stage.todo : undefined);
             const releaseRun = this._releaseRunVariables(itemRun(item));
@@ -1474,7 +1485,10 @@ export class PromptQueueManager {
     stageRoleSource(item: QueuedPrompt | undefined, stage: 'prePrompt' | 'main' | 'followUp', todoId?: string): QueueRoleSource | undefined {
         if (!item) { return undefined; }
         const questId = item.todoClaim?.questId ?? this.activeQuestId();
-        const id = todoId ?? this._stageTodoId(item, stage);
+        // A walk stage in flight (walkstages1) works on its own todo (a finished prompt's) or none, with its own role.
+        const stageRun = activeWalkStageRun(item);
+        const id = stageRun ? (stageRun.kind === 'todo-finished' ? stageRun.todo : undefined) : (todoId ?? this._stageTodoId(item, stage));
+        const itemRole = stageRun?.role ?? item.role;
         let todoRole: string | undefined;
         let todoGuidelines: Record<string, string | string[]> | undefined;
         if (id && questId) {
@@ -1491,7 +1505,7 @@ export class PromptQueueManager {
         const chain = questId ? this._guidelineChainOf(item, questId, id) : undefined;
         return {
             ...(todoRole ? { todoRole } : {}),
-            ...(item.role ? { itemRole: item.role } : {}),
+            ...(itemRole ? { itemRole } : {}),
             ...(runDefaultRole ? { runDefaultRole } : {}),
             ...(todoGuidelines ? { todoGuidelines } : {}),
             ...(chain ?? {}),
@@ -1501,7 +1515,7 @@ export class PromptQueueManager {
             kind: id ? 'todo' : item.type === 'timed' ? 'timed' : item.processRun && !item.processItem ? 'proceed' : 'queue',
             ...(id ? { todoId: id } : {}),
             run: itemRun(item),
-            ...(promptStageOf(item, id) ? { stage: promptStageOf(item, id) as Exclude<PromptStage, ''> } : {}),
+            ...(promptStageOf({ walkStage: walkStageOf(item), repeatCount: item.repeatCount }, id) ? { stage: promptStageOf({ walkStage: walkStageOf(item), repeatCount: item.repeatCount }, id) as Exclude<PromptStage, ''> } : {}),
         };
     }
 
@@ -1546,8 +1560,11 @@ export class PromptQueueManager {
         }
     }
 
-    /** The review item queued after a single todo's item when its review is on (07_cex9); undefined when it is off. */
-    private async _singleTodoReviewItem(item: QueuedPrompt, quest: string, todoId: string): Promise<QueuedPrompt | undefined> {
+    /**
+     * A single todo's review (07_cex9) when its review is on: the review's text, the last stage of its item
+     * (walkstages1); undefined when it is off. `start`: the item starts — the base of its review ranges is noted.
+     */
+    private _singleTodoReview(item: QueuedPrompt, quest: string, todoId: string, start: boolean): string | undefined {
         try {
             // eslint-disable-next-line @typescript-eslint/no-require-imports
             const reviews = require('../services/reviewTodos') as typeof import('../services/reviewTodos');
@@ -1556,19 +1573,14 @@ export class PromptQueueManager {
             if (!found || isReviewTodo(found.record)) { return undefined; }
             const setting = reviews.resolveReviewFor(ports, quest, todoId, itemRun(item));
             if (!setting.review) { return undefined; }
-            logQueue(`review: an item after ${todoId} (${reviewLine(setting)})`);
-            // eslint-disable-next-line @typescript-eslint/no-require-imports
-            (require('../services/reviewTools') as typeof import('../services/reviewTools')).noteReviewStart(quest, todoId, itemRun(item));
-            return await this.enqueue({
-                originalText: singleTodoReviewText(found.record, quest, setting),
-                run: itemRun(item),
-                runIsExplicit: true,
-                role: REVIEWER_ROLE,
-                session: { name: reviewerSessionName(item.run), basedOn: REVIEWER_SESSION.basedOn, mode: REVIEWER_SESSION.mode },
-                initialStatus: 'pending',
-            });
+            if (start) {
+                logQueue(`review: a review stage after ${todoId} (${reviewLine(setting)})`);
+                // eslint-disable-next-line @typescript-eslint/no-require-imports
+                (require('../services/reviewTools') as typeof import('../services/reviewTools')).noteReviewStart(quest, todoId, itemRun(item));
+            }
+            return singleTodoReviewText(found.record, quest, setting);
         } catch (err) {
-            logQueueError(`the review item after ${todoId}`, err);
+            logQueueError(`the review of ${todoId}`, err);
             return undefined;
         }
     }
@@ -1628,7 +1640,7 @@ export class PromptQueueManager {
                 proc = this.processService.guidelineContextOfTodo(item.processRun.quest, item.processRun.todoId, item.processRun.process);
             }
             const walk = parseTodoWalk(item.repeatCount);
-            const stage = item.walkStage;
+            const stage = walkStageOf(item);
             const groupId = walk?.kind === 'group' ? `${walk.quest}/${walk.id}`
                 : stage && stage.kind !== 'todo-finished' ? `${stage.quest}/${stage.todo}`
                     : proc?.groupRef;
@@ -6230,8 +6242,11 @@ export class PromptQueueManager {
 
         // The item's session and process position, and the iteration the
         // replayed prompt ran in, so the resend continues the same conversation.
+        // A walk stage runs in its own session (a review in the reviewer's), with its finished todo's profile.
+        const resendStage = last.kind === 'walkStage' ? item.walkStageRuns?.[last.walkStageIndex ?? -1] : undefined;
         const resolved = {
-            ...this.resolveStageTransport(item),
+            ...this.resolveStageTransport(item, undefined, resendStage?.kind === 'todo-finished' ? resendStage.todo : undefined),
+            ...(resendStage?.session ? { session: resendStage.session } : {}),
             transport: last.transport,
             anthropicProfileId: override?.anthropicProfileId ?? last.anthropicProfileId,
             anthropicConfigId: override ? undefined : last.anthropicConfigId,
@@ -6297,6 +6312,8 @@ export class PromptQueueManager {
             };
             this._onPromptSent.fire(item);
             item.awaitingAnswer = false;
+            // A walk stage resent has its answer: the item's dispatch settles it and goes on.
+            if (resendStage) { resendStage.answeredAt = new Date().toISOString(); item.walkStageActive = last.walkStageIndex; }
             this.persist();
             this._onDidChange.fire();
 
@@ -7729,30 +7746,18 @@ export class PromptQueueManager {
      * and delete its temporary session unless the notification runs in it.
      */
     /**
-     * The walk's stages before its next send (04_cex1, utils/groupWalkStages.ts): the finished prompt of the todo the
-     * last iteration ran, when it is completed; a GROUP walk's group start before its first member, its group end
-     * once it is exhausted. A stage before the walk's next member goes in front of the walk item (answers true: the
-     * walk waits for it); one after the walk's last goes directly behind it. Each is queued at most once (walkStagesDone).
+     * The walk's next stage (04_cex1, walkstages1; utils/groupWalkStages.ts), sent inside the walk item as its
+     * pre-prompts and follow-ups are: the finished prompt of the todo the last iteration ran, when it is completed; a
+     * GROUP walk's group start before its first member and its group end once it is exhausted; a single todo's review
+     * after it. Each is sent at most once (walkStagesDone). Answers the dispatch's outcome, or undefined when no stage
+     * is due (the main stage goes on).
      */
-    private async _queueWalkStages(item: QueuedPrompt, mode: string, mainSentCount: number, questId: string): Promise<boolean> {
+    private async _runWalkStages(item: QueuedPrompt, mode: string, mainSentCount: number, questId: string, frame: symbol | undefined): Promise<DispatchOutcome | undefined> {
         const walk = parseTodoWalk(item.repeatCount);
-        if (!walk) { return false; }
+        if (!walk) { return undefined; }
         const done: WalkStagesDone = { ...(item.walkStagesDone ?? {}) };
         const record = (id: string): (StageTodo & { comprised_of?: string[] }) | undefined => readStageTodo(questId, id);
-        const after: QueuedPrompt[] = [];
-        let before: QueuedPrompt | undefined;
-        const make = async (kind: WalkStageKind, todo: string, text: string): Promise<QueuedPrompt> => this.enqueue({
-            originalText: text,
-            run: itemRun(item),
-            runIsExplicit: true,
-            ...(item.session ? { session: item.session } : {}),
-            ...(item.role ? { role: item.role } : {}),
-            ...(item.guidelines ? { guidelines: { ...item.guidelines } } : {}),
-            ...(item.anthropicProfileId ? { anthropicProfileId: item.anthropicProfileId } : {}),
-            ...(item.transport ? { transport: item.transport } : {}),
-            walkStage: { kind, quest: questId, todo },
-            initialStatus: 'pending',
-        });
+        let next: { kind: WalkStageRunKind; todo: string; text: string; role?: string; session?: string } | undefined;
         // The todo the last iteration ran: its finished prompt, once it is completed.
         const last = mainSentCount > 0 ? item.repeatTodoId : undefined;
         if (last && !(done.finished ?? []).includes(last)) {
@@ -7760,50 +7765,126 @@ export class PromptQueueManager {
             const text = todo && readQuestTodoStatus(questId, last) === 'completed' && !todo.comprised_of ? todoFinishedText(todo, questId) : undefined;
             if (text) {
                 done.finished = [...(done.finished ?? []), last];
-                const stage = await make('todo-finished', last, text);
-                if (mode === 'exhausted') { after.push(stage); } else { before = stage; }
+                next = { kind: 'todo-finished', todo: last, text };
             }
         }
-        if (walk.kind === 'group' && !before) {
+        if (walk.kind === 'group' && !next) {
             const group = record(walk.id);
             if (!done.start && mode === 'todo' && mainSentCount === 0) {
                 done.start = true;
                 // The group's work starts: its review todo, when the review setting says so (07_cex9).
                 this._ensureGroupReview(questId, walk.quest ? `${walk.quest}/${walk.id}` : walk.id, itemRun(item));
                 const text = group ? groupStartText(group, questId, walkStageAspect('group_start')) : undefined;
-                if (text) { before = await make('group-start', walk.id, text); }
+                if (text) { next = { kind: 'group-start', todo: walk.id, text }; }
             } else if (!done.end && mode === 'exhausted' && (mainSentCount > 0 || done.start)) {
                 done.end = true;
                 const text = group ? groupEndText(group, questId, walkStageAspect('group_end')) : undefined;
-                if (text) { after.push(await make('group-end', walk.id, text)); }
+                if (text) { next = { kind: 'group-end', todo: walk.id, text }; }
             }
         }
-        // A single todo whose review is on gets a review item after it (07_cex9), once, as its item starts.
-        if (walk.kind === 'todo' && !done.start && mainSentCount === 0) {
-            done.start = true;
-            const review = await this._singleTodoReviewItem(item, walk.quest ?? questId, walk.id);
-            if (review) { after.push(review); }
+        // A single todo whose review is on: its start noted as the item starts, the review sent after it (07_cex9).
+        if (walk.kind === 'todo' && !next) {
+            const reviewQuest = walk.quest ?? questId;
+            if (!done.start && mainSentCount === 0) {
+                done.start = true;
+                this._singleTodoReview(item, reviewQuest, walk.id, true);
+            } else if (done.start && !done.review && mode === 'exhausted' && mainSentCount > 0) {
+                done.review = true;
+                const text = this._singleTodoReview(item, reviewQuest, walk.id, false);
+                if (text) { next = { kind: 'review', todo: walk.id, text, role: REVIEWER_ROLE, session: reviewerSessionName(item.run) }; }
+            }
         }
-        if (!before && !after.length && JSON.stringify(done) === JSON.stringify(item.walkStagesDone ?? {})) { return false; }
+        if (!next && JSON.stringify(done) === JSON.stringify(item.walkStagesDone ?? {})) { return undefined; }
         item.walkStagesDone = done;
-        // Directly behind the walk item, in their order; or in front of it, the walk stepping back to pending.
-        if (after.length) {
-            const rest = this._items.filter((i) => !after.includes(i));
-            const at = rest.indexOf(item);
-            this._items = [...rest.slice(0, at + 1), ...after, ...rest.slice(at + 1)];
-            logQueue(`MP dispatch: ${after.map((a) => `${a.walkStage?.kind} ${a.id}`).join(', ')} queued after walk ${item.id}`);
+        if (!next) { this.persist(); return undefined; }
+        // A stage is a further prompt: held here when paused, as a member's turn would be.
+        if (this._pauseBeforeNextDispatch(item)) {
+            // Not sent: it is due again when the walk resumes.
+            if (next.kind === 'todo-finished') { done.finished = (done.finished ?? []).filter((t) => t !== next!.todo); }
+            if (next.kind === 'group-start') { delete done.start; }
+            if (next.kind === 'group-end') { delete done.end; }
+            if (next.kind === 'review') { delete done.review; }
+            this.persist();
+            return 'paused';
         }
-        if (before) {
-            this._items = orderForBetween(this._items, item, before);
-            item.status = 'pending';
-            item.awaitingAnswer = false;
-            item.inFlightRepetition = undefined;
-            logQueue(`MP dispatch: ${before.walkStage?.kind} ${before.id} goes before walk ${item.id}`);
+        const runs = item.walkStageRuns ?? (item.walkStageRuns = []);
+        runs.push({ ...next, quest: questId, at: new Date().toISOString() });
+        logQueue(`MP dispatch: walk ${item.id} sends its stage ${walkStageLabel(next)}`);
+        return this._dispatchWalkStage(item, runs.length - 1, frame);
+    }
+
+    /**
+     * A walk stage left in flight (walkstages1), as the item's dispatch is entered again: answered, it is settled (a
+     * group start's answer becomes the group's `last_answer`); not answered (a reload, a Stop, a failed send), it is
+     * sent again. Undefined when nothing is left to do here.
+     */
+    private async _resumeWalkStage(item: QueuedPrompt, frame: symbol | undefined): Promise<DispatchOutcome | undefined> {
+        const index = item.walkStageActive;
+        const run = activeWalkStageRun(item);
+        if (index === undefined || !run) { item.walkStageActive = undefined; return undefined; }
+        if (!run.answeredAt) {
+            logQueue(`MP dispatch: walk ${item.id} sends its stage ${walkStageLabel(run)} again (it had no answer)`);
+            return this._dispatchWalkStage(item, index, frame);
+        }
+        item.walkStageActive = undefined;
+        if (run.kind === 'group-start' && run.answerText?.trim()) {
+            try { QUEST_TODO_ANSWER_PORT.writeLastAnswer(run.quest, run.todo, run.answerText.trim()); } catch (err) { logQueueError(`last_answer of ${run.todo}`, err); }
         }
         this.persist();
         this._onDidChange.fire();
-        if (before) { setTimeout(() => { void this.sendNext(); }, 0); }
-        return !!before;
+        return undefined;
+    }
+
+    /** Send walk stage `index` of `item` (walkstages1): in the item's session (a review in the reviewer's), as its role. */
+    private async _dispatchWalkStage(item: QueuedPrompt, index: number, frame: symbol | undefined): Promise<DispatchOutcome> {
+        const run = item.walkStageRuns![index];
+        item.walkStageActive = index;
+        delete run.answeredAt;
+        const todo = run.kind === 'todo-finished' ? run.todo : undefined;
+        const transport = this.resolveStageTransport(item, undefined, todo);
+        const resolved = {
+            ...transport,
+            ...(run.session ? { session: run.session } : {}),
+            iterationKey: iterationKeyFor(item, run.kind === 'group-start' ? 'prePrompt' : 'followUp'),
+            item,
+        };
+        const expanded = await runInProcessPosition(item.processRun, () => runWithQueueRole(this.stageRoleSource(item, 'main'), () => runWithTodoContext(this._todoContextOf(item, todo), () => this._buildExpandedText(
+            run.text,
+            undefined,
+            { repeatCount: 1, repeatIndex: 0 },
+            { templateRepeatCount: resolveRepeatCount(item.templateRepeatCount), templateRepeatIndex: item.templateRepeatIndex },
+        ))));
+        item.expandedText = expanded;
+        item.sentAt = new Date().toISOString();
+        item.awaitingAnswer = true;
+        item.lastDispatched = {
+            kind: 'walkStage',
+            walkStageIndex: index,
+            expandedText: expanded,
+            transport: resolved.transport,
+            anthropicProfileId: resolved.anthropicProfileId,
+            anthropicConfigId: resolved.anthropicConfigId,
+            iterationKey: resolved.iterationKey,
+            dispatchedAt: new Date().toISOString(),
+        };
+        // On disk before it is sent: a restart meanwhile sends this stage again (pefix14).
+        this.persist();
+        this._onDidChange.fire();
+        let dispatchResult: Awaited<ReturnType<typeof this.dispatchStage>>;
+        try {
+            dispatchResult = await this.dispatchStage(expanded, resolved, run);
+        } catch (err) {
+            // The item's error names the stage; Resend sends it again.
+            if (err instanceof Error && !err.message.startsWith('Stage ')) { err.message = `Stage ${walkStageLabel(run)}: ${err.message}`; }
+            throw err;
+        }
+        if (this._frameLostAfterDispatch(item, frame, dispatchResult)) { return 'paused'; }
+        run.answeredAt = new Date().toISOString();
+        this._onPromptSent.fire(item);
+        logQueue(`Walk stage ${walkStageLabel(run)} of ${item.id} sent via ${resolved.transport}`);
+        this.persist();
+        this._onDidChange.fire();
+        return await this.dispatchNextStageForSendingItem(item, frame);
     }
 
     private async _itemFinished(item: QueuedPrompt, outcome: ItemOutcome): Promise<void> {
@@ -8153,6 +8234,9 @@ export class PromptQueueManager {
         item.inFlightRepetition = undefined;
         // The run the iteration keys belong to (src/utils/queueIterations.ts).
         ensureRunId(item, () => randomUUID().slice(0, 8));
+        // A walk stage left in flight (walkstages1): settled when answered, else sent again.
+        const resumedStage = await this._resumeWalkStage(item, frame);
+        if (resumedStage) { return resumedStage; }
 
         // Stage 1: Pre-prompts with individual repeat support.
         // Each stage uses a stable numeric repeat target for normal loop control.
@@ -8287,10 +8371,11 @@ export class PromptQueueManager {
             this._onDidChange.fire();
             return 'paused';
         }
-        // The walk's stages (04_cex1): a todo's finished prompt directly after it, a GROUP walk's start before its
-        // first member and its end after its last. A stage queued before the walk sends first: the walk waits.
-        if (iterationQuestId && isTodoIteration && !item.processItem && await this._queueWalkStages(item, plan.mode, mainSentCount, iterationQuestId)) {
-            return 'paused';
+        // The walk's stages (04_cex1, walkstages1): a todo's finished prompt directly after it, a GROUP walk's start
+        // before its first member and its end after its last — sent inside this item, so nothing gets between them.
+        if (iterationQuestId && isTodoIteration && !item.processItem) {
+            const stageOutcome = await this._runWalkStages(item, plan.mode, mainSentCount, iterationQuestId, frame);
+            if (stageOutcome) { return stageOutcome; }
         }
         if ((plan.mode === 'todo' || plan.mode === 'exhausted') && plan.waitingForUser) {
             // The user's own todos are passed, not sent: they stay not-started
@@ -10688,6 +10773,8 @@ export class PromptQueueManager {
                 ...(parseWalkStage(main['walk-stage']) ? { walkStage: parseWalkStage(main['walk-stage']) } : {}),
                 ...(Array.isArray(main['guideline-notes']) && main['guideline-notes'].length ? { guidelineNotes: (main['guideline-notes'] as unknown[]).map(String) } : {}),
                 ...(parseWalkStagesDone(main['walk-stages-done']) ? { walkStagesDone: parseWalkStagesDone(main['walk-stages-done']) } : {}),
+                ...(parseWalkStageRuns(main['walk-stage-runs']) ? { walkStageRuns: parseWalkStageRuns(main['walk-stage-runs']) } : {}),
+                ...(typeof main['walk-stage-active'] === 'number' ? { walkStageActive: main['walk-stage-active'] } : {}),
                 ...(typeof main['started-at'] === 'string' && main['started-at'] ? { startedAt: main['started-at'] } : {}),
                 ...(parseGroupSelection(main['group-selection']) ? { groupSelection: parseGroupSelection(main['group-selection']) } : {}),
                 ...(parseOpenAskRecord(main['open-ask']) ? { openAsk: parseOpenAskRecord(main['open-ask']) } : {}),
@@ -10716,6 +10803,7 @@ export class PromptQueueManager {
                     kind: ld.kind,
                     prePromptIndex: typeof ld['pre-prompt-index'] === 'number' ? ld['pre-prompt-index'] : undefined,
                     followUpIndex: typeof ld['follow-up-index'] === 'number' ? ld['follow-up-index'] : undefined,
+                    walkStageIndex: typeof ld['walk-stage-index'] === 'number' ? ld['walk-stage-index'] : undefined,
                     expandedText: ld['expanded-text'],
                     transport: readStoredTransport(ld.transport) ?? 'anthropic',
                     anthropicProfileId: ld['anthropic-profile-id'] || undefined,
@@ -10879,6 +10967,8 @@ export class PromptQueueManager {
             // eslint-disable-next-line @typescript-eslint/naming-convention -- the entry file's YAML key
             ...(item.guidelineNotes?.length ? { 'guideline-notes': [...item.guidelineNotes] } : {}),
             ...(item.walkStagesDone && Object.keys(item.walkStagesDone).length ? { 'walk-stages-done': { ...item.walkStagesDone, ...(item.walkStagesDone.finished ? { finished: [...item.walkStagesDone.finished] } : {}) } } : {}),
+            ...(item.walkStageRuns?.length ? { 'walk-stage-runs': walkStageRunsToYaml(item.walkStageRuns) } : {}),
+            ...(item.walkStageActive !== undefined ? { 'walk-stage-active': item.walkStageActive } : {}),
             ...(item.startedAt ? { 'started-at': item.startedAt } : {}),
             'item-kind': (item.itemKind = deriveQueueItemKind(item)),
             ...(item.walkedTodos?.length ? { 'walked-todos': [...item.walkedTodos] } : {}),
@@ -10925,6 +11015,7 @@ export class PromptQueueManager {
                         kind: item.lastDispatched.kind,
                         ...(item.lastDispatched.prePromptIndex !== undefined ? { 'pre-prompt-index': item.lastDispatched.prePromptIndex } : {}),
                         ...(item.lastDispatched.followUpIndex !== undefined ? { 'follow-up-index': item.lastDispatched.followUpIndex } : {}),
+                        ...(item.lastDispatched.walkStageIndex !== undefined ? { 'walk-stage-index': item.lastDispatched.walkStageIndex } : {}),
                         'expanded-text': item.lastDispatched.expandedText,
                         transport: item.lastDispatched.transport,
                         ...(item.lastDispatched.anthropicProfileId ? { 'anthropic-profile-id': item.lastDispatched.anthropicProfileId } : {}),
@@ -11301,6 +11392,18 @@ function readStageTodo(questId: string, id: string): (StageTodo & { comprised_of
  * Whether the system aspect of a walk stage (`group_start`, `group_end`; part guidelines) would send text: it exists
  * and its default choice is not `none` / `remove`. No such aspect: false.
  */
+/** The walk stage a walk item has in flight, or answered and not yet settled (walkstages1). */
+function activeWalkStageRun(item: Pick<QueuedPrompt, 'walkStageRuns' | 'walkStageActive'>): WalkStageRun | undefined {
+    return item.walkStageActive !== undefined ? item.walkStageRuns?.[item.walkStageActive] : undefined;
+}
+
+/** The stage `item` sends as a mark (`prompt.stage`, the todo context): a stage item's, else the walk stage in flight; a review has none. */
+function walkStageOf(item: Pick<QueuedPrompt, 'walkStage' | 'walkStageRuns' | 'walkStageActive'>): WalkStage | undefined {
+    if (item.walkStage) { return item.walkStage; }
+    const run = activeWalkStageRun(item);
+    return run && run.kind !== 'review' ? { kind: run.kind, quest: run.quest, todo: run.todo } : undefined;
+}
+
 function walkStageAspect(aspect: 'group_start' | 'group_end'): boolean {
     try {
         // eslint-disable-next-line @typescript-eslint/no-require-imports

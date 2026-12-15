@@ -32,7 +32,7 @@ Primary categories:
 
 A queue stage that works on a todo, a group or a release resolves the field placeholders of its **todo context**,
 at expansion time from the records as last read (`src/utils/todoFieldPlaceholders.ts`). The walk, GROUP and TODO
-paths and a group's stage items pass it, so the placeholders work in ordinary walks and manual lanes too; in every
+paths and a walk's stages pass it, so the placeholders work in ordinary walks and manual lanes too; in every
 other prompt they resolve to an empty string.
 
 | Placeholder | Value |

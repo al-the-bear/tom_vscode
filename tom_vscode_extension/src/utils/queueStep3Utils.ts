@@ -843,7 +843,7 @@ export function planMainStageDispatch(
 
 /** The part of `LastDispatchedInfo` that decides what a resend puts on the wire. */
 export interface ResendSnapshot {
-    kind: 'prePrompt' | 'main' | 'followUp';
+    kind: 'prePrompt' | 'main' | 'followUp' | 'walkStage';
     /** The expanded text `dispatchStage` was called with last time. */
     expandedText: string;
 }

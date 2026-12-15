@@ -17,6 +17,7 @@
  * vscode-free.
  */
 
+import { walkStageLabel, type WalkStageRun } from './groupWalkStages';
 import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -149,7 +150,9 @@ export function sentRecordsToYaml(records: readonly SentPromptRecord[]): Array<R
 
 /** What the label of a stage is built from (a subset of a queue item). */
 export interface SentStageSource {
-    lastDispatched?: { kind: 'prePrompt' | 'main' | 'followUp'; prePromptIndex?: number; followUpIndex?: number };
+    lastDispatched?: { kind: 'prePrompt' | 'main' | 'followUp' | 'walkStage'; prePromptIndex?: number; followUpIndex?: number; walkStageIndex?: number };
+    /** The walk item's stages (walkstages1): a `walkStage` dispatch is labelled by its stage. */
+    walkStageRuns?: ReadonlyArray<Pick<WalkStageRun, 'kind' | 'todo'>>;
     repeatTodoId?: string;
     iterationSeq?: number;
 }
@@ -160,6 +163,10 @@ export function sentStageLabel(item: SentStageSource): string {
     if (!last) { return 'Prompt'; }
     if (last.kind === 'prePrompt') { return `Pre-prompt ${(last.prePromptIndex ?? 0) + 1}`; }
     if (last.kind === 'followUp') { return `Follow-up ${(last.followUpIndex ?? 0) + 1}`; }
+    if (last.kind === 'walkStage') {
+        const run = item.walkStageRuns?.[last.walkStageIndex ?? -1];
+        return run ? `Stage — ${walkStageLabel(run)}` : 'Stage';
+    }
     if (item.repeatTodoId) { return `Main prompt — todo ${item.repeatTodoId}`; }
     return item.iterationSeq && item.iterationSeq > 1 ? `Main prompt (iteration ${item.iterationSeq})` : 'Main prompt';
 }

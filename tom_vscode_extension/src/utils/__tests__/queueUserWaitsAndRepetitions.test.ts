@@ -27,6 +27,9 @@
  *        answers and non-repeated items record nothing; read back from the entry file's list
  *   RP-3 the queue editor: a chip per repetition under the Answer (the latest active); a click shows that
  *        repetition's answer, its key in the title, and the Markdown buttons take it
+ *   RP-4 a GROUP walk's stages (walkstages1): *group start*, *finished: <todo>*, *group end* chips among the members'
+ *        in the order they were answered (dashed, a stage without an answer has none); a click shows the stage's
+ *        answer under its name; a sending item names the stage in flight (`stage: group end`), none once answered
  */
 
 import test, { describe } from 'node:test';
@@ -290,6 +293,49 @@ describe('queue: the answers of every repetition', () => {
             assert.equal(w.__queueAnswers.r1.text, 'answer of chat7', 'the Markdown buttons take it');
         } finally {
             w.close();
+        }
+    });
+
+    test('QUWAR-4: a group walk\'s stage chips', () => {
+        const stage = (kind: string, todo: string, at: string, answer?: string): Record<string, unknown> => ({
+            kind, quest: 'q', todo, text: `${kind} text`, at, ...(answer ? { answerText: answer, answeredAt: at } : {}),
+        });
+        const item = {
+            ...base, id: 'g1', status: 'sending', originalText: 'prompt-group', repeatCount: 'group:q/gs1', answerText: 'answer of m2',
+            repetitionAnswers: [
+                { key: 'm1_x', text: 'answer of m1', at: '2026-12-15T10:01:00Z' },
+                { key: 'm2_x', text: 'answer of m2', at: '2026-12-15T10:03:00Z' },
+            ],
+            walkStageRuns: [
+                stage('group-start', 'gs1', '2026-12-15T10:00:00Z', 'started'),
+                stage('todo-finished', 'm1_x', '2026-12-15T10:02:00Z', 'm1 is in'),
+                stage('group-end', 'gs1', '2026-12-15T10:04:00Z'),
+            ],
+            walkStageActive: 2,
+        };
+        const w = queueEditor([item]);
+        try {
+            const chips = (): Win[] => [...w.document.querySelectorAll('.rep-answer-chip')];
+            assert.deepEqual(chips().map((c) => [c.textContent, c.classList.contains('stage-chip')]), [
+                ['group start', true], ['m1_x', false], ['finished: m1_x', true], ['m2_x', false],
+            ], 'in the order answered; the group end in flight has no chip yet');
+            assert.match(chips()[0].title, /The answer of the stage group start/);
+            assert.match(w.document.querySelector('.walk-stage-badge').textContent, /stage: group end/, 'the stage in flight');
+            chips()[2].click();
+            assert.match(w.document.querySelector('.answer-preview').textContent, /m1 is in/);
+            assert.match(w.document.querySelector('.answer-preview strong').textContent, /Answer — finished: m1_x/);
+            assert.match(media('shared', 'queueEntryStyles.css'), /\.rep-answer-chip\.stage-chip \{/);
+        } finally {
+            w.close();
+        }
+        // The group end answered: its chip comes, the badge goes.
+        const answered = { ...item, walkStageRuns: [...item.walkStageRuns.slice(0, 2), stage('group-end', 'gs1', '2026-12-15T10:04:00Z', 'all in')] };
+        const w2 = queueEditor([answered]);
+        try {
+            assert.deepEqual([...w2.document.querySelectorAll('.rep-answer-chip')].map((c: Win) => c.textContent).slice(-1), ['group end']);
+            assert.equal(w2.document.querySelector('.walk-stage-badge'), null);
+        } finally {
+            w2.close();
         }
     });
 });

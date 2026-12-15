@@ -49,6 +49,7 @@
  */
 
 import { DEFAULT_RUN } from '../utils/processRuns';
+import { walkStageLabel, type WalkStageRun } from '../utils/groupWalkStages';
 import { liveQueueWarning } from '../services/manualQueueGuard';
 import { controlLabel, controlText, validateQueueControl, type QueueControl } from '../utils/queueControlItems';
 import { deriveQueueItemKind } from '../utils/queueItemKind';
@@ -134,6 +135,9 @@ export interface QueueItemSnapshot {
     yieldAfterIteration?: boolean;
     /** A sending walk: the profile its running iteration uses because its todo names one (vscimpb174). */
     iterationProfile?: string;
+    /** A walk's own stages (walkstages1): the group start, finished prompts, group end, a review — and the one in flight. */
+    walkStageRuns?: ReadonlyArray<Pick<WalkStageRun, 'kind' | 'todo' | 'answeredAt'>>;
+    walkStageActive?: number;
     /** An item of the informed session default@quest-keeper (02_cex4): read-in, compaction, reseed, what-changed, heartbeat. */
     keeperKind?: string;
     /** Why it waits before it is sent (the send gate: the informed session's read-in, what-changed prompts, compaction). */
@@ -207,7 +211,7 @@ export const QUEUE_ITEM_SNAPSHOT_FIELDS = [
     'answerText', 'lastDispatched', 'warning', 'error', 'outOfBudget', 'budgetFallback', 'doneNotificationPrompt', 'doneNotificationDisabled', 'doneNotificationQuest', 'doneNotificationRun', 'doneNotificationPosted', 'notificationOf', 'from', 'todoIdPattern',
     'queuedBy', 'yieldAfterIteration', 'waitingFor', 'processItem', 'itemKind', 'groupSelection', 'iterationProfile', 'control', 'processMove',
     'keeperKind', 'sendGate', 'process', 'processProgress', 'processHold', 'processChild', 'processPosition',
-    'workType', 'workTypeApplied', 'workTypeLine', 'processChoice',
+    'workType', 'workTypeApplied', 'workTypeLine', 'processChoice', 'walkStageRuns', 'walkStageActive',
 ] as const satisfies readonly (keyof QueueItemSnapshot)[];
 
 type UnprojectedSnapshotField = Exclude<keyof QueueItemSnapshot, (typeof QUEUE_ITEM_SNAPSHOT_FIELDS)[number]>;
@@ -518,6 +522,10 @@ function compactItem(i: QueueItemSnapshot): Record<string, unknown> {
         anthropicConfigId: i.anthropicConfigId || null,
         // The running iteration's todo names its own profile (vscimpb174).
         ...(i.iterationProfile ? { iterationProfile: i.iterationProfile } : {}),
+        // A walk's own stages (walkstages1), each with whether it was answered, and the one in flight.
+        ...(i.walkStageRuns?.length ? { walkStages: i.walkStageRuns.map((r) => ({ stage: walkStageLabel(r), answered: !!r.answeredAt })) } : {}),
+        ...(i.walkStageActive !== undefined && i.walkStageRuns?.[i.walkStageActive] && !i.walkStageRuns[i.walkStageActive].answeredAt
+            ? { walkStageInFlight: walkStageLabel(i.walkStageRuns[i.walkStageActive]) } : {}),
         ...(i.keeperKind ? { keeperKind: i.keeperKind } : {}),
         ...(i.sendGate ? { waitsFor: i.sendGate } : {}),
         session: i.session || null,

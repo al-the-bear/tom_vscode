@@ -192,6 +192,12 @@ function renderEntry(item, idx) {
       repeatProgress += '  <span style="background:#6f42c1;color:#fff;padding:1px 5px;border-radius:3px;font-size:10px;" title="Quest todo this main prompt is working on">['
         + queueTodoLink(String(item.repeatTodoId), walkInfo.quest || '') + ']</span>';
     }
+    // The walk's stage in flight (walkstages1): its group start, a todo's finished prompt, its group end, a review.
+    var stageInFlight = activeWalkStage(item);
+    if (isSending && stageInFlight && !stageInFlight.answeredAt) {
+      repeatProgress += '  <span class="walk-stage-badge" style="background:#1f6feb;color:#fff;padding:1px 5px;border-radius:3px;font-size:10px;" title="The stage of this walk being sent: it runs inside the item, so nothing else of its lane gets between">stage: '
+        + escapeHtml(walkStageChipLabel(stageInFlight)) + '</span>';
+    }
   } else if (mainRepeatLabel || isSending || isStaged || isPending) {
     if (isStaged || isPending) {
       // Replace the static "current rep number" portion of the label with
@@ -860,10 +866,48 @@ function renderGroupMembers(item, safeId, expanded) {
  * practical at-a-glance view. Truncated to 600 chars by default
  * with a toggle to expand to full; the two markdown preview buttons show the
  * full answer. Used by renderEntry. */
+/** A walk stage's name (walkstages1; utils/groupWalkStages.ts walkStageLabel). */
+function walkStageChipLabel(stage) {
+  switch (stage && stage.kind) {
+    case 'group-start': return 'group start';
+    case 'group-end': return 'group end';
+    case 'todo-finished': return 'finished: ' + String(stage.todo);
+    case 'review': return 'review: ' + String(stage.todo);
+    default: return 'stage';
+  }
+}
+
+/** The walk stage an item has in flight, or answered and not yet settled (walkStageActive); null when none. */
+function activeWalkStage(item) {
+  var runs = Array.isArray(item.walkStageRuns) ? item.walkStageRuns : [];
+  return typeof item.walkStageActive === 'number' && runs[item.walkStageActive] ? runs[item.walkStageActive] : null;
+}
+
+/**
+ * The answers of a walk item's stages (walkstages1) as chips among its todos' (`stage:<n>` keys), in the order they
+ * were answered; a stage without an answer has none.
+ */
+function withWalkStageAnswers(item, reps) {
+  var runs = Array.isArray(item.walkStageRuns) ? item.walkStageRuns : [];
+  var stages = [];
+  runs.forEach(function(s, i) {
+    if (s && typeof s.answerText === 'string' && s.answerText.length) {
+      stages.push({ key: 'stage:' + i, label: walkStageChipLabel(s), text: s.answerText, at: s.answeredAt || s.at, stage: true });
+    }
+  });
+  if (!stages.length) { return reps; }
+  return reps.concat(stages).map(function(r, i) { return { r: r, i: i }; }).sort(function(a, b) {
+    var at = a.r.at ? String(a.r.at) : '';
+    var bt = b.r.at ? String(b.r.at) : '';
+    return (at && bt ? (at < bt ? -1 : at > bt ? 1 : 0) : 0) || a.i - b.i;
+  }).map(function(x) { return x.r; });
+}
+
 /**
  * The answer chips of a repeated item (repetitionAnswers): one per repetition,
- * the todo id for a todo walk or the repetition number; the one shown is
- * active. A click shows that repetition's answer (showRepetitionAnswer).
+ * the todo id for a todo walk or the repetition number, and a walk's stages
+ * (group start, finished: <todo>, group end); the one shown is
+ * active. A click shows that answer (showRepetitionAnswer).
  */
 function renderRepetitionChips(item, reps, shownKey) {
   if (!reps.length) return '';
@@ -871,13 +915,13 @@ function renderRepetitionChips(item, reps, shownKey) {
     reps.map(function(r) {
       var active = r.key === shownKey;
       // Red: the repetition's turn ended with background work still running (the limit, or Stop waiting).
-      return '<button type="button" class="rep-answer-chip' + (active ? ' active' : '') + (r.backgroundLeft ? ' bg-left' : '') + '"' +
+      return '<button type="button" class="rep-answer-chip' + (active ? ' active' : '') + (r.backgroundLeft ? ' bg-left' : '') + (r.stage ? ' stage-chip' : '') + '"' +
         ' data-qid="' + escapeHtml(String(item.id)) + '" data-rep-key="' + escapeHtml(String(r.key)) + '"' +
-        ' title="' + escapeHtml('The answer of ' + (/^[0-9]+$/.test(String(r.key)) ? 'repetition ' : 'todo ') + r.key + (r.at ? ' (' + new Date(r.at).toLocaleString() + ')' : '')
+        ' title="' + escapeHtml('The answer of ' + (r.stage ? 'the stage ' + r.label : (/^[0-9]+$/.test(String(r.key)) ? 'repetition ' : 'todo ') + r.key) + (r.at ? ' (' + new Date(r.at).toLocaleString() + ')' : '')
           + (r.backgroundLeft ? ' \u2014 it ended with background work still running; the answer names it' : '')
           + (r.continuations ? ' \u2014 ' + continuationMark(r.continuations) + ': the todo was not completed after the turn' : '')
           + (r.profile ? ' \u2014 run with the todo\'s profile ' + r.profile : '')) + '">' +
-        escapeHtml(String(r.key)) +
+        escapeHtml(String(r.stage ? r.label : r.key)) +
         // The todo's own profile (vscimpb174).
         (r.profile ? '<span class="rep-profile-mark">' + escapeHtml(String(r.profile)) + '</span>' : '') +
         (r.continuations ? '<span class="rep-cont-mark">' + escapeHtml(continuationMark(r.continuations)) + '</span>' : '') +
@@ -1409,7 +1453,7 @@ function answerPreviewHtml(text, files) {
 
 function renderAnswerBlock(item, safeId) {
   var answerBlock = '';
-  var reps = Array.isArray(item.repetitionAnswers) ? item.repetitionAnswers.filter(function(r) { return r && typeof r.text === 'string'; }) : [];
+  var reps = withWalkStageAnswers(item, Array.isArray(item.repetitionAnswers) ? item.repetitionAnswers.filter(function(r) { return r && typeof r.text === 'string'; }) : []);
   var selectedKey = window.__queueRepSelected ? window.__queueRepSelected[item.id] : undefined;
   var selected = reps.filter(function(r) { return r.key === selectedKey; })[0];
   // The answer shown: the chosen repetition's, else the latest (answerText, else the last repetition's).
@@ -1435,7 +1479,7 @@ function renderAnswerBlock(item, safeId) {
     var answerColor = bgLeft ? '#e5534b' : '#4a9eff';
     answerBlock = '<div class="answer-preview' + (bgLeft ? ' bg-left' : '') + '" style="margin-top:6px;padding:6px 8px;border-left:3px solid ' + answerColor + ';background:' + (bgLeft ? 'rgba(229,83,75,0.07)' : 'rgba(74,158,255,0.06)') + ';font-size:0.85em;">' +
       '<div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;">' +
-        '<strong style="color:' + answerColor + ';">Answer' + (shownKey !== undefined && reps.length > 1 ? ' \u2014 ' + escapeHtml(String(shownKey)) : '') + '</strong>' +
+        '<strong style="color:' + answerColor + ';">Answer' + (shownKey !== undefined && reps.length > 1 ? ' \u2014 ' + escapeHtml(String(shownRep && shownRep.stage ? shownRep.label : shownKey)) : '') + '</strong>' +
         (bgLeft ? '<span class="bg-left-note" title="The turn ended with background work still running (the limit, or Stop waiting); the answer names it">background work still running</span>' : '') +
         '<span style="opacity:0.7;font-size:10px;">' + fullText.length + ' chars</span>' +
         mdBtns +

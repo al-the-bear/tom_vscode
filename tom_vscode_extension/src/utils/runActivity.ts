@@ -36,6 +36,7 @@
  * vscode-free and pure.
  */
 
+import { walkStageLabel, type WalkStageRun } from './groupWalkStages';
 import { itemRun } from './queueLanes';
 import { normalizeRun, parseReleaseRunName } from './processRuns';
 
@@ -67,6 +68,9 @@ export interface RunActivityItem {
     softInterrupt?: { requestedAt?: number; heldAt?: number };
     /** A prompt of a `sending` item is genuinely in flight; unset between two iterations. */
     awaitingAnswer?: boolean;
+    /** A walk item's stages (walkstages1) and the one in flight, named in its run's detail. */
+    walkStageRuns?: ReadonlyArray<Pick<WalkStageRun, 'kind' | 'todo'>>;
+    walkStageActive?: number;
     /** A process item (04_cex4): the process and the todo it runs on. */
     process?: { id: string; todo: string };
     /** Why a process item is held. */
@@ -198,7 +202,10 @@ export function runActivity(
     if (between && active.every((i) => i.status !== 'sending' || !i.awaitingAnswer)) {
         return { state: 'paused', detail: `between iterations: ${oneLine(between.originalText ?? between.id, 60)}${pending ? `, ${pending} pending` : ''}`, pending };
     }
-    if (active.length) { return { state: 'running', detail: oneLine(active[0].originalText ?? active[0].id), pending }; }
+    if (active.length) {
+        const stage = active[0].walkStageActive !== undefined ? active[0].walkStageRuns?.[active[0].walkStageActive] : undefined;
+        return { state: 'running', detail: `${oneLine(active[0].originalText ?? active[0].id)}${stage ? ` — ${walkStageLabel(stage)}` : ''}`, pending };
+    }
     if (paused) { return { state: 'paused', detail: `${pending} pending`, pending }; }
     if (pending) { return { state: 'running', detail: `${pending} pending, about to be sent`, pending }; }
     return { state: 'idle', pending };

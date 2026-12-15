@@ -5,8 +5,8 @@
  *
  *   QRV-1 a GROUP walk whose review is on: the review todo is appended as the group's last member when the walk
  *         starts, once, and walked last in the reviewer's session `reviewer@<run>`; the other members in the run's
- *   QRV-2 a single todo whose review is on: a review item right after its item, as `code_reviewer`, in the reviewer's
- *         session; with the review off none
+ *   QRV-2 a single todo whose review is on: a review stage inside its item after the todo (walkstages1; no item of
+ *         its own), as `code_reviewer`, in the reviewer's session, its answer a chip; with the review off none
  *   QRV-3 a group process's loop: the review todo appended when the loop enters the group and walked last in the
  *         reviewer's session; a process whose `settings.review` is `no_review` gets none for a group without its own
  *         value, and the run's own value is back after it
@@ -65,6 +65,7 @@ import { updateTodo } from '../../managers/questTodoManager.js';
 import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
+import { currentQueueRole } from '../../services/queueRoleContext.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -107,9 +108,11 @@ after(() => { handler.sendMessage = originalSend; });
 const turns: string[] = [];
 let script: (text: string, n: number) => Promise<string> | string = () => 'done';
 const sessions: string[] = [];
+const roles: string[] = [];
 handler.sendMessage = async (opts: Json) => {
     turns.push(String(opts.userText));
     sessions.push(String(opts.sessionKey ?? ''));
+    roles.push(String(currentQueueRole()?.itemRole ?? ''));
     return { text: await script(String(opts.userText), turns.length), turnsUsed: 1, toolCallCount: 0 };
 };
 
@@ -125,6 +128,7 @@ function reset(): void {
     turns.length = 0;
     script = () => 'done';
     sessions.length = 0;
+    roles.length = 0;
 }
 async function runLane(ms = 600, run = 'r1'): Promise<void> {
     queue().setRunAutoSend(run, true);
@@ -188,19 +192,24 @@ describe('the review todo in the queue', () => {
         writeTodos([{ id: 's1', status: 'not-started', review: 'review' }, { id: 's2', status: 'not-started' }]);
         const single = await enqueue({ originalText: 'Do s1', repeatCount: 'todo:q1/s1', processChoice: 'none', workType: 'none' });
         await runLane(3000);
-        const items = queue().items;
-        const review = items.find((i) => (i.originalText ?? '').startsWith('**Review** — the todo s1'));
-        assert.ok(review, JSON.stringify(items.map((i) => i.originalText)));
-        assert.equal(items.indexOf(review!), items.findIndex((i) => i.id === single.id) + 1, 'right after the todo\'s item');
-        assert.equal(review!.role, 'code_reviewer');
-        assert.equal(review!.session, 'reviewer@r1');
+        assert.deepEqual(queue().items.map((i) => i.id), [single.id], 'no review item of its own');
+        assert.equal(turns.length, 2, JSON.stringify(turns));
+        assert.ok(turns[0].startsWith('Do s1') && turns[1].startsWith('**Review** — the todo s1'), 'the todo, then its review');
+        const done = queue().getById(single.id)!;
+        assert.equal(done.status, 'sent');
+        const stage = done.walkStageRuns?.find((r) => r.kind === 'review');
+        assert.ok(stage, JSON.stringify(done.walkStageRuns));
+        assert.deepEqual([stage!.role, stage!.session, stage!.answerText, !!stage!.answeredAt], ['code_reviewer', 'reviewer@r1', 'done', true]);
+        assert.match(stage!.text, /review: on, from the todo/);
         assert.equal(sessionOf('**Review**'), 'reviewer@r1');
-        assert.match(review!.originalText ?? '', /review: on, from the todo/);
+        assert.equal(roles[turns.findIndex((t) => t.startsWith('**Review**'))], 'code_reviewer', 'as the reviewer');
+        assert.equal(sessionOf('Do s1'), 'default@r1', 'the todo in the run\'s session');
         reset();
         script = agent;
         await enqueue({ originalText: 'Do s2', repeatCount: 'todo:q1/s2', processChoice: 'none', workType: 'none' });
         await runLane(2000);
-        assert.equal(queue().items.filter((i) => (i.originalText ?? '').startsWith('**Review**')).length, 0, 'review off: no item');
+        assert.equal(turns.filter((t) => t.startsWith('**Review**')).length, 0, 'review off: no review');
+        assert.equal(queue().items[0].walkStageRuns, undefined);
     });
 
     test('QRV-3: a group process\'s loop', async () => {

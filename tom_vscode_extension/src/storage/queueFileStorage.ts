@@ -73,11 +73,13 @@ export interface QueueExecutionState {
     /** Every stage the item sent (utils/sentPrompts.ts `sentRecordsToYaml`). */
     'sent-prompts'?: Array<Record<string, unknown>>;
     'last-dispatched'?: {
-        kind: 'prePrompt' | 'main' | 'followUp';
+        kind: 'prePrompt' | 'main' | 'followUp' | 'walkStage';
         /** Zero-based index into `pre-prompt-refs` when kind === 'prePrompt'. */
         'pre-prompt-index'?: number;
         /** Zero-based index into `follow-up-refs` when kind === 'followUp'. */
         'follow-up-index'?: number;
+        /** Zero-based index into `walk-stage-runs` when kind === 'walkStage' (walkstages1). */
+        'walk-stage-index'?: number;
         'expanded-text': string;
         transport: 'anthropic';
         'anthropic-profile-id'?: string;
@@ -233,7 +235,11 @@ export interface QueuePromptYaml {
     // eslint-disable-next-line @typescript-eslint/naming-convention -- the entry file's YAML key
     'guideline-notes'?: string[];
     /** What a walk did of its stages (QueuedPrompt.walkStagesDone). */
-    'walk-stages-done'?: { start?: boolean; end?: boolean; finished?: string[] };
+    'walk-stages-done'?: { start?: boolean; end?: boolean; finished?: string[]; review?: boolean };
+    /** The stages the walk item sent itself, with their answers (QueuedPrompt.walkStageRuns, walkstages1). */
+    'walk-stage-runs'?: Array<Record<string, unknown>>;
+    /** The stage of `walk-stage-runs` in flight (QueuedPrompt.walkStageActive). */
+    'walk-stage-active'?: number;
     /** When the item first went out (ISO). */
     'started-at'?: string;
     /** What the item holds (utils/queueItemKind.ts). */

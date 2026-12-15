@@ -814,6 +814,24 @@ describe('projectQueueItem', () => {
         const listed = JSON.parse(await listQueueImpl(access, {}));
         assert.equal(listed.items[0].session, 'vsd4-prep');
     });
+
+    test('QP-4: listQueue answers a walk\'s own stages and the one in flight (walkstages1)', async () => {
+        const access = makeAccess();
+        const at = '2026-12-15T10:00:00Z';
+        const real = {
+            id: 'q-10', status: 'sending', originalText: 'walk', createdAt: 1, followUps: [], repeatCount: 'group:q/g1',
+            walkStageRuns: [{ kind: 'group-start', quest: 'q', todo: 'g1', text: 's', at, answeredAt: at }, { kind: 'group-end', quest: 'q', todo: 'g1', text: 'e', at }],
+            walkStageActive: 1,
+        };
+        access.items = () => [projectQueueItem(real)];
+        const listed = JSON.parse(await listQueueImpl(access, {}));
+        assert.deepEqual(listed.items[0].walkStages, [{ stage: 'group start', answered: true }, { stage: 'group end', answered: false }]);
+        assert.equal(listed.items[0].walkStageInFlight, 'group end');
+        access.items = () => [projectQueueItem({ id: 'q-11', status: 'staged', originalText: 'x', createdAt: 1, followUps: [] })];
+        const plain = JSON.parse(await listQueueImpl(access, {}));
+        assert.equal(plain.items[0].walkStages, undefined);
+        assert.equal(plain.items[0].walkStageInFlight, undefined);
+    });
 });
 
 // ===========================================================================

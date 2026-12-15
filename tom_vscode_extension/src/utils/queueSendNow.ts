@@ -45,6 +45,10 @@ export interface RunStateItem {
     awaitingAnswer?: boolean;
     /** The usage the run's stages reported (QueuedPrompt.sendUsage): a new run starts from none. */
     sendUsage?: unknown;
+    /** A walk's own stages (walkstages1): a new run sends its group start, finished prompts and group end again. */
+    walkStageRuns?: unknown[];
+    walkStageActive?: number;
+    walkStagesDone?: unknown;
 }
 
 /**
@@ -74,4 +78,7 @@ export function resetItemRunState(item: RunStateItem): void {
     item.inFlightRepetition = undefined;
     item.awaitingAnswer = false;
     item.sendUsage = undefined;
+    item.walkStageRuns = undefined;
+    item.walkStageActive = undefined;
+    item.walkStagesDone = undefined;
 }

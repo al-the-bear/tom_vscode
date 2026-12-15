@@ -202,7 +202,7 @@ export function isWaitingDue(waitingUntilIso: string | undefined, nowMs: number)
 }
 
 export interface ResetToPendingLastDispatched {
-    kind: 'prePrompt' | 'main' | 'followUp';
+    kind: 'prePrompt' | 'main' | 'followUp' | 'walkStage';
     prePromptIndex?: number;
     followUpIndex?: number;
 }
@@ -302,7 +302,8 @@ export function applyResetToPending(item: ResetToPendingItem): boolean {
  *   - any pre-prompt `repeatIndex > 0`,
  *   - main `repeatIndex > 0`,
  *   - any follow-up `repeatIndex > 0`,
- *   - or `followUpIndex > 0` (advanced past a fully-replayed follow-up).
+ *   - or `followUpIndex > 0` (advanced past a fully-replayed follow-up),
+ *   - or a walk stage sent (walkstages1: the group start before the first member).
  *
  * Extracted as a pure function so the gate / resume logic can be
  * unit-tested without instantiating PromptQueueManager.
@@ -314,10 +315,13 @@ export interface InFlightProgressItem {
     followUps?: Array<{ repeatIndex?: number }>;
     /** A process item's progress (04_cex4): a prompt sent is progress. */
     processProgress?: { prompts?: number };
+    /** The walk stages the item sent itself (walkstages1). */
+    walkStageRuns?: unknown[];
 }
 
 export function itemHasInFlightProgress(item: InFlightProgressItem): boolean {
     if ((item.processProgress?.prompts ?? 0) > 0) { return true; }
+    if ((item.walkStageRuns?.length ?? 0) > 0) { return true; }
     if ((item.repeatIndex ?? 0) > 0) { return true; }
     if ((item.followUpIndex ?? 0) > 0) { return true; }
     if (Array.isArray(item.prePrompts)) {
@@ -347,10 +351,13 @@ export interface AnswerContainerLike {
 export interface AnswerContainerItem extends AnswerContainerLike {
     prePrompts?: AnswerContainerLike[];
     followUps?: AnswerContainerLike[];
+    /** The walk item's stages (walkstages1), each the container of its own answer. */
+    walkStageRuns?: AnswerContainerLike[];
     lastDispatched?: {
-        kind: 'prePrompt' | 'main' | 'followUp';
+        kind: 'prePrompt' | 'main' | 'followUp' | 'walkStage';
         prePromptIndex?: number;
         followUpIndex?: number;
+        walkStageIndex?: number;
     };
 }
 
@@ -381,6 +388,9 @@ export function resolveAnswerContainer(item: AnswerContainerItem): AnswerContain
     }
     if (last.kind === 'main') {
         return item;
+    }
+    if (last.kind === 'walkStage' && typeof last.walkStageIndex === 'number') {
+        return item.walkStageRuns?.[last.walkStageIndex];
     }
     return undefined;
 }

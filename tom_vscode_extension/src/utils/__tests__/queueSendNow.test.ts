@@ -3,8 +3,8 @@
  *
  *   SN-1 Send Now acts on pending, staged and sent items, not on sending / error / waiting ones
  *   SN-2 the pause gate holds only an item that has already sent a prompt, and only while auto-send is off
- *   SN-3 resetItemRunState puts a finished item (pre-prompts, repetitions, prefix todo, follow-ups) back
- *        to its first prompt, and leaves its prompts and settings alone
+ *   SN-3 resetItemRunState puts a finished item (pre-prompts, repetitions, prefix todo, follow-ups, a walk's own
+ *        stages) back to its first prompt, and leaves its prompts and settings alone
  *   SN-4 the manager checks the pause gate just before each further prompt (pre-prompt, main, follow-up),
  *        not on entry to the dispatcher — on entry it kept every item that had sent anything in `sending`,
  *        so an item sent with Send Now while auto-send was off never became `sent`
@@ -39,6 +39,9 @@ function finishedItem(): RunStateItem & { originalText: string; repeatCount: str
         lastDispatched: { kind: 'followUp' },
         inFlightRepetition: { stage: 'followUp' },
         awaitingAnswer: true,
+        walkStageRuns: [{ kind: 'group-start' }],
+        walkStageActive: 0,
+        walkStagesDone: { start: true },
     };
 }
 
@@ -67,7 +70,7 @@ describe('queueSendNow', () => {
         assert.deepEqual(item.followUps, [{ repeatIndex: 0, resolvedRepeatCount: undefined }]);
         assert.equal(item.repeatTodoId, undefined, 'the todo walk starts over');
         assert.equal(item.resolvedRepeatCount, undefined);
-        for (const k of ['error', 'warning', 'lastDispatched', 'inFlightRepetition'] as const) {
+        for (const k of ['error', 'warning', 'lastDispatched', 'inFlightRepetition', 'walkStageRuns', 'walkStageActive', 'walkStagesDone'] as const) {
             assert.equal(item[k], undefined, k);
         }
         assert.equal(item.awaitingAnswer, false);

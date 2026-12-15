@@ -5,6 +5,7 @@
 
 import type { WindowQueueSummary } from './questWindowStatus';
 import { DEFAULT_RUN_SESSION, canonicalSessionName } from './runSessions';
+import { walkStageLabel, type WalkStageRun } from './groupWalkStages';
 
 /** A queue item, as far as the summary reads it. */
 export interface SummaryItem {
@@ -15,7 +16,9 @@ export interface SummaryItem {
     transport?: string;
     anthropicProfileId?: string;
     session?: string;
-    lastDispatched?: { kind: string; transport?: string; anthropicProfileId?: string; dispatchedAt?: string };
+    lastDispatched?: { kind: string; transport?: string; anthropicProfileId?: string; dispatchedAt?: string; walkStageIndex?: number };
+    /** A walk's own stages (walkstages1): a `walkStage` dispatch is named by its stage, a review runs in its session. */
+    walkStageRuns?: ReadonlyArray<Pick<WalkStageRun, 'kind' | 'todo' | 'session'>>;
     /** Its turn waits in tomAi_waitFor. */
     waitingFor?: { reason: string; until: string };
 }
@@ -53,6 +56,9 @@ export function summarizeQueue(q: SummaryQueue): WindowQueueSummary {
     const ld = sending?.lastDispatched;
     const transport = ld?.transport ?? sending?.transport ?? q.defaultTransport;
     const profileId = transport === 'anthropic' ? (ld?.anthropicProfileId ?? sending?.anthropicProfileId ?? q.defaultProfileId) : undefined;
+    // A walk's own stage in flight (walkstages1): `stage: group start`, in the stage's session when it has one.
+    const walkStage = ld?.kind === 'walkStage' ? sending?.walkStageRuns?.[ld.walkStageIndex ?? -1] : undefined;
+    const stage = walkStage ? `stage: ${walkStageLabel(walkStage)}` : ld?.kind ? STAGE[ld.kind] : undefined;
     return {
         ...(q.run ? { run: q.run } : {}),
         autoSend: q.autoSend,
@@ -66,10 +72,10 @@ export function summarizeQueue(q: SummaryQueue): WindowQueueSummary {
             sending: {
                 id: sending.id,
                 preview: promptPreviewLine(sending.originalText),
-                ...(ld?.kind && STAGE[ld.kind] ? { stage: STAGE[ld.kind] } : {}),
+                ...(stage ? { stage } : {}),
                 ...(transport ? { transport } : {}),
                 ...(profileId ? { profileId } : {}),
-                ...(transport === 'anthropic' ? { session: canonicalSessionName(sending.session ?? q.defaultSession ?? DEFAULT_RUN_SESSION) } : {}),
+                ...(transport === 'anthropic' ? { session: canonicalSessionName(walkStage?.session ?? sending.session ?? q.defaultSession ?? DEFAULT_RUN_SESSION) } : {}),
                 ...((ld?.dispatchedAt ?? sending.sentAt) ? { since: ld?.dispatchedAt ?? sending.sentAt } : {}),
                 ...(sending.waitingFor ? { waitingFor: { reason: sending.waitingFor.reason, until: sending.waitingFor.until } } : {}),
             },

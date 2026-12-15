@@ -1115,7 +1115,7 @@ Who answers an agent's ask (`tomAi_askUser`, `tomAi_askUserPicker`, `tomAi_askIn
 
 ### The review setting (`review.setting`)
 
-Whether finished work is reviewed (the prompt queue's design, § 4.27): a group whose review is on gets a **review todo** as its last member when its work starts; a single todo whose review is on gets a **review item** right after its item.
+Whether finished work is reviewed (the prompt queue's design, § 4.27): a group whose review is on gets a **review todo** as its last member when its work starts; a single todo whose review is on gets a **review stage** inside its item, after the todo.
 
 - **The values** at each level: `review`, `no_review`, or `default` (the next level decides).
 - **The levels, the most specific winning:** the todo's or the group's `review` field, the release todo's in the chain, a running process (its `settings: {review: …}`, at its run's level while its item runs), the run (`runs-by-quest.<quest>.<run>.review` in the queue folder's `queue-settings.yaml`; Make default does not copy it), the quest (`review.setting` in the `config:` section of `config/extension_config.<quest>.yaml`), the workspace (this file's `review.setting`).
