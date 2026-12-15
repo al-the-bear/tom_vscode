@@ -218,6 +218,8 @@ export const AVAILABLE_LLM_TOOLS = [
     'tomAi_deleteSessionTodo',
     // Notification
     'tomAi_notifyUser',
+    // What the user must act on: the Q&A editor's Needs attention tab (needattn1)
+    'tomAi_needsAttention',
     // An answer for the user, the turn going on (vscimpb171)
     'tomAi_answerUser',
     // Waiting on something outside the turn (vscimpb82)

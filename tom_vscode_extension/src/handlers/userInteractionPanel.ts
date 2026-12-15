@@ -18,6 +18,7 @@
 
 import * as vscode from 'vscode';
 import { userInteractions, type OpenInteraction } from '../services/userInteractions';
+import { queueItemsWaitingForUser } from '../services/userWaits';
 import { closeQaPanel, qaPanelOpen, showAnswers } from './qaPanel-handler';
 
 /** Whether the Q&A editor, where the asks are answered, is open (tests, diagnostics). */
@@ -43,12 +44,18 @@ export const SHOW_USER_INTERACTION_COMMAND = 'tomAi.showUserInteraction';
 
 /**
  * Show what queue item `itemId` waits for: an ask in the MD Browser brings that
- * panel to the front, anything else opens the Q&A editor on it. Answers false
+ * panel to the front, a Needs-attention item opens the Q&A editor's Needs
+ * attention tab, anything else opens the Q&A editor on it. Answers false
  * when the item waits for nothing.
  */
 export function showInteractionOfItem(itemId: string): boolean {
     const open = userInteractions.forQueueItem(itemId);
     const first = open.find((i) => i.kind !== 'mdBrowser') ?? open[0];
+    // A tomAi_needsAttention item it waits on (needattn1): answered in the Q&A editor's Needs attention tab.
+    if (!first && (queueItemsWaitingForUser().get(itemId) ?? []).includes('attention')) {
+        showAnswers({ tab: 'attention' });
+        return true;
+    }
     if (!first) {
         void vscode.window.showInformationMessage('This item does not wait for you any more.');
         return false;

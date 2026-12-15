@@ -25,6 +25,7 @@ import * as path from 'path';
 
 import { WsPaths } from '../utils/workspacePaths';
 import { hostSlugOf } from '../utils/hostSlug';
+import { isNewAttention, listAttentionItems, readAttentionSeen } from './attentionStore';
 import { writeFileAtomic } from '../utils/atomicWrite';
 import { listQuestIds, listTodoFiles, readTodoFile } from '../managers/questTodoManager';
 import { readAnswers, type UserAnswer } from '../utils/userAnswers';
@@ -226,17 +227,21 @@ export function markTabShown(tab: QaTab, entries: ReadonlyArray<QaQuestionEntry 
 }
 
 /**
- * The "new" counters of the tabs for the quests (the entry points show them for the window's quest), and the open
- * suggested todos (sugtodos1: each waits for the user, read or not).
+ * The "new" counters of the tabs for the quests (the entry points show them for the window's quest), the open
+ * suggested todos (sugtodos1: each waits for the user, read or not) and the machine's new Needs-attention items
+ * (needattn1: of every quest and script).
  */
-export function qaNewCounts(quests: readonly string[], marker: QaReadMarker = readQaMarker()): { questions: number; answers: number; decisions: number; suggested: number } {
+export function qaNewCounts(quests: readonly string[], marker: QaReadMarker = readQaMarker()): { questions: number; answers: number; decisions: number; suggested: number; attention: number } {
     const entries = readQuestionEntries(quests);
     let suggested = 0;
     try { suggested = listSuggestedTodos(quests, 'open').length; } catch { suggested = 0; }
+    let attention = 0;
+    try { const seen = readAttentionSeen(); attention = listAttentionItems().filter((e) => isNewAttention(e.item, seen)).length; } catch { attention = 0; }
     return {
         questions: newCount(entries.filter((e) => tabOfEntry(e) === 'questions'), 'questions', marker),
         answers: newCount(entries.filter((e) => tabOfEntry(e) === 'answers'), 'answers', marker),
         decisions: newCount(readDecisionTodos(quests), 'decisions', marker),
         suggested,
+        attention,
     };
 }

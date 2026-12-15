@@ -75,7 +75,8 @@
             return n ? '<a href="#" class="qa-new" data-qa="' + tab + '" title="Open the Q&A page">' + n + ' new ' + label + (n === 1 ? '' : 's') + '</a>' : '';
         };
         var qaLinks = qaLink('questions', qa.questions, 'question') + qaLink('answers', qa.answers, 'answer') + qaLink('decisions', qa.decisions, 'decision')
-            + (qa.suggested ? '<a href="#" class="qa-new" data-qa="suggested" title="Open the Q&amp;A page on the suggested todos">' + qa.suggested + ' suggested todo' + (qa.suggested === 1 ? '' : 's') + '</a>' : '');
+            + (qa.suggested ? '<a href="#" class="qa-new" data-qa="suggested" title="Open the Q&amp;A page on the suggested todos">' + qa.suggested + ' suggested todo' + (qa.suggested === 1 ? '' : 's') + '</a>' : '')
+            + (qa.attention ? '<a href="#" class="qa-new" data-qa="attention" title="Open the Q&amp;A page on Needs attention">' + qa.attention + ' new item' + (qa.attention === 1 ? '' : 's') + ' needing you</a>' : '');
         bar.innerHTML = '<span class="summary">' + (state.open ? '<b>' + state.open + ' waiting for you</b>' : '<span class="muted">Nothing waits for you</span>') + '</span>'
             + (qaLinks ? '<span class="qa">Q&amp;A: ' + qaLinks + '</span>' : '')
             + '<span class="grow"></span>'
@@ -260,6 +261,8 @@
         if (r && expanded[id] && r.type === 'answer' && r.key) { vscode.postMessage({ type: 'openAnswer', id: id }); }
         // A suggested todo (sugtodos1) opens the Q&A page's Suggested todos tab.
         if (r && expanded[id] && r.type === 'todoSuggested') { vscode.postMessage({ type: 'openQa', tab: 'suggested' }); }
+        // A Needs-attention item (needattn1) opens the Q&A page's Needs attention tab.
+        if (r && expanded[id] && r.type === 'attention') { vscode.postMessage({ type: 'openQa', tab: 'attention' }); }
     });
 
     // Typing in a row's inline form: the shared ask panel's drafts and the picker's toggles, the decision drafts.

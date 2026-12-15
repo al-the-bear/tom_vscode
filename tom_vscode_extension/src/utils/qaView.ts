@@ -30,15 +30,16 @@ import type { QaItem } from './qaJournal';
 import type { UserAnswer } from './userAnswers';
 import type { QaTrailEntry } from './qaTrail';
 
-export type QaTab = 'questions' | 'answers' | 'decisions' | 'suggested';
+/** `attention`: the Needs attention tab (needattn1; services/attentionStore.ts), machine-wide, with its own read marker. */
+export type QaTab = 'questions' | 'answers' | 'decisions' | 'suggested' | 'attention';
 export type QaScope = 'current' | 'workspace' | 'selected' | 'all';
 
 /** The tabs, in the page's order. */
-export const QA_TABS: readonly QaTab[] = ['questions', 'answers', 'decisions', 'suggested'];
+export const QA_TABS: readonly QaTab[] = ['questions', 'answers', 'decisions', 'suggested', 'attention'];
 
 /** A tab as it arrives from the page or a command; anything unknown is Questions. */
 export function normaliseQaTab(raw: unknown): QaTab {
-    return raw === 'answers' || raw === 'decisions' || raw === 'suggested' ? raw : 'questions';
+    return raw === 'answers' || raw === 'decisions' || raw === 'suggested' || raw === 'attention' ? raw : 'questions';
 }
 
 export interface QaFilter {

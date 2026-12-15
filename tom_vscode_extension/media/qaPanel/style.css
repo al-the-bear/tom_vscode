@@ -165,5 +165,10 @@ a.other-window { color: var(--vscode-textLink-foreground); text-decoration: unde
 .sug-quest { border: 1px solid var(--vscode-panel-border, #555); border-radius: 8px; padding: 0 6px; font-size: 0.85em; }
 .sug-meta { display: flex; gap: 14px; flex-wrap: wrap; color: var(--vscode-descriptionForeground); font-size: 0.9em; }
 .sug-meta .id { font-family: var(--vscode-editor-font-family); }
+/* The Needs attention tab (needattn1). */
+.att-item { border-left: 3px solid var(--vscode-charts-orange, #d18616); padding: 6px 10px; display: flex; flex-direction: column; gap: 6px; }
+.att-item.waiting { border-left-color: var(--vscode-charts-red, #e5534b); }
+.att-waiting { color: var(--vscode-charts-red, #e5534b); }
+.att-answered { color: var(--vscode-descriptionForeground); }
 .sug-desc.folded { max-height: 6.5em; overflow: hidden; -webkit-mask-image: linear-gradient(to bottom, black 70%, transparent); mask-image: linear-gradient(to bottom, black 70%, transparent); }
 button.link { background: none; border: none; padding: 0; color: var(--vscode-textLink-foreground); cursor: pointer; align-self: flex-start; }

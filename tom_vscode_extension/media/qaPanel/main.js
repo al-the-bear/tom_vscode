@@ -29,6 +29,10 @@
 // suggested todos not added yet: title, target quest, origin (a todo link), suggested id, when, the description
 // folded after a few lines; Add todo posts addSuggested {key}, Dismiss dismissSuggested {key}, Open origin the
 // todo link's revealTodo.
+// The Needs attention tab (needattn1) lists the open items of the machine's store (~/.tom/attention/, scripts and
+// tomAi_needsAttention): title, source (host, quest, run, script, since when), the text (rendered by the host), a
+// waiting note for a `wait` item, its answer once clicked; an action posts attentionAction {id, action}, Dismiss
+// attentionDismiss {id}.
 /* global acquireVsCodeApi, todoLinkApi, todoLinkHtml */
 (function () {
     var vscode = acquireVsCodeApi();
@@ -46,6 +50,7 @@
     var pageQuestions = document.getElementById('page-questions');
     var pageDecisions = document.getElementById('page-decisions');
     var pageSuggested = document.getElementById('page-suggested');
+    var pageAttention = document.getElementById('page-attention');
     /** The suggested todos whose description is unfolded, by key, kept across refreshes. */
     var unfolded = {};
     var bar = document.getElementById('bar');
@@ -110,7 +115,8 @@
         };
         tabs.innerHTML = tab('questions', 'Questions', c.questions) + tab('answers', 'Answers', c.answers) + tab('decisions', 'Decisions', c.decisions)
             + '<button class="tab' + (state.tab === 'suggested' ? ' active' : '') + '" data-tab="suggested">Suggested todos'
-            + (c.suggested ? ' <span class="count" data-count="suggested" title="Open suggestions: each waits for Add todo or Dismiss">' + c.suggested + ' open</span>' : '') + '</button>';
+            + (c.suggested ? ' <span class="count" data-count="suggested" title="Open suggestions: each waits for Add todo or Dismiss">' + c.suggested + ' open</span>' : '') + '</button>'
+            + tab('attention', 'Needs attention', c.attention);
     }
 
     function renderFilter() {
@@ -466,6 +472,49 @@
         }).join('');
     }
 
+    /** The codicon of an action's kind. */
+    var ATT_ICON = { answer: 'reply', run: 'terminal', copy: 'copy', queueTodo: 'list-ordered', sendPrompt: 'send' };
+
+    /**
+     * The Needs attention tab: one section per open item, newest first — its title, where it comes from (host, quest,
+     * run, script) and since when, the text, the action buttons and Dismiss; a `wait` item says a script waits for
+     * the answer, an answered one names the action taken.
+     */
+    function renderAttention() {
+        var rows = state.attention || [];
+        if (!rows.length) {
+            pageAttention.innerHTML = '<div class="empty">' + (state.search ? 'No item matches the search.' : 'Nothing needs your attention on this machine.') + '</div>';
+            return;
+        }
+        pageAttention.innerHTML = '<div class="dec-head">' + rows.length + ' item' + (rows.length === 1 ? '' : 's') + ' need' + (rows.length === 1 ? 's' : '') + ' your attention (every quest and script of this machine)</div>' + rows.map(function (r) {
+            var s = r.source || {};
+            var from = [esc(s.script || 'a script'), s.quest ? 'quest ' + esc(s.quest) + (s.run ? ' (run ' + esc(s.run) + ')' : '') : '', 'on ' + esc(s.host || 'unknown host')]
+                .filter(function (x) { return x; }).join(', ');
+            var waiting = r.mode === 'wait' && !r.answered;
+            return '<section class="dec-todo att-item' + (r.isNew ? ' new' : '') + (waiting ? ' waiting' : '') + '" data-id="' + esc(r.id) + '">'
+                + '<div class="sug-head">'
+                + '<span class="codicon codicon-warning"></span>'
+                + '<b class="dec-todo-title">' + esc(r.title) + '</b>'
+                + (r.isNew ? '<span class="badge">new</span>' : '')
+                + '</div>'
+                + '<div class="sug-meta att-source">'
+                + '<span>from ' + from + '</span>'
+                + (s.cwd ? '<span>in <span class="id">' + esc(s.cwd) + '</span></span>' : '')
+                + '<span title="' + esc(r.created) + '">since ' + esc(time(r.created)) + '</span>'
+                + '</div>'
+                + (waiting ? '<div class="att-waiting"><span class="codicon codicon-loading"></span> ' + (s.script === 'tomAi_needsAttention' ? 'An agent' : 'A script') + ' is waiting for your answer.</div>' : '')
+                + (r.answered ? '<div class="att-answered">Answered: <b>' + esc(r.answered.label) + '</b> at ' + esc(time(r.answered.at)) + (r.mode === 'wait' ? ' — the script that waits for it closes the item' : '') + '</div>' : '')
+                + (r.textHtml ? '<div class="answer att-text">' + r.textHtml + '</div>' : '')
+                + '<div class="dec-bar">'
+                + (r.actions || []).map(function (a, i) {
+                    return '<button class="btn' + (i === 0 ? '' : ' secondary') + '" data-att-action="' + esc(a.id) + '" data-att-item="' + esc(r.id) + '" data-kind="' + esc(a.kind) + '"'
+                        + (a.detail ? ' title="' + esc(a.detail) + '"' : '') + '><span class="codicon codicon-' + (ATT_ICON[a.kind] || 'circle-filled') + '"></span> ' + esc(a.label) + '</button>';
+                }).join('')
+                + '<button class="btn secondary" data-att-dismiss="' + esc(r.id) + '" title="Take it off the tab; a waiting script is told it was dismissed">Dismiss</button>'
+                + '</div></section>';
+        }).join('');
+    }
+
     /** The Decisions page's last markup: a refresh that would write the same leaves the page alone. */
     var decisionsHtml = null;
 
@@ -521,12 +570,15 @@
         pageQuestions.classList.toggle('hidden', !questions);
         pageDecisions.classList.toggle('hidden', state.tab !== 'decisions');
         pageSuggested.classList.toggle('hidden', state.tab !== 'suggested');
+        pageAttention.classList.toggle('hidden', state.tab !== 'attention');
         if (questions) {
             renderBar();
             renderList();
             renderDetail();
         } else if (state.tab === 'suggested') {
             renderSuggested();
+        } else if (state.tab === 'attention') {
+            renderAttention();
         } else {
             renderDecisions();
         }
@@ -710,6 +762,13 @@
         if (origin) { vscode.postMessage({ type: 'revealTodo', quest: origin.getAttribute('data-quest'), id: origin.getAttribute('data-todo') }); return; }
         var fold = ev.target.closest('button[data-sug-fold]');
         if (fold) { var k = fold.getAttribute('data-sug-fold'); unfolded[k] = !unfolded[k]; renderSuggested(); }
+    });
+
+    pageAttention.addEventListener('click', function (ev) {
+        var act = ev.target.closest('button[data-att-action]');
+        if (act) { vscode.postMessage({ type: 'attentionAction', id: act.getAttribute('data-att-item'), action: act.getAttribute('data-att-action') }); return; }
+        var dismiss = ev.target.closest('button[data-att-dismiss]');
+        if (dismiss) { vscode.postMessage({ type: 'attentionDismiss', id: dismiss.getAttribute('data-att-dismiss') }); }
     });
 
     window.addEventListener('message', function (ev) {

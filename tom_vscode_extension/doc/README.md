@@ -13,6 +13,7 @@ User-facing documentation for the `tom_vscode_extension` plugin. Implementation 
 - [mcp_server.md](mcp_server.md) — standalone MCP server: config, auth + read-only floor, lifecycle, security, observability.
 - [agent_sdk_scripting_mirror.md](agent_sdk_scripting_mirror.md) — Agent SDK 1:1 Dart mirror for scripting: type surface, `query()` streaming, reverse-RPC tools + `canUseTool`, workspace discovery, security boundary.
 - [llm_tools.md](llm_tools.md) — the LLM tool surface.
+- [needs_attention_store.md](needs_attention_store.md) — the Needs-attention store `~/.tom/attention/` as a contract for scripts: items, actions, answers, closing, clean-up, what goes where, across hosts.
 - [chat_log_custom_editor.md](chat_log_custom_editor.md) — Markdown Browser + live-trail follow-tail behavior.
 - [md_browser_page_protocol.md](md_browser_page_protocol.md) — the Markdown Browser page's message protocol as a versioned contract: the version, the capabilities a host declares, every message with its fields and answer, and the decisions that are the host's.
 - [anthropic_sdk_integration.md](anthropic_sdk_integration.md) — the Anthropic SDK integration in full: profiles, configurations, memory, compaction, trails.

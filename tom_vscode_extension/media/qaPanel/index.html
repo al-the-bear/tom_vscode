@@ -7,8 +7,10 @@
   The Q&A editor (src/handlers/qaPanel-handler.ts): the Questions tab (the
   asks, open ones of every window first), the Answers tab (tomAi_answerUser)
   the Decisions tab (the todos' decisions, open ones answerable in place) and
-  the Suggested todos tab (todos agents suggested, added or dismissed here),
-  each with its "new" counter, over the quests the filter picks.
+  the Suggested todos tab (todos agents suggested, added or dismissed here)
+  and the Needs attention tab (what the user must act on, from every script
+  and agent of this machine), each with its "new" counter, over the quests the
+  filter picks (Needs attention: every quest).
   No inline handlers: main.js attaches every listener, so the loader's
   nonce-only CSP applies. Codicons are loaded by main.js from window.__INIT__.
 -->
@@ -29,6 +31,7 @@
 </div>
 <div id="page-decisions" class="decisions hidden"></div>
 <div id="page-suggested" class="decisions hidden"></div>
+<div id="page-attention" class="decisions hidden"></div>
 <!-- The cards of an open ask (the retired user-input panel's). -->
 <script src="{{sharedUri}}/todoLinks.js"></script>
 <script src="{{sharedUri}}/interactionCards.js"></script>

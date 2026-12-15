@@ -1510,8 +1510,11 @@ function waitingForUserBadge(item, safeId) {
   var what = kinds.indexOf('question') !== -1 ? 'your reply'
     : kinds.indexOf('approval') !== -1 ? 'your approval'
       : kinds.indexOf('plan') !== -1 ? 'your decision on a plan'
-        : kinds.indexOf('mdBrowser') !== -1 ? 'your answer in the MD Browser' : 'you';
-  var where = kinds.length === 1 && kinds[0] === 'mdBrowser' ? 'Click to bring its MD Browser to the front' : 'Click to open it in the user-input panel (on this item\'s run tab)';
+        : kinds.indexOf('mdBrowser') !== -1 ? 'your answer in the MD Browser'
+          : kinds.indexOf('attention') !== -1 ? 'your action in Needs attention' : 'you';
+  var where = kinds.length === 1 && kinds[0] === 'mdBrowser' ? 'Click to bring its MD Browser to the front'
+    : kinds.length === 1 && kinds[0] === 'attention' ? 'Click to open the Q&A editor\'s Needs attention tab'
+      : 'Click to open it in the user-input panel (on this item\'s run tab)';
   return '  <span class="waiting-user-badge clickable" style="cursor:pointer;" onclick="event.stopPropagation();openPendingQuestion(\'' + safeId + '\')" title="The running prompt waits for ' + what + '. ' + where + '.">[\u23f3 waiting for ' + what + ']</span>';
 }
 

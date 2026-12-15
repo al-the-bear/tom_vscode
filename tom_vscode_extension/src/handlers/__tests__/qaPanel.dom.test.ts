@@ -79,14 +79,14 @@ describe('the Q&A page', () => {
         assert.deepEqual(posted.shift(), { type: 'ready' });
         send(BASE);
         const tabs = [...doc.querySelectorAll('#tabs .tab')] as Json[];
-        assert.deepEqual(tabs.map((b) => b.textContent), ['Questions 1 new', 'Answers', 'Decisions 2 new', 'Suggested todos']);
+        assert.deepEqual(tabs.map((b) => b.textContent), ['Questions 1 new', 'Answers', 'Decisions 2 new', 'Suggested todos', 'Needs attention']);
         assert.ok(tabs[0].classList.contains('active'));
         assert.equal(doc.getElementById('page-questions').classList.contains('hidden'), false);
         assert.equal(doc.getElementById('page-decisions').classList.contains('hidden'), true);
         tabs[2].click();
         assert.deepEqual(posted.pop(), { type: 'tab', tab: 'decisions' });
         send({ ...BASE, tab: 'decisions', counts: { questions: 0, decisions: 0 } });
-        assert.deepEqual([...doc.querySelectorAll('#tabs .tab')].map((b: Json) => b.textContent), ['Questions', 'Answers', 'Decisions', 'Suggested todos']);
+        assert.deepEqual([...doc.querySelectorAll('#tabs .tab')].map((b: Json) => b.textContent), ['Questions', 'Answers', 'Decisions', 'Suggested todos', 'Needs attention']);
         assert.equal(doc.getElementById('page-questions').classList.contains('hidden'), true);
         assert.equal(doc.getElementById('page-decisions').classList.contains('hidden'), false);
     });

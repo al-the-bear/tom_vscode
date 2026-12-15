@@ -38,9 +38,10 @@ const live = (over: Partial<QaLiveAsk> & Pick<QaLiveAsk, 'id'>): QaLiveAsk => ({
 
 describe('the Q&A editor\'s model', () => {
     test('QAED-1: the tabs', () => {
-        assert.deepEqual(QA_TABS, ['questions', 'answers', 'decisions', 'suggested']);
+        assert.deepEqual(QA_TABS, ['questions', 'answers', 'decisions', 'suggested', 'attention']);
         assert.equal(normaliseQaTab('answers'), 'answers');
         assert.equal(normaliseQaTab('suggested'), 'suggested', 'the Suggested todos tab (sugtodos1)');
+        assert.equal(normaliseQaTab('attention'), 'attention', 'the Needs attention tab (needattn1)');
         assert.equal(normaliseQaTab('x'), 'questions');
         const [q, g, d] = questionEntries([item({ id: 'q-1', kind: 'question' }), item({ id: 'g-1', kind: 'answerGiven', answerId: 'a1' }), item({ id: 'd-1', kind: 'decision' })], [], ['q1'], 'mbp');
         assert.deepEqual([q, g, d].map((e) => [e.item.id, tabOfEntry(e)]).sort(), [['d-1', 'questions'], ['g-1', 'answers'], ['q-1', 'questions']]);

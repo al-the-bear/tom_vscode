@@ -22,7 +22,8 @@ import { AsyncLocalStorage } from 'async_hooks';
 import { currentProcessRun } from './processRunContext';
 
 /** What a prompt waits for. */
-export type UserWaitKind = 'question' | 'approval' | 'plan' | 'mdBrowser';
+/** `attention`: a tomAi_needsAttention item in `wait` mode (needattn1), answered in the Q&A editor's Needs attention tab. */
+export type UserWaitKind = 'question' | 'approval' | 'plan' | 'mdBrowser' | 'attention';
 
 interface UserWait {
     kind: UserWaitKind;

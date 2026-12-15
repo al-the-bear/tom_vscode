@@ -1,0 +1,105 @@
+# The Needs-attention store
+
+What needs the user — a CI run waiting on a stale lock, a command only the user can run, a todo to queue — goes to one place: the **Needs attention** tab of the Q&A editor. Its items live in a machine-wide folder that any program can write, so a script finds it with no VS Code running. Every Tom AI window of the machine lists the items, and the user acts on them there.
+
+This document is the contract between the writers (the tom_build_base command line, other scripts, `tomAi_needsAttention`) and the readers (the Tom AI windows). The implementation in the extension is `src/services/attentionStore.ts`.
+
+## The folder
+
+`~/.tom/attention/` — on Windows `%USERPROFILE%\.tom\attention\`. It is not the extension's global storage: a script does not need to know where VS Code keeps its data.
+
+| Path | Written by | What it holds |
+| --- | --- | --- |
+| `items/<id>.json` | the script or agent that posts the item | An open item. |
+| `answers/<id>.json` | the window, when the user clicks | The action the user took. |
+| `closed/<id>.json` | the script (or the window, on Dismiss) | A closed item. |
+| `notified/<id>` | the window that told USER NOTIFICATIONS | An empty marker, one per item. |
+| `seen.json` | the windows | The read marker: `{"seen": "<ISO time>"}`. Items created after it are counted new. |
+
+Every file is written **atomically**: write a temporary file in the same folder whose name starts with a dot (`.<id>.json.<pid>.tmp`), then rename it over the target. A reader never sees a half-written file, and readers skip names that start with a dot.
+
+## An item
+
+`items/<id>.json`:
+
+```json
+{
+  "version": 1,
+  "id": "att-261215-101500-k3f9",
+  "created": "2026-12-15T10:15:00.000Z",
+  "updated": "2026-12-15T10:20:00.000Z",
+  "source": { "host": "bigbeast", "quest": "tom_secrets_manager", "run": "ci", "script": "tom_ci", "cwd": "/work/tom_secrets_manager", "pid": 4711 },
+  "title": "The CI run waits on a stale Flutter lock",
+  "text": "The lock `bin/cache/lockfile` is held by no process.\n\nClear it, or let the run go on waiting.",
+  "mode": "wait",
+  "actions": [
+    { "id": "clear", "label": "Clear the lock", "kind": "run", "command": "rm -f bin/cache/lockfile", "cwd": "/opt/flutter" },
+    { "id": "keep", "label": "Keep waiting", "kind": "answer" }
+  ]
+}
+```
+
+| Key | Required | Meaning |
+| --- | --- | --- |
+| `version` | yes | The format version: `1`. |
+| `id` | yes | The file name without `.json`: letters, digits, `.`, `_`, `-`, not starting with a dot, at most 128 characters. Unique on the machine; `att-<yymmdd>-<hhmmss>-<4 random>` is the form the extension makes. |
+| `created` | yes | When it was posted, an ISO time. The tab lists the newest first. |
+| `updated` | no | When it last changed. |
+| `source` | yes | Where it comes from: `host` (required; the short host name), and as known `quest`, `run`, `script` (the program's name; `tomAi_needsAttention` for an agent), `cwd`, `pid`. |
+| `title` | yes | One line: what needs the user. |
+| `text` | no | The details, Markdown. |
+| `mode` | no | `notify` (the default) or `wait`: a program waits for the answer. |
+| `actions` | no | The buttons, in order (see below). Dismiss is always there and is not listed. |
+| `closed` | no | `true`: the item is closed. A reader treats it as closed wherever it lies. |
+
+A reader ignores keys it does not know, so a newer writer may add some. A file that does not read as an item is skipped. It is not deleted while it is younger than 30 days.
+
+## Actions
+
+An action is `{id, label, kind, ...}`. Its `id` follows the same rule as an item id and is unique within the item. `dismiss` is reserved. `label` is the button's text.
+
+| `kind` | Fields | What the window does on a click |
+| --- | --- | --- |
+| `answer` | — | Nothing but the record: the item's own script acts on the answer. |
+| `run` | `command` (required), `cwd`, `shell` | Runs `command` in a new VS Code terminal of this machine, in `cwd`, with `shell` as the terminal's shell when given. |
+| `copy` | `command` (required) | Copies `command` to the clipboard. Use it for a command that needs `sudo` or another host: the user runs it where it belongs. |
+| `queueTodo` | `todo` (required, `<quest>/<todo id>`) | Queues the todo as a TODO item: into this window's queue for its own quest, else into the other quest's window inbox. |
+| `sendPrompt` | `prompt` (required), `quest`, `run` | Queues `prompt` into `quest` and `run`. The defaults are the item's `source.quest` and `source.run`, else the window's quest and `default`. |
+
+Every action that succeeds writes the answer, so a waiting program learns which action was taken. An action that fails — a queue that refuses — records nothing, and the item stays open. A `notify` item is then closed by the window. A `wait` item stays open, shown as answered, until the program that waits for it closes it.
+
+## Answers
+
+`answers/<id>.json`, written by the window on a click:
+
+```json
+{ "id": "att-261215-101500-k3f9", "action": "clear", "at": "2026-12-15T10:21:04.000Z", "by": { "window": "8f2a91c0_4b7de211", "host": "bigbeast" } }
+```
+
+`action` is the action's id, or `dismiss` when the user dismissed the item. A waiting program polls for the file (once a second is enough). When it is there, the program acts on it and then closes its item.
+
+## Closing
+
+An item is closed in either of two ways:
+
+- `closed: true` written into the item (atomically);
+- the item moved to `closed/<id>.json` (the extension writes `closed: true` there and removes the file from `items/`).
+
+A program closes its item when it no longer needs the user: the lock was released, the run finished, the answer was read. **Dismiss** in the tab writes the answer `dismiss` and closes the item. A closed item leaves the tab.
+
+## Clean-up
+
+Items, closed items, answers and `notified/` markers older than **30 days** are deleted by whichever window reads the folder next. The age is the item's `created`, the answer's `at`, else the file's modification time.
+
+## What goes where
+
+- **Needs attention** (this store, `tomAi_needsAttention`): what the user must **do**, kept until it is done or dismissed — a command only he can run, a lock to clear, a todo to queue, a program waiting for his choice.
+- **USER NOTIFICATIONS** is the feed of everything directed at the user. A new item appears there once, as an `attention` event: the first window that sees it claims it by creating `notified/<id>` exclusively, so the log holds it once whatever the number of windows. The row opens the Needs attention tab.
+- **`tomAi_notifyUser`** tells the user something in passing — a toast, Telegram or the status bar — and nothing stays to act on.
+- **`tomAi_askUser`** asks a question inside a turn, and the turn waits for the reply. **`tomAi_answerUser`** answers the user's own questions; the answer goes to the Q&A editor's Answers tab.
+
+## Across hosts
+
+The folder belongs to one machine. A script writes the store of the host it runs on, and the user sees the item in the Tom AI windows of that host. A script started over SSH on another host therefore posts on that host, and its `answer` action is answered there. Nothing is relayed between machines.
+
+A program on one host that needs the user of another writes on the user's host itself — for example through SSH, writing the item file atomically as above — and polls that host's `answers/` folder. For a command that must run on another host, offer a `copy` action rather than a `run` action: a `run` action runs in a terminal of the window that was clicked.

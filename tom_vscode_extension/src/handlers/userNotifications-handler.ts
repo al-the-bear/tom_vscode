@@ -69,13 +69,13 @@ const SHOW_ANSWERS_COMMAND = 'tomAi.showAnswers';
 /** The dismissed set's file, beside the log. */
 export { USER_DISMISSED_FILE };
 
-/** The Q&A page's new entries of the window's quest and its open suggested todos (its bar links them); none without a quest. */
-function windowQaCounts(): { questions: number; answers: number; decisions: number; suggested: number } {
+/** The Q&A page's new entries of the window's quest, its open suggested todos and the machine's new Needs-attention items (its bar links them); none without a quest. */
+function windowQaCounts(): { questions: number; answers: number; decisions: number; suggested: number; attention: number } {
     try {
         const quest = WsPaths.getWorkspaceQuestId();
-        return quest && quest !== 'default' ? qaNewCounts([quest]) : { questions: 0, answers: 0, decisions: 0, suggested: 0 };
+        return quest && quest !== 'default' ? qaNewCounts([quest]) : { questions: 0, answers: 0, decisions: 0, suggested: 0, attention: 0 };
     } catch {
-        return { questions: 0, answers: 0, decisions: 0, suggested: 0 };
+        return { questions: 0, answers: 0, decisions: 0, suggested: 0, attention: 0 };
     }
 }
 
@@ -290,7 +290,7 @@ class UserNotificationsViewProvider implements vscode.WebviewViewProvider {
             if (await handleBringToFrontMessage(msg)) { return; }
             // A todo id link: the todo in the @TOM TODO side panel (pefix6).
             if (handleRevealTodoMessage(msg)) { return; }
-            if (msg.type === 'openQa') { await vscode.commands.executeCommand(SHOW_ANSWERS_COMMAND, { tab: msg.tab === 'decisions' || msg.tab === 'answers' || msg.tab === 'suggested' ? msg.tab : 'questions' }); return; }
+            if (msg.type === 'openQa') { await vscode.commands.executeCommand(SHOW_ANSWERS_COMMAND, { tab: msg.tab === 'decisions' || msg.tab === 'answers' || msg.tab === 'suggested' || msg.tab === 'attention' ? msg.tab : 'questions' }); return; }
             if (msg.type === 'dismiss' && typeof msg.id === 'string') { this.dismiss([msg.id]); return; }
             if (msg.type === 'dismissAnswered') { this.dismiss(dismissibleAnsweredIds(currentUserRows())); return; }
             if (msg.type === 'openAnswer' && typeof msg.id === 'string') {

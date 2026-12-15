@@ -46,6 +46,15 @@
  *   at it; **Delete todo** ({@link deleteDecisionTodo}, asked first) moves it
  *   to its file's `-deleted` sibling.
  *
+ * - **Needs attention** (needattn1, handlers/qaAttention.ts) — what the user
+ *   must act on, from every source of this machine: the machine-wide store
+ *   `~/.tom/attention/` (services/attentionStore.ts) that scripts and
+ *   tomAi_needsAttention write. Each item with its title, source, text and
+ *   action buttons (`attentionAction` {id, action}) and Dismiss
+ *   (`attentionDismiss` {id}); its new items counted from the store's own read
+ *   marker. A new item is an `attention` event of USER NOTIFICATIONS
+ *   (services/attentionNotices.ts, followed from activation).
+ *
  * Each tab counts its new entries from this machine's read marker
  * (services/qaPageData.ts); showing a tab marks its entries read. The page
  * follows the journals, the todo files and the answer store as they change
@@ -74,6 +83,9 @@ import { answersDir, onAnswerStored, qaDismissalsFile } from '../services/userAn
 import { emitNotifications, type NotificationDraft } from '../services/notificationLog';
 import { dismissSuggestedTodo, listSuggestedTodos, markSuggestionAdded, type SuggestedTodoEntry } from '../managers/suggestedTodoStore';
 import { addTodoWithPickers, type AddTodoResult } from './todoAddFlow';
+import { attentionNewCount, attentionRows, dismissAttentionItem, markAttentionRowsShown, performAttentionAction } from './qaAttention';
+import { attentionAnswersDir, attentionClosedDir, attentionItemsDir } from '../services/attentionStore';
+import { watchAttentionStore } from '../services/attentionNotices';
 import { liveQuestSendAccess } from '../tools/chat-enhancement-tools';
 import { sendItemToQuestImpl } from '../tools/send-to-quest-tools';
 import { PromptQueueManager, resolveTemplateString } from '../managers/promptQueueManager';
@@ -338,8 +350,12 @@ export function qaState(opts: { markRead?: boolean } = {}): Record<string, unkno
         answers: newCount(tabEntries(entries, 'answers'), 'answers', marker),
         decisions: newCount(decisions, 'decisions', marker),
         suggested: 0,
+        attention: 0,
     };
     const suggested = suggestedRows(quests, search);
+    // Needs attention: the machine's open items, whatever the quest filter; new ones counted before the tab marks them read.
+    const attention = attentionRows(search);
+    counts.attention = attentionNewCount();
     // The tab counts its open suggestions (not the new ones): each waits for Add todo or Dismiss.
     counts.suggested = search.trim() ? suggestedRows(quests).length : suggested.length;
     // The selection: an open ask asked for by its id, the entry named (a key, or a stored answer's id), else the shown tab's first.
@@ -374,19 +390,21 @@ export function qaState(opts: { markRead?: boolean } = {}): Record<string, unkno
         selected: (tab === 'questions' || tab === 'answers') && chosen ? questionDetail(chosen) : null,
         decisions: decisions.map((e) => decisionTodoView(e, isNewEntry(e, 'decisions', marker))),
         suggested,
+        attention,
         total: stored.length,
         unread: stored.filter((a) => !a.read).length,
         limit: ANSWERS_WARN_LIMIT,
     };
-    if (opts.markRead !== false && tab !== 'suggested') { markTabShown(tab, tab === 'questions' ? questions : tab === 'answers' ? answers : decisions); }
+    if (opts.markRead !== false && tab === 'attention') { markAttentionRowsShown(attention); }
+    if (opts.markRead !== false && tab !== 'suggested' && tab !== 'attention') { markTabShown(tab, tab === 'questions' ? questions : tab === 'answers' ? answers : decisions); }
     return state;
 }
 
 function updateTitle(state: Record<string, unknown>): void {
     if (!panel) { return; }
-    const counts = state.counts as Record<'questions' | 'answers' | 'decisions' | 'suggested', number>;
+    const counts = state.counts as Record<'questions' | 'answers' | 'decisions' | 'suggested' | 'attention', number>;
     // The shown tab is read now; the other tabs' new entries remain. The open suggestions are named apart.
-    const left = (['questions', 'answers', 'decisions'] as const).filter((t) => t !== tab).reduce((n, t) => n + (counts[t] ?? 0), 0);
+    const left = (['questions', 'answers', 'decisions', 'attention'] as const).filter((t) => t !== tab).reduce((n, t) => n + (counts[t] ?? 0), 0);
     const open = counts.suggested ?? 0;
     const parts = [...(left ? [`${left} new`] : []), ...(open ? [`${open} suggested todo${open === 1 ? '' : 's'}`] : [])];
     panel.title = parts.length ? `${PAGE_TITLE} (${parts.join(', ')})` : PAGE_TITLE;
@@ -439,7 +457,7 @@ function closeWatchers(): void {
 function rewatch(): void {
     const quests = filterQuests(filter);
     const dir = answersDir();
-    const key = `${dir ?? ''}|${quests.join(',')}`;
+    const key = `${dir ?? ''}|${quests.join(',')}|${attentionItemsDir()}`;
     if (key === watchedKey) { return; }
     closeWatchers();
     watchedKey = key;
@@ -467,6 +485,11 @@ function rewatch(): void {
     for (const q of quests) {
         const folder = WsPaths.ai('quests', q);
         if (folder && fs.existsSync(folder)) { add(folder, followed); }
+    }
+    // The Needs attention store (machine-wide): new, answered and closed items.
+    for (const folder of [attentionItemsDir(), attentionAnswersDir(), attentionClosedDir()]) {
+        try { fs.mkdirSync(folder, { recursive: true }); } catch { continue; }
+        add(folder, (name) => !name || !name.startsWith('.'));
     }
 }
 
@@ -960,6 +983,18 @@ async function onMessage(msg: Record<string, unknown>): Promise<void> {
                 return;
             }
             case 'dismissSuggested': await dismissSuggestion(String(msg.key ?? '')); return;
+            case 'attentionAction': {
+                const r = await performAttentionAction(String(msg.id ?? ''), String(msg.action ?? ''), ownWindowId);
+                if (r.ok) { void vscode.window.showInformationMessage(r.message); } else { void vscode.window.showWarningMessage(r.message); }
+                post();
+                return;
+            }
+            case 'attentionDismiss': {
+                const r = dismissAttentionItem(String(msg.id ?? ''), ownWindowId);
+                if (!r.ok && r.message) { void vscode.window.showWarningMessage(r.message); }
+                post();
+                return;
+            }
             case 'answerPrompt': {
                 const kind: AnswerPromptKind = msg.kind === 'details' ? 'details' : 'send';
                 const result = await queueAnswerPrompt(kind, typeof msg.key === 'string' ? msg.key : '', normalisePicks(msg.picks), typeof msg.userText === 'string' ? msg.userText : '');
@@ -1089,6 +1124,9 @@ export function initQaPanel(context: vscode.ExtensionContext): void {
         { dispose: () => setLiveAsksSource(undefined) },
         { dispose: () => { disposed = true; setHeldDecisionsSource(undefined); queueSubscription?.dispose(); } },
         { dispose: onAnswerStored((answer) => { showStoredAnswer(answer); }) },
+        // The Needs attention store: a new item of any source is an `attention` event of USER NOTIFICATIONS (once per
+        // machine) and refreshes the page.
+        watchAttentionStore((drafts) => emitNotifications(drafts), () => refreshQaPage()),
         { dispose: () => { panel?.dispose(); } },
     );
 }

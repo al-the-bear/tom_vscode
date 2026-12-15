@@ -1,0 +1,215 @@
+/**
+ * The Q&A editor's Needs attention tab (needattn1; handlers/qaAttention.ts wired in handlers/qaPanel-handler.ts), driven
+ * through the vscode stub in a sandbox of its own (HOME there, so the store is `<sandbox>/home/.tom/attention`).
+ *
+ *   QAT-1 the tab: the open items of every source (a script's file, an agent's post), newest first, whatever the quest
+ *         filter; each with its source, rendered text, action details and mode; the tab counts its new items, showing
+ *         it marks them read (the store's own marker), a newer item is new again; the page title names them from
+ *         another tab; USER NOTIFICATIONS' bar counts them (qaNewCounts)
+ *   QAT-2 the actions: `answer` records only; `run` opens a terminal with the command in its folder; `copy` copies;
+ *         `queueTodo` queues the todo `<quest>/<id>`; `sendPrompt` queues into the action's quest and run, by default
+ *         the item's source; each click is recorded in `answers/<id>.json` with who clicked; a `notify` item is closed
+ *         by its click, a `wait` item stays answered until its waiter closes it; a queue that refuses is a warning and
+ *         records nothing
+ *   QAT-3 Dismiss records `dismiss` and closes the item; a closed item's action is refused
+ *   QAT-4 a new item written by a script while the window runs: one `attention` event in the notification log (a
+ *         second window's notice adds none), and USER NOTIFICATIONS lists it
+ *   QAT-5 a queue item waiting on a tomAi_needsAttention item: its indicator opens the Needs attention tab
+ */
+
+import { describe, test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import * as fs from 'fs';
+import * as path from 'path';
+
+const EXT = path.resolve(__dirname, '..', '..', '..');
+const SANDBOX = fs.realpathSync(fs.mkdtempSync(path.join(EXT, '..', '..', '..', 'ztmp', 'vscode_extension_261215_needattn1_qa-')));
+const WS = path.join(SANDBOX, 'ws');
+const GS = path.join(SANDBOX, 'global-storage');
+const QUEST = 'q1';
+fs.mkdirSync(path.join(SANDBOX, '.tom'), { recursive: true });
+fs.writeFileSync(path.join(SANDBOX, '.tom', 'tom_root.yaml'), 'root: true\n');
+fs.mkdirSync(path.join(WS, '_ai', 'quests', QUEST), { recursive: true });
+fs.mkdirSync(path.join(WS, '.tom'), { recursive: true });
+fs.mkdirSync(GS, { recursive: true });
+process.env.HOME = path.join(SANDBOX, 'home');
+process.env.USERPROFILE = process.env.HOME;
+fs.mkdirSync(process.env.HOME, { recursive: true });
+
+import { installVscodeStub } from '../../tools/__tests__/_vscode-stub.js';
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Json = any;
+const infos: string[] = [];
+const warnings: string[] = [];
+const vs = installVscodeStub({
+    workspaceFolders: [WS],
+    methodOverrides: {
+        showInformationMessage: async (m: unknown) => { infos.push(String(m)); return undefined; },
+        showWarningMessage: async (m: unknown) => { warnings.push(String(m)); return undefined; },
+    },
+});
+const stub = vs.stub as Json;
+stub.workspace.workspaceFile = { fsPath: path.join(WS, `${QUEST}.code-workspace`), scheme: 'file' };
+
+import { setExtensionPath } from '../handler_shared.js';
+import { configureAnswersStore } from '../../services/userAnswersStore.js';
+import { configureNotificationLog, readNotificationEvents } from '../../services/notificationLog.js';
+import { initQaPanel, showAnswers } from '../qaPanel-handler.js';
+import { setAttentionActionTarget, type AttentionActionTarget } from '../qaAttention.js';
+import * as store from '../../services/attentionStore.js';
+import { noticeNewAttentionItems } from '../../services/attentionNotices.js';
+import { qaNewCounts } from '../../services/qaPageData.js';
+import { userNotificationRows } from '../../utils/userNotifications.js';
+import { showInteractionOfItem } from '../userInteractionPanel.js';
+import { runAsQueueItem, whileWaitingForUser } from '../../services/userWaits.js';
+import { registerLiveHostPorts } from '../hostPortsLive.js';
+registerLiveHostPorts();
+
+setExtensionPath(EXT);
+configureAnswersStore(GS, () => path.join(WS, '_ai'));
+const LOG = path.join(GS, 'notifications.jsonl');
+configureNotificationLog(LOG, { windowId: 'w-test', quest: () => QUEST, run: () => 'default', who: () => ({ kind: 'agent' }) } as never);
+const context = { subscriptions: [] as Array<{ dispose(): void }>, extensionPath: EXT, globalStorageUri: { fsPath: GS } };
+initQaPanel(context as never);
+after(() => {
+    setAttentionActionTarget(undefined);
+    for (const s of context.subscriptions) { s.dispose(); }
+    configureAnswersStore(undefined, undefined);
+    configureNotificationLog(undefined, undefined);
+    fs.rmSync(SANDBOX, { recursive: true, force: true });
+});
+
+const tick = (ms = 30): Promise<void> => new Promise((r) => setTimeout(r, ms));
+const panels = (): Json[] => stub.window.__webviewPanels as Json[];
+const page = (): Json => panels()[panels().length - 1];
+const lastState = (): Json => [...page().webview.__posted].reverse().find((m: Json) => m.type === 'state');
+const send = async (m: Json): Promise<void> => { page().webview.__receive(m); await tick(); };
+
+/** The test's target: what each action did. */
+const did: Json[] = [];
+let refuseQueue = false;
+const target: AttentionActionTarget = {
+    runInTerminal: (a) => { did.push(['run', a.command, a.cwd]); },
+    copy: async (t) => { did.push(['copy', t]); },
+    queuePrompt: async (quest, run, text) => { did.push(['prompt', quest, run, text]); return refuseQueue ? { ok: false, error: 'no window' } : { ok: true, where: `run ${run}` }; },
+    queueTodo: async (quest, id) => { did.push(['todo', quest, id]); return { ok: true, where: 'queue item 1' }; },
+    who: () => ({ window: 'w-test', host: 'mbp' }),
+    windowQuest: () => QUEST,
+};
+setAttentionActionTarget(target);
+
+/** A file as a script writes it, with no VS Code involved. */
+function scriptItem(id: string, created: string, extra: Record<string, unknown> = {}): void {
+    fs.mkdirSync(store.attentionItemsDir(), { recursive: true });
+    fs.writeFileSync(path.join(store.attentionItemsDir(), `${id}.json`), JSON.stringify({
+        version: 1, id, created, source: { host: 'bigbeast', quest: 'q9', run: 'ci', script: 'tom_ci', cwd: '/work' }, title: `Item ${id}`,
+        text: 'The **lock** is stale.', mode: 'notify', actions: [], ...extra,
+    }));
+}
+const row = (id: string): Json => (lastState().attention as Json[]).find((r) => r.id === id);
+
+describe('the Needs attention tab', () => {
+    test('QAT-1: the tab, its counter, the read marker', async () => {
+        assert.equal(store.attentionRoot(), path.join(SANDBOX, 'home', '.tom', 'attention'));
+        scriptItem('s1', '2026-12-15T09:00:00Z', { mode: 'wait', actions: [{ id: 'retry', label: 'Retry', kind: 'answer' }, { id: 'clear', label: 'Clear', kind: 'run', command: 'rm lock', cwd: '/work' }] });
+        const posted = store.postAttentionItem({ title: 'From an agent', source: { host: 'mbp', quest: QUEST, run: 'r1', script: 'tomAi_needsAttention' } }, new Date('2026-12-15T10:00:00Z'));
+        assert.ok(posted.ok);
+        showAnswers({ tab: 'questions' });
+        await send({ type: 'ready' });
+        const s = lastState();
+        assert.equal(s.counts.attention, 2, 'two new items');
+        assert.match(page().title, /2 new/);
+        assert.deepEqual(qaNewCounts([QUEST]).attention, 2, 'USER NOTIFICATIONS\' bar counts them');
+        assert.deepEqual(s.attention.map((r: Json) => r.title), ['From an agent', 'Item s1'], 'newest first, any quest');
+        const r = row('s1');
+        assert.deepEqual([r.mode, r.source.host, r.source.script, r.source.quest, r.isNew], ['wait', 'bigbeast', 'tom_ci', 'q9', true]);
+        assert.match(r.textHtml, /<strong>lock<\/strong>/);
+        assert.deepEqual(r.actions.map((a: Json) => [a.id, a.kind]), [['retry', 'answer'], ['clear', 'run']]);
+        assert.match(r.actions[1].detail, /Runs in a terminal of this window in \/work: rm lock/);
+        await send({ type: 'tab', tab: 'attention' });
+        assert.equal(lastState().tab, 'attention');
+        await send({ type: 'ready' });
+        assert.equal(lastState().counts.attention, 0, 'shown: read');
+        assert.equal(store.readAttentionSeen(), '2026-12-15T10:00:00.000Z');
+        scriptItem('s2', '2026-12-15T11:00:00Z');
+        await send({ type: 'tab', tab: 'questions' });
+        assert.equal(lastState().counts.attention, 1, 'a newer item is new');
+        assert.match(page().title, /1 new/);
+        await send({ type: 'search', query: 'agent' });
+        assert.deepEqual(lastState().attention.map((x: Json) => x.title), ['From an agent'], 'the search narrows it');
+        await send({ type: 'search', query: '' });
+    });
+
+    test('QAT-2: the actions', async () => {
+        const p = (id: string, mode: 'notify' | 'wait', actions: unknown[], source: Record<string, unknown> = { host: 'mbp', quest: 'q2', run: 'r2' }): string => {
+            const r = store.postAttentionItem({ id, title: id, mode, actions, source: source as never });
+            assert.ok(r.ok, JSON.stringify(r));
+            return id;
+        };
+        p('a-answer', 'wait', [{ id: 'go', label: 'Go on', kind: 'answer' }]);
+        p('a-run', 'notify', [{ id: 'x', label: 'Run', kind: 'run', command: 'make clean', cwd: '/w' }]);
+        p('a-copy', 'notify', [{ id: 'x', label: 'Copy', kind: 'copy', command: 'sudo reboot' }]);
+        p('a-todo', 'notify', [{ id: 'x', label: 'Queue', kind: 'queueTodo', todo: 'q3/t1' }]);
+        p('a-prompt', 'notify', [{ id: 'x', label: 'Ask', kind: 'sendPrompt', prompt: 'look at the lock' }]);
+        p('a-prompt2', 'notify', [{ id: 'x', label: 'Ask', kind: 'sendPrompt', prompt: 'p2', quest: 'q4', run: 'r4' }], { host: 'mbp' });
+        await send({ type: 'tab', tab: 'attention' });
+        for (const id of ['a-answer', 'a-run', 'a-copy', 'a-todo', 'a-prompt', 'a-prompt2']) {
+            await send({ type: 'attentionAction', id, action: id === 'a-answer' ? 'go' : 'x' });
+        }
+        assert.deepEqual(did, [
+            ['run', 'make clean', '/w'], ['copy', 'sudo reboot'], ['todo', 'q3', 't1'], ['prompt', 'q2', 'r2', 'look at the lock'], ['prompt', 'q4', 'r4', 'p2'],
+        ]);
+        for (const id of ['a-answer', 'a-run', 'a-copy', 'a-todo', 'a-prompt', 'a-prompt2']) {
+            const a = store.readAttentionAnswer(id)!;
+            assert.deepEqual([a.action, a.by], [id === 'a-answer' ? 'go' : 'x', { window: 'w-test', host: 'mbp' }], id);
+        }
+        assert.equal(store.readAttentionEntry('a-run')?.closed, true, 'a notify item is closed by its click');
+        assert.equal(store.readAttentionEntry('a-answer')?.closed, false, 'a wait item stays until its waiter closes it');
+        assert.deepEqual(row('a-answer').answered.label, 'Go on');
+        assert.equal(row('a-run'), undefined);
+        assert.ok(infos.some((m) => /Copied: sudo reboot/.test(m)));
+        // A queue that refuses: a warning, nothing recorded, the item stays open.
+        refuseQueue = true;
+        p('a-refused', 'notify', [{ id: 'x', label: 'Ask', kind: 'sendPrompt', prompt: 'p' }]);
+        await send({ type: 'attentionAction', id: 'a-refused', action: 'x' });
+        assert.ok(warnings.some((m) => /The prompt was not queued: no window/.test(m)));
+        assert.equal(store.readAttentionAnswer('a-refused'), undefined);
+        assert.equal(store.readAttentionEntry('a-refused')?.closed, false);
+        refuseQueue = false;
+    });
+
+    test('QAT-3: Dismiss', async () => {
+        await send({ type: 'attentionDismiss', id: 'a-refused' });
+        assert.equal(store.readAttentionAnswer('a-refused')?.action, 'dismiss');
+        assert.equal(store.readAttentionEntry('a-refused')?.closed, true);
+        assert.equal(row('a-refused'), undefined);
+        await send({ type: 'attentionAction', id: 'a-refused', action: 'x' });
+        assert.ok(warnings.some((m) => /no longer open/.test(m)));
+    });
+
+    test('QAT-4: a script\'s new item reaches USER NOTIFICATIONS once', async () => {
+        const before = readNotificationEvents(LOG).filter((e) => e.type === 'attention').length;
+        scriptItem('s-late', new Date().toISOString(), { title: 'The CI waits on a lock' });
+        for (let i = 0; i < 50 && readNotificationEvents(LOG).filter((e) => e.type === 'attention').length === before; i++) { await tick(40); }
+        const events = readNotificationEvents(LOG).filter((e) => e.type === 'attention');
+        const mine = events.filter((e) => e.user?.key === 's-late');
+        assert.equal(mine.length, 1, 'the watcher told it');
+        assert.equal(mine[0].user?.title, 'Needs attention: The CI waits on a lock');
+        assert.equal(noticeNewAttentionItems(() => assert.fail('a second window tells nothing')), 0);
+        const rows = userNotificationRows(readNotificationEvents(LOG), new Set());
+        assert.ok(rows.some((r) => r.type === 'attention' && r.key === 's-late'), 'USER NOTIFICATIONS lists it');
+    });
+
+    test('QAT-5: an item waiting on Needs attention opens the tab', async () => {
+        await send({ type: 'tab', tab: 'questions' });
+        let release!: () => void;
+        const waiting = runAsQueueItem('item-att', () => whileWaitingForUser('attention', () => new Promise<void>((r) => { release = r; })));
+        await tick();
+        assert.equal(showInteractionOfItem('item-att'), true);
+        await tick();
+        assert.equal(lastState().tab, 'attention');
+        release();
+        await waiting;
+    });
+});
