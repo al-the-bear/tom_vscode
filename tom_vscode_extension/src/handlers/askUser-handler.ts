@@ -62,9 +62,16 @@ async function answerFromPanel(pending: PendingAsk, msg: Record<string, unknown>
     AskUserRegistry.instance.submit(pending.requestId, answer, 'vscode');
 }
 
-/** Queue prompt `prompt` of ask `pending` after its turn: in the asking item's run and session. */
-async function liveQueuePrompt(pending: PendingAsk, prompt: AskPrompt): Promise<{ ok: true } | { ok: false; error: string }> {
+/**
+ * Queue prompt `prompt` of ask `pending` after its turn: in `target`, the run and session the user picked where he
+ * clicked (needattn2; no session: the run's default), else in the asking item's run and session.
+ */
+export async function liveQueuePrompt(pending: PendingAsk, prompt: AskPrompt, target?: { run: string; session?: string; newSession?: boolean }): Promise<{ ok: true; where?: string } | { ok: false; error: string }> {
     const queue = PromptQueueManager.instance;
+    if (target) {
+        await queue.enqueue({ originalText: prompt.text, run: target.run, ...(target.session ? { session: target.session } : {}) });
+        return { ok: true, where: `run ${target.run}, ${target.session ? `session ${target.session}` : 'its default session'}` };
+    }
     const asking = pending.queueItemId ? queue.items.find((i) => i.id === pending.queueItemId) : undefined;
     const session = asking?.session ?? pending.session;
     await queue.enqueue({ originalText: prompt.text, run: pending.run, ...(session ? { session } : {}) });

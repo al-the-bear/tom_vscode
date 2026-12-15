@@ -77,10 +77,14 @@ import { installVscodeStub } from '../../tools/__tests__/_vscode-stub.js';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Json = any;
 const warnings: Json[][] = [];
+const errors: Json[][] = [];
 let warningAnswer: string | undefined;
 const vs = installVscodeStub({
     workspaceFolders: [WS],
-    methodOverrides: { showWarningMessage: async (...args: unknown[]) => { warnings.push(args); return warningAnswer; } },
+    methodOverrides: {
+        showWarningMessage: async (...args: unknown[]) => { warnings.push(args); return warningAnswer; },
+        showErrorMessage: async (...args: unknown[]) => { errors.push(args); return undefined; },
+    },
 });
 const stub = vs.stub as Json;
 stub.workspace.workspaceFile = { fsPath: path.join(WS, `${QUEST}.code-workspace`), scheme: 'file' };
@@ -106,6 +110,7 @@ import { processResetJournalEntry } from '../../utils/processReset.js';
 import { qaNewCounts, readQaDismissals, setHeldDecisionsSource, setLiveAsksSource } from '../../services/qaPageData.js';
 import { configureWindowRequests, publishInteractions, takeWindowRequests } from '../../services/windowRequests.js';
 import { registerLiveHostPorts } from '../hostPortsLive.js';
+import { userInteractions } from '../../services/userInteractions.js';
 // The live services and tools reach the handlers through their ports (services/hostPorts.ts, tools/toolPorts.ts).
 registerLiveHostPorts();
 
@@ -489,15 +494,20 @@ describe('the Q&A page', () => {
         const sel = lastState().selected;
         assert.equal(sel.id, r.id);
         assert.deepEqual(sel.blocks.map((b: Json) => [b.id, b.letter, b.answeredBy, b.options.map((o: Json) => o.letter)]), [['ND-akya-1', 'b', 'night mode, agent', ['a', 'b']]]);
-        const queued: Array<[string, string, string]> = [];
+        const queued: Array<[string, string, string, string | undefined]> = [];
         const bodies: Record<string, string> = {};
+        // needattn2: each button asks run and session first, the answer's run preselected; the pick is where it goes.
+        const asked: Array<[string, string, string]> = [];
+        let pickAnswer: { run: string; session?: string } | undefined;
         setAnswerPromptTarget({
-            queue: async (quest, run, text) => { queued.push([quest, run, text]); return { ok: true, where: `run ${run}` }; },
+            where: async (quest, run, title) => { asked.push([quest, run, title]); return pickAnswer ?? { run }; },
+            queue: async (quest, choice, text) => { queued.push([quest, choice.run, text, choice.session]); return { ok: true, where: `run ${choice.run}` }; },
             template: (id) => bodies[id],
         });
         try {
             await send({ type: 'answerPrompt', kind: 'send', key: sel.key, picks: { 'ND-akya-1': { letter: 'a', text: 'renames are rare' } }, userText: 'go' });
             assert.equal(queued.length, 1);
+            assert.deepEqual(asked[0], [QUEST, 'default', 'Send prompt'], 'asked first, the answer\'s run preselected');
             const [quest, run, text] = queued[0];
             assert.equal(quest, QUEST);
             assert.equal(run, 'default', 'the answer\'s run');
@@ -506,8 +516,11 @@ describe('the Q&A page', () => {
             assert.match(text, /## My words\n\ngo\n/);
             // The store's template wins.
             bodies['answer-more-details'] = 'More on ${answerTitle} (${answerId}) in ${quest}';
+            pickAnswer = { run: 'r3', session: 'helper@r3' };
             await send({ type: 'answerPrompt', kind: 'details', key: sel.key, picks: {}, userText: '' });
             assert.equal(queued[1][2], `More on Night decision: cache (${r.id}) in \${quest}`);
+            assert.deepEqual([asked[1][2], queued[1][1], queued[1][3]], ['Give me more details', 'r3', 'helper@r3'], 'queued where picked');
+            pickAnswer = undefined;
             // An answer known only from another quest's journal (given on another host): queued into that quest's run.
             appendQaBlocks(path.join(WS, '_ai', 'quests', 'q2'), 'q2', 'otherhost', [{ id: 'g-x9', kind: 'answerGiven', time: new Date().toISOString(), host: 'otherhost', run: 'r7', tool: 'tomAi_answerUser', title: 'Elsewhere', answerId: 'ans-x9', answer: NIGHT }]);
             await send({ type: 'filter', filter: { scope: 'selected', selected: ['q2'] } });
@@ -517,6 +530,15 @@ describe('the Q&A page', () => {
             await send({ type: 'answerPrompt', kind: 'send', key: other.key, picks: {}, userText: '' });
             assert.deepEqual(queued[2].slice(0, 2), ['q2', 'r7']);
             assert.match(queued[2][2], /- ND-akya-1 \(cache key\): \(b\) — kept, as you answered/);
+            assert.deepEqual(asked[2].slice(0, 2), ['q2', 'r7'], 'the other quest\'s runs, its run preselected');
+            // Cancelled at the pick: nothing queued, no error shown.
+            const errorsBefore = errors.length;
+            setAnswerPromptTarget({ where: async () => undefined, queue: async () => assert.fail('nothing is queued'), template: () => undefined });
+            await send({ type: 'answerPrompt', kind: 'send', key: other.key, picks: {}, userText: '' });
+            assert.equal(errors.length, errorsBefore, 'a cancelled pick is no error');
+            const cancelled = await queueAnswerPrompt('send', other.key, {}, '');
+            assert.deepEqual(cancelled, { ok: false, error: 'cancelled', cancelled: true });
+            setAnswerPromptTarget({ where: async (_q, run) => ({ run }), queue: async (quest, choice, text) => { queued.push([quest, choice.run, text, choice.session]); return { ok: true, where: 'x' }; }, template: () => undefined });
             // Gone from the list: nothing queued.
             const gone = await queueAnswerPrompt('send', 'q9|nothing', {}, '');
             assert.deepEqual(gone, { ok: false, error: 'this answer is no longer listed.' });
@@ -794,6 +816,51 @@ describe('the Q&A page', () => {
             warningAnswer = undefined;
             await send({ type: 'filter', filter: { scope: 'current', selected: [] } });
             await send({ type: 'tab', tab: 'questions' });
+        }
+    });
+
+    test('QAPA-16: a suggested prompt\'s Send… and an ask\'s prompt button ask the run and session (needattn2)', async () => {
+        const asked: Json[] = [];
+        const queued: Json[] = [];
+        let pickAnswer: Json = { run: 'r6', session: 'side@r6' };
+        setAnswerPromptTarget({
+            where: async (quest, run, title) => { asked.push([quest, run, title]); return pickAnswer; },
+            queue: async (quest, choice, text) => { queued.push([quest, choice, text]); return { ok: true, where: `run ${choice.run}` }; },
+            template: () => undefined,
+        });
+        try {
+            const r = await answer({ title: 'With a prompt', answer: 'Done.', suggestedPrompts: [{ label: 'Next step', text: 'Do the next step.' }] });
+            assert.equal(r.ok, true, JSON.stringify(r));
+            await send({ type: 'sendSuggestedPrompt', id: r.id, index: 0 });
+            assert.deepEqual(asked[0], [QUEST, 'default', 'Send the suggested prompt "Next step"'], 'the answer\'s quest and run preselected');
+            assert.deepEqual(queued[0], [QUEST, { run: 'r6', session: 'side@r6' }, 'Do the next step.']);
+            // Cancelled: nothing queued.
+            pickAnswer = undefined;
+            await send({ type: 'sendSuggestedPrompt', id: r.id, index: 0 });
+            assert.equal(queued.length, 1);
+            // The suggested prompts show Send… beside Copy.
+            await send({ type: 'tab', tab: 'answers' });
+            await send({ type: 'select', key: r.id });
+            assert.deepEqual(lastState().selected.prompts, [{ label: 'Next step', text: 'Do the next step.' }]);
+            // An ask's prompt button (a card of this window): asked here, the pick carried to the ask as promptTarget.
+            const got: Json[] = [];
+            const close = userInteractions.add({
+                id: 'ask-p1', kind: 'question', run: 'r2', createdAt: Date.now(), title: 'Go on?',
+                data: { requestId: 'ask-p1', questions: ['Go on?'], prompts: [{ label: 'Then review', text: 'Review it.' }] },
+                respond: (m: Json) => { got.push(m); },
+            } as never);
+            pickAnswer = { run: 'r2', session: 'rev@r2', newSession: true };
+            await send({ type: 'answers', requestId: 'ask-p1', answers: [], text: 'yes', promptIndex: 0 });
+            assert.deepEqual(asked[asked.length - 1], [QUEST, 'r2', 'Answer and queue "Then review"'], 'the ask\'s run preselected');
+            assert.deepEqual(got[0].promptTarget, { run: 'r2', session: 'rev@r2', newSession: true });
+            pickAnswer = undefined;
+            await send({ type: 'answers', requestId: 'ask-p1', answers: [], text: 'yes', promptIndex: 0 });
+            assert.equal(got.length, 1, 'cancelled at the pick: the ask is not answered');
+            await send({ type: 'answers', requestId: 'ask-p1', answers: [], text: 'no prompt' });
+            assert.equal(got[1].promptTarget, undefined, 'an answer without a prompt is not asked about');
+            close();
+        } finally {
+            setAnswerPromptTarget(undefined);
         }
     });
 });

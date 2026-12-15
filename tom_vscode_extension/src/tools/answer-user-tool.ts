@@ -207,7 +207,7 @@ export const ANSWER_USER_TOOL: SharedToolDefinition<AnswerUserInput> = {
             replaces: { type: 'string', description: 'The id of an earlier answer this one replaces (the `id` that call answered, which a Give me more details prompt names).' },
             suggestedPrompts: {
                 type: 'array',
-                description: 'Prompts to continue with; copied to the clipboard on a click, never queued by themselves.',
+                description: 'Prompts to continue with; the user queues one where he picks (run and session) or copies it — never queued by themselves.',
                 items: { type: 'object', required: ['text'], properties: { label: { type: 'string' }, text: { type: 'string' } } },
             },
             suggestedTodos: {

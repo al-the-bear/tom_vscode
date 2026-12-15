@@ -64,7 +64,7 @@ An action is `{id, label, kind, ...}`. Its `id` follows the same rule as an item
 | `run` | `command` (required), `cwd`, `shell` | Runs `command` in a new VS Code terminal of this machine, in `cwd`, with `shell` as the terminal's shell when given. |
 | `copy` | `command` (required) | Copies `command` to the clipboard. Use it for a command that needs `sudo` or another host: the user runs it where it belongs. |
 | `queueTodo` | `todo` (required, `<quest>/<todo id>`) | Queues the todo as a TODO item: into this window's queue for its own quest, else into the other quest's window inbox. |
-| `sendPrompt` | `prompt` (required), `quest`, `run` | Queues `prompt` into `quest` and `run`. The defaults are the item's `source.quest` and `source.run`, else the window's quest and `default`. |
+| `sendPrompt` | `prompt` (required), `quest`, `run` | Asks the run and the session of `quest`, `run` preselected, and queues `prompt` there. The defaults are the item's `source.quest` and `source.run`, else the window's quest and `default`. Cancelled, nothing is queued or recorded. |
 
 Every action that succeeds writes the answer, so a waiting program learns which action was taken. An action that fails — a queue that refuses — records nothing, and the item stays open. A `notify` item is then closed by the window. A `wait` item stays open, shown as answered, until the program that waits for it closes it.
 

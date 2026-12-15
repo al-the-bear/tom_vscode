@@ -29,7 +29,8 @@
  *   QD-7 an answer's question blocks: each option a button (the agent's marked, the recommended starred), the
  *        agent's answer, a text field; a click picks an option (again: unpicks it), the picks and the typed words
  *        survive a refresh; Send prompt and Give me more details on every answer (blocks or not) post `answerPrompt`
- *        with the kind, the key, the picks and the words; the suggested prompts stand beside them as buttons
+ *        with the kind, the key, the picks and the words (the host asks run and session, needattn2); the suggested
+ *        prompts stand beside them as buttons posting `sendSuggestedPrompt`, and in their own section Send… and Copy
  */
 
 import test, { describe } from 'node:test';
@@ -235,6 +236,10 @@ describe('the Q&A page', () => {
         assert.equal(prompt.querySelector('pre').textContent, 'Do the <next> step');
         prompt.querySelector('[data-action="copyPrompt"]').click();
         assert.deepEqual(posted.pop(), { type: 'copyPrompt', id: 'a2', index: 0 });
+        // needattn2: Send… queues it — the host asks run and session.
+        assert.match(prompt.querySelector('[data-action="sendSuggestedPrompt"]').title, /asks the run and the session/);
+        prompt.querySelector('[data-action="sendSuggestedPrompt"]').click();
+        assert.deepEqual(posted.pop(), { type: 'sendSuggestedPrompt', id: 'a2', index: 0 });
         detail.querySelector('[data-action="markUnread"]').click();
         assert.deepEqual(posted.pop(), { type: 'markUnread', id: 'a2' });
         detail.querySelector('[data-action="delete"]').click();
@@ -295,13 +300,15 @@ describe('the Q&A page', () => {
         assert.equal(doc.querySelector('#detail textarea[data-user-text]').value, 'and explain the hash cost');
         // The two standard buttons, and the suggested prompt beside them.
         const actions = [...doc.querySelectorAll('#detail .answer-actions button')] as Json[];
-        assert.deepEqual(actions.map((b) => b.textContent), ['Send prompt', 'Give me more details', 'Next']);
+        assert.deepEqual(actions.map((b) => b.textContent), ['Send prompt', 'Give me more details', 'Next…']);
+        assert.match(actions[0].title, /asks the run and the session/);
+        assert.match(actions[1].title, /asks the run and the session/);
         actions[0].click();
         assert.deepEqual(posted.pop(), { type: 'answerPrompt', kind: 'send', key: 'q1|g-2', picks: { 'ND-1': { letter: 'a', text: 'renames are rare' }, 'Q-2': {} }, userText: 'and explain the hash cost' });
         actions[1].click();
         assert.equal(posted.pop().kind, 'details');
         actions[2].click();
-        assert.deepEqual(posted.pop(), { type: 'copyPrompt', id: 'a2', index: 0 });
+        assert.deepEqual(posted.pop(), { type: 'sendSuggestedPrompt', id: 'a2', index: 0 }, 'a suggested prompt beside them sends (asking where)');
         // An answer without blocks still has both buttons and the words field.
         send({ ...BASE, selected: { key: 'q1|g-8', kind: 'answerGiven', title: 'Plain', time: '2026-11-19T10:00:00Z', host: 'mbp', quest: 'q1', answerHtml: '<p>a</p>', blocks: [] } });
         assert.equal(doc.querySelector('#detail .qblock'), null);

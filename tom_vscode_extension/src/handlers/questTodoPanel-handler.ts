@@ -57,10 +57,11 @@ import { listRoleNames } from '../utils/roleNames';
 import { applyAspectChoice, aspectPickerState, liveAspectChoiceWriters } from '../services/aspectPickerState';
 import { handleAspectPickerMessage } from './aspectPickerMessages';
 import { storedQueueTarget, storedSendTarget, TODO_PANEL_FRESH_KEY, TODO_PANEL_QUEUE_NEXT_KEY, todoPanelDoneNotificationKey, todoPanelDoneNotificationOn, todoPanelLastQueueTargetKey, todoPanelLastSendTargetKey, todoPanelQueuePosition, storedQueuePlace } from '../utils/todoPanelRunSession';
-import { busySessionsOfEntries, defaultTargetQuest, questPickItems, queueTargetSentence, runPickItems, runSessionCandidates, sendSessionPickItems, sessionPickItems, type TodoPickItem, type TodoQueuePosition, type TodoQueueTarget, type TodoRunChoice, type TodoSendTarget } from '../utils/todoQueueTarget';
-import { runQueueSession, runSessionName } from '../utils/runSessions';
-import { isAnthropicSendInFlight } from './sendToChatState.js';
-import type { RunActivityEntry } from '../utils/runActivity';
+import { defaultTargetQuest, questPickItems, queueTargetSentence, runSessionCandidates, sendSessionPickItems, type TodoQueuePosition, type TodoQueueTarget, type TodoSendTarget } from '../utils/todoQueueTarget';
+import {
+    busySessionTest as _busyTest, pickQueueTargetItem as _pickTargetItem, pickRunAndSession, sessionNamesOf as _sessionNamesOf, setQueueTargetPickForTests,
+    windowRuns as _windowRuns, type QueueTargetPick,
+} from './queueTargetPicker';
 import type { InboxItem } from '../utils/questInbox';
 import { todoDoneNotificationTemplate } from '../utils/todoDoneNotification';
 import { queuedByOfItem, type QueuedBy } from '../utils/queuedBy';
@@ -307,131 +308,15 @@ export function setQuestTodoContext(ctx: vscode.ExtensionContext): void {
 /** The views showing the Done notification toggle (every todo panel; one setting per quest). */
 const _doneNotificationViews = new Set<vscode.Webview>();
 
-/** The window's runs and its own run; `default` alone without a process store. */
-function _windowRuns(): { runs: string[]; windowRun: string } {
-    try {
-        // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const store = (require('../managers/processStateStore.js') as typeof import('../managers/processStateStore')).ProcessStateStore.instance;
-        if (store) { return { runs: store.runs().map((r) => r.run), windowRun: store.currentRun }; }
-    } catch { /* no process store */ }
-    return { runs: ['default'], windowRun: 'default' };
-}
-
-/** How a pick of the flow is shown: a QuickPick with the active item preselected. A test may stand in. */
-type TodoTargetPick = <T>(items: TodoPickItem<T>[], title: string, placeholder: string) => Promise<T | undefined>;
-
-let _pickTargetItem: TodoTargetPick = <T>(items: TodoPickItem<T>[], title: string, placeholder: string): Promise<T | undefined> => {
-    type Item = vscode.QuickPickItem & { value?: T };
-    const qp = vscode.window.createQuickPick<Item>();
-    qp.title = title;
-    qp.placeholder = placeholder;
-    const qpItems: Item[] = items.map((i) => (i.separator
-        ? { label: i.label, kind: vscode.QuickPickItemKind.Separator }
-        : { label: i.label, description: i.description, detail: i.detail, value: i.value }));
-    qp.items = qpItems;
-    const active = items.findIndex((i) => i.active);
-    if (active >= 0) { qp.activeItems = [qpItems[active]]; }
-    return new Promise((resolve) => {
-        let accepted = false;
-        qp.onDidAccept(() => {
-            const chosen = qp.selectedItems[0] ?? qp.activeItems[0];
-            accepted = true;
-            qp.hide();
-            resolve(chosen?.value);
-        });
-        qp.onDidHide(() => { qp.dispose(); if (!accepted) { resolve(undefined); } });
-        qp.show();
-    });
-};
-
-/** Test seam: how a pick of the flow is answered. */
-export function __setTodoTargetPickForTests(fn: TodoTargetPick): void { // eslint-disable-line @typescript-eslint/naming-convention -- a test seam
-    _pickTargetItem = fn;
+/** Test seam: how a pick of the flow is answered (the shared queue-target picker's, handlers/queueTargetPicker.ts). */
+export function __setTodoTargetPickForTests(fn: QueueTargetPick): void { // eslint-disable-line @typescript-eslint/naming-convention -- a test seam
+    setQueueTargetPickForTests(fn);
 }
 
 /** The quests with an open window on this machine, this window's first. */
 function _openQuestsNow(): string[] {
     const own = _windowQuest();
     return [...new Set([...(own ? [own] : []), ..._openWindowQuests()])];
-}
-
-/** A quest's runs with their states, from its windows' run lists (vscimpb123); this window's from its process store too. */
-function _runChoicesOf(quest: string): TodoRunChoice[] {
-    const byRun = new Map<string, TodoRunChoice>();
-    try {
-        // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const ws = require('../services/windowState.js') as typeof import('../services/windowState');
-        // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const hb = require('../utils/windowHeartbeat.js') as typeof import('../utils/windowHeartbeat');
-        const now = Date.now();
-        for (const state of ws.loadAllWindowStates()) {
-            if (state.activeQuest !== quest || !hb.isWindowAlive(state, now)) { continue; }
-            for (const r of ((state as unknown as { runs?: RunActivityEntry[] }).runs ?? [])) {
-                if (!byRun.has(r.run)) { byRun.set(r.run, { run: r.run, state: r.state, detail: r.detail, pending: r.pending }); }
-            }
-        }
-    } catch { /* no window states */ }
-    if (quest === _windowQuest()) {
-        const { runs, windowRun } = _windowRuns();
-        for (const run of runs) { if (!byRun.has(run)) { byRun.set(run, { run }); } }
-        const current = byRun.get(windowRun);
-        if (current) { current.current = true; }
-    }
-    if (!byRun.has('default')) { byRun.set('default', { run: 'default' }); }
-    return [...byRun.values()];
-}
-
-/** The quest's session names (its sessions folder). */
-function _sessionNamesOf(quest: string): string[] {
-    try {
-        // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const { TwoTierMemoryService } = require('../services/memory-service.js') as typeof import('../services/memory-service');
-        // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const { listSessions } = require('../services/agentSdkSessionStore.js') as typeof import('../services/agentSdkSessionStore');
-        return listSessions(TwoTierMemoryService.instance.agentSdkSessionsFolder(quest)).map((r) => r.name);
-    } catch {
-        return [];
-    }
-}
-
-/** A quest name as a literal inside a regular expression. */
-function _regexLiteral(text: string): string {
-    return text.split('').map((c) => ('.*+?^${}()|[]\\'.includes(c) ? `\\${c}` : c)).join('');
-}
-
-/**
- * Whether a session of `quest` is busy: in this window's quest, a queue item or a chat send runs in it
- * (vscimpb135's per-session slot); in another quest, its queue entries on disk say an item sends in it.
- */
-function _busyTest(quest: string): (session: string) => boolean {
-    if (quest === _windowQuest()) {
-        let holder: ((s: string) => boolean) = () => false;
-        try {
-            // eslint-disable-next-line @typescript-eslint/no-require-imports
-            const qm = (require('../managers/promptQueueManager.js') as typeof import('../managers/promptQueueManager')).PromptQueueManager.instance;
-            if (typeof qm.sessionHolder === 'function') { holder = (s) => !!qm.sessionHolder(s); }
-        } catch { /* no queue */ }
-        return (s) => isAnthropicSendInFlight(s) || holder(s);
-    }
-    const entries: Array<{ status?: string; session?: string; run?: string }> = [];
-    try {
-        // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const store = require('../storage/queueFileStorage.js') as typeof import('../storage/queueFileStorage');
-        const folder = store.getQueueFolder();
-        if (folder && fs.existsSync(folder)) {
-            const pattern = new RegExp(`_${_regexLiteral(quest)}\\.[a-z]+\\.entry\\.queue\\.yaml$`);
-            for (const f of fs.readdirSync(folder)) {
-                if (!pattern.test(f)) { continue; }
-                const entry = store.readEntry(path.join(folder, f));
-                const meta = entry?.doc.meta as unknown as Record<string, unknown> | undefined;
-                if (!entry || (meta?.quest && meta.quest !== quest)) { continue; }
-                const main = (entry.doc['prompt-queue'] as unknown as Array<Record<string, unknown>>).find((p) => p.type === 'main') ?? {};
-                entries.push({ status: String(meta?.status ?? ''), session: typeof main.session === 'string' ? main.session : undefined, run: typeof main.run === 'string' ? main.run : undefined });
-            }
-        }
-    } catch { /* no queue folder */ }
-    const busy = busySessionsOfEntries(entries);
-    return (s) => busy.has(s);
 }
 
 /**
@@ -503,15 +388,6 @@ async function _sendTodoInTarget<T>(target: TodoSendTarget, send: (session: stri
     try { return await send(made.session); } finally { _discardFreshSession(made.session); }
 }
 
-/** This window's run's default session (its queue settings), for the session pick's "Run default" label. */
-function _runQueueDefaultSession(run: string): string | undefined {
-    try {
-        // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const { PromptQueueManager } = require('../managers/promptQueueManager.js') as typeof import('../managers/promptQueueManager');
-        return runQueueSession(PromptQueueManager.instance.runQueueSettings(run).defaultAgentSdkSession, run);
-    } catch { return undefined; }
-}
-
 async function pickTodoQueueTarget(instance: string, todoQuest: string | undefined, what: string): Promise<TodoQueueTarget | undefined> {
     const windowQuest = _windowQuest();
     if (_queueToDefaultTarget) { return defaultTodoQueueTarget(todoQuest, windowQuest, _todoQueuePosition()); }
@@ -532,27 +408,12 @@ async function pickTodoQueueTarget(instance: string, todoQuest: string | undefin
     } else {
         const quest = q.quest;
         const lastHere = last && last.quest === quest ? last : undefined;
-        const run = await _pickTargetItem(runPickItems(_runChoicesOf(quest), lastHere?.run), `${title} — 2/3 run of ${quest}`, 'The process run whose queue gets it');
-        if (!run) { return undefined; }
-        const busy = _busyTest(quest);
-        const free = runSessionCandidates(_sessionNamesOf(quest), run, quest === windowQuest).filter((s) => !busy(s));
-        const lastSession = lastHere && lastHere.run === run ? lastHere : undefined;
-        const s = await _pickTargetItem(sessionPickItems(free, run, lastSession, quest === windowQuest ? _runQueueDefaultSession(run) : undefined), `${title} — 3/3 session in run ${run}`, 'A free session: no item sends in it and no chat send runs in it');
-        if (!s) { return undefined; }
-        let session: string | undefined;
-        let newSession = false;
-        if ('newSession' in s) {
-            const name = await vscode.window.showInputBox({
-                title: `${title}: a new session in run ${run}`,
-                prompt: 'Its name: letters, digits, "_" and "-", starting with a letter or digit. It is made when the item is sent.',
-                validateInput: (v) => (/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(v.trim()) ? undefined : 'Letters, digits, "_" and "-", starting with a letter or digit.'),
-            });
-            if (!name) { return undefined; }
-            session = runSessionName(name.trim(), run);
-            newSession = true;
-        } else {
-            session = s.session;
-        }
+        const lastSession = lastHere ? { run: lastHere.run, ...(lastHere.session ? { session: lastHere.session } : {}), ...(lastHere.newSession ? { newSession: true } : {}) } : undefined;
+        const picked = await pickRunAndSession(quest, { title, steps: ['2/3', '3/3'], preselect: lastSession });
+        if (!picked) { return undefined; }
+        const { run } = picked;
+        const session = picked.session;
+        const newSession = picked.newSession === true;
         const position = _todoQueuePosition();
         target = { quest, run, ...(session ? { session } : {}), ...(newSession ? { newSession: true } : {}), position };
     }

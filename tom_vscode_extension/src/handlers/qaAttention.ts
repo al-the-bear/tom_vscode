@@ -11,8 +11,9 @@
  * - `copy` — its command goes to the clipboard;
  * - `queueTodo` — the todo `<quest>/<id>` is queued as a TODO item: this window's queue for its quest, the other
  *   quest's window inbox otherwise;
- * - `sendPrompt` — the prompt is queued into the action's quest and run (default the item's source, else this
- *   window's quest and `default`).
+ * - `sendPrompt` — the prompt is queued where the user picks (needattn2): the run and session of the action's quest
+ *   (default the item's source, else this window's quest), the action's run — else the source's, else `default` —
+ *   preselected; cancelled, nothing is queued or recorded.
  * A `notify` item is closed by its click; a `wait` item stays (answered) until the script or call waiting for it closes
  * it, or the user dismisses it. **Dismiss** records `dismiss` and closes the item.
  */
@@ -24,12 +25,15 @@ import {
     type AttentionAction, type AttentionEntry,
 } from '../services/attentionStore';
 import { renderQuestLogMarkdown } from '../utils/questLogMarkdown';
+import type { RunSessionChoice } from './queueTargetPicker';
 
 /** What the actions do in the window: the terminal, the clipboard, the queues; who clicked. */
 export interface AttentionActionTarget {
     runInTerminal(action: AttentionAction): void;
     copy(text: string): Promise<void>;
-    queuePrompt(quest: string, run: string, text: string): Promise<{ ok: true; where: string } | { ok: false; error: string }>;
+    /** Ask where a prompt goes in `quest` (`run` preselected); undefined when the user cancels. */
+    where(quest: string, run: string, title: string): Promise<RunSessionChoice | undefined>;
+    queuePrompt(quest: string, choice: RunSessionChoice, text: string): Promise<{ ok: true; where: string } | { ok: false; error: string }>;
     queueTodo(quest: string, id: string): Promise<{ ok: true; where: string } | { ok: false; error: string }>;
     who(): { window: string; host: string };
     /** The window's quest (`sendPrompt` without one of its own and from no quest). */
@@ -110,9 +114,13 @@ export function liveAttentionActionTarget(windowId: () => string): AttentionActi
             terminal.sendText(action.command ?? '');
         },
         copy: async (text) => { await vscode.env.clipboard.writeText(text); },
-        queuePrompt: (quest, run, text) => {
+        where: (quest, run, title) => {
+            const { pickRunAndSession } = require('./queueTargetPicker') as typeof import('./queueTargetPicker');
+            return pickRunAndSession(quest, { title, preselect: { run } });
+        },
+        queuePrompt: (quest, choice, text) => {
             const { liveAnswerPromptTarget } = require('./qaPanel-handler') as typeof import('./qaPanel-handler');
-            return liveAnswerPromptTarget.queue(quest, run, text);
+            return liveAnswerPromptTarget.queue(quest, choice, text);
         },
         queueTodo: async (quest, id) => {
             if (quest === workspaceQuest()) {
@@ -152,7 +160,7 @@ function currentTarget(windowId: () => string): AttentionActionTarget {
 }
 
 /** Run action `actionId` of item `id` and record it; answers what happened, for a message. */
-export async function performAttentionAction(id: string, actionId: string, windowId: () => string): Promise<{ ok: boolean; message: string }> {
+export async function performAttentionAction(id: string, actionId: string, windowId: () => string): Promise<{ ok: boolean; message: string; cancelled?: true }> {
     const entry = readAttentionEntry(id);
     if (!entry || entry.closed) { return { ok: false, message: 'This item is no longer open.' }; }
     const action = entry.item.actions.find((a) => a.id === actionId);
@@ -178,7 +186,9 @@ export async function performAttentionAction(id: string, actionId: string, windo
         case 'sendPrompt': {
             const quest = action.quest ?? entry.item.source.quest ?? t.windowQuest() ?? '';
             const run = action.run ?? entry.item.source.run ?? 'default';
-            const r = await t.queuePrompt(quest, run, action.prompt ?? '');
+            const choice = await t.where(quest, run, `Send prompt: ${action.label}`);
+            if (!choice) { return { ok: false, cancelled: true, message: 'Not sent: no run and session picked.' }; }
+            const r = await t.queuePrompt(quest, choice, action.prompt ?? '');
             if (!r.ok) { return { ok: false, message: `The prompt was not queued: ${r.error}` }; }
             message = `Prompt queued: ${r.where}.`;
             break;

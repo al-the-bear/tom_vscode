@@ -83,6 +83,7 @@ import { answersDir, onAnswerStored, qaDismissalsFile } from '../services/userAn
 import { emitNotifications, type NotificationDraft } from '../services/notificationLog';
 import { dismissSuggestedTodo, listSuggestedTodos, markSuggestionAdded, type SuggestedTodoEntry } from '../managers/suggestedTodoStore';
 import { addTodoWithPickers, type AddTodoResult } from './todoAddFlow';
+import { pickRunAndSession, runSessionText, type RunSessionChoice } from './queueTargetPicker';
 import { attentionNewCount, attentionRows, dismissAttentionItem, markAttentionRowsShown, performAttentionAction } from './qaAttention';
 import { attentionAnswersDir, attentionClosedDir, attentionItemsDir } from '../services/attentionStore';
 import { watchAttentionStore } from '../services/attentionNotices';
@@ -719,25 +720,36 @@ function heldDecisionKeys(): string[] {
     }
 }
 
-/** Where the Q&A page's Send prompt and Give me more details go: queued, and the template's body by id. */
+/**
+ * Where the Q&A page's send-prompt buttons go (needattn2): asked first — run and session in the target quest, its run
+ * preselected (handlers/queueTargetPicker.ts) —, then queued there; and the template's body by id.
+ */
 export interface AnswerPromptTarget {
-    /** Queue `text` into run `run` of quest `quest`; where it went, or why not. */
-    queue(quest: string, run: string, text: string): Promise<{ ok: true; where: string } | { ok: false; error: string }>;
+    /** Ask where a prompt goes in `quest` (`run` preselected); undefined when the user cancels. */
+    where(quest: string, run: string, title: string): Promise<RunSessionChoice | undefined>;
+    /** Queue `text` into `choice` (run and session) of quest `quest`; where it went, or why not. */
+    queue(quest: string, choice: RunSessionChoice, text: string): Promise<{ ok: true; where: string } | { ok: false; error: string }>;
     /** The template's body in the store, undefined when it is not there (the built-in one applies). */
     template(id: string): string | undefined;
 }
 
 /** This window's queue for its own quest; the other quest's window inbox otherwise (tomAi_sendItemToQuest's delivery). */
 export const liveAnswerPromptTarget: AnswerPromptTarget = {
-    queue: async (quest, run, text) => {
+    where: (quest, run, title) => pickRunAndSession(quest || WsPaths.getWorkspaceQuestId(), { title, preselect: { run } }),
+    queue: async (quest, choice, text) => {
         const own = WsPaths.getWorkspaceQuestId();
+        const { run } = choice;
         if (!quest || quest === own) {
-            const item = await PromptQueueManager.instance.enqueue({ originalText: text, run });
-            return { ok: true, where: `queue item ${item.id} in run ${run} of this window` };
+            const item = await PromptQueueManager.instance.enqueue({ originalText: text, run, ...(choice.session ? { session: choice.session } : {}) });
+            return { ok: true, where: `queue item ${item.id} in ${runSessionText(choice)} of this window` };
         }
-        const answer = JSON.parse(await sendItemToQuestImpl(liveQuestSendAccess, { quest, text, run })) as { ok?: boolean; error?: string; targetRunning?: boolean };
+        const answer = JSON.parse(await sendItemToQuestImpl(liveQuestSendAccess, {
+            quest, text, run,
+            ...(choice.session && !choice.newSession ? { session: choice.session } : {}),
+            ...(choice.session && choice.newSession ? { newSession: { name: choice.session } } : {}),
+        } as never)) as { ok?: boolean; error?: string; targetRunning?: boolean };
         if (!answer.ok) { return { ok: false, error: answer.error ?? `quest ${quest} did not take it` }; }
-        return { ok: true, where: `the inbox of quest ${quest}, run ${run}${answer.targetRunning ? '' : ' (its window is not open: it waits there)'}` };
+        return { ok: true, where: `the inbox of quest ${quest}, ${runSessionText(choice)}${answer.targetRunning ? '' : ' (its window is not open: it waits there)'}` };
     },
     template: (id) => resolveTemplateString(id),
 };
@@ -783,20 +795,37 @@ function answerSourceOf(key: string): AnswerPromptSource | undefined {
 /**
  * Send prompt (`send`) or Give me more details (`details`) of the answer
  * `key`: its template filled with the answer, the picks and the user's words,
- * queued into the answer's run.
+ * queued where the user picks — run and session of the answer's quest, the
+ * answer's run preselected (needattn2). `cancelled` when he cancels the pick.
  */
 export async function queueAnswerPrompt(
     kind: AnswerPromptKind,
     key: string,
     picks: Record<string, { letter?: string; text?: string }>,
     userText: string,
-): Promise<{ ok: true; where: string; text: string } | { ok: false; error: string }> {
+): Promise<{ ok: true; where: string; text: string } | { ok: false; error: string; cancelled?: true }> {
     const source = answerSourceOf(key);
     if (!source) { return { ok: false, error: 'this answer is no longer listed.' }; }
     const body = answerPromptTarget.template(kind === 'send' ? ANSWER_TOOL_TEMPLATE_ID : ANSWER_MORE_DETAILS_TEMPLATE_ID);
     const text = answerPromptText(kind, source, picks, userText, body);
-    const queued = await answerPromptTarget.queue(source.quest, source.run, text);
+    const choice = await answerPromptTarget.where(source.quest, source.run, kind === 'send' ? 'Send prompt' : 'Give me more details');
+    if (!choice) { return { ok: false, error: 'cancelled', cancelled: true }; }
+    const queued = await answerPromptTarget.queue(source.quest, choice, text);
     return queued.ok ? { ok: true, where: queued.where, text } : queued;
+}
+
+/**
+ * Send suggested prompt `index` of stored answer `id` (needattn2): queued where the user picks — run and session of
+ * the answer's quest, the answer's run preselected. `cancelled` when he cancels the pick.
+ */
+export async function sendSuggestedPrompt(id: string, index: number): Promise<{ ok: true; where: string } | { ok: false; error: string; cancelled?: true }> {
+    const dir = answersDir();
+    const answer = dir ? readAnswer(dir, id) : undefined;
+    const prompt = answer?.suggestedPrompts[index];
+    if (!answer || !prompt) { return { ok: false, error: 'this answer or its suggested prompt is no longer stored.' }; }
+    const choice = await answerPromptTarget.where(answer.quest, answer.run || 'default', `Send the suggested prompt "${prompt.label}"`);
+    if (!choice) { return { ok: false, error: 'cancelled', cancelled: true }; }
+    return answerPromptTarget.queue(answer.quest, choice, prompt.text);
 }
 
 /** The open ask of entry `key`, when it is open now. */
@@ -854,6 +883,42 @@ export function qaPanelOpen(): boolean {
     return panel !== undefined;
 }
 
+/**
+ * The quest, run and prompt of open ask `id` for its prompt button `index` (needattn2): this window's interaction, or
+ * another window's from the open asks it publishes.
+ */
+function askPromptOrigin(id: string): ((index: number) => { quest: string; run: string; label: string } | undefined) | undefined {
+    if (!id) { return undefined; }
+    const own = userInteractions.get(id);
+    const live = allQuestionEntries().find((e) => e.live?.id === id)?.live;
+    const data = (own?.data ?? live?.data ?? {}) as { prompts?: Array<{ label?: string; text?: string }> };
+    const quest = live?.quest ?? WsPaths.getWorkspaceQuestId();
+    const run = own?.run ?? live?.run ?? 'default';
+    return (index) => {
+        const p = data.prompts?.[index];
+        return p ? { quest, run, label: p.label || p.text?.split('\n')[0] || 'the prompt' } : undefined;
+    };
+}
+
+/**
+ * An ask's answer that carries a prompt button's click (`promptIndex`): where the prompt is queued is asked here —
+ * run and session of the ask's quest, its run preselected — and added as `promptTarget`, which the asking window
+ * queues into. Answers false when the user cancels (nothing is sent); true for any other answer.
+ */
+export async function withPromptTarget(
+    response: Record<string, unknown>,
+    origin: ((index: number) => { quest: string; run: string; label: string } | undefined) | undefined,
+    where: (quest: string, run: string, title: string) => Promise<RunSessionChoice | undefined> = (quest, run, title) => answerPromptTarget.where(quest, run, title),
+): Promise<boolean> {
+    if (typeof response.promptIndex !== 'number' || !origin) { return true; }
+    const o = origin(response.promptIndex);
+    if (!o) { return true; }
+    const choice = await where(o.quest, o.run, `Answer and queue "${o.label}"`);
+    if (!choice) { return false; }
+    response.promptTarget = choice;
+    return true;
+}
+
 /** Close the editor (the user-input entry points' disposal, as the retired panel closed with them). */
 export function closeQaPanel(): void {
     panel?.dispose();
@@ -905,6 +970,8 @@ async function onMessage(msg: Record<string, unknown>): Promise<void> {
         // message waits for it: every other one is handled at once, as before.
         if (msg.type === 'bringToFront') { await handleBringToFrontMessage(msg); return; }
         if (INTERACTION_MESSAGES.includes(String(msg.type ?? ''))) {
+            // A prompt button of an ask: where it is queued is asked here first (needattn2); cancelled, nothing is sent.
+            if (typeof msg.promptIndex === 'number' && !(await withPromptTarget(msg, askPromptOrigin(String(msg.requestId ?? msg.id ?? ''))))) { return; }
             const result = respondToInteraction(msg);
             if (!result.ok || result.message) {
                 void (result.ok ? vscode.window.setStatusBarMessage(`Tom AI: ${result.message}`, 4000) : vscode.window.showInformationMessage(result.message ?? 'The answer was not sent.'));
@@ -921,7 +988,10 @@ async function onMessage(msg: Record<string, unknown>): Promise<void> {
             case 'search': search = typeof msg.query === 'string' ? msg.query.slice(0, 200) : ''; post(); return;
             case 'answerAsk': {
                 // An open ask of any window answered here (the queue editor's ask panel's message).
-                const result = answerLiveAsk(typeof msg.key === 'string' ? msg.key : '', msg.response && typeof msg.response === 'object' ? msg.response as Record<string, unknown> : {});
+                const response = msg.response && typeof msg.response === 'object' ? msg.response as Record<string, unknown> : {};
+                const live = typeof msg.key === 'string' ? liveEntry(msg.key)?.live : undefined;
+                if (typeof response.promptIndex === 'number' && !(await withPromptTarget(response, live ? askPromptOrigin(live.id) : undefined))) { return; }
+                const result = answerLiveAsk(typeof msg.key === 'string' ? msg.key : '', response);
                 void (result.ok ? vscode.window.setStatusBarMessage(`Tom AI: ${result.message}`, 4000) : vscode.window.showWarningMessage(result.message));
                 soon();
                 return;
@@ -985,7 +1055,7 @@ async function onMessage(msg: Record<string, unknown>): Promise<void> {
             case 'dismissSuggested': await dismissSuggestion(String(msg.key ?? '')); return;
             case 'attentionAction': {
                 const r = await performAttentionAction(String(msg.id ?? ''), String(msg.action ?? ''), ownWindowId);
-                if (r.ok) { void vscode.window.showInformationMessage(r.message); } else { void vscode.window.showWarningMessage(r.message); }
+                if (r.ok) { void vscode.window.showInformationMessage(r.message); } else if (!r.cancelled) { void vscode.window.showWarningMessage(r.message); }
                 post();
                 return;
             }
@@ -1000,7 +1070,16 @@ async function onMessage(msg: Record<string, unknown>): Promise<void> {
                 const result = await queueAnswerPrompt(kind, typeof msg.key === 'string' ? msg.key : '', normalisePicks(msg.picks), typeof msg.userText === 'string' ? msg.userText : '');
                 if (result.ok) {
                     void vscode.window.showInformationMessage(`${kind === 'send' ? 'Prompt' : 'Give me more details'} queued: ${result.where}.`);
-                } else {
+                } else if (!result.cancelled) {
+                    void vscode.window.showErrorMessage(`Nothing was queued: ${result.error}`);
+                }
+                return;
+            }
+            case 'sendSuggestedPrompt': {
+                const result = await sendSuggestedPrompt(id, index);
+                if (result.ok) {
+                    void vscode.window.showInformationMessage(`Prompt queued: ${result.where}.`);
+                } else if (!result.cancelled) {
                     void vscode.window.showErrorMessage(`Nothing was queued: ${result.error}`);
                 }
                 return;
@@ -1009,7 +1088,7 @@ async function onMessage(msg: Record<string, unknown>): Promise<void> {
                 const prompt = dir ? readAnswer(dir, id)?.suggestedPrompts[index] : undefined;
                 if (!prompt) { return; }
                 await vscode.env.clipboard.writeText(prompt.text);
-                void vscode.window.showInformationMessage('Prompt copied. Queue it from the quest\'s chat panel.');
+                void vscode.window.showInformationMessage('Prompt copied. Send… queues it where you pick.');
                 return;
             }
             case 'copyRecord': {

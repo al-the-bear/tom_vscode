@@ -7,8 +7,9 @@
  *         it marks them read (the store's own marker), a newer item is new again; the page title names them from
  *         another tab; USER NOTIFICATIONS' bar counts them (qaNewCounts)
  *   QAT-2 the actions: `answer` records only; `run` opens a terminal with the command in its folder; `copy` copies;
- *         `queueTodo` queues the todo `<quest>/<id>`; `sendPrompt` queues into the action's quest and run, by default
- *         the item's source; each click is recorded in `answers/<id>.json` with who clicked; a `notify` item is closed
+ *         `queueTodo` queues the todo `<quest>/<id>`; `sendPrompt` asks the run and session (needattn2) — the action's
+ *         run, by default the item's source, preselected — and queues where picked; cancelled, nothing is queued or
+ *         recorded and the item stays open; each click is recorded in `answers/<id>.json` with who clicked; a `notify` item is closed
  *         by its click, a `wait` item stays answered until its waiter closes it; a queue that refuses is a warning and
  *         records nothing
  *   QAT-3 Dismiss records `dismiss` and closes the item; a closed item's action is refused
@@ -89,10 +90,14 @@ const send = async (m: Json): Promise<void> => { page().webview.__receive(m); aw
 /** The test's target: what each action did. */
 const did: Json[] = [];
 let refuseQueue = false;
+/** needattn2: what the run/session pick was asked, and what it answers (undefined: the preselected run). */
+const asked: Json[] = [];
+let pickAnswer: { run: string; session?: string } | null | undefined;
 const target: AttentionActionTarget = {
     runInTerminal: (a) => { did.push(['run', a.command, a.cwd]); },
     copy: async (t) => { did.push(['copy', t]); },
-    queuePrompt: async (quest, run, text) => { did.push(['prompt', quest, run, text]); return refuseQueue ? { ok: false, error: 'no window' } : { ok: true, where: `run ${run}` }; },
+    where: async (quest, run, title) => { asked.push([quest, run, title]); return pickAnswer === null ? undefined : pickAnswer ?? { run }; },
+    queuePrompt: async (quest, choice, text) => { did.push(['prompt', quest, choice.run, text, ...(choice.session ? [choice.session] : [])]); return refuseQueue ? { ok: false, error: 'no window' } : { ok: true, where: `run ${choice.run}` }; },
     queueTodo: async (quest, id) => { did.push(['todo', quest, id]); return { ok: true, where: 'queue item 1' }; },
     who: () => ({ window: 'w-test', host: 'mbp' }),
     windowQuest: () => QUEST,
@@ -160,6 +165,7 @@ describe('the Needs attention tab', () => {
         assert.deepEqual(did, [
             ['run', 'make clean', '/w'], ['copy', 'sudo reboot'], ['todo', 'q3', 't1'], ['prompt', 'q2', 'r2', 'look at the lock'], ['prompt', 'q4', 'r4', 'p2'],
         ]);
+        assert.deepEqual(asked, [['q2', 'r2', 'Send prompt: Ask'], ['q4', 'r4', 'Send prompt: Ask']], 'each sendPrompt asks first, its run preselected');
         for (const id of ['a-answer', 'a-run', 'a-copy', 'a-todo', 'a-prompt', 'a-prompt2']) {
             const a = store.readAttentionAnswer(id)!;
             assert.deepEqual([a.action, a.by], [id === 'a-answer' ? 'go' : 'x', { window: 'w-test', host: 'mbp' }], id);
@@ -177,6 +183,21 @@ describe('the Needs attention tab', () => {
         assert.equal(store.readAttentionAnswer('a-refused'), undefined);
         assert.equal(store.readAttentionEntry('a-refused')?.closed, false);
         refuseQueue = false;
+        // The pick: another run and session is where it goes; cancelled, nothing at all.
+        pickAnswer = { run: 'r8', session: 'side@r8' };
+        p('a-picked', 'notify', [{ id: 'x', label: 'Ask', kind: 'sendPrompt', prompt: 'p3' }]);
+        await send({ type: 'attentionAction', id: 'a-picked', action: 'x' });
+        assert.deepEqual(did[did.length - 1], ['prompt', 'q2', 'r8', 'p3', 'side@r8']);
+        pickAnswer = null;
+        const warned = warnings.length;
+        p('a-cancel', 'notify', [{ id: 'x', label: 'Ask', kind: 'sendPrompt', prompt: 'p4' }]);
+        await send({ type: 'attentionAction', id: 'a-cancel', action: 'x' });
+        assert.equal(did[did.length - 1][3], 'p3', 'nothing queued');
+        assert.equal(store.readAttentionAnswer('a-cancel'), undefined, 'nothing recorded');
+        assert.equal(store.readAttentionEntry('a-cancel')?.closed, false, 'still open');
+        assert.equal(warnings.length, warned, 'a cancelled pick is no warning');
+        pickAnswer = undefined;
+        store.closeAttentionItem('a-cancel');
     });
 
     test('QAT-3: Dismiss', async () => {

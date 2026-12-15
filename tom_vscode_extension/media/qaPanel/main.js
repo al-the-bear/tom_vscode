@@ -13,7 +13,8 @@
 // currentQuest, allQuests, quests, counts, questions, selected, decisions,
 // total, unread, limit} whenever something changes. The tabs post tab; the
 // filter posts filter; the list posts select (key); a stored answer's
-// suggested todo posts addTodo, a suggested prompt copyPrompt, its own buttons
+// suggested todo posts addTodo, a suggested prompt sendSuggestedPrompt (Send…: the host asks run and session) or
+// copyPrompt (Copy), its own buttons
 // delete / markUnread, the bar deleteRead / deleteAll {tab} (the entries the
 // tab lists: the read ones — an answered question is read — or all; an open ask
 // stays). The Decisions tab lists the todos waiting for decisions and posts
@@ -309,7 +310,8 @@
         if (a.prompts && a.prompts.length) {
             html += '<h2 class="section">Suggested prompts</h2>' + a.prompts.map(function (p, i) {
                 return '<div class="card" data-prompt="' + i + '"><div class="card-head"><span class="name">' + esc(p.label) + '</span>'
-                    + '<button class="btn" data-action="copyPrompt" data-index="' + i + '" title="Copy the prompt; queue it from the chat panel">Copy</button></div>'
+                    + '<button class="btn" data-action="sendSuggestedPrompt" data-index="' + i + '" title="Queue this prompt: asks the run and the session (the answer\'s run preselected)">Send…</button>'
+                    + '<button class="btn secondary" data-action="copyPrompt" data-index="' + i + '" title="Copy the prompt">Copy</button></div>'
                     + '<pre>' + esc(p.text) + '</pre></div>';
             }).join('');
         } else if (a.promptLabels && a.promptLabels.length) {
@@ -345,13 +347,13 @@
     /** Under every answer: the user's words, Send prompt, Give me more details, and the answer's suggested prompts beside them. */
     function renderAnswerActions(a) {
         var suggested = (a.prompts || []).map(function (p, i) {
-            return '<button class="btn secondary" data-action="copyPrompt" data-index="' + i + '" title="Copy this suggested prompt: ' + esc(p.text) + '">' + esc(p.label) + '</button>';
+            return '<button class="btn secondary" data-action="sendSuggestedPrompt" data-index="' + i + '" title="Queue this suggested prompt (asks the run and the session): ' + esc(p.text) + '">' + esc(p.label) + '…</button>';
         }).join('');
         return '<div class="answer-actions">'
             + '<textarea data-user-text placeholder="Your words to the agent (optional)">' + esc(words[a.key] || '') + '</textarea>'
             + '<div class="buttons">'
-            + '<button class="btn" data-action="sendPrompt" title="Queue a prompt with your choices and words into the answer\'s run (template answer-tool-template)">Send prompt</button>'
-            + '<button class="btn secondary" data-action="moreDetails" title="Ask the agent to explain the question or answer further and update it (template answer-more-details)">Give me more details</button>'
+            + '<button class="btn" data-action="sendPrompt" title="Queue a prompt with your choices and words (template answer-tool-template): asks the run and the session, the answer\'s run preselected">Send prompt</button>'
+            + '<button class="btn secondary" data-action="moreDetails" title="Ask the agent to explain the question or answer further and update it (template answer-more-details): asks the run and the session, the answer\'s run preselected">Give me more details</button>'
             + suggested
             + '</div></div>';
     }
@@ -669,7 +671,7 @@
             renderDetail();
             return;
         }
-        if (action === 'addTodo' || action === 'copyPrompt') { vscode.postMessage({ type: action, id: id, index: index }); return; }
+        if (action === 'addTodo' || action === 'copyPrompt' || action === 'sendSuggestedPrompt') { vscode.postMessage({ type: action, id: id, index: index }); return; }
         if (action === 'sendPrompt' || action === 'moreDetails') {
             var key = state.selected.key;
             vscode.postMessage({ type: 'answerPrompt', kind: action === 'sendPrompt' ? 'send' : 'details', key: key, picks: picks[key] || {}, userText: words[key] || '' });

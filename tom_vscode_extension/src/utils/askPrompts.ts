@@ -46,9 +46,9 @@ export function checkAskPrompts(raw: unknown): { ok: true; prompts: AskPrompt[] 
 }
 
 /** The answer of an ask answered with prompt `prompt`: the answer, and that the prompt runs after the turn. */
-export function answerWithPrompt(answer: string, prompt: AskPrompt, queued: { ok: true } | { ok: false; error: string }): string {
+export function answerWithPrompt(answer: string, prompt: AskPrompt, queued: { ok: true; where?: string } | { ok: false; error: string }): string {
     const note = queued.ok
-        ? `(With this answer the user queued your prompt "${prompt.label}": it runs after this turn, in this run and session. Do not do its work now.)`
+        ? `(With this answer the user queued your prompt "${prompt.label}": it runs after this turn, in ${queued.where ?? 'this run and session'}. Do not do its work now.)`
         : `(The user chose your prompt "${prompt.label}", but it could not be queued: ${queued.error}.)`;
     return `${answer}${answer.trim() ? '\n\n' : ''}${note}`;
 }

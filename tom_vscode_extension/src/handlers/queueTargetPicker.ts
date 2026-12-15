@@ -1,0 +1,221 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- the stores pull in the manager layer: loaded on use */
+/**
+ * Where a prompt is queued: the run and session picks every queue and send-prompt button shares (vscimpb139,
+ * needattn2; the items: utils/todoQueueTarget.ts). The todo panels ask quest → run → session with it; the Q&A editor's
+ * Send prompt, Give me more details, suggested prompts and Needs-attention `sendPrompt` actions, and the prompt buttons
+ * of an ask in the Q&A editor and USER NOTIFICATIONS, ask run → session in their target quest
+ * ({@link pickRunAndSession}): the quest's runs with their state, then the run's free sessions, its default session
+ * (**Run default**) and **New session…**, the target as it was before preselected.
+ */
+
+import * as fs from 'fs';
+import * as path from 'path';
+import * as vscode from 'vscode';
+
+import { DEFAULT_RUN } from '../utils/processRuns';
+import type { RunActivityEntry } from '../utils/runActivity';
+import { runQueueSession, runSessionName } from '../utils/runSessions';
+import { busySessionsOfEntries, runPickItems, runSessionCandidates, sessionPickItems, type TodoPickItem, type TodoRunChoice } from '../utils/todoQueueTarget';
+import { WsPaths } from '../utils/workspacePaths';
+import { isAnthropicSendInFlight } from './sendToChatState.js';
+
+/** How a pick of the flow is shown: a QuickPick with the active item preselected. A test may stand in. */
+export type QueueTargetPick = <T>(items: TodoPickItem<T>[], title: string, placeholder: string) => Promise<T | undefined>;
+
+const livePick: QueueTargetPick = <T>(items: TodoPickItem<T>[], title: string, placeholder: string): Promise<T | undefined> => {
+    type Item = vscode.QuickPickItem & { value?: T };
+    const qp = vscode.window.createQuickPick<Item>();
+    qp.title = title;
+    qp.placeholder = placeholder;
+    const qpItems: Item[] = items.map((i) => (i.separator
+        ? { label: i.label, kind: vscode.QuickPickItemKind.Separator }
+        : { label: i.label, description: i.description, detail: i.detail, value: i.value }));
+    qp.items = qpItems;
+    const active = items.findIndex((i) => i.active);
+    if (active >= 0) { qp.activeItems = [qpItems[active]]; }
+    return new Promise((resolve) => {
+        let accepted = false;
+        qp.onDidAccept(() => {
+            const chosen = qp.selectedItems[0] ?? qp.activeItems[0];
+            accepted = true;
+            qp.hide();
+            resolve(chosen?.value);
+        });
+        qp.onDidHide(() => { qp.dispose(); if (!accepted) { resolve(undefined); } });
+        qp.show();
+    });
+};
+
+let pick: QueueTargetPick = livePick;
+
+/** Show one pick of the flow (the QuickPick, or a test's stand-in). */
+export function pickQueueTargetItem<T>(items: TodoPickItem<T>[], title: string, placeholder: string): Promise<T | undefined> {
+    return pick(items, title, placeholder);
+}
+
+/** Test seam: how a pick of the flow is answered; undefined restores the QuickPick. */
+export function setQueueTargetPickForTests(fn: QueueTargetPick | undefined): void {
+    pick = fn ?? livePick;
+}
+
+/** How the name of a new session is asked: an input box that takes a valid session name. */
+const liveAskNewSession = (title: string): Thenable<string | undefined> => vscode.window.showInputBox({
+    title,
+    prompt: 'Its name: letters, digits, "_" and "-", starting with a letter or digit. It is made when the item is sent.',
+    validateInput: (v) => (/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(v.trim()) ? undefined : 'Letters, digits, "_" and "-", starting with a letter or digit.'),
+});
+let askNewSession: (title: string) => Thenable<string | undefined> = liveAskNewSession;
+
+/** Test seam: how the new session's name is asked; undefined restores the input box. */
+export function setNewSessionAskForTests(fn: ((title: string) => Promise<string | undefined>) | undefined): void {
+    askNewSession = fn ?? liveAskNewSession;
+}
+
+/** The window's quest; '' without one. */
+function windowQuest(): string {
+    const q = WsPaths.getWorkspaceQuestId();
+    return q && q !== 'default' ? q : '';
+}
+
+/** The window's runs and its own run; `default` alone without a process store. */
+export function windowRuns(): { runs: string[]; windowRun: string } {
+    try {
+        const store = (require('../managers/processStateStore.js') as typeof import('../managers/processStateStore')).ProcessStateStore.instance;
+        if (store) { return { runs: store.runs().map((r) => r.run), windowRun: store.currentRun }; }
+    } catch { /* no process store */ }
+    return { runs: ['default'], windowRun: 'default' };
+}
+
+/** A quest's runs with their states, from its windows' run lists (vscimpb123); this window's from its process store too. */
+export function runChoicesOf(quest: string): TodoRunChoice[] {
+    const byRun = new Map<string, TodoRunChoice>();
+    try {
+        const ws = require('../services/windowState.js') as typeof import('../services/windowState');
+        const hb = require('../utils/windowHeartbeat.js') as typeof import('../utils/windowHeartbeat');
+        const now = Date.now();
+        for (const state of ws.loadAllWindowStates()) {
+            if (state.activeQuest !== quest || !hb.isWindowAlive(state, now)) { continue; }
+            for (const r of ((state as unknown as { runs?: RunActivityEntry[] }).runs ?? [])) {
+                if (!byRun.has(r.run)) { byRun.set(r.run, { run: r.run, state: r.state, detail: r.detail, pending: r.pending }); }
+            }
+        }
+    } catch { /* no window states */ }
+    if (quest === windowQuest()) {
+        const { runs, windowRun } = windowRuns();
+        for (const run of runs) { if (!byRun.has(run)) { byRun.set(run, { run }); } }
+        const current = byRun.get(windowRun);
+        if (current) { current.current = true; }
+    }
+    if (!byRun.has(DEFAULT_RUN)) { byRun.set(DEFAULT_RUN, { run: DEFAULT_RUN }); }
+    return [...byRun.values()];
+}
+
+/** The quest's session names (its sessions folder). */
+export function sessionNamesOf(quest: string): string[] {
+    try {
+        const memory = require('../services/memory-service.js') as typeof import('../services/memory-service');
+        const { listSessions } = require('../services/agentSdkSessionStore.js') as typeof import('../services/agentSdkSessionStore');
+        return listSessions(memory.TwoTierMemoryService.instance.agentSdkSessionsFolder(quest)).map((r) => r.name);
+    } catch {
+        return [];
+    }
+}
+
+/** A quest name as a literal inside a regular expression. */
+function regexLiteral(text: string): string {
+    return text.split('').map((c) => ('.*+?^${}()|[]\\'.includes(c) ? `\\${c}` : c)).join('');
+}
+
+/**
+ * Whether a session of `quest` is busy: in this window's quest, a queue item or a chat send runs in it
+ * (vscimpb135's per-session slot); in another quest, its queue entries on disk say an item sends in it.
+ */
+export function busySessionTest(quest: string): (session: string) => boolean {
+    if (quest === windowQuest()) {
+        let holder: ((s: string) => boolean) = () => false;
+        try {
+            const qm = (require('../managers/promptQueueManager.js') as typeof import('../managers/promptQueueManager')).PromptQueueManager.instance;
+            if (typeof qm.sessionHolder === 'function') { holder = (s) => !!qm.sessionHolder(s); }
+        } catch { /* no queue */ }
+        return (s) => isAnthropicSendInFlight(s) || holder(s);
+    }
+    const entries: Array<{ status?: string; session?: string; run?: string }> = [];
+    try {
+        const store = require('../storage/queueFileStorage.js') as typeof import('../storage/queueFileStorage');
+        const folder = store.getQueueFolder();
+        if (folder && fs.existsSync(folder)) {
+            const pattern = new RegExp(`_${regexLiteral(quest)}\\.[a-z]+\\.entry\\.queue\\.yaml$`);
+            for (const f of fs.readdirSync(folder)) {
+                if (!pattern.test(f)) { continue; }
+                const entry = store.readEntry(path.join(folder, f));
+                const meta = entry?.doc.meta as unknown as Record<string, unknown> | undefined;
+                if (!entry || (meta?.quest && meta.quest !== quest)) { continue; }
+                const main = (entry.doc['prompt-queue'] as unknown as Array<Record<string, unknown>>).find((p) => p.type === 'main') ?? {};
+                entries.push({ status: String(meta?.status ?? ''), session: typeof main.session === 'string' ? main.session : undefined, run: typeof main.run === 'string' ? main.run : undefined });
+            }
+        }
+    } catch { /* no queue folder */ }
+    const busy = busySessionsOfEntries(entries);
+    return (s) => busy.has(s);
+}
+
+/** This window's run's default session (its queue settings), for the session pick's "Run default" label. */
+export function runQueueDefaultSession(run: string): string | undefined {
+    try {
+        const queue = require('../managers/promptQueueManager.js') as typeof import('../managers/promptQueueManager');
+        return runQueueSession(queue.PromptQueueManager.instance.runQueueSettings(run).defaultAgentSdkSession, run);
+    } catch { return undefined; }
+}
+
+/** Where a prompt goes in a quest: its run, and its session — unset: the run's default session when it is sent. */
+export interface RunSessionChoice {
+    run: string;
+    /** The session (its name in the run, `<name>@<run>` in a run other than `default`). */
+    session?: string;
+    /** The session is new: made with this name when the item is sent. */
+    newSession?: boolean;
+}
+
+export interface PickRunAndSessionOptions {
+    /** The picks' title, e.g. "Send prompt". */
+    title: string;
+    /** The step labels shown before "run" and "session". Default `1/2`, `2/2`. */
+    steps?: [string, string];
+    /** The target as it was (the answer's run, the last target): its run preselected, and its session in that run. */
+    preselect?: { run?: string; session?: string; newSession?: boolean };
+}
+
+/**
+ * Ask where a prompt goes in `quest`: its run (with its state; `preselect.run`, else the window's run, else
+ * `default`), then a free session of that run, **Run default** or **New session…** (a name; made when the item is
+ * sent). Undefined when the user cancels a step.
+ */
+export async function pickRunAndSession(quest: string, opts: PickRunAndSessionOptions): Promise<RunSessionChoice | undefined> {
+    const [runStep, sessionStep] = opts.steps ?? ['1/2', '2/2'];
+    const run = await pick(runPickItems(runChoicesOf(quest), opts.preselect?.run), `${opts.title} — ${runStep} run of ${quest}`, 'The process run whose queue gets it');
+    if (!run) { return undefined; }
+    const busy = busySessionTest(quest);
+    const own = quest === windowQuest();
+    const free = runSessionCandidates(sessionNamesOf(quest), run, own).filter((s) => !busy(s));
+    const lastSession = opts.preselect && (opts.preselect.run ?? DEFAULT_RUN) === run ? opts.preselect : undefined;
+    const s = await pick(sessionPickItems(free, run, lastSession, own ? runQueueDefaultSession(run) : undefined),
+        `${opts.title} — ${sessionStep} session in run ${run}`, 'A free session: no item sends in it and no chat send runs in it');
+    if (!s) { return undefined; }
+    if (!('newSession' in s)) { return { run, ...(s.session ? { session: s.session } : {}) }; }
+    const name = await askNewSession(`${opts.title}: a new session in run ${run}`);
+    if (!name || !name.trim()) { return undefined; }
+    return { run, session: runSessionName(name.trim(), run), newSession: true };
+}
+
+/** A choice as the messages carry it (`promptTarget`): undefined when it is none. */
+export function parseRunSessionChoice(raw: unknown): RunSessionChoice | undefined {
+    if (!raw || typeof raw !== 'object') { return undefined; }
+    const r = raw as Record<string, unknown>;
+    if (typeof r.run !== 'string' || !r.run) { return undefined; }
+    return { run: r.run, ...(typeof r.session === 'string' && r.session ? { session: r.session } : {}), ...(r.newSession === true ? { newSession: true } : {}) };
+}
+
+/** `run <run>, session <session>` (`run default session` when it has none), for a confirmation. */
+export function runSessionText(c: RunSessionChoice): string {
+    return `run ${c.run}, ${c.session ? `session ${c.session}${c.newSession ? ' (new)' : ''}` : 'its default session'}`;
+}

@@ -85,8 +85,11 @@ export interface AskUserDeps {
     startNested?(kind: 'branch' | 'subprocess', process: string): Promise<StartOutcome>;
     /** The session the asking turn runs in (where a clicked prompt is queued). */
     session?(): string | undefined;
-    /** Queue a clicked prompt of `pending` to run after its turn, in its run and session. */
-    queuePrompt?(pending: PendingAsk, prompt: AskPrompt): Promise<{ ok: true } | { ok: false; error: string }>;
+    /**
+     * Queue a clicked prompt of `pending` to run after its turn: in `target` — the run and session the user picked where
+     * he clicked (needattn2) — else in its run and session. `where` names where it went when that is not the turn's own.
+     */
+    queuePrompt?(pending: PendingAsk, prompt: AskPrompt, target?: { run: string; session?: string; newSession?: boolean }): Promise<{ ok: true; where?: string } | { ok: false; error: string }>;
     /** The body of the template `ask-more-details` in the store; undefined: the built-in one. */
     moreDetailsTemplate?(): string | undefined;
 }
@@ -212,8 +215,9 @@ export async function choiceClickAnswerAsync(
  *
  * - `submit` `{text}`: the text; `answers` `{answers, text}`: Send answers —
  *   every question's answer choice and words; either with `promptIndex`: one of
- *   the ask's prompts, queued after the turn ({@link AskUserDeps.queuePrompt})
- *   and named in the answer;
+ *   the ask's prompts, queued after the turn ({@link AskUserDeps.queuePrompt}) —
+ *   in `promptTarget` (`{run, session?, newSession?}`, picked where the user
+ *   clicked), else in the ask's run and session — and named in the answer;
  * - `moreDetails` `{answers?, text}`: the template `ask-more-details` filled
  *   with the questions and the user's words — the agent explains and asks again;
  * - `choice` `{choiceId}`: a choice button that acts on its click.
@@ -239,9 +243,13 @@ export async function panelAnswer(
         const answer = msg.type === 'answers' ? composeChoiceAnswers(pending.questions, pending.choices, answers ?? [], text) : text;
         const prompt = typeof msg.promptIndex === 'number' ? pending.prompts?.[msg.promptIndex] : undefined;
         if (!prompt) { return answer; }
-        let queued: { ok: true } | { ok: false; error: string };
+        let queued: { ok: true; where?: string } | { ok: false; error: string };
+        const t = msg.promptTarget as Record<string, unknown> | undefined;
+        const target = t && typeof t === 'object' && typeof t.run === 'string' && t.run
+            ? { run: t.run, ...(typeof t.session === 'string' && t.session ? { session: t.session } : {}), ...(t.newSession === true ? { newSession: true } : {}) }
+            : undefined;
         try {
-            queued = deps.queuePrompt ? await deps.queuePrompt(pending, prompt) : { ok: false, error: 'this view cannot queue prompts' };
+            queued = deps.queuePrompt ? await deps.queuePrompt(pending, prompt, target) : { ok: false, error: 'this view cannot queue prompts' };
         } catch (e) {
             queued = { ok: false, error: (e as Error).message };
         }
@@ -370,7 +378,7 @@ export const ASK_USER_TOOL: SharedToolDefinition<AskUserInput> = {
             },
             prompts: {
                 type: 'array',
-                description: `Optional prompts (at most ${MAX_ASK_PROMPTS}) beside Send answers: a click answers as Send answers does and queues \`text\` to run after your turn, in your run and session. \`label\` defaults to the text's first line.`,
+                description: `Optional prompts (at most ${MAX_ASK_PROMPTS}) beside Send answers: a click answers as Send answers does and queues \`text\` to run after your turn, in the run and session the user picks (yours preselected). \`label\` defaults to the text's first line.`,
                 maxItems: MAX_ASK_PROMPTS,
                 items: { type: 'object', required: ['text'], properties: { label: { type: 'string' }, text: { type: 'string' } } },
             },
