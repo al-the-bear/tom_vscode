@@ -262,7 +262,8 @@
         // A suggested todo (sugtodos1) opens the Q&A page's Suggested todos tab.
         if (r && expanded[id] && r.type === 'todoSuggested') { vscode.postMessage({ type: 'openQa', tab: 'suggested' }); }
         // A Needs-attention item (needattn1) opens the Q&A page's Needs attention tab.
-        if (r && expanded[id] && r.type === 'attention') { vscode.postMessage({ type: 'openQa', tab: 'attention' }); }
+        // A waiting one (needattn4) is a question: it opens the Questions tab.
+        if (r && expanded[id] && r.type === 'attention') { vscode.postMessage({ type: 'openQa', tab: r.kind === 'attention-wait' ? 'questions' : 'attention' }); }
     });
 
     // Typing in a row's inline form: the shared ask panel's drafts and the picker's toggles, the decision drafts.

@@ -20,6 +20,8 @@ import { summarizeQueue } from '../utils/windowActivity';
 import { runActivityEntries, type RunActivityExtras, type RunActivityItem } from '../utils/runActivity';
 import { silenceBanner } from '../services/workspaceSilence';
 import { ownInteractions, userInteractions } from '../services/userInteractions';
+import { attentionRunWaits, watchAttentionFolders } from '../services/attentionNotices';
+import { listWaitingAttentionItems } from '../services/attentionStore';
 import { chatSessionFor } from './sessionPicker';
 
 /** The panel's session key when none is chosen (anthropic-handler.ts ANTHROPIC_CHAT_SESSION_KEY). */
@@ -108,7 +110,10 @@ export function collectWindowActivity(context: vscode.ExtensionContext): WindowA
             hiddenOf = (run) => isRunHidden(run, PromptQueueManager.instance.runQueueSettings(run).hidden);
         } catch { /* the queue is not initialised: the defaults */ }
         if (runs.length) {
-            activity.runs = runActivityEntries(runs.map((r) => ({ ...r, hidden: hiddenOf(r.run) })), items, ownInteractions(userInteractions.list()), pausedRuns, extras);
+            // A waiting Needs-attention item that names this quest and one of its runs makes that run wait for the user (needattn4).
+            let attentionWaits: Array<{ run: string; title: string }> = [];
+            try { attentionWaits = attentionRunWaits(listWaitingAttentionItems(), WsPaths.getWorkspaceQuestId(), runs.map((r) => r.run)); } catch { attentionWaits = []; }
+            activity.runs = runActivityEntries(runs.map((r) => ({ ...r, hidden: hiddenOf(r.run) })), items, [...ownInteractions(userInteractions.list()), ...attentionWaits], pausedRuns, extras);
         }
     } catch { /* the process store is not initialised */ }
     return activity;
@@ -162,4 +167,6 @@ export function watchWindowActivity(context: vscode.ExtensionContext): void {
     // An ask, approval, plan or picker opened or settled changes a run's state (RUNS).
     const unsubscribe = userInteractions.onChange(() => soon());
     context.subscriptions.push({ dispose: unsubscribe });
+    // A waiting Needs-attention item posted, answered or closed (by any program) changes a run's state too (needattn4).
+    context.subscriptions.push(watchAttentionFolders(() => soon()));
 }

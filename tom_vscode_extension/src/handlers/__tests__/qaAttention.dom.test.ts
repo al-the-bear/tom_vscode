@@ -9,7 +9,11 @@
  *         attentionDismiss {id}
  *   QAD-3 nothing open: the empty line; a search that matches nothing says so
  *   QAD-4 USER NOTIFICATIONS: the bar links the new items (openQa attention); an `attention` row, opened, posts openQa
- *         attention
+ *         attention; a waiting item's row (`attention-wait`) opens the Questions tab
+ *   QAD-5 (needattn4) a waiting item's card in the Questions tab (media/shared/interactionCards.js): the title, where
+ *         it comes from and whether a run waits, the text as the host rendered it, the actions as buttons (their
+ *         detail the tooltip) posting attentionAction {id, action}, Dismiss posting attentionDismiss {id}; a click
+ *         disables the buttons
  */
 
 import test, { describe } from 'node:test';
@@ -117,5 +121,39 @@ describe('the Needs attention tab', () => {
         assert.deepEqual(posted.pop(), { type: 'openQa', tab: 'attention' });
         doc.querySelector('.row[data-id="n1"]').click();
         assert.deepEqual(posted.pop(), { type: 'openQa', tab: 'attention' });
+        send({ rows: [{ ...row, id: 'n2', kind: 'attention-wait' }], open: 0, thisWindow: 'w1', qa: {} });
+        doc.querySelector('.row[data-id="n2"]').click();
+        assert.deepEqual(posted.pop(), { type: 'openQa', tab: 'questions' }, 'a waiting item is a question');
+    });
+
+    test('QAD-5: a waiting item\'s card', (t) => {
+        const dom = new JSDOM('<!DOCTYPE html><body></body>', { runScripts: 'outside-only' });
+        const w = dom.window as Json;
+        t.after(() => w.close());
+        w.eval(src('media', 'shared', 'interactionCards.js'));
+        const sent: Json[] = [];
+        const card = w.TomInteractionCards.build({
+            id: 'att-1', kind: 'attention', run: 'ci', title: 'Stale lock',
+            data: {
+                title: 'Stale lock', textHtml: '<p>The <strong>lock</strong> is held.</p>', source: { host: 'bigbeast', quest: 'q9', run: 'ci', script: 'tom_ci', cwd: '/w' },
+                actions: [{ id: 'clear', label: 'Clear it', kind: 'run', detail: 'Runs in a terminal of this window in /w: rm lock' }, { id: 'keep', label: 'Keep waiting', kind: 'answer' }],
+            },
+        }, (m: Json) => sent.push(JSON.parse(JSON.stringify(m))));
+        assert.ok(w.TomInteractionCards.kinds.includes('attention'));
+        assert.equal(card.getAttribute('data-kind'), 'attention');
+        assert.equal(card.querySelector('.ask-title').textContent, 'Waiting for your answer: Stale lock');
+        assert.match(card.querySelector('.ui-run-line').textContent, /from tom_ci, quest q9 \(run ci\), on bigbeast · in \/w · the run waits for you/);
+        assert.match(card.querySelector('.ui-attention-text').innerHTML, /<strong>lock<\/strong>/);
+        const buttons = [...card.querySelectorAll('button')] as Json[];
+        assert.deepEqual(buttons.map((b) => b.textContent), ['Clear it', 'Keep waiting', 'Dismiss']);
+        assert.equal(buttons[0].title, 'Runs in a terminal of this window in /w: rm lock');
+        assert.ok(buttons[0].querySelector('.codicon-terminal'));
+        buttons[0].click();
+        assert.deepEqual(sent, [{ type: 'attentionAction', id: 'att-1', action: 'clear' }]);
+        assert.ok(buttons.every((b) => b.disabled), 'one answer');
+        const card2 = w.TomInteractionCards.build({ id: 'att-2', kind: 'attention', run: '', title: 'T', data: { title: 'T', source: { host: 'h' }, actions: [] } }, (m: Json) => sent.push(JSON.parse(JSON.stringify(m))));
+        assert.match(card2.querySelector('.ui-run-line').textContent, /no run waits: it names no quest and run/);
+        card2.querySelector('button').click();
+        assert.deepEqual(sent.pop(), { type: 'attentionDismiss', id: 'att-2' });
     });
 });

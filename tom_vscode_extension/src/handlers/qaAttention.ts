@@ -1,9 +1,11 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- the live target loads the window's modules on use */
 /**
- * The Q&A editor's **Needs attention** tab (needattn1): the open items of the machine-wide store
+ * The Q&A editor's **Needs attention** tab (needattn1): the open `notify` items of the machine-wide store
  * (services/attentionStore.ts) from every source — scripts and tomAi_needsAttention — newest first, each with its
  * title, source (host, quest, script, since when), text (Markdown) and action buttons, plus Dismiss. The tab counts its
- * new items from the store's own read marker (the items are this machine's, not a quest's).
+ * new items from the store's own read marker (the items are this machine's, not a quest's). A `mode: wait` item —
+ * someone waits on it — is a question of the Questions tab instead ({@link attentionWaitAsks}, needattn4), answered
+ * with the same actions and Dismiss.
  *
  * A click runs the action here and records it in `answers/<id>.json` (a waiting script or call reads it):
  * - `answer` — only recorded: the item's own script acts on it;
@@ -21,11 +23,12 @@
 import * as os from 'os';
 
 import {
-    closeAttentionItem, isNewAttention, listAttentionItems, markAttentionSeen, readAttentionEntry, readAttentionSeen, writeAttentionAnswer,
+    closeAttentionItem, isNewAttention, listAttentionItems, listWaitingAttentionItems, markAttentionSeen, readAttentionEntry, readAttentionSeen, writeAttentionAnswer,
     type AttentionAction, type AttentionEntry,
 } from '../services/attentionStore';
 import { renderQuestLogMarkdown } from '../utils/questLogMarkdown';
 import type { RunSessionChoice } from './queueTargetPicker';
+import type { QaLiveAsk } from '../utils/qaView';
 
 /** What the actions do in the window: the terminal, the clipboard, the queues; who clicked. */
 export interface AttentionActionTarget {
@@ -78,20 +81,42 @@ function rowOf(e: AttentionEntry, seen: string | undefined): AttentionRow {
     };
 }
 
-/** The tab's rows: the open items, newest first; `query` narrows them (title, text, host, quest, run, script). */
+/**
+ * The tab's rows: the open `notify` items, newest first; `query` narrows them (title, text, host, quest, run, script). A
+ * `mode: wait` item is not here: someone waits on it, so it is a question of the Questions tab ({@link attentionWaitAsks}).
+ */
 export function attentionRows(query = ''): AttentionRow[] {
     const seen = readAttentionSeen();
     const q = query.trim().toLowerCase();
     return listAttentionItems()
+        .filter((e) => e.item.mode !== 'wait')
         .filter((e) => !q || [e.item.title, e.item.text, e.item.source.host, e.item.source.quest, e.item.source.run, e.item.source.script]
             .some((v) => typeof v === 'string' && v.toLowerCase().includes(q)))
         .map((e) => rowOf(e, seen));
 }
 
-/** The tab's counter: the open items created after the read marker. */
+/** The tab's counter: the open `notify` items created after the read marker. */
 export function attentionNewCount(): number {
     const seen = readAttentionSeen();
-    return listAttentionItems().filter((e) => isNewAttention(e.item, seen)).length;
+    return listAttentionItems().filter((e) => e.item.mode !== 'wait' && isNewAttention(e.item, seen)).length;
+}
+
+/**
+ * The waiting items as open asks of the Questions tab (needattn4): every open, unanswered `mode: wait` item of the
+ * machine's store, answered here (`windowId` this window's) with its actions or Dismiss. An item naming one of
+ * `knownQuests` (default: the workspace's quests) is listed under it; one naming none, or a quest this workspace does
+ * not have, in every filter — nobody would see it otherwise. Its card shows the source, the text and the actions.
+ */
+export function attentionWaitAsks(windowId: string, knownQuests: readonly string[] = workspaceQuests()): QaLiveAsk[] {
+    return listWaitingAttentionItems().map((i) => ({
+        windowId, id: i.id, kind: 'attention' as const, title: i.title,
+        quest: i.source.quest && knownQuests.includes(i.source.quest) ? i.source.quest : '', run: i.source.run ?? '',
+        createdAt: Date.parse(i.created) || 0,
+        data: {
+            title: i.title, created: i.created, textHtml: i.text ? renderQuestLogMarkdown(i.text) : '', source: { ...i.source },
+            actions: i.actions.map((a) => ({ id: a.id, label: a.label, kind: a.kind, ...(actionDetail(a) ? { detail: actionDetail(a) } : {}) })),
+        },
+    }));
 }
 
 /** The tab was shown with `rows`: the read marker moves up to the newest. */
@@ -146,6 +171,14 @@ export function liveAttentionActionTarget(windowId: () => string): AttentionActi
 function workspaceQuest(): string {
     const paths = require('../utils/workspacePaths') as typeof import('../utils/workspacePaths');
     return paths.WsPaths.getWorkspaceQuestId();
+}
+
+/** The quests of the workspace (`_ai/quests/`), loaded on use. */
+function workspaceQuests(): string[] {
+    try {
+        const todos = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
+        return todos.listQuestIds();
+    } catch { return []; }
 }
 
 let target: AttentionActionTarget | undefined;

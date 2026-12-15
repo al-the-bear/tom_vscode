@@ -348,7 +348,49 @@
         return card;
     }
 
-    const BUILDERS = { question: questionCard, approval: approvalCard, plan: planCard, picker: pickerCard, mdBrowser: mdBrowserCard };
+    // ----- a waiting Needs-attention item (needattn4) -----------------------------
+
+    /** The codicon of an action's kind (as the Needs attention tab shows it). */
+    const ATT_ICON = { answer: 'reply', run: 'terminal', copy: 'copy', queueTodo: 'list-ordered', sendPrompt: 'send' };
+
+    /**
+     * A Needs-attention item someone waits on (`mode: wait`): where it comes from, its text (rendered by the host),
+     * its actions as buttons and Dismiss. A click posts `attentionAction` {id, action} or `attentionDismiss` {id}; the
+     * host records the answer the waiting script or agent reads.
+     */
+    function attentionCard(i) {
+        const d = i.data || {};
+        const s = d.source || {};
+        const card = el('div', 'ui-card ui-attention');
+        card.appendChild(el('h2', 'ask-title', 'Waiting for your answer: ' + (d.title || i.title || '')));
+        const from = [s.script || 'a script', s.quest ? 'quest ' + s.quest + (s.run ? ' (run ' + s.run + ')' : '') : '', 'on ' + (s.host || 'unknown host')]
+            .filter(function (x) { return x; }).join(', ');
+        card.appendChild(el('div', 'ui-run-line', 'from ' + from + (s.cwd ? ' · in ' + s.cwd : '')
+            + (s.quest && s.run ? ' · the run waits for you' : ' · no run waits: it names no quest and run')));
+        if (d.textHtml) {
+            const text = el('div', 'ui-attention-text');
+            // Rendered by the host from the item's Markdown (utils/questLogMarkdown.ts), as the Needs attention tab shows it.
+            text.innerHTML = String(d.textHtml);
+            card.appendChild(text);
+        }
+        const buttons = (Array.isArray(d.actions) ? d.actions : []).map(function (a, idx) {
+            const b = el('button', idx === 0 ? 'primary' : '', a.label || a.id);
+            b.setAttribute('data-att-action', String(a.id));
+            if (a.detail) { b.title = a.detail; }
+            const icon = el('span', 'codicon codicon-' + (ATT_ICON[a.kind] || 'circle-filled'));
+            b.insertBefore(icon, b.firstChild);
+            b.addEventListener('click', function () { done(); post({ type: 'attentionAction', id: i.id, action: a.id }); });
+            return b;
+        });
+        const dismiss = el('button', '', 'Dismiss');
+        dismiss.title = 'Take it away; the waiting script or agent is told it was dismissed';
+        dismiss.addEventListener('click', function () { done(); post({ type: 'attentionDismiss', id: i.id }); });
+        function done() { buttons.concat([dismiss]).forEach(function (b) { b.disabled = true; }); }
+        card.appendChild(buttonRow(buttons.concat([dismiss])));
+        return card;
+    }
+
+    const BUILDERS = { question: questionCard, approval: approvalCard, plan: planCard, picker: pickerCard, mdBrowser: mdBrowserCard, attention: attentionCard };
 
     /**
      * The card of interaction `i` ({id, kind, run, title, data, session?, queueItemId?}); its messages go to

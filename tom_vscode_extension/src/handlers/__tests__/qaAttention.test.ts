@@ -2,20 +2,26 @@
  * The Q&A editor's Needs attention tab (needattn1; handlers/qaAttention.ts wired in handlers/qaPanel-handler.ts), driven
  * through the vscode stub in a sandbox of its own (HOME there, so the store is `<sandbox>/home/.tom/attention`).
  *
- *   QAT-1 the tab: the open items of every source (a script's file, an agent's post), newest first, whatever the quest
- *         filter; each with its source, rendered text, action details and mode; the tab counts its new items, showing
+ *   QAT-1 the tab: the open `notify` items of every source (a script's file, an agent's post), newest first, whatever
+ *         the quest filter; each with its source, rendered text, action details and mode; the tab counts its new items, showing
  *         it marks them read (the store's own marker), a newer item is new again; the page title names them from
  *         another tab; USER NOTIFICATIONS' bar counts them (qaNewCounts)
  *   QAT-2 the actions: `answer` records only; `run` opens a terminal with the command in its folder; `copy` copies;
  *         `queueTodo` queues the todo `<quest>/<id>`; `sendPrompt` asks the run and session (needattn2) — the action's
  *         run, by default the item's source, preselected — and queues where picked; cancelled, nothing is queued or
  *         recorded and the item stays open; each click is recorded in `answers/<id>.json` with who clicked; a `notify` item is closed
- *         by its click, a `wait` item stays answered until its waiter closes it; a queue that refuses is a warning and
- *         records nothing
+ *         by its click, a `wait` item stays open (answered: it leaves the Questions tab) until its waiter closes it; a
+ *         queue that refuses is a warning and records nothing
  *   QAT-3 Dismiss records `dismiss` and closes the item; a closed item's action is refused
  *   QAT-4 a new item written by a script while the window runs: one `attention` event in the notification log (a
  *         second window's notice adds none), and USER NOTIFICATIONS lists it
- *   QAT-5 a queue item waiting on a tomAi_needsAttention item: its indicator opens the Needs attention tab
+ *   QAT-5 a queue item waiting on a tomAi_needsAttention item: its indicator opens the Questions tab, where the waiting
+ *         item is a question (needattn4)
+ *   QAT-6 (needattn4) a `mode: wait` item is a question: listed open in the Questions tab (its quest's, or in every
+ *         filter when it names none or a quest this workspace does not have), never in the Needs attention tab; its
+ *         detail is its card — the source, the
+ *         text, the actions — answered here; an action or Dismiss records the answer and the question leaves the tab;
+ *         the window state puts the run it names into "waiting for user" and is rewritten when an item changes
  */
 
 import { describe, test, after } from 'node:test';
@@ -117,7 +123,7 @@ const row = (id: string): Json => (lastState().attention as Json[]).find((r) => 
 describe('the Needs attention tab', () => {
     test('QAT-1: the tab, its counter, the read marker', async () => {
         assert.equal(store.attentionRoot(), path.join(SANDBOX, 'home', '.tom', 'attention'));
-        scriptItem('s1', '2026-12-15T09:00:00Z', { mode: 'wait', actions: [{ id: 'retry', label: 'Retry', kind: 'answer' }, { id: 'clear', label: 'Clear', kind: 'run', command: 'rm lock', cwd: '/work' }] });
+        scriptItem('s1', '2026-12-15T09:00:00Z', { actions: [{ id: 'retry', label: 'Retry', kind: 'answer' }, { id: 'clear', label: 'Clear', kind: 'run', command: 'rm lock', cwd: '/work' }] });
         const posted = store.postAttentionItem({ title: 'From an agent', source: { host: 'mbp', quest: QUEST, run: 'r1', script: 'tomAi_needsAttention' } }, new Date('2026-12-15T10:00:00Z'));
         assert.ok(posted.ok);
         showAnswers({ tab: 'questions' });
@@ -128,7 +134,7 @@ describe('the Needs attention tab', () => {
         assert.deepEqual(qaNewCounts([QUEST]).attention, 2, 'USER NOTIFICATIONS\' bar counts them');
         assert.deepEqual(s.attention.map((r: Json) => r.title), ['From an agent', 'Item s1'], 'newest first, any quest');
         const r = row('s1');
-        assert.deepEqual([r.mode, r.source.host, r.source.script, r.source.quest, r.isNew], ['wait', 'bigbeast', 'tom_ci', 'q9', true]);
+        assert.deepEqual([r.mode, r.source.host, r.source.script, r.source.quest, r.isNew], ['notify', 'bigbeast', 'tom_ci', 'q9', true]);
         assert.match(r.textHtml, /<strong>lock<\/strong>/);
         assert.deepEqual(r.actions.map((a: Json) => [a.id, a.kind]), [['retry', 'answer'], ['clear', 'run']]);
         assert.match(r.actions[1].detail, /Runs in a terminal of this window in \/work: rm lock/);
@@ -172,7 +178,8 @@ describe('the Needs attention tab', () => {
         }
         assert.equal(store.readAttentionEntry('a-run')?.closed, true, 'a notify item is closed by its click');
         assert.equal(store.readAttentionEntry('a-answer')?.closed, false, 'a wait item stays until its waiter closes it');
-        assert.deepEqual(row('a-answer').answered.label, 'Go on');
+        assert.equal(row('a-answer'), undefined, 'a wait item is never in the Needs attention tab');
+        assert.equal(store.readAttentionAnswer('a-answer')?.action, 'go');
         assert.equal(row('a-run'), undefined);
         assert.ok(infos.some((m) => /Copied: sudo reboot/.test(m)));
         // A queue that refuses: a warning, nothing recorded, the item stays open.
@@ -222,15 +229,62 @@ describe('the Needs attention tab', () => {
         assert.ok(rows.some((r) => r.type === 'attention' && r.key === 's-late'), 'USER NOTIFICATIONS lists it');
     });
 
-    test('QAT-5: an item waiting on Needs attention opens the tab', async () => {
-        await send({ type: 'tab', tab: 'questions' });
+    test('QAT-5: an item waiting on Needs attention opens the Questions tab', async () => {
+        await send({ type: 'tab', tab: 'attention' });
         let release!: () => void;
         const waiting = runAsQueueItem('item-att', () => whileWaitingForUser('attention', () => new Promise<void>((r) => { release = r; })));
         await tick();
         assert.equal(showInteractionOfItem('item-att'), true);
         await tick();
-        assert.equal(lastState().tab, 'attention');
+        assert.equal(lastState().tab, 'questions');
         release();
         await waiting;
+    });
+
+    test('QAT-6: a waiting item is a question (needattn4)', async () => {
+        const wait = (id: string, source: Record<string, unknown>): void => {
+            const r = store.postAttentionItem({ id, title: `Waits ${id}`, text: 'The **CI** waits.', mode: 'wait', source: source as never, actions: [{ id: 'go', label: 'Go on', kind: 'answer' }, { id: 'cp', label: 'Copy it', kind: 'copy', command: 'sudo fix' }] });
+            assert.ok(r.ok, JSON.stringify(r));
+        };
+        fs.mkdirSync(path.join(WS, '_ai', 'quests', 'q2'), { recursive: true });
+        wait('w-mine', { host: 'mbp', quest: QUEST, run: 'default', script: 'tom_ci' });
+        wait('w-none', { host: 'mbp', script: 'tom_attention' });
+        wait('w-other', { host: 'mbp', quest: 'q2', run: 'ci', script: 'tom_ci' });
+        wait('w-foreign', { host: 'mbp', quest: 'not-here', run: 'ci', script: 'tom_ci' });
+        await send({ type: 'filter', filter: { scope: 'current', selected: [] } });
+        await send({ type: 'tab', tab: 'questions' });
+        const open = (): Json[] => (lastState().questions as Json[]).filter((q) => q.liveKind === 'attention');
+        assert.deepEqual(open().map((q) => q.title).sort(), ['Waits w-foreign', 'Waits w-mine', 'Waits w-none'],
+            'its quest\'s, the one naming none and the one naming a quest this workspace does not have; not another quest\'s');
+        assert.ok(open().every((q) => q.open && !q.otherWindow), 'open, answered here');
+        assert.equal((lastState().attention as Json[]).some((r) => r.id.startsWith('w-')), false, 'not in the Needs attention tab');
+        await send({ type: 'filter', filter: { scope: 'all', selected: [] } });
+        assert.ok(open().some((q) => q.title === 'Waits w-other'), 'every quest: the other one too');
+        const key = open().find((q) => q.title === 'Waits w-mine').key;
+        await send({ type: 'select', key });
+        const d = lastState().selected;
+        assert.equal(d.live.kind, 'attention');
+        assert.equal(d.live.where, 'the Needs-attention store of this machine');
+        assert.deepEqual([d.interaction.kind, d.interaction.id, d.interaction.run], ['attention', 'w-mine', 'default']);
+        assert.deepEqual(d.interaction.data.actions.map((a: Json) => [a.id, a.kind]), [['go', 'answer'], ['cp', 'copy']]);
+        assert.match(d.interaction.data.textHtml, /<strong>CI<\/strong>/);
+        assert.equal(d.interaction.data.source.script, 'tom_ci');
+        await send({ type: 'attentionAction', id: 'w-mine', action: 'go' });
+        assert.equal(store.readAttentionAnswer('w-mine')?.action, 'go', 'the answer the script reads');
+        assert.equal(store.readAttentionEntry('w-mine')?.closed, false, 'its script closes it');
+        assert.equal(open().some((q) => q.title === 'Waits w-mine'), false, 'answered: no longer a question');
+        await send({ type: 'attentionDismiss', id: 'w-none' });
+        assert.equal(store.readAttentionAnswer('w-none')?.action, 'dismiss');
+        assert.equal(open().some((q) => q.title === 'Waits w-none'), false);
+        store.closeAttentionItem('w-other');
+        store.closeAttentionItem('w-foreign');
+        await send({ type: 'ready' });
+        assert.deepEqual(open(), [], 'closed: gone');
+        // The run it names waits for the user (RUNS, tomAi_getQuestWindowStatus): the window state lists it among the run's asks.
+        const wa = fs.readFileSync(path.join(EXT, 'src', 'handlers', 'windowActivity-handler.ts'), 'utf8');
+        assert.match(wa, /attentionRunWaits\(listWaitingAttentionItems\(\), WsPaths\.getWorkspaceQuestId\(\), runs\.map\(\(r\) => r\.run\)\)/);
+        assert.match(wa, /\[\.\.\.ownInteractions\(userInteractions\.list\(\)\), \.\.\.attentionWaits\]/);
+        assert.match(wa, /watchAttentionFolders\(\(\) => soon\(\)\)/, 'rewritten when an item is posted, answered or closed');
+        await send({ type: 'filter', filter: { scope: 'current', selected: [] } });
     });
 });

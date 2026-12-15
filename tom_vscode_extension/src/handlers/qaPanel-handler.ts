@@ -84,7 +84,7 @@ import { emitNotifications, type NotificationDraft } from '../services/notificat
 import { dismissSuggestedTodo, listSuggestedTodos, markSuggestionAdded, type SuggestedTodoEntry } from '../managers/suggestedTodoStore';
 import { addTodoWithPickers, type AddTodoResult } from './todoAddFlow';
 import { pickRunAndSession, runSessionText, type RunSessionChoice } from './queueTargetPicker';
-import { attentionNewCount, attentionRows, dismissAttentionItem, markAttentionRowsShown, performAttentionAction } from './qaAttention';
+import { attentionNewCount, attentionRows, attentionWaitAsks, dismissAttentionItem, markAttentionRowsShown, performAttentionAction } from './qaAttention';
 import { attentionAnswersDir, attentionClosedDir, attentionItemsDir } from '../services/attentionStore';
 import { watchAttentionStore } from '../services/attentionNotices';
 import { liveQuestSendAccess } from '../tools/chat-enhancement-tools';
@@ -205,7 +205,9 @@ function liveDetail(e: QaQuestionEntry): Record<string, unknown> | undefined {
     const mine = live.windowId === ownWindowId();
     return {
         live: {
-            kind: live.kind, windowId: live.windowId, mine, where: mine ? 'this window' : `the window of ${live.quest}`,
+            kind: live.kind, windowId: live.windowId, mine,
+            // A waiting Needs-attention item is the machine's: answered here, whichever window shows it (needattn4).
+            where: live.kind === 'attention' ? 'the Needs-attention store of this machine' : mine ? 'this window' : `the window of ${live.quest}`,
             // Another window's: the window to bring to the front (a reloaded one resolves to its quest's live window).
             ...(mine ? {} : { frontWindow: entryFrontWindowResolver(ownWindowId())(live.windowId, live.quest), quest: live.quest }),
         },
@@ -866,7 +868,10 @@ export function refreshQaPage(): void {
 export function liveAsksNow(): ReturnType<typeof collectLiveAsks> {
     const now = Date.now();
     const states = loadAllWindowStates();
-    return collectLiveAsks({
+    // The waiting Needs-attention items (needattn4): questions of the machine, answered in any window.
+    let waiting: ReturnType<typeof collectLiveAsks> = [];
+    try { waiting = attentionWaitAsks(ownWindowId()); } catch { waiting = []; }
+    return [...waiting, ...collectLiveAsks({
         me: { windowId: ownWindowId(), quest: WsPaths.getWorkspaceQuestId() },
         ownViews: () => userInteractions.views(),
         ownPickers: () => allLivePickers(),
@@ -875,7 +880,7 @@ export function liveAsksNow(): ReturnType<typeof collectLiveAsks> {
             const st = states.find((x) => x.windowId === windowId);
             return st && isWindowAlive(st, now) && st.activeQuest ? st.activeQuest : undefined;
         },
-    });
+    })];
 }
 
 /** Whether the editor is open (the user-input commands, tests). */

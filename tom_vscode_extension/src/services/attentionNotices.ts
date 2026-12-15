@@ -3,12 +3,13 @@
  * tomAi_needsAttention or written by a script with no VS Code involved — becomes one `attention` event in the shared
  * notification log. Every window of this machine follows the store's `items/` folder; the first to claim an item
  * (`notified/<id>`, created exclusively) writes its event, so the log holds it once whatever the number of windows.
- * Its row opens the Q&A editor's Needs attention tab.
+ * Its row opens the Q&A editor's Needs attention tab, or the Questions tab for a `mode: wait` item (needattn4). The
+ * window also follows the store for the runs a waiting item holds in "waiting for user" ({@link attentionRunWaits}).
  */
 
 import * as fs from 'fs';
 
-import { attentionItemsDir, claimAttentionNotice, listAttentionItems, type AttentionItem } from './attentionStore';
+import { attentionAnswersDir, attentionClosedDir, attentionItemsDir, claimAttentionNotice, listAttentionItems, type AttentionItem } from './attentionStore';
 import type { NotificationDraft } from './notificationLog';
 
 /** The `attention` event of a new item. */
@@ -64,6 +65,43 @@ export function watchAttentionStore(emit: (drafts: NotificationDraft[]) => void,
         dispose: () => {
             if (timer) { clearTimeout(timer); timer = undefined; }
             try { watcher?.close(); } catch { /* gone */ }
+        },
+    };
+}
+
+/**
+ * The runs of quest `quest` that wait on a waiting item (needattn4): one `{run, title}` per open, unanswered
+ * `mode: wait` item that names this quest and one of `runs` — RUNS and tomAi_getQuestWindowStatus show the run
+ * "waiting for user" with the item's title. An item naming no quest or run, or a run the window does not have, makes
+ * no run wait.
+ */
+export function attentionRunWaits(items: readonly AttentionItem[], quest: string, runs: readonly string[]): Array<{ run: string; title: string }> {
+    if (!quest) { return []; }
+    return items
+        .filter((i) => i.mode === 'wait' && !i.closed && i.source.quest === quest && !!i.source.run && runs.includes(i.source.run))
+        .map((i) => ({ run: i.source.run!, title: i.title }));
+}
+
+/** Follow the store's `items/`, `answers/` and `closed/` folders (created when missing): `changed` on any change. */
+export function watchAttentionFolders(changed: () => void): { dispose(): void } {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const watchers: fs.FSWatcher[] = [];
+    for (const dir of [attentionItemsDir(), attentionAnswersDir(), attentionClosedDir()]) {
+        try {
+            fs.mkdirSync(dir, { recursive: true });
+            const w = fs.watch(dir, () => {
+                if (timer) { clearTimeout(timer); }
+                timer = setTimeout(() => { timer = undefined; try { changed(); } catch { /* the next change tries again */ } }, 200);
+            });
+            w.on('error', () => { try { w.close(); } catch { /* gone */ } });
+            w.unref();
+            watchers.push(w);
+        } catch { /* no home folder to follow */ }
+    }
+    return {
+        dispose: () => {
+            if (timer) { clearTimeout(timer); timer = undefined; }
+            for (const w of watchers) { try { w.close(); } catch { /* gone */ } }
         },
     };
 }

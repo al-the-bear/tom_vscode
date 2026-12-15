@@ -14,6 +14,9 @@
  *   ATS-6 the read marker: the items created after it are new; it never moves back
  *   ATS-7 the notice: one window claims an item (`notified/<id>`), every other is refused; the `attention` event
  *         names the item, its source, that it waits, its actions and its text
+ *   ATS-8 (needattn4) the waiting items: open, `mode: wait`, not answered; the runs they make wait — only the window's
+ *         quest and a run it has, with the item's title; none without a quest or run; RUNS reads the run as "waiting
+ *         for user" with that title, and idle again once the item is answered or closed
  */
 
 import test, { after, describe } from 'node:test';
@@ -27,7 +30,9 @@ import {
     isNewAttention, listAttentionItems, markAttentionSeen, parseAttentionAction, postAttentionItem, readAttentionAnswer, readAttentionEntry,
     readAttentionSeen, setAttentionRoot, writeAttentionAnswer,
 } from '../attentionStore.js';
-import { attentionNotificationDraft, noticeNewAttentionItems } from '../attentionNotices.js';
+import { attentionNotificationDraft, attentionRunWaits, noticeNewAttentionItems } from '../attentionNotices.js';
+import { listWaitingAttentionItems } from '../attentionStore.js';
+import { runActivity } from '../../utils/runActivity.js';
 
 const ROOT = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'attention-store-')));
 after(() => { setAttentionRoot(undefined); fs.rmSync(ROOT, { recursive: true, force: true }); });
@@ -171,5 +176,31 @@ describe('the Needs-attention store', () => {
             },
         });
         assert.deepEqual(emitted, [[attentionNotificationDraft(item)]]);
+    });
+
+    test('ATS-8: the waiting items and the runs they hold', () => {
+        fresh();
+        const post = (id: string, mode: 'wait' | 'notify', source: Record<string, unknown>): void => {
+            const r = postAttentionItem({ id, title: `T ${id}`, mode, source: source as never });
+            assert.ok(r.ok, JSON.stringify(r));
+        };
+        post('w1', 'wait', { host: 'h', quest: 'q1', run: 'r1' });
+        post('w2', 'wait', { host: 'h', quest: 'q1', run: 'gone' });
+        post('w3', 'wait', { host: 'h' });
+        post('w4', 'wait', { host: 'h', quest: 'q2', run: 'r1' });
+        post('n1', 'notify', { host: 'h', quest: 'q1', run: 'r1' });
+        assert.deepEqual(listWaitingAttentionItems().map((i) => i.id).sort(), ['w1', 'w2', 'w3', 'w4'], 'mode wait only');
+        const waits = (): Array<{ run: string; title: string }> => attentionRunWaits(listWaitingAttentionItems(), 'q1', ['default', 'r1']);
+        assert.deepEqual(waits(), [{ run: 'r1', title: 'T w1' }], 'its quest and a run it has; none for no quest, another quest, an unknown run');
+        assert.deepEqual(attentionRunWaits(listWaitingAttentionItems(), '', ['r1']), [], 'a window without a quest');
+        const state = (): { state: string; detail?: string } => runActivity('r1', [], waits(), false);
+        assert.deepEqual([state().state, state().detail], ['waiting for user', 'T w1']);
+        writeAttentionAnswer('w1', 'x', { window: 'w', host: 'h' });
+        assert.deepEqual(waits(), [], 'answered: no longer waits');
+        assert.equal(state().state, 'idle');
+        post('w5', 'wait', { host: 'h', quest: 'q1', run: 'r1' });
+        assert.equal(state().state, 'waiting for user');
+        closeAttentionItem('w5');
+        assert.equal(state().state, 'idle', 'closed: no longer waits');
     });
 });

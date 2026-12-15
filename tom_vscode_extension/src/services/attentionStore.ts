@@ -296,6 +296,14 @@ export function listAttentionItems(opts: { includeClosed?: boolean; now?: number
     return entries.sort((a, b) => b.item.created.localeCompare(a.item.created));
 }
 
+/**
+ * The items someone waits on (needattn4): open, `mode: wait`, not answered yet — the Q&A editor's Questions tab lists
+ * them, and the run they name waits for the user. Newest first.
+ */
+export function listWaitingAttentionItems(opts: { now?: number } = {}): AttentionItem[] {
+    return listAttentionItems(opts).filter((e) => e.item.mode === 'wait' && !e.answer).map((e) => e.item);
+}
+
 /** The read marker: the items created after it are new. */
 export function readAttentionSeen(): string | undefined {
     const r = readJson(seenFile()) as { seen?: string } | undefined;

@@ -44,16 +44,17 @@ export const SHOW_USER_INTERACTION_COMMAND = 'tomAi.showUserInteraction';
 
 /**
  * Show what queue item `itemId` waits for: an ask in the MD Browser brings that
- * panel to the front, a Needs-attention item opens the Q&A editor's Needs
- * attention tab, anything else opens the Q&A editor on it. Answers false
+ * panel to the front, a waiting Needs-attention item opens the Q&A editor's
+ * Questions tab (where it is a question, needattn4), anything else opens the
+ * Q&A editor on it. Answers false
  * when the item waits for nothing.
  */
 export function showInteractionOfItem(itemId: string): boolean {
     const open = userInteractions.forQueueItem(itemId);
     const first = open.find((i) => i.kind !== 'mdBrowser') ?? open[0];
-    // A tomAi_needsAttention item it waits on (needattn1): answered in the Q&A editor's Needs attention tab.
+    // A tomAi_needsAttention item it waits on (`mode: wait`): a question of the Q&A editor's Questions tab (needattn4).
     if (!first && (queueItemsWaitingForUser().get(itemId) ?? []).includes('attention')) {
-        showAnswers({ tab: 'attention' });
+        showAnswers({ tab: 'questions' });
         return true;
     }
     if (!first) {

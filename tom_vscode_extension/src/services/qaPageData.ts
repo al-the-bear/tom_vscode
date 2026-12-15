@@ -236,7 +236,8 @@ export function qaNewCounts(quests: readonly string[], marker: QaReadMarker = re
     let suggested = 0;
     try { suggested = listSuggestedTodos(quests, 'open').length; } catch { suggested = 0; }
     let attention = 0;
-    try { const seen = readAttentionSeen(); attention = listAttentionItems().filter((e) => isNewAttention(e.item, seen)).length; } catch { attention = 0; }
+    // The Needs attention tab's new items: the notify ones (a waiting item is a question, needattn4).
+    try { const seen = readAttentionSeen(); attention = listAttentionItems().filter((e) => e.item.mode !== 'wait' && isNewAttention(e.item, seen)).length; } catch { attention = 0; }
     return {
         questions: newCount(entries.filter((e) => tabOfEntry(e) === 'questions'), 'questions', marker),
         answers: newCount(entries.filter((e) => tabOfEntry(e) === 'answers'), 'answers', marker),

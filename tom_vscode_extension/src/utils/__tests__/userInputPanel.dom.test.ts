@@ -50,7 +50,7 @@ describe('the cards of an open ask', () => {
         assert.deepEqual(INTERACTIONS.map((i) => `${c.card(i.id).getAttribute('data-kind')}:${c.card(i.id).getAttribute('data-id')}`),
             ['question:q1', 'mdBrowser:md1', 'approval:tu1', 'plan:plan-1', 'picker:pick1']);
         assert.equal(c.card('tu1').querySelector('.ui-run-line').textContent, 'run collab · item item-123');
-        assert.deepEqual([...c.w.TomInteractionCards.kinds].sort(), ['approval', 'mdBrowser', 'picker', 'plan', 'question']);
+        assert.deepEqual([...c.w.TomInteractionCards.kinds].sort(), ['approval', 'attention', 'mdBrowser', 'picker', 'plan', 'question'], 'attention: a waiting Needs-attention item (needattn4)');
         assert.equal(c.w.TomInteractionCards.build({ id: 'x', kind: 'nope', run: 'default', data: {} }, () => undefined), null);
     });
 

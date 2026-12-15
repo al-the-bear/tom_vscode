@@ -78,7 +78,8 @@ export interface QaLiveAsk {
     windowId: string;
     /** The interaction's id (a question's request id, a picker's, an MD Browser ask's). */
     id: string;
-    kind: 'question' | 'picker' | 'mdBrowser' | 'approval' | 'plan';
+    /** `attention`: a Needs-attention item someone waits on (`mode: wait`, needattn4), answered with its actions. */
+    kind: 'question' | 'picker' | 'mdBrowser' | 'approval' | 'plan' | 'attention';
     title: string;
     quest: string;
     run: string;
@@ -210,7 +211,8 @@ export function questionEntries(
             item: {
                 id: `q-${live.id}`, kind: 'question', time: new Date(live.createdAt).toISOString(), host: '', quest: live.quest, run: live.run,
                 ...(live.session ? { session: live.session } : {}), ...(live.queueItemId ? { queueItemId: live.queueItemId } : {}),
-                tool: live.kind === 'picker' ? 'tomAi_askUserPicker' : live.kind === 'mdBrowser' ? 'tomAi_askInMdBrowser' : live.kind === 'approval' ? 'tool approval' : live.kind === 'plan' ? 'plan proposal' : 'tomAi_askUser',
+                tool: live.kind === 'picker' ? 'tomAi_askUserPicker' : live.kind === 'mdBrowser' ? 'tomAi_askInMdBrowser' : live.kind === 'approval' ? 'tool approval' : live.kind === 'plan' ? 'plan proposal'
+                    : live.kind === 'attention' ? String((live.data.source as { script?: string } | undefined)?.script ?? 'a waiting script') : 'tomAi_askUser',
                 title: live.title, questions: Array.isArray(live.data.questions) ? (live.data.questions as unknown[]).map(String) : [],
             },
         });

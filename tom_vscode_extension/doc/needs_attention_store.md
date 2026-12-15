@@ -1,6 +1,9 @@
 # The Needs-attention store
 
-What needs the user — a CI run waiting on a stale lock, a command only the user can run, a todo to queue — goes to one place: the **Needs attention** tab of the Q&A editor. Its items live in a machine-wide folder that any program can write, so a script finds it with no VS Code running. Every Tom AI window of the machine lists the items, and the user acts on them there.
+What needs the user — a CI run waiting on a stale lock, a command only the user can run, a todo to queue — goes to the Q&A editor. Its items live in a machine-wide folder that any program can write, so a script finds it with no VS Code running. Every Tom AI window of the machine lists the items, and the user acts on them there:
+
+- a `notify` item — noticed while working, for the user to act on when he gets to it; nobody waits for it — is listed in the **Needs attention** tab;
+- a `wait` item — a script or agent waits for the answer — is a **question**: it is listed open in the **Questions** tab, and the run it names waits for the user (see *Waiting items*).
 
 This document is the contract between the writers (the tom_build_base command line, other scripts, `tomAi_needsAttention`) and the readers (the Tom AI windows). The implementation in the extension is `src/services/attentionStore.ts`.
 
@@ -48,7 +51,7 @@ Every file is written **atomically**: write a temporary file in the same folder 
 | `source` | yes | Where it comes from: `host` (required; the short host name), and as known `quest`, `run`, `script` (the program's name; `tomAi_needsAttention` for an agent), `cwd`, `pid`. |
 | `title` | yes | One line: what needs the user. |
 | `text` | no | The details, Markdown. |
-| `mode` | no | `notify` (the default) or `wait`: a program waits for the answer. |
+| `mode` | no | `notify` (the default): for later review, in the Needs attention tab. `wait`: a program waits for the answer — a question of the Questions tab, its run waiting for the user. |
 | `actions` | no | The buttons, in order (see below). Dismiss is always there and is not listed. |
 | `closed` | no | `true`: the item is closed. A reader treats it as closed wherever it lies. |
 
@@ -67,6 +70,14 @@ An action is `{id, label, kind, ...}`. Its `id` follows the same rule as an item
 | `sendPrompt` | `prompt` (required), `quest`, `run` | Asks the run and the session of `quest`, `run` preselected, and queues `prompt` there. The defaults are the item's `source.quest` and `source.run`, else the window's quest and `default`. Cancelled, nothing is queued or recorded. |
 
 Every action that succeeds writes the answer, so a waiting program learns which action was taken. An action that fails — a queue that refuses — records nothing, and the item stays open. A `notify` item is then closed by the window. A `wait` item stays open, shown as answered, until the program that waits for it closes it.
+
+## Waiting items
+
+An open item with `mode: wait` and no answer yet is a question someone waits on:
+
+- **The Questions tab** of the Q&A editor lists it open, as it lists the asks of the agents: under the quest `source.quest` names, or in every filter when it names none or a quest the workspace does not have. Its card shows where it comes from, its text, its actions as buttons and **Dismiss**; a click is answered as in the Needs attention tab (see *Actions* and *Answers*). It is not listed in the Needs attention tab.
+- **Its run waits for the user.** When `source.quest` and `source.run` name a run of a Tom AI window of this machine, that window shows the run's state as *waiting for user*, with the item's title as what it waits for (the RUNS view, `tomAi_getQuestWindowStatus`). An item that names no quest and run, or a run no window has, holds no run.
+- Both end when the answer exists (`answers/<id>.json`) or the item is closed. The window follows the folders, so a script's answer or close shows at once.
 
 ## Answers
 
@@ -94,7 +105,7 @@ Items, closed items, answers and `notified/` markers older than **30 days** are 
 ## What goes where
 
 - **Needs attention** (this store, `tomAi_needsAttention`): what the user must **do**, kept until it is done or dismissed — a command only he can run, a lock to clear, a todo to queue, a program waiting for his choice.
-- **USER NOTIFICATIONS** is the feed of everything directed at the user. A new item appears there once, as an `attention` event: the first window that sees it claims it by creating `notified/<id>` exclusively, so the log holds it once whatever the number of windows. The row opens the Needs attention tab.
+- **USER NOTIFICATIONS** is the feed of everything directed at the user. A new item appears there once, as an `attention` event: the first window that sees it claims it by creating `notified/<id>` exclusively, so the log holds it once whatever the number of windows. The row of a `notify` item opens the Needs attention tab, the row of a `wait` item the Questions tab.
 - **`tomAi_notifyUser`** tells the user something in passing — a toast, Telegram or the status bar — and nothing stays to act on.
 - **`tomAi_askUser`** asks a question inside a turn, and the turn waits for the reply. **`tomAi_answerUser`** answers the user's own questions; the answer goes to the Q&A editor's Answers tab.
 

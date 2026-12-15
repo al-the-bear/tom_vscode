@@ -1645,7 +1645,7 @@ What goes where: `tomAi_notifyUser` tells the user something in passing (toast, 
 | `op` | `post` (default), `list`, `get`, `close`. |
 | `title` | post: what needs the user, one line (required). |
 | `text` | post: the details, Markdown. |
-| `mode` | post: `notify` (default) answers at once; `wait` blocks until the user clicks an action or dismisses the item, then closes it. No deadline unless `timeoutMinutes`. The queue item shows it waits for the user; its indicator opens the tab. |
+| `mode` | post: `notify` (default) answers at once; `wait` blocks until the user clicks an action or dismisses the item, then closes it. No deadline unless `timeoutMinutes`. While it waits the item is a question of the Q&A editor's Questions tab (not in the Needs attention tab), and the run it names (the caller's quest and run) shows *waiting for user* in RUNS and `tomAi_getQuestWindowStatus`; the queue item shows it waits for the user, its indicator opens the Questions tab. |
 | `actions` | post: the buttons, `{id, label, kind, ...}`. `answer` (only tells you which was clicked), `run` (`command`, `cwd`, `shell`: run in a terminal of the window clicked), `copy` (`command` to the clipboard: for `sudo` or another host), `queueTodo` (`todo` as `<quest>/<id>`), `sendPrompt` (`prompt`, `quest`, `run`: the quest, and the run preselected when the user picks the run and session on the click; default the caller's). The id `dismiss` is reserved. |
 | `timeoutMinutes` | post with `wait`: give up after this many minutes; the item is closed. |
 | `id` | get / close: the item. |
