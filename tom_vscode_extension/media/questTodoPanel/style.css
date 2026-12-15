@@ -386,3 +386,4 @@
 .qt-process-badge.light-error .qt-light { background: var(--vscode-errorForeground); }
 .qt-process-badge.light-running .qt-light { background: var(--vscode-charts-green); }
 .qt-process-badge.light-waiting .qt-light { background: var(--vscode-charts-yellow); }
+.qt-top-bar .icon-btn .qt-candidates-count { font-size: 10px; margin-left: 2px; }

@@ -44,6 +44,8 @@ var qtGroupsByStem = false;
 var qtHideGroupMembers = false;
 /** Hide the generated wrappers (04_cex6: groups a process item filed around a todo); on by default. */
 var qtHideGenerated = true;
+/** Release planning (08a_rcy5): the candidates file, the candidates and change-set groups and their members are hidden unless this is on. */
+var qtShowCandidates = false;
 var qtUserName = '';
 /** The roles under _ai/roles (the host answers qtRoles): the detail form's Role choices (gsel3). */
 var qtRoles = [];
@@ -108,6 +110,7 @@ function qtPersistState() {
         groupsByStem: qtGroupsByStem,
         hideGroupMembers: qtHideGroupMembers,
         hideGenerated: qtHideGenerated,
+        showCandidates: qtShowCandidates,
         filterState: qtFilterState
     }});
 }
@@ -329,6 +332,8 @@ function qtNavPush(todoId) {
     var btnHideGenerated = document.getElementById('qt-btn-hide-generated');
     if (btnHideGenerated) { btnHideGenerated.addEventListener('click', function() { qtToggleHideGenerated(); }); }
     qtUpdateHideGeneratedButton();
+    var btnShowCandidates = document.getElementById('qt-btn-show-candidates');
+    if (btnShowCandidates) { btnShowCandidates.addEventListener('click', function() { qtSetShowCandidates(!qtShowCandidates); }); }
     // Clear todo stack button
     var btnClearStack = document.getElementById('qt-btn-clear-stack');
     if (btnClearStack) btnClearStack.addEventListener('click', function() { qtClearStack(); });
@@ -1217,6 +1222,8 @@ function qtRenderTodoRow(t, doNext) {
     var isDone = t.status === 'completed' || t.status === 'cancelled';
     var moveBtn = '';
     var moveWsBtn = '';
+    // The release menu (08a_rcy5): Add to candidates, Propose to product…, Show in release planning (the host offers what fits).
+    var releaseBtn = t.release_menu === true && !retired ? '<button class="qt-release-menu-btn" data-qt-release-menu="' + qtEsc(key) + '" title="Release planning: Add to candidates, Propose to product…, Show in release planning"><span class="codicon codicon-project"></span></button>' : '';
     var trashBtn = '';
     var reopenBtn = '';
     var queueItemBtn = '';
@@ -1269,7 +1276,7 @@ function qtRenderTodoRow(t, doNext) {
         qtPartOfChips(t) +
         qtTodoAspectIndicator(t) +
         qtProfileChip(t) +
-        priorityBadge + (retired ? '' : qtDoNextButton(t, doNext && doNext.ref ? doNext.ref : String(t.id), doNext)) + queueItemBtn + moveBtn + moveWsBtn + trashBtn + reopenBtn + restoreBtn + '</div>' +
+        priorityBadge + (retired ? '' : qtDoNextButton(t, doNext && doNext.ref ? doNext.ref : String(t.id), doNext)) + queueItemBtn + moveBtn + moveWsBtn + releaseBtn + trashBtn + reopenBtn + restoreBtn + '</div>' +
         '<div class="qt-todo-item-row2">' +
         stackCircle +
         priorityDot +
@@ -1554,11 +1561,13 @@ function qtRenderList() {
         }
     }
     qtUpdateStackButtons();
+    qtUpdateShowCandidatesButton();
     if (!qtTodos.length) { pane.innerHTML = '<div class="qt-empty-detail">No todos found</div>'; return; }
 
     // Apply filters
     var filtered = qtVisibleTodos = qtTodos.filter(function(t) {
         if (qtHideGenerated && t.generated === true) { return false; }
+        if (!qtShowCandidates && t.candidate_hidden === true) { return false; }
         if (qtFilterState.status.length && qtFilterState.status.indexOf(t.status || 'not-started') === -1) return false;
         if (qtFilterState.priority.length && qtFilterState.priority.indexOf(t.priority || '') === -1) return false;
         if (qtFilterState.tags.length) {
@@ -1765,7 +1774,7 @@ function qtRenderList() {
                 }
                 return;
             }
-            if (e.target.closest('.qt-move-btn') || e.target.closest('.qt-move-ws-btn') || e.target.closest('.qt-trash-btn') || e.target.closest('.qt-reopen-btn') || e.target.closest('.qt-restore-btn')) return;
+            if (e.target.closest('.qt-move-btn') || e.target.closest('.qt-move-ws-btn') || e.target.closest('.qt-release-menu-btn') || e.target.closest('.qt-trash-btn') || e.target.closest('.qt-reopen-btn') || e.target.closest('.qt-restore-btn')) return;
             qtSelectedTodoId = el.dataset.qtId;
             qtNavPush(qtSelectedTodoId);
             qtRenderList();
@@ -1796,6 +1805,13 @@ function qtRenderList() {
             var tid = qtIdOfKey(btn.dataset.qtMove);
             var mainFile = 'todos.' + qtCurrentQuestId + '.todo.yaml';
             vscode.postMessage({ type: 'qtMoveTodo', questId: qtCurrentQuestId, todoId: tid, targetFile: mainFile });
+        });
+    });
+    pane.querySelectorAll('.qt-release-menu-btn').forEach(function(btn) {
+        btn.addEventListener('click', function(e) {
+            e.stopPropagation();
+            var key = btn.dataset.qtReleaseMenu;
+            vscode.postMessage({ type: 'qtReleaseMenu', questId: qtQuestKey(qtTodoByKey(key)), todoId: qtIdOfKey(key), sourceFile: qtStackSourceFor(key) || qtSourceFileForId(key) || undefined });
         });
     });
     pane.querySelectorAll('.qt-move-ws-btn').forEach(function(btn) {
@@ -2008,6 +2024,31 @@ function qtUpdateHideGeneratedButton() {
     btn.setAttribute('aria-pressed', qtHideGenerated ? 'true' : 'false');
     btn.title = 'Generated groups (a process item\'s wrappers around a todo): ' + (qtHideGenerated ? 'hidden' : 'shown, with an auto badge')
         + '. Click to ' + (qtHideGenerated ? 'show them' : 'hide them') + '.';
+}
+
+/**
+ * The *Candidates and change sets* toggle (08a_rcy5): shown while the list has such rows (or it is on), with how many the
+ * current scope hides.
+ */
+function qtUpdateShowCandidatesButton() {
+    var btn = document.getElementById('qt-btn-show-candidates');
+    if (!btn) { return; }
+    var count = qtTodos.filter(function(t) { return t.candidate_hidden === true; }).length;
+    btn.style.display = count || qtShowCandidates ? '' : 'none';
+    btn.classList.toggle('active-indicator', qtShowCandidates);
+    btn.setAttribute('aria-pressed', qtShowCandidates ? 'true' : 'false');
+    var badge = btn.querySelector('.qt-candidates-count');
+    if (badge) { badge.textContent = qtShowCandidates || !count ? '' : String(count); }
+    btn.title = 'Candidates and change sets (the candidates file, the candidates and change-set groups and their members): '
+        + (qtShowCandidates ? 'shown' : count + ' hidden') + '. Click to ' + (qtShowCandidates ? 'hide them' : 'show them') + '.';
+}
+
+/** Show or hide the candidates and change sets. */
+function qtSetShowCandidates(on) {
+    qtShowCandidates = on === true;
+    qtUpdateShowCandidatesButton();
+    qtRenderList();
+    qtPersistState();
 }
 
 /** Hide or show the generated wrappers. */
@@ -4663,6 +4704,8 @@ function qtHandleMessage(msg) {
                 qtUpdateGroupMembersButton();
                 qtHideGenerated = st.hideGenerated !== false;
                 qtUpdateHideGeneratedButton();
+                qtShowCandidates = st.showCandidates === true;
+                qtUpdateShowCandidatesButton();
                 qtUpdateSortIndicator();
                 if (st.tagScope === 'quest' || st.tagScope === 'all') {
                     qtTagPickerScope = st.tagScope;
@@ -4859,6 +4902,11 @@ function qtHandleMessage(msg) {
                 vscode.postMessage({ type: 'qtGetTodos', questId: qtCurrentQuestId, file: qtCurrentFile });
             }
             break;
+        case 'qtShowCandidates': {
+            // A reveal of a todo the default filter hides (08a_rcy5): the toggle on.
+            qtSetShowCandidates(msg.on !== false);
+            break;
+        }
         case 'qtPendingSelect': {
             var st = msg.state || {};
             var todoId = st.todoId || '';

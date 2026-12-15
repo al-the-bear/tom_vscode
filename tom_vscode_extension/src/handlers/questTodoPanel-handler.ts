@@ -18,7 +18,7 @@ import { liveMoveToProductDeps } from '../tools/chat-enhancement-tools';
 import { moveToProductImpl } from '../tools/quest-todo-tools';
 import { listQuestProjects } from '../tools/repository-tools';
 import { projectPickerChoices } from '../utils/todoScopeProjects';
-import { layoutWorkspaceFolder } from '../utils/workspaceLayout';
+import { getLayout, layoutWorkspaceFolder } from '../utils/workspaceLayout';
 import { lanesOfTodoProcesses } from '../managers/todoProcessPositions';
 import { liveProcessStartPorts } from '../tools/process-start-tools';
 import { ProcessRepository } from '../utils/processRepository';
@@ -41,6 +41,7 @@ import * as YAML from 'yaml';
 import { todoListItem, withResolvedPointers, withTodoGroups, type TodoListItem } from '../utils/todoListItem';
 import { normaliseTodoResources, releaseModelShapeError } from '../utils/todoReleaseModel';
 import { liveTodoResolver } from '../services/todoResolverLive';
+import { addTodoToCandidates, candidateHiddenIds, isCandidatesFile, proposeTodoToProduct, releaseMenuFor } from '../services/todoReleaseMenu';
 import { readQuestProducts } from '../utils/questProducts';
 import { groupDoNextOrder, prefixDoNextPlan, withDoNext } from '../utils/todoDoNext';
 import { isTodoOverdue, localDate } from '../utils/todoDue';
@@ -74,7 +75,7 @@ import { sessionTodoSourceFile } from '../services/sessionTodoFiles';
 import { questHistoryRoot } from '../services/trailService';
 import { computeMoveTargetFiles } from '../utils/questTodoMoveTargets';
 import { restoreTodos } from '../utils/todoArchive';
-import { defaultTodoPanelScope, isPlainScope, normalizeTodoPanelScope, productChoiceLabel, questPrefixShown, resolveScopeQuests, retiredKindOf, scopeButtonText, scopeFileScope, scopeProductChoice, todoInProductChoice, todoPanelScopeKey, withProductChoice, type TodoPanelScope, type TodoPanelScopeKind } from '../utils/todoPanelScope';
+import { defaultTodoPanelScope, isPlainScope, normalizeTodoPanelScope, productChoiceLabel, questPrefixShown, resolveScopeQuests, retiredKindOf, scopeButtonText, scopeFileScope, scopeProductChoice, todoInProductChoice, todoPanelScopeKey, withProductChoice, scopeToReveal, type TodoPanelScope, type TodoPanelScopeKind } from '../utils/todoPanelScope';
 import { todoIdInputError, todoIdPrefix, todoMoveNeedsIdChoice, todoMoveOptions, todoMovePickerTitle, todoOriginOfRelativePath, todoPrefixChoices, todoPrefixPreview, todoRenames, validateTodoPrefix, type TodoMoveOrigin } from '../utils/todoDestinationPicker';
 import { getExternalApplicationForFile, openInExternalApplication, resolvePathVariables } from './handler_shared';
 import { loadSendToChatConfig } from '../utils/sendToChatConfig';
@@ -1983,6 +1984,16 @@ async function _handleQuestTodoMessage(msg: any, webview: vscode.Webview): Promi
             }
             return true;
         }
+        case 'qtReleaseMenu': {
+            // The row's release menu (08a_rcy5): Add to candidates, Propose to product…, Show in release planning.
+            const quest = _todoQuestOf(String(msg.questId || ''), typeof msg.sourceFile === 'string' ? msg.sourceFile : undefined, String(msg.todoId || ''));
+            const instance = _scopeInstance(cfg);
+            const scopeProduct = instance ? scopeProductChoice(_scopeOf(instance, cfg), quest) : undefined;
+            if (await _releaseMenu(quest, String(msg.todoId || ''), scopeProduct || undefined)) {
+                post({ type: 'qtArchiveResult', success: true, moved: [], refreshDetail: true });
+            }
+            return true;
+        }
         case 'qtSelectSession': {
             if (!isSessionMode) { return true; }
             try { SessionTodoStore.instance.shownSession = String(msg.session || 'default'); } catch { return true; }
@@ -2917,6 +2928,88 @@ async function _moveTodosToProduct(questId: string, todoIds: readonly string[], 
     }
 }
 
+const CATEGORY_LABELS = new Map([['A', 'A — a request'], ['B', 'B — internal'], ['C', 'C — a feature'], ['D', 'D — a fix'], ['E', 'E — a core idea'], ['F', 'F — a defect']]);
+
+/** A category, `first` offered first (the default). */
+async function _pickCategory(title: string, first: string): Promise<string | undefined> {
+    const order = [first, ...[...CATEGORY_LABELS.keys()].filter((c) => c !== first)];
+    return (await vscode.window.showQuickPick(order.map((c) => ({ label: CATEGORY_LABELS.get(c) ?? c, description: c === first ? 'default' : undefined, c })), { title, placeHolder: 'The category' }))?.c;
+}
+
+/**
+ * The release menu of a row (08a_rcy5, services/todoReleaseMenu.ts): the entries the todo has, then the chosen one's
+ * questions and write. Answers whether something was written (the list reloads).
+ */
+async function _releaseMenu(quest: string, id: string, scopeProduct: string | undefined): Promise<boolean> {
+    const root = WsPaths.ai('quests') ?? '';
+    const products = readQuestProducts(root, quest);
+    const { livePlanningPorts } = require('../tools/release-planning-tools') as typeof import('../tools/release-planning-tools');
+    const ports = livePlanningPorts();
+    const menu = releaseMenuFor(ports, quest, id, products.map((p) => p.id));
+    type Entry = vscode.QuickPickItem & { action: 'add' | 'propose' | 'show' };
+    const entries: Entry[] = [
+        ...(menu.addToCandidates ? [{ label: '$(add) Add to candidates', description: menu.product ? `of ${menu.product}` : 'of a product of this quest', action: 'add' as const }] : []),
+        ...(menu.propose ? [{ label: '$(export) Propose to product…', description: 'a product of another quest', action: 'propose' as const }] : []),
+        ...(menu.showInPlanning ? [{ label: '$(project) Show in release planning', description: menu.showInPlanning.product, action: 'show' as const }] : []),
+    ];
+    if (!entries.length) {
+        void vscode.window.showInformationMessage(`Release planning: ${menu.none ?? `${quest}/${id} is a candidate or a change item already, or no own todo`}.`);
+        return false;
+    }
+    const entry = entries.length === 1 && entries[0].action === 'show' ? entries[0] : await vscode.window.showQuickPick(entries, { title: `${quest}/${id}: release planning` });
+    if (!entry) { return false; }
+    if (entry.action === 'show') {
+        await vscode.commands.executeCommand('tomAi.showReleasePlanning', menu.showInPlanning);
+        return false;
+    }
+    if (entry.action === 'add') {
+        let product = menu.product;
+        if (!product) {
+            const ordered = [...products].sort((a, b) => Number(b.id === scopeProduct) - Number(a.id === scopeProduct));
+            product = (await vscode.window.showQuickPick(ordered.map((p) => ({ label: p.id, description: p.name, id: p.id })), { title: `Add ${id} to the candidates of a product of ${quest}`, placeHolder: 'The product (the todo gets it as Move to product… writes it)' }))?.id;
+            if (!product) { return false; }
+        }
+        const category = await _pickCategory(`Add ${id} to the candidates of ${product}`, 'B');
+        if (!category) { return false; }
+        const r = await addTodoToCandidates(ports, { quest, id, product, category }, async (q, todoId, p) => {
+            const answer = JSON.parse(await moveToProductImpl(liveMoveToProductDeps, { questId: q, todoIds: [todoId], product: p })) as { moved?: string[]; refused?: Array<{ reason: string }>; error?: string };
+            return answer.moved?.includes(todoId) ? { ok: true } : { ok: false, error: answer.error ?? answer.refused?.map((x) => x.reason).join(' ') };
+        });
+        if (!r.ok) { void vscode.window.showWarningMessage(`Add to candidates: ${r.error}`); return false; }
+        void vscode.window.showInformationMessage(`${id} is a candidate of ${r.product} (category ${category}).`);
+        return true;
+    }
+    // Propose to product…: a product of another quest.
+    const others = listQuestIds().filter((q) => q !== quest).flatMap((q) => readQuestProducts(root, q).map((p) => ({ label: `${p.id}@${q}`, description: p.name, ref: `${p.id}@${q}` })));
+    if (!others.length) { void vscode.window.showInformationMessage('No other quest has a product.'); return false; }
+    const target = (await vscode.window.showQuickPick(others, { title: `Propose ${id} to a product of another quest`, placeHolder: '<product>@<quest>' }))?.ref;
+    if (!target) { return false; }
+    const reason = (await vscode.window.showInputBox({ title: `Propose ${id} to ${target}`, prompt: 'Why: what you need and why (the provider reads it)', ignoreFocusOut: true }))?.trim();
+    if (!reason) { return false; }
+    const category = await _pickCategory(`Propose ${id} to ${target}`, 'A');
+    if (!category) { return false; }
+    let neededBy: { release: string; byContract?: string; byImplementation?: string } | undefined;
+    const own = products.find((p) => p.id === menu.product);
+    if (own?.folder) {
+        const { normalizeProductFolder, productReleases } = require('../utils/productFolder') as typeof import('../utils/productFolder');
+        const layoutRoot = getLayout()?.root;
+        const versions = layoutRoot ? productReleases(path.join(layoutRoot, normalizeProductFolder(own.folder))) : [];
+        const picked = await vscode.window.showQuickPick([{ label: 'No needed-by release', release: '' }, ...versions.map((v) => ({ label: `${own.id}@${v}`, release: `${own.id}@${v}` }))], { title: `Propose ${id} to ${target}: needed by a release of ${own.id}?` });
+        if (!picked) { return false; }
+        if (picked.release) {
+            const byContract = (await vscode.window.showInputBox({ title: `Needed by ${picked.release}`, prompt: 'Agreed by (a phase or a date; empty: none)', ignoreFocusOut: true }))?.trim();
+            if (byContract === undefined) { return false; }
+            const byImplementation = (await vscode.window.showInputBox({ title: `Needed by ${picked.release}`, prompt: 'In production by (a phase or a date; empty: none)', ignoreFocusOut: true }))?.trim();
+            if (byImplementation === undefined) { return false; }
+            neededBy = { release: picked.release, ...(byContract ? { byContract } : {}), ...(byImplementation ? { byImplementation } : {}) };
+        }
+    }
+    const r = proposeTodoToProduct(ports, { quest, id, product: target, reason, category, ...(neededBy ? { neededBy } : {}) });
+    if (!r.ok) { void vscode.window.showWarningMessage(`Propose to product: ${r.error}`); return false; }
+    void vscode.window.showInformationMessage(`${id} is proposed to ${target}: its candidate process shows the answer.`);
+    return true;
+}
+
 /** The panel's scope: stored per instance; unset, its own quest (the @WS section's last quest, else the window's). */
 function _scopeOf(instance: string, cfg: QuestTodoViewConfig): TodoPanelScope {
     const stored = _extensionContext?.workspaceState.get<unknown>(todoPanelScopeKey(instance));
@@ -3051,7 +3144,32 @@ function _sendScopedTodoList(scope: TodoPanelScope, post: (m: any) => void, opts
             }
         }
     }
-    post({ type: 'qtTodos', todos: _withTodoGroups(rows, '__all_quests__'), questId: '__all_quests__', file: 'all', scoped: true });
+    post({ type: 'qtTodos', todos: _withTodoGroups(_withCandidateMarks(rows, ''), '__all_quests__'), questId: '__all_quests__', file: 'all', scoped: true });
+}
+
+/**
+ * The release-planning marks of the rows (08a_rcy5, services/todoReleaseMenu.ts): `candidate_hidden` on the candidates
+ * file's todos and on the candidates and change-set groups with their members (the default filter hides them),
+ * `release_menu` on a live row of a quest with products. A row's quest: its `<quest>/<file>` source, else `quest`.
+ */
+function _withCandidateMarks(rows: TodoListItem[], quest: string): TodoListItem[] {
+    const root = todoQuestsRoot();
+    if (!root) { return rows; }
+    const hiddenByQuest = new Map<string, Set<string>>();
+    const productsByQuest = new Map<string, boolean>();
+    const resolver = liveTodoResolver(root);
+    return rows.map((row) => {
+        const src = String(row.sourceFile ?? '');
+        const q = src.includes('/') ? src.slice(0, src.indexOf('/')) : quest;
+        if (!q) { return row; }
+        if (!productsByQuest.has(q)) { productsByQuest.set(q, readQuestProducts(root, q).length > 0); }
+        if (!productsByQuest.get(q)) { return row; }
+        if (!hiddenByQuest.has(q)) { hiddenByQuest.set(q, candidateHiddenIds(resolver, q)); }
+        const hidden = isCandidatesFile(src) || hiddenByQuest.get(q)!.has(String(row.id));
+        const retired = !!(row as TodoListItem & { retired?: string }).retired;
+        // eslint-disable-next-line @typescript-eslint/naming-convention -- the row fields (TodoListItem) are snake_case
+        return { ...row, ...(hidden ? { candidate_hidden: true } : {}), ...(retired ? {} : { release_menu: true }) };
+    });
 }
 
 function _sendTodoList(questId: string, file: string | undefined, post: (m: any) => void): void {
@@ -3072,7 +3190,8 @@ function _sendTodoList(questId: string, file: string | undefined, post: (m: any)
             const fp = WsPaths.ai('quests', questId, mainFile) || path.join(wsRoot, '_ai', 'quests', questId, mainFile);
             items = questTodo.readTodoFile(fp);
         }
-        const list = _withTodoGroups(items.map(t => todoListItem(t, t._sourceFile ?? '')), questId);
+        const rows = items.map(t => todoListItem(t, t._sourceFile ?? ''));
+        const list = _withTodoGroups(questId.startsWith('__') ? rows : _withCandidateMarks(rows, questId), questId);
         post({ type: 'qtTodos', todos: list, questId, file: file ?? 'all' });
         _sendFileList(questId, post);
     } catch { /* */ }
@@ -4216,12 +4335,18 @@ export class QuestTodoEmbeddedViewProvider implements vscode.WebviewViewProvider
         const cfg = this.config ?? {};
         const post = (m: unknown): void => { void view.webview.postMessage(m); };
         const instance = _scopeInstance(cfg);
+        const todo = quest ? questTodo.findTodoById(quest, id) : undefined;
         if (instance && quest) {
+            // Another quest, or a product choice that leaves the todo out (08a_rcy5): the scope that shows it.
             const scope = _scopeOf(instance, cfg);
-            if (!resolveScopeQuests(scope, _scopeSources()).includes(quest)) {
-                await _saveScope(instance, normalizeTodoPanelScope({ ...scope, kind: 'one', quest }, quest));
-            }
+            const next = scopeToReveal(scope, quest, todo, resolveScopeQuests(scope, _scopeSources()));
+            if (next) { await _saveScope(instance, next); }
             _postScope(cfg, post);
+        }
+        // Hidden by the default filter (a candidate or a change set, 08a_rcy5): the toggle on for this reveal.
+        const root = todoQuestsRoot();
+        if (todo && root && (isCandidatesFile(String(todo._sourceFile ?? '')) || candidateHiddenIds(liveTodoResolver(root), quest).has(id))) {
+            post({ type: 'qtShowCandidates', on: true });
         }
         view.show?.(true);
         post({ type: 'qtPendingSelect', state: { todoId: id, questId: quest } });

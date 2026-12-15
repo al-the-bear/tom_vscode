@@ -105,6 +105,13 @@ export interface TodoListItem {
     group_kind?: string;
     /** A wrapper a process item filed around a todo (04_cex6). */
     generated?: boolean;
+    /**
+     * Release planning (08a_rcy5; services/todoReleaseMenu.ts): hidden by the panel's default filter (the candidates
+     * file, a candidates or change-set group or one of their members), and whether the row has the release menu (its
+     * quest has products). Set by the panel's list, not by `todoListItem`.
+     */
+    candidate_hidden?: boolean;
+    release_menu?: boolean;
     /** On a release todo: `<product>@<version>`. */
     release?: string;
     /** On a group: its phases (the members' phase sub-headers). */

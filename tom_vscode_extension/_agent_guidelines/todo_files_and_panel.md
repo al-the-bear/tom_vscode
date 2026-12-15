@@ -477,6 +477,16 @@ Everything a release of a product might take waits as a **candidate** in the pro
 - **The corpus validator** (`_ai/schemas/todo_release.py`): one candidates group per product (`candidatesDuplicate`), a todo in one candidates group (`candidateInTwoGroups`), one change-set group per release (`changeSetDuplicate`), a change-set group inside exactly its product's candidates group (`changeSetMembership`).
 - **Tests:** `services/__tests__/releaseCandidates.test.ts` (RCA-1..10; RCA-10 runs the schema and the validator's release pass on the written files).
 
+### Release planning in the panel: the release menu and the default filter
+
+The todo panel and release planning (release_cycles 08a_rcy5): the logic in `services/todoReleaseMenu.ts`, the questions and writes in `questTodoPanel-handler.ts` (`_releaseMenu`), the page in `media/questTodoPanel/main.js`.
+
+- **Row marks** (`_withCandidateMarks`, on both list paths): `candidate_hidden` on the candidates file's todos (`isCandidatesFile`) and on the candidates and change-set groups with every member in their quest (`candidateHiddenIds`); `release_menu` on every live row of a quest with products (`readQuestProducts`). Both are `TodoListItem` fields set by the panel, not by `todoListItem`.
+- **The release menu** (`.qt-release-menu-btn` posts `qtReleaseMenu {questId, todoId, sourceFile}`; the host's quick pick offers what `releaseMenuFor` answers): *Add to candidates* (`addTodoToCandidates`: its product's group; without `product` the chosen product — the scope's first — written through `moveToProductImpl`, removed again when the add is refused; category B by default), *Propose to product…* (`proposeTodoToProduct`: another quest's `<product>@<quest>`, reason, category A by default, the needed-by release of the todo's own product and its dates; a pointer there, the provider's candidate flow on the record here), *Show in release planning* (`tomAi.showReleasePlanning {product, candidate}`; the page takes another quest's product by its `<product>@<quest>`).
+- **The default filter** (page): rows with `candidate_hidden` are hidden unless `qtShowCandidates`; the toggle `#qt-btn-show-candidates` shows while the list has such rows (or it is on), with the count it hides (`.qt-candidates-count`); kept in the panel state as `showCandidates`. A product scope already narrows the rows to that product's, so the count is the scope's.
+- **The reveal** (`revealTodo`, `tomAi.todo.reveal`): `scopeToReveal` (utils/todoPanelScope.ts) switches a scope that does not hold the todo to its quest and to its product (the quest's own todos for one without `product`); a hidden todo posts `qtShowCandidates {on: true}` before the selection.
+- **Tests:** `services/__tests__/todoReleaseMenu.test.ts` (TRM-1..5), `utils/__tests__/questTodoCandidates.dom.test.ts` (QTC-1..3).
+
 ## 4. LLM / MCP move tools (TRA05)
 
 `src/tools/quest-todo-tools.ts` exposes the TRA01 operations as shared tools

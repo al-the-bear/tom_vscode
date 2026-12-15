@@ -201,3 +201,18 @@ export function retiredKindOf(fileName: string): 'archived' | 'deleted' | undefi
     if (first.endsWith('-deleted')) { return 'deleted'; }
     return undefined;
 }
+
+/**
+ * The scope that shows `quest`'s todo for a reveal (08a_rcy5), or undefined when `scope` shows it already: a scope
+ * without the quest becomes that quest; a product choice that leaves the todo out becomes the todo's product (the
+ * quest's own todos for one without `product`). `scopeQuests`: the quests `scope` shows now.
+ */
+export function scopeToReveal(scope: TodoPanelScope, quest: string, todo: { product?: unknown } | undefined, scopeQuests: readonly string[]): TodoPanelScope | undefined {
+    let next: TodoPanelScope | undefined;
+    if (!scopeQuests.includes(quest)) { next = normalizeTodoPanelScope({ ...scope, kind: 'one', quest }, quest); }
+    const current = next ?? scope;
+    if (todo && !todoInProductChoice(todo, scopeProductChoice(current, quest))) {
+        next = withProductChoice(current, quest, typeof todo.product === 'string' && todo.product ? todo.product : '');
+    }
+    return next;
+}

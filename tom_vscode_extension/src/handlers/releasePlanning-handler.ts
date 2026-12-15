@@ -103,6 +103,8 @@ class ReleasePlanningPage {
     private subscriptions: vscode.Disposable[] = [];
     private timer?: ReturnType<typeof setTimeout>;
     private product?: string;
+    /** The quest whose product the page shows: a `<product>@<quest>` it was opened on, else the window's. */
+    private productQuest?: string;
     private board?: PlanningBoard;
     /** The card to select on the next board (INCOMING REQUESTS' Open in release planning). */
     private selected?: string;
@@ -110,7 +112,11 @@ class ReleasePlanningPage {
     constructor(private readonly context: vscode.ExtensionContext) {}
 
     open(product?: string, candidate?: string): void {
-        if (product) { this.product = product; }
+        if (product) {
+            const at = product.indexOf('@');
+            this.product = at > 0 ? product.slice(0, at) : product;
+            this.productQuest = at > 0 ? product.slice(at + 1) : undefined;
+        }
         if (candidate) { this.selected = candidate; }
         if (this.panel) { this.panel.reveal(); this.schedule(0); return; }
         const extPath = getExtensionPath() ?? this.context.extensionPath;
@@ -147,7 +153,7 @@ class ReleasePlanningPage {
         this.timer = setTimeout(() => { this.timer = undefined; void this.update(); }, delay);
     }
 
-    private quest(): string { return WsPaths.getWorkspaceQuestId() || 'default'; }
+    private quest(): string { return this.productQuest || WsPaths.getWorkspaceQuestId() || 'default'; }
 
     private ports(): PlanningPorts {
         return (require('../tools/release-planning-tools') as typeof import('../tools/release-planning-tools')).livePlanningPorts();
@@ -264,6 +270,7 @@ class ReleasePlanningPage {
                 await this.update();
                 return;
             case 'selectProduct':
+                // A product of the quest shown (the picker lists that quest's products).
                 this.product = msg.product;
                 await this.update();
                 return;
@@ -297,7 +304,10 @@ class ReleasePlanningPage {
 
 let page: ReleasePlanningPage | undefined;
 
-/** Open (or bring forward) RELEASE PLANNING, on `product` when given, with `candidate` (`<quest>/<id>`) selected. */
+/**
+ * Open (or bring forward) RELEASE PLANNING, on `product` when given (`<product>@<quest>` — another quest's product too —
+ * or a product id of the window's quest), with `candidate` (`<quest>/<id>`) selected.
+ */
 export function openReleasePlanning(context: vscode.ExtensionContext, product?: string, candidate?: string): void {
     page = page ?? new ReleasePlanningPage(context);
     page.open(product, candidate);
@@ -311,7 +321,7 @@ export function registerReleasePlanning(context: vscode.ExtensionContext): void 
     context.subscriptions.push(vscode.commands.registerCommand(RELEASE_PLANNING_COMMAND, (arg?: unknown) => {
         const o = arg && typeof arg === 'object' ? arg as { product?: unknown; candidate?: unknown } : undefined;
         const product = typeof arg === 'string' ? arg : typeof o?.product === 'string' ? o.product : undefined;
-        openReleasePlanning(context, product?.split('@')[0], typeof o?.candidate === 'string' ? o.candidate : undefined);
+        openReleasePlanning(context, product, typeof o?.candidate === 'string' ? o.candidate : undefined);
     }));
 }
 
