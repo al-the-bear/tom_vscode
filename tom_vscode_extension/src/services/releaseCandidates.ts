@@ -770,6 +770,10 @@ export interface CandidateRow {
     release?: string;
     title?: string;
     status?: string;
+    /** The record's `created`, `due` and `issue` (an accepted issue's record has one). */
+    created?: string;
+    due?: string;
+    issue?: boolean;
     flow?: string;
     variables?: Record<string, string>;
     /** `refMissing`, `refDeleted`, `refArchived`, … */
@@ -794,6 +798,9 @@ export function listCandidates(ports: CandidatePorts, productRef: string): { ok:
             ...(m.record ? { record: ref(m.record) } : {}),
             ...(e?.title ? { title: String(e.title) } : {}),
             ...(e?.status ? { status: String(e.status) } : {}),
+            ...(e?.created ? { created: String(e.created) } : {}),
+            ...(e?.due ? { due: String(e.due) } : {}),
+            ...(e?.issue ? { issue: true } : {}),
             ...(flow?.status ? { flow: flow.status } : {}),
             ...(flow?.variables ? { variables: flow.variables } : {}),
             ...(m.problems.length ? { problems: m.problems } : {}),

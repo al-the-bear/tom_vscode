@@ -1,0 +1,28 @@
+/* RELEASE PLANNING (media/releasePlanning/main.js). */
+body { padding: 0; color: var(--vscode-foreground); font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); }
+.wrap { padding: 10px 14px 20px; }
+.muted { color: var(--vscode-descriptionForeground); }
+.bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+.bar label { display: flex; gap: 4px; align-items: center; }
+.bar h1 { font-size: 16px; margin: 0 12px 0 0; }
+button { background: var(--vscode-button-background); color: var(--vscode-button-foreground); border: none; padding: 3px 9px; cursor: pointer; border-radius: 2px; }
+button:disabled { opacity: 0.5; cursor: default; }
+button.link { background: none; color: var(--vscode-textLink-foreground); padding: 0; }
+select, input { background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border, transparent); }
+.board { display: flex; gap: 10px; align-items: flex-start; overflow-x: auto; }
+.column { flex: 0 0 280px; background: var(--vscode-sideBar-background); border: 1px solid var(--vscode-panel-border); border-radius: 4px; padding: 6px; min-height: 120px; }
+.column.over { outline: 2px dashed var(--vscode-focusBorder); }
+.column.emergency { border-color: var(--vscode-errorForeground); }
+.column h2 { font-size: 13px; margin: 0 0 4px; }
+.column .head { font-size: 11px; color: var(--vscode-descriptionForeground); margin-bottom: 6px; }
+.column .actions { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
+.section h3 { font-size: 12px; margin: 8px 0 4px; color: var(--vscode-descriptionForeground); }
+.card { background: var(--vscode-editor-background); border: 1px solid var(--vscode-panel-border); border-radius: 3px; padding: 5px 6px; margin: 4px 0; cursor: grab; }
+.card.proposal { border-style: dashed; }
+.card .title { font-weight: 600; }
+.chip { display: inline-block; padding: 0 5px; border-radius: 8px; font-size: 10px; margin: 2px 3px 0 0; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
+.chip.proposed { opacity: 0.7; font-style: italic; }
+.chip.level-ok { background: var(--vscode-testing-iconPassed, #388a34); color: #fff; }
+.chip.level-bad, .chip.blocked { background: var(--vscode-inputValidation-errorBackground, #be1100); color: #fff; }
+.card .meta { font-size: 11px; color: var(--vscode-descriptionForeground); }
+.card .refused { margin-top: 4px; font-size: 11px; color: var(--vscode-errorForeground); }

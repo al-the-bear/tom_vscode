@@ -237,6 +237,12 @@
         "icon": "$(dashboard)"
       },
       {
+        "command": "tomAi.showReleasePlanning",
+        "title": "@T: Release Planning",
+        "category": "@Tom",
+        "icon": "$(project)"
+      },
+      {
         "command": "tomAi.configurationEditor",
         "title": "@T: Configuration Editor",
         "category": "@Tom",

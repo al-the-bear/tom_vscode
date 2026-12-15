@@ -256,6 +256,17 @@
   (only without releases and candidates; the entry kept in the folder as
   `product-deleted.yaml`), Restore product…; Todos, Release planning and Start
   release… once their commands exist. Every action selects the product for the window.
+- **RELEASE PLANNING** (`tomAi.showReleasePlanning`, @T: Release Planning; PRODUCT
+  MANAGEMENT's Release planning): a kanban board per product (picker with several).
+  Candidates column (stage groups, deferred, issues, requests, own; filters by
+  category, source, blocked, due, age) and one column per planned or in-work
+  release (version, kind, line, status, folder, categories taken; cards with CI id,
+  category, PRM status, level mark or ciNoTodo / ciTodoNotInSet / ciStateMismatch /
+  ciTwoTodos, dashed proposal cards). Drag to take, back to take out (from specified
+  on: a drop you confirm with its reason), between releases to move; a refused move
+  shows its reason on the card. New planned release, Abandon planned release,
+  Confirm, Start release and Sync from specification (once their tools exist),
+  Show in todo panel, Refresh. Rereads on todo-file and PRM changes.
 - **The quest overview** opens in the MD Browser the first time a quest's
   window opens on a machine (globalState `tomAi.questOverview.shown`).
 

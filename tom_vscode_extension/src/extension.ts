@@ -120,6 +120,7 @@ import { sessionRun } from './utils/runSessions';
 import { registerProcessView } from './handlers/processPanel-handler';
 import { registerProcessFocus } from './handlers/processFocus-handler';
 import { registerProcessStatus } from './handlers/processStatus-handler';
+import { registerReleasePlanning } from './handlers/releasePlanning-handler';
 import { installProcessMoveMarkers, onSuggestionsDue } from './services/processActionService';
 import { openProcessBranchingEditor } from './handlers/processBranching-handler';
 import { registerNestedProcessCommands } from './services/nestedProcessCommands';
@@ -613,6 +614,7 @@ export async function activate(context: vscode.ExtensionContext) {
     stepStart = performance.now();
     registerProcessView(context);
     registerProcessStatus(context);
+    registerReleasePlanning(context);
     registerSessionsView(context);
     // @TOM VSC: this window's extension helper processes, profiles, heavy settings, and the status-bar total (vscimpb30).
     registerVscResourcesView(context);

@@ -448,6 +448,17 @@ A quest without products shows *no products*.
 
 The view follows changes of the quests' `quest.yaml` by itself; **Refresh** checks the folders again.
 
+### RELEASE PLANNING
+
+**RELEASE PLANNING** (`@T: Release Planning`, `tomAi.showReleasePlanning`; PRODUCT MANAGEMENT's *Release planning*) is an editor page per quest window: a kanban board of one product's releases. A product picker shows only when the quest holds several products. The board reads the todo files and the releases' `PRM`s, and reads them again whenever a todo file or a `PRM` changes.
+
+- **The first column, the candidates:** everything a release might take, as a tree: each stage group of the specification with its features, the deferred features, accepted issues, requests (with the requesting quest and release) and own todos. The filters above the board narrow it by category, source, blocked, due date and age. A card shows the title, the category (in italics while it is only proposed), a source badge (request, specification, issue, own), *blocked by …* naming what blocks it, the needed-by release and dates, and its age.
+- **One column per release that is planned or in work** (an emergency outlined in red): the version and kind, the line, the status, the release folder and the categories its kind takes. Its cards are the members of its change set and the items of its `PRM`: the `CI` id once written, the category, the `PRM` status, and a level mark — *level* when the `PRM` entry and the todo agree, else the disagreement (`ciNoTodo`, `ciTodoNotInSet`, `ciStateMismatch`, `ciTwoTodos`). An agent's proposal shows as a dashed proposal card.
+- **Moving by drag and drop** (every move is your own action): a candidate dropped on a release takes it (written into the release's `PRM` and the todo's `change_item` for a release in work; into the change set of a planned release); a card dropped back on the candidates takes it out — an item that already has specification written for it (from `specified` on) is a drop, which asks you to confirm and for the reason; dropped on another release it moves there (into a release in work it is taken out of the one and into the other, as an emergency taking an item planned for a minor). A move the board does not allow is not made: the card shows why (not accepted, the kind takes no such category, blocked by …); a move the planning refuses — or one another window got in first with — reads the board again and shows the reason on the card.
+- **Buttons:** *New planned release* (version, kind, line: the planned `PRM` and its change set); *Abandon planned release* on a planned release that has not started (its cards go to another planned release or back to the candidates); *Confirm* on a column with proposal cards (pick the ones to take); *Start release* on a planned patch or minor and *Sync from specification*, enabled once their tools are in the build; *Show in todo panel* on every card; *Refresh*.
+
+The agents plan with the same service through `tomAi_proposeChangeItem`, `tomAi_decideCandidate`, `tomAi_planReleaseCandidates` and `tomAi_planChangeSet`; their proposals wait on the board for you to confirm.
+
 ### Guidelines Panel
 
 The Guidelines panel in @WS provides a document browser for the guidelines. Features:
