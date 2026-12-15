@@ -19,7 +19,7 @@ import type { FlowFacet } from '../utils/processFlowFacet';
 const RELEASE_VERSION = /^(\d+)\.(\d+)\.(\d+)$/;
 
 /** The product's folder (absolute) and releases folder, when the product has a specification. */
-function productFolders(quest: string, product: string): { specRoot: string; releasesDir: string } | undefined {
+export function productFolders(quest: string, product: string): { specRoot: string; releasesDir: string } | undefined {
     const { WsPaths } = require('../utils/workspacePaths') as typeof import('../utils/workspacePaths');
     const { readQuestProducts } = require('../utils/questProducts') as typeof import('../utils/questProducts');
     const { normalizeProductFolder, RELEASES_FOLDER } = require('../utils/productFolder') as typeof import('../utils/productFolder');
@@ -75,8 +75,8 @@ export function livePlannedReleasePorts(): PlannedReleasePorts {
             try {
                 const run = readSpecJsonRun('release-create', await runSpecRelease('release-create', args, { cwd: f.specRoot }));
                 if (run.outcome !== 'clean' && run.outcome !== 'findings') {
-                    const refusal = (run.json as { code?: string; refusal?: string } | undefined);
-                    return { ok: false, code: refusal?.code ?? run.outcome, error: refusal?.refusal ?? (run.stderr.join('\n') || `tomspecs :spec-release-create ended ${run.outcome}`) };
+                    const refused = run.refused as { code?: string; message?: string } | undefined;
+                    return { ok: false, code: refused?.code ?? run.outcome, error: refused?.message ?? (run.stderr.join('\n') || `tomspecs :spec-release-create ended ${run.outcome}`) };
                 }
                 const spec = require('./spec-release-tools') as typeof import('./spec-release-tools');
                 const prm = spec.releasePrmOf(scratch, product);
@@ -84,6 +84,9 @@ export function livePlannedReleasePorts(): PlannedReleasePorts {
                 fs.mkdirSync(target, { recursive: true });
                 const file = path.join(target, path.basename(prm));
                 fs.copyFileSync(prm, file);
+                // Its rendition goes with it.
+                const rendition = prm.replace(/\.yaml$/, '.md');
+                if (fs.existsSync(rendition)) { fs.copyFileSync(rendition, file.replace(/\.yaml$/, '.md')); }
                 return { ok: true, file };
             } finally {
                 fs.rmSync(scratch, { recursive: true, force: true });
@@ -97,7 +100,7 @@ export function livePlannedReleasePorts(): PlannedReleasePorts {
             const prm = spec.releasePrmOf(folder, product);
             if (!prm) { return; }
             // Only a planned release's folder that holds nothing but its PRM is removed: a started release keeps its folder.
-            const others = fs.readdirSync(folder).filter((n) => path.join(folder, n) !== prm);
+            const others = fs.readdirSync(folder).filter((n) => path.join(folder, n) !== prm && path.join(folder, n) !== prm.replace(/\.yaml$/, '.md'));
             if (others.length) { return; }
             fs.rmSync(folder, { recursive: true, force: true });
         },

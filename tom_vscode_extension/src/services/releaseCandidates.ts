@@ -192,7 +192,7 @@ export function candidateMemberships(resolver: TodoResolver, quests: readonly st
 }
 
 /** The membership of the todo `quest`/`id` (its entry or its record) in any candidates group. */
-function membershipOf(all: readonly CandidateMembership[], resolver: TodoResolver, quest: string, id: string): CandidateMembership | undefined {
+export function membershipOf(all: readonly CandidateMembership[], resolver: TodoResolver, quest: string, id: string): CandidateMembership | undefined {
     const asked = `${quest}/${id}`;
     const record = resolver.resolve(quest, id).record;
     const recordRef = record ? ref(record) : undefined;
@@ -510,7 +510,7 @@ export function setCandidateFlow(ports: CandidatePorts, input: SetCandidateFlowI
 // Change sets
 // ---------------------------------------------------------------------------
 
-function parseRelease(release: string): { product: string; version: string; major: string; minor: string; patch: string } | undefined {
+export function parseRelease(release: string): { product: string; version: string; major: string; minor: string; patch: string } | undefined {
     const m = RELEASE.exec((release ?? '').trim());
     return m ? { product: m[1], version: `${m[2]}.${m[3]}.${m[4]}`, major: m[2], minor: m[3], patch: m[4] } : undefined;
 }
@@ -564,17 +564,9 @@ function moveMember(ports: CandidatePorts, held: CandidateMembership, to: Locate
 }
 
 function setFromGroup(ports: CandidatePorts, held: CandidateMembership, product: string, fromGroup: string | undefined): void {
-    const record = held.record;
-    if (!record) { return; }
-    const entries = record.entry.processes as TodoProcessEntry[] | undefined;
-    const e = entryOf(entries, CANDIDATE_FLOW, product);
-    if (!e) { return; }
-    const variables = { ...(e.variables ?? {}) };
-    if (fromGroup) { variables.fromGroup = fromGroup; } else { delete variables.fromGroup; }
-    if (JSON.stringify(variables) === JSON.stringify(e.variables ?? {})) { return; }
-    const next: TodoProcessEntry = { ...e };
-    if (Object.keys(variables).length) { next.variables = variables; } else { delete next.variables; }
-    ports.update(record.quest, String(record.entry.id), { processes: withEntry(entries, next) });
+    if (!held.record) { return; }
+    const record = ports.resolver().find(held.record.quest, String(held.record.entry.id)) ?? held.record;
+    setCandidateVariables(ports, record, product, { fromGroup });
 }
 
 export type MoveResult = { ok: true; todo: string; from: string; to: string } | CandidateRefusal;
@@ -662,25 +654,74 @@ export async function createPlannedRelease(ports: CandidatePorts, input: Planned
     if (ports.planned.releaseExists({ quest: p.quest, product: p.product, version: rel.version })) {
         return refuse('releaseExists', `${release} has a release folder or a release todo already.`);
     }
-    const id = `chs_${ports.dateCode()}-${p.product.replace(/_/g, '-')}-${rel.major}-${rel.minor}-${rel.patch}`;
+    const id = changeSetId(ports, p.product, rel);
     const why = idProblem(ports, p.quest, id);
     if (why) { return refuse('idRefused', why); }
     const prm = await ports.planned.createPrm({ quest: p.quest, product: p.product, version: rel.version, kind: input.kind, ...(input.line ? { line: input.line } : {}), ...(input.base ? { base: input.base } : {}) });
     if (!prm.ok) { return refuse(prm.code, prm.error); }
     try {
-        const group = ensureCandidatesGroup(ports, `${p.product}@${p.quest}`);
+        const group = writeChangeSetGroup(ports, p, release, id, input.kind, input.line?.trim() || `${rel.major}.x`);
         if (isRefusal(group)) { throw Object.assign(new Error(group.error), { refusal: group }); }
-        ports.create(p.quest, candidatesFileName(p.quest), {
-            id, title: `Change set of ${release} (${input.kind})`, status: 'group', group_kind: 'change_set', release, product: p.product, comprised_of: [],
-            description: `The change set of the ${input.kind} release ${release}: the candidates planning takes into it. It stays in the candidates group of ${p.product} until the release is released; its kind and line are in the release's PRM.`,
-        });
-        appendMember(ports, p.quest, group.id, id);
     } catch (e) {
         ports.planned.removePrm({ quest: p.quest, product: p.product, version: rel.version });
         const refusal = (e as { refusal?: CandidateRefusal }).refusal;
         return refusal ?? refuse('writeFailed', `The change-set group could not be written (${(e as Error).message}); the planned PRM was removed again.`);
     }
     return { ok: true, quest: p.quest, release, changeSet: id, ...(prm.file ? { prm: prm.file } : {}) };
+}
+
+function changeSetId(ports: CandidatePorts, product: string, rel: { major: string; minor: string; patch: string }): string {
+    return `chs_${ports.dateCode()}-${product.replace(/_/g, '-')}-${rel.major}-${rel.minor}-${rel.patch}`;
+}
+
+/** The change-set group written into the candidates group; `source: release-plan:<kind>/<line>` records the kind for a product without a `PRM`. */
+function writeChangeSetGroup(ports: CandidatePorts, p: ProductOfQuest, release: string, id: string, kind: string, line: string): { ok: true; id: string } | CandidateRefusal {
+    const group = ensureCandidatesGroup(ports, `${p.product}@${p.quest}`);
+    if (isRefusal(group)) { return group; }
+    ports.create(p.quest, candidatesFileName(p.quest), {
+        id, title: `Change set of ${release} (${kind})`, status: 'group', group_kind: 'change_set', release, product: p.product, comprised_of: [],
+        source: `release-plan:${kind}/${line}`,
+        description: `The change set of the ${kind} release ${release}: the candidates planning takes into it. It stays in the candidates group of ${p.product} until the release is released.`,
+    });
+    appendMember(ports, p.quest, group.id, id);
+    return { ok: true, id };
+}
+
+/** The kind and line a change-set group records (`source: release-plan:<kind>/<line>`), when it does. */
+export function changeSetPlan(group: Record<string, unknown>): { kind: string; line: string } | undefined {
+    const m = /^release-plan:([a-z]+)\/(.+)$/.exec(String(group.source ?? ''));
+    return m ? { kind: m[1], line: m[2] } : undefined;
+}
+
+/**
+ * The change-set group of a release that has none yet (a release started without being planned), in its product's
+ * candidates group; the existing one otherwise.
+ */
+export function ensureChangeSetGroup(ports: CandidatePorts, input: { release: string; kind: string; line?: string }): { ok: true; quest: string; id: string; created: boolean } | CandidateRefusal {
+    const rel = parseRelease(input.release);
+    if (!rel) { return refuse('invalidRelease', `"${input.release}" is no release: write <product>@<major>.<minor>.<patch>.`); }
+    const p = resolveCandidateProduct(ports, rel.product);
+    if (isRefusal(p)) { return p; }
+    const found = findChangeSetGroup(ports.resolver(), p.quest, input.release.trim());
+    if (found) { return { ok: true, quest: p.quest, id: String(found.entry.id), created: false }; }
+    const id = changeSetId(ports, p.product, rel);
+    const why = idProblem(ports, p.quest, id);
+    if (why) { return refuse('idRefused', why); }
+    const group = writeChangeSetGroup(ports, p, input.release.trim(), id, input.kind, input.line ?? `${rel.major}.x`);
+    return isRefusal(group) ? group : { ok: true, quest: p.quest, id, created: true };
+}
+
+/** Write `patch` into the candidate flow's `variables` of the record (an `undefined` value removes the key). */
+export function setCandidateVariables(ports: CandidatePorts, record: LocatedTodo, product: string, patch: Record<string, string | undefined>): void {
+    const entries = record.entry.processes as TodoProcessEntry[] | undefined;
+    const e = entryOf(entries, CANDIDATE_FLOW, product);
+    if (!e) { return; }
+    const variables: Record<string, string> = { ...(e.variables ?? {}) };
+    for (const [k, v] of Object.entries(patch)) { if (v === undefined) { delete variables[k]; } else { variables[k] = v; } }
+    if (JSON.stringify(variables) === JSON.stringify(e.variables ?? {})) { return; }
+    const next: TodoProcessEntry = { ...e };
+    if (Object.keys(variables).length) { next.variables = variables; } else { delete next.variables; }
+    ports.update(record.quest, String(record.entry.id), { processes: withEntry(entries, next) });
 }
 
 /**

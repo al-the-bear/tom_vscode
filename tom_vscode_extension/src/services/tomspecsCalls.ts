@@ -58,6 +58,8 @@ export const SPEC_COMMANDS: Readonly<Record<string, string>> = {
     'diff': ':spec-diff',
     'impact-set': ':spec-impact-set',
     'release-report': ':spec-release-report',
+    // A release's change set (spec_change_set_cli.dart): change items added, taken, removed, dropped, moved in its PRM.
+    'change-set': ':spec-change-set',
     // The impact walk of a release's documents as JSON (`--documents <folder> --json --out <file>`).
     'impact-walk': ':spec-impact-walk',
 };
