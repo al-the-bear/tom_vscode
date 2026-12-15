@@ -12,7 +12,7 @@
  *   notation (utils/todoResource.ts) and written in its normal form.
  * - **Refused by them**, naming the tools that own them ({@link releaseModelWriteRefusal}): `group_kind: release` /
  *   `release_phase`, `release`, `release_phase` and `change_item` (the release-todo and planning tools),
- *   `group_kind: candidates` (the candidates tools), `processes` (the process tools).
+ *   `group_kind: candidates` / `change_set` (the candidates tools), `processes` (the process tools).
  * - **A reference entry** (pointer): exactly `id` and `ref: <quest>/<id>`, its id the record's
  *   ({@link pointerRefusal}).
  *
@@ -31,7 +31,7 @@ export const TODO_RELEASE_MODEL_KEYS = [
 
 export type TodoReleaseModelKey = (typeof TODO_RELEASE_MODEL_KEYS)[number];
 
-export const TODO_GROUP_KINDS = ['release', 'release_phase', 'candidates'] as const;
+export const TODO_GROUP_KINDS = ['release', 'release_phase', 'candidates', 'change_set'] as const;
 export const TODO_REVISIONING_MODES = ['main', 'releasebranch-strict', 'releasebranch-free'] as const;
 export const TODO_REVIEW_SETTINGS = ['review', 'no_review', 'default'] as const;
 export const TODO_EVENT_WHEN = ['status', 'flow', 'member_added'] as const;
@@ -120,8 +120,8 @@ export function releaseModelWriteRefusal(fields: Record<string, unknown> | undef
     if (has('group_kind') && (kind === 'release' || kind === 'release_phase')) {
         return `\`group_kind: ${String(kind)}\` is written by the release-todo tools (${RELEASE_TODO_TOOLS}), not by the general todo tools.`;
     }
-    if (has('group_kind') && kind === 'candidates') {
-        return `\`group_kind: candidates\` is written by ${CANDIDATES_TOOLS}, not by the general todo tools.`;
+    if (has('group_kind') && (kind === 'candidates' || kind === 'change_set')) {
+        return `\`group_kind: ${String(kind)}\` is written by ${CANDIDATES_TOOLS}, not by the general todo tools.`;
     }
     if (has('group_kind') && isSet(kind)) {
         return `\`group_kind\` "${String(kind)}" is none of ${TODO_GROUP_KINDS.join(', ')}; the release-todo and candidates tools write it.`;

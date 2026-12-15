@@ -1557,7 +1557,7 @@ export interface MoveToProductDeps {
 }
 
 /** A group kind whose todos move with their product, never on their own. */
-const PRODUCT_FIXED_KINDS = new Set(['release', 'release_phase', 'candidates']);
+const PRODUCT_FIXED_KINDS = new Set(['release', 'release_phase', 'candidates', 'change_set']);
 
 /**
  * Why a todo may not move to another product, or undefined: a reference entry (the record's quest decides), a todo
