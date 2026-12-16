@@ -114,7 +114,7 @@ describe('the queue session of a run', () => {
     test('QRSQ-2: a named session is kept', async () => {
         turns.length = 0;
         await queue().enqueue({ originalText: 'named work', transport: 'anthropic', anthropicProfileId: 'sdk', run: 'collab', session: 'idea@collab', deferSend: true, initialStatus: 'pending' } as never);
-        queue().setRunAutoSend('collab', true); // Auto-Pause stopped the run when RQ-1 emptied its lane
+        queue().setRunAutoSend('collab', true, 'test'); // Auto-Pause stopped the run when RQ-1 emptied its lane
         await wait(400);
         assert.equal(turns.find((o) => String(o.userText).includes('named work'))?.sessionKey, 'idea@collab');
         for (const end of ends.splice(0)) { end(); }

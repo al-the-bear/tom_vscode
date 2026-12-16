@@ -131,7 +131,7 @@ describe('the _ai format migration page', () => {
         const service = fs.readFileSync(path.join(EXT, 'src', 'handlers', 'aiFormatCheck-handler.ts'), 'utf8');
         assert.match(service, /registerAiFormatMigrationCommand\(context\);/);
         assert.match(service, /pauseAllRuns\(\);[\s\S]{0,200}showReloadOverlay\(/, 'another window\'s migration pauses this one and shows the reload overlay');
-        assert.match(service, /if \(qm\.runQueueSettings\(run\)\.autoSend\) \{ qm\.setRunAutoSend\(run, false\); \}/,
+        assert.match(service, /if \(qm\.runQueueSettings\(run\)\.autoSend\) \{ qm\.setRunAutoSend\(run, false, 'the _ai format check: the workspace must be upgraded first'\); \}/,
             'only the sending runs are paused: an already paused run is not written back (it may be a run the migration removed)');
         assert.match(service, /Migration is already running in another window/);
         const pkg = JSON.parse(fs.readFileSync(path.join(EXT, 'package.json'), 'utf8'));

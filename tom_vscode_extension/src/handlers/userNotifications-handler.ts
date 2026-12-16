@@ -180,7 +180,7 @@ export async function continueQueueOfRow(row: UserNotificationRow, me = thisWind
     if (!target) { return { ok: false, message: 'No queue waits for this decision.' }; }
     if (target.windowId === me) {
         const { PromptQueueManager } = await import('../managers/promptQueueManager.js');
-        PromptQueueManager.instance.setRunAutoSend(target.run, true);
+        PromptQueueManager.instance.setRunAutoSend(target.run, true, 'user: Continue in USER NOTIFICATIONS');
         return { ok: true, message: `Run ${target.run} continues.` };
     }
     // By quest where it can be (vscimpb214): the request outlives a reload of that window.

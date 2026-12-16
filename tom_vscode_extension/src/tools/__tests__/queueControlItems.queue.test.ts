@@ -214,7 +214,7 @@ async function until(what: string, cond: () => boolean, ms = 4000): Promise<void
 const byId = (id: string): QueuedPrompt => queue().items.find((i) => i.id === id)!;
 function clear(): void {
     for (const i of [...queue().items]) { SoftInterruptRegistry.instance.clear(i.id); queue().remove(i.id); }
-    for (const run of queue().knownRuns()) { queue().setRunAutoSend(run, false); }
+    for (const run of queue().knownRuns()) { queue().setRunAutoSend(run, false, 'test'); }
     requests.length = 0;
     published.length = 0;
     notified.length = 0;
@@ -246,7 +246,7 @@ function runsEntry(run: string): { state: string; detail?: string; busy?: true }
 /** A prompt in `run` whose turn is out (sending, its answer in flight). */
 async function turnInFlight(run: string): Promise<QueuedPrompt> {
     const item = await queue().enqueue({ originalText: `work in ${run}`, run, initialStatus: 'pending', deferSend: true });
-    queue().setRunAutoSend(run, true);
+    queue().setRunAutoSend(run, true, 'test');
     await until(`${item.id} sending`, () => byId(item.id).status === 'sending' && byId(item.id).awaitingAnswer === true);
     return byId(item.id);
 }
@@ -339,7 +339,7 @@ describe('control items in the prompt queue', () => {
         clear();
         others = [{ windowId: 'w-b', quest: 'q2', runs: [{ run: 'main' }] }];
         await queue().enqueue({ originalText: 'staged in r3', run: 'r3', initialStatus: 'staged' });
-        queue().setRunAutoSend('r3', true);
+        queue().setRunAutoSend('r3', true, 'test');
         const all = await control('r1', { kind: 'run-interrupt', run: '*' });
         const next = await queue().enqueue({ originalText: 'the reconcile prompt', run: 'r1', initialStatus: 'staged' });
         await done(all);
@@ -355,9 +355,9 @@ describe('control items in the prompt queue', () => {
         clear();
         others = [{ windowId: 'w-b', quest: 'q2', runs: [{ run: 'main' }] }];
         for (const run of ['default', 'r3', 'r2']) { await queue().enqueue({ originalText: `idle in ${run}`, run, initialStatus: 'staged' }); }
-        queue().setRunAutoSend('default', true);
-        queue().setRunAutoSend('r3', true);
-        queue().setRunAutoSend('r2', false); // paused by the user before the silence
+        queue().setRunAutoSend('default', true, 'test');
+        queue().setRunAutoSend('r3', true, 'test');
+        queue().setRunAutoSend('r2', false, 'test'); // paused by the user before the silence
         const silence = await control('rec', { kind: 'silence' });
         const reconcile = await queue().enqueue({ originalText: 'the reconcile prompt', run: 'rec', initialStatus: 'staged' });
         const unsilence = await queue().enqueue({ originalText: controlText({ kind: 'unsilence' }), control: { kind: 'unsilence' }, run: 'rec', initialStatus: 'pending' });
@@ -415,7 +415,7 @@ describe('control items in the prompt queue', () => {
             run: 'r1', initialStatus: 'pending',
         });
         byId(before.id).status = 'sent';
-        queue().setRunAutoSend('r1', true);
+        queue().setRunAutoSend('r1', true, 'test');
         await queue().sendNext();
         await done(n);
         assert.equal(byId(n.id).status, 'sent', String(byId(n.id).error));
@@ -499,7 +499,7 @@ describe('the further control kinds (vscimpb188)', () => {
         const w = await control('r1', { kind: 'wait-run', run: 'r2' });
         await waitText(w.id, /^WAITING FOR RUN r2 \(running\)$/);
         byId(work.id).status = 'sent';
-        queue().setRunAutoSend('r2', false);
+        queue().setRunAutoSend('r2', false, 'test');
         queue().wakeControlWaits();
         await done(w);
         assert.equal(byId(w.id).answerText, 'run r2 is idle', 'a paused run with nothing left is idle');

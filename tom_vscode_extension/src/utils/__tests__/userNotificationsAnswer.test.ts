@@ -159,13 +159,13 @@ describe('USER NOTIFICATIONS: decisions and answering', () => {
         assert.match(host, /if \(row\.windowId === me\) \{\s*return await openAskOfRow\(row, me\)/);
         assert.match(host, /executeCommand\(SHOW_QA_COMMAND, \{ askId: row\.key \}\)/);
         assert.doesNotMatch(host, /openRemoteAsk|syncRemoteAsks/);
-        assert.match(host, /PromptQueueManager\.instance\.setRunAutoSend\(target\.run, true\)/);
+        assert.match(host, /PromptQueueManager\.instance\.setRunAutoSend\(target\.run, true, 'user: Continue in USER NOTIFICATIONS'\)/);
         // By the window's quest where it can be (vscimpb214): the request outlives a reload of that window.
         assert.match(host, /sendWindowRequest\(requestTargetOf\(target\.windowId, otherControlWindows\(me\), row\.quest\), \{ type: 'resumeRun', run: target\.run \}\)/);
         assert.match(host, /msg\.type === 'answer' \? await answerRow\(row\) : await continueQueueOfRow\(row\)/);
         const ext = src('src', 'extension.ts');
         assert.match(ext, /configureWindowRequests\(path\.join\(context\.globalStorageUri\.fsPath, 'windows'\)/);
-        assert.match(ext, /resumeRun: \(run\) => \{\s*PromptQueueManager\.instance\.setRunAutoSend\(run, true\);/);
+        assert.match(ext, /resumeRun: \(run\) => \{\s*PromptQueueManager\.instance\.setRunAutoSend\(run, true, 'a resume request from another window \(USER NOTIFICATIONS Continue\)'\);/);
         assert.match(ext, /\(\) => \{ refreshUserNotifications\(\); refreshQaPage\(\); \}/);
     });
 

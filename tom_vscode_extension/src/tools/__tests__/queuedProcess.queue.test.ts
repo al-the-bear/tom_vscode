@@ -161,7 +161,7 @@ function writeTodos(todos: Array<Record<string, unknown>>): void {
 }
 function reset(): void {
     for (const f of fs.readdirSync(QDIR)) { if (/^todos-(archived|deleted)\./.test(f)) { fs.rmSync(path.join(QDIR, f)); } }
-    for (const run of ['r1', 'default']) { queue().setRunAutoSend(run, false); }
+    for (const run of ['r1', 'default']) { queue().setRunAutoSend(run, false, 'test'); }
     for (const i of [...queue().items]) { queue().remove(i.id); }
     turns.length = 0;
     script = () => 'done';
@@ -170,7 +170,7 @@ async function processItem(todo: string, process = 'todo_main', opts: Record<str
     return queue().enqueue({ originalText: '', process: { id: process, todo }, run: 'r1', runIsExplicit: true, transport: 'anthropic', anthropicProfileId: 'sdk', deferSend: true, initialStatus: 'pending', ...opts } as never);
 }
 async function runLane(ms = 600): Promise<void> {
-    queue().setRunAutoSend('r1', true);
+    queue().setRunAutoSend('r1', true, 'test');
     await wait(ms);
 }
 
@@ -314,7 +314,7 @@ describe('the process item', () => {
         writeTodos([{ id: 't1', status: 'not-started' }]);
         const item = await processItem('t1');
         script = (text) => {
-            if (/One for/.test(text)) { queue().setRunAutoSend('r1', false); }
+            if (/One for/.test(text)) { queue().setRunAutoSend('r1', false, 'test'); }
             return 'ok';
         };
         await runLane();
@@ -335,7 +335,7 @@ describe('the process item', () => {
         writeTodos([{ id: 't1', status: 'not-started' }]);
         const item = await processItem('t1');
         script = (text) => {
-            if (/One for/.test(text)) { queue().setRunAutoSend('r1', false); }
+            if (/One for/.test(text)) { queue().setRunAutoSend('r1', false, 'test'); }
             return 'ok';
         };
         await runLane();
@@ -382,7 +382,7 @@ describe('the process item', () => {
             return 'ok';
         };
         await queue().enqueue({ originalText: 'work on ${repeatTodoId}', repeatCount: `group:${QUEST}/g1`, run: 'default', transport: 'anthropic', anthropicProfileId: 'sdk', deferSend: true, initialStatus: 'pending' } as never);
-        queue().setRunAutoSend('default', true);
+        queue().setRunAutoSend('default', true, 'test');
         await wait(800);
         assert.deepEqual(turns.map((t) => /(wa\d_x)/.exec(t)?.[1]).filter(Boolean), ['wa1_x', 'wa2_x'], JSON.stringify(queue().items.map((i) => [i.status, i.error, i.run, i.repeatCount])));
     });
@@ -460,7 +460,7 @@ describe('the process item', () => {
 
         reset();
         writeTodos([{ id: 't2', status: 'not-started' }]);
-        script = (text) => { if (/One for t2/.test(text)) { queue().setRunAutoSend('r1', false); } return 'ok'; };
+        script = (text) => { if (/One for t2/.test(text)) { queue().setRunAutoSend('r1', false, 'test'); } return 'ok'; };
         const later = await processItem('t2', 'group_main');
         await runLane();
         assert.equal(turns.length, 1);
@@ -560,7 +560,7 @@ describe('the process item', () => {
         reset();
         fixtureReview.length = 0;
         writeTodos([{ id: 't1', status: 'not-started' }, { id: 't2', status: 'not-started' }]);
-        script = (text) => { if (/Set one/.test(text)) { queue().setRunAutoSend('r1', false); } return 'ok'; };
+        script = (text) => { if (/Set one/.test(text)) { queue().setRunAutoSend('r1', false, 'test'); } return 'ok'; };
         const a = await processItem('t1', 'set_proc');
         await runLane();
         assert.equal(processSettingsRuntime.value('r1', 'review'), 'no_review', 'paused mid-process: still applied');
@@ -569,7 +569,7 @@ describe('the process item', () => {
         assert.equal(processSettingsRuntime.value('r1', 'review'), undefined, 'aborted: restored');
 
         reset();
-        script = (text) => { if (/Set one/.test(text)) { queue().setRunAutoSend('r1', false); } return 'ok'; };
+        script = (text) => { if (/Set one/.test(text)) { queue().setRunAutoSend('r1', false, 'test'); } return 'ok'; };
         const b = await processItem('t2', 'set_proc');
         await runLane();
         assert.equal(processSettingsRuntime.value('r1', 'review'), 'no_review');

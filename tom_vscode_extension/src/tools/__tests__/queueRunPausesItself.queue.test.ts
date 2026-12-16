@@ -117,8 +117,8 @@ describe('a run does not pause itself', () => {
     test('QRPIQ-1: a delivered item goes into default, not the run the window works on', async () => {
         assert.equal(store().createRun('collab', 'design', 'user', false).ok, true);
         assert.equal(store().selectRun('collab').ok, true, 'the window works on collab');
-        queue().setRunAutoSend('collab', true);
-        queue().setRunAutoSend('default', false);
+        queue().setRunAutoSend('collab', true, 'test');
+        queue().setRunAutoSend('default', false, 'test');
         const folder = getQueueFolder()!;
         const from = { quest: 'al_the_bear', run: 'workspace_restructuring', windowId: 'w-sender', host: os.hostname(), sentAt: new Date().toISOString() };
         writeInboxFile(folder, inboxFileName(os.hostname(), getWorkspaceName(), new Date(), 'qp1a'), { text: 'delivered with pause after', pauseAfter: true, from });

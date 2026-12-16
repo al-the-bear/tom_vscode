@@ -489,7 +489,7 @@ export async function handleStatusAction(action: string, message: any): Promise<
         case 'setQueueOff': {
             try {
                 const { PromptQueueManager } = await import('../managers/promptQueueManager.js');
-                PromptQueueManager.instance.autoSendEnabled = action === 'setQueueOn';
+                PromptQueueManager.instance.setRunAutoSend(undefined, action === 'setQueueOn', 'user: the Status Page\'s queue switch');
             } catch { /* not initialised */ }
             break;
         }

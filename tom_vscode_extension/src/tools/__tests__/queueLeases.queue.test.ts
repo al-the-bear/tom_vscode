@@ -131,13 +131,13 @@ function writeTodos(todos: Array<Record<string, unknown>>): void {
 }
 function reset(): void {
     for (const f of fs.readdirSync(QDIR)) { if (/^todos-(archived|deleted)\./.test(f)) { fs.rmSync(path.join(QDIR, f)); } }
-    for (const run of ['r1', 'default']) { queue().setRunAutoSend(run, false); }
+    for (const run of ['r1', 'default']) { queue().setRunAutoSend(run, false, 'test'); }
     for (const i of [...queue().items]) { queue().remove(i.id); }
     turns.length = 0;
     script = () => 'done';
 }
 async function runLane(ms = 600, run = 'r1'): Promise<void> {
-    queue().setRunAutoSend(run, true);
+    queue().setRunAutoSend(run, true, 'test');
     await wait(ms);
 }
 const enqueue = (opts: Record<string, unknown>): Promise<QueuedPrompt> =>

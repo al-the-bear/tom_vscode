@@ -184,7 +184,7 @@ function writeTodos(phases: string[][], q2: Json[] = []): void {
 }
 
 function reset(): void {
-    for (const run of [RUN, 'r2']) { queue().setRunAutoSend(run, false); }
+    for (const run of [RUN, 'r2']) { queue().setRunAutoSend(run, false, 'test'); }
     for (const i of [...queue().items]) { queue().remove(i.id); }
     turns.length = 0;
     failOn = new Set();

@@ -81,7 +81,7 @@ export function liveReleaseControlPorts(): ReleaseControlPorts {
         cancelProcessMember: (id) => queue().cancelProcessMember(id),
         setNotifyData: (id, data) => { queue().setNotifyData(id, data); },
         runAutoSend: (run) => queue().runQueueSettings(run).autoSend !== false,
-        setRunAutoSend: (run, on) => { queue().setRunAutoSend(run, on); },
+        setRunAutoSend: (run, on, source) => { queue().setRunAutoSend(run, on, source); },
         turnEnded: async (id) => {
             for (;;) {
                 const item = queue().getById(id);

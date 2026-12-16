@@ -149,7 +149,7 @@ describe('Let the next item go first', () => {
         const w = await walkItem('ya');
         const n = await plainItem('next');
         const other = await plainItem('otherrun', { run: 'r2' });
-        queue().setRunAutoSend('r2', false);
+        queue().setRunAutoSend('r2', false, 'test');
         queue().autoSendEnabled = true;
         await wait(250);
         assert.deepEqual(labels(), ['ya1_x'], 'the walk\'s first iteration runs; the next item waits in its lane');

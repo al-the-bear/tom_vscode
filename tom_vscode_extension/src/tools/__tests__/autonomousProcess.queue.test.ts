@@ -191,7 +191,7 @@ describe('a queued process that runs on its own', () => {
             { id: 't1', title: 'One', status: 'not-started', description: 't1', priority: 'medium', created: '2026-12-11' },
             { id: 't2', title: 'Two', status: 'not-started', description: 't2', priority: 'medium', created: '2026-12-11' },
         ] }));
-        for (const run of ['r1', 'quest-master']) { queue().setRunAutoSend(run, true); }
+        for (const run of ['r1', 'quest-master']) { queue().setRunAutoSend(run, true, 'test'); }
         const item = await queue().enqueue({ originalText: '', process: { id: 'auto_flow', todo: 'g1' }, run: 'r1', runIsExplicit: true, transport: 'anthropic', anthropicProfileId: 'sdk', deferSend: false, initialStatus: 'pending' } as never);
         // Up to the second gate: you have the first minute.
         for (let i = 0; i < 60 && live(item).processProgress?.judge?.status !== 'user-first'; i++) { await wait(100); }

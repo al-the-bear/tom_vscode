@@ -30,7 +30,8 @@ export interface ManualLanePorts {
     itemStatus(id: string): string | undefined;
     removeItem(id: string): void;
     runAutoSend(run: string): boolean;
-    setRunAutoSend(run: string, on: boolean): void;
+    /** Switch the lane's auto-send; `source` names who did it; `transient`: switched back within the same call (no USER NOTIFICATIONS entry). */
+    setRunAutoSend(run: string, on: boolean, source: string, opts?: { transient?: boolean }): void;
 }
 
 async function queueEntries(ports: ManualLanePorts, run: string, entries: readonly ManualLaneEntry[]): Promise<LaneSlot[]> {
@@ -51,11 +52,12 @@ export async function queueManualLane(ports: ManualLanePorts, plan: ReleaseTodoP
     ports.setRunVariables(run, laneVariables(plan));
     // Paused while it is queued: no item is sent before the lane is whole.
     const was = ports.runAutoSend(run);
-    if (was) { ports.setRunAutoSend(run, false); }
+    const source = `release manual lane: queuing the lane of ${phaseTodo}`;
+    if (was) { ports.setRunAutoSend(run, false, source, { transient: true }); }
     try {
         return await queueEntries(ports, run, entries);
     } finally {
-        if (was) { ports.setRunAutoSend(run, true); }
+        if (was) { ports.setRunAutoSend(run, true, source, { transient: true }); }
     }
 }
 
@@ -69,7 +71,8 @@ export interface ManualLaneRebuilt {
 /** The re-plan of the lane `recorded` of `phaseTodo` in `run`: rebuilt from the current phase on. */
 export async function rebuildManualLane(ports: ManualLanePorts, plan: ReleaseTodoPlan, phaseTodo: string, run: string, recorded: readonly LaneSlot[]): Promise<ManualLaneRebuilt> {
     const was = ports.runAutoSend(run);
-    if (was) { ports.setRunAutoSend(run, false); }
+    const source = `release manual lane: rebuilding the lane of ${phaseTodo}`;
+    if (was) { ports.setRunAutoSend(run, false, source, { transient: true }); }
     try {
         const r = manualLaneRebuild(recorded, (id) => ports.itemStatus(id), manualLaneFor(plan, ports.lookup, phaseTodo));
         for (const id of r.remove) { ports.removeItem(id); }
@@ -77,6 +80,6 @@ export async function rebuildManualLane(ports: ManualLanePorts, plan: ReleaseTod
         const added = await queueEntries(ports, run, r.add);
         return { lane: [...r.keep, ...added], removed: r.remove, added };
     } finally {
-        if (was) { ports.setRunAutoSend(run, true); }
+        if (was) { ports.setRunAutoSend(run, true, source, { transient: true }); }
     }
 }

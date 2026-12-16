@@ -187,7 +187,7 @@ describe('interrupt for continuation — soft first', () => {
         assert.equal(live(item).softInterrupt?.heldResult, 'built');
         assert.equal(typeof live(item).softInterrupt?.heldAt, 'number');
         // What Telegram's `continue` calls (telegram-commands.ts setRunning): the run's auto-send back on.
-        queue().setRunAutoSend(undefined, true);
+        queue().setRunAutoSend(undefined, true, 'test');
         await wait(50);
         assert.deepEqual(released, {}, 'released (held under a minute)');
         assert.equal(live(item).softInterrupt, undefined);

@@ -1204,7 +1204,7 @@ export async function activate(context: vscode.ExtensionContext) {
                 return true;
             },
             resumeRun: (run) => {
-                PromptQueueManager.instance.setRunAutoSend(run, true);
+                PromptQueueManager.instance.setRunAutoSend(run, true, 'a resume request from another window (USER NOTIFICATIONS Continue)');
                 return true;
             },
             // Another window's all-windows guideline change (gsel4).

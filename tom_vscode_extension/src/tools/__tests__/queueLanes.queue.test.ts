@@ -151,8 +151,8 @@ function clean(): void {
     inFlight.clear();
     store().selectRun(DEFAULT_RUN);
     for (const r of store().runs()) { if (!isStandardRun(r.run)) { deleteLanes(store(), [r.run]); } }
-    for (const r of [...queue().heldRuns]) { queue().setRunHeld(r, false); }
-    queue().setRunAutoSend('default', false);
+    for (const r of [...queue().heldRuns]) { queue().setRunHeld(r, false, 'test'); }
+    queue().setRunAutoSend('default', false, 'test');
 }
 const add = (text: string, run: string, session: string): Promise<QueuedPrompt> =>
     queue().enqueue({ originalText: text, run, session, transport: 'anthropic', deferSend: true, initialStatus: 'pending' } as never);
@@ -199,8 +199,8 @@ describe('lanes and settings per run', () => {
         const pa = prompts.find((i) => i.processRun?.run === 'ra')!;
         const pb = prompts.find((i) => i.processRun?.run === 'rb')!;
         assert.deepEqual([pa.session, pb.session], ['work@ra', 'check@rb'], 'each run in its own session');
-        queue().setRunAutoSend('ra', true);
-        queue().setRunAutoSend('rb', true);
+        queue().setRunAutoSend('ra', true, 'test');
+        queue().setRunAutoSend('rb', true, 'test');
         await wait(60);
         assert.deepEqual([statusOf(pa), statusOf(pb)], ['sending', 'sending'], 'both runs\' steps send at once');
         await finish(pb);
@@ -219,7 +219,7 @@ describe('lanes and settings per run', () => {
     test('QLQ-4: auto-send per run', async () => {
         clean();
         queue().setRunQueueSettings('r1', { autoSend: true, autoPause: false });
-        queue().setRunAutoSend('r2', false);
+        queue().setRunAutoSend('r2', false, 'test');
         const a = await add('a', 'r1', 'sa');
         const b = await add('b', 'r2', 'sb');
         queue().autoSendEnabled = true; // the window's run (default): r2 stays paused
@@ -234,7 +234,7 @@ describe('lanes and settings per run', () => {
         const runs = questRuns();
         assert.equal(runs.r2['auto-send-enabled'], false);
         assert.equal(runs.r1['auto-send-enabled'], true);
-        queue().setRunAutoSend('r2', true);
+        queue().setRunAutoSend('r2', true, 'test');
         await wait(60);
         assert.equal(statusOf(b), 'sending', 'resuming the run starts it');
         await finish(a);
@@ -250,7 +250,7 @@ describe('lanes and settings per run', () => {
         const a = await add('a', 'r1', 'sa');
         const b = await add('b', 'r2', 'sb');
         const b2 = await add('b2', 'r2', 'sb2');
-        queue().setRunAutoSend('r1', true);
+        queue().setRunAutoSend('r1', true, 'test');
         await wait(60);
         assert.deepEqual([statusOf(a), statusOf(b)], ['sending', 'sending']);
         const live = queue().getById(a.id)!;
@@ -294,7 +294,7 @@ describe('lanes and settings per run', () => {
         queue().setRunQueueSettings('r2', { autoSend: true, autoPause: false });
         const a = await add('a', 'r1', 'sa');
         const b = await add('b', 'r2', 'sb');
-        queue().setRunAutoSend('r1', true);
+        queue().setRunAutoSend('r1', true, 'test');
         await wait(60);
         await finish(a);
         await finish(b);
@@ -413,7 +413,7 @@ describe('lanes and settings per run', () => {
         assert.equal(queue().sendAllStaged('r1'), 1);
         assert.deepEqual([statusOf(a), statusOf(b)], ['pending', 'staged'], 'Send all staged: r1 only');
         // Another run sending does not stop retrying r1's errors.
-        queue().setRunAutoSend('r2', true);
+        queue().setRunAutoSend('r2', true, 'test');
         queue().sendAllStaged('r2');
         await wait(60);
         assert.equal(statusOf(b), 'sending');
@@ -468,7 +468,7 @@ describe('lanes and settings per run', () => {
         assert.deepEqual(queue().moveItemToRun(s.id, 'default'), { ok: true, moved: true }, 'a staged item too');
         assert.equal(queue().getById(s.id)?.run, 'default');
         // It sends in its new run's lane: r2 on, r1 off.
-        queue().setRunAutoSend('r2', true);
+        queue().setRunAutoSend('r2', true, 'test');
         await wait(60);
         assert.deepEqual([statusOf(b), statusOf(a)], ['sending', 'pending'], 'r2\'s lane: b first, then a');
         await finish(b);
@@ -509,7 +509,7 @@ describe('lanes and settings per run', () => {
         const left = runQueueRemovalDialog(runQueueRemovalPlan(queue().items, 'r1'));
         assert.deepEqual(left.choices.map((ch) => ch.mode), ['all'], 'nothing finished left: only Delete all');
         // All: a sending item is stopped, the settings go.
-        queue().setRunAutoSend('r1', true);
+        queue().setRunAutoSend('r1', true, 'test');
         await wait(60);
         assert.equal(statusOf(a), 'sending');
         assert.equal(runQueueRemovalPlan(queue().items, 'r1').sending, true);
@@ -527,7 +527,7 @@ describe('lanes and settings per run', () => {
 
     test('QLQ-5: the editor, the tool, Telegram, the Status Page, the window status', async () => {
         clean();
-        queue().setRunHeld('r2', true);
+        queue().setRunHeld('r2', true, 'test');
         assert.equal(queue().runQueueSettings('r2').autoSend, false, 'setRunHeld (Telegram, tools): the run\'s auto-send');
         // tomAi_listQueue: a run's settings and every run's auto-send.
         const access = {
@@ -546,7 +546,7 @@ describe('lanes and settings per run', () => {
         assert.deepEqual(queue().laneSummaries(['default', 'r1']).map((l) => [l.run, l.held]).filter(([r]) => r !== 'r1'), [['default', true], ['r2', true]]);
         // The editor: settings messages name the run; the host applies them to it (the tabs: queueEditorRuns.dom.test).
         const handler = fs.readFileSync(path.join(EXT_ROOT, 'src', 'handlers', 'queueEditor-handler.ts'), 'utf8');
-        assert.match(handler, /qm\.setRunQueueSettings\(run, \{ \[key\]: !qm\.runQueueSettings\(run\)\[key\] \}\);/);
+        assert.match(handler, /qm\.setRunQueueSettings\(run, \{ \[key\]: !qm\.runQueueSettings\(run\)\[key\] \}, `user: the Prompt Queue editor's \$\{key\} button`\);/);
         assert.match(handler, /case 'setSettingsRun':/);
         assert.match(handler, /setDefaultTransport\('anthropic', picked\.value, undefined, run\)/);
         assert.doesNotMatch(handler, /case 'setRunHeld':/, 'the lane strip and its message are gone: a tab\'s play / pause is its run\'s auto-send');
@@ -557,13 +557,13 @@ describe('lanes and settings per run', () => {
         assert.doesNotMatch(html, /id="laneStrip"/);
         // Telegram: pause / continue of a run.
         const telegram = fs.readFileSync(path.join(EXT_ROOT, 'src', 'handlers', 'telegram-commands.ts'), 'utf8');
-        assert.match(telegram, /setRunning: \(running, run\) => \{ PromptQueueManager\.instance\.setRunAutoSend\(run, running\); \}/);
+        assert.match(telegram, /setRunning: \(running, run\) => \{ PromptQueueManager\.instance\.setRunAutoSend\(run, running, `telegram: \$\{running \? 'resume' : 'pause'\}`\); \}/);
         // The Status Page and the window status say the run.
         const status = fs.readFileSync(path.join(EXT_ROOT, 'src', 'handlers', 'statusPage-handler.ts'), 'utf8');
         assert.match(status, /queueRun = PromptQueueManager\.instance\.windowRun;/);
         const activity = fs.readFileSync(path.join(EXT_ROOT, 'src', 'handlers', 'windowActivity-handler.ts'), 'utf8');
         assert.match(activity, /run: qm\.windowRun,[\s\S]{0,120}pausedRuns: qm\.heldRuns,/);
-        queue().setRunHeld('r2', false);
+        queue().setRunHeld('r2', false, 'test');
         clean();
     });
 });

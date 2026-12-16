@@ -36,6 +36,8 @@ staged → pending → sending → sent
 
 ### Pause / resume and error handling
 
+**Who switched it.** Every switch of a run's auto-send names its source (`setRunAutoSend(run, on, source)`, `setRunQueueSettings(run, patch, source)`): the Tom Prompt Queue log writes `Run <run>: autoSend=false (<source>)` — the Prompt Queue editor's button, Telegram, a control item (its id and lane, and who queued it), the release controls, the Status Page, the `_ai` format check, lane creation, the queue itself. Switching it off while an item of the run is sending also writes a USER NOTIFICATIONS entry *Run <run> paused: <source>*, saying the running item finishes and the next one waits; a switch made and undone within one call (`transient`, the release manual lane while it queues its lane) only logs.
+
 The queue preserves the in-flight cursor (`repeatIndex` per stage,
 `followUpIndex`) across pauses, errors, and window reloads, so it always
 resumes from the interrupted repetition rather than restarting the item or

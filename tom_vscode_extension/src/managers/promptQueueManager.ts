@@ -2271,7 +2271,7 @@ export class PromptQueueManager {
      * else resumes its paused item, else starts its lane (setRunQueueSettings).
      */
     set autoSendEnabled(v: boolean) {
-        this.setRunAutoSend(undefined, v);
+        this.setRunAutoSend(undefined, v, 'autoSendEnabled (the window\'s run; the caller named no source)');
     }
 
     /**
@@ -2332,7 +2332,7 @@ export class PromptQueueManager {
             const reason = `${items.map((i) => i.id).join(', ')} ${why}`;
             logQueue(`Run ${run} resumed by itself: ${reason}`);
             emitRunResumed(run, reason, items[0]?.id);
-            this.setRunAutoSend(run, true);
+            this.setRunAutoSend(run, true, `the queue: ${reason}`);
         }
         if (runs.size) { this.persist(); }
     }
@@ -2602,7 +2602,7 @@ export class PromptQueueManager {
         delete item.blockedTodo;
         this.persist();
         this._onDidChange.fire();
-        this.setRunAutoSend(itemRun(item), true);
+        this.setRunAutoSend(itemRun(item), true, `user: held item ${item.id} released`);
     }
 
     /**
@@ -4506,7 +4506,7 @@ export class PromptQueueManager {
         if (this._settingsOf(run).autoSend) {
             if (!this._releaseHeldItems(run)) { this._onRunResumed(run); }
         } else {
-            this.setRunAutoSend(run, true);
+            this.setRunAutoSend(run, true, `user: held item ${id} resumed`);
         }
         return true;
     }
@@ -4966,10 +4966,10 @@ export class PromptQueueManager {
     get heldRuns(): readonly string[] { return this._pausedRuns(); }
 
     /** Pause or resume one run (its auto-send). Returns whether it changed. */
-    setRunHeld(run: string, held: boolean): boolean {
+    setRunHeld(run: string, held: boolean, source: string): boolean {
         const name = normalizeRun(run);
         if (this._settingsOf(name).autoSend === !held) { return false; }
-        this.setRunAutoSend(name, !held);
+        this.setRunAutoSend(name, !held, source);
         return true;
     }
 
@@ -5240,6 +5240,12 @@ export class PromptQueueManager {
         return `${this.activeQuestId() || 'default'}/${itemRun(item)}`;
     }
 
+    /** A control item as the source of what it does (pausesrc1): `control item <id> in <quest>/<run>`, and who queued it. */
+    private _controlSource(item: QueuedPrompt): string {
+        const queued = item.queuedByItem ? `, queued by item ${item.queuedByItem}` : item.queuedBy ? `, queued by ${item.queuedBy.quest}/${item.queuedBy.run}` : '';
+        return `control item ${item.id} in ${this._controlBy(item)}${queued}`;
+    }
+
     /** Carry out a control item's kind (not the process move); answers its one-line result, throws its error. */
     private async _carryOutControl(item: QueuedPrompt, control: QueueControl, token: number): Promise<string> {
         const by = this._controlBy(item);
@@ -5252,7 +5258,7 @@ export class PromptQueueManager {
                 const targets = this._runControlTargets(item, control);
                 const sent: RequestHandle[] = [];
                 for (const t of targets) {
-                    if (t.window === '') { this.applyRunControl(action, t.run, { hard: !!control.hard, by }); continue; }
+                    if (t.window === '') { this.applyRunControl(action, t.run, { hard: !!control.hard, by, source: `run control ${action} by ${this._controlSource(item)}` }); continue; }
                     const request = this._controlHost?.requestRunControl(t.window, action, t.run, { hard: !!control.hard, by });
                     if (!request) {
                         for (const r of sent) { this._controlHost?.withdrawRequest(r); }
@@ -5954,7 +5960,9 @@ export class PromptQueueManager {
      * or cancelled now with `hard`; the run paused), resume (on again, a held
      * turn released, an interrupted item resent).
      */
-    applyRunControl(action: RunControlAction, run: string, opts: { hard?: boolean; by: string }): boolean {
+    applyRunControl(action: RunControlAction, run: string, opts: { hard?: boolean; by: string; source?: string }): boolean {
+        // The auto-send switch's source (pausesrc1): a control item names itself; else who asked.
+        const sourceOf = (a: string): string => opts.source ?? `run control ${a} by ${opts.by}`;
         const runs = run === ALL_RUNS ? this._knownRuns() : [normalizeRun(run)];
         for (const r of runs) {
             switch (action) {
@@ -5962,12 +5970,12 @@ export class PromptQueueManager {
                 case 'resume': {
                     this._controlNotes.delete(r);
                     const held = this._items.find((i) => i.status === 'sending' && itemRun(i) === r && (i.softInterrupt || SoftInterruptRegistry.instance.stateOf(i.id)));
-                    if (action === 'resume' && held) { this.resumeHeldItem(held.id); } else { this.setRunAutoSend(r, true); }
+                    if (action === 'resume' && held) { this.resumeHeldItem(held.id); } else { this.setRunAutoSend(r, true, sourceOf(action)); }
                     break;
                 }
                 case 'pause':
                     this._controlNotes.set(r, `paused by ${opts.by}`);
-                    this.setRunHeld(r, true);
+                    this.setRunHeld(r, true, sourceOf('pause'));
                     break;
                 case 'interrupt': {
                     this._controlNotes.set(r, `interrupted by ${opts.by}`);
@@ -5983,7 +5991,7 @@ export class PromptQueueManager {
                             }
                         }
                     }
-                    this.setRunHeld(r, true);
+                    this.setRunHeld(r, true, sourceOf('interrupt'));
                     break;
                 }
             }
@@ -9847,7 +9855,7 @@ export class PromptQueueManager {
             this._autoContinueTimers.set(run, setTimeout(() => {
                 this._autoContinueTimers.delete(run);
                 logQueue(`Auto-continue: run ${run} sends again to resume its repetitions`);
-                this.setRunAutoSend(run, true);
+                this.setRunAutoSend(run, true, 'auto-continue: pending repetitions');
             }, 30_000));
         }
     }
@@ -9977,7 +9985,7 @@ export class PromptQueueManager {
      * Change settings of `run` (default: the window's run): stored, persisted,
      * shown. Auto-send coming on starts the run's lane (its paused item first).
      */
-    setRunQueueSettings(run: string | undefined, patch: Partial<RunQueueSettings>): void {
+    setRunQueueSettings(run: string | undefined, patch: Partial<RunQueueSettings>, source?: string, opts: { transient?: boolean } = {}): void {
         const name = normalizeRun(run ?? this._windowRun());
         const before = this._settingsOf(name);
         const next: RunQueueSettings = { ...before, ...patch };
@@ -9991,7 +9999,16 @@ export class PromptQueueManager {
         }
         this._putRunSettings(name, next);
         const changed = Object.keys(patch).filter((k) => (before as unknown as Record<string, unknown>)[k] !== (next as unknown as Record<string, unknown>)[k]);
-        if (changed.length) { logQueue(`Run ${name}: ${changed.map((k) => `${k}=${String((next as unknown as Record<string, unknown>)[k])}`).join(', ')}`); }
+        // Who switched it (pausesrc1): a pause that stops a run must say where it came from.
+        const sourceText = changed.includes('autoSend') ? ` (${source ?? 'source not named'})` : '';
+        if (changed.length) { logQueue(`Run ${name}: ${changed.map((k) => `${k}=${String((next as unknown as Record<string, unknown>)[k])}`).join(', ')}${sourceText}`); }
+        // Switched off while an item of the run is sending: the user sees the run stop after it, so USER NOTIFICATIONS says why.
+        if (changed.includes('autoSend') && next.autoSend === false && !opts.transient) {
+            const sending = this._items.find((i) => i.status === 'sending' && itemRun(i) === name && !isControlItem(i));
+            if (sending) {
+                emitRunPaused(name, source ?? 'source not named', sending.id, [`The running item ${sending.id} finishes; the next item waits until the run is resumed.`]);
+            }
+        }
         this.persistSettings();
         this._onDidChange.fire();
         // Auto-send set on (also when it already was: the run's lane is started, as switching it on always did).
@@ -10028,9 +10045,14 @@ export class PromptQueueManager {
         return changed;
     }
 
-    /** Switch the auto-send of `run` on or off (default: the window's run). */
-    setRunAutoSend(run: string | undefined, on: boolean): void {
-        this.setRunQueueSettings(run, { autoSend: on });
+    /**
+     * Switch the auto-send of `run` on or off (default: the window's run). `source` names who did it — a button, Telegram,
+     * a control item, the release controls, the status page, a tool — and goes into the queue log, and into USER
+     * NOTIFICATIONS when it pauses a run whose item is sending (pausesrc1). `transient`: switched back within the same
+     * call, so it notifies nobody.
+     */
+    setRunAutoSend(run: string | undefined, on: boolean, source: string, opts: { transient?: boolean } = {}): void {
+        this.setRunQueueSettings(run, { autoSend: on }, source, opts);
     }
 
     /** Switch off the auto-send of the run `item` belongs to (an error, an interrupt, needs attention, ...), saying why. */

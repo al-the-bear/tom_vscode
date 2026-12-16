@@ -140,8 +140,8 @@ function clean(): void {
     inFlight.clear();
     store().selectRun(DEFAULT_RUN);
     for (const r of store().runs()) { if (!isStandardRun(r.run)) { deleteLanes(store(), [r.run]); } }
-    for (const r of [...queue().heldRuns]) { queue().setRunHeld(r, false); }
-    queue().setRunAutoSend('default', false);
+    for (const r of [...queue().heldRuns]) { queue().setRunHeld(r, false, 'test'); }
+    queue().setRunAutoSend('default', false, 'test');
 }
 
 const add = (opts: Record<string, unknown>): Promise<QueuedPrompt> =>
@@ -222,7 +222,7 @@ describe('the done notification\'s quest and run', () => {
             assert.deepEqual(doneNotificationMetaFromYaml(meta).doneNotificationPosted, done.doneNotificationPosted, 'round-trips');
             // A named run there.
             const second = await add({ originalText: 'again', run: 'r1', doneNotificationPrompt: 'x', doneNotificationQuest: 'q2', doneNotificationRun: 'rx' });
-            queue().setRunAutoSend('r1', true); // the first item's pause-after paused r1
+            queue().setRunAutoSend('r1', true, 'test'); // the first item's pause-after paused r1
             await wait(60);
             await finish(second);
             assert.equal(posts[1].run, 'rx');
@@ -442,7 +442,7 @@ describe('the done notification\'s quest and run', () => {
         queue().setDoneNotificationPoster((p) => { posts.push(p); return { file: 'f.inbox.queue.yaml', targetRunning: true }; });
         try {
             const other = await add({ originalText: 'Report', run: 'r1', doneNotificationPrompt: 'From ${senderQuest}: ${itemAnswer}', doneNotificationQuest: 'q2' });
-            queue().setRunAutoSend('r1', true);
+            queue().setRunAutoSend('r1', true, 'test');
             await wait(60);
             await finish(n); // the first notification goes first in r1's lane
             (queue().getById(other.id) as Json).answerText = 'All three filed.';

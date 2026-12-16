@@ -1188,7 +1188,7 @@ async function handleMessageUnsafe(msg: any): Promise<void> {
         case 'toggleAutoPause': {
             const run = settingsRunOf(msg);
             const key = ({ toggleAutoSend: 'autoSend', toggleAutoContinue: 'autoContinue', toggleAutoStart: 'autoStart', toggleAutoPause: 'autoPause' } as const)[msg.type as 'toggleAutoSend'];
-            qm.setRunQueueSettings(run, { [key]: !qm.runQueueSettings(run)[key] });
+            qm.setRunQueueSettings(run, { [key]: !qm.runQueueSettings(run)[key] }, `user: the Prompt Queue editor's ${key} button`);
             sendState();        // explicit update in case onDidChange listener isn't wired
             break;
         }

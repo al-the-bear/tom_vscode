@@ -192,7 +192,7 @@ describe('Prompt Queue editor — one tab per run', () => {
             /qm\.sendAllStaged\(tabRunOf\(msg\)\)/, /qm\.retryAllErrors\(tabRunOf\(msg\)\)/, /qm\.restartQueue\(tabRunOf\(msg\)\)/,
             /qm\.stopActiveItem\(typeof msg\.id === 'string' && msg\.id \? msg\.id : undefined, tabRunOf\(msg\)\)/,
             /qm\.interruptActiveItemForContinuation\(msg\.type === 'interruptForContinuation' \? msg\.id : undefined, tabRunOf\(msg\)\)/,
-            /qm\.setRunQueueSettings\(run, \{ \[key\]: !qm\.runQueueSettings\(run\)\[key\] \}\)/,
+            /qm\.setRunQueueSettings\(run, \{ \[key\]: !qm\.runQueueSettings\(run\)\[key\] \}, `user: the Prompt Queue editor's \$\{key\} button`\)/,
             /\.\.\.\(typeof msg\.run === 'string' && msg\.run \? \{ run: addFormRun\(msg\.run\) \} : \{\}\)/,
         ]) { assert.match(host, call); }
     });

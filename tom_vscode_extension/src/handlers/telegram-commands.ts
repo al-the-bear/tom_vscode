@@ -195,10 +195,10 @@ function buildQueueControls(): QueueControls {
         togglePause: (run) => {
             const qm = PromptQueueManager.instance;
             const on = !qm.runQueueSettings(run).autoSend;
-            qm.setRunAutoSend(run, on);
+            qm.setRunAutoSend(run, on, 'telegram: /pause (toggle)');
             return on;
         },
-        setRunning: (running, run) => { PromptQueueManager.instance.setRunAutoSend(run, running); },
+        setRunning: (running, run) => { PromptQueueManager.instance.setRunAutoSend(run, running, `telegram: ${running ? 'resume' : 'pause'}`); },
         isRunning: (run) => PromptQueueManager.instance.runQueueSettings(run).autoSend,
         windowRun: () => PromptQueueManager.instance.windowRun,
     };

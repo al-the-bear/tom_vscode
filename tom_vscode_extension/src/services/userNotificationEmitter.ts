@@ -201,11 +201,11 @@ export function queueHoldingDraft(i: HoldingItem, state: string): NotificationDr
 }
 
 /** A run was paused because of an item (an error, needs attention): the queue holds for the user. */
-export function emitRunPaused(run: string, why: string, itemId?: string): void {
+export function emitRunPaused(run: string, why: string, itemId?: string, details: string[] = [`Resume the run's queue when the cause is dealt with.`]): void {
     emitNotifications([{
         type: 'queueHolding',
         run,
-        user: { kind: 'paused', title: `Run ${run} paused: ${why}`, details: [`Resume the run's queue when the cause is dealt with.`], ...(itemId ? { queueItemId: itemId } : {}) },
+        user: { kind: 'paused', title: `Run ${run} paused: ${why}`, details, ...(itemId ? { queueItemId: itemId } : {}) },
         who: { kind: 'extension', label: 'the queue' },
     }]);
 }

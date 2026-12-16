@@ -162,7 +162,7 @@ export function liveManualLanePorts(lookup: PlanLookup): ManualLanePorts {
         itemStatus: (id) => queue().getById(id)?.status,
         removeItem: (id) => { queue().remove(id); },
         runAutoSend: (run) => queue().runQueueSettings(run).autoSend !== false,
-        setRunAutoSend: (run, on) => { queue().setRunAutoSend(run, on); },
+        setRunAutoSend: (run, on, source, opts) => { queue().setRunAutoSend(run, on, source, opts); },
     };
 }
 

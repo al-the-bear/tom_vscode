@@ -57,7 +57,8 @@ export interface ReleaseControlPorts {
     /** Put a Notify item's data (a cancelled member's outcome). */
     setNotifyData(id: string, data: Record<string, unknown>): void;
     runAutoSend(run: string): boolean;
-    setRunAutoSend(run: string, on: boolean): void;
+    /** Switch a lane's auto-send; `source` names who did it (the queue log and USER NOTIFICATIONS show it). */
+    setRunAutoSend(run: string, on: boolean, source: string): void;
     /** Wait until item `id`'s running turn has ended (its current prompt finished). */
     turnEnded(id: string): Promise<void>;
     setTodoStatus(quest: string, id: string, status: string): void;
@@ -143,7 +144,7 @@ export async function retryFailed(ports: ReleaseControlPorts, quest: string, id:
     const r = await ports.retry(id);
     if (!r.ok) { return { ok: false, code: 'retryFailed', error: r.reason }; }
     const run = failure && ports.records(quest).map((x) => parseReleaseTodoRunRecord(x.text)).find((x) => x?.releaseTodo === failure.releaseTodo)?.run;
-    if (run) { ports.setRunAutoSend(run, true); }
+    if (run) { ports.setRunAutoSend(run, true, `release control: retry of ${id}`); }
     return { ok: true, action: 'retry', item: id };
 }
 
@@ -170,7 +171,7 @@ export async function cancelFailedMember(ports: ReleaseControlPorts, quest: stri
         if (!r.ok) { return { ok: false, code: 'cancelRefused', error: r.reason }; }
         const [mq, mid] = r.member.includes('/') ? [r.member.slice(0, r.member.indexOf('/')), r.member.slice(r.member.indexOf('/') + 1)] : [quest, r.member];
         if (mq === quest) { cancelMember(ports, mq, mid); }
-        ports.setRunAutoSend(run, true);
+        ports.setRunAutoSend(run, true, `release control: cancel group of ${id}`);
         return { ok: true, action: 'cancel-group', member: r.member };
     }
     if (!place.key || !/^(group|todo):/.test(place.key)) { return { ok: false, code: 'notMemberItem', error: `${id} walks no member: only a failed group or todo walk is cancelled.` }; }
@@ -180,7 +181,7 @@ export async function cancelFailedMember(ports: ReleaseControlPorts, quest: stri
     ports.markDone(id, `cancelled by the user: ${ref} counted as finished`);
     const notify = place.record.lane.find((s) => s.key === `notify:${mid}-${place.phaseTodo}`);
     if (notify) { ports.setNotifyData(notify.item, { outcome: 'cancelled' }); }
-    ports.setRunAutoSend(run, true);
+    ports.setRunAutoSend(run, true, `release control: cancel group of ${id}`);
     return { ok: true, action: 'cancel-group', member: ref };
 }
 
@@ -195,7 +196,7 @@ function recordsOf(ports: ReleaseControlPorts, quest: string, releaseTodo: strin
 export function pauseReleaseTodo(ports: ReleaseControlPorts, quest: string, releaseTodo: string): Json {
     const runs = [...new Set(recordsOf(ports, quest, releaseTodo).map((r) => r.record.run))];
     if (!runs.length) { return { ok: false, code: 'notQueued', error: `No release phase todo of ${releaseTodo} is queued.` }; }
-    for (const run of runs) { ports.setRunAutoSend(run, false); }
+    for (const run of runs) { ports.setRunAutoSend(run, false, `release control: pause of release todo ${quest}/${releaseTodo}`); }
     return { ok: true, action: 'pause', runs };
 }
 
@@ -203,7 +204,7 @@ export function pauseReleaseTodo(ports: ReleaseControlPorts, quest: string, rele
 export function resumeReleaseTodo(ports: ReleaseControlPorts, quest: string, releaseTodo: string): Json {
     const runs = [...new Set(recordsOf(ports, quest, releaseTodo).map((r) => r.record.run))];
     if (!runs.length) { return { ok: false, code: 'notQueued', error: `No release phase todo of ${releaseTodo} is queued.` }; }
-    for (const run of runs) { ports.setRunAutoSend(run, true); }
+    for (const run of runs) { ports.setRunAutoSend(run, true, `release control: resume of release todo ${quest}/${releaseTodo}`); }
     return { ok: true, action: 'resume', runs };
 }
 
@@ -231,7 +232,7 @@ export async function abortReleaseTodo(ports: ReleaseControlPorts, quest: string
     const aborted: string[] = [];
     for (const { phaseTodo, record } of records) {
         const was = ports.runAutoSend(record.run);
-        ports.setRunAutoSend(record.run, false);
+        ports.setRunAutoSend(record.run, false, `release control: abort of release todo ${quest}/${releaseTodo}`);
         const ids = new Set(recordItems(record));
         for (const item of ports.items().filter((i) => ids.has(i.id))) {
             if (item.status === 'sent') { continue; }
@@ -241,7 +242,7 @@ export async function abortReleaseTodo(ports: ReleaseControlPorts, quest: string
         }
         ports.setTodoStatus(quest, phaseTodo, 'group');
         ports.deleteRecord(quest, phaseTodo);
-        if (was) { ports.setRunAutoSend(record.run, true); }
+        if (was) { ports.setRunAutoSend(record.run, true, `release control: abort of release todo ${quest}/${releaseTodo} done`); }
     }
     // Another quest's groups: never touched, their quest masters told.
     const told: string[] = [];

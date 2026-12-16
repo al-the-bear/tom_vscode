@@ -78,7 +78,8 @@ export function liveLaneCreationPorts(by: 'agent' | 'user'): LaneCreationPorts {
         },
         setRunSettings: (run, patch) => {
             const queue = (require('../managers/promptQueueManager.js') as typeof import('../managers/promptQueueManager')).PromptQueueManager.instance;
-            queue.setRunQueueSettings(run, patch);
+            // Its settings as created (an auto-send among them names where it came from, pausesrc1).
+            queue.setRunQueueSettings(run, patch, `lane creation of ${run} (by ${source})`);
         },
         setVariables: (run, variables) => {
             const chat = (require('../managers/chatVariablesStore.js') as typeof import('../managers/chatVariablesStore')).ChatVariablesStore.instance;

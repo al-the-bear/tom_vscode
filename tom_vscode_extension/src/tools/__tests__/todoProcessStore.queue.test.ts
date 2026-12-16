@@ -154,10 +154,10 @@ describe('processes on todos', () => {
         assert.equal(store().selectTodoProcess(key('ta')).ok, true);
         const taBefore = stepOf(QUEST, 'ta');
         (queue().getById(prompt.id) as QueuedPrompt).status = 'sent';
-        queue().setRunAutoSend('lane1', true);
+        queue().setRunAutoSend('lane1', true, 'test');
         await queue().sendNext();
         await wait(60);
-        queue().setRunAutoSend('lane1', false);
+        queue().setRunAutoSend('lane1', false, 'test');
         assert.equal(queue().getById(marker.id)?.status, 'sent');
         assert.equal(stepOf(QUEST, 'tb'), 'build', 'tb moved by its marker');
         assert.equal(stepOf(QUEST, 'ta'), taBefore, 'ta did not');

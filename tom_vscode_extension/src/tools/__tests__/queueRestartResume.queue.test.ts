@@ -128,7 +128,7 @@ describe('a restart resumes the turn it cut short (pefix14)', () => {
     test('QRRQ-1: a prompt in flight is on disk with the stage being sent', async () => {
         const item = await queue().enqueue({ originalText: 'Do the todo ${repeatTodoId}.', repeatCount: 'rr*', session: 'walk', initialStatus: 'pending', deferSend: true });
         walkId = item.id;
-        queue().setRunAutoSend('default', true);
+        queue().setRunAutoSend('default', true, 'test');
         void queue().sendNext();
         await until('the walk sending its first todo', () => sends.length === 1);
         assert.match(sends[0].text, /rr1_albm-first/);
@@ -155,7 +155,7 @@ describe('a restart resumes the turn it cut short (pefix14)', () => {
         assert.equal(q._lostSoftRuns.has('default'), false, 'the recovery does not pause its run');
         hang = false;
         sends.length = 0;
-        queue().setRunAutoSend('default', true);
+        queue().setRunAutoSend('default', true, 'test');
         await queue().sendNext();
         await until('two sends', () => sends.length >= 2);
         assert.ok(sends[0].text.startsWith(RESEND_AFTER_RESTART_NOTE), sends[0].text.slice(0, 200));

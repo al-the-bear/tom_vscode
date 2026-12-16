@@ -162,7 +162,7 @@ const setQ2 = (status: string): void => {
 };
 
 function reset(): void {
-    for (const run of [LANE, 'r2']) { queue().setRunAutoSend(run, false); }
+    for (const run of [LANE, 'r2']) { queue().setRunAutoSend(run, false, 'test'); }
     for (const i of [...queue().items]) { queue().remove(i.id); }
     turns.length = 0;
     events.length = 0;

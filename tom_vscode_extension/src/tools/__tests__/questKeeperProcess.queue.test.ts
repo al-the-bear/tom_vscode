@@ -98,14 +98,14 @@ handler.sendMessage = async (opts: Json) => {
 const live = (item: QueuedPrompt): QueuedPrompt => queue().getById(item.id) as QueuedPrompt;
 
 function reset(): void {
-    queue().setRunAutoSend(RUN, false);
+    queue().setRunAutoSend(RUN, false, 'test');
     for (const i of [...queue().items]) { queue().remove(i.id); }
     turns.length = 0;
 }
 async function runLane(ms = 800): Promise<void> {
-    queue().setRunAutoSend(RUN, true);
+    queue().setRunAutoSend(RUN, true, 'test');
     await wait(ms);
-    queue().setRunAutoSend(RUN, false);
+    queue().setRunAutoSend(RUN, false, 'test');
 }
 const enqueue = (opts: Record<string, unknown>): Promise<QueuedPrompt> =>
     queue().enqueue({ run: RUN, runIsExplicit: true, transport: 'anthropic', anthropicProfileId: 'sdk', deferSend: true, initialStatus: 'pending', ...opts } as never);
