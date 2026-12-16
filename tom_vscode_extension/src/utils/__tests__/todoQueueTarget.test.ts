@@ -16,6 +16,9 @@
  *   QT-7 busy sessions from queue entries on disk: sending and chat items hold their session (or the run's default
  *        session, `default@default` in the default run; a stored bare `default` is `default@default`)
  *   QT-8 the texts; the stored targets checked; the keys per panel instance
+ *   QT-9 the send-prompt quest step (sendwhere1): Send to default first and preselected, naming quest, run and
+ *        session; then the default quest (marked), the quests with an open window, a separator, the quests without
+ *        one (their inbox); `default` and duplicates left out
  */
 
 import test, { describe } from 'node:test';
@@ -25,6 +28,8 @@ import {
     busySessionsOfEntries,
     defaultTargetQuest,
     positionPickItems,
+    promptQuestPickItems,
+    promptTargetDefaultText,
     questPickItems,
     queueTargetSentence,
     queueTargetText,
@@ -140,5 +145,23 @@ describe('the queue-target flow\'s picks', () => {
         assert.equal(storedSendTarget({ run: 'r' }), undefined);
         assert.equal(todoPanelLastQueueTargetKey('tom-todo'), 'tomAi.todoPanel.lastQueueTarget.tom-todo');
         assert.equal(todoPanelLastSendTargetKey('ws'), 'tomAi.todoPanel.lastSendTarget.ws');
+    });
+
+    test('TQT-9: the send-prompt quest step (sendwhere1)', () => {
+        const items = promptQuestPickItems(['zeta', 'alpha', 'q1', 'default', 'beta'], ['beta', 'q1', 'beta'], 'q1', { quest: 'alpha', run: 'r2' });
+        assert.deepEqual(items.map((i) => [i.label, i.description ?? '', !!i.active, !!i.separator]), [
+            ['$(check) Send to default: alpha / r2 / run default', 'Enter', true, false],
+            ['alpha', 'default · its inbox — no window open, it waits there', false, false],
+            ['beta', 'its window\'s queue', false, false],
+            ['q1', 'this window', false, false],
+            ['quests without an open window', '', false, true],
+            ['zeta', 'its inbox — no window open, it waits there', false, false],
+        ]);
+        assert.deepEqual(items[0].value, { useDefault: true });
+        assert.deepEqual(items[1].value, { quest: 'alpha' });
+        // The window's own quest as the default, with a session: no separator when every quest has a window.
+        const own = promptQuestPickItems(['q1'], [], 'q1', { quest: 'q1', session: 'helper' });
+        assert.deepEqual(own.map((i) => [i.label, i.description]), [['$(check) Send to default: q1 / default / helper', 'Enter'], ['q1', 'default · this window']]);
+        assert.equal(promptTargetDefaultText({ quest: 'q', run: 'r', session: 's@r' }), 'q / r / s@r');
     });
 });

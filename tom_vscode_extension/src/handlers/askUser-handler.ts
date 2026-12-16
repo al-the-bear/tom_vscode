@@ -26,6 +26,7 @@ import { registerToolPorts } from '../tools/toolPorts';
 import { PromptQueueManager, resolveTemplateString } from '../managers/promptQueueManager';
 import { callerSession } from '../tools/session-param';
 import { ASK_MORE_DETAILS_TEMPLATE_ID, type AskPrompt } from '../utils/askPrompts';
+import { queuePromptInQuest, type PromptTarget } from './queueTargetPicker';
 
 // ===========================================================================
 // The question in the Q&A editor
@@ -63,19 +64,27 @@ async function answerFromPanel(pending: PendingAsk, msg: Record<string, unknown>
 }
 
 /**
- * Queue prompt `prompt` of ask `pending` after its turn: in `target`, the run and session the user picked where he
- * clicked (needattn2; no session: the run's default), else in the asking item's run and session.
+ * Queue prompt `prompt` of ask `pending` after its turn: in `target`, the quest, run and session the user picked where
+ * he clicked (needattn2, sendwhere1; no session: the run's default; another quest: its inbox), else in the asking
+ * item's run and session.
  */
-export async function liveQueuePrompt(pending: PendingAsk, prompt: AskPrompt, target?: { run: string; session?: string; newSession?: boolean }): Promise<{ ok: true; where?: string } | { ok: false; error: string }> {
-    const queue = PromptQueueManager.instance;
+export async function liveQueuePrompt(pending: PendingAsk, prompt: AskPrompt, target?: PromptTarget): Promise<{ ok: true; where?: string } | { ok: false; error: string }> {
     if (target) {
-        await queue.enqueue({ originalText: prompt.text, run: target.run, ...(target.session ? { session: target.session } : {}) });
-        return { ok: true, where: `run ${target.run}, ${target.session ? `session ${target.session}` : 'its default session'}` };
+        const r = await queuePromptInQuest(target.quest ?? '', target, prompt.text);
+        return r.ok ? { ok: true, where: r.where } : r;
     }
-    const asking = pending.queueItemId ? queue.items.find((i) => i.id === pending.queueItemId) : undefined;
-    const session = asking?.session ?? pending.session;
-    await queue.enqueue({ originalText: prompt.text, run: pending.run, ...(session ? { session } : {}) });
+    const session = askingSession(pending);
+    await PromptQueueManager.instance.enqueue({ originalText: prompt.text, run: pending.run, ...(session ? { session } : {}) });
     return { ok: true };
+}
+
+/** The session ask `pending` runs in: its queue item's, else the one it was asked from; undefined: its run's default. */
+function askingSession(pending: PendingAsk): string | undefined {
+    let itemSession: string | undefined;
+    try {
+        itemSession = pending.queueItemId ? PromptQueueManager.instance.items.find((i) => i.id === pending.queueItemId)?.session : undefined;
+    } catch { /* no queue in this window */ }
+    return itemSession ?? pending.session;
 }
 
 /** Show question `pending` in the Q&A editor, in the Q&A editor (vscimpb81). */
@@ -95,6 +104,8 @@ function openQuestion(pending: PendingAsk): void {
             choices: pending.choices,
             layout: pending.layout,
             prompts: pending.prompts ?? [],
+            // Where its prompt buttons send by default (sendwhere1): the asking item's session, in its run.
+            ...(askingSession(pending) ? { session: askingSession(pending) } : {}),
         },
         respond: (msg) => { void answerFromPanel(pending, msg); },
     });

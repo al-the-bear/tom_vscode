@@ -2,10 +2,11 @@
  * tomAi_sendItemToQuest (src/tools/send-to-quest-tools.ts) against a fake access.
  *
  *   SQ-1 refused: no quest, an unknown quest, this window's own quest, an unknown profile, a session the target does
- *        not have (naming the sessions there are), session and newSession together, a newSession whose base is
- *        missing, whose name is taken or malformed, whose lifetime or profile is unknown; nothing is delivered then
+ *        not have (naming the sessions there are), session and newSession together, a newSession with neither base nor name, whose base
+ *        is missing, whose name is taken or malformed, whose lifetime or profile is unknown; nothing is delivered then
  *   SQ-2 delivered: the inbox item holds what the sender said and who sent it; `targetRunning` and the windows follow
- *        the live heartbeats; the file goes to a running window's workspace, else the quest's own
+ *        the live heartbeats; the file goes to a running window's workspace, else the quest's own; a fresh new session (a
+ *        name, no base)
  *   SQ-3 the tool is a write tool with the inputs the todo names (`todo` / `group`: TODO and GROUP items, vscimpb127)
  *   SQ-4 runs (vscimpb71): `run` queues the item in that run of the target, `doneNotificationQuest` /
  *        `doneNotificationRun` say where its notification goes; an unknown run or quest is refused; the sender's run
@@ -52,6 +53,7 @@ describe('tomAi_sendItemToQuest', () => {
             [{ quest: 'tom_uam', text: 'x', session: 'missing' }, 'unknownSession'],
             [{ quest: 'tom_uam', text: 'x', session: 'walk', newSession: { basedOn: 'prep' } }, 'invalidSession'],
             [{ quest: 'tom_uam', text: 'x', newSession: { basedOn: 'missing' } }, 'unknownSession'],
+            [{ quest: 'tom_uam', text: 'x', newSession: {} }, 'invalidSession'],
             [{ quest: 'tom_uam', text: 'x', newSession: { basedOn: 'prep', name: 'walk' } }, 'invalidSession'],
             [{ quest: 'tom_uam', text: 'x', newSession: { basedOn: 'prep', name: 'bad name' } }, 'invalidSession'],
             [{ quest: 'tom_uam', text: 'x', newSession: { basedOn: 'prep', lifetime: 'sometimes' } }, 'invalidSession'],
@@ -97,6 +99,10 @@ describe('tomAi_sendItemToQuest', () => {
         const running = fakeAccess({ windows: [{ windowId: 'w9', workspace: 'tom_uam_ws' }] });
         const r2 = await call(running.access, { quest: 'tom_uam', text: 'Hi', session: 'walk' });
         assert.equal(r2.targetRunning, true);
+        // A fresh session (sendwhere1: a picker's New session… in another quest): a name, no base.
+        const fresh = fakeAccess();
+        assert.equal((await call(fresh.access, { quest: 'tom_uam', text: 'Hi', newSession: { name: 'side' } })).ok, true);
+        assert.deepEqual((fresh.delivered[0] as { item: { newSession: unknown } }).item.newSession, { name: 'side' });
         assert.deepEqual(r2.targetWindows, [{ windowId: 'w9', workspace: 'tom_uam_ws' }]);
         assert.equal(running.delivered[0].workspace, 'tom_uam_ws', "the running window's workspace");
         assert.equal(running.delivered[0].item.session, 'walk');

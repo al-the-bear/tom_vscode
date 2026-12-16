@@ -216,7 +216,7 @@ export async function choiceClickAnswerAsync(
  * - `submit` `{text}`: the text; `answers` `{answers, text}`: Send answers —
  *   every question's answer choice and words; either with `promptIndex`: one of
  *   the ask's prompts, queued after the turn ({@link AskUserDeps.queuePrompt}) —
- *   in `promptTarget` (`{run, session?, newSession?}`, picked where the user
+ *   in `promptTarget` (`{quest?, run, session?, newSession?}`, picked where the user
  *   clicked), else in the ask's run and session — and named in the answer;
  * - `moreDetails` `{answers?, text}`: the template `ask-more-details` filled
  *   with the questions and the user's words — the agent explains and asks again;
@@ -246,7 +246,12 @@ export async function panelAnswer(
         let queued: { ok: true; where?: string } | { ok: false; error: string };
         const t = msg.promptTarget as Record<string, unknown> | undefined;
         const target = t && typeof t === 'object' && typeof t.run === 'string' && t.run
-            ? { run: t.run, ...(typeof t.session === 'string' && t.session ? { session: t.session } : {}), ...(t.newSession === true ? { newSession: true } : {}) }
+            ? {
+                ...(typeof t.quest === 'string' && t.quest ? { quest: t.quest } : {}),
+                run: t.run,
+                ...(typeof t.session === 'string' && t.session ? { session: t.session } : {}),
+                ...(t.newSession === true ? { newSession: true } : {}),
+            }
             : undefined;
         try {
             queued = deps.queuePrompt ? await deps.queuePrompt(pending, prompt, target) : { ok: false, error: 'this view cannot queue prompts' };

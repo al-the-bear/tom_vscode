@@ -27,15 +27,18 @@ import {
     type AttentionAction, type AttentionEntry,
 } from '../services/attentionStore';
 import { renderQuestLogMarkdown } from '../utils/questLogMarkdown';
-import type { RunSessionChoice } from './queueTargetPicker';
+import type { PromptTarget, RunSessionChoice } from './queueTargetPicker';
 import type { QaLiveAsk } from '../utils/qaView';
 
 /** What the actions do in the window: the terminal, the clipboard, the queues; who clicked. */
 export interface AttentionActionTarget {
     runInTerminal(action: AttentionAction): void;
     copy(text: string): Promise<void>;
-    /** Ask where a prompt goes in `quest` (`run` preselected); undefined when the user cancels. */
-    where(quest: string, run: string, title: string): Promise<RunSessionChoice | undefined>;
+    /**
+     * Ask where a prompt goes (sendwhere1): Send to default — `quest` and `run` — or the quest, run and session picked;
+     * the choice's `quest` unset: the default. Undefined when the user cancels.
+     */
+    where(quest: string, run: string, title: string): Promise<PromptTarget | undefined>;
     queuePrompt(quest: string, choice: RunSessionChoice, text: string): Promise<{ ok: true; where: string } | { ok: false; error: string }>;
     queueTodo(quest: string, id: string): Promise<{ ok: true; where: string } | { ok: false; error: string }>;
     who(): { window: string; host: string };
@@ -140,12 +143,12 @@ export function liveAttentionActionTarget(windowId: () => string): AttentionActi
         },
         copy: async (text) => { await vscode.env.clipboard.writeText(text); },
         where: (quest, run, title) => {
-            const { pickRunAndSession } = require('./queueTargetPicker') as typeof import('./queueTargetPicker');
-            return pickRunAndSession(quest, { title, preselect: { run } });
+            const { pickPromptTarget } = require('./queueTargetPicker') as typeof import('./queueTargetPicker');
+            return pickPromptTarget({ quest, run }, title);
         },
         queuePrompt: (quest, choice, text) => {
-            const { liveAnswerPromptTarget } = require('./qaPanel-handler') as typeof import('./qaPanel-handler');
-            return liveAnswerPromptTarget.queue(quest, choice, text);
+            const { queuePromptInQuest } = require('./queueTargetPicker') as typeof import('./queueTargetPicker');
+            return queuePromptInQuest(quest, choice, text);
         },
         queueTodo: async (quest, id) => {
             if (quest === workspaceQuest()) {
@@ -220,8 +223,8 @@ export async function performAttentionAction(id: string, actionId: string, windo
             const quest = action.quest ?? entry.item.source.quest ?? t.windowQuest() ?? '';
             const run = action.run ?? entry.item.source.run ?? 'default';
             const choice = await t.where(quest, run, `Send prompt: ${action.label}`);
-            if (!choice) { return { ok: false, cancelled: true, message: 'Not sent: no run and session picked.' }; }
-            const r = await t.queuePrompt(quest, choice, action.prompt ?? '');
+            if (!choice) { return { ok: false, cancelled: true, message: 'Not sent: no target picked.' }; }
+            const r = await t.queuePrompt(choice.quest ?? quest, choice, action.prompt ?? '');
             if (!r.ok) { return { ok: false, message: `The prompt was not queued: ${r.error}` }; }
             message = `Prompt queued: ${r.where}.`;
             break;

@@ -44,7 +44,8 @@ export interface SendItemToQuestInput {
     doneNotificationRun?: string;
     pauseAfter?: boolean;
     session?: string;
-    newSession?: { basedOn: string; name?: string; lifetime?: string; profile?: string; contributesToTrailAndMemory?: boolean };
+    /** A new session of the target: based on `basedOn`, or fresh with `name` (sendwhere1: a picker's New session…). */
+    newSession?: { basedOn?: string; name?: string; lifetime?: string; profile?: string; contributesToTrailAndMemory?: boolean };
     /** The role the item runs as in the target quest (a folder of `_ai/roles/`). */
     role?: string;
     /** The item's guideline choices there: aspect → choice or `remove` (gsel4). */
@@ -173,8 +174,11 @@ export async function sendItemToQuestImpl(access: QuestSendAccess, input: SendIt
         let newSession: InboxNewSession | undefined;
         if (input.newSession) {
             const n = input.newSession;
-            if (!n.basedOn || !names.includes(n.basedOn)) {
-                return err(`The quest "${quest}" has no session "${n.basedOn ?? ''}" to base the new session on.`, { code: 'unknownSession', sessions: names });
+            if (!n.basedOn && !n.name) {
+                return err('A new session needs the session it is based on (`basedOn`), or a name for a fresh one.', { code: 'invalidSession' });
+            }
+            if (n.basedOn && !names.includes(n.basedOn)) {
+                return err(`The quest "${quest}" has no session "${n.basedOn}" to base the new session on.`, { code: 'unknownSession', sessions: names });
             }
             if (n.name !== undefined && n.name !== '') {
                 if (!isValidSessionName(n.name)) {
@@ -192,7 +196,7 @@ export async function sendItemToQuestImpl(access: QuestSendAccess, input: SendIt
                 return err(`There is no Anthropic profile "${n.profile}" in this workspace.`, { code: 'unknownProfile' });
             }
             newSession = {
-                basedOn: n.basedOn,
+                ...(n.basedOn ? { basedOn: n.basedOn } : {}),
                 ...(n.name ? { name: n.name } : {}),
                 ...(lifetime ? { lifetime } : {}),
                 ...(n.profile ? { profile: n.profile } : {}),
@@ -334,7 +338,7 @@ export function postInboxItem(access: Pick<QuestSendAccess, 'liveWindows' | 'del
 }
 
 export const SEND_ITEM_TO_QUEST_DESCRIPTION =
-    'Put a prompt into the queue of ANOTHER quest\'s window on this machine (your own quest: tomAi_addQueueItem). The target queues it with ITS OWN defaults unless `anthropicProfileId`, `session` (an existing session of the target) or `newSession` (`{basedOn, name?, lifetime?, profile?, contributesToTrailAndMemory?}`; without a name temporary) override them. `run` queues it in that process run of the target (its lane; sessions `<session>@<run>`; a run the target lacks is refused, `unknownRun`, a standard run never). `repeatCount` / `todoIdPattern` make it a todo walk there, `todo` / `group` a TODO / GROUP item over the target quest\'s todo or group. `doneNotificationPrompt` is queued after the item when it is done or fails for good (`${itemOutcome}`, `${itemAnswer}` — what the item answered —, `${itemTitle}`, `${itemTodos}`, `${senderQuest}`, `${senderRun}`): in the target quest, or with `doneNotificationQuest` in another (this one, to hear back directly), in `doneNotificationRun`. `pauseAfter` pauses the target queue. `control`: a control item. `process: {id, todo}` with a `run`: a process item there. Look the quest, sessions and profiles up first with tomAi_getQuestWindowStatus. Answers `{delivered, targetRunning}`.';
+    'Put a prompt into the queue of ANOTHER quest\'s window on this machine (your own quest: tomAi_addQueueItem). The target queues it with ITS OWN defaults unless `anthropicProfileId`, `session` (an existing session of the target) or `newSession` (`{basedOn?, name?, ...}`: on a base, or fresh with a name; no name: temporary) override them. `run` queues it in that process run of the target (its lane; sessions `<session>@<run>`; a run the target lacks is refused, `unknownRun`, a standard run never). `repeatCount` / `todoIdPattern` make it a todo walk there, `todo` / `group` a TODO / GROUP item over the target quest\'s todo or group. `doneNotificationPrompt` is queued after the item when it is done or fails for good (`${itemOutcome}`, `${itemAnswer}` — what the item answered —, `${itemTitle}`, `${itemTodos}`, `${senderQuest}`, `${senderRun}`): in the target quest, or with `doneNotificationQuest` in another (this one, to hear back directly), in `doneNotificationRun`. `pauseAfter` pauses the target queue. `control`: a control item. `process: {id, todo}` with a `run`: a process item there. Look the quest, sessions and profiles up first with tomAi_getQuestWindowStatus. Answers `{delivered, targetRunning}`.';
 
 export const SEND_ITEM_TO_QUEST_TOOL: SharedToolDefinition<SendItemToQuestInput> = {
     name: 'tomAi_sendItemToQuest',
@@ -366,13 +370,12 @@ export const SEND_ITEM_TO_QUEST_TOOL: SharedToolDefinition<SendItemToQuestInput>
             newSession: {
                 type: 'object',
                 properties: {
-                    basedOn: { type: 'string' },
-                    name: { type: 'string', description: 'Omit for a temporary session.' },
+                    basedOn: { type: 'string', description: 'The session it starts from. Omit (with `name`) for a fresh session.' },
+                    name: { type: 'string', description: 'Omit for a temporary session (then `basedOn` is required).' },
                     lifetime: { type: 'string', enum: ['continue', 'per-prompt', 'per-iteration'] },
                     profile: { type: 'string' },
                     contributesToTrailAndMemory: { type: 'boolean', description: 'Whether its turns go into the target host\'s trail and memory. Unset: the base\'s setting.' },
                 },
-                required: ['basedOn'],
                 additionalProperties: false,
             },
             control: CONTROL_SCHEMA,

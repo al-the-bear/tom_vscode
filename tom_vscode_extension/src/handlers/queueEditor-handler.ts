@@ -964,8 +964,13 @@ async function handleMessageUnsafe(msg: any): Promise<void> {
           break;
         }
         case 'answerItemAsk': {
-          // The item's ask panel (vscimpb173): answered as the Q&A editor / picker / MD Browser answers it.
-          const r = answerItemAsk(String(msg.id ?? ''), String(msg.askId ?? ''), (msg.response && typeof msg.response === 'object' ? msg.response : {}) as Record<string, unknown>);
+          // The item's ask panel (vscimpb173): answered as the Q&A editor / picker / MD Browser answers it; a prompt
+          // button asks where its prompt goes first (sendwhere1) — cancelled, nothing is sent.
+          const response = (msg.response && typeof msg.response === 'object' ? msg.response : {}) as Record<string, unknown>;
+          // eslint-disable-next-line @typescript-eslint/no-require-imports -- the Q&A editor pulls in the whole Q&A stack: loaded on use
+          const { withAskPromptTarget } = require('./qaPanel-handler') as typeof import('./qaPanel-handler');
+          if (typeof response.promptIndex === 'number' && !(await withAskPromptTarget(response, String(msg.askId ?? '')))) { break; }
+          const r = answerItemAsk(String(msg.id ?? ''), String(msg.askId ?? ''), response);
           if (!r.ok) { vscode.window.showInformationMessage(r.reason); }
           sendState();
           break;

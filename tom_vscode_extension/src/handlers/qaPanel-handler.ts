@@ -84,12 +84,10 @@ import { emitNotifications, type NotificationDraft } from '../services/notificat
 import { addRecordOf, dismissSuggestedTodo, listSuggestedTodos, markSuggestionAdded, suggestionFilePath, type SuggestedTodoEntry } from '../managers/suggestedTodoStore';
 import { liveAddProblem } from '../tools/suggested-todo-tools';
 import { addTodoWithPickers, type AddTodoResult } from './todoAddFlow';
-import { pickRunAndSession, runSessionText, type RunSessionChoice } from './queueTargetPicker';
+import { pickPromptTarget, queuePromptInQuest, type PromptTarget, type RunSessionChoice } from './queueTargetPicker';
 import { attentionNewCount, attentionRows, attentionWaitAsks, dismissAttentionItem, markAttentionRowsShown, performAttentionAction } from './qaAttention';
 import { attentionAnswersDir, attentionClosedDir, attentionItemsDir } from '../services/attentionStore';
 import { watchAttentionStore } from '../services/attentionNotices';
-import { liveQuestSendAccess } from '../tools/chat-enhancement-tools';
-import { sendItemToQuestImpl } from '../tools/send-to-quest-tools';
 import { PromptQueueManager, resolveTemplateString } from '../managers/promptQueueManager';
 import {
     ANSWER_MORE_DETAILS_TEMPLATE_ID, ANSWER_TOOL_TEMPLATE_ID, answerPromptText, answerQuestionBlocks, normalisePicks,
@@ -754,12 +752,16 @@ function heldDecisionKeys(): string[] {
 }
 
 /**
- * Where the Q&A page's send-prompt buttons go (needattn2): asked first — run and session in the target quest, its run
- * preselected (handlers/queueTargetPicker.ts) —, then queued there; and the template's body by id.
+ * Where the Q&A page's send-prompt buttons go (needattn2, sendwhere1): asked first — Send to default (the answer's
+ * quest and run) or the quest, its run and session (handlers/queueTargetPicker.ts pickPromptTarget) —, then queued
+ * there; and the template's body by id.
  */
 export interface AnswerPromptTarget {
-    /** Ask where a prompt goes in `quest` (`run` preselected); undefined when the user cancels. */
-    where(quest: string, run: string, title: string): Promise<RunSessionChoice | undefined>;
+    /**
+     * Ask where a prompt goes, `quest` and `run` the default; undefined when the user cancels. The choice's `quest`
+     * is the quest picked (unset: the default).
+     */
+    where(quest: string, run: string, title: string, session?: string): Promise<PromptTarget | undefined>;
     /** Queue `text` into `choice` (run and session) of quest `quest`; where it went (with the queue item when it is this window's), or why not. */
     queue(quest: string, choice: RunSessionChoice, text: string): Promise<{ ok: true; where: string; itemId?: string } | { ok: false; error: string }>;
     /** The template's body in the store, undefined when it is not there (the built-in one applies). */
@@ -811,24 +813,10 @@ export function sentLine(choice: RunSessionChoice, at: Date, itemId: string | un
     return `Sent to ${choice.run} / ${choice.session ?? 'the run\'s queue session'} at ${hh}:${mm} (${itemId ? `queue item ${itemId}` : where})`;
 }
 
-/** This window's queue for its own quest; the other quest's window inbox otherwise (tomAi_sendItemToQuest's delivery). */
+/** Asked with pickPromptTarget; this window's queue for its own quest, the other quest's inbox otherwise. */
 export const liveAnswerPromptTarget: AnswerPromptTarget = {
-    where: (quest, run, title) => pickRunAndSession(quest || WsPaths.getWorkspaceQuestId(), { title, preselect: { run } }),
-    queue: async (quest, choice, text) => {
-        const own = WsPaths.getWorkspaceQuestId();
-        const { run } = choice;
-        if (!quest || quest === own) {
-            const item = await PromptQueueManager.instance.enqueue({ originalText: text, run, ...(choice.session ? { session: choice.session } : {}) });
-            return { ok: true, where: `queue item ${item.id} in ${runSessionText(choice)} of this window`, itemId: item.id };
-        }
-        const answer = JSON.parse(await sendItemToQuestImpl(liveQuestSendAccess, {
-            quest, text, run,
-            ...(choice.session && !choice.newSession ? { session: choice.session } : {}),
-            ...(choice.session && choice.newSession ? { newSession: { name: choice.session } } : {}),
-        } as never)) as { ok?: boolean; error?: string; targetRunning?: boolean };
-        if (!answer.ok) { return { ok: false, error: answer.error ?? `quest ${quest} did not take it` }; }
-        return { ok: true, where: `the inbox of quest ${quest}, ${runSessionText(choice)}${answer.targetRunning ? '' : ' (its window is not open: it waits there)'}` };
-    },
+    where: (quest, run, title, session) => pickPromptTarget({ quest: quest || WsPaths.getWorkspaceQuestId(), run, ...(session ? { session } : {}) }, title),
+    queue: (quest, choice, text) => queuePromptInQuest(quest, choice, text),
     template: (id) => resolveTemplateString(id),
     itemStatus: (id) => PromptQueueManager.instance.getById(id)?.status,
     confirm: async (message) => (await vscode.window.showWarningMessage(message, { modal: true }, 'Queue again')) === 'Queue again',
@@ -892,7 +880,7 @@ export async function queueAnswerPrompt(
     if (!(await repeatAllowed(source.id, text))) { return { ok: false, error: 'cancelled', cancelled: true }; }
     const choice = await answerPromptTarget.where(source.quest, source.run, kind === 'send' ? 'Send prompt' : 'Give me more details');
     if (!choice) { return { ok: false, error: 'cancelled', cancelled: true }; }
-    const queued = await answerPromptTarget.queue(source.quest, choice, text);
+    const queued = await answerPromptTarget.queue(choice.quest ?? source.quest, choice, text);
     if (!queued.ok) { return queued; }
     rememberQueued(source.id, text, queued.itemId);
     return { ok: true, where: queued.where, text, line: sentLine(choice, new Date(), queued.itemId, queued.where), ...(queued.itemId ? { itemId: queued.itemId } : {}) };
@@ -910,7 +898,7 @@ export async function sendSuggestedPrompt(id: string, index: number): Promise<{ 
     if (!(await repeatAllowed(id, prompt.text))) { return { ok: false, error: 'cancelled', cancelled: true }; }
     const choice = await answerPromptTarget.where(answer.quest, answer.run || 'default', `Send the suggested prompt "${prompt.label}"`);
     if (!choice) { return { ok: false, error: 'cancelled', cancelled: true }; }
-    const queued = await answerPromptTarget.queue(answer.quest, choice, prompt.text);
+    const queued = await answerPromptTarget.queue(choice.quest ?? answer.quest, choice, prompt.text);
     if (!queued.ok) { return queued; }
     rememberQueued(id, prompt.text, queued.itemId);
     return { ok: true, where: queued.where, line: sentLine(choice, new Date(), queued.itemId, queued.where), ...(queued.itemId ? { itemId: queued.itemId } : {}) };
@@ -978,36 +966,46 @@ export function qaPanelOpen(): boolean {
  * The quest, run and prompt of open ask `id` for its prompt button `index` (needattn2): this window's interaction, or
  * another window's from the open asks it publishes.
  */
-function askPromptOrigin(id: string): ((index: number) => { quest: string; run: string; label: string } | undefined) | undefined {
+function askPromptOrigin(id: string): ((index: number) => PromptOrigin | undefined) | undefined {
     if (!id) { return undefined; }
     const own = userInteractions.get(id);
     const live = allQuestionEntries().find((e) => e.live?.id === id)?.live;
-    const data = (own?.data ?? live?.data ?? {}) as { prompts?: Array<{ label?: string; text?: string }> };
+    const data = (own?.data ?? live?.data ?? {}) as { prompts?: Array<{ label?: string; text?: string }>; session?: unknown };
     const quest = live?.quest ?? WsPaths.getWorkspaceQuestId();
     const run = own?.run ?? live?.run ?? 'default';
+    const session = typeof data.session === 'string' && data.session ? data.session : undefined;
     return (index) => {
         const p = data.prompts?.[index];
-        return p ? { quest, run, label: p.label || p.text?.split('\n')[0] || 'the prompt' } : undefined;
+        return p ? { quest, run, ...(session ? { session } : {}), label: p.label || p.text?.split('\n')[0] || 'the prompt' } : undefined;
     };
 }
 
+/** Where an ask's prompt button sends by default (its quest, run and session) and its label. */
+export interface PromptOrigin { quest: string; run: string; session?: string; label: string }
+
 /**
  * An ask's answer that carries a prompt button's click (`promptIndex`): where the prompt is queued is asked here —
- * run and session of the ask's quest, its run preselected — and added as `promptTarget`, which the asking window
- * queues into. Answers false when the user cancels (nothing is sent); true for any other answer.
+ * Send to default (the ask's quest and run) or the quest, run and session (sendwhere1) — and added as `promptTarget`
+ * (`{quest, run, session?, newSession?}`), which the asking window queues into: its own queue, or the picked quest's
+ * inbox. Answers false when the user cancels (nothing is sent); true for any other answer.
  */
 export async function withPromptTarget(
     response: Record<string, unknown>,
-    origin: ((index: number) => { quest: string; run: string; label: string } | undefined) | undefined,
-    where: (quest: string, run: string, title: string) => Promise<RunSessionChoice | undefined> = (quest, run, title) => answerPromptTarget.where(quest, run, title),
+    origin: ((index: number) => PromptOrigin | undefined) | undefined,
+    where: (quest: string, run: string, title: string, session?: string) => Promise<PromptTarget | undefined> = (quest, run, title, session) => answerPromptTarget.where(quest, run, title, session),
 ): Promise<boolean> {
     if (typeof response.promptIndex !== 'number' || !origin) { return true; }
     const o = origin(response.promptIndex);
     if (!o) { return true; }
-    const choice = await where(o.quest, o.run, `Answer and queue "${o.label}"`);
+    const choice = await where(o.quest, o.run, `Answer and queue "${o.label}"`, o.session);
     if (!choice) { return false; }
-    response.promptTarget = choice;
+    response.promptTarget = { quest: o.quest, ...choice };
     return true;
+}
+
+/** {@link withPromptTarget} for open ask `askId` of any window (the queue editor's ask panel, sendwhere1). */
+export function withAskPromptTarget(response: Record<string, unknown>, askId: string): Promise<boolean> {
+    return withPromptTarget(response, askPromptOrigin(askId));
 }
 
 /** Close the editor (the user-input entry points' disposal, as the retired panel closed with them). */

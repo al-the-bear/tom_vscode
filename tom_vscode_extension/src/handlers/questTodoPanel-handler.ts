@@ -60,7 +60,7 @@ import { handleAspectPickerMessage } from './aspectPickerMessages';
 import { storedQueueTarget, storedSendTarget, TODO_PANEL_FRESH_KEY, TODO_PANEL_QUEUE_NEXT_KEY, todoPanelDoneNotificationKey, todoPanelDoneNotificationOn, todoPanelLastQueueTargetKey, todoPanelLastSendTargetKey, todoPanelQueuePosition, storedQueuePlace } from '../utils/todoPanelRunSession';
 import { defaultTargetQuest, questPickItems, queueTargetSentence, runSessionCandidates, sendSessionPickItems, type TodoQueuePosition, type TodoQueueTarget, type TodoSendTarget } from '../utils/todoQueueTarget';
 import {
-    busySessionTest as _busyTest, pickQueueTargetItem as _pickTargetItem, pickRunAndSession, sessionNamesOf as _sessionNamesOf, setQueueTargetPickForTests,
+    busySessionTest as _busyTest, openWindowQuests as _openWindowQuests, pickQueueTargetItem as _pickTargetItem, pickRunAndSession, sessionNamesOf as _sessionNamesOf, setQueueTargetPickForTests,
     windowRuns as _windowRuns, type QueueTargetPick,
 } from './queueTargetPicker';
 import type { InboxItem } from '../utils/questInbox';
@@ -2870,19 +2870,6 @@ function _windowQuest(): string {
 }
 
 /** The quests of the windows with a live heartbeat on this machine (tomAi_getQuestWindowStatus's source). */
-function _openWindowQuests(): string[] {
-    try {
-        // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const ws = require('../services/windowState.js') as typeof import('../services/windowState');
-        // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const hb = require('../utils/windowHeartbeat.js') as typeof import('../utils/windowHeartbeat');
-        const now = Date.now();
-        return ws.loadAllWindowStates().filter((s) => hb.isWindowAlive(s, now)).map((s) => s.activeQuest).filter((q) => !!q && q !== 'default');
-    } catch {
-        return [];
-    }
-}
-
 function _scopeSources(): { all: string[]; open: string[]; windowQuest: string; workspace?: string[]; workspaceName?: string } {
     const windowQuest = _windowQuest();
     const open = _openWindowQuests();

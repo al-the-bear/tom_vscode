@@ -58,7 +58,7 @@ import { otherControlWindows, requestTargetOf } from './queueControlHost';
 import { qaNewCounts } from '../services/qaPageData';
 import { answerRowAsk, answerRowDecisions, revealRowMdAsk, rowAskView, rowDecisions, type RowAskView, type RowDecision, type TodoAccess } from '../services/inlineAnswers';
 import { findTodoById, updateTodo } from '../managers/questTodoManager';
-import { deleteDecisionTodo, releaseTodoDecisions, skipTodoDecisions, withPromptTarget } from './qaPanel-handler';
+import { deleteDecisionTodo, releaseTodoDecisions, skipTodoDecisions, withPromptTarget, type PromptOrigin } from './qaPanel-handler';
 import { WsPaths } from '../utils/workspacePaths';
 import { bringWindowToFront, entryFrontWindowResolver, frontableWindows, handleBringToFrontMessage } from './windowFront';
 
@@ -80,12 +80,13 @@ function windowQaCounts(): { questions: number; answers: number; decisions: numb
 }
 
 /** The quest, run and prompt of row `row`'s ask for its prompt button `index` (needattn2). */
-export function rowPromptOrigin(row: Pick<UserNotificationRow, 'quest' | 'run'> & { ask?: RowAskView }): (index: number) => { quest: string; run: string; label: string } | undefined {
+export function rowPromptOrigin(row: Pick<UserNotificationRow, 'quest' | 'run'> & { ask?: RowAskView }): (index: number) => PromptOrigin | undefined {
     return (index) => {
-        const prompts = (row.ask?.data as { prompts?: Array<{ label?: string; text?: string }> } | undefined)?.prompts;
-        const p = prompts?.[index];
+        const data = row.ask?.data as { prompts?: Array<{ label?: string; text?: string }>; session?: unknown } | undefined;
+        const p = data?.prompts?.[index];
         const quest = row.quest || WsPaths.getWorkspaceQuestId();
-        return { quest, run: row.run || 'default', label: p?.label || p?.text?.split('\n')[0] || 'the prompt' };
+        const session = typeof data?.session === 'string' && data.session ? data.session : undefined;
+        return { quest, run: row.run || 'default', ...(session ? { session } : {}), label: p?.label || p?.text?.split('\n')[0] || 'the prompt' };
     };
 }
 

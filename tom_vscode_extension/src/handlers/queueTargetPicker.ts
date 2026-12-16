@@ -1,11 +1,13 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- the stores pull in the manager layer: loaded on use */
 /**
- * Where a prompt is queued: the run and session picks every queue and send-prompt button shares (vscimpb139,
- * needattn2; the items: utils/todoQueueTarget.ts). The todo panels ask quest → run → session with it; the Q&A editor's
- * Send prompt, Give me more details, suggested prompts and Needs-attention `sendPrompt` actions, and the prompt buttons
- * of an ask in the Q&A editor and USER NOTIFICATIONS, ask run → session in their target quest
- * ({@link pickRunAndSession}): the quest's runs with their state, then the run's free sessions, its default session
- * (**Run default**) and **New session…**, the target as it was before preselected.
+ * Where a prompt is queued: the quest, run and session picks every queue and send-prompt button shares (vscimpb139,
+ * needattn2, sendwhere1; the items: utils/todoQueueTarget.ts). The todo panels ask quest → run → session → position
+ * with them. Every send-prompt button — the Q&A editor's Send prompt, Give me more details and suggested prompts, the
+ * Needs-attention `sendPrompt` actions, the prompt buttons of an ask in the Q&A editor, USER NOTIFICATIONS and the
+ * queue editor's ask panel — asks {@link pickPromptTarget}: **Send to default** (Enter: where the button always sent)
+ * or the quest, then its runs with their state, then the run's free sessions, its default session (**Run default**)
+ * and **New session…**. {@link queuePromptInQuest} queues the prompt there: this window's queue for its own quest,
+ * the other quest's inbox (its window's queue, or waiting until one opens) otherwise.
  */
 
 import * as fs from 'fs';
@@ -15,7 +17,9 @@ import * as vscode from 'vscode';
 import { DEFAULT_RUN } from '../utils/processRuns';
 import type { RunActivityEntry } from '../utils/runActivity';
 import { runQueueSession, runSessionName } from '../utils/runSessions';
-import { busySessionsOfEntries, runPickItems, runSessionCandidates, sessionPickItems, type TodoPickItem, type TodoRunChoice } from '../utils/todoQueueTarget';
+import {
+    busySessionsOfEntries, promptQuestPickItems, runPickItems, runSessionCandidates, sessionPickItems, type PromptTargetDefaults, type TodoPickItem, type TodoRunChoice,
+} from '../utils/todoQueueTarget';
 import { WsPaths } from '../utils/workspacePaths';
 import { isAnthropicSendInFlight } from './sendToChatState.js';
 
@@ -75,6 +79,30 @@ export function setNewSessionAskForTests(fn: ((title: string) => Promise<string 
 function windowQuest(): string {
     const q = WsPaths.getWorkspaceQuestId();
     return q && q !== 'default' ? q : '';
+}
+
+/** The quests with an open window on this machine (a live heartbeat), `default` left out. */
+export function openWindowQuests(): string[] {
+    try {
+        const ws = require('../services/windowState.js') as typeof import('../services/windowState');
+        const hb = require('../utils/windowHeartbeat.js') as typeof import('../utils/windowHeartbeat');
+        const now = Date.now();
+        return ws.loadAllWindowStates().filter((s) => hb.isWindowAlive(s, now)).map((s) => s.activeQuest).filter((q) => !!q && q !== 'default');
+    } catch {
+        return [];
+    }
+}
+
+/** The window's workspace quests (`_ai/workspaces/<workspace>.yaml`, else the recorded ones, else every quest). */
+function workspaceQuestIds(): string[] {
+    try {
+        const live = require('../services/aiWorkspaceLive.js') as typeof import('../services/aiWorkspaceLive');
+        const ws = live.windowWorkspaceQuests();
+        if (ws) { return ws.quests; }
+        return (require('../managers/questTodoManager.js') as typeof import('../managers/questTodoManager')).listQuestIds();
+    } catch {
+        return [];
+    }
 }
 
 /** The window's runs and its own run; `default` alone without a process store. */
@@ -207,15 +235,86 @@ export async function pickRunAndSession(quest: string, opts: PickRunAndSessionOp
     return { run, session: runSessionName(name.trim(), run), newSession: true };
 }
 
-/** A choice as the messages carry it (`promptTarget`): undefined when it is none. */
-export function parseRunSessionChoice(raw: unknown): RunSessionChoice | undefined {
+/** A choice as the messages carry it (`promptTarget`, with its quest when one was picked): undefined when it is none. */
+export function parseRunSessionChoice(raw: unknown): PromptTarget | undefined {
     if (!raw || typeof raw !== 'object') { return undefined; }
     const r = raw as Record<string, unknown>;
     if (typeof r.run !== 'string' || !r.run) { return undefined; }
-    return { run: r.run, ...(typeof r.session === 'string' && r.session ? { session: r.session } : {}), ...(r.newSession === true ? { newSession: true } : {}) };
+    return {
+        ...(typeof r.quest === 'string' && r.quest ? { quest: r.quest } : {}),
+        run: r.run,
+        ...(typeof r.session === 'string' && r.session ? { session: r.session } : {}),
+        ...(r.newSession === true ? { newSession: true } : {}),
+    };
 }
 
 /** `run <run>, session <session>` (`run default session` when it has none), for a confirmation. */
 export function runSessionText(c: RunSessionChoice): string {
     return `run ${c.run}, ${c.session ? `session ${c.session}${c.newSession ? ' (new)' : ''}` : 'its default session'}`;
+}
+
+/** Where a send-prompt button's prompt goes (sendwhere1): run and session, and the quest — unset: the button's own. */
+export interface PromptTarget extends RunSessionChoice {
+    quest?: string;
+}
+
+/**
+ * Ask where a send-prompt button's prompt goes (sendwhere1). 1/3 the quest: **Send to default** first and
+ * preselected — Enter sends to `defaults` (quest, run, session) with no further step —, then the default quest, the
+ * other quests with an open window, the workspace's quests without one (their inbox). 2/3 the run of the chosen quest (the
+ * default's run preselected in the default quest, else the window's run or `default`), 3/3 its session (the default's
+ * session, else **Run default** preselected) — {@link pickRunAndSession}. Undefined when the user cancels a step:
+ * nothing is queued.
+ */
+export async function pickPromptTarget(defaults: PromptTargetDefaults, title: string): Promise<(PromptTarget & { quest: string }) | undefined> {
+    const own = windowQuest();
+    const d: PromptTargetDefaults = { ...defaults, quest: defaults.quest || own };
+    const q = await pick(promptQuestPickItems(workspaceQuestIds(), openWindowQuests(), own, d), `${title} — 1/3 quest`, 'Enter sends to the default; or pick the quest whose queue gets it');
+    if (!q) { return undefined; }
+    if ('useDefault' in q) {
+        return { quest: d.quest, run: d.run || DEFAULT_RUN, ...(d.session ? { session: d.session } : {}) };
+    }
+    if (!q.quest) { return undefined; }
+    const preselect = q.quest === d.quest ? { run: d.run || DEFAULT_RUN, ...(d.session ? { session: d.session } : {}) } : undefined;
+    const choice = await pickRunAndSession(q.quest, { title, steps: ['2/3', '3/3'], ...(preselect ? { preselect } : {}) });
+    return choice ? { quest: q.quest, ...choice } : undefined;
+}
+
+/** How a prompt is queued in a quest; a test may stand in. */
+export type PromptQueuer = (quest: string, choice: RunSessionChoice, text: string) => Promise<{ ok: true; where: string; itemId?: string } | { ok: false; error: string }>;
+
+/**
+ * Queue `text` in run and session `choice` of quest `quest`: this window's queue for the window's own quest (its item
+ * named), the other quest's inbox otherwise (tomAi_sendItemToQuest's delivery: its window's queue, or waiting there
+ * until one opens; a new session is made there when it is sent). Answers where it went, or why not.
+ */
+const liveQueuePromptInQuest: PromptQueuer = async (quest, choice, text) => {
+    const own = WsPaths.getWorkspaceQuestId();
+    const { run } = choice;
+    if (!quest || quest === own) {
+        const queue = require('../managers/promptQueueManager.js') as typeof import('../managers/promptQueueManager');
+        const item = await queue.PromptQueueManager.instance.enqueue({ originalText: text, run, ...(choice.session ? { session: choice.session } : {}) });
+        return { ok: true, where: `queue item ${item.id} in ${runSessionText(choice)} of this window`, itemId: item.id };
+    }
+    const { sendItemToQuestImpl } = require('../tools/send-to-quest-tools.js') as typeof import('../tools/send-to-quest-tools');
+    const { liveQuestSendAccess } = require('../tools/chat-enhancement-tools.js') as typeof import('../tools/chat-enhancement-tools');
+    const answer = JSON.parse(await sendItemToQuestImpl(liveQuestSendAccess, {
+        quest, text, run,
+        ...(choice.session && !choice.newSession ? { session: choice.session } : {}),
+        ...(choice.session && choice.newSession ? { newSession: { name: choice.session } } : {}),
+    } as never)) as { ok?: boolean; error?: string; targetRunning?: boolean };
+    if (!answer.ok) { return { ok: false, error: answer.error ?? `quest ${quest} did not take it` }; }
+    return { ok: true, where: `the inbox of quest ${quest}, ${runSessionText(choice)}${answer.targetRunning ? '' : ' (its window is not open: it waits there)'}` };
+};
+
+let queuer: PromptQueuer = liveQueuePromptInQuest;
+
+/** Queue `text` in run and session `choice` of quest `quest` (see liveQueuePromptInQuest). */
+export function queuePromptInQuest(quest: string, choice: RunSessionChoice, text: string): ReturnType<PromptQueuer> {
+    return queuer(quest, choice, text);
+}
+
+/** Test seam: how a prompt is queued in a quest; undefined restores the live queueing. */
+export function setPromptQueuerForTests(fn: PromptQueuer | undefined): void {
+    queuer = fn ?? liveQueuePromptInQuest;
 }

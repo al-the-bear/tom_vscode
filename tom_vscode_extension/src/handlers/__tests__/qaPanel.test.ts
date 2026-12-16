@@ -839,6 +839,11 @@ describe('the Q&A page', () => {
             await send({ type: 'sendSuggestedPrompt', id: r.id, index: 0 });
             assert.deepEqual(asked[0], [QUEST, 'default', 'Send the suggested prompt "Next step"'], 'the answer\'s quest and run preselected');
             assert.deepEqual(queued[0], [QUEST, { run: 'r6', session: 'side@r6' }, 'Do the next step.']);
+            // Another quest picked (sendwhere1): queued there.
+            pickAnswer = { quest: 'q2', run: 'default' };
+            await send({ type: 'sendSuggestedPrompt', id: r.id, index: 0 });
+            assert.deepEqual(queued[1], ['q2', { quest: 'q2', run: 'default' }, 'Do the next step.'], 'the quest picked');
+            queued.pop();
             // Cancelled: nothing queued.
             pickAnswer = undefined;
             await send({ type: 'sendSuggestedPrompt', id: r.id, index: 0 });
@@ -857,7 +862,7 @@ describe('the Q&A page', () => {
             pickAnswer = { run: 'r2', session: 'rev@r2', newSession: true };
             await send({ type: 'answers', requestId: 'ask-p1', answers: [], text: 'yes', promptIndex: 0 });
             assert.deepEqual(asked[asked.length - 1], [QUEST, 'r2', 'Answer and queue "Then review"'], 'the ask\'s run preselected');
-            assert.deepEqual(got[0].promptTarget, { run: 'r2', session: 'rev@r2', newSession: true });
+            assert.deepEqual(got[0].promptTarget, { quest: QUEST, run: 'r2', session: 'rev@r2', newSession: true });
             pickAnswer = undefined;
             await send({ type: 'answers', requestId: 'ask-p1', answers: [], text: 'yes', promptIndex: 0 });
             assert.equal(got.length, 1, 'cancelled at the pick: the ask is not answered');

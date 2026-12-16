@@ -100,6 +100,42 @@ export function questPickItems(openQuests: readonly string[], defaultQuest: stri
     return items;
 }
 
+/** Where a send-prompt button sends by default (sendwhere1): its quest, run and session as they are today. */
+export interface PromptTargetDefaults {
+    quest: string;
+    /** Unset: `default`. */
+    run?: string;
+    /** Unset: the run's default session when the item is sent. */
+    session?: string;
+}
+
+/** `<quest> / <run> / <session>` of a default target (`run default` without a session). */
+export function promptTargetDefaultText(d: PromptTargetDefaults): string {
+    return `${d.quest} / ${d.run || DEFAULT_RUN} / ${d.session ?? 'run default'}`;
+}
+
+/**
+ * The quest step of a send-prompt pick (sendwhere1): **Send to default** first and preselected (Enter sends where the
+ * button always sent), then the default quest, then the other quests with an open window (queued into that window),
+ * then the quests without one (their inbox: the item waits there until a window of the quest opens).
+ */
+export function promptQuestPickItems(allQuests: readonly string[], openQuests: readonly string[], windowQuest: string, defaults: PromptTargetDefaults): Array<TodoPickItem<{ quest: string } | { useDefault: true }>> {
+    const open = new Set(openQuests);
+    if (windowQuest) { open.add(windowQuest); }
+    const where = (q: string): string => (q === windowQuest ? 'this window' : open.has(q) ? 'its window\'s queue' : 'its inbox — no window open, it waits there');
+    const items: Array<TodoPickItem<{ quest: string } | { useDefault: true }>> = [
+        { label: `$(check) Send to default: ${promptTargetDefaultText(defaults)}`, description: 'Enter', value: { useDefault: true }, active: true },
+    ];
+    const others = [...new Set(allQuests.concat([...open]))].filter((q) => q && q !== 'default' && q !== defaults.quest).sort();
+    if (defaults.quest) { items.push({ label: defaults.quest, description: `default · ${where(defaults.quest)}`, value: { quest: defaults.quest } }); }
+    const withWindow = others.filter((q) => open.has(q));
+    const without = others.filter((q) => !open.has(q));
+    for (const q of withWindow) { items.push({ label: q, description: where(q), value: { quest: q } }); }
+    if (without.length) { items.push({ label: 'quests without an open window', value: { quest: '' }, separator: true }); }
+    for (const q of without) { items.push({ label: q, description: where(q), value: { quest: q } }); }
+    return items;
+}
+
 /** A run's state in the pick: busy (an item out, or waiting for something), paused, idle. */
 export function runStateText(r: TodoRunChoice): string {
     if (!r.state) { return ''; }
