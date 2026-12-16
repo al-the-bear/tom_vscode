@@ -325,6 +325,25 @@ function applyChatRuns(msg) {
     };
     renderChatRunSelects();
     updateRunDefaultOptions();
+    applyChatProcess(msg.chatProcess);
+}
+
+/* The Now / when-reached toggle (09_cex9): shown while the panel's run's chat-prompt work type is a process. */
+function applyChatProcess(chatProcess) {
+    var wrap = document.getElementById('anthropic-process-mode-wrap');
+    if (!wrap) { return; }
+    wrap.hidden = !(chatProcess && chatProcess.process);
+    var btn = document.getElementById('anthropic-process-now');
+    if (btn && chatProcess && chatProcess.process) {
+        btn.title = 'Chat-prompt process ' + chatProcess.process + ' (' + (chatProcess.source || 'run') + '). Pressed: Send runs it now, in a fresh one-prompt session based on this panel\'s session (Fresh has no further effect). Not pressed: when reached — queued next, the queue runs it when it gets there.';
+    }
+}
+
+/* What Send asks of a chat-prompt process: 'now' while the toggle is shown and pressed, else 'when-reached'. */
+function chatProcessMode() {
+    var wrap = document.getElementById('anthropic-process-mode-wrap');
+    var btn = document.getElementById('anthropic-process-now');
+    return wrap && !wrap.hidden && btn && !btn.checked ? 'when-reached' : 'now';
 }
 
 /*
@@ -484,6 +503,10 @@ function getSectionContent(id) {
                 // Fresh: Send runs the prompt in a new one-prompt session based on the panel's session,
                 // discarded when the answer is in — no follow-up reaches it (kept over a reload).
                 toggleButtonHtml('anthropic-fresh-session', 'codicon-sparkle', 'Fresh', 'Send in a fresh session: a new one-prompt session based on this panel&#39;s session (it starts from that conversation and changes nothing in it), deleted when the answer is in. No follow-up prompt reaches it: the next Send starts another fresh one.', false) +
+                // Now / when reached (09_cex9): shown only while the run's chat-prompt work type is a process. Pressed (the
+                // default): Send runs the process at once in a fresh one-prompt session; not pressed: queued next, the
+                // queue runs it when it gets there. Kept over a reload; it applies to Send only.
+                '<span id="anthropic-process-mode-wrap" hidden>' + toggleButtonHtml('anthropic-process-now', 'codicon-zap', 'Now', 'Send runs the run&#39;s chat-prompt process now, in a fresh one-prompt session based on this panel&#39;s session (Fresh has no further effect). Not pressed: when reached — queued next, the queue runs the process when it gets there.', true) + '</span>' +
                 // Staged / pending: how both Save to Queue buttons add the prompt.
                 queueModeToggleHtml('anthropic') +
                 // Default run, default session: the queue's profile, session (default@default) and default template.
@@ -779,7 +802,7 @@ function attachEventListeners() {
 
 function handleAction(action, id, slot) {
     switch(action) {
-        case 'send': { var text = document.getElementById(id + '-text'); text = text ? text.value : ''; if (!text.trim()) {return;} var profile = document.getElementById(id + '-profile'); profile = profile ? profile.value : ''; var template = document.getElementById(id + '-template'); template = template ? template.value : ''; var anthropicUserMessage = document.getElementById('anthropic-userMessage'); anthropicUserMessage = anthropicUserMessage ? anthropicUserMessage.value : ''; var slotNo = ensureSlotState(id).activeSlot; if (id === 'anthropic' && !anthropicSending) { anthropicSending = true; updateAnthropicSendButton(); setAnthropicStatus('Sending…'); } var freshCb = id === 'anthropic' ? document.getElementById('anthropic-fresh-session') : null; var sendMsg = { type: 'send' + id.charAt(0).toUpperCase() + id.slice(1), text: text, profile: profile, template: template, model: '', config: '', userMessageTemplate: anthropicUserMessage, slot: slotNo, fresh: !!(freshCb && freshCb.checked) }; if (id === 'anthropic') { postThroughTargetFlow(sendMsg); } else { vscode.postMessage(sendMsg); } break; }
+        case 'send': { var text = document.getElementById(id + '-text'); text = text ? text.value : ''; if (!text.trim()) {return;} var profile = document.getElementById(id + '-profile'); profile = profile ? profile.value : ''; var template = document.getElementById(id + '-template'); template = template ? template.value : ''; var anthropicUserMessage = document.getElementById('anthropic-userMessage'); anthropicUserMessage = anthropicUserMessage ? anthropicUserMessage.value : ''; var slotNo = ensureSlotState(id).activeSlot; if (id === 'anthropic' && !anthropicSending) { anthropicSending = true; updateAnthropicSendButton(); setAnthropicStatus('Sending…'); } var freshCb = id === 'anthropic' ? document.getElementById('anthropic-fresh-session') : null; var sendMsg = { type: 'send' + id.charAt(0).toUpperCase() + id.slice(1), text: text, profile: profile, template: template, model: '', config: '', userMessageTemplate: anthropicUserMessage, slot: slotNo, fresh: !!(freshCb && freshCb.checked), processMode: id === 'anthropic' ? chatProcessMode() : undefined }; if (id === 'anthropic') { postThroughTargetFlow(sendMsg); } else { vscode.postMessage(sendMsg); } break; }
         case 'preview': { var prvText = document.getElementById(id + '-text'); prvText = prvText ? prvText.value : ''; var prvTpl = document.getElementById(id + '-template'); prvTpl = prvTpl ? prvTpl.value : ''; vscode.postMessage({ type: 'preview', section: id, text: prvText, template: prvTpl }); break; }
         case 'clearText': {
             if (!id) {break;}
@@ -1427,6 +1450,9 @@ window.addEventListener('message', function(e) {
             if (da.slotKeep && typeof da.slotKeep === 'object') { anthrSectionState.keep = da.slotKeep; }
             var freshRestore = document.getElementById('anthropic-fresh-session');
             if (freshRestore) { freshRestore.checked = da.fresh === true; }
+            // Now is the default: only a saved false turns it off.
+            var processNowRestore = document.getElementById('anthropic-process-now');
+            if (processNowRestore) { processNowRestore.checked = da.processNow !== false; }
             restoreQueueMode('anthropic', da);
             var anthrTa = document.getElementById('anthropic-text');
             if (anthrTa) { anthrTa.value = getSlotText('anthropic', anthrSectionState.activeSlot) || da.text || ''; }
@@ -1623,6 +1649,7 @@ function saveDrafts() {
             slots: anthrSectionState.slots,
             slotKeep: anthrSectionState.keep || {},
             fresh: !!((document.getElementById('anthropic-fresh-session') || {}).checked),
+            processNow: !!((document.getElementById('anthropic-process-now') || {}).checked),
             queuePending: queueInitialStatus('anthropic') === 'pending',
         };
         vscode.postMessage({ type: 'saveDrafts', drafts: drafts });
@@ -1650,6 +1677,8 @@ function saveDrafts() {
 (function() {
     var freshCb = document.getElementById('anthropic-fresh-session');
     if (freshCb) { freshCb.addEventListener('change', saveDrafts); }
+    var processNowCb = document.getElementById('anthropic-process-now');
+    if (processNowCb) { processNowCb.addEventListener('change', saveDrafts); }
 })();
 // The Keep checkbox sets the active slot's flag.
 (function() {

@@ -1061,6 +1061,8 @@ function interruptActiveForContinuation() { vscode.postMessage({ type: 'interrup
 function sendAllStaged() { vscode.postMessage({ type: 'sendAllStaged', run: settingsRun() }); }
 function setItemStatus(id, status) { vscode.postMessage({ type: 'setItemStatus', id, status }); }
 function clearSent() { vscode.postMessage({ type: 'clearSent', run: settingsRun() }); }
+/** Delete sent chat items (09_cex9): the run's `chat` items that are done, without a confirm. */
+function clearSentChat() { vscode.postMessage({ type: 'clearSentChat', run: settingsRun() }); }
 function clearAll() { vscode.postMessage({ type: 'clearAll', run: settingsRun() }); }
 function retryAllErrors() { vscode.postMessage({ type: 'retryAllErrors', run: settingsRun() }); }
 function clearErrors() { vscode.postMessage({ type: 'clearErrors', run: settingsRun() }); }

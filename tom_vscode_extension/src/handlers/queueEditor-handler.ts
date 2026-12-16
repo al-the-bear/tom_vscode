@@ -8,6 +8,7 @@
  * Opened via `tomAi.editor.promptQueue` command.
  */
 
+import { itemProcessFiled, itemProcessLine, type FiledTodo, type ItemFiled } from '../utils/promptOrigin';
 import { addProcessItemFlow, type ProcessAddDeps } from './queueProcessAdd';
 import { liveProcessDefinitions } from '../services/queuedProcessLive';
 import { liveProcessTree } from '../services/queuedProcessLive';
@@ -85,6 +86,23 @@ import { readWorkspaceSilence, silenceBanner } from '../services/workspaceSilenc
 interface ItemProcessState { todoId: string; process: string; owner: string; text: string; light: string; detail: string }
 
 /** The process states of the items, the window quest's todo processes' lights read once. */
+/**
+ * The item process view of each item that has one (09_cex9, utils/promptOrigin.ts): its line and what its turn filed —
+ * the todos of the window's quest whose `filed_by.item` names it — with the quest for the links. The quest's todos are
+ * read once, and only when an item has a process.
+ */
+function itemProcessViewsFor(items: readonly QueuedPrompt[]): (item: QueuedPrompt) => { line: string; quest: string; filed: ItemFiled } | undefined {
+    if (!items.some((i) => i.itemProcess)) { return () => undefined; }
+    const quest = WsPaths.getWorkspaceQuestId() || '';
+    let todos: FiledTodo[] = [];
+    try { todos = quest && quest !== 'default' ? questTodo.readAllTodosShared(quest) as unknown as FiledTodo[] : []; } catch { todos = []; }
+    return (item) => {
+        if (!item.itemProcess) { return undefined; }
+        const filed = itemProcessFiled(item.id, todos);
+        return { line: itemProcessLine(item.itemProcess, filed), quest, filed };
+    };
+}
+
 function itemProcessStates(items: readonly QueuedPrompt[]): Map<string, ItemProcessState> {
     const out = new Map<string, ItemProcessState>();
     const quest = ProcessStateStore.instance?.activeQuest ?? '';
@@ -1131,6 +1149,10 @@ async function handleMessageUnsafe(msg: any): Promise<void> {
         case 'clearSent':
             qm.clearByStatus('sent', tabRunOf(msg));
             break;
+        // Delete sent chat items (09_cex9): the run's finished chat sends; those still sending or in error stay.
+        case 'clearSentChat':
+            qm.clearByStatus('chat-sent', tabRunOf(msg));
+            break;
         case 'clearErrors':
             qm.clearByStatus('error', tabRunOf(msg));
             break;
@@ -1897,6 +1919,8 @@ function buildState(): Record<string, unknown> {
         workTypeLookups = PromptQueueManager.instance.workTypeLookups();
         reviewLookups = PromptQueueManager.instance.reviewLookups();
     } catch { /* the queue has not started */ }
+    // The item process lines (09_cex9): what each item's turn filed, from the quest's todos read once, only when one has a process.
+    const itemProcessView = itemProcessViewsFor(items);
     return {
         type: 'state',
         // A plain array for serialisation; an item a missing API key would make fail carries the reason.
@@ -1958,6 +1982,8 @@ function buildState(): Record<string, unknown> {
                 ...(isControlItem(item) ? {} : { roleView: PromptQueueManager.instance.roleViewOf(item, todoRoleOf) }),
                 // A GROUP or TODO item's review setting and where it comes from (07_cex9).
                 ...((line) => (line ? { reviewLine: line } : {}))(PromptQueueManager.instance.reviewLineOf(item, reviewLookups)),
+                // The prompt process it runs through and what it filed (09_cex9).
+                ...(itemProcessView(item) ? { itemProcessView: itemProcessView(item) } : {}),
                 // Until it starts: the work type it gets, live (05_cex3): `work type: X (source)`, its pin when it has one.
                 ...((line) => (line ? { workTypeLine: line } : {}))(PromptQueueManager.instance.workTypeLineOf(item, workTypeLookups)),
                 // The files its answers name (vscimpb207): linked in the inline answer preview.

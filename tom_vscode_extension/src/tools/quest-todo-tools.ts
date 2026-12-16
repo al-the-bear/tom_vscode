@@ -383,7 +383,7 @@ export function validateNoLastAnswer(record: unknown): string | undefined {
 /** `filed_by` is written from the call's context when a todo is filed; a caller cannot set it. */
 export function validateNoFiledBy(record: unknown): string | undefined {
     if (record && typeof record === 'object' && 'filed_by' in (record as Record<string, unknown>)) {
-        return '`filed_by` is written by the todo tools from the call\'s context (quest, run, session, the walk\'s todo, the time) when the todo is filed; it cannot be set.';
+        return '`filed_by` is written by the todo tools from the call\'s context (quest, run, session, the walk\'s todo, the queue item whose turn filed it, the time) when the todo is filed; it cannot be set.';
     }
     return undefined;
 }

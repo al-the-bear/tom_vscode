@@ -5,8 +5,8 @@
  *
  *   TC-1 two sends at once — session `idea@collab` with a walk item that claimed a todo, `default@another` with a
  *        plain item — each build their tom-ai tool; the SDK calls each handler from the other send's context (as
- *        it does from the stream an earlier or other send created): each todo filed names its own session, run
- *        and todo. Unbound, the handler reads the context it is called from (the misattribution)
+ *        it does from the stream an earlier or other send created): each todo filed names its own session, run,
+ *        todo and queue item (`filed_by.item`, 09_cex9). Unbound, the handler reads the context it is called from (the misattribution)
  *   TC-2 the tool execution context (source, request id) of two overlapping tool calls: each reads its own
  *   TC-3 the active tool trail: the send's own inside it, the window-wide pointer outside any send
  *   TC-4 the SDK's hook callbacks and canUseTool are bound to the send's context too
@@ -54,8 +54,8 @@ describe('a tool call reads its own send\'s context (qr5)', () => {
             send('default@another', 'plain', 'another', () => walkTool()),
             send('idea@collab', 'walk', 'collab', () => plainTool()),
         ]);
-        assert.deepEqual(await fromWalk, { run: 'collab', session: 'idea', todo: '05b_rdv1_akpu-md-browser-tables-links', at: '2026-12-02T15:00+01:00' });
-        assert.deepEqual(await fromPlain, { run: 'another', session: 'default', at: '2026-12-02T15:00+01:00' }, 'no todo: the plain item claimed none');
+        assert.deepEqual(await fromWalk, { run: 'collab', session: 'idea', todo: '05b_rdv1_akpu-md-browser-tables-links', item: 'walk', at: '2026-12-02T15:00+01:00' });
+        assert.deepEqual(await fromPlain, { run: 'another', session: 'default', item: 'plain', at: '2026-12-02T15:00+01:00' }, 'no todo: the plain item claimed none');
         // Unbound (before qr5): the handler reads the context it is called from — the walk's claim on the plain prompt.
         const unbound = await send('idea@collab', 'walk', 'collab', () => fileTodo());
         const misread = await send('default@another', 'plain', 'another', () => unbound);

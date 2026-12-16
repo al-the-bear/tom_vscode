@@ -9,6 +9,7 @@
 import { partnerOfMember } from '../utils/releaseTodoMembers';
 import { canUpdateRunningPrompt, sendUpdateToRunningPrompt } from '../services/agentSdkLiveInputs';
 import { DEFAULT_RUN, coordinatorRoleOfRun, isStandardRun, normalizeRun, parseReleaseRunName } from '../utils/processRuns';
+import { parseItemProcess, parsePromptOrigin, promptOriginToYaml, promptOriginVariables, type ItemProcess, type PromptOrigin } from '../utils/promptOrigin';
 import { todoChatVariablesPlan, todoProfilesRefusal, type TodoChatVariables } from '../utils/todoRunSettings';
 import { BUILTIN_RUN_QUEUE_SETTINGS, DEFAULT_RUN_ROLE, DEFAULT_SETTING_FIELDS, RUNS_BY_QUEST_KEY, defaultSettingsDiff, questRunsInFile, readQuestRunQueueSettings, runQueueSettingsToKeys, startWithDefaultsFrom, type RunQueueSettings } from '../utils/runQueueSettings';
 import { runQueueSession, runSessionName, sessionBaseName } from '../utils/runSessions';
@@ -470,6 +471,13 @@ export interface QueuedPrompt {
     timedEntryId?: string;
     /** A chat send shown in the queue (status `chat` / `chat-sent`): where it came from. */
     chatSource?: string;
+    /**
+     * Where the prompt came from (09_cex9, utils/promptOrigin.ts): set by the chat panel and the queue; while the item
+     * is sent its run's chat variables `prompt-origin-*`.
+     */
+    promptOrigin?: PromptOrigin;
+    /** The prompt process the item runs through (09_cex9; set by the extension): its queue line names it and what it filed. */
+    itemProcess?: ItemProcess;
     /**
      * Queued with a queue button of the @CHAT panel (Save to Queue, Queue on top, Queue next): the subpanel (`anthropic`).
      * The queue editor's "From the chat panel" filter shows these and the chat sends.
@@ -2759,6 +2767,8 @@ export class PromptQueueManager {
         processChoice?: ProcessChoice;
         /** An item of the informed session (QueuedPrompt.keeperKind). */
         keeperKind?: KeeperItemKind;
+        /** Where the prompt came from (QueuedPrompt.promptOrigin). */
+        promptOrigin?: PromptOrigin;
         /** A judge item of the marker named (QueuedPrompt.gateJudge). */
         gateJudge?: { markerId: string };
         /** A walk's stage item (QueuedPrompt.walkStage). */
@@ -2885,6 +2895,7 @@ export class PromptQueueManager {
             ...(opts.from ? { from: opts.from } : {}),
             ...(opts.temporarySession ? { temporarySession: true } : {}),
             ...(opts.keeperKind ? { keeperKind: opts.keeperKind } : {}),
+            ...(opts.promptOrigin ? { promptOrigin: opts.promptOrigin } : {}),
             ...(opts.gateJudge ? { gateJudge: { markerId: opts.gateJudge.markerId } } : {}),
             ...(opts.walkStage ? { walkStage: { ...opts.walkStage } } : {}),
             ...(opts.process ? { process: { ...opts.process }, processProgress: { status: 'running' as const, prompts: 0, levels: [] } } : {}),
@@ -4617,6 +4628,16 @@ export class PromptQueueManager {
     }
 
     /** The chat send ended: `chat-sent`, with its answer or its error. A queue item waiting for its session goes now. */
+    /** A chat item's prompt process and origin (09_cex9: a chat-prompt process run now), shown in its queue line. */
+    setItemProcess(id: string, itemProcess: ItemProcess, promptOrigin?: PromptOrigin): void {
+        const item = this._items.find((i) => i.id === id);
+        if (!item) { return; }
+        item.itemProcess = itemProcess;
+        if (promptOrigin) { item.promptOrigin = promptOrigin; }
+        this.persist();
+        this._onDidChange.fire();
+    }
+
     completeChatItem(id: string, result: { answerText?: string; error?: string; usage?: LiveTrailTokenCounts }): void {
         const item = this._items.find(i => i.id === id);
         if (item) {
@@ -6060,6 +6081,8 @@ export class PromptQueueManager {
         if (item.sendBetween) { item.sendBetween = undefined; }
         // A message item's data as chat variables of its run (07_cex2).
         if (item.agentMessage) { this._setMessageVariables(item); }
+        // Where the prompt came from, as chat variables of its run (09_cex9).
+        if (item.promptOrigin) { this._setPromptOriginVariables(item); }
         // The run's place among the agents as the system aspect `agent_role` (07_cex3).
         this._setAgentRoleAspect(item);
         if (isControlItem(item)) {
@@ -7352,6 +7375,15 @@ export class PromptQueueManager {
         } else if (item.guidelines?.[AGENT_ROLE_ASPECT]) {
             const { [AGENT_ROLE_ASPECT]: _r, ...rest } = item.guidelines;
             item.guidelines = Object.keys(rest).length ? rest : undefined;
+        }
+    }
+
+    /** The item's `prompt-origin-*` chat variables in its run, as it is sent (09_cex9). */
+    private _setPromptOriginVariables(item: QueuedPrompt): void {
+        const store = chatVariables();
+        if (!store || !item.promptOrigin) { return; }
+        try { store.withRun(itemRun(item), () => store.setCustomBulk(promptOriginVariables(item.promptOrigin!), 'agent')); } catch (err) {
+            logQueue(`Item ${item.id}: the prompt-origin variables were not set: ${err instanceof Error ? err.message : String(err)}`);
         }
     }
 
@@ -8958,6 +8990,19 @@ export class PromptQueueManager {
         if (start.kind === 'error') { throw new InvalidWorkTypeError(start.message); }
         if (!start.applied) { return; }
         item.workTypeApplied = start.applied;
+        if (start.kind === 'process' && start.promptTodo) {
+            // A prompt run through a prompt process (09_cex9): its item process, and where it came from — the panel's
+            // origin when it set one, else what the item says (an agent's or the queue editor's prompt).
+            item.itemProcess = { process: start.process.id, mode: item.promptOrigin?.mode ?? 'when-reached' };
+            item.promptOrigin ??= {
+                run: itemRun(item), mode: 'when-reached', place: 'end',
+                ...(this.anthropicSessionOf(item) ? { session: this.anthropicSessionOf(item) } : {}),
+                ...(item.anthropicProfileId ? { profile: item.anthropicProfileId } : {}),
+                ...(item.template && item.template !== '(None)' ? { template: item.template } : {}),
+                ...(item.role ? { role: item.role } : {}),
+                ...(item.guidelines && Object.keys(item.guidelines).length ? { guidelines: item.guidelines } : {}),
+            };
+        }
         if (start.kind === 'process') {
             item.process = start.process;
             item.processProgress = { status: 'running', prompts: 0, levels: [] };
@@ -10756,6 +10801,8 @@ export class PromptQueueManager {
                 ...(typeof main['reload-prompt']?.['window-id'] === 'string' ? { reloadPrompt: { windowId: main['reload-prompt']['window-id'] } } : {}),
                 answerText: main['answer-text'] || undefined,
                 chatSource: main['chat-source'] || undefined,
+                ...(parsePromptOrigin(main['prompt-origin']) ? { promptOrigin: parsePromptOrigin(main['prompt-origin']) } : {}),
+                ...(parseItemProcess(main['item-process']) ? { itemProcess: parseItemProcess(main['item-process']) } : {}),
                 ...(typeof main['from-chat-panel'] === 'string' && main['from-chat-panel'] ? { fromChatPanel: main['from-chat-panel'] } : {}),
                 chatWindowId: main['chat-window-id'] || undefined,
                 todoClaim: todoClaimFromYaml(main['todo-claim']),
@@ -10946,6 +10993,10 @@ export class PromptQueueManager {
             ...(item.reloadPrompt ? { 'reload-prompt': { 'window-id': item.reloadPrompt.windowId } } : {}),
             ...(item.answerText ? { 'answer-text': item.answerText } : {}),
             ...(item.chatSource ? { 'chat-source': item.chatSource } : {}),
+            // eslint-disable-next-line @typescript-eslint/naming-convention -- the queue file's key
+            ...(item.promptOrigin ? { 'prompt-origin': promptOriginToYaml(item.promptOrigin) } : {}),
+            // eslint-disable-next-line @typescript-eslint/naming-convention -- the queue file's key
+            ...(item.itemProcess ? { 'item-process': { process: item.itemProcess.process, mode: item.itemProcess.mode } } : {}),
             ...(item.fromChatPanel ? { 'from-chat-panel': item.fromChatPanel } : {}),
             ...(item.chatWindowId ? { 'chat-window-id': item.chatWindowId } : {}),
             ...(item.todoClaim ? { 'todo-claim': todoClaimToYaml(item.todoClaim) } : {}),

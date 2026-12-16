@@ -2,7 +2,7 @@
  * The context a todo filed now is attributed to (`filed_by`, managers/
  * questTodoManager.ts `currentTodoFiledBy`): the window's quest, the session,
  * the process run and the queue item the calling tool call belongs to — its
- * claimed todo and, for an item another quest sent, the sender.
+ * id (`item`), its claimed todo and, for an item another quest sent, the sender.
  *
  * Every value comes from the calling send's own context (qr5): the session
  * from its tool trail, the queue item and run from the `AsyncLocalStorage`
@@ -40,5 +40,7 @@ export function liveTodoFiledByContext(
         claim: item?.todoClaim ? { quest: item.todoClaim.questId, id: item.todoClaim.todoId }
             : item?.process ? processClaim(item.process.todo, quest) : undefined,
         sender: item?.from ? { quest: item.from.quest, run: item.from.run } : undefined,
+        // The queue item whose turn files it (09_cex9; a chat send runs as its chat item): a resend lists what it filed.
+        ...(itemId ? { item: itemId } : {}),
     };
 }

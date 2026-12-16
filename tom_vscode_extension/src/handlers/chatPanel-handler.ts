@@ -63,6 +63,10 @@ import { createSession, ensureRunDefaultSession, readSession } from '../services
 import { canonicalSessionName, runQueueSession, runSessionName } from '../utils/runSessions';
 import { chatDraftsOnRunDefault, isRunDefaultChoice, resolveRunDefaultChoice, runDefaultLabel, RUN_DEFAULT_CHOICE } from '../utils/runDefaultChoice';
 import { createTemporarySession, discardSessionCompletely } from '../services/temporarySessions';
+import { promptOriginVariables, singleStepPrompt, type PromptOrigin, type PromptOriginMode, type PromptOriginPlace } from '../utils/promptOrigin';
+import { promptInputBlock } from '../utils/processItem';
+import { resolveVariablesAsync } from '../utils/variableResolver';
+import { liveProcessDefinitions } from '../services/queuedProcessLive';
 import { sessionTransportMismatch } from '../services/directSessionHistory';
 import { resolveEffectiveHistoryMode } from '../services/anthropicPayload';
 import type { SessionRecord } from '../utils/agentSdkSessions';
@@ -405,9 +409,22 @@ class ChatPanelViewProvider implements vscode.WebviewViewProvider {
                         const sendRun = this._runSettings(this._chatRun('anthropic'));
                         const sendProfile = isRunDefaultChoice(message.profile) ? (sendRun.defaultAnthropicProfileId ?? '') : message.profile;
                         const sendConfig = isRunDefaultChoice(message.profile) ? (sendRun.defaultAnthropicConfigId ?? message.config) : message.config;
-                        // The run's chat-prompt work type is a process (05_cex3): the Send goes through it, as a queue item.
-                        if (await this._sendThroughChatProcess(String(message.text ?? ''), sendProfile, sendConfig)) { break; }
-                        await this._handleSendAnthropic(message.text, sendProfile, message.model, sendConfig, resolveRunDefaultChoice(message.userMessageTemplate, sendRun.defaultMessageTemplateId, '__none__'), typeof message.slot === 'number' ? message.slot : undefined, message.fresh === true);
+                        // The run's chat-prompt work type is a process (05_cex3): now (09_cex9), the process runs at once in a
+                        // fresh one-prompt session; when reached, the Send goes through it as a queue item.
+                        const sendTemplate = resolveRunDefaultChoice(message.userMessageTemplate, sendRun.defaultMessageTemplateId, '__none__');
+                        if (message.processMode !== 'when-reached') {
+                            const chat = this._chatProcessOfRun();
+                            const stepPrompt = chat ? singleStepPrompt(liveProcessDefinitions().get(chat.process)) : undefined;
+                            if (chat && stepPrompt) {
+                                const expanded = await resolveVariablesAsync(stepPrompt);
+                                await this._handleSendAnthropic(promptInputBlock(String(message.text ?? ''), expanded), sendProfile, message.model, sendConfig, sendTemplate, typeof message.slot === 'number' ? message.slot : undefined, true, {
+                                    process: chat.process, origin: this._promptOrigin('now', undefined, { profileId: sendProfile, template: sendTemplate }),
+                                });
+                                break;
+                            }
+                        }
+                        if (await this._sendThroughChatProcess(String(message.text ?? ''), sendProfile, sendConfig, sendTemplate)) { break; }
+                        await this._handleSendAnthropic(message.text, sendProfile, message.model, sendConfig, sendTemplate, typeof message.slot === 'number' ? message.slot : undefined, message.fresh === true);
                         break;
                     case 'cancel':
                         this._handleCancel(String(message.section || ''));
@@ -982,7 +999,37 @@ class ChatPanelViewProvider implements vscode.WebviewViewProvider {
             windowRun,
             selected: Object.fromEntries(CHAT_RUN_SECTIONS.map((section) => [section, this._chatRun(section)])),
             runDefaults: this._chatRunDefaults(),
+            // The Now / when-reached toggle is shown while the panel's run's chat-prompt work type is a process (09_cex9).
+            chatProcess: this._chatProcessOfRun() ?? null,
         });
+    }
+
+    /** The panel's run's chat-prompt process, if its work type is one (09_cex9). */
+    private _chatProcessOfRun(): { process: string; source: string } | undefined {
+        try {
+            return (require('../managers/promptQueueManager.js') as typeof import('../managers/promptQueueManager')).PromptQueueManager.instance?.chatPromptProcess(this._chatRun('anthropic'));
+        } catch { return undefined; }
+    }
+
+    /**
+     * Where a prompt of this panel comes from (09_cex9, utils/promptOrigin.ts): the panel's run and session, profile,
+     * template, role and sticky guideline choices, with the mode and the queue place of the button used.
+     */
+    private _promptOrigin(mode: PromptOriginMode, place: PromptOriginPlace | undefined, extra: { profileId?: string; template?: string; panelTarget?: boolean; session?: string; baseSession?: string } = {}): PromptOrigin {
+        const panelTarget = extra.panelTarget !== false;
+        const run = panelTarget ? this._chatRun('anthropic') : DEFAULT_RUN;
+        const session = extra.session ?? (panelTarget && !isRunDefaultChoice(this._chatSessionChoice()) ? runSessionName(this._chatSessionKey(), run) : undefined);
+        const fields = panelTarget ? chatQueueItemFields(this._chatRole(), chatPanelChoices('anthropic')) : {};
+        return {
+            run, mode,
+            ...(session ? { session } : {}),
+            ...(extra.baseSession ? { baseSession: extra.baseSession, fresh: true } : {}),
+            ...(extra.profileId && !isRunDefaultChoice(extra.profileId) ? { profile: extra.profileId } : {}),
+            ...(extra.template && !isRunDefaultChoice(extra.template) && extra.template !== '__none__' ? { template: extra.template } : {}),
+            ...(fields.role ? { role: fields.role } : {}),
+            ...(fields.guidelines && Object.keys(fields.guidelines).length ? { guidelines: fields.guidelines } : {}),
+            ...(place ? { place } : {}),
+        };
     }
 
     private _runsListener?: { dispose(): void };
@@ -1374,7 +1421,7 @@ class ChatPanelViewProvider implements vscode.WebviewViewProvider {
      * the answer is in (services/temporarySessions.ts); nothing can follow up
      * in it.
      */
-    private async _handleSendAnthropic(text: string, profileId: string, modelId: string, configId: string, userMessageTemplateId?: string, slot?: number, fresh = false): Promise<void> {
+    private async _handleSendAnthropic(text: string, profileId: string, modelId: string, configId: string, userMessageTemplateId?: string, slot?: number, fresh = false, chatProcess?: { process: string; origin: PromptOrigin }): Promise<void> {
         if (!text || !text.trim()) { return; }
         // Two prompts never share a conversation: a busy session (a queue item
         // or another chat send runs in it) makes the user choose — queue it
@@ -1542,6 +1589,12 @@ class ChatPanelViewProvider implements vscode.WebviewViewProvider {
                 freshSession = made.session;
             }
             const sessionKey = freshSession ?? targetSession;
+            // A chat-prompt process run now (09_cex9): its origin, with the fresh session and its base, as the run's
+            // chat variables while it runs and on its chat item.
+            const processOrigin: PromptOrigin | undefined = chatProcess ? { ...chatProcess.origin, run: panelRun, ...(freshSession ? { session: freshSession, baseSession: targetSession, fresh: true } : {}) } : undefined;
+            if (processOrigin) {
+                try { ChatVariablesStore.instance.withRun(panelRun, () => ChatVariablesStore.instance.setCustomBulk(promptOriginVariables(processOrigin), 'agent')); } catch { /* the store is not initialised */ }
+            }
             // It has started: the slot it came from is cleared unless it keeps its text.
             this._view?.webview.postMessage({ type: 'anthropicSendStarted', ...(slot ? { slot } : {}) });
             // The chat item the send is shown as (its prompt as sent goes onto it).
@@ -1567,7 +1620,14 @@ class ChatPanelViewProvider implements vscode.WebviewViewProvider {
                 // Ended by its timeout or by removing its entry: stopped like the Stop button.
                 {
                     cancel: (chatItemId) => { cts.cancel(); AnthropicHandler.instance.abortPendingApprovals((a) => a.queueItemId === chatItemId); },
-                    onChatItem: (chatItemId) => { chatItemIdForPrompt = chatItemId; setAnthropicSendChatItem(slotKey, chatItemId); },
+                    onChatItem: (chatItemId) => {
+                        chatItemIdForPrompt = chatItemId;
+                        setAnthropicSendChatItem(slotKey, chatItemId);
+                        if (chatProcess && processOrigin) {
+                            (require('../managers/promptQueueManager.js') as typeof import('../managers/promptQueueManager')).PromptQueueManager.instance
+                                .setItemProcess(chatItemId, { process: chatProcess.process, mode: 'now' }, processOrigin);
+                        }
+                    },
                 },
             );
             this._updateAnthropicWindowStatus('answer-received');
@@ -1809,7 +1869,7 @@ class ChatPanelViewProvider implements vscode.WebviewViewProvider {
      * with the panel's profile, session and role, and runs as a process item on a prompt todo (the queue's start, utils/
      * promptTodos.ts). False when the run's chat-prompt work type is none: the Send goes out as it is.
      */
-    private async _sendThroughChatProcess(text: string, profileId: string, configId: string): Promise<boolean> {
+    private async _sendThroughChatProcess(text: string, profileId: string, configId: string, template?: string): Promise<boolean> {
         const queue = (await import('../managers/promptQueueManager.js')).PromptQueueManager.instance;
         const section: ChatRunSection = 'anthropic';
         const run = this._chatRun(section);
@@ -1827,6 +1887,8 @@ class ChatPanelViewProvider implements vscode.WebviewViewProvider {
                 runIsExplicit: true,
                 fromChatPanel: section,
                 workTypeCategory: 'chatPrompt',
+                // Send when reached (09_cex9): queued next, its origin with it.
+                promptOrigin: this._promptOrigin('when-reached', 'next', { profileId, ...(template ? { template } : {}) }),
             });
             this._view?.webview.postMessage({ type: 'anthropicNotSent', message: `Sent through the chat-prompt process ${chat.process} (${chat.source}): queued next in run ${run}; its answers come from the process.` });
             vscode.window.setStatusBarMessage(`$(list-ordered) Chat prompt queued next in run ${run} — process ${chat.process}`, 5000);
@@ -1906,6 +1968,11 @@ class ChatPanelViewProvider implements vscode.WebviewViewProvider {
                     runIsExplicit: true,
                     // The queue editor's "From the chat panel" filter.
                     fromChatPanel: section,
+                    // Where it came from (09_cex9): the button's place; the panel's settings with the panel's target.
+                    promptOrigin: this._promptOrigin('when-reached', next ? 'next' : top ? 'top' : 'end', {
+                        panelTarget,
+                        ...(panelTarget ? { profileId: transportOpts?.anthropicProfileId, ...(template ? { template } : {}) } : {}),
+                    }),
                 });
                 const count = queue.items.length;
                 const where = panelTarget ? `run ${run}, session ${runSessionName(this._chatSessionKey(), run)}` : `run ${DEFAULT_RUN}`;

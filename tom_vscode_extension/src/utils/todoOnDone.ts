@@ -56,11 +56,13 @@ export interface TodoFiledBy {
     run?: string;
     session?: string;
     todo?: string;
+    /** The queue item whose turn filed the todo (09_cex9): a resend of that item lists what it filed already. */
+    item?: string;
     at?: string;
 }
 
 const ON_DONE_KEYS = ['quest', 'run', 'todos', 'action', 'instructions', 'finished_prompt', 'notify_prompt', 'report_to'] as const;
-const FILED_BY_KEYS = ['quest', 'run', 'session', 'todo', 'at'] as const;
+const FILED_BY_KEYS = ['quest', 'run', 'session', 'todo', 'item', 'at'] as const;
 const STRING_KEYS = ['quest', 'run', 'instructions', 'finished_prompt', 'notify_prompt', 'report_to'] as const;
 
 /** A target todo: its quest and id. */
@@ -177,6 +179,8 @@ export interface FiledByContext {
     claim?: TodoRef;
     /** The inbox item's sender, when the item came from another quest's request. */
     sender?: { quest: string; run?: string };
+    /** The queue item whose turn the call runs in (a chat send: its chat item). */
+    item?: string;
 }
 
 /**
@@ -185,7 +189,8 @@ export interface FiledByContext {
  * session the name without its run, the todo the walk's claimed todo of that
  * quest. A todo filed on another quest's request records the requester — the
  * inbox item's sender, its quest and run — with the creating session
- * (DP-part-todo-followups-3). Empty parts are left out.
+ * (DP-part-todo-followups-3). The queue item whose turn filed it is `item`
+ * (09_cex9). Empty parts are left out.
  */
 export function buildFiledBy(ctx: FiledByContext, now: Date): TodoFiledBy {
     const [sessionName, sessionRun] = splitSession(ctx.session);
@@ -197,6 +202,7 @@ export function buildFiledBy(ctx: FiledByContext, now: Date): TodoFiledBy {
     out.run = run;
     if (sessionName) { out.session = sessionName; }
     if (todo) { out.todo = todo; }
+    if (ctx.item) { out.item = ctx.item; }
     out.at = formatRepeatMoment(now);
     return out;
 }

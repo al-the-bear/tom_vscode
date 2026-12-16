@@ -45,6 +45,8 @@ const followUp: Required<QueuedFollowUpPrompt> = {
 const ITEM: Required<QueuedPrompt> = {
     id: 'item-1', template: 'T', originalText: 'do ${repeatTodoId}', expandedText: 'do x1_a', status: 'sending', type: 'timed',
     timedEntryId: 'te-1', chatSource: 'panel', chatWindowId: 'w-1', fromChatPanel: 'anthropic', createdAt: AT, sentAt: AT, error: 'an error',
+    promptOrigin: { run: 'r1', session: 'chat~fresh-1@r1', baseSession: 'chat@r1', fresh: true, profile: 'sdk', template: 't1', role: 'software_engineer', guidelines: { commit: 'per-group' }, mode: 'now', place: 'next' },
+    itemProcess: { process: 'prompt_qa', mode: 'now' },
     prePrompts: [prePrompt], followUps: [followUp], followUpIndex: 1,
     repeatCount: 'x*', resolvedRepeatCount: 3, repeatIndex: 1, repeatTodoId: 'x1_a', repeatPrefix: 'pre', repeatSuffix: 'suf',
     templateRepeatCount: 2, templateRepeatIndex: 1,

@@ -400,6 +400,20 @@ function renderEntry(item, idx) {
   } else if (item.processPosition) {
     processBadge += '  <span class="process-badge" style="border:1px solid #8a63d2;padding:0 4px;border-radius:3px;font-size:10px;" title="Runs as this process position">[⚙ ' + escapeHtml(item.processPosition) + ']</span>';
   }
+  // The prompt process it runs through (09_cex9) and, once filed, what its turn filed: the candidates and their
+  // candidates group, the groups, the release todo — each a link that opens the todo.
+  if (item.itemProcessView && item.itemProcessView.line) {
+    var ipv = item.itemProcessView;
+    var ipf = ipv.filed || {};
+    var ipLinks = function(ids) { return (ids || []).map(function(id) { return queueTodoLink(id, ipv.quest, id); }).join(', '); };
+    var ipParts = [];
+    if (ipf.candidates && ipf.candidates.length) { ipParts.push('candidates ' + ipLinks(ipf.candidates) + (ipf.candidatesGroup ? ' in ' + queueTodoLink(ipf.candidatesGroup, ipv.quest, ipf.candidatesGroup) : '')); }
+    if (ipf.groups && ipf.groups.length) { ipParts.push('groups ' + ipLinks(ipf.groups)); }
+    if (ipf.releaseTodo) { ipParts.push('release todo ' + queueTodoLink(ipf.releaseTodo, ipv.quest, ipf.releaseTodo)); }
+    var ipHead = escapeHtml(ipv.line.split(' \u00b7 ')[0]);
+    processBadge += '  <span class="process-badge item-process" style="border:1px solid #8a63d2;padding:0 4px;border-radius:3px;font-size:10px;" title="'
+      + escapeHtml('The prompt process this item runs through, and what its turn filed') + '">[\u2699 ' + ipHead + (ipParts.length ? ' \u00b7 ' + ipParts.join(' \u00b7 ') : '') + ']</span>';
+  }
   // Until it starts (05_cex3): the work type it gets, `work type: X (source)`; a staged or pending item's chip pins it.
   if (item.workTypeLine) {
     var wtEditable = safeStatus === 'staged' || safeStatus === 'pending';

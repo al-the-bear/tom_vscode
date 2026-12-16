@@ -190,6 +190,10 @@ export interface QueuePromptYaml {
     'answer-text'?: string;
     /** A chat send shown in the queue: where it came from and the window that ran it. */
     'chat-source'?: string;
+    /** Where the prompt came from (09_cex9, utils/promptOrigin.ts). */
+    'prompt-origin'?: Record<string, unknown>;
+    /** The prompt process the item runs through (09_cex9). */
+    'item-process'?: { process?: string; mode?: string };
     'chat-window-id'?: string;
     /** Queued with a queue button of the @CHAT panel: its subpanel (`anthropic`). */
     'from-chat-panel'?: string;

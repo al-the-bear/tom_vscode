@@ -10,7 +10,7 @@
  *        go to `quest` / `run`, unset: the own quest and the run the todo was completed in (another quest: `default`)
  *   OD-4 filed_by: the window quest, the session without its `@<run>`, the run from it (else the call's run, else
  *        `default`), the walk's claimed todo of that quest, the time with its offset; on another quest's request
- *        the sender's quest and run with the creating session (DP-part-todo-followups-3)
+ *        the sender's quest and run with the creating session (DP-part-todo-followups-3); the queue item (`item`)
  *   OD-5 normalising: empty parts dropped, ids trimmed and deduplicated, nothing left → undefined
  */
 
@@ -79,6 +79,9 @@ describe('todoOnDone', () => {
             'on request: the requester, with the creating session; the claim is no todo of the requester',
         );
         assert.equal(buildFiledBy({ windowQuest: 'q', sender: { quest: 'other' } }, now).run, 'default');
+        // The queue item whose turn filed it (09_cex9).
+        assert.deepEqual(buildFiledBy({ windowQuest: 'q', run: 'r1', item: 'b7c1' }, now), { quest: 'q', run: 'r1', item: 'b7c1', at });
+        assert.equal(filedByShapeError({ item: 'b7c1', at: '2026-12-16T10:00Z' }), undefined, 'item is a filed_by key');
     });
 
     test('OD-5: normalising', () => {
