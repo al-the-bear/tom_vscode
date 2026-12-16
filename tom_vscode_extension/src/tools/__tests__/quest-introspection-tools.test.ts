@@ -44,6 +44,7 @@ import { withTiming } from './_timing.js';
 import {
     getActiveQuestImpl,
     listQuestsImpl,
+    LIST_QUESTS_DESCRIPTION,
     listProjectsImpl,
     listDocumentsImpl,
     type QuestSource,
@@ -271,6 +272,24 @@ describe('listQuestsImpl', () => {
         ]);
         const noList = JSON.parse(await listQuestsImpl({ ...src, workspaceQuests: () => ({ workspace: 'w', file: '/x/_ai/workspaces/w.yaml', fileExists: false, source: 'all', quests: ['alpha', 'beta'], unknown: [] }) }, {}));
         assert.deepEqual([noList.workspaceSource, noList.listApplied, noList.count], ['all', false, 2]);
+    });
+
+    test('a quest whose recorded repositories lie in a workspace not on this machine says so (wsview1)', async () => {
+        const src: QuestSource = {
+            ...questSourceFor('alpha'),
+            listQuestIds: () => ['alpha', 'beta', 'gamma'],
+            repositories: (id) => ({ alpha: ['.', 'tac/web', 'tac/web/deep/x'], beta: ['tom_ai/vscode'], gamma: ['tacx'] } as Record<string, string[]>)[id],
+            absentWorkspaces: () => ['tac', 'tac/web/deep'],
+        };
+        const r = JSON.parse(await listQuestsImpl(src, { all: true }));
+        assert.deepEqual(r.quests.map((q: { id: string; inAbsentWorkspace?: unknown }) => [q.id, q.inAbsentWorkspace]), [
+            ['alpha', [{ repository: 'tac/web', workspace: 'tac' }, { repository: 'tac/web/deep/x', workspace: 'tac/web/deep' }]],
+            ['beta', undefined],
+            ['gamma', undefined],
+        ], 'the deepest absent workspace; whole segments only (tacx is not in tac)');
+        const none = JSON.parse(await listQuestsImpl({ ...src, absentWorkspaces: () => [] }, { all: true }));
+        assert.equal(none.quests.some((q: Record<string, unknown>) => 'inAbsentWorkspace' in q), false, 'every workspace here: no field');
+        assert.match(LIST_QUESTS_DESCRIPTION, /`inAbsentWorkspace` those in a workspace not here/);
     });
 
     test('empty workspace → count: 0, quests: []', async () => {

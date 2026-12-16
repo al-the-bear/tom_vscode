@@ -1,0 +1,28 @@
+/* @TOM MANAGEMENT › WORKSPACES (media/workspaces/index.html) */
+body { font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); color: var(--vscode-foreground); padding: 4px 8px; }
+.head { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-bottom: 6px; }
+button { display: inline-flex; align-items: center; gap: 3px; border: none; padding: 2px 6px; cursor: pointer;
+  color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); }
+button:hover { background: var(--vscode-button-secondaryHoverBackground); }
+button:disabled { opacity: 0.5; cursor: default; }
+.message { padding: 4px 6px; margin-bottom: 6px; border-left: 3px solid var(--vscode-focusBorder); }
+.message.error { border-color: var(--vscode-errorForeground); color: var(--vscode-errorForeground); }
+.muted { opacity: 0.7; }
+#list.loading { opacity: 0.6; }
+.ws { border: 1px solid var(--vscode-panel-border); border-radius: 3px; padding: 6px; margin-bottom: 6px; }
+.ws.is-absent { border-style: dashed; }
+.ws.depth-1 { margin-left: 14px; }
+.ws.depth-2 { margin-left: 28px; }
+.ws.depth-3 { margin-left: 42px; }
+.ws.depth-4 { margin-left: 56px; }
+.ws.depth-5 { margin-left: 70px; }
+.ws.depth-6 { margin-left: 84px; }
+.ws-head { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.ws-name { font-weight: bold; }
+.ws-path { font-family: var(--vscode-editor-font-family); opacity: 0.8; }
+.ws-facts { display: flex; flex-wrap: wrap; gap: 10px; margin: 4px 0; opacity: 0.9; }
+.state { padding: 0 4px; border-radius: 3px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
+.state.absent { background: transparent; border: 1px dashed var(--vscode-panel-border); color: var(--vscode-descriptionForeground); }
+.state.dirty { background: var(--vscode-inputValidation-warningBackground); }
+.warn { color: var(--vscode-editorWarning-foreground); }
+.actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }

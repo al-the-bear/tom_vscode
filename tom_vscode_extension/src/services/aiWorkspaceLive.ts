@@ -9,11 +9,13 @@ import { readQuestKey, readQuestProducts, type QuestProduct } from '../utils/que
 import { getLayout, layoutWorkspaceFolder } from '../utils/workspaceLayout';
 import { readQuestSection, writeQuestSection } from '../managers/extensionConfigStore';
 import { recordedQuestsOf, recordQuestWorkspaceFolder, relativeWorkspaceFolder } from '../utils/workspaceRegistry';
+import * as fs from 'fs';
 import * as path from 'path';
 
 import { listQuestIds } from '../managers/questTodoManager';
 import { aiWorkspaceName, readQuestRepositories, readQuestShortDescription, resolveWorkspaceQuests, type WorkspaceQuests } from '../utils/aiWorkspace';
 import { WsPaths } from '../utils/workspacePaths';
+import { composeRepos, repositoriesInAbsentWorkspaces, type RepositoryInAbsentWorkspace } from '../utils/reposCompose';
 
 /** The window's workspace name: its root folder's name; undefined without a folder. */
 export function windowAiWorkspaceName(): string | undefined {
@@ -95,4 +97,28 @@ export function questProducts(quest: string): QuestProduct[] {
 export function questsRoot(): string | undefined {
     const ai = WsPaths.aiRoot;
     return ai ? path.join(ai, 'quests') : undefined;
+}
+
+/**
+ * The workspaces of the Tom root's `repos.yaml` (version 2, `kind: workspace`) that are not cloned on this machine,
+ * root-relative (utils/reposCompose.ts); [] without a root or a readable `repos.yaml`.
+ */
+export function absentWorkspacePaths(): string[] {
+    const root = getLayout()?.root;
+    if (!root) { return []; }
+    try {
+        const composed = composeRepos(root, {
+            readText: (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return undefined; } },
+            isCheckout: (dir) => fs.existsSync(path.join(dir, '.git')),
+        });
+        return composed.entries.filter((e) => e.record.kind === 'workspace' && !e.present).map((e) => e.path);
+    } catch {
+        return [];
+    }
+}
+
+/** The repositories a quest's `quest.yaml` records that lie in a workspace not cloned here (wsview1). */
+export function questRepositoriesInAbsentWorkspaces(quest: string, absent: readonly string[] = absentWorkspacePaths()): RepositoryInAbsentWorkspace[] {
+    const repositories = questRepositories(quest);
+    return repositories?.length && absent.length ? repositoriesInAbsentWorkspaces(repositories, absent) : [];
 }

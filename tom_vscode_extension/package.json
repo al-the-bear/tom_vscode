@@ -144,6 +144,11 @@
         "category": "@Tom"
       },
       {
+        "command": "tomAi.showWorkspaces",
+        "title": "@T: Workspaces",
+        "category": "@Tom"
+      },
+      {
         "command": "tomAi.showDefaultResources",
         "title": "@T: Default Resources",
         "category": "@Tom"
@@ -450,7 +455,7 @@
       },
       {
         "command": "tomAi.tomManagementSidebar.focus",
-        "title": "@T: Focus @TOM MANAGEMENT Sidebar (quest management)",
+        "title": "@T: Focus @TOM MANAGEMENT Sidebar (quest management, product management, workspaces)",
         "category": "@Tom"
       },
       {
@@ -773,6 +778,12 @@
           "id": "tomAi.productManagement",
           "name": "PRODUCT MANAGEMENT",
           "icon": "$(package)"
+        },
+        {
+          "type": "webview",
+          "id": "tomAi.workspaces",
+          "name": "WORKSPACES",
+          "icon": "$(root-folder)"
         }
       ],
       "tomAi-quest-sidebar": [

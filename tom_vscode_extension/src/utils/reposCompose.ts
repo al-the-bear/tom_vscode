@@ -137,3 +137,27 @@ export function composeRepos(root: string, src: ComposeSource): ComposedRepos {
         unmanaged: out.unmanaged.filter((u) => !below(u.path)),
     };
 }
+
+/** A quest's recorded repository that lies in a workspace not cloned on this machine. */
+export interface RepositoryInAbsentWorkspace {
+    /** The repository as the quest records it (root-relative). */
+    repository: string;
+    /** The absent workspace (root-relative), the deepest that holds it. */
+    workspace: string;
+}
+
+/**
+ * The repositories of `repositories` (root-relative paths, as a quest's `quest.yaml` records them) that lie in one of
+ * the `absentWorkspaces` (root-relative paths of `kind: workspace` entries not cloned here), each with the deepest
+ * such workspace: the workspace itself or a path below it.
+ */
+export function repositoriesInAbsentWorkspaces(repositories: readonly string[], absentWorkspaces: readonly string[]): RepositoryInAbsentWorkspace[] {
+    const out: RepositoryInAbsentWorkspace[] = [];
+    for (const raw of repositories) {
+        const repository = toPosix(raw);
+        const holders = absentWorkspaces.map(toPosix).filter((w) => repository === w || repository.startsWith(`${w}/`));
+        if (!holders.length) { continue; }
+        out.push({ repository: raw, workspace: holders.reduce((a, b) => (b.length > a.length ? b : a)) });
+    }
+    return out;
+}

@@ -39,6 +39,7 @@
  */
 
 import * as path from 'path';
+import { repositoriesInAbsentWorkspaces } from '../utils/reposCompose';
 import { SharedToolDefinition } from './shared-tool-registry';
 import type { WorkspaceQuests } from '../utils/aiWorkspace';
 import { nestedListingSummary, PROJECTS_SOURCE, PROJECTS_SOURCE_JS, type NestedListingStatus, type ProjectListing, type WorkspaceProject } from '../services/workspaceProjects';
@@ -74,6 +75,8 @@ export interface QuestSource {
     shortDescription?(questId: string): string | undefined;
     /** The repositories the quest's `quest.yaml` records (vscimpb154); undefined: none recorded. */
     repositories?(questId: string): string[] | undefined;
+    /** The root's workspaces not cloned on this machine (`repos.yaml` version 2), root-relative; wsview1. */
+    absentWorkspaces?(): string[];
     /** The quest's key (its `quest.yaml`, questProducts.ts); undefined: none recorded. */
     key?(questId: string): string | undefined;
     /** The quest's products (its `quest.yaml`); [] without. */
@@ -248,9 +251,11 @@ export async function listQuestsImpl(quests: QuestSource, input: ListQuestsInput
         const scope: 'workspace' | 'all' = input.all === true || input.scope === 'all' ? 'all' : 'workspace';
         const ws = quests.workspaceQuests?.();
         const ids = scope === 'all' || !ws ? all : ws.quests;
+        const absent = quests.absentWorkspaces?.() ?? [];
         const entries = ids.map((id) => {
             const shortDescription = quests.shortDescription?.(id);
             const repositories = quests.repositories?.(id);
+            const inAbsent = repositories && absent.length ? repositoriesInAbsentWorkspaces(repositories, absent) : [];
             const key = quests.key?.(id);
             const products = quests.products?.(id);
             return {
@@ -258,6 +263,7 @@ export async function listQuestsImpl(quests: QuestSource, input: ListQuestsInput
                 ...(key !== undefined ? { key } : {}),
                 ...(shortDescription !== undefined ? { shortDescription } : {}),
                 ...(repositories !== undefined ? { repositories } : {}),
+                ...(inAbsent.length ? { inAbsentWorkspace: inAbsent } : {}),
                 ...(products !== undefined ? { products: products.map((p) => ({ id: p.id, name: p.name, ...(p.description ? { description: p.description } : {}), ...(p.folder ? { folder: p.folder } : {}), projects: p.projects ?? [] })) } : {}),
                 ...(input.includeOverview ? {
                     overviewFile: quests.hasOverviewFile(id) ? `overview.${id}.md` : null,
@@ -288,13 +294,13 @@ export async function listQuestsImpl(quests: QuestSource, input: ListQuestsInput
 export const LIST_QUESTS_DESCRIPTION =
     'List the quests (folders under `_ai/quests/`), by default the window\'s workspace quests: the ' +
     '`quests` list of `_ai/workspaces/<workspace>.yaml` (`<workspace>` the window\'s root folder name; ' +
-    'edited in QUEST MANAGEMENT, @TOM MANAGEMENT), else the quests whose recorded workspace folder is this window\'s, ' +
+    'edited in QUEST MANAGEMENT), else the quests whose recorded workspace folder is this window\'s, ' +
     'else every quest. `all: true` (or `scope: "all"`) lists ' +
     'every quest. Answers `{ok, scope, workspace, workspaceFile, workspaceSource (list | recorded | all), ' +
     'listApplied, unknownQuests (listed but missing), allCount, count, quests: [{id, key, shortDescription, repositories, products}]}` ' +
     '— `shortDescription` the text of `short_description.<quest>.md`; `repositories` the repositories the quest works ' +
     'on, as its `quest.yaml` records them (paths of the root\'s repos.yaml, `.` the root; left out when it records ' +
-    'none; what each holds: `tomAi_listRepositories`); `key` its issue-id key; `products` `{id, name, description, ' +
+    'none; what each holds: `tomAi_listRepositories`; `inAbsentWorkspace` those in a workspace not here); `key` its issue-id key; `products` `{id, name, description, ' +
     'folder, projects}`, addressed `<product>@<quest>` (doc/llm_tools.md); `includeOverview: true` adds ' +
     '`overviewFile` (`overview.<id>.md` or null) and `todoFileCount`. Alphabetical, or the list\'s order. ' +
     'The workspace folders and each quest\'s recorded folder: `tomAi_getWorkspaceInfo` with `include`.';

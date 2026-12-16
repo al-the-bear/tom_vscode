@@ -134,6 +134,7 @@ import { registerProcessEditor } from './handlers/processEditor-handler';
 import { registerProcessTemplateEditor } from './handlers/processTemplateEditor-handler';
 import { registerQuestManagementView } from './handlers/questManagement-handler';
 import { registerProductManagementView } from './handlers/productManagement-handler';
+import { registerWorkspacesView } from './handlers/workspacesView-handler';
 import { registerDefaultResourcesView } from './handlers/defaultResources-handler';
 import { registerGroupPromptEditor } from './handlers/groupPromptEditor-handler';
 import { AnthropicHandler } from './handlers/anthropic-handler';
@@ -585,6 +586,8 @@ export async function activate(context: vscode.ExtensionContext) {
     stepStart = performance.now();
     registerQuestManagementView(context);
     registerProductManagementView(context);
+    // @TOM MANAGEMENT › WORKSPACES (wsview1): the root's workspaces through tom_workspaces.
+    registerWorkspacesView(context);
     // @TOM QUEST › DEFAULT RESOURCES (02_cex7): the quest's default resources.
     registerDefaultResourcesView(context);
     timeStep('questManagement', stepStart);

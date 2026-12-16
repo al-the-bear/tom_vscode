@@ -55,3 +55,4 @@ body {
 .row a.quest-link { color: var(--vscode-textLink-foreground); text-decoration: none; cursor: pointer; }
 .row a.quest-link:hover { text-decoration: underline; }
 .row a.quest-link.this { color: inherit; cursor: default; }
+.badge.state-absent-workspace { color: var(--vscode-editorWarning-foreground); border-style: dashed; }

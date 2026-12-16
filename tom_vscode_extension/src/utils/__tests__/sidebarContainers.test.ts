@@ -52,7 +52,7 @@ describe('activity-bar containers', () => {
         ]);
         assert.deepEqual(views('tomAi-vsc-sidebar'), [['tomAi.vscResources', 'RESOURCES'], ['tomAi.prerequisites', 'PREREQUISITES'], ['tomAi.toolUse', 'TOOL USE']]);
         assert.deepEqual(views('tomAi-info-sidebar'), [['tomAi.userNotifications', 'USER NOTIFICATIONS'], ['tomAi.notifications', 'NOTIFICATIONS']]);
-        assert.deepEqual(views('tomAi-management-sidebar'), [['tomAi.questManagement', 'QUEST MANAGEMENT'], ['tomAi.productManagement', 'PRODUCT MANAGEMENT']]);
+        assert.deepEqual(views('tomAi-management-sidebar'), [['tomAi.questManagement', 'QUEST MANAGEMENT'], ['tomAi.productManagement', 'PRODUCT MANAGEMENT'], ['tomAi.workspaces', 'WORKSPACES']]);
         assert.deepEqual(views('tomAi-quest-sidebar'), [['tomAi.defaultResources', 'DEFAULT RESOURCES']]);
         assert.deepEqual(views('tomAi-todo-sidebar'), [['tomAi.tomTodo', 'TODO'], ['tomAi.questTodosTodo', 'QUEST TODOS'], ['tomAi.productTodos', 'PRODUCT TODOS']]);
         assert.deepEqual(views('tomAi-product-sidebar'), [['tomAi.productTodosProduct', 'PRODUCT TODOS'], ['tomAi.incomingRequests', 'INCOMING REQUESTS']], '@TOM PRODUCT: PRODUCT TODOS first, then INCOMING REQUESTS');

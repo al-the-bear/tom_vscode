@@ -26,6 +26,9 @@
  *   LR-11 repos.yaml version 2: the composed view — the entries of every cloned workspace's own repos.yaml with
  *        root-relative paths and their `workspace`; a workspace with `present`, an absent one with nothing below it;
  *        `kind: workspace` filters; a problem of the composition in `skipped`
+ *   LR-12 tomAi_getWorkspaceInfo `include: ["repos"]` on the composed view (wsview1): each entry with its `workspace`, an
+ *        absent workspace `present: false` with nothing listed below it — neither its own list nor an entry of the
+ *        root's file under its folder; tomAi_listRepositories the same
  *   LR-10 tomAi_listProjects and tomAi_getWorkspaceInfo: the window's listing merges the nested workspaces (the
  *        unmanaged clones left out), paths relative to the window root, the filters on them, `nested` per root with
  *        its count or its error; the live tools read it; the descriptions say so
@@ -331,6 +334,49 @@ describe('tomAi_listRepositories: workspaces (repos.yaml version 2)', () => {
             const refused = await run({}, src);
             assert.deepEqual(refused.repositories.map((e: { path: string }) => e.path), ['wa', 'wc']);
             assert.deepEqual(refused.skipped, ['wa/repos.yaml: version: a workspace\'s file is version 2']);
+        } finally {
+            fs.rmSync(root, { recursive: true, force: true });
+        }
+    });
+});
+
+describe('tomAi_getWorkspaceInfo include repos: workspaces (wsview1)', () => {
+    test('RETO-12: the composed view, an absent workspace marked and nothing below it', async () => {
+        const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'workspace-info-ws-')));
+        try {
+            const put = (rel: string, text: string): void => {
+                fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+                fs.writeFileSync(path.join(root, rel), text);
+            };
+            fs.mkdirSync(path.join(root, 'wa', '.git'), { recursive: true });
+            put('repos.yaml', [
+                'version: 2',
+                'root: {url: git@github.com:me/root.git, branch: main}',
+                'repos:',
+                '  - {path: tools, url: git@github.com:me/tools.git, kind: code, branch: main}',
+                '  - {path: wa, url: git@github.com:me/wa.git, kind: workspace, branch: main}',
+                '  - {path: wc, url: git@github.com:me/wc.git, kind: workspace, branch: main}',
+                '  - {path: wc/listed_here, url: git@github.com:me/lh.git, kind: code, branch: main}',
+                '',
+            ].join('\n'));
+            put('wa/repos.yaml', 'version: 2\nworkspace: {description: A}\nrepos:\n  - {path: core, url: git@github.com:me/core.git, kind: code, branch: dev}\n');
+            // wc is not cloned: a folder without .git, its own list on disk is not read.
+            put('wc/repos.yaml', 'version: 2\nworkspace: {description: C}\nrepos:\n  - {path: hidden, url: git@github.com:me/h.git, kind: code, branch: main}\n');
+            const snapshot = async () => ({ workspaceName: 'w', workspaceFile: null, workspaceFolders: [], questId: 'q', projects: [], projectsSource: null, git: null }) as never;
+            const src = source({ root: () => root, workspaceFolders: () => ['.'] });
+            const extras = { layout: () => null, workspaceFolders: () => null, quests: () => [], repos: () => workspaceRepos(src) };
+            const repos = JSON.parse(await getWorkspaceInfoImpl({ source: { snapshot }, extras }, { include: ['repos'], includeGit: false })).repos;
+            const rows = repos.repositories.map((e: Record<string, unknown>) => [e.path, e.kind, e.workspace ?? null, e.present ?? null]);
+            assert.deepEqual(rows, [
+                ['tools', 'code', null, null],
+                ['wa', 'workspace', null, true],
+                ['wa/core', 'code', 'wa', null],
+                ['wc', 'workspace', null, false],
+            ], 'the root and the present workspace; the absent one marked, with nothing below it (neither its own list nor the root\'s entry under it)');
+            assert.equal(repos.count, 4);
+            // tomAi_listRepositories reads the same view.
+            const listed = await run({}, src);
+            assert.deepEqual(listed.repositories.map((e: { path: string }) => e.path), ['tools', 'wa', 'wa/core', 'wc']);
         } finally {
             fs.rmSync(root, { recursive: true, force: true });
         }

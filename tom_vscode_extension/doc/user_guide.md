@@ -210,6 +210,10 @@ row shows:
 - *no descriptor* — an untracked repo quest.
 - *not here, no descriptor* — a quest this workspace picks that is neither here
   nor described.
+- *workspace not here: `<workspace>`* — repositories the quest's `quest.yaml`
+  records lie in a workspace of `repos.yaml` that is not cloned on this machine
+  (its tooltip names them); the quest's details list them too. **Add to this
+  machine** in WORKSPACES (below) brings the workspace here.
 
 The filter matches the id and the short description.
 
@@ -449,6 +453,36 @@ A quest without products shows *no products*.
   into the quest it came from (else the quest shown), and the file is removed.
 
 The view follows changes of the quests' `quest.yaml` by itself; **Refresh** checks the folders again.
+
+### WORKSPACES
+
+The view **WORKSPACES** in the **@TOM MANAGEMENT** side bar, below PRODUCT MANAGEMENT (also `@T: Workspaces`), shows
+the **workspaces** of the Tom root on this machine and takes them onto it or off it. A workspace is an entry of
+`kind: workspace` in a `repos.yaml`: a folder with its own `repos.yaml` listing its repositories, nested workspaces
+allowed. Presence decides: the fleet skills and the tools cover a workspace only where it is cloned. The view does
+everything through the root's skill `tom_workspaces` (`.claude/skills/tom_workspaces/`); without it, it says so.
+
+**The list** is `tom_workspaces --list --json`, read when the view shows, on **Refresh**, and when a terminal it
+started closes. Each workspace, nested ones indented under their parent, shows its name and path, *absent* or its
+state on this machine (*clean* or *uncommitted changes*, *ahead n* / *behind n* of its origin branch as last fetched),
+its branch (and the one checked out when it differs) and how many of its repositories are cloned here.
+
+**The actions** each run `tom_workspaces` in a terminal of its own (named `tom_workspaces … [manual]`), started by your
+click; nothing runs by itself:
+
+- **Add to this machine** (an absent workspace): `--add <path>` clones the workspace, then its repositories and nested
+  workspaces for this host, and its links. Disabled for a workspace inside one that is not here: add that one first.
+- **Register new workspace…**: asks its folder (relative to the root; not listed already), its URL (`git@…` or
+  `https://…`) and a one-line description, then runs `--register`. The skill writes the entry into the parent's
+  `repos.yaml` (the root's, or the present workspace holding the folder), checks it against the schema and commits it by
+  path, not pushed (`tom_push_code`); it clones nothing: **Add to this machine** does.
+- **Remove from this machine…** (a present workspace): a warning names the folder and every clone in it (each folder
+  holding `.git`, listed in a `repos.yaml` or not), says they are deleted from this machine and that everything in them
+  must be committed and pushed. Only the workspace's name typed exactly goes on; anything else cancels. Then `--remove`
+  runs in a terminal: the skill checks every clone (uncommitted or untracked changes, unpushed commits on any branch,
+  stashes, an operation in progress — each refusal named, nothing deleted), prints its own warning and asks for the name
+  once more. It can be cloned again with **Add to this machine**.
+- **Open folder** (a present workspace): the folder in the Explorer.
 
 ### INCOMING REQUESTS
 
@@ -725,7 +759,7 @@ The side bars, each with its own Activity Bar icon:
 - **@TOM WS** — the workspace's: VS Code Notes, Workspace Notes, Workspace Todos, Quest Notes;
 - **@TOM VSC** — this window: Resources, Prerequisites, Tool Use;
 - **@TOM INFO** — what is directed at you and the events: User Notifications, Notifications;
-- **@TOM MANAGEMENT** — Quest Management, Product Management (`@T: Focus @TOM MANAGEMENT Sidebar`);
+- **@TOM MANAGEMENT** — Quest Management, Product Management, Workspaces (`@T: Focus @TOM MANAGEMENT Sidebar`);
 - **@TOM TODO** — Todo (across quests), Quest Todos (the window quest's, as in @TOM, with its own filter, sort, scope and scroll) and Product Todos (the selected product's);
 - **@TOM PRODUCT** — Product Todos (the selected product's todos, as in @TOM TODO);
 - **@TOM RELEASE** — shown once its views come (the releases).

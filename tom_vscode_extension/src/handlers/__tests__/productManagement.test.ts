@@ -194,7 +194,7 @@ describe('PRODUCT MANAGEMENT', () => {
     test('PRMA-5: the manifest and the registration', () => {
         const pkg = JSON.parse(fs.readFileSync(path.join(EXT, 'package.json'), 'utf8'));
         assert.deepEqual(pkg.contributes.views['tomAi-management-sidebar'].map((v: Json) => [v.id, v.name, v.type]),
-            [['tomAi.questManagement', 'QUEST MANAGEMENT', 'webview'], ['tomAi.productManagement', 'PRODUCT MANAGEMENT', 'webview']]);
+            [['tomAi.questManagement', 'QUEST MANAGEMENT', 'webview'], ['tomAi.productManagement', 'PRODUCT MANAGEMENT', 'webview'], ['tomAi.workspaces', 'WORKSPACES', 'webview']]);
         assert.equal(pkg.contributes.commands.find((c: Json) => c.command === 'tomAi.showProductManagement')?.title, '@T: Product Management');
         assert.match(fs.readFileSync(path.join(EXT, 'src', 'extension.ts'), 'utf8'), /registerProductManagementView\(context\)/);
     });

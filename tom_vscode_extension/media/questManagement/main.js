@@ -152,6 +152,15 @@
         selectAllEl.indeterminate = n > 0 && n < rows.length;
     }
 
+    /** wsview1: the recorded repositories that lie in a workspace not cloned on this machine. */
+    function absentBadge(q) {
+        if (!q.inAbsentWorkspace || !q.inAbsentWorkspace.length) { return ''; }
+        var names = q.inAbsentWorkspace.map(function (r) { return r.repository + ' (workspace ' + r.workspace + ')'; }).join(', ');
+        var workspaces = q.inAbsentWorkspace.map(function (r) { return r.workspace; }).filter(function (w, i, a) { return a.indexOf(w) === i; });
+        return '<span class="badge state-absent-workspace" title="Its repositories ' + esc(names) + ' lie in a workspace not on this machine: add it in WORKSPACES">'
+            + 'workspace not here: ' + esc(workspaces.join(', ')) + '</span>';
+    }
+
     function renderList() {
         if (!state.available) {
             listEl.innerHTML = '<div class="muted">' + esc(state.reason || 'Nothing to show.') + '</div>';
@@ -171,6 +180,7 @@
                 + '<span class="badge type-' + esc(q.type) + '">' + esc(q.type) + '</span>'
                 + '<span class="where" data-describe="' + esc(q.id) + '" title="Show the quest\'s description">' + esc(where || '(no description)') + '</span>'
                 + stateChip(q)
+                + absentBadge(q)
                 + '</div>'
                 + (q.outcome ? '<div class="outcome ' + (q.outcome.ok ? 'ok' : 'failed') + '" data-outcome="' + esc(q.id) + '"><span class="codicon ' + (q.outcome.ok ? 'codicon-check' : 'codicon-error') + '"></span> ' + esc(q.outcome.message) + '</div>' : '');
         }).join('');

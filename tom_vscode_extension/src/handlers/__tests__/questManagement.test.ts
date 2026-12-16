@@ -20,6 +20,8 @@
  *        quest neither here nor described gets one from its repository, and the next click clones it
  *   QM-5 the wiring: the view in @TOM MANAGEMENT, the command (the former AI Workspace Quests command gone), the
  *        Extension Tools entry, registered at activation, the old editor's files gone
+ *   QM-8 a quest whose recorded repositories lie in a workspace not on this machine (wsview1): its row carries them,
+ *        the details name them, the page shows the badge naming the workspace
  *   QM-7 a quest's name (vscimpb210), through the view's `openQuest` message with the window lookup and the dialog
  *        stubbed: this window's quest — a status note only; open in another window — that window brought to the
  *        front; not open — asked (Open / Cancel), its workspace file opened in a new window on Open, nothing on
@@ -376,4 +378,27 @@ describe('QUEST MANAGEMENT', () => {
         assert.deepEqual(pagePosted.at(-1), { type: 'openQuest', id: 'rq' });
         w.close();
     });
+
+    test('QUMA-8: a quest in a workspace not on this machine (wsview1)', () => {
+        const absent = { ...deps, inAbsentWorkspace: (q: string) => (q === 'rq' ? [{ repository: 'tac/web', workspace: 'tac' }] : []) };
+        const state = questManagementState(absent);
+        assert.deepEqual(state.quests.find((q) => q.id === 'rq')!.inAbsentWorkspace, [{ repository: 'tac/web', workspace: 'tac' }]);
+        assert.equal('inAbsentWorkspace' in state.quests.find((q) => q.id === 'fq')!, false, 'none: no field');
+        assert.match(questDetailsMarkdown(questDetails(absent, 'rq')!), /- \*\*In a workspace not on this machine:\*\* `tac\/web` \(workspace `tac`\) — add it in @TOM MANAGEMENT › WORKSPACES/);
+        assert.doesNotMatch(questDetailsMarkdown(questDetails(absent, 'fq')!), /not on this machine/);
+        // The page's badge.
+        const read = (f: string): string => fs.readFileSync(path.join(EXT, 'media', 'questManagement', f), 'utf8');
+        const html = read('index.html').replace(/<script[\s\S]*?<\/script>/g, '').replace(/<link[^>]*>/g, '').replace(/\{\{[a-zA-Z]+\}\}/g, '');
+        const w = new JSDOM(html, { runScripts: 'outside-only' }).window as Json;
+        w.acquireVsCodeApi = () => ({ postMessage: () => undefined, setState: () => undefined, getState: () => ({}) });
+        w.__INIT__ = {};
+        w.eval(fs.readFileSync(path.join(EXT, 'media', 'shared', 'mdOverlay.js'), 'utf8') + '\n;\n' + read('main.js'));
+        w.dispatchEvent(new w.MessageEvent('message', { data: { type: 'state', state } }));
+        const badge = w.document.querySelector('.row[data-id="rq"] .state-absent-workspace');
+        assert.equal(badge?.textContent, 'workspace not here: tac');
+        assert.match(badge?.getAttribute('title') ?? '', /tac\/web \(workspace tac\) lie in a workspace not on this machine/);
+        assert.equal(w.document.querySelector('.row[data-id="fq"] .state-absent-workspace'), null);
+        w.close();
+    });
 });
+

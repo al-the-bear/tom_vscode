@@ -15,6 +15,9 @@
  *   quest it offers to create the descriptor.
  * - **The details** of a quest (a click on its description): its short
  *   description, setup, state and top-level entries in a Markdown overlay.
+ * - **A workspace not here** (wsview1): a quest whose recorded repositories
+ *   (`quest.yaml`) lie in a workspace of `repos.yaml` not cloned on this
+ *   machine carries a badge naming it (and a line in its details).
  * - **Pick / Unpick** the selected quests; **All quests** removes the
  *   workspace's list (it then has every quest).
  * - **Check and fix** (C-1): the findings of `checkQuests`, each with its
@@ -51,7 +54,7 @@ import * as vscode from 'vscode';
 
 import { reportException } from './handler_shared.js';
 import { registerGatedWebviewViewProvider } from './webviewViewGate';
-import { questShortDescription, windowAiWorkspaceName } from '../services/aiWorkspaceLive';
+import { questRepositoriesInAbsentWorkspaces, questShortDescription, windowAiWorkspaceName } from '../services/aiWorkspaceLive';
 import { defaultGitRunner, type GitRunner } from '../utils/aiMergeDriverSetup';
 import {
     DEFAULT_QUEST_BRANCH, QUEST_DESCRIPTORS_FOLDER, QUEST_DESCRIPTOR_SUFFIX, QUEST_FIX_LABELS, applyQuestFix, checkQuests, identifyCheckout,
@@ -97,6 +100,8 @@ export interface QuestManagementDeps {
     scratchDir?(): string | undefined;
     /** The quests open in windows of this machine (vscimpb210): this window's, and those another live window has open. */
     questWindows?(): QuestWindows;
+    /** The repositories a quest records that lie in a workspace not cloned here (wsview1); none: []. */
+    inAbsentWorkspace?(quest: string): Array<{ repository: string; workspace: string }>;
 }
 
 /** Which quests are open where (a live heartbeat): this window's, and the others'. */
@@ -171,6 +176,7 @@ export const liveQuestManagementDeps: QuestManagementDeps = {
     git: defaultGitRunner,
     runners: defaultQuestRunners,
     questWindows: () => ({ thisQuest: WsPaths.getWorkspaceQuestId(), elsewhere: new Set(liveOtherWindows().map((w) => w.quest)) }),
+    inAbsentWorkspace: (q) => questRepositoriesInAbsentWorkspaces(q),
     migration: () => {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         const { migrationWindowIdentity } = require('./aiFormatCheck-handler.js') as typeof import('./aiFormatCheck-handler');
@@ -201,6 +207,8 @@ export interface QuestRow {
     outcome?: { ok: boolean; message: string };
     /** Where its name goes (vscimpb210): `this` (this window's quest), `window` (another window has it), `new` (a new window). */
     window: 'this' | 'window' | 'new';
+    /** Its recorded repositories that lie in a workspace not cloned on this machine (wsview1). */
+    inAbsentWorkspace?: Array<{ repository: string; workspace: string }>;
 }
 
 export interface QuestFindingRow extends QuestFinding {
@@ -234,6 +242,8 @@ export interface QuestDetails {
     shortDescription?: string;
     /** A repo-based quest's descriptor, workspace-relative (it may not exist yet: an untracked repo quest). */
     descriptor?: string;
+    /** Its recorded repositories that lie in a workspace not cloned on this machine (wsview1). */
+    inAbsentWorkspace?: Array<{ repository: string; workspace: string }>;
 }
 
 const STATE_TEXT: Readonly<Record<QuestState['kind'], string>> = {
@@ -262,6 +272,9 @@ export function questDetailsMarkdown(details: QuestDetails): string {
         `- **Folder:** ${code(details.folder)}`,
         `- **State:** ${STATE_TEXT[s.kind]}${ab ? ` (${ab})` : ''}${s.branch && details.branch && s.branch !== details.branch ? ` — checked out: ${code(s.branch)}` : ''}${s.url && details.url && s.url !== details.url ? ` — origin: ${code(s.url)}` : ''}`,
         `- **Files at the top:** ${details.files.length ? details.files.map(code).join(', ') : 'none'}`,
+        ...(details.inAbsentWorkspace?.length ? [
+            `- **In a workspace not on this machine:** ${details.inAbsentWorkspace.map((r) => `${code(r.repository)} (workspace ${code(r.workspace)})`).join(', ')} — add it in @TOM MANAGEMENT › WORKSPACES`,
+        ] : []),
     ];
     return lines.join('\n');
 }
@@ -306,8 +319,11 @@ export function questManagementState(d: QuestManagementDeps, message?: string, e
         const url = questRepoUrl(entry, read.registry) ?? entry.url;
         const branch = questBranch(entry);
         const shortDescription = d.shortDescription(entry.id);
+        let inAbsent: Array<{ repository: string; workspace: string }> = [];
+        try { inAbsent = d.inAbsentWorkspace?.(entry.id) ?? []; } catch { /* no repos.yaml to read: none */ }
         return {
             id: entry.id, type: entry.type, registered, picked: picked.has(entry.id),
+            ...(inAbsent.length ? { inAbsentWorkspace: inAbsent } : {}),
             ...(url ? { url } : {}), ...(branch ? { branch } : {}), ...(entry.repo ? { repo: entry.repo } : {}),
             state: questState(aiRoot, entry, d.git),
             ...(shortDescription ? { shortDescription } : {}),
@@ -338,8 +354,11 @@ export function questDetails(d: QuestManagementDeps, id: string): QuestDetails |
     const url = questRepoUrl(effective, read.registry) ?? effective.url;
     const branch = questBranch(effective);
     const shortDescription = d.shortDescription(id);
+    let inAbsent: Array<{ repository: string; workspace: string }> = [];
+    try { inAbsent = d.inAbsentWorkspace?.(id) ?? []; } catch { /* no repos.yaml to read: none */ }
     return {
         id, folder: relTo(d.workspaceRoot(), questFolder(aiRoot, id)), registered: !!entry,
+        ...(inAbsent.length ? { inAbsentWorkspace: inAbsent } : {}),
         ...(isRepoBased(effective) ? { descriptor: relTo(d.workspaceRoot(), questDescriptorFile(aiRoot, id)) } : {}),
         entry: effective, ...(url ? { url } : {}), ...(branch ? { branch } : {}),
         state: questState(aiRoot, effective, d.git),
