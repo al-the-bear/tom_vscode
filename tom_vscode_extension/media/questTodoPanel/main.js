@@ -4049,12 +4049,16 @@ function qtCollectFormData() {
         completedByValue = qtUserName;
         if (completedBy) completedBy.value = completedByValue;
     }
+    // The new form's members: given, the todo is a group (qtnewform1); the detail form edits qtDetailTodo's.
+    var membersEl = document.getElementById('qt-d-members');
+    var newMembers = membersEl ? membersEl.value.split(',').map(function(s) { return s.trim(); }).filter(Boolean) : null;
+    var statusEl = document.getElementById('qt-d-status');
     var createdEl = document.getElementById('qt-d-created-date') || document.getElementById('qt-d-created');
     var createdValue = createdEl ? createdEl.value.trim() : '';
     var dueEl = document.getElementById('qt-d-due-date');
     return Object.assign({
         title: document.getElementById('qt-d-title') ? qtOneLine(document.getElementById('qt-d-title').value) : '',
-        status: document.getElementById('qt-d-status') ? document.getElementById('qt-d-status').value : '',
+        status: newMembers && newMembers.length ? 'group' : (statusEl ? statusEl.value : ''),
         priority: document.getElementById('qt-d-priority') ? document.getElementById('qt-d-priority').value || undefined : undefined,
         // The role the todo runs in; '' (Default role) clears it on an existing todo, writes nothing on a new one.
         role: document.getElementById('qt-d-role') ? document.getElementById('qt-d-role').value : undefined,
@@ -4067,8 +4071,10 @@ function qtCollectFormData() {
         dependencies: deps.length ? deps : undefined,
         blocked_by: blockedBy.length ? blockedBy : undefined,
         // A group's members, in order; [] clears them. Absent when the todo has none and is no group.
-        comprised_of: qtDetailTodo && (Array.isArray(qtDetailTodo.comprised_of) || qtDetailTodo.status === 'group')
-            ? (qtDetailTodo.comprised_of || []).slice() : undefined,
+        comprised_of: newMembers
+            ? (newMembers.length ? newMembers : undefined)
+            : (qtDetailTodo && (Array.isArray(qtDetailTodo.comprised_of) || qtDetailTodo.status === 'group')
+                ? (qtDetailTodo.comprised_of || []).slice() : undefined),
         notes: document.getElementById('qt-d-notes') ? document.getElementById('qt-d-notes').value || undefined : undefined,
         // null removes a scope the todo had and the form emptied; one it never had is not written.
         scope: qtFormScope || (qtDetailTodo && qtDetailTodo.scope ? null : undefined),
@@ -4096,6 +4102,9 @@ function qtCollectFormData() {
 
 function qtShowNewTodoForm(id) {
     qtSelectedTodoId = '';
+    // The new form edits a record of its own: nothing of the todo shown before (its members, dependencies,
+    // blocked-by, scope, ...) may reach the new todo through qtCollectFormData (qtnewform1).
+    qtDetailTodo = null;
     qtFormTags = [];
     qtFormScope = null;
     qtFormRefs = [];
@@ -4126,6 +4135,7 @@ function qtShowNewTodoForm(id) {
             '<button class="qt-edit-btn" id="qt-d-tag-picker-btn" title="Pick from existing tags">🏷️</button></div>') +
         qtFormRow('Dependencies', '<input id="qt-d-deps" placeholder="Comma-separated IDs">') +
         qtFormRow('Blocked By', '<input id="qt-d-blocked-by" placeholder="Comma-separated: todoId or questId/todoId">') +
+        qtFormRow('Members', '<input id="qt-d-members" placeholder="Comma-separated member ids: makes the todo a group" title="A group todo\'s members (comprised_of), in order; given, the todo is created as a group">') +
         qtFormRow('Notes' + qtMdButtons('notes', 'Notes'), '<textarea id="qt-d-notes" data-completion="on"></textarea>') +
         qtRenderScopeSection(null) +
         qtRenderRefsSection([]) +
