@@ -36,6 +36,7 @@
  */
 
 import { spawn, ChildProcess } from 'child_process';
+import { agentSpawnEnv } from '../utils/loginShellEnv';
 import * as path from 'path';
 import { SharedToolDefinition } from './shared-tool-registry';
 import { isInsideWorkspace } from './file-primitives';
@@ -67,6 +68,8 @@ export type SpawnFn = (command: string, args: string[], options: { cwd: string; 
 export interface RunCommandDeps {
     wsRoot: string;
     spawn?: SpawnFn;
+    /** The environment the shell starts from; default the agent environment (utils/loginShellEnv.ts, agentenv1). */
+    baseEnv?: () => Promise<NodeJS.ProcessEnv>;
 }
 
 const DEFAULT_TIMEOUT_MS = 30_000;
@@ -105,7 +108,8 @@ export async function runCommandImpl(deps: RunCommandDeps, input: RunCommandInpu
         return `Error: cwd is outside the workspace: ${input.cwd}`;
     }
     const timeoutMs = input.timeoutMs === undefined ? DEFAULT_TIMEOUT_MS : Math.max(0, input.timeoutMs);
-    const env: NodeJS.ProcessEnv = { ...process.env, ...(input.env ?? {}) };
+    // The agent environment (the login shell's PATH laid over this window's, agentenv1), then the caller's keys.
+    const env: NodeJS.ProcessEnv = { ...(await (deps.baseEnv ?? agentSpawnEnv)()), ...(input.env ?? {}) };
     const spawner = deps.spawn ?? spawn;
 
     let child: ChildProcess;
@@ -275,7 +279,7 @@ function killTree(child: ChildProcess, signal: NodeJS.Signals): void {
 export const RUN_COMMAND_DESCRIPTION =
     'Run a shell command and return its output. The command is passed verbatim ' +
     'to `/bin/sh -c`, so `&&`, `||`, pipes, env-var expansion, and quoting all ' +
-    'work exactly as in a terminal. The shell inherits the parent environment ' +
+    'work exactly as in a terminal. The shell inherits the parent environment with the login shell\'s PATH (as a terminal has it) ' +
     '(plus any keys passed via `env`). `cwd` defaults to the workspace root ' +
     '(workspace-relative or absolute; rejected if it escapes the workspace). ' +
     'Default timeout is 30 s — exceeding it sends SIGTERM then SIGKILL and ' +

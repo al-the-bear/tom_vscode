@@ -305,6 +305,13 @@
                     "default": 240,
                     "description": "Minutes of working time a chat send may run without a result; the time it waits for the user does not count. 0: no limit."
                 },
+                "loginShellEnvironment": {
+                    "x-help": "VS Code started from the Dock or Finder has launchd's short PATH, and so does every process an agent starts: docker, Homebrew's tools, dart and node are not found, though they are in a terminal. On: the Agent SDK and the shells of tomAi_runCommand / tomAi_runCommandStream start with the login shell's PATH and the variables it adds, read once per window from your shell as a login shell; when that fails, the window's environment and a warning in Tom Tool Log. Off: the window's environment.",
+                    "title": "Agents use the login shell's environment",
+                    "type": "boolean",
+                    "default": true,
+                    "description": "The processes the extension starts for agents get the login shell's PATH (and the variables it adds) laid over the window's environment, as VS Code's terminals have them. Default true."
+                },
                 "modelPrices": {
                     "title": "Model prices",
                     "type": "array",

@@ -37,6 +37,7 @@
 
 import * as path from 'path';
 import { spawn, ChildProcess, SpawnOptions } from 'child_process';
+import { agentSpawnEnv } from '../utils/loginShellEnv';
 import { SharedToolDefinition } from './shared-tool-registry';
 import { isInsideWorkspace } from './file-primitives';
 import { currentCommandOwner } from '../services/commandOwners';
@@ -191,6 +192,8 @@ export interface RunCommandStreamInput {
 export interface RunCommandStreamDeps {
     wsRoot: string;
     spawn?: StreamSpawnFn;
+    /** The environment the process starts from; default the agent environment (utils/loginShellEnv.ts, agentenv1). */
+    baseEnv?: () => Promise<NodeJS.ProcessEnv>;
 }
 
 export async function runCommandStreamImpl(deps: RunCommandStreamDeps, input: RunCommandStreamInput): Promise<string> {
@@ -210,7 +213,8 @@ export async function runCommandStreamImpl(deps: RunCommandStreamDeps, input: Ru
         // `detached: true` puts the child in its own process group so
         // `tomAi_killCommand` can take down the WHOLE tree (descendants
         // included) via `process.kill(-pid, …)`.
-        const opts: SpawnOptions = { cwd, detached: true };
+        // The agent environment: the login shell's PATH laid over this window's (agentenv1).
+        const opts: SpawnOptions = { cwd, detached: true, env: await (deps.baseEnv ?? agentSpawnEnv)() };
         if (useShell) {
             child = spawner('/bin/sh', ['-c', input.command], opts);
         } else {

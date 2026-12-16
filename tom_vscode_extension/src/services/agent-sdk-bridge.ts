@@ -34,6 +34,7 @@
  */
 
 import { toRawShape } from '../utils/jsonSchemaToZod';
+import { agentLoginEnv, agentSpawnEnvNow } from '../utils/loginShellEnv';
 import {
     QueryInputChannel,
     describeInputChannelEvent,
@@ -88,8 +89,9 @@ export interface AgentSdkBridgeDeps {
      */
     requestClient?: RequestClient;
     /**
-     * The environment `envOverlay` is laid over when the caller gives no `env`.
-     * Defaults to this extension host's `process.env`; injectable for tests.
+     * The environment `envOverlay` and the session-state flag are laid over when the caller gives no `env`. Defaults
+     * to the agent environment (utils/loginShellEnv.ts: the login shell's PATH laid over this extension host's
+     * `process.env` while that is in use; the CLI also gets it when the caller sets no environment); injectable.
      */
     baseEnv?: () => Record<string, string | undefined>;
     /** Diagnostics sink (the Tom Tool Log in production). Optional. */
@@ -228,6 +230,13 @@ export class AgentSdkBridge {
             // into real instances whose tools call back into Dart.
             const bundledCli = callerOptions.pathToClaudeCodeExecutable ? undefined : this.deps.requireCli?.();
             const options: Record<string, unknown> = { ...callerOptions, abortController, ...(bundledCli ? { pathToClaudeCodeExecutable: bundledCli } : {}) };
+            // No `env` from the caller: the agent environment when the login shell's is in use (agentenv1: its PATH
+            // laid over this window's), which the overlay and the session-state flag are then laid over; otherwise the
+            // CLI inherits as before.
+            if ((!options.env || typeof options.env !== 'object') && !this.deps.baseEnv) {
+                const agentEnv = await agentLoginEnv();
+                if (agentEnv) { options.env = agentEnv; }
+            }
             this.resolveEnvOverlay(options);
             const mcpServers = options.mcpServers;
             if (mcpServers && typeof mcpServers === 'object') {
@@ -313,7 +322,7 @@ export class AgentSdkBridge {
         const callerEnv = options.env;
         const base = callerEnv && typeof callerEnv === 'object'
             ? (callerEnv as Record<string, string | undefined>)
-            : (this.deps.baseEnv ?? (() => process.env))();
+            : (this.deps.baseEnv ?? (() => agentSpawnEnvNow()))();
         options.env = { ...base, [SESSION_STATE_EVENTS_ENV]: '1' };
     }
 
@@ -373,7 +382,7 @@ export class AgentSdkBridge {
         const callerEnv = options.env;
         const base = callerEnv && typeof callerEnv === 'object'
             ? (callerEnv as Record<string, string | undefined>)
-            : (this.deps.baseEnv ?? (() => process.env))();
+            : (this.deps.baseEnv ?? (() => agentSpawnEnvNow()))();
         options.env = { ...base, ...(overlay as Record<string, string>) };
     }
 

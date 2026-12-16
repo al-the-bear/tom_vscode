@@ -333,6 +333,7 @@ import { agentSdkUsageSnapshot, recordAgentSdkUsageSnapshot } from '../services/
 import { currentQueueItemId } from '../services/userWaits';
 import { backgroundWaitMessageText, stillRunningHint, type BackgroundWaitControl, type BackgroundWaitState, type BackgroundWorkItem } from '../utils/backgroundWait';
 import { workspaceInstructions } from '../utils/agentInstructions';
+import { agentSpawnEnv } from '../utils/loginShellEnv';
 
 /** A CLI background task as the background wait names it. */
 function taskWorkItem(t: BackgroundTaskInfo): BackgroundWorkItem {
@@ -1291,8 +1292,9 @@ async function runAgentSdkAttempt(
             ...cliOption(),
             // Makes the CLI report `session_state_changed`, whose `idle` is the
             // signal the input channel closes on. `env` replaces the
-            // subprocess environment, so the inherited one is spread in.
-            env: { ...process.env, [SESSION_STATE_EVENTS_ENV]: '1' },
+            // subprocess environment, so the agent environment is spread in:
+            // the login shell's PATH laid over this window's (agentenv1).
+            env: { ...(await agentSpawnEnv()), [SESSION_STATE_EVENTS_ENV]: '1' },
             // The CLI's own stderr: the only account of a failure that comes
             // with no structured message. Kept bounded and scrubbed.
             stderr: (data: string) => failureCollector.addStderr(data),

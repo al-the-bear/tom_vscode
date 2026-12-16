@@ -42,7 +42,8 @@ import { setToolCallLogSink, setToolCallRecorder } from './utils/toolCallLog';
 import { configureToolUseStore, recordToolCall, toolUseStoreFile, trimToolUseStore } from './services/toolUseStore';
 import { registerToolUseView } from './handlers/toolUseView-handler';
 import { registerConfigurationEditor } from './handlers/configEditor-handler';
-import { getToolLogChannel } from './utils/toolLog';
+import { getToolLogChannel, toolLog } from './utils/toolLog';
+import { configureLoginShellEnv } from './utils/loginShellEnv';
 import * as vscode from 'vscode';
 import { setExtensionLogUri } from './utils/outputChannelLogs';
 import * as path from 'path';
@@ -391,6 +392,12 @@ export async function activate(context: vscode.ExtensionContext) {
     initializeDebugLogger(context);
     // Every agent tool call writes one line (time, transport, tool, duration, size, ok/error) to Tom Tool Log.
     setToolCallLogSink((line) => getToolLogChannel().appendLine(line));
+    // The agents' processes start with the login shell's PATH, not launchd's (agentenv1); asked once, now.
+    configureLoginShellEnv({
+        enabled: () => loadSendToChatConfig()?.anthropic?.loginShellEnvironment !== false,
+        warn: (message) => toolLog(`WARNING ${message}`),
+        info: (message) => toolLog(message),
+    });
     installConsoleDebugRouting();
     debugLog('Debug logger initialized', 'INFO', 'extension.activate');
     timeStep('debugLogger + consoleRouting', stepStart);

@@ -298,7 +298,8 @@ describe('agent-sdk-transport wiring (IC-10)', () => {
         assert.match(src, /sdk\.query\(\{\s*prompt:\s*input\.messages\(\)/);
     });
     test('the CLI is asked to emit session-state events', () => {
-        assert.match(src, /env:\s*\{\s*\.\.\.process\.env,\s*\[SESSION_STATE_EVENTS_ENV\]:\s*'1'\s*\}/);
+        // The inherited environment is the agent environment (agentenv1: the login shell's PATH laid over the window's).
+        assert.match(src, /env:\s*\{\s*\.\.\.\(await agentSpawnEnv\(\)\),\s*\[SESSION_STATE_EVENTS_ENV\]:\s*'1'\s*\}/);
         assert.equal(SESSION_STATE_EVENTS_ENV, 'CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS');
     });
     test('every stream message is observed, and the channel closes on cancel and at the end', () => {

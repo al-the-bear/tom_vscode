@@ -190,6 +190,12 @@ export interface SendToChatConfig {
          */
         chatSendTimeoutMinutes?: number;
         /**
+         * The processes the extension starts for agents (the Agent SDK's CLI, tomAi_runCommand and
+         * tomAi_runCommandStream) start with the login shell's PATH and the variables it adds laid over the window's
+         * environment, as VS Code's terminals have them (utils/loginShellEnv.ts). Default true; false: the window's.
+         */
+        loginShellEnvironment?: boolean;
+        /**
          * Prices of the direct-API models, USD per million tokens, for the cost
          * in the live trail's usage block and the Status Page's totals. A model
          * matches its exact entry, else the longest entry its id starts with;

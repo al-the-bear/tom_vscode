@@ -22,6 +22,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { configureLoginShellEnv, resetLoginShellEnv } from '../../utils/loginShellEnv.js';
 import { AgentSdkBridge } from '../agent-sdk-bridge.js';
 import type { AgentSdkBridgeDeps, AgentSdkLike } from '../agent-sdk-bridge.js';
 
@@ -635,7 +636,7 @@ describe('AgentSdkBridge.startQuery — envOverlay (ENV-*)', () => {
         assert.deepEqual(h.recorded.params!.options!.env, { ONLY: '1' });
     });
 
-    test('ENV-4: neither set → no env key, the subprocess inherits as before', async () => {
+    test('ENV-4: neither set (no login environment in use) → no env key, the subprocess inherits as before', async () => {
         const h = makeHarness({ messages: [], baseEnv: HOST });
         await h.bridge.startQuery({ streamId: 'e4', prompt: 'p', options: { model: 'm' } });
         await h.finished;
@@ -648,6 +649,33 @@ describe('AgentSdkBridge.startQuery — envOverlay (ENV-*)', () => {
         await h.bridge.startQuery({ streamId: 'e5', prompt: 'p', options: callerOptions });
         await h.finished;
         assert.deepEqual(callerOptions, { envOverlay: { FOO: 'x' } });
+    });
+
+    test('ENV-7: the login shell\'s environment in use (agentenv1) → the CLI gets it when the caller sets none', async () => {
+        const marker = '__TOM_LOGIN_ENV__';
+        configureLoginShellEnv({
+            enabled: () => true, warn: () => undefined,
+            deps: { platform: 'darwin', shell: '/bin/zsh', run: async () => `${marker}\0PATH=/opt/homebrew/bin:/usr/local/bin\0TOM_LOGIN_ONLY_PROBE=/n\0` },
+        });
+        try {
+            const h = makeHarness({ messages: [] });
+            await h.bridge.startQuery({ streamId: 'e7', prompt: 'p', options: { model: 'm' } });
+            await h.finished;
+            const env = h.recorded.params!.options!.env as Record<string, string>;
+            assert.match(env.PATH, /^\/opt\/homebrew\/bin:\/usr\/local\/bin/);
+            assert.equal(env.TOM_LOGIN_ONLY_PROBE, '/n', 'a variable the login shell adds');
+            const h2 = makeHarness({ messages: [] });
+            await h2.bridge.startQuery({ streamId: 'e8', prompt: 'p', options: { envOverlay: { FOO: 'x' } } });
+            await h2.finished;
+            const env2 = h2.recorded.params!.options!.env as Record<string, string>;
+            assert.deepEqual([env2.FOO, /\/usr\/local\/bin/.test(env2.PATH)], ['x', true], 'the overlay over it');
+            const h3 = makeHarness({ messages: [] });
+            await h3.bridge.startQuery({ streamId: 'e9', prompt: 'p', options: { env: { ONLY: '1' } } });
+            await h3.finished;
+            assert.deepEqual(h3.recorded.params!.options!.env, { ONLY: '1' }, 'the caller\'s env replaces it');
+        } finally {
+            resetLoginShellEnv();
+        }
     });
 
     test('ENV-6: without an injected baseEnv the extension host\'s process.env is the base', async () => {
