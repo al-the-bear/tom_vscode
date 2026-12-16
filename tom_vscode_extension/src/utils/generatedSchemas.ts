@@ -12,13 +12,15 @@
  * | `json-schema/roles/`      | `role-config.schema.json`, `role-type.schema.json` |
  * | `json-schema/processes/`  | `process.schema.json`                           |
  * | `json-schema/extension/`  | `tom_vscode_extension.schema.json`              |
- * | `json-schema/ai/`         | `quests.schema.json` (`_ai/quests.yaml`, the former list of every quest, which the extension no longer reads; retired by al_the_bear questrec3); `quest.schema.json` (a quest's own `quest.yaml`, and a repo-based quest's descriptor `_ai/quest_repos/<id>.quest.yaml`, utils/questRegistry.ts); `qa-trail.schema.json` (a quest's `question_and_answers/*.qa.yaml`, utils/qaTrail.ts) |
+ * | `json-schema/ai/`         | `quest.schema.json` (a quest's own `quest.yaml`, and a repo-based quest's descriptor `_ai/quest_repos/<id>.quest.yaml`, utils/questRegistry.ts); `qa-trail.schema.json` (a quest's `question_and_answers/*.qa.yaml`, utils/qaTrail.ts) |
  * | `json-schema/aspect-guidelines/` | `aspect-guideline.schema.json` (`_ai/aspect_guidelines/<aspect>/aspect.yaml`); `aspect-guideline-section.schema.json` (`section.yaml`, before format version 10, for the migration); `workspace-aspects.schema.json` (`workspace_aspects.yaml`, the workspace level); `package-types.schema.json` (`package_types/package_types.yaml`, the package types) |
  *
  * Each folder written gets a `.generated-by` file (extension id, version,
  * build) telling a generated copy apart from a schema under development:
  * - a stamped folder is brought up to date when a file differs or the build
- *   changed — never by an older build than the one that stamped it;
+ *   changed — never by an older build than the one that stamped it; a file its
+ *   stamp names that the extension no longer ships is removed with it (never a
+ *   file the stamp does not name);
  * - a folder that is missing (or empty) is written;
  * - an unstamped folder whose files are byte-identical to the shipped ones
  *   is adopted (stamped); one that differs is left alone and reported.
@@ -56,7 +58,7 @@ export const GENERATED_SCHEMA_SETS: readonly GeneratedSchemaSet[] = [
     { folder: 'json-schema/processes', files: [{ name: 'process.schema.json', source: 'out/config/process.schema.json' }] },
     { folder: 'json-schema/extension', files: [{ name: 'tom_vscode_extension.schema.json', source: 'out/config/tom_vscode_extension.schema.json' }] },
     { folder: 'json-schema/aspect-guidelines', files: ['aspect-guideline', 'aspect-guideline-section', 'workspace-aspects', 'package-types'].map((n) => ({ name: `${n}.schema.json`, source: `out/config/${n}.schema.json` })) },
-    { folder: 'json-schema/ai', files: ['quests', 'quest', 'qa-trail'].map((n) => ({ name: `${n}.schema.json`, source: `out/config/${n}.schema.json` })) },
+    { folder: 'json-schema/ai', files: ['quest', 'qa-trail'].map((n) => ({ name: `${n}.schema.json`, source: `out/config/${n}.schema.json` })) },
 ];
 
 /** Who wrote a generated folder. */
@@ -137,13 +139,16 @@ export function syncGeneratedSchemas(
             const existing = readGeneratedBy(real);
             let entries: string[] = [];
             try { entries = fs.readdirSync(real); } catch { entries = []; }
+            // Files the stamp names that this build no longer ships (a retired schema): they go with the update.
+            const retired = (existing?.files ?? []).filter((n) => !names.includes(n) && n !== GENERATED_BY_FILE && !n.includes('/') && !n.includes('\\'));
             const writeAll = (): void => {
                 fs.mkdirSync(real, { recursive: true });
                 for (const f of onDisk) { if (f.disk !== f.text) { writeFileAtomic(path.join(real, f.name), f.text!); } }
+                for (const n of retired) { fs.rmSync(path.join(real, n), { force: true }); }
                 writeFileAtomic(path.join(real, GENERATED_BY_FILE), stampText(stamp, names));
             };
             if (existing) {
-                const current = onDisk.every((f) => f.disk === f.text) && sameBuild(existing, stamp);
+                const current = onDisk.every((f) => f.disk === f.text) && sameBuild(existing, stamp) && retired.length === 0;
                 // A window on an older build never writes over what a newer build wrote.
                 if (current || isNewerBuild(existing, stamp)) { results.push({ folder: set.folder, path: real, outcome: 'current' }); continue; }
                 writeAll();

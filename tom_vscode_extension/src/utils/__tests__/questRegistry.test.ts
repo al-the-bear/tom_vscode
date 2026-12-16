@@ -252,7 +252,6 @@ describe('the quest registry', () => {
         assert.equal(registerNewFolderQuest(ai, 'q1', 'ws'), 'Picked it for ws.');
         assert.deepEqual(readQuestPicks(ai, 'ws', []).picked, ['other', 'q1']);
         assert.equal(registerNewFolderQuest(ai, 'q1', 'ws'), undefined, 'a second time: nothing to do');
-        assert.equal(fs.existsSync(path.join(ai, 'quests.yaml')), false, 'no list of the quests');
         assert.equal(fs.existsSync(path.join(ai, 'quest_repos')), false, 'a folder quest has no descriptor');
     });
 });

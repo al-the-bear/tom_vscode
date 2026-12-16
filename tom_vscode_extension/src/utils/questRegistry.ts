@@ -62,8 +62,6 @@ export const DEFAULT_QUEST_BRANCH = 'main';
 /** The lines around the generated block of `_ai/.gitignore`. */
 export const IGNORE_BLOCK_BEGIN = '# >>> QUEST MANAGEMENT: the folders of the repo-based quests (generated from _ai/quest_repos/; do not edit)';
 export const IGNORE_BLOCK_END = '# <<< QUEST MANAGEMENT';
-/** The begin line the block had while the quests were listed in `_ai/quests.yaml`; still recognised. */
-const LEGACY_IGNORE_BLOCK_BEGIN = '# >>> QUEST MANAGEMENT: the folders of the repo-based quests (generated from quests.yaml; do not edit)';
 
 export type QuestType = 'folder' | 'repo' | 'multi';
 
@@ -285,10 +283,9 @@ export function ignoreBlockLines(registry: QuestRegistry): string[] {
     return Object.keys(registry.repos).length ? [`${QUEST_REPOS_FOLDER}/`, ...quests] : quests;
 }
 
-/** Where the generated block begins (its current or its legacy begin line); -1 without one. */
+/** Where the generated block begins; -1 without one. */
 function blockBegin(lines: readonly string[]): number {
-    const at = lines.indexOf(IGNORE_BLOCK_BEGIN);
-    return at >= 0 ? at : lines.indexOf(LEGACY_IGNORE_BLOCK_BEGIN);
+    return lines.indexOf(IGNORE_BLOCK_BEGIN);
 }
 
 /** The lines of the generated block in a `.gitignore` text; undefined without one. */

@@ -15,6 +15,10 @@
  *   GS-6 `userConfigPath`: the default, each placeholder (`${home}`, `~`, `${tomRoot}`, `${workspaceFolder}`), the
  *        workspace layer over the root's, the overlay read from there; in the schema and SendToChatConfig
  *   GS-7 every source the sets name is shipped (out/config, resources/schemas)
+ *   GS-8 (questrec5) a file the extension no longer ships, named by a stamped folder's `.generated-by`: removed from
+ *        the folder and from the stamp's files at the next sync (the folder is not current while the stamp names it);
+ *        a file the stamp never named is kept; an older build removes nothing a newer one stamped; the `ai` set ships
+ *        no quests.schema.json (the retired list of every quest, al_the_bear questrec3)
  */
 
 import test, { after, describe } from 'node:test';
@@ -122,6 +126,29 @@ describe('the generated schemas in the top .tom', () => {
         assert.equal(syncGeneratedSchemas(top, EXT, STAMP).find((r) => r.folder === 'json-schema/roles')!.outcome, 'current', 'the older build leaves it');
         assert.equal(fs.readFileSync(path.join(dir, 'role-type.schema.json'), 'utf8'), '{"newer":true}');
         assert.equal(readGeneratedBy(dir)?.build?.commit, 'def');
+    });
+
+    test('GESC-8: a file no longer shipped leaves its stamped folder', () => {
+        const top = mk(SANDBOX, 'retired', '.tom');
+        syncGeneratedSchemas(top, EXT, STAMP);
+        const dir = path.join(top, 'json-schema', 'ai');
+        // The state an earlier build left: a schema it shipped, named by its stamp, and a file of the user's.
+        fs.writeFileSync(path.join(dir, 'quests.schema.json'), '{"title":"the retired list of every quest"}\n');
+        fs.writeFileSync(path.join(dir, 'mine.schema.json'), '{}');
+        const old = readGeneratedBy(dir)!;
+        fs.writeFileSync(path.join(dir, GENERATED_BY_FILE), JSON.stringify({ ...old, files: ['quests.schema.json', ...old.files] }, null, 2));
+        // An older build than the one that stamped it removes nothing.
+        const older = { ...STAMP, build: { commit: 'old', builtAt: '2026-11-17T10:00:00.000Z' } };
+        assert.equal(syncGeneratedSchemas(top, EXT, older).find((r) => r.folder === 'json-schema/ai')!.outcome, 'current');
+        assert.ok(fs.existsSync(path.join(dir, 'quests.schema.json')));
+        // The same build: not current while the stamp names a file it does not ship; the file goes, the stamp follows.
+        assert.equal(syncGeneratedSchemas(top, EXT, STAMP).find((r) => r.folder === 'json-schema/ai')!.outcome, 'updated');
+        assert.equal(fs.existsSync(path.join(dir, 'quests.schema.json')), false, 'removed');
+        assert.deepEqual(readGeneratedBy(dir)!.files, ['quest.schema.json', 'qa-trail.schema.json']);
+        assert.equal(fs.readFileSync(path.join(dir, 'mine.schema.json'), 'utf8'), '{}', 'a file the stamp never named is kept');
+        assert.equal(syncGeneratedSchemas(top, EXT, STAMP).find((r) => r.folder === 'json-schema/ai')!.outcome, 'current');
+        assert.deepEqual(GENERATED_SCHEMA_SETS.find((x) => x.folder === 'json-schema/ai')!.files.map((f) => f.name), ['quest.schema.json', 'qa-trail.schema.json']);
+        assert.equal(fs.existsSync(path.join(EXT, 'src', 'config', 'quests.schema.json')), false, 'not shipped');
     });
 
     test('GESC-4: stale copies below a root', () => {
