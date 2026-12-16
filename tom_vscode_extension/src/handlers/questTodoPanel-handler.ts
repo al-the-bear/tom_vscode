@@ -45,7 +45,7 @@ import { addTodoToCandidates, candidateHiddenIds, isCandidatesFile, proposeTodoT
 import { readQuestProducts } from '../utils/questProducts';
 import { groupDoNextOrder, prefixDoNextPlan, withDoNext } from '../utils/todoDoNext';
 import { isTodoOverdue, localDate } from '../utils/todoDue';
-import { groupListInfo, questStatusIndex } from '../utils/todoBlockingCascade';
+import { blockedUntilVerdicts, groupListInfo, questStatusIndex } from '../utils/todoBlockingCascade';
 import { blockersNotAhead, outsideBlockers, outsideBlockersQuestion, type OutsideBlocker } from '../utils/todoBlockState';
 import { collectPrefixTodos } from '../utils/queueStep3Utils';
 import { todoQuestsRoot } from '../utils/todoBlockingSync';
@@ -83,7 +83,7 @@ import { isRunDefaultChoice, itemTemplateOfChoice } from '../utils/runDefaultCho
 import { buildStackedTodoPrompt, buildTodoSendTemplateChoices, todoSendBlock, type StackedTodoFragment } from '../utils/todoSendTargets';
 import { todoYamlBlock } from '../utils/todoIterationRecord';
 import { wireCompletionMessages } from '../utils/completionWiring';
-import { todoFormUnchanged } from '../utils/todoFormSave';
+import { todoFormFieldError, todoFormUnchanged, todoRecordYaml } from '../utils/todoFormSave';
 import { groupPromptDirs } from '../services/groupPromptDirs';
 import { readGroupPrompts } from '../services/groupPromptStore';
 import { composeGroupPrompt, effectiveGroupDefault, groupPromptChoices, type GroupPromptChoice } from '../utils/groupPrompts';
@@ -3284,6 +3284,8 @@ function _sendTodoDetail(questId: string, todoId: string, post: (m: any) => void
         todo = fp ? questTodo.findTodoByIdInFile(fp, todoId) : undefined;
     }
     let payload: any = todo ? { ...todo } : null;
+    // All fields (YAML): the record as it is stored, before the panel's derived fields are added.
+    if (payload && !payload.ref) { payload._recordYaml = todoRecordYaml(payload); }
     if (payload && resolvedQuestId !== questId) { payload._resolvedQuestId = resolvedQuestId; }
     // A reference entry (tom_todo_model 7): its record's fields, read-only here, marked with the record's quest.
     if (payload?.ref && !resolvedQuestId.startsWith('__')) {
@@ -3318,6 +3320,11 @@ function _sendTodoDetail(questId: string, todoId: string, post: (m: any) => void
         }
     }
     post({ type: 'qtTodoDetail', todo: payload, questId, todoId });
+    // blocked_until's ✓ / ✗: pub.dev's latest versions, posted once they are known (never holding up the detail).
+    const conditions: string[] = Array.isArray(payload?.blocked_until) ? payload.blocked_until.map(String) : [];
+    if (conditions.length) {
+        void blockedUntilVerdicts(conditions).then((verdicts) => post({ type: 'qtBlockedUntilVerdicts', todoId, verdicts }));
+    }
 }
 
 /**
@@ -3396,6 +3403,13 @@ function _saveTodo(questId: string, todoId: string, updates: any, post: (m: any)
         return;
     }
     if (Array.isArray(updates?.resources)) { updates.resources = normaliseTodoResources(updates.resources).resources; }
+    // The fields the todo schema constrains (blocked_until, estimate, remind_target, the claim flags).
+    const fieldError = updates && typeof updates === 'object' ? todoFormFieldError(updates) : undefined;
+    if (fieldError) {
+        post({ type: 'qtSaved', success: false, todoId, questId, error: fieldError });
+        void vscode.window.showWarningMessage(fieldError);
+        return;
+    }
     const onDoneError = _onDoneError(questId, updates?.on_done);
     if (onDoneError) {
         post({ type: 'qtSaved', success: false, todoId, questId, error: onDoneError });

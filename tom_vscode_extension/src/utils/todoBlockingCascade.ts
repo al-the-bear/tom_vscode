@@ -347,6 +347,18 @@ function fetchLatestOnPub(pkg: string): Promise<string | undefined> {
     });
 }
 
+/**
+ * The verdict of each `blocked_until` condition (the todo panel's ✓ / ✗): pub.dev's latest versions, fetched (at most
+ * once per package in ten minutes) and cached; `unknown` when pub.dev cannot be reached.
+ */
+export async function blockedUntilVerdicts(conditions: readonly string[]): Promise<Record<string, Verdict>> {
+    const pkgs = [...new Set(conditions.map(conditionPackage).filter((p): p is string => !!p))];
+    for (const p of pkgs) {
+        if (!versionCache.has(p) || cachedVersion(p) === undefined) { versionCache.set(p, { version: await versionFetcher(p), at: Date.now() }); }
+    }
+    return Object.fromEntries(conditions.map((c) => [c, blockedUntilVerdict(c, (pkg) => versionCache.get(pkg)?.version)]));
+}
+
 /** For tests: replace how a package's latest version is fetched (undefined restores pub.dev), and empty the cache. */
 export function setVersionFetcherForTest(fetcher: ((pkg: string) => Promise<string | undefined>) | undefined): void {
     versionFetcher = fetcher ?? fetchLatestOnPub;

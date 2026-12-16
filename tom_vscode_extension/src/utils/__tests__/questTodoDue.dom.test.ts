@@ -4,7 +4,7 @@
  *   QDU-1 a row of an overdue todo wears the red calendar with its date and the `overdue` class (the title red);
  *         a row with a date not yet passed wears the quiet date chip; a row without a date neither
  *   QDU-2 the filter: Overdue yes keeps only the overdue rows, no only the others, and counts as an active filter
- *   QDU-3 the detail form: a Due date field (red when overdue, the reminder's time when it went out), sent with
+ *   QDU-3 the detail form: a Due date field (red when overdue; the reminder's time when it went out, in Reminders), sent with
  *         a save as `due` ("" when emptied)
  *   QDU-4 the list row's data (todoListItem) carries `due` and `overdue` (derived, against the day given)
  */
@@ -79,13 +79,14 @@ describe('todo panel: due dates', () => {
         assert.ok(input, 'a Due field');
         assert.equal(input.value, '2026-11-30');
         assert.equal(input.className, 'qt-overdue-input');
-        assert.match(w.document.querySelector('.qt-due-reminded').textContent, /2026-11-30 09:00/);
+        // The reminder's record is in the Reminders section (tododetail1).
+        assert.match(w.document.querySelector('[data-qt-section-body="reminders"] input[readonly]').value, /sent 2026-11-30 09:00/);
         assert.equal(w.qtCollectFormData().due, '2026-11-30');
         input.value = '';
         assert.equal(w.qtCollectFormData().due, '', 'emptied: removed on save');
         w.qtRenderDetail({ id: 'dd3', title: 'Undated', status: 'not-started' });
         assert.equal(w.document.getElementById('qt-d-due-date').value, '');
-        assert.equal(w.document.querySelector('.qt-due-reminded'), null);
+        assert.equal(w.document.querySelector('[data-qt-section-body="reminders"] input[readonly]'), null);
     });
 
     test('QDU-4: the list row data', () => {

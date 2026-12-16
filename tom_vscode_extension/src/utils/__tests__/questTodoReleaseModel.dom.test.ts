@@ -73,8 +73,8 @@ describe('the todo panel: the release model', () => {
         assert.deepEqual([...d.getElementById('qt-d-revisioning').options].map((o: Win) => o.value), ['', 'main', 'releasebranch-strict', 'releasebranch-free']);
         assert.equal(d.getElementById('qt-d-work-analysis').value, 'How.');
         assert.equal(d.getElementById('qt-od-finished').value, 'Finished.');
-        // Work analysis sits between the description and the notes.
-        const order = ['qt-d-desc', 'qt-d-work-analysis', 'qt-d-notes'].map((id) => d.getElementById(id));
+        // Description and Notes are plain rows; Work analysis is a section after them (tododetail1).
+        const order = ['qt-d-desc', 'qt-d-notes', 'qt-d-work-analysis'].map((id) => d.getElementById(id));
         assert.ok(order[0].compareDocumentPosition(order[1]) & w.Node.DOCUMENT_POSITION_FOLLOWING);
         assert.ok(order[1].compareDocumentPosition(order[2]) & w.Node.DOCUMENT_POSITION_FOLLOWING);
         change(w, 'qt-d-review', 'review');

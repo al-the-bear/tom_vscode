@@ -2412,6 +2412,525 @@ function qtRenderGroupRows(todo) {
     return html;
 }
 
+// ── The detail form's sections (tododetail1) ──
+// Every section follows one rule: an empty one shows only its header, closed and greyed (`▸ Repeat — not set`); a
+// filled one starts open unless it is on QT_SECTIONS_CLOSED_BY_DEFAULT; a closed filled one shows a one-line summary
+// in its header. A click on a header toggles it for the shown todo.
+
+/** The sections closed when a todo is shown even when they hold something (their keys). Adjust here. */
+var QT_SECTIONS_CLOSED_BY_DEFAULT = ['events', 'record'];
+
+/** The detail sections in their order: key, label, and the summary of a todo-like record (`{filled, summary}`). */
+var QT_DETAIL_SECTIONS = [
+    ['decisions', 'Decisions', function(t) { return qtSumDecisions(t); }],
+    ['work', 'Work analysis', function(t) { return qtSumWork(t); }],
+    ['deps', 'Dependencies', function(t) { return qtSumDeps(t); }],
+    ['repeat', 'Repeat', function(t) { return qtSumRepeat(t); }],
+    ['reminders', 'Reminders', function(t) { return qtSumReminders(t); }],
+    ['guidance', 'Guidelines & variables', function(t) { return qtSumGuidance(t); }],
+    ['scope', 'Scope & resources', function(t) { return qtSumScope(t); }],
+    ['links', 'Links', function(t) { return qtSumLinks(t); }],
+    ['release', 'Release', function(t) { return qtSumRelease(t); }],
+    ['processes', 'Processes', function(t) { return qtSumProcesses(t); }],
+    ['body', 'Body', function(t) { return qtSumBody(t); }],
+    ['ondone', 'After done', function(t) { return qtSumAfterDone(t); }],
+    ['events', 'Events', function(t) { return qtSumEvents(t); }],
+    ['dates', 'Dates', function(t) { return qtSumDates(t); }],
+    ['record', 'All fields (YAML)', function(t) { return qtSumRecord(t); }],
+];
+
+/** The summary function of section `key`. */
+function qtSectionSummaryOf(key) {
+    for (var i = 0; i < QT_DETAIL_SECTIONS.length; i++) { if (QT_DETAIL_SECTIONS[i][0] === key) {return QT_DETAIL_SECTIONS[i][2];} }
+    return null;
+}
+
+/** Whether section `key` starts open: filled and not on the closed-by-default list. */
+function qtSectionStartsOpen(key, filled) {
+    return !!filled && QT_SECTIONS_CLOSED_BY_DEFAULT.indexOf(key) < 0;
+}
+
+/** The header text after the label: `— not set` for an empty section, its summary (or `open to see details`) else. */
+function qtSectionSummaryText(sum) {
+    return '— ' + (sum.filled ? (sum.summary || 'open to see details') : 'not set');
+}
+
+/**
+ * One section: header (chevron, label, summary, the header's buttons) and body. `s`: `{body, buttons?, bodyId?,
+ * bodyTitle?}`; the summary comes from QT_DETAIL_SECTIONS for `todo`.
+ */
+function qtSection(key, label, todo, s) {
+    var sumOf = qtSectionSummaryOf(key);
+    var sum = sumOf ? sumOf(todo) : { filled: true, summary: '' };
+    var open = qtSectionStartsOpen(key, sum.filled);
+    return '<div class="qt-section-header' + (open ? '' : ' collapsed') + (sum.filled ? '' : ' empty') + '" data-qt-section="' + key + '">' +
+        '<span class="codicon codicon-chevron-down"></span> <span class="qt-section-label">' + qtEsc(label) + '</span>' +
+        '<span class="qt-section-summary" data-qt-section-summary="' + key + '">' + qtEsc(qtSectionSummaryText(sum)) + '</span>' +
+        (s.buttons || '') + '</div>' +
+        '<div class="qt-section-body' + (open ? '' : ' hidden') + '" data-qt-section-body="' + key + '"' +
+        (s.bodyId ? ' id="' + s.bodyId + '"' : '') + (s.bodyTitle ? ' title="' + qtEsc(s.bodyTitle) + '"' : '') + '>' + s.body + '</div>';
+}
+
+/** Open section `key` (an add button in a closed section's header shows what it adds). */
+function qtOpenSection(key) {
+    var hdr = document.querySelector('.qt-section-header[data-qt-section="' + key + '"]');
+    var body = document.querySelector('[data-qt-section-body="' + key + '"]');
+    if (hdr) {hdr.classList.remove('collapsed');}
+    if (body) {body.classList.remove('hidden');}
+}
+
+/** The shown todo as the form holds it now: the record with the form's values over it (for a summary). */
+function qtFormTodo() {
+    if (!qtDetailTodo) {return {};}
+    var form = qtCollectFormData();
+    var t = Object.assign({}, qtDetailTodo);
+    Object.keys(form).forEach(function(k) { if (form[k] !== undefined) {t[k] = form[k];} });
+    return t;
+}
+
+/** Recompute the header of section `key` from the form (when it is closed, its summary shows). */
+function qtRefreshSectionSummary(key) {
+    var sumOf = qtSectionSummaryOf(key);
+    var hdr = document.querySelector('.qt-section-header[data-qt-section="' + key + '"]');
+    var el = document.querySelector('[data-qt-section-summary="' + key + '"]');
+    if (!sumOf || !hdr || !el || !qtDetailTodo) {return;}
+    var sum = sumOf(qtFormTodo());
+    el.textContent = qtSectionSummaryText(sum);
+    hdr.classList.toggle('empty', !sum.filled);
+}
+
+// ── Summaries: `{filled, summary}` of a todo-like record (pure; the form's values may be null for cleared) ──
+
+function qtPlural(n, word) { return n + ' ' + word + (n === 1 ? '' : 's'); }
+function qtList(v) { return Array.isArray(v) ? v : []; }
+function qtJoin(parts) { return parts.filter(Boolean).join(' · '); }
+
+function qtSumDecisions(t) {
+    var d = qtList(t.decisions);
+    var open = d.filter(function(x) { return !(x && typeof x.decision === 'string' && x.decision.trim()); }).length;
+    return { filled: d.length > 0, summary: open + ' open of ' + d.length };
+}
+
+function qtSumWork(t) {
+    var first = String(t.work_analysis || '').split('\n').map(function(l) { return l.trim(); }).filter(Boolean)[0] || '';
+    return { filled: !!first, summary: first.length > 90 ? first.slice(0, 89) + '…' : first };
+}
+
+/** A todo's status for a summary: a todo of the shown quest by id (`<quest>/<id>` of it too); undefined when unknown. */
+function qtTodoStatusOf(ref) {
+    var s = String(ref || '');
+    var slash = s.indexOf('/');
+    if (slash > 0) {
+        if (s.slice(0, slash) !== qtDetailQuestId()) {return undefined;}
+        s = s.slice(slash + 1);
+    }
+    var info = qtMemberInfo(s);
+    return info ? info.status : undefined;
+}
+
+function qtIsDoneStatus(status) { return status === 'completed' || status === 'cancelled'; }
+
+/** The verdicts of the shown todo's `blocked_until` conditions (`met`, `open`, `unknown`), as the host posted them. */
+var qtBlockedUntilVerdicts = {};
+
+function qtSumDeps(t) {
+    var blockedBy = qtList(t.blocked_by);
+    var until = qtList(t.blocked_until);
+    var deps = qtList(t.dependencies);
+    var blocking = qtList(t.blocking);
+    var members = qtList(t.comprised_of);
+    var partOf = qtList(t.part_of);
+    var phases = qtList(t.phases);
+    var parts = [];
+    if (blockedBy.length) {
+        var open = blockedBy.filter(function(b) { return !qtIsDoneStatus(qtTodoStatusOf(b)); }).length;
+        parts.push('blocked by ' + blockedBy.length + ' (' + open + ' open)');
+    }
+    if (until.length) {
+        var waiting = until.filter(function(c) { return qtBlockedUntilVerdicts[c] !== 'met'; });
+        parts.push(waiting.length ? 'waits for ' + waiting.map(function(c) { return c.trim(); }).join(', ') : 'publish conditions met');
+    }
+    if (deps.length) {parts.push('depends on ' + deps.length);}
+    if (blocking.length) {parts.push('blocks ' + blocking.length);}
+    if (members.length) {
+        var done = members.filter(function(m) { return qtIsDoneStatus(qtTodoStatusOf(m)); }).length;
+        parts.push('members ' + done + '/' + members.length + ' done');
+    }
+    if (partOf.length) {parts.push('part of ' + partOf.join(', '));}
+    if (phases.length) {parts.push(qtPlural(phases.length, 'phase'));}
+    return { filled: parts.length > 0, summary: qtJoin(parts) };
+}
+
+var QT_WEEKDAY_SHORT = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' };
+var QT_NTH_WORDS = { 1: 'first', 2: 'second', 3: 'third', 4: 'fourth', 5: 'fifth', last: 'last' };
+
+/** A repeat or remind rule in a few words: `weekly Mon 09:00`, `every 2 days after done`, `monthly on the last day`. */
+function qtRuleText(r, remind) {
+    if (!r || !r.rule) {return '';}
+    var every = r.every && r.every > 1 ? r.every : 1;
+    var unitWord = { days: 'day', weeks: 'week', months: 'month', years: 'year' };
+    var dayPart = function() {
+        if (r.day === 'last') {return 'on the last day';}
+        if (r.nth !== undefined) {return 'on the ' + (QT_NTH_WORDS[r.nth] || r.nth) + ' ' + (QT_WEEKDAY_SHORT[r.weekday] || r.weekday || '');}
+        if (r.working_day) {return 'on the ' + r.working_day + ' working day';}
+        return typeof r.day === 'number' ? 'on day ' + r.day : '';
+    };
+    var text;
+    switch (r.rule) {
+        case 'manual': text = 'by hand'; break;
+        case 'after': text = 'every ' + qtPlural(every, unitWord[r.unit] || 'day') + (remind ? ' after the one before' : ' after done'); break;
+        case 'daily': text = every > 1 ? 'every ' + every + ' days' : 'daily'; break;
+        case 'weekly': text = (every > 1 ? 'every ' + every + ' weeks' : 'weekly') + ' ' + qtList(r.weekdays).map(function(w) { return QT_WEEKDAY_SHORT[w] || w; }).join(', '); break;
+        case 'monthly': text = (every > 1 ? 'every ' + every + ' months' : 'monthly') + ' ' + dayPart(); break;
+        case 'yearly': text = (every > 1 ? 'every ' + every + ' years' : 'yearly') + ' in ' + (QT_RP_MONTHS[(r.month || 1) - 1] || '').slice(0, 3) + ' ' + dayPart(); break;
+        default: text = String(r.rule);
+    }
+    if (r.time && r.rule !== 'manual') {text += ' ' + r.time;}
+    if (r.until) {text += ' until ' + r.until;}
+    if (r.count) {text += ' (' + r.count + '×)';}
+    return text.replace(/\s+/g, ' ').trim();
+}
+
+/** A moment `2026-12-17T08:00+01:00` as `2026-12-17 08:00` (`short`: `12-17 08:00`). */
+function qtMomentText(m, short) {
+    var s = String(m || '');
+    var hit = /^(\d{4})-(\d{2}-\d{2})[T ](\d{2}:\d{2})/.exec(s);
+    if (!hit) {return s;}
+    return (short ? hit[2] : hit[1] + '-' + hit[2]) + ' ' + hit[3];
+}
+
+function qtSumRepeat(t) {
+    if (!t.repeat) {return { filled: false, summary: '' };}
+    var parts = [qtRuleText(t.repeat, false)];
+    if (t.repeat_count) {parts.push('done ' + t.repeat_count + '×');}
+    if (t.next_repeat) {parts.push('next ' + qtMomentText(t.next_repeat, false));}
+    else if (t.status === 'waiting-for-repeat') {parts.push('waits to be repeated by hand');}
+    return { filled: true, summary: qtJoin(parts) };
+}
+
+function qtSumReminders(t) {
+    var one = qtList(t.reminders);
+    var parts = [];
+    if (t.remind) {
+        parts.push(qtRuleText(t.remind, true));
+        parts.push(t.next_remind ? 'next ' + qtMomentText(t.next_remind, true) : 'ended');
+        if (t.remind_count) {parts.push('sent ' + t.remind_count + '×');}
+    }
+    if (one.length) {
+        var rang = one.filter(function(e) { return e && e.acknowledged; }).length;
+        parts.push(one.length + ' one-shot (' + rang + ' rang)');
+    }
+    if (t.remind_target) {parts.push('→ ' + t.remind_target);}
+    else if (t.remind_prompt) {parts.push('with a prompt');}
+    if (t.due_reminded) {parts.push('due reminder sent');}
+    return { filled: parts.length > 0, summary: qtJoin(parts) };
+}
+
+function qtSumGuidance(t) {
+    var aspects = t.guidelines && typeof t.guidelines === 'object' ? Object.keys(t.guidelines).length : 0;
+    var cv = t.chat_variables && t.chat_variables.values ? Object.keys(t.chat_variables.values).length : 0;
+    var parts = [];
+    if (aspects) {parts.push(qtPlural(aspects, 'aspect'));}
+    if (cv) {parts.push(qtPlural(cv, 'variable'));}
+    if (t.guidelines_text && String(t.guidelines_text).trim()) {parts.push('guideline text');}
+    return { filled: parts.length > 0, summary: qtJoin(parts) };
+}
+
+function qtSumScope(t) {
+    var sc = t.scope || {};
+    var parts = [];
+    if (qtList(sc.projects).length) {parts.push(qtPlural(sc.projects.length, 'project'));}
+    if (sc.project) {parts.push('project ' + sc.project);}
+    if (sc.module) {parts.push('module ' + sc.module);}
+    if (sc.area) {parts.push('area ' + sc.area);}
+    if (qtList(sc.files).length) {parts.push(qtPlural(sc.files.length, 'file'));}
+    if (qtList(t.resources).length) {parts.push(qtPlural(t.resources.length, 'resource'));}
+    if (t.claim_hold === true) {parts.push('holds group claims');}
+    if (t.claim_free === true) {parts.push('frees group claims');}
+    return { filled: parts.length > 0, summary: qtJoin(parts) };
+}
+
+/** A change item's short form: `tom_uam@1.2.0#CHI-ITEM-3` → `CHI-ITEM-3`. */
+function qtChangeItemShort(ci) { var s = String(ci || ''); var h = s.lastIndexOf('#'); return h >= 0 ? s.slice(h + 1) : s; }
+
+function qtSumLinks(t) {
+    var parts = [];
+    var refs = qtList(t.references);
+    if (refs.length) {parts.push(qtPlural(refs.length, 'reference'));}
+    var spec = t.spec && typeof t.spec === 'object' ? t.spec : null;
+    if (spec) {
+        var items = qtList(spec.changeItems).map(qtChangeItemShort);
+        parts.push(('spec ' + (items.length ? items.join(', ') : (spec.interface || spec.form || spec.provider || ''))).trim());
+    }
+    var issue = t.issue && typeof t.issue === 'object' ? t.issue : null;
+    if (issue && issue.report && issue.report.number) {parts.push('issue #' + issue.report.number);}
+    else if (issue) {parts.push('issue');}
+    else if (t.origin_correlation_id || t.internal_correlation_id) {parts.push('issue ' + (t.origin_correlation_id || t.internal_correlation_id));}
+    return { filled: parts.length > 0, summary: qtJoin(parts) };
+}
+
+var QT_REVIEW_WORDS = { review: 'review on', no_review: 'review off', default: 'review default' };
+
+function qtSumRelease(t) {
+    var parts = [];
+    if (t.product) {parts.push(t.product);}
+    if (t.work_type) {parts.push('work type ' + t.work_type);}
+    if (t.review) {parts.push(QT_REVIEW_WORDS[t.review] || 'review ' + t.review);}
+    if (t.revisioning_mode) {parts.push(t.revisioning_mode);}
+    if (t.group_kind) {parts.push(t.group_kind);}
+    if (t.release) {parts.push('release ' + t.release);}
+    if (t.release_phase) {parts.push('phase ' + t.release_phase);}
+    if (t.change_item) {parts.push(qtChangeItemShort(t.change_item));}
+    if (t.review_round) {parts.push('review round ' + t.review_round);}
+    if (t.rework_round) {parts.push('rework round ' + t.rework_round);}
+    return { filled: parts.length > 0, summary: qtJoin(parts) };
+}
+
+function qtSumProcesses(t) {
+    var list = qtList(t.processes);
+    return {
+        filled: list.length > 0,
+        summary: qtJoin(list.map(function(p) {
+            var name = p.owner ? p.process + '@' + p.owner : p.process;
+            if (p.status) {return name + ': ' + p.status;}
+            var where = qtProcessPosition(p.position);
+            return where ? name + ' at ' + where : name;
+        })),
+    };
+}
+
+function qtSumBody(t) {
+    var v = t._bodyView;
+    return { filled: !!v, summary: v ? (t.body_type || v.kind || '') : '' };
+}
+
+function qtSumAfterDone(t) {
+    var od = t.on_done && typeof t.on_done === 'object' ? t.on_done : null;
+    var parts = [];
+    if (od) {
+        var acts = qtList(od.action);
+        var targets = qtList(od.todos);
+        acts.forEach(function(a) { parts.push(a === 'unblock' ? 'unblock ' + targets.length : a === 'notify' ? 'notify filed-by' : a); });
+        if (!acts.length && targets.length) {parts.push(qtPlural(targets.length, 'target'));}
+        if (od.instructions) {parts.push('instructions' + (od.quest ? ' → ' + od.quest + (od.run ? '/' + od.run : '') : ''));}
+        if (od.finished_prompt) {parts.push('finished prompt');}
+        if (od.notify_prompt) {parts.push('notify prompt');}
+        if (od.report_to) {parts.push('report to ' + od.report_to);}
+    }
+    var fb = t.filed_by;
+    if (fb && (fb.quest || fb.run)) {parts.push('filed by ' + [fb.quest, fb.run].filter(Boolean).join('/'));}
+    return { filled: parts.length > 0, summary: qtJoin(parts) };
+}
+
+/** One `on_event` entry as a line: `status in-progress → completed: unblock, notify → q/run`. */
+function qtEventLine(e) {
+    if (!e || typeof e !== 'object') {return String(e);}
+    var when = e.when === 'flow' ? 'flow' + (e.flow ? ' ' + e.flow : '') : e.when === 'member_added' ? 'member added' : 'status';
+    var change = (e.from || e.to) ? ' ' + (e.from || '*') + ' → ' + (e.to || '*') : '';
+    var acts = Array.isArray(e.action) ? e.action : (e.action ? [e.action] : []);
+    var what = acts.join(', ') + (e.instructions ? (acts.length ? ', ' : '') + 'instructions' : '');
+    var target = (e.quest || e.run) ? ' → ' + [e.quest || '(this quest)', e.run || ''].filter(Boolean).join('/') : '';
+    return when + change + ': ' + (what || '(nothing)') + target;
+}
+
+function qtSumEvents(t) {
+    var list = qtList(t.on_event);
+    return { filled: list.length > 0, summary: qtPlural(list.length, 'event') };
+}
+
+/** An ISO-8601 duration in words: `PT2H` → `2 h`, `PT1H30M` → `1 h 30 min`, `P1D` → `1 d`. */
+function qtDurationText(d) {
+    var m = /^P(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(\d+(?:\.\d+)?S)?)?$/.exec(String(d || ''));
+    if (!m) {return String(d || '');}
+    var units = ['y', 'mo', 'w', 'd', 'h', 'min'];
+    var parts = [];
+    units.forEach(function(u, i) { if (m[i + 1] && parseInt(m[i + 1], 10)) {parts.push(m[i + 1] + ' ' + u);} });
+    if (m[7] && parseFloat(m[7])) {parts.push(parseFloat(m[7]) + ' s');}
+    return parts.join(' ') || String(d);
+}
+
+function qtShortDate(d) { var s = String(d || ''); return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(5, 10) : s; }
+
+function qtSumDates(t) {
+    var parts = [];
+    if (t.due) {parts.push('due ' + qtShortDate(t.due) + (t.overdue === true ? ' (overdue)' : ''));}
+    if (t.estimate) {parts.push('est. ' + qtDurationText(t.estimate));}
+    if (t.completed_date) {parts.push('completed ' + qtShortDate(t.completed_date));}
+    if (!parts.length && t.created) {parts.push('created ' + t.created);}
+    var filled = !!(t.created || t.updated || t.due || t.completed_date || t.completed_by || t.estimate || t.author);
+    return { filled: filled, summary: qtJoin(parts) };
+}
+
+function qtSumRecord(t) {
+    return { filled: !!t._recordYaml, summary: 'open to see the record' };
+}
+
+// ── Section bodies that are new in the detail form ──
+
+/** The `blocked_until` conditions with ✓ (pub.dev's latest meets it), ✗ (it does not) or ? (not known yet). */
+function qtBlockedUntilMarksHtml(conditions) {
+    return qtList(conditions).map(function(c) {
+        var v = qtBlockedUntilVerdicts[c];
+        var mark = v === 'met' ? '✓' : v === 'open' ? '✗' : '?';
+        var title = v === 'met' ? 'Met: pub.dev’s latest version satisfies it' : v === 'open' ? 'Not met yet: pub.dev’s latest version does not satisfy it' : 'Not known: pub.dev was not reached (yet)';
+        return '<div class="qt-bu-line" data-qt-bu="' + qtEsc(c) + '"><span class="qt-bu-mark qt-bu-' + (v || 'unknown') + '" title="' + qtEsc(title) + '">' + mark + '</span> ' + qtEsc(c) + '</div>';
+    }).join('');
+}
+
+function qtDepsBody(todo) {
+    var isGroup = todo.status === 'group' || Array.isArray(todo.comprised_of);
+    return qtFormRow('Dependencies', '<div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;" id="qt-d-deps-wrap">' + qtRenderTodoBadges(todo.dependencies || [], 'deps') +
+            '<button class="qt-edit-btn" id="qt-d-deps-add" title="Add dependency">➕</button></div>') +
+        qtFormRow('Blocked By', '<div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;" id="qt-d-blocked-wrap">' + qtRenderTodoBadges(todo.blocked_by || [], 'blocked-by') +
+            '<button class="qt-edit-btn" id="qt-d-blocked-add" title="Add blocked-by">➕</button></div>') +
+        qtFormRow('Blocked until', '<textarea id="qt-d-blocked-until" class="qt-short-area" placeholder="One per line: <package> >= x.y.z (or >), met once pub.dev’s latest version satisfies it" title="Publish conditions (blocked_until): the todo stays blocked until pub.dev’s latest version of each package satisfies its condition">' +
+            qtEsc(qtList(todo.blocked_until).join('\n')) + '</textarea>' +
+            '<div class="qt-field-error" id="qt-d-blocked-until-error"></div>' +
+            '<div id="qt-d-blocked-until-marks">' + qtBlockedUntilMarksHtml(todo.blocked_until) + '</div>') +
+        ((todo.blocking || []).length
+            ? qtFormRow('Blocking', '<div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;" id="qt-d-blocking-wrap" title="The todos whose Blocked By names this one; set Blocked By on those to change it">' +
+                qtRenderTodoBadges(todo.blocking, 'blocking') + '</div>')
+            : '') +
+        qtRenderGroupRows(todo) +
+        (isGroup ? qtFormRow('Phases', '<textarea id="qt-d-phases" placeholder="One line per phase: its members, comma-separated (as in Members); empty: one phase" title="Every member in exactly one phase; a member depends only on members of earlier phases">' + qtEsc(qtPhasesText(todo.phases)) + '</textarea>') : '');
+}
+
+function qtRemindersBody(todo) {
+    var target = String(todo.remind_target || '');
+    var slash = target.indexOf('/');
+    var tQuest = slash > 0 ? target.slice(0, slash) : target;
+    var tRun = slash > 0 ? target.slice(slash + 1) : '';
+    var quests = qtQuestList.filter(function(q) { return q && q.indexOf('__') !== 0; });
+    if (tQuest && quests.indexOf(tQuest) < 0) {quests = quests.concat([tQuest]);}
+    var questOpts = '<option value="">(none)</option>' + quests.map(function(q) {
+        return '<option value="' + qtEsc(q) + '"' + (q === tQuest ? ' selected' : '') + '>' + qtEsc(q) + '</option>';
+    }).join('');
+    return qtRemindSection(todo) +
+        '<div class="qt-inline-row">' +
+        qtFormRow('Target quest', '<select id="qt-d-remind-quest" title="remind_target: a reminder is also delivered as the prompt below to this quest and run; (none): only to you">' + questOpts + '</select>') +
+        qtFormRow('Target run', '<input id="qt-d-remind-run" placeholder="default" value="' + qtEsc(tRun) + '" title="The run of the target quest (empty: default)">') +
+        '</div>' +
+        qtFormRow('Target prompt', '<textarea id="qt-d-remind-prompt" class="qt-short-area" placeholder="remind_prompt: the prompt a reminder delivers to the target quest and run">' + qtEsc(todo.remind_prompt || '') + '</textarea>') +
+        qtRemindersSection(todo) +
+        (todo.due_reminded ? qtFormRow('Due reminder', '<input readonly class="qt-readonly" value="' + qtEsc('sent ' + qtMomentText(todo.due_reminded, false)) + '" title="The one reminder for the due date went out (due_reminded); a new due date gets its own">') : '');
+}
+
+function qtGuidanceBody(todo) {
+    return qtTodoAspectRow(todo, todo.role || '') +
+        qtChatVarsSection(todo) +
+        qtFormRow('Guidelines text', '<textarea id="qt-d-guidelines-text" placeholder="A Markdown guideline sent after the aspect guidelines">' + qtEsc(todo.guidelines_text || '') + '</textarea>');
+}
+
+function qtScopeBody(todo) {
+    return qtScopeBodyHtml(qtFormScope) +
+        qtFormRow('Resources', '<textarea id="qt-d-resources" placeholder="One per line: git://<server>/<owner>/<repository>[@<branch>][#<path>], git-release://…, named://<name>" title="What the todo claims beside its packages, in the resource notation; an older form is written in the notation, a short form is refused">' + qtEsc((todo.resources || []).join('\n')) + '</textarea>' +
+            '<div class="qt-field-error" id="qt-d-resources-error"></div>') +
+        qtFormRow('Group claims', '<span class="qt-claims">' +
+            '<label title="claim_hold: the queue holds this todo’s claims for its group across the following stages of the same walk item, until a claim_free todo is completed or the item ends"><input type="checkbox" id="qt-d-claim-hold"' + (todo.claim_hold === true ? ' checked' : '') + '> hold for the group</label>' +
+            '<label title="claim_free: when this todo is completed, the queue releases everything its group holds"><input type="checkbox" id="qt-d-claim-free"' + (todo.claim_free === true ? ' checked' : '') + '> free when completed</label></span>');
+}
+
+function qtReadOnlyRow(label, value, title) {
+    return qtFormRow(label, '<input readonly class="qt-readonly" value="' + qtEsc(value) + '"' + (title ? ' title="' + qtEsc(title) + '"' : '') + '>');
+}
+
+function qtLinksBody(todo) {
+    var rows = '';
+    var spec = todo.spec && typeof todo.spec === 'object' ? todo.spec : null;
+    if (spec) {
+        var title = 'Written by tom_specs; read-only here';
+        if (spec.provider) {rows += qtReadOnlyRow('Spec provider', spec.provider, title);}
+        if (spec.form) {rows += qtReadOnlyRow('Spec form', spec.form, title);}
+        if (spec.interface) {rows += qtReadOnlyRow('Spec interface', spec.interface, title);}
+        if (qtList(spec.changeItems).length) {rows += qtReadOnlyRow('Spec change items', spec.changeItems.join(', '), title);}
+    }
+    var issue = todo.issue && typeof todo.issue === 'object' ? todo.issue : null;
+    if (issue) {
+        var rep = issue.report || {};
+        var where = rep.repo ? rep.repo + (rep.number ? '#' + rep.number : '') : (rep.number ? '#' + rep.number : '');
+        rows += qtReadOnlyRow('Issue', qtJoin([where, issue.severity, rep.url]) || '(issue)', 'The issue extension (issue); its lifecycle runs in Processes');
+    }
+    if (todo.origin_correlation_id) {rows += qtReadOnlyRow('Origin correlation id', todo.origin_correlation_id, 'The issue link of a todo raised from an issue: the origin’s correlation id');}
+    if (todo.internal_correlation_id) {rows += qtReadOnlyRow('Internal correlation id', todo.internal_correlation_id);}
+    return qtRefsBodyHtml(qtFormRefs) + rows;
+}
+
+function qtEventsBody(todo) {
+    return '<div class="qt-events" title="on_event: what the todo reacts to besides its completion; written by the release tools, read-only here">' +
+        qtList(todo.on_event).map(function(e) { return '<div class="qt-event-line">' + qtEsc(qtEventLine(e)) + '</div>'; }).join('') + '</div>';
+}
+
+function qtRecordBody(todo) {
+    return '<pre class="qt-record-yaml" title="The whole record as stored; read-only">' + qtEsc(todo._recordYaml || '') + '</pre>';
+}
+
+/** Check the Blocked until lines; a bad one is named and nothing is saved. */
+function qtBlockedUntilError(lines) {
+    var bad = lines.filter(function(l) { return !/^\s*[a-z0-9_]+\s*(>=|>)\s*\d+\.\d+\.\d+\s*$/.test(l); });
+    return bad.length ? bad.map(function(l) { return '"' + l + '"'; }).join(', ') + ': each line is <package> >= x.y.z (or >)' : '';
+}
+
+/** Check an estimate: an ISO-8601 duration (`PT2H`, `PT1H30M`, `P1D`). */
+function qtEstimateError(v) {
+    if (!v) {return '';}
+    return /^P(?!$)(\d+Y)?(\d+M)?(\d+W)?(\d+D)?(T(?=\d)(\d+H)?(\d+M)?(\d+(\.\d+)?S)?)?$/.test(v) ? '' : '"' + v + '" is no ISO-8601 duration (e.g. PT2H, PT1H30M, P1D)';
+}
+
+/** Wire the new fields (each saves through the auto-save; a value the schema refuses is named and not saved). */
+function qtWireNewDetailFields() {
+    var bu = document.getElementById('qt-d-blocked-until');
+    if (bu) {bu.addEventListener('change', function() {
+        var lines = bu.value.split('\n').map(function(l) { return l.trim(); }).filter(Boolean);
+        var err = qtBlockedUntilError(lines);
+        document.getElementById('qt-d-blocked-until-error').textContent = err;
+        if (err) {return;}
+        document.getElementById('qt-d-blocked-until-marks').innerHTML = qtBlockedUntilMarksHtml(lines);
+        qtAutoSave();
+    });}
+    var est = document.getElementById('qt-d-estimate');
+    if (est) {est.addEventListener('change', function() {
+        var err = qtEstimateError(est.value.trim());
+        document.getElementById('qt-d-estimate-error').textContent = err;
+        if (!err) {qtAutoSave();}
+    });}
+    ['qt-d-remind-quest', 'qt-d-remind-run', 'qt-d-remind-prompt', 'qt-d-claim-hold', 'qt-d-claim-free'].forEach(function(id) {
+        var el = document.getElementById(id);
+        if (el) {el.addEventListener('change', qtAutoSave);}
+    });
+}
+
+/**
+ * The new fields as the form sends them (absent where the form has no such field): `blocked_until` (null when
+ * empty), `remind_target` (`<quest>/<run>`, '' clears it), `remind_prompt`, `claim_hold` / `claim_free`, `estimate`.
+ */
+function qtReadNewDetailFields() {
+    var el = function(id) { return document.getElementById(id); };
+    var out = {};
+    if (el('qt-d-blocked-until')) {
+        var lines = el('qt-d-blocked-until').value.split('\n').map(function(l) { return l.trim(); }).filter(Boolean);
+        out.blocked_until = lines.length ? lines : null;
+    }
+    if (el('qt-d-remind-quest')) {
+        var quest = el('qt-d-remind-quest').value.trim();
+        out.remind_target = quest ? quest + '/' + (el('qt-d-remind-run').value.trim() || 'default') : '';
+    }
+    if (el('qt-d-remind-prompt')) {out.remind_prompt = el('qt-d-remind-prompt').value;}
+    if (el('qt-d-claim-hold')) {out.claim_hold = el('qt-d-claim-hold').checked;}
+    if (el('qt-d-claim-free')) {out.claim_free = el('qt-d-claim-free').checked;}
+    if (el('qt-d-estimate')) {out.estimate = el('qt-d-estimate').value.trim();}
+    return out;
+}
+
+/** The host's pub.dev verdicts for the shown todo's `blocked_until`: the marks and the Dependencies summary. */
+function qtApplyBlockedUntilVerdicts(msg) {
+    if (!qtDetailTodo || msg.todoId !== qtDetailTodo.id) {return;}
+    qtBlockedUntilVerdicts = msg.verdicts || {};
+    var marks = document.getElementById('qt-d-blocked-until-marks');
+    var bu = document.getElementById('qt-d-blocked-until');
+    if (marks && bu) {marks.innerHTML = qtBlockedUntilMarksHtml(bu.value.split('\n').map(function(l) { return l.trim(); }).filter(Boolean));}
+    qtRefreshSectionSummary('deps');
+}
+
 function qtRenderDetail(todo) {
     qtDetailTodo = todo;
     var pane = document.getElementById('qt-detail-pane');
@@ -2428,8 +2947,7 @@ function qtRenderDetail(todo) {
     // Start collapsed — the point of the summary is to scan the list at a glance.
     qtDecisionOpen = qtFormDecisions.map(function() { return false; });
 
-    var blockedByBadges = qtRenderTodoBadges(todo.blocked_by || [], 'blocked-by');
-    var depsBadges = qtRenderTodoBadges(todo.dependencies || [], 'deps');
+    qtBlockedUntilVerdicts = {};
 
     pane.innerHTML = '<div class="qt-detail-form">' +
         qtFormRow('ID', '<span class="qt-id-row"><input id="qt-d-id" value="' + qtEsc(todo.id) + '" readonly class="qt-readonly">' + qtIdEditButton(todo) + '</span>') +
@@ -2445,36 +2963,28 @@ function qtRenderDetail(todo) {
         qtFormRow('Role', '<select id="qt-d-role" title="' + qtEsc(QT_ROLE_TITLE) + '">' + qtRoleOptions(todo.role) + '</select>') +
         qtFormRow('Profile', '<select id="qt-d-profile" title="' + qtEsc(QT_PROFILE_TITLE) + '">' + qtProfileOptions(todo.profile) + '</select>') +
         '</div>' +
-        qtTodoAspectRow(todo, todo.role || '') +
-        qtChatVarsSection(todo) +
         qtTodoButtonsRow(todo) +
         qtUserActionRow(todo.user_action === true, true) +
-        qtRepeatSection(todo) +
-        qtRemindSection(todo) +
-        qtRemindersSection(todo) +
         qtFormRow('Tags', '<div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;">' +
             '<div class="qt-tag-chips" id="qt-d-tags">' + qtRenderTagChipsHtml(qtFormTags) + '</div>' +
             '<input class="qt-tag-input" id="qt-d-tag-input" placeholder="Add tag...">' +
             '<button class="qt-edit-btn" id="qt-d-tag-picker-btn" title="Pick from existing tags">🏷️</button></div>') +
-        qtFormRow('Dependencies', '<div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;" id="qt-d-deps-wrap">' + depsBadges +
-            '<button class="qt-edit-btn" id="qt-d-deps-add" title="Add dependency">➕</button></div>') +
-        qtFormRow('Blocked By', '<div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;" id="qt-d-blocked-wrap">' + blockedByBadges +
-            '<button class="qt-edit-btn" id="qt-d-blocked-add" title="Add blocked-by">➕</button></div>') +
-        qtRenderGroupRows(todo) +
-        ((todo.blocking || []).length
-            ? qtFormRow('Blocking', '<div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;" id="qt-d-blocking-wrap" title="The todos whose Blocked By names this one; set Blocked By on those to change it">' +
-                qtRenderTodoBadges(todo.blocking, 'blocking') + '</div>')
-            : '') +
-        qtFormRow('Work analysis', '<textarea id="qt-d-work-analysis" placeholder="How the todo is done (Markdown); the description says what, the notes how it went">' + qtEsc(todo.work_analysis || '') + '</textarea>') +
         qtFormRow('Notes' + qtMdButtons('notes', 'Notes'), '<textarea id="qt-d-notes" data-completion="on">' + qtEsc(todo.notes || '') + '</textarea>') +
-        qtRenderDecisionsSection() +
-        qtRenderScopeSection(qtFormScope) +
-        qtRenderRefsSection(qtFormRefs) +
+        qtSection('decisions', 'Decisions', todo, { body: qtDecisionsBodyHtml(), buttons: '<button class="qt-edit-btn" id="qt-decision-add-btn" title="Add decision">\u2795</button>' }) +
+        qtSection('work', 'Work analysis', todo, { body: '<textarea id="qt-d-work-analysis" placeholder="How the todo is done (Markdown); the description says what, the notes how it went">' + qtEsc(todo.work_analysis || '') + '</textarea>' }) +
+        qtSection('deps', 'Dependencies', todo, { body: qtDepsBody(todo) }) +
+        qtSection('repeat', 'Repeat', todo, { body: qtRepeatSection(todo) }) +
+        qtSection('reminders', 'Reminders', todo, { body: qtRemindersBody(todo) }) +
+        qtSection('guidance', 'Guidelines & variables', todo, { body: qtGuidanceBody(todo) }) +
+        qtSection('scope', 'Scope & resources', todo, { body: qtScopeBody(todo), buttons: '<button class="qt-edit-btn" id="qt-scope-edit-btn" title="Edit scope">✏️</button>' }) +
+        qtSection('links', 'Links', todo, { body: qtLinksBody(todo), buttons: qtRefAddButton() }) +
         qtReleaseSection(todo) +
         qtProcessesSection(todo) +
         qtBodySection(todo) +
         qtOnDoneSection(todo) +
+        qtSection('events', 'Events', todo, { body: qtEventsBody(todo) }) +
         qtRenderDatesSection(todo) +
+        qtSection('record', 'All fields (YAML)', todo, { body: qtRecordBody(todo) }) +
         '<div class="qt-form-actions">' +
         '<button class="icon-btn" id="qt-btn-delete" style="color:var(--vscode-errorForeground);">🗑️ Delete</button>' +
         '</div></div>';
@@ -2508,6 +3018,7 @@ function qtRenderDetail(todo) {
         });
     });
     qtAttachRemindersHandlers();
+    qtWireNewDetailFields();
     document.getElementById('qt-btn-delete').addEventListener('click', function() {
         var delQuestId = (todo._resolvedQuestId) || qtCurrentQuestId;
         vscode.postMessage({ type: 'qtDeleteTodo', questId: delQuestId, todoId: todo.id, sourceFile: todo._sourceFile });
@@ -2537,7 +3048,7 @@ function qtRenderDetail(todo) {
         }
         // A group's members row shows once the status is `group`.
         var membersRow = document.getElementById('qt-d-members-row');
-        if (membersRow && newStatus === 'group') { membersRow.style.display = ''; }
+        if (membersRow && newStatus === 'group') { membersRow.style.display = ''; qtOpenSection('deps'); }
         // Any non-terminal status clears completion metadata
         if (cdInput) cdInput.value = '';
         if (cbInput) cbInput.value = '';
@@ -2822,18 +3333,21 @@ function qtUpdateTodoPickerList(allTodos, category) {
 }
 
 // ── Section renderers ──
+/** The new-todo form's Scope section (the detail form's is part of Scope & resources). */
 function qtRenderScopeSection(scope) {
-    var summary = qtBuildScopeSummary(scope);
-    var filesBody = '';
-    if (scope && scope.files && scope.files.length) {
-        filesBody = '<div id="qt-scope-files-wrap" style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;margin-top:4px;">' +
-            qtRenderScopeFilesBadges(scope.files) + '</div>';
-    }
     return '<div class="qt-section-header" data-qt-section="scope">' +
         '<span class="codicon codicon-chevron-down"></span> Scope ' +
         '<button class="qt-edit-btn" id="qt-scope-edit-btn" title="Edit scope">✏️</button></div>' +
-        '<div class="qt-section-body" data-qt-section-body="scope">' +
-        '<div class="qt-scope-summary">' + qtEsc(summary) + '</div>' + filesBody + '</div>';
+        '<div class="qt-section-body" data-qt-section-body="scope">' + qtScopeBodyHtml(scope) + '</div>';
+}
+
+/** The scope's summary line and its file badges, in their own container (refreshed in place). */
+function qtScopeBodyHtml(scope) {
+    var files = scope && scope.files ? scope.files : [];
+    var filesBody = files.length
+        ? '<div id="qt-scope-files-wrap" style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;margin-top:4px;">' + qtRenderScopeFilesBadges(files) + '</div>'
+        : '';
+    return '<div id="qt-scope-body"><div class="qt-scope-summary">' + qtEsc(qtBuildScopeSummary(scope)) + '</div>' + filesBody + '</div>';
 }
 
 function qtBuildScopeSummary(scope) {
@@ -2892,24 +3406,31 @@ function qtAttachScopeFileHandlers() {
 }
 
 function qtRefreshScopeBody(skipAvailabilityRefresh) {
-    var body = document.querySelector('[data-qt-section-body="scope"]');
+    var body = document.getElementById('qt-scope-body');
     if (!body) return;
-    var summary = qtBuildScopeSummary(qtFormScope);
     var files = (qtFormScope && qtFormScope.files) ? qtFormScope.files : [];
-    var filesBody = files.length
-        ? '<div id="qt-scope-files-wrap" style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;margin-top:4px;">' + qtRenderScopeFilesBadges(files) + '</div>'
-        : '';
-    body.innerHTML = '<div class="qt-scope-summary">' + qtEsc(summary) + '</div>' + filesBody;
+    body.outerHTML = qtScopeBodyHtml(qtFormScope);
     qtAttachScopeFileHandlers();
     if (!skipAvailabilityRefresh) {
         qtRequestPathExtAppAvailability(files);
     }
 }
 
+/** The new-todo form's References section (the detail form's are part of Links). */
 function qtRenderRefsSection(refs) {
-    var body = '';
+    return '<div class="qt-section-header" data-qt-section="refs">' +
+        '<span class="codicon codicon-chevron-down"></span> References ' +
+        qtRefAddButton() + '</div>' +
+        '<div class="qt-section-body" data-qt-section-body="refs">' + qtRefsBodyHtml(refs) + '</div>';
+}
+
+function qtRefAddButton() { return '<button class="qt-edit-btn" id="qt-ref-add-btn" title="Add reference">➕</button>'; }
+
+/** The references with their buttons, in their own container (refreshed in place). */
+function qtRefsBodyHtml(refs) {
+    var list = '<div class="qt-scope-summary">(none)</div>';
     if (refs && refs.length) {
-        body = '<div class="qt-ref-list">' + refs.map(function(r, i) {
+        list = '<div class="qt-ref-list">' + refs.map(function(r, i) {
             var pathText = r.path || '';
             if (pathText && r.lines) pathText += ' [' + r.lines + ']';
             var urlText = r.url || '';
@@ -2925,13 +3446,8 @@ function qtRenderRefsSection(refs) {
                 '<button class="qt-edit-btn qt-ref-edit-btn" data-qt-ref-idx="' + i + '" title="Edit">✏️</button>' +
                 '<button class="qt-edit-btn qt-ref-rm-btn" data-qt-ref-idx="' + i + '" title="Remove">🗑️</button></div>';
         }).join('') + '</div>';
-    } else {
-        body = '<div class="qt-scope-summary">(none)</div>';
     }
-    return '<div class="qt-section-header" data-qt-section="refs">' +
-        '<span class="codicon codicon-chevron-down"></span> References ' +
-        '<button class="qt-edit-btn" id="qt-ref-add-btn" title="Add reference">➕</button></div>' +
-        '<div class="qt-section-body" data-qt-section-body="refs">' + body + '</div>';
+    return '<div id="qt-refs-body">' + list + '</div>';
 }
 
 // ── Decisions section ──
@@ -2956,21 +3472,14 @@ function qtDecisionRowHtml(d, i) {
 }
 
 function qtDecisionsBodyHtml() {
-    if (!qtFormDecisions.length) { return '<div class="qt-scope-summary">(none)</div>'; }
-    return '<div class="qt-decision-list">' + qtFormDecisions.map(qtDecisionRowHtml).join('') + '</div>';
-}
-
-function qtRenderDecisionsSection() {
-    return '<div class="qt-section-header" data-qt-section="decisions">' +
-        '<span class="codicon codicon-chevron-down"></span> Decisions ' +
-        '<button class="qt-edit-btn" id="qt-decision-add-btn" title="Add decision">\u2795</button></div>' +
-        '<div class="qt-section-body" data-qt-section-body="decisions">' + qtDecisionsBodyHtml() + '</div>';
+    if (!qtFormDecisions.length) { return '<div id="qt-decisions-body"><div class="qt-scope-summary">(none)</div></div>'; }
+    return '<div id="qt-decisions-body"><div class="qt-decision-list">' + qtFormDecisions.map(qtDecisionRowHtml).join('') + '</div></div>';
 }
 
 function qtRefreshDecisionsBody() {
-    var body = document.querySelector('[data-qt-section-body="decisions"]');
+    var body = document.getElementById('qt-decisions-body');
     if (!body) return;
-    body.innerHTML = qtDecisionsBodyHtml();
+    body.outerHTML = qtDecisionsBodyHtml();
     qtAttachDecisionHandlers();
 }
 
@@ -3027,23 +3536,28 @@ function qtAttachDecisionHandlers() {
 }
 
 function qtRenderDatesSection(todo) {
-    return '<div class="qt-section-header" data-qt-section="dates">' +
-        '<span class="codicon codicon-chevron-down"></span> Dates</div>' +
-        '<div class="qt-section-body" data-qt-section-body="dates">' +
-        '<div class="qt-inline-row">' +
+    return qtSection('dates', 'Dates', todo, { body: qtDatesBody(todo) });
+}
+
+/** Created, Updated, Due, Completed, By, the estimate (an ISO-8601 duration), the author (read-only), the agent answer. */
+function qtDatesBody(todo) {
+    return '<div class="qt-inline-row">' +
         qtFormRow('Created', '<input type="date" id="qt-d-created-date" value="' + qtEsc(todo.created || '') + '">') +
         qtFormRow('Updated', '<input type="date" value="' + qtEsc(todo.updated || '') + '" readonly class="qt-readonly">') +
         '</div>' +
         // The target completion date (vscimpb152aa): past it, an open todo is overdue; on it, one reminder.
         '<div class="qt-inline-row">' +
         qtFormRow('Due', '<input type="date" id="qt-d-due-date" value="' + qtEsc(todo.due || '') + '"' +
-            (todo.overdue === true ? ' class="qt-overdue-input" title="Overdue"' : '') + '>' +
-            (todo.due_reminded ? '<span class="qt-due-reminded" title="The one reminder for this date went out">🔔 ' + qtEsc(String(todo.due_reminded).replace('T', ' ')) + '</span>' : '')) +
+            (todo.overdue === true ? ' class="qt-overdue-input" title="Overdue"' : '') + '>') +
+        qtFormRow('Estimate', '<input id="qt-d-estimate" placeholder="PT2H" value="' + qtEsc(todo.estimate || '') + '" title="The effort estimate as an ISO-8601 duration: PT2H, PT1H30M, P1D">' +
+            '<div class="qt-field-error" id="qt-d-estimate-error"></div>') +
         '</div>' +
         '<div class="qt-inline-row">' +
         qtFormRow('Completed', '<input type="date" id="qt-d-completed-date" value="' + qtEsc(todo.completed_date || '') + '">') +
         qtFormRow('By', '<input id="qt-d-completed-by" value="' + qtEsc(todo.completed_by || '') + '">') +
-        '</div>' + qtAnswerRow(todo) + '</div>';
+        '</div>' +
+        (todo.author ? qtReadOnlyRow('Author', todo.author, 'Who created the todo; read-only') : '') +
+        qtAnswerRow(todo);
 }
 
 /**
@@ -3172,12 +3686,19 @@ function qtAttachTagRemoveHandlers() {
 // ── Collapsible section + scope/ref event wiring ──
 function qtAttachSectionHandlers() {
     document.querySelectorAll('.qt-section-header').forEach(function(hdr) {
+        // A header's add / edit button opens its section, so what it adds shows; caught on the way down, since the
+        // buttons stop their click from bubbling.
         hdr.addEventListener('click', function(e) {
-            if (e.target.closest('.qt-edit-btn')) return;
-            hdr.classList.toggle('collapsed');
+            if (e.target.closest('.qt-edit-btn')) { qtOpenSection(hdr.dataset.qtSection); }
+        }, true);
+        hdr.addEventListener('click', function(e) {
             var key = hdr.dataset.qtSection;
+            if (e.target.closest('.qt-edit-btn')) { return; }
+            hdr.classList.toggle('collapsed');
             var body = document.querySelector('[data-qt-section-body="' + key + '"]');
             if (body) body.classList.toggle('hidden');
+            // Closed, it shows its summary: of the form as it is now.
+            if (hdr.classList.contains('collapsed')) qtRefreshSectionSummary(key);
         });
     });
     var scopeBtn = document.getElementById('qt-scope-edit-btn');
@@ -3218,28 +3739,9 @@ function qtAttachRefHandlers() {
 }
 
 function qtRefreshRefsBody(skipAvailabilityRefresh) {
-    var body = document.querySelector('[data-qt-section-body="refs"]');
+    var body = document.getElementById('qt-refs-body');
     if (!body) return;
-    if (qtFormRefs.length) {
-        body.innerHTML = '<div class="qt-ref-list">' + qtFormRefs.map(function(r, i) {
-            var pathText = r.path || '';
-            if (pathText && r.lines) pathText += ' [' + r.lines + ']';
-            var urlText = r.url || '';
-            var descLine = r.description ? '<div style="font-size:11px;font-weight:600;">' + qtEsc(r.description) + '</div>' : '';
-            var pathLine = pathText ? '<div style="font-size:11px;opacity:0.7;">Path: ' + qtEsc(pathText) + '</div>' : '';
-            var urlLine = urlText ? '<div style="font-size:11px;opacity:0.7;">URL: ' + qtEsc(urlText) + '</div>' : '';
-            var targetLine = (pathLine || urlLine) ? (pathLine + urlLine) : '<div style="font-size:11px;opacity:0.7;">(ref)</div>';
-            var openInEditorBtn = '<button class="qt-edit-btn qt-ref-open-btn" data-qt-ref-idx="' + i + '" title="Open in editor">📄</button>';
-            var openInExtBtn = (r.path && qtPathExtAppAvailability[r.path]) ? '<button class="qt-edit-btn qt-ref-ext-btn" data-qt-ref-idx="' + i + '" title="Open in external app">🖥️</button>' : '';
-            return '<div class="qt-ref-item">' +
-                '<span class="qt-ref-text">' + (descLine || '<div style="font-size:11px;font-weight:600;">(no description)</div>') + targetLine + '</span>' +
-                openInEditorBtn + openInExtBtn +
-                '<button class="qt-edit-btn qt-ref-edit-btn" data-qt-ref-idx="' + i + '" title="Edit">✏️</button>' +
-                '<button class="qt-edit-btn qt-ref-rm-btn" data-qt-ref-idx="' + i + '" title="Remove">🗑️</button></div>';
-        }).join('') + '</div>';
-    } else {
-        body.innerHTML = '<div class="qt-scope-summary">(none)</div>';
-    }
+    body.outerHTML = qtRefsBodyHtml(qtFormRefs);
     if (!skipAvailabilityRefresh) {
         var refPaths = qtFormRefs.filter(function(r) { return !!r.path; }).map(function(r) { return r.path; });
         qtRequestPathExtAppAvailability(refPaths);
@@ -3589,7 +4091,7 @@ function qtCollectFormData() {
         on_done: qtReadOnDoneForm(),
         // The release model's fields (tom_todo_model 7); absent where the form has no such field.
         work_analysis: document.getElementById('qt-d-work-analysis') ? document.getElementById('qt-d-work-analysis').value : undefined,
-    }, qtReadReleaseForm());
+    }, qtReadReleaseForm(), qtReadNewDetailFields());
 }
 
 function qtShowNewTodoForm(id) {
@@ -3758,9 +4260,7 @@ function qtOnDoneSection(todo) {
         ? [fb.quest ? 'quest ' + fb.quest : '', fb.run ? 'run ' + fb.run : '', fb.session ? 'session ' + fb.session : '', fb.todo ? 'todo ' + fb.todo : '', fb.at ? fb.at.replace('T', ' ') : '']
             .filter(Boolean).join(' · ')
         : '';
-    return '<div class="qt-section-header" data-qt-section="ondone">' +
-        '<span class="codicon codicon-chevron-down"></span> After done</div>' +
-        '<div class="qt-section-body" data-qt-section-body="ondone" id="qt-od">' +
+    return qtSection('ondone', 'After done', todo || {}, { bodyId: 'qt-od', body:
         qtFormRow('Targets', '<input id="qt-od-todos" placeholder="todo ids, comma-separated; <quest>/<id> for a todo of another quest" title="The todos unblock sets free: a bare id in this todo\'s quest, <quest>/<id> in another" value="' + qtEsc((od.todos || []).join(', ')) + '">') +
         qtFormRow('Actions', '<span class="qt-od-actions">' + QT_OD_ACTIONS.map(function(a) {
             return '<label title="' + qtEsc(a[2]) + '"><input type="checkbox" data-od-action="' + a[0] + '"' + (acts.indexOf(a[0]) >= 0 ? ' checked' : '') + '>' + a[1] + '</label>';
@@ -3773,8 +4273,7 @@ function qtOnDoneSection(todo) {
         qtFormRow('Finished prompt', '<textarea id="qt-od-finished" placeholder="Always queued in the same quest and run, directly after the todo; for a group the group-finished prompt">' + qtEsc(od.finished_prompt || '') + '</textarea>') +
         qtFormRow('Notify prompt' + qtMdButtons('od-notify', 'Notify prompt'), '<textarea id="qt-od-notify" placeholder="The done notification, sent next in the run that queued the todo (notify filed-by: the filed-by quest and run). Empty: the Todo — Done Notification template when the queuing panel\'s bell was on, or with notify filed-by">' + qtEsc(od.notify_prompt || '') + '</textarea>') +
         qtFormRow('Report to', '<input id="qt-od-report" placeholder="path#section" value="' + qtEsc(od.report_to || '') + '">') +
-        qtFormRow('Filed by', '<input id="qt-od-filed-by" readonly class="qt-readonly" value="' + qtEsc(filedBy || '(not recorded)') + '" title="Written when the todo was filed; not editable">') +
-        '</div>';
+        qtFormRow('Filed by', '<input id="qt-od-filed-by" readonly class="qt-readonly" value="' + qtEsc(filedBy || '(not recorded)') + '" title="Written when the todo was filed; not editable">') });
 }
 
 /** The After done group as `on_done`: null when it holds nothing, undefined when the form has no such group. */
@@ -3847,10 +4346,13 @@ var QT_RP_MONTHS = ['January','February','March','April','May','June','July','Au
 function qtRepeatSection(todo) {
     var info = '';
     if (todo && todo.repeat) {
-        info = (todo.repeat_count ? 'Done ' + todo.repeat_count + ' time' + (todo.repeat_count === 1 ? '' : 's') + '. ' : '') +
-            (todo.status === 'waiting-for-repeat' ? (todo.next_repeat ? 'Next: ' + String(todo.next_repeat).replace('T', ' ') : 'Waits to be repeated by hand.') : '');
+        // All of its state: how often it was done, whether it waits for its repetition, and when that comes.
+        info = 'Done ' + (todo.repeat_count || 0) + ' time' + (todo.repeat_count === 1 ? '' : 's') + '. ' +
+            (todo.status === 'waiting-for-repeat'
+                ? (todo.next_repeat ? 'Waiting for its repetition: next ' + String(todo.next_repeat).replace('T', ' ') + '.' : 'Waits to be repeated by hand.')
+                : (todo.next_repeat ? 'Next: ' + String(todo.next_repeat).replace('T', ' ') + '.' : 'Open now; done, it waits for its next repetition.'));
     }
-    return qtRuleSection('rp', 'Repeat', (todo && todo.repeat) || null, info);
+    return qtRuleSection('rp', 'Rule', (todo && todo.repeat) || null, info);
 }
 
 /**
@@ -3861,10 +4363,10 @@ function qtRepeatSection(todo) {
 function qtRemindSection(todo) {
     var info = '';
     if (todo && todo.remind) {
-        info = (todo.remind_count ? 'Sent ' + todo.remind_count + ' reminder' + (todo.remind_count === 1 ? '' : 's') + '. ' : '') +
+        info = 'Sent ' + (todo.remind_count || 0) + ' reminder' + (todo.remind_count === 1 ? '' : 's') + '. ' +
             (todo.next_remind ? 'Next: ' + String(todo.next_remind).replace('T', ' ') : 'The schedule has ended.');
     }
-    return qtRuleSection('rm', '🔔 Remind', (todo && todo.remind) || null, info);
+    return qtRuleSection('rm', '🔔 Schedule', (todo && todo.remind) || null, info);
 }
 
 /** A rule editor (`rp` the repeat rule, `rm` the reminder schedule), its fields' ids `qt-<k>-…`. */
@@ -4002,7 +4504,7 @@ function qtOffsetOf(date) {
  */
 function qtRemindersSection(todo) {
     qtFormReminders = ((todo && todo.reminders) || []).map(function(e) { return Object.assign({}, e); });
-    return qtFormRow('🔔 Reminders', '<div class="qt-reminders" id="qt-rmd">' + qtRemindersListHtml() +
+    return qtFormRow('One-shot', '<div class="qt-reminders" id="qt-rmd">' + qtRemindersListHtml() +
         '<div class="qt-rmd-add">' +
             '<select id="qt-rmd-kind"><option value="at">at</option><option value="before">before the due date</option></select>' +
             '<span data-rmd="at"> <input type="datetime-local" id="qt-rmd-at"></span>' +
@@ -4599,6 +5101,9 @@ function qtHandleMessage(msg) {
                 }
             }
             break;
+        case 'qtBlockedUntilVerdicts':
+            qtApplyBlockedUntilVerdicts(msg);
+            break;
         case 'qtTodoDetail':
             if (msg.todo) qtRenderDetail(msg.todo);
             break;
@@ -5070,20 +5575,19 @@ function qtPhasesText(phases) {
 }
 
 /**
- * The Release section of the detail form: Product, Work type, Review, Revisioning mode, Guidelines text, Resources,
- * Phases (on a group) and what the release-todo and planning tools write, read-only (group kind, release, release
- * phase, change item).
+ * The Release section of the detail form: Product, Work type, Review, Revisioning mode, and what the release-todo,
+ * planning and review tools write, read-only (group kind, release, release phase, change item, review and rework
+ * round). Guidelines text, Resources and Phases are in Guidelines & variables, Scope & resources and Dependencies.
  */
 function qtReleaseSection(todo) {
-    var isGroup = todo.status === 'group' || Array.isArray(todo.comprised_of);
     var readOnly = [];
     if (todo.group_kind) readOnly.push(['Group kind', todo.group_kind]);
     if (todo.release) readOnly.push(['Release', todo.release]);
     if (todo.release_phase) readOnly.push(['Release phase', todo.release_phase]);
     if (todo.change_item) readOnly.push(['Change item', todo.change_item]);
-    return '<div class="qt-section-header" data-qt-section="release">' +
-        '<span class="codicon codicon-chevron-down"></span> Release</div>' +
-        '<div class="qt-section-body" data-qt-section-body="release" id="qt-release">' +
+    if (todo.review_round) readOnly.push(['Review round', String(todo.review_round)]);
+    if (todo.rework_round) readOnly.push(['Rework round', String(todo.rework_round)]);
+    return qtSection('release', 'Release', todo, { bodyId: 'qt-release', body:
         '<div class="qt-inline-row">' +
         qtFormRow('Product', '<select id="qt-d-product" title="The product the todo belongs to: a product of the quest (its quest.yaml); empty: the quest’s own">' + qtProductOptions(todo.product || '') + '</select>') +
         qtFormRow('Work type', '<select id="qt-d-work-type" title="On a group: the process that runs it when it is queued, or none; empty: the queuing run’s work type">' + qtWorkTypeOptions(todo.work_type || '') + '</select>') +
@@ -5091,14 +5595,9 @@ function qtReleaseSection(todo) {
         qtFormRow('Review', '<select id="qt-d-review" title="Whether the work is reviewed; the most specific value that is not default wins">' + qtValueOptions(QT_REVIEW_VALUES, todo.review || '', '(not set)') + '</select>') +
         qtFormRow('Revisioning mode', '<select id="qt-d-revisioning" title="How the unit queued at this level is revisioned; empty: the quest’s setting">' + qtValueOptions(QT_REVISIONING_MODES, todo.revisioning_mode || '', '(the quest’s)') + '</select>') +
         '</div>' +
-        qtFormRow('Guidelines text', '<textarea id="qt-d-guidelines-text" placeholder="A Markdown guideline sent after the aspect guidelines">' + qtEsc(todo.guidelines_text || '') + '</textarea>') +
-        qtFormRow('Resources', '<textarea id="qt-d-resources" placeholder="One per line: git://<server>/<owner>/<repository>[@<branch>][#<path>], git-release://…, named://<name>" title="What the todo claims beside its packages, in the resource notation; an older form is written in the notation, a short form is refused">' + qtEsc((todo.resources || []).join('\n')) + '</textarea>' +
-            '<div class="qt-field-error" id="qt-d-resources-error"></div>') +
-        (isGroup ? qtFormRow('Phases', '<textarea id="qt-d-phases" placeholder="One line per phase: its members, comma-separated (as in Members); empty: one phase" title="Every member in exactly one phase; a member depends only on members of earlier phases">' + qtEsc(qtPhasesText(todo.phases)) + '</textarea>') : '') +
         readOnly.map(function(r) {
-            return qtFormRow(r[0], '<input readonly class="qt-readonly qt-release-readonly" value="' + qtEsc(r[1]) + '" title="Written by the release-todo and planning tools">');
-        }).join('') +
-        '</div>';
+            return qtFormRow(r[0], '<input readonly class="qt-readonly qt-release-readonly" value="' + qtEsc(r[1]) + '" title="Written by the release-todo, planning and review tools">');
+        }).join('') });
 }
 
 /** The resource notation, as far as the form checks it before saving (the host checks it in full). */
@@ -5166,7 +5665,6 @@ function qtReadReleaseForm() {
 /** The Processes section: each process of the todo with its position or status, its lane and its history; read-only. */
 function qtProcessesSection(todo) {
     var list = Array.isArray(todo.processes) ? todo.processes : [];
-    if (!list.length) return '';
     var rows = list.map(function(p, i) {
         var name = p.owner ? p.process + '@' + p.owner : p.process;
         var where = qtProcessPosition(p.position);
@@ -5182,9 +5680,8 @@ function qtProcessesSection(todo) {
             (history ? '<ul class="qt-process-history" title="Its history, newest first">' + history + '</ul>' : '') +
             '</div>';
     }).join('');
-    return '<div class="qt-section-header" data-qt-section="processes">' +
-        '<span class="codicon codicon-chevron-down"></span> Processes</div>' +
-        '<div class="qt-section-body" data-qt-section-body="processes" id="qt-processes" title="Moved through the process tools (tomAi_startProcess, tomAi_setProcessState, tomAi_setFlowStatus); read-only here">' + rows + '</div>';
+    return qtSection('processes', 'Processes', todo, { bodyId: 'qt-processes', body: rows,
+        bodyTitle: 'Moved through the process tools (tomAi_startProcess, tomAi_setProcessState, tomAi_setFlowStatus); read-only here' });
 }
 
 /** A process position as `phase › step[ › sub-step]`: the top level of a stack, or a `phase/step` text. */
@@ -5199,13 +5696,11 @@ function qtProcessPosition(pos) {
 /** The body by its type (the host prepares `_bodyView`): Markdown, text, a TomSpecs fragment's readable rendition. */
 function qtBodySection(todo) {
     var v = todo._bodyView;
-    if (!v) return '';
-    var label = { markdown: 'Markdown', text: 'text', readable: 'readable rendition', yaml: 'YAML (no readable rendition yet)', json: 'JSON' }[v.kind] || v.kind;
-    return '<div class="qt-section-header" data-qt-section="body">' +
-        '<span class="codicon codicon-chevron-down"></span> Body</div>' +
-        '<div class="qt-section-body" data-qt-section-body="body" id="qt-body">' +
-        '<div class="qt-body-type" title="body_type">' + qtEsc(todo.body_type || '') + ' — ' + qtEsc(label) + '</div>' +
-        '<pre class="qt-body qt-body-' + qtEsc(v.kind) + '">' + qtEsc(v.text) + '</pre></div>';
+    var label = v ? ({ markdown: 'Markdown', text: 'text', readable: 'readable rendition', yaml: 'YAML (no readable rendition yet)', json: 'JSON' }[v.kind] || v.kind) : '';
+    return qtSection('body', 'Body', todo, { bodyId: 'qt-body', body: v
+        ? '<div class="qt-body-type" title="body_type">' + qtEsc(todo.body_type || '') + ' — ' + qtEsc(label) + '</div>' +
+            '<pre class="qt-body qt-body-' + qtEsc(v.kind) + '">' + qtEsc(v.text) + '</pre>'
+        : '' });
 }
 
 /** The phase (0-based) of a group's member `ref`, or -1 (no phases, or not in one). */
@@ -5256,6 +5751,7 @@ function qtRenderPointerDetail(todo) {
         qtFormRow('ID', '<input readonly class="qt-readonly" id="qt-d-id" value="' + qtEsc(todo.id) + '">') +
         fields + qtProcessesSection(todo) + qtBodySection(todo) +
         '<div class="qt-form-actions"><button class="icon-btn" id="qt-btn-remove-pointer" title="Remove this reference entry from this quest; the record stays">🗑️ Remove reference entry</button></div></div>';
+    qtAttachSectionHandlers();
     document.getElementById('qt-btn-remove-pointer').addEventListener('click', function() {
         vscode.postMessage({ type: 'qtDeleteTodo', questId: todo._resolvedQuestId || qtCurrentQuestId, todoId: todo.id, sourceFile: todo._sourceFile });
     });

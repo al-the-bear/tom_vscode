@@ -128,6 +128,20 @@
 .qt-section-header.collapsed .codicon { transform: rotate(-90deg); }
 .qt-section-body { padding-left: 4px; }
 .qt-section-body.hidden { display: none; }
+.qt-section-header.empty { opacity: 0.55; font-weight: 400; }
+.qt-section-summary { font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+/* The summary is the closed section's: an open one shows its fields. */
+.qt-section-header:not(.collapsed) .qt-section-summary { display: none; }
+.qt-short-area { min-height: 40px; }
+.qt-bu-line { font-size: 11px; font-family: var(--vscode-editor-font-family); }
+.qt-bu-mark { display: inline-block; width: 1em; text-align: center; font-weight: 600; }
+.qt-bu-met { color: var(--vscode-testing-iconPassed, #3c3); }
+.qt-bu-open { color: var(--vscode-errorForeground); }
+.qt-bu-unknown { color: var(--vscode-descriptionForeground); }
+.qt-claims { display: inline-flex; gap: 12px; flex-wrap: wrap; }
+.qt-claims label { display: inline-flex; align-items: center; gap: 4px; }
+.qt-event-line { font-size: 11px; font-family: var(--vscode-editor-font-family); padding: 1px 0; }
+.qt-record-yaml { font-size: 11px; font-family: var(--vscode-editor-font-family); white-space: pre-wrap; word-break: break-word; margin: 2px 0; padding: 4px 6px; background: var(--vscode-textCodeBlock-background); border-radius: 3px; max-height: 480px; overflow: auto; }
 .qt-inline-row { display: flex; gap: 6px; flex-wrap: wrap; }
 .qt-inline-row .qt-form-row { flex: 1; min-width: 100px; }
 .qt-ref-list { display: flex; flex-direction: column; gap: 4px; }
@@ -246,7 +260,6 @@
 .qt-todo-item .qt-due.qt-overdue { color: var(--vscode-errorForeground, #f14c4c); font-weight: 600; }
 .qt-todo-item.overdue .ttitle { color: var(--vscode-errorForeground, #f14c4c); }
 .qt-overdue-input { border-color: var(--vscode-errorForeground, #f14c4c) !important; color: var(--vscode-errorForeground, #f14c4c); }
-.qt-due-reminded { margin-left: 6px; font-size: 0.85em; color: var(--vscode-descriptionForeground); }
 .qt-group-header .qt-group-queued { margin-left: 6px; font-size: 0.8em; padding: 0 4px; border-radius: 8px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); flex: 0 100 auto; min-width: 2.5em; max-width: 12em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .qt-id-row { display: flex; align-items: center; gap: 4px; flex: 1; }
 .qt-id-row input { flex: 1; }
