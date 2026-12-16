@@ -7,7 +7,8 @@
  *   PI-1 the serializer: a stack with its `queuedBy` written and read back unchanged; an older single level; nothing
  *   PI-2 the queue file's forms read back; malformed ones are none
  *   PI-3 the refusals: the default lane (naming the other lanes), an unknown process or todo, a process of no queued
- *        category, an input that does not fit the todo (todo / group / release phase todo)
+ *        category, an input that does not fit the todo (todo / group / release phase todo); a run's own prompt
+ *        process (quest-keeper, quest-master, planning, release-master) is run
  *   PI-4 the slot: open children, then the lane's messages, then an item placed next; other lanes are left alone
  *   PI-5 the service: start writes the entry at the first position marked by the item (continuing an open one,
  *        taking over a stale mark, held run-busy by a live one); a move is written and counted; finish unmarks;
@@ -111,6 +112,11 @@ describe('the process item', () => {
         assert.match(processItemRefusal({ run: 'r1', process: p, def: GROUP_MAIN, todo: { id: 'rp', status: 'group', groupKind: 'release_phase' } })!, /is a release-todo/);
         assert.equal(processItemRefusal({ run: 'r1', process: p, def: PROMPTED, todo }), undefined, 'a prompt process runs on any todo');
         assert.match(processItemRefusal({ run: 'r1', process: p, def: OTHER, todo })!, /no process the queue runs/);
+        // A run's own message-handling process (09_cex3): a prompt process of the category of a standard or release run.
+        for (const category of ['quest-keeper', 'quest-master', 'planning', 'release-master']) {
+            const own = def({ id: category, categories: [category], input: { kind: 'prompt' }, phases: [{ id: 'a', steps: [{ id: 's', prompt: 'S.' }] }] });
+            assert.equal(processItemRefusal({ run: 'quest-keeper', process: p, def: own, todo }), undefined, category);
+        }
     });
 
     test('PRIT-4: the slot', () => {

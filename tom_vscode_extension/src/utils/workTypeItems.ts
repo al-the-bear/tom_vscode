@@ -8,8 +8,8 @@
  *   work type, and a chat panel Send routed through the queue the chat-prompt work type: the prompt is put into a
  *   prompt todo (utils/promptTodos.ts) and the item becomes a process item on it. `none`: the item runs as it is.
  * - **Not looked up** ({@link workTypeExclusion}): items a running process queues (its prompts, its children, its
- *   walks), the extension's own items (control items, process-move markers, the quest keeper's items, done
- *   notifications), timers that name their process (their items are process items already), walks (`<prefix>*`,
+ *   walks), the extension's own items (control items, process-move markers, the informed session's read-in,
+ *   compaction and re-seed, done notifications), timers that name their process (their items are process items already), walks (`<prefix>*`,
  *   repeats), prompts with pre-prompts or follow-ups of their own, chat sends shown in the queue, items of the
  *   `default` lane (it runs no process) and process items. A **pinned** item (`workType: <process> | none`)
  *   takes its pin instead.
@@ -67,12 +67,17 @@ export function workTypeUnitOf(item: Pick<WorkTypeItem, 'repeatCount'>): WorkTyp
     return m ? { kind: m[1] as 'todo' | 'group', quest: m[2], id: m[3] } : { kind: 'prompt' };
 }
 
+/** The quest keeper's items that are the informed session's bookkeeping (their answers are read): never through a process. */
+const KEEPER_BOOKKEEPING: ReadonlySet<string> = new Set(['read-in', 'compaction', 'reseed']);
+
 /** Why the work type is not looked up for `item`; undefined when it is. */
 export function workTypeExclusion(item: WorkTypeItem): string | undefined {
     if (item.process) { return 'a process item'; }
     if (item.processRun || item.processChild || item.processItem) { return 'an item a running process queued'; }
     if (item.processMove !== undefined || item.control !== undefined) { return 'a control item'; }
-    if (item.keeperKind || item.notificationOf) { return 'the extension\'s own item'; }
+    // The informed session's own bookkeeping goes as it is: its answers are read by the extension. The heartbeat and the
+    // what-changed prompts run through the quest-keeper lane's work type (09_cex3: the process `quest-keeper`).
+    if ((item.keeperKind && KEEPER_BOOKKEEPING.has(item.keeperKind)) || item.notificationOf) { return 'the extension\'s own item'; }
     if (item.chatSource || item.status === 'chat' || item.status === 'chat-sent') { return 'a chat send shown in the queue'; }
     if (item.prePrompts?.length || item.followUps?.length) { return 'a prompt with pre-prompts or follow-ups of its own'; }
     if (item.inProcessSlot) { return 'a message in the slot of its lane\'s running process'; }

@@ -51,6 +51,9 @@ export function normalizeWorkTypeSettings(raw: unknown): WorkTypeSettings | unde
     return Object.keys(out).length ? out : undefined;
 }
 
+/** Every predefined category of a run's queued prompts: the standard runs' and the release runs' `release-master`. */
+export const RUN_PROMPT_CATEGORIES: readonly string[] = [...new Set(Object.values(STANDARD_RUN_CATEGORY)), 'release-master'];
+
 /**
  * The run's predefined category for its queued prompts: a standard run's own, `release-master` for a release run's
  * message and event items; undefined for any other run.

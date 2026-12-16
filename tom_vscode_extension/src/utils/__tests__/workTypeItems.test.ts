@@ -2,7 +2,8 @@
  * The work type applied to queue items (collab_execution 05_cex3, utils/workTypeItems.ts).
  *
  *   WTI-1 the unit: a TODO item, a GROUP item, a prompt; the category (todo, queued prompt, chat prompt)
- *   WTI-2 not looked up: process items, a running process's items, control items, the extension's own, chat sends,
+ *   WTI-2 not looked up: process items, a running process's items, control items, the extension's own (the informed
+ *         session's read-in, compaction and re-seed; not the heartbeat or a what-changed prompt), chat sends,
  *         walks and repeats, prompts with pre-prompts or follow-ups, the default lane
  *   WTI-3 looked up: a todo takes the run's todo work type; a queued group's own `work_type` beats the run's;
  *         a prompt the queued-prompt one, a chat Send the chat-prompt one; none when nothing is set
@@ -63,7 +64,9 @@ describe('the work type applied to queue items', () => {
             [{ ...PROMPT, processItem: true }, /running process/],
             [{ ...PROMPT, control: { kind: 'notify' } }, /control/],
             [{ ...PROMPT, processMove: { to: 'x' } }, /control/],
-            [{ ...PROMPT, keeperKind: 'heartbeat' }, /extension/],
+            [{ ...PROMPT, keeperKind: 'read-in' }, /extension/],
+            [{ ...PROMPT, keeperKind: 'compaction' }, /extension/],
+            [{ ...PROMPT, keeperKind: 'reseed' }, /extension/],
             [{ ...PROMPT, notificationOf: 'i1' }, /extension/],
             [{ ...PROMPT, status: 'chat' }, /chat send/],
             [{ ...PROMPT, repeatCount: 'x1_*' }, /walk/],
@@ -78,6 +81,9 @@ describe('the work type applied to queue items', () => {
             assert.equal(itemWorkType(item, LEVELS, CTX).applies, false);
         }
         assert.equal(workTypeExclusion(TODO), undefined);
+        // The heartbeat and the what-changed prompts run through the quest-keeper lane's work type (09_cex3).
+        assert.equal(workTypeExclusion({ ...PROMPT, keeperKind: 'heartbeat' }), undefined);
+        assert.equal(workTypeExclusion({ ...PROMPT, keeperKind: 'what-changed' }), undefined);
         assert.equal(workTypeExclusion({ ...PROMPT, repeatCount: '1' }), undefined, 'a repeat count of one is no repeat');
     });
 
