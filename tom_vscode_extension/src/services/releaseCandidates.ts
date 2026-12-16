@@ -711,6 +711,34 @@ export function ensureChangeSetGroup(ports: CandidatePorts, input: { release: st
     return isRefusal(group) ? group : { ok: true, quest: p.quest, id, created: true };
 }
 
+/**
+ * A todo for a change item a replay set up in a new patch release (`tomAi_replay`, 08a_rcy6): filed in the product's
+ * candidates file, a member of the release's change-set group (made when missing), its candidate flow `accepted`
+ * (`category` and `replaces` in its data), `change_item` naming the item. The caller writes the item's `todo` in the
+ * `PRM`.
+ */
+export function fileReplayedItem(
+    ports: CandidatePorts,
+    input: { release: string; item: string; title: string; category?: string; replaces?: string },
+): { ok: true; quest: string; id: string; changeItem: string } | CandidateRefusal {
+    const rel = parseRelease(input.release);
+    if (!rel) { return refuse('invalidRelease', `"${input.release}" is no release.`); }
+    const group = ensureChangeSetGroup(ports, { release: input.release, kind: 'patch' });
+    if (isRefusal(group)) { return group; }
+    const id = `rpl_${ports.dateCode()}-${rel.major}-${rel.minor}-${rel.patch}-${slug(input.item)}`;
+    const why = idProblem(ports, group.quest, id);
+    if (why) { return refuse('idRefused', why); }
+    const changeItem = `${input.release}#${input.item}`;
+    const variables: Record<string, string> = { ...(input.category ? { category: input.category } : {}), ...(input.replaces ? { replaces: input.replaces } : {}) };
+    ports.create(group.quest, candidatesFileName(group.quest), {
+        id, title: input.title || input.item, status: 'not-started', product: rel.product, change_item: changeItem,
+        description: `The replay of ${input.replaces ?? 'a change item'} in the patch release ${input.release}, as its change item ${input.item}: carry the change over, then specify, realise and deliver it here.`,
+        processes: [flowEntry(CANDIDATE_FLOW, rel.product, 'accepted', 'tool', ports.now(), variables)],
+    });
+    appendMember(ports, group.quest, group.id, id);
+    return { ok: true, quest: group.quest, id, changeItem };
+}
+
 /** Write `patch` into the candidate flow's `variables` of the record (an `undefined` value removes the key). */
 export function setCandidateVariables(ports: CandidatePorts, record: LocatedTodo, product: string, patch: Record<string, string | undefined>): void {
     const entries = record.entry.processes as TodoProcessEntry[] | undefined;

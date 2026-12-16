@@ -1143,6 +1143,15 @@ A release phase todo queued with a release-todo process (`tomAi_queueReleaseTodo
 - **Hand changes** (on a todo-file change and, debounced, on a queue change): a lane slot gone before it was sent (an earlier slot still waits, or a walk whose member is not done), slots in another order, a member completed while its walk still waits, the process item gone or another item running the release phase todo — each reported once (`hand_changes_reported` in the record) to the release master as a `release-hand-change` event.
 - **A release phase todo with nothing to run** (only empty groups of this quest, or every member done) gets no item and is completed by `tomAi_queueReleaseTodo` at once.
 
+### 4.31 The release-tagged event
+
+`src/services/releaseEvents.ts` (behind ports; live in `src/tools/releaseEventsLive.ts`, installed at activation) raises the release-tagged event when a write through the extension's document store sets a `PRM`'s release status to `released` (R4 of a release, E4 of an emergency; the store's `setPrmWriteHook`). For every other release of the product that is in work on another line, with a base older than the tagged version:
+
+- **Up to the end of its Phase 3** (the release todo's `tom_specs` position): an event item for its release master, routed as every release event is (§ 4.26: its release run, else the quest master, else the quest's inbox when its window is closed). It offers the take-in: the release master suggests the subprocess `tom_specs_take_in` at the next step boundary, and you start it or not; the take-in itself is `tomAi_takeIn`.
+- **Past Phase 3:** the owed replay is recorded in its `PRM` (`tomAi_replay` with `owe`) and its release master is told; R4 of that release starts the owed replays. A failed record is named in the event, with the call that records it.
+
+A release that already took in, replayed or owes that version gets nothing; a release on the tagged release's own line gets nothing; two tags in a row raise two events. The event's data is `{kind: releaseTagged, offer: takeIn | replayOwed, tagged, release}`.
+
 ## 5. Edge cases and non-obvious bits
 
 - **Template expansion placeholders** (`${repeatNumber}`, `${repeatIndex}`, chat variables): handled at expand-time inside `_buildExpandedText` at [promptQueueManager.ts:1135](../src/managers/promptQueueManager.ts#L1135). A chat-variable-driven `repeatCount` is resolved the same way.

@@ -90,6 +90,8 @@ export const AVAILABLE_LLM_TOOLS = [
     'tomAi_decideCandidate',
     'tomAi_planReleaseCandidates',
     'tomAi_planChangeSet',
+    'tomAi_takeIn',
+    'tomAi_replay',
     'tomAi_notify',
     'tomAi_listNotifications',
     'tomAi_queueReleaseTodo',

@@ -216,6 +216,13 @@ export function renditionFileName(filePath: string): string {
     return path.basename(filePath).replace(/\.yaml$/, '.md');
 }
 
+/** Called after a release document (`*.prm.tomspecs.yaml`) is written through the store: its text before and after (08a_rcy6). */
+export type PrmWriteHook = (filePath: string, before: string, after: string) => void;
+let prmWriteHook: PrmWriteHook | undefined;
+
+/** Install what follows release documents written through the store (services/releaseEvents.ts; activation). */
+export function setPrmWriteHook(hook: PrmWriteHook | undefined): void { prmWriteHook = hook; }
+
 export class SomDocumentStore {
     constructor(
         private readonly service: SomModelService = SomModelService.instance,
@@ -557,6 +564,9 @@ export class SomDocumentStore {
         const result = { written: false, revision: sha256(text), diff: unifiedDiff(current, text, path.basename(filePath)) };
         if (options.dryRun) { return result; }
         await this.io.write(filePath, text);
+        if (prmWriteHook && filePath.endsWith('.prm.tomspecs.yaml')) {
+            try { prmWriteHook(filePath, current, text); } catch { /* the hook's failure is its own */ }
+        }
         return { ...result, written: true };
     }
 

@@ -121,6 +121,7 @@ import { registerProcessView } from './handlers/processPanel-handler';
 import { registerProcessFocus } from './handlers/processFocus-handler';
 import { registerProcessStatus } from './handlers/processStatus-handler';
 import { registerReleasePlanning } from './handlers/releasePlanning-handler';
+import { installReleaseTaggedHook } from './tools/releaseEventsLive';
 import { installProcessMoveMarkers, onSuggestionsDue } from './services/processActionService';
 import { openProcessBranchingEditor } from './handlers/processBranching-handler';
 import { registerNestedProcessCommands } from './services/nestedProcessCommands';
@@ -615,6 +616,8 @@ export async function activate(context: vscode.ExtensionContext) {
     registerProcessView(context);
     registerProcessStatus(context);
     registerReleasePlanning(context);
+    // The release-tagged event (08a_rcy6): a PRM written released through the document store offers take-ins / owes replays.
+    installReleaseTaggedHook((line) => console.log(`[release events] ${line}`));
     registerSessionsView(context);
     // @TOM VSC: this window's extension helper processes, profiles, heavy settings, and the status-bar total (vscimpb30).
     registerVscResourcesView(context);

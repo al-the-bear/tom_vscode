@@ -1026,6 +1026,8 @@ A product's specification lives in **release folders**: `<product folder>/releas
 | `tomAi_specDiff` | Two versions of a release's documents compared (`:spec-diff`), read-only: each side `{release, round?, ref?}` — the working tree, the end commit of a round report, a git ref; `path`, `marks`. Answers `equal`. `unknownRound`. | ✅ | ✅ | ✅ | ✅ |
 | `tomAi_releaseImpact` | The release's impact set: `impact/impact_set.yaml` read; with `write`, `:spec-impact-set` writes it from `impact/walk.json` (written by `:spec-impact-walk` when missing, or with `rewalk`) and `impact/verdicts.yaml`, with `impact/evaluation.md`, the extracts, back-links and test map when they exist. `releaseClosed`, `verdictsMissing`. Approval. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_releaseReport` | The release's change report into its `change_report/` (`:spec-release-report --release --base --base-ref --out --prm`): the base release's folder and tag, `--from-empty` for the initial development; the extracts and `irspecs/` when they exist (`ir`), `code` / `tests` folders, `overwrite`. `releaseClosed`, `baseNotReleased`. Approval. | ✅ | ✅ | ⚪ | ✅ |
+| `tomAi_takeIn` | Another line's released release (`from`) taken into a release in work (`release`) up to the end of its Phase 3 (`:spec-take-in --release --from --base [--impact] --phase --releases --report`): the common base from both base chains, the impact set when there is one, the phase from the release todo; the overlap report `impact/take_in_<version>.md`, the conflicts `X-<n>` decided with `tomAi_specDecideConflicts`. `pastPhase3` (replay instead), `releaseClosed`, `notReleased`, `productMismatch`, `noCommonBase`; outside a release's lane it asks (`declined`). Details below (§ 10). | ✅ | ✅ | ⚪ | ✅ |
+| `tomAi_replay` | Another line's released release (`items`) replayed (`:spec-replay`): with `owe` into a release in work (`onto`), the owed replay recorded in its `PRM`; otherwise onto a released release, the next free patch version on its line created with the replayed items `proposed`, each a todo in its change-set group named in the `PRM` and by `change_item`. `notReleased`, `notInWork`, `productMismatch`; outside a release's lane it asks (`declined`). Details below (§ 10). | ✅ | ✅ | ⚪ | ✅ |
 
 `tomAi_specImpactWalk` (§ 4.23b) takes a `release` too: the release's own `documents/` are walked and its folder gives the level, as `:spec-impact-walk --documents` does.
 
@@ -1834,6 +1836,24 @@ A release folder created from its base release's folder: `tomspecs :spec-release
 **Answer:** `{ok, outcome, release, folder, dryRun, result}` — `result` the command's JSON with workspace paths.
 
 **Arguments:** `product` (default the quest's only product), `version` and `kind` (required), `line` (default `<major>.x`), `base`, `dryRun`.
+
+### `tomAi_takeIn`
+
+Takes another line's released release into a release in work (§ 4.23c): `tomspecs :spec-take-in --release <folder> --from <folder> --base <common base folder> [--impact <release>/impact/impact_set.yaml] --phase <n> --releases <product folder>/releases --report <release>/impact/take_in_<version>.md [--dry-run] --json`, run in the spec root.
+
+- **The common base** is the newest release both base chains (the `PRM`s' `base`) reach; none is `noCommonBase`.
+- **The phase** is the release todo's `tom_specs` position (`phase3-2` is Phase 3, before the start Phase 0). Past Phase 3 (Phase 4 on, the release and emergency phases) the take-in is refused with `pastPhase3`: the other line's items are replayed after this release instead (`tomAi_replay` with `owe`).
+- **Refused before the run:** the convention's refusals (§ 4.23c), `productMismatch`, `releaseClosed` (the release is not in work), `notReleased` (`from` is not released). In a release's lane (`rel-…`) it writes; elsewhere it asks you first (`declined`, nothing run).
+- **Answer:** `{ok, release, from, base, phase, report, result}` — `result` the command's JSON: the marks written, the conflicts `X-<n>` (decide them with `tomAi_specDecideConflicts`), the check findings, the overlap with the impact set; `alreadyTakenIn` when the version was taken in before.
+
+### `tomAi_replay`
+
+Replays another line's released release (`items`, `<product>@<version>`), in one of two ways:
+
+- **`owe: true`:** `onto` is a release in work (else `notInWork`): `:spec-replay --owe --items <folder> --release <folder>` records in its `PRM` that it owes the replay; R4 of that release starts it. The release-tagged event (`doc/multi_transport_prompt_queue_revised.md` § 4.31) calls it for a release past Phase 3.
+- **Otherwise** `onto` is a released release (else `notReleased`): `:spec-replay --items --onto --to <releases>/<next patch> --version <next patch> --releases [--select <items>]` creates the next free patch version on `onto`'s line (`x.y.z+1`, skipping folders that exist) with the replayed items `proposed`. Each replayed item gets a todo in the new release's change-set group (`candidates.<quest>.todo.yaml`, flow `accepted`, `change_item: <product>@<version>#CHI-ITEM-<n>`), and the `PRM` item names it (`todo`). The new release's planning finalises the items, and its run is the release start's (`tomAi_startRelease`).
+- **Refused:** the convention's refusals, `productMismatch`, the command's own (`alreadyTakenIn`, `nothingToReplay`, …). In a release's lane it writes; elsewhere it asks you first (`declined`).
+- **Answer:** `{ok, release, owed?, todos: [{item, changeItem, todo}], result}`.
 
 ### `tomAi_docspecsGetSection`
 

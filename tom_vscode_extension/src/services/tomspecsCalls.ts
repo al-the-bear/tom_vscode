@@ -60,6 +60,9 @@ export const SPEC_COMMANDS: Readonly<Record<string, string>> = {
     'release-report': ':spec-release-report',
     // A release's change set (spec_change_set_cli.dart): change items added, taken, removed, dropped, moved in its PRM.
     'change-set': ':spec-change-set',
+    // Another line's release taken in (spec_take_in), and replayed as a patch release or owed (spec_replay).
+    'take-in': ':spec-take-in',
+    'replay': ':spec-replay',
     // The impact walk of a release's documents as JSON (`--documents <folder> --json --out <file>`).
     'impact-walk': ':spec-impact-walk',
 };
