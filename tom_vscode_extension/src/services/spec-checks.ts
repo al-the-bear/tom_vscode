@@ -275,7 +275,7 @@ export function runSpecSync(command: SpecSyncCommand, args: string[], options: {
 }
 
 /** A release command (spec_release_cli.dart): `tomspecs :spec-<command>`. */
-export type SpecReleaseCommand = 'release-create' | 'round-end' | 'diff' | 'impact-set' | 'release-report' | 'impact-walk' | 'change-set' | 'take-in' | 'replay';
+export type SpecReleaseCommand = 'release-create' | 'round-end' | 'diff' | 'impact-set' | 'release-report' | 'impact-walk' | 'change-set' | 'take-in' | 'replay' | 'dep-update';
 
 /**
  * Run a release command: `tomspecs :spec-<command> <args>` (the caller adds `--json`), in `cwd` — the product

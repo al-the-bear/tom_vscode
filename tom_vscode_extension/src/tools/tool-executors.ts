@@ -400,6 +400,7 @@ import { PARTNER_MEMBER_TOOLS } from './partner-member-tools';
 import { RELEASE_TODO_TOOLS_LIST } from './release-todo-tools';
 import { RELEASE_PLANNING_TOOLS_LIST } from './release-planning-tools';
 import { RELEASE_TAKEIN_TOOLS_LIST } from './release-takein-tools';
+import { RELEASE_DEPENDENCY_TOOLS } from './release-dependency-tools';
 import { NOTIFICATION_TOOLS } from './notification-tools';
 import { RELEASE_TODO_QUEUE_TOOLS } from './release-todo-queue-tools';
 import { RELEASE_TODO_CONTROL_TOOLS } from './release-todo-control-tools';
@@ -1285,6 +1286,7 @@ export const ALL_SHARED_TOOLS: SharedToolDefinition<any>[] = [
     ...RELEASE_TODO_TOOLS_LIST, // createReleaseTodo, updateReleaseTodo, getReleaseState (08_cex7)
     ...RELEASE_PLANNING_TOOLS_LIST, // proposeChangeItem, decideCandidate, planReleaseCandidates, planChangeSet (08a_rcy2)
     ...RELEASE_TAKEIN_TOOLS_LIST, // takeIn, replay (08a_rcy6)
+    ...RELEASE_DEPENDENCY_TOOLS,  // addDependencyChange, fileDependencyChanges, syncDependencies (09a_rcy1)
     ...NOTIFICATION_TOOLS,      // notify, listNotifications (08_cex8)
     ...RELEASE_TODO_QUEUE_TOOLS, // queueReleaseTodo, pickProcess (08_cex10)
     ...RELEASE_TODO_CONTROL_TOOLS, // releaseTodoAction (08_cex13)

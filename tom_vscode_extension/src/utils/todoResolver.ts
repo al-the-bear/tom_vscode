@@ -172,6 +172,11 @@ export class TodoResolver {
         return [...this.questIndex(quest).byId.values()].filter((t) => t.sibling === 'live');
     }
 
+    /** Every entry of `quest` — live, archived and deleted (one per id, live first): the ids it ever used. */
+    allEntries(quest: string): LocatedTodo[] {
+        return [...this.questIndex(quest).byId.values()];
+    }
+
     /** `quest`/`id` resolved to its record (see the module comment). */
     resolve(quest: string, id: string): TodoResolution {
         const asked = `${quest}/${id}`;

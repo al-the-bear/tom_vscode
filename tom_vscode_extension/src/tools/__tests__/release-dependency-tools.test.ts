@@ -1,0 +1,217 @@
+/* eslint-disable @typescript-eslint/naming-convention -- the todo schema's YAML keys (snake_case) */
+/**
+ * The dependency tools (tools/release-dependency-tools.ts, release_cycles 09a_rcy1) on the release fixture, the
+ * bundled tomspecs stubbed with fixture plans and the todo side the in-memory fakes of services/__tests__.
+ *
+ *   RDT-1 tomAi_fileDependencyChanges: `:spec-dep-update` with the release's PRM, `--quests-root`, the product's
+ *         quest as `--owner-quest`, `--root`, its Blueprint and the product's other open PRMs, `--plan-out`; only
+ *         `create` and `place` of the named entries applied; the created todos handed back with `--applied` (the
+ *         record as the command reads it); `dryRun` answers the plan and applies nothing; a released release refused
+ *   RDT-2 tomAi_syncDependencies: every part applied (update, messages too); the findings, proposals and derived of
+ *         the run after `--applied`; a refusal of the command answered with its code
+ *   RDT-3 tomAi_addDependencyChange in a release in work: the next DEP-<n> written into DEPCH (the todo fields beside
+ *         `spec`, the form from the provider's kind, the change items qualified), as release change marks — the
+ *         section's heading change id names the change item; then filed at once for that entry
+ *   RDT-4 …outside a release in work (planned): written plain, no change item needed
+ *   RDT-5 refused with nothing written: neededBy.release (the model has no such key), an unknown provider (the
+ *         providers listed), no change item in a release in work, an unknown change item, a malformed phase
+ *   RDT-6 the tools registered, categorised, available, documented
+ */
+
+import { after, describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as fs from 'fs';
+import * as path from 'path';
+
+import { installVscodeStub } from './_vscode-stub.js';
+installVscodeStub();
+
+import { argOf, argsOf, releaseFixture } from './_releaseFixture.js';
+import { withTiming } from './_timing.js';
+import { fakesWithQuests, fullPlan } from '../../services/__tests__/_depApplyFakes.js';
+import {
+    RELEASE_DEPENDENCY_TOOLS, addDependencyChangeImpl, fileDependencyChangesImpl, syncDependenciesImpl, type DependencyToolDeps,
+} from '../release-dependency-tools.js';
+import type { BinaryRun } from '../../services/dartBinariesStatus.js';
+import type { SpecReleaseCommand } from '../../services/spec-checks.js';
+import { AVAILABLE_LLM_TOOLS } from '../../utils/constants.js';
+import { CATEGORY_MAP } from '../../utils/toolCategories.js';
+
+type Json = Record<string, unknown>;
+const EXT = path.join(__dirname, '..', '..', '..');
+const CONFORMANCE_PRM = path.join(EXT, '..', '..', 'ai_build', 'tom_som_conformance', 'corpus', 'release', 'release.prm.tomspecs.yaml');
+
+const fx = releaseFixture('09a_rcy1_deps');
+after(() => fx.cleanup());
+
+/** The conformance release document as `app@<version>` with `status`. */
+function prm(version: string, status: string): string {
+    return fs.readFileSync(CONFORMANCE_PRM, 'utf8')
+        .replace(/tom_uam@1\.1\.0/g, `app@${version}`)
+        .replace(/tom_uam/g, 'app')
+        .replace(/version: \|2-\n {10}1\.1\.0/, `version: |2-\n          ${version}`)
+        .replace(/status: \|2-\n {10}inWork/, `status: |2-\n          ${status}`);
+}
+fx.addRelease('1.2.0', { kind: 'minor', status: 'inWork', base: '1.1.0' });
+fs.writeFileSync(path.join(fx.folder('1.2.0'), 'app.prm.tomspecs.yaml'), prm('1.2.0', 'inWork'));
+fx.addRelease('1.3.0', { kind: 'minor', status: 'planned', base: '1.2.0' });
+fs.writeFileSync(path.join(fx.folder('1.3.0'), 'app.prm.tomspecs.yaml'), prm('1.3.0', 'planned'));
+
+/** The final plan the run after `--applied` answers: the proposals and findings a person reads. */
+function finalPlan(): Json {
+    return {
+        ...fullPlan(), create: [], place: [],
+        proposals: [{ kind: 'interfaceChanged', entry: 'DEP-1', todo: 'own/x', concerns: 'text', ours: 'a', theirs: 'b', options: ['adopt', 'keep'], detail: 'the provider edited the body' }],
+        prmWrites: [{ entry: 'DEP-1', field: 'spec.state', old: 'to-file', new: 'filed' }],
+        check: { outcome: 'findings', findings: [{ code: 'depDue', entry: 'DEP-2', detail: 'later than needed' }] },
+    };
+}
+
+/** A runner answering `:spec-dep-update`: the plan on `--plan-out`, the final plan on `--applied` (the record kept). */
+function depRunner(plan = fullPlan() as unknown as Json): { answer: (c: SpecReleaseCommand, a: string[]) => BinaryRun; applied: Json[] } {
+    const applied: Json[] = [];
+    return {
+        applied,
+        answer: (command, args) => {
+            assert.equal(command, 'dep-update');
+            const file = argOf(args, '--applied');
+            if (file) { applied.push(JSON.parse(fs.readFileSync(file, 'utf8')) as Json); }
+            return { exitCode: 0, stdout: `${JSON.stringify({ release: 'app@1.2.0', written: true, plan: file ? finalPlan() : plan })}\n`, stderr: '' };
+        },
+    };
+}
+
+function deps(answer: (c: SpecReleaseCommand, a: string[]) => BinaryRun): DependencyToolDeps & { fakes: ReturnType<typeof fakesWithQuests> } {
+    const fakes = fakesWithQuests();
+    return { ...fx.deps(answer), apply: fakes.ports, fakes };
+}
+
+describe('the dependency tools', () => {
+    test('RDT-1: tomAi_fileDependencyChanges', async () => {
+        fx.calls.length = 0;
+        const runner = depRunner();
+        const d = deps(runner.answer);
+        const r = JSON.parse(await withTiming('tomAi_fileDependencyChanges:typical', () => fileDependencyChangesImpl(d, { release: 'app@1.2.0', entries: ['DEP-1'] }))) as Json;
+        assert.equal(r.ok, true, JSON.stringify(r));
+        assert.equal(fx.calls.length, 2, 'the plan, then --applied');
+        const first = fx.calls[0].args;
+        assert.equal(argOf(first, '--prm'), path.join(fx.folder('1.2.0'), 'app.prm.tomspecs.yaml'));
+        assert.equal(argOf(first, '--quests-root'), path.join(fx.ws, '_ai', 'quests'));
+        assert.equal(argOf(first, '--owner-quest'), 'q');
+        assert.equal(argOf(first, '--root'), fx.ws);
+        assert.equal(argOf(first, '--blueprint'), path.join(fx.folder('1.2.0'), 'documents', 'app.sbp.tomspecs.yaml'));
+        assert.equal(argOf(first, '--integration'), undefined, 'no integration specification in the release');
+        assert.deepEqual(argsOf(first, '--prm-set').sort(), [path.join(fx.folder('1.1.0'), 'app.prm.tomspecs.yaml'), path.join(fx.folder('1.3.0'), 'app.prm.tomspecs.yaml')].sort(), 'the other open PRMs, not the released 1.0.0');
+        assert.ok(argOf(first, '--plan-out'));
+        assert.equal(fx.calls[0].cwd, fx.specRoot);
+        // Only DEP-1's create and place.
+        assert.deepEqual((r.entries as Json[]).map((e) => e.entry), ['DEP-1']);
+        assert.deepEqual(runner.applied, [{
+            format: 'dependency-update-applied', formatVersion: '1.0',
+            created: [{ key: 'DEP-1/candidate', entry: 'DEP-1', todo: 'own/appdep120_1_alpt-dep-1-candidate', flow: 'candidate@core', flowStatus: 'proposed', status: 'not-started' }],
+        }]);
+        assert.ok(fs.readdirSync(fx.folder('1.2.0')).every((n) => !n.startsWith('.dep-update-')), 'the scratch files removed');
+        assert.deepEqual(r.prmWrites, finalPlan().prmWrites);
+        // Every unfiled entry by default; entries not created again (the fakes' store is new each deps()).
+        const all = JSON.parse(await fileDependencyChangesImpl(deps(depRunner().answer), { release: 'app@1.2.0' })) as Json;
+        assert.deepEqual((all.entries as Json[]).map((e) => e.entry), ['DEP-1', 'DEP-2', 'DEP-3', 'DEP-4', 'DEP-5', 'DEP-6']);
+        // dryRun: the plan answered, nothing applied, no --applied.
+        fx.calls.length = 0;
+        const dry = deps(depRunner().answer);
+        const dr = JSON.parse(await fileDependencyChangesImpl(dry, { release: 'app@1.2.0', dryRun: true })) as Json;
+        assert.equal(dr.dryRun, true);
+        assert.equal((dr.plan as Json).format, 'dependency-update-plan');
+        assert.equal(fx.calls.length, 1);
+        assert.ok(fx.calls[0].args.includes('--dry-run'));
+        assert.equal(dry.fakes.get('own', 'appdep120_1_alpt-dep-1-candidate'), undefined);
+        // A released release, an entry that is none.
+        const closed = JSON.parse(await fileDependencyChangesImpl(dry, { release: 'app@1.0.0' })) as Json;
+        assert.equal(closed.code, 'releaseClosed');
+        const bad = JSON.parse(await fileDependencyChangesImpl(deps(depRunner().answer), { release: 'app@1.2.0', entries: ['DEP-x'] })) as Json;
+        assert.equal(bad.code, 'usageError');
+    });
+
+    test('RDT-2: tomAi_syncDependencies', async () => {
+        const plan = fullPlan();
+        plan.messages = [{ entry: 'DEP-1', to: 'questMaster', quest: 'partner', text: 'DEP-1 is withdrawn.' }];
+        const runner = depRunner(plan as unknown as Json);
+        const d = deps(runner.answer);
+        const r = JSON.parse(await withTiming('tomAi_syncDependencies:typical', () => syncDependenciesImpl(d, { release: 'app@1.2.0' }))) as Json;
+        assert.equal(r.ok, true, JSON.stringify(r).slice(0, 400));
+        assert.deepEqual(r.proposals, finalPlan().proposals);
+        assert.deepEqual(r.findings, (finalPlan().check as Json).findings);
+        assert.deepEqual(r.derived, { features: [], stages: [] });
+        assert.deepEqual(d.fakes.requests.map((q) => q.text).filter((t) => t === 'DEP-1 is withdrawn.'), ['DEP-1 is withdrawn.'], 'messages sent');
+        assert.equal(runner.applied.length, 1);
+        // The command refuses: its code answered.
+        const refused = deps(() => ({ exitCode: 2, stdout: '{"refused":{"code":"revisionConflict","message":"moved"}}\n', stderr: 'refused: moved' }));
+        const rr = JSON.parse(await syncDependenciesImpl(refused, { release: 'app@1.2.0' })) as Json;
+        assert.deepEqual([rr.ok, rr.code], [false, 'revisionConflict']);
+    });
+
+    const input = (extra: Json = {}): Json => ({
+        release: 'app@1.2.0', provider: 'Tom Core', interface: 'IIS/externalInterfaces/EIE-INTE-LST-4',
+        neededBy: { features: ['FPE-ITEM-1'], byContract: 'phase4' }, changeItems: ['CHI-ITEM-1'],
+        todo: { title: 'The audit export endpoint', description: 'The endpoint the audit export calls.', priority: 'high', due: '2027-04-01' }, ...extra,
+    });
+    const prmOf = (version: string): string => fs.readFileSync(path.join(fx.folder(version), 'app.prm.tomspecs.yaml'), 'utf8');
+
+    test('RDT-3: tomAi_addDependencyChange in a release in work', async () => {
+        fx.calls.length = 0;
+        const d = deps(depRunner().answer);
+        const r = JSON.parse(await withTiming('tomAi_addDependencyChange:typical', () => addDependencyChangeImpl(d, input() as never))) as Json;
+        assert.equal(r.ok, true, JSON.stringify(r).slice(0, 600));
+        assert.deepEqual([r.entry, r.provider, r.form, r.written], ['DEP-2', 'PRV-PROV-1', 'candidate', true], 'the next id, the form from the kind internalTomSpecs');
+        assert.deepEqual(r.changeMarks, { release: '1.2.0', changeItems: ['CHI-ITEM-1'] });
+        const text = prmOf('1.2.0');
+        const entry = text.slice(text.indexOf('id: DEP-2'));
+        for (const line of ['title: The audit export endpoint', 'priority: high', 'due: 2027-04-01', 'provider: PRV-PROV-1', 'form: candidate',
+            'interface: IIS/externalInterfaces/EIE-INTE-LST-4', 'byContract: phase4', 'app@1.2.0#CHI-ITEM-1', '- dependency-change']) {
+            assert.ok(entry.includes(line), `${line} in the entry`);
+        }
+        assert.match(text, /DEPCH dependencyChanges:\n {6}changes:\n {8}- CHI-ITEM-1\n {6}content:/, 'the section\'s heading change id names the change item');
+        // Filed at once, for that entry only.
+        assert.equal(fx.calls.length, 2);
+        assert.deepEqual(((r.filed as Json).entries as Json[]).map((e) => e.entry), ['DEP-2'], 'the plan\'s other entries left alone');
+        assert.ok(argOf(fx.calls[1].args, '--applied'), 'its todos handed back');
+    });
+
+    test('RDT-4: outside a release in work', async () => {
+        const d = deps(depRunner().answer);
+        const r = JSON.parse(await addDependencyChangeImpl(d, input({ release: 'app@1.3.0', changeItems: [], provider: 'PRV-PROV-1', form: 'change' }) as never)) as Json;
+        assert.equal(r.ok, true, JSON.stringify(r).slice(0, 600));
+        assert.deepEqual([r.entry, r.form, r.changeMarks], ['DEP-2', 'change', undefined]);
+        const text = prmOf('1.3.0');
+        assert.ok(text.includes('id: DEP-2'));
+        assert.doesNotMatch(text, /DEPCH dependencyChanges:\n {6}changes:/, 'written plain: no heading change id');
+    });
+
+    test('RDT-5: refusals', async () => {
+        const before = prmOf('1.2.0');
+        const d = deps(depRunner().answer);
+        const run = async (extra: Json): Promise<Json> => JSON.parse(await addDependencyChangeImpl(d, input(extra) as never)) as Json;
+        assert.equal((await run({ neededBy: { release: 'app@1.3.0', features: ['FPE-ITEM-1'] } })).code, 'neededByReleaseUnsupported');
+        const unknown = await run({ provider: 'Nobody' });
+        assert.equal(unknown.code, 'unknownProvider');
+        assert.deepEqual(unknown.providers, ['PRV-PROV-1 (Tom Core)']);
+        assert.equal((await run({ changeItems: [] })).code, 'noActiveChangeItem');
+        assert.equal((await run({ changeItems: ['CHI-ITEM-9'] })).code, 'unknownChangeItem');
+        assert.equal((await run({ neededBy: { byContract: 'phase9' } })).code, 'usageError');
+        assert.equal((await run({ neededBy: {} })).code, 'usageError');
+        assert.equal(prmOf('1.2.0'), before, 'nothing written');
+    });
+
+    test('RDT-6: registered and documented', () => {
+        const names = RELEASE_DEPENDENCY_TOOLS.map((t) => t.name);
+        assert.deepEqual(names, ['tomAi_addDependencyChange', 'tomAi_fileDependencyChanges', 'tomAi_syncDependencies']);
+        const executors = fs.readFileSync(path.join(EXT, 'src', 'tools', 'tool-executors.ts'), 'utf8');
+        assert.match(executors, /\.\.\.RELEASE_DEPENDENCY_TOOLS,/);
+        const doc = fs.readFileSync(path.join(EXT, 'doc', 'llm_tools.md'), 'utf8');
+        for (const n of names) {
+            assert.ok((AVAILABLE_LLM_TOOLS as readonly string[]).includes(n), `${n} available`);
+            assert.ok(Object.values(CATEGORY_MAP).some((list) => list.includes(n)), `${n} categorised`);
+            assert.match(doc, new RegExp(`\\| \`${n}\` \\|`), `${n} in the tools' table`);
+            assert.match(doc, new RegExp(`### \`${n}\``), `${n} has its section`);
+        }
+    });
+});

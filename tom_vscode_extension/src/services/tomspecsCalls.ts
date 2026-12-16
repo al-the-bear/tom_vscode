@@ -63,6 +63,8 @@ export const SPEC_COMMANDS: Readonly<Record<string, string>> = {
     // Another line's release taken in (spec_take_in), and replayed as a patch release or owed (spec_replay).
     'take-in': ':spec-take-in',
     'replay': ':spec-replay',
+    // A release's dependency update (spec_dep_update): file, back-sync, check, write; the plan the extension applies.
+    'dep-update': ':spec-dep-update',
     // The impact walk of a release's documents as JSON (`--documents <folder> --json --out <file>`).
     'impact-walk': ':spec-impact-walk',
 };
