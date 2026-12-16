@@ -1100,6 +1100,7 @@ Runs on one machine talk through their groups' supervisors (utils/agentGroups.ts
   - its text names the sender, the kind, the group and the exchange, and how to answer (`tomAi_answerAgent`);
   - it stands at the front of its lane, behind the messages already waiting there (arrival order; the queue-position rule);
   - while it is sent, its run's chat variables are `message-exchange-id`, `message-kind`, `message-from`, `message-group` and `message-data` (JSON).
+  - Without a role of its own it runs as its run's coordinator (`coordinatorRoleOfRun`, `utils/processRuns.ts`): in a release lane `release_master`, in the `quest-master` run `quest_master`; never as the role of the process step its lane is at.
   - Under a queued-prompt process it goes through the lane's work type like any queued prompt.
   - A `tell` is closed as handled when its item was sent, or at once when delivered into a wait or a turn. An `ask` or `wait` stays open until it is answered.
 - **Inside a long item** (DP-401): the running prompt always finishes. A process item steps aside in its between-prompts slot (§ 4.23); a walk or a repeated prompt does the same at its iteration boundary (`messagesBetweenIterations`). Every message that came in during that prompt then runs, oldest first, as a plain prompt without its lane's work type (`messageInLongItemSlot`). After them the long item goes on with its next prompt; a message arriving meanwhile joins the round.

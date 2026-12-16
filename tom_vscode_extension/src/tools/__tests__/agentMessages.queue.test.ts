@@ -9,6 +9,8 @@
  *   AMQ-3 events of one release for one run wait as one item; another release is an item of its own
  *   AMQ-4 a paused run gets its message on resume, before its other items
  *   AMQ-5 the closed-window inbox: an inbox file carries the message, and its window queues it as a message item
+ *   AMQ-6 the coordinator's role (09_cex1): a release lane's message and event items run as `release_master`, the
+ *         `quest-master` run's as `quest_master`; a role of the item's own is kept; another run's get none
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- the entry file's YAML keys and the chat variables' names */
@@ -216,6 +218,21 @@ describe('messages as queue items', () => {
         } finally {
             queue().autoSendEnabled = false;
         }
+    });
+
+    test('AMQ-6: message items run as their run\'s coordinator', async () => {
+        clear();
+        const to = (run: string, role?: string): Promise<QueuedPrompt> =>
+            queue().enqueue({ originalText: `to ${run}`, agentMessage: { kind: 'event', from: 'extension', release: `${run}@1.0.0`, data: {} }, run, runIsExplicit: true, ...(role ? { role } : {}), transport: 'anthropic', deferSend: true, initialStatus: 'pending' });
+        const release = await to('rel-app-1_2_0');
+        const master = await to('quest-master');
+        const other = await to('docs');
+        const own = await to('rel-app-1_3_0', 'quest_keeper');
+        assert.deepEqual([release.role, master.role, other.role, own.role], ['release_master', 'quest_master', undefined, 'quest_keeper']);
+        const view = queue().roleViewOf(release, () => undefined);
+        assert.deepEqual([view.role, view.from], ['release_master', 'item'], 'its own role, before any process step\'s');
+        const work = await queue().enqueue({ originalText: 'work', run: 'rel-app-1_2_0', runIsExplicit: true, transport: 'anthropic', deferSend: true });
+        assert.equal(work.role, undefined, 'a work item of the lane keeps the lane\'s own roles');
     });
 
     test('AMQ-5: the closed-window inbox', () => {

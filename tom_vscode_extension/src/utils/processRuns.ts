@@ -82,6 +82,16 @@ export function isReleaseRun(run: string): boolean {
 }
 
 /**
+ * The coordinating role whose message and event items run in `run` (vscode_extension 09_cex1): a release lane's
+ * `release_master`, the `quest-master` run's `quest_master`; none elsewhere. A message item queued without a role of
+ * its own takes it, so a release lane's event item never runs as the role of the process step that lane is at.
+ */
+export function coordinatorRoleOfRun(run: string): 'release_master' | 'quest_master' | undefined {
+    if (isReleaseRun(run)) { return 'release_master'; }
+    return normalizeRun(run) === 'quest-master' ? 'quest_master' : undefined;
+}
+
+/**
  * The lane of the release `version` (`<major>.<minor>.<patch>`) of `product`: `rel-<product>-<major>_<minor>_<patch>`
  * (run names have no dots). Throws for a product id or version that does not fit.
  */

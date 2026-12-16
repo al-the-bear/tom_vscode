@@ -8,7 +8,7 @@
 
 import { partnerOfMember } from '../utils/releaseTodoMembers';
 import { canUpdateRunningPrompt, sendUpdateToRunningPrompt } from '../services/agentSdkLiveInputs';
-import { DEFAULT_RUN, isStandardRun, normalizeRun, parseReleaseRunName } from '../utils/processRuns';
+import { DEFAULT_RUN, coordinatorRoleOfRun, isStandardRun, normalizeRun, parseReleaseRunName } from '../utils/processRuns';
 import { todoChatVariablesPlan, todoProfilesRefusal, type TodoChatVariables } from '../utils/todoRunSettings';
 import { BUILTIN_RUN_QUEUE_SETTINGS, DEFAULT_RUN_ROLE, DEFAULT_SETTING_FIELDS, RUNS_BY_QUEST_KEY, defaultSettingsDiff, questRunsInFile, readQuestRunQueueSettings, runQueueSettingsToKeys, startWithDefaultsFrom, type RunQueueSettings } from '../utils/runQueueSettings';
 import { runQueueSession, runSessionName, sessionBaseName } from '../utils/runSessions';
@@ -2800,7 +2800,10 @@ export class PromptQueueManager {
             const body = opts.originalText;
             const joined = opts.agentMessage.kind === 'event' ? this._joinEvent(itemRun, { ...opts.agentMessage, body }) : undefined;
             if (joined) { return joined; }
-            opts = { ...opts, message: true, agentMessage: { ...opts.agentMessage, body }, originalText: messageText(opts.agentMessage, body) };
+            // Without a role of its own it runs as its run's coordinator (09_cex1): a release lane's release_master,
+            // the quest master in `quest-master`.
+            const role = opts.role?.trim() || coordinatorRoleOfRun(itemRun);
+            opts = { ...opts, message: true, agentMessage: { ...opts.agentMessage, body }, originalText: messageText(opts.agentMessage, body), ...(role ? { role } : {}) };
         }
         const resolvedRepeatCount = resolveRepeatCount(opts.repeatCount);
         const expanded = await this._buildExpandedText(
