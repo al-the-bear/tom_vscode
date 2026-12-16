@@ -4174,6 +4174,10 @@ function qtShowNewTodoForm(id) {
             vscode.postMessage({ type: 'qtShowError', message: 'Please enter: ' + missing.join(', ') });
             return;
         }
+        // The host asks the id and where the todo goes (addtodo1); Create waits for its answer, a cancel keeps the form.
+        var createBtn = document.getElementById('qt-btn-create');
+        if (createBtn.disabled) { return; }
+        createBtn.disabled = true;
         vscode.postMessage({ type: 'qtCreateTodo', questId: qtCurrentQuestId, todo: data, file: qtCurrentFile });
     });
     document.getElementById('qt-btn-cancel-create').addEventListener('click', function() {
@@ -4902,8 +4906,11 @@ function qtShowMassAddOverlay() {
             vscode.postMessage({ type: 'qtShowError', message: 'Fill in at least one row (ID + Title required).' });
             return;
         }
+        // The host asks where they go (and an id that is taken); the overlay stays until they are created (addtodo1).
+        var massCreate = document.getElementById('qt-mass-create');
+        if (massCreate.disabled) { return; }
+        massCreate.disabled = true;
         vscode.postMessage({ type: 'qtMassCreate', questId: qtCurrentQuestId, file: qtCurrentFile, todos: todos });
-        overlay.classList.remove('visible');
     });
     // Close overlay on background click
     overlay.addEventListener('click', function(e) {
@@ -5146,6 +5153,11 @@ function qtHandleMessage(msg) {
             vscode.postMessage({ type: 'qtGetTodos', questId: qtCurrentQuestId, file: qtCurrentFile });
             break;
         case 'qtCreated':
+            // Cancelled in a picker or refused: the form stays as it is, Create usable again.
+            if (!msg.success) {
+                var againBtn = document.getElementById('qt-btn-create');
+                if (againBtn) { againBtn.disabled = false; }
+            }
             if (msg.success) {
                 qtSelectedTodoId = msg.todo && msg.todo.id ? qtKeyFor(msg.questId || (qtCurrentQuestId.indexOf('__') === 0 ? '' : qtCurrentQuestId), msg.todo.id) : '';
                 // Auto-refresh list from backend to pick up new todo
@@ -5412,11 +5424,17 @@ function qtHandleMessage(msg) {
             }
             break;
         }
-        case 'qtMassCreated':
+        case 'qtMassCreated': {
+            // Created: the overlay closes; cancelled or refused before anything was written: it keeps its rows.
+            var massBtn = document.getElementById('qt-mass-create');
+            if (massBtn) { massBtn.disabled = false; }
             if (msg.success) {
+                var massOverlay = document.getElementById('qt-mass-overlay');
+                if (massOverlay) { massOverlay.classList.remove('visible'); }
                 vscode.postMessage({ type: 'qtGetTodos', questId: qtCurrentQuestId, file: qtCurrentFile });
             }
             break;
+        }
         case 'qtShowCandidates': {
             // A reveal of a todo the default filter hides (08a_rcy5): the toggle on.
             qtSetShowCandidates(msg.on !== false);

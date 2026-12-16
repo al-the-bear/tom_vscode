@@ -10,6 +10,9 @@
  *         group (status `group`)
  *   TNF-3 an edit after the create (the created todo shown, its notes changed): the save (qtSaveTodo) carries none of
  *         the group's members, dependencies, blocked-by or scope
+ *   TNF-4 (addtodo1) the host asks the id and the placement: Create is disabled until it answers (a second click posts
+ *         nothing); cancelled, Create is usable again and the form keeps what it holds; Mass Add keeps its overlay and
+ *         rows until the host says created, then closes it
  */
 
 import test, { describe } from 'node:test';
@@ -98,5 +101,33 @@ describe('the new-todo form', () => {
         assert.equal(save.blocked_by, undefined);
         assert.equal(save.scope, undefined);
         assert.equal(posted.filter((m) => m.type === 'qtSaveTodo').pop().todoId, record.id, 'saved into the new todo');
+    });
+
+    test('TNF-4: waiting for the pickers', (t) => {
+        const { w, d, posted } = setup(t);
+        createNew(w, d, { 'qt-d-title': 'Kept title' });
+        const btn = d.getElementById('qt-btn-create');
+        assert.equal(btn.disabled, true, 'disabled while the host asks');
+        btn.click();
+        assert.equal(posted.filter((m) => m.type === 'qtCreateTodo').length, 1, 'a second click posts nothing');
+        w.qtHandleMessage({ type: 'qtCreated', success: false, cancelled: true });
+        assert.equal(btn.disabled, false, 'usable again');
+        assert.equal(d.getElementById('qt-d-desc').value, 'A single todo.', 'the form keeps its content');
+        assert.equal(d.getElementById('qt-d-title').value, 'Kept title');
+        // Mass Add: the overlay stays until created.
+        w.qtShowMassAddOverlay();
+        const overlay = d.getElementById('qt-mass-overlay');
+        const row = d.querySelector('.qt-mass-row');
+        row.querySelector('input[name="title"]').value = 'A line';
+        d.getElementById('qt-mass-create').click();
+        assert.equal(posted.filter((m) => m.type === 'qtMassCreate').length, 1);
+        assert.ok(overlay.classList.contains('visible'), 'open while the host asks');
+        assert.equal(d.getElementById('qt-mass-create').disabled, true);
+        w.qtHandleMessage({ type: 'qtMassCreated', success: false, cancelled: true, count: 0 });
+        assert.ok(overlay.classList.contains('visible'), 'cancelled: still open');
+        assert.equal(d.querySelector('.qt-mass-row input[name="title"]').value, 'A line', 'its rows kept');
+        assert.equal(d.getElementById('qt-mass-create').disabled, false);
+        w.qtHandleMessage({ type: 'qtMassCreated', success: true, count: 1 });
+        assert.equal(overlay.classList.contains('visible'), false, 'created: closed');
     });
 });

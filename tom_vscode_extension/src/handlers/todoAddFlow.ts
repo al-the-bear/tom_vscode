@@ -46,9 +46,9 @@ export type PlacementKind = 'asIs' | 'idGroup' | 'groupTodo' | 'newGroupTodo' | 
 /** The button of the id box that puts a fresh date code into the id. */
 const FRESH_CODE_TOOLTIP = 'A fresh date code for this id (tomAi_generateIdPrefix)';
 
-/** Ask the todo's id: the suggested one prefilled, a fresh date code on the button. Undefined when cancelled. */
-export function askTodoId(quest: string, suggested: string, now: () => Date = () => new Date()): Promise<string | undefined> {
-    const taken = new Set(questTodo.readAllTodosShared(quest, questTodo.ALL_TODO_FILES).map((t) => t.id));
+/** Ask the todo's id: the suggested one prefilled, a fresh date code on the button; `alsoTaken` ids count as taken too (todos added with it). Undefined when cancelled. */
+export function askTodoId(quest: string, suggested: string, now: () => Date = () => new Date(), alsoTaken: Iterable<string> = []): Promise<string | undefined> {
+    const taken = new Set([...questTodo.readAllTodosShared(quest, questTodo.ALL_TODO_FILES).map((t) => t.id), ...alsoTaken]);
     const problem = (value: string): string | undefined => todoIdInputError(value, '', taken) ?? questTodo.todoIdRefusal(value.trim());
     return new Promise((resolve) => {
         const box = vscode.window.createInputBox();
@@ -79,28 +79,35 @@ export function askTodoId(quest: string, suggested: string, now: () => Date = ()
     });
 }
 
-/** The placements offered for `quest` (a group todo only when the quest has one). */
-export function placementChoices(quest: string, id: string, file?: string): Array<{ label: string; description: string; placement: PlacementKind }> {
+/** `the todo <id>` or `the <n> todos`, for the pickers' texts. */
+function idsLabel(ids: readonly string[]): string {
+    return ids.length === 1 ? ids[0] : `the ${ids.length} todos`;
+}
+
+/** The placements offered for `ids` in `quest` (a group todo only when the quest has one). */
+export function placementChoices(quest: string, ids: readonly string[], file?: string): Array<{ label: string; description: string; placement: PlacementKind }> {
     const hasGroupTodos = questTodo.readAllTodos(quest).some((t) => t.status === GROUP_STATUS);
+    const many = ids.length > 1;
     return [
-        { label: '$(file) As it is', description: `${id} in ${file ?? `todos.${quest}.todo.yaml`}`, placement: 'asIs' },
-        { label: '$(symbol-number) Into an id group…', description: 'renumbered at the end of a group of the quest, before its finalizers (999)', placement: 'idGroup' },
-        ...(hasGroupTodos ? [{ label: '$(folder-library) Into a group todo…', description: 'a member of one of the quest\'s group todos', placement: 'groupTodo' as const }] : []),
-        { label: '$(new-folder) Into a new group todo…', description: 'a new group todo of the quest with it as its member (asks its id and title)', placement: 'newGroupTodo' },
+        { label: '$(file) As it is', description: `${idsLabel(ids)} in ${file ?? `todos.${quest}.todo.yaml`}`, placement: 'asIs' },
+        { label: '$(symbol-number) Into an id group…', description: `renumbered at the end of a group of the quest, before its finalizers (999)`, placement: 'idGroup' },
+        ...(hasGroupTodos ? [{ label: '$(folder-library) Into a group todo…', description: `${many ? 'members' : 'a member'} of one of the quest's group todos`, placement: 'groupTodo' as const }] : []),
+        { label: '$(new-folder) Into a new group todo…', description: `a new group todo of the quest with ${many ? 'them as its members' : 'it as its member'} (asks its id and title)`, placement: 'newGroupTodo' },
         { label: '$(edit) Under a new prefix…', description: 'a new id group, numbered from 1', placement: 'newPrefix' },
     ];
 }
 
 /** What the placement step decided, before anything is written. */
-type Placement =
+export type Placement =
     | { kind: 'asIs' }
     | { kind: 'idGroup'; prefix: string }
     | { kind: 'groupTodo'; groupId: string }
     | { kind: 'newGroupTodo'; id: string; title: string };
 
-async function askPlacement(quest: string, id: string, file?: string): Promise<Placement | undefined> {
-    const pick = await vscode.window.showQuickPick(placementChoices(quest, id, file), {
-        title: `Add todo ${id} to ${quest}: where it goes`,
+/** Ask where `ids` go (as it is, an id group, a group todo, a new group todo, a new prefix); undefined when cancelled. */
+export async function askPlacement(quest: string, ids: readonly string[], file?: string): Promise<Placement | undefined> {
+    const pick = await vscode.window.showQuickPick(placementChoices(quest, ids, file), {
+        title: `Add ${ids.length === 1 ? `todo ${ids[0]}` : `${ids.length} todos`} to ${quest}: where ${ids.length === 1 ? 'it goes' : 'they go'}`,
         placeHolder: 'As it is, into an id group, a group todo, a new group todo, or under a new prefix',
     });
     if (!pick) { return undefined; }
@@ -108,64 +115,130 @@ async function askPlacement(quest: string, id: string, file?: string): Promise<P
         case 'asIs': return { kind: 'asIs' };
         case 'idGroup':
         case 'newPrefix': {
-            const prefix = await pickIdGroup(quest, [id], { customOnly: pick.placement === 'newPrefix' });
+            const prefix = await pickIdGroup(quest, ids, { customOnly: pick.placement === 'newPrefix' });
             return prefix ? { kind: 'idGroup', prefix } : undefined;
         }
         case 'groupTodo': {
-            const groupId = await pickGroupTodo(quest, [id]);
+            const groupId = await pickGroupTodo(quest, ids);
             return groupId ? { kind: 'groupTodo', groupId } : undefined;
         }
         case 'newGroupTodo': {
-            const asked = await askNewGroupTodo(quest, [id], { askTitle: true });
+            const asked = await askNewGroupTodo(quest, ids, { askTitle: true });
             return asked ? { kind: 'newGroupTodo', ...asked } : undefined;
         }
     }
 }
 
-/** Write the placement for the todo `id` just created; answers its final id and where it went, or the error. */
-function applyPlacement(quest: string, id: string, placement: Placement): { id: string; where: string } | { error: string } {
+/** Write the placement for the todos `ids` just created; answers their final ids and where they went, or the error. */
+export function applyPlacement(quest: string, ids: readonly string[], placement: Placement): { ids: string[]; where: string } | { error: string } {
+    const filed = `filed as ${ids.join(', ')}`;
     switch (placement.kind) {
-        case 'asIs': return { id, where: 'as it is' };
+        case 'asIs': return { ids: [...ids], where: 'as it is' };
         case 'idGroup': {
-            // The todo was created a moment ago: its first id keeps no rename stub.
-            const r = placeInIdGroup(quest, [id], placement.prefix, { fresh: true });
-            if (r.error || r.failed.length || !r.moved.length) { return { error: `filed as ${id}, but not moved into group ${placement.prefix}: ${r.error ?? r.failed.join('; ')}` }; }
-            return { id: r.moved[0].to, where: `in group ${placement.prefix}` };
+            // The todos were created a moment ago: their first ids keep no rename stub.
+            const r = placeInIdGroup(quest, ids, placement.prefix, { fresh: true });
+            if (r.error || r.failed.length || r.moved.length !== ids.length) { return { error: `${filed}, but not moved into group ${placement.prefix}: ${r.error ?? r.failed.join('; ')}` }; }
+            return { ids: ids.map((id) => r.moved.find((m) => m.from === id)!.to), where: `in group ${placement.prefix}` };
         }
         case 'groupTodo': {
-            const r = joinGroupTodo(quest, placement.groupId, [id]);
-            if (r.failed.length) { return { error: `filed as ${id}, but not added to the group todo ${placement.groupId}: ${r.failed.join('; ')}` }; }
-            return { id, where: `a member of the group todo ${placement.groupId}` };
+            const r = joinGroupTodo(quest, placement.groupId, ids);
+            if (r.failed.length) { return { error: `${filed}, but not added to the group todo ${placement.groupId}: ${r.failed.join('; ')}` }; }
+            return { ids: [...ids], where: `${ids.length === 1 ? 'a member' : 'members'} of the group todo ${placement.groupId}` };
         }
         case 'newGroupTodo': {
-            const error = createGroupTodoWith(quest, placement.id, placement.title, [id]);
-            if (error) { return { error: `filed as ${id}, but the group todo ${placement.id} was not created: ${error}` }; }
-            return { id, where: `a member of the new group todo ${placement.id}` };
+            const error = createGroupTodoWith(quest, placement.id, placement.title, ids);
+            if (error) { return { error: `${filed}, but the group todo ${placement.id} was not created: ${error}` }; }
+            return { ids: [...ids], where: `${ids.length === 1 ? 'a member' : 'members'} of the new group todo ${placement.id}` };
         }
     }
 }
 
-/**
- * Run the sequence for `source`: the id, where it goes, then the todo filed and placed, and its origin todo's notes
- * naming it. Answers the final id, or why not (cancelled when a picker was dismissed: nothing written).
- */
-export async function addTodoWithPickers(source: AddTodoSource): Promise<AddTodoResult> {
-    const suggestedId = String(source.todo.id ?? '');
-    const id = await askTodoId(source.quest, suggestedId);
-    if (!id) { return { ok: false, cancelled: true }; }
-    const placement = await askPlacement(source.quest, id, source.file);
-    if (!placement) { return { ok: false, cancelled: true }; }
-    // The one record both checks see (sugcheck1): what the store and the reader own taken out, the add note in.
-    const todo: Record<string, unknown> = { ...addRecordOf({ todo: source.todo, filedBy: source.filedBy }), id };
+/** A todo to file with the two questions: the record as it is created (its id the suggested one), where, who files it. */
+export interface FileTodoSource {
+    quest: string;
+    todo: Record<string, unknown>;
+    /** The todo file it goes into as it is; default the quest's own. */
+    file?: string;
+    /** Who files it, when not the caller (a suggestion's origin). */
+    filedBy?: Record<string, string>;
+}
+
+/** Create `todo` (id `id`) through tomAi_createQuestTodo's own create; answers the warning, or the error. */
+async function createAs(source: FileTodoSource, todo: Record<string, unknown>, asIs: boolean): Promise<{ ok: true; warning?: string } | { ok: false; error: string }> {
     const createdText = await createQuestTodoImpl(questTodoDepsFiledBy(source.filedBy), {
-        questId: source.quest, todo, ...(source.file && placement.kind === 'asIs' ? { file: source.file } : {}),
+        questId: source.quest, todo, ...(source.file && asIs ? { file: source.file } : {}),
     } as CreateQuestTodoInput);
     const created = JSON.parse(createdText) as { ok?: boolean; error?: string; warning?: string };
-    if (!created.ok) { return { ok: false, error: created.error ?? 'The todo was not created.' }; }
-    const placed = applyPlacement(source.quest, id, placement);
+    return created.ok ? { ok: true, ...(created.warning ? { warning: created.warning } : {}) } : { ok: false, error: created.error ?? 'The todo was not created.' };
+}
+
+/**
+ * File `source.todo` with the two questions (addtodo1, every Add todo of the UI): its id (`source.todo.id` prefilled,
+ * changeable), then where it goes; then created as it is given and placed. Nothing is written before both are answered
+ * (cancelled: nothing written).
+ */
+export async function fileTodoWithPickers(source: FileTodoSource): Promise<AddTodoResult> {
+    const id = await askTodoId(source.quest, String(source.todo.id ?? ''));
+    if (!id) { return { ok: false, cancelled: true }; }
+    const placement = await askPlacement(source.quest, [id], source.file);
+    if (!placement) { return { ok: false, cancelled: true }; }
+    const created = await createAs(source, { ...source.todo, id }, placement.kind === 'asIs');
+    if (!created.ok) { return created; }
+    const placed = applyPlacement(source.quest, [id], placement);
     if ('error' in placed) { return { ok: false, error: placed.error }; }
-    noteOnOrigin(source.filedBy, source.quest, placed.id);
-    return { ok: true, todoId: placed.id, quest: source.quest, where: placed.where, ...(created.warning ? { warning: created.warning } : {}) };
+    return { ok: true, todoId: placed.ids[0], quest: source.quest, where: placed.where, ...(created.warning ? { warning: created.warning } : {}) };
+}
+
+/** What adding several todos did. */
+export type AddTodosResult =
+    | { ok: true; todoIds: string[]; quest: string; where: string; warnings: string[] }
+    | { ok: false; cancelled: true }
+    | { ok: false; cancelled?: false; error: string; todoIds: string[] };
+
+/**
+ * File several todos with the two questions (the TODOS panel's Mass Add): the id of each asked only when it is taken
+ * in the quest (or by an earlier one of them) or refused by the id rule, then where they go — asked once for all.
+ * Nothing is written before every question is answered (cancelled: nothing written).
+ */
+export async function fileTodosWithPickers(quest: string, todos: ReadonlyArray<Record<string, unknown>>, file?: string): Promise<AddTodosResult> {
+    const taken = new Set(questTodo.readAllTodosShared(quest, questTodo.ALL_TODO_FILES).map((t) => t.id));
+    const ids: string[] = [];
+    for (const todo of todos) {
+        let id = String(todo.id ?? '').trim();
+        if (!id || todoIdInputError(id, '', taken) || questTodo.todoIdRefusal(id)) {
+            const asked = await askTodoId(quest, id, undefined, ids);
+            if (!asked) { return { ok: false, cancelled: true }; }
+            id = asked;
+        }
+        ids.push(id);
+        taken.add(id);
+    }
+    if (!ids.length) { return { ok: false, error: 'No todo to add.', todoIds: [] }; }
+    const placement = await askPlacement(quest, ids, file);
+    if (!placement) { return { ok: false, cancelled: true }; }
+    const created: string[] = [];
+    const warnings: string[] = [];
+    for (let i = 0; i < todos.length; i++) {
+        const r = await createAs({ quest, todo: todos[i], file }, { ...todos[i], id: ids[i] }, placement.kind === 'asIs');
+        if (!r.ok) { return { ok: false, error: `${ids[i]}: ${r.error}${created.length ? ` (created before it: ${created.join(', ')})` : ''}`, todoIds: created }; }
+        created.push(ids[i]);
+        if (r.warning) { warnings.push(`${ids[i]}: ${r.warning}`); }
+    }
+    const placed = applyPlacement(quest, created, placement);
+    if ('error' in placed) { return { ok: false, error: placed.error, todoIds: created }; }
+    return { ok: true, todoIds: placed.ids, quest, where: placed.where, warnings };
+}
+
+/**
+ * Add a suggested todo (the Q&A editor's Add todo, sugtodos1): the record Add todo creates (`addRecordOf`: what the
+ * store and the reader own taken out, `[suggested by <origin>]` in its notes), filed with the two questions, then its
+ * origin todo's notes naming it.
+ */
+export async function addTodoWithPickers(source: AddTodoSource): Promise<AddTodoResult> {
+    // The one record both checks see (sugcheck1): what the store and the reader own taken out, the add note in.
+    const result = await fileTodoWithPickers({ ...source, todo: addRecordOf({ todo: source.todo, filedBy: source.filedBy }) });
+    if (result.ok) { noteOnOrigin(source.filedBy, source.quest, result.todoId); }
+    return result;
 }
 
 /** The origin todo's notes name the todo added from its suggestion; an origin that is gone is left alone. */

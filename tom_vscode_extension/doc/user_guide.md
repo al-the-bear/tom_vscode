@@ -829,7 +829,7 @@ The **Q&A editor** (`@T: Questions and Answers`, `tomAi.showQuestionsAndAnswers`
 
 Escape at either step queues nothing, and an ask is not answered then. The prompt of an ask's button is queued by the window that asked, into the run and session you picked; the agent's answer names them.
 
-**Add todo** — the same steps for a suggested todo and for an answer's (the Answers tab's Add todo):
+**Add todo** — every button that adds a quest todo asks the same two questions before anything is written: a suggested todo's and an answer's (the Answers tab's Add todo) here, the todo panel's **Add** and **Mass Add** (*Adding todos* under the Quest TODO panel):
 
 1. **Its id**: an input box with the suggested id; an id the quest has (archived and deleted ones too) or the todo schema refuses is not taken. Its calendar button puts a fresh date code into the id (the code of today and this hour, as `tomAi_generateIdPrefix` gives it).
 2. **Where it goes**: **As it is** (its id, in the quest's todo file — or the file an answer's suggestion names); **Into an id group…** (one of the quest's prefix groups: it gets the group's next number, keeping the rest of its id, and is placed at the end of the group before its finalizers, `999`); **Into a group todo…** (when the quest has group todos: it becomes a member of the one you pick); **Into a new group todo…** (asks the new group's id — the date code is appended — and its title; the todo is its first member); **Under a new prefix…** (asks the prefix; numbered from 1). These are the pickers of the todo panel's move button.
@@ -888,6 +888,14 @@ The table's **Repo** column, right of the comment count, names the repository ea
 ### Quest TODO Panel
 
 The Quest TODO panel (the @TOM QUEST TODOS view, the `@WS` Quest TODO section, the @TOM TODO sidebar, and the editor that opens for any `*.todo.yaml` file) manages quest todos with status tracking.
+
+#### Adding todos
+
+Every button that adds a quest todo asks its **id** and **where it goes** before anything is written — here as in the Q and A editor (*Add todo* there):
+
+- **Add** opens the new-todo form (on a file of a quest, not *all*). Its **Create** asks the id — the form's ID field prefilled, changeable; an id the quest has or the todo schema refuses is not taken, and the calendar button puts in a fresh date code — and then where the todo goes: **As it is** (the file the panel shows), **Into an id group…**, **Into a group todo…**, **Into a new group todo…** (its id and title asked) or **Under a new prefix…**. While you answer, Create is disabled; Escape in either step writes nothing and the form keeps what you typed.
+- **Mass Add** asks where the todos go **once** for all of them (the same five choices), and an id only for a line whose id the quest already has, another line repeats or the schema refuses. Its overlay stays open with its rows until the todos are created; Escape writes nothing.
+- The agents' tools (`tomAi_createQuestTodo` and the group tools) ask nothing: an agent places a todo with its fields. Session todos and the workspace todo file (`workspace.todo.yaml`) belong to no quest: their Add and Mass Add write as before.
 
 #### Quests and files shown
 

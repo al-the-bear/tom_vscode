@@ -84,6 +84,7 @@ import { buildStackedTodoPrompt, buildTodoSendTemplateChoices, todoSendBlock, ty
 import { todoYamlBlock } from '../utils/todoIterationRecord';
 import { wireCompletionMessages } from '../utils/completionWiring';
 import { todoFormFieldError, todoFormUnchanged, todoRecordYaml } from '../utils/todoFormSave';
+import { fileTodosWithPickers, fileTodoWithPickers } from './todoAddFlow';
 import { groupPromptDirs } from '../services/groupPromptDirs';
 import { readGroupPrompts } from '../services/groupPromptStore';
 import { composeGroupPrompt, effectiveGroupDefault, groupPromptChoices, type GroupPromptChoice } from '../utils/groupPrompts';
@@ -1277,7 +1278,7 @@ async function _handleQuestTodoMessage(msg: any, webview: vscode.Webview): Promi
                 post({ type: 'qtCreated', success: true, todo: created });
                 return true;
             }
-            _createTodo(effectiveQuestId(msg.questId), msg.todo, effectiveFile(msg.file), post);
+            await _createTodo(effectiveQuestId(msg.questId), msg.todo, effectiveFile(msg.file), post);
             return true;
         case 'qtDeleteTodo':
             if (isSessionMode) {
@@ -1536,14 +1537,21 @@ async function _handleQuestTodoMessage(msg: any, webview: vscode.Webview): Promi
                     }
                 }
             } else {
+                // A quest's todos: the id of a taken or refused one asked, then where they go, once for all (addtodo1).
                 const qid = effectiveQuestId(msg.questId);
                 const file = effectiveFile(msg.file);
-                for (const t of todos) {
-                    try {
-                        questTodo.notifyTodoCreated(qid, questTodo.createTodo(qid, t, file));
-                        created++;
-                    } catch { /* skip */ }
+                const r = await fileTodosWithPickers(qid, todos.map((t: Record<string, unknown>) => formRecord(t)), file);
+                if (!r.ok && r.cancelled) { post({ type: 'qtMassCreated', success: false, cancelled: true, count: 0 }); return true; }
+                if (!r.ok) {
+                    post({ type: 'qtMassCreated', success: r.todoIds.length > 0, count: r.todoIds.length, error: r.error });
+                    void vscode.window.showErrorMessage(`Mass Add: ${r.error}`);
+                    if (r.todoIds.length) { _sendTodoList(qid, file, post); }
+                    return true;
                 }
+                post({ type: 'qtMassCreated', success: true, count: r.todoIds.length });
+                void vscode.window.showInformationMessage(`Created ${r.todoIds.length} todo(s) in ${qid} (${r.where}): ${r.todoIds.join(', ')}.${r.warnings.length ? ` ${r.warnings.join(' ')}` : ''}`);
+                _sendTodoList(qid, file, post);
+                return true;
             }
             post({ type: 'qtMassCreated', success: true, count: created });
             vscode.window.showInformationMessage(`Created ${created} todo(s).`);
@@ -3460,16 +3468,35 @@ function _onDoneError(questId: string, onDone: unknown): string | undefined {
         ?? onDoneTargetRefusal(onDone as TodoOnDone, questId, (q, id) => !!questTodo.findTodoById(q, id));
 }
 
-function _createTodo(questId: string, todo: any, file: string | undefined, post: (m: any) => void): void {
+/** A record from the new-todo form or a Mass Add line: the fields it leaves empty (null, '', false, []) are no value. */
+export function formRecord(todo: Record<string, unknown>): Record<string, unknown> {
+    const out: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(todo ?? {})) {
+        if (value === undefined || value === null || value === '' || value === false || (Array.isArray(value) && !value.length)) { continue; }
+        out[key] = value;
+    }
+    return out;
+}
+
+/**
+ * The new-todo form's Create (addtodo1): its id asked (the form's prefilled, changeable) and where it goes, then filed
+ * through tomAi_createQuestTodo's create (`filed_by` from where the call runs, the unblock entries) and placed. A
+ * cancel writes nothing and the form keeps what it holds (`cancelled`).
+ */
+async function _createTodo(questId: string, todo: any, file: string | undefined, post: (m: any) => void): Promise<void> {
     try {
         const onDoneError = _onDoneError(questId, todo?.on_done);
         if (onDoneError) { throw new Error(onDoneError); }
-        // `fileTodo`: `filed_by` from where the call runs, and the unblock entries.
-        const created = questTodo.fileTodo(questId, todo, file);
-        post({ type: 'qtCreated', success: true, todo: created });
+        const r = await fileTodoWithPickers({ quest: questId, todo: formRecord(todo), ...(file && file !== 'all' ? { file } : {}) });
+        if (!r.ok && r.cancelled) { post({ type: 'qtCreated', success: false, cancelled: true }); return; }
+        if (!r.ok) { throw new Error(r.error); }
+        post({ type: 'qtCreated', success: true, questId, todo: questTodo.findTodoById(questId, r.todoId) ?? { ...todo, id: r.todoId } });
+        if (r.where !== 'as it is' || r.warning) { void vscode.window.showInformationMessage(`Todo ${r.todoId} added (${r.where}).${r.warning ? ` ${r.warning}` : ''}`); }
         _sendTodoList(questId, undefined, post);
     } catch (err: any) {
-        post({ type: 'qtCreated', success: false, error: err.message ?? String(err) });
+        const error = err.message ?? String(err);
+        post({ type: 'qtCreated', success: false, error });
+        void vscode.window.showErrorMessage(`The todo was not created: ${error}`);
     }
 }
 
