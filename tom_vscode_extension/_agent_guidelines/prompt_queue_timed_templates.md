@@ -167,7 +167,7 @@ The types are in [timedStore.ts](../src/utils/timedStore.ts), the group rules in
 ```ts
 interface TimedRequest {
     id: string;
-    kind?: 'prompt' | 'repeated-todos' | 'heartbeat'; // prompt (default) queues its prompt; the others run the extension's handler
+    kind?: 'prompt' | 'repeated-todos' | 'heartbeat' | 'phase-hold-recheck' | 'quiet-check'; // prompt (default) queues its prompt; the others run the extension's handler
     run: string;                 // the lane of the quest the prompt is queued in (default `default`)
     session?: string;            // the named session it runs in; unset: the run's queue default
     process?: string;            // the process the prompt belongs to (recorded, shown)
@@ -200,7 +200,7 @@ interface TimerGroup {
 ### Targets and timer groups
 
 - **The target.** An entry fires into its quest's run `run`, in `session` when given. Each window's timer holds only its own quest's entries (the store file is per host and quest) and fires them into its own lanes.
-- **Timer groups.** The groups the extension makes — the quest keeper's heartbeat, a release run's timers (owner kind `release`, group `release/<product>@<version>`, created by the release start and removed at the release's end) — are **system groups**: their entries fire with the global switch `timerActivated` off and outside the global time slots, and their own switch stops them. Another group's entries need the global switch, the global slots and their group's switch. Switching a group off removes its entries' waiting items; removing a group removes its entries with their waiting items.
+- **Timer groups.** The groups the extension makes — the quest keeper's heartbeat, a release run's timers (owner kind `release`, group `release/<product>@<version>`, created by the release start and removed at the release's end or withdrawal; below) — are **system groups**: their entries fire with the global switch `timerActivated` off and outside the global time slots, and their own switch stops them. Another group's entries need the global switch, the global slots and their group's switch. Switching a group off removes its entries' waiting items; removing a group removes its entries with their waiting items.
 - **Slots that do not fire.** A slot due while the target run is paused (its auto-send off) is skipped and nothing is queued for later. A slot missed while the window was closed or asleep — the latest interval slot passed more than two minutes ago (`MISSED_SLOT_GRACE_MS`) — is skipped; a scheduled time fires only in its own minute, so a passed one is never caught up. A slot due while the entry's previous item still waits is dropped. Each is recorded on the entry (`lastSkippedAt`, `lastSkipReason`, `lastSlotAt`) and the next slot comes on the entry's schedule.
 - **The gate**, in order: the entry's switch; its group's switch; a system group fires; otherwise the global switch and the global time slots.
 
@@ -214,6 +214,15 @@ The heartbeat is a timed request kind of its own (`kind: heartbeat`, [questKeepe
 - **After it:** every session's live trail is trimmed back to its base (the trail keeps up to 40 extra blocks while the group is on).
 - **Setup:** written once per quest — by `@T: Create New Quest` into the new quest's store file, else by the window at start — with the marker `questKeeperHeartbeatSetup` in the quest's machine configuration; a group you deleted stays deleted.
 - **Heartbeat now:** the control item `heartbeat` and the ANTHROPIC/LLM panel's ♥ button, without the nothing-new skip.
+
+### The release's timer group and the release master's watch
+
+Each release running in a window has the system timer group `release/<product>@<version>` (owner `{kind: release, id: <product>@<version>}`, [releaseWatch.ts](../src/services/releaseWatch.ts), live in [releaseWatchLive.ts](../src/tools/releaseWatchLive.ts)):
+
+- **The entries:** `quiet-check` every minute into the release's lane `rel-<product>-<x>_<y>_<z>`, and, while a release phase todo of the release runs in the process way, `phase-hold-recheck` every 5 minutes (it looks at the phase holds again and queues nothing). `ensureReleaseTimerGroup` writes them (the release start calls it); `reconcileReleaseTimerGroups` writes the group of every release of the window whose release todo still runs and removes the group of a release that completed, was withdrawn, reset or deleted, at activation and on every todo-file change.
+- **A `quiet-check` slot:** the release's snapshot (its release todo's state, the `PRM`'s dependency changes, the release lane's stale leases, the windows of the quests holding open members, the prompts running in its lanes, the release master's open exchanges) is compared with the last one ([releaseWatch.ts](../src/utils/releaseWatch.ts), pure). What it raises goes to the release master as event items, each once: a release phase finished, a dependency deadline at risk (`byContract` before Phase 4, `byImplementation` before Phase 7, from the phase before; a date within seven days), a stale lease, a window gone.
+- **The quiet check:** after `releaseMaster.quietCheckMinutes` (default 10, `0` off; a running process's setting of the same name wins over the configuration, quest over workspace) without an item for the release master in its lane, a **check item** (`agentMessage.kind: check`, run as `release_master`): one `tomAi_getReleaseState {release, since}` call, then act or end. Not queued behind an item in error, while a check still waits (`in flight`), or when nothing is new and nothing overdue (`nothing new`, one line in the notification log). Overdue: a prompt running over an hour, a hold or Wait unchanged two hours, an exchange unanswered 30 minutes.
+- **Compaction:** the tenth check asks for a `## Summary`; the check after it clears the session `default@<lane>` and starts it again from that summary.
 
 ### Schedule modes
 

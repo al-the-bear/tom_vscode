@@ -16,7 +16,9 @@
  * master; one that names only its quest, to that quest and the run of the write.
  *
  * Separately, a todo that **becomes `failed`** raises the failure event ({@link failedTransition}), routed the same
- * way ({@link failedEventText}); the user is notified by the todo writer itself.
+ * way ({@link failedEventText}); the user is notified by the todo writer itself. And a todo of a release raises the
+ * release's own events without an `on_event` ({@link releaseFollowEvents}): a flow-status change, or any change of a
+ * todo the dependency update filed.
  *
  * Pure; the runner is services/todoEventRunner.ts. Tested in `__tests__/todoEvents.test.ts`.
  */
@@ -78,6 +80,44 @@ export function raisedEvents(before: EventTodo, after: EventTodo): RaisedEvent[]
             }
             if (trigger.kind === 'flow' && event.flow !== undefined && event.flow !== trigger.flow) { continue; }
             out.push({ event, trigger });
+        }
+    }
+    return out;
+}
+
+/** The release events a write raises without an `on_event` of the todo's own (09_cex2). */
+export type ReleaseFollowKind = 'flow-status' | 'dependency-changed';
+
+export interface ReleaseFollowEvent {
+    kind: ReleaseFollowKind;
+    trigger: EventTrigger;
+    text: string;
+}
+
+/** `tomspecs:…/releases/<x.y.z>/<product>.prm.tomspecs.yaml#DEP-<n>`: a todo the dependency update filed (utils/releaseEventRouting.ts). */
+const DEPENDENCY_SOURCE = /^tomspecs:.*\/releases\/\d+\.\d+\.\d+\/[a-z][a-z0-9_]*\.prm\.tomspecs\.yaml#DEP-\d+$/;
+
+/**
+ * The events a write raises for the release a todo belongs to, beside its own `on_event`s (09_cex2): a todo the
+ * dependency update filed (its `source` a `PRM`'s `DEP-<n>`) raises `dependency-changed` for every change — its
+ * status, a flow status, a member added (the provider changing its dependency group); any other todo raises
+ * `flow-status` when a flow status changed. A trigger its own `on_event` already covers raises nothing here, and the
+ * failure is the failure event's. The runner sends them only where the routing finds a release.
+ */
+export function releaseFollowEvents(quest: string, before: EventTodo, after: EventTodo): ReleaseFollowEvent[] {
+    const covered = new Set(raisedEvents(before, after).map((r) => JSON.stringify(r.trigger)));
+    const dependency = typeof after.source === 'string' && DEPENDENCY_SOURCE.test(after.source);
+    const out: ReleaseFollowEvent[] = [];
+    for (const trigger of writeTriggers(before, after)) {
+        if (covered.has(JSON.stringify(trigger))) { continue; }
+        if (trigger.kind === 'status' && trigger.to === 'failed') { continue; }
+        const what = describeTrigger(trigger);
+        if (dependency) {
+            out.push({ kind: 'dependency-changed', trigger, text: eventPrompt(quest, after, { event: { when: trigger.kind }, trigger },
+                `A todo filed for a dependency change of the release changed (${what}). Read the release's dependency changes, and have the step it concerns take it in, or raise the late-slip question at the next gate.`) });
+        } else if (trigger.kind === 'flow') {
+            out.push({ kind: 'flow-status', trigger, text: eventPrompt(quest, after, { event: { when: 'flow' }, trigger },
+                `A todo the release follows changed its flow status (${what}). Record it against the change items it serves, and say so when it blocks a step or a gate.`) });
         }
     }
     return out;

@@ -185,6 +185,8 @@ let instrumentationInstalled = false;
 
 /** When activate() began (performance.now()), for the views' start-up timings. */
 let activationStartedAt: number | undefined;
+/** The release timer groups kept in step with the releases running (09_cex2; set when the release watch starts). */
+let reconcileReleaseTimers: (() => void) | undefined;
 
 function installGlobalInstrumentation(): void {
     if (instrumentationInstalled) {
@@ -1156,6 +1158,8 @@ export async function activate(context: vscode.ExtensionContext) {
                 try { releaseTodoChecks(); } catch (err) { bridgeLog(`Release todos: check failed: ${String(err)}`, 'ERROR'); }
                 // A release todo deleted, completed or reset gives its release lease back (02b_rcy5).
                 void reconcileLiveReleaseLeases();
+                // ... and its timer group goes; a release todo started gets one (09_cex2).
+                try { reconcileReleaseTimers?.(); } catch (err) { bridgeLog(`Release timer groups: reconcile failed: ${String(err)}`, 'ERROR'); }
             }, 1500);
         });
         if (watcher) { context.subscriptions.push(watcher, { dispose: () => { if (timer) { clearTimeout(timer); } } }); }
@@ -1248,6 +1252,15 @@ export async function activate(context: vscode.ExtensionContext) {
     TimerEngine.init(context);
     // The timer kind `phase-hold-recheck` (its entries in a release's timer group, 09_cex2): the holds looked at again, nothing queued.
     context.subscriptions.push({ dispose: TimerEngine.instance.setKindHandler('phase-hold-recheck', async () => { PromptQueueManager.instance.recheckPhaseHolds(); return 'nothing new'; }) });
+    // The release master's watch (09_cex2): the timer kind `quiet-check` and the release timer groups kept in step.
+    try {
+        const { startReleaseWatch } = await import('./tools/releaseWatchLive.js');
+        const releaseWatch = startReleaseWatch((line) => bridgeLog(`[release watch] ${line}`));
+        reconcileReleaseTimers = releaseWatch.reconcile;
+        context.subscriptions.push({ dispose: releaseWatch.stop });
+    } catch (err) {
+        bridgeLog(`Release watch: not started: ${String(err)}`, 'ERROR');
+    }
     // The quest keeper's heartbeat (02_cex6): the system timer group quest-keeper written once, its entries' kind handled.
     try {
         const questForHeartbeat = WsPaths.getWorkspaceQuestId();

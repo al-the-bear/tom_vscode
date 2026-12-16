@@ -121,6 +121,15 @@ export function releaseFailureOf(ports: ReleaseControlPorts, quest: string, id: 
 export function reportFailure(ports: ReleaseControlPorts, quest: string, id: string, error: string): ReleaseFailure | undefined {
     const failure = releaseFailureOf(ports, quest, id);
     if (!failure) { return undefined; }
+    // A manual lane's Wait (`wait:<phase todo>#<k>`) goes to error when its timeout passes: named as what it is (09_cex2).
+    const waitKey = releasePlaceOf(ports, quest, id)?.key;
+    if (waitKey?.startsWith('wait:')) {
+        const phase = Number(waitKey.slice(waitKey.lastIndexOf('#') + 1));
+        ports.sendEvent(quest, failure.phaseTodo,
+            `**Wait timed out** — the Wait before phase ${phase + 1} of release phase todo ${quest}/${failure.phaseTodo} (${failure.release ?? failure.releaseTodo}) ran into its timeout: the earlier phase's own work did not all report done (${error}). Nothing behind it is sent until the user chooses Retry, Cancel group or Abort release todo.`,
+            { kind: 'wait-timeout', item: id, phaseTodo: failure.phaseTodo, releaseTodo: failure.releaseTodo, phase, error });
+        return failure;
+    }
     ports.sendEvent(quest, failure.phaseTodo,
         `**Release item failed** — ${failure.member ? `the walk of ${failure.member}` : `the process item ${id}`} of release phase todo ${quest}/${failure.phaseTodo} (${failure.release ?? failure.releaseTodo}) failed: ${error}. Nothing behind it is sent until the user chooses Retry, Cancel group or Abort release todo.`,
         { kind: 'release-item-failed', item: id, phaseTodo: failure.phaseTodo, releaseTodo: failure.releaseTodo, ...(failure.member ? { member: failure.member } : {}), error });

@@ -241,6 +241,15 @@
             },
             "additionalProperties": false
         },
+        "releaseMaster": {
+            "title": "Release master",
+            "type": "object",
+            "description": "The release master of each release run: its quiet check. Set here for the workspace and in a quest's extension_config.<quest>.yaml for that quest (the quest winning); a running process's setting releaseMaster.quietCheckMinutes wins over both.",
+            "properties": {
+                "quietCheckMinutes": { "title": "Quiet check (minutes)", "type": "number", "minimum": 0, "default": 10, "description": "Minutes without an item for the release master in its release's lane before a check item is queued there (one tomAi_getReleaseState call, then act or end); skipped when nothing is new and nothing overdue, behind an item in error, and while a check still waits. 0: off." }
+            },
+            "additionalProperties": false
+        },
         "questKeeperNotifications": {
             "title": "Quest keeper notifications",
             "type": "object",

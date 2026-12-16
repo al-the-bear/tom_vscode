@@ -118,6 +118,13 @@ export interface SendToChatConfig {
      */
     collab?: { reminderMinutes?: number; deputyPatienceMinutes?: number };
     /**
+     * The release master (09_cex2, services/releaseWatch.ts): its quiet check — a check item in the release's lane after
+     * `quietCheckMinutes` without an item for the release master, skipped when nothing is new. Workspace level here,
+     * quest level in `extension_config.<quest>.yaml`; a running process's setting `releaseMaster.quietCheckMinutes` wins.
+     * Unset: 10; 0: off.
+     */
+    releaseMaster?: { quietCheckMinutes?: number };
+    /**
      * The workspace level of the deputy setting (07_cex4, utils/deputySetting.ts): who answers an agent's ask of a
      * queued process when the user does not. Unset: wait for the user.
      */

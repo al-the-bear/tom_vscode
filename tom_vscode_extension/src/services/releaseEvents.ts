@@ -15,6 +15,8 @@
  * vscode-free: everything goes through {@link ReleaseEventPorts}. Tested in `__tests__/releaseEvents.test.ts`.
  */
 
+import { releasePhaseNumber } from '../utils/releaseWatch';
+
 /** A release of the product as the event needs it. */
 export interface ProductRelease {
     /** `<product>@<version>`. */
@@ -46,14 +48,8 @@ export interface TaggedOutcome {
     error?: string;
 }
 
-/** The phase number of a tom_specs phase id: `phase3-2` → 3; the release and emergency phases after Phase 7; the short path 2; none 0. */
-export function phaseNumber(phaseId: string | undefined): number {
-    if (!phaseId) { return 0; }
-    const m = /^phase(\d+)/.exec(phaseId);
-    if (m) { return Number(m[1]); }
-    if (phaseId === 'phases') { return 2; }
-    return 9;
-}
+/** The phase number of a tom_specs phase id (utils/releaseWatch.ts `releasePhaseNumber`). */
+export const phaseNumber = releasePhaseNumber;
 
 /** Semantic order of `x.y.z` versions (a pre-release part ignored). */
 export function compareVersions(a: string, b: string): number {

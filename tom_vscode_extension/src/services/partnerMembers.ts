@@ -44,7 +44,7 @@ export interface PartnerMemberPorts {
     readPlacements(quest: string): PartnerPlacement[];
     writePlacements(quest: string, placements: readonly PartnerPlacement[]): void;
     /** The request: a message item for `partner`'s `quest-master` run (its inbox when no window of it is open here). */
-    sendRequest(partner: string, text: string, data: Record<string, unknown>, release: string): Promise<'queued' | 'inbox'>;
+    sendRequest(partner: string, text: string, data: Record<string, unknown>, release: string): Promise<'queued' | 'inbox' | 'dropped'>;
     /** An event about `owner`/`member` to its release's release master (utils/releaseEventRouting.ts). */
     sendOwnerEvent(owner: string, member: string, text: string, data: Record<string, unknown>): void;
     /** Add a line to the notes of `quest`/`id`. */
@@ -86,7 +86,7 @@ export interface PlaceInput {
 }
 
 export type PlaceResult =
-    | { ok: true; action: 'placed'; pointer: string; pointerCreated: boolean; placement: PartnerPlacement; delivered: 'queued' | 'inbox' }
+    | { ok: true; action: 'placed'; pointer: string; pointerCreated: boolean; placement: PartnerPlacement; delivered: 'queued' | 'inbox' | 'dropped' }
     | { ok: true; action: 'removed'; pointer: string; pointerDeleted: boolean; placement: PartnerPlacement }
     | PartnerRefusal;
 

@@ -11,7 +11,8 @@
  *   message item at the front of its lane (`queued`). A `tell` delivered into a wait or a turn is closed as handled;
  *   a `tell` item when its item was sent.
  * - **An event** ({@link AgentMessageDelivery.sendEvent}): from the extension, with data, opening no exchange; a
- *   message item (joined to the waiting event of its release in that run), or the quest's inbox.
+ *   message item (joined to the waiting event of its release in that run), or the quest's inbox; an event of a
+ *   withdrawn release is dropped.
  * - **The reminder** ({@link AgentMessageDelivery.reminderTick}): every supervisor run of this window, the interval
  *   (minutes, 0 off) after the last reminder was handled, gets the exchanges to it still unanswered after their
  *   delivery was handled — into its wait, else as one reminder item, replaced while it waits, never stacked.
@@ -58,6 +59,8 @@ export interface AgentMessageDeliveryPorts {
     /** The reminder interval in minutes; 0: off. */
     reminderMinutes(): number;
     now(): Date;
+    /** The status of release `<product>@<version>` (its PRM's), when known: an event of a `withdrawn` release is dropped (09_cex2). */
+    releaseStatus?(release: string): string | undefined;
 }
 
 const metaOf = (x: Exchange): AgentMessageMeta => ({
@@ -89,7 +92,9 @@ export class AgentMessageDelivery {
     }
 
     /** An event for `to` (from the extension, opening no exchange): a message item here, else the quest's inbox. */
-    async sendEvent(to: AgentRunRef, body: string, opts: { data?: unknown; release?: string } = {}): Promise<{ delivered: 'queued' | 'inbox'; item?: string }> {
+    async sendEvent(to: AgentRunRef, body: string, opts: { data?: unknown; release?: string } = {}): Promise<{ delivered: 'queued' | 'inbox' | 'dropped'; item?: string }> {
+        // A withdrawn release coordinates nothing any more: its events go nowhere.
+        if (opts.release && this.p.releaseStatus?.(opts.release) === 'withdrawn') { return { delivered: 'dropped' }; }
         const meta: AgentMessageMeta = { kind: 'event', from: EXTENSION_SENDER, ...(opts.data !== undefined ? { data: opts.data } : {}), ...(opts.release ? { release: opts.release } : {}) };
         if (to.quest === this.p.windowQuest()) { return { delivered: 'queued', item: await this.p.queue.enqueue(to.run, body, meta) }; }
         this.p.toInbox(to.quest, to.run, body, meta);

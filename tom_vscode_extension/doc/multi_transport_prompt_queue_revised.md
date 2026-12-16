@@ -1153,6 +1153,23 @@ A release phase todo queued with a release-todo process (`tomAi_queueReleaseTodo
 
 A release that already took in, replayed or owes that version gets nothing; a release on the tagged release's own line gets nothing; two tags in a row raise two events. The event's data is `{kind: releaseTagged, offer: takeIn | replayOwed, tagged, release}`.
 
+### 4.32 The release master's events and quiet check
+
+Every release run hears its own events as event items for its `release_master` (routed as § 4.26 says: its release run, else the quest master), combined per release and run while they wait; an event of a withdrawn release is dropped (`AgentMessageDelivery.sendEvent`).
+
+| Event | Raised by |
+| --- | --- |
+| A release item in error (a group walk, the process item) | `services/releaseTodoControl.ts` `reportFailure` |
+| A Wait's timeout (the manual way) | the same, named `wait-timeout` |
+| A review failed three times | `services/reviewTools.ts` |
+| An inconsistent phase hold | `services/queuedProcessService.ts` |
+| A hand change | `services/releaseTodoControl.ts` |
+| A flow-status change of a todo of the release; any change of a todo the dependency update filed (a provider changing its dependency group) | `utils/todoEvents.ts` `releaseFollowEvents`, sent only where the routing finds a release |
+| A release of the product tagged on another line | `services/releaseEvents.ts` (§ 4.31) |
+| A release phase finished, a dependency deadline at risk, a stale lease, a window gone | the release watch (`services/releaseWatch.ts`), each once |
+
+The release watch also queues the **quiet check**: a check item (`agentMessage.kind: check`) after `releaseMaster.quietCheckMinutes` without an item for the release master. The timer group and the rules are in `_agent_guidelines/prompt_queue_timed_templates.md` § The release's timer group.
+
 ## 5. Edge cases and non-obvious bits
 
 - **Template expansion placeholders** (`${repeatNumber}`, `${repeatIndex}`, chat variables): handled at expand-time inside `_buildExpandedText` at [promptQueueManager.ts:1135](../src/managers/promptQueueManager.ts#L1135). A chat-variable-driven `repeatCount` is resolved the same way.

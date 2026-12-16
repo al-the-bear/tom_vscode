@@ -3,7 +3,8 @@
  * services/agentMessageDelivery.ts). Pure.
  *
  * - **A message item** is a queue item with `agentMessage` (entry file `agent-message`): an exchange's `ask`, `tell`
- *   or `wait`, an **event** (`from: extension`, with `data`; it opens no exchange) or a supervisor's **reminder**. It
+ *   or `wait`, an **event** (`from: extension`, with `data`; it opens no exchange), a supervisor's **reminder**, or a
+ *   release master's **check** (`from: extension`, the quiet check of 09_cex2; never joined with an event). It
  *   is a message of the queue-position rule: at the front of its lane, behind the messages already waiting there.
  * - **The delivery rules** ({@link deliveryRule}), the first that applies: the addressee waits (in `tomAi_waitFor`):
  *   the wait returns with it (`waiting`); `urgent` and the addressee's turn takes a message while it runs (the Agent
@@ -20,8 +21,8 @@
 /* eslint-disable @typescript-eslint/naming-convention -- the entry file's YAML keys and the chat variables' names */
 import type { AgentRunRef } from './agentGroups';
 
-export type AgentMessageKind = 'ask' | 'tell' | 'wait' | 'event' | 'reminder' | 'deputy-question';
-export const AGENT_MESSAGE_KINDS: readonly AgentMessageKind[] = ['ask', 'tell', 'wait', 'event', 'reminder', 'deputy-question'];
+export type AgentMessageKind = 'ask' | 'tell' | 'wait' | 'event' | 'reminder' | 'deputy-question' | 'check';
+export const AGENT_MESSAGE_KINDS: readonly AgentMessageKind[] = ['ask', 'tell', 'wait', 'event', 'reminder', 'deputy-question', 'check'];
 
 /** What a message item carries. */
 export interface AgentMessageMeta {
@@ -109,10 +110,12 @@ export const ANSWER_TOOL = 'tomAi_answerAgent';
 /** The text of a message item (and of a delivery into a wait or a running turn). */
 export function messageText(meta: AgentMessageMeta, body: string): string {
     const kindText: Record<AgentMessageKind, string> = {
-        ask: 'asks', tell: 'tells you', wait: 'waits for you', event: 'reports an event', reminder: 'reminds you', 'deputy-question': 'asks you to decide for the user',
+        ask: 'asks', tell: 'tells you', wait: 'waits for you', event: 'reports an event', reminder: 'reminds you', 'deputy-question': 'asks you to decide for the user', check: 'asks for a quiet check',
     };
     // A deputy question (07_cex4) carries its own instructions: what to decide and with which tool.
     if (meta.kind === 'deputy-question') { return `**Deputy question** (from the extension: you decide for the user)\n\n${body.trim()}`; }
+    // A quiet check (09_cex2) carries its own instructions too: the one state call, then act or end.
+    if (meta.kind === 'check') { return `**Quiet check**${meta.release ? ` of ${meta.release}` : ''} (from the extension)\n\n${body.trim()}`; }
     const head = meta.kind === 'event' || meta.kind === 'reminder'
         ? `**${meta.kind === 'event' ? `Event${meta.release ? ` of ${meta.release}` : ''}` : 'Reminder'}** (from the extension${meta.events && meta.events > 1 ? `, ${meta.events} events` : ''})`
         : `**Message** from ${meta.from} — ${kindText[meta.kind]}${meta.group ? ` (group ${meta.group})` : ''}, exchange ${meta.exchangeId ?? '?'}`;

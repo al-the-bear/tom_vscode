@@ -1098,6 +1098,18 @@ Runs on this machine talk in agent groups through a supervisor; every message is
 { "collab": { "reminderMinutes": 5 } }
 ```
 
+### The release master (`releaseMaster`)
+
+The release master of each release run watches its release between the process steps (the prompt queue's design, § 4.32).
+
+- **`quietCheckMinutes`** (default `10`; `0`: off): the minutes without an item for the release master in its release's lane before a **check item** is queued there — one `tomAi_getReleaseState` call, then act or end. It is skipped when nothing is new and nothing overdue, behind an item of the lane in error, and while a check still waits.
+- Set here for the workspace and in a quest's `extension_config.<quest>.yaml` for that quest (the quest winning); a running process's setting `releaseMaster.quietCheckMinutes` wins over both.
+
+```jsonc
+// .tom/tom_vscode_extension.json
+{ "releaseMaster": { "quietCheckMinutes": 20 } }
+```
+
 ### The deputy setting (`deputy`)
 
 Who answers an agent's ask (`tomAi_askUser`, `tomAi_askUserPicker`, `tomAi_askInMdBrowser`) raised while a process runs in the queue — by a process item or an item its steps queued — when you do not (the prompt queue's design and the user guide's *Deputies*). Every other ask (the chat panel, a plain queued prompt, a walk without a process, a step started with Proceed) waits for you as before; tool approvals, plan proposals and process decisions are never covered.

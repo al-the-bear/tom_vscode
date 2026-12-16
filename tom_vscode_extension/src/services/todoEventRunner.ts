@@ -6,7 +6,7 @@
  * runs without VS Code in tests.
  */
 
-import { failedEventText, failedTransition, planTodoEvents, raisedEvents, type EventPlan, type EventTodo } from '../utils/todoEvents';
+import { failedEventText, failedTransition, planTodoEvents, raisedEvents, releaseFollowEvents, type EventPlan, type EventTodo } from '../utils/todoEvents';
 import { routedEventText, type RouteTarget } from '../utils/releaseEventRouting';
 
 export interface TodoEventPorts {
@@ -50,6 +50,16 @@ export function raiseTodoEvents(quest: string, before: EventTodo, after: EventTo
         try { sendRouted(p, quest, after, failedEventText(quest, after, before.status), 'failed'); } catch (e) {
             p.log(`[events] routing the failure of ${quest}/${after.id} failed: ${(e as Error).message}`);
         }
+    }
+    // The release's own events (09_cex2): only to a release's coordinator, never to the quest master of a todo of no release.
+    for (const e of releaseFollowEvents(quest, before, after)) {
+        try {
+            for (const t of p.route(quest, after.id).filter((x) => x.release)) {
+                const data = { todo: `${quest}/${after.id}`, event: e.kind, category: t.category, release: t.release };
+                void Promise.resolve(p.sendEvent(t, routedEventText(t, e.text), data))
+                    .catch((err) => p.log(`[events] the ${e.kind} event of ${quest}/${after.id} to ${t.quest}/${t.run} failed: ${(err as Error).message}`));
+            }
+        } catch (err) { p.log(`[events] routing the ${e.kind} event of ${quest}/${after.id} failed: ${(err as Error).message}`); }
     }
     const raised = raisedEvents(before, after);
     if (!raised.length) { return undefined; }

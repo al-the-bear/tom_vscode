@@ -79,6 +79,13 @@ function livePorts(store: AgentExchangeStore, windowId: string): AgentMessageDel
         },
         reminderMinutes: () => reminderMinutesOf(loadSendToChatConfig()?.collab?.reminderMinutes),
         now: () => new Date(),
+        releaseStatus: (release) => {
+            try {
+                // eslint-disable-next-line @typescript-eslint/no-require-imports -- the release tools load the SOM runtime
+                const { liveReleaseDeps, resolveRelease } = require('./spec-release-tools') as typeof import('./spec-release-tools');
+                return resolveRelease(liveReleaseDeps(), release).facts.status ?? undefined;
+            } catch { return undefined; }
+        },
     };
 }
 
