@@ -303,4 +303,143 @@ export const PLAN_CHANGE_SET_TOOL: SharedToolDefinition<Partial<PlanChangeSetInp
     execute: async (input) => planChangeSetImpl(liveDeps(), input ?? {}),
 };
 
-export const RELEASE_PLANNING_TOOLS_LIST = [PROPOSE_CHANGE_ITEM_TOOL, DECIDE_CANDIDATE_TOOL, PLAN_RELEASE_CANDIDATES_TOOL, PLAN_CHANGE_SET_TOOL];
+
+// ---------------------------------------------------------------------------
+// tomAi_syncSpecTodos (09a_rcy2): the specification's open scope into the candidates group
+// ---------------------------------------------------------------------------
+
+/** What the sync needs: the candidates write path, the document store (the PRMs' status), the folders, the runner. */
+export interface SyncSpecTodosDeps {
+    candidates: import('../services/releaseCandidates').CandidatePorts;
+    store: import('./spec-tool-common').SpecToolDeps['store'];
+    service: import('./spec-tool-common').SpecToolDeps['service'];
+    /** The Tom root and `_ai/quests` (the command's `--root` and `--quests-root`). */
+    root: string;
+    questsRoot: string;
+    /** The product folder (absolute; its `releases/<version>/` folders), undefined for a product without one. */
+    productFolder(quest: string, product: string): string | undefined;
+    runRelease?: import('./spec-release-tools').SpecReleaseRunner;
+}
+
+export interface SyncSpecTodosInput {
+    product: string;
+    /** The folder read: a version or `<product>@<version>`; default the newest folder in work or released. */
+    release?: string;
+    dryRun?: boolean;
+}
+
+const SEMVER = (v: string): number[] => (/^(\d+)\.(\d+)\.(\d+)/.exec(v) ?? []).slice(1).map(Number);
+const newerFirst = (a: string, b: string): number => { const x = SEMVER(a); const y = SEMVER(b); for (let i = 0; i < 3; i++) { if ((x[i] ?? 0) !== (y[i] ?? 0)) { return (y[i] ?? 0) - (x[i] ?? 0); } } return 0; };
+
+/** The Solution Blueprint among a release folder's documents (its root `SBP`), else undefined. */
+function blueprintOf(folder: string): string | undefined {
+    const docs = path.join(folder, 'documents');
+    let names: string[] = [];
+    try { names = fs.readdirSync(docs).filter((n) => n.endsWith('.tomspecs.yaml')).sort(); } catch { return undefined; }
+    return names.map((n) => path.join(docs, n)).find((f) => /^\s{2}SBP D00SolutionBlueprint:/m.test(fs.readFileSync(f, 'utf8')));
+}
+
+export async function syncSpecTodosImpl(deps: SyncSpecTodosDeps, input: Partial<SyncSpecTodosInput>): Promise<string> {
+    const spec = require('./spec-release-tools') as typeof import('./spec-release-tools');
+    const p = resolveCandidateProduct(deps.candidates, input.product ?? '');
+    if ('code' in p) { return json(p); }
+    const specRoot = deps.productFolder(p.quest, p.product);
+    if (!specRoot) { return json({ ok: false, code: 'noSpecification', error: `${p.product}@${p.quest} has no product folder: there is no specification to sync from.` }); }
+    const releasesDir = path.join(specRoot, 'releases');
+    // Every release folder with its status, newest first.
+    const releases: Array<{ version: string; folder: string; prm: string; status: string | null }> = [];
+    let versions: string[] = [];
+    try { versions = fs.readdirSync(releasesDir).filter((v) => /^\d+\.\d+\.\d+/.test(v)).sort(newerFirst); } catch { /* no releases */ }
+    for (const version of versions) {
+        const folder = path.join(releasesDir, version);
+        const prm = spec.releasePrmOf(folder, p.product);
+        if (!prm) { continue; }
+        let status: string | null = null;
+        try { status = spec.readReleaseFacts(deps, prm).status; } catch { /* an unreadable PRM counts for nothing */ }
+        releases.push({ version, folder, prm, status });
+    }
+    // The folder read.
+    let chosen: (typeof releases)[number] | undefined;
+    if (input.release?.trim()) {
+        const ref = input.release.trim();
+        const at = ref.indexOf('@');
+        if (at >= 0 && ref.slice(0, at) !== p.product) { return json({ ok: false, code: 'productMismatch', error: `${ref} is a release of ${ref.slice(0, at)}, not of ${p.product}.` }); }
+        const version = at >= 0 ? ref.slice(at + 1) : ref;
+        chosen = releases.find((r) => r.version === version);
+        if (!chosen) { return json({ ok: false, code: 'unknownRelease', error: `${p.product} has no release folder ${version}${releases.length ? ` (its releases: ${releases.map((r) => r.version).join(', ')})` : ''}.`, releases: releases.map((r) => r.version) }); }
+    } else {
+        chosen = releases.find((r) => r.status === 'inWork' || r.status === 'released');
+        if (!chosen) { return json({ ok: false, code: 'noRelease', error: `${p.product} has no release folder in work or released: name one with \`release\`.`, releases: releases.map((r) => `${r.version} (${r.status ?? '?'})`) }); }
+    }
+    const blueprint = blueprintOf(chosen.folder);
+    if (!blueprint) { return json({ ok: false, code: 'noBlueprint', error: `${p.product}@${chosen.version} has no Solution Blueprint in its documents/.` }); }
+    const released = releases.filter((r) => r.status === 'released').map((r) => r.prm);
+    const planFile = path.join(chosen.folder, `.candidates-sync-plan-${process.pid}-${Date.now()}.json`);
+    try {
+        const args = ['--blueprint', blueprint, '--quests-root', deps.questsRoot, '--quest', p.quest, '--product', p.product, '--root', deps.root,
+            ...released.flatMap((f) => ['--prm', f]), '--plan-out', planFile, '--json'];
+        const { runSpecRelease, readSpecJsonRun } = require('../services/spec-checks') as typeof import('../services/spec-checks');
+        const runner = deps.runRelease ?? ((command, a, cwd) => runSpecRelease(command, a, { cwd }));
+        const run = readSpecJsonRun('candidates-sync', await runner('candidates-sync', args, specRoot));
+        let plan = run.json?.plan as import('../services/specCandidatesSyncApply').CandSyncPlan | undefined;
+        if (!plan && fs.existsSync(planFile)) { plan = JSON.parse(fs.readFileSync(planFile, 'utf8')); }
+        if (!plan) {
+            const refused = run.refused as { code?: string; message?: string } | undefined;
+            return json({ ok: false, code: refused?.code ?? (run.outcome === 'binaryOutdated' ? 'binaryOutdated' : run.outcome), error: refused?.message ?? (run.stderr.join('\n') || `tomspecs :spec-candidates-sync ended ${run.outcome}`) });
+        }
+        const apply = require('../services/specCandidatesSyncApply') as typeof import('../services/specCandidatesSyncApply');
+        const problem = apply.candSyncPlanProblem(plan);
+        if (problem) { return json({ ok: false, code: 'planInvalid', error: `tomspecs :spec-candidates-sync answered a plan this extension cannot apply: ${problem}.` }); }
+        const base = { product: `${p.product}@${p.quest}`, release: `${p.product}@${chosen.version}`, blueprint: path.relative(deps.root, blueprint).split(path.sep).join('/'), releasedPrms: released.length, findings: plan.findings ?? [] };
+        if (input.dryRun === true) { return json({ ok: true, ...base, dryRun: true, plan }); }
+        const r = apply.applyCandidatesSyncPlan(deps.candidates, plan);
+        const nothing = !r.created.length && !r.updated.length && !r.moved.length && !r.cancelled.length && !r.groups.some((g) => g.created);
+        return json({ ok: r.errors.length === 0, ...base, ...r, ...(nothing ? { note: 'Nothing to do: the candidates group is level with the specification.' } : {}) });
+    } catch (e) {
+        const { DartBinaryMissing, BinaryRunTimedOut, dartBinariesHelp } = require('../services/dartBinariesStatus') as typeof import('../services/dartBinariesStatus');
+        if (e instanceof DartBinaryMissing) { return json({ ok: false, code: 'binaryMissing', error: e.message, ...dartBinariesHelp() }); }
+        if (e instanceof BinaryRunTimedOut) { return json({ ok: false, code: 'timedOut', error: e.message }); }
+        return json({ ok: false, code: 'failed', error: (e as Error).message });
+    } finally {
+        fs.rmSync(planFile, { force: true });
+    }
+}
+
+/** The live deps of the sync: the candidates write path, the document store, the product folders. */
+export function liveSyncSpecTodosDeps(): SyncSpecTodosDeps {
+    const { liveCandidatePorts, productFolders } = require('./releaseCandidatesLive') as typeof import('./releaseCandidatesLive');
+    const spec = require('./spec-release-tools') as typeof import('./spec-release-tools');
+    const d = spec.liveReleaseDeps();
+    return {
+        candidates: liveCandidatePorts(), store: d.store, service: d.service, root: d.release.root, questsRoot: d.release.questsRoot,
+        productFolder: (quest, product) => productFolders(quest, product)?.specRoot,
+    };
+}
+
+export const SYNC_SPEC_TODOS_TOOL: SharedToolDefinition<Partial<SyncSpecTodosInput>> = {
+    name: 'tomAi_syncSpecTodos',
+    displayName: 'Sync Spec Todos',
+    description:
+        'Keep a product\'s candidates group level with its specification\'s open scope (`tomspecs :spec-candidates-sync`): its deferred features and the '
+        + 'features of stages not delivered become candidates — one group per stage and one for every deferred feature, inside the candidates group '
+        + '(created on first use), each candidate with the candidate flow `accepted`, category C and `blocked_by` the dependency changes it waits for; '
+        + 'a changed feature updates its candidate, a moved one changes group, a removed or delivered one is cancelled with a note. A taken candidate '
+        + '(a `change_item`, or its group\'s) is never touched (`left`). `release`: the folder read (a version or `<product>@<version>`), default the '
+        + 'newest in work or released; the released PRMs say what was delivered. Answers `{ok, product, release, blueprint, groups, created, updated, '
+        + 'moved, cancelled, left, errors, findings}`; `dryRun` answers the plan.',
+    tags: ['release', 'planning', 'todos', 'tom-ai-chat'],
+    readOnly: false,
+    requiresApproval: false,
+    inputSchema: {
+        type: 'object',
+        required: ['product'],
+        properties: {
+            product: PRODUCT,
+            release: { type: 'string', description: 'The release folder whose Blueprint is read: a version or `<product>@<version>`. Default: the newest in work or released.' },
+            dryRun: { type: 'boolean', description: 'Answer the plan; nothing written.' },
+        },
+    },
+    execute: async (input) => syncSpecTodosImpl(liveSyncSpecTodosDeps(), input ?? {}),
+};
+
+export const RELEASE_PLANNING_TOOLS_LIST = [PROPOSE_CHANGE_ITEM_TOOL, DECIDE_CANDIDATE_TOOL, PLAN_RELEASE_CANDIDATES_TOOL, PLAN_CHANGE_SET_TOOL, SYNC_SPEC_TODOS_TOOL];

@@ -1284,7 +1284,7 @@ export const ALL_SHARED_TOOLS: SharedToolDefinition<any>[] = [
     ...REVIEW_TOOLS,            // getReviewContext, recordReview, resolveReviewLimit (07_cex10)
     ...PARTNER_MEMBER_TOOLS,    // placePartnerMember, acceptPartnerMember (02b_rcy7)
     ...RELEASE_TODO_TOOLS_LIST, // createReleaseTodo, updateReleaseTodo, getReleaseState (08_cex7)
-    ...RELEASE_PLANNING_TOOLS_LIST, // proposeChangeItem, decideCandidate, planReleaseCandidates, planChangeSet (08a_rcy2)
+    ...RELEASE_PLANNING_TOOLS_LIST, // proposeChangeItem, decideCandidate, planReleaseCandidates, planChangeSet (08a_rcy2), syncSpecTodos (09a_rcy2)
     ...RELEASE_TAKEIN_TOOLS_LIST, // takeIn, replay (08a_rcy6)
     ...RELEASE_DEPENDENCY_TOOLS,  // addDependencyChange, fileDependencyChanges, syncDependencies (09a_rcy1)
     ...NOTIFICATION_TOOLS,      // notify, listNotifications (08_cex8)

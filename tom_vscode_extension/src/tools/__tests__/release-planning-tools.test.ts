@@ -432,7 +432,7 @@ const codeOf = (r: { ok: boolean; code?: string }): string | undefined => (r.ok 
 describe('RPT-7 the tools', () => {
     test('registered, their answers and timings', async () => {
         assert.deepEqual(RELEASE_PLANNING_TOOLS_LIST.map((t) => [t.name, t.readOnly]), [
-            ['tomAi_proposeChangeItem', false], ['tomAi_decideCandidate', false], ['tomAi_planReleaseCandidates', true], ['tomAi_planChangeSet', false],
+            ['tomAi_proposeChangeItem', false], ['tomAi_decideCandidate', false], ['tomAi_planReleaseCandidates', true], ['tomAi_planChangeSet', false], ['tomAi_syncSpecTodos', false],
         ]);
         const p = seeded();
         inWork(p);

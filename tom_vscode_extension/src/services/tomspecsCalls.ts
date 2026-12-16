@@ -65,6 +65,8 @@ export const SPEC_COMMANDS: Readonly<Record<string, string>> = {
     'replay': ':spec-replay',
     // A release's dependency update (spec_dep_update): file, back-sync, check, write; the plan the extension applies.
     'dep-update': ':spec-dep-update',
+    // The candidates sync (spec_candidates_sync): the specification's open scope as a plan for the candidates group.
+    'candidates-sync': ':spec-candidates-sync',
     // The impact walk of a release's documents as JSON (`--documents <folder> --json --out <file>`).
     'impact-walk': ':spec-impact-walk',
 };

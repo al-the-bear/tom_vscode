@@ -291,7 +291,12 @@ class ReleasePlanningPage {
                 return;
             case 'syncSpec': {
                 const tool = (require('../tools/tool-executors') as typeof import('../tools/tool-executors')).ALL_SHARED_TOOLS.find((t) => t.name === SYNC_SPEC_TODOS_TOOL);
-                if (tool) { await tool.execute({ product: `${this.product}@${this.quest()}` }); }
+                if (tool) {
+                    const answer = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Syncing ${this.product} from its specification…` },
+                        () => tool.execute({ product: `${this.product}@${this.quest()}` }));
+                    const line = syncSpecSummary(String(answer));
+                    void (line.ok ? vscode.window.showInformationMessage(line.text) : vscode.window.showWarningMessage(line.text));
+                }
                 await this.update();
                 return;
             }
@@ -300,6 +305,21 @@ class ReleasePlanningPage {
                 return;
         }
     }
+}
+
+/** The line the *Sync from specification* button shows: what tomAi_syncSpecTodos did, or why it did nothing. */
+export function syncSpecSummary(answer: string): { ok: boolean; text: string } {
+    let r: Record<string, unknown>;
+    try { r = JSON.parse(answer) as Record<string, unknown>; } catch { return { ok: false, text: `Sync from specification: ${answer}` }; }
+    if (r.ok === false && !Array.isArray(r.errors)) { return { ok: false, text: `Sync from specification failed: ${String(r.error ?? r.code ?? 'unknown')}` }; }
+    const n = (k: string): number => (Array.isArray(r[k]) ? (r[k] as unknown[]).length : 0);
+    const groups = Array.isArray(r.groups) ? (r.groups as Array<{ created?: boolean }>).filter((g) => g.created).length : 0;
+    const parts = [
+        groups ? `${groups} group(s) made` : '', n('created') ? `${n('created')} created` : '', n('updated') ? `${n('updated')} updated` : '',
+        n('moved') ? `${n('moved')} moved` : '', n('cancelled') ? `${n('cancelled')} cancelled` : '', n('left') ? `${n('left')} taken left alone` : '',
+        n('errors') ? `${n('errors')} failed` : '', n('findings') ? `${n('findings')} finding(s)` : '',
+    ].filter(Boolean);
+    return { ok: r.ok !== false, text: `Sync from specification (${String(r.release ?? '')}): ${parts.length ? parts.join(', ') : 'nothing to do — the candidates are level with the specification'}.` };
 }
 
 let page: ReleasePlanningPage | undefined;

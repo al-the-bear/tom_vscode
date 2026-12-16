@@ -273,7 +273,7 @@
   ciTwoTodos, dashed proposal cards). Drag to take, back to take out (from specified
   on: a drop you confirm with its reason), between releases to move; a refused move
   shows its reason on the card. New planned release, Abandon planned release,
-  Confirm, Start release and Sync from specification (once their tools exist),
+  Confirm, Start release (once its tool exists) and Sync from specification (tomAi_syncSpecTodos),
   Show in todo panel, Refresh. Rereads on todo-file and PRM changes.
 - **The quest overview** opens in the MD Browser the first time a quest's
   window opens on a machine (globalState `tomAi.questOverview.shown`).

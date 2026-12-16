@@ -61,6 +61,7 @@ export const CATEGORY_MAP: Record<string, string[]> = {
         'tomAi_decideCandidate',
         'tomAi_planReleaseCandidates',
         'tomAi_planChangeSet',
+        'tomAi_syncSpecTodos',
         'tomAi_takeIn',
         'tomAi_replay',
         'tomAi_addDependencyChange',
