@@ -544,6 +544,8 @@ trail bucket, since the wire endpoint is the local model.
 
 **`anthropic.chatSendTimeoutMinutes`** (default 240; 0: no limit): how long a chat send — the ANTHROPIC/LLM panel's Send, *Send to Anthropic/LLM*, a todo's Send and Guide me, Telegram — may work without a result before it is stopped. Only working time counts: the clock stands while the send waits for the user (a question, an approval, a plan, an MD Browser ask).
 
+**`anthropic.loginShellEnvironment`** (default true): the processes the extension starts for agents — the Agent SDK's Claude CLI, the shells of `tomAi_runCommand` and `tomAi_runCommandStream` — start with the login shell's PATH and the variables it adds laid over the window's environment, as VS Code's terminals have them (a VS Code started from the Dock has launchd's short PATH). Read once per window; when it fails, the window's environment and a warning in Tom Tool Log. false: the window's environment (user guide, *The agents' environment*).
+
 | Field | Effect |
 | --- | --- |
 | `historyMode` on a configuration | Same enum as Local LLM. `'sdk-managed'` is unique to the Agent SDK transport and lets the SDK own continuity. |
