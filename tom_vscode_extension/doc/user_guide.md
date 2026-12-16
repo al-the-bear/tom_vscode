@@ -40,7 +40,9 @@ Both accordions behave the same: a click on a section's header opens or closes i
   suggested); then the repo-based quests of `_ai/quest_repos/` to check out (all checked); then the repositories of
   the list to clone, checked are those the chosen quests name (with none named, every entry without `hosts:`). A
   repository inside another brings that one too; code and forks are cloned on their branch, upstreams detached at
-  their pin, and the list's `links:` (each workspace folder's `_ai`) are made. The setup writes your choices and
+  their pin. A workspace of the list (`kind: workspace`) is offered as one entry: once cloned, its own `repos.yaml`
+  is read and its entries are cloned too — those the chosen quests name inside it, else every one without `hosts:`,
+  a nested workspace's in turn. Last the lists' `links:` (each workspace folder's `_ai`) are made. The setup writes your choices and
   each step done as it goes (`setup_progress.json` in the extension's global storage): when it was interrupted (the
   window closed, a clone failed), the next start asks **Continue the setup** — it goes on after the last step done,
   without asking again, and asks only about files that differ from the template's — or **Start over**. The template carries every

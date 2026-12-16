@@ -21,6 +21,8 @@
  *        only about files that differ from the template's
  *   SC-5 the pieces: repos.yaml read (entries it cannot use named), the selection, the clone order, the progress
  *        summary; the VS Code dialogs (continue / start over, the Agent State choice with the suggested URL)
+ *   SC-6 a workspace (`kind: workspace`, repos.yaml version 2): offered as one entry; once cloned its own repos.yaml
+ *        is read and its entries cloned in a second pass (a nested workspace in a third), an on-demand one left
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- environment variables and template paths */
@@ -388,5 +390,44 @@ describe('Setup New Workspace Folder: Agent State, clone, resume', () => {
         assert.deepEqual(await ui.askAiSource!(), { kind: 'template' });
         quickPickAnswers.push(undefined);
         assert.equal(await ui.askAiSource!(), undefined);
+    });
+
+    test('SCR-6: a workspace is cloned, then the entries of its own repos.yaml', async () => {
+        const ext = fakeExtension();
+        const DEEP = seed('deep', { 'README.md': '# deep\n' });
+        const INNER = seed('inner', {
+            'repos.yaml': `version: 2\nworkspace: {description: "nested"}\nrepos:\n  - {path: deep, url: ${DEEP.url}, kind: code, branch: main}\n`,
+        });
+        const WS = seed('wsx', {
+            'repos.yaml': [
+                'version: 2',
+                'workspace: {description: "a workspace"}',
+                'repos:',
+                `  - {path: lib, url: ${LIB.url}, kind: code, branch: main}`,
+                `  - {path: inner, url: ${INNER.url}, kind: workspace, branch: main}`,
+                `  - {path: demand, url: ${ONDEMAND.url}, kind: code, branch: main, hosts: []}`,
+                '',
+            ].join('\n'),
+        });
+        const WSROOT = seed('wsroot', {
+            'repos.yaml': [
+                'version: 2',
+                'root: {url: git@example.com:me/root.git, branch: main}',
+                'repos:',
+                `  - {path: wsx, url: ${WS.url}, kind: workspace, branch: main}`,
+                `  - {path: _ai, url: ${AI.url}, kind: ai, branch: main}`,
+                '',
+            ].join('\n'),
+        });
+        const root = dir('wsclone');
+        const ui = scriptedUi(root, { kind: 'clone', clone: { from: 'url', url: WSROOT.url }, ai: { kind: 'clone', url: AI.url } });
+        const out = done(await runSetupWorkspaceFolder(ext, ui, { runners }));
+        assert.deepEqual(ui.repos, [{ paths: ['wsx'], preselected: ['wsx'] }], 'the workspace offered as one entry');
+        assert.deepEqual(out.repositories, [
+            { path: 'wsx', state: 'cloned' }, { path: 'wsx/inner', state: 'cloned' }, { path: 'wsx/lib', state: 'cloned' },
+            { path: 'wsx/inner/deep', state: 'cloned' },
+        ], 'pass by pass; the on-demand entry left');
+        assert.equal(git(['config', '--get', 'remote.origin.url'], path.join(root, 'wsx', 'inner', 'deep')), DEEP.url);
+        assert.ok(!fs.existsSync(path.join(root, 'wsx', 'demand')));
     });
 });

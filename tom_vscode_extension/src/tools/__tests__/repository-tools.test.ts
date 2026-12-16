@@ -23,6 +23,9 @@
  *        them, and their projects land in their repositories, a project listed twice once
  *   LR-9 a failing nested listing (or the root's) is in `projectsErrors` with its root while the others still
  *        assign; a root listed by the JavaScript port is in `projectsFallbacks` with its root
+ *   LR-11 repos.yaml version 2: the composed view — the entries of every cloned workspace's own repos.yaml with
+ *        root-relative paths and their `workspace`; a workspace with `present`, an absent one with nothing below it;
+ *        `kind: workspace` filters; a problem of the composition in `skipped`
  *   LR-10 tomAi_listProjects and tomAi_getWorkspaceInfo: the window's listing merges the nested workspaces (the
  *        unmanaged clones left out), paths relative to the window root, the filters on them, `nested` per root with
  *        its count or its error; the live tools read it; the descriptions say so
@@ -284,6 +287,55 @@ function treeSource(failing: Record<string, ProjectListing> = {}, listed: string
         nestedWorkspaces: (root) => findNestedWorkspaceRoots(root),
     };
 }
+
+describe('tomAi_listRepositories: workspaces (repos.yaml version 2)', () => {
+    test('RETO-11: the composed view', async () => {
+        const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'list-repositories-ws-')));
+        try {
+            const put = (rel: string, text: string): void => {
+                fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+                fs.writeFileSync(path.join(root, rel), text);
+            };
+            fs.mkdirSync(path.join(root, 'wa', '.git'), { recursive: true });
+            put('repos.yaml', [
+                'version: 2',
+                'root: {url: git@github.com:me/root.git, branch: main}',
+                'repos:',
+                '  - {path: wa, url: git@github.com:me/wa.git, kind: workspace, branch: main, description: "Workspace a."}',
+                '  - {path: wc, url: git@github.com:me/wc.git, kind: workspace, branch: main}',
+                '',
+            ].join('\n'));
+            put('wa/repos.yaml', [
+                'version: 2',
+                'workspace: {description: "Workspace a."}',
+                'repos:',
+                '  - {path: core, url: git@github.com:me/core.git, kind: code, branch: dev}',
+                '  - {path: wc/x, url: git@github.com:me/x.git, kind: code, branch: main}',
+                '',
+            ].join('\n'));
+            const src = source({ root: () => root, workspaceFolders: () => ['wa'] });
+            const r = await run({}, src, 'workspaces');
+            assert.equal(r.ok, true);
+            assert.deepEqual(r.repositories.map((e: { path: string }) => e.path), ['wa', 'wa/core', 'wa/wc/x', 'wc']);
+            assert.deepEqual(r.repositories[1], {
+                path: 'wa/core', name: 'core', url: 'git@github.com:me/core.git', kind: 'code', branch: 'dev',
+                cloned: false, workspaceFolder: 'wa', workspace: 'wa',
+            });
+            assert.equal(r.repositories[0].present, true);
+            assert.equal(r.repositories[3].present, false, 'wc is not cloned here');
+            assert.equal('workspace' in r.repositories[0], false, 'the root\'s own entry');
+            assert.deepEqual((await run({ kind: 'workspace' }, src)).repositories.map((e: { path: string }) => e.path), ['wa', 'wc']);
+            assert.deepEqual((await run({ under: 'wa' }, src)).repositories.map((e: { path: string }) => e.path), ['wa', 'wa/core', 'wa/wc/x']);
+
+            put('wa/repos.yaml', 'version: 1\nworkspace: {description: x}\nrepos: []\n');
+            const refused = await run({}, src);
+            assert.deepEqual(refused.repositories.map((e: { path: string }) => e.path), ['wa', 'wc']);
+            assert.deepEqual(refused.skipped, ['wa/repos.yaml: version: a workspace\'s file is version 2']);
+        } finally {
+            fs.rmSync(root, { recursive: true, force: true });
+        }
+    });
+});
 
 describe('tomAi_listRepositories: nested buildkit workspaces', () => {
     test('RETO-8: a nested workspace\'s projects land in their repositories', async () => {

@@ -16,6 +16,10 @@
  * upstreams detached at their pin; the `ai` entry is the Agent State and never cloned here — and last the
  * `links:` of the list (each workspace folder's `_ai`). A repository already there is left as it is, so a
  * setup continued after an interruption goes on where it stopped.
+ *
+ * **Workspaces** (`kind: workspace`, repos.yaml version 2, utils/reposCompose.ts): a workspace entry is cloned like
+ * code; then its own `repos.yaml` is in the list ({@link readComposedRepos}), and the entries it brings are cloned
+ * in the next pass ({@link expandChosen}).
  */
 
 import * as fs from 'fs';
@@ -23,6 +27,7 @@ import * as path from 'path';
 import { parse as parseYaml } from 'yaml';
 
 import type { QuestCommandRunner } from './questCheckout';
+import { composeRepos } from './reposCompose';
 import { linkAiTo, makeDirLink, type AiLinkResult, type DirLinkDeps } from './workspaceSetup';
 
 /** Where the Agent State of a new root (or a standalone folder) comes from. */
@@ -50,6 +55,8 @@ export interface ReposEntry {
     /** The fleet hosts that clone it; undefined: every host; []: on demand only. */
     hosts?: string[];
     description?: string;
+    /** The workspace whose repos.yaml lists it (root-relative path); absent for the root's own file. */
+    workspace?: string;
 }
 
 export interface ReposLink {
@@ -84,20 +91,8 @@ export function parseReposYaml(text: string): ReposManifest {
     const repos: ReposEntry[] = [];
     record.repos.forEach((r, i) => {
         const e = r && typeof r === 'object' ? r as Record<string, unknown> : {};
-        const p = str(e.path) ? posix(str(e.path)!) : '';
-        const url = str(e.url);
-        const kind = str(e.kind);
-        if (!p || !url || !kind) { problems.push(`repos[${i}]: needs path, url and kind`); return; }
-        if (!safeRelative(p)) { problems.push(`repos[${i}] (${p}): the path must stay inside the root`); return; }
-        const branch = str(e.branch);
-        const pin = str(e.pin);
-        if (kind === 'upstream' ? !pin : !branch) { problems.push(`repos[${i}] (${p}): ${kind === 'upstream' ? 'an upstream needs its pin' : 'needs its branch'}`); return; }
-        repos.push({
-            path: p, url, kind,
-            ...(branch ? { branch } : {}), ...(pin ? { pin } : {}),
-            ...(Array.isArray(e.hosts) ? { hosts: e.hosts.filter((h): h is string => typeof h === 'string') } : {}),
-            ...(str(e.description) ? { description: str(e.description) } : {}),
-        });
+        const entry = toReposEntry(e, str(e.path) ? posix(str(e.path)!) : '', `repos[${i}]`, problems);
+        if (entry) { repos.push(entry); }
     });
     const links: ReposLink[] = [];
     (Array.isArray(record.links) ? record.links : []).forEach((l, i) => {
@@ -109,6 +104,73 @@ export function parseReposYaml(text: string): ReposManifest {
     });
     const root = record.root && typeof record.root === 'object' ? record.root as Record<string, unknown> : undefined;
     return { ...(root ? { root: { ...(str(root.url) ? { url: str(root.url) } : {}), ...(str(root.branch) ? { branch: str(root.branch) } : {}) } } : {}), repos, links, problems };
+}
+
+/** One row as the clone uses it, at root-relative path `p`; undefined (and the reason in `problems`) when it cannot. */
+function toReposEntry(e: Record<string, unknown>, p: string, where: string, problems: string[], workspace?: string): ReposEntry | undefined {
+    const url = str(e.url);
+    const kind = str(e.kind);
+    if (!p || !url || !kind) { problems.push(`${where}: needs path, url and kind`); return undefined; }
+    if (!safeRelative(p)) { problems.push(`${where} (${p}): the path must stay inside the root`); return undefined; }
+    const branch = str(e.branch);
+    const pin = str(e.pin);
+    if (kind === 'upstream' ? !pin : !branch) { problems.push(`${where} (${p}): ${kind === 'upstream' ? 'an upstream needs its pin' : 'needs its branch'}`); return undefined; }
+    return {
+        path: p, url, kind,
+        ...(branch ? { branch } : {}), ...(pin ? { pin } : {}),
+        ...(Array.isArray(e.hosts) ? { hosts: e.hosts.filter((h): h is string => typeof h === 'string') } : {}),
+        ...(str(e.description) ? { description: str(e.description) } : {}),
+        ...(workspace ? { workspace } : {}),
+    };
+}
+
+/**
+ * The list of the checkout at `folder` as its composed view: the root's repos.yaml and the repos.yaml of every
+ * workspace cloned there, paths root-relative (an absent workspace is only its own entry). Throws as
+ * {@link parseReposYaml} does for the root's file.
+ */
+export function readComposedRepos(folder: string): ReposManifest {
+    const composed = composeRepos(folder, {
+        readText: (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return undefined; } },
+        isCheckout,
+    });
+    const problems = [...composed.problems];
+    const repos: ReposEntry[] = [];
+    for (const row of composed.entries) {
+        const entry = toReposEntry(row.record, row.path, row.where, problems, row.workspace);
+        if (entry) { repos.push(entry); }
+    }
+    const links: ReposLink[] = [];
+    for (const l of composed.links) {
+        const target = str(l.record.target);
+        if (!target || !safeRelative(l.path)) { problems.push(`${l.where}: needs a path inside the root and a target`); continue; }
+        links.push({ path: l.path, target: target.split('\\').join('/') });
+    }
+    const root = composed.root;
+    return { ...(root ? { root: { ...(str(root.url) ? { url: str(root.url) } : {}), ...(str(root.branch) ? { branch: str(root.branch) } : {}) } } : {}), repos, links, problems };
+}
+
+/**
+ * The paths chosen, with what each chosen workspace brings once its list is read: the entries the quests name inside
+ * it (`named`, root-relative; a nested workspace holding one is taken too), or — when they name none inside it —
+ * every entry of its list the fleet clones on every host (no `hosts:`). Repeated for the workspaces it adds.
+ */
+export function expandChosen(manifest: ReposManifest, chosen: readonly string[], named: readonly string[]): string[] {
+    const take = new Set(chosen.map(posix));
+    const wanted = named.map(posix);
+    const cloneable = cloneableEntries(manifest);
+    for (let added = true; added;) {
+        added = false;
+        for (const ws of cloneable.filter((r) => r.kind === 'workspace' && take.has(r.path))) {
+            const inside = cloneable.filter((r) => r.workspace === ws.path);
+            const namedUnder = wanted.filter((n) => n.startsWith(`${ws.path}/`));
+            const brings = namedUnder.length
+                ? inside.filter((r) => namedUnder.some((n) => n === r.path || n.startsWith(`${r.path}/`)))
+                : inside.filter((r) => r.hosts === undefined);
+            for (const r of brings) { if (!take.has(r.path)) { take.add(r.path); added = true; } }
+        }
+    }
+    return [...take];
 }
 
 /** The Agent State entry of the list (`kind: ai`): its URL is what a clone's Agent State is cloned from by default. */
@@ -129,7 +191,10 @@ export function cloneableEntries(manifest: ReposManifest): ReposEntry[] {
 export function defaultRepositorySelection(manifest: ReposManifest, questRepositories: readonly string[]): string[] {
     const cloneable = cloneableEntries(manifest);
     const known = new Set(cloneable.map((r) => r.path));
-    const named = [...new Set(questRepositories.map(posix))].filter((p) => known.has(p));
+    // A repository inside a workspace whose list is not read yet: its workspace ({@link expandChosen} takes it on).
+    const workspaces = cloneable.filter((r) => r.kind === 'workspace').map((r) => r.path).sort((a, b) => b.length - a.length);
+    const resolve = (p: string): string | undefined => (known.has(p) ? p : workspaces.find((w) => p.startsWith(`${w}/`)));
+    const named = [...new Set(questRepositories.map(posix).map(resolve).filter((p): p is string => p !== undefined))];
     return named.length ? named.sort() : cloneable.filter((r) => r.hosts === undefined).map((r) => r.path);
 }
 

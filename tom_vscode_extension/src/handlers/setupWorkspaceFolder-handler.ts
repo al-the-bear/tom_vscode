@@ -56,7 +56,7 @@ import { SETUP_WORKSPACE_COMMAND } from '../utils/setupCommandIds';
 import { aiMergeDriverSummary, checkAiMergeDrivers, setUpAiMergeDrivers, type AiMergeDriverReport } from '../utils/aiMergeDriverSetup';
 import { recordTemplateFiles, runGuidelineUpdate, templateLevels, templateVersionOf, vscodeGuidelineUpdateUi, type GuidelineUpdateOutcome, type GuidelineUpdateUi } from './updateWorkspaceGuidelines-handler';
 import {
-    agentStateEntry, cloneableEntries, cloneInto, cloneRepoEntry, createRepoLinks, defaultRepositorySelection, entriesToClone, parseReposYaml, provideAgentState, REPOS_YAML,
+    agentStateEntry, cloneableEntries, cloneInto, cloneRepoEntry, createRepoLinks, defaultRepositorySelection, entriesToClone, expandChosen, parseReposYaml, provideAgentState, readComposedRepos, REPOS_YAML,
     type AiSource, type CloneSource, type RepoLinkResult, type ReposEntry, type ReposManifest,
 } from '../utils/workspaceClone';
 import { SETUP_PROGRESS_FILE, SetupProgressStore, setupProgressSummary, type SetupProgress } from '../utils/setupProgress';
@@ -393,25 +393,41 @@ export async function runSetupWorkspaceFolder(extensionPath: string, ui: SetupUi
         if (quests.length) { syncIgnoreBlock(aiRoot, read.registry); }
 
         let chosenRepos = chosen.repos;
+        const named = quests.flatMap((id) => {
+            const recorded = recordedQuestRepositories(aiRoot, id);
+            return recorded.length ? recorded : readQuestRepositories(path.join(aiRoot, 'quests'), id) ?? [];
+        });
         if (!chosenRepos) {
-            const named = quests.flatMap((id) => {
-                const recorded = recordedQuestRepositories(aiRoot, id);
-                return recorded.length ? recorded : readQuestRepositories(path.join(aiRoot, 'quests'), id) ?? [];
-            });
             const preselected = defaultRepositorySelection(manifest, named);
             chosenRepos = ui.pickRepositories ? await ui.pickRepositories(cloneableEntries(manifest), preselected) : preselected;
             if (!chosenRepos) { return ended({ status: 'declined', folder }); }
             progress.choose('repos', chosenRepos);
         }
         repositories = [];
-        const toClone = entriesToClone(manifest, chosenRepos);
-        for (const [i, entry] of toClone.entries()) {
-            let state: 'cloned' | 'present' = 'present';
-            const f = await step(`repo:${entry.path}`, () => withProgress(`Cloning ${i + 1} of ${toClone.length}: ${entry.path}`, async () => {
-                state = await cloneRepoEntry(folder, entry, runners.git);
-            }));
-            if (f) { return failed(f); }
-            repositories.push({ path: entry.path, state });
+        // In passes: a workspace cloned in one adds its own list to the composed view, whose entries the next takes.
+        const done = new Set<string>();
+        for (;;) {
+            const current = manifest;
+            const toClone = entriesToClone(current, expandChosen(current, chosenRepos, named)).filter((e) => !done.has(e.path));
+            if (!toClone.length) { break; }
+            for (const [i, entry] of toClone.entries()) {
+                done.add(entry.path);
+                let state: 'cloned' | 'present' = 'present';
+                const f = await step(`repo:${entry.path}`, () => withProgress(`Cloning ${i + 1} of ${toClone.length}: ${entry.path}`, async () => {
+                    state = await cloneRepoEntry(folder, entry, runners.git);
+                }));
+                if (f) { return failed(f); }
+                repositories.push({ path: entry.path, state });
+            }
+            if (!toClone.some((e) => e.kind === 'workspace')) { break; }
+            try {
+                manifest = readComposedRepos(folder);
+            } catch (e) {
+                const error = `${path.join(folder, REPOS_YAML)}: ${e instanceof Error ? e.message : String(e)}`;
+                progress.fail(`reposYaml: ${error}`);
+                await ui.showError(`The workspace's repository list cannot be read: ${error}`);
+                return { status: 'failed', folder, step: 'reposYaml', error };
+            }
         }
         const linkSpecs = manifest.links;
         const f = await step('links', () => { links = createRepoLinks(folder, linkSpecs, options.linkDeps); });

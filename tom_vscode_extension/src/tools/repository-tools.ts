@@ -25,15 +25,15 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { parse as parseYaml } from 'yaml';
 import { SharedToolDefinition } from './shared-tool-registry';
+import { composeRepos } from '../utils/reposCompose';
 import type { ListingFallback, ListingOptions, ProjectListing, TreeProjectListing, WorkspaceProject } from '../services/workspaceProjects';
 
 /** The file looked for at the root. */
 export const REPOS_FILE = 'repos.yaml';
 
 /** The repository kinds of repos.yaml. */
-export const REPOSITORY_KINDS = ['code', 'fork', 'ai', 'binaries', 'upstream'] as const;
+export const REPOSITORY_KINDS = ['code', 'fork', 'ai', 'binaries', 'upstream', 'workspace'] as const;
 export type RepositoryKind = typeof REPOSITORY_KINDS[number];
 
 export interface ListRepositoriesInput {
@@ -56,6 +56,10 @@ export interface RepositoryEntry {
     description?: string;
     cloned: boolean;
     workspaceFolder?: string;
+    /** The workspace whose repos.yaml lists it (root-relative path); absent for the root's own file. */
+    workspace?: string;
+    /** A `kind: workspace` entry: whether it is cloned here (an absent one has nothing listed below it). */
+    present?: boolean;
     projects?: string[];
 }
 
@@ -124,22 +128,29 @@ export function deepestContaining(p: string, folders: readonly string[]): string
 const err = (error: string, extra: Record<string, unknown> = {}): string => JSON.stringify({ ok: false, error, ...extra }, null, 2);
 
 /**
- * Read the Tom root's repos.yaml. `{ok: false, error, file?}` without a root, without the file, or when it does not
- * parse or has no `repos:` list; `missing: true` when the file is not there.
+ * Read the Tom root's repos.yaml as its composed view (utils/reposCompose.ts): the root's file and the file of every
+ * workspace cloned here, the paths root-relative. `{ok: false, error, file?}` without a root, without the file, or
+ * when it does not parse or has no `repos:` list; `missing: true` when the file is not there. A row it cannot use
+ * and a problem of the composition are named in `skipped`.
  */
 export function readReposFile(src: RepositorySource): ({ ok: true } & ReposFile) | { ok: false; error: string; file?: string; missing?: boolean } {
     const root = src.root();
     if (!root) { return { ok: false, error: 'no workspace folder is open, so there is no Tom root to read repos.yaml from' }; }
     const file = path.join(root, REPOS_FILE);
-    const text = src.readText(file);
-    if (text === undefined) { return { ok: false, error: `no repos.yaml at the Tom root: ${file}`, file, missing: true }; }
-    let doc: unknown;
-    try { doc = parseYaml(text); } catch (e) { return { ok: false, error: `repos.yaml does not parse: ${(e as Error).message}`, file }; }
-    const record = doc && typeof doc === 'object' ? doc as { repos?: unknown; root?: unknown } : {};
-    const repos = record.repos;
-    if (!Array.isArray(repos)) { return { ok: false, error: 'repos.yaml has no `repos:` list', file }; }
+    let composed: ReturnType<typeof composeRepos>;
+    try {
+        composed = composeRepos(root, {
+            readText: (f) => src.readText(f),
+            isCheckout: (dir) => src.isDirectory(path.join(dir, '.git')) || src.readText(path.join(dir, '.git')) !== undefined,
+        });
+    } catch (e) {
+        const missing = (e as { missing?: boolean }).missing === true;
+        const message = (e as Error).message;
+        return missing ? { ok: false, error: message, file, missing: true }
+            : { ok: false, error: message.startsWith('repos.yaml') ? message : `repos.yaml does not parse: ${message}`, file };
+    }
     const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() !== '' ? v : undefined);
-    const rootRec = record.root && typeof record.root === 'object' ? record.root as Record<string, unknown> : {};
+    const rootRec = composed.root ?? {};
     const rootRepository: RootRepositoryEntry = {
         path: '.',
         ...(str(rootRec.url) ? { url: str(rootRec.url) } : {}),
@@ -148,13 +159,13 @@ export function readReposFile(src: RepositorySource): ({ ok: true } & ReposFile)
         cloned: true,
     };
     const folders = src.workspaceFolders();
-    const skipped: string[] = [];
+    const skipped: string[] = [...composed.problems];
     const entries: RepositoryEntry[] = [];
-    repos.forEach((r, i) => {
-        const rec = r && typeof r === 'object' ? r as Record<string, unknown> : undefined;
-        const p = typeof rec?.path === 'string' ? toPosix(rec.path).replace(/\/+$/, '') : '';
-        if (!rec || !p || typeof rec.url !== 'string' || typeof rec.kind !== 'string') {
-            skipped.push(`repos[${i}]: needs path, url and kind`);
+    composed.entries.forEach((row) => {
+        const rec = row.record;
+        const p = row.path;
+        if (typeof rec.url !== 'string' || typeof rec.kind !== 'string') {
+            skipped.push(`${row.where}: needs path, url and kind`);
             return;
         }
         const folder = deepestContaining(p, folders);
@@ -168,13 +179,12 @@ export function readReposFile(src: RepositorySource): ({ ok: true } & ReposFile)
             ...(str(rec.description) ? { description: str(rec.description) } : {}),
             cloned: src.isDirectory(path.join(root, ...p.split('/'))),
             ...(folder !== undefined ? { workspaceFolder: folder } : {}),
+            ...(row.workspace ? { workspace: row.workspace } : {}),
+            ...(rec.kind === 'workspace' ? { present: row.present } : {}),
         });
     });
-    const pathsOf = (list: unknown): string[] => (Array.isArray(list) ? list : [])
-        .map((r) => (r && typeof r === 'object' && typeof (r as { path?: unknown }).path === 'string' ? toPosix((r as { path: string }).path).replace(/\/+$/, '') : ''))
-        .filter(Boolean);
-    const allPaths = pathsOf(repos);
-    const unmanaged = pathsOf((record as { unmanaged?: unknown }).unmanaged);
+    const allPaths = composed.entries.map((e) => e.path);
+    const unmanaged = composed.unmanaged.map((u) => u.path);
     return { ok: true, root, file, rootRepository, entries, allPaths, skipped, unmanaged };
 }
 
@@ -315,6 +325,7 @@ export function listQuestProjects(questId: string, src: RepositorySource = liveR
     /* eslint-disable @typescript-eslint/no-require-imports -- loaded on use, as the live source below */
     const { questProjects } = require('../services/questProjects.js') as typeof import('../services/questProjects');
     const { getLayout, layoutWorkspaceFolder } = require('../utils/workspaceLayout.js') as typeof import('../utils/workspaceLayout');
+    // eslint-disable-next-line @typescript-eslint/naming-convention -- WsPaths is a class
     const { WsPaths } = require('../utils/workspacePaths.js') as typeof import('../utils/workspacePaths');
     /* eslint-enable @typescript-eslint/no-require-imports */
     return questProjects(
@@ -325,15 +336,15 @@ export function listQuestProjects(questId: string, src: RepositorySource = liveR
 }
 
 export const LIST_REPOSITORIES_DESCRIPTION =
-    'List the repositories of the Tom root\'s `repos.yaml` (schema `.tom/json-schema/repos/repos.schema.json`): ' +
-    'answers `{ok, root, file, count, repositories: [{path, name, url, kind, branch?, pin?, description?, cloned, ' +
-    'workspaceFolder?, projects?}]}` — `path` root-relative with `/`, `name` its last segment, `kind` code / fork / ai / ' +
-    'binaries / upstream, `branch` the branch it follows (an upstream has none), `pin` the SHA an upstream is pinned to, ' +
+    'List the repositories of the Tom root\'s `repos.yaml` (schema `.tom/json-schema/repos/repos.schema.json`) ' +
+    'and of every workspace cloned here: answers `{ok, root, file, count, repositories: [{path, name, url, kind, ' +
+    'branch?, pin?, description?, cloned, workspaceFolder?, workspace?, present?, projects?}]}` — `path` root-relative ' +
+    'with `/`, `name` its last segment, `kind` code / fork / ai / binaries / upstream / workspace, `workspace` the ' +
+    'workspace whose list names it, `present` whether a workspace is cloned, `branch` the branch it follows (an upstream has none), `pin` the SHA an upstream is pinned to, ' +
     '`description` what it holds and is for (one line), `cloned` ' +
     'whether its folder exists on this machine, `workspaceFolder` the root\'s workspace folder it is in (absent when ' +
     'none). Filters: `kind`, `under` (a root-relative path: that repository and those below it). `includeProjects: ' +
-    'true` adds `projects`, the ids of the buildkit projects inside each repository (a project of a nested repository ' +
-    'counts for that one only), from the Tom root and each nested buildkit workspace inside a repository: ' +
+    'true` adds `projects`, the ids of the buildkit projects inside each repository, from the Tom root and each nested buildkit workspace inside a repository: ' +
     '`projectRoots` the roots listed, `projectsErrors` `[{root, error}]` (the others still assign), ' +
     '`projectsFallbacks` per root. Without repos.yaml: `{ok: false, ' +
     'error, file}` naming the file looked for. Read-only.';
