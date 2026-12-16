@@ -31,6 +31,10 @@
  *        survive a refresh; Send prompt and Give me more details on every answer (blocks or not) post `answerPrompt`
  *        with the kind, the key, the picks and the words (the host asks run and session, needattn2); the suggested
  *        prompts stand beside them as buttons posting `sendSuggestedPrompt`, and in their own section Send… and Copy
+ *   QD-14 (qasend1) a send in flight: Send prompt and Give me more details (or the suggested prompt's button) disabled
+ *        until the host's `answerPromptResult`, kept over a refresh, a double click posts once; a send that went shows
+ *        its line under the buttons (kept while the page is open, per card), Send prompt and Give me more details
+ *        clearing the words and picks; a failed or cancelled one brings the buttons back and clears nothing
  */
 
 import test, { describe } from 'node:test';
@@ -239,7 +243,7 @@ describe('the Q&A page', () => {
         // needattn2: Send… queues it — the host asks run and session.
         assert.match(prompt.querySelector('[data-action="sendSuggestedPrompt"]').title, /asks the run and the session/);
         prompt.querySelector('[data-action="sendSuggestedPrompt"]').click();
-        assert.deepEqual(posted.pop(), { type: 'sendSuggestedPrompt', id: 'a2', index: 0 });
+        assert.deepEqual(posted.pop(), { type: 'sendSuggestedPrompt', id: 'a2', index: 0, key: 'q1|g-2' }, 'naming its card');
         detail.querySelector('[data-action="markUnread"]').click();
         assert.deepEqual(posted.pop(), { type: 'markUnread', id: 'a2' });
         detail.querySelector('[data-action="delete"]').click();
@@ -303,18 +307,82 @@ describe('the Q&A page', () => {
         assert.deepEqual(actions.map((b) => b.textContent), ['Send prompt', 'Give me more details', 'Next…']);
         assert.match(actions[0].title, /asks the run and the session/);
         assert.match(actions[1].title, /asks the run and the session/);
+        const button = (action: string): Json => doc.querySelector(`#detail .answer-actions [data-action="${action}"]`);
+        const result = (requestKey: string, ok: boolean): void => { w.dispatchEvent(new w.MessageEvent('message', { data: { type: 'answerPromptResult', requestKey, cardKey: 'q1|g-2', ok } })); };
         actions[0].click();
+        // eslint-disable-next-line @typescript-eslint/naming-convention -- question ids are the picks' keys
         assert.deepEqual(posted.pop(), { type: 'answerPrompt', kind: 'send', key: 'q1|g-2', picks: { 'ND-1': { letter: 'a', text: 'renames are rare' }, 'Q-2': {} }, userText: 'and explain the hash cost' });
-        actions[1].click();
+        result('q1|g-2', false);
+        button('moreDetails').click();
         assert.equal(posted.pop().kind, 'details');
-        actions[2].click();
-        assert.deepEqual(posted.pop(), { type: 'sendSuggestedPrompt', id: 'a2', index: 0 }, 'a suggested prompt beside them sends (asking where)');
+        result('q1|g-2', false);
+        button('sendSuggestedPrompt').click();
+        assert.deepEqual(posted.pop(), { type: 'sendSuggestedPrompt', id: 'a2', index: 0, key: 'q1|g-2' }, 'a suggested prompt beside them sends (asking where), naming its card');
+        result('suggested:a2:0', false);
         // An answer without blocks still has both buttons and the words field.
         send({ ...BASE, selected: { key: 'q1|g-8', kind: 'answerGiven', title: 'Plain', time: '2026-11-19T10:00:00Z', host: 'mbp', quest: 'q1', answerHtml: '<p>a</p>', blocks: [] } });
         assert.equal(doc.querySelector('#detail .qblock'), null);
         assert.ok(doc.querySelector('#detail textarea[data-user-text]'));
         doc.querySelector('#detail [data-action="moreDetails"]').click();
         assert.deepEqual(posted.pop(), { type: 'answerPrompt', kind: 'details', key: 'q1|g-8', picks: {}, userText: '' });
+    });
+
+    test('QAPANEL-14: a send in flight, its result and the sent line (qasend1)', (t) => {
+        const { doc, posted, send, w } = page(t);
+        const blocks = [{ id: 'Q-2', topic: 'naming', text: 'Which name?', options: [{ letter: 'a', text: 'foo', bold: false }, { letter: 'b', text: 'bar', bold: false }], recommended: null, answer: '', answeredBy: '', letter: null }];
+        send({ ...BASE, selected: { ...STORED, blocks } });
+        const button = (action: string): Json => doc.querySelector(`#detail .answer-actions [data-action="${action}"]`);
+        const words = (): Json => doc.querySelector('#detail textarea[data-user-text]');
+        const result = (data: Json): void => { w.dispatchEvent(new w.MessageEvent('message', { data: { type: 'answerPromptResult', ...data } })); };
+        const sentLines = (): string[] => [...doc.querySelectorAll('#detail .sent-lines .sent-line')].map((e: Json) => e.textContent);
+        doc.querySelector('#detail button[data-pick]').click();
+        words().value = 'go';
+        words().dispatchEvent(new w.Event('input', { bubbles: true }));
+        posted.length = 0;
+        // Send prompt: both standard buttons disabled until the host answers; a second click queues nothing.
+        button('sendPrompt').click();
+        assert.equal(posted.filter((m) => m.type === 'answerPrompt').length, 1);
+        assert.equal(button('sendPrompt').disabled, true, 'Send prompt disabled while in flight');
+        assert.equal(button('moreDetails').disabled, true, 'Give me more details disabled while in flight');
+        assert.equal(button('sendSuggestedPrompt').disabled, false, 'the suggested prompt is its own send');
+        button('sendPrompt').click();
+        button('moreDetails').click();
+        assert.equal(posted.filter((m) => m.type === 'answerPrompt').length, 1, 'a double click cannot queue twice');
+        send({ ...BASE, selected: { ...STORED, blocks } });
+        assert.equal(button('sendPrompt').disabled, true, 'still disabled over a refresh');
+        // The result: the buttons come back, the line under them, the words and the picks cleared.
+        result({ requestKey: 'q1|g-2', cardKey: 'q1|g-2', ok: true, line: 'Sent to r2 / default@r2 at 10:05 (queue item item-9)', clear: true });
+        assert.equal(button('sendPrompt').disabled, false);
+        assert.equal(button('moreDetails').disabled, false);
+        assert.deepEqual(sentLines(), ['Sent to r2 / default@r2 at 10:05 (queue item item-9)']);
+        assert.equal(doc.querySelector('.answer-actions .buttons').nextElementSibling.className, 'sent-lines', 'under the buttons');
+        assert.equal(words().value, '', 'the words cleared');
+        assert.equal(doc.querySelector('#detail button[data-pick].picked'), null, 'the picks cleared');
+        button('sendPrompt').click();
+        assert.deepEqual(posted.pop(), { type: 'answerPrompt', kind: 'send', key: 'q1|g-2', picks: {}, userText: '' }, 'the next send starts empty');
+        // A failed or cancelled send: the buttons come back, no line, nothing cleared.
+        words().value = 'kept';
+        words().dispatchEvent(new w.Event('input', { bubbles: true }));
+        result({ requestKey: 'q1|g-2', cardKey: 'q1|g-2', ok: false });
+        assert.equal(button('sendPrompt').disabled, false);
+        assert.equal(sentLines().length, 1);
+        assert.equal(words().value, 'kept');
+        // A suggested prompt: its button disabled in flight, its line on the card, the words kept.
+        button('sendSuggestedPrompt').click();
+        assert.equal(button('sendSuggestedPrompt').disabled, true);
+        assert.equal(doc.querySelector('#detail [data-prompt="0"] [data-action="sendSuggestedPrompt"]').disabled, true, 'its Send… in Suggested prompts too');
+        assert.equal(button('sendPrompt').disabled, false);
+        button('sendSuggestedPrompt').click();
+        assert.equal(posted.filter((m) => m.type === 'sendSuggestedPrompt').length, 1, 'a double click cannot queue twice');
+        result({ requestKey: 'suggested:a2:0', cardKey: 'q1|g-2', ok: true, line: 'Sent to r2 / default@r2 at 10:07 (queue item item-10)' });
+        assert.equal(button('sendSuggestedPrompt').disabled, false);
+        assert.deepEqual(sentLines(), ['Sent to r2 / default@r2 at 10:05 (queue item item-9)', 'Sent to r2 / default@r2 at 10:07 (queue item item-10)']);
+        assert.equal(words().value, 'kept', 'a suggested prompt clears nothing');
+        // Kept while the page is open: another answer and back.
+        send({ ...BASE, selected: { key: 'q1|g-8', kind: 'answerGiven', title: 'Plain', time: '2026-11-19T10:00:00Z', host: 'mbp', quest: 'q1', answerHtml: '<p>a</p>', blocks: [] } });
+        assert.deepEqual(sentLines(), [], 'each card its own lines');
+        send({ ...BASE, selected: { ...STORED, blocks } });
+        assert.equal(sentLines().length, 2);
     });
 
     test('QAPANEL-8: the Q&A editor', async (t) => {

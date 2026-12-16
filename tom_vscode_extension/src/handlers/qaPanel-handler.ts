@@ -729,10 +729,55 @@ function heldDecisionKeys(): string[] {
 export interface AnswerPromptTarget {
     /** Ask where a prompt goes in `quest` (`run` preselected); undefined when the user cancels. */
     where(quest: string, run: string, title: string): Promise<RunSessionChoice | undefined>;
-    /** Queue `text` into `choice` (run and session) of quest `quest`; where it went, or why not. */
-    queue(quest: string, choice: RunSessionChoice, text: string): Promise<{ ok: true; where: string } | { ok: false; error: string }>;
+    /** Queue `text` into `choice` (run and session) of quest `quest`; where it went (with the queue item when it is this window's), or why not. */
+    queue(quest: string, choice: RunSessionChoice, text: string): Promise<{ ok: true; where: string; itemId?: string } | { ok: false; error: string }>;
     /** The template's body in the store, undefined when it is not there (the built-in one applies). */
     template(id: string): string | undefined;
+    /** The status of this window's queue item `id`, undefined when it is gone (qasend1: the repeat check). */
+    itemStatus?(id: string): string | undefined;
+    /** Ask the user to confirm `message` (modal); false when he declines. */
+    confirm?(message: string): Promise<boolean>;
+}
+
+/** What one send of an answer card queued (qasend1): the prompt's text and its queue item. */
+interface QueuedFromAnswer { text: string; itemId: string }
+
+/** Per answer (its id): the prompts queued from it while this window runs, for the repeat check. */
+const queuedFromAnswers = new Map<string, QueuedFromAnswer[]>();
+
+/** A queue item of these statuses has been sent (or is out of the queue's hands): a repeat of it asks nothing. */
+const SENT_OR_DONE = new Set(['sent', 'error', 'chat-sent']);
+
+/**
+ * Whether `text`, already queued from answer `answerId` and not yet sent, may be queued again (qasend1): the user
+ * confirms `This prompt is already queued (item <id>, <status>). Queue it again?`; true when nothing is pending.
+ */
+async function repeatAllowed(answerId: string, text: string): Promise<boolean> {
+    for (const q of queuedFromAnswers.get(answerId) ?? []) {
+        if (q.text !== text) { continue; }
+        const status = answerPromptTarget.itemStatus?.(q.itemId);
+        if (!status || SENT_OR_DONE.has(status)) { continue; }
+        const go = await (answerPromptTarget.confirm ?? (async () => true))(`This prompt is already queued (item ${q.itemId}, ${status}). Queue it again?`);
+        if (!go) { return false; }
+        break;
+    }
+    return true;
+}
+
+/** Remember what a send queued from answer `answerId`. */
+function rememberQueued(answerId: string, text: string, itemId: string | undefined): void {
+    if (!itemId) { return; }
+    queuedFromAnswers.set(answerId, [...(queuedFromAnswers.get(answerId) ?? []), { text, itemId }]);
+}
+
+/** Forget what was queued from answers (tests). */
+export function resetQueuedFromAnswers(): void { queuedFromAnswers.clear(); }
+
+/** The line the card shows once a send is queued: `Sent to <run> / <session> at hh:mm (queue item <id>)`, or where it went. */
+export function sentLine(choice: RunSessionChoice, at: Date, itemId: string | undefined, where: string): string {
+    const hh = String(at.getHours()).padStart(2, '0');
+    const mm = String(at.getMinutes()).padStart(2, '0');
+    return `Sent to ${choice.run} / ${choice.session ?? 'the run\'s queue session'} at ${hh}:${mm} (${itemId ? `queue item ${itemId}` : where})`;
 }
 
 /** This window's queue for its own quest; the other quest's window inbox otherwise (tomAi_sendItemToQuest's delivery). */
@@ -743,7 +788,7 @@ export const liveAnswerPromptTarget: AnswerPromptTarget = {
         const { run } = choice;
         if (!quest || quest === own) {
             const item = await PromptQueueManager.instance.enqueue({ originalText: text, run, ...(choice.session ? { session: choice.session } : {}) });
-            return { ok: true, where: `queue item ${item.id} in ${runSessionText(choice)} of this window` };
+            return { ok: true, where: `queue item ${item.id} in ${runSessionText(choice)} of this window`, itemId: item.id };
         }
         const answer = JSON.parse(await sendItemToQuestImpl(liveQuestSendAccess, {
             quest, text, run,
@@ -754,6 +799,8 @@ export const liveAnswerPromptTarget: AnswerPromptTarget = {
         return { ok: true, where: `the inbox of quest ${quest}, ${runSessionText(choice)}${answer.targetRunning ? '' : ' (its window is not open: it waits there)'}` };
     },
     template: (id) => resolveTemplateString(id),
+    itemStatus: (id) => PromptQueueManager.instance.getById(id)?.status,
+    confirm: async (message) => (await vscode.window.showWarningMessage(message, { modal: true }, 'Queue again')) === 'Queue again',
 };
 
 let answerPromptTarget: AnswerPromptTarget = liveAnswerPromptTarget;
@@ -805,29 +852,37 @@ export async function queueAnswerPrompt(
     key: string,
     picks: Record<string, { letter?: string; text?: string }>,
     userText: string,
-): Promise<{ ok: true; where: string; text: string } | { ok: false; error: string; cancelled?: true }> {
+): Promise<{ ok: true; where: string; text: string; line: string; itemId?: string } | { ok: false; error: string; cancelled?: true }> {
     const source = answerSourceOf(key);
     if (!source) { return { ok: false, error: 'this answer is no longer listed.' }; }
     const body = answerPromptTarget.template(kind === 'send' ? ANSWER_TOOL_TEMPLATE_ID : ANSWER_MORE_DETAILS_TEMPLATE_ID);
     const text = answerPromptText(kind, source, picks, userText, body);
+    // The same prompt queued from this answer and not sent yet: asked first (qasend1).
+    if (!(await repeatAllowed(source.id, text))) { return { ok: false, error: 'cancelled', cancelled: true }; }
     const choice = await answerPromptTarget.where(source.quest, source.run, kind === 'send' ? 'Send prompt' : 'Give me more details');
     if (!choice) { return { ok: false, error: 'cancelled', cancelled: true }; }
     const queued = await answerPromptTarget.queue(source.quest, choice, text);
-    return queued.ok ? { ok: true, where: queued.where, text } : queued;
+    if (!queued.ok) { return queued; }
+    rememberQueued(source.id, text, queued.itemId);
+    return { ok: true, where: queued.where, text, line: sentLine(choice, new Date(), queued.itemId, queued.where), ...(queued.itemId ? { itemId: queued.itemId } : {}) };
 }
 
 /**
  * Send suggested prompt `index` of stored answer `id` (needattn2): queued where the user picks — run and session of
  * the answer's quest, the answer's run preselected. `cancelled` when he cancels the pick.
  */
-export async function sendSuggestedPrompt(id: string, index: number): Promise<{ ok: true; where: string } | { ok: false; error: string; cancelled?: true }> {
+export async function sendSuggestedPrompt(id: string, index: number): Promise<{ ok: true; where: string; line: string; itemId?: string } | { ok: false; error: string; cancelled?: true }> {
     const dir = answersDir();
     const answer = dir ? readAnswer(dir, id) : undefined;
     const prompt = answer?.suggestedPrompts[index];
     if (!answer || !prompt) { return { ok: false, error: 'this answer or its suggested prompt is no longer stored.' }; }
+    if (!(await repeatAllowed(id, prompt.text))) { return { ok: false, error: 'cancelled', cancelled: true }; }
     const choice = await answerPromptTarget.where(answer.quest, answer.run || 'default', `Send the suggested prompt "${prompt.label}"`);
     if (!choice) { return { ok: false, error: 'cancelled', cancelled: true }; }
-    return answerPromptTarget.queue(answer.quest, choice, prompt.text);
+    const queued = await answerPromptTarget.queue(answer.quest, choice, prompt.text);
+    if (!queued.ok) { return queued; }
+    rememberQueued(id, prompt.text, queued.itemId);
+    return { ok: true, where: queued.where, line: sentLine(choice, new Date(), queued.itemId, queued.where), ...(queued.itemId ? { itemId: queued.itemId } : {}) };
 }
 
 /** The open ask of entry `key`, when it is open now. */
@@ -1072,7 +1127,10 @@ async function onMessage(msg: Record<string, unknown>): Promise<void> {
             }
             case 'answerPrompt': {
                 const kind: AnswerPromptKind = msg.kind === 'details' ? 'details' : 'send';
-                const result = await queueAnswerPrompt(kind, typeof msg.key === 'string' ? msg.key : '', normalisePicks(msg.picks), typeof msg.userText === 'string' ? msg.userText : '');
+                const key = typeof msg.key === 'string' ? msg.key : '';
+                const result = await queueAnswerPrompt(kind, key, normalisePicks(msg.picks), typeof msg.userText === 'string' ? msg.userText : '');
+                // The card hears the outcome (qasend1): its buttons come back, a send shows its line and clears the words and picks.
+                void panel?.webview.postMessage({ type: 'answerPromptResult', requestKey: key, cardKey: key, ok: result.ok, ...(result.ok ? { line: result.line, clear: true } : {}) });
                 if (result.ok) {
                     void vscode.window.showInformationMessage(`${kind === 'send' ? 'Prompt' : 'Give me more details'} queued: ${result.where}.`);
                 } else if (!result.cancelled) {
@@ -1082,6 +1140,7 @@ async function onMessage(msg: Record<string, unknown>): Promise<void> {
             }
             case 'sendSuggestedPrompt': {
                 const result = await sendSuggestedPrompt(id, index);
+                void panel?.webview.postMessage({ type: 'answerPromptResult', requestKey: `suggested:${id}:${index}`, cardKey: typeof msg.key === 'string' ? msg.key : id, ok: result.ok, ...(result.ok ? { line: result.line } : {}) });
                 if (result.ok) {
                     void vscode.window.showInformationMessage(`Prompt queued: ${result.where}.`);
                 } else if (!result.cancelled) {
@@ -1129,6 +1188,10 @@ async function onMessage(msg: Record<string, unknown>): Promise<void> {
         }
     } catch (error) {
         reportException('qa.onMessage', error, { type: msg?.type });
+        // A send that failed on the way still gives its card the buttons back (qasend1).
+        const requestKey = msg?.type === 'answerPrompt' ? String(msg.key ?? '')
+            : msg?.type === 'sendSuggestedPrompt' ? `suggested:${String(msg.id ?? '')}:${String(msg.index ?? '')}` : undefined;
+        if (requestKey !== undefined) { void panel?.webview.postMessage({ type: 'answerPromptResult', requestKey, cardKey: String(msg.key ?? msg.id ?? ''), ok: false }); }
     }
 }
 

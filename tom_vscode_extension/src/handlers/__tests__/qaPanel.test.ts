@@ -37,6 +37,11 @@
  *        Send prompt and Give me more details fill the store's templates (the built-in ones when the store has none)
  *        with the answer, the picks and the words and queue them into the answer's run of the answer's quest; an answer
  *        no longer listed queues nothing
+ *   QA-17 (qasend1) a send's outcome posted to its card: `Sent to <run> / <session> at hh:mm (queue item <id>)`, Send
+ *        prompt and Give me more details clearing the words and picks, a suggested prompt naming its button; the same
+ *        text queued from the answer and not sent yet asks `This prompt is already queued (item <id>, <status>). Queue
+ *        it again?` (declined: nothing queued), other words or a sent item ask nothing; a send that throws gives the
+ *        buttons back
  *   QA-11 (peqa1) the old editors' commands: the Waiting-for-you panel's open the Questions tab on the ask (an approval
  *        too, answered by its card's message), the old Answers command the Answers tab
  *   QA-12 (pefix8) an ask of another quest's window while the filter shows this quest only: opened on it (USER
@@ -97,7 +102,7 @@ import { hostSlugOf } from '../../utils/hostSlug.js';
 import { configureAnswersStore, answersDir, qaDismissalsFile, qaReadMarkerFile } from '../../services/userAnswersStore.js';
 import { configureNotificationLog, readNotificationEvents, notificationLogFile } from '../../services/notificationLog.js';
 import { ANSWER_USER_TOOL } from '../../tools/chat-enhancement-tools.js';
-import { SHOW_ANSWERS_COMMAND, SHOW_QA_COMMAND, answerLiveAsk, liveAsksNow, answerNotificationDraft, showLiveAsk, initQaPanel, queueAnswerPrompt, releaseTodoDecisions, resetQaPage, writeTodoDecision, setAnswerPromptTarget, showAnswers, warnWhenOverLimit, deleteDecisionTodo, skipTodoDecisions, unskipHeldDecisions } from '../qaPanel-handler.js';
+import { SHOW_ANSWERS_COMMAND, SHOW_QA_COMMAND, answerLiveAsk, liveAsksNow, answerNotificationDraft, showLiveAsk, initQaPanel, queueAnswerPrompt, releaseTodoDecisions, resetQaPage, writeTodoDecision, setAnswerPromptTarget, showAnswers, warnWhenOverLimit, deleteDecisionTodo, skipTodoDecisions, unskipHeldDecisions, resetQueuedFromAnswers, sentLine } from '../qaPanel-handler.js';
 import { deleteAnswers, readAnswer, readAnswers, writeAnswer, type UserAnswer } from '../../utils/userAnswers.js';
 import { userNotificationRows } from '../../utils/userNotifications.js';
 import { findTodoById, readTodoFile, updateTodo } from '../../managers/questTodoManager.js';
@@ -861,6 +866,77 @@ describe('the Q&A page', () => {
             close();
         } finally {
             setAnswerPromptTarget(undefined);
+        }
+    });
+
+    test('QAPA-17: a send shows it was sent, and a repeat of a pending prompt asks first (qasend1)', async () => {
+        const queued: Json[] = [];
+        const statuses: Record<string, string> = {};
+        const confirms: string[] = [];
+        let confirmAnswer = false;
+        let n = 0;
+        setAnswerPromptTarget({
+            where: async (_q, run) => ({ run, session: 'chat@' + run }),
+            queue: async (quest, choice, text) => { n += 1; queued.push([quest, choice.run, text]); statuses[`i${n}`] = 'pending'; return { ok: true, where: `run ${choice.run}`, itemId: `i${n}` }; },
+            template: () => undefined,
+            itemStatus: (id) => statuses[id],
+            confirm: async (message) => { confirms.push(message); return confirmAnswer; },
+        });
+        resetQueuedFromAnswers();
+        const results = (): Json[] => page().webview.__posted.filter((m: Json) => m.type === 'answerPromptResult');
+        try {
+            const r = await answer({ title: 'Sent state', answer: 'Done.', suggestedPrompts: [{ label: 'Next', text: 'Do the next step.' }] });
+            assert.equal(r.ok, true, JSON.stringify(r));
+            await send({ type: 'tab', tab: 'answers' });
+            await send({ type: 'filter', filter: { scope: 'current', selected: [] } });
+            await send({ type: 'select', key: r.id });
+            const key = lastState().selected.key;
+            // The result posted to the card: its line, and the words and picks cleared.
+            await send({ type: 'answerPrompt', kind: 'send', key, picks: {}, userText: 'go' });
+            assert.equal(queued.length, 1);
+            const first = results().pop();
+            assert.equal(first.requestKey, key);
+            assert.equal(first.cardKey, key);
+            assert.equal(first.ok, true);
+            assert.equal(first.clear, true);
+            assert.match(first.line, /^Sent to default \/ chat@default at \d\d:\d\d \(queue item i1\)$/);
+            // The same text again while i1 is pending: asked with the exact message; declined, nothing is queued.
+            await send({ type: 'answerPrompt', kind: 'send', key, picks: {}, userText: 'go' });
+            assert.deepEqual(confirms, ['This prompt is already queued (item i1, pending). Queue it again?']);
+            assert.equal(queued.length, 1, 'declined: nothing queued');
+            assert.deepEqual([results().pop().ok, results().pop()?.line], [false, undefined], 'the buttons come back, no line');
+            // Confirmed: queued again.
+            confirmAnswer = true;
+            await send({ type: 'answerPrompt', kind: 'send', key, picks: {}, userText: 'go' });
+            assert.equal(queued.length, 2);
+            // Other words: another prompt, nothing asked.
+            await send({ type: 'answerPrompt', kind: 'send', key, picks: {}, userText: 'other words' });
+            assert.equal(confirms.length, 2, 'asked only for the identical text');
+            assert.equal(queued.length, 3);
+            // Once sent, a repeat asks nothing.
+            for (const id of Object.keys(statuses)) { statuses[id] = 'sent'; }
+            await send({ type: 'answerPrompt', kind: 'send', key, picks: {}, userText: 'go' });
+            assert.equal(confirms.length, 2, 'a sent prompt is no repeat');
+            assert.equal(queued.length, 4);
+            // The suggested prompt: its result names its button and its card, never clears; a pending repeat asks too.
+            await send({ type: 'sendSuggestedPrompt', id: r.id, index: 0, key });
+            const sug = results().pop();
+            assert.deepEqual([sug.requestKey, sug.cardKey, sug.ok, sug.clear], [`suggested:${r.id}:0`, key, true, undefined]);
+            assert.match(sug.line, /^Sent to default \/ chat@default at \d\d:\d\d \(queue item i5\)$/);
+            confirmAnswer = false;
+            await send({ type: 'sendSuggestedPrompt', id: r.id, index: 0, key });
+            assert.equal(confirms[2], 'This prompt is already queued (item i5, pending). Queue it again?');
+            assert.equal(queued.length, 5, 'declined: nothing queued');
+            assert.equal(results().pop().ok, false);
+            // A queue without an item (another quest's inbox): the line says where it went.
+            assert.equal(sentLine({ run: 'r2' }, new Date(2026, 0, 1, 9, 5), undefined, 'the inbox of quest q2'), 'Sent to r2 / the run\'s queue session at 09:05 (the inbox of quest q2)');
+            // A send that throws on the way still gives the card its buttons back.
+            setAnswerPromptTarget({ where: async () => { throw new Error('boom'); }, queue: async () => assert.fail('not reached'), template: () => undefined });
+            await send({ type: 'answerPrompt', kind: 'details', key, picks: {}, userText: '' });
+            assert.deepEqual([results().pop().requestKey, results().pop().ok], [key, false]);
+        } finally {
+            setAnswerPromptTarget(undefined);
+            resetQueuedFromAnswers();
         }
     });
 });

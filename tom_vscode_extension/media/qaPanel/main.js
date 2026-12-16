@@ -69,6 +69,10 @@
     var picks = {};
     /** The user's words under an answer, by the answer's key. */
     var words = {};
+    /** The sends still waiting for the host's answer (qasend1): the answer's key, or `suggested:<id>:<index>`. */
+    var inFlight = {};
+    /** What each answer card sent while the page is open (qasend1): `Sent to <run> / <session> at hh:mm (queue item <id>)`. */
+    var sentLines = {};
     var state = null;
 
     function esc(text) {
@@ -310,7 +314,7 @@
         if (a.prompts && a.prompts.length) {
             html += '<h2 class="section">Suggested prompts</h2>' + a.prompts.map(function (p, i) {
                 return '<div class="card" data-prompt="' + i + '"><div class="card-head"><span class="name">' + esc(p.label) + '</span>'
-                    + '<button class="btn" data-action="sendSuggestedPrompt" data-index="' + i + '" title="Queue this prompt: asks the run and the session (the answer\'s run preselected)">Send…</button>'
+                    + '<button class="btn" data-action="sendSuggestedPrompt" data-index="' + i + '"' + (inFlight['suggested:' + a.id + ':' + i] ? ' disabled' : '') + ' title="Queue this prompt: asks the run and the session (the answer\'s run preselected)">Send…</button>'
                     + '<button class="btn secondary" data-action="copyPrompt" data-index="' + i + '" title="Copy the prompt">Copy</button></div>'
                     + '<pre>' + esc(p.text) + '</pre></div>';
             }).join('');
@@ -346,16 +350,19 @@
 
     /** Under every answer: the user's words, Send prompt, Give me more details, and the answer's suggested prompts beside them. */
     function renderAnswerActions(a) {
+        // A send waiting for the host: its buttons are disabled until it answers (qasend1).
+        var busy = inFlight[a.key] ? ' disabled' : '';
         var suggested = (a.prompts || []).map(function (p, i) {
-            return '<button class="btn secondary" data-action="sendSuggestedPrompt" data-index="' + i + '" title="Queue this suggested prompt (asks the run and the session): ' + esc(p.text) + '">' + esc(p.label) + '…</button>';
+            return '<button class="btn secondary" data-action="sendSuggestedPrompt" data-index="' + i + '"' + (inFlight['suggested:' + a.id + ':' + i] ? ' disabled' : '') + ' title="Queue this suggested prompt (asks the run and the session): ' + esc(p.text) + '">' + esc(p.label) + '…</button>';
         }).join('');
+        var sent = (sentLines[a.key] || []).map(function (line) { return '<div class="sent-line muted">' + esc(line) + '</div>'; }).join('');
         return '<div class="answer-actions">'
             + '<textarea data-user-text placeholder="Your words to the agent (optional)">' + esc(words[a.key] || '') + '</textarea>'
             + '<div class="buttons">'
-            + '<button class="btn" data-action="sendPrompt" title="Queue a prompt with your choices and words (template answer-tool-template): asks the run and the session, the answer\'s run preselected">Send prompt</button>'
-            + '<button class="btn secondary" data-action="moreDetails" title="Ask the agent to explain the question or answer further and update it (template answer-more-details): asks the run and the session, the answer\'s run preselected">Give me more details</button>'
+            + '<button class="btn" data-action="sendPrompt"' + busy + ' title="Queue a prompt with your choices and words (template answer-tool-template): asks the run and the session, the answer\'s run preselected">Send prompt</button>'
+            + '<button class="btn secondary" data-action="moreDetails"' + busy + ' title="Ask the agent to explain the question or answer further and update it (template answer-more-details): asks the run and the session, the answer\'s run preselected">Give me more details</button>'
             + suggested
-            + '</div></div>';
+            + '</div>' + (sent ? '<div class="sent-lines">' + sent + '</div>' : '') + '</div>';
     }
 
     function renderDetail() {
@@ -671,9 +678,21 @@
             renderDetail();
             return;
         }
-        if (action === 'addTodo' || action === 'copyPrompt' || action === 'sendSuggestedPrompt') { vscode.postMessage({ type: action, id: id, index: index }); return; }
+        if (action === 'sendSuggestedPrompt') {
+            // One send at a time per button (qasend1): disabled until the host answers.
+            var requestKey = 'suggested:' + id + ':' + index;
+            if (inFlight[requestKey]) { return; }
+            inFlight[requestKey] = true;
+            renderDetail();
+            vscode.postMessage({ type: action, id: id, index: index, key: state.selected.key });
+            return;
+        }
+        if (action === 'addTodo' || action === 'copyPrompt') { vscode.postMessage({ type: action, id: id, index: index }); return; }
         if (action === 'sendPrompt' || action === 'moreDetails') {
             var key = state.selected.key;
+            if (inFlight[key]) { return; }
+            inFlight[key] = true;
+            renderDetail();
             vscode.postMessage({ type: 'answerPrompt', kind: action === 'sendPrompt' ? 'send' : 'details', key: key, picks: picks[key] || {}, userText: words[key] || '' });
             return;
         }
@@ -786,6 +805,16 @@
         }
         // Answer done or Skip was refused: the todo is back on the list.
         if (msg.type === 'decisionBack' && msg.key) { delete gone[msg.key]; if (state) { render(); } }
+        // A send's outcome (qasend1): the buttons come back; a send that went shows its line, and a Send prompt or Give
+        // me more details clears the words and the picks it was made of.
+        if (msg.type === 'answerPromptResult' && msg.requestKey) {
+            delete inFlight[msg.requestKey];
+            if (msg.ok && msg.line && msg.cardKey) {
+                (sentLines[msg.cardKey] = sentLines[msg.cardKey] || []).push(msg.line);
+                if (msg.clear) { delete words[msg.cardKey]; delete picks[msg.cardKey]; }
+            }
+            if (state && state.selected) { renderDetail(); }
+        }
     });
     vscode.postMessage({ type: 'ready' });
 })();

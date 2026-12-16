@@ -94,6 +94,9 @@ button.tab.active { border-bottom-color: var(--vscode-focusBorder); font-weight:
 .qblock .tag { background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); border-radius: 8px; padding: 0 6px; font-size: 0.8em; }
 .qblock textarea, .answer-actions textarea { min-height: 44px; resize: vertical; background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border, #555); font-family: var(--vscode-font-family); }
 .agent-answer { white-space: pre-wrap; }
+/* What a card sent while the page is open (qasend1). */
+.sent-lines { margin-top: 4px; }
+.sent-line { font-size: 0.9em; }
 .answer-actions { display: flex; flex-direction: column; gap: 6px; margin: 12px 0; }
 .answer-actions .buttons { display: flex; flex-wrap: wrap; gap: 6px; }
 /* The search, open asks answered here (the queue editor's ask panel), the todo of an entry. */
