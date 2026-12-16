@@ -15,8 +15,12 @@ import type { NotificationDraft } from '../services/notificationLog';
 export interface SuggestedTodoPorts {
     /** The quests there are. */
     quests(): string[];
-    /** Why `todo` could not be created in `quest` as tomAi_createQuestTodo checks it, or undefined. */
-    recordProblem(quest: string, todo: Record<string, unknown>): string | undefined;
+    /**
+     * Why suggestion `todo` could not be added to `quest` (sugcheck1), or undefined: the record as given and the record
+     * Add todo will create from it once stored and read back, each checked as tomAi_createQuestTodo checks one (the id
+     * against the schema's rule only: it is chosen again when added).
+     */
+    recordProblem(quest: string, todo: Record<string, unknown>, filedBy: Record<string, string>, reason?: string): string | undefined;
     /** Who files it: the caller's `filed_by` (quest, run, session, todo, at). */
     filedBy(): Record<string, string>;
     file(quest: string, todo: Record<string, unknown>, filedBy: Record<string, string>, reason?: string): { ok: true; entry: SuggestedTodoEntry } | { ok: false; error: string };
@@ -83,9 +87,11 @@ export function suggestTodoImpl(ports: SuggestedTodoPorts, input: SuggestTodoInp
     if (!input.todo || typeof input.todo !== 'object' || Array.isArray(input.todo)) {
         return { ok: false, code: 'incompleteRecord', error: '`todo` is required: the complete record as tomAi_createQuestTodo takes it.' };
     }
-    const problem = ports.recordProblem(quest, input.todo);
+    const filedBy = ports.filedBy();
+    const reason = typeof input.reason === 'string' ? input.reason : undefined;
+    const problem = ports.recordProblem(quest, input.todo, filedBy, reason);
     if (problem) { return { ok: false, code: 'incompleteRecord', error: problem }; }
-    const filed = ports.file(quest, input.todo, ports.filedBy(), typeof input.reason === 'string' ? input.reason : undefined);
+    const filed = ports.file(quest, input.todo, filedBy, reason);
     if (!filed.ok) { return { ok: false, code: 'refused', error: filed.error }; }
     try { ports.told(filed.entry); } catch { /* the suggestion stands; the notice is extra */ }
     return {
@@ -109,16 +115,29 @@ export function dismissSuggestedTodoImpl(ports: SuggestedTodoPorts, input: Dismi
     return r.ok ? { ok: true, quest: input.quest, id: input.id, state: 'dismissed' } : { ok: false, code: 'refused', error: r.error };
 }
 
+/**
+ * Why `record` could not be created in `quest` by Add todo (sugcheck1), or undefined: tomAi_createQuestTodo's own check,
+ * the id against the schema's rule only (the user picks it again when adding). The one check the suggest tools, the
+ * answers' suggested todos and the Suggested todos tab run.
+ */
+export function liveAddProblem(quest: string, record: Record<string, unknown>, file?: string): string | undefined {
+    const { createQuestTodoProblem } = require('./quest-todo-tools') as typeof import('./quest-todo-tools');
+    const { liveQuestTodoDeps } = require('./chat-enhancement-tools') as typeof import('./chat-enhancement-tools');
+    return createQuestTodoProblem(liveQuestTodoDeps, { questId: quest, todo: record, ...(file ? { file } : {}) } as never, { anyFreeId: true });
+}
+
 /** The live ports: the todo tool's checks, the quest folders and the window's notifications. */
 export function liveSuggestedTodoPorts(): SuggestedTodoPorts {
     const store = require('../managers/suggestedTodoStore') as typeof import('../managers/suggestedTodoStore');
     const todos = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
     return {
         quests: () => todos.listQuestIds(),
-        recordProblem: (quest, todo) => {
-            const { createQuestTodoProblem } = require('./quest-todo-tools') as typeof import('./quest-todo-tools');
-            const { liveQuestTodoDeps } = require('./chat-enhancement-tools') as typeof import('./chat-enhancement-tools');
-            return createQuestTodoProblem(liveQuestTodoDeps, { questId: quest, todo } as never);
+        recordProblem: (quest, todo, filedBy, reason) => {
+            const given = liveAddProblem(quest, todo);
+            if (given) { return given; }
+            let asAdded: Record<string, unknown>;
+            try { asAdded = store.suggestionAsAdded(quest, todo, filedBy, reason); } catch (e) { return (e as Error).message; }
+            return liveAddProblem(quest, asAdded);
         },
         filedBy: () => todos.currentTodoFiledBy() as unknown as Record<string, string>,
         file: (quest, todo, filedBy, reason) => store.fileSuggestedTodo(quest, todo, filedBy, reason),
@@ -140,8 +159,9 @@ export const SUGGEST_TODO_TOOL: SharedToolDefinition<SuggestTodoInput> = {
         + 'and no id group, until the user reviews it in the Q&A editor\'s Suggested todos tab (Add todo: he picks the id and where it goes — '
         + 'as it is, into an id group, a group todo or a new one; or Dismiss, with a reason). **Use it for a todo of another quest you noticed '
         + 'on your own initiative**; tomAi_createQuestTodo files directly where the user asked for the todo, a process files todos, or an '
-        + '`on_done` does. `todo` is the complete record as tomAi_createQuestTodo takes it and is checked the same way (its id is not reserved '
-        + 'until it is added); `filed_by` is written from the call\'s context; `reason` why you suggest it. USER NOTIFICATIONS tells the user. '
+        + '`on_done` does. `todo` is the complete record as tomAi_createQuestTodo takes it and is checked the same way — as given and as Add todo '
+        + 'will create it once stored, so an accepted suggestion can be added; its id against the schema\'s rule only (not reserved, chosen '
+        + 'again when it is added); `filed_by` is written from the call\'s context; `reason` why you suggest it. USER NOTIFICATIONS tells the user. '
         + 'Refused: `noQuest`, `unknownQuest`, `incompleteRecord` (the create check\'s message), `refused` (an open suggestion with that id). '
         + 'Answers `{ok, suggested, quest, id, file}`.',
     tags: ['todo', 'quest', 'tom-ai-chat'],

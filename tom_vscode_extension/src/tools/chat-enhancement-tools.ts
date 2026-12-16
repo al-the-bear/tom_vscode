@@ -139,7 +139,9 @@ export const liveAnswerUserDeps: AnswerUserDeps = {
             filedBy: questTodo.currentTodoFiledBy() as Record<string, string>,
         };
     },
-    todoProblem: (quest, todo, file) => createQuestTodoProblem(liveQuestTodoDeps, { questId: quest, todo, ...(file ? { file } : {}) } as CreateQuestTodoInput),
+    // As given, and as Add todo will create it once the answer is stored (JSON) and read back (sugcheck1).
+    todoProblem: (quest, todo, file) => createQuestTodoProblem(liveQuestTodoDeps, { questId: quest, todo, ...(file ? { file } : {}) } as CreateQuestTodoInput, { anyFreeId: true })
+        ?? createQuestTodoProblem(liveQuestTodoDeps, { questId: quest, todo: recordToCreate(JSON.parse(JSON.stringify(todo)) as Record<string, unknown>), ...(file ? { file } : {}) } as CreateQuestTodoInput, { anyFreeId: true }),
     store: (answer) => {
         const dir = answersDir();
         if (!dir) { throw new Error('no answer store: the window has no _ai folder'); }
@@ -188,6 +190,7 @@ import {
     listDocumentsImpl,
 } from './quest-introspection-tools';
 import { listQuestProjects, listWindowTreeProjects } from './repository-tools';
+import { recordToCreate } from '../utils/suggestedTodoRecord';
 import { questKey, questProducts, questRepositories, questShortDescription, windowWorkspaceQuests } from '../services/aiWorkspaceLive';
 
 // — QuestSource bridge ——————————————————————————————————————————————

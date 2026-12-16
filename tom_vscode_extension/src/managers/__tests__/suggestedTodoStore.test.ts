@@ -16,7 +16,13 @@
  *   SGS-6 the schema: the open, added and dismissed suggestion files are valid todo files (the workspace's
  *         `_ai/schemas/yaml/todo.schema.json`)
  *   SGT-1 tomAi_suggestTodo: refused — no quest, an unknown quest, no record, a record the create check refuses
- *         (no description, an id the quest has); filed — `suggested: true`, the user told once
+ *         (no description); an id the quest has is accepted (sugcheck1: it is chosen again when added); filed —
+ *         `suggested: true`, the user told once
+ *   SGC-1 (sugcheck1) the suggest check is Add todo's: the qtnewform1 record (references with a path only), once stored
+ *         and read back, builds to a record the create check accepts; a record the add check refuses is refused at
+ *         suggest time with the same message
+ *   SGC-2 (sugcheck1) suggestionAsAdded (what the suggest check checks) is exactly addRecordOf of the filed and listed
+ *         entry (what Add todo creates)
  *   SGT-2 tomAi_listSuggestedTodos by quest and state; tomAi_dismissSuggestedTodo; an unknown state refused
  *   SGT-3 tomAi_createQuestTodo into another quest still files the todo there directly (decision 2 (b))
  *   SGT-4 the tools' timings
@@ -34,9 +40,9 @@ const WS = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'suggested-todo
 installVscodeStub({ workspaceFolders: [WS] });
 
 import * as questTodo from '../questTodoManager.js';
-import { dismissSuggestedTodo, fileSuggestedTodo, listSuggestedTodos, markSuggestionAdded, suggestionFilePath } from '../suggestedTodoStore.js';
+import { addRecordOf, dismissSuggestedTodo, fileSuggestedTodo, listSuggestedTodos, markSuggestionAdded, suggestionAsAdded, suggestionFilePath } from '../suggestedTodoStore.js';
 import { isArchivedTodoFile, isDeletedTodoFile, isLiveQuestTodoFile, isSuggestedTodoFile, matchesTodoFileScope, ALL_TODO_FILES } from '../../utils/todoArchiveNames.js';
-import { dismissSuggestedTodoImpl, listSuggestedTodosImpl, suggestTodoImpl, type SuggestedTodoPorts } from '../../tools/suggested-todo-tools.js';
+import { dismissSuggestedTodoImpl, listSuggestedTodosImpl, liveAddProblem, liveSuggestedTodoPorts, suggestTodoImpl, type SuggestedTodoPorts } from '../../tools/suggested-todo-tools.js';
 import { createQuestTodoProblem, createQuestTodoImpl } from '../../tools/quest-todo-tools.js';
 import { liveQuestTodoDeps } from '../../tools/chat-enhancement-tools.js';
 import { withTiming } from '../../tools/__tests__/_timing.js';
@@ -48,7 +54,9 @@ const REAL_SCHEMA = path.join(__dirname, '..', '..', '..', '..', '..', '..', '_a
 
 const A = 'qa';
 const B = 'qb';
-for (const q of [A, B]) {
+/** The quest of the sugcheck1 cases, so the other cases' counts stay as they are. */
+const C = 'qc';
+for (const q of [A, B, C]) {
     questTodo.createTodoInFile(path.join(WS, '_ai', 'quests', q, `todos.${q}.todo.yaml`), { id: `${q}1`, title: `T ${q}1`, description: 'x', status: 'not-started' } as never);
 }
 const ORIGIN = { quest: B, run: 'r1', session: 'default@r1', todo: `${B}1`, at: '2026-12-14T20:00+01:00' };
@@ -60,7 +68,8 @@ function ports(): SuggestedTodoPorts & { notices: string[] } {
     return {
         notices,
         quests: () => questTodo.listQuestIds(),
-        recordProblem: (quest, todo) => createQuestTodoProblem(liveQuestTodoDeps, { questId: quest, todo } as never),
+        // The live check (sugcheck1): the record as given and as Add todo will create it.
+        recordProblem: liveSuggestedTodoPorts().recordProblem,
         filedBy: () => ({ ...ORIGIN }),
         file: (quest, todo, filedBy, reason) => fileSuggestedTodo(quest, todo, filedBy, reason),
         list: (quests, state) => listSuggestedTodos(quests, state),
@@ -157,15 +166,46 @@ describe('suggested todos', () => {
         const noDescription = suggestTodoImpl(p, { quest: A, todo: { id: 'z1_alnv-x', title: 'x' } });
         assert.equal(noDescription.code, 'incompleteRecord');
         assert.match(String(noDescription.error), /description/);
-        const taken = suggestTodoImpl(p, { quest: A, todo: record(`${A}1`) });
-        assert.equal(taken.code, 'incompleteRecord');
-        assert.match(String(taken.error), /already exists in quest/);
         const ok = suggestTodoImpl(p, { quest: A, todo: record('s4_alnv-four'), reason: 'why not' });
         assert.equal(ok.ok, true, JSON.stringify(ok));
         assert.equal(ok.suggested, true);
         assert.equal(ok.file, `todos-suggested.${A}.todo.yaml`);
         assert.deepEqual(p.notices, [`${A}/s4_alnv-four`]);
         assert.equal(suggestTodoImpl(p, { quest: A, todo: record('s4_alnv-four') }).code, 'refused', 'an open suggestion with that id');
+        // An id the quest has: accepted (sugcheck1: the user chooses the id again when adding it).
+        assert.equal(suggestTodoImpl(ports(), { quest: C, todo: record(`${C}1`) }).ok, true);
+    });
+
+    test('SGC-1: checked as Add todo checks', () => {
+        const p = ports();
+        // The suggestion Add todo refused on 2026-12-16 (references read back with an undefined `type`).
+        const qtnewform1 = {
+            id: 'qtnewform1_alph-new-todo-form-leaks-previous-todo', title: 'TODOS panel: the new-todo form leaks', priority: 'high', tags: ['todo-panel', 'bug'],
+            description: 'WHAT HAPPENS: ...', references: [{ path: 'tom_ai/vscode/tom_vscode_extension/media/questTodoPanel/main.js' }, { path: 'src/handlers/questTodoPanel-handler.ts' }],
+        };
+        const r = suggestTodoImpl(p, { quest: C, todo: qtnewform1, reason: 'The form still leaks.' });
+        assert.equal(r.ok, true, JSON.stringify(r));
+        const entry = listSuggestedTodos([C]).find((e) => e.todo.id === qtnewform1.id)!;
+        assert.equal(createQuestTodoProblem(liveQuestTodoDeps, { questId: C, todo: entry.todo } as never, { anyFreeId: true }), 'references[0].type must be a string.', 'the record as read back, unbuilt: what Add todo used to create');
+        assert.equal(liveAddProblem(C, addRecordOf(entry)), undefined, 'built: it can be added');
+        // Refused at suggest time with Add todo's own message.
+        const bad = { ...record('s9_alnv-bad'), blocked_until: ['tom_core 1.0'] };
+        const refused = suggestTodoImpl(p, { quest: C, todo: bad });
+        assert.equal(refused.code, 'incompleteRecord');
+        assert.equal(refused.error, liveAddProblem(C, addRecordOf({ todo: bad, filedBy: ORIGIN })));
+        assert.match(String(refused.error), /blocked_until/, 'the field named');
+    });
+
+    test('SGC-2: the suggest check sees what Add todo creates', () => {
+        const todo = { ...record('s10_alnv-same'), due: '2026-12-20', references: [{ path: 'a.md' }], scope: { projects: ['p'] } };
+        const now = new Date('2026-12-16T09:00:00Z');
+        const checked = suggestionAsAdded(C, todo, ORIGIN, 'a reason', now);
+        assert.equal(fileSuggestedTodo(C, todo, ORIGIN, 'a reason', now).ok, true);
+        const entry = listSuggestedTodos([C]).find((e) => e.todo.id === 's10_alnv-same')!;
+        assert.deepEqual(checked, addRecordOf(entry));
+        assert.deepEqual(checked.references, [{ path: 'a.md' }]);
+        assert.equal(checked.notes, 'Seen while working.\n[suggested by qb/qb1]');
+        for (const k of ['filed_by', 'created', 'updated', '_extra', '_sourceFile']) { assert.equal(k in checked, false, k); }
     });
 
     test('SGT-2: list and dismiss', () => {

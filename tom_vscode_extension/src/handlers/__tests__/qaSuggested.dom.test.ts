@@ -9,6 +9,8 @@
  *   QSD-3 nothing suggested: the empty line names the quests
  *   QSD-4 USER NOTIFICATIONS: the bar links the open suggestions (openQa suggested); a suggested todo's row, opened,
  *         posts openQa suggested
+ *   QSD-5 (sugcheck1) a stored suggestion Add todo cannot create as it is: marked with the reason (escaped), its button
+ *         "Add todo (edit first)" posting addSuggested (the host opens it for editing); a row without one has neither
  */
 
 import test, { describe } from 'node:test';
@@ -118,5 +120,21 @@ describe('the Suggested todos tab', () => {
         assert.deepEqual(posted.pop(), { type: 'openQa', tab: 'suggested' });
         doc.querySelector('.row[data-id="n1"]').click();
         assert.deepEqual(posted.pop(), { type: 'openQa', tab: 'suggested' });
+    });
+
+    test('QSD-5: a suggestion that cannot be added as it is', (t) => {
+        const { doc, posted, send } = page(t);
+        send({ ...BASE, suggested: [{ ...ROWS[0], addProblem: 'blocked_until: "tom_core 1.0" <bad>' }, ROWS[1]] });
+        const [bad, good] = [...doc.querySelectorAll('#page-suggested section.sug-todo')] as Json[];
+        assert.equal(bad.querySelector('.sug-problem').textContent.trim(), 'Cannot be added as it is: blocked_until: "tom_core 1.0" <bad>');
+        assert.match(bad.querySelector('.sug-problem').innerHTML, /&lt;bad&gt;/, 'escaped');
+        const add = bad.querySelector('button[data-sug-add]');
+        assert.equal(add.textContent, 'Add todo (edit first)');
+        assert.match(add.title, /Opens the record for editing/);
+        posted.length = 0;
+        add.click();
+        assert.deepEqual(posted.pop(), { type: 'addSuggested', key: 's|qa|sug1_alnv-x' });
+        assert.equal(good.querySelector('.sug-problem'), null);
+        assert.equal(good.querySelector('button[data-sug-add]').textContent, 'Add todo');
     });
 });

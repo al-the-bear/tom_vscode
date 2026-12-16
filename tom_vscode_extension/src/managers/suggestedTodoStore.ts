@@ -22,6 +22,8 @@ import * as questTodo from './questTodoManager';
 import { archiveTodos, deleteTodos } from '../utils/todoArchive';
 import { archivedTodoFileName, deletedTodoFileName, suggestedTodoFileName } from '../utils/todoArchiveNames';
 import { localDateOf } from '../utils/todoDates';
+import { recordToCreate, splitSuggestionNotes } from '../utils/suggestedTodoRecord';
+import { originLabel, suggestedByNote } from '../utils/suggestedTodoView';
 
 /** Open (waiting for review), added (filed as a todo) or dismissed. */
 export type SuggestionState = 'open' | 'added' | 'dismissed';
@@ -46,9 +48,6 @@ export interface SuggestedTodoEntry {
     file: string;
 }
 
-const REASON = /^\[suggestion\] ?(.*)$/;
-const DISMISSED = /^\[dismissed (\S+)\] ?(.*)$/;
-const ADDED = /^\[added as (\S+) (\S+)\]$/;
 
 /** The file of a quest's suggestions in state `state`. */
 export function suggestionFilePath(quest: string, state: SuggestionState = 'open'): string {
@@ -64,29 +63,10 @@ function withNote(notes: unknown, line: string): string {
     return text ? `${text}\n${line}` : line;
 }
 
-/** The record's notes without the store's own lines, and those lines read. */
-function splitNotes(notes: unknown): { notes?: string; reason?: string; dismissedReason?: string; addedAs?: string } {
-    if (typeof notes !== 'string') { return {}; }
-    const keep: string[] = [];
-    const out: { notes?: string; reason?: string; dismissedReason?: string; addedAs?: string } = {};
-    for (const line of notes.split('\n')) {
-        const r = REASON.exec(line);
-        if (r) { out.reason = r[1]; continue; }
-        const d = DISMISSED.exec(line);
-        if (d) { out.dismissedReason = d[2] || undefined; continue; }
-        const a = ADDED.exec(line);
-        if (a) { out.addedAs = a[1]; continue; }
-        keep.push(line);
-    }
-    const rest = keep.join('\n').trim();
-    if (rest) { out.notes = rest; }
-    return out;
-}
-
 /** A stored record as an entry. */
 function entryOf(quest: string, state: SuggestionState, file: string, item: questTodo.QuestTodoItem): SuggestedTodoEntry {
     const { _sourceFile: _file, ...record } = item as questTodo.QuestTodoItem & Record<string, unknown>;
-    const split = splitNotes(record.notes);
+    const split = splitSuggestionNotes(record.notes);
     const todo: Record<string, unknown> = { ...record };
     if (split.notes) { todo.notes = split.notes; } else { delete todo.notes; }
     const filedBy = record.filed_by && typeof record.filed_by === 'object' ? record.filed_by as Record<string, string> : undefined;
@@ -138,12 +118,36 @@ export function fileSuggestedTodo(
     if (!listQuestIds().includes(quest)) { return { ok: false, error: `There is no quest ${quest}.` }; }
     const id = String(todo.id ?? '');
     if (findSuggestedTodo(quest, id)) { return { ok: false, error: `Quest ${quest} already has an open suggestion ${id}.` }; }
+    questTodo.createTodo(quest, suggestionRecord(todo, filedBy, reason, now) as never, suggestedTodoFileName(quest));
+    return { ok: true, entry: findSuggestedTodo(quest, id)! };
+}
+
+/** The record the store writes for suggestion `todo`: its status, the reason in its notes, `filed_by` with its time. */
+function suggestionRecord(todo: Record<string, unknown>, filedBy: Record<string, string>, reason: string | undefined, now: Date): Record<string, unknown> {
     const record: Record<string, unknown> = { ...todo, status: todo.status ?? 'not-started' };
     if (reason && reason.trim()) { record.notes = withNote(record.notes, `[suggestion] ${reason.trim().replace(/\s*\n\s*/g, ' ')}`); }
     // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML key
     record.filed_by = { ...filedBy, at: filedBy.at ?? now.toISOString().slice(0, 16) };
-    questTodo.createTodo(quest, record as never, suggestedTodoFileName(quest));
-    return { ok: true, entry: findSuggestedTodo(quest, id)! };
+    return record;
+}
+
+/**
+ * The todo Add todo will create from an entry (sugcheck1): its record as read back, built by
+ * utils/suggestedTodoRecord.ts `recordToCreate` with the add time's `[suggested by <origin>]`.
+ */
+export function addRecordOf(entry: Pick<SuggestedTodoEntry, 'todo' | 'filedBy'>): Record<string, unknown> {
+    const origin = originLabel(entry.filedBy);
+    return recordToCreate(entry.todo, origin ? suggestedByNote(origin) : undefined);
+}
+
+/**
+ * Suggestion `todo` as Add todo will create it, before it is filed (sugcheck1): written as {@link fileSuggestedTodo}
+ * writes it, read back as the Suggested todos tab reads it, built with {@link addRecordOf}. The suggest check runs the
+ * add check on this record, so an accepted suggestion can be added. Throws what the store's write throws.
+ */
+export function suggestionAsAdded(quest: string, todo: Record<string, unknown>, filedBy: Record<string, string>, reason?: string, now: Date = new Date()): Record<string, unknown> {
+    const read = questTodo.todoAsWrittenAndRead(suggestionRecord(todo, filedBy, reason, now) as never);
+    return addRecordOf(entryOf(quest, 'open', suggestionFilePath(quest), read));
 }
 
 /** Dismiss open suggestion `id` of `quest`: moved to the `-deleted` sibling with `reason` in its notes. */

@@ -471,10 +471,14 @@
                 + (r.at ? '<span>' + esc(time(r.at)) + '</span>' : '')
                 + '</div>'
                 + (r.reason ? '<div class="sug-reason"><span class="muted">Why:</span> ' + esc(r.reason) + '</div>' : '')
+                // A stored suggestion Add todo cannot create as it is (sugcheck1): the reason, and Add todo opens it to edit.
+                + (r.addProblem ? '<div class="sug-problem" title="Add todo checks the record as tomAi_createQuestTodo does"><span class="codicon codicon-warning"></span> Cannot be added as it is: ' + esc(r.addProblem) + '</div>' : '')
                 + (r.descriptionHtml ? '<div class="sug-desc answer' + (open ? '' : ' folded') + '">' + r.descriptionHtml + '</div>'
                     + '<button class="link" data-sug-fold="' + esc(r.key) + '">' + (open ? 'Fold' : 'Show all') + '</button>' : '')
                 + '<div class="dec-bar">'
-                + '<button class="btn" data-sug-add="' + esc(r.key) + '" title="Pick its id and where it goes (as it is, an id group, a group todo, a new group todo, a new prefix), then file it">Add todo</button>'
+                + (r.addProblem
+                    ? '<button class="btn" data-sug-add="' + esc(r.key) + '" title="Opens the record for editing (the file it is stored in) with the reason; fixed, Add todo files it">Add todo (edit first)</button>'
+                    : '<button class="btn" data-sug-add="' + esc(r.key) + '" title="Pick its id and where it goes (as it is, an id group, a group todo, a new group todo, a new prefix), then file it">Add todo</button>')
                 + (r.source === 'suggestion' ? '<button class="btn secondary" data-sug-dismiss="' + esc(r.key) + '" title="Decline it (asks an optional reason); it moves to the quest\'s todos-suggested-deleted file">Dismiss</button>' : '')
                 + (o.todo ? '<button class="btn secondary" data-sug-origin="' + esc(r.key) + '" data-quest="' + esc(o.quest) + '" data-todo="' + esc(o.todo) + '" title="The todo it was suggested from, in the TODO panel">Open origin</button>' : '')
                 + '</div></section>';

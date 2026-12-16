@@ -1774,6 +1774,20 @@ export function createTodo(
 }
 
 /** A todo filed with an open decision is `decision-needed` (pefix1, {@link filedStatus}). */
+/**
+ * `todo` as {@link createTodo} would write it and a reader would read it back, without touching a file: the builder,
+ * the YAML text, the reader (sugcheck1: a suggestion is checked as Add todo will see it). Throws what the builder
+ * throws for a record it cannot write.
+ */
+export function todoAsWrittenAndRead(todo: Omit<QuestTodoItem, '_sourceFile'>): QuestTodoItem {
+    const doc = new Document({ todos: [] });
+    const node = doc.createNode(buildTodoPlain(withFiledStatus(todo)));
+    forceBlockStyle(node);
+    (doc.get('todos', true) as YAMLSeq).add(node);
+    const read = parseDocument(doc.toString()).get('todos', true);
+    return nodeToTodo((read as YAMLSeq).items[0] as YAMLMap);
+}
+
 function withFiledStatus<T extends { status?: unknown; decisions?: unknown }>(todo: T): T {
     const given = todo.status === undefined ? undefined : String(todo.status);
     const status = filedStatus(given, todo.decisions);

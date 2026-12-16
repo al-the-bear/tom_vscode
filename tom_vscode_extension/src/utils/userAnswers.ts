@@ -84,6 +84,9 @@ export function newAnswerId(now: Date = new Date()): string {
     return `a${now.getTime().toString(36)}-${process.pid.toString(36)}${(counter++).toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 }
 
+/** The file of stored answer `id` in `dir` (the Suggested todos tab opens it to edit a suggested todo). */
+export function answerFilePath(dir: string, id: string): string { return fileOf(dir, id); }
+
 function fileOf(dir: string, id: string): string {
     // An id is a file name of the store, never a path.
     if (!/^[A-Za-z0-9_-]+$/.test(id)) { throw new Error(`not an answer id: ${id}`); }

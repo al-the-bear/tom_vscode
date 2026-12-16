@@ -76,12 +76,13 @@ import { instrumentWebviewMessages } from '../utils/webviewMessageInstrumentatio
 import { debugLog } from '../utils/debugLogger';
 import { renderQuestLogMarkdown } from '../utils/questLogMarkdown';
 import {
-    ANSWERS_WARN_LIMIT, ANSWER_CLEANUP_LABELS, cleanupIds, countAnswers, deleteAnswers, markAnswerRead, markTodoAdded, readAnswer, readAnswers,
+    ANSWERS_WARN_LIMIT, answerFilePath, ANSWER_CLEANUP_LABELS, cleanupIds, countAnswers, deleteAnswers, markAnswerRead, markTodoAdded, readAnswer, readAnswers,
     type AnswerCleanup, type UserAnswer,
 } from '../utils/userAnswers';
 import { answersDir, onAnswerStored, qaDismissalsFile } from '../services/userAnswersStore';
 import { emitNotifications, type NotificationDraft } from '../services/notificationLog';
-import { dismissSuggestedTodo, listSuggestedTodos, markSuggestionAdded, type SuggestedTodoEntry } from '../managers/suggestedTodoStore';
+import { addRecordOf, dismissSuggestedTodo, listSuggestedTodos, markSuggestionAdded, suggestionFilePath, type SuggestedTodoEntry } from '../managers/suggestedTodoStore';
+import { liveAddProblem } from '../tools/suggested-todo-tools';
 import { addTodoWithPickers, type AddTodoResult } from './todoAddFlow';
 import { pickRunAndSession, runSessionText, type RunSessionChoice } from './queueTargetPicker';
 import { attentionNewCount, attentionRows, attentionWaitAsks, dismissAttentionItem, markAttentionRowsShown, performAttentionAction } from './qaAttention';
@@ -279,6 +280,30 @@ function decisionTodoView(t: QaDecisionTodo, isNew: boolean): Record<string, unk
 }
 
 /**
+ * Why a suggested todo cannot be added as it is (sugcheck1): Add todo's own check on the record it will create; one
+ * stored before the suggest check checked it this way can fail. Undefined when it can be added.
+ */
+function suggestionAddProblem(quest: string, entry: Pick<SuggestedTodoEntry, 'todo' | 'filedBy'>, file?: string): string | undefined {
+    try { return liveAddProblem(quest, addRecordOf(entry), file); } catch (e) { return (e as Error).message; }
+}
+
+/**
+ * A suggested todo Add todo cannot create as it is (sugcheck1): opened for editing instead of the pickers — the
+ * suggestion file at its record, or the answer file holding it — with the reason. Then Add todo again.
+ */
+async function openSuggestionForEditing(file: string, id: string, problem: string): Promise<void> {
+    void vscode.window.showWarningMessage(`The suggested todo ${id} cannot be added as it is: ${problem} Fix it in the file opened, then Add todo again.`);
+    try {
+        const doc = await vscode.workspace.openTextDocument(file);
+        const line = doc.getText().split('\n').findIndex((l) => l.includes(`id: ${id}`) || l.includes(`"id": "${id}"`));
+        const at = new vscode.Position(Math.max(line, 0), 0);
+        await vscode.window.showTextDocument(doc, { selection: new vscode.Range(at, at) });
+    } catch (e) {
+        void vscode.window.showErrorMessage(`The file ${file} could not be opened: ${(e as Error).message}`);
+    }
+}
+
+/**
  * The Suggested todos tab (sugtodos1): every open suggestion of `quests` (managers/suggestedTodoStore.ts) and every
  * suggested todo of a stored answer for them not added yet, newest first; `query` narrows them (title, description,
  * id, quest, origin). Keys: `s|<quest>|<id>` for a suggestion, `a|<answer id>|<index>` for an answer's.
@@ -290,10 +315,11 @@ export function suggestedRows(quests: readonly string[], query = ''): Array<Reco
         ? { quest: filedBy.quest, ...(filedBy.todo ? { todo: filedBy.todo } : {}), ...(filedBy.run ? { run: filedBy.run } : {}) } : undefined);
     for (const e of listSuggestedTodos(quests, 'open')) {
         const origin = originOf(e.filedBy);
+        const addProblem = suggestionAddProblem(e.quest, e);
         rows.push({
             key: `s|${e.quest}|${String(e.todo.id)}`, source: 'suggestion', quest: e.quest, id: String(e.todo.id),
             title: typeof e.todo.title === 'string' ? e.todo.title : '', descriptionHtml: descriptionHtml(e.todo), at: e.at ?? '',
-            ...(origin ? { origin } : {}), ...(e.reason ? { reason: e.reason } : {}),
+            ...(origin ? { origin } : {}), ...(e.reason ? { reason: e.reason } : {}), ...(addProblem ? { addProblem } : {}),
         });
     }
     const dir = answersDir();
@@ -301,10 +327,11 @@ export function suggestedRows(quests: readonly string[], query = ''): Array<Reco
         a.suggestedTodos.forEach((t, index) => {
             if (t.addedId || !quests.includes(t.quest)) { return; }
             const origin = originOf(a.filedBy) ?? { quest: a.quest, run: a.run };
+            const addProblem = suggestionAddProblem(t.quest, { todo: t.todo, filedBy: a.filedBy }, t.file);
             rows.push({
                 key: `a|${a.id}|${index}`, source: 'answer', quest: t.quest, id: String(t.todo.id),
                 title: typeof t.todo.title === 'string' ? t.todo.title : '', descriptionHtml: descriptionHtml(t.todo), at: a.at,
-                origin, answerId: a.id, answerTitle: a.title,
+                origin, answerId: a.id, answerTitle: a.title, ...(addProblem ? { addProblem } : {}),
             });
         });
     }
@@ -604,6 +631,8 @@ export async function addTodoOfAnswer(id: string, index: number): Promise<AddTod
     const suggestion = answer?.suggestedTodos[index];
     if (!answer || !suggestion) { void vscode.window.showErrorMessage('This answer or its suggested todo is no longer stored.'); return undefined; }
     if (suggestion.addedId) { void vscode.window.showInformationMessage(`Already added as ${suggestion.addedId}.`); return undefined; }
+    const problem = suggestionAddProblem(suggestion.quest, { todo: suggestion.todo, filedBy: answer.filedBy }, suggestion.file);
+    if (problem) { await openSuggestionForEditing(answerFilePath(dir, id), String(suggestion.todo.id ?? ''), problem); return { ok: false, error: problem }; }
     const result = await addTodoWithPickers({ quest: suggestion.quest, todo: suggestion.todo, ...(suggestion.file ? { file: suggestion.file } : {}), ...(answer.filedBy ? { filedBy: answer.filedBy } : {}) });
     if (result.ok) { markTodoAdded(dir, id, index, result.todoId); }
     reportAdded(result);
@@ -615,6 +644,8 @@ export async function addTodoOfAnswer(id: string, index: number): Promise<AddTod
 export async function addSuggestedTodoOfQuest(quest: string, id: string): Promise<AddTodoResult | undefined> {
     const entry: SuggestedTodoEntry | undefined = listSuggestedTodos([quest], 'open').find((e) => e.todo.id === id);
     if (!entry) { void vscode.window.showErrorMessage(`Quest ${quest} has no open suggestion ${id} any more.`); post(); return undefined; }
+    const problem = suggestionAddProblem(quest, entry);
+    if (problem) { await openSuggestionForEditing(suggestionFilePath(quest), id, problem); return { ok: false, error: problem }; }
     const result = await addTodoWithPickers({ quest, todo: entry.todo, ...(entry.filedBy ? { filedBy: entry.filedBy } : {}) });
     if (result.ok) {
         const marked = markSuggestionAdded(quest, id, result.todoId);

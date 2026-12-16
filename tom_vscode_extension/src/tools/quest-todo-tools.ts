@@ -830,13 +830,6 @@ export function validateTodoReferences(references: unknown): string | undefined 
 }
 
 /**
- * Why tomAi_createQuestTodo would refuse `input`, or undefined when it would
- * create the todo: the required fields, the fields a caller may not set, the
- * shapes of references / blocked_until / repeat / on_done, the id rule of the
- * todo schema (`deps.idRefusal`) and an id the quest already has. Nothing is
- * written — also what tomAi_answerUser checks a suggested todo with.
- */
-/**
  * A todo's `profile` this window's configuration does not have (vscimpb174): a warning, not a refusal — the todo
  * file is shared across machines; queuing the todo here refuses it, naming the todo.
  */
@@ -863,7 +856,16 @@ function joinWarnings(a: string | null | undefined, b: string | undefined): stri
     return [a, b].filter(Boolean).join(' ') || undefined;
 }
 
-export function createQuestTodoProblem(deps: QuestTodoToolsDeps, input: CreateQuestTodoInput): string | undefined {
+/**
+ * Why tomAi_createQuestTodo would refuse `input`, or undefined when it would
+ * create the todo: the required fields, the fields a caller may not set, the
+ * shapes of references / blocked_until / repeat / on_done, the id rule of the
+ * todo schema (`deps.idRefusal`) and an id the quest already has. Nothing is
+ * written — also what a suggested todo is checked with (tomAi_suggestTodo, tomAi_answerUser, the Suggested todos
+ * tab). `anyFreeId`: the id is checked against the schema's rule only, not against the quest's ids — a suggestion's
+ * id is chosen again when it is added.
+ */
+export function createQuestTodoProblem(deps: QuestTodoToolsDeps, input: CreateQuestTodoInput, opts: { anyFreeId?: boolean } = {}): string | undefined {
     if (!input.questId) { return '`questId` is required.'; }
     if (!input.todo?.id) {
         return '`todo.id` is required — there are NO auto-id rules for quest todos. Pick a stable lowercase id like `add-auth-flow`.';
@@ -876,7 +878,7 @@ export function createQuestTodoProblem(deps: QuestTodoToolsDeps, input: CreateQu
     if (shapeError) { return shapeError; }
     const idRefused = deps.idRefusal?.(String(input.todo.id));
     if (idRefused) { return idRefused; }
-    if (deps.store.findById(input.questId, input.todo.id)) {
+    if (!opts.anyFreeId && deps.store.findById(input.questId, input.todo.id)) {
         return `Todo "${input.todo.id}" already exists in quest "${input.questId}". Pick a different id, or use \`tomAi_updateQuestTodo\` to modify it.`;
     }
     return undefined;

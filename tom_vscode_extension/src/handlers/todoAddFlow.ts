@@ -9,8 +9,9 @@
  *    (numbered at the end of the group, before its finalizers), into a group todo (a member), into a new group todo
  *    (its id and title asked), or under a new prefix (numbered from 1). The pickers and moves are the todo panel's
  *    (handlers/todoPlacement.ts); everything is asked before anything is written.
- * 3. **Filed** — through tomAi_createQuestTodo's own create, `filed_by` kept from the suggestion and
- *    `[suggested by <origin>]` in its notes, then placed; the origin todo's notes name it.
+ * 3. **Filed** — through tomAi_createQuestTodo's own create, the record built by `addRecordOf` (what the store and the
+ *    reader own taken out, `[suggested by <origin>]` in its notes; the same record the suggest check checked),
+ *    `filed_by` kept from the suggestion, then placed; the origin todo's notes name it.
  */
 
 import * as vscode from 'vscode';
@@ -20,7 +21,8 @@ import { createQuestTodoImpl, type CreateQuestTodoInput } from '../tools/quest-t
 import { questTodoDepsFiledBy } from '../tools/chat-enhancement-tools';
 import { todoIdInputError } from '../utils/todoDestinationPicker';
 import { GROUP_STATUS } from '../utils/todoGroups';
-import { addedToNote, appendNote, freshDateCodeId, originLabel, suggestedByNote } from '../utils/suggestedTodoView';
+import { addedToNote, appendNote, freshDateCodeId } from '../utils/suggestedTodoView';
+import { addRecordOf } from '../managers/suggestedTodoStore';
 import { askNewGroupTodo, createGroupTodoWith, joinGroupTodo, pickGroupTodo, pickIdGroup, placeInIdGroup } from './todoPlacement';
 
 /** A todo to add: the record, where it goes, who filed it. */
@@ -153,9 +155,8 @@ export async function addTodoWithPickers(source: AddTodoSource): Promise<AddTodo
     if (!id) { return { ok: false, cancelled: true }; }
     const placement = await askPlacement(source.quest, id, source.file);
     if (!placement) { return { ok: false, cancelled: true }; }
-    const origin = originLabel(source.filedBy);
-    const todo: Record<string, unknown> = { ...source.todo, id };
-    if (origin) { todo.notes = appendNote(todo.notes, suggestedByNote(origin)); }
+    // The one record both checks see (sugcheck1): what the store and the reader own taken out, the add note in.
+    const todo: Record<string, unknown> = { ...addRecordOf({ todo: source.todo, filedBy: source.filedBy }), id };
     const createdText = await createQuestTodoImpl(questTodoDepsFiledBy(source.filedBy), {
         questId: source.quest, todo, ...(source.file && placement.kind === 'asIs' ? { file: source.file } : {}),
     } as CreateQuestTodoInput);

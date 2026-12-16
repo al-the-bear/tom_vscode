@@ -14,6 +14,13 @@
  *   SGA-7 the Q&A tab: the suggestion is listed (with origin and description), Add todo marks it added with the final
  *         id; Dismiss asks a reason and moves it to the -deleted sibling; an answer's suggested todo is listed and added
  *         through the same sequence, marked added in the answer
+ *   SGA-8 (sugcheck1) every accepted suggestion can be added: the qtnewform1 record (refused by Add todo on 2026-12-16:
+ *         its references read back with an undefined `type`) is added; a stored suggestion carrying every field the
+ *         store and the reader own (filed_by, created, updated, deleted, archived, _extra, the note lines, a timestamp
+ *         due) is added, none of them in the todo
+ *   SGA-9 (sugcheck1) a stored suggestion Add todo cannot create (one stored before the check): the tab marks it with the
+ *         reason; Add todo opens its file at the record with the reason instead of the pickers, nothing written; the
+ *         same for an answer's suggested todo (its answer file)
  */
 
 import test, { describe, after } from 'node:test';
@@ -21,6 +28,8 @@ import assert from 'node:assert/strict';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+
+import { parseDocument, type YAMLSeq } from 'yaml';
 
 import { installVscodeStub } from '../../tools/__tests__/_vscode-stub.js';
 
@@ -44,11 +53,11 @@ stub.workspace.workspaceFile = { fsPath: path.join(WS, `${Q}.code-workspace`), s
 
 import * as questTodo from '../../managers/questTodoManager.js';
 import { addTodoWithPickers, type AddTodoResult } from '../todoAddFlow.js';
-import { fileSuggestedTodo, listSuggestedTodos } from '../../managers/suggestedTodoStore.js';
+import { fileSuggestedTodo, listSuggestedTodos, suggestionFilePath } from '../../managers/suggestedTodoStore.js';
 import { addSuggestedTodoOfQuest, addTodoOfAnswer, dismissSuggestion, suggestedRows } from '../qaPanel-handler.js';
 import { configureAnswersStore, answersDir } from '../../services/userAnswersStore.js';
 import { WsPaths } from '../../utils/workspacePaths.js';
-import { readAnswer, writeAnswer, type UserAnswer } from '../../utils/userAnswers.js';
+import { answerFilePath, readAnswer, writeAnswer, type UserAnswer } from '../../utils/userAnswers.js';
 import { buildIdPrefix } from '../../tools/id-prefix-tools.js';
 import { registerLiveHostPorts } from '../hostPortsLive.js';
 
@@ -85,6 +94,13 @@ async function add(todo: Record<string, unknown>, id?: string): Promise<AddTodoR
     await tick();
     lastBox().__accept(id);
     return running;
+}
+
+/** Write `raw` into the open suggestion file as it is (a suggestion stored before the check, or by hand). */
+function storeRaw(raw: Record<string, unknown>): void {
+    const doc = parseDocument(fs.readFileSync(suggestionFilePath(Q), 'utf8'));
+    (doc.get('todos', true) as YAMLSeq).add(doc.createNode(raw));
+    fs.writeFileSync(suggestionFilePath(Q), doc.toString());
 }
 
 const record = (id: string): Record<string, unknown> => ({ id, title: `Do ${id}`, description: `The **${id}** work.`, notes: 'from a walk' });
@@ -193,5 +209,71 @@ describe('Add todo of a suggested todo', () => {
         assert.equal((await fromAnswerAdd)?.ok, true);
         assert.equal(readAnswer(answersDir()!, 'ans1')!.suggestedTodos[0].addedId, 'sug9_alaa-answer');
         assert.deepEqual(suggestedRows([Q]).map((r) => r.id), [], 'nothing left to review');
+    });
+
+    test('SGA-8: every accepted suggestion can be added', async () => {
+        const qtnewform1 = {
+            id: 'qtnewform1_alph-new-todo-form-leaks-previous-todo', title: 'TODOS panel: the new-todo form leaks', priority: 'high', tags: ['todo-panel', 'bug'],
+            description: 'WHAT HAPPENS: the form copies the shown todo.', references: [{ path: 'tom_ai/vscode/tom_vscode_extension/media/questTodoPanel/main.js' }],
+        };
+        assert.equal(fileSuggestedTodo(Q, qtnewform1, ORIGIN, 'The form still leaks.').ok, true);
+        picks('asIs');
+        const adding = addSuggestedTodoOfQuest(Q, qtnewform1.id);
+        await tick();
+        lastBox().__accept();
+        const r = await adding;
+        assert.equal(r?.ok, true, JSON.stringify(r));
+        assert.deepEqual(questTodo.findTodoById(Q, qtnewform1.id)!.references, [{ type: undefined, path: qtnewform1.references[0].path, url: undefined, description: undefined, lines: undefined }]);
+        // Stored with every field the store and the reader own (as a suggestion stored, dismissed and restored would be).
+        storeRaw({
+            id: 'sug10_alaa-owned', description: 'Owned fields.', status: 'not-started', due: '2026-12-20T09:00:00+01:00',
+            created: '2026-12-01', updated: '2026-12-02', deleted: '2026-12-03', archived: '2026-12-04',
+            notes: 'Kept.\n[suggestion] why\n[dismissed 2026-12-03] later', references: [{ path: 'a.md' }],
+            filed_by: { quest: 'qb', todo: 'qb1_alaa-origin' },
+        });
+        const row = suggestedRows([Q]).find((x) => x.id === 'sug10_alaa-owned')!;
+        assert.equal(row.addProblem, undefined, 'nothing to mark');
+        picks('asIs');
+        const owned = addSuggestedTodoOfQuest(Q, 'sug10_alaa-owned');
+        await tick();
+        lastBox().__accept();
+        assert.equal((await owned)?.ok, true);
+        const t = questTodo.findTodoById(Q, 'sug10_alaa-owned') as unknown as Record<string, unknown>;
+        assert.equal(t.due, '2026-12-20');
+        assert.equal(t.notes, 'Kept.\n[suggested by qb/qb1_alaa-origin]');
+        assert.notEqual(t.created, '2026-12-01', 'its own creation date');
+        assert.equal((t._extra as Record<string, unknown> | undefined)?.deleted, undefined);
+        assert.equal((t._extra as Record<string, unknown> | undefined)?.archived, undefined);
+    });
+
+    test('SGA-9: a stored suggestion that cannot be added', async () => {
+        storeRaw({ id: 'sug11_alaa-bad', title: 'Bad one', description: 'Stored before the check.', status: 'not-started', blocked_until: ['tom_core 1.0'] });
+        const row = suggestedRows([Q]).find((x) => x.id === 'sug11_alaa-bad')!;
+        assert.match(String(row.addProblem), /blocked_until/);
+        vs.spies.clear();
+        let picked = 0;
+        stub.window.showQuickPick = async () => { picked++; return undefined; };
+        const boxesBefore = boxes().length;
+        const r = await addSuggestedTodoOfQuest(Q, 'sug11_alaa-bad');
+        assert.equal(r?.ok, false);
+        assert.equal(picked + boxes().length - boxesBefore, 0, 'no picker opened');
+        assert.equal(questTodo.findTodoById(Q, 'sug11_alaa-bad'), undefined, 'nothing written');
+        const warned = vs.spies.byMethod('window.showWarningMessage').map((c) => String(c.args[0]));
+        assert.ok(warned.some((m) => m.includes('sug11_alaa-bad cannot be added as it is') && m.includes('blocked_until')), JSON.stringify(warned));
+        const shown = vs.spies.byMethod('window.showTextDocument');
+        assert.equal(shown.length, 1, 'its file opened');
+        assert.equal((shown[0].args[0] as Json).uri?.fsPath ?? (shown[0].args[0] as Json).fileName, suggestionFilePath(Q));
+        // An answer's suggested todo: its answer file.
+        const answer = {
+            id: 'ans2', at: '2026-12-16T09:00:00.000Z', windowId: 'w', quest: O, run: 'r1', title: 'Bad suggestion', answer: 'x',
+            suggestedPrompts: [], suggestedTodos: [{ quest: Q, todo: { id: 'sug12_alaa-bad', description: 'x', blocked_until: ['nope'] } }], read: false,
+        } as unknown as UserAnswer;
+        writeAnswer(answersDir()!, answer);
+        assert.match(String(suggestedRows([Q]).find((x) => x.id === 'sug12_alaa-bad')!.addProblem), /blocked_until/);
+        vs.spies.clear();
+        assert.equal((await addTodoOfAnswer('ans2', 0))?.ok, false);
+        const opened = vs.spies.byMethod('window.showTextDocument');
+        assert.equal((opened[0].args[0] as Json).uri?.fsPath ?? (opened[0].args[0] as Json).fileName, answerFilePath(answersDir()!, 'ans2'));
+        assert.equal(readAnswer(answersDir()!, 'ans2')!.suggestedTodos[0].addedId, undefined);
     });
 });
