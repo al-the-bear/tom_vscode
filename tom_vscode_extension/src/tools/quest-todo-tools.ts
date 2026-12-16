@@ -63,6 +63,7 @@ import { roleRefusal } from '../utils/roleNames';
 import { GUIDELINES_SCHEMA, guidelinesHolderOf, guidelinesRefusal, type AspectSectionsReader } from './aspect-guideline-tools';
 import { normalizeTodoChatVariables, todoChatVariablesError, todoProfileShapeError, type TodoChatVariables } from '../utils/todoRunSettings';
 import { normalizeAspectChoices } from '../utils/aspectChoices';
+import { todoFormFieldError } from '../utils/todoFormSave';
 import { remindersError, remindRuleError, type TodoReminderEntry } from '../utils/todoRemind';
 import { isTodoOverdue, localDate } from '../utils/todoDue';
 import { onDoneShapeError, onDoneTargetRefusal, TODO_ON_DONE_ACTIONS, type TodoFiledBy, type TodoOnDone } from '../utils/todoOnDone';
@@ -388,6 +389,47 @@ export function validateNoFiledBy(record: unknown): string | undefined {
     return undefined;
 }
 
+/** `estimate`, `claim_hold` and `claim_free`, shared by create and update (todo.schema.json's descriptions). */
+const EFFORT_AND_CLAIMS_SCHEMA = {
+    estimate: {
+        type: 'string',
+        description: 'The effort estimate as an ISO-8601 duration (e.g. PT2H30M, P1D); used for slot sizing, required for a small todo tagged to a milestone. "" (update) removes it.',
+    },
+    claim_hold: {
+        type: 'boolean',
+        description: 'The queue holds this todo\'s claims for its group (`hold: group`) across the following stages of the same walk item, until a `claim_free` todo is completed or the item ends. false (update) removes it.',
+    },
+    claim_free: {
+        type: 'boolean',
+        description: 'When this todo is completed, the queue releases everything its group holds. false (update) removes it.',
+    },
+} as const;
+
+/** `author`, on create only: who created the todo (not `completed_by`). */
+const AUTHOR_SCHEMA = {
+    author: { type: 'string', description: 'Who created the todo; recorded when it is written, distinct from `completed_by`. Set on create only.' },
+} as const;
+
+/**
+ * Why `estimate`, `claim_hold` or `claim_free` cannot be written (the todo panel's save check, todoFormFieldError: an
+ * ISO-8601 estimate, boolean flags), or `undefined`. "" and false are allowed: on update they remove the field.
+ */
+export function validateEffortAndClaims(record: unknown): string | undefined {
+    if (!record || typeof record !== 'object') { return undefined; }
+    const r = record as Record<string, unknown>;
+    const fields: Record<string, unknown> = {};
+    for (const key of ['estimate', 'claim_hold', 'claim_free']) { if (key in r) { fields[key] = r[key]; } }
+    return todoFormFieldError(fields);
+}
+
+/** `author` records who created the todo: the update tool does not change it. */
+export function validateNoAuthorUpdate(updates: unknown): string | undefined {
+    if (updates && typeof updates === 'object' && 'author' in (updates as Record<string, unknown>)) {
+        return '`author` records who created the todo and is set on create only; it cannot be updated.';
+    }
+    return undefined;
+}
+
 /**
  * Why an `on_done` cannot be written, or `undefined`: its shape (closed keys,
  * the two actions, `unblock` with `todos`) and, for `unblock`, targets that
@@ -676,6 +718,12 @@ export interface CreateQuestTodoInput {
         remind?: TodoRepeat | null;
         reminders?: TodoReminderEntry[] | null;
         on_done?: TodoOnDone | null;
+        /** The effort estimate, an ISO-8601 duration. */
+        estimate?: string;
+        claim_hold?: boolean;
+        claim_free?: boolean;
+        /** Who created the todo. */
+        author?: string;
     } & Omit<TodoReleaseModelFields, 'resources'> & { resources?: string[] | null };
 }
 
@@ -874,7 +922,7 @@ export function createQuestTodoProblem(deps: QuestTodoToolsDeps, input: CreateQu
     if (!input.todo?.description) { return '`todo.description` is required.'; }
     const releaseModel = releaseModelWriteRefusal(input.todo) ?? releaseModelShapeError(input.todo) ?? normaliseTodoResources(input.todo.resources).error;
     if (releaseModel) { return releaseModel; }
-    const shapeError = validateNoBlocking(input.todo) ?? validateNoLastAnswer(input.todo) ?? validateNoFiledBy(input.todo) ?? validateTodoReferences(input.todo.references) ?? validateBlockedUntil(input.todo.blocked_until) ?? validateRepeat(input.todo.repeat) ?? validateRemind(input.todo as never) ?? roleRefusal(input.todo.role, deps.rolesDir?.()) ?? guidelinesRefusal(input.todo.guidelines, deps.aspectSections, guidelinesHolderOf(input.todo as never)) ?? todoProfileShapeError(input.todo.profile) ?? todoChatVariablesError(input.todo.chat_variables) ?? validateOnDone(deps, input.questId, input.todo.on_done);
+    const shapeError = validateNoBlocking(input.todo) ?? validateNoLastAnswer(input.todo) ?? validateNoFiledBy(input.todo) ?? validateEffortAndClaims(input.todo) ?? validateTodoReferences(input.todo.references) ?? validateBlockedUntil(input.todo.blocked_until) ?? validateRepeat(input.todo.repeat) ?? validateRemind(input.todo as never) ?? roleRefusal(input.todo.role, deps.rolesDir?.()) ?? guidelinesRefusal(input.todo.guidelines, deps.aspectSections, guidelinesHolderOf(input.todo as never)) ?? todoProfileShapeError(input.todo.profile) ?? todoChatVariablesError(input.todo.chat_variables) ?? validateOnDone(deps, input.questId, input.todo.on_done);
     if (shapeError) { return shapeError; }
     const idRefused = deps.idRefusal?.(String(input.todo.id));
     if (idRefused) { return idRefused; }
@@ -977,6 +1025,8 @@ export const CREATE_QUEST_TODO_TOOL: SharedToolDefinition<CreateQuestTodoInput> 
                     due: { ...DATE_SCHEMA, description: 'The target completion date (YYYY-MM-DD). Past it, the todo is overdue while open; on it, the user gets one reminder. "" (update) removes it; another date re-arms the reminder.' },
                     completed_by: { type: 'string' },
                     ...ORCHESTRATION_SCHEMA,
+                    ...EFFORT_AND_CLAIMS_SCHEMA,
+                    ...AUTHOR_SCHEMA,
                     ...USER_ACTION_SCHEMA,
                     ...BLOCKED_UNTIL_SCHEMA,
                     ...ON_DONE_SCHEMA,
@@ -1027,6 +1077,12 @@ export interface UpdateQuestTodoInput {
         chat_variables?: TodoChatVariables | null;
         derived_from?: string;
         feedback_source?: string;
+        /** The effort estimate, an ISO-8601 duration; "" removes it. */
+        estimate?: string;
+        /** false removes it. */
+        claim_hold?: boolean;
+        /** false removes it. */
+        claim_free?: boolean;
         user_action?: boolean;
         repeat?: TodoRepeat | null;
         remind?: TodoRepeat | null;
@@ -1090,7 +1146,7 @@ export async function updateQuestTodoImpl(deps: QuestTodoToolsDeps, input: Updat
         }
         // Checked before anything is written: a rejected update applies none
         // of its fields.
-        const referencesError = validateNoBlocking(input.updates) ?? validateNoLastAnswer(input.updates) ?? validateNoFiledBy(input.updates) ?? validateTodoReferences(input.updates?.references) ?? validateBlockedUntil(input.updates?.blocked_until) ?? validateRepeat(input.updates?.repeat) ?? validateRemind(input.updates as never) ?? roleRefusal(input.updates?.role, deps.rolesDir?.()) ?? guidelinesRefusal(input.updates?.guidelines, deps.aspectSections, guidelinesHolderOf({ ...(deps.store.findById(input.questId, input.todoId) ?? {}), ...(input.updates ?? {}) } as never)) ?? todoProfileShapeError(input.updates?.profile) ?? todoChatVariablesError(input.updates?.chat_variables) ?? validateOnDone(deps, input.questId, input.updates?.on_done);
+        const referencesError = validateNoBlocking(input.updates) ?? validateNoLastAnswer(input.updates) ?? validateNoFiledBy(input.updates) ?? validateNoAuthorUpdate(input.updates) ?? validateEffortAndClaims(input.updates) ?? validateTodoReferences(input.updates?.references) ?? validateBlockedUntil(input.updates?.blocked_until) ?? validateRepeat(input.updates?.repeat) ?? validateRemind(input.updates as never) ?? roleRefusal(input.updates?.role, deps.rolesDir?.()) ?? guidelinesRefusal(input.updates?.guidelines, deps.aspectSections, guidelinesHolderOf({ ...(deps.store.findById(input.questId, input.todoId) ?? {}), ...(input.updates ?? {}) } as never)) ?? todoProfileShapeError(input.updates?.profile) ?? todoChatVariablesError(input.updates?.chat_variables) ?? validateOnDone(deps, input.questId, input.updates?.on_done);
         if (referencesError) {
             return JSON.stringify({ ok: false, error: referencesError });
         }
@@ -1170,6 +1226,7 @@ export const UPDATE_QUEST_TODO_TOOL: SharedToolDefinition<UpdateQuestTodoInput> 
                     comprised_of: { type: 'array', items: { type: 'string' }, description: 'On a group todo (status `group`): its members, ids in this quest or `<quest>/<id>`. The group completes by itself once every member is completed or cancelled, and returns to `group` when one is reopened. Each member\'s `part_of` is derived; it cannot be set.' },
                     references: { type: 'array', items: REFERENCE_SCHEMA },
                     ...ORCHESTRATION_SCHEMA,
+                    ...EFFORT_AND_CLAIMS_SCHEMA,
                     ...USER_ACTION_SCHEMA,
                     ...BLOCKED_UNTIL_SCHEMA,
                     ...ON_DONE_SCHEMA,
