@@ -38,6 +38,7 @@ export const RELEASES_COMMANDS = {
     openFolder: 'tomAi.releases.openFolder',
     releasePlanning: 'tomAi.releases.releasePlanning',
     openExplorer: 'tomAi.releases.openExplorer',
+    openTodos: 'tomAi.releases.openTodos',
 } as const;
 
 export interface ReleasesTreeDeps {
@@ -241,6 +242,9 @@ export function registerReleasesTree(context: vscode.ExtensionContext): Releases
         }),
         vscode.commands.registerCommand(RELEASES_COMMANDS.openPrm, async (row: ReleaseTreeRow) => { if (row?.kind === 'release') { await openPrmOf(row.release); } }),
         vscode.commands.registerCommand(RELEASES_COMMANDS.openProcess, async (row: ReleaseTreeRow) => { if (row?.kind === 'release') { await openReleaseProcessOf(row.release); } }),
+        vscode.commands.registerCommand(RELEASES_COMMANDS.openTodos, async (row: ReleaseTreeRow) => {
+            if (row?.kind === 'release') { await vscode.commands.executeCommand('tomAi.showReleaseTodos', { release: row.release.ref, quest: row.quest }); }
+        }),
         vscode.commands.registerCommand(RELEASES_COMMANDS.openExplorer, async (row: ReleaseTreeRow) => {
             if (row?.kind === 'release') { await vscode.commands.executeCommand('tomAi.showReleaseExplorer', { release: row.release.ref, quest: row.quest }); }
         }),

@@ -502,6 +502,15 @@ click; nothing runs by itself:
 
 The agents plan with the same service through `tomAi_proposeChangeItem`, `tomAi_decideCandidate`, `tomAi_planReleaseCandidates` and `tomAi_planChangeSet`; their proposals wait on the board for you to confirm.
 
+### RELEASE TODOS
+
+**RELEASE TODOS** (`@T: Release Todos`, `tomAi.showReleaseTodos`) is an editor page per release that shows and edits the release's todos as one tree. Open it from a release in RELEASES (*Open release todos*), from the release todos section of the RELEASE EXPLORER (*Open release todos*), or by clicking a release todo in the todo panel (it is one row there); without an argument it asks which release. Opening it selects the release for the window.
+
+- **On top:** the release, its kind and line, the light and the process position, with **Open release process**.
+- **The tree:** the release todo, its release phase todos in the order of its phases (each with its release phase), their groups and todos. Each node shows its id, title, status, work type (its own, or the inherited one in italics), its process badge, the quest of a member that lives in another quest (read-only here), *deleted* or *archived* for a record that is gone, and a phase hold on a release phase todo. Each node folds; *hide completed and cancelled* hides the finished ones.
+- **Edits:** *Add a release phase todo* for a phase that has none; **+** on a release phase todo or group adds a member — an existing todo or group of the quest, a group of another quest by reference, or a new todo or group; drag a member onto a release phase todo or a group to move it, onto a sibling to reorder; **−** removes a member (it stays in its todo file), *Remove selected* removes several at once (you confirm); **✕** removes a release phase todo (you confirm); **⚙** sets the work type; **✎** opens the todo editor, **☰** shows it in the todo panel.
+- **Rules:** one release phase todo per phase, a group in at most one release, every member once, a dependency only on members of earlier phases, another quest's group read-only (its reference can be added and removed), no reference to a reference, a deleted or archived record can only be removed. A refused edit shows its reason on the node; a write refused because the file changed meanwhile reads the tree again and shows why.
+
 ### Guidelines Panel
 
 The Guidelines panel in @WS provides a document browser for the guidelines. Features:

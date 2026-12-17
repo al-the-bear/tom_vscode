@@ -85,7 +85,9 @@ function callerOf(): WriterCaller {
     const { WsPaths } = require('../utils/workspacePaths') as typeof import('../utils/workspacePaths');
     let run: string | undefined;
     try { run = (require('../services/queueRoleContext') as typeof import('../services/queueRoleContext')).currentQueueRole()?.run; } catch { /* outside the queue */ }
-    return { quest: WsPaths.getWorkspaceQuestId() || 'default', ...(run ? { run } : {}) };
+    // The user's own action (a page's edit, the RELEASE TODOS editor) changes a running release todo too.
+    const byUser = (require('../services/tool-execution-context') as typeof import('../services/tool-execution-context')).isUserAction();
+    return { quest: WsPaths.getWorkspaceQuestId() || 'default', ...(run ? { run } : {}), ...(byUser ? { byUser } : {}) };
 }
 
 export async function createReleaseTodoImpl(ports: ReleaseTodoWriterPorts, input: Partial<CreateReleaseTodoInput>, caller: WriterCaller): Promise<string> {

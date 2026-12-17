@@ -84,7 +84,7 @@ describe('RELEASE EXPLORER page', () => {
         early.releaseTodo!.process!.step = 'deepening';
         send(w, { type: 'page', page: buildExplorerPage(input(early)) });
         posted.length = 0;
-        for (const sel of ['button.openRun', 'button.openPrm', 'button.openFolder', 'button.refresh', 'button.sync', 'button.checkSync', 'button.proceedAnyway', 'button.redGreen', 'button.takeIn', 'button.replay', '#reports button.report', '.step button.report']) {
+        for (const sel of ['button.openRun', 'button.openPrm', 'button.openFolder', 'button.refresh', 'button.sync', 'button.checkSync', 'button.proceedAnyway', 'button.redGreen', 'button.takeIn', 'button.replay', '#reports button.report', '.step button.report', 'button.openTodos']) {
             q(w, sel).click();
         }
         q(w, 'tr.item[data-item="CHI-ITEM-1"] td').click();
@@ -92,7 +92,7 @@ describe('RELEASE EXPLORER page', () => {
             { type: 'openRun' }, { type: 'openPrm' }, { type: 'openFolder' }, { type: 'refresh' }, { type: 'sync' },
             { type: 'checkSync', point: 'SYNPOI-SYNC-1' }, { type: 'proceedAnyway', id: 'item7' }, { type: 'redGreen', item: 'CHI-ITEM-2' },
             { type: 'takeIn', from: 'app@1.3.1' }, { type: 'replay', from: 'app@1.3.1' },
-            { type: 'openReport', file: '/r/phase3/round-1.change-report.md' }, { type: 'openReport', file: '/r/phase2/gate2.result.md' },
+            { type: 'openReport', file: '/r/phase3/round-1.change-report.md' }, { type: 'openReport', file: '/r/phase2/gate2.result.md' }, { type: 'openTodos' },
             { type: 'trace', item: 'CHI-ITEM-1' },
         ]);
         send(w, { type: 'answer', action: 'Sync dependencies', ok: false, text: 'refused' });

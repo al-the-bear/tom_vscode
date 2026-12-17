@@ -12,7 +12,8 @@
  *   - header: *Open run* (tomAi.openProcess on the release todo), *Open PRM*, *Open folder*, *Refresh*;
  *   - a change item's row: tomAi_specTrace {release, item}, its answer shown under the row;
  *   - dependencies: *Sync* (tomAi_syncDependencies); synchronization points: *Check* (tomAi_checkSyncPoints {point});
- *   - release todos: *Proceed anyway* on an item held at a phase hold (the queue's proceedAnywayPhaseHold);
+ *   - release todos: *Open release todos* (the RELEASE TODOS editor), *Proceed anyway* on an item held at a phase
+ *     hold (the queue's proceedAnywayPhaseHold);
  *   - defects: *Run red-green* (tomAi_defectRedGreen {item}); owed: *Take in* (tomAi_takeIn) and *Replay*
  *     (tomAi_replay); change reports opened in the MD Browser.
  *
@@ -64,6 +65,8 @@ export interface ExplorerDeps {
     openPrm(release: ReleaseModel): Promise<void>;
     openFolder(folder: string): Promise<void>;
     openReport(file: string): Promise<void>;
+    /** The RELEASE TODOS editor of the release (10_rcy5). */
+    openTodos(ref: string, quest: string): Promise<void>;
     proceedAnyway(id: string): boolean;
 }
 
@@ -148,6 +151,9 @@ export class ReleaseExplorerPages {
                 return;
             case 'openReport':
                 if (msg.file) { await this.deps.openReport(msg.file); }
+                return;
+            case 'openTodos':
+                await this.deps.openTodos(p.ref, p.quest);
                 return;
             case 'proceedAnyway':
                 if (msg.id && !this.deps.proceedAnyway(msg.id)) {
@@ -277,6 +283,7 @@ export function registerReleaseExplorer(context: vscode.ExtensionContext): void 
             const { OPEN_IN_MD_BROWSER_TOOL } = require('../tools/md-browser-tools') as typeof import('../tools/md-browser-tools');
             await OPEN_IN_MD_BROWSER_TOOL.execute({ filePath: file });
         },
+        openTodos: async (ref, quest) => { await vscode.commands.executeCommand('tomAi.showReleaseTodos', { release: ref, quest }); },
         proceedAnyway: (id) => {
             try {
                 const { PromptQueueManager } = require('../managers/promptQueueManager') as typeof import('../managers/promptQueueManager'); // eslint-disable-line @typescript-eslint/naming-convention

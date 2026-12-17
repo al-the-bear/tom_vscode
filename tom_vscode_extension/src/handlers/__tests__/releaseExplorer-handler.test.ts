@@ -48,6 +48,7 @@ function world(windowQuest = 'q') {
         openPrm: async (r) => { calls.push(`prm ${r.ref}`); },
         openFolder: async (f) => { calls.push(`folder ${f}`); },
         openReport: async (f) => { calls.push(`report ${f}`); },
+        openTodos: async (ref, quest) => { calls.push(`todos ${ref} ${quest}`); },
         proceedAnyway: (id) => { calls.push(`proceed ${id}`); return id === 'item7'; },
     };
     void handler;
@@ -108,8 +109,8 @@ describe('RELEASE EXPLORER pages (10_rcy4)', () => {
         pages.open('app@1.5.0', 'q');
         const p = panels[0];
         await p.send({ type: 'ready' });
-        for (const m of [{ type: 'openRun' }, { type: 'openPrm' }, { type: 'openFolder' }, { type: 'openReport', file: '/r/x.md' }, { type: 'proceedAnyway', id: 'item7' }, { type: 'proceedAnyway', id: 'gone' }]) { await p.send(m); }
-        assert.deepEqual(calls.slice(1), ['run app@1.5.0', 'prm app@1.5.0', 'folder /r/products/app/releases/1.5.0', 'report /r/x.md', 'proceed item7', 'proceed gone']);
+        for (const m of [{ type: 'openRun' }, { type: 'openPrm' }, { type: 'openFolder' }, { type: 'openReport', file: '/r/x.md' }, { type: 'openTodos' }, { type: 'proceedAnyway', id: 'item7' }, { type: 'proceedAnyway', id: 'gone' }]) { await p.send(m); }
+        assert.deepEqual(calls.slice(1), ['run app@1.5.0', 'prm app@1.5.0', 'folder /r/products/app/releases/1.5.0', 'report /r/x.md', 'todos app@1.5.0 q', 'proceed item7', 'proceed gone']);
         assert.ok(p.posted.some((m) => m.type === 'answer' && m.action === 'Proceed anyway' && m.ok === false));
         pages.open('app@9.9.9', 'q');
         await panels[1].send({ type: 'ready' });

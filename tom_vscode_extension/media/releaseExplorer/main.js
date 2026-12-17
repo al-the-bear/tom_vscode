@@ -3,7 +3,7 @@
 // The host posts { type: 'page', page } or { type: 'empty', text }, { type: 'answer', action, ok, text } (what a
 // button's tool answered) and { type: 'trace', item, text }. This script draws the sections and posts:
 //   { type: 'ready' } on load, { type: 'refresh' };
-//   { type: 'openRun' }, { type: 'openPrm' }, { type: 'openFolder' }, { type: 'openReport', file };
+//   { type: 'openRun' }, { type: 'openPrm' }, { type: 'openFolder' }, { type: 'openReport', file }, { type: 'openTodos' };
 //   { type: 'trace', item } (a change item's row), { type: 'sync' }, { type: 'checkSync', point };
 //   { type: 'proceedAnyway', id }, { type: 'redGreen', item }, { type: 'takeIn', from }, { type: 'replay', from }.
 // It never writes and never runs a check itself: each button is a message the host turns into a tool call.
@@ -109,7 +109,7 @@
     }
 
     function board(b) {
-        var html = '<section id="board"><h2>Release todos</h2>';
+        var html = '<section id="board"><h2>Release todos ' + btn('openTodos', 'Open release todos') + '</h2>';
         if (!b.phases.length) { return html + '<div class="muted">No release phase todos.</div></section>'; }
         html += '<table><tr><th>Quest</th>' + b.phases.map(function (p) { return '<th>' + esc(p.releasePhase || p.title) + ' <span class="chip">' + esc(p.status) + '</span></th>'; }).join('') + '</tr>';
         b.quests.forEach(function (q) {
@@ -173,7 +173,7 @@
         if (b) {
             var d = b.dataset;
             if (b.classList.contains('report')) { vscode.postMessage({ type: 'openReport', file: d.file }); return; }
-            var simple = ['openRun', 'openPrm', 'openFolder', 'refresh', 'sync'];
+            var simple = ['openRun', 'openPrm', 'openFolder', 'refresh', 'sync', 'openTodos'];
             for (var i = 0; i < simple.length; i++) { if (b.classList.contains(simple[i])) { vscode.postMessage({ type: simple[i] }); return; } }
             if (b.classList.contains('checkSync')) { vscode.postMessage({ type: 'checkSync', point: d.point }); return; }
             if (b.classList.contains('proceedAnyway')) { vscode.postMessage({ type: 'proceedAnyway', id: d.id }); return; }

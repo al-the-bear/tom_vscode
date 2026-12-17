@@ -683,6 +683,17 @@
         "title": "@T: Release Explorer",
         "category": "@Tom",
         "icon": "$(telescope)"
+      },
+      {
+        "command": "tomAi.showReleaseTodos",
+        "title": "@T: Release Todos",
+        "category": "@Tom",
+        "icon": "$(list-tree)"
+      },
+      {
+        "command": "tomAi.releases.openTodos",
+        "title": "@T: Open Release Todos",
+        "category": "@Tom"
       }
     ],
     "views": {
@@ -1031,6 +1042,10 @@
         {
           "command": "tomAi.releases.openExplorer",
           "when": "false"
+        },
+        {
+          "command": "tomAi.releases.openTodos",
+          "when": "false"
         }
       ],
       "explorer/context": [
@@ -1152,6 +1167,11 @@
           "command": "tomAi.releases.openExplorer",
           "when": "view == tomAi.releases && viewItem =~ /^tomRelease\\.release(Remote)?$/",
           "group": "1_release@0"
+        },
+        {
+          "command": "tomAi.releases.openTodos",
+          "when": "view == tomAi.releases && viewItem =~ /^tomRelease\\.release(Remote)?$/",
+          "group": "1_release@4"
         }
       ]
     },
