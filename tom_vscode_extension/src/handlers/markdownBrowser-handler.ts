@@ -24,7 +24,7 @@ import { guidelineLevelGroups, projectGuidelineDirs } from '../utils/guidelineFo
 import * as vscode from 'vscode';
 import type { SomCommentContext } from '../services/som-review-comments';
 import { SomCommentsWorkerClient } from '../services/som-review-comments-client';
-import { decideAllChanges, decideAuthorChanges, decideChangesInRelease, releaseTextEdit, reviewMarkEdit, type ReleaseWriterFor } from '../services/review-marks';
+import { decideAllChanges, decideAuthorChanges, decideChangesInRelease, releaseLineEdit, reviewMarkEdit, type ReleaseWriterFor } from '../services/review-marks';
 import { releaseTextWriterFor } from '../tools/spec-release-marks.js';
 import { roundTeamFor } from '../services/review-team';
 
@@ -1028,12 +1028,15 @@ class MdBrowserPanel {
                     const release = this._releaseWriterFor(target);
                     if (typeof release === 'string') { reply(false, release); break; }
                     let replacement = String(msg.replacement ?? '');
+                    const current = fs.readFileSync(target, 'utf-8');
                     if (release) {
-                        const marked = releaseTextEdit(String(msg.expected ?? ''), replacement, release);
+                        // Decided on the question block the edited lines fall in, not on the posted lines alone: an
+                        // answer posts only its own lines (mdbrelanswer1).
+                        const marked = releaseLineEdit(current, { startLine: Number(msg.startLine), endLine: Number(msg.endLine), expected: String(msg.expected ?? ''), replacement }, release);
                         if (!marked.ok) { reply(false, marked.reason); break; }
                         replacement = marked.text;
                     }
-                    const result = applyMdLineEdit(fs.readFileSync(target, 'utf-8'), {
+                    const result = applyMdLineEdit(current, {
                         startLine: Number(msg.startLine), endLine: Number(msg.endLine),
                         expected: String(msg.expected ?? ''), replacement,
                     });

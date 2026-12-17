@@ -13,6 +13,9 @@
  *             mark accepted, all accepted and one member's accepted become release change marks; a rejection is
  *             plain; the writer factory is null outside a release, refuses a released one, and asks for change items
  *             only when a write needs them
+ *   RELPROP-5 (mdbrelanswer1) the MD Browser posts an answer's lines only, not its question block: an answer, an
+ *             option pick and a proposed answer in a release in work are decided on the question block around the
+ *             edited lines in the file, and written plainly; a text edit next to the block is still marked
  *   RELPROP-4 the holder edit: in a release in work the import and the derive run with `--prm` and `--change-items`
  *             (the derive without `--unmarked`); outside one as before
  */
@@ -34,7 +37,7 @@ import { specApplyEditsImpl, specSetContentImpl } from '../spec-edit-tools.js';
 import { specDecideMarksImpl, specInsertCommentImpl, specRemoveAllAnnotationsImpl } from '../spec-annotation-tools.js';
 import { specEditWithHolderImpl, type SpecSyncDeps } from '../spec-sync-tools.js';
 import { releaseTextWriterFor } from '../spec-release-marks.js';
-import { decideChangesInRelease, releaseTextEdit, reviewMarkEdit } from '../../services/review-marks.js';
+import { decideChangesInRelease, releaseLineEdit, releaseTextEdit, reviewMarkEdit } from '../../services/review-marks.js';
 import { SpecReviewAnnotations } from 'tom_som_typescript_runtime';
 
 const EXT = path.resolve(__dirname, '..', '..', '..');
@@ -194,5 +197,29 @@ describe('accepted proposals in a release in work', () => {
         await specEditWithHolderImpl(holderDeps(), { file: fileIn(undefined), editedRendition: '# edited\n', dryRun: true });
         assert.equal(imports.at(-1)!.includes('--prm'), false);
         assert.ok(derives.at(-1)!.includes('--unmarked'), 'outside a release: as before');
+    });
+
+    test('RELPROP-5: an answer, an option pick and a proposed answer in a release in work', () => {
+        const md = fileIn(IN_WORK, 'answers.tomspecs.md', '# Doc\n');
+        const writerFor = releaseTextWriterFor(deps, md)!;
+        const noWriter = (): never => { throw new Error('no writer needed: an annotation edit is plain'); };
+        const file = [
+            '# Doc', '', 'Orders are kept for ten years.', '',
+            '> **❓ RQ-1 — retention:** Is ten years right?', '> - (a) yes', '> - (b) no', '>', '> **Answer:**', '',
+        ].join('\n');
+        // The page posts the Answer line alone (startLine = the **Answer:** line).
+        const answerLine = 8;
+        const answered = releaseLineEdit(file, { startLine: answerLine, endLine: answerLine + 1, expected: '> **Answer:**', replacement: '> **Answer (2026-11-20T09:30+01:00):** (a) ten years is the legal minimum' }, noWriter);
+        assert.deepEqual(answered, { ok: true, text: '> **Answer (2026-11-20T09:30+01:00):** (a) ten years is the legal minimum' }, 'an answer: plain');
+        // The fragment alone looked like a text edit (the bug): the old decision marks it.
+        assert.match((releaseTextEdit('> **Answer:**', '> **Answer:** (a)', writerFor) as { text: string }).text, /\{#CHI-ITEM-1\}/, 'the fragment alone is no question block: marked');
+        const picked = releaseLineEdit(file, { startLine: answerLine, endLine: answerLine + 1, expected: '> **Answer:**', replacement: '> **Answer:** (b)' }, noWriter);
+        assert.deepEqual(picked, { ok: true, text: '> **Answer:** (b)' }, 'an option pick: plain');
+        const proposed = releaseLineEdit(file, { startLine: answerLine, endLine: answerLine + 1, expected: '> **Answer:**', replacement: '> **Answer:**\n>\n> **Proposed answer** (agent, 2026-12-17): (a) the law asks for ten years' }, noWriter);
+        assert.equal(proposed.ok, true, JSON.stringify(proposed));
+        assert.doesNotMatch((proposed as { text: string }).text, /\{~~|\{#CHI/, 'a proposed answer: plain');
+        // A text edit outside the block is still a release change mark.
+        const text = releaseLineEdit(file, { startLine: 2, endLine: 3, expected: 'Orders are kept for ten years.', replacement: 'Orders are kept for twelve years.' }, writerFor);
+        assert.match((text as { text: string }).text, /\{~~ ten ~> twelve ~~\}\{@alice [^}]+\}\{#CHI-ITEM-1\}/);
     });
 });

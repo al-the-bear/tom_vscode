@@ -281,6 +281,36 @@ export function releaseTextEdit(before: string, after: string, writerFor: Releas
     return { ok: true, text: doc.content(SCRATCH_RELEASE) ?? '' };
 }
 
+/** A line of a quote block (a comment or question block, or a quote of the text): it starts with `>`. */
+const QUOTE_LINE = /^[ \t]*>/;
+
+/**
+ * {@link releaseTextEdit} for the MD Browser's line edit of `fileText` (mdbrelanswer1). The page posts an answer, an
+ * option pick or a proposed answer as the answer's lines only, not its question block, and on that fragment no
+ * question block is found, so the answer would be marked. When the first edited line is a quote line, the edit is
+ * decided on the whole quote block around the edited lines (the file's lines before and after): an edit of
+ * annotations only there is written as it is. Otherwise, and for a text edit, as {@link releaseTextEdit} decides on
+ * the posted lines. Lines as `applyMdLineEdit` counts them: from 0, `endLine` exclusive.
+ */
+export function releaseLineEdit(
+    fileText: string, edit: { startLine: number; endLine: number; expected: string; replacement: string }, writerFor: ReleaseWriterFor,
+): MarkDecisionResult {
+    const lines = fileText.split(/\r?\n/);
+    const { startLine, endLine } = edit;
+    if (startLine >= 0 && startLine < lines.length && endLine >= startLine && endLine <= lines.length && QUOTE_LINE.test(lines[startLine])) {
+        let start = startLine;
+        while (start > 0 && QUOTE_LINE.test(lines[start - 1])) { start--; }
+        let end = endLine;
+        while (end < lines.length && QUOTE_LINE.test(lines[end])) { end++; }
+        if (start < startLine || end > endLine) {
+            const before = lines.slice(start, end).join('\n');
+            const after = [...lines.slice(start, startLine), ...edit.replacement.split(/\r\n|\r|\n/), ...lines.slice(endLine, end)].join('\n');
+            if (!editsSpecificationText(before, after)) { return { ok: true, text: edit.replacement }; }
+        }
+    }
+    return releaseTextEdit(edit.expected, edit.replacement, writerFor);
+}
+
 /**
  * Every annotation of `doc` removed in a release in work, its release change marks kept (the round end removes them,
  * after its report): the runtime's `removeAllAnnotations` with the release's change writer — every reviewer's mark
