@@ -374,6 +374,33 @@ export class LeaseStore {
         }
         return r.ok ? { ok: true, ...(r.result ? { freed: r.result } : {}) } : r;
     }
+
+    /**
+     * Reset repository `key`'s unreadable table to an empty one (the user's act, after a confirmation): written with
+     * compare-and-swap against the unreadable commit, so a table someone repaired meanwhile is not lost. A table that
+     * reads is left as it is (`reset: false`).
+     */
+    async reset(key: string): Promise<{ ok: true; reset: boolean } | ({ ok: false } & LeaseFailure)> {
+        const c = this.coordinated(key);
+        if ('reason' in c) { return { ok: false, repository: key, code: 'notCoordinated', error: c.reason }; }
+        return this.locked(key, async () => {
+            let dir: string;
+            try { dir = await this.workDir(key, c.repo); } catch (e) { return { ok: false as const, repository: key, code: 'gitError' as const, error: (e as Error).message }; }
+            const read = await this.readIn(key, dir);
+            if (read.ok) { return { ok: true as const, reset: false }; }
+            if (read.code !== 'unreadable') { return read; }
+            const sha = (await this.ports.git(dir, ['rev-parse', '--verify', `${LEASE_LOCAL_REF}^{commit}`])).stdout.trim();
+            const commit = await this.ports.git(dir, ['-c', `user.name=${LEASE_COMMIT_NAME}`, '-c', `user.email=${LEASE_COMMIT_EMAIL}`, 'commit-tree', EMPTY_TREE, '-m', formatLeaseTable(emptyLeaseTable())]);
+            if (commit.code !== 0) { return { ok: false as const, repository: key, code: 'gitError' as const, error: `resetting the lease table: ${errText(commit)}` }; }
+            const push = await this.ports.git(dir, ['push', '--porcelain', '--quiet', `--force-with-lease=${LEASE_REF}:${sha}`, 'origin', `${commit.stdout.trim()}:${LEASE_REF}`]);
+            if (push.code !== 0) {
+                const why = pushLostTheRace(`${push.stdout}\n${push.stderr}`) ? 'the table changed meanwhile: read it again' : errText(push);
+                return { ok: false as const, repository: key, code: 'gitError' as const, error: `resetting the lease table: ${why}` };
+            }
+            logResource({ kind: 'reset', machine: this.ports.machine(), repository: key, detail: `the unreadable lease table was reset by the user (${read.error})` });
+            return { ok: true as const, reset: true };
+        });
+    }
 }
 
 // ---------------------------------------------------------------------------

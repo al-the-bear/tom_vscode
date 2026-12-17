@@ -57,8 +57,8 @@ describe('activity-bar containers', () => {
         assert.deepEqual(views('tomAi-todo-sidebar'), [['tomAi.tomTodo', 'TODO'], ['tomAi.questTodosTodo', 'QUEST TODOS'], ['tomAi.productTodos', 'PRODUCT TODOS']]);
         assert.deepEqual(views('tomAi-product-sidebar'), [['tomAi.productTodosProduct', 'PRODUCT TODOS'], ['tomAi.incomingRequests', 'INCOMING REQUESTS']], '@TOM PRODUCT: PRODUCT TODOS first, then INCOMING REQUESTS');
         assert.deepEqual(views('tomAi-release-sidebar'), [['tomAi.releases', 'RELEASES']], '@TOM RELEASE: RELEASES first (10_rcy3)');
-        // @TOM COLLAB (10_cex1): AGENT COLLABORATION first; RELEASES is @TOM RELEASE's, never here.
-        assert.deepEqual(views('tomAi-collab-sidebar'), [['tomAi.agentCollaboration', 'AGENT COLLABORATION']]);
+        // @TOM COLLAB: AGENT COLLABORATION first, then RESOURCE LEASES, BRANCHES, BRANCH LOG; RELEASES is @TOM RELEASE's, never here.
+        assert.deepEqual(views('tomAi-collab-sidebar'), [['tomAi.agentCollaboration', 'AGENT COLLABORATION'], ['tomAi.resourceLeases', 'RESOURCE LEASES'], ['tomAi.branches', 'BRANCHES'], ['tomAi.branchLog', 'BRANCH LOG']]);
         assert.ok(!views('tomAi-collab-sidebar').some(([id]) => id === 'tomAi.releases'));
         assert.equal(pkg.contributes.views.explorer, undefined, 'nothing in the Explorer');
         // Every view is a webview but RELEASES, a native tree (10_rcy3).

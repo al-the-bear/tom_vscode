@@ -4,7 +4,7 @@
  * `<globalStorage>/leases/resource-log.jsonl`, the last {@link RESOURCE_LOG_CAP} kept.
  *
  * Entries: claims and releases, waits (start and end), Proceed anyway with the leases it overrode, missed renewals,
- * stale leases seen, leases freed by the user, a lease found gone, git errors, remotes refusing the lease ref, a
+ * stale leases seen, leases freed by the user, a table reset by the user, a lease found gone, git errors, remotes refusing the lease ref, a
  * process switching the lease switch of its run. Another machine's claims show in the tables; its log stays there.
  *
  * Never fails its caller: an entry that cannot be written is dropped. vscode-free.
@@ -17,7 +17,7 @@ export const RESOURCE_LOG_CAP = 5000;
 
 export type ResourceLogKind =
     | 'claim' | 'release' | 'wait-start' | 'wait-end' | 'proceed-anyway' | 'missed-renewal' | 'stale-seen' | 'freed'
-    | 'lost' | 'git-error' | 'refusing-remote' | 'process-switch';
+    | 'lost' | 'git-error' | 'refusing-remote' | 'process-switch' | 'reset';
 
 export interface ResourceLogEntry {
     at: string;

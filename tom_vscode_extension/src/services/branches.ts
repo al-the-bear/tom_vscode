@@ -696,7 +696,8 @@ export async function mergeBranch(ports: BranchPorts, input: MergeBranchInput): 
             await ports.git(wt, ['push', 'origin', `HEAD:refs/heads/${record.branch}`]);
             log(ports, 'push', { repository: repo.path, branch: record.branch, release: record.release, sha, detail: `into ${into}` });
             ports.store.put({ ...record, state: 'merged', mergedSha: sha, into, updated: ports.now().toISOString() });
-            log(ports, 'merge', { repository: repo.path, branch: record.branch, release: record.release, sha, detail: `merged into ${into}` });
+            // A merge without review says so in the log (*review off* and its level, services/reviewTools.ts).
+            log(ports, 'merge', { repository: repo.path, branch: record.branch, release: record.release, sha, detail: `merged into ${into}${review.reason ? `; ${review.reason}` : ''}` });
             emitMerged({ record, into, sha, commits: brought.code === 0 ? brought.stdout.split('\n').map((l) => l.trim()).filter(Boolean) : [] });
             // The main clone follows its followed branch only: a merge into another line's branch leaves it.
             const mainState = into === followed ? await followMainClone(ports, repo, main, into, sha) : {};

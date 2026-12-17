@@ -15,7 +15,7 @@
  *   BRAN-5  a parent repository's worktree: its nested repository a symlink to the main clone, the worktree clean
  *   BRAN-6  a worktree's projects are not listed
  *   BRAN-7  the merge: the line branch moved, merged in (step tests), then pushed as a fast-forward; the main clone
- *           fast-forwarded; registry and log; the merge event (the what-changed trigger) with the commits brought in
+ *           fast-forwarded; registry and log; the merge event (the what-changed trigger) with the commits brought in; a merge without review logs *review off*
  *   BRAN-8  a conflict answered with its files; resolved and committed, the merge goes on
  *   BRAN-9  the merge refused: the review not passed (the registered check), uncommitted changes
  *   BRAN-10 the main clone dirty: left behind, its clean-up prompt queued
@@ -232,8 +232,12 @@ describe('release branches and worktrees', () => {
         assert.equal(fs.existsSync(path.join(wt, 'elsewhere.txt')), true);
         const merged: BranchMerged[] = [];
         const unlisten = onBranchMerged((e) => merged.push(e));
-        const second = await mergeBranch(ports, { repository: 'app', branch: 'release/1.1.0' });
+        // A merge without review: the log names *review off* with its level.
+        setMergeReviewCheck(() => ({ passed: true, reason: 'review off (g1: no_review, set on the run)' }));
+        let second: Awaited<ReturnType<typeof mergeBranch>>;
+        try { second = await mergeBranch(ports, { repository: 'app', branch: 'release/1.1.0' }); } finally { setMergeReviewCheck(undefined); }
         unlisten();
+        assert.equal(store.entries().find((e) => e.action === 'merge' && e.detail?.startsWith('merged into'))?.detail, 'merged into main; review off (g1: no_review, set on the run)');
         assert.deepEqual(merged.map((e) => [e.record.branch, e.into, e.sha]), [['release/1.1.0', 'main', second.pushedSha]]);
         assert.ok(merged[0].commits.some((c) => c.endsWith('the release\'s work')), JSON.stringify(merged[0].commits));
         assert.deepEqual([second.step, second.merged, second.mainClone], ['merged', true, 'fastForwarded']);

@@ -885,6 +885,24 @@
           "id": "tomAi.agentCollaboration",
           "name": "AGENT COLLABORATION",
           "icon": "$(organization)"
+        },
+        {
+          "type": "webview",
+          "id": "tomAi.resourceLeases",
+          "name": "RESOURCE LEASES",
+          "icon": "$(lock)"
+        },
+        {
+          "type": "webview",
+          "id": "tomAi.branches",
+          "name": "BRANCHES",
+          "icon": "$(git-branch)"
+        },
+        {
+          "type": "webview",
+          "id": "tomAi.branchLog",
+          "name": "BRANCH LOG",
+          "icon": "$(history)"
         }
       ]
     },

@@ -11,7 +11,7 @@
  *          a lease freed by the user found lost and forgotten, two failed renewals reported
  *   LSTO-5 a repository not cloned here, through its lease-only bare clone
  *   LSTO-6 named resources in the chosen repository's table; not coordinated: upstream, unlisted
- *   LSTO-7 errors: an unreadable table is never written over; a remote refusing the ref is remembered as not
+ *   LSTO-7 errors: an unreadable table is never written over, only reset by the user; a remote refusing the ref is remembered as not
  *          coordinated; a git error is answered with its text
  *   LSTO-8 the resource log (06_cex6): what the tests above did, entry by entry — claims, releases, a stale lease
  *          seen, a freed and a lost lease, missed renewals, git errors, the refusing remote
@@ -220,6 +220,11 @@ describe('the lease store', () => {
         assert.deepEqual([r.ok, r.failures.map((f) => f.code)], [false, ['unreadable']]);
         assert.match(r.failures[0].error, /unknown format 9.*no claim writes over it/);
         assert.equal(sh(path.join(REMOTES, 'lib.git'), 'rev-parse', LEASE_REF), bad, 'left as it was');
+        // The user resets it (RESOURCE LEASES): an empty table, claims go on; a readable table is left alone.
+        assert.deepEqual(await mbp.reset(KEY('lib')), { ok: true, reset: true });
+        assert.deepEqual(remoteTable('lib'), { ok: true, table: { format: 1, leases: [] } });
+        assert.deepEqual(await mbp.reset(KEY('lib')), { ok: true, reset: false });
+        assert.equal((await mbp.claim([`${KEY('lib')}#x/`], holder('mbp', 'i15'))).ok, true);
         // A remote refusing the ref: not coordinated, remembered.
         const s = await mbp.claim([`${KEY('strict')}#a/`], holder('mbp', 'i16'));
         assert.deepEqual([s.ok, s.notCoordinated.map((n) => n.resource)], [true, [`${KEY('strict')}#a/`]]);
@@ -237,7 +242,7 @@ describe('the lease store', () => {
     test('LSTO-8: the resource log', () => {
         const entries = resourceLog()!.entries();
         const kinds = new Set(entries.map((e) => e.kind));
-        for (const kind of ['claim', 'release', 'stale-seen', 'freed', 'lost', 'missed-renewal', 'git-error', 'refusing-remote'] as const) {
+        for (const kind of ['claim', 'release', 'stale-seen', 'freed', 'lost', 'missed-renewal', 'git-error', 'refusing-remote', 'reset'] as const) {
             assert.ok(kinds.has(kind), `${kind} in ${[...kinds].join(', ')}`);
         }
         const claim = entries.find((e) => e.kind === 'claim' && e.item === 'i1')!;
