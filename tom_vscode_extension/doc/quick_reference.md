@@ -48,6 +48,7 @@
 - WORKSPACE NOTES (one file, `_ai/workspaces/<workspace>.notes.md`; Preview Markdown and the open buttons)
 - WORKSPACE TODOS
 - QUEST NOTES — `<quest>` (`tomAi.questNotesPanel`) — below
+- WORKSPACE REPOS (`tomAi.workspaceRepos`, a native tree): the root, its workspace folders, every `repos.yaml` repository nested by path, `_ai` with the window's quest, worktrees under their main clone, projects by their ids; per repository the branch (warned when not the followed one), revision, ↑ / ↓ with the last fetch's time and ● uncommitted files; *not cloned here* and git errors shown on their rows. Fetches every repository (upstream ones excepted) the first time it shows; then a `.git` change re-reads that repository alone; **Refresh**, **Fetch all** (title bar) and **Fetch** (a repository's inline button). It never pulls, pushes or merges.
 
 **@TOM VSC** (this window; `tomAi.tomVscSidebar.focus`):
 

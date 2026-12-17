@@ -174,7 +174,9 @@ describe('QUEST NOTES side panel (host)', () => {
 
     test('QNP-6: contributed in @TOM WS', () => {
         const pkg = JSON.parse(fs.readFileSync(path.join(EXT_ROOT, 'package.json'), 'utf8'));
-        assert.deepEqual(pkg.contributes.views['tomAi-ws-sidebar'].map((v: Msg) => [v.type, v.id]).slice(-2), [['webview', 'tomAi.workspaceTodos'], ['webview', QUEST_NOTES_PANEL_VIEW_ID]], 'below WORKSPACE TODOS');
+        const ws = pkg.contributes.views['tomAi-ws-sidebar'].map((v: Msg) => [v.type, v.id]);
+        const at = ws.findIndex(([, id]: [string, string]) => id === QUEST_NOTES_PANEL_VIEW_ID);
+        assert.deepEqual(ws.slice(at - 1, at + 1), [['webview', 'tomAi.workspaceTodos'], ['webview', QUEST_NOTES_PANEL_VIEW_ID]], 'right below WORKSPACE TODOS');
         assert.ok(!pkg.contributes.views['tomAi-sidebar'].some((v: Msg) => v.id === 'tomAi.questNotes'), '@TOM has no QUEST NOTES of its own');
         assert.ok(!pkg.contributes.views['tomAi-info-sidebar'].some((v: Msg) => v.id === QUEST_NOTES_PANEL_VIEW_ID));
     });

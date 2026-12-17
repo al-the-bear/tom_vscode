@@ -699,6 +699,24 @@
         "command": "tomAi.releases.openTodos",
         "title": "@T: Open Release Todos",
         "category": "@Tom"
+      },
+      {
+        "command": "tomAi.workspaceRepos.refresh",
+        "title": "@T: Refresh Workspace Repos",
+        "category": "@Tom",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "tomAi.workspaceRepos.fetchAll",
+        "title": "@T: Fetch All Repositories",
+        "category": "@Tom",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "tomAi.workspaceRepos.fetch",
+        "title": "@T: Fetch",
+        "category": "@Tom",
+        "icon": "$(cloud-download)"
       }
     ],
     "views": {
@@ -774,6 +792,11 @@
           "id": "tomAi.questNotesPanel",
           "name": "QUEST NOTES",
           "icon": "$(book)"
+        },
+        {
+          "id": "tomAi.workspaceRepos",
+          "name": "WORKSPACE REPOS",
+          "icon": "$(repo)"
         }
       ],
       "tomAi-vsc-sidebar": [
@@ -1077,6 +1100,10 @@
         {
           "command": "tomAi.releases.openTodos",
           "when": "false"
+        },
+        {
+          "command": "tomAi.workspaceRepos.fetch",
+          "when": "false"
         }
       ],
       "explorer/context": [
@@ -1161,6 +1188,16 @@
           "command": "tomAi.releases.refresh",
           "when": "view == tomAi.releases",
           "group": "navigation"
+        },
+        {
+          "command": "tomAi.workspaceRepos.fetchAll",
+          "when": "view == tomAi.workspaceRepos",
+          "group": "navigation@1"
+        },
+        {
+          "command": "tomAi.workspaceRepos.refresh",
+          "when": "view == tomAi.workspaceRepos",
+          "group": "navigation@2"
         }
       ],
       "view/item/context": [
@@ -1203,6 +1240,16 @@
           "command": "tomAi.releases.openTodos",
           "when": "view == tomAi.releases && viewItem =~ /^tomRelease\\.release(Remote)?$/",
           "group": "1_release@4"
+        },
+        {
+          "command": "tomAi.workspaceRepos.fetch",
+          "when": "view == tomAi.workspaceRepos && viewItem =~ /^wsRepo\\.(root|workspace|repository|ai)$/",
+          "group": "inline"
+        },
+        {
+          "command": "tomAi.workspaceRepos.fetch",
+          "when": "view == tomAi.workspaceRepos && viewItem =~ /^wsRepo\\.(root|workspace|repository|ai)$/",
+          "group": "1_repo@1"
         }
       ]
     },

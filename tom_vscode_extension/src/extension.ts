@@ -16,6 +16,7 @@ import { registerReleaseTodos } from './handlers/releaseTodos-handler';
 import { registerAgentCollaboration } from './handlers/agentCollaboration-handler';
 import { registerResourceLeases } from './handlers/resourceLeases-handler';
 import { registerBranchViews } from './handlers/branches-handler';
+import { registerWorkspaceRepos } from './handlers/workspaceRepos-handler';
 import { installTodoOnDone } from './handlers/todoOnDoneLive';
 import { registerLiveHostPorts } from './handlers/hostPortsLive';
 import { currentTodoFiledBy, setTodoFiledByContextProvider } from './managers/questTodoManager';
@@ -738,6 +739,7 @@ export async function activate(context: vscode.ExtensionContext) {
     registerAgentCollaboration(context);
     registerResourceLeases(context);
     registerBranchViews(context);
+    registerWorkspaceRepos(context);
     // The running build, compared with the installed one on every heartbeat:
     // a status-bar item asks for a reload when a newer build is installed.
     initBuildStatus(context);

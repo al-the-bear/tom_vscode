@@ -48,7 +48,7 @@ describe('activity-bar containers', () => {
         ]);
         assert.deepEqual(views('tomAi-ws-sidebar'), [
             ['tomAi.vscodeNotes', 'VS CODE NOTES'], ['tomAi.workspaceNotes', 'WORKSPACE NOTES'], ['tomAi.workspaceTodos', 'WORKSPACE TODOS'],
-            ['tomAi.questNotesPanel', 'QUEST NOTES'],
+            ['tomAi.questNotesPanel', 'QUEST NOTES'], ['tomAi.workspaceRepos', 'WORKSPACE REPOS'],
         ]);
         assert.deepEqual(views('tomAi-vsc-sidebar'), [['tomAi.vscResources', 'RESOURCES'], ['tomAi.prerequisites', 'PREREQUISITES'], ['tomAi.toolUse', 'TOOL USE']]);
         assert.deepEqual(views('tomAi-info-sidebar'), [['tomAi.userNotifications', 'USER NOTIFICATIONS'], ['tomAi.notifications', 'NOTIFICATIONS']]);
@@ -61,9 +61,10 @@ describe('activity-bar containers', () => {
         assert.deepEqual(views('tomAi-collab-sidebar'), [['tomAi.agentCollaboration', 'AGENT COLLABORATION'], ['tomAi.resourceLeases', 'RESOURCE LEASES'], ['tomAi.branches', 'BRANCHES'], ['tomAi.branchLog', 'BRANCH LOG']]);
         assert.ok(!views('tomAi-collab-sidebar').some(([id]) => id === 'tomAi.releases'));
         assert.equal(pkg.contributes.views.explorer, undefined, 'nothing in the Explorer');
-        // Every view is a webview but RELEASES, a native tree (10_rcy3).
+        // Every view is a webview but RELEASES (10_rcy3) and WORKSPACE REPOS (10_cex5), native trees.
+        const nativeTrees = ['tomAi.releases', 'tomAi.workspaceRepos'];
         for (const list of Object.values(pkg.contributes.views) as Array<Array<{ id: string; type?: string }>>) {
-            for (const v of list) { assert.equal(v.type, v.id === 'tomAi.releases' ? undefined : 'webview', v.id); }
+            for (const v of list) { assert.equal(v.type, nativeTrees.includes(v.id) ? undefined : 'webview', v.id); }
         }
     });
 
