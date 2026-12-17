@@ -28,7 +28,7 @@ A Dart **script** can also reach the exact same tool registry over the bridge (`
 ## 3. Native capabilities (what the model brings to the table)
 
 | Transport | Native text / tool-use | Extended thinking | Prompt caching | Vision / docs | Server-side tools (`web_search`, `code_execution`, `computer_use`, `text_editor_20250429`) | Preset built-in toolset |
-| --- | :-: | :-: | :-: | :-: | :-: | :-: |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: |
 | Anthropic Agent SDK | ✅ | ✅ | ✅ | available but unused | ❌ not surfaced | ✅ Claude Code preset (opt-in) |
 | Anthropic API (direct) | ✅ | ✅ | ✅ | `tomAi_readFile` shows images and PDFs | ❌ not surfaced | ❌ |
 | Local LLM (Ollama / OpenAI-compatible) | ✅ | ❌ | ❌ | model-dependent | ❌ | ❌ |
@@ -45,7 +45,7 @@ Each table lists every tool in the family with a per-transport default.
 Paths: a relative path is resolved against the **workspace folder** (the window's first folder, `utils/workspaceLayout.ts`); an absolute path is accepted inside the workspace folder or any other root folder of the window, and refused outside them (`isInsideWorkspace`, `src/tools/__tests__/multiRootWorkspaceFolder.test.ts`). The file open in the editor does not change it.
 
 | Tool | Purpose | Agent SDK | Anthropic API | Local LLM | VS Code LM |
-| --- | --- | :-: | :-: | :-: | :-: |
+| --- | --- | :---: | :---: | :---: | :---: |
 | `tomAi_readFile` | Read file (optional line range, line numbers; 2000 lines / 200 000 characters without a range). On the direct API an image (png, jpg, gif, webp) comes back as an image block and a PDF as a document block the model sees (`executeRich`; up to 3.75 MB / 16 MB); other transports get the text. | 🔁 | ✅ | ✅ | ✅ |
 | `tomAi_createFile` | Create a file (approval). | 🔁 | ✅ | ⚪ | ✅ |
 | `tomAi_editFile` | Find-replace edit (approval). | 🔁 | ✅ | ⚪ | ✅ |
@@ -101,7 +101,7 @@ index (`src/tools/__tests__/findFilesGitignore.test.ts`, FG-1 – FG-5).
 ### 4.2 Shell and tasks
 
 | Tool | Purpose | Agent SDK | Anthropic API | Local LLM | VS Code LM |
-| --- | --- | :-: | :-: | :-: | :-: |
+| --- | --- | :---: | :---: | :---: | :---: |
 | `tomAi_runCommand` | Shell command; returns at most 30 000 characters per stream (head and tail). | 🔁 | ✅ | ⚪ | ✅ |
 | `tomAi_runCommandStream` | Spawn, return handle + initial output. | ⚪ | ✅ | ⚪ | ✅ |
 | `tomAi_readCommandOutput` | Poll stdout / stderr / exit. | ⚪ | ✅ | ⚪ | ✅ |
@@ -112,14 +112,14 @@ index (`src/tools/__tests__/findFilesGitignore.test.ts`, FG-1 – FG-5).
 ### 4.3 Web
 
 | Tool | Purpose | Agent SDK | Anthropic API | Local LLM | VS Code LM |
-| --- | --- | :-: | :-: | :-: | :-: |
+| --- | --- | :---: | :---: | :---: | :---: |
 | `tomAi_fetchWebpage` | HTTP GET + return text. | 🔁 | ✅ | ✅ | ✅ |
 | `tomAi_webSearch` | Web search via local backend. | 🔁 | ✅ | ✅ | ✅ |
 
 ### 4.4 VS Code commands and IDE navigation
 
 | Tool | Purpose | Agent SDK | Anthropic API | Local LLM | VS Code LM |
-| --- | --- | :-: | :-: | :-: | :-: |
+| --- | --- | :---: | :---: | :---: | :---: |
 | `tomAi_runVscodeCommand` | Execute command ID (string args). | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_runVscodeCommandTyped` | Execute command ID (typed args, safe-list hints). | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_listCommands` | Discover command IDs (filtered). | ✅ | ✅ | ⚪ | ✅ |
@@ -150,7 +150,7 @@ opens; other transports are not affected.
 ### 4.5 Editor and workspace context
 
 | Tool | Purpose | Agent SDK | Anthropic API | Local LLM | VS Code LM |
-| --- | --- | :-: | :-: | :-: | :-: |
+| --- | --- | :---: | :---: | :---: | :---: |
 | `tomAi_getWorkspaceInfo` | Workspace + quest + git + `build` (the build this window runs, the installed one, `reloadNeeded`) + `dartBinaries` (this platform; `tom_bs` and `tomspecs` each `configured` / `bundled` / `missing`). No project list unless asked for: `include` adds `projects` (the list as `tomAi_listProjects` answers it, unfiltered — buildkit's listing, else the JavaScript port with `projectsFallback` saying why; `projectsError` only when both fail — with `projectsSource`; without it buildkit is not run; to narrow the list use `tomAi_listProjects`' filters), `layout` (the window's TomLayout: root, workspace folder, standalone, `aiRoot`, config layers, guideline folders, overrides set, `aiMissing`), `workspaceFolders` (`workspaceFolderScan`: the root's workspace folders — folders with an `_ai` entry and a `.tom` or CLAUDE.md, ztmp, node_modules, build and hidden folders skipped — relative to the root; cached per window, `refresh: true` scans again — and, with `projects`, lists the projects again for every window) and `quests` (every quest with the workspace folder recorded when a window opened it, and the `_ai/workspaces/` lists naming it, `listedBy`) and `repos` (see below). | ✅ | ✅ | ✅ | ✅ |
 | `tomAi_getActiveEditor` | Active file, selection, cursor, visible range. | ✅ | ✅ | ✅ | ✅ |
 | `tomAi_getOpenEditors` | All open tabs with dirty / pinned flags; an MD Browser tab is `kind: "mdBrowser"` with its file and `panelId`. | ✅ | ✅ | ✅ | ✅ |
@@ -162,7 +162,7 @@ opens; other transports are not affected.
 ### 4.6 Diagnostics
 
 | Tool | Purpose | Agent SDK | Anthropic API | Local LLM | VS Code LM |
-| --- | --- | :-: | :-: | :-: | :-: |
+| --- | --- | :---: | :---: | :---: | :---: |
 | `tomAi_getErrors` | Snapshot the Problems panel (legacy, flat). | ⚪ | ⚪ | ⚪ | ⚪ |
 | `tomAi_getProblems` | Structured Problems panel with filters. | ✅ | ✅ | ✅ | ✅ |
 | `tomAi_readOutputChannel` | Read this window's output channels (the queue's sends, retries and errors; Anthropic turns; the compaction log's `history scope:` lines; every other extension's channels) from the files VS Code writes. Without `channel`: the channels and the extension-host runs. With it: the last `maxLines` lines, filtered by `grep` (text or `regex`), with `context`; `run: 1` reads the run before the last window reload. | ✅ | ✅ | ✅ | ✅ |
@@ -172,7 +172,7 @@ opens; other transports are not affected.
 ### 4.7 Language server (symbols, refactor, rename)
 
 | Tool | Purpose | Agent SDK | Anthropic API | Local LLM | VS Code LM |
-| --- | --- | :-: | :-: | :-: | :-: |
+| --- | --- | :---: | :---: | :---: | :---: |
 | `tomAi_findSymbol` | Workspace symbol search. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_gotoDefinition` | Resolve definition at a position. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_findReferences` | References to a symbol. | ✅ | ✅ | ⚪ | ✅ |
@@ -184,7 +184,7 @@ opens; other transports are not affected.
 ### 4.8 Git
 
 | Tool | Purpose | Agent SDK | Anthropic API | Local LLM | VS Code LM |
-| --- | --- | :-: | :-: | :-: | :-: |
+| --- | --- | :---: | :---: | :---: | :---: |
 | `tomAi_gitRead` | Read-only (status, diff, log, blame). | ✅ | ✅ | ✅ | ✅ |
 | `tomAi_gitShow` | `git show <ref>[:path]`. | ✅ | ✅ | ✅ | ✅ |
 | `tomAi_gitWrite` | Allow-listed git writes (approval). | ⚪ | ✅ | ⚪ | ✅ |
@@ -205,7 +205,7 @@ A release in the revisioning modes `releasebranch-strict` and `releasebranch-fre
 - **Recorded** per machine in the branch registry and the BRANCH LOG (`<globalStorage>/branches/`): every creation, reuse, push, merge, conflict, fast-forward, publish, removal and refusal, with the run and who did it. The project listing is invalidated after a create, merge and remove.
 
 | Tool | Purpose | Agent SDK | Anthropic API | Local LLM | VS Code LM |
-| --- | --- | :-: | :-: | :-: | :-: |
+| --- | --- | :---: | :---: | :---: | :---: |
 | `tomAi_createBranch` | `release` (`<product>@<version>`), `repository?` (a repos.yaml path or its remote; default every repository of the release: its product's packages and the quest's default resources), `kind?` (`release`), `into?` (the line's branch; default the followed one). Fetches, `git worktree add -b release/<version> <folder> <base>`, links the nested repositories, writes the exclusions, pushes with upstream, records and logs. An existing branch of the same release is reused (`reused`; `recreated` when its worktree had been deleted by hand); a remote branch of it is taken over on a machine that has none. Refused, nothing made: `notBranchable` (upstream), `notCloned`, `unknownRepository`, `branchTaken` (the registry gives the name to another release), `worktreeFolderTaken`, `baseTagMissing`, `releaseClosed` (released or withdrawn), and the release lookup's codes. Answers `{ok, release, baseTag \| base, branches: [{repository, branch, worktree, absoluteWorktree, base, baseSha, into, created \| reused, pushed, nested, warnings?}], refused?}` (approval). | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_listBranches` | The registry joined with the worktrees: per branch repository, branch, kind, release, worktree, into, base and `baseSha`, nested links, run, state (`active`, `merged`, `worktree-missing`, `removed`), `mergedSha`, `ahead` / `behind` its line branch, `dirty`, `lastCommit` and `review` (`{passed, checked, reason?}`). A worktree deleted by hand is pruned and shown `worktree-missing`. Filters `release`, `repository`; `includeRemoved`. Read-only. | ✅ | ✅ | ✅ | ✅ |
 | `tomAi_mergeBranch` | `repository`, `branch`, `into?`, `publish?`, `published?`. Answers the step it stopped at: `conflicts` (with `conflicts`, the files; resolve them in the worktree — generated files from the side with the newer build, an application's `pubspec.lock` from the side changed last —, commit, call again), `commit-merge`, `tests` (origin/`into` was merged in: run the analysis and tests on the merged state, call again), `publish` (`publishOrder`: the publishable packages of the worktree in dependency order; commit versions and changelogs, publish, call again with `published: true`), `merged` (`pushedSha`, pushed as a fast-forward; `alreadyMerged` on a second run; `mainClone` `fastForwarded`, `upToDate` or `behind` with `mainCloneReason` and `cleanUpItem`). A line branch that moved during the push is merged in again. Refused: `reviewNotPassed` (the last review of the branch's units — a release branch: its release todo's groups — has not passed; with the review off the merge goes on and its log names *review off* with the level it comes from), `worktreeDirty`, `worktreeMissing`, `unknownBranch`, `unknownTarget` (approval). | ⚪ | ✅ | ⚪ | ✅ |
@@ -216,7 +216,7 @@ A release in the revisioning modes `releasebranch-strict` and `releasebranch-fre
 A queue item's work is protected by leases: before it is sent, the queue claims the resources its todo names in the repositories' lease tables (`refs/tom-leases/table`), so no other run, on this machine or another, works on them meanwhile (`llm_configuration.md`, *Resource leases*). The system aspect `leases` goes with the prompts of an item that claims: work only in claimed resources. The tools work for the queue item the turn runs in; a turn outside the queue is refused (`noItem`).
 
 | Tool | Purpose | Agent SDK | Anthropic API | Local LLM | VS Code LM |
-| --- | --- | :-: | :-: | :-: | :-: |
+| --- | --- | :---: | :---: | :---: | :---: |
 | `tomAi_claimLeases` | `resources` (the resource notation), `reason`, `waitMinutes?` (0 to 15, default 15): claims what the turn needs beyond what its item claimed. While another run holds one, it tries again (30 s growing to 2 min) up to `waitMinutes`, then fails with `timeout` and `heldBy` (resource, held resource, holder, stale): do not edit those resources then, record a follow-up todo. Released with the item's other leases (in a process item with the current todo's) or by `tomAi_releaseLeases`. Refused: `noItem`, `noResources`, `noReason`, `invalidWait`, `invalidResource`. Answers `{ok, claimed, waitedMinutes, notCoordinated?}`. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_releaseLeases` | `resources?`: gives back what `tomAi_claimLeases` claimed for the item (all without it); the item's own leases stay until its work ends. Answers `{ok, released, notHeld?}`. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_listLeases` | The item's leases by scope (`item`, `group`, `todo`, `hold`, `tool`), what it waits for, works on unprotected or uncoordinated, unknown packages; with `repository` (a repos.yaml path, its remote or a resource of it) that repository's lease table, each lease with its holder and `stale` (30 minutes without renewal; it still holds), a release lease with `release` {product, line, releaseTodo, lane}. Read-only. | ✅ | ✅ | ✅ | ✅ |
@@ -229,7 +229,7 @@ Everything that happens to the leases goes to this machine's **resource log** (`
 Runs on one machine talk in **agent groups** through each group's supervisor; every message is an **exchange** (`x-<yymmdd>-<n>`) kept in the machine's store (`<globalStorage>/collab/`) and delivered by the addressee's window: into its waiting turn, with `urgent` into its running Agent SDK turn, else as a message item at the front of its lane, else its quest's inbox (the prompt queue's design, § 4.26). A run's **home group** is its chat variable `agent-group`, else its release's group (`<product>@<version>`, a partner quest's share `<product>@<version>/<quest>`), else `default`, which the quest's `quest-master` run supervises; a release's group is supervised by the release run's `release_master`. Every tool takes `group`, by default the caller's home group; a run working in several groups names it (`ambiguousGroup`, with its groups). **The role rules:** a collaborator sends only to its group's supervisor, a supervisor to any collaborator of a group it supervises; a group without a supervisor refuses every send (`noSupervisor`). There is no supervisor across quests: a question across quests goes quest master to quest master, then to the user. A group loses its supervisor when it releases the role or its window is gone for 90 seconds: the group's open exchanges end with *no supervisor any more*. Group, role and exchange events are **Agents** entries of @TOM INFO › NOTIFICATIONS; the run cards (@TOM › RUNS, `tomAi_getQuestWindowStatus`) carry each run's `agent` part: home group, role, supervised groups with parents, open exchanges, current todo, leases held. Prompts of a run in a group carry the system aspect `agent_role` (`collaborator`, `supervisor`, `supervisor-with-parent`).
 
 | Tool | Purpose | Agent SDK | Anthropic API | Local LLM | VS Code LM |
-| --- | --- | :-: | :-: | :-: | :-: |
+| --- | --- | :---: | :---: | :---: | :---: |
 | `tomAi_getCollaborators` | `group?`: the group's supervisor and collaborators (its runs, and the supervisors of its child groups), each with its run card; its parent; whether you are its supervisor. Refused: `noCaller`, `unknownGroup`, `ambiguousGroup`, `notInGroup`. | ✅ | ✅ | ✅ | ✅ |
 | `tomAi_sendToAgent` | `to` (`supervisor`, or `<quest>/<run>` from a supervisor), `kind` (`ask`, `tell`, `wait`), `text`, `data?`, `waitForAnswer?` (default true for ask and wait, no timeout), `urgent?` (only when the addressee's running prompt would otherwise do wrong work), `group?`: opens an exchange and delivers it (`delivered` waiting, urgent, queued, inbox, or pending: the addressee's window delivers it). Waiting, it answers `{answer, data, from}`, or `exchangeEnded` with the reason. Refused: `onlyToSupervisor`, `notACollaborator`, `notInGroup`, `noSupervisor`, `invalidAddressee`, `invalidKind`, `noText`. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_answerAgent` | `exchangeId`, `text`, `data?`: answers an exchange addressed to you; a sender waiting for it gets it at once. Refused: `notTheAddressee`, `notOpen` (with its state: answering twice), `tellHasNoAnswer`, `unknownExchange`. | ✅ | ✅ | ⚪ | ✅ |
@@ -244,7 +244,7 @@ Runs on one machine talk in **agent groups** through each group's supervisor; ev
 ### 4.9 Notebook
 
 | Tool | Purpose | Agent SDK | Anthropic API | Local LLM | VS Code LM |
-| --- | --- | :-: | :-: | :-: | :-: |
+| --- | --- | :---: | :---: | :---: | :---: |
 | `tomAi_notebookEdit` | Insert / replace / delete cells (approval). | 🔁 | ✅ | ⚪ | ⚪ |
 | `tomAi_notebookRun` | Execute cells or the whole notebook. | ✅ | ✅ | ⚪ | ⚪ |
 
@@ -263,7 +263,7 @@ A requested path (with folders) that does not exist is looked up by its file nam
 Guidelines are not read from `_copilot_tomai/` or `_copilot_local/`.
 
 | Tool | Purpose | Agent SDK | Anthropic API | Local LLM | VS Code LM |
-| --- | --- | :-: | :-: | :-: | :-: |
+| --- | --- | :---: | :---: | :---: | :---: |
 | `tomAi_readGlobalGuideline` | Read a guideline or root document — the file a rule heading names, by its bare name and `§` section, on every level in order; a path in both levels (the workspace's wins). | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_listGlobalGuidelines` | List all global guidelines recursively, then the root's own documents. | ✅ | ✅ | ✅ | ✅ |
 | `tomAi_searchGlobalGuidelines` | Grep inside the global guidelines (both levels, each path once) and the root's own documents. | ✅ | ✅ | ✅ | ✅ |
@@ -277,11 +277,11 @@ Guidelines are not read from `_copilot_tomai/` or `_copilot_local/`.
 ### 4.11 Quest todos (YAML-backed)
 
 | Tool | Purpose | Agent SDK | Anthropic API | Local LLM | VS Code LM |
-| --- | --- | :-: | :-: | :-: | :-: |
+| --- | --- | :---: | :---: | :---: | :---: |
 | `tomAi_listQuestTodos` | List quest todos (filterable by status / file / tags / `overdue`; an item carries its `due` and `overdue: true` when it is, its `profile` and `chat_variables` when set, its `product` and `group_kind`; a reference entry is listed through its record, with `ref`, `recordQuest` and `refFindings`; see [The release model in the todo tools](#the-release-model-in-the-todo-tools)). | ✅ | ✅ | ✅ | ✅ |
 | `tomAi_getQuestTodo` | Fetch a single quest todo by id (with `part_of`, the groups it belongs to, derived; a dated todo with `overdue`, derived from `due` and its status; `profile` and `chat_variables` when set; the release model's keys, `processes`, `release`, `release_phase` and `change_item` included; a reference entry answers its record's fields with `ref`, `recordQuest` and `refFindings`). | ✅ | ✅ | ✅ | ✅ |
 | `tomAi_createQuestTodo` | Create a new quest todo (`role`: the role it runs in, a folder of `_ai/roles/`; `guidelines`: its aspect guideline choices; `profile`: the Anthropic profile it is done with — one this window does not have is a `warning`, not a refusal; `chat_variables`: `{values, restore}`, set while it runs; the release model's keys the general tools own; `id` and `ref` alone: a reference entry). It files directly in any quest; a todo of **another quest** that the user did not ask for and no process or `on_done` files is suggested instead (`tomAi_suggestTodo`). | ✅ | ✅ | ⚪ | ✅ |
-| `tomAi_suggestTodo` | Suggest a todo for a quest instead of filing it (sugtodos1): `quest`, `todo` (the complete record, checked as `tomAi_createQuestTodo` checks it: as given, and as **Add todo** will create it once stored and read back — so an accepted suggestion can always be added; the id against the schema's rule only, since it is chosen again when added), `reason`. Kept in `todos-suggested.<quest>.todo.yaml` with `filed_by` — in no todo list, no walk and no id group, its id not reserved — until the user adds it from the Q&A editor's **Suggested todos** tab (he picks the id and where it goes: as it is, an id group, a group todo, a new group todo or a new prefix) or dismisses it. USER NOTIFICATIONS tells him. Refused: `noQuest`, `unknownQuest`, `incompleteRecord`, `refused` (an open suggestion with that id). | ✅ | ✅ | ⚪ | ✅ |
+| `tomAi_suggestTodo` | Suggest a todo for a quest instead of filing it (sugtodos1): `quest`, `todo` (the complete record, checked as `tomAi_createQuestTodo` checks it: as given, and as **Add todo** will create it once stored and read back — so an accepted suggestion can always be added; the id against the schema's rule only, since it is chosen again when added), `reason`, `actions` (the Q&A editor's entry actions, kept with the suggestion; a list that does not read is refused, `invalidActions`). Kept in `todos-suggested.<quest>.todo.yaml` with `filed_by` — in no todo list, no walk and no id group, its id not reserved — until the user adds it from the Q&A editor's **Suggested todos** tab (he picks the id and where it goes: as it is, an id group, a group todo, a new group todo or a new prefix) or dismisses it. USER NOTIFICATIONS tells him. Refused: `noQuest`, `unknownQuest`, `incompleteRecord`, `invalidActions`, `refused` (an open suggestion with that id). | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_listSuggestedTodos` | The suggested todos of `quest` (default every quest), newest first, by `state`: `open` (default), `added` (`addedAs`), `dismissed` (`dismissedReason`) or `all`; each with its origin (`filedBy`), `at`, `reason` and record. Read-only. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_dismissSuggestedTodo` | Withdraw open suggestion `id` of `quest` with a `reason`: it moves to `todos-suggested-deleted.<quest>.todo.yaml`, recoverable. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_updateQuestTodo` | Patch fields on a quest todo (`role`; `''` removes it; `guidelines`, `{}` / `null` removes them; `profile`, `''` removes it; `chat_variables`, `null` / `{}` removes them; the release model's keys the general tools own). `status: completed` without a `completed_date` writes today's date unless the todo has one. A reference entry is refused, naming its record. | ✅ | ✅ | ⚪ | ✅ |
@@ -370,7 +370,7 @@ reader could ever find it met. The queue's unblock reads it too: a todo with a
 ### 4.11a Id generation
 
 | Tool | Purpose | Agent SDK | Anthropic API | Local LLM | VS Code LM |
-| --- | --- | :-: | :-: | :-: | :-: |
+| --- | --- | :---: | :---: | :---: | :---: |
 | `tomAi_generateIdPrefix` | Date-based, letters-only code that makes hand-authored ids collision-free. | ✅ | ✅ | ✅ | ✅ |
 
 Hand-authored ids used to collide: two sessions — or two machines — inventing
@@ -407,7 +407,7 @@ The tool is reachable under both profile shapes: it is in `ALL_SHARED_TOOLS`
 ### 4.11b Skills
 
 | Tool | Purpose | Agent SDK | Anthropic API | Local LLM | VS Code LM |
-| --- | --- | :-: | :-: | :-: | :-: |
+| --- | --- | :---: | :---: | :---: | :---: |
 | `tomAi_loadSkill` | Load a skill: its `SKILL.md`, folder, allowed tools and files. | 🔁 | ✅ | ✅ | ✅ |
 
 A skill is Claude Code's `.claude/skills/<name>/SKILL.md`: frontmatter (`name`,
@@ -472,7 +472,7 @@ no session (an MCP client) works on the session the SESSION TODOS view
 shows, else `default`.
 
 | Tool | Purpose | Agent SDK | Anthropic API | Local LLM | VS Code LM |
-| --- | --- | :-: | :-: | :-: | :-: |
+| --- | --- | :---: | :---: | :---: | :---: |
 | `tomAi_addSessionTodo` | Add a session self-reminder (persistent per-host file). | ✅ | ✅ | ✅ | ✅ |
 | `tomAi_listSessionTodos` | List session todos. | ✅ | ✅ | ✅ | ✅ |
 | `tomAi_getAllSessionTodos` | Counts + all items. | ✅ | ✅ | ✅ | ✅ |
@@ -482,7 +482,7 @@ shows, else `default`.
 ### 4.13 Workspace metadata
 
 | Tool | Purpose | Agent SDK | Anthropic API | Local LLM | VS Code LM |
-| --- | --- | :-: | :-: | :-: | :-: |
+| --- | --- | :---: | :---: | :---: | :---: |
 | `tomAi_listProjects` | The projects as the build tools see them, from `buildkit :projects --all --json` in the workspace root and in every nested buildkit workspace below it (merged; `nested` says how each was listed), every project of the tree: `{id, name, path, absolutePath, language, type, natures, version?, description?}`. Optional filters `under`, `language`, `type`, `name` and `compact: true` (each entry `{id, path, type}`; with any of them the answer adds `total`); `refresh: true` lists now instead of the listing every window shares (5 minutes, listed again when a project file appears or goes). buildkit is looked for in turn — `bridge.executables.buildkit`, `bridge.binaryPath` (passed with a note when its `${env:…}` variable is unset, as in a VS Code started from the Dock), the workspace's binaries layer, `$TOM_BINARY_PATH/<platform>/`, PATH (never `~/.tom/bin`). Without one, or when it cannot list (a buildkit before tom_build_kit 1.19.0 has no `:projects`), the extension's JavaScript port of the same rules lists them (`discoveredFrom` says so; `fallback` `{kind, reason, searched, binary?, buildkitError?, hint}`), and a notification once per reason shows the diagnostic and how to fix it. | ✅ | ✅ | ✅ | ✅ |
 | `tomAi_listRepositories` | The repositories of the Tom root's `repos.yaml`, composed with the `repos.yaml` of every workspace cloned here: `{path, name, url, kind, branch?, pin?, cloned, workspaceFolder?, workspace?, present?, projects?}` per entry — `kind` and `under` filters, `includeProjects` adds the buildkit project ids inside each (the Tom root and every nested buildkit workspace inside a repository listed; `projectRoots`, `projectsErrors` per root). Without repos.yaml `{ok: false, error, file}`. Read-only (MCP read-only floor). | ✅ | ✅ | ✅ | ✅ |
 | `tomAi_getDefaultResources` | A quest's default resources (`defaultResources` of its `config/extension_config.<quest>.yaml`) in the resource notation, each with its folder on this machine (`folder` relative to the Tom root, `absoluteFolder`; left out when its repository is not cloned here or it is no `git://` resource). They are the last step of the resource lookup (an item whose todo names neither packages nor resources, nor its group or release, claims them), the folders whose `README.md` and `doc/*.md` the quest keeper's read-in names, and the quests a merge or tag of their repository reaches. `quest` default this window's. Read-only. | ✅ | ✅ | ✅ | ✅ |
@@ -498,7 +498,7 @@ shows, else `default`.
 Bugs / feature requests / work items tracked via the Issues subpanel.
 
 | Tool | Purpose | Agent SDK | Anthropic API | Local LLM | VS Code LM |
-| --- | --- | :-: | :-: | :-: | :-: |
+| --- | --- | :---: | :---: | :---: | :---: |
 | `tomAi_listIssueRepos` | Discover repos configured for Issues. | ✅ | ✅ | ✅ | ✅ |
 | `tomAi_listIssues` | List with state / label / substring filters. | ✅ | ✅ | ✅ | ✅ |
 | `tomAi_getIssue` | Fetch one + optional comments. | ✅ | ✅ | ✅ | ✅ |
@@ -513,7 +513,7 @@ Bugs / feature requests / work items tracked via the Issues subpanel.
 Parallel to §4.14 but scoped to the **Tests** subpanel (test reports, flaky-test tickets). Same `IssueProvider` transport, different repos + different semantics.
 
 | Tool | Purpose | Agent SDK | Anthropic API | Local LLM | VS Code LM |
-| --- | --- | :-: | :-: | :-: | :-: |
+| --- | --- | :---: | :---: | :---: | :---: |
 | `tomAi_listTestRepos` | Discover repos configured for Tests. | ✅ | ✅ | ✅ | ✅ |
 | `tomAi_listTests` | List test-kit items with filters. | ✅ | ✅ | ✅ | ✅ |
 | `tomAi_getTest` | Fetch one + optional comments. | ✅ | ✅ | ✅ | ✅ |
@@ -526,7 +526,7 @@ Parallel to §4.14 but scoped to the **Tests** subpanel (test reports, flaky-tes
 ### 4.16 Chat variables
 
 | Tool | Purpose | Agent SDK | Anthropic API | Local LLM | VS Code LM |
-| --- | --- | :-: | :-: | :-: | :-: |
+| --- | --- | :---: | :---: | :---: | :---: |
 | `tomAi_readChatVariable` | Read a chat variable. | ✅ | ✅ | ✅ | ✅ |
 | `tomAi_writeChatVariable` | Write a chat variable (own change log — no approval). | ✅ | ✅ | ⚪ | ✅ |
 
@@ -546,7 +546,7 @@ A candidate is one stamped line, `- <time> [<host>] {session=<session> file=<cur
 The tools work on the folder's files by name; the default file is `facts.md`. A candidates file is addressed like any file: read it with `tomAi_readMemory {file: "candidates.<host>.md"}`; to promote a candidate, save the fact into its curated file (`tomAi_saveMemory` / `tomAi_updateMemory`) and remove its line from the candidates file — what the prompt of the chat panel's **Promote memory** button asks the agent to do for the candidates you choose. `suffix` restricts a read or a list to exactly `facts-<suffix>.md`. A call with `scope: "shared"` is refused (code `noSharedMemory`).
 
 | Tool | Purpose | Agent SDK | Anthropic API | Local LLM | VS Code LM |
-| --- | --- | :-: | :-: | :-: | :-: |
+| --- | --- | :---: | :---: | :---: | :---: |
 | `tomAi_readMemory` | Read a memory file by name (a curated file or a candidates file); without `file` every file, the curated ones first, each under `### quest/<file> [curated]` or `### quest/<file> [candidates of host <host>]`. | ✅ | ✅ | ✅ | ✅ |
 | `tomAi_listMemory` | List the memory files, the curated ones first: one `quest/<file> [curated]` or `quest/<file> [candidates of host <host>]` per line. | ✅ | ✅ | ✅ | ✅ |
 | `tomAi_saveMemory` | Append to a memory file, or replace a section of it (approval). | ✅ | ✅ | ⚪ | ✅ |
@@ -558,7 +558,7 @@ What a prompt gets injected (`${memory}`): the curated files, newest first, then
 ### 4.18 User interaction
 
 | Tool | Purpose | Agent SDK | Anthropic API | Local LLM | VS Code LM |
-| --- | --- | :-: | :-: | :-: | :-: |
+| --- | --- | :---: | :---: | :---: | :---: |
 | `tomAi_notifyUser` | Notification (the quest's Telegram when set up on this machine, else VS Code). | ✅ | ✅ | ✅ | ✅ |
 | `tomAi_needsAttention` | What the user must act on, into the Q&A editor's **Needs attention** tab (the machine-wide store `~/.tom/attention/`, which scripts write too): `op` `post` (`title`, `text`, `mode` `notify` or `wait` — wait blocks until the user clicks or dismisses, `timeoutMinutes` —, `actions`), `list`, `get`, `close`. See § `tomAi_needsAttention`. | ✅ | ✅ | ✅ | ✅ |
 | `tomAi_answerUser` | Give the user an answer **without waiting**: for a question a prompt asks beside the work. `title`, `answer` (Markdown), optionally `question`, `suggestedPrompts`, `suggestedTodos` (complete todo records, checked as `tomAi_createQuestTodo` checks them, as given and as **Add todo** will create them; the id against the schema's rule only) and `replaces` (an earlier answer's id). Decisions go into `answer` as question blocks in the review syntax; the Q&A page offers their options as buttons, Send prompt and Give me more details. Returns at once; the answer is stored for the machine, logged to the quest's Q&A journal and shown in the Q&A page. See [`tomAi_answerUser`](#tomai_answeruser). | ✅ | ✅ | ✅ | ✅ |
@@ -574,7 +574,7 @@ Both log to the quest's **Q&A journal** (`qa.<host>.<quest>.md`, one file per ma
 ### 4.19 Planning and delegation
 
 | Tool | Purpose | Agent SDK | Anthropic API | Local LLM | VS Code LM |
-| --- | --- | :-: | :-: | :-: | :-: |
+| --- | --- | :---: | :---: | :---: | :---: |
 | `tomAi_enterPlanMode` | Enter plan mode for the calling turn's process run: its write tools are refused until the user leaves it; other runs are not affected. | 🔁 | ✅ | ⚪ | ⚪ |
 | `tomAi_exitPlanMode` | Propose the plan (shown in the Q&A editor's Questions tab and in the @CHAT panel); the user accepts it (plan mode ends for that run) or asks to keep planning. | 🔁 | ✅ | ⚪ | ⚪ |
 | `tomAi_spawnSubagent` | Run a nested conversation with a narrower tool set, or as a `.claude/agents` definition (`agent`). | 🔁 | ⚪ | ⚪ | ⚪ |
@@ -604,7 +604,7 @@ Timed-request entries take `repeatCount`, `repeatPrefix`, `repeatSuffix` and `se
 **Another quest.** Every timed-request tool takes `quest`: the call runs on that quest's timed requests — through its window when one is open on this machine (a window request its timer carries out; no answer within 20 s is an error, `windowNoAnswer`), else in its store file, which its window reads when it opens. The answer is the tool's own with `quest` and `via` (`window` or `store file`); an unknown quest is refused (`unknownQuest`).
 
 | Tool | Purpose | Agent SDK | Anthropic API | Local LLM | VS Code LM |
-| --- | --- | :-: | :-: | :-: | :-: |
+| --- | --- | :---: | :---: | :---: | :---: |
 | `tomAi_addQueueItem` | Stage a prompt, or a control item (`control`: start / pause / interrupt / resume a run, silence / unsilence the workspace, notify the user); `processItem: true` marks a process step's own work (the todos it completes reach the quest keeper as one what-changed prompt at its end); accepts prePrompts, per-item repeat, follow-ups, `session` (the named session it runs in), `role` (the role it runs as, a folder of `_ai/roles/`; an unknown one is refused), `guidelines` (its aspect guideline choices, the item level), `doneNotificationPrompt` and where it goes (`doneNotificationQuest`, `doneNotificationRun`); records the calling agent's quest, run and session as the item's `queuedBy` (where a todo it completes sends its done notification); queued into `planning` by hand it answers `confirmNeeded` until `confirm: true`. `process: {id, todo, input?}` queues a **process item**: it runs the whole process on the todo, prompt after prompt, the todo's `processes` entry marked `queuedBy` with the item (no text; refused in the `default` lane and when the process does not fit the todo, `processRefused`). `process` as a **string** (a process id or `none`) with `todo`, `group` or a `<prefix>*` repeatCount names the process that runs it. Unset means the work type, looked up when it runs. A todo or group runs the process on itself, and a walk starts it on each walked todo when it reaches it (with the work type: each todo's own). The answer carries `processChoice` (`none`, `workType`, `explicit`). It is refused when the input does not fit (`processInputMismatch`), for another process than a release lane's work type (`workTypeLocked`), for a process in progress on the todo in another lane (`processInOtherLane`), and in the `default` lane (`defaultLaneNoProcess`). An agent's process for a todo or group that differs from its work type is a proposal the user picks, as with `workType`. `workType` pins the item's **work type**: a process id or `none` it runs with instead of the one it would look up when it starts (`tomAi_getWorkType`). A TODO / GROUP item then runs as a process item on its todo; a prompt runs through the process on a prompt todo in its session's todo list. Refused where no work type is looked up (`workTypeNotApplied`: a walk, a repeat, the `default` lane) and where it does not fit (`invalidWorkType`). A pin of a TODO / GROUP item that differs from its effective work type is a proposal: the user picks, and the answer carries `workType` (what was pinned), `workTypeProposal` and `workTypeDecidedBy: "user"` (`declined` when they keep the effective one). | ⚪ | ⚪ | ⚪ | ⚪ |
 | `tomAi_addQueueFollowUp` | Append a follow-up; accepts `repeatCount`. | ⚪ | ⚪ | ⚪ | ⚪ |
 | `tomAi_addQueuePrePrompt` | Append a pre-prompt (sent before the main prompt). | ⚪ | ⚪ | ⚪ | ⚪ |
@@ -643,7 +643,7 @@ Session-scoped pull access to earlier tool calls + their full results. Backed by
 The buffer is **session-scoped** (cleared on `Clear session history`) and **Anthropic-only** — the Local LLM handler maintains its own unrelated conversation state, so these tools return an informative message there instead of wrong data. Read-only; never prompt for approval.
 
 | Tool | Purpose | Agent SDK | Anthropic API | Local LLM | VS Code LM |
-| --- | --- | :-: | :-: | :-: | :-: |
+| --- | --- | :---: | :---: | :---: | :---: |
 | `tomAi_listPastToolCalls` | List recent tool calls with replay keys. Optional filters: `toolName`, `sinceRound`, `limit` (default 20, max 200). | ✅ | ✅ | ⚪ | ⚪ |
 | `tomAi_getToolUseStats` | Calls, total / mean / median / maximum duration and errors per tool on this machine (every window and transport), with each tool's slowest calls — the TOOL USE view of @TOM VSC. Optional: `period` (hour, day, week, all), `quest`, `transport`, `tool`, `sortBy` (count, total, mean, median, max, errors, tool), `limit` (default 30), `slowest` (default 3, max 20). Read-only. | ✅ | ✅ | ⚪ | ⚪ |
 | `tomAi_searchPastToolResults` | Regex search across past result bodies; returns snippets with replay keys. Arguments: `pattern`, optional `toolName`, `caseSensitive`, `limit`, `contextChars`. | ✅ | ✅ | ⚪ | ⚪ |
@@ -688,7 +688,7 @@ children}}`, the nearest node that does, so the agent can correct itself. In a
 document, a list item resolves only when the list holds it.
 
 | Tool | Purpose | Agent SDK | Anthropic API | Local LLM | VS Code LM |
-| --- | --- | :-: | :-: | :-: | :-: |
+| --- | --- | :---: | :---: | :---: | :---: |
 | `tomAi_specListDocuments` | The model's document roots, and the SOM documents under a folder (default the workspace) with their root, model-version stamp and editability. Searched with VS Code's file search (`search: "findFiles"`, 1–1.5 s for the whole workspace in the extension host on mbp), else by walking the folders; `timeBudgetMs` (default 10 s, max 120 s) bounds it and `stoppedBy` says why a list is truncated. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_specOutline` | The instance tree under a path: kind, section id, headline, codeSpec, units, filled, item counts; depth-limited and paged. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_specGetSection` | One node with its values: a leaf's value, a form's typed fields with enum domains, a list's items, a section's values, forms and children; always its codeSpec and `units` when set. | ✅ | ✅ | ⚪ | ✅ |
@@ -734,7 +734,7 @@ value its text and scalar style, even in a file another encoder wrote. Large doc
 the 16 MB Tom UAM Blueprint a write tool takes a few seconds.
 
 | Tool | Purpose | Agent SDK | Anthropic API | Local LLM | VS Code LM |
-| --- | --- | :-: | :-: | :-: | :-: |
+| --- | --- | :---: | :---: | :---: | :---: |
 | `tomAi_specCreateDocument` | A new, empty document for one model root, in the format its file name says. Refuses an existing file. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_specSetContent` | A content or scalar value; null or `""` clears it. A value a typed leaf cannot read is refused as `wrongValue` with the leaf's name, type and enum domain, as `tomAi_specSetFormField` answers (the batch's `setContent` and `addNode`'s `content` alike). `marked: true` writes text as a change the reviewer accepts or rejects (see *Review annotations*), attributed (`{@author}`) to `author` — by default the user's review member id when one is set; `""` to nobody. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_specSetFormField` | One form field, typed by its declaration: int, double, bool or enum name. A wrong value comes back with the field's type and domain. `marked: true` on a String field writes the new text as a marked change. | ✅ | ✅ | ⚪ | ✅ |
@@ -793,7 +793,7 @@ tomAi_specDecideMarks, tomAi_specRemoveAllAnnotations and tomAi_specAnnotations
 treat typed and headline marks as any other.
 
 | Tool | Purpose | Agent SDK | Anthropic API | Local LLM | VS Code LM |
-| --- | --- | :-: | :-: | :-: | :-: |
+| --- | --- | :---: | :---: | :---: | :---: |
 | `tomAi_specInsertComment` | A comment block after a paragraph of a value — by number (`afterParagraph`) or by its text (`afterTextStart` / `afterTextContains`, refused when no or several paragraphs match); the next free `C-<n>` unless `id` is given. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_specInsertQuestion` | A question block directly after a comment (`afterComment`) or after a paragraph (by number or by its text, as insertComment); the recommended option bold. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_specSetAnswer` | Write a question's answer after `**Answer:**`; `""` reopens it. `author` writes a review member's individual answer `**Answer (<id>):**` (SOM §11.9.8) — by default the user's member id when one is set (Configuration editor, Team review); `""` writes the team answer. | ✅ | ✅ | ⚪ | ✅ |
@@ -817,7 +817,7 @@ on TomSpecs documents and on plain annotated Markdown through the runtime's
 `mergeReviews`; a plain Markdown copy is matched by heading path.
 
 | Tool | Purpose | Agent SDK | Anthropic API | Local LLM | VS Code LM |
-| --- | --- | :-: | :-: | :-: | :-: |
+| --- | --- | :---: | :---: | :---: | :---: |
 | `tomAi_specReviewRoundCreate` | The round folder for a document: base, one copy per member, `round.yaml`. The team is `members`, else the document's own review team, else the solution blueprint's team for its document type, else its default team (approval). | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_specReviewRoundStatus` | Per member: `exists`, `returned` (differs from the base), `valid` (reads, structure fits the base — else its `problem`), annotation `counts`; guests' copies. Read-only. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_specMergeReviews` | Merge the returned copies into `merged/` with the report: attributed marks and votes, individual answers, conflicts, unanimous decisions applied, guest questions, a draft revision entry (approval). | ✅ | ✅ | ⚪ | ✅ |
@@ -916,7 +916,7 @@ is `binaryMissing` (no `tomspecs` for this platform and none configured as
 `tomAi_specCodeSpecsValidate`).
 
 | Tool | Description | Agent SDK | Direct | VS Code LM | Local LLM |
-| ---- | ----------- | --------- | ------ | ---------- | --------- |
+| --- | --- | --- | --- | --- | --- |
 | `tomAi_specImportAnswers` | The answers typed into a document's rendition (`*.tomspecs.md`), into its YAML in place and verified, the rendition regenerated (`import-answers`). A rendition that differs in more than answers is `refused` unless `allowOtherEdits`; `section` (a document path or a heading's anchor) imports that section's edits instead — form fields typed per the model, list items added, removed or reordered, headlines — and refuses an edit anywhere else (`summary.sectionEdits`). The check runs on copies; the changed files are written through the store — refused when dirty in an editor or changed since read (`expectedRevision` for the YAML), `dryRun` answers the diffs. `summary.imported` lists each answer (question id, id path, first line), `files` what changed and was written. Approval. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_specRequiredFields` | Every form holds the fields the model marks required; int, bool and enum fields hold values of their type; the Blueprint's ISO/IEC 25010 cross-map (`I25CV`) has one entry per characteristic. Findings `MISSING` / `TYPE` / `ISO25010`; `summary` {forms, missing, badTypes, iso25010}. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_specQuestionRegister` | A question index file against the document's question blocks (`checks/question_register.yaml`: prefixes, count columns, statuses; defaults without it). Findings `REGISTER`; `summary` {indexRows, blocks, waiting, waitingStarred, findings, answeredNotApplied}. `write: true` rewrites the index's counts, the sentence below them and the id range, through the store (`expectedRevision`, `dryRun`). Approval. | ✅ | ✅ | ⚪ | ✅ |
@@ -1001,7 +1001,7 @@ blocks: `placeCount`, `placeCountsByDocument`, `places`), `readOnly`,
 did not decode back to the document: nothing is written).
 
 | Tool | Description | Agent SDK | Direct | VS Code LM | Local LLM |
-| ---- | ----------- | --------- | ------ | ---------- | --------- |
+| --- | --- | --- | --- | --- | --- |
 | `tomAi_specBackfill` | The Phase 3 documents' values into the Blueprint as plain values (`:spec-backfill`): no marks, no author; writes the Blueprint only, staged. `path` narrows it to a Blueprint path. A set holding marks is refused (`setHasMarks`). `changes` (value, element added / removed, derived, revision), `left` (the findings it does not resolve, with their reason), `leftCountsByCode`, `validation`, `rendition`; `dryRun` the diff. Approval. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_specDeriveFields` | The derived places of one document (`:spec-derive-fields`): inverses, extracted links, derived values, summaries, counts; as review marks signed `agent_<role>` (default; `author`, `at`) or plain (`marked: false`). `dryRun` with `changeCount: 0` is the check "nothing left to derive". Approval. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_specImpactWalk` | The impact walk of a change (tom_specs change mode, Phase 0 › impact), in-process on tom_som_typescript_runtime (`specImpactWalk`; the command line's `:spec-impact-walk`): every section of every document root of the model, filled or not, the roots the project never created included (`present: false`), with path, section-id chain, kind, class, values, items and CodeSpecs routing; and the project's level (documents, extracts, gate record, IR, gates, tests, code, the phases reached). `files` or `specRoot` (its `documents/`, in the older layout its phase folders); `roots`, `filled`, `routing`, `path` narrow the rows, `limit` (200) / `offset` page them; `out` writes the whole Markdown table of the selected roots and § Level. Read-only. A `release` (`<product>@<version>`, § 4.23c) walks the release's own `documents/`. | ✅ | ✅ | ⚪ | ✅ |
@@ -1020,7 +1020,7 @@ A product's specification lives in **release folders**: `<product folder>/releas
 **The command's own answers:** its refusal `{ok: false, code, refusal, error}` (the command's code, e.g. `baseNotReleased`, `outNotEmpty`, `walkMismatch`); `binaryMissing` (no `tomspecs` for this platform, with `expected`, `help` and `page`); `binaryOutdated` (rebuild the extension's binaries with `./compile_and_install.sh`, reload the window); `usageError`; `timedOut` (past 5 minutes); `failed`. Findings (exit 1: the diff's sides differ, the impact set's `missingVerdict`) answer `ok: true` with `outcome: "findings"`.
 
 | Tool | Description | Agent SDK | Direct | VS Code LM | Local LLM |
-| ---- | ----------- | --------- | ------ | ---------- | --------- |
+| --- | --- | --- | --- | --- | --- |
 | `tomAi_createReleaseFolder` | A release folder created from its base release's folder (`:spec-release-create --to --from --releases --product --version --kind --line`): `product` (default the quest's only one), `version`, `kind` (initial, emergency, patch, minor, major), `line`, `base` (a released version; absent for the initial development). `releaseExists` before it runs. Approval. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_specRoundEnd` | The end of a review round (`:spec-round-end --release --from-commit --out --prm`): the round change report into the step folder (`stepFolder`, default the release's current one), then the release change marks removed (`reportOnly`: the report only); the documents' revisions as `--expected-revision`. `releaseClosed`, `initialDevelopment`, `noStepFolder`, `dirtyInEditor`, `revisionConflict`. Approval. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_specDiff` | Two versions of a release's documents compared (`:spec-diff`), read-only: each side `{release, round?, ref?}` — the working tree, the end commit of a round report, a git ref; `path`, `marks`. Answers `equal`. `unknownRound`. | ✅ | ✅ | ✅ | ✅ |
@@ -1075,7 +1075,7 @@ Everything a release of a product might take waits as a **candidate** in the pro
 **The categories a kind takes** (the runtime's `K_RELEASE_CATEGORY_TABLE`): emergency D and F (urgent: confirmed in the planning review), patch A (fix-sized: confirmed), D, F; minor A, B, C (not blocked), D, F; major all six; the initial development none.
 
 | Tool | Description | Agent SDK | Direct | VS Code LM | Local LLM |
-| ---- | ----------- | --------- | ------ | ---------- | --------- |
+| --- | --- | --- | --- | --- | --- |
 | `tomAi_proposeChangeItem` | Add a candidate (`product`): `todo` — an own todo of the product's quest (only the membership; flow `accepted`, category B) or another quest's `<quest>/<id>` (a pointer in the candidates file; `proposed`, A; the requester's tracking flow `filed`) —, or `title` + `text` (a todo filed in the provider's candidates file with `body` / `body_type`, a pointer to it in your quest; `proposed`, A; from the product's own quest `accepted`, B). `category`, `rootCause` (F only), `reason`, `neededBy {release, byContract?, byImplementation?}`. Answers the candidate, its record, group and flow. Refused: `unknownProduct`, `alreadyCandidate`, `otherProduct`, `changeItem`, `pointerToPointer`, `rootCauseWithoutF`, `refDeleted`, `idRefused`, `missingTodo`; `declined`. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_decideCandidate` | Decide a proposed candidate (`product`, `candidate`): `decision: accept` (agents too), `refuse` (yours only: an agent's is `userOnly`; the `reason` goes to the notes), `recommendRefuse` (written to the notes and to the candidate's data, `recommendation: refuse`). The requester's tracking flow follows (`accepted`, `refused`); a refusal cancels the record. Refused: `notACandidate`, `notProposed`, `missingReason`; `declined`. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_planReleaseCandidates` | The candidates of a `product` — own todos, requests, stage and deferred groups with their features, the change sets' members — each with its member, record, holder and its kind, status, flow, category, data and `blockedBy`; with `release`, `canTake` and `why` (the kind refuses the category, blocked naming its blockers, in this or another release's change set, not accepted, finished) and `confirm` (`fixSized` for an A item of a patch, `urgent` for an item of an emergency), the flagged ones in `flagged`. Refused: `unknownRelease`, `releaseClosed`, `initialDevelopment`, `otherProduct`. Read-only. | ✅ | ✅ | ✅ | ✅ |
@@ -1092,7 +1092,7 @@ spec tools, so the text is read from an open editor's buffer, and a write is
 refused when the file is dirty or has changed since it was read.
 
 | Tool | Purpose | Agent SDK | Anthropic API | Local LLM | VS Code LM |
-| --- | --- | :-: | :-: | :-: | :-: |
+| --- | --- | :---: | :---: | :---: | :---: |
 | `tomAi_docspecsValidate` | Check the document against its declared schema. A declared schema found nowhere (`unknownSchema`), a declaration below the title (`headerNotFirst`) and a missing header (`noSchemaDeclared`) are findings. Schema keys the runtime ignores are listed (`ignoredByRuntime`): their constraints are not checked. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_docspecsOutline` | The section tree with line ranges; with a schema, the required sections and those missing. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_docspecsGetSection` | One section's own body (up to its first subsection), by id. | ✅ | ✅ | ⚪ | ✅ |
@@ -1145,7 +1145,7 @@ of an open editor, refused when the file is dirty there or changed since
 `tomAi_spec*` annotation tools read the questions with the runtime.
 
 | Tool | Purpose | Agent SDK | Anthropic API | Local LLM | VS Code LM |
-| --- | --- | :-: | :-: | :-: | :-: |
+| --- | --- | :---: | :---: | :---: | :---: |
 | `tomAi_mdQuestions` | Every question block of a Markdown file: `id`, `topic`, `text`, `line`, `options`, `recommended`, `answer`, `open`, `answerLine` (null without an Answer line), `proposed` (a proposed answer under it) and `answers` (the members' individual answers in a merged team review: `members`, `answer`, `letter`, `line`; absent without them). `id` / `openOnly` narrow it; `revision` for the writers. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_mdSetAnswer` | Write a question's answer after its `**Answer:**` (approval): `option` writes the letter first (`(b) because …`), `answer` the text; `""` clears it. A duplicate id needs `line`. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_mdProposeAnswer` | Write a proposal under the question, after its answer and a bare `>` line, as `> **Proposed answer** (<source>, <date>): …` (approval); the answer stays open for the user to accept, edit or discard it. A proposal already there is replaced. | ✅ | ✅ | ⚪ | ✅ |
@@ -1186,7 +1186,7 @@ CGP) defines what generation reaches. It is not filled and not extracted, so
 these tools refuse it rather than return 27 empty extracts.
 
 | Tool | Purpose | Agent SDK | Anthropic API | Local LLM | VS Code LM |
-| --- | --- | :-: | :-: | :-: | :-: |
+| --- | --- | :---: | :---: | :---: | :---: |
 | `tomAi_specCodeSpecsAreas` | The catalogue: areas, slices, authoring steps; one area (projects, citable areas, steps) or one slice in detail. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_specCodeSpecsRouting` | Gate A3, readable: every class node's verdict, with the unrouted ones and their fix; filter by verdict or path. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_specCodeSpecsExtract` | One area's extract as Markdown with each entry's provenance, or a per-area summary. | ✅ | ✅ | ⚪ | ✅ |
@@ -1410,7 +1410,7 @@ is `<session>@<run>` there (`default`, `chat` and temporary sessions stay
 shared), so two runs of one process never continue each other's conversation.
 
 | Tool | Purpose | Agent SDK | Anthropic API | Local LLM | VS Code LM |
-| --- | --- | :-: | :-: | :-: | :-: |
+| --- | --- | :---: | :---: | :---: | :---: |
 | `tomAi_listProcesses` | Every process with its `categories` (`[other]` when unset), `processType` (its `input` kind, `prompt` by default), `group`, `revisioning_mode` and outline (phases, steps with `kind` step / gate / post-gate, a gate's `decidedBy`, sub-steps, roles, repeat flags); invalid ones with their errors; the quest's current process. Each with its `kind`: `process` (prompts) or `flow` (a state-only process, a flow facet alone; listed unfiltered only); a flow facet adds `flow: {start, statuses}` (end statuses marked), a broken one `flowErrors`. `category` and `group` filter (invalid ones left out); with `category` also `defaultProcess`, the process whose id is the category. | ✅ | ✅ | ✅ | ✅ |
 | `tomAi_getProcess` | One process in full: `kind` (`process` or `flow`), `categories`, `processType`, `group`, `revisioning_mode`, definition (`null` for a state-only process), Markdown description, its flow facet (`facet` parsed, `flowYaml` the text of `<id>.flow.yaml`, `flowErrors`), file paths (default: the quest's process). | ✅ | ✅ | ✅ | ✅ |
 | `tomAi_startProcess` | Start a process on a todo (`questId`, `todoId`, `process`, `run?`, `variables?`): its `processes` entry at the process's first position (a state-only process at its facet's `start`), in lane `run` — default the calling queue item's lane, else the window's; `default` runs no process, a `rel-…` lane only the release start's —, with the declared variables (`process-subject` preset with the lane's name when declared and not given). Nothing is queued. A pointer entry's record is written (answered as `record`). Refused with `code`: `unknownTodo`, `unknownProcess`, `processAlreadyStarted`, `laneRefused`, `undeclaredVariable`. The todo panel's and the todo editor's *Start process…* calls it. | ✅ | ✅ | ✅ | ✅ |
@@ -1453,7 +1453,7 @@ shared), so two runs of one process never continue each other's conversation.
 Tool descriptions are short: purpose, arguments and the one trap, each at most 1,250 characters (test `TD-3`). The long form of a shortened description is in §10; this tool answers it on every transport.
 
 | Tool | Purpose | Agent SDK | Anthropic API | Local LLM | VS Code LM |
-| --- | --- | :-: | :-: | :-: | :-: |
+| --- | --- | :---: | :---: | :---: | :---: |
 | `tomAi_describeTool` | One tool in full: its description, every argument (type, required, description, enum) and its documentation here — its §10 section (`documentation`) and every other line naming it (`mentions`). Read-only; reads the `doc/llm_tools.md` bundled with the extension. | ✅ | ✅ | ✅ | ✅ |
 
 ## 5. Transport-specific recommendations
@@ -1680,16 +1680,33 @@ What goes where: `tomAi_notifyUser` tells the user something in passing (toast, 
 | `title` | post: what needs the user, one line (required). |
 | `text` | post: the details, Markdown. |
 | `mode` | post: `notify` (default) answers at once; `wait` blocks until the user clicks an action or dismisses the item, then closes it. No deadline unless `timeoutMinutes`. While it waits the item is a question of the Q&A editor's Questions tab (not in the Needs attention tab), and the run it names (the caller's quest and run) shows *waiting for user* in RUNS and `tomAi_getQuestWindowStatus`; the queue item shows it waits for the user, its indicator opens the Questions tab. |
-| `actions` | post: the buttons, `{id, label, kind, ...}`. `answer` (only tells you which was clicked), `run` (`command`, `cwd`, `shell`: run in a terminal of the window clicked), `copy` (`command` to the clipboard: for `sudo` or another host), `queueTodo` (`todo` as `<quest>/<id>`), `sendPrompt` (`prompt`, `quest`, `run`: the quest, and the run preselected when the user picks the run and session on the click; default the caller's). The id `dismiss` is reserved. |
+| `actions` | post: the buttons, `{id, label, kind, ...}` — the Q&A editor's one action set (see *The Q&A editor's entry actions* below): `answer` (only tells you which was clicked), `run` (`command`, `cwd`, `shell`: run in a terminal of the window clicked), `copy` (`command` to the clipboard: for `sudo` or another host), `queueTodo` (`todo` as `<quest>/<id>`), `sendPrompt` (`prompt`, `quest`, `run`: the quest, and the run preselected when the user picks the run and session on the click; default the caller's), `sendToQuestMaster`, `suggestTodo`, `fileIntoGroup`. The id `dismiss` is reserved. The editor adds its own **Send to quest master…** to an item of a quest; it acts without answering the item. |
 | `timeoutMinutes` | post with `wait`: give up after this many minutes; the item is closed. |
 | `id` | get / close: the item. |
 | `includeClosed` | list: the closed items too. |
 
-Answers: post `{ok, id, mode}`; a wait `{ok, id, answered: {action, label, kind, at, by: {window, host}}}`, `{dismissed: true}`, `{closed: true}` (closed by someone else) or `{timedOut: true}`; list `{count, items}` (each with its source, actions and answer); get the item with its text, actions and answer; close `{closed: true}` (`alreadyClosed` the second time). Refused: `invalidOp`, `missingTitle`, `invalidItem` (the action's problem, e.g. a `run` without `command`), `invalidTimeout`, `missingId`, `unknownItem`.
+Answers: post `{ok, id, mode}` (refused `incompleteRecord` when the todo record of a `suggestTodo` / `fileIntoGroup` action would not be created in its quest); a wait `{ok, id, answered: {action, label, kind, at, by: {window, host}}}`, `{dismissed: true}`, `{closed: true}` (closed by someone else) or `{timedOut: true}`; list `{count, items}` (each with its source, actions and answer); get the item with its text, actions and answer; close `{closed: true}` (`alreadyClosed` the second time). Refused: `invalidOp`, `missingTitle`, `invalidItem` (the action's problem, e.g. a `run` without `command`), `invalidTimeout`, `missingId`, `unknownItem`.
 
 The item's source is the caller's host, quest and run, with `script: tomAi_needsAttention`. The store belongs to one machine: the item is listed in the windows of the host the call runs on.
 
 The tool is always on, whatever the role type, and in the core set that is never deferred: the shared rules (`reporting_to_the_user.md`) tell every prompt to put what the user must act on here. It is allowed in plan mode.
+
+### The Q&A editor's entry actions (`actions`)
+
+Every kind of entry of the Q&A editor carries one set of actions (qaactions1): an answer (`tomAi_answerUser`), an open question (`tomAi_askUser`), a todo waiting for decisions, a suggested todo (`tomAi_suggestTodo`) and a Needs-attention item (`tomAi_needsAttention`, scripts writing the store). The agent attaches them with the tool's `actions` argument, `[{id, label, kind, ...}]` (at most 8; ids letters, digits, `.`, `_`, `-`, unique in the entry, never `dismiss`). Each is a button on the entry; every queuing action asks its target through the shared pickers where the user clicks, the action's (else the entry's) quest and run preselected, and a dismissed picker queues and records nothing.
+
+| `kind` | Fields | A click |
+| --- | --- | --- |
+| `suggestTodo` | `record` (the complete todo record, as `tomAi_createQuestTodo` takes it), `quest?`, `file?` | Add todo's pickers: its id, then where it goes; filed as the entry's agent filed it. |
+| `fileIntoGroup` | `record`, `quest?`, `group?` | The same, into the group todo `group`, else the group todo the user picks. |
+| `queueTodo` | `todo` (`<quest>/<id>`), `run?`, `position?` | The todo panel's flow: quest, run, session; a group todo as a GROUP item. The todo's quest preselected, the entry's run when the entry is of that quest; the place `position`, else the todo panels' queue-place switch. |
+| `sendPrompt` | `prompt`, `quest?`, `run?`, `position?` | Send to default (Enter) or quest → run → session → place (end, top, next; `position` preselected). |
+| `sendToQuestMaster` | `prompt`, `quest?`, `position?` | As `sendPrompt`, the quest's `quest-master` run the default. |
+| `answer` | — | An answering choice: a Needs-attention item records it (its script acts on it); an open question is answered with the label. |
+| `run` | `command`, `cwd?`, `shell?` | Runs the command in a terminal of the window clicked. |
+| `copy` | `command` | Copies the command to the clipboard. |
+
+`position` is `end` (default), `top` or `next`. A `record` is checked when the tool is called, in the action's quest (default the entry's), as `tomAi_createQuestTodo` checks a create; one that would be refused refuses the call. The editor adds its own actions beside the agent's: **Send to quest master…** on every entry of a quest (a prompt quoting the entry), **Queue todo…** on a todo waiting for decisions, **File into group…** on a suggested todo (filing it marks the suggestion added).
 
 ### `tomAi_answerUser`
 
@@ -1702,6 +1719,7 @@ Give the user an answer without waiting. A prompt often asks for work and also a
 | `question` | The user's question, quoted. |
 | `suggestedPrompts` | `[{label, text}]`: prompts to continue with. The user queues one with **Send…** (or its button beside Send prompt), picking the run and session of the answer's quest (the answer's run preselected), or copies it with **Copy**; the tool queues nothing. `label` defaults to the text's first line. |
 | `suggestedTodos` | `[{quest?, todo, file?}]`: todos the user may add with one click. `todo` is the **complete** record as `tomAi_createQuestTodo` takes it (id from `tomAi_generateIdPrefix`, description, title, status, decisions, references …); `quest` defaults to the window's quest, `file` to the quest's own todo file. |
+| `actions` | More buttons on the answer: the entry actions above. A `record` that would not be created refuses the whole call, as an incomplete suggested todo does. The result counts them (`actions`). |
 | `replaces` | The id of an earlier answer this one replaces — what a **Give me more details** prompt asks for. The new answer is stored; the old one leaves this machine's store (the journal and the Q&A trail keep both). The result says `replaces` and `replaced` (false when it was not stored here). |
 
 **Decisions in an answer.** Write each decision into `answer` as a question block in the review syntax the ask tools and the MD Browser read: `> **❓ <ID> — <topic>:** <question>`, the options `> - (a) …` (the recommended one bold, `> - **(b)** …`), `> *Recommendation:* (b) — why`, and the answer taken, `> **Answer (<who>):** (b) — why and what was done` (the night mode aspect's `ND-…` blocks: `> **Answer (night mode, agent):**`), or `> **Answer:**` left empty for one still open. The Q&A page shows each block's options as buttons (the answer taken marked) with a text field; under every answer the user's words, **Send prompt** (the template `answer-tool-template`: the pick per block, the words and the answer, queued into the answer's run) and **Give me more details** (`answer-more-details`: explain each option in full and call `tomAi_answerUser` again with `replaces`).
@@ -1754,6 +1772,8 @@ THE way to ask the user something and actually receive an answer. Whenever you n
 **Choices.** `choices` adds buttons to the questions, each `{id, label, kind, target?, question?, selected?, edit?}`. A choice is placed where a `{{choice:<id>}}` marker stands in a question's text, else in a row under question `question` (1-based; default the last). Kinds: `answer` — the click **selects** it for its question (shown selected; a second click clears it, another answer choice of the question replaces it), and each question with answer choices gets a field for the user's own words. One answer per question, also when its buttons sit at different markers in its text. `selected: true` shows an answer choice selected when the panel opens (the recommended answer; at most one per question). `edit` is text put into the question's field when the choice is selected, so the user can edit it in place (a proposed answer). Selecting another choice, or clearing this one, takes the text out again unless the user changed it, and the field's text is sent as the question's words; nothing is sent until **Send answers**, which answers once with every question: `The answers, numbered like the questions:` then `1. chose "<label>" (id <id>[, answer: <target>])[ and wrote: <words>]`, `2. <words>` or `3. (no answer)`, and after a blank line what the user typed in the general box (`composeChoiceAnswers`; `readSingleAnswer` reads a one-question reply back); `move` — moves the quest's current process to `target`, written `step` (the current phase first, else the one phase that has it), `phase/step` or `phase/step/substep`: the extension makes the move on the click, as the PROCESS view does, and the answer says where the process is now (do not move it yourself); `branch` / `subprocess` — an entry of the current step's `branches:` / `subprocesses:` list: on the click the extension starts it as the PROCESS view does (the user picks what the step does when it ends; the list is checked again — an entry gone since the ask is refused —, the depth confirmation, the inputs the entry fills), and the answer says what started, with its inputs and follow-up, or why nothing started. Everything is checked when the ask is made: an unknown id in a marker, a position outside the current process (or no process set), a branch or subprocess the step does not list — the call answers `askUser error: …` and asks nothing. A `move` / `branch` / `subprocess` click answers at once: `The user clicked the choice "<label>" (id <id>, <kind>). …`. Without answer choices the panel answers with its text box as before. Telegram shows the choices' labels, the preselected one marked *(suggested)*. The Agent SDK's built-in `AskUserQuestion` takes the same `choices` beside its `questions`; with them (and interactive questions on) it goes to this question panel instead of the QuickPicks. Rules: `src/utils/askChoices.ts`.
 
 **Prompts and Give me more details** (vscimpb185). `prompts` `[{label, text}]` (at most 8; `label` defaults to the text's first line) adds buttons beside **Send answers** (**Submit answer** without answer choices): a click answers the ask exactly as that button does — the choices picked, the words typed — and queues `text` as a prompt after the turn, where the user picks on the click — **Send to default** (Enter: the asking queue item's quest, run and session), or another quest (its inbox), run and session (Escape answers nothing) —; the answer you get says so and names where (`(With this answer the user queued your prompt "<label>": it runs after this turn, in <where>.)`), so do not do its work in this turn. A prompt that cannot be queued is named in the answer and the ask is answered anyway. Every ask also has **Give me more details**: it answers with the template `ask-more-details` (the template store, `anthropic.userMessageTemplates`; placeholders `${askTitle}`, `${questions}`, `${userText}`) — the user's words and picks, and the request to explain each question in full (what it is about, every option, your recommendation) and call `tomAi_askUser` again with the explained questions. The buttons are the same in the Q&A editor, the queue item's ask panel and the stand-in of another window's ask. An answer of `tomAi_answerUser` has the non-blocking counterparts, **Send prompt** and **Give me more details**.
+
+**Actions** (qaactions1). `actions` adds the entry actions above as buttons on the question in the Q&A editor, beside its card: a queuing one leaves the ask open; an `answer` one answers it with its label, as **Submit answer** with that text would. A list that does not read asks nothing (`askUser error: actions: …`).
 
 **A window reload does not lose the ask** (vscimpb166). While a queue item's turn waits in `tomAi_askUser`, `tomAi_askUserPicker` or `tomAi_askInMdBrowser`, the call (tool and input) is recorded on the item (`open-ask` in its entry file). A reload ends the turn, not the ask: the item stays `sending` (it is not reset to pending), the ask is shown again — the Q&A editor with the same questions and choices, the picker, the MD Browser with the same buttons — and the user's answer is sent into the item's session as the next prompt, continuing the conversation the interrupted turn ran in: it says the window was reloaded while you waited, quotes what you asked and gives the tool's answer, so you go on from where you were. A Resend, Skip or Stop meanwhile closes the restored ask; its answer is then not sent. An ask a live other window shows stays that window's. A send of the @CHAT panel works the same way: its ask comes back after the reload, and the answer goes out as a new chat send in the same session and run (the session resumes the conversation the turn ran in); its queue entry ends with a note saying so. Outside a queue item or chat send (a script) nothing is recorded.
 
@@ -1938,7 +1958,7 @@ The history reset of a new major release in work (§ 4.23c):
 
 ### `tomAi_specTrace`
 
-Traces a change item (`item`: `CHI-ITEM-<n>` or a taken-in `<version>:CHI-ITEM-<n>`) to the sections naming it and on to codeSpecs, tests, implementation and verification, or a section (`section`, a document path) back to its items: `:spec-trace --release <folder> --item | --section [--extracts <release>/generated-doc/codespecs_extracts/] [--backlinks <release>/impact/backlinks.json] [--tests-map <release>/impact/tests_map.yaml] [--evidence <release>/evidence/] [--phase <n>]`. Each input is passed when it exists; a column without its input is `notAvailable`. The phase is the release todo's `tom_specs` position. An item's trace is kept as its last result, `results/trace.<item>.json` (the RELEASE EXPLORER's trace strip reads it); the documents are only read.
+Traces a change item (`item`: `CHI-ITEM-<n>` or a taken-in `<version>:CHI-ITEM-<n>`) to the sections naming it and on to codeSpecs, tests, implementation and verification, or a section (`section`, a document path) back to its items: `:spec-trace --release <folder> --item | --section [--extracts <release>/generated-doc/codespecs_extracts/] [--backlinks <release>/impact/backlinks.json] [--tests-map <release>/quality/tests_map.yaml] [--evidence <release>/evidence/] [--phase <n>]`. Each input is passed when it exists; a column without its input is `notAvailable`. The phase is the release todo's `tom_specs` position. An item's trace is kept as its last result, `results/trace.<item>.json` (the RELEASE EXPLORER's trace strip reads it); the documents are only read.
 
 ### `tomAi_releaseNotes`
 
@@ -2151,7 +2171,7 @@ Return the full result body for a past tool call by its replay key. **Key format
 
 ### `tomAi_releaseImpact`
 
-A release's impact set (RC-T4). Without `write`: `impact/impact_set.yaml` read and answered as data with its `revision` (`exists: false` before it is written; nothing runs). With `write`: `tomspecs :spec-impact-set --walk impact/walk.json --verdicts impact/verdicts.yaml --documents documents --out impact/impact_set.yaml --evaluation impact/evaluation.md --prm <PRM> [--extracts generated-doc/codespecs_extracts] [--backlinks impact/backlinks.json] [--tests-map impact/tests_map.yaml] [--dry-run] --json`, every path in the release folder. The verdicts are the change analyst's, per subtree (TD-21); the evaluation is generated from them; the `PRM`'s impact set reference is set to the file. The walk is the release's own: when `impact/walk.json` is missing (or with `rewalk`) the tool writes it first with `tomspecs :spec-impact-walk --documents <release>/documents --json --out impact/walk.json`. The extracts, back-links and test map are passed when the release has them (from Phase 4 and 5).
+A release's impact set (RC-T4). Without `write`: `impact/impact_set.yaml` read and answered as data with its `revision` (`exists: false` before it is written; nothing runs). With `write`: `tomspecs :spec-impact-set --walk impact/walk.json --verdicts impact/verdicts.yaml --documents documents --out impact/impact_set.yaml --evaluation impact/evaluation.md --prm <PRM> [--extracts generated-doc/codespecs_extracts] [--backlinks impact/backlinks.json] [--tests-map quality/tests_map.yaml] [--dry-run] --json`, every path in the release folder. The verdicts are the change analyst's, per subtree (TD-21); the evaluation is generated from them; the `PRM`'s impact set reference is set to the file. The walk is the release's own: when `impact/walk.json` is missing (or with `rewalk`) the tool writes it first with `tomspecs :spec-impact-walk --documents <release>/documents --json --out impact/walk.json`. The extracts, back-links and test map are passed when the release has them (from Phase 4 and 5).
 
 **Refused before the run (write):** the convention's refusals (§ 4.23c); `releaseClosed`; `verdictsMissing`; `dirtyInEditor` (a document, the `PRM`, the verdicts or the impact set). The command's `missingVerdict` / `walkMismatch` findings write nothing.
 
@@ -2175,7 +2195,7 @@ Regex-search across the bodies of past tool results in the ring buffer for this 
 
 ### `tomAi_sendItemToQuest`
 
-Put a prompt into the queue of ANOTHER quest's VS Code window on this machine (for this window's own quest use tomAi_addQueueItem). The item is written as an inbox file into the shared queue folder; the target window takes it up at once (or when a window of that quest starts) and queues it with ITS OWN defaults (profile, session, template, auto-send) — `anthropicProfileId` (the Anthropic profile, and so the model), `session` or `newSession` override them. `session`: an existing session of the TARGET quest. `newSession`: `{basedOn?, name?, lifetime?, profile?, contributesToTrailAndMemory?}` — a new session of the target quest, based on an existing one, or fresh when only `name` is given (lifetime continue / per-prompt / per-iteration, default continue; profile default the base's, else the item's; `contributesToTrailAndMemory` default the base's); without `name` it is temporary and deleted once the item and its notification are done. `run`: the TARGET quest's process run the item is queued in (its lane; sessions `<session>@<run>`); default `default`; a run the target does not have is refused (`unknownRun`), and checked again when the target converts the file (then an error item in `default`); a standard run (`default`, `planning`, `quest-keeper`, `quest-master`) is never refused, since the target's window creates its lane at start. Sent into the target's `planning` run (or a release run while its process item runs) it answers `confirmNeeded` and delivers nothing; `confirm: true` sends it. `doneNotificationPrompt`: queued when the item is done or ends in an error that will not recover — in the TARGET queue right after the item, or, with `doneNotificationQuest`, posted into that quest (this one, to hear back directly, without another call of this tool), in `doneNotificationRun` (default: the item's run in the target quest, `default` in another). `${senderQuest}` / `${senderRun}` in the text and the notification prompt are this quest and run, `${itemOutcome}` in the notification prompt `done` or `error: <message>`, `${itemAnswer}` what the item answered (cut at 4,000 characters), `${itemTitle}` its prompt's first line and `${itemTodos}` the todos it ran with their status. `pauseAfter`: the target queue pauses after the item (after its notification, if any). The calling agent's quest, run and session go with the item as its `queuedBy`: a todo it completes there sends its done notification (on_done `notify`) back into that run and session. Refused: an unknown quest, this window's own quest, an unknown profile, a missing session or base, a taken session name. Answers `{delivered, targetRunning, targetWindows}`: `targetRunning` is whether a window of that quest has a live heartbeat.
+Put a prompt into the queue of ANOTHER quest's VS Code window on this machine (for this window's own quest use tomAi_addQueueItem). The item is written as an inbox file into the shared queue folder; the target window takes it up at once (or when a window of that quest starts) and queues it with ITS OWN defaults (profile, session, template, auto-send) — `anthropicProfileId` (the Anthropic profile, and so the model), `session` or `newSession` override them. `session`: an existing session of the TARGET quest. `newSession`: `{basedOn?, name?, lifetime?, profile?, contributesToTrailAndMemory?}` — a new session of the target quest, based on an existing one, or fresh when only `name` is given (lifetime continue / per-prompt / per-iteration, default continue; profile default the base's, else the item's; `contributesToTrailAndMemory` default the base's); without `name` it is temporary and deleted once the item and its notification are done. `run`: the TARGET quest's process run the item is queued in (its lane; sessions `<session>@<run>`); default `default`; a run the target does not have is refused (`unknownRun`), and checked again when the target converts the file (then an error item in `default`); a standard run (`default`, `planning`, `quest-keeper`, `quest-master`) is never refused, since the target's window creates its lane at start. Sent into the target's `planning` run (or a release run while its process item runs) it answers `confirmNeeded` and delivers nothing; `confirm: true` sends it. `doneNotificationPrompt`: queued when the item is done or ends in an error that will not recover — in the TARGET queue right after the item, or, with `doneNotificationQuest`, posted into that quest (this one, to hear back directly, without another call of this tool), in `doneNotificationRun` (default: the item's run in the target quest, `default` in another). `${senderQuest}` / `${senderRun}` in the text and the notification prompt are this quest and run, `${itemOutcome}` in the notification prompt `done` or `error: <message>`, `${itemAnswer}` what the item answered (cut at 4,000 characters), `${itemTitle}` its prompt's first line and `${itemTodos}` the todos it ran with their status. `position`: the item's place in the target run's queue — `end` (default), `top` (the top of the queue) or `next` (the next to send); anything else is refused (`invalidPosition`). `pauseAfter`: the target queue pauses after the item (after its notification, if any). The calling agent's quest, run and session go with the item as its `queuedBy`: a todo it completes there sends its done notification (on_done `notify`) back into that run and session. Refused: an unknown quest, this window's own quest, an unknown profile, a missing session or base, a taken session name. Answers `{delivered, targetRunning, targetWindows}`: `targetRunning` is whether a window of that quest has a live heartbeat.
 
 **A control item there** (`control`, as `tomAi_addQueueItem` takes it; `text` is then left out): queued in the target quest's `run` as a control item, at the end (or `position`); prompt fields beside it are refused (`invalidControl`).
 

@@ -67,7 +67,12 @@ export interface SendItemToQuestInput {
      * process id / `none` with `todo`, `group` or a `<prefix>*` repeatCount: the process that runs it (02b_rcy4).
      */
     process?: Record<string, unknown> | string;
+    /** Where in the target run's queue it goes (qaactions1): `end` (default), `top` or `next`. */
+    position?: string;
 }
+
+/** The queue places an item sent to another quest can take. */
+export const SEND_POSITIONS = ['end', 'top', 'next'] as const;
 
 /** The fields of a prompt item a control item does not take. */
 const PROMPT_ONLY_SEND_FIELDS: ReadonlyArray<keyof SendItemToQuestInput> = [
@@ -121,6 +126,10 @@ export async function sendItemToQuestImpl(access: QuestSendAccess, input: SendIt
     try {
         const quest = String(input.quest ?? '').trim();
         if (!quest) { return err('`quest` is required.', { code: 'invalidQuest' }); }
+        const position = input.position === undefined || input.position === '' ? 'end' : input.position;
+        if (!(SEND_POSITIONS as readonly string[]).includes(position)) {
+            return err(`\`position\` is one of ${SEND_POSITIONS.join(', ')}.`, { code: 'invalidPosition' });
+        }
         // A control item (vscimpb187): checked here, queued in the target quest's run as one.
         let control: QueueControl | undefined;
         if (input.control !== undefined) {
@@ -263,6 +272,7 @@ export async function sendItemToQuestImpl(access: QuestSendAccess, input: SendIt
             ...(input.role ? { role: input.role } : {}),
             ...(normalizeAspectChoices(input.guidelines) ? { guidelines: normalizeAspectChoices(input.guidelines) } : {}),
             ...(run ? { run } : {}),
+            ...(position === 'top' || position === 'next' ? { position } : {}),
             ...(walk.repeatCount !== undefined ? { repeatCount: walk.repeatCount } : {}),
             ...(walk.todoIdPattern ? { todoIdPattern: walk.todoIdPattern } : {}),
             ...(processChoice ? { processChoice } : {}),
@@ -338,7 +348,7 @@ export function postInboxItem(access: Pick<QuestSendAccess, 'liveWindows' | 'del
 }
 
 export const SEND_ITEM_TO_QUEST_DESCRIPTION =
-    'Put a prompt into the queue of ANOTHER quest\'s window on this machine (your own quest: tomAi_addQueueItem). The target queues it with ITS OWN defaults unless `anthropicProfileId`, `session` (an existing session of the target) or `newSession` (`{basedOn?, name?, ...}`: on a base, or fresh with a name; no name: temporary) override them. `run` queues it in that process run of the target (its lane; sessions `<session>@<run>`; a run the target lacks is refused, `unknownRun`, a standard run never). `repeatCount` / `todoIdPattern` make it a todo walk there, `todo` / `group` a TODO / GROUP item over the target quest\'s todo or group. `doneNotificationPrompt` is queued after the item when it is done or fails for good (`${itemOutcome}`, `${itemAnswer}` — what the item answered —, `${itemTitle}`, `${itemTodos}`, `${senderQuest}`, `${senderRun}`): in the target quest, or with `doneNotificationQuest` in another (this one, to hear back directly), in `doneNotificationRun`. `pauseAfter` pauses the target queue. `control`: a control item. `process: {id, todo}` with a `run`: a process item there. Look the quest, sessions and profiles up first with tomAi_getQuestWindowStatus. Answers `{delivered, targetRunning}`.';
+    'Put a prompt into the queue of ANOTHER quest\'s window on this machine (your own quest: tomAi_addQueueItem). The target queues it with ITS OWN defaults unless `anthropicProfileId`, `session` (an existing session of the target) or `newSession` (`{basedOn?, name?, ...}`: on a base, or fresh with a name; no name: temporary) override them. `run` queues it in that process run of the target (its lane; sessions `<session>@<run>`; a run the target lacks is refused, `unknownRun`, a standard run never). `repeatCount` / `todoIdPattern` make it a todo walk there, `todo` / `group` a TODO / GROUP item over the target quest\'s todo or group. `doneNotificationPrompt` is queued after the item when it is done or fails for good (`${itemOutcome}`, `${itemAnswer}` — what the item answered —, `${itemTitle}`, `${itemTodos}`, `${senderQuest}`, `${senderRun}`): in the target quest, or with `doneNotificationQuest` in another (this one, to hear back directly), in `doneNotificationRun`. `position`: end, top or next. `pauseAfter` pauses the target queue. `control`: a control item. `process: {id, todo}` with a `run`: a process item there. Look the quest, sessions and profiles up first with tomAi_getQuestWindowStatus. Answers `{delivered, targetRunning}`.';
 
 export const SEND_ITEM_TO_QUEST_TOOL: SharedToolDefinition<SendItemToQuestInput> = {
     name: 'tomAi_sendItemToQuest',
@@ -362,6 +372,7 @@ export const SEND_ITEM_TO_QUEST_TOOL: SharedToolDefinition<SendItemToQuestInput>
             todoIdPattern: { type: 'string', description: 'The target quest\'s todos the item runs: an id, `<prefix>*`, or several comma-separated. Default: from a `<prefix>*` repeatCount.' },
             todo: { type: 'string', description: 'A TODO item: one todo of the target quest, run like a walk iteration there (record appended, claimed when sent, completion checked). Refused for an unknown todo; not with `repeatCount`.' },
             group: { type: 'string', description: 'A GROUP item: a group todo of the target quest; it walks its members there in `comprised_of` order. Refused for an unknown todo or one that is no group.' },
+            position: { type: 'string', enum: [...SEND_POSITIONS], description: 'Its place in the target run\'s queue: `end` (default), `top` (the top of the queue) or `next` (the next to send).' },
             pauseAfter: { type: 'boolean' },
             confirm: { type: 'boolean', description: 'Send it although it gets a manual-queuing warning (the target\'s run planning, a release run while its process item runs, a process into a run that follows another); without it the answer is `confirmNeeded`.' },
             session: { type: 'string', description: 'An existing session of the target quest.' },

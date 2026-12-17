@@ -43,6 +43,7 @@ import {
     type AskChoice, type ChoiceContext, type QuestionAnswer, type StartOutcome, type MoveOutcome,
 } from '../utils/askChoices';
 import { EMPTY_PROCESS_STATE, type ProcessChange } from '../utils/processDefinition';
+import { ENTRY_ACTIONS_SCHEMA, parseEntryActions } from '../utils/entryActions';
 import { MAX_ASK_PROMPTS, answerWithPrompt, askMoreDetailsAnswer, checkAskPrompts, type AskPrompt } from '../utils/askPrompts';
 
 /** Hard cap on the number of questions a single ask may carry. */
@@ -112,6 +113,8 @@ export interface AskUserInput {
     choices?: AskChoice[];
     /** Prompts beside Send answers: answer and queue the prompt after the turn (utils/askPrompts.ts). */
     prompts?: Array<{ label?: string; text?: string }>;
+    /** Buttons on the question in the Q&A editor (qaactions1, utils/entryActions.ts); an `answer` one answers with its label. */
+    actions?: unknown[];
 }
 
 /**
@@ -138,6 +141,10 @@ export async function askUserImpl(deps: AskUserDeps, input: AskUserInput): Promi
     if (!prompts.ok) {
         return `askUser error: ${prompts.error}. Nothing was asked.`;
     }
+    const actions = parseEntryActions(input.actions);
+    if ('error' in actions) {
+        return `askUser error: actions: ${actions.error}. Nothing was asked.`;
+    }
     let session: string | undefined;
     try { session = deps.session?.(); } catch { session = undefined; }
 
@@ -152,6 +159,7 @@ export async function askUserImpl(deps: AskUserDeps, input: AskUserInput): Promi
             title,
             choices: checked.choices,
             prompts: prompts.prompts,
+            ...(actions.actions.length ? { actions: actions.actions } : {}),
             ...(session ? { session } : {}),
             timeoutMs,
             fallbackPrompt: cfg.fallbackPrompt,
@@ -387,6 +395,7 @@ export const ASK_USER_TOOL: SharedToolDefinition<AskUserInput> = {
                 maxItems: MAX_ASK_PROMPTS,
                 items: { type: 'object', required: ['text'], properties: { label: { type: 'string' }, text: { type: 'string' } } },
             },
+            actions: ENTRY_ACTIONS_SCHEMA,
         },
     },
     execute: async () => 'askUser error: execute() must be installed by the live bridge (askUser-handler.ts).',

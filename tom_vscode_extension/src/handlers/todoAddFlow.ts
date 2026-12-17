@@ -172,15 +172,29 @@ async function createAs(source: FileTodoSource, todo: Record<string, unknown>, a
     return created.ok ? { ok: true, ...(created.warning ? { warning: created.warning } : {}) } : { ok: false, error: created.error ?? 'The todo was not created.' };
 }
 
+/** Where an Add todo files its todo without asking (qaactions1: the Q&A editor's File into group). */
+export interface PlacementPreset {
+    /** Into a group todo: `group` (its id), else the one the user picks among the quest's group todos. */
+    groupTodo: true;
+    group?: string;
+}
+
+/** The placement of `preset` for `id`: the group named, else the group todo picked. Undefined when cancelled. */
+async function presetPlacement(quest: string, id: string, preset: PlacementPreset): Promise<Placement | undefined> {
+    if (preset.group) { return { kind: 'groupTodo', groupId: preset.group }; }
+    const groupId = await pickGroupTodo(quest, [id]);
+    return groupId ? { kind: 'groupTodo', groupId } : undefined;
+}
+
 /**
  * File `source.todo` with the two questions (addtodo1, every Add todo of the UI): its id (`source.todo.id` prefilled,
- * changeable), then where it goes; then created as it is given and placed. Nothing is written before both are answered
- * (cancelled: nothing written).
+ * changeable), then where it goes — with `preset` (File into group) the group todo instead; then created as it is
+ * given and placed. Nothing is written before both are answered (cancelled: nothing written).
  */
-export async function fileTodoWithPickers(source: FileTodoSource): Promise<AddTodoResult> {
+export async function fileTodoWithPickers(source: FileTodoSource, preset?: PlacementPreset): Promise<AddTodoResult> {
     const id = await askTodoId(source.quest, String(source.todo.id ?? ''));
     if (!id) { return { ok: false, cancelled: true }; }
-    const placement = await askPlacement(source.quest, [id], source.file);
+    const placement = preset ? await presetPlacement(source.quest, id, preset) : await askPlacement(source.quest, [id], source.file);
     if (!placement) { return { ok: false, cancelled: true }; }
     const created = await createAs(source, { ...source.todo, id }, placement.kind === 'asIs');
     if (!created.ok) { return created; }
@@ -234,9 +248,9 @@ export async function fileTodosWithPickers(quest: string, todos: ReadonlyArray<R
  * store and the reader own taken out, `[suggested by <origin>]` in its notes), filed with the two questions, then its
  * origin todo's notes naming it.
  */
-export async function addTodoWithPickers(source: AddTodoSource): Promise<AddTodoResult> {
+export async function addTodoWithPickers(source: AddTodoSource, preset?: PlacementPreset): Promise<AddTodoResult> {
     // The one record both checks see (sugcheck1): what the store and the reader own taken out, the add note in.
-    const result = await fileTodoWithPickers({ ...source, todo: addRecordOf({ todo: source.todo, filedBy: source.filedBy }) });
+    const result = await fileTodoWithPickers({ ...source, todo: addRecordOf({ todo: source.todo, filedBy: source.filedBy }) }, preset);
     if (result.ok) { noteOnOrigin(source.filedBy, source.quest, result.todoId); }
     return result;
 }

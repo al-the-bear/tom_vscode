@@ -11,7 +11,8 @@
  *   the suggesting agent can see it was declined).
  *
  * The notes carry the store's own lines, each on a line of its own: `[suggestion] <reason>` (why it was suggested),
- * `[dismissed <date>] <reason>`, `[added as <id> <date>]`.
+ * `[dismissed <date>] <reason>`, `[added as <id> <date>]`, `[suggestion-actions] <JSON>` (its buttons in the Q&A editor,
+ * qaactions1).
  */
 
 import * as fs from 'fs';
@@ -22,7 +23,8 @@ import * as questTodo from './questTodoManager';
 import { archiveTodos, deleteTodos } from '../utils/todoArchive';
 import { archivedTodoFileName, deletedTodoFileName, suggestedTodoFileName } from '../utils/todoArchiveNames';
 import { localDateOf } from '../utils/todoDates';
-import { recordToCreate, splitSuggestionNotes } from '../utils/suggestedTodoRecord';
+import type { EntryAction } from '../utils/entryActions';
+import { recordToCreate, splitSuggestionNotes, suggestionActionsLine } from '../utils/suggestedTodoRecord';
 import { originLabel, suggestedByNote } from '../utils/suggestedTodoView';
 
 /** Open (waiting for review), added (filed as a todo) or dismissed. */
@@ -46,6 +48,8 @@ export interface SuggestedTodoEntry {
     addedAs?: string;
     /** The file it is in (its name). */
     file: string;
+    /** Its buttons in the Q&A editor (qaactions1). */
+    actions?: EntryAction[];
 }
 
 
@@ -79,6 +83,7 @@ function entryOf(quest: string, state: SuggestionState, file: string, item: ques
         ...(split.reason ? { reason: split.reason } : {}),
         ...(split.dismissedReason ? { dismissedReason: split.dismissedReason } : {}),
         ...(split.addedAs ? { addedAs: split.addedAs } : {}),
+        ...(split.actions ? { actions: split.actions } : {}),
     };
 }
 
@@ -114,18 +119,20 @@ export function fileSuggestedTodo(
     filedBy: Record<string, string>,
     reason?: string,
     now: Date = new Date(),
+    actions: readonly EntryAction[] = [],
 ): { ok: true; entry: SuggestedTodoEntry } | { ok: false; error: string } {
     if (!listQuestIds().includes(quest)) { return { ok: false, error: `There is no quest ${quest}.` }; }
     const id = String(todo.id ?? '');
     if (findSuggestedTodo(quest, id)) { return { ok: false, error: `Quest ${quest} already has an open suggestion ${id}.` }; }
-    questTodo.createTodo(quest, suggestionRecord(todo, filedBy, reason, now) as never, suggestedTodoFileName(quest));
+    questTodo.createTodo(quest, suggestionRecord(todo, filedBy, reason, now, actions) as never, suggestedTodoFileName(quest));
     return { ok: true, entry: findSuggestedTodo(quest, id)! };
 }
 
 /** The record the store writes for suggestion `todo`: its status, the reason in its notes, `filed_by` with its time. */
-function suggestionRecord(todo: Record<string, unknown>, filedBy: Record<string, string>, reason: string | undefined, now: Date): Record<string, unknown> {
+function suggestionRecord(todo: Record<string, unknown>, filedBy: Record<string, string>, reason: string | undefined, now: Date, actions: readonly EntryAction[] = []): Record<string, unknown> {
     const record: Record<string, unknown> = { ...todo, status: todo.status ?? 'not-started' };
     if (reason && reason.trim()) { record.notes = withNote(record.notes, `[suggestion] ${reason.trim().replace(/\s*\n\s*/g, ' ')}`); }
+    if (actions.length) { record.notes = withNote(record.notes, suggestionActionsLine(actions)); }
     // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML key
     record.filed_by = { ...filedBy, at: filedBy.at ?? now.toISOString().slice(0, 16) };
     return record;

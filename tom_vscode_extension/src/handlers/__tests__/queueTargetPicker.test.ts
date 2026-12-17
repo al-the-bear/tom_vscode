@@ -24,6 +24,8 @@
  *         asking item's session; the queue editor's handler asks before it answers)
  *   QTP-8 another quest's target goes to its inbox (no window open: the item waits there), with its run and session;
  *         cancel queues nothing
+ *   QTP-9 the queue place (qaactions1): with `askPosition` a fourth step (the preset place preselected, end by default);
+ *         Send to default takes the preset place; Escape there answers nothing; another quest's inbox item carries it
  */
 
 import test, { after, describe } from 'node:test';
@@ -45,7 +47,7 @@ type Json = any;
 
 import { parseRunSessionChoice, pickPromptTarget, pickRunAndSession, queuePromptInQuest, runSessionText, setNewSessionAskForTests, setPromptQueuerForTests, setQueueTargetPickForTests } from '../queueTargetPicker.js';
 import { liveAnswerPromptTarget, withAskPromptTarget, withPromptTarget } from '../qaPanel-handler.js';
-import { liveAttentionActionTarget } from '../qaAttention.js';
+import { liveEntryActionPorts } from '../entryActionRunner.js';
 import { liveQueuePrompt } from '../askUser-handler.js';
 import { userInteractions } from '../../services/userInteractions.js';
 import { registerToolPorts } from '../../tools/toolPorts.js';
@@ -194,7 +196,7 @@ describe('the run and session picker', () => {
         assert.deepEqual(await liveAnswerPromptTarget.where('', 'default', 'Give me more details'), { quest: 'q1', run: 'default' });
         // The Needs-attention sendPrompt action: its quest and run.
         answerPicks('Send to default: q3 / r1 / run default');
-        assert.deepEqual(await liveAttentionActionTarget(() => 'w1').where('q3', 'r1', 'Send prompt: Go'), { quest: 'q3', run: 'r1' });
+        assert.deepEqual(await liveEntryActionPorts(() => 'w1').where('q3', 'r1', 'Send prompt: Go'), { quest: 'q3', run: 'r1' });
         assert.equal(firstLabel(), '$(check) Send to default: q3 / r1 / run default');
         // An ask's prompt button (Q&A editor, USER NOTIFICATIONS: withPromptTarget; the queue editor: withAskPromptTarget).
         const close = userInteractions.add({
@@ -240,7 +242,7 @@ describe('the run and session picker', () => {
             const pending: Json = { requestId: 'a1', run: 'r1', questions: ['Go?'], prompts: [{ label: 'Next', text: 'go on' }] };
             assert.deepEqual(await liveQueuePrompt(pending, pending.prompts[0], { quest: 'q3', run: 'r2', session: 'rev@r2' }), { ok: true, where: 'q3/r2' });
             assert.deepEqual(queued[0], ['q3', { quest: 'q3', run: 'r2', session: 'rev@r2' }, 'go on'], 'an ask\'s prompt in the quest, run and session picked');
-            const t = liveAttentionActionTarget(() => 'w1');
+            const t = liveEntryActionPorts(() => 'w1');
             answerPicks('q2', 'default', 'Run default (default@default)');
             const choice = await t.where('q1', 'r4', 'Send prompt: Go');
             assert.deepEqual(choice, { quest: 'q2', run: 'default' });
@@ -252,6 +254,33 @@ describe('the run and session picker', () => {
         } finally {
             setPromptQueuerForTests(undefined);
         }
+    });
+
+    test('QTP-9: the queue place (qaactions1): a fourth step; Send to default takes the preset place; it goes with the item', async () => {
+        answerPicks('Send to default: q1 / quest-master / run default');
+        assert.deepEqual(await pickPromptTarget({ quest: 'q1', run: 'quest-master' }, 'T', { askPosition: true, position: 'top' }), { quest: 'q1', run: 'quest-master', position: 'top' });
+        assert.equal(shown.length, 1, 'Enter: nothing more asked');
+        assert.equal(shown[0].title, 'T — 1/4 quest');
+        answerPicks('q2', 'default', 'Run default (default@default)', 'Next');
+        assert.deepEqual(await pickPromptTarget({ quest: 'q1' }, 'T', { askPosition: true }), { quest: 'q2', run: 'default', position: 'next' });
+        assert.deepEqual([shown[1].title, shown[2].title, shown[3].title], ['T — 2/4 run of q2', 'T — 3/4 session in run default', 'T — 4/4 place in run default']);
+        assert.match(shown[3].items.find((i: Json) => i.active).label, /End of the queue/, 'the end preselected');
+        answerPicks('q2', 'default', 'Run default (default@default)', 'End of the queue');
+        assert.deepEqual(await pickPromptTarget({ quest: 'q1' }, 'T', { askPosition: true, position: 'next' }), { quest: 'q2', run: 'default' }, 'the end: no position');
+        assert.match(shown[3].items.find((i: Json) => i.active).label, /Next/, 'the preset place preselected');
+        answerPicks('q2', 'default', 'Run default (default@default)', undefined);
+        assert.equal(await pickPromptTarget({ quest: 'q1' }, 'T', { askPosition: true }), undefined, 'Escape at the place step');
+        assert.deepEqual(parseRunSessionChoice({ run: 'r', position: 'top' }), { run: 'r', position: 'top' });
+        assert.equal(runSessionText({ run: 'r', position: 'next' }), 'run r, its default session, next to send');
+        // Another quest's inbox gets the place.
+        registerToolPorts({ windowStates: () => [] });
+        const r = await queuePromptInQuest('q3', { run: 'default', position: 'top' }, 'Top it.');
+        assert.equal(r.ok, true, JSON.stringify(r));
+        const inbox: string[] = [];
+        const walk = (dir: string): void => { for (const e of fs.readdirSync(dir, { withFileTypes: true })) { const f = path.join(dir, e.name); if (e.isDirectory()) { walk(f); } else if (/inbox/.test(e.name)) { inbox.push(f); } } };
+        walk(WS);
+        const body = inbox.map((f) => fs.readFileSync(f, 'utf8')).find((b) => /Top it\./.test(b)) ?? '';
+        assert.match(body, /position: top/);
     });
 });
 

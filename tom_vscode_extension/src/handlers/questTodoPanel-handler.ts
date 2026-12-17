@@ -396,11 +396,14 @@ interface TodoQueuePickOptions {
     preselectDefault?: boolean;
     /** The run preselected in the default quest (and its session, when given). */
     defaultRun?: string;
+    /** The queue place, instead of the queue-place switch (an entry action's `position`, qaactions1). */
+    position?: TodoQueuePosition;
 }
 
 async function pickTodoQueueTarget(instance: string, todoQuest: string | undefined, what: string, opts: TodoQueuePickOptions = {}): Promise<TodoQueueTarget | undefined> {
     const windowQuest = _windowQuest();
-    if (_queueToDefaultTarget) { return defaultTodoQueueTarget(todoQuest, windowQuest, _todoQueuePosition()); }
+    const place = opts.position ?? _todoQueuePosition();
+    if (_queueToDefaultTarget) { return defaultTodoQueueTarget(todoQuest, windowQuest, place); }
     const open = _openQuestsNow();
     if (!open.length) {
         void vscode.window.showWarningMessage('Queue: no quest has an open window on this machine.');
@@ -414,7 +417,7 @@ async function pickTodoQueueTarget(instance: string, todoQuest: string | undefin
     let target: TodoQueueTarget;
     if ('last' in q) {
         // Where the last item went; end, top or next is the queue-place switch's, as for every queue button.
-        target = { ...q.last, position: _todoQueuePosition() };
+        target = { ...q.last, position: place };
     } else {
         const quest = q.quest;
         const lastHere = last && last.quest === quest ? last : undefined;
@@ -425,7 +428,7 @@ async function pickTodoQueueTarget(instance: string, todoQuest: string | undefin
         const { run } = picked;
         const session = picked.session;
         const newSession = picked.newSession === true;
-        const position = _todoQueuePosition();
+        const position = place;
         target = { quest, run, ...(session ? { session } : {}), ...(newSession ? { newSession: true } : {}), position };
     }
     // Kept for the next queue add of this panel: the new session exists by then.
@@ -4498,12 +4501,12 @@ async function queueTodoAsItem(questId: string, todoId: string, instance = 'pane
 
 /**
  * Queue todo `id` of `quest` as a TODO item (a group todo as a GROUP item) with the todo panel's flow — quest, run,
- * session, the queue-place switch's position — for a caller outside the panel (attnqueue1: the Needs-attention
- * action): the todo's quest preselected (no "Last" entry), `defaultRun` preselected in it. Answers where it went, or
+ * session, the queue-place switch's position (or `position`, an entry action's) — for a caller outside the panel (attnqueue1, qaactions1: the Q&A editor's
+ * entry actions): the todo's quest preselected (no "Last" entry), `defaultRun` preselected in it. Answers where it went, or
  * `cancelled` when a picker was dismissed or a warning cancelled (nothing queued), or the error.
  */
-export async function queueTodoWithFlow(quest: string, id: string, defaultRun?: string): Promise<TodoQueueOutcome> {
-    return queueTodoAsItem(quest, id, 'needs-attention', undefined, undefined, { preselectDefault: true, ...(defaultRun ? { defaultRun } : {}) });
+export async function queueTodoWithFlow(quest: string, id: string, defaultRun?: string, position?: TodoQueuePosition): Promise<TodoQueueOutcome> {
+    return queueTodoAsItem(quest, id, 'needs-attention', undefined, undefined, { preselectDefault: true, ...(defaultRun ? { defaultRun } : {}), ...(position ? { position } : {}) });
 }
 
 /** A queue outcome in words, `where` it went (queueTargetSentence). */

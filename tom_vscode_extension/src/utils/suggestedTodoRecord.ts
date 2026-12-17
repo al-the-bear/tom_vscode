@@ -10,6 +10,7 @@
  * Pure (no vscode, no file access).
  */
 
+import { parseEntryActions, type EntryAction } from './entryActions';
 import { toTodoDate } from './todoDates';
 
 /** What the suggestion store and the todo reader own: never part of the todo created from a suggestion. */
@@ -22,13 +23,26 @@ const DATE_FIELDS = ['due', 'completed_date'] as const;
 export const SUGGESTION_REASON_LINE = /^\[suggestion\] ?(.*)$/;
 export const SUGGESTION_DISMISSED_LINE = /^\[dismissed (\S+)\] ?(.*)$/;
 export const SUGGESTION_ADDED_LINE = /^\[added as (\S+) (\S+)\]$/;
+/** The suggestion's buttons in the Q&A editor (qaactions1): the actions as JSON, one line. */
+export const SUGGESTION_ACTIONS_LINE = /^\[suggestion-actions\] (\[.*\])$/;
+
+/** The note line that stores a suggestion's actions. */
+export function suggestionActionsLine(actions: readonly EntryAction[]): string {
+    return `[suggestion-actions] ${JSON.stringify(actions)}`;
+}
 
 /** A record's notes without the store's own lines, and those lines read. */
-export function splitSuggestionNotes(notes: unknown): { notes?: string; reason?: string; dismissedReason?: string; addedAs?: string } {
+export function splitSuggestionNotes(notes: unknown): { notes?: string; reason?: string; dismissedReason?: string; addedAs?: string; actions?: EntryAction[] } {
     if (typeof notes !== 'string') { return {}; }
     const keep: string[] = [];
-    const out: { notes?: string; reason?: string; dismissedReason?: string; addedAs?: string } = {};
+    const out: { notes?: string; reason?: string; dismissedReason?: string; addedAs?: string; actions?: EntryAction[] } = {};
     for (const line of notes.split('\n')) {
+        const act = SUGGESTION_ACTIONS_LINE.exec(line);
+        if (act) {
+            // A line that no longer reads as actions is dropped with the store's other lines: never part of the todo.
+            try { const parsed = parseEntryActions(JSON.parse(act[1])); if ('actions' in parsed && parsed.actions.length) { out.actions = parsed.actions; } } catch { /* not JSON */ }
+            continue;
+        }
         const r = SUGGESTION_REASON_LINE.exec(line);
         if (r) { out.reason = r[1]; continue; }
         const d = SUGGESTION_DISMISSED_LINE.exec(line);

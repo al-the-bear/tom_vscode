@@ -7,50 +7,26 @@
  * someone waits on it — is a question of the Questions tab instead ({@link attentionWaitAsks}, needattn4), answered
  * with the same actions and Dismiss.
  *
- * A click runs the action here and records it in `answers/<id>.json` (a waiting script or call reads it):
- * - `answer` — only recorded: the item's own script acts on it;
- * - `run` — its command runs in a new terminal of this window (`cwd`, `shell`);
- * - `copy` — its command goes to the clipboard;
- * - `queueTodo` — the todo `<quest>/<id>` is queued as a TODO item (a group todo as a GROUP item) where the user picks,
- *   with the todo panel's flow (attnqueue1, questTodoPanel-handler.ts `queueTodoWithFlow`): quest, run, session, the
- *   queue-place switch's position; the todo's quest preselected, the item's source run preselected in it; cancelled,
- *   nothing is queued or recorded and the item stays open;
- * - `sendPrompt` — the prompt is queued where the user picks (needattn2): the run and session of the action's quest
- *   (default the item's source, else this window's quest), the action's run — else the source's, else `default` —
- *   preselected; cancelled, nothing is queued or recorded.
+ * A click runs the action with the Q&A editor's entry actions (handlers/entryActionRunner.ts, qaactions1: every kind of
+ * utils/entryActions.ts — Add todo, File into group, Queue todo, Send prompt, Send to quest master, an answer, Run,
+ * Copy; the item's source quest and run are the defaults the pickers preselect) and records it in `answers/<id>.json`
+ * (a waiting script or call reads it); an `answer` is only recorded: the item's own script acts on it. A dismissed
+ * picker queues and records nothing; the item stays open.
  * A `notify` item is closed by its click; a `wait` item stays (answered) until the script or call waiting for it closes
  * it, or the user dismisses it. **Dismiss** records `dismiss` and closes the item.
  */
 
-import * as os from 'os';
-
 import {
     closeAttentionItem, isNewAttention, listAttentionItems, listWaitingAttentionItems, markAttentionSeen, readAttentionEntry, readAttentionSeen, writeAttentionAnswer,
-    type AttentionAction, type AttentionEntry,
+    type AttentionEntry, type AttentionItem,
 } from '../services/attentionStore';
+import { builtInEntryActions, entryActionView, type EntryAction } from '../utils/entryActions';
 import { renderQuestLogMarkdown } from '../utils/questLogMarkdown';
-import type { PromptTarget, RunSessionChoice } from './queueTargetPicker';
 import type { QaLiveAsk } from '../utils/qaView';
+import { entryActionPorts, performEntryAction, setEntryActionPorts, type EntryActionPorts } from './entryActionRunner';
 
-/** What the actions do in the window: the terminal, the clipboard, the queues; who clicked. */
-export interface AttentionActionTarget {
-    runInTerminal(action: AttentionAction): void;
-    copy(text: string): Promise<void>;
-    /**
-     * Ask where a prompt goes (sendwhere1): Send to default — `quest` and `run` — or the quest, run and session picked;
-     * the choice's `quest` unset: the default. Undefined when the user cancels.
-     */
-    where(quest: string, run: string, title: string): Promise<PromptTarget | undefined>;
-    queuePrompt(quest: string, choice: RunSessionChoice, text: string): Promise<{ ok: true; where: string } | { ok: false; error: string }>;
-    /**
-     * Queue todo `id` of `quest` where the user picks (attnqueue1): its quest preselected, `run` preselected in it.
-     * `cancelled` when the user dismissed a picker.
-     */
-    queueTodo(quest: string, id: string, run?: string): Promise<{ ok: true; where: string } | { ok: false; error: string } | { cancelled: true }>;
-    who(): { window: string; host: string };
-    /** The window's quest (`sendPrompt` without one of its own and from no quest). */
-    windowQuest(): string | undefined;
-}
+/** What the actions do in the window: the Q&A editor's entry-action ports (handlers/entryActionRunner.ts). */
+export type AttentionActionTarget = EntryActionPorts;
 
 /** A row of the tab. */
 export interface AttentionRow {
@@ -65,15 +41,9 @@ export interface AttentionRow {
     isNew: boolean;
 }
 
-/** What an action does, for its button's tooltip. */
-function actionDetail(a: AttentionAction): string | undefined {
-    switch (a.kind) {
-        case 'run': return `Runs in a terminal of this window${a.cwd ? ` in ${a.cwd}` : ''}: ${a.command}`;
-        case 'copy': return `Copies to the clipboard: ${a.command}`;
-        case 'queueTodo': return `Queues the todo ${a.todo}`;
-        case 'sendPrompt': return `Queues the prompt${a.quest ? ` into ${a.quest}${a.run ? ` / ${a.run}` : ''}` : ''}: ${a.prompt}`;
-        default: return undefined;
-    }
+/** The editor's own actions on item `i` (qaactions1): Send to quest master of its source quest. */
+function builtInAttentionActions(i: AttentionItem): EntryAction[] {
+    return builtInEntryActions({ entry: 'attention', ...(i.source.quest ? { quest: i.source.quest } : {}), title: i.title, text: i.text });
 }
 
 function rowOf(e: AttentionEntry, seen: string | undefined): AttentionRow {
@@ -84,7 +54,7 @@ function rowOf(e: AttentionEntry, seen: string | undefined): AttentionRow {
     return {
         id: i.id, title: i.title, textHtml: i.text ? renderQuestLogMarkdown(i.text) : '', mode: i.mode, created: i.created,
         source: { ...i.source },
-        actions: i.actions.map((a) => ({ id: a.id, label: a.label, kind: a.kind, ...(actionDetail(a) ? { detail: actionDetail(a) } : {}) })),
+        actions: [...i.actions, ...builtInAttentionActions(i)].map(entryActionView),
         ...(answered ? { answered } : {}),
         isNew: isNewAttention(i, seen),
     };
@@ -123,7 +93,7 @@ export function attentionWaitAsks(windowId: string, knownQuests: readonly string
         createdAt: Date.parse(i.created) || 0,
         data: {
             title: i.title, created: i.created, textHtml: i.text ? renderQuestLogMarkdown(i.text) : '', source: { ...i.source },
-            actions: i.actions.map((a) => ({ id: a.id, label: a.label, kind: a.kind, ...(actionDetail(a) ? { detail: actionDetail(a) } : {}) })),
+            actions: [...i.actions, ...builtInAttentionActions(i)].map(entryActionView),
         },
     }));
 }
@@ -134,49 +104,6 @@ export function markAttentionRowsShown(rows: readonly AttentionRow[]): void {
     if (newest) { markAttentionSeen(newest); }
 }
 
-/** The live target: VS Code's terminal and clipboard, this window's queue or the other quest's inbox. */
-export function liveAttentionActionTarget(windowId: () => string): AttentionActionTarget {
-    const vscode = require('vscode') as typeof import('vscode');
-    return {
-        runInTerminal: (action) => {
-            const terminal = vscode.window.createTerminal({
-                name: `Needs attention: ${action.label}`,
-                ...(action.cwd ? { cwd: action.cwd } : {}),
-                ...(action.shell ? { shellPath: action.shell } : {}),
-            });
-            terminal.show();
-            terminal.sendText(action.command ?? '');
-        },
-        copy: async (text) => { await vscode.env.clipboard.writeText(text); },
-        where: (quest, run, title) => {
-            const { pickPromptTarget } = require('./queueTargetPicker') as typeof import('./queueTargetPicker');
-            return pickPromptTarget({ quest, run }, title);
-        },
-        queuePrompt: (quest, choice, text) => {
-            const { queuePromptInQuest } = require('./queueTargetPicker') as typeof import('./queueTargetPicker');
-            return queuePromptInQuest(quest, choice, text);
-        },
-        queueTodo: async (quest, id, run) => {
-            const panel = require('./questTodoPanel-handler') as typeof import('./questTodoPanel-handler');
-            const r = await panel.queueTodoWithFlow(quest, id, run);
-            if ('cancelled' in r) { return { cancelled: true }; }
-            if ('error' in r) { return { ok: false, error: r.error }; }
-            return { ok: true, where: `${panel.todoQueueOutcomeWhere(r.queued)}${r.held ? ` (held in error: ${r.held})` : ''}` };
-        },
-        who: () => ({ window: windowId(), host: os.hostname() }),
-        windowQuest: () => {
-            const q = workspaceQuest();
-            return q && q !== 'default' ? q : undefined;
-        },
-    };
-}
-
-/** The window's quest (workspace file name), loaded on use. */
-function workspaceQuest(): string {
-    const paths = require('../utils/workspacePaths') as typeof import('../utils/workspacePaths');
-    return paths.WsPaths.getWorkspaceQuestId();
-}
-
 /** The quests of the workspace (`_ai/quests/`), loaded on use. */
 function workspaceQuests(): string[] {
     try {
@@ -185,57 +112,28 @@ function workspaceQuests(): string[] {
     } catch { return []; }
 }
 
-let target: AttentionActionTarget | undefined;
-
-/** Replace what the actions do (tests); undefined restores the live target. */
+/** Replace what the actions do (tests); undefined restores the live ports. */
 export function setAttentionActionTarget(t: AttentionActionTarget | undefined): void {
-    target = t;
-}
-
-function currentTarget(windowId: () => string): AttentionActionTarget {
-    return target ?? liveAttentionActionTarget(windowId);
+    setEntryActionPorts(t);
 }
 
 /** Run action `actionId` of item `id` and record it; answers what happened, for a message. */
 export async function performAttentionAction(id: string, actionId: string, windowId: () => string): Promise<{ ok: boolean; message: string; cancelled?: true }> {
     const entry = readAttentionEntry(id);
     if (!entry || entry.closed) { return { ok: false, message: 'This item is no longer open.' }; }
+    const t = entryActionPorts(windowId);
+    const ctx = { quest: entry.item.source.quest, run: entry.item.source.run };
+    // The editor's own actions (Send to quest master) act on the item without answering it.
+    const own = builtInAttentionActions(entry.item).find((a) => a.id === actionId);
+    if (own) {
+        const done = await performEntryAction(own, ctx, t);
+        return done.ok ? { ok: true, message: done.message } : { ok: false, message: done.message, ...(done.cancelled ? { cancelled: true as const } : {}) };
+    }
     const action = entry.item.actions.find((a) => a.id === actionId);
     if (!action) { return { ok: false, message: `This item has no action ${actionId}.` }; }
-    const t = currentTarget(windowId);
-    let message: string;
-    switch (action.kind) {
-        case 'run':
-            t.runInTerminal(action);
-            message = `Running in a terminal: ${action.command}`;
-            break;
-        case 'copy':
-            await t.copy(action.command ?? '');
-            message = `Copied: ${action.command}`;
-            break;
-        case 'queueTodo': {
-            const [quest, todo] = (action.todo ?? '').split('/');
-            // The item's source run is preselected when the item comes from the todo's quest.
-            const run = entry.item.source.quest === quest ? entry.item.source.run : undefined;
-            const r = await t.queueTodo(quest, todo, run);
-            if ('cancelled' in r) { return { ok: false, cancelled: true, message: 'Not queued: no target picked.' }; }
-            if (!r.ok) { return { ok: false, message: `The todo ${action.todo} was not queued: ${r.error}` }; }
-            message = `Todo ${action.todo} queued: ${r.where}.`;
-            break;
-        }
-        case 'sendPrompt': {
-            const quest = action.quest ?? entry.item.source.quest ?? t.windowQuest() ?? '';
-            const run = action.run ?? entry.item.source.run ?? 'default';
-            const choice = await t.where(quest, run, `Send prompt: ${action.label}`);
-            if (!choice) { return { ok: false, cancelled: true, message: 'Not sent: no target picked.' }; }
-            const r = await t.queuePrompt(choice.quest ?? quest, choice, action.prompt ?? '');
-            if (!r.ok) { return { ok: false, message: `The prompt was not queued: ${r.error}` }; }
-            message = `Prompt queued: ${r.where}.`;
-            break;
-        }
-        default:
-            message = `Answered: ${action.label}.`;
-    }
+    const done = await performEntryAction(action, ctx, t);
+    if (!done.ok) { return { ok: false, message: done.message, ...(done.cancelled ? { cancelled: true as const } : {}) }; }
+    const message = done.message;
     writeAttentionAnswer(id, action.id, t.who());
     // A notify item is done with its click; a waiting script or call closes its own item once it read the answer.
     if (entry.item.mode === 'notify') { closeAttentionItem(id); }
@@ -246,7 +144,7 @@ export async function performAttentionAction(id: string, actionId: string, windo
 export function dismissAttentionItem(id: string, windowId: () => string): { ok: boolean; message?: string } {
     const entry = readAttentionEntry(id);
     if (!entry || entry.closed) { return { ok: false, message: 'This item is no longer open.' }; }
-    writeAttentionAnswer(id, 'dismiss', currentTarget(windowId).who());
+    writeAttentionAnswer(id, 'dismiss', entryActionPorts(windowId).who());
     closeAttentionItem(id);
     return { ok: true };
 }

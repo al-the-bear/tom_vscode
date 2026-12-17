@@ -21,6 +21,7 @@ import * as os from 'os';
 import * as path from 'path';
 
 import { writeFileAtomic } from '../utils/atomicWrite';
+import { ENTRY_ACTION_KINDS, parseEntryAction, type EntryAction, type EntryActionKind } from '../utils/entryActions';
 
 /** The format version of an item file. */
 export const ATTENTION_VERSION = 1;
@@ -28,29 +29,13 @@ export const ATTENTION_VERSION = 1;
 export const ATTENTION_MAX_AGE_DAYS = 30;
 
 export type AttentionMode = 'notify' | 'wait';
-export type AttentionActionKind = 'answer' | 'run' | 'copy' | 'queueTodo' | 'sendPrompt';
-export const ATTENTION_ACTION_KINDS: readonly AttentionActionKind[] = ['answer', 'run', 'copy', 'queueTodo', 'sendPrompt'];
+/** The actions an item's buttons run: the Q&A editor's one action set (utils/entryActions.ts, qaactions1). */
+export type AttentionActionKind = EntryActionKind;
+export const ATTENTION_ACTION_KINDS: readonly AttentionActionKind[] = ENTRY_ACTION_KINDS;
 export const ATTENTION_MODES: readonly AttentionMode[] = ['notify', 'wait'];
 
 /** A button of an item. */
-export interface AttentionAction {
-    id: string;
-    label: string;
-    kind: AttentionActionKind;
-    /** `run` / `copy`: the command line. */
-    command?: string;
-    /** `run`: the folder it runs in. */
-    cwd?: string;
-    /** `run`: the shell the terminal starts (default the user's). */
-    shell?: string;
-    /** `queueTodo`: `<quest>/<todo id>`. */
-    todo?: string;
-    /** `sendPrompt`: the prompt. */
-    prompt?: string;
-    /** `sendPrompt`: the quest and run it is queued in (default the item's source, else the window's quest and `default`). */
-    quest?: string;
-    run?: string;
-}
+export type AttentionAction = EntryAction;
 
 /** Where an item comes from. */
 export interface AttentionSource {
@@ -124,23 +109,7 @@ const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim
 
 /** Why `raw` is not a valid action, or the action. */
 export function parseAttentionAction(raw: unknown): { action: AttentionAction } | { error: string } {
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) { return { error: 'an action is an object {id, label, kind, ...}' }; }
-    const r = raw as Record<string, unknown>;
-    const id = str(r.id);
-    const label = str(r.label);
-    const kind = r.kind as AttentionActionKind;
-    if (!id || !ID.test(id) || id === 'dismiss') { return { error: `action id ${JSON.stringify(r.id)}: letters, digits, '.', '_', '-' (not 'dismiss')` }; }
-    if (!label) { return { error: `action ${id}: \`label\` is required` }; }
-    if (!ATTENTION_ACTION_KINDS.includes(kind)) { return { error: `action ${id}: \`kind\` is one of ${ATTENTION_ACTION_KINDS.join(', ')}` }; }
-    if ((kind === 'run' || kind === 'copy') && !str(r.command)) { return { error: `action ${id}: a ${kind} action needs \`command\`` }; }
-    if (kind === 'queueTodo' && !/^[^/\s]+\/[^/\s]+$/.test(String(r.todo ?? ''))) { return { error: `action ${id}: a queueTodo action needs \`todo\` as <quest>/<todo id>` }; }
-    if (kind === 'sendPrompt' && !str(r.prompt)) { return { error: `action ${id}: a sendPrompt action needs \`prompt\`` }; }
-    const action: AttentionAction = { id, label, kind };
-    for (const key of ['command', 'cwd', 'shell', 'todo', 'prompt', 'quest', 'run'] as const) {
-        const v = str(r[key]);
-        if (v !== undefined) { action[key] = v; }
-    }
-    return { action };
+    return parseEntryAction(raw);
 }
 
 /** Why `raw` is not a valid item, or the item. Unknown keys are kept out (a newer writer's are ignored). */

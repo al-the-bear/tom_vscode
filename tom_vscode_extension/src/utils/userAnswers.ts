@@ -25,6 +25,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { writeFileAtomic } from './atomicWrite';
 import { realPathOf } from './pathCompare';
+import type { EntryAction } from './entryActions';
 
 /** Past this many stored answers the user is offered to delete old ones. */
 export const ANSWERS_WARN_LIMIT = 500;
@@ -69,6 +70,8 @@ export interface UserAnswer {
     read: boolean;
     /** The answering agent's context, written as `filed_by` of a todo added from this answer. */
     filedBy?: Record<string, string>;
+    /** Buttons on the answer in the Q&A editor (qaactions1). */
+    actions?: EntryAction[];
 }
 
 /** The store's folder for the `_ai` folder `aiRoot` under `globalStorage`. */

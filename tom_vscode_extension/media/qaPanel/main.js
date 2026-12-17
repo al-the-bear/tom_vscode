@@ -269,7 +269,7 @@
             // Open now: its card (answered right here, or shown where it waits).
             var where = a.live.mine || !a.live.frontWindow ? esc(a.live.where)
                 : '<a href="#" class="other-window" data-front-window="' + esc(a.live.frontWindow) + '" title="' + esc('Bring the window of quest ' + (a.live.quest || '?') + ' to the front') + '">' + esc(a.live.where) + '</a>';
-            return html + '<div class="live-where">Open in ' + where + '.</div><div class="live-card"></div>';
+            return html + '<div class="live-where">Open in ' + where + '.</div><div class="live-card"></div>' + renderEntryActions('questions', a.key, a.actions);
         }
         (a.questions || []).forEach(function (q, i) {
             html += '<div class="question"><b>' + (i + 1) + '.</b> ' + esc(q) + '</div>';
@@ -287,7 +287,7 @@
         } else {
             html += '<h2 class="section">Answer</h2><div class="muted open">Not answered (its window went away).</div>';
         }
-        return html;
+        return html + renderEntryActions('questions', a.key, a.actions);
     }
 
     function renderAnswerGiven(a) {
@@ -295,7 +295,7 @@
             + (a.question ? '<div class="question">' + esc(a.question) + '</div>' : '')
             // Rendered by the host (renderQuestLogMarkdown): escaped Markdown, no script.
             + '<div class="answer">' + a.answerHtml + '</div>'
-            + renderBlocks(a) + renderAnswerActions(a);
+            + renderBlocks(a) + renderAnswerActions(a) + renderEntryActions('questions', a.key, a.actions);
         if (a.todos && a.todos.length) {
             html += '<h2 class="section">Suggested todos</h2>' + a.todos.map(function (t, i) {
                 var key = a.id + '|' + i;
@@ -370,7 +370,8 @@
         if (!a) { detail.innerHTML = '<div class="empty">Select an entry.</div>'; return; }
         if (a.kind === 'answerGiven') { detail.innerHTML = renderAnswerGiven(a); return; }
         if (a.kind === 'decision') {
-            detail.innerHTML = '<h1 class="title">' + esc(a.title) + '</h1>' + metaLine(a) + '<div class="answer">' + a.detailsHtml + '</div>';
+            detail.innerHTML = '<h1 class="title">' + esc(a.title) + '</h1>' + metaLine(a) + '<div class="answer">' + a.detailsHtml + '</div>'
+                + renderEntryActions('questions', a.key, a.actions);
             return;
         }
         detail.innerHTML = renderQuestion(a);
@@ -437,7 +438,7 @@
                     + '<button class="btn" data-release="' + esc(t.key) + '"' + ref + ' title="Take the todo out of decision-needed: ' + (t.isGroup ? 'group' : 'not-started') + '. It leaves this list.">Reset todo / Answer done</button>'
                     + '<button class="btn secondary" data-skip="' + esc(t.key) + '"' + ref + ' title="Leave the todo as it is and take it off this list; it is back here when the queue stops at it.">Skip</button>'
                     + '<button class="btn secondary" data-delete-todo="' + esc(t.key) + '"' + ref + ' title="Delete the todo (asks first; it moves to the -deleted file, from where it can be restored).">Delete todo</button>'
-                    + '</div></div>';
+                    + '</div>' + renderEntryActions('decisions', t.key, t.actions) + '</div>';
             }
             return html + '</section>';
         }).join(''));
@@ -481,12 +482,27 @@
                     : '<button class="btn" data-sug-add="' + esc(r.key) + '" title="Pick its id and where it goes (as it is, an id group, a group todo, a new group todo, a new prefix), then file it">Add todo</button>')
                 + (r.source === 'suggestion' ? '<button class="btn secondary" data-sug-dismiss="' + esc(r.key) + '" title="Decline it (asks an optional reason); it moves to the quest\'s todos-suggested-deleted file">Dismiss</button>' : '')
                 + (o.todo ? '<button class="btn secondary" data-sug-origin="' + esc(r.key) + '" data-quest="' + esc(o.quest) + '" data-todo="' + esc(o.todo) + '" title="The todo it was suggested from, in the TODO panel">Open origin</button>' : '')
-                + '</div></section>';
+                + '</div>' + renderEntryActions('suggested', r.key, r.actions) + '</section>';
         }).join('');
     }
 
-    /** The codicon of an action's kind. */
-    var ATT_ICON = { answer: 'reply', run: 'terminal', copy: 'copy', queueTodo: 'list-ordered', sendPrompt: 'send' };
+    /** The codicon of an action's kind (the one action set of every entry, qaactions1). */
+    var ATT_ICON = {
+        answer: 'reply', run: 'terminal', copy: 'copy', queueTodo: 'list-ordered', sendPrompt: 'send',
+        sendToQuestMaster: 'organization', suggestTodo: 'add', fileIntoGroup: 'folder-library',
+    };
+
+    /**
+     * An entry's actions (qaactions1): the agent's, then the editor's own, as one bar of buttons. A click posts
+     * `entryAction` with the tab the entry is on, its key and the action; the host asks the target where it queues.
+     */
+    function renderEntryActions(tab, key, actions) {
+        if (!actions || !actions.length) { return ''; }
+        return '<div class="entry-actions">' + actions.map(function (a) {
+            return '<button class="btn secondary" data-entry-action="' + esc(a.id) + '" data-entry-tab="' + esc(tab) + '" data-entry-key="' + esc(key) + '" data-kind="' + esc(a.kind) + '"'
+                + (a.detail ? ' title="' + esc(a.detail) + '"' : '') + '><span class="codicon codicon-' + (ATT_ICON[a.kind] || 'circle-filled') + '"></span> ' + esc(a.label) + '</button>';
+        }).join('') + '</div>';
+    }
 
     /**
      * The Needs attention tab: one section per open item, newest first — its title, where it comes from (host, quest,
@@ -643,6 +659,14 @@
         ev.preventDefault();
         ev.stopPropagation();
         vscode.postMessage({ type: 'bringToFront', windowId: front.getAttribute('data-front-window') || '' });
+    }, true);
+    // An entry action of any tab (qaactions1): the host runs it.
+    document.addEventListener('click', function (ev) {
+        var btn = ev.target && ev.target.closest ? ev.target.closest('button[data-entry-action]') : null;
+        if (!btn) { return; }
+        ev.preventDefault();
+        ev.stopPropagation();
+        vscode.postMessage({ type: 'entryAction', tab: btn.getAttribute('data-entry-tab'), key: btn.getAttribute('data-entry-key'), action: btn.getAttribute('data-entry-action') });
     }, true);
     list.addEventListener('click', function (ev) {
         var item = ev.target.closest('.item');

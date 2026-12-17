@@ -8,6 +8,7 @@
  */
 
 import type { SharedToolDefinition } from './shared-tool-registry';
+import { ENTRY_ACTIONS_SCHEMA, entryActionRecordProblems, parseEntryActions, type EntryAction } from '../utils/entryActions';
 import type { SuggestedTodoEntry, SuggestionState } from '../managers/suggestedTodoStore';
 import type { NotificationDraft } from '../services/notificationLog';
 
@@ -23,7 +24,7 @@ export interface SuggestedTodoPorts {
     recordProblem(quest: string, todo: Record<string, unknown>, filedBy: Record<string, string>, reason?: string): string | undefined;
     /** Who files it: the caller's `filed_by` (quest, run, session, todo, at). */
     filedBy(): Record<string, string>;
-    file(quest: string, todo: Record<string, unknown>, filedBy: Record<string, string>, reason?: string): { ok: true; entry: SuggestedTodoEntry } | { ok: false; error: string };
+    file(quest: string, todo: Record<string, unknown>, filedBy: Record<string, string>, reason?: string, actions?: readonly EntryAction[]): { ok: true; entry: SuggestedTodoEntry } | { ok: false; error: string };
     list(quests: readonly string[], state: SuggestionState | 'all'): SuggestedTodoEntry[];
     dismiss(quest: string, id: string, reason?: string): { ok: true } | { ok: false; error: string };
     /** A new suggestion: USER NOTIFICATIONS gets its row, the Q&A editor follows. */
@@ -34,6 +35,8 @@ export interface SuggestTodoInput {
     quest: string;
     todo: Record<string, unknown>;
     reason?: string;
+    /** Buttons on the suggestion in the Q&A editor (qaactions1, utils/entryActions.ts). */
+    actions?: unknown[];
 }
 
 export interface ListSuggestedTodosInput {
@@ -58,6 +61,7 @@ function view(e: SuggestedTodoEntry): Record<string, unknown> {
         ...(e.reason ? { reason: e.reason } : {}),
         ...(e.addedAs ? { addedAs: e.addedAs } : {}),
         ...(e.dismissedReason ? { dismissedReason: e.dismissedReason } : {}),
+        ...(e.actions?.length ? { actions: e.actions } : {}),
         file: e.file,
         todo: e.todo,
     };
@@ -91,7 +95,11 @@ export function suggestTodoImpl(ports: SuggestedTodoPorts, input: SuggestTodoInp
     const reason = typeof input.reason === 'string' ? input.reason : undefined;
     const problem = ports.recordProblem(quest, input.todo, filedBy, reason);
     if (problem) { return { ok: false, code: 'incompleteRecord', error: problem }; }
-    const filed = ports.file(quest, input.todo, filedBy, reason);
+    const actions = parseEntryActions(input.actions);
+    if ('error' in actions) { return { ok: false, code: 'invalidActions', error: `actions: ${actions.error}.` }; }
+    const actionProblems = entryActionRecordProblems(actions.actions, quest, (q, t) => ports.recordProblem(q, t, filedBy));
+    if (actionProblems.length) { return { ok: false, code: 'incompleteRecord', error: actionProblems.join('; '), problems: actionProblems }; }
+    const filed = ports.file(quest, input.todo, filedBy, reason, actions.actions);
     if (!filed.ok) { return { ok: false, code: 'refused', error: filed.error }; }
     try { ports.told(filed.entry); } catch { /* the suggestion stands; the notice is extra */ }
     return {
@@ -140,7 +148,7 @@ export function liveSuggestedTodoPorts(): SuggestedTodoPorts {
             return liveAddProblem(quest, asAdded);
         },
         filedBy: () => todos.currentTodoFiledBy() as unknown as Record<string, string>,
-        file: (quest, todo, filedBy, reason) => store.fileSuggestedTodo(quest, todo, filedBy, reason),
+        file: (quest, todo, filedBy, reason, actions) => store.fileSuggestedTodo(quest, todo, filedBy, reason, undefined, actions),
         list: (quests, state) => store.listSuggestedTodos(quests, state),
         dismiss: (quest, id, reason) => store.dismissSuggestedTodo(quest, id, reason),
         // The Q&A editor follows the quest folders it shows (a suggestion file is a `*.todo.yaml`): only the row is sent.
@@ -161,8 +169,9 @@ export const SUGGEST_TODO_TOOL: SharedToolDefinition<SuggestTodoInput> = {
         + 'on your own initiative**; tomAi_createQuestTodo files directly where the user asked for the todo, a process files todos, or an '
         + '`on_done` does. `todo` is the complete record as tomAi_createQuestTodo takes it and is checked the same way — as given and as Add todo '
         + 'will create it once stored, so an accepted suggestion can be added; its id against the schema\'s rule only (not reserved, chosen '
-        + 'again when it is added); `filed_by` is written from the call\'s context; `reason` why you suggest it. USER NOTIFICATIONS tells the user. '
-        + 'Refused: `noQuest`, `unknownQuest`, `incompleteRecord` (the create check\'s message), `refused` (an open suggestion with that id). '
+        + 'again when it is added); `filed_by` is written from the call\'s context; `reason` why you suggest it; `actions` more buttons on it (the '
+        + 'Q&A editor\'s one action set, e.g. `queueTodo`, `sendToQuestMaster`; tomAi_describeTool). USER NOTIFICATIONS tells the user. '
+        + 'Refused: `noQuest`, `unknownQuest`, `incompleteRecord` (the create check\'s message), `invalidActions`, `refused` (an open suggestion with that id). '
         + 'Answers `{ok, suggested, quest, id, file}`.',
     tags: ['todo', 'quest', 'tom-ai-chat'],
     readOnly: false,
@@ -173,6 +182,7 @@ export const SUGGEST_TODO_TOOL: SharedToolDefinition<SuggestTodoInput> = {
             quest: { type: 'string', description: 'The quest the todo is suggested for.' },
             todo: { type: 'object', description: 'The complete record as tomAi_createQuestTodo takes it (id, title, description, ...).' },
             reason: { type: 'string', description: 'Why you suggest it (shown to the user).' },
+            actions: ENTRY_ACTIONS_SCHEMA,
         },
     },
     execute: async (input) => JSON.stringify(suggestTodoImpl(liveSuggestedTodoPorts(), input)),

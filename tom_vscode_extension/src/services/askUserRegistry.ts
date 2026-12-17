@@ -44,6 +44,7 @@ import { registerAskCancel } from './askOwners';
 import { currentInteractionRun, currentQueueItemId, whileWaitingForUser } from './userWaits';
 import { layoutChoices, type AskChoice, type QuestionLayout } from '../utils/askChoices';
 import type { AskPrompt } from '../utils/askPrompts';
+import type { EntryAction } from '../utils/entryActions';
 
 /** The answer of a question whose prompt ended before the user answered. */
 export const ASK_OWNER_ENDED_NOTE = 'The prompt that asked this question has ended; the question was closed unanswered.';
@@ -77,6 +78,8 @@ export interface PendingAsk {
     prompts: AskPrompt[];
     /** The session the asking turn runs in, where a clicked prompt is queued; unset outside a session. */
     session?: string;
+    /** Buttons on the question in the Q&A editor (qaactions1, utils/entryActions.ts); unset when it has none. */
+    actions?: EntryAction[];
 }
 
 /** Parameters for {@link AskUserRegistry.begin}. */
@@ -89,6 +92,8 @@ export interface BeginAskParams {
     prompts?: AskPrompt[];
     /** The asking turn's session. */
     session?: string;
+    /** Buttons on the question in the Q&A editor, already checked (utils/entryActions.ts parseEntryActions). */
+    actions?: EntryAction[];
     /**
      * How long to wait before resolving with `fallbackPrompt`. Omitted, zero or
      * negative means **wait indefinitely** — no timer is armed at all.
@@ -231,6 +236,7 @@ export class AskUserRegistry {
             run,
             prompts: params.prompts?.slice() ?? [],
             ...(params.session ? { session: params.session } : {}),
+            ...(params.actions?.length ? { actions: params.actions.slice() } : {}),
         };
         return new Promise<string>((resolve) => {
             const timer = timeoutMs === undefined ? undefined : this.setTimer(timeoutMs, () => {

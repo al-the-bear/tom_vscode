@@ -19,6 +19,7 @@
  */
 
 import type { SharedToolDefinition } from './shared-tool-registry';
+import { ENTRY_ACTIONS_SCHEMA, entryActionRecordProblems, parseEntryActions } from '../utils/entryActions';
 import { markTodoAdded, newAnswerId, readAnswer, type SuggestedPrompt, type SuggestedTodo, type UserAnswer } from '../utils/userAnswers';
 
 export interface AnswerUserInput {
@@ -29,6 +30,8 @@ export interface AnswerUserInput {
     suggestedTodos?: Array<{ quest?: string; file?: string; todo?: Record<string, unknown> }>;
     /** The id of an earlier answer this one replaces (Give me more details): that answer leaves this machine's store. */
     replaces?: string;
+    /** Buttons on the answer in the Q&A editor (qaactions1, utils/entryActions.ts). */
+    actions?: unknown[];
 }
 
 /** Where a call runs, recorded with the answer. */
@@ -103,6 +106,9 @@ export async function answerUserImpl(deps: AnswerUserDeps, input: AnswerUserInpu
         if (input.replaces !== undefined && typeof input.replaces !== 'string') { return err('`replaces` must be the id of the answer it replaces.'); }
         const ctx = deps.context();
         const checked = checkSuggestions(deps, input, ctx.quest);
+        const actions = parseEntryActions(input.actions);
+        if ('error' in actions) { checked.problems.push(`actions: ${actions.error}.`); }
+        else { checked.problems.push(...entryActionRecordProblems(actions.actions, ctx.quest, (q, t, f) => deps.todoProblem(q, t, f)).map((p) => `${p}.`)); }
         if (checked.problems.length) {
             return err(`Nothing was stored: ${checked.problems.length === 1 ? 'a suggestion is' : `${checked.problems.length} suggestions are`} not complete. ${checked.problems.join(' ')}`, { problems: checked.problems });
         }
@@ -120,6 +126,7 @@ export async function answerUserImpl(deps: AnswerUserDeps, input: AnswerUserInpu
             answer,
             suggestedPrompts: checked.prompts,
             suggestedTodos: checked.todos,
+            ...('actions' in actions && actions.actions.length ? { actions: actions.actions } : {}),
             read: false,
             ...(ctx.filedBy && Object.keys(ctx.filedBy).length ? { filedBy: ctx.filedBy } : {}),
         };
@@ -137,6 +144,7 @@ export async function answerUserImpl(deps: AnswerUserDeps, input: AnswerUserInpu
             stored: true,
             suggestedPrompts: stored.suggestedPrompts.length,
             suggestedTodos: stored.suggestedTodos.length,
+            ...(stored.actions?.length ? { actions: stored.actions.length } : {}),
             ...(replaces ? { replaces, replaced: replaced === true } : {}),
             note: 'The user finds the answer in the Q&A editor (@T: Questions and Answers, Answers tab) and in USER NOTIFICATIONS. Nothing waits for it: go on with your work. Suggested todos are not created until the user adds them.',
         });
@@ -188,7 +196,8 @@ export const ANSWER_USER_DESCRIPTION =
     'stored); `quest` defaults to this window\'s. A suggested todo is NOT created until he adds it. Decisions go into `answer` as ' +
     'question blocks in the review syntax: `> **❓ <ID> — <topic>:** <question>`, options `> - (a) …` (recommended bold), ' +
     '`> **Answer (<who>):** (b) — why` for the one taken (`> **Answer:**` empty when open); the Q&A page shows their options as buttons, ' +
-    'with Send prompt and Give me more details. `replaces`: the id of your earlier answer this one replaces. To ask the user, use ' +
+    'with Send prompt and Give me more details. `actions`: more buttons (entry actions; tomAi_describeTool). `replaces`: the id of your ' +
+    'earlier answer this one replaces. To ask the user, use ' +
     'tomAi_askUser instead.';
 
 export const ANSWER_USER_TOOL: SharedToolDefinition<AnswerUserInput> = {
@@ -210,6 +219,7 @@ export const ANSWER_USER_TOOL: SharedToolDefinition<AnswerUserInput> = {
                 description: 'Prompts to continue with; the user queues one where he picks (run and session) or copies it — never queued by themselves.',
                 items: { type: 'object', required: ['text'], properties: { label: { type: 'string' }, text: { type: 'string' } } },
             },
+            actions: ENTRY_ACTIONS_SCHEMA,
             suggestedTodos: {
                 type: 'array',
                 description: 'Todos the user may add on a click: each `todo` the complete record as tomAi_createQuestTodo takes it.',

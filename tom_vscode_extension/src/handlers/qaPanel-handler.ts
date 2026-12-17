@@ -88,6 +88,9 @@ import { pickPromptTarget, queuePromptInQuest, type PromptTarget, type RunSessio
 import { attentionNewCount, attentionRows, attentionWaitAsks, dismissAttentionItem, markAttentionRowsShown, performAttentionAction } from './qaAttention';
 import { attentionAnswersDir, attentionClosedDir, attentionItemsDir } from '../services/attentionStore';
 import { watchAttentionStore } from '../services/attentionNotices';
+import { BUILT_IN_ACTION_PREFIX, entryActionView, type EntryActionSet } from '../utils/entryActions';
+import { answerSuggestionActionSet, decisionEntryActionSet, questionEntryActionSet, suggestionEntryActionSet } from '../utils/qaEntryActionSets';
+import { entryActionPorts, performEntryAction, type EntryActionOutcome } from './entryActionRunner';
 import { PromptQueueManager, resolveTemplateString } from '../managers/promptQueueManager';
 import {
     ANSWER_MORE_DETAILS_TEMPLATE_ID, ANSWER_TOOL_TEMPLATE_ID, answerPromptText, answerQuestionBlocks, normalisePicks,
@@ -234,6 +237,8 @@ export function questionDetail(e: QaQuestionEntry): Record<string, unknown> {
         ...(i.tool ? { tool: i.tool } : {}),
         ...(e.todo ? { todo: e.todo } : {}),
         ...(liveDetail(e) ?? {}),
+        // Its buttons (qaactions1): the agent's, then the editor's own.
+        actions: questionEntryActionSet(e).actions.map(entryActionView),
     };
     if (i.kind === 'answerGiven') {
         if (e.stored) { return { ...answerDetail(e.stored), ...base, stored: true }; }
@@ -274,6 +279,7 @@ function decisionTodoView(t: QaDecisionTodo, isNew: boolean): Record<string, unk
         editable: t.editable,
         time: t.time,
         isNew,
+        actions: decisionEntryActionSet(t).actions.map(entryActionView),
     };
 }
 
@@ -318,6 +324,7 @@ export function suggestedRows(quests: readonly string[], query = ''): Array<Reco
             key: `s|${e.quest}|${String(e.todo.id)}`, source: 'suggestion', quest: e.quest, id: String(e.todo.id),
             title: typeof e.todo.title === 'string' ? e.todo.title : '', descriptionHtml: descriptionHtml(e.todo), at: e.at ?? '',
             ...(origin ? { origin } : {}), ...(e.reason ? { reason: e.reason } : {}), ...(addProblem ? { addProblem } : {}),
+            actions: suggestionEntryActionSet(e).actions.map(entryActionView),
         });
     }
     const dir = answersDir();
@@ -330,6 +337,7 @@ export function suggestedRows(quests: readonly string[], query = ''): Array<Reco
                 key: `a|${a.id}|${index}`, source: 'answer', quest: t.quest, id: String(t.todo.id),
                 title: typeof t.todo.title === 'string' ? t.todo.title : '', descriptionHtml: descriptionHtml(t.todo), at: a.at,
                 origin, answerId: a.id, answerTitle: a.title, ...(addProblem ? { addProblem } : {}),
+                actions: (answerSuggestionActionSet(a, index)?.actions ?? []).map(entryActionView),
             });
         });
     }
@@ -904,6 +912,61 @@ export async function sendSuggestedPrompt(id: string, index: number): Promise<{ 
     return { ok: true, where: queued.where, line: sentLine(choice, new Date(), queued.itemId, queued.where), ...(queued.itemId ? { itemId: queued.itemId } : {}) };
 }
 
+/** An entry's action set and what follows a done click (qaactions1): the tab it is on and its key. */
+interface ResolvedEntry {
+    set: EntryActionSet;
+    /** The open ask an `answer` action answers (the entry's key). */
+    liveKey?: string;
+    /** A todo added by the editor's own File into group: the suggestion is marked added (the error when it could not be). */
+    added?: (todoId: string) => string | undefined;
+}
+
+function resolveEntry(entryTab: string, key: string): ResolvedEntry | undefined {
+    if (entryTab === 'decisions') {
+        const t = readDecisionTodos(listQuestIds()).find((d) => d.key === key);
+        return t ? { set: decisionEntryActionSet(t) } : undefined;
+    }
+    if (entryTab === 'suggested') {
+        const [kind, a, b] = key.split('|');
+        if (kind === 's') {
+            const e = listSuggestedTodos([a], 'open').find((x) => String(x.todo.id) === b);
+            return e ? { set: suggestionEntryActionSet(e), added: (todoId) => { const r = markSuggestionAdded(a, b, todoId); return r.ok ? undefined : r.error; } } : undefined;
+        }
+        const dir = answersDir();
+        const answer = kind === 'a' && dir ? readAnswer(dir, a) : undefined;
+        const set = answer ? answerSuggestionActionSet(answer, Number(b)) : undefined;
+        return set && dir ? { set, added: (todoId) => { markTodoAdded(dir, a, Number(b), todoId); return undefined; } } : undefined;
+    }
+    const entries = allQuestionEntries();
+    const e = entries.find((x) => x.key === key) ?? entries.find((x) => x.stored?.id === key);
+    return e ? { set: questionEntryActionSet(e), ...(e.live?.kind === 'question' ? { liveKey: e.key } : {}) } : undefined;
+}
+
+/**
+ * Run action `actionId` of entry `key` on tab `entryTab` (qaactions1: the Questions, Answers, Decisions and Suggested
+ * todos tabs; Needs attention runs through qaAttention.ts): handlers/entryActionRunner.ts with the entry's quest and run
+ * preselected. An `answer` answers the entry's open ask with its label; a todo filed by the editor's own File into
+ * group marks the suggestion added.
+ */
+export async function runQaEntryAction(entryTab: string, key: string, actionId: string): Promise<EntryActionOutcome> {
+    const resolved = resolveEntry(entryTab, key);
+    const action = resolved?.set.actions.find((a) => a.id === actionId);
+    if (!resolved || !action) { return { ok: false, message: 'This entry or its action is no longer listed.' }; }
+    const outcome = await performEntryAction(action, resolved.set.ctx, entryActionPorts(ownWindowId));
+    if (outcome.ok && outcome.answered) {
+        const live = resolved.liveKey ? liveEntry(resolved.liveKey)?.live : undefined;
+        if (!live) { return { ok: false, message: 'This question is no longer open: there is nothing to answer.' }; }
+        const r = answerLiveAsk(resolved.liveKey!, { type: 'submit', requestId: live.id, text: action.label });
+        return r.ok ? { ok: true, answered: true, message: `Answered: ${action.label}.` } : { ok: false, message: r.message };
+    }
+    if (outcome.ok && outcome.todoId && action.id.startsWith(BUILT_IN_ACTION_PREFIX) && resolved.added) {
+        let error: string | undefined;
+        try { error = resolved.added(outcome.todoId); } catch (e) { error = (e as Error).message; }
+        if (error) { return { ok: true, message: `${outcome.message} The suggestion was not marked added: ${error}` }; }
+    }
+    return outcome;
+}
+
 /** The open ask of entry `key`, when it is open now. */
 function liveEntry(key: string): QaQuestionEntry | undefined {
     // Any quest's: an ask of another quest's window is answered here whatever the filter shows (pefix8).
@@ -1144,6 +1207,12 @@ async function onMessage(msg: Record<string, unknown>): Promise<void> {
             case 'dismissSuggested': await dismissSuggestion(String(msg.key ?? '')); return;
             case 'attentionAction': {
                 const r = await performAttentionAction(String(msg.id ?? ''), String(msg.action ?? ''), ownWindowId);
+                if (r.ok) { void vscode.window.showInformationMessage(r.message); } else if (!r.cancelled) { void vscode.window.showWarningMessage(r.message); }
+                post();
+                return;
+            }
+            case 'entryAction': {
+                const r = await runQaEntryAction(String(msg.tab ?? ''), String(msg.key ?? ''), String(msg.action ?? ''));
                 if (r.ok) { void vscode.window.showInformationMessage(r.message); } else if (!r.cancelled) { void vscode.window.showWarningMessage(r.message); }
                 post();
                 return;

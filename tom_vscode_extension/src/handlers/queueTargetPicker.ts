@@ -18,7 +18,8 @@ import { DEFAULT_RUN } from '../utils/processRuns';
 import type { RunActivityEntry } from '../utils/runActivity';
 import { runQueueSession, runSessionName } from '../utils/runSessions';
 import {
-    busySessionsOfEntries, promptQuestPickItems, runPickItems, runSessionCandidates, sessionPickItems, type PromptTargetDefaults, type TodoPickItem, type TodoRunChoice,
+    busySessionsOfEntries, positionPickItems, promptQuestPickItems, runPickItems, runSessionCandidates, sessionPickItems, type PromptTargetDefaults, type TodoPickItem,
+    type TodoQueuePosition, type TodoRunChoice,
 } from '../utils/todoQueueTarget';
 import { WsPaths } from '../utils/workspacePaths';
 import { isAnthropicSendInFlight } from './sendToChatState.js';
@@ -202,6 +203,8 @@ export interface RunSessionChoice {
     session?: string;
     /** The session is new: made with this name when the item is sent. */
     newSession?: boolean;
+    /** Its place in the run's queue (qaactions1): the top, or next to send; unset: the end. */
+    position?: 'top' | 'next';
 }
 
 export interface PickRunAndSessionOptions {
@@ -245,12 +248,14 @@ export function parseRunSessionChoice(raw: unknown): PromptTarget | undefined {
         run: r.run,
         ...(typeof r.session === 'string' && r.session ? { session: r.session } : {}),
         ...(r.newSession === true ? { newSession: true } : {}),
+        ...(r.position === 'top' || r.position === 'next' ? { position: r.position } : {}),
     };
 }
 
 /** `run <run>, session <session>` (`run default session` when it has none), for a confirmation. */
 export function runSessionText(c: RunSessionChoice): string {
-    return `run ${c.run}, ${c.session ? `session ${c.session}${c.newSession ? ' (new)' : ''}` : 'its default session'}`;
+    const place = c.position === 'top' ? ', at the top of the queue' : c.position === 'next' ? ', next to send' : '';
+    return `run ${c.run}, ${c.session ? `session ${c.session}${c.newSession ? ' (new)' : ''}` : 'its default session'}${place}`;
 }
 
 /** Where a send-prompt button's prompt goes (sendwhere1): run and session, and the quest — unset: the button's own. */
@@ -258,26 +263,41 @@ export interface PromptTarget extends RunSessionChoice {
     quest?: string;
 }
 
+/** How {@link pickPromptTarget} asks (qaactions1). */
+export interface PickPromptTargetOptions {
+    /** Ask the queue place too, as the last step (the Q&A editor's entry actions). */
+    askPosition?: boolean;
+    /** The place preselected, and the place Send to default takes. Default `end`. */
+    position?: TodoQueuePosition;
+}
+
 /**
  * Ask where a send-prompt button's prompt goes (sendwhere1). 1/3 the quest: **Send to default** first and
  * preselected — Enter sends to `defaults` (quest, run, session) with no further step —, then the default quest, the
  * other quests with an open window, the workspace's quests without one (their inbox). 2/3 the run of the chosen quest (the
  * default's run preselected in the default quest, else the window's run or `default`), 3/3 its session (the default's
- * session, else **Run default** preselected) — {@link pickRunAndSession}. Undefined when the user cancels a step:
- * nothing is queued.
+ * session, else **Run default** preselected) — {@link pickRunAndSession}. With `askPosition` (qaactions1) a fourth step
+ * asks the queue place (end, top, next; `position` preselected); Send to default takes `position`. Undefined when the
+ * user cancels a step: nothing is queued.
  */
-export async function pickPromptTarget(defaults: PromptTargetDefaults, title: string): Promise<(PromptTarget & { quest: string }) | undefined> {
+export async function pickPromptTarget(defaults: PromptTargetDefaults, title: string, opts: PickPromptTargetOptions = {}): Promise<(PromptTarget & { quest: string }) | undefined> {
     const own = windowQuest();
     const d: PromptTargetDefaults = { ...defaults, quest: defaults.quest || own };
-    const q = await pick(promptQuestPickItems(workspaceQuestIds(), openWindowQuests(), own, d), `${title} — 1/3 quest`, 'Enter sends to the default; or pick the quest whose queue gets it');
+    const n = opts.askPosition ? 4 : 3;
+    const place = (p: TodoQueuePosition | undefined): { position?: 'top' | 'next' } => (p === 'top' || p === 'next' ? { position: p } : {});
+    const q = await pick(promptQuestPickItems(workspaceQuestIds(), openWindowQuests(), own, d), `${title} — 1/${n} quest`, 'Enter sends to the default; or pick the quest whose queue gets it');
     if (!q) { return undefined; }
     if ('useDefault' in q) {
-        return { quest: d.quest, run: d.run || DEFAULT_RUN, ...(d.session ? { session: d.session } : {}) };
+        return { quest: d.quest, run: d.run || DEFAULT_RUN, ...(d.session ? { session: d.session } : {}), ...place(opts.position) };
     }
     if (!q.quest) { return undefined; }
     const preselect = q.quest === d.quest ? { run: d.run || DEFAULT_RUN, ...(d.session ? { session: d.session } : {}) } : undefined;
-    const choice = await pickRunAndSession(q.quest, { title, steps: ['2/3', '3/3'], ...(preselect ? { preselect } : {}) });
-    return choice ? { quest: q.quest, ...choice } : undefined;
+    const choice = await pickRunAndSession(q.quest, { title, steps: [`2/${n}`, `3/${n}`], ...(preselect ? { preselect } : {}) });
+    if (!choice) { return undefined; }
+    if (!opts.askPosition) { return { quest: q.quest, ...choice }; }
+    const position = await pick(positionPickItems(opts.position), `${title} — 4/4 place in run ${choice.run}`, 'Where in the run\'s queue it goes');
+    if (!position) { return undefined; }
+    return { quest: q.quest, ...choice, ...place(position) };
 }
 
 /** How a prompt is queued in a quest; a test may stand in. */
@@ -293,13 +313,16 @@ const liveQueuePromptInQuest: PromptQueuer = async (quest, choice, text) => {
     const { run } = choice;
     if (!quest || quest === own) {
         const queue = require('../managers/promptQueueManager.js') as typeof import('../managers/promptQueueManager');
-        const item = await queue.PromptQueueManager.instance.enqueue({ originalText: text, run, ...(choice.session ? { session: choice.session } : {}) });
+        const manager = queue.PromptQueueManager.instance;
+        const opts = { originalText: text, run, ...(choice.session ? { session: choice.session } : {}) };
+        const item = choice.position === 'next' ? await manager.enqueueNext(opts) : choice.position === 'top' ? await manager.enqueueTop(opts) : await manager.enqueue(opts);
         return { ok: true, where: `queue item ${item.id} in ${runSessionText(choice)} of this window`, itemId: item.id };
     }
     const { sendItemToQuestImpl } = require('../tools/send-to-quest-tools.js') as typeof import('../tools/send-to-quest-tools');
     const { liveQuestSendAccess } = require('../tools/chat-enhancement-tools.js') as typeof import('../tools/chat-enhancement-tools');
     const answer = JSON.parse(await sendItemToQuestImpl(liveQuestSendAccess, {
         quest, text, run,
+        ...(choice.position ? { position: choice.position } : {}),
         ...(choice.session && !choice.newSession ? { session: choice.session } : {}),
         ...(choice.session && choice.newSession ? { newSession: { name: choice.session } } : {}),
     } as never)) as { ok?: boolean; error?: string; targetRunning?: boolean };

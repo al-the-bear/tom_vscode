@@ -59,15 +59,18 @@ A reader ignores keys it does not know, so a newer writer may add some. A file t
 
 ## Actions
 
-An action is `{id, label, kind, ...}`. Its `id` follows the same rule as an item id and is unique within the item. `dismiss` is reserved. `label` is the button's text.
+An action is `{id, label, kind, ...}`, the Q&A editor's one action set every kind of entry carries. Its `id` follows the same rule as an item id and is unique within the item. `dismiss` is reserved. `label` is the button's text. `position` (`end`, `top`, `next`) is the place in a run's queue preselected; for `queueTodo` without it the todo panels' queue-place switch decides.
 
 | `kind` | Fields | What the window does on a click |
 | --- | --- | --- |
 | `answer` | — | Nothing but the record: the item's own script acts on the answer. |
 | `run` | `command` (required), `cwd`, `shell` | Runs `command` in a new VS Code terminal of this machine, in `cwd`, with `shell` as the terminal's shell when given. |
 | `copy` | `command` (required) | Copies `command` to the clipboard. Use it for a command that needs `sudo` or another host: the user runs it where it belongs. |
-| `queueTodo` | `todo` (required, `<quest>/<todo id>`) | Queues the todo as a TODO item (a group todo as a GROUP item) where the user picks, as the todo panel's queue buttons ask: quest, run, session (the todo's quest preselected, the item's run in it when the item comes from that quest); this window's queue for its own quest, else the other quest's window inbox. Cancelled, nothing is queued or recorded and the item stays open. |
-| `sendPrompt` | `prompt` (required), `quest`, `run` | Asks the run and the session of `quest`, `run` preselected, and queues `prompt` there. The defaults are the item's `source.quest` and `source.run`, else the window's quest and `default`. Cancelled, nothing is queued or recorded. |
+| `queueTodo` | `todo` (required, `<quest>/<todo id>`), `position` | Queues the todo as a TODO item (a group todo as a GROUP item) where the user picks, as the todo panel's queue buttons ask: quest, run, session (the todo's quest preselected, the item's run in it when the item comes from that quest); this window's queue for its own quest, else the other quest's window inbox. Cancelled, nothing is queued or recorded and the item stays open. |
+| `sendPrompt` | `prompt` (required), `quest`, `run`, `position` | Asks where `prompt` goes — Send to default (`quest` and `run`) or the quest, run, session and place in the queue (`position` preselected: `end`, `top`, `next`) — and queues it there. The defaults are the item's `source.quest` and `source.run`, else the window's quest and `default`. Cancelled, nothing is queued or recorded. |
+| `sendToQuestMaster` | `prompt` (required), `quest`, `position` | As `sendPrompt`, the quest's `quest-master` run the default. |
+| `suggestTodo` | `record` (required: the complete todo record with its `id`), `quest`, `file` | Adds the todo with the Q&A editor's Add todo: its id, then where it goes. The quest defaults to the item's `source.quest`. Cancelled, nothing is written or recorded. |
+| `fileIntoGroup` | `record` (required), `quest`, `group` | The same, into the group todo `group`, else the group todo the user picks. |
 
 Every action that succeeds writes the answer, so a waiting program learns which action was taken. An action that fails — a queue that refuses — records nothing, and the item stays open. A `notify` item is then closed by the window. A `wait` item stays open, shown as answered, until the program that waits for it closes it.
 

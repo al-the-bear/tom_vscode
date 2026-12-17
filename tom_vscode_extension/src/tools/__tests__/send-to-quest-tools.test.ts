@@ -8,6 +8,7 @@
  *        the live heartbeats; the file goes to a running window's workspace, else the quest's own; a fresh new session (a
  *        name, no base)
  *   SQ-3 the tool is a write tool with the inputs the todo names (`todo` / `group`: TODO and GROUP items, vscimpb127)
+ *   SQ-10 the queue place: `position` end / top / next goes with the inbox item (qaactions1)
  *   SQ-4 runs (vscimpb71): `run` queues the item in that run of the target, `doneNotificationQuest` /
  *        `doneNotificationRun` say where its notification goes; an unknown run or quest is refused; the sender's run
  *        travels with it
@@ -113,7 +114,7 @@ describe('tomAi_sendItemToQuest', () => {
         assert.equal(SEND_ITEM_TO_QUEST_TOOL.readOnly, false, 'a write tool: the MCP read-only floor does not serve it');
         const props = Object.keys((SEND_ITEM_TO_QUEST_TOOL.inputSchema as { properties: object }).properties);
         assert.deepEqual(props.sort(), ['anthropicProfileId', 'confirm', 'control', 'doneNotificationPrompt', 'doneNotificationQuest', 'doneNotificationRun',
-            'group', 'guidelines', 'newSession', 'pauseAfter', 'process', 'quest', 'repeatCount', 'role', 'run', 'session', 'template', 'text', 'todo', 'todoIdPattern']);
+            'group', 'guidelines', 'newSession', 'pauseAfter', 'position', 'process', 'quest', 'repeatCount', 'role', 'run', 'session', 'template', 'text', 'todo', 'todoIdPattern']);
     });
 
     test('SQ-4: runs and the notification\'s target', async () => {
@@ -238,5 +239,30 @@ describe('control items to another quest (vscimpb187)', () => {
         const bad = parseInboxItem(text.replace('kind: silence', 'kind: reboot'));
         assert.equal(bad.ok, false);
         assert.match(bad.ok ? '' : bad.error, /its control item/);
+    });
+});
+
+describe('the queue place in the target quest (qaactions1)', () => {
+    test('SQ-10: `position` end / top / next goes with the inbox item; anything else is refused', async () => {
+        for (const position of ['top', 'next'] as const) {
+            const { access, delivered } = fakeAccess();
+            const r = await call(access, { quest: 'tom_uam', text: 'x', run: 'review', position });
+            assert.equal(r.ok, true);
+            assert.equal(delivered[0].item.position, position);
+            assert.equal(delivered[0].item.run, 'review');
+        }
+        const end = fakeAccess();
+        assert.equal((await call(end.access, { quest: 'tom_uam', text: 'x', position: 'end' })).ok, true);
+        assert.equal(end.delivered[0].item.position, undefined, 'end is the queue\'s default place');
+        const bad = fakeAccess();
+        const r = await call(bad.access, { quest: 'tom_uam', text: 'x', position: 'middle' });
+        assert.equal(r.code, 'invalidPosition');
+        assert.equal(bad.delivered.length, 0);
+        const schema = SEND_ITEM_TO_QUEST_TOOL.inputSchema as { properties: Record<string, { enum?: string[] }> };
+        assert.deepEqual(schema.properties.position.enum, ['end', 'top', 'next']);
+        // The inbox file keeps it.
+        const from = { quest: 'vscode_extension', windowId: 'me_1234', host: 'mbp', sentAt: '2026-12-17T10:00:00.000Z' };
+        const back = parseInboxItem(serializeInboxItem({ text: 'x', position: 'top', from }));
+        assert.ok(back.ok && back.item.position === 'top');
     });
 });

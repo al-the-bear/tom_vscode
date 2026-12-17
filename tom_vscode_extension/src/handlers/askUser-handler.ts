@@ -104,6 +104,8 @@ function openQuestion(pending: PendingAsk): void {
             choices: pending.choices,
             layout: pending.layout,
             prompts: pending.prompts ?? [],
+            // Its buttons in the Q&A editor beside the card (qaactions1).
+            ...(pending.actions?.length ? { actions: pending.actions } : {}),
             // Where its prompt buttons send by default (sendwhere1): the asking item's session, in its run.
             ...(askingSession(pending) ? { session: askingSession(pending) } : {}),
         },
