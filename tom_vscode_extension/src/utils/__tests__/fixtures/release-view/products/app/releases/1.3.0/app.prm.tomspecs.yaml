@@ -1,0 +1,13 @@
+version: 2
+document:
+  PRM D14ProductReleaseManagement:
+    REL release:
+      content:
+        product: |2-
+          app
+        version: |2-
+          1.3.0
+        kind: |2-
+          minor
+        status: |2-
+          released

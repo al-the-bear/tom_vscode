@@ -1,0 +1,58 @@
+todos:
+  - id: rel1_aa-app-150
+    title: Specification of `The App` 1.5.0
+    description: The release todo of app 1.5.0.
+    status: group
+    group_kind: release
+    release: app@1.5.0
+    product: app
+    comprised_of: [ph1_aa-phase3]
+    phases:
+      - [ph1_aa-phase3]
+    processes:
+      - process: tom_specs
+        run: rel-app-1_5_0
+        position:
+          process: tom_specs
+          phase: phase3
+          phaseIteration: 1
+          step: deepening
+          stepIteration: 2
+        variables:
+          release-version: 1.5.0
+          release-kind: minor
+        history:
+          - at: '2026-12-01T10:00:00+01:00'
+            position:
+              process: tom_specs
+              phase: phase2
+              phaseIteration: 1
+              step: gate2
+              stepIteration: 1
+          - at: '2026-12-05T10:00:00+01:00'
+            position:
+              process: tom_specs
+              phase: phase3
+              phaseIteration: 1
+              step: deepening
+              stepIteration: 2
+  - id: ph1_aa-phase3
+    title: Phase 3 of app 1.5.0
+    description: The release phase todo of phase 3.
+    status: group
+    group_kind: release_phase
+    release_phase: phase3
+    release: app@1.5.0
+    comprised_of: [m1_aa-member, core/c1_aa-core-work]
+  - id: m1_aa-member
+    title: Member of phase 3
+    description: Own work of phase 3.
+    status: in-progress
+  - id: relaway1_aa-away
+    title: Specification of `Away` 1.0.0
+    description: A release of a product whose folder is not on this machine.
+    status: group
+    group_kind: release
+    release: away@1.0.0
+    product: away
+    comprised_of: []

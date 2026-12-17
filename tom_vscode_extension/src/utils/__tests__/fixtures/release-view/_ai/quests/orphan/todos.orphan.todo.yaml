@@ -1,0 +1,9 @@
+todos:
+  - id: relghost1_aa-ghost
+    title: Ghost release
+    description: A release todo of a product no record lists.
+    status: group
+    group_kind: release
+    release: ghost@1.0.0
+    product: ghost
+    comprised_of: []

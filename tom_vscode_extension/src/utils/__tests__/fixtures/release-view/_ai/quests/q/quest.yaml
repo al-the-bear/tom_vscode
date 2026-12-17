@@ -1,0 +1,16 @@
+key: Q
+products:
+  - id: app
+    name: The App
+    folder: products/app
+    projects: [app_server, shared_lib]
+  - id: lib
+    name: The Library
+    folder: products/lib
+    projects: [shared_lib]
+  - id: away
+    name: Away
+    folder: products/away
+  - id: old
+    name: Old Layout
+    folder: products/old

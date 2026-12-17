@@ -1,0 +1,236 @@
+# TomSpecs document (*.tomspecs.yaml). Hierarchical format v2.
+version: 2
+document:
+  PRM D14ProductReleaseManagement:
+    content: |2-
+      Tom UAM 1.1.0, a minor release of line 1.x.
+    REL release:
+      content:
+        product: |2-
+          app
+        version: |2-
+          1.5.0
+        kind: |2-
+          minor
+        line: |2-
+          1.x
+        path: |2-
+          full
+        status: |2-
+          inWork
+        base: |2-
+          1.0.0
+        plannedStart: |2-
+          2027-02-01
+        plannedRelease: |2-
+          2027-04-30
+      TAKREL-TAKE-LST takenIn:
+        TAKREL-TAKE-1:
+          headline: |2-
+            Patch 1.0.1 taken in
+          content:
+            version: |2-
+              1.0.1
+            date: |2-
+              2027-02-20
+      REPREL-REPL-LST replays:
+        REPREL-REPL-1:
+          content:
+            version: |2-
+              1.0.2
+    CHI-ITEM-LST changeSet:
+      CHI-ITEM-1:
+        headline: |2-
+          Tenant export
+        content:
+          category: |2-
+            cFeature
+          source: |2-
+            stage
+          features: |2-
+            FPE-ITEM-1
+          requirements: |2-
+            FRE-REQU-1, SECRQ-REQU-1
+          stages: |2-
+            STAGE-STAG-2
+          status: |2-
+            specified
+          intendedEffect: |2-
+            A tenant administrator exports the tenant.
+      CHI-ITEM-2:
+        headline: |2-
+          Delegations expire in the tenant time zone
+        content:
+          category: |2-
+            fDefect
+          source: |2-
+            issue
+          requirements: |2-
+            FRE-REQU-2
+          status: |2-
+            realized
+        DEFDET defectDetail:
+          content:
+            rootCause: |2-
+              f3SpecificationImplicit
+            clarifications: |2-
+              FACRIT-CRIT-1
+            regressionTests: |2-
+              UAM-412-1, UAM-412-2
+            escapeNote: |2-
+              The requirement named no time zone; access reviews too.
+          EVIRUN-RUNS-LST evidence:
+            EVIRUN-RUNS-1:
+              content:
+                side: |2-
+                  base
+                commit: |2-
+                  4f2a9c1
+                result: |2-
+                  fail
+            EVIRUN-RUNS-2:
+              content:
+                side: |2-
+                  release
+                commit: |2-
+                  9b07e33
+                result: |2-
+                  pass
+          GAPCLO-GAPS-LST sameGapElsewhere:
+            GAPCLO-GAPS-1:
+              content:
+                place: |2-
+                  SBP/requirements/ORRQ-REQU-LST-1
+                closedBy: |2-
+                  CHI-ITEM-3
+      CHI-ITEM-3:
+        headline: |2-
+          Review deadlines in the tenant time zone
+        content:
+          category: |2-
+            dFix
+          source: |2-
+            team
+          requirements: |2-
+            ORRQ-REQU-1
+          status: |2-
+            taken
+      CHI-ITEM-4:
+        headline: |2-
+          Group sync for Forge
+        content:
+          category: |2-
+            aRequest
+          source: |2-
+            request
+          status: |2-
+            moved
+          statusReason: |2-
+            Its dependency is not agreed; moved to 1.2.0.
+      CHI-ITEM-5:
+        headline: |2-
+          Signed archives
+        content:
+          category: |2-
+            bInternal
+          source: |2-
+            team
+          requirements: |2-
+            TERQ-REQU-1
+          status: |2-
+            delivered
+      CHI-ITEM-6:
+        headline: |2-
+          Replayed lockout fix
+        content:
+          category: |2-
+            dFix
+          source: |2-
+            team
+          status: |2-
+            proposed
+          replaces: |2-
+            1.0.2:CHI-ITEM-1
+    PRV-PROV-LST providers:
+      PRV-PROV-1:
+        headline: |2-
+          Tom Core
+        content:
+          kind: |2-
+            internalTomSpecs
+          quest: |2-
+            tom_core
+          flow: |2-
+            candidate
+    SYNPOI-SYNC-LST synchronizationPoints:
+      SYNPOI-SYNC-1:
+        content:
+          partnerProduct: |2-
+            PRV-PROV-1
+          partnerRelease: |2-
+            2.3.0
+          position: |2-
+            beforePhase4
+          state: |2-
+            open
+        SYNPOI-SHAR-REF sharedSections:
+          refs: |2-
+            SHSEC-SHAR-1
+    DEPCH dependencyChanges:
+      content:
+        - id: DEP-1
+          title: Tenant export API in tom_core
+          description: The export endpoint the tenant export calls.
+          status: in-progress
+          due: 2027-03-15
+          item_types:
+            - dependency-change
+          spec:
+            provider: PRV-PROV-1
+            form: candidate
+            interface: SBP/EXTINT-ITEM-LST-1
+            neededBy:
+              changeItems:
+                - CHI-ITEM-1
+              features:
+                - FPE-ITEM-1
+              stages:
+                - STAGE-STAG-2
+              byContract: phase4
+            providerRelease: core@2.4.0
+            changeItems:
+              - app@1.5.0#CHI-ITEM-1
+            generated:
+              - todo: tom_core/cand_algs-tenant-export
+                flow: candidate@tom_core
+                status: completed
+    IMPSET impactSet:
+      content:
+        path: |2-
+          impact/impact_set.yaml
+    DLR deliveryRecord:
+      DELITE-ITEM-LST items:
+        DELITE-ITEM-1:
+          content:
+            changeItem: |2-
+              CHI-ITEM-5
+            delivered: true
+            released: true
+            acceptancePassed: true
+            dependenciesInProduction: true
+            enabledForUsers: true
+            documentationUpdated: true
+      SWOFEA-SWIT-LST switchedOff:
+        SWOFEA-SWIT-1:
+          content:
+            feature: |2-
+              FPE-ITEM-2
+            dependency: |2-
+              Billing: the invoice export interface
+      FEDLST-FEAT-LST featureStatus:
+        FEDLST-FEAT-1:
+          content:
+            feature: |2-
+              FPE-ITEM-1
+            status: |2-
+              InDevelopment

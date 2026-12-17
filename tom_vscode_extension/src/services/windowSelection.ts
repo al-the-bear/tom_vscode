@@ -7,6 +7,8 @@
  * - Selecting a release selects its product; selecting another product clears a release of another product.
  * - Read, the selection is checked against the quest records (`readQuestProducts`): a product removed or moved
  *   meanwhile reads as no selection, and its release with it.
+ * - A selection naming a product or release that is gone is cleared ({@link WindowSelection.clearGone}, on every change
+ *   of the release view's watcher, services/releaseViewWatcher.ts).
  * - Default: no release; the product is the window quest's product when that quest has exactly one, else none. A
  *   product cleared by hand stays cleared (the default does not come back).
  *
@@ -135,6 +137,28 @@ export class WindowSelection {
         if (!product) { return { ok: false, error: `Quest ${inQuest} has no product "${parsed.product}".` }; }
         await this.write({ product: product.ref, release: { product: product.product, quest: product.quest, version: parsed.version } });
         return { ok: true, selection: this.getSelection() };
+    }
+
+    /**
+     * Clear what names something gone (called on every change of the release view's watcher): a stored product no
+     * quest record lists any more goes back to the default, a stored release `releaseExists` denies is cleared.
+     * Answers whether anything was cleared.
+     */
+    async clearGone(releaseExists: (quest: string, product: string, version: string) => boolean): Promise<boolean> {
+        const stored = this.stored();
+        let next: StoredSelection = { ...stored };
+        let changed = false;
+        if (typeof stored.product === 'string' && !this.product(stored.product, false)) {
+            next = { release: null };
+            changed = true;
+        }
+        const r = next.release;
+        if (r && (!this.product(`${r.product}@${r.quest}`, false) || !releaseExists(r.quest, r.product, r.version))) {
+            next = { ...next, release: null };
+            changed = true;
+        }
+        if (changed) { await this.write(next); }
+        return changed;
     }
 
     private stored(): StoredSelection {

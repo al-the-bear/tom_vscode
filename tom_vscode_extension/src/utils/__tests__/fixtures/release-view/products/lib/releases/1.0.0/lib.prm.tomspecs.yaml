@@ -1,0 +1,13 @@
+version: 2
+document:
+  PRM D14ProductReleaseManagement:
+    REL release:
+      content:
+        product: |2-
+          lib
+        version: |2-
+          1.0.0
+        kind: |2-
+          initial
+        status: |2-
+          inWork

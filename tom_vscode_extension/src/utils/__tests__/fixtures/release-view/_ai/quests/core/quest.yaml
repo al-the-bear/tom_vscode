@@ -1,0 +1,5 @@
+key: CORE
+products:
+  - id: core
+    name: Core
+    folder: products/core

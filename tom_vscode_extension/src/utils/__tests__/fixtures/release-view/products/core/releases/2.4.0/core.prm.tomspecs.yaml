@@ -1,0 +1,15 @@
+version: 2
+document:
+  PRM D14ProductReleaseManagement:
+    REL release:
+      content:
+        product: |2-
+          core
+        version: |2-
+          2.4.0
+        kind: |2-
+          minor
+        status: |2-
+          planned
+        plannedRelease: |2-
+          2027-06-01

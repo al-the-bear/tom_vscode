@@ -1,0 +1,5 @@
+todos:
+  - id: c1_aa-core-work
+    title: Core work for app
+    description: Done in core for app 1.5.0.
+    status: not-started

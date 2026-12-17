@@ -1,0 +1,16 @@
+todos:
+  - id: cand_aa-app
+    title: Candidates of `app`
+    description: The candidates group of app.
+    status: group
+    group_kind: candidates
+    product: app
+    comprised_of: [cs_aa-app-170]
+  - id: cs_aa-app-170
+    title: Change set of app 1.7.0
+    description: The change set of the planned release 1.7.0.
+    status: group
+    group_kind: change_set
+    release: app@1.7.0
+    product: app
+    comprised_of: []

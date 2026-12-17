@@ -9,6 +9,7 @@
 import { setManualQueueConfirmer } from './services/manualQueueGuard';
 import { ensureStandardRunLanes } from './services/standardRunLanes';
 import { registerWindowSelection } from './handlers/windowSelection-handler';
+import { startReleaseViewWatcher } from './services/releaseViewWatcher';
 import { installTodoOnDone } from './handlers/todoOnDoneLive';
 import { registerLiveHostPorts } from './handlers/hostPortsLive';
 import { currentTodoFiledBy, setTodoFiledByContextProvider } from './managers/questTodoManager';
@@ -718,6 +719,9 @@ export async function activate(context: vscode.ExtensionContext) {
     ensureWindowStateRegistered(wsWindowId, getWorkspaceName(), WsPaths.getWorkspaceQuestId());
     // The window's selected product and release (01b_rcy2): window state, with tomAi.selectProduct / tomAi.selectRelease.
     registerWindowSelection(context);
+    // The release view's watcher (10_rcy2): one debounced change event for the release views; it clears a selection
+    // naming a product or release that is gone.
+    startReleaseViewWatcher(context);
     // The running build, compared with the installed one on every heartbeat:
     // a status-bar item asks for a reload when a newer build is installed.
     initBuildStatus(context);
