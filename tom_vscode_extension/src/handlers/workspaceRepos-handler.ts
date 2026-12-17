@@ -64,8 +64,10 @@ export class WorkspaceReposController {
         this.shown = true;
         this.facts = await this.deps.facts();
         this.fire();
-        await this.deps.state.fetch();
-        await this.deps.state.readAll();
+        // The fetch read what it fetched, and a failed fetch keeps its error until the repository is read again:
+        // only the repositories it left out (upstream ones) are read now.
+        const r = await this.deps.state.fetch();
+        await this.deps.state.readAll(new Set([...r.fetched, ...r.failed]));
         this.fire();
     }
 

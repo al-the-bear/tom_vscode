@@ -13,6 +13,10 @@
  *   WSR-4 a `.git` change re-reads that repository alone, after the debounce, once for several events; nothing before
  *         the first show
  *   WSR-5 the contributions: the view in @TOM WS, its commands and menus
+ *   WSR-6 (review R1-1) every read — `status`, `worktree list` — runs as `git --no-optional-locks …`: it never takes
+ *         `.git/index.lock`, so other sessions' commits never meet it
+ *   WSR-7 (review R1-2) the first show reads each repository once — the fetch reads what it fetched, then only the
+ *         ones it left out — and a failed first-open fetch keeps its error
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- repository paths as keys */
@@ -69,6 +73,7 @@ const STATUS: Record<string, string> = {
 
 function world() {
     const calls: string[] = [];
+    const argLists: string[][] = [];
     let failFetch = '';
     const repositories: ReposTreeRepository[] = [];
     const ports: ReposStatePorts = {
@@ -76,14 +81,17 @@ function world() {
         relOf: (abs) => path.relative(ROOT, abs).split(path.sep).join('/'),
         git: async (cwd, args) => {
             const rel = path.relative(ROOT, cwd).split(path.sep).join('/') || '.';
-            calls.push(`${rel}: ${args[0]}`);
+            argLists.push(args);
+            // The reads carry --no-optional-locks (R1-1): the subcommand follows the flag.
+            const [sub] = args.filter((a) => a !== '--no-optional-locks');
+            calls.push(`${rel}: ${sub}`);
             if (rel === 'lib/broken') { return { code: 128, stdout: '', stderr: 'fatal: bad object HEAD' }; }
-            if (args[0] === 'status') { return { code: 0, stdout: STATUS[rel] ?? '', stderr: '' }; }
-            if (args[0] === 'worktree') {
+            if (sub === 'status') { return { code: 0, stdout: STATUS[rel] ?? '', stderr: '' }; }
+            if (sub === 'worktree') {
                 const main = `worktree ${cwd}\nHEAD 3333333cccc\nbranch refs/heads/feature\n`;
                 return { code: 0, stdout: rel === 'ws/agent/tom_ai/core' ? `${main}\nworktree ${cwd}@release-1.0.0\nHEAD 5555555eeee\nbranch refs/heads/release/1.0.0\n` : main, stderr: '' };
             }
-            if (args[0] === 'fetch' && rel === failFetch) { return { code: 1, stdout: '', stderr: 'fatal: could not read from remote' }; }
+            if (sub === 'fetch' && rel === failFetch) { return { code: 1, stdout: '', stderr: 'fatal: could not read from remote' }; }
             return { code: 0, stdout: '', stderr: '' };
         },
         fetchedAt: () => '2026-12-17T07:00:00.000Z',
@@ -101,7 +109,7 @@ function world() {
     });
     let fired = 0;
     controller.onDidChange(() => { fired++; });
-    return { controller, state, calls, timers, fired: () => fired, failFetch: (p: string) => { failFetch = p; } };
+    return { controller, state, calls, argLists, timers, fired: () => fired, failFetch: (p: string) => { failFetch = p; } };
 }
 
 const byId = (root: ReposNode, id: string): ReposNode => {
@@ -145,7 +153,10 @@ describe('WORKSPACE REPOS (10_cex5)', () => {
         const missing = byId(root, 'repository:lib/missing');
         assert.deepEqual([missing.description, missing.marks, missing.contextValue], ['not cloned here', ['notCloned'], 'wsRepo.repository.notCloned']);
         const broken = byId(root, 'repository:lib/broken');
-        assert.deepEqual([broken.description, broken.marks], ['git error: fatal: bad object HEAD', ['error']]);
+        // Its first-open fetch failed: that error stays (R1-2); after Refresh the read's own error.
+        assert.deepEqual([broken.description, broken.marks], ['git error: fetch: fatal: bad object HEAD', ['error']]);
+        await controller.refresh();
+        assert.equal(byId(controller.tree()!, 'repository:lib/broken').description, 'git error: fatal: bad object HEAD');
         const ai = byId(root, 'ai:_ai');
         assert.deepEqual([ai.label, ai.children.map((c) => [c.kind, c.label])], ['_ai (agent state)', [['quest', 'vscode_extension']]]);
         const up = byId(root, 'repository:samples/up');
@@ -192,5 +203,25 @@ describe('WORKSPACE REPOS (10_cex5)', () => {
         const inline = pkg.contributes.menus['view/item/context'].find((m: { command: string; group: string }) => m.command === WORKSPACE_REPOS_COMMANDS.fetch && m.group === 'inline');
         const re = new RegExp(inline.when.split('viewItem =~ /')[1].split('/')[0]);
         assert.deepEqual(['wsRepo.repository', 'wsRepo.workspace', 'wsRepo.repository.upstream', 'wsRepo.repository.notCloned', 'wsRepo.worktree'].map((v) => re.test(v)), [true, true, false, false, false]);
+    });
+
+    test('WSR-6: the reads take no optional lock', async () => {
+        const { controller, argLists } = world();
+        await controller.show();
+        controller.gitChanged('ws/agent');
+        const reads = argLists.filter((a) => a.includes('status') || a.includes('worktree'));
+        assert.ok(reads.length >= 10, `${reads.length} reads`);
+        for (const a of reads) { assert.equal(a[0], '--no-optional-locks', a.join(' ')); }
+        assert.ok(!argLists.some((a) => a[0] === 'status' || a[0] === 'worktree'), 'no read without the flag');
+    });
+
+    test('WSR-7: the first show reads each repository once; a failed fetch keeps its error', async () => {
+        const { controller, calls, failFetch } = world();
+        failFetch('_ai');
+        await controller.show();
+        const statusOf = (p: string): number => calls.filter((c) => c === `${p}: status`).length;
+        for (const p of ['.', 'ws/agent', 'ws/agent/tom_ai/core', 'samples/up']) { assert.equal(statusOf(p), 1, `${p} read once`); }
+        assert.deepEqual([statusOf('_ai'), statusOf('lib/broken')], [0, 0], 'the failed fetches are not read over');
+        assert.equal(byId(controller.tree()!, 'ai:_ai').description, 'git error: fetch: fatal: could not read from remote');
     });
 });

@@ -8,6 +8,10 @@
  * - **Fetching** ({@link WorkspaceReposState.fetch}): `git fetch --quiet origin` — remote-tracking refs only, never a
  *   branch or a working tree; never an upstream (pinned) repository nor one not cloned. On first open and on the Fetch
  *   buttons only. A failed fetch is the repository's error until it is read again.
+ * - **No optional locks** ({@link READ_FLAGS}): the reads run as `git --no-optional-locks …`, as VS Code's git
+ *   extension does. A plain `git status` takes `.git/index.lock` to refresh the index's stat data, and with other
+ *   sessions committing in the same clones their `git add` / `git commit` would meet "index.lock: File exists"; the
+ *   index write would also fire the view's own `.git` watcher again.
  * - A repository not cloned here is not read; a git error is kept as its reading's `error`, the others go on.
  *
  * vscode-free: git and the file times come through {@link ReposStatePorts}.
@@ -18,6 +22,9 @@ import { parseStatusV2, parseWorktreeList } from '../utils/workspaceReposTree';
 
 /** At most this many git calls at a time. */
 export const REPOS_PARALLEL = 8;
+
+/** The reads take no optional lock: they never write the index (see the module comment). */
+export const READ_FLAGS: readonly string[] = ['--no-optional-locks'];
 
 export interface ReposStatePorts {
     /** The repository's folder (absolute). */
@@ -49,9 +56,9 @@ export class WorkspaceReposState {
         return Object.fromEntries(this.readings);
     }
 
-    /** Read every repository (Refresh, the first show). */
-    async readAll(): Promise<void> {
-        await pool(this.repositories(), REPOS_PARALLEL, async (r) => { await this.readOne(r.path); });
+    /** Read every repository but `except` (Refresh; the first show after its fetch, which read what it fetched). */
+    async readAll(except: ReadonlySet<string> = new Set()): Promise<void> {
+        await pool(this.repositories().filter((r) => !except.has(r.path)), REPOS_PARALLEL, async (r) => { await this.readOne(r.path); });
     }
 
     /** Read one repository; answers its reading (undefined for one not in repos.yaml or not cloned). */
@@ -59,14 +66,14 @@ export class WorkspaceReposState {
         const repo = this.repositories().find((r) => r.path === repoPath);
         if (!repo || !repo.cloned) { this.readings.delete(repoPath); return undefined; }
         const abs = this.ports.absOf(repo.path);
-        const status = await this.ports.git(abs, ['status', '--porcelain=v2', '--branch']);
+        const status = await this.ports.git(abs, [...READ_FLAGS, 'status', '--porcelain=v2', '--branch']);
         let reading: RepoReading;
         if (status.code !== 0) {
             reading = { error: errText(status) };
         } else {
             const fetchedAt = this.ports.fetchedAt(abs);
             reading = { state: parseStatusV2(status.stdout), ...(fetchedAt ? { fetchedAt } : {}) };
-            const wt = await this.ports.git(abs, ['worktree', 'list', '--porcelain']);
+            const wt = await this.ports.git(abs, [...READ_FLAGS, 'worktree', 'list', '--porcelain']);
             if (wt.code === 0) {
                 const linked = parseWorktreeList(wt.stdout).slice(1);
                 if (linked.length) { reading.worktrees = linked.map((w) => ({ path: this.ports.relOf(w.path), ...(w.branch ? { branch: w.branch } : {}), ...(w.sha ? { sha: w.sha } : {}), detached: w.detached })); }
