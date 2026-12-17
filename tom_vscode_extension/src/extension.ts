@@ -13,6 +13,7 @@ import { startReleaseViewWatcher } from './services/releaseViewWatcher';
 import { registerReleasesTree } from './handlers/releasesTree-handler';
 import { registerReleaseExplorer } from './handlers/releaseExplorer-handler';
 import { registerReleaseTodos } from './handlers/releaseTodos-handler';
+import { registerAgentCollaboration } from './handlers/agentCollaboration-handler';
 import { installTodoOnDone } from './handlers/todoOnDoneLive';
 import { registerLiveHostPorts } from './handlers/hostPortsLive';
 import { currentTodoFiledBy, setTodoFiledByContextProvider } from './managers/questTodoManager';
@@ -731,6 +732,8 @@ export async function activate(context: vscode.ExtensionContext) {
     registerReleaseExplorer(context);
     // RELEASE TODOS: a page per release that shows and edits its todos as one tree (10_rcy5).
     registerReleaseTodos(context);
+    // @TOM COLLAB: AGENT COLLABORATION, the agent groups with their supervisors, collaborators and exchanges (10_cex1).
+    registerAgentCollaboration(context);
     // The running build, compared with the installed one on every heartbeat:
     // a status-bar item asks for a reload when a newer build is installed.
     initBuildStatus(context);

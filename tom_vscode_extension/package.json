@@ -94,6 +94,11 @@
           "id": "tomAi-release-sidebar",
           "title": "@TOM RELEASE",
           "icon": "resources/tom-release-sidebar.svg"
+        },
+        {
+          "id": "tomAi-collab-sidebar",
+          "title": "@TOM COLLAB",
+          "icon": "resources/tom-collab-sidebar.svg"
         }
       ],
       "panel": [
@@ -872,6 +877,14 @@
           "id": "tomAi.releases",
           "name": "RELEASES",
           "icon": "$(tag)"
+        }
+      ],
+      "tomAi-collab-sidebar": [
+        {
+          "type": "webview",
+          "id": "tomAi.agentCollaboration",
+          "name": "AGENT COLLABORATION",
+          "icon": "$(organization)"
         }
       ]
     },

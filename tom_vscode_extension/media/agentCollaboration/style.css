@@ -1,0 +1,16 @@
+/* AGENT COLLABORATION (media/agentCollaboration/main.js). */
+body { padding: 0; color: var(--vscode-foreground); font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); }
+.wrap { padding: 6px 10px 16px; }
+.muted { color: var(--vscode-descriptionForeground); }
+h3 { font-size: 11px; text-transform: uppercase; margin: 12px 0 4px; color: var(--vscode-descriptionForeground); }
+button { background: var(--vscode-button-background); color: var(--vscode-button-foreground); border: none; padding: 2px 8px; cursor: pointer; border-radius: 2px; font-size: 11px; }
+button.link { background: none; color: var(--vscode-textLink-foreground); padding: 0 2px; }
+select { width: 100%; background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground); border: 1px solid var(--vscode-dropdown-border, transparent); }
+.row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 3px 0; }
+.card { border: 1px solid var(--vscode-panel-border); border-radius: 3px; padding: 4px 6px; margin: 4px 0; }
+.chip { display: inline-block; padding: 0 6px; border-radius: 8px; font-size: 10px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
+.chip.urgent { background: var(--vscode-inputValidation-errorBackground, #be1100); color: #fff; }
+.chip.asking { background: var(--vscode-charts-orange); color: #fff; }
+.chip.waiting { background: var(--vscode-charts-yellow); color: #000; }
+.notify.done { color: var(--vscode-testing-iconPassed, #388a34); }
+.log { font-size: 11px; }

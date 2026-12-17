@@ -33,12 +33,12 @@ function files(dir: string, ext: RegExp): string[] {
 }
 
 describe('activity-bar containers', () => {
-    test('SICO-1: the nine containers and their views', () => {
+    test('SICO-1: the ten containers and their views', () => {
         const containers = pkg.contributes.viewsContainers.activitybar as Array<{ id: string; title: string; icon: string }>;
         assert.deepEqual(containers.map((c) => [c.id, c.title]), [
             ['tomAi-sidebar', '@TOM'], ['tomAi-ws-sidebar', '@TOM WS'], ['tomAi-vsc-sidebar', '@TOM VSC'], ['tomAi-info-sidebar', '@TOM INFO'],
             ['tomAi-management-sidebar', '@TOM MANAGEMENT'], ['tomAi-quest-sidebar', '@TOM QUEST'], ['tomAi-todo-sidebar', '@TOM TODO'], ['tomAi-product-sidebar', '@TOM PRODUCT'],
-            ['tomAi-release-sidebar', '@TOM RELEASE'],
+            ['tomAi-release-sidebar', '@TOM RELEASE'], ['tomAi-collab-sidebar', '@TOM COLLAB'],
         ]);
         for (const c of containers) { assert.ok(existsSync(join(ROOT, c.icon)), `${c.icon} exists`); }
         const views = (id: string): string[][] => ((pkg.contributes.views[id] ?? []) as Array<{ id: string; name: string }>).map((v) => [v.id, v.name]);
@@ -57,6 +57,9 @@ describe('activity-bar containers', () => {
         assert.deepEqual(views('tomAi-todo-sidebar'), [['tomAi.tomTodo', 'TODO'], ['tomAi.questTodosTodo', 'QUEST TODOS'], ['tomAi.productTodos', 'PRODUCT TODOS']]);
         assert.deepEqual(views('tomAi-product-sidebar'), [['tomAi.productTodosProduct', 'PRODUCT TODOS'], ['tomAi.incomingRequests', 'INCOMING REQUESTS']], '@TOM PRODUCT: PRODUCT TODOS first, then INCOMING REQUESTS');
         assert.deepEqual(views('tomAi-release-sidebar'), [['tomAi.releases', 'RELEASES']], '@TOM RELEASE: RELEASES first (10_rcy3)');
+        // @TOM COLLAB (10_cex1): AGENT COLLABORATION first; RELEASES is @TOM RELEASE's, never here.
+        assert.deepEqual(views('tomAi-collab-sidebar'), [['tomAi.agentCollaboration', 'AGENT COLLABORATION']]);
+        assert.ok(!views('tomAi-collab-sidebar').some(([id]) => id === 'tomAi.releases'));
         assert.equal(pkg.contributes.views.explorer, undefined, 'nothing in the Explorer');
         // Every view is a webview but RELEASES, a native tree (10_rcy3).
         for (const list of Object.values(pkg.contributes.views) as Array<Array<{ id: string; type?: string }>>) {

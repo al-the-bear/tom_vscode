@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<!--
+  AGENT COLLABORATION — src/handlers/agentCollaboration-handler.ts, the model src/utils/agentCollabView.ts.
+  The host posts { type: 'state', view } (view: the picker and the selected group); main.js draws it and posts the
+  actions. Every interaction is wired with addEventListener (the loader's nonce-only CSP).
+-->
+<link rel="stylesheet" href="{{baseUri}}/style.css">
+</head>
+<body>
+<div id="root" class="wrap"><div class="muted">Loading…</div></div>
+<script src="{{baseUri}}/main.js"></script>
+</body>
+</html>
