@@ -17,7 +17,9 @@
  *      no change in the product repository or in `_ai` (`dirtyTree`, naming the paths).
  *   4. **The rights:** inside a process step it writes; elsewhere the call is an ask you confirm (`declined`).
  *   5. **The lease** `named://release/<product>@1.x` is claimed for the todo (`held` refuses, naming the holder).
- *   6. **The command** runs with `--refs <quest folder>` and the providers (the quest's open todos tagged `target:`;
+ *   6. **The command** runs with `--refs <quest folder>`, `--refs <the product folder's repository>` — the release
+ *      folder `releases/<version>/` is in it, and with it the published copies of the quest's idea documents, which
+ *      belong to the release whose specification they start — and the providers (the quest's open todos tagged `target:`;
  *      `internalTomSpecs` when the target quest has a product with a folder, else `internalOther`); it stages the moves,
  *      the release document and the rewritten references, and relinks the links out of the moved folders.
  *   7. **The release todo:** the process todo gets `group_kind: release`, `release`, `product` and the title
@@ -280,7 +282,9 @@ export async function migrateSpecRoot(ports: RootMigrationPorts, input: RootMigr
     const providersFile = path.join(scratch, 'providers.yaml');
     const providers = migrationProviders(ports, p.quest);
     ports.writeFile(providersFile, providersYaml(providers));
-    // The references are rewritten in the quest's folder and in the product folder's repository.
+    // The references are rewritten in the quest's folder (the idea documents where they are drafted) and in the
+    // product folder's repository: the spec root's git top level, so it holds the release folder and the published
+    // idea documents in it (an idea document belongs to the release whose specification it starts).
     const args = ['--spec-root', specRoot, '--version', MIGRATION_VERSION, '--product', p.id, '--refs', ports.questFolder(p.quest), '--refs', productRepo, '--providers', providersFile];
 
     if (input.dryRun) {

@@ -10,7 +10,9 @@
  *          tomAi_createProduct), a repository not cloned, already migrated, an old run state file, no process todo,
  *          several, a position the process lacks (naming what it offers), not at a step boundary, a dirty product
  *          repository or `_ai`, declined outside a process step, the release lease held
- *   RWM-3  the migration: `:spec-root-migrate --version 1.0.0 --refs <quest folder> --providers` (the providers from
+ *   RWM-3  the migration: `:spec-root-migrate --version 1.0.0 --refs <quest folder> --refs <the product folder's
+ *          repository> --providers` — the release folder, which holds the published copies of the quest's idea
+ *          documents, lies under a `--refs` folder (the providers from
  *          `target:` todos, `internalTomSpecs` / `internalOther`); the process todo becomes the release todo (fields,
  *          variables, run `rel-<product>-1_0_0`), the lane renamed, the lease claimed, one commit per repository by
  *          path, the MD Browser panels on moved files reopened on the new paths; `dryRun` runs the before-checks only
@@ -191,6 +193,10 @@ describe('tomAi_migrateSpecRoot (10_rcy1)', () => {
         const r = await withTiming('tomAi_migrateSpecRoot:typical', () => migrate(w));
         assert.equal(r.ok, true, JSON.stringify(r));
         assert.deepEqual(w.migrateArgs[0].slice(0, 10), ['--spec-root', SPEC, '--version', '1.0.0', '--product', 'app', '--refs', `${AI}/quests/q`, '--refs', '/r/repo']);
+        // The published copies of the idea documents live in the release folder: a --refs folder holds it.
+        const refs = w.migrateArgs[0].flatMap((a, i, all) => (all[i - 1] === '--refs' ? [a] : []));
+        const releaseFolder = `${SPEC}/releases/1.0.0/ideas/idea.md`;
+        assert.ok(refs.some((r) => releaseFolder.startsWith(`${r}/`)), `the release folder's idea copies under one of ${refs.join(', ')}`);
         assert.match(w.files.get(w.migrateArgs[0][11])!, /kind: internalTomSpecs/);
         assert.deepEqual(w.release, { groupKind: 'release', release: 'app@1.0.0', run: 'rel-app-1_0_0' });
         assert.deepEqual(w.variables, {
