@@ -635,6 +635,43 @@
         "title": "@T: Open in MD Browser",
         "category": "@Tom",
         "shortTitle": "Open in MD Browser"
+      },
+      {
+        "command": "tomAi.releases.refresh",
+        "title": "@T: Refresh Releases",
+        "category": "@Tom",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "tomAi.releases.migrate",
+        "title": "@T: Migrate",
+        "category": "@Tom",
+        "icon": "$(arrow-right)"
+      },
+      {
+        "command": "tomAi.releases.openPrm",
+        "title": "@T: Open PRM",
+        "category": "@Tom"
+      },
+      {
+        "command": "tomAi.releases.openProcess",
+        "title": "@T: Open release process",
+        "category": "@Tom"
+      },
+      {
+        "command": "tomAi.releases.openFolder",
+        "title": "@T: Open release folder",
+        "category": "@Tom"
+      },
+      {
+        "command": "tomAi.releases.releasePlanning",
+        "title": "@T: Release planning",
+        "category": "@Tom"
+      },
+      {
+        "command": "tomAi.releases.click",
+        "title": "@T: Select",
+        "category": "@Tom"
       }
     ],
     "views": {
@@ -807,6 +844,13 @@
           "name": "INCOMING REQUESTS",
           "icon": "$(inbox)"
         }
+      ],
+      "tomAi-release-sidebar": [
+        {
+          "id": "tomAi.releases",
+          "name": "RELEASES",
+          "icon": "$(tag)"
+        }
       ]
     },
     "customEditors": [
@@ -948,6 +992,30 @@
         {
           "command": "tomAi.showAnswers",
           "when": "false"
+        },
+        {
+          "command": "tomAi.releases.migrate",
+          "when": "false"
+        },
+        {
+          "command": "tomAi.releases.openPrm",
+          "when": "false"
+        },
+        {
+          "command": "tomAi.releases.openProcess",
+          "when": "false"
+        },
+        {
+          "command": "tomAi.releases.openFolder",
+          "when": "false"
+        },
+        {
+          "command": "tomAi.releases.releasePlanning",
+          "when": "false"
+        },
+        {
+          "command": "tomAi.releases.click",
+          "when": "false"
         }
       ],
       "explorer/context": [
@@ -1027,6 +1095,43 @@
           "command": "tomAi.sessions.removeUnused",
           "when": "view == tomAi.sessions",
           "group": "navigation"
+        },
+        {
+          "command": "tomAi.releases.refresh",
+          "when": "view == tomAi.releases",
+          "group": "navigation"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "tomAi.releases.migrate",
+          "when": "view == tomAi.releases && viewItem == tomRelease.notMigrated",
+          "group": "inline"
+        },
+        {
+          "command": "tomAi.releases.migrate",
+          "when": "view == tomAi.releases && viewItem == tomRelease.notMigrated",
+          "group": "1_release@1"
+        },
+        {
+          "command": "tomAi.releases.openPrm",
+          "when": "view == tomAi.releases && viewItem == tomRelease.release",
+          "group": "1_release@1"
+        },
+        {
+          "command": "tomAi.releases.openProcess",
+          "when": "view == tomAi.releases && viewItem =~ /^tomRelease\\.release(Remote)?$/",
+          "group": "1_release@2"
+        },
+        {
+          "command": "tomAi.releases.openFolder",
+          "when": "view == tomAi.releases && viewItem == tomRelease.release",
+          "group": "1_release@3"
+        },
+        {
+          "command": "tomAi.releases.releasePlanning",
+          "when": "view == tomAi.releases && viewItem == tomRelease.product",
+          "group": "1_release@1"
         }
       ]
     },

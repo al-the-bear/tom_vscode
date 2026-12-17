@@ -10,6 +10,7 @@ import { setManualQueueConfirmer } from './services/manualQueueGuard';
 import { ensureStandardRunLanes } from './services/standardRunLanes';
 import { registerWindowSelection } from './handlers/windowSelection-handler';
 import { startReleaseViewWatcher } from './services/releaseViewWatcher';
+import { registerReleasesTree } from './handlers/releasesTree-handler';
 import { installTodoOnDone } from './handlers/todoOnDoneLive';
 import { registerLiveHostPorts } from './handlers/hostPortsLive';
 import { currentTodoFiledBy, setTodoFiledByContextProvider } from './managers/questTodoManager';
@@ -722,6 +723,8 @@ export async function activate(context: vscode.ExtensionContext) {
     // The release view's watcher (10_rcy2): one debounced change event for the release views; it clears a selection
     // naming a product or release that is gone.
     startReleaseViewWatcher(context);
+    // The RELEASES tree of @TOM RELEASE and the selected product and release on the status bar (10_rcy3).
+    registerReleasesTree(context);
     // The running build, compared with the installed one on every heartbeat:
     // a status-bar item asks for a reload when a newer build is installed.
     initBuildStatus(context);

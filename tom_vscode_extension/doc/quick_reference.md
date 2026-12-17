@@ -95,7 +95,9 @@
 
 **@TOM PRODUCT**: PRODUCT TODOS (`tomAi.productTodosProduct`), the same view as in @TOM TODO.
 
-**@TOM RELEASE**: shown once its views are there (the release views).
+**@TOM RELEASE**: RELEASES (`tomAi.releases`) — every quest of the workspace with a product or a release todo: quest → product → *in work* (each release `1.1.0 · minor · short path · Phase 3 › review`, its light as the icon: needs you, error, running, waiting, idle; badges *owes n replays*, *at risk*), *planned*, *released* (three, *show all* for the rest). Marked: *window closed*, *not on this machine* with the repository, *not migrated* (with **Migrate**: `tomAi_migrateSpecRoot`, asks first), *product unknown*, "no products". A click selects the release (and its product) or the product for the window; the selection is revealed there, also when made elsewhere. Right-click a release: *Open PRM*, *Open release process*, *Open release folder*; a product: *Release planning*. Title bar: *Refresh*.
+
+**The selected product and release** on the status bar (`tomAi.releaseSelection`, right of the focus-process item): `$(package) tom_uam · 1.1.0` (the product alone without a release), the tooltip with `<product>@<quest>`, kind, position and light; a click opens RELEASES; *no product selected* when the window's quest has products, hidden when it has none.
 
 **The quest/product picker** (the todo panels' scope controls, when the quest shown has products): *The quest* (every todo; a product's todos carry its id as a badge), *Quest only* (no `product`), or one product; with several quests a **Products** button (quest, then choice). The move button adds **Move to product…** and **Move to quest (no product)** (`tomAi_moveToProduct`).
 

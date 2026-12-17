@@ -1,8 +1,8 @@
 /**
  * The status bar item `tomAi.processFocus` (release_cycles 02b_rcy3): the window's focus process —
- * `$(play) <todo id>: <position text>` coloured by its light (utils/processLight.ts) — then the window's selected
- * product and release (services/windowSelection.ts) when set. A click opens a menu: focus the PROCESS view, select
- * the product, select the release. Hidden when there is no focus and no selection.
+ * `$(play) <todo id>: <position text>` coloured by its light (utils/processLight.ts). The window's selected product
+ * and release have their own item beside it (services/releaseSelectionStatusBar.ts, 10_rcy3). A click opens a menu:
+ * focus the PROCESS view, select the product, select the release. Hidden when there is no focus.
  *
  * {@link processStatusBarView} is the pure part (tested); {@link ProcessStatusBar} puts it on the bar.
  */
@@ -50,24 +50,18 @@ export interface StatusBarView {
     color?: string;
 }
 
-/** The item's text, tooltip and colour; undefined when it is hidden (no focus, no selection). */
+/**
+ * The item's text, tooltip and colour; undefined when it is hidden (no focus). The selected product and release have
+ * their own item since 10_rcy3 (services/releaseSelectionStatusBar.ts): `selection` only names them in the tooltip.
+ */
 export function processStatusBarView(focus: StatusFocus | undefined, selection: StatusSelection | undefined): StatusBarView | undefined {
+    if (!focus) { return undefined; }
+    const tips = [`Process ${focus.process} on ${focus.todoId}${focus.title ? ` — ${focus.title}` : ''} (lane ${focus.run}${focus.pinned ? ', pinned' : ''}): ${focus.position} · ${PROCESS_LIGHT_LABEL[focus.light]}${focus.detail ? ` — ${focus.detail}` : ''}`];
     const product = selection?.product;
-    if (!focus && !product) { return undefined; }
-    const parts: string[] = [];
-    const tips: string[] = [];
-    if (focus) {
-        parts.push(`$(play) ${focus.todoId}: ${focus.position}`);
-        tips.push(`Process ${focus.process} on ${focus.todoId}${focus.title ? ` — ${focus.title}` : ''} (lane ${focus.run}${focus.pinned ? ', pinned' : ''}): ${focus.position} · ${PROCESS_LIGHT_LABEL[focus.light]}${focus.detail ? ` — ${focus.detail}` : ''}`);
-    }
-    if (product) {
-        const release = selection?.release ? `@${selection.release.version}` : '';
-        parts.push(`$(package) ${product.product}${release}`);
-        tips.push(`Product ${product.name || product.product} (${product.product}@${product.quest})${selection?.release ? `, release ${product.product}@${selection.release.version}` : ''}`);
-    }
+    if (product) { tips.push(`Selected: ${product.product}@${product.quest}${selection?.release ? `, release ${product.product}@${selection.release.version}` : ''}`); }
     tips.push('Click: focus the PROCESS view, select the product or the release.');
-    const color = focus ? LIGHT_THEME_COLOR[focus.light] : undefined;
-    return { text: parts.join('  '), tooltip: tips.join('\n'), ...(color ? { color } : {}) };
+    const color = LIGHT_THEME_COLOR[focus.light];
+    return { text: `$(play) ${focus.todoId}: ${focus.position}`, tooltip: tips.join('\n'), ...(color ? { color } : {}) };
 }
 
 /** The status bar item. */

@@ -3,7 +3,7 @@
  *
  *   SB-1 the focus: `$(play) <todo id>: <position text>`, coloured by its light (idle: the bar's colour), the tooltip
  *        naming the process, the todo, the lane, the pin and the light
- *   SB-2 the selected product and release follow it; a selection alone shows; neither: hidden
+ *   SB-2 the selected product and release only in the tooltip (their own item since 10_rcy3); no focus: hidden
  *   SB-3 the item: shown with the text and the colour, hidden with nothing to show
  */
 
@@ -29,13 +29,12 @@ describe('the process focus status bar item', () => {
             ['charts.orange', 'errorForeground', 'charts.yellow', undefined]);
     });
 
-    test('PSB-2: the product and release', () => {
+    test('PSB-2: the selection has its own item: here only in the tooltip', () => {
         const product = { product: 'tom_uam', quest: 'tom_uam', name: 'Tom UAM' };
-        assert.equal(processStatusBarView(FOCUS, { product, release: { version: '1.0.0' } })!.text, '$(play) a1: P1 › Work  $(package) tom_uam@1.0.0');
-        const alone = processStatusBarView(undefined, { product })!;
-        assert.deepEqual([alone.text, alone.color], ['$(package) tom_uam', undefined]);
-        assert.match(alone.tooltip, /Product Tom UAM \(tom_uam@tom_uam\)/);
-        assert.equal(processStatusBarView(undefined, {}), undefined, 'neither: hidden');
+        const v = processStatusBarView(FOCUS, { product, release: { version: '1.0.0' } })!;
+        assert.equal(v.text, '$(play) a1: P1 › Work');
+        assert.match(v.tooltip, /Selected: tom_uam@tom_uam, release tom_uam@1\.0\.0/);
+        assert.equal(processStatusBarView(undefined, { product }), undefined, 'no focus: hidden (the selection item shows the product)');
         assert.equal(processStatusBarView(undefined, undefined), undefined);
     });
 
