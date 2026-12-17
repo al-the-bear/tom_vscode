@@ -508,7 +508,9 @@ export const IMPACT_FILES = {
     set: 'impact/impact_set.yaml',
     evaluation: 'impact/evaluation.md',
     backlinks: 'impact/backlinks.json',
-    testsMap: 'impact/tests_map.yaml',
+    // Phase 5 writes the test mapping with the phase's quality record;
+    // a new release folder carries its base's.
+    testsMap: 'quality/tests_map.yaml',
 } as const;
 
 /** A release's CodeSpecs extracts and IR, where it has reached Phase 4. */
@@ -718,7 +720,7 @@ export const RELEASE_IMPACT_TOOL: SharedToolDefinition<ReleaseImpactInput> = {
     name: 'tomAi_releaseImpact',
     displayName: 'TomSpecs: Release Impact',
     description:
-        'A release\'s impact set: without `write`, `impact/impact_set.yaml` read (`exists: false` before it is written). With `write`, tomspecs :spec-impact-set writes it from the release\'s `impact/walk.json` (the walk of its documents; written first by :spec-impact-walk when missing, or again with `rewalk`) and `impact/verdicts.yaml` (the verdicts per subtree), with `impact/evaluation.md` and the `PRM`\'s impact set reference; the extracts (`generated-doc/codespecs_extracts`), `impact/backlinks.json` and `impact/tests_map.yaml` are passed when they exist. Refused on write: `releaseClosed`, `verdictsMissing`, `dirtyInEditor`; the command\'s `missingVerdict` / `walkMismatch` findings write nothing.'
+        'A release\'s impact set: without `write`, `impact/impact_set.yaml` read (`exists: false` before it is written). With `write`, tomspecs :spec-impact-set writes it from the release\'s `impact/walk.json` (the walk of its documents; written first by :spec-impact-walk when missing, or again with `rewalk`) and `impact/verdicts.yaml` (the verdicts per subtree), with `impact/evaluation.md` and the `PRM`\'s impact set reference; the extracts (`generated-doc/codespecs_extracts`), `impact/backlinks.json` and `quality/tests_map.yaml` are passed when they exist. Refused on write: `releaseClosed`, `verdictsMissing`, `dirtyInEditor`; the command\'s `missingVerdict` / `walkMismatch` findings write nothing.'
         + BY_NAME + RUNS,
     tags: TAGS,
     readOnly: false,

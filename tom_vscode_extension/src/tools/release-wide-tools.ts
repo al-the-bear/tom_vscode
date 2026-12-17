@@ -654,7 +654,7 @@ export const MAJOR_BASELINE_TOOL: SharedToolDefinition<MajorBaselineInput> = {
 export const SPEC_TRACE_TOOL: SharedToolDefinition<SpecTraceInput> = {
     name: 'tomAi_specTrace',
     displayName: 'Spec Trace',
-    description: 'Trace a change item to its sections and on to codeSpecs, tests, implementation and verification (tomspecs :spec-trace), or a section (`section`, a document path) back to its items. An item\'s trace is kept in `results/trace.<item>.json`. The release\'s extracts (`generated-doc/codespecs_extracts/`), back-links (`impact/backlinks.json`), tests map (`impact/tests_map.yaml`) and evidence are passed when they exist, the phase from its release todo; a column without its input is `notAvailable`. Reads the documents only.' + COMMON + FIRST_LOOK,
+    description: 'Trace a change item to its sections and on to codeSpecs, tests, implementation and verification (tomspecs :spec-trace), or a section (`section`, a document path) back to its items. An item\'s trace is kept in `results/trace.<item>.json`. The release\'s extracts (`generated-doc/codespecs_extracts/`), back-links (`impact/backlinks.json`), tests map (`quality/tests_map.yaml`) and evidence are passed when they exist, the phase from its release todo; a column without its input is `notAvailable`. Reads the documents only.' + COMMON + FIRST_LOOK,
     tags: TAGS,
     readOnly: true,
     inputSchema: {
@@ -696,7 +696,7 @@ export const RELEASE_VIEW_TOOL: SharedToolDefinition<ReleaseViewInput> = {
 export const DEFECT_CHECK_TOOL: SharedToolDefinition<DefectCheckInput> = {
     name: 'tomAi_defectCheck',
     displayName: 'Defect Check',
-    description: 'A defect check of a release: `derivation` (tomspecs :spec-derivation-check — every criterion and example has a mapped test, every clarification its regression test) or `suite` (:spec-suite-check — every test mapped to a clarification is in the suite of the product\'s projects and passes). Reads `impact/backlinks.json` and `impact/tests_map.yaml`; writes the last result to `results/<check>.json`. Refused: `backlinksMissing`, `noProjects`.' + COMMON,
+    description: 'A defect check of a release: `derivation` (tomspecs :spec-derivation-check — every criterion and example has a mapped test, every clarification its regression test) or `suite` (:spec-suite-check — every test mapped to a clarification is in the suite of the product\'s projects and passes). Reads `impact/backlinks.json` and `quality/tests_map.yaml`; writes the last result to `results/<check>.json`. Refused: `backlinksMissing`, `noProjects`.' + COMMON,
     tags: TAGS,
     readOnly: false,
     requiresApproval: false,

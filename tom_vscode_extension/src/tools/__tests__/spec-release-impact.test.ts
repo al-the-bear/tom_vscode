@@ -71,13 +71,14 @@ describe('tomAi_releaseImpact', () => {
 
         fs.mkdirSync(at('generated-doc/codespecs_extracts'), { recursive: true });
         fs.writeFileSync(at('impact/backlinks.json'), '{}\n');
-        fs.writeFileSync(at('impact/tests_map.yaml'), 'tests: []\n');
+        fs.mkdirSync(at('quality'), { recursive: true });
+        fs.writeFileSync(at('quality/tests_map.yaml'), 'tests: []\n');
         const calls = fx.calls.length;
         await parse(releaseImpactImpl(writingWalk(), { release: 'app@1.1.0', write: true }));
         assert.equal(fx.calls.length, calls + 1, 'the walk exists: only the impact set runs');
         const args = fx.calls.at(-1)!.args;
         assert.deepEqual(['--extracts', '--backlinks', '--tests-map'].map((f) => argOf(args, f)),
-            [at('generated-doc/codespecs_extracts'), at('impact/backlinks.json'), at('impact/tests_map.yaml')]);
+            [at('generated-doc/codespecs_extracts'), at('impact/backlinks.json'), at('quality/tests_map.yaml')]);
         await parse(releaseImpactImpl(writingWalk(), { release: 'app@1.1.0', write: true, rewalk: true }));
         assert.equal(fx.calls.at(-2)!.command, 'impact-walk', 'rewalk writes the walk again');
     });
