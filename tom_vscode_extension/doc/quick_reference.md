@@ -86,6 +86,12 @@
 - TODO (`tomAi.tomTodo`): the todo panel across quests, a panel instance of its own (scope, toggles, sort and filters kept apart); starts on the open windows' quests with the quest prefix on, on all quests without an active quest
 - QUEST TODOS (`tomAi.questTodosTodo`): the window quest's todos, as @TOM's QUEST TODOS, with its own filter, sort, scope and scroll
 - PRODUCT TODOS (`tomAi.productTodos`): the todos of the window's selected product, following the selection; *No product selected* with *Select product…* otherwise (`tomAi.showProductTodos {product}`: select and show)
+- INCOMING ISSUES (`tomAi.incomingIssues`): the open GitHub reports of the window quest's incoming repositories not yet accepted or rejected, with the panel's status and `awaiting-confirmation`; a repository that cannot be read is greyed; ↻ reads again
+- ACCEPTED ISSUES (`tomAi.acceptedIssues`): the quest's issue items (`issues*.<quest>.todo.yaml`) with product, status (new → analyzed → assigned → testing → verifying → resolved → closed), severity, candidate or change items and the report; **Archived** adds the archive; a click on the id opens the item
+- ISSUE VERIFICATION (`tomAi.issueVerification`): each issue's tests (`<issue id>[-<module part>]`) with their states as issuekit reports them
+- The three issue views: a filter per facet (several values each), the search, a narrow layout in a narrow side bar
+
+**Status Page › Issue flow**: every quest's incoming repositories, the ones two quests claim (refused), **Find unowned repositories** (open reports, no quest takes them in), the global test repository with **Edit test repository…** (`buildkit_master.yaml`).
 
 **@TOM MANAGEMENT** (`tomAi.tomManagementSidebar.focus`):
 

@@ -204,6 +204,21 @@ folder.
 
 ## Optional Configuration
 
+### Issues: issuekit and the incoming repositories
+
+Accepted issues are kept in the quests, as issue items in `_ai/quests/<quest>/issues[.<product>].<quest>.todo.yaml` (with their `-archived` siblings); GitHub is where people outside report them. The extension carries issuekit with its other build tools (buildkit, testkit, d4rtgen, reflectiongenerator) and finds it as it finds them: the configured executable, the binaries layer, `$TOM_BINARY_PATH/<platform>`, PATH, then the bundled copy. Every issuekit and testkit call of the extension goes through that lookup.
+
+Each quest takes in the reports of its **incoming repositories**: the GitHub repositories holding the projects of its products, plus and minus what its `quest.yaml` says:
+
+```yaml
+# _ai/quests/<quest>/quest.yaml
+issue_intake:
+  add: [al-the-bear/tom_issues]
+  exclude: [al-the-bear/tom_basics]
+```
+
+A repository is an incoming repository of one quest at most: one that two quests take in is refused for both, and a repository with open reports that no quest takes in is *unowned*. The Status Page's **Issue flow** section shows every quest's incoming repositories, the refused and the unowned ones and the global test repository (`issuekit:` in `buildkit_master.yaml`). @TOM TODO shows the window quest's INCOMING ISSUES, ACCEPTED ISSUES and ISSUE VERIFICATION.
+
 ### Quest Workspace
 
 To use quest-specific features, create a quest folder:

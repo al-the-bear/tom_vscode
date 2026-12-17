@@ -202,6 +202,17 @@
                 _attachmentUploading = false;
                 showError(msg.message);
                 break;
+
+            case 'reposGreyed':
+                // The repositories the engine could not read: greyed in the repository list, named once.
+                greyedRepos = {};
+                (msg.repos || []).forEach(function(g) { greyedRepos[g.repoId] = g.error || ''; });
+                markGreyedRepos();
+                if ((msg.repos || []).length) {
+                    showError((msg.repos.length === 1 ? '1 repository' : msg.repos.length + ' repositories') + ' could not be read: '
+                        + msg.repos.map(function(g) { return g.repoId; }).join(', '));
+                }
+                break;
         }
     });
 
@@ -264,6 +275,16 @@
     }
 
     // ---- Repo dropdown ----
+    // The repositories the issue panel engine could not read (`reposGreyed`), with the error: greyed in the list.
+    var greyedRepos = {};
+    function markGreyedRepos() {
+        var opts = repoSelect.querySelectorAll('option');
+        for (var i = 0; i < opts.length; i++) {
+            var err = greyedRepos[opts[i].value];
+            opts[i].classList.toggle('greyed', err !== undefined);
+            if (err !== undefined) { opts[i].title = 'Could not be read: ' + err; } else { opts[i].removeAttribute('title'); }
+        }
+    }
     function renderRepoDropdown() {
         var html = '<option value="">-- Select Repo --</option>';
         if (allReposOption) { html += '<option value="__all__">All Repos</option>'; }
@@ -272,6 +293,7 @@
             html += '<option value="' + escapeHtml(repos[i].id) + '">' + escapeHtml(repos[i].displayName) + '</option>';
         }
         repoSelect.innerHTML = html;
+        markGreyedRepos();
         // Preselect: first additional repo (has ': ' in name), else All Repos if available, else first repo
         var preselected = '';
         for (var j = 0; j < repos.length; j++) {
@@ -304,8 +326,8 @@
         renderEditorState();
     });
     refreshBtn.addEventListener('click', function() {
-        if (currentRepo && currentRepo.id === '__all__') { loadAllIssues(); }
-        else if (currentRepo && currentRepo.id === MINE) { loadReposIssues(accountRepoIds); }
+        if (currentRepo && currentRepo.id === '__all__') { loadReposIssues(repos.map(function(r) { return r.id; }), true); }
+        else if (currentRepo && currentRepo.id === MINE) { loadReposIssues(accountRepoIds, true); }
         else if (currentRepo) { loadIssues(); }
     });
 
@@ -318,13 +340,13 @@
     function loadAllIssues() {
         loadReposIssues(repos.map(function(r) { return r.id; }));
     }
-    function loadReposIssues(ids) {
+    // Several repositories go to the host at once: the issue panel engine loads them in batches with a cache and
+    // greys a repository it cannot read (`reposGreyed`); Refresh clears the cache.
+    function loadReposIssues(ids, refresh) {
         allIssues = [];
         issueListEl.innerHTML = '<div class="empty-state"><span class="spinner"></span></div>';
         if (ids.length === 0) { issues = []; renderIssueList(); return; }
-        for (var i = 0; i < ids.length; i++) {
-            vscode.postMessage({ type: 'loadIssues', repoId: ids[i], state: 'all', panelMode: _mode });
-        }
+        vscode.postMessage({ type: 'loadIssues', repoIds: ids, state: 'all', refresh: !!refresh, panelMode: _mode });
     }
     function accountOptionHtml() {
         return '<option value="' + MINE + '" title="' + accountRepoIds.length + ' repo(s) of ' + escapeHtml(accountName) + ', no forks">My Repos (' + escapeHtml(accountName) + ')</option>';

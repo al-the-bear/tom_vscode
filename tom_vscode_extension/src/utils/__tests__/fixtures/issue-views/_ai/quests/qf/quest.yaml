@@ -1,0 +1,10 @@
+# The fixture quest of the issue views' tests (src/utils/__tests__/issueItems.test.ts, issueViews.test.ts).
+type: folder
+key: QF
+repositories: []
+products:
+  - id: app
+    name: App
+    projects: [QFAPP]
+issue_intake:
+  add: [al-the-bear/qf_reports]

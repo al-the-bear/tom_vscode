@@ -54,7 +54,8 @@ describe('activity-bar containers', () => {
         assert.deepEqual(views('tomAi-info-sidebar'), [['tomAi.userNotifications', 'USER NOTIFICATIONS'], ['tomAi.notifications', 'NOTIFICATIONS']]);
         assert.deepEqual(views('tomAi-management-sidebar'), [['tomAi.questManagement', 'QUEST MANAGEMENT'], ['tomAi.productManagement', 'PRODUCT MANAGEMENT'], ['tomAi.workspaces', 'WORKSPACES']]);
         assert.deepEqual(views('tomAi-quest-sidebar'), [['tomAi.defaultResources', 'DEFAULT RESOURCES']]);
-        assert.deepEqual(views('tomAi-todo-sidebar'), [['tomAi.tomTodo', 'TODO'], ['tomAi.questTodosTodo', 'QUEST TODOS'], ['tomAi.productTodos', 'PRODUCT TODOS']]);
+        assert.deepEqual(views('tomAi-todo-sidebar'), [['tomAi.tomTodo', 'TODO'], ['tomAi.questTodosTodo', 'QUEST TODOS'], ['tomAi.productTodos', 'PRODUCT TODOS'],
+            ['tomAi.incomingIssues', 'INCOMING ISSUES'], ['tomAi.acceptedIssues', 'ACCEPTED ISSUES'], ['tomAi.issueVerification', 'ISSUE VERIFICATION']], 'the issue views (11_cex1), later moved by id');
         assert.deepEqual(views('tomAi-product-sidebar'), [['tomAi.productTodosProduct', 'PRODUCT TODOS'], ['tomAi.incomingRequests', 'INCOMING REQUESTS']], '@TOM PRODUCT: PRODUCT TODOS first, then INCOMING REQUESTS');
         assert.deepEqual(views('tomAi-release-sidebar'), [['tomAi.releases', 'RELEASES']], '@TOM RELEASE: RELEASES first (10_rcy3)');
         // @TOM COLLAB: AGENT COLLABORATION first, then RESOURCE LEASES, BRANCHES, BRANCH LOG; RELEASES is @TOM RELEASE's, never here.

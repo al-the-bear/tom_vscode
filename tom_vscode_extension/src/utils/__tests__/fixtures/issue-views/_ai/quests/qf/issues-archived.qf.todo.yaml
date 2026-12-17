@@ -1,0 +1,22 @@
+# yaml-language-server: $schema=../../../../../../../../../../../_ai/schemas/yaml/todo.schema.json
+# The fixture archive of quest `qf`'s own issues (the issue views' tests).
+todos:
+  - id: QF-alqaaa
+    item_types: [issue]
+    title: Crash on a missing config file
+    description: |-
+      Closed long ago.
+    status: completed
+    processes:
+      - process: issue
+        status: closed
+    issue:
+      severity: low
+      change_items: [app@1.0.1#CI-2]
+      tests:
+        - project: QFAPP
+          ids: [QF-alqaaa-CFG-1]
+    created: 2026-12-01
+    updated: 2026-12-05
+    completed_date: 2026-12-05
+    archived: 2026-12-06

@@ -837,6 +837,27 @@
           "id": "tomAi.productTodos",
           "name": "PRODUCT TODOS",
           "icon": "$(package)"
+        },
+        {
+          "type": "webview",
+          "id": "tomAi.incomingIssues",
+          "name": "INCOMING ISSUES",
+          "icon": "$(inbox)",
+          "visibility": "collapsed"
+        },
+        {
+          "type": "webview",
+          "id": "tomAi.acceptedIssues",
+          "name": "ACCEPTED ISSUES",
+          "icon": "$(issues)",
+          "visibility": "collapsed"
+        },
+        {
+          "type": "webview",
+          "id": "tomAi.issueVerification",
+          "name": "ISSUE VERIFICATION",
+          "icon": "$(beaker)",
+          "visibility": "collapsed"
         }
       ],
       "tomAi-info-sidebar": [

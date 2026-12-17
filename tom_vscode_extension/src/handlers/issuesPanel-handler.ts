@@ -12,7 +12,9 @@ import { layoutWorkspaceFolder } from '../utils/workspaceLayout';
 import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
+import { BatchedLoader } from '../utils/issueViewEngine';
 import {
+    IssueItem,
     IssueProvider,
     IssueProviderRepo,
     getIssueProvider,
@@ -28,6 +30,19 @@ import { getPanelName, loadPanelConfig, type PanelMode } from '../services/issue
 // ============================================================================
 // Provider initialisation
 // ============================================================================
+
+/** Per panel and state, the batched loader of its repositories' issues (kept 2 minutes; Refresh clears it). */
+const panelLoaders = new Map<string, BatchedLoader<IssueItem[]>>();
+
+function panelLoader(mode: PanelMode, state: string, provider: () => IssueProvider): BatchedLoader<IssueItem[]> {
+    const key = `${mode}|${state}`;
+    let loader = panelLoaders.get(key);
+    if (!loader) {
+        loader = new BatchedLoader<IssueItem[]>({ load: (repoId) => provider().listIssues(repoId, state), batchSize: 4, ttlMs: 120_000 });
+        panelLoaders.set(key, loader);
+    }
+    return loader;
+}
 
 export function initIssueProviders(): void {
     registerIssueProvider(new GitHubIssueProvider());
@@ -146,6 +161,18 @@ export async function handleIssuesPanelMessage(msg: any, webview: vscode.Webview
         }
 
         case 'loadIssues': {
+            // Several repositories (All Repos, My Repos): the issue panel engine's batched loading with its cache
+            // (utils/issueViewEngine.ts, 11_cex1) — 4 at a time, each batch posted as it arrives; a repository that
+            // cannot be read is greyed (`reposGreyed`) and the others go on. Refresh clears the cache.
+            if (Array.isArray(msg.repoIds)) {
+                const loader = panelLoader(mode, msg.state || 'all', () => getProvider());
+                if (msg.refresh) { loader.clear(); }
+                const result = await loader.loadAll(msg.repoIds.map(String), (part) => {
+                    for (const v of part.values) { webview.postMessage({ type: 'issues', issues: v.value, repoId: v.key, panelMode: mode }); }
+                });
+                webview.postMessage({ type: 'reposGreyed', repos: result.greyed.map((g) => ({ repoId: g.key, error: g.error })), panelMode: mode });
+                break;
+            }
             try {
                 const provider = getProvider();
                 const issues = await provider.listIssues(msg.repoId, msg.state || 'all');

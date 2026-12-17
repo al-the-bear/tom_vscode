@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<!--
+  The issue views of @TOM TODO — src/handlers/issueViews-handler.ts: INCOMING ISSUES, ACCEPTED ISSUES and ISSUE
+  VERIFICATION, one page each (`mode` in the init data). The host posts { type: 'state', state }; main.js draws it with the
+  issue panel engine (media/shared/issueEngine.js) and posts the actions. Every interaction is wired with
+  addEventListener (the loader's nonce-only CSP).
+-->
+<link rel="stylesheet" href="{{sharedUri}}/issueEngine.css">
+<link rel="stylesheet" href="{{baseUri}}/style.css">
+</head>
+<body>
+<div id="root" class="wrap"><div class="muted">Loading…</div></div>
+<script src="{{sharedUri}}/issueEngine.js"></script>
+<script src="{{baseUri}}/main.js"></script>
+</body>
+</html>

@@ -65,6 +65,8 @@ const STATUS_ACTIONS = new Set([
     'setCliAutostart', 'saveMcpServer', 'startMcpServer', 'stopMcpServer', 'restartMcpServer', 'restartBridge', 'switchProfile', 'switchToDevelopment',
     'switchToProduction', 'setTrailOn', 'setTrailOff', 'updateTrailSettings', 'openExtensionTool', 'openFullStatusPage', 'openGlobalTemplateEditor',
     'openReusablePromptEditor', 'openChatVariablesEditor', 'openTrailViewer', 'openTimedRequestsEditor', 'openConfigurationEditor', 'openQueueEditor',
+    // Issue flow (11_cex1): reads, not configuration — the global test repository is edited in buildkit_master.yaml.
+    'readIssueFlow', 'findUnownedRepos', 'editIssuekitSettings',
 ]);
 
 type Counterpart = { key: string } | { owner: string } | { quest: string } | { external: string } | { action: string } | { none: string };

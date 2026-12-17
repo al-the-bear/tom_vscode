@@ -1,0 +1,48 @@
+# yaml-language-server: $schema=../../../../../../../../../../../_ai/schemas/yaml/todo.schema.json
+# The fixture issue file of product `app` of quest `qf` (the issue views' tests).
+todos:
+  - id: QF-alqaab
+    item_types: [issue]
+    title: Array parser crashes on empty arrays
+    description: |-
+      The parser throws on `[]`.
+    status: in-progress
+    product: app
+    processes:
+      - process: issue
+        status: testing
+        history:
+          - status: new
+            at: 2026-12-10
+          - status: testing
+            at: 2026-12-12
+    issue:
+      severity: high
+      reporter:
+        login: octocat
+      report:
+        repo: al-the-bear/qf_reports
+        number: 17
+        url: https://github.com/al-the-bear/qf_reports/issues/17
+      candidate: qf/04_cand_alqaab-empty-arrays
+      tests:
+        - project: QFAPP
+          module: parser
+          ids: [QF-alqaab-PAR-1, QF-alqaab-PAR-2]
+    created: 2026-12-10
+    updated: 2026-12-12
+  - id: QF-alqaac
+    item_types: [issue]
+    title: Slow start on cold cache
+    description: |-
+      Found inside the workspace.
+    status: in-progress
+    product: app
+    processes:
+      - process: issue
+        status: blocked
+    issue:
+      reporter:
+        name: alexis
+    created: 2026-12-11
+    updated: 2026-12-11

@@ -42,7 +42,8 @@ function setup(t: { after(fn: () => void): void }) {
     send({ type: 'issuesInit', repos: REPOS, statuses: ['open', 'closed'], allReposOption: true, columnDefs: [{ key: 'title', required: true, minWidth: 80 }], defaultColumns: ['title'] });
     const select = w.document.getElementById('issues-repoSelect');
     const options = () => [...select.options].map((o: Win) => [o.value, o.textContent]);
-    const loads = () => posted.filter((m) => m.type === 'loadIssues').map((m) => m.repoId);
+    // Several repositories go in one message (the issue panel engine loads them in batches, 11_cex1).
+    const loads = () => posted.filter((m) => m.type === 'loadIssues').flatMap((m) => (Array.isArray(m.repoIds) ? m.repoIds : [m.repoId]));
     const choose = (value: string) => { select.value = value; select.dispatchEvent(new w.Event('change')); };
     return { w, posted, send, select, options, loads, choose };
 }

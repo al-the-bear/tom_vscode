@@ -1,0 +1,17 @@
+/* The issue panel engine (media/shared/issueEngine.js): toolbar, facet checklists, greyed repositories, the narrow layout. */
+.ie-root { display: flex; flex-direction: column; gap: 4px; font-size: var(--vscode-font-size); }
+.ie-toolbar { display: flex; align-items: center; gap: 4px; flex-wrap: nowrap; }
+.ie-search { flex: 1 1 120px; min-width: 80px; background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border, transparent); padding: 2px 4px; }
+.ie-facets { display: inline-flex; gap: 2px; flex-wrap: wrap; }
+.ie-facet, .ie-clear, .ie-btn { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); border: none; padding: 2px 6px; cursor: pointer; }
+.ie-facet.on { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+.ie-popover { border: 1px solid var(--vscode-widget-border, #555); background: var(--vscode-editorWidget-background); padding: 4px; max-height: 220px; overflow: auto; }
+.ie-pop-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px; }
+.ie-option { display: block; white-space: nowrap; }
+.ie-count { opacity: 0.6; }
+.ie-greyed { opacity: 0.5; font-style: italic; }
+.ie-greyed-note { opacity: 0.8; margin: 2px 0; }
+.ie-empty { opacity: 0.7; padding: 6px 0; }
+.ie-list { display: flex; flex-direction: column; }
+.ie-narrow .ie-toolbar { flex-wrap: wrap; }
+.ie-narrow .ie-row { flex-direction: column; align-items: flex-start; }

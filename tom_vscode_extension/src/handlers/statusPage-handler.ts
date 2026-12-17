@@ -19,6 +19,9 @@ import { binaryFileName, currentDartBinariesStatus, DART_BINARY_FEATURE, HELP_CO
 import { BUILD_TOOL_PURPOSE, buildToolFileName, type BuildToolSource } from '../services/buildTools';
 import { resetUsage, usageSummary } from '../services/usageLedgerService';
 import { usageSectionHtml } from '../utils/usageSection';
+import { issueFlowSectionHtml, type IssueFlowSectionData } from '../utils/issueFlowSection';
+import { findUnownedRepositories, issueFlowSnapshot, readIssueFlow } from '../services/issueFlowStatus';
+import { liveIssueViewsPorts } from './issueViewsLive';
 import { extensionToolsOverviewHtml, toolById } from '../utils/extensionToolsCatalog';
 import { parseCompactionTarget, resolveCompactionTarget } from '../utils/compactionTarget';
 import type { UsageSummary } from '../utils/usageLedger';
@@ -484,6 +487,24 @@ export async function handleStatusAction(action: string, message: any): Promise<
         case 'resetUsage':
             await resetUsage();
             break;
+        // Issue flow (11_cex1): the incoming repositories read again; the unowned ones looked for (GitHub);
+        // buildkit_master.yaml opened at its issuekit: section (the global test repository).
+        case 'readIssueFlow':
+            await readIssueFlow(liveIssueViewsPorts());
+            break;
+        case 'findUnownedRepos':
+            await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Reading the open reports of the repositories no quest takes in…' },
+                () => findUnownedRepositories(liveIssueViewsPorts()));
+            break;
+        case 'editIssuekitSettings': {
+            const file = liveIssueViewsPorts().issuekitSettings().file;
+            if (!file) { void vscode.window.showWarningMessage('There is no buildkit_master.yaml in the workspace folder.'); break; }
+            const doc = await vscode.workspace.openTextDocument(file);
+            const line = Math.max(0, doc.getText().split('\n').findIndex((l) => /^issuekit:/.test(l)));
+            const at = new vscode.Position(line, 0);
+            await vscode.window.showTextDocument(doc, { selection: new vscode.Range(at, at) });
+            break;
+        }
         // Queue & Timer
         case 'setQueueOn':
         case 'setQueueOff': {
@@ -877,6 +898,8 @@ export interface StatusData {
     dartBinaries?: DartBinariesStatus;
     /** This window's usage totals (live-trail usage events, any transport). */
     usage?: UsageSummary;
+    /** The Issue flow section's data (services/issueFlowStatus.ts). */
+    issueFlow?: IssueFlowSectionData;
 }
 
 /**
@@ -975,6 +998,8 @@ export async function gatherStatusData(): Promise<StatusData> {
         build: checkBuildStatus(),
         dartBinaries: currentDartBinariesStatus(),
         usage: usageSummary(),
+        // Issue flow (11_cex1): kept between renders; the first read runs in the background and refreshes the page.
+        issueFlow: issueFlowSnapshot(liveIssueViewsPorts(), () => { void refreshStatusPage(); }),
     };
 }
 
@@ -1108,6 +1133,7 @@ export function getEmbeddedStatusHtml(status: StatusData): string {
     ${buildSectionHtml(status.build)}
     ${dartBinariesSectionHtml(status.dartBinaries)}
     ${usageSectionHtml(status.usage)}
+    ${issueFlowSectionHtml(status.issueFlow)}
     <!-- Queue & Timer Switches -->
     <div class="sp-section">
         <div class="sp-section-header">
