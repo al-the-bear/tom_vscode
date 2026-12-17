@@ -14,6 +14,10 @@
  *         release phase todo, no Replan; once queued read-only — Replan, Pause, Resume, Abort release todo, no Queue,
  *         no Edit; Open release run; partner rows per partner quest with the record's status, *placed* while the
  *         partner's quest master has not taken it; each button posts its action
+ *   RED-6 the sections of the plan's FEATURE EXPLORER (collab_execution 10_cex6): the header's state, ways, review
+ *         setting and next heartbeat; Needs attention with its actions; a member's card (progress, mode, review,
+ *         repositories) opening to its todos with resources and claim; where each quest stands and what ends a
+ *         column; the dependency graph's edges and Mermaid source; resources with an overlap; activity with filters
  */
 
 import test, { describe } from 'node:test';
@@ -24,6 +28,7 @@ import { JSDOM } from 'jsdom';
 
 import { buildExplorerPage } from '../releaseExplorerModel';
 import { fullRelease, input, model, product } from './_releaseViewStub';
+import { extrasInput } from './_releaseExplorerExtrasFixture';
 
 const ROOT = join(__dirname, '..', '..', '..');
 const asset = (file: string): string => readFileSync(join(ROOT, 'media', 'releaseExplorer', file), 'utf-8');
@@ -161,5 +166,46 @@ describe('RELEASE EXPLORER page', () => {
         done.releaseTodo!.status = 'completed';
         const page = buildExplorerPage(input(done));
         assert.deepEqual([page.board.releaseTodo?.editable, page.board.phases[0].queueable], [false, false], 'a completed release todo is neither edited nor queued');
+    });
+
+    test('RED-6: the sections of the plan\'s FEATURE EXPLORER', () => {
+        const { w, posted } = setup();
+        send(w, { type: 'page', page: buildExplorerPage(input(fullRelease(), { extras: extrasInput() })) });
+        assert.equal(text(q(w, '.state-line')), 'Phase 2 of 2 running · 1 of 3 groups done');
+        assert.equal(text(q(w, '.ways')), 'phase2: manual · phase3: process tom_specs_phase');
+        assert.equal(text(q(w, '.review-line')), 'review: on, from the release todo');
+        assert.equal(text(q(w, '.heartbeat')), 'next heartbeat 2026-12-17T09:00:00.000Z');
+        // Needs attention, before the other sections, each with its actions.
+        assert.ok(q(w, '#attention').compareDocumentPosition(q(w, '#changeSet')) & w.Node.DOCUMENT_POSITION_FOLLOWING);
+        assert.deepEqual(all(w, '.attention').map((a: Win) => a.dataset.kind), ['failed item', 'waiting for leases', 'review failed three times', 'merge conflict', 'stale lease', 'hand change', 'open ask']);
+        posted.length = 0;
+        for (const b of all(w, '#attention button')) { b.click(); }
+        assert.deepEqual(posted, [
+            { type: 'retryItem', id: 'gi7' }, { type: 'cancelGroup', id: 'gi7' }, { type: 'abort' }, { type: 'proceedLeases', id: 'gi8' },
+            { type: 'openLeases' }, { type: 'openTodos' }, { type: 'openAsk', id: 'ask1' },
+        ]);
+        // The card of a member, opening to its todos.
+        const card = q(w, '.member[data-ref="q/m1"]');
+        assert.equal(text(card.querySelector('.card-facts')), '1/2 done · mode releasebranch-strict (release-todo rel1) · review no verdict yet · app');
+        assert.equal(text(card.querySelector('summary')), '2 todos');
+        assert.match(text(card.querySelector('li[data-ref="q/t2"]')), /^Second in-progress git:\/\/github\.com\/me\/app#lib\/ held by q\/rel-app-1_5_0\/t2$/);
+        // Where each quest stands, what ends the column.
+        assert.equal(text(q(w, '#board th[data-phase="ph3"] .column-end')), 'hold: waits for core/c1');
+        assert.deepEqual(all(w, '#board .standing').map(text), ['process item sending at phase3/review', 'in its own window']);
+        // The graph: its edges always, the Mermaid source while Mermaid is not loaded.
+        assert.deepEqual(all(w, '#graph .edge').map((e: Win) => e.className), ['edge against cross'], 'the board\'s one phase: m1 needs core\'s c1, in the same phase');
+        assert.match(text(q(w, '#graph .mermaid-source')), /^flowchart LR/);
+        // Resources, an overlap marked; activity with its filters.
+        assert.deepEqual(all(w, '#resources tr.resource').map((r: Win) => [r.dataset.resource, r.classList.contains('overlap')]), [
+            ['git://github.com/me/app#lib/', true], ['git://github.com/me/app#lib/a.dart', true], ['git://github.com/me/web', false],
+        ]);
+        assert.deepEqual(all(w, '.activity-entry').map((e: Win) => e.dataset.kind), ['todo', 'notify', 'branch']);
+        const kind = q(w, '#actkind');
+        kind.value = 'branch';
+        kind.dispatchEvent(new w.Event('change', { bubbles: true }));
+        assert.deepEqual(all(w, '.activity-entry').map((e: Win) => e.dataset.kind), ['branch'], 'filtered by kind');
+        // Without the extras the sections are left out.
+        send(w, { type: 'page', page: buildExplorerPage(input()) });
+        for (const id of ['attention', 'graph', 'resources', 'activity']) { assert.equal(q(w, `#${id}`), null, id); }
     });
 });

@@ -9,6 +9,8 @@
  *   REH-5 the release todo's actions (collab_execution 10_cex4): Queue calls tomAi_queueReleaseTodo and shows its
  *         checks' refusal; Pause, Resume and Abort call tomAi_releaseTodoAction (Abort only when confirmed); Edit and
  *         Replan open the RELEASE TODOS editor; Open release run opens the release's lane
+ *   REH-6 Needs attention's actions (10_cex6): Retry and Cancel group call tomAi_releaseTodoAction with the item,
+ *         Proceed anyway (leases) the queue's, Answer opens the ask, RESOURCE LEASES is focused
  */
 
 import { describe, test } from 'node:test';
@@ -61,6 +63,9 @@ function world(windowQuest = 'q', o: { confirm?: boolean; refuseQueue?: boolean 
         proceedAnyway: (id) => { calls.push(`proceed ${id}`); return id === 'item7'; },
         openReleaseRun: async (lane) => { calls.push(`lane ${lane}`); },
         confirm: async (text, action) => { calls.push(`confirm ${action}: ${text.split('?')[0]}`); return o.confirm ?? true; },
+        proceedAnywayLeases: (id) => { calls.push(`leases ${id}`); return id === 'gi8'; },
+        openAsk: async (id) => { calls.push(`ask ${id}`); },
+        openLeases: async () => { calls.push('leases view'); },
     };
     void handler;
     return { pages: new ReleaseExplorerPages(deps), panels, calls };
@@ -83,6 +88,7 @@ describe('RELEASE EXPLORER pages (10_rcy4)', () => {
         assert.equal(panels.length, 3, 'a closed page is opened anew');
         const before = panels[1].posted.length;
         pages.refreshAll();
+        await new Promise((r) => setImmediate(r)); // the input may be read asynchronously (10_cex6)
         assert.equal(panels[1].posted.length, before + 1);
     });
 
@@ -151,5 +157,19 @@ describe('RELEASE EXPLORER pages (10_rcy4)', () => {
         await r.send({ type: 'abort' });
         assert.deepEqual(r.posted.filter((m) => m.type === 'answer').map((m) => [m.action, m.ok, m.text]), [['Queue ph3', false, 'The release todo rel1 does not pass its checks: g1 is in two release phase todos.']]);
         assert.ok(!refused.calls.some((c) => c.startsWith('tomAi_releaseTodoAction')), 'Abort declined: no tool call');
+    });
+
+    test('REH-6: Needs attention\'s actions', async () => {
+        const { pages, panels, calls } = world();
+        pages.open('app@1.5.0', 'q');
+        const p = panels[0];
+        await p.send({ type: 'ready' });
+        for (const m of [{ type: 'retryItem', id: 'gi7' }, { type: 'cancelGroup', id: 'gi7' }, { type: 'proceedLeases', id: 'gi8' }, { type: 'proceedLeases', id: 'gone' }, { type: 'openAsk', id: 'ask1' }, { type: 'openLeases' }]) { await p.send(m); }
+        assert.deepEqual(calls.slice(1), [
+            'tomAi_releaseTodoAction {"action":"retry","item":"gi7"}',
+            'tomAi_releaseTodoAction {"action":"cancel-group","item":"gi7"}',
+            'leases gi8', 'leases gone', 'ask ask1', 'leases view',
+        ]);
+        assert.ok(p.posted.some((m) => m.type === 'answer' && m.action === 'Proceed anyway' && m.ok === false && m.text === 'the item no longer waits for leases'));
     });
 });

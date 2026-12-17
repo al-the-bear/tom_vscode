@@ -134,32 +134,8 @@ export function liveCollabInput(): Omit<AgentCollabInput, 'selected'> | undefine
     const log = require('../services/notificationLog') as typeof import('../services/notificationLog');
     const file = log.notificationLogFile();
     const events = file ? log.readNotificationEvents(file).filter((e) => e.type === 'agentCollab') : [];
-    const releaseState = (release: string) => {
-        try {
-            const { liveReleaseTodoWriterPorts } = require('../tools/release-todo-tools') as typeof import('../tools/release-todo-tools');
-            const { getReleaseState } = require('../services/releaseTodoWriter') as typeof import('../services/releaseTodoWriter');
-            const r = getReleaseState(liveReleaseTodoWriterPorts(), { release });
-            return r.ok ? r.releaseTodo : undefined;
-        } catch { return undefined; }
-    };
-    const notified = (release: string): string[] => {
-        try { return ((require('../services/notificationStore') as typeof import('../services/notificationStore')).notificationStore()?.list({ release }) ?? []).map((e) => e.name); } catch { return []; }
-    };
-    const timing = (release: string) => {
-        try {
-            const { TimerEngine } = require('../managers/timerEngine') as typeof import('../managers/timerEngine'); // eslint-disable-line @typescript-eslint/naming-convention
-            const at = release.indexOf('@');
-            const { releaseTimerGroupName } = require('../utils/timerGroups') as typeof import('../utils/timerGroups');
-            const group = releaseTimerGroupName(release.slice(0, at), release.slice(at + 1));
-            const qc = TimerEngine.instance?.entries.find((e) => e.group === group && e.kind === 'quiet-check');
-            const store = (require('../services/notificationStore') as typeof import('../services/notificationStore')).notificationStore()?.list({ release }) ?? [];
-            const lastEvent = store.map((e) => e.at).sort().pop();
-            return {
-                ...(qc ? { quietCheck: { ...(qc.lastSentAt ? { lastAt: qc.lastSentAt } : {}), ...(qc.intervalMinutes ? { everyMinutes: qc.intervalMinutes } : {}) } } : {}),
-                ...(lastEvent ? { lastEvent } : {}),
-            };
-        } catch { return {}; }
-    };
+    // The release's state, Notifies and timing: shared with the RELEASE EXPLORER (handlers/releaseLive.ts).
+    const { liveReleaseState: releaseState, liveNotified: notified, liveReleaseTiming: timing } = require('./releaseLive') as typeof import('./releaseLive');
     const quests = [...new Set([WsPaths.getWorkspaceQuestId() ?? '', ...members.map((m) => m.quest)].filter(Boolean))];
     return { groups: deps.groups(), members, cardOf: (r) => deps.card(r), exchanges: live.store.exchanges(), events, releaseState, notified, timing, quests };
 }

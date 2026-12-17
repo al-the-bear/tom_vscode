@@ -11,6 +11,13 @@
  */
 
 import { releaseRunName } from './processRuns';
+import {
+    activity, attention, dependencyGraph, headerExtras, resourceRows, standing,
+    type ActivityEntry, type AttentionEntry, type AttentionInput, type GraphEdge, type HeaderExtras, type HeartbeatTimers, type LaneItem,
+    type MemberDetail, type ResourceRow, type ResourceUse, type Standing,
+} from './releaseExplorerExtras';
+import { resourcesOverlap } from './leaseTable';
+import type { ReleaseTodoView } from './releaseTodoView';
 import { releasePhaseNumber } from './releaseWatch';
 import type { ProductView, ReleaseCheckResult, ReleaseLight, ReleaseModel } from './releaseView';
 import { RELEASE_LIGHT_ICON } from './releasesTreeModel';
@@ -31,6 +38,36 @@ export interface ExplorerInput {
     windowQuest: string;
     /** The owning quest's partner placements of this release (config/partner-placements.<quest>.yaml). */
     placements?: ReadonlyArray<{ member: string; partner: string; release: string; state: string }>;
+    /** What the FEATURE EXPLORER's sections need (10_cex6, utils/releaseExplorerExtras.ts); absent: those sections are left out. */
+    extras?: ExplorerExtrasInput;
+}
+
+/** The inputs of the sections taken over from the plan's FEATURE EXPLORER (10_cex6). */
+export interface ExplorerExtrasInput {
+    /** The release todo's state (tomAi_getReleaseState's view). */
+    state?: ReleaseTodoView;
+    /** The release todo's review setting as resolved, `review: on, from …`. */
+    review?: string;
+    timers: HeartbeatTimers;
+    /** Now (ISO). */
+    now: string;
+    /** A board member's card, by its ref. */
+    memberDetails: Readonly<Record<string, MemberDetail>>;
+    /** This window's queue items in the release's lanes. */
+    items: readonly LaneItem[];
+    /** The release's Notify names in the notification store. */
+    notified: readonly string[];
+    /** Board member → board member it depends on (refs). */
+    dependencies: ReadonlyArray<{ from: string; to: string }>;
+    /** The resources the members name, with the member's phase index. */
+    resources: readonly ResourceUse[];
+    /** Who holds a lease on a resource now (the tables RESOURCE LEASES read last). */
+    leases: Readonly<Record<string, string>>;
+    activity: readonly ActivityEntry[];
+    reviewLimits: AttentionInput['reviewLimits'];
+    conflicts: AttentionInput['conflicts'];
+    staleLeases: AttentionInput['staleLeases'];
+    asks: AttentionInput['asks'];
 }
 
 /** Statuses of a release phase todo once its release queued it (tomAi_queueReleaseTodo sets in-progress). */
@@ -40,6 +77,14 @@ export type TraceMark = 'yes' | 'no' | 'notAvailable' | 'notApplicable' | 'unkno
 export const TRACE_COLUMNS = ['specified', 'codeSpecs', 'test', 'implemented', 'verified'] as const;
 
 export interface ExplorerPage {
+    /** The groups' dependency graph (10_cex6). */
+    graph?: { edges: GraphEdge[]; mermaid: string };
+    /** The resources the release's todos name (10_cex6). */
+    resources?: ResourceRow[];
+    /** The release's history (10_cex6). */
+    activity?: ReturnType<typeof activity>;
+    /** What waits for the user, with its actions (10_cex6). */
+    attention?: AttentionEntry[];
     ref: string;
     quest: string;
     /** The release's quest is not this window's: buttons offer to open its window first. */
@@ -62,6 +107,8 @@ export interface ExplorerPage {
         steps: Array<{ phase: string; step: string; state: 'passed' | 'current' | 'pending'; gate: boolean; report?: string }>;
         position?: string;
         buttons: { openRun: boolean; openPrm: boolean; openFolder: boolean };
+        /** The ways, review setting, one-line state and next heartbeat (10_cex6). */
+        extras?: HeaderExtras;
     };
     /** Absent when the PRM is not read (an error, not on this machine). */
     changeSet?: Array<{ id: string; title: string; category: string; source: string; status: string; trace: Record<(typeof TRACE_COLUMNS)[number], TraceMark>; traceAt?: string; level: string[] }>;
@@ -73,7 +120,9 @@ export interface ExplorerPage {
     board: {
         phases: Array<{ id: string; title: string; releasePhase?: string; status: string; queueable: boolean }>;
         quests: string[];
-        cells: Array<{ phase: string; quest: string; members: Array<{ ref: string; title: string; status: string; otherQuest: boolean }> }>;
+        cells: Array<{ phase: string; quest: string; members: Array<{ ref: string; title: string; status: string; otherQuest: boolean; detail?: MemberDetail }> }>;
+        /** Where each quest stands, what ends each phase column (10_cex6). */
+        standing?: Standing;
         holds: Array<{ id: string; text: string }>;
         /** The release todo and its actions (10_cex4): editable before it is queued, read-only after but for Replan. */
         releaseTodo?: { id: string; status: string; lane: string; queued: boolean; editable: boolean };
@@ -152,6 +201,19 @@ function stepsOf(input: ExplorerInput): ExplorerPage['header']['steps'] {
 }
 
 /** The page of `input.release`. */
+/** The sections taken over from the plan's FEATURE EXPLORER (10_cex6). */
+function addExtras(page: ExplorerPage, r: ReleaseModel, x: ExplorerExtrasInput, windowQuest: string): void {
+    page.header.extras = headerExtras(x.state, x.review, x.timers, new Date(x.now));
+    page.board.standing = standing(x.state, x.items, page.board.quests, windowQuest, x.notified);
+    const members = r.phaseTodos.flatMap((ph, i) => ph.members.map((m) => ({ ref: m.ref, title: m.title, quest: m.quest, phase: i, phaseLabel: ph.releasePhase ?? ph.title })));
+    page.graph = dependencyGraph(members, x.dependencies);
+    // A resource the notation does not read overlaps only itself.
+    const overlap = (a: string, b: string): boolean => { try { return resourcesOverlap(a, b); } catch { return a === b; } };
+    page.resources = resourceRows(x.resources, (res) => x.leases[res], overlap);
+    page.activity = activity(x.activity);
+    page.attention = attention({ state: x.state, items: x.items, reviewLimits: x.reviewLimits, conflicts: x.conflicts, staleLeases: x.staleLeases, asks: x.asks });
+}
+
 /** The release's lane, or `rel-<product>-<version>` as written when the version is no `x.y.z`. */
 function laneOf(product: string, version: string): string {
     try { return releaseRunName(product, version); } catch { return `rel-${product}-${version}`; }
@@ -197,7 +259,10 @@ export function buildExplorerPage(input: ExplorerInput): ExplorerPage {
         })),
         quests,
         cells: r.phaseTodos.flatMap((ph) => quests.map((q) => ({
-            phase: ph.id, quest: q, members: ph.members.filter((m) => m.quest === q).map((m) => ({ ref: m.ref, title: m.title, status: m.status, otherQuest: m.otherQuest })),
+            phase: ph.id, quest: q, members: ph.members.filter((m) => m.quest === q).map((m) => {
+                const detail = input.extras?.memberDetails[m.ref];
+                return { ref: m.ref, title: m.title, status: m.status, otherQuest: m.otherQuest, ...(detail ? { detail } : {}) };
+            }),
         }))).filter((c) => c.members.length > 0),
         holds: input.holds,
         ...(r.releaseTodo ? { releaseTodo: { id: r.releaseTodo.id, status: r.releaseTodo.status, lane: laneOf(r.product, r.version), queued, editable: open && !queued } } : {}),
@@ -207,6 +272,7 @@ export function buildExplorerPage(input: ExplorerInput): ExplorerPage {
         ref: r.ref, quest: r.quest, otherQuest: r.quest !== input.windowQuest, header, board,
         reports: { rounds: input.roundReports, release: input.releaseReports }, line: s(rel.line) || '—',
     };
+    if (input.extras) { addExtras(page, r, input.extras, input.windowQuest); }
     if (!prm) { return page; }
 
     page.changeSet = prm.changeItems.map((i) => {

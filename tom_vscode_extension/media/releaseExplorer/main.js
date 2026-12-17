@@ -7,11 +7,13 @@
 //   { type: 'trace', item } (a change item's row), { type: 'sync' }, { type: 'checkSync', point };
 //   { type: 'proceedAnyway', id }, { type: 'redGreen', item }, { type: 'takeIn', from }, { type: 'replay', from };
 //   the release todo's actions: { type: 'queuePhase', id }, { type: 'pause' }, { type: 'resume' }, { type: 'abort' },
-//   { type: 'openReleaseRun' }, { type: 'editTodos' } (before it is queued), { type: 'replan' } (after).
+//   { type: 'openReleaseRun' }, { type: 'editTodos' } (before it is queued), { type: 'replan' } (after);
+//   Needs attention (10_cex6): { type: 'retryItem' | 'cancelGroup' | 'proceedLeases' | 'openAsk', id }, { type: 'openLeases' }.
 // It never writes and never runs a check itself: each button is a message the host turns into a tool call.
 (function () {
     var vscode = acquireVsCodeApi();
     var INIT = window.__INIT__ || {};
+    var SCRIPT_NONCE = (document.currentScript && document.currentScript.nonce) || '';
     if (INIT.codiconsUri) {
         var link = document.createElement('link');
         link.rel = 'stylesheet';
@@ -54,6 +56,14 @@
                 var inner = s.report ? '<button class="link report" data-file="' + esc(s.report) + '">' + label + '</button>' : label;
                 return '<span class="step ' + esc(s.state) + (s.gate ? ' gate' : '') + '" data-step="' + esc(s.phase + '/' + s.step) + '">' + inner + '</span>';
             }).join('') + '</div>';
+        }
+        if (h.extras) {
+            // The FEATURE EXPLORER's header lines (10_cex6): state, ways, review setting, next heartbeat.
+            var x = h.extras;
+            html += '<div class="extras"><div class="state-line">' + esc(x.state) + '</div>'
+                + (x.ways.length ? '<div class="muted ways">' + x.ways.map(function (w) { return esc((w.phase || w.phaseTodo) + ': ' + w.way); }).join(' · ') + '</div>' : '')
+                + (x.review ? '<div class="muted review-line">' + esc(x.review) + '</div>' : '')
+                + '<div class="muted heartbeat">next heartbeat ' + esc(x.nextHeartbeat || '—') + '</div></div>';
         }
         html += '<div class="actions">'
             + (h.buttons.openRun ? btn('openRun', 'Open run') : '')
@@ -122,6 +132,62 @@
         return html + btn('openReleaseRun', 'Open release run', { lane: rt.lane }) + '</div>';
     }
 
+    // A member's card (10_cex6): progress, mode, review, repositories; it opens to its todos.
+    function card(d) {
+        if (!d) { return ''; }
+        var facts = [d.progress ? d.progress.done + '/' + d.progress.total + ' done' : '', d.mode ? 'mode ' + d.mode : '', d.review ? 'review ' + d.review : '', d.repositories.length ? d.repositories.join(', ') : ''].filter(Boolean);
+        return '<div class="muted card-facts">' + facts.map(esc).join(' · ') + '</div>'
+            + (d.todos.length ? '<details class="card-todos"><summary>' + d.todos.length + ' todo' + (d.todos.length === 1 ? '' : 's') + '</summary><ul>' + d.todos.map(function (t) {
+                return '<li data-ref="' + esc(t.ref) + '">' + esc(t.title) + ' <span class="chip">' + esc(t.status) + '</span>'
+                    + (t.resources.length ? ' <span class="res">' + t.resources.map(esc).join(', ') + '</span>' : '') + (t.claim ? ' <span class="claim">' + esc(t.claim) + '</span>' : '') + '</li>';
+            }).join('') + '</ul></details>' : '');
+    }
+
+    // Needs attention (10_cex6): what waits for you, each with its actions.
+    function attention(list) {
+        if (!list || !list.length) { return ''; }
+        return '<section id="attention"><h2>Needs attention <span class="chip bad">' + list.length + '</span></h2>' + list.map(function (a) {
+            return '<div class="attention" data-kind="' + esc(a.kind) + '"><b>' + esc(a.kind) + '</b> ' + esc(a.text) + ' '
+                + a.actions.map(function (act) { return btn('attn ' + act.type, act.label, act.data || {}); }).join('') + '</div>';
+        }).join('') + '</section>';
+    }
+
+    // The groups' dependency graph (10_cex6): Mermaid when it is loaded, its edges as a list always.
+    function graph(g) {
+        if (!g) { return ''; }
+        var html = '<section id="graph"><h2>Dependencies between the groups</h2>';
+        if (!g.edges.length) { return html + '<div class="muted">No dependencies between the board\'s groups.</div></section>'; }
+        html += '<div class="mermaid-graph"><pre class="mermaid-source">' + esc(g.mermaid) + '</pre></div><ul class="edges">' + g.edges.map(function (e) {
+            return '<li class="edge' + (e.against ? ' against' : '') + (e.cross ? ' cross' : '') + '">' + esc(e.from) + ' needs ' + esc(e.to)
+                + (e.cross ? ' <span class="chip">across quests</span>' : '') + (e.against ? ' <span class="chip bad">against the phase order</span>' : '') + '</li>';
+        }).join('') + '</ul>';
+        return html + '</section>';
+    }
+
+    function resourcesSection(rows) {
+        if (!rows) { return ''; }
+        var html = '<section id="resources"><h2>Resources</h2>';
+        if (!rows.length) { return html + '<div class="muted">The release\'s groups name no resources.</div></section>'; }
+        return html + '<table><tr><th>Resource</th><th>Named by</th><th>Lease</th></tr>' + rows.map(function (r) {
+            return '<tr class="resource' + (r.overlap ? ' overlap' : '') + '" data-resource="' + esc(r.resource) + '"><td class="res">' + esc(r.resource) + (r.overlap ? ' <span class="chip bad">overlap in one phase</span>' : '') + '</td><td>'
+                + r.uses.map(function (u) { return esc(u.phaseLabel + ': ' + u.title + ' (' + u.source + ')'); }).join('<br>') + '</td><td>' + esc(r.lease || '—') + '</td></tr>';
+        }).join('') + '</table></section>';
+    }
+
+    var activityFilter = { kind: '', quest: '', group: '' };
+    function activitySection(a) {
+        if (!a) { return ''; }
+        function select(id, values, label) {
+            return '<select id="' + id + '"><option value="">' + esc(label) + '</option>' + values.map(function (v) { return '<option value="' + esc(v) + '"' + (activityFilter[id.slice(3)] === v ? ' selected' : '') + '>' + esc(v) + '</option>'; }).join('') + '</select>';
+        }
+        var shown = a.entries.filter(function (e) {
+            return (!activityFilter.kind || e.kind === activityFilter.kind) && (!activityFilter.quest || e.quest === activityFilter.quest) && (!activityFilter.group || e.group === activityFilter.group);
+        });
+        return '<section id="activity"><h2>Activity</h2><div class="filters">' + select('actkind', a.kinds, 'every kind') + select('actquest', a.quests, 'every quest') + select('actgroup', a.groups, 'every group') + '</div>'
+            + (shown.length ? shown.map(function (e) { return '<div class="activity-entry" data-kind="' + esc(e.kind) + '"><span class="muted">' + esc(e.at) + '</span> <b>' + esc(e.kind) + '</b> ' + esc(e.text) + '</div>'; }).join('') : '<div class="muted">Nothing.</div>')
+            + '</section>';
+    }
+
     function partners(list) {
         if (!list || !list.length) { return ''; }
         return '<h3>Partner members</h3>' + list.map(function (p) {
@@ -136,13 +202,16 @@
         var html = '<section id="board"><h2>Release todos ' + btn('openTodos', 'Open release todos') + '</h2>' + releaseTodoActions(b.releaseTodo);
         if (!b.phases.length) { return html + '<div class="muted">No release phase todos.</div>' + partners(b.partners) + '</section>'; }
         html += '<table><tr><th>Quest</th>' + b.phases.map(function (p) {
-            return '<th data-phase="' + esc(p.id) + '">' + esc(p.releasePhase || p.title) + ' <span class="chip">' + esc(p.status) + '</span>' + (p.queueable ? ' ' + btn('queuePhase', 'Queue', { id: p.id }) : '') + '</th>';
+            var end = b.standing && b.standing.columnEnd[p.id];
+            return '<th data-phase="' + esc(p.id) + '">' + esc(p.releasePhase || p.title) + ' <span class="chip">' + esc(p.status) + '</span>' + (p.queueable ? ' ' + btn('queuePhase', 'Queue', { id: p.id }) : '')
+                + (end ? '<div class="column-end' + (end.done ? ' done' : '') + '">' + esc(end.text) + '</div>' : '') + '</th>';
         }).join('') + '</tr>';
         b.quests.forEach(function (q) {
-            html += '<tr><td>' + esc(q) + '</td>' + b.phases.map(function (p) {
+            var stands = b.standing && b.standing.byQuest[q];
+            html += '<tr><td>' + esc(q) + (stands ? '<div class="muted standing">' + esc(stands) + '</div>' : '') + '</td>' + b.phases.map(function (p) {
                 var cell = b.cells.filter(function (c) { return c.phase === p.id && c.quest === q; })[0];
                 return '<td class="cell" data-cell="' + esc(p.id + '|' + q) + '">' + (cell ? cell.members.map(function (m) {
-                    return '<div class="member' + (m.otherQuest ? ' other' : '') + '">' + esc(m.title) + ' <span class="chip">' + esc(m.status) + '</span>' + (m.otherQuest ? ' <span class="muted">(' + esc(q) + ')</span>' : '') + '</div>';
+                    return '<div class="member' + (m.otherQuest ? ' other' : '') + '" data-ref="' + esc(m.ref) + '">' + esc(m.title) + ' <span class="chip">' + esc(m.status) + '</span>' + (m.otherQuest ? ' <span class="muted">(' + esc(q) + ')</span>' : '') + card(m.detail) + '</div>';
                 }).join('') : '') + '</td>';
             }).join('') + '</tr>';
         });
@@ -182,16 +251,35 @@
 
     function render() {
         if (!page) { return; }
-        var html = header(page.header);
+        var html = header(page.header) + attention(page.attention);
         if (page.changeSet) { html += changeSet(page.changeSet); }
         if (page.dependencies) { html += dependencies(page.dependencies); }
         if (page.syncPoints) { html += syncPoints(page.syncPoints); }
-        html += board(page.board);
+        html += board(page.board) + graph(page.graph) + resourcesSection(page.resources);
         if (page.defects) { html += defects(page.defects); }
         if (page.owed) { html += owed(page.owed); }
-        html += reports(page.reports);
+        html += reports(page.reports) + activitySection(page.activity);
         html += '<section id="line"><h2>Line</h2><div class="muted">line ' + esc(page.line) + ' — the lines strip comes with the release lines page.</div></section>';
         root.innerHTML = html;
+        drawGraph();
+    }
+
+    // Mermaid draws the graph when the host gave its script (window.__INIT__.mermaidUri); else its source stays.
+    var mermaidState = 'none';
+    function drawGraph() {
+        var pre = document.querySelector('#graph .mermaid-source');
+        if (!pre || !INIT.mermaidUri) { return; }
+        if (mermaidState === 'none') {
+            mermaidState = 'loading';
+            var sc = document.createElement('script');
+            sc.src = INIT.mermaidUri;
+            sc.nonce = (document.currentScript && document.currentScript.nonce) || SCRIPT_NONCE;
+            sc.onload = function () { mermaidState = 'ready'; window.mermaid.initialize({ startOnLoad: false, theme: document.body.classList.contains('vscode-light') ? 'default' : 'dark' }); drawGraph(); };
+            document.head.appendChild(sc);
+            return;
+        }
+        if (mermaidState !== 'ready') { return; }
+        window.mermaid.render('releaseGraph' + Date.now(), pre.textContent).then(function (r) { var box = pre.parentNode; if (box) { box.innerHTML = r.svg; } }).catch(function () { /* the source stays */ });
     }
 
     root.addEventListener('click', function (e) {
@@ -199,11 +287,18 @@
         if (b) {
             var d = b.dataset;
             if (b.classList.contains('report')) { vscode.postMessage({ type: 'openReport', file: d.file }); return; }
+            if (b.classList.contains('attn')) {
+                // Needs attention: the entry's action, its data as given.
+                var kind = ['retryItem', 'cancelGroup', 'abort', 'proceedLeases', 'openAsk', 'openLeases', 'openTodos'].filter(function (k) { return b.classList.contains(k); })[0];
+                if (kind) { vscode.postMessage(d.id ? { type: kind, id: d.id } : { type: kind }); }
+                return;
+            }
             var simple = ['openRun', 'openPrm', 'openFolder', 'refresh', 'sync', 'openTodos', 'editTodos', 'replan', 'pause', 'resume', 'abort', 'openReleaseRun'];
             for (var i = 0; i < simple.length; i++) { if (b.classList.contains(simple[i])) { vscode.postMessage({ type: simple[i] }); return; } }
             if (b.classList.contains('checkSync')) { vscode.postMessage({ type: 'checkSync', point: d.point }); return; }
             if (b.classList.contains('proceedAnyway')) { vscode.postMessage({ type: 'proceedAnyway', id: d.id }); return; }
             if (b.classList.contains('queuePhase')) { vscode.postMessage({ type: 'queuePhase', id: d.id }); return; }
+            
             if (b.classList.contains('redGreen')) { vscode.postMessage({ type: 'redGreen', item: d.item }); return; }
             if (b.classList.contains('takeIn')) { vscode.postMessage({ type: 'takeIn', from: d.from }); return; }
             if (b.classList.contains('replay')) { vscode.postMessage({ type: 'replay', from: d.from }); return; }
@@ -211,6 +306,11 @@
         }
         var row = e.target.closest ? e.target.closest('tr.item') : null;
         if (row) { vscode.postMessage({ type: 'trace', item: row.dataset.item }); }
+    });
+
+    root.addEventListener('change', function (e) {
+        var id = e.target && e.target.id;
+        if (id === 'actkind' || id === 'actquest' || id === 'actgroup') { activityFilter[id.slice(3)] = e.target.value; render(); }
     });
 
     window.addEventListener('message', function (e) {

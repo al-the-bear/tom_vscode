@@ -57,8 +57,8 @@ export interface ExplorerPanel {
 }
 
 export interface ExplorerDeps {
-    /** The page input of `ref` in `quest`, or why there is none. */
-    input(ref: string, quest: string): ExplorerInput | { error: string };
+    /** The page input of `ref` in `quest`, or why there is none (async: the sections of 10_cex6 read the lease needs). */
+    input(ref: string, quest: string): ExplorerInput | { error: string } | Promise<ExplorerInput | { error: string }>;
     windowQuest(): string;
     createPanel(title: string, preserveFocus: boolean): ExplorerPanel;
     /** Run a tool as the user's own action; answers its JSON text. */
@@ -76,6 +76,12 @@ export interface ExplorerDeps {
     openReleaseRun?(lane: string): Promise<void>;
     /** Ask before a destructive action (Abort release todo); without it such an action does not run. */
     confirm?(text: string, action: string): Promise<boolean>;
+    /** Needs attention (10_cex6): the queue's Proceed anyway for an item waiting for leases; false when it no longer waits. */
+    proceedAnywayLeases?(id: string): boolean;
+    /** Needs attention: an open ask, where it is answered (the Q&A editor). */
+    openAsk?(id: string): Promise<void>;
+    /** Needs attention: RESOURCE LEASES. */
+    openLeases?(): Promise<void>;
 }
 
 /** The tool a writing button calls, with its arguments from the release and the message. */
@@ -91,6 +97,8 @@ export function toolCallOf(ref: string, msg: ExplorerMessage): { tool: string; i
         case 'pause': return { tool: 'tomAi_releaseTodoAction', input: { action: 'pause', release: ref }, action: 'Pause' };
         case 'resume': return { tool: 'tomAi_releaseTodoAction', input: { action: 'resume', release: ref }, action: 'Resume' };
         case 'abort': return { tool: 'tomAi_releaseTodoAction', input: { action: 'abort', release: ref }, action: 'Abort release todo' };
+        case 'retryItem': return msg.id ? { tool: 'tomAi_releaseTodoAction', input: { action: 'retry', item: msg.id }, action: `Retry ${msg.id}` } : undefined;
+        case 'cancelGroup': return msg.id ? { tool: 'tomAi_releaseTodoAction', input: { action: 'cancel-group', item: msg.id }, action: `Cancel group of ${msg.id}` } : undefined;
         default: return undefined;
     }
 }
@@ -119,7 +127,7 @@ export class ReleaseExplorerPages {
     open(ref: string, quest: string, preserveFocus = false): void {
         const key = `${quest}/${ref}`;
         const known = this.pages.get(key);
-        if (known) { known.panel.reveal(); this.update(known); return; }
+        if (known) { known.panel.reveal(); void this.update(known); return; }
         const panel = this.deps.createPanel(`Release ${ref}`, preserveFocus);
         const p: OpenPage = { ref, quest, panel };
         this.pages.set(key, p);
@@ -129,11 +137,11 @@ export class ReleaseExplorerPages {
 
     /** Read every open page again (the release-view watcher's event). */
     refreshAll(): void {
-        for (const p of this.pages.values()) { this.update(p); }
+        for (const p of this.pages.values()) { void this.update(p); }
     }
 
-    private update(p: OpenPage): void {
-        const input = this.deps.input(p.ref, p.quest);
+    private async update(p: OpenPage): Promise<void> {
+        const input = await this.deps.input(p.ref, p.quest);
         if ('error' in input) {
             p.page = undefined;
             void p.panel.webview.postMessage({ type: 'empty', text: input.error });
@@ -150,7 +158,7 @@ export class ReleaseExplorerPages {
         switch (msg?.type) {
             case 'ready':
             case 'refresh':
-                this.update(p);
+                await this.update(p);
                 return;
             case 'openRun':
                 if (release) { await this.deps.openRun(release); }
@@ -179,7 +187,19 @@ export class ReleaseExplorerPages {
                 if (msg.id && !this.deps.proceedAnyway(msg.id)) {
                     void p.panel.webview.postMessage({ type: 'answer', action: 'Proceed anyway', ok: false, text: 'the item no longer waits at a phase hold' });
                 }
-                this.update(p);
+                await this.update(p);
+                return;
+            case 'proceedLeases':
+                if (msg.id && !this.deps.proceedAnywayLeases?.(msg.id)) {
+                    void p.panel.webview.postMessage({ type: 'answer', action: 'Proceed anyway', ok: false, text: 'the item no longer waits for leases' });
+                }
+                await this.update(p);
+                return;
+            case 'openAsk':
+                if (msg.id) { await this.deps.openAsk?.(msg.id); }
+                return;
+            case 'openLeases':
+                await this.deps.openLeases?.();
                 return;
         }
         const call = toolCallOf(p.ref, msg);
@@ -199,7 +219,7 @@ export class ReleaseExplorerPages {
         } else {
             void p.panel.webview.postMessage({ type: 'answer', action: call.action, ...answerLine(text) });
         }
-        this.update(p);
+        await this.update(p);
     }
 }
 
@@ -238,7 +258,7 @@ function gateReports(folder: string | undefined, steps: string[]): Record<string
 }
 
 /** The page input of `ref` (`<product>@<version>`) in `quest`, from the live files. */
-export function liveExplorerInput(ref: string, quest: string): ExplorerInput | { error: string } {
+export async function liveExplorerInput(ref: string, quest: string): Promise<ExplorerInput | { error: string }> {
     const { liveReleaseViewSources } = require('../tools/releaseViewLive') as typeof import('../tools/releaseViewLive');
     const { WsPaths } = require('../utils/workspacePaths') as typeof import('../utils/workspacePaths'); // eslint-disable-line @typescript-eslint/naming-convention
     const sources = liveReleaseViewSources();
@@ -269,6 +289,7 @@ export function liveExplorerInput(ref: string, quest: string): ExplorerInput | {
         release, product, ...(phases ? { phases } : {}), gateReports: gateReports(release.folder, gates),
         roundReports: rounds, releaseReports, holds, windowQuest: WsPaths.getWorkspaceQuestId() ?? '',
         placements: livePlacements(release.quest),
+        extras: await (require('./releaseLive') as typeof import('./releaseLive')).liveExplorerExtras(release),
     };
 }
 
@@ -295,10 +316,12 @@ export function registerReleaseExplorer(context: vscode.ExtensionContext): void 
             const extPath = getExtensionPath() ?? context.extensionPath;
             const panel = vscode.window.createWebviewPanel(RELEASE_EXPLORER_VIEW_TYPE, title, { viewColumn: vscode.ViewColumn.Active, preserveFocus }, {
                 enableScripts: true, retainContextWhenHidden: true,
-                localResourceRoots: [vscode.Uri.file(path.join(extPath, 'media')), vscode.Uri.file(path.join(extPath, 'node_modules', '@vscode', 'codicons', 'dist'))],
+                localResourceRoots: [vscode.Uri.file(path.join(extPath, 'media')), vscode.Uri.file(path.join(extPath, 'node_modules', '@vscode', 'codicons', 'dist')), vscode.Uri.file(path.join(extPath, 'node_modules', 'mermaid', 'dist'))],
             });
             const codicons = panel.webview.asWebviewUri(vscode.Uri.file(path.join(extPath, 'node_modules', '@vscode', 'codicons', 'dist', 'codicon.css'))).toString();
-            panel.webview.html = loadWebviewHtml(panel.webview, 'releaseExplorer', { init: { codiconsUri: codicons } });
+            // Mermaid draws the dependency graph (10_cex6), loaded from the extension like the MD Browser's.
+            const mermaid = panel.webview.asWebviewUri(vscode.Uri.file(path.join(extPath, 'node_modules', 'mermaid', 'dist', 'mermaid.min.js'))).toString();
+            panel.webview.html = loadWebviewHtml(panel.webview, 'releaseExplorer', { init: { codiconsUri: codicons, mermaidUri: mermaid } });
             return panel as unknown as ExplorerPanel;
         },
         runTool: async (name, input) => {
@@ -320,6 +343,14 @@ export function registerReleaseExplorer(context: vscode.ExtensionContext): void 
         openTodos: async (ref, quest) => { await vscode.commands.executeCommand('tomAi.showReleaseTodos', { release: ref, quest }); },
         openReleaseRun: async (lane) => { await vscode.commands.executeCommand('tomAi.editor.promptQueue', { run: lane }); },
         confirm: async (text, action) => (await vscode.window.showWarningMessage(text, { modal: true }, action)) === action,
+        proceedAnywayLeases: (id) => {
+            try {
+                const { PromptQueueManager } = require('../managers/promptQueueManager') as typeof import('../managers/promptQueueManager'); // eslint-disable-line @typescript-eslint/naming-convention
+                return PromptQueueManager.instance.proceedAnywayLeases(id);
+            } catch { return false; }
+        },
+        openAsk: async (id) => { await vscode.commands.executeCommand('tomAi.showQuestionsAndAnswers', { askId: id }); },
+        openLeases: async () => { await vscode.commands.executeCommand('tomAi.resourceLeases.focus'); },
         proceedAnyway: (id) => {
             try {
                 const { PromptQueueManager } = require('../managers/promptQueueManager') as typeof import('../managers/promptQueueManager'); // eslint-disable-line @typescript-eslint/naming-convention
