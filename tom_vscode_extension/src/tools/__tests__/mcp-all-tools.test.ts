@@ -477,6 +477,16 @@ function inputs(): Record<string, Input> {
         tomAi_specDiff: { from: { release: '1.0.0' }, to: { release: '1.1.0' } },
         tomAi_releaseImpact: { release: '1.1.0' },
         tomAi_releaseReport: { release: '1.1.0', dryRun: true },
+        // The release-wide tools (10_rcy1): no product in the sandbox quest, so each refuses before it runs or asks.
+        tomAi_checkSyncPoints: { release: '1.1.0' },
+        tomAi_consolidate: { product: 'app' },
+        tomAi_majorBaseline: { release: '2.0.0', dryRun: true },
+        tomAi_specTrace: { release: '1.1.0', item: 'CHI-ITEM-1' },
+        tomAi_releaseNotes: { release: '1.1.0' },
+        tomAi_releaseView: { release: '1.1.0' },
+        tomAi_defectCheck: { release: '1.1.0', check: 'derivation' },
+        tomAi_defectRedGreen: { release: '1.1.0', item: 'CHI-ITEM-1', dryRun: true },
+        tomAi_migrateSpecRoot: { product: 'app', dryRun: true },
         tomAi_specCreateDocument: { file: 'specs/new.tomspecs.yaml', root: 'SBP' },
         tomAi_createSession: { name: 'mcp-test' },
     };

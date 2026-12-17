@@ -67,6 +67,19 @@ export const SPEC_COMMANDS: Readonly<Record<string, string>> = {
     'dep-update': ':spec-dep-update',
     // The candidates sync (spec_candidates_sync): the specification's open scope as a plan for the candidates group.
     'candidates-sync': ':spec-candidates-sync',
+    // The release-wide commands (release-wide-tools.ts): shared sections, a major's consolidation and baseline,
+    // traces, notes and views, the defect checks, the spec root's move into the release layout.
+    'sync-check': ':spec-sync-check',
+    'sync-agree': ':spec-sync-agree',
+    'consolidate': ':spec-consolidate',
+    'major-baseline': ':spec-major-baseline',
+    'trace': ':spec-trace',
+    'release-notes': ':spec-release-notes',
+    'release-view': ':spec-release-view',
+    'derivation-check': ':spec-derivation-check',
+    'suite-check': ':spec-suite-check',
+    'red-green': ':spec-red-green',
+    'root-migrate': ':spec-root-migrate',
     // The impact walk of a release's documents as JSON (`--documents <folder> --json --out <file>`).
     'impact-walk': ':spec-impact-walk',
 };

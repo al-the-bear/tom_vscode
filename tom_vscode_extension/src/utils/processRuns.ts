@@ -16,7 +16,7 @@
  * release's lane, `rel-<product>-<major>_<minor>_<patch>`
  * ({@link releaseRunName}), which only the release start creates.
  *
- * Pure name rules, no fs.
+ * Pure name rules and the lane-rename plan, no fs ({@link applyLaneRename} works through its ports).
  */
 
 /** The run every quest has. */
@@ -148,4 +148,80 @@ export function processLaneError(run: string, opts: { releaseStart?: boolean } =
 export function normalizeRun(run: string | undefined | null): string {
     const r = (run ?? '').trim();
     return r ? r : DEFAULT_RUN;
+}
+
+// ---------------------------------------------------------------------------
+// Renaming a lane (release_cycles 10_rcy1: a todo's process moves into its release lane)
+// ---------------------------------------------------------------------------
+
+/** A queue item as a lane rename sees it: its id, its lane and whether it belongs to the todo that moves. */
+export interface LaneRenameItem {
+    id: string;
+    run: string;
+    /** The item runs the moving todo (its process, its walk, its TODO item). */
+    ofTodo: boolean;
+}
+
+/** What a lane rename does ({@link planLaneRename}). */
+export interface LaneRenamePlan {
+    from: string;
+    to: string;
+    /**
+     * The lane is shared — another todo's process runs in it, or an item of it belongs to another todo — so it is not
+     * renamed: only the moving todo's own items go to the new lane.
+     */
+    shared: boolean;
+    /** The queue items whose run becomes `to`. */
+    items: string[];
+    /** The queue settings (with the run's default role) and the chat-variable set move to `to`: a whole rename only. */
+    settings: boolean;
+    /** The sessions `<session>@<from>` renamed `<session>@<to>`: a whole rename only. */
+    sessions: Array<{ from: string; to: string }>;
+}
+
+/**
+ * The rename of lane `from` into `to` for one todo's process: `otherTodos` the other todos whose processes run in
+ * `from`, `items` the queue items, `sessions` the quest's session names. A lane no other todo uses is renamed as a
+ * whole — queue settings and role, sessions, the run of every item; a shared lane stays, and only the todo's own
+ * items move. `default` and the standard runs are never renamed (they are shared by definition).
+ */
+export function planLaneRename(input: {
+    from: string;
+    to: string;
+    otherTodos: readonly string[];
+    items: readonly LaneRenameItem[];
+    sessions: readonly string[];
+}): LaneRenamePlan {
+    const from = normalizeRun(input.from);
+    const to = normalizeRun(input.to);
+    const inLane = input.items.filter((i) => normalizeRun(i.run) === from);
+    const shared = isStandardRun(from) || input.otherTodos.length > 0 || inLane.some((i) => !i.ofTodo);
+    if (from === to) { return { from, to, shared, items: [], settings: false, sessions: [] }; }
+    if (shared) {
+        return { from, to, shared, items: inLane.filter((i) => i.ofTodo).map((i) => i.id), settings: false, sessions: [] };
+    }
+    const suffix = `@${from}`;
+    const sessions = input.sessions
+        .filter((s) => s.endsWith(suffix) && s.length > suffix.length)
+        .map((s) => ({ from: s, to: `${s.slice(0, -suffix.length)}@${to}` }));
+    return { from, to, shared, items: inLane.map((i) => i.id), settings: true, sessions };
+}
+
+/** Where a lane rename is applied: the queue, the sessions and the chat variables of the quest. */
+export interface LaneRenamePorts {
+    /** Move items `itemIds` to lane `to` (their run, and with `settings` a session `<x>@<from>` to `<x>@<to>`); with `settings` the queue settings too. */
+    moveQueueLane(from: string, to: string, itemIds: readonly string[], settings: boolean): void;
+    /** Rename a session; false when it could not be renamed. */
+    renameSession(from: string, to: string): boolean;
+    /** Move the lane's chat-variable set. */
+    renameChatVariables(from: string, to: string): void;
+}
+
+/** Apply `plan`; answers the sessions that could not be renamed. */
+export function applyLaneRename(ports: LaneRenamePorts, plan: LaneRenamePlan): { sessionsKept: string[] } {
+    if (plan.from === plan.to) { return { sessionsKept: [] }; }
+    ports.moveQueueLane(plan.from, plan.to, plan.items, plan.settings);
+    const sessionsKept = plan.sessions.filter((s) => !ports.renameSession(s.from, s.to)).map((s) => s.from);
+    if (plan.settings) { ports.renameChatVariables(plan.from, plan.to); }
+    return { sessionsKept };
 }

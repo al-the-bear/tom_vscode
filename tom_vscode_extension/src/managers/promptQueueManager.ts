@@ -3125,6 +3125,34 @@ export class PromptQueueManager {
     }
 
     /**
+     * Move items into another lane (release_cycles 10_rcy1, utils/processRuns.ts `applyLaneRename`): each item of
+     * `itemIds` gets run `to` (its process run's too); with `settings` — the lane renamed as a whole — a session
+     * `<x>@<from>` becomes `<x>@<to>` and the lane's queue settings (its default role among them) move to `to`.
+     */
+    moveQueueLane(from: string, to: string, itemIds: readonly string[], settings: boolean): void {
+        const src = normalizeRun(from);
+        const dst = normalizeRun(to);
+        const ids = new Set(itemIds);
+        const suffix = `@${src}`;
+        let changed = 0;
+        for (const item of this._items) {
+            if (!ids.has(item.id)) { continue; }
+            item.run = dst === DEFAULT_RUN ? undefined : dst;
+            if (item.processRun) { item.processRun = { ...item.processRun, run: dst }; }
+            if (settings && item.session?.endsWith(suffix)) { item.session = `${item.session.slice(0, -suffix.length)}@${dst}`; }
+            changed++;
+        }
+        if (settings && src !== DEFAULT_RUN && this._runSettings.has(src)) {
+            this._putRunSettings(dst, { ...this._runSettings.get(src)! });
+            this._dropRunSettings(src);
+            this.persistSettings();
+        }
+        if (changed) { this.persist(); }
+        logQueue(`Lane moved: ${src} -> ${dst}, items=${changed}${settings ? ', settings moved' : ''}`);
+        this._onDidChange.fire();
+    }
+
+    /**
      * Move item up (index - 1), down (index + 1), or to the front of the pending
      * queue (`'front'`).
      *

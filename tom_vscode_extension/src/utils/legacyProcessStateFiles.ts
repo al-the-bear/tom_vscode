@@ -1,7 +1,7 @@
 /**
  * The run state files of the old process engine — `<quest folder>/config/process-state.<quest>.yaml` (the run
  * `default`) and `process-state.<quest>.<run>.yaml` (another run) — as only the `_ai` format migration still reads
- * them (aiFormatMigration.ts, defaultRunMigration.ts, formatV11/, the format check questFormat.ts, and
+ * them (aiFormatMigration.ts, defaultRunMigration.ts, formatV11/, the format check questFormat.ts, tomAi_migrateSpecRoot's refusal, and
  * processStateMigration.ts, which moves them into todos and keeps them in `config/migrated/`, format version 14,
  * with services/processStateFillIn.ts at each start). The process engine keeps a process's
  * state in its todo's `processes` entry (managers/processStateStore.ts) and names none of these files.
@@ -26,6 +26,14 @@ export function runOfStateFile(quest: string, fileName: string): string | null {
     if (!fileName.startsWith(prefix) || !fileName.endsWith('.yaml')) { return null; }
     const run = fileName.slice(prefix.length, -'.yaml'.length);
     return RUN_NAME.test(run) && run !== DEFAULT_RUN ? run : null;
+}
+
+/**
+ * The old run state files among `names` (the file names of the quest's `config/` folder): a quest that still has one
+ * is not migrated yet (tomAi_migrateSpecRoot refuses it, naming the automatic migration).
+ */
+export function legacyStateFilesAmong(quest: string, names: readonly string[]): string[] {
+    return names.filter((n) => runOfStateFile(quest, n) !== null);
 }
 
 /** The process state file of `run` of `quest`, in the quest folder `questFolder`. */

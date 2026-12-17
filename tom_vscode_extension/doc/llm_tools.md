@@ -1031,6 +1031,17 @@ A product's specification lives in **release folders**: `<product folder>/releas
 | `tomAi_addDependencyChange` | One dependency change written into a release's `PRM` (`DEPCH`) with the next `DEP-<n>`, then filed at once: `provider` (`PRV-PROV-<n>` or its name), `form` (default from the provider's kind), `interface` (a document path of ours), `neededBy` {changeItems, features, stages, byContract, byImplementation}, `todo` {title, description, priority, due}; in a release in work release change marks attributed to `changeItems`. `neededBy.release` refused (`neededByReleaseUnsupported`). Details below (§ 10). | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_fileDependencyChanges` | A release's dependency changes filed (`:spec-dep-update --plan-out`, then `--applied`): only the plan's `create` and `place`, for `entries` (default every unfiled one); todos in the owning product's quest, a candidate placed in the provider's candidates group, a change group in the partner's quest through its quest master; each entry all or nothing. Details below (§ 10). | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_syncDependencies` | A release's whole dependency update (`:spec-dep-update`: file, back-sync, check, planning state into the `PRM`) with its plan applied (`create`, `place`, `update`, `messages`); answers the findings, the proposals for a person and the derived feature / stage readiness. Details below (§ 10). | ✅ | ✅ | ⚪ | ✅ |
+| `tomAi_checkSyncPoints` | The release's shared sections checked against each partner (`:spec-sync-check --partner <its release folder from the PRM's points> --agreed <release>/sync/<partner>/ --result results/sync-check.<partner>.json`): one verdict per section; a partner not on this machine `partnerUnavailable`. `fileCandidates`, `agree`, `decide` (with `point`) write; outside a process step they ask. Details below (§ 10). | ✅ | ✅ | ⚪ | ✅ |
+| `tomAi_consolidate` | A major of a product consolidated (`:spec-consolidate --releases … --major --out <product folder>/consolidation/major-<n>.md`): delivered, not delivered, open dependency changes, findings; `major` default the newest released release's, `open` shows the report. Details below (§ 10). | ✅ | ✅ | ⚪ | ✅ |
+| `tomAi_majorBaseline` | A new major's history reset (`:spec-major-baseline --previous <newest released release of the previous major> [--consolidation]`, staged); `clarifications` writes the worklist into the step folder and opens it, `checkClarifications` checks the merge. Outside a process step it asks. Details below (§ 10). | ✅ | ✅ | ⚪ | ✅ |
+| `tomAi_specTrace` | A change item traced to its sections, codeSpecs, tests, implementation and verification, or a section back to its items (`:spec-trace` with the release's extracts, back-links, tests map, evidence and phase). Read-only. Details below (§ 10). | ✅ | ✅ | ✅ | ✅ |
+| `tomAi_releaseNotes` | A release's notes (`:spec-release-notes`, the base from the PRM) written to `ztmp/<quest>_<yymmdd>_<release todo>_release-notes/` and opened in the MD Browser. Details below (§ 10). | ✅ | ✅ | ✅ | ✅ |
+| `tomAi_releaseView` | What the documents say for a release (`:spec-release-view`, `later` marked or omitted) written to `ztmp/<quest>_<yymmdd>_<release todo>_release-view/` and opened in the MD Browser. Details below (§ 10). | ✅ | ✅ | ✅ | ✅ |
+| `tomAi_defectCheck` | A release's defect check: `derivation` (`:spec-derivation-check`) or `suite` (`:spec-suite-check` over the product's projects); the last result in `results/<check>.json`. Details below (§ 10). | ✅ | ✅ | ⚪ | ✅ |
+| `tomAi_defectRedGreen` | A category F item's red-green evidence (`:spec-red-green --repo <the product's code repository> --base-ref <the base release's tag>`), `repeat` runs per side. Outside a process step it asks. Details below (§ 10). | ✅ | ✅ | ⚪ | ✅ |
+| `tomAi_migrateSpecRoot` | A product's spec root moved into `releases/1.0.0/` (`:spec-root-migrate --version 1.0.0 --refs <quest folder> --providers`) and the quest's tom_specs process todo made the release todo of `<product>@1.0.0`, its lane renamed, the release lease claimed, one commit per repository. Details below (§ 10). | ✅ | ✅ | ⚪ | ✅ |
+
+**The release-wide tools** (`tomAi_checkSyncPoints` … `tomAi_migrateSpecRoot`, tools/release-wide-tools.ts) follow the same convention and take a product as its id or `<product>@<quest>`. A product folder whose repository is not cloned on this machine is refused (`repositoryNotCloned`), and so is a missing binary (`binaryMissing`). Each check writes its last result into the release folder, `results/<check>.json` (`--result`), which the release views read; the writing commands stage their writes (`--stage-folder`, a scratch folder). A tool that needs the release's process reads its release todo (`group_kind: release`) and its `tom_specs` entry, never a run state file. A writing call made by the process step that owns it writes; outside a process step it is an ask you confirm (`declined`).
 
 `tomAi_specImpactWalk` (§ 4.23b) takes a `release` too: the release's own `documents/` are walked and its folder gives the level, as `:spec-impact-walk --documents` does.
 
@@ -1900,6 +1911,65 @@ Files a release's dependency changes: `tomspecs :spec-dep-update --prm <PRM> --q
 The whole dependency update of a release: `:spec-dep-update` as for `tomAi_fileDependencyChanges` files what is unfiled, back-syncs every filed todo into its entry (status, flow status, `due`, a candidate's provider release), checks both sides, writes the planning state (`spec.state`, `spec.plannedAvailability`, `spec.providerRelease`, `spec.providerReleaseStatus`, `spec.generated`; never change marks), and its plan is applied whole: `create` and `place` as above, `update` (the owner's tracking flow status, the `source` of an entry that moved here from another `PRM`; never the provider's own edits) and `messages` (a withdrawn entry's word to the provider's quest master).
 
 - **Answer:** `{ok, release, entries, created, notes?, failed?, prmWrites, check, findings, proposals, derived}` — `findings` the double check after the writes (`check.findings`), `proposals` what only a person decides (`interfaceChanged`, `negotiationOutcome`, `bodyRefresh`, `memberAdded`, `todoDeleted`, each with both versions and its options; never applied), `derived` the features that are takeable and the stages that are ready. `dryRun` answers the plan and applies nothing.
+
+### `tomAi_checkSyncPoints`
+
+Checks a release's shared sections against each partner product its release document's synchronization points (`SYNPOI`) name (§ 4.23c), with `tomspecs :spec-sync-check --release <folder> --partner <the partner's release folder> --partner-product <id> --agreed <release>/sync/<partner>/ --result <release>/results/sync-check.<partner>.json --plan-out <scratch> [--filed <scratch>] --quest <our quest> --partner-quest <its quest> [--point <id>] --json`.
+
+- **The partner's folder** is found by convention: the quest whose record lists the partner product with a folder, `<its folder>/releases/<version>` — the version the points name when its folder is here, else the partner's release in work, else its newest released release. A partner whose repository is not cloned here, or with no such folder, is answered `{partner, verdict: partnerUnavailable, reason}` and not run. `partner` and `point` narrow the check.
+- **The verdicts** are the command's, per section: `equal`, `changedHere`, `changedThere`, `conflict`, `oneSided`, `notComparable`, with the differences and both sides' change items.
+- **`fileCandidates`:** the command's candidate plan is filed through the candidates write path (`addRequestText`): an entry in the partner's candidates group with our quest as requester, one in ours with the partner's, each carrying `spec: {form: candidate, provider, interface: tomspecs:<product>#<section>, section, verdict}` and the interface extract as `body` (`application/vnd.tom.tomspecs.fragment+yaml`). The filed candidates go to every later check as `--filed`, so nothing is filed twice.
+- **`agree`:** for each point whose sections are all `equal` (or `notComparable`), `:spec-sync-agree --point <id> --stage-folder <scratch>`; a point with a difference is answered `agreed: false`.
+- **`decide`** (with `point`): per differing section a side-by-side document `sync-<partner>-<point>-<section>.md` in the release's current step folder (else `sync/<partner>/`), asked with `tomAi_askInMdBrowser` — **Ours**, **Theirs**, **Merged text** (the extract `<section>.merged.agreed.tomspecs.yaml` beside it, prefilled with the agreed version when there is one) or **Wait** (nothing is decided). Then `:spec-sync-agree --decision <yaml>` and both products' candidates for those sections get the decision and the versions to aim at (`aim`) in their notes and `spec`.
+- **Rights:** `fileCandidates`, `agree` and `decide` write; inside a process step they write, elsewhere they ask you (`declined`). A released or withdrawn release refuses them (`releaseClosed`).
+- **Answer:** `{ok, release, partners: [{partner, partnerRelease, outcome, result, filed?, agreed?, decision?} | {partner, verdict: partnerUnavailable, reason}]}`.
+
+### `tomAi_consolidate`
+
+Consolidates a major of a product (`product`: its id or `<product>@<quest>`): `:spec-consolidate --releases <each released release folder of the major, read by its PRM status> --major <n> --out <product folder>/consolidation/major-<n>.md` (the result beside it as `.yaml`). `major` defaults to the newest released release's. `open` shows the report in the MD Browser. Refused: `nothingReleased`, `unknownMajor`, `productWithoutFolder`, `repositoryNotCloned`. The report is the input of the next major's baseline.
+
+### `tomAi_majorBaseline`
+
+The history reset of a new major release in work (§ 4.23c):
+
+- **The baseline:** `:spec-major-baseline --release <folder> --previous <the newest released release of the previous major> --repo <the product folder> [--consolidation <product folder>/consolidation/major-<n-1>.md] --stage-folder <scratch> [--dry-run]`. Refused: `releaseClosed`, `noPreviousMajor`, and the command's (`notMajor`, `unreachableRevision`, …). Outside a process step it asks (`declined`).
+- **`clarifications`:** the worklist `clarifications.md` written into the release's current step folder (`--clarifications`, with the back-links and tests map of `impact/` when they exist) and opened in the MD Browser; `noStepFolder` without one.
+- **`checkClarifications`:** the merge checked against that worklist (`--check-clarifications`); `noWorklist` before it is written.
+
+### `tomAi_specTrace`
+
+Traces a change item (`item`: `CHI-ITEM-<n>` or a taken-in `<version>:CHI-ITEM-<n>`) to the sections naming it and on to codeSpecs, tests, implementation and verification, or a section (`section`, a document path) back to its items: `:spec-trace --release <folder> --item | --section [--extracts <release>/generated-doc/codespecs_extracts/] [--backlinks <release>/impact/backlinks.json] [--tests-map <release>/impact/tests_map.yaml] [--evidence <release>/evidence/] [--phase <n>]`. Each input is passed when it exists; a column without its input is `notAvailable`. The phase is the release todo's `tom_specs` position. Read-only.
+
+### `tomAi_releaseNotes`
+
+A release's notes (`:spec-release-notes --release <folder> [--base <the base release's folder>] --out <file>`; an initial development has no base): the change set, what was delivered and what not, the base-to-release diff. Written into the scratch folder `ztmp/<quest>_<yymmdd>_<release todo id>_release-notes/` (`<product>-<version>` in place of the id before the release has a release todo) and opened in the MD Browser. Answers `{ok, release, file, result}`.
+
+### `tomAi_releaseView`
+
+What the documents say for a release (`:spec-release-view --release <folder> [--later marked|omitted] --out <file>`): stripped of review annotations, the items of features it delivers only later marked after their headline (default) or left out. Written into the scratch folder `ztmp/<quest>_<yymmdd>_<release todo id>_release-view/` and opened in the MD Browser, never over a document of record.
+
+### `tomAi_defectCheck`
+
+A defect check of a release (`check`):
+
+- **`derivation`:** `:spec-derivation-check --release <folder> --backlinks <release>/impact/backlinks.json [--tests-map] --result <release>/results/derivation-check.json` — every criterion and example has a mapped test, every category F item's clarification its regression test.
+- **`suite`:** `:spec-suite-check … --suite <each project folder of the product> --result <release>/results/suite-check.json` — every test mapped to a clarification is in the suite and passes (testkit's baselines).
+- Refused: `backlinksMissing`, `noProjects` (the product's record names no project found here), `repositoryNotCloned`.
+
+### `tomAi_defectRedGreen`
+
+The red-green evidence of a category F item (`item`, `CHI-ITEM-<n>`): `:spec-red-green --release <folder> --item --repo <the git repository of the product's first project> --package <the project's folder in it> --base-ref <the base release's tag, from its PRM> [--repeat <n>] [--backlinks] [--tests-map] --stage-folder <scratch> [--dry-run]`. The base runs in a worktree beside the clone, which itself is never checked out. Refused: `releaseClosed`, `noBase`, `baseWithoutTag`, `noProjects`, `usageError`. Outside a process step it asks (`declined`).
+
+### `tomAi_migrateSpecRoot`
+
+Moves a product's spec root from today's layout into `releases/1.0.0/` and makes the quest's tom_specs process todo the release todo of `<product>@1.0.0` (services/specRootMigration.ts):
+
+- **Refused before anything changes:** `unknownProduct` / `productWithoutFolder` (naming `tomAi_createProduct`), `repositoryNotCloned`, `alreadyMigrated`, `noDocuments`; `stateFileRemains` (an old run state file in the quest's `config/`: the automatic `_ai` format migration moves it into a todo first), `noProcessTodo` (no todo carries the `tom_specs` process), `processTodoAmbiguous`, `positionUnknown` (its position is none the tom_specs process offers; `offers` lists them); `notAtStepBoundary` (an item of its lane is pending or sending), `dirtyTree` (the product repository or `_ai` has changes); `declined` (outside a process step it asks); `held` (the release lease `named://release/<product>@1.x` is another release's).
+- **The command:** `:spec-root-migrate --spec-root <folder> --version 1.0.0 --product <id> --refs <the quest folder> --refs <the product folder's repository> --providers <file>` — the providers from the quest's open todos tagged `target:<quest>`: `internalTomSpecs` when that quest has a product with a folder, else `internalOther`.
+- **The release todo:** `group_kind: release`, `release`, `product`, the title "Specification of `<product name>` 1.0.0"; its `tom_specs` entry keeps its position and gets `release-version` 1.0.0, `release-line` 1.x, `release-folder`, `release-kind` and `release-path` initial, `process-subject`, and the run `rel-<product>-1_0_0`.
+- **The lane** is renamed (utils/processRuns.ts `planLaneRename`): queue settings and role, sessions `<name>@<run>`, the run of its queue items, its chat variables. A lane another todo uses keeps its name; only the release todo's own items move.
+- **After:** the release folder must hold its `PRM` and `documents/` and the todo read back as the release todo, else everything is undone (the moves by path, the todo file, the lane, the lease) and `afterCheckFailed` answered; a failed command is undone the same way (`migrationFailed`). Then one commit in the product repository and one in `_ai`, each by path, and the MD Browser panels on moved files are closed and opened on the new paths. `dryRun` runs the before-checks of the command and changes nothing.
+- **Answer:** `{ok, release, folder, releaseTodo, lane, laneRenamed, movedItems?, sessionsKept?, providers, commits, reopenedPanels, result}`.
 
 ### `tomAi_docspecsGetSection`
 

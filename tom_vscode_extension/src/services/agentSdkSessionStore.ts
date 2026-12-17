@@ -262,6 +262,25 @@ export function deleteSession(folder: string, name: string): DeleteSessionResult
     return { ok: true, deleted: true };
 }
 
+/**
+ * Rename session `from` to `to` (a lane renamed, utils/processRuns.ts `applyLaneRename`): its file, its working
+ * folder `history/<host>/sessions/<from>/` when it has one, and the `basedOn` of the sessions based on it. False when
+ * `from` has no file, `to` is no session name or is taken.
+ */
+export function renameSession(folder: string, from: string, to: string): boolean {
+    const record = readSession(folder, from);
+    if (!record || !isValidSessionName(to) || readSession(folder, to)) { return false; }
+    write(folder, { ...record, name: to });
+    fs.unlinkSync(fileOf(folder, from));
+    const work = (name: string): string => path.join(hostFolder(folder), 'sessions', name);
+    if (fs.existsSync(work(from)) && !fs.existsSync(work(to))) { fs.renameSync(work(from), work(to)); }
+    for (const s of listSessions(folder)) {
+        if (s.basedOn === from) { write(folder, { ...s, basedOn: to }); }
+    }
+    notifySessionsChanged(folder);
+    return true;
+}
+
 /** How the next prompt in session `name` starts, from the folder's files. */
 export function planSessionStartIn(folder: string, name: string, iterationKey?: string): SessionStart {
     return planSessionStart(name, (n) => readSession(folder, n), iterationKey);

@@ -67,6 +67,14 @@ export const CATEGORY_MAP: Record<string, string[]> = {
         'tomAi_addDependencyChange',
         'tomAi_fileDependencyChanges',
         'tomAi_syncDependencies',
+        'tomAi_checkSyncPoints',
+        'tomAi_consolidate',
+        'tomAi_majorBaseline',
+        'tomAi_releaseNotes',
+        'tomAi_releaseView',
+        'tomAi_defectCheck',
+        'tomAi_defectRedGreen',
+        'tomAi_migrateSpecRoot',
         'tomAi_notify',
         'tomAi_listNotifications',
         'tomAi_queueReleaseTodo',
@@ -319,6 +327,7 @@ export const CATEGORY_MAP: Record<string, string[]> = {
         'tomAi_specSyncReport',
         'tomAi_specImpactWalk',
         'tomAi_specDiff',
+        'tomAi_specTrace',
     ],
     // The release tools whose names are not spec tools' (tomAi_specDiff and tomAi_specRoundEnd sit with the spec tools).
     // eslint-disable-next-line @typescript-eslint/naming-convention -- a category's display name

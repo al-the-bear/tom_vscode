@@ -275,6 +275,21 @@
   shows its reason on the card. New planned release, Abandon planned release,
   Confirm, Start release (once its tool exists) and Sync from specification (tomAi_syncSpecTodos),
   Show in todo panel, Refresh. Rereads on todo-file and PRM changes.
+- **The release-wide tools** (agents; releases as `<product>@<version>`, products as
+  `<product>` or `<product>@<quest>`, never a path; [llm_tools.md](llm_tools.md) § 4.23c):
+
+  | Tool | What it does |
+  | --- | --- |
+  | `tomAi_checkSyncPoints` | The shared sections against each partner; files the candidates, agrees passing points, decides a difference with you (Ours / Theirs / Merged text / Wait) |
+  | `tomAi_consolidate` | A major's delivery consolidated into `consolidation/major-<n>.md` |
+  | `tomAi_majorBaseline` | A new major's history reset; the clarification worklist and its check |
+  | `tomAi_specTrace` | A change item to sections, codeSpecs, tests, code, verification; a section back to its items |
+  | `tomAi_releaseNotes` / `tomAi_releaseView` | A release's notes or view in a `ztmp/` folder, opened in the MD Browser |
+  | `tomAi_defectCheck` / `tomAi_defectRedGreen` | The derivation and suite checks; a category F item's red-green evidence |
+  | `tomAi_migrateSpecRoot` | A spec root moved into `releases/1.0.0/`, its process todo made the release todo, its lane renamed |
+
+  Each check keeps its last result in the release folder's `results/`; a writing call
+  outside a process step asks you first.
 - **The quest overview** opens in the MD Browser the first time a quest's
   window opens on a machine (globalState `tomAi.questOverview.shown`).
 

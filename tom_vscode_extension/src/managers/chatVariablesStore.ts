@@ -270,6 +270,19 @@ export class ChatVariablesStore {
         if (this._windowRun === name) { this.setWindowRun(DEFAULT_RUN); }
     }
 
+    /** Move run `from`'s variable set to run `to` (a lane renamed, utils/processRuns.ts `applyLaneRename`). */
+    renameRunSet(from: string, to: string): void {
+        const src = normalizeRun(from);
+        const dst = normalizeRun(to);
+        if (src === DEFAULT_RUN || dst === DEFAULT_RUN || src === dst) { return; }
+        const set = this.customSet(src);
+        if (Object.keys(set).length) {
+            this._runSets.set(dst, { ...set });
+            FsUtils.safeWriteYaml(this.runFilePath(dst), { run: dst, custom: { ...set } });
+        }
+        this.deleteRunSet(src);
+    }
+
     get changeLog(): readonly ChangeLogEntry[] { return this._changeLog; }
 
     // ----- mutations ---------------------------------------------------------

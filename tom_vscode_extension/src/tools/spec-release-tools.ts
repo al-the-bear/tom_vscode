@@ -200,7 +200,7 @@ export function resolveRelease(deps: SpecReleaseDeps, ref: string): ResolvedRele
 }
 
 /** A released or withdrawn release is its record: a writing tool refuses it. */
-function refuseClosed(r: ResolvedRelease): void {
+export function refuseClosed(r: ResolvedRelease): void {
     if (r.facts.status === 'released' || r.facts.status === 'withdrawn') {
         throw new ReleaseInputError('releaseClosed', `${r.product}@${r.version} is ${r.facts.status}: its folder is the record and is not written.`, { status: r.facts.status });
     }
@@ -217,7 +217,7 @@ export function releaseDocuments(r: Pick<ResolvedRelease, 'folder'>): string[] {
 }
 
 /** Refuse a file of `files` dirty in an editor. */
-function refuseDirty(deps: SpecToolDeps, files: readonly string[]): void {
+export function refuseDirty(deps: SpecToolDeps, files: readonly string[]): void {
     for (const f of files) {
         if (fs.existsSync(f) && deps.store.isDirty(f)) {
             throw new ReleaseInputError('dirtyInEditor', `${path.basename(f)} has unsaved changes in an editor. Save or revert it there first.`, { file: toWorkspacePath(deps, f) });
@@ -255,12 +255,12 @@ export function workspacePaths(deps: SpecReleaseDeps, value: unknown): unknown {
 }
 
 /** Run a release command and read its JSON (`--json` added). */
-async function runJson(deps: SpecReleaseDeps, command: SpecReleaseCommand, args: string[], cwd: string): Promise<SpecJsonRun> {
+export async function runJson(deps: SpecReleaseDeps, command: SpecReleaseCommand, args: string[], cwd: string): Promise<SpecJsonRun> {
     return readSpecJsonRun(command, await runnerOf(deps)(command, [...args, '--json'], cwd));
 }
 
 /** The answer of a run: the command's JSON with workspace paths, or its failure. */
-function answerOf(deps: SpecReleaseDeps, run: SpecJsonRun, extra: Record<string, unknown>): string {
+export function answerOf(deps: SpecReleaseDeps, run: SpecJsonRun, extra: Record<string, unknown>): string {
     const command = SPEC_COMMANDS[run.command] ?? run.command;
     const error = run.stderr.join('\n') || `tomspecs ${command} exited ${run.exitCode}`;
     switch (run.outcome) {
@@ -281,7 +281,7 @@ function answerOf(deps: SpecReleaseDeps, run: SpecJsonRun, extra: Record<string,
 }
 
 /** A thrown failure: a missing binary, a run past its time limit, a refusal before the run, or the store's. */
-function thrownFailure(e: unknown): string {
+export function thrownFailure(e: unknown): string {
     if (e instanceof DartBinaryMissing) {
         return json({ ok: false, outcome: 'binaryMissing', code: 'binaryMissing', error: e.message, expected: e.expected, ...dartBinariesHelp() });
     }
