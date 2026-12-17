@@ -1,6 +1,6 @@
 # LinkedIn post: the Tom AI Harness, keeping humans in control in times of AI
 
-The post for LinkedIn, linking the Medium article at <https://alexiskyaw.medium.com/the-tom-ai-harness-keeping-humans-in-control-in-times-of-ai-c746f21e6694>. The image `images/tom_ai_harness_logo.png` goes with it, the same as for the AOG article.
+The post for LinkedIn, linking the Medium article at <https://alexiskyaw.medium.com/the-tom-ai-harness-keeping-humans-in-control-in-times-of-ai-c746f21e6694>. The image `images/tom_ai_harness_logo.png` goes with it, the same as for the AOG article. Posted at <https://www.linkedin.com/feed/update/urn:li:share:7539326275904139264/>.
 
 ---
 
