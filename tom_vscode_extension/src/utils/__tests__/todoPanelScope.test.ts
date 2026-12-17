@@ -11,6 +11,8 @@
  *   PS-7 liveTodoFileName
  *   PS-9 the workspace's quests (vscimpb144): its quests that exist, in the list's order; without a list every
  *        quest; the button text; kept by normalising
+ *   PS-10 inTodoSet (10_cex3) for every scope kind: one, open, workspace, all, all with ticked quests; the files and the
+ *        product choice do not count
  *   PS-8 Restore: an archived and a deleted todo back into their live file without their stamp; refused when the
  *        live file holds the id, from a live file, for an unknown id
  */
@@ -24,6 +26,7 @@ import { parseDocument } from 'yaml';
 
 import {
     defaultTodoPanelScope,
+    inTodoSet,
     isPlainScope,
     normalizeTodoPanelScope,
     questPrefixShown,
@@ -61,6 +64,17 @@ describe('todo panel quest scope', () => {
         assert.deepEqual(resolveScopeQuests(normalizeTodoPanelScope({ kind: 'open' }, 'vx'), SOURCES), ['vx', 'gamma'], 'existing ones, the window\'s first');
         assert.deepEqual(resolveScopeQuests(normalizeTodoPanelScope({ kind: 'all' }, 'vx'), SOURCES), ['alpha', 'beta', 'gamma', 'vx']);
         assert.deepEqual(resolveScopeQuests(normalizeTodoPanelScope({ kind: 'all', picked: ['vx', 'alpha', 'gone'] }, 'vx'), SOURCES), ['alpha', 'vx'], 'the ticked ones');
+    });
+
+    test('TOPASC-10: inTodoSet for every scope kind', () => {
+        const src = { ...SOURCES, workspace: ['beta', 'vx'] };
+        const set = (raw: object): string[] => ['alpha', 'beta', 'gamma', 'vx', 'gone', ''].filter((q) => inTodoSet(normalizeTodoPanelScope(raw, 'vx'), src, q));
+        assert.deepEqual(set({ kind: 'one', quest: 'beta' }), ['beta']);
+        assert.deepEqual(set({ kind: 'open' }), ['gamma', 'vx'], 'an open window of a quest that no longer exists is no member');
+        assert.deepEqual(set({ kind: 'workspace' }), ['beta', 'vx']);
+        assert.deepEqual(set({ kind: 'all' }), ['alpha', 'beta', 'gamma', 'vx']);
+        assert.deepEqual(set({ kind: 'all', picked: ['alpha', 'vx'] }), ['alpha', 'vx']);
+        assert.deepEqual(set({ kind: 'one', quest: 'beta', files: { live: false, archived: true, deleted: true }, product: 'p1' }), ['beta'], 'files and product choice do not count');
     });
 
     test('TOPASC-4: the file toggles; the plain scope', () => {

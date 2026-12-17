@@ -1157,10 +1157,27 @@ export async function activate(context: vscode.ExtensionContext) {
     try {
         const { setQueueWarningHooks } = await import('./services/manualQueueGuard.js');
         const { laneProcess } = await import('./utils/processItem.js');
+        const { runningReleasePhaseOf } = await import('./utils/manualQueueWarning.js');
+        const todos = await import('./managers/questTodoManager.js');
         setQueueWarningHooks({
             runProcess: (quest, run) => {
                 if (quest && quest !== (WsPaths.getWorkspaceQuestId() || '')) { return undefined; }
                 return laneProcess(PromptQueueManager.instance.items, run) ?? (ProcessStateStore.instance?.runOverview(run).process || undefined);
+            },
+            // A group of a running release phase todo queued by hand (10_cex3): the phase todo found up its part_of
+            // chain, across quests (a partner's group names the owner's phase todo as `<quest>/<id>`).
+            runningReleasePhase: (quest, todoId) => {
+                const base = quest || WsPaths.getWorkspaceQuestId() || '';
+                if (!base) { return undefined; }
+                const split = (ref: string): [string, string] => (ref.includes('/') ? [ref.slice(0, ref.indexOf('/')), ref.slice(ref.indexOf('/') + 1)] : [base, ref]);
+                return runningReleasePhaseOf(todoId, (ref) => {
+                    const [q, id] = split(ref);
+                    // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML keys
+                    const t = todos.findTodoById(q, id) as unknown as { group_kind?: string; status?: string; release?: string } | undefined;
+                    if (!t) { return undefined; }
+                    const partOf = todos.todoPartOf(q, id).map((p) => (p.includes('/') || q === base ? p : `${q}/${p}`));
+                    return { groupKind: t.group_kind, status: t.status, release: t.release, partOf };
+                });
             },
         });
     } catch (err) {

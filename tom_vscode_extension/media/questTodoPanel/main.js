@@ -1457,6 +1457,19 @@ function qtListHtml(filtered, renderOrder, groups, quest, grouped) {
     var html = '';
     // Release phase todos are shown in the RELEASE TODOS editor, not as rows (tom_todo_model 7).
     filtered = filtered.filter(function(t) { return t.group_kind !== 'release_phase'; });
+    // The release todos: one row each, at the top of the quest's list whatever the grouping (10_cex3). The shared
+    // hide/unhide (Group todo members hidden) also hides what lies inside a release: its phase todos' groups and their
+    // todos, which the RELEASE TODOS editor shows.
+    var releaseRows = filtered.filter(function(t) { return t.group_kind === 'release'; });
+    filtered = filtered.filter(function(t) { return t.group_kind !== 'release'; });
+    if (qtHideGroupMembers && releaseRows.length) {
+        var insideRelease = qtReleaseInsideKeys(releaseRows);
+        filtered = filtered.filter(function(t) { return !insideRelease[qtQuestKey(t) + '/' + t.id]; });
+    }
+    for (var rr = 0; rr < releaseRows.length; rr++) {
+        html += qtRenderReleaseTodoRow(releaseRows[rr]);
+        renderOrder.push(qtKeyOf(releaseRows[rr]));
+    }
     // Several quests in one set (not arranged by quest): the groups are still one quest's each, so a prefix two
     // quests use gives two groups, and a group todo's members are its own quest's.
     var perQuest = !quest && qtScopeMulti;
@@ -1737,6 +1750,12 @@ function qtRenderList() {
             if (el.classList.contains('qt-release-row')) {
                 e.stopPropagation();
                 var rel = qtTodoByKey(el.dataset.qtId);
+                var link = e.target.closest('[data-qt-release-open]');
+                if (link) {
+                    // Open in RELEASE EXPLORER / RELEASE PLANNING (10_cex3).
+                    vscode.postMessage({ type: 'qtOpenRelease', target: link.getAttribute('data-qt-release-open'), questId: rel ? (qtQuestKey(rel) || qtCurrentQuestId) : qtCurrentQuestId, todoId: rel ? rel.id : qtIdOfKey(el.dataset.qtId), release: rel ? rel.release || '' : '', product: rel ? rel.product || '' : '' });
+                    return;
+                }
                 vscode.postMessage({ type: 'qtOpenReleaseTodos', questId: rel ? (qtQuestKey(rel) || qtCurrentQuestId) : qtCurrentQuestId, todoId: rel ? rel.id : qtIdOfKey(el.dataset.qtId) });
                 return;
             }
@@ -5748,10 +5767,45 @@ function qtPointerChip(t) {
         qtEsc(t.record_quest || t.ref.split('/')[0]) + (t.ref_state ? ' · ' + qtEsc(t.ref_state) : '') + '</span>';
 }
 
-/** The release todo's one row: its title, release, process position and light; a click opens the RELEASE TODOS editor. */
+/**
+ * What lies inside release todos (10_cex3): their release phase todos, the groups in them and those groups' members,
+ * down the `group_members` of the rows the list holds; keys `<quest>/<id>` (another quest's member by its ref).
+ */
+function qtReleaseInsideKeys(releaseRows) {
+    var inside = {};
+    var byKey = {};
+    qtTodos.forEach(function(t) { byKey[qtQuestKey(t) + '/' + t.id] = t; });
+    var stack = releaseRows.slice();
+    while (stack.length) {
+        var g = stack.pop();
+        var quest = qtQuestKey(g);
+        (g.group_members || []).forEach(function(m) {
+            var key = (m.quest || quest) + '/' + m.id;
+            if (inside[key]) { return; }
+            inside[key] = true;
+            if (byKey[key]) { stack.push(byKey[key]); }
+        });
+    }
+    return inside;
+}
+
+/** The progress of a release todo: its release phase todos completed of all (from its `group_members`). */
+function qtReleaseProgress(t) {
+    var phases = t.group_members || [];
+    var done = phases.filter(function(m) { return m.status === 'completed'; }).length;
+    return { done: done, total: phases.length };
+}
+
+/**
+ * The release todo's one row (10_cex3): title, release, process position and light, the progress of its release phase
+ * todos; on the second line its id and the effective revisioning mode with its source; links into the RELEASE
+ * EXPLORER and RELEASE PLANNING. A click on the row opens the RELEASE TODOS editor.
+ */
 function qtRenderReleaseTodoRow(t) {
     var key = qtKeyOf(t);
     var light = t.status === 'completed' ? 'green' : t.status === 'failed' || t.status === 'blocked' ? 'red' : t.status === 'decision-needed' ? 'yellow' : 'blue';
+    var progress = qtReleaseProgress(t);
+    var mode = t.release_mode ? t.release_mode.mode + ' (' + t.release_mode.source + (t.release_mode.from ? ' ' + t.release_mode.from : '') + ')' : '';
     return '<div class="qt-todo-item qt-release-row status-' + qtEsc(t.status || 'group') + (key === qtSelectedTodoId ? ' selected' : '') + '" data-qt-id="' + qtEsc(key) + '" title="The release todo of ' + qtEsc(t.release || '') + ': click to open the RELEASE TODOS editor (its release phase todos and their members)">' +
         '<div class="qt-todo-item-row1">' +
         '<span class="qt-release-light ' + light + '" title="' + qtEsc(t.status || '') + '">●</span>' +
@@ -5759,7 +5813,13 @@ function qtRenderReleaseTodoRow(t) {
         '<span class="ttitle">' + qtEsc(t.title || '') + '</span>' +
         (t.release ? '<span class="qt-release-chip">' + qtEsc(t.release) + '</span>' : '') +
         (t.process_lines && t.process_lines.length ? '<span class="qt-release-process">' + qtEsc(t.process_lines[0]) + '</span>' : '') +
-        qtProcessBadges(t) + '</div><div class="qt-todo-item-row2"><span class="tid">' + qtEsc(t.id) + '</span></div></div>';
+        (progress.total ? '<span class="qt-release-progress" title="Release phase todos completed">' + progress.done + '/' + progress.total + ' phases</span>' : '') +
+        qtProcessBadges(t) +
+        '<span class="qt-release-links">' +
+        '<button class="qt-release-link" data-qt-release-open="explorer" title="Open in RELEASE EXPLORER"><span class="codicon codicon-telescope"></span></button>' +
+        '<button class="qt-release-link" data-qt-release-open="planning" title="Open in RELEASE PLANNING"><span class="codicon codicon-project"></span></button>' +
+        '</span></div><div class="qt-todo-item-row2"><span class="tid">' + qtEsc(t.id) + '</span>' +
+        (mode ? '<span class="qt-release-mode" title="The effective revisioning mode and where it is set">' + qtEsc(mode) + '</span>' : '') + '</div></div>';
 }
 
 /** A reference entry's detail: its record's fields, read-only, marked with the record's quest; only Remove. */

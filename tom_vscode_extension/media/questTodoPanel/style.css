@@ -352,7 +352,10 @@
 .qt-release-light.red { color: var(--vscode-errorForeground); }
 .qt-release-light.yellow { color: var(--vscode-editorWarning-foreground, #cc3); }
 .qt-release-light.blue { color: var(--vscode-textLink-foreground); }
-.qt-release-chip, .qt-release-process { margin-left: 6px; font-size: 0.85em; color: var(--vscode-descriptionForeground); }
+.qt-release-chip, .qt-release-process, .qt-release-progress { margin-left: 6px; font-size: 0.85em; color: var(--vscode-descriptionForeground); }
+.qt-release-mode { margin-left: 8px; font-size: 0.85em; color: var(--vscode-descriptionForeground); }
+.qt-release-links { margin-left: auto; display: inline-flex; gap: 2px; }
+.qt-release-link { background: none; border: none; color: var(--vscode-foreground); cursor: pointer; padding: 0 2px; }
 .qt-phase-header { font-size: 0.8em; font-weight: bold; padding: 2px 6px; margin-top: 2px; color: var(--vscode-descriptionForeground); border-bottom: 1px dotted var(--vscode-panel-border); }
 .qt-process-entry { margin-bottom: 4px; }
 .qt-process-position, .qt-process-status, .qt-process-run { margin-left: 6px; font-size: 0.9em; color: var(--vscode-descriptionForeground); }

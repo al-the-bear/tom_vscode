@@ -11,13 +11,15 @@
  *   MW-2 the exemptions: the extension's own items, timers, a planning item's own items, a release run's own items and
  *        its release master's, messages to quest-master or to a release run's release_master; the hooks unset
  *   MW-3 the guard: no warning queues, Queue anyway queues, Cancel or no confirmer queues nothing
+ *   MW-4 a group of a running release phase todo queued by hand (directly, or a todo inside it): warned, naming the
+ *        phase todo and the release; a phase todo not running, the release's own lane and its release master not
  */
 
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { queueInsertIndex, type PositionItem } from '../queuePositionRule.js';
-import { manualQueueWarning, type QueueWarningHooks } from '../manualQueueWarning.js';
+import { manualQueueWarning, runningReleasePhaseOf, type QueueWarningHooks, type ReleasePhaseLookupTodo } from '../manualQueueWarning.js';
 import { confirmManualQueue, liveQueueWarning, resetQueueWarningHooks, setManualQueueConfirmer, setQueueWarningHooks } from '../../services/manualQueueGuard.js';
 
 const it = (id: string, status: string, run?: string, extra: Partial<PositionItem> = {}): PositionItem => ({ id, status, ...(run ? { run } : {}), ...extra });
@@ -103,5 +105,30 @@ describe('the warnings on manual queuing', () => {
         assert.equal(liveQueueWarning({ run: 'rel-web-1_0_0', origin: 'manual' })?.code, 'releaseRunBusy', 'a later part fills the hook');
         resetQueueWarningHooks();
         setManualQueueConfirmer(undefined);
+    });
+
+    test('MW-4: a group of a running release phase todo', () => {
+        const todos: Record<string, ReleasePhaseLookupTodo> = {
+            rel: { groupKind: 'release', status: 'group', release: 'app@1.5.0', partOf: [] },
+            ph3: { groupKind: 'release_phase', status: 'in-progress', release: 'app@1.5.0', partOf: ['rel'] },
+            ph4: { groupKind: 'release_phase', status: 'group', release: 'app@1.5.0', partOf: ['rel'] },
+            g1: { status: 'group', partOf: ['ph3'] },
+            t1: { status: 'not-started', partOf: ['g1'] },
+            g2: { status: 'group', partOf: ['ph4'] },
+            loose: { status: 'not-started', partOf: [] },
+        };
+        const lookup = (id: string): ReleasePhaseLookupTodo | undefined => todos[id];
+        assert.deepEqual(runningReleasePhaseOf('g1', lookup), { phaseTodo: 'ph3', release: 'app@1.5.0' });
+        assert.deepEqual(runningReleasePhaseOf('t1', lookup), { phaseTodo: 'ph3', release: 'app@1.5.0' }, 'a todo inside the group');
+        assert.equal(runningReleasePhaseOf('g2', lookup), undefined, 'its phase todo does not run');
+        assert.equal(runningReleasePhaseOf('loose', lookup), undefined);
+        const h: QueueWarningHooks = { runningReleasePhase: (_q, id) => runningReleasePhaseOf(id, lookup) };
+        const w = manualQueueWarning({ run: 'default', origin: 'manual', todos: ['loose', 'g1'] }, h);
+        assert.equal(w?.code, 'releasePhaseRunning');
+        assert.match(w!.message, /^g1 belongs to the release phase todo ph3 of app@1\.5\.0, which runs/);
+        assert.equal(manualQueueWarning({ run: 'default', origin: 'manual', todos: ['g2'] }, h), undefined);
+        assert.equal(manualQueueWarning({ run: 'rel-app-1_5_0', origin: 'manual', fromRun: 'rel-app-1_5_0', todos: ['g1'] }, h), undefined, 'the release\'s own lane');
+        assert.equal(manualQueueWarning({ run: 'default', origin: 'manual', fromRole: 'release_master', todos: ['g1'] }, h), undefined, 'its release master');
+        assert.equal(manualQueueWarning({ run: 'default', origin: 'extension', todos: ['g1'] }, h), undefined);
     });
 });

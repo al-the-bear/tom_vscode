@@ -18,7 +18,8 @@
  *         (qtOpenReleaseTodos); its release phase todos are not listed; group kind, release phase and change item
  *         read-only in the form
  *   TRF-9 the host: list rows carry the keys and resolved pointers; the body view by type; Product / Work type choices;
- *         the save checks the release fields; tomAi.showReleaseTodos is executed (stubbed) when registered
+ *         the save checks the release fields; tomAi.showReleaseTodos is executed (stubbed) when registered; a release
+ *         todo's row carries its revisioning mode
  */
 
 import test, { describe } from 'node:test';
@@ -242,5 +243,8 @@ describe('the todo panel: the release model', () => {
         assert.match(handler, /releaseModelShapeError\(updates\) \?\? \(updates\.resources \? normaliseTodoResources\(updates\.resources\)\.error/);
         assert.match(handler, /export const SHOW_RELEASE_TODOS_COMMAND = 'tomAi\.showReleaseTodos';/);
         assert.match(handler, /if \(known\) \{ await vscode\.commands\.executeCommand\(SHOW_RELEASE_TODOS_COMMAND, args\); \}/);
+        // A release todo's row carries its effective revisioning mode with its source (10_cex3).
+        assert.match(handler, /const mode = row\.group_kind === 'release' \? _releaseModeOf\(q, String\(row\.id\)\) : undefined;/);
+        assert.match(handler, /const m = liveUnitMode\(quest, \{ kind: 'group', id \}\);/);
     });
 });

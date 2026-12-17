@@ -116,6 +116,8 @@ export interface TodoListItem {
     release?: string;
     /** On a group: its phases (the members' phase sub-headers). */
     phases?: string[][];
+    /** On a release todo: its effective revisioning mode and where it is set (the row's second line; the panel's list). */
+    release_mode?: { mode: string; source: string; from?: string };
     /** Its processes in a line each: `<process>: <phase › step>` or `<process>: <status>` (the release todo's row). */
     process_lines?: string[];
     /** A reference entry: `<quest>/<id>` of its record; the row's title, status and fields are the record's. */

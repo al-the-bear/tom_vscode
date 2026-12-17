@@ -3,15 +3,18 @@
  *
  * - the `planning` run;
  * - a release run (`rel-…`) while its process item runs;
- * - a run that follows another process, with a process of its own,
+ * - a run that follows another process, with a process of its own;
+ * - a group or todo of a release phase todo that runs (its release queued it in its lane; queued by hand it runs
+ *   beside the release's own walk),
  *
  * is asked first — **Queue anyway** / **Cancel** in the panels, `confirmNeeded` from the queue tools (they queue only
  * with `confirm: true`). No warning for: the extension's own items and unattended timers (`origin`), a release run's
  * own items (queued from that run, or by its `release_master`), a `planning` item's own items (queued from
  * `planning`), messages and event items to the `quest-master` run or to a release run's `release_master`.
  *
- * What only later parts know — whether a release run's process item runs, which process a run follows — comes
- * through {@link QueueWarningHooks}; unset, those warnings never fire. Pure.
+ * What only later parts know — whether a release run's process item runs, which process a run follows, which
+ * running release phase todo holds a todo ({@link runningReleasePhaseOf} over the todo files) — comes through
+ * {@link QueueWarningHooks}; unset, those warnings never fire. Pure.
  */
 
 import { isReleaseRun, normalizeRun } from './processRuns';
@@ -36,6 +39,8 @@ export interface QueueWarningInput {
     role?: string;
     /** The process the item runs (a process queued into the run), if any. */
     process?: string;
+    /** The todos and groups it runs (ids of `quest`), for the release phase warning. */
+    todos?: string[];
 }
 
 /** What later parts fill in. */
@@ -44,11 +49,13 @@ export interface QueueWarningHooks {
     releaseRunBusy?(quest: string | undefined, run: string): boolean;
     /** The process run `run` of `quest` follows, if any. */
     runProcess?(quest: string | undefined, run: string): string | undefined;
+    /** The running release phase todo that holds todo `todoId` of `quest` (directly or through its groups), if any. */
+    runningReleasePhase?(quest: string | undefined, todoId: string): { phaseTodo: string; release?: string } | undefined;
 }
 
 /** A warning: its code and the sentence the panels and tools show. */
 export interface QueueWarning {
-    code: 'planningRun' | 'releaseRunBusy' | 'otherProcessRun';
+    code: 'planningRun' | 'releaseRunBusy' | 'otherProcessRun' | 'releasePhaseRunning';
     message: string;
 }
 
@@ -71,11 +78,54 @@ export function manualQueueWarning(input: QueueWarningInput, hooks: QueueWarning
     if (isReleaseRun(run) && hooks.releaseRunBusy?.(input.quest, run)) {
         return { code: 'releaseRunBusy', message: `The release run "${run}" is running its process item; an item queued there by hand runs inside the release.` };
     }
+    // A group of a running release phase todo, queued by hand outside its release (02_cex2, 10_cex3).
+    if (!isReleaseRun(fromRun ?? '') && input.fromRole !== RELEASE_MASTER_ROLE) {
+        for (const id of input.todos ?? []) {
+            const held = hooks.runningReleasePhase?.(input.quest, id);
+            if (held) {
+                return {
+                    code: 'releasePhaseRunning',
+                    message: `${id} belongs to the release phase todo ${held.phaseTodo}${held.release ? ` of ${held.release}` : ''}, which runs: queued by hand it runs beside the release's own work.`,
+                };
+            }
+        }
+    }
     if (input.process) {
         const follows = hooks.runProcess?.(input.quest, run);
         if (follows && follows !== input.process) {
             return { code: 'otherProcessRun', message: `The run "${run}" follows the process "${follows}"; queuing the process "${input.process}" there runs it beside that one.` };
         }
+    }
+    return undefined;
+}
+
+/** A todo as {@link runningReleasePhaseOf} reads it. */
+export interface ReleasePhaseLookupTodo {
+    groupKind?: string;
+    status?: string;
+    release?: string;
+    /** The groups it is a member of (ids of the same quest). */
+    partOf: readonly string[];
+}
+
+/**
+ * The running release phase todo (`group_kind: release_phase`, status `in-progress`: its release queued it) that holds
+ * `todoId`, walking its `part_of` chain up (a group inside a group inside the phase); undefined when none does.
+ */
+export function runningReleasePhaseOf(todoId: string, lookup: (id: string) => ReleasePhaseLookupTodo | undefined): { phaseTodo: string; release?: string } | undefined {
+    const seen = new Set<string>();
+    const stack = [...(lookup(todoId)?.partOf ?? [])];
+    while (stack.length) {
+        const id = stack.pop()!;
+        if (seen.has(id)) { continue; }
+        seen.add(id);
+        const t = lookup(id);
+        if (!t) { continue; }
+        if (t.groupKind === 'release_phase') {
+            if (t.status === 'in-progress') { return { phaseTodo: id, ...(t.release ? { release: t.release } : {}) }; }
+            continue;
+        }
+        stack.push(...t.partOf);
     }
     return undefined;
 }

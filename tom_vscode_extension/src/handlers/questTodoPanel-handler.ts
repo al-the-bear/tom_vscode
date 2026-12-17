@@ -75,7 +75,7 @@ import { sessionTodoSourceFile } from '../services/sessionTodoFiles';
 import { questHistoryRoot } from '../services/trailService';
 import { computeMoveTargetFiles } from '../utils/questTodoMoveTargets';
 import { restoreTodos } from '../utils/todoArchive';
-import { defaultTodoPanelScope, isPlainScope, normalizeTodoPanelScope, productChoiceLabel, questPrefixShown, resolveScopeQuests, retiredKindOf, scopeButtonText, scopeFileScope, scopeProductChoice, todoInProductChoice, todoPanelScopeKey, withProductChoice, scopeToReveal, type TodoPanelScope, type TodoPanelScopeKind } from '../utils/todoPanelScope';
+import { defaultTodoPanelScope, inTodoSet, isPlainScope, normalizeTodoPanelScope, productChoiceLabel, questPrefixShown, resolveScopeQuests, retiredKindOf, scopeButtonText, scopeFileScope, scopeProductChoice, todoInProductChoice, todoPanelScopeKey, withProductChoice, scopeToReveal, type TodoPanelScope, type TodoPanelScopeKind } from '../utils/todoPanelScope';
 import { todoIdInputError, todoIdPrefix, todoMoveNeedsIdChoice, todoMoveOptions, todoMovePickerTitle, todoOriginOfRelativePath, todoPrefixChoices, todoPrefixPreview, todoRenames, validateTodoPrefix, type TodoMoveOrigin } from '../utils/todoDestinationPicker';
 import { getExternalApplicationForFile, openInExternalApplication, resolvePathVariables } from './handler_shared';
 import { loadSendToChatConfig } from '../utils/sendToChatConfig';
@@ -447,8 +447,9 @@ interface TodoQueueEntry {
  * items). A todo already queued here is offered to be queued again.
  */
 async function deliverTodoQueueEntries(target: TodoQueueTarget, entries: TodoQueueEntry[], again = false): Promise<{ added: number; error?: string; held?: string }> {
-    // The warnings on manual queuing (02_cex2): Queue anyway / Cancel once for the whole batch.
-    if (entries.length && !(await confirmManualQueue({ quest: target.quest, run: target.run || 'default', origin: 'manual' }))) {
+    // The warnings on manual queuing (02_cex2): Queue anyway / Cancel once for the whole batch; a group of a running
+    // release phase todo among the entries is warned about too (10_cex3).
+    if (entries.length && !(await confirmManualQueue({ quest: target.quest, run: target.run || 'default', origin: 'manual', todos: entries.map((e) => e.todoId).filter(Boolean) }))) {
         return { added: 0, error: 'Not queued: cancelled at the warning.' };
     }
     // Fresh: each item in a one-prompt session based on the session picked; a new named session is fresh as it is.
@@ -861,6 +862,9 @@ export async function handleQuestTodoMessage(msg: any, webview: vscode.Webview):
 
 /** The command that opens the RELEASE TODOS editor on a release todo (release_cycles 10_rcy5). */
 export const SHOW_RELEASE_TODOS_COMMAND = 'tomAi.showReleaseTodos';
+/** The release todo row's links (10_cex3): the RELEASE EXPLORER and RELEASE PLANNING. */
+export const RELEASE_EXPLORER_OPEN_COMMAND = 'tomAi.showReleaseExplorer';
+export const RELEASE_PLANNING_OPEN_COMMAND = 'tomAi.showReleasePlanning';
 
 async function _handleQuestTodoMessage(msg: any, webview: vscode.Webview): Promise<boolean> {
     const post = (m: any) => webview.postMessage(_withQueueMarks(m, webview));
@@ -1252,6 +1256,18 @@ async function _handleQuestTodoMessage(msg: any, webview: vscode.Webview): Promi
                     post({ type: 'qtTodos', todos: items, questId: '__all_workspace__', file: path.basename(fp) });
                 }
                 return true;
+            }
+            {
+                // A write names its todo's quest; a quest outside the panel's todo set is refused, never written into
+                // another quest's todo of the same id (10_cex3).
+                const scoped = _scopeInstance(cfg);
+                const named = typeof msg.questId === 'string' ? msg.questId : '';
+                if (scoped && named && !named.startsWith('__') && !inTodoSet(_scopeOf(scoped, cfg), _scopeSources(), named)) {
+                    const error = `${named}/${msg.todoId} is outside this panel's todo set: widen the scope to ${named} to edit it here.`;
+                    post({ type: 'qtSaved', success: false, todoId: msg.todoId, questId: named, error });
+                    void vscode.window.showWarningMessage(error);
+                    return true;
+                }
             }
             _saveTodo(effectiveQuestId(msg.questId), msg.todoId, msg.updates, post);
             return true;
@@ -2249,6 +2265,18 @@ async function _handleQuestTodoMessage(msg: any, webview: vscode.Webview): Promi
             }
             return true;
         }
+        case 'qtOpenRelease': {
+            // The release todo row's links (10_cex3): the RELEASE EXPLORER on its release, RELEASE PLANNING on its product.
+            const quest = String(msg.questId ?? '');
+            const release = String(msg.release ?? '');
+            const product = String(msg.product ?? '') || release.split('@')[0];
+            if (msg.target === 'explorer' && release) {
+                await vscode.commands.executeCommand(RELEASE_EXPLORER_OPEN_COMMAND, { release, quest });
+            } else if (msg.target === 'planning' && product) {
+                await vscode.commands.executeCommand(RELEASE_PLANNING_OPEN_COMMAND, { product: `${product}@${quest}` });
+            }
+            return true;
+        }
         case 'qtGetProfiles':
             // The Profile field's choices (vscimpb174): the window's Anthropic profiles with their model.
             post({ type: 'qtProfiles', profiles: todoPanelProfiles() });
@@ -3162,9 +3190,19 @@ function _withCandidateMarks(rows: TodoListItem[], quest: string): TodoListItem[
         if (!hiddenByQuest.has(q)) { hiddenByQuest.set(q, candidateHiddenIds(resolver, q)); }
         const hidden = isCandidatesFile(src) || hiddenByQuest.get(q)!.has(String(row.id));
         const retired = !!(row as TodoListItem & { retired?: string }).retired;
+        const mode = row.group_kind === 'release' ? _releaseModeOf(q, String(row.id)) : undefined;
         // eslint-disable-next-line @typescript-eslint/naming-convention -- the row fields (TodoListItem) are snake_case
-        return { ...row, ...(hidden ? { candidate_hidden: true } : {}), ...(retired ? {} : { release_menu: true }) };
+        return { ...row, ...(hidden ? { candidate_hidden: true } : {}), ...(retired ? {} : { release_menu: true }), ...(mode ? { release_mode: mode } : {}) };
     });
+}
+
+/** A release todo's effective revisioning mode with its source (10_cex3's second line); undefined when unresolved. */
+function _releaseModeOf(quest: string, id: string): { mode: string; source: string; from?: string } | undefined {
+    try {
+        const { liveUnitMode } = require('../services/revisioningModeLookup') as typeof import('../services/revisioningModeLookup');
+        const m = liveUnitMode(quest, { kind: 'group', id });
+        return { mode: m.mode, source: m.source, ...(m.from ? { from: m.from } : {}) };
+    } catch { return undefined; }
 }
 
 function _sendTodoList(questId: string, file: string | undefined, post: (m: any) => void): void {

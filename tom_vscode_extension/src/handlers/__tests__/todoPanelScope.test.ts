@@ -15,6 +15,9 @@
  *        starts on all quests
  *   SC-8 a list of several quests names a group's own quest: the sidebar view (fixed on alpha) renames a group of
  *        beta in beta when its scope shows beta; with its scope on alpha alone it stays alpha
+ *   SC-9 the todo set (10_cex3): a save naming a quest outside the panel's set is refused and writes nothing (never
+ *        into the panel's own quest's todo of that id); inside the set it is written; the release todo row's links run
+ *        tomAi.showReleaseExplorer and tomAi.showReleasePlanning (stubbed)
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- YAML keys */
@@ -208,6 +211,32 @@ describe('the todo panel across quests', () => {
             await send(one.webview, { type: 'qtRenameGroup', questId: 'beta', prefix: 'be' });
             assert.match(titles.at(-1)!, /of quest alpha$/, 'not in its scope: the panel\'s own quest');
         } finally { win.showInputBox = original; }
+    });
+
+    test('TODOPANE-9: the todo set; the release links', async () => {
+        const one = view({ ...SIDEBAR, scopeInstance: 'sc9-one' });
+        await send(one.webview, { type: 'qtGetScope' });
+        const betaFile = path.join(WS, '_ai/quests/beta/todos.beta.todo.yaml');
+        const alphaFile = path.join(WS, '_ai/quests/alpha/todos.alpha.todo.yaml');
+        const before = [fs.readFileSync(betaFile, 'utf8'), fs.readFileSync(alphaFile, 'utf8')];
+        await send(one.webview, { type: 'qtSaveTodo', questId: 'beta', todoId: 'al1', updates: { title: 'Changed' } });
+        const refused = last(one.posted, 'qtSaved');
+        assert.deepEqual([refused.success, refused.questId], [false, 'beta']);
+        assert.match(refused.error, /beta\/al1 is outside this panel's todo set/);
+        assert.deepEqual([fs.readFileSync(betaFile, 'utf8'), fs.readFileSync(alphaFile, 'utf8')], before, 'nothing written, not alpha\'s al1 either');
+        const multi = view({ ...SIDEBAR, scopeInstance: 'sc9-multi' });
+        await send(multi.webview, { type: 'qtSetScope', scope: { kind: 'all', files: { live: true, archived: false, deleted: false }, order: 'combined' } });
+        await send(multi.webview, { type: 'qtSaveTodo', questId: 'beta', todoId: 'be1', updates: { title: 'Be one' } });
+        assert.match(fs.readFileSync(betaFile, 'utf8'), /title: Be one/, 'in the set: written in its own quest');
+        const commands = vscodeStub.stub.commands as Json;
+        const original = commands.executeCommand;
+        const ran: Json[] = [];
+        commands.executeCommand = async (id: string, ...args: Json[]) => { ran.push([id, ...args]); return undefined; };
+        try {
+            await send(one.webview, { type: 'qtOpenRelease', target: 'explorer', questId: 'alpha', todoId: 'rel', release: 'app@1.5.0', product: 'app' });
+            await send(one.webview, { type: 'qtOpenRelease', target: 'planning', questId: 'alpha', todoId: 'rel', release: 'app@1.5.0' });
+        } finally { commands.executeCommand = original; }
+        assert.deepEqual(ran, [['tomAi.showReleaseExplorer', { release: 'app@1.5.0', quest: 'alpha' }], ['tomAi.showReleasePlanning', { product: 'app@alpha' }]]);
     });
 
     test('TODOPANE-7: @TOM TODO', async () => {

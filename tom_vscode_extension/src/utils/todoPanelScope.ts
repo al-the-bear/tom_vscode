@@ -126,6 +126,14 @@ export function resolveScopeQuests(scope: TodoPanelScope, sources: TodoPanelQues
     return all.filter((q) => picked.has(q));
 }
 
+/**
+ * Whether `quest` is in the scope's todo set (collab_execution part views, caf DP-part-todo-panel-features-1): the quests
+ * the scope picks; the other filters (files, product choice, status) do not count.
+ */
+export function inTodoSet(scope: TodoPanelScope, sources: TodoPanelQuestSources, quest: string): boolean {
+    return !!quest && resolveScopeQuests(scope, sources).includes(quest);
+}
+
 /** The todo files the scope's toggles admit, as listTodoFiles takes them. */
 export function scopeFileScope(files: TodoPanelFiles): TodoFileScope {
     return { showNormalFiles: files.live, showArchiveFiles: files.archived, showDeletedFiles: files.deleted };
