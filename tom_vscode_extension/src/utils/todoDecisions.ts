@@ -20,6 +20,8 @@
  * `node --test`.
  */
 
+import { parseEntryActions, type EntryAction } from './entryActions';
+
 /** One thing the user has to decide before the todo can start. */
 export interface TodoDecision {
     /** One-line label — what has to be decided. Always present, never blank. */
@@ -28,6 +30,11 @@ export interface TodoDecision {
     decision_needed?: string;
     /** What the user decided. Absent until the decision is made. */
     decision?: string;
+    /**
+     * Buttons on the decision in the Q&A editor's Decisions tab (qaactions1, utils/entryActions.ts): an `answer` one
+     * writes its label as the decision; the others act as on every entry.
+     */
+    actions?: EntryAction[];
 }
 
 /** Longest derived summary we keep, so the collapsed row stays one line. */
@@ -61,7 +68,7 @@ function normaliseOne(raw: unknown): TodoDecision | undefined {
     }
     if (!raw || typeof raw !== 'object') { return undefined; }
 
-    const source = raw as { summary?: unknown; decision_needed?: unknown; decision?: unknown };
+    const source = raw as { summary?: unknown; decision_needed?: unknown; decision?: unknown; actions?: unknown };
     const decisionNeeded = text(source.decision_needed);
     // An explicit summary is the user's own label — never second-guess it.
     const summary = text(source.summary)
@@ -72,7 +79,21 @@ function normaliseOne(raw: unknown): TodoDecision | undefined {
     if (decisionNeeded) { out.decision_needed = decisionNeeded; }
     const decision = text(source.decision);
     if (decision) { out.decision = decision; }
+    // A list that does not read is left out whole (the tools refuse one before it is written, decisionActionsError).
+    const actions = parseEntryActions(source.actions);
+    if ('actions' in actions && actions.actions.length) { out.actions = actions.actions; }
     return out;
+}
+
+/** Why the `actions` of a `decisions` list do not read (naming the decision), or undefined (qaactions1). */
+export function decisionActionsError(raw: unknown): string | undefined {
+    if (!Array.isArray(raw)) { return undefined; }
+    for (const [i, d] of raw.entries()) {
+        if (!d || typeof d !== 'object' || (d as { actions?: unknown }).actions === undefined) { continue; }
+        const parsed = parseEntryActions((d as { actions?: unknown }).actions);
+        if ('error' in parsed) { return `decisions[${i}].actions: ${parsed.error}.`; }
+    }
+    return undefined;
 }
 
 /**

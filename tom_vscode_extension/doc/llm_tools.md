@@ -1693,7 +1693,7 @@ The tool is always on, whatever the role type, and in the core set that is never
 
 ### The Q&A editor's entry actions (`actions`)
 
-Every kind of entry of the Q&A editor carries one set of actions (qaactions1): an answer (`tomAi_answerUser`), an open question (`tomAi_askUser`), a todo waiting for decisions, a suggested todo (`tomAi_suggestTodo`) and a Needs-attention item (`tomAi_needsAttention`, scripts writing the store). The agent attaches them with the tool's `actions` argument, `[{id, label, kind, ...}]` (at most 8; ids letters, digits, `.`, `_`, `-`, unique in the entry, never `dismiss`). Each is a button on the entry; every queuing action asks its target through the shared pickers where the user clicks, the action's (else the entry's) quest and run preselected, and a dismissed picker queues and records nothing.
+Every kind of entry of the Q&A editor carries one set of actions (qaactions1): an answer (`tomAi_answerUser`), an open question (`tomAi_askUser`), a decision of a todo (`decisions[].actions` of `tomAi_createQuestTodo` / `tomAi_updateQuestTodo`, shown under the decision in the Decisions tab), a suggested todo (`tomAi_suggestTodo`) and a Needs-attention item (`tomAi_needsAttention`, scripts writing the store). The agent attaches them with the `actions` argument, `[{id, label, kind, ...}]` (at most 8; ids letters, digits, `.`, `_`, `-`, unique in the entry, never `dismiss`). Each is a button on the entry; every queuing action asks its target through the shared pickers where the user clicks, the action's (else the entry's) quest and run preselected, and a dismissed picker queues and records nothing.
 
 | `kind` | Fields | A click |
 | --- | --- | --- |
@@ -1702,11 +1702,11 @@ Every kind of entry of the Q&A editor carries one set of actions (qaactions1): a
 | `queueTodo` | `todo` (`<quest>/<id>`), `run?`, `position?` | The todo panel's flow: quest, run, session; a group todo as a GROUP item. The todo's quest preselected, the entry's run when the entry is of that quest; the place `position`, else the todo panels' queue-place switch. |
 | `sendPrompt` | `prompt`, `quest?`, `run?`, `position?` | Send to default (Enter) or quest → run → session → place (end, top, next; `position` preselected). |
 | `sendToQuestMaster` | `prompt`, `quest?`, `position?` | As `sendPrompt`, the quest's `quest-master` run the default. |
-| `answer` | — | An answering choice: a Needs-attention item records it (its script acts on it); an open question is answered with the label. |
+| `answer` | — | An answering choice: a Needs-attention item records it (its script acts on it); an open question is answered with the label; a decision gets the label written as its `decision` (the todo's status is left alone). An answer given (`tomAi_answerUser`) and a suggested todo have nothing to answer: there `answer` is refused. |
 | `run` | `command`, `cwd?`, `shell?` | Runs the command in a terminal of the window clicked. |
 | `copy` | `command` | Copies the command to the clipboard. |
 
-`position` is `end` (default), `top` or `next`. A `record` is checked when the tool is called, in the action's quest (default the entry's), as `tomAi_createQuestTodo` checks a create; one that would be refused refuses the call. The editor adds its own actions beside the agent's: **Send to quest master…** on every entry of a quest (a prompt quoting the entry), **Queue todo…** on a todo waiting for decisions, **File into group…** on a suggested todo (filing it marks the suggestion added).
+`position` is `end` (default), `top` or `next`. A decision's `actions` that do not read refuse the create or update (`decisions[<i>].actions: …`); every reader and writer of the todo keeps them (the todo panel's form, the Decisions tab's field, Answer done). A `record` is checked when the tool is called, in the action's quest (default the entry's), as `tomAi_createQuestTodo` checks a create; one that would be refused refuses the call. The editor adds its own actions beside the agent's: **Send to quest master…** on every entry of a quest (a prompt quoting the entry), **Queue todo…** on a todo waiting for decisions, **File into group…** on a suggested todo (filing it marks the suggestion added).
 
 ### `tomAi_answerUser`
 

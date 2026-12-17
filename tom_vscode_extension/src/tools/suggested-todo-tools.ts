@@ -95,7 +95,7 @@ export function suggestTodoImpl(ports: SuggestedTodoPorts, input: SuggestTodoInp
     const reason = typeof input.reason === 'string' ? input.reason : undefined;
     const problem = ports.recordProblem(quest, input.todo, filedBy, reason);
     if (problem) { return { ok: false, code: 'incompleteRecord', error: problem }; }
-    const actions = parseEntryActions(input.actions);
+    const actions = parseEntryActions(input.actions, { answerable: false });
     if ('error' in actions) { return { ok: false, code: 'invalidActions', error: `actions: ${actions.error}.` }; }
     const actionProblems = entryActionRecordProblems(actions.actions, quest, (q, t) => ports.recordProblem(q, t, filedBy));
     if (actionProblems.length) { return { ok: false, code: 'incompleteRecord', error: actionProblems.join('; '), problems: actionProblems }; }

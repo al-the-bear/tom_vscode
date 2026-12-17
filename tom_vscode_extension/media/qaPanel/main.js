@@ -432,6 +432,8 @@
                             }).join(' ') + '</div>' : '')
                             + '<textarea class="dec-field" rows="3" data-dec-field="' + esc(k) + '"' + ref + ' data-index="' + d.index + '"'
                             + ' placeholder="Your decision (saved as you type)">' + esc(fieldText(t, d)) + '</textarea>'
+                            // The decision's own actions (qaactions1): an answer one writes its label as the decision.
+                            + renderEntryActions('decisions', t.key + '#' + d.index, d.actions)
                             + '</div>';
                     }).join('')
                     + '<div class="dec-bar">'

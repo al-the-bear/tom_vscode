@@ -642,7 +642,7 @@ describe('decision-needed is offered to the model', () => {
             const decisions = props.decisions;
             assert.equal(decisions?.type, 'array');
             const fields = Object.keys(decisions.items.properties);
-            assert.deepEqual(fields.sort(), ['decision', 'decision_needed', 'summary']);
+            assert.deepEqual(fields.sort(), ['actions', 'decision', 'decision_needed', 'summary'], 'a decision may carry its Q&A actions (qaactions1)');
             assert.deepEqual(decisions.items.required, ['summary'],
                 'a decision without a summary cannot be identified in the collapsed list');
         }

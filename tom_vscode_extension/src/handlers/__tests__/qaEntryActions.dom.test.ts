@@ -4,7 +4,7 @@
  *   QED-1 an answer given, an answered question, an open question (beside its card) and a process decision: each
  *         action a button with its kind's icon, label and tooltip; a click posts `entryAction` with the tab, the
  *         entry's key and the action
- *   QED-2 the Decisions tab: the bar in an open section, posting `decisions`; the Suggested todos tab: the bar under
+ *   QED-2 the Decisions tab: the bar in an open section, posting `decisions`, and each decision's own bar (`<key>#<index>`); the Suggested todos tab: the bar under
  *         the row's buttons, posting `suggested`; the Needs attention tab: the new kinds with their icons, posting
  *         `attentionAction`
  *   QED-3 an entry without actions shows no bar
@@ -87,9 +87,18 @@ describe('the entry action bar (qaactions1)', () => {
         const p = page(t);
         p.send({
             ...BASE, tab: 'decisions',
-            decisions: [{ key: 'q1|t1', quest: 'q1', todoId: 't1', title: 'Pick', status: 'decision-needed', isGroup: false, descriptionSummary: 's', decisions: [], waiting: true, editable: true, actions: ACTIONS.slice(1, 2).concat(ACTIONS.slice(7)) }],
+            decisions: [{
+                key: 'q1|t1', quest: 'q1', todoId: 't1', title: 'Pick', status: 'decision-needed', isGroup: false, descriptionSummary: 's', waiting: true, editable: true,
+                decisions: [{ index: 0, summary: 'Which way', options: [], actions: [ACTIONS[4], ACTIONS[0]] }],
+                actions: ACTIONS.slice(1, 2).concat(ACTIONS.slice(7)),
+            }],
         });
-        let buttons = bar(p.doc, p.doc.querySelector('.dec-todo'));
+        // The decision's own bar, under its field: its key names the decision.
+        const own = bar(p.doc, p.doc.querySelector('.dec-item'));
+        assert.deepEqual(own.map((b) => [b.getAttribute('data-entry-action'), b.getAttribute('data-entry-key')]), [['yes', 'q1|t1#0'], ['go', 'q1|t1#0']]);
+        own[0].click();
+        assert.deepEqual(p.posted.filter((m) => m.type === 'entryAction').pop(), { type: 'entryAction', tab: 'decisions', key: 'q1|t1#0', action: 'yes' });
+        let buttons = bar(p.doc, p.doc.querySelector('.dec-todo')).filter((b) => b.getAttribute('data-entry-key') === 'q1|t1');
         assert.deepEqual(buttons.map((b) => b.getAttribute('data-entry-action')), ['q', 'builtin-questMaster']);
         buttons[0].click();
         assert.deepEqual(p.posted.filter((m) => m.type === 'entryAction').pop(), { type: 'entryAction', tab: 'decisions', key: 'q1|t1', action: 'q' });

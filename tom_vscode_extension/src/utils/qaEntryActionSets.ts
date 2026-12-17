@@ -1,7 +1,7 @@
 /**
  * The actions each kind of Q&A editor entry carries (qaactions1; the actions: utils/entryActions.ts): the agent's — an
  * answer's (tomAi_answerUser `actions`), an open question's (tomAi_askUser `actions`), a suggestion's
- * (tomAi_suggestTodo `actions`) — first, then the editor's own ({@link builtInEntryActions}), with the entry's quest,
+ * (tomAi_suggestTodo `actions`), a decision's (`decisions[].actions` of a todo) — first, then the editor's own ({@link builtInEntryActions}), with the entry's quest,
  * run and `filed_by` the pickers and Add todo take. A Needs-attention item's are its own (handlers/qaAttention.ts) plus
  * the editor's. Pure.
  */
@@ -39,6 +39,15 @@ export function questionEntryActionSet(e: QaQuestionEntry): EntryActionSet {
 export function decisionEntryActionSet(t: QaDecisionTodo): EntryActionSet {
     const text = [t.descriptionSummary, ...t.decisions.map((d) => `- ${d.summary}${d.decision ? ` — answered: ${d.decision}` : ''}`)].filter(Boolean).join('\n');
     return { actions: builtInEntryActions({ entry: 'decision', quest: t.quest, todo: t.todoId, title: t.title, text }), ctx: { quest: t.quest } };
+}
+
+/**
+ * Decision `index` of a todo of the Decisions tab: its own actions (tomAi_createQuestTodo / tomAi_updateQuestTodo
+ * `decisions[].actions`); undefined for a decision that is not there.
+ */
+export function decisionItemActionSet(t: QaDecisionTodo, index: number): EntryActionSet | undefined {
+    const d = t.decisions.find((x) => x.index === index);
+    return d ? { actions: d.actions ?? [], ctx: { quest: t.quest } } : undefined;
 }
 
 /** A suggestion as the Suggested todos tab reads it (managers/suggestedTodoStore.ts SuggestedTodoEntry). */

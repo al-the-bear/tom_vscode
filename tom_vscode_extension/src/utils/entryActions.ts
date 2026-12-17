@@ -100,8 +100,11 @@ export function parseEntryAction(raw: unknown): { action: EntryAction } | { erro
     return { action };
 }
 
-/** Why the list `raw` (undefined: none) is no valid list of actions, or the actions. */
-export function parseEntryActions(raw: unknown): { actions: EntryAction[] } | { error: string } {
+/**
+ * Why the list `raw` (undefined: none) is no valid list of actions, or the actions. `answerable: false`: the entry
+ * has nothing an `answer` action could answer (an answer given, a suggested todo), which is refused.
+ */
+export function parseEntryActions(raw: unknown, opts: { answerable?: boolean } = {}): { actions: EntryAction[] } | { error: string } {
     if (raw === undefined || raw === null) { return { actions: [] }; }
     if (!Array.isArray(raw)) { return { error: '`actions` is a list of {id, label, kind, ...}' }; }
     if (raw.length > MAX_ENTRY_ACTIONS) { return { error: `at most ${MAX_ENTRY_ACTIONS} actions` }; }
@@ -110,6 +113,9 @@ export function parseEntryActions(raw: unknown): { actions: EntryAction[] } | { 
         const parsed = parseEntryAction(a);
         if ('error' in parsed) { return parsed; }
         if (actions.some((x) => x.id === parsed.action.id)) { return { error: `action id ${parsed.action.id} twice` }; }
+        if (parsed.action.kind === 'answer' && opts.answerable === false) {
+            return { error: `action ${parsed.action.id}: an \`answer\` action answers a question, a Needs-attention item or a decision; this entry has nothing to answer` };
+        }
         actions.push(parsed.action);
     }
     return { actions };

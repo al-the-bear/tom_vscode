@@ -15,6 +15,11 @@
  *   QEA-4 the Decisions tab: Queue todo (its todo, the queue-place switch) and Send to quest master; cancel: nothing
  *   QEA-5 the Suggested todos tab: a suggestion's actions (tomAi_suggestTodo `actions`, checked, stored with it), File into group (marks the
  *         suggestion added; cancelled: it stays), an answer's suggested todo filed into a group (marked added there)
+ *   QEA-7 every kind on every tab: each of the eight kinds attached to an answer (tomAi_answerUser; `answer` refused:
+ *         nothing to answer), an open question (tomAi_askUser; `answer` answers it), a decision (tomAi_createQuestTodo
+ *         `decisions[].actions`, checked; `answer` writes the decision), a suggestion (`answer` refused) and a
+ *         Needs-attention item (`answer` recorded) runs the same way: Add todo, File into group (the group preset), Queue
+ *         todo, Send prompt and Send to quest master (asked with the place step, the entry's quest preselected), run, copy
  *   QEA-6 the Needs attention tab: the item's actions of the new kinds and the editor's Send to quest master (which
  *         answers nothing and leaves the item open); a todo record of an action is checked when posted
  */
@@ -65,6 +70,9 @@ import type { EntryAction } from '../../utils/entryActions.js';
 import { askUserImpl, type AskUserDeps } from '../../tools/ask-user-tool.js';
 import { AskUserRegistry, type PendingAsk } from '../../services/askUserRegistry.js';
 import { suggestTodoImpl, type SuggestedTodoPorts } from '../../tools/suggested-todo-tools.js';
+import { liveQuestTodoDeps } from '../../tools/chat-enhancement-tools.js';
+import { createQuestTodoImpl } from '../../tools/quest-todo-tools.js';
+import { findTodoById } from '../../managers/questTodoManager.js';
 registerLiveHostPorts();
 
 setExtensionPath(EXT);
@@ -337,4 +345,107 @@ describe('the Q&A editor\'s entry actions (qaactions1)', () => {
         const kindless = await needsAttentionImpl(toolPorts, { title: 'T', actions: [{ id: 'a', label: 'A', kind: 'reboot' }] });
         assert.equal(kindless.code, 'invalidItem');
     });
+
+    test('QEA-7: every kind on every tab', async () => {
+        const all = (tag: string, answerable: boolean): Json[] => [
+            { id: 'k-sug', label: 'Add', kind: 'suggestTodo', record: RECORD(`m7${tag}_alql-sug`) },
+            { id: 'k-grp', label: 'Group', kind: 'fileIntoGroup', record: RECORD(`m7${tag}_alql-grp`), group: 'g7' },
+            { id: 'k-q', label: 'Queue', kind: 'queueTodo', todo: 'q2/t7', position: 'next' },
+            { id: 'k-p', label: 'Prompt', kind: 'sendPrompt', prompt: `prompt ${tag}`, position: 'top' },
+            { id: 'k-m', label: 'Master', kind: 'sendToQuestMaster', prompt: `master ${tag}` },
+            { id: 'k-r', label: 'Run', kind: 'run', command: `make ${tag}` },
+            { id: 'k-c', label: 'Copy', kind: 'copy', command: `copy ${tag}` },
+            ...(answerable ? [{ id: 'k-a', label: `Yes ${tag}`, kind: 'answer' }] : []),
+        ];
+        /** What a click of each kind must have asked of the ports (the last calls). */
+        const expectKind = (kind: string, tag: string, quest: string): void => {
+            const last = calls[calls.length - 1];
+            const where = calls[calls.length - 2];
+            switch (kind) {
+                case 'suggestTodo': assert.deepEqual([last[0], last[1], last[2], last[4]], ['addTodo', quest, `m7${tag}_alql-sug`, undefined], `${tag} ${kind}`); break;
+                case 'fileIntoGroup': assert.deepEqual([last[0], last[2], last[4]], ['addTodo', `m7${tag}_alql-grp`, { groupTodo: true, group: 'g7' }], `${tag} ${kind}`); break;
+                case 'queueTodo': assert.deepEqual([last[0], last[1], last[2], last[4]], ['queueTodo', 'q2', 't7', 'next'], `${tag} ${kind}`); break;
+                case 'sendPrompt':
+                    assert.deepEqual([where[0], where[1], where[4]], ['where', quest, { askPosition: true, position: 'top' }], `${tag} ${kind}: the entry's quest preselected`);
+                    assert.deepEqual([last[0], last[3]], ['queuePrompt', `prompt ${tag}`]);
+                    break;
+                case 'sendToQuestMaster':
+                    assert.deepEqual([where[0], where[1], where[2]], ['where', quest, 'quest-master'], `${tag} ${kind}`);
+                    assert.deepEqual([last[0], last[3]], ['queuePrompt', `master ${tag}`]);
+                    break;
+                case 'run': assert.deepEqual(last.slice(0, 2), ['run', `make ${tag}`], `${tag} ${kind}`); break;
+                case 'copy': assert.deepEqual(last, ['copy', `copy ${tag}`], `${tag} ${kind}`); break;
+            }
+        };
+        const NON_ANSWER = ['k-sug', 'k-grp', 'k-q', 'k-p', 'k-m', 'k-r', 'k-c'];
+        const kindOf = (id: string): string => all('x', true).find((a) => a.id === id).kind;
+
+        // Answers: an answer given has nothing to answer.
+        const refused = JSON.parse(await ANSWER_USER_TOOL.execute({ title: 'M', answer: 'x', actions: all('a', true) } as never) as string);
+        assert.match(refused.error, /nothing to answer/);
+        const ans = JSON.parse(await ANSWER_USER_TOOL.execute({ title: 'Matrix answer', answer: 'x', actions: all('a', false) } as never) as string);
+        assert.equal(ans.ok, true, JSON.stringify(ans));
+        showAnswers({ id: ans.id });
+        await tick();
+        await send({ type: 'tab', tab: 'answers' });
+        const aKey = lastState().selected.key;
+        for (const id of NON_ANSWER) { await click('questions', aKey, id); expectKind(kindOf(id), 'a', QUEST); }
+
+        // Questions: an open question's `answer` answers it.
+        const got: Json[] = [];
+        const close = userInteractions.add({
+            id: 'ask-qea7', kind: 'question', run: 'r7', createdAt: Date.now(), title: 'Matrix ask',
+            data: { requestId: 'ask-qea7', questions: ['Go?'], actions: all('q', true) }, respond: (m: Json) => { got.push(m); },
+        } as never);
+        try {
+            await send({ type: 'tab', tab: 'questions' });
+            const qKey = lastState().questions.find((r: Json) => r.title === 'Matrix ask').key;
+            for (const id of NON_ANSWER) { await click('questions', qKey, id); expectKind(kindOf(id), 'q', QUEST); }
+            assert.equal(got.length, 0);
+            await click('questions', qKey, 'k-a');
+            assert.deepEqual([got[0]?.type, got[0]?.text], ['submit', 'Yes q']);
+        } finally {
+            close();
+        }
+
+        // Decisions: the decision's own actions, checked by the todo tool; `answer` writes the decision.
+        const badTodo = JSON.parse(await createQuestTodoImpl(liveQuestTodoDeps, { questId: QUEST, todo: { ...RECORD('m7d_alql-bad'), status: 'decision-needed', decisions: [{ summary: 'S', actions: [{ id: 'x', label: 'X', kind: 'reboot' }] }] } } as never));
+        assert.match(badTodo.error, /decisions\[0\]\.actions: action x/);
+        const made = JSON.parse(await createQuestTodoImpl(liveQuestTodoDeps, { questId: QUEST, todo: { ...RECORD('m7d_alql-dec'), status: 'decision-needed', decisions: [{ summary: 'Which way', decision_needed: 'Which? (a) left (b) right', actions: all('d', true) }] } } as never));
+        assert.equal(made.ok, true, JSON.stringify(made));
+        await send({ type: 'tab', tab: 'decisions' });
+        const t = lastState().decisions.find((d: Json) => d.todoId === 'm7d_alql-dec');
+        assert.deepEqual(t.decisions[0].actions.map((a: Json) => a.id), all('d', true).map((a) => a.id), 'shown under the decision');
+        const dKey = `${t.key}#0`;
+        for (const id of NON_ANSWER) { await click('decisions', dKey, id); expectKind(kindOf(id), 'd', QUEST); }
+        await click('decisions', dKey, 'k-a');
+        const decided = findTodoById(QUEST, 'm7d_alql-dec') as Json;
+        assert.equal(decided.decisions[0].decision, 'Yes d', 'answer writes its label as the decision');
+        assert.equal(decided.decisions[0].actions.length, 8, 'the actions stay with it');
+        assert.equal(decided.status, 'decision-needed', 'the status is left alone');
+
+        // Suggested todos: a suggestion has nothing to answer.
+        const sugPorts = {
+            quests: () => [QUEST, 'q2'], filedBy: () => ({ quest: QUEST }), recordProblem: () => undefined,
+            file: () => ({ ok: true, entry: {} }), told: () => undefined,
+        } as unknown as SuggestedTodoPorts;
+        assert.match(String(suggestTodoImpl(sugPorts, { quest: 'q2', todo: RECORD('m7s'), actions: all('s', true) }).error), /nothing to answer/);
+        assert.equal(fileSuggestedTodo('q2', RECORD('m7s_alql-sugg'), { quest: QUEST }, 'm', undefined, all('s', false) as EntryAction[]).ok, true);
+        await send({ type: 'filter', filter: { scope: 'all', selected: [] } });
+        await send({ type: 'tab', tab: 'suggested' });
+        const sKey = lastState().suggested.find((r: Json) => r.id === 'm7s_alql-sugg').key;
+        for (const id of NON_ANSWER) { await click('suggested', sKey, id); expectKind(kindOf(id), 's', 'q2'); }
+
+        // Needs attention: one item per kind (a click closes a notify item); `answer` is recorded.
+        for (const a of all('n', true)) {
+            const posted = attention.postAttentionItem({ title: `Matrix ${a.id}`, text: '', mode: 'notify', source: { host: 'h', quest: QUEST, run: 'r8' }, actions: [a] });
+            assert.ok(posted.ok, JSON.stringify(posted));
+            const id = posted.ok ? posted.item.id : '';
+            await send({ type: 'attentionAction', id, action: a.id });
+            if (a.kind === 'answer') { assert.equal(attention.readAttentionAnswer(id)?.action, 'k-a'); continue; }
+            expectKind(a.kind, 'n', QUEST);
+            assert.equal(attention.readAttentionAnswer(id)?.action, a.id, 'recorded');
+        }
+    });
 });
+

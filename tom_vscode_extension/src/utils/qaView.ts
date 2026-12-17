@@ -26,6 +26,7 @@
 
 import { isArchivedTodoFile, isDeletedTodoFile } from './todoArchiveNames';
 import { decisionOptionLetters, normaliseTodoDecisions } from './todoDecisions';
+import type { EntryAction } from './entryActions';
 import type { QaItem } from './qaJournal';
 import type { UserAnswer } from './userAnswers';
 import type { QaTrailEntry } from './qaTrail';
@@ -322,6 +323,8 @@ export interface QaTodoDecision {
     decision?: string;
     /** The option letters the decision text offers, `(a)`, `(b)` … */
     options: string[];
+    /** Its buttons (qaactions1): an `answer` one writes its label as the decision. */
+    actions?: EntryAction[];
 }
 
 /**
@@ -385,6 +388,7 @@ export function decisionTodosOf(quest: string, todos: readonly QaTodoInput[]): Q
                 ...(d.decision_needed ? { needed: d.decision_needed } : {}),
                 ...(d.decision ? { decision: d.decision } : {}),
                 options: decisionOptionLetters(d.decision_needed),
+                ...(d.actions?.length ? { actions: d.actions } : {}),
             })),
             waiting: status === 'decision-needed',
             editable: !DECISIONS_READ_ONLY.has(status),

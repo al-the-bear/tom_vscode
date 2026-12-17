@@ -872,7 +872,7 @@ The **Q&A editor** (`@T: Questions and Answers`, `tomAi.showQuestionsAndAnswers`
 - **Add todo** (*suggest todo*) adds the todo the agent wrote, with the steps of *Add todo* below; **File into group…** files it as a member of a group todo — the one the agent named, else the one you pick. A suggested todo has **File into group…** of the editor too; filing it marks the suggestion added.
 - **Queue todo…** queues a todo where you pick, as the todo panel's queue buttons ask (quest, run, session); a todo waiting for decisions has it of the editor. The place is the one the agent named, else the todo panels' queue-place switch.
 - **Send prompt** (an agent's prompt) and **Send to quest master…** (every entry of a quest: a prompt quoting the entry, for the quest's quest master) ask where they go as below, with a fourth step — **the place** in the run's queue: the end, the top, or next to send (the agent's place, else the end, preselected). Send to quest master's default is the quest's `quest-master` run.
-- **An answer** button answers: an open question with its label, a Needs-attention item with the button clicked.
+- **An answer** button answers: an open question with its label, a Needs-attention item with the button clicked, a decision of a todo by writing its label as the decision (the agent's buttons under each decision of the Decisions tab; the todo's status is left alone, as when you type).
 - **Run** and **Copy** run a command in a terminal of this window or put it on the clipboard.
 
 Escape at any step queues and records nothing.

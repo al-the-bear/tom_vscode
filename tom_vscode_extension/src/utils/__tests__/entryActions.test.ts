@@ -10,6 +10,8 @@
  *   EA-4 the action set per entry: an answer's stored actions and an open question's, then the editor's own, with the
  *        entry's quest, run and filed_by; a decision; a suggestion's own; an answer's suggested todo
  *   EA-5 the Needs-attention store reads the whole set (its parser is the shared one)
+ *   EA-6 a decision keeps its actions through every read and write (normaliseTodoDecisions, setDecisionText); a list
+ *        that does not read is named by decisionActionsError; an entry with nothing to answer refuses `answer`
  */
 
 import test, { describe } from 'node:test';
@@ -21,6 +23,7 @@ import {
 } from '../entryActions';
 import { answerSuggestionActionSet, decisionEntryActionSet, questionEntryActionSet, suggestionEntryActionSet } from '../qaEntryActionSets';
 import { parseAttentionAction } from '../../services/attentionStore';
+import { decisionActionsError, normaliseTodoDecisions, setDecisionText } from '../todoDecisions';
 import type { QaDecisionTodo, QaQuestionEntry } from '../qaView';
 import type { UserAnswer } from '../userAnswers';
 
@@ -147,4 +150,19 @@ describe('the entry actions (qaactions1)', () => {
             assert.ok('action' in parseAttentionAction(raw), kind);
         }
     });
+
+    test('EA-6: a decision keeps its actions; refusals', () => {
+        const raw = [{ summary: 'Which way', decision_needed: 'Which? (a) left (b) right', actions: [{ id: 'l', label: 'Left', kind: 'answer' }, { id: 'q', label: 'Ask', kind: 'sendToQuestMaster', prompt: 'p' }] }];
+        const read = normaliseTodoDecisions(raw)!;
+        assert.deepEqual(read[0].actions?.map((a) => a.id), ['l', 'q']);
+        const answered = setDecisionText(raw, 0, '(a) Left')!;
+        assert.equal(answered[0].decision, '(a) Left');
+        assert.deepEqual(answered[0].actions?.map((a) => a.id), ['l', 'q'], 'writing the answer keeps them');
+        assert.equal(normaliseTodoDecisions([{ summary: 'x', actions: [{ id: 'a' }] }])![0].actions, undefined, 'a list that does not read is left out');
+        assert.equal(decisionActionsError(raw), undefined);
+        assert.match(decisionActionsError([{ summary: 'x' }, { summary: 'y', actions: [{ id: 'a', label: 'A', kind: 'reboot' }] }]) ?? '', /^decisions\[1\]\.actions: action a: `kind` is one of/);
+        assert.match((parseEntryActions([{ id: 'y', label: 'Yes', kind: 'answer' }], { answerable: false }) as { error: string }).error, /nothing to answer/);
+        assert.ok('actions' in parseEntryActions([{ id: 'y', label: 'Yes', kind: 'answer' }]));
+    });
 });
+

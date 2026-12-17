@@ -89,7 +89,7 @@ import { attentionNewCount, attentionRows, attentionWaitAsks, dismissAttentionIt
 import { attentionAnswersDir, attentionClosedDir, attentionItemsDir } from '../services/attentionStore';
 import { watchAttentionStore } from '../services/attentionNotices';
 import { BUILT_IN_ACTION_PREFIX, entryActionView, type EntryActionSet } from '../utils/entryActions';
-import { answerSuggestionActionSet, decisionEntryActionSet, questionEntryActionSet, suggestionEntryActionSet } from '../utils/qaEntryActionSets';
+import { answerSuggestionActionSet, decisionEntryActionSet, decisionItemActionSet, questionEntryActionSet, suggestionEntryActionSet } from '../utils/qaEntryActionSets';
 import { entryActionPorts, performEntryAction, type EntryActionOutcome } from './entryActionRunner';
 import { PromptQueueManager, resolveTemplateString } from '../managers/promptQueueManager';
 import {
@@ -281,7 +281,7 @@ function decisionTodoView(t: QaDecisionTodo, isNew: boolean): Record<string, unk
         descriptionSummary: t.descriptionSummary,
         descriptionHtml: t.description ? renderQuestLogMarkdown(t.description) : '',
         workAnalysisHtml: t.workAnalysis ? renderQuestLogMarkdown(t.workAnalysis) : '',
-        decisions: t.decisions.map((d) => ({ ...d, neededHtml: d.needed ? renderQuestLogMarkdown(d.needed) : '' })),
+        decisions: t.decisions.map((d) => ({ ...d, neededHtml: d.needed ? renderQuestLogMarkdown(d.needed) : '', actions: (d.actions ?? []).map(entryActionView) })),
         waiting: t.waiting,
         editable: t.editable,
         time: t.time,
@@ -1003,14 +1003,23 @@ interface ResolvedEntry {
     set: EntryActionSet;
     /** The open ask an `answer` action answers (the entry's key). */
     liveKey?: string;
+    /** A decision an `answer` action answers: its label is written as the decision. */
+    decision?: { quest: string; todoId: string; index: number };
     /** A todo added by the editor's own File into group: the suggestion is marked added (the error when it could not be). */
     added?: (todoId: string) => string | undefined;
 }
 
 function resolveEntry(entryTab: string, key: string): ResolvedEntry | undefined {
     if (entryTab === 'decisions') {
-        const t = readDecisionTodos(listQuestIds()).find((d) => d.key === key);
-        return t ? { set: decisionEntryActionSet(t) } : undefined;
+        // `<todo key>#<index>`: one decision's own actions; the todo's key alone: the editor's actions on the todo.
+        const hash = key.lastIndexOf('#');
+        const todoKey = hash >= 0 ? key.slice(0, hash) : key;
+        const t = readDecisionTodos(listQuestIds()).find((d) => d.key === todoKey);
+        if (!t) { return undefined; }
+        if (hash < 0) { return { set: decisionEntryActionSet(t) }; }
+        const index = Number(key.slice(hash + 1));
+        const set = decisionItemActionSet(t, index);
+        return set ? { set, decision: { quest: t.quest, todoId: t.todoId, index } } : undefined;
     }
     if (entryTab === 'suggested') {
         const [kind, a, b] = key.split('|');
@@ -1039,6 +1048,11 @@ export async function runQaEntryAction(entryTab: string, key: string, actionId: 
     const action = resolved?.set.actions.find((a) => a.id === actionId);
     if (!resolved || !action) { return { ok: false, message: 'This entry or its action is no longer listed.' }; }
     const outcome = await performEntryAction(action, resolved.set.ctx, entryActionPorts(ownWindowId));
+    if (outcome.ok && outcome.answered && resolved.decision) {
+        const d = resolved.decision;
+        const r = writeTodoDecision(d.quest, d.todoId, d.index, action.label);
+        return r.ok ? { ok: true, answered: true, message: `Decided: ${action.label}.` } : { ok: false, message: `The decision was not written: ${r.error}` };
+    }
     if (outcome.ok && outcome.answered) {
         const live = resolved.liveKey ? liveEntry(resolved.liveKey)?.live : undefined;
         if (!live) { return { ok: false, message: 'This question is no longer open: there is nothing to answer.' }; }

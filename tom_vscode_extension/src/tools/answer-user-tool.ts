@@ -106,7 +106,7 @@ export async function answerUserImpl(deps: AnswerUserDeps, input: AnswerUserInpu
         if (input.replaces !== undefined && typeof input.replaces !== 'string') { return err('`replaces` must be the id of the answer it replaces.'); }
         const ctx = deps.context();
         const checked = checkSuggestions(deps, input, ctx.quest);
-        const actions = parseEntryActions(input.actions);
+        const actions = parseEntryActions(input.actions, { answerable: false });
         if ('error' in actions) { checked.problems.push(`actions: ${actions.error}.`); }
         else { checked.problems.push(...entryActionRecordProblems(actions.actions, ctx.quest, (q, t, f) => deps.todoProblem(q, t, f)).map((p) => `${p}.`)); }
         if (checked.problems.length) {
