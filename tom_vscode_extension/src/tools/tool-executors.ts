@@ -408,6 +408,7 @@ import { RELEASE_TODO_CONTROL_TOOLS } from './release-todo-control-tools';
 import { SUGGESTED_TODO_TOOLS } from './suggested-todo-tools';
 import { NEEDS_ATTENTION_TOOLS } from './needs-attention-tools';
 import { GET_TODO_PROCESSES_TOOL, SET_FLOW_STATUS_TOOL } from './todo-flow-tools';
+import { ACCEPT_ISSUE_TOOL, ISSUE_CLOSING_STEPS_TOOL, ISSUE_CONFIRMATION_TOOL } from './issue-action-tools';
 import { GET_WORK_TYPE_TOOL, SET_WORK_TYPE_TOOL } from './work-type-tools';
 import { START_PROCESS_TOOL } from './process-start-tools';
 import {
@@ -1296,6 +1297,9 @@ export const ALL_SHARED_TOOLS: SharedToolDefinition<any>[] = [
     ...NEEDS_ATTENTION_TOOLS,   // needsAttention: the Q&A editor's Needs attention tab (needattn1)
     GET_TODO_PROCESSES_TOOL,    // a todo's processes with their positions / flow statuses (02b_rcy1a)
     SET_FLOW_STATUS_TOOL,       // one transition of a state-only process on a todo (02b_rcy1a)
+    ACCEPT_ISSUE_TOOL,          // Accept a report: issue item, candidate, link (11_cex2)
+    ISSUE_CLOSING_STEPS_TOOL,   // a release's closing steps per delivered change item from an issue (11_cex2)
+    ISSUE_CONFIRMATION_TOOL,    // the reporter's answer to a fixed issue (11_cex2)
     GET_WORK_TYPE_TOOL,         // the work type of a run and the quest (05_cex1)
     SET_WORK_TYPE_TOOL,         // set a work type, checked; a todo value an agent proposes (05_cex1)
     START_PROCESS_TOOL,         // a process started on a todo, at its first position (02b_rcy1c)

@@ -24,6 +24,9 @@
  * then (`snoozeTodoReminder`). On VS Code it is the message's button; on
  * Telegram, the `/snooze` commands the message lists.
  *
+ * A due date that rings also sets off what the todo's due date stands for (`dueRang`): a reporter's confirmation
+ * todo of an issue (collab_execution 11_cex2) closes its report as fixed.
+ *
  * Only the window of the todo's quest sends (the user's rule for now): the
  * check is given that one quest. The record is in the todo either way, so
  * when more windows send, it still goes out once.
@@ -57,6 +60,11 @@ export interface DueReminderPort {
     readTodo?(questId: string, todoId: string): ReminderTodo | undefined;
     /** Check-and-set of a snooze (questTodoManager.snoozeTodoReminders): true when it wrote. Absent: no Snooze offered. */
     snooze?(questId: string, todoId: string, target: SnoozeTarget, until: Date): boolean;
+    /**
+     * A todo's due date rang (after its notification): what the todo's due date sets off — a reporter's confirmation
+     * todo closes its report as fixed (collab_execution 11_cex2). Absent: nothing is set off.
+     */
+    dueRang?(questId: string, todo: ReminderTodo): Promise<unknown> | unknown;
 }
 
 /** The Snooze a notification offers: the todo and what it rang. */
@@ -147,6 +155,9 @@ export async function sendTodoReminders(
             } catch {
                 if (!failed.includes(key)) { failed.push(key); }
             }
+            if (due && port.dueRang) {
+                try { await port.dueRang(questId, todo); } catch { if (!failed.includes(key)) { failed.push(key); } }
+            }
         }
     }
     return { sent, failed };
@@ -219,5 +230,7 @@ export function liveDueReminderPort(): DueReminderPort {
         notify: (message, title, snooze) => hostPort('notifyTodoReminder')(message, title, snooze),
         readTodo: (questId, todoId) => manager.findTodoById(questId, todoId) as ReminderTodo | undefined,
         snooze: (questId, todoId, target, until) => manager.snoozeTodoReminders(questId, todoId, target, until),
+        // What a due date sets off is the handlers': a host port (a reporter's confirmation todo, 11_cex2).
+        dueRang: (questId, todo) => hostPort('todoDueRang')(questId, todo as unknown as Record<string, unknown> & { id: string }),
     };
 }

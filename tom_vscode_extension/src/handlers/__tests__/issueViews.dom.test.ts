@@ -11,6 +11,10 @@
  *         a click on the id posts openItem with the file; the status facet in lifecycle order
  *   IVD-4 ISSUE VERIFICATION: per issue its tests with their states (passing / failing / not run) and the test-state
  *         facet; issuekit missing named; no quest: said
+ *   IVD-5 the buttons (11_cex2): INCOMING's Accept, Reject, Analyse and decide (disabled without a process) and Start
+ *         emergency release (disabled without a release start); ACCEPTED's status menu, New issue, Open in release
+ *         planning, Confirmed / Not fixed on an issue awaiting the reporter, none on an archived one; VERIFICATION's
+ *         Verify and its result line; a button's answer in the note
  */
 
 import test, { describe } from 'node:test';
@@ -150,5 +154,66 @@ describe('the issue views\' webview (11_cex1)', () => {
         assert.equal(p.doc.querySelectorAll('.group').length, 1, 'only the issue with a failing test');
         p.send({ quest: '' });
         assert.match(p.doc.querySelector('.ie-note').textContent, /No quest is open in this window/);
+    });
+
+    test('IVD-5: the buttons', (t) => {
+        const inc = page(t, 'incoming');
+        inc.send({ ...INCOMING, canAnalyse: false, canEmergency: false });
+        const row = inc.doc.querySelector('.ie-list .ie-row');
+        row.querySelector('button[data-btn="accept"]').click();
+        assert.deepEqual(inc.posted[inc.posted.length - 1], { type: 'accept', repo: 'o/app', title: 'Crash on start', url: 'https://github.com/o/app/issues/1', number: 1 });
+        row.querySelector('button[data-btn="reject"]').click();
+        assert.equal(inc.posted[inc.posted.length - 1].type, 'reject');
+        const analyse = row.querySelector('button[data-btn="analyse"]');
+        assert.equal(analyse.disabled, true);
+        assert.match(analyse.getAttribute('title'), /no issue-evaluation process/);
+        const count = inc.posted.length;
+        analyse.click();
+        assert.equal(inc.posted.length, count, 'a disabled button posts nothing');
+        assert.equal(row.querySelector('button[data-btn="emergency"]').disabled, true);
+        inc.send({ ...INCOMING, canAnalyse: true, canEmergency: true });
+        inc.doc.querySelector('.ie-list .ie-row button[data-btn="analyse"]').click();
+        assert.equal(inc.posted[inc.posted.length - 1].type, 'analyse');
+        inc.doc.querySelector('.ie-list .ie-row button[data-btn="emergency"]').click();
+        assert.deepEqual(inc.posted[inc.posted.length - 1].type, 'emergency');
+        inc.w.dispatchEvent(new inc.w.MessageEvent('message', { data: { type: 'result', ok: false, text: 'Refused: no product.' } }));
+        assert.match(inc.doc.querySelector('.ie-note .result.refused').textContent, /Refused: no product\./);
+
+        const acc = page(t, 'accepted');
+        acc.send({
+            quest: 'qf', archived: true, canEmergency: true, rows: [
+                { id: 'QF-alqaab', title: 'Array parser crashes', product: 'app', status: 'resolved', severity: 'high', archived: false, file: 'issues.app.qf.todo.yaml', candidate: 'qf/req_x', changeItems: [], tests: [], moves: [{ to: 'closed', label: 'Closed' }], awaiting: true },
+                { id: 'QF-alqaac', title: 'Cold cache', product: 'app', status: 'new', severity: 'normal', archived: false, file: 'issues.app.qf.todo.yaml', changeItems: [], tests: [], moves: [{ to: 'analyzed', label: 'Analyzed' }, { to: 'wontfix', label: 'Won\'t fix' }], awaiting: false },
+                { id: 'QF-alqaaa', title: 'Old crash', status: 'closed', severity: 'low', archived: true, file: 'issues-archived.qf.todo.yaml', changeItems: ['app@1.0.1#CI-2'], tests: [], moves: [], awaiting: false },
+            ],
+        });
+        const rows = [...acc.doc.querySelectorAll('.ie-list .ie-row')];
+        const select = rows[1].querySelector('select[data-btn="move"]');
+        assert.deepEqual([...select.options].map((o: Json) => o.value), ['', 'analyzed', 'wontfix']);
+        select.value = 'analyzed';
+        select.dispatchEvent(new acc.w.Event('change', { bubbles: true }));
+        assert.deepEqual(acc.posted[acc.posted.length - 1], { type: 'move', id: 'QF-alqaac', to: 'analyzed' });
+        assert.equal(select.value, '', 'the menu resets');
+        assert.equal(rows[1].querySelector('button[data-btn="planning"]').disabled, true, 'no candidate yet');
+        rows[0].querySelector('button[data-btn="planning"]').click();
+        assert.deepEqual(acc.posted[acc.posted.length - 1], { type: 'planning', id: 'QF-alqaab' });
+        assert.match(rows[0].textContent, /awaiting-confirmation/);
+        rows[0].querySelector('button[data-answer="notFixed"]').click();
+        assert.deepEqual(acc.posted[acc.posted.length - 1], { type: 'confirmation', id: 'QF-alqaab', answer: 'notFixed' });
+        assert.equal(rows[1].querySelector('button[data-btn="confirmation"]'), null, 'only an issue awaiting the reporter');
+        rows[1].querySelector('button[data-btn="emergency"]').click();
+        assert.deepEqual(acc.posted[acc.posted.length - 1], { type: 'emergency', id: 'QF-alqaac' });
+        assert.equal(rows[2].querySelector('.actions'), null, 'an archived issue has no buttons');
+        acc.doc.querySelector('button[data-btn="newIssue"]').click();
+        assert.deepEqual(acc.posted[acc.posted.length - 1], { type: 'newIssue' });
+
+        const ver = page(t, 'verification');
+        // eslint-disable-next-line @typescript-eslint/naming-convention -- an issue id is the key
+        ver.send({ quest: 'qf', issuekit: 'ok', results: { 'QF-alqaab': 'QF-alqaab: testing → verifying' }, groups: [
+            { issue: 'QF-alqaab', title: 'Array parser crashes', status: 'verifying', archived: false, tests: [{ testId: 'QF-alqaab-PAR-1', project: 'QFAPP', state: 'OK' }] },
+        ] });
+        ver.doc.querySelector('button[data-btn="verify"]').click();
+        assert.deepEqual(ver.posted[ver.posted.length - 1], { type: 'verify', id: 'QF-alqaab' });
+        assert.equal(ver.doc.querySelector('.result[data-result="QF-alqaab"]').textContent, 'QF-alqaab: testing → verifying');
     });
 });

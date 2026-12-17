@@ -30,6 +30,9 @@ export interface FlowTodo extends EventTodo {
     quest: string;
     id: string;
     notes?: string;
+    /** The stored item types (`issue`: an issue item, moved only through issuekit). */
+    // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML key
+    item_types?: string[];
 }
 
 export interface TodoFlowPorts {
@@ -119,6 +122,11 @@ export interface SetFlowStatusInput {
  * the write raises — or the refusal with the moves `by` may make.
  */
 export function setFlowStatus(ports: TodoFlowPorts, input: SetFlowStatusInput, by: FlowActor): Record<string, unknown> {
+    // An issue's flow moves only through issuekit, which runs the mirror to its GitHub report (build_tom issues_in_quests.md § 9).
+    const target = ports.readTodo(input.quest, input.todo)?.todo;
+    if (input.flow === 'issue' || (Array.isArray(target?.item_types) && target!.item_types.includes('issue'))) {
+        return { ok: false, code: 'issueItem', error: `${input.quest}/${input.todo} is an issue item${input.flow === 'issue' ? '' : ' (item_types: [issue])'}: its flow moves only through issuekit (:analyze, :testing, :verify, :resolve, :close, :reopen, :status, …), which mirrors it to its GitHub report; nothing was written` };
+    }
     const facet = ports.facetOf(input.flow);
     if (!facet) {
         const kind = ports.kindOf(input.flow);

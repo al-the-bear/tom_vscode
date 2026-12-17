@@ -13,7 +13,7 @@
  * - **Unowned repositories** ({@link unownedState}): the repositories of repos.yaml with open reports that no quest takes
  *   in, read on request (they reach GitHub).
  *
- * The live ports: handlers/issueViewsLive.ts.
+ * The live ports: tools/issueViewsLive.ts.
  */
 
 import * as fs from 'fs';
@@ -57,6 +57,19 @@ function productProjects(record: Record<string, unknown> | undefined): string[] 
     for (const p of Array.isArray(record?.products) ? record!.products : []) {
         const projects = p && typeof p === 'object' ? (p as Record<string, unknown>).projects : undefined;
         for (const x of Array.isArray(projects) ? projects : []) { if (typeof x === 'string') { out.push(x); } }
+    }
+    return out;
+}
+
+/** The products of `quest` whose projects are in the GitHub repository `repo` (Accept's owning product). */
+export async function productsForRepository(ports: IssueViewsPorts, quest: string, repo: string): Promise<string[]> {
+    const record = questRecord(ports, quest);
+    const inRepo = new Set((await ports.repositories()).filter((r) => githubRepoOf(r.url) === repo).flatMap((r) => r.projects ?? []));
+    const out: string[] = [];
+    for (const p of Array.isArray(record?.products) ? record!.products : []) {
+        const e = p && typeof p === 'object' ? p as Record<string, unknown> : {};
+        const projects = Array.isArray(e.projects) ? e.projects.filter((x): x is string => typeof x === 'string') : [];
+        if (typeof e.id === 'string' && projects.some((x) => inRepo.has(x))) { out.push(e.id); }
     }
     return out;
 }

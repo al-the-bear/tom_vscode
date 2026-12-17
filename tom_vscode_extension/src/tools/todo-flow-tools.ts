@@ -61,6 +61,7 @@ export function liveTodoFlowPorts(): TodoFlowPorts {
                     ...(item.filed_by ? { filed_by: item.filed_by } : {}),
                     ...(item.source ? { source: item.source } : {}),
                     ...(item.notes ? { notes: item.notes } : {}),
+                    ...(Array.isArray((item as { item_types?: unknown }).item_types) ? { item_types: [...(item as { item_types: string[] }).item_types] } : {}),
                 } as never,
                 ...(raw.ref ? { via: { quest, id } } : {}),
             };
@@ -123,7 +124,7 @@ export const SET_FLOW_STATUS_TOOL: SharedToolDefinition<SetFlowStatusToolInput> 
         'goes to the todo\'s notes; the core status follows: `in-progress` while a process is not at an end, the end mapping of the last one ' +
         'to end, `in-progress` again after a reopen. The todo is re-read before the write, a pointer\'s record written; the write raises the ' +
         'todo\'s `on_event` items with `when: flow` (`flow`, `from`, `to`), named in `events`. A status the facet no longer has moves to any ' +
-        'status it has (`fromUnknown`); a gone facet is refused (`flowDefinitionMissing`). Answers `{ok, from, to, started?, reopen?, ' +
+        'status it has (`fromUnknown`); a gone facet is refused (`flowDefinitionMissing`); an issue item (or the flow `issue`) is refused (`issueItem`: issuekit moves it, mirroring its report). Answers `{ok, from, to, started?, reopen?, ' +
         'fromUnknown?, end, coreStatus, entry, events}`.',
     tags: ['process', 'todo', 'tom-ai-chat'],
     readOnly: false,

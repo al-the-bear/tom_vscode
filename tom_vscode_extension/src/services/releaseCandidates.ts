@@ -16,7 +16,7 @@
  *   through a nested group.
  * - **The candidate flow** `candidate@<product>` (`_ai/processes/candidate/candidate.flow.yaml`) on every member's
  *   record; its `variables` hold the candidate's data: `category`, `reason`, `rootCause` (F only), `neededByRelease`,
- *   `neededByContract`, `neededByImplementation`, `requesterQuest`, `requesterRelease` and, while it is in a change
+ *   `neededByContract`, `neededByImplementation`, `requesterQuest`, `requesterRelease`, `source` (an accepted issue's) and, while it is in a change
  *   set, `fromGroup` (the stage or deferred group it came from). A request's record carries the requester's tracking
  *   flow `tracking@<requester quest>` too, moved along with the candidate flow ({@link setCandidateFlow}). The core
  *   status follows the candidate flow alone: `proposed` and `accepted` are `not-started`, `refused` and `withdrawn`
@@ -214,6 +214,8 @@ export interface CandidateData {
     reason?: string;
     rootCause?: string;
     neededBy?: NeededBy;
+    /** Where the candidate comes from (an accepted issue: `issue:<owner>/<repo>#<n>`). */
+    source?: string;
 }
 
 /** The flow entry's `variables` from `data`, or the refusal of a wrong category, root cause or needed-by release. */
@@ -232,6 +234,7 @@ function candidateVariables(data: CandidateData, defaultCategory: CandidateCateg
         category,
         ...(str(data.reason) ? { reason: str(data.reason)! } : {}),
         ...(str(data.rootCause) ? { rootCause: str(data.rootCause)! } : {}),
+        ...(str(data.source) ? { source: str(data.source)! } : {}),
         ...(data.neededBy ? { neededByRelease: data.neededBy.release } : {}),
         ...(str(data.neededBy?.byContract) ? { neededByContract: str(data.neededBy?.byContract)! } : {}),
         ...(str(data.neededBy?.byImplementation) ? { neededByImplementation: str(data.neededBy?.byImplementation)! } : {}),
@@ -348,6 +351,8 @@ export interface AddRequestTextInput extends RequestInput {
     /** The body (for a TomSpecs requester the interface extract) and its MIME type. */
     body?: unknown;
     body_type?: string;
+    /** More keys of the filed todo (an accepted issue's correlation ids: `origin_correlation_id`, `internal_correlation_id`). */
+    extra?: Record<string, unknown>;
 }
 
 /**
@@ -376,6 +381,7 @@ export function addRequestText(ports: CandidatePorts, input: AddRequestTextInput
     let processes = [flowEntry(CANDIDATE_FLOW, p.product, own ? 'accepted' : 'proposed', by, at, variables)];
     if (!own) { processes = withEntry(processes, flowEntry(TRACKING_FLOW, requester, 'filed', by, at)); }
     ports.create(p.quest, candidatesFileName(p.quest), {
+        ...(input.extra ?? {}),
         id, title: input.title.trim(), status: 'not-started', product: p.product, description: input.text.trim(), processes,
         ...(input.body !== undefined ? { body: input.body, body_type: input.body_type } : {}),
     });

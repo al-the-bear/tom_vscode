@@ -16,3 +16,9 @@ body { padding: 4px 6px; color: var(--vscode-foreground); }
 .state-fail { color: var(--vscode-testing-iconFailed, #f14c4c); }
 .state-none { opacity: 0.6; }
 .note { margin: 2px 0; opacity: 0.85; }
+.ie-row .actions { display: inline-flex; flex-wrap: wrap; gap: 3px; margin-left: auto; }
+.ie-row .actions .ie-btn[disabled] { opacity: 0.45; cursor: default; }
+.ie-move { font-size: 0.9em; background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground); border: 1px solid var(--vscode-dropdown-border, transparent); }
+.result { margin-left: 12px; }
+.note.result.ok { color: var(--vscode-testing-iconPassed, #73c991); opacity: 1; }
+.note.result.refused { color: var(--vscode-errorForeground, #f14c4c); opacity: 1; }

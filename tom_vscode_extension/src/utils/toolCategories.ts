@@ -181,6 +181,9 @@ export const CATEGORY_MAP: Record<string, string[]> = {
         'tomAi_listIssueRepos',
         'tomAi_listIssues',
         'tomAi_setIssueStatus',
+        'tomAi_acceptIssue',
+        'tomAi_issueClosingSteps',
+        'tomAi_issueConfirmation',
         'tomAi_toggleIssueLabel',
     ],
     'Language Service': [

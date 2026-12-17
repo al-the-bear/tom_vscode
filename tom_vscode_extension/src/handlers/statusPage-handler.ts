@@ -21,7 +21,7 @@ import { resetUsage, usageSummary } from '../services/usageLedgerService';
 import { usageSectionHtml } from '../utils/usageSection';
 import { issueFlowSectionHtml, type IssueFlowSectionData } from '../utils/issueFlowSection';
 import { findUnownedRepositories, issueFlowSnapshot, readIssueFlow } from '../services/issueFlowStatus';
-import { liveIssueViewsPorts } from './issueViewsLive';
+import { liveIssueViewsPorts } from '../tools/issueViewsLive';
 import { extensionToolsOverviewHtml, toolById } from '../utils/extensionToolsCatalog';
 import { parseCompactionTarget, resolveCompactionTarget } from '../utils/compactionTarget';
 import type { UsageSummary } from '../utils/usageLedger';

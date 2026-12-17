@@ -9,7 +9,13 @@
  *
  * The view ids are stable: @TOM RELEASE (ISSUE VERIFICATION) and @TOM PRODUCT (the other two) take the views over with
  * these ids (10_rcy6, 10_rcy7). The views refresh on changes of the quest's issue files and on ↻ (which also clears the
- * cache of the repositories read). Every change of an issue goes through issuekit (11_cex2); these views only read.
+ * cache of the repositories read).
+ *
+ * The buttons (11_cex2; handlers/issueButtons.ts, services/issueActions.ts) change issues through issuekit only:
+ * INCOMING's Accept, Reject, Analyse and decide (disabled without an issue-evaluation process) and Start emergency
+ * release; ACCEPTED's status menu (the issue flow's moves the user may make), New issue, Start emergency release
+ * (disabled while no release start is registered), Open in release planning, and Confirmed / Not fixed on an issue whose
+ * reporter is asked; VERIFICATION's Verify with its result line. A button's answer shows as the view's note line.
  */
 
 import * as path from 'path';
@@ -20,7 +26,10 @@ import { registerGatedWebviewViewProvider } from './webviewViewGate';
 import { loadWebviewHtml } from '../utils/webviewLoader';
 import { WsPaths } from '../utils/workspacePaths';
 import { acceptedState, incomingState, issueReportsLoader, verificationState, type IssueViewsPorts } from '../services/issueViews';
-import { liveIssueViewsPorts } from './issueViewsLive';
+import { liveIssueViewsPorts } from '../tools/issueViewsLive';
+import { liveIssueActionPorts, liveIssueFacet } from '../tools/issueActionsLive';
+import { canAnalyse, confirmationTodoOf, issueMoves, type IssueActionPorts } from '../services/issueActions';
+import { isIssueButton, runIssueButton, type IssueButtonMessage } from './issueButtons';
 
 /** The views' ids — stable across the side bars that take them over. */
 export const ISSUE_VIEW_IDS = {
@@ -36,8 +45,23 @@ class IssueViewProvider implements vscode.WebviewViewProvider {
     private subscriptions: vscode.Disposable[] = [];
     private timer?: ReturnType<typeof setTimeout>;
     private archived = false;
+    /** The last Verify result per issue (ISSUE VERIFICATION's result line). */
+    private readonly results: Record<string, string> = {};
 
-    constructor(private readonly extensionUri: vscode.Uri, private readonly mode: IssueViewMode, private readonly ports: IssueViewsPorts) {}
+    constructor(
+        private readonly extensionUri: vscode.Uri,
+        private readonly mode: IssueViewMode,
+        private readonly ports: IssueViewsPorts,
+        private readonly actions: () => IssueActionPorts = () => liveIssueActionPorts(),
+    ) {}
+
+    /** What the buttons may do now: Analyse and decide needs an evaluation process, an emergency a release start. */
+    private async buttons(): Promise<{ canAnalyse: boolean; canEmergency: boolean }> {
+        let analyse = false;
+        try { analyse = canAnalyse(this.actions()); } catch { /* no process repository: disabled */ }
+        const emergency = (await vscode.commands.getCommands(true)).includes('tomAi.startRelease');
+        return { canAnalyse: analyse, canEmergency: emergency };
+    }
 
     resolveWebviewView(view: vscode.WebviewView): void {
         this.view = view;
@@ -69,12 +93,21 @@ class IssueViewProvider implements vscode.WebviewViewProvider {
         const quest = this.quest();
         try {
             if (!quest) { void view.webview.postMessage({ type: 'state', state: { quest: '' } }); return; }
+            const buttons = await this.buttons();
             if (this.mode === 'accepted') {
-                void view.webview.postMessage({ type: 'state', state: acceptedState(this.ports, quest, this.archived) });
+                const state = acceptedState(this.ports, quest, this.archived);
+                const facet = liveIssueFacet();
+                const actions = this.actions();
+                const rows = state.rows.map((r) => {
+                    const todo = r.report && r.status === 'resolved' ? confirmationTodoOf(actions, quest, r.id) : undefined;
+                    const awaiting = !!todo && todo.entry.status !== 'completed' && todo.entry.status !== 'cancelled';
+                    return { ...r, moves: r.archived ? [] : issueMoves(facet, r.status), awaiting };
+                });
+                void view.webview.postMessage({ type: 'state', state: { ...state, rows, ...buttons } });
                 return;
             }
             if (this.mode === 'verification') {
-                void view.webview.postMessage({ type: 'state', state: await verificationState(this.ports, quest) });
+                void view.webview.postMessage({ type: 'state', state: { ...(await verificationState(this.ports, quest)), results: this.results } });
                 return;
             }
             // INCOMING: each batch shown as it arrives, then the whole.
@@ -83,16 +116,38 @@ class IssueViewProvider implements vscode.WebviewViewProvider {
             const state = await incomingState(this.ports, quest, issueReportsLoader(this.ports), (part, partGreyed) => {
                 rows.push(...part);
                 greyed.push(...partGreyed);
-                void view.webview.postMessage({ type: 'state', state: { quest, rows, greyed, loading: true } });
+                void view.webview.postMessage({ type: 'state', state: { quest, rows, greyed, loading: true, ...buttons } });
             });
-            void view.webview.postMessage({ type: 'state', state });
+            void view.webview.postMessage({ type: 'state', state: { ...state, ...buttons } });
         } catch (e) {
             reportException(`issueViews.${this.mode}`, e);
             void view.webview.postMessage({ type: 'state', state: { quest, rows: [], groups: [], issuekit: (e as Error).message } });
         }
     }
 
+    /** Run a button (handlers/issueButtons.ts); its answer goes to the page, then the view reads again. */
+    private async button(msg: IssueButtonMessage): Promise<void> {
+        const view = this.view;
+        const quest = this.quest();
+        if (!view) { return; }
+        if (!quest) { void view.webview.postMessage({ type: 'result', ok: false, text: 'No quest is open in this window.' }); return; }
+        try {
+            const result = await runIssueButton({
+                ports: this.actions(),
+                input: async (prompt, placeholder) => vscode.window.showInputBox({ prompt, placeHolder: placeholder, ignoreFocusOut: true }),
+            }, quest, msg);
+            if (msg.type === 'verify' && msg.id) { this.results[msg.id] = result.text; }
+            void view.webview.postMessage({ type: 'result', ...result, ...(msg.id ? { id: msg.id } : {}) });
+        } catch (e) {
+            reportException(`issueViews.${msg.type}`, e);
+            void view.webview.postMessage({ type: 'result', ok: false, text: (e as Error).message });
+        }
+        if (this.mode === 'incoming') { issueReportsLoader(this.ports).clear(); }
+        await this.post();
+    }
+
     private async onMessage(msg: { type?: string; on?: boolean; url?: string; file?: string; id?: string }): Promise<void> {
+        if (isIssueButton(msg?.type)) { await this.button(msg as IssueButtonMessage); return; }
         try {
             switch (msg.type) {
                 case 'ready':

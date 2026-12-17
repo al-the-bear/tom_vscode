@@ -43,6 +43,11 @@ export interface HostPorts {
     openInMdBrowser(absPath: string): Promise<unknown>;
     /** A todo reminder to the user (VS Code or Telegram), with a Snooze action when `snooze` is given. */
     notifyTodoReminder(message: string, title: string, snooze?: SnoozeOffer): Promise<unknown>;
+    /**
+     * A todo's due date rang (services/todoDueReminders.ts): a reporter's confirmation todo closes its report as fixed
+     * (services/issueActions.ts onConfirmationDue); any other todo is passed.
+     */
+    todoDueRang(questId: string, todo: Record<string, unknown> & { id: string }): Promise<unknown>;
 }
 
 const registry = createPortRegistry<HostPorts>('host');

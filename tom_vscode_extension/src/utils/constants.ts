@@ -251,6 +251,9 @@ export const AVAILABLE_LLM_TOOLS = [
     'tomAi_createIssue',
     'tomAi_addIssueComment',
     'tomAi_setIssueStatus',
+    'tomAi_acceptIssue',
+    'tomAi_issueClosingSteps',
+    'tomAi_issueConfirmation',
     'tomAi_toggleIssueLabel',
     // Tests (bottom-panel WS tab — testkit)
     'tomAi_listTestRepos',

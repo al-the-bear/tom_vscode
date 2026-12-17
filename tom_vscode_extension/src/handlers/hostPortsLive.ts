@@ -76,6 +76,11 @@ export function registerLiveHostPorts(): void {
             const { openInMdBrowserImpl } = require('../tools/md-browser-tools.js') as typeof import('../tools/md-browser-tools');
             return openInMdBrowserImpl(mdBrowserController, { filePath: absPath, reuse: true });
         },
+        todoDueRang: async (questId, todo) => {
+            const { onConfirmationDue } = require('../services/issueActions.js') as typeof import('../services/issueActions');
+            const { liveIssueActionPorts } = require('../tools/issueActionsLive.js') as typeof import('../tools/issueActionsLive');
+            return onConfirmationDue(liveIssueActionPorts({ interactive: false }), questId, todo);
+        },
         notifyTodoReminder: (message, title, snooze) => {
             const { notifyUserLive } = require('../tools/chat-enhancement-tools.js') as typeof import('../tools/chat-enhancement-tools');
             return notifyUserLive({

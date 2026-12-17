@@ -49,6 +49,8 @@ export interface IssueTestEntry {
 export interface IssueRow {
     id: string;
     title: string;
+    /** The issue's text (for a report from outside, the report quoted with its link). */
+    description?: string;
     product?: string;
     /** The `issue` flow's status (`new` when the item carries none). */
     status: string;
@@ -100,6 +102,7 @@ export function issueRows(files: ReadonlyArray<{ name: string; items: readonly u
             out.push({
                 id: String(item.id),
                 title: str(item.title) ?? '',
+                ...(str(item.description) ? { description: String(item.description) } : {}),
                 ...(str(item.product) ?? info.product ? { product: str(item.product) ?? info.product } : {}),
                 status: flowStatusOf(item),
                 severity: str(issue.severity) ?? 'normal',

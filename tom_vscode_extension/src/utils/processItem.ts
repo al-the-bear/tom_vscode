@@ -329,9 +329,11 @@ export function processItemRefusal(o: {
         return undefined;
     }
     if (categories.includes('queued-prompt-execution') && (kind === 'prompt' || kind === 'issue')) { return undefined; }
+    // The quest's issue-evaluation process (11_cex2's Analyse and decide): its evaluation todo, the report as its input.
+    if (categories.includes('issue-acceptance') && kind === 'issue') { return undefined; }
     // A standard run's or a release run's message-handling process (09_cex3): the queued-prompt work type of that run.
     if (kind === 'prompt' && categories.some((c) => RUN_PROMPT_CATEGORIES.includes(c))) { return undefined; }
-    return `the process ${o.def.id} is no process the queue runs: its categories (${categories.join(', ') || 'none'}) name neither todo-execution, queued-prompt-execution nor a run's own category (${RUN_PROMPT_CATEGORIES.join(', ')}) with a fitting input`;
+    return `the process ${o.def.id} is no process the queue runs: its categories (${categories.join(', ') || 'none'}) name neither todo-execution, queued-prompt-execution, issue-acceptance nor a run's own category (${RUN_PROMPT_CATEGORIES.join(', ')}) with a fitting input`;
 }
 
 // ---- the todo's entry -----------------------------------------------------------------------------------------------

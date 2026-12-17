@@ -23,7 +23,7 @@ export function liveIssueViewsPorts(): IssueViewsPorts {
         },
         questFolder: (quest) => paths.WsPaths.ai('quests', quest) || undefined,
         repositories: async () => {
-            const tools = require('../tools/repository-tools') as typeof import('../tools/repository-tools');
+            const tools = require('./repository-tools') as typeof import('./repository-tools');
             const answer = JSON.parse(await tools.listRepositoriesImpl(tools.liveRepositorySource, { includeProjects: true })) as { ok?: boolean; repositories?: Array<{ path: string; url?: string; projects?: string[] }> };
             return (answer.repositories ?? []).map((r) => ({ path: r.path, ...(r.url ? { url: r.url } : {}), ...(r.projects ? { projects: r.projects } : {}) }));
         },
