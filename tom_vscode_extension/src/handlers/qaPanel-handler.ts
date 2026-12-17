@@ -140,6 +140,13 @@ let heldUnread: string | undefined;
 let watchers: fs.FSWatcher[] = [];
 let watchedKey = '';
 let debounce: ReturnType<typeof setTimeout> | undefined;
+/** The folders followed now, with which of their files count (vscimpb216: the stamp check reads the same). */
+let watchedTargets: WatchTarget[] = [];
+/** The stamp of the followed folders the page was last posted at; the visible page's check compares against it. */
+let postedStamp = '';
+let stampTimer: ReturnType<typeof setInterval> | undefined;
+/** How often a visible page checks the followed folders itself (vscimpb216). */
+let stampCheckMs = 5000;
 /** When the over-limit warning was last shown (once an hour at most). */
 let lastLimitWarning = 0;
 
@@ -466,6 +473,7 @@ function post(): void {
         updateTitle(state);
         void panel.webview.postMessage(state);
         rewatch();
+        postedStamp = followedStamp(watchedTargets);
     } catch (error) {
         reportException('qa.post', error);
     }
@@ -487,46 +495,121 @@ function closeWatchers(): void {
     for (const w of watchers) { try { w.close(); } catch { /* gone */ } }
     watchers = [];
     watchedKey = '';
+    watchedTargets = [];
 }
 
-/** Watch the answer store and the folders of the quests shown (again when they change). */
-function rewatch(): void {
-    const quests = filterQuests(filter);
+/** A folder the page follows, and which of its entries count (null: an event naming no file). */
+interface WatchTarget { folder: string; accept: (name: string | null) => boolean }
+
+/** The folders the page follows now: the answer store, the dismissals, the filter's quest folders, the attention store. */
+function watchTargets(): WatchTarget[] {
+    const out: WatchTarget[] = [];
     const dir = answersDir();
-    const key = `${dir ?? ''}|${quests.join(',')}|${attentionItemsDir()}`;
-    if (key === watchedKey) { return; }
+    if (dir) {
+        try { fs.mkdirSync(dir, { recursive: true }); } catch { /* no store */ }
+        out.push({ folder: dir, accept: () => true });
+    }
+    // The dismissals: another window of this machine unskips a decision its queue is held on.
+    const dismissals = qaDismissalsFile();
+    if (dismissals) {
+        try { fs.mkdirSync(path.dirname(dismissals), { recursive: true }); } catch { /* no store */ }
+        out.push({ folder: path.dirname(dismissals), accept: (name) => !name || name === path.basename(dismissals) });
+    }
+    for (const q of filterQuests(filter)) {
+        const folder = WsPaths.ai('quests', q);
+        if (folder && fs.existsSync(folder)) { out.push({ folder, accept: followed }); }
+    }
+    // The Needs attention store (machine-wide): new, answered and closed items.
+    for (const folder of [attentionItemsDir(), attentionAnswersDir(), attentionClosedDir()]) {
+        try { fs.mkdirSync(folder, { recursive: true }); } catch { continue; }
+        out.push({ folder, accept: (name) => !name || !name.startsWith('.') });
+    }
+    return out.filter((t) => fs.existsSync(t.folder));
+}
+
+/**
+ * The followed folders' state as one string (vscimpb216): each folder's mtime (a file written by rename, added or
+ * removed) and every counted file's mtime and size (a file rewritten in place). It differs whenever another window
+ * wrote a store the page shows, whether or not a watcher saw it.
+ */
+export function followedStamp(targets: readonly WatchTarget[]): string {
+    const parts: string[] = [];
+    for (const t of targets) {
+        try {
+            parts.push(`${t.folder}@${fs.statSync(t.folder).mtimeMs}`);
+            for (const name of fs.readdirSync(t.folder).sort()) {
+                if (!t.accept(name)) { continue; }
+                try { const st = fs.statSync(path.join(t.folder, name)); if (st.isFile()) { parts.push(`${name}:${st.mtimeMs}:${st.size}`); } } catch { /* gone meanwhile */ }
+            }
+        } catch {
+            parts.push(`${t.folder}@-`);
+        }
+    }
+    return parts.join('|');
+}
+
+/**
+ * Follow the folders of {@link watchTargets} with `fs.watch` (again when they change: the filter, a quest folder made
+ * since). A watcher that fails is logged and every watcher is made again (vscimpb216: one closed on its `error` used to
+ * stay closed, the page then missing what other windows wrote).
+ */
+function rewatch(): void {
+    const targets = watchTargets();
+    const key = targets.map((t) => t.folder).join('|');
+    if (key === watchedKey && watchers.length) { return; }
     closeWatchers();
     watchedKey = key;
-    const add = (folder: string, accept: (name: string | null) => boolean): void => {
+    watchedTargets = targets;
+    for (const t of targets) {
         try {
-            const w = fs.watch(folder, (_e, name) => { if (accept(name ? String(name) : null)) { soon(); } });
-            w.on('error', () => { try { w.close(); } catch { /* gone */ } });
+            const w = fs.watch(t.folder, (_e, name) => { if (t.accept(name ? String(name) : null)) { soon(); } });
+            w.on('error', (error) => {
+                debugLog(`[qa] watcher of ${t.folder} failed: ${(error as Error).message}; following the folders again`, 'WARN', 'qa');
+                try { w.close(); } catch { /* gone */ }
+                // Made again with the next post, which runs now: the page reads the stores as they are.
+                watchedKey = '';
+                soon();
+            });
             // Following files never keeps the process alive by itself (a test that opened the editor can end).
             w.unref();
             watchers.push(w);
         } catch (error) {
             reportException('qa.watch', error);
         }
-    };
-    if (dir) {
-        try { fs.mkdirSync(dir, { recursive: true }); } catch { /* no store */ }
-        add(dir, () => true);
     }
-    // The dismissals: another window of this machine unskips a decision its queue is held on.
-    const dismissals = qaDismissalsFile();
-    if (dismissals) {
-        try { fs.mkdirSync(path.dirname(dismissals), { recursive: true }); } catch { /* no store */ }
-        add(path.dirname(dismissals), (name) => !name || name === path.basename(dismissals));
-    }
-    for (const q of quests) {
-        const folder = WsPaths.ai('quests', q);
-        if (folder && fs.existsSync(folder)) { add(folder, followed); }
-    }
-    // The Needs attention store (machine-wide): new, answered and closed items.
-    for (const folder of [attentionItemsDir(), attentionAnswersDir(), attentionClosedDir()]) {
-        try { fs.mkdirSync(folder, { recursive: true }); } catch { continue; }
-        add(folder, (name) => !name || !name.startsWith('.'));
-    }
+}
+
+/**
+ * While the page is visible, compare the followed folders' stamp every few seconds and post when it moved
+ * (vscimpb216): a store another window wrote reaches the page even when `fs.watch` dropped the event (FSEvents
+ * coalesces and drops under load) or a watcher is gone. Hidden, nothing is read; becoming visible posts.
+ */
+function checkStamp(): void {
+    if (!panel || !panel.visible || debounce) { return; }
+    if (followedStamp(watchedTargets) !== postedStamp) { post(); }
+}
+
+function startStampCheck(): void {
+    if (stampTimer) { return; }
+    stampTimer = setInterval(checkStamp, stampCheckMs);
+    stampTimer.unref?.();
+}
+
+function stopStampCheck(): void {
+    if (stampTimer) { clearInterval(stampTimer); stampTimer = undefined; }
+}
+
+/** Tests: the stamp check's interval (undefined: the default), and a watcher lost without a word. */
+export function setQaStampCheckForTests(ms: number | undefined): void {
+    stampCheckMs = ms ?? 5000;
+    stopStampCheck();
+    if (panel) { startStampCheck(); }
+}
+export function dropQaWatchersForTests(): void {
+    for (const w of watchers) { try { w.close(); } catch { /* gone */ } }
+}
+export function failQaWatchersForTests(): void {
+    for (const w of [...watchers]) { w.emit('error', new Error('test')); }
 }
 
 /**
@@ -564,10 +647,12 @@ export function showAnswers(opts: { id?: string; askId?: string; preserveFocus?:
         report: (where, error, details) => reportException(`webview:${where}`, error, details),
     });
     created.webview.onDidReceiveMessage((msg: Record<string, unknown>) => { void onMessage(msg); });
-    created.onDidChangeViewState(() => { if (created.active) { post(); } });
+    // Shown again — active, or visible in another group — the page reads the stores as they are now (vscimpb216).
+    created.onDidChangeViewState(() => { if (created.visible) { post(); } });
     created.onDidDispose(() => {
         if (panel === created) { panel = undefined; }
         closeWatchers();
+        stopStampCheck();
         if (debounce) { clearTimeout(debounce); debounce = undefined; }
     });
     try {
@@ -577,6 +662,7 @@ export function showAnswers(opts: { id?: string; askId?: string; preserveFocus?:
         bridgeLog(`[qa] Failed to render the page: ${(err as Error).message}`, 'ERROR');
     }
     rewatch();
+    startStampCheck();
 }
 
 /** How the Answers page took a stored answer (vscimpb191): opened, brought forward from a background tab, or updated in view. */

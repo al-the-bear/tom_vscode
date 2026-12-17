@@ -861,6 +861,7 @@ function buildDefaultStub(record: (method: string, args: unknown[]) => void, opt
                 record('window.createWebviewPanel', [viewType, title]);
                 const disposed = new EventEmitter<void>();
                 const received = new EventEmitter<unknown>();
+                const viewState = new EventEmitter<unknown>();
                 const posted: unknown[] = [];
                 const panel: Record<string, unknown> = {
                     viewType, title, visible: true, active: true,
@@ -873,7 +874,9 @@ function buildDefaultStub(record: (method: string, args: unknown[]) => void, opt
                         __receive: (m: unknown): void => received.fire(m),
                     },
                     onDidDispose: disposed.event,
-                    onDidChangeViewState: new EventEmitter<unknown>().event,
+                    onDidChangeViewState: viewState.event,
+                    /** A test shows or hides the panel: set `visible` / `active`, then fire. */
+                    __fireViewState: (): void => viewState.fire({ webviewPanel: panel }),
                     reveal: (): void => undefined,
                     dispose: (): void => { panel.visible = false; disposed.fire(); },
                 };
