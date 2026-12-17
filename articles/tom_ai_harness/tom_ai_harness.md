@@ -119,7 +119,7 @@ An agent follows rules best when it gets the ones that apply, and only those:
 
 ![Context engineering with aspect guidelines: later levels win, and only what fits reaches the prompt](images/harness_aspect_guidelines.svg)
 
-The companion article "Tom AI: token optimization with AOG (Aspect-oriented Guidelines) and a guidelines tool" covers this part in depth.
+The companion article [Tom AI: token optimization with AOG (Aspect-oriented Guidelines) and a guidelines tool](https://alexiskyaw.medium.com/tom-ai-token-optimization-with-aog-aspect-oriented-guidelines-and-a-guidelines-tool-01f03cf66589) covers this part in depth.
 
 ## TomSpecs: specification-driven development
 
@@ -199,4 +199,4 @@ AI makes producing software fast. It doesn't make anyone less responsible for wh
 
 That structure turns out to help the agents as much as the people. They know where they are, what is expected, when they are done and whom to ask.
 
-*The Tom AI extension is free on the Visual Studio Marketplace (search for @Tom). The companion articles are "Tom AI: a cockpit for Claude in VS Code" and "Tom AI: token optimization with AOG (Aspect-oriented Guidelines) and a guidelines tool".*
+*The Tom AI extension is free on the Visual Studio Marketplace (search for @Tom). The companion articles are [Tom AI: a cockpit for Claude in VS Code](https://alexiskyaw.medium.com/tom-ai-a-cockpit-for-claude-in-vs-code-15581c2161a2) and [Tom AI: token optimization with AOG (Aspect-oriented Guidelines) and a guidelines tool](https://alexiskyaw.medium.com/tom-ai-token-optimization-with-aog-aspect-oriented-guidelines-and-a-guidelines-tool-01f03cf66589).*

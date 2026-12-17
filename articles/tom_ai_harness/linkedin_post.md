@@ -1,6 +1,6 @@
 # LinkedIn post: the Tom AI Harness, keeping humans in control in times of AI
 
-The post for LinkedIn, linking the Medium article (its URL replaces MEDIUM_URL once it is published). The image `images/tom_ai_harness_logo.png` goes with it, the same as for the AOG article.
+The post for LinkedIn, linking the Medium article at <https://alexiskyaw.medium.com/the-tom-ai-harness-keeping-humans-in-control-in-times-of-ai-c746f21e6694>. The image `images/tom_ai_harness_logo.png` goes with it, the same as for the AOG article.
 
 ---
 
@@ -32,7 +32,7 @@ A nice side effect: LLMs learned from how people work. The structure that keeps 
 
 The overview, with diagrams of every part:
 
-MEDIUM_URL
+<https://alexiskyaw.medium.com/the-tom-ai-harness-keeping-humans-in-control-in-times-of-ai-c746f21e6694>
 
 Tom AI is free on the Visual Studio Marketplace: search for @Tom in the Extensions view.
 
