@@ -15,7 +15,7 @@
  * - **New planned release** (version, kind, line), **Abandon planned release** (its members to another column or back
  *   to the candidates), **Confirm** on a column with proposal cards, **Start release** (a planned patch or minor) and
  *   **Sync from specification** once their tools exist (`tomAi.startRelease`, `tomAi_syncSpecTodos`), **Show in todo
- *   panel** on every card (services/todoReveal.ts).
+ *   panel** on every card (services/todoReveal.ts); a column's version opens its RELEASE EXPLORER page.
  *
  * The page rereads on todo-file and `PRM` changes; a refused write (a check, or a file another window changed since
  * it was read) rereads and shows the reason on its card.
@@ -302,6 +302,10 @@ class ReleasePlanningPage {
             }
             case 'reveal':
                 if (msg.todo) { await vscode.commands.executeCommand(TODO_REVEAL_COMMAND, msg.todo); }
+                return;
+            case 'explorer':
+                // A column's version links to its RELEASE EXPLORER page (10_rcy4).
+                if (msg.release) { await vscode.commands.executeCommand('tomAi.showReleaseExplorer', { release: msg.release, quest: this.quest() }); }
                 return;
         }
     }

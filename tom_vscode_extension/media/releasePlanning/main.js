@@ -7,7 +7,7 @@
 //   { type: 'move', key, todo, from, to, asks } — a card dropped on another column whose move the board allows
 //     (a refused one shows its reason on the card and posts nothing);
 //   { type: 'newRelease' }, { type: 'abandon', release }, { type: 'confirm', release }, { type: 'startRelease', release },
-//   { type: 'syncSpec' }, { type: 'reveal', todo }.
+//   { type: 'syncSpec' }, { type: 'reveal', todo }, { type: 'explorer', release } (a column's version: RELEASE EXPLORER).
 (function () {
     var vscode = acquireVsCodeApi();
     var INIT = window.__INIT__ || {};
@@ -101,7 +101,7 @@
             actions += '<button class="start" data-release="' + esc(col.release) + '"' + (board.tools.startRelease ? '' : ' disabled title="tomAi_startRelease is not in this build yet"') + '>Start release</button>';
         }
         return '<div class="column' + (col.emergency ? ' emergency' : '') + '" data-col="' + esc(col.id) + '">'
-            + '<h2>' + esc(col.version) + ' <span class="chip">' + esc(col.kind) + '</span></h2>'
+            + '<h2><button class="link explore" data-release="' + esc(col.release) + '" title="Open its RELEASE EXPLORER page">' + esc(col.version) + '</button> <span class="chip">' + esc(col.kind) + '</span></h2>'
             + '<div class="head">line ' + esc(col.line || '—') + ' · ' + esc(col.status) + (col.path ? ' · <code>' + esc(col.path) + '</code>' : '')
             + '<br>takes ' + esc(col.accepts.join(', ') || 'nothing') + '</div>'
             + (actions ? '<div class="actions">' + actions + '</div>' : '')
@@ -205,7 +205,8 @@
         if (t.classList.contains('reveal')) { vscode.postMessage({ type: 'reveal', todo: t.dataset.todo }); return; }
         if (t.classList.contains('confirm')) { vscode.postMessage({ type: 'confirm', release: t.dataset.release }); return; }
         if (t.classList.contains('abandon')) { vscode.postMessage({ type: 'abandon', release: t.dataset.release }); return; }
-        if (t.classList.contains('start')) { vscode.postMessage({ type: 'startRelease', release: t.dataset.release }); }
+        if (t.classList.contains('start')) { vscode.postMessage({ type: 'startRelease', release: t.dataset.release }); return; }
+        if (t.classList.contains('explore')) { vscode.postMessage({ type: 'explorer', release: t.dataset.release }); }
     });
     root.addEventListener('change', function (e) {
         var t = e.target;

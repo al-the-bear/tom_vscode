@@ -37,6 +37,7 @@ function controller(selection: WindowSelectionState = {}) {
         selectRelease: async (ref, quest) => { calls.push(`release ${ref} ${quest}`); },
         selectProduct: async (ref) => { calls.push(`product ${ref}`); },
         reveal: (row) => { revealed.push(row.id); },
+        openExplorer: (ref, quest) => { calls.push(`explorer ${ref} ${quest}`); },
     });
     return { c, calls, revealed, state, builds: () => builds };
 }
@@ -57,7 +58,7 @@ describe('the RELEASES tree controller (10_rcy3)', () => {
         const { c, calls } = controller();
         await c.click(walk(c, 'quest:q', 'product:app@q', 'group:app@q:inWork', 'release:app@q:1.5.0'));
         await c.click(walk(c, 'quest:q', 'product:app@q'));
-        assert.deepEqual(calls, ['release app@1.5.0 q', 'product app@q']);
+        assert.deepEqual(calls, ['release app@1.5.0 q', 'explorer app@1.5.0 q', 'product app@q'], 'a click on a release selects it and opens its explorer');
         let fired = 0;
         c.onDidChange(() => { fired++; });
         await c.click(walk(c, 'quest:q', 'product:app@q', 'group:app@q:released', 'showAll:app@q'));
@@ -114,8 +115,8 @@ describe('the RELEASES tree controller (10_rcy3)', () => {
         for (const id of Object.values(RELEASES_COMMANDS)) { assert.ok(commands.has(id), `${id} contributed`); }
         const menu = (pkg.contributes.menus['view/item/context'] as Array<{ command: string; when: string }>).filter((m) => m.when.includes(`view == ${RELEASES_VIEW_ID}`));
         const on = (ctx: string): string[] => menu.filter((m) => m.when.includes(`viewItem == ${ctx}`) || (m.when.includes('viewItem =~') && new RegExp(m.when.split('viewItem =~ /')[1].split('/')[0]).test(ctx))).map((m) => m.command);
-        assert.deepEqual([...new Set(on(RELEASE_TREE_CONTEXT.release))], [RELEASES_COMMANDS.openPrm, RELEASES_COMMANDS.openProcess, RELEASES_COMMANDS.openFolder]);
-        assert.deepEqual([...new Set(on(RELEASE_TREE_CONTEXT.releaseRemote))], [RELEASES_COMMANDS.openProcess]);
+        assert.deepEqual([...new Set(on(RELEASE_TREE_CONTEXT.release))], [RELEASES_COMMANDS.openPrm, RELEASES_COMMANDS.openProcess, RELEASES_COMMANDS.openFolder, RELEASES_COMMANDS.openExplorer]);
+        assert.deepEqual([...new Set(on(RELEASE_TREE_CONTEXT.releaseRemote))], [RELEASES_COMMANDS.openProcess, RELEASES_COMMANDS.openExplorer]);
         assert.deepEqual([...new Set(on(RELEASE_TREE_CONTEXT.product))], [RELEASES_COMMANDS.releasePlanning]);
         assert.deepEqual([...new Set(on(RELEASE_TREE_CONTEXT.notMigrated))], [RELEASES_COMMANDS.migrate]);
     });

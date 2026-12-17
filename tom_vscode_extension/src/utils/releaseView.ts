@@ -117,7 +117,10 @@ export interface ReleasePrmView {
     replays: Array<Record<string, unknown>>;
     deliveryRecord: Record<string, unknown>;
     /** The category F items with their evidence. */
-    defects: Array<{ item: string; title: string | null; evidence: Array<Record<string, unknown>> }>;
+    defects: Array<{
+        item: string; title: string | null; rootCause: string | null; escapeNote: string | null;
+        clarifications: string[]; regressionTests: string[]; evidence: Array<Record<string, unknown>>;
+    }>;
 }
 
 export interface ReleaseProcessView {
@@ -265,7 +268,10 @@ function parsePrm(spec: ReleaseViewSpec, text: string): PrmRead {
             owedReplays: part.owedReplays.map(json),
             replays: part.replays.map(json),
             deliveryRecord: json(r.deliveryRecord),
-            defects: r.changeItems.filter((i) => i.defect || /^f|F$/.test(i.category ?? '')).map((i) => ({ item: i.id, title: i.title, evidence: (i.defect?.evidence ?? []).map(json) })),
+            defects: r.changeItems.filter((i) => i.defect || /^f|F$/.test(i.category ?? '')).map((i) => ({
+                item: i.id, title: i.title, rootCause: i.defect?.rootCause ?? null, escapeNote: i.defect?.escapeNote ?? null,
+                clarifications: [...(i.defect?.clarifications ?? [])], regressionTests: [...(i.defect?.regressionTests ?? [])], evidence: (i.defect?.evidence ?? []).map(json),
+            })),
         },
     };
 }

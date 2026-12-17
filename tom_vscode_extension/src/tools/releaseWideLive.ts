@@ -56,6 +56,8 @@ function git(dir: string, args: string[]): { code: number; stdout: string; stder
 /** Whether the current send runs inside a process step: a queued position of a todo's process, or a release lane. */
 function inProcessStep(): boolean {
     try {
+        // The user's own action (a page's button) writes without the ask.
+        if ((require('../services/tool-execution-context') as typeof import('../services/tool-execution-context')).isUserAction()) { return true; }
         if ((require('../services/processRunContext') as typeof import('../services/processRunContext')).currentProcessRun()?.process) { return true; }
         return (require('../services/queueRoleContext') as typeof import('../services/queueRoleContext')).currentQueueRole()?.run?.startsWith('rel-') === true;
     } catch { return false; }

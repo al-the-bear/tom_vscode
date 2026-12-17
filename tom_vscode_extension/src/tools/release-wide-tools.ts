@@ -451,6 +451,11 @@ export async function specTraceImpl(deps: ReleaseWideDeps, input: SpecTraceInput
             ...(fs.existsSync(extracts) ? ['--extracts', extracts] : []), ...backlinksArgs(r), ...(fs.existsSync(evidence) ? ['--evidence', evidence] : []),
             ...(phase ? ['--phase', String(releasePhaseNumber(phase))] : [])];
         const run = await runJson(deps, 'trace', args, r.specRoot);
+        // The trace of an item is kept as its last result (`results/trace.<item>.json`): the release explorer's strip.
+        if (input.item?.trim() && run.json && (run.outcome === 'clean' || run.outcome === 'findings')) {
+            fs.mkdirSync(path.join(r.folder, RELEASE_RESULTS), { recursive: true });
+            fs.writeFileSync(resultFile(r, `trace.${input.item.trim().replace(/[^A-Za-z0-9_.:-]/g, '_')}`), `${JSON.stringify({ time: (deps.now?.() ?? new Date()).toISOString(), result: run.json }, null, 2)}\n`);
+        }
         return answerOf(deps, run, { release: named(r), ...(phase ? { phase } : {}) });
     } catch (e) {
         return thrownFailure(e);
@@ -649,7 +654,7 @@ export const MAJOR_BASELINE_TOOL: SharedToolDefinition<MajorBaselineInput> = {
 export const SPEC_TRACE_TOOL: SharedToolDefinition<SpecTraceInput> = {
     name: 'tomAi_specTrace',
     displayName: 'Spec Trace',
-    description: 'Trace a change item to its sections and on to codeSpecs, tests, implementation and verification (tomspecs :spec-trace), or a section (`section`, a document path) back to its items. The release\'s extracts (`generated-doc/codespecs_extracts/`), back-links (`impact/backlinks.json`), tests map (`impact/tests_map.yaml`) and evidence are passed when they exist, the phase from its release todo; a column without its input is `notAvailable`. Read-only.' + COMMON + FIRST_LOOK,
+    description: 'Trace a change item to its sections and on to codeSpecs, tests, implementation and verification (tomspecs :spec-trace), or a section (`section`, a document path) back to its items. An item\'s trace is kept in `results/trace.<item>.json`. The release\'s extracts (`generated-doc/codespecs_extracts/`), back-links (`impact/backlinks.json`), tests map (`impact/tests_map.yaml`) and evidence are passed when they exist, the phase from its release todo; a column without its input is `notAvailable`. Reads the documents only.' + COMMON + FIRST_LOOK,
     tags: TAGS,
     readOnly: true,
     inputSchema: {

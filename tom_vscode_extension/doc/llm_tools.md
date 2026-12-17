@@ -1938,7 +1938,7 @@ The history reset of a new major release in work (§ 4.23c):
 
 ### `tomAi_specTrace`
 
-Traces a change item (`item`: `CHI-ITEM-<n>` or a taken-in `<version>:CHI-ITEM-<n>`) to the sections naming it and on to codeSpecs, tests, implementation and verification, or a section (`section`, a document path) back to its items: `:spec-trace --release <folder> --item | --section [--extracts <release>/generated-doc/codespecs_extracts/] [--backlinks <release>/impact/backlinks.json] [--tests-map <release>/impact/tests_map.yaml] [--evidence <release>/evidence/] [--phase <n>]`. Each input is passed when it exists; a column without its input is `notAvailable`. The phase is the release todo's `tom_specs` position. Read-only.
+Traces a change item (`item`: `CHI-ITEM-<n>` or a taken-in `<version>:CHI-ITEM-<n>`) to the sections naming it and on to codeSpecs, tests, implementation and verification, or a section (`section`, a document path) back to its items: `:spec-trace --release <folder> --item | --section [--extracts <release>/generated-doc/codespecs_extracts/] [--backlinks <release>/impact/backlinks.json] [--tests-map <release>/impact/tests_map.yaml] [--evidence <release>/evidence/] [--phase <n>]`. Each input is passed when it exists; a column without its input is `notAvailable`. The phase is the release todo's `tom_specs` position. An item's trace is kept as its last result, `results/trace.<item>.json` (the RELEASE EXPLORER's trace strip reads it); the documents are only read.
 
 ### `tomAi_releaseNotes`
 

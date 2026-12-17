@@ -223,7 +223,11 @@ function liveDeps(): TakeInDeps {
             return { ok: r.ok === true, ...(r.error ? { error: r.error } : {}) };
         },
         inReleaseLane: () => {
-            try { return (require('../services/queueRoleContext') as typeof import('../services/queueRoleContext')).currentQueueRole()?.run?.startsWith('rel-') === true; } catch { return false; }
+            try {
+                // The user's own action (a page's button) writes without the ask.
+                if ((require('../services/tool-execution-context') as typeof import('../services/tool-execution-context')).isUserAction()) { return true; }
+                return (require('../services/queueRoleContext') as typeof import('../services/queueRoleContext')).currentQueueRole()?.run?.startsWith('rel-') === true;
+            } catch { return false; }
         },
         confirmWrite: async (summary) => {
             const vscode = require('vscode') as typeof import('vscode');

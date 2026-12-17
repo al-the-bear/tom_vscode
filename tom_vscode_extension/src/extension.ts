@@ -11,6 +11,7 @@ import { ensureStandardRunLanes } from './services/standardRunLanes';
 import { registerWindowSelection } from './handlers/windowSelection-handler';
 import { startReleaseViewWatcher } from './services/releaseViewWatcher';
 import { registerReleasesTree } from './handlers/releasesTree-handler';
+import { registerReleaseExplorer } from './handlers/releaseExplorer-handler';
 import { installTodoOnDone } from './handlers/todoOnDoneLive';
 import { registerLiveHostPorts } from './handlers/hostPortsLive';
 import { currentTodoFiledBy, setTodoFiledByContextProvider } from './managers/questTodoManager';
@@ -725,6 +726,8 @@ export async function activate(context: vscode.ExtensionContext) {
     startReleaseViewWatcher(context);
     // The RELEASES tree of @TOM RELEASE and the selected product and release on the status bar (10_rcy3).
     registerReleasesTree(context);
+    // RELEASE EXPLORER: a page per release (10_rcy4).
+    registerReleaseExplorer(context);
     // The running build, compared with the installed one on every heartbeat:
     // a status-bar item asks for a reload when a newer build is installed.
     initBuildStatus(context);

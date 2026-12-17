@@ -1,0 +1,126 @@
+/**
+ * RELEASE EXPLORER's page (media/releaseExplorer/main.js) in a JSDOM running the real script, fed pages built by the
+ * real model (utils/releaseExplorerModel.ts) from a stubbed release view; the host is the posted messages.
+ *
+ *   RED-1 every section from a fixture: the header (facts, light, step bar with the gates passed and linked, buttons),
+ *         the change set (trace strip from the last trace result, level marks), dependencies per provider (at risk
+ *         marked, the double check's findings), synchronization points (verdicts), the release todos board (quests ×
+ *         phases, a member of another quest marked, a phase hold with Proceed anyway), defects, owed take-ins and
+ *         replays, change reports, the line strip
+ *   RED-2 each button posts its action with its data; a change item's row posts `trace`; answers and traces shown
+ *   RED-3 a PRM that cannot be read: the header with the error light and the findings, no section from the PRM
+ *   RED-4 a release not on this machine: the missing repository named, the sections from the todo files only
+ */
+
+import test, { describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { JSDOM } from 'jsdom';
+
+import { buildExplorerPage } from '../releaseExplorerModel';
+import { fullRelease, input, model, product } from './_releaseViewStub';
+
+const ROOT = join(__dirname, '..', '..', '..');
+const asset = (file: string): string => readFileSync(join(ROOT, 'media', 'releaseExplorer', file), 'utf-8');
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Win = any;
+
+function setup(): { w: Win; posted: Array<Record<string, unknown>> } {
+    const body = asset('index.html').split('<body>')[1].split('<script')[0];
+    const dom = new JSDOM(`<!DOCTYPE html><body>${body}</body>`, { runScripts: 'outside-only' });
+    const w = dom.window as Win;
+    const posted: Array<Record<string, unknown>> = [];
+    w.acquireVsCodeApi = () => ({ postMessage: (m: Record<string, unknown>) => posted.push(JSON.parse(JSON.stringify(m))) });
+    w.eval(asset('main.js'));
+    return { w, posted };
+}
+const send = (w: Win, data: Record<string, unknown>): void => { w.dispatchEvent(new w.MessageEvent('message', { data: JSON.parse(JSON.stringify(data)) })); };
+const q = (w: Win, sel: string): Win => w.document.querySelector(sel);
+const all = (w: Win, sel: string): Win[] => [...w.document.querySelectorAll(sel)];
+const text = (el: Win): string => el.textContent.replace(/\s+/g, ' ').trim();
+
+describe('RELEASE EXPLORER page', () => {
+    test('RED-1: every section', () => {
+        const { w, posted } = setup();
+        assert.deepEqual(posted, [{ type: 'ready' }]);
+        send(w, { type: 'page', page: buildExplorerPage(input()) });
+        assert.match(text(q(w, '#header h1')), /The App app@1\.5\.0\s*● waiting/);
+        assert.equal(text(q(w, '#header .facts')), 'kind minor · line 1.x · base 1.4.0 · inWork · at phase3 › review');
+        assert.match(text(q(w, '#header .risk')), /at risk: dependency DEP-1/);
+        assert.deepEqual(all(w, '.step').map((s: Win) => [s.dataset.step, s.className]), [
+            ['phase2/deepening', 'step passed'], ['phase2/gate2', 'step passed gate'], ['phase3/review', 'step current'], ['phase3/gate3', 'step pending gate'],
+        ]);
+        assert.equal(q(w, '.step[data-step="phase2/gate2"] button.report').dataset.file, '/r/phase2/gate2.result.md', 'a passed gate linked to its report');
+        assert.deepEqual(all(w, '#header .actions button').map(text), ['Open run', 'Open PRM', 'Open folder', 'Refresh']);
+
+        const rows = all(w, '#changeSet tr.item');
+        assert.deepEqual(rows.map((r: Win) => r.dataset.item), ['CHI-ITEM-1', 'CHI-ITEM-2']);
+        assert.deepEqual([...rows[0].querySelectorAll('.mark')].map((m: Win) => m.className.replace('mark ', '')), ['yes', 'yes', 'no', 'notApplicable', 'notApplicable']);
+        assert.equal(text(rows[0].children[3]), 'issue');
+        assert.equal(text(rows[1].children[6]), 'ciNoTodo', 'the level mark from the double check');
+
+        assert.equal(text(q(w, '#dependencies h3')), 'Core internalTomSpecs');
+        assert.ok(q(w, 'tr.dep[data-dep="DEP-1"]').classList.contains('risk'));
+        assert.match(text(q(w, 'tr.dep[data-dep="DEP-1"]')), /phase4.*core@2\.4\.0/);
+        assert.match(text(q(w, '#dependencies')), /dep-check at 2026-12-15T09:00:00Z: 1 finding\(s\)/);
+
+        assert.deepEqual(all(w, '#syncPoints li').map(text), ['SHSEC-SHAR-1: equal', 'SHSEC-SHAR-2: conflict']);
+        assert.deepEqual(all(w, '#board th').map(text), ['Quest', 'phase3 group']);
+        assert.deepEqual(all(w, '#board tr').slice(1).map((r: Win) => text(r.children[0])), ['q', 'core']);
+        assert.ok(q(w, '.cell[data-cell="ph3|core"] .member.other'), 'a member of another quest marked');
+        assert.equal(q(w, '#board button.proceedAnyway').dataset.id, 'item7');
+        assert.match(text(q(w, '.defect')), /CHI-ITEM-2 A fix Run red-green\s*root cause f2MissingCriterion · clarifications FACRIT-ITEM-3 · red fail @ abcdef12 \(2026-12-10\) · green pass @ 1234abcd · escape note: the import path/);
+        assert.deepEqual(all(w, '.owe button').map(text), ['Take in', 'Replay'], 'up to the end of Phase 3 a take-in is offered');
+        assert.deepEqual(all(w, '#reports button').map(text), ['round-1']);
+        assert.match(text(q(w, '#line')), /line 1\.x/);
+    });
+
+    test('RED-2: the buttons post their actions', () => {
+        const { w, posted } = setup();
+        const early = fullRelease();
+        early.releaseTodo!.process!.phase = 'phase2';
+        early.releaseTodo!.process!.step = 'deepening';
+        send(w, { type: 'page', page: buildExplorerPage(input(early)) });
+        posted.length = 0;
+        for (const sel of ['button.openRun', 'button.openPrm', 'button.openFolder', 'button.refresh', 'button.sync', 'button.checkSync', 'button.proceedAnyway', 'button.redGreen', 'button.takeIn', 'button.replay', '#reports button.report', '.step button.report']) {
+            q(w, sel).click();
+        }
+        q(w, 'tr.item[data-item="CHI-ITEM-1"] td').click();
+        assert.deepEqual(posted, [
+            { type: 'openRun' }, { type: 'openPrm' }, { type: 'openFolder' }, { type: 'refresh' }, { type: 'sync' },
+            { type: 'checkSync', point: 'SYNPOI-SYNC-1' }, { type: 'proceedAnyway', id: 'item7' }, { type: 'redGreen', item: 'CHI-ITEM-2' },
+            { type: 'takeIn', from: 'app@1.3.1' }, { type: 'replay', from: 'app@1.3.1' },
+            { type: 'openReport', file: '/r/phase3/round-1.change-report.md' }, { type: 'openReport', file: '/r/phase2/gate2.result.md' },
+            { type: 'trace', item: 'CHI-ITEM-1' },
+        ]);
+        send(w, { type: 'answer', action: 'Sync dependencies', ok: false, text: 'refused' });
+        assert.equal(text(q(w, '.answer.bad')), 'Sync dependencies: refused');
+        send(w, { type: 'trace', item: 'CHI-ITEM-1', text: '{"sections": 1}' });
+        assert.equal(text(q(w, '.trace')), '{"sections": 1}');
+        const late = fullRelease();
+        late.releaseTodo!.process!.phase = 'phase4';
+        assert.equal(buildExplorerPage(input(late)).owed![0].takeIn, false, 'past Phase 3 only the replay');
+    });
+
+    test('RED-3: a PRM that cannot be read', () => {
+        const { w } = setup();
+        const bad = model('1.5.0', { status: 'inWork', light: 'error', prm: undefined, prmError: { message: 'does not validate (1 finding)', findings: [{ code: 'enumValueUnknown', path: 'PRM/release/content', message: 'weird' }] } });
+        send(w, { type: 'page', page: buildExplorerPage(input(bad)) });
+        assert.match(text(q(w, '#header h1')), /● error/);
+        assert.match(text(q(w, '.prmError')), /does not validate \(1 finding\)\s*enumValueUnknown PRM\/release\/content weird/);
+        for (const id of ['changeSet', 'dependencies', 'syncPoints', 'defects', 'owed']) { assert.equal(q(w, `#${id}`), null, `no ${id}`); }
+        assert.ok(q(w, '#board') && q(w, '#reports'), 'the sections not built from the PRM stay');
+    });
+
+    test('RED-4: a release not on this machine', () => {
+        const { w } = setup();
+        const away = model('2.0.0', { status: 'inWork', folder: undefined, prm: undefined, marks: ['notOnThisMachine', 'prmUnavailable'], phaseTodos: fullRelease().phaseTodos, releaseTodo: fullRelease().releaseTodo });
+        send(w, { type: 'page', page: buildExplorerPage(input(away, { product: product({ name: 'The App', repository: 'app_repo', marks: ['notOnThisMachine'] }) })) });
+        assert.match(text(q(w, '.notHere')), /the repository app_repo is not cloned here/);
+        assert.deepEqual(all(w, '#header .actions button').map(text), ['Open run', 'Refresh'], 'no PRM, no folder');
+        assert.equal(q(w, '#changeSet'), null);
+        assert.equal(all(w, '#board .member').length, 2, 'the release todos from the todo files');
+    });
+});

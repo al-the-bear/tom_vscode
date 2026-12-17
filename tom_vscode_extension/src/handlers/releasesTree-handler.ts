@@ -6,7 +6,8 @@
  * - **Data:** utils/releaseView.ts `buildReleaseView` (`releasedLimit: 'all'`) over the live inputs
  *   (tools/releaseViewLive.ts), refreshed on the release-view watcher's change event (services/releaseViewWatcher.ts)
  *   and on the window selection's changes; the rows are utils/releasesTreeModel.ts.
- * - **Selection:** a click on a release selects it for the window (its product with it), a click on a product
+ * - **Selection:** a click on a release selects it for the window (its product with it) and opens its RELEASE EXPLORER
+ *   page (handlers/releaseExplorer-handler.ts; also the menu's *Open release explorer*), a click on a product
  *   selects the product; the selected row is revealed (`reveal` with `select`), also when the selection was made
  *   elsewhere. *show all* lists every released release of its product.
  * - **Menus** (`view/item/context` by `contextValue`): on a release *Open PRM* (the rendition in the MD Browser, else
@@ -36,6 +37,7 @@ export const RELEASES_COMMANDS = {
     openProcess: 'tomAi.releases.openProcess',
     openFolder: 'tomAi.releases.openFolder',
     releasePlanning: 'tomAi.releases.releasePlanning',
+    openExplorer: 'tomAi.releases.openExplorer',
 } as const;
 
 export interface ReleasesTreeDeps {
@@ -46,6 +48,8 @@ export interface ReleasesTreeDeps {
     selectProduct(ref: string): Promise<unknown>;
     /** Reveal and select a row in the view. */
     reveal(row: ReleaseTreeRow): Promise<void> | void;
+    /** Open the release's RELEASE EXPLORER page (a click on a release, 10_rcy4). */
+    openExplorer?(ref: string, quest: string): Promise<unknown> | void;
 }
 
 /** The tree's logic: rows, clicks, reveal, refresh. */
@@ -87,7 +91,11 @@ export class ReleasesTreeController {
 
     /** A click: select the release (with its product) or the product; *show all* lists the rest. */
     async click(row: ReleaseTreeRow): Promise<void> {
-        if (row.kind === 'release') { await this.deps.selectRelease(row.release.ref, row.quest); return; }
+        if (row.kind === 'release') {
+            await this.deps.selectRelease(row.release.ref, row.quest);
+            await this.deps.openExplorer?.(row.release.ref, row.quest);
+            return;
+        }
         if (row.kind === 'product') { await this.deps.selectProduct(row.productRef); return; }
         if (row.kind === 'showAll') {
             this.showAll.add(row.productRef);
@@ -136,27 +144,50 @@ function treeItem(row: ReleaseTreeRow): vscode.TreeItem {
     return item;
 }
 
-/** *Open release process*: here, in the quest's window, or offer to open that window. */
-async function openReleaseProcess(row: ReleaseTreeRow): Promise<void> {
-    if (row.kind !== 'release') { return; }
-    const todo = row.release.releaseTodo;
-    if (!todo) { void vscode.window.showInformationMessage(`${row.release.ref} has no release todo.`); return; }
+/**
+ * Bring the window of `quest` to the front, or offer to open it when it is closed (`why` names what needs it).
+ * Answers whether a window of that quest is now in front or opening.
+ */
+export async function offerQuestWindow(quest: string, why: string): Promise<boolean> {
     const { WsPaths } = require('../utils/workspacePaths') as typeof import('../utils/workspacePaths'); // eslint-disable-line @typescript-eslint/naming-convention
-    if (row.quest === WsPaths.getWorkspaceQuestId()) {
-        await vscode.commands.executeCommand('tomAi.openProcess', { quest: row.quest, todoId: todo.id, process: 'tom_specs' });
-        return;
-    }
     const qm = require('./questManagement-handler') as typeof import('./questManagement-handler');
-    const other = qm.liveQuestWindowLookup.windowOf(row.quest);
+    const other = qm.liveQuestWindowLookup.windowOf(quest);
     if (other && await qm.liveQuestWindowLookup.bring(other)) {
-        void vscode.window.showInformationMessage(`${row.release.ref} is a release of quest ${row.quest}: its window is in front now — open the release todo ${todo.id}'s process there.`);
-        return;
+        void vscode.window.showInformationMessage(`${why} belongs to quest ${quest}: its window is in front now — do it there.`);
+        return true;
     }
     const ai = WsPaths.aiRoot;
-    const file = ai ? qm.questWorkspaceFile(ai, row.quest) : undefined;
-    if (!file || !fs.existsSync(file)) { void vscode.window.showWarningMessage(`Quest ${row.quest} has no window open and no workspace file here.`); return; }
-    const open = await vscode.window.showInformationMessage(`${row.release.ref} is a release of quest ${row.quest}, whose window is closed. Open it?`, { modal: true }, 'Open the quest window');
-    if (open) { await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(file), { forceNewWindow: true }); }
+    const file = ai ? qm.questWorkspaceFile(ai, quest) : undefined;
+    if (!file || !fs.existsSync(file)) { void vscode.window.showWarningMessage(`Quest ${quest} has no window open and no workspace file here.`); return false; }
+    const open = await vscode.window.showInformationMessage(`${why} belongs to quest ${quest}, whose window is closed. Open it first?`, { modal: true }, 'Open the quest window');
+    if (!open) { return false; }
+    await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(file), { forceNewWindow: true });
+    return true;
+}
+
+/** *Open release process*: the release todo's process here, else in its quest's window (offered to be opened). */
+export async function openReleaseProcessOf(release: Pick<ReleaseModel, 'ref' | 'quest' | 'releaseTodo'>): Promise<void> {
+    const todo = release.releaseTodo;
+    if (!todo) { void vscode.window.showInformationMessage(`${release.ref} has no release todo.`); return; }
+    const { WsPaths } = require('../utils/workspacePaths') as typeof import('../utils/workspacePaths'); // eslint-disable-line @typescript-eslint/naming-convention
+    if (release.quest === WsPaths.getWorkspaceQuestId()) {
+        await vscode.commands.executeCommand('tomAi.openProcess', { quest: release.quest, todoId: todo.id, process: 'tom_specs' });
+        return;
+    }
+    await offerQuestWindow(release.quest, `The process of ${release.ref} (release todo ${todo.id})`);
+}
+
+/** *Open PRM*: the release document's rendition in the MD Browser, else its YAML. */
+export async function openPrmOf(release: Pick<ReleaseModel, 'folder' | 'product'>): Promise<void> {
+    if (!release.folder) { return; }
+    const yaml = path.join(release.folder, `${release.product}.prm.tomspecs.yaml`);
+    const md = yaml.replace(/\.yaml$/, '.md');
+    if (fs.existsSync(md)) {
+        const { OPEN_IN_MD_BROWSER_TOOL } = require('../tools/md-browser-tools') as typeof import('../tools/md-browser-tools');
+        await OPEN_IN_MD_BROWSER_TOOL.execute({ filePath: md });
+    } else if (fs.existsSync(yaml)) {
+        await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(yaml));
+    }
 }
 
 /** Register the view, its commands and the status bar item (activation, after the window selection). */
@@ -171,6 +202,7 @@ export function registerReleasesTree(context: vscode.ExtensionContext): Releases
         selection: () => windowSelection()?.getSelection() ?? {},
         selectRelease: async (ref, quest) => windowSelection()?.selectRelease(ref, quest),
         selectProduct: async (ref) => windowSelection()?.selectProduct(ref),
+        openExplorer: async (ref, quest) => { await vscode.commands.executeCommand('tomAi.showReleaseExplorer', { release: ref, quest, preserveFocus: true }); },
         reveal: async (row) => { if (view?.visible) { try { await view.reveal(row, { select: true, focus: false, expand: true }); } catch { /* not shown yet */ } } },
     });
     const bar = new ReleaseSelectionStatusBar();
@@ -207,18 +239,11 @@ export function registerReleasesTree(context: vscode.ExtensionContext): Releases
             if (answer.ok) { void vscode.window.showInformationMessage(`Migrated: ${row.productRef} is ${answer.release}.`); } else if (answer.code !== 'declined') { void vscode.window.showWarningMessage(`Migrate ${row.productRef}: ${answer.error ?? answer.code}`); }
             await controller.refresh();
         }),
-        vscode.commands.registerCommand(RELEASES_COMMANDS.openPrm, async (row: ReleaseTreeRow) => {
-            if (row?.kind !== 'release' || !row.release.folder) { return; }
-            const yaml = path.join(row.release.folder, `${row.release.product}.prm.tomspecs.yaml`);
-            const md = yaml.replace(/\.yaml$/, '.md');
-            if (fs.existsSync(md)) {
-                const { OPEN_IN_MD_BROWSER_TOOL } = require('../tools/md-browser-tools') as typeof import('../tools/md-browser-tools');
-                await OPEN_IN_MD_BROWSER_TOOL.execute({ filePath: md });
-            } else if (fs.existsSync(yaml)) {
-                await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(yaml));
-            }
+        vscode.commands.registerCommand(RELEASES_COMMANDS.openPrm, async (row: ReleaseTreeRow) => { if (row?.kind === 'release') { await openPrmOf(row.release); } }),
+        vscode.commands.registerCommand(RELEASES_COMMANDS.openProcess, async (row: ReleaseTreeRow) => { if (row?.kind === 'release') { await openReleaseProcessOf(row.release); } }),
+        vscode.commands.registerCommand(RELEASES_COMMANDS.openExplorer, async (row: ReleaseTreeRow) => {
+            if (row?.kind === 'release') { await vscode.commands.executeCommand('tomAi.showReleaseExplorer', { release: row.release.ref, quest: row.quest }); }
         }),
-        vscode.commands.registerCommand(RELEASES_COMMANDS.openProcess, (row: ReleaseTreeRow) => openReleaseProcess(row)),
         vscode.commands.registerCommand(RELEASES_COMMANDS.openFolder, async (row: ReleaseTreeRow) => {
             if (row?.kind === 'release' && row.release.folder) { await vscode.commands.executeCommand('revealInExplorer', vscode.Uri.file(row.release.folder)); }
         }),

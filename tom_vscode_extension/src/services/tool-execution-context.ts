@@ -42,3 +42,11 @@ export async function runWithToolContext<T>(ctx: ToolExecutionContext, fn: () =>
 export function getCurrentToolContext(): ToolExecutionContext | undefined {
     return contextStore.getStore();
 }
+
+/**
+ * Whether the running call is the user's own action (a page's button run under `runWithToolContext({source: 'user'})`,
+ * release_cycles 10_rcy4): a writing release tool then writes without its ask, as inside the release run's own step.
+ */
+export function isUserAction(): boolean {
+    return contextStore.getStore()?.source === 'user';
+}
