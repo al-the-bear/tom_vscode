@@ -32,6 +32,9 @@
  *        temporary session based on the session picked (here made at once, in another quest by its window:
  *        `new-session.based-on`), a direct send in one that is discarded after the send; a group todo queued with
  *        `defaultTarget` is a GROUP item in the default run without a pick, without it the flow asks
+ *   QF-11 the flow for a caller outside the panel (`queueTodoWithFlow`, the Needs-attention action, attnqueue1): the
+ *        todo's quest preselected and no "Last: …" even after a queue, the default run preselected in it; another run
+ *        picked is where the TODO item goes; Escape queues nothing and answers `cancelled`
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- YAML keys */
@@ -59,7 +62,11 @@ put(`_ai/quests/${QUEST}/todos.${QUEST}.todo.yaml`, [
     '  - id: a1', '    title: A', '    description: do a', '    status: not-started', '    priority: medium',
     '  - id: a2', '    title: B', '    description: do b', '    status: not-started', '    priority: medium',
     '  - id: u1', '    title: U', '    description: yours', '    status: not-started', '    priority: medium', '    user_action: true',
-    '  - id: g1', '    title: G', '    description: a group', '    status: group', '    priority: medium', '    comprised_of: [a1, a2]', '',
+    '  - id: g1', '    title: G', '    description: a group', '    status: group', '    priority: medium', '    comprised_of: [a1, a2]',
+    // Queued only by TPRS-11 (the Needs-attention action), so the 3 s repeat guard never meets them twice.
+    '  - id: n1', '    title: N1', '    description: n one', '    status: not-started', '    priority: medium',
+    '  - id: n2', '    title: N2', '    description: n two', '    status: not-started', '    priority: medium',
+    '  - id: n3', '    title: N3', '    description: n three', '    status: not-started', '    priority: medium', '',
 ].join('\n'));
 put('_ai/quests/q2/overview.q2.md', '# Q2\n');
 put('_ai/quests/q2/todos.q2.todo.yaml', 'todos:\n  - id: z1\n    title: Z\n    status: not-started\n');
@@ -97,7 +104,7 @@ import { ProcessStateStore } from '../../managers/processStateStore.js';
 import { PromptQueueManager } from '../../managers/promptQueueManager.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../handler_shared.js';
-import { __setProcessPickForTests, __setTodoTargetPickForTests, handleQuestTodoMessage, setQuestTodoContext } from '../questTodoPanel-handler.js';
+import { __setProcessPickForTests, __setTodoTargetPickForTests, handleQuestTodoMessage, queueTodoWithFlow, setQuestTodoContext } from '../questTodoPanel-handler.js';
 import * as router from '../sendToChatRouter.js';
 import { createSession, readSession } from '../../services/agentSdkSessionStore.js';
 import { sessionsFolder } from '../sessionPicker.js';
@@ -517,5 +524,30 @@ describe('the todo panel\'s queue-target flow', () => {
         assert.equal(position?.state.step, 'build', 'the run\'s position');
         assert.equal(router.processRunFor('default'), undefined, 'the window\'s run: no context needed');
         assert.equal(router.processRunFor(undefined), undefined);
+    });
+
+    test('TPRS-11: the flow for the Needs-attention action', async () => {
+        picks.length = 0;
+        enqueued.length = 0;
+        answers = ['q1', 'r2', 'work@r2'];
+        const first = await queueTodoWithFlow('q1', 'n1', 'r2');
+        assert.equal(active(0), 'q1', 'the todo\'s quest preselected');
+        assert.ok(!labels(0).some((l) => l.includes('Last:')), 'no "Last: …"');
+        assert.equal(active(1), 'r2', 'the default run preselected');
+        assert.ok('queued' in first && first.queued.run === 'r2');
+        assert.deepEqual([enqueued.at(-1).todoIdPattern, enqueued.at(-1).run, enqueued.at(-1).session], ['n1', 'r2', 'work@r2']);
+        // Another run: it goes there; still no "Last: …", the default run still preselected.
+        picks.length = 0;
+        answers = ['q1', 'default', '$(list-ordered) Run default (default@default)'];
+        const second = await queueTodoWithFlow('q1', 'n2', 'r2');
+        assert.ok(!labels(0).some((l) => l.includes('Last:')));
+        assert.equal(active(1), 'r2');
+        assert.ok('queued' in second && second.queued.run === 'default');
+        assert.deepEqual([enqueued.at(-1).todoIdPattern, enqueued.at(-1).run], ['n2', 'default']);
+        // Escape: nothing queued, cancelled.
+        const before = enqueued.length;
+        answers = ['q1', undefined];
+        assert.deepEqual(await queueTodoWithFlow('q1', 'n3', 'r2'), { cancelled: true });
+        assert.equal(enqueued.length, before);
     });
 });

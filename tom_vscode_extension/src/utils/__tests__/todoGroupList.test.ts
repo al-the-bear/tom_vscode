@@ -90,6 +90,6 @@ describe('the panel group data', () => {
     test('TGL-4: the queue target', () => {
         const host = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'src', 'handlers', 'questTodoPanel-handler.ts'), 'utf-8');
         assert.match(host, /case 'qtQueueTodoGroup':[\s\S]{0,200}queueTodoAsItem\(effectiveQuestId\(msg\.questId\), String\(msg\.todoId \|\| ''\), instance, 'group', msg\.sourceFile\)/);
-        assert.match(host, /await queueTodoEntriesWithFlow\(instance, todoQuest, noun, \[\{[\s\S]*?\}\], todoQuest\);/, 'the flow, into the group\'s own quest');
+        assert.match(host, /return queueTodoEntriesOutcome\(instance, todoQuest, noun, \[\{[\s\S]*?\}\], todoQuest, opts\);/, 'the flow (answering its outcome, attnqueue1), into the group\'s own quest');
     });
 });

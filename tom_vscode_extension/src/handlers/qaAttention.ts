@@ -11,8 +11,10 @@
  * - `answer` — only recorded: the item's own script acts on it;
  * - `run` — its command runs in a new terminal of this window (`cwd`, `shell`);
  * - `copy` — its command goes to the clipboard;
- * - `queueTodo` — the todo `<quest>/<id>` is queued as a TODO item: this window's queue for its quest, the other
- *   quest's window inbox otherwise;
+ * - `queueTodo` — the todo `<quest>/<id>` is queued as a TODO item (a group todo as a GROUP item) where the user picks,
+ *   with the todo panel's flow (attnqueue1, questTodoPanel-handler.ts `queueTodoWithFlow`): quest, run, session, the
+ *   queue-place switch's position; the todo's quest preselected, the item's source run preselected in it; cancelled,
+ *   nothing is queued or recorded and the item stays open;
  * - `sendPrompt` — the prompt is queued where the user picks (needattn2): the run and session of the action's quest
  *   (default the item's source, else this window's quest), the action's run — else the source's, else `default` —
  *   preselected; cancelled, nothing is queued or recorded.
@@ -40,7 +42,11 @@ export interface AttentionActionTarget {
      */
     where(quest: string, run: string, title: string): Promise<PromptTarget | undefined>;
     queuePrompt(quest: string, choice: RunSessionChoice, text: string): Promise<{ ok: true; where: string } | { ok: false; error: string }>;
-    queueTodo(quest: string, id: string): Promise<{ ok: true; where: string } | { ok: false; error: string }>;
+    /**
+     * Queue todo `id` of `quest` where the user picks (attnqueue1): its quest preselected, `run` preselected in it.
+     * `cancelled` when the user dismissed a picker.
+     */
+    queueTodo(quest: string, id: string, run?: string): Promise<{ ok: true; where: string } | { ok: false; error: string } | { cancelled: true }>;
     who(): { window: string; host: string };
     /** The window's quest (`sendPrompt` without one of its own and from no quest). */
     windowQuest(): string | undefined;
@@ -150,17 +156,12 @@ export function liveAttentionActionTarget(windowId: () => string): AttentionActi
             const { queuePromptInQuest } = require('./queueTargetPicker') as typeof import('./queueTargetPicker');
             return queuePromptInQuest(quest, choice, text);
         },
-        queueTodo: async (quest, id) => {
-            if (quest === workspaceQuest()) {
-                const { addQueueItemImpl } = require('../tools/prompt-queue-tools') as typeof import('../tools/prompt-queue-tools');
-                const { livePromptQueueAccess } = require('../tools/chat-enhancement-tools') as typeof import('../tools/chat-enhancement-tools');
-                const r = JSON.parse(await addQueueItemImpl(livePromptQueueAccess, { todo: id, deferSend: false } as never)) as { ok?: boolean; id?: string; error?: string };
-                return r.ok === false || r.error ? { ok: false, error: r.error ?? 'not queued' } : { ok: true, where: `queue item ${String(r.id ?? '')} of this window` };
-            }
-            const { sendItemToQuestImpl } = require('../tools/send-to-quest-tools') as typeof import('../tools/send-to-quest-tools');
-            const { liveQuestSendAccess } = require('../tools/chat-enhancement-tools') as typeof import('../tools/chat-enhancement-tools');
-            const r = JSON.parse(await sendItemToQuestImpl(liveQuestSendAccess, { quest, todo: id } as never)) as { ok?: boolean; error?: string; targetRunning?: boolean };
-            return r.ok ? { ok: true, where: `the inbox of quest ${quest}${r.targetRunning ? '' : ' (its window is not open: it waits there)'}` } : { ok: false, error: r.error ?? `quest ${quest} did not take it` };
+        queueTodo: async (quest, id, run) => {
+            const panel = require('./questTodoPanel-handler') as typeof import('./questTodoPanel-handler');
+            const r = await panel.queueTodoWithFlow(quest, id, run);
+            if ('cancelled' in r) { return { cancelled: true }; }
+            if ('error' in r) { return { ok: false, error: r.error }; }
+            return { ok: true, where: `${panel.todoQueueOutcomeWhere(r.queued)}${r.held ? ` (held in error: ${r.held})` : ''}` };
         },
         who: () => ({ window: windowId(), host: os.hostname() }),
         windowQuest: () => {
@@ -214,7 +215,10 @@ export async function performAttentionAction(id: string, actionId: string, windo
             break;
         case 'queueTodo': {
             const [quest, todo] = (action.todo ?? '').split('/');
-            const r = await t.queueTodo(quest, todo);
+            // The item's source run is preselected when the item comes from the todo's quest.
+            const run = entry.item.source.quest === quest ? entry.item.source.run : undefined;
+            const r = await t.queueTodo(quest, todo, run);
+            if ('cancelled' in r) { return { ok: false, cancelled: true, message: 'Not queued: no target picked.' }; }
             if (!r.ok) { return { ok: false, message: `The todo ${action.todo} was not queued: ${r.error}` }; }
             message = `Todo ${action.todo} queued: ${r.where}.`;
             break;

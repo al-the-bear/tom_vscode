@@ -390,7 +390,15 @@ async function _sendTodoInTarget<T>(target: TodoSendTarget, send: (session: stri
     try { return await send(made.session); } finally { _discardFreshSession(made.session); }
 }
 
-async function pickTodoQueueTarget(instance: string, todoQuest: string | undefined, what: string): Promise<TodoQueueTarget | undefined> {
+/** How a caller outside the panel asks (attnqueue1): the default quest preselected, its run preselected in it. */
+interface TodoQueuePickOptions {
+    /** Leave out "Last: …", so the default quest is the one preselected. */
+    preselectDefault?: boolean;
+    /** The run preselected in the default quest (and its session, when given). */
+    defaultRun?: string;
+}
+
+async function pickTodoQueueTarget(instance: string, todoQuest: string | undefined, what: string, opts: TodoQueuePickOptions = {}): Promise<TodoQueueTarget | undefined> {
     const windowQuest = _windowQuest();
     if (_queueToDefaultTarget) { return defaultTodoQueueTarget(todoQuest, windowQuest, _todoQueuePosition()); }
     const open = _openQuestsNow();
@@ -399,7 +407,7 @@ async function pickTodoQueueTarget(instance: string, todoQuest: string | undefin
         return undefined;
     }
     const state = _extensionContext?.workspaceState;
-    const last = storedQueueTarget(state?.get(todoPanelLastQueueTargetKey(instance)));
+    const last = opts.preselectDefault ? undefined : storedQueueTarget(state?.get(todoPanelLastQueueTargetKey(instance)));
     const title = `Queue ${what}`;
     const q = await _pickTargetItem(questPickItems(open, defaultTargetQuest(todoQuest, windowQuest, open), windowQuest, last), `${title} — 1/3 quest`, 'The quest whose queue gets it (a quest with an open window)');
     if (!q) { return undefined; }
@@ -410,7 +418,8 @@ async function pickTodoQueueTarget(instance: string, todoQuest: string | undefin
     } else {
         const quest = q.quest;
         const lastHere = last && last.quest === quest ? last : undefined;
-        const lastSession = lastHere ? { run: lastHere.run, ...(lastHere.session ? { session: lastHere.session } : {}), ...(lastHere.newSession ? { newSession: true } : {}) } : undefined;
+        const lastSession = lastHere ? { run: lastHere.run, ...(lastHere.session ? { session: lastHere.session } : {}), ...(lastHere.newSession ? { newSession: true } : {}) }
+            : opts.defaultRun && quest === defaultTargetQuest(todoQuest, windowQuest, open) ? { run: opts.defaultRun } : undefined;
         const picked = await pickRunAndSession(quest, { title, steps: ['2/3', '3/3'], preselect: lastSession });
         if (!picked) { return undefined; }
         const { run } = picked;
@@ -578,17 +587,27 @@ async function pickEntryProcesses(target: TodoQueueTarget, entries: TodoQueueEnt
     return out;
 }
 
+/** What a queue flow came to: queued at its target (or held in error there), cancelled, or refused with an error. */
+type TodoQueueOutcome = { queued: TodoQueueTarget; held?: string } | { cancelled: true } | { error: string; target?: TodoQueueTarget };
+
 /** Queue entries with the flow and confirm where they went; answers the target, none when cancelled. */
-async function queueTodoEntriesWithFlow(instance: string, todoQuest: string | undefined, what: string, entries: TodoQueueEntry[], mustBeQuest?: string): Promise<TodoQueueTarget | undefined> {
-    const target = await pickTodoQueueTarget(instance, todoQuest, what);
-    if (!target) { return undefined; }
+async function queueTodoEntriesWithFlow(instance: string, todoQuest: string | undefined, what: string, entries: TodoQueueEntry[], mustBeQuest?: string, opts: TodoQueuePickOptions = {}): Promise<TodoQueueTarget | undefined> {
+    const outcome = await queueTodoEntriesOutcome(instance, todoQuest, what, entries, mustBeQuest, opts);
+    return 'queued' in outcome ? outcome.queued : 'target' in outcome ? outcome.target : undefined;
+}
+
+/** {@link queueTodoEntriesWithFlow} answering its outcome (its messages shown as there). */
+async function queueTodoEntriesOutcome(instance: string, todoQuest: string | undefined, what: string, entries: TodoQueueEntry[], mustBeQuest: string | undefined, opts: TodoQueuePickOptions): Promise<TodoQueueOutcome> {
+    const target = await pickTodoQueueTarget(instance, todoQuest, what, opts);
+    if (!target) { return { cancelled: true }; }
     if (mustBeQuest && target.quest !== mustBeQuest) {
-        void vscode.window.showWarningMessage(`${what} walks the todos of quest ${mustBeQuest}: queue it into ${mustBeQuest}, not ${target.quest}.`);
-        return undefined;
+        const error = `${what} walks the todos of quest ${mustBeQuest}: queue it into ${mustBeQuest}, not ${target.quest}.`;
+        void vscode.window.showWarningMessage(error);
+        return { error };
     }
     // The process that runs a todo, a group or a walk queued into this window's lane (02b_rcy4).
     const picked = await pickEntryProcesses(target, entries);
-    if (!picked) { return undefined; }
+    if (!picked) { return { cancelled: true }; }
     const result = await deliverTodoQueueEntries(target, picked);
     if (result.error) {
         void vscode.window.showWarningMessage(`Prompt queue: ${result.error}`);
@@ -599,7 +618,8 @@ async function queueTodoEntriesWithFlow(instance: string, todoQuest: string | un
         const freshNote = _todoFresh() && !target.newSession ? ', in a fresh one-prompt session based on it' : '';
         void vscode.window.showInformationMessage(`Queued ${what} — ${queueTargetSentence(target)}${freshNote}${via}.`);
     }
-    return target;
+    if (result.error) { return result.error.startsWith('Not queued: cancelled') ? { cancelled: true } : { error: result.error, target }; }
+    return { queued: target, ...(result.held ? { held: result.held } : {}) };
 }
 
 /**
@@ -4438,16 +4458,16 @@ export class QuestTodoEmbeddedViewProvider implements vscode.WebviewViewProvider
  * over the todos of the todo's own quest, so it is queued into that quest (another quest's through its window's
  * inbox).
  */
-async function queueTodoAsItem(questId: string, todoId: string, instance = 'panel', forceKind?: 'group' | 'todo', sourceFile?: string): Promise<void> {
-    if (!todoId) { void vscode.window.showErrorMessage('Select a todo first.'); return; }
+async function queueTodoAsItem(questId: string, todoId: string, instance = 'panel', forceKind?: 'group' | 'todo', sourceFile?: string, opts: TodoQueuePickOptions = {}): Promise<TodoQueueOutcome> {
+    if (!todoId) { void vscode.window.showErrorMessage('Select a todo first.'); return { error: 'no todo' }; }
     const todoQuest = _todoQuestOf(questId, sourceFile, todoId);
     const todo = todoQuest ? questTodo.findTodoById(todoQuest, todoId) : undefined;
     const kind = forceKind ?? (isGroupTodo(todo) ? 'group' : 'todo');
     const spec = todoQueueItemSpec(kind, todoQuest, todoId, todo);
-    if (!spec.ok) { void vscode.window.showWarningMessage(spec.error); return; }
-    if (_isRepeatedTodoAction(`${todoQuest}/${spec.id}`, `queue-${kind}-item`, undefined, `queued: ${kind} item ${spec.id}`)) { return; }
+    if (!spec.ok) { void vscode.window.showWarningMessage(spec.error); return { error: spec.error }; }
+    if (_isRepeatedTodoAction(`${todoQuest}/${spec.id}`, `queue-${kind}-item`, undefined, `queued: ${kind} item ${spec.id}`)) { return { cancelled: true }; }
     // A group: its members' blockers outside the group first, before anything else is asked.
-    if (kind === 'group' && !await confirmGroupBlockers(todoQuest, groupTodoMembers(todoQuest, todo), `The group ${spec.id}`)) { return; }
+    if (kind === 'group' && !await confirmGroupBlockers(todoQuest, groupTodoMembers(todoQuest, todo), `The group ${spec.id}`)) { return { cancelled: true }; }
     let text: string;
     let template: string | undefined;
     if (kind === 'todo') {
@@ -4455,8 +4475,9 @@ async function queueTodoAsItem(questId: string, todoId: string, instance = 'pane
         const use = todoButtonTemplateUse(todo!);
         const tpl = resolveTodoButtonTemplate(anthropic?.todoButtonTemplates, anthropic?.userMessageTemplates, use);
         if (tpl.missing || !tpl.body) {
-            void vscode.window.showWarningMessage(`The Todo buttons template "${tpl.id}" (${TODO_BUTTON_TEMPLATE_INFO[use].label}) is not among the Anthropic templates: choose one in the Configuration editor (Todo buttons).`);
-            return;
+            const error = `The Todo buttons template "${tpl.id}" (${TODO_BUTTON_TEMPLATE_INFO[use].label}) is not among the Anthropic templates: choose one in the Configuration editor (Todo buttons).`;
+            void vscode.window.showWarningMessage(error);
+            return { error };
         }
         text = TODO_ITEM_TEXT;
         template = tpl.id;
@@ -4465,14 +4486,29 @@ async function queueTodoAsItem(questId: string, todoId: string, instance = 'pane
         text = effectiveGroupDefault(dirs ? readGroupPrompts(dirs) : []).text;
     }
     const noun = kind === 'group' ? `the group ${spec.id} as a GROUP item` : `todo ${spec.id} as a TODO item`;
-    await queueTodoEntriesWithFlow(instance, todoQuest, noun, [{
+    return queueTodoEntriesOutcome(instance, todoQuest, noun, [{
         todoId: spec.id,
         text,
         ...(template ? { template } : {}),
         ...(kind === 'todo' ? { transport: 'anthropic' as const } : {}),
         repeatCount: spec.repeatCount,
         todoIdPattern: spec.todoIdPattern,
-    }], todoQuest);
+    }], todoQuest, opts);
+}
+
+/**
+ * Queue todo `id` of `quest` as a TODO item (a group todo as a GROUP item) with the todo panel's flow — quest, run,
+ * session, the queue-place switch's position — for a caller outside the panel (attnqueue1: the Needs-attention
+ * action): the todo's quest preselected (no "Last" entry), `defaultRun` preselected in it. Answers where it went, or
+ * `cancelled` when a picker was dismissed or a warning cancelled (nothing queued), or the error.
+ */
+export async function queueTodoWithFlow(quest: string, id: string, defaultRun?: string): Promise<TodoQueueOutcome> {
+    return queueTodoAsItem(quest, id, 'needs-attention', undefined, undefined, { preselectDefault: true, ...(defaultRun ? { defaultRun } : {}) });
+}
+
+/** A queue outcome in words, `where` it went (queueTargetSentence). */
+export function todoQueueOutcomeWhere(target: TodoQueueTarget): string {
+    return queueTargetSentence(target);
 }
 
 /**

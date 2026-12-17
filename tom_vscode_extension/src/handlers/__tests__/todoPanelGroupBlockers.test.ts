@@ -105,7 +105,7 @@ describe('the todo panel before it queues a group', () => {
         assert.match(todoWalk, /repeatCount: spec\.repeatCount, todoIdPattern: spec\.todoIdPattern/, 'a GROUP item naming the group and its members');
         const item = src.slice(src.indexOf('async function queueTodoAsItem('), src.indexOf('async function queueGroupWalk('));
         const groupCheck = item.indexOf("kind === 'group' && !await confirmGroupBlockers(todoQuest, groupTodoMembers(todoQuest, todo)");
-        assert.ok(groupCheck > 0 && groupCheck < item.indexOf('queueTodoEntriesWithFlow('), 'a group todo: before the target');
+        assert.ok(groupCheck > 0 && groupCheck < item.indexOf('queueTodoEntriesOutcome('), 'a group todo: before the target (the flow answering its outcome, attnqueue1)');
     });
 
     test('GB-5: every item queued from the panel names its todos', () => {
