@@ -18,6 +18,8 @@
  *   UA-7 the host: answer opens a decision's todo in the @TOM TODO panel (tomAi.todo.reveal, pefix7), an ask of this
  *        window where it waits (the Q&A editor on it), another window's in the Q&A editor (peqa1: the stand-in is
  *        retired); continue resumes the run here or sends resumeRun
+ *   UA-9 a row about a release (collab_execution 10_cex4): its todo's release, or a release its quest has a release
+ *        todo of named in its text; the page's Release explorer posts it, the host opens tomAi.showReleaseExplorer
  */
 
 import test, { after, describe } from 'node:test';
@@ -27,7 +29,7 @@ import * as path from 'path';
 import { JSDOM } from 'jsdom';
 
 import type { NotificationEvent, NotificationType } from '../notificationEvents.js';
-import { decisionRows, userNotificationRows } from '../userNotifications.js';
+import { decisionRows, releaseOfRow, userNotificationRows, type RowReleaseLookup } from '../userNotifications.js';
 import { queueHoldingDraft } from '../../services/userNotificationEmitter.js';
 import { configureWindowRequests, publishInteractions, readWindowInteractions, sendWindowRequest, takeWindowRequests } from '../../services/windowRequests.js';
 
@@ -193,5 +195,38 @@ describe('USER NOTIFICATIONS: decisions and answering', () => {
         const host = src('src', 'handlers', 'userNotifications-handler.ts');
         assert.match(host, /msg\.type === 'continueCheckpoint'[\s\S]{0,300}continueCheckpointOfRow\(row\)/);
         assert.match(host, /sendWindowRequest\(requestTargetOf\(target\.windowId, otherControlWindows\(me\), row\.quest\), \{ type: 'continueCheckpoint', itemId: target\.itemId \}\)/);
+    });
+
+    test('UNA-9: a row about a release opens the RELEASE EXPLORER', (t) => {
+        const lookup: RowReleaseLookup = {
+            todo: (quest, id) => (quest === 'webwork' && id === 'ph3' ? { release: 'app@1.5.0' } : quest === 'webwork' && id === 'plain' ? {} : undefined),
+            releases: (quest) => (quest === 'webwork' ? ['app@1.5.0', 'app@2.0.0'] : []),
+        };
+        const row = (o: Json): Json => ({ quest: 'webwork', title: '', details: [], ...o });
+        assert.deepEqual(releaseOfRow(row({ todo: { quest: 'webwork', id: 'ph3' } }), lookup), { release: 'app@1.5.0', quest: 'webwork' }, 'its todo\'s release');
+        assert.deepEqual(releaseOfRow(row({ todo: { quest: 'webwork', id: 'plain' }, title: 'Release app@2.0.0: phase hold' }), lookup), { release: 'app@2.0.0', quest: 'webwork' }, 'named in its title');
+        assert.deepEqual(releaseOfRow(row({ details: ['waiting for app@1.5.0'] }), lookup), { release: 'app@1.5.0', quest: 'webwork' }, 'named in its details');
+        assert.equal(releaseOfRow(row({ title: 'Upgraded tom_core@1.5.0' }), lookup), undefined, 'a version that is no release of the quest');
+        assert.equal(releaseOfRow(row({ quest: '', title: 'app@1.5.0' }), lookup), undefined);
+
+        const dom = new JSDOM(src('media', 'userNotifications', 'index.html').replace(/<script[\s\S]*?<\/script>/g, ''), { runScripts: 'outside-only' });
+        const w = dom.window as Json;
+        t.after(() => w.close());
+        const posted: Json[] = [];
+        w.acquireVsCodeApi = () => ({ postMessage: (m: Json) => posted.push(JSON.parse(JSON.stringify(m))) });
+        w.__INIT__ = {};
+        w.eval(src('media', 'shared', 'windowFront.js') + '\n;\n' + src('media', 'userNotifications', 'main.js'));
+        const rows = userNotificationRows([
+            ev('userNotified', 0, { user: { title: 'Release app@1.5.0: phase hold released' } }),
+            ev('userNotified', 1, { user: { title: 'Something else' } }),
+        ]).map((r) => { const release = releaseOfRow(r, lookup); return release ? { ...r, release } : r; });
+        w.dispatchEvent(new w.MessageEvent('message', { data: { type: 'state', rows, open: 0, thisWindow: 'w1' } }));
+        const buttons = [...w.document.querySelectorAll('[data-release-explorer]')];
+        assert.equal(buttons.length, 1, 'only the row about a release');
+        (buttons[0] as Json).click();
+        assert.deepEqual(posted.pop(), { type: 'openReleaseExplorer', release: 'app@1.5.0', quest: 'webwork' });
+        const host = src('src', 'handlers', 'userNotifications-handler.ts');
+        assert.match(host, /if \(msg\.type === 'openReleaseExplorer'\)[\s\S]{0,300}executeCommand\('tomAi\.showReleaseExplorer', \{ release: m\.release/);
+        assert.match(host, /const release = releaseOfRow\(r, releaseOf\);/);
     });
 });

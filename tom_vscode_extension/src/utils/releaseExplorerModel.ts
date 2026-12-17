@@ -10,6 +10,7 @@
  * Pure: the handler (handlers/releaseExplorer-handler.ts) gathers the input, media/releaseExplorer/ draws it.
  */
 
+import { releaseRunName } from './processRuns';
 import { releasePhaseNumber } from './releaseWatch';
 import type { ProductView, ReleaseCheckResult, ReleaseLight, ReleaseModel } from './releaseView';
 import { RELEASE_LIGHT_ICON } from './releasesTreeModel';
@@ -28,7 +29,12 @@ export interface ExplorerInput {
     holds: Array<{ id: string; text: string }>;
     /** The quest of this window: buttons of another quest need its window. */
     windowQuest: string;
+    /** The owning quest's partner placements of this release (config/partner-placements.<quest>.yaml). */
+    placements?: ReadonlyArray<{ member: string; partner: string; release: string; state: string }>;
 }
+
+/** Statuses of a release phase todo once its release queued it (tomAi_queueReleaseTodo sets in-progress). */
+const QUEUED_STATUSES = new Set(['in-progress', 'completed', 'failed', 'blocked']);
 
 export type TraceMark = 'yes' | 'no' | 'notAvailable' | 'notApplicable' | 'unknown';
 export const TRACE_COLUMNS = ['specified', 'codeSpecs', 'test', 'implemented', 'verified'] as const;
@@ -64,7 +70,16 @@ export interface ExplorerPage {
         findings: Array<{ check: string; at: string; findings: unknown[] }>;
     };
     syncPoints?: Array<{ id: string; partnerProduct: string; partnerRelease: string; state: string; sections: Array<{ section: string; verdict: string }>; checkedAt?: string }>;
-    board: { phases: Array<{ id: string; title: string; releasePhase?: string; status: string }>; quests: string[]; cells: Array<{ phase: string; quest: string; members: Array<{ ref: string; title: string; status: string; otherQuest: boolean }> }>; holds: Array<{ id: string; text: string }> };
+    board: {
+        phases: Array<{ id: string; title: string; releasePhase?: string; status: string; queueable: boolean }>;
+        quests: string[];
+        cells: Array<{ phase: string; quest: string; members: Array<{ ref: string; title: string; status: string; otherQuest: boolean }> }>;
+        holds: Array<{ id: string; text: string }>;
+        /** The release todo and its actions (10_cex4): editable before it is queued, read-only after but for Replan. */
+        releaseTodo?: { id: string; status: string; lane: string; queued: boolean; editable: boolean };
+        /** A row per partner quest: the members placed there, each with its record's status and the placement's state. */
+        partners: Array<{ quest: string; members: Array<{ member: string; title: string; status: string; state: string }> }>;
+    };
     defects?: Array<{ item: string; title: string; rootCause: string; clarifications: string[]; escapeNote: string; red: string; green: string }>;
     owed?: Array<{ id: string; from: string; date: string; takeIn: boolean }>;
     reports: { rounds: Array<{ round: string; file: string }>; release: string[] };
@@ -137,6 +152,23 @@ function stepsOf(input: ExplorerInput): ExplorerPage['header']['steps'] {
 }
 
 /** The page of `input.release`. */
+/** The release's lane, or `rel-<product>-<version>` as written when the version is no `x.y.z`. */
+function laneOf(product: string, version: string): string {
+    try { return releaseRunName(product, version); } catch { return `rel-${product}-${version}`; }
+}
+
+/** The partner rows: the placements in force of this release, by partner quest, with each member's record status. */
+function partnerRows(r: ReleaseModel, placements: NonNullable<ExplorerInput['placements']>): ExplorerPage['board']['partners'] {
+    const byPartner = new Map<string, ExplorerPage['board']['partners'][number]['members']>();
+    const members = r.phaseTodos.flatMap((ph) => ph.members);
+    for (const pl of placements) {
+        if (pl.release !== r.ref || pl.state === 'ended') { continue; }
+        const m = members.find((x) => x.quest === r.quest && x.id === pl.member);
+        byPartner.set(pl.partner, [...(byPartner.get(pl.partner) ?? []), { member: pl.member, title: m?.title ?? pl.member, status: m?.status ?? 'missing', state: pl.state }]);
+    }
+    return [...byPartner.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([quest, list]) => ({ quest, members: list }));
+}
+
 export function buildExplorerPage(input: ExplorerInput): ExplorerPage {
     const r = input.release;
     const prm = r.prm;
@@ -156,13 +188,20 @@ export function buildExplorerPage(input: ExplorerInput): ExplorerPage {
     };
     // The board: the release phase todos as columns, the quests of their members as rows.
     const quests = [...new Set(r.phaseTodos.flatMap((ph) => ph.members.map((m) => m.quest)))].sort((a, b) => (a === r.quest ? -1 : b === r.quest ? 1 : a.localeCompare(b)));
+    const queued = r.phaseTodos.some((ph) => QUEUED_STATUSES.has(ph.status));
+    const open = !!r.releaseTodo && r.releaseTodo.status !== 'completed' && r.releaseTodo.status !== 'cancelled' && !p?.completed;
     const board: ExplorerPage['board'] = {
-        phases: r.phaseTodos.map((ph) => ({ id: ph.id, title: ph.title, ...(ph.releasePhase ? { releasePhase: ph.releasePhase } : {}), status: ph.status })),
+        phases: r.phaseTodos.map((ph) => ({
+            id: ph.id, title: ph.title, ...(ph.releasePhase ? { releasePhase: ph.releasePhase } : {}), status: ph.status,
+            queueable: open && !QUEUED_STATUSES.has(ph.status) && ph.status !== 'cancelled',
+        })),
         quests,
         cells: r.phaseTodos.flatMap((ph) => quests.map((q) => ({
             phase: ph.id, quest: q, members: ph.members.filter((m) => m.quest === q).map((m) => ({ ref: m.ref, title: m.title, status: m.status, otherQuest: m.otherQuest })),
         }))).filter((c) => c.members.length > 0),
         holds: input.holds,
+        ...(r.releaseTodo ? { releaseTodo: { id: r.releaseTodo.id, status: r.releaseTodo.status, lane: laneOf(r.product, r.version), queued, editable: open && !queued } } : {}),
+        partners: partnerRows(r, input.placements ?? []),
     };
     const page: ExplorerPage = {
         ref: r.ref, quest: r.quest, otherQuest: r.quest !== input.windowQuest, header, board,

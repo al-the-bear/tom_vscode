@@ -5,7 +5,8 @@
  *   CRH-1 RESOURCE LEASES loads the tables on ready (drawn loading, then loaded); a redraw does not fetch; the filter
  *   CRH-2 Clean up and Free are confirmed naming the holder (Free warns its run may still work), declined writes
  *         nothing; Release passes the lease's holder; Reset… is confirmed; Proceed anyway; each reloads
- *   CRH-3 BRANCHES: Open, Reveal, Diff; Remove… confirmed, a kept branch said why; an unknown branch refused
+ *   CRH-3 BRANCHES: Open, Reveal, Diff; Remove… confirmed, a kept branch said why; an unknown branch refused; a
+ *         release branch's release in the RELEASE EXPLORER
  *   CRH-4 BRANCH LOG: the filter kept across a refresh
  */
 
@@ -94,6 +95,7 @@ describe('RESOURCE LEASES, BRANCHES, BRANCH LOG logic', () => {
             remove: async (b) => { calls.push(`remove ${b.repository} ${b.branch}`); return kept ? { removed: false, reason: 'the worktree has uncommitted changes' } : { removed: true }; },
             confirm: async (text) => { calls.push(`confirm ${text}`); return true; },
             showError: (t) => { calls.push(`error ${t}`); },
+            openExplorer: async (release) => { calls.push(`explorer ${release}`); },
         });
         await view.handle({ type: 'ready' });
         assert.deepEqual(posted[0].releases.map((r) => r.release), ['app@1.4.1', 'app@1.5.0']);
@@ -102,12 +104,14 @@ describe('RESOURCE LEASES, BRANCHES, BRANCH LOG logic', () => {
         kept = true;
         await view.handle({ type: 'remove', ...lib });
         await view.handle({ type: 'open', repository: 'lib', branch: 'release/9.9.9' });
+        await view.handle({ type: 'openExplorer', release: 'app@1.5.0' });
         assert.deepEqual(calls, [
             'open lib@release-1.5.0', 'reveal lib@release-1.5.0', 'diff release/1.5.0 main',
             'confirm Remove release/1.5.0 of lib? Its worktree lib@release-1.5.0, the local branch and the remote branch are deleted.', 'remove lib release/1.5.0',
             'confirm Remove release/1.5.0 of lib? Its worktree lib@release-1.5.0, the local branch and the remote branch are deleted.', 'remove lib release/1.5.0',
             'error release/1.5.0 of lib was kept: the worktree has uncommitted changes',
             'error release/9.9.9 of lib is no longer registered: refresh.',
+            'explorer app@1.5.0',
         ]);
         assert.equal(posted.length, 3, 'drawn on ready and after each removal');
     });

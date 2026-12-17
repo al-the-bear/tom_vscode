@@ -10,7 +10,7 @@
  *         branch's lease
  *   CRD-3 BRANCHES: release branches first (release → repository → branch), then the other kinds; per branch the
  *         worktree, state, ahead / behind, dirty, review, lease, *behind* after its merge, why a merge was refused;
- *         the actions (Remove… only on a merged branch)
+ *         the actions (Remove… only on a merged branch; Release explorer on a release branch)
  *   CRD-4 BRANCH LOG: newest first, *review off* with its level on a merge without review, the filters
  */
 
@@ -92,14 +92,19 @@ describe('RESOURCE LEASES, BRANCHES, BRANCH LOG', () => {
         assert.deepEqual(sections, ['app@1.4.1', 'app@1.5.0', 'kind:todo'], 'release branches first');
         assert.deepEqual(all(w, '.release[data-release="app@1.5.0"] .branch').map((b: Win) => b.dataset.repository), ['app', 'lib']);
         const app = q(w, '.release[data-release="app@1.5.0"] .branch[data-repository="app"]');
-        assert.match(text(app), /^release\/1\.5\.0\s*active\s*↑3 ↓1\s*dirty\s*app@release-1\.5\.0 → main\s*def5678 work\s*review: not passed: the review of g1 has no verdict yet\s*lease: q\/dev\/g1 \(work\)\s*merge refused: reviewNotPassed: .*\s*Open\s*Reveal\s*Diff$/);
+        assert.match(text(app), /^release\/1\.5\.0\s*active\s*↑3 ↓1\s*dirty\s*app@release-1\.5\.0 → main\s*def5678 work\s*review: not passed: the review of g1 has no verdict yet\s*lease: q\/dev\/g1 \(work\)\s*merge refused: reviewNotPassed: .*\s*Open\s*Reveal\s*Diff\s*Release explorer$/);
         const lib = q(w, '.branch[data-repository="lib"]');
-        assert.match(text(lib), /merged.*review: review off \(g1: no_review, set on the run\)\s*behind\s*the main clone after the merge: it has uncommitted changes\s*Open\s*Reveal\s*Diff\s*Remove…$/);
+        assert.match(text(lib), /merged.*review: review off \(g1: no_review, set on the run\)\s*behind\s*the main clone after the merge: it has uncommitted changes\s*Open\s*Reveal\s*Diff\s*Remove…\s*Release explorer$/);
         assert.match(text(q(w, '.branch[data-repository="app"][data-branch="release/1.4.1"]')), /worktree-missing.*review: passed/);
         posted.length = 0;
         for (const s of ['.branch[data-repository="lib"] button.open', '.branch[data-repository="lib"] button.reveal', '.branch[data-repository="lib"] button.diff', '.branch[data-repository="lib"] button.remove', 'button.refresh']) { q(w, s).click(); }
         const lb = { repository: 'lib', branch: 'release/1.5.0' };
         assert.deepEqual(posted, [{ type: 'open', ...lb }, { type: 'reveal', ...lb }, { type: 'diff', ...lb }, { type: 'remove', ...lb }, { type: 'refresh' }]);
+        // A release branch opens its release in the RELEASE EXPLORER (10_cex4); a branch of another kind has no link.
+        posted.length = 0;
+        q(w, '.branch[data-repository="lib"] button.openExplorer').click();
+        assert.deepEqual(posted, [{ type: 'openExplorer', release: 'app@1.5.0' }]);
+        assert.equal(q(w, '.kind .branch button.openExplorer'), null);
     });
 
     test('CRD-4: BRANCH LOG', () => {

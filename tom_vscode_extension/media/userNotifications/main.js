@@ -117,6 +117,8 @@
                 + '<span class="title" title="' + esc(r.title) + '">' + esc(r.title) + '</span>'
                 + stateBadge(r)
                 + answerBtn + continueBtn
+                // A row about a release opens it in the RELEASE EXPLORER (10_cex4).
+                + (r.release ? '<button class="row-action" data-release-explorer="' + esc(r.release.release) + '" data-release-quest="' + esc(r.release.quest) + '" title="Open ' + esc(r.release.release) + ' in the RELEASE EXPLORER">Release explorer</button>' : '')
                 + '<button class="icon dismiss" data-dismiss="' + esc(r.id) + '" title="Dismiss (it stays in NOTIFICATIONS)"><span class="codicon codicon-close"></span></button></div>'
                 + '<div class="row-meta"><span>' + esc(time(r.at)) + '</span><span>' + esc(r.quest || r.windowId) + (mine ? ' (this window)' : '') + '</span><span>run ' + esc(r.run) + '</span>'
                 + (r.kind ? '<span>' + esc(r.kind) + '</span>' : '')
@@ -239,6 +241,8 @@
     list.addEventListener('click', function (ev) {
         var dismiss = ev.target.closest('[data-dismiss]');
         if (dismiss) { vscode.postMessage({ type: 'dismiss', id: dismiss.getAttribute('data-dismiss') }); return; }
+        var explorer = ev.target.closest('[data-release-explorer]');
+        if (explorer) { vscode.postMessage({ type: 'openReleaseExplorer', release: explorer.getAttribute('data-release-explorer'), quest: explorer.getAttribute('data-release-quest') }); return; }
         var answer = ev.target.closest('[data-answer]');
         if (answer) { vscode.postMessage({ type: 'answer', id: answer.getAttribute('data-answer') }); return; }
         var cont = ev.target.closest('[data-continue]');

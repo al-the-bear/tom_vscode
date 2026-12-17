@@ -5,7 +5,9 @@
 //   { type: 'ready' } on load, { type: 'refresh' };
 //   { type: 'openRun' }, { type: 'openPrm' }, { type: 'openFolder' }, { type: 'openReport', file }, { type: 'openTodos' };
 //   { type: 'trace', item } (a change item's row), { type: 'sync' }, { type: 'checkSync', point };
-//   { type: 'proceedAnyway', id }, { type: 'redGreen', item }, { type: 'takeIn', from }, { type: 'replay', from }.
+//   { type: 'proceedAnyway', id }, { type: 'redGreen', item }, { type: 'takeIn', from }, { type: 'replay', from };
+//   the release todo's actions: { type: 'queuePhase', id }, { type: 'pause' }, { type: 'resume' }, { type: 'abort' },
+//   { type: 'openReleaseRun' }, { type: 'editTodos' } (before it is queued), { type: 'replan' } (after).
 // It never writes and never runs a check itself: each button is a message the host turns into a tool call.
 (function () {
     var vscode = acquireVsCodeApi();
@@ -108,10 +110,34 @@
         return html + '</section>';
     }
 
+    // The release todo's actions (10_cex4): Edit before it is queued; Replan, Pause, Resume, Abort once it runs.
+    function releaseTodoActions(rt) {
+        if (!rt) { return ''; }
+        var html = '<div class="rt-actions" data-release-todo="' + esc(rt.id) + '">release todo ' + esc(rt.id) + ' <span class="chip">' + esc(rt.status) + '</span> ';
+        if (rt.editable) { html += btn('editTodos', 'Edit') + ' <span class="muted rt-mode">not queued yet: members and phases are edited through the release-todo tools</span> '; }
+        if (rt.queued) {
+            html += btn('replan', 'Replan') + btn('pause', 'Pause') + btn('resume', 'Resume') + btn('abort', 'Abort release todo')
+                + ' <span class="muted rt-mode">queued: read-only but for Replan</span> ';
+        }
+        return html + btn('openReleaseRun', 'Open release run', { lane: rt.lane }) + '</div>';
+    }
+
+    function partners(list) {
+        if (!list || !list.length) { return ''; }
+        return '<h3>Partner members</h3>' + list.map(function (p) {
+            return '<div class="partner" data-quest="' + esc(p.quest) + '"><b>' + esc(p.quest) + '</b> ' + p.members.map(function (m) {
+                return '<span class="placed-member" data-member="' + esc(m.member) + '">' + esc(m.title) + ' <span class="chip">' + esc(m.status) + '</span>'
+                    + (m.state !== 'queued' ? ' <span class="chip state-' + esc(m.state) + '">' + esc(m.state) + '</span>' : '') + '</span>';
+            }).join(' · ') + '</div>';
+        }).join('');
+    }
+
     function board(b) {
-        var html = '<section id="board"><h2>Release todos ' + btn('openTodos', 'Open release todos') + '</h2>';
-        if (!b.phases.length) { return html + '<div class="muted">No release phase todos.</div></section>'; }
-        html += '<table><tr><th>Quest</th>' + b.phases.map(function (p) { return '<th>' + esc(p.releasePhase || p.title) + ' <span class="chip">' + esc(p.status) + '</span></th>'; }).join('') + '</tr>';
+        var html = '<section id="board"><h2>Release todos ' + btn('openTodos', 'Open release todos') + '</h2>' + releaseTodoActions(b.releaseTodo);
+        if (!b.phases.length) { return html + '<div class="muted">No release phase todos.</div>' + partners(b.partners) + '</section>'; }
+        html += '<table><tr><th>Quest</th>' + b.phases.map(function (p) {
+            return '<th data-phase="' + esc(p.id) + '">' + esc(p.releasePhase || p.title) + ' <span class="chip">' + esc(p.status) + '</span>' + (p.queueable ? ' ' + btn('queuePhase', 'Queue', { id: p.id }) : '') + '</th>';
+        }).join('') + '</tr>';
         b.quests.forEach(function (q) {
             html += '<tr><td>' + esc(q) + '</td>' + b.phases.map(function (p) {
                 var cell = b.cells.filter(function (c) { return c.phase === p.id && c.quest === q; })[0];
@@ -122,7 +148,7 @@
         });
         html += '</table>';
         b.holds.forEach(function (h) { html += '<div class="notice hold">Phase hold: ' + esc(h.text) + ' ' + btn('proceedAnyway', 'Proceed anyway', { id: h.id }) + '</div>'; });
-        return html + '</section>';
+        return html + partners(b.partners) + '</section>';
     }
 
     function defects(list) {
@@ -173,10 +199,11 @@
         if (b) {
             var d = b.dataset;
             if (b.classList.contains('report')) { vscode.postMessage({ type: 'openReport', file: d.file }); return; }
-            var simple = ['openRun', 'openPrm', 'openFolder', 'refresh', 'sync', 'openTodos'];
+            var simple = ['openRun', 'openPrm', 'openFolder', 'refresh', 'sync', 'openTodos', 'editTodos', 'replan', 'pause', 'resume', 'abort', 'openReleaseRun'];
             for (var i = 0; i < simple.length; i++) { if (b.classList.contains(simple[i])) { vscode.postMessage({ type: simple[i] }); return; } }
             if (b.classList.contains('checkSync')) { vscode.postMessage({ type: 'checkSync', point: d.point }); return; }
             if (b.classList.contains('proceedAnyway')) { vscode.postMessage({ type: 'proceedAnyway', id: d.id }); return; }
+            if (b.classList.contains('queuePhase')) { vscode.postMessage({ type: 'queuePhase', id: d.id }); return; }
             if (b.classList.contains('redGreen')) { vscode.postMessage({ type: 'redGreen', item: d.item }); return; }
             if (b.classList.contains('takeIn')) { vscode.postMessage({ type: 'takeIn', from: d.from }); return; }
             if (b.classList.contains('replay')) { vscode.postMessage({ type: 'replay', from: d.from }); return; }

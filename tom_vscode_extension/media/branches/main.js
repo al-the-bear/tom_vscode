@@ -4,7 +4,8 @@
 // branch), then the other kinds, each branch with its worktree, state, ahead / behind, dirty, last commit, review,
 // lease, *behind* after its merge and why a merge was refused, and posts:
 //   { type: 'ready' }, { type: 'refresh' };
-//   { type: 'open' | 'reveal' | 'diff' | 'remove', repository, branch } (remove: the host confirms).
+//   { type: 'open' | 'reveal' | 'diff' | 'remove', repository, branch } (remove: the host confirms);
+//   { type: 'openExplorer', release } (a release branch: its release in the RELEASE EXPLORER).
 (function () {
     var vscode = acquireVsCodeApi();
     var root = document.getElementById('root');
@@ -33,7 +34,8 @@
             + (b.lease ? '<div class="lease">lease: ' + esc(b.lease) + '</div>' : '')
             + (b.behindAfterMerge ? '<div class="behind">' + chip('warn', 'behind') + ' the main clone after the merge: ' + esc(b.behindAfterMerge) + '</div>' : '')
             + (b.refused ? '<div class="refused">merge refused: ' + esc(b.refused) + '</div>' : '')
-            + '<div class="row">' + btn('open', 'Open', data) + btn('reveal', 'Reveal', data) + btn('diff', 'Diff', data) + (b.removable ? btn('remove', 'Remove…', data) : '') + '</div></div>';
+            + '<div class="row">' + btn('open', 'Open', data) + btn('reveal', 'Reveal', data) + btn('diff', 'Diff', data) + (b.removable ? btn('remove', 'Remove…', data) : '')
+            + (b.release ? btn('openExplorer', 'Release explorer', { release: b.release }) : '') + '</div></div>';
     }
 
     function render() {
@@ -54,6 +56,7 @@
     root.addEventListener('click', function (ev) {
         var b = ev.target.closest('button');
         if (!b) { return; }
+        if (b.classList.contains('openExplorer')) { vscode.postMessage({ type: 'openExplorer', release: b.dataset.release }); return; }
         var kind = ['refresh', 'open', 'reveal', 'diff', 'remove'].filter(function (k) { return b.classList.contains(k); })[0];
         if (!kind) { return; }
         var msg = { type: kind };

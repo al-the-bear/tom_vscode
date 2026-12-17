@@ -6,6 +6,9 @@
  *   REH-2 each writing button calls its tool with the release's arguments (as the user's own action), its answer shown
  *   REH-3 a release of another quest: the button offers that quest's window and calls no tool
  *   REH-4 the header's buttons, Proceed anyway, a release that is gone
+ *   REH-5 the release todo's actions (collab_execution 10_cex4): Queue calls tomAi_queueReleaseTodo and shows its
+ *         checks' refusal; Pause, Resume and Abort call tomAi_releaseTodoAction (Abort only when confirmed); Edit and
+ *         Replan open the RELEASE TODOS editor; Open release run opens the release's lane
  */
 
 import { describe, test } from 'node:test';
@@ -19,7 +22,7 @@ import { input } from '../../utils/__tests__/_releaseViewStub.js';
 
 interface FakePanel extends ExplorerPanel { posted: Array<Record<string, unknown>>; send(m: ExplorerMessage): Promise<void>; revealed: number; close(): void }
 
-function world(windowQuest = 'q') {
+function world(windowQuest = 'q', o: { confirm?: boolean; refuseQueue?: boolean } = {}) {
     const panels: FakePanel[] = [];
     const calls: string[] = [];
     let handler: ((m: ExplorerMessage) => void) | undefined;
@@ -42,7 +45,13 @@ function world(windowQuest = 'q') {
             panels.push(p);
             return p;
         },
-        runTool: async (name, args) => { calls.push(`${name} ${JSON.stringify(args)}`); return JSON.stringify({ ok: true, outcome: 'clean' }); },
+        runTool: async (name, args) => {
+            calls.push(`${name} ${JSON.stringify(args)}`);
+            if (o.refuseQueue && name === 'tomAi_queueReleaseTodo') {
+                return JSON.stringify({ ok: false, code: 'planRefused', error: 'The release todo rel1 does not pass its checks: g1 is in two release phase todos.', findings: [{ code: 'groupTwice' }] });
+            }
+            return JSON.stringify({ ok: true, outcome: 'clean' });
+        },
         offerWindow: async (quest, why) => { calls.push(`window ${quest}: ${why}`); return false; },
         openRun: async (r) => { calls.push(`run ${r.ref}`); },
         openPrm: async (r) => { calls.push(`prm ${r.ref}`); },
@@ -50,6 +59,8 @@ function world(windowQuest = 'q') {
         openReport: async (f) => { calls.push(`report ${f}`); },
         openTodos: async (ref, quest) => { calls.push(`todos ${ref} ${quest}`); },
         proceedAnyway: (id) => { calls.push(`proceed ${id}`); return id === 'item7'; },
+        openReleaseRun: async (lane) => { calls.push(`lane ${lane}`); },
+        confirm: async (text, action) => { calls.push(`confirm ${action}: ${text.split('?')[0]}`); return o.confirm ?? true; },
     };
     void handler;
     return { pages: new ReleaseExplorerPages(deps), panels, calls };
@@ -115,5 +126,30 @@ describe('RELEASE EXPLORER pages (10_rcy4)', () => {
         pages.open('app@9.9.9', 'q');
         await panels[1].send({ type: 'ready' });
         assert.deepEqual(panels[1].posted.at(-1), { type: 'empty', text: 'There is no release app@9.9.9 in quest q.' });
+    });
+
+    test('REH-5: the release todo\'s actions', async () => {
+        const { pages, panels, calls } = world();
+        pages.open('app@1.5.0', 'q');
+        const p = panels[0];
+        await p.send({ type: 'ready' });
+        for (const m of [{ type: 'queuePhase', id: 'ph3' }, { type: 'pause' }, { type: 'resume' }, { type: 'abort' }, { type: 'editTodos' }, { type: 'replan' }, { type: 'openReleaseRun' }]) { await p.send(m); }
+        assert.deepEqual(calls.slice(1), [
+            'tomAi_queueReleaseTodo {"releasePhaseTodo":"ph3"}',
+            'tomAi_releaseTodoAction {"action":"pause","release":"app@1.5.0"}',
+            'tomAi_releaseTodoAction {"action":"resume","release":"app@1.5.0"}',
+            'confirm Abort: Abort the release todo rel1 of app@1.5.0',
+            'tomAi_releaseTodoAction {"action":"abort","release":"app@1.5.0"}',
+            'todos app@1.5.0 q', 'todos app@1.5.0 q', 'lane rel-app-1_5_0',
+        ]);
+        // The queuing checks refuse an inconsistent plan: the refusal is shown, nothing else runs.
+        const refused = world('q', { refuseQueue: true, confirm: false });
+        refused.pages.open('app@1.5.0', 'q');
+        const r = refused.panels[0];
+        await r.send({ type: 'ready' });
+        await r.send({ type: 'queuePhase', id: 'ph3' });
+        await r.send({ type: 'abort' });
+        assert.deepEqual(r.posted.filter((m) => m.type === 'answer').map((m) => [m.action, m.ok, m.text]), [['Queue ph3', false, 'The release todo rel1 does not pass its checks: g1 is in two release phase todos.']]);
+        assert.ok(!refused.calls.some((c) => c.startsWith('tomAi_releaseTodoAction')), 'Abort declined: no tool call');
     });
 });

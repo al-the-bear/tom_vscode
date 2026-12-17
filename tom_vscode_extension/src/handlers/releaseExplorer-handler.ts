@@ -13,7 +13,11 @@
  *   - a change item's row: tomAi_specTrace {release, item}, its answer shown under the row;
  *   - dependencies: *Sync* (tomAi_syncDependencies); synchronization points: *Check* (tomAi_checkSyncPoints {point});
  *   - release todos: *Open release todos* (the RELEASE TODOS editor), *Proceed anyway* on an item held at a phase
- *     hold (the queue's proceedAnywayPhaseHold);
+ *     hold (the queue's proceedAnywayPhaseHold); the release todo's actions (collab_execution 10_cex4): *Queue* on a
+ *     release phase todo not yet queued (tomAi_queueReleaseTodo, whose checks refuse an inconsistent plan), *Pause*,
+ *     *Resume* and *Abort release todo* (tomAi_releaseTodoAction; Abort confirmed), *Open release run* (the release's
+ *     lane in the Prompt Queue editor); *Edit* before it is queued and *Replan* after (the RELEASE TODOS editor, whose
+ *     edits go through tomAi_updateReleaseTodo and the todo tools) — the board itself is read-only;
  *   - defects: *Run red-green* (tomAi_defectRedGreen {item}); owed: *Take in* (tomAi_takeIn) and *Replay*
  *     (tomAi_replay); change reports opened in the MD Browser.
  *
@@ -68,6 +72,10 @@ export interface ExplorerDeps {
     /** The RELEASE TODOS editor of the release (10_rcy5). */
     openTodos(ref: string, quest: string): Promise<void>;
     proceedAnyway(id: string): boolean;
+    /** The release's lane in the Prompt Queue editor (10_cex4). */
+    openReleaseRun?(lane: string): Promise<void>;
+    /** Ask before a destructive action (Abort release todo); without it such an action does not run. */
+    confirm?(text: string, action: string): Promise<boolean>;
 }
 
 /** The tool a writing button calls, with its arguments from the release and the message. */
@@ -79,6 +87,10 @@ export function toolCallOf(ref: string, msg: ExplorerMessage): { tool: string; i
         case 'redGreen': return msg.item ? { tool: 'tomAi_defectRedGreen', input: { release: ref, item: msg.item }, action: `Red-green ${msg.item}` } : undefined;
         case 'takeIn': return msg.from ? { tool: 'tomAi_takeIn', input: { release: ref, from: msg.from }, action: `Take in ${msg.from}` } : undefined;
         case 'replay': return msg.from ? { tool: 'tomAi_replay', input: { items: msg.from, onto: ref, owe: true }, action: `Replay ${msg.from}` } : undefined;
+        case 'queuePhase': return msg.id ? { tool: 'tomAi_queueReleaseTodo', input: { releasePhaseTodo: msg.id }, action: `Queue ${msg.id}` } : undefined;
+        case 'pause': return { tool: 'tomAi_releaseTodoAction', input: { action: 'pause', release: ref }, action: 'Pause' };
+        case 'resume': return { tool: 'tomAi_releaseTodoAction', input: { action: 'resume', release: ref }, action: 'Resume' };
+        case 'abort': return { tool: 'tomAi_releaseTodoAction', input: { action: 'abort', release: ref }, action: 'Abort release todo' };
         default: return undefined;
     }
 }
@@ -153,8 +165,16 @@ export class ReleaseExplorerPages {
                 if (msg.file) { await this.deps.openReport(msg.file); }
                 return;
             case 'openTodos':
+            case 'editTodos':
+            case 'replan':
+                // Edit (before it is queued) and Replan (after): the RELEASE TODOS editor, whose edits are the tools'.
                 await this.deps.openTodos(p.ref, p.quest);
                 return;
+            case 'openReleaseRun': {
+                const lane = p.page?.board.releaseTodo?.lane;
+                if (lane) { await this.deps.openReleaseRun?.(lane); }
+                return;
+            }
             case 'proceedAnyway':
                 if (msg.id && !this.deps.proceedAnyway(msg.id)) {
                     void p.panel.webview.postMessage({ type: 'answer', action: 'Proceed anyway', ok: false, text: 'the item no longer waits at a phase hold' });
@@ -164,6 +184,11 @@ export class ReleaseExplorerPages {
         }
         const call = toolCallOf(p.ref, msg);
         if (!call) { return; }
+        if (msg.type === 'abort') {
+            const rt = p.page?.board.releaseTodo?.id ?? 'its release todo';
+            const text = `Abort the release todo ${rt} of ${p.ref}? Its unsent items are removed and a running item stops after its current prompt; completed work, branches and the release lease stay.`;
+            if (!this.deps.confirm || !await this.deps.confirm(text, 'Abort')) { return; }
+        }
         if (p.quest !== this.deps.windowQuest()) {
             await this.deps.offerWindow(p.quest, `${call.action} of ${p.ref}`);
             return;
@@ -243,7 +268,16 @@ export function liveExplorerInput(ref: string, quest: string): ExplorerInput | {
     return {
         release, product, ...(phases ? { phases } : {}), gateReports: gateReports(release.folder, gates),
         roundReports: rounds, releaseReports, holds, windowQuest: WsPaths.getWorkspaceQuestId() ?? '',
+        placements: livePlacements(release.quest),
     };
+}
+
+/** The owning quest's partner placements (config/partner-placements.<quest>.yaml); none when unreadable. */
+function livePlacements(quest: string): NonNullable<ExplorerInput['placements']> {
+    try {
+        const { readPartnerPlacements } = require('../services/partnerPlacementsLive') as typeof import('../services/partnerPlacementsLive');
+        return readPartnerPlacements(quest);
+    } catch { return []; }
 }
 
 let pages: ReleaseExplorerPages | undefined;
@@ -284,6 +318,8 @@ export function registerReleaseExplorer(context: vscode.ExtensionContext): void 
             await OPEN_IN_MD_BROWSER_TOOL.execute({ filePath: file });
         },
         openTodos: async (ref, quest) => { await vscode.commands.executeCommand('tomAi.showReleaseTodos', { release: ref, quest }); },
+        openReleaseRun: async (lane) => { await vscode.commands.executeCommand('tomAi.editor.promptQueue', { run: lane }); },
+        confirm: async (text, action) => (await vscode.window.showWarningMessage(text, { modal: true }, action)) === action,
         proceedAnyway: (id) => {
             try {
                 const { PromptQueueManager } = require('../managers/promptQueueManager') as typeof import('../managers/promptQueueManager'); // eslint-disable-line @typescript-eslint/naming-convention

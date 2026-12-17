@@ -10,6 +10,10 @@
  *   RED-2 each button posts its action with its data; a change item's row posts `trace`; answers and traces shown
  *   RED-3 a PRM that cannot be read: the header with the error light and the findings, no section from the PRM
  *   RED-4 a release not on this machine: the missing repository named, the sections from the todo files only
+ *   RED-5 the release todo's actions on the board (collab_execution 10_cex4): before it is queued Edit and Queue on a
+ *         release phase todo, no Replan; once queued read-only — Replan, Pause, Resume, Abort release todo, no Queue,
+ *         no Edit; Open release run; partner rows per partner quest with the record's status, *placed* while the
+ *         partner's quest master has not taken it; each button posts its action
  */
 
 import test, { describe } from 'node:test';
@@ -67,7 +71,7 @@ describe('RELEASE EXPLORER page', () => {
         assert.match(text(q(w, '#dependencies')), /dep-check at 2026-12-15T09:00:00Z: 1 finding\(s\)/);
 
         assert.deepEqual(all(w, '#syncPoints li').map(text), ['SHSEC-SHAR-1: equal', 'SHSEC-SHAR-2: conflict']);
-        assert.deepEqual(all(w, '#board th').map(text), ['Quest', 'phase3 group']);
+        assert.deepEqual(all(w, '#board th').map(text), ['Quest', 'phase3 group Queue'], 'not queued yet: Queue (10_cex4)');
         assert.deepEqual(all(w, '#board tr').slice(1).map((r: Win) => text(r.children[0])), ['q', 'core']);
         assert.ok(q(w, '.cell[data-cell="ph3|core"] .member.other'), 'a member of another quest marked');
         assert.equal(q(w, '#board button.proceedAnyway').dataset.id, 'item7');
@@ -122,5 +126,40 @@ describe('RELEASE EXPLORER page', () => {
         assert.deepEqual(all(w, '#header .actions button').map(text), ['Open run', 'Refresh'], 'no PRM, no folder');
         assert.equal(q(w, '#changeSet'), null);
         assert.equal(all(w, '#board .member').length, 2, 'the release todos from the todo files');
+    });
+
+    test('RED-5: the release todo\'s actions and the partner members', () => {
+        const placements = [
+            { member: 'm1', partner: 'webwork', release: 'app@1.5.0', state: 'placed' },
+            { member: 'm1', partner: 'uam', release: 'app@1.5.0', state: 'queued' },
+            { member: 'm1', partner: 'old', release: 'app@1.5.0', state: 'ended' },
+            { member: 'm1', partner: 'other', release: 'app@1.4.0', state: 'queued' },
+        ];
+        const { w, posted } = setup();
+        send(w, { type: 'page', page: buildExplorerPage(input(fullRelease(), { placements })) });
+        const actions = (): string[] => all(w, '.rt-actions button').map(text);
+        assert.deepEqual(actions(), ['Edit', 'Open release run'], 'before it is queued: editable');
+        assert.match(text(q(w, '.rt-actions')), /release todo rel1 group/);
+        assert.deepEqual(all(w, '#board th button.queuePhase').map((b: Win) => b.dataset.id), ['ph3']);
+        assert.deepEqual(all(w, '.partner').map((p: Win) => p.dataset.quest), ['uam', 'webwork'], 'ended and other releases\' placements left out');
+        assert.match(text(q(w, '.partner[data-quest="webwork"]')), /^webwork Own work in-progress placed$/);
+        assert.match(text(q(w, '.partner[data-quest="uam"]')), /^uam Own work in-progress$/, 'taken by the partner: no mark');
+        posted.length = 0;
+        for (const sel of ['button.editTodos', 'button.queuePhase', 'button.openReleaseRun']) { q(w, sel).click(); }
+        assert.deepEqual(posted, [{ type: 'editTodos' }, { type: 'queuePhase', id: 'ph3' }, { type: 'openReleaseRun' }]);
+
+        const running = fullRelease();
+        running.phaseTodos[0].status = 'in-progress';
+        send(w, { type: 'page', page: buildExplorerPage(input(running)) });
+        assert.deepEqual(actions(), ['Replan', 'Pause', 'Resume', 'Abort release todo', 'Open release run'], 'queued: read-only but for Replan');
+        assert.equal(q(w, '#board button.queuePhase'), null);
+        assert.equal(q(w, '.partner'), null, 'no placements: no partner rows');
+        posted.length = 0;
+        for (const sel of ['button.replan', 'button.pause', 'button.resume', 'button.abort']) { q(w, sel).click(); }
+        assert.deepEqual(posted, [{ type: 'replan' }, { type: 'pause' }, { type: 'resume' }, { type: 'abort' }]);
+        const done = fullRelease();
+        done.releaseTodo!.status = 'completed';
+        const page = buildExplorerPage(input(done));
+        assert.deepEqual([page.board.releaseTodo?.editable, page.board.phases[0].queueable], [false, false], 'a completed release todo is neither edited nor queued');
     });
 });

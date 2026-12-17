@@ -31,3 +31,7 @@ tr.item { cursor: pointer; }
 .trace { white-space: pre-wrap; font-family: var(--vscode-editor-font-family); font-size: 11px; background: var(--vscode-textCodeBlock-background); padding: 6px; margin: 4px 0; max-height: 240px; overflow: auto; }
 .answer { margin: 6px 0; font-size: 12px; }
 .answer.bad { color: var(--vscode-errorForeground); }
+/* The release todo's actions and the partner members (10_cex4). */
+.rt-actions { margin: 4px 0 8px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.partner { margin: 3px 0; }
+.chip.state-placed, .chip.state-held, .chip.state-pointer-removed { background: var(--vscode-charts-orange); color: #fff; }

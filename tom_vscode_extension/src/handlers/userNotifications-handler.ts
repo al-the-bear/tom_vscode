@@ -37,7 +37,8 @@
  * waiting for decisions opens in the bottom panel's Quest TODO section (@WS),
  * its quest switched to the todo's — the sidebar's QUEST TODOS keeps its own view. **Continue the queue**
  * (a decision answered whose todo held a queue item) switches that run's
- * auto-send on, in its own window (services/windowRequests.ts).
+ * auto-send on, in its own window (services/windowRequests.ts). A row about a release (its todo's release, or a
+ * release its quest has a release todo of named in its text, `releaseOfRow`) has **Release explorer**.
  */
 
 import { TODO_REVEAL_COMMAND } from '../services/todoReveal';
@@ -50,7 +51,7 @@ import { registerGatedWebviewViewProvider } from './webviewViewGate';
 import { reportException } from './handler_shared.js';
 import { loadWebviewHtml } from '../utils/webviewLoader';
 import { notificationLogFile, readNotificationEvents } from '../services/notificationLog';
-import { USER_DISMISSED_FILE, addDismissed, dismissibleAnsweredIds, openAskCount, readDismissed, userNotificationRows, type UserNotificationRow } from '../utils/userNotifications';
+import { USER_DISMISSED_FILE, addDismissed, dismissibleAnsweredIds, openAskCount, readDismissed, releaseOfRow, userNotificationRows, type RowReleaseLookup, type UserNotificationRow } from '../utils/userNotifications';
 import { userInteractions } from '../services/userInteractions';
 import { SHOW_USER_INTERACTION_COMMAND } from './userInteractionPanel';
 import { sendWindowRequest } from '../services/windowRequests';
@@ -106,6 +107,29 @@ export function currentUserRows(): UserNotificationRow[] {
     if (!log) { return []; }
     const dismissedFile = userDismissedFile();
     return userNotificationRows(readNotificationEvents(log), dismissedFile ? readDismissed(dismissedFile) : new Set());
+}
+
+/** The live lookup of a row's release: the todo files (a quest's release todos read once per post). */
+function liveRowReleaseLookup(): RowReleaseLookup {
+    const cache = new Map<string, string[]>();
+    return {
+        todo: (quest, id) => {
+            const t = findTodoById(quest, id) as unknown as { release?: unknown } | undefined;
+            return t && typeof t.release === 'string' ? { release: t.release } : undefined;
+        },
+        releases: (quest) => {
+            if (!cache.has(quest)) {
+                let list: string[] = [];
+                try {
+                    // eslint-disable-next-line @typescript-eslint/no-require-imports -- the resolver loads on use
+                    const { liveTodoResolver } = require('../services/todoResolverLive') as typeof import('../services/todoResolverLive');
+                    list = liveTodoResolver().liveEntries(quest).filter((t) => t.entry.group_kind === 'release' && typeof t.entry.release === 'string').map((t) => String(t.entry.release));
+                } catch { list = []; }
+                cache.set(quest, list);
+            }
+            return cache.get(quest)!;
+        },
+    };
 }
 
 /**
@@ -259,7 +283,12 @@ class UserNotificationsViewProvider implements vscode.WebviewViewProvider {
             // `frontable`: the windows a row's icon can bring to the front (vscimpb172).
             // `frontWindow`: the window a row's icon brings forward, the live one of its quest after a reload (vscimpb172a).
             const front = entryFrontWindowResolver(thisWindowId());
-            void this.view.webview.postMessage({ type: 'state', rows: rowsWithAnswers(rows, thisWindowId()).map((r) => ({ ...r, frontWindow: front(r.windowId, r.quest) })), open, thisWindow: thisWindowId(), frontable: frontableWindows(), qa: windowQaCounts() });
+            // `release`: the release a row is about, opened in the RELEASE EXPLORER (10_cex4).
+            const releaseOf = liveRowReleaseLookup();
+            void this.view.webview.postMessage({ type: 'state', rows: rowsWithAnswers(rows, thisWindowId()).map((r) => {
+                const release = releaseOfRow(r, releaseOf);
+                return { ...r, frontWindow: front(r.windowId, r.quest), ...(release ? { release } : {}) };
+            }), open, thisWindow: thisWindowId(), frontable: frontableWindows(), qa: windowQaCounts() });
         } catch (error) {
             reportException('userNotifications.post', error);
         }
@@ -304,6 +333,11 @@ class UserNotificationsViewProvider implements vscode.WebviewViewProvider {
             if (msg.type === 'openQa') { await vscode.commands.executeCommand(SHOW_ANSWERS_COMMAND, { tab: msg.tab === 'decisions' || msg.tab === 'answers' || msg.tab === 'suggested' || msg.tab === 'attention' ? msg.tab : 'questions' }); return; }
             if (msg.type === 'dismiss' && typeof msg.id === 'string') { this.dismiss([msg.id]); return; }
             if (msg.type === 'dismissAnswered') { this.dismiss(dismissibleAnsweredIds(currentUserRows())); return; }
+            if (msg.type === 'openReleaseExplorer') {
+                const m = msg as { release?: unknown; quest?: unknown };
+                if (typeof m.release === 'string') { await vscode.commands.executeCommand('tomAi.showReleaseExplorer', { release: m.release, ...(typeof m.quest === 'string' ? { quest: m.quest } : {}) }); }
+                return;
+            }
             if (msg.type === 'openAnswer' && typeof msg.id === 'string') {
                 // An answer (tomAi_answerUser): shown in the Q&A page; the store is the machine's, so any window's answer opens.
                 const row = currentUserRows().find((r) => r.id === msg.id);

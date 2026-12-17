@@ -6,7 +6,7 @@
  * (services/branchStore.ts) and the lease tables RESOURCE LEASES read last (a branch's lease).
  *
  * **BRANCHES' actions:** **Open** the worktree in a new window, **Reveal** it in the file manager, **Diff** it against
- * its line's branch (a diff document), **Remove…** a merged branch (confirmed; `removeBranch` keeps a worktree with
+ * its line's branch (a diff document), **Release explorer** on a release branch (its release's page), **Remove…** a merged branch (confirmed; `removeBranch` keeps a worktree with
  * uncommitted changes or a branch with unmerged commits and says so). **BRANCH LOG** filters by release, repository
  * and kind.
  *
@@ -45,6 +45,8 @@ export interface BranchesDeps {
     remove(b: ListedBranchLike): Promise<{ removed: boolean; reason?: string }>;
     confirm(text: string, action: string): Promise<boolean>;
     showError(text: string): void;
+    /** A release branch's release in the RELEASE EXPLORER. */
+    openExplorer?(release: string): Promise<void>;
 }
 
 /** BRANCHES' logic: the listing read, the actions. */
@@ -60,6 +62,7 @@ export class BranchesView {
 
     async handle(msg: BranchesMessage): Promise<void> {
         if (msg.type === 'ready' || msg.type === 'refresh') { await this.refresh(); return; }
+        if (msg.type === 'openExplorer') { if (msg.release) { await this.deps.openExplorer?.(msg.release); } return; }
         const b = this.branches.find((x) => x.repository === msg.repository && x.branch === msg.branch);
         if (!b) { if (msg.repository) { this.deps.showError(`${msg.branch} of ${msg.repository} is no longer registered: refresh.`); } return; }
         try {
@@ -179,6 +182,7 @@ class BranchesProvider extends CollabWebviewProvider {
         },
         confirm: async (text, action) => (await vscode.window.showWarningMessage(text, { modal: true }, action)) === action,
         showError: (text) => { void vscode.window.showWarningMessage(text); },
+        openExplorer: async (release) => { await vscode.commands.executeCommand('tomAi.showReleaseExplorer', release); },
     });
 
     protected handle(msg: BranchesMessage): Promise<void> { return this.logic.handle(msg); }

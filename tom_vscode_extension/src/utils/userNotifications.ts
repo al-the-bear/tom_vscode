@@ -59,6 +59,38 @@ export interface UserNotificationRow {
     continueQueue?: { windowId: string; run: string; itemId?: string };
     /** An open checkpoint of the queue (a `wait-user` control item): the window and item Continue lets go on. */
     continueCheckpoint?: { windowId: string; itemId: string };
+    /** The release the row is about (its RELEASE EXPLORER link; {@link releaseOfRow}). */
+    release?: { release: string; quest: string };
+}
+
+/** A release as rows name it: `<product>@<major>.<minor>.<patch>`. */
+const RELEASE_IN_TEXT = /\b([a-z][a-z0-9_]*@\d+\.\d+\.\d+)\b/g;
+
+/** How {@link releaseOfRow} looks a todo and a quest's releases up. */
+export interface RowReleaseLookup {
+    /** A todo's release keys (a release todo's, a release phase todo's, any todo's `release`). */
+    todo(quest: string, id: string): { release?: string } | undefined;
+    /** The releases `quest` has a release todo of. */
+    releases(quest: string): readonly string[];
+}
+
+/**
+ * The release a row is about (collab_execution 10_cex4): its todo's `release` (a release todo, a release phase todo,
+ * a todo carrying the key), else a release named in its title or details that its quest has a release todo of.
+ */
+export function releaseOfRow(row: Pick<UserNotificationRow, 'todo' | 'quest' | 'title' | 'details'>, lookup: RowReleaseLookup): { release: string; quest: string } | undefined {
+    if (row.todo) {
+        const t = lookup.todo(row.todo.quest, row.todo.id);
+        if (t?.release) { return { release: t.release, quest: row.todo.quest }; }
+    }
+    if (!row.quest) { return undefined; }
+    const known = lookup.releases(row.quest);
+    for (const text of [row.title, ...row.details]) {
+        for (const m of String(text).matchAll(RELEASE_IN_TEXT)) {
+            if (known.includes(m[1])) { return { release: m[1], quest: row.quest }; }
+        }
+    }
+    return undefined;
 }
 
 /** How close a `userTodo` event and the todo event of the same change are (one write, two events). */

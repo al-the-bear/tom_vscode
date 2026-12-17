@@ -156,7 +156,7 @@ describe('an entry\'s icon brings its window to the front', () => {
         const nt = read('src', 'handlers', 'notifications-handler.ts');
         assert.match(nt, /windowId: g\.members\[g\.members\.length - 1\]\.windowId,/);
         assert.match(nt, /frontWindow: front\(g\.members\[g\.members\.length - 1\]\.windowId, g\.members\[g\.members\.length - 1\]\.quest\),/);
-        assert.match(un, /rowsWithAnswers\(rows, thisWindowId\(\)\)\.map\(\(r\) => \(\{ \.\.\.r, frontWindow: front\(r\.windowId, r\.quest\) \}\)\)/);
+        assert.match(un, /rowsWithAnswers\(rows, thisWindowId\(\)\)\.map\(\(r\) => \{[\s\S]{0,120}return \{ \.\.\.r, frontWindow: front\(r\.windowId, r\.quest\),/);
         assert.match(nt, /thisWindow: me,\s*frontable: frontableWindows\(\),/);
         const ro = read('src', 'handlers', 'runsOverview-handler.ts');
         assert.match(ro, /canFront: frontable\.has\(w\.windowId\)/);
