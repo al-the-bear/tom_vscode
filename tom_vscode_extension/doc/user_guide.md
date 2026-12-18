@@ -923,6 +923,7 @@ The **@TOM TODO** sidebar (its own Activity Bar icon; `@T: Focus @TOM TODO`) hol
 - **INCOMING ISSUES** lists the open reports of the quest's incoming repositories not yet taken in:
   - **Accept** creates the issue item and files its candidate in the owning product's candidates group;
   - **Reject** comments your reason and closes the report;
+  - **Forward to quest…** sends a report that arrived in the wrong quest to the quest it belongs in (picked among the others): `issuekit :forward` labels it `tom-quest:<quest>` and comments it, so it leaves this list and appears in that quest's INCOMING ISSUES — marked *forwarded here*, also when that quest does not take the report's repository in — where Accept takes it into that quest;
   - **Analyse and decide** queues the quest's issue-evaluation process (category `issue-acceptance`) into its `planning` run, on an evaluation todo filed for the report, with the run parameter `issue-input` = `report`; several such processes are offered in a picker each time, and without one the button is disabled;
   - **Start emergency release**.
 - **ACCEPTED ISSUES** lists the quest's issue items:

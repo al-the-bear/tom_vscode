@@ -18,6 +18,15 @@ export const ISSUE_LIFECYCLE = ['new', 'analyzed', 'assigned', 'testing', 'verif
 export const ISSUE_SIDE_STATUSES = ['blocked', 'duplicate', 'wontfix'] as const;
 export const ISSUE_STATUSES: readonly string[] = [...ISSUE_LIFECYCLE, ...ISSUE_SIDE_STATUSES];
 
+/** The label that forwards a report to a quest (`issuekit :forward`, 11_cex10): `tom-quest:<quest>`. */
+export const TOM_QUEST_LABEL_PREFIX = 'tom-quest:';
+
+/** The quest a report was forwarded to, from its labels; undefined when none. */
+export function forwardedQuestOf(labels: readonly string[]): string | undefined {
+    const l = labels.find((x) => x.startsWith(TOM_QUEST_LABEL_PREFIX));
+    return l ? l.slice(TOM_QUEST_LABEL_PREFIX.length) : undefined;
+}
+
 /** The label a reporter's confirmation waits under (11_cex2); INCOMING shows it. */
 export const AWAITING_CONFIRMATION_LABEL = 'awaiting-confirmation';
 
@@ -234,22 +243,27 @@ export interface IncomingRow {
     /** The panel's status: the first configured status among its labels, else `open`. */
     status: string;
     awaitingConfirmation: boolean;
+    /** Forwarded to this quest from another (`tom-quest:<quest>`). */
+    forwarded?: boolean;
     labels: string[];
     updatedAt?: string;
 }
 
 /**
  * The reports of `repo` INCOMING lists — open, carrying neither a `tom-issue:<id>` nor the `tom-rejected` label (as
- * `issuekit :incoming`) — with the panel's status (`statuses`: the configured ones, `open` / `closed` aside).
+ * `issuekit :incoming`) — with the panel's status (`statuses`: the configured ones, `open` / `closed` aside). With
+ * `quest`, a report forwarded to another quest (`tom-quest:<other>`) is left out and one forwarded to `quest` marked.
  */
-export function incomingRows(repo: string, reports: readonly IncomingReportInput[], statuses: readonly string[]): IncomingRow[] {
+export function incomingRows(repo: string, reports: readonly IncomingReportInput[], statuses: readonly string[], quest?: string): IncomingRow[] {
     const labelStatuses = statuses.filter((s) => s !== 'open' && s !== 'closed');
     return reports
         .filter((r) => r.state !== 'closed' && !r.labels.some((l) => l.startsWith('tom-issue:') || l === 'tom-rejected'))
+        .filter((r) => { const to = forwardedQuestOf(r.labels); return !quest || !to || to === quest; })
         .map((r) => ({
             repo, number: r.number, title: r.title, author: r.author?.name ?? '', ...(r.url ? { url: r.url } : {}),
             status: labelStatuses.find((s) => r.labels.includes(s)) ?? 'open',
             awaitingConfirmation: r.labels.includes(AWAITING_CONFIRMATION_LABEL),
+            ...(quest && forwardedQuestOf(r.labels) === quest ? { forwarded: true } : {}),
             labels: [...r.labels],
             ...(r.updatedAt ? { updatedAt: r.updatedAt } : {}),
         }));

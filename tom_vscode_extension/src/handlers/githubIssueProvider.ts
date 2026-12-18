@@ -25,6 +25,7 @@ import {
     getAccountLogin,
     isForkRepo,
     listIssues as ghListIssues,
+    searchIssues as ghSearchIssues,
     getIssue as ghGetIssue,
     createIssue as ghCreateIssue,
     addComment as ghAddComment,
@@ -77,6 +78,10 @@ export class GitHubIssueProvider implements IssueProvider {
         return issues
             .filter((i: any) => !i.pull_request)
             .map(i => this._mapIssue(i));
+    }
+
+    async searchIssues(query: string): Promise<Array<{ repoId: string; issue: IssueItem }>> {
+        return (await ghSearchIssues(query)).map((i) => ({ repoId: i.repository, issue: this._mapIssue(i) }));
     }
 
     async getIssue(repoId: string, issueNumber: number): Promise<IssueItem> {

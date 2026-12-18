@@ -16,6 +16,7 @@
  *   IV-5 the engine: the multi-select filter (empty facets pass, any of a row's values), the search on every word, the
  *        facet values with counts in order; batched loading (at most N at a time, each batch heard, cached within its
  *        time, a failure greyed and kept, the others going on; clear loads again)
+ *   IV-7 a forwarded report (`tom-quest:<quest>`): left out of every other quest's INCOMING, marked in its own
  *   IV-6 the Status Page's Issue flow section: the quests' repositories, the refused claims, the unowned ones or a note
  *        that they were not looked for, the global test repository; the three actions
  */
@@ -27,7 +28,7 @@ import * as path from 'path';
 import { parse as parseYaml } from 'yaml';
 
 import { githubRepoOf, incomingRepositories, issueIntakeOf, unownedRepositories } from '../issueIntake';
-import { aggregateRows, firstJsonArray, incomingRows, issueFileInfo, issueRows, verificationGroups, ISSUE_LIFECYCLE } from '../issueItems';
+import { aggregateRows, firstJsonArray, forwardedQuestOf, incomingRows, issueFileInfo, issueRows, verificationGroups, ISSUE_LIFECYCLE } from '../issueItems';
 import { BatchedLoader, facetValues, matchesFilter, matchesSearch } from '../issueViewEngine';
 import { issueFlowSectionHtml } from '../issueFlowSection';
 
@@ -115,6 +116,19 @@ describe('the issue views (11_cex1)', () => {
         ], ['open', 'in_triage', 'assigned', 'closed']);
         assert.deepEqual(rows.map((r) => [r.number, r.status, r.awaitingConfirmation, r.author]), [[1, 'in_triage', true, 'rep'], [5, 'open', false, '']]);
         assert.equal(rows[0].repo, 'o/app');
+    });
+
+    test('IV-7: forwarded reports', () => {
+        const reports = [
+            { number: 1, title: 'here', state: 'open', labels: ['tom-quest:qf'] },
+            { number: 2, title: 'away', state: 'open', labels: ['tom-quest:other'] },
+            { number: 3, title: 'plain', state: 'open', labels: [] },
+        ];
+        const rows = incomingRows('o/app', reports, ['open', 'closed'], 'qf');
+        assert.deepEqual(rows.map((r) => [r.number, r.forwarded ?? false]), [[1, true], [3, false]], 'the one forwarded away left out, the one forwarded here marked');
+        assert.deepEqual(incomingRows('o/app', reports, ['open', 'closed']).map((r) => r.number), [1, 2, 3], 'without a quest nothing is filtered');
+        assert.equal(forwardedQuestOf(['bug', 'tom-quest:qf']), 'qf');
+        assert.equal(forwardedQuestOf(['bug']), undefined);
     });
 
     test('IV-5: the engine', async () => {

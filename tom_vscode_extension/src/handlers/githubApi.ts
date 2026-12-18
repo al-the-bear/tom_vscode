@@ -160,6 +160,21 @@ export async function listIssues(
     );
 }
 
+/**
+ * Search issues (GitHub's search syntax, e.g. `is:issue is:open label:"tom-quest:q" user:o`): the matching issues of
+ * every repository with their repository, `<owner>/<repo>` (from `repository_url`), up to 100.
+ */
+export async function searchIssues(query: string): Promise<Array<GitHubIssue & { repository: string }>> {
+    // eslint-disable-next-line @typescript-eslint/naming-convention -- GitHub's JSON keys
+    const answer = await apiRequest<{ items: Array<GitHubIssue & { repository_url?: string; pull_request?: unknown }> }>(
+        'GET',
+        `/search/issues?q=${encodeURIComponent(query)}&per_page=100`,
+    );
+    return (answer.items ?? [])
+        .filter((i) => !i.pull_request)
+        .map((i) => ({ ...i, repository: String(i.repository_url ?? '').replace(/^.*\/repos\//, '') }));
+}
+
 /** Get a single issue */
 export async function getIssue(
     owner: string,

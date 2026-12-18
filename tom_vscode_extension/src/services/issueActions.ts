@@ -10,7 +10,7 @@
  *   A repository holding several products' projects asks which product owns it. {@link rejectReport} —
  *   `issuekit :reject --reason`. {@link analyseReport} — the quest's issue-evaluation process (category
  *   `issue-acceptance`, input `issue`) queued into the quest's `planning` run on an evaluation todo, the run parameter
- *   `issue-input` = `report`.
+ *   `issue-input` = `report`; {@link forwardReport} — `issuekit :forward` to the quest it belongs in.
  * - **ACCEPTED:** {@link issueMoves} / {@link moveIssue} — the issue flow's transitions the user may make, each its
  *   issuekit command; {@link newIssue} — `issuekit :new` and its candidate; {@link startEmergencyRelease} — accepts
  *   when needed, starts an emergency release of the owning product with the candidate in its change set (yours alone:
@@ -347,6 +347,30 @@ export async function rejectReport(ports: IssueActionPorts, input: { report: str
     if (!str(input.reason)) { return refuse('missingReason', 'A rejection needs its reason: it is commented on the report.'); }
     const run = await runIssuekit(ports, [':reject', input.report.trim(), '--reason', input.reason.trim()]);
     return isRefusal(run) ? run : { ok: true, report: input.report.trim() };
+}
+
+/**
+ * Forward a report to another quest (it arrived in the wrong one; the design issue_evaluation, IP-11, IP-15):
+ * `issuekit :forward` labels it `tom-quest:<to>` and comments it, so it leaves this quest's INCOMING and appears in
+ * `to`'s. Without `to` the user picks the quest among the others; `analysis` (a Markdown file) is attached.
+ */
+export async function forwardReport(
+    ports: IssueActionPorts,
+    input: { quest: string; report: string; to?: string; analysis?: string },
+): Promise<{ ok: true; report: string; to: string; already: boolean } | Refusal> {
+    if (!parseReportRef(input.report)) { return refuse('invalidReport', `Name the report as <owner>/<repo>#<number>: "${input.report}".`); }
+    const others = ports.candidates.quests().filter((q) => q !== input.quest).sort();
+    let to = input.to;
+    if (to !== undefined && !ports.candidates.quests().includes(to)) { return refuse('unknownQuest', `There is no quest "${to}".`); }
+    if (to === input.quest) { return refuse('sameQuest', `${input.report} is in quest ${input.quest} already.`); }
+    if (to === undefined) {
+        if (!ports.ask) { return refuse('questNeeded', `Name the quest the report goes to (${others.join(', ') || 'there is no other quest'}).`); }
+        to = await ports.ask.pick(others.map((q) => ({ label: q, value: q })), `The quest ${input.report} is forwarded to`);
+        if (!to) { return refuse('cancelled', 'No quest was picked: nothing was forwarded.'); }
+    }
+    const run = await runIssuekit(ports, [':forward', input.report.trim(), '--quest', to, ...(input.analysis ? ['--analysis', input.analysis] : [])]);
+    if (isRefusal(run)) { return run; }
+    return { ok: true, report: input.report.trim(), to, already: /forwarded to quest \S+ already/.test(run.output) };
 }
 
 /** Whether Analyse and decide can run: the quest has an issue-evaluation process. */

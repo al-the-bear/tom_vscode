@@ -35,6 +35,16 @@ export function liveIssueViewsPorts(): IssueViewsPorts {
                 number: i.number, title: i.title, state: i.state, labels: i.labels, url: i.url, author: { name: i.author?.name }, updatedAt: i.updatedAt,
             }));
         },
+        forwardedReports: async (quest, owners) => {
+            const { getIssueProvider } = require('../services/issueProvider') as typeof import('../services/issueProvider');
+            const provider = getIssueProvider('github');
+            if (!provider?.searchIssues) { throw new Error('no GitHub issue search'); }
+            const query = `is:issue is:open label:"tom-quest:${quest}" ${owners.map((o) => `user:${o}`).join(' ')}`;
+            return (await provider.searchIssues(query)).map(({ repoId, issue: i }) => ({
+                repo: repoId,
+                report: { number: i.number, title: i.title, state: i.state, labels: i.labels, url: i.url, author: { name: i.author?.name }, updatedAt: i.updatedAt },
+            }));
+        },
         statuses: () => {
             const cfg = require('../services/issuePanelConfig') as typeof import('../services/issuePanelConfig');
             return cfg.loadPanelConfig('issues').statuses;

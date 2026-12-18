@@ -131,6 +131,15 @@ export function issueWorld(): IssueWorld {
                 return { ok: true, output: `Created issue ${id}: ${first}` };
             }
             if (cmd === ':reject') { return { ok: true, output: `Rejected ${first}` }; }
+            if (cmd === ':forward') {
+                if (w.issues.some((r) => r.report && `${r.report.repo}#${r.report.number}` === first)) { return { ok: false, output: `${first} was accepted already` }; }
+                const to = opt(args, '--quest')!;
+                const labels = (w.labels[first] ??= []);
+                if (labels.includes(`tom-quest:${to}`)) { return { ok: true, output: `${first} was forwarded to quest ${to} already` }; }
+                w.labels[first] = [...labels.filter((l) => !l.startsWith('tom-quest:')), `tom-quest:${to}`];
+                w.comments.push({ report: first, body: `Forwarded to quest ${to} for its evaluation.` });
+                return { ok: true, output: `Forwarded ${first} to quest ${to}` };
+            }
             const row = w.issues.find((r) => r.id === first);
             if (!row) { return { ok: false, output: `Unknown issue ${first}` }; }
             if (cmd === ':move-issue') {

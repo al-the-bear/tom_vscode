@@ -14,6 +14,9 @@
  *   IVH-5 the three view ids are stable: ISSUE_VIEW_IDS, package.json's @TOM TODO views, the registration
  *   IVH-6 the @WS panels: several repositories in one message, loaded in batches with a cache (Refresh clears it); a
  *         repository that cannot be read is greyed (`reposGreyed`) and the others are posted
+ *   IVH-7 INCOMING with forwarded reports: a report forwarded to another quest leaves its quest; one forwarded here
+ *         from a repository the quest does not take in is found by the search (owners of the known repositories)
+ *         and listed once, marked; one in an unknown repository is not; a failed search is greyed
  */
 
 import test, { describe } from 'node:test';
@@ -168,5 +171,34 @@ describe('the issue views\' host (11_cex1)', () => {
         const main = fs.readFileSync(path.join(EXT, 'media', 'issuesPanel', 'main.js'), 'utf8');
         assert.match(main, /type: 'loadIssues', repoIds: ids/);
         assert.match(main, /case 'reposGreyed':/);
+    });
+
+    test('IVH-7: INCOMING with forwarded reports', async () => {
+        const searched: Array<[string, string[]]> = [];
+        const p = ports({
+            openReports: async (repo) => [
+                { number: 1, title: `stays in ${repo}`, state: 'open', labels: [] },
+                { number: 2, title: 'forwarded away', state: 'open', labels: ['tom-quest:other'] },
+                { number: 3, title: 'forwarded here, own repo', state: 'open', labels: ['tom-quest:qf'] },
+            ],
+            forwardedReports: async (quest, owners) => {
+                searched.push([quest, [...owners]]);
+                return [
+                    { repo: 'al-the-bear/stray', report: { number: 7, title: 'from stray', state: 'open', labels: ['tom-quest:qf'] } },
+                    { repo: 'al-the-bear/qf_app', report: { number: 3, title: 'forwarded here, own repo', state: 'open', labels: ['tom-quest:qf'] } },
+                    { repo: 'someone/else', report: { number: 9, title: 'not a known repository', state: 'open', labels: ['tom-quest:qf'] } },
+                ];
+            },
+        });
+        const s = await incomingState(p, 'qf', new BatchedLoader({ load: (r) => p.openReports(r) }));
+        assert.deepEqual(searched, [['qf', ['al-the-bear']]], 'searched in the known repositories\' owners');
+        const titles = s.rows.map((r) => `${r.repo}#${r.number}${r.forwarded ? ' (forwarded)' : ''}`);
+        assert.ok(!titles.some((t) => t.endsWith('#2')), 'the report forwarded away is not listed');
+        assert.ok(titles.includes('al-the-bear/stray#7 (forwarded)'), 'forwarded here from a repository qf does not take in');
+        assert.equal(titles.filter((t) => t === 'al-the-bear/qf_app#3 (forwarded)').length, 1, 'listed once');
+        assert.ok(!titles.some((t) => t.startsWith('someone/else')), 'an unknown repository is not listed');
+        const failing = ports({ forwardedReports: async () => { throw new Error('rate limited'); } });
+        const f = await incomingState(failing, 'qf', new BatchedLoader({ load: (r) => failing.openReports(r) }));
+        assert.ok(f.greyed.some((g) => g.key === 'forwarded reports' && g.error === 'rate limited'));
     });
 });

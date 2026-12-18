@@ -15,6 +15,7 @@
  *         emergency release (disabled without a release start); ACCEPTED's status menu, New issue, Open in release
  *         planning, Confirmed / Not fixed on an issue awaiting the reporter, none on an archived one; VERIFICATION's
  *         Verify and its result line; a button's answer in the note
+ *   IVD-6 INCOMING's Forward to quest… posts forward with the report; a report forwarded here is marked
  */
 
 import test, { describe } from 'node:test';
@@ -215,5 +216,18 @@ describe('the issue views\' webview (11_cex1)', () => {
         ver.doc.querySelector('button[data-btn="verify"]').click();
         assert.deepEqual(ver.posted[ver.posted.length - 1], { type: 'verify', id: 'QF-alqaab' });
         assert.equal(ver.doc.querySelector('.result[data-result="QF-alqaab"]').textContent, 'QF-alqaab: testing → verifying');
+    });
+
+    test('IVD-6: Forward to quest… and a report forwarded here', (t) => {
+        const p = page(t, 'incoming');
+        p.send({ quest: 'qf', repos: ['o/app'], rows: [
+            { repo: 'o/app', number: 4, title: 'Belongs elsewhere', author: 'ann', url: 'https://github.com/o/app/issues/4', status: 'open', awaitingConfirmation: false, labels: [] },
+            { repo: 'o/other', number: 9, title: 'Sent to us', author: 'bob', url: 'https://github.com/o/other/issues/9', status: 'open', awaitingConfirmation: false, forwarded: true, labels: ['tom-quest:qf'] },
+        ] });
+        const rows = [...p.doc.querySelectorAll('.ie-list .ie-row')];
+        rows[0].querySelector('button[data-btn="forward"]').click();
+        assert.deepEqual(p.posted[p.posted.length - 1], { type: 'forward', repo: 'o/app', title: 'Belongs elsewhere', url: 'https://github.com/o/app/issues/4', number: 4 });
+        assert.equal(rows[0].querySelector('.chip.forwarded'), null);
+        assert.match(rows[1].querySelector('.chip.forwarded').textContent, /forwarded here/);
     });
 });

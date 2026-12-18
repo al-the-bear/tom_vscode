@@ -4,6 +4,7 @@
  *
  *   IB-1 Accept asks the category and, for F, the root cause; a cancelled question changes nothing
  *   IB-2 Reject asks the reason; Analyse and decide queues the process; the emergency from INCOMING
+ *   IB-4 Forward to quest…: the target quest picked, the report forwarded; cancelled: nothing
  *   IB-3 the status menu asks the fix and the duplicated issue; New issue asks title, text and proposal; Open in release
  *        planning; Verify answers its result line; Confirmed and Not fixed
  */
@@ -91,5 +92,17 @@ describe('the issue buttons (11_cex2)', () => {
         assert.match(c.text, /waits for no reporter's confirmation/);
         assert.equal((await runIssueButton(deps(w), 'uam', { type: 'confirmation', id, answer: 'notFixed' })).ok, false, 'no quote: cancelled');
         assert.match((await runIssueButton(deps(w), 'uam', { type: 'nothing' })).text, /Unknown button/);
+    });
+
+    test('IB-4: Forward to quest…', async () => {
+        const w = issueWorld();
+        w.picks.push('core');
+        const r = await runIssueButton(deps(w), 'uam', { type: 'forward', repo: 'o/uam', number: 18 });
+        assert.deepEqual(r, { ok: true, text: "o/uam#18 forwarded to quest core: it leaves this list and shows in core's INCOMING ISSUES." });
+        assert.deepEqual(w.calls[0], [':forward', 'o/uam#18', '--quest', 'core']);
+        const c = await runIssueButton(deps(w), 'uam', { type: 'forward', repo: 'o/uam', number: 17 });
+        assert.equal(c.ok, false);
+        assert.equal(w.calls.length, 1, 'a cancelled pick forwards nothing');
+        assert.equal(isIssueButton('forward'), true);
     });
 });

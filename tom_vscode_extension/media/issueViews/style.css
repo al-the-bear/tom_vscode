@@ -22,3 +22,4 @@ body { padding: 4px 6px; color: var(--vscode-foreground); }
 .result { margin-left: 12px; }
 .note.result.ok { color: var(--vscode-testing-iconPassed, #73c991); opacity: 1; }
 .note.result.refused { color: var(--vscode-errorForeground, #f14c4c); opacity: 1; }
+.chip.forwarded { background: var(--vscode-inputValidation-infoBackground, #063b49); }

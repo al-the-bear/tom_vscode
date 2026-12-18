@@ -108,6 +108,12 @@ export interface IssueProvider {
      */
     toggleLabel(repoId: string, issueNumber: number, label: string): Promise<IssueItem>;
 
+    /**
+     * Search issues across repositories in the provider's query syntax (GitHub: `is:issue label:"x" user:o`); each with
+     * its repository id. Optional: a provider without search leaves it out.
+     */
+    searchIssues?(query: string): Promise<Array<{ repoId: string; issue: IssueItem }>>;
+
     // ---- Optional Attachment Support ----
 
     /** Whether this provider supports file attachments. */

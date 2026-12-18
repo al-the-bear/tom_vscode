@@ -34,6 +34,11 @@ export interface IssueViewsPorts {
     repositories(): Promise<IntakeRepository[]>;
     /** The open reports of a GitHub repository (the issue provider). Throws when it cannot be read. */
     openReports(repo: string): Promise<IncomingReportInput[]>;
+    /**
+     * The open reports forwarded to `quest` (label `tom-quest:<quest>`) in the repositories of the GitHub accounts
+     * `owners` (a GitHub search); absent: none are looked for. Throws when the search cannot run.
+     */
+    forwardedReports?(quest: string, owners: readonly string[]): Promise<Array<{ repo: string; report: IncomingReportInput }>>;
     /** The issue panel's configured statuses. */
     statuses(): string[];
     /** Run issuekit with `args` in the workspace root; `missing` when the build-tool lookup finds none. */
@@ -113,9 +118,27 @@ export async function incomingState(ports: IssueViewsPorts, quest: string, loade
     const repos = intake.byQuest[quest] ?? [];
     const statuses = ports.statuses();
     const refused = intake.claimedTwice.filter((c) => c.quests.includes(quest)).map((c) => c.repo);
-    const toRows = (values: Array<{ key: string; value: IncomingReportInput[] }>): IncomingRow[] => values.flatMap((v) => incomingRows(v.key, v.value, statuses));
+    const toRows = (values: Array<{ key: string; value: IncomingReportInput[] }>): IncomingRow[] => values.flatMap((v) => incomingRows(v.key, v.value, statuses, quest));
     const result = await loader.loadAll(repos, onPart ? (part) => onPart(toRows(part.values), part.greyed) : undefined);
-    return { quest, repos, rows: toRows(result.values), greyed: result.greyed, refused, statuses };
+    const rows = toRows(result.values);
+    const greyed = [...result.greyed];
+    // Forwarded here (`issuekit :forward`) from repositories this quest does not take in.
+    if (ports.forwardedReports) {
+        const known = new Set((await ports.repositories()).map((r) => githubRepoOf(r.url)).filter((r): r is string => !!r));
+        const owners = [...new Set([...known].map((r) => r.split('/')[0]))].sort();
+        try {
+            const found = owners.length ? await ports.forwardedReports(quest, owners) : [];
+            const seen = new Set(rows.map((r) => `${r.repo}#${r.number}`));
+            for (const f of found) {
+                if (repos.includes(f.repo) || !known.has(f.repo) || seen.has(`${f.repo}#${f.report.number}`)) { continue; }
+                rows.push(...incomingRows(f.repo, [f.report], statuses, quest));
+                seen.add(`${f.repo}#${f.report.number}`);
+            }
+        } catch (e) {
+            greyed.push({ key: 'forwarded reports', error: (e as Error).message });
+        }
+    }
+    return { quest, repos, rows, greyed, refused, statuses };
 }
 
 /** ACCEPTED ISSUES of a quest. */

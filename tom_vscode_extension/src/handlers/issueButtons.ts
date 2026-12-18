@@ -8,7 +8,7 @@
  */
 
 import {
-    acceptReport, analyseIssue, analyseReport, moveIssue, newIssue, openInReleasePlanning, recordConfirmation, rejectReport, startEmergencyRelease,
+    acceptReport, analyseIssue, analyseReport, forwardReport, moveIssue, newIssue, openInReleasePlanning, recordConfirmation, rejectReport, startEmergencyRelease,
     verifyIssue, ROOT_CAUSES, type CandidateProposal, type IssueActionPorts,
 } from '../services/issueActions';
 
@@ -31,7 +31,7 @@ export interface IssueButtonDeps {
 }
 
 /** The button types a page posts. */
-export const ISSUE_BUTTONS = ['accept', 'reject', 'analyse', 'emergency', 'move', 'newIssue', 'planning', 'verify', 'confirmation'] as const;
+export const ISSUE_BUTTONS = ['accept', 'reject', 'forward', 'analyse', 'emergency', 'move', 'newIssue', 'planning', 'verify', 'confirmation'] as const;
 
 export function isIssueButton(type: unknown): boolean {
     return (ISSUE_BUTTONS as readonly unknown[]).includes(type);
@@ -75,6 +75,10 @@ export async function runIssueButton(deps: IssueButtonDeps, quest: string, msg: 
             if (!reason?.trim()) { return cancelled; }
             const r = await rejectReport(ports, { report, reason });
             return said(r, `${report} rejected and closed.`);
+        }
+        case 'forward': {
+            const r = await forwardReport(ports, { quest, report });
+            return said(r, r.ok ? (r.already ? `${report} was forwarded to quest ${r.to} already.` : `${report} forwarded to quest ${r.to}: it leaves this list and shows in ${r.to}'s INCOMING ISSUES.`) : '');
         }
         case 'analyse': {
             if (msg.id) {

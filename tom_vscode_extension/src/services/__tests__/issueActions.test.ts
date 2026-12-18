@@ -25,13 +25,15 @@
  *   IA-16 reviseIssueCandidate: category and root cause revised in the candidate's data; a missing candidate filed and
  *         linked; another product moves the item, withdraws the old candidate and files one there; withdraw; a taken
  *         candidate (a change item) and wrong proposals refused, nothing changed
+ *   IA-17 forwardReport: `issuekit :forward` to the quest named or picked (the other quests offered); again changes
+ *         nothing; an unknown quest, the same quest, nobody to ask, a cancelled pick and an accepted report refused
  */
 
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-    acceptReport, analyseIssue, analyseReport, reviseIssueCandidate, callOffEmergency, canAnalyse, changeItemNumber, closingSteps, confirmationTodoOf, issueIdFromOutput,
+    acceptReport, analyseIssue, analyseReport, forwardReport, reviseIssueCandidate, callOffEmergency, canAnalyse, changeItemNumber, closingSteps, confirmationTodoOf, issueIdFromOutput,
     issueMoves, moveArgs, moveIssue, newIssue, onConfirmationDue, openInReleasePlanning, recordConfirmation, rejectReport,
     startEmergencyRelease, verifyIssue,
 } from '../issueActions';
@@ -471,5 +473,34 @@ describe('the issue buttons (11_cex2)', () => {
         assert.match((taken as { error: string }).error, /change item tom_uam@1\.0\.1#CI-5/);
         assert.equal(JSON.stringify(dataOf(filed.candidate!)), before);
         assert.equal(codeOf(await reviseIssueCandidate(w.ports, { quest: 'uam', issue: 'UAM-nothing', category: 'D' })), 'unknownIssue');
+    });
+
+    test('IA-17: forwardReport', async () => {
+        const w = issueWorld();
+        assert.deepEqual(await forwardReport(w.ports, { quest: 'uam', report: 'o/uam#18', to: 'core' }), { ok: true, report: 'o/uam#18', to: 'core', already: false });
+        assert.deepEqual(w.calls[0], [':forward', 'o/uam#18', '--quest', 'core']);
+        assert.deepEqual(w.labels['o/uam#18'], ['tom-quest:core']);
+        assert.match(w.comments[w.comments.length - 1].body, /Forwarded to quest core/);
+        assert.equal((await forwardReport(w.ports, { quest: 'uam', report: 'o/uam#18', to: 'core' }) as { already: boolean }).already, true);
+        // Picked among the other quests; the analysis passed on.
+        w.picks.push('web');
+        const picked = await forwardReport(w.ports, { quest: 'uam', report: 'o/uam#18', analysis: '/ws/analysis.md' });
+        assert.ok(picked.ok);
+        assert.equal(picked.to, 'web');
+        assert.match(w.asked[w.asked.length - 1], /forwarded to \[core \| web\]/, 'this quest is not offered');
+        assert.deepEqual(w.calls[w.calls.length - 1], [':forward', 'o/uam#18', '--quest', 'web', '--analysis', '/ws/analysis.md']);
+        assert.deepEqual(w.labels['o/uam#18'], ['tom-quest:web'], 'the label replaced');
+        // Refused.
+        const calls = w.calls.length;
+        assert.equal(codeOf(await forwardReport(w.ports, { quest: 'uam', report: 'o/uam#18', to: 'nowhere' })), 'unknownQuest');
+        assert.equal(codeOf(await forwardReport(w.ports, { quest: 'uam', report: 'o/uam#18', to: 'uam' })), 'sameQuest');
+        assert.equal(codeOf(await forwardReport(w.ports, { quest: 'uam', report: 'uam 18', to: 'core' })), 'invalidReport');
+        assert.equal(codeOf(await forwardReport(w.ports, { quest: 'uam', report: 'o/uam#18' })), 'cancelled', 'no pick');
+        assert.equal(w.calls.length, calls);
+        const a = await acceptReport(w.ports, { quest: 'uam', report: 'o/uam#17' });
+        assert.ok(a.ok);
+        assert.equal(codeOf(await forwardReport(w.ports, { quest: 'uam', report: 'o/uam#17', to: 'core' })), 'issuekit', 'issuekit refuses an accepted report');
+        delete w.ports.ask;
+        assert.equal(codeOf(await forwardReport(w.ports, { quest: 'uam', report: 'o/uam#18' })), 'questNeeded');
     });
 });

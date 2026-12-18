@@ -9,7 +9,7 @@
  *                 archive too; a click on the id opens the item in its issue file.
  *   verification  ISSUE VERIFICATION — per issue its tests with their states as issuekit reports them; facets issue
  *                 status and test state.
- * Posts: ready, refresh, archived {on}, openExternal {url}, openItem {file, id}; the buttons (11_cex2): accept, reject,
+ * Posts: ready, refresh, archived {on}, openExternal {url}, openItem {file, id}; the buttons (11_cex2): accept, reject, forward,
  * analyse, emergency {repo, number, title, url} on a report; move {id, to} (the status menu), analyse, emergency, planning,
  * confirmation {id, answer: confirmed | notFixed} on an issue; newIssue; verify {id}. A `result` message {ok, text} shows
  * as the note's last line.
@@ -54,10 +54,12 @@
                     + '<span class="title">' + esc(r.title) + '</span>'
                     + '<span class="chip">' + esc(r.status) + '</span>'
                     + (r.awaitingConfirmation ? '<span class="chip awaiting" title="The reporter is asked to confirm">awaiting-confirmation</span>' : '')
+                    + (r.forwarded ? '<span class="chip forwarded" title="Forwarded to this quest from another">forwarded here</span>' : '')
                     + '<span class="meta">' + esc(r.author) + '</span>'
                     + '<span class="actions">'
                     + '<button class="ie-btn" data-btn="accept"' + reportData(r) + ' title="Accept: the issue item, its candidate in the owning product\'s candidates group">Accept</button>'
                     + '<button class="ie-btn" data-btn="reject"' + reportData(r) + ' title="Reject: the reason commented, the report closed">Reject</button>'
+                    + '<button class="ie-btn" data-btn="forward"' + reportData(r) + ' title="Forward to quest…: the report belongs in another quest (labelled tom-quest:<quest> and commented)">Forward to quest…</button>'
                     + '<button class="ie-btn" data-btn="analyse"' + reportData(r) + disabledAttr(state && state.canAnalyse, 'The quest has no issue-evaluation process (category issue-acceptance)') + '>Analyse and decide</button>'
                     + '<button class="ie-btn" data-btn="emergency"' + reportData(r) + disabledAttr(state && state.canEmergency, 'No release start is registered yet') + '>Start emergency release</button>'
                     + '</span></div>';
