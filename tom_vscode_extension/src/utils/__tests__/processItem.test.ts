@@ -57,7 +57,11 @@ const GATED = def({ id: 'gated', categories: ['todo-execution'], input: { kind: 
 const GROUP_MAIN = def({ id: 'group_main', categories: ['todo-execution'], input: { kind: 'group' }, phases: [{ id: 'a', steps: [{ id: 'todos', loop: { over: 'todos', process: 'todo_main' } }] }] });
 const PROMPTED = def({ id: 'prompted', categories: ['queued-prompt-execution'], input: { kind: 'prompt' }, phases: [{ id: 'a', steps: [{ id: 's', prompt: 'S.' }] }] });
 const OTHER = def({ id: 'other', categories: ['chat-prompt-execution'], phases: [{ id: 'a', steps: [{ id: 's', prompt: 'S.' }] }] });
-const DEFS = new Map([TODO_MAIN, GATED, GROUP_MAIN, PROMPTED, OTHER].map((d) => [d.id, d]));
+const ISSUE_EVAL = def({ id: 'issue_eval', categories: ['issue-acceptance'], input: { kind: 'issue' }, runParameters: ['issue-input'], phases: [{ id: 'e', steps: [
+    { id: 'rep', when: { var: 'issue-input', equals: 'report' }, prompt: 'The report.' },
+    { id: 'itm', when: { var: 'issue-input', equals: 'item' }, prompt: 'The item.' },
+] }] });
+const DEFS = new Map([TODO_MAIN, GATED, GROUP_MAIN, PROMPTED, OTHER, ISSUE_EVAL].map((d) => [d.id, d]));
 
 /** Memory todos of quest `q`. */
 function memoryPorts(todos: Record<string, Omit<ProcessTodoRecord, 'quest' | 'id'>>) {
@@ -91,6 +95,8 @@ describe('the process item', () => {
     test('PRIT-2: the queue file\'s forms', () => {
         assert.deepEqual(parseQueuedProcess({ id: 'p', todo: 'q/t', input: { kind: 'prompt', text: 'x' } }), { id: 'p', todo: 'q/t', input: { kind: 'prompt', text: 'x' } });
         assert.equal(parseQueuedProcess({ id: 'p' }), undefined);
+        // eslint-disable-next-line @typescript-eslint/naming-convention -- a run parameter's name
+        assert.deepEqual(parseQueuedProcess({ id: 'p', todo: 'X-a', variables: { 'issue-input': 'item', bad: 3 } }), { id: 'p', todo: 'X-a', variables: { 'issue-input': 'item' } }, 'string values only');
         assert.deepEqual(parseQueuedProcess({ id: 'p', todo: 't', input: { kind: 'nonsense' } }), { id: 'p', todo: 't' });
         const progress = parseProcessProgress({ status: 'running', prompts: 2, levels: [{ process: 'p', status: 'running', prompts: 2 }, { status: 'x' }], sent: { position: 'k', answer: 'pending' }, loops: { k: { finished: { 'q/a': 'completed' }, iterations: 1 } } });
         assert.deepEqual(progress, { status: 'running', prompts: 2, levels: [{ process: 'p', status: 'running', prompts: 2 }], sent: { position: 'k', answer: 'pending' }, loops: { k: { finished: { 'q/a': 'completed' }, iterations: 1 } } });
@@ -314,5 +320,20 @@ describe('the process item', () => {
             assert.deepEqual(completedWrappersOf(file, ['t2'], false), [], 'the member is not completed');
             assert.deepEqual(completedWrappersOf(file, ['t2'], true), ['auto_akbc-t2']);
         } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+    });
+
+    test('PRIT-10: the run parameters an item sets (issue-input, 11_cex8)', () => {
+        const { store, service } = memoryPorts({ 'UAM-alqaab': { status: 'in-progress', entries: [] }, 'UAM-alqabb': { status: 'in-progress', entries: [] } });
+        // eslint-disable-next-line @typescript-eslint/naming-convention -- a run parameter's name
+        const a = item('a', 'UAM-alqaab', 'issue_eval', { run: 'planning', process: { id: 'issue_eval', todo: 'UAM-alqaab', input: { kind: 'issue', issue: 'UAM-alqaab' }, variables: { 'issue-input': 'item', undeclared: 'x' } } });
+        assert.deepEqual(service.start(a, 'q', [a], () => true), { kind: 'started', created: true });
+        const entry = store.get('UAM-alqaab')!.entries[0];
+        // eslint-disable-next-line @typescript-eslint/naming-convention -- a run parameter's name
+        assert.deepEqual(entry.variables, { 'issue-input': 'item' }, 'only what the process declares');
+        assert.equal(stackOf(store.get('UAM-alqaab')!.entries, 'issue_eval').levels[0].step, 'itm', 'the when: chooses the item\'s step');
+        // eslint-disable-next-line @typescript-eslint/naming-convention -- a run parameter's name
+        const b = item('b', 'UAM-alqabb', 'issue_eval', { run: 'planning', process: { id: 'issue_eval', todo: 'UAM-alqabb', variables: { 'issue-input': 'report' } } });
+        service.start(b, 'q', [b], () => true);
+        assert.equal(stackOf(store.get('UAM-alqabb')!.entries, 'issue_eval').levels[0].step, 'rep');
     });
 });

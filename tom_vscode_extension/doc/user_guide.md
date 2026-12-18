@@ -916,6 +916,23 @@ The **@TOM TODO** sidebar (its own Activity Bar icon; `@T: Focus @TOM TODO`) hol
 
 **Todo ids are links to it.** Wherever the extension shows a todo id — a queue item's header (the group or todo a walk runs, the todo being worked on, the blocked hint's blockers, the `todos …` chip), a walk's member list, the Q and A editor (a question's or an answer's todo, an added suggested todo, the Decisions tab), USER NOTIFICATIONS (the todo a row is about) and the MD Browser (an id a document names, written alone or as `<quest>/<id>`, when a quest's todo files hold it — not in code blocks) — the id is underlined in the link colour: a click reveals the @TOM TODO sidebar wherever you placed it, switches its scope to the todo's quest when that quest is not among the ones it shows, and selects and opens the todo there. The command `@T: Open Todo in @TOM TODO` (`tomAi.todo.reveal`, argument `{quest, id}`, or `<quest>/<id>` typed in) does the same.
 
+#### The issue views
+
+@TOM TODO also holds the quest's issue views. Every change of an issue goes through issuekit, which mirrors it to the GitHub report (the design `_ai/quests/build_tom/issues_in_quests.md`).
+
+- **INCOMING ISSUES** lists the open reports of the quest's incoming repositories not yet taken in:
+  - **Accept** creates the issue item and files its candidate in the owning product's candidates group;
+  - **Reject** comments your reason and closes the report;
+  - **Analyse and decide** queues the quest's issue-evaluation process (category `issue-acceptance`) into its `planning` run, on an evaluation todo filed for the report, with the run parameter `issue-input` = `report`; several such processes are offered in a picker each time, and without one the button is disabled;
+  - **Start emergency release**.
+- **ACCEPTED ISSUES** lists the quest's issue items:
+  - the **Status…** menu holds the issue flow's moves you may make;
+  - **Analyse** runs the same issue-evaluation process on the issue item itself — no evaluation todo, the item's own record read by the process (`${todo-id}` is the issue id, its `issue:` mapping `${issue-…}`) — with `issue-input` = `item`; the picker and the disabled state are as for *Analyse and decide*, and an archived or ended issue is not analysed;
+  - **Start emergency release**, **Open in release planning**, **+ New issue**, and **Confirmed** / **Not fixed** while a reporter is asked to confirm a fix.
+- **ISSUE VERIFICATION** lists each issue's tests with their states; **Verify** runs `issuekit :verify` and shows its result.
+
+**`issue-input`** is a run parameter: it is written into the process's entry only when the process declares it in `runParameters`, and its steps choose between the report's and the item's alternatives with `when: {var: issue-input, equals: report}` or `equals: item`.
+
 ### Upgrading the workspace (the `_ai` format migration)
 
 A newer Tom AI build may store some `_ai` files differently. The files carry their format version: `_ai/format-version.yaml` for the shared files and `_ai/local/format-version.<host>.yaml` for this machine's own files (the queue, chat variables, sessions — not versioned). When a window starts and either is older than its build, **Tom AI does not start**: every panel and view shows *This workspace is in _ai format version X; this Tom AI build needs version Y. Tom AI does not start until the workspace is upgraded.* with a button **Upgrade the workspace…**, and the page **Upgrade the workspace** opens by itself; **@T: Migrate _ai Formats** opens it any time. After **Migrate now** the page and the panels ask for a reload, and the reloaded window starts normally. This works on any machine with the VSIX installed: no checkout of the extension and no Node are needed.

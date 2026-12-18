@@ -239,7 +239,10 @@ export class QueuedProcessService {
         const continues = !!stack && !stack.levels[stack.levels.length - 1].completed && stack.levels[0].process === def.id;
         const base: TodoProcessEntry = entry ?? { process: def.id };
         // A group process: whether its group is a wrapper and how many todos it holds, for `when:` conditions.
-        const variables = inputKindOf(def) === 'group' ? { ...(base.variables ?? {}), ...pseudoVariables(record) } : base.variables;
+        let variables = inputKindOf(def) === 'group' ? { ...(base.variables ?? {}), ...pseudoVariables(record) } : base.variables;
+        // The run parameters the item's starter set (e.g. `issue-input`), those the process declares.
+        const declared = Object.entries(item.process!.variables ?? {}).filter(([k]) => (def.runParameters ?? []).includes(k));
+        if (declared.length) { variables = { ...(variables ?? {}), ...Object.fromEntries(declared) }; }
         // A new start at its first position as the PROCESS view starts it: phases and steps whose `when:` fails passed.
         const levels = continues
             ? stack!.levels

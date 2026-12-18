@@ -9,12 +9,14 @@
  *   product's candidates group ({@link fileIssueCandidate}) and recorded on the item (`issuekit :link --candidate`).
  *   A repository holding several products' projects asks which product owns it. {@link rejectReport} —
  *   `issuekit :reject --reason`. {@link analyseReport} — the quest's issue-evaluation process (category
- *   `issue-acceptance`, input `issue`) queued into the quest's `planning` run on an evaluation todo.
+ *   `issue-acceptance`, input `issue`) queued into the quest's `planning` run on an evaluation todo, the run parameter
+ *   `issue-input` = `report`.
  * - **ACCEPTED:** {@link issueMoves} / {@link moveIssue} — the issue flow's transitions the user may make, each its
  *   issuekit command; {@link newIssue} — `issuekit :new` and its candidate; {@link startEmergencyRelease} — accepts
  *   when needed, starts an emergency release of the owning product with the candidate in its change set (yours alone:
  *   refused for any other actor); {@link callOffEmergency} — the candidate back to the candidates group;
- *   {@link openInReleasePlanning} — the candidate in RELEASE PLANNING.
+ *   {@link openInReleasePlanning} — the candidate in RELEASE PLANNING; {@link analyseIssue} — the issue-evaluation
+ *   process queued on the issue item itself, `issue-input` = `item`.
  * - **VERIFICATION:** {@link verifyIssue} — `issuekit :verify`; when issuekit cannot link the issue's tests (a language
  *   it does not scan), it says so and the user confirms from their own check (`:status <id> verifying --by user`).
  * - **The closing steps** ({@link closingSteps}), in the release run, per change item that came from an issue, once the
@@ -47,6 +49,8 @@ import type { LocatedTodo } from '../utils/todoResolver';
 export const ISSUE_EVALUATION_RUN = 'planning';
 /** The process category of an issue-evaluation process. */
 export const ISSUE_ACCEPTANCE_CATEGORY = 'issue-acceptance';
+/** The run parameter an issue process reads to tell a report (`report`) from an accepted issue item (`item`). */
+export const ISSUE_INPUT_VARIABLE = 'issue-input';
 /** The tag of a reporter's confirmation todo. */
 export const CONFIRMATION_TAG = 'issue-confirmation';
 /** The tag of an evaluation todo (what the issue-evaluation process runs on). */
@@ -356,14 +360,8 @@ export async function analyseReport(
 ): Promise<{ ok: true; item: string; todo: string; process: string } | Refusal> {
     const ref = parseReportRef(input.report);
     if (!ref) { return refuse('invalidReport', `Name the report as <owner>/<repo>#<number>: "${input.report}".`); }
-    const processes = ports.evaluationProcesses();
-    if (!processes.length) { return refuse('noProcess', `Quest ${input.quest} has no issue-evaluation process (category ${ISSUE_ACCEPTANCE_CATEGORY}, input issue).`); }
-    let process: EvaluationProcess | undefined = processes[0];
-    if (processes.length > 1) {
-        if (!ports.ask) { return refuse('processNeeded', `Several issue-evaluation processes: ${processes.map((p) => p.id).join(', ')}.`); }
-        process = await ports.ask.pick(processes.map((p) => ({ label: p.name || p.id, description: p.id, value: p })), `The process that evaluates ${input.report}`);
-        if (!process) { return refuse('cancelled', 'No process was picked: nothing was queued.'); }
-    }
+    const process = await pickEvaluationProcess(ports, input.quest, input.report);
+    if (isRefusal(process)) { return process; }
     const c = ports.candidates;
     const id = `isseval_${c.dateCode()}-${ref.repo.split('/')[1].toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${ref.number}`;
     const why = c.idRefusal?.(id) ?? (c.resolver().find(input.quest, id) ? `quest ${input.quest} has a todo ${id} already` : undefined);
@@ -377,8 +375,37 @@ export async function analyseReport(
         description: `The issue-evaluation process ${process.id} evaluates the report ${input.report}${input.url ? ` (${input.url})` : ''}: the kind of issue, the products and packages concerned, a proposed category and root cause, the probable effort, whether it is urgent, a recommendation. You decide; Accept does what INCOMING ISSUES' Accept does (tomAi_acceptIssue), Reject rejects the report.\n\nDONE WHEN the report is accepted (the issue item and its candidate) or rejected.`,
         ...(input.url ? { references: [{ url: input.url, description: `the report ${input.report}` }] } : {}),
     });
-    const queued = await ports.queueProcess({ id: process.id, todo: id, input: { kind: 'issue', issue: input.report.trim() } }, ISSUE_EVALUATION_RUN);
+    const queued = await ports.queueProcess({ id: process.id, todo: id, input: { kind: 'issue', issue: input.report.trim() }, variables: { [ISSUE_INPUT_VARIABLE]: 'report' } }, ISSUE_EVALUATION_RUN);
     return { ok: true, item: queued.id, todo: `${input.quest}/${id}`, process: process.id };
+}
+
+/** The issue-evaluation process to run on `what`: the only one, or the one the user picks among several. */
+async function pickEvaluationProcess(ports: IssueActionPorts, quest: string, what: string): Promise<EvaluationProcess | Refusal> {
+    const processes = ports.evaluationProcesses();
+    if (!processes.length) { return refuse('noProcess', `Quest ${quest} has no issue-evaluation process (category ${ISSUE_ACCEPTANCE_CATEGORY}, input issue).`); }
+    if (processes.length === 1) { return processes[0]; }
+    if (!ports.ask) { return refuse('processNeeded', `Several issue-evaluation processes: ${processes.map((p) => p.id).join(', ')}.`); }
+    const picked = await ports.ask.pick(processes.map((p) => ({ label: p.name || p.id, description: p.id, value: p })), `The process that evaluates ${what}`);
+    return picked ?? refuse('cancelled', 'No process was picked: nothing was queued.');
+}
+
+/**
+ * ACCEPTED ISSUES' Analyse: the quest's issue-evaluation process queued into its `planning` run on the issue item itself
+ * (no evaluation todo: the item's id is `${todo-id}`, its `issue:` mapping `${issue-…}`), the input the issue id, the run
+ * parameter `issue-input` = `item` (written when the process declares it). An archived or ended issue is refused.
+ */
+export async function analyseIssue(
+    ports: IssueActionPorts,
+    input: { quest: string; issue: string },
+): Promise<{ ok: true; item: string; todo: string; process: string } | Refusal> {
+    const row = issueOf(ports, input.quest, input.issue);
+    if (isRefusal(row)) { return row; }
+    if (row.archived) { return refuse('archived', `${row.id} is archived: reopen it before it is analysed again.`); }
+    if (['closed', 'duplicate', 'wontfix'].includes(row.status)) { return refuse('ended', `${row.id} is ${row.status}: reopen it before it is analysed again.`); }
+    const process = await pickEvaluationProcess(ports, input.quest, row.id);
+    if (isRefusal(process)) { return process; }
+    const queued = await ports.queueProcess({ id: process.id, todo: row.id, input: { kind: 'issue', issue: row.id }, variables: { [ISSUE_INPUT_VARIABLE]: 'item' } }, ISSUE_EVALUATION_RUN);
+    return { ok: true, item: queued.id, todo: `${input.quest}/${row.id}`, process: process.id };
 }
 
 // ---------------------------------------------------------------------------

@@ -13,7 +13,8 @@
  *
  * The buttons (11_cex2; handlers/issueButtons.ts, services/issueActions.ts) change issues through issuekit only:
  * INCOMING's Accept, Reject, Analyse and decide (disabled without an issue-evaluation process) and Start emergency
- * release; ACCEPTED's status menu (the issue flow's moves the user may make), New issue, Start emergency release
+ * release; ACCEPTED's status menu (the issue flow's moves the user may make), Analyse (the issue-evaluation process on the issue
+ * item itself; disabled without one), New issue, Start emergency release
  * (disabled while no release start is registered), Open in release planning, and Confirmed / Not fixed on an issue whose
  * reporter is asked; VERIFICATION's Verify with its result line. A button's answer shows as the view's note line.
  */

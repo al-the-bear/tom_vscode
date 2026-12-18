@@ -34,6 +34,11 @@ export interface QueuedProcess {
     /** The input of a prompt process: the user's text, or an issue. */
     input?: { kind: ProcessInputKind; text?: string; issue?: string };
     /**
+     * Values of run parameters the item's starter sets (e.g. `issue-input` from the issue views, 11_cex8): written into
+     * the process's entry when it starts, only those the process declares in `runParameters`.
+     */
+    variables?: Record<string, string>;
+    /**
      * The todo the item was queued for, when it runs on a generated wrapper around it (04_cex6,
      * utils/pseudoWrappers.ts): `todo` is then the wrapper. `<quest>/<id>`.
      */
@@ -181,7 +186,10 @@ export function parseQueuedProcess(raw: unknown): QueuedProcess | undefined {
         }
         : undefined;
     const wraps = str(raw.wraps);
-    return { id, todo, ...(input ? { input } : {}), ...(wraps ? { wraps } : {}) };
+    const variables = isObject(raw.variables)
+        ? Object.fromEntries(Object.entries(raw.variables).filter(([k, v]) => !!str(k) && typeof v === 'string').map(([k, v]) => [k, v as string]))
+        : {};
+    return { id, todo, ...(input ? { input } : {}), ...(wraps ? { wraps } : {}), ...(Object.keys(variables).length ? { variables } : {}) };
 }
 
 /** `process-progress` read back; undefined when it is none. */

@@ -20,13 +20,15 @@
  *   IA-12 the reporter's answer: Confirmed closes; Not fixed reopens and files a new candidate referencing the change item
  *   IA-13 the 14-day close: silent refused before the due date, closed as fixed when the due date rings
  *   IA-14 a regression: reopening an issue a change item took files a new candidate referencing it
+ *   IA-15 ACCEPTED ISSUES' Analyse: the process queued into `planning` on the issue item itself (no evaluation todo),
+ *         `issue-input` = `item`; several processes asked, none refused; an archived or ended issue refused
  */
 
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-    acceptReport, analyseReport, callOffEmergency, canAnalyse, changeItemNumber, closingSteps, confirmationTodoOf, issueIdFromOutput,
+    acceptReport, analyseIssue, analyseReport, callOffEmergency, canAnalyse, changeItemNumber, closingSteps, confirmationTodoOf, issueIdFromOutput,
     issueMoves, moveArgs, moveIssue, newIssue, onConfirmationDue, openInReleasePlanning, recordConfirmation, rejectReport,
     startEmergencyRelease, verifyIssue,
 } from '../issueActions';
@@ -141,7 +143,7 @@ describe('the issue buttons (11_cex2)', () => {
         const one = await analyseReport(w.ports, { quest: 'uam', report: 'o/uam#17', title: 'Login fails', url: 'https://github.com/o/uam/issues/17' });
         assert.ok(one.ok);
         assert.deepEqual([one.process, one.todo, one.item], ['issue_evaluation', 'uam/isseval_alon-uam-17', 'q-1']);
-        assert.deepEqual(w.queued[0], { process: { id: 'issue_evaluation', todo: 'isseval_alon-uam-17', input: { kind: 'issue', issue: 'o/uam#17' } }, run: 'planning' });
+        assert.deepEqual(w.queued[0], { process: { id: 'issue_evaluation', todo: 'isseval_alon-uam-17', input: { kind: 'issue', issue: 'o/uam#17' }, variables: { 'issue-input': 'report' } }, run: 'planning' });
         const todo = todoOf(w.cw, 'uam', 'isseval_alon-uam-17')!;
         assert.deepEqual([todo.title, todo.status, todo.tags, todo.origin_correlation_id], ['Evaluate the report o/uam#17: Login fails', 'not-started', ['issue-evaluation'], 'o/uam#17']);
         assert.match(String(todo.description), /DONE WHEN the report is accepted/);
@@ -385,5 +387,36 @@ describe('the issue buttons (11_cex2)', () => {
         const cand = candidateRecord(w, r.regressionCandidate!);
         assert.match(String(cand.description), /references the change item tom_uam@1\.0\.1#CI-3: a regression/);
         assert.equal(flowOf(cand, 'candidate', 'tom_uam')!.variables!.category, 'F');
+    });
+
+    test('IA-15: Analyse on an accepted issue item', async () => {
+        const w = issueWorld();
+        const a = await acceptReport(w.ports, { quest: 'uam', report: 'o/uam#17' });
+        assert.ok(a.ok);
+        const todosBefore = (w.cw.files.uam['todos.uam.todo.yaml'] ?? []).length;
+        const r = await analyseIssue(w.ports, { quest: 'uam', issue: a.issue });
+        assert.deepEqual(r, { ok: true, item: 'q-1', todo: `uam/${a.issue}`, process: 'issue_evaluation' });
+        // The process item: on the issue item itself, the issue id as its input, issue-input = item.
+        // eslint-disable-next-line @typescript-eslint/naming-convention -- the run parameter's name
+        assert.deepEqual(w.queued[0], { process: { id: 'issue_evaluation', todo: a.issue, input: { kind: 'issue', issue: a.issue }, variables: { 'issue-input': 'item' } }, run: 'planning' });
+        assert.equal((w.cw.files.uam['todos.uam.todo.yaml'] ?? []).length, todosBefore, 'no evaluation todo');
+        // Several processes: asked each time.
+        w.processes.push({ id: 'issue_triage', name: 'Issue triage' });
+        w.picks.push('Issue triage');
+        const picked = await analyseIssue(w.ports, { quest: 'uam', issue: a.issue });
+        assert.ok(picked.ok);
+        assert.equal(picked.process, 'issue_triage');
+        assert.match(w.asked[w.asked.length - 1], new RegExp(`The process that evaluates ${a.issue}`));
+        // None: the button is disabled, the call refused.
+        w.processes = [];
+        assert.equal(codeOf(await analyseIssue(w.ports, { quest: 'uam', issue: a.issue })), 'noProcess');
+        w.processes = [{ id: 'issue_evaluation', name: 'Issue evaluation' }];
+        issueRow(w, a.issue).status = 'closed';
+        assert.equal(codeOf(await analyseIssue(w.ports, { quest: 'uam', issue: a.issue })), 'ended');
+        issueRow(w, a.issue).status = 'new';
+        issueRow(w, a.issue).archived = true;
+        assert.equal(codeOf(await analyseIssue(w.ports, { quest: 'uam', issue: a.issue })), 'archived');
+        assert.equal(codeOf(await analyseIssue(w.ports, { quest: 'uam', issue: 'UAM-nothing' })), 'unknownIssue');
+        assert.equal(w.queued.length, 2);
     });
 });

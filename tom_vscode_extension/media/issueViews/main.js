@@ -10,7 +10,7 @@
  *   verification  ISSUE VERIFICATION — per issue its tests with their states as issuekit reports them; facets issue
  *                 status and test state.
  * Posts: ready, refresh, archived {on}, openExternal {url}, openItem {file, id}; the buttons (11_cex2): accept, reject,
- * analyse, emergency {repo, number, title, url} on a report; move {id, to} (the status menu), emergency, planning,
+ * analyse, emergency {repo, number, title, url} on a report; move {id, to} (the status menu), analyse, emergency, planning,
  * confirmation {id, answer: confirmed | notFixed} on an issue; newIssue; verify {id}. A `result` message {ok, text} shows
  * as the note's last line.
  */
@@ -117,6 +117,7 @@
         var ended = ['closed', 'duplicate', 'wontfix'].indexOf(r.status) >= 0;
         var planned = !!(r.candidate || (r.changeItems && r.changeItems.length));
         return '<span class="actions">' + menu
+            + (ended ? '' : '<button class="ie-btn" data-btn="analyse" data-id="' + id + '"' + (state && state.canAnalyse ? ' title="Analyse: the quest\'s issue-evaluation process on this issue item, in the planning run"' : disabledAttr(false, 'The quest has no issue-evaluation process (category issue-acceptance)')) + '>Analyse</button>')
             + (ended ? '' : '<button class="ie-btn" data-btn="emergency" data-id="' + id + '"' + disabledAttr(state && state.canEmergency && r.product, r.product ? 'No release start is registered yet' : 'The issue belongs to no product') + '>Start emergency release</button>')
             + '<button class="ie-btn" data-btn="planning" data-id="' + id + '"' + disabledAttr(planned && r.product, 'No candidate or change item yet') + '>Open in release planning</button>'
             + (r.awaiting ? '<button class="ie-btn" data-btn="confirmation" data-answer="confirmed" data-id="' + id + '" title="The reporter confirms the fix: the issue and the report close">Confirmed</button>'

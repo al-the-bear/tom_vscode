@@ -8,7 +8,7 @@
  */
 
 import {
-    acceptReport, analyseReport, moveIssue, newIssue, openInReleasePlanning, recordConfirmation, rejectReport, startEmergencyRelease,
+    acceptReport, analyseIssue, analyseReport, moveIssue, newIssue, openInReleasePlanning, recordConfirmation, rejectReport, startEmergencyRelease,
     verifyIssue, ROOT_CAUSES, type CandidateProposal, type IssueActionPorts,
 } from '../services/issueActions';
 
@@ -77,6 +77,11 @@ export async function runIssueButton(deps: IssueButtonDeps, quest: string, msg: 
             return said(r, `${report} rejected and closed.`);
         }
         case 'analyse': {
+            if (msg.id) {
+                // ACCEPTED ISSUES' Analyse: the process on the issue item itself.
+                const r = await analyseIssue(ports, { quest, issue: msg.id });
+                return said(r, r.ok ? `${r.process} queued into the ${quest} planning run on the issue ${msg.id} (item ${r.item}).` : '');
+            }
             const r = await analyseReport(ports, { quest, report, ...(msg.title ? { title: msg.title } : {}), ...(msg.url ? { url: msg.url } : {}) });
             return said(r, r.ok ? `${r.process} queued into the ${quest} planning run on ${r.todo} (item ${r.item}).` : '');
         }
