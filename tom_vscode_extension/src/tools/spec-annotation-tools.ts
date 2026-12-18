@@ -181,8 +181,16 @@ function annotationsOf(document: LoadedSomDocument['document'], loaded: LoadedSo
     return new SpecReviewAnnotations(document, { qualifier: loaded.root.sectionId ?? null });
 }
 
+/**
+ * The annotations an edit writes through. With the document's model, a marked
+ * write compares a Markdown value in its canonical form (SOM §11.3, *Markdown
+ * inside a value*): a reformatting is no change mark.
+ */
 function notesOf(ctx: EditContext): SpecReviewAnnotations {
-    return annotationsOf(ctx.loaded.document, ctx.loaded);
+    return new SpecReviewAnnotations(ctx.loaded.document, {
+        qualifier: ctx.loaded.root.sectionId ?? null,
+        model: ctx.editor.reflection.model,
+    });
 }
 
 function invalid(message: string): never {
